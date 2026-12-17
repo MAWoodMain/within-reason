@@ -141,6 +141,18 @@ def parse_tdf_game_sections(script_text: str) -> dict[str, Any]:
     }
 
 
+def decode_ai_created_packet(payload: bytes) -> dict[str, Any]:
+    """Decode NETMSG_AI_CREATED (opcode 70) wire layout."""
+    if len(payload) < 6 or payload[0] != 70:
+        raise ValueError(f"Invalid NETMSG_AI_CREATED packet: len={len(payload)}")
+    return {
+        "playerNum": payload[2],
+        "skirmishAIId": payload[3],
+        "team": payload[4],
+        "name": payload[5:].split(b"\x00", 1)[0].decode("utf-8", errors="replace"),
+    }
+
+
 def decode_gamedata_packet(payload: bytes) -> dict[str, Any]:
     """Decode and verify exact byte layout of NETMSG_GAMEDATA (opcode 52)."""
     if len(payload) < 5 or payload[0] != 52:
@@ -282,15 +294,12 @@ def inspect_sdfz(sdfz_path: Path) -> dict[str, Any]:
                     "intended": payload[2],
                 }
             )
-        elif opcode == 70 and len(payload) >= 5:  # NETMSG_AI_CREATED
-            ai_name = payload[5:].split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        elif opcode == 70 and len(payload) >= 6:  # NETMSG_AI_CREATED
+            ai_info = decode_ai_created_packet(payload)
             ai_created_events.append(
                 {
                     "frame": sim_frame_count,
-                    "playerNum": payload[1],
-                    "skirmishAIId": payload[2],
-                    "team": payload[3],
-                    "name": ai_name,
+                    **ai_info,
                 }
             )
         elif opcode == 75 and len(payload) >= 6:  # NETMSG_CREATE_NEWPLAYER
