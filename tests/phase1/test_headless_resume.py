@@ -664,3 +664,174 @@ def test_invalid_resume_password_is_rejected():
 
     bar_mtimes_after = _snapshot_bar_mtimes(BAR_DATA_DIR, DEMO_FIXTURE)
     assert bar_mtimes_after == bar_mtimes_before
+
+
+def test_out_of_order_dynamic_spectator_and_ai_worker_binding():
+    """Verify out-of-order dynamic spectator (12) & AI worker (13) connect cleanly without PreGame crash."""
+    if not DEMO_FIXTURE.is_file():
+        pytest.skip(f"Local BAR replay fixture not found: {DEMO_FIXTURE}")
+
+    bar_mtimes_before = _snapshot_bar_mtimes(BAR_DATA_DIR, DEMO_FIXTURE)
+
+    run_dir = SANDBOX_ROOT / "dynamic_out_of_order"
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    server_env = sandbox.create_isolated_env(run_dir / "server", BAR_DATA_DIR, DEMO_FIXTURE)
+    worker_env = sandbox.create_isolated_env(run_dir / "worker13", BAR_DATA_DIR, DEMO_FIXTURE)
+    spec_env = sandbox.create_isolated_env(run_dir / "spec12", BAR_DATA_DIR, DEMO_FIXTURE)
+    for env_paths in (server_env, worker_env, spec_env):
+        _link_engine_base_assets(env_paths.write_dir, BAR_DATA_DIR)
+    _write_server_settings(server_env.write_dir)
+    _write_client_settings(worker_env.write_dir)
+    _write_client_settings(spec_env.write_dir)
+
+    port = _pick_free_udp_port()
+    target_frame = 60
+    resume_cfg = {
+        "hostPort": port,
+        "keepDemoChat": False,
+        "handoffCountdownSec": 0,
+        "slots": [
+            {
+                "playerNum": 12,
+                "role": "spectator",
+                "newName": "DynSpec12",
+                "password": "pw_dynspec_12",
+            }
+        ],
+        "aiWorkers": [
+            {
+                "workerIndex": 0,
+                "playerNum": 13,
+                "name": "AIWorker13",
+                "password": "pw_aiworker_13",
+                "assignedTeams": [2],
+            }
+        ],
+    }
+    resume_cfg_path = run_dir / "resume.json"
+    resume_cfg_path.write_text(json.dumps(resume_cfg, indent=2), encoding="utf-8")
+
+    worker_script = run_dir / "worker13_connect.txt"
+    spec_script = run_dir / "spec12_connect.txt"
+    _write_client_script(worker_script, port, "AIWorker13", "pw_aiworker_13")
+    _write_client_script(spec_script, port, "DynSpec12", "pw_dynspec_12")
+
+    server_stdout_path = run_dir / "server_stdout.log"
+    worker_stdout_path = run_dir / "worker13_stdout.log"
+    spec_stdout_path = run_dir / "spec12_stdout.log"
+
+    server_proc: subprocess.Popen[str] | None = None
+    worker_proc: subprocess.Popen[str] | None = None
+    spec_proc: subprocess.Popen[str] | None = None
+    try:
+        with (
+            open(server_stdout_path, "w", encoding="utf-8") as srv_out,
+            open(worker_stdout_path, "w", encoding="utf-8") as w_out,
+            open(spec_stdout_path, "w", encoding="utf-8") as s_out,
+        ):
+            server_proc = subprocess.Popen(
+                [
+                    str(server_env.dedicated_bin),
+                    "--isolation-dir",
+                    str(server_env.write_dir),
+                    "--nocolor",
+                    "--resume-demo",
+                    str(server_env.demo_copy),
+                    "--resume-frame",
+                    str(target_frame),
+                    "--resume-config",
+                    str(resume_cfg_path),
+                ],
+                stdout=srv_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(server_env.write_dir),
+                text=True,
+            )
+
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                if "[BarResume] STATE=WAITING_FOR_CLIENTS expected=2" in _read_text_safe(server_stdout_path):
+                    break
+                assert server_proc.poll() is None
+                time.sleep(0.1)
+
+            # Connect higher playerNum=13 FIRST to force players.resize(14) with gap at index 12.
+            worker_proc = subprocess.Popen(
+                [
+                    str(worker_env.headless_bin),
+                    "--isolation-dir",
+                    str(worker_env.write_dir),
+                    "--nocolor",
+                    str(worker_script),
+                ],
+                stdout=w_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(worker_env.write_dir),
+                text=True,
+            )
+
+            w_deadline = time.monotonic() + 30.0
+            while time.monotonic() < w_deadline:
+                if "[BarResume] CLIENT_CONNECTED player=13 name=AIWorker13" in _read_text_safe(server_stdout_path):
+                    break
+                assert worker_proc.poll() is None, f"Worker13 exited early: {_read_text_safe(worker_stdout_path)[-2000:]}"
+                time.sleep(0.1)
+            assert "[BarResume] CLIENT_CONNECTED player=13 name=AIWorker13" in _read_text_safe(server_stdout_path)
+
+            # Now connect lower dynamic spectator playerNum=12 into the gap slot.
+            spec_proc = subprocess.Popen(
+                [
+                    str(spec_env.headless_bin),
+                    "--isolation-dir",
+                    str(spec_env.write_dir),
+                    "--nocolor",
+                    str(spec_script),
+                ],
+                stdout=s_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(spec_env.write_dir),
+                text=True,
+            )
+
+            live_deadline = time.monotonic() + 90.0
+            while time.monotonic() < live_deadline:
+                srv_text = _read_text_safe(server_stdout_path)
+                if f"[BarResume] STATE=LIVE frame={target_frame}" in srv_text:
+                    break
+                assert server_proc.poll() is None
+                assert worker_proc.poll() is None, f"Worker13 exited: {_read_text_safe(worker_stdout_path)[-2000:]}"
+                assert spec_proc.poll() is None, f"Spec12 exited: {_read_text_safe(spec_stdout_path)[-2000:]}"
+                time.sleep(0.25)
+    finally:
+        _terminate_process(spec_proc)
+        _terminate_process(worker_proc)
+        _terminate_process(server_proc)
+
+    srv_text = _read_text_safe(server_stdout_path)
+    worker_log = _read_text_safe(worker_stdout_path) + "\n" + _read_text_safe(worker_env.write_dir / "infolog.txt")
+    spec_log = _read_text_safe(spec_stdout_path) + "\n" + _read_text_safe(spec_env.write_dir / "infolog.txt")
+
+    assert "[BarResume] CLIENT_CONNECTED player=13 name=AIWorker13" in srv_text
+    assert "[BarResume] CLIENT_CONNECTED player=12 name=DynSpec12" in srv_text
+    assert f"[BarResume] STATE=REPLAYING_DEMO targetFrame={target_frame}" in srv_text
+    assert f"[BarResume] STATE=SYNC_BARRIER frame={target_frame} synced=2/2" in srv_text
+    assert f"[BarResume] STATE=LIVE frame={target_frame}" in srv_text
+
+    checksums = dict(
+        re.findall(
+            rf"\[BarResume\]\s+SYNC_CHECKSUM\s+frame={target_frame}\s+player=(\d+)\s+checksum=0x([0-9a-fA-F]+)",
+            srv_text,
+        )
+    )
+    assert "12" in checksums and "13" in checksums
+    assert checksums["12"] == checksums["13"], f"Checksum mismatch between dynamic spec 12 and worker 13: {checksums}"
+
+    _assert_no_desyncs("server_stdout", srv_text)
+    _assert_no_desyncs("worker13_log", worker_log)
+    _assert_no_desyncs("spec12_log", spec_log)
+
+    bar_mtimes_after = _snapshot_bar_mtimes(BAR_DATA_DIR, DEMO_FIXTURE)
+    assert bar_mtimes_after == bar_mtimes_before
