@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-17  
 **Project Directory:** `~/code/bar-resume` (standalone local Git repository, no remote)  
-**Status:** Ready for user approval (builder-reviewed)
+**Status:** Approved (2026-12-17)
 
 ---
 
@@ -23,7 +23,7 @@ It is built for fun, "what-if" friend sessions rather than competitive ranked pl
 - **Unmodified Stock BAR Engine on Clients:** Players run their normal unmodified stock Recoil Engine (`spring` / `spring.exe`) binary—never patching their client engine or touching their normal BAR installation/settings/cache.
 - **Cross-Platform Client Support (Windows + Linux):** Most friends play on Windows; the host/developer runs Linux. The lobby UI runs in any browser, and the small local launcher helper works on both Windows and Linux.
 - **100% Automated Headless Verification on Host PC:** End-to-end automated testing on this Linux PC using `spring-headless` + patched `spring-dedicated` + copied local `.sdfz` test fixtures, verifying multi-client catch-up, sync checksums, post-resume commands, and `BARb` AI takeover without human intervention.
-- **Agentic-Development Friendly:** Tracked in local git with clean milestone commits, concise `HANDOFF.md` checkpoints, and self-contained verification scripts so work can pause and resume cleanly across sessions.
+- **Agentic-Development Friendly & Dev Notebook:** Tracked in local git with clean milestone commits, concise `HANDOFF.md` checkpoints, self-contained verification scripts, and a concise high-level **`docs/DEV_NOTEBOOK.md`** recording key milestones, major problems encountered, and how they were solved for posterity and learning.
 
 ### Non-Goals
 - **Official BAR Teiserver integration:** We will not connect to, spoof, or register custom autohosts on BAR's official production Teiserver/Tachyon matchmaking network.
