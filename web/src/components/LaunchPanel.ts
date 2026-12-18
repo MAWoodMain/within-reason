@@ -20,8 +20,6 @@ import {
   shouldInvalidateLaunchPreview,
 } from '../rosterLogic.js';
 
-import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
-
 export interface LaunchPanelProps {
   onSetReady: (ready: boolean) => void;
   onStartMatch: () => void;
@@ -36,9 +34,9 @@ const SIDEBAR_COLLAPSED_STORAGE_KEY = 'bar_resume_sidebar_collapsed';
 
 function loadSidebarCollapsed(): boolean {
   try {
-    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) !== 'false';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -59,7 +57,6 @@ export class LaunchPanel {
   private lastClaimedPlayerNum: number | null | undefined = undefined;
   private lastReplayKey: string | null = null;
   private previewGeneration = 0;
-  private launcherBoxOpen: boolean | null = null;
   private serverLogOpen = false;
   private collapsed = loadSidebarCollapsed();
   private confirmingStopMatch = false;
@@ -339,16 +336,11 @@ export class LaunchPanel {
                 text: state.customLobby.title,
               })
             : null,
-          el('div', { className: 'meta-chips' },
-            el('span', {
-              className: 'meta-chip',
-              text: state.customLobby.mapName,
-            }),
-            el('span', {
-              className: 'meta-chip',
-              text: state.customLobby.gameType,
-            }),
-          ),
+          el('p', {
+            className: 'launch-custom-meta',
+            text: state.customLobby.mapName,
+            attrs: { title: state.customLobby.gameType },
+          }),
           mutators.length > 0
             ? el(
                 'div',
@@ -968,17 +960,6 @@ export class LaunchPanel {
     }
     logDetails.append(logSummary, logBody);
     panel.append(logDetails);
-
-    // 7. First-time Launcher Download & Setup (default collapsed)
-    panel.append(
-      buildLauncherDownloadBox({
-        variant: 'details',
-        open: this.launcherBoxOpen ?? false,
-        onToggle: (open) => {
-          this.launcherBoxOpen = open;
-        },
-      }),
-    );
 
     this.root.append(panel);
     if (this.serverLogOpen && logPreEl) {

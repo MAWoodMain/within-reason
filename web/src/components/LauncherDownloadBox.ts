@@ -34,6 +34,36 @@ export interface LauncherDownloadBoxOptions {
   onToggle?: (open: boolean) => void;
 }
 
+export interface DetectedLauncherPlatform {
+  platform: 'windows' | 'linux';
+  href: string;
+  fileName: string;
+  shortLabel: string;
+}
+
+export function detectLauncherPlatform(): DetectedLauncherPlatform {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const plat = typeof navigator !== 'undefined' ? navigator.platform : '';
+  const isLinux =
+    (/linux/i.test(ua) || /linux/i.test(plat)) && !/android/i.test(ua);
+
+  if (isLinux) {
+    return {
+      platform: 'linux',
+      href: LAUNCHER_LINUX_DOWNLOAD_PATH,
+      fileName: 'bar-resume-launcher-linux-amd64',
+      shortLabel: 'Linux',
+    };
+  }
+
+  return {
+    platform: 'windows',
+    href: LAUNCHER_WINDOWS_DOWNLOAD_PATH,
+    fileName: 'bar-resume-launcher-windows-amd64.exe',
+    shortLabel: 'Windows',
+  };
+}
+
 function buildLauncherGuide(): HTMLDivElement {
   const guide = el('div', { className: 'launcher-guide' });
 
@@ -47,7 +77,7 @@ function buildLauncherGuide(): HTMLDivElement {
       }),
       el('p', {
         className: 'launcher-guide-text',
-        text: 'Beyond All Reason’s built-in lobby cannot connect directly to a mid-game replay-resume server. The BAR Resume Launcher is a small (~5.5 MB) single-file helper that bridges this web lobby to your existing stock BAR install—fetching any missing map or game version into its own cache without touching your BAR files or settings.',
+        text: 'Beyond All Reason’s built-in lobby cannot connect directly to custom web-hosted rooms or mid-game replay-resume servers. The BAR Resume Launcher (~5.5 MB single-file helper) bridges both Custom Lobbies and Replay Resume to your existing stock BAR install—automatically fetching missing maps, game versions, and custom unit packs into its own isolated cache without modifying your stock BAR files or settings.',
       }),
     ),
     el(
@@ -77,7 +107,7 @@ function buildLauncherGuide(): HTMLDivElement {
       }),
       el('p', {
         className: 'launcher-guide-text',
-        text: 'Join a room, claim your original player slot, and click Ready. When the host starts the match, click Launch BAR & Join Match—the launcher handles asset prep and opens your stock BAR client directly into the resumed game.',
+        text: 'Join a room, claim a slot, and click Ready. When the host starts the match, click Launch BAR—the launcher prepares required maps/custom units and opens your stock BAR client directly into the game.',
       }),
     ),
   );
@@ -85,30 +115,61 @@ function buildLauncherGuide(): HTMLDivElement {
   return guide;
 }
 
-function buildLauncherDownloadBody(className: string): HTMLDivElement {
+function buildLauncherDownloadBody(
+  className: string,
+  options?: { downloadsUnlocked?: boolean },
+): HTMLDivElement {
   const body = el('div', { className });
+  const locked = options?.downloadsUnlocked === false;
+
+  if (locked) {
+    body.append(
+      el('p', {
+        className: 'launcher-unlock-notice',
+        text: 'Sign in as host or join a room to unlock direct launcher downloads.',
+      }),
+    );
+  }
+
+  const makeDownloadBtn = (label: string, href: string, fileName: string) => {
+    const link = el('a', {
+      className: `btn btn-secondary btn-sm${locked ? ' is-disabled' : ''}`,
+      text: label,
+      attrs: {
+        href,
+        download: fileName,
+        ...(locked
+          ? {
+              'aria-disabled': 'true',
+              tabindex: '-1',
+              title: 'Sign in as host or join a room to unlock direct downloads',
+            }
+          : {}),
+      },
+    });
+    if (locked) {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+      });
+    }
+    return link;
+  };
 
   body.append(
     buildLauncherGuide(),
     el(
       'div',
       { className: 'launcher-download-links' },
-      el('a', {
-        className: 'btn btn-secondary btn-sm',
-        text: 'Windows (.exe)',
-        attrs: {
-          href: LAUNCHER_WINDOWS_DOWNLOAD_PATH,
-          download: 'bar-resume-launcher-windows-amd64.exe',
-        },
-      }),
-      el('a', {
-        className: 'btn btn-secondary btn-sm',
-        text: 'Linux (amd64)',
-        attrs: {
-          href: LAUNCHER_LINUX_DOWNLOAD_PATH,
-          download: 'bar-resume-launcher-linux-amd64',
-        },
-      }),
+      makeDownloadBtn(
+        'Windows (.exe)',
+        LAUNCHER_WINDOWS_DOWNLOAD_PATH,
+        'bar-resume-launcher-windows-amd64.exe',
+      ),
+      makeDownloadBtn(
+        'Linux (amd64)',
+        LAUNCHER_LINUX_DOWNLOAD_PATH,
+        'bar-resume-launcher-linux-amd64',
+      ),
     ),
     el(
       'div',
@@ -148,6 +209,12 @@ function buildLauncherDownloadBody(className: string): HTMLDivElement {
   );
 
   return body;
+}
+
+export function buildLauncherHelpModalBody(options?: {
+  downloadsUnlocked?: boolean;
+}): HTMLElement {
+  return buildLauncherDownloadBody('launcher-help-modal-body', options);
 }
 
 export function buildLauncherDownloadBox(

@@ -10,6 +10,7 @@
       "id": "zzz_test_arc_spire",
       "name": "Arc Spire",
       "kind": "building",
+      "category": "economy",
       "description": "Custom Energy Pylon (+120 E/s)",
       "files": [
         "units/zzz_test_arc_spire.lua",
@@ -80,6 +81,7 @@
       "id": "zzz_test_rail_bastion",
       "name": "Railgun Bastion",
       "kind": "building",
+      "category": "defense",
       "description": "Custom Twin-Rail Heavy Defense Turret",
       "files": [
         "units/zzz_test_rail_bastion.lua",
@@ -150,6 +152,7 @@
       "id": "zzz_test_prism_tank",
       "name": "Prism Vanguard",
       "kind": "unit",
+      "category": "ground",
       "description": "Custom Prismatic Beam Assault Tank",
       "files": [
         "units/zzz_test_prism_tank.lua",
@@ -219,6 +222,7 @@
       "id": "zzz_test_sky_striker",
       "name": "Sky Striker",
       "kind": "unit",
+      "category": "air",
       "description": "Custom Twin-Turbine Plasma Gunship",
       "files": [
         "units/zzz_test_sky_striker.lua",

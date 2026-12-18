@@ -24,6 +24,10 @@ import {
   type WsConnectionState,
 } from './api.js';
 import { type AuthSession, CreateRoomView } from './components/CreateRoom.js';
+import {
+  buildLauncherHelpModalBody,
+  detectLauncherPlatform,
+} from './components/LauncherDownloadBox.js';
 import { LaunchPanel } from './components/LaunchPanel.js';
 import { LobbyChat } from './components/LobbyChat.js';
 import { MapAndBoxesPanel } from './components/MapAndBoxesPanel.js';
@@ -148,6 +152,10 @@ class LobbyApp {
   private launchPanel: LaunchPanel | null = null;
   private lobbyChat: LobbyChat | null = null;
   private chatFloatingEl: HTMLElement | null = null;
+  private downloadsUnlocked = false;
+  private launcherModalEl: HTMLElement | null = null;
+  private launcherModalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
+  private launcherModalReturnFocus: HTMLElement | null = null;
 
   private mapCatalogCache: BarMapCatalogEntry[] | null = null;
   private mapCatalogLoading = false;
@@ -174,6 +182,7 @@ class LobbyApp {
       role: 'none' as const,
       downloadsUnlocked: false,
     }));
+    this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
 
     const savedCandidate =
       saved && (!inviteRoomId || inviteRoomId === saved.roomId) ? saved : null;
@@ -286,6 +295,40 @@ class LobbyApp {
       text: 'Lobby Ready',
     });
 
+    const platform = detectLauncherPlatform();
+    const headerLauncherDlBtn = el('button', {
+      className: 'btn btn-secondary btn-xs header-launcher-dl-btn',
+      text: '⬇ Launcher',
+      attrs: {
+        type: 'button',
+        title: `Download BAR Resume Launcher (${platform.fileName})`,
+        'aria-label': `Download BAR Resume Launcher (${platform.fileName})`,
+      },
+    });
+    headerLauncherDlBtn.addEventListener('click', () => {
+      void this.handleHeaderLauncherDownload();
+    });
+
+    const headerLauncherHelpBtn = el('button', {
+      className: 'btn btn-secondary btn-xs header-launcher-help-btn',
+      text: '?',
+      attrs: {
+        type: 'button',
+        'aria-label': 'Launcher download instructions and help',
+        title: 'Launcher instructions & setup guide',
+      },
+    });
+    headerLauncherHelpBtn.addEventListener('click', () => {
+      void this.handleHeaderLauncherHelp();
+    });
+
+    const headerLauncherGroup = el(
+      'div',
+      { className: 'header-launcher-group' },
+      headerLauncherDlBtn,
+      headerLauncherHelpBtn,
+    );
+
     this.headerLeaveBtn = el('button', {
       className: 'btn btn-xs header-leave-btn',
       text: 'Leave',
@@ -318,6 +361,7 @@ class LobbyApp {
         this.headerModeEl,
         headerRoomGroup,
         this.headerStatusEl,
+        headerLauncherGroup,
         this.headerLeaveBtn,
       ),
     );
@@ -370,6 +414,7 @@ class LobbyApp {
     this.teardownPanels();
     this.session = null;
     this.roomState = null;
+    this.downloadsUnlocked = Boolean(initialHostAuthenticated);
     this.brandAccentEl.textContent = 'LOBBY';
     this.headerModeEl.hidden = true;
     this.headerRoomEl.textContent = inviteRoomId
@@ -399,6 +444,7 @@ class LobbyApp {
     this.teardownSocket();
     this.session = session;
     this.roomState = initialState;
+    this.downloadsUnlocked = true;
     this.toastError = '';
     saveSession(session);
 
@@ -844,7 +890,128 @@ class LobbyApp {
       role: 'none' as const,
       downloadsUnlocked: false,
     }));
+    this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
     this.renderEntryView(null, authStatus.role === 'host');
+  }
+
+  private async refreshEntryDownloadStatus(): Promise<void> {
+    if (this.session) {
+      this.downloadsUnlocked = true;
+      return;
+    }
+    const authStatus = await fetchAuthStatus().catch(() => null);
+    if (authStatus) {
+      this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
+    }
+  }
+
+  private async handleHeaderLauncherDownload(): Promise<void> {
+    if (!this.session) {
+      await this.refreshEntryDownloadStatus();
+    }
+    if (!this.downloadsUnlocked) {
+      this.openLauncherHelpModal();
+      return;
+    }
+    const platform = detectLauncherPlatform();
+    const link = el('a', {
+      attrs: {
+        href: platform.href,
+        download: platform.fileName,
+      },
+    });
+    link.style.display = 'none';
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  private async handleHeaderLauncherHelp(): Promise<void> {
+    if (!this.session) {
+      await this.refreshEntryDownloadStatus();
+    }
+    this.openLauncherHelpModal();
+  }
+
+  private openLauncherHelpModal(): void {
+    this.closeLauncherHelpModal();
+    this.launcherModalReturnFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const overlay = el('div', {
+      className: 'launcher-help-modal-overlay',
+    });
+
+    const closeBtn = el('button', {
+      className: 'btn btn-ghost btn-xs launcher-help-modal-close',
+      text: '×',
+      attrs: {
+        type: 'button',
+        'aria-label': 'Close launcher instructions',
+        title: 'Close',
+      },
+    });
+    closeBtn.addEventListener('click', () => {
+      this.closeLauncherHelpModal();
+    });
+
+    const dialog = el(
+      'div',
+      {
+        className: 'panel launcher-help-modal',
+        attrs: {
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-labelledby': 'launcher-help-modal-title',
+        },
+      },
+      el(
+        'div',
+        { className: 'launcher-help-modal-header' },
+        el('h2', {
+          className: 'panel-title',
+          text: 'BAR Resume Launcher',
+          attrs: { id: 'launcher-help-modal-title' },
+        }),
+        closeBtn,
+      ),
+      buildLauncherHelpModalBody({ downloadsUnlocked: this.downloadsUnlocked }),
+    );
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) {
+        this.closeLauncherHelpModal();
+      }
+    });
+
+    this.launcherModalKeyHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeLauncherHelpModal();
+      }
+    };
+    document.addEventListener('keydown', this.launcherModalKeyHandler);
+
+    overlay.append(dialog);
+    document.body.append(overlay);
+    this.launcherModalEl = overlay;
+    closeBtn.focus();
+  }
+
+  private closeLauncherHelpModal(): void {
+    if (this.launcherModalKeyHandler) {
+      document.removeEventListener('keydown', this.launcherModalKeyHandler);
+      this.launcherModalKeyHandler = null;
+    }
+    if (this.launcherModalEl) {
+      this.launcherModalEl.remove();
+      this.launcherModalEl = null;
+    }
+    const returnFocus = this.launcherModalReturnFocus;
+    this.launcherModalReturnFocus = null;
+    if (returnFocus && returnFocus.isConnected) {
+      returnFocus.focus({ preventScroll: true });
+    }
   }
 
   private teardownSocket(): void {

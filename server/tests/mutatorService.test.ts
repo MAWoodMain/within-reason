@@ -446,6 +446,12 @@ describe('MutatorService', () => {
       'zzz_test_prism_tank',
       'zzz_test_sky_striker',
     ]);
+    expect(testPack!.units.map((u) => [u.id, u.category])).toEqual([
+      ['zzz_test_arc_spire', 'economy'],
+      ['zzz_test_rail_bastion', 'defense'],
+      ['zzz_test_prism_tank', 'ground'],
+      ['zzz_test_sky_striker', 'air'],
+    ]);
 
     for (const unit of testPack!.units) {
       expect(unit.builders).toBeDefined();

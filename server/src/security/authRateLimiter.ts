@@ -6,9 +6,9 @@ export interface LockoutStep {
 }
 
 export interface AuthRateLimiterOptions {
-  /** Sliding window for counting failures (default: 15 minutes) */
+  /** Sliding window for counting failures (default: 5 minutes) */
   windowMs?: number;
-  /** Artificial delay in ms applied to every failed auth attempt (default: 600ms) */
+  /** Artificial delay in ms applied to every failed auth attempt (default: 150ms) */
   failDelayMs?: number;
   /** Progressive instance-wide lockout steps across ALL IPs combined */
   globalLockoutSteps?: LockoutStep[];
@@ -24,19 +24,19 @@ export interface RateLimitCheckResult {
   scope?: 'global' | 'ip';
 }
 
-export const DEFAULT_AUTH_WINDOW_MS = 10 * 60 * 1000;
-export const DEFAULT_AUTH_FAIL_DELAY_MS = 350;
+export const DEFAULT_AUTH_WINDOW_MS = 5 * 60 * 1000;
+export const DEFAULT_AUTH_FAIL_DELAY_MS = 150;
 
 export const DEFAULT_GLOBAL_LOCKOUT_STEPS: readonly LockoutStep[] = [
-  { threshold: 60, durationMs: 15 * 1000 },
-  { threshold: 120, durationMs: 60 * 1000 },
-  { threshold: 250, durationMs: 5 * 60 * 1000 },
+  { threshold: 150, durationMs: 10 * 1000 },
+  { threshold: 350, durationMs: 30 * 1000 },
+  { threshold: 750, durationMs: 2 * 60 * 1000 },
 ];
 
 export const DEFAULT_PER_IP_LOCKOUT_STEPS: readonly LockoutStep[] = [
-  { threshold: 20, durationMs: 15 * 1000 },
-  { threshold: 40, durationMs: 60 * 1000 },
-  { threshold: 80, durationMs: 5 * 60 * 1000 },
+  { threshold: 40, durationMs: 10 * 1000 },
+  { threshold: 100, durationMs: 30 * 1000 },
+  { threshold: 200, durationMs: 2 * 60 * 1000 },
 ];
 
 const MAX_TRACKED_IPS = 4096;

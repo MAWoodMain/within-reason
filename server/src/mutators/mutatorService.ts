@@ -9,6 +9,7 @@ import type {
   BarMutatorUnitOptionEffect,
   BarMutatorUnitOptionListItem,
   BarMutatorUnitSummary,
+  CustomUnitCategory,
   MutatorArchiveSpec,
 } from '@bar-resume/shared';
 
@@ -72,6 +73,16 @@ const SAFE_KEY_RE = /^[a-zA-Z0-9_]{1,64}$/;
 // Reject ASCII control characters, TDF delimiters, and Lua string quotes/escapes.
 const UNSAFE_PACK_FIELD_RE = /[\x00-\x1f\x7f{};"'\\]/;
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+
+const VALID_UNIT_CATEGORIES = new Set<CustomUnitCategory>([
+  'economy',
+  'defense',
+  'ground',
+  'air',
+  'naval',
+  'experimental',
+  'utility',
+]);
 
 const INTEGER_UNITDEF_FIELDS = new Set([
   'metalcost',
@@ -402,6 +413,17 @@ function parseUnitSummary(raw: unknown): DiscoveredUnit | null {
     return null;
   }
 
+  let category: CustomUnitCategory | undefined;
+  if (raw.category !== undefined) {
+    if (
+      typeof raw.category !== 'string' ||
+      !VALID_UNIT_CATEGORIES.has(raw.category as CustomUnitCategory)
+    ) {
+      return null;
+    }
+    category = raw.category as CustomUnitCategory;
+  }
+
   let files: string[] | undefined;
   if (raw.files !== undefined) {
     if (!Array.isArray(raw.files)) {
@@ -435,6 +457,7 @@ function parseUnitSummary(raw: unknown): DiscoveredUnit | null {
     id: raw.id,
     name: raw.name,
     kind: raw.kind,
+    ...(category !== undefined ? { category } : {}),
     description: raw.description,
     ...(files !== undefined ? { files } : {}),
     ...(builders !== undefined ? { builders } : {}),
@@ -447,6 +470,7 @@ function cloneUnitSummary(unit: DiscoveredUnit): BarMutatorUnitSummary {
     id: unit.id,
     name: unit.name,
     kind: unit.kind,
+    ...(unit.category !== undefined ? { category: unit.category } : {}),
     description: unit.description,
   };
   if (unit.builders !== undefined) {

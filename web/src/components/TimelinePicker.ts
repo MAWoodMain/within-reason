@@ -258,14 +258,20 @@ export class TimelinePicker {
           changeReplayBtn,
         ),
         el('p', {
-          className: 'meta-chips',
+          className: 'map-meta-line',
+          attrs: replay.gameType ? { title: replay.gameType } : undefined,
         },
-          el('span', { className: 'meta-chip', text: replay.gameType }),
-          el('span', { className: 'meta-chip', text: `Engine ${replay.engineVersion}` }),
-          el('span', {
-            className: 'meta-chip',
-            text: `Length ${formatFramesAsTime(totalFrames)} (${totalFrames.toLocaleString()} frames)`,
-          }),
+          el('span', { text: `Duration ${formatFramesAsTime(totalFrames)}` }),
+          replay.engineVersion
+            ? el('span', {
+                className: 'map-meta-sep',
+                text: '·',
+                attrs: { 'aria-hidden': 'true' },
+              })
+            : null,
+          replay.engineVersion
+            ? el('span', { text: `Engine ${replay.engineVersion}` })
+            : null,
         ),
       ),
       el('div', { className: 'target-readout' },

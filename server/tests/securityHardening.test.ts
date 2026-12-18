@@ -430,4 +430,102 @@ describe('Public-facing security hardening', () => {
     });
     expect(wsStatus).toBe(429);
   });
+
+  it('never triggers 429 lockout on 25+ stale 401 requests to passive read/asset/WS endpoints while still rate-limiting credential guessing', async () => {
+    const { baseUrl, wsBaseUrl } = await startHardenedServer({
+      globalSteps: [{ threshold: 4, durationMs: 30_000 }],
+      perIpSteps: [{ threshold: 5, durationMs: 60_000 }],
+    });
+
+    const probeWsUnauthorized = (): Promise<number> =>
+      new Promise((resolve, reject) => {
+        const ws = new WebSocket(`${wsBaseUrl}/ws?room=stale&token=old`, {
+          headers: { 'x-forwarded-for': '198.51.100.77' },
+        });
+        ws.once('unexpected-response', (_req, res: http.IncomingMessage) => {
+          resolve(res.statusCode ?? 0);
+        });
+        ws.once('open', () => {
+          ws.close();
+          resolve(101);
+        });
+        ws.once('error', reject);
+      });
+
+    // 28 stale 401 requests from the same IP (well above global=4 and perIp=5 thresholds)
+    for (let i = 0; i < 7; i++) {
+      const rRoom = await fetch(`${baseUrl}/api/rooms/stale`, {
+        headers: {
+          'x-forwarded-for': '198.51.100.77',
+          authorization: 'Bearer stale-token',
+        },
+      });
+      expect(rRoom.status).toBe(401);
+
+      const rCatalog = await fetch(`${baseUrl}/api/catalog/maps`, {
+        headers: {
+          'x-forwarded-for': '198.51.100.77',
+          cookie: 'bar_resume_room=stale.cookie',
+        },
+      });
+      expect(rCatalog.status).toBe(401);
+
+      const rDownload = await fetch(
+        `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+        {
+          headers: {
+            'x-forwarded-for': '198.51.100.77',
+            cookie: 'bar_resume_host=stale.cookie',
+          },
+        },
+      );
+      expect(rDownload.status).toBe(401);
+
+      const wsStatus = await probeWsUnauthorized();
+      expect(wsStatus).toBe(401);
+    }
+
+    // Valid host sign-in still succeeds (not locked out)
+    const okLogin = await fetch(`${baseUrl}/api/auth/host`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': '198.51.100.77',
+      },
+      body: JSON.stringify({ hostSecret: 'vault-secret-123' }),
+    });
+    expect(okLogin.status).toBe(200);
+
+    // Credential guessing on /api/auth/host + /api/rooms/:id/join still triggers 429
+    for (let i = 0; i < 2; i++) {
+      const badHost = await fetch(`${baseUrl}/api/auth/host`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': '198.51.100.88',
+        },
+        body: JSON.stringify({ hostSecret: `wrong-${i}` }),
+      });
+      expect(badHost.status).toBe(401);
+    }
+    const badJoin = await fetch(`${baseUrl}/api/rooms/missing/join`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': '198.51.100.88',
+      },
+      body: JSON.stringify({ passcode: 'wrong', displayName: 'Tester' }),
+    });
+    expect(badJoin.status).toBe(404);
+
+    const lockedOut = await fetch(`${baseUrl}/api/auth/host`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': '198.51.100.88',
+      },
+      body: JSON.stringify({ hostSecret: 'wrong-final' }),
+    });
+    expect(lockedOut.status).toBe(429);
+  });
 });

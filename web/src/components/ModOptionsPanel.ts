@@ -4,6 +4,7 @@ import type {
   BarMutatorUnitOption,
   BarMutatorUnitSummary,
   CustomLobbyConfig,
+  CustomUnitCategory,
   LobbyPreset,
   LobbyPresetBot,
   ModOptionSchema,
@@ -60,6 +61,79 @@ export interface ModOptionsPanelProps {
 const TWEAKS_TAB_KEY = '__tweaks__';
 const HIDDEN_SECTION_KEYS = new Set(['_dev', 'mapmetadata']);
 
+export interface CustomUnitCategoryMeta {
+  id: CustomUnitCategory;
+  label: string;
+}
+
+export const CUSTOM_UNIT_CATEGORIES: readonly CustomUnitCategoryMeta[] = [
+  { id: 'economy', label: 'Economy & Energy' },
+  { id: 'defense', label: 'Defense & Fortifications' },
+  { id: 'ground', label: 'Ground Combat' },
+  { id: 'air', label: 'Air & Gunships' },
+  { id: 'naval', label: 'Naval & Amphibious' },
+  { id: 'experimental', label: 'Experimentals & Superweapons' },
+  { id: 'utility', label: 'Support & Utility' },
+] as const;
+
+const VALID_CUSTOM_UNIT_CATEGORIES = new Set<CustomUnitCategory>(
+  CUSTOM_UNIT_CATEGORIES.map((c) => c.id),
+);
+
+const CUSTOM_UNIT_CATEGORY_LABELS = new Map<CustomUnitCategory, string>(
+  CUSTOM_UNIT_CATEGORIES.map((c) => [c.id, c.label]),
+);
+
+export function resolveCustomUnitCategory(
+  unit: BarMutatorUnitSummary,
+): CustomUnitCategory {
+  if (unit.category && VALID_CUSTOM_UNIT_CATEGORIES.has(unit.category)) {
+    return unit.category;
+  }
+  const text = `${unit.name} ${unit.description}`.toLowerCase();
+  if (
+    /\b(energy|metal|pylon|solar|wind|fusion|geothermal|converter|extractor|mex|reactor|economy)\b/.test(
+      text,
+    )
+  ) {
+    return 'economy';
+  }
+  if (
+    /\b(turret|bastion|radar|wall|bunker|fortification|defense|defence|shield|flak|anti-air|spire|jammer)\b/.test(
+      text,
+    )
+  ) {
+    return 'defense';
+  }
+  if (
+    /\b(air|aircraft|gunship|fighter|bomber|vtol|interceptor|seaplane|drone)\b/.test(
+      text,
+    )
+  ) {
+    return 'air';
+  }
+  if (
+    /\b(naval|ship|sub|submarine|boat|destroyer|cruiser|battleship|carrier|frigate|corvette|amphibious)\b/.test(
+      text,
+    )
+  ) {
+    return 'naval';
+  }
+  if (
+    /\b(experimental|superweapon|t4|colossus|juggernaut|behemoth)\b/.test(text)
+  ) {
+    return 'experimental';
+  }
+  if (
+    /\b(tank|bot|mech|vehicle|walker|rover|crawler|kbot|assault|raider|skirmisher|scout|infantry|artillery)\b/.test(
+      text,
+    )
+  ) {
+    return 'ground';
+  }
+  return 'utility';
+}
+
 export class ModOptionsPanel {
   private readonly root: HTMLElement;
   private readonly props: ModOptionsPanelProps;
@@ -87,6 +161,12 @@ export class ModOptionsPanel {
   private draftTweakKeys: Array<{ key: string; lua: string }> = [];
   private debounceTimers = new Map<string, number>();
   private expandedUnitOptions = new Set<string>();
+
+  private customUnitsModalEl: HTMLElement | null = null;
+  private customUnitsModalOpen = false;
+  private customUnitsModalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
+  private customUnitsSearch = '';
+  private customUnitsCategoryFilter: 'all' | 'enabled' | CustomUnitCategory = 'all';
 
   private latestState: RoomState | null = null;
   private latestIsHost = false;
@@ -144,6 +224,7 @@ export class ModOptionsPanel {
       window.clearTimeout(timer);
     }
     this.debounceTimers.clear();
+    this.closeCustomUnitsModal();
   }
 
   private getVisibleSections(sections: ModOptionSection[]): ModOptionSection[] {
@@ -178,6 +259,7 @@ export class ModOptionsPanel {
     this.latestIsHost = isHost;
 
     if (state.mode !== 'custom' || !state.customLobby) {
+      this.closeCustomUnitsModal();
       clearChildren(this.root);
       return;
     }
@@ -215,12 +297,12 @@ export class ModOptionsPanel {
           attrs: { id: 'modoptions-heading' },
         }),
         el('span', {
-          className: `meta-chip ${modifiedCount > 0 ? 'chip-preset' : ''}`,
+          className: `meta-chip modopt-summary-count ${modifiedCount > 0 ? 'chip-preset is-modified' : 'is-subtle'}`,
           text: `${modifiedCount} Modified`,
         }),
         custom.presetName
           ? el('span', {
-              className: 'meta-chip',
+              className: 'meta-chip modopt-summary-preset',
               text: `Preset: ${custom.presetName}`,
             })
           : null,
@@ -233,14 +315,14 @@ export class ModOptionsPanel {
 
     const body = el('div', { className: 'modoptions-body' });
 
-    // 0. Custom Unit Packs (Mutators)
-    const activeMutators = custom.mutators ?? [];
+    // 0. Custom Units Bar
+    const allCustomUnits = this.getAllCustomUnits();
     if (
-      this.mutatorCatalog.length > 0 ||
-      activeMutators.length > 0 ||
-      (custom.enabledCustomUnits?.length ?? 0) > 0
+      allCustomUnits.length > 0 ||
+      (custom.enabledCustomUnits?.length ?? 0) > 0 ||
+      (custom.mutators?.length ?? 0) > 0
     ) {
-      body.append(this.renderMutatorsSection(custom, isHost, locked));
+      body.append(this.renderCustomUnitsBar(custom, allCustomUnits, isHost));
     }
 
     // 1. Presets Toolbar
@@ -279,6 +361,10 @@ export class ModOptionsPanel {
       if (viewport) {
         viewport.scrollTop = prevScrollTop;
       }
+    }
+
+    if (this.customUnitsModalOpen && this.customUnitsModalEl) {
+      this.renderCustomUnitsModal();
     }
   }
 
@@ -814,292 +900,611 @@ export class ModOptionsPanel {
     return row;
   }
 
-  private renderMutatorsSection(
-    custom: CustomLobbyConfig,
-    isHost: boolean,
-    locked: boolean,
-  ): HTMLElement {
-    const activeMutators = custom.mutators ?? [];
-    const activePackIds = new Set(activeMutators.map((m) => m.id));
-    const enabledUnitSet = this.getEnabledCustomUnitSet(custom);
-
-    const packs: BarMutatorCatalogEntry[] = [...this.mutatorCatalog];
-    const knownIds = new Set(packs.map((p) => p.id));
-    for (const active of activeMutators) {
-      // Composed custom-unit archives represent units already listed in the pack catalog.
-      if (active.id.startsWith('custom-units-')) {
-        continue;
+  private getAllCustomUnits(): BarMutatorUnitSummary[] {
+    const seen = new Set<string>();
+    const out: BarMutatorUnitSummary[] = [];
+    for (const pack of this.mutatorCatalog) {
+      for (const unit of pack.units ?? []) {
+        if (seen.has(unit.id)) continue;
+        seen.add(unit.id);
+        out.push(unit);
       }
-      if (!knownIds.has(active.id)) {
-        packs.push({
-          id: active.id,
-          name: active.name,
-          version: '',
+    }
+    return out;
+  }
+
+  private renderCustomUnitsBar(
+    custom: CustomLobbyConfig,
+    allUnits: BarMutatorUnitSummary[],
+    isHost: boolean,
+  ): HTMLElement {
+    const enabledSet = this.getEnabledCustomUnitSet(custom);
+    const byId = new Map(allUnits.map((u) => [u.id, u]));
+    const enabledUnits: BarMutatorUnitSummary[] = [];
+    for (const id of enabledSet) {
+      const found = byId.get(id);
+      if (found) {
+        enabledUnits.push(found);
+      } else {
+        enabledUnits.push({
+          id,
+          name: id,
+          kind: 'unit',
           description: '',
-          units: [],
         });
       }
     }
 
-    const section = el('div', {
-      className: 'mutator-packs-section',
-      attrs: { 'aria-labelledby': 'mutator-packs-heading' },
+    const bar = el('div', {
+      className: `custom-units-bar ${enabledUnits.length > 0 ? 'has-active' : ''}`,
+      attrs: { 'aria-labelledby': 'custom-units-bar-heading' },
     });
 
-    section.append(
+    const left = el('div', { className: 'cu-bar-left' },
+      el('span', {
+        className: 'cu-bar-title',
+        text: 'Custom Units',
+        attrs: { id: 'custom-units-bar-heading' },
+      }),
+      el('span', {
+        className: `cu-status-badge ${enabledUnits.length > 0 ? 'is-active' : ''}`,
+        text: enabledUnits.length > 0 ? `${enabledUnits.length} active` : 'None',
+      }),
+    );
+
+    if (enabledUnits.length > 0) {
+      const activeList = el('div', { className: 'cu-active-list' });
+      for (const unit of enabledUnits.slice(0, 4)) {
+        const modifiedCount = this.countModifiedUnitOptions(
+          unit.id,
+          unit.options ?? [],
+          custom.modOptions,
+        );
+        const tag = el(
+          'span',
+          {
+            className: `cu-active-tag ${modifiedCount > 0 ? 'has-modified' : ''}`,
+            text: unit.name,
+            attrs: {
+              title:
+                modifiedCount > 0
+                  ? `${unit.name} (${modifiedCount} modified option${modifiedCount === 1 ? '' : 's'})`
+                  : unit.name,
+            },
+          },
+          modifiedCount > 0
+            ? el('span', {
+                className: 'cu-active-tag-mod',
+                text: String(modifiedCount),
+              })
+            : null,
+        );
+        activeList.append(tag);
+      }
+      if (enabledUnits.length > 4) {
+        activeList.append(
+          el('span', {
+            className: 'cu-active-more',
+            text: `+${enabledUnits.length - 4} more`,
+          }),
+        );
+      }
+      left.append(activeList);
+    }
+
+    const manageBtn = el('button', {
+      className: 'btn btn-secondary btn-sm cu-manage-btn',
+      text: isHost ? 'Manage Custom Units' : 'View Custom Units',
+      attrs: { type: 'button' },
+    });
+    manageBtn.addEventListener('click', () => {
+      this.openCustomUnitsModal();
+    });
+
+    bar.append(left, manageBtn);
+    return bar;
+  }
+
+  private openCustomUnitsModal(): void {
+    if (this.customUnitsModalOpen || !this.latestState?.customLobby) return;
+    this.customUnitsModalOpen = true;
+
+    const overlay = el('div', {
+      className: 'custom-units-modal-overlay',
+      attrs: {
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'custom-units-modal-title',
+      },
+    });
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) {
+        this.closeCustomUnitsModal();
+      }
+    });
+
+    this.customUnitsModalKeyHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault?.();
+        this.closeCustomUnitsModal();
+      }
+    };
+    document.addEventListener?.('keydown', this.customUnitsModalKeyHandler);
+
+    this.customUnitsModalEl = overlay;
+    document.body?.append(overlay);
+    this.renderCustomUnitsModal();
+    const searchEl =
+      overlay.querySelector?.<HTMLInputElement>('.cu-modal-search');
+    searchEl?.focus?.();
+  }
+
+  private closeCustomUnitsModal(): void {
+    this.customUnitsModalOpen = false;
+    if (this.customUnitsModalKeyHandler) {
+      document.removeEventListener?.(
+        'keydown',
+        this.customUnitsModalKeyHandler,
+      );
+      this.customUnitsModalKeyHandler = null;
+    }
+    if (this.customUnitsModalEl) {
+      this.customUnitsModalEl.remove?.();
+      this.customUnitsModalEl = null;
+    }
+  }
+
+  private renderCustomUnitsModal(): void {
+    const overlay = this.customUnitsModalEl;
+    if (!this.customUnitsModalOpen || !overlay || !this.latestState?.customLobby) {
+      return;
+    }
+
+    const custom = this.latestState.customLobby;
+    const isHost = this.latestIsHost;
+    const locked = !isHost || isMatchStatusActive(this.latestState.matchStatus);
+    const allUnits = this.getAllCustomUnits();
+    const enabledSet = this.getEnabledCustomUnitSet(custom);
+
+    const prevBody = overlay.querySelector?.<HTMLElement>(
+      '.custom-units-modal-body',
+    );
+    const prevScrollTop = prevBody?.scrollTop ?? 0;
+
+    const prevSearch = overlay.querySelector?.<HTMLInputElement>(
+      '.cu-modal-search',
+    );
+    const hadSearchFocus = Boolean(
+      prevSearch &&
+        typeof document !== 'undefined' &&
+        document.activeElement === prevSearch,
+    );
+    const prevCursor = hadSearchFocus ? (prevSearch?.selectionStart ?? null) : null;
+
+    const categoryCounts = new Map<CustomUnitCategory, number>();
+    let enabledInCatalogCount = 0;
+    for (const unit of allUnits) {
+      if (enabledSet.has(unit.id)) {
+        enabledInCatalogCount += 1;
+      }
+      const cat = resolveCustomUnitCategory(unit);
+      categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1);
+    }
+
+    if (
+      this.customUnitsCategoryFilter !== 'all' &&
+      this.customUnitsCategoryFilter !== 'enabled' &&
+      (categoryCounts.get(this.customUnitsCategoryFilter) ?? 0) === 0
+    ) {
+      this.customUnitsCategoryFilter = 'all';
+    }
+
+    const modal = el('div', { className: 'panel custom-units-modal' });
+
+    // Header
+    const lockTitle = !isHost
+      ? 'Only the host can enable or disable custom units'
+      : 'Custom units are locked while a match is active';
+
+    const enableAllBtn = el('button', {
+      className: 'btn btn-secondary btn-sm cu-enable-all-btn',
+      text: 'Enable All',
+      attrs: {
+        type: 'button',
+        ...(locked ||
+        allUnits.length === 0 ||
+        enabledInCatalogCount === allUnits.length
+          ? { disabled: '', ...(locked ? { title: lockTitle } : {}) }
+          : {}),
+      },
+    });
+    enableAllBtn.addEventListener('click', () => {
+      if (locked || allUnits.length === 0) return;
+      this.props.onUpdateCustomConfig?.({
+        enabledCustomUnits: allUnits.map((u) => u.id),
+      });
+    });
+
+    const clearAllBtn = el('button', {
+      className: 'btn btn-ghost btn-sm cu-clear-all-btn',
+      text: 'Clear All',
+      attrs: {
+        type: 'button',
+        ...(locked || enabledSet.size === 0
+          ? { disabled: '', ...(locked ? { title: lockTitle } : {}) }
+          : {}),
+      },
+    });
+    clearAllBtn.addEventListener('click', () => {
+      if (locked) return;
+      this.props.onUpdateCustomConfig?.({
+        enabledCustomUnits: [],
+      });
+    });
+
+    const closeXBtn = el('button', {
+      className: 'btn btn-ghost btn-sm cu-modal-close-btn',
+      text: '×',
+      attrs: {
+        type: 'button',
+        'aria-label': 'Close Custom Units',
+      },
+    });
+    closeXBtn.addEventListener('click', () => this.closeCustomUnitsModal());
+
+    const header = el(
+      'div',
+      { className: 'custom-units-modal-header' },
       el(
         'div',
-        { className: 'mutator-packs-header' },
+        { className: 'cu-modal-title-group' },
         el('h3', {
-          className: 'mutator-packs-title',
-          text: 'Custom Unit Packs (Mutators)',
-          attrs: { id: 'mutator-packs-heading' },
+          className: 'panel-title cu-modal-title',
+          text: 'Custom Units',
+          attrs: { id: 'custom-units-modal-title' },
         }),
-        enabledUnitSet.size > 0
-          ? el('span', {
-              className: 'modopt-badge',
-              text: `${enabledUnitSet.size} Enabled`,
-            })
-          : null,
+        el('span', {
+          className: `cu-enabled-pill ${enabledInCatalogCount > 0 ? 'is-active' : ''}`,
+          text: `${enabledInCatalogCount} / ${allUnits.length} enabled`,
+        }),
+      ),
+      el(
+        'div',
+        { className: 'cu-modal-header-actions' },
+        enableAllBtn,
+        clearAllBtn,
+        closeXBtn,
       ),
     );
 
-    const grid = el('div', { className: 'mutator-packs-grid' });
+    // Filter Bar
+    const modalBody = el('div', { className: 'custom-units-modal-body' });
 
-    for (const pack of packs) {
-      const packUnitIds = pack.units.map((u) => u.id);
-      const packEnabledCount = packUnitIds.filter((id) =>
-        enabledUnitSet.has(id),
-      ).length;
-      const allEnabled =
-        pack.units.length > 0 && packEnabledCount === pack.units.length;
-      const hasAnyEnabled =
-        pack.units.length > 0
-          ? packEnabledCount > 0
-          : activePackIds.has(pack.id);
+    const searchInput = el('input', {
+      className: 'input input-sm cu-modal-search',
+      attrs: {
+        type: 'search',
+        placeholder: 'Search units & buildings…',
+        'aria-label': 'Search custom units and buildings',
+      },
+    });
+    searchInput.value = this.customUnitsSearch;
+    searchInput.addEventListener('input', () => {
+      this.customUnitsSearch = searchInput.value;
+      this.renderCustomUnitsModalBody(
+        modalBody,
+        custom,
+        allUnits,
+        enabledSet,
+        locked,
+      );
+    });
 
-      const card = el('div', {
-        className: `mutator-pack-card ${hasAnyEnabled ? 'is-active' : ''}`,
+    const tabs = el('div', {
+      className: 'cu-filter-tabs',
+      attrs: { role: 'tablist', 'aria-label': 'Custom unit categories' },
+    });
+
+    const addFilterTab = (
+      id: 'all' | 'enabled' | CustomUnitCategory,
+      label: string,
+    ) => {
+      const isSelected = this.customUnitsCategoryFilter === id;
+      const tab = el('button', {
+        className: `preview-filter-chip cu-filter-tab ${isSelected ? 'is-active' : ''}`,
+        text: label,
+        attrs: {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(isSelected),
+        },
       });
+      tab.addEventListener('click', () => {
+        this.customUnitsCategoryFilter = id;
+        this.renderCustomUnitsModal();
+      });
+      tabs.append(tab);
+    };
 
-      const versionText = pack.version
-        ? pack.version.startsWith('v')
-          ? pack.version
-          : `v${pack.version}`
-        : '';
+    addFilterTab('all', 'All');
+    addFilterTab('enabled', `Enabled (${enabledInCatalogCount})`);
+    for (const cat of CUSTOM_UNIT_CATEGORIES) {
+      if ((categoryCounts.get(cat.id) ?? 0) > 0) {
+        addFilterTab(cat.id, cat.label);
+      }
+    }
 
-      const titleRow = el(
-        'div',
-        { className: 'mutator-pack-title-row' },
-        el('strong', { className: 'mutator-pack-name', text: pack.name }),
-        versionText
-          ? el('span', { className: 'mutator-pack-version', text: versionText })
-          : null,
-        pack.units.length > 0
+    const filtersBar = el(
+      'div',
+      { className: 'custom-units-modal-filters' },
+      searchInput,
+      tabs,
+    );
+
+    this.renderCustomUnitsModalBody(
+      modalBody,
+      custom,
+      allUnits,
+      enabledSet,
+      locked,
+    );
+
+    // Footer
+    const doneBtn = el('button', {
+      className: 'btn btn-primary btn-sm cu-modal-done-btn',
+      text: 'Done',
+      attrs: { type: 'button' },
+    });
+    doneBtn.addEventListener('click', () => this.closeCustomUnitsModal());
+
+    const footer = el(
+      'div',
+      { className: 'custom-units-modal-footer' },
+      el('p', {
+        className: 'cu-modal-footer-note',
+        text: 'Unit pack presets coming soon — custom selections & tuning already save inside Server Presets.',
+      }),
+      doneBtn,
+    );
+
+    modal.append(header, filtersBar, modalBody, footer);
+    clearChildren(overlay);
+    overlay.append(modal);
+
+    if (prevScrollTop > 0) {
+      modalBody.scrollTop = prevScrollTop;
+    }
+
+    if (hadSearchFocus) {
+      searchInput.focus?.();
+      if (prevCursor !== null) {
+        searchInput.setSelectionRange?.(prevCursor, prevCursor);
+      }
+    }
+  }
+
+  private renderCustomUnitsModalBody(
+    modalBody: HTMLElement,
+    custom: CustomLobbyConfig,
+    allUnits: BarMutatorUnitSummary[],
+    enabledSet: Set<string>,
+    locked: boolean,
+  ): void {
+    clearChildren(modalBody);
+
+    const terms = this.customUnitsSearch
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+
+    const grouped = new Map<CustomUnitCategory, BarMutatorUnitSummary[]>();
+    for (const cat of CUSTOM_UNIT_CATEGORIES) {
+      grouped.set(cat.id, []);
+    }
+
+    let matchCount = 0;
+    for (const unit of allUnits) {
+      const cat = resolveCustomUnitCategory(unit);
+      if (
+        this.customUnitsCategoryFilter === 'enabled' &&
+        !enabledSet.has(unit.id)
+      ) {
+        continue;
+      }
+      if (
+        this.customUnitsCategoryFilter !== 'all' &&
+        this.customUnitsCategoryFilter !== 'enabled' &&
+        cat !== this.customUnitsCategoryFilter
+      ) {
+        continue;
+      }
+      if (terms.length > 0) {
+        const catLabel = CUSTOM_UNIT_CATEGORY_LABELS.get(cat) ?? cat;
+        const searchable =
+          `${unit.name} ${unit.description} ${unit.kind} ${cat} ${catLabel}`.toLowerCase();
+        if (!terms.every((t) => searchable.includes(t))) {
+          continue;
+        }
+      }
+      grouped.get(cat)?.push(unit);
+      matchCount += 1;
+    }
+
+    if (matchCount === 0) {
+      modalBody.append(
+        el('p', {
+          className: 'empty-note',
+          text:
+            this.customUnitsCategoryFilter === 'enabled' &&
+            terms.length === 0
+              ? 'No custom units are currently enabled.'
+              : 'No custom units match the current filter.',
+        }),
+      );
+      return;
+    }
+
+    for (const cat of CUSTOM_UNIT_CATEGORIES) {
+      const catUnits = grouped.get(cat.id) ?? [];
+      if (catUnits.length === 0) continue;
+
+      const section = el('section', { className: 'cu-category-section' });
+      section.append(
+        el(
+          'h4',
+          { className: 'cu-category-heading' },
+          el('span', { text: cat.label }),
+          el('span', {
+            className: 'cu-category-count',
+            text: String(catUnits.length),
+          }),
+        ),
+      );
+
+      const grid = el('div', { className: 'cu-unit-grid' });
+      for (const unit of catUnits) {
+        grid.append(
+          this.renderModalUnitCard(unit, custom, enabledSet, locked),
+        );
+      }
+      section.append(grid);
+      modalBody.append(section);
+    }
+  }
+
+  private renderModalUnitCard(
+    unit: BarMutatorUnitSummary,
+    custom: CustomLobbyConfig,
+    enabledSet: Set<string>,
+    locked: boolean,
+  ): HTMLElement {
+    const isBuilding = unit.kind === 'building';
+    const isUnitEnabled = enabledSet.has(unit.id);
+    const unitOptions = unit.options ?? [];
+    const modifiedOptCount = this.countModifiedUnitOptions(
+      unit.id,
+      unitOptions,
+      custom.modOptions,
+    );
+    const isExpanded = this.expandedUnitOptions.has(unit.id);
+
+    const card = el('div', {
+      className: `cu-unit-card ${isUnitEnabled ? 'is-enabled' : 'is-disabled'}`,
+    });
+
+    const checkboxId = `mutator-unit-toggle-${unit.id}`;
+    const checkbox = el('input', {
+      className: 'mutator-unit-checkbox',
+      attrs: {
+        id: checkboxId,
+        type: 'checkbox',
+        'aria-label': `Enable ${unit.name}`,
+        ...(isUnitEnabled ? { checked: '' } : {}),
+        ...(locked ? { disabled: '' } : {}),
+      },
+    });
+    checkbox.checked = isUnitEnabled;
+    checkbox.addEventListener('change', () => {
+      if (locked) return;
+      const nextSet = new Set(enabledSet);
+      if (checkbox.checked) {
+        nextSet.add(unit.id);
+      } else {
+        nextSet.delete(unit.id);
+      }
+      this.props.onUpdateCustomConfig?.({
+        enabledCustomUnits: Array.from(nextSet),
+      });
+    });
+
+    const label = el(
+      'label',
+      {
+        className: 'cu-unit-title-label',
+        attrs: { for: checkboxId },
+      },
+      el('span', {
+        className: `mutator-kind-tag ${isBuilding ? 'is-building' : 'is-unit'}`,
+        text: isBuilding ? 'Building' : 'Unit',
+      }),
+      el('span', { className: 'mutator-unit-name', text: unit.name }),
+    );
+
+    const topRow = el(
+      'div',
+      { className: 'cu-unit-card-top' },
+      checkbox,
+      label,
+    );
+
+    if (unitOptions.length > 0) {
+      const optsBtn = el(
+        'button',
+        {
+          className: `mutator-unit-options-btn ${isExpanded ? 'is-open' : ''}`,
+          attrs: {
+            type: 'button',
+            'aria-expanded': String(isExpanded),
+            'aria-label': `Options for ${unit.name}`,
+          },
+        },
+        el('span', {
+          text: `Options ${isExpanded ? '▴' : '▾'}`,
+        }),
+        modifiedOptCount > 0
           ? el('span', {
-              className: 'mutator-pack-count',
-              text: `${packEnabledCount} / ${pack.units.length} enabled`,
+              className: 'mutator-unit-mod-badge',
+              text: String(modifiedOptCount),
             })
           : null,
       );
-
-      const packBtnLabel =
-        pack.units.length > 0
-          ? allEnabled
-            ? 'Disable All'
-            : 'Enable All'
-          : 'Disable';
-
-      const toggleBtn = el('button', {
-        className: `mutator-toggle-btn ${allEnabled ? 'is-active' : ''}`,
-        text: packBtnLabel,
-        attrs: {
-          type: 'button',
-          'aria-pressed': String(allEnabled),
-          'aria-label': `${packBtnLabel} in ${pack.name}`,
-          ...(locked
-            ? {
-                disabled: '',
-                title: !isHost
-                  ? 'Only the host can enable or disable custom units'
-                  : 'Custom units are locked while a match is active',
-              }
-            : {}),
-        },
-      });
-      toggleBtn.addEventListener('click', () => {
-        if (locked) return;
-        if (pack.units.length === 0) {
-          const nextPackIds = (custom.mutators ?? [])
-            .map((m) => m.id)
-            .filter((id) => id !== pack.id);
-          this.props.onUpdateCustomConfig?.({ mutatorIds: nextPackIds });
-          return;
-        }
-        const nextSet = new Set(enabledUnitSet);
-        if (allEnabled) {
-          for (const id of packUnitIds) nextSet.delete(id);
+      optsBtn.addEventListener('click', () => {
+        if (this.expandedUnitOptions.has(unit.id)) {
+          this.expandedUnitOptions.delete(unit.id);
         } else {
-          for (const id of packUnitIds) nextSet.add(id);
+          this.expandedUnitOptions.add(unit.id);
         }
-        this.props.onUpdateCustomConfig?.({
-          enabledCustomUnits: Array.from(nextSet),
-        });
+        this.renderCustomUnitsModal();
       });
-
-      card.append(
-        el('div', { className: 'mutator-pack-top' }, titleRow, toggleBtn),
-      );
-
-      if (pack.description) {
-        card.append(
-          el('p', { className: 'mutator-pack-desc', text: pack.description }),
-        );
-      }
-
-      if (pack.units.length > 0) {
-        const unitsList = el('div', { className: 'mutator-unit-list' });
-        for (const unit of pack.units) {
-          const isBuilding = unit.kind === 'building';
-          const isUnitEnabled = enabledUnitSet.has(unit.id);
-          const unitOptions = unit.options ?? [];
-          const modifiedOptCount = this.countModifiedUnitOptions(
-            unit.id,
-            unitOptions,
-            custom.modOptions,
-          );
-          const isExpanded = this.expandedUnitOptions.has(unit.id);
-
-          const item = el('div', {
-            className: `mutator-unit-item ${isUnitEnabled ? 'is-enabled' : 'is-disabled'}`,
-          });
-
-          const checkboxId = `mutator-unit-toggle-${unit.id}`;
-          const checkbox = el('input', {
-            className: 'mutator-unit-checkbox',
-            attrs: {
-              id: checkboxId,
-              type: 'checkbox',
-              'aria-label': `Enable ${unit.name}`,
-              ...(isUnitEnabled ? { checked: '' } : {}),
-              ...(locked ? { disabled: '' } : {}),
-            },
-          });
-          checkbox.checked = isUnitEnabled;
-          checkbox.addEventListener('change', () => {
-            if (locked) return;
-            const nextSet = new Set(enabledUnitSet);
-            if (checkbox.checked) {
-              nextSet.add(unit.id);
-            } else {
-              nextSet.delete(unit.id);
-            }
-            this.props.onUpdateCustomConfig?.({
-              enabledCustomUnits: Array.from(nextSet),
-            });
-          });
-
-          const infoLabel = el(
-            'label',
-            {
-              className: 'mutator-unit-info',
-              attrs: {
-                for: checkboxId,
-                ...(unit.description ? { title: unit.description } : {}),
-              },
-            },
-            el('span', {
-              className: `mutator-kind-tag ${isBuilding ? 'is-building' : 'is-unit'}`,
-              text: isBuilding ? 'BUILDING' : 'UNIT',
-            }),
-            el('span', { className: 'mutator-unit-name', text: unit.name }),
-            unit.description
-              ? el('span', {
-                  className: 'mutator-unit-desc',
-                  text: unit.description,
-                })
-              : null,
-          );
-
-          const row = el(
-            'div',
-            { className: 'mutator-unit-row' },
-            checkbox,
-            infoLabel,
-          );
-
-          if (unitOptions.length > 0) {
-            const optsBtn = el(
-              'button',
-              {
-                className: `mutator-unit-options-btn ${isExpanded ? 'is-open' : ''}`,
-                attrs: {
-                  type: 'button',
-                  'aria-expanded': String(isExpanded),
-                  'aria-label': `Options for ${unit.name}`,
-                },
-              },
-              el('span', {
-                text: `Options ${isExpanded ? '▴' : '▾'}`,
-              }),
-              modifiedOptCount > 0
-                ? el('span', {
-                    className: 'mutator-unit-mod-badge',
-                    text: String(modifiedOptCount),
-                  })
-                : null,
-            );
-            optsBtn.addEventListener('click', () => {
-              if (this.expandedUnitOptions.has(unit.id)) {
-                this.expandedUnitOptions.delete(unit.id);
-              } else {
-                this.expandedUnitOptions.add(unit.id);
-              }
-              if (this.latestState) {
-                this.render(this.latestState, this.latestIsHost);
-              }
-            });
-            row.append(optsBtn);
-          }
-
-          item.append(row);
-
-          if (isExpanded && unitOptions.length > 0) {
-            const optDisabled = locked || !isUnitEnabled;
-            const drawer = el('div', {
-              className: `mutator-unit-options-drawer ${!isUnitEnabled ? 'is-disabled' : ''}`,
-            });
-            if (!isUnitEnabled) {
-              drawer.append(
-                el('p', {
-                  className: 'mutator-unit-disabled-hint',
-                  text: 'Enable unit to customize',
-                }),
-              );
-            }
-            for (const opt of unitOptions) {
-              drawer.append(
-                this.renderUnitOptionControl(
-                  unit,
-                  opt,
-                  custom.modOptions,
-                  optDisabled,
-                ),
-              );
-            }
-            item.append(drawer);
-          }
-
-          unitsList.append(item);
-        }
-        card.append(unitsList);
-      }
-
-      grid.append(card);
+      topRow.append(optsBtn);
     }
 
-    section.append(grid);
-    return section;
+    card.append(topRow);
+
+    if (unit.description) {
+      card.append(
+        el('p', { className: 'cu-unit-desc', text: unit.description }),
+      );
+    }
+
+    if (isExpanded && unitOptions.length > 0) {
+      const optDisabled = locked || !isUnitEnabled;
+      const drawer = el('div', {
+        className: `mutator-unit-options-drawer ${!isUnitEnabled ? 'is-disabled' : ''}`,
+      });
+      if (!isUnitEnabled) {
+        drawer.append(
+          el('p', {
+            className: 'mutator-unit-disabled-hint',
+            text: 'Enable unit to customize',
+          }),
+        );
+      }
+      for (const opt of unitOptions) {
+        drawer.append(
+          this.renderUnitOptionControl(
+            unit,
+            opt,
+            custom.modOptions,
+            optDisabled,
+          ),
+        );
+      }
+      card.append(drawer);
+    }
+
+    return card;
   }
 
   private buildFilterBar(modifiedCount: number, locked: boolean): HTMLElement {

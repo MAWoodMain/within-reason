@@ -19,7 +19,11 @@ import {
   importChobbyPresets,
   savePreset,
 } from '../src/api.js';
-import { ModOptionsPanel } from '../src/components/ModOptionsPanel.js';
+import {
+  CUSTOM_UNIT_CATEGORIES,
+  ModOptionsPanel,
+  resolveCustomUnitCategory,
+} from '../src/components/ModOptionsPanel.js';
 import {
   buildSyntheticStartBoxes,
   clampPointToMap,
@@ -457,6 +461,9 @@ interface FakeNode {
   checked: boolean;
   selected: boolean;
   open: boolean;
+  scrollTop: number;
+  selectionStart: number | null;
+  parentNode: FakeNode | null;
   attrs: Record<string, string>;
   children: FakeNode[];
   listeners: Record<string, Array<(event?: unknown) => void>>;
@@ -465,12 +472,20 @@ interface FakeNode {
   append(...nodes: Array<FakeNode | string>): void;
   appendChild(node: FakeNode): FakeNode;
   replaceChildren(...nodes: FakeNode[]): void;
+  remove(): void;
+  querySelector(selector: string): FakeNode | null;
+  focus(): void;
+  setSelectionRange(start: number, end: number): void;
   addEventListener(type: string, cb: (event?: unknown) => void): void;
   click(): void;
-  dispatch(type: string): void;
+  dispatch(type: string, event?: unknown): void;
 }
 
-function createFakeDom(): { root: HTMLElement } {
+function createFakeDom(): {
+  root: HTMLElement;
+  body: FakeNode;
+  dispatchDocumentKey: (key: string) => void;
+} {
   function makeNode(tagName: string): FakeNode {
     const node: FakeNode = {
       tagName: tagName.toUpperCase(),
@@ -480,6 +495,9 @@ function createFakeDom(): { root: HTMLElement } {
       checked: false,
       selected: false,
       open: false,
+      scrollTop: 0,
+      selectionStart: null,
+      parentNode: null,
       attrs: {},
       children: [],
       listeners: {},
@@ -494,20 +512,44 @@ function createFakeDom(): { root: HTMLElement } {
       },
       append(...nodes: Array<FakeNode | string>) {
         for (const n of nodes) {
-          if (typeof n === 'string') {
-            this.children.push(makeTextNode(n));
-          } else {
-            this.children.push(n);
-          }
+          const child = typeof n === 'string' ? makeTextNode(n) : n;
+          child.parentNode = this;
+          this.children.push(child);
         }
       },
       appendChild(child: FakeNode) {
+        child.parentNode = this;
         this.children.push(child);
         return child;
       },
       replaceChildren(...nodes: FakeNode[]) {
+        for (const prev of this.children) {
+          prev.parentNode = null;
+        }
         this.children = [...nodes];
+        for (const child of this.children) {
+          child.parentNode = this;
+        }
       },
+      remove() {
+        if (!this.parentNode) return;
+        this.parentNode.children = this.parentNode.children.filter(
+          (c) => c !== this,
+        );
+        this.parentNode = null;
+      },
+      querySelector(selector: string) {
+        if (selector.startsWith('.')) {
+          const cls = selector.slice(1);
+          const matches = findNodes(this, (n) =>
+            n.className.split(/\s+/).includes(cls),
+          );
+          return matches[0] ?? null;
+        }
+        return null;
+      },
+      focus() {},
+      setSelectionRange() {},
       addEventListener(type: string, cb: (event?: unknown) => void) {
         if (!this.listeners[type]) this.listeners[type] = [];
         this.listeners[type].push(cb);
@@ -515,13 +557,13 @@ function createFakeDom(): { root: HTMLElement } {
       click() {
         if ('disabled' in this.attrs) return;
         for (const cb of this.listeners.click ?? []) {
-          cb({ preventDefault() {} });
+          cb({ preventDefault() {}, target: this });
         }
       },
-      dispatch(type: string) {
+      dispatch(type: string, event?: unknown) {
         if ('disabled' in this.attrs) return;
         for (const cb of this.listeners[type] ?? []) {
-          cb({ preventDefault() {} });
+          cb(event ?? { preventDefault() {}, target: this });
         }
       },
     };
@@ -535,9 +577,22 @@ function createFakeDom(): { root: HTMLElement } {
     };
   }
 
+  const body = makeNode('body');
+  const docListeners: Record<string, Array<(event?: unknown) => void>> = {};
+
   globalThis.document = {
+    body: body as unknown as HTMLElement,
+    activeElement: null,
     createElement: (tag: string) => makeNode(tag) as unknown as HTMLElement,
     createTextNode: (text: string) => makeTextNode(text) as unknown as Text,
+    addEventListener: (type: string, cb: (event?: unknown) => void) => {
+      if (!docListeners[type]) docListeners[type] = [];
+      docListeners[type].push(cb);
+    },
+    removeEventListener: (type: string, cb: (event?: unknown) => void) => {
+      if (!docListeners[type]) return;
+      docListeners[type] = docListeners[type].filter((fn) => fn !== cb);
+    },
   } as unknown as Document;
 
   globalThis.window = {
@@ -545,7 +600,15 @@ function createFakeDom(): { root: HTMLElement } {
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
   } as unknown as Window & typeof globalThis;
 
-  return { root: makeNode('div') as unknown as HTMLElement };
+  return {
+    root: makeNode('div') as unknown as HTMLElement,
+    body,
+    dispatchDocumentKey: (key: string) => {
+      for (const cb of [...(docListeners.keydown ?? [])]) {
+        cb({ key, preventDefault() {} });
+      }
+    },
+  };
 }
 
 function findNodes(
@@ -561,12 +624,23 @@ function findNodes(
   return out;
 }
 
-describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
+function collectAllText(node: unknown): string {
+  const fake = node as FakeNode;
+  const parts: string[] = [];
+  if (fake.textContent) parts.push(fake.textContent);
+  for (const child of fake.children ?? []) {
+    const childText = collectAllText(child);
+    if (childText) parts.push(childText);
+  }
+  return parts.join(' ');
+}
+
+describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
   const sampleCatalog: BarMutatorCatalogEntry[] = [
     {
       id: 'bar-resume-test-pack',
       name: 'BAR Resume Test Pack',
-      version: '1.0.0',
+      version: 'custom-v1',
       description: 'Adds experimental test units and structures.',
       units: [
         {
@@ -607,6 +681,19 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
           name: 'Fusion Relay',
           kind: 'building',
           description: 'Compact energy booster',
+        },
+        {
+          id: 'test_def_1',
+          name: 'Arc Spire',
+          kind: 'building',
+          category: 'defense',
+          description: 'Tesla defense tower',
+        },
+        {
+          id: 'test_air_1',
+          name: 'Stormhawk',
+          kind: 'unit',
+          description: 'Heavy strike gunship',
         },
       ],
     },
@@ -650,8 +737,75 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
     };
   }
 
-  it('toggles individual units and pack Enable All / Disable All via enabledCustomUnits', () => {
-    const { root } = createFakeDom();
+  it('resolves explicit and keyword-inferred functional custom unit categories', () => {
+    expect(CUSTOM_UNIT_CATEGORIES.map((c) => c.id)).toEqual([
+      'economy',
+      'defense',
+      'ground',
+      'air',
+      'naval',
+      'experimental',
+      'utility',
+    ]);
+
+    expect(
+      resolveCustomUnitCategory({
+        id: 'u1',
+        name: 'Any Name',
+        kind: 'unit',
+        category: 'naval',
+        description: 'Even with tank in description',
+      }),
+    ).toBe('naval');
+
+    expect(
+      resolveCustomUnitCategory({
+        id: 'u2',
+        name: 'Fusion Relay',
+        kind: 'building',
+        description: 'Compact energy booster',
+      }),
+    ).toBe('economy');
+
+    expect(
+      resolveCustomUnitCategory({
+        id: 'u3',
+        name: 'Bastion Turret',
+        kind: 'building',
+        description: 'Heavy laser perimeter defense',
+      }),
+    ).toBe('defense');
+
+    expect(
+      resolveCustomUnitCategory({
+        id: 'u4',
+        name: 'Goliath Scout',
+        kind: 'unit',
+        description: 'High-speed recon bot',
+      }),
+    ).toBe('ground');
+
+    expect(
+      resolveCustomUnitCategory({
+        id: 'u5',
+        name: 'Stormhawk',
+        kind: 'unit',
+        description: 'Heavy strike gunship',
+      }),
+    ).toBe('air');
+
+    expect(
+      resolveCustomUnitCategory({
+        id: 'u6',
+        name: 'Support Rig',
+        kind: 'unit',
+        description: 'Logistics beacon',
+      }),
+    ).toBe('utility');
+  });
+
+  it('renders compact Custom Units bar without pack metadata and opens functional modal on click', () => {
+    const { root, body, dispatchDocumentKey } = createFakeDom();
     const updates: Array<{ mutatorIds?: string[]; enabledCustomUnits?: string[] }> = [];
     const panel = new ModOptionsPanel(root, {
       onSetModOptions: () => {},
@@ -663,59 +817,122 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
     panel.setMutatorCatalog(sampleCatalog);
     panel.render(makeCustomRoomState([], []), true);
 
-    const packButtons = findNodes(root, (n) =>
-      n.className.includes('mutator-toggle-btn'),
+    // Compact Custom Units Bar rendered without pack names, versions, or "Mutators"
+    const bar = findNodes(root, (n) =>
+      n.className.includes('custom-units-bar'),
     );
-    expect(packButtons).toHaveLength(1);
-    expect(packButtons[0].textContent).toBe('Enable All');
-    expect(packButtons[0].getAttribute('disabled')).toBeNull();
+    expect(bar).toHaveLength(1);
+    const barText = collectAllText(bar[0]);
+    expect(barText).toContain('Custom Units');
+    expect(barText).toContain('None');
+    expect(barText).toContain('Manage Custom Units');
+    expect(collectAllText(root)).not.toContain('BAR Resume Test Pack');
+    expect(collectAllText(root)).not.toContain('vcustom-v1');
+    expect(collectAllText(root)).not.toContain('Mutators');
 
-    // Enable All emits all units in pack
-    packButtons[0].click();
+    // Open modal
+    const manageBtn = findNodes(root, (n) =>
+      n.className.includes('cu-manage-btn'),
+    )[0];
+    manageBtn.click();
+
+    const overlays = findNodes(body, (n) =>
+      n.className.includes('custom-units-modal-overlay'),
+    );
+    expect(overlays).toHaveLength(1);
+    const modalText = collectAllText(overlays[0]);
+    expect(modalText).not.toContain('BAR Resume Test Pack');
+    expect(modalText).not.toContain('vcustom-v1');
+    expect(modalText).not.toContain('Mutators');
+
+    // Organized into functional category headings in canonical order
+    const headings = findNodes(overlays[0], (n) =>
+      n.className.includes('cu-category-heading'),
+    );
+    expect(headings.map((h) => collectAllText(h))).toEqual([
+      'Economy & Energy 1',
+      'Defense & Fortifications 1',
+      'Ground Combat 1',
+      'Air & Gunships 1',
+    ]);
+
+    // Enable All emits all flattened units
+    const enableAllBtn = findNodes(overlays[0], (n) =>
+      n.className.includes('cu-enable-all-btn'),
+    )[0];
+    expect(enableAllBtn.getAttribute('disabled')).toBeNull();
+    enableAllBtn.click();
     expect(updates[0]).toEqual({
-      enabledCustomUnits: ['test_bot_1', 'test_bldg_1'],
+      enabledCustomUnits: [
+        'test_bot_1',
+        'test_bldg_1',
+        'test_def_1',
+        'test_air_1',
+      ],
     });
 
-    // Re-render with all units enabled -> button reads Disable All
-    panel.render(
-      makeCustomRoomState([], ['test_bot_1', 'test_bldg_1']),
-      true,
-    );
-    const activePackButtons = findNodes(root, (n) =>
-      n.className.includes('mutator-toggle-btn'),
-    );
-    expect(activePackButtons[0].textContent).toBe('Disable All');
-    activePackButtons[0].click();
-    expect(updates[1]).toEqual({ enabledCustomUnits: [] });
+    // Simulate live WS re-render while modal is open and preserve body scrollTop
+    const modalBody = findNodes(overlays[0], (n) =>
+      n.className.includes('custom-units-modal-body'),
+    )[0];
+    modalBody.scrollTop = 140;
 
-    // Individual unit checkbox toggle
     panel.render(makeCustomRoomState([], ['test_bot_1']), true);
-    const unitCheckboxes = findNodes(root, (n) =>
+    const refreshedBody = findNodes(body, (n) =>
+      n.className.includes('custom-units-modal-body'),
+    )[0];
+    expect(refreshedBody.scrollTop).toBe(140);
+
+    // Compact bar now shows "1 active" and unit tag
+    const activeBarText = collectAllText(
+      findNodes(root, (n) => n.className.includes('custom-units-bar'))[0],
+    );
+    expect(activeBarText).toContain('1 active');
+    expect(activeBarText).toContain('Goliath Scout');
+
+    // Toggle an individual unit checkbox inside the modal
+    const unitCheckboxes = findNodes(body, (n) =>
       n.className.includes('mutator-unit-checkbox'),
     );
-    expect(unitCheckboxes).toHaveLength(2);
-    expect(unitCheckboxes[0].checked).toBe(true);
-    expect(unitCheckboxes[1].checked).toBe(false);
-
-    // Enable second unit
-    unitCheckboxes[1].checked = true;
-    unitCheckboxes[1].dispatch('change');
-    expect(updates[2]).toEqual({
+    expect(unitCheckboxes).toHaveLength(4);
+    const fusionCheckbox = unitCheckboxes.find(
+      (cb) => cb.attrs.id === 'mutator-unit-toggle-test_bldg_1',
+    )!;
+    expect(fusionCheckbox.checked).toBe(false);
+    fusionCheckbox.checked = true;
+    fusionCheckbox.dispatch('change');
+    expect(updates[1]).toEqual({
       enabledCustomUnits: ['test_bot_1', 'test_bldg_1'],
     });
 
-    // Non-host renders pack & unit toggles disabled
-    panel.render(makeCustomRoomState([], []), false);
-    const nonHostButtons = findNodes(root, (n) =>
-      n.className.includes('mutator-toggle-btn'),
-    );
-    expect(nonHostButtons[0].getAttribute('disabled')).toBe('');
-    nonHostButtons[0].click();
-    expect(updates).toHaveLength(3);
+    // Clear All emits empty list
+    const clearAllBtn = findNodes(body, (n) =>
+      n.className.includes('cu-clear-all-btn'),
+    )[0];
+    clearAllBtn.click();
+    expect(updates[2]).toEqual({ enabledCustomUnits: [] });
+
+    // Non-host sees "View Custom Units" and disabled toggles in modal
+    panel.render(makeCustomRoomState([], ['test_bot_1']), false);
+    const nonHostManageBtn = findNodes(root, (n) =>
+      n.className.includes('cu-manage-btn'),
+    )[0];
+    expect(nonHostManageBtn.textContent).toBe('View Custom Units');
+    const nonHostEnableAll = findNodes(body, (n) =>
+      n.className.includes('cu-enable-all-btn'),
+    )[0];
+    expect(nonHostEnableAll.getAttribute('disabled')).toBe('');
+
+    // Escape key closes modal cleanly
+    dispatchDocumentKey('Escape');
+    expect(
+      findNodes(body, (n) => n.className.includes('custom-units-modal-overlay')),
+    ).toHaveLength(0);
+    panel.destroy();
   });
 
-  it('expands per-unit options drawer, emits barcu_* updates, and excludes barcu_* from generic Modified count', () => {
-    const { root } = createFakeDom();
+  it('expands per-unit options drawer inside modal, emits barcu_* updates, and excludes barcu_* from generic Modified count', () => {
+    const { root, body } = createFakeDom();
     const modOptCalls: Array<{ updates: Record<string, string | null> }> = [];
     const panel = new ModOptionsPanel(root, {
       onSetModOptions: (params) => {
@@ -740,8 +957,11 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
     );
     expect(modBadge[0].textContent).toBe('0 Modified');
 
+    // Open Custom Units modal
+    findNodes(root, (n) => n.className.includes('cu-manage-btn'))[0].click();
+
     // Unit Options button shows amber badge "1"
-    const optsBtn = findNodes(root, (n) =>
+    const optsBtn = findNodes(body, (n) =>
       n.className.includes('mutator-unit-options-btn'),
     );
     expect(optsBtn).toHaveLength(1);
@@ -752,7 +972,7 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
 
     // Click Options button to open drawer
     optsBtn[0].click();
-    const drawer = findNodes(root, (n) =>
+    const drawer = findNodes(body, (n) =>
       n.className.includes('mutator-unit-options-drawer'),
     );
     expect(drawer).toHaveLength(1);
@@ -778,6 +998,8 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
     expect(modOptCalls[1]).toEqual({
       updates: { barcu_test_bot_1_factory_tier: 't2' },
     });
+
+    panel.destroy();
   });
 
   it('orders Main first and Cheats last, defaults to Main, and wraps options in modopt-scroll-viewport', () => {

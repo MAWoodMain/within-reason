@@ -93,6 +93,13 @@ export class MapAndBoxesPanel {
   private modalOverlayEl: HTMLElement | null = null;
   private modalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
 
+  private infoOpen = false;
+  private infoWrapEl: HTMLElement | null = null;
+  private infoBtnEl: HTMLButtonElement | null = null;
+  private infoPopoverEl: HTMLElement | null = null;
+  private infoOutsideHandler: ((e: MouseEvent) => void) | null = null;
+  private infoKeyHandler: ((e: KeyboardEvent) => void) | null = null;
+
   constructor(root: HTMLElement, props: MapAndBoxesPanelProps) {
     this.root = root;
     this.props = props;
@@ -166,6 +173,65 @@ export class MapAndBoxesPanel {
       }
     }
     this.closeModal();
+    this.detachInfoListeners();
+  }
+
+  private setInfoOpen(open: boolean): void {
+    this.infoOpen = open;
+    if (this.infoBtnEl) {
+      this.infoBtnEl.setAttribute('aria-expanded', String(open));
+      this.infoBtnEl.classList.toggle('is-open', open);
+    }
+    if (this.infoPopoverEl) {
+      this.infoPopoverEl.hidden = !open;
+    }
+    if (open) {
+      this.attachInfoListeners();
+    } else {
+      this.detachInfoListeners();
+    }
+  }
+
+  private attachInfoListeners(): void {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
+      return;
+    }
+    if (!this.infoOutsideHandler) {
+      this.infoOutsideHandler = (e: MouseEvent) => {
+        if (!this.infoOpen) return;
+        if (
+          this.infoWrapEl &&
+          e.target instanceof Node &&
+          this.infoWrapEl.contains(e.target)
+        ) {
+          return;
+        }
+        this.setInfoOpen(false);
+      };
+      document.addEventListener('click', this.infoOutsideHandler);
+    }
+    if (!this.infoKeyHandler) {
+      this.infoKeyHandler = (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && this.infoOpen && !this.modalOpen) {
+          this.setInfoOpen(false);
+        }
+      };
+      document.addEventListener('keydown', this.infoKeyHandler);
+    }
+  }
+
+  private detachInfoListeners(): void {
+    if (typeof document === 'undefined' || typeof document.removeEventListener !== 'function') {
+      return;
+    }
+    if (this.infoOutsideHandler) {
+      document.removeEventListener('click', this.infoOutsideHandler);
+      this.infoOutsideHandler = null;
+    }
+    if (this.infoKeyHandler) {
+      document.removeEventListener('keydown', this.infoKeyHandler);
+      this.infoKeyHandler = null;
+    }
   }
 
   private findCatalogEntry(mapName: string): BarMapCatalogEntry | undefined {
@@ -218,6 +284,10 @@ export class MapAndBoxesPanel {
     if (state.mode !== 'custom' || !state.customLobby) {
       clearChildren(this.root);
       this.closeModal();
+      this.setInfoOpen(false);
+      this.infoWrapEl = null;
+      this.infoBtnEl = null;
+      this.infoPopoverEl = null;
       return;
     }
 
@@ -301,44 +371,88 @@ export class MapAndBoxesPanel {
       this.props.onUpdateCustomConfig({ startPosType: parsed });
     });
 
-    const metaChips = el('div', { className: 'meta-chips' },
-      el('span', { className: 'meta-chip', text: custom.mapName }),
-      catalogEntry
-        ? el('span', {
-            className: 'meta-chip',
-            text: `${catalogEntry.width}×${catalogEntry.height}`,
-          })
-        : null,
-      catalogEntry?.author
-        ? el('span', {
-            className: 'meta-chip',
-            text: `By ${catalogEntry.author}`,
-          })
-        : null,
-      catalogEntry?.certified
-        ? el('span', {
-            className: 'meta-chip chip-certified',
-            text: 'Certified',
-          })
-        : null,
-      playedLabel
-        ? el('span', {
-            className: 'meta-chip chip-popular',
-            text: playedLabel,
-          })
-        : null,
-      el('span', { className: 'meta-chip', text: custom.gameType }),
-      el('span', {
-        className: 'meta-chip',
-        text: `Engine ${custom.engineVersion}`,
-      }),
-      custom.presetName
-        ? el('span', {
-            className: 'meta-chip chip-preset',
-            text: `Preset: ${custom.presetName}`,
-          })
-        : null,
+    const metaSegments: HTMLElement[] = [];
+    if (catalogEntry) {
+      metaSegments.push(
+        el('span', { text: `${catalogEntry.width}×${catalogEntry.height}` }),
+      );
+    }
+    if (catalogEntry?.author) {
+      metaSegments.push(el('span', { text: `By ${catalogEntry.author}` }));
+    }
+    if (catalogEntry?.certified) {
+      metaSegments.push(
+        el('span', { className: 'map-meta-certified', text: 'Certified' }),
+      );
+    }
+    if (playedLabel) {
+      metaSegments.push(
+        el('span', { className: 'map-meta-popular', text: playedLabel }),
+      );
+    }
+    if (custom.presetName) {
+      metaSegments.push(
+        el('span', {
+          className: 'map-meta-preset',
+          text: `Preset: ${custom.presetName}`,
+        }),
+      );
+    }
+
+    const infoBtn = el('button', {
+      className: `map-meta-info-btn ${this.infoOpen ? 'is-open' : ''}`,
+      text: 'ⓘ',
+      attrs: {
+        type: 'button',
+        'aria-label': 'Technical match details',
+        'aria-expanded': String(this.infoOpen),
+        title: `${custom.mapName} · ${custom.gameType} · Engine ${custom.engineVersion}`,
+      },
+    });
+    const makeInfoRow = (label: string, value: string): HTMLElement =>
+      el('div', { className: 'map-meta-info-row' },
+        el('span', { className: 'map-meta-info-key', text: label }),
+        el('span', { className: 'map-meta-info-val', text: value }),
+      );
+    const infoPopover = el('div', {
+      className: 'map-meta-info-popover',
+      attrs: {
+        role: 'region',
+        'aria-label': 'Technical match details',
+      },
+    },
+      makeInfoRow('Map ID', custom.mapName || '—'),
+      makeInfoRow('Game', custom.gameType || '—'),
+      makeInfoRow('Engine', custom.engineVersion || '—'),
     );
+    infoPopover.hidden = !this.infoOpen;
+    infoPopover.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+    infoBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setInfoOpen(!this.infoOpen);
+    });
+
+    const infoWrap = el('div', { className: 'map-meta-info-wrap' }, infoBtn, infoPopover);
+    this.infoWrapEl = infoWrap;
+    this.infoBtnEl = infoBtn;
+    this.infoPopoverEl = infoPopover;
+
+    const metaLine = el('div', { className: 'map-meta-line' });
+    metaSegments.forEach((seg, idx) => {
+      if (idx > 0) {
+        metaLine.append(
+          el('span', {
+            className: 'map-meta-sep',
+            text: '·',
+            attrs: { 'aria-hidden': 'true' },
+          }),
+        );
+      }
+      metaLine.append(seg);
+    });
+    metaLine.append(infoWrap);
 
     const header = el('div', { className: 'custom-map-header' },
       el('div', { className: 'custom-map-title-block' },
@@ -355,7 +469,7 @@ export class MapAndBoxesPanel {
               })
             : null,
         ),
-        metaChips,
+        metaLine,
       ),
       el('div', { className: 'custom-map-actions' },
         el('label', { className: 'startpos-field' },

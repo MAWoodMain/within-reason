@@ -428,6 +428,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     });
   };
 
+  const sendUnauthorized = (
+    res: Response,
+    message: string,
+    statusCode = 401,
+    errorCode = 'UNAUTHORIZED',
+  ): void => {
+    res.status(statusCode).json({
+      error: errorCode,
+      message,
+    });
+  };
+
   const failAuth = async (
     req: Request,
     res: Response,
@@ -759,19 +771,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       next: NextFunction,
     ) => {
       try {
-        const ip = getClientIp(req);
-        const rateCheck = authRateLimiter.check(ip);
-        if (!rateCheck.allowed) {
-          sendRateLimited(res, rateCheck.retryAfterSeconds);
-          return;
-        }
-
         if (!hasAnyAuthenticatedDownloadAccess(req)) {
-          await failAuth(
-            req,
+          sendUnauthorized(
             res,
-            401,
-            'UNAUTHORIZED',
             'Sign in as host or join a room to download the launcher',
           );
           return;
@@ -830,22 +832,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     });
   });
 
-  const requireAnyAuthenticatedAccess = async (
+  const requireAnyAuthenticatedAccess = (
     req: Request,
     res: Response,
-  ): Promise<boolean> => {
-    const ip = getClientIp(req);
-    const rateCheck = authRateLimiter.check(ip);
-    if (!rateCheck.allowed) {
-      sendRateLimited(res, rateCheck.retryAfterSeconds);
-      return false;
-    }
+  ): boolean => {
     if (!hasAnyAuthenticatedDownloadAccess(req)) {
-      await failAuth(
-        req,
+      sendUnauthorized(
         res,
-        401,
-        'UNAUTHORIZED',
         'Sign in as host or join a room to access catalog data',
       );
       return false;
@@ -857,7 +850,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/catalog/maps',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        if (!(await requireAnyAuthenticatedAccess(req, res))) {
+        if (!requireAnyAuthenticatedAccess(req, res)) {
           return;
         }
         const catalogResult = await mapCatalogService.getMaps();
@@ -883,7 +876,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/catalog/mutators',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        if (!(await requireAnyAuthenticatedAccess(req, res))) {
+        if (!requireAnyAuthenticatedAccess(req, res)) {
           return;
         }
         res.json({ mutators: mutatorService.listCatalog() });
@@ -897,12 +890,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/rooms/:id/mutators/:mutatorFile',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const ip = getClientIp(req);
-        const rateCheck = authRateLimiter.check(ip);
-        if (!rateCheck.allowed) {
-          sendRateLimited(res, rateCheck.retryAfterSeconds);
-          return;
-        }
         const roomId = String(req.params.id ?? '');
         const rawFile = String(req.params.mutatorFile ?? '');
         const token = extractToken(req);
@@ -914,11 +901,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             : null);
 
         if (!authToken || !roomManager.authenticateMember(roomId, authToken)) {
-          await failAuth(
-            req,
+          sendUnauthorized(
             res,
-            401,
-            'UNAUTHORIZED',
             'Valid room token required to download mutator archive',
           );
           return;
@@ -982,7 +966,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/catalog/minimap',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        if (!(await requireAnyAuthenticatedAccess(req, res))) {
+        if (!requireAnyAuthenticatedAccess(req, res)) {
           return;
         }
         const mapName =
@@ -1015,7 +999,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/catalog/modoptions',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        if (!(await requireAnyAuthenticatedAccess(req, res))) {
+        if (!requireAnyAuthenticatedAccess(req, res)) {
           return;
         }
         const gameType =
@@ -1033,7 +1017,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/presets',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        if (!(await requireAnyAuthenticatedAccess(req, res))) {
+        if (!requireAnyAuthenticatedAccess(req, res)) {
           return;
         }
         res.json({ presets: presetStore.list() });
@@ -1559,22 +1543,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/rooms/:id',
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
-        const ip = getClientIp(req);
-        const rateCheck = authRateLimiter.check(ip);
-        if (!rateCheck.allowed) {
-          sendRateLimited(res, rateCheck.retryAfterSeconds);
-          return;
-        }
         const roomId = req.params.id;
         const token = extractToken(req);
         if (!roomManager.authenticateMember(roomId, token)) {
-          await failAuth(
-            req,
-            res,
-            401,
-            'UNAUTHORIZED',
-            'Valid join token required',
-          );
+          sendUnauthorized(res, 'Valid join token required');
           return;
         }
         res.json({ state: roomManager.getRoomState(roomId) });
@@ -1635,12 +1607,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/rooms/:id/launch',
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
-        const ip = getClientIp(req);
-        const rateCheck = authRateLimiter.check(ip);
-        if (!rateCheck.allowed) {
-          sendRateLimited(res, rateCheck.retryAfterSeconds);
-          return;
-        }
         const token = extractToken(req);
         const hostIp = options.hostIp ?? (req.hostname || '127.0.0.1');
         let payload;
@@ -1655,7 +1621,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             err instanceof RoomError &&
             (err.code === 'UNAUTHORIZED' || err.code === 'ROOM_NOT_FOUND')
           ) {
-            await failAuth(req, res, err.statusCode, err.code, err.message);
+            sendUnauthorized(res, err.message, err.statusCode, err.code);
             return;
           }
           throw err;
@@ -1671,22 +1637,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/rooms/:id/preview',
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
-        const ip = getClientIp(req);
-        const rateCheck = authRateLimiter.check(ip);
-        if (!rateCheck.allowed) {
-          sendRateLimited(res, rateCheck.retryAfterSeconds);
-          return;
-        }
         const roomId = req.params.id;
         const token = extractToken(req);
         if (!roomManager.authenticateMember(roomId, token)) {
-          await failAuth(
-            req,
-            res,
-            401,
-            'UNAUTHORIZED',
-            'Valid join token required',
-          );
+          sendUnauthorized(res, 'Valid join token required');
           return;
         }
 
@@ -1729,22 +1683,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/rooms/:id/minimap',
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
-        const ip = getClientIp(req);
-        const rateCheck = authRateLimiter.check(ip);
-        if (!rateCheck.allowed) {
-          sendRateLimited(res, rateCheck.retryAfterSeconds);
-          return;
-        }
         const roomId = req.params.id;
         const token = extractToken(req);
         if (!roomManager.authenticateMember(roomId, token)) {
-          await failAuth(
-            req,
-            res,
-            401,
-            'UNAUTHORIZED',
-            'Valid join token required',
-          );
+          sendUnauthorized(res, 'Valid join token required');
           return;
         }
 
@@ -1880,7 +1822,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const auth = roomManager.authenticateMember(roomId, token);
 
     if (!auth) {
-      authRateLimiter.recordFailure(ip);
       socket.write(
         'HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n',
       );

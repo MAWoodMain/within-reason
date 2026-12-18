@@ -86,10 +86,20 @@ export type BarMutatorUnitOption =
   | BarMutatorUnitNumberOption
   | BarMutatorUnitListOption;
 
+export type CustomUnitCategory =
+  | 'economy'
+  | 'defense'
+  | 'ground'
+  | 'air'
+  | 'naval'
+  | 'experimental'
+  | 'utility';
+
 export interface BarMutatorUnitSummary {
   id: string;
   name: string;
   kind: 'unit' | 'building';
+  category?: CustomUnitCategory;
   description: string;
   builders?: Record<string, string[]>;
   options?: BarMutatorUnitOption[];
