@@ -18,6 +18,7 @@ import { createServerApp } from '../src/index.js';
 import {
   MatchRunner,
   type MatchStateEvent,
+  resolveEngineDir,
   sanitizeTelemetryLogLine,
 } from '../src/orchestrator/matchRunner.js';
 import { RoomManager } from '../src/rooms/roomManager.js';
@@ -1341,5 +1342,221 @@ describe('MatchRunner & server orchestrator wiring', () => {
       syncProgress: null,
       recentLogs: [],
     });
+  });
+
+  it('resolves engineDir in precedence order and supports clean-container operation with fresh barDataDir === assetCacheDir', async () => {
+    const prevEngineDir = process.env.BAR_ENGINE_DIR;
+    const prevEnginesRoot = process.env.BAR_ENGINES_ROOT;
+    try {
+      process.env.BAR_ENGINE_DIR = '/env/engine-dir';
+      process.env.BAR_ENGINES_ROOT = '/env/engines-root';
+
+      expect(resolveEngineDir('/bar/data', '2026.09.03', '/opt/override')).toBe(
+        path.resolve('/opt/override'),
+      );
+      expect(resolveEngineDir('/bar/data', '2026.09.03')).toBe(
+        path.resolve('/env/engine-dir'),
+      );
+
+      delete process.env.BAR_ENGINE_DIR;
+      expect(resolveEngineDir('/bar/data', '2026.09.03')).toBe(
+        path.join(path.resolve('/env/engines-root'), 'recoil_2026.09.03'),
+      );
+      expect(resolveEngineDir('/bar/data', 'recoil_2026.09.03')).toBe(
+        path.join(path.resolve('/env/engines-root'), 'recoil_2026.09.03'),
+      );
+
+      delete process.env.BAR_ENGINES_ROOT;
+      expect(resolveEngineDir('/bar/data', '2026.09.03')).toBe(
+        path.join('/bar/data', 'engine', 'recoil_2026.09.03'),
+      );
+    } finally {
+      if (prevEngineDir === undefined) {
+        delete process.env.BAR_ENGINE_DIR;
+      } else {
+        process.env.BAR_ENGINE_DIR = prevEngineDir;
+      }
+      if (prevEnginesRoot === undefined) {
+        delete process.env.BAR_ENGINES_ROOT;
+      } else {
+        process.env.BAR_ENGINES_ROOT = prevEnginesRoot;
+      }
+    }
+
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-clean-container-'));
+    const tempBaseDir = path.join(stubRoot, 'matches');
+    const freshDataCache = path.join(stubRoot, 'fresh-data-cache');
+    const engineDir = path.join(stubRoot, 'opt-engine');
+    const widgetPath = path.join(stubRoot, 'bar_resume_ai_worker.lua');
+    const prLogPath = path.join(stubRoot, 'pr-downloader.log');
+
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+    fs.mkdirSync(path.join(engineDir, 'AI', 'Skirmish', 'BARb', 'stable'), {
+      recursive: true,
+    });
+    fs.mkdirSync(path.join(engineDir, 'base'), { recursive: true });
+    fs.writeFileSync(
+      path.join(engineDir, 'AI', 'Skirmish', 'BARb', 'stable', 'AIInfo.lua'),
+      '-- barb\n',
+      'utf8',
+    );
+    fs.writeFileSync(path.join(engineDir, 'base', 'springcontent.sdz'), 'base', 'utf8');
+    fs.writeFileSync(widgetPath, '-- stub widget\n', 'utf8');
+
+    const stubPrDownloader = path.join(engineDir, 'pr-downloader');
+    fs.writeFileSync(
+      stubPrDownloader,
+      [
+        '#!/usr/bin/env sh',
+        'set -eu',
+        `printf 'ARGS=%s\\n' "$*" >> "${prLogPath}"`,
+        `printf 'PRD_HTTP_SEARCH_URL=%s\\n' "\${PRD_HTTP_SEARCH_URL:-}" >> "${prLogPath}"`,
+        `printf 'PRD_RAPID_USE_STREAMER=%s\\n' "\${PRD_RAPID_USE_STREAMER:-}" >> "${prLogPath}"`,
+        `printf 'PRD_RAPID_REPO_MASTER=%s\\n' "\${PRD_RAPID_REPO_MASTER:-}" >> "${prLogPath}"`,
+        'writepath=""',
+        'prev=""',
+        'for arg in "$@"; do',
+        '  if [ "$prev" = "--filesystem-writepath" ]; then writepath="$arg"; fi',
+        '  prev="$arg"',
+        'done',
+        'mkdir -p "$writepath/maps" "$writepath/packages" "$writepath/pool/00" "$writepath/rapid/repos-cdn.beyondallreason.dev/byar"',
+        'printf "downloaded-map" > "$writepath/maps/aurelia_v4.1.sd7"',
+        'printf "downloaded-pkg" > "$writepath/packages/gamepkg.sdp"',
+        'printf "downloaded-chunk" > "$writepath/pool/00/chunk.gz"',
+        'printf "downloaded-rapid" > "$writepath/rapid/repos-cdn.beyondallreason.dev/byar/versions.gz"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const stubDedicated = path.join(stubRoot, 'stub-dedicated.sh');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env sh',
+        'trap "exit 0" TERM INT',
+        'echo "[BarResume] STATE=WAITING_FOR_CLIENTS expected=2"',
+        'while true; do sleep 0.1; done',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const stubHeadless = path.join(engineDir, 'spring-headless');
+    fs.writeFileSync(
+      stubHeadless,
+      [
+        '#!/usr/bin/env sh',
+        'trap "exit 0" TERM INT',
+        'while true; do sleep 0.1; done',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    cleanups.push(async () => {
+      fs.rmSync(stubRoot, { recursive: true, force: true });
+    });
+
+    // When barDataDir !== assetCacheDir and barDataDir does not exist, start() still rejects
+    const missingBarRunner = new MatchRunner({
+      barDataDir: path.join(stubRoot, 'missing-bar-dir'),
+      assetCacheDir: path.join(stubRoot, 'other-cache-dir'),
+      engineDir,
+      dedicatedBin: stubDedicated,
+      aiWorkerWidgetPath: widgetPath,
+      tempBaseDir,
+    });
+    await expect(
+      missingBarRunner.start({
+        roomId: 'missing-bar-room',
+        engineVersion: '2026.09.03',
+        targetFrame: 100,
+        demoBuffer: Buffer.from('stub-demo'),
+        resumeConfig: {
+          hostPort: 9456,
+          slots: [{ playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 }],
+        },
+      }),
+    ).rejects.toThrow('BAR data directory not found');
+
+    expect(fs.existsSync(freshDataCache)).toBe(false);
+
+    const runner = new MatchRunner({
+      barDataDir: freshDataCache,
+      assetCacheDir: freshDataCache,
+      engineDir,
+      dedicatedBin: stubDedicated,
+      aiWorkerWidgetPath: widgetPath,
+      tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 500,
+    });
+    cleanups.push(() => runner.stop());
+
+    const statuses: MatchStatus[] = [];
+    runner.on('state', (ev: MatchStateEvent) => {
+      statuses.push(ev.status);
+    });
+
+    await runner.start({
+      roomId: 'clean-container-room',
+      engineVersion: '2026.09.03',
+      mapName: 'Aurelia v4.1',
+      gameType: 'Beyond All Reason test-12345',
+      targetFrame: 100,
+      demoBuffer: Buffer.from('stub-demo'),
+      resumeConfig: {
+        hostPort: 9457,
+        slots: [
+          { playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 },
+          { playerNum: 1, role: 'ai', teamId: 1, aiShortName: 'BARb' },
+        ],
+        aiWorkers: [
+          { workerIndex: 0, playerNum: 10, name: 'AI_0', password: 'ai0', assignedTeams: [1] },
+        ],
+      },
+    });
+
+    expect(runner.getStatus()).toBe('WAITING_FOR_CLIENTS');
+    expect(statuses).toContain('WAITING_FOR_CLIENTS');
+    expect(runner.getWorkerCount()).toBe(1);
+
+    // freshDataCache was auto-created and does NOT contain an engine/ directory
+    expect(fs.existsSync(freshDataCache)).toBe(true);
+    expect(fs.existsSync(path.join(freshDataCache, 'engine'))).toBe(false);
+
+    // pr-downloader was invoked with --filesystem-writepath, --download-game, --download-map, and BAR PRD_* env vars
+    const prLog = fs.readFileSync(prLogPath, 'utf8');
+    expect(prLog).toContain(`--filesystem-writepath ${freshDataCache}`);
+    expect(prLog).toContain('--download-game Beyond All Reason test-12345');
+    expect(prLog).toContain('--download-map Aurelia v4.1');
+    expect(prLog).toContain('PRD_HTTP_SEARCH_URL=https://files-cdn.beyondallreason.dev/find');
+    expect(prLog).toContain('PRD_RAPID_USE_STREAMER=false');
+    expect(prLog).toContain('PRD_RAPID_REPO_MASTER=https://repos-cdn.beyondallreason.dev/repos.gz');
+
+    // Worker isolation directory links downloaded assets + separate engineDir assets (AI, base)
+    const workerDir = path.join(runner.getWorkDir()!, 'worker-0');
+    expect(fs.readlinkSync(path.join(workerDir, 'maps', 'aurelia_v4.1.sd7'))).toBe(
+      path.join(freshDataCache, 'maps', 'aurelia_v4.1.sd7'),
+    );
+    expect(fs.readlinkSync(path.join(workerDir, 'packages'))).toBe(
+      path.join(freshDataCache, 'packages'),
+    );
+    expect(fs.readlinkSync(path.join(workerDir, 'pool'))).toBe(
+      path.join(freshDataCache, 'pool'),
+    );
+    expect(fs.readlinkSync(path.join(workerDir, 'rapid'))).toBe(
+      path.join(freshDataCache, 'rapid'),
+    );
+    expect(fs.readlinkSync(path.join(workerDir, 'AI'))).toBe(
+      path.join(engineDir, 'AI'),
+    );
+    expect(fs.readlinkSync(path.join(workerDir, 'base'))).toBe(
+      path.join(engineDir, 'base'),
+    );
+
+    await runner.stop();
+    expect(runner.getStatus()).toBe('STOPPED');
   });
 });

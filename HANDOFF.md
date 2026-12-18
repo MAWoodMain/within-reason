@@ -6,10 +6,10 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 
 ## Current State
 
-- **Active Phase:** Complete, Hardened & Friend-Ready on `master`!
-- **Last Completed Milestone:** Friend-readiness refinement pass (`2026-12-18 09:55 UTC`): Local BAR Replays browser, built-in Windows/Linux launcher downloads (`/downloads/`), instant Activity Chart + 2D Tactical Minimap + Chat/Event preview (`5ac9c4e`), live `In-Game` badges + server log drawer + bulk AI controls (`5b048e3`), `CLIENT_DISCONNECTED` + `WaitingForClients` immediate reconnect + pre-`T` resigned-slot E2E (`a62064a`, patch `0006`), and `scripts/start-host.sh`.
-- **Git Repo:** Local-only git repo at `~/code/bar-resume` (**no remote configured** — do not add one unless asked).
-- **Quickstart Guide:** See `README.md` for step-by-step host + Windows/Linux friend setup instructions.
+- **Active Phase:** Production-Hardened & Packaged for GitHub GHCR / Unraid NAS!
+- **Last Completed Milestone:** BAR Tactical UI redesign, public-facing security hardening (pre-upload auth gate, signed `HttpOnly` session cookies, instance-wide brute-force rate limiter, authenticated launcher downloads), clean-container `MatchRunner` asset provisioning, and 5-stage `Dockerfile` + GitHub Actions GHCR pipeline (`ghcr.io/mawoodmain/bar-resume:latest`) (`2026-12-18 17:04 UTC`).
+- **Git Repo:** `~/code/bar-resume` → `https://github.com/MAWoodMain/bar-resume` (GHCR package `ghcr.io/mawoodmain/bar-resume:latest`).
+- **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 
 ---
 

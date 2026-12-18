@@ -36,7 +36,7 @@ export class LaunchPanel {
   private inspectingLaunch = false;
   private lastClaimedPlayerNum: number | null | undefined = undefined;
   private previewGeneration = 0;
-  private launcherBoxOpen = false;
+  private launcherBoxOpen: boolean | null = null;
   private serverLogOpen = false;
   private latestRenderArgs: {
     state: RoomState;
@@ -525,7 +525,8 @@ export class LaunchPanel {
     // 7. First-time Launcher Download & Setup
     panel.append(
       buildLauncherDownloadBox({
-        open: this.launcherBoxOpen,
+        variant: 'details',
+        open: this.launcherBoxOpen ?? state.matchStatus === 'IDLE',
         onToggle: (open) => {
           this.launcherBoxOpen = open;
         },

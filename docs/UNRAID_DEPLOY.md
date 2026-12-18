@@ -1,0 +1,101 @@
+# Deploying BAR Resume on Unraid NAS (`play.example.com`)
+
+This guide covers deploying `ghcr.io/mawoodmain/bar-resume:latest` on Unraid with **Host** networking behind an Nginx reverse proxy (`https://play.example.com`) and UDP port forwarding for game connections.
+
+## Ports & Network Architecture
+
+| Traffic | Port / Protocol | Exposure | Purpose |
+|---|---|---|---|
+| Web UI & WebSockets | `8453/TCP` | **LAN / Nginx Reverse Proxy only** | Lobby web UI, authenticated API, `/ws`, `/downloads/*` |
+| BAR Game Server | `8452/UDP` | **Port-forward on Router -> Unraid IP** | Stock BAR client UDP gameplay connection (`spring-dedicated`) |
+
+## 1. Unraid Docker Container Configuration
+
+In Unraid WebGUI → **Docker** → **Add Container**:
+
+- **Name:** `bar-resume`
+- **Repository:** `ghcr.io/mawoodmain/bar-resume:latest`
+- **Network Type:** `Host`
+- **WebUI:** `http://[IP]:8453`
+- **Console shell command:** `Bash`
+
+### Volume Mapping
+
+| Container Path | Host Path | Access Mode | Purpose |
+|---|---|---|---|
+| `/data` | `/mnt/user/appdata/bar-resume` | Read/Write | Persistent BAR map/game cache (`pr-downloader`) + optional `cache/demos/` |
+
+### Environment Variables
+
+| Variable | Value | Notes |
+|---|---|---|
+| `PORT` | `8453` | HTTP/WebSocket listen port (Host mode) |
+| `BAR_HOST_PORT` | `8452` | UDP port for `spring-dedicated` |
+| `BAR_HOST_IP` | `game.example.com` | Public hostname sent to players' BAR launchers for UDP connect |
+| `TRUST_PROXY` | `1` | Trust Nginx `X-Forwarded-For` / `X-Forwarded-Proto` for rate limiting & `Secure` cookies |
+| `BAR_RESUME_HOST_SECRET` | `<strong-random-passphrase>` | Required secret to unlock the Host Console and upload replays |
+
+## 2. Router Port Forwarding
+
+Forward **only** the UDP game port on your router:
+
+- **External Port:** `8452` (UDP)
+- **Internal IP:** `<Unraid LAN IP>`
+- **Internal Port:** `8452` (UDP)
+
+Do **not** port-forward TCP `8453` directly; expose the web UI exclusively through HTTPS on your Nginx reverse proxy.
+
+## 3. Nginx Reverse Proxy Configuration (`play.example.com`)
+
+Point `https://play.example.com` to `http://<Unraid LAN IP>:8453` with WebSockets enabled and a 60 MB upload ceiling:
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name play.example.com;
+
+    # Your TLS certificate config here ...
+
+    client_max_body_size 60m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8453; # or http://<UNRAID_IP>:8453
+        proxy_http_version 1.1;
+
+        # WebSocket support (/ws)
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        # Forwarded client identity & HTTPS scheme (used by TRUST_PROXY=1)
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}
+```
+
+If using **Nginx Proxy Manager**:
+- **Scheme:** `http`, **Forward Hostname / IP:** `<Unraid LAN IP>`, **Forward Port:** `8453`
+- Enable **Websockets Support**, **Force SSL**, **HTTP/2 Support**
+- Under **Advanced** → Custom Nginx Configuration, add:
+  ```nginx
+  client_max_body_size 60m;
+  proxy_read_timeout 3600s;
+  ```
+
+## 4. Security Features Built In
+
+- **Pre-Auth Gate:** Unauthenticated visitors only see the Host Sign-In / Room Join gate. No upload forms, URL inputs, or launcher downloads are exposed until authenticated.
+- **Pre-Upload Enforcement:** Unauthenticated multipart uploads to `POST /api/rooms` are rejected with `401` before `multer` parses or buffers any bytes.
+- **Instance-Wide Brute-Force Rate Limiting:** Failed host secrets, room passcodes, or tokens are tracked across the entire instance (as well as per IP via `X-Forwarded-For`), with progressive instance-wide lockouts (`30s` → `2m` → `10m` → `30m`) and artificial failure delays.
+- **Authenticated Launcher Downloads:** `/downloads/bar-resume-launcher-{windows-amd64.exe,linux-amd64}` requires either a signed `HttpOnly` host session cookie or a valid room member cookie/token.
+
+## 5. First-Time Player Setup
+
+1. Host unlocks `https://play.example.com` with `BAR_RESUME_HOST_SECRET`, creates a room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + room passcode.
+2. Friends open the invite URL, enter the room passcode, and immediately see the **Launcher Download** links (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
+3. Once `install-uri` is run once, clicking **Launch BAR & Join Match** opens their stock BAR client directly into the resumed game over `game.example.com:8452/UDP`.

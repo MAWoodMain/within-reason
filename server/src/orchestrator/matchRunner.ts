@@ -39,11 +39,13 @@ export interface MatchRunnerOptions {
   barDataDir?: string;
   /** Persistent writable cache for auto-downloaded maps/games (defaults to BAR_RESUME_CACHE_DIR or ~/.bar-resume/data) */
   assetCacheDir?: string;
-  /** Path to pr-downloader binary (defaults to <barDataDir>/engine/recoil_<engineVersion>/pr-downloader) */
+  /** Override directory containing Recoil engine binaries and assets (spring-headless, pr-downloader, AI/, base/) */
+  engineDir?: string;
+  /** Path to pr-downloader binary (defaults to <engineDir>/pr-downloader) */
   prDownloaderBin?: string;
   /** Path to patched spring-dedicated binary (defaults to repo engine-patch/build/spring-dedicated) */
   dedicatedBin?: string;
-  /** Path to spring-headless binary (defaults to <barDataDir>/engine/recoil_<engineVersion>/spring-headless) */
+  /** Path to spring-headless binary (defaults to <engineDir>/spring-headless) */
   headlessBin?: string;
   /** Path to ai-worker/LuaUI/Widgets/bar_resume_ai_worker.lua */
   aiWorkerWidgetPath?: string;
@@ -446,6 +448,28 @@ function formatEngineDirName(engineVersion: string): string {
     : `recoil_${engineVersion}`;
 }
 
+export function resolveEngineDir(
+  barDataDir: string,
+  engineVersion: string,
+  overrideDir?: string,
+): string {
+  if (overrideDir?.trim()) {
+    return path.resolve(overrideDir);
+  }
+  const envEngineDir = process.env.BAR_ENGINE_DIR?.trim();
+  if (envEngineDir) {
+    return path.resolve(envEngineDir);
+  }
+  const envEnginesRoot = process.env.BAR_ENGINES_ROOT?.trim();
+  if (envEnginesRoot) {
+    return path.join(
+      path.resolve(envEnginesRoot),
+      formatEngineDirName(engineVersion),
+    );
+  }
+  return path.join(barDataDir, 'engine', formatEngineDirName(engineVersion));
+}
+
 function assertSafeIniToken(value: string, fieldName: string): void {
   if (/[\r\n{};]/.test(value)) {
     throw new Error(`Unsafe characters in ${fieldName}`);
@@ -715,10 +739,10 @@ export class MatchRunner extends EventEmitter {
     const assetCacheDir = path.resolve(
       this.options.assetCacheDir ?? resolveDefaultAssetCacheDir(),
     );
-    const engineDir = path.join(
+    const engineDir = resolveEngineDir(
       barDataDir,
-      'engine',
-      formatEngineDirName(config.engineVersion),
+      config.engineVersion,
+      this.options.engineDir,
     );
     const dedicatedBin = path.resolve(
       this.options.dedicatedBin ??
@@ -745,7 +769,11 @@ export class MatchRunner extends EventEmitter {
       throw new Error(`Patched spring-dedicated binary not found: ${dedicatedBin}`);
     }
     if (!fs.existsSync(barDataDir)) {
-      throw new Error(`BAR data directory not found: ${barDataDir}`);
+      if (path.resolve(barDataDir) === path.resolve(assetCacheDir)) {
+        await fs.promises.mkdir(barDataDir, { recursive: true });
+      } else {
+        throw new Error(`BAR data directory not found: ${barDataDir}`);
+      }
     }
 
     const workers = config.resumeConfig.aiWorkers ?? [];

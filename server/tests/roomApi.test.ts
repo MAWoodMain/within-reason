@@ -212,6 +212,11 @@ async function startTestApp(opts?: {
     matchController: opts?.matchController,
     staticDir: opts?.staticDir,
     mapMetadataOptions: opts?.mapMetadataOptions,
+    authRateLimiterOptions: {
+      failDelayMs: 0,
+      globalLockoutSteps: [],
+      perIpLockoutSteps: [],
+    },
     urlGuardOptions: {
       lookup: async () => [{ address: '51.89.123.45', family: 4 }],
       fetchImpl: async () => new Response(demoBuffer, { status: 200 }),
@@ -1260,9 +1265,18 @@ describe('RoomManager & HTTP/WS API', () => {
     });
     cleanups.push(() => app.close());
 
-    // When binaries haven't been built yet -> clean 404
+    const hostHeaders = { 'x-host-secret': 'super-host-secret' };
+
+    // Unauthenticated download request is blocked with 401
+    const unauthDl = await fetch(
+      `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+    );
+    expect(unauthDl.status).toBe(401);
+
+    // When binaries haven't been built yet (authenticated) -> clean 404
     const unbuiltWin = await fetch(
       `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+      { headers: hostHeaders },
     );
     expect(unbuiltWin.status).toBe(404);
 
@@ -1281,6 +1295,7 @@ describe('RoomManager & HTTP/WS API', () => {
 
     const winRes = await fetch(
       `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+      { headers: hostHeaders },
     );
     expect(winRes.status).toBe(200);
     expect(winRes.headers.get('content-disposition')).toBe(
@@ -1293,6 +1308,7 @@ describe('RoomManager & HTTP/WS API', () => {
 
     const linuxRes = await fetch(
       `${baseUrl}/downloads/bar-resume-launcher-linux-amd64`,
+      { headers: hostHeaders },
     );
     expect(linuxRes.status).toBe(200);
     expect(linuxRes.headers.get('content-disposition')).toBe(
@@ -1312,7 +1328,7 @@ describe('RoomManager & HTTP/WS API', () => {
       `${baseUrl}/downloads/sub/bar-resume-launcher-linux-amd64`,
       `${baseUrl}/downloads/bar-resume-launcher-darwin-amd64`,
     ]) {
-      const badRes = await fetch(badUrl);
+      const badRes = await fetch(badUrl, { headers: hostHeaders });
       expect(badRes.status).toBe(404);
     }
 

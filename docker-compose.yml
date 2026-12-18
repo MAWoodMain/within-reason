@@ -1,0 +1,14 @@
+services:
+  bar-resume:
+    image: ghcr.io/mawoodmain/bar-resume:latest
+    container_name: bar-resume
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      PORT: "8453"
+      BAR_HOST_PORT: "8452"
+      BAR_HOST_IP: "${BAR_HOST_IP:-127.0.0.1}"
+      TRUST_PROXY: "1"
+      BAR_RESUME_HOST_SECRET: "${BAR_RESUME_HOST_SECRET:?Set BAR_RESUME_HOST_SECRET before starting}"
+    volumes:
+      - /mnt/user/appdata/bar-resume:/data

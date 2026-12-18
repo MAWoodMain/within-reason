@@ -1,6 +1,7 @@
 import type { RoomState } from '@bar-resume/shared';
 
 import {
+  fetchAuthStatus,
   fetchRoomState,
   RoomSocketClient,
   type WsConnectionState,
@@ -120,9 +121,18 @@ class LobbyApp {
     const inviteRoomId = extractInviteRoomId(window.location.pathname);
     const saved = loadSavedSession();
 
+    const authStatusPromise = fetchAuthStatus().catch(() => ({
+      authenticated: false,
+      role: 'none' as const,
+      downloadsUnlocked: false,
+    }));
+
     if (saved && (!inviteRoomId || inviteRoomId === saved.roomId)) {
       try {
-        const { state } = await fetchRoomState(saved.roomId, saved.token);
+        const [{ state }] = await Promise.all([
+          fetchRoomState(saved.roomId, saved.token),
+          authStatusPromise,
+        ]);
         this.enterRoom(saved, state);
         return;
       } catch {
@@ -130,7 +140,8 @@ class LobbyApp {
       }
     }
 
-    this.renderEntryView(inviteRoomId);
+    const authStatus = await authStatusPromise;
+    this.renderEntryView(inviteRoomId, authStatus.role === 'host');
   }
 
   private buildShell(): void {
@@ -184,7 +195,10 @@ class LobbyApp {
     );
   }
 
-  private renderEntryView(inviteRoomId: string | null): void {
+  private renderEntryView(
+    inviteRoomId: string | null,
+    initialHostAuthenticated = false,
+  ): void {
     this.teardownSocket();
     this.replayPreview?.destroy();
     this.replayPreview = null;
@@ -201,6 +215,7 @@ class LobbyApp {
 
     new CreateRoomView(entryHost, {
       initialInviteRoomId: inviteRoomId,
+      initialHostAuthenticated,
       onEnterRoom: (session, initialState) => {
         this.enterRoom(session, initialState);
       },
@@ -322,7 +337,7 @@ class LobbyApp {
         this.socket?.send({ type: 'stop_match' });
       },
       onLeaveRoom: () => {
-        this.leaveRoom();
+        void this.leaveRoom();
       },
     });
   }
@@ -337,7 +352,7 @@ class LobbyApp {
     this.launchPanel?.render(this.roomState, memberId, token, isHost);
   }
 
-  private leaveRoom(): void {
+  private async leaveRoom(): Promise<void> {
     this.teardownSocket();
     saveSession(null);
     this.launchPanel?.resetPreview();
@@ -346,7 +361,12 @@ class LobbyApp {
     }
     this.toastError = '';
     this.renderToast();
-    this.renderEntryView(null);
+    const authStatus = await fetchAuthStatus().catch(() => ({
+      authenticated: false,
+      role: 'none' as const,
+      downloadsUnlocked: false,
+    }));
+    this.renderEntryView(null, authStatus.role === 'host');
   }
 
   private teardownSocket(): void {

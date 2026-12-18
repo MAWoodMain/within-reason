@@ -10,30 +10,14 @@ const LINUX_INSTALL_CMD =
   'chmod +x bar-resume-launcher-linux-amd64 && ./bar-resume-launcher-linux-amd64 install-uri';
 
 export interface LauncherDownloadBoxOptions {
+  variant?: 'panel' | 'details';
+  embedded?: boolean;
   open?: boolean;
   onToggle?: (open: boolean) => void;
 }
 
-export function buildLauncherDownloadBox(
-  options?: LauncherDownloadBoxOptions,
-): HTMLDetailsElement {
-  const details = el('details', {
-    className: 'launcher-download-box',
-    attrs: options?.open ? { open: '' } : undefined,
-  });
-
-  if (options?.onToggle) {
-    details.addEventListener('toggle', () => {
-      options.onToggle?.(details.open);
-    });
-  }
-
-  const summary = el('summary', {
-    className: 'launcher-download-summary',
-    text: 'Get Launcher (Windows / Linux)',
-  });
-
-  const body = el('div', { className: 'launcher-download-body' });
+function buildLauncherDownloadBody(className: string): HTMLDivElement {
+  const body = el('div', { className });
 
   body.append(
     el(
@@ -94,6 +78,52 @@ export function buildLauncherDownloadBox(
     ),
   );
 
-  details.append(summary, body);
+  return body;
+}
+
+export function buildLauncherDownloadBox(
+  options?: LauncherDownloadBoxOptions,
+): HTMLElement {
+  const isPanel = options?.variant === 'panel' || options?.embedded === true;
+
+  if (isPanel) {
+    const section = el('section', {
+      className: 'panel launcher-download-panel',
+      attrs: { 'aria-labelledby': 'launcher-download-heading' },
+    });
+    const header = el(
+      'div',
+      { className: 'launcher-panel-header' },
+      el('h2', {
+        className: 'panel-title',
+        text: 'Launcher Download & Setup',
+        attrs: { id: 'launcher-download-heading' },
+      }),
+      el('span', {
+        className: 'launcher-panel-badge',
+        text: 'Windows / Linux',
+      }),
+    );
+    section.append(header, buildLauncherDownloadBody('launcher-download-panel-body'));
+    return section;
+  }
+
+  const details = el('details', {
+    className: 'launcher-download-box',
+    attrs: options?.open ? { open: '' } : undefined,
+  });
+
+  if (options?.onToggle) {
+    details.addEventListener('toggle', () => {
+      options.onToggle?.(details.open);
+    });
+  }
+
+  const summary = el('summary', {
+    className: 'launcher-download-summary',
+    text: 'Get Launcher (Windows / Linux)',
+  });
+
+  details.append(summary, buildLauncherDownloadBody('launcher-download-body'));
   return details;
 }

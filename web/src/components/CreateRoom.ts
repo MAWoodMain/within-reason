@@ -1,6 +1,13 @@
 import type { LocalReplayEntry, RoomState } from '@bar-resume/shared';
 
-import { ApiError, createRoom, joinRoom, listLocalReplays } from '../api.js';
+import {
+  ApiError,
+  createRoom,
+  joinRoom,
+  listLocalReplays,
+  loginHost,
+  logoutAuth,
+} from '../api.js';
 import { clearChildren, el } from '../dom.js';
 import {
   filterLocalReplays,
@@ -20,6 +27,7 @@ export interface AuthSession {
 
 export interface CreateRoomProps {
   initialInviteRoomId: string | null;
+  initialHostAuthenticated?: boolean;
   onEnterRoom: (session: AuthSession, initialState: RoomState) => void;
 }
 
@@ -30,6 +38,7 @@ export class CreateRoomView {
   private readonly root: HTMLElement;
   private readonly props: CreateRoomProps;
   private entryMode: EntryMode;
+  private hostAuthenticated: boolean;
   private sourceMode: ReplaySourceMode = 'file';
   private selectedFile: File | null = null;
   private replayUrl = '';
@@ -46,7 +55,6 @@ export class CreateRoomView {
   private joinRoomId = '';
   private joinPasscode = '';
   private displayName = '';
-  private launcherBoxOpen = false;
   private busy = false;
   private errorMessage = '';
 
@@ -54,6 +62,7 @@ export class CreateRoomView {
     this.root = root;
     this.props = props;
     this.entryMode = props.initialInviteRoomId ? 'join' : 'host';
+    this.hostAuthenticated = Boolean(props.initialHostAuthenticated);
     this.joinRoomId = props.initialInviteRoomId ?? '';
     this.render();
   }
@@ -67,6 +76,64 @@ export class CreateRoomView {
     }
   }
 
+  private dropHostAuth(message = ''): void {
+    this.hostAuthenticated = false;
+    this.hostSecret = '';
+    this.localReplays = [];
+    this.localReplaysLoaded = false;
+    this.localReplaysLoading = false;
+    this.localReplaysError = '';
+    this.selectedLocalReplay = null;
+    this.busy = false;
+    this.errorMessage = message;
+    this.render();
+  }
+
+  private async handleLogout(): Promise<void> {
+    if (this.busy || this.localReplaysLoading) return;
+    this.busy = true;
+    this.render();
+    try {
+      await logoutAuth();
+    } catch {
+      // Clear local host session state even if network logout fails
+    } finally {
+      this.dropHostAuth('');
+    }
+  }
+
+  private async loadLocalReplays(): Promise<void> {
+    if (this.localReplaysLoading || this.busy || !this.hostAuthenticated) return;
+    this.localReplaysLoading = true;
+    this.localReplaysError = '';
+    this.render();
+
+    try {
+      const replays = await listLocalReplays();
+      this.localReplays = replays;
+      this.localReplaysLoaded = true;
+      this.localReplaysLoading = false;
+      if (
+        this.selectedLocalReplay &&
+        !replays.some((r) => r.fileName === this.selectedLocalReplay)
+      ) {
+        this.selectedLocalReplay = null;
+      }
+      this.render();
+    } catch (err) {
+      this.localReplaysLoading = false;
+      if (err instanceof ApiError && err.status === 401) {
+        this.dropHostAuth(err.message);
+        return;
+      }
+      this.localReplaysError =
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to load local replays';
+      this.render();
+    }
+  }
+
   private render(): void {
     clearChildren(this.root);
 
@@ -75,13 +142,46 @@ export class CreateRoomView {
       attrs: { 'aria-labelledby': 'entry-heading' },
     });
 
-    const header = el('div', { className: 'entry-header' },
+    const isHostConsole = this.entryMode === 'host' && this.hostAuthenticated;
+    const headingText =
+      this.entryMode === 'join'
+        ? 'Join Resume Room'
+        : isHostConsole
+          ? 'Create Resume Room'
+          : 'Host Sign-In';
+
+    const header = el('div', {
+      className: isHostConsole ? 'entry-header entry-header-row' : 'entry-header',
+    },
       el('h2', {
         className: 'panel-title',
-        text: this.entryMode === 'host' ? 'Create Resume Room' : 'Join Resume Room',
+        text: headingText,
         attrs: { id: 'entry-heading' },
       }),
     );
+
+    if (isHostConsole) {
+      const signOutBtn = el('button', {
+        className: 'btn btn-ghost btn-xs',
+        text: 'Lock / Sign Out',
+        attrs: {
+          type: 'button',
+          ...(this.busy || this.localReplaysLoading ? { disabled: '' } : {}),
+        },
+      });
+      signOutBtn.addEventListener('click', () => {
+        void this.handleLogout();
+      });
+
+      header.append(
+        el(
+          'div',
+          { className: 'entry-header-actions' },
+          el('span', { className: 'host-unlocked-badge', text: 'Unlocked' }),
+          signOutBtn,
+        ),
+      );
+    }
 
     const modeTabs = el('div', {
       className: 'segmented-tabs',
@@ -136,20 +236,96 @@ export class CreateRoomView {
     }
 
     if (this.entryMode === 'host') {
+      if (!this.hostAuthenticated) {
+        card.append(this.buildHostSignInForm());
+        this.root.append(card);
+        return;
+      }
       card.append(this.buildHostForm());
-    } else {
-      card.append(
-        this.buildJoinForm(),
-        buildLauncherDownloadBox({
-          open: this.launcherBoxOpen,
-          onToggle: (open) => {
-            this.launcherBoxOpen = open;
-          },
-        }),
-      );
+      this.root.append(card, buildLauncherDownloadBox({ variant: 'panel' }));
+      return;
     }
 
+    card.append(this.buildJoinForm());
     this.root.append(card);
+  }
+
+  private buildHostSignInForm(): HTMLFormElement {
+    const form = el('form', {
+      className: 'stack-form',
+      attrs: { 'aria-labelledby': 'entry-heading', novalidate: '' },
+    });
+
+    const secretGroup = el('div', { className: 'field' });
+    secretGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Host Secret',
+        attrs: { for: 'host-secret-input' },
+      }),
+    );
+    const secretInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'host-secret-input',
+        name: 'hostSecret',
+        type: 'password',
+        placeholder: 'Host secret',
+        autocomplete: 'current-password',
+        required: '',
+      },
+    });
+    secretInput.value = this.hostSecret;
+    secretInput.addEventListener('input', () => {
+      this.hostSecret = secretInput.value;
+    });
+    secretGroup.append(secretInput);
+
+    const submitBtn = el('button', {
+      className: 'btn btn-primary btn-lg',
+      text: this.busy ? 'Unlocking…' : 'Unlock',
+      attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
+    });
+
+    form.append(secretGroup, submitBtn);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (this.busy) return;
+
+      this.hostSecret = secretInput.value;
+      const hostSecret = secretInput.value.trim();
+      if (!hostSecret) {
+        this.errorMessage = 'Host secret is required.';
+        this.render();
+        document.getElementById('host-secret-input')?.focus();
+        return;
+      }
+
+      this.busy = true;
+      this.errorMessage = '';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Unlocking…';
+
+      try {
+        await loginHost(hostSecret);
+        this.busy = false;
+        this.hostAuthenticated = true;
+        this.hostSecret = '';
+        this.errorMessage = '';
+        this.render();
+      } catch (err) {
+        this.busy = false;
+        this.errorMessage =
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : 'Failed to unlock host console';
+        this.render();
+        document.getElementById('host-secret-input')?.focus();
+      }
+    });
+
+    return form;
   }
 
   private buildHostForm(): HTMLFormElement {
@@ -227,7 +403,11 @@ export class CreateRoomView {
       if (localRadio.checked) {
         this.sourceMode = 'local';
         this.errorMessage = '';
-        this.render();
+        if (!this.localReplaysLoaded && !this.localReplaysLoading) {
+          void this.loadLocalReplays();
+        } else {
+          this.render();
+        }
       }
     });
 
@@ -406,11 +586,15 @@ export class CreateRoomView {
       const renderReplayList = () => {
         clearChildren(listEl);
         if (!this.localReplaysLoaded) {
-          countStatus.textContent = 'Host secret required';
+          countStatus.textContent = this.localReplaysLoading
+            ? 'Loading…'
+            : 'Not loaded';
           listEl.append(
             el('li', {
               className: 'local-replay-empty',
-              text: 'Enter Host Secret below, then click Load Local Replays.',
+              text: this.localReplaysLoading
+                ? 'Loading local .sdfz replays…'
+                : 'Click Load Local Replays to browse local .sdfz files.',
             }),
           );
           return;
@@ -496,69 +680,9 @@ export class CreateRoomView {
       sourceFieldset.append(localBrowser);
     }
 
-    // Host Secret
-    const secretGroup = el('div', { className: 'field' });
-    secretGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Host Secret',
-        attrs: { for: 'host-secret-input' },
-      }),
-    );
-    const secretInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'host-secret-input',
-        name: 'hostSecret',
-        type: 'password',
-        placeholder: 'Host secret',
-        autocomplete: 'current-password',
-        required: '',
-      },
-    });
-    secretInput.value = this.hostSecret;
-    secretInput.addEventListener('input', () => {
-      this.hostSecret = secretInput.value;
-    });
-    secretGroup.append(secretInput);
-
     if (localLoadBtn) {
-      localLoadBtn.addEventListener('click', async () => {
-        if (this.localReplaysLoading || this.busy) return;
-        this.hostSecret = secretInput.value;
-        const secret = secretInput.value.trim();
-        if (!secret) {
-          this.localReplaysError =
-            'Enter your Host Secret below first, then click Load Local Replays.';
-          this.render();
-          document.getElementById('host-secret-input')?.focus();
-          return;
-        }
-
-        this.localReplaysLoading = true;
-        this.localReplaysError = '';
-        this.render();
-
-        try {
-          const replays = await listLocalReplays(secret);
-          this.localReplays = replays;
-          this.localReplaysLoaded = true;
-          this.localReplaysLoading = false;
-          if (
-            this.selectedLocalReplay &&
-            !replays.some((r) => r.fileName === this.selectedLocalReplay)
-          ) {
-            this.selectedLocalReplay = null;
-          }
-          this.render();
-        } catch (err) {
-          this.localReplaysLoading = false;
-          this.localReplaysError =
-            err instanceof ApiError || err instanceof Error
-              ? err.message
-              : 'Failed to load local replays';
-          this.render();
-        }
+      localLoadBtn.addEventListener('click', () => {
+        void this.loadLocalReplays();
       });
     }
 
@@ -651,13 +775,12 @@ export class CreateRoomView {
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(sourceFieldset, secretGroup, row, startTimeGroup, submitBtn);
+    form.append(sourceFieldset, row, startTimeGroup, submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (this.busy) return;
 
-      this.hostSecret = secretInput.value;
       this.hostPasscode = passcodeInput.value;
       this.hostName = hostNameInput.value;
       this.initialMinute = initialMinInput.value;
@@ -665,7 +788,6 @@ export class CreateRoomView {
         this.replayUrl = urlInput.value;
       }
 
-      const hostSecret = secretInput.value.trim();
       const passcode = passcodeInput.value;
       const hostName = hostNameInput.value.trim();
       const rawMin = initialMinInput.value.trim();
@@ -684,12 +806,6 @@ export class CreateRoomView {
       if (this.sourceMode === 'local' && !this.selectedLocalReplay) {
         this.errorMessage = 'Please load and select a local .sdfz replay.';
         this.render();
-        return;
-      }
-      if (!hostSecret) {
-        this.errorMessage = 'Host secret is required.';
-        this.render();
-        document.getElementById('host-secret-input')?.focus();
         return;
       }
       if (!passcode.trim()) {
@@ -717,7 +833,6 @@ export class CreateRoomView {
         const created =
           this.sourceMode === 'file'
             ? await createRoom({
-                hostSecret,
                 file: this.selectedFile!,
                 passcode,
                 hostName: hostName || undefined,
@@ -725,14 +840,12 @@ export class CreateRoomView {
               })
             : this.sourceMode === 'local'
               ? await createRoom({
-                  hostSecret,
                   localReplayFile: this.selectedLocalReplay!,
                   passcode,
                   hostName: hostName || undefined,
                   targetFrame,
                 })
               : await createRoom({
-                  hostSecret,
                   replayUrl: urlInput!.value.trim(),
                   passcode,
                   hostName: hostName || undefined,
@@ -752,6 +865,10 @@ export class CreateRoomView {
         );
       } catch (err) {
         this.busy = false;
+        if (err instanceof ApiError && err.status === 401) {
+          this.dropHostAuth(err.message);
+          return;
+        }
         this.errorMessage =
           err instanceof ApiError || err instanceof Error
             ? err.message
@@ -849,7 +966,7 @@ export class CreateRoomView {
 
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
-      text: this.busy ? 'Joining Room…' : 'Join Lobby',
+      text: this.busy ? 'Joining Room…' : 'Join Room',
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 

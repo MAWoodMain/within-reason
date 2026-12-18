@@ -50,6 +50,11 @@ import {
   validateAiSlotInputs,
 } from './rooms/roomManager.js';
 import {
+  AuthRateLimiter,
+  type AuthRateLimiterOptions,
+} from './security/authRateLimiter.js';
+import { SessionCookieSigner } from './security/sessionCookie.js';
+import {
   DEFAULT_MAX_REPLAY_BYTES,
   fetchGuardedReplay,
   UrlGuardError,
@@ -88,6 +93,8 @@ export interface ServerAppOptions {
   maxUploadBytes?: number;
   maxDecompressedBytes?: number;
   maxAIsPerWorker?: number;
+  trustProxy?: boolean | number;
+  authRateLimiterOptions?: AuthRateLimiterOptions;
   urlGuardOptions?: UrlGuardOptions;
   mapMetadataOptions?: MapMetadataOptions;
   matchController?: MatchController;
@@ -295,12 +302,121 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     createMatchRunnerController(options.matchRunnerOptions);
 
   const app = express();
+  app.disable('x-powered-by');
+  const trustProxy =
+    options.trustProxy ??
+    (process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true'
+      ? 1
+      : false);
+  if (trustProxy !== false) {
+    app.set('trust proxy', trustProxy);
+  }
+
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   const roomManager = new RoomManager();
   const mapMetadata = new MapMetadataResolver(options.mapMetadataOptions);
   const previewCache = new Map<string, ReplayPreviewData>();
   const clients = new Set<ConnectedClient>();
+  const authRateLimiter = new AuthRateLimiter(options.authRateLimiterOptions);
+  const sessionSigner = new SessionCookieSigner(options.hostSecret);
+
+  const getClientIp = (req: Request): string =>
+    req.ip || req.socket.remoteAddress || 'unknown';
+
+  const getUpgradeClientIp = (req: http.IncomingMessage): string => {
+    if (trustProxy !== false) {
+      const xff = req.headers['x-forwarded-for'];
+      if (typeof xff === 'string' && xff.trim().length > 0) {
+        const parts = xff
+          .split(',')
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (parts.length > 0) {
+          return parts[0];
+        }
+      }
+    }
+    return req.socket.remoteAddress || 'unknown';
+  };
+
+  const sendRateLimited = (
+    res: Response,
+    retryAfterSeconds: number,
+    closeConnection = false,
+  ): void => {
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    if (closeConnection) {
+      res.setHeader('Connection', 'close');
+    }
+    res.status(429).json({
+      error: 'RATE_LIMITED',
+      message: `Too many failed authentication attempts. Try again in ${retryAfterSeconds}s.`,
+      retryAfterSeconds,
+    });
+  };
+
+  const failAuth = async (
+    req: Request,
+    res: Response,
+    statusCode: number,
+    errorCode: string,
+    message: string,
+    closeConnection = false,
+  ): Promise<void> => {
+    const ip = getClientIp(req);
+    const postCheck = authRateLimiter.recordFailure(ip);
+    await authRateLimiter.delayFailure();
+    if (!postCheck.allowed) {
+      sendRateLimited(res, postCheck.retryAfterSeconds, closeConnection);
+      return;
+    }
+    if (closeConnection) {
+      res.setHeader('Connection', 'close');
+    }
+    res.status(statusCode).json({
+      error: errorCode,
+      message,
+    });
+  };
+
+  const hasHostAuthHeaderOrCookie = (req: Request): boolean => {
+    const headerSecret = req.header('x-host-secret');
+    if (headerSecret !== undefined) {
+      return isValidHostSecret(options.hostSecret, headerSecret);
+    }
+    return sessionSigner.hasValidHostCookie(req);
+  };
+
+  const hasValidMemberSessionCookie = (req: Request): boolean => {
+    const roomCookie = sessionSigner.getRoomCookie(req);
+    if (!roomCookie) {
+      return false;
+    }
+    return Boolean(
+      roomManager.authenticateMember(roomCookie.roomId, roomCookie.token),
+    );
+  };
+
+  const hasAnyAuthenticatedDownloadAccess = (req: Request): boolean => {
+    if (hasHostAuthHeaderOrCookie(req)) {
+      return true;
+    }
+    if (hasValidMemberSessionCookie(req)) {
+      return true;
+    }
+    const token = extractToken(req);
+    if (token) {
+      const explicitRoom =
+        typeof req.query.room === 'string' && req.query.room.length > 0
+          ? req.query.room
+          : roomManager.getActiveRoomId();
+      if (explicitRoom && roomManager.authenticateMember(explicitRoom, token)) {
+        return true;
+      }
+    }
+    return false;
+  };
 
   const broadcastToRoom = (
     roomId: string,
@@ -330,24 +446,81 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     },
   });
 
+  // Security headers on all responses
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=()',
+    );
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com",
+        "img-src 'self' data: blob:",
+        "connect-src 'self' ws: wss:",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+      ].join('; '),
+    );
+    next();
+  });
+
+  app.use(express.json({ limit: '1mb' }));
+
+  const requireHostAuthPreUpload = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    const ip = getClientIp(req);
+    const isMultipart = Boolean(req.is('multipart/form-data'));
+    const rateCheck = authRateLimiter.check(ip);
+    if (!rateCheck.allowed) {
+      sendRateLimited(res, rateCheck.retryAfterSeconds, isMultipart);
+      return;
+    }
+
+    const headerSecret = req.header('x-host-secret');
+    let authorized = false;
+    if (headerSecret !== undefined) {
+      authorized = isValidHostSecret(options.hostSecret, headerSecret);
+    } else if (sessionSigner.hasValidHostCookie(req)) {
+      authorized = true;
+    } else if (!isMultipart && typeof req.body?.hostSecret === 'string') {
+      // Allow JSON body hostSecret for programmatic clients; multipart uploads
+      // MUST authenticate via cookie or X-Host-Secret BEFORE multer parses bytes.
+      authorized = isValidHostSecret(options.hostSecret, req.body.hostSecret);
+    }
+
+    if (!authorized) {
+      await failAuth(
+        req,
+        res,
+        401,
+        'UNAUTHORIZED',
+        'Invalid or missing host secret',
+        isMultipart,
+      );
+      return;
+    }
+
+    authRateLimiter.recordHostSuccess(ip);
+    next();
+  };
+
   const maybeMulter = (
     req: Request,
     res: Response,
     next: NextFunction,
   ): void => {
-    // Reject explicitly provided invalid host secret header before buffering upload
-    const headerSecret = req.header('x-host-secret');
-    if (
-      headerSecret !== undefined &&
-      !timingSafeEqualStrings(options.hostSecret, headerSecret)
-    ) {
-      res.status(401).json({
-        error: 'UNAUTHORIZED',
-        message: 'Invalid host secret',
-      });
-      return;
-    }
-
     if (req.is('multipart/form-data')) {
       upload.fields([
         { name: 'replay', maxCount: 1 },
@@ -364,9 +537,67 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     next();
   };
 
-  app.use(express.json({ limit: '1mb' }));
-
   app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/status', (req: Request, res: Response) => {
+    const isHost = sessionSigner.hasValidHostCookie(req);
+    const isMember = !isHost && hasValidMemberSessionCookie(req);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      authenticated: isHost || isMember,
+      role: isHost ? 'host' : isMember ? 'member' : 'none',
+      downloadsUnlocked: isHost || isMember,
+    });
+  });
+
+  app.post(
+    '/api/auth/host',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const ip = getClientIp(req);
+        const rateCheck = authRateLimiter.check(ip);
+        if (!rateCheck.allowed) {
+          sendRateLimited(res, rateCheck.retryAfterSeconds);
+          return;
+        }
+
+        const provided =
+          req.header('x-host-secret') ??
+          (typeof req.body?.hostSecret === 'string'
+            ? req.body.hostSecret
+            : undefined);
+
+        if (!isValidHostSecret(options.hostSecret, provided)) {
+          await failAuth(
+            req,
+            res,
+            401,
+            'UNAUTHORIZED',
+            'Invalid host secret',
+          );
+          return;
+        }
+
+        authRateLimiter.recordHostSuccess(ip);
+        sessionSigner.setHostCookie(req, res);
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          ok: true,
+          authenticated: true,
+          role: 'host',
+          downloadsUnlocked: true,
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    sessionSigner.clearCookies(req, res);
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true });
   });
 
@@ -374,14 +605,25 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/local-replays',
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const headerSecret = req.header('x-host-secret');
-        if (!isValidHostSecret(options.hostSecret, headerSecret)) {
-          res.status(401).json({
-            error: 'UNAUTHORIZED',
-            message: 'Invalid or missing host secret',
-          });
+        const ip = getClientIp(req);
+        const rateCheck = authRateLimiter.check(ip);
+        if (!rateCheck.allowed) {
+          sendRateLimited(res, rateCheck.retryAfterSeconds);
           return;
         }
+
+        if (!hasHostAuthHeaderOrCookie(req)) {
+          await failAuth(
+            req,
+            res,
+            401,
+            'UNAUTHORIZED',
+            'Invalid or missing host secret',
+          );
+          return;
+        }
+
+        authRateLimiter.recordHostSuccess(ip);
         const replays = await listLocalReplaysReadOnly(localDemosDir);
         res.json({ replays });
       } catch (err) {
@@ -398,6 +640,24 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       next: NextFunction,
     ) => {
       try {
+        const ip = getClientIp(req);
+        const rateCheck = authRateLimiter.check(ip);
+        if (!rateCheck.allowed) {
+          sendRateLimited(res, rateCheck.retryAfterSeconds);
+          return;
+        }
+
+        if (!hasAnyAuthenticatedDownloadAccess(req)) {
+          await failAuth(
+            req,
+            res,
+            401,
+            'UNAUTHORIZED',
+            'Sign in as host or join a room to download the launcher',
+          );
+          return;
+        }
+
         const { filename } = req.params;
         if (!LAUNCHER_DOWNLOAD_ALLOWLIST.has(filename)) {
           res.status(404).json({
@@ -427,6 +687,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           return;
         }
 
+        res.setHeader('Cache-Control', 'private, no-store');
         res.setHeader('Content-Type', 'application/octet-stream');
         res.setHeader(
           'Content-Disposition',
@@ -452,25 +713,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   app.post(
     '/api/rooms',
+    requireHostAuthPreUpload,
     maybeMulter,
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const providedSecret =
-          req.header('x-host-secret') ??
-          (typeof req.body?.hostSecret === 'string'
-            ? req.body.hostSecret
-            : undefined);
-
-        if (
-          typeof providedSecret !== 'string' ||
-          !timingSafeEqualStrings(options.hostSecret, providedSecret)
-        ) {
-          res.status(401).json({
-            error: 'UNAUTHORIZED',
-            message: 'Invalid or missing host secret',
-          });
-          return;
-        }
 
         const previousRoomId = roomManager.getActiveRoomId();
         if (previousRoomId) {
@@ -570,6 +816,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           closeRoomSockets(previousRoomId, 'Room replaced by host');
         }
 
+        sessionSigner.setHostCookie(req, res);
+        sessionSigner.setRoomCookie(req, res, created.roomId, created.hostToken);
         res.status(201).json(created);
       } catch (err) {
         next(err);
@@ -579,15 +827,24 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   app.get(
     '/api/rooms/:id',
-    (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+    async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
+        const ip = getClientIp(req);
+        const rateCheck = authRateLimiter.check(ip);
+        if (!rateCheck.allowed) {
+          sendRateLimited(res, rateCheck.retryAfterSeconds);
+          return;
+        }
         const roomId = req.params.id;
         const token = extractToken(req);
         if (!roomManager.authenticateMember(roomId, token)) {
-          res.status(401).json({
-            error: 'UNAUTHORIZED',
-            message: 'Valid join token required',
-          });
+          await failAuth(
+            req,
+            res,
+            401,
+            'UNAUTHORIZED',
+            'Valid join token required',
+          );
           return;
         }
         res.json({ state: roomManager.getRoomState(roomId) });
@@ -599,12 +856,39 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   app.post(
     '/api/rooms/:id/join',
-    (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+    async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
-        const result = roomManager.joinRoom(
+        const ip = getClientIp(req);
+        const rateCheck = authRateLimiter.check(ip);
+        if (!rateCheck.allowed) {
+          sendRateLimited(res, rateCheck.retryAfterSeconds);
+          return;
+        }
+
+        let result;
+        try {
+          result = roomManager.joinRoom(
+            req.params.id,
+            req.body?.passcode,
+            req.body?.displayName,
+          );
+        } catch (err) {
+          if (
+            err instanceof RoomError &&
+            (err.code === 'INVALID_PASSCODE' || err.code === 'ROOM_NOT_FOUND')
+          ) {
+            await failAuth(req, res, err.statusCode, err.code, err.message);
+            return;
+          }
+          throw err;
+        }
+
+        authRateLimiter.recordMemberSuccess(ip);
+        sessionSigner.setRoomCookie(
+          req,
+          res,
           req.params.id,
-          req.body?.passcode,
-          req.body?.displayName,
+          result.joinToken,
         );
         broadcastToRoom(req.params.id, {
           type: 'room_state',
@@ -619,15 +903,33 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   app.get(
     '/api/rooms/:id/launch',
-    (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+    async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
+        const ip = getClientIp(req);
+        const rateCheck = authRateLimiter.check(ip);
+        if (!rateCheck.allowed) {
+          sendRateLimited(res, rateCheck.retryAfterSeconds);
+          return;
+        }
         const token = extractToken(req);
         const hostIp = options.hostIp ?? (req.hostname || '127.0.0.1');
-        const payload = roomManager.getLaunchPayload(
-          req.params.id,
-          token,
-          hostIp,
-        );
+        let payload;
+        try {
+          payload = roomManager.getLaunchPayload(
+            req.params.id,
+            token,
+            hostIp,
+          );
+        } catch (err) {
+          if (
+            err instanceof RoomError &&
+            (err.code === 'UNAUTHORIZED' || err.code === 'ROOM_NOT_FOUND')
+          ) {
+            await failAuth(req, res, err.statusCode, err.code, err.message);
+            return;
+          }
+          throw err;
+        }
         res.json(payload);
       } catch (err) {
         next(err);
@@ -639,13 +941,22 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/rooms/:id/preview',
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
+        const ip = getClientIp(req);
+        const rateCheck = authRateLimiter.check(ip);
+        if (!rateCheck.allowed) {
+          sendRateLimited(res, rateCheck.retryAfterSeconds);
+          return;
+        }
         const roomId = req.params.id;
         const token = extractToken(req);
         if (!roomManager.authenticateMember(roomId, token)) {
-          res.status(401).json({
-            error: 'UNAUTHORIZED',
-            message: 'Valid join token required',
-          });
+          await failAuth(
+            req,
+            res,
+            401,
+            'UNAUTHORIZED',
+            'Valid join token required',
+          );
           return;
         }
 
@@ -678,13 +989,22 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/rooms/:id/minimap',
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
+        const ip = getClientIp(req);
+        const rateCheck = authRateLimiter.check(ip);
+        if (!rateCheck.allowed) {
+          sendRateLimited(res, rateCheck.retryAfterSeconds);
+          return;
+        }
         const roomId = req.params.id;
         const token = extractToken(req);
         if (!roomManager.authenticateMember(roomId, token)) {
-          res.status(401).json({
-            error: 'UNAUTHORIZED',
-            message: 'Valid join token required',
-          });
+          await failAuth(
+            req,
+            res,
+            401,
+            'UNAUTHORIZED',
+            'Valid join token required',
+          );
           return;
         }
 
@@ -801,11 +1121,22 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return;
     }
 
+    const ip = getUpgradeClientIp(req);
+    const rateCheck = authRateLimiter.check(ip);
+    if (!rateCheck.allowed) {
+      socket.write(
+        `HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${rateCheck.retryAfterSeconds}\r\nConnection: close\r\n\r\n`,
+      );
+      socket.destroy();
+      return;
+    }
+
     const roomId = url.searchParams.get('room') ?? '';
     const token = url.searchParams.get('token') ?? '';
     const auth = roomManager.authenticateMember(roomId, token);
 
     if (!auth) {
+      authRateLimiter.recordFailure(ip);
       socket.write(
         'HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n',
       );

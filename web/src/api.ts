@@ -9,6 +9,16 @@ import type {
   ServerWsMessage,
 } from '@bar-resume/shared';
 
+export interface AuthStatusResponse {
+  authenticated: boolean;
+  role: 'host' | 'member' | 'none';
+  downloadsUnlocked: boolean;
+}
+
+export interface HostLoginResponse extends AuthStatusResponse {
+  ok: boolean;
+}
+
 export interface CreateRoomResponse {
   roomId: string;
   hostToken: string;
@@ -25,12 +35,19 @@ export interface JoinRoomResponse {
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
+  readonly retryAfterSeconds?: number;
 
-  constructor(code: string, message: string, status: number) {
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    retryAfterSeconds?: number,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -52,32 +69,68 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
     const errObj = (data && typeof data === 'object' ? data : {}) as {
       error?: unknown;
       message?: unknown;
+      retryAfterSeconds?: unknown;
     };
     const code = typeof errObj.error === 'string' ? errObj.error : 'HTTP_ERROR';
     const message =
       typeof errObj.message === 'string'
         ? errObj.message
         : `Request failed with status ${res.status}`;
-    throw new ApiError(code, message, res.status);
+    const retryAfterSeconds =
+      typeof errObj.retryAfterSeconds === 'number' &&
+      Number.isFinite(errObj.retryAfterSeconds)
+        ? errObj.retryAfterSeconds
+        : undefined;
+    throw new ApiError(code, message, res.status, retryAfterSeconds);
   }
 
   return data as T;
 }
 
-export async function listLocalReplays(
-  hostSecret: string,
-): Promise<LocalReplayEntry[]> {
-  const res = await fetch('/api/local-replays', {
+export async function fetchAuthStatus(): Promise<AuthStatusResponse> {
+  const res = await fetch('/api/auth/status', {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<AuthStatusResponse>(res);
+}
+
+export async function loginHost(hostSecret: string): Promise<HostLoginResponse> {
+  const res = await fetch('/api/auth/host', {
+    method: 'POST',
+    credentials: 'same-origin',
     headers: {
-      'X-Host-Secret': hostSecret,
+      'Content-Type': 'application/json',
     },
+    body: JSON.stringify({ hostSecret }),
+  });
+  return parseJsonResponse<HostLoginResponse>(res);
+}
+
+export async function logoutAuth(): Promise<void> {
+  const res = await fetch('/api/auth/logout', {
+    method: 'POST',
+    credentials: 'same-origin',
+  });
+  await parseJsonResponse<{ ok?: boolean }>(res);
+}
+
+export async function listLocalReplays(
+  hostSecret?: string,
+): Promise<LocalReplayEntry[]> {
+  const headers: Record<string, string> = {};
+  if (typeof hostSecret === 'string' && hostSecret.length > 0) {
+    headers['X-Host-Secret'] = hostSecret;
+  }
+  const res = await fetch('/api/local-replays', {
+    credentials: 'same-origin',
+    headers,
   });
   const data = await parseJsonResponse<{ replays?: LocalReplayEntry[] }>(res);
   return Array.isArray(data.replays) ? data.replays : [];
 }
 
 export async function createRoom(params: {
-  hostSecret: string;
+  hostSecret?: string;
   passcode: string;
   hostName?: string;
   targetFrame?: number;
@@ -85,6 +138,9 @@ export async function createRoom(params: {
   replayUrl?: string;
   localReplayFile?: string;
 }): Promise<CreateRoomResponse> {
+  const hasSecret =
+    typeof params.hostSecret === 'string' && params.hostSecret.length > 0;
+
   if (params.file) {
     const form = new FormData();
     form.set('replay', params.file);
@@ -96,11 +152,15 @@ export async function createRoom(params: {
       form.set('targetFrame', String(params.targetFrame));
     }
 
+    const headers: Record<string, string> = {};
+    if (hasSecret) {
+      headers['X-Host-Secret'] = params.hostSecret!;
+    }
+
     const res = await fetch('/api/rooms', {
       method: 'POST',
-      headers: {
-        'X-Host-Secret': params.hostSecret,
-      },
+      credentials: 'same-origin',
+      headers,
       body: form,
     });
 
@@ -122,12 +182,17 @@ export async function createRoom(params: {
     payload.targetFrame = params.targetFrame;
   }
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (hasSecret) {
+    headers['X-Host-Secret'] = params.hostSecret!;
+  }
+
   const res = await fetch('/api/rooms', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Host-Secret': params.hostSecret,
-    },
+    credentials: 'same-origin',
+    headers,
     body: JSON.stringify(payload),
   });
 
@@ -135,7 +200,7 @@ export async function createRoom(params: {
 }
 
 export async function createRoomWithFile(params: {
-  hostSecret: string;
+  hostSecret?: string;
   file: File;
   passcode: string;
   hostName?: string;
@@ -145,7 +210,7 @@ export async function createRoomWithFile(params: {
 }
 
 export async function createRoomWithUrl(params: {
-  hostSecret: string;
+  hostSecret?: string;
   replayUrl: string;
   passcode: string;
   hostName?: string;
@@ -163,6 +228,7 @@ export async function joinRoom(params: {
     `/api/rooms/${encodeURIComponent(params.roomId.trim())}/join`,
     {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
       },
@@ -181,6 +247,7 @@ export async function fetchRoomState(
   token: string,
 ): Promise<{ state: RoomState }> {
   const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, {
+    credentials: 'same-origin',
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -194,6 +261,9 @@ export async function fetchLaunchPayload(
 ): Promise<LaunchPayload> {
   const res = await fetch(
     `/api/rooms/${encodeURIComponent(roomId)}/launch?token=${encodeURIComponent(token)}`,
+    {
+      credentials: 'same-origin',
+    },
   );
   return parseJsonResponse<LaunchPayload>(res);
 }
@@ -203,6 +273,7 @@ export async function fetchReplayPreview(
   token: string,
 ): Promise<ReplayPreviewData> {
   const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/preview`, {
+    credentials: 'same-origin',
     headers: {
       Authorization: `Bearer ${token}`,
     },
