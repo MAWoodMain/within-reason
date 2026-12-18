@@ -22,9 +22,12 @@ import {
 import { ModOptionsPanel } from '../src/components/ModOptionsPanel.js';
 import {
   buildSyntheticStartBoxes,
+  clampPointToMap,
   clampStartBoxRect,
   computeLockedModOptionKeys,
   countModifiedModOptions,
+  CUSTOM_UNIT_OPT_PREFIX,
+  customUnitModOptionKey,
   decodeTweakBase64,
   encodeTweakBase64,
   filterMapCatalog,
@@ -34,8 +37,12 @@ import {
   getEffectiveModOptionValues,
   getNextAvailableTweakKey,
   getTweakSlots,
+  isCustomUnitModOptionKey,
   nextTeamColor,
+  normalizePolyPoints,
   normalizeStartBoxFromDrag,
+  polygonBoundingRect,
+  simplifyStartPolygon,
   sortMapCatalog,
   sortModOptionSections,
 } from '../src/customLobbyLogic.js';
@@ -447,6 +454,7 @@ interface FakeNode {
   className: string;
   textContent: string;
   value: string;
+  checked: boolean;
   selected: boolean;
   open: boolean;
   attrs: Record<string, string>;
@@ -459,6 +467,7 @@ interface FakeNode {
   replaceChildren(...nodes: FakeNode[]): void;
   addEventListener(type: string, cb: (event?: unknown) => void): void;
   click(): void;
+  dispatch(type: string): void;
 }
 
 function createFakeDom(): { root: HTMLElement } {
@@ -468,6 +477,7 @@ function createFakeDom(): { root: HTMLElement } {
       className: '',
       textContent: '',
       value: '',
+      checked: false,
       selected: false,
       open: false,
       attrs: {},
@@ -476,6 +486,8 @@ function createFakeDom(): { root: HTMLElement } {
       setAttribute(k: string, v: string) {
         this.attrs[k] = v;
         if (k === 'open') this.open = true;
+        if (k === 'checked') this.checked = true;
+        if (k === 'value') this.value = v;
       },
       getAttribute(k: string) {
         return k in this.attrs ? this.attrs[k] : null;
@@ -503,6 +515,12 @@ function createFakeDom(): { root: HTMLElement } {
       click() {
         if ('disabled' in this.attrs) return;
         for (const cb of this.listeners.click ?? []) {
+          cb({ preventDefault() {} });
+        }
+      },
+      dispatch(type: string) {
+        if ('disabled' in this.attrs) return;
+        for (const cb of this.listeners[type] ?? []) {
           cb({ preventDefault() {} });
         }
       },
@@ -556,6 +574,33 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
           name: 'Goliath Scout',
           kind: 'unit',
           description: 'High-speed recon bot',
+          options: [
+            {
+              key: 'commander_buildable',
+              type: 'bool',
+              label: 'Commander can build directly',
+              default: false,
+            },
+            {
+              key: 'factory_tier',
+              type: 'list',
+              label: 'Factory tier',
+              default: 't1',
+              items: [
+                { key: 't1', name: 'T1 Factories' },
+                { key: 't2', name: 'T2 Factories' },
+              ],
+            },
+            {
+              key: 'cost_mult',
+              type: 'number',
+              label: 'Cost multiplier',
+              min: 0.25,
+              max: 3.0,
+              step: 0.05,
+              default: 1.0,
+            },
+          ],
         },
         {
           id: 'test_bldg_1',
@@ -567,7 +612,11 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
     },
   ];
 
-  function makeCustomRoomState(mutatorIds: string[] = []): RoomState {
+  function makeCustomRoomState(
+    mutatorIds: string[] = [],
+    enabledCustomUnits?: string[],
+    modOptions: Record<string, string> = {},
+  ): RoomState {
     return {
       roomId: 'custom-1',
       mode: 'custom',
@@ -586,8 +635,9 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
         startPosType: 2,
         allyTeams: [],
         startBoxPresetIndex: null,
-        modOptions: {},
+        modOptions,
         mapOptions: {},
+        ...(enabledCustomUnits !== undefined ? { enabledCustomUnits } : {}),
         mutators: mutatorIds.map((id) => ({
           id,
           name: 'BAR Resume Test Pack',
@@ -600,9 +650,9 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
     };
   }
 
-  it('toggles a mutator pack and emits mutatorIds via onUpdateCustomConfig', () => {
+  it('toggles individual units and pack Enable All / Disable All via enabledCustomUnits', () => {
     const { root } = createFakeDom();
-    const updates: Array<{ mutatorIds?: string[] }> = [];
+    const updates: Array<{ mutatorIds?: string[]; enabledCustomUnits?: string[] }> = [];
     const panel = new ModOptionsPanel(root, {
       onSetModOptions: () => {},
       onUpdateCustomConfig: (patch) => {
@@ -611,39 +661,123 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
     });
 
     panel.setMutatorCatalog(sampleCatalog);
-    panel.render(makeCustomRoomState([]), true);
+    panel.render(makeCustomRoomState([], []), true);
 
-    const toggleButtons = findNodes(root, (n) =>
+    const packButtons = findNodes(root, (n) =>
       n.className.includes('mutator-toggle-btn'),
     );
-    expect(toggleButtons).toHaveLength(1);
-    expect(toggleButtons[0].textContent).toBe('Enable');
-    expect(toggleButtons[0].getAttribute('disabled')).toBeNull();
+    expect(packButtons).toHaveLength(1);
+    expect(packButtons[0].textContent).toBe('Enable All');
+    expect(packButtons[0].getAttribute('disabled')).toBeNull();
 
-    // Enabling pack emits mutatorIds: ['bar-resume-test-pack']
-    toggleButtons[0].click();
-    expect(updates).toEqual([{ mutatorIds: ['bar-resume-test-pack'] }]);
+    // Enable All emits all units in pack
+    packButtons[0].click();
+    expect(updates[0]).toEqual({
+      enabledCustomUnits: ['test_bot_1', 'test_bldg_1'],
+    });
 
-    // Re-render with pack active, then click again to disable
-    panel.render(makeCustomRoomState(['bar-resume-test-pack']), true);
-    const activeButtons = findNodes(root, (n) =>
+    // Re-render with all units enabled -> button reads Disable All
+    panel.render(
+      makeCustomRoomState([], ['test_bot_1', 'test_bldg_1']),
+      true,
+    );
+    const activePackButtons = findNodes(root, (n) =>
       n.className.includes('mutator-toggle-btn'),
     );
-    expect(activeButtons[0].textContent).toBe('Enabled');
-    activeButtons[0].click();
-    expect(updates).toEqual([
-      { mutatorIds: ['bar-resume-test-pack'] },
-      { mutatorIds: [] },
-    ]);
+    expect(activePackButtons[0].textContent).toBe('Disable All');
+    activePackButtons[0].click();
+    expect(updates[1]).toEqual({ enabledCustomUnits: [] });
 
-    // Non-host renders the toggle button disabled
-    panel.render(makeCustomRoomState([]), false);
+    // Individual unit checkbox toggle
+    panel.render(makeCustomRoomState([], ['test_bot_1']), true);
+    const unitCheckboxes = findNodes(root, (n) =>
+      n.className.includes('mutator-unit-checkbox'),
+    );
+    expect(unitCheckboxes).toHaveLength(2);
+    expect(unitCheckboxes[0].checked).toBe(true);
+    expect(unitCheckboxes[1].checked).toBe(false);
+
+    // Enable second unit
+    unitCheckboxes[1].checked = true;
+    unitCheckboxes[1].dispatch('change');
+    expect(updates[2]).toEqual({
+      enabledCustomUnits: ['test_bot_1', 'test_bldg_1'],
+    });
+
+    // Non-host renders pack & unit toggles disabled
+    panel.render(makeCustomRoomState([], []), false);
     const nonHostButtons = findNodes(root, (n) =>
       n.className.includes('mutator-toggle-btn'),
     );
     expect(nonHostButtons[0].getAttribute('disabled')).toBe('');
     nonHostButtons[0].click();
-    expect(updates).toHaveLength(2);
+    expect(updates).toHaveLength(3);
+  });
+
+  it('expands per-unit options drawer, emits barcu_* updates, and excludes barcu_* from generic Modified count', () => {
+    const { root } = createFakeDom();
+    const modOptCalls: Array<{ updates: Record<string, string | null> }> = [];
+    const panel = new ModOptionsPanel(root, {
+      onSetModOptions: (params) => {
+        modOptCalls.push({ updates: params.updates });
+      },
+    });
+
+    panel.setMutatorCatalog(sampleCatalog);
+    panel.render(
+      makeCustomRoomState([], ['test_bot_1'], {
+        barcu_test_bot_1_cost_mult: '1.5',
+      }),
+      true,
+    );
+
+    // Generic ModOptions "Modified" count must ignore barcu_* keys
+    const modBadge = findNodes(
+      root,
+      (n) =>
+        n.className.includes('meta-chip') &&
+        n.textContent.includes('Modified'),
+    );
+    expect(modBadge[0].textContent).toBe('0 Modified');
+
+    // Unit Options button shows amber badge "1"
+    const optsBtn = findNodes(root, (n) =>
+      n.className.includes('mutator-unit-options-btn'),
+    );
+    expect(optsBtn).toHaveLength(1);
+    const countBadge = findNodes(optsBtn[0], (n) =>
+      n.className.includes('mutator-unit-mod-badge'),
+    );
+    expect(countBadge[0].textContent).toBe('1');
+
+    // Click Options button to open drawer
+    optsBtn[0].click();
+    const drawer = findNodes(root, (n) =>
+      n.className.includes('mutator-unit-options-drawer'),
+    );
+    expect(drawer).toHaveLength(1);
+
+    // Toggle bool option -> emits barcu_test_bot_1_commander_buildable: '1'
+    const boolCheckbox = findNodes(
+      drawer[0],
+      (n) => n.attrs.id === 'mutator-opt-test_bot_1-commander_buildable',
+    )[0];
+    boolCheckbox.checked = true;
+    boolCheckbox.dispatch('change');
+    expect(modOptCalls[0]).toEqual({
+      updates: { barcu_test_bot_1_commander_buildable: '1' },
+    });
+
+    // Change list option -> emits barcu_test_bot_1_factory_tier: 't2'
+    const listSelect = findNodes(
+      drawer[0],
+      (n) => n.attrs.id === 'mutator-opt-test_bot_1-factory_tier',
+    )[0];
+    listSelect.value = 't2';
+    listSelect.dispatch('change');
+    expect(modOptCalls[1]).toEqual({
+      updates: { barcu_test_bot_1_factory_tier: 't2' },
+    });
   });
 
   it('orders Main first and Cheats last, defaults to Main, and wraps options in modopt-scroll-viewport', () => {
@@ -835,5 +969,149 @@ describe('customLobbyLogic map sorting, relative played time, and section orderi
       '_DEV',
       'MapMetadata',
     ]);
+  });
+});
+
+describe('customLobbyLogic polygon lasso & custom unit option helpers', () => {
+  it('clamps points to [0, 1] rounded to 4 decimals and computes polygon bounding rects', () => {
+    expect(clampPointToMap(-0.25, 1.333333)).toEqual({ x: 0, y: 1 });
+    expect(clampPointToMap(0.123456, 0.987654)).toEqual({
+      x: 0.1235,
+      y: 0.9877,
+    });
+    expect(clampPointToMap(Number.NaN, Number.POSITIVE_INFINITY)).toEqual({
+      x: 0,
+      y: 0,
+    });
+
+    expect(
+      polygonBoundingRect([
+        { x: 0.1, y: 0.2 },
+        { x: 0.6, y: 0.25 },
+        { x: 0.4, y: 0.8 },
+      ]),
+    ).toEqual({
+      left: 0.1,
+      top: 0.2,
+      right: 0.6,
+      bottom: 0.8,
+    });
+
+    // Tiny polygon still enforces minSize
+    const tiny = polygonBoundingRect(
+      [
+        { x: 0.5, y: 0.5 },
+        { x: 0.51, y: 0.5 },
+        { x: 0.505, y: 0.51 },
+      ],
+      0.05,
+    );
+    expect(tiny.right - tiny.left).toBeCloseTo(0.05, 4);
+    expect(tiny.bottom - tiny.top).toBeCloseTo(0.05, 4);
+  });
+
+  it('simplifies free-drawn polygons with edge conformance and <= 32 vertex cap', () => {
+    // Shape conforming to top-left corner and left edge with intermediate collinear edge points
+    const edgeHugging = [
+      { x: -0.05, y: 0.25 },
+      { x: -0.02, y: 0.12 },
+      { x: -0.03, y: -0.04 },
+      { x: 0.15, y: -0.02 },
+      { x: 0.3, y: 0.0 },
+      { x: 0.28, y: 0.22 },
+      { x: 0.14, y: 0.24 },
+    ];
+    const simplified = simplifyStartPolygon(edgeHugging, 0.012, 32);
+    expect(simplified.length).toBeGreaterThanOrEqual(4);
+    expect(simplified.length).toBeLessThanOrEqual(32);
+    // All points strictly within [0, 1]
+    for (const pt of simplified) {
+      expect(pt.x).toBeGreaterThanOrEqual(0);
+      expect(pt.x).toBeLessThanOrEqual(1);
+      expect(pt.y).toBeGreaterThanOrEqual(0);
+      expect(pt.y).toBeLessThanOrEqual(1);
+    }
+    // Map corner (0, 0) preserved crisply
+    expect(simplified).toContainEqual({ x: 0, y: 0 });
+    // Edge points (0, 0.25) and (0.3, 0) preserved, while collinear (0, 0.12) & (0.15, 0) dropped
+    expect(simplified).toContainEqual({ x: 0, y: 0.25 });
+    expect(simplified).toContainEqual({ x: 0.3, y: 0 });
+    expect(simplified).not.toContainEqual({ x: 0, y: 0.12 });
+
+    // Dense circle with 120 vertices gets capped <= 32 while keeping >= 3 vertices
+    const denseCircle = Array.from({ length: 120 }, (_, i) => {
+      const a = (i / 120) * Math.PI * 2;
+      return {
+        x: 0.5 + 0.3 * Math.cos(a),
+        y: 0.5 + 0.3 * Math.sin(a),
+      };
+    });
+    const capped = simplifyStartPolygon(denseCircle, 0.002, 32);
+    expect(capped.length).toBeGreaterThanOrEqual(3);
+    expect(capped.length).toBeLessThanOrEqual(32);
+  });
+
+  it('normalizes both 0..200 official BAR polygons and 0..1 custom polygons', () => {
+    expect(
+      normalizePolyPoints([
+        { x: 0, y: 0 },
+        { x: 60, y: 0 },
+        { x: 60, y: 200 },
+        { x: 0, y: 200 },
+      ]),
+    ).toEqual([
+      { x: 0, y: 0 },
+      { x: 0.3, y: 0 },
+      { x: 0.3, y: 1 },
+      { x: 0, y: 1 },
+    ]);
+
+    expect(
+      normalizePolyPoints([
+        { x: 0.1, y: 0.2 },
+        { x: 0.5, y: 0.2 },
+        { x: 0.5, y: 0.8 },
+      ]),
+    ).toEqual([
+      { x: 0.1, y: 0.2 },
+      { x: 0.5, y: 0.2 },
+      { x: 0.5, y: 0.8 },
+    ]);
+  });
+
+  it('builds and detects barcu_* custom unit mod option keys and excludes them from generic counts', () => {
+    expect(CUSTOM_UNIT_OPT_PREFIX).toBe('barcu_');
+    const key = customUnitModOptionKey('zzz_prism_tank', 'cost_mult');
+    expect(key).toBe('barcu_zzz_prism_tank_cost_mult');
+    expect(isCustomUnitModOptionKey(key)).toBe(true);
+    expect(isCustomUnitModOptionKey('startmetal')).toBe(false);
+
+    const opts: ModOptionSchema[] = [
+      {
+        key: 'startmetal',
+        name: 'Start Metal',
+        desc: '',
+        section: 'options_main',
+        type: 'number',
+        def: 1000,
+      },
+      {
+        key: 'barcu_zzz_prism_tank_cost_mult',
+        name: 'Cost Mult',
+        desc: '',
+        section: 'options_main',
+        type: 'number',
+        def: 1,
+      },
+    ];
+    expect(
+      countModifiedModOptions(opts, {
+        startmetal: '2000',
+        barcu_zzz_prism_tank_cost_mult: '1.5',
+      }),
+    ).toBe(1);
+    expect(
+      filterModOptions(opts, '', false, {}, true).map((o) => o.key),
+    ).toEqual(['startmetal']);
   });
 });

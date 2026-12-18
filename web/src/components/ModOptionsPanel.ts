@@ -1,6 +1,8 @@
 import type {
   BarModOptionsCatalog,
   BarMutatorCatalogEntry,
+  BarMutatorUnitOption,
+  BarMutatorUnitSummary,
   CustomLobbyConfig,
   LobbyPreset,
   LobbyPresetBot,
@@ -11,6 +13,7 @@ import type {
   StartPosType,
 } from '@bar-resume/shared';
 
+import '../custom-ux.css';
 import {
   ApiError,
   deletePreset,
@@ -20,11 +23,13 @@ import {
 import {
   computeLockedModOptionKeys,
   countModifiedModOptions,
+  customUnitModOptionKey,
   encodeTweakBase64,
   filterModOptions,
   getEffectiveModOptionValues,
   getNextAvailableTweakKey,
   getTweakSlots,
+  isCustomUnitModOptionKey,
   isModOptionBoolTrue,
   isModOptionModified,
   normalizeModOptionDefault,
@@ -33,18 +38,21 @@ import {
 import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
 
+export interface ModOptionsConfigUpdatePayload {
+  mapName?: string;
+  startPosType?: StartPosType;
+  startBoxes?: StartBoxRect[];
+  mutatorIds?: string[];
+  enabledCustomUnits?: string[];
+}
+
 export interface ModOptionsPanelProps {
   onSetModOptions: (params: {
     updates: Record<string, string | null>;
     replaceAll?: boolean;
     presetName?: string | null;
   }) => void;
-  onUpdateCustomConfig?: (patch: {
-    mapName?: string;
-    startPosType?: StartPosType;
-    startBoxes?: StartBoxRect[];
-    mutatorIds?: string[];
-  }) => void;
+  onUpdateCustomConfig?: (patch: ModOptionsConfigUpdatePayload) => void;
   onApplyPresetBots?: (bots: LobbyPresetBot[]) => void;
   onPresetsChanged?: (presets: LobbyPreset[]) => void;
 }
@@ -78,6 +86,7 @@ export class ModOptionsPanel {
 
   private draftTweakKeys: Array<{ key: string; lua: string }> = [];
   private debounceTimers = new Map<string, number>();
+  private expandedUnitOptions = new Set<string>();
 
   private latestState: RoomState | null = null;
   private latestIsHost = false;
@@ -152,6 +161,11 @@ export class ModOptionsPanel {
     if (prev !== undefined) {
       window.clearTimeout(prev);
     }
+    if (delayMs <= 0) {
+      this.debounceTimers.delete(key);
+      this.props.onSetModOptions({ updates: { [key]: value } });
+      return;
+    }
     const timer = window.setTimeout(() => {
       this.debounceTimers.delete(key);
       this.props.onSetModOptions({ updates: { [key]: value } });
@@ -221,8 +235,12 @@ export class ModOptionsPanel {
 
     // 0. Custom Unit Packs (Mutators)
     const activeMutators = custom.mutators ?? [];
-    if (this.mutatorCatalog.length > 0 || activeMutators.length > 0) {
-      body.append(this.buildMutatorPacksSection(custom, isHost, locked));
+    if (
+      this.mutatorCatalog.length > 0 ||
+      activeMutators.length > 0 ||
+      (custom.enabledCustomUnits?.length ?? 0) > 0
+    ) {
+      body.append(this.renderMutatorsSection(custom, isHost, locked));
     }
 
     // 1. Presets Toolbar
@@ -346,7 +364,8 @@ export class ModOptionsPanel {
         if (
           selectedPreset.mapName ||
           selectedPreset.startPosType !== undefined ||
-          selectedPreset.startBoxes
+          selectedPreset.startBoxes ||
+          selectedPreset.enabledCustomUnits !== undefined
         ) {
           this.props.onUpdateCustomConfig?.({
             ...(selectedPreset.mapName
@@ -357,6 +376,9 @@ export class ModOptionsPanel {
               : {}),
             ...(selectedPreset.startBoxes
               ? { startBoxes: selectedPreset.startBoxes }
+              : {}),
+            ...(selectedPreset.enabledCustomUnits !== undefined
+              ? { enabledCustomUnits: selectedPreset.enabledCustomUnits }
               : {}),
           });
         }
@@ -543,6 +565,7 @@ export class ModOptionsPanel {
             modOptions: custom.modOptions,
             startBoxes: custom.allyTeams.map((t) => t.startBox),
             bots: bots.length > 0 ? bots : undefined,
+            enabledCustomUnits: custom.enabledCustomUnits ?? [],
           });
           const next = [...this.presets.filter((p) => p.id !== saved.id), saved];
           this.presets = next;
@@ -583,17 +606,230 @@ export class ModOptionsPanel {
     return wrap;
   }
 
-  private buildMutatorPacksSection(
+  private getEnabledCustomUnitSet(custom: CustomLobbyConfig): Set<string> {
+    if (custom.enabledCustomUnits !== undefined) {
+      return new Set(custom.enabledCustomUnits);
+    }
+    const activePackIds = new Set((custom.mutators ?? []).map((m) => m.id));
+    const enabled = new Set<string>();
+    for (const pack of this.mutatorCatalog) {
+      if (activePackIds.has(pack.id)) {
+        for (const unit of pack.units) {
+          enabled.add(unit.id);
+        }
+      }
+    }
+    return enabled;
+  }
+
+  private countModifiedUnitOptions(
+    unitId: string,
+    options: BarMutatorUnitOption[],
+    modOptions: Record<string, string>,
+  ): number {
+    let count = 0;
+    for (const opt of options) {
+      const modKey = customUnitModOptionKey(unitId, opt.key);
+      const raw = modOptions[modKey];
+      if (raw === undefined) continue;
+      if (opt.type === 'bool') {
+        if (isModOptionBoolTrue(raw) !== opt.default) count += 1;
+      } else if (opt.type === 'list') {
+        if (raw !== opt.default) count += 1;
+      } else if (opt.type === 'number') {
+        const num = Number(raw);
+        if (Number.isFinite(num) && Math.abs(num - opt.default) > 1e-6) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
+
+  private formatUnitNumberValue(opt: Extract<BarMutatorUnitOption, { type: 'number' }>, value: number): string {
+    const isMult =
+      opt.key.endsWith('_mult') ||
+      opt.effect?.kind === 'unitdef_scale' ||
+      opt.effect?.kind === 'weapon_damage_scale' ||
+      opt.label.toLowerCase().includes('multiplier');
+    if (isMult) {
+      return `${value.toFixed(2)}×`;
+    }
+    const stepStr = String(opt.step);
+    const dotIdx = stepStr.indexOf('.');
+    const decimals = dotIdx >= 0 ? Math.min(4, stepStr.length - dotIdx - 1) : 0;
+    return decimals > 0 ? value.toFixed(decimals) : String(value);
+  }
+
+  private renderUnitOptionControl(
+    unit: BarMutatorUnitSummary,
+    opt: BarMutatorUnitOption,
+    modOptions: Record<string, string>,
+    disabled: boolean,
+  ): HTMLElement {
+    const modKey = customUnitModOptionKey(unit.id, opt.key);
+    const rawVal = modOptions[modKey];
+
+    let isModified = false;
+    if (rawVal !== undefined) {
+      if (opt.type === 'bool') {
+        isModified = isModOptionBoolTrue(rawVal) !== opt.default;
+      } else if (opt.type === 'list') {
+        isModified = rawVal !== opt.default;
+      } else {
+        const num = Number(rawVal);
+        isModified = Number.isFinite(num) && Math.abs(num - opt.default) > 1e-6;
+      }
+    }
+
+    const row = el('div', {
+      className: `mutator-opt-row ${isModified ? 'is-modified' : ''}`,
+      attrs: opt.desc ? { title: opt.desc } : undefined,
+    });
+
+    const controlId = `mutator-opt-${unit.id}-${opt.key}`;
+    row.append(
+      el('label', {
+        className: 'mutator-opt-label',
+        text: opt.label,
+        attrs: { for: controlId },
+      }),
+    );
+
+    const controlWrap = el('div', { className: 'mutator-opt-control' });
+
+    if (opt.type === 'bool') {
+      const checked =
+        rawVal !== undefined ? isModOptionBoolTrue(rawVal) : opt.default;
+      const defStr = opt.default ? '1' : '0';
+      const boolWrap = el('label', { className: 'mutator-opt-bool-wrap' });
+      const checkbox = el('input', {
+        className: 'mutator-unit-checkbox',
+        attrs: {
+          id: controlId,
+          type: 'checkbox',
+          ...(checked ? { checked: '' } : {}),
+          ...(disabled ? { disabled: '' } : {}),
+        },
+      });
+      checkbox.checked = checked;
+      const statusSpan = el('span', {
+        className: 'mutator-opt-bool-status',
+        text: checked ? 'Enabled' : 'Disabled',
+      });
+      checkbox.addEventListener('change', () => {
+        if (disabled) return;
+        const nextVal = checkbox.checked ? '1' : '0';
+        statusSpan.textContent = checkbox.checked ? 'Enabled' : 'Disabled';
+        this.scheduleOptionUpdate(
+          modKey,
+          nextVal === defStr ? null : nextVal,
+          0,
+        );
+      });
+      boolWrap.append(checkbox, statusSpan);
+      controlWrap.append(boolWrap);
+    } else if (opt.type === 'list') {
+      const currentVal = rawVal !== undefined ? rawVal : opt.default;
+      const select = el('select', {
+        className: 'input input-sm mutator-opt-select',
+        attrs: {
+          id: controlId,
+          ...(disabled ? { disabled: '' } : {}),
+        },
+      });
+      for (const item of opt.items) {
+        const optionEl = el('option', {
+          text: item.name,
+          attrs: {
+            value: item.key,
+            ...(item.desc ? { title: item.desc } : {}),
+          },
+        });
+        if (item.key === currentVal) {
+          optionEl.selected = true;
+        }
+        select.append(optionEl);
+      }
+      select.value = currentVal;
+      select.addEventListener('change', () => {
+        if (disabled) return;
+        const nextVal = select.value;
+        this.scheduleOptionUpdate(
+          modKey,
+          nextVal === opt.default ? null : nextVal,
+          0,
+        );
+      });
+      controlWrap.append(select);
+    } else {
+      const parsed = rawVal !== undefined ? Number(rawVal) : opt.default;
+      const currentNum = Number.isFinite(parsed) ? parsed : opt.default;
+      const range = el('input', {
+        className: 'mutator-opt-range',
+        attrs: {
+          id: controlId,
+          type: 'range',
+          min: String(opt.min),
+          max: String(opt.max),
+          step: String(opt.step),
+          value: String(currentNum),
+          'aria-label': opt.label,
+          ...(disabled ? { disabled: '' } : {}),
+        },
+      });
+      range.value = String(currentNum);
+      const valueSpan = el('span', {
+        className: 'mutator-opt-value',
+        text: this.formatUnitNumberValue(opt, currentNum),
+      });
+      range.addEventListener('input', () => {
+        if (disabled) return;
+        const num = Number(range.value);
+        if (!Number.isFinite(num)) return;
+        valueSpan.textContent = this.formatUnitNumberValue(opt, num);
+        const isDef = Math.abs(num - opt.default) <= 1e-6;
+        this.scheduleOptionUpdate(modKey, isDef ? null : String(num), 180);
+      });
+      controlWrap.append(range, valueSpan);
+
+      if (isModified && !disabled) {
+        const resetBtn = el('button', {
+          className: 'mutator-opt-reset-btn',
+          text: '↺',
+          attrs: {
+            type: 'button',
+            title: `Reset ${opt.label} to default`,
+            'aria-label': `Reset ${opt.label}`,
+          },
+        });
+        resetBtn.addEventListener('click', () => {
+          this.scheduleOptionUpdate(modKey, null, 0);
+        });
+        controlWrap.append(resetBtn);
+      }
+    }
+
+    row.append(controlWrap);
+    return row;
+  }
+
+  private renderMutatorsSection(
     custom: CustomLobbyConfig,
     isHost: boolean,
     locked: boolean,
   ): HTMLElement {
     const activeMutators = custom.mutators ?? [];
-    const activeIds = new Set(activeMutators.map((m) => m.id));
+    const activePackIds = new Set(activeMutators.map((m) => m.id));
+    const enabledUnitSet = this.getEnabledCustomUnitSet(custom);
 
     const packs: BarMutatorCatalogEntry[] = [...this.mutatorCatalog];
     const knownIds = new Set(packs.map((p) => p.id));
     for (const active of activeMutators) {
+      // Composed custom-unit archives represent units already listed in the pack catalog.
+      if (active.id.startsWith('custom-units-')) {
+        continue;
+      }
       if (!knownIds.has(active.id)) {
         packs.push({
           id: active.id,
@@ -610,7 +846,6 @@ export class ModOptionsPanel {
       attrs: { 'aria-labelledby': 'mutator-packs-heading' },
     });
 
-    const enabledCount = packs.filter((p) => activeIds.has(p.id)).length;
     section.append(
       el(
         'div',
@@ -620,10 +855,10 @@ export class ModOptionsPanel {
           text: 'Custom Unit Packs (Mutators)',
           attrs: { id: 'mutator-packs-heading' },
         }),
-        enabledCount > 0
+        enabledUnitSet.size > 0
           ? el('span', {
               className: 'modopt-badge',
-              text: `${enabledCount} Active`,
+              text: `${enabledUnitSet.size} Enabled`,
             })
           : null,
       ),
@@ -632,22 +867,20 @@ export class ModOptionsPanel {
     const grid = el('div', { className: 'mutator-packs-grid' });
 
     for (const pack of packs) {
-      const isActive = activeIds.has(pack.id);
-      const card = el('div', {
-        className: `mutator-pack-card ${isActive ? 'is-active' : ''}`,
-      });
+      const packUnitIds = pack.units.map((u) => u.id);
+      const packEnabledCount = packUnitIds.filter((id) =>
+        enabledUnitSet.has(id),
+      ).length;
+      const allEnabled =
+        pack.units.length > 0 && packEnabledCount === pack.units.length;
+      const hasAnyEnabled =
+        pack.units.length > 0
+          ? packEnabledCount > 0
+          : activePackIds.has(pack.id);
 
-      const unitCount = pack.units.filter((u) => u.kind === 'unit').length;
-      const buildingCount = pack.units.filter((u) => u.kind === 'building').length;
-      const countParts: string[] = [];
-      if (unitCount > 0) {
-        countParts.push(`${unitCount} Unit${unitCount === 1 ? '' : 's'}`);
-      }
-      if (buildingCount > 0) {
-        countParts.push(
-          `${buildingCount} Building${buildingCount === 1 ? '' : 's'}`,
-        );
-      }
+      const card = el('div', {
+        className: `mutator-pack-card ${hasAnyEnabled ? 'is-active' : ''}`,
+      });
 
       const versionText = pack.version
         ? pack.version.startsWith('v')
@@ -662,41 +895,61 @@ export class ModOptionsPanel {
         versionText
           ? el('span', { className: 'mutator-pack-version', text: versionText })
           : null,
-        countParts.length > 0
+        pack.units.length > 0
           ? el('span', {
               className: 'mutator-pack-count',
-              text: countParts.join(' · '),
+              text: `${packEnabledCount} / ${pack.units.length} enabled`,
             })
           : null,
       );
 
+      const packBtnLabel =
+        pack.units.length > 0
+          ? allEnabled
+            ? 'Disable All'
+            : 'Enable All'
+          : 'Disable';
+
       const toggleBtn = el('button', {
-        className: `mutator-toggle-btn ${isActive ? 'is-active' : ''}`,
-        text: isActive ? 'Enabled' : 'Enable',
+        className: `mutator-toggle-btn ${allEnabled ? 'is-active' : ''}`,
+        text: packBtnLabel,
         attrs: {
           type: 'button',
-          'aria-pressed': String(isActive),
-          'aria-label': `${isActive ? 'Disable' : 'Enable'} ${pack.name}`,
+          'aria-pressed': String(allEnabled),
+          'aria-label': `${packBtnLabel} in ${pack.name}`,
           ...(locked
             ? {
                 disabled: '',
                 title: !isHost
-                  ? 'Only the host can enable or disable unit packs'
-                  : 'Unit packs are locked while a match is active',
+                  ? 'Only the host can enable or disable custom units'
+                  : 'Custom units are locked while a match is active',
               }
             : {}),
         },
       });
       toggleBtn.addEventListener('click', () => {
         if (locked) return;
-        const currentIds = (custom.mutators ?? []).map((m) => m.id);
-        const nextIds = isActive
-          ? currentIds.filter((id) => id !== pack.id)
-          : [...currentIds, pack.id];
-        this.props.onUpdateCustomConfig?.({ mutatorIds: nextIds });
+        if (pack.units.length === 0) {
+          const nextPackIds = (custom.mutators ?? [])
+            .map((m) => m.id)
+            .filter((id) => id !== pack.id);
+          this.props.onUpdateCustomConfig?.({ mutatorIds: nextPackIds });
+          return;
+        }
+        const nextSet = new Set(enabledUnitSet);
+        if (allEnabled) {
+          for (const id of packUnitIds) nextSet.delete(id);
+        } else {
+          for (const id of packUnitIds) nextSet.add(id);
+        }
+        this.props.onUpdateCustomConfig?.({
+          enabledCustomUnits: Array.from(nextSet),
+        });
       });
 
-      card.append(el('div', { className: 'mutator-pack-top' }, titleRow, toggleBtn));
+      card.append(
+        el('div', { className: 'mutator-pack-top' }, titleRow, toggleBtn),
+      );
 
       if (pack.description) {
         card.append(
@@ -705,23 +958,139 @@ export class ModOptionsPanel {
       }
 
       if (pack.units.length > 0) {
-        const unitsList = el('div', { className: 'mutator-units-list' });
+        const unitsList = el('div', { className: 'mutator-unit-list' });
         for (const unit of pack.units) {
           const isBuilding = unit.kind === 'building';
-          unitsList.append(
-            el(
-              'span',
+          const isUnitEnabled = enabledUnitSet.has(unit.id);
+          const unitOptions = unit.options ?? [];
+          const modifiedOptCount = this.countModifiedUnitOptions(
+            unit.id,
+            unitOptions,
+            custom.modOptions,
+          );
+          const isExpanded = this.expandedUnitOptions.has(unit.id);
+
+          const item = el('div', {
+            className: `mutator-unit-item ${isUnitEnabled ? 'is-enabled' : 'is-disabled'}`,
+          });
+
+          const checkboxId = `mutator-unit-toggle-${unit.id}`;
+          const checkbox = el('input', {
+            className: 'mutator-unit-checkbox',
+            attrs: {
+              id: checkboxId,
+              type: 'checkbox',
+              'aria-label': `Enable ${unit.name}`,
+              ...(isUnitEnabled ? { checked: '' } : {}),
+              ...(locked ? { disabled: '' } : {}),
+            },
+          });
+          checkbox.checked = isUnitEnabled;
+          checkbox.addEventListener('change', () => {
+            if (locked) return;
+            const nextSet = new Set(enabledUnitSet);
+            if (checkbox.checked) {
+              nextSet.add(unit.id);
+            } else {
+              nextSet.delete(unit.id);
+            }
+            this.props.onUpdateCustomConfig?.({
+              enabledCustomUnits: Array.from(nextSet),
+            });
+          });
+
+          const infoLabel = el(
+            'label',
+            {
+              className: 'mutator-unit-info',
+              attrs: {
+                for: checkboxId,
+                ...(unit.description ? { title: unit.description } : {}),
+              },
+            },
+            el('span', {
+              className: `mutator-kind-tag ${isBuilding ? 'is-building' : 'is-unit'}`,
+              text: isBuilding ? 'BUILDING' : 'UNIT',
+            }),
+            el('span', { className: 'mutator-unit-name', text: unit.name }),
+            unit.description
+              ? el('span', {
+                  className: 'mutator-unit-desc',
+                  text: unit.description,
+                })
+              : null,
+          );
+
+          const row = el(
+            'div',
+            { className: 'mutator-unit-row' },
+            checkbox,
+            infoLabel,
+          );
+
+          if (unitOptions.length > 0) {
+            const optsBtn = el(
+              'button',
               {
-                className: 'mutator-unit-chip',
-                attrs: unit.description ? { title: unit.description } : undefined,
+                className: `mutator-unit-options-btn ${isExpanded ? 'is-open' : ''}`,
+                attrs: {
+                  type: 'button',
+                  'aria-expanded': String(isExpanded),
+                  'aria-label': `Options for ${unit.name}`,
+                },
               },
               el('span', {
-                className: `mutator-kind-tag ${isBuilding ? 'is-building' : 'is-unit'}`,
-                text: isBuilding ? 'BUILDING' : 'UNIT',
+                text: `Options ${isExpanded ? '▴' : '▾'}`,
               }),
-              el('span', { className: 'mutator-unit-name', text: unit.name }),
-            ),
-          );
+              modifiedOptCount > 0
+                ? el('span', {
+                    className: 'mutator-unit-mod-badge',
+                    text: String(modifiedOptCount),
+                  })
+                : null,
+            );
+            optsBtn.addEventListener('click', () => {
+              if (this.expandedUnitOptions.has(unit.id)) {
+                this.expandedUnitOptions.delete(unit.id);
+              } else {
+                this.expandedUnitOptions.add(unit.id);
+              }
+              if (this.latestState) {
+                this.render(this.latestState, this.latestIsHost);
+              }
+            });
+            row.append(optsBtn);
+          }
+
+          item.append(row);
+
+          if (isExpanded && unitOptions.length > 0) {
+            const optDisabled = locked || !isUnitEnabled;
+            const drawer = el('div', {
+              className: `mutator-unit-options-drawer ${!isUnitEnabled ? 'is-disabled' : ''}`,
+            });
+            if (!isUnitEnabled) {
+              drawer.append(
+                el('p', {
+                  className: 'mutator-unit-disabled-hint',
+                  text: 'Enable unit to customize',
+                }),
+              );
+            }
+            for (const opt of unitOptions) {
+              drawer.append(
+                this.renderUnitOptionControl(
+                  unit,
+                  opt,
+                  custom.modOptions,
+                  optDisabled,
+                ),
+              );
+            }
+            item.append(drawer);
+          }
+
+          unitsList.append(item);
         }
         card.append(unitsList);
       }
@@ -883,7 +1252,9 @@ export class ModOptionsPanel {
       return container;
     }
 
-    const allOptions = this.catalog?.options ?? [];
+    const allOptions = (this.catalog?.options ?? []).filter(
+      (o) => !isCustomUnitModOptionKey(o.key),
+    );
     const effectiveValues = getEffectiveModOptionValues(
       allOptions,
       custom.modOptions,

@@ -10,25 +10,279 @@
       "id": "zzz_test_arc_spire",
       "name": "Arc Spire",
       "kind": "building",
-      "description": "Custom Energy Pylon (+120 E/s)"
+      "description": "Custom Energy Pylon (+120 E/s)",
+      "files": [
+        "units/zzz_test_arc_spire.lua",
+        "objects3d/zzz_test_arc_spire.s3o",
+        "unittextures/zzz_test_arc_spire_1.png",
+        "unittextures/zzz_test_arc_spire_2.png",
+        "unitpics/zzz_test_arc_spire.dds",
+        "scripts/zzz_test_arc_spire.lua"
+      ],
+      "builders": {
+        "commander": ["armcom", "corcom", "legcom"],
+        "t1": ["armck", "corck", "legck", "armcv", "corcv", "legcv", "armca", "corca", "legca"],
+        "t2": ["armack", "corack", "legack", "armacv", "coracv", "legacv"]
+      },
+      "options": [
+        {
+          "key": "commander_buildable",
+          "type": "bool",
+          "label": "Commander can build directly",
+          "default": true,
+          "effect": { "kind": "builder_group", "group": "commander" }
+        },
+        {
+          "key": "constructor_tier",
+          "type": "list",
+          "label": "Constructor tier",
+          "default": "both",
+          "items": [
+            { "key": "t1", "name": "T1 Constructors", "builderGroups": ["t1"] },
+            { "key": "t2", "name": "T2 Constructors", "builderGroups": ["t2"] },
+            { "key": "both", "name": "T1 & T2 Constructors", "builderGroups": ["t1", "t2"] },
+            { "key": "none", "name": "Commander only", "builderGroups": [] }
+          ]
+        },
+        {
+          "key": "cost_mult",
+          "type": "number",
+          "label": "Cost multiplier",
+          "min": 0.25,
+          "max": 3.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "unitdef_scale", "fields": ["metalcost", "energycost", "buildtime"] }
+        },
+        {
+          "key": "health_mult",
+          "type": "number",
+          "label": "Health multiplier",
+          "min": 0.25,
+          "max": 4.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "unitdef_scale", "fields": ["health"] }
+        },
+        {
+          "key": "energy_mult",
+          "type": "number",
+          "label": "Energy output multiplier",
+          "min": 0.25,
+          "max": 4.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "unitdef_scale", "fields": ["energymake"] }
+        }
+      ]
     },
     {
       "id": "zzz_test_rail_bastion",
       "name": "Railgun Bastion",
       "kind": "building",
-      "description": "Custom Twin-Rail Heavy Defense Turret"
+      "description": "Custom Twin-Rail Heavy Defense Turret",
+      "files": [
+        "units/zzz_test_rail_bastion.lua",
+        "objects3d/zzz_test_rail_bastion.s3o",
+        "unittextures/zzz_test_rail_bastion_1.png",
+        "unittextures/zzz_test_rail_bastion_2.png",
+        "unitpics/zzz_test_rail_bastion.dds",
+        "scripts/zzz_test_rail_bastion.lua"
+      ],
+      "builders": {
+        "commander": ["armcom", "corcom", "legcom"],
+        "t1": ["armck", "corck", "legck", "armcv", "corcv", "legcv", "armca", "corca", "legca"],
+        "t2": ["armack", "corack", "legack", "armacv", "coracv", "legacv"]
+      },
+      "options": [
+        {
+          "key": "commander_buildable",
+          "type": "bool",
+          "label": "Commander can build directly",
+          "default": true,
+          "effect": { "kind": "builder_group", "group": "commander" }
+        },
+        {
+          "key": "constructor_tier",
+          "type": "list",
+          "label": "Constructor tier",
+          "default": "both",
+          "items": [
+            { "key": "t1", "name": "T1 Constructors", "builderGroups": ["t1"] },
+            { "key": "t2", "name": "T2 Constructors", "builderGroups": ["t2"] },
+            { "key": "both", "name": "T1 & T2 Constructors", "builderGroups": ["t1", "t2"] },
+            { "key": "none", "name": "Commander only", "builderGroups": [] }
+          ]
+        },
+        {
+          "key": "cost_mult",
+          "type": "number",
+          "label": "Cost multiplier",
+          "min": 0.25,
+          "max": 3.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "unitdef_scale", "fields": ["metalcost", "energycost", "buildtime"] }
+        },
+        {
+          "key": "health_mult",
+          "type": "number",
+          "label": "Health multiplier",
+          "min": 0.25,
+          "max": 4.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "unitdef_scale", "fields": ["health"] }
+        },
+        {
+          "key": "damage_mult",
+          "type": "number",
+          "label": "Weapon damage multiplier",
+          "min": 0.25,
+          "max": 4.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "weapon_damage_scale" }
+        }
+      ]
     },
     {
       "id": "zzz_test_prism_tank",
       "name": "Prism Vanguard",
       "kind": "unit",
-      "description": "Custom Prismatic Beam Assault Tank"
+      "description": "Custom Prismatic Beam Assault Tank",
+      "files": [
+        "units/zzz_test_prism_tank.lua",
+        "objects3d/zzz_test_prism_tank.s3o",
+        "unittextures/zzz_test_prism_tank_1.png",
+        "unittextures/zzz_test_prism_tank_2.png",
+        "unitpics/zzz_test_prism_tank.dds",
+        "scripts/zzz_test_prism_tank.lua"
+      ],
+      "builders": {
+        "commander": ["armcom", "corcom", "legcom"],
+        "t1": ["armvp", "corvp", "legvp", "armlab", "corlab", "leglab"],
+        "t2": ["armavp", "coravp", "legavp"]
+      },
+      "options": [
+        {
+          "key": "commander_buildable",
+          "type": "bool",
+          "label": "Commander can build directly",
+          "default": false,
+          "effect": { "kind": "builder_group", "group": "commander" }
+        },
+        {
+          "key": "factory_tier",
+          "type": "list",
+          "label": "Factory tier",
+          "default": "t1",
+          "items": [
+            { "key": "t1", "name": "T1 Factories", "builderGroups": ["t1"] },
+            { "key": "t2", "name": "T2 Factories", "builderGroups": ["t2"] },
+            { "key": "both", "name": "T1 & T2 Factories", "builderGroups": ["t1", "t2"] }
+          ]
+        },
+        {
+          "key": "cost_mult",
+          "type": "number",
+          "label": "Cost multiplier",
+          "min": 0.25,
+          "max": 3.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "unitdef_scale", "fields": ["metalcost", "energycost", "buildtime"] }
+        },
+        {
+          "key": "health_mult",
+          "type": "number",
+          "label": "Health multiplier",
+          "min": 0.25,
+          "max": 4.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "unitdef_scale", "fields": ["health"] }
+        },
+        {
+          "key": "damage_mult",
+          "type": "number",
+          "label": "Weapon damage multiplier",
+          "min": 0.25,
+          "max": 4.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "weapon_damage_scale" }
+        }
+      ]
     },
     {
       "id": "zzz_test_sky_striker",
       "name": "Sky Striker",
       "kind": "unit",
-      "description": "Custom Twin-Turbine Plasma Gunship"
+      "description": "Custom Twin-Turbine Plasma Gunship",
+      "files": [
+        "units/zzz_test_sky_striker.lua",
+        "objects3d/zzz_test_sky_striker.s3o",
+        "unittextures/zzz_test_sky_striker_1.png",
+        "unittextures/zzz_test_sky_striker_2.png",
+        "unitpics/zzz_test_sky_striker.dds",
+        "scripts/zzz_test_sky_striker.lua"
+      ],
+      "builders": {
+        "commander": ["armcom", "corcom", "legcom"],
+        "t1": ["armap", "corap", "legap"],
+        "t2": ["armaap", "coraap", "legaap"]
+      },
+      "options": [
+        {
+          "key": "commander_buildable",
+          "type": "bool",
+          "label": "Commander can build directly",
+          "default": false,
+          "effect": { "kind": "builder_group", "group": "commander" }
+        },
+        {
+          "key": "factory_tier",
+          "type": "list",
+          "label": "Factory tier",
+          "default": "t1",
+          "items": [
+            { "key": "t1", "name": "T1 Air Plant", "builderGroups": ["t1"] },
+            { "key": "t2", "name": "T2 Air Plant", "builderGroups": ["t2"] },
+            { "key": "both", "name": "T1 & T2 Air Plants", "builderGroups": ["t1", "t2"] }
+          ]
+        },
+        {
+          "key": "cost_mult",
+          "type": "number",
+          "label": "Cost multiplier",
+          "min": 0.25,
+          "max": 3.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "unitdef_scale", "fields": ["metalcost", "energycost", "buildtime"] }
+        },
+        {
+          "key": "health_mult",
+          "type": "number",
+          "label": "Health multiplier",
+          "min": 0.25,
+          "max": 4.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "unitdef_scale", "fields": ["health"] }
+        },
+        {
+          "key": "damage_mult",
+          "type": "number",
+          "label": "Weapon damage multiplier",
+          "min": 0.25,
+          "max": 4.0,
+          "step": 0.05,
+          "default": 1.0,
+          "effect": { "kind": "weapon_damage_scale" }
+        }
+      ]
     }
   ]
 }

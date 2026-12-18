@@ -1197,6 +1197,13 @@ export class MatchRunner extends EventEmitter {
 
     const scriptContent = generateCustomStartScript({
       ...scriptInput,
+      allyTeams: scriptInput.allyTeams.map((ally) => ({
+        allyTeamId: ally.allyTeamId,
+        startBox: { ...ally.startBox },
+        ...(ally.startPoly
+          ? { startPoly: ally.startPoly.map((pt) => ({ ...pt })) }
+          : {}),
+      })),
       gameType: scriptGameType,
       hostPort,
       autohostIp: '127.0.0.1',

@@ -7,10 +7,12 @@ import path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { PresetStore } from '../src/catalog/presetStore.js';
 import { buildDeterministicZip, MutatorService } from '../src/mutators/index.js';
 import type { MatchControllerContext } from '../src/index.js';
 import {
   createMatchRunnerController,
+  findRepoRoot,
   type CustomMatchControllerContextExtension,
   MatchRunner,
 } from '../src/orchestrator/matchRunner.js';
@@ -423,6 +425,309 @@ describe('MutatorService', () => {
     const catalog = svc.listCatalog();
     expect(catalog).toHaveLength(1);
     expect(catalog[0].name).toBe('Override Pack');
+  });
+
+  it('exposes builders and granular options for all 4 units in bar-resume-test-pack and composes partial unit subsets cleanly', () => {
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-granular-cache-'));
+    cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+
+    const repoMutatorsDir = path.join(findRepoRoot(), 'mutators');
+    const svc = new MutatorService({
+      mutatorsDirs: [repoMutatorsDir],
+      cacheDir,
+    });
+
+    const catalog = svc.listCatalog();
+    const testPack = catalog.find((p) => p.id === 'bar-resume-test-pack');
+    expect(testPack).toBeDefined();
+    expect(testPack!.units.map((u) => u.id)).toEqual([
+      'zzz_test_arc_spire',
+      'zzz_test_rail_bastion',
+      'zzz_test_prism_tank',
+      'zzz_test_sky_striker',
+    ]);
+
+    for (const unit of testPack!.units) {
+      expect(unit.builders).toBeDefined();
+      expect(Object.keys(unit.builders!).sort()).toEqual(['commander', 't1', 't2']);
+      expect(unit.options).toBeDefined();
+      expect(unit.options!.length).toBeGreaterThanOrEqual(5);
+      expect(unit.options!.map((o) => o.key)).toContain('commander_buildable');
+      expect(unit.options!.map((o) => o.key)).toContain('cost_mult');
+      expect(unit.options!.map((o) => o.key)).toContain('health_mult');
+    }
+
+    expect(svc.hasUnit('zzz_test_prism_tank')).toBe(true);
+    expect(svc.hasUnit('does_not_exist')).toBe(false);
+    expect(svc.hasUnit('../evil')).toBe(false);
+
+    expect(svc.resolveUnitIdsForPacks(['bar-resume-test-pack'])).toEqual([
+      'zzz_test_arc_spire',
+      'zzz_test_rail_bastion',
+      'zzz_test_prism_tank',
+      'zzz_test_sky_striker',
+    ]);
+    expect(
+      svc.validateUnitIds([
+        'zzz_test_sky_striker',
+        'zzz_test_prism_tank',
+        'zzz_test_sky_striker',
+      ]),
+    ).toEqual(['zzz_test_prism_tank', 'zzz_test_sky_striker']);
+    expect(() => svc.validateUnitIds(['unknown_unit'])).toThrow(
+      /Unknown custom unit id/,
+    );
+    expect(() => svc.validateUnitIds(['../bad'])).toThrow(
+      /Invalid custom unit id/,
+    );
+
+    const baseGameType = 'Beyond All Reason test-28000';
+    const builtSingle = svc.buildComposedUnitsForGameType(
+      ['zzz_test_prism_tank'],
+      baseGameType,
+      'room-granular',
+    );
+
+    expect(builtSingle.spec.id).toMatch(/^custom-units-[0-9a-f]{12}$/);
+    expect(builtSingle.spec.fileName).toMatch(
+      /^custom-units-[0-9a-f]{12}_[0-9a-f]{12}\.sdz$/,
+    );
+
+    execFileSync('unzip', ['-t', builtSingle.archivePath], { stdio: 'pipe' });
+
+    const pyOut = execFileSync(
+      'python3',
+      [
+        '-c',
+        'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps({"names": zf.namelist(), "texts": {n: zf.read(n).decode("utf-8") for n in zf.namelist() if n.endswith((".lua", ".json"))}}))',
+        builtSingle.archivePath,
+      ],
+      { encoding: 'utf8' },
+    );
+    const parsedZip = JSON.parse(pyOut) as {
+      names: string[];
+      texts: Record<string, string>;
+    };
+    const zipNames = [...parsedZip.names].sort();
+    const filesInZip = parsedZip.texts;
+
+    expect(zipNames).toEqual([
+      'language/en/zzz_bar_resume_custom_units.json',
+      'luarules/gadgets/zzz_mutator_buildoptions.lua',
+      'modinfo.lua',
+      'objects3d/zzz_test_prism_tank.s3o',
+      'scripts/zzz_test_prism_tank.lua',
+      'unitpics/zzz_test_prism_tank.dds',
+      'units/zzz_test_prism_tank.lua',
+      'unittextures/zzz_test_prism_tank_1.png',
+      'unittextures/zzz_test_prism_tank_2.png',
+    ]);
+
+    // Disabled units' assets must be completely excluded
+    for (const disabledId of [
+      'zzz_test_arc_spire',
+      'zzz_test_rail_bastion',
+      'zzz_test_sky_striker',
+    ]) {
+      expect(zipNames.some((n) => n.includes(disabledId))).toBe(false);
+      expect(filesInZip['luarules/gadgets/zzz_mutator_buildoptions.lua']).not.toContain(
+        disabledId,
+      );
+    }
+
+    // Language JSON only contains the enabled unit
+    const langJson = JSON.parse(
+      filesInZip['language/en/zzz_bar_resume_custom_units.json'],
+    ) as {
+      units: { names: Record<string, string>; descriptions: Record<string, string> };
+    };
+    expect(Object.keys(langJson.units.names)).toEqual(['zzz_test_prism_tank']);
+    expect(Object.keys(langJson.units.descriptions)).toEqual([
+      'zzz_test_prism_tank',
+    ]);
+    expect(langJson.units.names.zzz_test_prism_tank).toBe('Prism Vanguard');
+
+    // UnitDef Lua wrapper includes Spring.GetModOptions hooks for all stat options
+    const prismUnitLua = filesInZip['units/zzz_test_prism_tank.lua'];
+    expect(prismUnitLua).toContain('Spring.GetModOptions');
+    expect(prismUnitLua).toContain('barcu_zzz_test_prism_tank_cost_mult');
+    expect(prismUnitLua).toContain('barcu_zzz_test_prism_tank_health_mult');
+    expect(prismUnitLua).toContain('barcu_zzz_test_prism_tank_damage_mult');
+    expect(prismUnitLua).toContain('math.max(1, math.floor(');
+    expect(prismUnitLua).toContain('return _origDefs');
+    expect(prismUnitLua).not.toContain('//');
+
+    // Buildoptions gadget includes ModOptions builder hooks for prism tank only
+    const gadgetLua = filesInZip['luarules/gadgets/zzz_mutator_buildoptions.lua'];
+    expect(gadgetLua).toContain('Spring.GetModOptions');
+    expect(gadgetLua).toContain('barcu_zzz_test_prism_tank_commander_buildable');
+    expect(gadgetLua).toContain('barcu_zzz_test_prism_tank_factory_tier');
+    expect(gadgetLua).toContain('GG.DynamicBuildOptions.Add(builtDef.id, builderDef.id)');
+    expect(gadgetLua).toContain('["t1"] = { "armvp", "corvp", "legvp", "armlab", "corlab", "leglab" }');
+
+    // modinfo.lua references baseGameType and contains no modOptions state
+    const modinfoLua = filesInZip['modinfo.lua'];
+    expect(modinfoLua).toContain(`"${baseGameType}"`);
+    expect(modinfoLua).not.toContain('barcu_');
+
+    // Determinism across input ordering & duplicate unit IDs, and cache lookup by id
+    const builtOrderA = svc.buildComposedUnitsForGameType(
+      ['zzz_test_sky_striker', 'zzz_test_prism_tank'],
+      baseGameType,
+      'room-a',
+    );
+    const builtOrderB = svc.buildComposedUnitsForGameType(
+      ['zzz_test_prism_tank', 'zzz_test_sky_striker', 'zzz_test_prism_tank'],
+      baseGameType,
+      'room-b',
+    );
+    expect(builtOrderA.spec.id).toBe(builtOrderB.spec.id);
+    expect(builtOrderA.spec.sha256).toBe(builtOrderB.spec.sha256);
+    expect(builtOrderA.archivePath).toBe(builtOrderB.archivePath);
+
+    const lookedUp = svc.getBuiltArchive(
+      builtSingle.spec.id,
+      baseGameType,
+      'room-lookup',
+    );
+    expect(lookedUp?.spec.sha256).toBe(builtSingle.spec.sha256);
+    expect(lookedUp?.spec.downloadUrl).toBe(
+      `/api/rooms/room-lookup/mutators/${builtSingle.spec.id}.sdz`,
+    );
+    expect(
+      svc.getCachedArchiveById(builtSingle.spec.id, 'room-cached')?.spec.sha256,
+    ).toBe(builtSingle.spec.sha256);
+  });
+
+  it('generates unitdef_set and customparam Lua hooks and validates Lua 5.1 block balance', () => {
+    const { mutatorsDir, cacheDir } = createTempMutatorEnv();
+    writePack(
+      mutatorsDir,
+      'custom-effects-pack',
+      {
+        id: 'custom_effects',
+        name: 'Custom Effects Pack',
+        shortName: 'CEP',
+        version: 'v1',
+        mutator: 'CustomEffects',
+        description: 'Tests unitdef_set and customparam options',
+        units: [
+          {
+            id: 'arm_custom_bot',
+            name: 'Custom Bot',
+            kind: 'unit',
+            description: 'Bot with unitdef_set and customparam',
+            files: ['units/arm_custom_bot.lua'],
+            builders: {
+              t1: ['armlab'],
+            },
+            options: [
+              {
+                key: 'cloakable_override',
+                type: 'bool',
+                label: 'Cloakable',
+                default: true,
+                effect: { kind: 'unitdef_set', field: 'cancloak' },
+              },
+              {
+                key: 'beam_mode',
+                type: 'list',
+                label: 'Beam mode',
+                default: 'pulse',
+                items: [
+                  { key: 'pulse', name: 'Pulse' },
+                  { key: 'burst', name: 'Burst' },
+                ],
+                effect: { kind: 'customparam', param: 'beam_mode' },
+              },
+            ],
+          },
+        ],
+      },
+      {
+        'units/arm_custom_bot.lua':
+          'return { arm_custom_bot = { name = "Custom Bot", cancloak = false } }\n',
+      },
+    );
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+    });
+    const built = svc.buildComposedUnitsForGameType(
+      ['arm_custom_bot'],
+      'Beyond All Reason test-28000',
+      'room-effects',
+    );
+    const pyOut = execFileSync(
+      'python3',
+      [
+        '-c',
+        'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps({n: zf.read(n).decode("utf-8") for n in zf.namelist()}))',
+        built.archivePath,
+      ],
+      { encoding: 'utf8' },
+    );
+    const filesInZip = JSON.parse(pyOut) as Record<string, string>;
+    const unitLua = filesInZip['units/arm_custom_bot.lua'];
+    const gadgetLua = filesInZip['luarules/gadgets/zzz_mutator_buildoptions.lua'];
+
+    expect(unitLua).toContain('_ud["cancloak"] = _val');
+    expect(unitLua).toContain('_ud.customparams["beam_mode"] = tostring(_val)');
+    expect(unitLua).toContain('barcu_arm_custom_bot_cloakable_override');
+    expect(unitLua).toContain('barcu_arm_custom_bot_beam_mode');
+    // Unit without builder options still activates its declared builder group
+    expect(gadgetLua).toContain('activeGroups["t1"] = true');
+  });
+});
+
+describe('PresetStore enabledCustomUnits', () => {
+  it('persists, deduplicates, and omits empty enabledCustomUnits while preserving built-in presets', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-preset-units-'));
+    cleanups.push(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+    const filePath = path.join(tmpDir, 'presets.json');
+    const store = new PresetStore(filePath);
+
+    const saved = store.save({
+      name: 'Prism & Spire Match',
+      modOptions: {
+        barcu_zzz_test_prism_tank_cost_mult: '1.5',
+      },
+      enabledCustomUnits: [
+        'zzz_test_prism_tank',
+        'zzz_test_arc_spire',
+        'zzz_test_prism_tank',
+        '   ',
+        'bad path/id',
+      ],
+    });
+
+    expect(saved.enabledCustomUnits).toEqual([
+      'zzz_test_prism_tank',
+      'zzz_test_arc_spire',
+    ]);
+
+    const savedEmpty = store.save({
+      name: 'No Custom Units',
+      modOptions: {},
+      enabledCustomUnits: [],
+    });
+    expect('enabledCustomUnits' in savedEmpty).toBe(false);
+
+    // Reload from disk with a fresh PresetStore instance
+    const reloadedStore = new PresetStore(filePath);
+    const list = reloadedStore.list();
+    const found = list.find((p) => p.id === saved.id);
+    const foundEmpty = list.find((p) => p.id === savedEmpty.id);
+    const builtin = list.find((p) => p.builtIn);
+
+    expect(found?.enabledCustomUnits).toEqual([
+      'zzz_test_prism_tank',
+      'zzz_test_arc_spire',
+    ]);
+    expect(foundEmpty && 'enabledCustomUnits' in foundEmpty).toBe(false);
+    expect(builtin && 'enabledCustomUnits' in builtin).toBe(false);
   });
 });
 

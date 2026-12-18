@@ -120,6 +120,9 @@ function clonePreset(preset: LobbyPreset): LobbyPreset {
           })),
         }
       : {}),
+    ...(preset.enabledCustomUnits
+      ? { enabledCustomUnits: [...preset.enabledCustomUnits] }
+      : {}),
   };
 }
 
@@ -280,6 +283,26 @@ function sanitizeStartPosType(raw: unknown): StartPosType | undefined {
   return undefined;
 }
 
+function sanitizeEnabledCustomUnits(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const units: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || trimmed.length > 64 || /[\x00-\x1f\x7f\s/\\]/.test(trimmed)) {
+      continue;
+    }
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed);
+      units.push(trimmed);
+    }
+  }
+  return units.length > 0 ? units : undefined;
+}
+
 function sanitizePresetId(raw: unknown): string {
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
@@ -294,6 +317,11 @@ function sanitizePresetId(raw: unknown): string {
   }
   return `preset-${crypto.randomUUID()}`;
 }
+
+export type SavePresetInput = Omit<
+  LobbyPreset,
+  'id' | 'updatedAt' | 'builtIn'
+> & { id?: string };
 
 export class PresetStore {
   private readonly filePath: string;
@@ -321,6 +349,7 @@ export class PresetStore {
         const startPosType = sanitizeStartPosType(obj.startPosType);
         const startBoxes = sanitizeStartBoxes(obj.startBoxes);
         const bots = sanitizeBots(obj.bots);
+        const enabledCustomUnits = sanitizeEnabledCustomUnits(obj.enabledCustomUnits);
         const description = sanitizeOptionalString(obj.description);
         const mapName = sanitizeOptionalString(obj.mapName, 200);
         results.push({
@@ -337,6 +366,7 @@ export class PresetStore {
           modOptions: sanitizeModOptions(obj.modOptions),
           ...(startBoxes ? { startBoxes } : {}),
           ...(bots ? { bots } : {}),
+          ...(enabledCustomUnits ? { enabledCustomUnits } : {}),
         });
       }
       return results;
@@ -361,15 +391,16 @@ export class PresetStore {
     return [...BUILTIN_PRESETS.map(clonePreset), ...userPresets.map(clonePreset)];
   }
 
-  save(
-    input: Omit<LobbyPreset, 'id' | 'updatedAt' | 'builtIn'> & { id?: string },
-  ): LobbyPreset {
+  save(input: SavePresetInput): LobbyPreset {
     const id = sanitizePresetId(input.id);
     const description = sanitizeOptionalString(input.description);
     const mapName = sanitizeOptionalString(input.mapName, 200);
     const startPosType = sanitizeStartPosType(input.startPosType);
     const startBoxes = sanitizeStartBoxes(input.startBoxes);
     const bots = sanitizeBots(input.bots);
+    const enabledCustomUnits = sanitizeEnabledCustomUnits(
+      input.enabledCustomUnits,
+    );
 
     const saved: LobbyPreset = {
       id,
@@ -382,6 +413,7 @@ export class PresetStore {
       modOptions: sanitizeModOptions(input.modOptions),
       ...(startBoxes ? { startBoxes } : {}),
       ...(bots ? { bots } : {}),
+      ...(enabledCustomUnits ? { enabledCustomUnits } : {}),
     };
 
     const userPresets = this.readUserPresets();

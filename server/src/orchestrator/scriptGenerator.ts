@@ -1,5 +1,8 @@
+import zlib from 'node:zlib';
+
 import type {
   FactionChoice,
+  StartBoxPoint,
   StartBoxRect,
   StartPosType,
 } from '@bar-resume/shared';
@@ -34,6 +37,7 @@ export interface CustomScriptAiSpec {
 export interface CustomScriptAllyTeamSpec {
   allyTeamId: number;
   startBox: StartBoxRect; // 0..1
+  startPoly?: StartBoxPoint[];
 }
 
 export interface GenerateCustomScriptInput {
@@ -108,6 +112,52 @@ function assertNonNegInt(value: number, label: string): void {
   if (!Number.isInteger(value) || value < 0) {
     throw new Error(`${label} must be a non-negative integer, got ${value}`);
   }
+}
+
+/**
+ * Encodes allyTeam startboxes/polygons into BAR's official
+ * `mapmetadata_startbox_override` format (`luarules/gadgets/include/startbox_utilities.lua`):
+ * JSON `{ startboxes: [{ poly: [{ x, y }, ...] }, ...] }` in 0..200 integer coordinates,
+ * zlib-deflated and unpadded base64url-encoded.
+ */
+export function encodeStartboxOverride(
+  allyTeams: CustomScriptAllyTeamSpec[],
+): string {
+  const sorted = [...allyTeams].sort((a, b) => a.allyTeamId - b.allyTeamId);
+  const startboxes = sorted.map((ally) => {
+    if (ally.startPoly && ally.startPoly.length >= 3) {
+      return {
+        poly: ally.startPoly.map((pt) => ({
+          x: Math.round(clampUnit(pt.x) * 200),
+          y: Math.round(clampUnit(pt.y) * 200),
+        })),
+      };
+    }
+    const box = ally.startBox;
+    return {
+      poly: [
+        {
+          x: Math.round(clampUnit(box.left) * 200),
+          y: Math.round(clampUnit(box.top) * 200),
+        },
+        {
+          x: Math.round(clampUnit(box.right) * 200),
+          y: Math.round(clampUnit(box.top) * 200),
+        },
+        {
+          x: Math.round(clampUnit(box.right) * 200),
+          y: Math.round(clampUnit(box.bottom) * 200),
+        },
+        {
+          x: Math.round(clampUnit(box.left) * 200),
+          y: Math.round(clampUnit(box.bottom) * 200),
+        },
+      ],
+    };
+  });
+  const json = JSON.stringify({ startboxes });
+  const compressed = zlib.deflateSync(Buffer.from(json, 'utf8'));
+  return compressed.toString('base64url');
 }
 
 /**
@@ -258,11 +308,25 @@ export function generateCustomStartScript(
   lines.push(`    NumAllyTeams=${input.allyTeams.length};`);
   lines.push('    NumRestrictions=0;');
 
+  const hasCustomPoly = input.allyTeams.some(
+    (ally) => Array.isArray(ally.startPoly) && ally.startPoly.length >= 3,
+  );
   const mergedModOptions: Record<string, string> = {};
   if (!Object.prototype.hasOwnProperty.call(input.modOptions, 'ranked_game')) {
     mergedModOptions.ranked_game = '0';
   }
-  if (
+  if (hasCustomPoly) {
+    if (
+      !Object.prototype.hasOwnProperty.call(
+        input.modOptions,
+        'mapmetadata_startbox_override',
+      )
+    ) {
+      mergedModOptions.mapmetadata_startbox_override = encodeStartboxOverride(
+        input.allyTeams,
+      );
+    }
+  } else if (
     input.startBoxesSetEncoded &&
     !Object.prototype.hasOwnProperty.call(
       input.modOptions,
@@ -272,6 +336,9 @@ export function generateCustomStartScript(
     mergedModOptions.mapmetadata_startboxes_set = input.startBoxesSetEncoded;
   }
   for (const [k, v] of Object.entries(input.modOptions)) {
+    if (hasCustomPoly && k === 'mapmetadata_startboxes_set') {
+      continue;
+    }
     mergedModOptions[k] = v;
   }
 

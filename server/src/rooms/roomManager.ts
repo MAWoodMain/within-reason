@@ -17,6 +17,7 @@ import type {
   RoomMode,
   RoomState,
   SlotAssignment,
+  StartBoxPoint,
   StartBoxRect,
   StartPosType,
 } from '@bar-resume/shared';
@@ -94,6 +95,61 @@ function clampUnit(value: number): number {
 
 function roundBoxCoord(value: number): number {
   return Math.round(clampUnit(value) * 10_000) / 10_000;
+}
+
+const MAX_START_POLY_VERTICES = 64;
+
+function sanitizeStartPoly(raw: unknown): StartBoxPoint[] | undefined {
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const points: StartBoxPoint[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      continue;
+    }
+    const obj = item as Record<string, unknown>;
+    if (
+      typeof obj.x !== 'number' ||
+      !Number.isFinite(obj.x) ||
+      typeof obj.y !== 'number' ||
+      !Number.isFinite(obj.y)
+    ) {
+      continue;
+    }
+    points.push({
+      x: roundBoxCoord(obj.x),
+      y: roundBoxCoord(obj.y),
+    });
+    if (points.length >= MAX_START_POLY_VERTICES) {
+      break;
+    }
+  }
+  return points.length >= 3 ? points : undefined;
+}
+
+function sanitizeEnabledCustomUnits(raw: unknown): string[] {
+  if (!Array.isArray(raw)) {
+    throw new RoomError(
+      'INVALID_CUSTOM_CONFIG',
+      'enabledCustomUnits must be an array of unit ID strings',
+      400,
+    );
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') {
+      continue;
+    }
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) {
+      continue;
+    }
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
 }
 
 function normalizeStartBoxRect(raw: unknown): StartBoxRect {
@@ -316,11 +372,17 @@ function cloneCustomLobby(config: CustomLobbyConfig): CustomLobbyConfig {
     allyTeams: config.allyTeams.map((at) => ({
       ...at,
       startBox: { ...at.startBox },
+      ...(at.startPoly
+        ? { startPoly: at.startPoly.map((pt) => ({ ...pt })) }
+        : {}),
     })),
     modOptions: { ...config.modOptions },
     mapOptions: { ...config.mapOptions },
     ...(config.mutators
       ? { mutators: config.mutators.map((m) => ({ ...m })) }
+      : {}),
+    ...(config.enabledCustomUnits
+      ? { enabledCustomUnits: [...config.enabledCustomUnits] }
       : {}),
   };
 }
@@ -536,6 +598,7 @@ export interface CreateCustomRoomOptions {
   mapOptions?: Record<string, string>;
   presetName?: string;
   mutators?: MutatorArchiveSpec[];
+  enabledCustomUnits?: string[];
 }
 
 export interface CustomLaunchPlan {
@@ -762,6 +825,10 @@ export class RoomManager {
     const mapOptions = options.mapOptions
       ? validateOptionMap(options.mapOptions, 'mapOptions')
       : {};
+    const enabledCustomUnits =
+      options.enabledCustomUnits !== undefined
+        ? sanitizeEnabledCustomUnits(options.enabledCustomUnits)
+        : undefined;
 
     let startBoxesSetEncoded: string | undefined;
     if (options.startBoxesSetEncoded !== undefined) {
@@ -851,6 +918,9 @@ export class RoomManager {
         : {}),
       ...(Array.isArray(options.mutators) && options.mutators.length > 0
         ? { mutators: options.mutators.map((m) => ({ ...m })) }
+        : {}),
+      ...(enabledCustomUnits && enabledCustomUnits.length > 0
+        ? { enabledCustomUnits }
         : {}),
     };
 
@@ -1699,6 +1769,7 @@ export class RoomManager {
       mapOptions?: Record<string, string>;
       presetName?: string | null;
       mutators?: MutatorArchiveSpec[] | null;
+      enabledCustomUnits?: string[] | null;
     },
   ): RoomState {
     const room = this.requireRoom(roomId);
@@ -1870,6 +1941,19 @@ export class RoomManager {
         delete custom.mutators;
       } else {
         custom.mutators = patch.mutators.map((m) => ({ ...m }));
+      }
+    }
+
+    if (patch.enabledCustomUnits !== undefined) {
+      if (patch.enabledCustomUnits === null) {
+        delete custom.enabledCustomUnits;
+      } else {
+        const sanitized = sanitizeEnabledCustomUnits(patch.enabledCustomUnits);
+        if (sanitized.length === 0) {
+          delete custom.enabledCustomUnits;
+        } else {
+          custom.enabledCustomUnits = sanitized;
+        }
       }
     }
 
@@ -2804,6 +2888,9 @@ export class RoomManager {
       allyTeams: custom.allyTeams.map((at) => ({
         allyTeamId: at.allyTeamId,
         startBox: { ...at.startBox },
+        ...(at.startPoly
+          ? { startPoly: at.startPoly.map((pt) => ({ ...pt })) }
+          : {}),
       })),
       ais,
       modOptions: { ...custom.modOptions },
@@ -3115,10 +3202,27 @@ export class RoomManager {
         typeof entry.name === 'string' && entry.name.trim().length > 0
           ? entry.name.trim().slice(0, 40)
           : `Team ${idx + 1}`;
+      const startPoly = sanitizeStartPoly(entry.startPoly);
+      let startBox: StartBoxRect;
+      if (entry.startBox !== undefined) {
+        startBox = normalizeStartBoxRect(entry.startBox);
+      } else if (startPoly) {
+        const xs = startPoly.map((pt) => pt.x);
+        const ys = startPoly.map((pt) => pt.y);
+        startBox = normalizeStartBoxRect({
+          left: Math.min(...xs),
+          top: Math.min(...ys),
+          right: Math.max(...xs),
+          bottom: Math.max(...ys),
+        });
+      } else {
+        startBox = normalizeStartBoxRect(entry.startBox);
+      }
       return {
         allyTeamId: idx,
         name,
-        startBox: normalizeStartBoxRect(entry.startBox),
+        startBox,
+        ...(startPoly ? { startPoly } : {}),
       };
     });
   }
@@ -3226,14 +3330,18 @@ export class RoomManager {
 
     const nextAllyTeams: CustomAllyTeamConfig[] = [];
     for (let i = 0; i < targetCount; i += 1) {
-      const startBox =
-        !countChanged && custom.allyTeams[i]?.startBox
-          ? { ...custom.allyTeams[i].startBox }
-          : generateDefaultStartBox(i, targetCount);
+      const existingTeam = !countChanged ? custom.allyTeams[i] : undefined;
+      const startBox = existingTeam?.startBox
+        ? { ...existingTeam.startBox }
+        : generateDefaultStartBox(i, targetCount);
+      const startPoly = existingTeam?.startPoly
+        ? sanitizeStartPoly(existingTeam.startPoly)
+        : undefined;
       nextAllyTeams.push({
         allyTeamId: i,
         name: `Team ${i + 1}`,
         startBox,
+        ...(startPoly ? { startPoly } : {}),
       });
     }
     custom.allyTeams = nextAllyTeams;

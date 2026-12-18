@@ -1465,4 +1465,255 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       ),
     ).toBe(true);
   });
+
+  it('persists and clamps startPoly via WS update_custom_config, forwards to launch, and clears when omitted', async () => {
+    const startedContexts: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      matchController: {
+        async startMatch(ctx) {
+          startedContexts.push(ctx);
+        },
+        async stopMatch() {},
+      },
+    });
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        passcode: 'poly-pass',
+        hostName: 'PolyHost',
+        mapName: 'Supreme Isthmus v2.1',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    const helper = await connectWs(
+      `${wsBaseUrl}/ws?room=${encodeURIComponent(created.roomId)}&token=${encodeURIComponent(created.hostToken)}`,
+    );
+    await helper.waitForMessage((m) => m.type === 'room_state');
+
+    const polySetPromise = helper.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.state.customLobby?.allyTeams[0].startPoly?.length ?? 0) === 3,
+    );
+    helper.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        allyTeams: [
+          {
+            allyTeamId: 0,
+            startBox: { left: 0, top: 0, right: 0.4, bottom: 0.6 },
+            startPoly: [
+              { x: -0.2, y: 0.12345 },
+              { x: 0.4, y: 0.1 },
+              { x: 0.35, y: 1.4 },
+            ],
+          },
+          {
+            allyTeamId: 1,
+            startBox: { left: 0.6, top: 0, right: 1, bottom: 1 },
+          },
+        ],
+      }),
+    );
+    const polySetMsg = await polySetPromise;
+    if (polySetMsg.type !== 'room_state') throw new Error('expected room_state');
+    expect(polySetMsg.state.customLobby?.allyTeams[0].startPoly).toEqual([
+      { x: 0, y: 0.1235 },
+      { x: 0.4, y: 0.1 },
+      { x: 0.35, y: 1 },
+    ]);
+    expect(
+      polySetMsg.state.customLobby?.allyTeams[1].startPoly,
+    ).toBeUndefined();
+
+    // Clearing startPoly by omitting it on subsequent update_custom_config
+    const polyClearedPromise = helper.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.allyTeams[0].startPoly === undefined,
+    );
+    helper.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        allyTeams: [
+          {
+            allyTeamId: 0,
+            startBox: { left: 0, top: 0, right: 0.25, bottom: 1 },
+          },
+          {
+            allyTeamId: 1,
+            startBox: { left: 0.75, top: 0, right: 1, bottom: 1 },
+          },
+        ],
+      }),
+    );
+    await polyClearedPromise;
+
+    // Re-apply polygon and verify start_match forwards startPoly in customScriptInput
+    const polyReapplyPromise = helper.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.state.customLobby?.allyTeams[0].startPoly?.length ?? 0) === 3,
+    );
+    helper.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        allyTeams: [
+          {
+            allyTeamId: 0,
+            startBox: { left: 0.05, top: 0.05, right: 0.35, bottom: 0.45 },
+            startPoly: [
+              { x: 0.05, y: 0.05 },
+              { x: 0.35, y: 0.1 },
+              { x: 0.25, y: 0.45 },
+            ],
+          },
+          {
+            allyTeamId: 1,
+            startBox: { left: 0.65, top: 0.5, right: 0.95, bottom: 0.95 },
+          },
+        ],
+      }),
+    );
+    await polyReapplyPromise;
+
+    const statusPromise = helper.waitNextMessage(
+      (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+    );
+    helper.ws.send(JSON.stringify({ type: 'start_match' }));
+    await statusPromise;
+    expect(startedContexts).toHaveLength(1);
+    expect(
+      startedContexts[0].customScriptInput?.allyTeams[0].startPoly,
+    ).toEqual([
+      { x: 0.05, y: 0.05 },
+      { x: 0.35, y: 0.1 },
+      { x: 0.25, y: 0.45 },
+    ]);
+    expect(
+      startedContexts[0].customScriptInput?.allyTeams[1].startPoly,
+    ).toBeUndefined();
+
+    helper.ws.close();
+  });
+
+  it('supports granular enabledCustomUnits via WS update_custom_config, serves composed .sdz, and persists in POST /api/presets', async () => {
+    const startedContexts: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      matchController: {
+        async startMatch(ctx) {
+          startedContexts.push(ctx);
+        },
+        async stopMatch() {},
+      },
+    });
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        passcode: 'units-pass',
+        hostName: 'UnitsHost',
+        mapName: 'Supreme Isthmus v2.1',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    const helper = await connectWs(
+      `${wsBaseUrl}/ws?room=${encodeURIComponent(created.roomId)}&token=${encodeURIComponent(created.hostToken)}`,
+    );
+    await helper.waitForMessage((m) => m.type === 'room_state');
+
+    const updatedPromise = helper.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.state.customLobby?.enabledCustomUnits?.length ?? 0) === 2,
+    );
+    helper.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        enabledCustomUnits: [
+          ' zzz_test_arc_spire ',
+          'zzz_test_prism_tank',
+          'zzz_test_arc_spire',
+        ],
+      }),
+    );
+    const updatedMsg = await updatedPromise;
+    if (updatedMsg.type !== 'room_state') throw new Error('expected room_state');
+    expect(updatedMsg.state.customLobby?.enabledCustomUnits).toEqual([
+      'zzz_test_arc_spire',
+      'zzz_test_prism_tank',
+    ]);
+    expect(updatedMsg.state.customLobby?.mutators).toHaveLength(1);
+    const mutSpec = updatedMsg.state.customLobby!.mutators![0];
+    expect(mutSpec.id.startsWith('custom-units-')).toBe(true);
+    expect(mutSpec.downloadUrl).toBe(
+      `/api/rooms/${created.roomId}/mutators/${mutSpec.id}.sdz`,
+    );
+
+    const dlRes = await fetch(
+      `${baseUrl}${mutSpec.downloadUrl}?token=${encodeURIComponent(created.hostToken)}`,
+    );
+    expect(dlRes.status).toBe(200);
+    const sdzBuf = Buffer.from(await dlRes.arrayBuffer());
+    expect(sdzBuf.subarray(0, 2).toString('ascii')).toBe('PK');
+    const crypto = await import('node:crypto');
+    const gotSha = crypto.createHash('sha256').update(sdzBuf).digest('hex');
+    expect(gotSha).toBe(mutSpec.sha256);
+
+    const saveRes = await fetch(`${baseUrl}/api/presets`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        name: 'Granular Units Preset',
+        modOptions: { startmetal: '1500' },
+        enabledCustomUnits: ['zzz_test_arc_spire', 'zzz_test_prism_tank'],
+      }),
+    });
+    expect(saveRes.status).toBe(201);
+    const savedBody = (await saveRes.json()) as { preset: LobbyPreset };
+    expect(savedBody.preset.enabledCustomUnits).toEqual([
+      'zzz_test_arc_spire',
+      'zzz_test_prism_tank',
+    ]);
+
+    const statusPromise = helper.waitNextMessage(
+      (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+    );
+    helper.ws.send(JSON.stringify({ type: 'start_match' }));
+    await statusPromise;
+    expect(startedContexts).toHaveLength(1);
+    expect(startedContexts[0].customMutatorArchives).toHaveLength(1);
+    expect(startedContexts[0].customMutatorArchives![0].fileName).toBe(
+      mutSpec.fileName,
+    );
+    expect(startedContexts[0].customMutatorArchives![0].gameType).toBe(
+      mutSpec.gameType,
+    );
+
+    helper.ws.close();
+  });
 });

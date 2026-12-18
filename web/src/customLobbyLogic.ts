@@ -262,6 +262,7 @@ export function countModifiedModOptions(
   const schemaByKey = new Map(options.map((o) => [o.key, o]));
   let count = 0;
   for (const [key, val] of Object.entries(overrides)) {
+    if (isCustomUnitModOptionKey(key)) continue;
     const opt = schemaByKey.get(key);
     if (!opt) {
       if (val !== '') count += 1;
@@ -286,6 +287,9 @@ export function filterModOptions(
     .filter((t) => t.length > 0);
 
   return options.filter((opt) => {
+    if (isCustomUnitModOptionKey(opt.key)) {
+      return false;
+    }
     if (!showHidden && opt.hidden) {
       return false;
     }
@@ -697,4 +701,265 @@ export function polygonCentroid(poly: StartBoxPoint[]): StartBoxPoint {
     sy += pt.y;
   }
   return { x: sx / poly.length, y: sy / poly.length };
+}
+
+export const CUSTOM_UNIT_OPT_PREFIX = 'barcu_';
+
+export function customUnitModOptionKey(unitId: string, optKey: string): string {
+  return `${CUSTOM_UNIT_OPT_PREFIX}${unitId}_${optKey}`;
+}
+
+export function isCustomUnitModOptionKey(key: string): boolean {
+  return key.startsWith(CUSTOM_UNIT_OPT_PREFIX);
+}
+
+export function clampPointToMap(x: number, y: number): StartBoxPoint {
+  const cx = Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0;
+  const cy = Number.isFinite(y) ? Math.min(1, Math.max(0, y)) : 0;
+  return {
+    x: Math.round(cx * 10000) / 10000,
+    y: Math.round(cy * 10000) / 10000,
+  };
+}
+
+export function normalizePolyPoints(poly: StartBoxPoint[]): StartBoxPoint[] {
+  if (poly.length === 0) return [];
+  const needs200Scale = poly.some((p) => p.x > 1.001 || p.y > 1.001);
+  return poly.map((p) =>
+    needs200Scale
+      ? clampPointToMap(p.x / 200, p.y / 200)
+      : clampPointToMap(p.x, p.y),
+  );
+}
+
+export function polygonBoundingRect(
+  poly: StartBoxPoint[],
+  minSize = 0.05,
+): StartBoxRect {
+  if (poly.length === 0) {
+    return clampStartBoxRect(
+      { left: 0, top: 0, right: minSize, bottom: minSize },
+      minSize,
+    );
+  }
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const pt of poly) {
+    const clamped = clampPointToMap(pt.x, pt.y);
+    if (clamped.x < left) left = clamped.x;
+    if (clamped.y < top) top = clamped.y;
+    if (clamped.x > right) right = clamped.x;
+    if (clamped.y > bottom) bottom = clamped.y;
+  }
+  return clampStartBoxRect({ left, top, right, bottom }, minSize);
+}
+
+function perpendicularDistance(
+  pt: StartBoxPoint,
+  a: StartBoxPoint,
+  b: StartBoxPoint,
+): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-12) {
+    return Math.hypot(pt.x - a.x, pt.y - a.y);
+  }
+  const num = Math.abs(dy * pt.x - dx * pt.y + b.x * a.y - b.y * a.x);
+  return num / Math.sqrt(lenSq);
+}
+
+function rdpOpenChain(
+  points: StartBoxPoint[],
+  epsilon: number,
+): StartBoxPoint[] {
+  if (points.length <= 2) return points;
+  const first = points[0];
+  const last = points[points.length - 1];
+  let maxDist = -1;
+  let maxIdx = -1;
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const d = perpendicularDistance(points[i], first, last);
+    if (d > maxDist) {
+      maxDist = d;
+      maxIdx = i;
+    }
+  }
+  if (maxDist > epsilon && maxIdx > 0) {
+    const left = rdpOpenChain(points.slice(0, maxIdx + 1), epsilon);
+    const right = rdpOpenChain(points.slice(maxIdx), epsilon);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [first, last];
+}
+
+function isMapCorner(p: StartBoxPoint): boolean {
+  return (p.x === 0 || p.x === 1) && (p.y === 0 || p.y === 1);
+}
+
+function isMapEdgePoint(p: StartBoxPoint): boolean {
+  return p.x === 0 || p.x === 1 || p.y === 0 || p.y === 1;
+}
+
+function edgeMask(p: StartBoxPoint): number {
+  let mask = 0;
+  if (p.x === 0) mask |= 1;
+  if (p.x === 1) mask |= 2;
+  if (p.y === 0) mask |= 4;
+  if (p.y === 1) mask |= 8;
+  return mask;
+}
+
+function polygonSignedArea(poly: StartBoxPoint[]): number {
+  let area = 0;
+  for (let i = 0; i < poly.length; i += 1) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    area += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(area) * 0.5;
+}
+
+function simplifyClosedRing(
+  pts: StartBoxPoint[],
+  epsilon: number,
+  preserveEdgeCorners: boolean,
+): StartBoxPoint[] {
+  const n = pts.length;
+  if (n <= 3) return pts;
+
+  const pinnedIndices: number[] = [];
+  if (preserveEdgeCorners) {
+    for (let i = 0; i < n; i += 1) {
+      const p = pts[i];
+      if (isMapCorner(p)) {
+        pinnedIndices.push(i);
+        continue;
+      }
+      if (isMapEdgePoint(p)) {
+        const prev = pts[(i - 1 + n) % n];
+        const next = pts[(i + 1) % n];
+        const m = edgeMask(p);
+        if ((edgeMask(prev) & m) === 0 || (edgeMask(next) & m) === 0) {
+          pinnedIndices.push(i);
+        }
+      }
+    }
+  }
+
+  let anchors = pinnedIndices;
+  if (anchors.length < 2) {
+    const a = anchors.length === 1 ? anchors[0] : 0;
+    let b = a;
+    let bestDist = -1;
+    for (let i = 0; i < n; i += 1) {
+      if (i === a) continue;
+      const d = Math.hypot(pts[i].x - pts[a].x, pts[i].y - pts[a].y);
+      if (d > bestDist) {
+        bestDist = d;
+        b = i;
+      }
+    }
+    anchors = a < b ? [a, b] : [b, a];
+  }
+
+  const out: StartBoxPoint[] = [];
+  for (let s = 0; s < anchors.length; s += 1) {
+    const startIdx = anchors[s];
+    const endIdx = anchors[(s + 1) % anchors.length];
+    const chain: StartBoxPoint[] = [];
+    let idx = startIdx;
+    while (true) {
+      chain.push(pts[idx]);
+      if (idx === endIdx) break;
+      idx = (idx + 1) % n;
+    }
+    const reduced = rdpOpenChain(chain, epsilon);
+    for (let j = 0; j < reduced.length - 1; j += 1) {
+      out.push(reduced[j]);
+    }
+  }
+
+  return out;
+}
+
+export function simplifyStartPolygon(
+  rawPoints: StartBoxPoint[],
+  epsilon = 0.012,
+  maxVertices = 32,
+): StartBoxPoint[] {
+  if (rawPoints.length === 0) return [];
+
+  const deduped: StartBoxPoint[] = [];
+  for (const raw of rawPoints) {
+    const pt = clampPointToMap(raw.x, raw.y);
+    if (deduped.length === 0) {
+      deduped.push(pt);
+    } else {
+      const prev = deduped[deduped.length - 1];
+      if (Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.004) {
+        deduped.push(pt);
+      }
+    }
+  }
+  if (deduped.length > 1) {
+    const first = deduped[0];
+    const last = deduped[deduped.length - 1];
+    if (Math.hypot(last.x - first.x, last.y - first.y) < 0.004) {
+      deduped.pop();
+    }
+  }
+
+  if (deduped.length < 3) return deduped;
+
+  const inputHasArea = polygonSignedArea(deduped) > 1e-6;
+  const safeMax = Math.max(3, maxVertices);
+  let eps = Math.max(0.0005, epsilon);
+  let result = simplifyClosedRing(deduped, eps, true);
+
+  for (let iter = 0; iter < 40 && result.length > safeMax; iter += 1) {
+    eps *= 1.25;
+    const next = simplifyClosedRing(deduped, eps, true);
+    if (inputHasArea && next.length < 3) break;
+    result = next;
+  }
+
+  // If pinned border transitions alone exceeded maxVertices, relax non-corner pins
+  if (result.length > safeMax) {
+    let relaxEps = Math.max(0.0005, epsilon);
+    let relaxed = simplifyClosedRing(deduped, relaxEps, false);
+    for (let iter = 0; iter < 40 && relaxed.length > safeMax; iter += 1) {
+      relaxEps *= 1.25;
+      const next = simplifyClosedRing(deduped, relaxEps, false);
+      if (inputHasArea && next.length < 3) break;
+      relaxed = next;
+    }
+    if (relaxed.length <= result.length) {
+      result = relaxed;
+    }
+  }
+
+  if (inputHasArea && result.length < 3) {
+    // Preserve at least 3 extreme vertices from deduped
+    let minXIdx = 0;
+    let maxXIdx = 0;
+    let minYIdx = 0;
+    let maxYIdx = 0;
+    for (let i = 1; i < deduped.length; i += 1) {
+      if (deduped[i].x < deduped[minXIdx].x) minXIdx = i;
+      if (deduped[i].x > deduped[maxXIdx].x) maxXIdx = i;
+      if (deduped[i].y < deduped[minYIdx].y) minYIdx = i;
+      if (deduped[i].y > deduped[maxYIdx].y) maxYIdx = i;
+    }
+    const chosen = Array.from(new Set([minXIdx, maxXIdx, minYIdx, maxYIdx])).sort(
+      (a, b) => a - b,
+    );
+    if (chosen.length >= 3) {
+      return chosen.slice(0, safeMax).map((i) => deduped[i]);
+    }
+  }
+
+  return result;
 }

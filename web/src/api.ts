@@ -424,6 +424,7 @@ export async function savePreset(params: {
   modOptions: Record<string, string>;
   startBoxes?: StartBoxRect[];
   bots?: LobbyPresetBot[];
+  enabledCustomUnits?: string[];
 }): Promise<LobbyPreset> {
   const res = await fetch('/api/presets', {
     method: 'POST',

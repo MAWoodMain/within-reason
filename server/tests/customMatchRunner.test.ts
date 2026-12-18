@@ -3,6 +3,7 @@ import dgram from 'node:dgram';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -21,6 +22,7 @@ import {
 } from '../src/orchestrator/matchRunner.js';
 import {
   type GenerateCustomScriptInput,
+  encodeStartboxOverride,
   generateCustomStartScript,
   sanitizeScriptPlayerName,
   sanitizeTdfValue,
@@ -413,6 +415,106 @@ describe('scriptGenerator', () => {
         ],
       }),
     ).toThrow(/Multiple AIs assigned to the same teamId 0/i);
+  });
+
+  it('emits mapmetadata_startbox_override with 0..200 polygon and rectangular coords when any allyTeam has startPoly', () => {
+    const allyTeams = [
+      {
+        allyTeamId: 1,
+        startBox: { left: 0.75, top: 0.1, right: 1.2, bottom: 0.9 },
+      },
+      {
+        allyTeamId: 0,
+        startBox: { left: 0, top: 0, right: 0.3, bottom: 0.5 },
+        startPoly: [
+          { x: -0.1, y: 0 },
+          { x: 0.3, y: 0.1 },
+          { x: 0.25, y: 0.5 },
+        ],
+      },
+    ];
+
+    const script = generateCustomStartScript({
+      hostPort: 8452,
+      gameType: 'Beyond All Reason test-28000',
+      mapName: 'All That Glitters v2.2',
+      startPosType: 2,
+      startBoxesSetEncoded: 'should_not_appear',
+      modOptions: {
+        mapmetadata_startboxes_set: 'also_ignored',
+      },
+      allyTeams,
+      teams: [
+        {
+          teamId: 0,
+          allyTeamId: 0,
+          teamLeader: 0,
+          rgbColor: [0.2, 0.5, 0.9],
+          side: 'Armada',
+          handicap: 0,
+        },
+        {
+          teamId: 1,
+          allyTeamId: 1,
+          teamLeader: 1,
+          rgbColor: [0.9, 0.2, 0.2],
+          side: 'Cortex',
+          handicap: 0,
+        },
+      ],
+      players: [
+        {
+          playerNum: 0,
+          name: 'Alice',
+          password: 'pw0',
+          spectator: false,
+          teamId: 0,
+        },
+        {
+          playerNum: 1,
+          name: 'Bob',
+          password: 'pw1',
+          spectator: false,
+          teamId: 1,
+        },
+      ],
+      ais: [],
+    });
+
+    expect(script).not.toContain('mapmetadata_startboxes_set');
+    expect(script).toContain('[ALLYTEAM0]');
+    expect(script).toContain('StartRectRight=0.3000;');
+    expect(script).toContain('[ALLYTEAM1]');
+    expect(script).toContain('StartRectLeft=0.7500;');
+
+    const match = script.match(/mapmetadata_startbox_override=([^;]+);/);
+    expect(match).toBeTruthy();
+    const encoded = match![1];
+    expect(encoded).toBe(encodeStartboxOverride(allyTeams));
+    expect(encoded).not.toContain('=');
+
+    const decoded = JSON.parse(
+      zlib.inflateSync(Buffer.from(encoded, 'base64url')).toString('utf8'),
+    ) as {
+      startboxes: Array<{ poly: Array<{ x: number; y: number }> }>;
+    };
+    expect(decoded.startboxes).toEqual([
+      {
+        poly: [
+          { x: 0, y: 0 },
+          { x: 60, y: 20 },
+          { x: 50, y: 100 },
+        ],
+      },
+      {
+        poly: [
+          { x: 150, y: 20 },
+          { x: 200, y: 20 },
+          { x: 200, y: 180 },
+          { x: 150, y: 180 },
+        ],
+      },
+    ]);
   });
 });
 

@@ -19,6 +19,8 @@ export interface CustomAllyTeamConfig {
   allyTeamId: number;
   name?: string;
   startBox: StartBoxRect;
+  /** Optional normalized (0..1) polygon vertices when custom-drawn via Shift+drag. */
+  startPoly?: StartBoxPoint[];
 }
 
 /**
@@ -34,11 +36,63 @@ export interface MutatorArchiveSpec {
   gameType: string;
 }
 
+export type BarMutatorUnitOptionEffect =
+  | { kind: 'builder_group'; group: string }
+  | { kind: 'unitdef_scale'; fields: string[] }
+  | { kind: 'unitdef_set'; field: string }
+  | { kind: 'weapon_damage_scale' }
+  | { kind: 'customparam'; param: string };
+
+export interface BarMutatorUnitOptionListItem {
+  key: string;
+  name: string;
+  desc?: string;
+  builderGroups?: string[];
+}
+
+export interface BarMutatorUnitBoolOption {
+  key: string;
+  type: 'bool';
+  label: string;
+  desc?: string;
+  default: boolean;
+  effect?: BarMutatorUnitOptionEffect;
+}
+
+export interface BarMutatorUnitNumberOption {
+  key: string;
+  type: 'number';
+  label: string;
+  desc?: string;
+  min: number;
+  max: number;
+  step: number;
+  default: number;
+  effect?: BarMutatorUnitOptionEffect;
+}
+
+export interface BarMutatorUnitListOption {
+  key: string;
+  type: 'list';
+  label: string;
+  desc?: string;
+  default: string;
+  items: BarMutatorUnitOptionListItem[];
+  effect?: BarMutatorUnitOptionEffect;
+}
+
+export type BarMutatorUnitOption =
+  | BarMutatorUnitBoolOption
+  | BarMutatorUnitNumberOption
+  | BarMutatorUnitListOption;
+
 export interface BarMutatorUnitSummary {
   id: string;
   name: string;
   kind: 'unit' | 'building';
   description: string;
+  builders?: Record<string, string[]>;
+  options?: BarMutatorUnitOption[];
 }
 
 export interface BarMutatorCatalogEntry {
@@ -64,6 +118,8 @@ export interface CustomLobbyConfig {
   mapOptions: Record<string, string>;
   presetName?: string;
   mutators?: MutatorArchiveSpec[];
+  /** Granular per-unit enabled IDs across custom mutator packs. */
+  enabledCustomUnits?: string[];
 }
 
 export interface LobbyChatMessage {
@@ -194,6 +250,7 @@ export interface LobbyPreset {
   modOptions: Record<string, string>;
   startBoxes?: StartBoxRect[];
   bots?: LobbyPresetBot[];
+  enabledCustomUnits?: string[];
 }
 
 export type PlayerStatusKind = 'active' | 'resigned' | 'disconnected' | 'spectator';
@@ -485,6 +542,7 @@ export type ClientWsMessage =
       mapOptions?: Record<string, string>;
       presetName?: string | null;
       mutatorIds?: string[];
+      enabledCustomUnits?: string[];
     }
   | {
       type: 'set_mod_options';

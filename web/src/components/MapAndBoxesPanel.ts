@@ -2,21 +2,27 @@ import type {
   BarMapCatalogEntry,
   CustomAllyTeamConfig,
   RoomState,
+  StartBoxPoint,
   StartPosType,
 } from '@bar-resume/shared';
 
+import '../custom-ux.css';
 import { getCatalogMinimapUrl } from '../api.js';
 import {
   ALLY_BOX_COLORS,
   buildSyntheticStartBoxes,
+  clampPointToMap,
   clampStartBoxRect,
   filterMapCatalog,
   findBestStartboxSetIndex,
   formatRelativePlayedTime,
   type MapFilterCategory,
   type MapSortMode,
+  normalizePolyPoints,
   normalizeStartBoxFromDrag,
+  polygonBoundingRect,
   polygonCentroid,
+  simplifyStartPolygon,
   sortMapCatalog,
   startboxesSetToAllyTeams,
   type SyntheticBoxPreset,
@@ -78,12 +84,53 @@ export class MapAndBoxesPanel {
 
   private dragStart: { x: number; y: number } | null = null;
   private dragCurrent: { x: number; y: number } | null = null;
+  private lassoPoints: StartBoxPoint[] | null = null;
+  private isShiftHeld = false;
+  private latestLocked = true;
+  private shiftKeyDownHandler: ((e: KeyboardEvent) => void) | null = null;
+  private shiftKeyUpHandler: ((e: KeyboardEvent) => void) | null = null;
+  private shiftBlurHandler: (() => void) | null = null;
   private modalOverlayEl: HTMLElement | null = null;
   private modalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(root: HTMLElement, props: MapAndBoxesPanelProps) {
     this.root = root;
     this.props = props;
+    this.attachShiftListeners();
+  }
+
+  private updateShiftState(held: boolean): void {
+    if (this.isShiftHeld === held) return;
+    this.isShiftHeld = held;
+    if (this.minimapCanvas) {
+      if (held && !this.latestLocked) {
+        this.minimapCanvas.classList.add('is-lasso-ready');
+      } else {
+        this.minimapCanvas.classList.remove('is-lasso-ready');
+      }
+    }
+  }
+
+  private attachShiftListeners(): void {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+      return;
+    }
+    this.shiftKeyDownHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Shift' || e.shiftKey) {
+        this.updateShiftState(true);
+      }
+    };
+    this.shiftKeyUpHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Shift' || !e.shiftKey) {
+        this.updateShiftState(false);
+      }
+    };
+    this.shiftBlurHandler = () => {
+      this.updateShiftState(false);
+    };
+    window.addEventListener('keydown', this.shiftKeyDownHandler);
+    window.addEventListener('keyup', this.shiftKeyUpHandler);
+    window.addEventListener('blur', this.shiftBlurHandler);
   }
 
   setMapCatalog(
@@ -104,6 +151,20 @@ export class MapAndBoxesPanel {
   destroy(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      if (this.shiftKeyDownHandler) {
+        window.removeEventListener('keydown', this.shiftKeyDownHandler);
+        this.shiftKeyDownHandler = null;
+      }
+      if (this.shiftKeyUpHandler) {
+        window.removeEventListener('keyup', this.shiftKeyUpHandler);
+        this.shiftKeyUpHandler = null;
+      }
+      if (this.shiftBlurHandler) {
+        window.removeEventListener('blur', this.shiftBlurHandler);
+        this.shiftBlurHandler = null;
+      }
+    }
     this.closeModal();
   }
 
@@ -162,6 +223,7 @@ export class MapAndBoxesPanel {
 
     const custom = state.customLobby;
     const locked = !isHost || isMatchStatusActive(state.matchStatus);
+    this.latestLocked = locked;
     const catalogEntry = this.findCatalogEntry(custom.mapName);
     const isFfa = Boolean(custom.isFfa);
     const getTeamLabel = (idx: number, team?: CustomAllyTeamConfig): string =>
@@ -309,9 +371,10 @@ export class MapAndBoxesPanel {
     // Body grid: Start Box Canvas + Controls
     const body = el('div', { className: 'custom-map-body' });
 
+    const canvasCol = el('div', { className: 'startbox-canvas-col' });
     const canvasWrap = el('div', { className: 'startbox-canvas-wrap' });
     const canvas = el('canvas', {
-      className: `startbox-canvas ${!locked ? 'is-editable' : ''}`,
+      className: `startbox-canvas ${!locked ? 'is-editable' : ''} ${!locked && this.isShiftHeld ? 'is-lasso-ready' : ''}`,
       attrs: {
         role: 'img',
         'aria-label': `Start boxes on ${catalogEntry?.displayName || custom.mapName}`,
@@ -320,6 +383,18 @@ export class MapAndBoxesPanel {
     this.minimapCanvas = canvas;
     this.attachCanvasHandlers(canvas, locked);
     canvasWrap.append(canvas);
+    canvasCol.append(canvasWrap);
+    if (!locked) {
+      canvasCol.append(
+        el(
+          'p',
+          { className: 'startbox-map-caption' },
+          'Drag to draw a box · Hold ',
+          el('kbd', { text: 'Shift' }),
+          ' to free-draw a custom shape',
+        ),
+      );
+    }
 
     this.resizeObserver = new ResizeObserver(() => {
       this.drawCanvas();
@@ -445,10 +520,13 @@ export class MapAndBoxesPanel {
             custom.allyTeams.length,
           );
           const allyTeams: CustomAllyTeamConfig[] = custom.allyTeams.map(
-            (team, idx) => ({
-              ...team,
-              startBox: rects[idx] ?? clampStartBoxRect(team.startBox),
-            }),
+            (team, idx) => {
+              const { startPoly: _drop, ...rest } = team;
+              return {
+                ...rest,
+                startBox: rects[idx] ?? clampStartBoxRect(team.startBox),
+              };
+            },
           );
           this.props.onUpdateCustomConfig({
             startBoxPresetIndex: null,
@@ -462,7 +540,7 @@ export class MapAndBoxesPanel {
       controlsCol.append(synthBlock);
     }
 
-    body.append(canvasWrap, controlsCol);
+    body.append(canvasCol, controlsCol);
     panel.append(body);
     this.root.append(panel);
 
@@ -502,16 +580,18 @@ export class MapAndBoxesPanel {
     const toNorm = (
       clientX: number,
       clientY: number,
-    ): { x: number; y: number } | null => {
+    ): StartBoxPoint | null => {
       const rect = canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
       const dims = this.getMapDims();
       const vp = computeMinimapViewport(dims.w, dims.h, rect.width, rect.height);
+      if (vp.drawW <= 0 || vp.drawH <= 0) return null;
       const localX = clientX - rect.left;
       const localY = clientY - rect.top;
-      const nx = Math.min(1, Math.max(0, (localX - vp.offsetX) / vp.drawW));
-      const ny = Math.min(1, Math.max(0, (localY - vp.offsetY) / vp.drawH));
-      return { x: nx, y: ny };
+      return clampPointToMap(
+        (localX - vp.offsetX) / vp.drawW,
+        (localY - vp.offsetY) / vp.drawH,
+      );
     };
 
     canvas.addEventListener('pointerdown', (e) => {
@@ -519,12 +599,36 @@ export class MapAndBoxesPanel {
       const norm = toNorm(e.clientX, e.clientY);
       if (!norm) return;
       canvas.setPointerCapture(e.pointerId);
-      this.dragStart = norm;
-      this.dragCurrent = norm;
+      if (e.shiftKey) {
+        this.updateShiftState(true);
+        this.lassoPoints = [norm];
+        this.dragStart = null;
+        this.dragCurrent = null;
+      } else {
+        this.lassoPoints = null;
+        this.dragStart = norm;
+        this.dragCurrent = norm;
+      }
       this.drawCanvas();
     });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (this.lassoPoints) {
+        const norm = toNorm(e.clientX, e.clientY);
+        if (!norm) return;
+        const last = this.lassoPoints[this.lassoPoints.length - 1];
+        const dist = Math.hypot(norm.x - last.x, norm.y - last.y);
+        const onEdge = (p: StartBoxPoint) =>
+          p.x === 0 || p.x === 1 || p.y === 0 || p.y === 1;
+        const isCorner =
+          (norm.x === 0 || norm.x === 1) && (norm.y === 0 || norm.y === 1);
+        const edgeTransition = onEdge(norm) !== onEdge(last) || isCorner;
+        if (dist >= 0.01 || (edgeTransition && dist > 0.001)) {
+          this.lassoPoints.push(norm);
+          this.drawCanvas();
+        }
+        return;
+      }
       if (!this.dragStart) return;
       const norm = toNorm(e.clientX, e.clientY);
       if (!norm) return;
@@ -533,6 +637,70 @@ export class MapAndBoxesPanel {
     });
 
     const finishDrag = (commit: boolean) => {
+      if (this.lassoPoints) {
+        const raw = this.lassoPoints;
+        this.lassoPoints = null;
+        if (!commit || !this.latestState?.customLobby) {
+          this.drawCanvas();
+          return;
+        }
+        const simplified = simplifyStartPolygon(raw, 0.012, 32);
+        if (simplified.length >= 3) {
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          for (const pt of simplified) {
+            if (pt.x < minX) minX = pt.x;
+            if (pt.y < minY) minY = pt.y;
+            if (pt.x > maxX) maxX = pt.x;
+            if (pt.y > maxY) maxY = pt.y;
+          }
+          if (maxX - minX >= 0.03 && maxY - minY >= 0.03) {
+            const custom = this.latestState.customLobby;
+            const bbox = polygonBoundingRect(simplified, 0.05);
+            const catalogEntry = this.findCatalogEntry(custom.mapName);
+            const officialSet =
+              custom.startBoxPresetIndex !== null &&
+              catalogEntry?.startboxesSets[custom.startBoxPresetIndex]
+                ? catalogEntry.startboxesSets[custom.startBoxPresetIndex]
+                : null;
+
+            const nextTeams = custom.allyTeams.map((team, idx) => {
+              if (idx === this.selectedEditTeamIdx) {
+                return {
+                  ...team,
+                  startBox: bbox,
+                  startPoly: simplified,
+                };
+              }
+              if (
+                (!team.startPoly || team.startPoly.length < 3) &&
+                officialSet?.startboxes[idx]?.poly &&
+                officialSet.startboxes[idx].poly.length >= 3
+              ) {
+                return {
+                  ...team,
+                  startPoly: normalizePolyPoints(
+                    officialSet.startboxes[idx].poly,
+                  ),
+                };
+              }
+              return team;
+            });
+
+            this.props.onUpdateCustomConfig({
+              allyTeams: nextTeams,
+              startBoxPresetIndex: null,
+              startBoxesSetEncoded: null,
+            });
+            return;
+          }
+        }
+        this.drawCanvas();
+        return;
+      }
+
       if (!this.dragStart || !this.dragCurrent || !this.latestState?.customLobby) {
         this.dragStart = null;
         this.dragCurrent = null;
@@ -556,9 +724,13 @@ export class MapAndBoxesPanel {
         end.y,
         0.05,
       );
-      const nextTeams = custom.allyTeams.map((team, idx) =>
-        idx === this.selectedEditTeamIdx ? { ...team, startBox: newBox } : team,
-      );
+      const nextTeams = custom.allyTeams.map((team, idx) => {
+        if (idx === this.selectedEditTeamIdx) {
+          const { startPoly: _drop, ...rest } = team;
+          return { ...rest, startBox: newBox };
+        }
+        return team;
+      });
 
       this.props.onUpdateCustomConfig({
         allyTeams: nextTeams,
@@ -659,16 +831,92 @@ export class MapAndBoxesPanel {
     custom.allyTeams.forEach((team, idx) => {
       const color = ALLY_BOX_COLORS[idx % ALLY_BOX_COLORS.length];
       const boxLabel = isFfa ? `P${idx + 1}` : team.name || `Team ${idx + 1}`;
+      const isLassoingThis =
+        Boolean(this.lassoPoints && this.lassoPoints.length > 0) &&
+        idx === this.selectedEditTeamIdx;
       const isDraggingThis =
         Boolean(this.dragStart && this.dragCurrent) &&
         idx === this.selectedEditTeamIdx;
 
       const officialBox =
-        !isDraggingThis && officialSet ? officialSet.startboxes[idx] : undefined;
+        !isDraggingThis && !isLassoingThis && officialSet
+          ? officialSet.startboxes[idx]
+          : undefined;
 
-      if (officialBox && officialBox.poly.length >= 3) {
+      if (isLassoingThis && this.lassoPoints) {
+        const pts = this.lassoPoints;
+        const firstPx = vp.offsetX + pts[0].x * vp.drawW;
+        const firstPy = vp.offsetY + pts[0].y * vp.drawH;
+
+        if (pts.length >= 2) {
+          ctx.beginPath();
+          pts.forEach((pt, pIdx) => {
+            const px = vp.offsetX + pt.x * vp.drawW;
+            const py = vp.offsetY + pt.y * vp.drawH;
+            if (pIdx === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          if (pts.length >= 3) {
+            ctx.closePath();
+            ctx.fillStyle = hexToRgba(color, 0.28);
+            ctx.fill();
+          }
+
+          // Solid stroke along drawn path
+          ctx.beginPath();
+          pts.forEach((pt, pIdx) => {
+            const px = vp.offsetX + pt.x * vp.drawW;
+            const py = vp.offsetY + pt.y * vp.drawH;
+            if (pIdx === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          // Dashed closing segment back to start point
+          const last = pts[pts.length - 1];
+          const lastPx = vp.offsetX + last.x * vp.drawW;
+          const lastPy = vp.offsetY + last.y * vp.drawH;
+          ctx.save();
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(lastPx, lastPy);
+          ctx.lineTo(firstPx, firstPy);
+          ctx.strokeStyle = hexToRgba(color, 0.85);
+          ctx.lineWidth = 1.75;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Crisp start-point dot
         ctx.beginPath();
-        officialBox.poly.forEach((pt, pIdx) => {
+        ctx.arc(firstPx, firstPy, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = '#090d14';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        if (pts.length >= 3) {
+          const c = polygonCentroid(pts);
+          this.drawBoxLabel(
+            ctx,
+            boxLabel,
+            vp.offsetX + c.x * vp.drawW,
+            vp.offsetY + c.y * vp.drawH,
+            color,
+            ffaBadge,
+          );
+        }
+      } else if (
+        !isDraggingThis &&
+        team.startPoly &&
+        team.startPoly.length >= 3
+      ) {
+        const poly = normalizePolyPoints(team.startPoly);
+        ctx.beginPath();
+        poly.forEach((pt, pIdx) => {
           const px = vp.offsetX + pt.x * vp.drawW;
           const py = vp.offsetY + pt.y * vp.drawH;
           if (pIdx === 0) ctx.moveTo(px, py);
@@ -681,7 +929,32 @@ export class MapAndBoxesPanel {
         ctx.lineWidth = idx === this.selectedEditTeamIdx ? 2.5 : 1.75;
         ctx.stroke();
 
-        const c = polygonCentroid(officialBox.poly);
+        const c = polygonCentroid(poly);
+        this.drawBoxLabel(
+          ctx,
+          boxLabel,
+          vp.offsetX + c.x * vp.drawW,
+          vp.offsetY + c.y * vp.drawH,
+          color,
+          ffaBadge,
+        );
+      } else if (officialBox && officialBox.poly.length >= 3) {
+        const poly = normalizePolyPoints(officialBox.poly);
+        ctx.beginPath();
+        poly.forEach((pt, pIdx) => {
+          const px = vp.offsetX + pt.x * vp.drawW;
+          const py = vp.offsetY + pt.y * vp.drawH;
+          if (pIdx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.fillStyle = hexToRgba(color, 0.24);
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = idx === this.selectedEditTeamIdx ? 2.5 : 1.75;
+        ctx.stroke();
+
+        const c = polygonCentroid(poly);
         this.drawBoxLabel(
           ctx,
           boxLabel,

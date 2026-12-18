@@ -27,8 +27,27 @@ export interface LaunchPanelProps {
   onStartMatch: () => void;
   onForceStart: () => void;
   onStopMatch: () => void;
-  onLeaveRoom: () => void;
+  onLeaveRoom?: () => void;
   onKickMember?: (memberId: string) => void;
+  onCollapsedChange?: (collapsed: boolean) => void;
+}
+
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'bar_resume_sidebar_collapsed';
+
+function loadSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveSidebarCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(collapsed));
+  } catch {
+    // Ignore storage quota / private-browsing failures
+  }
 }
 
 export class LaunchPanel {
@@ -42,6 +61,7 @@ export class LaunchPanel {
   private previewGeneration = 0;
   private launcherBoxOpen: boolean | null = null;
   private serverLogOpen = false;
+  private collapsed = loadSidebarCollapsed();
   private confirmingStopMatch = false;
   private stopConfirmTimer: ReturnType<typeof setTimeout> | null = null;
   private confirmingForceStart = false;
@@ -78,6 +98,17 @@ export class LaunchPanel {
     if (!this.latestRenderArgs) return;
     const { state, currentMemberId, joinToken, isHost } = this.latestRenderArgs;
     this.render(state, currentMemberId, joinToken, isHost);
+  }
+
+  isCollapsed(): boolean {
+    return this.collapsed;
+  }
+
+  private toggleCollapsed(): void {
+    this.collapsed = !this.collapsed;
+    saveSidebarCollapsed(this.collapsed);
+    this.props.onCollapsedChange?.(this.collapsed);
+    this.rerenderLatest();
   }
 
   resetPreview(): void {
@@ -137,6 +168,16 @@ export class LaunchPanel {
     const allClaimedReady = readyClaimedCount === claimedMembers.length;
     const canStart = isHost && !activeMatch && hasParticipants && allClaimedReady;
 
+    const connectedPlayerNums = state.matchTelemetry?.connectedPlayerNums;
+    const playerStates = state.matchTelemetry?.playerStates;
+    const connectedSeatedCount = activeMatch
+      ? claimedMembers.filter(
+          (m) =>
+            m.claimedPlayerNum !== null &&
+            connectedPlayerNums?.includes(m.claimedPlayerNum),
+        ).length
+      : 0;
+
     let startDisabledReason = '';
     if (isHost && !activeMatch && !canStart) {
       if (!hasParticipants) {
@@ -149,37 +190,87 @@ export class LaunchPanel {
     }
 
     const panel = el('aside', {
-      className: 'panel launch-panel',
+      className: `panel launch-panel${this.collapsed ? ' is-collapsed' : ''}`,
       attrs: { 'aria-labelledby': 'launch-heading' },
     });
 
+    const collapseBtn = el('button', {
+      className: 'btn btn-ghost btn-xs launch-collapse-btn',
+      text: this.collapsed ? '◂ Expand' : 'Collapse ▸',
+      attrs: {
+        type: 'button',
+        title: this.collapsed ? 'Expand panel' : 'Collapse panel',
+        'aria-expanded': String(!this.collapsed),
+        'aria-label': this.collapsed
+          ? 'Expand Match Control panel'
+          : 'Collapse Match Control panel',
+      },
+    });
+    collapseBtn.addEventListener('click', () => {
+      this.toggleCollapsed();
+    });
+
     // 1. Live Match Status Header
-    const statusBox = el('div', {
-      className: `match-status-box tone-${statusInfo.tone}`,
-      attrs: { 'aria-live': 'polite' },
-    },
-      el('div', { className: 'status-title-row' },
-        el('h2', {
-          className: 'panel-title',
-          text: 'Match Control',
-          attrs: { id: 'launch-heading' },
-        }),
-        el('span', {
-          className: `status-pill tone-${statusInfo.tone}`,
-          text: statusInfo.label,
-        }),
-      ),
-      state.matchStatusDetail
-        ? el('p', { className: 'status-detail', text: state.matchStatusDetail })
-        : null,
-      state.matchError
-        ? el('p', {
-            className: 'status-error',
-            text: state.matchError,
-            attrs: { role: 'alert' },
-          })
-        : null,
-    );
+    const statusBox = this.collapsed
+      ? el('div', {
+          className: `match-status-box is-compact tone-${statusInfo.tone}`,
+          attrs: { 'aria-live': 'polite' },
+        },
+          el('div', { className: 'status-title-row is-compact' },
+            el('h2', {
+              className: 'panel-title visually-hidden',
+              text: 'Match Control',
+              attrs: { id: 'launch-heading' },
+            }),
+            el('span', {
+              className: `status-pill tone-${statusInfo.tone}`,
+              text: statusInfo.label,
+            }),
+            collapseBtn,
+          ),
+          el('span', {
+            className: 'ready-counter launch-compact-counter',
+            text: activeMatch
+              ? `${connectedSeatedCount}/${claimedMembers.length} in BAR`
+              : `${readyClaimedCount}/${claimedMembers.length} ready`,
+          }),
+          state.matchError
+            ? el('p', {
+                className: 'status-error',
+                text: state.matchError,
+                attrs: { role: 'alert' },
+              })
+            : null,
+        )
+      : el('div', {
+          className: `match-status-box tone-${statusInfo.tone}`,
+          attrs: { 'aria-live': 'polite' },
+        },
+          el('div', { className: 'status-title-row' },
+            el('h2', {
+              className: 'panel-title',
+              text: 'Match Control',
+              attrs: { id: 'launch-heading' },
+            }),
+            el('div', { className: 'status-title-controls' },
+              el('span', {
+                className: `status-pill tone-${statusInfo.tone}`,
+                text: statusInfo.label,
+              }),
+              collapseBtn,
+            ),
+          ),
+          state.matchStatusDetail
+            ? el('p', { className: 'status-detail', text: state.matchStatusDetail })
+            : null,
+          state.matchError
+            ? el('p', {
+                className: 'status-error',
+                text: state.matchError,
+                attrs: { role: 'alert' },
+              })
+            : null,
+        );
 
     if (
       state.mode !== 'custom' &&
@@ -233,9 +324,13 @@ export class LaunchPanel {
 
     panel.append(statusBox);
 
-    if (state.mode === 'custom' && state.customLobby) {
+    if (!this.collapsed && state.mode === 'custom' && state.customLobby) {
       const mutators = state.customLobby.mutators ?? [];
-      const packNames = mutators.map((m) => m.name).join(', ');
+      const enabledUnits = state.customLobby.enabledCustomUnits ?? [];
+      const packNames =
+        enabledUnits.length > 0
+          ? `${enabledUnits.length} custom unit${enabledUnits.length === 1 ? '' : 's'} enabled`
+          : mutators.map((m) => m.name).join(', ');
       panel.append(
         el('div', { className: 'launch-custom-summary' },
           state.customLobby.title
@@ -273,7 +368,9 @@ export class LaunchPanel {
     }
 
     // 2. Ready & Host Controls
-    const actionRow = el('div', { className: 'launch-actions' });
+    const actionRow = el('div', {
+      className: `launch-actions${this.collapsed ? ' is-collapsed' : ''}`,
+    });
 
     if (me) {
       const readyBtn = el('button', {
@@ -462,6 +559,57 @@ export class LaunchPanel {
       );
     }
 
+    if (this.collapsed) {
+      const compactLaunchBlock = el('div', { className: 'launch-uri-block is-compact' });
+      if (!myClaimedSlot) {
+        compactLaunchBlock.append(
+          el('p', {
+            className: 'hint-note launch-compact-hint',
+            text: 'Claim a slot first.',
+          }),
+        );
+      } else {
+        const launchUri = buildLaunchUri(
+          window.location.origin,
+          state.roomId,
+          joinToken,
+        );
+        const launchEnabled = isLaunchEnabled(
+          state.matchStatus,
+          state.matchStatusDetail,
+        );
+        const launchDisabledReason =
+          getLaunchDisabledReason(state.matchStatus, state.matchStatusDetail) ??
+          'Start the match first';
+        const playerName =
+          myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
+
+        const launchLink = el('a', {
+          className: `btn btn-launch launch-cta btn-lg${launchEnabled ? '' : ' is-disabled'}`,
+          text: formatLaunchButtonLabel(state.matchStatus, playerName),
+          attrs: {
+            href: launchUri,
+            ...(launchEnabled
+              ? {}
+              : {
+                  'aria-disabled': 'true',
+                  tabindex: '-1',
+                  title: launchDisabledReason,
+                }),
+          },
+        });
+        if (!launchEnabled) {
+          launchLink.addEventListener('click', (e) => {
+            e.preventDefault();
+          });
+        }
+        compactLaunchBlock.append(launchLink);
+      }
+      panel.append(compactLaunchBlock);
+      this.root.append(panel);
+      return;
+    }
+
     if (isHost && !canStart && !activeMatch && startDisabledReason) {
       panel.append(
         el('p', {
@@ -517,16 +665,6 @@ export class LaunchPanel {
     }
 
     // 3. Connected Players List
-    const connectedPlayerNums = state.matchTelemetry?.connectedPlayerNums;
-    const playerStates = state.matchTelemetry?.playerStates;
-    const connectedSeatedCount = activeMatch
-      ? claimedMembers.filter(
-          (m) =>
-            m.claimedPlayerNum !== null &&
-            connectedPlayerNums?.includes(m.claimedPlayerNum),
-        ).length
-      : 0;
-
     const membersBlock = el('div', { className: 'members-block' },
       el('div', { className: 'block-header' },
         el('h3', {
@@ -841,17 +979,6 @@ export class LaunchPanel {
         },
       }),
     );
-
-    // 8. Leave Room action
-    const leaveBtn = el('button', {
-      className: 'btn btn-ghost btn-sm leave-btn',
-      text: 'Leave Room',
-      attrs: { type: 'button' },
-    });
-    leaveBtn.addEventListener('click', () => {
-      this.props.onLeaveRoom();
-    });
-    panel.append(leaveBtn);
 
     this.root.append(panel);
     if (this.serverLogOpen && logPreEl) {

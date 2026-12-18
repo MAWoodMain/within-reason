@@ -236,3 +236,20 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - Fixed BAR section ordering (`Main` first, `Extras`, `Experimental`, `Raptors`, `Scavengers`, `Other`, `Cheats` last) in both `modOptionsParser.ts` and `ModOptionsPanel.ts` (previously inverted ascending by BAR's `weight`, putting `Cheats` first).
   - Wrapped options in a fixed-height `.modopt-scroll-viewport` (`480px`, preserving `scrollTop`) so narrow search filters never shrink page height or drag scroll; surfaced **`Server Presets`** (`Saved on server`, persisted in `<assetCacheDir>/presets.json`).
 - **Verification:** Live browser verification on `http://localhost:3000` confirmed 4:3 map thumbnails (`234×175.6px`), `0px` scroll jump during search, teamless FFA view, header Copy Link, and 0 console/API errors; full suite `npm run build && npm test` passed (`14/14` test files, `125/125` tests).
+
+---
+
+### 2026-12-18 23:41 UTC — Shift-Lasso Startbox Polygons, Minimal Collapsible Sidebar, Floating Chat & Granular Custom Units (`feat/custom-unit-mutators`)
+- **Shift-Lasso Custom Startboxes & BAR Native Polygon Encoding:**
+  - Added `CustomAllyTeamConfig.startPoly?: StartBoxPoint[]` (`0..1` normalized vertices) and pure RDP simplification/edge-clamping helpers (`simplifyStartPolygon`, `clampPointToMap`, `polygonBoundingRect`, `normalizePolyPoints`).
+  - `MapAndBoxesPanel` supports holding `Shift` + drag to free-draw custom lasso polygons with live canvas preview, pointer-captured edge conformance along `[0, 1]` borders in both box and lasso modes, automatic preservation of other teams' polygons, and a subtle caption below the map.
+  - `scriptGenerator.ts` encodes custom polygons into BAR's canonical `mapmetadata_startbox_override` (`base64url(zlib(json))` in `0..200` space, verified against BAR's `luarules/gadgets/include/startbox_utilities.lua`).
+- **Top-Bar Leave, Collapsible Minimal Right Pane & Floating Chat Bubble:**
+  - Moved `Leave` to `.header-pills` in `main.ts` and removed it from the bottom of `LaunchPanel`.
+  - Added `localStorage`-persisted collapse toggle (`Collapse ▸` / `◂ Expand`) on `Match Control` narrowing `.lobby-sidebar` from `360px` to a sticky `210px` minimal dock (`Ready`, `Start Match` / `Force Start` / `Stop Match`, `Launch BAR`).
+  - Detached `LobbyChat` into a fixed bottom-right floating corner bubble (`button.chat-fab` with unread badge + expandable `section.chat-popover` + `Escape` close).
+- **Granular Custom Unit Toggles & Per-Unit Options (`docs/CUSTOM_UNIT_GRANULAR_OPTIONS.md`):**
+  - Extended `mutators/bar-resume-test-pack/pack.json` with `files`, `builders` (`commander`/`t1`/`t2`), and `options` (`commander_buildable`, `constructor_tier`/`factory_tier`, `cost_mult`, `health_mult`, `energy_mult`/`damage_mult`).
+  - `MutatorService.buildComposedUnitsForGameType` composes a deterministic `.sdz` (`custom-units-<hash12>`) containing **only** enabled units' assets, filtered English i18n, Lua 5.1 `Spring.GetModOptions()` unitdef stat wrappers (`unitdef_scale`, `unitdef_set`, `weapon_damage_scale`, `customparam`), and a dynamic `zzz_mutator_buildoptions.lua` reading `barcu_<unitId>_<optKey>` — keeping `.sdz` SHA-256 invariant while tuning balance options.
+  - Upgraded `ModOptionsPanel` with per-unit toggles, pack `Enable All`/`Disable All`, expandable `Options ▾` drawers, and Server Preset persistence (`PresetStore.enabledCustomUnits`).
+- **Verification:** Live headless Recoil probe verified partial `.sdz` inclusion (`prism_exists=true`, `spire_exists=false`), live UnitDef scaling (`metalCost=160` at `0.5×`, `health=4400` at `2.0×`, `dmg0=278` at `1.5×`), and clean `game_startbox_config.lua` loading of `mapmetadata_startbox_override`. Live browser check confirmed Shift-drawn edge-clamped polygon, `360px -> 210px` sidebar collapse (`+150px` primary workspace), floating chat bubble, and clean granular unit pack drawer with `0` console errors. Full suite: `14/14` test files, `136/136` tests passing.

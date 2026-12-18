@@ -5,6 +5,8 @@ import type {
   LobbyPreset,
   RoomMode,
   RoomState,
+  StartBoxRect,
+  StartPosType,
 } from '@bar-resume/shared';
 
 import {
@@ -131,6 +133,7 @@ class LobbyApp {
   private headerStatusEl!: HTMLElement;
   private headerRoomEl!: HTMLElement;
   private headerCopyLinkBtn!: HTMLButtonElement;
+  private headerLeaveBtn!: HTMLButtonElement;
   private copyLinkTimer: number | null = null;
   private copyAnnounceToggle = false;
   private mainEl!: HTMLElement;
@@ -144,6 +147,7 @@ class LobbyApp {
   private rosterBoard: RosterBoard | null = null;
   private launchPanel: LaunchPanel | null = null;
   private lobbyChat: LobbyChat | null = null;
+  private chatFloatingEl: HTMLElement | null = null;
 
   private mapCatalogCache: BarMapCatalogEntry[] | null = null;
   private mapCatalogLoading = false;
@@ -282,6 +286,20 @@ class LobbyApp {
       text: 'Lobby Ready',
     });
 
+    this.headerLeaveBtn = el('button', {
+      className: 'btn btn-xs header-leave-btn',
+      text: 'Leave',
+      attrs: {
+        type: 'button',
+        'aria-label': 'Leave room',
+        title: 'Leave room',
+      },
+    });
+    this.headerLeaveBtn.hidden = true;
+    this.headerLeaveBtn.addEventListener('click', () => {
+      void this.handleLeaveRoom();
+    });
+
     const emblem = el('span', {
       className: 'brand-emblem',
       attrs: { 'aria-hidden': 'true' },
@@ -300,6 +318,7 @@ class LobbyApp {
         this.headerModeEl,
         headerRoomGroup,
         this.headerStatusEl,
+        this.headerLeaveBtn,
       ),
     );
 
@@ -332,7 +351,10 @@ class LobbyApp {
     this.modOptionsPanel = null;
     this.rosterBoard = null;
     this.launchPanel = null;
+    this.lobbyChat?.destroy();
     this.lobbyChat = null;
+    this.chatFloatingEl?.remove();
+    this.chatFloatingEl = null;
     this.workspaceMode = null;
   }
 
@@ -354,6 +376,7 @@ class LobbyApp {
       ? `Invite: ${inviteRoomId}`
       : 'No active room';
     this.headerCopyLinkBtn.hidden = true;
+    this.headerLeaveBtn.hidden = true;
     this.resetCopyLinkButton();
     this.updateWsPill('closed');
 
@@ -386,6 +409,7 @@ class LobbyApp {
 
     this.headerRoomEl.textContent = `ROOM ${session.roomId}`;
     this.headerCopyLinkBtn.hidden = false;
+    this.headerLeaveBtn.hidden = false;
     this.resetCopyLinkButton();
     this.updateModeBranding(initialState.mode);
     this.buildLobbyWorkspace(initialState.mode);
@@ -552,8 +576,7 @@ class LobbyApp {
     const sidebar = el('div', { className: 'lobby-sidebar' });
 
     const launchSlot = el('div', { className: 'slot-region' });
-    const chatSlot = el('div', { className: 'slot-region' });
-    sidebar.append(launchSlot, chatSlot);
+    sidebar.append(launchSlot);
 
     const rosterSlot = el('div', { className: 'slot-region' });
 
@@ -578,7 +601,13 @@ class LobbyApp {
             ...params,
           });
         },
-        onUpdateCustomConfig: (patch) => {
+        onUpdateCustomConfig: (patch: {
+          mapName?: string;
+          startPosType?: StartPosType;
+          startBoxes?: StartBoxRect[];
+          mutatorIds?: string[];
+          enabledCustomUnits?: string[];
+        }) => {
           const custom = this.roomState?.customLobby;
           let allyTeams = custom?.allyTeams;
           if (patch.startBoxes && custom) {
@@ -597,6 +626,9 @@ class LobbyApp {
               : {}),
             ...(patch.mutatorIds !== undefined
               ? { mutatorIds: patch.mutatorIds }
+              : {}),
+            ...(patch.enabledCustomUnits !== undefined
+              ? { enabledCustomUnits: patch.enabledCustomUnits }
               : {}),
             ...(patch.startBoxes && allyTeams
               ? {
@@ -752,14 +784,23 @@ class LobbyApp {
         this.socket?.send({ type: 'stop_match' });
       },
       onLeaveRoom: () => {
-        void this.leaveRoom();
+        void this.handleLeaveRoom();
       },
       onKickMember: (memberId) => {
         this.socket?.send({ type: 'kick_member', memberId });
       },
+      onCollapsedChange: (collapsed) => {
+        workspace.classList.toggle('is-sidebar-collapsed', collapsed);
+      },
     });
+    workspace.classList.toggle(
+      'is-sidebar-collapsed',
+      this.launchPanel.isCollapsed(),
+    );
 
-    this.lobbyChat = new LobbyChat(chatSlot, {
+    this.chatFloatingEl = el('div', { className: 'chat-floating-root' });
+    this.root.append(this.chatFloatingEl);
+    this.lobbyChat = new LobbyChat(this.chatFloatingEl, {
       onSendChat: (text) => {
         this.socket?.send({ type: 'send_chat', text });
       },
@@ -772,6 +813,7 @@ class LobbyApp {
   private renderLobbyState(): void {
     if (!this.session || !this.roomState) return;
     const { memberId, token, isHost } = this.session;
+    this.headerLeaveBtn.hidden = false;
 
     if (this.roomState.mode === 'custom') {
       this.mapAndBoxesPanel?.render(this.roomState, token, isHost);
@@ -787,7 +829,7 @@ class LobbyApp {
     this.lobbyChat?.render(this.roomState.chatMessages ?? []);
   }
 
-  private async leaveRoom(): Promise<void> {
+  private async handleLeaveRoom(): Promise<void> {
     this.teardownSocket();
     saveSession(null);
     this.launchPanel?.resetPreview();
