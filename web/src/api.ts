@@ -9,10 +9,19 @@ import type {
   ServerWsMessage,
 } from '@bar-resume/shared';
 
+export interface AuthRoomSession {
+  roomId: string;
+  memberId: string;
+  token: string;
+  isHost: boolean;
+  displayName: string;
+}
+
 export interface AuthStatusResponse {
   authenticated: boolean;
   role: 'host' | 'member' | 'none';
   downloadsUnlocked: boolean;
+  roomSession?: AuthRoomSession;
 }
 
 export interface HostLoginResponse extends AuthStatusResponse {
@@ -108,6 +117,14 @@ export async function loginHost(hostSecret: string): Promise<HostLoginResponse> 
 
 export async function logoutAuth(): Promise<void> {
   const res = await fetch('/api/auth/logout', {
+    method: 'POST',
+    credentials: 'same-origin',
+  });
+  await parseJsonResponse<{ ok?: boolean }>(res);
+}
+
+export async function leaveRoomSession(): Promise<void> {
+  const res = await fetch('/api/auth/leave-room', {
     method: 'POST',
     credentials: 'same-origin',
   });

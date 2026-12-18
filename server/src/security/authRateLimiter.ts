@@ -28,16 +28,16 @@ export const DEFAULT_AUTH_WINDOW_MS = 15 * 60 * 1000;
 export const DEFAULT_AUTH_FAIL_DELAY_MS = 600;
 
 export const DEFAULT_GLOBAL_LOCKOUT_STEPS: readonly LockoutStep[] = [
-  { threshold: 5, durationMs: 30 * 1000 },
-  { threshold: 10, durationMs: 2 * 60 * 1000 },
-  { threshold: 15, durationMs: 10 * 60 * 1000 },
-  { threshold: 20, durationMs: 30 * 60 * 1000 },
+  { threshold: 10, durationMs: 30 * 1000 },
+  { threshold: 20, durationMs: 2 * 60 * 1000 },
+  { threshold: 30, durationMs: 10 * 60 * 1000 },
+  { threshold: 45, durationMs: 30 * 60 * 1000 },
 ];
 
 export const DEFAULT_PER_IP_LOCKOUT_STEPS: readonly LockoutStep[] = [
-  { threshold: 3, durationMs: 60 * 1000 },
-  { threshold: 6, durationMs: 5 * 60 * 1000 },
-  { threshold: 10, durationMs: 15 * 60 * 1000 },
+  { threshold: 5, durationMs: 60 * 1000 },
+  { threshold: 10, durationMs: 5 * 60 * 1000 },
+  { threshold: 15, durationMs: 15 * 60 * 1000 },
 ];
 
 const MAX_TRACKED_IPS = 4096;

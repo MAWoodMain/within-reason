@@ -4,7 +4,7 @@ import type { Request, Response } from 'express';
 export const HOST_SESSION_COOKIE = 'bar_resume_host';
 export const ROOM_SESSION_COOKIE = 'bar_resume_room';
 
-const DEFAULT_HOST_TTL_SECONDS = 24 * 60 * 60; // 24 hours
+const DEFAULT_HOST_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const DEFAULT_ROOM_TTL_SECONDS = 12 * 60 * 60; // 12 hours
 
 export interface HostSessionPayload {
@@ -153,6 +153,10 @@ export class SessionCookieSigner {
       exp: Date.now() + ttlSeconds * 1000,
     });
     this.appendCookie(res, ROOM_SESSION_COOKIE, token, ttlSeconds, isRequestSecure(req));
+  }
+
+  clearRoomCookie(req: Request, res: Response): void {
+    this.appendCookie(res, ROOM_SESSION_COOKIE, '', 0, isRequestSecure(req));
   }
 
   clearCookies(req: Request, res: Response): void {

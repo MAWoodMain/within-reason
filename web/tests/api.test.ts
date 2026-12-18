@@ -8,6 +8,7 @@ import {
   fetchReplayPreview,
   fetchRoomState,
   joinRoom,
+  leaveRoomSession,
   listLocalReplays,
   loginHost,
   logoutAuth,
@@ -68,6 +69,37 @@ describe('web api auth and credentials', () => {
     expect(logoutSpy).toHaveBeenCalledWith('/api/auth/logout', {
       method: 'POST',
       credentials: 'same-origin',
+    });
+
+    const leaveRoomSpy = mockJsonFetch(200, { ok: true });
+    await leaveRoomSession();
+    expect(leaveRoomSpy).toHaveBeenCalledWith('/api/auth/leave-room', {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+  });
+
+  it('preserves optional roomSession from fetchAuthStatus', async () => {
+    const roomSession = {
+      roomId: 'room-123',
+      memberId: 'member-1',
+      token: 'tok-abc',
+      isHost: false,
+      displayName: 'Commander',
+    };
+    mockJsonFetch(200, {
+      authenticated: true,
+      role: 'member',
+      downloadsUnlocked: true,
+      roomSession,
+    });
+
+    const status = await fetchAuthStatus();
+    expect(status).toEqual({
+      authenticated: true,
+      role: 'member',
+      downloadsUnlocked: true,
+      roomSession,
     });
   });
 

@@ -8,6 +8,11 @@ import {
   loginHost,
   logoutAuth,
 } from '../api.js';
+import {
+  clearSavedPasscode,
+  getSavedPlayerPrefs,
+  savePlayerPrefs,
+} from '../cookies.js';
 import { clearChildren, el } from '../dom.js';
 import {
   filterLocalReplays,
@@ -28,6 +33,8 @@ export interface AuthSession {
 export interface CreateRoomProps {
   initialInviteRoomId: string | null;
   initialHostAuthenticated?: boolean;
+  initialErrorMessage?: string;
+  focusPasscodeOnMount?: boolean;
   onEnterRoom: (session: AuthSession, initialState: RoomState) => void;
 }
 
@@ -57,6 +64,7 @@ export class CreateRoomView {
   private displayName = '';
   private busy = false;
   private errorMessage = '';
+  private shouldFocusPasscodeOnMount = false;
 
   constructor(root: HTMLElement, props: CreateRoomProps) {
     this.root = root;
@@ -64,6 +72,13 @@ export class CreateRoomView {
     this.entryMode = props.initialInviteRoomId ? 'join' : 'host';
     this.hostAuthenticated = Boolean(props.initialHostAuthenticated);
     this.joinRoomId = props.initialInviteRoomId ?? '';
+    const savedPrefs = getSavedPlayerPrefs();
+    this.displayName = savedPrefs.displayName;
+    this.hostName = savedPrefs.displayName;
+    this.joinPasscode = savedPrefs.passcode;
+    this.hostPasscode = savedPrefs.passcode;
+    this.errorMessage = props.initialErrorMessage ?? '';
+    this.shouldFocusPasscodeOnMount = Boolean(props.focusPasscodeOnMount);
     this.render();
   }
 
@@ -235,6 +250,9 @@ export class CreateRoomView {
       );
     }
 
+    const shouldFocusPasscode = this.shouldFocusPasscodeOnMount;
+    this.shouldFocusPasscodeOnMount = false;
+
     if (this.entryMode === 'host') {
       if (!this.hostAuthenticated) {
         card.append(this.buildHostSignInForm());
@@ -248,6 +266,9 @@ export class CreateRoomView {
 
     card.append(this.buildJoinForm());
     this.root.append(card);
+    if (shouldFocusPasscode) {
+      document.getElementById('join-passcode')?.focus();
+    }
   }
 
   private buildHostSignInForm(): HTMLFormElement {
@@ -852,6 +873,10 @@ export class CreateRoomView {
                   targetFrame,
                 });
 
+        savePlayerPrefs({
+          displayName: hostName || undefined,
+          passcode,
+        });
         this.busy = false;
         this.props.onEnterRoom(
           {
@@ -1010,6 +1035,7 @@ export class CreateRoomView {
 
       try {
         const joined = await joinRoom({ roomId, passcode, displayName });
+        savePlayerPrefs({ displayName, passcode });
         this.busy = false;
         this.props.onEnterRoom(
           {
@@ -1023,6 +1049,17 @@ export class CreateRoomView {
         );
       } catch (err) {
         this.busy = false;
+        if (
+          err instanceof ApiError &&
+          (err.status === 401 || err.code === 'INVALID_PASSCODE')
+        ) {
+          clearSavedPasscode();
+          this.joinPasscode = '';
+          this.errorMessage = err.message;
+          this.render();
+          document.getElementById('join-passcode')?.focus();
+          return;
+        }
         this.errorMessage =
           err instanceof ApiError || err instanceof Error
             ? err.message

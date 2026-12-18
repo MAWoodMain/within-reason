@@ -1,8 +1,12 @@
 import type { RoomState } from '@bar-resume/shared';
 
 import {
+  ApiError,
+  type AuthStatusResponse,
   fetchAuthStatus,
   fetchRoomState,
+  joinRoom,
+  leaveRoomSession,
   RoomSocketClient,
   type WsConnectionState,
 } from './api.js';
@@ -11,6 +15,11 @@ import { LaunchPanel } from './components/LaunchPanel.js';
 import { ReplayPreview } from './components/ReplayPreview.js';
 import { RosterBoard } from './components/RosterBoard.js';
 import { TimelinePicker } from './components/TimelinePicker.js';
+import {
+  clearSavedPasscode,
+  getSavedPlayerPrefs,
+  savePlayerPrefs,
+} from './cookies.js';
 import { clearChildren, el } from './dom.js';
 import { extractInviteRoomId } from './rosterLogic.js';
 
@@ -121,27 +130,81 @@ class LobbyApp {
     const inviteRoomId = extractInviteRoomId(window.location.pathname);
     const saved = loadSavedSession();
 
-    const authStatusPromise = fetchAuthStatus().catch(() => ({
+    const authStatus: AuthStatusResponse = await fetchAuthStatus().catch(() => ({
       authenticated: false,
       role: 'none' as const,
       downloadsUnlocked: false,
     }));
 
-    if (saved && (!inviteRoomId || inviteRoomId === saved.roomId)) {
+    const savedCandidate =
+      saved && (!inviteRoomId || inviteRoomId === saved.roomId) ? saved : null;
+    const cookieCandidate =
+      authStatus.roomSession &&
+      (!inviteRoomId || inviteRoomId === authStatus.roomSession.roomId)
+        ? authStatus.roomSession
+        : null;
+    const candidate = savedCandidate ?? cookieCandidate;
+
+    if (candidate) {
       try {
-        const [{ state }] = await Promise.all([
-          fetchRoomState(saved.roomId, saved.token),
-          authStatusPromise,
-        ]);
-        this.enterRoom(saved, state);
+        const { state } = await fetchRoomState(candidate.roomId, candidate.token);
+        this.enterRoom(candidate, state);
         return;
       } catch {
         saveSession(null);
       }
     }
 
-    const authStatus = await authStatusPromise;
-    this.renderEntryView(inviteRoomId, authStatus.role === 'host');
+    let initialErrorMessage: string | undefined;
+    let focusPasscodeOnMount = false;
+
+    if (inviteRoomId) {
+      const prefs = getSavedPlayerPrefs();
+      if (prefs.displayName.trim().length > 0 && prefs.passcode.trim().length > 0) {
+        try {
+          const joined = await joinRoom({
+            roomId: inviteRoomId,
+            passcode: prefs.passcode,
+            displayName: prefs.displayName,
+          });
+          savePlayerPrefs({
+            displayName: prefs.displayName,
+            passcode: prefs.passcode,
+          });
+          this.enterRoom(
+            {
+              roomId: inviteRoomId,
+              memberId: joined.memberId,
+              token: joined.joinToken,
+              isHost: false,
+              displayName: prefs.displayName.trim(),
+            },
+            joined.state,
+          );
+          return;
+        } catch (err) {
+          if (
+            err instanceof ApiError &&
+            (err.status === 401 || err.code === 'INVALID_PASSCODE')
+          ) {
+            clearSavedPasscode();
+            initialErrorMessage =
+              'Saved passcode did not match this room. Please enter the room passcode.';
+            focusPasscodeOnMount = true;
+          } else {
+            initialErrorMessage =
+              err instanceof ApiError || err instanceof Error
+                ? err.message
+                : 'Failed to join room';
+          }
+        }
+      }
+    }
+
+    this.renderEntryView(inviteRoomId, authStatus.role === 'host', {
+      initialErrorMessage,
+      focusPasscodeOnMount,
+    });
   }
 
   private buildShell(): void {
@@ -198,6 +261,10 @@ class LobbyApp {
   private renderEntryView(
     inviteRoomId: string | null,
     initialHostAuthenticated = false,
+    options?: {
+      initialErrorMessage?: string;
+      focusPasscodeOnMount?: boolean;
+    },
   ): void {
     this.teardownSocket();
     this.replayPreview?.destroy();
@@ -216,6 +283,8 @@ class LobbyApp {
     new CreateRoomView(entryHost, {
       initialInviteRoomId: inviteRoomId,
       initialHostAuthenticated,
+      initialErrorMessage: options?.initialErrorMessage,
+      focusPasscodeOnMount: options?.focusPasscodeOnMount,
       onEnterRoom: (session, initialState) => {
         this.enterRoom(session, initialState);
       },
@@ -361,6 +430,7 @@ class LobbyApp {
     }
     this.toastError = '';
     this.renderToast();
+    await leaveRoomSession().catch(() => {});
     const authStatus = await fetchAuthStatus().catch(() => ({
       authenticated: false,
       role: 'none' as const,

@@ -379,7 +379,7 @@ export class RoomManager {
   authenticateMember(
     roomId: string,
     token: string,
-  ): { memberId: string; isHost: boolean } | null {
+  ): { memberId: string; isHost: boolean; displayName: string } | null {
     if (!this.room || this.room.roomId !== roomId || !token) {
       return null;
     }
@@ -391,7 +391,11 @@ export class RoomManager {
     if (!member) {
       return null;
     }
-    return { memberId: member.memberId, isHost: member.isHost };
+    return {
+      memberId: member.memberId,
+      isHost: member.isHost,
+      displayName: member.displayName,
+    };
   }
 
   getRoomState(roomId: string): RoomState {

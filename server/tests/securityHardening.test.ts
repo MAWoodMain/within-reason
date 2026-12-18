@@ -313,6 +313,34 @@ describe('Public-facing security hardening', () => {
     expect(dlMember.status).toBe(200);
     expect(Buffer.from(await dlMember.arrayBuffer()).equals(winBytes)).toBe(true);
 
+    // /api/auth/status restores member roomSession from HttpOnly bar_resume_room cookie
+    const statusMember = await fetch(`${baseUrl}/api/auth/status`, {
+      headers: { cookie: memberCookie },
+    });
+    const statusMemberJson = (await statusMember.json()) as {
+      authenticated: boolean;
+      role: string;
+      downloadsUnlocked: boolean;
+      roomSession?: { roomId: string; displayName: string; isHost: boolean; token: string };
+    };
+    expect(statusMemberJson.authenticated).toBe(true);
+    expect(statusMemberJson.role).toBe('member');
+    expect(statusMemberJson.roomSession?.roomId).toBe(created.roomId);
+    expect(statusMemberJson.roomSession?.displayName).toBe('Alice');
+    expect(statusMemberJson.roomSession?.isHost).toBe(false);
+    expect(statusMemberJson.roomSession?.token).toBeTruthy();
+
+    // POST /api/auth/leave-room clears ONLY bar_resume_room (preserving host cookie)
+    const leaveRoomRes = await fetch(`${baseUrl}/api/auth/leave-room`, {
+      method: 'POST',
+      headers: { cookie: `${hostCookie}; ${memberCookie}` },
+    });
+    expect(leaveRoomRes.status).toBe(200);
+    const leaveSetCookie = leaveRoomRes.headers.get('set-cookie') ?? '';
+    expect(leaveSetCookie).toContain('bar_resume_room=');
+    expect(leaveSetCookie).toContain('Max-Age=0');
+    expect(leaveSetCookie).not.toContain('bar_resume_host=');
+
     // Logout clears cookies
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
       method: 'POST',

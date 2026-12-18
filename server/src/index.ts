@@ -543,13 +543,49 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   app.get('/api/auth/status', (req: Request, res: Response) => {
     const isHost = sessionSigner.hasValidHostCookie(req);
-    const isMember = !isHost && hasValidMemberSessionCookie(req);
+    const roomCookie = sessionSigner.getRoomCookie(req);
+    let roomSession:
+      | {
+          roomId: string;
+          memberId: string;
+          token: string;
+          isHost: boolean;
+          displayName: string;
+        }
+      | undefined;
+
+    if (roomCookie) {
+      const auth = roomManager.authenticateMember(
+        roomCookie.roomId,
+        roomCookie.token,
+      );
+      if (auth) {
+        roomSession = {
+          roomId: roomCookie.roomId,
+          memberId: auth.memberId,
+          token: roomCookie.token,
+          isHost: auth.isHost,
+          displayName: auth.displayName,
+        };
+      } else {
+        sessionSigner.clearRoomCookie(req, res);
+      }
+    }
+
+    const isMember = Boolean(roomSession);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       authenticated: isHost || isMember,
       role: isHost ? 'host' : isMember ? 'member' : 'none',
       downloadsUnlocked: isHost || isMember,
+      ...(roomSession ? { roomSession } : {}),
     });
+  });
+
+  app.post('/api/auth/leave-room', (req: Request, res: Response) => {
+    sessionSigner.clearRoomCookie(req, res);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
   });
 
   app.post(
