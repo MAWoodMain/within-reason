@@ -122,6 +122,9 @@ COPY web/index.html ./web/index.html
 COPY web/public ./web/public
 COPY web/src ./web/src
 
+ARG GIT_SHA=master
+ENV VITE_GIT_SHA=${GIT_SHA}
+
 RUN npm run build \
     && npm prune --omit=dev
 

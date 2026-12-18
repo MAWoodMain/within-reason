@@ -5,8 +5,27 @@ export const LAUNCHER_WINDOWS_DOWNLOAD_PATH =
 export const LAUNCHER_LINUX_DOWNLOAD_PATH =
   '/downloads/bar-resume-launcher-linux-amd64';
 
+declare const __BAR_RESUME_GIT_SHA__: string | undefined;
+
+const LAUNCHER_REPO_URL = 'https://github.com/MAWoodMain/bar-resume';
 const LINUX_INSTALL_CMD =
   'chmod +x bar-resume-launcher-linux-amd64 && ./bar-resume-launcher-linux-amd64';
+
+function getLauncherSourceLink(): { href: string; label: string } {
+  const raw =
+    typeof __BAR_RESUME_GIT_SHA__ === 'string' &&
+    __BAR_RESUME_GIT_SHA__.trim().length > 0
+      ? __BAR_RESUME_GIT_SHA__.trim()
+      : 'master';
+  const safeRef = /^[0-9a-fA-F]{7,40}$/.test(raw) || raw === 'master' ? raw : 'master';
+  const shortRef = /^[0-9a-fA-F]{8,40}$/.test(safeRef)
+    ? safeRef.slice(0, 7)
+    : safeRef;
+  return {
+    href: `${LAUNCHER_REPO_URL}/tree/${encodeURIComponent(safeRef)}/launcher`,
+    label: `MAWoodMain/bar-resume/launcher @ ${shortRef}`,
+  };
+}
 
 export interface LauncherDownloadBoxOptions {
   variant?: 'panel' | 'details';
@@ -109,6 +128,23 @@ function buildLauncherDownloadBody(className: string): HTMLDivElement {
         makeCopyButton(LINUX_INSTALL_CMD, 'Copy Linux setup command'),
       ),
     ),
+    (() => {
+      const src = getLauncherSourceLink();
+      return el(
+        'div',
+        { className: 'launcher-source-row' },
+        el('span', { className: 'launcher-source-label', text: 'Source code:' }),
+        el('a', {
+          className: 'launcher-source-link',
+          text: src.label,
+          attrs: {
+            href: src.href,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          },
+        }),
+      );
+    })(),
   );
 
   return body;
