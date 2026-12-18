@@ -1,0 +1,507 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import dgram from 'node:dgram';
+import fs from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+
+import type { MatchStatus, ServerWsMessage } from '@bar-resume/shared';
+
+import { parseSdfzBuffer } from '../src/analyzer/sdfzParser.js';
+import { createServerApp } from '../src/index.js';
+import {
+  MatchRunner,
+  type MatchStateEvent,
+} from '../src/orchestrator/matchRunner.js';
+import { RoomManager } from '../src/rooms/roomManager.js';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
+const BAR_DATA_DIR = path.join(os.homedir(), '.var/app/info.beyondallreason.bar/data');
+const SOURCE_FIXTURE = path.join(
+  BAR_DATA_DIR,
+  'demos',
+  '2026-12-17_21-32-57-555_Kings Assault v1.3_2026.09.03.sdfz',
+);
+const SANDBOX_FIXTURE = path.join(
+  REPO_ROOT,
+  '.test-sandbox',
+  'fixtures',
+  'kings_assault_2026.09.03.sdfz',
+);
+
+function loadSandboxFixture(): Buffer {
+  if (!fs.existsSync(SANDBOX_FIXTURE)) {
+    fs.mkdirSync(path.dirname(SANDBOX_FIXTURE), { recursive: true });
+    fs.copyFileSync(SOURCE_FIXTURE, SANDBOX_FIXTURE);
+  }
+  return fs.readFileSync(SANDBOX_FIXTURE);
+}
+
+async function pickFreeUdpPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const sock = dgram.createSocket('udp4');
+    sock.once('error', reject);
+    sock.bind(0, '127.0.0.1', () => {
+      const addr = sock.address();
+      const port = typeof addr === 'string' ? 0 : addr.port;
+      sock.close(() => resolve(port));
+    });
+  });
+}
+
+function snapshotBarMtimes(): Record<string, number> {
+  const targets = [
+    BAR_DATA_DIR,
+    path.join(BAR_DATA_DIR, 'demos'),
+    path.join(BAR_DATA_DIR, 'maps'),
+    path.join(BAR_DATA_DIR, 'packages'),
+    path.join(BAR_DATA_DIR, 'pool'),
+    path.join(BAR_DATA_DIR, 'rapid'),
+    path.join(BAR_DATA_DIR, 'engine', 'recoil_2026.09.03'),
+    path.join(BAR_DATA_DIR, 'springsettings.cfg'),
+    path.join(BAR_DATA_DIR, 'infolog.txt'),
+    SOURCE_FIXTURE,
+  ];
+  const snap: Record<string, number> = {};
+  for (const p of targets) {
+    if (fs.existsSync(p)) {
+      snap[p] = fs.statSync(p).mtimeMs;
+    }
+  }
+  return snap;
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ESRCH') {
+      return false;
+    }
+    return true;
+  }
+}
+
+function createIsolatedHumanClientDir(
+  dir: string,
+  engineVersion: string,
+  hostPort: number,
+  playerName: string,
+  password: string,
+): { scriptPath: string; headlessBin: string } {
+  fs.mkdirSync(dir, { recursive: true });
+  const engineDir = path.join(BAR_DATA_DIR, 'engine', `recoil_${engineVersion}`);
+
+  for (const sub of ['maps', 'packages', 'pool', 'rapid']) {
+    const src = path.join(BAR_DATA_DIR, sub);
+    if (fs.existsSync(src)) {
+      fs.symlinkSync(src, path.join(dir, sub), 'dir');
+    }
+  }
+
+  for (const asset of [
+    'AI',
+    'base',
+    'fonts',
+    'luaui.lua',
+    'cmdcolors.txt',
+    'ctrlpanel.txt',
+  ]) {
+    const src = path.join(engineDir, asset);
+    if (fs.existsSync(src)) {
+      const stat = fs.statSync(src);
+      fs.symlinkSync(
+        src,
+        path.join(dir, asset),
+        stat.isDirectory() ? 'dir' : 'file',
+      );
+    }
+  }
+
+  fs.writeFileSync(
+    path.join(dir, 'springsettings.cfg'),
+    [
+      'LogFlush = 1',
+      'LuaUI = 1',
+      'ShowClock = 0',
+      'RecordDemo = 0',
+      'HangTimeout = 60',
+      'InitialNetworkTimeout = 60',
+      'NetworkTimeout = 60',
+      'ReconnectTimeout = 60',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
+  const scriptPath = path.join(dir, 'connect.txt');
+  fs.writeFileSync(
+    scriptPath,
+    [
+      '[GAME]',
+      '{',
+      '    HostIP=127.0.0.1;',
+      `    HostPort=${hostPort};`,
+      '    IsHost=0;',
+      `    MyPlayerName=${playerName};`,
+      `    MyPasswd=${password};`,
+      '}',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+
+  return {
+    scriptPath,
+    headlessBin: path.join(engineDir, 'spring-headless'),
+  };
+}
+
+async function killProcessCleanly(proc: ChildProcess | null): Promise<void> {
+  if (!proc || proc.pid === undefined || proc.exitCode !== null) {
+    return;
+  }
+  const pid = proc.pid;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // already dead
+      }
+      resolve();
+    }, 3000);
+
+    proc.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+
+    try {
+      proc.kill('SIGTERM');
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
+}
+
+describe('MatchRunner & server orchestrator wiring', () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      const fn = cleanups.pop()!;
+      await fn();
+    }
+  });
+
+  it(
+    'orchestrates patched spring-dedicated + sharded 2-worker AI pool (4+1 AIs) through LIVE and cleans up all PIDs & temp dirs on stop()',
+    async () => {
+      const barMtimesBefore = snapshotBarMtimes();
+      const demoBuffer = loadSandboxFixture();
+      const parsed = await parseSdfzBuffer(demoBuffer);
+      const targetFrame = 1800;
+      const hostPort = await pickFreeUdpPort();
+
+      const roomManager = new RoomManager();
+      const { roomId, hostToken } = roomManager.createRoom({
+        parsedReplay: parsed,
+        demoBuffer,
+        passcode: 'runner-test',
+        targetFrame,
+        hostName: 'TestHumanAlice',
+        hostPort,
+        maxAIsPerWorker: 4,
+      });
+
+      const hostAuth = roomManager.authenticateMember(roomId, hostToken)!;
+      // Human claims playerNum 0 (allyTeam 1, team 0)
+      roomManager.claimSlot(roomId, hostAuth.memberId, 0);
+      // Set 5 AI slots on the SAME allyTeam 1 (playerNums 1..5 -> teams 1..5)
+      // At maxAIsPerWorker=4, RoomManager shards these into 2 workers (4 + 1 AIs).
+      for (const p of [1, 2, 3, 4, 5]) {
+        roomManager.setSlotMode(roomId, hostAuth.memberId, p, 'ai', 'BARb', 'stable');
+      }
+
+      const resumeConfig = roomManager.buildResumeConfig(roomId);
+      const aiWorkerAssignments = roomManager.getAIWorkerAssignments(
+        roomId,
+        resumeConfig,
+      );
+
+      expect(resumeConfig.aiWorkers).toHaveLength(2);
+      expect(resumeConfig.aiWorkers![0].assignedTeams).toEqual([1, 2, 3, 4]);
+      expect(resumeConfig.aiWorkers![1].assignedTeams).toEqual([5]);
+
+      const humanSlot = resumeConfig.slots.find((s) => s.playerNum === 0)!;
+      expect(humanSlot.role).toBe('human');
+      expect(humanSlot.password).toBeTruthy();
+
+      const tempBaseDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'bar-resume-match-test-'),
+      );
+      cleanups.push(async () => {
+        fs.rmSync(tempBaseDir, { recursive: true, force: true });
+      });
+
+      const runner = new MatchRunner({
+        barDataDir: BAR_DATA_DIR,
+        tempBaseDir,
+        startupTimeoutMs: 25_000,
+      });
+      cleanups.push(() => runner.stop());
+
+      const events: MatchStateEvent[] = [];
+      const statuses: MatchStatus[] = [];
+      runner.on('state', (ev: MatchStateEvent) => {
+        events.push(ev);
+        if (statuses[statuses.length - 1] !== ev.status) {
+          statuses.push(ev.status);
+        }
+      });
+
+      let humanProc: ChildProcess | null = null;
+      cleanups.push(() => killProcessCleanly(humanProc));
+
+      await runner.start({
+        roomId,
+        engineVersion: parsed.summary.engineVersion,
+        targetFrame,
+        demoBuffer,
+        resumeConfig,
+        aiWorkerAssignments,
+      });
+
+      expect(runner.getWorkerCount()).toBe(2);
+      const workDir = runner.getWorkDir();
+      expect(workDir).toBeTruthy();
+      expect(fs.existsSync(workDir!)).toBe(true);
+      expect(fs.existsSync(path.join(workDir!, 'resume.json'))).toBe(true);
+
+      // Verify CRITICAL Phase 1 contract: LuaUI/Config/bar_resume_worker.json & widget exist for both workers
+      for (const workerIdx of [0, 1]) {
+        const wDir = path.join(workDir!, `worker-${workerIdx}`);
+        const wCfgPath = path.join(wDir, 'LuaUI', 'Config', 'bar_resume_worker.json');
+        const wLuaPath = path.join(wDir, 'LuaUI', 'Widgets', 'bar_resume_ai_worker.lua');
+        expect(fs.existsSync(wCfgPath)).toBe(true);
+        expect(fs.existsSync(wLuaPath)).toBe(true);
+
+        const parsedWorkerCfg = JSON.parse(fs.readFileSync(wCfgPath, 'utf8')) as {
+          targetFrame: number;
+          assignments: Array<{ teamId: number; aiShortName: string }>;
+        };
+        expect(parsedWorkerCfg.targetFrame).toBe(targetFrame);
+        expect(parsedWorkerCfg.assignments.length).toBe(
+          workerIdx === 0 ? 4 : 1,
+        );
+      }
+
+      const childPids = runner.getChildPids();
+      // 1 spring-dedicated + 2 spring-headless AI workers
+      expect(childPids).toHaveLength(3);
+      for (const pid of childPids) {
+        expect(isPidAlive(pid)).toBe(true);
+      }
+
+      // Launch test headless human client in its own isolated temp directory
+      const humanDir = path.join(tempBaseDir, 'human-client');
+      const { scriptPath, headlessBin } = createIsolatedHumanClientDir(
+        humanDir,
+        parsed.summary.engineVersion,
+        hostPort,
+        humanSlot.newName!,
+        humanSlot.password!,
+      );
+      humanProc = spawn(
+        headlessBin,
+        ['--isolation-dir', humanDir, '--nocolor', scriptPath],
+        { cwd: humanDir, stdio: ['ignore', 'ignore', 'ignore'] },
+      );
+
+      // Wait for LIVE (or fail fast on ERROR)
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          reject(
+            new Error(
+              `Timed out waiting for MatchRunner LIVE. Observed statuses: ${JSON.stringify(statuses)} events: ${JSON.stringify(events)}`,
+            ),
+          );
+        }, 140_000);
+
+        const check = (ev: MatchStateEvent) => {
+          if (ev.status === 'LIVE') {
+            clearTimeout(timeout);
+            runner.off('state', check);
+            resolve();
+          } else if (ev.status === 'ERROR') {
+            clearTimeout(timeout);
+            runner.off('state', check);
+            reject(
+              new Error(`MatchRunner entered ERROR: ${ev.matchError ?? ev.detail}`),
+            );
+          }
+        };
+
+        if (statuses.includes('LIVE')) {
+          clearTimeout(timeout);
+          resolve();
+          return;
+        }
+        runner.on('state', check);
+      });
+
+      expect(statuses).toEqual([
+        'WAITING_FOR_CLIENTS',
+        'REPLAYING_DEMO',
+        'SYNC_BARRIER',
+        'LIVE',
+      ]);
+
+      // Let live mode run briefly to ensure AIs attach with zero desyncs
+      await new Promise((r) => setTimeout(r, 3000));
+      expect(events.some((e) => e.status === 'ERROR')).toBe(false);
+      const dedicatedLogs = runner.getRecentLogs().join('\n');
+      expect(dedicatedLogs).not.toContain('[BarResume] DESYNC');
+      expect(dedicatedLogs).toContain('[BarResume] AI_ATTACHED');
+
+      await killProcessCleanly(humanProc);
+      humanProc = null;
+
+      await runner.stop();
+      expect(runner.getStatus()).toBe('STOPPED');
+      expect(statuses).toContain('STOPPED');
+
+      // Assert zero surviving child processes
+      for (const pid of childPids) {
+        expect(isPidAlive(pid)).toBe(false);
+      }
+
+      // Assert temporary per-match directory was removed
+      expect(fs.existsSync(workDir!)).toBe(false);
+
+      // Assert host BAR data dir mtimes remain completely untouched
+      expect(snapshotBarMtimes()).toEqual(barMtimesBefore);
+    },
+    180_000,
+  );
+
+  it(
+    'wires MatchRunner as default matchController in server/src/index.ts and broadcasts match_status over WebSocket',
+    async () => {
+      const demoBuffer = loadSandboxFixture();
+      const hostPort = await pickFreeUdpPort();
+      const tempBaseDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'bar-resume-server-runner-'),
+      );
+      cleanups.push(async () => {
+        fs.rmSync(tempBaseDir, { recursive: true, force: true });
+      });
+
+      const app = createServerApp({
+        hostSecret: 'server-runner-secret',
+        hostPort,
+        matchRunnerOptions: {
+          barDataDir: BAR_DATA_DIR,
+          tempBaseDir,
+          startupTimeoutMs: 20_000,
+        },
+      });
+      cleanups.push(() => app.close());
+
+      await new Promise<void>((resolve) => {
+        app.server.listen(0, '127.0.0.1', () => resolve());
+      });
+      const addr = app.server.address() as AddressInfo;
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+      const wsBaseUrl = `ws://127.0.0.1:${addr.port}`;
+
+      const form = new FormData();
+      form.append(
+        'replay',
+        new Blob([new Uint8Array(demoBuffer)], { type: 'application/gzip' }),
+        'match.sdfz',
+      );
+      form.append('passcode', 'pass');
+      form.append('targetFrame', '1800');
+
+      const createRes = await fetch(`${baseUrl}/api/rooms`, {
+        method: 'POST',
+        headers: { 'x-host-secret': 'server-runner-secret' },
+        body: form,
+      });
+      expect(createRes.status).toBe(201);
+      const { roomId, hostToken } = (await createRes.json()) as {
+        roomId: string;
+        hostToken: string;
+      };
+
+      const ws = new WebSocket(`${wsBaseUrl}/ws?room=${roomId}&token=${hostToken}`);
+      cleanups.push(async () => ws.close());
+
+      const messages: ServerWsMessage[] = [];
+      await new Promise<void>((resolve, reject) => {
+        ws.on('message', (data) => {
+          messages.push(JSON.parse(data.toString('utf8')) as ServerWsMessage);
+        });
+        ws.once('open', () => resolve());
+        ws.once('error', reject);
+      });
+
+      const waitForMsg = (pred: (m: ServerWsMessage) => boolean, timeoutMs = 20_000) =>
+        new Promise<ServerWsMessage>((resolve, reject) => {
+          const existing = messages.find(pred);
+          if (existing) {
+            resolve(existing);
+            return;
+          }
+          const timer = setTimeout(
+            () => reject(new Error('Timed out waiting for WS message')),
+            timeoutMs,
+          );
+          const onMsg = (data: WebSocket.RawData) => {
+            const parsed = JSON.parse(data.toString('utf8')) as ServerWsMessage;
+            if (pred(parsed)) {
+              clearTimeout(timer);
+              ws.off('message', onMsg);
+              resolve(parsed);
+            }
+          };
+          ws.on('message', onMsg);
+        });
+
+      await waitForMsg((m) => m.type === 'room_state');
+      ws.send(JSON.stringify({ type: 'claim_slot', playerNum: 0 }));
+      await waitForMsg(
+        (m) =>
+          m.type === 'room_state' &&
+          m.state.slots.some((s) => s.playerNum === 0 && s.claimedByMemberId !== null),
+      );
+
+      ws.send(JSON.stringify({ type: 'start_match' }));
+      const waitingMsg = await waitForMsg(
+        (m) =>
+          m.type === 'match_status' &&
+          m.status === 'WAITING_FOR_CLIENTS' &&
+          typeof m.detail === 'string' &&
+          m.detail.includes('expected='),
+      );
+      expect(waitingMsg.type).toBe('match_status');
+
+      ws.send(JSON.stringify({ type: 'stop_match' }));
+      const stoppedMsg = await waitForMsg(
+        (m) => m.type === 'match_status' && m.status === 'STOPPED',
+      );
+      expect(stoppedMsg.type).toBe('match_status');
+
+      // Temp per-match dir inside tempBaseDir should be cleaned up
+      expect(fs.readdirSync(tempBaseDir)).toEqual([]);
+    },
+    45_000,
+  );
+});

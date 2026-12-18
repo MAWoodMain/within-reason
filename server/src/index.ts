@@ -25,6 +25,10 @@ import {
   parseSdfzBuffer,
 } from './analyzer/sdfzParser.js';
 import {
+  createMatchRunnerController,
+  type MatchRunnerOptions,
+} from './orchestrator/matchRunner.js';
+import {
   type AIWorkerTeamAssignment,
   DEFAULT_HOST_PORT,
   DEFAULT_MAX_AIS_PER_WORKER,
@@ -70,6 +74,7 @@ export interface ServerAppOptions {
   maxAIsPerWorker?: number;
   urlGuardOptions?: UrlGuardOptions;
   matchController?: MatchController;
+  matchRunnerOptions?: MatchRunnerOptions;
   staticDir?: string;
 }
 
@@ -129,6 +134,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     options.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES;
   const hostPort = options.hostPort ?? DEFAULT_HOST_PORT;
   const maxAIsPerWorker = options.maxAIsPerWorker ?? DEFAULT_MAX_AIS_PER_WORKER;
+  const matchController =
+    options.matchController ??
+    createMatchRunnerController(options.matchRunnerOptions);
 
   const app = express();
   const server = http.createServer(app);
@@ -689,55 +697,55 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 targetFrame: currentState.targetFrame,
               });
 
-              if (options.matchController) {
-                const aiWorkerAssignments = roomManager.getAIWorkerAssignments(
+              const aiWorkerAssignments = roomManager.getAIWorkerAssignments(
+                roomId,
+                resumeConfig,
+              );
+              const demoBuffer = roomManager.getDemoBuffer(roomId);
+              const emitStatus: MatchControllerContext['emitStatus'] = (
+                status,
+                detail,
+                currentFrame,
+                targetFrame,
+                matchError,
+              ) => {
+                const updated = roomManager.updateMatchStatus(
                   roomId,
-                  resumeConfig,
+                  status,
+                  detail,
+                  currentFrame,
+                  matchError,
                 );
-                const demoBuffer = roomManager.getDemoBuffer(roomId);
-                const emitStatus: MatchControllerContext['emitStatus'] = (
+                if (!updated) {
+                  return;
+                }
+                broadcastToRoom(roomId, {
+                  type: 'room_state',
+                  state: updated,
+                });
+                broadcastToRoom(roomId, {
+                  type: 'match_status',
                   status,
                   detail,
                   currentFrame,
                   targetFrame,
-                  matchError,
-                ) => {
-                  const updated = roomManager.updateMatchStatus(
-                    roomId,
-                    status,
-                    detail,
-                    currentFrame,
-                    matchError,
-                  );
-                  if (!updated) {
-                    return;
-                  }
-                  broadcastToRoom(roomId, {
-                    type: 'room_state',
-                    state: updated,
-                  });
-                  broadcastToRoom(roomId, {
-                    type: 'match_status',
-                    status,
-                    detail,
-                    currentFrame,
-                    targetFrame,
-                  });
-                };
+                });
+              };
 
-                try {
-                  await options.matchController.startMatch({
-                    roomId,
-                    targetFrame: currentState.targetFrame,
-                    demoBuffer,
-                    resumeConfig,
-                    aiWorkerAssignments,
-                    roomState: waitingState ?? currentState,
-                    emitStatus,
-                  });
-                } catch (err) {
-                  const errMsg =
-                    err instanceof Error ? err.message : String(err);
+              try {
+                await matchController.startMatch({
+                  roomId,
+                  targetFrame: currentState.targetFrame,
+                  demoBuffer,
+                  resumeConfig,
+                  aiWorkerAssignments,
+                  roomState: waitingState ?? currentState,
+                  emitStatus,
+                });
+              } catch (err) {
+                const errMsg =
+                  err instanceof Error ? err.message : String(err);
+                if (roomManager.getRoomState(roomId).matchStatus !== 'ERROR') {
                   emitStatus(
                     'ERROR',
                     errMsg,
@@ -745,12 +753,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     currentState.targetFrame,
                     errMsg,
                   );
-                  broadcastToRoom(roomId, {
-                    type: 'error',
-                    code: 'MATCH_START_FAILED',
-                    message: errMsg,
-                  });
                 }
+                broadcastToRoom(roomId, {
+                  type: 'error',
+                  code: 'MATCH_START_FAILED',
+                  message: errMsg,
+                });
               }
               break;
             }
@@ -763,25 +771,25 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   403,
                 );
               }
-              if (options.matchController) {
-                await options.matchController.stopMatch(roomId);
-              }
-              const stoppedState = roomManager.updateMatchStatus(
-                roomId,
-                'STOPPED',
-                'Match stopped by host',
-              );
-              if (stoppedState) {
+              await matchController.stopMatch(roomId);
+              if (roomManager.getRoomState(roomId).matchStatus !== 'STOPPED') {
+                const stoppedState = roomManager.updateMatchStatus(
+                  roomId,
+                  'STOPPED',
+                  'Match stopped by host',
+                );
+                if (stoppedState) {
+                  broadcastToRoom(roomId, {
+                    type: 'room_state',
+                    state: stoppedState,
+                  });
+                }
                 broadcastToRoom(roomId, {
-                  type: 'room_state',
-                  state: stoppedState,
+                  type: 'match_status',
+                  status: 'STOPPED',
+                  detail: 'Match stopped by host',
                 });
               }
-              broadcastToRoom(roomId, {
-                type: 'match_status',
-                status: 'STOPPED',
-                detail: 'Match stopped by host',
-              });
               break;
             }
 
@@ -836,11 +844,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   const close = async (): Promise<void> => {
     const activeRoomId = roomManager.getActiveRoomId();
-    if (activeRoomId && options.matchController) {
-      const state = roomManager.getRoomState(activeRoomId);
-      if (isMatchStatusActive(state.matchStatus)) {
-        await options.matchController.stopMatch(activeRoomId).catch(() => {});
-      }
+    if (activeRoomId) {
+      await matchController.stopMatch(activeRoomId).catch(() => {});
     }
 
     for (const client of clients) {
@@ -893,7 +898,12 @@ if (isMainEntrypoint()) {
     );
   });
 
+  let shuttingDown = false;
   const shutdown = async () => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     await serverApp.close();
     process.exit(0);
   };
