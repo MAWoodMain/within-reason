@@ -379,6 +379,9 @@ class LobbyApp {
       onClaimSlot: (playerNum) => {
         this.socket?.send({ type: 'claim_slot', playerNum });
       },
+      onJoinSpectator: () => {
+        this.socket?.send({ type: 'claim_spectator' });
+      },
       onUnclaimSlot: (playerNum) => {
         this.socket?.send({ type: 'unclaim_slot', playerNum });
       },

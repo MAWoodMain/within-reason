@@ -478,12 +478,19 @@ export class RoomManager {
 
     const snapshot = analyzeAtFrame(room.parsedReplay, targetFrame);
     const oldByPlayerNum = new Map<number, SlotAssignment>();
+    const preservedDynamicSpectators: SlotAssignment[] = [];
     for (const s of room.slots) {
       oldByPlayerNum.set(s.playerNum, s);
+      if (s.isDynamicSpectator && s.claimedByMemberId !== null) {
+        preservedDynamicSpectators.push(s);
+      }
     }
 
     const newPlayerNums = new Set(snapshot.players.map((p) => p.playerNum));
-    // Clear claims for any dynamic players that don't exist at the new frame
+    for (const dynSpec of preservedDynamicSpectators) {
+      newPlayerNums.add(dynSpec.playerNum);
+    }
+    // Clear claims for any dynamic replay players that don't exist at the new frame
     for (const m of room.members.values()) {
       if (m.claimedPlayerNum !== null && !newPlayerNums.has(m.claimedPlayerNum)) {
         m.claimedPlayerNum = null;
@@ -497,7 +504,7 @@ export class RoomManager {
     }
 
     room.targetFrame = snapshot.targetFrame;
-    room.slots = snapshot.players.map((p): SlotAssignment => {
+    const mappedSlots: SlotAssignment[] = snapshot.players.map((p): SlotAssignment => {
       const old = oldByPlayerNum.get(p.playerNum);
       let nextSlot: SlotAssignment;
 
@@ -592,6 +599,8 @@ export class RoomManager {
       return nextSlot;
     });
 
+    room.slots = [...mappedSlots, ...preservedDynamicSpectators];
+
     return this.toRoomState(room);
   }
 
@@ -627,15 +636,20 @@ export class RoomManager {
 
     // Release any previous slot claimed by this member atomically after checking target availability
     if (member.claimedPlayerNum !== null) {
-      const prevSlot = room.slots.find(
+      const prevIdx = room.slots.findIndex(
         (s) => s.playerNum === member.claimedPlayerNum,
       );
-      if (prevSlot) {
-        prevSlot.claimedByMemberId = null;
-        prevSlot.claimedByName = null;
-        prevSlot.mode =
-          prevSlot.originalStatus === 'spectator' ? 'spectator' : 'unclaimed';
+      if (prevIdx !== -1) {
+        const prevSlot = room.slots[prevIdx];
         room.slotPasswords.delete(prevSlot.playerNum);
+        if (prevSlot.isDynamicSpectator) {
+          room.slots.splice(prevIdx, 1);
+        } else {
+          prevSlot.claimedByMemberId = null;
+          prevSlot.claimedByName = null;
+          prevSlot.mode =
+            prevSlot.originalStatus === 'spectator' ? 'spectator' : 'unclaimed';
+        }
       }
       member.claimedPlayerNum = null;
       member.ready = false;
@@ -655,6 +669,86 @@ export class RoomManager {
         crypto.randomBytes(16).toString('hex'),
       );
     }
+
+    return this.toRoomState(room);
+  }
+
+  claimSpectator(roomId: string, memberId: string): RoomState {
+    const room = this.requireRoom(roomId);
+    const member = this.requireMember(room, memberId);
+    this.requireMutableLobby(room);
+
+    // Already holding a spectator slot -> idempotent no-op
+    if (member.claimedPlayerNum !== null) {
+      const currentSlot = room.slots.find(
+        (s) => s.playerNum === member.claimedPlayerNum,
+      );
+      if (currentSlot && currentSlot.mode === 'spectator') {
+        return this.toRoomState(room);
+      }
+    }
+
+    // Prefer an unclaimed original replay spectator slot when one exists
+    const freeOrigSpec = room.slots.find(
+      (s) => s.originalStatus === 'spectator' && s.claimedByMemberId === null,
+    );
+    if (freeOrigSpec) {
+      return this.claimSlot(roomId, memberId, freeOrigSpec.playerNum);
+    }
+
+    // Otherwise allocate a brand-new dynamic spectator slot strictly above maxPlayerNumSeen
+    const nextSpecPlayerNum =
+      Math.max(
+        room.parsedReplay.summary.maxPlayerNumSeen,
+        ...room.slots.map((s) => s.playerNum),
+      ) + 1;
+    if (nextSpecPlayerNum > MAX_VALID_PLAYER_NUM) {
+      throw new RoomError(
+        'TOO_MANY_SPECTATORS',
+        `Allocated spectator playerNum ${nextSpecPlayerNum} exceeds engine max ${MAX_VALID_PLAYER_NUM}`,
+        400,
+      );
+    }
+
+    // Release any previously claimed player slot cleanly
+    if (member.claimedPlayerNum !== null) {
+      const prevIdx = room.slots.findIndex(
+        (s) => s.playerNum === member.claimedPlayerNum,
+      );
+      if (prevIdx !== -1) {
+        const prevSlot = room.slots[prevIdx];
+        room.slotPasswords.delete(prevSlot.playerNum);
+        if (prevSlot.isDynamicSpectator) {
+          room.slots.splice(prevIdx, 1);
+        } else {
+          prevSlot.claimedByMemberId = null;
+          prevSlot.claimedByName = null;
+          prevSlot.mode =
+            prevSlot.originalStatus === 'spectator' ? 'spectator' : 'unclaimed';
+        }
+      }
+      member.claimedPlayerNum = null;
+      member.ready = false;
+    }
+
+    const dynSlot: SlotAssignment = {
+      playerNum: nextSpecPlayerNum,
+      originalName: 'Extra Spectator',
+      teamId: 0,
+      allyTeamId: null,
+      originalStatus: 'spectator',
+      lastCommandFrame: null,
+      mode: 'spectator',
+      claimedByMemberId: member.memberId,
+      claimedByName: member.displayName,
+      isDynamicSpectator: true,
+    };
+    room.slots.push(dynSlot);
+    member.claimedPlayerNum = nextSpecPlayerNum;
+    room.slotPasswords.set(
+      nextSpecPlayerNum,
+      crypto.randomBytes(16).toString('hex'),
+    );
 
     return this.toRoomState(room);
   }
@@ -700,10 +794,17 @@ export class RoomManager {
       claimant.ready = false;
     }
 
-    slot.claimedByMemberId = null;
-    slot.claimedByName = null;
-    slot.mode = slot.originalStatus === 'spectator' ? 'spectator' : 'unclaimed';
     room.slotPasswords.delete(slot.playerNum);
+    if (slot.isDynamicSpectator) {
+      const idx = room.slots.indexOf(slot);
+      if (idx !== -1) {
+        room.slots.splice(idx, 1);
+      }
+    } else {
+      slot.claimedByMemberId = null;
+      slot.claimedByName = null;
+      slot.mode = slot.originalStatus === 'spectator' ? 'spectator' : 'unclaimed';
+    }
 
     return this.toRoomState(room);
   }

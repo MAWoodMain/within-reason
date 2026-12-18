@@ -1876,4 +1876,139 @@ describe('RoomManager & HTTP/WS API', () => {
     friendWs.ws.send(JSON.stringify({ type: 'claim_slot', playerNum: 0 }));
     await reclaimedPromise;
   });
+
+  it('claim_spectator allocates dynamic spectator slots, preserves them across timestamp scrubs, and prunes them on unclaim', async () => {
+    const sdfz = buildMultiPlayerSdfz({ playersPerAllyTeam: 1 });
+    const { app, baseUrl, wsBaseUrl } = await startTestApp({
+      demoForUrl: sdfz,
+    });
+    cleanups.push(() => app.close());
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': 'super-host-secret',
+      },
+      body: JSON.stringify({
+        replayUrl: 'https://api.bar-rts.com/replays/game.sdfz',
+        passcode: 'spec-pass',
+        hostName: 'HostOne',
+        targetFrame: 120,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+      memberId: string;
+      state: RoomState;
+    };
+
+    const joinSpec1 = await fetch(`${baseUrl}/api/rooms/${created.roomId}/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ passcode: 'spec-pass', displayName: 'Watcher1' }),
+    });
+    expect(joinSpec1.status).toBe(200);
+    const w1 = (await joinSpec1.json()) as { memberId: string; joinToken: string };
+
+    const joinSpec2 = await fetch(`${baseUrl}/api/rooms/${created.roomId}/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ passcode: 'spec-pass', displayName: 'Watcher2' }),
+    });
+    expect(joinSpec2.status).toBe(200);
+    const w2 = (await joinSpec2.json()) as { memberId: string; joinToken: string };
+
+    const hostWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${created.hostToken}`,
+    );
+    const w1Ws = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${w1.joinToken}`,
+    );
+    const w2Ws = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${w2.joinToken}`,
+    );
+    cleanups.push(async () => {
+      hostWs.ws.close();
+      w1Ws.ws.close();
+      w2Ws.ws.close();
+    });
+    await hostWs.waitForMessage((m) => m.type === 'room_state');
+    await w1Ws.waitForMessage((m) => m.type === 'room_state');
+    await w2Ws.waitForMessage((m) => m.type === 'room_state');
+
+    // Watcher1 takes the single original spectator slot (playerNum 2 in 1v1 fixture)
+    const w1Claimed = waitNextMessage(
+      w1Ws.ws,
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.some(
+          (s) => s.mode === 'spectator' && s.claimedByMemberId === w1.memberId,
+        ),
+    );
+    w1Ws.ws.send(JSON.stringify({ type: 'claim_spectator' }));
+    const w1State = await w1Claimed;
+    expect(w1State.type).toBe('room_state');
+
+    // Watcher2 clicks Join as Spectator when 0 original spectator slots remain -> spawns dynamic spectator!
+    const w2Claimed = waitNextMessage(
+      w2Ws.ws,
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.some(
+          (s) =>
+            s.mode === 'spectator' &&
+            s.isDynamicSpectator === true &&
+            s.claimedByMemberId === w2.memberId,
+        ),
+    );
+    w2Ws.ws.send(JSON.stringify({ type: 'claim_spectator' }));
+    const w2Msg = await w2Claimed;
+    if (w2Msg.type !== 'room_state') throw new Error('unexpected');
+    const dynSlot = w2Msg.state.slots.find(
+      (s) => s.claimedByMemberId === w2.memberId,
+    )!;
+    expect(dynSlot.isDynamicSpectator).toBe(true);
+    expect(dynSlot.playerNum).toBeGreaterThan(
+      w2Msg.state.replay.maxPlayerNumSeen,
+    );
+
+    // Dynamic spectator can fetch a valid /launch payload
+    const launchRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/launch?token=${w2.joinToken}`,
+    );
+    expect(launchRes.status).toBe(200);
+    const launchPayload = (await launchRes.json()) as LaunchPayload;
+    expect(launchPayload.myPlayerName).toBe('Watcher2');
+    expect(launchPayload.myPasswd.length).toBeGreaterThanOrEqual(16);
+
+    // Host scrubs timestamp -> dynamic spectator slot is preserved!
+    const afterScrub = waitNextMessage(
+      w2Ws.ws,
+      (m) => m.type === 'room_state' && m.state.targetFrame === 60,
+    );
+    hostWs.ws.send(JSON.stringify({ type: 'set_timestamp', targetFrame: 60 }));
+    const scrubbedMsg = await afterScrub;
+    if (scrubbedMsg.type !== 'room_state') throw new Error('unexpected');
+    expect(
+      scrubbedMsg.state.slots.some(
+        (s) =>
+          s.playerNum === dynSlot.playerNum &&
+          s.isDynamicSpectator === true &&
+          s.claimedByMemberId === w2.memberId,
+      ),
+    ).toBe(true);
+
+    // Watcher2 unclaims -> dynamic spectator slot is automatically pruned
+    const afterUnclaim = waitNextMessage(
+      w2Ws.ws,
+      (m) =>
+        m.type === 'room_state' &&
+        !m.state.slots.some((s) => s.playerNum === dynSlot.playerNum),
+    );
+    w2Ws.ws.send(JSON.stringify({ type: 'unclaim_slot' }));
+    await afterUnclaim;
+  });
 });

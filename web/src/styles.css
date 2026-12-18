@@ -1561,6 +1561,25 @@ body {
   color: var(--danger);
 }
 
+.spectators-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-end: 0.5rem;
+}
+
+.spectators-header .spectators-title {
+  margin: 0;
+}
+
+.spectators-empty {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
 .block-header {
   display: flex;
   align-items: baseline;

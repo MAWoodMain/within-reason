@@ -1383,6 +1383,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               break;
             }
 
+            case 'claim_spectator': {
+              const nextState = roomManager.claimSpectator(
+                roomId,
+                auth.memberId,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
             case 'unclaim_slot': {
               if (
                 msg.playerNum !== undefined &&

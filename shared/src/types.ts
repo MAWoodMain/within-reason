@@ -127,6 +127,7 @@ export interface SlotAssignment {
   mode: SlotMode;
   claimedByMemberId: string | null;
   claimedByName: string | null;
+  isDynamicSpectator?: boolean;
   aiShortName?: string;
   aiVersion?: string;
   aiOptions?: Record<string, string>;
@@ -232,6 +233,7 @@ export interface LaunchPayload {
 export type ClientWsMessage =
   | { type: 'set_timestamp'; targetFrame: number }
   | { type: 'claim_slot'; playerNum: number }
+  | { type: 'claim_spectator' }
   | { type: 'unclaim_slot'; playerNum?: number }
   | {
       type: 'set_slot_mode';

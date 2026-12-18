@@ -14,6 +14,7 @@ import {
 
 export interface RosterBoardProps {
   onClaimSlot: (playerNum: number) => void;
+  onJoinSpectator: () => void;
   onUnclaimSlot: (playerNum: number) => void;
   onSetSlotMode: (playerNum: number, mode: 'ai' | 'unclaimed') => void;
   onSetAllUnclaimedMode: (mode: 'ai' | 'unclaimed') => void;
@@ -165,13 +166,41 @@ export class RosterBoard {
 
     section.append(grid);
 
+    const alreadySpectating =
+      currentMemberId !== null &&
+      grouped.spectators.some((s) => s.claimedByMemberId === currentMemberId);
+
+    const specHeader = el(
+      'div',
+      { className: 'spectators-header' },
+      el('h3', {
+        className: 'spectators-title',
+        text: `Spectators (${grouped.spectators.length})`,
+      }),
+    );
+
+    if (currentMemberId !== null && !alreadySpectating) {
+      const joinSpecBtn = el('button', {
+        className: 'btn btn-secondary btn-xs',
+        text: 'Join as Spectator',
+        attrs: {
+          type: 'button',
+          ...(activeMatch
+            ? { disabled: '', title: 'Stop the match before changing slots' }
+            : {}),
+        },
+      });
+      joinSpecBtn.addEventListener('click', () => {
+        if (!activeMatch) {
+          this.props.onJoinSpectator();
+        }
+      });
+      specHeader.append(joinSpecBtn);
+    }
+
+    const specSection = el('div', { className: 'spectators-block' }, specHeader);
+
     if (grouped.spectators.length > 0) {
-      const specSection = el('div', { className: 'spectators-block' },
-        el('h3', {
-          className: 'spectators-title',
-          text: `Spectators (${grouped.spectators.length})`,
-        }),
-      );
       const specList = el('ul', { className: 'slot-list slot-list-spectators' });
       for (const slot of grouped.spectators) {
         specList.append(
@@ -188,8 +217,16 @@ export class RosterBoard {
         );
       }
       specSection.append(specList);
-      section.append(specSection);
+    } else {
+      specSection.append(
+        el('p', {
+          className: 'spectators-empty',
+          text: 'No spectators yet — anyone can click Join as Spectator to watch this match.',
+        }),
+      );
     }
+
+    section.append(specSection);
 
     this.root.append(section);
   }
