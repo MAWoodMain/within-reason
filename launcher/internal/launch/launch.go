@@ -665,7 +665,7 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 		logger.logf("INFO", "pr-downloader: %s (cacheDir=%s)", prStatus, cacheDir)
 	}
 
-	if err := ensureIsolatedSpringSettings(install.DataDir, isolatedDir); err != nil {
+	if err := seedIsolatedUserSettings(install, isolatedDir); err != nil {
 		logger.logf("ERROR", "launch failed: %v", err)
 		return err
 	}
@@ -769,29 +769,170 @@ func applySpringSettingsOverrides(raw string) string {
 	return strings.Join(out, "\n") + "\n"
 }
 
+const maxSeedConfigFileBytes = 4 * 1024 * 1024 // 4 MiB cap (skips large perf caches like pip_history.bin)
+
+var isolatedRootSettingsFiles = []string{
+	"uikeys.txt",
+	"optionsPresets.json",
+	"chobby_config.json",
+	"favourite_maps.txt",
+}
+
+var isolatedConfigSubdirs = []string{
+	filepath.Join("LuaUI", "Config"),
+	filepath.Join("LuaMenu", "Config"),
+}
+
+// mergeSpringSettingsText merges base defaults (e.g. engine springsettings.cfg)
+// with user overrides (barDataDir/springsettings.cfg), where user keys win
+// case-insensitively while preserving order.
+func mergeSpringSettingsText(baseRaw, userRaw string) string {
+	baseTrim := strings.TrimSpace(baseRaw)
+	userTrim := strings.TrimSpace(userRaw)
+	if baseTrim == "" {
+		return userRaw
+	}
+	if userTrim == "" {
+		return baseRaw
+	}
+
+	userKeys := make(map[string]bool)
+	userLines := strings.Split(strings.ReplaceAll(userRaw, "\r\n", "\n"), "\n")
+	for _, line := range userLines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") || strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		if k, _, ok := strings.Cut(trimmed, "="); ok {
+			userKeys[strings.ToLower(strings.TrimSpace(k))] = true
+		}
+	}
+
+	var out []string
+	baseLines := strings.Split(strings.ReplaceAll(baseRaw, "\r\n", "\n"), "\n")
+	for _, line := range baseLines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, ";") && !strings.HasPrefix(trimmed, "//") {
+			if k, _, ok := strings.Cut(trimmed, "="); ok {
+				if userKeys[strings.ToLower(strings.TrimSpace(k))] {
+					continue
+				}
+			}
+		}
+		out = append(out, line)
+	}
+	out = append(out, userLines...)
+	return strings.Join(out, "\n")
+}
+
 // ensureIsolatedSpringSettings creates <isolatedDir>/springsettings.cfg if it
 // does not already exist (seeding it with a read-only copy of
 // <barDataDir>/springsettings.cfg when available) and ensures LogFlush = 1,
 // InitialNetworkTimeout = 60, and NetworkTimeout = 60 are set without ever
 // modifying barDataDir.
 func ensureIsolatedSpringSettings(barDataDir, isolatedDir string) error {
+	return ensureIsolatedSpringSettingsWithEngine(barDataDir, "", isolatedDir)
+}
+
+func ensureIsolatedSpringSettingsWithEngine(barDataDir, engineDir, isolatedDir string) error {
 	dstPath := filepath.Join(isolatedDir, "springsettings.cfg")
-	var base []byte
+	var base string
 	if existing, err := os.ReadFile(dstPath); err == nil {
-		base = existing
+		base = string(existing)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read isolated springsettings.cfg %q: %w", dstPath, err)
-	} else if strings.TrimSpace(barDataDir) != "" {
-		srcPath := filepath.Join(barDataDir, "springsettings.cfg")
-		if raw, err := os.ReadFile(srcPath); err == nil {
-			base = raw
+	} else {
+		var engineRaw string
+		if strings.TrimSpace(engineDir) != "" {
+			if raw, err := os.ReadFile(filepath.Join(engineDir, "springsettings.cfg")); err == nil {
+				engineRaw = string(raw)
+			}
 		}
+		var userRaw string
+		if strings.TrimSpace(barDataDir) != "" {
+			if raw, err := os.ReadFile(filepath.Join(barDataDir, "springsettings.cfg")); err == nil {
+				userRaw = string(raw)
+			}
+		}
+		base = mergeSpringSettingsText(engineRaw, userRaw)
 	}
 
-	updated := applySpringSettingsOverrides(string(base))
+	updated := applySpringSettingsOverrides(base)
 	if err := os.WriteFile(dstPath, []byte(updated), 0o644); err != nil {
 		return fmt.Errorf("write isolated springsettings.cfg %q: %w", dstPath, err)
 	}
+	return nil
+}
+
+// copyFileIfMissingReadOnly copies src to dst if src is a regular file under
+// maxSeedConfigFileBytes and dst does not yet exist. Never modifies src.
+func copyFileIfMissingReadOnly(src, dst string) {
+	if _, err := os.Stat(dst); err == nil {
+		return
+	}
+	info, err := os.Stat(src)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSeedConfigFileBytes {
+		return
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return
+	}
+	_ = os.WriteFile(dst, data, 0o644)
+}
+
+// seedIsolatedUserSettings copies the player's read-only BAR settings
+// (springsettings.cfg, uikeys.txt, optionsPresets.json, chobby_config.json,
+// LuaUI/Config/* including BYAR.lua & keybind_profiles.json, and LuaMenu/Config/*)
+// into isolatedDir so BAR's LuaUI (which loads BYAR.lua via raw io.open relative
+// to --write-dir) and keybindings match the official BAR launcher without ever
+// modifying install.DataDir.
+func seedIsolatedUserSettings(install detect.BarInstall, isolatedDir string) error {
+	engineDir := ""
+	if strings.TrimSpace(install.EngineBin) != "" {
+		engineDir = filepath.Dir(install.EngineBin)
+	}
+	if err := ensureIsolatedSpringSettingsWithEngine(install.DataDir, engineDir, isolatedDir); err != nil {
+		return err
+	}
+
+	barDataDir := strings.TrimSpace(install.DataDir)
+	if barDataDir == "" {
+		return nil
+	}
+
+	for _, rel := range isolatedRootSettingsFiles {
+		copyFileIfMissingReadOnly(
+			filepath.Join(barDataDir, rel),
+			filepath.Join(isolatedDir, rel),
+		)
+	}
+
+	for _, subdir := range isolatedConfigSubdirs {
+		srcDir := filepath.Join(barDataDir, subdir)
+		entries, err := os.ReadDir(srcDir)
+		if err != nil {
+			continue
+		}
+		dstDir := filepath.Join(isolatedDir, subdir)
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if strings.EqualFold(name, "pip_history.bin") {
+				continue
+			}
+			copyFileIfMissingReadOnly(
+				filepath.Join(srcDir, name),
+				filepath.Join(dstDir, name),
+			)
+		}
+	}
+
 	return nil
 }
 

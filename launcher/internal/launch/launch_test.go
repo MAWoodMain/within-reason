@@ -1191,4 +1191,93 @@ func TestEnsureIsolatedSpringSettings_OverridesWithoutModifyingSource(t *testing
 			}
 		}
 	})
+
+	t.Run("seedIsolatedUserSettings copies BYAR.lua, uikeys.txt, presets, and merges engine springsettings read-only", func(t *testing.T) {
+		tmp := t.TempDir()
+		barData := filepath.Join(tmp, "bar-data")
+		engineDir := filepath.Join(barData, "engine", "recoil_2026.09.03")
+		luaUICfg := filepath.Join(barData, "LuaUI", "Config")
+		luaMenuCfg := filepath.Join(barData, "LuaMenu", "Config")
+		isolatedDir := filepath.Join(tmp, "isolated")
+		for _, dir := range []string{engineDir, luaUICfg, luaMenuCfg, isolatedDir} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Engine default springsettings + user override
+		if err := os.WriteFile(filepath.Join(engineDir, "springsettings.cfg"), []byte("Fullscreen = 1\nCamMode = 1\nEngineOnlyOpt = 42\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(barData, "springsettings.cfg"), []byte("Fullscreen = 0\nCamMode = 3\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(barData, "uikeys.txt"), []byte("bind q buildunit_armmex\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(barData, "optionsPresets.json"), []byte(`{"preset":"custom"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(luaUICfg, "BYAR.lua"), []byte("return { order = { [\"Build Snap (all buildings)\"] = 0 } }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(luaUICfg, "keybind_profiles.json"), []byte(`{"profile":"grid"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// pip_history.bin should be skipped
+		if err := os.WriteFile(filepath.Join(luaUICfg, "pip_history.bin"), []byte("big-binary"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(luaMenuCfg, "IGL_data.lua"), []byte("return {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		install := detect.BarInstall{
+			DataDir:   barData,
+			EngineBin: filepath.Join(engineDir, "spring"),
+		}
+		if err := seedIsolatedUserSettings(install, isolatedDir); err != nil {
+			t.Fatalf("seedIsolatedUserSettings failed: %v", err)
+		}
+
+		// Verify merged springsettings.cfg (user overrides engine defaults + launcher overrides)
+		cfgRaw, err := os.ReadFile(filepath.Join(isolatedDir, "springsettings.cfg"))
+		if err != nil {
+			t.Fatalf("read springsettings.cfg: %v", err)
+		}
+		cfgText := string(cfgRaw)
+		for _, want := range []string{
+			"EngineOnlyOpt = 42",
+			"Fullscreen = 0",
+			"CamMode = 3",
+			"LogFlush = 1",
+			"InitialNetworkTimeout = 60",
+			"NetworkTimeout = 60",
+		} {
+			if !strings.Contains(cfgText, want) {
+				t.Errorf("merged springsettings.cfg missing %q:\n%s", want, cfgText)
+			}
+		}
+		if strings.Contains(cfgText, "Fullscreen = 1") {
+			t.Errorf("user Fullscreen = 0 should override engine Fullscreen = 1:\n%s", cfgText)
+		}
+
+		// Verify uikeys.txt, optionsPresets.json, LuaUI/Config/*, LuaMenu/Config/* copied
+		for _, rel := range []string{
+			"uikeys.txt",
+			"optionsPresets.json",
+			filepath.Join("LuaUI", "Config", "BYAR.lua"),
+			filepath.Join("LuaUI", "Config", "keybind_profiles.json"),
+			filepath.Join("LuaMenu", "Config", "IGL_data.lua"),
+		} {
+			if _, err := os.Stat(filepath.Join(isolatedDir, rel)); err != nil {
+				t.Errorf("expected seeded file %q in isolatedDir: %v", rel, err)
+			}
+		}
+
+		// Verify pip_history.bin was skipped
+		if _, err := os.Stat(filepath.Join(isolatedDir, "LuaUI", "Config", "pip_history.bin")); !os.IsNotExist(err) {
+			t.Errorf("expected pip_history.bin to be skipped, got err=%v", err)
+		}
+	})
 }
