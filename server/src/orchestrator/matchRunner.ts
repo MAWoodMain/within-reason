@@ -57,8 +57,6 @@ export interface MatchRunnerOptions {
   stopGraceMs?: number;
   /** Delay in milliseconds between spawning consecutive AI workers (default 1500ms) */
   workerSpawnStaggerMs?: number;
-  /** Grace period (ms) when an AI worker exits cleanly (code=0) during LIVE before treating it as unexpected (default 5000ms) */
-  workerCleanExitGraceMs?: number;
 }
 
 export interface MatchStartOptions {
@@ -83,7 +81,6 @@ interface TrackedChild {
 const DEFAULT_STARTUP_TIMEOUT_MS = 20_000;
 const DEFAULT_STOP_GRACE_MS = 5_000;
 const DEFAULT_WORKER_SPAWN_STAGGER_MS = 1_500;
-const DEFAULT_WORKER_CLEAN_EXIT_GRACE_MS = 5_000;
 const SIGKILL_WAIT_MS = 2_000;
 
 const WORKER_TEARDOWN_NOISE_RE =
@@ -695,7 +692,6 @@ export class MatchRunner extends EventEmitter {
   private stopping = false;
   private stopPromise: Promise<void> | null = null;
   private cleanupPromise: Promise<void> | null = null;
-  private workerCleanExitTimers = new Set<ReturnType<typeof setTimeout>>();
   private recentLogs: string[] = [];
   private connectedPlayerNums = new Set<number>();
   private syncProgress: MatchSyncProgress | null = null;
@@ -1059,33 +1055,23 @@ export class MatchRunner extends EventEmitter {
             return;
           }
 
-          const reportUnexpected = () => {
-            if (this.stopping || !isStatusActive(this.status)) {
-              return;
-            }
-            const tail = formatWorkerErrorTail(workerLogs);
-            void this.handleUnexpectedError(
-              `AI worker ${pw.workerIndex} exited unexpectedly (code=${String(code)}, signal=${String(signal)})${tail}`,
-            );
-          };
-
-          // When a LIVE match ends naturally (GameOver / all humans quit), BAR's
-          // game_end.lua shuts down spring-headless (code=0) slightly before
-          // spring-dedicated detects 0 remaining clients and exits cleanly (code=0).
-          // Give spring-dedicated a brief grace window to exit cleanly as STOPPED.
+          // When a LIVE match ends (GameOver), spring-headless AI workers exit
+          // cleanly with code=0 while humans may still be viewing the end-of-game
+          // stats screen for 30-60+ seconds. Do not kill spring-dedicated or mark
+          // the match ERROR; let spring-dedicated exit cleanly as STOPPED once all
+          // human players leave BAR.
           if (code === 0 && signal === null && this.status === 'LIVE') {
-            const graceMs =
-              this.options.workerCleanExitGraceMs ??
-              DEFAULT_WORKER_CLEAN_EXIT_GRACE_MS;
-            const timer = setTimeout(() => {
-              this.workerCleanExitTimers.delete(timer);
-              reportUnexpected();
-            }, graceMs);
-            this.workerCleanExitTimers.add(timer);
+            this.pushTelemetryLog(
+              `AI worker ${pw.workerIndex} exited cleanly (code=0) during LIVE`,
+            );
+            this.emitTelemetry();
             return;
           }
 
-          reportUnexpected();
+          const tail = formatWorkerErrorTail(workerLogs);
+          void this.handleUnexpectedError(
+            `AI worker ${pw.workerIndex} exited unexpectedly (code=${String(code)}, signal=${String(signal)})${tail}`,
+          );
         });
       }
     } catch (err) {
@@ -1695,11 +1681,6 @@ export class MatchRunner extends EventEmitter {
     finalStatus: MatchStatus,
     detailOrError?: string,
   ): Promise<void> {
-    for (const timer of this.workerCleanExitTimers) {
-      clearTimeout(timer);
-    }
-    this.workerCleanExitTimers.clear();
-
     const graceMs = this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
     const toTerminate = [...this.children];
 

@@ -835,7 +835,6 @@ describe('MatchRunner & server orchestrator wiring', () => {
       startupTimeoutMs: 5_000,
       stopGraceMs: 500,
       workerSpawnStaggerMs: 0,
-      workerCleanExitGraceMs: 2_000,
     });
     cleanups.push(() => runner.stop());
 
