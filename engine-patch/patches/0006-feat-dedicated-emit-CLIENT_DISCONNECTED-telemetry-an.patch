@@ -1,7 +1,7 @@
 From 017df4187ad13b3ec280351ca02831c794fbc22f Mon Sep 17 00:00:00 2001
 From: Matt Wood <mawoodmain@googlemail.com>
 Date: Fri, 18 Dec 2026 09:45:40 +0000
-Subject: [PATCH 6/6] feat(dedicated): emit CLIENT_DISCONNECTED telemetry and
+Subject: [PATCH 6/7] feat(dedicated): emit CLIENT_DISCONNECTED telemetry and
  allow immediate takeover in WaitingForClients/SyncBarrier
 
 ---

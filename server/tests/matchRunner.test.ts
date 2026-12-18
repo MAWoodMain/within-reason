@@ -138,6 +138,12 @@ function createIsolatedHumanClientDir(
       'InitialNetworkTimeout = 60',
       'NetworkTimeout = 60',
       'ReconnectTimeout = 60',
+      'UseNetMessageSmoothingBuffer = 0',
+      'LinkIncomingMaxPacketRate = 4096',
+      'LinkIncomingPeakBandwidth = 2097152',
+      'LinkIncomingSustainedBandwidth = 2097152',
+      'LinkOutgoingBandwidth = 524288',
+      'MaximumTransmissionUnit = 0',
       '',
     ].join('\n'),
     'utf8',
@@ -928,6 +934,41 @@ describe('MatchRunner & server orchestrator wiring', () => {
     expect(fs.readlinkSync(path.join(workerPkgsDir, 'cache_pkg.sdp'))).toBe(
       path.join(assetCacheDir, 'packages', 'cache_pkg.sdp'),
     );
+
+    // Verify high-bandwidth catch-up settings in server/springsettings.cfg and worker-0/springsettings.cfg
+    const serverCfg = fs.readFileSync(path.join(workDir, 'server', 'springsettings.cfg'), 'utf8');
+    for (const line of [
+      'LinkOutgoingBandwidth = 2097152',
+      'LinkIncomingMaxPacketRate = 4096',
+      'LinkIncomingPeakBandwidth = 2097152',
+      'LinkIncomingSustainedBandwidth = 2097152',
+      'MaximumTransmissionUnit = 0',
+      'ServerSleepTime = 1',
+    ]) {
+      expect(serverCfg).toContain(line);
+    }
+
+    const workerCfg = fs.readFileSync(path.join(workDir, 'worker-0', 'springsettings.cfg'), 'utf8');
+    for (const line of [
+      'LuaUI = 1',
+      'LogFlush = 1',
+      'RecordDemo = 0',
+      'UseNetMessageSmoothingBuffer = 0',
+      'LinkIncomingMaxPacketRate = 4096',
+      'LinkIncomingPeakBandwidth = 2097152',
+      'LinkIncomingSustainedBandwidth = 2097152',
+      'LinkOutgoingBandwidth = 524288',
+      'MaximumTransmissionUnit = 0',
+      'VSync = 0',
+      'MaxParticles = 0',
+      'MaxNanoParticles = 0',
+      'Shadows = 0',
+      'GrassDetail = 0',
+      'GroundDecals = 0',
+      'Water = 0',
+    ]) {
+      expect(workerCfg).toContain(line);
+    }
 
     await runner.stop();
 

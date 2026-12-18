@@ -1,0 +1,258 @@
+From 7d321ead9bbff98e36d8221757a95a78bd64c3a2 Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Fri, 18 Dec 2026 16:43:01 +0000
+Subject: [PATCH 7/7] feat(dedicated): add in-game [BAR Resume] SyncBarrier
+ notices and 100x headless catch-up speed boost
+
+---
+ rts/Net/GameServer.cpp | 143 ++++++++++++++++++++++++++++++++++++++---
+ rts/Net/GameServer.h   |   5 ++
+ 2 files changed, 140 insertions(+), 8 deletions(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index e2dbc34..a47419a 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -3493,6 +3493,83 @@ void CGameServer::EmitResumeStatus(const std::string& line) const
+ 	std::fflush(stdout);
+ }
+ 
++std::string CGameServer::GetResumeDisplayName(int playerNum) const
++{
++	if (IsResumeMode()) {
++		for (const ResumeSlotConfig& slot : resumeController->GetSlots()) {
++			if (slot.playerNum == playerNum
++				&& (slot.role == "human" || slot.role == "spectator")
++				&& !slot.newName.empty()) {
++				return slot.newName;
++			}
++		}
++		for (const ResumeAIWorkerConfig& worker : resumeController->GetAIWorkers()) {
++			if (worker.playerNum == playerNum && !worker.name.empty()) {
++				return worker.name;
++			}
++		}
++	}
++	if (playerNum >= 0 && static_cast<size_t>(playerNum) < players.size() && !players[playerNum].name.empty()) {
++		return players[playerNum].name;
++	}
++	return spring::format("Player %d", playerNum);
++}
++
++std::string CGameServer::FormatResumeTimeMMSS(int frameNum)
++{
++	const int totalSeconds = (frameNum > 0) ? (frameNum / 30) : 0;
++	return spring::format("%02d:%02d", totalSeconds / 60, totalSeconds % 60);
++}
++
++void CGameServer::SendResumeNoticeToConnectedClients(const std::string& text, bool syncedOnly)
++{
++	if (text.empty())
++		return;
++
++	CBaseNetProtocol::PacketType noticePacket = CBaseNetProtocol::Get().SendSystemMessage(SERVER_PLAYER, text);
++	bool sentToAny = false;
++	for (GameParticipant& p : players) {
++		if (p.clientLink == nullptr || p.myState == GameParticipant::DISCONNECTING)
++			continue;
++#ifdef SYNCCHECK
++		if (syncedOnly && p.syncResponse.find(resumeSyncTargetFrame) == p.syncResponse.end())
++			continue;
++#endif
++		p.SendData(noticePacket);
++		sentToAny = true;
++	}
++	if (sentToAny || !syncedOnly) {
++		LOG("%s", text.c_str());
++	}
++}
++
++void CGameServer::SendResumeSyncStatusNotice(
++	int syncedCount,
++	int totalConnected,
++	const std::vector<std::string>& waitingNames
++)
++{
++	const std::string mmss = FormatResumeTimeMMSS(resumeSyncTargetFrame);
++	if (waitingNames.empty()) {
++		SendResumeNoticeToConnectedClients(spring::format(
++			"[BAR Resume] Paused while syncing at %s (%d/%d ready)...",
++			mmss.c_str(), syncedCount, totalConnected
++		), /*syncedOnly=*/true);
++	} else {
++		std::string joinedNames;
++		for (size_t i = 0; i < waitingNames.size(); ++i) {
++			if (i > 0)
++				joinedNames += ", ";
++			joinedNames += waitingNames[i];
++		}
++		SendResumeNoticeToConnectedClients(spring::format(
++			"[BAR Resume] Paused while syncing at %s (%d/%d ready — waiting on: %s)...",
++			mmss.c_str(), syncedCount, totalConnected, joinedNames.c_str()
++		), /*syncedOnly=*/true);
++	}
++	resumeLastSyncNoticeSent = spring_gettime();
++}
++
+ void CGameServer::SendResumeFrameProgress(int32_t frameNum)
+ {
+ 	CBaseNetProtocol::PacketType progressPacket = CBaseNetProtocol::Get().SendCurrentFrameProgress(frameNum);
+@@ -3523,7 +3600,11 @@ void CGameServer::UpdateResumeState()
+ 			resumeDemoFrameNum = 0;
+ 			resumeSentStartPlaying = false;
+ 
+-			UserSpeedChange(userSpeedFactor, SERVER_PLAYER);
++			// Boost wantedSpeedFactor during demo replay catch-up so stock spring-headless
++			// AI workers skip CGame::SimFrame()'s per-frame HEADLESS sleep throttle (which
++			// otherwise caps headless catch-up at ~60 sim fps when wantedSpeedFactor == 1.0).
++			// Restored back to userSpeedFactor at EnterResumeSyncBarrier().
++			Broadcast(CBaseNetProtocol::Get().SendUserSpeed(SERVER_PLAYER, 100.0f));
+ 			GenerateAndSendGameID();
+ 			const uint32_t randSeed = resumeController->HasDemoRandSeed()
+ 				? resumeController->GetDemoRandSeed()
+@@ -3829,6 +3910,7 @@ void CGameServer::EnterResumeSyncBarrier()
+ 	resumeDesyncDetected = false;
+ 	resumeLastSyncedCount = -1;
+ 	resumeHandoffReadyTime = spring_notime;
++	resumeLastSyncNoticeSent = spring_notime;
+ 	resumeAIWorkersPrepared = false;
+ 	resumeAIWorkersFinalized = false;
+ 	resumeCheatEnabledForAI = false;
+@@ -3845,17 +3927,33 @@ void CGameServer::EnterResumeSyncBarrier()
+ 	const uint8_t pausePlayer = GetResumePausePlayerNum();
+ 	isPaused = true;
+ 	Broadcast(CBaseNetProtocol::Get().SendPause(pausePlayer, true));
++	Broadcast(CBaseNetProtocol::Get().SendUserSpeed(SERVER_PLAYER, userSpeedFactor));
+ 	SendResumeFrameProgress(resumeSyncTargetFrame);
+ 
+ 	resumeController->TransitionTo(ResumeState::SyncBarrier);
+ 
+-	size_t totalConnected = 0;
++	int totalConnected = 0;
++	int syncedCount = 0;
++	std::vector<std::string> waitingNames;
+ 	for (const GameParticipant& p : players) {
+-		if (p.clientLink != nullptr && p.myState != GameParticipant::DISCONNECTING)
+-			++totalConnected;
++		if (p.clientLink == nullptr || p.myState == GameParticipant::DISCONNECTING)
++			continue;
++		++totalConnected;
++#ifdef SYNCCHECK
++		if (p.syncResponse.find(resumeSyncTargetFrame) != p.syncResponse.end()) {
++			++syncedCount;
++		} else {
++			waitingNames.push_back(GetResumeDisplayName(p.id));
++		}
++#else
++		++syncedCount;
++#endif
++	}
++	EmitResumeStatus(spring::format("[BarResume] STATE=SYNC_BARRIER frame=%d synced=%d/%d", resumeSyncTargetFrame, syncedCount, totalConnected));
++	resumeLastSyncedCount = syncedCount;
++	if (syncedCount > 0 && syncedCount < totalConnected) {
++		SendResumeSyncStatusNotice(syncedCount, totalConnected, waitingNames);
+ 	}
+-	EmitResumeStatus(spring::format("[BarResume] STATE=SYNC_BARRIER frame=%d synced=0/%zu", resumeSyncTargetFrame, totalConnected));
+-	resumeLastSyncedCount = 0;
+ }
+ 
+ void CGameServer::StepResumeSyncBarrier()
+@@ -3871,20 +3969,25 @@ void CGameServer::StepResumeSyncBarrier()
+ 	if (!resumeSyncComplete) {
+ 		int totalConnected = 0;
+ 		int syncedCount = 0;
++		std::vector<std::string> waitingNames;
+ 
+ 		for (const GameParticipant& p : players) {
+ 			if (p.clientLink == nullptr || p.myState == GameParticipant::DISCONNECTING)
+ 				continue;
+ 			++totalConnected;
+ #ifdef SYNCCHECK
+-			if (p.syncResponse.find(resumeSyncTargetFrame) != p.syncResponse.end())
++			if (p.syncResponse.find(resumeSyncTargetFrame) != p.syncResponse.end()) {
+ 				++syncedCount;
++			} else {
++				waitingNames.push_back(GetResumeDisplayName(p.id));
++			}
+ #else
+ 			++syncedCount;
+ #endif
+ 		}
+ 
+-		if (syncedCount != resumeLastSyncedCount) {
++		const bool syncedChanged = (syncedCount != resumeLastSyncedCount);
++		if (syncedChanged) {
+ 			resumeLastSyncedCount = syncedCount;
+ 			EmitResumeStatus(spring::format("[BarResume] STATE=SYNC_BARRIER frame=%d synced=%d/%d", resumeSyncTargetFrame, syncedCount, totalConnected));
+ 		}
+@@ -3940,6 +4043,22 @@ void CGameServer::StepResumeSyncBarrier()
+ 
+ 			PrepareResumeAIWorkers();
+ 			resumeHandoffReadyTime = spring_gettime();
++			if (!resumeExpectedAITeams.empty()) {
++				SendResumeNoticeToConnectedClients(spring::format(
++					"[BAR Resume] All clients synced at %s! Attaching BARb AI...",
++					FormatResumeTimeMMSS(resumeSyncTargetFrame).c_str()
++				));
++			} else {
++				const int countdownSec = resumeController->GetHandoffCountdownSec();
++				if (countdownSec > 0) {
++					SendResumeNoticeToConnectedClients(spring::format(
++						"[BAR Resume] Ready! Resuming live match in %ds...",
++						countdownSec
++					));
++				}
++			}
++		} else if (syncedCount > 0 && syncedCount < totalConnected && (syncedChanged || !resumeLastSyncNoticeSent.isTime() || spring_gettime() - resumeLastSyncNoticeSent >= spring_secs(4))) {
++			SendResumeSyncStatusNotice(syncedCount, totalConnected, waitingNames);
+ 		}
+ 		return;
+ 	}
+@@ -3957,6 +4076,13 @@ void CGameServer::StepResumeSyncBarrier()
+ 		FinalizeResumeAIWorkers();
+ 		resumeAIWorkersFinalized = true;
+ 		resumeHandoffReadyTime = spring_gettime();
++		const int countdownSec = resumeController->GetHandoffCountdownSec();
++		if (countdownSec > 0) {
++			SendResumeNoticeToConnectedClients(spring::format(
++				"[BAR Resume] Ready! Resuming live match in %ds...",
++				countdownSec
++			));
++		}
+ 	}
+ 
+ 	const int countdownSec = resumeController->GetHandoffCountdownSec();
+@@ -3980,6 +4106,7 @@ void CGameServer::StepResumeSyncBarrier()
+ 
+ 	resumeController->TransitionTo(ResumeState::Live);
+ 	EmitResumeStatus(spring::format("[BarResume] STATE=LIVE frame=%d", serverFrameNum));
++	SendResumeNoticeToConnectedClients("[BAR Resume] Match is LIVE! Have fun!");
+ }
+ 
+ void CGameServer::PrepareResumeAIWorkers()
+diff --git a/rts/Net/GameServer.h b/rts/Net/GameServer.h
+index b8c7cab..45822d1 100644
+--- a/rts/Net/GameServer.h
++++ b/rts/Net/GameServer.h
+@@ -204,6 +204,10 @@ private:
+ 	bool AreAllResumeClientsInGame() const;
+ 	uint8_t GetResumePausePlayerNum() const;
+ 	void EmitResumeStatus(const std::string& line) const;
++	std::string GetResumeDisplayName(int playerNum) const;
++	static std::string FormatResumeTimeMMSS(int frameNum);
++	void SendResumeNoticeToConnectedClients(const std::string& text, bool syncedOnly = false);
++	void SendResumeSyncStatusNotice(int syncedCount, int totalConnected, const std::vector<std::string>& waitingNames);
+ 	void SendResumeFrameProgress(int32_t frameNum);
+ 	void UpdateResumeState();
+ 	void StepResumeDemoReplay();
+@@ -316,6 +320,7 @@ private:
+ 	int resumeLastSyncedCount = -1;
+ 	spring_time resumeHandoffReadyTime = spring_notime;
+ 	spring_time resumeLastProgressSent = spring_notime;
++	spring_time resumeLastSyncNoticeSent = spring_notime;
+ 	bool resumeAIWorkersPrepared = false;
+ 	bool resumeAIWorkersFinalized = false;
+ 	bool resumeCheatEnabledForAI = false;
+-- 
+2.53.0
+
