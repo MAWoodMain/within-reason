@@ -362,7 +362,14 @@ export function generateCustomStartScript(
       lines.push('        {');
       for (const [rawKey, rawVal] of optionEntries) {
         const k = sanitizeTdfKey(rawKey);
-        const v = sanitizeTdfValue(String(rawVal));
+        let v = sanitizeTdfValue(String(rawVal));
+        if (
+          ai.shortName.trim().toLowerCase() === 'barb' &&
+          k.toLowerCase() === 'profile' &&
+          v.trim().toLowerCase() === 'aggressive'
+        ) {
+          v = 'hard_aggressive';
+        }
         lines.push(`            ${k}=${v};`);
       }
       lines.push('        }');

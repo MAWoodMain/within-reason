@@ -434,6 +434,17 @@ export function validateAiSlotInputs(
       }
       normalized[key] = val;
     }
+    if (
+      (aiShortName === undefined ||
+        (typeof aiShortName === 'string' &&
+          aiShortName.trim().toLowerCase() === 'barb')) &&
+      typeof normalized.profile === 'string'
+    ) {
+      const p = normalized.profile.trim().toLowerCase();
+      if (p === 'aggressive') {
+        normalized.profile = 'hard_aggressive';
+      }
+    }
     cleanOptions = normalized;
   }
 

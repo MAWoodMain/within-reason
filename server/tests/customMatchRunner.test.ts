@@ -1047,7 +1047,7 @@ describe('MatchRunner custom mode', () => {
       allyTeamId: 1,
       aiShortName: 'BARb',
       aiVersion: 'stable',
-      aiOptions: { profile: 'easy' },
+      aiOptions: { profile: 'hard_aggressive' },
     });
 
     const launchPayload = rm.getLaunchPayload(
@@ -1199,6 +1199,10 @@ describe('MatchRunner custom mode', () => {
     expect(runner.getStatus()).toBe('LIVE');
     expect(runner.getWorkerCount()).toBe(1);
     expect(runner.getTelemetry().connectedPlayerNums).toContain(0);
+    // Ensure BARb did NOT crash/get removed on init (regression test for profile=hard_aggressive)
+    expect(
+      humanLogs.some((l) => l.includes('being removed from team')),
+    ).toBe(false);
 
     await runner.stop();
     expect(runner.getStatus()).toBe('STOPPED');

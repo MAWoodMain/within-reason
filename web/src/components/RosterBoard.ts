@@ -100,11 +100,11 @@ const DEFAULT_BOT_PRESETS: QuickBotPreset[] = [
     aiOptions: { profile: 'easy' },
   },
   {
-    id: 'BARb:aggressive',
-    label: 'BARb (Aggressive)',
+    id: 'BARb:hard_aggressive',
+    label: 'BARb (Hard Aggressive)',
     aiShortName: 'BARb',
     aiKind: 'skirmish',
-    aiOptions: { profile: 'aggressive' },
+    aiOptions: { profile: 'hard_aggressive' },
   },
   {
     id: 'RaptorsAI',
