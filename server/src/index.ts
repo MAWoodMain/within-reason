@@ -1,0 +1,902 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
+import multer, { MulterError } from 'multer';
+import WebSocket, { WebSocketServer } from 'ws';
+
+import type {
+  ClientWsMessage,
+  MatchStatus,
+  ResumeConfigJson,
+  RoomState,
+  ServerWsMessage,
+} from '@bar-resume/shared';
+
+import {
+  DEFAULT_MAX_DECOMPRESSED_BYTES,
+  InvalidReplayError,
+  parseSdfzBuffer,
+} from './analyzer/sdfzParser.js';
+import {
+  type AIWorkerTeamAssignment,
+  DEFAULT_HOST_PORT,
+  DEFAULT_MAX_AIS_PER_WORKER,
+  isMatchStatusActive,
+  RoomError,
+  RoomManager,
+  timingSafeEqualStrings,
+} from './rooms/roomManager.js';
+import {
+  DEFAULT_MAX_REPLAY_BYTES,
+  fetchGuardedReplay,
+  UrlGuardError,
+  type UrlGuardOptions,
+} from './security/urlGuard.js';
+
+export interface MatchControllerContext {
+  roomId: string;
+  targetFrame: number;
+  demoBuffer: Buffer;
+  resumeConfig: ResumeConfigJson;
+  aiWorkerAssignments: Map<number, AIWorkerTeamAssignment[]>;
+  roomState: RoomState;
+  emitStatus: (
+    status: MatchStatus,
+    detail?: string,
+    currentFrame?: number,
+    targetFrame?: number,
+    matchError?: string,
+  ) => void;
+}
+
+export interface MatchController {
+  startMatch(ctx: MatchControllerContext): Promise<void>;
+  stopMatch(roomId: string): Promise<void>;
+}
+
+export interface ServerAppOptions {
+  hostSecret: string;
+  hostPort?: number;
+  hostIp?: string;
+  maxUploadBytes?: number;
+  maxDecompressedBytes?: number;
+  maxAIsPerWorker?: number;
+  urlGuardOptions?: UrlGuardOptions;
+  matchController?: MatchController;
+  staticDir?: string;
+}
+
+export interface ServerApp {
+  app: express.Express;
+  server: http.Server;
+  wss: WebSocketServer;
+  roomManager: RoomManager;
+  close: () => Promise<void>;
+}
+
+interface ConnectedClient {
+  ws: WebSocket;
+  roomId: string;
+  memberId: string;
+  isHost: boolean;
+}
+
+function sendWs(ws: WebSocket, msg: ServerWsMessage): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(msg));
+  }
+}
+
+function extractToken(req: Request): string {
+  const queryToken = req.query.token;
+  if (typeof queryToken === 'string' && queryToken.length > 0) {
+    return queryToken;
+  }
+  const authHeader = req.header('authorization');
+  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  return '';
+}
+
+function resolveDefaultStaticDir(): string | null {
+  const candidates = [
+    path.resolve(import.meta.dirname, '../../web/dist'),
+    path.resolve(import.meta.dirname, '../../../web/dist'),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'index.html'))) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+export function createServerApp(options: ServerAppOptions): ServerApp {
+  if (!options.hostSecret || options.hostSecret.length === 0) {
+    throw new Error('ServerAppOptions.hostSecret must be non-empty');
+  }
+
+  const maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_REPLAY_BYTES;
+  const maxDecompressedBytes =
+    options.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES;
+  const hostPort = options.hostPort ?? DEFAULT_HOST_PORT;
+  const maxAIsPerWorker = options.maxAIsPerWorker ?? DEFAULT_MAX_AIS_PER_WORKER;
+
+  const app = express();
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+  const roomManager = new RoomManager();
+  const clients = new Set<ConnectedClient>();
+
+  const broadcastToRoom = (
+    roomId: string,
+    msg: ServerWsMessage,
+    excludeWs?: WebSocket,
+  ): void => {
+    for (const client of clients) {
+      if (client.roomId === roomId && client.ws !== excludeWs) {
+        sendWs(client.ws, msg);
+      }
+    }
+  };
+
+  const closeRoomSockets = (roomId: string, reason: string): void => {
+    for (const client of clients) {
+      if (client.roomId === roomId) {
+        client.ws.close(1000, reason);
+      }
+    }
+  };
+
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: maxUploadBytes,
+      files: 1,
+    },
+  });
+
+  const maybeMulter = (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): void => {
+    // Reject explicitly provided invalid host secret header before buffering upload
+    const headerSecret = req.header('x-host-secret');
+    if (
+      headerSecret !== undefined &&
+      !timingSafeEqualStrings(options.hostSecret, headerSecret)
+    ) {
+      res.status(401).json({
+        error: 'UNAUTHORIZED',
+        message: 'Invalid host secret',
+      });
+      return;
+    }
+
+    if (req.is('multipart/form-data')) {
+      upload.fields([
+        { name: 'replay', maxCount: 1 },
+        { name: 'file', maxCount: 1 },
+      ])(req, res, (err) => {
+        if (err) {
+          next(err);
+          return;
+        }
+        next();
+      });
+      return;
+    }
+    next();
+  };
+
+  app.use(express.json({ limit: '1mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.post(
+    '/api/rooms',
+    maybeMulter,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const providedSecret =
+          req.header('x-host-secret') ??
+          (typeof req.body?.hostSecret === 'string'
+            ? req.body.hostSecret
+            : undefined);
+
+        if (
+          typeof providedSecret !== 'string' ||
+          !timingSafeEqualStrings(options.hostSecret, providedSecret)
+        ) {
+          res.status(401).json({
+            error: 'UNAUTHORIZED',
+            message: 'Invalid or missing host secret',
+          });
+          return;
+        }
+
+        const previousRoomId = roomManager.getActiveRoomId();
+        if (previousRoomId) {
+          const prevState = roomManager.getRoomState(previousRoomId);
+          if (isMatchStatusActive(prevState.matchStatus)) {
+            throw new RoomError(
+              'ROOM_ALREADY_ACTIVE',
+              'A match is currently active; stop it before creating a new room',
+              409,
+            );
+          }
+        }
+
+        const passcode = req.body?.passcode;
+        if (typeof passcode !== 'string' || passcode.trim().length === 0) {
+          throw new RoomError(
+            'INVALID_PASSCODE',
+            'Room passcode must be non-empty',
+            400,
+          );
+        }
+
+        let targetFrame: number | undefined;
+        if (
+          req.body?.targetFrame !== undefined &&
+          req.body?.targetFrame !== ''
+        ) {
+          const parsedFrame = Number(req.body.targetFrame);
+          if (!Number.isFinite(parsedFrame)) {
+            throw new RoomError(
+              'INVALID_FRAME_RANGE',
+              'targetFrame must be a finite number',
+              400,
+            );
+          }
+          targetFrame = parsedFrame;
+        }
+
+        const hostName =
+          typeof req.body?.hostName === 'string'
+            ? req.body.hostName
+            : undefined;
+
+        let demoBuffer: Buffer;
+        if (req.is('multipart/form-data')) {
+          const files = req.files as
+            | Record<string, Express.Multer.File[]>
+            | undefined;
+          const file = files?.replay?.[0] ?? files?.file?.[0];
+          if (!file || !file.buffer || file.buffer.length === 0) {
+            throw new RoomError(
+              'MISSING_REPLAY',
+              'Multipart upload must include a non-empty .sdfz replay file',
+              400,
+            );
+          }
+          demoBuffer = file.buffer;
+        } else {
+          const replayUrl = req.body?.replayUrl;
+          if (typeof replayUrl !== 'string' || replayUrl.trim().length === 0) {
+            throw new RoomError(
+              'MISSING_REPLAY_URL',
+              'Request must include a replayUrl or multipart .sdfz file',
+              400,
+            );
+          }
+          const fetched = await fetchGuardedReplay(replayUrl.trim(), {
+            ...options.urlGuardOptions,
+            maxBytes: maxUploadBytes,
+          });
+          demoBuffer = fetched.buffer;
+        }
+
+        const parsedReplay = await parseSdfzBuffer(
+          demoBuffer,
+          maxDecompressedBytes,
+        );
+
+        const created = roomManager.createRoom({
+          parsedReplay,
+          demoBuffer,
+          passcode,
+          targetFrame,
+          hostName,
+          hostPort,
+          maxAIsPerWorker,
+        });
+
+        if (previousRoomId && previousRoomId !== created.roomId) {
+          closeRoomSockets(previousRoomId, 'Room replaced by host');
+        }
+
+        res.status(201).json(created);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.get(
+    '/api/rooms/:id',
+    (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+      try {
+        const roomId = req.params.id;
+        const token = extractToken(req);
+        if (!roomManager.authenticateMember(roomId, token)) {
+          res.status(401).json({
+            error: 'UNAUTHORIZED',
+            message: 'Valid join token required',
+          });
+          return;
+        }
+        res.json({ state: roomManager.getRoomState(roomId) });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.post(
+    '/api/rooms/:id/join',
+    (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+      try {
+        const result = roomManager.joinRoom(
+          req.params.id,
+          req.body?.passcode,
+          req.body?.displayName,
+        );
+        broadcastToRoom(req.params.id, {
+          type: 'room_state',
+          state: result.state,
+        });
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.get(
+    '/api/rooms/:id/launch',
+    (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+      try {
+        const token = extractToken(req);
+        const hostIp = options.hostIp ?? (req.hostname || '127.0.0.1');
+        const payload = roomManager.getLaunchPayload(
+          req.params.id,
+          token,
+          hostIp,
+        );
+        res.json(payload);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  const staticDir = options.staticDir ?? resolveDefaultStaticDir();
+  if (staticDir && fs.existsSync(staticDir)) {
+    app.use(express.static(staticDir));
+    app.get('*', (req: Request, res: Response, next: NextFunction) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/ws')) {
+        next();
+        return;
+      }
+      const indexFile = path.join(staticDir, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+        return;
+      }
+      next();
+    });
+  }
+
+  app.use(
+    (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof MulterError) {
+        const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+        res.status(status).json({ error: err.code, message: err.message });
+        return;
+      }
+      if (err instanceof RoomError) {
+        res
+          .status(err.statusCode)
+          .json({ error: err.code, message: err.message });
+        return;
+      }
+      if (err instanceof UrlGuardError) {
+        res
+          .status(err.statusCode)
+          .json({ error: err.code, message: err.message });
+        return;
+      }
+      if (err instanceof InvalidReplayError) {
+        res.status(400).json({ error: err.code, message: err.message });
+        return;
+      }
+      if (
+        err instanceof SyntaxError &&
+        'status' in err &&
+        (err as { status?: number }).status === 400
+      ) {
+        res.status(400).json({
+          error: 'INVALID_JSON',
+          message: 'Malformed JSON request body',
+        });
+        return;
+      }
+      const message =
+        err instanceof Error ? err.message : 'Internal server error';
+      res.status(500).json({ error: 'INTERNAL_ERROR', message });
+    },
+  );
+
+  server.on('upgrade', (req, socket, head) => {
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://localhost');
+    } catch {
+      socket.destroy();
+      return;
+    }
+
+    if (url.pathname !== '/ws') {
+      socket.destroy();
+      return;
+    }
+
+    const roomId = url.searchParams.get('room') ?? '';
+    const token = url.searchParams.get('token') ?? '';
+    const auth = roomManager.authenticateMember(roomId, token);
+
+    if (!auth) {
+      socket.write(
+        'HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n',
+      );
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req, roomId, auth);
+    });
+  });
+
+  wss.on(
+    'connection',
+    (
+      ws: WebSocket,
+      _req: http.IncomingMessage,
+      roomId: string,
+      auth: { memberId: string; isHost: boolean },
+    ) => {
+      const client: ConnectedClient = {
+        ws,
+        roomId,
+        memberId: auth.memberId,
+        isHost: auth.isHost,
+      };
+      clients.add(client);
+
+      const connectedState = roomManager.setMemberConnected(
+        roomId,
+        auth.memberId,
+        true,
+      );
+      if (connectedState) {
+        sendWs(ws, { type: 'room_state', state: connectedState });
+        broadcastToRoom(
+          roomId,
+          { type: 'room_state', state: connectedState },
+          ws,
+        );
+      }
+
+      ws.on('message', async (raw) => {
+        try {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(raw.toString('utf8'));
+          } catch {
+            throw new RoomError(
+              'INVALID_JSON',
+              'WebSocket message must be valid JSON',
+              400,
+            );
+          }
+
+          if (
+            typeof parsed !== 'object' ||
+            parsed === null ||
+            typeof (parsed as { type?: unknown }).type !== 'string'
+          ) {
+            throw new RoomError(
+              'INVALID_MESSAGE',
+              'WebSocket message must have a string type',
+              400,
+            );
+          }
+
+          const msg = parsed as ClientWsMessage;
+
+          switch (msg.type) {
+            case 'set_timestamp': {
+              if (!Number.isFinite(msg.targetFrame)) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'targetFrame must be a finite number',
+                  400,
+                );
+              }
+              const nextState = roomManager.setTimestamp(
+                roomId,
+                auth.memberId,
+                msg.targetFrame,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'claim_slot': {
+              if (!Number.isInteger(msg.playerNum)) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'playerNum must be an integer',
+                  400,
+                );
+              }
+              const nextState = roomManager.claimSlot(
+                roomId,
+                auth.memberId,
+                msg.playerNum,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'unclaim_slot': {
+              if (
+                msg.playerNum !== undefined &&
+                !Number.isInteger(msg.playerNum)
+              ) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'playerNum must be an integer when provided',
+                  400,
+                );
+              }
+              const nextState = roomManager.unclaimSlot(
+                roomId,
+                auth.memberId,
+                msg.playerNum,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'set_slot_mode': {
+              if (
+                !Number.isInteger(msg.playerNum) ||
+                (msg.mode !== 'ai' && msg.mode !== 'unclaimed')
+              ) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'set_slot_mode requires integer playerNum and mode ai|unclaimed',
+                  400,
+                );
+              }
+              const nextState = roomManager.setSlotMode(
+                roomId,
+                auth.memberId,
+                msg.playerNum,
+                msg.mode,
+                msg.aiShortName,
+                msg.aiVersion,
+                msg.aiOptions,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'set_ready': {
+              if (typeof msg.ready !== 'boolean') {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'set_ready requires boolean ready',
+                  400,
+                );
+              }
+              const nextState = roomManager.setReady(
+                roomId,
+                auth.memberId,
+                msg.ready,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'start_match': {
+              if (!auth.isHost) {
+                throw new RoomError(
+                  'FORBIDDEN',
+                  'Only the host can start the match',
+                  403,
+                );
+              }
+              const currentState = roomManager.getRoomState(roomId);
+              if (isMatchStatusActive(currentState.matchStatus)) {
+                throw new RoomError(
+                  'MATCH_ACTIVE',
+                  'Match is already running',
+                  409,
+                );
+              }
+
+              const resumeConfig = roomManager.buildResumeConfig(roomId);
+              const expectedClients =
+                resumeConfig.slots.filter(
+                  (s) =>
+                    (s.role === 'human' || s.role === 'spectator') &&
+                    Boolean(s.password),
+                ).length + (resumeConfig.aiWorkers?.length ?? 0);
+
+              if (expectedClients < 1) {
+                throw new RoomError(
+                  'NO_PARTICIPANTS',
+                  'At least one claimed slot or AI slot is required to start',
+                  400,
+                );
+              }
+
+              const waitingState = roomManager.updateMatchStatus(
+                roomId,
+                'WAITING_FOR_CLIENTS',
+                'Starting server and waiting for clients',
+              );
+              if (waitingState) {
+                broadcastToRoom(roomId, {
+                  type: 'room_state',
+                  state: waitingState,
+                });
+              }
+              broadcastToRoom(roomId, {
+                type: 'match_status',
+                status: 'WAITING_FOR_CLIENTS',
+                detail: 'Starting server and waiting for clients',
+                targetFrame: currentState.targetFrame,
+              });
+
+              if (options.matchController) {
+                const aiWorkerAssignments = roomManager.getAIWorkerAssignments(
+                  roomId,
+                  resumeConfig,
+                );
+                const demoBuffer = roomManager.getDemoBuffer(roomId);
+                const emitStatus: MatchControllerContext['emitStatus'] = (
+                  status,
+                  detail,
+                  currentFrame,
+                  targetFrame,
+                  matchError,
+                ) => {
+                  const updated = roomManager.updateMatchStatus(
+                    roomId,
+                    status,
+                    detail,
+                    currentFrame,
+                    matchError,
+                  );
+                  if (!updated) {
+                    return;
+                  }
+                  broadcastToRoom(roomId, {
+                    type: 'room_state',
+                    state: updated,
+                  });
+                  broadcastToRoom(roomId, {
+                    type: 'match_status',
+                    status,
+                    detail,
+                    currentFrame,
+                    targetFrame,
+                  });
+                };
+
+                try {
+                  await options.matchController.startMatch({
+                    roomId,
+                    targetFrame: currentState.targetFrame,
+                    demoBuffer,
+                    resumeConfig,
+                    aiWorkerAssignments,
+                    roomState: waitingState ?? currentState,
+                    emitStatus,
+                  });
+                } catch (err) {
+                  const errMsg =
+                    err instanceof Error ? err.message : String(err);
+                  emitStatus(
+                    'ERROR',
+                    errMsg,
+                    undefined,
+                    currentState.targetFrame,
+                    errMsg,
+                  );
+                  broadcastToRoom(roomId, {
+                    type: 'error',
+                    code: 'MATCH_START_FAILED',
+                    message: errMsg,
+                  });
+                }
+              }
+              break;
+            }
+
+            case 'stop_match': {
+              if (!auth.isHost) {
+                throw new RoomError(
+                  'FORBIDDEN',
+                  'Only the host can stop the match',
+                  403,
+                );
+              }
+              if (options.matchController) {
+                await options.matchController.stopMatch(roomId);
+              }
+              const stoppedState = roomManager.updateMatchStatus(
+                roomId,
+                'STOPPED',
+                'Match stopped by host',
+              );
+              if (stoppedState) {
+                broadcastToRoom(roomId, {
+                  type: 'room_state',
+                  state: stoppedState,
+                });
+              }
+              broadcastToRoom(roomId, {
+                type: 'match_status',
+                status: 'STOPPED',
+                detail: 'Match stopped by host',
+              });
+              break;
+            }
+
+            default: {
+              throw new RoomError(
+                'INVALID_MESSAGE',
+                'Unknown WebSocket message type',
+                400,
+              );
+            }
+          }
+        } catch (err) {
+          if (err instanceof RoomError || err instanceof InvalidReplayError) {
+            sendWs(ws, {
+              type: 'error',
+              code: err.code,
+              message: err.message,
+            });
+            return;
+          }
+          const message =
+            err instanceof Error ? err.message : 'Unexpected server error';
+          sendWs(ws, {
+            type: 'error',
+            code: 'INTERNAL_ERROR',
+            message,
+          });
+        }
+      });
+
+      ws.on('close', () => {
+        clients.delete(client);
+        const stillConnected = [...clients].some(
+          (c) => c.roomId === roomId && c.memberId === auth.memberId,
+        );
+        if (!stillConnected) {
+          const disconnectedState = roomManager.setMemberConnected(
+            roomId,
+            auth.memberId,
+            false,
+          );
+          if (disconnectedState) {
+            broadcastToRoom(roomId, {
+              type: 'room_state',
+              state: disconnectedState,
+            });
+          }
+        }
+      });
+    },
+  );
+
+  const close = async (): Promise<void> => {
+    const activeRoomId = roomManager.getActiveRoomId();
+    if (activeRoomId && options.matchController) {
+      const state = roomManager.getRoomState(activeRoomId);
+      if (isMatchStatusActive(state.matchStatus)) {
+        await options.matchController.stopMatch(activeRoomId).catch(() => {});
+      }
+    }
+
+    for (const client of clients) {
+      client.ws.close(1001, 'Server shutting down');
+    }
+    clients.clear();
+
+    await new Promise<void>((resolve) => {
+      wss.close(() => resolve());
+    });
+
+    if (server.listening) {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    }
+  };
+
+  return { app, server, wss, roomManager, close };
+}
+
+function isMainEntrypoint(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  return import.meta.url === pathToFileURL(path.resolve(entry)).href;
+}
+
+if (isMainEntrypoint()) {
+  const httpPort = Number(process.env.PORT ?? 3000);
+  const hostPort = Number(process.env.BAR_HOST_PORT ?? DEFAULT_HOST_PORT);
+  const hostIp = process.env.BAR_HOST_IP;
+  const hostSecret =
+    process.env.BAR_RESUME_HOST_SECRET ||
+    crypto.randomBytes(16).toString('hex');
+
+  if (!process.env.BAR_RESUME_HOST_SECRET) {
+    console.log(`[bar-resume] Generated host secret: ${hostSecret}`);
+  }
+
+  const serverApp = createServerApp({
+    hostSecret,
+    hostPort,
+    hostIp,
+  });
+
+  serverApp.server.listen(httpPort, '0.0.0.0', () => {
+    console.log(
+      `[bar-resume] Lobby server listening on http://0.0.0.0:${httpPort} (UDP hostPort=${hostPort})`,
+    );
+  });
+
+  const shutdown = async () => {
+    await serverApp.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
