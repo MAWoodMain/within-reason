@@ -16,7 +16,7 @@ import { InvalidReplayError, type ParsedReplay } from '../analyzer/sdfzParser.js
 import { analyzeAtFrame } from '../analyzer/timeline.js';
 
 export const DEFAULT_HOST_PORT = 8452;
-export const DEFAULT_MAX_AIS_PER_WORKER = 4;
+export const DEFAULT_MAX_AIS_PER_WORKER = 24;
 const MAX_VALID_PLAYER_NUM = 254; // 255 is SERVER_PLAYER in RecoilEngine
 const TDF_CONTROL_CHARS_RE = /[\r\n\0{};=[\]]/;
 const MAX_ROOM_TELEMETRY_LOGS = 30;

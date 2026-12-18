@@ -1767,6 +1767,11 @@ if (isMainEntrypoint()) {
   const httpPort = Number(process.env.PORT ?? 3000);
   const hostPort = Number(process.env.BAR_HOST_PORT ?? DEFAULT_HOST_PORT);
   const hostIp = process.env.BAR_HOST_IP;
+  const parsedMaxAIs = Number(process.env.BAR_RESUME_MAX_AIS_PER_WORKER);
+  const maxAIsPerWorker =
+    Number.isInteger(parsedMaxAIs) && parsedMaxAIs >= 1
+      ? parsedMaxAIs
+      : DEFAULT_MAX_AIS_PER_WORKER;
   const hostSecret =
     process.env.BAR_RESUME_HOST_SECRET ||
     crypto.randomBytes(16).toString('hex');
@@ -1779,11 +1784,12 @@ if (isMainEntrypoint()) {
     hostSecret,
     hostPort,
     hostIp,
+    maxAIsPerWorker,
   });
 
   serverApp.server.listen(httpPort, '0.0.0.0', () => {
     console.log(
-      `[bar-resume] Lobby server listening on http://0.0.0.0:${httpPort} (UDP hostPort=${hostPort})`,
+      `[bar-resume] Lobby server listening on http://0.0.0.0:${httpPort} (UDP hostPort=${hostPort}, maxAIsPerWorker=${maxAIsPerWorker})`,
     );
   });
 

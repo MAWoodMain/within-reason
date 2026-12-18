@@ -1,0 +1,60 @@
+From a8029d864368aed95d7bc80d364b4453bb7df734 Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Fri, 18 Dec 2026 20:20:15 +0000
+Subject: [PATCH 10/10] feat(dedicated): scale AI attach barrier timeout and
+ emit attach progress notices
+
+---
+ rts/Net/GameServer.cpp | 32 ++++++++++++++++++++++++++++++--
+ 1 file changed, 30 insertions(+), 2 deletions(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index 63a2206..0ccb310 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -4089,12 +4089,40 @@ void CGameServer::StepResumeSyncBarrier()
+ 	if (!resumeExpectedAITeams.empty() && !resumeAIWorkersFinalized) {
+ 		AdvanceResumeAIWorkersAllyTeams();
+ 		const bool allAlive = AreAllResumeAIsAlive();
+-		const bool timedOut = (spring_gettime() - resumeAIWaitStartTime >= spring_secs(20));
++		const int aiTimeoutSec = std::clamp<int>(
++			static_cast<int>(resumeExpectedAITeams.size()) * 3,
++			30,
++			180
++		);
++		const bool timedOut = (spring_gettime() - resumeAIWaitStartTime >= spring_secs(aiTimeoutSec));
+ 		if (!allAlive && !timedOut) {
++			if (!resumeLastSyncNoticeSent.isTime() || spring_gettime() - resumeLastSyncNoticeSent >= spring_secs(5)) {
++				size_t aliveCount = 0;
++				for (const auto& [wPlayer, tId] : resumeExpectedAITeams) {
++					for (size_t aiId = 0; aiId < skirmishAIs.size(); ++aiId) {
++						if (!skirmishAIs[aiId].first)
++							continue;
++						const GameSkirmishAI& ai = skirmishAIs[aiId].second;
++						if (ai.hostPlayer == wPlayer && ai.team == tId && ai.status == SKIRMAISTATE_ALIVE) {
++							++aliveCount;
++							break;
++						}
++					}
++				}
++				resumeLastSyncNoticeSent = spring_gettime();
++				SendResumeNoticeToConnectedClients(spring::format(
++					"[BAR Resume] Attaching BARb AI (%zu/%zu ready)...",
++					aliveCount,
++					resumeExpectedAITeams.size()
++				));
++			}
+ 			return;
+ 		}
+ 		if (timedOut && !allAlive) {
+-			EmitResumeStatus("[BarResume] WARNING AI attach barrier timed out after 20s; continuing to Live");
++			EmitResumeStatus(spring::format(
++				"[BarResume] WARNING AI attach barrier timed out after %ds; continuing to Live",
++				aiTimeoutSec
++			));
+ 		}
+ 		FinalizeResumeAIWorkers();
+ 		resumeAIWorkersFinalized = true;
+-- 
+2.53.0
+

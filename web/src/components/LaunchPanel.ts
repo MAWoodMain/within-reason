@@ -324,6 +324,35 @@ export class LaunchPanel {
       );
     }
 
+    if (aiSlotCount > 0) {
+      const aiTeamsByAlly = new Map<number, Set<number>>();
+      for (const s of state.slots) {
+        if (s.mode === 'ai') {
+          const ally = s.allyTeamId ?? -1;
+          let teams = aiTeamsByAlly.get(ally);
+          if (!teams) {
+            teams = new Set<number>();
+            aiTeamsByAlly.set(ally, teams);
+          }
+          teams.add(s.teamId);
+        }
+      }
+      const perWorker = Math.max(1, state.maxAIsPerWorker || 24);
+      let estimatedWorkers = 0;
+      let totalAiTeams = 0;
+      for (const teams of aiTeamsByAlly.values()) {
+        totalAiTeams += teams.size;
+        estimatedWorkers += Math.ceil(teams.size / perWorker);
+      }
+      const estRamGb = (estimatedWorkers * 2.2 + totalAiTeams * 0.08).toFixed(1);
+      panel.append(
+        el('p', {
+          className: 'hint-note',
+          text: `${totalAiTeams} BARb AI${totalAiTeams === 1 ? '' : 's'} · ${estimatedWorkers} worker${estimatedWorkers === 1 ? '' : 's'} (~${estRamGb} GB server RAM)`,
+        }),
+      );
+    }
+
     // 3. Connected Players List
     const membersBlock = el('div', { className: 'members-block' },
       el('div', { className: 'block-header' },
