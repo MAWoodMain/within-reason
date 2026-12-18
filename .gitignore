@@ -5,6 +5,7 @@ tests/phase1/fixture_meta.json
 # Engine clone, build outputs, and dependencies
 engine-patch/RecoilEngine/
 engine-patch/build/
+launcher/dist/
 node_modules/
 dist/
 *.tsbuildinfo

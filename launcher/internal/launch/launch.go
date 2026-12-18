@@ -1,0 +1,855 @@
+package launch
+
+import (
+	"bufio"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+	"unicode"
+
+	"bar-resume/launcher/internal/detect"
+)
+
+const (
+	maxLaunchPayloadBytes = 64 * 1024
+	maxErrorBodyBytes     = 4 * 1024
+	defaultHTTPTimeout    = 15 * time.Second
+)
+
+// LaunchPayload matches the JSON contract returned by
+// GET /api/rooms/:id/launch?token=<joinToken> in Phase 2.
+type LaunchPayload struct {
+	EngineVersion string `json:"engineVersion"`
+	GameType      string `json:"gameType"`
+	MapName       string `json:"mapName"`
+	HostIP        string `json:"hostIp"`
+	HostPort      int    `json:"hostPort"`
+	MyPlayerName  string `json:"myPlayerName"`
+	MyPasswd      string `json:"myPasswd"`
+}
+
+// JoinOptions configures RunJoin for CLI execution or headless integration tests.
+type JoinOptions struct {
+	URI               string
+	BarDirOverride    string
+	ConfigPath        string
+	GOOS              string
+	EngineBinOverride string
+	SkipAssetDownload bool
+	IsolatedDir       string
+	HTTPClient        *http.Client
+	Wait              bool
+	Stdout            io.Writer
+	Stderr            io.Writer
+}
+
+// BuildJoinURI builds a validated bar-resume://join?... URI from its parts.
+func BuildJoinURI(serverBase, roomID, token string) (string, error) {
+	normalizedServer, err := validateServerBase(serverBase)
+	if err != nil {
+		return "", err
+	}
+	if err := validateSafeIdentifier("room", roomID, true); err != nil {
+		return "", err
+	}
+	if err := validateSafeIdentifier("token", token, false); err != nil {
+		return "", err
+	}
+
+	q := url.Values{}
+	q.Set("server", normalizedServer)
+	q.Set("room", roomID)
+	q.Set("token", token)
+	return "bar-resume://join?" + q.Encode(), nil
+}
+
+// ParseJoinURI parses and validates a bar-resume://join?server=...&room=...&token=... URI.
+func ParseJoinURI(rawURI string) (serverBase, roomID, token string, err error) {
+	if strings.TrimSpace(rawURI) == "" {
+		return "", "", "", errors.New("join URI must not be empty")
+	}
+	if hasControlOrSpace(rawURI) {
+		return "", "", "", errors.New("join URI must not contain whitespace or control characters")
+	}
+	if strings.Contains(rawURI, "#") {
+		return "", "", "", errors.New("join URI must not contain a fragment")
+	}
+
+	u, err := url.Parse(rawURI)
+	if err != nil {
+		return "", "", "", fmt.Errorf("parse join URI: %w", err)
+	}
+	if !strings.EqualFold(u.Scheme, "bar-resume") {
+		return "", "", "", fmt.Errorf("unsupported URI scheme %q: expected bar-resume", u.Scheme)
+	}
+	if u.User != nil {
+		return "", "", "", errors.New("join URI must not contain user credentials")
+	}
+	if !strings.EqualFold(u.Host, "join") {
+		return "", "", "", fmt.Errorf("unsupported bar-resume action %q: expected join", u.Host)
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", "", "", fmt.Errorf("unexpected path %q in join URI", u.Path)
+	}
+
+	q := u.Query()
+	serverBase, err = validateServerBase(q.Get("server"))
+	if err != nil {
+		return "", "", "", fmt.Errorf("invalid server query parameter: %w", err)
+	}
+	roomID = q.Get("room")
+	if err := validateSafeIdentifier("room", roomID, true); err != nil {
+		return "", "", "", err
+	}
+	token = q.Get("token")
+	if err := validateSafeIdentifier("token", token, false); err != nil {
+		return "", "", "", err
+	}
+
+	return serverBase, roomID, token, nil
+}
+
+// ValidatePayload verifies that every field in LaunchPayload is well-formed and
+// contains no TDF script.txt injection characters or path traversal segments.
+func ValidatePayload(p LaunchPayload) error {
+	fields := []struct {
+		name  string
+		value string
+	}{
+		{"engineVersion", p.EngineVersion},
+		{"gameType", p.GameType},
+		{"mapName", p.MapName},
+		{"hostIp", p.HostIP},
+		{"myPlayerName", p.MyPlayerName},
+		{"myPasswd", p.MyPasswd},
+	}
+
+	for _, f := range fields {
+		if strings.TrimSpace(f.value) == "" {
+			return fmt.Errorf("launch payload field %s must not be empty", f.name)
+		}
+		if err := rejectTDFUnsafeChars(f.name, f.value); err != nil {
+			return err
+		}
+	}
+
+	if err := validateEngineVersion(p.EngineVersion); err != nil {
+		return err
+	}
+	if p.HostPort < 1 || p.HostPort > 65535 {
+		return fmt.Errorf("launch payload hostPort %d out of valid range 1..65535", p.HostPort)
+	}
+	if err := validateHostIP(p.HostIP); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// FetchLaunchPayload calls GET <serverBase>/api/rooms/<roomID>/launch?token=<token>,
+// enforces a 64 KB response body limit, decodes the JSON payload, and validates it.
+func FetchLaunchPayload(ctx context.Context, client *http.Client, serverBase, roomID, token string) (LaunchPayload, error) {
+	normalizedServer, err := validateServerBase(serverBase)
+	if err != nil {
+		return LaunchPayload{}, fmt.Errorf("invalid server base: %w", err)
+	}
+	if err := validateSafeIdentifier("room", roomID, true); err != nil {
+		return LaunchPayload{}, err
+	}
+	if err := validateSafeIdentifier("token", token, false); err != nil {
+		return LaunchPayload{}, err
+	}
+
+	if client == nil {
+		client = &http.Client{Timeout: defaultHTTPTimeout}
+	}
+
+	endpoint := fmt.Sprintf(
+		"%s/api/rooms/%s/launch?token=%s",
+		normalizedServer,
+		url.PathEscape(roomID),
+		url.QueryEscape(token),
+	)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return LaunchPayload{}, fmt.Errorf("build launch request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return LaunchPayload{}, fmt.Errorf("fetch launch payload: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+		detail := extractServerErrorDetail(errBody)
+		if detail != "" {
+			return LaunchPayload{}, fmt.Errorf("launch request failed with HTTP %d: %s", resp.StatusCode, detail)
+		}
+		return LaunchPayload{}, fmt.Errorf("launch request failed with HTTP %d", resp.StatusCode)
+	}
+
+	limited := io.LimitReader(resp.Body, maxLaunchPayloadBytes+1)
+	body, err := io.ReadAll(limited)
+	if err != nil {
+		return LaunchPayload{}, fmt.Errorf("read launch payload response: %w", err)
+	}
+	if len(body) > maxLaunchPayloadBytes {
+		return LaunchPayload{}, fmt.Errorf("launch payload response exceeds %d bytes", maxLaunchPayloadBytes)
+	}
+
+	var payload LaunchPayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return LaunchPayload{}, fmt.Errorf("decode launch payload JSON: %w", err)
+	}
+	if err := ValidatePayload(payload); err != nil {
+		return LaunchPayload{}, err
+	}
+
+	return payload, nil
+}
+
+// RenderClientScript emits the exact Recoil client [GAME] TDF script.txt block.
+func RenderClientScript(p LaunchPayload) string {
+	return fmt.Sprintf(
+		"[GAME]\n{\n    HostIP=%s;\n    HostPort=%d;\n    IsHost=0;\n    MyPlayerName=%s;\n    MyPasswd=%s;\n}\n",
+		p.HostIP,
+		p.HostPort,
+		p.MyPlayerName,
+		p.MyPasswd,
+	)
+}
+
+// BuildSpringEnvAndArgs builds the isolated SPRING_DATADIR environment and
+// direct argv slice for launching stock spring without any symlinks or shell.
+// Passing --config <isolatedDir>/springsettings.cfg prevents Recoil's
+// ConfigHandlerImpl::RemoveDeprecated/RemoveDefaults from rewriting read-only
+// springsettings.cfg files inside install.DataDir or its engine directory.
+func BuildSpringEnvAndArgs(goos string, install detect.BarInstall, isolatedDir string, scriptPath string) (env []string, args []string) {
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	sep := ":"
+	if goos == "windows" {
+		sep = ";"
+	}
+	springDataDir := isolatedDir + sep + install.DataDir
+
+	baseEnv := os.Environ()
+	env = make([]string, 0, len(baseEnv)+1)
+	for _, entry := range baseEnv {
+		k, _, ok := strings.Cut(entry, "=")
+		if ok && strings.EqualFold(k, "SPRING_DATADIR") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	env = append(env, "SPRING_DATADIR="+springDataDir)
+
+	configPath := joinChildForOS(goos, isolatedDir, "springsettings.cfg")
+	args = []string{"--write-dir", isolatedDir, "--config", configPath, scriptPath}
+	return env, args
+}
+
+func joinChildForOS(goos, dir, child string) string {
+	if goos == "windows" && runtime.GOOS != "windows" && strings.Contains(dir, `\`) {
+		return strings.TrimRight(dir, `\/`) + `\` + child
+	}
+	return filepath.Join(dir, child)
+}
+
+// EnsureAssets verifies that the requested map and Rapid game archive are
+// discoverable in either install.DataDir or isolatedDir. If either is missing,
+// it runs pr-downloader with --filesystem-writepath <isolatedDir> so
+// install.DataDir is never modified.
+func EnsureAssets(ctx context.Context, install detect.BarInstall, isolatedDir string, p LaunchPayload) error {
+	if err := ValidatePayload(p); err != nil {
+		return err
+	}
+	if strings.TrimSpace(isolatedDir) == "" {
+		return errors.New("isolatedDir must not be empty")
+	}
+
+	hasMap := hasMapAsset(install.DataDir, p.MapName) || hasMapAsset(isolatedDir, p.MapName)
+	hasGame := hasGameAsset(install.DataDir, isolatedDir, p.GameType)
+	if hasMap && hasGame {
+		return nil
+	}
+
+	if strings.TrimSpace(install.PrDownloaderBin) == "" {
+		var missing []string
+		if !hasGame {
+			missing = append(missing, fmt.Sprintf("game %q", p.GameType))
+		}
+		if !hasMap {
+			missing = append(missing, fmt.Sprintf("map %q", p.MapName))
+		}
+		return fmt.Errorf(
+			"missing required assets (%s) and pr-downloader binary was not found in BAR install %q",
+			strings.Join(missing, ", "),
+			install.DataDir,
+		)
+	}
+
+	if err := os.MkdirAll(isolatedDir, 0o755); err != nil {
+		return fmt.Errorf("create isolated data directory %q: %w", isolatedDir, err)
+	}
+
+	args := []string{"--filesystem-writepath", isolatedDir}
+	if !hasGame {
+		args = append(args, "--download-game", p.GameType)
+	}
+	if !hasMap {
+		args = append(args, "--download-map", p.MapName)
+	}
+
+	cmd := exec.CommandContext(ctx, install.PrDownloaderBin, args...)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		trimmed := strings.TrimSpace(string(output))
+		if trimmed != "" {
+			return fmt.Errorf("pr-downloader failed: %w\n%s", err, trimmed)
+		}
+		return fmt.Errorf("pr-downloader failed: %w", err)
+	}
+
+	return nil
+}
+
+// RunJoin parses the bar-resume:// URI, fetches and validates the launch payload,
+// locates the matching read-only BAR installation, ensures assets in an isolated
+// directory, writes script.txt, and spawns stock spring.
+func RunJoin(ctx context.Context, opts JoinOptions) error {
+	serverBase, roomID, token, err := ParseJoinURI(opts.URI)
+	if err != nil {
+		return err
+	}
+
+	payload, err := FetchLaunchPayload(ctx, opts.HTTPClient, serverBase, roomID, token)
+	if err != nil {
+		return err
+	}
+
+	goos := opts.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+
+	barDirOverride := strings.TrimSpace(opts.BarDirOverride)
+	if barDirOverride == "" && strings.TrimSpace(opts.ConfigPath) != "" {
+		savedDir, cfgErr := detect.LoadConfigBarDir(opts.ConfigPath)
+		if cfgErr != nil {
+			return cfgErr
+		}
+		barDirOverride = savedDir
+	}
+
+	install, err := resolveInstall(goos, payload.EngineVersion, barDirOverride, opts.EngineBinOverride)
+	if err != nil {
+		return err
+	}
+
+	isolatedDir := strings.TrimSpace(opts.IsolatedDir)
+	if isolatedDir == "" {
+		isolatedDir, err = os.MkdirTemp("", "bar-resume-launch-*")
+		if err != nil {
+			return fmt.Errorf("create isolated launch directory: %w", err)
+		}
+	} else if err := os.MkdirAll(isolatedDir, 0o755); err != nil {
+		return fmt.Errorf("create isolated launch directory %q: %w", isolatedDir, err)
+	}
+
+	if !opts.SkipAssetDownload {
+		if err := EnsureAssets(ctx, install, isolatedDir, payload); err != nil {
+			return err
+		}
+	}
+
+	if err := ensureIsolatedSpringSettings(install.DataDir, isolatedDir); err != nil {
+		return err
+	}
+
+	scriptPath := filepath.Join(isolatedDir, "script.txt")
+	if err := os.WriteFile(scriptPath, []byte(RenderClientScript(payload)), 0o600); err != nil {
+		return fmt.Errorf("write client script %q: %w", scriptPath, err)
+	}
+
+	env, args := BuildSpringEnvAndArgs(goos, install, isolatedDir, scriptPath)
+
+	var cmd *exec.Cmd
+	if opts.Wait {
+		cmd = exec.CommandContext(ctx, install.EngineBin, args...)
+	} else {
+		cmd = exec.Command(install.EngineBin, args...)
+	}
+	cmd.Env = env
+	cmd.Dir = isolatedDir
+	if opts.Stdout != nil {
+		cmd.Stdout = opts.Stdout
+	}
+	if opts.Stderr != nil {
+		cmd.Stderr = opts.Stderr
+	}
+
+	if opts.Wait {
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("spring exited with error: %w", err)
+		}
+		return nil
+	}
+
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start spring: %w", err)
+	}
+	return nil
+}
+
+// ensureIsolatedSpringSettings creates <isolatedDir>/springsettings.cfg if it
+// does not already exist, seeding it with a read-only copy of
+// <barDataDir>/springsettings.cfg when available so players retain their BAR
+// settings without ever letting Recoil touch barDataDir.
+func ensureIsolatedSpringSettings(barDataDir, isolatedDir string) error {
+	dstPath := filepath.Join(isolatedDir, "springsettings.cfg")
+	if _, err := os.Stat(dstPath); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("stat isolated springsettings.cfg %q: %w", dstPath, err)
+	}
+
+	var seed []byte
+	if strings.TrimSpace(barDataDir) != "" {
+		srcPath := filepath.Join(barDataDir, "springsettings.cfg")
+		if raw, err := os.ReadFile(srcPath); err == nil {
+			seed = raw
+		}
+	}
+
+	if err := os.WriteFile(dstPath, seed, 0o644); err != nil {
+		return fmt.Errorf("write isolated springsettings.cfg %q: %w", dstPath, err)
+	}
+	return nil
+}
+
+func resolveInstall(goos, engineVersion, barDirOverride, engineBinOverride string) (detect.BarInstall, error) {
+	install, err := detect.FindBarInstall(goos, engineVersion, barDirOverride, nil)
+	if err == nil {
+		if strings.TrimSpace(engineBinOverride) != "" {
+			install.EngineBin = engineBinOverride
+		}
+		return install, nil
+	}
+
+	if strings.TrimSpace(engineBinOverride) != "" && barDirOverride != "" {
+		dataDir := barDirOverride
+		if info, statErr := os.Stat(filepath.Join(barDirOverride, "data")); statErr == nil && info.IsDir() {
+			dataDir = filepath.Join(barDirOverride, "data")
+		}
+		if info, statErr := os.Stat(dataDir); statErr == nil && info.IsDir() {
+			return detect.BarInstall{
+				DataDir:   dataDir,
+				EngineBin: engineBinOverride,
+			}, nil
+		}
+	}
+
+	return detect.BarInstall{}, err
+}
+
+func validateServerBase(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", errors.New("server URL must not be empty")
+	}
+	if hasControlOrSpace(raw) {
+		return "", errors.New("server URL must not contain whitespace or control characters")
+	}
+	if strings.Contains(raw, "#") {
+		return "", errors.New("server URL must not contain a fragment")
+	}
+	if strings.Contains(raw, "?") {
+		return "", errors.New("server URL must not contain a query string")
+	}
+
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("parse server URL: %w", err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", fmt.Errorf("server URL scheme must be http or https, got %q", u.Scheme)
+	}
+	if u.User != nil {
+		return "", errors.New("server URL must not contain embedded credentials")
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return "", errors.New("server URL must include a host")
+	}
+	if u.RawQuery != "" {
+		return "", errors.New("server URL must not contain a query string")
+	}
+	if u.Fragment != "" {
+		return "", errors.New("server URL must not contain a fragment")
+	}
+
+	u.Scheme = scheme
+	u.Path = strings.TrimRight(u.Path, "/")
+	u.RawPath = ""
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+func validateSafeIdentifier(label, val string, rejectDotDot bool) error {
+	if val == "" {
+		return fmt.Errorf("%s must not be empty", label)
+	}
+	if strings.ContainsAny(val, `/\`) {
+		return fmt.Errorf("%s must not contain path separators", label)
+	}
+	if rejectDotDot && strings.Contains(val, "..") {
+		return fmt.Errorf("%s must not contain '..'", label)
+	}
+	if hasControlOrSpace(val) {
+		return fmt.Errorf("%s must not contain whitespace or control characters", label)
+	}
+	return nil
+}
+
+func hasControlOrSpace(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || unicode.IsSpace(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func rejectTDFUnsafeChars(field, val string) error {
+	for _, r := range val {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("launch payload field %s contains disallowed control character", field)
+		}
+		switch r {
+		case '\r', '\n', '\x00', '{', '}', ';', '[', ']':
+			return fmt.Errorf("launch payload field %s contains disallowed TDF character %q", field, r)
+		}
+	}
+	return nil
+}
+
+func validateEngineVersion(engineVersion string) error {
+	if engineVersion != strings.TrimSpace(engineVersion) {
+		return fmt.Errorf("invalid engineVersion %q: surrounding whitespace is not allowed", engineVersion)
+	}
+	if engineVersion == "." || strings.Contains(engineVersion, "..") || strings.ContainsAny(engineVersion, "/\\\x00") {
+		return fmt.Errorf("invalid engineVersion %q: path traversal and separators are not allowed", engineVersion)
+	}
+	return nil
+}
+
+func validateHostIP(host string) error {
+	if strings.HasPrefix(host, "-") {
+		return fmt.Errorf("invalid hostIp %q: leading dash is not allowed", host)
+	}
+	if hasControlOrSpace(host) {
+		return fmt.Errorf("invalid hostIp %q: whitespace and control characters are not allowed", host)
+	}
+	if net.ParseIP(host) != nil {
+		return nil
+	}
+	if isValidHostname(host) {
+		return nil
+	}
+	return fmt.Errorf("invalid hostIp %q: must be a valid IP address or hostname", host)
+}
+
+func isValidHostname(host string) bool {
+	if len(host) == 0 || len(host) > 253 {
+		return false
+	}
+	if strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
+		return false
+	}
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			if !isAlphaNum && c != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func extractServerErrorDetail(body []byte) string {
+	trimmed := strings.TrimSpace(string(body))
+	if trimmed == "" {
+		return ""
+	}
+	var errObj struct {
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	if json.Unmarshal(body, &errObj) == nil {
+		if errObj.Message != "" {
+			return errObj.Message
+		}
+		if errObj.Error != "" {
+			return errObj.Error
+		}
+	}
+	return trimmed
+}
+
+func hasMapAsset(dir, mapName string) bool {
+	if strings.TrimSpace(dir) == "" || strings.TrimSpace(mapName) == "" {
+		return false
+	}
+
+	wantNorm := normalizeAssetName(mapName)
+	mapsDir := filepath.Join(dir, "maps")
+	if entries, err := os.ReadDir(mapsDir); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			ext := strings.ToLower(filepath.Ext(name))
+			if ext != ".sd7" && ext != ".sdz" {
+				continue
+			}
+			stem := strings.TrimSuffix(name, filepath.Ext(name))
+			if stem == mapName || normalizeAssetName(stem) == wantNorm {
+				return true
+			}
+		}
+	}
+
+	return archiveCacheHasAsset(dir, mapName, "maps")
+}
+
+func hasGameAsset(dataDir, isolatedDir, gameType string) bool {
+	if strings.TrimSpace(gameType) == "" {
+		return false
+	}
+
+	searchDirs := []string{}
+	if strings.TrimSpace(dataDir) != "" {
+		searchDirs = append(searchDirs, dataDir)
+	}
+	if strings.TrimSpace(isolatedDir) != "" && isolatedDir != dataDir {
+		searchDirs = append(searchDirs, isolatedDir)
+	}
+
+	// 1. Check Rapid versions.gz -> packages/<md5>.sdp
+	if rapidPackageInstalled(searchDirs, gameType) {
+		return true
+	}
+
+	// 2. Check standalone archives in games/ or ArchiveCache*.lua
+	wantNorm := normalizeAssetName(gameType)
+	for _, dir := range searchDirs {
+		gamesDir := filepath.Join(dir, "games")
+		if entries, err := os.ReadDir(gamesDir); err == nil {
+			for _, entry := range entries {
+				name := entry.Name()
+				ext := strings.ToLower(filepath.Ext(name))
+				if ext != ".sd7" && ext != ".sdz" && ext != ".sdd" {
+					continue
+				}
+				stem := strings.TrimSuffix(name, filepath.Ext(name))
+				if stem == gameType || normalizeAssetName(stem) == wantNorm {
+					return true
+				}
+			}
+		}
+		if archiveCacheHasAsset(dir, gameType, "packages") || archiveCacheHasAsset(dir, gameType, "games") {
+			return true
+		}
+	}
+
+	return false
+}
+
+func rapidPackageInstalled(searchDirs []string, gameType string) bool {
+	targetTag := strings.TrimPrefix(gameType, "rapid://")
+	for _, dir := range searchDirs {
+		rapidRoot := filepath.Join(dir, "rapid")
+		if info, err := os.Stat(rapidRoot); err != nil || !info.IsDir() {
+			continue
+		}
+
+		var matchedHashes []string
+		_ = filepath.WalkDir(rapidRoot, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || d.Name() != "versions.gz" {
+				return nil
+			}
+			hashes, scanErr := findHashesInVersionsGz(path, gameType, targetTag)
+			if scanErr == nil {
+				matchedHashes = append(matchedHashes, hashes...)
+			}
+			return nil
+		})
+
+		for _, hash := range matchedHashes {
+			if packageExistsInAnyDir(searchDirs, hash+".sdp") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func findHashesInVersionsGz(gzPath, gameType, targetTag string) ([]string, error) {
+	f, err := os.Open(gzPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	gr, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	defer gr.Close()
+
+	var hashes []string
+	scanner := bufio.NewScanner(gr)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, ",", 4)
+		if len(parts) < 4 {
+			continue
+		}
+		tag := parts[0]
+		md5Hash := parts[1]
+		displayName := parts[3]
+		if md5Hash == "" {
+			continue
+		}
+		if displayName == gameType || tag == targetTag {
+			hashes = append(hashes, md5Hash)
+		}
+	}
+	return hashes, scanner.Err()
+}
+
+func packageExistsInAnyDir(dirs []string, filename string) bool {
+	for _, dir := range dirs {
+		p := filepath.Join(dir, "packages", filename)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func archiveCacheHasAsset(dir, displayName, assetSubdir string) bool {
+	matches, err := filepath.Glob(filepath.Join(dir, "cache", "ArchiveCache*.lua"))
+	if err != nil || len(matches) == 0 {
+		return false
+	}
+
+	wantArchiveNameLine := fmt.Sprintf(`name = %q,`, displayName)
+	for _, cachePath := range matches {
+		if scanArchiveCacheFile(cachePath, dir, assetSubdir, wantArchiveNameLine) {
+			return true
+		}
+	}
+	return false
+}
+
+func scanArchiveCacheFile(cachePath, dir, assetSubdir, wantNameLine string) bool {
+	f, err := os.Open(cachePath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+
+	var currentArchiveFile string
+	var currentPath string
+	archivedataDepth := 0
+
+	for scanner.Scan() {
+		trimmed := strings.TrimSpace(scanner.Text())
+		if archivedataDepth == 0 {
+			if trimmed == "archivedata = {" {
+				archivedataDepth = 1
+				continue
+			}
+			if strings.HasPrefix(trimmed, `name = "`) && strings.HasSuffix(trimmed, `",`) {
+				currentArchiveFile = extractQuotedLuaValue(trimmed)
+			} else if strings.HasPrefix(trimmed, `path = "`) && strings.HasSuffix(trimmed, `",`) {
+				currentPath = extractQuotedLuaValue(trimmed)
+			}
+			continue
+		}
+
+		if strings.HasSuffix(trimmed, "{") {
+			archivedataDepth++
+			continue
+		}
+		if trimmed == "}," || trimmed == "}" {
+			archivedataDepth--
+			if archivedataDepth <= 0 {
+				archivedataDepth = 0
+				currentArchiveFile = ""
+				currentPath = ""
+			}
+			continue
+		}
+
+		if archivedataDepth == 1 && trimmed == wantNameLine && currentArchiveFile != "" {
+			if currentPath != "" {
+				if info, statErr := os.Stat(filepath.Join(currentPath, currentArchiveFile)); statErr == nil && !info.IsDir() {
+					return true
+				}
+			}
+			if info, statErr := os.Stat(filepath.Join(dir, assetSubdir, currentArchiveFile)); statErr == nil && !info.IsDir() {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func extractQuotedLuaValue(line string) string {
+	start := strings.IndexByte(line, '"')
+	end := strings.LastIndexByte(line, '"')
+	if start == -1 || end <= start {
+		return ""
+	}
+	return line[start+1 : end]
+}
+
+func normalizeAssetName(s string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), " ", "_")
+}
