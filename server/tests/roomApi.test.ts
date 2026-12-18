@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
@@ -44,6 +47,10 @@ function makeTeamResign(playerNum: number): Buffer {
   return Buffer.from([51, playerNum, 2, 0, 0]);
 }
 
+function makeTeamJoin(playerNum: number, teamId: number): Buffer {
+  return Buffer.from([51, playerNum, 3, teamId, 0]);
+}
+
 function makeCreateNewPlayer(
   playerNum: number,
   spectator: boolean,
@@ -67,6 +74,7 @@ function buildMultiPlayerSdfz(options?: {
   withMidgameSpec?: boolean;
   resignPlayerNum?: number;
   resignAtFrame?: number;
+  specJoinTeamAtFrame?: number;
 }): Buffer {
   const perSide = options?.playersPerAllyTeam ?? 2;
   const totalPlayers = perSide * 2;
@@ -138,6 +146,15 @@ function buildMultiPlayerSdfz(options?: {
         payload: makeTeamResign(options.resignPlayerNum),
       });
     }
+    if (
+      options?.specJoinTeamAtFrame !== undefined &&
+      f === options.specJoinTeamAtFrame
+    ) {
+      packets.push({
+        modGameTime: 14,
+        payload: makeTeamJoin(totalPlayers, 1),
+      });
+    }
   }
 
   const streamChunks: Buffer[] = [];
@@ -171,6 +188,7 @@ async function startTestApp(opts?: {
   maxUploadBytes?: number;
   matchController?: MatchController;
   demoForUrl?: Buffer;
+  staticDir?: string;
 }): Promise<{ app: ServerApp; baseUrl: string; wsBaseUrl: string }> {
   const demoBuffer = opts?.demoForUrl ?? buildMultiPlayerSdfz();
   const app = createServerApp({
@@ -179,6 +197,7 @@ async function startTestApp(opts?: {
     hostIp: '203.0.113.10',
     maxUploadBytes: opts?.maxUploadBytes ?? 50 * 1024 * 1024,
     matchController: opts?.matchController,
+    staticDir: opts?.staticDir,
     urlGuardOptions: {
       lookup: async () => [{ address: '51.89.123.45', family: 4 }],
       fetchImpl: async () => new Response(demoBuffer, { status: 200 }),
@@ -818,5 +837,118 @@ describe('RoomManager & HTTP/WS API', () => {
       .flatMap((w) => w.assignedTeams)
       .sort((a, b) => a - b);
     expect(allAssignedTeams).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
+  it('serves static files and SPA fallback when staticDir exists without crashing Express 5', async () => {
+    const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-static-'));
+    cleanups.push(async () => {
+      fs.rmSync(tmpStatic, { recursive: true, force: true });
+    });
+
+    fs.mkdirSync(path.join(tmpStatic, 'assets'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpStatic, 'index.html'),
+      '<!doctype html><html><body>BAR Resume UI</body></html>',
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tmpStatic, 'assets', 'app.js'),
+      'console.log("bar-resume");',
+      'utf8',
+    );
+
+    const { app, baseUrl } = await startTestApp({ staticDir: tmpStatic });
+    cleanups.push(() => app.close());
+
+    const rootRes = await fetch(`${baseUrl}/`);
+    expect(rootRes.status).toBe(200);
+    expect(await rootRes.text()).toContain('BAR Resume UI');
+
+    const assetRes = await fetch(`${baseUrl}/assets/app.js`);
+    expect(assetRes.status).toBe(200);
+    expect(await assetRes.text()).toContain('console.log("bar-resume")');
+
+    const spaRes = await fetch(`${baseUrl}/rooms/some-room-id`);
+    expect(spaRes.status).toBe(200);
+    expect(await spaRes.text()).toContain('BAR Resume UI');
+
+    const apiMissingRes = await fetch(`${baseUrl}/api/nonexistent`);
+    expect(apiMissingRes.status).toBe(404);
+  });
+
+  it('clears member claim, ready state, and slot password when a claimed spectator transitions to active on setTimestamp', async () => {
+    const sdfz = buildMultiPlayerSdfz({
+      playersPerAllyTeam: 2,
+      specJoinTeamAtFrame: 120,
+    });
+    const { app, baseUrl } = await startTestApp({ demoForUrl: sdfz });
+    cleanups.push(() => app.close());
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': 'super-host-secret',
+      },
+      body: JSON.stringify({
+        replayUrl: 'https://api.bar-rts.com/replays/spec-join.sdfz',
+        passcode: 'pass',
+        targetFrame: 50,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const { roomId, hostToken } = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    const joinRes = await fetch(`${baseUrl}/api/rooms/${roomId}/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ passcode: 'pass', displayName: 'SpecPlayer' }),
+    });
+    expect(joinRes.status).toBe(200);
+    const joiner = (await joinRes.json()) as {
+      memberId: string;
+      joinToken: string;
+    };
+
+    const hostAuth = app.roomManager.authenticateMember(roomId, hostToken)!;
+
+    // At frame 50, playerNum 4 is a spectator -> joiner claims it and marks ready
+    const claimedState = app.roomManager.claimSlot(roomId, joiner.memberId, 4);
+    expect(claimedState.slots.find((s) => s.playerNum === 4)?.mode).toBe(
+      'spectator',
+    );
+    app.roomManager.setReady(roomId, joiner.memberId, true);
+
+    const launchBefore = await fetch(
+      `${baseUrl}/api/rooms/${roomId}/launch?token=${joiner.joinToken}`,
+    );
+    expect(launchBefore.status).toBe(200);
+
+    // Move timestamp to frame 200 -> playerNum 4 joined team 1 at frame 120, becoming active
+    const updatedState = app.roomManager.setTimestamp(
+      roomId,
+      hostAuth.memberId,
+      200,
+    );
+    const slot4 = updatedState.slots.find((s) => s.playerNum === 4)!;
+    expect(slot4.originalStatus).toBe('active');
+    expect(slot4.mode).toBe('unclaimed');
+    expect(slot4.claimedByMemberId).toBeNull();
+    expect(slot4.claimedByName).toBeNull();
+
+    const member = updatedState.members.find(
+      (m) => m.memberId === joiner.memberId,
+    )!;
+    expect(member.claimedPlayerNum).toBeNull();
+    expect(member.ready).toBe(false);
+
+    // Old slot password was cleared too -> launch returns 409 NO_SLOT_CLAIMED
+    const launchAfter = await fetch(
+      `${baseUrl}/api/rooms/${roomId}/launch?token=${joiner.joinToken}`,
+    );
+    expect(launchAfter.status).toBe(409);
   });
 });

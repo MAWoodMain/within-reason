@@ -385,7 +385,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const staticDir = options.staticDir ?? resolveDefaultStaticDir();
   if (staticDir && fs.existsSync(staticDir)) {
     app.use(express.static(staticDir));
-    app.get('*', (req: Request, res: Response, next: NextFunction) => {
+    app.get('/{*splat}', (req: Request, res: Response, next: NextFunction) => {
       if (req.path.startsWith('/api/') || req.path.startsWith('/ws')) {
         next();
         return;

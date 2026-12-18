@@ -325,19 +325,77 @@ export class RoomManager {
     }
 
     room.targetFrame = snapshot.targetFrame;
-    room.slots = snapshot.players.map((p) => {
+    room.slots = snapshot.players.map((p): SlotAssignment => {
       const old = oldByPlayerNum.get(p.playerNum);
+      let nextSlot: SlotAssignment;
 
       if (p.status === 'resigned') {
-        if (old?.claimedByMemberId) {
-          const claimant = room.members.get(old.claimedByMemberId);
-          if (claimant && claimant.claimedPlayerNum === p.playerNum) {
-            claimant.claimedPlayerNum = null;
-            claimant.ready = false;
-          }
+        nextSlot = {
+          playerNum: p.playerNum,
+          originalName: p.name,
+          teamId: p.teamId,
+          allyTeamId: p.allyTeamId,
+          originalStatus: p.status,
+          lastCommandFrame: p.lastCommandFrame,
+          mode: 'unclaimed',
+          claimedByMemberId: null,
+          claimedByName: null,
+        };
+      } else if (p.status === 'spectator') {
+        if (old && old.originalStatus === 'spectator' && old.claimedByMemberId) {
+          nextSlot = {
+            playerNum: p.playerNum,
+            originalName: p.name,
+            teamId: p.teamId,
+            allyTeamId: p.allyTeamId,
+            originalStatus: p.status,
+            lastCommandFrame: p.lastCommandFrame,
+            mode: 'spectator',
+            claimedByMemberId: old.claimedByMemberId,
+            claimedByName: old.claimedByName,
+          };
+        } else {
+          nextSlot = {
+            playerNum: p.playerNum,
+            originalName: p.name,
+            teamId: p.teamId,
+            allyTeamId: p.allyTeamId,
+            originalStatus: p.status,
+            lastCommandFrame: p.lastCommandFrame,
+            mode: 'spectator',
+            claimedByMemberId: null,
+            claimedByName: null,
+          };
         }
-        room.slotPasswords.delete(p.playerNum);
-        return {
+      } else if (old && old.originalStatus !== 'spectator' && old.mode === 'human' && old.claimedByMemberId) {
+        nextSlot = {
+          playerNum: p.playerNum,
+          originalName: p.name,
+          teamId: p.teamId,
+          allyTeamId: p.allyTeamId,
+          originalStatus: p.status,
+          lastCommandFrame: p.lastCommandFrame,
+          mode: 'human',
+          claimedByMemberId: old.claimedByMemberId,
+          claimedByName: old.claimedByName,
+        };
+      } else if (old && old.originalStatus !== 'spectator' && old.mode === 'ai') {
+        nextSlot = {
+          playerNum: p.playerNum,
+          originalName: p.name,
+          teamId: p.teamId,
+          allyTeamId: p.allyTeamId,
+          originalStatus: p.status,
+          lastCommandFrame: p.lastCommandFrame,
+          mode: 'ai',
+          claimedByMemberId: null,
+          claimedByName: null,
+          ...(old.aiShortName ? { aiShortName: old.aiShortName } : {}),
+          ...(old.aiVersion ? { aiVersion: old.aiVersion } : {}),
+          ...(old.aiOptions ? { aiOptions: old.aiOptions } : {}),
+        };
+      } else {
+        nextSlot = {
           playerNum: p.playerNum,
           originalName: p.name,
           teamId: p.teamId,
@@ -350,85 +408,16 @@ export class RoomManager {
         };
       }
 
-      if (p.status === 'spectator') {
-        if (old && old.originalStatus === 'spectator' && old.claimedByMemberId) {
-          return {
-            playerNum: p.playerNum,
-            originalName: p.name,
-            teamId: p.teamId,
-            allyTeamId: p.allyTeamId,
-            originalStatus: p.status,
-            lastCommandFrame: p.lastCommandFrame,
-            mode: 'spectator',
-            claimedByMemberId: old.claimedByMemberId,
-            claimedByName: old.claimedByName,
-          };
-        }
-        if (old?.claimedByMemberId) {
-          const claimant = room.members.get(old.claimedByMemberId);
-          if (claimant && claimant.claimedPlayerNum === p.playerNum) {
-            claimant.claimedPlayerNum = null;
-            claimant.ready = false;
-          }
+      if (old?.claimedByMemberId && nextSlot.claimedByMemberId !== old.claimedByMemberId) {
+        const claimant = room.members.get(old.claimedByMemberId);
+        if (claimant && claimant.claimedPlayerNum === p.playerNum) {
+          claimant.claimedPlayerNum = null;
+          claimant.ready = false;
         }
         room.slotPasswords.delete(p.playerNum);
-        return {
-          playerNum: p.playerNum,
-          originalName: p.name,
-          teamId: p.teamId,
-          allyTeamId: p.allyTeamId,
-          originalStatus: p.status,
-          lastCommandFrame: p.lastCommandFrame,
-          mode: 'spectator',
-          claimedByMemberId: null,
-          claimedByName: null,
-        };
       }
 
-      // active or disconnected
-      if (old && old.originalStatus !== 'spectator') {
-        if (old.mode === 'human' && old.claimedByMemberId) {
-          return {
-            playerNum: p.playerNum,
-            originalName: p.name,
-            teamId: p.teamId,
-            allyTeamId: p.allyTeamId,
-            originalStatus: p.status,
-            lastCommandFrame: p.lastCommandFrame,
-            mode: 'human',
-            claimedByMemberId: old.claimedByMemberId,
-            claimedByName: old.claimedByName,
-          };
-        }
-        if (old.mode === 'ai') {
-          return {
-            playerNum: p.playerNum,
-            originalName: p.name,
-            teamId: p.teamId,
-            allyTeamId: p.allyTeamId,
-            originalStatus: p.status,
-            lastCommandFrame: p.lastCommandFrame,
-            mode: 'ai',
-            claimedByMemberId: null,
-            claimedByName: null,
-            ...(old.aiShortName ? { aiShortName: old.aiShortName } : {}),
-            ...(old.aiVersion ? { aiVersion: old.aiVersion } : {}),
-            ...(old.aiOptions ? { aiOptions: old.aiOptions } : {}),
-          };
-        }
-      }
-
-      return {
-        playerNum: p.playerNum,
-        originalName: p.name,
-        teamId: p.teamId,
-        allyTeamId: p.allyTeamId,
-        originalStatus: p.status,
-        lastCommandFrame: p.lastCommandFrame,
-        mode: 'unclaimed',
-        claimedByMemberId: null,
-        claimedByName: null,
-      };
+      return nextSlot;
     });
 
     return this.toRoomState(room);
