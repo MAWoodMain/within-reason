@@ -697,3 +697,36 @@ set -eu
 		t.Errorf("script.txt mismatch:\ngot:\n%s\nwant:\n%s", string(scriptBytes), RenderClientScript(payload))
 	}
 }
+
+func TestBuildPrDownloaderEnvDefaultsAndOverrides(t *testing.T) {
+	env := buildPrDownloaderEnv([]string{"PATH=/usr/bin"})
+	asMap := map[string]string{}
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			asMap[k] = v
+		}
+	}
+	if asMap["PRD_HTTP_SEARCH_URL"] != "https://files-cdn.beyondallreason.dev/find" {
+		t.Errorf("unexpected PRD_HTTP_SEARCH_URL: %q", asMap["PRD_HTTP_SEARCH_URL"])
+	}
+	if asMap["PRD_RAPID_USE_STREAMER"] != "false" {
+		t.Errorf("unexpected PRD_RAPID_USE_STREAMER: %q", asMap["PRD_RAPID_USE_STREAMER"])
+	}
+	if asMap["PRD_RAPID_REPO_MASTER"] != "https://repos-cdn.beyondallreason.dev/repos.gz" {
+		t.Errorf("unexpected PRD_RAPID_REPO_MASTER: %q", asMap["PRD_RAPID_REPO_MASTER"])
+	}
+
+	overridden := buildPrDownloaderEnv([]string{"PRD_HTTP_SEARCH_URL=https://custom.example/find"})
+	count := 0
+	for _, kv := range overridden {
+		if strings.HasPrefix(kv, "PRD_HTTP_SEARCH_URL=") {
+			count++
+			if kv != "PRD_HTTP_SEARCH_URL=https://custom.example/find" {
+				t.Errorf("override lost: %q", kv)
+			}
+		}
+	}
+	if count != 1 {
+		t.Errorf("expected 1 PRD_HTTP_SEARCH_URL entry, got %d", count)
+	}
+}

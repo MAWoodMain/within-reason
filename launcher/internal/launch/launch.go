@@ -319,6 +319,7 @@ func EnsureAssets(ctx context.Context, install detect.BarInstall, isolatedDir st
 	}
 
 	cmd := exec.CommandContext(ctx, install.PrDownloaderBin, args...)
+	cmd.Env = buildPrDownloaderEnv(os.Environ())
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		trimmed := strings.TrimSpace(string(output))
@@ -329,6 +330,37 @@ func EnsureAssets(ctx context.Context, install detect.BarInstall, isolatedDir st
 	}
 
 	return nil
+}
+
+const (
+	defaultBarHTTPSearchURL  = "https://files-cdn.beyondallreason.dev/find"
+	defaultBarRapidUseStream = "false"
+	defaultBarRapidMasterURL = "https://repos-cdn.beyondallreason.dev/repos.gz"
+)
+
+// buildPrDownloaderEnv returns a copy of baseEnv with BAR's official CDN
+// endpoints populated for any PRD_* variable not already explicitly set.
+// Without these, pr-downloader falls back to legacy springfiles.springrts.com.
+func buildPrDownloaderEnv(baseEnv []string) []string {
+	defaults := []struct{ key, val string }{
+		{"PRD_HTTP_SEARCH_URL", defaultBarHTTPSearchURL},
+		{"PRD_RAPID_USE_STREAMER", defaultBarRapidUseStream},
+		{"PRD_RAPID_REPO_MASTER", defaultBarRapidMasterURL},
+	}
+	present := make(map[string]bool, len(defaults))
+	env := make([]string, 0, len(baseEnv)+len(defaults))
+	for _, entry := range baseEnv {
+		env = append(env, entry)
+		if k, v, ok := strings.Cut(entry, "="); ok && strings.TrimSpace(v) != "" {
+			present[strings.ToUpper(k)] = true
+		}
+	}
+	for _, d := range defaults {
+		if !present[d.key] {
+			env = append(env, d.key+"="+d.val)
+		}
+	}
+	return env
 }
 
 // RunJoin parses the bar-resume:// URI, fetches and validates the launch payload,
