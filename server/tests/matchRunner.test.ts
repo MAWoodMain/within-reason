@@ -697,12 +697,14 @@ describe('MatchRunner & server orchestrator wiring', () => {
 
     const runner = new MatchRunner({
       barDataDir: barDir,
+      assetCacheDir: path.join(stubRoot, 'cache'),
       dedicatedBin: stubDedicated,
       headlessBin: stubHeadless,
       aiWorkerWidgetPath: widgetPath,
       tempBaseDir,
       startupTimeoutMs: 5_000,
       stopGraceMs: 500,
+      workerSpawnStaggerMs: 0,
     });
     cleanups.push(() => runner.stop());
 
@@ -1558,5 +1560,216 @@ describe('MatchRunner & server orchestrator wiring', () => {
 
     await runner.stop();
     expect(runner.getStatus()).toBe('STOPPED');
+  });
+
+  it('sets 300s timeouts, symlinks cache/paths, pre-seeds and persists ArchiveCache*.lua, and staggers multi-worker spawns', async () => {
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-worker-cache-'));
+    const tempBaseDir = path.join(stubRoot, 'matches');
+    const barDir = path.join(stubRoot, 'bar');
+    const engineDir = path.join(barDir, 'engine', 'recoil_2026.09.03');
+    const assetCacheDir = path.join(stubRoot, 'asset-cache');
+    const widgetPath = path.join(stubRoot, 'bar_resume_ai_worker.lua');
+    const workerSeedLog = path.join(stubRoot, 'worker-seed.log');
+
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+    fs.mkdirSync(engineDir, { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'cache'), { recursive: true });
+    fs.mkdirSync(path.join(assetCacheDir, 'cache'), { recursive: true });
+    fs.writeFileSync(widgetPath, '-- stub widget\n', 'utf8');
+
+    // Seed ArchiveCache20.lua in assetCacheDir/cache/ (should take precedence over barDir/cache/)
+    fs.writeFileSync(
+      path.join(barDir, 'cache', 'ArchiveCache20.lua'),
+      '-- fallback-from-bar-data\n',
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(assetCacheDir, 'cache', 'ArchiveCache20.lua'),
+      '-- pre-seeded-from-asset-cache\n',
+      'utf8',
+    );
+
+    const stubDedicated = path.join(stubRoot, 'stub-dedicated.sh');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env sh',
+        'trap "exit 0" TERM INT',
+        'echo "[BarResume] STATE=WAITING_FOR_CLIENTS expected=3"',
+        'sleep 0.25',
+        'echo "[BarResume] STATE=REPLAYING_DEMO targetFrame=100"',
+        'sleep 0.05',
+        'echo "[BarResume] STATE=LIVE frame=100"',
+        'while true; do sleep 0.05; done',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const stubHeadless = path.join(stubRoot, 'stub-headless.sh');
+    fs.writeFileSync(
+      stubHeadless,
+      [
+        '#!/usr/bin/env sh',
+        'trap "exit 0" TERM INT',
+        'wname="$(basename "$(pwd)")"',
+        `printf '%s:%s\\n' "$wname" "$(cat cache/ArchiveCache20.lua)" >> "${workerSeedLog}"`,
+        'if [ "$wname" = "worker-0" ]; then',
+        '  printf "%s\\n" "-- newly-generated-archive-cache" > cache/ArchiveCache20.lua',
+        'fi',
+        'while true; do sleep 0.05; done',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    cleanups.push(async () => {
+      fs.rmSync(stubRoot, { recursive: true, force: true });
+    });
+
+    const runner = new MatchRunner({
+      barDataDir: barDir,
+      assetCacheDir,
+      dedicatedBin: stubDedicated,
+      headlessBin: stubHeadless,
+      aiWorkerWidgetPath: widgetPath,
+      tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 300,
+      workerSpawnStaggerMs: 60,
+    });
+    cleanups.push(() => runner.stop());
+
+    const livePromise = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for LIVE')), 5_000);
+      const check = (ev: MatchStateEvent) => {
+        if (ev.status === 'LIVE') {
+          clearTimeout(timer);
+          runner.off('state', check);
+          resolve();
+        } else if (ev.status === 'ERROR') {
+          clearTimeout(timer);
+          runner.off('state', check);
+          reject(new Error(ev.matchError ?? ev.detail));
+        }
+      };
+      runner.on('state', check);
+    });
+
+    const startMs = Date.now();
+    await runner.start({
+      roomId: 'worker-cache-room',
+      engineVersion: '2026.09.03',
+      targetFrame: 100,
+      demoBuffer: Buffer.from('stub-demo'),
+      resumeConfig: {
+        hostPort: 9458,
+        slots: [
+          { playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 },
+          { playerNum: 1, role: 'ai', teamId: 1, aiShortName: 'BARb' },
+          { playerNum: 2, role: 'ai', teamId: 2, aiShortName: 'BARb' },
+        ],
+        aiWorkers: [
+          { workerIndex: 0, playerNum: 10, name: 'AI_0', password: 'ai0', assignedTeams: [1] },
+          { workerIndex: 1, playerNum: 11, name: 'AI_1', password: 'ai1', assignedTeams: [2] },
+        ],
+      },
+    });
+    const elapsedMs = Date.now() - startMs;
+    expect(elapsedMs).toBeGreaterThanOrEqual(50);
+
+    const workDir = runner.getWorkDir()!;
+
+    // 1. Server & worker springsettings.cfg timeouts bumped to 300
+    const serverCfg = fs.readFileSync(path.join(workDir, 'server', 'springsettings.cfg'), 'utf8');
+    expect(serverCfg).toContain('InitialNetworkTimeout = 300');
+    expect(serverCfg).toContain('NetworkTimeout = 300');
+    expect(serverCfg).toContain('ReconnectTimeout = 300');
+
+    for (const idx of [0, 1]) {
+      const wDir = path.join(workDir, `worker-${idx}`);
+      const workerCfg = fs.readFileSync(path.join(wDir, 'springsettings.cfg'), 'utf8');
+      expect(workerCfg).toContain('HangTimeout = 300');
+      expect(workerCfg).toContain('InitialNetworkTimeout = 300');
+      expect(workerCfg).toContain('NetworkTimeout = 300');
+      expect(workerCfg).toContain('ReconnectTimeout = 300');
+
+      // 2. cache/paths symlinked to <assetCacheDir>/cache/paths
+      const pathsLink = path.join(wDir, 'cache', 'paths');
+      expect(fs.lstatSync(pathsLink).isSymbolicLink()).toBe(true);
+      expect(fs.readlinkSync(pathsLink)).toBe(path.join(assetCacheDir, 'cache', 'paths'));
+
+      // Pre-seeded ArchiveCache20.lua is a regular copied file (not a symlink)
+      const archiveCacheFile = path.join(wDir, 'cache', 'ArchiveCache20.lua');
+      expect(fs.lstatSync(archiveCacheFile).isFile()).toBe(true);
+      expect(fs.lstatSync(archiveCacheFile).isSymbolicLink()).toBe(false);
+    }
+
+    expect(fs.existsSync(path.join(assetCacheDir, 'cache', 'paths'))).toBe(true);
+
+    await livePromise;
+
+    // Both workers observed the pre-seeded content on launch
+    const seedLines = fs.readFileSync(workerSeedLog, 'utf8').trim().split('\n');
+    expect(seedLines).toEqual([
+      'worker-0:-- pre-seeded-from-asset-cache',
+      'worker-1:-- pre-seeded-from-asset-cache',
+    ]);
+
+    // 3. Newly generated ArchiveCache20.lua in worker-0/cache/ persisted back to assetCacheDir/cache/
+    const persisted = fs.readFileSync(
+      path.join(assetCacheDir, 'cache', 'ArchiveCache20.lua'),
+      'utf8',
+    );
+    expect(persisted).toBe('-- newly-generated-archive-cache\n');
+    expect(
+      fs
+        .readdirSync(path.join(assetCacheDir, 'cache'))
+        .filter((f) => f.includes('.tmp-')),
+    ).toEqual([]);
+
+    await runner.stop();
+
+    // 4. Fallback to barDataDir/cache/ when assetCacheDir/cache/ has no ArchiveCache*.lua
+    fs.rmSync(path.join(assetCacheDir, 'cache', 'ArchiveCache20.lua'));
+    fs.rmSync(workerSeedLog);
+
+    const runnerFallback = new MatchRunner({
+      barDataDir: barDir,
+      assetCacheDir,
+      dedicatedBin: stubDedicated,
+      headlessBin: stubHeadless,
+      aiWorkerWidgetPath: widgetPath,
+      tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 300,
+      workerSpawnStaggerMs: 0,
+    });
+    cleanups.push(() => runnerFallback.stop());
+
+    await runnerFallback.start({
+      roomId: 'worker-cache-fallback-room',
+      engineVersion: '2026.09.03',
+      targetFrame: 100,
+      demoBuffer: Buffer.from('stub-demo'),
+      resumeConfig: {
+        hostPort: 9459,
+        slots: [
+          { playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 },
+          { playerNum: 1, role: 'ai', teamId: 1, aiShortName: 'BARb' },
+        ],
+        aiWorkers: [
+          { workerIndex: 0, playerNum: 10, name: 'AI_0', password: 'ai0', assignedTeams: [1] },
+        ],
+      },
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(fs.readFileSync(workerSeedLog, 'utf8').trim()).toBe(
+      'worker-0:-- fallback-from-bar-data',
+    );
+    await runnerFallback.stop();
+    expect(
+      fs.readFileSync(path.join(assetCacheDir, 'cache', 'ArchiveCache20.lua'), 'utf8'),
+    ).toBe('-- newly-generated-archive-cache\n');
   });
 });

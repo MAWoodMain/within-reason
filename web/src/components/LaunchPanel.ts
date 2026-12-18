@@ -14,6 +14,7 @@ import {
   formatLaunchButtonLabel,
   formatMatchStatusLabel,
   formatSyncBarrierCaption,
+  getLaunchDisabledReason,
   isLaunchEnabled,
   isMatchStatusActive,
   shouldInvalidateLaunchPreview,
@@ -353,7 +354,13 @@ export class LaunchPanel {
         joinToken,
       );
       const cliCommand = buildCliFallbackCommand(launchUri);
-      const launchEnabled = isLaunchEnabled(state.matchStatus);
+      const launchEnabled = isLaunchEnabled(
+        state.matchStatus,
+        state.matchStatusDetail,
+      );
+      const launchDisabledReason =
+        getLaunchDisabledReason(state.matchStatus, state.matchStatusDetail) ??
+        'Start the match first';
       const playerName =
         myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
 
@@ -367,7 +374,7 @@ export class LaunchPanel {
             : {
                 'aria-disabled': 'true',
                 tabindex: '-1',
-                title: 'Start the match first',
+                title: launchDisabledReason,
               }),
         },
       });
@@ -381,7 +388,7 @@ export class LaunchPanel {
         launchBlock.append(
           el('p', {
             className: 'hint-note launch-guard-note',
-            text: 'Start the match first',
+            text: launchDisabledReason,
             attrs: { role: 'status' },
           }),
         );

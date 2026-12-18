@@ -309,8 +309,37 @@ export function isMatchStatusActive(status: MatchStatus): boolean {
   );
 }
 
-export function isLaunchEnabled(matchStatus: MatchStatus): boolean {
-  return isMatchStatusActive(matchStatus);
+export function isServerDownloadingAssets(
+  matchStatus: MatchStatus,
+  matchStatusDetail?: string | null,
+): boolean {
+  return (
+    matchStatus === 'WAITING_FOR_CLIENTS' &&
+    (matchStatusDetail ?? '').startsWith('Downloading missing')
+  );
+}
+
+export function isLaunchEnabled(
+  matchStatus: MatchStatus,
+  matchStatusDetail?: string | null,
+): boolean {
+  if (!isMatchStatusActive(matchStatus)) {
+    return false;
+  }
+  return !isServerDownloadingAssets(matchStatus, matchStatusDetail);
+}
+
+export function getLaunchDisabledReason(
+  matchStatus: MatchStatus,
+  matchStatusDetail?: string | null,
+): string | null {
+  if (isServerDownloadingAssets(matchStatus, matchStatusDetail)) {
+    return 'Downloading map/game on server…';
+  }
+  if (!isMatchStatusActive(matchStatus)) {
+    return 'Start the match first';
+  }
+  return null;
 }
 
 export function formatLaunchButtonLabel(

@@ -718,27 +718,78 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 	return nil
 }
 
-// ensureIsolatedSpringSettings creates <isolatedDir>/springsettings.cfg if it
-// does not already exist, seeding it with a read-only copy of
-// <barDataDir>/springsettings.cfg when available so players retain their BAR
-// settings without ever letting Recoil touch barDataDir.
-func ensureIsolatedSpringSettings(barDataDir, isolatedDir string) error {
-	dstPath := filepath.Join(isolatedDir, "springsettings.cfg")
-	if _, err := os.Stat(dstPath); err == nil {
-		return nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("stat isolated springsettings.cfg %q: %w", dstPath, err)
+var isolatedSpringSettingsOverrides = []struct {
+	key   string
+	value string
+}{
+	{"LogFlush", "1"},
+	{"InitialNetworkTimeout", "60"},
+	{"NetworkTimeout", "60"},
+}
+
+func applySpringSettingsOverrides(raw string) string {
+	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
 	}
 
-	var seed []byte
-	if strings.TrimSpace(barDataDir) != "" {
-		srcPath := filepath.Join(barDataDir, "springsettings.cfg")
-		if raw, err := os.ReadFile(srcPath); err == nil {
-			seed = raw
+	seen := make(map[string]bool, len(isolatedSpringSettingsOverrides))
+	out := make([]string, 0, len(lines)+len(isolatedSpringSettingsOverrides))
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		matchedKey := ""
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, ";") && !strings.HasPrefix(trimmed, "//") {
+			if k, _, ok := strings.Cut(trimmed, "="); ok {
+				key := strings.TrimSpace(k)
+				for _, ov := range isolatedSpringSettingsOverrides {
+					if strings.EqualFold(key, ov.key) {
+						matchedKey = ov.key
+						if !seen[ov.key] {
+							seen[ov.key] = true
+							out = append(out, ov.key+" = "+ov.value)
+						}
+						break
+					}
+				}
+			}
+		}
+		if matchedKey == "" {
+			out = append(out, line)
 		}
 	}
 
-	if err := os.WriteFile(dstPath, seed, 0o644); err != nil {
+	for _, ov := range isolatedSpringSettingsOverrides {
+		if !seen[ov.key] {
+			out = append(out, ov.key+" = "+ov.value)
+		}
+	}
+
+	return strings.Join(out, "\n") + "\n"
+}
+
+// ensureIsolatedSpringSettings creates <isolatedDir>/springsettings.cfg if it
+// does not already exist (seeding it with a read-only copy of
+// <barDataDir>/springsettings.cfg when available) and ensures LogFlush = 1,
+// InitialNetworkTimeout = 60, and NetworkTimeout = 60 are set without ever
+// modifying barDataDir.
+func ensureIsolatedSpringSettings(barDataDir, isolatedDir string) error {
+	dstPath := filepath.Join(isolatedDir, "springsettings.cfg")
+	var base []byte
+	if existing, err := os.ReadFile(dstPath); err == nil {
+		base = existing
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read isolated springsettings.cfg %q: %w", dstPath, err)
+	} else if strings.TrimSpace(barDataDir) != "" {
+		srcPath := filepath.Join(barDataDir, "springsettings.cfg")
+		if raw, err := os.ReadFile(srcPath); err == nil {
+			base = raw
+		}
+	}
+
+	updated := applySpringSettingsOverrides(string(base))
+	if err := os.WriteFile(dstPath, []byte(updated), 0o644); err != nil {
 		return fmt.Errorf("write isolated springsettings.cfg %q: %w", dstPath, err)
 	}
 	return nil

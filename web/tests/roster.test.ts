@@ -17,6 +17,7 @@ import {
   formatSyncBarrierCaption,
   getBulkAiActionState,
   getInGameSlotStatus,
+  getLaunchDisabledReason,
   getSlotActionModel,
   groupSlotsByAllyTeam,
   isLaunchEnabled,
@@ -290,15 +291,42 @@ describe('launch URI, CLI fallback, invite links, status labels, and colors', ()
     expect(teamColorToCss(null, 2)).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
-  it('enables Launch BAR only once matchStatus indicates spring-dedicated is listening', () => {
+  it('enables Launch BAR only once matchStatus indicates spring-dedicated is listening (and disables while downloading assets)', () => {
     expect(isLaunchEnabled('IDLE')).toBe(false);
     expect(isLaunchEnabled('STOPPED')).toBe(false);
     expect(isLaunchEnabled('ERROR')).toBe(false);
+
+    expect(
+      isLaunchEnabled(
+        'WAITING_FOR_CLIENTS',
+        'Downloading missing map Aurelia v4.1...',
+      ),
+    ).toBe(false);
+    expect(
+      getLaunchDisabledReason(
+        'WAITING_FOR_CLIENTS',
+        'Downloading missing map Aurelia v4.1...',
+      ),
+    ).toBe('Downloading map/game on server…');
+
+    expect(
+      isLaunchEnabled(
+        'WAITING_FOR_CLIENTS',
+        'Waiting for 2 client(s) (expected=2)',
+      ),
+    ).toBe(true);
+    expect(
+      getLaunchDisabledReason(
+        'WAITING_FOR_CLIENTS',
+        'Waiting for 2 client(s) (expected=2)',
+      ),
+    ).toBeNull();
 
     expect(isLaunchEnabled('WAITING_FOR_CLIENTS')).toBe(true);
     expect(isLaunchEnabled('REPLAYING_DEMO')).toBe(true);
     expect(isLaunchEnabled('SYNC_BARRIER')).toBe(true);
     expect(isLaunchEnabled('LIVE')).toBe(true);
+    expect(getLaunchDisabledReason('IDLE')).toBe('Start the match first');
   });
 
   it('formats Launch BAR vs Launch / Rejoin BAR button label depending on matchStatus', () => {

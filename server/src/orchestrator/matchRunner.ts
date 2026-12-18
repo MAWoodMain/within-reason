@@ -55,6 +55,8 @@ export interface MatchRunnerOptions {
   startupTimeoutMs?: number;
   /** Grace period between SIGTERM and SIGKILL on stop() (default 5000ms) */
   stopGraceMs?: number;
+  /** Delay in milliseconds between spawning consecutive AI workers (default 1500ms) */
+  workerSpawnStaggerMs?: number;
 }
 
 export interface MatchStartOptions {
@@ -78,6 +80,7 @@ interface TrackedChild {
 
 const DEFAULT_STARTUP_TIMEOUT_MS = 20_000;
 const DEFAULT_STOP_GRACE_MS = 5_000;
+const DEFAULT_WORKER_SPAWN_STAGGER_MS = 1_500;
 const SIGKILL_WAIT_MS = 2_000;
 const MAX_RECENT_LOGS = 80;
 const MAX_TELEMETRY_LOGS = 30;
@@ -601,6 +604,31 @@ function linkIsolationAssets(
   }
 }
 
+function listArchiveCacheFiles(cacheDir: string): string[] {
+  if (!fs.existsSync(cacheDir)) {
+    return [];
+  }
+  try {
+    const files: string[] = [];
+    for (const name of fs.readdirSync(cacheDir)) {
+      if (!name.startsWith('ArchiveCache') || !name.endsWith('.lua')) {
+        continue;
+      }
+      const fullPath = path.join(cacheDir, name);
+      try {
+        if (fs.statSync(fullPath).isFile()) {
+          files.push(fullPath);
+        }
+      } catch {
+        // Ignore unreadable or broken archive cache file
+      }
+    }
+    return files;
+  } catch {
+    return [];
+  }
+}
+
 function attachLineReader(
   stream: NodeJS.ReadableStream | null,
   onLine: (line: string) => void,
@@ -645,6 +673,7 @@ export class MatchRunner extends EventEmitter {
   private readonly options: MatchRunnerOptions;
   private status: MatchStatus = 'IDLE';
   private workDir: string | null = null;
+  private currentAssetCacheDir: string | null = null;
   private children: TrackedChild[] = [];
   private workerCount = 0;
   private targetFrame = 0;
@@ -739,6 +768,7 @@ export class MatchRunner extends EventEmitter {
     const assetCacheDir = path.resolve(
       this.options.assetCacheDir ?? resolveDefaultAssetCacheDir(),
     );
+    this.currentAssetCacheDir = assetCacheDir;
     const engineDir = resolveEngineDir(
       barDataDir,
       config.engineVersion,
@@ -811,9 +841,9 @@ export class MatchRunner extends EventEmitter {
         [
           'LogFlush = 1',
           'ServerRecordDemos = 0',
-          'InitialNetworkTimeout = 60',
-          'NetworkTimeout = 60',
-          'ReconnectTimeout = 60',
+          'InitialNetworkTimeout = 300',
+          'NetworkTimeout = 300',
+          'ReconnectTimeout = 300',
           'LinkOutgoingBandwidth = 2097152',
           'LinkIncomingMaxPacketRate = 4096',
           'LinkIncomingPeakBandwidth = 2097152',
@@ -955,7 +985,20 @@ export class MatchRunner extends EventEmitter {
       }
 
       // Now that spring-dedicated is bound and in WAITING_FOR_CLIENTS, launch all AI workers
-      for (const pw of preparedWorkers) {
+      const workerSpawnStaggerMs =
+        preparedWorkers.length > 1
+          ? (this.options.workerSpawnStaggerMs ?? DEFAULT_WORKER_SPAWN_STAGGER_MS)
+          : 0;
+      for (let i = 0; i < preparedWorkers.length; i++) {
+        if (i > 0 && workerSpawnStaggerMs > 0) {
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, workerSpawnStaggerMs),
+          );
+          if (this.stopping) {
+            throw new MatchCancelledError('Match stopped during startup');
+          }
+        }
+        const pw = preparedWorkers[i];
         const workerProc = spawn(
           headlessBin,
           ['--isolation-dir', pw.writeDir, '--nocolor', pw.scriptPath],
@@ -1177,6 +1220,22 @@ export class MatchRunner extends EventEmitter {
     config: MatchStartOptions,
   ): Array<{ workerIndex: number; writeDir: string; scriptPath: string }> {
     const workers = config.resumeConfig.aiWorkers ?? [];
+    if (workers.length === 0) {
+      return [];
+    }
+
+    const sharedCacheDir = path.join(assetCacheDir, 'cache');
+    const sharedPathsDir = path.join(sharedCacheDir, 'paths');
+    fs.mkdirSync(sharedPathsDir, { recursive: true });
+
+    let seedArchiveCaches = listArchiveCacheFiles(sharedCacheDir);
+    if (
+      seedArchiveCaches.length === 0 &&
+      path.resolve(barDataDir) !== path.resolve(assetCacheDir)
+    ) {
+      seedArchiveCaches = listArchiveCacheFiles(path.join(barDataDir, 'cache'));
+    }
+
     const slotByTeam = new Map<
       number,
       { aiShortName?: string; aiVersion?: string }
@@ -1203,6 +1262,20 @@ export class MatchRunner extends EventEmitter {
       const writeDir = path.join(workDir, `worker-${worker.workerIndex}`);
       linkIsolationAssets(writeDir, barDataDir, engineDir, assetCacheDir);
 
+      const workerCacheDir = path.join(writeDir, 'cache');
+      fs.mkdirSync(workerCacheDir, { recursive: true });
+      symlinkIfExists(sharedPathsDir, path.join(workerCacheDir, 'paths'));
+      for (const archiveCacheSrc of seedArchiveCaches) {
+        try {
+          fs.copyFileSync(
+            archiveCacheSrc,
+            path.join(workerCacheDir, path.basename(archiveCacheSrc)),
+          );
+        } catch {
+          // Best-effort pre-seeding; worker can regenerate ArchiveCache if needed
+        }
+      }
+
       fs.writeFileSync(
         path.join(writeDir, 'springsettings.cfg'),
         [
@@ -1210,10 +1283,10 @@ export class MatchRunner extends EventEmitter {
           'LogFlush = 1',
           'ShowClock = 0',
           'RecordDemo = 0',
-          'HangTimeout = 60',
-          'InitialNetworkTimeout = 60',
-          'NetworkTimeout = 60',
-          'ReconnectTimeout = 60',
+          'HangTimeout = 300',
+          'InitialNetworkTimeout = 300',
+          'NetworkTimeout = 300',
+          'ReconnectTimeout = 300',
           'UseNetMessageSmoothingBuffer = 0',
           'LinkIncomingMaxPacketRate = 4096',
           'LinkIncomingPeakBandwidth = 2097152',
@@ -1303,6 +1376,41 @@ export class MatchRunner extends EventEmitter {
     }
 
     return prepared;
+  }
+
+  private persistWorkerArchiveCache(assetCacheDir: string): void {
+    if (!this.workDir || !assetCacheDir) {
+      return;
+    }
+    const worker0CacheDir = path.join(this.workDir, 'worker-0', 'cache');
+    const archiveCacheFiles = listArchiveCacheFiles(worker0CacheDir);
+    if (archiveCacheFiles.length === 0) {
+      return;
+    }
+    const sharedCacheDir = path.join(assetCacheDir, 'cache');
+    try {
+      fs.mkdirSync(sharedCacheDir, { recursive: true });
+    } catch {
+      return;
+    }
+    for (const srcPath of archiveCacheFiles) {
+      const baseName = path.basename(srcPath);
+      const dstPath = path.join(sharedCacheDir, baseName);
+      const tmpPath = path.join(
+        sharedCacheDir,
+        `.${baseName}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      );
+      try {
+        fs.copyFileSync(srcPath, tmpPath);
+        fs.renameSync(tmpPath, dstPath);
+      } catch {
+        try {
+          fs.rmSync(tmpPath, { force: true });
+        } catch {
+          // Ignore temp file cleanup failure
+        }
+      }
+    }
   }
 
   private pushLog(line: string): void {
@@ -1424,6 +1532,9 @@ export class MatchRunner extends EventEmitter {
       /\[BarResume\]\s+STATE=REPLAYING_DEMO(?:\s+targetFrame=(\d+))?/,
     );
     if (replayingMatch) {
+      if (this.currentAssetCacheDir) {
+        this.persistWorkerArchiveCache(this.currentAssetCacheDir);
+      }
       const tf = replayingMatch[1] ? Number(replayingMatch[1]) : this.targetFrame;
       this.syncProgress = null;
       this.pushTelemetryLog(line);
@@ -1474,6 +1585,9 @@ export class MatchRunner extends EventEmitter {
 
     const liveMatch = line.match(/\[BarResume\]\s+STATE=LIVE(?:\s+frame=(\d+))?/);
     if (liveMatch) {
+      if (this.currentAssetCacheDir) {
+        this.persistWorkerArchiveCache(this.currentAssetCacheDir);
+      }
       const frame = liveMatch[1] ? Number(liveMatch[1]) : this.targetFrame;
       this.syncProgress = null;
       this.pushTelemetryLog(line);
@@ -1548,6 +1662,11 @@ export class MatchRunner extends EventEmitter {
     );
     this.children = [];
     this.workerCount = 0;
+
+    if (this.workDir && this.currentAssetCacheDir) {
+      this.persistWorkerArchiveCache(this.currentAssetCacheDir);
+    }
+    this.currentAssetCacheDir = null;
 
     if (this.workDir) {
       const dirToRemove = this.workDir;

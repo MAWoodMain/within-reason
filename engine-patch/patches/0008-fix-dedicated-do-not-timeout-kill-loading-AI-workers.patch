@@ -1,0 +1,34 @@
+From e76ebe0c1f9fd219a53a07be0df4064b525cb113 Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Fri, 18 Dec 2026 18:42:41 +0000
+Subject: [PATCH 8/8] fix(dedicated): do not timeout-kill loading AI workers
+ during WaitingForClients
+
+---
+ rts/Net/GameServer.cpp | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index a47419a..67f65ce 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -2154,8 +2154,15 @@ void CGameServer::ServerReadNet()
+ 		if (playerLink == nullptr)
+ 			continue;
+ 
++		// Local headless AI workers can spend >60s inflating archives / building path caches
++		// on slow disks during WaitingForClients; never prematurely timeout-kill them here
++		// (MatchRunner monitors worker OS exit directly).
++		const bool isLoadingResumeAIWorker =
++			IsResumeMode()
++			&& resumeController->GetState() == ResumeState::WaitingForClients
++			&& resumeController->IsAIWorkerPlayer(player.id);
+ 		const bool useInitialTimeout = !gameHasStarted || (IsResumeMode() && resumeController->GetState() != ResumeState::Live);
+-		if (playerLink->CheckTimeout(0, useInitialTimeout)) {
++		if (!isLoadingResumeAIWorker && playerLink->CheckTimeout(0, useInitialTimeout)) {
+ 			// this must happen BEFORE the reset!
+ 			const bool wasConnectedResumeClient = IsResumeMode() && !player.isFromDemo && player.myState != GameParticipant::DISCONNECTING;
+ 			const bool suppressPreDemoBroadcast = IsResumeMode() && resumeController->GetState() == ResumeState::WaitingForClients;
+-- 
+2.53.0
+

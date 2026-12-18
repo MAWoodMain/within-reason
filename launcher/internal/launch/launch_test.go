@@ -690,8 +690,16 @@ set -eu
 	if err != nil {
 		t.Fatalf("read isolated springsettings.cfg: %v", err)
 	}
-	if string(cfgBytes) != "Fullscreen = 0\n" {
-		t.Errorf("isolated springsettings.cfg = %q, want %q", string(cfgBytes), "Fullscreen = 0\n")
+	wantCfg := "Fullscreen = 0\nLogFlush = 1\nInitialNetworkTimeout = 60\nNetworkTimeout = 60\n"
+	if string(cfgBytes) != wantCfg {
+		t.Errorf("isolated springsettings.cfg = %q, want %q", string(cfgBytes), wantCfg)
+	}
+	srcCfgBytes, err := os.ReadFile(filepath.Join(barData, "springsettings.cfg"))
+	if err != nil {
+		t.Fatalf("read source springsettings.cfg: %v", err)
+	}
+	if string(srcCfgBytes) != "Fullscreen = 0\n" {
+		t.Errorf("source barData springsettings.cfg was modified: %q", string(srcCfgBytes))
 	}
 
 	scriptBytes, err := os.ReadFile(scriptPath)
@@ -1100,4 +1108,87 @@ func TestRunJoin_LogsSuccessFailureAndRotates(t *testing.T) {
 	if !strings.Contains(string(afterRotateBytes), "post-rotation error") {
 		t.Errorf("new log entry missing after rotation: %q", string(afterRotateBytes))
 	}
+}
+
+func TestEnsureIsolatedSpringSettings_OverridesWithoutModifyingSource(t *testing.T) {
+	t.Run("overrides conflicting values from barData without modifying barData", func(t *testing.T) {
+		tmp := t.TempDir()
+		barData := filepath.Join(tmp, "bar-data")
+		isolatedDir := filepath.Join(tmp, "isolated")
+		if err := os.MkdirAll(isolatedDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		origSource := "Fullscreen = 0\nLogFlush = 0\nInitialNetworkTimeout = 10\nNetworkTimeout = 15\n"
+		srcPath := filepath.Join(barData, "springsettings.cfg")
+		writeFile(t, srcPath, []byte(origSource), 0o444)
+
+		if err := ensureIsolatedSpringSettings(barData, isolatedDir); err != nil {
+			t.Fatalf("ensureIsolatedSpringSettings failed: %v", err)
+		}
+
+		gotBytes, err := os.ReadFile(filepath.Join(isolatedDir, "springsettings.cfg"))
+		if err != nil {
+			t.Fatalf("read isolated springsettings.cfg: %v", err)
+		}
+		got := string(gotBytes)
+		for _, wantLine := range []string{
+			"Fullscreen = 0",
+			"LogFlush = 1",
+			"InitialNetworkTimeout = 60",
+			"NetworkTimeout = 60",
+		} {
+			if !strings.Contains(got, wantLine) {
+				t.Errorf("isolated springsettings.cfg missing %q:\n%s", wantLine, got)
+			}
+		}
+		for _, unwanted := range []string{
+			"LogFlush = 0",
+			"InitialNetworkTimeout = 10",
+			"NetworkTimeout = 15",
+		} {
+			if strings.Contains(got, unwanted) {
+				t.Errorf("isolated springsettings.cfg kept stale %q:\n%s", unwanted, got)
+			}
+		}
+
+		afterSource, err := os.ReadFile(srcPath)
+		if err != nil {
+			t.Fatalf("read source springsettings.cfg: %v", err)
+		}
+		if string(afterSource) != origSource {
+			t.Errorf("source springsettings.cfg modified: got %q, want %q", string(afterSource), origSource)
+		}
+	})
+
+	t.Run("creates isolated springsettings.cfg with required settings when barData has none", func(t *testing.T) {
+		tmp := t.TempDir()
+		barData := filepath.Join(tmp, "bar-data")
+		isolatedDir := filepath.Join(tmp, "isolated")
+		if err := os.MkdirAll(barData, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(isolatedDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := ensureIsolatedSpringSettings(barData, isolatedDir); err != nil {
+			t.Fatalf("ensureIsolatedSpringSettings failed: %v", err)
+		}
+
+		gotBytes, err := os.ReadFile(filepath.Join(isolatedDir, "springsettings.cfg"))
+		if err != nil {
+			t.Fatalf("read isolated springsettings.cfg: %v", err)
+		}
+		got := string(gotBytes)
+		for _, wantLine := range []string{
+			"LogFlush = 1",
+			"InitialNetworkTimeout = 60",
+			"NetworkTimeout = 60",
+		} {
+			if !strings.Contains(got, wantLine) {
+				t.Errorf("isolated springsettings.cfg missing %q:\n%s", wantLine, got)
+			}
+		}
+	})
 }
