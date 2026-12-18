@@ -21,3 +21,26 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
 
 ### Next Step
 - Review and approve the three-phase implementation plans (`phase1-engine-resume-poc`, `phase2-lobby-and-analyzer`, `phase3-cross-platform-launcher`), then start Phase 1.
+
+---
+
+## Entry 2 — 2026-12-18 00:52 UTC: Phase 1 Complete — Patched `spring-dedicated` & Sharded `BARb` AI Takeover Verified
+
+**Goal:** Build and prove the end-to-end replay-to-live engine resume path on Recoil `2026.09.03` with zero client binary patches: multi-client headless sync at arbitrary timestamps `T`, live player takeover with swapped names, and sharded `spring-headless` `BARb` AI takeover across both allyTeams at early (5:00) and mid-game (15:00) timestamps.
+
+### Major Technical Discoveries & Problems Solved
+- **`GflagsExt.h` macro bug in Recoil `2026.09.03`:** Upstream's `DEFINE_uint32_EX` omits the `external_name` argument; `--resume-frame` had to be registered with `DEFINE_VARIABLE_EX` directly.
+- **Exact `NETMSG_RANDSEED` & `StartPlaying` timing:** Packet `#0` (`NETMSG_GAMEDATA`) carries a setup seed, while the actual simulation RNG seed arrives in the demo stream's `NETMSG_RANDSEED` before frame `0`. Replaying pre-game `NETMSG_STARTPOS`/`NETMSG_TEAM`/`NETMSG_LUAMSG` packets first and emitting `SendStartPlaying(0)` immediately before the first `KEYFRAME`/`NEWFRAME` matched frame-accurate sync checksums across all clients.
+- **`SERVER_PLAYER` (`255`) pause rejection:** Stock `NetCommands.cpp:388` rejects `NETMSG_PAUSE` with `playerNum == 255`. The server must pause/unpause at `SyncBarrier` using a connected client's valid `playerNum`.
+- **BAR `barwidgets.lua` user-widget VFS sandbox:** BAR strips `VFS.RAW` (`"r"`) from any user-widget `VFS.LoadFile()` path outside `LuaUI/`. Placing worker configs at `<write_dir>/LuaUI/Config/bar_resume_worker.json` (with fallback paths in `bar_resume_ai_worker.lua`) works cleanly under BAR's stock sandbox.
+- **`spring-headless` skips `CGame::Draw()` / `widget:Update()`:** Because headless clients never run `Draw()`, `widget:Update()` never fires while paused at `SyncBarrier`. Waking `bar_resume_ai_worker.lua` from `widget:PlayerChanged()` (triggered by `SendJoinTeam`) plus `GameFrame()`/`GamePaused()`/`Update()` executes `/aicontrol` immediately while paused.
+- **BAR `game_end.lua` caches `team.isAI` at frame `0` (critical AI takeover finding):** BAR's `LuaRules/Gadgets/game_end.lua` sets `teamInfo.isAI` once in `gadget:Initialize()` and never refreshes it after mid-game `/aicontrol`. Resigning the original demo players caused `game_end.lua` to see `allResigned == true` and call `Spring.KillTeam()` on frame `T+1` even with `BARb` attached! Solution: **never resign original demo players** (they stay disconnected, sending zero commands, keeping `allResigned == false`). Instead, during the paused `SyncBarrier`, `CGameServer` temporarily broadcasts `cheat 1`, joins each AI worker into its assigned allyTeam (`weAreAllied && cheating` satisfies stock `UnsyncedGameCommands.cpp`'s client-side `/aicontrol` check, stepping across allyTeams if needed), waits until every `BARb` reports `SKIRMAISTATE_ALIVE`, then broadcasts `cheat 0` and resigns the AI workers back to spectator before unpausing into `STATE=LIVE`.
+
+### Verification Results (`Kings Assault v1.3`, `2026.09.03`, 12 players, isolated sandbox)
+- **Headless multi-client sync (`test_headless_resume.py`, 4/4 PASS):** Verified `frame = 1800` and `frame = 9000` (+300 live frames, swapped names, live unit orders, matching checksums, zero desyncs), invalid password rejection, and out-of-order dynamic spectator/AI worker slot binding.
+- **Sharded `BARb` takeover at 5:00 (`frame = 9000`, `test_ai_takeover.py`, PASS):** 1 human + 2 sharded workers splitting 6 teams across both allyTeams (`[1,2,3]` on Worker 0, `[6,7,8]` on Worker 1, testing both `"stable"` and empty `""` version resolution). Zero pre-`T` AIs; all 6 `BARb 1.6.29` instances initialized in ~0.8s via `EOH::CreateSkirmishAI` -> `AIWrapper::SendUnitEvents`; all 6 issued 50–100+ real `NETMSG_AICOMMAND`s over 600 live frames with **zero desyncs**.
+- **Mid-game `BARb` adoption at 15:00 (`frame = 27000`, `test_ai_takeover.py`, PASS):** 1 human + 2 sharded workers adopting 4 mid-game bases (`t1=95`, `t2=49`, `t6=73`, `t7=47` units via `SendUnitEvents`) in ~0.8s; all 4 issued 100+ `NETMSG_AICOMMAND`s over 600 live frames (`296` and `791` observed orders on allied `t1`/`t2`) with **zero crashes, zero `BARb` init errors, and zero desyncs**. Note: fast-forwarding 27,000 frames of 12-player BAR sim under `spring-headless` with `LuaUI = 1` took ~8m22s (~54 sim fps).
+- **Host BAR installation strictly untouched** (verified via mtime snapshots across all tests).
+
+### Next Step
+- Begin Phase 2 (`docs/superpowers/plans/2026-12-17-phase2-lobby-and-analyzer.md`): Pure-TS `.sdfz` Replay Analyzer, Node/TS Lobby Server, Sharded `spring-headless` AI Pool (writing configs to `LuaUI/Config/bar_resume_worker.json`), and Web UI.

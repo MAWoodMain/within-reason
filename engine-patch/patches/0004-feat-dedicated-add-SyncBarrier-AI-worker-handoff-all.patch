@@ -1,0 +1,352 @@
+From 30098b2025bdd292eb18b58de6856192ed1b557a Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Fri, 18 Dec 2026 00:52:33 +0000
+Subject: [PATCH 4/4] feat(dedicated): add SyncBarrier AI worker handoff,
+ allyTeam stepping, and AI telemetry
+
+---
+ rts/Net/GameServer.cpp | 253 ++++++++++++++++++++++++++++++++++++++++-
+ rts/Net/GameServer.h   |  10 ++
+ 2 files changed, 261 insertions(+), 2 deletions(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index c274e80..59b2681 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -1317,8 +1317,26 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 
+ 				if (noHelperAIs)
+ 					Message(spring::format(NoHelperAI, players[a].name.c_str(), a));
+-				else if (demoReader == nullptr)
++				else if (demoReader == nullptr) {
+ 					Broadcast(packet); //forward data
++					if (IsResumeMode()
++						&& resumeController->GetState() == ResumeState::Live
++						&& resumeController->IsAIWorkerPlayer(static_cast<int>(a))
++						&& packet->length >= 6) {
++						const uint8_t aiId = packet->data[4];
++						const uint8_t aiTeamId = packet->data[5];
++						const uint32_t count = ++resumeAICommandCounts[static_cast<int>(aiTeamId)];
++						if (count == 1 || count == 10 || count == 50 || count == 100 || (count % 500 == 0)) {
++							EmitResumeStatus(spring::format(
++								"[BarResume] AI_COMMAND player=%u ai=%u team=%u count=%u",
++								static_cast<unsigned>(playerNum),
++								static_cast<unsigned>(aiId),
++								static_cast<unsigned>(aiTeamId),
++								count
++							));
++						}
++					}
++				}
+ 			} catch (const netcode::UnpackPacketException& ex) {
+ 				Message(spring::format("Player %s sent invalid AICommand: %s", players[a].name.c_str(), ex.what()));
+ 			}
+@@ -1338,8 +1356,28 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 
+ 				if (noHelperAIs)
+ 					Message(spring::format(NoHelperAI, players[a].name.c_str(), a));
+-				else if (demoReader == nullptr)
++				else if (demoReader == nullptr) {
+ 					Broadcast(packet); //forward data
++					if (IsResumeMode()
++						&& resumeController->GetState() == ResumeState::Live
++						&& resumeController->IsAIWorkerPlayer(static_cast<int>(a))
++						&& packet->length >= 5) {
++						const uint8_t aiId = packet->data[4];
++						if (aiId < MAX_AIS && skirmishAIs[aiId].first) {
++							const int aiTeamId = static_cast<int>(skirmishAIs[aiId].second.team);
++							const uint32_t count = ++resumeAICommandCounts[aiTeamId];
++							if (count == 1 || count == 10 || count == 50 || count == 100 || (count % 500 == 0)) {
++								EmitResumeStatus(spring::format(
++									"[BarResume] AI_COMMAND player=%u ai=%u team=%d count=%u",
++									static_cast<unsigned>(playerNum),
++									static_cast<unsigned>(aiId),
++									aiTeamId,
++									count
++								));
++							}
++						}
++					}
++				}
+ 			} catch (const netcode::UnpackPacketException& ex) {
+ 				Message(spring::format("Player %s sent invalid AICommands: %s", players[a].name.c_str(), ex.what()));
+ 			}
+@@ -1750,6 +1788,16 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 					tai->SetLeader(playerId);
+ 					tai->SetActive(true);
+ 				}
++
++				if (IsResumeMode()) {
++					EmitResumeStatus(spring::format(
++						"[BarResume] AI_ATTACHED player=%u ai=%u team=%u name=%s",
++						static_cast<unsigned>(playerId),
++						static_cast<unsigned>(skirmishAIId),
++						static_cast<unsigned>(aiTeamId),
++						aiName.c_str()
++					));
++				}
+ 			} catch (const netcode::UnpackPacketException& ex) {
+ 				Message(spring::format("[GameServer::%s][NETMSG_AI_CREATED] exception \"%s\" parsing message from player %s", ex.what(), players[a].name.c_str()));
+ 			}
+@@ -1792,6 +1840,15 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 			}
+ 			Broadcast(packet); // forward data
+ 
++			if (IsResumeMode() && newState == SKIRMAISTATE_ALIVE) {
++				EmitResumeStatus(spring::format(
++					"[BarResume] AI_ALIVE player=%u ai=%u team=%u",
++					static_cast<unsigned>(playerId),
++					static_cast<unsigned>(skirmishAIId),
++					static_cast<unsigned>(aiTeamId)
++				));
++			}
++
+ 			// skip resetting management state for reloading AI's; will be reinitialized instantly
+ 			if ((skirmishAIs[skirmishAIId].second.status = newState) == SKIRMAISTATE_DEAD && oldState != SKIRMAISTATE_RELOADING) {
+ 				skirmishAIs[skirmishAIId] = std::make_pair(false, GameSkirmishAI{});
+@@ -3696,6 +3753,12 @@ void CGameServer::EnterResumeSyncBarrier()
+ 	resumeDesyncDetected = false;
+ 	resumeLastSyncedCount = -1;
+ 	resumeHandoffReadyTime = spring_notime;
++	resumeAIWorkersPrepared = false;
++	resumeAIWorkersFinalized = false;
++	resumeCheatEnabledForAI = false;
++	resumeAIWaitStartTime = spring_notime;
++	resumeExpectedAITeams.clear();
++	resumeAICommandCounts.clear();
+ 
+ #ifdef SYNCCHECK
+ 	if (resumeSyncTargetFrame >= 0) {
+@@ -3799,11 +3862,27 @@ void CGameServer::StepResumeSyncBarrier()
+ 				}
+ 			}
+ 
++			PrepareResumeAIWorkers();
+ 			resumeHandoffReadyTime = spring_gettime();
+ 		}
+ 		return;
+ 	}
+ 
++	if (!resumeExpectedAITeams.empty() && !resumeAIWorkersFinalized) {
++		AdvanceResumeAIWorkersAllyTeams();
++		const bool allAlive = AreAllResumeAIsAlive();
++		const bool timedOut = (spring_gettime() - resumeAIWaitStartTime >= spring_secs(20));
++		if (!allAlive && !timedOut) {
++			return;
++		}
++		if (timedOut && !allAlive) {
++			LOG_L(L_WARNING, "[BarResume] AI attach barrier timed out after 20s; continuing to Live");
++		}
++		FinalizeResumeAIWorkers();
++		resumeAIWorkersFinalized = true;
++		resumeHandoffReadyTime = spring_gettime();
++	}
++
+ 	const int countdownSec = resumeController->GetHandoffCountdownSec();
+ 	if (spring_gettime() - resumeHandoffReadyTime < spring_secs(countdownSec)) {
+ 		return;
+@@ -3827,3 +3906,173 @@ void CGameServer::StepResumeSyncBarrier()
+ 	EmitResumeStatus(spring::format("[BarResume] STATE=LIVE frame=%d", serverFrameNum));
+ }
+ 
++void CGameServer::PrepareResumeAIWorkers()
++{
++	if (resumeAIWorkersPrepared || !IsResumeMode())
++		return;
++	resumeAIWorkersPrepared = true;
++	resumeExpectedAITeams.clear();
++
++	const auto& aiWorkers = resumeController->GetAIWorkers();
++	if (aiWorkers.empty())
++		return;
++
++	// Collect active expected teams per connected AI worker first.
++	for (const ResumeAIWorkerConfig& worker : aiWorkers) {
++		if (worker.playerNum < 0 || static_cast<size_t>(worker.playerNum) >= players.size())
++			continue;
++		if (players[worker.playerNum].clientLink == nullptr)
++			continue;
++
++		for (int teamId : worker.assignedTeams) {
++			if (teamId < 0 || static_cast<size_t>(teamId) >= teams.size())
++				continue;
++			if (!teams[teamId].IsActive())
++				continue;
++			resumeExpectedAITeams.emplace_back(worker.playerNum, teamId);
++		}
++	}
++
++	if (resumeExpectedAITeams.empty())
++		return;
++
++	// Temporarily enable cheat while paused at SyncBarrier so stock spring-headless
++	// AI workers satisfy UnsyncedGameCommands' client-side /aicontrol check
++	// (weAreAllied && cheating) WITHOUT resigning original demo players (which would
++	// cause BAR's game_end.lua gadget to kill the team because it caches team.isAI
++	// only at frame 0). Cheat is disabled again before unpausing to Live.
++	if (!cheating) {
++		cheating = true;
++		resumeCheatEnabledForAI = true;
++		Broadcast(std::shared_ptr<const RawPacket>(CommandMessage(Action("cheat 1"), SERVER_PLAYER).Pack()));
++	}
++
++	// Join each AI worker into its first assigned active team so its allyTeam matches
++	// and eventHandler.PlayerChanged() fires on the paused spring-headless worker.
++	for (const ResumeAIWorkerConfig& worker : aiWorkers) {
++		if (worker.playerNum < 0 || static_cast<size_t>(worker.playerNum) >= players.size())
++			continue;
++		if (players[worker.playerNum].clientLink == nullptr)
++			continue;
++
++		for (int teamId : worker.assignedTeams) {
++			if (teamId < 0 || static_cast<size_t>(teamId) >= teams.size())
++				continue;
++			if (!teams[teamId].IsActive())
++				continue;
++
++			Broadcast(CBaseNetProtocol::Get().SendJoinTeam(
++				static_cast<uint8_t>(worker.playerNum),
++				static_cast<uint8_t>(teamId)
++			));
++			players[worker.playerNum].team = teamId;
++			players[worker.playerNum].spectator = false;
++			if (!teams[teamId].HasLeader()) {
++				teams[teamId].SetLeader(worker.playerNum);
++				teams[teamId].SetActive(true);
++			}
++			break;
++		}
++	}
++
++	resumeAIWaitStartTime = spring_gettime();
++}
++
++void CGameServer::AdvanceResumeAIWorkersAllyTeams()
++{
++	if (!IsResumeMode())
++		return;
++
++	auto hasAliveAI = [&](int workerPlayerNum, int teamId) -> bool {
++		for (size_t aiId = 0; aiId < skirmishAIs.size(); ++aiId) {
++			if (!skirmishAIs[aiId].first)
++				continue;
++			const GameSkirmishAI& ai = skirmishAIs[aiId].second;
++			if (ai.hostPlayer == workerPlayerNum
++				&& ai.team == teamId
++				&& ai.status == SKIRMAISTATE_ALIVE) {
++				return true;
++			}
++		}
++		return false;
++	};
++
++	for (const ResumeAIWorkerConfig& worker : resumeController->GetAIWorkers()) {
++		if (worker.playerNum < 0 || static_cast<size_t>(worker.playerNum) >= players.size())
++			continue;
++		if (players[worker.playerNum].clientLink == nullptr)
++			continue;
++
++		const int currentTeam = players[worker.playerNum].team;
++		if (currentTeam < 0 || static_cast<size_t>(currentTeam) >= teams.size())
++			continue;
++		const int currentAllyTeam = teams[currentTeam].teamAllyteam;
++
++		bool currentAllyTeamPending = false;
++		int nextOtherAllyTeam = -1;
++		for (const auto& [wPlayer, teamId] : resumeExpectedAITeams) {
++			if (wPlayer != worker.playerNum)
++				continue;
++			if (hasAliveAI(wPlayer, teamId))
++				continue;
++			if (teams[teamId].teamAllyteam == currentAllyTeam) {
++				currentAllyTeamPending = true;
++			} else if (nextOtherAllyTeam < 0) {
++				nextOtherAllyTeam = teamId;
++			}
++		}
++
++		if (!currentAllyTeamPending && nextOtherAllyTeam >= 0) {
++			Broadcast(CBaseNetProtocol::Get().SendJoinTeam(
++				static_cast<uint8_t>(worker.playerNum),
++				static_cast<uint8_t>(nextOtherAllyTeam)
++			));
++			players[worker.playerNum].team = nextOtherAllyTeam;
++			players[worker.playerNum].spectator = false;
++		}
++	}
++}
++
++bool CGameServer::AreAllResumeAIsAlive() const
++{
++	for (const auto& [workerPlayerNum, teamId] : resumeExpectedAITeams) {
++		bool foundAlive = false;
++		for (size_t aiId = 0; aiId < skirmishAIs.size(); ++aiId) {
++			if (!skirmishAIs[aiId].first)
++				continue;
++			const GameSkirmishAI& ai = skirmishAIs[aiId].second;
++			if (ai.hostPlayer == workerPlayerNum
++				&& ai.team == teamId
++				&& ai.status == SKIRMAISTATE_ALIVE) {
++				foundAlive = true;
++				break;
++			}
++		}
++		if (!foundAlive)
++			return false;
++	}
++	return true;
++}
++
++void CGameServer::FinalizeResumeAIWorkers()
++{
++	if (!IsResumeMode())
++		return;
++
++	if (resumeCheatEnabledForAI) {
++		cheating = false;
++		resumeCheatEnabledForAI = false;
++		Broadcast(std::shared_ptr<const RawPacket>(CommandMessage(Action("cheat 0"), SERVER_PLAYER).Pack()));
++	}
++
++	for (const ResumeAIWorkerConfig& worker : resumeController->GetAIWorkers()) {
++		if (worker.playerNum < 0 || static_cast<size_t>(worker.playerNum) >= players.size())
++			continue;
++		if (players[worker.playerNum].clientLink == nullptr)
++			continue;
++		if (!players[worker.playerNum].spectator) {
++			ResignPlayer(worker.playerNum);
++		}
++	}
++}
++
+diff --git a/rts/Net/GameServer.h b/rts/Net/GameServer.h
+index 16769d5..b8c7cab 100644
+--- a/rts/Net/GameServer.h
++++ b/rts/Net/GameServer.h
+@@ -209,6 +209,10 @@ private:
+ 	void StepResumeDemoReplay();
+ 	void EnterResumeSyncBarrier();
+ 	void StepResumeSyncBarrier();
++	void PrepareResumeAIWorkers();
++	void AdvanceResumeAIWorkersAllyTeams();
++	bool AreAllResumeAIsAlive() const;
++	void FinalizeResumeAIWorkers();
+ 
+ private:
+ 	/////////////////// game settings ///////////////////
+@@ -312,6 +316,12 @@ private:
+ 	int resumeLastSyncedCount = -1;
+ 	spring_time resumeHandoffReadyTime = spring_notime;
+ 	spring_time resumeLastProgressSent = spring_notime;
++	bool resumeAIWorkersPrepared = false;
++	bool resumeAIWorkersFinalized = false;
++	bool resumeCheatEnabledForAI = false;
++	spring_time resumeAIWaitStartTime = spring_notime;
++	std::vector<std::pair<int, int>> resumeExpectedAITeams;
++	std::map<int, uint32_t> resumeAICommandCounts;
+ 
+ 	CGlobalUnsyncedRNG rng;
+ 	spring::thread thread;
+-- 
+2.53.0
+
