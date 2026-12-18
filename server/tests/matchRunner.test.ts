@@ -504,4 +504,263 @@ describe('MatchRunner & server orchestrator wiring', () => {
     },
     45_000,
   );
+
+  it('does not overwrite STOPPED with ERROR when stop_match cancels startup before WAITING_FOR_CLIENTS', async () => {
+    const demoBuffer = loadSandboxFixture();
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-stub-cancel-'));
+    const tempBaseDir = path.join(stubRoot, 'matches');
+    const barDir = path.join(stubRoot, 'bar');
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'engine', 'recoil_2026.09.03'), { recursive: true });
+
+    // Stub spring-dedicated that sleeps without emitting WAITING_FOR_CLIENTS until SIGTERM
+    const stubDedicated = path.join(stubRoot, 'stub-dedicated.sh');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env sh',
+        'trap "exit 0" TERM INT',
+        'while true; do sleep 0.1; done',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    cleanups.push(async () => {
+      fs.rmSync(stubRoot, { recursive: true, force: true });
+    });
+
+    const app = createServerApp({
+      hostSecret: 'cancel-secret',
+      hostPort: await pickFreeUdpPort(),
+      matchRunnerOptions: {
+        barDataDir: barDir,
+        dedicatedBin: stubDedicated,
+        tempBaseDir,
+        startupTimeoutMs: 10_000,
+        stopGraceMs: 500,
+      },
+    });
+    cleanups.push(() => app.close());
+
+    await new Promise<void>((resolve) => {
+      app.server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = app.server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const wsBaseUrl = `ws://127.0.0.1:${addr.port}`;
+
+    const form = new FormData();
+    form.append(
+      'replay',
+      new Blob([new Uint8Array(demoBuffer)], { type: 'application/gzip' }),
+      'match.sdfz',
+    );
+    form.append('passcode', 'pass');
+    form.append('targetFrame', '1800');
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'x-host-secret': 'cancel-secret' },
+      body: form,
+    });
+    expect(createRes.status).toBe(201);
+    const { roomId, hostToken } = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    const ws = new WebSocket(`${wsBaseUrl}/ws?room=${roomId}&token=${hostToken}`);
+    cleanups.push(async () => ws.close());
+
+    const messages: ServerWsMessage[] = [];
+    await new Promise<void>((resolve, reject) => {
+      ws.on('message', (data) => {
+        messages.push(JSON.parse(data.toString('utf8')) as ServerWsMessage);
+      });
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+
+    const waitForMsg = (pred: (m: ServerWsMessage) => boolean, timeoutMs = 5_000) =>
+      new Promise<ServerWsMessage>((resolve, reject) => {
+        const existing = messages.find(pred);
+        if (existing) {
+          resolve(existing);
+          return;
+        }
+        const timer = setTimeout(
+          () => reject(new Error(`Timed out waiting for WS message. Saw: ${JSON.stringify(messages)}`)),
+          timeoutMs,
+        );
+        const onMsg = (data: WebSocket.RawData) => {
+          const parsed = JSON.parse(data.toString('utf8')) as ServerWsMessage;
+          if (pred(parsed)) {
+            clearTimeout(timer);
+            ws.off('message', onMsg);
+            resolve(parsed);
+          }
+        };
+        ws.on('message', onMsg);
+      });
+
+    await waitForMsg((m) => m.type === 'room_state');
+    ws.send(JSON.stringify({ type: 'claim_slot', playerNum: 0 }));
+    await waitForMsg(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.some((s) => s.playerNum === 0 && s.claimedByMemberId !== null),
+    );
+
+    // Start match (stub never emits WAITING_FOR_CLIENTS), then immediately stop_match while starting
+    ws.send(JSON.stringify({ type: 'start_match' }));
+    await waitForMsg(
+      (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+    );
+    // Give startMatch a tick to spawn the stub process and await WAITING_FOR_CLIENTS
+    await new Promise((r) => setTimeout(r, 100));
+
+    ws.send(JSON.stringify({ type: 'stop_match' }));
+    await waitForMsg(
+      (m) => m.type === 'match_status' && m.status === 'STOPPED',
+    );
+    // Allow microtasks from rejected startMatch() to flush
+    await new Promise((r) => setTimeout(r, 100));
+
+    expect(app.roomManager.getRoomState(roomId).matchStatus).toBe('STOPPED');
+    expect(
+      messages.some((m) => m.type === 'match_status' && m.status === 'ERROR'),
+    ).toBe(false);
+    expect(
+      messages.some((m) => m.type === 'error' && m.code === 'MATCH_START_FAILED'),
+    ).toBe(false);
+    expect(fs.readdirSync(tempBaseDir)).toEqual([]);
+  });
+
+  it('transitions cleanly to STOPPED (never ERROR) when spring-dedicated exits with code 0 during LIVE while AI workers are running', async () => {
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-stub-live-exit-'));
+    const tempBaseDir = path.join(stubRoot, 'matches');
+    const barDir = path.join(stubRoot, 'bar');
+    const widgetPath = path.join(stubRoot, 'bar_resume_ai_worker.lua');
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'engine', 'recoil_2026.09.03'), { recursive: true });
+    fs.writeFileSync(widgetPath, '-- stub widget\n', 'utf8');
+
+    // Stub spring-dedicated emits WAITING_FOR_CLIENTS -> REPLAYING_DEMO -> SYNC_BARRIER -> LIVE, then exits 0
+    const stubDedicated = path.join(stubRoot, 'stub-dedicated-live.sh');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env sh',
+        'echo "[BarResume] STATE=WAITING_FOR_CLIENTS expected=3"',
+        'sleep 0.15',
+        'echo "[BarResume] STATE=REPLAYING_DEMO targetFrame=100"',
+        'sleep 0.05',
+        'echo "[BarResume] STATE=SYNC_BARRIER frame=100 synced=3/3"',
+        'sleep 0.05',
+        'echo "[BarResume] STATE=LIVE frame=100"',
+        'sleep 0.25',
+        'exit 0',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    // Stub spring-headless AI worker stays alive until SIGTERM (and exits non-zero if killed, testing the race!)
+    const stubHeadless = path.join(stubRoot, 'stub-headless.sh');
+    fs.writeFileSync(
+      stubHeadless,
+      [
+        '#!/usr/bin/env sh',
+        'trap "exit 1" TERM INT',
+        'while true; do sleep 0.1; done',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    cleanups.push(async () => {
+      fs.rmSync(stubRoot, { recursive: true, force: true });
+    });
+
+    const runner = new MatchRunner({
+      barDataDir: barDir,
+      dedicatedBin: stubDedicated,
+      headlessBin: stubHeadless,
+      aiWorkerWidgetPath: widgetPath,
+      tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 500,
+    });
+    cleanups.push(() => runner.stop());
+
+    const events: MatchStateEvent[] = [];
+    runner.on('state', (ev: MatchStateEvent) => {
+      events.push(ev);
+    });
+
+    await runner.start({
+      roomId: 'stub-room',
+      engineVersion: '2026.09.03',
+      targetFrame: 100,
+      demoBuffer: Buffer.from('stub-demo'),
+      resumeConfig: {
+        hostPort: 9452,
+        slots: [
+          { playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 },
+          { playerNum: 1, role: 'ai', teamId: 1, aiShortName: 'BARb' },
+          { playerNum: 2, role: 'ai', teamId: 2, aiShortName: 'BARb' },
+        ],
+        aiWorkers: [
+          { workerIndex: 0, playerNum: 10, name: 'AI_0', password: 'ai0', assignedTeams: [1] },
+          { workerIndex: 1, playerNum: 11, name: 'AI_1', password: 'ai1', assignedTeams: [2] },
+        ],
+      },
+    });
+
+    const pids = runner.getChildPids();
+    expect(pids).toHaveLength(3);
+
+    // Wait for clean exit -> STOPPED
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`Timed out waiting for STOPPED. Events: ${JSON.stringify(events)}`)),
+        5_000,
+      );
+      const check = (ev: MatchStateEvent) => {
+        if (ev.status === 'STOPPED') {
+          clearTimeout(timer);
+          runner.off('state', check);
+          resolve();
+        } else if (ev.status === 'ERROR') {
+          clearTimeout(timer);
+          runner.off('state', check);
+          reject(new Error(`Unexpected ERROR: ${ev.matchError ?? ev.detail}`));
+        }
+      };
+      if (runner.getStatus() === 'STOPPED') {
+        clearTimeout(timer);
+        resolve();
+        return;
+      }
+      runner.on('state', check);
+    });
+
+    // Also ensure calling stop() concurrently / afterwards settles cleanly without ERROR
+    await runner.stop();
+
+    expect(runner.getStatus()).toBe('STOPPED');
+    expect(events.some((e) => e.status === 'ERROR')).toBe(false);
+    expect(events.map((e) => e.status)).toEqual([
+      'WAITING_FOR_CLIENTS',
+      'REPLAYING_DEMO',
+      'SYNC_BARRIER',
+      'LIVE',
+      'STOPPED',
+    ]);
+    for (const pid of pids) {
+      expect(isPidAlive(pid)).toBe(false);
+    }
+    expect(fs.readdirSync(tempBaseDir)).toEqual([]);
+  });
 });

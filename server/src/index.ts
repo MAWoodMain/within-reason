@@ -26,6 +26,7 @@ import {
 } from './analyzer/sdfzParser.js';
 import {
   createMatchRunnerController,
+  MatchCancelledError,
   type MatchRunnerOptions,
 } from './orchestrator/matchRunner.js';
 import {
@@ -743,9 +744,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   emitStatus,
                 });
               } catch (err) {
+                const currentStatus = roomManager.hasRoom(roomId)
+                  ? roomManager.getRoomState(roomId).matchStatus
+                  : 'STOPPED';
+                if (
+                  err instanceof MatchCancelledError ||
+                  currentStatus === 'STOPPED'
+                ) {
+                  break;
+                }
                 const errMsg =
                   err instanceof Error ? err.message : String(err);
-                if (roomManager.getRoomState(roomId).matchStatus !== 'ERROR') {
+                if (currentStatus !== 'ERROR') {
                   emitStatus(
                     'ERROR',
                     errMsg,

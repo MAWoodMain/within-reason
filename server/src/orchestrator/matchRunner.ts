@@ -12,6 +12,13 @@ import {
   DEFAULT_HOST_PORT,
 } from '../rooms/roomManager.js';
 
+export class MatchCancelledError extends Error {
+  constructor(message = 'Match stopped during startup') {
+    super(message);
+    this.name = 'MatchCancelledError';
+  }
+}
+
 export interface MatchStateEvent {
   status: MatchStatus;
   detail?: string;
@@ -213,6 +220,7 @@ export class MatchRunner extends EventEmitter {
   private targetFrame = 0;
   private stopping = false;
   private stopPromise: Promise<void> | null = null;
+  private cleanupPromise: Promise<void> | null = null;
   private recentLogs: string[] = [];
 
   private startupResolve: (() => void) | null = null;
@@ -273,6 +281,7 @@ export class MatchRunner extends EventEmitter {
 
     this.stopping = false;
     this.stopPromise = null;
+    this.cleanupPromise = null;
     this.recentLogs = [];
     this.children = [];
     this.workerCount = 0;
@@ -466,7 +475,8 @@ export class MatchRunner extends EventEmitter {
             return;
           }
           if (code === 0 && this.status === 'LIVE') {
-            void this.terminateAndCleanup('STOPPED', 'Match ended cleanly');
+            this.stopping = true;
+            void this.finishWithCleanup('STOPPED', 'Match ended cleanly');
           } else {
             void this.handleUnexpectedError(
               `spring-dedicated exited unexpectedly (code=${String(code)}, signal=${String(signal)})`,
@@ -476,7 +486,7 @@ export class MatchRunner extends EventEmitter {
       });
 
       if (this.stopping) {
-        throw new Error('Match stopped during startup');
+        throw new MatchCancelledError('Match stopped during startup');
       }
 
       // Now that spring-dedicated is bound and in WAITING_FOR_CLIENTS, launch all AI workers
@@ -534,10 +544,10 @@ export class MatchRunner extends EventEmitter {
         if (this.stopPromise) {
           await this.stopPromise;
         } else {
-          await this.terminateAndCleanup('STOPPED', 'Match stopped during startup');
+          await this.finishWithCleanup('STOPPED', 'Match stopped during startup');
         }
       } else {
-        await this.terminateAndCleanup(
+        await this.finishWithCleanup(
           'ERROR',
           err instanceof Error ? err.message : String(err),
         );
@@ -561,12 +571,17 @@ export class MatchRunner extends EventEmitter {
   private async performStop(): Promise<void> {
     this.stopping = true;
     if (!this.startupSettled && this.startupReject) {
-      this.failStartup(new Error('Match stopped during startup'));
+      this.failStartup(new MatchCancelledError('Match stopped during startup'));
+    }
+
+    if (this.cleanupPromise) {
+      await this.cleanupPromise;
+      return;
     }
 
     const nextStatus: MatchStatus =
       this.status === 'ERROR' ? 'ERROR' : 'STOPPED';
-    await this.terminateAndCleanup(
+    await this.finishWithCleanup(
       nextStatus,
       nextStatus === 'STOPPED' ? 'Match stopped' : undefined,
     );
@@ -813,11 +828,23 @@ export class MatchRunner extends EventEmitter {
   }
 
   private async handleUnexpectedError(message: string): Promise<void> {
-    if (this.stopping || this.status === 'ERROR') {
+    if (this.stopping || this.status === 'ERROR' || this.status === 'STOPPED') {
       return;
     }
     this.stopping = true;
-    await this.terminateAndCleanup('ERROR', message);
+    await this.finishWithCleanup('ERROR', message);
+  }
+
+  private async finishWithCleanup(
+    finalStatus: MatchStatus,
+    detailOrError?: string,
+  ): Promise<void> {
+    if (this.cleanupPromise) {
+      await this.cleanupPromise;
+      return;
+    }
+    this.cleanupPromise = this.terminateAndCleanup(finalStatus, detailOrError);
+    await this.cleanupPromise;
   }
 
   private async terminateAndCleanup(
