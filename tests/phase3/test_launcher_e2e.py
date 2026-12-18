@@ -588,10 +588,13 @@ def test_full_stack_phase1_phase2_phase3_launcher_e2e():
                 )
             )
 
+            launcher_config_path = SANDBOX_ROOT / "launcher_config.json"
             p1_cmd = [
                 str(LAUNCHER_BIN),
                 "join",
                 p1_uri,
+                "--config",
+                str(launcher_config_path),
                 "--engine-bin",
                 str(HEADLESS_BIN),
                 "--isolated-dir",
@@ -603,6 +606,8 @@ def test_full_stack_phase1_phase2_phase3_launcher_e2e():
                 str(LAUNCHER_BIN),
                 "join",
                 p2_uri,
+                "--config",
+                str(launcher_config_path),
                 "--engine-bin",
                 str(HEADLESS_BIN),
                 "--isolated-dir",

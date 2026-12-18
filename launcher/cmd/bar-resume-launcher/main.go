@@ -68,6 +68,7 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 	isolatedDir := fs.String("isolated-dir", "", "Isolated writable directory for script.txt, logs, and downloaded assets")
 	engineBin := fs.String("engine-bin", os.Getenv("BAR_RESUME_ENGINE_BIN"), "Override Recoil engine binary path (defaults to detected spring)")
 	configPath := fs.String("config", detect.DefaultConfigPath(runtime.GOOS), "Path to bar-resume launcher config.json")
+	logFile := fs.String("log-file", resolveDefaultLogFile(runtime.GOOS), "Path to diagnostic log file (empty or 'none' to disable)")
 	wait := fs.Bool("wait", false, "Wait for the launched Recoil process to exit")
 	skipDownload := fs.Bool("skip-download", false, "Skip pr-downloader asset check/download")
 
@@ -76,15 +77,26 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 		"isolated-dir": true,
 		"engine-bin":   true,
 		"config":       true,
+		"log-file":     true,
 	})
 
 	if err := fs.Parse(normalized); err != nil {
 		return 2
 	}
 
+	resolvedLogFile := strings.TrimSpace(*logFile)
+	if strings.EqualFold(resolvedLogFile, "none") {
+		resolvedLogFile = ""
+	}
+
 	pos := fs.Args()
 	if len(pos) != 1 {
 		fmt.Fprintln(stderr, "usage: bar-resume-launcher join <bar-resume://join?...> [flags]")
+		if resolvedLogFile != "" {
+			if logErr := launch.AppendLogError(resolvedLogFile, fmt.Sprintf("join failed: invalid arguments (expected 1 URI, got %d)", len(pos))); logErr == nil {
+				fmt.Fprintf(stderr, "(details logged to %s)\n", resolvedLogFile)
+			}
+		}
 		return 2
 	}
 
@@ -100,12 +112,18 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 		SkipAssetDownload: *skipDownload,
 		IsolatedDir:       strings.TrimSpace(*isolatedDir),
 		Wait:              *wait,
+		LogFile:           resolvedLogFile,
 		Stdout:            stdout,
 		Stderr:            stderr,
 	}
 
 	if err := launch.RunJoin(ctx, opts); err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
+		if resolvedLogFile != "" {
+			if _, statErr := os.Stat(resolvedLogFile); statErr == nil {
+				fmt.Fprintf(stderr, "(details logged to %s)\n", resolvedLogFile)
+			}
+		}
 		return 1
 	}
 
@@ -236,15 +254,28 @@ func hasBarResumeScheme(arg string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(arg)), uri.Scheme+"://")
 }
 
+func resolveDefaultLogFile(goos string) string {
+	if envVal, ok := os.LookupEnv("BAR_RESUME_LOG_FILE"); ok {
+		trimmed := strings.TrimSpace(envVal)
+		if trimmed == "" || strings.EqualFold(trimmed, "none") {
+			return ""
+		}
+		return trimmed
+	}
+	return launch.DefaultLogPath(goos)
+}
+
 // reorderFlagsFirst moves flags before positional arguments so callers can pass
 // either `join [flags] <uri>` or `join <uri> [flags]` with Go's stdlib flag set.
 func reorderFlagsFirst(args []string, valueFlags map[string]bool) []string {
 	var flagsPart []string
 	var posPart []string
+	sawDoubleDash := false
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
+			sawDoubleDash = true
 			posPart = append(posPart, args[i+1:]...)
 			break
 		}
@@ -260,6 +291,9 @@ func reorderFlagsFirst(args []string, valueFlags map[string]bool) []string {
 		posPart = append(posPart, arg)
 	}
 
+	if sawDoubleDash {
+		flagsPart = append(flagsPart, "--")
+	}
 	return append(flagsPart, posPart...)
 }
 
@@ -278,6 +312,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  --bar-dir <path>       Override read-only Beyond All Reason data directory")
 	fmt.Fprintln(w, "  --isolated-dir <path>  Override isolated writable session directory")
 	fmt.Fprintln(w, "  --engine-bin <path>    Override engine binary (env: BAR_RESUME_ENGINE_BIN)")
+	fmt.Fprintln(w, "  --log-file <path>      Override diagnostic log path (empty or 'none' to disable)")
 	fmt.Fprintln(w, "  --skip-download        Skip automatic pr-downloader check")
 	fmt.Fprintln(w, "  --wait                 Wait until Recoil exits")
 }

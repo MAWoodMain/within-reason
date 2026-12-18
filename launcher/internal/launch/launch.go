@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -26,7 +27,10 @@ const (
 	maxLaunchPayloadBytes = 64 * 1024
 	maxErrorBodyBytes     = 4 * 1024
 	defaultHTTPTimeout    = 15 * time.Second
+	maxLogFileBytes       = 1024 * 1024
 )
+
+var tokenQueryParamRe = regexp.MustCompile(`(?i)([?&]token=)[^&#"'\s>)]*`)
 
 // LaunchPayload matches the JSON contract returned by
 // GET /api/rooms/:id/launch?token=<joinToken> in Phase 2.
@@ -52,13 +56,12 @@ type JoinOptions struct {
 	AssetCacheDir     string
 	HTTPClient        *http.Client
 	Wait              bool
+	LogFile           string
 	Stdout            io.Writer
 	Stderr            io.Writer
 }
 
-// DefaultAssetCacheDir returns the persistent per-user asset cache directory
-// (~/.bar-resume/data on Linux, %LOCALAPPDATA%\bar-resume\data on Windows).
-func DefaultAssetCacheDir(goos string) string {
+func defaultBarResumeDir(goos string) string {
 	if goos == "" {
 		goos = runtime.GOOS
 	}
@@ -72,7 +75,7 @@ func DefaultAssetCacheDir(goos string) string {
 		if localAppData == "" {
 			return ""
 		}
-		return joinPartsForOS(goos, localAppData, "bar-resume", "data")
+		return joinPartsForOS(goos, localAppData, "bar-resume")
 	}
 
 	home := os.Getenv("HOME")
@@ -84,7 +87,135 @@ func DefaultAssetCacheDir(goos string) string {
 	if home == "" {
 		return ""
 	}
-	return filepath.Join(home, ".bar-resume", "data")
+	return filepath.Join(home, ".bar-resume")
+}
+
+// DefaultAssetCacheDir returns the persistent per-user asset cache directory
+// (~/.bar-resume/data on Linux, %LOCALAPPDATA%\bar-resume\data on Windows).
+func DefaultAssetCacheDir(goos string) string {
+	base := defaultBarResumeDir(goos)
+	if base == "" {
+		return ""
+	}
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	return joinChildForOS(goos, base, "data")
+}
+
+// DefaultLogPath returns the persistent per-user diagnostic log file path
+// (~/.bar-resume/launcher.log on Linux, %LOCALAPPDATA%\bar-resume\launcher.log on Windows).
+func DefaultLogPath(goos string) string {
+	base := defaultBarResumeDir(goos)
+	if base == "" {
+		return ""
+	}
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	return joinChildForOS(goos, base, "launcher.log")
+}
+
+// SanitizeJoinURI returns a copy of rawURI suitable for diagnostic logs with
+// any token query parameter and embedded userinfo redacted and control chars escaped.
+func SanitizeJoinURI(rawURI string) string {
+	sanitized := rawURI
+	if u, err := url.Parse(rawURI); err == nil {
+		if u.User != nil {
+			u.User = url.User("REDACTED")
+			sanitized = u.String()
+		}
+	}
+	return sanitizeLogLine(sanitized)
+}
+
+// AppendLogError appends a single timestamped UTC error entry to logPath,
+// creating parent directories and rotating the file if it exceeds 1 MB.
+func AppendLogError(logPath, msg string) error {
+	l := newDiagnosticLogger(logPath)
+	if l == nil {
+		return nil
+	}
+	return l.log("ERROR", msg)
+}
+
+type diagnosticLogger struct {
+	path    string
+	rotated bool
+}
+
+func newDiagnosticLogger(logPath string) *diagnosticLogger {
+	trimmed := strings.TrimSpace(logPath)
+	if trimmed == "" || strings.EqualFold(trimmed, "none") {
+		return nil
+	}
+	return &diagnosticLogger{path: trimmed}
+}
+
+func (l *diagnosticLogger) logf(level, format string, args ...any) {
+	if l == nil {
+		return
+	}
+	_ = l.log(level, fmt.Sprintf(format, args...))
+}
+
+func (l *diagnosticLogger) log(level, msg string) error {
+	if l == nil {
+		return nil
+	}
+	if !l.rotated {
+		l.rotated = true
+		rotateLogIfNeeded(l.path)
+	}
+	dir := filepath.Dir(l.path)
+	if dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	ts := time.Now().UTC().Format("2006-01-02T15:04:05Z")
+	line := fmt.Sprintf("%s [%s] %s\n", ts, level, sanitizeLogLine(msg))
+	_, err = io.WriteString(f, line)
+	return err
+}
+
+func rotateLogIfNeeded(path string) {
+	info, err := os.Stat(path)
+	if err != nil || info.Size() <= maxLogFileBytes {
+		return
+	}
+	backup := path + ".1"
+	_ = os.Remove(backup)
+	if err := os.Rename(path, backup); err != nil {
+		_ = os.Truncate(path, 0)
+	}
+}
+
+func sanitizeLogLine(s string) string {
+	redacted := tokenQueryParamRe.ReplaceAllString(s, "${1}REDACTED")
+	var b strings.Builder
+	b.Grow(len(redacted))
+	for _, r := range redacted {
+		switch {
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r < 0x20 || r == 0x7f:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // BuildJoinURI builds a validated bar-resume://join?... URI from its parts.
@@ -179,6 +310,12 @@ func ValidatePayload(p LaunchPayload) error {
 
 	if err := validateEngineVersion(p.EngineVersion); err != nil {
 		return err
+	}
+	if strings.HasPrefix(strings.TrimSpace(p.GameType), "-") {
+		return fmt.Errorf("invalid gameType %q: leading dash is not allowed", p.GameType)
+	}
+	if strings.HasPrefix(strings.TrimSpace(p.MapName), "-") {
+		return fmt.Errorf("invalid mapName %q: leading dash is not allowed", p.MapName)
 	}
 	if p.HostPort < 1 || p.HostPort > 65535 {
 		return fmt.Errorf("launch payload hostPort %d out of valid range 1..65535", p.HostPort)
@@ -336,17 +473,22 @@ func joinChildForOS(goos, dir, child string) string {
 // it runs pr-downloader with --filesystem-writepath <isolatedDir> so
 // install.DataDir is never modified.
 func EnsureAssets(ctx context.Context, install detect.BarInstall, isolatedDir string, p LaunchPayload) error {
+	_, err := ensureAssetsWithStatus(ctx, install, isolatedDir, p)
+	return err
+}
+
+func ensureAssetsWithStatus(ctx context.Context, install detect.BarInstall, isolatedDir string, p LaunchPayload) (string, error) {
 	if err := ValidatePayload(p); err != nil {
-		return err
+		return "", err
 	}
 	if strings.TrimSpace(isolatedDir) == "" {
-		return errors.New("isolatedDir must not be empty")
+		return "", errors.New("isolatedDir must not be empty")
 	}
 
 	hasMap := hasMapAsset(install.DataDir, p.MapName) || hasMapAsset(isolatedDir, p.MapName)
 	hasGame := hasGameAsset(install.DataDir, isolatedDir, p.GameType)
 	if hasMap && hasGame {
-		return nil
+		return "skipped (assets already present)", nil
 	}
 
 	if strings.TrimSpace(install.PrDownloaderBin) == "" {
@@ -357,7 +499,7 @@ func EnsureAssets(ctx context.Context, install detect.BarInstall, isolatedDir st
 		if !hasMap {
 			missing = append(missing, fmt.Sprintf("map %q", p.MapName))
 		}
-		return fmt.Errorf(
+		return "", fmt.Errorf(
 			"missing required assets (%s) and pr-downloader binary was not found in BAR install %q",
 			strings.Join(missing, ", "),
 			install.DataDir,
@@ -365,15 +507,18 @@ func EnsureAssets(ctx context.Context, install detect.BarInstall, isolatedDir st
 	}
 
 	if err := os.MkdirAll(isolatedDir, 0o755); err != nil {
-		return fmt.Errorf("create isolated data directory %q: %w", isolatedDir, err)
+		return "", fmt.Errorf("create isolated data directory %q: %w", isolatedDir, err)
 	}
 
 	args := []string{"--filesystem-writepath", isolatedDir}
+	var downloaded []string
 	if !hasGame {
 		args = append(args, "--download-game", p.GameType)
+		downloaded = append(downloaded, "game")
 	}
 	if !hasMap {
 		args = append(args, "--download-map", p.MapName)
+		downloaded = append(downloaded, "map")
 	}
 
 	cmd := exec.CommandContext(ctx, install.PrDownloaderBin, args...)
@@ -382,12 +527,12 @@ func EnsureAssets(ctx context.Context, install detect.BarInstall, isolatedDir st
 	if err != nil {
 		trimmed := strings.TrimSpace(string(output))
 		if trimmed != "" {
-			return fmt.Errorf("pr-downloader failed: %w\n%s", err, trimmed)
+			return "", fmt.Errorf("pr-downloader failed: %w\n%s", err, trimmed)
 		}
-		return fmt.Errorf("pr-downloader failed: %w", err)
+		return "", fmt.Errorf("pr-downloader failed: %w", err)
 	}
 
-	return nil
+	return fmt.Sprintf("downloaded %s", strings.Join(downloaded, "+")), nil
 }
 
 const (
@@ -425,15 +570,32 @@ func buildPrDownloaderEnv(baseEnv []string) []string {
 // locates the matching read-only BAR installation, ensures assets in an isolated
 // directory, writes script.txt, and spawns stock spring.
 func RunJoin(ctx context.Context, opts JoinOptions) error {
+	logger := newDiagnosticLogger(opts.LogFile)
+	logger.logf("INFO", "launch attempt: uri=%s", SanitizeJoinURI(opts.URI))
+
 	serverBase, roomID, token, err := ParseJoinURI(opts.URI)
 	if err != nil {
+		logger.logf("ERROR", "launch failed: %v", err)
 		return err
 	}
 
 	payload, err := FetchLaunchPayload(ctx, opts.HTTPClient, serverBase, roomID, token)
 	if err != nil {
+		logger.logf("ERROR", "launch failed: %v", err)
 		return err
 	}
+	logger.logf(
+		"INFO",
+		"resolved payload: server=%s room=%s engine=%s map=%q game=%q host=%s:%d player=%q",
+		serverBase,
+		roomID,
+		payload.EngineVersion,
+		payload.MapName,
+		payload.GameType,
+		payload.HostIP,
+		payload.HostPort,
+		payload.MyPlayerName,
+	)
 
 	goos := opts.GOOS
 	if goos == "" {
@@ -444,6 +606,7 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 	if barDirOverride == "" && strings.TrimSpace(opts.ConfigPath) != "" {
 		savedDir, cfgErr := detect.LoadConfigBarDir(opts.ConfigPath)
 		if cfgErr != nil {
+			logger.logf("ERROR", "launch failed: %v", cfgErr)
 			return cfgErr
 		}
 		barDirOverride = savedDir
@@ -451,15 +614,28 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 
 	install, err := resolveInstall(goos, payload.EngineVersion, barDirOverride, opts.EngineBinOverride)
 	if err != nil {
+		var missing *detect.EngineVersionMissingError
+		if errors.As(err, &missing) && len(missing.InstalledVersions) > 0 {
+			logger.logf("ERROR", "launch failed: %v (dataDir=%s installed=%s)", err, missing.DataDir, strings.Join(missing.InstalledVersions, ","))
+		} else {
+			logger.logf("ERROR", "launch failed: %v", err)
+		}
 		return err
 	}
+	prBinDisplay := install.PrDownloaderBin
+	if prBinDisplay == "" {
+		prBinDisplay = "(none)"
+	}
+	logger.logf("INFO", "resolved install: dataDir=%s engineBin=%s prDownloader=%s", install.DataDir, install.EngineBin, prBinDisplay)
 
 	isolatedDir := strings.TrimSpace(opts.IsolatedDir)
 	cacheDir := strings.TrimSpace(opts.AssetCacheDir)
 	if isolatedDir == "" {
 		isolatedDir, err = os.MkdirTemp("", "bar-resume-launch-*")
 		if err != nil {
-			return fmt.Errorf("create isolated launch directory: %w", err)
+			err = fmt.Errorf("create isolated launch directory: %w", err)
+			logger.logf("ERROR", "launch failed: %v", err)
+			return err
 		}
 		if cacheDir == "" {
 			cacheDir = DefaultAssetCacheDir(goos)
@@ -469,26 +645,36 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 		}
 	} else {
 		if err := os.MkdirAll(isolatedDir, 0o755); err != nil {
-			return fmt.Errorf("create isolated launch directory %q: %w", isolatedDir, err)
+			err = fmt.Errorf("create isolated launch directory %q: %w", isolatedDir, err)
+			logger.logf("ERROR", "launch failed: %v", err)
+			return err
 		}
 		if cacheDir == "" {
 			cacheDir = isolatedDir
 		}
 	}
 
-	if !opts.SkipAssetDownload {
-		if err := EnsureAssets(ctx, install, cacheDir, payload); err != nil {
-			return err
+	if opts.SkipAssetDownload {
+		logger.logf("INFO", "pr-downloader: skipped (--skip-download)")
+	} else {
+		prStatus, prErr := ensureAssetsWithStatus(ctx, install, cacheDir, payload)
+		if prErr != nil {
+			logger.logf("ERROR", "launch failed: %v", prErr)
+			return prErr
 		}
+		logger.logf("INFO", "pr-downloader: %s (cacheDir=%s)", prStatus, cacheDir)
 	}
 
 	if err := ensureIsolatedSpringSettings(install.DataDir, isolatedDir); err != nil {
+		logger.logf("ERROR", "launch failed: %v", err)
 		return err
 	}
 
 	scriptPath := filepath.Join(isolatedDir, "script.txt")
 	if err := os.WriteFile(scriptPath, []byte(RenderClientScript(payload)), 0o600); err != nil {
-		return fmt.Errorf("write client script %q: %w", scriptPath, err)
+		err = fmt.Errorf("write client script %q: %w", scriptPath, err)
+		logger.logf("ERROR", "launch failed: %v", err)
+		return err
 	}
 
 	env, args := BuildSpringEnvAndArgsWithCache(goos, install, isolatedDir, cacheDir, scriptPath)
@@ -508,16 +694,27 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 		cmd.Stderr = opts.Stderr
 	}
 
-	if opts.Wait {
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("spring exited with error: %w", err)
-		}
-		return nil
+	if err := cmd.Start(); err != nil {
+		err = fmt.Errorf("start spring: %w", err)
+		logger.logf("ERROR", "launch failed: %v", err)
+		return err
 	}
 
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start spring: %w", err)
+	pid := 0
+	if cmd.Process != nil {
+		pid = cmd.Process.Pid
 	}
+	logger.logf("INFO", "spawned spring: pid=%d isolatedDir=%s engineBin=%s wait=%t", pid, isolatedDir, install.EngineBin, opts.Wait)
+
+	if opts.Wait {
+		if err := cmd.Wait(); err != nil {
+			err = fmt.Errorf("spring exited with error: %w", err)
+			logger.logf("ERROR", "launch failed (pid=%d): %v", pid, err)
+			return err
+		}
+		logger.logf("INFO", "spring exited cleanly: pid=%d", pid)
+	}
+
 	return nil
 }
 
@@ -620,8 +817,8 @@ func validateSafeIdentifier(label, val string, rejectDotDot bool) error {
 	if strings.ContainsAny(val, `/\`) {
 		return fmt.Errorf("%s must not contain path separators", label)
 	}
-	if rejectDotDot && strings.Contains(val, "..") {
-		return fmt.Errorf("%s must not contain '..'", label)
+	if rejectDotDot && (val == "." || strings.Contains(val, "..")) {
+		return fmt.Errorf("%s must not be '.' or contain '..'", label)
 	}
 	if hasControlOrSpace(val) {
 		return fmt.Errorf("%s must not contain whitespace or control characters", label)

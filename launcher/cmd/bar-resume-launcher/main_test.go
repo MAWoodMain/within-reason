@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -106,6 +107,7 @@ func TestJoin_SubcommandAndDirectURI_WithTrailingFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildJoinURI: %v", err)
 	}
+	t.Setenv("BAR_RESUME_LOG_FILE", filepath.Join(tmp, "launcher.log"))
 
 	// 1. Explicit `join <uri> <flags...>` (flags AFTER positional URI)
 	isolated1 := filepath.Join(tmp, "iso1")
@@ -182,5 +184,127 @@ func TestInstallURI_LinuxIsolated(t *testing.T) {
 	desktopFile := filepath.Join(xdgDir, "applications", "bar-resume-launcher.desktop")
 	if _, err := os.Stat(desktopFile); err != nil {
 		t.Fatalf("expected desktop entry at %s: %v", desktopFile, err)
+	}
+}
+
+func TestReorderFlagsFirst_PreservesDoubleDash(t *testing.T) {
+	valueFlags := map[string]bool{
+		"bar-dir": true,
+		"config":  true,
+	}
+
+	cases := []struct {
+		name     string
+		args     []string
+		wantDir  string
+		wantArgs []string
+	}{
+		{
+			name:     "leading dash positional after double dash",
+			args:     []string{"--bar-dir", "/tmp/bar", "--", "-weird-positional"},
+			wantDir:  "/tmp/bar",
+			wantArgs: []string{"-weird-positional"},
+		},
+		{
+			name:     "positional before flag then double dash flag-like positional",
+			args:     []string{"pos1", "--bar-dir", "/tmp/bar", "--", "--wait", "-pos2"},
+			wantDir:  "/tmp/bar",
+			wantArgs: []string{"pos1", "--wait", "-pos2"},
+		},
+		{
+			name:     "only double dash and dash arg",
+			args:     []string{"--", "-foo"},
+			wantDir:  "",
+			wantArgs: []string{"-foo"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			normalized := reorderFlagsFirst(tc.args, valueFlags)
+			fs := flag.NewFlagSet("test", flag.ContinueOnError)
+			barDir := fs.String("bar-dir", "", "")
+			wait := fs.Bool("wait", false, "")
+			if err := fs.Parse(normalized); err != nil {
+				t.Fatalf("fs.Parse(%v) failed: %v", normalized, err)
+			}
+			if *barDir != tc.wantDir {
+				t.Errorf("bar-dir = %q, want %q", *barDir, tc.wantDir)
+			}
+			if *wait {
+				t.Errorf("wait flag should not be parsed after '--'")
+			}
+			got := fs.Args()
+			if len(got) != len(tc.wantArgs) {
+				t.Fatalf("fs.Args() = %v, want %v", got, tc.wantArgs)
+			}
+			for i := range tc.wantArgs {
+				if got[i] != tc.wantArgs[i] {
+					t.Errorf("fs.Args()[%d] = %q, want %q", i, got[i], tc.wantArgs[i])
+				}
+			}
+		})
+	}
+}
+
+func TestRunJoin_DiagnosticLoggingControlsAndErrorHint(t *testing.T) {
+	tmp := t.TempDir()
+	secretTok := "cli-secret-token-456"
+	badURI := "bar-resume://join?server=http%3A%2F%2F127.0.0.1%3A1&room=r1&token=" + secretTok
+
+	// 1. Direct URI invocation + BAR_RESUME_LOG_FILE writes log and prints hint on stderr
+	envLogPath := filepath.Join(tmp, "env-launcher.log")
+	t.Setenv("BAR_RESUME_LOG_FILE", envLogPath)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{badURI}, &stdout, &stderr)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit for unreachable server")
+	}
+	if !strings.Contains(stderr.String(), "(details logged to "+envLogPath+")") {
+		t.Errorf("expected stderr to mention log path %q, got:\n%s", envLogPath, stderr.String())
+	}
+	raw, err := os.ReadFile(envLogPath)
+	if err != nil {
+		t.Fatalf("expected log file at %s: %v", envLogPath, err)
+	}
+	if strings.Contains(string(raw), secretTok) {
+		t.Fatalf("log file leaked secret token:\n%s", string(raw))
+	}
+	if !strings.Contains(string(raw), "token=REDACTED") || !strings.Contains(string(raw), "[ERROR] launch failed:") {
+		t.Errorf("unexpected log contents:\n%s", string(raw))
+	}
+
+	// 2. --log-file "" disables logging even when BAR_RESUME_LOG_FILE is set
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"join", badURI, "--log-file", ""}, &stdout, &stderr)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit")
+	}
+	if strings.Contains(stderr.String(), "(details logged to") {
+		t.Errorf("expected no log hint when --log-file is empty, got:\n%s", stderr.String())
+	}
+
+	// 3. BAR_RESUME_LOG_FILE=none disables logging and creates no file named "none"
+	t.Setenv("BAR_RESUME_LOG_FILE", "none")
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd: %v", err)
+	}
+	if err := os.Chdir(tmp); err != nil {
+		t.Fatalf("Chdir(%s): %v", tmp, err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"join", badURI}, &stdout, &stderr)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit")
+	}
+	if strings.Contains(stderr.String(), "(details logged to") {
+		t.Errorf("expected no log hint when BAR_RESUME_LOG_FILE=none, got:\n%s", stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "none")); !os.IsNotExist(err) {
+		t.Errorf("BAR_RESUME_LOG_FILE=none must not create a 'none' file")
 	}
 }

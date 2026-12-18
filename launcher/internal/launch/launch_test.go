@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -91,6 +92,7 @@ func TestParseJoinURI_Invalid(t *testing.T) {
 		{"room with slash", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=a%2Fb&token=t1"},
 		{"room with backslash", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=a%5Cb&token=t1"},
 		{"room with dotdot", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=..&token=t1"},
+		{"room with single dot", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=.&token=t1"},
 		{"room with space", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=a%20b&token=t1"},
 		{"token with newline", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%0Aevil"},
 		{"token with slash", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%2Fevil"},
@@ -173,7 +175,10 @@ func TestValidatePayload_RejectsInjectionAndInvalidValues(t *testing.T) {
 		{"HostIP space", func(p *LaunchPayload) { p.HostIP = "127.0.0.1 --flag" }},
 		{"HostIP leading dash", func(p *LaunchPayload) { p.HostIP = "-evil.host" }},
 		{"GameType semicolon", func(p *LaunchPayload) { p.GameType = "BAR;bad" }},
+		{"GameType leading dash", func(p *LaunchPayload) { p.GameType = "--download-map=evil" }},
+		{"GameType leading space dash", func(p *LaunchPayload) { p.GameType = " -bad" }},
 		{"MapName brace", func(p *LaunchPayload) { p.MapName = "Map{1}" }},
+		{"MapName leading dash", func(p *LaunchPayload) { p.MapName = "-bad-map" }},
 		{"EngineVersion traversal dotdot", func(p *LaunchPayload) { p.EngineVersion = "../2026.09.03" }},
 		{"EngineVersion slash", func(p *LaunchPayload) { p.EngineVersion = "a/b" }},
 		{"EngineVersion backslash", func(p *LaunchPayload) { p.EngineVersion = `a\b` }},
@@ -904,5 +909,195 @@ printf '%s\n' "$SPRING_DATADIR" >> "`+springEnvLog+`"
 	}
 	if envLines[0] == envLines[1] {
 		t.Errorf("expected distinct per-launch isolated temp dirs, got identical %q", envLines[0])
+	}
+}
+
+func TestDefaultLogPath(t *testing.T) {
+	t.Run("linux", func(t *testing.T) {
+		t.Setenv("HOME", "/home/alice")
+		got := DefaultLogPath("linux")
+		want := filepath.Join("/home/alice", ".bar-resume", "launcher.log")
+		if got != want {
+			t.Errorf("DefaultLogPath(linux) = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("windows", func(t *testing.T) {
+		t.Setenv("LOCALAPPDATA", `C:\Users\Alice\AppData\Local`)
+		got := DefaultLogPath("windows")
+		want := `C:\Users\Alice\AppData\Local\bar-resume\launcher.log`
+		if got != want {
+			t.Errorf("DefaultLogPath(windows) = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("windows userprofile fallback", func(t *testing.T) {
+		t.Setenv("LOCALAPPDATA", "")
+		t.Setenv("USERPROFILE", `C:\Users\Alice`)
+		got := DefaultLogPath("windows")
+		want := `C:\Users\Alice\AppData\Local\bar-resume\launcher.log`
+		if got != want {
+			t.Errorf("DefaultLogPath(windows fallback) = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestSanitizeJoinURI(t *testing.T) {
+	raw := "bar-resume://user:pass@join?server=http%3A%2F%2F127.0.0.1%3A8080&room=room-1&token=superSecretToken123"
+	got := SanitizeJoinURI(raw)
+	if strings.Contains(got, "superSecretToken123") {
+		t.Fatalf("SanitizeJoinURI leaked token: %q", got)
+	}
+	if strings.Contains(got, "user:pass") {
+		t.Fatalf("SanitizeJoinURI leaked userinfo: %q", got)
+	}
+	if !strings.Contains(got, "token=REDACTED") {
+		t.Errorf("expected token=REDACTED in %q", got)
+	}
+	if !strings.Contains(got, "room=room-1") {
+		t.Errorf("expected room=room-1 preserved in %q", got)
+	}
+
+	// Malformed URI with newline still redacts token and escapes newline
+	malformed := "bar-resume://join?server=bad&token=secretXYZ\nforged"
+	gotMal := SanitizeJoinURI(malformed)
+	if strings.Contains(gotMal, "secretXYZ") {
+		t.Fatalf("SanitizeJoinURI leaked token in malformed URI: %q", gotMal)
+	}
+	if strings.Contains(gotMal, "\n") {
+		t.Fatalf("SanitizeJoinURI did not escape newline: %q", gotMal)
+	}
+}
+
+func TestRunJoin_LogsSuccessFailureAndRotates(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell mock")
+	}
+
+	tmp := t.TempDir()
+	barData := filepath.Join(tmp, "bar-data")
+	isolatedDir := filepath.Join(tmp, "isolated")
+	logPath := filepath.Join(tmp, "logs", "launcher.log")
+
+	// Pre-populate assets so pr-downloader is skipped
+	writeFile(t, filepath.Join(barData, "maps", "kings_assault_v1.3.sd7"), []byte("map"), 0o644)
+	pkgHash := "7f73e4132643185b0fc9d98c44b5b45c"
+	writeFile(t, filepath.Join(barData, "packages", pkgHash+".sdp"), []byte("sdp"), 0o644)
+	writeGzipFile(
+		t,
+		filepath.Join(barData, "rapid", "repos-cdn.beyondallreason.dev", "byar", "versions.gz"),
+		"byar:git:1d0dc3b,"+pkgHash+",,Beyond All Reason test-32279-1d0dc3b\n",
+	)
+	springBin := filepath.Join(barData, "engine", "recoil_2026.09.03", "spring")
+	writeFile(t, springBin, []byte("#!/bin/sh\nexit 0\n"), 0o755)
+
+	payload := validPayload()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(payload)
+	}))
+	defer srv.Close()
+
+	secretToken := "ultra-secret-join-tok-777"
+	rawURI, err := BuildJoinURI(srv.URL, "room-log-ok", secretToken)
+	if err != nil {
+		t.Fatalf("BuildJoinURI: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// 1. Success launch writes structured UTC entries with token redacted
+	if err := RunJoin(ctx, JoinOptions{
+		URI:            rawURI,
+		BarDirOverride: barData,
+		IsolatedDir:    isolatedDir,
+		HTTPClient:     srv.Client(),
+		Wait:           true,
+		LogFile:        logPath,
+	}); err != nil {
+		t.Fatalf("RunJoin success case failed: %v", err)
+	}
+
+	rawLog, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read launcher.log: %v", err)
+	}
+	logText := string(rawLog)
+	tsRe := regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z `)
+	for _, line := range strings.Split(strings.TrimSpace(logText), "\n") {
+		if !tsRe.MatchString(line) {
+			t.Errorf("log line missing UTC YYYY-MM-DDTHH:MM:SSZ prefix: %q", line)
+		}
+	}
+	if strings.Contains(logText, secretToken) || strings.Contains(logText, payload.MyPasswd) {
+		t.Fatalf("launcher.log leaked secret token or password:\n%s", logText)
+	}
+	for _, wantSubstr := range []string{
+		"launch attempt:",
+		"token=REDACTED",
+		"resolved payload: server=" + srv.URL,
+		"engine=2026.09.03",
+		`map="Kings Assault v1.3"`,
+		"pr-downloader: skipped (assets already present)",
+		"spawned spring: pid=",
+		"isolatedDir=" + isolatedDir,
+	} {
+		if !strings.Contains(logText, wantSubstr) {
+			t.Errorf("launcher.log missing %q:\n%s", wantSubstr, logText)
+		}
+	}
+
+	// 2. Failure launch (unreachable server) logs full error without leaking token in url.Error
+	srv.Close()
+	failToken := "fail-secret-tok-999"
+	failURI, err := BuildJoinURI(srv.URL, "room-log-fail", failToken)
+	if err != nil {
+		t.Fatalf("BuildJoinURI fail: %v", err)
+	}
+	if err := RunJoin(ctx, JoinOptions{
+		URI:            failURI,
+		BarDirOverride: barData,
+		IsolatedDir:    isolatedDir,
+		HTTPClient:     srv.Client(),
+		LogFile:        logPath,
+	}); err == nil {
+		t.Fatal("expected error from closed server, got nil")
+	}
+	rawLogAfterFail, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read launcher.log after failure: %v", err)
+	}
+	failLogText := string(rawLogAfterFail)
+	if strings.Contains(failLogText, failToken) {
+		t.Fatalf("launcher.log leaked token on failure:\n%s", failLogText)
+	}
+	if !strings.Contains(failLogText, "[ERROR] launch failed:") {
+		t.Errorf("expected [ERROR] launch failed entry in log:\n%s", failLogText)
+	}
+
+	// 3. Log rotation when > 1 MB
+	oversized := bytes.Repeat([]byte("2026-01-01T00:00:00Z [INFO] filler\n"), 40000)
+	if err := os.WriteFile(logPath, oversized, 0o600); err != nil {
+		t.Fatalf("write oversized log: %v", err)
+	}
+	if err := AppendLogError(logPath, "post-rotation error"); err != nil {
+		t.Fatalf("AppendLogError: %v", err)
+	}
+	if _, err := os.Stat(logPath + ".1"); err != nil {
+		t.Errorf("expected rotated backup %s.1: %v", logPath, err)
+	}
+	rotatedInfo, err := os.Stat(logPath)
+	if err != nil {
+		t.Fatalf("stat rotated logPath: %v", err)
+	}
+	if rotatedInfo.Size() > maxLogFileBytes {
+		t.Errorf("expected launcher.log size <= %d after rotation, got %d", maxLogFileBytes, rotatedInfo.Size())
+	}
+	afterRotateBytes, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(afterRotateBytes), "post-rotation error") {
+		t.Errorf("new log entry missing after rotation: %q", string(afterRotateBytes))
 	}
 }
