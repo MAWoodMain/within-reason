@@ -1,0 +1,124 @@
+From 017df4187ad13b3ec280351ca02831c794fbc22f Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Fri, 18 Dec 2026 09:45:40 +0000
+Subject: [PATCH 6/6] feat(dedicated): emit CLIENT_DISCONNECTED telemetry and
+ allow immediate takeover in WaitingForClients/SyncBarrier
+
+---
+ rts/Net/GameServer.cpp | 54 +++++++++++++++++++++++++++++++-----------
+ 1 file changed, 40 insertions(+), 14 deletions(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index 0e17936..e2dbc34 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -1150,9 +1150,14 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 			break;
+ 
+ 		case NETMSG_QUIT: {
+-			Message(spring::format(PlayerLeft, players[a].GetType(), players[a].name.c_str(), " normal quit"));
+-			Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(a, 1));
++			const bool wasConnectedResumeClient = IsResumeMode() && !players[a].isFromDemo && players[a].myState != GameParticipant::DISCONNECTING;
++			const bool suppressPreDemoBroadcast = IsResumeMode() && resumeController->GetState() == ResumeState::WaitingForClients;
++			Message(spring::format(PlayerLeft, players[a].GetType(), players[a].name.c_str(), " normal quit"), !suppressPreDemoBroadcast);
++			if (!suppressPreDemoBroadcast)
++				Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(a, 1));
+ 			players[a].Kill("[GameServer] user exited", true);
++			if (wasConnectedResumeClient)
++				EmitResumeStatus(spring::format("[BarResume] CLIENT_DISCONNECTED player=%u reason=quit", a));
+ 			if (hostif != nullptr)
+ 				hostif->SendPlayerLeft(a, 1);
+ 			break;
+@@ -1169,7 +1174,8 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 				}
+ 				std::string reportedName;
+ 				pckt >> reportedName;
+-				if (IsResumeMode() && resumeController->GetState() != ResumeState::Live) {
++				if (IsResumeMode() && resumeController->GetState() != ResumeState::Live
++					&& !(resumeController->GetState() == ResumeState::SyncBarrier && resumeSyncComplete)) {
+ 					players[playerNum].myState = GameParticipant::INGAME;
+ 					Broadcast(CBaseNetProtocol::Get().SendPlayerInfo(a, 0, 0)); // reset pathing display
+ 					Message(spring::format(PlayerJoined, players[playerNum].GetType(), players[playerNum].name.c_str()), false);
+@@ -2151,10 +2157,15 @@ void CGameServer::ServerReadNet()
+ 		const bool useInitialTimeout = !gameHasStarted || (IsResumeMode() && resumeController->GetState() != ResumeState::Live);
+ 		if (playerLink->CheckTimeout(0, useInitialTimeout)) {
+ 			// this must happen BEFORE the reset!
+-			Message(spring::format(PlayerLeft, player.GetType(), player.name.c_str(), " timeout"));
+-			Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(player.id, 0));
++			const bool wasConnectedResumeClient = IsResumeMode() && !player.isFromDemo && player.myState != GameParticipant::DISCONNECTING;
++			const bool suppressPreDemoBroadcast = IsResumeMode() && resumeController->GetState() == ResumeState::WaitingForClients;
++			Message(spring::format(PlayerLeft, player.GetType(), player.name.c_str(), " timeout"), !suppressPreDemoBroadcast);
++			if (!suppressPreDemoBroadcast)
++				Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(player.id, 0));
+ 
+ 			player.Kill("User timeout");
++			if (wasConnectedResumeClient)
++				EmitResumeStatus(spring::format("[BarResume] CLIENT_DISCONNECTED player=%d reason=timeout", player.id));
+ 
+ 			if (hostif != nullptr)
+ 				hostif->SendPlayerLeft(player.id, 0);
+@@ -2959,10 +2970,15 @@ void CGameServer::KickPlayer(int playerNum)
+ 		return;
+ 	}
+ 
+-	Message(spring::format(PlayerLeft, players[playerNum].GetType(), players[playerNum].name.c_str(), "kicked"));
+-	Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(playerNum, 2));
++	const bool wasConnectedResumeClient = IsResumeMode() && !players[playerNum].isFromDemo;
++	const bool suppressPreDemoBroadcast = IsResumeMode() && resumeController->GetState() == ResumeState::WaitingForClients;
++	Message(spring::format(PlayerLeft, players[playerNum].GetType(), players[playerNum].name.c_str(), "kicked"), !suppressPreDemoBroadcast);
++	if (!suppressPreDemoBroadcast)
++		Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(playerNum, 2));
+ 
+ 	players[playerNum].Kill("Kicked from the battle", true);
++	if (wasConnectedResumeClient)
++		EmitResumeStatus(spring::format("[BarResume] CLIENT_DISCONNECTED player=%d reason=kicked", playerNum));
+ 
+ 	if (hostif != nullptr)
+ 		hostif->SendPlayerLeft(playerNum, 2);
+@@ -3119,13 +3135,19 @@ unsigned CGameServer::BindConnection(
+ 			if (!canReconnect)
+ 				return {"User can not reconnect", false, false};
+ 
+-			// Every resume slot uses a unique per-slot password. During Live play,
+-			// allow a fresh client process (!reconnect) from a new endpoint to
+-			// immediately replace a crashed/stale link instead of waiting for
+-			// ReconnectTimeout (which may be configured to 60s).
++			// Every resume slot uses a unique per-slot password. In active resume
++			// states (WaitingForClients, SyncBarrier, Live), allow a fresh client
++			// process (!reconnect) from a new endpoint to immediately replace a
++			// crashed/stale link instead of waiting for ReconnectTimeout (which
++			// may be configured to 60s).
+ 			if (!reconnect) {
++				const ResumeState resumeState = resumeController->GetState();
++				const bool allowImmediateTakeover =
++					(resumeState == ResumeState::WaitingForClients
++					 || resumeState == ResumeState::SyncBarrier
++					 || resumeState == ResumeState::Live);
+ 				if (gp.clientLink->CheckTimeout(-1)
+-					|| (resumeController->GetState() == ResumeState::Live
++					|| (allowImmediateTakeover
+ 						&& gp.clientLink->GetFullAddress() != clientLink->GetFullAddress())) {
+ 					return {"", true, true};
+ 				}
+@@ -3287,12 +3309,16 @@ unsigned CGameServer::BindConnection(
+ 
+ 	// there is a running link already -> terminate it
+ 	if (killExistingLink) {
+-		Message(spring::format(PlayerLeft, newPlayer.GetType(), newPlayer.name.c_str(), " terminating existing connection"));
+-		Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(newPlayerNumber, 0));
++		const bool suppressPreDemoBroadcast = IsResumeMode() && resumeController->GetState() == ResumeState::WaitingForClients;
++		Message(spring::format(PlayerLeft, newPlayer.GetType(), newPlayer.name.c_str(), " terminating existing connection"), !suppressPreDemoBroadcast);
++		if (!suppressPreDemoBroadcast)
++			Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(newPlayerNumber, 0));
+ 
+ 		// prevent sending a quit message since that might kill the new connection
+ 		newPlayer.clientLink.reset();
+ 		newPlayer.Kill("Terminating connection");
++		if (IsResumeMode())
++			EmitResumeStatus(spring::format("[BarResume] CLIENT_DISCONNECTED player=%zu reason=replaced", newPlayerNumber));
+ 
+ 		if (hostif != nullptr)
+ 			hostif->SendPlayerLeft(newPlayerNumber, 0);
+-- 
+2.53.0
+

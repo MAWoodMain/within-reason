@@ -1,7 +1,7 @@
 From 4f008d36570620bd10c72de7938fc787c8448ee5 Mon Sep 17 00:00:00 2001
 From: Matt Wood <mawoodmain@googlemail.com>
 Date: Thu, 17 Dec 2026 23:43:27 +0000
-Subject: [PATCH 2/5] feat(dedicated): wire CResumeController replay-to-live
+Subject: [PATCH 2/6] feat(dedicated): wire CResumeController replay-to-live
  handoff into CGameServer
 
 ---

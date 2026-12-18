@@ -40,6 +40,11 @@ DEMO_FIXTURE = (
     / "demos"
     / "2026-12-17_21-32-57-555_Kings Assault v1.3_2026.09.03.sdfz"
 )
+RESIGN_DEMO_FIXTURE = (
+    BAR_DATA_DIR
+    / "demos"
+    / "2026-12-06_15-06-28-111_Supreme Isthmus v2.1_2026.09.03.sdfz"
+)
 SANDBOX_ROOT = REPO_ROOT / ".test-sandbox" / "headless_resume"
 
 ALICE_SLOT = 0
@@ -1263,8 +1268,10 @@ def test_midgame_reconnect_after_live_handoff():
     alice2_log = _read_text_safe(alice2_stdout_path) + "\n" + _read_text_safe(alice2_env.write_dir / "infolog.txt")
     bob_log = _read_text_safe(bob_stdout_path) + "\n" + _read_text_safe(bob_env.write_dir / "infolog.txt")
 
-    # 1. Server authenticated Alice twice (initial resume + mid-game reconnect).
+    # 1. Server authenticated Alice twice (initial resume + mid-game reconnect)
+    #    and emitted CLIENT_DISCONNECTED before replacing the stale link.
     assert srv_text.count(f"[BarResume] CLIENT_CONNECTED player={ALICE_SLOT} name={ALICE_NAME}") == 2
+    assert f"[BarResume] CLIENT_DISCONNECTED player={ALICE_SLOT}" in srv_text
     assert f"[BarResume] STATE=LIVE frame={target_frame}" in srv_text
 
     # 2. Both Alice2 and Bob report identical client-side checksums across 120+ post-catchup live frames.
@@ -1315,6 +1322,728 @@ def test_midgame_reconnect_after_live_handoff():
 
     # 6. Host BAR directories remained completely untouched.
     bar_mtimes_after = _snapshot_bar_mtimes(BAR_DATA_DIR, DEMO_FIXTURE)
+    assert bar_mtimes_after == bar_mtimes_before, (
+        f"Host BAR data/state dir was modified! before={bar_mtimes_before} after={bar_mtimes_after}"
+    )
+
+
+def test_reconnect_during_waiting_for_clients():
+    """Verify immediate endpoint takeover & CLIENT_DISCONNECTED telemetry during WAITING_FOR_CLIENTS."""
+    if not DEMO_FIXTURE.is_file():
+        pytest.skip(f"Local BAR replay fixture not found: {DEMO_FIXTURE}")
+
+    bar_mtimes_before = _snapshot_bar_mtimes(BAR_DATA_DIR, DEMO_FIXTURE)
+
+    target_frame = 1800
+    end_frame = target_frame + 120
+
+    run_dir = SANDBOX_ROOT / "waiting_for_clients_reconnect"
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    server_env = sandbox.create_isolated_env(run_dir / "server", BAR_DATA_DIR, DEMO_FIXTURE)
+    alice1_env = sandbox.create_isolated_env(run_dir / "alice1", BAR_DATA_DIR, DEMO_FIXTURE)
+    alice2_env = sandbox.create_isolated_env(run_dir / "alice2", BAR_DATA_DIR, DEMO_FIXTURE)
+    bob_env = sandbox.create_isolated_env(run_dir / "bob", BAR_DATA_DIR, DEMO_FIXTURE)
+
+    for env_paths in (server_env, alice1_env, alice2_env, bob_env):
+        _link_engine_base_assets(env_paths.write_dir, BAR_DATA_DIR)
+
+    _write_server_settings(server_env.write_dir)  # ReconnectTimeout = 60
+    _write_client_settings(alice1_env.write_dir)
+    _write_client_settings(alice2_env.write_dir)
+    _write_client_settings(bob_env.write_dir)
+
+    _install_alice_widget(alice2_env.write_dir, target_frame, end_frame)
+    _install_bob_widget(bob_env.write_dir, end_frame)
+
+    port = _pick_free_udp_port()
+    resume_cfg = {
+        "hostPort": port,
+        "keepDemoChat": False,
+        "handoffCountdownSec": 1,
+        "slots": [
+            {
+                "playerNum": ALICE_SLOT,
+                "role": "human",
+                "newName": ALICE_NAME,
+                "password": ALICE_PASS,
+                "teamId": ALICE_TEAM,
+            },
+            {
+                "playerNum": BOB_SLOT,
+                "role": "human",
+                "newName": BOB_NAME,
+                "password": BOB_PASS,
+                "teamId": BOB_TEAM,
+            },
+        ],
+        "aiWorkers": [],
+    }
+    resume_cfg_path = run_dir / "resume.json"
+    resume_cfg_path.write_text(json.dumps(resume_cfg, indent=2), encoding="utf-8")
+
+    alice1_script = run_dir / "alice1_connect.txt"
+    alice2_script = run_dir / "alice2_connect.txt"
+    bob_script = run_dir / "bob_connect.txt"
+    _write_client_script(alice1_script, port, ALICE_NAME, ALICE_PASS)
+    _write_client_script(alice2_script, port, ALICE_NAME, ALICE_PASS)
+    _write_client_script(bob_script, port, BOB_NAME, BOB_PASS)
+
+    server_stdout_path = run_dir / "server_stdout.log"
+    alice1_stdout_path = run_dir / "alice1_stdout.log"
+    alice2_stdout_path = run_dir / "alice2_stdout.log"
+    bob_stdout_path = run_dir / "bob_stdout.log"
+
+    server_proc: subprocess.Popen[str] | None = None
+    alice1_proc: subprocess.Popen[str] | None = None
+    alice2_proc: subprocess.Popen[str] | None = None
+    bob_proc: subprocess.Popen[str] | None = None
+
+    takeover_elapsed_sec = -1.0
+
+    try:
+        with (
+            open(server_stdout_path, "w", encoding="utf-8") as srv_out,
+            open(alice1_stdout_path, "w", encoding="utf-8") as a1_out,
+            open(alice2_stdout_path, "w", encoding="utf-8") as a2_out,
+            open(bob_stdout_path, "w", encoding="utf-8") as bob_out,
+        ):
+            server_proc = subprocess.Popen(
+                [
+                    str(server_env.dedicated_bin),
+                    "--isolation-dir",
+                    str(server_env.write_dir),
+                    "--nocolor",
+                    "--resume-demo",
+                    str(server_env.demo_copy),
+                    "--resume-frame",
+                    str(target_frame),
+                    "--resume-config",
+                    str(resume_cfg_path),
+                ],
+                stdout=srv_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(server_env.write_dir),
+                text=True,
+            )
+
+            wait_deadline = time.monotonic() + 20.0
+            while time.monotonic() < wait_deadline:
+                if "[BarResume] STATE=WAITING_FOR_CLIENTS expected=2" in _read_text_safe(server_stdout_path):
+                    break
+                assert server_proc.poll() is None, (
+                    f"Server exited early (rc={server_proc.poll()}).\n{_read_text_safe(server_stdout_path)}"
+                )
+                time.sleep(0.1)
+            assert "[BarResume] STATE=WAITING_FOR_CLIENTS expected=2" in _read_text_safe(server_stdout_path)
+
+            # 2. Launch Alice1 and wait for CLIENT_CONNECTED player=0 AND INGAME (finished loading)
+            #    so we also prove gp.myState resets from INGAME back to CONNECTED on takeover.
+            alice1_proc = subprocess.Popen(
+                [
+                    str(alice1_env.headless_bin),
+                    "--isolation-dir",
+                    str(alice1_env.write_dir),
+                    "--nocolor",
+                    str(alice1_script),
+                ],
+                stdout=a1_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(alice1_env.write_dir),
+                text=True,
+            )
+
+            a1_deadline = time.monotonic() + 45.0
+            a1_ingame = False
+            while time.monotonic() < a1_deadline:
+                srv_text = _read_text_safe(server_stdout_path)
+                a1_text = _read_text_safe(alice1_stdout_path)
+                assert server_proc.poll() is None, f"Server exited early:\n{srv_text[-2000:]}"
+                assert alice1_proc.poll() is None, (
+                    f"Alice1 exited early:\n{a1_text[-2000:]}"
+                )
+                if (
+                    f"[BarResume] CLIENT_CONNECTED player={ALICE_SLOT} name={ALICE_NAME}" in srv_text
+                    and "[Game::ClientReadNet]" in a1_text
+                ):
+                    # Brief pause so Alice1's NETMSG_PLAYERNAME is processed (gp.myState = INGAME).
+                    time.sleep(0.5)
+                    a1_ingame = True
+                    break
+                time.sleep(0.15)
+            assert a1_ingame, (
+                f"Alice1 did not reach INGAME during WAITING_FOR_CLIENTS.\n"
+                f"Server stdout:\n{_read_text_safe(server_stdout_path)[-3000:]}"
+            )
+            assert "[BarResume] STATE=REPLAYING_DEMO" not in _read_text_safe(server_stdout_path)
+
+            # 3. SIGKILL Alice1 while Bob still hasn't joined (still in WAITING_FOR_CLIENTS).
+            alice1_proc.kill()
+            alice1_proc.wait(timeout=5)
+            alice1_proc = None
+            kill_time = time.monotonic()
+
+            # 4. Immediately (<2s, far below ReconnectTimeout=60) launch Alice2 with same password.
+            alice2_proc = subprocess.Popen(
+                [
+                    str(alice2_env.headless_bin),
+                    "--isolation-dir",
+                    str(alice2_env.write_dir),
+                    "--nocolor",
+                    str(alice2_script),
+                ],
+                stdout=a2_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(alice2_env.write_dir),
+                text=True,
+            )
+
+            # 5. Assert immediate endpoint takeover (<25s, well below ReconnectTimeout=60) with
+            #    CLIENT_DISCONNECTED followed by the second CLIENT_CONNECTED.
+            takeover_deadline = time.monotonic() + 25.0
+            took_over = False
+            while time.monotonic() < takeover_deadline:
+                srv_text = _read_text_safe(server_stdout_path)
+                assert server_proc.poll() is None, f"Server exited during takeover:\n{srv_text[-2000:]}"
+                assert alice2_proc.poll() is None, (
+                    f"Alice2 was rejected/exited during takeover (rc={alice2_proc.poll()}).\n"
+                    f"Alice2 log:\n{_read_text_safe(alice2_stdout_path)[-2000:]}\n"
+                    f"Server stdout:\n{srv_text[-2000:]}"
+                )
+                if (
+                    f"[BarResume] CLIENT_DISCONNECTED player={ALICE_SLOT}" in srv_text
+                    and srv_text.count(f"[BarResume] CLIENT_CONNECTED player={ALICE_SLOT} name={ALICE_NAME}") >= 2
+                ):
+                    takeover_elapsed_sec = time.monotonic() - kill_time
+                    took_over = True
+                    break
+                time.sleep(0.1)
+
+            assert took_over, (
+                f"Alice2 did not immediately replace stale Alice1 link in WAITING_FOR_CLIENTS!\n"
+                f"Server stdout:\n{_read_text_safe(server_stdout_path)[-3000:]}\n"
+                f"Alice2 log:\n{_read_text_safe(alice2_stdout_path)[-2000:]}"
+            )
+            assert takeover_elapsed_sec < 25.0, f"Takeover took too long ({takeover_elapsed_sec:.1f}s)"
+            assert "[BarResume] STATE=REPLAYING_DEMO" not in _read_text_safe(server_stdout_path)
+
+            # 6. Now launch Bob (player=1). Because Alice2's myState reset to CONNECTED,
+            #    server waits for BOTH Alice2 and Bob to send NETMSG_PLAYERNAME before REPLAYING_DEMO.
+            bob_proc = subprocess.Popen(
+                [
+                    str(bob_env.headless_bin),
+                    "--isolation-dir",
+                    str(bob_env.write_dir),
+                    "--nocolor",
+                    str(bob_script),
+                ],
+                stdout=bob_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(bob_env.write_dir),
+                text=True,
+            )
+
+            # 7. Wait for catch-up to 1800, SYNC_BARRIER 2/2, STATE=LIVE, and 120+ live frames.
+            deadline = time.monotonic() + 180.0
+            live_sync_reached = False
+            alice2_done = False
+            bob_done = False
+            while time.monotonic() < deadline:
+                srv_text = _read_text_safe(server_stdout_path)
+                alice2_text = _read_text_safe(alice2_stdout_path) + "\n" + _read_text_safe(alice2_env.write_dir / "infolog.txt")
+                bob_text = _read_text_safe(bob_stdout_path) + "\n" + _read_text_safe(bob_env.write_dir / "infolog.txt")
+
+                if "[BarResume] DESYNC" in srv_text:
+                    pytest.fail(f"Server reported DESYNC!\n{srv_text}")
+                assert server_proc.poll() is None, f"Server exited prematurely:\n{srv_text[-3000:]}"
+                assert alice2_proc.poll() is None, f"Alice2 exited prematurely:\n{alice2_text[-3000:]}"
+                assert bob_proc.poll() is None, f"Bob exited prematurely:\n{bob_text[-3000:]}"
+
+                live_sync_matches = re.findall(
+                    r"\[BarResume\]\s+LIVE_SYNC\s+frame=(\d+)\s+checksum=0x([0-9a-fA-F]+)",
+                    srv_text,
+                )
+                if any(int(fr) >= end_frame for fr, _ in live_sync_matches):
+                    live_sync_reached = True
+                if "[BarResumeWidget] LIVE_FRAME_REACHED" in alice2_text:
+                    alice2_done = True
+                if "[BarResumeObserver] LIVE_FRAME_REACHED" in bob_text:
+                    bob_done = True
+
+                if live_sync_reached and alice2_done and bob_done:
+                    break
+                time.sleep(0.5)
+
+            assert live_sync_reached and alice2_done and bob_done, (
+                f"Timed out waiting for post-takeover live sync (live_sync={live_sync_reached}, "
+                f"alice2={alice2_done}, bob={bob_done}).\n"
+                f"Server stdout tail:\n{_read_text_safe(server_stdout_path)[-4000:]}"
+            )
+    finally:
+        _terminate_process(alice1_proc)
+        _terminate_process(alice2_proc)
+        _terminate_process(bob_proc)
+        _terminate_process(server_proc)
+
+    srv_text = _read_text_safe(server_stdout_path)
+    srv_infolog = _read_text_safe(server_env.write_dir / "infolog.txt")
+    alice2_log = _read_text_safe(alice2_stdout_path) + "\n" + _read_text_safe(alice2_env.write_dir / "infolog.txt")
+    bob_log = _read_text_safe(bob_stdout_path) + "\n" + _read_text_safe(bob_env.write_dir / "infolog.txt")
+
+    # Verify ordering: CLIENT_CONNECTED(1) < CLIENT_DISCONNECTED < CLIENT_CONNECTED(2) < REPLAYING_DEMO
+    connect_tok = f"[BarResume] CLIENT_CONNECTED player={ALICE_SLOT} name={ALICE_NAME}"
+    disconn_tok = f"[BarResume] CLIENT_DISCONNECTED player={ALICE_SLOT}"
+    first_conn_idx = srv_text.find(connect_tok)
+    disconn_idx = srv_text.find(disconn_tok)
+    second_conn_idx = srv_text.find(connect_tok, first_conn_idx + len(connect_tok))
+    replay_idx = srv_text.find(f"[BarResume] STATE=REPLAYING_DEMO targetFrame={target_frame}")
+    assert first_conn_idx >= 0 and disconn_idx > first_conn_idx and second_conn_idx > disconn_idx and replay_idx > second_conn_idx, (
+        f"Unexpected telemetry ordering: first_conn={first_conn_idx}, disconn={disconn_idx}, "
+        f"second_conn={second_conn_idx}, replay={replay_idx}\n{srv_text[-3000:]}"
+    )
+
+    assert f"[BarResume] CLIENT_CONNECTED player={BOB_SLOT} name={BOB_NAME}" in srv_text
+    assert f"[BarResume] STATE=SYNC_BARRIER frame={target_frame} synced=2/2" in srv_text
+    assert f"[BarResume] PLAYERNAME_UPDATE player={ALICE_SLOT} name={ALICE_NAME}" in srv_text
+    assert f"[BarResume] PLAYERNAME_UPDATE player={BOB_SLOT} name={BOB_NAME}" in srv_text
+    assert f"[BarResume] STATE=LIVE frame={target_frame}" in srv_text
+
+    barrier_checksums = dict(
+        re.findall(
+            rf"\[BarResume\]\s+SYNC_CHECKSUM\s+frame={target_frame}\s+player=(\d+)\s+checksum=0x([0-9a-fA-F]+)",
+            srv_text,
+        )
+    )
+    assert str(ALICE_SLOT) in barrier_checksums and str(BOB_SLOT) in barrier_checksums
+    assert barrier_checksums[str(ALICE_SLOT)] == barrier_checksums[str(BOB_SLOT)], (
+        f"Sync checksum mismatch at frame {target_frame}: {barrier_checksums}"
+    )
+
+    alice2_done_match = re.search(
+        r"\[BarResumeWidget\] LIVE_FRAME_REACHED frame=(\d+) aliceName=(\S+) bobName=(\S+) checksum=(\S+)",
+        alice2_log,
+    )
+    bob_done_match = re.search(
+        r"\[BarResumeObserver\] LIVE_FRAME_REACHED frame=(\d+) aliceName=(\S+) bobName=(\S+) checksum=(\S+)",
+        bob_log,
+    )
+    assert alice2_done_match is not None and bob_done_match is not None
+    assert int(alice2_done_match.group(1)) >= end_frame and int(bob_done_match.group(1)) >= end_frame
+    assert alice2_done_match.group(2) == ALICE_NAME and bob_done_match.group(2) == ALICE_NAME
+    assert alice2_done_match.group(3) == BOB_NAME and bob_done_match.group(3) == BOB_NAME
+    assert alice2_done_match.group(4) == bob_done_match.group(4), (
+        f"Post-live client checksums diverged: alice2={alice2_done_match.group(4)} bob={bob_done_match.group(4)}"
+    )
+
+    _assert_no_desyncs("server_stdout", srv_text)
+    _assert_no_desyncs("server_infolog", srv_infolog)
+    _assert_no_desyncs("alice2_log", alice2_log)
+    _assert_no_desyncs("bob_log", bob_log)
+
+    bar_mtimes_after = _snapshot_bar_mtimes(BAR_DATA_DIR, DEMO_FIXTURE)
+    assert bar_mtimes_after == bar_mtimes_before
+
+
+def _install_resigned_slot_widget(
+    write_dir: Path,
+    *,
+    tag: str,
+    slot_a: int,
+    slot_b: int,
+    resigned_player: int,
+    resigned_team: int,
+    target_frame: int,
+    end_frame: int,
+    issue_order: bool,
+) -> None:
+    widgets_dir = write_dir / "LuaUI" / "Widgets"
+    widgets_dir.mkdir(parents=True, exist_ok=True)
+    order_block = ""
+    if issue_order:
+        order_block = f"""
+    if (not orderIssued) and f >= ({target_frame} + 5) then
+        local myTeam = Spring.GetMyTeamID()
+        local units = Spring.GetTeamUnits(myTeam) or {{}}
+        local orderedUnit = -1
+        if #units > 0 then
+            orderedUnit = units[1]
+            local x, y, z = Spring.GetUnitPosition(orderedUnit)
+            if x and y and z then
+                pcall(Spring.GiveOrderToUnit, orderedUnit, CMD.MOVE, {{x + 48, y, z + 48}}, {{}})
+            else
+                pcall(Spring.GiveOrderToUnit, orderedUnit, CMD.STOP, {{}}, {{}})
+            end
+        end
+        Spring.SendCommands("say [BarResumeResignTest] live action at frame " .. tostring(f))
+        local myName = Spring.GetPlayerInfo(Spring.GetMyPlayerID())
+        Spring.Echo("[{tag}] LIVE_ORDER_ISSUED frame=" .. tostring(f)
+            .. " unit=" .. tostring(orderedUnit)
+            .. " myName=" .. tostring(myName))
+        orderIssued = true
+    end
+"""
+    widget_code = f"""
+function widget:GetInfo()
+    return {{
+        name = "BarResumeResignTest_{tag}",
+        desc = "Verifies live resume past a pre-T player resignation",
+        author = "bar-resume",
+        date = "2026",
+        license = "GPL v2",
+        layer = 0,
+        enabled = true,
+    }}
+end
+
+local END_FRAME = {end_frame}
+local orderIssued = false
+local reportedDone = false
+
+function widget:GameFrame(f)
+{order_block}
+    if (not reportedDone) and f >= END_FRAME then
+        local nameA = Spring.GetPlayerInfo({slot_a})
+        local nameB = Spring.GetPlayerInfo({slot_b})
+        local _, _, resignedSpec = Spring.GetPlayerInfo({resigned_player})
+        local _, _, resignedTeamDead = Spring.GetTeamInfo({resigned_team})
+        local checksum = Spring.GetPrevFrameSyncChecksum and Spring.GetPrevFrameSyncChecksum() or 0
+        Spring.Echo("[{tag}] LIVE_FRAME_REACHED frame=" .. tostring(f)
+            .. " nameA=" .. tostring(nameA)
+            .. " nameB=" .. tostring(nameB)
+            .. " resignedSpec=" .. tostring(resignedSpec)
+            .. " resignedTeamDead=" .. tostring(resignedTeamDead)
+            .. " checksum=" .. tostring(checksum))
+        reportedDone = true
+    end
+end
+"""
+    (widgets_dir / f"bar_resume_resign_{tag.lower()}.lua").write_text(widget_code, encoding="utf-8")
+
+
+def test_resume_after_player_resigned_before_target_frame():
+    """Verify TS analyzer + live two-client resume strictly after a pre-T resignation/team_died event."""
+    if not RESIGN_DEMO_FIXTURE.is_file():
+        pytest.skip(f"Local BAR replay fixture with early resignation not found: {RESIGN_DEMO_FIXTURE}")
+
+    bar_mtimes_before = _snapshot_bar_mtimes(BAR_DATA_DIR, RESIGN_DEMO_FIXTURE)
+
+    run_dir = SANDBOX_ROOT / "resigned_before_target_frame"
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    server_env = sandbox.create_isolated_env(run_dir / "server", BAR_DATA_DIR, RESIGN_DEMO_FIXTURE)
+    alpha_env = sandbox.create_isolated_env(run_dir / "alpha", BAR_DATA_DIR, RESIGN_DEMO_FIXTURE)
+    beta_env = sandbox.create_isolated_env(run_dir / "beta", BAR_DATA_DIR, RESIGN_DEMO_FIXTURE)
+
+    for env_paths in (server_env, alpha_env, beta_env):
+        _link_engine_base_assets(env_paths.write_dir, BAR_DATA_DIR)
+
+    _write_server_settings(server_env.write_dir)
+    _write_client_settings(alpha_env.write_dir)
+    _write_client_settings(beta_env.write_dir)
+
+    # 1. Run pure-TS analyzer on the sandbox copy to locate earliest resignation/team_died
+    #    and verify resigned status strictly after that event.
+    analyzer_script = r"""
+import fs from "node:fs";
+import { parseSdfzBuffer } from "./server/dist/src/analyzer/sdfzParser.js";
+import { analyzeAtFrame } from "./server/dist/src/analyzer/timeline.js";
+
+const demoPath = process.argv[1];
+const parsed = await parseSdfzBuffer(fs.readFileSync(demoPath));
+const resignEvents = parsed.events.filter(
+  (e) => e.type === "resign" || e.type === "giveaway" || e.type === "team_died"
+);
+if (resignEvents.length === 0) {
+  throw new Error("No resign/giveaway/team_died events found");
+}
+const first = resignEvents[0];
+const targetFrame = first.frame + 300;
+const beforeSnap = analyzeAtFrame(parsed, Math.max(0, first.frame - 30));
+const afterSnap = analyzeAtFrame(parsed, targetFrame);
+const resignedAfter = afterSnap.players.filter((p) => p.status === "resigned");
+const activeAfter = afterSnap.players.filter((p) => p.status === "active" && !p.isAI);
+console.log(JSON.stringify({
+  firstEvent: first,
+  targetFrame,
+  beforeStatuses: Object.fromEntries(
+    resignedAfter.map((r) => [
+      r.playerNum,
+      beforeSnap.players.find((p) => p.playerNum === r.playerNum)?.status ?? null,
+    ])
+  ),
+  resignedAfter: resignedAfter.map((p) => ({ playerNum: p.playerNum, teamId: p.teamId, name: p.name, status: p.status })),
+  activeAfter: activeAfter.map((p) => ({ playerNum: p.playerNum, teamId: p.teamId, allyTeamId: p.allyTeamId, name: p.name })),
+}));
+"""
+    analyzer_proc = subprocess.run(
+        ["node", "--input-type=module", "-e", analyzer_script, str(server_env.demo_copy)],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    analysis = json.loads(analyzer_proc.stdout.strip())
+    resign_frame = int(analysis["firstEvent"]["frame"])
+    target_frame = int(analysis["targetFrame"])
+    assert target_frame == resign_frame + 300
+    assert len(analysis["resignedAfter"]) >= 1, f"Analyzer did not mark any player resigned at {target_frame}: {analysis}"
+
+    resigned_entry = analysis["resignedAfter"][0]
+    resigned_player = int(resigned_entry["playerNum"])
+    resigned_team = int(resigned_entry["teamId"])
+    assert analysis["beforeStatuses"][str(resigned_player)] == "active", (
+        f"Expected resigned player {resigned_player} to be active before frame {resign_frame}: {analysis}"
+    )
+
+    # Pick two active non-resigned human slots (prefer opposing allyTeams).
+    active_list = analysis["activeAfter"]
+    assert len(active_list) >= 2
+    slot_a_info = active_list[0]
+    slot_b_info = next(
+        (p for p in active_list[1:] if p["allyTeamId"] != slot_a_info["allyTeamId"]),
+        active_list[1],
+    )
+    slot_a = int(slot_a_info["playerNum"])
+    team_a = int(slot_a_info["teamId"])
+    slot_b = int(slot_b_info["playerNum"])
+    team_b = int(slot_b_info["teamId"])
+
+    alpha_name = "ResignSwappedAlpha"
+    alpha_pass = "resume_pw_resign_alpha"
+    beta_name = "ResignSwappedBeta"
+    beta_pass = "resume_pw_resign_beta"
+    end_frame = target_frame + 120
+
+    _install_resigned_slot_widget(
+        alpha_env.write_dir,
+        tag="ResignAlpha",
+        slot_a=slot_a,
+        slot_b=slot_b,
+        resigned_player=resigned_player,
+        resigned_team=resigned_team,
+        target_frame=target_frame,
+        end_frame=end_frame,
+        issue_order=True,
+    )
+    _install_resigned_slot_widget(
+        beta_env.write_dir,
+        tag="ResignBeta",
+        slot_a=slot_a,
+        slot_b=slot_b,
+        resigned_player=resigned_player,
+        resigned_team=resigned_team,
+        target_frame=target_frame,
+        end_frame=end_frame,
+        issue_order=False,
+    )
+
+    port = _pick_free_udp_port()
+    resume_cfg = {
+        "hostPort": port,
+        "keepDemoChat": False,
+        "handoffCountdownSec": 1,
+        "slots": [
+            {
+                "playerNum": slot_a,
+                "role": "human",
+                "newName": alpha_name,
+                "password": alpha_pass,
+                "teamId": team_a,
+            },
+            {
+                "playerNum": slot_b,
+                "role": "human",
+                "newName": beta_name,
+                "password": beta_pass,
+                "teamId": team_b,
+            },
+        ],
+        "aiWorkers": [],
+    }
+    resume_cfg_path = run_dir / "resume.json"
+    resume_cfg_path.write_text(json.dumps(resume_cfg, indent=2), encoding="utf-8")
+
+    alpha_script = run_dir / "alpha_connect.txt"
+    beta_script = run_dir / "beta_connect.txt"
+    _write_client_script(alpha_script, port, alpha_name, alpha_pass)
+    _write_client_script(beta_script, port, beta_name, beta_pass)
+
+    server_stdout_path = run_dir / "server_stdout.log"
+    alpha_stdout_path = run_dir / "alpha_stdout.log"
+    beta_stdout_path = run_dir / "beta_stdout.log"
+
+    server_proc: subprocess.Popen[str] | None = None
+    alpha_proc: subprocess.Popen[str] | None = None
+    beta_proc: subprocess.Popen[str] | None = None
+
+    try:
+        with (
+            open(server_stdout_path, "w", encoding="utf-8") as srv_out,
+            open(alpha_stdout_path, "w", encoding="utf-8") as a_out,
+            open(beta_stdout_path, "w", encoding="utf-8") as b_out,
+        ):
+            server_proc = subprocess.Popen(
+                [
+                    str(server_env.dedicated_bin),
+                    "--isolation-dir",
+                    str(server_env.write_dir),
+                    "--nocolor",
+                    "--resume-demo",
+                    str(server_env.demo_copy),
+                    "--resume-frame",
+                    str(target_frame),
+                    "--resume-config",
+                    str(resume_cfg_path),
+                ],
+                stdout=srv_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(server_env.write_dir),
+                text=True,
+            )
+
+            wait_deadline = time.monotonic() + 20.0
+            while time.monotonic() < wait_deadline:
+                if "[BarResume] STATE=WAITING_FOR_CLIENTS expected=2" in _read_text_safe(server_stdout_path):
+                    break
+                assert server_proc.poll() is None, (
+                    f"Server exited early:\n{_read_text_safe(server_stdout_path)}"
+                )
+                time.sleep(0.1)
+            assert "[BarResume] STATE=WAITING_FOR_CLIENTS expected=2" in _read_text_safe(server_stdout_path)
+
+            alpha_proc = subprocess.Popen(
+                [
+                    str(alpha_env.headless_bin),
+                    "--isolation-dir",
+                    str(alpha_env.write_dir),
+                    "--nocolor",
+                    str(alpha_script),
+                ],
+                stdout=a_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(alpha_env.write_dir),
+                text=True,
+            )
+            beta_proc = subprocess.Popen(
+                [
+                    str(beta_env.headless_bin),
+                    "--isolation-dir",
+                    str(beta_env.write_dir),
+                    "--nocolor",
+                    str(beta_script),
+                ],
+                stdout=b_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(beta_env.write_dir),
+                text=True,
+            )
+
+            deadline = time.monotonic() + 240.0
+            live_sync_reached = False
+            alpha_done = False
+            beta_done = False
+            while time.monotonic() < deadline:
+                srv_text = _read_text_safe(server_stdout_path)
+                alpha_text = _read_text_safe(alpha_stdout_path) + "\n" + _read_text_safe(alpha_env.write_dir / "infolog.txt")
+                beta_text = _read_text_safe(beta_stdout_path) + "\n" + _read_text_safe(beta_env.write_dir / "infolog.txt")
+
+                if "[BarResume] DESYNC" in srv_text:
+                    pytest.fail(f"Server reported DESYNC!\n{srv_text}")
+                assert server_proc.poll() is None, f"Server exited early:\n{srv_text[-3000:]}"
+                assert alpha_proc.poll() is None, f"Alpha exited early:\n{alpha_text[-3000:]}"
+                assert beta_proc.poll() is None, f"Beta exited early:\n{beta_text[-3000:]}"
+
+                live_sync_matches = re.findall(
+                    r"\[BarResume\]\s+LIVE_SYNC\s+frame=(\d+)\s+checksum=0x([0-9a-fA-F]+)",
+                    srv_text,
+                )
+                if any(int(fr) >= end_frame for fr, _ in live_sync_matches):
+                    live_sync_reached = True
+                if "[ResignAlpha] LIVE_FRAME_REACHED" in alpha_text:
+                    alpha_done = True
+                if "[ResignBeta] LIVE_FRAME_REACHED" in beta_text:
+                    beta_done = True
+
+                if live_sync_reached and alpha_done and beta_done:
+                    break
+                time.sleep(0.5)
+
+            assert live_sync_reached and alpha_done and beta_done, (
+                f"Timed out waiting for post-resignation live sync (live_sync={live_sync_reached}, "
+                f"alpha={alpha_done}, beta={beta_done}).\n"
+                f"Server stdout tail:\n{_read_text_safe(server_stdout_path)[-4000:]}"
+            )
+    finally:
+        _terminate_process(alpha_proc)
+        _terminate_process(beta_proc)
+        _terminate_process(server_proc)
+
+    srv_text = _read_text_safe(server_stdout_path)
+    srv_infolog = _read_text_safe(server_env.write_dir / "infolog.txt")
+    alpha_log = _read_text_safe(alpha_stdout_path) + "\n" + _read_text_safe(alpha_env.write_dir / "infolog.txt")
+    beta_log = _read_text_safe(beta_stdout_path) + "\n" + _read_text_safe(beta_env.write_dir / "infolog.txt")
+
+    assert f"[BarResume] STATE=REPLAYING_DEMO targetFrame={target_frame}" in srv_text
+    assert f"[BarResume] STATE=SYNC_BARRIER frame={target_frame} synced=2/2" in srv_text
+    assert f"[BarResume] PLAYERNAME_UPDATE player={slot_a} name={alpha_name}" in srv_text
+    assert f"[BarResume] PLAYERNAME_UPDATE player={slot_b} name={beta_name}" in srv_text
+    assert f"[BarResume] STATE=LIVE frame={target_frame}" in srv_text
+
+    barrier_checksums = dict(
+        re.findall(
+            rf"\[BarResume\]\s+SYNC_CHECKSUM\s+frame={target_frame}\s+player=(\d+)\s+checksum=0x([0-9a-fA-F]+)",
+            srv_text,
+        )
+    )
+    assert str(slot_a) in barrier_checksums and str(slot_b) in barrier_checksums
+    assert barrier_checksums[str(slot_a)] == barrier_checksums[str(slot_b)], (
+        f"Sync checksum mismatch at frame {target_frame}: {barrier_checksums}"
+    )
+
+    order_match = re.search(
+        r"\[ResignAlpha\] LIVE_ORDER_ISSUED frame=(\d+) unit=(\d+) myName=(\S+)",
+        alpha_log,
+    )
+    assert order_match is not None, f"Missing Alpha LIVE_ORDER_ISSUED:\n{alpha_log[-2000:]}"
+    assert order_match.group(3) == alpha_name
+    assert f"<{alpha_name}> [BarResumeResignTest] live action at frame" in beta_log
+
+    alpha_done_match = re.search(
+        r"\[ResignAlpha\] LIVE_FRAME_REACHED frame=(\d+) nameA=(\S+) nameB=(\S+) resignedSpec=(\S+) resignedTeamDead=(\S+) checksum=(\S+)",
+        alpha_log,
+    )
+    beta_done_match = re.search(
+        r"\[ResignBeta\] LIVE_FRAME_REACHED frame=(\d+) nameA=(\S+) nameB=(\S+) resignedSpec=(\S+) resignedTeamDead=(\S+) checksum=(\S+)",
+        beta_log,
+    )
+    assert alpha_done_match is not None and beta_done_match is not None
+    assert int(alpha_done_match.group(1)) >= end_frame and int(beta_done_match.group(1)) >= end_frame
+    assert alpha_done_match.group(2) == alpha_name and beta_done_match.group(2) == alpha_name
+    assert alpha_done_match.group(3) == beta_name and beta_done_match.group(3) == beta_name
+    assert alpha_done_match.group(4) == "true" and beta_done_match.group(4) == "true", (
+        f"Expected resigned player {resigned_player} to be spectator in live engine; "
+        f"alpha={alpha_done_match.groups()} beta={beta_done_match.groups()}"
+    )
+    assert alpha_done_match.group(5) == "true" and beta_done_match.group(5) == "true", (
+        f"Expected resigned team {resigned_team} to be dead in live engine; "
+        f"alpha={alpha_done_match.groups()} beta={beta_done_match.groups()}"
+    )
+    assert alpha_done_match.group(6) == beta_done_match.group(6), (
+        f"Client-side checksums diverged at frame {end_frame}: "
+        f"alpha={alpha_done_match.group(6)} beta={beta_done_match.group(6)}"
+    )
+
+    _assert_no_desyncs("server_stdout", srv_text)
+    _assert_no_desyncs("server_infolog", srv_infolog)
+    _assert_no_desyncs("alpha_log", alpha_log)
+    _assert_no_desyncs("beta_log", beta_log)
+
+    bar_mtimes_after = _snapshot_bar_mtimes(BAR_DATA_DIR, RESIGN_DEMO_FIXTURE)
     assert bar_mtimes_after == bar_mtimes_before, (
         f"Host BAR data/state dir was modified! before={bar_mtimes_before} after={bar_mtimes_after}"
     )
