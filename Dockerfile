@@ -135,8 +135,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    libcurl4t64 \
     libgcc-s1 \
     liblzma5 \
+    libminizip1t64 \
     libstdc++6 \
     libunwind8 \
     zlib1g \
