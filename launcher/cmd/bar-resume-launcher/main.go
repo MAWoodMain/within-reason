@@ -16,6 +16,7 @@ import (
 
 	"bar-resume/launcher/internal/detect"
 	"bar-resume/launcher/internal/launch"
+	"bar-resume/launcher/internal/picker"
 	"bar-resume/launcher/internal/uri"
 )
 
@@ -23,17 +24,28 @@ const version = "0.1.0"
 
 func main() {
 	interactive := len(os.Args) <= 1 && isInteractiveTerminal(os.Stdin)
-	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	reader := bufio.NewReader(os.Stdin)
+	code := runWithIO(os.Args[1:], reader, os.Stdout, os.Stderr, interactive, picker.SelectFolder)
 	if interactive {
 		fmt.Fprint(os.Stdout, "\nPress Enter to close...")
-		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		_, _ = reader.ReadString('\n')
 	}
 	os.Exit(code)
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	return runWithIO(args, nil, stdout, stderr, false, picker.SelectFolder)
+}
+
+func runWithIO(
+	args []string,
+	stdin *bufio.Reader,
+	stdout, stderr io.Writer,
+	interactive bool,
+	pickFolder func(title string) (string, error),
+) int {
 	if len(args) == 0 {
-		return runSelfInstall(stdout, stderr)
+		return runSelfInstall(stdin, stdout, stderr, interactive, pickFolder)
 	}
 
 	cmd := args[0]
@@ -48,7 +60,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "join":
 		return runJoin(rest, stdout, stderr)
 	case "install", "setup":
-		return runSelfInstall(stdout, stderr)
+		return runSelfInstall(stdin, stdout, stderr, interactive, pickFolder)
 	case "install-uri":
 		return runInstallURI(rest, stdout, stderr)
 	case "set-bar-dir":
@@ -216,7 +228,12 @@ func installSelfBinary(srcExe, dstExe string) error {
 	return nil
 }
 
-func runSelfInstall(stdout, stderr io.Writer) int {
+func runSelfInstall(
+	stdin *bufio.Reader,
+	stdout, stderr io.Writer,
+	interactive bool,
+	pickFolder func(title string) (string, error),
+) int {
 	selfExe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintf(stderr, "error: could not locate launcher executable: %v\n", err)
@@ -246,16 +263,156 @@ func runSelfInstall(stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	cfgPath := detect.DefaultConfigPath(runtime.GOOS)
+	barDataDir, engines, configured := configureBarInstallOnSetup(
+		runtime.GOOS,
+		cfgPath,
+		installedExe,
+		nil,
+		stdin,
+		stdout,
+		stderr,
+		interactive,
+		pickFolder,
+	)
+
 	fmt.Fprintf(stdout, "============================================================\n")
 	fmt.Fprintf(stdout, "  BAR Resume Launcher — Setup Complete!\n")
 	fmt.Fprintf(stdout, "============================================================\n")
 	fmt.Fprintf(stdout, "  Installed to: %s\n", installedExe)
 	fmt.Fprintf(stdout, "  Registered:   %s (%s)\n", res.Detail, res.Location)
+	if configured {
+		engineSummary := "no engine versions found yet — open BAR once to update"
+		if len(engines) > 0 {
+			engineSummary = strings.Join(engines, ", ")
+		}
+		fmt.Fprintf(stdout, "  BAR Install:  %s\n", barDataDir)
+		fmt.Fprintf(stdout, "  Engines:      %s\n", engineSummary)
+	} else {
+		fmt.Fprintf(stdout, "  BAR Install:  NOT CONFIGURED (set later with set-bar-dir)\n")
+	}
 	fmt.Fprintf(stdout, "\n")
 	fmt.Fprintf(stdout, "  You can now close this window and click\n")
 	fmt.Fprintf(stdout, "  \"Launch BAR & Join Match\" in your web browser.\n")
 	fmt.Fprintf(stdout, "============================================================\n")
 	return 0
+}
+
+func stripWrappingQuotes(s string) string {
+	trimmed := strings.TrimSpace(s)
+	if len(trimmed) >= 2 {
+		if (trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"') ||
+			(trimmed[0] == '\'' && trimmed[len(trimmed)-1] == '\'') {
+			return strings.TrimSpace(trimmed[1 : len(trimmed)-1])
+		}
+	}
+	return trimmed
+}
+
+func configureBarInstallOnSetup(
+	goos string,
+	cfgPath string,
+	installedExe string,
+	candidates []string,
+	stdin *bufio.Reader,
+	stdout, stderr io.Writer,
+	interactive bool,
+	pickFolder func(title string) (string, error),
+) (dataDir string, engines []string, ok bool) {
+	override := strings.TrimSpace(os.Getenv("BAR_RESUME_BAR_DIR"))
+	if override == "" && strings.TrimSpace(cfgPath) != "" {
+		if saved, err := detect.LoadConfigBarDir(cfgPath); err == nil {
+			override = saved
+		}
+	}
+
+	foundDir, foundEngines, checked, found := detect.FindAnyBarDataDir(goos, override, candidates)
+	if found {
+		return foundDir, foundEngines, true
+	}
+
+	fmt.Fprintf(stdout, "\n")
+	fmt.Fprintf(stdout, "============================================================\n")
+	fmt.Fprintf(stdout, "  WARNING: Beyond All Reason Installation Not Found\n")
+	fmt.Fprintf(stdout, "============================================================\n")
+	fmt.Fprintf(stdout, "Could not automatically locate your Beyond All Reason folder.\n")
+	if len(checked) > 0 {
+		fmt.Fprintf(stdout, "Checked:\n")
+		for _, c := range checked {
+			fmt.Fprintf(stdout, "  - %s\n", c)
+		}
+	}
+	fmt.Fprintf(stdout, "\n")
+
+	if !interactive || stdin == nil {
+		fmt.Fprintf(stdout, "To point the launcher at your custom BAR install folder, run:\n")
+		if goos == "windows" {
+			fmt.Fprintf(stdout, "  & %q set-bar-dir \"D:\\Path\\To\\Beyond-All-Reason\"\n\n", installedExe)
+		} else {
+			fmt.Fprintf(stdout, "  %q set-bar-dir \"/path/to/Beyond-All-Reason\"\n\n", installedExe)
+		}
+		return "", nil, false
+	}
+
+	pickerAvailable := pickFolder != nil
+
+	for {
+		if pickerAvailable {
+			fmt.Fprintf(stdout, "Press Enter to open a folder picker, paste your BAR folder path, or type 'skip': ")
+		} else {
+			fmt.Fprintf(stdout, "Paste your Beyond All Reason folder path (or type 'skip'): ")
+		}
+
+		line, readErr := stdin.ReadString('\n')
+		if readErr != nil && len(strings.TrimSpace(line)) == 0 {
+			return "", nil, false
+		}
+
+		input := stripWrappingQuotes(line)
+		if strings.EqualFold(input, "skip") || strings.EqualFold(input, "s") || strings.EqualFold(input, "n") {
+			fmt.Fprintf(stdout, "Skipped — you can re-run this installer anytime to select your BAR folder.\n\n")
+			return "", nil, false
+		}
+
+		chosen := input
+		if chosen == "" {
+			if !pickerAvailable {
+				continue
+			}
+			fmt.Fprintf(stdout, "Opening folder picker...\n")
+			selected, pickErr := pickFolder("Select your Beyond All Reason installation folder")
+			if pickErr != nil {
+				if errors.Is(pickErr, picker.ErrUnavailable) {
+					pickerAvailable = false
+					fmt.Fprintf(stdout, "Folder picker unavailable — please paste your BAR folder path directly.\n")
+				} else if errors.Is(pickErr, picker.ErrCancelled) {
+					fmt.Fprintf(stdout, "Folder selection cancelled. Press Enter to try again, paste a path, or type 'skip'.\n")
+				} else {
+					fmt.Fprintf(stderr, "Folder picker error: %v\n", pickErr)
+				}
+				continue
+			}
+			chosen = stripWrappingQuotes(selected)
+		}
+
+		resolvedDir, resolvedEngines, valid := detect.ResolveBarDataDir(chosen, goos)
+		if !valid {
+			fmt.Fprintf(stdout, "Could not find an 'engine' folder inside %q (or its 'data' subfolder).\n", chosen)
+			fmt.Fprintf(stdout, "Tip: Select your Beyond-All-Reason folder (or its 'data' subfolder) and try again.\n\n")
+			continue
+		}
+
+		absDir, err := filepath.Abs(resolvedDir)
+		if err == nil {
+			resolvedDir = absDir
+		}
+		if err := detect.SaveConfigBarDir(cfgPath, resolvedDir); err != nil {
+			fmt.Fprintf(stderr, "error: failed to save BAR directory to %s: %v\n", cfgPath, err)
+			return "", nil, false
+		}
+		fmt.Fprintf(stdout, "Saved BAR directory: %s\n\n", resolvedDir)
+		return resolvedDir, resolvedEngines, true
+	}
 }
 
 func isInteractiveTerminal(f *os.File) bool {

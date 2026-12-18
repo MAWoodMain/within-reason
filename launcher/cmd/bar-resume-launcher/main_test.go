@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"flag"
@@ -12,7 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"bar-resume/launcher/internal/detect"
 	"bar-resume/launcher/internal/launch"
+	"bar-resume/launcher/internal/picker"
 )
 
 func createFakeBarInstall(t *testing.T, engineVersion string) string {
@@ -350,5 +353,112 @@ func TestRunJoin_DiagnosticLoggingControlsAndErrorHint(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "none")); !os.IsNotExist(err) {
 		t.Errorf("BAR_RESUME_LOG_FILE=none must not create a 'none' file")
+	}
+}
+
+func TestConfigureBarInstallOnSetup_InteractivePickerAndRetry(t *testing.T) {
+	t.Setenv("BAR_RESUME_BAR_DIR", "")
+	// Create a fake BAR install with a data/ subfolder to verify root-folder resolution
+	installRoot := t.TempDir()
+	engineDir := filepath.Join(installRoot, "data", "engine", "recoil_2026.09.03")
+	if err := os.MkdirAll(engineDir, 0o755); err != nil {
+		t.Fatalf("mkdir engineDir: %v", err)
+	}
+	springName := "spring"
+	if runtime.GOOS == "windows" {
+		springName = "spring.exe"
+	}
+	if err := os.WriteFile(filepath.Join(engineDir, springName), []byte("stub"), 0o755); err != nil {
+		t.Fatalf("write spring stub: %v", err)
+	}
+
+	emptyDir := t.TempDir()
+	missingCandidates := []string{filepath.Join(t.TempDir(), "does-not-exist")}
+
+	// 1. Enter opens native picker -> selects installRoot -> resolves to installRoot/data and saves config.json
+	cfg1 := filepath.Join(t.TempDir(), "config.json")
+	var stdout, stderr bytes.Buffer
+	pickerCalled := false
+	gotDir, gotEngines, ok := configureBarInstallOnSetup(
+		runtime.GOOS,
+		cfg1,
+		"/tmp/bar-resume-launcher",
+		missingCandidates,
+		bufio.NewReader(strings.NewReader("\n")),
+		&stdout,
+		&stderr,
+		true,
+		func(title string) (string, error) {
+			pickerCalled = true
+			return installRoot, nil
+		},
+	)
+	if !pickerCalled {
+		t.Fatalf("expected folder picker to be called on Enter")
+	}
+	if !ok {
+		t.Fatalf("expected setup to succeed via picker, stdout=%s stderr=%s", stdout.String(), stderr.String())
+	}
+	wantDataDir := filepath.Join(installRoot, "data")
+	if gotDir != wantDataDir {
+		t.Errorf("got dataDir=%q, want %q", gotDir, wantDataDir)
+	}
+	if len(gotEngines) != 1 || gotEngines[0] != "2026.09.03" {
+		t.Errorf("unexpected engines=%v", gotEngines)
+	}
+	if !strings.Contains(stdout.String(), "WARNING: Beyond All Reason Installation Not Found") {
+		t.Errorf("expected warning banner, got:\n%s", stdout.String())
+	}
+	saved, err := detect.LoadConfigBarDir(cfg1)
+	if err != nil || saved != wantDataDir {
+		t.Errorf("saved barDir=%q err=%v, want %q", saved, err, wantDataDir)
+	}
+
+	// 2. Invalid path retry + quoted valid path when picker is unavailable
+	cfg2 := filepath.Join(t.TempDir(), "config.json")
+	stdout.Reset()
+	stderr.Reset()
+	inputSeq := "\n" + emptyDir + "\n\"" + installRoot + "\"\n"
+	gotDir, _, ok = configureBarInstallOnSetup(
+		runtime.GOOS,
+		cfg2,
+		"/tmp/bar-resume-launcher",
+		missingCandidates,
+		bufio.NewReader(strings.NewReader(inputSeq)),
+		&stdout,
+		&stderr,
+		true,
+		func(title string) (string, error) {
+			return "", picker.ErrUnavailable
+		},
+	)
+	if !ok || gotDir != wantDataDir {
+		t.Fatalf("expected retry with quoted path to succeed, ok=%v gotDir=%q stdout=%s", ok, gotDir, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "Could not find an 'engine' folder") {
+		t.Errorf("expected helpful invalid-folder retry message, got:\n%s", stdout.String())
+	}
+
+	// 3. Non-interactive mode warns and prints set-bar-dir hint without blocking
+	cfg3 := filepath.Join(t.TempDir(), "config.json")
+	stdout.Reset()
+	stderr.Reset()
+	_, _, ok = configureBarInstallOnSetup(
+		"windows",
+		cfg3,
+		`C:\Users\test\AppData\Local\BAR-Resume\bar-resume-launcher.exe`,
+		missingCandidates,
+		nil,
+		&stdout,
+		&stderr,
+		false,
+		nil,
+	)
+	if ok {
+		t.Fatalf("expected ok=false when BAR is missing in non-interactive mode")
+	}
+	if !strings.Contains(stdout.String(), "WARNING: Beyond All Reason Installation Not Found") ||
+		!strings.Contains(stdout.String(), "set-bar-dir") {
+		t.Errorf("expected warning + set-bar-dir hint, got:\n%s", stdout.String())
 	}
 }

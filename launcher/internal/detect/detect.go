@@ -109,6 +109,50 @@ func DefaultConfigPath(goos string) string {
 	return filepath.Join(home, ".bar-resume", "config.json")
 }
 
+// ResolveBarDataDir resolves a user-supplied folder path (root install folder,
+// its data/ subdirectory, or its data/engine/ subdirectory) to a valid BAR data
+// directory containing an engine/ folder, along with any installed Recoil engine
+// versions found inside it.
+func ResolveBarDataDir(raw string, goos string) (dataDir string, installedEngines []string, ok bool) {
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	dataDir, ok = resolveDataDir(raw)
+	if !ok {
+		return "", nil, false
+	}
+	springName, _ := binaryNames(goos)
+	return dataDir, listInstalledEngines(filepath.Join(dataDir, "engine"), springName), true
+}
+
+// FindAnyBarDataDir searches overrideDataDir (if non-empty) and candidates
+// (defaulting to DefaultCandidates(goos)) for any valid BAR data directory.
+func FindAnyBarDataDir(goos string, overrideDataDir string, candidates []string) (dataDir string, installedEngines []string, checked []string, ok bool) {
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	springName, _ := binaryNames(goos)
+
+	if strings.TrimSpace(overrideDataDir) != "" {
+		checked = append(checked, strings.TrimSpace(overrideDataDir))
+		if resolved, found := resolveDataDir(overrideDataDir); found {
+			return resolved, listInstalledEngines(filepath.Join(resolved, "engine"), springName), checked, true
+		}
+	}
+
+	if candidates == nil {
+		candidates = DefaultCandidates(goos)
+	}
+	for _, candidate := range candidates {
+		checked = append(checked, candidate)
+		if resolved, found := resolveDataDir(candidate); found {
+			return resolved, listInstalledEngines(filepath.Join(resolved, "engine"), springName), checked, true
+		}
+	}
+
+	return "", nil, dedupStrings(checked), false
+}
+
 // FindBarInstall locates a read-only BAR installation and verifies that the
 // requested Recoil engineVersion binary exists.
 //
@@ -286,6 +330,12 @@ func resolveDataDir(raw string) (string, bool) {
 	subData := filepath.Join(cleaned, "data")
 	if isDir(filepath.Join(subData, "engine")) {
 		return subData, true
+	}
+	if strings.EqualFold(filepath.Base(cleaned), "engine") && isDir(cleaned) {
+		parent := filepath.Dir(cleaned)
+		if parent != cleaned && isDir(filepath.Join(parent, "engine")) {
+			return parent, true
+		}
 	}
 	return "", false
 }
