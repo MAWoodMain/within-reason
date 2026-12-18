@@ -1225,10 +1225,28 @@ body {
   border: 1px solid rgba(34, 197, 94, 0.55);
 }
 
+.ingame-badge.tone-loaded {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.5);
+}
+
+.ingame-badge.tone-loading {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+}
+
 .ingame-badge.tone-waiting {
   background: var(--warn-bg);
   color: #fde68a;
   border: 1px solid rgba(242, 169, 0, 0.55);
+}
+
+.ingame-badge.tone-disconnected {
+  background: rgba(255, 79, 88, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(255, 79, 88, 0.5);
 }
 
 .assignment-pill.mode-ai {

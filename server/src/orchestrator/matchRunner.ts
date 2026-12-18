@@ -9,6 +9,7 @@ import type {
   MatchStatus,
   MatchSyncProgress,
   MatchTelemetry,
+  PlayerLoadState,
   ResumeConfigJson,
 } from '@bar-resume/shared';
 
@@ -694,6 +695,7 @@ export class MatchRunner extends EventEmitter {
   private cleanupPromise: Promise<void> | null = null;
   private recentLogs: string[] = [];
   private connectedPlayerNums = new Set<number>();
+  private playerStates = new Map<number, PlayerLoadState>();
   private syncProgress: MatchSyncProgress | null = null;
   private telemetryLogs: string[] = [];
 
@@ -727,8 +729,13 @@ export class MatchRunner extends EventEmitter {
   }
 
   getTelemetry(): MatchTelemetry {
+    const playerStatesObj: Record<number, PlayerLoadState> = {};
+    for (const [playerNum, state] of this.playerStates.entries()) {
+      playerStatesObj[playerNum] = state;
+    }
     return {
       connectedPlayerNums: [...this.connectedPlayerNums].sort((a, b) => a - b),
+      playerStates: playerStatesObj,
       syncProgress: this.syncProgress ? { ...this.syncProgress } : null,
       recentLogs: [...this.telemetryLogs],
     };
@@ -1461,6 +1468,7 @@ export class MatchRunner extends EventEmitter {
 
   private resetTelemetry(): void {
     this.connectedPlayerNums.clear();
+    this.playerStates.clear();
     this.syncProgress = null;
     this.telemetryLogs = [];
   }
@@ -1548,8 +1556,39 @@ export class MatchRunner extends EventEmitter {
       const playerNum = Number(clientConnectedMatch[1]);
       if (Number.isInteger(playerNum) && playerNum >= 0) {
         this.connectedPlayerNums.add(playerNum);
+        this.playerStates.set(playerNum, 'loading');
       }
       this.pushTelemetryLog(line);
+      this.emitTelemetry();
+      return;
+    }
+
+    const clientLoadedMatch = line.match(
+      /\[BarResume\]\s+CLIENT_LOADED\s+player=(\d+)/,
+    );
+    if (clientLoadedMatch) {
+      const playerNum = Number(clientLoadedMatch[1]);
+      if (Number.isInteger(playerNum) && playerNum >= 0) {
+        this.connectedPlayerNums.add(playerNum);
+        this.playerStates.set(
+          playerNum,
+          this.status === 'LIVE' ? 'ingame' : 'loaded',
+        );
+      }
+      this.pushTelemetryLog(line);
+      this.emitTelemetry();
+      return;
+    }
+
+    const clientSyncedMatch = line.match(
+      /\[BarResume\]\s+(?:CLIENT_SYNCED\s+player=(\d+)|SYNC_CHECKSUM\s+frame=\d+\s+player=(\d+))/,
+    );
+    if (clientSyncedMatch) {
+      const playerNum = Number(clientSyncedMatch[1] ?? clientSyncedMatch[2]);
+      if (Number.isInteger(playerNum) && playerNum >= 0) {
+        this.connectedPlayerNums.add(playerNum);
+        this.playerStates.set(playerNum, 'synced');
+      }
       this.emitTelemetry();
       return;
     }
@@ -1561,6 +1600,7 @@ export class MatchRunner extends EventEmitter {
       const playerNum = Number(clientDisconnectedMatch[1]);
       if (Number.isInteger(playerNum) && playerNum >= 0) {
         this.connectedPlayerNums.delete(playerNum);
+        this.playerStates.set(playerNum, 'disconnected');
       }
       this.pushTelemetryLog(line);
       this.emitTelemetry();
@@ -1576,6 +1616,9 @@ export class MatchRunner extends EventEmitter {
       }
       const tf = replayingMatch[1] ? Number(replayingMatch[1]) : this.targetFrame;
       this.syncProgress = null;
+      for (const playerNum of this.connectedPlayerNums) {
+        this.playerStates.set(playerNum, 'catching_up');
+      }
       this.pushTelemetryLog(line);
       const telemetry = this.getTelemetry();
       this.emitState({
@@ -1615,7 +1658,7 @@ export class MatchRunner extends EventEmitter {
     }
 
     const aiAttachedOrAlive =
-      /\[BarResume\]\s+(?:AI_ATTACHED|AI_ALIVE|FORCE_START|WARNING)\b/.test(line);
+      /\[BarResume\]\s+(?:AI_ATTACHED|AI_ALIVE|AI_SKIPPED_DEAD|FORCE_START|WARNING)\b/.test(line);
     if (aiAttachedOrAlive) {
       this.pushTelemetryLog(line);
       this.emitTelemetry();
@@ -1629,6 +1672,9 @@ export class MatchRunner extends EventEmitter {
       }
       const frame = liveMatch[1] ? Number(liveMatch[1]) : this.targetFrame;
       this.syncProgress = null;
+      for (const playerNum of this.connectedPlayerNums) {
+        this.playerStates.set(playerNum, 'ingame');
+      }
       this.pushTelemetryLog(line);
       const telemetry = this.getTelemetry();
       this.emitState({

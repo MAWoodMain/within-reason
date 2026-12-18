@@ -1,4 +1,4 @@
-import type { MatchStatus, RoomState } from '@bar-resume/shared';
+import type { MatchStatus, PlayerLoadState, RoomState } from '@bar-resume/shared';
 
 import { clearChildren, el } from '../dom.js';
 import {
@@ -38,6 +38,7 @@ export class RosterBoard {
 
     const activeMatch = isMatchStatusActive(state.matchStatus);
     const connectedPlayerNums = state.matchTelemetry?.connectedPlayerNums;
+    const playerStates = state.matchTelemetry?.playerStates;
     const bulkModel = getBulkAiActionState(state.slots, isHost, activeMatch);
     const teamColors = buildTeamColorMap(state.replay.teams);
     const grouped = groupSlotsByAllyTeam(state.slots);
@@ -156,6 +157,7 @@ export class RosterBoard {
               activeMatch,
               state.matchStatus,
               connectedPlayerNums,
+              playerStates,
             ),
           );
         }
@@ -240,6 +242,7 @@ export class RosterBoard {
     activeMatch: boolean,
     matchStatus: MatchStatus,
     connectedPlayerNums: readonly number[] | undefined,
+    playerStates: Record<number, PlayerLoadState> | undefined,
   ): HTMLLIElement {
     const activity = describePlayerActivity(slot, targetFrame);
     const actions = getSlotActionModel(
@@ -252,6 +255,7 @@ export class RosterBoard {
       slot,
       matchStatus,
       connectedPlayerNums,
+      playerStates,
     );
 
     const cardClasses = ['slot-card'];

@@ -260,7 +260,10 @@ export class CreateRoomView {
         return;
       }
       card.append(this.buildHostForm());
-      this.root.append(card, buildLauncherDownloadBox({ variant: 'panel' }));
+      this.root.append(
+        card,
+        buildLauncherDownloadBox({ variant: 'details', open: false }),
+      );
       return;
     }
 

@@ -157,8 +157,18 @@ export interface MatchSyncProgress {
   total: number;
 }
 
+export type PlayerLoadState =
+  | 'waiting'
+  | 'loading'
+  | 'loaded'
+  | 'catching_up'
+  | 'synced'
+  | 'ingame'
+  | 'disconnected';
+
 export interface MatchTelemetry {
   connectedPlayerNums: number[];
+  playerStates?: Record<number, PlayerLoadState>;
   syncProgress: MatchSyncProgress | null;
   recentLogs: string[];
 }

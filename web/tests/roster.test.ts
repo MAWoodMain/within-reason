@@ -531,6 +531,26 @@ describe('bulk AI toolbar, in-game slot badges, and sync barrier caption', () =>
       label: 'In-Game',
       tone: 'ingame',
     });
+
+    // Fine-grained loading states from MatchTelemetry.playerStates
+    expect(
+      getInGameSlotStatus(claimedHuman, 'WAITING_FOR_CLIENTS', [0], { 0: 'loading' }),
+    ).toEqual({ label: 'Loading map…', tone: 'loading' });
+    expect(
+      getInGameSlotStatus(claimedHuman, 'WAITING_FOR_CLIENTS', [0], { 0: 'loaded' }),
+    ).toEqual({ label: 'Loaded ✓', tone: 'loaded' });
+    expect(
+      getInGameSlotStatus(claimedHuman, 'REPLAYING_DEMO', [0], { 0: 'catching_up' }),
+    ).toEqual({ label: 'Catching up…', tone: 'loading' });
+    expect(
+      getInGameSlotStatus(claimedHuman, 'SYNC_BARRIER', [0], { 0: 'catching_up' }),
+    ).toEqual({ label: 'Syncing…', tone: 'loading' });
+    expect(
+      getInGameSlotStatus(claimedHuman, 'SYNC_BARRIER', [0], { 0: 'synced' }),
+    ).toEqual({ label: 'Synced ✓', tone: 'loaded' });
+    expect(
+      getInGameSlotStatus(claimedHuman, 'LIVE', [], { 0: 'disconnected' }),
+    ).toEqual({ label: 'Disconnected', tone: 'disconnected' });
   });
 
   it('formats sync barrier caption with MM:SS timestamp and ready count', () => {

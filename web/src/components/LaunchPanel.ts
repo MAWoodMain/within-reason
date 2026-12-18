@@ -14,6 +14,7 @@ import {
   formatLaunchButtonLabel,
   formatMatchStatusLabel,
   formatSyncBarrierCaption,
+  getInGameSlotStatus,
   getLaunchDisabledReason,
   isLaunchEnabled,
   isMatchStatusActive,
@@ -455,6 +456,16 @@ export class LaunchPanel {
     }
 
     // 3. Connected Players List
+    const connectedPlayerNums = state.matchTelemetry?.connectedPlayerNums;
+    const playerStates = state.matchTelemetry?.playerStates;
+    const connectedSeatedCount = activeMatch
+      ? claimedMembers.filter(
+          (m) =>
+            m.claimedPlayerNum !== null &&
+            connectedPlayerNums?.includes(m.claimedPlayerNum),
+        ).length
+      : 0;
+
     const membersBlock = el('div', { className: 'members-block' },
       el('div', { className: 'block-header' },
         el('h3', {
@@ -463,7 +474,9 @@ export class LaunchPanel {
         }),
         el('span', {
           className: 'ready-counter',
-          text: `${readyClaimedCount}/${claimedMembers.length} seated ready`,
+          text: activeMatch
+            ? `${connectedSeatedCount}/${claimedMembers.length} in BAR`
+            : `${readyClaimedCount}/${claimedMembers.length} seated ready`,
         }),
       ),
     );
@@ -480,6 +493,16 @@ export class LaunchPanel {
           ? `Spectating (${slot.originalName})`
           : `Seat: ${slot.originalName} (T${slot.teamId})`
         : 'Unseated';
+
+      const liveBadge =
+        activeMatch && slot
+          ? getInGameSlotStatus(
+              slot,
+              state.matchStatus,
+              connectedPlayerNums,
+              playerStates,
+            )
+          : null;
 
       memberList.append(
         el('li', { className: `member-row ${member.connected ? 'is-online' : 'is-offline'}` },
@@ -505,10 +528,15 @@ export class LaunchPanel {
           ),
           el('div', { className: 'member-sub' },
             el('span', { className: 'member-seat', text: seatText }),
-            el('span', {
-              className: `ready-badge ${member.ready ? 'is-ready' : ''}`,
-              text: member.ready ? 'Ready' : 'Not Ready',
-            }),
+            liveBadge
+              ? el('span', {
+                  className: `ingame-badge tone-${liveBadge.tone}`,
+                  text: liveBadge.label,
+                })
+              : el('span', {
+                  className: `ready-badge ${member.ready ? 'is-ready' : ''}`,
+                  text: member.ready ? 'Ready' : 'Not Ready',
+                }),
           ),
         ),
       );
@@ -736,11 +764,11 @@ export class LaunchPanel {
     logDetails.append(logSummary, logBody);
     panel.append(logDetails);
 
-    // 7. First-time Launcher Download & Setup
+    // 7. First-time Launcher Download & Setup (default collapsed)
     panel.append(
       buildLauncherDownloadBox({
         variant: 'details',
-        open: this.launcherBoxOpen ?? state.matchStatus === 'IDLE',
+        open: this.launcherBoxOpen ?? false,
         onToggle: (open) => {
           this.launcherBoxOpen = open;
         },

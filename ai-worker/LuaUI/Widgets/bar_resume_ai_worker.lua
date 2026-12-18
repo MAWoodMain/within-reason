@@ -233,6 +233,9 @@ local function tryAttachAssignments()
 
             if isDead then
                 entry.status = "skipped"
+                if Spring.SendLuaUIMsg then
+                    Spring.SendLuaUIMsg("BAR_RESUME_AI_SKIP:" .. tostring(teamId))
+                end
                 Spring.Echo(string.format(
                     "[BarResumeAIWorker] skipped dead team=%d frame=%d",
                     teamId, frame

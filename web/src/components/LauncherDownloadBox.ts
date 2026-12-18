@@ -190,7 +190,7 @@ export function buildLauncherDownloadBox(
 
   const summary = el('summary', {
     className: 'launcher-download-summary',
-    text: 'Get Launcher (Windows / Linux)',
+    text: 'Launcher Download & Setup Guide (Windows / Linux)',
   });
 
   details.append(summary, buildLauncherDownloadBody('launcher-download-body'));

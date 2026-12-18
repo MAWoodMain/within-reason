@@ -1,0 +1,204 @@
+From 0709571cd3cb0cd2d51ced506d813a350d2d23fe Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Fri, 18 Dec 2026 21:29:59 +0000
+Subject: [PATCH 12/12] feat(dedicated): emit CLIENT_LOADED/CLIENT_SYNCED
+ telemetry and skip dead AI teams
+
+---
+ rts/Net/GameServer.cpp       | 102 +++++++++++++++++++++++++++++------
+ rts/Net/GameServer.h         |   2 +
+ rts/Net/ResumeController.cpp |   6 +--
+ 3 files changed, 91 insertions(+), 19 deletions(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index 1406b91..312ea89 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -1176,7 +1176,11 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 				pckt >> reportedName;
+ 				if (IsResumeMode() && resumeController->GetState() != ResumeState::Live
+ 					&& !(resumeController->GetState() == ResumeState::SyncBarrier && resumeSyncComplete)) {
++					const bool newlyLoaded = (players[playerNum].myState != GameParticipant::INGAME);
+ 					players[playerNum].myState = GameParticipant::INGAME;
++					if (newlyLoaded) {
++						EmitResumeStatus(spring::format("[BarResume] CLIENT_LOADED player=%u", static_cast<unsigned>(playerNum)));
++					}
+ 					Broadcast(CBaseNetProtocol::Get().SendPlayerInfo(a, 0, 0)); // reset pathing display
+ 					Message(spring::format(PlayerJoined, players[playerNum].GetType(), players[playerNum].name.c_str()), false);
+ 					if (hostif != nullptr)
+@@ -1206,7 +1210,11 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 				} else {
+ 					players[playerNum].name = reportedName;
+ 				}
++				const bool newlyLoadedLive = (players[playerNum].myState != GameParticipant::INGAME);
+ 				players[playerNum].myState = GameParticipant::INGAME;
++				if (IsResumeMode() && newlyLoadedLive) {
++					EmitResumeStatus(spring::format("[BarResume] CLIENT_LOADED player=%u", static_cast<unsigned>(playerNum)));
++				}
+ 				Broadcast(CBaseNetProtocol::Get().SendPlayerInfo(a, 0, 0)); // reset pathing display
+ 				Message(spring::format(PlayerJoined, players[playerNum].GetType(), players[playerNum].name.c_str()), false);
+ 				Broadcast(CBaseNetProtocol::Get().SendPlayerName(playerNum, players[playerNum].name));
+@@ -1459,6 +1467,47 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 					break;
+ 				}
+ 
++				if (IsResumeMode()
++					&& resumeController->GetState() == ResumeState::SyncBarrier
++					&& resumeController->IsAIWorkerPlayer(a)) {
++					// Handle internal worker control message for dead teams skipped at targetFrame
++					constexpr const char* kSkipPrefix = "BAR_RESUME_AI_SKIP:";
++					constexpr size_t kSkipPrefixLen = 19;
++					if (packet->length > 7) {
++						const std::string payload(
++							reinterpret_cast<const char*>(packet->data + 7),
++							packet->length - 7
++						);
++						const size_t pos = payload.find(kSkipPrefix);
++						if (pos != std::string::npos) {
++							try {
++								const int skippedTeamId = std::stoi(payload.substr(pos + kSkipPrefixLen));
++								const auto oldSize = resumeExpectedAITeams.size();
++								resumeExpectedAITeams.erase(
++									std::remove_if(
++										resumeExpectedAITeams.begin(),
++										resumeExpectedAITeams.end(),
++										[&](const std::pair<int, int>& entry) {
++											return entry.first == static_cast<int>(a) && entry.second == skippedTeamId;
++										}
++									),
++									resumeExpectedAITeams.end()
++								);
++								if (resumeExpectedAITeams.size() != oldSize) {
++									EmitResumeStatus(spring::format(
++										"[BarResume] AI_SKIPPED_DEAD player=%u team=%d",
++										static_cast<unsigned>(a),
++										skippedTeamId
++									));
++								}
++							} catch (...) {
++								// Ignore malformed team id
++							}
++						}
++					}
++					break;
++				}
++
+ 				if (demoReader != nullptr)
+ 					break;
+ 
+@@ -1484,8 +1533,21 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 			assert(a == playerNum);
+ 			GameParticipant& p = players[a];
+ 
+-			if (outstandingSyncFrames.find(frameNum) != outstandingSyncFrames.end())
++			if (outstandingSyncFrames.find(frameNum) != outstandingSyncFrames.end()) {
++				const bool isNewResumeTargetSync =
++					IsResumeMode()
++					&& resumeController->GetState() == ResumeState::SyncBarrier
++					&& frameNum == resumeSyncTargetFrame
++					&& p.syncResponse.find(frameNum) == p.syncResponse.end();
+ 				p.syncResponse[frameNum] = checkSum;
++				if (isNewResumeTargetSync) {
++					EmitResumeStatus(spring::format(
++						"[BarResume] CLIENT_SYNCED player=%u frame=%d",
++						static_cast<unsigned>(playerNum),
++						frameNum
++					));
++				}
++			}
+ 
+ 			// update player's ping (if !defined(SYNCCHECK) this is done in NETMSG_KEYFRAME)
+ 			if (frameNum <= serverFrameNum && frameNum > p.lastFrameResponse)
+@@ -4137,26 +4199,32 @@ void CGameServer::StepResumeSyncBarrier()
+ 	if (!resumeExpectedAITeams.empty() && !resumeAIWorkersFinalized) {
+ 		AdvanceResumeAIWorkersAllyTeams();
+ 		const bool allAlive = AreAllResumeAIsAlive();
++		size_t aliveCount = 0;
++		for (const auto& [wPlayer, tId] : resumeExpectedAITeams) {
++			for (size_t aiId = 0; aiId < skirmishAIs.size(); ++aiId) {
++				if (!skirmishAIs[aiId].first)
++					continue;
++				const GameSkirmishAI& ai = skirmishAIs[aiId].second;
++				if (ai.hostPlayer == wPlayer && ai.team == tId && ai.status == SKIRMAISTATE_ALIVE) {
++					++aliveCount;
++					break;
++				}
++			}
++		}
++		if (aliveCount > resumeLastAIAliveCount) {
++			resumeLastAIAliveCount = aliveCount;
++			resumeLastAIProgressTime = spring_gettime();
++		}
+ 		const int aiTimeoutSec = std::clamp<int>(
+ 			static_cast<int>(resumeExpectedAITeams.size()) * 3,
+ 			30,
+ 			180
+ 		);
+-		const bool timedOut = (spring_gettime() - resumeAIWaitStartTime >= spring_secs(aiTimeoutSec));
++		const bool hardTimedOut = (spring_gettime() - resumeAIWaitStartTime >= spring_secs(aiTimeoutSec));
++		const bool idleTimedOut = (aliveCount > 0 && resumeLastAIProgressTime.isTime() && (spring_gettime() - resumeLastAIProgressTime >= spring_secs(15)));
++		const bool timedOut = hardTimedOut || idleTimedOut;
+ 		if (!allAlive && !timedOut) {
+ 			if (!resumeLastSyncNoticeSent.isTime() || spring_gettime() - resumeLastSyncNoticeSent >= spring_secs(5)) {
+-				size_t aliveCount = 0;
+-				for (const auto& [wPlayer, tId] : resumeExpectedAITeams) {
+-					for (size_t aiId = 0; aiId < skirmishAIs.size(); ++aiId) {
+-						if (!skirmishAIs[aiId].first)
+-							continue;
+-						const GameSkirmishAI& ai = skirmishAIs[aiId].second;
+-						if (ai.hostPlayer == wPlayer && ai.team == tId && ai.status == SKIRMAISTATE_ALIVE) {
+-							++aliveCount;
+-							break;
+-						}
+-					}
+-				}
+ 				resumeLastSyncNoticeSent = spring_gettime();
+ 				SendResumeNoticeToConnectedClients(spring::format(
+ 					"[BAR Resume] Attaching BARb AI (%zu/%zu ready)...",
+@@ -4168,8 +4236,10 @@ void CGameServer::StepResumeSyncBarrier()
+ 		}
+ 		if (timedOut && !allAlive) {
+ 			EmitResumeStatus(spring::format(
+-				"[BarResume] WARNING AI attach barrier timed out after %ds; continuing to Live",
+-				aiTimeoutSec
++				"[BarResume] WARNING AI attach barrier continuing to Live (%zu/%zu alive, %s)",
++				aliveCount,
++				resumeExpectedAITeams.size(),
++				idleTimedOut ? "idle 15s" : "hard timeout"
+ 			));
+ 		}
+ 		FinalizeResumeAIWorkers();
+diff --git a/rts/Net/GameServer.h b/rts/Net/GameServer.h
+index a2d9f81..08941e7 100644
+--- a/rts/Net/GameServer.h
++++ b/rts/Net/GameServer.h
+@@ -329,6 +329,8 @@ private:
+ 	spring_time resumeLastForceStartCheck = spring_notime;
+ 	bool resumeCheatEnabledForAI = false;
+ 	spring_time resumeAIWaitStartTime = spring_notime;
++	spring_time resumeLastAIProgressTime = spring_notime;
++	size_t resumeLastAIAliveCount = 0;
+ 	std::vector<std::pair<int, int>> resumeExpectedAITeams;
+ 	std::map<int, uint32_t> resumeAICommandCounts;
+ 
+diff --git a/rts/Net/ResumeController.cpp b/rts/Net/ResumeController.cpp
+index 5cc196a..3df8f0f 100644
+--- a/rts/Net/ResumeController.cpp
++++ b/rts/Net/ResumeController.cpp
+@@ -376,10 +376,10 @@ bool CResumeController::ShouldAcceptClientPacket(int playerNum, uint8_t opcode)
+ 		return true;
+ 	}
+ 
+-	// Permit authorized AI workers to attach/update SkirmishAIs while paused at
+-	// the sync barrier at targetFrame T before live play resumes.
++	// Permit authorized AI workers to attach/update SkirmishAIs (or report dead skipped teams)
++	// while paused at the sync barrier at targetFrame T before live play resumes.
+ 	if (state == ResumeState::SyncBarrier
+-		&& (opcode == NETMSG_AI_CREATED || opcode == NETMSG_AI_STATE_CHANGED)
++		&& (opcode == NETMSG_AI_CREATED || opcode == NETMSG_AI_STATE_CHANGED || opcode == NETMSG_LUAMSG)
+ 		&& IsAIWorkerPlayer(playerNum)) {
+ 		return true;
+ 	}
+-- 
+2.53.0
+

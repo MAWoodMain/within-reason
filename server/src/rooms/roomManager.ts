@@ -24,6 +24,7 @@ const MAX_ROOM_TELEMETRY_LOGS = 30;
 function createEmptyTelemetry(): MatchTelemetry {
   return {
     connectedPlayerNums: [],
+    playerStates: {},
     syncProgress: null,
     recentLogs: [],
   };
@@ -32,6 +33,9 @@ function createEmptyTelemetry(): MatchTelemetry {
 function cloneTelemetry(telemetry: MatchTelemetry): MatchTelemetry {
   return {
     connectedPlayerNums: [...telemetry.connectedPlayerNums],
+    ...(telemetry.playerStates
+      ? { playerStates: { ...telemetry.playerStates } }
+      : {}),
     syncProgress: telemetry.syncProgress ? { ...telemetry.syncProgress } : null,
     recentLogs: telemetry.recentLogs.slice(-MAX_ROOM_TELEMETRY_LOGS),
   };

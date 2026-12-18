@@ -2,6 +2,7 @@ import type {
   LocalReplayEntry,
   MatchStatus,
   MatchSyncProgress,
+  PlayerLoadState,
   ReplayTeamInfo,
   SlotAssignment,
 } from '@bar-resume/shared';
@@ -455,7 +456,7 @@ export interface BulkAiActionState {
 
 export interface InGameSlotBadge {
   label: string;
-  tone: 'ingame' | 'waiting';
+  tone: 'ingame' | 'loaded' | 'loading' | 'waiting' | 'disconnected';
 }
 
 export function getBulkAiActionState(
@@ -509,6 +510,7 @@ export function getInGameSlotStatus(
   slot: RoomSlot,
   matchStatus: MatchStatus,
   connectedPlayerNums: readonly number[] | undefined,
+  playerStates?: Record<number, PlayerLoadState>,
 ): InGameSlotBadge | null {
   if (!isMatchStatusActive(matchStatus)) {
     return null;
@@ -519,6 +521,30 @@ export function getInGameSlotStatus(
   ) {
     return null;
   }
+
+  const state = playerStates?.[slot.playerNum];
+  if (state === 'loading') {
+    return { label: 'Loading map…', tone: 'loading' };
+  }
+  if (state === 'loaded') {
+    return { label: 'Loaded ✓', tone: 'loaded' };
+  }
+  if (state === 'catching_up') {
+    return {
+      label: matchStatus === 'SYNC_BARRIER' ? 'Syncing…' : 'Catching up…',
+      tone: 'loading',
+    };
+  }
+  if (state === 'synced') {
+    return { label: 'Synced ✓', tone: 'loaded' };
+  }
+  if (state === 'ingame') {
+    return { label: 'In-Game', tone: 'ingame' };
+  }
+  if (state === 'disconnected') {
+    return { label: 'Disconnected', tone: 'disconnected' };
+  }
+
   if (connectedPlayerNums?.includes(slot.playerNum)) {
     return { label: 'In-Game', tone: 'ingame' };
   }
