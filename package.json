@@ -1,0 +1,21 @@
+{
+  "name": "bar-resume",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc -b && npm --workspace=web run build",
+    "typecheck": "tsc -b && npm --workspace=web run typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

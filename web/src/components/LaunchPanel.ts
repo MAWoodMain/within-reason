@@ -1,0 +1,391 @@
+import type { LaunchPayload, RoomState } from '@bar-resume/shared';
+
+import { ApiError, fetchLaunchPayload } from '../api.js';
+import { clearChildren, copyTextWithFeedback, el } from '../dom.js';
+import {
+  buildCliFallbackCommand,
+  buildInviteUrl,
+  buildLaunchUri,
+  formatFramesAsTime,
+  formatMatchStatusLabel,
+  isMatchStatusActive,
+} from '../rosterLogic.js';
+
+export interface LaunchPanelProps {
+  onSetReady: (ready: boolean) => void;
+  onStartMatch: () => void;
+  onStopMatch: () => void;
+  onLeaveRoom: () => void;
+}
+
+export class LaunchPanel {
+  private readonly root: HTMLElement;
+  private readonly props: LaunchPanelProps;
+  private launchPreview: LaunchPayload | null = null;
+  private launchPreviewError = '';
+  private inspectingLaunch = false;
+
+  constructor(root: HTMLElement, props: LaunchPanelProps) {
+    this.root = root;
+    this.props = props;
+  }
+
+  resetPreview(): void {
+    this.launchPreview = null;
+    this.launchPreviewError = '';
+    this.inspectingLaunch = false;
+  }
+
+  render(
+    state: RoomState,
+    currentMemberId: string | null,
+    joinToken: string,
+    isHost: boolean,
+  ): void {
+    clearChildren(this.root);
+
+    const me = state.members.find((m) => m.memberId === currentMemberId) ?? null;
+    const myClaimedSlot =
+      me && me.claimedPlayerNum !== null
+        ? state.slots.find((s) => s.playerNum === me.claimedPlayerNum) ?? null
+        : null;
+
+    const statusInfo = formatMatchStatusLabel(state.matchStatus);
+    const activeMatch = isMatchStatusActive(state.matchStatus);
+
+    const claimedMembers = state.members.filter((m) => m.claimedPlayerNum !== null);
+    const readyClaimedCount = claimedMembers.filter((m) => m.ready).length;
+    const aiSlotCount = state.slots.filter((s) => s.mode === 'ai').length;
+    const canStart =
+      isHost && !activeMatch && (claimedMembers.length > 0 || aiSlotCount > 0);
+
+    const panel = el('aside', {
+      className: 'panel launch-panel',
+      attrs: { 'aria-labelledby': 'launch-heading' },
+    });
+
+    // 1. Live Match Status Header
+    const statusBox = el('div', {
+      className: `match-status-box tone-${statusInfo.tone}`,
+      attrs: { 'aria-live': 'polite' },
+    },
+      el('div', { className: 'status-title-row' },
+        el('h2', {
+          className: 'panel-title',
+          text: 'Match Control & Launch',
+          attrs: { id: 'launch-heading' },
+        }),
+        el('span', {
+          className: `status-pill tone-${statusInfo.tone}`,
+          text: statusInfo.label,
+        }),
+      ),
+      state.matchStatusDetail
+        ? el('p', { className: 'status-detail', text: state.matchStatusDetail })
+        : null,
+      state.matchError
+        ? el('p', {
+            className: 'status-error',
+            text: state.matchError,
+            attrs: { role: 'alert' },
+          })
+        : null,
+    );
+
+    if (
+      state.matchStatus === 'REPLAYING_DEMO' &&
+      state.replayProgressFrame !== undefined &&
+      state.targetFrame > 0
+    ) {
+      const progressEl = el('progress', {
+        className: 'catchup-progress',
+        attrs: {
+          max: String(state.targetFrame),
+          value: String(Math.min(state.replayProgressFrame, state.targetFrame)),
+        },
+      });
+      const pct = Math.min(
+        100,
+        Math.round((state.replayProgressFrame / state.targetFrame) * 100),
+      );
+      statusBox.append(
+        progressEl,
+        el('span', {
+          className: 'progress-caption',
+          text: `Replaying demo: ${formatFramesAsTime(state.replayProgressFrame)} / ${formatFramesAsTime(state.targetFrame)} (${pct}%)`,
+        }),
+      );
+    }
+
+    panel.append(statusBox);
+
+    // 2. Ready & Host Controls
+    const actionRow = el('div', { className: 'launch-actions' });
+
+    if (me) {
+      const readyBtn = el('button', {
+        className: `btn ${me.ready ? 'btn-success' : 'btn-secondary'}`,
+        text: me.ready ? 'Ready ✓' : 'Mark Ready',
+        attrs: {
+          type: 'button',
+          'aria-pressed': String(me.ready),
+        },
+      });
+      readyBtn.addEventListener('click', () => {
+        this.props.onSetReady(!me.ready);
+      });
+      actionRow.append(readyBtn);
+    }
+
+    if (isHost) {
+      if (!activeMatch) {
+        const startBtn = el('button', {
+          className: 'btn btn-primary',
+          text: 'Start Match',
+          attrs: {
+            type: 'button',
+            ...(canStart ? {} : { disabled: '' }),
+          },
+        });
+        startBtn.addEventListener('click', () => {
+          this.props.onStartMatch();
+        });
+        actionRow.append(startBtn);
+      } else {
+        const stopBtn = el('button', {
+          className: 'btn btn-danger',
+          text: 'Stop Match',
+          attrs: { type: 'button' },
+        });
+        stopBtn.addEventListener('click', () => {
+          this.props.onStopMatch();
+        });
+        actionRow.append(stopBtn);
+      }
+    }
+
+    panel.append(actionRow);
+
+    if (isHost && !canStart && !activeMatch) {
+      panel.append(
+        el('p', {
+          className: 'hint-note',
+          text: 'Claim at least one slot or assign an AI slot to enable Start Match.',
+        }),
+      );
+    }
+
+    // 3. Connected Players List
+    const membersBlock = el('div', { className: 'members-block' },
+      el('div', { className: 'block-header' },
+        el('h3', {
+          className: 'block-title',
+          text: `Lobby Members (${state.members.length})`,
+        }),
+        el('span', {
+          className: 'ready-counter',
+          text: `${readyClaimedCount}/${claimedMembers.length} seated ready`,
+        }),
+      ),
+    );
+
+    const memberList = el('ul', { className: 'member-list' });
+    for (const member of state.members) {
+      const slot =
+        member.claimedPlayerNum !== null
+          ? state.slots.find((s) => s.playerNum === member.claimedPlayerNum)
+          : null;
+
+      const seatText = slot
+        ? slot.originalStatus === 'spectator'
+          ? `Spectating (${slot.originalName})`
+          : `Seat: ${slot.originalName} (T${slot.teamId})`
+        : 'Unseated';
+
+      memberList.append(
+        el('li', { className: `member-row ${member.connected ? 'is-online' : 'is-offline'}` },
+          el('div', { className: 'member-main' },
+            el('span', {
+              className: `conn-dot ${member.connected ? 'online' : 'offline'}`,
+              attrs: { 'aria-hidden': 'true' },
+            }),
+            el('span', { className: 'member-name', text: member.displayName }),
+            member.isHost
+              ? el('span', { className: 'role-tag', text: 'HOST' })
+              : null,
+            member.memberId === currentMemberId
+              ? el('span', { className: 'role-tag is-you', text: 'YOU' })
+              : null,
+          ),
+          el('div', { className: 'member-sub' },
+            el('span', { className: 'member-seat', text: seatText }),
+            el('span', {
+              className: `ready-badge ${member.ready ? 'is-ready' : ''}`,
+              text: member.ready ? 'Ready' : 'Not Ready',
+            }),
+          ),
+        ),
+      );
+    }
+    membersBlock.append(memberList);
+    panel.append(membersBlock);
+
+    // 4. Invite Link Box
+    const inviteUrl = buildInviteUrl(window.location.origin, state.roomId);
+    const inviteBlock = el('div', { className: 'copy-block' },
+      el('label', {
+        className: 'block-title',
+        text: 'Invite Link',
+        attrs: { for: 'invite-url-field' },
+      }),
+      el('div', { className: 'copy-row' },
+        el('input', {
+          className: 'input input-mono',
+          attrs: {
+            id: 'invite-url-field',
+            type: 'text',
+            readonly: '',
+            value: inviteUrl,
+          },
+        }),
+        this.makeCopyButton(inviteUrl, 'Copy invite link'),
+      ),
+    );
+    panel.append(inviteBlock);
+
+    // 5. Launch BAR URI & CLI Fallback
+    const launchBlock = el('div', { className: 'launch-uri-block' },
+      el('h3', { className: 'block-title', text: 'Launch Into BAR' }),
+    );
+
+    if (!myClaimedSlot) {
+      launchBlock.append(
+        el('p', {
+          className: 'hint-note',
+          text: 'Claim a player or spectator slot first to generate your personal BAR launch link and password.',
+        }),
+      );
+    } else {
+      const launchUri = buildLaunchUri(
+        window.location.origin,
+        state.roomId,
+        joinToken,
+      );
+      const cliCommand = buildCliFallbackCommand(launchUri);
+
+      const launchLink = el('a', {
+        className: 'btn btn-launch btn-lg',
+        text: `Launch BAR as ${myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player'}`,
+        attrs: {
+          href: launchUri,
+        },
+      });
+
+      const cliLabel = el('span', {
+        className: 'cli-label',
+        text: 'CLI fallback (Linux / headless / manual):',
+      });
+
+      const cliPre = el('pre', { className: 'cli-pre' },
+        el('code', {
+          text: cliCommand,
+          attrs: { id: 'cli-fallback-command' },
+        }),
+      );
+
+      const cliRow = el('div', { className: 'cli-row' },
+        cliPre,
+        this.makeCopyButton(cliCommand, 'Copy CLI launch command'),
+      );
+
+      const inspectBtn = el('button', {
+        className: 'btn btn-ghost btn-xs',
+        text: this.inspectingLaunch ? 'Checking…' : 'Verify Launch Credentials',
+        attrs: {
+          type: 'button',
+          ...(this.inspectingLaunch ? { disabled: '' } : {}),
+        },
+      });
+      inspectBtn.addEventListener('click', async () => {
+        this.inspectingLaunch = true;
+        this.launchPreviewError = '';
+        this.render(state, currentMemberId, joinToken, isHost);
+        try {
+          this.launchPreview = await fetchLaunchPayload(state.roomId, joinToken);
+        } catch (err) {
+          this.launchPreview = null;
+          this.launchPreviewError =
+            err instanceof ApiError || err instanceof Error
+              ? err.message
+              : 'Failed to fetch launch payload';
+        } finally {
+          this.inspectingLaunch = false;
+          this.render(state, currentMemberId, joinToken, isHost);
+        }
+      });
+
+      launchBlock.append(launchLink, cliLabel, cliRow, inspectBtn);
+
+      if (this.launchPreviewError) {
+        launchBlock.append(
+          el('p', {
+            className: 'field-error',
+            text: this.launchPreviewError,
+            attrs: { role: 'alert' },
+          }),
+        );
+      } else if (this.launchPreview) {
+        launchBlock.append(
+          el('dl', { className: 'launch-preview-dl' },
+            el('dt', { text: 'Direct Connect' }),
+            el('dd', {
+              text: `${this.launchPreview.hostIp}:${this.launchPreview.hostPort}`,
+            }),
+            el('dt', { text: 'Player Name' }),
+            el('dd', { text: this.launchPreview.myPlayerName }),
+            el('dt', { text: 'Engine' }),
+            el('dd', { text: this.launchPreview.engineVersion }),
+            el('dt', { text: 'Map' }),
+            el('dd', { text: this.launchPreview.mapName }),
+          ),
+        );
+      }
+    }
+
+    panel.append(launchBlock);
+
+    // 6. Leave Room action
+    const leaveBtn = el('button', {
+      className: 'btn btn-ghost btn-sm leave-btn',
+      text: 'Leave / Switch Room',
+      attrs: { type: 'button' },
+    });
+    leaveBtn.addEventListener('click', () => {
+      this.props.onLeaveRoom();
+    });
+    panel.append(leaveBtn);
+
+    this.root.append(panel);
+  }
+
+  private makeCopyButton(textToCopy: string, ariaLabel: string): HTMLElement {
+    const wrap = el('span', { className: 'copy-wrap' });
+    const btn = el('button', {
+      className: 'btn btn-secondary btn-sm copy-btn',
+      text: 'Copy',
+      attrs: {
+        type: 'button',
+        'aria-label': ariaLabel,
+      },
+    });
+    const status = el('span', {
+      className: 'copy-tip',
+      attrs: { role: 'status' },
+    });
+    btn.addEventListener('click', () => {
+      void copyTextWithFeedback(textToCopy, btn, status);
+    });
+    wrap.append(btn, status);
+    return wrap;
+  }
+}

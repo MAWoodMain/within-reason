@@ -44,3 +44,19 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
 
 ### Next Step
 - Begin Phase 2 (`docs/superpowers/plans/2026-12-17-phase2-lobby-and-analyzer.md`): Pure-TS `.sdfz` Replay Analyzer, Node/TS Lobby Server, Sharded `spring-headless` AI Pool (writing configs to `LuaUI/Config/bar_resume_worker.json`), and Web UI.
+
+---
+
+## Entry 3 — 2026-12-18 01:25 UTC: Phase 2 Complete — Replay Analyzer, Lobby Server, Sharded AI Pool & Web UI
+
+**Goal:** Deliver the full control plane and browser lobby for `bar-resume`: fast `.sdfz` timeline inspection, passcode-protected room & WebSocket state synchronization, `MatchRunner` orchestration of patched `spring-dedicated` + sharded `spring-headless` AI workers, and a responsive dark tactical Web UI.
+
+### Key Engineering Highlights
+- **40 ms pure-TS `.sdfz` analyzer (`server/src/analyzer/`):** Streams gzipped `spring demofile` packets directly in Node without launching an engine, parsing a real 66,129-frame, 12-player `Kings Assault v1.3` (`2026.09.03`) replay in ~40 ms (`< 250 ms` test budget) and evaluating per-player `active` / `resigned` / `disconnected` / `spectator` status + `lastCommandFrame` via binary search in `< 20 ms`.
+- **Passcode-protected Lobby API & Express 5 SPA routing (`server/src/index.ts`, `rooms/roomManager.ts`):** Enforces `X-Host-Secret` room creation, single active room, constant-time passcode comparison, atomic `claim_slot` / `unclaim_slot`, `setTimestamp` claim-reset when dynamic/spectator roles shift, and Express 5 `/{*splat}` wildcard static fallback serving `web/dist`.
+- **SSRF-guarded remote replay fetcher (`server/src/security/urlGuard.ts`):** Allowlists BAR replay domains, blocks private/loopback/link-local IPv4/IPv6 ranges (including DNS-resolved addresses) and redirects to disallowed targets, and enforces size/timeout caps.
+- **Per-allyTeam sharded `MatchRunner` (`server/src/orchestrator/matchRunner.ts`):** Allocates AI worker `playerNum`s strictly `> maxPlayerNumSeen` sharded per `allyTeam` (`<= 4` AIs/worker), symlinks read-only BAR assets into isolated per-match temp dirs, writes `LuaUI/Config/bar_resume_worker.json`, and guards startup cancellation and clean `LIVE` exit against state races.
+- **Web Lobby UI (`web/`):** Built with Vite + TypeScript into `web/dist`, featuring `/room/<roomId>` invite pre-fill, `MM:SS` timeline slider + jump input, AllyTeam player cards with `No input for Xm` stale-input badges, host `BARb AI` / `/take` toggles, live catch-up progress bar, and exact `bar-resume://join?...` + `bar-resume-launcher join "..."` CLI fallback generation.
+
+### Next Step
+- Begin Phase 3 (`docs/superpowers/plans/2026-12-17-phase3-cross-platform-launcher.md`): Cross-platform Windows + Linux local launcher (`bar-resume://` protocol handler + CLI fallback + isolated `pr-downloader`).

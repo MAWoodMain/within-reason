@@ -6,6 +6,8 @@ tests/phase1/fixture_meta.json
 engine-patch/RecoilEngine/
 engine-patch/build/
 node_modules/
+dist/
+*.tsbuildinfo
 
 # Python & tooling caches
 .venv/

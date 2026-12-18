@@ -1,0 +1,295 @@
+import type {
+  ClientWsMessage,
+  LaunchPayload,
+  MatchStatus,
+  RoomState,
+  ServerWsMessage,
+} from '@bar-resume/shared';
+
+export interface CreateRoomResponse {
+  roomId: string;
+  hostToken: string;
+  memberId: string;
+  state: RoomState;
+}
+
+export interface JoinRoomResponse {
+  memberId: string;
+  joinToken: string;
+  state: RoomState;
+}
+
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+async function parseJsonResponse<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  let data: unknown = null;
+  if (text.length > 0) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      if (!res.ok) {
+        throw new ApiError('HTTP_ERROR', `Request failed (${res.status})`, res.status);
+      }
+      throw new ApiError('INVALID_RESPONSE', 'Server returned invalid JSON', res.status);
+    }
+  }
+
+  if (!res.ok) {
+    const errObj = (data && typeof data === 'object' ? data : {}) as {
+      error?: unknown;
+      message?: unknown;
+    };
+    const code = typeof errObj.error === 'string' ? errObj.error : 'HTTP_ERROR';
+    const message =
+      typeof errObj.message === 'string'
+        ? errObj.message
+        : `Request failed with status ${res.status}`;
+    throw new ApiError(code, message, res.status);
+  }
+
+  return data as T;
+}
+
+export async function createRoomWithFile(params: {
+  hostSecret: string;
+  file: File;
+  passcode: string;
+  hostName?: string;
+  targetFrame?: number;
+}): Promise<CreateRoomResponse> {
+  const form = new FormData();
+  form.set('replay', params.file);
+  form.set('passcode', params.passcode);
+  if (params.hostName && params.hostName.trim().length > 0) {
+    form.set('hostName', params.hostName.trim());
+  }
+  if (params.targetFrame !== undefined) {
+    form.set('targetFrame', String(params.targetFrame));
+  }
+
+  const res = await fetch('/api/rooms', {
+    method: 'POST',
+    headers: {
+      'X-Host-Secret': params.hostSecret,
+    },
+    body: form,
+  });
+
+  return parseJsonResponse<CreateRoomResponse>(res);
+}
+
+export async function createRoomWithUrl(params: {
+  hostSecret: string;
+  replayUrl: string;
+  passcode: string;
+  hostName?: string;
+  targetFrame?: number;
+}): Promise<CreateRoomResponse> {
+  const payload: Record<string, unknown> = {
+    replayUrl: params.replayUrl.trim(),
+    passcode: params.passcode,
+  };
+  if (params.hostName && params.hostName.trim().length > 0) {
+    payload.hostName = params.hostName.trim();
+  }
+  if (params.targetFrame !== undefined) {
+    payload.targetFrame = params.targetFrame;
+  }
+
+  const res = await fetch('/api/rooms', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Host-Secret': params.hostSecret,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  return parseJsonResponse<CreateRoomResponse>(res);
+}
+
+export async function joinRoom(params: {
+  roomId: string;
+  passcode: string;
+  displayName: string;
+}): Promise<JoinRoomResponse> {
+  const res = await fetch(
+    `/api/rooms/${encodeURIComponent(params.roomId.trim())}/join`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        passcode: params.passcode,
+        displayName: params.displayName.trim(),
+      }),
+    },
+  );
+
+  return parseJsonResponse<JoinRoomResponse>(res);
+}
+
+export async function fetchRoomState(
+  roomId: string,
+  token: string,
+): Promise<{ state: RoomState }> {
+  const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  return parseJsonResponse<{ state: RoomState }>(res);
+}
+
+export async function fetchLaunchPayload(
+  roomId: string,
+  token: string,
+): Promise<LaunchPayload> {
+  const res = await fetch(
+    `/api/rooms/${encodeURIComponent(roomId)}/launch?token=${encodeURIComponent(token)}`,
+  );
+  return parseJsonResponse<LaunchPayload>(res);
+}
+
+export type WsConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'closed';
+
+export interface RoomSocketHandlers {
+  onState: (state: RoomState) => void;
+  onMatchStatus: (msg: {
+    status: MatchStatus;
+    detail?: string;
+    currentFrame?: number;
+    targetFrame?: number;
+  }) => void;
+  onError: (code: string, message: string) => void;
+  onConnectionChange: (state: WsConnectionState) => void;
+}
+
+export class RoomSocketClient {
+  private readonly roomId: string;
+  private readonly token: string;
+  private readonly handlers: RoomSocketHandlers;
+  private ws: WebSocket | null = null;
+  private closedByUser = false;
+  private reconnectAttempt = 0;
+  private reconnectTimer: number | null = null;
+
+  constructor(roomId: string, token: string, handlers: RoomSocketHandlers) {
+    this.roomId = roomId;
+    this.token = token;
+    this.handlers = handlers;
+  }
+
+  connect(): void {
+    this.closedByUser = false;
+    this.openSocket();
+  }
+
+  send(msg: ClientWsMessage): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.handlers.onError(
+        'WS_DISCONNECTED',
+        'Not connected to lobby server; please wait for reconnect.',
+      );
+      return false;
+    }
+    this.ws.send(JSON.stringify(msg));
+    return true;
+  }
+
+  close(): void {
+    this.closedByUser = true;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      this.ws.close(1000, 'Client closed');
+      this.ws = null;
+    }
+    this.handlers.onConnectionChange('closed');
+  }
+
+  private openSocket(): void {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl =
+      `${protocol}//${window.location.host}/ws` +
+      `?room=${encodeURIComponent(this.roomId)}&token=${encodeURIComponent(this.token)}`;
+
+    this.handlers.onConnectionChange(
+      this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting',
+    );
+
+    const ws = new WebSocket(wsUrl);
+    this.ws = ws;
+
+    ws.addEventListener('open', () => {
+      this.reconnectAttempt = 0;
+      this.handlers.onConnectionChange('connected');
+    });
+
+    ws.addEventListener('message', (event) => {
+      let msg: ServerWsMessage;
+      try {
+        msg = JSON.parse(String(event.data)) as ServerWsMessage;
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'room_state') {
+        this.handlers.onState(msg.state);
+      } else if (msg.type === 'match_status') {
+        this.handlers.onMatchStatus({
+          status: msg.status,
+          detail: msg.detail,
+          currentFrame: msg.currentFrame,
+          targetFrame: msg.targetFrame,
+        });
+      } else if (msg.type === 'error') {
+        this.handlers.onError(msg.code, msg.message);
+      }
+    });
+
+    ws.addEventListener('close', (event) => {
+      if (this.ws === ws) {
+        this.ws = null;
+      }
+      if (this.closedByUser) {
+        this.handlers.onConnectionChange('closed');
+        return;
+      }
+      // 1000 normal close from server ("Room replaced by host") shouldn't spin forever
+      if (event.code === 1000 && event.reason) {
+        this.handlers.onConnectionChange('closed');
+        this.handlers.onError('ROOM_CLOSED', event.reason);
+        return;
+      }
+      this.scheduleReconnect();
+    });
+  }
+
+  private scheduleReconnect(): void {
+    if (this.closedByUser) return;
+    this.reconnectAttempt += 1;
+    const delayMs = Math.min(5000, 400 * 2 ** Math.min(this.reconnectAttempt - 1, 4));
+    this.handlers.onConnectionChange('reconnecting');
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.closedByUser) {
+        this.openSocket();
+      }
+    }, delayMs);
+  }
+}

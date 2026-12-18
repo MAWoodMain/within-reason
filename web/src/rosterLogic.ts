@@ -1,0 +1,353 @@
+import type {
+  MatchStatus,
+  ReplayTeamInfo,
+  SlotAssignment,
+} from '@bar-resume/shared';
+
+export type RoomSlot = SlotAssignment;
+
+export const SIMULATION_FPS = 30;
+export const STALE_INPUT_THRESHOLD_FRAMES = SIMULATION_FPS * 60; // 1 minute
+
+export interface PlayerActivityDescription {
+  badge: string;
+  tone: 'active' | 'warn' | 'muted';
+  detail: string;
+}
+
+export interface GroupedSlots {
+  allyTeams: Map<number, RoomSlot[]>;
+  spectators: RoomSlot[];
+}
+
+export interface SlotActionModel {
+  canClaim: boolean;
+  canUnclaim: boolean;
+  isClaimedBySelf: boolean;
+  canToggleAi: boolean;
+  aiToggleState: 'ai' | 'take';
+  statusNote: string;
+}
+
+const FALLBACK_TEAM_PALETTE = [
+  '#38bdf8',
+  '#f97316',
+  '#22c55e',
+  '#eab308',
+  '#a855f7',
+  '#ec4899',
+  '#14b8a6',
+  '#ef4444',
+];
+
+export function formatFramesAsTime(frames: number): string {
+  if (!Number.isFinite(frames) || frames <= 0) {
+    return '00:00';
+  }
+  const totalSeconds = Math.floor(frames / SIMULATION_FPS);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+export function parseTimeToFrames(mmss: string, totalFrames: number): number {
+  const trimmed = mmss.trim();
+  if (!trimmed) {
+    throw new Error('Timestamp cannot be empty');
+  }
+
+  const parts = trimmed.split(':');
+  if (parts.length !== 2 && parts.length !== 3) {
+    throw new Error('Expected MM:SS or HH:MM:SS timestamp');
+  }
+
+  let hours = 0;
+  let minutes = 0;
+  let seconds = 0;
+
+  if (parts.length === 2) {
+    if (!/^\d+$/.test(parts[0]) || !/^\d{1,2}$/.test(parts[1])) {
+      throw new Error('Timestamp must contain numeric MM:SS values');
+    }
+    minutes = Number(parts[0]);
+    seconds = Number(parts[1]);
+  } else {
+    if (
+      !/^\d+$/.test(parts[0]) ||
+      !/^\d{1,2}$/.test(parts[1]) ||
+      !/^\d{1,2}$/.test(parts[2])
+    ) {
+      throw new Error('Timestamp must contain numeric HH:MM:SS values');
+    }
+    hours = Number(parts[0]);
+    minutes = Number(parts[1]);
+    seconds = Number(parts[2]);
+    if (minutes >= 60) {
+      throw new Error('Minutes must be between 00 and 59 in HH:MM:SS');
+    }
+  }
+
+  if (seconds >= 60) {
+    throw new Error('Seconds must be between 00 and 59');
+  }
+
+  const maxValidFrame = Math.max(1, Math.floor(totalFrames) - 1);
+  const rawFrames = (hours * 3600 + minutes * 60 + seconds) * SIMULATION_FPS;
+  return Math.min(Math.max(rawFrames, 1), maxValidFrame);
+}
+
+export function describePlayerActivity(
+  slot: RoomSlot,
+  targetFrame: number,
+): PlayerActivityDescription {
+  if (slot.originalStatus === 'spectator') {
+    return {
+      badge: 'Spectator',
+      tone: 'muted',
+      detail: 'Original match spectator',
+    };
+  }
+
+  if (slot.originalStatus === 'resigned') {
+    const lastSeen =
+      slot.lastCommandFrame !== null
+        ? `Last input at ${formatFramesAsTime(slot.lastCommandFrame)}`
+        : 'No recorded input before resignation';
+    return {
+      badge: 'Resigned',
+      tone: 'muted',
+      detail: lastSeen,
+    };
+  }
+
+  if (slot.originalStatus === 'disconnected') {
+    const lastSeen =
+      slot.lastCommandFrame !== null
+        ? `Last input at ${formatFramesAsTime(slot.lastCommandFrame)}`
+        : 'Disconnected before issuing commands';
+    return {
+      badge: 'Disconnected',
+      tone: 'warn',
+      detail: lastSeen,
+    };
+  }
+
+  if (slot.lastCommandFrame === null) {
+    if (targetFrame >= STALE_INPUT_THRESHOLD_FRAMES) {
+      const idleMinutes = Math.max(
+        1,
+        Math.floor(targetFrame / STALE_INPUT_THRESHOLD_FRAMES),
+      );
+      return {
+        badge: `No input for ${idleMinutes}m`,
+        tone: 'warn',
+        detail: `No commands recorded before ${formatFramesAsTime(targetFrame)}`,
+      };
+    }
+    return {
+      badge: 'Active',
+      tone: 'active',
+      detail: 'No commands recorded yet',
+    };
+  }
+
+  const idleFrames = Math.max(0, targetFrame - slot.lastCommandFrame);
+  if (idleFrames >= STALE_INPUT_THRESHOLD_FRAMES) {
+    const idleMinutes = Math.floor(idleFrames / STALE_INPUT_THRESHOLD_FRAMES);
+    return {
+      badge: `No input for ${idleMinutes}m`,
+      tone: 'warn',
+      detail: `Last input at ${formatFramesAsTime(slot.lastCommandFrame)}`,
+    };
+  }
+
+  return {
+    badge: 'Active',
+    tone: 'active',
+    detail: `Last input at ${formatFramesAsTime(slot.lastCommandFrame)}`,
+  };
+}
+
+export function groupSlotsByAllyTeam(slots: RoomSlot[]): GroupedSlots {
+  const allyMap = new Map<number, RoomSlot[]>();
+  const spectators: RoomSlot[] = [];
+
+  for (const slot of slots) {
+    if (
+      slot.originalStatus === 'spectator' ||
+      slot.mode === 'spectator' ||
+      slot.allyTeamId === null
+    ) {
+      spectators.push(slot);
+      continue;
+    }
+
+    let list = allyMap.get(slot.allyTeamId);
+    if (!list) {
+      list = [];
+      allyMap.set(slot.allyTeamId, list);
+    }
+    list.push(slot);
+  }
+
+  const sortedAllyTeams = new Map<number, RoomSlot[]>();
+  for (const allyId of [...allyMap.keys()].sort((a, b) => a - b)) {
+    const group = allyMap.get(allyId)!;
+    group.sort((a, b) => a.playerNum - b.playerNum);
+    sortedAllyTeams.set(allyId, group);
+  }
+
+  spectators.sort((a, b) => a.playerNum - b.playerNum);
+
+  return {
+    allyTeams: sortedAllyTeams,
+    spectators,
+  };
+}
+
+export function getSlotActionModel(
+  slot: RoomSlot,
+  currentMemberId: string | null,
+  isHost: boolean,
+  isMatchActive: boolean,
+): SlotActionModel {
+  const isClaimedBySelf =
+    currentMemberId !== null && slot.claimedByMemberId === currentMemberId;
+  const isClaimedByOther =
+    slot.claimedByMemberId !== null && slot.claimedByMemberId !== currentMemberId;
+  const aiToggleState: 'ai' | 'take' = slot.mode === 'ai' ? 'ai' : 'take';
+
+  if (slot.originalStatus === 'resigned') {
+    return {
+      canClaim: false,
+      canUnclaim: false,
+      isClaimedBySelf: false,
+      canToggleAi: false,
+      aiToggleState: 'take',
+      statusNote: 'Resigned slots cannot be claimed or assigned to AI',
+    };
+  }
+
+  if (isMatchActive) {
+    return {
+      canClaim: false,
+      canUnclaim: false,
+      isClaimedBySelf,
+      canToggleAi: false,
+      aiToggleState,
+      statusNote: 'Lobby locked while match is running',
+    };
+  }
+
+  const isSpectator = slot.originalStatus === 'spectator' || slot.mode === 'spectator';
+  const canClaim = !isClaimedBySelf && !isClaimedByOther;
+  const canUnclaim = isClaimedBySelf || (isHost && isClaimedByOther);
+  const canToggleAi = isHost && !isSpectator;
+
+  let statusNote = 'Open (/take)';
+  if (isClaimedBySelf) {
+    statusNote = 'Claimed by you';
+  } else if (isClaimedByOther) {
+    statusNote = `Claimed by ${slot.claimedByName ?? 'another player'}`;
+  } else if (slot.mode === 'ai') {
+    statusNote = `AI: ${slot.aiShortName ?? 'BARb'}${slot.aiVersion ? ` (${slot.aiVersion})` : ''}`;
+  } else if (isSpectator) {
+    statusNote = 'Open Spectator Slot';
+  }
+
+  return {
+    canClaim,
+    canUnclaim,
+    isClaimedBySelf,
+    canToggleAi,
+    aiToggleState,
+    statusNote,
+  };
+}
+
+export function buildLaunchUri(
+  serverOrigin: string,
+  roomId: string,
+  joinToken: string,
+): string {
+  return (
+    `bar-resume://join?server=${encodeURIComponent(serverOrigin)}` +
+    `&room=${encodeURIComponent(roomId)}` +
+    `&token=${encodeURIComponent(joinToken)}`
+  );
+}
+
+export function buildCliFallbackCommand(launchUri: string): string {
+  return `bar-resume-launcher join "${launchUri}"`;
+}
+
+export function extractInviteRoomId(pathname: string): string | null {
+  const match = pathname.match(/^\/rooms?\/([^/?#]+)\/?$/);
+  if (!match) {
+    return null;
+  }
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+export function buildInviteUrl(origin: string, roomId: string): string {
+  const normalized = origin.replace(/\/+$/, '');
+  return `${normalized}/room/${encodeURIComponent(roomId)}`;
+}
+
+export function isMatchStatusActive(status: MatchStatus): boolean {
+  return (
+    status === 'WAITING_FOR_CLIENTS' ||
+    status === 'REPLAYING_DEMO' ||
+    status === 'SYNC_BARRIER' ||
+    status === 'LIVE'
+  );
+}
+
+export function formatMatchStatusLabel(status: MatchStatus): {
+  label: string;
+  tone: 'idle' | 'progress' | 'live' | 'error';
+} {
+  switch (status) {
+    case 'IDLE':
+      return { label: 'Waiting', tone: 'idle' };
+    case 'WAITING_FOR_CLIENTS':
+      return { label: 'Waiting for Clients', tone: 'progress' };
+    case 'REPLAYING_DEMO':
+      return { label: 'Catching Up', tone: 'progress' };
+    case 'SYNC_BARRIER':
+      return { label: 'Syncing', tone: 'progress' };
+    case 'LIVE':
+      return { label: 'LIVE', tone: 'live' };
+    case 'STOPPED':
+      return { label: 'Stopped', tone: 'idle' };
+    case 'ERROR':
+      return { label: 'Error', tone: 'error' };
+  }
+}
+
+export function teamColorToCss(
+  rgb: [number, number, number] | null | undefined,
+  teamId: number,
+): string {
+  if (!rgb || rgb.length < 3) {
+    return FALLBACK_TEAM_PALETTE[Math.abs(teamId) % FALLBACK_TEAM_PALETTE.length];
+  }
+  const maxVal = Math.max(rgb[0], rgb[1], rgb[2]);
+  const scale = maxVal <= 1.001 ? 255 : 1;
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n * scale)));
+  return `rgb(${clamp(rgb[0])}, ${clamp(rgb[1])}, ${clamp(rgb[2])})`;
+}
+
+export function buildTeamColorMap(
+  teams: ReplayTeamInfo[],
+): Map<number, string> {
+  const map = new Map<number, string>();
+  for (const team of teams) {
+    map.set(team.teamId, teamColorToCss(team.rgbColor, team.teamId));
+  }
+  return map;
+}

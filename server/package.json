@@ -1,0 +1,21 @@
+{
+  "name": "@bar-resume/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@bar-resume/shared": "*",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "ws": "^8.23.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/ws": "^8.18.2"
+  }
+}
