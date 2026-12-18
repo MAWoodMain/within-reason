@@ -137,6 +137,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     libcurl4t64 \
     libgcc-s1 \
+    libjsoncpp25 \
     liblzma5 \
     libminizip1t64 \
     libstdc++6 \
