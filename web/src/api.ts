@@ -3,6 +3,7 @@ import type {
   LaunchPayload,
   LocalReplayEntry,
   MatchStatus,
+  ReplayPreviewData,
   RoomState,
   ServerWsMessage,
 } from '@bar-resume/shared';
@@ -194,6 +195,22 @@ export async function fetchLaunchPayload(
     `/api/rooms/${encodeURIComponent(roomId)}/launch?token=${encodeURIComponent(token)}`,
   );
   return parseJsonResponse<LaunchPayload>(res);
+}
+
+export async function fetchReplayPreview(
+  roomId: string,
+  token: string,
+): Promise<ReplayPreviewData> {
+  const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/preview`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  return parseJsonResponse<ReplayPreviewData>(res);
+}
+
+export function buildMinimapImageUrl(roomId: string, token: string): string {
+  return `/api/rooms/${encodeURIComponent(roomId)}/minimap?token=${encodeURIComponent(token)}`;
 }
 
 export type WsConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'closed';

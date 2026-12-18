@@ -10,10 +10,16 @@ import WebSocket from 'ws';
 import type {
   LaunchPayload,
   LocalReplayEntry,
+  ReplayPreviewData,
   RoomState,
   ServerWsMessage,
 } from '@bar-resume/shared';
 
+import {
+  type MapMetadataOptions,
+  MapMetadataResolver,
+  sanitizeMapFileName,
+} from '../src/analyzer/mapMetadata.js';
 import { parseSdfzBuffer } from '../src/analyzer/sdfzParser.js';
 import {
   createServerApp,
@@ -193,6 +199,7 @@ async function startTestApp(opts?: {
   staticDir?: string;
   barDataDir?: string;
   launcherDistDir?: string;
+  mapMetadataOptions?: MapMetadataOptions;
 }): Promise<{ app: ServerApp; baseUrl: string; wsBaseUrl: string }> {
   const demoBuffer = opts?.demoForUrl ?? buildMultiPlayerSdfz();
   const app = createServerApp({
@@ -204,6 +211,7 @@ async function startTestApp(opts?: {
     maxUploadBytes: opts?.maxUploadBytes ?? 50 * 1024 * 1024,
     matchController: opts?.matchController,
     staticDir: opts?.staticDir,
+    mapMetadataOptions: opts?.mapMetadataOptions,
     urlGuardOptions: {
       lookup: async () => [{ address: '51.89.123.45', family: 4 }],
       fetchImpl: async () => new Response(demoBuffer, { status: 200 }),
@@ -1327,5 +1335,173 @@ describe('RoomManager & HTTP/WS API', () => {
       req.end();
     });
     expect(rawTraversalStatus).toBe(404);
+  });
+
+  it('serves GET /api/rooms/:id/preview and /minimap with auth, caches responses, and handles offline fallback & security checks cleanly', async () => {
+    const fakeJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+    let metadataFetchCount = 0;
+    let minimapFetchCount = 0;
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('live_maps.validated.json')) {
+        metadataFetchCount += 1;
+        return new Response(
+          JSON.stringify([
+            {
+              springName: 'Kings Assault v1.3',
+              fileName: 'kings_assault_v1.3.sd7',
+              width: 20,
+              height: 16,
+            },
+            {
+              springName: 'Evil Traversal Map',
+              fileName: '../etc/passwd',
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/kings_assault_v1.3/texture-mq.jpg')) {
+        minimapFetchCount += 1;
+        return new Response(fakeJpeg, {
+          status: 200,
+          headers: { 'content-type': 'image/jpeg' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    };
+
+    const { app, baseUrl } = await startTestApp({
+      mapMetadataOptions: { fetchImpl: mockFetch },
+    });
+    cleanups.push(() => app.close());
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': 'super-host-secret',
+      },
+      body: JSON.stringify({
+        replayUrl: 'https://api.bar-rts.com/replays/preview-test.sdfz',
+        passcode: 'preview-pass',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const { roomId, hostToken } = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    // Without auth -> 401 on both endpoints
+    const unauthPreview = await fetch(`${baseUrl}/api/rooms/${roomId}/preview`);
+    expect(unauthPreview.status).toBe(401);
+    const unauthMinimap = await fetch(`${baseUrl}/api/rooms/${roomId}/minimap`);
+    expect(unauthMinimap.status).toBe(401);
+
+    // With Bearer auth -> 200 preview with resolved BAR map dimensions (20*512 x 16*512)
+    const previewRes = await fetch(`${baseUrl}/api/rooms/${roomId}/preview`, {
+      headers: { Authorization: `Bearer ${hostToken}` },
+    });
+    expect(previewRes.status).toBe(200);
+    const preview = (await previewRes.json()) as ReplayPreviewData;
+    expect(preview.mapName).toBe('Kings Assault v1.3');
+    expect(preview.mapWidthElmos).toBe(10240);
+    expect(preview.mapHeightElmos).toBe(8192);
+    expect(preview.hasMinimapImage).toBe(true);
+    expect(preview.totalFrames).toBe(301);
+    expect(preview.activityBuckets.length).toBeGreaterThanOrEqual(1);
+
+    // Second call hits per-room cache
+    const previewRes2 = await fetch(
+      `${baseUrl}/api/rooms/${roomId}/preview?token=${hostToken}`,
+    );
+    expect(previewRes2.status).toBe(200);
+    expect(metadataFetchCount).toBe(1);
+
+    // Minimap JPEG served with ?token= auth and cached
+    const minimapRes = await fetch(
+      `${baseUrl}/api/rooms/${roomId}/minimap?token=${hostToken}`,
+    );
+    expect(minimapRes.status).toBe(200);
+    expect(minimapRes.headers.get('content-type')).toContain('image/jpeg');
+    expect(Buffer.from(await minimapRes.arrayBuffer()).equals(fakeJpeg)).toBe(
+      true,
+    );
+    const minimapRes2 = await fetch(`${baseUrl}/api/rooms/${roomId}/minimap`, {
+      headers: { Authorization: `Bearer ${hostToken}` },
+    });
+    expect(minimapRes2.status).toBe(200);
+    expect(minimapFetchCount).toBe(1);
+
+    // Offline / unavailable metadata -> preview falls back gracefully and minimap returns 404
+    const offline = await startTestApp({
+      mapMetadataOptions: {
+        fetchImpl: async () => {
+          throw new Error('offline');
+        },
+      },
+    });
+    cleanups.push(() => offline.app.close());
+
+    const offCreate = await fetch(`${offline.baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': 'super-host-secret',
+      },
+      body: JSON.stringify({
+        replayUrl: 'https://api.bar-rts.com/replays/offline.sdfz',
+        passcode: 'offline-pass',
+      }),
+    });
+    expect(offCreate.status).toBe(201);
+    const offCreated = (await offCreate.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    const offPreviewRes = await fetch(
+      `${offline.baseUrl}/api/rooms/${offCreated.roomId}/preview?token=${offCreated.hostToken}`,
+    );
+    expect(offPreviewRes.status).toBe(200);
+    const offPreview = (await offPreviewRes.json()) as ReplayPreviewData;
+    expect(offPreview.hasMinimapImage).toBe(false);
+    expect(offPreview.mapWidthElmos).toBeGreaterThanOrEqual(4096);
+    expect(offPreview.mapHeightElmos).toBeGreaterThanOrEqual(4096);
+
+    const offMinimapRes = await fetch(
+      `${offline.baseUrl}/api/rooms/${offCreated.roomId}/minimap?token=${offCreated.hostToken}`,
+    );
+    expect(offMinimapRes.status).toBe(404);
+
+    // Sanitizer rejects path traversal / separators, and resolver rejects oversized >5MB images
+    expect(sanitizeMapFileName('../evil')).toBeNull();
+    expect(sanitizeMapFileName('a/b')).toBeNull();
+    expect(sanitizeMapFileName('a\\b')).toBeNull();
+    expect(sanitizeMapFileName('kings_assault_v1.3.sd7')).toBe(
+      'kings_assault_v1.3',
+    );
+
+    const oversizedResolver = new MapMetadataResolver({
+      maxImageBytes: 16,
+      fetchImpl: async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('live_maps.validated.json')) {
+          return new Response(
+            JSON.stringify([
+              { springName: 'Big Map', fileName: 'big_map.sd7', width: 16, height: 16 },
+            ]),
+            { status: 200 },
+          );
+        }
+        return new Response(Buffer.alloc(64, 0xff), {
+          status: 200,
+          headers: { 'content-type': 'image/jpeg' },
+        });
+      },
+    });
+    expect(await oversizedResolver.getMinimapImage('Big Map')).toBeNull();
   });
 });

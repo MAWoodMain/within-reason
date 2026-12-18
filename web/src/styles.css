@@ -1187,6 +1187,325 @@ body {
   align-self: flex-start;
 }
 
+/* Tactical Replay Preview */
+.preview-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.preview-hint-pill {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+}
+
+.preview-status {
+  padding: 0.55rem 0.8rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  font-size: 0.86rem;
+}
+
+.preview-status.is-error {
+  border-color: var(--red);
+  background: var(--red-bg);
+  color: #fecaca;
+}
+
+.preview-chart-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.preview-subhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.preview-subhead-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.preview-mini-legend,
+.preview-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  flex: none;
+}
+
+.swatch-dot {
+  border-radius: 999px;
+}
+
+.swatch-square {
+  border-radius: 2px;
+}
+
+.swatch-ring {
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  background: transparent;
+}
+
+.swatch-diamond {
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+}
+
+.activity-chart-canvas {
+  width: 100%;
+  height: 116px;
+  display: block;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: #0c1220;
+  touch-action: none;
+  user-select: none;
+}
+
+.activity-chart-canvas.is-scrubbable {
+  cursor: ew-resize;
+}
+
+.preview-body-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+}
+
+@media (max-width: 860px) {
+  .preview-body-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.preview-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.preview-map-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.preview-order-count {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.preview-window-btn {
+  white-space: nowrap;
+}
+
+.minimap-canvas {
+  width: 100%;
+  height: 310px;
+  display: block;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: #090e18;
+}
+
+.preview-filter-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.preview-filter-chip {
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.preview-filter-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.preview-filter-chip.is-active {
+  background: var(--bg-card);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.preview-event-list {
+  position: relative;
+  flex: 1 1 auto;
+  max-block-size: 338px;
+  min-block-size: 200px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding-inline-end: 0.2rem;
+}
+
+.preview-empty-feed {
+  padding: 1.5rem 0.75rem;
+  text-align: center;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.preview-event-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: rgba(23, 32, 51, 0.55);
+  font-size: 0.81rem;
+  line-height: 1.35;
+  transition: background-color 0.1s ease, border-color 0.1s ease;
+}
+
+.preview-event-row.is-clickable {
+  cursor: pointer;
+}
+
+.preview-event-row.is-clickable:hover {
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+}
+
+.preview-event-row.is-near-playhead {
+  background: rgba(56, 189, 248, 0.09);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+.preview-event-row.is-active-event {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+.event-time {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  padding-top: 0.08rem;
+}
+
+.event-badge {
+  flex: none;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.08rem 0.38rem;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+
+.badge-resign {
+  background: var(--red-bg);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
+.badge-disconnect {
+  background: var(--warn-bg);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.badge-ping {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fcd34d;
+}
+
+.badge-chat {
+  background: var(--muted-bg);
+  border-color: var(--border);
+  color: #cbd5e1;
+}
+
+.event-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  word-break: break-word;
+}
+
+.event-author {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.event-text {
+  color: #dbe6f5;
+}
+
+.event-jump-btn {
+  flex: none;
+  margin-inline-start: auto;
+  min-block-size: 24px;
+  padding: 0.12rem 0.4rem;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
 .app-footer {
   text-align: center;
   color: var(--text-muted);

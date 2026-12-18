@@ -920,6 +920,10 @@ export class RoomManager {
     return this.requireRoom(roomId).demoBuffer;
   }
 
+  getParsedReplay(roomId: string): ParsedReplay {
+    return this.requireRoom(roomId).parsedReplay;
+  }
+
   updateMatchStatus(
     roomId: string,
     status: MatchStatus,

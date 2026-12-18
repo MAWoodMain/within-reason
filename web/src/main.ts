@@ -7,6 +7,7 @@ import {
 } from './api.js';
 import { type AuthSession, CreateRoomView } from './components/CreateRoom.js';
 import { LaunchPanel } from './components/LaunchPanel.js';
+import { ReplayPreview } from './components/ReplayPreview.js';
 import { RosterBoard } from './components/RosterBoard.js';
 import { TimelinePicker } from './components/TimelinePicker.js';
 import { clearChildren, el } from './dom.js';
@@ -70,6 +71,7 @@ class LobbyApp {
   private liveAnnouncer!: HTMLElement;
 
   private timelinePicker: TimelinePicker | null = null;
+  private replayPreview: ReplayPreview | null = null;
   private rosterBoard: RosterBoard | null = null;
   private launchPanel: LaunchPanel | null = null;
 
@@ -152,6 +154,8 @@ class LobbyApp {
 
   private renderEntryView(inviteRoomId: string | null): void {
     this.teardownSocket();
+    this.replayPreview?.destroy();
+    this.replayPreview = null;
     this.session = null;
     this.roomState = null;
     this.headerRoomEl.textContent = inviteRoomId
@@ -216,19 +220,33 @@ class LobbyApp {
   }
 
   private buildLobbyWorkspace(): void {
+    this.replayPreview?.destroy();
     clearChildren(this.mainEl);
 
     const workspace = el('div', { className: 'lobby-workspace' });
     const leftCol = el('div', { className: 'lobby-primary' });
     const timelineSlot = el('div', { className: 'slot-region' });
+    const previewSlot = el('div', { className: 'slot-region' });
     const rosterSlot = el('div', { className: 'slot-region' });
-    leftCol.append(timelineSlot, rosterSlot);
+    leftCol.append(timelineSlot, previewSlot, rosterSlot);
 
     const sidebar = el('div', { className: 'lobby-sidebar' });
     workspace.append(leftCol, sidebar);
     this.mainEl.append(workspace);
 
     this.timelinePicker = new TimelinePicker(timelineSlot, {
+      onPreviewFrame: (frame) => {
+        this.replayPreview?.setPreviewFrame(frame);
+      },
+      onCommitTimestamp: (targetFrame) => {
+        this.socket?.send({ type: 'set_timestamp', targetFrame });
+      },
+    });
+
+    this.replayPreview = new ReplayPreview(previewSlot, {
+      onScrubPreview: (frame) => {
+        this.timelinePicker?.setPreviewFrame(frame);
+      },
       onCommitTimestamp: (targetFrame) => {
         this.socket?.send({ type: 'set_timestamp', targetFrame });
       },
@@ -272,6 +290,7 @@ class LobbyApp {
     const { memberId, token, isHost } = this.session;
 
     this.timelinePicker?.render(this.roomState, isHost);
+    this.replayPreview?.render(this.roomState, token, isHost);
     this.rosterBoard?.render(this.roomState, memberId, isHost);
     this.launchPanel?.render(this.roomState, memberId, token, isHost);
   }

@@ -5,8 +5,11 @@ import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 import {
+  extractPreviewData,
   InvalidReplayError,
+  MAX_PREVIEW_COMMAND_SAMPLES,
   parseSdfzBuffer,
+  PREVIEW_BUCKET_FRAMES,
 } from '../src/analyzer/sdfzParser.js';
 import { analyzeAtFrame } from '../src/analyzer/timeline.js';
 
@@ -134,6 +137,80 @@ function makeCreateNewPlayer(
   buf[4] = spectator ? 1 : 0;
   buf[5] = team;
   nameBuf.copy(buf, 6);
+  return buf;
+}
+
+function makeStartPos(
+  playerNum: number,
+  teamNum: number,
+  x: number,
+  y: number,
+  z: number,
+  readyState = 1,
+): Buffer {
+  const buf = Buffer.alloc(16);
+  buf[0] = 36; // NETMSG_STARTPOS
+  buf[1] = playerNum;
+  buf[2] = teamNum;
+  buf[3] = readyState;
+  buf.writeFloatLE(x, 4);
+  buf.writeFloatLE(y, 8);
+  buf.writeFloatLE(z, 12);
+  return buf;
+}
+
+function makePositionalCommand(
+  playerNum: number,
+  commandId: number,
+  x: number,
+  y: number,
+  z: number,
+): Buffer {
+  const totalLen = 17 + 12;
+  const buf = Buffer.alloc(totalLen);
+  buf[0] = 11; // NETMSG_COMMAND
+  buf.writeUInt16LE(totalLen, 1);
+  buf[3] = playerNum;
+  buf.writeInt32LE(commandId, 4);
+  buf.writeInt32LE(0, 8); // timeout
+  buf[12] = 0; // options
+  buf.writeUInt32LE(3, 13); // numParams
+  buf.writeFloatLE(x, 17);
+  buf.writeFloatLE(y, 21);
+  buf.writeFloatLE(z, 25);
+  return buf;
+}
+
+function makeMapDrawPoint(
+  playerNum: number,
+  x: number,
+  z: number,
+  fromLua: number,
+  label: string,
+): Buffer {
+  const labelBuf = Buffer.from(label + '\0', 'utf8');
+  const totalLen = 13 + labelBuf.length;
+  const buf = Buffer.alloc(totalLen);
+  buf[0] = 32; // NETMSG_MAPDRAW
+  buf[1] = totalLen;
+  buf[2] = playerNum;
+  buf[3] = 0; // MAPDRAW_POINT
+  buf.writeUInt32LE(x, 4);
+  buf.writeUInt32LE(z, 8);
+  buf[12] = fromLua;
+  labelBuf.copy(buf, 13);
+  return buf;
+}
+
+function makeChat(fromPlayer: number, dest: number, text: string): Buffer {
+  const textBuf = Buffer.from(text + '\0', 'utf8');
+  const totalLen = 4 + textBuf.length;
+  const buf = Buffer.alloc(totalLen);
+  buf[0] = 7; // NETMSG_CHAT
+  buf[1] = totalLen;
+  buf[2] = fromPlayer;
+  buf[3] = dest;
+  textBuf.copy(buf, 4);
   return buf;
 }
 
@@ -334,5 +411,179 @@ describe('sdfzParser & timeline analyzer', () => {
     await expect(parseSdfzBuffer(bombGz, 64 * 1024)).rejects.toThrow(
       InvalidReplayError,
     );
+  });
+
+  it('extractPreviewData on the real Kings Assault v1.3 fixture extracts startPositions, activityBuckets, commandSamples, and events fast (< 250ms)', async () => {
+    const gzBuffer = ensureSandboxFixture();
+
+    const t0 = performance.now();
+    const replay = await parseSdfzBuffer(gzBuffer);
+    const preview = extractPreviewData(replay);
+    const totalMs = performance.now() - t0;
+
+    expect(totalMs).toBeLessThan(250);
+    expect(preview.mapName).toBe('Kings Assault v1.3');
+    expect(preview.totalFrames).toBe(66129);
+    expect(preview.bucketSizeFrames).toBe(PREVIEW_BUCKET_FRAMES);
+    expect(preview.mapWidthElmos).toBe(10240);
+    expect(preview.mapHeightElmos).toBe(8192);
+    expect(preview.hasMinimapImage).toBe(false);
+
+    // 12 players with real map start positions
+    expect(preview.startPositions).toHaveLength(12);
+    for (const sp of preview.startPositions) {
+      expect(sp.x).toBeGreaterThan(0);
+      expect(sp.z).toBeGreaterThan(0);
+      expect(sp.x).toBeLessThanOrEqual(preview.mapWidthElmos);
+      expect(sp.z).toBeLessThanOrEqual(preview.mapHeightElmos);
+      expect(sp.playerName.length).toBeGreaterThan(0);
+      expect(sp.allyTeamId).not.toBeNull();
+    }
+
+    // Activity buckets across 0..66129 (450 frames / 15s each)
+    expect(preview.activityBuckets.length).toBe(
+      Math.ceil(66129 / PREVIEW_BUCKET_FRAMES),
+    );
+    const totalBucketCmds = preview.activityBuckets.reduce(
+      (sum, b) => sum + b.total,
+      0,
+    );
+    expect(totalBucketCmds).toBeGreaterThan(5000);
+    const hasAlly0 = preview.activityBuckets.some(
+      (b) => (b.byAllyTeam[0] ?? 0) > 0,
+    );
+    const hasAlly1 = preview.activityBuckets.some(
+      (b) => (b.byAllyTeam[1] ?? 0) > 0,
+    );
+    expect(hasAlly0).toBe(true);
+    expect(hasAlly1).toBe(true);
+
+    // Positional command samples sorted chronologically with move (0), combat (1), build (2)
+    expect(preview.commandSamples.length).toBeGreaterThan(5000);
+    expect(preview.commandSamples.length).toBeLessThanOrEqual(
+      MAX_PREVIEW_COMMAND_SAMPLES,
+    );
+    const seenKinds = new Set<number>();
+    for (let i = 0; i < preview.commandSamples.length; i++) {
+      const sample = preview.commandSamples[i];
+      seenKinds.add(sample[2]);
+      if (i > 0) {
+        expect(sample[0]).toBeGreaterThanOrEqual(preview.commandSamples[i - 1][0]);
+      }
+    }
+    expect(seenKinds.has(0)).toBe(true);
+    expect(seenKinds.has(1)).toBe(true);
+    expect(seenKinds.has(2)).toBe(true);
+
+    // Events include resignations, disconnects, and chat
+    const resigns = preview.events.filter((e) => e.type === 'resign');
+    const disconnects = preview.events.filter((e) => e.type === 'disconnect');
+    const chats = preview.events.filter((e) => e.type === 'chat');
+    expect(resigns.length).toBeGreaterThanOrEqual(6);
+    expect(disconnects.length).toBeGreaterThanOrEqual(1);
+    expect(chats.length).toBeGreaterThan(0);
+  });
+
+  it('extracts map pings, chat scopes, start positions, positional commands, and downsamples huge command streams cleanly', async () => {
+    const scriptText = `[game]
+{
+  gametype=BAR test;
+  mapname=Synthetic Map;
+  startpostype=2;
+  [player0] { name=Alice; team=0; spectator=0; }
+  [player1] { name=Bob; team=1; spectator=0; }
+  [team0] { allyteam=0; teamleader=0; }
+  [team1] { allyteam=1; teamleader=1; }
+  [allyteam0] { numallies=0; }
+  [allyteam1] { numallies=0; }
+}`;
+
+    const packets: SyntheticPacket[] = [
+      // Final startpos overrides earlier draft click
+      { modGameTime: 1, payload: makeStartPos(0, 0, 500, 100, 600, 0) },
+      { modGameTime: 2, payload: makeStartPos(0, 0, 1200, 100, 1400, 1) },
+      { modGameTime: 2, payload: makeStartPos(1, 1, 6800, 100, 5400, 1) },
+      { modGameTime: 3, payload: makeKeyframe(0) },
+      // Human-placed empty ping (fromLua=0) -> kept
+      { modGameTime: 3.1, payload: makeMapDrawPoint(0, 2200, 3100, 0, '') },
+      // Auto-Lua empty ping (fromLua=1, label='') -> skipped
+      { modGameTime: 3.2, payload: makeMapDrawPoint(0, 2300, 3200, 1, '') },
+      // Labeled Lua ping (fromLua=1, label='Watch flank!') -> kept
+      {
+        modGameTime: 3.3,
+        payload: makeMapDrawPoint(1, 4500, 2900, 1, 'Watch flank!'),
+      },
+      // Chat messages with scopes
+      { modGameTime: 3.4, payload: makeChat(0, 254, 'gl hf') },
+      { modGameTime: 3.5, payload: makeChat(1, 252, 'push north') },
+      { modGameTime: 3.6, payload: makeChat(0, 253, 'spec hi') },
+      // Positional orders: build (-42), move (10), combat (20)
+      { modGameTime: 4, payload: makePositionalCommand(0, -42, 1300, 100, 1500) },
+      { modGameTime: 4.1, payload: makePositionalCommand(0, 10, 3000, 100, 3000) },
+      { modGameTime: 4.2, payload: makePositionalCommand(1, 20, 4000, 100, 2500) },
+      // Out-of-bounds coord ignored
+      { modGameTime: 4.3, payload: makePositionalCommand(1, 20, 99999, 100, 100) },
+      { modGameTime: 4.4, payload: makeNewframe() },
+      { modGameTime: 4.5, payload: makeNewframe() },
+    ];
+
+    const gz = buildSyntheticSdfz({ scriptText, packets });
+    const parsed = await parseSdfzBuffer(gz);
+    const preview = extractPreviewData(parsed, {
+      widthElmos: 8192,
+      heightElmos: 6144,
+      hasMinimapImage: true,
+    });
+
+    expect(preview.mapWidthElmos).toBe(8192);
+    expect(preview.mapHeightElmos).toBe(6144);
+    expect(preview.hasMinimapImage).toBe(true);
+    expect(preview.startPositions).toEqual([
+      { playerNum: 0, teamId: 0, allyTeamId: 0, playerName: 'Alice', x: 1200, z: 1400 },
+      { playerNum: 1, teamId: 1, allyTeamId: 1, playerName: 'Bob', x: 6800, z: 5400 },
+    ]);
+
+    const pings = preview.events.filter((e) => e.type === 'ping');
+    expect(pings).toHaveLength(2);
+    expect(pings[0]).toMatchObject({ playerNum: 0, x: 2200, z: 3100, text: 'Map ping' });
+    expect(pings[1]).toMatchObject({ playerNum: 1, x: 4500, z: 2900, text: 'Watch flank!' });
+
+    const chats = preview.events.filter((e) => e.type === 'chat');
+    expect(chats).toHaveLength(3);
+    expect(chats.map((c) => [c.scope, c.text])).toEqual([
+      ['all', 'gl hf'],
+      ['allies', 'push north'],
+      ['spectators', 'spec hi'],
+    ]);
+
+    expect(preview.commandSamples).toEqual([
+      [0, 0, 2, 1300, 1500],
+      [0, 0, 0, 3000, 3000],
+      [0, 1, 1, 4000, 2500],
+    ]);
+
+    // Verify uniform downsampling preserves chronological order and caps at MAX_PREVIEW_COMMAND_SAMPLES
+    const bigPackets: SyntheticPacket[] = [
+      { modGameTime: 1, payload: makeKeyframe(0) },
+    ];
+    for (let i = 0; i < MAX_PREVIEW_COMMAND_SAMPLES + 1500; i++) {
+      if (i % 20 === 0) {
+        bigPackets.push({ modGameTime: 1 + i * 0.001, payload: makeNewframe() });
+      }
+      bigPackets.push({
+        modGameTime: 1 + i * 0.001,
+        payload: makePositionalCommand(i % 2, 10, (i * 13) % 8000, 0, (i * 7) % 6000),
+      });
+    }
+    const bigParsed = await parseSdfzBuffer(
+      buildSyntheticSdfz({ scriptText, packets: bigPackets }),
+    );
+    const bigPreview = extractPreviewData(bigParsed);
+    expect(bigPreview.commandSamples).toHaveLength(MAX_PREVIEW_COMMAND_SAMPLES);
+    for (let i = 1; i < bigPreview.commandSamples.length; i++) {
+      expect(bigPreview.commandSamples[i][0]).toBeGreaterThanOrEqual(
+        bigPreview.commandSamples[i - 1][0],
+      );
+    }
   });
 });

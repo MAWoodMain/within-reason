@@ -2,33 +2,87 @@ import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
 
 import type {
+  ReplayActivityBucket,
   ReplayAllyTeamInfo,
+  ReplayChatScope,
+  ReplayCommandSample,
   ReplayPlayerInfo,
+  ReplayPreviewData,
+  ReplayStartPos,
   ReplaySummary,
   ReplayTeamInfo,
+  ReplayTimelineEvent,
 } from '@bar-resume/shared';
 
 export const DEFAULT_MAX_DECOMPRESSED_BYTES = 256 * 1024 * 1024;
+export const PREVIEW_BUCKET_FRAMES = 450; // 15 seconds at 30 fps
+export const MAX_PREVIEW_COMMAND_SAMPLES = 18_000;
+export const MAX_PREVIEW_CHAT_EVENTS = 1_500;
 
 const DEMO_HEADER_SIZE = 352;
 const DEMO_VERSION = 5;
 const DEMO_MAGIC = 'spring demofile\0';
 const SIM_FRAMES_PER_SECOND = 30;
 const GUNZIP_CHUNK_SIZE = 64 * 1024;
+const MAX_WORLD_COORD = 65536;
+const MIN_FALLBACK_MAP_ELMOS = 4096;
 
 // Verified against RecoilEngine tag 2026.09.03 (rts/Net/Protocol/NetMessageTypes.h)
 const NETMSG_KEYFRAME = 1;
 const NETMSG_NEWFRAME = 2;
 const NETMSG_PLAYERNAME = 6;
+const NETMSG_CHAT = 7;
 const NETMSG_COMMAND = 11;
+const NETMSG_MAPDRAW = 32;
+const NETMSG_STARTPOS = 36;
 const NETMSG_PLAYERLEFT = 39;
 const NETMSG_TEAM = 51;
 const NETMSG_CREATE_NEWPLAYER = 75;
+
+const MAPDRAW_POINT = 0;
 
 const TEAMMSG_GIVEAWAY = 1;
 const TEAMMSG_RESIGN = 2;
 const TEAMMSG_JOIN_TEAM = 3;
 const TEAMMSG_TEAM_DIED = 4;
+
+const CHAT_DEST_ALLIES = 252;
+const CHAT_DEST_SPECTATORS = 253;
+const CHAT_DEST_ALL = 254;
+const SERVER_PLAYER_NUM = 255;
+
+// Positional command kind codes: 0 = move, 1 = combat, 2 = build
+const CMD_KIND_MOVE = 0;
+const CMD_KIND_COMBAT = 1;
+const CMD_KIND_BUILD = 2;
+
+function classifyPositionalCommand(commandId: number): number {
+  if (commandId < 0) {
+    return CMD_KIND_BUILD;
+  }
+  switch (commandId) {
+    case 16: // FIGHT
+    case 20: // ATTACK
+    case 21: // AREA_ATTACK
+    case 105: // DGUN
+      return CMD_KIND_COMBAT;
+    case 10: // MOVE
+    case 15: // PATROL
+    case 40: // REPAIR
+    case 90: // RECLAIM
+    case 125: // RESTORE
+      return CMD_KIND_MOVE;
+    default:
+      return -1;
+  }
+}
+
+function mapChatScope(dest: number): ReplayChatScope | undefined {
+  if (dest === CHAT_DEST_ALL) return 'all';
+  if (dest === CHAT_DEST_ALLIES) return 'allies';
+  if (dest === CHAT_DEST_SPECTATORS) return 'spectators';
+  return undefined;
+}
 
 export type InvalidReplayErrorCode =
   | 'CORRUPT_GZIP'
@@ -77,10 +131,20 @@ export type ParsedReplayEvent =
       name: string;
     };
 
+export interface ParsedPreviewRaw {
+  startPositions: ReplayStartPos[];
+  activityBuckets: ReplayActivityBucket[];
+  timelineEvents: ReplayTimelineEvent[];
+  commandSamples: ReplayCommandSample[];
+  derivedWidthElmos: number;
+  derivedHeightElmos: number;
+}
+
 export interface ParsedReplay {
   summary: ReplaySummary;
   events: ParsedReplayEvent[];
   commandFramesByPlayer: Map<number, number[]>;
+  preview: ParsedPreviewRaw;
 }
 
 interface ParsedTdfSections {
@@ -461,6 +525,31 @@ export async function parseSdfzBuffer(
   const events: ParsedReplayEvent[] = [];
   const commandFramesByPlayer = new Map<number, number[]>();
 
+  // Preview extraction state (populated in the same single pass)
+  const livePlayerAllyTeam = new Map<number, number | null>();
+  const livePlayerTeam = new Map<number, number>();
+  const livePlayerName = new Map<number, string>();
+  const livePlayerSpectator = new Map<number, boolean>();
+  for (const [pnum, info] of playersByNum) {
+    livePlayerAllyTeam.set(pnum, info.allyTeamId);
+    livePlayerTeam.set(pnum, info.teamId);
+    livePlayerName.set(pnum, info.name);
+    livePlayerSpectator.set(pnum, info.spectator);
+  }
+
+  const startPosByTeam = new Map<
+    number,
+    { playerNum: number; teamId: number; x: number; z: number }
+  >();
+  const rawBuckets = new Map<
+    number,
+    { byAllyTeam: Record<number, number>; total: number }
+  >();
+  const rawCommandSamples: ReplayCommandSample[] = [];
+  const timelineEvents: ReplayTimelineEvent[] = [];
+  const resignedPlayerNums = new Set<number>();
+  let chatEventCount = 0;
+
   let offset = streamStart;
   let currentFrame = -1;
   let totalFrames = 0;
@@ -511,6 +600,140 @@ export async function parseSdfzBuffer(
             commandFramesByPlayer.set(playerNum, arr);
           }
           arr.push(cmdFrame);
+
+          const allyTeamId = livePlayerAllyTeam.get(playerNum);
+          if (allyTeamId !== undefined && allyTeamId !== null) {
+            const bucketIdx = Math.floor(cmdFrame / PREVIEW_BUCKET_FRAMES);
+            let bucket = rawBuckets.get(bucketIdx);
+            if (!bucket) {
+              bucket = { byAllyTeam: {}, total: 0 };
+              rawBuckets.set(bucketIdx, bucket);
+            }
+            bucket.byAllyTeam[allyTeamId] =
+              (bucket.byAllyTeam[allyTeamId] ?? 0) + 1;
+            bucket.total += 1;
+          }
+
+          if (pktLen >= 29) {
+            const commandId = raw.readInt32LE(pktOffset + 4);
+            const kindCode = classifyPositionalCommand(commandId);
+            if (kindCode >= 0) {
+              const numParams = raw.readUInt32LE(pktOffset + 13);
+              if (numParams >= 3) {
+                const x = raw.readFloatLE(pktOffset + 17);
+                const z = raw.readFloatLE(pktOffset + 25);
+                if (
+                  Number.isFinite(x) &&
+                  Number.isFinite(z) &&
+                  x >= 0 &&
+                  x <= MAX_WORLD_COORD &&
+                  z >= 0 &&
+                  z <= MAX_WORLD_COORD
+                ) {
+                  rawCommandSamples.push([
+                    cmdFrame,
+                    playerNum,
+                    kindCode,
+                    Math.round(x),
+                    Math.round(z),
+                  ]);
+                }
+              }
+            }
+          }
+        }
+        break;
+      }
+
+      case NETMSG_STARTPOS: {
+        if (pktLen >= 16) {
+          const playerNum = raw[pktOffset + 1];
+          const teamId = raw[pktOffset + 2];
+          const x = raw.readFloatLE(pktOffset + 4);
+          const z = raw.readFloatLE(pktOffset + 12);
+          if (
+            Number.isFinite(x) &&
+            Number.isFinite(z) &&
+            x >= 0 &&
+            x <= MAX_WORLD_COORD &&
+            z >= 0 &&
+            z <= MAX_WORLD_COORD
+          ) {
+            startPosByTeam.set(teamId, {
+              playerNum,
+              teamId,
+              x: Math.round(x),
+              z: Math.round(z),
+            });
+          }
+        }
+        break;
+      }
+
+      case NETMSG_MAPDRAW: {
+        if (pktLen >= 13) {
+          const playerNum = raw[pktOffset + 2];
+          const drawType = raw[pktOffset + 3];
+          if (drawType === MAPDRAW_POINT) {
+            const x = raw.readUInt32LE(pktOffset + 4);
+            const z = raw.readUInt32LE(pktOffset + 8);
+            const fromLua = raw[pktOffset + 12];
+            const label = readNullTerminatedUtf8(
+              raw,
+              pktOffset + 13,
+              pktOffset + pktLen,
+            ).trim();
+            if (
+              !(fromLua === 1 && label === '') &&
+              x <= MAX_WORLD_COORD &&
+              z <= MAX_WORLD_COORD
+            ) {
+              timelineEvents.push({
+                frame: currentFrame < 0 ? 0 : currentFrame,
+                type: 'ping',
+                playerNum,
+                playerName:
+                  livePlayerName.get(playerNum) ??
+                  (playerNum === SERVER_PLAYER_NUM
+                    ? 'Host'
+                    : `Player ${playerNum}`),
+                allyTeamId: livePlayerAllyTeam.get(playerNum) ?? null,
+                text: label || 'Map ping',
+                x,
+                z,
+              });
+            }
+          }
+        }
+        break;
+      }
+
+      case NETMSG_CHAT: {
+        if (pktLen >= 5 && chatEventCount < MAX_PREVIEW_CHAT_EVENTS) {
+          const fromPlayer = raw[pktOffset + 2];
+          const dest = raw[pktOffset + 3];
+          const text = readNullTerminatedUtf8(
+            raw,
+            pktOffset + 4,
+            pktOffset + pktLen,
+          ).trim();
+          if (text.length > 0 && !/^(?:a:|s:)\s*$/i.test(text)) {
+            chatEventCount += 1;
+            const scope = mapChatScope(dest);
+            timelineEvents.push({
+              frame: currentFrame < 0 ? 0 : currentFrame,
+              type: 'chat',
+              playerNum: fromPlayer,
+              playerName:
+                livePlayerName.get(fromPlayer) ??
+                (fromPlayer === SERVER_PLAYER_NUM
+                  ? 'Host'
+                  : `Player ${fromPlayer}`),
+              allyTeamId: livePlayerAllyTeam.get(fromPlayer) ?? null,
+              text,
+              ...(scope ? { scope } : {}),
+            });
+          }
         }
         break;
       }
@@ -523,6 +746,9 @@ export async function parseSdfzBuffer(
             pktOffset + 3,
             pktOffset + pktLen,
           );
+          if (name) {
+            livePlayerName.set(playerNum, name);
+          }
           events.push({
             type: 'player_name',
             frame: currentFrame,
@@ -535,12 +761,25 @@ export async function parseSdfzBuffer(
 
       case NETMSG_PLAYERLEFT: {
         if (pktLen >= 3) {
+          const playerNum = raw[pktOffset + 1];
+          const intended = raw[pktOffset + 2];
           events.push({
             type: 'player_left',
             frame: currentFrame,
-            playerNum: raw[pktOffset + 1],
-            intended: raw[pktOffset + 2],
+            playerNum,
+            intended,
           });
+          if (!livePlayerSpectator.get(playerNum) && !resignedPlayerNums.has(playerNum)) {
+            timelineEvents.push({
+              frame: currentFrame < 0 ? 0 : currentFrame,
+              type: 'disconnect',
+              playerNum,
+              playerName:
+                livePlayerName.get(playerNum) ?? `Player ${playerNum}`,
+              allyTeamId: livePlayerAllyTeam.get(playerNum) ?? null,
+              text: intended ? 'Left the game' : 'Disconnected',
+            });
+          }
         }
         break;
       }
@@ -560,12 +799,45 @@ export async function parseSdfzBuffer(
               toTeam: param1,
               giverTeam: param2,
             });
+            if (
+              !livePlayerSpectator.get(playerNum) &&
+              livePlayerTeam.get(playerNum) === param2 &&
+              !resignedPlayerNums.has(playerNum)
+            ) {
+              resignedPlayerNums.add(playerNum);
+              livePlayerSpectator.set(playerNum, true);
+              timelineEvents.push({
+                frame: currentFrame < 0 ? 0 : currentFrame,
+                type: 'resign',
+                playerNum,
+                playerName:
+                  livePlayerName.get(playerNum) ?? `Player ${playerNum}`,
+                allyTeamId: livePlayerAllyTeam.get(playerNum) ?? null,
+                text: 'Resigned (gave away team)',
+              });
+            }
           } else if (action === TEAMMSG_RESIGN) {
             events.push({
               type: 'team_resign',
               frame: currentFrame,
               playerNum,
             });
+            if (
+              !livePlayerSpectator.get(playerNum) &&
+              !resignedPlayerNums.has(playerNum)
+            ) {
+              resignedPlayerNums.add(playerNum);
+              livePlayerSpectator.set(playerNum, true);
+              timelineEvents.push({
+                frame: currentFrame < 0 ? 0 : currentFrame,
+                type: 'resign',
+                playerNum,
+                playerName:
+                  livePlayerName.get(playerNum) ?? `Player ${playerNum}`,
+                allyTeamId: livePlayerAllyTeam.get(playerNum) ?? null,
+                text: 'Resigned',
+              });
+            }
           } else if (action === TEAMMSG_JOIN_TEAM) {
             events.push({
               type: 'team_join',
@@ -573,6 +845,13 @@ export async function parseSdfzBuffer(
               playerNum,
               teamId: param1,
             });
+            livePlayerTeam.set(playerNum, param1);
+            livePlayerAllyTeam.set(
+              playerNum,
+              teamToAllyTeam.get(param1) ?? null,
+            );
+            livePlayerSpectator.set(playerNum, false);
+            resignedPlayerNums.delete(playerNum);
           } else if (action === TEAMMSG_TEAM_DIED) {
             events.push({
               type: 'team_died',
@@ -580,6 +859,24 @@ export async function parseSdfzBuffer(
               senderPlayerNum: playerNum,
               deadTeam: param1,
             });
+            for (const [pnum, teamId] of livePlayerTeam) {
+              if (
+                teamId === param1 &&
+                !livePlayerSpectator.get(pnum) &&
+                !resignedPlayerNums.has(pnum)
+              ) {
+                resignedPlayerNums.add(pnum);
+                livePlayerSpectator.set(pnum, true);
+                timelineEvents.push({
+                  frame: currentFrame < 0 ? 0 : currentFrame,
+                  type: 'resign',
+                  playerNum: pnum,
+                  playerName: livePlayerName.get(pnum) ?? `Player ${pnum}`,
+                  allyTeamId: livePlayerAllyTeam.get(pnum) ?? null,
+                  text: 'Eliminated / resigned',
+                });
+              }
+            }
           }
         }
         break;
@@ -596,6 +893,9 @@ export async function parseSdfzBuffer(
             pktOffset + pktLen,
           );
           maxPlayerNumSeen = Math.max(maxPlayerNumSeen, playerNum);
+          const allyTeamId = spectator
+            ? null
+            : (teamToAllyTeam.get(teamId) ?? null);
           events.push({
             type: 'create_newplayer',
             frame: currentFrame,
@@ -609,13 +909,15 @@ export async function parseSdfzBuffer(
               playerNum,
               name: name || `Player ${playerNum}`,
               teamId,
-              allyTeamId: spectator
-                ? null
-                : (teamToAllyTeam.get(teamId) ?? null),
+              allyTeamId,
               spectator,
               isDynamicJoin: true,
               joinedAtFrame: currentFrame < 0 ? 0 : currentFrame,
             });
+            livePlayerName.set(playerNum, name || `Player ${playerNum}`);
+            livePlayerTeam.set(playerNum, teamId);
+            livePlayerAllyTeam.set(playerNum, allyTeamId);
+            livePlayerSpectator.set(playerNum, spectator);
           }
         }
         break;
@@ -636,6 +938,76 @@ export async function parseSdfzBuffer(
   const players = [...playersByNum.values()].sort(
     (a, b) => a.playerNum - b.playerNum,
   );
+
+  // Build final start positions keyed by teamId
+  const teamLeaderByTeam = new Map<number, number>();
+  for (const t of teams) {
+    teamLeaderByTeam.set(t.teamId, t.teamLeader);
+  }
+  const firstPlayerByTeam = new Map<number, ReplayPlayerInfo>();
+  for (const p of players) {
+    if (!p.spectator && !firstPlayerByTeam.has(p.teamId)) {
+      firstPlayerByTeam.set(p.teamId, p);
+    }
+  }
+
+  const startPositions: ReplayStartPos[] = [...startPosByTeam.values()]
+    .sort((a, b) => a.teamId - b.teamId)
+    .map((sp) => {
+      let resolvedPlayer = playersByNum.get(sp.playerNum);
+      if (!resolvedPlayer || sp.playerNum === SERVER_PLAYER_NUM) {
+        const leader = teamLeaderByTeam.get(sp.teamId);
+        resolvedPlayer =
+          (leader !== undefined ? playersByNum.get(leader) : undefined) ??
+          firstPlayerByTeam.get(sp.teamId);
+      }
+      const pnum = resolvedPlayer ? resolvedPlayer.playerNum : sp.playerNum;
+      return {
+        playerNum: pnum,
+        teamId: sp.teamId,
+        allyTeamId:
+          teamToAllyTeam.get(sp.teamId) ?? resolvedPlayer?.allyTeamId ?? null,
+        playerName: resolvedPlayer?.name ?? `Team ${sp.teamId}`,
+        x: sp.x,
+        z: sp.z,
+      };
+    });
+
+  // Build contiguous 15-second activity buckets across 0..totalFrames
+  const numBuckets = Math.max(
+    1,
+    Math.ceil(Math.max(1, totalFrames) / PREVIEW_BUCKET_FRAMES),
+  );
+  const activityBuckets: ReplayActivityBucket[] = new Array(numBuckets);
+  for (let i = 0; i < numBuckets; i++) {
+    const startFrame = i * PREVIEW_BUCKET_FRAMES;
+    const endFrame = Math.min(
+      Math.max(1, totalFrames),
+      (i + 1) * PREVIEW_BUCKET_FRAMES,
+    );
+    const rawBucket = rawBuckets.get(i);
+    activityBuckets[i] = {
+      startFrame,
+      endFrame,
+      byAllyTeam: rawBucket ? rawBucket.byAllyTeam : {},
+      total: rawBucket ? rawBucket.total : 0,
+    };
+  }
+
+  // Uniformly downsample positional command samples if exceeding cap
+  let commandSamples: ReplayCommandSample[];
+  if (rawCommandSamples.length > MAX_PREVIEW_COMMAND_SAMPLES) {
+    const step = rawCommandSamples.length / MAX_PREVIEW_COMMAND_SAMPLES;
+    commandSamples = new Array<ReplayCommandSample>(MAX_PREVIEW_COMMAND_SAMPLES);
+    for (let i = 0; i < MAX_PREVIEW_COMMAND_SAMPLES; i++) {
+      commandSamples[i] = rawCommandSamples[Math.floor(i * step)];
+    }
+  } else {
+    commandSamples = rawCommandSamples;
+  }
+
+  const { widthElmos: derivedWidthElmos, heightElmos: derivedHeightElmos } =
+    deriveFallbackMapDimensions(startPositions, commandSamples, timelineEvents);
 
   const summary: ReplaySummary = {
     engineVersion,
@@ -658,5 +1030,98 @@ export async function parseSdfzBuffer(
     summary,
     events,
     commandFramesByPlayer,
+    preview: {
+      startPositions,
+      activityBuckets,
+      timelineEvents,
+      commandSamples,
+      derivedWidthElmos,
+      derivedHeightElmos,
+    },
+  };
+}
+
+/**
+ * Derive fallback map dimensions in elmos from observed world coordinates,
+ * rounded up to the nearest 1024 elmos with a minimum of 4096.
+ */
+export function deriveFallbackMapDimensions(
+  startPositions: ReadonlyArray<{ x: number; z: number }>,
+  commandSamples: ReadonlyArray<ReplayCommandSample>,
+  events?: ReadonlyArray<ReplayTimelineEvent>,
+): { widthElmos: number; heightElmos: number } {
+  let maxX = 0;
+  let maxZ = 0;
+
+  for (const sp of startPositions) {
+    if (Number.isFinite(sp.x) && sp.x > maxX) maxX = sp.x;
+    if (Number.isFinite(sp.z) && sp.z > maxZ) maxZ = sp.z;
+  }
+  for (const sample of commandSamples) {
+    const x = sample[3];
+    const z = sample[4];
+    if (Number.isFinite(x) && x > maxX) maxX = x;
+    if (Number.isFinite(z) && z > maxZ) maxZ = z;
+  }
+  if (events) {
+    for (const ev of events) {
+      if (typeof ev.x === 'number' && Number.isFinite(ev.x) && ev.x > maxX) {
+        maxX = ev.x;
+      }
+      if (typeof ev.z === 'number' && Number.isFinite(ev.z) && ev.z > maxZ) {
+        maxZ = ev.z;
+      }
+    }
+  }
+
+  const widthElmos = Math.max(
+    MIN_FALLBACK_MAP_ELMOS,
+    Math.ceil(maxX / 1024) * 1024,
+  );
+  const heightElmos = Math.max(
+    MIN_FALLBACK_MAP_ELMOS,
+    Math.ceil(maxZ / 1024) * 1024,
+  );
+
+  return { widthElmos, heightElmos };
+}
+
+/**
+ * Build the compact ReplayPreviewData payload from an already-parsed replay
+ * plus optional map metadata dimensions & minimap availability.
+ */
+export function extractPreviewData(
+  parsed: ParsedReplay,
+  mapDimensions?: {
+    widthElmos?: number | null;
+    heightElmos?: number | null;
+    hasMinimapImage?: boolean;
+  },
+): ReplayPreviewData {
+  const widthElmos =
+    typeof mapDimensions?.widthElmos === 'number' &&
+    Number.isFinite(mapDimensions.widthElmos) &&
+    mapDimensions.widthElmos > 0
+      ? Math.round(mapDimensions.widthElmos)
+      : parsed.preview.derivedWidthElmos;
+
+  const heightElmos =
+    typeof mapDimensions?.heightElmos === 'number' &&
+    Number.isFinite(mapDimensions.heightElmos) &&
+    mapDimensions.heightElmos > 0
+      ? Math.round(mapDimensions.heightElmos)
+      : parsed.preview.derivedHeightElmos;
+
+  return {
+    mapName: parsed.summary.mapName,
+    mapWidthElmos: widthElmos,
+    mapHeightElmos: heightElmos,
+    hasMinimapImage: Boolean(mapDimensions?.hasMinimapImage),
+    totalFrames: parsed.summary.totalFrames,
+    bucketSizeFrames: PREVIEW_BUCKET_FRAMES,
+    activityBuckets: parsed.preview.activityBuckets,
+    startPositions: parsed.preview.startPositions,
+    events: parsed.preview.timelineEvents,
+    commandSamples: parsed.preview.commandSamples,
   };
 }

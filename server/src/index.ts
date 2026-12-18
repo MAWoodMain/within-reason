@@ -15,13 +15,19 @@ import type {
   ClientWsMessage,
   LocalReplayEntry,
   MatchStatus,
+  ReplayPreviewData,
   ResumeConfigJson,
   RoomState,
   ServerWsMessage,
 } from '@bar-resume/shared';
 
 import {
+  type MapMetadataOptions,
+  MapMetadataResolver,
+} from './analyzer/mapMetadata.js';
+import {
   DEFAULT_MAX_DECOMPRESSED_BYTES,
+  extractPreviewData,
   InvalidReplayError,
   parseSdfzBuffer,
 } from './analyzer/sdfzParser.js';
@@ -80,6 +86,7 @@ export interface ServerAppOptions {
   maxDecompressedBytes?: number;
   maxAIsPerWorker?: number;
   urlGuardOptions?: UrlGuardOptions;
+  mapMetadataOptions?: MapMetadataOptions;
   matchController?: MatchController;
   matchRunnerOptions?: MatchRunnerOptions;
   staticDir?: string;
@@ -288,6 +295,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   const roomManager = new RoomManager();
+  const mapMetadata = new MapMetadataResolver(options.mapMetadataOptions);
+  const previewCache = new Map<string, ReplayPreviewData>();
   const clients = new Set<ConnectedClient>();
 
   const broadcastToRoom = (
@@ -554,6 +563,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         });
 
         if (previousRoomId && previousRoomId !== created.roomId) {
+          previewCache.delete(previousRoomId);
           closeRoomSockets(previousRoomId, 'Room replaced by host');
         }
 
@@ -616,6 +626,81 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           hostIp,
         );
         res.json(payload);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.get(
+    '/api/rooms/:id/preview',
+    async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+      try {
+        const roomId = req.params.id;
+        const token = extractToken(req);
+        if (!roomManager.authenticateMember(roomId, token)) {
+          res.status(401).json({
+            error: 'UNAUTHORIZED',
+            message: 'Valid join token required',
+          });
+          return;
+        }
+
+        const cached = previewCache.get(roomId);
+        if (cached) {
+          res.json(cached);
+          return;
+        }
+
+        const parsedReplay = roomManager.getParsedReplay(roomId);
+        const resolvedMap = await mapMetadata
+          .resolveMap(parsedReplay.summary.mapName)
+          .catch(() => null);
+
+        const preview = extractPreviewData(parsedReplay, {
+          widthElmos: resolvedMap?.widthElmos ?? null,
+          heightElmos: resolvedMap?.heightElmos ?? null,
+          hasMinimapImage: resolvedMap !== null,
+        });
+
+        previewCache.set(roomId, preview);
+        res.json(preview);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.get(
+    '/api/rooms/:id/minimap',
+    async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+      try {
+        const roomId = req.params.id;
+        const token = extractToken(req);
+        if (!roomManager.authenticateMember(roomId, token)) {
+          res.status(401).json({
+            error: 'UNAUTHORIZED',
+            message: 'Valid join token required',
+          });
+          return;
+        }
+
+        const parsedReplay = roomManager.getParsedReplay(roomId);
+        const img = await mapMetadata
+          .getMinimapImage(parsedReplay.summary.mapName)
+          .catch(() => null);
+
+        if (!img) {
+          res.status(404).json({
+            error: 'MINIMAP_UNAVAILABLE',
+            message: 'Minimap image is not available for this map',
+          });
+          return;
+        }
+
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.send(img);
       } catch (err) {
         next(err);
       }

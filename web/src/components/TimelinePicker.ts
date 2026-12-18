@@ -10,6 +10,7 @@ import {
 
 export interface TimelinePickerProps {
   onCommitTimestamp: (targetFrame: number) => void;
+  onPreviewFrame?: (frame: number) => void;
 }
 
 export class TimelinePicker {
@@ -110,6 +111,28 @@ export class TimelinePicker {
     }
 
     this.lastTargetFrame = targetFrame;
+  }
+
+  /**
+   * Instant local readout/slider sync when scrubbing directly on the ReplayPreview chart.
+   */
+  setPreviewFrame(frame: number): void {
+    if (!Number.isFinite(frame)) return;
+    const maxFrame = Math.max(1, this.mountedTotalFrames - 1);
+    const clamped = Math.min(maxFrame, Math.max(1, Math.round(frame)));
+    const formatted = formatFramesAsTime(clamped);
+    if (this.readoutEl) {
+      this.readoutEl.textContent = formatted;
+    }
+    if (this.frameSubEl) {
+      this.frameSubEl.textContent = `Frame ${clamped.toLocaleString()} / ${maxFrame.toLocaleString()}`;
+    }
+    if (this.sliderEl) {
+      this.sliderEl.value = String(clamped);
+    }
+    if (this.timeInputEl && document.activeElement !== this.timeInputEl) {
+      this.timeInputEl.value = formatted;
+    }
   }
 
   private buildDom(
@@ -229,6 +252,7 @@ export class TimelinePicker {
       }
       timeInput.value = formatted;
       errorEl.textContent = '';
+      this.props.onPreviewFrame?.(f);
     });
 
     slider.addEventListener('change', () => {

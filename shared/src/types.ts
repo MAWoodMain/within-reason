@@ -65,6 +65,56 @@ export interface ReplaySnapshotAtFrame {
   players: ReplayPlayerStatus[];
 }
 
+export interface ReplayActivityBucket {
+  startFrame: number;
+  endFrame: number;
+  byAllyTeam: Record<number, number>;
+  total: number;
+}
+
+export type ReplayTimelineEventType = 'resign' | 'disconnect' | 'ping' | 'chat';
+export type ReplayChatScope = 'all' | 'allies' | 'spectators';
+
+export interface ReplayTimelineEvent {
+  frame: number;
+  type: ReplayTimelineEventType;
+  playerNum: number;
+  playerName: string;
+  allyTeamId: number | null;
+  text: string;
+  x?: number;
+  z?: number;
+  scope?: ReplayChatScope;
+}
+
+export interface ReplayStartPos {
+  playerNum: number;
+  teamId: number;
+  allyTeamId: number | null;
+  playerName: string;
+  x: number;
+  z: number;
+}
+
+/**
+ * Compact positional order tuple: [frame, playerNum, kindCode, x, z]
+ * kindCode: 0 = move, 1 = combat, 2 = build
+ */
+export type ReplayCommandSample = [number, number, number, number, number];
+
+export interface ReplayPreviewData {
+  mapName: string;
+  mapWidthElmos: number;
+  mapHeightElmos: number;
+  hasMinimapImage: boolean;
+  totalFrames: number;
+  bucketSizeFrames: number;
+  activityBuckets: ReplayActivityBucket[];
+  startPositions: ReplayStartPos[];
+  events: ReplayTimelineEvent[];
+  commandSamples: ReplayCommandSample[];
+}
+
 export type SlotMode = 'human' | 'ai' | 'unclaimed' | 'spectator';
 
 export interface SlotAssignment {
