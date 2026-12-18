@@ -4,9 +4,9 @@ Resume any Beyond All Reason (`.sdfz`) replay at an arbitrary timestamp `T` with
 
 ## Architecture
 
-1. **Patched `spring-dedicated` (`engine-patch/`):** Runs on the Linux host, seeds `packetCache` from the `.sdfz` up to target simulation frame `T`, synchronizes all live clients + sharded `spring-headless` `BARb` AI workers at a paused `SyncBarrier`, updates player names, and transitions cleanly into live multiplayer.
-2. **Lobby Server & Web UI (`server/`, `web/`, `shared/`):** Fast (~40 ms) pure-TypeScript `.sdfz` timeline analyzer, passcode-protected WebSocket lobby, visual team/slot claiming & AI assignment, and `MatchRunner` process orchestrator.
-3. **Cross-Platform Local Launcher (`launcher/`):** Zero-dependency Go binary for Windows (`.exe`) and Linux that registers `bar-resume://`, auto-detects the player's read-only BAR install, downloads missing maps/games into an isolated folder via `pr-downloader`, and launches stock `spring` directly into the resumed match without ever modifying the player's BAR installation.
+1. **Patched `spring-dedicated` (`engine-patch/`):** Runs on the Linux host, seeds `packetCache` from the `.sdfz` up to target simulation frame `T`, synchronizes all live clients + sharded `spring-headless` `BARb` AI workers at a paused `SyncBarrier`, updates player names, supports immediate mid-game crash/reconnect recovery, and transitions cleanly into live multiplayer.
+2. **Lobby Server & Web UI (`server/`, `web/`, `shared/`):** Fast (~38 ms) pure-TypeScript `.sdfz` timeline analyzer, instant **Activity Chart + 2D Tactical Minimap + Synchronized Chat/Event Preview**, Local BAR Replay browser, direct `bar-rts.com/replays/<id>` URL resolution, passcode-protected WebSocket lobby with bulk `BARb` AI controls, live `In-Game` connection badges + server log drawer, built-in Windows/Linux launcher downloads, and `MatchRunner` process orchestrator with BAR CDN auto-download into `~/.bar-resume/data`.
+3. **Cross-Platform Local Launcher (`launcher/`):** Zero-dependency Go binary for Windows (`.exe`) and Linux that registers `bar-resume://`, auto-detects the player's read-only BAR install, downloads missing maps/games once into a persistent isolated `~/.bar-resume/data` (`%LOCALAPPDATA%\bar-resume\data`) cache via BAR's official CDN, logs diagnostics to `launcher.log` (with tokens redacted), and launches stock `spring` directly into the resumed match without ever modifying the player's BAR installation.
 
 ---
 
@@ -28,26 +28,27 @@ Resume any Beyond All Reason (`.sdfz`) replay at an arbitrary timestamp `T` with
    - **TCP `3000`** (Web Lobby HTTP + WebSocket — or your chosen `PORT`)
    - **UDP `8452`** (Recoil `spring-dedicated` game server — or your chosen `BAR_HOST_PORT`)
 
-3. **Start the Lobby Server:**
+3. **Start the Lobby Server** (easiest via the host helper script):
    ```bash
-   PORT=3000 \
-   BAR_HOST_PORT=8452 \
-   BAR_HOST_IP="<your-public-ip-or-ddns>" \
-   BAR_RESUME_HOST_SECRET="<your-host-secret>" \
-   node server/dist/src/index.js
+   # For friends over the internet (pass your public IP or DDNS hostname):
+   bash scripts/start-host.sh --host-ip "<your-public-ip-or-ddns>"
+
+   # Or for local-only testing on this PC:
+   bash scripts/start-host.sh --host-ip 127.0.0.1
    ```
-   Optional overrides: `BAR_DATA_DIR`, `BAR_DEDICATED_BIN`, `BAR_HEADLESS_BIN`.
+   `start-host.sh` auto-builds any missing server/UI/launcher artifacts, persists a host secret in `~/.bar-resume/host-secret`, auto-detects your read-only BAR directory, and prints the invite & Windows launcher download URLs.  
+   *(You can also run `node server/dist/src/index.js` directly with `PORT`, `BAR_HOST_PORT`, `BAR_HOST_IP`, `BAR_RESUME_HOST_SECRET`, and optional `BAR_DATA_DIR`, `BAR_RESUME_CACHE_DIR`, `BAR_DEDICATED_BIN`, `BAR_HEADLESS_BIN`.)*
 
 4. **Create a room in the browser:**
    - Open `http://localhost:3000` (or `http://<your-public-ip>:3000`).
-   - Enter your host secret, choose a room passcode, and upload a `.sdfz` replay (or paste a BAR replay URL).
-   - Pick the resume timestamp `T`, share the `/room/<roomId>` invite URL + passcode with friends, let everyone claim slots and ready up, optionally assign unfilled slots to `BARb` AI, and click **Start Match**.
+   - Enter your host secret, choose a room passcode, and pick a replay via **Local BAR Replays** (browse your BAR `demos/` in one click), **Replay URL** (paste a `https://bar-rts.com/replays/<id>` page link or direct `.sdfz` URL), or **Upload `.sdfz`**.
+   - Use the **Activity Graph, 2D Tactical Minimap, and Chat/Event Preview** to pick the exact timestamp `T`, share the `/room/<roomId>` invite URL + passcode with friends, use **Fill unclaimed with BARb AI** if short-handed, click **Ready** → **Start Match**, and once the status turns to **Waiting for Clients**, click **Launch BAR**.
 
 ---
 
 ### 2. Player Setup — Windows Friends
 
-1. Copy `bar-resume-launcher-windows-amd64.exe` to a permanent folder (e.g. `C:\Tools\bar-resume-launcher.exe`).
+1. Open the host's lobby link (`http://<host-ip>:3000/room/<roomId>`) and click **Download Windows Launcher (.exe)** inside the *"First time? Download Launcher"* panel (or get `bar-resume-launcher-windows-amd64.exe` directly from the host), and save it to a permanent folder (e.g. `C:\Tools\bar-resume-launcher.exe`).
 2. **One-time setup** (no Administrator rights required — registers under `HKCU\Software\Classes\bar-resume`):
    ```powershell
    .\bar-resume-launcher.exe install-uri
@@ -60,10 +61,8 @@ Resume any Beyond All Reason (`.sdfz`) replay at an arbitrary timestamp `T` with
    ```powershell
    .\bar-resume-launcher.exe set-bar-dir "D:\Games\Beyond-All-Reason\data"
    ```
-4. Open the host's lobby link in your browser, join with the passcode, claim your slot, and click **Launch BAR** (or paste the CLI fallback command shown in the lobby):
-   ```powershell
-   .\bar-resume-launcher.exe join "bar-resume://join?server=..."
-   ```
+4. Join the room with the passcode, claim your slot, click **Ready**, wait for the host to start the match, and click **Launch BAR** (or paste the CLI fallback command). If anything fails when clicking a browser link, check `%LOCALAPPDATA%\bar-resume\launcher.log`.
+   *(If you crash mid-game, simply click **Launch / Rejoin BAR** again to catch right back up!)*
 
 ---
 

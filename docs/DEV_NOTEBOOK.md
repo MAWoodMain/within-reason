@@ -110,3 +110,22 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - Caught missing WebSocket status during `MatchRunner` `pr-downloader` fetches (now emits `"Downloading missing map Aurelia v4.1..."`) and forwarded `[BarResume]` stdout lines to server logs for live visibility.
   - Verified full live chain on `https://bar-rts.com/replays/02d1246bd7affd694189f069c49809af` (`Aurelia v4.1`, map absent from local BAR install): resolved URL -> `MatchRunner` auto-downloaded `aurelia_v4.1.sd7` (60.5 MB) into shared isolated cache -> `bar-resume-launcher` skipped duplicate download -> `BARb` attached -> `LIVE` +120 frames, zero desyncs, BAR dirs untouched.
   - Verified **1 human + 9 `BARb` AIs across 3 concurrent `spring-headless` workers (`4+1+4`)** on `Kings Assault v1.3`: synced `4/4`, all 9 `BARb` AIs attached and issued live commands over `+300` live frames with zero desyncs and zero surviving child processes.
+
+---
+
+## Entry 8 — 2026-12-18 09:55 UTC: Friend-Readiness Refinements — Local Replay Browser, Instant 2D Tactical Minimap Preview, Live Telemetry & `WaitingForClients` Reconnect
+
+**Goal:** Remove real-world friction for hosting with Windows/Linux friends and add an instant visual replay preview so selecting the right resume timestamp `T` is effortless.
+
+### Key Highlights & Discoveries
+- **Upstream `/aicontrol` option check:** Auditing `UnsyncedGameCommands.cpp:957-980` revealed that stock `spring-headless` `/aicontrol` leaves `aiOptions` unparsed (`// Note: Shouldn't we parse options here..?`), so we intentionally avoided adding a fake `BARb` difficulty dropdown and focused on high-impact bulk controls instead.
+- **Local BAR Replay browser & built-in launcher downloads (`4c76fcc`):** Added host-only `GET /api/local-replays` + `localReplayFile` creation (solving Linux file-picker friction with hidden `.var/app/.../demos/`) and allowlisted `GET /downloads/bar-resume-launcher-{windows-amd64.exe,linux-amd64}` with a collapsible setup card in the Web UI.
+- **Instant Replay Timeline & 2D Tactical Minimap Preview (`5ac9c4e`):**
+  - Extended pure-TS `.sdfz` extraction (`37.9 ms` median on 36-min `Kings Assault v1.3`, 173 KB payload) to decode exact `NETMSG_STARTPOS (36)`, positional `NETMSG_COMMAND (11)` (`move`/`combat`/`build`), `NETMSG_MAPDRAW (32)` pings/labels, `NETMSG_CHAT (7)`, and resignations/disconnects.
+  - Added `MapMetadataResolver` + authenticated `/api/rooms/:id/preview` & `/minimap` proxy (handling BAR's `.sd7`-suffixed `live_maps.validated.json` -> `api.bar-rts.com/maps/<slug>/texture-mq.jpg` with offline tactical-grid fallback).
+  - Built interactive `<canvas>` Battle Intensity chart (click/drag scrubbing), live 2D Tactical Minimap (rolling 45s order activity overlay + start positions + map pings), and synchronized clickable Chat/Events feed (`Jump -15s`).
+- **Live in-game telemetry & bulk AI controls (`5b048e3`):** Added `connectedPlayerNums`, `syncProgress`, and a 30-line sanitized `recentLogs` ring buffer to `RoomState` / `LaunchPanel` ("Live Server Log" drawer), green/amber `In-Game` / `Waiting for BAR...` slot badges on `RosterBoard`, and host bulk buttons (`Fill unclaimed with BARb AI` / `Set all AI to /take`).
+- **`CLIENT_DISCONNECTED`, `WaitingForClients` immediate takeover & pre-`T` resigned-slot E2E (`a62064a`, patch `0006`):**
+  - Broadened `GetResumeConnectionFlags` so a friend who closes/reopens BAR during `WaitingForClients` or `SyncBarrier` takes over immediately instead of hitting the 60s `ReconnectTimeout`, suppressed spurious pre-demo `Broadcast(SendPlayerLeft)` into `packetCache`, and emitted `[BarResume] CLIENT_DISCONNECTED player=<N>` across all disconnect paths.
+  - Verified live on `Supreme Isthmus v2.1` (`2026-12-06`) resuming past early resignations (frame `3635` -> `3935`): analyzer + live Lua both confirmed `resignedSpec=true` & `resignedTeamDead=true` with matching sync checksums (`0x49f665b2` -> `0x5b8258b1`) and zero desyncs.
+- **Host quickstart script (`scripts/start-host.sh`):** Added one-command host launcher with persistent `~/.bar-resume/host-secret`, artifact checks, LAN/public IP display, and router port-forward banner.

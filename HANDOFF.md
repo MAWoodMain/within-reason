@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 
 ## Current State
 
-- **Active Phase:** All 3 phases COMPLETE, merged to `master`, and post-v1 hardened — ready to play with friends!
-- **Last Completed Milestone:** Post-v1 hardening pass (`2026-12-18 08:42 UTC`): mid-game crash + reconnect verified live (`0005-*.patch`), Web UI/server validation polish, persistent `~/.bar-resume/launcher.log` diagnostics, live `bar-rts.com` missing-map (`Aurelia v4.1`) E2E, and 9-`BARb` 3-worker stress E2E all passing with zero desyncs and zero modifications to BAR directories.
+- **Active Phase:** Complete, Hardened & Friend-Ready on `master`!
+- **Last Completed Milestone:** Friend-readiness refinement pass (`2026-12-18 09:55 UTC`): Local BAR Replays browser, built-in Windows/Linux launcher downloads (`/downloads/`), instant Activity Chart + 2D Tactical Minimap + Chat/Event preview (`5ac9c4e`), live `In-Game` badges + server log drawer + bulk AI controls (`5b048e3`), `CLIENT_DISCONNECTED` + `WaitingForClients` immediate reconnect + pre-`T` resigned-slot E2E (`a62064a`, patch `0006`), and `scripts/start-host.sh`.
 - **Git Repo:** Local-only git repo at `~/code/bar-resume` (**no remote configured** — do not add one unless asked).
 - **Quickstart Guide:** See `README.md` for step-by-step host + Windows/Linux friend setup instructions.
 
