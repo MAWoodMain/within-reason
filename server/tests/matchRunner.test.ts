@@ -778,6 +778,125 @@ describe('MatchRunner & server orchestrator wiring', () => {
     expect(fs.readdirSync(tempBaseDir)).toEqual([]);
   });
 
+  it('transitions cleanly to STOPPED (never ERROR) when AI worker exits with code 0 during LIVE just before spring-dedicated exits 0', async () => {
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-stub-ai-first-exit-'));
+    const tempBaseDir = path.join(stubRoot, 'matches');
+    const barDir = path.join(stubRoot, 'bar');
+    const widgetPath = path.join(stubRoot, 'bar_resume_ai_worker.lua');
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'engine', 'recoil_2026.09.03'), { recursive: true });
+    fs.writeFileSync(widgetPath, '-- stub widget\n', 'utf8');
+
+    // Dedicated reaches LIVE at 0.25s and exits cleanly at 0.70s (after worker already exited 0 at 0.40s)
+    const stubDedicated = path.join(stubRoot, 'stub-dedicated-delayed-exit.sh');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env sh',
+        'echo "[BarResume] STATE=WAITING_FOR_CLIENTS expected=2"',
+        'sleep 0.15',
+        'echo "[BarResume] STATE=REPLAYING_DEMO targetFrame=100"',
+        'sleep 0.05',
+        'echo "[BarResume] STATE=SYNC_BARRIER frame=100 synced=2/2"',
+        'sleep 0.05',
+        'echo "[BarResume] STATE=LIVE frame=100"',
+        'sleep 0.45',
+        'exit 0',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    // Worker exits cleanly with code=0 at 0.35s (during LIVE, BEFORE dedicated exits 0)
+    const stubHeadless = path.join(stubRoot, 'stub-headless-clean-exit.sh');
+    fs.writeFileSync(
+      stubHeadless,
+      [
+        '#!/usr/bin/env sh',
+        'sleep 0.35',
+        'echo "[VFS] [SpringVFS::DeleteArchives]"',
+        'exit 0',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    cleanups.push(async () => {
+      fs.rmSync(stubRoot, { recursive: true, force: true });
+    });
+
+    const runner = new MatchRunner({
+      barDataDir: barDir,
+      assetCacheDir: path.join(stubRoot, 'cache'),
+      dedicatedBin: stubDedicated,
+      headlessBin: stubHeadless,
+      aiWorkerWidgetPath: widgetPath,
+      tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 500,
+      workerSpawnStaggerMs: 0,
+      workerCleanExitGraceMs: 2_000,
+    });
+    cleanups.push(() => runner.stop());
+
+    const events: MatchStateEvent[] = [];
+    runner.on('state', (ev: MatchStateEvent) => {
+      events.push(ev);
+    });
+
+    await runner.start({
+      roomId: 'stub-room-ai-first',
+      engineVersion: '2026.09.03',
+      targetFrame: 100,
+      demoBuffer: Buffer.from('stub-demo'),
+      resumeConfig: {
+        hostPort: 9453,
+        slots: [
+          { playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 },
+          { playerNum: 1, role: 'ai', teamId: 1, aiShortName: 'BARb' },
+        ],
+        aiWorkers: [
+          { workerIndex: 0, playerNum: 10, name: 'AI_0', password: 'ai0', assignedTeams: [1] },
+        ],
+      },
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`Timed out waiting for STOPPED. Events: ${JSON.stringify(events)}`)),
+        5_000,
+      );
+      const check = (ev: MatchStateEvent) => {
+        if (ev.status === 'STOPPED') {
+          clearTimeout(timer);
+          runner.off('state', check);
+          resolve();
+        } else if (ev.status === 'ERROR') {
+          clearTimeout(timer);
+          runner.off('state', check);
+          reject(new Error(`Unexpected ERROR: ${ev.matchError ?? ev.detail}`));
+        }
+      };
+      if (runner.getStatus() === 'STOPPED') {
+        clearTimeout(timer);
+        resolve();
+        return;
+      }
+      runner.on('state', check);
+    });
+
+    await runner.stop();
+    expect(runner.getStatus()).toBe('STOPPED');
+    expect(events.some((e) => e.status === 'ERROR')).toBe(false);
+    expect(events.map((e) => e.status)).toEqual([
+      'WAITING_FOR_CLIENTS',
+      'REPLAYING_DEMO',
+      'SYNC_BARRIER',
+      'LIVE',
+      'STOPPED',
+    ]);
+  });
+
   it('auto-downloads missing map into assetCacheDir via pr-downloader with BAR PRD_* env and merges maps/packages symlinks into worker dirs', async () => {
     const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-asset-cache-'));
     const tempBaseDir = path.join(stubRoot, 'matches');

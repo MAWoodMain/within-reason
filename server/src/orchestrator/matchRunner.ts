@@ -57,6 +57,8 @@ export interface MatchRunnerOptions {
   stopGraceMs?: number;
   /** Delay in milliseconds between spawning consecutive AI workers (default 1500ms) */
   workerSpawnStaggerMs?: number;
+  /** Grace period (ms) when an AI worker exits cleanly (code=0) during LIVE before treating it as unexpected (default 5000ms) */
+  workerCleanExitGraceMs?: number;
 }
 
 export interface MatchStartOptions {
@@ -81,7 +83,20 @@ interface TrackedChild {
 const DEFAULT_STARTUP_TIMEOUT_MS = 20_000;
 const DEFAULT_STOP_GRACE_MS = 5_000;
 const DEFAULT_WORKER_SPAWN_STAGGER_MS = 1_500;
+const DEFAULT_WORKER_CLEAN_EXIT_GRACE_MS = 5_000;
 const SIGKILL_WAIT_MS = 2_000;
+
+const WORKER_TEARDOWN_NOISE_RE =
+  /\[(?:VFS|~CPoolArchive|~CBufferedArchive|WatchDog::|SpringApp::Kill|LuaSocket)\]/;
+
+function formatWorkerErrorTail(lines: string[]): string {
+  if (lines.length === 0) {
+    return '';
+  }
+  const meaningful = lines.filter((line) => !WORKER_TEARDOWN_NOISE_RE.test(line));
+  const selected = (meaningful.length > 0 ? meaningful : lines).slice(-8);
+  return `\n${selected.join('\n')}`;
+}
 const MAX_RECENT_LOGS = 80;
 const MAX_TELEMETRY_LOGS = 30;
 const MAX_TELEMETRY_LINE_LEN = 300;
@@ -680,6 +695,7 @@ export class MatchRunner extends EventEmitter {
   private stopping = false;
   private stopPromise: Promise<void> | null = null;
   private cleanupPromise: Promise<void> | null = null;
+  private workerCleanExitTimers = new Set<ReturnType<typeof setTimeout>>();
   private recentLogs: string[] = [];
   private connectedPlayerNums = new Set<number>();
   private syncProgress: MatchSyncProgress | null = null;
@@ -1039,12 +1055,37 @@ export class MatchRunner extends EventEmitter {
         });
 
         workerProc.once('exit', (code, signal) => {
-          if (!this.stopping && isStatusActive(this.status)) {
-            const tail = workerLogs.length > 0 ? `\n${workerLogs.join('\n')}` : '';
+          if (this.stopping || !isStatusActive(this.status)) {
+            return;
+          }
+
+          const reportUnexpected = () => {
+            if (this.stopping || !isStatusActive(this.status)) {
+              return;
+            }
+            const tail = formatWorkerErrorTail(workerLogs);
             void this.handleUnexpectedError(
               `AI worker ${pw.workerIndex} exited unexpectedly (code=${String(code)}, signal=${String(signal)})${tail}`,
             );
+          };
+
+          // When a LIVE match ends naturally (GameOver / all humans quit), BAR's
+          // game_end.lua shuts down spring-headless (code=0) slightly before
+          // spring-dedicated detects 0 remaining clients and exits cleanly (code=0).
+          // Give spring-dedicated a brief grace window to exit cleanly as STOPPED.
+          if (code === 0 && signal === null && this.status === 'LIVE') {
+            const graceMs =
+              this.options.workerCleanExitGraceMs ??
+              DEFAULT_WORKER_CLEAN_EXIT_GRACE_MS;
+            const timer = setTimeout(() => {
+              this.workerCleanExitTimers.delete(timer);
+              reportUnexpected();
+            }, graceMs);
+            this.workerCleanExitTimers.add(timer);
+            return;
           }
+
+          reportUnexpected();
         });
       }
     } catch (err) {
@@ -1654,6 +1695,11 @@ export class MatchRunner extends EventEmitter {
     finalStatus: MatchStatus,
     detailOrError?: string,
   ): Promise<void> {
+    for (const timer of this.workerCleanExitTimers) {
+      clearTimeout(timer);
+    }
+    this.workerCleanExitTimers.clear();
+
     const graceMs = this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
     const toTerminate = [...this.children];
 
