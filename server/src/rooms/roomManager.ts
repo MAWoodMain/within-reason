@@ -342,6 +342,54 @@ export class RoomManager {
     };
   }
 
+  replaceReplay(
+    roomId: string,
+    options: {
+      parsedReplay: ParsedReplay;
+      demoBuffer: Buffer;
+      targetFrame?: number;
+    },
+  ): RoomState {
+    const room = this.requireRoom(roomId);
+    this.requireMutableLobby(room);
+
+    const totalFrames = options.parsedReplay.summary.totalFrames;
+    const requestedFrame =
+      options.targetFrame !== undefined
+        ? options.targetFrame
+        : Math.max(1, Math.floor(totalFrames / 2));
+
+    const snapshot = analyzeAtFrame(options.parsedReplay, requestedFrame);
+
+    for (const member of room.members.values()) {
+      member.claimedPlayerNum = null;
+      member.ready = false;
+    }
+
+    room.slotPasswords.clear();
+    room.parsedReplay = options.parsedReplay;
+    room.demoBuffer = options.demoBuffer;
+    room.targetFrame = snapshot.targetFrame;
+    room.matchStatus = 'IDLE';
+    room.matchStatusDetail = undefined;
+    room.matchError = undefined;
+    room.replayProgressFrame = undefined;
+    room.matchTelemetry = createEmptyTelemetry();
+    room.slots = snapshot.players.map((p) => ({
+      playerNum: p.playerNum,
+      originalName: p.name,
+      teamId: p.teamId,
+      allyTeamId: p.allyTeamId,
+      originalStatus: p.status,
+      lastCommandFrame: p.lastCommandFrame,
+      mode: p.status === 'spectator' ? 'spectator' : 'unclaimed',
+      claimedByMemberId: null,
+      claimedByName: null,
+    }));
+
+    return this.toRoomState(room);
+  }
+
   joinRoom(
     roomId: string,
     passcode: unknown,

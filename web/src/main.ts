@@ -360,6 +360,10 @@ class LobbyApp {
       onCommitTimestamp: (targetFrame) => {
         this.socket?.send({ type: 'set_timestamp', targetFrame });
       },
+      onReplayChanged: (nextState) => {
+        this.roomState = nextState;
+        this.renderLobbyState();
+      },
     });
 
     this.replayPreview = new ReplayPreview(previewSlot, {
@@ -415,7 +419,7 @@ class LobbyApp {
     if (!this.session || !this.roomState) return;
     const { memberId, token, isHost } = this.session;
 
-    this.timelinePicker?.render(this.roomState, isHost);
+    this.timelinePicker?.render(this.roomState, isHost, token);
     this.replayPreview?.render(this.roomState, token, isHost);
     this.rosterBoard?.render(this.roomState, memberId, isHost);
     this.launchPanel?.render(this.roomState, memberId, token, isHost);

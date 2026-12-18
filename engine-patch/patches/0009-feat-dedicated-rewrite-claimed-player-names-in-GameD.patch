@@ -1,0 +1,541 @@
+From 8e3a7c464a7d4bd9474eab6966b67264e87271c3 Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Fri, 18 Dec 2026 18:57:34 +0000
+Subject: [PATCH 9/9] feat(dedicated): rewrite claimed player names in GameData
+ and mark unclaimed teammates takeable
+
+---
+ rts/Net/GameServer.cpp                   | 113 ++++++++++-
+ rts/Net/GameServer.h                     |   2 +
+ rts/Net/ResumeController.cpp             | 245 +++++++++++++++++++++++
+ rts/Net/ResumeController.h               |   4 +
+ rts/builds/dedicated/main.cpp            |   4 +
+ test/engine/Net/testResumeController.cpp |  62 ++++++
+ 6 files changed, 427 insertions(+), 3 deletions(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index 67f65ce..63a2206 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -3701,6 +3701,21 @@ void CGameServer::StepResumeDemoReplay()
+ 				reachedTarget = true;
+ 				break;
+ 			}
++		} else if (msgCode == NETMSG_PLAYERNAME) {
++			try {
++				netcode::UnpackPacket pckt(rpkt, 2);
++				uint8_t demoPlayerNum = 0;
++				pckt >> demoPlayerNum;
++				if (demoPlayerNum < players.size() && !players[demoPlayerNum].name.empty()) {
++					// Preserve player->active=true at the exact demo frame while keeping the
++					// rewritten lobby player name instead of reverting to the original replay name.
++					Broadcast(CBaseNetProtocol::Get().SendPlayerName(demoPlayerNum, players[demoPlayerNum].name));
++					continue;
++				}
++			} catch (const netcode::UnpackPacketException&) {
++				// Fall through and broadcast original packet if malformed
++			}
++			Broadcast(rpkt);
+ 		} else if (msgCode == NETMSG_CREATE_NEWPLAYER) {
+ 			try {
+ 				netcode::UnpackPacket pckt(rpkt, 3);
+@@ -4041,9 +4056,10 @@ void CGameServer::StepResumeSyncBarrier()
+ 				if ((slot.role == "human" || slot.role == "spectator") && !slot.newName.empty() && slot.playerNum >= 0 && slot.playerNum < static_cast<int>(players.size())) {
+ 					GameParticipant& gp = players[slot.playerNum];
+ 					if (gp.clientLink != nullptr) {
+-						gp.name = slot.newName;
+-						Broadcast(CBaseNetProtocol::Get().SendPlayerName(static_cast<unsigned char>(slot.playerNum), slot.newName));
+-						EmitResumeStatus(spring::format("[BarResume] PLAYERNAME_UPDATE player=%d name=%s", slot.playerNum, slot.newName.c_str()));
++						const std::string effectiveName = !gp.name.empty() ? gp.name : slot.newName;
++						gp.name = effectiveName;
++						Broadcast(CBaseNetProtocol::Get().SendPlayerName(static_cast<unsigned char>(slot.playerNum), effectiveName));
++						EmitResumeStatus(spring::format("[BarResume] PLAYERNAME_UPDATE player=%d name=%s", slot.playerNum, effectiveName.c_str()));
+ 					}
+ 				}
+ 			}
+@@ -4098,6 +4114,7 @@ void CGameServer::StepResumeSyncBarrier()
+ 	}
+ 
+ 	// Transition cleanly from paused sync barrier to live play.
++	DisconnectUnclaimedResumeSlots();
+ 	demoReader.reset();
+ 	isPaused = false;
+ 	if (internalSpeed != userSpeedFactor) {
+@@ -4301,3 +4318,93 @@ void CGameServer::FinalizeResumeAIWorkers()
+ 	}
+ }
+ 
++void CGameServer::DisconnectUnclaimedResumeSlots()
++{
++	if (resumeUnclaimedDisconnected || !IsResumeMode())
++		return;
++	resumeUnclaimedDisconnected = true;
++
++	std::set<int> controlledAllyTeams;
++	std::set<int> aiControlledTeams;
++	std::map<int, std::string> slotRoleByPlayer;
++
++	for (const ResumeSlotConfig& slot : resumeController->GetSlots()) {
++		slotRoleByPlayer[slot.playerNum] = slot.role;
++		if (slot.role == "ai" && slot.teamId >= 0 && static_cast<size_t>(slot.teamId) < teams.size()) {
++			aiControlledTeams.insert(slot.teamId);
++			if (teams[slot.teamId].IsActive()) {
++				controlledAllyTeams.insert(teams[slot.teamId].teamAllyteam);
++			}
++		}
++	}
++
++	for (size_t aiId = 0; aiId < skirmishAIs.size(); ++aiId) {
++		if (!skirmishAIs[aiId].first)
++			continue;
++		const int aiTeam = skirmishAIs[aiId].second.team;
++		if (aiTeam >= 0 && static_cast<size_t>(aiTeam) < teams.size()) {
++			aiControlledTeams.insert(aiTeam);
++			if (teams[aiTeam].IsActive()) {
++				controlledAllyTeams.insert(teams[aiTeam].teamAllyteam);
++			}
++		}
++	}
++
++	for (const GameParticipant& p : players) {
++		if (p.clientLink == nullptr || p.myState == GameParticipant::DISCONNECTING)
++			continue;
++		if (p.spectator || resumeController->IsAIWorkerPlayer(p.id))
++			continue;
++		if (p.team >= 0 && static_cast<size_t>(p.team) < teams.size()) {
++			controlledAllyTeams.insert(teams[p.team].teamAllyteam);
++		}
++	}
++
++	for (size_t playerNum = 0; playerNum < players.size(); ++playerNum) {
++		const GameParticipant& p = players[playerNum];
++		if (p.clientLink != nullptr)
++			continue;
++		if (resumeController->IsAIWorkerPlayer(static_cast<int>(playerNum)))
++			continue;
++
++		const auto roleIt = slotRoleByPlayer.find(static_cast<int>(playerNum));
++		const std::string role = (roleIt != slotRoleByPlayer.end()) ? roleIt->second : "";
++		if (role == "ai" || role == "human") {
++			// Never disconnect AI-assigned slots (BAR's game_end.lua caches team.isAI at frame 0
++			// and uses the original player's active flag to keep mid-game AI teams alive) or
++			// claimed human slots.
++			continue;
++		}
++
++		if (p.spectator) {
++			Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(static_cast<uint8_t>(playerNum), 0));
++			continue;
++		}
++
++		if (p.team < 0 || static_cast<size_t>(p.team) >= teams.size())
++			continue;
++		if (aiControlledTeams.find(p.team) != aiControlledTeams.end())
++			continue;
++
++		const int allyTeam = teams[p.team].teamAllyteam;
++		if (controlledAllyTeams.find(allyTeam) == controlledAllyTeams.end()) {
++			// Skip disconnecting unclaimed slots on an AllyTeam with zero live humans or AIs:
++			// nobody on that AllyTeam exists to /take them, and marking every slot inactive
++			// would cause BAR's game_end.lua to wipe out that AllyTeam 2s after unpausing.
++			EmitResumeStatus(spring::format(
++				"[BarResume] UNCLAIMED_KEPT_ACTIVE player=%zu team=%d allyTeam=%d name=%s",
++				playerNum, p.team, allyTeam, p.name.c_str()
++			));
++			continue;
++		}
++
++		// Broadcast normal connection-drop (reason 0) without resigning so teammates can
++		// immediately /take or click [Take] in BAR's Player List while keeping units alive.
++		Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(static_cast<uint8_t>(playerNum), 0));
++		EmitResumeStatus(spring::format(
++			"[BarResume] UNCLAIMED_DISCONNECTED player=%zu team=%d allyTeam=%d name=%s",
++			playerNum, p.team, allyTeam, p.name.c_str()
++		));
++	}
++}
++
+diff --git a/rts/Net/GameServer.h b/rts/Net/GameServer.h
+index 45822d1..3036da1 100644
+--- a/rts/Net/GameServer.h
++++ b/rts/Net/GameServer.h
+@@ -217,6 +217,7 @@ private:
+ 	void AdvanceResumeAIWorkersAllyTeams();
+ 	bool AreAllResumeAIsAlive() const;
+ 	void FinalizeResumeAIWorkers();
++	void DisconnectUnclaimedResumeSlots();
+ 
+ private:
+ 	/////////////////// game settings ///////////////////
+@@ -323,6 +324,7 @@ private:
+ 	spring_time resumeLastSyncNoticeSent = spring_notime;
+ 	bool resumeAIWorkersPrepared = false;
+ 	bool resumeAIWorkersFinalized = false;
++	bool resumeUnclaimedDisconnected = false;
+ 	bool resumeCheatEnabledForAI = false;
+ 	spring_time resumeAIWaitStartTime = spring_notime;
+ 	std::vector<std::pair<int, int>> resumeExpectedAITeams;
+diff --git a/rts/Net/ResumeController.cpp b/rts/Net/ResumeController.cpp
+index 7f96f03..58df040 100644
+--- a/rts/Net/ResumeController.cpp
++++ b/rts/Net/ResumeController.cpp
+@@ -6,7 +6,10 @@
+ #include <json/json.h>
+ 
+ #include <algorithm>
++#include <cctype>
+ #include <fstream>
++#include <functional>
++#include <unordered_map>
+ #include <unordered_set>
+ 
+ namespace {
+@@ -454,3 +457,245 @@ size_t CResumeController::GetExpectedClientCount() const
+ 	}
+ 	return count;
+ }
++
++namespace {
++
++std::string ToLowerAscii(const std::string& input)
++{
++	std::string out;
++	out.reserve(input.size());
++	for (unsigned char ch : input) {
++		out.push_back(static_cast<char>(std::tolower(ch)));
++	}
++	return out;
++}
++
++std::string SanitizeTdfPlayerName(const std::string& raw)
++{
++	std::string out;
++	out.reserve(raw.size());
++	for (unsigned char ch : raw) {
++		if (ch < 32 || ch == 127) {
++			continue;
++		}
++		if (ch == ';' || ch == '{' || ch == '}' || ch == '=' || ch == '[' || ch == ']') {
++			continue;
++		}
++		out.push_back(static_cast<char>(ch));
++	}
++	// Trim leading/trailing whitespace
++	size_t start = 0;
++	while (start < out.size() && std::isspace(static_cast<unsigned char>(out[start]))) {
++		++start;
++	}
++	size_t end = out.size();
++	while (end > start && std::isspace(static_cast<unsigned char>(out[end - 1]))) {
++		--end;
++	}
++	return out.substr(start, end - start);
++}
++
++// Matches a TDF section header `[PLAYER<digits>]` (case-insensitive) at `pos`.
++// On match, sets outPlayerNum and outAfterHeader (index immediately after `]`).
++bool ParsePlayerSectionHeader(const std::string& text, size_t pos, int& outPlayerNum, size_t& outAfterHeader)
++{
++	if (pos >= text.size() || text[pos] != '[') {
++		return false;
++	}
++	const size_t closePos = text.find(']', pos + 1);
++	if (closePos == std::string::npos) {
++		return false;
++	}
++	const std::string tag = ToLowerAscii(text.substr(pos + 1, closePos - pos - 1));
++	constexpr const char* kPrefix = "player";
++	if (tag.size() <= 6 || tag.compare(0, 6, kPrefix) != 0) {
++		return false;
++	}
++	int num = 0;
++	for (size_t i = 6; i < tag.size(); ++i) {
++		const unsigned char c = static_cast<unsigned char>(tag[i]);
++		if (!std::isdigit(c)) {
++			return false;
++		}
++		num = num * 10 + (c - '0');
++		if (num > kMaxValidPlayerNum) {
++			return false;
++		}
++	}
++	outPlayerNum = num;
++	outAfterHeader = closePos + 1;
++	return true;
++}
++
++// Inside a `[PLAYER<n>] { ... }` block body (excluding the outer braces), finds the
++// direct-child (depth == 0) `Name=<value>;` entry (case-insensitive key) and rewrites
++// its value using `computeNewValue(existingValue)`.
++std::string RewriteNameInPlayerBlock(
++	const std::string& body,
++	const std::function<std::string(const std::string&)>& computeNewValue
++)
++{
++	std::string out;
++	out.reserve(body.size() + 16);
++
++	int depth = 0;
++	size_t i = 0;
++	bool rewritten = false;
++
++	while (i < body.size()) {
++		// Copy line-by-line or token-by-token while tracking brace depth
++		const char c = body[i];
++		if (c == '{') {
++			++depth;
++			out.push_back(c);
++			++i;
++			continue;
++		}
++		if (c == '}') {
++			if (depth > 0) {
++				--depth;
++			}
++			out.push_back(c);
++			++i;
++			continue;
++		}
++
++		if (depth == 0 && !rewritten && !std::isspace(static_cast<unsigned char>(c)) && c != '[') {
++			// Candidate direct key=value; statement at depth 0
++			const size_t stmtStart = i;
++			size_t eqPos = std::string::npos;
++			size_t semiPos = std::string::npos;
++			size_t scan = i;
++			while (scan < body.size()) {
++				const char sc = body[scan];
++				if (sc == '{' || sc == '}' || sc == '\n' || sc == '\r') {
++					break;
++				}
++				if (sc == '=' && eqPos == std::string::npos) {
++					eqPos = scan;
++				} else if (sc == ';') {
++					semiPos = scan;
++					break;
++				}
++				++scan;
++			}
++
++			if (eqPos != std::string::npos && semiPos != std::string::npos && eqPos < semiPos) {
++				std::string key = body.substr(stmtStart, eqPos - stmtStart);
++				size_t ks = 0;
++				while (ks < key.size() && std::isspace(static_cast<unsigned char>(key[ks]))) {
++					++ks;
++				}
++				size_t ke = key.size();
++				while (ke > ks && std::isspace(static_cast<unsigned char>(key[ke - 1]))) {
++					--ke;
++				}
++				const std::string keyLower = ToLowerAscii(key.substr(ks, ke - ks));
++				if (keyLower == "name") {
++					const std::string existingVal = body.substr(eqPos + 1, semiPos - eqPos - 1);
++					const std::string replacementVal = computeNewValue(existingVal);
++					out.append(body, stmtStart, (eqPos + 1) - stmtStart);
++					out.append(replacementVal);
++					out.push_back(';');
++					i = semiPos + 1;
++					rewritten = true;
++					continue;
++				}
++			}
++		}
++
++		out.push_back(c);
++		++i;
++	}
++
++	return out;
++}
++
++} // namespace
++
++std::string CResumeController::RewriteSetupTextPlayerNames(const std::string& setupText) const
++{
++	std::unordered_map<int, std::string> claimedNames;
++	std::unordered_set<std::string> claimedLowerNames;
++
++	for (const ResumeSlotConfig& slot : slots) {
++		if ((slot.role == "human" || slot.role == "spectator") && !slot.newName.empty()) {
++			const std::string sanitized = SanitizeTdfPlayerName(slot.newName);
++			if (!sanitized.empty()) {
++				claimedNames[slot.playerNum] = sanitized;
++				claimedLowerNames.insert(ToLowerAscii(sanitized));
++			}
++		}
++	}
++
++	if (claimedNames.empty()) {
++		return setupText;
++	}
++
++	std::string out;
++	out.reserve(setupText.size() + 64);
++
++	std::unordered_set<std::string> emittedLowerNames = claimedLowerNames;
++
++	size_t i = 0;
++	while (i < setupText.size()) {
++		int playerNum = -1;
++		size_t afterHeader = 0;
++		if (setupText[i] == '[' && ParsePlayerSectionHeader(setupText, i, playerNum, afterHeader)) {
++			// Locate opening `{` of this [PLAYER<n>] block (skipping whitespace only)
++			size_t braceOpen = afterHeader;
++			while (braceOpen < setupText.size() && std::isspace(static_cast<unsigned char>(setupText[braceOpen]))) {
++				++braceOpen;
++			}
++			if (braceOpen < setupText.size() && setupText[braceOpen] == '{') {
++				// Find matching closing `}`
++				int depth = 1;
++				size_t scan = braceOpen + 1;
++				while (scan < setupText.size() && depth > 0) {
++					if (setupText[scan] == '{') {
++						++depth;
++					} else if (setupText[scan] == '}') {
++						--depth;
++					}
++					++scan;
++				}
++				if (depth == 0) {
++					const size_t braceClose = scan - 1;
++					// Emit `[PLAYER<n>]` header through `{`
++					out.append(setupText, i, (braceOpen + 1) - i);
++					const std::string body = setupText.substr(braceOpen + 1, braceClose - braceOpen - 1);
++
++					const auto claimedIt = claimedNames.find(playerNum);
++					const std::string rewrittenBody = RewriteNameInPlayerBlock(
++						body,
++						[&](const std::string& existingVal) -> std::string {
++							if (claimedIt != claimedNames.end()) {
++								return claimedIt->second;
++							}
++							const std::string existingLower = ToLowerAscii(existingVal);
++							if (claimedLowerNames.find(existingLower) == claimedLowerNames.end()) {
++								return existingVal;
++							}
++							std::string candidate = existingVal + "_orig";
++							int suffix = 2;
++							while (!emittedLowerNames.insert(ToLowerAscii(candidate)).second) {
++								candidate = existingVal + "_orig" + std::to_string(suffix++);
++							}
++							return candidate;
++						}
++					);
++
++					out.append(rewrittenBody);
++					out.push_back('}');
++					i = braceClose + 1;
++					continue;
++				}
++			}
++		}
++
++		out.push_back(setupText[i]);
++		++i;
++	}
++
++	return out;
++}
+diff --git a/rts/Net/ResumeController.h b/rts/Net/ResumeController.h
+index 5f891e0..584813e 100644
+--- a/rts/Net/ResumeController.h
++++ b/rts/Net/ResumeController.h
+@@ -46,6 +46,10 @@ public:
+ 	const ResumeSlotConfig* FindSlotByPassword(const std::string& passwd) const;
+ 	const ResumeAIWorkerConfig* FindAIWorkerByPassword(const std::string& passwd) const;
+ 
++	// Rewrites [PLAYER<n>] Name=...; entries in a TDF start script so all clients
++	// load the actual lobby display names from frame -1 (preserving map/mod hashes).
++	std::string RewriteSetupTextPlayerNames(const std::string& setupText) const;
++
+ 	ResumeState GetState() const { return state; }
+ 	void TransitionTo(ResumeState next) { state = next; }
+ 
+diff --git a/rts/builds/dedicated/main.cpp b/rts/builds/dedicated/main.cpp
+index d662e51..d9611d4 100644
+--- a/rts/builds/dedicated/main.cpp
++++ b/rts/builds/dedicated/main.cpp
+@@ -209,6 +209,10 @@ int main(int argc, char* argv[])
+ 			}
+ 
+ 			dsGameData = std::make_shared<GameData>(gameDataPacket);
++			const std::string rewrittenSetupText = resumeController->RewriteSetupTextPlayerNames(dsGameData->GetSetupText());
++			if (rewrittenSetupText != dsGameData->GetSetupText()) {
++				dsGameData->SetSetupText(rewrittenSetupText);
++			}
+ 			dsClientSetup->LoadFromStartScript(dsGameData->GetSetupText());
+ 			dsClientSetup->hostPort = resumeController->GetHostPort();
+ 			dsClientSetup->isHost = true;
+diff --git a/test/engine/Net/testResumeController.cpp b/test/engine/Net/testResumeController.cpp
+index 597f9db..052b899 100644
+--- a/test/engine/Net/testResumeController.cpp
++++ b/test/engine/Net/testResumeController.cpp
+@@ -518,3 +518,65 @@ TEST_CASE("CResumeController IsAuthorizedAIWorker checks worker playerNum and as
+ 	CHECK_FALSE(ctrl.IsAuthorizedAIWorker(3, 1));
+ 	CHECK_FALSE(ctrl.IsAuthorizedAIWorker(99, 1));
+ }
++
++TEST_CASE("CResumeController RewriteSetupTextPlayerNames swaps claimed names and deduplicates collisions")
++{
++	const std::string json = R"({
++		"slots": [
++			{ "playerNum": 0, "role": "unclaimed", "teamId": 0 },
++			{ "playerNum": 1, "role": "human", "newName": "PlayerOne", "password": "pw_m", "teamId": 1 },
++			{ "playerNum": 2, "role": "human", "newName": "PlayerTwo;bad{}=name", "password": "pw_e", "teamId": 2 },
++			{ "playerNum": 3, "role": "spectator", "newName": "WatchGuy", "password": "pw_s" }
++		]
++	})";
++	TempJsonFile cfg(json);
++
++	CResumeController ctrl;
++	REQUIRE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++
++	const std::string setupText =
++		"[GAME]\n"
++		"{\n"
++		"\tMapname=Full Metal Plate 1.7;\n"
++		"\t[MODOPTIONS]\n"
++		"\t{\n"
++		"\t\tname=DoNotTouch;\n"
++		"\t}\n"
++		"\t[PLAYER0]\n"
++		"\t{\n"
++		"\t\tName=playerone;\n"
++		"\t\tTeam=0;\n"
++		"\t}\n"
++		"\t[PLAYER1]\n"
++		"\t{\n"
++		"\t\tName=osagha;\n"
++		"\t\tTeam=1;\n"
++		"\t\t[CUSTOMOPTIONS]\n"
++		"\t\t{\n"
++		"\t\t\tName=NestedUnchanged;\n"
++		"\t\t}\n"
++		"\t}\n"
++		"\t[player2]\n"
++		"\t{\n"
++		"\t\tname=darkheal15;\n"
++		"\t\tTeam=2;\n"
++		"\t}\n"
++		"\t[PLAYER3]\n"
++		"\t{\n"
++		"\t\tName=OrigSpec;\n"
++		"\t\tSpectator=1;\n"
++		"\t}\n"
++		"}\n";
++
++	const std::string rewritten = ctrl.RewriteSetupTextPlayerNames(setupText);
++
++	CHECK(rewritten.find("Name=playerone_orig;") != std::string::npos);
++	CHECK(rewritten.find("Name=PlayerOne;") != std::string::npos);
++	CHECK(rewritten.find("name=PlayerTwobadname;") != std::string::npos);
++	CHECK(rewritten.find("Name=WatchGuy;") != std::string::npos);
++	CHECK(rewritten.find("Name=osagha;") == std::string::npos);
++	CHECK(rewritten.find("name=darkheal15;") == std::string::npos);
++	CHECK(rewritten.find("name=DoNotTouch;") != std::string::npos);
++	CHECK(rewritten.find("Name=NestedUnchanged;") != std::string::npos);
++	CHECK(rewritten.find("Mapname=Full Metal Plate 1.7;") != std::string::npos);
++}
+-- 
+2.53.0
+

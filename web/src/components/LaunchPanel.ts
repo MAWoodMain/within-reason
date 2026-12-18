@@ -36,9 +36,12 @@ export class LaunchPanel {
   private launchPreviewError = '';
   private inspectingLaunch = false;
   private lastClaimedPlayerNum: number | null | undefined = undefined;
+  private lastReplayKey: string | null = null;
   private previewGeneration = 0;
   private launcherBoxOpen: boolean | null = null;
   private serverLogOpen = false;
+  private confirmingStopMatch = false;
+  private stopConfirmTimer: ReturnType<typeof setTimeout> | null = null;
   private latestRenderArgs: {
     state: RoomState;
     currentMemberId: string | null;
@@ -49,6 +52,20 @@ export class LaunchPanel {
   constructor(root: HTMLElement, props: LaunchPanelProps) {
     this.root = root;
     this.props = props;
+  }
+
+  private clearStopConfirm(): void {
+    this.confirmingStopMatch = false;
+    if (this.stopConfirmTimer !== null) {
+      clearTimeout(this.stopConfirmTimer);
+      this.stopConfirmTimer = null;
+    }
+  }
+
+  private rerenderLatest(): void {
+    if (!this.latestRenderArgs) return;
+    const { state, currentMemberId, joinToken, isHost } = this.latestRenderArgs;
+    this.render(state, currentMemberId, joinToken, isHost);
   }
 
   resetPreview(): void {
@@ -69,7 +86,9 @@ export class LaunchPanel {
 
     const me = state.members.find((m) => m.memberId === currentMemberId) ?? null;
     const currentClaimedPlayerNum = me ? me.claimedPlayerNum : null;
+    const replayKey = `${state.roomId}:${state.replay.gameId}:${state.replay.unixTime}:${state.replay.totalFrames}`;
     if (
+      (this.lastReplayKey !== null && this.lastReplayKey !== replayKey) ||
       shouldInvalidateLaunchPreview(
         this.lastClaimedPlayerNum,
         currentClaimedPlayerNum,
@@ -77,6 +96,7 @@ export class LaunchPanel {
     ) {
       this.resetPreview();
     }
+    this.lastReplayKey = replayKey;
     this.lastClaimedPlayerNum = currentClaimedPlayerNum;
 
     const myClaimedSlot =
@@ -86,6 +106,9 @@ export class LaunchPanel {
 
     const statusInfo = formatMatchStatusLabel(state.matchStatus);
     const activeMatch = isMatchStatusActive(state.matchStatus);
+    if (!activeMatch || !isHost) {
+      this.clearStopConfirm();
+    }
 
     const claimedMembers = state.members.filter((m) => m.claimedPlayerNum !== null);
     const readyClaimedCount = claimedMembers.filter((m) => m.ready).length;
@@ -227,16 +250,70 @@ export class LaunchPanel {
         const stopBtn = el('button', {
           className: 'btn btn-danger',
           text: 'Stop Match',
-          attrs: { type: 'button' },
+          attrs: {
+            type: 'button',
+            ...(this.confirmingStopMatch ? { disabled: '' } : {}),
+          },
         });
         stopBtn.addEventListener('click', () => {
-          this.props.onStopMatch();
+          this.clearStopConfirm();
+          this.confirmingStopMatch = true;
+          this.stopConfirmTimer = setTimeout(() => {
+            this.clearStopConfirm();
+            this.rerenderLatest();
+          }, 10_000);
+          this.rerenderLatest();
         });
         actionRow.append(stopBtn);
       }
     }
 
     panel.append(actionRow);
+
+    if (isHost && activeMatch && this.confirmingStopMatch) {
+      const cancelStopBtn = el('button', {
+        className: 'btn btn-secondary btn-sm',
+        text: 'Cancel',
+        attrs: { type: 'button' },
+      });
+      cancelStopBtn.addEventListener('click', () => {
+        this.clearStopConfirm();
+        this.rerenderLatest();
+      });
+
+      const confirmStopBtn = el('button', {
+        className: 'btn btn-danger btn-sm',
+        text: 'Yes, Stop Match',
+        attrs: { type: 'button' },
+      });
+      confirmStopBtn.addEventListener('click', () => {
+        this.clearStopConfirm();
+        this.props.onStopMatch();
+      });
+
+      panel.append(
+        el(
+          'div',
+          {
+            className: 'stop-confirm-box',
+            attrs: {
+              role: 'alertdialog',
+              'aria-label': 'Confirm stopping match',
+            },
+          },
+          el('p', {
+            className: 'stop-confirm-text',
+            text: 'Are you sure? Stopping the match will disconnect all players currently in BAR.',
+          }),
+          el(
+            'div',
+            { className: 'stop-confirm-actions' },
+            cancelStopBtn,
+            confirmStopBtn,
+          ),
+        ),
+      );
+    }
 
     if (isHost && !canStart && !activeMatch && startDisabledReason) {
       panel.append(

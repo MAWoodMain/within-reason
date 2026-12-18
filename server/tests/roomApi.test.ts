@@ -78,6 +78,7 @@ function makeCreateNewPlayer(
 }
 
 function buildMultiPlayerSdfz(options?: {
+  mapName?: string;
   playersPerAllyTeam?: number;
   withMidgameSpec?: boolean;
   resignPlayerNum?: number;
@@ -86,10 +87,11 @@ function buildMultiPlayerSdfz(options?: {
 }): Buffer {
   const perSide = options?.playersPerAllyTeam ?? 2;
   const totalPlayers = perSide * 2;
+  const mapName = options?.mapName ?? 'Kings Assault v1.3';
   const lines: string[] = [
     '[GAME]',
     '{',
-    '  Mapname=Kings Assault v1.3;',
+    `  Mapname=${mapName};`,
     '  Gametype=Beyond All Reason test-32279-1d0dc3b;',
     '  StartPosType=2;',
     `  NumPlayers=${totalPlayers + 1};`,
@@ -1717,5 +1719,161 @@ describe('RoomManager & HTTP/WS API', () => {
     expect(clearedByNum.get(2)?.mode).toBe('unclaimed');
     expect(clearedByNum.get(2)?.aiShortName).toBeUndefined();
     expect(clearedByNum.get(4)?.mode).toBe('spectator');
+  });
+
+  it('POST /api/rooms/:id/replay replaces the replay in place without disconnecting members', async () => {
+    const firstSdfz = buildMultiPlayerSdfz({
+      mapName: 'Kings Assault v1.3',
+      playersPerAllyTeam: 2,
+    });
+    const secondSdfz = buildMultiPlayerSdfz({
+      mapName: 'Full Metal Plate 1.7',
+      playersPerAllyTeam: 1,
+    });
+
+    const { app, baseUrl, wsBaseUrl } = await startTestApp({
+      demoForUrl: firstSdfz,
+    });
+    cleanups.push(() => app.close());
+
+    const createForm = new FormData();
+    createForm.set(
+      'replay',
+      new Blob([new Uint8Array(firstSdfz)], { type: 'application/gzip' }),
+      'first.sdfz',
+    );
+    createForm.set('passcode', 'squad42');
+    createForm.set('hostName', 'Alex');
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'X-Host-Secret': 'super-host-secret' },
+      body: createForm,
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+      memberId: string;
+      state: RoomState;
+    };
+
+    const joinRes = await fetch(`${baseUrl}/api/rooms/${created.roomId}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode: 'squad42', displayName: 'PlayerTwo' }),
+    });
+    expect(joinRes.status).toBe(200);
+    const friend = (await joinRes.json()) as {
+      memberId: string;
+      joinToken: string;
+      state: RoomState;
+    };
+
+    const hostWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${created.hostToken}`,
+    );
+    const friendWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${friend.joinToken}`,
+    );
+    cleanups.push(async () => {
+      hostWs.ws.close();
+      friendWs.ws.close();
+    });
+    await hostWs.waitForMessage((m) => m.type === 'room_state');
+    await friendWs.waitForMessage((m) => m.type === 'room_state');
+
+    // Friend claims slot 1 and marks ready on the first replay
+    const friendClaimed = waitNextMessage(
+      friendWs.ws,
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.members.some(
+          (mb) => mb.memberId === friend.memberId && mb.claimedPlayerNum === 1,
+        ),
+    );
+    friendWs.ws.send(JSON.stringify({ type: 'claim_slot', playerNum: 1 }));
+    await friendClaimed;
+
+    const friendReady = waitNextMessage(
+      friendWs.ws,
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.members.some(
+          (mb) => mb.memberId === friend.memberId && mb.ready,
+        ),
+    );
+    friendWs.ws.send(JSON.stringify({ type: 'set_ready', ready: true }));
+    await friendReady;
+
+    // Non-host without host secret cannot replace replay
+    const unauthForm = new FormData();
+    unauthForm.set(
+      'replay',
+      new Blob([new Uint8Array(secondSdfz)], { type: 'application/gzip' }),
+      'second.sdfz',
+    );
+    const unauthRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/replay`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${friend.joinToken}` },
+        body: unauthForm,
+      },
+    );
+    expect(unauthRes.status).toBe(401);
+
+    // Host replaces replay -> friend stays connected over WS and receives new map/slots
+    const friendReceivedNewReplay = waitNextMessage(
+      friendWs.ws,
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.replay.mapName === 'Full Metal Plate 1.7',
+    );
+    const replaceForm = new FormData();
+    replaceForm.set(
+      'replay',
+      new Blob([new Uint8Array(secondSdfz)], { type: 'application/gzip' }),
+      'second.sdfz',
+    );
+    const replaceRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/replay`,
+      {
+        method: 'POST',
+        headers: {
+          'X-Host-Secret': 'super-host-secret',
+          Authorization: `Bearer ${created.hostToken}`,
+        },
+        body: replaceForm,
+      },
+    );
+    expect(replaceRes.status).toBe(200);
+    const replacedBody = (await replaceRes.json()) as { state: RoomState };
+    expect(replacedBody.state.roomId).toBe(created.roomId);
+    expect(replacedBody.state.replay.mapName).toBe('Full Metal Plate 1.7');
+    expect(replacedBody.state.members).toHaveLength(2);
+    expect(
+      replacedBody.state.members.every(
+        (m) => m.claimedPlayerNum === null && !m.ready,
+      ),
+    ).toBe(true);
+
+    const wsUpdate = await friendReceivedNewReplay;
+    expect(wsUpdate.type).toBe('room_state');
+    if (wsUpdate.type !== 'room_state') throw new Error('unexpected');
+    expect(wsUpdate.state.replay.mapName).toBe('Full Metal Plate 1.7');
+    expect(wsUpdate.state.slots.filter((s) => s.mode !== 'spectator')).toHaveLength(2);
+
+    // Friend can immediately claim slot 0 on the new replay using the SAME WS & token
+    const reclaimedPromise = waitNextMessage(
+      hostWs.ws,
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.some(
+          (s) => s.playerNum === 0 && s.claimedByMemberId === friend.memberId,
+        ),
+    );
+    friendWs.ws.send(JSON.stringify({ type: 'claim_slot', playerNum: 0 }));
+    await reclaimedPromise;
   });
 });

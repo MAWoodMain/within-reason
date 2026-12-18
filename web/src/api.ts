@@ -216,6 +216,63 @@ export async function createRoom(params: {
   return parseJsonResponse<CreateRoomResponse>(res);
 }
 
+export async function replaceRoomReplay(params: {
+  roomId: string;
+  token?: string;
+  targetFrame?: number;
+  file?: File;
+  replayUrl?: string;
+  localReplayFile?: string;
+}): Promise<{ state: RoomState }> {
+  const endpoint = `/api/rooms/${encodeURIComponent(params.roomId)}/replay`;
+
+  if (params.file) {
+    const form = new FormData();
+    form.set('replay', params.file);
+    if (params.targetFrame !== undefined) {
+      form.set('targetFrame', String(params.targetFrame));
+    }
+
+    const headers: Record<string, string> = {};
+    if (params.token) {
+      headers.Authorization = `Bearer ${params.token}`;
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: form,
+    });
+    return parseJsonResponse<{ state: RoomState }>(res);
+  }
+
+  const payload: Record<string, unknown> = {};
+  if (params.localReplayFile !== undefined) {
+    payload.localReplayFile = params.localReplayFile;
+  } else if (params.replayUrl !== undefined) {
+    payload.replayUrl = params.replayUrl.trim();
+  }
+  if (params.targetFrame !== undefined) {
+    payload.targetFrame = params.targetFrame;
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (params.token) {
+    headers.Authorization = `Bearer ${params.token}`;
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return parseJsonResponse<{ state: RoomState }>(res);
+}
+
 export async function createRoomWithFile(params: {
   hostSecret?: string;
   file: File;

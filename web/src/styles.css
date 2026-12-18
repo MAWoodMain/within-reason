@@ -1482,6 +1482,85 @@ body {
   flex: 1 1 130px;
 }
 
+.stop-confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid rgba(255, 79, 88, 0.55);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 79, 88, 0.12);
+}
+
+.stop-confirm-text {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.stop-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.timeline-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.change-replay-btn {
+  flex-shrink: 0;
+}
+
+.change-replay-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid rgba(242, 169, 0, 0.35);
+  border-radius: var(--radius-sm);
+  background: rgba(11, 17, 26, 0.72);
+}
+
+.change-replay-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.change-replay-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.change-replay-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.change-replay-form .input {
+  flex: 1 1 260px;
+}
+
+.change-replay-actions {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.change-replay-error {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--danger);
+}
+
 .block-header {
   display: flex;
   align-items: baseline;

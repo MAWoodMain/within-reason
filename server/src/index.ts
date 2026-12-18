@@ -861,6 +861,106 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     },
   );
 
+  app.post(
+    '/api/rooms/:id/replay',
+    requireHostAuthPreUpload,
+    maybeMulter,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const roomId = String(req.params.id);
+        const currentState = roomManager.getRoomState(roomId);
+        if (isMatchStatusActive(currentState.matchStatus)) {
+          throw new RoomError(
+            'MATCH_ACTIVE',
+            'Stop the active match before loading a new replay',
+            409,
+          );
+        }
+
+        const bearer = extractToken(req);
+        if (bearer) {
+          const authMember = roomManager.authenticateMember(roomId, bearer);
+          if (!authMember || !authMember.isHost) {
+            throw new RoomError(
+              'FORBIDDEN',
+              'Only the host can change the room replay',
+              403,
+            );
+          }
+        }
+
+        let targetFrame: number | undefined;
+        if (
+          req.body?.targetFrame !== undefined &&
+          req.body?.targetFrame !== ''
+        ) {
+          const parsedFrame = Number(req.body.targetFrame);
+          if (!Number.isFinite(parsedFrame)) {
+            throw new RoomError(
+              'INVALID_FRAME_RANGE',
+              'targetFrame must be a finite number',
+              400,
+            );
+          }
+          targetFrame = parsedFrame;
+        }
+
+        let demoBuffer: Buffer;
+        if (req.is('multipart/form-data')) {
+          const files = req.files as
+            | Record<string, Express.Multer.File[]>
+            | undefined;
+          const file = files?.replay?.[0] ?? files?.file?.[0];
+          if (!file || !file.buffer || file.buffer.length === 0) {
+            throw new RoomError(
+              'MISSING_REPLAY',
+              'Multipart upload must include a non-empty .sdfz replay file',
+              400,
+            );
+          }
+          demoBuffer = file.buffer;
+        } else if (req.body?.localReplayFile !== undefined) {
+          demoBuffer = await readLocalReplayReadOnly(
+            localDemosDir,
+            req.body.localReplayFile,
+            maxUploadBytes,
+          );
+        } else {
+          const replayUrl = req.body?.replayUrl;
+          if (typeof replayUrl !== 'string' || replayUrl.trim().length === 0) {
+            throw new RoomError(
+              'MISSING_REPLAY_URL',
+              'Request must include a replayUrl, localReplayFile, or multipart .sdfz file',
+              400,
+            );
+          }
+          const fetched = await fetchGuardedReplay(replayUrl.trim(), {
+            ...options.urlGuardOptions,
+            maxBytes: maxUploadBytes,
+          });
+          demoBuffer = fetched.buffer;
+        }
+
+        const parsedReplay = await parseSdfzBuffer(
+          demoBuffer,
+          maxDecompressedBytes,
+        );
+
+        const state = roomManager.replaceReplay(roomId, {
+          parsedReplay,
+          demoBuffer,
+          targetFrame,
+        });
+
+        previewCache.delete(roomId);
+        broadcastToRoom(roomId, { type: 'room_state', state });
+        res.status(200).json({ state });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
   app.get(
     '/api/rooms/:id',
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {

@@ -73,9 +73,9 @@ export class ReplayPreview {
   private readonly root: HTMLElement;
   private readonly props: ReplayPreviewProps;
 
-  private mountedRoomId: string | null = null;
+  private mountedReplayKey: string | null = null;
   private previewData: ReplayPreviewData | null = null;
-  private loadingRoomId: string | null = null;
+  private loadingReplayKey: string | null = null;
   private loadError = '';
 
   private roomState: RoomState | null = null;
@@ -113,7 +113,8 @@ export class ReplayPreview {
   }
 
   render(state: RoomState, token: string, isHost: boolean): void {
-    const roomChanged = this.mountedRoomId !== state.roomId;
+    const replayKey = `${state.roomId}:${state.replay.gameId}:${state.replay.unixTime}:${state.replay.totalFrames}`;
+    const replayChanged = this.mountedReplayKey !== replayKey;
     this.roomState = state;
     this.isHost = isHost;
     this.locked = !isHost || isMatchStatusActive(state.matchStatus);
@@ -124,8 +125,8 @@ export class ReplayPreview {
       this.playerAllyMap.set(p.playerNum, p.allyTeamId);
     }
 
-    if (roomChanged) {
-      this.mountedRoomId = state.roomId;
+    if (replayChanged) {
+      this.mountedReplayKey = replayKey;
       this.previewData = null;
       this.loadError = '';
       this.minimapImage = null;
@@ -133,7 +134,7 @@ export class ReplayPreview {
       this.displayFrame = state.targetFrame;
       this.activeFilter = 'all';
       this.buildShell();
-      void this.loadPreview(state.roomId, token);
+      void this.loadPreview(state.roomId, replayKey, token);
     } else if (!this.isDraggingChart) {
       this.displayFrame = state.targetFrame;
     }
@@ -164,36 +165,42 @@ export class ReplayPreview {
     }
   }
 
-  private async loadPreview(roomId: string, token: string): Promise<void> {
-    this.loadingRoomId = roomId;
+  private async loadPreview(
+    roomId: string,
+    replayKey: string,
+    token: string,
+  ): Promise<void> {
+    this.loadingReplayKey = replayKey;
     this.setStatus('Loading preview…', false);
 
     try {
       const data = await fetchReplayPreview(roomId, token);
-      if (this.mountedRoomId !== roomId) {
+      if (this.mountedReplayKey !== replayKey) {
         return;
       }
       this.previewData = data;
       this.loadError = '';
-      this.loadingRoomId = null;
+      this.loadingReplayKey = null;
       this.setStatus('', false);
 
       if (data.hasMinimapImage) {
         const img = new Image();
         img.decoding = 'async';
         img.onload = () => {
-          if (this.mountedRoomId !== roomId) return;
+          if (this.mountedReplayKey !== replayKey) return;
           this.minimapImage = img;
           this.minimapImageReady = true;
           this.drawMinimap();
         };
         img.onerror = () => {
-          if (this.mountedRoomId !== roomId) return;
+          if (this.mountedReplayKey !== replayKey) return;
           this.minimapImage = null;
           this.minimapImageReady = false;
           this.drawMinimap();
         };
-        img.src = buildMinimapImageUrl(roomId, token);
+        const baseUrl = buildMinimapImageUrl(roomId, token);
+        const sep = baseUrl.includes('?') ? '&' : '?';
+        img.src = `${baseUrl}${sep}v=${encodeURIComponent(replayKey)}`;
       }
 
       this.rebuildEventList();
@@ -201,10 +208,10 @@ export class ReplayPreview {
       this.drawAll();
       this.updateEventRowHighlights(false);
     } catch (err) {
-      if (this.mountedRoomId !== roomId) {
+      if (this.mountedReplayKey !== replayKey) {
         return;
       }
-      this.loadingRoomId = null;
+      this.loadingReplayKey = null;
       this.loadError =
         err instanceof Error ? err.message : 'Failed to load replay preview';
       this.setStatus(this.loadError, true);
