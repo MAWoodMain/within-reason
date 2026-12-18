@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 
 ## Current State
 
-- **Active Phase:** All 3 phases COMPLETE on branch `feat/phase3-cross-platform-launcher` — ready to merge into `master` and play with friends!
-- **Last Completed Milestone:** Phase 3 — Zero-dependency Go cross-platform launcher (`bar-resume-launcher` for Linux + Windows amd64), user-level `bar-resume://` protocol registration, isolated `SPRING_DATADIR` + `--write-dir` + `--config` launch, and full-stack Phase 1 + 2 + 3 E2E verification (`tests/phase3/test_launcher_e2e.py`, PASS with zero desyncs and zero modifications to BAR directories).
+- **Active Phase:** All 3 phases COMPLETE, merged to `master`, and post-v1 hardened — ready to play with friends!
+- **Last Completed Milestone:** Post-v1 hardening pass (`2026-12-18 08:42 UTC`): mid-game crash + reconnect verified live (`0005-*.patch`), Web UI/server validation polish, persistent `~/.bar-resume/launcher.log` diagnostics, live `bar-rts.com` missing-map (`Aurelia v4.1`) E2E, and 9-`BARb` 3-worker stress E2E all passing with zero desyncs and zero modifications to BAR directories.
 - **Git Repo:** Local-only git repo at `~/code/bar-resume` (**no remote configured** — do not add one unless asked).
 - **Quickstart Guide:** See `README.md` for step-by-step host + Windows/Linux friend setup instructions.
 
