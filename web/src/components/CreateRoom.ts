@@ -81,13 +81,6 @@ export class CreateRoomView {
         text: this.entryMode === 'host' ? 'Create Resume Room' : 'Join Resume Room',
         attrs: { id: 'entry-heading' },
       }),
-      el('p', {
-        className: 'panel-subtitle',
-        text:
-          this.entryMode === 'host'
-            ? 'Upload a .sdfz replay, paste a replay URL, or pick a local BAR replay, then invite your squad.'
-            : 'Enter the room ID, passcode, and your in-game player name to claim a slot.',
-      }),
     );
 
     const modeTabs = el('div', {
@@ -263,10 +256,10 @@ export class CreateRoomView {
         className: 'file-name',
         text: this.selectedFile
           ? `${this.selectedFile.name} (${(this.selectedFile.size / (1024 * 1024)).toFixed(2)} MB)`
-          : 'Choose a .sdfz replay file or drag and drop it here',
+          : 'Drop .sdfz file or click to browse',
       });
       label.append(
-        el('strong', { text: this.selectedFile ? 'Selected replay:' : 'Select .sdfz replay' }),
+        el('strong', { text: this.selectedFile ? 'Selected:' : 'Select .sdfz replay' }),
         fileNameEl,
       );
       fileInput = el('input', {
@@ -309,13 +302,8 @@ export class CreateRoomView {
       urlGroup.append(
         el('label', {
           className: 'field-label',
-          text: 'Replay URL (https://)',
+          text: 'Replay URL',
           attrs: { for: 'replay-url-input' },
-        }),
-        el('span', {
-          className: 'field-hint',
-          text: 'Paste a https://bar-rts.com/replays/<id> page link directly, or a direct HTTPS link to a .sdfz file.',
-          attrs: { id: 'replay-url-hint' },
         }),
       );
       urlInput = el('input', {
@@ -325,7 +313,6 @@ export class CreateRoomView {
           name: 'replayUrl',
           type: 'url',
           placeholder: 'https://bar-rts.com/replays/...',
-          'aria-describedby': 'replay-url-hint',
           autocorrect: 'off',
           autocapitalize: 'none',
           spellcheck: 'false',
@@ -370,7 +357,7 @@ export class CreateRoomView {
       filterField.append(
         el('label', {
           className: 'field-label',
-          text: 'Filter replays (map, date, filename)',
+          text: 'Filter',
           attrs: { for: 'local-replay-filter' },
         }),
       );
@@ -380,7 +367,7 @@ export class CreateRoomView {
           id: 'local-replay-filter',
           name: 'localReplayFilter',
           type: 'search',
-          placeholder: 'e.g. Kings Assault, 2026-12-17, Supreme…',
+          placeholder: 'Map, date, filename…',
           autocorrect: 'off',
           autocapitalize: 'none',
           spellcheck: 'false',
@@ -393,7 +380,7 @@ export class CreateRoomView {
         className: 'local-replay-selected-bar',
         text: this.selectedLocalReplay
           ? `Selected: ${this.selectedLocalReplay}`
-          : 'Click a replay below to select it.',
+          : 'No replay selected',
       });
 
       const listWrap = el('div', { className: 'local-replay-list-wrap' });
@@ -406,7 +393,7 @@ export class CreateRoomView {
       const syncSelectedUi = () => {
         selectedBar.textContent = this.selectedLocalReplay
           ? `Selected: ${this.selectedLocalReplay}`
-          : 'Click a replay below to select it.';
+          : 'No replay selected';
         for (const btn of listEl.querySelectorAll<HTMLButtonElement>(
           'button[data-replay-file]',
         )) {
@@ -419,11 +406,11 @@ export class CreateRoomView {
       const renderReplayList = () => {
         clearChildren(listEl);
         if (!this.localReplaysLoaded) {
-          countStatus.textContent = 'Uses your Host Secret below.';
+          countStatus.textContent = 'Host secret required';
           listEl.append(
             el('li', {
               className: 'local-replay-empty',
-              text: 'Enter your Host Secret below and click "Load Local Replays" to browse your BAR demos folder.',
+              text: 'Enter Host Secret below, then click Load Local Replays.',
             }),
           );
           return;
@@ -436,13 +423,13 @@ export class CreateRoomView {
         countStatus.textContent =
           filtered.length === this.localReplays.length
             ? `${this.localReplays.length} replay${this.localReplays.length === 1 ? '' : 's'}`
-            : `Showing ${filtered.length} of ${this.localReplays.length} replays`;
+            : `${filtered.length} / ${this.localReplays.length}`;
 
         if (this.localReplays.length === 0) {
           listEl.append(
             el('li', {
               className: 'local-replay-empty',
-              text: 'No .sdfz replays found in the host BAR demos directory.',
+              text: 'No .sdfz replays found.',
             }),
           );
           return;
@@ -452,7 +439,7 @@ export class CreateRoomView {
           listEl.append(
             el('li', {
               className: 'local-replay-empty',
-              text: 'No local replays match your filter.',
+              text: 'No matching replays.',
             }),
           );
           return;
@@ -517,11 +504,6 @@ export class CreateRoomView {
         text: 'Host Secret',
         attrs: { for: 'host-secret-input' },
       }),
-      el('span', {
-        className: 'field-hint',
-        text: 'Printed in the server startup log (or set via BAR_RESUME_HOST_SECRET).',
-        attrs: { id: 'host-secret-hint' },
-      }),
     );
     const secretInput = el('input', {
       className: 'input',
@@ -529,8 +511,8 @@ export class CreateRoomView {
         id: 'host-secret-input',
         name: 'hostSecret',
         type: 'password',
+        placeholder: 'Host secret',
         autocomplete: 'current-password',
-        'aria-describedby': 'host-secret-hint',
         required: '',
       },
     });
@@ -590,11 +572,6 @@ export class CreateRoomView {
         text: 'Room Passcode',
         attrs: { for: 'host-passcode-input' },
       }),
-      el('span', {
-        className: 'field-hint',
-        text: 'Shared with players joining your room.',
-        attrs: { id: 'host-passcode-hint' },
-      }),
     );
     const passcodeInput = el('input', {
       className: 'input',
@@ -602,11 +579,11 @@ export class CreateRoomView {
         id: 'host-passcode-input',
         name: 'passcode',
         type: 'text',
+        placeholder: 'Passcode',
         autocomplete: 'off',
         autocorrect: 'off',
         autocapitalize: 'none',
         spellcheck: 'false',
-        'aria-describedby': 'host-passcode-hint',
         required: '',
       },
     });
@@ -620,13 +597,8 @@ export class CreateRoomView {
     nameGroup.append(
       el('label', {
         className: 'field-label',
-        text: 'Your In-Game Name',
+        text: 'Player Name',
         attrs: { for: 'host-name-input' },
-      }),
-      el('span', {
-        className: 'field-hint',
-        text: 'Used when you claim a slot (optional, defaults to Host).',
-        attrs: { id: 'host-name-hint' },
       }),
     );
     const hostNameInput = el('input', {
@@ -638,7 +610,6 @@ export class CreateRoomView {
         maxlength: '32',
         placeholder: 'Host',
         autocomplete: 'nickname',
-        'aria-describedby': 'host-name-hint',
       },
     });
     hostNameInput.value = this.hostName;
@@ -653,13 +624,8 @@ export class CreateRoomView {
     startTimeGroup.append(
       el('label', {
         className: 'field-label',
-        text: 'Initial Resume Minute (optional)',
+        text: 'Start Minute (optional)',
         attrs: { for: 'initial-minute-input' },
-      }),
-      el('span', {
-        className: 'field-hint',
-        text: 'Leave blank to start at the midpoint of the replay; you can adjust anytime in the lobby.',
-        attrs: { id: 'initial-minute-hint' },
       }),
     );
     const initialMinInput = el('input', {
@@ -671,7 +637,6 @@ export class CreateRoomView {
         min: '0',
         step: '1',
         placeholder: 'Auto (50%)',
-        'aria-describedby': 'initial-minute-hint',
       },
     });
     initialMinInput.value = this.initialMinute;
@@ -682,7 +647,7 @@ export class CreateRoomView {
 
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
-      text: this.busy ? 'Analyzing Replay…' : 'Create Room & Analyze Replay',
+      text: this.busy ? 'Analyzing…' : 'Create Room',
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
@@ -746,7 +711,7 @@ export class CreateRoomView {
       this.busy = true;
       this.errorMessage = '';
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Analyzing Replay…';
+      submitBtn.textContent = 'Analyzing…';
 
       try {
         const created =
@@ -845,6 +810,7 @@ export class CreateRoomView {
         id: 'join-passcode',
         name: 'passcode',
         type: 'password',
+        placeholder: 'Passcode',
         autocomplete: 'off',
         required: '',
       },
@@ -859,13 +825,8 @@ export class CreateRoomView {
     nameGroup.append(
       el('label', {
         className: 'field-label',
-        text: 'Your In-Game Name',
+        text: 'Player Name',
         attrs: { for: 'join-display-name' },
-      }),
-      el('span', {
-        className: 'field-hint',
-        text: 'Shown in the lobby and used in-game (max 32 chars).',
-        attrs: { id: 'join-name-hint' },
       }),
     );
     const nameInput = el('input', {
@@ -877,7 +838,6 @@ export class CreateRoomView {
         maxlength: '32',
         placeholder: 'Commander',
         autocomplete: 'nickname',
-        'aria-describedby': 'join-name-hint',
         required: '',
       },
     });

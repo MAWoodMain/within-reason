@@ -98,19 +98,11 @@ export class RosterBoard {
     }
 
     const header = el('div', { className: 'roster-header' },
-      el('div', {},
-        el('h2', {
-          className: 'panel-title',
-          text: 'Player & AI Slot Mapping',
-          attrs: { id: 'roster-heading' },
-        }),
-        el('p', {
-          className: 'panel-subtitle',
-          text: isHost
-            ? `Claim a slot to play, or assign unclaimed seats to BARb AI (sharded ≤ ${state.maxAIsPerWorker}/worker per AllyTeam) or leave as /take.`
-            : 'Claim an open player or spectator slot to take over that seat when the match launches.',
-        }),
-      ),
+      el('h2', {
+        className: 'panel-title',
+        text: 'Squad & Slot Mapping',
+        attrs: { id: 'roster-heading' },
+      }),
       bulkToolbar,
     );
 
@@ -123,13 +115,14 @@ export class RosterBoard {
       grid.append(
         el('p', {
           className: 'empty-note',
-          text: 'No combat team slots found in this replay.',
+          text: 'No combat team slots.',
         }),
       );
     } else {
       for (const [allyTeamId, slots] of allyEntries) {
+        const factionClass = allyTeamId === 0 ? 'faction-armada' : allyTeamId === 1 ? 'faction-cortex' : 'faction-other';
         const col = el('div', {
-          className: 'ally-column',
+          className: `ally-column ${factionClass}`,
           attrs: { 'aria-labelledby': `ally-heading-${allyTeamId}` },
         });
 
@@ -145,7 +138,7 @@ export class RosterBoard {
             }),
             el('span', {
               className: 'ally-summary',
-              text: `${claimedCount} Human · ${aiCount} AI · ${slots.length} Total`,
+              text: `${claimedCount} Human · ${aiCount} AI · ${slots.length}`,
             }),
           ),
         );
@@ -176,7 +169,7 @@ export class RosterBoard {
       const specSection = el('div', { className: 'spectators-block' },
         el('h3', {
           className: 'spectators-title',
-          text: `Original Spectators (${grouped.spectators.length})`,
+          text: `Spectators (${grouped.spectators.length})`,
         }),
       );
       const specList = el('ul', { className: 'slot-list slot-list-spectators' });

@@ -99,10 +99,10 @@ export class TimelinePicker {
 
     if (this.lockNoteEl) {
       if (!isHost) {
-        this.lockNoteEl.textContent = 'Only the host can change the resume timestamp.';
+        this.lockNoteEl.textContent = 'Host controls timeline';
         this.lockNoteEl.hidden = false;
       } else if (isMatchStatusActive(matchStatus)) {
-        this.lockNoteEl.textContent = 'Stop the active match to adjust timestamp.';
+        this.lockNoteEl.textContent = 'Stop match to edit';
         this.lockNoteEl.hidden = false;
       } else {
         this.lockNoteEl.textContent = '';
@@ -230,7 +230,7 @@ export class TimelinePicker {
 
     const applyBtn = el('button', {
       className: 'btn btn-secondary btn-sm',
-      text: 'Set Time',
+      text: 'Set',
       attrs: { type: 'submit' },
     });
     this.applyBtnEl = applyBtn;

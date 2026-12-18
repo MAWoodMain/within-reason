@@ -56,6 +56,42 @@ function saveSession(session: AuthSession | null): void {
   }
 }
 
+function buildBarInsignia(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 28 28');
+  svg.setAttribute('width', '22');
+  svg.setAttribute('height', '22');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+
+  const hex = document.createElementNS(ns, 'polygon');
+  hex.setAttribute('points', '14,2 25,8.5 25,19.5 14,26 3,19.5 3,8.5');
+  hex.setAttribute('fill', 'none');
+  hex.setAttribute('stroke', 'currentColor');
+  hex.setAttribute('stroke-width', '2.1');
+  hex.setAttribute('stroke-linejoin', 'miter');
+
+  const chevronTop = document.createElementNS(ns, 'polyline');
+  chevronTop.setAttribute('points', '8.5,15.5 14,8.5 19.5,15.5');
+  chevronTop.setAttribute('fill', 'none');
+  chevronTop.setAttribute('stroke', 'currentColor');
+  chevronTop.setAttribute('stroke-width', '2.4');
+  chevronTop.setAttribute('stroke-linecap', 'square');
+  chevronTop.setAttribute('stroke-linejoin', 'miter');
+
+  const chevronBase = document.createElementNS(ns, 'polyline');
+  chevronBase.setAttribute('points', '10,20 14,15 18,20');
+  chevronBase.setAttribute('fill', 'none');
+  chevronBase.setAttribute('stroke', 'currentColor');
+  chevronBase.setAttribute('stroke-width', '2');
+  chevronBase.setAttribute('stroke-linecap', 'square');
+  chevronBase.setAttribute('stroke-linejoin', 'miter');
+
+  svg.append(hex, chevronTop, chevronBase);
+  return svg;
+}
+
 class LobbyApp {
   private readonly root: HTMLElement;
   private session: AuthSession | null = null;
@@ -109,15 +145,18 @@ class LobbyApp {
       text: 'Lobby Ready',
     });
 
+    const emblem = el('span', {
+      className: 'brand-emblem',
+      attrs: { 'aria-hidden': 'true' },
+    });
+    emblem.append(buildBarInsignia());
+
     const header = el('header', { className: 'top-bar' },
       el('div', { className: 'brand-block' },
-        el('span', { className: 'brand-emblem', text: 'BAR', attrs: { 'aria-hidden': 'true' } }),
-        el('div', {},
-          el('h1', { className: 'brand-title', text: 'BAR Resume' }),
-          el('p', {
-            className: 'brand-subtitle',
-            text: 'Beyond All Reason — Replay-to-Live Tactical Lobby',
-          }),
+        emblem,
+        el('h1', { className: 'brand-title' },
+          'BAR ',
+          el('span', { className: 'brand-title-accent', text: 'RESUME' }),
         ),
       ),
       el('div', { className: 'header-pills' },
@@ -137,18 +176,11 @@ class LobbyApp {
       attrs: { id: 'main-content', tabindex: '-1' },
     });
 
-    const footer = el('footer', { className: 'app-footer' },
-      el('span', {
-        text: 'Standalone direct-connect resume server · 30 fps simulation clock · Stock client compatible',
-      }),
-    );
-
     this.root.append(
       header,
       this.alertContainer,
       this.liveAnnouncer,
       this.mainEl,
-      footer,
     );
   }
 

@@ -30,16 +30,12 @@ export function buildLauncherDownloadBox(
 
   const summary = el('summary', {
     className: 'launcher-download-summary',
-    text: 'First time? Download Launcher (Windows / Linux)',
+    text: 'Get Launcher (Windows / Linux)',
   });
 
   const body = el('div', { className: 'launcher-download-body' });
 
   body.append(
-    el('p', {
-      className: 'hint-note',
-      text: 'Download the launcher binary for your OS, move it to a permanent folder, and run the one-time setup command so Launch BAR works from your browser:',
-    }),
     el(
       'div',
       { className: 'launcher-download-links' },
@@ -65,7 +61,7 @@ export function buildLauncherDownloadBox(
       { className: 'launcher-cmd-group' },
       el('span', {
         className: 'cli-label',
-        text: 'One-time setup — Windows PowerShell:',
+        text: 'Windows PowerShell:',
       }),
       el(
         'div',
@@ -83,7 +79,7 @@ export function buildLauncherDownloadBox(
       { className: 'launcher-cmd-group' },
       el('span', {
         className: 'cli-label',
-        text: 'One-time setup — Linux terminal:',
+        text: 'Linux terminal:',
       }),
       el(
         'div',

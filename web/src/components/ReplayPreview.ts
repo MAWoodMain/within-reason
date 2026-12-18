@@ -32,7 +32,7 @@ export interface ReplayPreviewProps {
   onCommitTimestamp: (targetFrame: number) => void;
 }
 
-const ALLY_COLORS = ['#38bdf8', '#fb7185', '#34d399', '#a78bfa', '#fbbf24'];
+const ALLY_COLORS = ['#38bdf8', '#f43f5e', '#34d399', '#a78bfa', '#f2a900'];
 const WINDOW_OPTIONS: ReadonlyArray<{ label: string; frames: number }> = [
   { label: '45s', frames: DEFAULT_COMMAND_WINDOW_FRAMES },
   { label: '90s', frames: 2700 },
@@ -166,7 +166,7 @@ export class ReplayPreview {
 
   private async loadPreview(roomId: string, token: string): Promise<void> {
     this.loadingRoomId = roomId;
-    this.setStatus('Loading tactical timeline & minimap preview…', false);
+    this.setStatus('Loading preview…', false);
 
     try {
       const data = await fetchReplayPreview(roomId, token);
@@ -225,22 +225,14 @@ export class ReplayPreview {
     const header = el(
       'div',
       { className: 'preview-header' },
-      el(
-        'div',
-        {},
-        el('h2', {
-          className: 'panel-title',
-          text: 'Tactical Replay Preview',
-          attrs: { id: 'preview-heading' },
-        }),
-        el('p', {
-          className: 'panel-subtitle',
-          text: 'Instant battle intensity chart, 2D order heatmap, and synced match feed.',
-        }),
-      ),
+      el('h2', {
+        className: 'panel-title',
+        text: 'Tactical Preview',
+        attrs: { id: 'preview-heading' },
+      }),
       (this.chartHintEl = el('span', {
         className: 'preview-hint-pill',
-        text: this.locked ? 'Synced to host playhead' : 'Click or drag chart to scrub',
+        text: this.locked ? 'Host playhead' : 'Drag chart to scrub',
       })),
     );
 
@@ -255,14 +247,14 @@ export class ReplayPreview {
     const chartHeader = el(
       'div',
       { className: 'preview-subhead' },
-      el('span', { className: 'preview-subhead-title', text: 'Battle Activity (Commands / 15s)' }),
+      el('span', { className: 'preview-subhead-title', text: 'Battle Activity (Cmds / 15s)' }),
       el(
         'div',
         { className: 'preview-mini-legend' },
         this.makeLegendChip('#38bdf8', 'AllyTeam 0', 'dot'),
-        this.makeLegendChip('#fb7185', 'AllyTeam 1', 'dot'),
-        this.makeLegendChip('#f87171', 'Resign', 'diamond'),
-        this.makeLegendChip('#f59e0b', 'Ping', 'dot'),
+        this.makeLegendChip('#f43f5e', 'AllyTeam 1', 'dot'),
+        this.makeLegendChip('#f43f5e', 'Resign', 'diamond'),
+        this.makeLegendChip('#f2a900', 'Ping', 'dot'),
       ),
     );
 
@@ -319,10 +311,10 @@ export class ReplayPreview {
       'div',
       { className: 'preview-map-legend' },
       this.makeLegendChip('#38bdf8', 'AllyTeam 0', 'dot'),
-      this.makeLegendChip('#fb7185', 'AllyTeam 1', 'dot'),
+      this.makeLegendChip('#f43f5e', 'AllyTeam 1', 'dot'),
       this.makeLegendChip('#e2e8f0', 'Build', 'square'),
       this.makeLegendChip('#e2e8f0', 'Combat', 'ring'),
-      this.makeLegendChip('#f59e0b', 'Ping', 'dot'),
+      this.makeLegendChip('#f2a900', 'Ping', 'dot'),
     );
 
     mapCard.append(mapHeader, minimapCanvas, mapLegend);
@@ -489,11 +481,11 @@ export class ReplayPreview {
     }
     if (this.chartHintEl) {
       if (!this.isHost) {
-        this.chartHintEl.textContent = 'Synced to host playhead';
+        this.chartHintEl.textContent = 'Host playhead';
       } else if (this.locked) {
-        this.chartHintEl.textContent = 'Scrubbing locked while match is running';
+        this.chartHintEl.textContent = 'Locked while live';
       } else {
-        this.chartHintEl.textContent = 'Click or drag chart to scrub';
+        this.chartHintEl.textContent = 'Drag chart to scrub';
       }
     }
     for (const ref of this.eventRows) {
@@ -531,8 +523,8 @@ export class ReplayPreview {
           className: 'preview-empty-feed',
           text:
             this.activeFilter === 'all'
-              ? 'No resignations, disconnects, pings, or chat messages recorded.'
-              : 'No events match this filter.',
+              ? 'No events recorded.'
+              : 'No matching events.',
         }),
       );
       return;
@@ -706,12 +698,12 @@ export class ReplayPreview {
     const { ctx, width, height } = setup;
 
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = '#0c1220';
+    ctx.fillStyle = '#090d14';
     ctx.fillRect(0, 0, width, height);
 
     const data = this.previewData;
     if (!data) {
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = '#94a6c2';
       ctx.font = '12px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -730,7 +722,7 @@ export class ReplayPreview {
     const buckets = data.activityBuckets;
 
     // Subtle horizontal gridlines
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+    ctx.strokeStyle = 'rgba(148, 175, 214, 0.1)';
     ctx.lineWidth = 1;
     for (const frac of [0.25, 0.5, 0.75, 1]) {
       const y = padTop + chartH * frac;
@@ -767,7 +759,7 @@ export class ReplayPreview {
         if (count <= 0) continue;
         const segH = Math.max(1, (count / maxBucket) * (chartH - 4));
         stackY -= segH;
-        ctx.fillStyle = hexToRgba(allyColor(allyId), 0.84);
+        ctx.fillStyle = hexToRgba(allyColor(allyId), 0.86);
         ctx.fillRect(x, stackY, barW, segH);
       }
     }
@@ -777,7 +769,7 @@ export class ReplayPreview {
       if (ev.type === 'chat') continue;
       const mx = Math.min(width - 4, Math.max(4, (ev.frame / totalFrames) * width));
       if (ev.type === 'resign') {
-        ctx.fillStyle = '#f87171';
+        ctx.fillStyle = '#f43f5e';
         ctx.beginPath();
         ctx.moveTo(mx, 4);
         ctx.lineTo(mx + 4.5, 9);
@@ -786,7 +778,7 @@ export class ReplayPreview {
         ctx.closePath();
         ctx.fill();
       } else if (ev.type === 'ping') {
-        ctx.fillStyle = '#f59e0b';
+        ctx.fillStyle = '#f2a900';
         ctx.beginPath();
         ctx.arc(mx, 10, 3.2, 0, Math.PI * 2);
         ctx.fill();
@@ -797,8 +789,8 @@ export class ReplayPreview {
     }
 
     // Bottom time axis labels
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = '#94a6c2';
+    ctx.font = '10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textBaseline = 'bottom';
     for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
       const f = Math.round(totalFrames * frac);
@@ -811,7 +803,7 @@ export class ReplayPreview {
     // Hover hairline
     if (this.hoverChartFrame !== null && !this.isDraggingChart) {
       const hx = (this.hoverChartFrame / totalFrames) * width;
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+      ctx.strokeStyle = 'rgba(238, 242, 249, 0.35)';
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
@@ -821,12 +813,15 @@ export class ReplayPreview {
       ctx.setLineDash([]);
 
       const hoverText = formatFramesAsTime(this.hoverChartFrame);
-      ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.font = '10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
       const tw = ctx.measureText(hoverText).width + 10;
       const tx = Math.min(width - tw - 2, Math.max(2, hx - tw / 2));
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillStyle = 'rgba(9, 13, 20, 0.94)';
       ctx.fillRect(tx, padTop + 2, tw, 16);
-      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = '#52688a';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tx + 0.5, padTop + 2.5, tw - 1, 15);
+      ctx.fillStyle = '#eef2f9';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(hoverText, tx + tw / 2, padTop + 10);
@@ -834,10 +829,10 @@ export class ReplayPreview {
 
     // Crisp gold playhead at displayFrame
     const px = Math.min(width - 1, Math.max(1, (this.displayFrame / totalFrames) * width));
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+    ctx.fillStyle = 'rgba(242, 169, 0, 0.16)';
     ctx.fillRect(px - 3, padTop, 6, chartH);
 
-    ctx.strokeStyle = '#fbbf24';
+    ctx.strokeStyle = '#f2a900';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(px, 2);
@@ -845,7 +840,7 @@ export class ReplayPreview {
     ctx.stroke();
 
     // Playhead handle diamond
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = '#f2a900';
     ctx.beginPath();
     ctx.moveTo(px, 1);
     ctx.lineTo(px + 5, 7);
@@ -862,12 +857,12 @@ export class ReplayPreview {
     const { ctx, width, height } = setup;
 
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = '#090e18';
+    ctx.fillStyle = '#090d14';
     ctx.fillRect(0, 0, width, height);
 
     const data = this.previewData;
     if (!data) {
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = '#94a6c2';
       ctx.font = '12px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -886,14 +881,14 @@ export class ReplayPreview {
     // Background image or tactical coordinate grid
     if (this.minimapImageReady && this.minimapImage) {
       ctx.drawImage(this.minimapImage, vp.offsetX, vp.offsetY, vp.drawW, vp.drawH);
-      ctx.fillStyle = 'rgba(7, 11, 20, 0.24)';
+      ctx.fillStyle = 'rgba(7, 10, 15, 0.24)';
       ctx.fillRect(vp.offsetX, vp.offsetY, vp.drawW, vp.drawH);
     } else {
-      ctx.fillStyle = '#0d1524';
+      ctx.fillStyle = '#0e131b';
       ctx.fillRect(vp.offsetX, vp.offsetY, vp.drawW, vp.drawH);
 
       // Subtle tactical grid (every 1024 elmos)
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+      ctx.strokeStyle = 'rgba(148, 175, 214, 0.12)';
       ctx.lineWidth = 1;
       const stepElmos = 1024;
       for (let gx = stepElmos; gx < mapW; gx += stepElmos) {
@@ -913,7 +908,7 @@ export class ReplayPreview {
     }
 
     // Map border
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.strokeStyle = 'rgba(82, 104, 138, 0.55)';
     ctx.lineWidth = 1;
     ctx.strokeRect(vp.offsetX + 0.5, vp.offsetY + 0.5, vp.drawW - 1, vp.drawH - 1);
 
@@ -1008,9 +1003,9 @@ export class ReplayPreview {
       const ly =
         pt.y + 9 + labelH < height - 2 ? pt.y + 9 : Math.max(3, pt.y - 9 - labelH);
 
-      ctx.fillStyle = 'rgba(9, 14, 24, 0.82)';
+      ctx.fillStyle = 'rgba(9, 13, 20, 0.88)';
       ctx.fillRect(lx, ly, labelW, labelH);
-      ctx.fillStyle = isResigned ? '#94a3b8' : '#f1f5f9';
+      ctx.fillStyle = isResigned ? '#94a3b8' : '#eef2f9';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, lx + labelW / 2, ly + labelH / 2 + 0.5);
@@ -1018,7 +1013,7 @@ export class ReplayPreview {
 
       if (isResigned) {
         // Crisp red X over resigned start position
-        ctx.strokeStyle = '#f87171';
+        ctx.strokeStyle = '#f43f5e';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(pt.x - 5, pt.y - 5);
@@ -1044,13 +1039,13 @@ export class ReplayPreview {
       const pt = normalizeWorldCoord(ev.x, ev.z, mapW, mapH, width, height);
 
       // Amber beacon rings
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
+      ctx.strokeStyle = 'rgba(242, 169, 0, 0.88)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 8, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.fillStyle = '#fbbf24';
+      ctx.fillStyle = '#f2a900';
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, 3.2, 0, Math.PI * 2);
       ctx.fill();
@@ -1065,9 +1060,9 @@ export class ReplayPreview {
       const px = Math.min(width - pillW - 4, Math.max(4, pt.x - pillW / 2));
       const py = Math.max(4, pt.y - pillH - 10);
 
-      ctx.fillStyle = 'rgba(11, 15, 23, 0.92)';
+      ctx.fillStyle = 'rgba(9, 13, 20, 0.94)';
       ctx.fillRect(px, py, pillW, pillH);
-      ctx.strokeStyle = '#f59e0b';
+      ctx.strokeStyle = '#f2a900';
       ctx.lineWidth = 1;
       ctx.strokeRect(px + 0.5, py + 0.5, pillW - 1, pillH - 1);
 

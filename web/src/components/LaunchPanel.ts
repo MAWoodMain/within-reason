@@ -96,12 +96,11 @@ export class LaunchPanel {
     let startDisabledReason = '';
     if (isHost && !activeMatch && !canStart) {
       if (!hasParticipants) {
-        startDisabledReason =
-          'Claim at least one slot or assign an AI slot to enable Start Match.';
+        startDisabledReason = 'Claim a slot or assign AI first';
       } else if (me && me.claimedPlayerNum !== null && !me.ready) {
-        startDisabledReason = 'Click Ready first to enable Start Match.';
+        startDisabledReason = 'Click Ready first';
       } else {
-        startDisabledReason = `Waiting for all claimed players to ready up (${readyClaimedCount}/${claimedMembers.length} ready).`;
+        startDisabledReason = `Waiting for ready (${readyClaimedCount}/${claimedMembers.length})`;
       }
     }
 
@@ -118,7 +117,7 @@ export class LaunchPanel {
       el('div', { className: 'status-title-row' },
         el('h2', {
           className: 'panel-title',
-          text: 'Match Control & Launch',
+          text: 'Match Control',
           attrs: { id: 'launch-heading' },
         }),
         el('span', {
@@ -279,7 +278,11 @@ export class LaunchPanel {
           el('div', { className: 'member-main' },
             el('span', {
               className: `conn-dot ${member.connected ? 'online' : 'offline'}`,
-              attrs: { 'aria-hidden': 'true' },
+              text: member.connected ? '●' : '○',
+              attrs: {
+                'aria-label': member.connected ? 'Connected' : 'Offline',
+                title: member.connected ? 'Connected' : 'Offline',
+              },
             }),
             el('span', { className: 'member-name', text: member.displayName }),
             member.isHost
@@ -287,6 +290,9 @@ export class LaunchPanel {
               : null,
             member.memberId === currentMemberId
               ? el('span', { className: 'role-tag is-you', text: 'YOU' })
+              : null,
+            !member.connected
+              ? el('span', { className: 'role-tag is-offline', text: 'OFFLINE' })
               : null,
           ),
           el('div', { className: 'member-sub' },
@@ -337,7 +343,7 @@ export class LaunchPanel {
       launchBlock.append(
         el('p', {
           className: 'hint-note',
-          text: 'Claim a player or spectator slot first to generate your personal BAR launch link and password.',
+          text: 'Claim a slot first.',
         }),
       );
     } else {
@@ -352,7 +358,7 @@ export class LaunchPanel {
         myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
 
       const launchLink = el('a', {
-        className: `btn btn-launch btn-lg${launchEnabled ? '' : ' is-disabled'}`,
+        className: `btn btn-launch launch-cta btn-lg${launchEnabled ? '' : ' is-disabled'}`,
         text: formatLaunchButtonLabel(state.matchStatus, playerName),
         attrs: {
           href: launchUri,
@@ -361,8 +367,7 @@ export class LaunchPanel {
             : {
                 'aria-disabled': 'true',
                 tabindex: '-1',
-                title:
-                  'Start the match first — Launch BAR activates once the server is listening',
+                title: 'Start the match first',
               }),
         },
       });
@@ -376,7 +381,7 @@ export class LaunchPanel {
         launchBlock.append(
           el('p', {
             className: 'hint-note launch-guard-note',
-            text: 'Start the match first — Launch BAR activates once the server is listening (WAITING_FOR_CLIENTS or later).',
+            text: 'Start the match first',
             attrs: { role: 'status' },
           }),
         );
@@ -384,7 +389,7 @@ export class LaunchPanel {
 
       const cliLabel = el('span', {
         className: 'cli-label',
-        text: 'CLI fallback (Linux / headless / manual):',
+        text: 'CLI fallback:',
       });
 
       const cliPre = el('pre', { className: 'cli-pre' },
@@ -401,7 +406,7 @@ export class LaunchPanel {
 
       const inspectBtn = el('button', {
         className: 'btn btn-ghost btn-xs',
-        text: this.inspectingLaunch ? 'Checking…' : 'Verify Launch Credentials',
+        text: this.inspectingLaunch ? 'Checking…' : 'Verify Launch',
         attrs: {
           type: 'button',
           ...(this.inspectingLaunch ? { disabled: '' } : {}),
@@ -496,7 +501,7 @@ export class LaunchPanel {
       logBody.append(
         el('p', {
           className: 'hint-note server-log-empty',
-          text: 'No server log events yet. Start the match to stream live engine status.',
+          text: 'No log events yet.',
         }),
       );
     } else {
@@ -530,7 +535,7 @@ export class LaunchPanel {
     // 8. Leave Room action
     const leaveBtn = el('button', {
       className: 'btn btn-ghost btn-sm leave-btn',
-      text: 'Leave / Switch Room',
+      text: 'Leave Room',
       attrs: { type: 'button' },
     });
     leaveBtn.addEventListener('click', () => {
