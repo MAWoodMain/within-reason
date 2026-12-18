@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -21,13 +22,18 @@ import (
 const version = "0.1.0"
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	interactive := len(os.Args) <= 1 && isInteractiveTerminal(os.Stdin)
+	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	if interactive {
+		fmt.Fprint(os.Stdout, "\nPress Enter to close...")
+		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+	}
+	os.Exit(code)
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		printUsage(stderr)
-		return 2
+		return runSelfInstall(stdout, stderr)
 	}
 
 	cmd := args[0]
@@ -41,6 +47,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch cmd {
 	case "join":
 		return runJoin(rest, stdout, stderr)
+	case "install", "setup":
+		return runSelfInstall(stdout, stderr)
 	case "install-uri":
 		return runInstallURI(rest, stdout, stderr)
 	case "set-bar-dir":
@@ -131,6 +139,134 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "Launched Beyond All Reason.")
 	}
 	return 0
+}
+
+func defaultSelfInstallPath(goos string) (string, error) {
+	if goos == "windows" {
+		if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
+			return filepath.Join(localAppData, "BAR-Resume", "bar-resume-launcher.exe"), nil
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("resolve home directory: %w", err)
+		}
+		return filepath.Join(home, ".bar-resume", "bar-resume-launcher.exe"), nil
+	}
+
+	home := strings.TrimSpace(os.Getenv("HOME"))
+	if home == "" {
+		var err error
+		home, err = os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("resolve home directory: %w", err)
+		}
+	}
+	return filepath.Join(home, ".local", "bin", "bar-resume-launcher"), nil
+}
+
+func sameFilePath(a, b string) bool {
+	ca, errA := filepath.Abs(a)
+	cb, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	if ra, err := filepath.EvalSymlinks(ca); err == nil {
+		ca = ra
+	}
+	if rb, err := filepath.EvalSymlinks(cb); err == nil {
+		cb = rb
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
+func installSelfBinary(srcExe, dstExe string) error {
+	if sameFilePath(srcExe, dstExe) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dstExe), 0o755); err != nil {
+		return fmt.Errorf("create install directory: %w", err)
+	}
+	in, err := os.Open(srcExe)
+	if err != nil {
+		return fmt.Errorf("open current executable: %w", err)
+	}
+	defer in.Close()
+
+	tmpPath := dstExe + ".tmp"
+	out, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return fmt.Errorf("create temp installer binary: %w", err)
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("copy launcher binary: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("close launcher binary: %w", err)
+	}
+	if err := os.Rename(tmpPath, dstExe); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("install launcher to %s: %w", dstExe, err)
+	}
+	return nil
+}
+
+func runSelfInstall(stdout, stderr io.Writer) int {
+	selfExe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(stderr, "error: could not locate launcher executable: %v\n", err)
+		return 1
+	}
+
+	targetExe, err := defaultSelfInstallPath(runtime.GOOS)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	installedExe := selfExe
+	if err := installSelfBinary(selfExe, targetExe); err != nil {
+		// Fall back to registering current executable in-place if copy fails
+		fmt.Fprintf(stderr, "warning: could not copy to %s (%v); registering current location instead\n", targetExe, err)
+	} else {
+		installedExe = targetExe
+	}
+
+	res, err := uri.Register(installedExe)
+	if err != nil {
+		fmt.Fprintf(stderr, "============================================================\n")
+		fmt.Fprintf(stderr, "  BAR Resume Launcher — Setup Failed\n")
+		fmt.Fprintf(stderr, "============================================================\n")
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	fmt.Fprintf(stdout, "============================================================\n")
+	fmt.Fprintf(stdout, "  BAR Resume Launcher — Setup Complete!\n")
+	fmt.Fprintf(stdout, "============================================================\n")
+	fmt.Fprintf(stdout, "  Installed to: %s\n", installedExe)
+	fmt.Fprintf(stdout, "  Registered:   %s (%s)\n", res.Detail, res.Location)
+	fmt.Fprintf(stdout, "\n")
+	fmt.Fprintf(stdout, "  You can now close this window and click\n")
+	fmt.Fprintf(stdout, "  \"Launch BAR & Join Match\" in your web browser.\n")
+	fmt.Fprintf(stdout, "============================================================\n")
+	return 0
+}
+
+func isInteractiveTerminal(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return (info.Mode() & os.ModeCharDevice) != 0
 }
 
 func runInstallURI(args []string, stdout, stderr io.Writer) int {
@@ -301,6 +437,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "bar-resume-launcher — launch stock Beyond All Reason into a resumed match")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "  bar-resume-launcher                      Self-install & register bar-resume:// links")
 	fmt.Fprintln(w, "  bar-resume-launcher join <bar-resume://join?...> [flags]")
 	fmt.Fprintln(w, "  bar-resume-launcher <bar-resume://join?...> [flags]")
 	fmt.Fprintln(w, "  bar-resume-launcher install-uri [--exe <path>]")

@@ -5,9 +5,8 @@ export const LAUNCHER_WINDOWS_DOWNLOAD_PATH =
 export const LAUNCHER_LINUX_DOWNLOAD_PATH =
   '/downloads/bar-resume-launcher-linux-amd64';
 
-const WINDOWS_INSTALL_CMD = '.\\bar-resume-launcher-windows-amd64.exe install-uri';
 const LINUX_INSTALL_CMD =
-  'chmod +x bar-resume-launcher-linux-amd64 && ./bar-resume-launcher-linux-amd64 install-uri';
+  'chmod +x bar-resume-launcher-linux-amd64 && ./bar-resume-launcher-linux-amd64';
 
 export interface LauncherDownloadBoxOptions {
   variant?: 'panel' | 'details';
@@ -43,10 +42,10 @@ function buildLauncherGuide(): HTMLDivElement {
         'ol',
         { className: 'launcher-guide-steps' },
         el('li', {
-          text: 'Download the binary for your OS below and keep it in a permanent folder (e.g. C:\\BAR-Resume\\ or ~/.local/bin/).',
+          text: 'Windows: Download the .exe below and double-click it once (if Windows SmartScreen appears, click More info → Run anyway). It copies itself to AppData and registers bar-resume:// links automatically—no terminal needed.',
         }),
         el('li', {
-          text: 'Run the install-uri command below once to register bar-resume:// links in your browser (on Windows SmartScreen, click More info → Run anyway).',
+          text: 'Linux: Download the Linux binary below and run the one-line terminal command once to install to ~/.local/bin and register bar-resume:// links.',
         }),
       ),
     ),
@@ -97,25 +96,7 @@ function buildLauncherDownloadBody(className: string): HTMLDivElement {
       { className: 'launcher-cmd-group' },
       el('span', {
         className: 'cli-label',
-        text: 'Windows PowerShell:',
-      }),
-      el(
-        'div',
-        { className: 'cli-row' },
-        el(
-          'pre',
-          { className: 'cli-pre' },
-          el('code', { text: WINDOWS_INSTALL_CMD }),
-        ),
-        makeCopyButton(WINDOWS_INSTALL_CMD, 'Copy Windows install-uri command'),
-      ),
-    ),
-    el(
-      'div',
-      { className: 'launcher-cmd-group' },
-      el('span', {
-        className: 'cli-label',
-        text: 'Linux terminal:',
+        text: 'Linux one-time setup:',
       }),
       el(
         'div',
@@ -125,7 +106,7 @@ function buildLauncherDownloadBody(className: string): HTMLDivElement {
           { className: 'cli-pre' },
           el('code', { text: LINUX_INSTALL_CMD }),
         ),
-        makeCopyButton(LINUX_INSTALL_CMD, 'Copy Linux install-uri command'),
+        makeCopyButton(LINUX_INSTALL_CMD, 'Copy Linux setup command'),
       ),
     ),
   );

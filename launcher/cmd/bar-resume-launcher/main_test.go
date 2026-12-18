@@ -187,6 +187,50 @@ func TestInstallURI_LinuxIsolated(t *testing.T) {
 	}
 }
 
+func TestZeroArgSelfInstall_LinuxIsolated(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux-only test")
+	}
+
+	tmp := t.TempDir()
+	homeDir := filepath.Join(tmp, "home")
+	xdgDir := filepath.Join(tmp, "xdg")
+	binDir := filepath.Join(tmp, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("mkdir binDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "xdg-mime"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatalf("write fake xdg-mime: %v", err)
+	}
+
+	t.Setenv("HOME", homeDir)
+	t.Setenv("XDG_DATA_HOME", xdgDir)
+	t.Setenv("PATH", binDir)
+
+	var stdout, stderr bytes.Buffer
+	code := run(nil, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("zero-arg self-install failed (code=%d): stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Setup Complete!") {
+		t.Errorf("expected Setup Complete banner, got:\n%s", stdout.String())
+	}
+
+	installedBin := filepath.Join(homeDir, ".local", "bin", "bar-resume-launcher")
+	if _, err := os.Stat(installedBin); err != nil {
+		t.Fatalf("expected installed launcher binary at %s: %v", installedBin, err)
+	}
+
+	desktopFile := filepath.Join(xdgDir, "applications", "bar-resume-launcher.desktop")
+	raw, err := os.ReadFile(desktopFile)
+	if err != nil {
+		t.Fatalf("expected desktop entry at %s: %v", desktopFile, err)
+	}
+	if !strings.Contains(string(raw), installedBin) {
+		t.Errorf("expected desktop entry to reference %s, got:\n%s", installedBin, string(raw))
+	}
+}
+
 func TestReorderFlagsFirst_PreservesDoubleDash(t *testing.T) {
 	valueFlags := map[string]bool{
 		"bar-dir": true,
