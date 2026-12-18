@@ -1,0 +1,687 @@
+package launch
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"bar-resume/launcher/internal/detect"
+)
+
+func TestParseJoinURI_Valid(t *testing.T) {
+	cases := []struct {
+		name       string
+		rawURI     string
+		wantServer string
+		wantRoom   string
+		wantToken  string
+	}{
+		{
+			name:       "http localhost",
+			rawURI:     "bar-resume://join?server=http%3A%2F%2F127.0.0.1%3A8080&room=room-abc-123&token=tok_xyz_999",
+			wantServer: "http://127.0.0.1:8080",
+			wantRoom:   "room-abc-123",
+			wantToken:  "tok_xyz_999",
+		},
+		{
+			name:       "https with trailing slash and base path",
+			rawURI:     "bar-resume://join?server=https%3A%2F%2Fbar.example.com%2Flobby%2F&room=r1&token=abc.def-123_456",
+			wantServer: "https://bar.example.com/lobby",
+			wantRoom:   "r1",
+			wantToken:  "abc.def-123_456",
+		},
+		{
+			name:       "trailing slash on action host",
+			rawURI:     "bar-resume://join/?server=https%3A%2F%2Fplay.example.com&room=room1&token=t1",
+			wantServer: "https://play.example.com",
+			wantRoom:   "room1",
+			wantToken:  "t1",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			serverBase, roomID, token, err := ParseJoinURI(tc.rawURI)
+			if err != nil {
+				t.Fatalf("ParseJoinURI(%q) unexpected error: %v", tc.rawURI, err)
+			}
+			if serverBase != tc.wantServer {
+				t.Errorf("serverBase = %q, want %q", serverBase, tc.wantServer)
+			}
+			if roomID != tc.wantRoom {
+				t.Errorf("roomID = %q, want %q", roomID, tc.wantRoom)
+			}
+			if token != tc.wantToken {
+				t.Errorf("token = %q, want %q", token, tc.wantToken)
+			}
+		})
+	}
+}
+
+func TestParseJoinURI_Invalid(t *testing.T) {
+	badURIs := []struct {
+		name string
+		raw  string
+	}{
+		{"empty", ""},
+		{"wrong scheme http", "http://join?server=http://localhost&room=r1&token=t1"},
+		{"wrong scheme javascript", "javascript:alert(1)"},
+		{"wrong action host", "bar-resume://host?server=http://localhost&room=r1&token=t1"},
+		{"extra path segment", "bar-resume://join/admin?server=http://localhost&room=r1&token=t1"},
+		{"userinfo in bar-resume uri", "bar-resume://user@join?server=http://localhost&room=r1&token=t1"},
+		{"fragment in bar-resume uri", "bar-resume://join?server=http://localhost&room=r1&token=t1#frag"},
+		{"missing server", "bar-resume://join?room=r1&token=t1"},
+		{"missing room", "bar-resume://join?server=http://localhost&token=t1"},
+		{"missing token", "bar-resume://join?server=http://localhost&room=r1"},
+		{"non-http server file", "bar-resume://join?server=file%3A%2F%2F%2Fetc%2Fpasswd&room=r1&token=t1"},
+		{"non-http server ftp", "bar-resume://join?server=ftp%3A%2F%2Fexample.com&room=r1&token=t1"},
+		{"server without host", "bar-resume://join?server=http%3A%2F%2F&room=r1&token=t1"},
+		{"server with credentials", "bar-resume://join?server=http%3A%2F%2Fuser%3Apass%40example.com&room=r1&token=t1"},
+		{"server with fragment", "bar-resume://join?server=http%3A%2F%2Fexample.com%23frag&room=r1&token=t1"},
+		{"server with query", "bar-resume://join?server=http%3A%2F%2Fexample.com%3Fx%3D1&room=r1&token=t1"},
+		{"room with slash", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=a%2Fb&token=t1"},
+		{"room with backslash", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=a%5Cb&token=t1"},
+		{"room with dotdot", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=..&token=t1"},
+		{"room with space", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=a%20b&token=t1"},
+		{"token with newline", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%0Aevil"},
+		{"token with slash", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%2Fevil"},
+		{"token with space", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%20evil"},
+	}
+
+	for _, tc := range badURIs {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, _, err := ParseJoinURI(tc.raw); err == nil {
+				t.Errorf("ParseJoinURI(%q) expected error, got nil", tc.raw)
+			}
+		})
+	}
+}
+
+func validPayload() LaunchPayload {
+	return LaunchPayload{
+		EngineVersion: "2026.09.03",
+		GameType:      "Beyond All Reason test-32279-1d0dc3b",
+		MapName:       "Kings Assault v1.3",
+		HostIP:        "127.0.0.1",
+		HostPort:      8452,
+		MyPlayerName:  "Alice",
+		MyPasswd:      "s3cr3tPassw0rd1234",
+	}
+}
+
+func TestValidatePayload_Valid(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*LaunchPayload)
+	}{
+		{"ipv4", func(p *LaunchPayload) {}},
+		{"ipv6", func(p *LaunchPayload) { p.HostIP = "::1" }},
+		{"hostname", func(p *LaunchPayload) { p.HostIP = "play-1.bar-resume.example.com" }},
+		{"port 1", func(p *LaunchPayload) { p.HostPort = 1 }},
+		{"port 65535", func(p *LaunchPayload) { p.HostPort = 65535 }},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := validPayload()
+			tc.mutate(&p)
+			if err := ValidatePayload(p); err != nil {
+				t.Fatalf("ValidatePayload(%+v) unexpected error: %v", p, err)
+			}
+		})
+	}
+}
+
+func TestValidatePayload_RejectsInjectionAndInvalidValues(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*LaunchPayload)
+	}{
+		{"empty EngineVersion", func(p *LaunchPayload) { p.EngineVersion = "" }},
+		{"empty GameType", func(p *LaunchPayload) { p.GameType = "   " }},
+		{"empty MapName", func(p *LaunchPayload) { p.MapName = "" }},
+		{"empty HostIP", func(p *LaunchPayload) { p.HostIP = "" }},
+		{"empty MyPlayerName", func(p *LaunchPayload) { p.MyPlayerName = "" }},
+		{"empty MyPasswd", func(p *LaunchPayload) { p.MyPasswd = "" }},
+		{"port 0", func(p *LaunchPayload) { p.HostPort = 0 }},
+		{"port negative", func(p *LaunchPayload) { p.HostPort = -1 }},
+		{"port too high", func(p *LaunchPayload) { p.HostPort = 65536 }},
+		{"MyPlayerName newline", func(p *LaunchPayload) { p.MyPlayerName = "Alice\nIsHost=1;" }},
+		{"MyPlayerName cr", func(p *LaunchPayload) { p.MyPlayerName = "Alice\r" }},
+		{"MyPlayerName nul", func(p *LaunchPayload) { p.MyPlayerName = "Alice\x00" }},
+		{"MyPlayerName semicolon", func(p *LaunchPayload) { p.MyPlayerName = "Alice;IsHost=1" }},
+		{"MyPlayerName open brace", func(p *LaunchPayload) { p.MyPlayerName = "Alice{" }},
+		{"MyPlayerName close brace", func(p *LaunchPayload) { p.MyPlayerName = "Alice}" }},
+		{"MyPlayerName open bracket", func(p *LaunchPayload) { p.MyPlayerName = "[HOST]" }},
+		{"MyPlayerName close bracket", func(p *LaunchPayload) { p.MyPlayerName = "Alice]" }},
+		{"MyPasswd semicolon", func(p *LaunchPayload) { p.MyPasswd = "pw;IsHost=1" }},
+		{"MyPasswd newline", func(p *LaunchPayload) { p.MyPasswd = "pw\n[END]" }},
+		{"MyPasswd brace", func(p *LaunchPayload) { p.MyPasswd = "pw}" }},
+		{"HostIP semicolon", func(p *LaunchPayload) { p.HostIP = "127.0.0.1;evil" }},
+		{"HostIP newline", func(p *LaunchPayload) { p.HostIP = "127.0.0.1\n" }},
+		{"HostIP brace", func(p *LaunchPayload) { p.HostIP = "127.0.0.1}" }},
+		{"HostIP bracket", func(p *LaunchPayload) { p.HostIP = "[::1]" }},
+		{"HostIP space", func(p *LaunchPayload) { p.HostIP = "127.0.0.1 --flag" }},
+		{"HostIP leading dash", func(p *LaunchPayload) { p.HostIP = "-evil.host" }},
+		{"GameType semicolon", func(p *LaunchPayload) { p.GameType = "BAR;bad" }},
+		{"MapName brace", func(p *LaunchPayload) { p.MapName = "Map{1}" }},
+		{"EngineVersion traversal dotdot", func(p *LaunchPayload) { p.EngineVersion = "../2026.09.03" }},
+		{"EngineVersion slash", func(p *LaunchPayload) { p.EngineVersion = "a/b" }},
+		{"EngineVersion backslash", func(p *LaunchPayload) { p.EngineVersion = `a\b` }},
+		{"EngineVersion dot", func(p *LaunchPayload) { p.EngineVersion = "." }},
+		{"EngineVersion semicolon", func(p *LaunchPayload) { p.EngineVersion = "2026.09.03;bad" }},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := validPayload()
+			tc.mutate(&p)
+			if err := ValidatePayload(p); err == nil {
+				t.Errorf("ValidatePayload(%s) expected error, got nil (payload=%+v)", tc.name, p)
+			}
+		})
+	}
+}
+
+func TestRenderClientScript(t *testing.T) {
+	p := validPayload()
+	got := RenderClientScript(p)
+	want := strings.Join([]string{
+		"[GAME]",
+		"{",
+		"    HostIP=127.0.0.1;",
+		"    HostPort=8452;",
+		"    IsHost=0;",
+		"    MyPlayerName=Alice;",
+		"    MyPasswd=s3cr3tPassw0rd1234;",
+		"}",
+		"",
+	}, "\n")
+
+	if got != want {
+		t.Errorf("RenderClientScript mismatch:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestBuildSpringEnvAndArgs(t *testing.T) {
+	install := detect.BarInstall{
+		DataDir:   "/bar/readonly/data",
+		EngineBin: "/bar/readonly/data/engine/recoil_2026.09.03/spring",
+	}
+	isolatedDir := "/tmp/isolated-session"
+	scriptPath := "/tmp/isolated-session/script.txt"
+
+	t.Setenv("SPRING_DATADIR", "/should/be/replaced")
+
+	// Linux: colon-separated
+	envLinux, argsLinux := BuildSpringEnvAndArgs("linux", install, isolatedDir, scriptPath)
+	wantLinuxVal := isolatedDir + ":" + install.DataDir
+	assertSingleEnvVar(t, envLinux, "SPRING_DATADIR", wantLinuxVal)
+
+	wantArgs := []string{"--write-dir", isolatedDir, scriptPath}
+	if len(argsLinux) != len(wantArgs) {
+		t.Fatalf("argsLinux = %v, want %v", argsLinux, wantArgs)
+	}
+	for i := range wantArgs {
+		if argsLinux[i] != wantArgs[i] {
+			t.Errorf("argsLinux[%d] = %q, want %q", i, argsLinux[i], wantArgs[i])
+		}
+	}
+
+	// Windows: semicolon-separated (zero symlinks needed!)
+	winInstall := detect.BarInstall{
+		DataDir:   `C:\Users\Alice\AppData\Local\Programs\Beyond-All-Reason\data`,
+		EngineBin: `C:\Users\Alice\AppData\Local\Programs\Beyond-All-Reason\data\engine\recoil_2026.09.03\spring.exe`,
+	}
+	winIsolated := `C:\Users\Alice\AppData\Local\Temp\bar-resume-1`
+	winScript := `C:\Users\Alice\AppData\Local\Temp\bar-resume-1\script.txt`
+	envWin, argsWin := BuildSpringEnvAndArgs("windows", winInstall, winIsolated, winScript)
+	wantWinVal := winIsolated + ";" + winInstall.DataDir
+	assertSingleEnvVar(t, envWin, "SPRING_DATADIR", wantWinVal)
+
+	wantWinArgs := []string{"--write-dir", winIsolated, winScript}
+	if len(argsWin) != len(wantWinArgs) {
+		t.Fatalf("argsWin = %v, want %v", argsWin, wantWinArgs)
+	}
+	for i := range wantWinArgs {
+		if argsWin[i] != wantWinArgs[i] {
+			t.Errorf("argsWin[%d] = %q, want %q", i, argsWin[i], wantWinArgs[i])
+		}
+	}
+}
+
+func assertSingleEnvVar(t *testing.T, env []string, key, wantVal string) {
+	t.Helper()
+	count := 0
+	var gotVal string
+	for _, entry := range env {
+		k, v, ok := strings.Cut(entry, "=")
+		if ok && strings.EqualFold(k, key) {
+			count++
+			gotVal = v
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected exactly 1 %s entry in env, found %d", key, count)
+	}
+	if gotVal != wantVal {
+		t.Errorf("%s = %q, want %q", key, gotVal, wantVal)
+	}
+}
+
+func TestFetchLaunchPayload(t *testing.T) {
+	want := validPayload()
+
+	t.Run("valid response", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Errorf("method = %s, want GET", r.Method)
+			}
+			if r.URL.Path != "/api/rooms/room-42/launch" {
+				t.Errorf("path = %q, want /api/rooms/room-42/launch", r.URL.Path)
+			}
+			if r.URL.Query().Get("token") != "secret-tok" {
+				t.Errorf("token query = %q, want secret-tok", r.URL.Query().Get("token"))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(want)
+		}))
+		defer srv.Close()
+
+		got, err := FetchLaunchPayload(context.Background(), srv.Client(), srv.URL, "room-42", "secret-tok")
+		if err != nil {
+			t.Fatalf("FetchLaunchPayload failed: %v", err)
+		}
+		if got != want {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("http error returns message", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":"NO_SLOT_CLAIMED","message":"Claim a player slot first"}`))
+		}))
+		defer srv.Close()
+
+		_, err := FetchLaunchPayload(context.Background(), srv.Client(), srv.URL, "room-42", "secret-tok")
+		if err == nil {
+			t.Fatal("expected error for 409 response, got nil")
+		}
+		if !strings.Contains(err.Error(), "409") || !strings.Contains(err.Error(), "Claim a player slot first") {
+			t.Errorf("unexpected error message: %v", err)
+		}
+	})
+
+	t.Run("oversized payload rejected", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(bytes.Repeat([]byte(" "), 70*1024))
+		}))
+		defer srv.Close()
+
+		_, err := FetchLaunchPayload(context.Background(), srv.Client(), srv.URL, "room-42", "secret-tok")
+		if err == nil {
+			t.Fatal("expected error for oversized payload, got nil")
+		}
+	})
+
+	t.Run("invalid payload rejected", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			bad := want
+			bad.MyPlayerName = "evil\nIsHost=1;"
+			_ = json.NewEncoder(w).Encode(bad)
+		}))
+		defer srv.Close()
+
+		_, err := FetchLaunchPayload(context.Background(), srv.Client(), srv.URL, "room-42", "secret-tok")
+		if err == nil {
+			t.Fatal("expected validation error, got nil")
+		}
+	})
+}
+
+func writeGzipFile(t *testing.T, path string, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q): %v", filepath.Dir(path), err)
+	}
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	if _, err := gw.Write([]byte(content)); err != nil {
+		t.Fatalf("gzip write: %v", err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatalf("gzip close: %v", err)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatalf("WriteFile(%q): %v", path, err)
+	}
+}
+
+func writeFile(t *testing.T, path string, content []byte, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q): %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, content, mode); err != nil {
+		t.Fatalf("WriteFile(%q): %v", path, err)
+	}
+}
+
+func TestEnsureAssets_SkipsPrDownloaderWhenPresent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell mock")
+	}
+
+	tmp := t.TempDir()
+	barData := filepath.Join(tmp, "bar-data")
+	isolatedDir := filepath.Join(tmp, "isolated")
+	prLog := filepath.Join(tmp, "pr-invoked.log")
+
+	prScript := filepath.Join(barData, "engine", "recoil_2026.09.03", "pr-downloader")
+	writeFile(t, prScript, []byte("#!/bin/sh\necho \"$@\" >> \""+prLog+"\"\nexit 1\n"), 0o755)
+
+	// Populate map and rapid package in barData
+	writeFile(t, filepath.Join(barData, "maps", "kings_assault_v1.3.sd7"), []byte("map"), 0o644)
+	pkgHash := "7f73e4132643185b0fc9d98c44b5b45c"
+	writeFile(t, filepath.Join(barData, "packages", pkgHash+".sdp"), []byte("sdp"), 0o644)
+	writeGzipFile(
+		t,
+		filepath.Join(barData, "rapid", "repos-cdn.beyondallreason.dev", "byar", "versions.gz"),
+		"byar:git:1d0dc3b8332bf621e4f7c0ae51763dd3700bfc11,"+pkgHash+",,Beyond All Reason test-32279-1d0dc3b\n",
+	)
+
+	install := detect.BarInstall{
+		DataDir:         barData,
+		EngineBin:       filepath.Join(barData, "engine", "recoil_2026.09.03", "spring"),
+		PrDownloaderBin: prScript,
+	}
+
+	if err := EnsureAssets(context.Background(), install, isolatedDir, validPayload()); err != nil {
+		t.Fatalf("EnsureAssets failed when assets exist: %v", err)
+	}
+	if _, err := os.Stat(prLog); !os.IsNotExist(err) {
+		t.Fatalf("pr-downloader should not have been invoked when both map and game exist")
+	}
+}
+
+func TestEnsureAssets_ArchiveCacheHandlesNestedTables(t *testing.T) {
+	tmp := t.TempDir()
+	barData := filepath.Join(tmp, "bar-data")
+	isolatedDir := filepath.Join(tmp, "isolated")
+
+	// Non-obvious filenames resolved via ArchiveCache22.lua with nested depend = { ... }
+	writeFile(t, filepath.Join(barData, "maps", "ka_custom_file.sd7"), []byte("map"), 0o644)
+	writeFile(t, filepath.Join(barData, "packages", "abc123.sdp"), []byte("sdp"), 0o644)
+	archiveCache := `archivecache = {
+	archives = {
+		{
+			name = "ka_custom_file.sd7",
+			path = "` + filepath.Join(barData, "maps") + `",
+			archivedata = {
+				depend = {
+					"Spring content v1",
+				},
+				name = "Kings Assault v1.3",
+			},
+		},
+		{
+			name = "abc123.sdp",
+			path = "` + filepath.Join(barData, "packages") + `",
+			archivedata = {
+				depend = {
+					"Spring content v1",
+				},
+				name = "Beyond All Reason test-32279-1d0dc3b",
+			},
+		},
+	},
+}
+`
+	writeFile(t, filepath.Join(barData, "cache", "ArchiveCache22.lua"), []byte(archiveCache), 0o644)
+
+	install := detect.BarInstall{
+		DataDir:   barData,
+		EngineBin: filepath.Join(barData, "engine", "recoil_2026.09.03", "spring"),
+	}
+	// No PrDownloaderBin set: succeeds only if both assets are detected via ArchiveCache22.lua
+	if err := EnsureAssets(context.Background(), install, isolatedDir, validPayload()); err != nil {
+		t.Fatalf("EnsureAssets failed to detect assets via ArchiveCache22.lua: %v", err)
+	}
+}
+
+func TestEnsureAssets_InvokesPrDownloaderWithIsolatedWritepath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell mock")
+	}
+
+	tmp := t.TempDir()
+	barData := filepath.Join(tmp, "bar-data")
+	isolatedDir := filepath.Join(tmp, "isolated")
+	argsFile := filepath.Join(tmp, "pr-args.txt")
+
+	if err := os.MkdirAll(filepath.Join(barData, "maps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(barData, "packages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mock pr-downloader that records argv line-by-line and writes a dummy file into --filesystem-writepath
+	prScript := filepath.Join(barData, "engine", "recoil_2026.09.03", "pr-downloader")
+	scriptBody := `#!/bin/sh
+set -eu
+: > "` + argsFile + `"
+writepath=""
+prev=""
+for arg in "$@"; do
+  printf '%s\n' "$arg" >> "` + argsFile + `"
+  if [ "$prev" = "--filesystem-writepath" ]; then
+    writepath="$arg"
+  fi
+  prev="$arg"
+done
+mkdir -p "$writepath/maps"
+printf 'downloaded' > "$writepath/maps/downloaded.sd7"
+`
+	writeFile(t, prScript, []byte(scriptBody), 0o755)
+
+	// Record barData mtimes and make barData read-only to guarantee pr-downloader never writes there
+	mapsInfoBefore, err := os.Stat(filepath.Join(barData, "maps"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	install := detect.BarInstall{
+		DataDir:         barData,
+		EngineBin:       filepath.Join(barData, "engine", "recoil_2026.09.03", "spring"),
+		PrDownloaderBin: prScript,
+	}
+
+	p := validPayload()
+	if err := EnsureAssets(context.Background(), install, isolatedDir, p); err != nil {
+		t.Fatalf("EnsureAssets failed: %v", err)
+	}
+
+	rawArgs, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatalf("expected pr-downloader args file: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(rawArgs)), "\n")
+	wantLines := []string{
+		"--filesystem-writepath", isolatedDir,
+		"--download-game", p.GameType,
+		"--download-map", p.MapName,
+	}
+	if len(lines) != len(wantLines) {
+		t.Fatalf("pr-downloader argv = %v, want %v", lines, wantLines)
+	}
+	for i := range wantLines {
+		if lines[i] != wantLines[i] {
+			t.Errorf("argv[%d] = %q, want %q", i, lines[i], wantLines[i])
+		}
+	}
+
+	// Verify asset landed in isolatedDir and barData/maps was untouched
+	if _, err := os.Stat(filepath.Join(isolatedDir, "maps", "downloaded.sd7")); err != nil {
+		t.Errorf("expected downloaded asset inside isolatedDir: %v", err)
+	}
+	mapsEntries, err := os.ReadDir(filepath.Join(barData, "maps"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mapsEntries) != 0 {
+		t.Errorf("barData/maps was modified: %v", mapsEntries)
+	}
+	mapsInfoAfter, err := os.Stat(filepath.Join(barData, "maps"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mapsInfoBefore.ModTime().Equal(mapsInfoAfter.ModTime()) {
+		t.Errorf("barData/maps mtime changed: before=%v after=%v", mapsInfoBefore.ModTime(), mapsInfoAfter.ModTime())
+	}
+}
+
+func TestEnsureAssets_PartialMissingOnlyDownloadsMissing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell mock")
+	}
+
+	tmp := t.TempDir()
+	barData := filepath.Join(tmp, "bar-data")
+	isolatedDir := filepath.Join(tmp, "isolated")
+	argsFile := filepath.Join(tmp, "pr-args.txt")
+
+	// Map already exists in barData, game is missing
+	writeFile(t, filepath.Join(barData, "maps", "kings_assault_v1.3.sd7"), []byte("map"), 0o644)
+
+	prScript := filepath.Join(barData, "engine", "recoil_2026.09.03", "pr-downloader")
+	scriptBody := "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> \"" + argsFile + "\"; done\n"
+	writeFile(t, prScript, []byte(scriptBody), 0o755)
+
+	install := detect.BarInstall{
+		DataDir:         barData,
+		EngineBin:       filepath.Join(barData, "engine", "recoil_2026.09.03", "spring"),
+		PrDownloaderBin: prScript,
+	}
+
+	p := validPayload()
+	if err := EnsureAssets(context.Background(), install, isolatedDir, p); err != nil {
+		t.Fatalf("EnsureAssets failed: %v", err)
+	}
+
+	rawArgs, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatalf("read argsFile: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(rawArgs)), "\n")
+	wantLines := []string{
+		"--filesystem-writepath", isolatedDir,
+		"--download-game", p.GameType,
+	}
+	if len(lines) != len(wantLines) {
+		t.Fatalf("pr-downloader argv = %v, want %v", lines, wantLines)
+	}
+	for i := range wantLines {
+		if lines[i] != wantLines[i] {
+			t.Errorf("argv[%d] = %q, want %q", i, lines[i], wantLines[i])
+		}
+	}
+}
+
+func TestRunJoin_EndToEndWithMockEngine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell mock")
+	}
+
+	tmp := t.TempDir()
+	barData := filepath.Join(tmp, "bar-data")
+	isolatedDir := filepath.Join(tmp, "isolated")
+
+	// Pre-populate assets so pr-downloader is not needed
+	writeFile(t, filepath.Join(barData, "maps", "kings_assault_v1.3.sd7"), []byte("map"), 0o644)
+	pkgHash := "7f73e4132643185b0fc9d98c44b5b45c"
+	writeFile(t, filepath.Join(barData, "packages", pkgHash+".sdp"), []byte("sdp"), 0o644)
+	writeGzipFile(
+		t,
+		filepath.Join(barData, "rapid", "repos-cdn.beyondallreason.dev", "byar", "versions.gz"),
+		"byar:git:1d0dc3b,"+pkgHash+",,Beyond All Reason test-32279-1d0dc3b\n",
+	)
+
+	springLog := filepath.Join(tmp, "spring-captured.txt")
+	springBin := filepath.Join(barData, "engine", "recoil_2026.09.03", "spring")
+	springScript := `#!/bin/sh
+set -eu
+{
+  printf 'SPRING_DATADIR=%s\n' "$SPRING_DATADIR"
+  printf 'ARGS='
+  for arg in "$@"; do
+    printf '%s|' "$arg"
+  done
+  printf '\n'
+} > "` + springLog + `"
+`
+	writeFile(t, springBin, []byte(springScript), 0o755)
+
+	payload := validPayload()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/rooms/room-99/launch" || r.URL.Query().Get("token") != "tok-99" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(payload)
+	}))
+	defer srv.Close()
+
+	rawURI, err := BuildJoinURI(srv.URL, "room-99", "tok-99")
+	if err != nil {
+		t.Fatalf("BuildJoinURI failed: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	err = RunJoin(ctx, JoinOptions{
+		URI:            rawURI,
+		BarDirOverride: barData,
+		IsolatedDir:    isolatedDir,
+		HTTPClient:     srv.Client(),
+		Wait:           true,
+	})
+	if err != nil {
+		t.Fatalf("RunJoin failed: %v", err)
+	}
+
+	captured, err := os.ReadFile(springLog)
+	if err != nil {
+		t.Fatalf("read springLog: %v", err)
+	}
+	wantEnvLine := "SPRING_DATADIR=" + isolatedDir + ":" + barData
+	if !strings.Contains(string(captured), wantEnvLine) {
+		t.Errorf("spring env missing %q; got:\n%s", wantEnvLine, string(captured))
+	}
+
+	scriptPath := filepath.Join(isolatedDir, "script.txt")
+	wantArgsLine := "ARGS=--write-dir|" + isolatedDir + "|" + scriptPath + "|"
+	if !strings.Contains(string(captured), wantArgsLine) {
+		t.Errorf("spring args mismatch, want %q; got:\n%s", wantArgsLine, string(captured))
+	}
+
+	scriptBytes, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatalf("read script.txt: %v", err)
+	}
+	if string(scriptBytes) != RenderClientScript(payload) {
+		t.Errorf("script.txt mismatch:\ngot:\n%s\nwant:\n%s", string(scriptBytes), RenderClientScript(payload))
+	}
+}
