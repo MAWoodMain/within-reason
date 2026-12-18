@@ -76,3 +76,10 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
 - **Cross-compilation (`launcher/scripts/build-all.sh`):** Builds `bar-resume-launcher-linux-amd64` (6.2 MB static ELF64 x86-64) and `bar-resume-launcher-windows-amd64.exe` (6.4 MB PE32+ Windows x86-64), with both Linux and `GOOS=windows GOARCH=amd64` `go vet` + full Go unit test suite passing.
 - **Full-stack E2E (`tests/phase3/test_launcher_e2e.py`, PASS in ~61s):** Live Phase 2 Node server + Phase 1 patched `spring-dedicated` + sharded `BARb` AI worker + two compiled `bar-resume-launcher-linux-amd64` clients (`--engine-bin spring-headless`) progressed cleanly through `WAITING_FOR_CLIENTS -> REPLAYING_DEMO -> SYNC_BARRIER (3/3) -> LIVE` (+120 live frames, zero desyncs, clean `stop_match` teardown, and 100% untouched BAR directory mtimes).
 
+
+---
+
+## Entry 5 — 2026-12-18 06:52 UTC: Live Smoke Test Fix (`pr-downloader` BAR CDN Endpoints)
+
+- **Problem hit during live test:** When launching a public BAR replay (`Aurelia v4.1`) not present in the local BAR `maps/` folder, stock `pr-downloader` defaulted to the legacy/unreachable `https://springfiles.springrts.com/json.php` (`Connection reset by peer`).
+- **Root cause & fix:** BAR's own launcher configures `pr-downloader` via three environment variables (`PRD_HTTP_SEARCH_URL=https://files-cdn.beyondallreason.dev/find`, `PRD_RAPID_USE_STREAMER=false`, `PRD_RAPID_REPO_MASTER=https://repos-cdn.beyondallreason.dev/repos.gz`). Updated `launcher/internal/launch/launch.go` (`buildPrDownloaderEnv`) to set these defaults whenever not overridden, added unit coverage, and rebuilt both Linux and Windows `.exe` launcher binaries. Verified `aurelia_v4.1.sd7` (58 MB) downloads in ~1.1s into an isolated `--filesystem-writepath`.
