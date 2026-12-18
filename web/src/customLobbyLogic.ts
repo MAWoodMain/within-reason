@@ -2,12 +2,14 @@ import type {
   BarMapCatalogEntry,
   CustomAllyTeamConfig,
   ModOptionSchema,
+  ModOptionSection,
   StartBoxPoint,
   StartBoxRect,
   StartPosType,
 } from '@bar-resume/shared';
 
 export type MapFilterCategory = 'all' | 'certified' | '1v1' | 'team' | 'ffa';
+export type MapSortMode = 'popular' | 'recent' | 'name' | 'size';
 export type SyntheticBoxPreset = 'n_vs_s' | 'e_vs_w' | 'nw_vs_se' | '4_corners';
 
 export const BAR_TEAM_PALETTE: ReadonlyArray<{
@@ -367,6 +369,133 @@ export function filterMapCatalog(
       }
     }
     return true;
+  });
+}
+
+export function formatRelativePlayedTime(
+  iso: string | null | undefined,
+  nowMs = Date.now(),
+): string {
+  if (!iso) return '';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  const diffMs = Math.max(0, nowMs - ts);
+  const minuteMs = 60_000;
+  const hourMs = 60 * minuteMs;
+  const dayMs = 24 * hourMs;
+
+  if (diffMs < minuteMs) return 'just now';
+  if (diffMs < hourMs) return `${Math.floor(diffMs / minuteMs)}m ago`;
+  if (diffMs < dayMs) return `${Math.floor(diffMs / hourMs)}h ago`;
+  if (diffMs < 30 * dayMs) return `${Math.floor(diffMs / dayMs)}d ago`;
+
+  return new Date(ts).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function parseIsoTimeMs(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const ts = Date.parse(iso);
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+export function sortMapCatalog(
+  maps: BarMapCatalogEntry[],
+  sort: MapSortMode,
+): BarMapCatalogEntry[] {
+  const copy = [...maps];
+  copy.sort((a, b) => {
+    if (sort === 'popular') {
+      const playDiff = (b.playCount ?? 0) - (a.playCount ?? 0);
+      if (playDiff !== 0) return playDiff;
+      const timeDiff =
+        parseIsoTimeMs(b.lastPlayedAt) - parseIsoTimeMs(a.lastPlayedAt);
+      if (timeDiff !== 0) return timeDiff;
+      const certDiff = (b.certified ? 1 : 0) - (a.certified ? 1 : 0);
+      if (certDiff !== 0) return certDiff;
+      return a.displayName.localeCompare(b.displayName, undefined, {
+        sensitivity: 'base',
+      });
+    }
+
+    if (sort === 'recent') {
+      const timeDiff =
+        parseIsoTimeMs(b.lastPlayedAt) - parseIsoTimeMs(a.lastPlayedAt);
+      if (timeDiff !== 0) return timeDiff;
+      const playDiff = (b.playCount ?? 0) - (a.playCount ?? 0);
+      if (playDiff !== 0) return playDiff;
+      return a.displayName.localeCompare(b.displayName, undefined, {
+        sensitivity: 'base',
+      });
+    }
+
+    if (sort === 'size') {
+      const areaDiff = b.width * b.height - a.width * a.height;
+      if (areaDiff !== 0) return areaDiff;
+      return a.displayName.localeCompare(b.displayName, undefined, {
+        sensitivity: 'base',
+      });
+    }
+
+    return a.displayName.localeCompare(b.displayName, undefined, {
+      sensitivity: 'base',
+    });
+  });
+  return copy;
+}
+
+const MOD_OPTION_SECTION_ORDER: Readonly<Record<string, number>> = {
+  options_main: 0,
+  main: 0,
+  modes: 1,
+  gamemodes: 1,
+  options_extra: 2,
+  extras: 2,
+  options_experimental: 3,
+  experimental: 3,
+  raptor_defense_options: 4,
+  options_raptors: 4,
+  raptors: 4,
+  scav_defense_options: 5,
+  options_scavengers: 5,
+  scavengers: 5,
+  options: 6,
+  other: 6,
+  options_cheats: 7,
+  cheats: 7,
+};
+
+function getModOptionSectionRank(sec: ModOptionSection): number {
+  const keyLow = sec.key.trim().toLowerCase();
+  if (sec.hidden || keyLow === '_dev' || keyLow === 'mapmetadata') {
+    if (keyLow === '_dev') return 100;
+    if (keyLow === 'mapmetadata') return 101;
+    return 99;
+  }
+  if (keyLow in MOD_OPTION_SECTION_ORDER) {
+    return MOD_OPTION_SECTION_ORDER[keyLow];
+  }
+  const nameLow = (sec.name ?? '').trim().toLowerCase().replace(/\s+/g, '');
+  if (nameLow in MOD_OPTION_SECTION_ORDER) {
+    return MOD_OPTION_SECTION_ORDER[nameLow];
+  }
+  return 5.5;
+}
+
+export function sortModOptionSections(
+  sections: ModOptionSection[],
+): ModOptionSection[] {
+  return [...sections].sort((a, b) => {
+    const rankDiff = getModOptionSectionRank(a) - getModOptionSectionRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    const weightDiff = (a.weight ?? 999) - (b.weight ?? 999);
+    if (weightDiff !== 0) return weightDiff;
+    return (a.name || a.key).localeCompare(b.name || b.key, undefined, {
+      sensitivity: 'base',
+    });
   });
 }
 

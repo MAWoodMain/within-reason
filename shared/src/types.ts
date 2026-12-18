@@ -56,6 +56,7 @@ export interface CustomLobbyConfig {
   mapName: string;
   mapFileName?: string;
   startPosType: StartPosType;
+  isFfa?: boolean;
   allyTeams: CustomAllyTeamConfig[];
   startBoxPresetIndex: number | null;
   startBoxesSetEncoded?: string;
@@ -100,6 +101,8 @@ export interface BarMapCatalogEntry {
   startboxesSets: BarStartboxSet[];
   teiserverStartboxesEncoded?: string;
   isLocalOnly?: boolean;
+  playCount?: number;
+  lastPlayedAt?: string | null;
 }
 
 export type ModOptionType =
@@ -475,6 +478,7 @@ export type ClientWsMessage =
       mapFileName?: string;
       gameType?: string;
       startPosType?: StartPosType;
+      isFfa?: boolean;
       startBoxPresetIndex?: number | null;
       startBoxesSetEncoded?: string | null;
       allyTeams?: CustomAllyTeamConfig[];

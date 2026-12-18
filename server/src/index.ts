@@ -36,6 +36,7 @@ import {
 } from './analyzer/sdfzParser.js';
 import {
   MapCatalogService,
+  MapStatsStore,
   ModOptionsCatalogService,
   PresetStore,
 } from './catalog/index.js';
@@ -122,6 +123,7 @@ export interface ServerAppOptions {
   urlGuardOptions?: UrlGuardOptions;
   mapMetadataOptions?: MapMetadataOptions;
   mapCatalogService?: MapCatalogService;
+  mapStatsStore?: MapStatsStore;
   modOptionsCatalogService?: ModOptionsCatalogService;
   presetStore?: PresetStore;
   mutatorService?: MutatorService;
@@ -366,6 +368,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         ? path.join(options.assetCacheDir, 'presets.json')
         : options.matchRunnerOptions?.assetCacheDir
           ? path.join(options.matchRunnerOptions.assetCacheDir, 'presets.json')
+          : undefined,
+    );
+  const mapStatsStore =
+    options.mapStatsStore ??
+    new MapStatsStore(
+      options.assetCacheDir
+        ? path.join(options.assetCacheDir, 'map-stats.json')
+        : options.matchRunnerOptions?.assetCacheDir
+          ? path.join(
+              options.matchRunnerOptions.assetCacheDir,
+              'map-stats.json',
+            )
           : undefined,
     );
   const mutatorService =
@@ -846,7 +860,19 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (!(await requireAnyAuthenticatedAccess(req, res))) {
           return;
         }
-        res.json(await mapCatalogService.getMaps());
+        const catalogResult = await mapCatalogService.getMaps();
+        const maps = catalogResult.maps.map((entry) => {
+          const stat = mapStatsStore.getStat(entry.springName);
+          return {
+            ...entry,
+            playCount: stat?.playCount ?? 0,
+            lastPlayedAt: stat?.lastPlayedAt ?? null,
+          };
+        });
+        res.json({
+          ...catalogResult,
+          maps,
+        });
       } catch (err) {
         next(err);
       }
@@ -1210,6 +1236,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 ? req.body.mapFileName
                 : undefined,
             startPosType: req.body.startPosType,
+            isFfa: req.body.isFfa,
             allyTeams: req.body.allyTeams,
             startBoxPresetIndex: req.body.startBoxPresetIndex,
             startBoxesSetEncoded:
@@ -2025,6 +2052,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   mapFileName: msg.mapFileName,
                   gameType: msg.gameType,
                   startPosType: msg.startPosType,
+                  isFfa: msg.isFfa,
                   startBoxPresetIndex: msg.startBoxPresetIndex,
                   startBoxesSetEncoded: msg.startBoxesSetEncoded,
                   allyTeams: msg.allyTeams,
@@ -2362,6 +2390,16 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     emitStatus,
                     emitTelemetry,
                   });
+                  try {
+                    const playedMap =
+                      plan.customScriptInput.mapName ||
+                      currentState.customLobby?.mapName;
+                    if (playedMap) {
+                      mapStatsStore.recordPlay(playedMap);
+                    }
+                  } catch {
+                    // Non-fatal: map popularity tracking must not fail match start
+                  }
                 } catch (err) {
                   const currentStatus = roomManager.hasRoom(roomId)
                     ? roomManager.getRoomState(roomId).matchStatus
@@ -2443,6 +2481,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   emitStatus,
                   emitTelemetry,
                 });
+                try {
+                  const playedMap = currentState.replay?.mapName;
+                  if (playedMap) {
+                    mapStatsStore.recordPlay(playedMap);
+                  }
+                } catch {
+                  // Non-fatal: map popularity tracking must not fail match start
+                }
               } catch (err) {
                 const currentStatus = roomManager.hasRoom(roomId)
                   ? roomManager.getRoomState(roomId).matchStatus

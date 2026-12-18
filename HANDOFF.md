@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 
 ## Current State
 
-- **Active Phase:** Custom Unit & Building `.sdz` Mutator Pack Pipeline (`bar-resume-test-pack`) implemented on `feat/custom-unit-mutators` (ready for live graphical playtesting!).
-- **Last Completed Milestone:** End-to-end custom `.sdz` mutator packaging (`MutatorService` + deterministic ZIP), Go launcher same-origin SHA-256 downloader/cache, Web UI Mutator Pack picker, and 4 fully custom BAR units & buildings (`Arc Spire`, `Railgun Bastion`, `Prism Vanguard`, `Sky Striker`) with procedural `.s3o` 3D models, RGBA `.png` textures, `.dds` build icons, LUS scripts, and `GG.DynamicBuildOptions` — verified live by building all 4 to 100% in headless Recoil (`2026-12-18 22:38 UTC`).
+- **Active Phase:** Custom Lobby UX Overhaul + Custom Unit & Building `.sdz` Mutator Pack Pipeline (`bar-resume-test-pack`) on `feat/custom-unit-mutators` (ready for the user's review & merge to `master`).
+- **Last Completed Milestone:** Custom Lobby UX Overhaul (`2026-12-18 23:20 UTC`): fixed Map Browser 0px thumbnail collapse (CSS Grid `grid-auto-rows: max-content` + 4:3 cards), added persistent server-side map play popularity (`map-stats.json`) with sorting/pagination, separated true teamless FFA mode from team counts, removed faction/team dropdowns from custom slot cards, replaced Bonus & Add Bot dropdowns with popovers, enforced seated-or-spectating invariant + host Kick controls, moved Copy Link to the top header, fixed ModOptions logical section ordering (`Main` first, `Cheats` last) and fixed-height search scroll viewport, and verified live in browser + 125/125 tests passing. Earlier on same branch: live graphical playtest of all 4 custom `.s3o` units/buildings confirmed passing.
 - **Git Repo:** `~/code/bar-resume` → `https://github.com/MAWoodMain/bar-resume` (GHCR package `ghcr.io/mawoodmain/bar-resume:latest`).
 - **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 

@@ -36,7 +36,7 @@ import {
 } from './cookies.js';
 import { clampStartBoxRect } from './customLobbyLogic.js';
 import { clearChildren, el } from './dom.js';
-import { extractInviteRoomId } from './rosterLogic.js';
+import { buildInviteUrl, extractInviteRoomId } from './rosterLogic.js';
 
 const SESSION_STORAGE_KEY = 'bar-resume:active-session';
 
@@ -130,6 +130,9 @@ class LobbyApp {
   private headerModeEl!: HTMLElement;
   private headerStatusEl!: HTMLElement;
   private headerRoomEl!: HTMLElement;
+  private headerCopyLinkBtn!: HTMLButtonElement;
+  private copyLinkTimer: number | null = null;
+  private copyAnnounceToggle = false;
   private mainEl!: HTMLElement;
   private alertContainer!: HTMLElement;
   private liveAnnouncer!: HTMLElement;
@@ -256,6 +259,24 @@ class LobbyApp {
       className: 'header-room-pill',
       text: 'No active room',
     });
+    this.headerCopyLinkBtn = el('button', {
+      className: 'btn btn-secondary btn-xs header-copy-link-btn',
+      text: 'Copy Link',
+      attrs: {
+        type: 'button',
+        'aria-label': 'Copy room invite link',
+      },
+    });
+    this.headerCopyLinkBtn.hidden = true;
+    this.headerCopyLinkBtn.addEventListener('click', () => {
+      void this.copyRoomInviteLink();
+    });
+
+    const headerRoomGroup = el('div', { className: 'header-room-group' },
+      this.headerRoomEl,
+      this.headerCopyLinkBtn,
+    );
+
     this.headerStatusEl = el('span', {
       className: 'header-ws-pill tone-idle',
       text: 'Lobby Ready',
@@ -277,7 +298,7 @@ class LobbyApp {
       ),
       el('div', { className: 'header-pills' },
         this.headerModeEl,
-        this.headerRoomEl,
+        headerRoomGroup,
         this.headerStatusEl,
       ),
     );
@@ -332,6 +353,8 @@ class LobbyApp {
     this.headerRoomEl.textContent = inviteRoomId
       ? `Invite: ${inviteRoomId}`
       : 'No active room';
+    this.headerCopyLinkBtn.hidden = true;
+    this.resetCopyLinkButton();
     this.updateWsPill('closed');
 
     clearChildren(this.mainEl);
@@ -361,7 +384,9 @@ class LobbyApp {
       window.history.replaceState(null, '', targetPath);
     }
 
-    this.headerRoomEl.textContent = `Room ${session.roomId}`;
+    this.headerRoomEl.textContent = `ROOM ${session.roomId}`;
+    this.headerCopyLinkBtn.hidden = false;
+    this.resetCopyLinkButton();
     this.updateModeBranding(initialState.mode);
     this.buildLobbyWorkspace(initialState.mode);
     this.renderLobbyState();
@@ -708,6 +733,9 @@ class LobbyApp {
       onKickMember: (memberId) => {
         this.socket?.send({ type: 'kick_member', memberId });
       },
+      onSetFfa: (isFfa: boolean) => {
+        this.socket?.send({ type: 'update_custom_config', isFfa });
+      },
     });
 
     this.launchPanel = new LaunchPanel(launchSlot, {
@@ -725,6 +753,9 @@ class LobbyApp {
       },
       onLeaveRoom: () => {
         void this.leaveRoom();
+      },
+      onKickMember: (memberId) => {
+        this.socket?.send({ type: 'kick_member', memberId });
       },
     });
 
@@ -805,6 +836,65 @@ class LobbyApp {
         this.headerStatusEl.textContent = 'Disconnected';
         break;
     }
+  }
+
+  private resetCopyLinkButton(): void {
+    if (this.copyLinkTimer !== null) {
+      window.clearTimeout(this.copyLinkTimer);
+      this.copyLinkTimer = null;
+    }
+    this.headerCopyLinkBtn.textContent = 'Copy Link';
+    this.headerCopyLinkBtn.classList.remove('is-copied', 'is-failed');
+  }
+
+  private async copyRoomInviteLink(): Promise<void> {
+    if (!this.session) return;
+    const inviteUrl = buildInviteUrl(window.location.origin, this.session.roomId);
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(inviteUrl);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+
+    if (!ok) {
+      const prevFocus = document.activeElement as HTMLElement | null;
+      const field = document.createElement('textarea');
+      field.value = inviteUrl;
+      field.setAttribute('readonly', '');
+      field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+      document.body.append(field);
+      field.select();
+      try {
+        ok = document.execCommand('copy');
+      } catch {
+        ok = false;
+      } finally {
+        field.remove();
+        prevFocus?.focus?.({ preventScroll: true });
+      }
+    }
+
+    this.resetCopyLinkButton();
+    this.copyAnnounceToggle = !this.copyAnnounceToggle;
+    const suffix = this.copyAnnounceToggle ? '' : '\u00A0';
+
+    if (ok) {
+      this.headerCopyLinkBtn.textContent = 'Copied!';
+      this.headerCopyLinkBtn.classList.add('is-copied');
+      this.liveAnnouncer.textContent = `Invite link copied to clipboard${suffix}`;
+    } else {
+      this.headerCopyLinkBtn.textContent = 'Copy Failed';
+      this.headerCopyLinkBtn.classList.add('is-failed');
+      this.liveAnnouncer.textContent = `Failed to copy invite link${suffix}`;
+    }
+
+    this.copyLinkTimer = window.setTimeout(() => {
+      this.resetCopyLinkButton();
+    }, 1800);
   }
 
   private showToastError(message: string): void {

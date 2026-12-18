@@ -528,6 +528,7 @@ export interface CreateCustomRoomOptions {
   mapName: string;
   mapFileName?: string;
   startPosType?: StartPosType;
+  isFfa?: boolean;
   allyTeams?: CustomAllyTeamConfig[];
   startBoxPresetIndex?: number | null;
   startBoxesSetEncoded?: string;
@@ -745,6 +746,15 @@ export class RoomManager {
         ? validateStartPosType(options.startPosType)
         : 2;
 
+    if (options.isFfa !== undefined && typeof options.isFfa !== 'boolean') {
+      throw new RoomError(
+        'INVALID_CUSTOM_CONFIG',
+        'isFfa must be a boolean',
+        400,
+      );
+    }
+    const isFfa = Boolean(options.isFfa);
+
     const allyTeams = this.normalizeAllyTeamsInput(options.allyTeams);
     const modOptions = options.modOptions
       ? validateOptionMap(options.modOptions, 'modOptions')
@@ -827,6 +837,7 @@ export class RoomManager {
         ? { mapFileName: options.mapFileName.trim() }
         : {}),
       startPosType,
+      isFfa,
       allyTeams,
       startBoxPresetIndex:
         options.startBoxPresetIndex !== undefined
@@ -862,6 +873,10 @@ export class RoomManager {
       matchStatus: 'IDLE',
       matchTelemetry: createEmptyTelemetry(),
     };
+
+    if (customLobby.isFfa) {
+      this.syncFfaAllyTeams(this.room);
+    }
 
     return {
       roomId,
@@ -993,6 +1008,9 @@ export class RoomManager {
       });
       room.tokenToMemberId.set(joinToken, memberId);
       this.compactCustomSlots(room);
+      if (custom.isFfa) {
+        this.syncFfaAllyTeams(room);
+      }
 
       return {
         memberId,
@@ -1293,6 +1311,9 @@ export class RoomManager {
             );
           }
           this.compactCustomSlots(room);
+          if (room.customLobby?.isFfa) {
+            this.syncFfaAllyTeams(room);
+          }
           return this.toRoomState(room);
         }
       }
@@ -1315,6 +1336,9 @@ export class RoomManager {
         crypto.randomBytes(16).toString('hex'),
       );
       this.compactCustomSlots(room);
+      if (room.customLobby?.isFfa) {
+        this.syncFfaAllyTeams(room);
+      }
       return this.toRoomState(room);
     }
 
@@ -1668,6 +1692,7 @@ export class RoomManager {
       mapFileName?: string;
       gameType?: string;
       startPosType?: StartPosType;
+      isFfa?: boolean;
       startBoxPresetIndex?: number | null;
       startBoxesSetEncoded?: string | null;
       allyTeams?: CustomAllyTeamConfig[];
@@ -1794,6 +1819,38 @@ export class RoomManager {
           slot.allyTeamId = slot.allyTeamId % custom.allyTeams.length;
         }
       }
+    }
+
+    if (patch.isFfa !== undefined) {
+      if (typeof patch.isFfa !== 'boolean') {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          'isFfa must be a boolean',
+          400,
+        );
+      }
+      const wasFfa = Boolean(custom.isFfa);
+      if (patch.isFfa) {
+        custom.isFfa = true;
+        this.syncFfaAllyTeams(room);
+      } else {
+        custom.isFfa = false;
+        if (wasFfa && patch.allyTeams === undefined) {
+          custom.allyTeams = generateDefaultAllyTeams(2);
+          delete custom.startBoxesSetEncoded;
+          const humanSlots = room.slots.filter((s) => s.mode === 'human');
+          const aiSlots = room.slots.filter((s) => s.mode === 'ai');
+          humanSlots.forEach((slot, idx) => {
+            slot.allyTeamId = idx % 2;
+          });
+          const offset = humanSlots.length;
+          aiSlots.forEach((slot, idx) => {
+            slot.allyTeamId = (offset + idx) % 2;
+          });
+        }
+      }
+    } else if (custom.isFfa && patch.allyTeams !== undefined) {
+      this.syncFfaAllyTeams(room);
     }
 
     if (patch.mapOptions !== undefined) {
@@ -1952,12 +2009,12 @@ export class RoomManager {
 
     custom.allyTeams = nextAllyTeams;
     for (const slot of room.slots) {
-      if (
-        slot.mode !== 'spectator' &&
-        slot.allyTeamId !== null &&
-        slot.allyTeamId >= count
-      ) {
-        slot.allyTeamId = slot.allyTeamId % count;
+      if (slot.mode !== 'spectator') {
+        if (slot.allyTeamId === null || slot.allyTeamId < 0) {
+          slot.allyTeamId = 0;
+        } else if (slot.allyTeamId >= count) {
+          slot.allyTeamId = slot.allyTeamId % count;
+        }
       }
     }
 
@@ -2024,7 +2081,7 @@ export class RoomManager {
     if (
       !Number.isInteger(spec.allyTeamId) ||
       spec.allyTeamId < 0 ||
-      spec.allyTeamId >= custom.allyTeams.length
+      (!custom.isFfa && spec.allyTeamId >= custom.allyTeams.length)
     ) {
       throw new RoomError(
         'INVALID_ALLY_TEAM',
@@ -2118,6 +2175,9 @@ export class RoomManager {
 
     room.slots.push(aiSlot);
     this.compactCustomSlots(room);
+    if (custom.isFfa) {
+      this.syncFfaAllyTeams(room);
+    }
     return this.toRoomState(room);
   }
 
@@ -2138,7 +2198,7 @@ export class RoomManager {
     }
 
     const slot = room.slots[idx];
-    if (slot.mode !== 'ai' && slot.claimedByMemberId !== null) {
+    if (slot.claimedByMemberId !== null || slot.mode === 'human') {
       throw new RoomError(
         'CANNOT_REMOVE_CLAIMED_SLOT',
         'Cannot remove a slot claimed by a member; kick the member instead',
@@ -2149,6 +2209,9 @@ export class RoomManager {
     room.slots.splice(idx, 1);
     room.slotPasswords.delete(playerNum);
     this.compactCustomSlots(room);
+    if (room.customLobby?.isFfa) {
+      this.syncFfaAllyTeams(room);
+    }
     return this.toRoomState(room);
   }
 
@@ -2166,7 +2229,7 @@ export class RoomManager {
     if (
       !Number.isInteger(allyTeamId) ||
       allyTeamId < 0 ||
-      allyTeamId >= custom.allyTeams.length
+      (!custom.isFfa && allyTeamId >= custom.allyTeams.length)
     ) {
       throw new RoomError(
         'INVALID_ALLY_TEAM',
@@ -2217,6 +2280,9 @@ export class RoomManager {
           crypto.randomBytes(16).toString('hex'),
         );
         this.compactCustomSlots(room);
+        if (custom.isFfa) {
+          this.syncFfaAllyTeams(room);
+        }
         return this.toRoomState(room);
       }
     }
@@ -2238,6 +2304,9 @@ export class RoomManager {
 
     targetSlot.allyTeamId = allyTeamId;
     this.compactCustomSlots(room);
+    if (custom.isFfa) {
+      this.syncFfaAllyTeams(room);
+    }
     return this.toRoomState(room);
   }
 
@@ -2387,6 +2456,11 @@ export class RoomManager {
     this.requireHost(member);
     this.requireMutableLobby(room);
 
+    if (custom.isFfa) {
+      this.syncFfaAllyTeams(room);
+      return this.toRoomState(room);
+    }
+
     const numTeams = custom.allyTeams.length;
     const humanSlots = room.slots.filter((s) => s.mode === 'human');
     const aiSlots = room.slots.filter((s) => s.mode === 'ai');
@@ -2484,6 +2558,9 @@ export class RoomManager {
         }
       }
       this.compactCustomSlots(room);
+      if (room.customLobby?.isFfa) {
+        this.syncFfaAllyTeams(room);
+      }
     } else {
       for (let i = room.slots.length - 1; i >= 0; i -= 1) {
         const slot = room.slots[i];
@@ -3125,6 +3202,44 @@ export class RoomManager {
 
     room.slots = ordered;
     room.slotPasswords = nextPasswords;
+  }
+
+  private syncFfaAllyTeams(room: InternalRoom): void {
+    if (
+      room.mode !== 'custom' ||
+      !room.customLobby ||
+      !room.customLobby.isFfa
+    ) {
+      return;
+    }
+    const custom = room.customLobby;
+    const activeSlots = room.slots.filter(
+      (s) => s.mode === 'human' || s.mode === 'ai',
+    );
+    activeSlots.forEach((slot, idx) => {
+      slot.allyTeamId = idx;
+    });
+
+    const prevCount = custom.allyTeams.length;
+    const targetCount = Math.max(2, activeSlots.length);
+    const countChanged = prevCount !== targetCount;
+
+    const nextAllyTeams: CustomAllyTeamConfig[] = [];
+    for (let i = 0; i < targetCount; i += 1) {
+      const startBox =
+        !countChanged && custom.allyTeams[i]?.startBox
+          ? { ...custom.allyTeams[i].startBox }
+          : generateDefaultStartBox(i, targetCount);
+      nextAllyTeams.push({
+        allyTeamId: i,
+        name: `Team ${i + 1}`,
+        startBox,
+      });
+    }
+    custom.allyTeams = nextAllyTeams;
+    if (countChanged) {
+      delete custom.startBoxesSetEncoded;
+    }
   }
 
   private requireMutableLobby(room: InternalRoom): void {

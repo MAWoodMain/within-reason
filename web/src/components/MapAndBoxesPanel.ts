@@ -12,9 +12,12 @@ import {
   clampStartBoxRect,
   filterMapCatalog,
   findBestStartboxSetIndex,
+  formatRelativePlayedTime,
   type MapFilterCategory,
+  type MapSortMode,
   normalizeStartBoxFromDrag,
   polygonCentroid,
+  sortMapCatalog,
   startboxesSetToAllyTeams,
   type SyntheticBoxPreset,
 } from '../customLobbyLogic.js';
@@ -61,6 +64,8 @@ export class MapAndBoxesPanel {
   private modalOpen = false;
   private modalSearch = '';
   private modalCategory: MapFilterCategory = 'all';
+  private modalSort: MapSortMode = 'popular';
+  private modalVisibleLimit = 48;
   private customMapInput = '';
 
   private minimapCanvas: HTMLCanvasElement | null = null;
@@ -74,6 +79,7 @@ export class MapAndBoxesPanel {
   private dragStart: { x: number; y: number } | null = null;
   private dragCurrent: { x: number; y: number } | null = null;
   private modalOverlayEl: HTMLElement | null = null;
+  private modalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(root: HTMLElement, props: MapAndBoxesPanelProps) {
     this.root = root;
@@ -157,6 +163,17 @@ export class MapAndBoxesPanel {
     const custom = state.customLobby;
     const locked = !isHost || isMatchStatusActive(state.matchStatus);
     const catalogEntry = this.findCatalogEntry(custom.mapName);
+    const isFfa = Boolean(custom.isFfa);
+    const getTeamLabel = (idx: number, team?: CustomAllyTeamConfig): string =>
+      isFfa ? `P${idx + 1}` : team?.name || `Team ${idx + 1}`;
+    const playedCount = catalogEntry?.playCount ?? 0;
+    const playedRel = formatRelativePlayedTime(catalogEntry?.lastPlayedAt);
+    const playedLabel =
+      playedCount > 0
+        ? playedRel
+          ? `Played ${playedCount}× · ${playedRel}`
+          : `Played ${playedCount}×`
+        : '';
 
     if (this.selectedEditTeamIdx >= custom.allyTeams.length) {
       this.selectedEditTeamIdx = Math.max(0, custom.allyTeams.length - 1);
@@ -242,6 +259,12 @@ export class MapAndBoxesPanel {
             text: 'Certified',
           })
         : null,
+      playedLabel
+        ? el('span', {
+            className: 'meta-chip chip-popular',
+            text: playedLabel,
+          })
+        : null,
       el('span', { className: 'meta-chip', text: custom.gameType }),
       el('span', {
         className: 'meta-chip',
@@ -309,7 +332,11 @@ export class MapAndBoxesPanel {
     const teamSelectorBlock = el('div', { className: 'startbox-section' },
       el('h3', {
         className: 'block-title',
-        text: locked ? 'Team Start Boxes' : 'Draw / Edit Start Box',
+        text: locked
+          ? isFfa
+            ? 'FFA Start Boxes'
+            : 'Team Start Boxes'
+          : 'Draw / Edit Start Box',
       }),
     );
 
@@ -328,7 +355,10 @@ export class MapAndBoxesPanel {
           className: 'startbox-color-dot',
           attrs: { 'aria-hidden': 'true' },
         }),
-        el('span', { text: team.name || `Team ${idx + 1}` }),
+        el('span', { text: getTeamLabel(idx, team) }),
+        isFfa
+          ? el('span', { className: 'startbox-ffa-badge', text: 'FFA' })
+          : null,
       );
       const dot = btn.querySelector<HTMLElement>('.startbox-color-dot');
       if (dot) dot.style.backgroundColor = color;
@@ -347,7 +377,7 @@ export class MapAndBoxesPanel {
       teamSelectorBlock.append(
         el('p', {
           className: 'hint-note',
-          text: `Click & drag on the map to draw the start box for ${custom.allyTeams[this.selectedEditTeamIdx]?.name || `Team ${this.selectedEditTeamIdx + 1}`}.`,
+          text: `Click & drag on the map to draw the start box for ${getTeamLabel(this.selectedEditTeamIdx, custom.allyTeams[this.selectedEditTeamIdx])}.`,
         }),
       );
     }
@@ -623,8 +653,12 @@ export class MapAndBoxesPanel {
         ? catalogEntry.startboxesSets[custom.startBoxPresetIndex]
         : null;
 
+    const isFfa = Boolean(custom.isFfa);
+    const ffaBadge = isFfa ? 'FFA' : undefined;
+
     custom.allyTeams.forEach((team, idx) => {
       const color = ALLY_BOX_COLORS[idx % ALLY_BOX_COLORS.length];
+      const boxLabel = isFfa ? `P${idx + 1}` : team.name || `Team ${idx + 1}`;
       const isDraggingThis =
         Boolean(this.dragStart && this.dragCurrent) &&
         idx === this.selectedEditTeamIdx;
@@ -650,10 +684,11 @@ export class MapAndBoxesPanel {
         const c = polygonCentroid(officialBox.poly);
         this.drawBoxLabel(
           ctx,
-          team.name || `Team ${idx + 1}`,
+          boxLabel,
           vp.offsetX + c.x * vp.drawW,
           vp.offsetY + c.y * vp.drawH,
           color,
+          ffaBadge,
         );
       } else {
         const box = isDraggingThis
@@ -679,10 +714,11 @@ export class MapAndBoxesPanel {
 
         this.drawBoxLabel(
           ctx,
-          team.name || `Team ${idx + 1}`,
+          boxLabel,
           rx + rw / 2,
           ry + rh / 2,
           color,
+          ffaBadge,
         );
       }
     });
@@ -696,26 +732,57 @@ export class MapAndBoxesPanel {
     cx: number,
     cy: number,
     color: string,
+    badge?: string,
   ): void {
     ctx.font = '700 12px Rajdhani, Inter, system-ui, sans-serif';
     const textW = ctx.measureText(label).width;
     const padX = 7;
-    const boxW = textW + padX * 2;
+    let badgeW = 0;
+    const badgePadX = 4;
+    const badgeGap = 5;
+    if (badge) {
+      ctx.font = '700 10px Rajdhani, Inter, system-ui, sans-serif';
+      badgeW = ctx.measureText(badge).width + badgePadX * 2;
+    }
+
+    const boxW =
+      textW + padX * 2 + (badge ? badgeGap + badgeW : 0);
     const boxH = 20;
-    ctx.fillStyle = 'rgba(7, 10, 15, 0.84)';
-    ctx.fillRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
+    const left = cx - boxW / 2;
+    const top = cy - boxH / 2;
+
+    ctx.fillStyle = 'rgba(7, 10, 15, 0.86)';
+    ctx.fillRect(left, top, boxW, boxH);
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
-    ctx.strokeRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
+    ctx.strokeRect(left, top, boxW, boxH);
+
+    ctx.font = '700 12px Rajdhani, Inter, system-ui, sans-serif';
     ctx.fillStyle = '#f8fafc';
-    ctx.textAlign = 'center';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, cx, cy + 0.5);
+    ctx.fillText(label, left + padX, cy + 0.5);
+
+    if (badge) {
+      const bx = left + padX + textW + badgeGap;
+      const by = top + 3;
+      const bh = boxH - 6;
+      ctx.fillStyle = 'rgba(242, 169, 0, 0.24)';
+      ctx.fillRect(bx, by, badgeW, bh);
+      ctx.strokeStyle = 'rgba(242, 169, 0, 0.8)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, by, badgeW, bh);
+      ctx.font = '700 10px Rajdhani, Inter, system-ui, sans-serif';
+      ctx.fillStyle = '#fde68a';
+      ctx.textAlign = 'center';
+      ctx.fillText(badge, bx + badgeW / 2, cy + 0.5);
+    }
   }
 
   private openModal(): void {
     if (this.modalOpen) return;
     this.modalOpen = true;
+    this.modalVisibleLimit = 48;
     this.customMapInput = this.latestState?.customLobby?.mapName ?? '';
 
     const overlay = el('div', {
@@ -732,6 +799,14 @@ export class MapAndBoxesPanel {
       }
     });
 
+    this.modalKeyHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeModal();
+      }
+    };
+    document.addEventListener('keydown', this.modalKeyHandler);
+
     this.modalOverlayEl = overlay;
     document.body.append(overlay);
     this.renderModalBody();
@@ -740,6 +815,10 @@ export class MapAndBoxesPanel {
 
   private closeModal(): void {
     this.modalOpen = false;
+    if (this.modalKeyHandler) {
+      document.removeEventListener('keydown', this.modalKeyHandler);
+      this.modalKeyHandler = null;
+    }
     if (this.modalOverlayEl) {
       this.modalOverlayEl.remove();
       this.modalOverlayEl = null;
@@ -813,10 +892,13 @@ export class MapAndBoxesPanel {
         return;
       }
 
-      const filtered = filterMapCatalog(
-        this.mapCatalog,
-        this.modalSearch,
-        this.modalCategory,
+      const filtered = sortMapCatalog(
+        filterMapCatalog(
+          this.mapCatalog,
+          this.modalSearch,
+          this.modalCategory,
+        ),
+        this.modalSort,
       );
       countLabel.textContent = `${filtered.length} map${filtered.length === 1 ? '' : 's'}`;
 
@@ -832,8 +914,9 @@ export class MapAndBoxesPanel {
 
       const currentMapLow =
         this.latestState?.customLobby?.mapName.toLowerCase() ?? '';
+      const visibleEntries = filtered.slice(0, this.modalVisibleLimit);
 
-      for (const entry of filtered.slice(0, 120)) {
+      for (const entry of visibleEntries) {
         const isCurrent = entry.springName.toLowerCase() === currentMapLow;
         const fallbackThumbSrc = getCatalogMinimapUrl(
           entry.springName,
@@ -859,6 +942,15 @@ export class MapAndBoxesPanel {
           img.style.visibility = 'hidden';
         });
 
+        const plays = entry.playCount ?? 0;
+        const relPlayed = formatRelativePlayedTime(entry.lastPlayedAt);
+        const playedStripText =
+          plays > 0
+            ? relPlayed
+              ? `Played ${plays}× · ${relPlayed}`
+              : `Played ${plays}×`
+            : '';
+
         const card = el(
           'button',
           {
@@ -880,6 +972,9 @@ export class MapAndBoxesPanel {
             entry.author
               ? el('span', { className: 'map-card-author', text: entry.author })
               : null,
+            playedStripText
+              ? el('span', { className: 'map-card-stats', text: playedStripText })
+              : null,
           ),
         );
         card.addEventListener('click', () => {
@@ -887,10 +982,27 @@ export class MapAndBoxesPanel {
         });
         gridContainer.append(card);
       }
+
+      if (filtered.length > this.modalVisibleLimit) {
+        const remaining = filtered.length - this.modalVisibleLimit;
+        const loadMoreBtn = el('button', {
+          className: 'btn btn-secondary btn-sm map-picker-load-more',
+          text: `Show More (${remaining} remaining)`,
+          attrs: { type: 'button' },
+        });
+        loadMoreBtn.addEventListener('click', () => {
+          this.modalVisibleLimit += 48;
+          renderGrid();
+        });
+        gridContainer.append(
+          el('div', { className: 'map-picker-load-more-wrap' }, loadMoreBtn),
+        );
+      }
     };
 
     searchInput.addEventListener('input', () => {
       this.modalSearch = searchInput.value;
+      this.modalVisibleLimit = 48;
       renderGrid();
     });
 
@@ -910,6 +1022,7 @@ export class MapAndBoxesPanel {
       });
       pill.addEventListener('click', () => {
         this.modalCategory = cat.id;
+        this.modalVisibleLimit = 48;
         for (const child of filterRow.querySelectorAll('button')) {
           child.classList.remove('is-active');
         }
@@ -918,6 +1031,32 @@ export class MapAndBoxesPanel {
       });
       filterRow.append(pill);
     }
+
+    const sortSelect = el('select', {
+      className: 'input input-sm map-picker-sort',
+      attrs: { 'aria-label': 'Sort maps' },
+    });
+    const sortOptions: Array<{ id: MapSortMode; label: string }> = [
+      { id: 'popular', label: 'Sort: Popular' },
+      { id: 'recent', label: 'Sort: Recently Played' },
+      { id: 'name', label: 'Sort: A–Z' },
+      { id: 'size', label: 'Sort: Size' },
+    ];
+    for (const s of sortOptions) {
+      const opt = el('option', {
+        text: s.label,
+        attrs: { value: s.id },
+      });
+      if (this.modalSort === s.id) {
+        opt.selected = true;
+      }
+      sortSelect.append(opt);
+    }
+    sortSelect.addEventListener('change', () => {
+      this.modalSort = sortSelect.value as MapSortMode;
+      this.modalVisibleLimit = 48;
+      renderGrid();
+    });
 
     // Custom / arbitrary map name entry
     const customForm = el('form', { className: 'map-picker-custom-form' });
@@ -970,6 +1109,7 @@ export class MapAndBoxesPanel {
       el('div', { className: 'map-picker-toolbar' },
         searchInput,
         filterRow,
+        sortSelect,
       ),
       customForm,
       gridContainer,

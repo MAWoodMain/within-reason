@@ -220,3 +220,19 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - `MatchRunner.mountCustomMutators` safely replaces symlinked `games/` with a real isolated directory so read-only `barDataDir/games` is never touched.
   - Go launcher enforces strict same-origin downloads + redirect guard + 100 MiB cap + SHA-256 verification, caches under `<cacheDir>/mutators/<sha256>.sdz`, and mounts into `<isolatedDir>/games/<fileName>`.
 - **Live Recoil Headless Verification:** Spawned real `spring-dedicated` + `spring-headless` with `bar-resume-test-pack`, confirmed all 4 UnitDefs (`id=575..578`) and Commander build-menu options loaded cleanly, and commanded the live Commander to construct all 4 custom units/buildings to `100%` completion with exact piece counts (`4, 7, 4, 8`) and zero S3O/LUS/i18n errors.
+
+---
+
+### 2026-12-18 23:20 UTC — Custom Lobby UX Overhaul & Map Browser Repair (`feat/custom-unit-mutators`)
+- **Live Playtest Confirmation:** User live-playtested all 4 custom units & buildings in `bar-resume-test-pack` inside BAR and confirmed all 4 worked.
+- **Map Browser Thumbnail Fix & Popularity Tracking:**
+  - Root-caused missing preview thumbnails: `.map-picker-grid` lacked `grid-auto-rows: max-content; align-content: start; min-height: 0;`, causing CSS Grid inside the fixed-height flex modal to compress 120 cards into 22px strips and collapse `.map-card-thumb-wrap` to `0px`. Fixed with explicit `4:3` card layout, `Escape` close, and `48`-card `Show More` pagination.
+  - Added persistent server-side `MapStatsStore` (`<assetCacheDir>/map-stats.json`, atomic temp-file write) recording `playCount` and `lastPlayedAt` whenever a match starts (`custom` or `resume`), surfaced on `GET /api/catalog/maps`, Map Browser cards/badges, and Sort modes (`Popular`, `Recently Played`, `A–Z`, `Size`).
+- **Roster, FFA, & Member UX:**
+  - Removed redundant faction & team `<select>` dropdowns from custom lobby cards; replaced Bonus with an inline popover (presets + slider + steppers) and `+ Add Bot` with a categorized multi-add popover (`×1/×2/×4`, BARb/PvE/Simple).
+  - Separated true teamless **FFA** mode (`customLobby.isFfa`, unique `allyTeamId = 0..N-1` per combatant, `P1/P2/...` startboxes, no Team columns) from team counts (`2 Teams`–`8 Teams` without misleading FFA labels).
+  - Enforced no stateless members in custom mode (every joiner is auto-seated or spectating; `unclaim_slot` and removing human slots rejected), added host `Kick` buttons in both `RosterBoard` and `Lobby Members`, moved `Copy Link` onto the top header `ROOM` pill, and removed the right-sidebar `Invite Link` box.
+- **ModOptions Ordering, Scroll Stability & Server Presets:**
+  - Fixed BAR section ordering (`Main` first, `Extras`, `Experimental`, `Raptors`, `Scavengers`, `Other`, `Cheats` last) in both `modOptionsParser.ts` and `ModOptionsPanel.ts` (previously inverted ascending by BAR's `weight`, putting `Cheats` first).
+  - Wrapped options in a fixed-height `.modopt-scroll-viewport` (`480px`, preserving `scrollTop`) so narrow search filters never shrink page height or drag scroll; surfaced **`Server Presets`** (`Saved on server`, persisted in `<assetCacheDir>/presets.json`).
+- **Verification:** Live browser verification on `http://localhost:3000` confirmed 4:3 map thumbnails (`234×175.6px`), `0px` scroll jump during search, teamless FFA view, header Copy Link, and 0 console/API errors; full suite `npm run build && npm test` passed (`14/14` test files, `125/125` tests).

@@ -35,6 +35,43 @@ const BARB_PROFILE_ORDER = ['easy', 'medium', 'hard', 'hard_aggressive'];
 const DEFAULT_ENGINE_VERSION = '2026.09.03';
 const DEFAULT_GAME_TYPE = 'Beyond All Reason test-32279-1d0dc3b';
 
+const LOGICAL_SECTION_ORDER: Record<string, number> = {
+  options_main: 1,
+  modes: 2,
+  options_gamemodes: 2,
+  options_extra: 3,
+  options_experimental: 4,
+  raptor_defense_options: 5,
+  options_raptors: 5,
+  scav_defense_options: 6,
+  options_scavengers: 6,
+  options: 7,
+  options_cheats: 8,
+  dev: 98,
+  mapmetadata: 99,
+};
+
+function sortModOptionSections(sections: ModOptionSection[]): ModOptionSection[] {
+  return sections
+    .map((section, idx) => ({ section, idx }))
+    .sort((a, b) => {
+      const rankA =
+        LOGICAL_SECTION_ORDER[a.section.key.toLowerCase()] ??
+        50 - (a.section.weight ?? 0);
+      const rankB =
+        LOGICAL_SECTION_ORDER[b.section.key.toLowerCase()] ??
+        50 - (b.section.weight ?? 0);
+      if (rankA !== rankB) {
+        return rankA - rankB;
+      }
+      if (a.idx !== b.idx) {
+        return a.idx - b.idx;
+      }
+      return a.section.name.localeCompare(b.section.name);
+    })
+    .map(({ section }) => section);
+}
+
 // ---------------------------------------------------------------------------
 // Lua Tokenizer & Table Parser (pure TypeScript, zero external dependencies)
 // ---------------------------------------------------------------------------
@@ -974,7 +1011,7 @@ export function parseLuaModOptions(luaSource: string): {
     }
   }
 
-  return { sections, options };
+  return { sections: sortModOptionSections(sections), options };
 }
 
 export function parseLuaAiList(luaSource: string): BarAiCatalogEntry[] {
@@ -1734,7 +1771,7 @@ function buildFallbackCatalog(
     gameType,
     engineVersion,
     source: 'fallback',
-    sections,
+    sections: sortModOptionSections(sections),
     options,
     luaAIs: defaultLuaAIs(),
     skirmishAIs,

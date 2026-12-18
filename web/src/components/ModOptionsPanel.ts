@@ -28,6 +28,7 @@ import {
   isModOptionBoolTrue,
   isModOptionModified,
   normalizeModOptionDefault,
+  sortModOptionSections,
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
@@ -93,12 +94,13 @@ export class ModOptionsPanel {
     this.catalog = catalog;
     this.catalogLoading = Boolean(options?.loading);
     this.catalogError = options?.error ?? '';
-    if (catalog && !this.activeSectionKey) {
-      const firstVisible = this.getVisibleSections(catalog.sections)[0];
-      if (firstVisible) {
-        this.activeSectionKey = firstVisible.key;
-      } else {
-        this.activeSectionKey = TWEAKS_TAB_KEY;
+    if (catalog) {
+      const visible = this.getVisibleSections(catalog.sections);
+      const hasValidActive =
+        this.activeSectionKey === TWEAKS_TAB_KEY ||
+        visible.some((s) => s.key === this.activeSectionKey);
+      if (!this.activeSectionKey || !hasValidActive) {
+        this.activeSectionKey = visible[0]?.key ?? TWEAKS_TAB_KEY;
       }
     }
     if (this.latestState) {
@@ -136,9 +138,7 @@ export class ModOptionsPanel {
   }
 
   private getVisibleSections(sections: ModOptionSection[]): ModOptionSection[] {
-    const sorted = [...sections].sort(
-      (a, b) => (a.weight ?? 999) - (b.weight ?? 999),
-    );
+    const sorted = sortModOptionSections(sections);
     return sorted.filter((sec) => {
       if (this.showHidden) return true;
       if (sec.hidden) return false;
@@ -172,6 +172,11 @@ export class ModOptionsPanel {
     const locked = !isHost || isMatchStatusActive(state.matchStatus);
     const options = this.catalog?.options ?? [];
     const modifiedCount = countModifiedModOptions(options, custom.modOptions);
+    const prevScrollTop =
+      typeof this.root.querySelector === 'function'
+        ? (this.root.querySelector<HTMLElement>('.modopt-scroll-viewport')
+            ?.scrollTop ?? 0)
+        : 0;
 
     clearChildren(this.root);
 
@@ -248,6 +253,15 @@ export class ModOptionsPanel {
     details.append(summary, body);
     panel.append(details);
     this.root.append(panel);
+
+    if (prevScrollTop > 0 && typeof this.root.querySelector === 'function') {
+      const viewport = this.root.querySelector<HTMLElement>(
+        '.modopt-scroll-viewport',
+      );
+      if (viewport) {
+        viewport.scrollTop = prevScrollTop;
+      }
+    }
   }
 
   private buildPresetsToolbar(
@@ -257,6 +271,19 @@ export class ModOptionsPanel {
     locked: boolean,
   ): HTMLElement {
     const wrap = el('div', { className: 'presets-toolbar-wrap' });
+    wrap.append(
+      el('div', { className: 'presets-toolbar-header' },
+        el('span', { className: 'block-title', text: 'Server Presets' }),
+        el('span', {
+          className: 'preset-server-hint',
+          text: 'Saved on server',
+          attrs: {
+            title:
+              'Presets are stored on the server and persist across room restarts',
+          },
+        }),
+      ),
+    );
     const row = el('div', { className: 'presets-toolbar' });
 
     const select = el('select', {
@@ -791,6 +818,12 @@ export class ModOptionsPanel {
     const hasSearchOrModifiedFilter =
       this.searchQuery.trim().length > 0 || this.modifiedOnly;
 
+    const resolvedActiveKey =
+      this.activeSectionKey === TWEAKS_TAB_KEY ||
+      sections.some((s) => s.key === this.activeSectionKey)
+        ? this.activeSectionKey
+        : sections[0]?.key ?? TWEAKS_TAB_KEY;
+
     // Section tabs
     const tabsRow = el('div', {
       className: 'modoptions-tabs',
@@ -799,7 +832,7 @@ export class ModOptionsPanel {
 
     for (const sec of sections) {
       const isSelected =
-        !hasSearchOrModifiedFilter && this.activeSectionKey === sec.key;
+        !hasSearchOrModifiedFilter && resolvedActiveKey === sec.key;
       const tab = el('button', {
         className: `modoptions-tab ${isSelected ? 'is-active' : ''}`,
         text: sec.name || sec.key,
@@ -823,7 +856,7 @@ export class ModOptionsPanel {
       getTweakSlots(custom.modOptions, 'tweakdefs').length +
       getTweakSlots(custom.modOptions, 'tweakunits').length;
     const isTweaksTab =
-      !hasSearchOrModifiedFilter && this.activeSectionKey === TWEAKS_TAB_KEY;
+      !hasSearchOrModifiedFilter && resolvedActiveKey === TWEAKS_TAB_KEY;
     const tweaksTab = el('button', {
       className: `modoptions-tab modoptions-tab-tweaks ${isTweaksTab ? 'is-active' : ''}`,
       text: tweakCount > 0 ? `Tweaks (Lua) (${tweakCount})` : 'Tweaks (Lua)',
@@ -842,8 +875,11 @@ export class ModOptionsPanel {
     tabsRow.append(tweaksTab);
     container.append(tabsRow);
 
+    const scrollViewport = el('div', { className: 'modopt-scroll-viewport' });
+
     if (isTweaksTab) {
-      container.append(this.buildTweaksLuaTab(custom, locked));
+      scrollViewport.append(this.buildTweaksLuaTab(custom, locked));
+      container.append(scrollViewport);
       return container;
     }
 
@@ -864,8 +900,7 @@ export class ModOptionsPanel {
     );
 
     if (!hasSearchOrModifiedFilter) {
-      const targetSec =
-        this.activeSectionKey || sections[0]?.key || '';
+      const targetSec = resolvedActiveKey || sections[0]?.key || '';
       filtered = filtered.filter((o) => o.section === targetSec);
     } else {
       filtered = filtered.filter(
@@ -874,7 +909,7 @@ export class ModOptionsPanel {
     }
 
     if (filtered.length === 0) {
-      container.append(
+      scrollViewport.append(
         el('p', {
           className: 'empty-note',
           text: this.modifiedOnly
@@ -882,6 +917,7 @@ export class ModOptionsPanel {
             : 'No matching ModOptions in this view.',
         }),
       );
+      container.append(scrollViewport);
       return container;
     }
 
@@ -897,7 +933,8 @@ export class ModOptionsPanel {
         ),
       );
     }
-    container.append(grid);
+    scrollViewport.append(grid);
+    container.append(scrollViewport);
     return container;
   }
 

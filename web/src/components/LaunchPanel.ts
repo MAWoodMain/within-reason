@@ -8,7 +8,6 @@ import {
 } from '../dom.js';
 import {
   buildCliFallbackCommand,
-  buildInviteUrl,
   buildLaunchUri,
   formatFramesAsTime,
   formatLaunchButtonLabel,
@@ -29,6 +28,7 @@ export interface LaunchPanelProps {
   onForceStart: () => void;
   onStopMatch: () => void;
   onLeaveRoom: () => void;
+  onKickMember?: (memberId: string) => void;
 }
 
 export class LaunchPanel {
@@ -472,32 +472,48 @@ export class LaunchPanel {
     }
 
     if (aiSlotCount > 0) {
-      const aiTeamsByAlly = new Map<number, Set<number>>();
+      const skirmishTeamsByAlly = new Map<number, Set<number>>();
+      let luaAiCount = 0;
       for (const s of state.slots) {
         if (s.mode === 'ai') {
+          if (s.aiKind === 'lua') {
+            luaAiCount += 1;
+            continue;
+          }
           const ally = s.allyTeamId ?? -1;
-          let teams = aiTeamsByAlly.get(ally);
+          let teams = skirmishTeamsByAlly.get(ally);
           if (!teams) {
             teams = new Set<number>();
-            aiTeamsByAlly.set(ally, teams);
+            skirmishTeamsByAlly.set(ally, teams);
           }
           teams.add(s.teamId);
         }
       }
       const perWorker = Math.max(1, state.maxAIsPerWorker || 24);
       let estimatedWorkers = 0;
-      let totalAiTeams = 0;
-      for (const teams of aiTeamsByAlly.values()) {
-        totalAiTeams += teams.size;
+      let totalSkirmishAis = 0;
+      for (const teams of skirmishTeamsByAlly.values()) {
+        totalSkirmishAis += teams.size;
         estimatedWorkers += Math.ceil(teams.size / perWorker);
       }
-      const estRamGb = (estimatedWorkers * 2.2 + totalAiTeams * 0.08).toFixed(1);
-      panel.append(
-        el('p', {
-          className: 'hint-note',
-          text: `${totalAiTeams} BARb AI${totalAiTeams === 1 ? '' : 's'} · ${estimatedWorkers} worker${estimatedWorkers === 1 ? '' : 's'} (~${estRamGb} GB server RAM)`,
-        }),
-      );
+      const parts: string[] = [];
+      if (totalSkirmishAis > 0) {
+        const estRamGb = (estimatedWorkers * 2.2 + totalSkirmishAis * 0.08).toFixed(1);
+        parts.push(
+          `${totalSkirmishAis} Skirmish AI${totalSkirmishAis === 1 ? '' : 's'} · ${estimatedWorkers} worker${estimatedWorkers === 1 ? '' : 's'} (~${estRamGb} GB server RAM)`,
+        );
+      }
+      if (luaAiCount > 0) {
+        parts.push(`${luaAiCount} Lua AI${luaAiCount === 1 ? '' : 's'}`);
+      }
+      if (parts.length > 0) {
+        panel.append(
+          el('p', {
+            className: 'hint-note',
+            text: parts.join(' · '),
+          }),
+        );
+      }
     }
 
     // 3. Connected Players List
@@ -539,7 +555,9 @@ export class LaunchPanel {
             ? 'Spectating'
             : `Spectating (${slot.originalName})`
           : state.mode === 'custom'
-            ? `Team ${(slot.allyTeamId ?? 0) + 1}${slot.faction ? ` · ${slot.faction}` : ''}`
+            ? state.customLobby?.isFfa
+              ? `FFA P${(slot.allyTeamId ?? 0) + 1}`
+              : `Team ${(slot.allyTeamId ?? 0) + 1}`
             : `Seat: ${slot.originalName} (T${slot.teamId})`
         : 'Unseated';
 
@@ -552,6 +570,28 @@ export class LaunchPanel {
               playerStates,
             )
           : null;
+
+      const canKick =
+        isHost &&
+        !activeMatch &&
+        !member.isHost &&
+        member.memberId !== currentMemberId &&
+        Boolean(this.props.onKickMember);
+      let kickBtn: HTMLButtonElement | null = null;
+      if (canKick) {
+        kickBtn = el('button', {
+          className: 'btn btn-xs member-kick-btn',
+          text: 'Kick',
+          attrs: {
+            type: 'button',
+            'aria-label': `Kick ${member.displayName}`,
+            title: `Remove ${member.displayName} from room`,
+          },
+        });
+        kickBtn.addEventListener('click', () => {
+          this.props.onKickMember?.(member.memberId);
+        });
+      }
 
       memberList.append(
         el('li', { className: `member-row ${member.connected ? 'is-online' : 'is-offline'}` },
@@ -574,6 +614,7 @@ export class LaunchPanel {
             !member.connected
               ? el('span', { className: 'role-tag is-offline', text: 'OFFLINE' })
               : null,
+            kickBtn,
           ),
           el('div', { className: 'member-sub' },
             el('span', { className: 'member-seat', text: seatText }),
@@ -593,30 +634,7 @@ export class LaunchPanel {
     membersBlock.append(memberList);
     panel.append(membersBlock);
 
-    // 4. Invite Link Box
-    const inviteUrl = buildInviteUrl(window.location.origin, state.roomId);
-    const inviteBlock = el('div', { className: 'copy-block' },
-      el('label', {
-        className: 'block-title',
-        text: 'Invite Link',
-        attrs: { for: 'invite-url-field' },
-      }),
-      el('div', { className: 'copy-row' },
-        el('input', {
-          className: 'input input-mono',
-          attrs: {
-            id: 'invite-url-field',
-            type: 'text',
-            readonly: '',
-            value: inviteUrl,
-          },
-        }),
-        makeCopyButton(inviteUrl, 'Copy invite link'),
-      ),
-    );
-    panel.append(inviteBlock);
-
-    // 5. Launch BAR URI & CLI Fallback
+    // 4. Launch BAR URI & CLI Fallback
     const launchBlock = el('div', { className: 'launch-uri-block' },
       el('h3', {
         className: 'block-title',

@@ -19,3 +19,4 @@ export {
 } from './mapCatalog.js';
 
 export { PresetStore } from './presetStore.js';
+export { type MapPlayStat, MapStatsStore } from './mapStatsStore.js';

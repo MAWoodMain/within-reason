@@ -4,6 +4,7 @@ import type {
   BarMapCatalogEntry,
   BarMutatorCatalogEntry,
   ModOptionSchema,
+  ModOptionSection,
   RoomState,
 } from '@bar-resume/shared';
 
@@ -29,11 +30,14 @@ import {
   filterMapCatalog,
   filterModOptions,
   findBestStartboxSetIndex,
+  formatRelativePlayedTime,
   getEffectiveModOptionValues,
   getNextAvailableTweakKey,
   getTweakSlots,
   nextTeamColor,
   normalizeStartBoxFromDrag,
+  sortMapCatalog,
+  sortModOptionSections,
 } from '../src/customLobbyLogic.js';
 
 const originalFetch = globalThis.fetch;
@@ -640,5 +644,196 @@ describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
     expect(nonHostButtons[0].getAttribute('disabled')).toBe('');
     nonHostButtons[0].click();
     expect(updates).toHaveLength(2);
+  });
+
+  it('orders Main first and Cheats last, defaults to Main, and wraps options in modopt-scroll-viewport', () => {
+    const { root } = createFakeDom();
+    const panel = new ModOptionsPanel(root, {
+      onSetModOptions: () => {},
+    });
+
+    panel.setCatalog({
+      gameType: 'Beyond All Reason',
+      engineVersion: '2026',
+      source: 'sdp',
+      sections: [
+        { key: 'options_cheats', name: 'Cheats', desc: '', weight: 1 },
+        { key: 'options_extra', name: 'Extras', desc: '', weight: 2 },
+        { key: 'options_main', name: 'Main', desc: '', weight: 10 },
+      ],
+      options: [
+        {
+          key: 'cheat_opt',
+          name: 'Cheat Option',
+          desc: '',
+          section: 'options_cheats',
+          type: 'bool',
+          def: false,
+        },
+        {
+          key: 'main_opt',
+          name: 'Main Option',
+          desc: '',
+          section: 'options_main',
+          type: 'bool',
+          def: true,
+        },
+      ],
+      luaAIs: [],
+      skirmishAIs: [],
+    });
+
+    panel.render(makeCustomRoomState([]), true);
+
+    const tabs = findNodes(
+      root,
+      (n) =>
+        n.className.includes('modoptions-tab') &&
+        !n.className.includes('modoptions-tabs') &&
+        !n.className.includes('modoptions-tab-tweaks'),
+    );
+    expect(tabs.map((t) => t.textContent)).toEqual(['Main', 'Extras', 'Cheats']);
+    expect(tabs[0].className).toContain('is-active');
+    expect(tabs[2].className).not.toContain('is-active');
+
+    const viewport = findNodes(root, (n) =>
+      n.className.includes('modopt-scroll-viewport'),
+    );
+    expect(viewport).toHaveLength(1);
+    const renderedOptionLabels = findNodes(viewport[0], (n) =>
+      n.className.includes('modopt-name'),
+    );
+    expect(renderedOptionLabels.map((l) => l.textContent)).toEqual([
+      'Main Option',
+    ]);
+  });
+});
+
+describe('customLobbyLogic map sorting, relative played time, and section ordering', () => {
+  it('formats relative played times cleanly', () => {
+    const now = Date.parse('2026-12-18T12:00:00.000Z');
+    expect(formatRelativePlayedTime(null, now)).toBe('');
+    expect(formatRelativePlayedTime(undefined, now)).toBe('');
+    expect(formatRelativePlayedTime('not-a-date', now)).toBe('');
+    expect(formatRelativePlayedTime('2026-12-18T11:59:30.000Z', now)).toBe(
+      'just now',
+    );
+    expect(formatRelativePlayedTime('2026-12-18T11:55:00.000Z', now)).toBe(
+      '5m ago',
+    );
+    expect(formatRelativePlayedTime('2026-12-18T09:00:00.000Z', now)).toBe(
+      '3h ago',
+    );
+    expect(formatRelativePlayedTime('2026-12-16T12:00:00.000Z', now)).toBe(
+      '2d ago',
+    );
+    expect(formatRelativePlayedTime('2026-09-01T12:00:00.000Z', now)).toBe(
+      'Sep 1, 2026',
+    );
+  });
+
+  it('sorts maps by popular, recent, name, and size', () => {
+    const baseEntry = {
+      fileName: 'map.sd7',
+      author: 'Author',
+      description: '',
+      playerCountMin: 2,
+      playerCountMax: 16,
+      mapLists: [],
+      previewUrl: null,
+      startboxesSets: [],
+    };
+    const entries: BarMapCatalogEntry[] = [
+      {
+        ...baseEntry,
+        springName: 'Alpha Uncertified',
+        displayName: 'Alpha',
+        certified: false,
+        width: 20,
+        height: 20,
+        playCount: 0,
+        lastPlayedAt: null,
+      },
+      {
+        ...baseEntry,
+        springName: 'Zeta Certified',
+        displayName: 'Zeta',
+        certified: true,
+        width: 12,
+        height: 12,
+        playCount: 0,
+        lastPlayedAt: null,
+      },
+      {
+        ...baseEntry,
+        springName: 'Beta Popular',
+        displayName: 'Beta',
+        certified: false,
+        width: 16,
+        height: 16,
+        playCount: 5,
+        lastPlayedAt: '2026-12-18T10:00:00.000Z',
+      },
+      {
+        ...baseEntry,
+        springName: 'Gamma Recent',
+        displayName: 'Gamma',
+        certified: true,
+        width: 24,
+        height: 16,
+        playCount: 2,
+        lastPlayedAt: '2026-12-18T11:30:00.000Z',
+      },
+    ];
+
+    expect(
+      sortMapCatalog(entries, 'popular').map((m) => m.displayName),
+    ).toEqual(['Beta', 'Gamma', 'Zeta', 'Alpha']);
+
+    expect(
+      sortMapCatalog(entries, 'recent').map((m) => m.displayName),
+    ).toEqual(['Gamma', 'Beta', 'Alpha', 'Zeta']);
+
+    expect(sortMapCatalog(entries, 'name').map((m) => m.displayName)).toEqual([
+      'Alpha',
+      'Beta',
+      'Gamma',
+      'Zeta',
+    ]);
+
+    expect(sortMapCatalog(entries, 'size').map((m) => m.displayName)).toEqual([
+      'Alpha',
+      'Gamma',
+      'Beta',
+      'Zeta',
+    ]);
+  });
+
+  it('orders ModOption sections with Main first, Cheats near end, and hidden _DEV/MapMetadata last', () => {
+    const sections: ModOptionSection[] = [
+      { key: 'MapMetadata', name: 'MapMetadata', desc: '', weight: 0 },
+      { key: 'options_cheats', name: 'Cheats', desc: '', weight: 1 },
+      { key: 'options', name: 'Other', desc: '', weight: 2 },
+      { key: 'scav_defense_options', name: 'Scavengers', desc: '', weight: 3 },
+      { key: 'raptor_defense_options', name: 'Raptors', desc: '', weight: 4 },
+      { key: 'options_experimental', name: 'Experimental', desc: '', weight: 5 },
+      { key: 'options_extra', name: 'Extras', desc: '', weight: 6 },
+      { key: 'modes', name: 'GameModes', desc: '', weight: 7 },
+      { key: '_DEV', name: 'Dev', desc: '', weight: 8, hidden: true },
+      { key: 'options_main', name: 'Main', desc: '', weight: 99 },
+    ];
+
+    expect(sortModOptionSections(sections).map((s) => s.key)).toEqual([
+      'options_main',
+      'modes',
+      'options_extra',
+      'options_experimental',
+      'raptor_defense_options',
+      'scav_defense_options',
+      'options',
+      'options_cheats',
+      '_DEV',
+      'MapMetadata',
+    ]);
   });
 });

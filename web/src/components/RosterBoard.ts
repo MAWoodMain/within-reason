@@ -1,3 +1,5 @@
+import '../roster.css';
+
 import type {
   AiKind,
   BarAiCatalogEntry,
@@ -44,6 +46,7 @@ export interface RosterBoardProps {
       startBoxesSetEncoded?: string | null;
     },
   ) => void;
+  onSetFfa?: (isFfa: boolean) => void;
   onBalanceTeams?: () => void;
   onMoveToTeam?: (allyTeamId: number, playerNum?: number) => void;
   onAddAiSlot?: (params: {
@@ -69,7 +72,7 @@ export interface RosterBoardProps {
   onKickMember?: (memberId: string) => void;
 }
 
-interface QuickBotPreset {
+interface BotOptionSpec {
   id: string;
   label: string;
   aiShortName: string;
@@ -77,35 +80,27 @@ interface QuickBotPreset {
   aiOptions?: Record<string, string>;
 }
 
-const DEFAULT_BOT_PRESETS: QuickBotPreset[] = [
-  {
-    id: 'BARb:hard',
-    label: 'BARb (Hard)',
+const BARB_DIFFICULTIES: ReadonlyArray<{
+  key: string;
+  label: string;
+}> = [
+  { key: 'easy', label: 'Easy' },
+  { key: 'medium', label: 'Medium' },
+  { key: 'hard', label: 'Hard' },
+  { key: 'hard_aggressive', label: 'Hard Aggressive' },
+];
+
+const BARB_BOT_OPTIONS: ReadonlyArray<BotOptionSpec> = BARB_DIFFICULTIES.map(
+  (d) => ({
+    id: `BARb:${d.key}`,
+    label: d.label,
     aiShortName: 'BARb',
     aiKind: 'skirmish',
-    aiOptions: { profile: 'hard' },
-  },
-  {
-    id: 'BARb:medium',
-    label: 'BARb (Medium)',
-    aiShortName: 'BARb',
-    aiKind: 'skirmish',
-    aiOptions: { profile: 'medium' },
-  },
-  {
-    id: 'BARb:easy',
-    label: 'BARb (Easy)',
-    aiShortName: 'BARb',
-    aiKind: 'skirmish',
-    aiOptions: { profile: 'easy' },
-  },
-  {
-    id: 'BARb:hard_aggressive',
-    label: 'BARb (Hard Aggressive)',
-    aiShortName: 'BARb',
-    aiKind: 'skirmish',
-    aiOptions: { profile: 'hard_aggressive' },
-  },
+    aiOptions: { profile: d.key },
+  }),
+);
+
+const COOP_BOT_OPTIONS: ReadonlyArray<BotOptionSpec> = [
   {
     id: 'RaptorsAI',
     label: 'RaptorsAI',
@@ -118,6 +113,9 @@ const DEFAULT_BOT_PRESETS: QuickBotPreset[] = [
     aiShortName: 'ScavengersAI',
     aiKind: 'lua',
   },
+];
+
+const SIMPLE_LUA_BOT_OPTIONS: ReadonlyArray<BotOptionSpec> = [
   {
     id: 'SimpleAI',
     label: 'SimpleAI',
@@ -130,9 +128,16 @@ const DEFAULT_BOT_PRESETS: QuickBotPreset[] = [
     aiShortName: 'SimpleDefenderAI',
     aiKind: 'lua',
   },
+  {
+    id: 'SimpleConstructorAI',
+    label: 'SimpleConstructorAI',
+    aiShortName: 'SimpleConstructorAI',
+    aiKind: 'lua',
+  },
 ];
 
-const FACTIONS: FactionChoice[] = ['Armada', 'Cortex', 'Legion', 'Random'];
+const BONUS_PRESETS: ReadonlyArray<number> = [0, 10, 25, 50, 75, 100];
+const ADD_BOT_QUANTITIES: ReadonlyArray<1 | 2 | 4> = [1, 2, 4];
 
 export class RosterBoard {
   private readonly root: HTMLElement;
@@ -142,11 +147,38 @@ export class RosterBoard {
   private skirmishAIs: BarAiCatalogEntry[] = [];
   private mapCatalog: BarMapCatalogEntry[] = [];
 
+  private openAddBotKey: string | null = null;
+  private addBotQty: 1 | 2 | 4 = 1;
+  private addBotFeedback: { key: string; text: string } | null = null;
+  private openBonusSlot: number | null = null;
+
+  private draggedPlayerNum: number | null = null;
+  private draggedFromAllyTeamId: number | null = null;
+  private docListenersAttached = false;
+
   private latestArgs: {
     state: RoomState;
     currentMemberId: string | null;
     isHost: boolean;
   } | null = null;
+
+  private readonly onDocClick = (e: MouseEvent): void => {
+    const target = e.target as Element | null;
+    if (
+      target &&
+      (target.closest('.add-bot-popover-wrap') ||
+        target.closest('.bonus-popover-wrap'))
+    ) {
+      return;
+    }
+    this.closeAllPopovers();
+  };
+
+  private readonly onDocKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape') {
+      this.closeAllPopovers();
+    }
+  };
 
   constructor(root: HTMLElement, props: RosterBoardProps) {
     this.root = root;
@@ -172,17 +204,55 @@ export class RosterBoard {
     this.mapCatalog = maps;
   }
 
-  private getBotPresets(): QuickBotPreset[] {
-    const seen = new Set(DEFAULT_BOT_PRESETS.map((p) => p.id));
-    const list = [...DEFAULT_BOT_PRESETS];
+  private syncDocListeners(): void {
+    const needs = this.openAddBotKey !== null || this.openBonusSlot !== null;
+    if (needs && !this.docListenersAttached) {
+      document.addEventListener('click', this.onDocClick);
+      document.addEventListener('keydown', this.onDocKeyDown);
+      this.docListenersAttached = true;
+    } else if (!needs && this.docListenersAttached) {
+      document.removeEventListener('click', this.onDocClick);
+      document.removeEventListener('keydown', this.onDocKeyDown);
+      this.docListenersAttached = false;
+    }
+  }
+
+  private closeAllPopovers(): void {
+    if (this.openAddBotKey === null && this.openBonusSlot === null) {
+      return;
+    }
+    this.openAddBotKey = null;
+    this.addBotFeedback = null;
+    this.openBonusSlot = null;
+    this.syncDocListeners();
+    this.reRender();
+  }
+
+  private reRender(): void {
+    if (this.latestArgs) {
+      this.render(
+        this.latestArgs.state,
+        this.latestArgs.currentMemberId,
+        this.latestArgs.isHost,
+      );
+    }
+  }
+
+  private getExtraBotOptions(): BotOptionSpec[] {
+    const coreIds = new Set<string>([
+      ...BARB_BOT_OPTIONS.map((b) => b.id),
+      ...COOP_BOT_OPTIONS.map((b) => b.id),
+      ...SIMPLE_LUA_BOT_OPTIONS.map((b) => b.id),
+    ]);
+    const extras: BotOptionSpec[] = [];
 
     for (const ai of this.skirmishAIs) {
       if (ai.profiles && ai.profiles.length > 0) {
         for (const prof of ai.profiles) {
           const id = `${ai.shortName}:${prof.key}`;
-          if (!seen.has(id)) {
-            seen.add(id);
-            list.push({
+          if (!coreIds.has(id)) {
+            coreIds.add(id);
+            extras.push({
               id,
               label: `${ai.name || ai.shortName} (${prof.name})`,
               aiShortName: ai.shortName,
@@ -191,9 +261,9 @@ export class RosterBoard {
             });
           }
         }
-      } else if (!seen.has(ai.shortName)) {
-        seen.add(ai.shortName);
-        list.push({
+      } else if (!coreIds.has(ai.shortName)) {
+        coreIds.add(ai.shortName);
+        extras.push({
           id: ai.shortName,
           label: ai.name || ai.shortName,
           aiShortName: ai.shortName,
@@ -203,9 +273,9 @@ export class RosterBoard {
     }
 
     for (const ai of this.luaAIs) {
-      if (!seen.has(ai.shortName)) {
-        seen.add(ai.shortName);
-        list.push({
+      if (!coreIds.has(ai.shortName)) {
+        coreIds.add(ai.shortName);
+        extras.push({
           id: ai.shortName,
           label: ai.name || ai.shortName,
           aiShortName: ai.shortName,
@@ -214,7 +284,7 @@ export class RosterBoard {
       }
     }
 
-    return list;
+    return extras;
   }
 
   render(
@@ -230,6 +300,9 @@ export class RosterBoard {
       return;
     }
 
+    this.openAddBotKey = null;
+    this.openBonusSlot = null;
+    this.syncDocListeners();
     this.renderResumeLobby(state, currentMemberId, isHost);
   }
 
@@ -447,8 +520,22 @@ export class RosterBoard {
     isHost: boolean,
   ): void {
     const custom = state.customLobby!;
+    const isFfa = custom.isFfa === true;
     const activeMatch = isMatchStatusActive(state.matchStatus);
     const locked = !isHost || activeMatch;
+
+    if (locked) {
+      this.openAddBotKey = null;
+      this.addBotFeedback = null;
+      this.openBonusSlot = null;
+    } else if (
+      this.openBonusSlot !== null &&
+      !state.slots.some((s) => s.playerNum === this.openBonusSlot)
+    ) {
+      this.openBonusSlot = null;
+    }
+    this.syncDocListeners();
+
     const connectedPlayerNums = state.matchTelemetry?.connectedPlayerNums;
     const playerStates = state.matchTelemetry?.playerStates;
     const membersById = new Map<string, RoomMember>(
@@ -461,7 +548,6 @@ export class RosterBoard {
         : null;
 
     const grouped = groupSlotsByAllyTeam(state.slots);
-    const botPresets = this.getBotPresets();
 
     const section = el('section', {
       className: 'panel roster-panel custom-roster-panel',
@@ -472,190 +558,230 @@ export class RosterBoard {
     const toolbar = el('div', { className: 'custom-roster-toolbar' });
 
     if (isHost) {
-      const teamCountSelect = el('select', {
-        className: 'input input-sm team-count-select',
+      const formatGroup = el('div', {
+        className: 'format-segmented-control',
+        attrs: { role: 'group', 'aria-label': 'Game Format' },
+      });
+
+      const teamsFormatBtn = el('button', {
+        className: `format-seg-btn ${!isFfa ? 'is-selected' : ''}`,
+        text: 'Teams',
         attrs: {
-          'aria-label': 'Team Count',
+          type: 'button',
+          'aria-pressed': String(!isFfa),
           ...(activeMatch ? { disabled: '' } : {}),
         },
       });
-      const counts = [2, 3, 4, 5, 6, 8];
-      if (!counts.includes(custom.allyTeams.length)) {
-        counts.push(custom.allyTeams.length);
-        counts.sort((a, b) => a - b);
-      }
-      for (const c of counts) {
-        const opt = el('option', {
-          text: c === 2 ? '2 Teams' : c >= 6 ? `${c} Teams / FFA` : `${c} Teams`,
-          attrs: { value: String(c) },
-        });
-        if (c === custom.allyTeams.length) opt.selected = true;
-        teamCountSelect.append(opt);
-      }
-      teamCountSelect.addEventListener('change', () => {
-        const nextCount = Number(teamCountSelect.value);
-        if (!Number.isFinite(nextCount) || nextCount < 2) return;
-        const mapEntry = this.mapCatalog.find(
-          (m) => m.springName.toLowerCase() === custom.mapName.toLowerCase(),
-        );
-        const bestPresetIdx = mapEntry
-          ? findBestStartboxSetIndex(mapEntry, nextCount)
-          : null;
-        if (
-          mapEntry &&
-          bestPresetIdx !== null &&
-          mapEntry.startboxesSets[bestPresetIdx].startboxes.length >= nextCount
-        ) {
-          const teams = startboxesSetToAllyTeams(mapEntry, bestPresetIdx, nextCount);
-          this.props.onSetAllyTeamCount?.(nextCount, {
-            startBoxes: teams.slice(0, nextCount).map((t) => t.startBox),
-            startBoxPresetIndex: bestPresetIdx,
-            startBoxesSetEncoded: mapEntry.teiserverStartboxesEncoded ?? null,
-          });
-        } else {
-          this.props.onSetAllyTeamCount?.(nextCount, {
-            startBoxes: buildSyntheticStartBoxes(
-              nextCount >= 3 ? '4_corners' : 'e_vs_w',
-              nextCount,
-            ),
-            startBoxPresetIndex: null,
-            startBoxesSetEncoded: null,
-          });
+      teamsFormatBtn.addEventListener('click', () => {
+        if (isFfa && !activeMatch) {
+          this.openAddBotKey = null;
+          this.addBotFeedback = null;
+          this.openBonusSlot = null;
+          this.syncDocListeners();
+          this.props.onSetFfa?.(false);
         }
       });
 
-      const balanceBtn = el('button', {
-        className: 'btn btn-secondary btn-sm',
-        text: 'Balance Teams',
+      const ffaFormatBtn = el('button', {
+        className: `format-seg-btn ${isFfa ? 'is-selected' : ''}`,
+        text: 'FFA',
         attrs: {
           type: 'button',
+          'aria-pressed': String(isFfa),
           ...(activeMatch ? { disabled: '' } : {}),
         },
       });
-      balanceBtn.addEventListener('click', () => {
-        this.props.onBalanceTeams?.();
+      ffaFormatBtn.addEventListener('click', () => {
+        if (!isFfa && !activeMatch) {
+          this.openAddBotKey = null;
+          this.addBotFeedback = null;
+          this.openBonusSlot = null;
+          this.syncDocListeners();
+          this.props.onSetFfa?.(true);
+        }
       });
 
+      formatGroup.append(teamsFormatBtn, ffaFormatBtn);
+      toolbar.append(formatGroup);
+
+      if (!isFfa) {
+        const teamCountSelect = el('select', {
+          className: 'input input-sm team-count-select',
+          attrs: {
+            'aria-label': 'Team Count',
+            ...(activeMatch ? { disabled: '' } : {}),
+          },
+        });
+        const counts = [2, 3, 4, 5, 6, 7, 8];
+        if (
+          custom.allyTeams.length >= 2 &&
+          !counts.includes(custom.allyTeams.length)
+        ) {
+          counts.push(custom.allyTeams.length);
+          counts.sort((a, b) => a - b);
+        }
+        for (const c of counts) {
+          const opt = el('option', {
+            text: `${c} Teams`,
+            attrs: { value: String(c) },
+          });
+          if (c === custom.allyTeams.length) opt.selected = true;
+          teamCountSelect.append(opt);
+        }
+        teamCountSelect.addEventListener('change', () => {
+          const nextCount = Number(teamCountSelect.value);
+          if (!Number.isFinite(nextCount) || nextCount < 2) return;
+          const mapEntry = this.mapCatalog.find(
+            (m) => m.springName.toLowerCase() === custom.mapName.toLowerCase(),
+          );
+          const bestPresetIdx = mapEntry
+            ? findBestStartboxSetIndex(mapEntry, nextCount)
+            : null;
+          if (
+            mapEntry &&
+            bestPresetIdx !== null &&
+            mapEntry.startboxesSets[bestPresetIdx].startboxes.length >= nextCount
+          ) {
+            const teams = startboxesSetToAllyTeams(
+              mapEntry,
+              bestPresetIdx,
+              nextCount,
+            );
+            this.props.onSetAllyTeamCount?.(nextCount, {
+              startBoxes: teams.slice(0, nextCount).map((t) => t.startBox),
+              startBoxPresetIndex: bestPresetIdx,
+              startBoxesSetEncoded: mapEntry.teiserverStartboxesEncoded ?? null,
+            });
+          } else {
+            this.props.onSetAllyTeamCount?.(nextCount, {
+              startBoxes: buildSyntheticStartBoxes(
+                nextCount >= 3 ? '4_corners' : 'e_vs_w',
+                nextCount,
+              ),
+              startBoxPresetIndex: null,
+              startBoxesSetEncoded: null,
+            });
+          }
+        });
+
+        const balanceBtn = el('button', {
+          className: 'btn btn-secondary btn-sm',
+          text: 'Balance Teams',
+          attrs: {
+            type: 'button',
+            ...(activeMatch ? { disabled: '' } : {}),
+          },
+        });
+        balanceBtn.addEventListener('click', () => {
+          this.props.onBalanceTeams?.();
+        });
+
+        toolbar.append(
+          el(
+            'label',
+            { className: 'startpos-field' },
+            el('span', { className: 'field-label-inline', text: 'Teams' }),
+            teamCountSelect,
+          ),
+          balanceBtn,
+        );
+      }
+    } else {
       toolbar.append(
-        el('label', { className: 'startpos-field' },
-          el('span', { className: 'field-label-inline', text: 'Teams' }),
-          teamCountSelect,
-        ),
-        balanceBtn,
+        el('span', {
+          className: `format-badge ${isFfa ? 'is-ffa' : ''}`,
+          text: isFfa ? 'Format: FFA' : 'Format: Teams',
+        }),
       );
     }
 
-    const header = el('div', { className: 'roster-header' },
+    const header = el(
+      'div',
+      { className: 'roster-header' },
       el('h2', {
         className: 'panel-title',
-        text: 'Teams & AI Roster',
+        text: isFfa ? 'Free-For-All Roster' : 'Teams & AI Roster',
         attrs: { id: 'roster-heading' },
       }),
       toolbar,
     );
     section.append(header);
 
-    const grid = el('div', { className: 'ally-grid' });
+    if (isFfa) {
+      const combatSlots = state.slots
+        .filter((s) => s.mode !== 'spectator' && s.allyTeamId !== null)
+        .sort((a, b) => a.playerNum - b.playerNum);
+      const isCombatant =
+        mySlot !== null &&
+        mySlot.mode !== 'spectator' &&
+        mySlot.allyTeamId !== null;
 
-    for (const allyTeam of custom.allyTeams) {
-      const allyId = allyTeam.allyTeamId;
-      const slots = grouped.allyTeams.get(allyId) ?? [];
-      const teamColor = ALLY_BOX_COLORS[allyId % ALLY_BOX_COLORS.length];
-      const factionClass =
-        allyId === 0
-          ? 'faction-armada'
-          : allyId === 1
-            ? 'faction-cortex'
-            : 'faction-other';
-
-      const col = el('div', {
-        className: `ally-column ${factionClass}`,
-        attrs: { 'aria-labelledby': `ally-heading-${allyId}` },
+      const ffaPanel = el('div', {
+        className: 'ffa-panel',
+        attrs: { 'aria-labelledby': 'ffa-heading' },
       });
-      col.style.borderTopWidth = '2px';
-      col.style.borderTopColor = teamColor;
 
-      const isMyTeam = mySlot !== null && mySlot.allyTeamId === allyId;
-      const colActions = el('div', { className: 'ally-col-actions' });
+      const ffaActions = el('div', { className: 'ally-col-actions' });
 
-      if (currentMemberId !== null && !isMyTeam) {
-        const joinTeamBtn = el('button', {
+      if (currentMemberId !== null && !isCombatant) {
+        const joinFfaBtn = el('button', {
           className: 'btn btn-primary btn-xs',
-          text: 'Join Team',
+          text: 'Join FFA',
           attrs: {
             type: 'button',
             ...(activeMatch ? { disabled: '' } : {}),
           },
         });
-        joinTeamBtn.addEventListener('click', () => {
-          this.props.onMoveToTeam?.(allyId);
+        joinFfaBtn.addEventListener('click', () => {
+          this.props.onMoveToTeam?.(0);
         });
-        colActions.append(joinTeamBtn);
+        ffaActions.append(joinFfaBtn);
       }
 
       if (isHost) {
-        const botSelect = el('select', {
-          className: 'input input-xs add-bot-select',
-          attrs: {
-            'aria-label': `Add bot to ${allyTeam.name || `Team ${allyId + 1}`}`,
-            ...(activeMatch ? { disabled: '' } : {}),
-          },
-        });
-        botSelect.append(
-          el('option', { text: '+ Add Bot…', attrs: { value: '' } }),
+        const targetAllyId = custom.allyTeams[0]?.allyTeamId ?? 0;
+        ffaActions.append(
+          this.renderAddBotControl('ffa', targetAllyId, 'FFA', activeMatch),
         );
-        for (const preset of botPresets) {
-          botSelect.append(
-            el('option', { text: preset.label, attrs: { value: preset.id } }),
-          );
-        }
-        botSelect.addEventListener('change', () => {
-          const chosen = botPresets.find((p) => p.id === botSelect.value);
-          botSelect.value = '';
-          if (!chosen) return;
-          this.props.onAddAiSlot?.({
-            allyTeamId: allyId,
-            aiShortName: chosen.aiShortName,
-            aiKind: chosen.aiKind,
-            aiOptions: chosen.aiOptions,
-          });
-        });
-        colActions.append(botSelect);
       }
 
-      col.append(
-        el('div', { className: 'ally-column-header custom-ally-header' },
-          el('div', { className: 'ally-title-wrap' },
+      ffaPanel.append(
+        el(
+          'div',
+          { className: 'ffa-panel-header' },
+          el(
+            'div',
+            { className: 'ally-title-wrap' },
             el('h3', {
-              className: 'ally-title',
-              text: allyTeam.name || `Team ${allyId + 1}`,
-              attrs: { id: `ally-heading-${allyId}` },
+              className: 'ally-title ffa-title',
+              text: 'Free-For-All Players & Bots',
+              attrs: { id: 'ffa-heading' },
             }),
             el('span', {
               className: 'ally-summary',
-              text: `${slots.length} slot${slots.length === 1 ? '' : 's'}`,
+              text: `${combatSlots.length} combatant${combatSlots.length === 1 ? '' : 's'}`,
             }),
           ),
-          colActions,
+          ffaActions,
         ),
       );
 
-      if (slots.length === 0) {
-        col.append(
+      if (combatSlots.length === 0) {
+        ffaPanel.append(
           el('p', {
             className: 'empty-note',
-            text: 'Empty team — click Join Team or + Add Bot.',
+            text: 'No combatants yet — click Join FFA or + Add Bot.',
           }),
         );
       } else {
-        const list = el('ul', { className: 'slot-list' });
-        for (const slot of slots) {
+        const list = el('ul', { className: 'slot-list ffa-slot-grid' });
+        for (const slot of combatSlots) {
           list.append(
             this.renderCustomSlotCard(
               slot,
               custom.allyTeams.length,
+              true,
               membersById,
-              botPresets,
               currentMemberId,
               isHost,
               activeMatch,
@@ -666,13 +792,166 @@ export class RosterBoard {
             ),
           );
         }
-        col.append(list);
+        ffaPanel.append(list);
       }
 
-      grid.append(col);
-    }
+      section.append(ffaPanel);
+    } else {
+      const grid = el('div', { className: 'ally-grid' });
 
-    section.append(grid);
+      for (const allyTeam of custom.allyTeams) {
+        const allyId = allyTeam.allyTeamId;
+        const teamLabel = allyTeam.name || `Team ${allyId + 1}`;
+        const slots = grouped.allyTeams.get(allyId) ?? [];
+        const teamColor = ALLY_BOX_COLORS[allyId % ALLY_BOX_COLORS.length];
+        const factionClass =
+          allyId === 0
+            ? 'faction-armada'
+            : allyId === 1
+              ? 'faction-cortex'
+              : 'faction-other';
+
+        const col = el('div', {
+          className: `ally-column ${factionClass}`,
+          attrs: {
+            'aria-labelledby': `ally-heading-${allyId}`,
+            'data-ally-team-id': String(allyId),
+          },
+        });
+        col.style.borderTopWidth = '2px';
+        col.style.borderTopColor = teamColor;
+
+        if (isHost && !activeMatch) {
+          col.addEventListener('dragover', (e) => {
+            if (
+              this.draggedPlayerNum === null &&
+              !e.dataTransfer?.types.includes('text/plain')
+            ) {
+              return;
+            }
+            e.preventDefault();
+            if (e.dataTransfer) {
+              e.dataTransfer.dropEffect = 'move';
+            }
+            if (this.draggedFromAllyTeamId !== allyId) {
+              col.classList.add('is-drop-target');
+            }
+          });
+
+          col.addEventListener('dragleave', (e) => {
+            const related = e.relatedTarget as Node | null;
+            if (!related || !col.contains(related)) {
+              col.classList.remove('is-drop-target');
+            }
+          });
+
+          col.addEventListener('drop', (e) => {
+            e.preventDefault();
+            col.classList.remove('is-drop-target');
+            const raw = e.dataTransfer?.getData('text/plain');
+            const parsed =
+              raw !== undefined && raw !== '' && Number.isFinite(Number(raw))
+                ? Number(raw)
+                : this.draggedPlayerNum;
+            const sourceAllyId = this.draggedFromAllyTeamId;
+            this.draggedPlayerNum = null;
+            this.draggedFromAllyTeamId = null;
+
+            if (parsed === null || parsed === undefined || Number.isNaN(parsed)) {
+              return;
+            }
+            const draggedSlot = state.slots.find((s) => s.playerNum === parsed);
+            const currentAllyId = draggedSlot?.allyTeamId ?? sourceAllyId;
+            if (currentAllyId !== allyId) {
+              this.props.onMoveToTeam?.(allyId, parsed);
+            }
+          });
+        }
+
+        const isMyTeam = mySlot !== null && mySlot.allyTeamId === allyId;
+        const colActions = el('div', { className: 'ally-col-actions' });
+
+        if (currentMemberId !== null && !isMyTeam) {
+          const joinTeamBtn = el('button', {
+            className: 'btn btn-primary btn-xs',
+            text: 'Join Team',
+            attrs: {
+              type: 'button',
+              ...(activeMatch ? { disabled: '' } : {}),
+            },
+          });
+          joinTeamBtn.addEventListener('click', () => {
+            this.props.onMoveToTeam?.(allyId);
+          });
+          colActions.append(joinTeamBtn);
+        }
+
+        if (isHost) {
+          colActions.append(
+            this.renderAddBotControl(
+              `team:${allyId}`,
+              allyId,
+              teamLabel,
+              activeMatch,
+            ),
+          );
+        }
+
+        col.append(
+          el(
+            'div',
+            { className: 'ally-column-header custom-ally-header' },
+            el(
+              'div',
+              { className: 'ally-title-wrap' },
+              el('h3', {
+                className: 'ally-title',
+                text: teamLabel,
+                attrs: { id: `ally-heading-${allyId}` },
+              }),
+              el('span', {
+                className: 'ally-summary',
+                text: `${slots.length} slot${slots.length === 1 ? '' : 's'}`,
+              }),
+            ),
+            colActions,
+          ),
+        );
+
+        if (slots.length === 0) {
+          col.append(
+            el('p', {
+              className: 'empty-note',
+              text: 'Empty team — click Join Team or + Add Bot.',
+            }),
+          );
+        } else {
+          const list = el('ul', { className: 'slot-list' });
+          for (const slot of slots) {
+            list.append(
+              this.renderCustomSlotCard(
+                slot,
+                custom.allyTeams.length,
+                false,
+                membersById,
+                currentMemberId,
+                isHost,
+                activeMatch,
+                locked,
+                state.matchStatus,
+                connectedPlayerNums,
+                playerStates,
+              ),
+            );
+          }
+          col.append(list);
+        }
+
+        grid.append(col);
+      }
+
+      section.append(grid);
+    }
 
     // Spectators block
     const alreadySpectating =
@@ -722,13 +1001,18 @@ export class RosterBoard {
           playerStates,
         );
 
-        const card = el('li', {
-          className: `slot-card ${isSelf ? 'is-mine' : ''}`,
-        },
-          el('div', { className: 'slot-name-row' },
+        const card = el(
+          'li',
+          {
+            className: `slot-card ${isSelf ? 'is-mine' : ''}`,
+          },
+          el(
+            'div',
+            { className: 'slot-name-row' },
             el('span', {
               className: 'slot-original-name',
-              text: slot.claimedByName ?? member?.displayName ?? slot.originalName,
+              text:
+                slot.claimedByName ?? member?.displayName ?? slot.originalName,
             }),
             member?.isHost
               ? el('span', { className: 'role-tag', text: 'HOST' })
@@ -745,11 +1029,20 @@ export class RosterBoard {
           ),
         );
 
-        if (isHost && slot.claimedByMemberId && !isSelf && !activeMatch) {
+        if (
+          isHost &&
+          slot.claimedByMemberId &&
+          !isSelf &&
+          !member?.isHost &&
+          !activeMatch
+        ) {
           const kickBtn = el('button', {
-            className: 'btn btn-ghost btn-xs',
+            className: 'btn btn-ghost btn-xs slot-kick-btn',
             text: 'Kick',
-            attrs: { type: 'button' },
+            attrs: {
+              type: 'button',
+              'aria-label': `Kick ${slot.claimedByName ?? member?.displayName ?? slot.originalName}`,
+            },
           });
           kickBtn.addEventListener('click', () => {
             this.props.onKickMember?.(slot.claimedByMemberId!);
@@ -773,11 +1066,370 @@ export class RosterBoard {
     this.root.append(section);
   }
 
+  private renderAddBotControl(
+    key: string,
+    allyTeamId: number,
+    targetLabel: string,
+    activeMatch: boolean,
+  ): HTMLElement {
+    const isOpen = this.openAddBotKey === key && !activeMatch;
+    const wrap = el('div', { className: 'add-bot-popover-wrap' });
+
+    const triggerBtn = el('button', {
+      className: 'btn btn-secondary btn-xs add-bot-trigger',
+      text: '+ Add Bot',
+      attrs: {
+        type: 'button',
+        'aria-expanded': String(isOpen),
+        'aria-haspopup': 'dialog',
+        'aria-label': `Add bot to ${targetLabel}`,
+        ...(activeMatch ? { disabled: '' } : {}),
+      },
+    });
+    triggerBtn.addEventListener('click', () => {
+      if (activeMatch) return;
+      this.openBonusSlot = null;
+      if (this.openAddBotKey === key) {
+        this.openAddBotKey = null;
+        this.addBotFeedback = null;
+      } else {
+        this.openAddBotKey = key;
+        this.addBotFeedback = null;
+      }
+      this.syncDocListeners();
+      this.reRender();
+    });
+
+    wrap.append(triggerBtn);
+
+    if (isOpen) {
+      const popover = el('div', {
+        className: 'add-bot-popover',
+        attrs: {
+          role: 'dialog',
+          'aria-label': `Add Bot to ${targetLabel}`,
+        },
+      });
+
+      // Top bar: Qty toggle + Done button
+      const qtyToggle = el('div', {
+        className: 'add-bot-qty-toggle',
+        attrs: { role: 'group', 'aria-label': 'Bot quantity' },
+      });
+      const qtyButtons: HTMLButtonElement[] = [];
+
+      for (const q of ADD_BOT_QUANTITIES) {
+        const qBtn = el('button', {
+          className: `add-bot-qty-btn ${this.addBotQty === q ? 'is-selected' : ''}`,
+          text: `×${q}`,
+          attrs: {
+            type: 'button',
+            'aria-pressed': String(this.addBotQty === q),
+          },
+        });
+        qBtn.addEventListener('click', () => {
+          this.addBotQty = q;
+          for (const b of qtyButtons) {
+            const selected = b === qBtn;
+            b.classList.toggle('is-selected', selected);
+            b.setAttribute('aria-pressed', String(selected));
+          }
+        });
+        qtyButtons.push(qBtn);
+        qtyToggle.append(qBtn);
+      }
+
+      const doneBtn = el('button', {
+        className: 'btn btn-ghost btn-xs add-bot-done-btn',
+        text: 'Done',
+        attrs: { type: 'button' },
+      });
+      doneBtn.addEventListener('click', () => {
+        this.openAddBotKey = null;
+        this.addBotFeedback = null;
+        this.syncDocListeners();
+        this.reRender();
+      });
+
+      popover.append(
+        el(
+          'div',
+          { className: 'add-bot-popover-top' },
+          el(
+            'div',
+            { className: 'add-bot-qty-wrap' },
+            el('span', { className: 'add-bot-qty-label', text: 'Qty' }),
+            qtyToggle,
+          ),
+          doneBtn,
+        ),
+      );
+
+      const feedbackEl = el('div', {
+        className: 'add-bot-feedback',
+        text:
+          this.addBotFeedback && this.addBotFeedback.key === key
+            ? this.addBotFeedback.text
+            : '',
+        attrs: { 'aria-live': 'polite' },
+      });
+      popover.append(feedbackEl);
+
+      const addSection = (
+        title: string,
+        options: ReadonlyArray<BotOptionSpec>,
+      ): void => {
+        if (options.length === 0) return;
+        const grid = el('div', { className: 'add-bot-grid' });
+        for (const opt of options) {
+          const btn = el('button', {
+            className: 'add-bot-option-btn',
+            text: opt.label,
+            attrs: {
+              type: 'button',
+              title:
+                opt.aiShortName === 'BARb'
+                  ? `Add BARb (${opt.label})`
+                  : `Add ${opt.label}`,
+            },
+          });
+          btn.addEventListener('click', () => {
+            const count = this.addBotQty;
+            const summaryLabel =
+              opt.aiShortName === 'BARb' ? `BARb (${opt.label})` : opt.label;
+            const feedbackText = `Added ${count}× ${summaryLabel}`;
+            this.addBotFeedback = { key, text: feedbackText };
+            feedbackEl.textContent = feedbackText;
+            for (let i = 0; i < count; i += 1) {
+              this.props.onAddAiSlot?.({
+                allyTeamId,
+                aiShortName: opt.aiShortName,
+                aiKind: opt.aiKind,
+                ...(opt.aiOptions ? { aiOptions: opt.aiOptions } : {}),
+              });
+            }
+          });
+          grid.append(btn);
+        }
+        popover.append(
+          el(
+            'div',
+            { className: 'add-bot-section' },
+            el('div', { className: 'add-bot-section-title', text: title }),
+            grid,
+          ),
+        );
+      };
+
+      addSection('BARb AI (Skirmish)', BARB_BOT_OPTIONS);
+      addSection('Co-op / PvE AI', COOP_BOT_OPTIONS);
+      addSection('Simple LuaAIs', SIMPLE_LUA_BOT_OPTIONS);
+
+      const extras = this.getExtraBotOptions();
+      if (extras.length > 0) {
+        addSection('Other Catalog AIs', extras);
+      }
+
+      wrap.append(popover);
+    }
+
+    return wrap;
+  }
+
+  private renderBonusControl(
+    slot: RoomSlot,
+    displayName: string,
+    isHost: boolean,
+    hostLocked: boolean,
+  ): HTMLElement | null {
+    const handicap = Math.max(0, Math.min(100, slot.handicap ?? 0));
+    const canEdit = isHost && !hostLocked;
+
+    if (handicap === 0 && !canEdit) {
+      return null;
+    }
+
+    const wrap = el('div', { className: 'bonus-popover-wrap' });
+    const isOpen = canEdit && this.openBonusSlot === slot.playerNum;
+
+    if (!canEdit) {
+      wrap.append(
+        el('span', {
+          className: 'bonus-pill',
+          text: `+${handicap}%`,
+          attrs: { title: `Resource Bonus: +${handicap}%` },
+        }),
+      );
+      return wrap;
+    }
+
+    const triggerBtn =
+      handicap > 0
+        ? el('button', {
+            className: 'bonus-pill',
+            text: `+${handicap}%`,
+            attrs: {
+              type: 'button',
+              'aria-expanded': String(isOpen),
+              'aria-haspopup': 'dialog',
+              'aria-label': `Adjust resource bonus for ${displayName} (currently +${handicap}%)`,
+              title: 'Adjust Resource Bonus %',
+            },
+          })
+        : el('button', {
+            className: 'bonus-add-btn',
+            text: '+ Bonus',
+            attrs: {
+              type: 'button',
+              'aria-expanded': String(isOpen),
+              'aria-haspopup': 'dialog',
+              'aria-label': `Add resource bonus for ${displayName}`,
+              title: 'Set Resource Bonus %',
+            },
+          });
+
+    triggerBtn.addEventListener('click', () => {
+      this.openAddBotKey = null;
+      this.addBotFeedback = null;
+      this.openBonusSlot = isOpen ? null : slot.playerNum;
+      this.syncDocListeners();
+      this.reRender();
+    });
+
+    wrap.append(triggerBtn);
+
+    if (isOpen) {
+      const popover = el('div', {
+        className: 'bonus-popover',
+        attrs: {
+          role: 'dialog',
+          'aria-label': `Resource Bonus for ${displayName}`,
+        },
+      });
+
+      const readout = el('span', {
+        className: 'bonus-readout',
+        text: handicap > 0 ? `+${handicap}%` : '0%',
+      });
+
+      popover.append(
+        el(
+          'div',
+          { className: 'bonus-popover-header' },
+          el('span', {
+            className: 'bonus-popover-title',
+            text: 'Resource Bonus',
+          }),
+          readout,
+        ),
+      );
+
+      const presetsRow = el('div', { className: 'bonus-presets' });
+      const chipButtons: Array<{ val: number; btn: HTMLButtonElement }> = [];
+
+      for (const preset of BONUS_PRESETS) {
+        const chip = el('button', {
+          className: `bonus-preset-chip ${handicap === preset ? 'is-active' : ''}`,
+          text: preset === 0 ? '0%' : `+${preset}%`,
+          attrs: {
+            type: 'button',
+            'aria-pressed': String(handicap === preset),
+          },
+        });
+        chip.addEventListener('click', () => {
+          this.props.onUpdateSlotSettings?.({
+            playerNum: slot.playerNum,
+            handicap: preset,
+          });
+        });
+        chipButtons.push({ val: preset, btn: chip });
+        presetsRow.append(chip);
+      }
+
+      popover.append(presetsRow);
+
+      const minusBtn = el('button', {
+        className: 'bonus-step-btn',
+        text: '-5',
+        attrs: {
+          type: 'button',
+          'aria-label': `Decrease bonus by 5% for ${displayName}`,
+          ...(handicap <= 0 ? { disabled: '' } : {}),
+        },
+      });
+      minusBtn.addEventListener('click', () => {
+        const nextVal = Math.max(0, handicap - 5);
+        this.props.onUpdateSlotSettings?.({
+          playerNum: slot.playerNum,
+          handicap: nextVal,
+        });
+      });
+
+      const slider = el('input', {
+        className: 'bonus-slider',
+        attrs: {
+          type: 'range',
+          min: '0',
+          max: '100',
+          step: '5',
+          value: String(handicap),
+          'aria-label': `Resource bonus slider for ${displayName}`,
+        },
+      }) as HTMLInputElement;
+      slider.value = String(handicap);
+
+      slider.addEventListener('input', () => {
+        const val = Number(slider.value);
+        readout.textContent = val > 0 ? `+${val}%` : '0%';
+        for (const item of chipButtons) {
+          const active = item.val === val;
+          item.btn.classList.toggle('is-active', active);
+          item.btn.setAttribute('aria-pressed', String(active));
+        }
+      });
+
+      slider.addEventListener('change', () => {
+        const val = Number(slider.value);
+        if (Number.isFinite(val)) {
+          this.props.onUpdateSlotSettings?.({
+            playerNum: slot.playerNum,
+            handicap: Math.max(0, Math.min(100, val)),
+          });
+        }
+      });
+
+      const plusBtn = el('button', {
+        className: 'bonus-step-btn',
+        text: '+5',
+        attrs: {
+          type: 'button',
+          'aria-label': `Increase bonus by 5% for ${displayName}`,
+          ...(handicap >= 100 ? { disabled: '' } : {}),
+        },
+      });
+      plusBtn.addEventListener('click', () => {
+        const nextVal = Math.min(100, handicap + 5);
+        this.props.onUpdateSlotSettings?.({
+          playerNum: slot.playerNum,
+          handicap: nextVal,
+        });
+      });
+
+      popover.append(
+        el('div', { className: 'bonus-slider-row' }, minusBtn, slider, plusBtn),
+      );
+
+      wrap.append(popover);
+    }
+
+    return wrap;
+  }
+
   private renderCustomSlotCard(
     slot: RoomSlot,
     allyTeamCount: number,
+    isFfa: boolean,
     membersById: Map<string, RoomMember>,
-    botPresets: QuickBotPreset[],
     currentMemberId: string | null,
     isHost: boolean,
     activeMatch: boolean,
@@ -802,15 +1454,61 @@ export class RosterBoard {
       playerStates,
     );
 
+    const canDrag = isHost && !activeMatch && !isFfa;
+    const isBonusOpen = this.openBonusSlot === slot.playerNum && !hostLocked;
+
     const cardClasses = ['slot-card', 'custom-slot-card'];
     if (isSelf) cardClasses.push('is-mine');
     else if (isHuman) cardClasses.push('is-claimed');
     else if (isBot) cardClasses.push('is-ai');
+    if (canDrag) cardClasses.push('is-draggable');
 
-    const li = el('li', { className: cardClasses.join(' ') });
+    const li = el('li', {
+      className: cardClasses.join(' '),
+      attrs: {
+        'data-player-num': String(slot.playerNum),
+        ...(canDrag && !isBonusOpen ? { draggable: 'true' } : {}),
+      },
+    });
+
+    if (canDrag) {
+      li.addEventListener('dragstart', (e) => {
+        const target = e.target as Element | null;
+        if (
+          target &&
+          target !== li &&
+          (target.closest('.bonus-popover') ||
+            target.closest('button, input, select'))
+        ) {
+          e.preventDefault();
+          return;
+        }
+        this.draggedPlayerNum = slot.playerNum;
+        this.draggedFromAllyTeamId = slot.allyTeamId;
+        if (e.dataTransfer) {
+          e.dataTransfer.setData('text/plain', String(slot.playerNum));
+          e.dataTransfer.effectAllowed = 'move';
+        }
+        li.classList.add('is-dragging');
+      });
+
+      li.addEventListener('dragend', () => {
+        this.draggedPlayerNum = null;
+        this.draggedFromAllyTeamId = null;
+        li.classList.remove('is-dragging');
+        for (const col of this.root.querySelectorAll('.ally-column.is-drop-target')) {
+          col.classList.remove('is-drop-target');
+        }
+      });
+    }
 
     // Color swatch button
     const swatchColor = teamColorToCss(slot.rgbColor, slot.teamId);
+    const displayName = isBot
+      ? slot.aiDisplayName ||
+        `${slot.aiShortName ?? 'BARb'}${slot.aiOptions?.profile ? ` (${slot.aiOptions.profile})` : ''}`
+      : slot.claimedByName ?? member?.displayName ?? slot.originalName;
+
     const swatchBtn = el('button', {
       className: 'team-swatch-btn',
       attrs: {
@@ -818,7 +1516,7 @@ export class RosterBoard {
         title: canEditAppearance
           ? 'Click to cycle team color'
           : 'Team color',
-        'aria-label': `Change color for ${slot.claimedByName ?? slot.originalName}`,
+        'aria-label': `Change color for ${displayName}`,
         ...(canEditAppearance ? {} : { disabled: '' }),
       },
     });
@@ -832,142 +1530,141 @@ export class RosterBoard {
       });
     });
 
-    const displayName = isBot
-      ? slot.aiDisplayName ||
-        `${slot.aiShortName ?? 'BARb'}${slot.aiOptions?.profile ? ` (${slot.aiOptions.profile})` : ''}`
-      : slot.claimedByName ?? member?.displayName ?? slot.originalName;
-
-    const nameRow = el('div', { className: 'slot-name-row' },
-      swatchBtn,
-      el('span', { className: 'slot-original-name', text: displayName }),
-      isBot ? el('span', { className: 'role-tag role-tag-bot', text: 'AI' }) : null,
-      member?.isHost ? el('span', { className: 'role-tag', text: 'HOST' }) : null,
-      isSelf ? el('span', { className: 'role-tag is-you', text: 'YOU' }) : null,
-      liveBadge
-        ? el('span', {
-            className: `ingame-badge tone-${liveBadge.tone}`,
-            text: liveBadge.label,
-          })
-        : isHuman && member
-          ? el('span', {
-              className: `ready-badge ${member.ready ? 'is-ready' : ''}`,
-              text: member.ready ? 'Ready ✓' : 'Not Ready',
-            })
-          : null,
+    const bonusControl = this.renderBonusControl(
+      slot,
+      displayName,
+      isHost,
+      hostLocked,
     );
 
-    // Settings row: Faction + Handicap + (Bot AI Selector)
-    const settingsRow = el('div', { className: 'custom-slot-settings' });
+    const statusBadge = liveBadge
+      ? el('span', {
+          className: `ingame-badge tone-${liveBadge.tone}`,
+          text: liveBadge.label,
+        })
+      : isHuman && member
+        ? el('span', {
+            className: `ready-badge ${member.ready ? 'is-ready' : ''}`,
+            text: member.ready ? 'Ready ✓' : 'Not Ready',
+          })
+        : null;
 
-    const factionSelect = el('select', {
-      className: 'input input-xs slot-faction-select',
-      attrs: {
-        'aria-label': `Faction for ${displayName}`,
-        ...(canEditAppearance ? {} : { disabled: '' }),
-      },
-    });
-    for (const f of FACTIONS) {
-      const opt = el('option', { text: f, attrs: { value: f } });
-      if ((slot.faction ?? 'Random') === f) opt.selected = true;
-      factionSelect.append(opt);
-    }
-    factionSelect.addEventListener('change', () => {
-      this.props.onUpdateSlotSettings?.({
-        playerNum: slot.playerNum,
-        faction: factionSelect.value as FactionChoice,
+    const headerRow = el(
+      'div',
+      { className: 'slot-name-row custom-slot-header' },
+      canDrag
+        ? el('span', {
+            className: 'slot-drag-handle',
+            text: '⋮⋮',
+            attrs: { 'aria-hidden': 'true', title: 'Drag to another team' },
+          })
+        : null,
+      swatchBtn,
+      el('span', { className: 'slot-original-name', text: displayName }),
+      el(
+        'div',
+        { className: 'custom-slot-badges' },
+        isBot ? el('span', { className: 'role-tag role-tag-bot', text: 'AI' }) : null,
+        member?.isHost ? el('span', { className: 'role-tag', text: 'HOST' }) : null,
+        isSelf ? el('span', { className: 'role-tag is-you', text: 'YOU' }) : null,
+        bonusControl,
+        statusBadge,
+      ),
+    );
+
+    li.append(headerRow);
+
+    // Controls / Management row (BARb difficulty pills, move arrows, remove/kick)
+    const controlsRow = el('div', { className: 'custom-slot-controls-row' });
+
+    if (isBot && !hostLocked && (slot.aiShortName ?? 'BARb') === 'BARb') {
+      const currentProfile = slot.aiOptions?.profile ?? 'hard';
+      const pills = el('div', {
+        className: 'bot-difficulty-pills',
+        attrs: {
+          role: 'group',
+          'aria-label': `BARb difficulty for ${displayName}`,
+        },
       });
-    });
-
-    const handicapSelect = el('select', {
-      className: 'input input-xs slot-handicap-select',
-      attrs: {
-        'aria-label': `Handicap bonus for ${displayName}`,
-        title: 'Resource Bonus %',
-        ...(hostLocked ? { disabled: '' } : {}),
-      },
-    });
-    for (let h = 0; h <= 100; h += 5) {
-      const opt = el('option', {
-        text: h === 0 ? 'Bonus: 0%' : `+${h}%`,
-        attrs: { value: String(h) },
-      });
-      if ((slot.handicap ?? 0) === h) opt.selected = true;
-      handicapSelect.append(opt);
-    }
-    handicapSelect.addEventListener('change', () => {
-      this.props.onUpdateSlotSettings?.({
-        playerNum: slot.playerNum,
-        handicap: Number(handicapSelect.value),
-      });
-    });
-
-    settingsRow.append(factionSelect, handicapSelect);
-
-    if (isBot && !hostLocked) {
-      const aiSelect = el('select', {
-        className: 'input input-xs slot-ai-select',
-        attrs: { 'aria-label': `AI profile for ${displayName}` },
-      });
-      const currentAiKey = slot.aiOptions?.profile
-        ? `${slot.aiShortName ?? 'BARb'}:${slot.aiOptions.profile}`
-        : slot.aiShortName ?? 'BARb';
-
-      let matchedCurrent = false;
-      for (const preset of botPresets) {
-        const opt = el('option', {
-          text: preset.label,
-          attrs: { value: preset.id },
+      for (const diff of BARB_DIFFICULTIES) {
+        const isCurrent = currentProfile === diff.key;
+        const pillBtn = el('button', {
+          className: `bot-diff-pill ${isCurrent ? 'is-active' : ''}`,
+          text: diff.label,
+          attrs: {
+            type: 'button',
+            'aria-pressed': String(isCurrent),
+          },
         });
-        if (preset.id === currentAiKey) {
-          opt.selected = true;
-          matchedCurrent = true;
-        }
-        aiSelect.append(opt);
+        pillBtn.addEventListener('click', () => {
+          if (isCurrent) return;
+          this.props.onUpdateSlotSettings?.({
+            playerNum: slot.playerNum,
+            aiShortName: 'BARb',
+            aiKind: 'skirmish',
+            aiOptions: { profile: diff.key },
+          });
+        });
+        pills.append(pillBtn);
       }
-      if (!matchedCurrent && slot.aiShortName) {
-        const customOpt = el('option', {
-          text: slot.aiShortName,
-          attrs: { value: currentAiKey },
-        });
-        customOpt.selected = true;
-        aiSelect.append(customOpt);
-      }
-      aiSelect.addEventListener('change', () => {
-        const chosen = botPresets.find((p) => p.id === aiSelect.value);
-        if (!chosen) return;
-        this.props.onUpdateSlotSettings?.({
-          playerNum: slot.playerNum,
-          aiShortName: chosen.aiShortName,
-          aiKind: chosen.aiKind,
-          aiOptions: chosen.aiOptions ?? {},
-        });
-      });
-      settingsRow.append(aiSelect);
+      controlsRow.append(pills);
     }
 
-    // Host management row (Move team / Remove bot / Kick human)
-    const actionsRow = el('div', { className: 'custom-slot-actions' });
+    const hostActions = el('div', { className: 'custom-slot-host-actions' });
 
     if (isHost && !activeMatch) {
-      const moveSelect = el('select', {
-        className: 'input input-xs slot-move-select',
-        attrs: { 'aria-label': `Move ${displayName} to team` },
-      });
-      for (let t = 0; t < allyTeamCount; t += 1) {
-        const opt = el('option', {
-          text: `Team ${t + 1}`,
-          attrs: { value: String(t) },
+      if (!isFfa && allyTeamCount > 1 && slot.allyTeamId !== null) {
+        const currentAlly = slot.allyTeamId;
+        const prevBtn = el('button', {
+          className: 'slot-move-arrow',
+          text: '←',
+          attrs: {
+            type: 'button',
+            'aria-label': `Move ${displayName} to previous team`,
+            title:
+              currentAlly > 0
+                ? `Move to Team ${currentAlly}`
+                : 'Already on first team',
+            ...(currentAlly <= 0 ? { disabled: '' } : {}),
+          },
         });
-        if (slot.allyTeamId === t) opt.selected = true;
-        moveSelect.append(opt);
+        prevBtn.addEventListener('click', () => {
+          if (currentAlly > 0) {
+            this.props.onMoveToTeam?.(currentAlly - 1, slot.playerNum);
+          }
+        });
+
+        const nextBtn = el('button', {
+          className: 'slot-move-arrow',
+          text: '→',
+          attrs: {
+            type: 'button',
+            'aria-label': `Move ${displayName} to next team`,
+            title:
+              currentAlly < allyTeamCount - 1
+                ? `Move to Team ${currentAlly + 2}`
+                : 'Already on last team',
+            ...(currentAlly >= allyTeamCount - 1 ? { disabled: '' } : {}),
+          },
+        });
+        nextBtn.addEventListener('click', () => {
+          if (currentAlly < allyTeamCount - 1) {
+            this.props.onMoveToTeam?.(currentAlly + 1, slot.playerNum);
+          }
+        });
+
+        hostActions.append(
+          el(
+            'div',
+            {
+              className: 'slot-move-arrows',
+              attrs: { role: 'group', 'aria-label': `Move ${displayName}` },
+            },
+            prevBtn,
+            nextBtn,
+          ),
+        );
       }
-      moveSelect.addEventListener('change', () => {
-        const nextTeam = Number(moveSelect.value);
-        if (Number.isFinite(nextTeam)) {
-          this.props.onMoveToTeam?.(nextTeam, slot.playerNum);
-        }
-      });
-      actionsRow.append(moveSelect);
 
       if (isBot) {
         const removeBtn = el('button', {
@@ -981,10 +1678,10 @@ export class RosterBoard {
         removeBtn.addEventListener('click', () => {
           this.props.onRemoveSlot?.(slot.playerNum);
         });
-        actionsRow.append(removeBtn);
-      } else if (isHuman && slot.claimedByMemberId && !isSelf) {
+        hostActions.append(removeBtn);
+      } else if (isHuman && slot.claimedByMemberId && !isSelf && !member?.isHost) {
         const kickBtn = el('button', {
-          className: 'btn btn-ghost btn-xs slot-remove-btn',
+          className: 'btn btn-ghost btn-xs slot-kick-btn',
           text: 'Kick',
           attrs: {
             type: 'button',
@@ -994,14 +1691,18 @@ export class RosterBoard {
         kickBtn.addEventListener('click', () => {
           this.props.onKickMember?.(slot.claimedByMemberId!);
         });
-        actionsRow.append(kickBtn);
+        hostActions.append(kickBtn);
       }
     }
 
-    li.append(nameRow, settingsRow);
-    if (actionsRow.children.length > 0) {
-      li.append(actionsRow);
+    if (hostActions.children.length > 0) {
+      controlsRow.append(hostActions);
     }
+
+    if (controlsRow.children.length > 0) {
+      li.append(controlsRow);
+    }
+
     return li;
   }
 

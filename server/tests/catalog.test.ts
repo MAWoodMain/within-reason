@@ -10,6 +10,7 @@ import {
   detectInstalledEngineVersion,
   listBarbProfilesFromSdp,
   MapCatalogService,
+  MapStatsStore,
   ModOptionsCatalogService,
   parseLuaAiList,
   parseLuaModOptions,
@@ -232,6 +233,30 @@ Line 2 with \\"quotes\\"]],
     expect(parsed.options.find((o) => o.key === 'tweakdefs29')).toBeDefined();
   });
 
+  it('sorts ModOptions sections in logical BAR order regardless of input order or weights', () => {
+    const lua = `
+      return {
+        { key = "options_cheats", name = "Cheats", desc = "", type = "section", weight = 999 },
+        { key = "scav_defense_options", name = "Scavengers", desc = "", type = "section", weight = 100 },
+        { key = "options_experimental", name = "Experimental", desc = "", type = "section", weight = 1 },
+        { key = "options_extra", name = "Extras", desc = "", type = "section", weight = 2 },
+        { key = "modes", name = "GameModes", desc = "", type = "section", weight = 3 },
+        { key = "raptor_defense_options", name = "Raptors", desc = "", type = "section", weight = 4 },
+        { key = "options_main", name = "Main", desc = "", type = "section", weight = -50 },
+      }
+    `;
+    const parsed = parseLuaModOptions(lua);
+    expect(parsed.sections.map((s) => s.key)).toEqual([
+      'options_main',
+      'modes',
+      'options_extra',
+      'options_experimental',
+      'raptor_defense_options',
+      'scav_defense_options',
+      'options_cheats',
+    ]);
+  });
+
   it('parses LuaAI.lua entries', () => {
     const luaAi = `
       return {
@@ -307,9 +332,17 @@ Line 2 with \\"quotes\\"]],
     });
     const catalog = svc.getCatalog();
     expect(catalog.source).toBe('fallback');
-    expect(catalog.sections.map((s) => s.name)).toEqual(
-      expect.arrayContaining(['Main', 'GameModes', 'Raptors', 'Scavengers', 'Extras', 'Experimental', 'Cheats']),
-    );
+    expect(catalog.sections[0]?.key).toBe('options_main');
+    expect(catalog.sections[catalog.sections.length - 1]?.key).toBe('options_cheats');
+    expect(catalog.sections.map((s) => s.name)).toEqual([
+      'Main',
+      'GameModes',
+      'Extras',
+      'Experimental',
+      'Raptors',
+      'Scavengers',
+      'Cheats',
+    ]);
     const keys = catalog.options.map((o) => o.key);
     expect(keys).toEqual(
       expect.arrayContaining([
@@ -653,5 +686,56 @@ describe('PresetStore', () => {
     const emptyBots = imported.find((p) => p.name === 'Empty Bots Array Preset');
     expect(emptyBots?.bots).toBeUndefined();
     expect(store.list()).toHaveLength(7);
+  });
+});
+
+describe('MapStatsStore', () => {
+  it('records map plays atomically, persists across reload, handles corrupt files, and normalizes keys case-insensitively', () => {
+    const dir = makeTempDir('map-stats-');
+    const filePath = path.join(dir, 'nested', 'map-stats.json');
+
+    const store = new MapStatsStore(filePath);
+    expect(store.getAll()).toEqual({});
+    expect(store.getStat('Supreme Isthmus v2.1')).toBeNull();
+
+    const t1 = new Date('2026-12-01T10:00:00.000Z');
+    const t2 = new Date('2026-12-02T12:30:00.000Z');
+
+    const first = store.recordPlay('Supreme Isthmus v2.1', t1);
+    expect(first).toEqual({
+      mapName: 'Supreme Isthmus v2.1',
+      playCount: 1,
+      lastPlayedAt: t1.toISOString(),
+    });
+
+    const second = store.recordPlay('  supreme isthmus v2.1  ', t2);
+    expect(second).toEqual({
+      mapName: 'supreme isthmus v2.1',
+      playCount: 2,
+      lastPlayedAt: t2.toISOString(),
+    });
+
+    store.recordPlay('All That Glitters v2.2', t1);
+
+    // Case-insensitive lookup
+    expect(store.getStat('SUPREME ISTHMUS V2.1')).toMatchObject({
+      playCount: 2,
+      lastPlayedAt: t2.toISOString(),
+    });
+
+    // Persisted across reload
+    const reloaded = new MapStatsStore(filePath);
+    expect(reloaded.getStat('supreme isthmus v2.1')).toMatchObject({
+      playCount: 2,
+      lastPlayedAt: t2.toISOString(),
+    });
+    expect(reloaded.getStat('All That Glitters v2.2')?.playCount).toBe(1);
+    expect(Object.keys(reloaded.getAll())).toHaveLength(2);
+
+    // Corrupt JSON handled gracefully
+    const corruptPath = path.join(dir, 'corrupt.json');
+    fs.writeFileSync(corruptPath, '{not valid json', 'utf8');
+    const corruptStore = new MapStatsStore(corruptPath);
+    expect(corruptStore.getAll()).toEqual({});
   });
 });
