@@ -1,3 +1,183 @@
+export type RoomMode = 'custom' | 'resume';
+export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random';
+export type AiKind = 'skirmish' | 'lua';
+export type StartPosType = 0 | 1 | 2 | 3;
+
+export interface StartBoxRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface StartBoxPoint {
+  x: number;
+  y: number;
+}
+
+export interface CustomAllyTeamConfig {
+  allyTeamId: number;
+  name?: string;
+  startBox: StartBoxRect;
+}
+
+/**
+ * Extensible archive descriptor for future custom `.sdz` unit packs
+ * (see docs/CUSTOM_UNITS_NOTES.md).
+ */
+export interface MutatorArchiveSpec {
+  id: string;
+  name: string;
+  fileName: string;
+  sha256: string;
+  downloadUrl: string;
+  gameType: string;
+}
+
+export interface CustomLobbyConfig {
+  title: string;
+  engineVersion: string;
+  gameType: string;
+  mapName: string;
+  mapFileName?: string;
+  startPosType: StartPosType;
+  allyTeams: CustomAllyTeamConfig[];
+  startBoxPresetIndex: number | null;
+  startBoxesSetEncoded?: string;
+  modOptions: Record<string, string>;
+  mapOptions: Record<string, string>;
+  presetName?: string;
+  mutators?: MutatorArchiveSpec[];
+}
+
+export interface LobbyChatMessage {
+  id: string;
+  memberId: string;
+  senderName: string;
+  text: string;
+  timestamp: string;
+  isHost: boolean;
+}
+
+export interface BarStartboxPolygon {
+  poly: StartBoxPoint[];
+  rect: StartBoxRect;
+}
+
+export interface BarStartboxSet {
+  maxPlayersPerStartbox?: number;
+  startboxes: BarStartboxPolygon[];
+}
+
+export interface BarMapCatalogEntry {
+  springName: string;
+  displayName: string;
+  fileName: string;
+  author: string;
+  description: string;
+  certified: boolean;
+  width: number;
+  height: number;
+  playerCountMin: number;
+  playerCountMax: number;
+  mapLists: string[];
+  previewUrl: string | null;
+  startboxesSets: BarStartboxSet[];
+  teiserverStartboxesEncoded?: string;
+  isLocalOnly?: boolean;
+}
+
+export type ModOptionType =
+  | 'bool'
+  | 'number'
+  | 'list'
+  | 'string'
+  | 'subheader'
+  | 'separator'
+  | 'link';
+
+export interface ModOptionSection {
+  key: string;
+  name: string;
+  desc: string;
+  weight?: number;
+  hidden?: boolean;
+}
+
+export interface ModOptionListItem {
+  key: string;
+  name: string;
+  desc: string;
+  lock?: string[];
+  unlock?: string[];
+}
+
+export interface ModOptionSchema {
+  key: string;
+  name: string;
+  desc: string;
+  hint?: string;
+  section: string;
+  type: ModOptionType;
+  def?: string | number | boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  maxlen?: number;
+  items?: ModOptionListItem[];
+  hidden?: boolean;
+  lock?: string[];
+  unlock?: string[];
+}
+
+export interface BarAiProfile {
+  key: string;
+  name: string;
+  desc?: string;
+}
+
+export interface BarAiCatalogEntry {
+  shortName: string;
+  name: string;
+  desc: string;
+  kind: AiKind;
+  version?: string;
+  profiles?: BarAiProfile[];
+}
+
+export interface BarModOptionsCatalog {
+  gameType: string;
+  engineVersion: string;
+  source: 'sdp' | 'fallback';
+  sections: ModOptionSection[];
+  options: ModOptionSchema[];
+  luaAIs: BarAiCatalogEntry[];
+  skirmishAIs: BarAiCatalogEntry[];
+}
+
+export interface LobbyPresetBot {
+  allyTeamId: number;
+  aiShortName: string;
+  aiVersion?: string;
+  aiKind: AiKind;
+  aiOptions?: Record<string, string>;
+  faction?: FactionChoice;
+  handicap?: number;
+}
+
+export interface LobbyPreset {
+  id: string;
+  name: string;
+  description?: string;
+  builtIn?: boolean;
+  updatedAt: string;
+  mapName?: string;
+  startPosType?: StartPosType;
+  modOptions: Record<string, string>;
+  startBoxes?: StartBoxRect[];
+  bots?: LobbyPresetBot[];
+}
+
 export type PlayerStatusKind = 'active' | 'resigned' | 'disconnected' | 'spectator';
 
 export interface ReplayPlayerInfo {
@@ -131,6 +311,12 @@ export interface SlotAssignment {
   aiShortName?: string;
   aiVersion?: string;
   aiOptions?: Record<string, string>;
+  /** Custom-lobby fields */
+  faction?: FactionChoice;
+  rgbColor?: [number, number, number];
+  handicap?: number;
+  aiKind?: AiKind;
+  aiDisplayName?: string;
 }
 
 export interface RoomMember {
@@ -175,12 +361,15 @@ export interface MatchTelemetry {
 
 export interface RoomState {
   roomId: string;
+  mode: RoomMode;
   createdAt: string;
-  replay: ReplaySummary;
+  replay: ReplaySummary | null;
+  customLobby?: CustomLobbyConfig;
   targetFrame: number;
   maxAIsPerWorker: number;
   slots: SlotAssignment[];
   members: RoomMember[];
+  chatMessages?: LobbyChatMessage[];
   matchStatus: MatchStatus;
   matchStatusDetail?: string;
   replayProgressFrame?: number;
@@ -238,6 +427,7 @@ export interface LaunchPayload {
   hostPort: number;
   myPlayerName: string;
   myPasswd: string;
+  mutators?: MutatorArchiveSpec[];
 }
 
 export type ClientWsMessage =
@@ -262,10 +452,63 @@ export type ClientWsMessage =
   | { type: 'set_ready'; ready: boolean }
   | { type: 'start_match' }
   | { type: 'force_start' }
-  | { type: 'stop_match' };
+  | { type: 'stop_match' }
+  | {
+      type: 'update_custom_config';
+      title?: string;
+      mapName?: string;
+      mapFileName?: string;
+      gameType?: string;
+      startPosType?: StartPosType;
+      startBoxPresetIndex?: number | null;
+      startBoxesSetEncoded?: string | null;
+      allyTeams?: CustomAllyTeamConfig[];
+      mapOptions?: Record<string, string>;
+      presetName?: string | null;
+    }
+  | {
+      type: 'set_mod_options';
+      updates: Record<string, string | null>;
+      replaceAll?: boolean;
+      presetName?: string | null;
+    }
+  | {
+      type: 'add_ai_slot';
+      allyTeamId: number;
+      aiShortName: string;
+      aiVersion?: string;
+      aiKind?: AiKind;
+      aiOptions?: Record<string, string>;
+      faction?: FactionChoice;
+      handicap?: number;
+    }
+  | { type: 'remove_slot'; playerNum: number }
+  | {
+      type: 'set_ally_team_count';
+      count: number;
+      startBoxes?: StartBoxRect[];
+      startBoxPresetIndex?: number | null;
+      startBoxesSetEncoded?: string | null;
+    }
+  | { type: 'move_to_team'; allyTeamId: number; playerNum?: number }
+  | {
+      type: 'update_slot_settings';
+      playerNum?: number;
+      faction?: FactionChoice;
+      rgbColor?: [number, number, number];
+      handicap?: number;
+      aiShortName?: string;
+      aiVersion?: string;
+      aiKind?: AiKind;
+      aiOptions?: Record<string, string>;
+    }
+  | { type: 'balance_teams' }
+  | { type: 'send_chat'; text: string }
+  | { type: 'kick_member'; memberId: string };
 
 export type ServerWsMessage =
   | { type: 'room_state'; state: RoomState }
+  | { type: 'chat_message'; message: LobbyChatMessage }
   | {
       type: 'match_status';
       status: MatchStatus;

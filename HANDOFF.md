@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 
 ## Current State
 
-- **Active Phase:** Production-Hardened & Packaged for GitHub GHCR / Unraid NAS!
-- **Last Completed Milestone:** BAR Tactical UI redesign, public-facing security hardening (pre-upload auth gate, signed `HttpOnly` session cookies, instance-wide brute-force rate limiter, authenticated launcher downloads), clean-container `MatchRunner` asset provisioning, and 5-stage `Dockerfile` + GitHub Actions GHCR pipeline (`ghcr.io/mawoodmain/bar-resume:latest`) (`2026-12-18 17:04 UTC`).
+- **Active Phase:** Custom BAR Lobbies v1 implemented on `support_custom_lobbies` (ready for live graphical playtesting & iteration).
+- **Last Completed Milestone:** Dual-mode (`custom` | `resume`) rooms, official BAR map catalog + interactive/polygon start boxes, dynamic `ModOptions.lua` & `LuaAI.lua` SDP parser, server presets + Chobby `optionsPresets.json` import, raw-Lua TweakDefs editor, custom roster (factions/colors/handicaps/`BARb`+LuaAIs/Balance/Kick), live lobby chat, Recoil UDP `AutohostInterface` custom `MatchRunner`, and live headless Custom Lobby E2E verification (`2026-12-18 22:07 UTC`).
 - **Git Repo:** `~/code/bar-resume` → `https://github.com/MAWoodMain/bar-resume` (GHCR package `ghcr.io/mawoodmain/bar-resume:latest`).
 - **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 

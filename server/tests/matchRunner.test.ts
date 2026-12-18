@@ -1321,6 +1321,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
     await runner.stop();
     expect(runner.getTelemetry()).toEqual({
       connectedPlayerNums: [],
+      playerStates: {},
       syncProgress: null,
       recentLogs: [],
     });
@@ -1459,6 +1460,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
     if (stoppedMsg.type !== 'room_state') throw new Error('unexpected');
     expect(stoppedMsg.state.matchTelemetry).toEqual({
       connectedPlayerNums: [],
+      playerStates: {},
       syncProgress: null,
       recentLogs: [],
     });

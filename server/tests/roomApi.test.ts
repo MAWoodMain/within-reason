@@ -1243,7 +1243,8 @@ describe('RoomManager & HTTP/WS API', () => {
     };
     expect(created.roomId).toBeTruthy();
     expect(created.state.targetFrame).toBe(100);
-    expect(created.state.replay.players.length).toBe(7); // 3v3 + 1 spec
+    expect(created.state.replay).not.toBeNull();
+    expect(created.state.replay!.players.length).toBe(7); // 3v3 + 1 spec
     expect(fs.readFileSync(newerPath).equals(newerSdfz)).toBe(true);
   });
 
@@ -1828,7 +1829,7 @@ describe('RoomManager & HTTP/WS API', () => {
       friendWs.ws,
       (m) =>
         m.type === 'room_state' &&
-        m.state.replay.mapName === 'Full Metal Plate 1.7',
+        m.state.replay?.mapName === 'Full Metal Plate 1.7',
     );
     const replaceForm = new FormData();
     replaceForm.set(
@@ -1850,7 +1851,8 @@ describe('RoomManager & HTTP/WS API', () => {
     expect(replaceRes.status).toBe(200);
     const replacedBody = (await replaceRes.json()) as { state: RoomState };
     expect(replacedBody.state.roomId).toBe(created.roomId);
-    expect(replacedBody.state.replay.mapName).toBe('Full Metal Plate 1.7');
+    expect(replacedBody.state.replay).not.toBeNull();
+    expect(replacedBody.state.replay!.mapName).toBe('Full Metal Plate 1.7');
     expect(replacedBody.state.members).toHaveLength(2);
     expect(
       replacedBody.state.members.every(
@@ -1861,7 +1863,8 @@ describe('RoomManager & HTTP/WS API', () => {
     const wsUpdate = await friendReceivedNewReplay;
     expect(wsUpdate.type).toBe('room_state');
     if (wsUpdate.type !== 'room_state') throw new Error('unexpected');
-    expect(wsUpdate.state.replay.mapName).toBe('Full Metal Plate 1.7');
+    expect(wsUpdate.state.replay).not.toBeNull();
+    expect(wsUpdate.state.replay!.mapName).toBe('Full Metal Plate 1.7');
     expect(wsUpdate.state.slots.filter((s) => s.mode !== 'spectator')).toHaveLength(2);
 
     // Friend can immediately claim slot 0 on the new replay using the SAME WS & token
@@ -1971,8 +1974,9 @@ describe('RoomManager & HTTP/WS API', () => {
       (s) => s.claimedByMemberId === w2.memberId,
     )!;
     expect(dynSlot.isDynamicSpectator).toBe(true);
+    expect(w2Msg.state.replay).not.toBeNull();
     expect(dynSlot.playerNum).toBeGreaterThan(
-      w2Msg.state.replay.maxPlayerNumSeen,
+      w2Msg.state.replay!.maxPlayerNumSeen,
     );
 
     // Dynamic spectator can fetch a valid /launch payload

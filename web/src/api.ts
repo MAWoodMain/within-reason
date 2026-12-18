@@ -1,12 +1,20 @@
 import type {
+  BarMapCatalogEntry,
+  BarModOptionsCatalog,
   ClientWsMessage,
+  CustomAllyTeamConfig,
   LaunchPayload,
+  LobbyChatMessage,
+  LobbyPreset,
+  LobbyPresetBot,
   LocalReplayEntry,
   MatchStatus,
   MatchTelemetry,
   ReplayPreviewData,
   RoomState,
   ServerWsMessage,
+  StartBoxRect,
+  StartPosType,
 } from '@bar-resume/shared';
 
 export interface AuthRoomSession {
@@ -359,10 +367,171 @@ export function buildMinimapImageUrl(roomId: string, token: string): string {
   return `/api/rooms/${encodeURIComponent(roomId)}/minimap?token=${encodeURIComponent(token)}`;
 }
 
+export interface MapCatalogResponse {
+  maps: BarMapCatalogEntry[];
+  fetchedAt: number;
+  source: 'remote' | 'local';
+}
+
+export async function fetchMapCatalog(): Promise<MapCatalogResponse> {
+  const res = await fetch('/api/catalog/maps', {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<MapCatalogResponse>(res);
+}
+
+export function getCatalogMinimapUrl(mapName: string, token?: string): string {
+  const base = `/api/catalog/minimap?map=${encodeURIComponent(mapName)}`;
+  return token ? `${base}&token=${encodeURIComponent(token)}` : base;
+}
+
+export async function fetchModOptionsCatalog(
+  gameType?: string,
+): Promise<BarModOptionsCatalog> {
+  const qs =
+    gameType && gameType.trim().length > 0
+      ? `?gameType=${encodeURIComponent(gameType.trim())}`
+      : '';
+  const res = await fetch(`/api/catalog/modoptions${qs}`, {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<BarModOptionsCatalog>(res);
+}
+
+export async function fetchPresets(): Promise<LobbyPreset[]> {
+  const res = await fetch('/api/presets', {
+    credentials: 'same-origin',
+  });
+  const data = await parseJsonResponse<{ presets?: LobbyPreset[] }>(res);
+  return Array.isArray(data.presets) ? data.presets : [];
+}
+
+export async function savePreset(params: {
+  name: string;
+  description?: string;
+  mapName?: string;
+  startPosType?: StartPosType;
+  modOptions: Record<string, string>;
+  startBoxes?: StartBoxRect[];
+  bots?: LobbyPresetBot[];
+}): Promise<LobbyPreset> {
+  const res = await fetch('/api/presets', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(params),
+  });
+  const data = await parseJsonResponse<{ preset: LobbyPreset }>(res);
+  return data.preset;
+}
+
+export async function deletePreset(id: string): Promise<void> {
+  const res = await fetch(`/api/presets/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+  });
+  await parseJsonResponse<{ ok?: boolean }>(res);
+}
+
+export async function importChobbyPresets(
+  rawJson: Record<string, unknown>,
+): Promise<{ imported: LobbyPreset[]; count: number }> {
+  const res = await fetch('/api/presets/import-chobby', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ rawJson }),
+  });
+  return parseJsonResponse<{ imported: LobbyPreset[]; count: number }>(res);
+}
+
+export interface CreateCustomRoomParams {
+  hostSecret?: string;
+  passcode: string;
+  hostName?: string;
+  title?: string;
+  mapName?: string;
+  mapFileName?: string;
+  gameType?: string;
+  engineVersion?: string;
+  startPosType?: StartPosType;
+  allyTeams?: CustomAllyTeamConfig[];
+  startBoxPresetIndex?: number | null;
+  startBoxesSetEncoded?: string;
+  modOptions?: Record<string, string>;
+  presetName?: string;
+}
+
+export async function createCustomRoom(
+  params: CreateCustomRoomParams,
+): Promise<CreateRoomResponse> {
+  const payload: Record<string, unknown> = {
+    mode: 'custom',
+    passcode: params.passcode,
+  };
+  if (params.hostName && params.hostName.trim().length > 0) {
+    payload.hostName = params.hostName.trim();
+  }
+  if (params.title !== undefined && params.title.trim().length > 0) {
+    payload.title = params.title.trim();
+  }
+  if (params.mapName !== undefined && params.mapName.trim().length > 0) {
+    payload.mapName = params.mapName.trim();
+  }
+  if (params.mapFileName !== undefined && params.mapFileName.trim().length > 0) {
+    payload.mapFileName = params.mapFileName.trim();
+  }
+  if (params.gameType !== undefined && params.gameType.trim().length > 0) {
+    payload.gameType = params.gameType.trim();
+  }
+  if (params.engineVersion !== undefined && params.engineVersion.trim().length > 0) {
+    payload.engineVersion = params.engineVersion.trim();
+  }
+  if (params.startPosType !== undefined) {
+    payload.startPosType = params.startPosType;
+  }
+  if (params.allyTeams !== undefined) {
+    payload.allyTeams = params.allyTeams;
+  }
+  if (params.startBoxPresetIndex !== undefined) {
+    payload.startBoxPresetIndex = params.startBoxPresetIndex;
+  }
+  if (params.startBoxesSetEncoded !== undefined) {
+    payload.startBoxesSetEncoded = params.startBoxesSetEncoded;
+  }
+  if (params.modOptions !== undefined) {
+    payload.modOptions = params.modOptions;
+  }
+  if (params.presetName !== undefined && params.presetName.trim().length > 0) {
+    payload.presetName = params.presetName.trim();
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (typeof params.hostSecret === 'string' && params.hostSecret.length > 0) {
+    headers['X-Host-Secret'] = params.hostSecret;
+  }
+
+  const res = await fetch('/api/rooms', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  return parseJsonResponse<CreateRoomResponse>(res);
+}
+
 export type WsConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'closed';
 
 export interface RoomSocketHandlers {
   onState: (state: RoomState) => void;
+  onChatMessage?: (message: LobbyChatMessage) => void;
   onMatchStatus: (msg: {
     status: MatchStatus;
     detail?: string;
@@ -447,6 +616,8 @@ export class RoomSocketClient {
 
       if (msg.type === 'room_state') {
         this.handlers.onState(msg.state);
+      } else if (msg.type === 'chat_message') {
+        this.handlers.onChatMessage?.(msg.message);
       } else if (msg.type === 'match_status') {
         this.handlers.onMatchStatus({
           status: msg.status,
@@ -468,7 +639,13 @@ export class RoomSocketClient {
         this.handlers.onConnectionChange('closed');
         return;
       }
-      // 1000 normal close from server ("Room replaced by host") shouldn't spin forever
+      // 4003 (kicked by host) or 1000 normal close from server shouldn't spin forever
+      if (event.code === 4003) {
+        this.closedByUser = true;
+        this.handlers.onConnectionChange('closed');
+        this.handlers.onError('KICKED', event.reason || 'Removed from lobby by host');
+        return;
+      }
       if (event.code === 1000 && event.reason) {
         this.handlers.onConnectionChange('closed');
         this.handlers.onError('ROOM_CLOSED', event.reason);

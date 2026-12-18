@@ -1,0 +1,981 @@
+import type {
+  BarMapCatalogEntry,
+  CustomAllyTeamConfig,
+  RoomState,
+  StartPosType,
+} from '@bar-resume/shared';
+
+import { getCatalogMinimapUrl } from '../api.js';
+import {
+  ALLY_BOX_COLORS,
+  buildSyntheticStartBoxes,
+  clampStartBoxRect,
+  filterMapCatalog,
+  findBestStartboxSetIndex,
+  type MapFilterCategory,
+  normalizeStartBoxFromDrag,
+  polygonCentroid,
+  startboxesSetToAllyTeams,
+  type SyntheticBoxPreset,
+} from '../customLobbyLogic.js';
+import { clearChildren, el } from '../dom.js';
+import { computeMinimapViewport } from '../previewLogic.js';
+import { isMatchStatusActive } from '../rosterLogic.js';
+
+export interface MapConfigUpdatePayload {
+  title?: string;
+  mapName?: string;
+  mapFileName?: string;
+  startPosType?: StartPosType;
+  startBoxPresetIndex?: number | null;
+  startBoxesSetEncoded?: string | null;
+  allyTeams?: CustomAllyTeamConfig[];
+}
+
+export interface MapAndBoxesPanelProps {
+  onUpdateCustomConfig: (patch: MapConfigUpdatePayload) => void;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return `rgba(56, 189, 248, ${alpha})`;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export class MapAndBoxesPanel {
+  private readonly root: HTMLElement;
+  private readonly props: MapAndBoxesPanelProps;
+
+  private mapCatalog: BarMapCatalogEntry[] = [];
+  private mapCatalogLoading = false;
+  private mapCatalogError = '';
+
+  private latestState: RoomState | null = null;
+  private latestToken = '';
+  private latestIsHost = false;
+
+  private selectedEditTeamIdx = 0;
+  private modalOpen = false;
+  private modalSearch = '';
+  private modalCategory: MapFilterCategory = 'all';
+  private customMapInput = '';
+
+  private minimapCanvas: HTMLCanvasElement | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+
+  private loadedMapKey = '';
+  private minimapImage: HTMLImageElement | null = null;
+  private minimapImageReady = false;
+  private minimapImageFailed = false;
+
+  private dragStart: { x: number; y: number } | null = null;
+  private dragCurrent: { x: number; y: number } | null = null;
+  private modalOverlayEl: HTMLElement | null = null;
+
+  constructor(root: HTMLElement, props: MapAndBoxesPanelProps) {
+    this.root = root;
+    this.props = props;
+  }
+
+  setMapCatalog(
+    maps: BarMapCatalogEntry[],
+    options?: { loading?: boolean; error?: string },
+  ): void {
+    this.mapCatalog = maps;
+    this.mapCatalogLoading = Boolean(options?.loading);
+    this.mapCatalogError = options?.error ?? '';
+    if (this.latestState) {
+      this.render(this.latestState, this.latestToken, this.latestIsHost);
+    }
+    if (this.modalOpen && this.modalOverlayEl) {
+      this.renderModalBody();
+    }
+  }
+
+  destroy(): void {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.closeModal();
+  }
+
+  private findCatalogEntry(mapName: string): BarMapCatalogEntry | undefined {
+    const low = mapName.trim().toLowerCase();
+    return this.mapCatalog.find(
+      (m) =>
+        m.springName.toLowerCase() === low ||
+        m.displayName.toLowerCase() === low,
+    );
+  }
+
+  private ensureMinimapImage(
+    mapName: string,
+    _catalogEntry: BarMapCatalogEntry | undefined,
+    token: string,
+  ): void {
+    const key = mapName;
+    if (this.loadedMapKey === key) return;
+
+    this.loadedMapKey = key;
+    this.minimapImageReady = false;
+    this.minimapImageFailed = false;
+
+    // Always draw from our same-origin authenticated proxy to avoid CORS/CSP issues on canvas.
+    const minimapUrl = getCatalogMinimapUrl(mapName, token);
+
+    const img = new Image();
+    img.onload = () => {
+      if (this.loadedMapKey !== key) return;
+      this.minimapImageReady = true;
+      this.minimapImageFailed = false;
+      this.drawCanvas();
+    };
+    img.onerror = () => {
+      if (this.loadedMapKey !== key) return;
+      this.minimapImageReady = false;
+      this.minimapImageFailed = true;
+      this.drawCanvas();
+    };
+
+    this.minimapImage = img;
+    img.src = minimapUrl;
+  }
+
+  render(state: RoomState, token: string, isHost: boolean): void {
+    this.latestState = state;
+    this.latestToken = token;
+    this.latestIsHost = isHost;
+
+    if (state.mode !== 'custom' || !state.customLobby) {
+      clearChildren(this.root);
+      this.closeModal();
+      return;
+    }
+
+    const custom = state.customLobby;
+    const locked = !isHost || isMatchStatusActive(state.matchStatus);
+    const catalogEntry = this.findCatalogEntry(custom.mapName);
+
+    if (this.selectedEditTeamIdx >= custom.allyTeams.length) {
+      this.selectedEditTeamIdx = Math.max(0, custom.allyTeams.length - 1);
+    }
+
+    this.ensureMinimapImage(custom.mapName, catalogEntry, token);
+
+    clearChildren(this.root);
+    this.resizeObserver?.disconnect();
+
+    const panel = el('section', {
+      className: 'panel custom-map-panel',
+      attrs: { 'aria-labelledby': 'custom-map-heading' },
+    });
+
+    // Header: Map info + Browse Maps + StartPosType
+    const browseBtn = el('button', {
+      className: 'btn btn-primary btn-sm',
+      text: 'Browse Maps',
+      attrs: {
+        type: 'button',
+        ...(locked
+          ? {
+              disabled: '',
+              title: isHost
+                ? 'Stop match before changing map'
+                : 'Only the host can change the map',
+            }
+          : {}),
+      },
+    });
+    browseBtn.addEventListener('click', () => {
+      if (!locked) {
+        this.openModal();
+      }
+    });
+
+    const startPosSelect = el('select', {
+      className: 'input input-sm startpos-select',
+      attrs: {
+        'aria-label': 'Start Position Type',
+        ...(locked ? { disabled: '' } : {}),
+      },
+    });
+    const startPosOptions: Array<{ value: StartPosType; label: string }> = [
+      { value: 2, label: 'Choose in game' },
+      { value: 0, label: 'Fixed positions' },
+      { value: 1, label: 'Random positions' },
+      { value: 3, label: 'Choose before game' },
+    ];
+    for (const opt of startPosOptions) {
+      const o = el('option', {
+        text: opt.label,
+        attrs: { value: String(opt.value) },
+      });
+      if (custom.startPosType === opt.value) {
+        o.selected = true;
+      }
+      startPosSelect.append(o);
+    }
+    startPosSelect.addEventListener('change', () => {
+      const parsed = Number(startPosSelect.value) as StartPosType;
+      this.props.onUpdateCustomConfig({ startPosType: parsed });
+    });
+
+    const metaChips = el('div', { className: 'meta-chips' },
+      el('span', { className: 'meta-chip', text: custom.mapName }),
+      catalogEntry
+        ? el('span', {
+            className: 'meta-chip',
+            text: `${catalogEntry.width}×${catalogEntry.height}`,
+          })
+        : null,
+      catalogEntry?.author
+        ? el('span', {
+            className: 'meta-chip',
+            text: `By ${catalogEntry.author}`,
+          })
+        : null,
+      catalogEntry?.certified
+        ? el('span', {
+            className: 'meta-chip chip-certified',
+            text: 'Certified',
+          })
+        : null,
+      el('span', { className: 'meta-chip', text: custom.gameType }),
+      el('span', {
+        className: 'meta-chip',
+        text: `Engine ${custom.engineVersion}`,
+      }),
+      custom.presetName
+        ? el('span', {
+            className: 'meta-chip chip-preset',
+            text: `Preset: ${custom.presetName}`,
+          })
+        : null,
+    );
+
+    const header = el('div', { className: 'custom-map-header' },
+      el('div', { className: 'custom-map-title-block' },
+        el('div', { className: 'custom-map-title-row' },
+          el('h2', {
+            className: 'panel-title',
+            text: catalogEntry?.displayName || custom.mapName || 'Custom Match',
+            attrs: { id: 'custom-map-heading' },
+          }),
+          custom.title
+            ? el('span', {
+                className: 'custom-room-title-badge',
+                text: custom.title,
+              })
+            : null,
+        ),
+        metaChips,
+      ),
+      el('div', { className: 'custom-map-actions' },
+        el('label', { className: 'startpos-field' },
+          el('span', { className: 'field-label-inline', text: 'Start Pos' }),
+          startPosSelect,
+        ),
+        isHost ? browseBtn : null,
+      ),
+    );
+
+    panel.append(header);
+
+    // Body grid: Start Box Canvas + Controls
+    const body = el('div', { className: 'custom-map-body' });
+
+    const canvasWrap = el('div', { className: 'startbox-canvas-wrap' });
+    const canvas = el('canvas', {
+      className: `startbox-canvas ${!locked ? 'is-editable' : ''}`,
+      attrs: {
+        role: 'img',
+        'aria-label': `Start boxes on ${catalogEntry?.displayName || custom.mapName}`,
+      },
+    });
+    this.minimapCanvas = canvas;
+    this.attachCanvasHandlers(canvas, locked);
+    canvasWrap.append(canvas);
+
+    this.resizeObserver = new ResizeObserver(() => {
+      this.drawCanvas();
+    });
+    this.resizeObserver.observe(canvasWrap);
+
+    // Right-side Start Box Controls
+    const controlsCol = el('div', { className: 'startbox-controls-col' });
+
+    const teamSelectorBlock = el('div', { className: 'startbox-section' },
+      el('h3', {
+        className: 'block-title',
+        text: locked ? 'Team Start Boxes' : 'Draw / Edit Start Box',
+      }),
+    );
+
+    const teamPills = el('div', { className: 'startbox-team-pills' });
+    custom.allyTeams.forEach((team, idx) => {
+      const color = ALLY_BOX_COLORS[idx % ALLY_BOX_COLORS.length];
+      const isSelected = idx === this.selectedEditTeamIdx;
+      const btn = el('button', {
+        className: `startbox-team-pill ${isSelected ? 'is-active' : ''}`,
+        attrs: {
+          type: 'button',
+          ...(locked ? { disabled: '' } : {}),
+        },
+      },
+        el('span', {
+          className: 'startbox-color-dot',
+          attrs: { 'aria-hidden': 'true' },
+        }),
+        el('span', { text: team.name || `Team ${idx + 1}` }),
+      );
+      const dot = btn.querySelector<HTMLElement>('.startbox-color-dot');
+      if (dot) dot.style.backgroundColor = color;
+      if (isSelected) {
+        btn.style.borderColor = color;
+      }
+      btn.addEventListener('click', () => {
+        this.selectedEditTeamIdx = idx;
+        this.render(state, token, isHost);
+      });
+      teamPills.append(btn);
+    });
+    teamSelectorBlock.append(teamPills);
+
+    if (!locked) {
+      teamSelectorBlock.append(
+        el('p', {
+          className: 'hint-note',
+          text: `Click & drag on the map to draw the start box for ${custom.allyTeams[this.selectedEditTeamIdx]?.name || `Team ${this.selectedEditTeamIdx + 1}`}.`,
+        }),
+      );
+    }
+    controlsCol.append(teamSelectorBlock);
+
+    if (!locked) {
+      // Official Map Startbox Presets
+      if (catalogEntry && catalogEntry.startboxesSets.length > 0) {
+        const officialBlock = el('div', { className: 'startbox-section' },
+          el('h3', {
+            className: 'block-title',
+            text: 'Official Map Layouts',
+          }),
+        );
+        const strip = el('div', { className: 'startbox-preset-strip' });
+        catalogEntry.startboxesSets.forEach((set, idx) => {
+          const isActive = custom.startBoxPresetIndex === idx;
+          const label = set.maxPlayersPerStartbox
+            ? `${set.startboxes.length}-Team (${set.maxPlayersPerStartbox}/box)`
+            : `${set.startboxes.length}-Team`;
+          const btn = el('button', {
+            className: `btn btn-xs ${isActive ? 'btn-primary' : 'btn-secondary'}`,
+            text: label,
+            attrs: { type: 'button' },
+          });
+          btn.addEventListener('click', () => {
+            const allyTeams = startboxesSetToAllyTeams(
+              catalogEntry,
+              idx,
+              custom.allyTeams.length,
+            );
+            this.props.onUpdateCustomConfig({
+              startBoxPresetIndex: idx,
+              startBoxesSetEncoded:
+                catalogEntry.teiserverStartboxesEncoded ?? null,
+              allyTeams,
+            });
+          });
+          strip.append(btn);
+        });
+        officialBlock.append(strip);
+        controlsCol.append(officialBlock);
+      }
+
+      // Synthetic Quick Presets
+      const synthBlock = el('div', { className: 'startbox-section' },
+        el('h3', { className: 'block-title', text: 'Quick Box Presets' }),
+      );
+      const synthStrip = el('div', { className: 'startbox-preset-strip' });
+      const synthButtons: Array<{ id: SyntheticBoxPreset; label: string }> = [
+        { id: 'n_vs_s', label: 'N vs S' },
+        { id: 'e_vs_w', label: 'E vs W' },
+        { id: 'nw_vs_se', label: 'NW vs SE' },
+        { id: '4_corners', label: '4 Corners' },
+      ];
+      for (const preset of synthButtons) {
+        const btn = el('button', {
+          className: 'btn btn-secondary btn-xs',
+          text: preset.label,
+          attrs: { type: 'button' },
+        });
+        btn.addEventListener('click', () => {
+          const rects = buildSyntheticStartBoxes(
+            preset.id,
+            custom.allyTeams.length,
+          );
+          const allyTeams: CustomAllyTeamConfig[] = custom.allyTeams.map(
+            (team, idx) => ({
+              ...team,
+              startBox: rects[idx] ?? clampStartBoxRect(team.startBox),
+            }),
+          );
+          this.props.onUpdateCustomConfig({
+            startBoxPresetIndex: null,
+            startBoxesSetEncoded: null,
+            allyTeams,
+          });
+        });
+        synthStrip.append(btn);
+      }
+      synthBlock.append(synthStrip);
+      controlsCol.append(synthBlock);
+    }
+
+    body.append(canvasWrap, controlsCol);
+    panel.append(body);
+    this.root.append(panel);
+
+    window.requestAnimationFrame(() => {
+      this.drawCanvas();
+    });
+  }
+
+  private getMapDims(): { w: number; h: number } {
+    const custom = this.latestState?.customLobby;
+    if (custom) {
+      const entry = this.findCatalogEntry(custom.mapName);
+      if (entry && entry.width > 0 && entry.height > 0) {
+        return { w: entry.width, h: entry.height };
+      }
+    }
+    if (
+      this.minimapImageReady &&
+      this.minimapImage &&
+      this.minimapImage.naturalWidth > 0 &&
+      this.minimapImage.naturalHeight > 0
+    ) {
+      return {
+        w: this.minimapImage.naturalWidth,
+        h: this.minimapImage.naturalHeight,
+      };
+    }
+    return { w: 16, h: 16 };
+  }
+
+  private attachCanvasHandlers(
+    canvas: HTMLCanvasElement,
+    locked: boolean,
+  ): void {
+    if (locked) return;
+
+    const toNorm = (
+      clientX: number,
+      clientY: number,
+    ): { x: number; y: number } | null => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const dims = this.getMapDims();
+      const vp = computeMinimapViewport(dims.w, dims.h, rect.width, rect.height);
+      const localX = clientX - rect.left;
+      const localY = clientY - rect.top;
+      const nx = Math.min(1, Math.max(0, (localX - vp.offsetX) / vp.drawW));
+      const ny = Math.min(1, Math.max(0, (localY - vp.offsetY) / vp.drawH));
+      return { x: nx, y: ny };
+    };
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const norm = toNorm(e.clientX, e.clientY);
+      if (!norm) return;
+      canvas.setPointerCapture(e.pointerId);
+      this.dragStart = norm;
+      this.dragCurrent = norm;
+      this.drawCanvas();
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!this.dragStart) return;
+      const norm = toNorm(e.clientX, e.clientY);
+      if (!norm) return;
+      this.dragCurrent = norm;
+      this.drawCanvas();
+    });
+
+    const finishDrag = (commit: boolean) => {
+      if (!this.dragStart || !this.dragCurrent || !this.latestState?.customLobby) {
+        this.dragStart = null;
+        this.dragCurrent = null;
+        return;
+      }
+      const start = this.dragStart;
+      const end = this.dragCurrent;
+      this.dragStart = null;
+      this.dragCurrent = null;
+
+      if (!commit) {
+        this.drawCanvas();
+        return;
+      }
+
+      const custom = this.latestState.customLobby;
+      const newBox = normalizeStartBoxFromDrag(
+        start.x,
+        start.y,
+        end.x,
+        end.y,
+        0.05,
+      );
+      const nextTeams = custom.allyTeams.map((team, idx) =>
+        idx === this.selectedEditTeamIdx ? { ...team, startBox: newBox } : team,
+      );
+
+      this.props.onUpdateCustomConfig({
+        allyTeams: nextTeams,
+        startBoxPresetIndex: null,
+        startBoxesSetEncoded: null,
+      });
+    };
+
+    canvas.addEventListener('pointerup', () => finishDrag(true));
+    canvas.addEventListener('pointercancel', () => finishDrag(false));
+  }
+
+  private drawCanvas(): void {
+    const canvas = this.minimapCanvas;
+    const state = this.latestState;
+    if (!canvas || !state?.customLobby) return;
+
+    const custom = state.customLobby;
+    const parent = canvas.parentElement;
+    const cssWidth = Math.max(240, parent?.clientWidth ?? canvas.clientWidth ?? 360);
+    const cssHeight = 310;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+    if (
+      canvas.width !== Math.round(cssWidth * dpr) ||
+      canvas.height !== Math.round(cssHeight * dpr)
+    ) {
+      canvas.width = Math.round(cssWidth * dpr);
+      canvas.height = Math.round(cssHeight * dpr);
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+    ctx.fillStyle = '#090d14';
+    ctx.fillRect(0, 0, cssWidth, cssHeight);
+
+    const dims = this.getMapDims();
+    const vp = computeMinimapViewport(dims.w, dims.h, cssWidth, cssHeight);
+
+    if (this.minimapImageReady && this.minimapImage) {
+      ctx.drawImage(
+        this.minimapImage,
+        vp.offsetX,
+        vp.offsetY,
+        vp.drawW,
+        vp.drawH,
+      );
+      ctx.fillStyle = 'rgba(7, 10, 15, 0.2)';
+      ctx.fillRect(vp.offsetX, vp.offsetY, vp.drawW, vp.drawH);
+    } else {
+      ctx.fillStyle = '#0e131b';
+      ctx.fillRect(vp.offsetX, vp.offsetY, vp.drawW, vp.drawH);
+      ctx.strokeStyle = 'rgba(148, 175, 214, 0.12)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 8; i += 1) {
+        const gx = vp.offsetX + (vp.drawW * i) / 8;
+        const gy = vp.offsetY + (vp.drawH * i) / 8;
+        ctx.beginPath();
+        ctx.moveTo(gx, vp.offsetY);
+        ctx.lineTo(gx, vp.offsetY + vp.drawH);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(vp.offsetX, gy);
+        ctx.lineTo(vp.offsetX + vp.drawW, gy);
+        ctx.stroke();
+      }
+      if (this.minimapImageFailed) {
+        ctx.fillStyle = '#9fb0cc';
+        ctx.font = '12px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          `Map preview unavailable (${custom.mapName})`,
+          vp.offsetX + vp.drawW / 2,
+          vp.offsetY + vp.drawH / 2,
+        );
+      }
+    }
+
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(vp.offsetX, vp.offsetY, vp.drawW, vp.drawH);
+
+    const catalogEntry = this.findCatalogEntry(custom.mapName);
+    const officialSet =
+      custom.startBoxPresetIndex !== null &&
+      catalogEntry?.startboxesSets[custom.startBoxPresetIndex]
+        ? catalogEntry.startboxesSets[custom.startBoxPresetIndex]
+        : null;
+
+    custom.allyTeams.forEach((team, idx) => {
+      const color = ALLY_BOX_COLORS[idx % ALLY_BOX_COLORS.length];
+      const isDraggingThis =
+        Boolean(this.dragStart && this.dragCurrent) &&
+        idx === this.selectedEditTeamIdx;
+
+      const officialBox =
+        !isDraggingThis && officialSet ? officialSet.startboxes[idx] : undefined;
+
+      if (officialBox && officialBox.poly.length >= 3) {
+        ctx.beginPath();
+        officialBox.poly.forEach((pt, pIdx) => {
+          const px = vp.offsetX + pt.x * vp.drawW;
+          const py = vp.offsetY + pt.y * vp.drawH;
+          if (pIdx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.fillStyle = hexToRgba(color, 0.24);
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = idx === this.selectedEditTeamIdx ? 2.5 : 1.75;
+        ctx.stroke();
+
+        const c = polygonCentroid(officialBox.poly);
+        this.drawBoxLabel(
+          ctx,
+          team.name || `Team ${idx + 1}`,
+          vp.offsetX + c.x * vp.drawW,
+          vp.offsetY + c.y * vp.drawH,
+          color,
+        );
+      } else {
+        const box = isDraggingThis
+          ? normalizeStartBoxFromDrag(
+              this.dragStart!.x,
+              this.dragStart!.y,
+              this.dragCurrent!.x,
+              this.dragCurrent!.y,
+              0.05,
+            )
+          : team.startBox;
+
+        const rx = vp.offsetX + box.left * vp.drawW;
+        const ry = vp.offsetY + box.top * vp.drawH;
+        const rw = Math.max(4, (box.right - box.left) * vp.drawW);
+        const rh = Math.max(4, (box.bottom - box.top) * vp.drawH);
+
+        ctx.fillStyle = hexToRgba(color, isDraggingThis ? 0.34 : 0.24);
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = idx === this.selectedEditTeamIdx ? 2.5 : 1.75;
+        ctx.strokeRect(rx, ry, rw, rh);
+
+        this.drawBoxLabel(
+          ctx,
+          team.name || `Team ${idx + 1}`,
+          rx + rw / 2,
+          ry + rh / 2,
+          color,
+        );
+      }
+    });
+
+    ctx.restore();
+  }
+
+  private drawBoxLabel(
+    ctx: CanvasRenderingContext2D,
+    label: string,
+    cx: number,
+    cy: number,
+    color: string,
+  ): void {
+    ctx.font = '700 12px Rajdhani, Inter, system-ui, sans-serif';
+    const textW = ctx.measureText(label).width;
+    const padX = 7;
+    const boxW = textW + padX * 2;
+    const boxH = 20;
+    ctx.fillStyle = 'rgba(7, 10, 15, 0.84)';
+    ctx.fillRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, cy + 0.5);
+  }
+
+  private openModal(): void {
+    if (this.modalOpen) return;
+    this.modalOpen = true;
+    this.customMapInput = this.latestState?.customLobby?.mapName ?? '';
+
+    const overlay = el('div', {
+      className: 'map-picker-backdrop',
+      attrs: {
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'map-picker-modal-title',
+      },
+    });
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) {
+        this.closeModal();
+      }
+    });
+
+    this.modalOverlayEl = overlay;
+    document.body.append(overlay);
+    this.renderModalBody();
+    document.getElementById('map-picker-search')?.focus();
+  }
+
+  private closeModal(): void {
+    this.modalOpen = false;
+    if (this.modalOverlayEl) {
+      this.modalOverlayEl.remove();
+      this.modalOverlayEl = null;
+    }
+  }
+
+  private selectMapEntry(entry: BarMapCatalogEntry): void {
+    const count = this.latestState?.customLobby?.allyTeams.length ?? 2;
+    const presetIdx = findBestStartboxSetIndex(entry, count);
+    const allyTeams =
+      presetIdx !== null
+        ? startboxesSetToAllyTeams(entry, presetIdx, count)
+        : undefined;
+
+    this.props.onUpdateCustomConfig({
+      mapName: entry.springName,
+      mapFileName: entry.fileName || undefined,
+      startBoxPresetIndex: presetIdx,
+      startBoxesSetEncoded: entry.teiserverStartboxesEncoded ?? null,
+      ...(allyTeams ? { allyTeams } : {}),
+    });
+    this.closeModal();
+  }
+
+  private renderModalBody(): void {
+    const overlay = this.modalOverlayEl;
+    if (!overlay) return;
+    clearChildren(overlay);
+
+    const closeBtn = el('button', {
+      className: 'btn btn-ghost btn-sm',
+      text: 'Close',
+      attrs: { type: 'button' },
+    });
+    closeBtn.addEventListener('click', () => this.closeModal());
+
+    const searchInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'map-picker-search',
+        type: 'search',
+        placeholder: 'Search map name, author, or tag (e.g. isthmus, 1v1, metal)…',
+      },
+    });
+    searchInput.value = this.modalSearch;
+
+    const gridContainer = el('div', { className: 'map-picker-grid' });
+    const countLabel = el('span', { className: 'field-hint' });
+
+    const renderGrid = () => {
+      clearChildren(gridContainer);
+      if (this.mapCatalogLoading && this.mapCatalog.length === 0) {
+        countLabel.textContent = 'Loading catalog…';
+        gridContainer.append(
+          el('p', {
+            className: 'empty-note',
+            text: 'Loading BAR map catalog…',
+          }),
+        );
+        return;
+      }
+
+      if (this.mapCatalogError && this.mapCatalog.length === 0) {
+        countLabel.textContent = 'Catalog unavailable';
+        gridContainer.append(
+          el('p', {
+            className: 'field-error',
+            text: `Failed to load map catalog: ${this.mapCatalogError}`,
+          }),
+        );
+        return;
+      }
+
+      const filtered = filterMapCatalog(
+        this.mapCatalog,
+        this.modalSearch,
+        this.modalCategory,
+      );
+      countLabel.textContent = `${filtered.length} map${filtered.length === 1 ? '' : 's'}`;
+
+      if (filtered.length === 0) {
+        gridContainer.append(
+          el('p', {
+            className: 'empty-note',
+            text: 'No maps matched your search. You can still enter any custom map name above.',
+          }),
+        );
+        return;
+      }
+
+      const currentMapLow =
+        this.latestState?.customLobby?.mapName.toLowerCase() ?? '';
+
+      for (const entry of filtered.slice(0, 120)) {
+        const isCurrent = entry.springName.toLowerCase() === currentMapLow;
+        const fallbackThumbSrc = getCatalogMinimapUrl(
+          entry.springName,
+          this.latestToken,
+        );
+        const thumbSrc = entry.previewUrl || fallbackThumbSrc;
+
+        const img = el('img', {
+          className: 'map-card-thumb',
+          attrs: {
+            src: thumbSrc,
+            alt: entry.displayName,
+            loading: 'lazy',
+          },
+        });
+        let triedFallback = thumbSrc === fallbackThumbSrc;
+        img.addEventListener('error', () => {
+          if (!triedFallback) {
+            triedFallback = true;
+            img.src = fallbackThumbSrc;
+            return;
+          }
+          img.style.visibility = 'hidden';
+        });
+
+        const card = el(
+          'button',
+          {
+            className: `map-card ${isCurrent ? 'is-selected' : ''}`,
+            attrs: { type: 'button' },
+          },
+          el('div', { className: 'map-card-thumb-wrap' },
+            img,
+            entry.certified
+              ? el('span', { className: 'map-card-badge', text: 'Certified' })
+              : null,
+          ),
+          el('div', { className: 'map-card-body' },
+            el('strong', { className: 'map-card-title', text: entry.displayName }),
+            el('span', {
+              className: 'map-card-meta',
+              text: `${entry.width}×${entry.height} · ${entry.playerCountMin}–${entry.playerCountMax}p`,
+            }),
+            entry.author
+              ? el('span', { className: 'map-card-author', text: entry.author })
+              : null,
+          ),
+        );
+        card.addEventListener('click', () => {
+          this.selectMapEntry(entry);
+        });
+        gridContainer.append(card);
+      }
+    };
+
+    searchInput.addEventListener('input', () => {
+      this.modalSearch = searchInput.value;
+      renderGrid();
+    });
+
+    const filterRow = el('div', { className: 'map-picker-filters' });
+    const categories: Array<{ id: MapFilterCategory; label: string }> = [
+      { id: 'all', label: 'All' },
+      { id: 'certified', label: 'Certified' },
+      { id: '1v1', label: '1v1' },
+      { id: 'team', label: 'Team / 8v8' },
+      { id: 'ffa', label: 'FFA' },
+    ];
+    for (const cat of categories) {
+      const pill = el('button', {
+        className: `preview-filter-chip ${this.modalCategory === cat.id ? 'is-active' : ''}`,
+        text: cat.label,
+        attrs: { type: 'button' },
+      });
+      pill.addEventListener('click', () => {
+        this.modalCategory = cat.id;
+        for (const child of filterRow.querySelectorAll('button')) {
+          child.classList.remove('is-active');
+        }
+        pill.classList.add('is-active');
+        renderGrid();
+      });
+      filterRow.append(pill);
+    }
+
+    // Custom / arbitrary map name entry
+    const customForm = el('form', { className: 'map-picker-custom-form' });
+    const customInput = el('input', {
+      className: 'input input-sm',
+      attrs: {
+        type: 'text',
+        placeholder: 'Or type exact Spring map name…',
+        'aria-label': 'Custom map name',
+      },
+    });
+    customInput.value = this.customMapInput;
+    customInput.addEventListener('input', () => {
+      this.customMapInput = customInput.value;
+    });
+    const customApplyBtn = el('button', {
+      className: 'btn btn-secondary btn-sm',
+      text: 'Use Map Name',
+      attrs: { type: 'submit' },
+    });
+    customForm.append(customInput, customApplyBtn);
+    customForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = customInput.value.trim();
+      if (!val) return;
+      const catalogMatch = this.findCatalogEntry(val);
+      if (catalogMatch) {
+        this.selectMapEntry(catalogMatch);
+        return;
+      }
+      this.props.onUpdateCustomConfig({
+        mapName: val,
+        mapFileName: undefined,
+        startBoxPresetIndex: null,
+        startBoxesSetEncoded: null,
+      });
+      this.closeModal();
+    });
+
+    const modal = el('div', { className: 'panel map-picker-modal' },
+      el('div', { className: 'map-picker-header' },
+        el('h2', {
+          className: 'panel-title',
+          text: 'Select Map',
+          attrs: { id: 'map-picker-modal-title' },
+        }),
+        countLabel,
+        closeBtn,
+      ),
+      el('div', { className: 'map-picker-toolbar' },
+        searchInput,
+        filterRow,
+      ),
+      customForm,
+      gridContainer,
+    );
+
+    renderGrid();
+    overlay.append(modal);
+  }
+}

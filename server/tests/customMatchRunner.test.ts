@@ -1,0 +1,1206 @@
+import { type ChildProcess, spawn } from 'node:child_process';
+import dgram from 'node:dgram';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { ModOptionsCatalogService } from '../src/catalog/modOptionsParser.js';
+import {
+  AUTOHOST_EVENT_OPCODES,
+  type AutohostEvent,
+  AutohostUdpServer,
+  parseAutohostPacket,
+} from '../src/orchestrator/autohostUdp.js';
+import {
+  MatchRunner,
+  type MatchStateEvent,
+  resolveDefaultBarDataDir,
+  resolveEngineDir,
+} from '../src/orchestrator/matchRunner.js';
+import {
+  type GenerateCustomScriptInput,
+  generateCustomStartScript,
+  sanitizeScriptPlayerName,
+  sanitizeTdfValue,
+} from '../src/orchestrator/scriptGenerator.js';
+import { RoomManager } from '../src/rooms/roomManager.js';
+
+const cleanups: Array<() => Promise<void> | void> = [];
+
+afterEach(async () => {
+  while (cleanups.length > 0) {
+    const fn = cleanups.pop()!;
+    await fn();
+  }
+});
+
+function pickFreeUdpPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const sock = dgram.createSocket('udp4');
+    sock.once('error', reject);
+    sock.bind(0, '127.0.0.1', () => {
+      const addr = sock.address();
+      const port = addr.port;
+      sock.close(() => resolve(port));
+    });
+  });
+}
+
+function makeStartPlayingPacket(gameIdHex: string, demoName: string): Buffer {
+  const demoBytes = Buffer.from(`${demoName}\0`, 'utf8');
+  const msgSize = 1 + 4 + 16 + demoBytes.length;
+  const buf = Buffer.alloc(msgSize);
+  buf.writeUInt8(AUTOHOST_EVENT_OPCODES.SERVER_STARTPLAYING, 0);
+  buf.writeUInt32LE(msgSize, 1);
+  Buffer.from(gameIdHex, 'hex').copy(buf, 5, 0, 16);
+  demoBytes.copy(buf, 21);
+  return buf;
+}
+
+function makeGameOverPacket(
+  playerNum: number,
+  winningAllyTeams: number[],
+): Buffer {
+  const msgSize = 3 + winningAllyTeams.length;
+  const buf = Buffer.alloc(msgSize);
+  buf.writeUInt8(AUTOHOST_EVENT_OPCODES.SERVER_GAMEOVER, 0);
+  buf.writeUInt8(playerNum, 1);
+  buf.writeUInt8(msgSize, 2);
+  winningAllyTeams.forEach((team, idx) => {
+    buf.writeUInt8(team, 3 + idx);
+  });
+  return buf;
+}
+
+function makePlayerJoinedPacket(playerNum: number, name: string): Buffer {
+  const nameBuf = Buffer.from(`${name}\0`, 'utf8');
+  const buf = Buffer.alloc(2 + nameBuf.length);
+  buf.writeUInt8(AUTOHOST_EVENT_OPCODES.PLAYER_JOINED, 0);
+  buf.writeUInt8(playerNum, 1);
+  nameBuf.copy(buf, 2);
+  return buf;
+}
+
+function makePlayerLeftPacket(playerNum: number, reason: number): Buffer {
+  return Buffer.from([
+    AUTOHOST_EVENT_OPCODES.PLAYER_LEFT,
+    playerNum,
+    reason,
+  ]);
+}
+
+function makePlayerReadyPacket(playerNum: number, state: number): Buffer {
+  return Buffer.from([
+    AUTOHOST_EVENT_OPCODES.PLAYER_READY,
+    playerNum,
+    state,
+  ]);
+}
+
+function makePlayerChatPacket(
+  playerNum: number,
+  dest: number,
+  text: string,
+): Buffer {
+  const textBuf = Buffer.from(`${text}\0`, 'utf8');
+  const buf = Buffer.alloc(3 + textBuf.length);
+  buf.writeUInt8(AUTOHOST_EVENT_OPCODES.PLAYER_CHAT, 0);
+  buf.writeUInt8(playerNum, 1);
+  buf.writeUInt8(dest, 2);
+  textBuf.copy(buf, 3);
+  return buf;
+}
+
+describe('scriptGenerator', () => {
+  it('sanitizes player names and TDF values while preserving base64', () => {
+    expect(sanitizeScriptPlayerName('  Alice   Bob\r\n{};[]  ')).toBe(
+      'Alice_Bob',
+    );
+    expect(sanitizeScriptPlayerName('Player\0One\tTwo')).toBe('PlayerOne_Two');
+
+    const b64 = 'abc+123/XYZ==_-';
+    expect(sanitizeTdfValue(b64)).toBe(b64);
+    expect(sanitizeTdfValue('hello;\r\n{world}\0!')).toBe('helloworld!');
+  });
+
+  it('generates valid TDF script with humans, sharded BARb AIs, RaptorsAI LuaAI, startboxes, and modOptions', () => {
+    const input: GenerateCustomScriptInput = {
+      hostPort: 8452,
+      autohostPort: 45123,
+      gameType: 'Beyond All Reason test-28000',
+      mapName: 'All That Glitters v2.2',
+      startPosType: 2,
+      startBoxesSetEncoded: 'e30=',
+      modOptions: {
+        tweakdefs: 'Zm9vK2Jhci9iYXo9PQ==',
+        multiplier_resourceincome: '1.5',
+      },
+      mapOptions: {
+        extra_metal: '1',
+      },
+      allyTeams: [
+        {
+          allyTeamId: 0,
+          startBox: { left: -0.2, top: 0, right: 0.35, bottom: 1.4 },
+        },
+        {
+          allyTeamId: 1,
+          startBox: { left: 0.65, top: 0, right: 1, bottom: 1 },
+        },
+      ],
+      teams: [
+        {
+          teamId: 0,
+          allyTeamId: 0,
+          teamLeader: 0,
+          rgbColor: [0.2, 0.5, 0.9],
+          side: 'Armada',
+          handicap: 0,
+        },
+        {
+          teamId: 1,
+          allyTeamId: 1,
+          teamLeader: 2,
+          rgbColor: [0.9, 0.2, 0.2],
+          side: 'Cortex',
+          handicap: 15,
+        },
+        {
+          teamId: 2,
+          allyTeamId: 1,
+          teamLeader: 2,
+          rgbColor: [0.4, 0.8, 0.3],
+          side: 'Legion',
+          handicap: 25,
+        },
+      ],
+      players: [
+        {
+          playerNum: 0,
+          name: 'Alice  Smith',
+          password: 'pw0',
+          spectator: false,
+          teamId: 0,
+        },
+        {
+          playerNum: 1,
+          name: 'Spec Watcher',
+          password: 'pw1',
+          spectator: true,
+        },
+        {
+          playerNum: 2,
+          name: 'BAR_Worker_0',
+          password: 'wpw',
+          spectator: false,
+          teamId: 1,
+        },
+      ],
+      ais: [
+        {
+          aiIndex: 0,
+          name: 'BARb_1',
+          shortName: 'BARb',
+          version: 'dev',
+          hostPlayerNum: 2,
+          teamId: 1,
+          options: { profile: 'hard' },
+        },
+        {
+          aiIndex: 1,
+          name: 'RaptorsAI_2',
+          shortName: 'RaptorsAI',
+          hostPlayerNum: 2,
+          teamId: 2,
+        },
+      ],
+    };
+
+    const script = generateCustomStartScript(input);
+
+    expect(script).toContain('HostIP=;');
+    expect(script).toContain('HostPort=8452;');
+    expect(script).toContain('IsHost=1;');
+    expect(script).toContain('OnlyLocal=0;');
+    expect(script).toContain('AutohostIP=127.0.0.1;');
+    expect(script).toContain('AutohostPort=45123;');
+    expect(script).toContain('GameType=Beyond All Reason test-28000;');
+    expect(script).toContain('MapName=All That Glitters v2.2;');
+    expect(script).toContain('StartPosType=2;');
+    expect(script).toContain('NumPlayers=3;');
+    expect(script).toContain('NumTeams=3;');
+    expect(script).toContain('NumAllyTeams=2;');
+    expect(script).toContain('NumRestrictions=0;');
+
+    expect(script).toContain('ranked_game=0;');
+    expect(script).toContain('mapmetadata_startboxes_set=e30=;');
+    expect(script).toContain('tweakdefs=Zm9vK2Jhci9iYXo9PQ==;');
+    expect(script).toContain('[MAPOPTIONS]');
+    expect(script).toContain('extra_metal=1;');
+
+    // Startbox clamped to 0..1 with 4 decimals
+    expect(script).toContain('StartRectLeft=0.0000;');
+    expect(script).toContain('StartRectBottom=1.0000;');
+    expect(script).toContain('StartRectRight=0.3500;');
+
+    // Space-to-underscore player name sanitization & spectator omits Team=
+    expect(script).toContain('Name=Alice_Smith;');
+    expect(script).toContain('Name=Spec_Watcher;');
+    expect(script).toMatch(
+      /\[PLAYER1\]\s*\{\s*Name=Spec_Watcher;\s*Password=pw1;\s*Spectator=1;\s*\}/,
+    );
+
+    // Skirmish BARb with Version and Options + LuaAI RaptorsAI without Version
+    expect(script).toContain('ShortName=BARb;');
+    expect(script).toContain('Version=dev;');
+    expect(script).toContain('profile=hard;');
+    expect(script).toContain('ShortName=RaptorsAI;');
+  });
+
+  it('allows explicit ranked_game and mapmetadata_startboxes_set overrides in modOptions', () => {
+    const script = generateCustomStartScript({
+      hostPort: 8452,
+      gameType: 'BAR',
+      mapName: 'Red Comet',
+      startPosType: 0,
+      startBoxesSetEncoded: 'ignored',
+      modOptions: {
+        ranked_game: '1',
+        mapmetadata_startboxes_set: 'explicit',
+      },
+      allyTeams: [
+        { allyTeamId: 0, startBox: { left: 0, top: 0, right: 1, bottom: 1 } },
+      ],
+      teams: [
+        {
+          teamId: 0,
+          allyTeamId: 0,
+          teamLeader: 0,
+          rgbColor: [1, 0, 0],
+          side: 'Random',
+          handicap: 0,
+        },
+      ],
+      players: [
+        {
+          playerNum: 0,
+          name: 'Host',
+          password: 'pw',
+          spectator: false,
+          teamId: 0,
+        },
+      ],
+      ais: [],
+    });
+
+    expect(script).toContain('ranked_game=1;');
+    expect(script).toContain('mapmetadata_startboxes_set=explicit;');
+    expect(script).not.toContain('ignored');
+    expect(script).not.toContain('[MAPOPTIONS]');
+  });
+
+  it('rejects invalid script invariants', () => {
+    const validBase: GenerateCustomScriptInput = {
+      hostPort: 8452,
+      gameType: 'BAR',
+      mapName: 'Comet Catcher',
+      startPosType: 2,
+      modOptions: {},
+      allyTeams: [
+        { allyTeamId: 0, startBox: { left: 0, top: 0, right: 1, bottom: 1 } },
+      ],
+      teams: [
+        {
+          teamId: 0,
+          allyTeamId: 0,
+          teamLeader: 0,
+          rgbColor: [1, 0, 0],
+          side: 'Armada',
+          handicap: 0,
+        },
+      ],
+      players: [
+        {
+          playerNum: 0,
+          name: 'Alice',
+          password: 'pw0',
+          spectator: false,
+          teamId: 0,
+        },
+      ],
+      ais: [],
+    };
+
+    expect(() =>
+      generateCustomStartScript({ ...validBase, teams: [] }),
+    ).toThrow(/at least one team/i);
+
+    expect(() =>
+      generateCustomStartScript({
+        ...validBase,
+        players: [
+          ...validBase.players,
+          {
+            playerNum: 0,
+            name: 'Bob',
+            password: 'pw1',
+            spectator: false,
+            teamId: 0,
+          },
+        ],
+      }),
+    ).toThrow(/Duplicate playerNum/i);
+
+    expect(() =>
+      generateCustomStartScript({
+        ...validBase,
+        teams: [
+          ...validBase.teams,
+          {
+            teamId: 0,
+            allyTeamId: 0,
+            teamLeader: 0,
+            rgbColor: [0, 1, 0],
+            side: 'Cortex',
+            handicap: 0,
+          },
+        ],
+      }),
+    ).toThrow(/Duplicate teamId/i);
+
+    expect(() =>
+      generateCustomStartScript({
+        ...validBase,
+        teams: [{ ...validBase.teams[0], teamLeader: 99 }],
+      }),
+    ).toThrow(/teamLeader 99/i);
+
+    expect(() =>
+      generateCustomStartScript({
+        ...validBase,
+        ais: [
+          {
+            aiIndex: 0,
+            name: 'BARb_0',
+            shortName: 'BARb',
+            hostPlayerNum: 99,
+            teamId: 0,
+          },
+        ],
+      }),
+    ).toThrow(/hostPlayerNum 99/i);
+
+    expect(() =>
+      generateCustomStartScript({
+        ...validBase,
+        ais: [
+          {
+            aiIndex: 0,
+            name: 'BARb_0',
+            shortName: 'BARb',
+            hostPlayerNum: 0,
+            teamId: 0,
+          },
+          {
+            aiIndex: 1,
+            name: 'BARb_dup',
+            shortName: 'BARb',
+            hostPlayerNum: 0,
+            teamId: 0,
+          },
+        ],
+      }),
+    ).toThrow(/Multiple AIs assigned to the same teamId 0/i);
+  });
+});
+
+describe('AutohostUdpServer', () => {
+  it('parses all Recoil AutohostInterface binary events and round-trips commands', async () => {
+    const server = new AutohostUdpServer();
+    const port = await server.start();
+    cleanups.push(() => server.close());
+
+    const received: AutohostEvent[] = [];
+    server.on('event', (ev: AutohostEvent) => {
+      received.push(ev);
+    });
+
+    const client = dgram.createSocket('udp4');
+    cleanups.push(
+      () =>
+        new Promise<void>((resolve) => {
+          try {
+            client.close(() => resolve());
+          } catch {
+            resolve();
+          }
+        }),
+    );
+    await new Promise<void>((resolve) => {
+      client.bind(0, '127.0.0.1', () => resolve());
+    });
+
+    const send = (buf: Buffer) =>
+      new Promise<void>((resolve, reject) => {
+        client.send(buf, port, '127.0.0.1', (err) =>
+          err ? reject(err) : resolve(),
+        );
+      });
+
+    const gameIdHex = '00112233445566778899aabbccddeeff';
+    await send(Buffer.from([AUTOHOST_EVENT_OPCODES.SERVER_STARTED]));
+    await send(makePlayerJoinedPacket(0, 'Alice_1'));
+    await send(makePlayerReadyPacket(0, 1));
+    await send(makeStartPlayingPacket(gameIdHex, '20261218_match.sdfz'));
+    await send(makePlayerChatPacket(0, 255, 'gl hf'));
+    await send(Buffer.from([AUTOHOST_EVENT_OPCODES.PLAYER_DEFEATED, 1]));
+    await send(Buffer.from([AUTOHOST_EVENT_OPCODES.SERVER_MESSAGE, ...Buffer.from('hello\0')]));
+    await send(Buffer.from([AUTOHOST_EVENT_OPCODES.SERVER_WARNING, ...Buffer.from('warn\0')]));
+    await send(makePlayerLeftPacket(0, 1));
+    await send(makeGameOverPacket(0, [0, 2]));
+    await send(Buffer.from([AUTOHOST_EVENT_OPCODES.SERVER_QUIT]));
+
+    await new Promise<void>((resolve, reject) => {
+      const deadline = setTimeout(
+        () => reject(new Error('Timed out waiting for UDP events')),
+        2000,
+      );
+      const check = () => {
+        if (received.length >= 11) {
+          clearTimeout(deadline);
+          resolve();
+        } else {
+          setTimeout(check, 10);
+        }
+      };
+      check();
+    });
+
+    expect(received).toEqual([
+      { type: 'SERVER_STARTED' },
+      { type: 'PLAYER_JOINED', playerNum: 0, name: 'Alice_1' },
+      { type: 'PLAYER_READY', playerNum: 0, state: 1 },
+      {
+        type: 'SERVER_STARTPLAYING',
+        gameId: gameIdHex,
+        demoName: '20261218_match.sdfz',
+      },
+      { type: 'PLAYER_CHAT', playerNum: 0, dest: 255, text: 'gl hf' },
+      { type: 'PLAYER_DEFEATED', playerNum: 1 },
+      { type: 'SERVER_MESSAGE', text: 'hello' },
+      { type: 'SERVER_WARNING', text: 'warn' },
+      { type: 'PLAYER_LEFT', playerNum: 0, reason: 1 },
+      { type: 'SERVER_GAMEOVER', playerNum: 0, winningAllyTeams: [0, 2] },
+      { type: 'SERVER_QUIT' },
+    ]);
+
+    // Verify sendCommand('/forcestart') round-trip back to client socket
+    const cmdReceived = new Promise<string>((resolve) => {
+      client.once('message', (msg) => resolve(msg.toString('utf8')));
+    });
+    expect(server.sendCommand('/forcestart')).toBe(true);
+    expect(await cmdReceived).toBe('/forcestart');
+    expect(parseAutohostPacket(Buffer.alloc(0))).toBeNull();
+  });
+});
+
+describe('MatchRunner custom mode', () => {
+  function createStubEnvironment(options: {
+    hasMapInitially?: boolean;
+    hasGameInitially?: boolean;
+  }) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-custom-runner-'));
+    const barDir = path.join(root, 'bar');
+    const cacheDir = path.join(root, 'cache');
+    const tempBaseDir = path.join(root, 'matches');
+    const engineDir = path.join(barDir, 'engine', 'recoil_2026.09.03');
+
+    fs.mkdirSync(path.join(barDir, 'maps'), { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'games'), { recursive: true });
+    fs.mkdirSync(path.join(cacheDir, 'games'), { recursive: true });
+    fs.mkdirSync(engineDir, { recursive: true });
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+
+    // Mutator/game archive in games/ to verify READONLY_BAR_DIRS includes 'games'
+    fs.writeFileSync(
+      path.join(barDir, 'games', 'bar_base_mutator.sdz'),
+      'mutator-bar',
+    );
+    fs.writeFileSync(
+      path.join(cacheDir, 'games', 'cached_mutator.sdz'),
+      'mutator-cache',
+    );
+
+    if (options.hasMapInitially !== false) {
+      fs.writeFileSync(
+        path.join(barDir, 'maps', 'All_That_Glitters_v2.2.sd7'),
+        'map',
+      );
+    }
+    if (options.hasGameInitially !== false) {
+      fs.writeFileSync(
+        path.join(barDir, 'games', 'Beyond_All_Reason_test-28000.sdz'),
+        'game',
+      );
+    }
+
+    const prLogPath = path.join(root, 'pr-downloader.log');
+    const stubPrDownloader = path.join(root, 'stub-pr-downloader.sh');
+    fs.writeFileSync(
+      stubPrDownloader,
+      [
+        '#!/usr/bin/env sh',
+        `echo "$*" >> ${JSON.stringify(prLogPath)}`,
+        'exit 0',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const stubHeadless = path.join(root, 'stub-headless.sh');
+    fs.writeFileSync(
+      stubHeadless,
+      [
+        '#!/usr/bin/env sh',
+        'trap "exit 0" TERM INT',
+        'while true; do sleep 0.05; done',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    return {
+      root,
+      barDir,
+      cacheDir,
+      tempBaseDir,
+      engineDir,
+      prLogPath,
+      stubPrDownloader,
+      stubHeadless,
+    };
+  }
+
+  it('runs ensureAssets unconditionally, links games/, defers worker spawn until human joins, handles forceStart(), and shuts down cleanly on SERVER_GAMEOVER + PLAYER_LEFT', async () => {
+    const env = createStubEnvironment({
+      hasMapInitially: false,
+      hasGameInitially: true,
+    });
+    cleanups.push(() => {
+      fs.rmSync(env.root, { recursive: true, force: true });
+    });
+
+    const udpCommandsPath = path.join(env.root, 'udp-commands.log');
+    const workerStartCheckPath = path.join(env.root, 'worker-spawned.txt');
+
+    // Node stub for spring-dedicated that speaks AutohostInterface UDP protocol
+    const stubDedicated = path.join(env.root, 'stub-dedicated.mjs');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env node',
+        "import dgram from 'node:dgram';",
+        "import fs from 'node:fs';",
+        "import path from 'node:path';",
+        '',
+        'const args = process.argv.slice(2);',
+        "const isoIdx = args.indexOf('--isolation-dir');",
+        'const isoDir = args[isoIdx + 1];',
+        "const cfg = fs.readFileSync(path.join(isoDir, 'springsettings.cfg'), 'utf8');",
+        'const portMatch = cfg.match(/AutohostPort\\s*=\\s*(\\d+)/);',
+        'const autohostPort = Number(portMatch[1]);',
+        '',
+        "const sock = dgram.createSocket('udp4');",
+        "sock.on('message', (msg) => {",
+        `  fs.appendFileSync(${JSON.stringify(udpCommandsPath)}, msg.toString('utf8') + '\\n');`,
+        "  if (msg.toString('utf8') === '/forcestart') {",
+        '    // Emit SERVER_STARTPLAYING',
+        '    const buf = Buffer.alloc(25);',
+        '    buf.writeUInt8(2, 0);',
+        '    buf.writeUInt32LE(25, 1);',
+        "    buf.write('demo', 21);",
+        "    sock.send(buf, autohostPort, '127.0.0.1');",
+        '    setTimeout(() => {',
+        '      // Emit SERVER_GAMEOVER (player=0, winningAllyTeams=[0])',
+        "      sock.send(Buffer.from([3, 0, 4, 0]), autohostPort, '127.0.0.1');",
+        '    }, 80);',
+        '    setTimeout(() => {',
+        '      // Human player 0 disconnects (reason=1 left)',
+        "      sock.send(Buffer.from([11, 0, 1]), autohostPort, '127.0.0.1');",
+        '    }, 140);',
+        '    setTimeout(() => {',
+        '      // Emit SERVER_QUIT and exit cleanly',
+        "      sock.send(Buffer.from([1]), autohostPort, '127.0.0.1');",
+        '      setTimeout(() => process.exit(0), 30);',
+        '    }, 240);',
+        '  }',
+        '});',
+        '',
+        "sock.bind(0, '127.0.0.1', () => {",
+        '  // 1. Send SERVER_STARTED',
+        "  sock.send(Buffer.from([0]), autohostPort, '127.0.0.1');",
+        '  // 2. Wait briefly so test verifies workers are NOT yet spawned before human joins',
+        '  setTimeout(() => {',
+        '    const nameBuf = Buffer.from("Alice_1\\0");',
+        '    const joinBuf = Buffer.alloc(2 + nameBuf.length);',
+        '    joinBuf.writeUInt8(10, 0);',
+        '    joinBuf.writeUInt8(0, 1);',
+        '    nameBuf.copy(joinBuf, 2);',
+        "    sock.send(joinBuf, autohostPort, '127.0.0.1');",
+        '  }, 150);',
+        '  setTimeout(() => {',
+        '    // PLAYER_READY(0, 1)',
+        "    sock.send(Buffer.from([12, 0, 1]), autohostPort, '127.0.0.1');",
+        "    console.log('Player Alice_1 finished loading and is now ingame');",
+        '  }, 210);',
+        '});',
+        "process.on('SIGTERM', () => process.exit(0));",
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const runner = new MatchRunner({
+      barDataDir: env.barDir,
+      assetCacheDir: env.cacheDir,
+      dedicatedBin: stubDedicated,
+      headlessBin: env.stubHeadless,
+      prDownloaderBin: env.stubPrDownloader,
+      tempBaseDir: env.tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 300,
+      workerSpawnStaggerMs: 0,
+    });
+    cleanups.push(() => runner.stop());
+
+    const states: MatchStateEvent[] = [];
+    runner.on('state', (ev: MatchStateEvent) => {
+      states.push(ev);
+    });
+
+    const hostPort = await pickFreeUdpPort();
+    await runner.start({
+      roomId: 'custom-room-1',
+      mode: 'custom',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-28000',
+      mapName: 'All That Glitters v2.2',
+      hostPort,
+      customHumanPlayerNums: [0],
+      customWorkers: [
+        {
+          workerIndex: 0,
+          playerNum: 1,
+          name: 'BAR_Worker_0',
+          password: 'wpw',
+        },
+      ],
+      customScriptInput: {
+        gameType: 'Beyond All Reason test-28000',
+        mapName: 'All That Glitters v2.2',
+        startPosType: 2,
+        modOptions: { multiplier_resourceincome: '1' },
+        allyTeams: [
+          {
+            allyTeamId: 0,
+            startBox: { left: 0, top: 0, right: 0.4, bottom: 1 },
+          },
+          {
+            allyTeamId: 1,
+            startBox: { left: 0.6, top: 0, right: 1, bottom: 1 },
+          },
+        ],
+        teams: [
+          {
+            teamId: 0,
+            allyTeamId: 0,
+            teamLeader: 0,
+            rgbColor: [0.2, 0.5, 0.9],
+            side: 'Armada',
+            handicap: 0,
+          },
+          {
+            teamId: 1,
+            allyTeamId: 1,
+            teamLeader: 1,
+            rgbColor: [0.9, 0.2, 0.2],
+            side: 'Cortex',
+            handicap: 0,
+          },
+        ],
+        players: [
+          {
+            playerNum: 0,
+            name: 'Alice 1',
+            password: 'pw0',
+            spectator: false,
+            teamId: 0,
+          },
+          {
+            playerNum: 1,
+            name: 'BAR_Worker_0',
+            password: 'wpw',
+            spectator: false,
+            teamId: 1,
+          },
+        ],
+        ais: [
+          {
+            aiIndex: 0,
+            name: 'BARb_1',
+            shortName: 'BARb',
+            hostPlayerNum: 1,
+            teamId: 1,
+          },
+        ],
+      },
+    });
+
+    const workDir = runner.getWorkDir()!;
+    expect(workDir).toBeTruthy();
+
+    // Verify ensureAssets ran pr-downloader even before workers spawned
+    expect(fs.existsSync(env.prLogPath)).toBe(true);
+    expect(fs.readFileSync(env.prLogPath, 'utf8')).toContain(
+      '--download-map All That Glitters v2.2',
+    );
+
+    // Verify games/ mutator symlinks exist in server isolation dir & worker dir
+    expect(
+      fs.existsSync(path.join(workDir, 'server', 'games', 'bar_base_mutator.sdz')),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(workDir, 'server', 'games', 'cached_mutator.sdz')),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(workDir, 'worker-0', 'games', 'bar_base_mutator.sdz')),
+    ).toBe(true);
+
+    // Verify custom worker dir does NOT use bar_resume_ai_worker.lua
+    expect(
+      fs.existsSync(
+        path.join(workDir, 'worker-0', 'LuaUI', 'Widgets', 'bar_resume_ai_worker.lua'),
+      ),
+    ).toBe(false);
+    const workerScript = fs.readFileSync(
+      path.join(workDir, 'worker-0', 'script.txt'),
+      'utf8',
+    );
+    expect(workerScript).toContain('MyPlayerName=BAR_Worker_0;');
+
+    // Verify deferred worker spawn: right after WAITING_FOR_CLIENTS, workerCount is still 0!
+    expect(runner.getStatus()).toBe('WAITING_FOR_CLIENTS');
+    expect(runner.getWorkerCount()).toBe(0);
+    fs.writeFileSync(workerStartCheckPath, String(runner.getWorkerCount()));
+
+    // Wait for human PLAYER_JOINED -> deferred worker spawns & PLAYER_READY
+    await new Promise<void>((resolve, reject) => {
+      const deadline = setTimeout(
+        () => reject(new Error('Timed out waiting for deferred worker & player loaded')),
+        4000,
+      );
+      const poll = () => {
+        const t = runner.getTelemetry();
+        if (runner.getWorkerCount() === 1 && t.playerStates?.[0] === 'loaded') {
+          clearTimeout(deadline);
+          resolve();
+        } else {
+          setTimeout(poll, 20);
+        }
+      };
+      poll();
+    });
+
+    expect(runner.getTelemetry().connectedPlayerNums).toContain(0);
+
+    // Call forceStart() -> sends /forcestart over UDP -> SERVER_STARTPLAYING -> LIVE
+    await runner.forceStart();
+
+    await new Promise<void>((resolve, reject) => {
+      const deadline = setTimeout(
+        () => reject(new Error('Timed out waiting for STOPPED after gameOver')),
+        5000,
+      );
+      const poll = () => {
+        if (runner.getStatus() === 'STOPPED') {
+          clearTimeout(deadline);
+          resolve();
+        } else {
+          setTimeout(poll, 20);
+        }
+      };
+      poll();
+    });
+
+    // Verify /forcestart was received by stub spring-dedicated over UDP
+    expect(fs.readFileSync(udpCommandsPath, 'utf8')).toContain('/forcestart');
+
+    // Verify state transitions included WAITING_FOR_CLIENTS -> LIVE -> STOPPED
+    const statuses = states.map((s) => s.status);
+    expect(statuses).toContain('WAITING_FOR_CLIENTS');
+    expect(statuses).toContain('LIVE');
+    expect(statuses[statuses.length - 1]).toBe('STOPPED');
+
+    // Verify temp workDir cleaned up completely
+    expect(fs.existsSync(workDir)).toBe(false);
+    expect(runner.getChildPids()).toEqual([]);
+  });
+
+  it('spawns AI workers immediately when there are 0 humans (AI-only match) and transitions cleanly on SERVER_GAMEOVER + SERVER_QUIT', async () => {
+    const env = createStubEnvironment({
+      hasMapInitially: true,
+      hasGameInitially: true,
+    });
+    cleanups.push(() => {
+      fs.rmSync(env.root, { recursive: true, force: true });
+    });
+
+    const stubDedicated = path.join(env.root, 'stub-dedicated-ai-only.mjs');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env node',
+        "import dgram from 'node:dgram';",
+        "import fs from 'node:fs';",
+        "import path from 'node:path';",
+        '',
+        'const args = process.argv.slice(2);',
+        "const isoDir = args[args.indexOf('--isolation-dir') + 1];",
+        "const cfg = fs.readFileSync(path.join(isoDir, 'springsettings.cfg'), 'utf8');",
+        'const autohostPort = Number(cfg.match(/AutohostPort\\s*=\\s*(\\d+)/)[1]);',
+        "const sock = dgram.createSocket('udp4');",
+        "sock.bind(0, '127.0.0.1', () => {",
+        "  console.log('[DedicatedServer] Server started on port 8452');",
+        "  sock.send(Buffer.from([0]), autohostPort, '127.0.0.1');",
+        '  setTimeout(() => {',
+        '    const buf = Buffer.alloc(25);',
+        '    buf.writeUInt8(2, 0);',
+        '    buf.writeUInt32LE(25, 1);',
+        "    sock.send(buf, autohostPort, '127.0.0.1');",
+        '  }, 80);',
+        '  setTimeout(() => {',
+        "    sock.send(Buffer.from([3, 0, 4, 0]), autohostPort, '127.0.0.1');",
+        '  }, 150);',
+        '  setTimeout(() => {',
+        "    sock.send(Buffer.from([1]), autohostPort, '127.0.0.1');",
+        '    setTimeout(() => process.exit(0), 30);',
+        '  }, 220);',
+        '});',
+        "process.on('SIGTERM', () => process.exit(0));",
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const runner = new MatchRunner({
+      barDataDir: env.barDir,
+      assetCacheDir: env.cacheDir,
+      dedicatedBin: stubDedicated,
+      headlessBin: env.stubHeadless,
+      tempBaseDir: env.tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 300,
+      workerSpawnStaggerMs: 0,
+    });
+    cleanups.push(() => runner.stop());
+
+    await runner.start({
+      roomId: 'custom-ai-only',
+      mode: 'custom',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-28000',
+      mapName: 'All That Glitters v2.2',
+      hostPort: await pickFreeUdpPort(),
+      customHumanPlayerNums: [],
+      customWorkers: [
+        {
+          workerIndex: 0,
+          playerNum: 0,
+          name: 'BAR_Worker_0',
+          password: 'wpw',
+        },
+      ],
+      customScriptInput: {
+        gameType: 'Beyond All Reason test-28000',
+        mapName: 'All That Glitters v2.2',
+        startPosType: 2,
+        modOptions: {},
+        allyTeams: [
+          { allyTeamId: 0, startBox: { left: 0, top: 0, right: 0.5, bottom: 1 } },
+          { allyTeamId: 1, startBox: { left: 0.5, top: 0, right: 1, bottom: 1 } },
+        ],
+        teams: [
+          {
+            teamId: 0,
+            allyTeamId: 0,
+            teamLeader: 0,
+            rgbColor: [0.2, 0.5, 0.9],
+            side: 'Armada',
+            handicap: 0,
+          },
+          {
+            teamId: 1,
+            allyTeamId: 1,
+            teamLeader: 0,
+            rgbColor: [0.9, 0.2, 0.2],
+            side: 'Cortex',
+            handicap: 0,
+          },
+        ],
+        players: [
+          {
+            playerNum: 0,
+            name: 'BAR_Worker_0',
+            password: 'wpw',
+            spectator: false,
+            teamId: 0,
+          },
+        ],
+        ais: [
+          {
+            aiIndex: 0,
+            name: 'BARb_0',
+            shortName: 'BARb',
+            hostPlayerNum: 0,
+            teamId: 0,
+          },
+          {
+            aiIndex: 1,
+            name: 'BARb_1',
+            shortName: 'BARb',
+            hostPlayerNum: 0,
+            teamId: 1,
+          },
+        ],
+      },
+    });
+
+    // Workers should have spawned immediately during start() since customHumanPlayerNums is empty
+    expect(runner.getWorkerCount()).toBe(1);
+
+    await new Promise<void>((resolve, reject) => {
+      const deadline = setTimeout(
+        () => reject(new Error('Timed out waiting for AI-only match STOPPED')),
+        4000,
+      );
+      const poll = () => {
+        if (runner.getStatus() === 'STOPPED') {
+          clearTimeout(deadline);
+          resolve();
+        } else {
+          setTimeout(poll, 20);
+        }
+      };
+      poll();
+    });
+
+    expect(runner.getStatus()).toBe('STOPPED');
+  });
+
+  it('launches a real live headless Custom Lobby (spring-dedicated + human client + sharded BARb AI worker) through LIVE via AutohostInterface', async () => {
+    const dedicatedBin =
+      process.env.BAR_DEDICATED_BIN ??
+      path.resolve(process.cwd(), 'engine-patch/build/spring-dedicated');
+    const barDataDir = resolveDefaultBarDataDir();
+    const catalogSvc = new ModOptionsCatalogService({ barDataDir });
+    const { engineVersion, gameType } = catalogSvc.resolveDefaultGameAndEngine();
+    const engineDir = resolveEngineDir(barDataDir, engineVersion);
+    const headlessBin = path.join(engineDir, 'spring-headless');
+    const mapFile = path.join(barDataDir, 'maps', 'acidicquarry_5.17.sd7');
+
+    if (
+      !fs.existsSync(dedicatedBin) ||
+      !fs.existsSync(headlessBin) ||
+      !fs.existsSync(mapFile) ||
+      gameType === 'byar:test'
+    ) {
+      // Skip gracefully when running in a minimal CI environment without Recoil/BAR assets
+      return;
+    }
+
+    const hostPort = await pickFreeUdpPort();
+    const tmpBase = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'bar-custom-live-e2e-'),
+    );
+    cleanups.push(() => {
+      fs.rmSync(tmpBase, { recursive: true, force: true });
+    });
+
+    const rm = new RoomManager();
+    const created = rm.createCustomRoom({
+      passcode: 'live-e2e-pass',
+      hostName: 'Test Commander',
+      hostPort,
+      engineVersion,
+      gameType,
+      mapName: 'AcidicQuarry 5.17',
+      mapFileName: 'acidicquarry_5.17',
+      startPosType: 0, // Fixed positions so headless client starts immediately
+      modOptions: {
+        startmetal: '2500',
+        multiplier_resourceincome: '2',
+      },
+    });
+    rm.addAiSlot(created.roomId, created.memberId, {
+      allyTeamId: 1,
+      aiShortName: 'BARb',
+      aiVersion: 'stable',
+      aiOptions: { profile: 'easy' },
+    });
+
+    const launchPayload = rm.getLaunchPayload(
+      created.roomId,
+      created.hostToken,
+      '127.0.0.1',
+    );
+    expect(launchPayload.myPlayerName).toBe('Test_Commander');
+    const plan = rm.buildCustomLaunchPlan(created.roomId);
+    expect(plan.customWorkers).toHaveLength(1);
+    expect(plan.customHumanPlayerNums).toEqual([0]);
+
+    const runner = new MatchRunner({
+      barDataDir,
+      assetCacheDir: path.join(tmpBase, 'cache'),
+      engineDir,
+      dedicatedBin,
+      headlessBin,
+      tempBaseDir: tmpBase,
+      startupTimeoutMs: 30_000,
+    });
+    cleanups.push(async () => {
+      await runner.stop();
+    });
+
+    const states: MatchStateEvent[] = [];
+    runner.on('state', (ev: MatchStateEvent) => {
+      states.push(ev);
+    });
+
+    await runner.start({
+      roomId: created.roomId,
+      mode: 'custom',
+      engineVersion,
+      gameType,
+      mapName: 'AcidicQuarry 5.17',
+      hostPort,
+      customScriptInput: plan.customScriptInput,
+      customWorkers: plan.customWorkers,
+      customHumanPlayerNums: plan.customHumanPlayerNums,
+    });
+
+    expect(runner.getStatus()).toBe('WAITING_FOR_CLIENTS');
+    // Worker should stay deferred until human joins
+    expect(runner.getWorkerCount()).toBe(0);
+
+    // Spawn an isolated stock spring-headless client simulating the human player
+    const humanDir = path.join(tmpBase, 'human-client');
+    fs.mkdirSync(humanDir, { recursive: true });
+    for (const dirName of ['maps', 'packages', 'pool', 'rapid']) {
+      const src = path.join(barDataDir, dirName);
+      if (fs.existsSync(src)) {
+        fs.symlinkSync(src, path.join(humanDir, dirName), 'dir');
+      }
+    }
+    for (const name of ['AI', 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpanel.txt']) {
+      const src = path.join(engineDir, name);
+      if (fs.existsSync(src)) {
+        const stat = fs.statSync(src);
+        fs.symlinkSync(src, path.join(humanDir, name), stat.isDirectory() ? 'dir' : 'file');
+      }
+    }
+    // Pre-seed ArchiveCache so spring-headless doesn't re-hash 200+ maps on startup
+    const barCacheDir = path.join(barDataDir, 'cache');
+    if (fs.existsSync(barCacheDir)) {
+      const humanCacheDir = path.join(humanDir, 'cache');
+      fs.mkdirSync(humanCacheDir, { recursive: true });
+      for (const entry of fs.readdirSync(barCacheDir)) {
+        if (/^ArchiveCache.*\.lua$/i.test(entry)) {
+          fs.copyFileSync(
+            path.join(barCacheDir, entry),
+            path.join(humanCacheDir, entry),
+          );
+        }
+      }
+    }
+    fs.writeFileSync(
+      path.join(humanDir, 'springsettings.cfg'),
+      'LogFlush = 1\nVSync = 0\nRecordDemo = 0\nInitialNetworkTimeout = 120\nNetworkTimeout = 120\n',
+      'utf8',
+    );
+    const humanScript = path.join(humanDir, 'script.txt');
+    fs.writeFileSync(
+      humanScript,
+      [
+        '[GAME]',
+        '{',
+        `  HostIP=${launchPayload.hostIp};`,
+        `  HostPort=${launchPayload.hostPort};`,
+        '  IsHost=0;',
+        `  MyPlayerName=${launchPayload.myPlayerName};`,
+        `  MyPasswd=${launchPayload.myPasswd};`,
+        '}',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const humanLogs: string[] = [];
+    const humanProc: ChildProcess = spawn(
+      headlessBin,
+      ['--isolation-dir', humanDir, '--nocolor', humanScript],
+      { cwd: humanDir, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    const collectHumanLog = (chunk: Buffer) => {
+      for (const line of chunk.toString('utf8').split(/\r?\n/)) {
+        const t = line.trim();
+        if (t) {
+          humanLogs.push(t);
+          if (humanLogs.length > 25) humanLogs.shift();
+        }
+      }
+    };
+    humanProc.stdout?.on('data', collectHumanLog);
+    humanProc.stderr?.on('data', collectHumanLog);
+    cleanups.push(() => {
+      if (humanProc.exitCode === null && humanProc.signalCode === null) {
+        humanProc.kill('SIGKILL');
+      }
+    });
+
+    // Wait for LIVE via AutohostInterface SERVER_STARTPLAYING
+    await new Promise<void>((resolve, reject) => {
+      const deadline = setTimeout(() => {
+        reject(
+          new Error(
+            `Timed out waiting for custom LIVE. Status=${runner.getStatus()} Workers=${runner.getWorkerCount()} ServerLogs=${JSON.stringify(runner.getTelemetry().recentLogs.slice(-10))} HumanExit=${String(humanProc.exitCode)} HumanLogs=${JSON.stringify(humanLogs.slice(-12))}`,
+          ),
+        );
+      }, 45_000);
+      const check = () => {
+        if (runner.getStatus() === 'LIVE') {
+          clearTimeout(deadline);
+          resolve();
+        } else if (runner.getStatus() === 'ERROR') {
+          clearTimeout(deadline);
+          reject(
+            new Error(
+              `Custom match errored: ${runner.getTelemetry().recentLogs.slice(-10).join(' | ')}`,
+            ),
+          );
+        } else {
+          setTimeout(check, 100);
+        }
+      };
+      check();
+    });
+
+    expect(runner.getStatus()).toBe('LIVE');
+    expect(runner.getWorkerCount()).toBe(1);
+    expect(runner.getTelemetry().connectedPlayerNums).toContain(0);
+
+    await runner.stop();
+    expect(runner.getStatus()).toBe('STOPPED');
+  }, 60_000);
+});

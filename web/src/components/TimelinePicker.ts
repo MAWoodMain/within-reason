@@ -22,6 +22,7 @@ export class TimelinePicker {
   private readonly props: TimelinePickerProps;
 
   private mountedReplayKey: string | null = null;
+  private mountedTotalFrames = 0;
   private lastTargetFrame: number | null = null;
   private locked = false;
   private currentRoomId = '';
@@ -53,6 +54,11 @@ export class TimelinePicker {
 
   render(state: RoomState, isHost: boolean, token = ''): void {
     const { replay, targetFrame, matchStatus } = state;
+    if (!replay) {
+      clearChildren(this.root);
+      this.mountedReplayKey = null;
+      return;
+    }
     const totalFrames = Math.max(2, replay.totalFrames);
     const maxFrame = totalFrames - 1;
     const locked = !isHost || isMatchStatusActive(matchStatus);
@@ -77,6 +83,7 @@ export class TimelinePicker {
       this.changeReplayError = '';
       this.buildDom(state, totalFrames, maxFrame);
       this.mountedReplayKey = replayKey;
+      this.mountedTotalFrames = totalFrames;
       this.lastTargetFrame = null;
     }
 
@@ -186,6 +193,7 @@ export class TimelinePicker {
     clearChildren(this.root);
 
     const { replay, targetFrame } = state;
+    if (!replay) return;
 
     const panel = el('section', {
       className: 'panel timeline-panel',
@@ -489,8 +497,8 @@ export class TimelinePicker {
       for (const entry of this.localReplays) {
         localSelect.append(
           el('option', {
-            text: `${entry.name} (${(entry.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`,
-            attrs: { value: entry.name },
+            text: `${entry.fileName} (${(entry.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`,
+            attrs: { value: entry.fileName },
           }),
         );
       }

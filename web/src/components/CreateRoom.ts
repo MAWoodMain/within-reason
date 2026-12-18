@@ -1,8 +1,15 @@
-import type { LocalReplayEntry, RoomState } from '@bar-resume/shared';
+import type {
+  BarMapCatalogEntry,
+  LocalReplayEntry,
+  RoomState,
+} from '@bar-resume/shared';
 
 import {
   ApiError,
+  createCustomRoom,
   createRoom,
+  fetchMapCatalog,
+  getCatalogMinimapUrl,
   joinRoom,
   listLocalReplays,
   loginHost,
@@ -13,6 +20,11 @@ import {
   getSavedPlayerPrefs,
   savePlayerPrefs,
 } from '../cookies.js';
+import {
+  filterMapCatalog,
+  findBestStartboxSetIndex,
+  startboxesSetToAllyTeams,
+} from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import {
   filterLocalReplays,
@@ -39,12 +51,14 @@ export interface CreateRoomProps {
 }
 
 type EntryMode = 'host' | 'join';
+type HostMode = 'custom' | 'resume';
 type ReplaySourceMode = 'file' | 'url' | 'local';
 
 export class CreateRoomView {
   private readonly root: HTMLElement;
   private readonly props: CreateRoomProps;
   private entryMode: EntryMode;
+  private hostMode: HostMode = 'custom';
   private hostAuthenticated: boolean;
   private sourceMode: ReplaySourceMode = 'file';
   private selectedFile: File | null = null;
@@ -55,6 +69,14 @@ export class CreateRoomView {
   private localReplaysError = '';
   private localReplayFilter = '';
   private selectedLocalReplay: string | null = null;
+  private mapCatalog: BarMapCatalogEntry[] = [];
+  private mapCatalogLoaded = false;
+  private mapCatalogLoading = false;
+  private mapCatalogError = '';
+  private mapQuickFilter = '';
+  private customTitle = '';
+  private customMapName = 'Supreme Isthmus v2.1';
+  private selectedCatalogMap: BarMapCatalogEntry | null = null;
   private hostSecret = '';
   private hostPasscode = '';
   private hostName = '';
@@ -79,6 +101,9 @@ export class CreateRoomView {
     this.hostPasscode = savedPrefs.passcode;
     this.errorMessage = props.initialErrorMessage ?? '';
     this.shouldFocusPasscodeOnMount = Boolean(props.focusPasscodeOnMount);
+    if (this.entryMode === 'host' && this.hostAuthenticated && this.hostMode === 'custom') {
+      void this.loadMapCatalog();
+    }
     this.render();
   }
 
@@ -160,9 +185,11 @@ export class CreateRoomView {
     const isHostConsole = this.entryMode === 'host' && this.hostAuthenticated;
     const headingText =
       this.entryMode === 'join'
-        ? 'Join Resume Room'
+        ? 'Join Lobby Room'
         : isHostConsole
-          ? 'Create Resume Room'
+          ? this.hostMode === 'custom'
+            ? 'Create Custom Game'
+            : 'Create Resume Room'
           : 'Host Sign-In';
 
     const header = el('div', {
@@ -205,7 +232,7 @@ export class CreateRoomView {
 
     const hostTab = el('button', {
       className: `segmented-tab ${this.entryMode === 'host' ? 'is-active' : ''}`,
-      text: 'Host a Replay',
+      text: 'Host Game',
       attrs: {
         type: 'button',
         role: 'tab',
@@ -216,6 +243,9 @@ export class CreateRoomView {
       if (this.entryMode !== 'host' && !this.busy) {
         this.entryMode = 'host';
         this.errorMessage = '';
+        if (this.hostAuthenticated && this.hostMode === 'custom' && !this.mapCatalogLoaded) {
+          void this.loadMapCatalog();
+        }
         this.render();
       }
     });
@@ -259,7 +289,55 @@ export class CreateRoomView {
         this.root.append(card);
         return;
       }
-      card.append(this.buildHostForm());
+
+      const hostModeTabs = el('div', {
+        className: 'segmented-tabs host-mode-tabs',
+        attrs: { role: 'tablist', 'aria-label': 'Host game type' },
+      });
+      const customModeBtn = el('button', {
+        className: `segmented-tab ${this.hostMode === 'custom' ? 'is-active' : ''}`,
+        text: 'New Custom Game',
+        attrs: {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(this.hostMode === 'custom'),
+        },
+      });
+      customModeBtn.addEventListener('click', () => {
+        if (this.hostMode !== 'custom' && !this.busy) {
+          this.hostMode = 'custom';
+          this.errorMessage = '';
+          if (!this.mapCatalogLoaded && !this.mapCatalogLoading) {
+            void this.loadMapCatalog();
+          }
+          this.render();
+        }
+      });
+
+      const resumeModeBtn = el('button', {
+        className: `segmented-tab ${this.hostMode === 'resume' ? 'is-active' : ''}`,
+        text: 'Resume Replay',
+        attrs: {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(this.hostMode === 'resume'),
+        },
+      });
+      resumeModeBtn.addEventListener('click', () => {
+        if (this.hostMode !== 'resume' && !this.busy) {
+          this.hostMode = 'resume';
+          this.errorMessage = '';
+          this.render();
+        }
+      });
+
+      hostModeTabs.append(customModeBtn, resumeModeBtn);
+      card.append(
+        hostModeTabs,
+        this.hostMode === 'custom'
+          ? this.buildCustomHostForm()
+          : this.buildHostForm(),
+      );
       this.root.append(
         card,
         buildLauncherDownloadBox({ variant: 'details', open: false }),
@@ -337,6 +415,9 @@ export class CreateRoomView {
         this.hostAuthenticated = true;
         this.hostSecret = '';
         this.errorMessage = '';
+        if (this.hostMode === 'custom' && !this.mapCatalogLoaded) {
+          void this.loadMapCatalog();
+        }
         this.render();
       } catch (err) {
         this.busy = false;
@@ -346,6 +427,392 @@ export class CreateRoomView {
             : 'Failed to unlock host console';
         this.render();
         document.getElementById('host-secret-input')?.focus();
+      }
+    });
+
+    return form;
+  }
+
+  private async loadMapCatalog(): Promise<void> {
+    if (this.mapCatalogLoading || this.mapCatalogLoaded || !this.hostAuthenticated) {
+      return;
+    }
+    this.mapCatalogLoading = true;
+    this.mapCatalogError = '';
+    try {
+      const res = await fetchMapCatalog();
+      this.mapCatalog = Array.isArray(res.maps) ? res.maps : [];
+      this.mapCatalogLoaded = true;
+      this.mapCatalogLoading = false;
+
+      if (!this.selectedCatalogMap && this.mapCatalog.length > 0) {
+        const preferred =
+          this.mapCatalog.find(
+            (m) =>
+              m.springName.toLowerCase() === 'supreme isthmus v2.1' ||
+              m.displayName.toLowerCase() === 'supreme isthmus v2.1',
+          ) ??
+          this.mapCatalog.find((m) =>
+            m.springName.toLowerCase().includes('supreme isthmus'),
+          ) ??
+          this.mapCatalog.find((m) => m.certified) ??
+          this.mapCatalog[0];
+        if (preferred) {
+          this.selectedCatalogMap = preferred;
+          this.customMapName = preferred.springName;
+        }
+      }
+    } catch (err) {
+      this.mapCatalogLoading = false;
+      this.mapCatalogError =
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to load map catalog';
+    }
+    if (this.entryMode === 'host' && this.hostMode === 'custom' && this.hostAuthenticated) {
+      this.render();
+    }
+  }
+
+  private buildCustomHostForm(): HTMLFormElement {
+    const form = el('form', {
+      className: 'stack-form',
+      attrs: { 'aria-labelledby': 'entry-heading', novalidate: '' },
+    });
+
+    const titleGroup = el('div', { className: 'field' });
+    titleGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Room Title (optional)',
+        attrs: { for: 'custom-room-title' },
+      }),
+    );
+    const titleInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'custom-room-title',
+        name: 'title',
+        type: 'text',
+        maxlength: '64',
+        placeholder: 'Friday BAR Night',
+      },
+    });
+    titleInput.value = this.customTitle;
+    titleInput.addEventListener('input', () => {
+      this.customTitle = titleInput.value;
+    });
+    titleGroup.append(titleInput);
+
+    // Quick Map Picker Preview
+    const mapFieldset = el('fieldset', { className: 'fieldset' },
+      el('legend', { className: 'field-label', text: 'Starting Map' }),
+    );
+
+    const mapInputRow = el('div', { className: 'custom-map-input-row' });
+    const mapNameInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'custom-map-name',
+        name: 'mapName',
+        type: 'text',
+        placeholder: 'e.g. Supreme Isthmus v2.1',
+        autocorrect: 'off',
+        autocapitalize: 'none',
+        spellcheck: 'false',
+      },
+    });
+    mapNameInput.value = this.customMapName;
+
+    const selectedPreview = el('div', { className: 'custom-map-quick-preview' });
+    const renderQuickPreview = () => {
+      clearChildren(selectedPreview);
+      const matched =
+        this.selectedCatalogMap &&
+        this.selectedCatalogMap.springName.toLowerCase() ===
+          this.customMapName.trim().toLowerCase()
+          ? this.selectedCatalogMap
+          : this.mapCatalog.find(
+              (m) =>
+                m.springName.toLowerCase() ===
+                  this.customMapName.trim().toLowerCase() ||
+                m.displayName.toLowerCase() ===
+                  this.customMapName.trim().toLowerCase(),
+            ) ?? null;
+
+      const fallbackThumbUrl = matched
+        ? getCatalogMinimapUrl(matched.springName)
+        : this.customMapName.trim()
+          ? getCatalogMinimapUrl(this.customMapName.trim())
+          : '';
+      const thumbUrl = matched?.previewUrl || fallbackThumbUrl;
+
+      if (thumbUrl) {
+        const img = el('img', {
+          className: 'custom-map-quick-thumb',
+          attrs: {
+            src: thumbUrl,
+            alt: matched?.displayName || this.customMapName || 'Map preview',
+            loading: 'lazy',
+          },
+        });
+        let triedFallback = thumbUrl === fallbackThumbUrl;
+        img.addEventListener('error', () => {
+          if (!triedFallback && fallbackThumbUrl) {
+            triedFallback = true;
+            img.src = fallbackThumbUrl;
+            return;
+          }
+          img.style.display = 'none';
+        });
+        selectedPreview.append(img);
+      }
+
+      const info = el('div', { className: 'custom-map-quick-info' },
+        el('strong', {
+          className: 'custom-map-quick-title',
+          text: matched?.displayName || this.customMapName.trim() || 'Default Map',
+        }),
+        el('span', {
+          className: 'field-hint',
+          text: matched
+            ? `${matched.width}×${matched.height} · ${matched.playerCountMin}–${matched.playerCountMax}p${matched.certified ? ' · Certified' : ''}`
+            : 'Custom map name (full map browser available inside room)',
+        }),
+      );
+      selectedPreview.append(info);
+    };
+
+    mapNameInput.addEventListener('input', () => {
+      this.customMapName = mapNameInput.value;
+      const exact = this.mapCatalog.find(
+        (m) =>
+          m.springName.toLowerCase() === this.customMapName.trim().toLowerCase(),
+      );
+      this.selectedCatalogMap = exact ?? null;
+      renderQuickPreview();
+    });
+
+    mapInputRow.append(mapNameInput);
+
+    if (this.mapCatalog.length > 0) {
+      const quickSearch = el('input', {
+        className: 'input input-sm',
+        attrs: {
+          type: 'search',
+          placeholder: 'Filter catalog maps…',
+          'aria-label': 'Filter catalog maps',
+        },
+      });
+      quickSearch.value = this.mapQuickFilter;
+
+      const mapSelect = el('select', {
+        className: 'input',
+        attrs: { 'aria-label': 'Quick map selection' },
+      });
+
+      const populateSelect = () => {
+        clearChildren(mapSelect);
+        const filtered = filterMapCatalog(
+          this.mapCatalog,
+          this.mapQuickFilter,
+          'all',
+        ).slice(0, 80);
+
+        mapSelect.append(
+          el('option', {
+            text: `Select from catalog (${filtered.length}${this.mapCatalog.length > 80 && !this.mapQuickFilter ? '+' : ''} maps)…`,
+            attrs: { value: '' },
+          }),
+        );
+        for (const entry of filtered) {
+          const opt = el('option', {
+            text: `${entry.displayName} (${entry.width}×${entry.height}, ${entry.playerCountMin}-${entry.playerCountMax}p)${entry.certified ? ' ★' : ''}`,
+            attrs: { value: entry.springName },
+          });
+          if (this.selectedCatalogMap?.springName === entry.springName) {
+            opt.selected = true;
+          }
+          mapSelect.append(opt);
+        }
+      };
+
+      quickSearch.addEventListener('input', () => {
+        this.mapQuickFilter = quickSearch.value;
+        populateSelect();
+      });
+
+      mapSelect.addEventListener('change', () => {
+        const picked = this.mapCatalog.find(
+          (m) => m.springName === mapSelect.value,
+        );
+        if (picked) {
+          this.selectedCatalogMap = picked;
+          this.customMapName = picked.springName;
+          mapNameInput.value = picked.springName;
+          renderQuickPreview();
+        }
+      });
+
+      populateSelect();
+      mapFieldset.append(quickSearch, mapSelect);
+    } else if (this.mapCatalogLoading) {
+      mapFieldset.append(
+        el('p', { className: 'field-hint', text: 'Loading BAR map catalog…' }),
+      );
+    } else if (this.mapCatalogError) {
+      mapFieldset.append(
+        el('p', {
+          className: 'field-hint',
+          text: `Catalog unavailable (${this.mapCatalogError}). You can still enter any map name.`,
+        }),
+      );
+    }
+
+    renderQuickPreview();
+    mapFieldset.append(mapInputRow, selectedPreview);
+
+    const row = el('div', { className: 'field-row' });
+
+    const passcodeGroup = el('div', { className: 'field' });
+    passcodeGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Room Passcode',
+        attrs: { for: 'host-passcode-input' },
+      }),
+    );
+    const passcodeInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'host-passcode-input',
+        name: 'passcode',
+        type: 'text',
+        placeholder: 'Passcode',
+        autocomplete: 'off',
+        autocorrect: 'off',
+        autocapitalize: 'none',
+        spellcheck: 'false',
+        required: '',
+      },
+    });
+    passcodeInput.value = this.hostPasscode;
+    passcodeInput.addEventListener('input', () => {
+      this.hostPasscode = passcodeInput.value;
+    });
+    passcodeGroup.append(passcodeInput);
+
+    const nameGroup = el('div', { className: 'field' });
+    nameGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Player Name',
+        attrs: { for: 'host-name-input' },
+      }),
+    );
+    const hostNameInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'host-name-input',
+        name: 'hostName',
+        type: 'text',
+        maxlength: '32',
+        placeholder: 'Host',
+        autocomplete: 'nickname',
+      },
+    });
+    hostNameInput.value = this.hostName;
+    hostNameInput.addEventListener('input', () => {
+      this.hostName = hostNameInput.value;
+    });
+    nameGroup.append(hostNameInput);
+    row.append(passcodeGroup, nameGroup);
+
+    const submitBtn = el('button', {
+      className: 'btn btn-primary btn-lg',
+      text: this.busy ? 'Creating Lobby…' : 'Create Custom Lobby',
+      attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
+    });
+
+    form.append(titleGroup, mapFieldset, row, submitBtn);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (this.busy) return;
+
+      this.customTitle = titleInput.value;
+      this.customMapName = mapNameInput.value;
+      this.hostPasscode = passcodeInput.value;
+      this.hostName = hostNameInput.value;
+
+      const passcode = passcodeInput.value;
+      const hostName = hostNameInput.value.trim();
+      const mapName = mapNameInput.value.trim();
+
+      if (!passcode.trim()) {
+        this.errorMessage = 'Room passcode must be non-empty.';
+        this.render();
+        document.getElementById('host-passcode-input')?.focus();
+        return;
+      }
+
+      const matched =
+        this.selectedCatalogMap &&
+        this.selectedCatalogMap.springName.toLowerCase() === mapName.toLowerCase()
+          ? this.selectedCatalogMap
+          : this.mapCatalog.find(
+              (m) => m.springName.toLowerCase() === mapName.toLowerCase(),
+            ) ?? null;
+
+      const presetIdx = matched ? findBestStartboxSetIndex(matched, 2) : null;
+      const allyTeams =
+        matched && presetIdx !== null
+          ? startboxesSetToAllyTeams(matched, presetIdx, 2)
+          : undefined;
+
+      this.busy = true;
+      this.errorMessage = '';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Creating Lobby…';
+
+      try {
+        const created = await createCustomRoom({
+          passcode,
+          hostName: hostName || undefined,
+          title: this.customTitle.trim() || undefined,
+          mapName: matched?.springName || mapName || undefined,
+          mapFileName: matched?.fileName || undefined,
+          allyTeams,
+          startBoxPresetIndex: presetIdx,
+          startBoxesSetEncoded: matched?.teiserverStartboxesEncoded,
+        });
+
+        savePlayerPrefs({
+          displayName: hostName || undefined,
+          passcode,
+        });
+        this.busy = false;
+        this.props.onEnterRoom(
+          {
+            roomId: created.roomId,
+            memberId: created.memberId,
+            token: created.hostToken,
+            isHost: true,
+            displayName: hostName || 'Host',
+          },
+          created.state,
+        );
+      } catch (err) {
+        this.busy = false;
+        if (err instanceof ApiError && err.status === 401) {
+          this.dropHostAuth(err.message);
+          return;
+        }
+        this.errorMessage =
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : 'Failed to create custom lobby';
+        this.render();
       }
     });
 

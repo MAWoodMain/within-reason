@@ -18,6 +18,7 @@ import type {
   MatchTelemetry,
   ReplayPreviewData,
   ResumeConfigJson,
+  RoomMode,
   RoomState,
   ServerWsMessage,
 } from '@bar-resume/shared';
@@ -33,12 +34,19 @@ import {
   parseSdfzBuffer,
 } from './analyzer/sdfzParser.js';
 import {
+  MapCatalogService,
+  ModOptionsCatalogService,
+  PresetStore,
+} from './catalog/index.js';
+import {
   createMatchRunnerController,
+  type CustomMatchWorkerSpec,
   findRepoRoot,
   MatchCancelledError,
   type MatchRunnerOptions,
   resolveDefaultBarDataDir,
 } from './orchestrator/matchRunner.js';
+import type { GenerateCustomScriptInput } from './orchestrator/scriptGenerator.js';
 import {
   type AIWorkerTeamAssignment,
   DEFAULT_HOST_PORT,
@@ -63,10 +71,19 @@ import {
 
 export interface MatchControllerContext {
   roomId: string;
-  targetFrame: number;
-  demoBuffer: Buffer;
-  resumeConfig: ResumeConfigJson;
-  aiWorkerAssignments: Map<number, AIWorkerTeamAssignment[]>;
+  mode?: RoomMode;
+  hostPort?: number;
+  targetFrame?: number;
+  demoBuffer?: Buffer;
+  resumeConfig?: ResumeConfigJson;
+  aiWorkerAssignments?: Map<number, AIWorkerTeamAssignment[]>;
+  customScriptInput?: Omit<
+    GenerateCustomScriptInput,
+    'hostPort' | 'autohostPort' | 'autohostIp'
+  >;
+  customWorkers?: CustomMatchWorkerSpec[];
+  customHumanPlayerNums?: number[];
+  deferCustomWorkersUntilHumanJoins?: boolean;
   roomState: RoomState;
   emitStatus: (
     status: MatchStatus,
@@ -90,6 +107,8 @@ export interface ServerAppOptions {
   hostPort?: number;
   hostIp?: string;
   barDataDir?: string;
+  assetCacheDir?: string;
+  engineDir?: string;
   launcherDistDir?: string;
   maxUploadBytes?: number;
   maxDecompressedBytes?: number;
@@ -98,6 +117,9 @@ export interface ServerAppOptions {
   authRateLimiterOptions?: AuthRateLimiterOptions;
   urlGuardOptions?: UrlGuardOptions;
   mapMetadataOptions?: MapMetadataOptions;
+  mapCatalogService?: MapCatalogService;
+  modOptionsCatalogService?: ModOptionsCatalogService;
+  presetStore?: PresetStore;
   matchController?: MatchController;
   matchRunnerOptions?: MatchRunnerOptions;
   staticDir?: string;
@@ -317,6 +339,30 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const wss = new WebSocketServer({ noServer: true });
   const roomManager = new RoomManager();
   const mapMetadata = new MapMetadataResolver(options.mapMetadataOptions);
+  const mapCatalogService =
+    options.mapCatalogService ??
+    new MapCatalogService({
+      barDataDir,
+      assetCacheDir:
+        options.assetCacheDir ?? options.matchRunnerOptions?.assetCacheDir,
+    });
+  const modOptionsCatalogService =
+    options.modOptionsCatalogService ??
+    new ModOptionsCatalogService({
+      barDataDir,
+      assetCacheDir:
+        options.assetCacheDir ?? options.matchRunnerOptions?.assetCacheDir,
+      engineDir: options.engineDir ?? options.matchRunnerOptions?.engineDir,
+    });
+  const presetStore =
+    options.presetStore ??
+    new PresetStore(
+      options.assetCacheDir
+        ? path.join(options.assetCacheDir, 'presets.json')
+        : options.matchRunnerOptions?.assetCacheDir
+          ? path.join(options.matchRunnerOptions.assetCacheDir, 'presets.json')
+          : undefined,
+    );
   const previewCache = new Map<string, ReplayPreviewData>();
   const clients = new Set<ConnectedClient>();
   const authRateLimiter = new AuthRateLimiter(options.authRateLimiterOptions);
@@ -464,7 +510,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         "script-src 'self'",
         "style-src 'self' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com",
-        "img-src 'self' data: blob:",
+        "img-src 'self' data: blob: https://maps-metadata.beyondallreason.dev https://api.bar-rts.com",
         "connect-src 'self' ws: wss:",
         "frame-ancestors 'none'",
         "base-uri 'self'",
@@ -474,7 +520,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     next();
   });
 
-  app.use(express.json({ limit: '1mb' }));
+  const defaultJsonParser = express.json({ limit: '1mb' });
+  const largePresetJsonParser = express.json({ limit: '10mb' });
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (
+      req.path === '/api/presets' ||
+      req.path === '/api/presets/import-chobby'
+    ) {
+      largePresetJsonParser(req, res, next);
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
 
   const requireHostAuthPreUpload = async (
     req: Request,
@@ -748,6 +805,230 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     });
   });
 
+  const requireAnyAuthenticatedAccess = async (
+    req: Request,
+    res: Response,
+  ): Promise<boolean> => {
+    const ip = getClientIp(req);
+    const rateCheck = authRateLimiter.check(ip);
+    if (!rateCheck.allowed) {
+      sendRateLimited(res, rateCheck.retryAfterSeconds);
+      return false;
+    }
+    if (!hasAnyAuthenticatedDownloadAccess(req)) {
+      await failAuth(
+        req,
+        res,
+        401,
+        'UNAUTHORIZED',
+        'Sign in as host or join a room to access catalog data',
+      );
+      return false;
+    }
+    return true;
+  };
+
+  app.get(
+    '/api/catalog/maps',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        if (!(await requireAnyAuthenticatedAccess(req, res))) {
+          return;
+        }
+        res.json(await mapCatalogService.getMaps());
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.get(
+    '/api/catalog/minimap',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        if (!(await requireAnyAuthenticatedAccess(req, res))) {
+          return;
+        }
+        const mapName =
+          typeof req.query.map === 'string' ? req.query.map.trim() : '';
+        if (!mapName) {
+          res.status(400).json({
+            error: 'INVALID_MAP',
+            message: 'Missing map query parameter',
+          });
+          return;
+        }
+        const img = await mapMetadata.getMinimapImage(mapName).catch(() => null);
+        if (!img) {
+          res.status(404).json({
+            error: 'MINIMAP_UNAVAILABLE',
+            message: 'Minimap image is not available for this map',
+          });
+          return;
+        }
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.send(img);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.get(
+    '/api/catalog/modoptions',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        if (!(await requireAnyAuthenticatedAccess(req, res))) {
+          return;
+        }
+        const gameType =
+          typeof req.query.gameType === 'string'
+            ? req.query.gameType
+            : undefined;
+        res.json(modOptionsCatalogService.getCatalog(gameType));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.get(
+    '/api/presets',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        if (!(await requireAnyAuthenticatedAccess(req, res))) {
+          return;
+        }
+        res.json({ presets: presetStore.list() });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.post(
+    '/api/presets',
+    requireHostAuthPreUpload,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const name = req.body?.name;
+        const modOptions = req.body?.modOptions;
+        if (typeof name !== 'string' || name.trim().length === 0) {
+          throw new RoomError(
+            'INVALID_PRESET',
+            'Preset name must be a non-empty string',
+            400,
+          );
+        }
+        if (
+          !modOptions ||
+          typeof modOptions !== 'object' ||
+          Array.isArray(modOptions)
+        ) {
+          throw new RoomError(
+            'INVALID_PRESET',
+            'Preset modOptions must be an object',
+            400,
+          );
+        }
+        const preset = presetStore.save({
+          ...(typeof req.body.id === 'string' ? { id: req.body.id } : {}),
+          name,
+          ...(typeof req.body.description === 'string'
+            ? { description: req.body.description }
+            : {}),
+          ...(typeof req.body.mapName === 'string'
+            ? { mapName: req.body.mapName }
+            : {}),
+          ...(req.body.startPosType !== undefined
+            ? { startPosType: req.body.startPosType }
+            : {}),
+          modOptions: modOptions as Record<string, string>,
+          ...(Array.isArray(req.body.startBoxes)
+            ? { startBoxes: req.body.startBoxes }
+            : {}),
+          ...(Array.isArray(req.body.bots) ? { bots: req.body.bots } : {}),
+        });
+        res.status(201).json({ preset });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.delete(
+    '/api/presets/:id',
+    requireHostAuthPreUpload,
+    async (
+      req: Request<{ id: string }>,
+      res: Response,
+      next: NextFunction,
+    ) => {
+      try {
+        const deleted = presetStore.delete(req.params.id);
+        if (!deleted) {
+          res.status(404).json({
+            error: 'NOT_FOUND',
+            message: 'Preset not found or built-in preset cannot be deleted',
+          });
+          return;
+        }
+        res.status(200).json({ ok: true });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.post(
+    '/api/presets/import-chobby',
+    requireHostAuthPreUpload,
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        let rawObj: unknown;
+        if (req.body?.rawJson !== undefined) {
+          if (typeof req.body.rawJson === 'string') {
+            try {
+              rawObj = JSON.parse(req.body.rawJson);
+            } catch {
+              throw new RoomError(
+                'INVALID_JSON',
+                'rawJson must be valid JSON',
+                400,
+              );
+            }
+          } else {
+            rawObj = req.body.rawJson;
+          }
+        } else if (
+          req.body &&
+          typeof req.body === 'object' &&
+          !Array.isArray(req.body)
+        ) {
+          const copy = { ...(req.body as Record<string, unknown>) };
+          delete copy.hostSecret;
+          rawObj = copy;
+        }
+
+        if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) {
+          throw new RoomError(
+            'INVALID_PRESET',
+            'Expected Chobby presets JSON object',
+            400,
+          );
+        }
+
+        const imported = presetStore.importChobbyPresets(
+          rawObj as Record<string, unknown>,
+        );
+        res.status(200).json({ imported, count: imported.length });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
   app.post(
     '/api/rooms',
     requireHostAuthPreUpload,
@@ -796,6 +1077,70 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           typeof req.body?.hostName === 'string'
             ? req.body.hostName
             : undefined;
+
+        if (!req.is('multipart/form-data') && req.body?.mode === 'custom') {
+          const defaults = modOptionsCatalogService.resolveDefaultGameAndEngine();
+          const engineVersion =
+            typeof req.body.engineVersion === 'string' &&
+            req.body.engineVersion.trim()
+              ? req.body.engineVersion.trim()
+              : defaults.engineVersion;
+          const gameType =
+            typeof req.body.gameType === 'string' && req.body.gameType.trim()
+              ? req.body.gameType.trim()
+              : defaults.gameType;
+          const mapName =
+            typeof req.body.mapName === 'string' && req.body.mapName.trim()
+              ? req.body.mapName.trim()
+              : 'Supreme Isthmus v2.1';
+
+          const created = roomManager.createCustomRoom({
+            passcode,
+            hostName,
+            hostPort,
+            maxAIsPerWorker,
+            title:
+              typeof req.body.title === 'string' ? req.body.title : undefined,
+            engineVersion,
+            gameType,
+            mapName,
+            mapFileName:
+              typeof req.body.mapFileName === 'string'
+                ? req.body.mapFileName
+                : undefined,
+            startPosType: req.body.startPosType,
+            allyTeams: req.body.allyTeams,
+            startBoxPresetIndex: req.body.startBoxPresetIndex,
+            startBoxesSetEncoded:
+              typeof req.body.startBoxesSetEncoded === 'string'
+                ? req.body.startBoxesSetEncoded
+                : undefined,
+            modOptions: req.body.modOptions,
+            mapOptions: req.body.mapOptions,
+            presetName:
+              typeof req.body.presetName === 'string'
+                ? req.body.presetName
+                : undefined,
+            mutators: Array.isArray(req.body.mutators)
+              ? req.body.mutators
+              : undefined,
+          });
+
+          if (previousRoomId && previousRoomId !== created.roomId) {
+            previewCache.delete(previousRoomId);
+            closeRoomSockets(previousRoomId, 'Room replaced by host');
+          }
+
+          sessionSigner.setHostCookie(req, res);
+          sessionSigner.setRoomCookie(
+            req,
+            res,
+            created.roomId,
+            created.hostToken,
+          );
+          res.status(201).json(created);
+          return;
+        }
 
         let demoBuffer: Buffer;
         if (req.is('multipart/form-data')) {
@@ -1097,6 +1442,16 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           return;
         }
 
+        const roomState = roomManager.getRoomState(roomId);
+        if (roomState.mode === 'custom') {
+          res.status(400).json({
+            error: 'NOT_RESUME_ROOM',
+            code: 'NOT_RESUME_ROOM',
+            message: 'Preview data is only available for replay-resume rooms',
+          });
+          return;
+        }
+
         const cached = previewCache.get(roomId);
         if (cached) {
           res.json(cached);
@@ -1145,10 +1500,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           return;
         }
 
-        const parsedReplay = roomManager.getParsedReplay(roomId);
-        const img = await mapMetadata
-          .getMinimapImage(parsedReplay.summary.mapName)
-          .catch(() => null);
+        const roomState = roomManager.getRoomState(roomId);
+        const mapName =
+          roomState.mode === 'custom'
+            ? roomState.customLobby?.mapName
+            : roomManager.getParsedReplay(roomId).summary.mapName;
+        const img = mapName
+          ? await mapMetadata.getMinimapImage(mapName).catch(() => null)
+          : null;
 
         if (!img) {
           res.status(404).json({
@@ -1498,6 +1857,218 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               break;
             }
 
+            case 'update_custom_config': {
+              const nextState = roomManager.updateCustomConfig(
+                roomId,
+                auth.memberId,
+                {
+                  title: msg.title,
+                  mapName: msg.mapName,
+                  mapFileName: msg.mapFileName,
+                  gameType: msg.gameType,
+                  startPosType: msg.startPosType,
+                  startBoxPresetIndex: msg.startBoxPresetIndex,
+                  startBoxesSetEncoded: msg.startBoxesSetEncoded,
+                  allyTeams: msg.allyTeams,
+                  mapOptions: msg.mapOptions,
+                  presetName: msg.presetName,
+                },
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'set_mod_options': {
+              const nextState = roomManager.setModOptions(
+                roomId,
+                auth.memberId,
+                msg.updates,
+                msg.replaceAll,
+                msg.presetName,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'add_ai_slot': {
+              if (!Number.isInteger(msg.allyTeamId)) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'add_ai_slot requires integer allyTeamId',
+                  400,
+                );
+              }
+              const nextState = roomManager.addAiSlot(roomId, auth.memberId, {
+                allyTeamId: msg.allyTeamId,
+                aiShortName: msg.aiShortName,
+                aiVersion: msg.aiVersion,
+                aiKind: msg.aiKind,
+                aiOptions: msg.aiOptions,
+                faction: msg.faction,
+                handicap: msg.handicap,
+              });
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'remove_slot': {
+              if (!Number.isInteger(msg.playerNum)) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'remove_slot requires integer playerNum',
+                  400,
+                );
+              }
+              const nextState = roomManager.removeSlot(
+                roomId,
+                auth.memberId,
+                msg.playerNum,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'set_ally_team_count': {
+              if (!Number.isInteger(msg.count)) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'set_ally_team_count requires integer count',
+                  400,
+                );
+              }
+              const nextState = roomManager.setAllyTeamCount(
+                roomId,
+                auth.memberId,
+                msg.count,
+                msg.startBoxes,
+                msg.startBoxPresetIndex,
+                msg.startBoxesSetEncoded,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'move_to_team': {
+              if (
+                !Number.isInteger(msg.allyTeamId) ||
+                (msg.playerNum !== undefined && !Number.isInteger(msg.playerNum))
+              ) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'move_to_team requires integer allyTeamId and optional integer playerNum',
+                  400,
+                );
+              }
+              const nextState = roomManager.moveToTeam(
+                roomId,
+                auth.memberId,
+                msg.allyTeamId,
+                msg.playerNum,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'update_slot_settings': {
+              if (
+                msg.playerNum !== undefined &&
+                !Number.isInteger(msg.playerNum)
+              ) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'playerNum must be an integer when provided',
+                  400,
+                );
+              }
+              const nextState = roomManager.updateSlotSettings(
+                roomId,
+                auth.memberId,
+                {
+                  playerNum: msg.playerNum,
+                  faction: msg.faction,
+                  rgbColor: msg.rgbColor,
+                  handicap: msg.handicap,
+                  aiShortName: msg.aiShortName,
+                  aiVersion: msg.aiVersion,
+                  aiKind: msg.aiKind,
+                  aiOptions: msg.aiOptions,
+                },
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'balance_teams': {
+              const nextState = roomManager.balanceTeams(roomId, auth.memberId);
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'send_chat': {
+              const message = roomManager.addChatMessage(
+                roomId,
+                auth.memberId,
+                msg.text,
+              );
+              broadcastToRoom(roomId, {
+                type: 'chat_message',
+                message,
+              });
+              break;
+            }
+
+            case 'kick_member': {
+              if (
+                typeof msg.memberId !== 'string' ||
+                msg.memberId.length === 0
+              ) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'kick_member requires non-empty memberId',
+                  400,
+                );
+              }
+              const { state: nextState } = roomManager.kickMember(
+                roomId,
+                auth.memberId,
+                msg.memberId,
+              );
+              for (const c of [...clients]) {
+                if (c.roomId === roomId && c.memberId === msg.memberId) {
+                  c.ws.close(4003, 'Kicked by host');
+                }
+              }
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
             case 'start_match': {
               if (!auth.isHost) {
                 throw new RoomError(
@@ -1515,54 +2086,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 );
               }
 
-              const resumeConfig = roomManager.buildResumeConfig(roomId);
-              const expectedClients =
-                resumeConfig.slots.filter(
-                  (s) =>
-                    (s.role === 'human' || s.role === 'spectator') &&
-                    Boolean(s.password),
-                ).length + (resumeConfig.aiWorkers?.length ?? 0);
-
-              if (expectedClients < 1) {
-                throw new RoomError(
-                  'NO_PARTICIPANTS',
-                  'At least one claimed slot or AI slot is required to start',
-                  400,
-                );
-              }
-
-              const emptyTelemetry: MatchTelemetry = {
-                connectedPlayerNums: [],
-                syncProgress: null,
-                recentLogs: [],
-              };
-              const waitingState = roomManager.updateMatchStatus(
-                roomId,
-                'WAITING_FOR_CLIENTS',
-                'Starting server and waiting for clients',
-                undefined,
-                undefined,
-                emptyTelemetry,
-              );
-              if (waitingState) {
-                broadcastToRoom(roomId, {
-                  type: 'room_state',
-                  state: waitingState,
-                });
-              }
-              broadcastToRoom(roomId, {
-                type: 'match_status',
-                status: 'WAITING_FOR_CLIENTS',
-                detail: 'Starting server and waiting for clients',
-                targetFrame: currentState.targetFrame,
-                telemetry: emptyTelemetry,
-              });
-
-              const aiWorkerAssignments = roomManager.getAIWorkerAssignments(
-                roomId,
-                resumeConfig,
-              );
-              const demoBuffer = roomManager.getDemoBuffer(roomId);
               const emitStatus: MatchControllerContext['emitStatus'] = (
                 status,
                 detail,
@@ -1612,9 +2135,123 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 });
               };
 
+              const emptyTelemetry: MatchTelemetry = {
+                connectedPlayerNums: [],
+                syncProgress: null,
+                recentLogs: [],
+              };
+
+              if (currentState.mode === 'custom') {
+                const plan = roomManager.buildCustomLaunchPlan(roomId);
+                const waitingState = roomManager.updateMatchStatus(
+                  roomId,
+                  'WAITING_FOR_CLIENTS',
+                  'Starting server and waiting for clients',
+                  undefined,
+                  undefined,
+                  emptyTelemetry,
+                );
+                if (waitingState) {
+                  broadcastToRoom(roomId, {
+                    type: 'room_state',
+                    state: waitingState,
+                  });
+                }
+                broadcastToRoom(roomId, {
+                  type: 'match_status',
+                  status: 'WAITING_FOR_CLIENTS',
+                  detail: 'Starting server and waiting for clients',
+                  targetFrame: 0,
+                  telemetry: emptyTelemetry,
+                });
+
+                try {
+                  await matchController.startMatch({
+                    roomId,
+                    mode: 'custom',
+                    hostPort: plan.hostPort,
+                    customScriptInput: plan.customScriptInput,
+                    customWorkers: plan.customWorkers,
+                    customHumanPlayerNums: plan.customHumanPlayerNums,
+                    deferCustomWorkersUntilHumanJoins:
+                      plan.customHumanPlayerNums.length > 0,
+                    roomState: waitingState ?? currentState,
+                    emitStatus,
+                    emitTelemetry,
+                  });
+                } catch (err) {
+                  const currentStatus = roomManager.hasRoom(roomId)
+                    ? roomManager.getRoomState(roomId).matchStatus
+                    : 'STOPPED';
+                  if (
+                    err instanceof MatchCancelledError ||
+                    currentStatus === 'STOPPED'
+                  ) {
+                    break;
+                  }
+                  const errMsg =
+                    err instanceof Error ? err.message : String(err);
+                  if (currentStatus !== 'ERROR') {
+                    emitStatus('ERROR', errMsg, undefined, 0, errMsg);
+                  }
+                  broadcastToRoom(roomId, {
+                    type: 'error',
+                    code: 'MATCH_START_FAILED',
+                    message: errMsg,
+                  });
+                }
+                break;
+              }
+
+              const resumeConfig = roomManager.buildResumeConfig(roomId);
+              const expectedClients =
+                resumeConfig.slots.filter(
+                  (s) =>
+                    (s.role === 'human' || s.role === 'spectator') &&
+                    Boolean(s.password),
+                ).length + (resumeConfig.aiWorkers?.length ?? 0);
+
+              if (expectedClients < 1) {
+                throw new RoomError(
+                  'NO_PARTICIPANTS',
+                  'At least one claimed slot or AI slot is required to start',
+                  400,
+                );
+              }
+
+              const waitingState = roomManager.updateMatchStatus(
+                roomId,
+                'WAITING_FOR_CLIENTS',
+                'Starting server and waiting for clients',
+                undefined,
+                undefined,
+                emptyTelemetry,
+              );
+              if (waitingState) {
+                broadcastToRoom(roomId, {
+                  type: 'room_state',
+                  state: waitingState,
+                });
+              }
+              broadcastToRoom(roomId, {
+                type: 'match_status',
+                status: 'WAITING_FOR_CLIENTS',
+                detail: 'Starting server and waiting for clients',
+                targetFrame: currentState.targetFrame,
+                telemetry: emptyTelemetry,
+              });
+
+              const aiWorkerAssignments = roomManager.getAIWorkerAssignments(
+                roomId,
+                resumeConfig,
+              );
+              const demoBuffer = roomManager.getDemoBuffer(roomId);
+
               try {
                 await matchController.startMatch({
                   roomId,
+                  mode: 'resume',
+                  hostPort: resumeConfig.hostPort,
                   targetFrame: currentState.targetFrame,
                   demoBuffer,
                   resumeConfig,

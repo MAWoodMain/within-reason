@@ -98,7 +98,9 @@ export class LaunchPanel {
 
     const me = state.members.find((m) => m.memberId === currentMemberId) ?? null;
     const currentClaimedPlayerNum = me ? me.claimedPlayerNum : null;
-    const replayKey = `${state.roomId}:${state.replay.gameId}:${state.replay.unixTime}:${state.replay.totalFrames}`;
+    const replayKey = state.replay
+      ? `${state.roomId}:${state.replay.gameId}:${state.replay.unixTime}:${state.replay.totalFrames}`
+      : `${state.roomId}:custom:${state.customLobby?.mapName ?? ''}:${state.customLobby?.gameType ?? ''}`;
     if (
       (this.lastReplayKey !== null && this.lastReplayKey !== replayKey) ||
       shouldInvalidateLaunchPreview(
@@ -177,6 +179,7 @@ export class LaunchPanel {
     );
 
     if (
+      state.mode !== 'custom' &&
       state.matchStatus === 'REPLAYING_DEMO' &&
       state.replayProgressFrame !== undefined &&
       state.targetFrame > 0
@@ -226,6 +229,29 @@ export class LaunchPanel {
     }
 
     panel.append(statusBox);
+
+    if (state.mode === 'custom' && state.customLobby) {
+      panel.append(
+        el('div', { className: 'launch-custom-summary' },
+          state.customLobby.title
+            ? el('strong', {
+                className: 'launch-custom-title',
+                text: state.customLobby.title,
+              })
+            : null,
+          el('div', { className: 'meta-chips' },
+            el('span', {
+              className: 'meta-chip',
+              text: state.customLobby.mapName,
+            }),
+            el('span', {
+              className: 'meta-chip',
+              text: state.customLobby.gameType,
+            }),
+          ),
+        ),
+      );
+    }
 
     // 2. Ready & Host Controls
     const actionRow = el('div', { className: 'launch-actions' });
@@ -489,9 +515,13 @@ export class LaunchPanel {
           : null;
 
       const seatText = slot
-        ? slot.originalStatus === 'spectator'
-          ? `Spectating (${slot.originalName})`
-          : `Seat: ${slot.originalName} (T${slot.teamId})`
+        ? slot.originalStatus === 'spectator' || slot.mode === 'spectator'
+          ? state.mode === 'custom'
+            ? 'Spectating'
+            : `Spectating (${slot.originalName})`
+          : state.mode === 'custom'
+            ? `Team ${(slot.allyTeamId ?? 0) + 1}${slot.faction ? ` · ${slot.faction}` : ''}`
+            : `Seat: ${slot.originalName} (T${slot.teamId})`
         : 'Unseated';
 
       const liveBadge =

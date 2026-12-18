@@ -11,6 +11,7 @@ import type {
   MatchTelemetry,
   PlayerLoadState,
   ResumeConfigJson,
+  RoomMode,
 } from '@bar-resume/shared';
 
 import type { MatchController, MatchControllerContext } from '../index.js';
@@ -18,6 +19,12 @@ import {
   type AIWorkerTeamAssignment,
   DEFAULT_HOST_PORT,
 } from '../rooms/roomManager.js';
+import { type AutohostEvent, AutohostUdpServer } from './autohostUdp.js';
+import {
+  type GenerateCustomScriptInput,
+  generateCustomStartScript,
+  sanitizeScriptPlayerName,
+} from './scriptGenerator.js';
 
 export class MatchCancelledError extends Error {
   constructor(message = 'Match stopped during startup') {
@@ -60,15 +67,48 @@ export interface MatchRunnerOptions {
   workerSpawnStaggerMs?: number;
 }
 
+export interface CustomMatchWorkerSpec {
+  workerIndex: number;
+  playerNum: number;
+  name: string;
+  password: string;
+}
+
 export interface MatchStartOptions {
   roomId?: string;
+  mode?: RoomMode;
   engineVersion: string;
   mapName?: string;
   gameType?: string;
-  targetFrame: number;
-  demoBuffer: Buffer;
-  resumeConfig: ResumeConfigJson;
+  hostPort?: number;
+  targetFrame?: number;
+  demoBuffer?: Buffer;
+  resumeConfig?: ResumeConfigJson;
   aiWorkerAssignments?: Map<number, AIWorkerTeamAssignment[]>;
+  customScriptInput?: Omit<
+    GenerateCustomScriptInput,
+    'hostPort' | 'autohostPort' | 'autohostIp'
+  >;
+  customWorkers?: CustomMatchWorkerSpec[];
+  customHumanPlayerNums?: number[];
+  /**
+   * Optional delay behavior: if true (default when customHumanPlayerNums.length > 0),
+   * spawn AI workers once first human joins to avoid Recoil's 30s CheckForGameStart
+   * auto-start before humans connect.
+   */
+  deferCustomWorkersUntilHumanJoins?: boolean;
+}
+
+export interface CustomMatchControllerContextExtension {
+  mode?: RoomMode;
+  hostPort?: number;
+  customScriptInput?: Omit<
+    GenerateCustomScriptInput,
+    'hostPort' | 'autohostPort' | 'autohostIp'
+  >;
+  customWorkers?: CustomMatchWorkerSpec[];
+  customHumanPlayerNums?: number[];
+  deferCustomWorkersUntilHumanJoins?: boolean;
 }
 
 interface TrackedChild {
@@ -138,7 +178,7 @@ const BAR_PRD_HTTP_SEARCH_URL = 'https://files-cdn.beyondallreason.dev/find';
 const BAR_PRD_RAPID_USE_STREAMER = 'false';
 const BAR_PRD_RAPID_REPO_MASTER = 'https://repos-cdn.beyondallreason.dev/repos.gz';
 
-const READONLY_BAR_DIRS = ['maps', 'packages', 'pool', 'rapid'] as const;
+const READONLY_BAR_DIRS = ['maps', 'packages', 'pool', 'rapid', 'games'] as const;
 const ENGINE_ASSET_NAMES = [
   'AI',
   'base',
@@ -703,6 +743,26 @@ export class MatchRunner extends EventEmitter {
   private startupReject: ((err: Error) => void) | null = null;
   private startupSettled = false;
 
+  private mode: RoomMode = 'resume';
+  private autohostUdp: AutohostUdpServer | null = null;
+  private customGameOver = false;
+  private customServerQuit = false;
+  private customWaitingEmitted = false;
+  private customWorkersSpawned = false;
+  private customWorkersSpawning = false;
+  private customWorkersTerminatedForGameOver = false;
+  private customDeferWorkersUntilHumanJoins = false;
+  private pendingCustomForceStart = false;
+  private customExpectedClients = 0;
+  private customHeadlessBin: string | null = null;
+  private customPreparedWorkers: Array<{
+    workerIndex: number;
+    writeDir: string;
+    scriptPath: string;
+  }> = [];
+  private customHumanPlayerNums = new Set<number>();
+  private customPlayerNameToNum = new Map<string, number>();
+
   constructor(options: MatchRunnerOptions = {}) {
     super();
     this.options = options;
@@ -745,6 +805,10 @@ export class MatchRunner extends EventEmitter {
    * Synchronous emergency cleanup for process `exit` handler.
    */
   forceKillSync(): void {
+    if (this.autohostUdp) {
+      void this.autohostUdp.close();
+      this.autohostUdp = null;
+    }
     for (const child of this.children) {
       if (child.proc.exitCode === null && child.proc.signalCode === null) {
         try {
@@ -768,6 +832,10 @@ export class MatchRunner extends EventEmitter {
       throw new Error(`MatchRunner cannot start from status '${this.status}'`);
     }
 
+    const mode: RoomMode = config.mode ?? 'resume';
+    this.mode = mode;
+    this.resetCustomState();
+
     this.status = 'IDLE';
     this.stopping = false;
     this.stopPromise = null;
@@ -777,7 +845,7 @@ export class MatchRunner extends EventEmitter {
     this.emitTelemetry();
     this.children = [];
     this.workerCount = 0;
-    this.targetFrame = config.targetFrame;
+    this.targetFrame = config.targetFrame ?? 0;
     this.startupSettled = false;
 
     const repoRoot = findRepoRoot();
@@ -825,13 +893,32 @@ export class MatchRunner extends EventEmitter {
       }
     }
 
-    const workers = config.resumeConfig.aiWorkers ?? [];
-    if (workers.length > 0) {
-      if (!fs.existsSync(headlessBin)) {
+    if (mode === 'custom') {
+      if (!config.customScriptInput) {
+        throw new Error('Custom match mode requires customScriptInput');
+      }
+      const customWorkers = config.customWorkers ?? [];
+      if (customWorkers.length > 0 && !fs.existsSync(headlessBin)) {
         throw new Error(`spring-headless binary not found: ${headlessBin}`);
       }
-      if (!fs.existsSync(widgetSrc)) {
-        throw new Error(`AI worker LuaUI widget not found: ${widgetSrc}`);
+    } else {
+      if (
+        config.targetFrame === undefined ||
+        !config.demoBuffer ||
+        !config.resumeConfig
+      ) {
+        throw new Error(
+          'Resume match mode requires targetFrame, demoBuffer, and resumeConfig',
+        );
+      }
+      const workers = config.resumeConfig.aiWorkers ?? [];
+      if (workers.length > 0) {
+        if (!fs.existsSync(headlessBin)) {
+          throw new Error(`spring-headless binary not found: ${headlessBin}`);
+        }
+        if (!fs.existsSync(widgetSrc)) {
+          throw new Error(`AI worker LuaUI widget not found: ${widgetSrc}`);
+        }
       }
     }
 
@@ -845,241 +932,25 @@ export class MatchRunner extends EventEmitter {
     activeRunners.add(this);
 
     try {
-      if (workers.length > 0 && (config.mapName || config.gameType)) {
-        await this.ensureAssets(barDataDir, assetCacheDir, engineDir, config);
-        if (this.stopping) {
-          throw new MatchCancelledError('Match stopped during startup');
-        }
-      }
-
-      const dedicatedDir = path.join(this.workDir, 'server');
-      linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
-
-      fs.writeFileSync(
-        path.join(dedicatedDir, 'springsettings.cfg'),
-        [
-          'LogFlush = 1',
-          'ServerRecordDemos = 0',
-          'InitialNetworkTimeout = 300',
-          'NetworkTimeout = 300',
-          'ReconnectTimeout = 300',
-          'LinkOutgoingBandwidth = 2097152',
-          'LinkIncomingMaxPacketRate = 4096',
-          'LinkIncomingPeakBandwidth = 2097152',
-          'LinkIncomingSustainedBandwidth = 2097152',
-          'MaximumTransmissionUnit = 0',
-          'ServerSleepTime = 1',
-          '',
-        ].join('\n'),
-        'utf8',
-      );
-
-      const demoPath = path.join(this.workDir, 'match.sdfz');
-      await fs.promises.writeFile(demoPath, config.demoBuffer);
-
-      const resumeJsonPath = path.join(this.workDir, 'resume.json');
-      await fs.promises.writeFile(
-        resumeJsonPath,
-        JSON.stringify(config.resumeConfig, null, 2),
-        'utf8',
-      );
-
-      const hostPort = config.resumeConfig.hostPort ?? DEFAULT_HOST_PORT;
-      const preparedWorkers = this.prepareWorkerDirectories(
-        this.workDir,
-        barDataDir,
-        assetCacheDir,
-        engineDir,
-        widgetSrc,
-        hostPort,
-        config,
-      );
-
-      const startupTimeoutMs =
-        this.options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
-
-      const dedicatedProc = spawn(
-        dedicatedBin,
-        [
-          '--isolation-dir',
-          dedicatedDir,
-          '--nocolor',
-          '--resume-demo',
-          demoPath,
-          '--resume-frame',
-          String(config.targetFrame),
-          '--resume-config',
-          resumeJsonPath,
-        ],
-        {
-          cwd: dedicatedDir,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-      );
-
-      if (dedicatedProc.pid === undefined) {
-        throw new Error('Failed to spawn spring-dedicated (no PID assigned)');
-      }
-
-      const dedicatedChild: TrackedChild = {
-        label: 'spring-dedicated',
-        isDedicated: true,
-        proc: dedicatedProc,
-        pid: dedicatedProc.pid,
-      };
-      this.children.push(dedicatedChild);
-
-      await new Promise<void>((resolve, reject) => {
-        this.startupResolve = resolve;
-        this.startupReject = reject;
-
-        const startupTimer = setTimeout(() => {
-          this.failStartup(
-            new Error(
-              `Timed out after ${startupTimeoutMs}ms waiting for spring-dedicated WAITING_FOR_CLIENTS.\nRecent logs:\n${this.recentLogs.join('\n')}`,
-            ),
-          );
-        }, startupTimeoutMs);
-
-        const settleAndClear = () => {
-          clearTimeout(startupTimer);
-        };
-
-        const origResolve = resolve;
-        const origReject = reject;
-        this.startupResolve = () => {
-          settleAndClear();
-          origResolve();
-        };
-        this.startupReject = (err: Error) => {
-          settleAndClear();
-          origReject(err);
-        };
-
-        const onOutputLine = (line: string) => {
-          this.pushLog(line);
-          this.handleDedicatedLine(line);
-        };
-
-        attachLineReader(dedicatedProc.stdout, onOutputLine);
-        attachLineReader(dedicatedProc.stderr, onOutputLine);
-
-        dedicatedProc.once('error', (err) => {
-          if (!this.startupSettled) {
-            this.failStartup(
-              new Error(`Failed to start spring-dedicated: ${err.message}`),
-            );
-          } else if (!this.stopping) {
-            void this.handleUnexpectedError(
-              `spring-dedicated process error: ${err.message}`,
-            );
-          }
-        });
-
-        dedicatedProc.once('exit', (code, signal) => {
-          if (!this.startupSettled) {
-            this.failStartup(
-              new Error(
-                `spring-dedicated exited before WAITING_FOR_CLIENTS (code=${String(code)}, signal=${String(signal)}).\nRecent logs:\n${this.recentLogs.join('\n')}`,
-              ),
-            );
-            return;
-          }
-          if (this.stopping || this.status === 'ERROR' || this.status === 'STOPPED') {
-            return;
-          }
-          if (code === 0 && this.status === 'LIVE') {
-            this.stopping = true;
-            void this.finishWithCleanup('STOPPED', 'Match ended cleanly');
-          } else {
-            void this.handleUnexpectedError(
-              `spring-dedicated exited unexpectedly (code=${String(code)}, signal=${String(signal)})`,
-            );
-          }
-        });
-      });
-
-      if (this.stopping) {
-        throw new MatchCancelledError('Match stopped during startup');
-      }
-
-      // Now that spring-dedicated is bound and in WAITING_FOR_CLIENTS, launch all AI workers
-      const workerSpawnStaggerMs =
-        preparedWorkers.length > 1
-          ? (this.options.workerSpawnStaggerMs ?? DEFAULT_WORKER_SPAWN_STAGGER_MS)
-          : 0;
-      for (let i = 0; i < preparedWorkers.length; i++) {
-        if (i > 0 && workerSpawnStaggerMs > 0) {
-          await new Promise<void>((resolve) =>
-            setTimeout(resolve, workerSpawnStaggerMs),
-          );
-          if (this.stopping) {
-            throw new MatchCancelledError('Match stopped during startup');
-          }
-        }
-        const pw = preparedWorkers[i];
-        const workerProc = spawn(
+      if (mode === 'custom') {
+        await this.startCustomMatch(
+          barDataDir,
+          assetCacheDir,
+          engineDir,
+          dedicatedBin,
           headlessBin,
-          ['--isolation-dir', pw.writeDir, '--nocolor', pw.scriptPath],
-          {
-            cwd: pw.writeDir,
-            stdio: ['ignore', 'pipe', 'pipe'],
-          },
+          config,
         );
-        if (workerProc.pid === undefined) {
-          throw new Error(`Failed to spawn AI worker ${pw.workerIndex}`);
-        }
-        const workerChild: TrackedChild = {
-          label: `ai-worker-${pw.workerIndex}`,
-          isDedicated: false,
-          workerIndex: pw.workerIndex,
-          proc: workerProc,
-          pid: workerProc.pid,
-        };
-        this.children.push(workerChild);
-        this.workerCount += 1;
-
-        const workerLogs: string[] = [];
-        const pushWorkerLog = (line: string) => {
-          workerLogs.push(line);
-          if (workerLogs.length > 40) {
-            workerLogs.shift();
-          }
-        };
-        attachLineReader(workerProc.stdout, pushWorkerLog);
-        attachLineReader(workerProc.stderr, pushWorkerLog);
-
-        workerProc.once('error', (err) => {
-          if (!this.stopping && isStatusActive(this.status)) {
-            void this.handleUnexpectedError(
-              `AI worker ${pw.workerIndex} error: ${err.message}`,
-            );
-          }
-        });
-
-        workerProc.once('exit', (code, signal) => {
-          if (this.stopping || !isStatusActive(this.status)) {
-            return;
-          }
-
-          // When a LIVE match ends (GameOver), spring-headless AI workers exit
-          // cleanly with code=0 while humans may still be viewing the end-of-game
-          // stats screen for 30-60+ seconds. Do not kill spring-dedicated or mark
-          // the match ERROR; let spring-dedicated exit cleanly as STOPPED once all
-          // human players leave BAR.
-          if (code === 0 && signal === null && this.status === 'LIVE') {
-            this.pushTelemetryLog(
-              `AI worker ${pw.workerIndex} exited cleanly (code=0) during LIVE`,
-            );
-            this.emitTelemetry();
-            return;
-          }
-
-          const tail = formatWorkerErrorTail(workerLogs);
-          void this.handleUnexpectedError(
-            `AI worker ${pw.workerIndex} exited unexpectedly (code=${String(code)}, signal=${String(signal)})${tail}`,
-          );
-        });
+      } else {
+        await this.startResumeMatch(
+          barDataDir,
+          assetCacheDir,
+          engineDir,
+          dedicatedBin,
+          headlessBin,
+          widgetSrc,
+          config,
+        );
       }
     } catch (err) {
       if (this.stopping) {
@@ -1098,9 +969,449 @@ export class MatchRunner extends EventEmitter {
     }
   }
 
+  private async startResumeMatch(
+    barDataDir: string,
+    assetCacheDir: string,
+    engineDir: string,
+    dedicatedBin: string,
+    headlessBin: string,
+    widgetSrc: string,
+    config: MatchStartOptions,
+  ): Promise<void> {
+    const resumeConfig = config.resumeConfig!;
+    const demoBuffer = config.demoBuffer!;
+    const targetFrame = config.targetFrame!;
+    const workers = resumeConfig.aiWorkers ?? [];
+
+    if (workers.length > 0 && (config.mapName || config.gameType)) {
+      await this.ensureAssets(barDataDir, assetCacheDir, engineDir, config);
+      if (this.stopping) {
+        throw new MatchCancelledError('Match stopped during startup');
+      }
+    }
+
+    const dedicatedDir = path.join(this.workDir!, 'server');
+    linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
+    this.writeServerSpringSettings(dedicatedDir);
+
+    const demoPath = path.join(this.workDir!, 'match.sdfz');
+    await fs.promises.writeFile(demoPath, demoBuffer);
+
+    const resumeJsonPath = path.join(this.workDir!, 'resume.json');
+    await fs.promises.writeFile(
+      resumeJsonPath,
+      JSON.stringify(resumeConfig, null, 2),
+      'utf8',
+    );
+
+    const hostPort = config.hostPort ?? resumeConfig.hostPort ?? DEFAULT_HOST_PORT;
+    const preparedWorkers = this.prepareWorkerDirectories(
+      this.workDir!,
+      barDataDir,
+      assetCacheDir,
+      engineDir,
+      widgetSrc,
+      hostPort,
+      config,
+    );
+
+    const startupTimeoutMs =
+      this.options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
+
+    await this.spawnDedicatedAndWaitReady(
+      dedicatedBin,
+      [
+        '--isolation-dir',
+        dedicatedDir,
+        '--nocolor',
+        '--resume-demo',
+        demoPath,
+        '--resume-frame',
+        String(targetFrame),
+        '--resume-config',
+        resumeJsonPath,
+      ],
+      dedicatedDir,
+      startupTimeoutMs,
+      (line) => this.handleDedicatedLine(line),
+    );
+
+    if (this.stopping) {
+      throw new MatchCancelledError('Match stopped during startup');
+    }
+
+    await this.spawnPreparedWorkers(headlessBin, preparedWorkers);
+  }
+
+  private async startCustomMatch(
+    barDataDir: string,
+    assetCacheDir: string,
+    engineDir: string,
+    dedicatedBin: string,
+    headlessBin: string,
+    config: MatchStartOptions,
+  ): Promise<void> {
+    const scriptInput = config.customScriptInput!;
+    const customWorkers = config.customWorkers ?? [];
+    const hostPort = config.hostPort ?? DEFAULT_HOST_PORT;
+    const mapName = config.mapName ?? scriptInput.mapName;
+    const gameType = config.gameType ?? scriptInput.gameType;
+
+    this.customHeadlessBin = headlessBin;
+    this.customExpectedClients = scriptInput.players.length;
+    for (const playerNum of config.customHumanPlayerNums ?? []) {
+      this.customHumanPlayerNums.add(playerNum);
+    }
+    for (const player of scriptInput.players) {
+      this.customPlayerNameToNum.set(player.name, player.playerNum);
+      this.customPlayerNameToNum.set(
+        sanitizeScriptPlayerName(player.name),
+        player.playerNum,
+      );
+    }
+    this.customDeferWorkersUntilHumanJoins =
+      config.deferCustomWorkersUntilHumanJoins ??
+      this.customHumanPlayerNums.size > 0;
+
+    if (mapName || gameType) {
+      await this.ensureAssets(barDataDir, assetCacheDir, engineDir, {
+        ...config,
+        mapName,
+        gameType,
+      });
+      if (this.stopping) {
+        throw new MatchCancelledError('Match stopped during startup');
+      }
+    }
+
+    const autohostUdp = new AutohostUdpServer();
+    this.autohostUdp = autohostUdp;
+    autohostUdp.on('error', (err) => {
+      if (!this.stopping) {
+        this.pushTelemetryLog(`[Autohost UDP error] ${err.message}`);
+        this.emitTelemetry();
+      }
+    });
+    autohostUdp.on('event', (ev) => {
+      this.handleAutohostEvent(ev);
+    });
+
+    const autohostPort = await autohostUdp.start();
+    if (this.stopping) {
+      throw new MatchCancelledError('Match stopped during startup');
+    }
+
+    const dedicatedDir = path.join(this.workDir!, 'server');
+    linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
+    this.writeServerSpringSettings(dedicatedDir, {
+      ip: '127.0.0.1',
+      port: autohostPort,
+    });
+
+    const scriptContent = generateCustomStartScript({
+      ...scriptInput,
+      hostPort,
+      autohostIp: '127.0.0.1',
+      autohostPort,
+    });
+    const scriptPath = path.join(dedicatedDir, 'script.txt');
+    await fs.promises.writeFile(scriptPath, scriptContent, 'utf8');
+
+    this.customPreparedWorkers = this.prepareCustomWorkerDirectories(
+      this.workDir!,
+      barDataDir,
+      assetCacheDir,
+      engineDir,
+      hostPort,
+      customWorkers,
+    );
+
+    const startupTimeoutMs =
+      this.options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
+
+    await this.spawnDedicatedAndWaitReady(
+      dedicatedBin,
+      ['--isolation-dir', dedicatedDir, '--nocolor', scriptPath],
+      dedicatedDir,
+      startupTimeoutMs,
+      (line) => this.handleCustomDedicatedLine(line),
+    );
+
+    if (this.stopping) {
+      throw new MatchCancelledError('Match stopped during startup');
+    }
+
+    if (
+      this.customPreparedWorkers.length > 0 &&
+      !this.customDeferWorkersUntilHumanJoins
+    ) {
+      await this.spawnCustomWorkersIfNeeded();
+    }
+  }
+
+  private writeServerSpringSettings(
+    dedicatedDir: string,
+    autohost?: { ip: string; port: number },
+  ): void {
+    const lines = [
+      'LogFlush = 1',
+      'ServerRecordDemos = 0',
+      ...(autohost
+        ? [`AutohostIP = ${autohost.ip}`, `AutohostPort = ${autohost.port}`]
+        : []),
+      'InitialNetworkTimeout = 300',
+      'NetworkTimeout = 300',
+      'ReconnectTimeout = 300',
+      'LinkOutgoingBandwidth = 2097152',
+      'LinkIncomingMaxPacketRate = 4096',
+      'LinkIncomingPeakBandwidth = 2097152',
+      'LinkIncomingSustainedBandwidth = 2097152',
+      'MaximumTransmissionUnit = 0',
+      'ServerSleepTime = 1',
+      '',
+    ];
+    fs.writeFileSync(
+      path.join(dedicatedDir, 'springsettings.cfg'),
+      lines.join('\n'),
+      'utf8',
+    );
+  }
+
+  private async spawnDedicatedAndWaitReady(
+    dedicatedBin: string,
+    args: string[],
+    dedicatedDir: string,
+    startupTimeoutMs: number,
+    onLine: (line: string) => void,
+  ): Promise<void> {
+    const dedicatedProc = spawn(dedicatedBin, args, {
+      cwd: dedicatedDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    if (dedicatedProc.pid === undefined) {
+      throw new Error('Failed to spawn spring-dedicated (no PID assigned)');
+    }
+
+    const dedicatedChild: TrackedChild = {
+      label: 'spring-dedicated',
+      isDedicated: true,
+      proc: dedicatedProc,
+      pid: dedicatedProc.pid,
+    };
+    this.children.push(dedicatedChild);
+
+    await new Promise<void>((resolve, reject) => {
+      this.startupResolve = resolve;
+      this.startupReject = reject;
+
+      const startupTimer = setTimeout(() => {
+        this.failStartup(
+          new Error(
+            `Timed out after ${startupTimeoutMs}ms waiting for spring-dedicated WAITING_FOR_CLIENTS.\nRecent logs:\n${this.recentLogs.join('\n')}`,
+          ),
+        );
+      }, startupTimeoutMs);
+
+      const settleAndClear = () => {
+        clearTimeout(startupTimer);
+      };
+
+      const origResolve = resolve;
+      const origReject = reject;
+      this.startupResolve = () => {
+        settleAndClear();
+        origResolve();
+      };
+      this.startupReject = (err: Error) => {
+        settleAndClear();
+        origReject(err);
+      };
+
+      const onOutputLine = (line: string) => {
+        this.pushLog(line);
+        onLine(line);
+      };
+
+      attachLineReader(dedicatedProc.stdout, onOutputLine);
+      attachLineReader(dedicatedProc.stderr, onOutputLine);
+
+      dedicatedProc.once('error', (err) => {
+        if (!this.startupSettled) {
+          this.failStartup(
+            new Error(`Failed to start spring-dedicated: ${err.message}`),
+          );
+        } else if (!this.stopping) {
+          void this.handleUnexpectedError(
+            `spring-dedicated process error: ${err.message}`,
+          );
+        }
+      });
+
+      dedicatedProc.once('exit', (code, signal) => {
+        if (!this.startupSettled) {
+          this.failStartup(
+            new Error(
+              `spring-dedicated exited before WAITING_FOR_CLIENTS (code=${String(code)}, signal=${String(signal)}).\nRecent logs:\n${this.recentLogs.join('\n')}`,
+            ),
+          );
+          return;
+        }
+        if (this.stopping || this.status === 'ERROR' || this.status === 'STOPPED') {
+          return;
+        }
+        if (
+          code === 0 &&
+          (this.status === 'LIVE' || this.customGameOver || this.customServerQuit)
+        ) {
+          this.stopping = true;
+          void this.finishWithCleanup('STOPPED', 'Match ended cleanly');
+        } else {
+          void this.handleUnexpectedError(
+            `spring-dedicated exited unexpectedly (code=${String(code)}, signal=${String(signal)})`,
+          );
+        }
+      });
+    });
+  }
+
+  private async spawnPreparedWorkers(
+    headlessBin: string,
+    preparedWorkers: Array<{
+      workerIndex: number;
+      writeDir: string;
+      scriptPath: string;
+    }>,
+  ): Promise<void> {
+    const workerSpawnStaggerMs =
+      preparedWorkers.length > 1
+        ? (this.options.workerSpawnStaggerMs ?? DEFAULT_WORKER_SPAWN_STAGGER_MS)
+        : 0;
+    for (let i = 0; i < preparedWorkers.length; i++) {
+      if (i > 0 && workerSpawnStaggerMs > 0) {
+        await new Promise<void>((resolve) =>
+          setTimeout(resolve, workerSpawnStaggerMs),
+        );
+        if (this.stopping) {
+          throw new MatchCancelledError('Match stopped during startup');
+        }
+      }
+      const pw = preparedWorkers[i];
+      const workerProc = spawn(
+        headlessBin,
+        ['--isolation-dir', pw.writeDir, '--nocolor', pw.scriptPath],
+        {
+          cwd: pw.writeDir,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+      if (workerProc.pid === undefined) {
+        throw new Error(`Failed to spawn AI worker ${pw.workerIndex}`);
+      }
+      const workerChild: TrackedChild = {
+        label: `ai-worker-${pw.workerIndex}`,
+        isDedicated: false,
+        workerIndex: pw.workerIndex,
+        proc: workerProc,
+        pid: workerProc.pid,
+      };
+      this.children.push(workerChild);
+      this.workerCount += 1;
+
+      const workerLogs: string[] = [];
+      const pushWorkerLog = (line: string) => {
+        workerLogs.push(line);
+        if (workerLogs.length > 40) {
+          workerLogs.shift();
+        }
+      };
+      attachLineReader(workerProc.stdout, pushWorkerLog);
+      attachLineReader(workerProc.stderr, pushWorkerLog);
+
+      workerProc.once('error', (err) => {
+        if (!this.stopping && isStatusActive(this.status)) {
+          void this.handleUnexpectedError(
+            `AI worker ${pw.workerIndex} error: ${err.message}`,
+          );
+        }
+      });
+
+      workerProc.once('exit', (code, signal) => {
+        if (
+          this.stopping ||
+          !isStatusActive(this.status) ||
+          this.customWorkersTerminatedForGameOver
+        ) {
+          return;
+        }
+
+        // When a LIVE match ends (GameOver), spring-headless AI workers exit
+        // cleanly with code=0 while humans may still be viewing the end-of-game
+        // stats screen for 30-60+ seconds. Do not kill spring-dedicated or mark
+        // the match ERROR; let spring-dedicated exit cleanly as STOPPED once all
+        // human players leave BAR.
+        if (
+          code === 0 &&
+          signal === null &&
+          (this.status === 'LIVE' || this.customGameOver)
+        ) {
+          this.pushTelemetryLog(
+            `AI worker ${pw.workerIndex} exited cleanly (code=0) during LIVE`,
+          );
+          this.emitTelemetry();
+          return;
+        }
+
+        const tail = formatWorkerErrorTail(workerLogs);
+        void this.handleUnexpectedError(
+          `AI worker ${pw.workerIndex} exited unexpectedly (code=${String(code)}, signal=${String(signal)})${tail}`,
+        );
+      });
+    }
+  }
+
+  private async spawnCustomWorkersIfNeeded(): Promise<void> {
+    if (
+      this.customWorkersSpawned ||
+      this.customWorkersSpawning ||
+      this.stopping ||
+      !isStatusActive(this.status) ||
+      this.customPreparedWorkers.length === 0 ||
+      !this.customHeadlessBin
+    ) {
+      return;
+    }
+    this.customWorkersSpawning = true;
+    try {
+      await this.spawnPreparedWorkers(
+        this.customHeadlessBin,
+        this.customPreparedWorkers,
+      );
+      this.customWorkersSpawned = true;
+    } finally {
+      this.customWorkersSpawning = false;
+    }
+  }
+
   async forceStart(): Promise<void> {
     if (this.status !== 'WAITING_FOR_CLIENTS' || !this.workDir) {
       throw new Error('Force start is only available while waiting for clients');
+    }
+    if (this.mode === 'custom') {
+      if (this.customPreparedWorkers.length > 0 && !this.customWorkersSpawned) {
+        await this.spawnCustomWorkersIfNeeded();
+      }
+      const sent = this.autohostUdp?.sendCommand('/forcestart') ?? false;
+      if (!sent) {
+        this.pendingCustomForceStart = true;
+      }
+      this.pushTelemetryLog(
+        sent
+          ? 'Host requested Force Start — sent /forcestart to server'
+          : 'Host requested Force Start — queued /forcestart for server',
+      );
+      this.emitTelemetry();
+      return;
     }
     const triggerPath = path.join(this.workDir, 'resume.json.forcestart');
     await fs.promises.writeFile(triggerPath, '1\n', 'utf8');
@@ -1256,20 +1567,10 @@ export class MatchRunner extends EventEmitter {
     });
   }
 
-  private prepareWorkerDirectories(
-    workDir: string,
+  private createWorkerCacheSeedContext(
     barDataDir: string,
     assetCacheDir: string,
-    engineDir: string,
-    widgetSrc: string,
-    hostPort: number,
-    config: MatchStartOptions,
-  ): Array<{ workerIndex: number; writeDir: string; scriptPath: string }> {
-    const workers = config.resumeConfig.aiWorkers ?? [];
-    if (workers.length === 0) {
-      return [];
-    }
-
+  ): { sharedPathsDir: string; seedArchiveCaches: string[] } {
     const sharedCacheDir = path.join(assetCacheDir, 'cache');
     const sharedPathsDir = path.join(sharedCacheDir, 'paths');
     fs.mkdirSync(sharedPathsDir, { recursive: true });
@@ -1281,12 +1582,149 @@ export class MatchRunner extends EventEmitter {
     ) {
       seedArchiveCaches = listArchiveCacheFiles(path.join(barDataDir, 'cache'));
     }
+    return { sharedPathsDir, seedArchiveCaches };
+  }
+
+  private initializeWorkerBaseDir(
+    workDir: string,
+    workerIndex: number,
+    workerName: string,
+    workerPassword: string,
+    hostPort: number,
+    barDataDir: string,
+    assetCacheDir: string,
+    engineDir: string,
+    seedCtx: { sharedPathsDir: string; seedArchiveCaches: string[] },
+  ): { writeDir: string; scriptPath: string } {
+    assertSafeIniToken(workerName, 'worker.name');
+    assertSafeIniToken(workerPassword, 'worker.password');
+
+    const writeDir = path.join(workDir, `worker-${workerIndex}`);
+    linkIsolationAssets(writeDir, barDataDir, engineDir, assetCacheDir);
+
+    const workerCacheDir = path.join(writeDir, 'cache');
+    fs.mkdirSync(workerCacheDir, { recursive: true });
+    symlinkIfExists(seedCtx.sharedPathsDir, path.join(workerCacheDir, 'paths'));
+    for (const archiveCacheSrc of seedCtx.seedArchiveCaches) {
+      try {
+        fs.copyFileSync(
+          archiveCacheSrc,
+          path.join(workerCacheDir, path.basename(archiveCacheSrc)),
+        );
+      } catch {
+        // Best-effort pre-seeding; worker can regenerate ArchiveCache if needed
+      }
+    }
+
+    fs.writeFileSync(
+      path.join(writeDir, 'springsettings.cfg'),
+      [
+        'LuaUI = 1',
+        'LogFlush = 1',
+        'ShowClock = 0',
+        'RecordDemo = 0',
+        'HangTimeout = 300',
+        'InitialNetworkTimeout = 300',
+        'NetworkTimeout = 300',
+        'ReconnectTimeout = 300',
+        'UseNetMessageSmoothingBuffer = 0',
+        'LinkIncomingMaxPacketRate = 4096',
+        'LinkIncomingPeakBandwidth = 2097152',
+        'LinkIncomingSustainedBandwidth = 2097152',
+        'LinkOutgoingBandwidth = 524288',
+        'MaximumTransmissionUnit = 0',
+        'VSync = 0',
+        'MaxParticles = 0',
+        'MaxNanoParticles = 0',
+        'Shadows = 0',
+        'GrassDetail = 0',
+        'GroundDecals = 0',
+        'Water = 0',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const scriptPath = path.join(writeDir, 'script.txt');
+    fs.writeFileSync(
+      scriptPath,
+      [
+        '[GAME]',
+        '{',
+        '    HostIP=127.0.0.1;',
+        `    HostPort=${hostPort};`,
+        '    IsHost=0;',
+        `    MyPlayerName=${workerName};`,
+        `    MyPasswd=${workerPassword};`,
+        '}',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    return { writeDir, scriptPath };
+  }
+
+  private prepareCustomWorkerDirectories(
+    workDir: string,
+    barDataDir: string,
+    assetCacheDir: string,
+    engineDir: string,
+    hostPort: number,
+    workers: CustomMatchWorkerSpec[],
+  ): Array<{ workerIndex: number; writeDir: string; scriptPath: string }> {
+    if (workers.length === 0) {
+      return [];
+    }
+    const seedCtx = this.createWorkerCacheSeedContext(barDataDir, assetCacheDir);
+    return workers.map((worker) => {
+      const sanitizedName = sanitizeScriptPlayerName(worker.name);
+      if (!sanitizedName) {
+        throw new Error(
+          `Custom worker ${worker.workerIndex} has empty name after sanitization`,
+        );
+      }
+      const { writeDir, scriptPath } = this.initializeWorkerBaseDir(
+        workDir,
+        worker.workerIndex,
+        sanitizedName,
+        worker.password,
+        hostPort,
+        barDataDir,
+        assetCacheDir,
+        engineDir,
+        seedCtx,
+      );
+      return {
+        workerIndex: worker.workerIndex,
+        writeDir,
+        scriptPath,
+      };
+    });
+  }
+
+  private prepareWorkerDirectories(
+    workDir: string,
+    barDataDir: string,
+    assetCacheDir: string,
+    engineDir: string,
+    widgetSrc: string,
+    hostPort: number,
+    config: MatchStartOptions,
+  ): Array<{ workerIndex: number; writeDir: string; scriptPath: string }> {
+    const resumeConfig = config.resumeConfig!;
+    const workers = resumeConfig.aiWorkers ?? [];
+    if (workers.length === 0) {
+      return [];
+    }
+
+    const seedCtx = this.createWorkerCacheSeedContext(barDataDir, assetCacheDir);
 
     const slotByTeam = new Map<
       number,
       { aiShortName?: string; aiVersion?: string }
     >();
-    for (const slot of config.resumeConfig.slots) {
+    for (const slot of resumeConfig.slots) {
       if (slot.role === 'ai' && slot.teamId !== undefined && !slotByTeam.has(slot.teamId)) {
         slotByTeam.set(slot.teamId, {
           aiShortName: slot.aiShortName,
@@ -1302,53 +1740,16 @@ export class MatchRunner extends EventEmitter {
     }> = [];
 
     for (const worker of workers) {
-      assertSafeIniToken(worker.name, 'worker.name');
-      assertSafeIniToken(worker.password, 'worker.password');
-
-      const writeDir = path.join(workDir, `worker-${worker.workerIndex}`);
-      linkIsolationAssets(writeDir, barDataDir, engineDir, assetCacheDir);
-
-      const workerCacheDir = path.join(writeDir, 'cache');
-      fs.mkdirSync(workerCacheDir, { recursive: true });
-      symlinkIfExists(sharedPathsDir, path.join(workerCacheDir, 'paths'));
-      for (const archiveCacheSrc of seedArchiveCaches) {
-        try {
-          fs.copyFileSync(
-            archiveCacheSrc,
-            path.join(workerCacheDir, path.basename(archiveCacheSrc)),
-          );
-        } catch {
-          // Best-effort pre-seeding; worker can regenerate ArchiveCache if needed
-        }
-      }
-
-      fs.writeFileSync(
-        path.join(writeDir, 'springsettings.cfg'),
-        [
-          'LuaUI = 1',
-          'LogFlush = 1',
-          'ShowClock = 0',
-          'RecordDemo = 0',
-          'HangTimeout = 300',
-          'InitialNetworkTimeout = 300',
-          'NetworkTimeout = 300',
-          'ReconnectTimeout = 300',
-          'UseNetMessageSmoothingBuffer = 0',
-          'LinkIncomingMaxPacketRate = 4096',
-          'LinkIncomingPeakBandwidth = 2097152',
-          'LinkIncomingSustainedBandwidth = 2097152',
-          'LinkOutgoingBandwidth = 524288',
-          'MaximumTransmissionUnit = 0',
-          'VSync = 0',
-          'MaxParticles = 0',
-          'MaxNanoParticles = 0',
-          'Shadows = 0',
-          'GrassDetail = 0',
-          'GroundDecals = 0',
-          'Water = 0',
-          '',
-        ].join('\n'),
-        'utf8',
+      const { writeDir, scriptPath } = this.initializeWorkerBaseDir(
+        workDir,
+        worker.workerIndex,
+        worker.name,
+        worker.password,
+        hostPort,
+        barDataDir,
+        assetCacheDir,
+        engineDir,
+        seedCtx,
       );
 
       const widgetsDir = path.join(writeDir, 'LuaUI', 'Widgets');
@@ -1388,29 +1789,12 @@ export class MatchRunner extends EventEmitter {
         path.join(configDir, 'bar_resume_worker.json'),
         JSON.stringify(
           {
-            targetFrame: config.targetFrame,
+            targetFrame: config.targetFrame ?? 0,
             assignments,
           },
           null,
           2,
         ),
-        'utf8',
-      );
-
-      const scriptPath = path.join(writeDir, 'script.txt');
-      fs.writeFileSync(
-        scriptPath,
-        [
-          '[GAME]',
-          '{',
-          '    HostIP=127.0.0.1;',
-          `    HostPort=${hostPort};`,
-          '    IsHost=0;',
-          `    MyPlayerName=${worker.name};`,
-          `    MyPasswd=${worker.password};`,
-          '}',
-          '',
-        ].join('\n'),
         'utf8',
       );
 
@@ -1711,6 +2095,269 @@ export class MatchRunner extends EventEmitter {
     }
   }
 
+  private resetCustomState(): void {
+    this.customGameOver = false;
+    this.customServerQuit = false;
+    this.customWaitingEmitted = false;
+    this.customWorkersSpawned = false;
+    this.customWorkersSpawning = false;
+    this.customWorkersTerminatedForGameOver = false;
+    this.customDeferWorkersUntilHumanJoins = false;
+    this.pendingCustomForceStart = false;
+    this.customExpectedClients = 0;
+    this.customHeadlessBin = null;
+    this.customPreparedWorkers = [];
+    this.customHumanPlayerNums.clear();
+    this.customPlayerNameToNum.clear();
+  }
+
+  private markCustomWaitingForClients(logLine: string): void {
+    if (this.customWaitingEmitted) {
+      return;
+    }
+    this.customWaitingEmitted = true;
+    this.syncProgress = null;
+    this.pushTelemetryLog(logLine);
+    const telemetry = this.getTelemetry();
+    this.emitState({
+      status: 'WAITING_FOR_CLIENTS',
+      detail: `Waiting for ${this.customExpectedClients} client(s)`,
+      targetFrame: 0,
+      telemetry,
+    });
+    this.emitTelemetry();
+    this.resolveStartup();
+  }
+
+  private hasConnectedCustomHumans(): boolean {
+    for (const playerNum of this.customHumanPlayerNums) {
+      if (this.connectedPlayerNums.has(playerNum)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private async terminateCustomWorkersForGameOver(): Promise<void> {
+    if (this.customWorkersTerminatedForGameOver || this.stopping) {
+      return;
+    }
+    this.customWorkersTerminatedForGameOver = true;
+    const graceMs = this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
+    const workers = this.children.filter((c) => !c.isDedicated);
+    if (workers.length === 0) {
+      return;
+    }
+    await Promise.all(workers.map((w) => terminateChild(w.proc, graceMs)));
+    this.children = this.children.filter((c) => c.isDedicated);
+    this.workerCount = 0;
+  }
+
+  private handleAutohostEvent(ev: AutohostEvent): void {
+    if (this.stopping || this.status === 'ERROR' || this.status === 'STOPPED') {
+      return;
+    }
+
+    if (this.pendingCustomForceStart && this.autohostUdp?.hasRemoteEndpoint()) {
+      this.pendingCustomForceStart = false;
+      this.autohostUdp.sendCommand('/forcestart');
+    }
+
+    switch (ev.type) {
+      case 'SERVER_STARTED': {
+        this.markCustomWaitingForClients(
+          '[Autohost] Server started — waiting for clients',
+        );
+        return;
+      }
+
+      case 'PLAYER_JOINED': {
+        this.connectedPlayerNums.add(ev.playerNum);
+        this.customPlayerNameToNum.set(ev.name, ev.playerNum);
+        this.customPlayerNameToNum.set(
+          sanitizeScriptPlayerName(ev.name),
+          ev.playerNum,
+        );
+        if (this.status !== 'LIVE') {
+          this.playerStates.set(ev.playerNum, 'loading');
+        }
+        this.pushTelemetryLog(
+          `[Autohost] Player ${ev.name} (#${ev.playerNum}) joined`,
+        );
+        this.emitTelemetry();
+
+        if (
+          this.customDeferWorkersUntilHumanJoins &&
+          !this.customWorkersSpawned &&
+          (this.customHumanPlayerNums.has(ev.playerNum) ||
+            this.customHumanPlayerNums.size === 0)
+        ) {
+          void this.spawnCustomWorkersIfNeeded().catch((err) => {
+            void this.handleUnexpectedError(
+              err instanceof Error ? err.message : String(err),
+            );
+          });
+        }
+        return;
+      }
+
+      case 'PLAYER_READY': {
+        if (ev.state === 1 || ev.state === 2) {
+          this.connectedPlayerNums.add(ev.playerNum);
+          this.playerStates.set(
+            ev.playerNum,
+            this.status === 'LIVE' ? 'ingame' : 'loaded',
+          );
+          this.pushTelemetryLog(
+            `[Autohost] Player #${ev.playerNum} ready (state=${ev.state})`,
+          );
+          this.emitTelemetry();
+        } else if (ev.state === 3) {
+          this.pushTelemetryLog(
+            `[Autohost] Player #${ev.playerNum} failed to load`,
+          );
+          this.emitTelemetry();
+        }
+        return;
+      }
+
+      case 'SERVER_STARTPLAYING': {
+        if (this.currentAssetCacheDir) {
+          this.persistWorkerArchiveCache(this.currentAssetCacheDir);
+        }
+        this.syncProgress = null;
+        for (const playerNum of this.connectedPlayerNums) {
+          this.playerStates.set(playerNum, 'ingame');
+        }
+        this.pushTelemetryLog('[Match] Game started (SERVER_STARTPLAYING)');
+        const telemetry = this.getTelemetry();
+        this.emitState({
+          status: 'LIVE',
+          detail: 'Match is live',
+          currentFrame: 0,
+          targetFrame: 0,
+          telemetry,
+        });
+        this.emitTelemetry();
+        return;
+      }
+
+      case 'PLAYER_LEFT': {
+        this.connectedPlayerNums.delete(ev.playerNum);
+        this.playerStates.set(ev.playerNum, 'disconnected');
+        const reasonLabel =
+          ev.reason === 0
+            ? 'lost'
+            : ev.reason === 1
+              ? 'left'
+              : ev.reason === 2
+                ? 'kicked'
+                : `reason=${ev.reason}`;
+        this.pushTelemetryLog(
+          `[Autohost] Player #${ev.playerNum} left (${reasonLabel})`,
+        );
+        this.emitTelemetry();
+        if (this.customGameOver && !this.hasConnectedCustomHumans()) {
+          void this.terminateCustomWorkersForGameOver();
+        }
+        return;
+      }
+
+      case 'SERVER_GAMEOVER': {
+        this.customGameOver = true;
+        this.pushTelemetryLog('[Match] Game Over');
+        this.emitTelemetry();
+        if (!this.hasConnectedCustomHumans()) {
+          void this.terminateCustomWorkersForGameOver();
+        }
+        return;
+      }
+
+      case 'SERVER_QUIT': {
+        this.customServerQuit = true;
+        this.pushTelemetryLog('[Autohost] Server quit');
+        this.emitTelemetry();
+        if (this.startupSettled && !this.stopping && isStatusActive(this.status)) {
+          this.stopping = true;
+          void this.finishWithCleanup('STOPPED', 'Match ended cleanly');
+        }
+        return;
+      }
+
+      case 'SERVER_MESSAGE': {
+        this.pushTelemetryLog(`[Autohost] ${ev.text}`);
+        this.emitTelemetry();
+        return;
+      }
+
+      case 'SERVER_WARNING': {
+        this.pushTelemetryLog(`[Autohost Warning] ${ev.text}`);
+        this.emitTelemetry();
+        return;
+      }
+
+      case 'PLAYER_CHAT': {
+        this.pushTelemetryLog(`[Chat #${ev.playerNum}] ${ev.text}`);
+        this.emitTelemetry();
+        return;
+      }
+
+      case 'PLAYER_DEFEATED': {
+        this.pushTelemetryLog(`[Autohost] Player #${ev.playerNum} defeated`);
+        this.emitTelemetry();
+        return;
+      }
+    }
+  }
+
+  private handleCustomDedicatedLine(line: string): void {
+    if (line.includes('Downloading missing ')) {
+      this.pushTelemetryLog(line);
+      this.emitTelemetry();
+      return;
+    }
+
+    if (/Server started on port\b/i.test(line)) {
+      this.markCustomWaitingForClients(line);
+      return;
+    }
+
+    if (/Connection established\b/i.test(line)) {
+      this.pushTelemetryLog(line);
+      this.emitTelemetry();
+      if (
+        this.customDeferWorkersUntilHumanJoins &&
+        !this.customWorkersSpawned
+      ) {
+        void this.spawnCustomWorkersIfNeeded().catch((err) => {
+          void this.handleUnexpectedError(
+            err instanceof Error ? err.message : String(err),
+          );
+        });
+      }
+      return;
+    }
+
+    const ingameMatch = line.match(
+      /(?:^|\]\s*)([A-Za-z]+)\s+(.+?)\s+finished loading and is now ingame\b/,
+    );
+    if (ingameMatch) {
+      const rawName = ingameMatch[2].trim();
+      const playerNum =
+        this.customPlayerNameToNum.get(rawName) ??
+        this.customPlayerNameToNum.get(sanitizeScriptPlayerName(rawName));
+      if (playerNum !== undefined) {
+        this.connectedPlayerNums.add(playerNum);
+        this.playerStates.set(
+          playerNum,
+          this.status === 'LIVE' ? 'ingame' : 'loaded',
+        );
+      }
+      this.pushTelemetryLog(line);
+      this.emitTelemetry();
+    }
+  }
+
   private async handleUnexpectedError(message: string): Promise<void> {
     if (this.stopping || this.status === 'ERROR' || this.status === 'STOPPED') {
       if (this.cleanupPromise) {
@@ -1739,6 +2386,11 @@ export class MatchRunner extends EventEmitter {
     finalStatus: MatchStatus,
     detailOrError?: string,
   ): Promise<void> {
+    if (this.autohostUdp) {
+      await this.autohostUdp.close();
+      this.autohostUdp = null;
+    }
+
     const graceMs = this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
     const toTerminate = [...this.children];
 
@@ -1760,6 +2412,7 @@ export class MatchRunner extends EventEmitter {
     }
 
     activeRunners.delete(this);
+    this.resetCustomState();
 
     if (finalStatus === 'ERROR' && this.status !== 'ERROR') {
       this.connectedPlayerNums.clear();
@@ -1845,7 +2498,9 @@ export function createMatchRunnerController(
   const runners = new Map<string, MatchRunner>();
 
   return {
-    async startMatch(ctx: MatchControllerContext): Promise<void> {
+    async startMatch(
+      ctx: MatchControllerContext & CustomMatchControllerContextExtension,
+    ): Promise<void> {
       const existing = runners.get(ctx.roomId);
       if (existing) {
         await existing.stop();
@@ -1880,16 +2535,52 @@ export function createMatchRunnerController(
       runner.on('telemetry', onTelemetry);
 
       try {
-        await runner.start({
-          roomId: ctx.roomId,
-          engineVersion: ctx.roomState.replay.engineVersion,
-          mapName: ctx.roomState.replay.mapName,
-          gameType: ctx.roomState.replay.gameType,
-          targetFrame: ctx.targetFrame,
-          demoBuffer: ctx.demoBuffer,
-          resumeConfig: ctx.resumeConfig,
-          aiWorkerAssignments: ctx.aiWorkerAssignments,
-        });
+        const mode: RoomMode = ctx.mode ?? ctx.roomState.mode ?? 'resume';
+        if (mode === 'custom') {
+          const customLobby = ctx.roomState.customLobby;
+          const engineVersion =
+            customLobby?.engineVersion ??
+            ctx.roomState.replay?.engineVersion ??
+            '';
+          const mapName =
+            ctx.customScriptInput?.mapName ??
+            customLobby?.mapName ??
+            ctx.roomState.replay?.mapName;
+          const gameType =
+            ctx.customScriptInput?.gameType ??
+            customLobby?.gameType ??
+            ctx.roomState.replay?.gameType;
+          await runner.start({
+            roomId: ctx.roomId,
+            mode: 'custom',
+            engineVersion,
+            mapName,
+            gameType,
+            hostPort:
+              ctx.hostPort ?? ctx.resumeConfig?.hostPort ?? DEFAULT_HOST_PORT,
+            customScriptInput: ctx.customScriptInput,
+            customWorkers: ctx.customWorkers,
+            customHumanPlayerNums: ctx.customHumanPlayerNums,
+            deferCustomWorkersUntilHumanJoins:
+              ctx.deferCustomWorkersUntilHumanJoins,
+          });
+        } else {
+          if (!ctx.roomState.replay) {
+            throw new Error('Resume mode requires replay metadata in roomState');
+          }
+          await runner.start({
+            roomId: ctx.roomId,
+            mode: 'resume',
+            engineVersion: ctx.roomState.replay.engineVersion,
+            mapName: ctx.roomState.replay.mapName,
+            gameType: ctx.roomState.replay.gameType,
+            targetFrame: ctx.targetFrame,
+            demoBuffer: ctx.demoBuffer,
+            resumeConfig: ctx.resumeConfig,
+            aiWorkerAssignments: ctx.aiWorkerAssignments,
+            hostPort: ctx.hostPort ?? ctx.resumeConfig?.hostPort,
+          });
+        }
       } catch (err) {
         runner.off('state', onState);
         runner.off('telemetry', onTelemetry);

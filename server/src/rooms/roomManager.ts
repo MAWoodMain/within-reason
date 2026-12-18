@@ -1,25 +1,329 @@
 import crypto from 'node:crypto';
 
 import type {
+  AiKind,
+  CustomAllyTeamConfig,
+  CustomLobbyConfig,
+  FactionChoice,
   LaunchPayload,
+  LobbyChatMessage,
   MatchStatus,
   MatchTelemetry,
+  MutatorArchiveSpec,
   ResumeAIWorkerConfigJson,
   ResumeConfigJson,
   ResumeSlotConfigJson,
   RoomMember,
+  RoomMode,
   RoomState,
   SlotAssignment,
+  StartBoxRect,
+  StartPosType,
 } from '@bar-resume/shared';
 
 import { InvalidReplayError, type ParsedReplay } from '../analyzer/sdfzParser.js';
 import { analyzeAtFrame } from '../analyzer/timeline.js';
+import type { CustomMatchWorkerSpec } from '../orchestrator/matchRunner.js';
+import {
+  type CustomScriptAiSpec,
+  type CustomScriptPlayerSpec,
+  type CustomScriptTeamSpec,
+  type GenerateCustomScriptInput,
+  sanitizeScriptPlayerName,
+  sanitizeTdfValue,
+} from '../orchestrator/scriptGenerator.js';
 
 export const DEFAULT_HOST_PORT = 8452;
 export const DEFAULT_MAX_AIS_PER_WORKER = 24;
 const MAX_VALID_PLAYER_NUM = 254; // 255 is SERVER_PLAYER in RecoilEngine
 const TDF_CONTROL_CHARS_RE = /[\r\n\0{};=[\]]/;
+const TDF_VALUE_FORBIDDEN_RE = /[\r\n\0{};]/;
+const MOD_OPTION_KEY_RE = /^[a-zA-Z0-9_]+$/;
+const MAX_MOD_OPTIONS_COUNT = 300;
+const MAX_MOD_OPTION_VALUE_BYTES = 128 * 1024;
+const MAX_CHAT_MESSAGES = 100;
+const MAX_CHAT_LENGTH = 500;
 const MAX_ROOM_TELEMETRY_LOGS = 30;
+
+export const BAR_COLOR_PALETTE: readonly [number, number, number][] = [
+  [0.12, 0.45, 0.95], // Blue
+  [0.92, 0.18, 0.18], // Red
+  [0.15, 0.78, 0.30], // Green
+  [0.96, 0.80, 0.14], // Yellow
+  [0.64, 0.28, 0.90], // Purple
+  [0.12, 0.82, 0.86], // Cyan
+  [0.96, 0.50, 0.12], // Orange
+  [0.92, 0.32, 0.68], // Pink
+  [0.52, 0.84, 0.18], // Lime
+  [0.10, 0.56, 0.52], // Teal
+  [0.72, 0.50, 0.28], // Brown
+  [0.95, 0.95, 0.95], // White
+  [0.95, 0.48, 0.48], // Coral
+  [0.45, 0.64, 0.98], // Sky
+  [0.78, 0.78, 0.20], // Olive
+  [0.58, 0.20, 0.44], // Plum
+];
+
+const LUA_AI_SHORT_NAMES = new Set([
+  'raptorsai',
+  'scavengersai',
+  'simpleai',
+  'simpledefenderai',
+  'simpleconstructorai',
+]);
+
+const VALID_FACTIONS = new Set<FactionChoice>([
+  'Armada',
+  'Cortex',
+  'Legion',
+  'Random',
+]);
+
+function inferAiKindFromShortName(shortName: string): AiKind {
+  return LUA_AI_SHORT_NAMES.has(shortName.trim().toLowerCase())
+    ? 'lua'
+    : 'skirmish';
+}
+
+function clampUnit(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(1, value));
+}
+
+function roundBoxCoord(value: number): number {
+  return Math.round(clampUnit(value) * 10_000) / 10_000;
+}
+
+function normalizeStartBoxRect(raw: unknown): StartBoxRect {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new RoomError(
+      'INVALID_START_BOX',
+      'Start box must be an object with left, top, right, bottom',
+      400,
+    );
+  }
+  const obj = raw as Record<string, unknown>;
+  const l = Number(obj.left);
+  const t = Number(obj.top);
+  const r = Number(obj.right);
+  const b = Number(obj.bottom);
+  if (
+    !Number.isFinite(l) ||
+    !Number.isFinite(t) ||
+    !Number.isFinite(r) ||
+    !Number.isFinite(b)
+  ) {
+    throw new RoomError(
+      'INVALID_START_BOX',
+      'Start box coordinates must be finite numbers',
+      400,
+    );
+  }
+  let left = roundBoxCoord(Math.min(l, r));
+  let right = roundBoxCoord(Math.max(l, r));
+  let top = roundBoxCoord(Math.min(t, b));
+  let bottom = roundBoxCoord(Math.max(t, b));
+
+  if (right <= left) {
+    if (left <= 0.95) {
+      right = roundBoxCoord(left + 0.05);
+    } else {
+      left = roundBoxCoord(right - 0.05);
+    }
+  }
+  if (bottom <= top) {
+    if (top <= 0.95) {
+      bottom = roundBoxCoord(top + 0.05);
+    } else {
+      top = roundBoxCoord(bottom - 0.05);
+    }
+  }
+  return { left, top, right, bottom };
+}
+
+function generateDefaultStartBox(index: number, count: number): StartBoxRect {
+  if (count <= 2) {
+    return index === 0
+      ? { left: 0, top: 0, right: 0.25, bottom: 1 }
+      : { left: 0.75, top: 0, right: 1, bottom: 1 };
+  }
+  const cols = Math.ceil(Math.sqrt(count));
+  const rows = Math.ceil(count / cols);
+  const col = index % cols;
+  const row = Math.floor(index / cols);
+  const cellW = 1 / cols;
+  const cellH = 1 / rows;
+  const padX = cellW * 0.08;
+  const padY = cellH * 0.08;
+  return {
+    left: roundBoxCoord(col * cellW + padX),
+    top: roundBoxCoord(row * cellH + padY),
+    right: roundBoxCoord((col + 1) * cellW - padX),
+    bottom: roundBoxCoord((row + 1) * cellH - padY),
+  };
+}
+
+function generateDefaultAllyTeams(count: number): CustomAllyTeamConfig[] {
+  const result: CustomAllyTeamConfig[] = [];
+  for (let i = 0; i < count; i += 1) {
+    result.push({
+      allyTeamId: i,
+      name: `Team ${i + 1}`,
+      startBox: generateDefaultStartBox(i, count),
+    });
+  }
+  return result;
+}
+
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return (
+    typeof val === 'object' &&
+    val !== null &&
+    !Array.isArray(val) &&
+    (Object.getPrototypeOf(val) === Object.prototype ||
+      Object.getPrototypeOf(val) === null)
+  );
+}
+
+function validateOptionMap(
+  raw: unknown,
+  label: string,
+): Record<string, string> {
+  if (!isPlainObject(raw)) {
+    throw new RoomError(
+      'INVALID_MESSAGE',
+      `${label} must be a plain key-value object`,
+      400,
+    );
+  }
+  const entries = Object.entries(raw);
+  if (entries.length > MAX_MOD_OPTIONS_COUNT) {
+    throw new RoomError(
+      'TOO_MANY_MOD_OPTIONS',
+      `${label} exceeds maximum of ${MAX_MOD_OPTIONS_COUNT} entries`,
+      400,
+    );
+  }
+  const result: Record<string, string> = {};
+  for (const [key, val] of entries) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      throw new RoomError(
+        'INVALID_MOD_OPTION',
+        `${label} contains reserved property name`,
+        400,
+      );
+    }
+    if (!MOD_OPTION_KEY_RE.test(key)) {
+      throw new RoomError(
+        'INVALID_MOD_OPTION',
+        `Invalid ${label} key '${key}': must match ^[a-zA-Z0-9_]+$`,
+        400,
+      );
+    }
+    if (typeof val !== 'string') {
+      throw new RoomError(
+        'INVALID_MOD_OPTION',
+        `${label} value for '${key}' must be a string`,
+        400,
+      );
+    }
+    if (Buffer.byteLength(val, 'utf8') > MAX_MOD_OPTION_VALUE_BYTES) {
+      throw new RoomError(
+        'INVALID_MOD_OPTION',
+        `${label} value for '${key}' exceeds ${MAX_MOD_OPTION_VALUE_BYTES} bytes`,
+        400,
+      );
+    }
+    if (TDF_VALUE_FORBIDDEN_RE.test(val)) {
+      throw new RoomError(
+        'INVALID_MOD_OPTION',
+        `${label} value for '${key}' contains invalid TDF control characters`,
+        400,
+      );
+    }
+    result[key] = val;
+  }
+  return result;
+}
+
+function validateStartPosType(raw: unknown): StartPosType {
+  if (raw === 0 || raw === 1 || raw === 2 || raw === 3) {
+    return raw;
+  }
+  throw new RoomError(
+    'INVALID_MESSAGE',
+    'startPosType must be 0, 1, 2, or 3',
+    400,
+  );
+}
+
+function validateFaction(raw: unknown): FactionChoice {
+  if (typeof raw === 'string' && VALID_FACTIONS.has(raw as FactionChoice)) {
+    return raw as FactionChoice;
+  }
+  throw new RoomError(
+    'INVALID_MESSAGE',
+    'faction must be one of Armada, Cortex, Legion, Random',
+    400,
+  );
+}
+
+function validateRgbColor(raw: unknown): [number, number, number] {
+  if (!Array.isArray(raw) || raw.length !== 3) {
+    throw new RoomError(
+      'INVALID_MESSAGE',
+      'rgbColor must be a [r, g, b] 3-tuple',
+      400,
+    );
+  }
+  const r = Number(raw[0]);
+  const g = Number(raw[1]);
+  const b = Number(raw[2]);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+    throw new RoomError(
+      'INVALID_MESSAGE',
+      'rgbColor channels must be finite numbers',
+      400,
+    );
+  }
+  return [clampUnit(r), clampUnit(g), clampUnit(b)];
+}
+
+function pickUnusedPaletteColor(
+  slots: SlotAssignment[],
+): [number, number, number] {
+  for (const paletteColor of BAR_COLOR_PALETTE) {
+    const used = slots.some((s) => {
+      if (!s.rgbColor) return false;
+      return (
+        Math.abs(s.rgbColor[0] - paletteColor[0]) < 0.02 &&
+        Math.abs(s.rgbColor[1] - paletteColor[1]) < 0.02 &&
+        Math.abs(s.rgbColor[2] - paletteColor[2]) < 0.02
+      );
+    });
+    if (!used) {
+      return [...paletteColor];
+    }
+  }
+  return [...BAR_COLOR_PALETTE[slots.length % BAR_COLOR_PALETTE.length]];
+}
+
+function cloneCustomLobby(config: CustomLobbyConfig): CustomLobbyConfig {
+  return {
+    ...config,
+    allyTeams: config.allyTeams.map((at) => ({
+      ...at,
+      startBox: { ...at.startBox },
+    })),
+    modOptions: { ...config.modOptions },
+    mapOptions: { ...config.mapOptions },
+    ...(config.mutators
+      ? { mutators: config.mutators.map((m) => ({ ...m })) }
+      : {}),
+  };
+}
 
 function createEmptyTelemetry(): MatchTelemetry {
   return {
@@ -202,6 +506,36 @@ export interface CreateRoomOptions {
   maxAIsPerWorker?: number;
 }
 
+export interface CreateCustomRoomOptions {
+  passcode: string;
+  hostName?: string;
+  hostPort?: number;
+  maxAIsPerWorker?: number;
+  title?: string;
+  engineVersion: string;
+  gameType: string;
+  mapName: string;
+  mapFileName?: string;
+  startPosType?: StartPosType;
+  allyTeams?: CustomAllyTeamConfig[];
+  startBoxPresetIndex?: number | null;
+  startBoxesSetEncoded?: string;
+  modOptions?: Record<string, string>;
+  mapOptions?: Record<string, string>;
+  presetName?: string;
+  mutators?: MutatorArchiveSpec[];
+}
+
+export interface CustomLaunchPlan {
+  hostPort: number;
+  customScriptInput: Omit<
+    GenerateCustomScriptInput,
+    'hostPort' | 'autohostPort' | 'autohostIp'
+  >;
+  customWorkers: CustomMatchWorkerSpec[];
+  customHumanPlayerNums: number[];
+}
+
 export interface AIWorkerTeamAssignment {
   teamId: number;
   aiShortName: string;
@@ -221,10 +555,12 @@ interface InternalMember {
 
 interface InternalRoom {
   roomId: string;
+  mode: RoomMode;
   createdAt: string;
   passcode: string;
-  parsedReplay: ParsedReplay;
-  demoBuffer: Buffer;
+  parsedReplay: ParsedReplay | null;
+  demoBuffer: Buffer | null;
+  customLobby?: CustomLobbyConfig;
   targetFrame: number;
   hostPort: number;
   maxAIsPerWorker: number;
@@ -232,6 +568,7 @@ interface InternalRoom {
   members: Map<string, InternalMember>;
   tokenToMemberId: Map<string, string>;
   slotPasswords: Map<number, string>;
+  chatMessages: LobbyChatMessage[];
   matchStatus: MatchStatus;
   matchStatusDetail?: string;
   replayProgressFrame?: number;
@@ -323,6 +660,7 @@ export class RoomManager {
 
     this.room = {
       roomId,
+      mode: 'resume',
       createdAt: new Date().toISOString(),
       passcode: options.passcode,
       parsedReplay: options.parsedReplay,
@@ -334,6 +672,182 @@ export class RoomManager {
       members,
       tokenToMemberId,
       slotPasswords: new Map(),
+      chatMessages: [],
+      matchStatus: 'IDLE',
+      matchTelemetry: createEmptyTelemetry(),
+    };
+
+    return {
+      roomId,
+      hostToken,
+      memberId: hostMemberId,
+      state: this.toRoomState(this.room),
+    };
+  }
+
+  createCustomRoom(options: CreateCustomRoomOptions): {
+    roomId: string;
+    hostToken: string;
+    memberId: string;
+    state: RoomState;
+  } {
+    if (this.room && isMatchStatusActive(this.room.matchStatus)) {
+      throw new RoomError(
+        'ROOM_ALREADY_ACTIVE',
+        'A match is currently active; stop it before creating a new room',
+        409,
+      );
+    }
+
+    if (typeof options.passcode !== 'string' || options.passcode.trim().length === 0) {
+      throw new RoomError('INVALID_PASSCODE', 'Room passcode must be non-empty', 400);
+    }
+    if (options.passcode.length > 128) {
+      throw new RoomError('INVALID_PASSCODE', 'Room passcode is too long', 400);
+    }
+
+    const engineVersion =
+      typeof options.engineVersion === 'string'
+        ? options.engineVersion.trim()
+        : '';
+    const gameType =
+      typeof options.gameType === 'string' ? options.gameType.trim() : '';
+    const mapName =
+      typeof options.mapName === 'string' ? options.mapName.trim() : '';
+    if (
+      !engineVersion ||
+      TDF_VALUE_FORBIDDEN_RE.test(engineVersion) ||
+      !gameType ||
+      TDF_VALUE_FORBIDDEN_RE.test(gameType) ||
+      !mapName ||
+      TDF_VALUE_FORBIDDEN_RE.test(mapName)
+    ) {
+      throw new RoomError(
+        'INVALID_CUSTOM_CONFIG',
+        'engineVersion, gameType, and mapName must be non-empty valid strings',
+        400,
+      );
+    }
+
+    const startPosType: StartPosType =
+      options.startPosType !== undefined
+        ? validateStartPosType(options.startPosType)
+        : 2;
+
+    const allyTeams = this.normalizeAllyTeamsInput(options.allyTeams);
+    const modOptions = options.modOptions
+      ? validateOptionMap(options.modOptions, 'modOptions')
+      : {};
+    const mapOptions = options.mapOptions
+      ? validateOptionMap(options.mapOptions, 'mapOptions')
+      : {};
+
+    let startBoxesSetEncoded: string | undefined;
+    if (options.startBoxesSetEncoded !== undefined) {
+      if (
+        typeof options.startBoxesSetEncoded !== 'string' ||
+        TDF_VALUE_FORBIDDEN_RE.test(options.startBoxesSetEncoded)
+      ) {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          'startBoxesSetEncoded must be a valid string',
+          400,
+        );
+      }
+      const trimmed = options.startBoxesSetEncoded.trim();
+      if (trimmed.length > 0) {
+        startBoxesSetEncoded = trimmed;
+      }
+    }
+
+    const hostPort = options.hostPort ?? DEFAULT_HOST_PORT;
+    const maxAIsPerWorker = Math.max(
+      1,
+      Math.floor(options.maxAIsPerWorker ?? DEFAULT_MAX_AIS_PER_WORKER),
+    );
+
+    const hostDisplayName = sanitizeDisplayName(options.hostName ?? 'Host');
+    const title =
+      typeof options.title === 'string' && options.title.trim().length > 0
+        ? options.title.trim().slice(0, 100)
+        : `${hostDisplayName}'s Custom Lobby`;
+
+    const roomId = crypto.randomBytes(6).toString('hex');
+    const hostMemberId = crypto.randomBytes(8).toString('hex');
+    const hostToken = crypto.randomBytes(24).toString('hex');
+
+    const members = new Map<string, InternalMember>();
+    members.set(hostMemberId, {
+      memberId: hostMemberId,
+      displayName: hostDisplayName,
+      isHost: true,
+      ready: false,
+      connected: false,
+      claimedPlayerNum: 0,
+    });
+
+    const tokenToMemberId = new Map<string, string>();
+    tokenToMemberId.set(hostToken, hostMemberId);
+
+    const slotPasswords = new Map<number, string>();
+    slotPasswords.set(0, crypto.randomBytes(16).toString('hex'));
+
+    const hostSlot: SlotAssignment = {
+      playerNum: 0,
+      originalName: hostDisplayName,
+      teamId: 0,
+      allyTeamId: 0,
+      originalStatus: 'active',
+      lastCommandFrame: null,
+      mode: 'human',
+      claimedByMemberId: hostMemberId,
+      claimedByName: hostDisplayName,
+      faction: 'Armada',
+      rgbColor: [...BAR_COLOR_PALETTE[0]],
+      handicap: 0,
+    };
+
+    const customLobby: CustomLobbyConfig = {
+      title,
+      engineVersion,
+      gameType,
+      mapName,
+      ...(typeof options.mapFileName === 'string' && options.mapFileName.trim()
+        ? { mapFileName: options.mapFileName.trim() }
+        : {}),
+      startPosType,
+      allyTeams,
+      startBoxPresetIndex:
+        options.startBoxPresetIndex !== undefined
+          ? options.startBoxPresetIndex
+          : 0,
+      ...(startBoxesSetEncoded ? { startBoxesSetEncoded } : {}),
+      modOptions,
+      mapOptions,
+      ...(typeof options.presetName === 'string' && options.presetName.trim()
+        ? { presetName: options.presetName.trim().slice(0, 120) }
+        : {}),
+      ...(Array.isArray(options.mutators) && options.mutators.length > 0
+        ? { mutators: options.mutators.map((m) => ({ ...m })) }
+        : {}),
+    };
+
+    this.room = {
+      roomId,
+      mode: 'custom',
+      createdAt: new Date().toISOString(),
+      passcode: options.passcode,
+      parsedReplay: null,
+      demoBuffer: null,
+      customLobby,
+      targetFrame: 0,
+      hostPort,
+      maxAIsPerWorker,
+      slots: [hostSlot],
+      members,
+      tokenToMemberId,
+      slotPasswords,
+      chatMessages: [],
       matchStatus: 'IDLE',
       matchTelemetry: createEmptyTelemetry(),
     };
@@ -355,6 +869,7 @@ export class RoomManager {
     },
   ): RoomState {
     const room = this.requireRoom(roomId);
+    this.requireResumeRoom(room);
     this.requireMutableLobby(room);
 
     const totalFrames = options.parsedReplay.summary.totalFrames;
@@ -371,6 +886,7 @@ export class RoomManager {
     }
 
     room.slotPasswords.clear();
+    room.mode = 'resume';
     room.parsedReplay = options.parsedReplay;
     room.demoBuffer = options.demoBuffer;
     room.targetFrame = snapshot.targetFrame;
@@ -410,6 +926,69 @@ export class RoomManager {
     const cleanName = sanitizeDisplayName(displayName);
     const memberId = crypto.randomBytes(8).toString('hex');
     const joinToken = crypto.randomBytes(24).toString('hex');
+
+    if (room.mode === 'custom') {
+      const custom = this.requireCustomRoom(room);
+      const uniqueName = this.ensureUniqueSanitizedName(room, cleanName);
+
+      // Find AllyTeam with the fewest non-spectator slots
+      const counts = new Map<number, number>();
+      for (const at of custom.allyTeams) {
+        counts.set(at.allyTeamId, 0);
+      }
+      for (const slot of room.slots) {
+        if (slot.mode !== 'spectator' && slot.allyTeamId !== null) {
+          counts.set(slot.allyTeamId, (counts.get(slot.allyTeamId) ?? 0) + 1);
+        }
+      }
+      let bestAllyTeamId = custom.allyTeams[0].allyTeamId;
+      let bestCount = counts.get(bestAllyTeamId) ?? 0;
+      for (const at of custom.allyTeams) {
+        const c = counts.get(at.allyTeamId) ?? 0;
+        if (c < bestCount) {
+          bestCount = c;
+          bestAllyTeamId = at.allyTeamId;
+        }
+      }
+
+      const tempPlayerNum = room.slots.length;
+      const newSlot: SlotAssignment = {
+        playerNum: tempPlayerNum,
+        originalName: uniqueName,
+        teamId: tempPlayerNum,
+        allyTeamId: bestAllyTeamId,
+        originalStatus: 'active',
+        lastCommandFrame: null,
+        mode: 'human',
+        claimedByMemberId: memberId,
+        claimedByName: uniqueName,
+        faction: 'Armada',
+        rgbColor: pickUnusedPaletteColor(room.slots),
+        handicap: 0,
+      };
+
+      room.slots.push(newSlot);
+      room.slotPasswords.set(
+        tempPlayerNum,
+        crypto.randomBytes(16).toString('hex'),
+      );
+      room.members.set(memberId, {
+        memberId,
+        displayName: uniqueName,
+        isHost: false,
+        ready: false,
+        connected: false,
+        claimedPlayerNum: tempPlayerNum,
+      });
+      room.tokenToMemberId.set(joinToken, memberId);
+      this.compactCustomSlots(room);
+
+      return {
+        memberId,
+        joinToken,
+        state: this.toRoomState(room),
+      };
+    }
 
     room.members.set(memberId, {
       memberId,
@@ -476,11 +1055,12 @@ export class RoomManager {
     targetFrame: number,
   ): RoomState {
     const room = this.requireRoom(roomId);
+    const parsedReplay = this.requireResumeRoom(room);
     const member = this.requireMember(room, memberId);
     this.requireHost(member);
     this.requireMutableLobby(room);
 
-    const snapshot = analyzeAtFrame(room.parsedReplay, targetFrame);
+    const snapshot = analyzeAtFrame(parsedReplay, targetFrame);
     const oldByPlayerNum = new Map<number, SlotAssignment>();
     const preservedDynamicSpectators: SlotAssignment[] = [];
     for (const s of room.slots) {
@@ -610,6 +1190,7 @@ export class RoomManager {
 
   claimSlot(roomId: string, memberId: string, playerNum: number): RoomState {
     const room = this.requireRoom(roomId);
+    this.requireResumeRoom(room);
     const member = this.requireMember(room, memberId);
     this.requireMutableLobby(room);
 
@@ -682,6 +1263,52 @@ export class RoomManager {
     const member = this.requireMember(room, memberId);
     this.requireMutableLobby(room);
 
+    if (room.mode === 'custom') {
+      if (member.claimedPlayerNum !== null) {
+        const currentSlot = room.slots.find(
+          (s) => s.playerNum === member.claimedPlayerNum,
+        );
+        if (currentSlot) {
+          if (currentSlot.mode === 'spectator') {
+            return this.toRoomState(room);
+          }
+          currentSlot.mode = 'spectator';
+          currentSlot.allyTeamId = null;
+          currentSlot.originalStatus = 'spectator';
+          if (!room.slotPasswords.has(currentSlot.playerNum)) {
+            room.slotPasswords.set(
+              currentSlot.playerNum,
+              crypto.randomBytes(16).toString('hex'),
+            );
+          }
+          this.compactCustomSlots(room);
+          return this.toRoomState(room);
+        }
+      }
+
+      const tempPlayerNum = room.slots.length;
+      room.slots.push({
+        playerNum: tempPlayerNum,
+        originalName: member.displayName,
+        teamId: 0,
+        allyTeamId: null,
+        originalStatus: 'spectator',
+        lastCommandFrame: null,
+        mode: 'spectator',
+        claimedByMemberId: member.memberId,
+        claimedByName: member.displayName,
+      });
+      member.claimedPlayerNum = tempPlayerNum;
+      room.slotPasswords.set(
+        tempPlayerNum,
+        crypto.randomBytes(16).toString('hex'),
+      );
+      this.compactCustomSlots(room);
+      return this.toRoomState(room);
+    }
+
+    const parsedReplay = this.requireResumeRoom(room);
+
     // Already holding a spectator slot -> idempotent no-op
     if (member.claimedPlayerNum !== null) {
       const currentSlot = room.slots.find(
@@ -703,7 +1330,7 @@ export class RoomManager {
     // Otherwise allocate a brand-new dynamic spectator slot strictly above maxPlayerNumSeen
     const nextSpecPlayerNum =
       Math.max(
-        room.parsedReplay.summary.maxPlayerNumSeen,
+        parsedReplay.summary.maxPlayerNumSeen,
         ...room.slots.map((s) => s.playerNum),
       ) + 1;
     if (nextSpecPlayerNum > MAX_VALID_PLAYER_NUM) {
@@ -763,6 +1390,7 @@ export class RoomManager {
     playerNum?: number,
   ): RoomState {
     const room = this.requireRoom(roomId);
+    this.requireResumeRoom(room);
     const member = this.requireMember(room, memberId);
     this.requireMutableLobby(room);
 
@@ -824,6 +1452,7 @@ export class RoomManager {
   ): RoomState {
     const validatedAi = validateAiSlotInputs(aiShortName, aiVersion, aiOptions);
     const room = this.requireRoom(roomId);
+    this.requireResumeRoom(room);
     const member = this.requireMember(room, memberId);
     this.requireHost(member);
     this.requireMutableLobby(room);
@@ -897,6 +1526,7 @@ export class RoomManager {
   ): RoomState {
     const validatedAi = validateAiSlotInputs(aiShortName, aiVersion, undefined);
     const room = this.requireRoom(roomId);
+    this.requireResumeRoom(room);
     const member = this.requireMember(room, hostMemberId);
     this.requireHost(member);
     this.requireMutableLobby(room);
@@ -987,14 +1617,1112 @@ export class RoomManager {
       );
     }
 
+    if (room.mode === 'custom') {
+      const custom = this.requireCustomRoom(room);
+      const slot = room.slots.find(
+        (s) => s.playerNum === member.claimedPlayerNum,
+      );
+      return {
+        engineVersion: custom.engineVersion,
+        gameType: custom.gameType,
+        mapName: custom.mapName,
+        hostIp,
+        hostPort: room.hostPort,
+        myPlayerName: sanitizeScriptPlayerName(
+          slot?.claimedByName ?? member.displayName,
+        ),
+        myPasswd,
+        ...(custom.mutators ? { mutators: custom.mutators.map((m) => ({ ...m })) } : {}),
+      };
+    }
+
+    const parsedReplay = this.requireResumeRoom(room);
     return {
-      engineVersion: room.parsedReplay.summary.engineVersion,
-      gameType: room.parsedReplay.summary.gameType,
-      mapName: room.parsedReplay.summary.mapName,
+      engineVersion: parsedReplay.summary.engineVersion,
+      gameType: parsedReplay.summary.gameType,
+      mapName: parsedReplay.summary.mapName,
       hostIp,
       hostPort: room.hostPort,
       myPlayerName: member.displayName,
       myPasswd,
+    };
+  }
+
+  updateCustomConfig(
+    roomId: string,
+    memberId: string,
+    patch: {
+      title?: string;
+      mapName?: string;
+      mapFileName?: string;
+      gameType?: string;
+      startPosType?: StartPosType;
+      startBoxPresetIndex?: number | null;
+      startBoxesSetEncoded?: string | null;
+      allyTeams?: CustomAllyTeamConfig[];
+      mapOptions?: Record<string, string>;
+      presetName?: string | null;
+    },
+  ): RoomState {
+    const room = this.requireRoom(roomId);
+    const custom = this.requireCustomRoom(room);
+    const member = this.requireMember(room, memberId);
+    this.requireHost(member);
+    this.requireMutableLobby(room);
+
+    if (patch.title !== undefined) {
+      if (typeof patch.title !== 'string' || patch.title.trim().length === 0) {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          'title must be a non-empty string',
+          400,
+        );
+      }
+      custom.title = patch.title.trim().slice(0, 100);
+    }
+
+    if (patch.mapName !== undefined) {
+      if (
+        typeof patch.mapName !== 'string' ||
+        patch.mapName.trim().length === 0 ||
+        TDF_VALUE_FORBIDDEN_RE.test(patch.mapName)
+      ) {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          'mapName must be a non-empty valid string',
+          400,
+        );
+      }
+      const nextMapName = patch.mapName.trim();
+      const mapChanged = nextMapName !== custom.mapName;
+      custom.mapName = nextMapName;
+      if (mapChanged) {
+        if (patch.startBoxPresetIndex === undefined) {
+          custom.startBoxPresetIndex = null;
+        }
+        if (patch.startBoxesSetEncoded === undefined) {
+          delete custom.startBoxesSetEncoded;
+        }
+      }
+    }
+
+    if (patch.mapFileName !== undefined) {
+      if (typeof patch.mapFileName === 'string' && patch.mapFileName.trim()) {
+        custom.mapFileName = patch.mapFileName.trim();
+      } else {
+        delete custom.mapFileName;
+      }
+    }
+
+    if (patch.gameType !== undefined) {
+      if (
+        typeof patch.gameType !== 'string' ||
+        patch.gameType.trim().length === 0 ||
+        TDF_VALUE_FORBIDDEN_RE.test(patch.gameType)
+      ) {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          'gameType must be a non-empty valid string',
+          400,
+        );
+      }
+      custom.gameType = patch.gameType.trim();
+    }
+
+    if (patch.startPosType !== undefined) {
+      custom.startPosType = validateStartPosType(patch.startPosType);
+    }
+
+    if (patch.startBoxPresetIndex !== undefined) {
+      if (patch.startBoxPresetIndex === null) {
+        custom.startBoxPresetIndex = null;
+      } else if (
+        typeof patch.startBoxPresetIndex === 'number' &&
+        Number.isInteger(patch.startBoxPresetIndex) &&
+        patch.startBoxPresetIndex >= 0
+      ) {
+        custom.startBoxPresetIndex = patch.startBoxPresetIndex;
+      } else {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          'startBoxPresetIndex must be null or a non-negative integer',
+          400,
+        );
+      }
+    }
+
+    if (patch.startBoxesSetEncoded !== undefined) {
+      if (
+        patch.startBoxesSetEncoded === null ||
+        patch.startBoxesSetEncoded.trim() === ''
+      ) {
+        delete custom.startBoxesSetEncoded;
+      } else if (
+        typeof patch.startBoxesSetEncoded === 'string' &&
+        !TDF_VALUE_FORBIDDEN_RE.test(patch.startBoxesSetEncoded)
+      ) {
+        custom.startBoxesSetEncoded = patch.startBoxesSetEncoded.trim();
+      } else {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          'startBoxesSetEncoded must be null or a valid string',
+          400,
+        );
+      }
+    }
+
+    if (patch.allyTeams !== undefined) {
+      custom.allyTeams = this.normalizeAllyTeamsInput(patch.allyTeams);
+      for (const slot of room.slots) {
+        if (
+          slot.mode !== 'spectator' &&
+          slot.allyTeamId !== null &&
+          slot.allyTeamId >= custom.allyTeams.length
+        ) {
+          slot.allyTeamId = slot.allyTeamId % custom.allyTeams.length;
+        }
+      }
+    }
+
+    if (patch.mapOptions !== undefined) {
+      custom.mapOptions = validateOptionMap(patch.mapOptions, 'mapOptions');
+    }
+
+    if (patch.presetName !== undefined) {
+      if (patch.presetName === null || patch.presetName.trim() === '') {
+        delete custom.presetName;
+      } else if (typeof patch.presetName === 'string') {
+        custom.presetName = patch.presetName.trim().slice(0, 120);
+      }
+    }
+
+    return this.toRoomState(room);
+  }
+
+  setModOptions(
+    roomId: string,
+    memberId: string,
+    updates: Record<string, string | null>,
+    replaceAll?: boolean,
+    presetName?: string | null,
+  ): RoomState {
+    const room = this.requireRoom(roomId);
+    const custom = this.requireCustomRoom(room);
+    const member = this.requireMember(room, memberId);
+    this.requireHost(member);
+    this.requireMutableLobby(room);
+
+    if (!isPlainObject(updates)) {
+      throw new RoomError(
+        'INVALID_MOD_OPTION',
+        'updates must be a plain object',
+        400,
+      );
+    }
+
+    const next: Record<string, string> = replaceAll
+      ? {}
+      : { ...custom.modOptions };
+
+    for (const [key, val] of Object.entries(updates)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        throw new RoomError(
+          'INVALID_MOD_OPTION',
+          'modOptions contains reserved property name',
+          400,
+        );
+      }
+      if (!MOD_OPTION_KEY_RE.test(key)) {
+        throw new RoomError(
+          'INVALID_MOD_OPTION',
+          `Invalid modOption key '${key}': must match ^[a-zA-Z0-9_]+$`,
+          400,
+        );
+      }
+      if (val === null) {
+        delete next[key];
+      } else if (typeof val === 'string') {
+        if (Buffer.byteLength(val, 'utf8') > MAX_MOD_OPTION_VALUE_BYTES) {
+          throw new RoomError(
+            'INVALID_MOD_OPTION',
+            `modOption value for '${key}' exceeds ${MAX_MOD_OPTION_VALUE_BYTES} bytes`,
+            400,
+          );
+        }
+        if (TDF_VALUE_FORBIDDEN_RE.test(val)) {
+          throw new RoomError(
+            'INVALID_MOD_OPTION',
+            `modOption value for '${key}' contains invalid TDF control characters`,
+            400,
+          );
+        }
+        next[key] = val;
+      } else {
+        throw new RoomError(
+          'INVALID_MOD_OPTION',
+          `modOption value for '${key}' must be a string or null`,
+          400,
+        );
+      }
+    }
+
+    if (Object.keys(next).length > MAX_MOD_OPTIONS_COUNT) {
+      throw new RoomError(
+        'TOO_MANY_MOD_OPTIONS',
+        `Total modOptions exceed maximum of ${MAX_MOD_OPTIONS_COUNT}`,
+        400,
+      );
+    }
+
+    custom.modOptions = next;
+
+    if (presetName !== undefined) {
+      if (presetName === null || presetName.trim() === '') {
+        delete custom.presetName;
+      } else if (typeof presetName === 'string') {
+        custom.presetName = presetName.trim().slice(0, 120);
+      }
+    }
+
+    return this.toRoomState(room);
+  }
+
+  setAllyTeamCount(
+    roomId: string,
+    memberId: string,
+    count: number,
+    startBoxes?: StartBoxRect[],
+    startBoxPresetIndex?: number | null,
+    startBoxesSetEncoded?: string | null,
+  ): RoomState {
+    const room = this.requireRoom(roomId);
+    const custom = this.requireCustomRoom(room);
+    const member = this.requireMember(room, memberId);
+    this.requireHost(member);
+    this.requireMutableLobby(room);
+
+    if (!Number.isInteger(count) || count < 2 || count > 16) {
+      throw new RoomError(
+        'INVALID_ALLY_TEAM_COUNT',
+        'AllyTeam count must be an integer between 2 and 16',
+        400,
+      );
+    }
+
+    if (startBoxes !== undefined && !Array.isArray(startBoxes)) {
+      throw new RoomError(
+        'INVALID_START_BOX',
+        'startBoxes must be an array of StartBoxRect objects',
+        400,
+      );
+    }
+
+    const nextAllyTeams: CustomAllyTeamConfig[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const box =
+        startBoxes && startBoxes[i] !== undefined
+          ? normalizeStartBoxRect(startBoxes[i])
+          : generateDefaultStartBox(i, count);
+      nextAllyTeams.push({
+        allyTeamId: i,
+        name: custom.allyTeams[i]?.name ?? `Team ${i + 1}`,
+        startBox: box,
+      });
+    }
+
+    custom.allyTeams = nextAllyTeams;
+    for (const slot of room.slots) {
+      if (
+        slot.mode !== 'spectator' &&
+        slot.allyTeamId !== null &&
+        slot.allyTeamId >= count
+      ) {
+        slot.allyTeamId = slot.allyTeamId % count;
+      }
+    }
+
+    if (startBoxPresetIndex !== undefined) {
+      if (startBoxPresetIndex === null) {
+        custom.startBoxPresetIndex = null;
+      } else if (
+        typeof startBoxPresetIndex === 'number' &&
+        Number.isInteger(startBoxPresetIndex) &&
+        startBoxPresetIndex >= 0
+      ) {
+        custom.startBoxPresetIndex = startBoxPresetIndex;
+      } else {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          'startBoxPresetIndex must be null or a non-negative integer',
+          400,
+        );
+      }
+    }
+
+    if (startBoxesSetEncoded !== undefined) {
+      if (
+        startBoxesSetEncoded === null ||
+        startBoxesSetEncoded.trim() === ''
+      ) {
+        delete custom.startBoxesSetEncoded;
+      } else if (
+        typeof startBoxesSetEncoded === 'string' &&
+        !TDF_VALUE_FORBIDDEN_RE.test(startBoxesSetEncoded)
+      ) {
+        custom.startBoxesSetEncoded = startBoxesSetEncoded.trim();
+      } else {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          'startBoxesSetEncoded must be null or a valid string',
+          400,
+        );
+      }
+    }
+
+    return this.toRoomState(room);
+  }
+
+  addAiSlot(
+    roomId: string,
+    memberId: string,
+    spec: {
+      allyTeamId: number;
+      aiShortName: string;
+      aiVersion?: string;
+      aiKind?: AiKind;
+      aiOptions?: Record<string, string>;
+      faction?: FactionChoice;
+      handicap?: number;
+    },
+  ): RoomState {
+    const room = this.requireRoom(roomId);
+    const custom = this.requireCustomRoom(room);
+    const member = this.requireMember(room, memberId);
+    this.requireHost(member);
+    this.requireMutableLobby(room);
+
+    if (
+      !Number.isInteger(spec.allyTeamId) ||
+      spec.allyTeamId < 0 ||
+      spec.allyTeamId >= custom.allyTeams.length
+    ) {
+      throw new RoomError(
+        'INVALID_ALLY_TEAM',
+        `allyTeamId must be between 0 and ${custom.allyTeams.length - 1}`,
+        400,
+      );
+    }
+
+    const validatedAi = validateAiSlotInputs(
+      spec.aiShortName,
+      spec.aiVersion,
+      spec.aiOptions,
+    );
+    const aiShortName = validatedAi.aiShortName?.trim() ?? '';
+    if (!aiShortName) {
+      throw new RoomError(
+        'INVALID_MESSAGE',
+        'aiShortName must be non-empty',
+        400,
+      );
+    }
+
+    let aiKind: AiKind;
+    if (spec.aiKind !== undefined) {
+      if (spec.aiKind !== 'skirmish' && spec.aiKind !== 'lua') {
+        throw new RoomError(
+          'INVALID_MESSAGE',
+          'aiKind must be skirmish or lua',
+          400,
+        );
+      }
+      aiKind = spec.aiKind;
+    } else {
+      aiKind = inferAiKindFromShortName(aiShortName);
+    }
+
+    let aiVersion = validatedAi.aiVersion?.trim();
+    if (!aiVersion && aiShortName === 'BARb') {
+      aiVersion = 'stable';
+    }
+
+    const faction: FactionChoice =
+      spec.faction !== undefined ? validateFaction(spec.faction) : 'Armada';
+    let handicap = 0;
+    if (spec.handicap !== undefined) {
+      if (typeof spec.handicap !== 'number' || !Number.isFinite(spec.handicap)) {
+        throw new RoomError(
+          'INVALID_MESSAGE',
+          'handicap must be a finite number',
+          400,
+        );
+      }
+      handicap = Math.max(0, Math.min(100, Math.round(spec.handicap)));
+    }
+
+    if (room.slots.length >= MAX_VALID_PLAYER_NUM) {
+      throw new RoomError(
+        'TOO_MANY_SLOTS',
+        `Cannot exceed ${MAX_VALID_PLAYER_NUM} lobby slots`,
+        400,
+      );
+    }
+
+    const existingSameAiCount = room.slots.filter(
+      (s) => s.mode === 'ai' && s.aiShortName === aiShortName,
+    ).length;
+    const aiDisplayName = `${aiShortName}_${existingSameAiCount + 1}`;
+    const tempPlayerNum = room.slots.length;
+
+    const aiSlot: SlotAssignment = {
+      playerNum: tempPlayerNum,
+      originalName: aiDisplayName,
+      teamId: tempPlayerNum,
+      allyTeamId: spec.allyTeamId,
+      originalStatus: 'active',
+      lastCommandFrame: null,
+      mode: 'ai',
+      claimedByMemberId: null,
+      claimedByName: null,
+      aiShortName,
+      ...(aiVersion ? { aiVersion } : {}),
+      ...(validatedAi.aiOptions && Object.keys(validatedAi.aiOptions).length > 0
+        ? { aiOptions: { ...validatedAi.aiOptions } }
+        : {}),
+      aiKind,
+      aiDisplayName,
+      faction,
+      rgbColor: pickUnusedPaletteColor(room.slots),
+      handicap,
+    };
+
+    room.slots.push(aiSlot);
+    this.compactCustomSlots(room);
+    return this.toRoomState(room);
+  }
+
+  removeSlot(roomId: string, memberId: string, playerNum: number): RoomState {
+    const room = this.requireRoom(roomId);
+    this.requireCustomRoom(room);
+    const member = this.requireMember(room, memberId);
+    this.requireHost(member);
+    this.requireMutableLobby(room);
+
+    const idx = room.slots.findIndex((s) => s.playerNum === playerNum);
+    if (idx === -1) {
+      throw new RoomError(
+        'SLOT_NOT_FOUND',
+        `Slot ${playerNum} does not exist`,
+        404,
+      );
+    }
+
+    const slot = room.slots[idx];
+    if (slot.mode !== 'ai' && slot.claimedByMemberId !== null) {
+      throw new RoomError(
+        'CANNOT_REMOVE_CLAIMED_SLOT',
+        'Cannot remove a slot claimed by a member; kick the member instead',
+        409,
+      );
+    }
+
+    room.slots.splice(idx, 1);
+    room.slotPasswords.delete(playerNum);
+    this.compactCustomSlots(room);
+    return this.toRoomState(room);
+  }
+
+  moveToTeam(
+    roomId: string,
+    memberId: string,
+    allyTeamId: number,
+    targetPlayerNum?: number,
+  ): RoomState {
+    const room = this.requireRoom(roomId);
+    const custom = this.requireCustomRoom(room);
+    const member = this.requireMember(room, memberId);
+    this.requireMutableLobby(room);
+
+    if (
+      !Number.isInteger(allyTeamId) ||
+      allyTeamId < 0 ||
+      allyTeamId >= custom.allyTeams.length
+    ) {
+      throw new RoomError(
+        'INVALID_ALLY_TEAM',
+        `allyTeamId must be between 0 and ${custom.allyTeams.length - 1}`,
+        400,
+      );
+    }
+
+    let targetSlot: SlotAssignment | undefined;
+    if (targetPlayerNum !== undefined) {
+      targetSlot = room.slots.find((s) => s.playerNum === targetPlayerNum);
+      if (!targetSlot) {
+        throw new RoomError(
+          'SLOT_NOT_FOUND',
+          `Slot ${targetPlayerNum} does not exist`,
+          404,
+        );
+      }
+      if (targetSlot.claimedByMemberId !== memberId) {
+        this.requireHost(member);
+      }
+    } else {
+      targetSlot =
+        member.claimedPlayerNum !== null
+          ? room.slots.find((s) => s.playerNum === member.claimedPlayerNum)
+          : room.slots.find((s) => s.claimedByMemberId === memberId);
+
+      if (!targetSlot) {
+        const tempPlayerNum = room.slots.length;
+        targetSlot = {
+          playerNum: tempPlayerNum,
+          originalName: member.displayName,
+          teamId: tempPlayerNum,
+          allyTeamId,
+          originalStatus: 'active',
+          lastCommandFrame: null,
+          mode: 'human',
+          claimedByMemberId: member.memberId,
+          claimedByName: member.displayName,
+          faction: 'Armada',
+          rgbColor: pickUnusedPaletteColor(room.slots),
+          handicap: 0,
+        };
+        room.slots.push(targetSlot);
+        member.claimedPlayerNum = tempPlayerNum;
+        room.slotPasswords.set(
+          tempPlayerNum,
+          crypto.randomBytes(16).toString('hex'),
+        );
+        this.compactCustomSlots(room);
+        return this.toRoomState(room);
+      }
+    }
+
+    if (targetSlot.mode === 'spectator') {
+      targetSlot.mode = 'human';
+      targetSlot.originalStatus = 'active';
+      targetSlot.faction = targetSlot.faction ?? 'Armada';
+      targetSlot.rgbColor =
+        targetSlot.rgbColor ?? pickUnusedPaletteColor(room.slots);
+      targetSlot.handicap = targetSlot.handicap ?? 0;
+      if (!room.slotPasswords.has(targetSlot.playerNum)) {
+        room.slotPasswords.set(
+          targetSlot.playerNum,
+          crypto.randomBytes(16).toString('hex'),
+        );
+      }
+    }
+
+    targetSlot.allyTeamId = allyTeamId;
+    this.compactCustomSlots(room);
+    return this.toRoomState(room);
+  }
+
+  updateSlotSettings(
+    roomId: string,
+    memberId: string,
+    patch: {
+      playerNum?: number;
+      faction?: FactionChoice;
+      rgbColor?: [number, number, number];
+      handicap?: number;
+      aiShortName?: string;
+      aiVersion?: string;
+      aiKind?: AiKind;
+      aiOptions?: Record<string, string>;
+    },
+  ): RoomState {
+    const room = this.requireRoom(roomId);
+    this.requireCustomRoom(room);
+    const member = this.requireMember(room, memberId);
+    this.requireMutableLobby(room);
+
+    let slot: SlotAssignment | undefined;
+    if (patch.playerNum !== undefined) {
+      slot = room.slots.find((s) => s.playerNum === patch.playerNum);
+      if (!slot) {
+        throw new RoomError(
+          'SLOT_NOT_FOUND',
+          `Slot ${patch.playerNum} does not exist`,
+          404,
+        );
+      }
+    } else if (member.claimedPlayerNum !== null) {
+      slot = room.slots.find((s) => s.playerNum === member.claimedPlayerNum);
+    }
+
+    if (!slot) {
+      throw new RoomError('SLOT_NOT_FOUND', 'Target slot does not exist', 404);
+    }
+
+    const isOwnSlot = slot.claimedByMemberId === memberId;
+    if (!isOwnSlot) {
+      this.requireHost(member);
+    }
+
+    const hasHostOnlyFields =
+      patch.handicap !== undefined ||
+      patch.aiShortName !== undefined ||
+      patch.aiVersion !== undefined ||
+      patch.aiKind !== undefined ||
+      patch.aiOptions !== undefined;
+
+    if (!member.isHost && hasHostOnlyFields) {
+      throw new RoomError(
+        'FORBIDDEN',
+        'Only the host can modify handicap or AI settings',
+        403,
+      );
+    }
+
+    if (patch.faction !== undefined) {
+      slot.faction = validateFaction(patch.faction);
+    }
+
+    if (patch.rgbColor !== undefined) {
+      slot.rgbColor = validateRgbColor(patch.rgbColor);
+    }
+
+    if (patch.handicap !== undefined) {
+      if (typeof patch.handicap !== 'number' || !Number.isFinite(patch.handicap)) {
+        throw new RoomError(
+          'INVALID_MESSAGE',
+          'handicap must be a finite number',
+          400,
+        );
+      }
+      slot.handicap = Math.max(0, Math.min(100, Math.round(patch.handicap)));
+    }
+
+    const hasAiPatch =
+      patch.aiShortName !== undefined ||
+      patch.aiVersion !== undefined ||
+      patch.aiKind !== undefined ||
+      patch.aiOptions !== undefined;
+
+    if (hasAiPatch) {
+      if (slot.mode !== 'ai') {
+        throw new RoomError(
+          'INVALID_SLOT_MODE',
+          'AI settings can only be updated on AI slots',
+          400,
+        );
+      }
+      const validatedAi = validateAiSlotInputs(
+        patch.aiShortName,
+        patch.aiVersion,
+        patch.aiOptions,
+      );
+      if (validatedAi.aiShortName !== undefined) {
+        const cleanShort = validatedAi.aiShortName.trim();
+        if (!cleanShort) {
+          throw new RoomError(
+            'INVALID_MESSAGE',
+            'aiShortName must be non-empty',
+            400,
+          );
+        }
+        slot.aiShortName = cleanShort;
+        if (patch.aiKind === undefined) {
+          slot.aiKind = inferAiKindFromShortName(cleanShort);
+        }
+      }
+      if (validatedAi.aiVersion !== undefined) {
+        const cleanVer = validatedAi.aiVersion.trim();
+        if (cleanVer) {
+          slot.aiVersion = cleanVer;
+        } else {
+          delete slot.aiVersion;
+        }
+      }
+      if (patch.aiKind !== undefined) {
+        if (patch.aiKind !== 'skirmish' && patch.aiKind !== 'lua') {
+          throw new RoomError(
+            'INVALID_MESSAGE',
+            'aiKind must be skirmish or lua',
+            400,
+          );
+        }
+        slot.aiKind = patch.aiKind;
+      }
+      if (validatedAi.aiOptions !== undefined) {
+        if (Object.keys(validatedAi.aiOptions).length > 0) {
+          slot.aiOptions = { ...validatedAi.aiOptions };
+        } else {
+          delete slot.aiOptions;
+        }
+      }
+    }
+
+    return this.toRoomState(room);
+  }
+
+  balanceTeams(roomId: string, memberId: string): RoomState {
+    const room = this.requireRoom(roomId);
+    const custom = this.requireCustomRoom(room);
+    const member = this.requireMember(room, memberId);
+    this.requireHost(member);
+    this.requireMutableLobby(room);
+
+    const numTeams = custom.allyTeams.length;
+    const humanSlots = room.slots.filter((s) => s.mode === 'human');
+    const aiSlots = room.slots.filter((s) => s.mode === 'ai');
+
+    humanSlots.forEach((slot, idx) => {
+      slot.allyTeamId = idx % numTeams;
+    });
+    const offset = humanSlots.length;
+    aiSlots.forEach((slot, idx) => {
+      slot.allyTeamId = (offset + idx) % numTeams;
+    });
+
+    return this.toRoomState(room);
+  }
+
+  addChatMessage(
+    roomId: string,
+    memberId: string,
+    text: unknown,
+  ): LobbyChatMessage {
+    const room = this.requireRoom(roomId);
+    const member = this.requireMember(room, memberId);
+
+    if (typeof text !== 'string') {
+      throw new RoomError(
+        'INVALID_CHAT_MESSAGE',
+        'Chat message text must be a string',
+        400,
+      );
+    }
+    const trimmed = text.trim();
+    if (trimmed.length === 0 || trimmed.length > MAX_CHAT_LENGTH) {
+      throw new RoomError(
+        'INVALID_CHAT_MESSAGE',
+        `Chat message must be between 1 and ${MAX_CHAT_LENGTH} characters`,
+        400,
+      );
+    }
+
+    const message: LobbyChatMessage = {
+      id: crypto.randomBytes(8).toString('hex'),
+      memberId: member.memberId,
+      senderName: member.displayName,
+      text: trimmed,
+      timestamp: new Date().toISOString(),
+      isHost: member.isHost,
+    };
+
+    room.chatMessages.push(message);
+    if (room.chatMessages.length > MAX_CHAT_MESSAGES) {
+      room.chatMessages.splice(0, room.chatMessages.length - MAX_CHAT_MESSAGES);
+    }
+    return { ...message };
+  }
+
+  kickMember(
+    roomId: string,
+    hostMemberId: string,
+    targetMemberId: string,
+  ): { state: RoomState } {
+    const room = this.requireRoom(roomId);
+    const host = this.requireMember(room, hostMemberId);
+    this.requireHost(host);
+
+    if (targetMemberId === hostMemberId) {
+      throw new RoomError(
+        'CANNOT_KICK_SELF',
+        'Host cannot kick themselves from the room',
+        400,
+      );
+    }
+
+    const target = room.members.get(targetMemberId);
+    if (!target) {
+      throw new RoomError(
+        'MEMBER_NOT_FOUND',
+        'Target member not found in room',
+        404,
+      );
+    }
+
+    room.members.delete(targetMemberId);
+    for (const [token, mId] of room.tokenToMemberId.entries()) {
+      if (mId === targetMemberId) {
+        room.tokenToMemberId.delete(token);
+      }
+    }
+
+    if (room.mode === 'custom') {
+      for (let i = room.slots.length - 1; i >= 0; i -= 1) {
+        const slot = room.slots[i];
+        if (slot.claimedByMemberId === targetMemberId) {
+          room.slotPasswords.delete(slot.playerNum);
+          room.slots.splice(i, 1);
+        }
+      }
+      this.compactCustomSlots(room);
+    } else {
+      for (let i = room.slots.length - 1; i >= 0; i -= 1) {
+        const slot = room.slots[i];
+        if (slot.claimedByMemberId === targetMemberId) {
+          room.slotPasswords.delete(slot.playerNum);
+          if (slot.isDynamicSpectator) {
+            room.slots.splice(i, 1);
+          } else {
+            slot.claimedByMemberId = null;
+            slot.claimedByName = null;
+            slot.mode =
+              slot.originalStatus === 'spectator' ? 'spectator' : 'unclaimed';
+          }
+        }
+      }
+    }
+
+    return { state: this.toRoomState(room) };
+  }
+
+  buildCustomLaunchPlan(roomId: string): CustomLaunchPlan {
+    const room = this.requireRoom(roomId);
+    const custom = this.requireCustomRoom(room);
+
+    this.compactCustomSlots(room);
+
+    const humanAndSpecSlots = room.slots.filter(
+      (s) => s.mode === 'human' || s.mode === 'spectator',
+    );
+    const aiSlots = room.slots.filter((s) => s.mode === 'ai');
+
+    const nonSpecHumanSlots = humanAndSpecSlots.filter(
+      (s) => s.mode === 'human',
+    );
+    if (nonSpecHumanSlots.length === 0 && aiSlots.length === 0) {
+      throw new RoomError(
+        'NO_PARTICIPANTS',
+        'At least one human player or AI team is required to start',
+        400,
+      );
+    }
+
+    const players: CustomScriptPlayerSpec[] = [];
+    const teams: CustomScriptTeamSpec[] = [];
+    const customHumanPlayerNums: number[] = [];
+
+    let nextPlayerNum = 0;
+    let nextTeamId = 0;
+
+    for (const slot of humanAndSpecSlots) {
+      const playerNum = nextPlayerNum;
+      nextPlayerNum += 1;
+
+      let password = room.slotPasswords.get(slot.playerNum);
+      if (!password) {
+        password = crypto.randomBytes(16).toString('hex');
+        room.slotPasswords.set(slot.playerNum, password);
+      }
+
+      const rawName = slot.claimedByName ?? slot.originalName;
+      const name = sanitizeScriptPlayerName(rawName);
+      customHumanPlayerNums.push(playerNum);
+
+      if (slot.mode === 'spectator') {
+        players.push({
+          playerNum,
+          name,
+          password,
+          spectator: true,
+        });
+      } else {
+        const teamId = nextTeamId;
+        nextTeamId += 1;
+        players.push({
+          playerNum,
+          name,
+          password,
+          spectator: false,
+          teamId,
+        });
+        teams.push({
+          teamId,
+          allyTeamId: slot.allyTeamId ?? 0,
+          teamLeader: playerNum,
+          rgbColor: slot.rgbColor
+            ? ([...slot.rgbColor] as [number, number, number])
+            : [...BAR_COLOR_PALETTE[teamId % BAR_COLOR_PALETTE.length]],
+          side: slot.faction ?? 'Armada',
+          handicap: slot.handicap ?? 0,
+        });
+      }
+    }
+
+    const skirmishAis = aiSlots.filter(
+      (s) => (s.aiKind ?? inferAiKindFromShortName(s.aiShortName ?? '')) !== 'lua',
+    );
+    const luaAis = aiSlots.filter(
+      (s) => (s.aiKind ?? inferAiKindFromShortName(s.aiShortName ?? '')) === 'lua',
+    );
+
+    const customWorkers: CustomMatchWorkerSpec[] = [];
+    const numWorkers =
+      skirmishAis.length > 0
+        ? Math.ceil(skirmishAis.length / room.maxAIsPerWorker)
+        : 0;
+
+    for (let i = 0; i < numWorkers; i += 1) {
+      if (nextPlayerNum > MAX_VALID_PLAYER_NUM) {
+        throw new RoomError(
+          'TOO_MANY_AI_WORKERS',
+          `Allocated AI worker playerNum ${nextPlayerNum} exceeds engine max ${MAX_VALID_PLAYER_NUM}`,
+          400,
+        );
+      }
+      const workerSpec: CustomMatchWorkerSpec = {
+        workerIndex: i,
+        playerNum: nextPlayerNum,
+        name: `BAR_AI_Worker_${i}`,
+        password: crypto.randomBytes(16).toString('hex'),
+      };
+      nextPlayerNum += 1;
+      customWorkers.push(workerSpec);
+      players.push({
+        playerNum: workerSpec.playerNum,
+        name: workerSpec.name,
+        password: workerSpec.password,
+        spectator: true,
+      });
+    }
+
+    const ais: CustomScriptAiSpec[] = [];
+    let aiIndex = 0;
+
+    skirmishAis.forEach((slot, idx) => {
+      const worker = customWorkers[Math.floor(idx / room.maxAIsPerWorker)];
+      const teamId = nextTeamId;
+      nextTeamId += 1;
+
+      teams.push({
+        teamId,
+        allyTeamId: slot.allyTeamId ?? 0,
+        teamLeader: worker.playerNum,
+        rgbColor: slot.rgbColor
+          ? ([...slot.rgbColor] as [number, number, number])
+          : [...BAR_COLOR_PALETTE[teamId % BAR_COLOR_PALETTE.length]],
+        side: slot.faction ?? 'Armada',
+        handicap: slot.handicap ?? 0,
+      });
+
+      const shortName = slot.aiShortName ?? 'BARb';
+      const aiName = sanitizeTdfValue(
+        slot.aiDisplayName ?? `${shortName}_${aiIndex + 1}`,
+      ).trim();
+
+      ais.push({
+        aiIndex,
+        name: aiName || `${shortName}_${aiIndex + 1}`,
+        shortName,
+        ...(slot.aiVersion ? { version: slot.aiVersion } : {}),
+        hostPlayerNum: worker.playerNum,
+        teamId,
+        ...(slot.aiOptions && Object.keys(slot.aiOptions).length > 0
+          ? { options: { ...slot.aiOptions } }
+          : {}),
+      });
+      aiIndex += 1;
+    });
+
+    if (luaAis.length > 0) {
+      let luaHostPlayerNum: number | undefined =
+        players.find((p) => !p.spectator)?.playerNum ??
+        customWorkers[0]?.playerNum ??
+        players[0]?.playerNum;
+
+      if (luaHostPlayerNum === undefined) {
+        if (nextPlayerNum > MAX_VALID_PLAYER_NUM) {
+          throw new RoomError(
+            'TOO_MANY_AI_WORKERS',
+            `Allocated AI worker playerNum ${nextPlayerNum} exceeds engine max ${MAX_VALID_PLAYER_NUM}`,
+            400,
+          );
+        }
+        const fallbackWorker: CustomMatchWorkerSpec = {
+          workerIndex: 0,
+          playerNum: nextPlayerNum,
+          name: 'BAR_AI_Worker_0',
+          password: crypto.randomBytes(16).toString('hex'),
+        };
+        nextPlayerNum += 1;
+        customWorkers.push(fallbackWorker);
+        players.push({
+          playerNum: fallbackWorker.playerNum,
+          name: fallbackWorker.name,
+          password: fallbackWorker.password,
+          spectator: true,
+        });
+        luaHostPlayerNum = fallbackWorker.playerNum;
+      }
+
+      for (const slot of luaAis) {
+        const teamId = nextTeamId;
+        nextTeamId += 1;
+
+        teams.push({
+          teamId,
+          allyTeamId: slot.allyTeamId ?? 0,
+          teamLeader: luaHostPlayerNum,
+          rgbColor: slot.rgbColor
+            ? ([...slot.rgbColor] as [number, number, number])
+            : [...BAR_COLOR_PALETTE[teamId % BAR_COLOR_PALETTE.length]],
+          side: slot.faction ?? 'Armada',
+          handicap: slot.handicap ?? 0,
+        });
+
+        const shortName = slot.aiShortName ?? 'RaptorsAI';
+        const aiName = sanitizeTdfValue(
+          slot.aiDisplayName ?? `${shortName}_${aiIndex + 1}`,
+        ).trim();
+
+        ais.push({
+          aiIndex,
+          name: aiName || `${shortName}_${aiIndex + 1}`,
+          shortName,
+          ...(slot.aiVersion ? { version: slot.aiVersion } : {}),
+          hostPlayerNum: luaHostPlayerNum,
+          teamId,
+          ...(slot.aiOptions && Object.keys(slot.aiOptions).length > 0
+            ? { options: { ...slot.aiOptions } }
+            : {}),
+        });
+        aiIndex += 1;
+      }
+    }
+
+    const customScriptInput: CustomLaunchPlan['customScriptInput'] = {
+      gameType: custom.gameType,
+      mapName: custom.mapName,
+      startPosType: custom.startPosType,
+      players,
+      teams,
+      allyTeams: custom.allyTeams.map((at) => ({
+        allyTeamId: at.allyTeamId,
+        startBox: { ...at.startBox },
+      })),
+      ais,
+      modOptions: { ...custom.modOptions },
+      ...(Object.keys(custom.mapOptions).length > 0
+        ? { mapOptions: { ...custom.mapOptions } }
+        : {}),
+      ...(custom.startBoxesSetEncoded
+        ? { startBoxesSetEncoded: custom.startBoxesSetEncoded }
+        : {}),
+    };
+
+    return {
+      hostPort: room.hostPort,
+      customScriptInput,
+      customWorkers,
+      customHumanPlayerNums,
     };
   }
 
@@ -1005,6 +2733,7 @@ export class RoomManager {
    */
   buildResumeConfig(roomId: string): ResumeConfigJson {
     const room = this.requireRoom(roomId);
+    const parsedReplay = this.requireResumeRoom(room);
 
     // Guard co-op same-teamId: if a team already has a claimed human player,
     // never attach an AI worker to that same teamId.
@@ -1084,7 +2813,7 @@ export class RoomManager {
     const sortedAllyTeamKeys = [...teamsByAllyTeam.keys()].sort((a, b) => a - b);
     let nextWorkerPlayerNum =
       Math.max(
-        room.parsedReplay.summary.maxPlayerNumSeen,
+        parsedReplay.summary.maxPlayerNumSeen,
         ...room.slots.map((s) => s.playerNum),
       ) + 1;
 
@@ -1130,6 +2859,7 @@ export class RoomManager {
     resumeConfig: ResumeConfigJson,
   ): Map<number, AIWorkerTeamAssignment[]> {
     const room = this.requireRoom(roomId);
+    this.requireResumeRoom(room);
     const slotByTeam = new Map<number, SlotAssignment>();
     for (const slot of room.slots) {
       if (slot.mode === 'ai' && !slotByTeam.has(slot.teamId)) {
@@ -1157,11 +2887,21 @@ export class RoomManager {
   }
 
   getDemoBuffer(roomId: string): Buffer {
-    return this.requireRoom(roomId).demoBuffer;
+    const room = this.requireRoom(roomId);
+    this.requireResumeRoom(room);
+    if (!room.demoBuffer) {
+      throw new RoomError(
+        'NOT_RESUME_ROOM',
+        'Demo buffer is only available for replay-resume rooms',
+        400,
+      );
+    }
+    return room.demoBuffer;
   }
 
   getParsedReplay(roomId: string): ParsedReplay {
-    return this.requireRoom(roomId).parsedReplay;
+    const room = this.requireRoom(roomId);
+    return this.requireResumeRoom(room);
   }
 
   updateMatchStatus(
@@ -1231,6 +2971,142 @@ export class RoomManager {
     }
   }
 
+  private requireResumeRoom(room: InternalRoom): ParsedReplay {
+    if (room.mode !== 'resume' || !room.parsedReplay) {
+      throw new RoomError(
+        'NOT_RESUME_ROOM',
+        'This operation is only supported in replay-resume rooms',
+        400,
+      );
+    }
+    return room.parsedReplay;
+  }
+
+  private requireCustomRoom(room: InternalRoom): CustomLobbyConfig {
+    if (room.mode !== 'custom' || !room.customLobby) {
+      throw new RoomError(
+        'NOT_CUSTOM_ROOM',
+        'This operation is only supported in custom lobby rooms',
+        400,
+      );
+    }
+    return room.customLobby;
+  }
+
+  private normalizeAllyTeamsInput(
+    raw?: CustomAllyTeamConfig[],
+  ): CustomAllyTeamConfig[] {
+    if (raw === undefined) {
+      return generateDefaultAllyTeams(2);
+    }
+    if (!Array.isArray(raw) || raw.length < 2 || raw.length > 16) {
+      throw new RoomError(
+        'INVALID_ALLY_TEAM_COUNT',
+        'allyTeams must contain between 2 and 16 teams',
+        400,
+      );
+    }
+    return raw.map((entry, idx) => {
+      if (!entry || typeof entry !== 'object') {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          `Invalid allyTeam entry at index ${idx}`,
+          400,
+        );
+      }
+      const name =
+        typeof entry.name === 'string' && entry.name.trim().length > 0
+          ? entry.name.trim().slice(0, 40)
+          : `Team ${idx + 1}`;
+      return {
+        allyTeamId: idx,
+        name,
+        startBox: normalizeStartBoxRect(entry.startBox),
+      };
+    });
+  }
+
+  private ensureUniqueSanitizedName(
+    room: InternalRoom,
+    baseName: string,
+  ): string {
+    const usedSanitized = new Set<string>();
+    const usedRaw = new Set<string>();
+    for (const m of room.members.values()) {
+      usedRaw.add(m.displayName);
+      usedSanitized.add(sanitizeScriptPlayerName(m.displayName));
+    }
+
+    const isTaken = (candidate: string): boolean => {
+      const sanitized = sanitizeScriptPlayerName(candidate);
+      return (
+        !sanitized ||
+        usedRaw.has(candidate) ||
+        usedSanitized.has(sanitized) ||
+        sanitized.startsWith('BAR_AI_Worker_')
+      );
+    };
+
+    if (!isTaken(baseName)) {
+      return baseName;
+    }
+
+    let suffixNum = 2;
+    while (suffixNum < 10_000) {
+      const suffix = `_${suffixNum}`;
+      const truncatedBase = baseName.slice(0, Math.max(1, 32 - suffix.length));
+      const candidate = `${truncatedBase}${suffix}`;
+      if (!isTaken(candidate)) {
+        return candidate;
+      }
+      suffixNum += 1;
+    }
+    return `Player_${crypto.randomBytes(3).toString('hex')}`;
+  }
+
+  private compactCustomSlots(room: InternalRoom): void {
+    if (room.mode !== 'custom') {
+      return;
+    }
+    const humanAndSpec = room.slots.filter(
+      (s) => s.mode === 'human' || s.mode === 'spectator',
+    );
+    const aiAndOther = room.slots.filter(
+      (s) => s.mode !== 'human' && s.mode !== 'spectator',
+    );
+    const ordered = [...humanAndSpec, ...aiAndOther];
+
+    const oldPasswords = new Map(room.slotPasswords);
+    const nextPasswords = new Map<number, string>();
+    let nextTeamId = 0;
+
+    ordered.forEach((slot, idx) => {
+      const oldPlayerNum = slot.playerNum;
+      slot.playerNum = idx;
+
+      if (slot.mode === 'spectator') {
+        slot.teamId = 0;
+      } else {
+        slot.teamId = nextTeamId;
+        nextTeamId += 1;
+      }
+
+      if (slot.claimedByMemberId !== null) {
+        const member = room.members.get(slot.claimedByMemberId);
+        if (member) {
+          member.claimedPlayerNum = idx;
+        }
+        const pw = oldPasswords.get(oldPlayerNum);
+        if (pw) {
+          nextPasswords.set(idx, pw);
+        }
+      }
+    });
+
+    room.slots = ordered;
+    room.slotPasswords = nextPasswords;
+  }
+
   private requireMutableLobby(room: InternalRoom): void {
     if (isMatchStatusActive(room.matchStatus)) {
       throw new RoomError(
@@ -1253,15 +3129,23 @@ export class RoomManager {
 
     return {
       roomId: room.roomId,
+      mode: room.mode,
       createdAt: room.createdAt,
-      replay: room.parsedReplay.summary,
+      replay: room.parsedReplay ? room.parsedReplay.summary : null,
+      ...(room.customLobby
+        ? { customLobby: cloneCustomLobby(room.customLobby) }
+        : {}),
       targetFrame: room.targetFrame,
       maxAIsPerWorker: room.maxAIsPerWorker,
       slots: room.slots.map((s) => ({
         ...s,
+        ...(s.rgbColor
+          ? { rgbColor: [...s.rgbColor] as [number, number, number] }
+          : {}),
         ...(s.aiOptions ? { aiOptions: { ...s.aiOptions } } : {}),
       })),
       members,
+      chatMessages: room.chatMessages.map((m) => ({ ...m })),
       matchStatus: room.matchStatus,
       ...(room.matchStatusDetail !== undefined
         ? { matchStatusDetail: room.matchStatusDetail }

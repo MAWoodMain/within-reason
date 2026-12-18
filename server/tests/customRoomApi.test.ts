@@ -1,0 +1,1081 @@
+import fs from 'node:fs';
+import type http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { afterEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+
+import type {
+  BarMapCatalogEntry,
+  BarModOptionsCatalog,
+  LaunchPayload,
+  LobbyChatMessage,
+  LobbyPreset,
+  RoomState,
+  ServerWsMessage,
+} from '@bar-resume/shared';
+
+import {
+  MapCatalogService,
+  ModOptionsCatalogService,
+  PresetStore,
+} from '../src/catalog/index.js';
+import {
+  createServerApp,
+  type MatchController,
+  type MatchControllerContext,
+  type ServerApp,
+} from '../src/index.js';
+import { generateCustomStartScript } from '../src/orchestrator/scriptGenerator.js';
+import { RoomError, RoomManager } from '../src/rooms/roomManager.js';
+
+const HOST_SECRET = 'custom-test-host-secret';
+
+function createStubCatalogServices(tmpDir: string) {
+  const sampleMaps: BarMapCatalogEntry[] = [
+    {
+      springName: 'Supreme Isthmus v2.1',
+      displayName: 'Supreme Isthmus',
+      fileName: 'supreme_isthmus_v2.1.sd7',
+      author: 'BAR',
+      description: 'Classic 8v8',
+      certified: true,
+      width: 24,
+      height: 20,
+      playerCountMin: 2,
+      playerCountMax: 16,
+      mapLists: ['8v8'],
+      previewUrl: 'https://api.bar-rts.com/maps/supreme_isthmus_v2.1/texture-mq.jpg',
+      startboxesSets: [],
+    },
+  ];
+
+  const mapCatalogService = new MapCatalogService({
+    barDataDir: tmpDir,
+    assetCacheDir: tmpDir,
+    fetchImpl: async () =>
+      new Response(JSON.stringify(sampleMaps), { status: 200 }),
+  });
+
+  const modOptionsCatalogService = new ModOptionsCatalogService({
+    barDataDir: tmpDir,
+    assetCacheDir: tmpDir,
+  });
+
+  const presetStore = new PresetStore(path.join(tmpDir, 'presets.json'));
+
+  return { mapCatalogService, modOptionsCatalogService, presetStore };
+}
+
+interface WsHelper {
+  ws: WebSocket;
+  messages: ServerWsMessage[];
+  waitForMessage: (
+    predicate: (m: ServerWsMessage) => boolean,
+    timeoutMs?: number,
+  ) => Promise<ServerWsMessage>;
+  waitNextMessage: (
+    predicate: (m: ServerWsMessage) => boolean,
+    timeoutMs?: number,
+  ) => Promise<ServerWsMessage>;
+  waitClose: (timeoutMs?: number) => Promise<{ code: number; reason: string }>;
+}
+
+async function connectWs(url: string): Promise<WsHelper> {
+  const ws = new WebSocket(url);
+  const messages: ServerWsMessage[] = [];
+  const listeners: Array<(m: ServerWsMessage) => void> = [];
+  let closedInfo: { code: number; reason: string } | null = null;
+  const closeListeners: Array<
+    (info: { code: number; reason: string }) => void
+  > = [];
+
+  ws.on('message', (raw) => {
+    const parsed = JSON.parse(raw.toString('utf8')) as ServerWsMessage;
+    messages.push(parsed);
+    for (const fn of [...listeners]) {
+      fn(parsed);
+    }
+  });
+
+  ws.on('close', (code, reasonBuf) => {
+    closedInfo = { code, reason: reasonBuf.toString('utf8') };
+    for (const fn of [...closeListeners]) {
+      fn(closedInfo);
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    ws.once('open', () => resolve());
+    ws.once('error', (err) => reject(err));
+  });
+
+  const waitForMessage = (
+    predicate: (m: ServerWsMessage) => boolean,
+    timeoutMs = 3000,
+  ): Promise<ServerWsMessage> => {
+    const existing = messages.find(predicate);
+    if (existing) {
+      return Promise.resolve(existing);
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = listeners.indexOf(onMsg);
+        if (idx !== -1) listeners.splice(idx, 1);
+        reject(new Error('Timed out waiting for WS message'));
+      }, timeoutMs);
+      const onMsg = (m: ServerWsMessage) => {
+        if (predicate(m)) {
+          clearTimeout(timer);
+          const idx = listeners.indexOf(onMsg);
+          if (idx !== -1) listeners.splice(idx, 1);
+          resolve(m);
+        }
+      };
+      listeners.push(onMsg);
+    });
+  };
+
+  const waitNextMessage = (
+    predicate: (m: ServerWsMessage) => boolean,
+    timeoutMs = 3000,
+  ): Promise<ServerWsMessage> => {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = listeners.indexOf(onMsg);
+        if (idx !== -1) listeners.splice(idx, 1);
+        reject(new Error('Timed out waiting for next WS message'));
+      }, timeoutMs);
+      const onMsg = (m: ServerWsMessage) => {
+        if (predicate(m)) {
+          clearTimeout(timer);
+          const idx = listeners.indexOf(onMsg);
+          if (idx !== -1) listeners.splice(idx, 1);
+          resolve(m);
+        }
+      };
+      listeners.push(onMsg);
+    });
+  };
+
+  const waitClose = (
+    timeoutMs = 3000,
+  ): Promise<{ code: number; reason: string }> => {
+    if (closedInfo) {
+      return Promise.resolve(closedInfo);
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error('Timed out waiting for WS close'));
+      }, timeoutMs);
+      closeListeners.push((info) => {
+        clearTimeout(timer);
+        resolve(info);
+      });
+    });
+  };
+
+  return { ws, messages, waitForMessage, waitNextMessage, waitClose };
+}
+
+function buildMinimalSdfz(): Buffer {
+  const script = [
+    '[GAME]',
+    '{',
+    '  Mapname=Test Map v1;',
+    '  Gametype=Beyond All Reason test-1;',
+    '  NumPlayers=2;',
+    '  NumTeams=2;',
+    '  NumAllyTeams=2;',
+    '  [PLAYER0] { Name=Alpha; Spectator=0; Team=0; }',
+    '  [PLAYER1] { Name=Beta; Spectator=0; Team=1; }',
+    '  [TEAM0] { TeamLeader=0; AllyTeam=0; }',
+    '  [TEAM1] { TeamLeader=1; AllyTeam=1; }',
+    '  [ALLYTEAM0] { NumAllies=0; }',
+    '  [ALLYTEAM1] { NumAllies=0; }',
+    '}',
+  ].join('\n');
+  const scriptBuf = Buffer.from(script, 'utf8');
+  const keyframe = Buffer.alloc(5);
+  keyframe[0] = 1;
+  keyframe.writeInt32LE(0, 1);
+  const newframe = Buffer.from([2]);
+  const chunks: Buffer[] = [];
+  const pushChunk = (t: number, payload: Buffer) => {
+    const ch = Buffer.alloc(8);
+    ch.writeFloatLE(t, 0);
+    ch.writeUInt32LE(payload.length, 4);
+    chunks.push(ch, payload);
+  };
+  pushChunk(1, keyframe);
+  for (let i = 1; i <= 100; i++) {
+    pushChunk(1 + i / 30, newframe);
+  }
+  const streamBuf = Buffer.concat(chunks);
+  const header = Buffer.alloc(352, 0);
+  header.write('spring demofile\0', 0, 16, 'ascii');
+  header.writeInt32LE(5, 16);
+  header.writeInt32LE(352, 20);
+  header.write('2026.09.03', 24, 255, 'utf8');
+  header.writeInt32LE(scriptBuf.length, 304);
+  header.writeInt32LE(streamBuf.length, 308);
+  header.writeInt32LE(4, 312);
+  header.writeInt32LE(5, 316);
+  header.writeInt32LE(2, 320);
+  return zlib.gzipSync(Buffer.concat([header, scriptBuf, streamBuf]));
+}
+
+describe('Custom Lobby RoomManager, REST & WS API', () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      const fn = cleanups.pop()!;
+      await fn();
+    }
+  });
+
+  async function startCustomTestApp(opts?: {
+    matchController?: MatchController;
+    maxAIsPerWorker?: number;
+    minimapBytes?: Buffer;
+  }) {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-custom-test-'));
+    cleanups.push(() => {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    const { mapCatalogService, modOptionsCatalogService, presetStore } =
+      createStubCatalogServices(tmpDir);
+
+    const fakeJpeg = opts?.minimapBytes ?? Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    const liveMaps = [
+      {
+        springName: 'Supreme Isthmus v2.1',
+        fileName: 'supreme_isthmus_v2.1.sd7',
+        width: 24,
+        height: 20,
+      },
+      {
+        springName: 'All That Glitters v2.2',
+        fileName: 'all_that_glitters_v2.2.sd7',
+        width: 20,
+        height: 20,
+      },
+    ];
+
+    const appObj: ServerApp = createServerApp({
+      hostSecret: HOST_SECRET,
+      barDataDir: tmpDir,
+      assetCacheDir: tmpDir,
+      maxAIsPerWorker: opts?.maxAIsPerWorker,
+      mapCatalogService,
+      modOptionsCatalogService,
+      presetStore,
+      authRateLimiterOptions: { failDelayMs: 0 },
+      mapMetadataOptions: {
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.includes('live_maps.validated.json')) {
+            return new Response(JSON.stringify(liveMaps), { status: 200 });
+          }
+          if (url.includes('texture-mq.jpg')) {
+            return new Response(new Uint8Array(fakeJpeg), {
+              status: 200,
+              headers: { 'content-type': 'image/jpeg' },
+            });
+          }
+          return new Response('not found', { status: 404 });
+        },
+      },
+      matchController: opts?.matchController ?? {
+        async startMatch() {},
+        async stopMatch() {},
+      },
+    });
+    cleanups.push(() => appObj.close());
+
+    await new Promise<void>((resolve) => {
+      appObj.server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = appObj.server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const wsBaseUrl = `ws://127.0.0.1:${addr.port}`;
+    return { ...appObj, baseUrl, wsBaseUrl, tmpDir };
+  }
+
+  it('creates custom room, auto-seats joining player on Team 2, enforces unique sanitized names, and serves launch/minimap/guards', async () => {
+    const { baseUrl } = await startCustomTestApp();
+
+    // Create custom room
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        passcode: 'custom123',
+        hostName: 'Host One',
+        mapName: 'Supreme Isthmus v2.1',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+      memberId: string;
+      state: RoomState;
+    };
+    expect(created.state.mode).toBe('custom');
+    expect(created.state.replay).toBeNull();
+    expect(created.state.customLobby?.mapName).toBe('Supreme Isthmus v2.1');
+    expect(created.state.customLobby?.allyTeams).toHaveLength(2);
+    expect(created.state.slots).toHaveLength(1);
+    expect(created.state.slots[0].mode).toBe('human');
+    expect(created.state.slots[0].allyTeamId).toBe(0);
+    expect(created.state.slots[0].faction).toBe('Armada');
+    expect(created.state.slots[0].rgbColor).toHaveLength(3);
+    expect(created.state.chatMessages).toEqual([]);
+
+    // Player 2 joins -> auto-seated on Team 2 (allyTeamId: 1)
+    const join2Res = await fetch(`${baseUrl}/api/rooms/${created.roomId}/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        passcode: 'custom123',
+        displayName: 'Bob Ross',
+      }),
+    });
+    expect(join2Res.status).toBe(200);
+    const p2 = (await join2Res.json()) as {
+      memberId: string;
+      joinToken: string;
+      state: RoomState;
+    };
+    expect(p2.state.slots).toHaveLength(2);
+    const p2Slot = p2.state.slots.find((s) => s.claimedByMemberId === p2.memberId)!;
+    expect(p2Slot.allyTeamId).toBe(1);
+    expect(p2Slot.playerNum).toBe(1);
+
+    // Player 3 joins with colliding sanitized name ("Bob   Ross" -> "Bob_Ross" collision)
+    const join3Res = await fetch(`${baseUrl}/api/rooms/${created.roomId}/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        passcode: 'custom123',
+        displayName: 'Bob   Ross',
+      }),
+    });
+    expect(join3Res.status).toBe(200);
+    const p3 = (await join3Res.json()) as {
+      memberId: string;
+      joinToken: string;
+      state: RoomState;
+    };
+    const p3Member = p3.state.members.find((m) => m.memberId === p3.memberId)!;
+    expect(p3Member.displayName).toBe('Bob Ross_2');
+
+    // Launch payload sanitizes spaces to underscores
+    const launchRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/launch?token=${p2.joinToken}`,
+    );
+    expect(launchRes.status).toBe(200);
+    const launch = (await launchRes.json()) as LaunchPayload;
+    expect(launch.myPlayerName).toBe('Bob_Ross');
+    expect(launch.mapName).toBe('Supreme Isthmus v2.1');
+    expect(launch.myPasswd.length).toBeGreaterThanOrEqual(16);
+
+    // Preview returns 400 NOT_RESUME_ROOM
+    const previewRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/preview?token=${created.hostToken}`,
+    );
+    expect(previewRes.status).toBe(400);
+    const previewErr = (await previewRes.json()) as { code: string };
+    expect(previewErr.code).toBe('NOT_RESUME_ROOM');
+
+    // Minimap serves custom room's map minimap
+    const minimapRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/minimap?token=${created.hostToken}`,
+    );
+    expect(minimapRes.status).toBe(200);
+    expect(minimapRes.headers.get('content-type')).toContain('image/jpeg');
+  });
+
+  it('guards resume-only RoomManager methods on custom rooms with NOT_RESUME_ROOM', () => {
+    const rm = new RoomManager();
+    const created = rm.createCustomRoom({
+      passcode: 'pass',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: 'Supreme Isthmus v2.1',
+    });
+
+    expect(() => rm.setTimestamp(created.roomId, created.memberId, 10)).toThrow(
+      RoomError,
+    );
+    try {
+      rm.buildResumeConfig(created.roomId);
+      expect.fail('Expected NOT_RESUME_ROOM');
+    } catch (err) {
+      expect(err).toBeInstanceOf(RoomError);
+      expect((err as RoomError).code).toBe('NOT_RESUME_ROOM');
+      expect((err as RoomError).statusCode).toBe(400);
+    }
+    expect(() => rm.getDemoBuffer(created.roomId)).toThrow(/replay-resume/);
+    expect(() => rm.getParsedReplay(created.roomId)).toThrow(/replay-resume/);
+  });
+
+  it('handles all custom WS actions, permissions, compact playerNums, chat, kick, and start_match CustomLaunchPlan', async () => {
+    const capturedStarts: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      maxAIsPerWorker: 2,
+      matchController: {
+        async startMatch(ctx) {
+          capturedStarts.push(ctx);
+          ctx.emitStatus('WAITING_FOR_CLIENTS', 'Ready');
+        },
+        async stopMatch() {},
+      },
+    });
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        passcode: 'ws-pass',
+        hostName: 'Host Alpha',
+      }),
+    });
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+      memberId: string;
+      state: RoomState;
+    };
+
+    const joinRes = await fetch(`${baseUrl}/api/rooms/${created.roomId}/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ passcode: 'ws-pass', displayName: 'Player Beta' }),
+    });
+    const p2 = (await joinRes.json()) as {
+      memberId: string;
+      joinToken: string;
+      state: RoomState;
+    };
+
+    const join3Res = await fetch(`${baseUrl}/api/rooms/${created.roomId}/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ passcode: 'ws-pass', displayName: 'KickMe' }),
+    });
+    const p3 = (await join3Res.json()) as {
+      memberId: string;
+      joinToken: string;
+      state: RoomState;
+    };
+
+    const hostWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${created.hostToken}`,
+    );
+    const p2Ws = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${p2.joinToken}`,
+    );
+    const p3Ws = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${p3.joinToken}`,
+    );
+    cleanups.push(() => {
+      hostWs.ws.close();
+      p2Ws.ws.close();
+      p3Ws.ws.close();
+    });
+
+    await hostWs.waitForMessage((m) => m.type === 'room_state');
+    await p2Ws.waitForMessage((m) => m.type === 'room_state');
+    await p3Ws.waitForMessage((m) => m.type === 'room_state');
+
+    // 1. update_custom_config (non-host rejected, host succeeds + clamps boxes)
+    const nonHostConfigErr = p2Ws.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'FORBIDDEN',
+    );
+    p2Ws.ws.send(
+      JSON.stringify({ type: 'update_custom_config', title: 'Hijack' }),
+    );
+    await nonHostConfigErr;
+
+    const configUpdated = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.mapName === 'All That Glitters v2.2',
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        title: 'Pro 2v2',
+        mapName: 'All That Glitters v2.2',
+        startPosType: 2,
+        allyTeams: [
+          {
+            allyTeamId: 0,
+            name: 'North',
+            startBox: { left: -0.5, top: 0, right: 0.3, bottom: 1.5 },
+          },
+          {
+            allyTeamId: 1,
+            name: 'South',
+            startBox: { left: 0.7, top: 0, right: 1.2, bottom: 1 },
+          },
+        ],
+        mapOptions: { waterlevel: '10' },
+        presetName: 'MyPreset',
+        startBoxesSetEncoded: null,
+      }),
+    );
+    const configMsg = await configUpdated;
+    if (configMsg.type !== 'room_state') throw new Error('expected room_state');
+    expect(configMsg.state.customLobby?.allyTeams[0].startBox).toEqual({
+      left: 0,
+      top: 0,
+      right: 0.3,
+      bottom: 1,
+    });
+    expect(configMsg.state.customLobby?.startBoxesSetEncoded).toBeUndefined();
+    expect(configMsg.state.customLobby?.presetName).toBe('MyPreset');
+
+    // 2. set_mod_options (merge + null delete + validation)
+    const modOptsUpdated = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.modOptions.startmetal === '2000',
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'set_mod_options',
+        updates: { startmetal: '2000', multiplier_resourceincome: '2' },
+        presetName: null,
+      }),
+    );
+    const modOptsMsg = await modOptsUpdated;
+    if (modOptsMsg.type !== 'room_state') throw new Error('expected room_state');
+    expect(modOptsMsg.state.customLobby?.presetName).toBeUndefined();
+
+    const modOptsDeleted = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.modOptions.multiplier_resourceincome === undefined,
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'set_mod_options',
+        updates: { multiplier_resourceincome: null },
+      }),
+    );
+    await modOptsDeleted;
+
+    const badModOpt = hostWs.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'INVALID_MOD_OPTION',
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'set_mod_options',
+        updates: { 'bad-key!': '1' },
+      }),
+    );
+    await badModOpt;
+
+    // 3. set_ally_team_count (3 teams, then back to 2 reassigns slots)
+    const threeTeams = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.allyTeams.length === 3,
+    );
+    hostWs.ws.send(
+      JSON.stringify({ type: 'set_ally_team_count', count: 3 }),
+    );
+    await threeTeams;
+
+    const movedToTeam2 = p2Ws.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.find((s) => s.claimedByMemberId === p2.memberId)
+          ?.allyTeamId === 2,
+    );
+    p2Ws.ws.send(JSON.stringify({ type: 'move_to_team', allyTeamId: 2 }));
+    await movedToTeam2;
+
+    const backToTwo = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.allyTeams.length === 2,
+    );
+    hostWs.ws.send(
+      JSON.stringify({ type: 'set_ally_team_count', count: 2 }),
+    );
+    const backToTwoMsg = await backToTwo;
+    if (backToTwoMsg.type !== 'room_state') throw new Error('expected');
+    const p2AfterShrink = backToTwoMsg.state.slots.find(
+      (s) => s.claimedByMemberId === p2.memberId,
+    )!;
+    expect(p2AfterShrink.allyTeamId).toBe(0); // 2 % 2 === 0
+
+    // 4. add_ai_slot: BARb (defaults aiVersion='stable', skirmish) + RaptorsAI (lua) + extra BARb to remove
+    const barbAdded = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.some((s) => s.mode === 'ai' && s.aiShortName === 'BARb'),
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'add_ai_slot',
+        allyTeamId: 1,
+        aiShortName: 'BARb',
+        aiOptions: { difficulty: 'hard' },
+      }),
+    );
+    const barbState = await barbAdded;
+    if (barbState.type !== 'room_state') throw new Error('expected');
+    const barbSlot = barbState.state.slots.find((s) => s.aiShortName === 'BARb')!;
+    expect(barbSlot.aiVersion).toBe('stable');
+    expect(barbSlot.aiKind).toBe('skirmish');
+
+    const raptorAdded = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.some((s) => s.aiShortName === 'RaptorsAI'),
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'add_ai_slot',
+        allyTeamId: 1,
+        aiShortName: 'RaptorsAI',
+      }),
+    );
+    const raptorState = await raptorAdded;
+    if (raptorState.type !== 'room_state') throw new Error('expected');
+    const raptorSlot = raptorState.state.slots.find(
+      (s) => s.aiShortName === 'RaptorsAI',
+    )!;
+    expect(raptorSlot.aiKind).toBe('lua');
+
+    // Add a 2nd BARb then remove the 1st BARb -> playerNum & teamId stay compact 0..N-1
+    const barb2Added = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.filter((s) => s.aiShortName === 'BARb').length === 2,
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'add_ai_slot',
+        allyTeamId: 0,
+        aiShortName: 'BARb',
+      }),
+    );
+    await barb2Added;
+
+    const removedAi = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.filter((s) => s.aiShortName === 'BARb').length === 1,
+    );
+    hostWs.ws.send(
+      JSON.stringify({ type: 'remove_slot', playerNum: barbSlot.playerNum }),
+    );
+    const afterRemove = await removedAi;
+    if (afterRemove.type !== 'room_state') throw new Error('expected');
+    expect(afterRemove.state.slots.map((s) => s.playerNum)).toEqual(
+      afterRemove.state.slots.map((_, i) => i),
+    );
+
+    // 5. claim_spectator + move_to_team back
+    const p2Spec = p2Ws.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.find((s) => s.claimedByMemberId === p2.memberId)?.mode ===
+          'spectator',
+    );
+    p2Ws.ws.send(JSON.stringify({ type: 'claim_spectator' }));
+    const p2SpecMsg = await p2Spec;
+    if (p2SpecMsg.type !== 'room_state') throw new Error('expected');
+    expect(
+      p2SpecMsg.state.slots.find((s) => s.claimedByMemberId === p2.memberId)
+        ?.allyTeamId,
+    ).toBeNull();
+
+    const p2Back = p2Ws.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.find((s) => s.claimedByMemberId === p2.memberId)?.mode ===
+          'human',
+    );
+    p2Ws.ws.send(JSON.stringify({ type: 'move_to_team', allyTeamId: 1 }));
+    await p2Back;
+
+    // 6. update_slot_settings permission checks
+    const p2FactionOk = p2Ws.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.find((s) => s.claimedByMemberId === p2.memberId)
+          ?.faction === 'Cortex',
+    );
+    p2Ws.ws.send(
+      JSON.stringify({
+        type: 'update_slot_settings',
+        faction: 'Cortex',
+        rgbColor: [0.2, 0.8, 0.4],
+      }),
+    );
+    await p2FactionOk;
+
+    // Player 2 cannot set handicap on self
+    const p2HandicapErr = p2Ws.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'FORBIDDEN',
+    );
+    p2Ws.ws.send(
+      JSON.stringify({ type: 'update_slot_settings', handicap: 25 }),
+    );
+    await p2HandicapErr;
+
+    // Player 2 cannot update another player's slot
+    const p2OtherErr = p2Ws.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'FORBIDDEN',
+    );
+    p2Ws.ws.send(
+      JSON.stringify({
+        type: 'update_slot_settings',
+        playerNum: 0,
+        faction: 'Legion',
+      }),
+    );
+    await p2OtherErr;
+
+    // Host updates AI handicap (clamped) and options
+    const aiSlotNow = afterRemove.state.slots.find(
+      (s) => s.aiShortName === 'BARb',
+    )!;
+    const hostAiEdit = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.find((s) => s.playerNum === aiSlotNow.playerNum)
+          ?.handicap === 100,
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'update_slot_settings',
+        playerNum: aiSlotNow.playerNum,
+        handicap: 150,
+        aiVersion: 'dev',
+      }),
+    );
+    const aiEditedMsg = await hostAiEdit;
+    if (aiEditedMsg.type !== 'room_state') throw new Error('expected');
+    expect(
+      aiEditedMsg.state.slots.find((s) => s.playerNum === aiSlotNow.playerNum)
+        ?.aiVersion,
+    ).toBe('dev');
+
+    // 7. kick_member -> closes WS 4003, removes slot, compacts playerNums
+    const p3Closed = p3Ws.waitClose();
+    const afterKick = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        !m.state.members.some((mem) => mem.memberId === p3.memberId),
+    );
+    hostWs.ws.send(
+      JSON.stringify({ type: 'kick_member', memberId: p3.memberId }),
+    );
+    const closeInfo = await p3Closed;
+    expect(closeInfo.code).toBe(4003);
+    const kickedState = await afterKick;
+    if (kickedState.type !== 'room_state') throw new Error('expected');
+    expect(kickedState.state.slots.map((s) => s.playerNum)).toEqual(
+      kickedState.state.slots.map((_, i) => i),
+    );
+
+    // 8. balance_teams
+    const balanced = hostWs.waitNextMessage((m) => m.type === 'room_state');
+    hostWs.ws.send(JSON.stringify({ type: 'balance_teams' }));
+    const balancedMsg = await balanced;
+    if (balancedMsg.type !== 'room_state') throw new Error('expected');
+    const humans = balancedMsg.state.slots.filter((s) => s.mode === 'human');
+    expect(humans.map((h) => h.allyTeamId).sort()).toEqual([0, 1]);
+
+    // 9. send_chat -> broadcasts chat_message to all room members
+    const p2Chat = p2Ws.waitNextMessage((m) => m.type === 'chat_message');
+    hostWs.ws.send(
+      JSON.stringify({ type: 'send_chat', text: '  gl hf everyone!  ' }),
+    );
+    const chatEv = await p2Chat;
+    expect(chatEv.type).toBe('chat_message');
+    if (chatEv.type !== 'chat_message') throw new Error('expected');
+    const chatMsg: LobbyChatMessage = chatEv.message;
+    expect(chatMsg.text).toBe('gl hf everyone!');
+    expect(chatMsg.senderName).toBe('Host Alpha');
+    expect(chatMsg.isHost).toBe(true);
+
+    // 10. start_match -> builds CustomLaunchPlan accurately & generates valid script.txt
+    const matchWaiting = hostWs.waitNextMessage(
+      (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+    );
+    hostWs.ws.send(JSON.stringify({ type: 'start_match' }));
+    await matchWaiting;
+
+    expect(capturedStarts).toHaveLength(1);
+    const ctx = capturedStarts[0];
+    expect(ctx.mode).toBe('custom');
+    expect(ctx.customHumanPlayerNums).toEqual([0, 1]);
+    expect(ctx.deferCustomWorkersUntilHumanJoins).toBe(true);
+    // 1 skirmish AI (BARb) + 1 LuaAI (RaptorsAI) -> exactly 1 headless worker!
+    expect(ctx.customWorkers).toHaveLength(1);
+    expect(ctx.customWorkers![0].playerNum).toBe(2);
+    expect(ctx.customWorkers![0].name).toBe('BAR_AI_Worker_0');
+
+    const scriptInput = ctx.customScriptInput!;
+    expect(scriptInput.players.map((p) => p.name)).toEqual([
+      'Host_Alpha',
+      'Player_Beta',
+      'BAR_AI_Worker_0',
+    ]);
+    expect(scriptInput.ais).toHaveLength(2);
+    const barbAiSpec = scriptInput.ais.find((a) => a.shortName === 'BARb')!;
+    const raptorAiSpec = scriptInput.ais.find(
+      (a) => a.shortName === 'RaptorsAI',
+    )!;
+    expect(barbAiSpec.hostPlayerNum).toBe(2); // worker
+    expect(raptorAiSpec.hostPlayerNum).toBe(0); // first human, zero workers!
+
+    // Launch payload matches script.txt player name verbatim
+    const p2LaunchRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/launch?token=${p2.joinToken}`,
+    );
+    const p2Launch = (await p2LaunchRes.json()) as LaunchPayload;
+    expect(p2Launch.myPlayerName).toBe('Player_Beta');
+
+    // Script generates without throwing
+    const scriptText = generateCustomStartScript({
+      ...scriptInput,
+      hostPort: ctx.hostPort!,
+      autohostIp: '127.0.0.1',
+      autohostPort: 9999,
+    });
+    expect(scriptText).toContain('Name=Player_Beta;');
+    expect(scriptText).toContain('ShortName=RaptorsAI;');
+  });
+
+  it('supports send_chat and kick_member in resume rooms as well', async () => {
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp();
+    const sdfz = buildMinimalSdfz();
+    const form = new FormData();
+    form.set(
+      'replay',
+      new Blob([new Uint8Array(sdfz)], { type: 'application/gzip' }),
+      'test.sdfz',
+    );
+    form.set('passcode', 'respass');
+    form.set('hostName', 'ResumeHost');
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'x-host-secret': HOST_SECRET },
+      body: form,
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+      state: RoomState;
+    };
+    expect(created.state.mode).toBe('resume');
+
+    const joinRes = await fetch(`${baseUrl}/api/rooms/${created.roomId}/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ passcode: 'respass', displayName: 'Joiner' }),
+    });
+    const joiner = (await joinRes.json()) as {
+      memberId: string;
+      joinToken: string;
+    };
+
+    const hostWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${created.hostToken}`,
+    );
+    const joinerWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${joiner.joinToken}`,
+    );
+    cleanups.push(() => {
+      hostWs.ws.close();
+      joinerWs.ws.close();
+    });
+    await hostWs.waitForMessage((m) => m.type === 'room_state');
+    await joinerWs.waitForMessage((m) => m.type === 'room_state');
+
+    const chatPromise = joinerWs.waitNextMessage((m) => m.type === 'chat_message');
+    hostWs.ws.send(JSON.stringify({ type: 'send_chat', text: 'hello resume' }));
+    const chat = await chatPromise;
+    expect(chat.type === 'chat_message' && chat.message.text).toBe(
+      'hello resume',
+    );
+
+    const closedPromise = joinerWs.waitClose();
+    hostWs.ws.send(
+      JSON.stringify({ type: 'kick_member', memberId: joiner.memberId }),
+    );
+    const closed = await closedPromise;
+    expect(closed.code).toBe(4003);
+  });
+
+  it('serves catalog and preset REST endpoints with proper auth checks', async () => {
+    const { baseUrl } = await startCustomTestApp();
+
+    // Unauthenticated requests -> 401
+    expect((await fetch(`${baseUrl}/api/catalog/maps`)).status).toBe(401);
+    expect(
+      (await fetch(`${baseUrl}/api/catalog/minimap?map=Supreme%20Isthmus%20v2.1`))
+        .status,
+    ).toBe(401);
+    expect((await fetch(`${baseUrl}/api/catalog/modoptions`)).status).toBe(401);
+    expect((await fetch(`${baseUrl}/api/presets`)).status).toBe(401);
+
+    // Create room so we also have a member token
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        passcode: 'catpass',
+      }),
+    });
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    const joinRes = await fetch(`${baseUrl}/api/rooms/${created.roomId}/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ passcode: 'catpass', displayName: 'Viewer' }),
+    });
+    const member = (await joinRes.json()) as { joinToken: string };
+
+    // Member token can read catalog & presets
+    const mapsRes = await fetch(
+      `${baseUrl}/api/catalog/maps?token=${member.joinToken}`,
+    );
+    expect(mapsRes.status).toBe(200);
+    const mapsBody = (await mapsRes.json()) as { maps: BarMapCatalogEntry[] };
+    expect(mapsBody.maps.some((m) => m.springName === 'Supreme Isthmus v2.1')).toBe(
+      true,
+    );
+
+    const catMinimapRes = await fetch(
+      `${baseUrl}/api/catalog/minimap?map=${encodeURIComponent('Supreme Isthmus v2.1')}&token=${member.joinToken}`,
+    );
+    expect(catMinimapRes.status).toBe(200);
+    expect(catMinimapRes.headers.get('content-type')).toContain('image/jpeg');
+
+    const modOptsRes = await fetch(
+      `${baseUrl}/api/catalog/modoptions?token=${member.joinToken}`,
+    );
+    expect(modOptsRes.status).toBe(200);
+    const modOptsBody = (await modOptsRes.json()) as BarModOptionsCatalog;
+    expect(modOptsBody.options.length).toBeGreaterThan(0);
+
+    const presetsRes = await fetch(
+      `${baseUrl}/api/presets?token=${member.joinToken}`,
+    );
+    expect(presetsRes.status).toBe(200);
+    const presetsBody = (await presetsRes.json()) as { presets: LobbyPreset[] };
+    expect(presetsBody.presets.some((p) => p.builtIn)).toBe(true);
+
+    // Non-host member cannot mutate presets (401)
+    const memberPostPreset = await fetch(`${baseUrl}/api/presets`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${member.joinToken}`,
+      },
+      body: JSON.stringify({ name: 'Test', modOptions: { startmetal: '1500' } }),
+    });
+    expect(memberPostPreset.status).toBe(401);
+
+    // Host can save, delete, and import Chobby presets
+    const saveRes = await fetch(`${baseUrl}/api/presets`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        name: 'Custom Eco',
+        modOptions: { startmetal: '5000', startenergy: '5000' },
+      }),
+    });
+    expect(saveRes.status).toBe(201);
+    const savedBody = (await saveRes.json()) as { preset: LobbyPreset };
+    expect(savedBody.preset.name).toBe('Custom Eco');
+    expect(savedBody.preset.modOptions.startmetal).toBe('5000');
+
+    const delRes = await fetch(
+      `${baseUrl}/api/presets/${savedBody.preset.id}`,
+      {
+        method: 'DELETE',
+        headers: { 'x-host-secret': HOST_SECRET },
+      },
+    );
+    expect(delRes.status).toBe(200);
+
+    // Deleting missing or built-in preset returns 404
+    const delMissing = await fetch(`${baseUrl}/api/presets/builtin-standard`, {
+      method: 'DELETE',
+      headers: { 'x-host-secret': HOST_SECRET },
+    });
+    expect(delMissing.status).toBe(404);
+
+    // Import Chobby presets
+    const importRes = await fetch(`${baseUrl}/api/presets/import-chobby`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        rawJson: {
+          'Chobby 2v2': {
+            Map: 'Supreme Isthmus v2.1',
+            Modoptions: { startmetal: 3000 },
+            'Start Boxes': [
+              { left: 0, top: 0, right: 50, bottom: 200 },
+              { left: 150, top: 0, right: 200, bottom: 200 },
+            ],
+            Bots: {
+              bot1: { aiLib: 'BARb', allyNumber: 1, side: 0, handicap: 10 },
+            },
+          },
+        },
+      }),
+    });
+    expect(importRes.status).toBe(200);
+    const importBody = (await importRes.json()) as {
+      imported: LobbyPreset[];
+      count: number;
+    };
+    expect(importBody.count).toBe(1);
+    expect(importBody.imported[0].startBoxes?.[0]).toEqual({
+      left: 0,
+      top: 0,
+      right: 0.25,
+      bottom: 1,
+    });
+    expect(importBody.imported[0].bots?.[0].aiShortName).toBe('BARb');
+  });
+});

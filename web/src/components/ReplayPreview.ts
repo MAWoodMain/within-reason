@@ -113,6 +113,11 @@ export class ReplayPreview {
   }
 
   render(state: RoomState, token: string, isHost: boolean): void {
+    if (!state.replay) {
+      clearChildren(this.root);
+      this.mountedReplayKey = null;
+      return;
+    }
     const replayKey = `${state.roomId}:${state.replay.gameId}:${state.replay.unixTime}:${state.replay.totalFrames}`;
     const replayChanged = this.mountedReplayKey !== replayKey;
     this.roomState = state;
@@ -715,7 +720,7 @@ export class ReplayPreview {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        this.loadingRoomId ? 'Extracting replay timeline…' : 'Preview unavailable',
+        this.loadingReplayKey ? 'Extracting replay timeline…' : 'Preview unavailable',
         width / 2,
         height / 2,
       );
@@ -874,7 +879,7 @@ export class ReplayPreview {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        this.loadingRoomId ? 'Loading tactical map…' : 'Minimap unavailable',
+        this.loadingReplayKey ? 'Loading tactical map…' : 'Minimap unavailable',
         width / 2,
         height / 2,
       );
