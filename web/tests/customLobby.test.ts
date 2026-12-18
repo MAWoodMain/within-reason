@@ -1,17 +1,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { BarMapCatalogEntry, ModOptionSchema } from '@bar-resume/shared';
+import type {
+  BarMapCatalogEntry,
+  BarMutatorCatalogEntry,
+  ModOptionSchema,
+  RoomState,
+} from '@bar-resume/shared';
 
 import {
   createCustomRoom,
   deletePreset,
   fetchMapCatalog,
   fetchModOptionsCatalog,
+  fetchMutatorCatalog,
   fetchPresets,
   getCatalogMinimapUrl,
   importChobbyPresets,
   savePreset,
 } from '../src/api.js';
+import { ModOptionsPanel } from '../src/components/ModOptionsPanel.js';
 import {
   buildSyntheticStartBoxes,
   clampStartBoxRect,
@@ -30,9 +37,13 @@ import {
 } from '../src/customLobbyLogic.js';
 
 const originalFetch = globalThis.fetch;
+const originalDocument = globalThis.document;
+const originalWindow = globalThis.window;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  globalThis.document = originalDocument;
+  globalThis.window = originalWindow;
   vi.restoreAllMocks();
 });
 
@@ -400,5 +411,234 @@ describe('custom lobby API client endpoints', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ rawJson: { Preset1: { startmetal: 500 } } }),
     });
+
+    const mutatorsPayload = {
+      mutators: [
+        {
+          id: 'bar-resume-test-pack',
+          name: 'BAR Resume Test Pack',
+          version: '1.0.0',
+          description: 'Custom test units & buildings',
+          units: [
+            {
+              id: 'test_bot',
+              name: 'Test Bot',
+              kind: 'unit',
+              description: 'Fast experimental bot',
+            },
+          ],
+        },
+      ],
+    };
+    const mutatorsSpy = mockJsonFetch(200, mutatorsPayload);
+    expect(await fetchMutatorCatalog()).toEqual(mutatorsPayload);
+    expect(mutatorsSpy).toHaveBeenCalledWith('/api/catalog/mutators', {
+      credentials: 'same-origin',
+    });
+  });
+});
+
+interface FakeNode {
+  tagName: string;
+  className: string;
+  textContent: string;
+  value: string;
+  selected: boolean;
+  open: boolean;
+  attrs: Record<string, string>;
+  children: FakeNode[];
+  listeners: Record<string, Array<(event?: unknown) => void>>;
+  setAttribute(k: string, v: string): void;
+  getAttribute(k: string): string | null;
+  append(...nodes: Array<FakeNode | string>): void;
+  appendChild(node: FakeNode): FakeNode;
+  replaceChildren(...nodes: FakeNode[]): void;
+  addEventListener(type: string, cb: (event?: unknown) => void): void;
+  click(): void;
+}
+
+function createFakeDom(): { root: HTMLElement } {
+  function makeNode(tagName: string): FakeNode {
+    const node: FakeNode = {
+      tagName: tagName.toUpperCase(),
+      className: '',
+      textContent: '',
+      value: '',
+      selected: false,
+      open: false,
+      attrs: {},
+      children: [],
+      listeners: {},
+      setAttribute(k: string, v: string) {
+        this.attrs[k] = v;
+        if (k === 'open') this.open = true;
+      },
+      getAttribute(k: string) {
+        return k in this.attrs ? this.attrs[k] : null;
+      },
+      append(...nodes: Array<FakeNode | string>) {
+        for (const n of nodes) {
+          if (typeof n === 'string') {
+            this.children.push(makeTextNode(n));
+          } else {
+            this.children.push(n);
+          }
+        }
+      },
+      appendChild(child: FakeNode) {
+        this.children.push(child);
+        return child;
+      },
+      replaceChildren(...nodes: FakeNode[]) {
+        this.children = [...nodes];
+      },
+      addEventListener(type: string, cb: (event?: unknown) => void) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(cb);
+      },
+      click() {
+        if ('disabled' in this.attrs) return;
+        for (const cb of this.listeners.click ?? []) {
+          cb({ preventDefault() {} });
+        }
+      },
+    };
+    return node;
+  }
+
+  function makeTextNode(text: string): FakeNode {
+    return {
+      ...makeNode('#TEXT'),
+      textContent: text,
+    };
+  }
+
+  globalThis.document = {
+    createElement: (tag: string) => makeNode(tag) as unknown as HTMLElement,
+    createTextNode: (text: string) => makeTextNode(text) as unknown as Text,
+  } as unknown as Document;
+
+  globalThis.window = {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  } as unknown as Window & typeof globalThis;
+
+  return { root: makeNode('div') as unknown as HTMLElement };
+}
+
+function findNodes(
+  node: unknown,
+  predicate: (n: FakeNode) => boolean,
+): FakeNode[] {
+  const fake = node as FakeNode;
+  const out: FakeNode[] = [];
+  if (predicate(fake)) out.push(fake);
+  for (const child of fake.children ?? []) {
+    out.push(...findNodes(child, predicate));
+  }
+  return out;
+}
+
+describe('ModOptionsPanel Custom Unit Packs (Mutators)', () => {
+  const sampleCatalog: BarMutatorCatalogEntry[] = [
+    {
+      id: 'bar-resume-test-pack',
+      name: 'BAR Resume Test Pack',
+      version: '1.0.0',
+      description: 'Adds experimental test units and structures.',
+      units: [
+        {
+          id: 'test_bot_1',
+          name: 'Goliath Scout',
+          kind: 'unit',
+          description: 'High-speed recon bot',
+        },
+        {
+          id: 'test_bldg_1',
+          name: 'Fusion Relay',
+          kind: 'building',
+          description: 'Compact energy booster',
+        },
+      ],
+    },
+  ];
+
+  function makeCustomRoomState(mutatorIds: string[] = []): RoomState {
+    return {
+      roomId: 'custom-1',
+      mode: 'custom',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      replay: null,
+      targetFrame: 0,
+      maxAIsPerWorker: 24,
+      slots: [],
+      members: [],
+      matchStatus: 'IDLE',
+      customLobby: {
+        title: 'Test Room',
+        engineVersion: '2026',
+        gameType: 'Beyond All Reason',
+        mapName: 'Supreme Isthmus v2.1',
+        startPosType: 2,
+        allyTeams: [],
+        startBoxPresetIndex: null,
+        modOptions: {},
+        mapOptions: {},
+        mutators: mutatorIds.map((id) => ({
+          id,
+          name: 'BAR Resume Test Pack',
+          fileName: `${id}.sdz`,
+          sha256: 'abc',
+          downloadUrl: `/api/mutators/${id}.sdz`,
+          gameType: 'Beyond All Reason',
+        })),
+      },
+    };
+  }
+
+  it('toggles a mutator pack and emits mutatorIds via onUpdateCustomConfig', () => {
+    const { root } = createFakeDom();
+    const updates: Array<{ mutatorIds?: string[] }> = [];
+    const panel = new ModOptionsPanel(root, {
+      onSetModOptions: () => {},
+      onUpdateCustomConfig: (patch) => {
+        updates.push(patch);
+      },
+    });
+
+    panel.setMutatorCatalog(sampleCatalog);
+    panel.render(makeCustomRoomState([]), true);
+
+    const toggleButtons = findNodes(root, (n) =>
+      n.className.includes('mutator-toggle-btn'),
+    );
+    expect(toggleButtons).toHaveLength(1);
+    expect(toggleButtons[0].textContent).toBe('Enable');
+    expect(toggleButtons[0].getAttribute('disabled')).toBeNull();
+
+    // Enabling pack emits mutatorIds: ['bar-resume-test-pack']
+    toggleButtons[0].click();
+    expect(updates).toEqual([{ mutatorIds: ['bar-resume-test-pack'] }]);
+
+    // Re-render with pack active, then click again to disable
+    panel.render(makeCustomRoomState(['bar-resume-test-pack']), true);
+    const activeButtons = findNodes(root, (n) =>
+      n.className.includes('mutator-toggle-btn'),
+    );
+    expect(activeButtons[0].textContent).toBe('Enabled');
+    activeButtons[0].click();
+    expect(updates).toEqual([
+      { mutatorIds: ['bar-resume-test-pack'] },
+      { mutatorIds: [] },
+    ]);
+
+    // Non-host renders the toggle button disabled
+    panel.render(makeCustomRoomState([]), false);
+    const nonHostButtons = findNodes(root, (n) =>
+      n.className.includes('mutator-toggle-btn'),
+    );
+    expect(nonHostButtons[0].getAttribute('disabled')).toBe('');
+    nonHostButtons[0].click();
+    expect(updates).toHaveLength(2);
   });
 });

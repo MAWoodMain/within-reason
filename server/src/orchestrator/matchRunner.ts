@@ -74,6 +74,12 @@ export interface CustomMatchWorkerSpec {
   password: string;
 }
 
+export interface CustomMutatorMountSpec {
+  fileName: string;
+  archivePath: string;
+  gameType: string;
+}
+
 export interface MatchStartOptions {
   roomId?: string;
   mode?: RoomMode;
@@ -91,6 +97,7 @@ export interface MatchStartOptions {
   >;
   customWorkers?: CustomMatchWorkerSpec[];
   customHumanPlayerNums?: number[];
+  customMutatorArchives?: CustomMutatorMountSpec[];
   /**
    * Optional delay behavior: if true (default when customHumanPlayerNums.length > 0),
    * spawn AI workers once first human joins to avoid Recoil's 30s CheckForGameStart
@@ -108,6 +115,7 @@ export interface CustomMatchControllerContextExtension {
   >;
   customWorkers?: CustomMatchWorkerSpec[];
   customHumanPlayerNums?: number[];
+  customMutatorArchives?: CustomMutatorMountSpec[];
   deferCustomWorkersUntilHumanJoins?: boolean;
 }
 
@@ -657,6 +665,71 @@ function linkIsolationAssets(
   }
 }
 
+export function mountCustomMutators(
+  writeDir: string,
+  barDataDir: string,
+  assetCacheDir: string,
+  mutators: CustomMutatorMountSpec[],
+): void {
+  if (mutators.length === 0) {
+    return;
+  }
+
+  const gamesDir = path.join(writeDir, 'games');
+  let gamesStat: fs.Stats | null = null;
+  try {
+    gamesStat = fs.lstatSync(gamesDir);
+  } catch {
+    gamesStat = null;
+  }
+
+  // Never write into barDataDir/games: replace any symlinked games/ dir with
+  // a real per-match directory populated with read-only symlinks first.
+  if (gamesStat?.isSymbolicLink()) {
+    fs.unlinkSync(gamesDir);
+  }
+  fs.mkdirSync(gamesDir, { recursive: true });
+
+  const gameSourceDirs: string[] = [];
+  const barGamesDir = path.join(barDataDir, 'games');
+  const cacheGamesDir = path.join(assetCacheDir, 'games');
+  if (fs.existsSync(barGamesDir)) {
+    gameSourceDirs.push(barGamesDir);
+  }
+  if (
+    path.resolve(cacheGamesDir) !== path.resolve(barGamesDir) &&
+    fs.existsSync(cacheGamesDir)
+  ) {
+    gameSourceDirs.push(cacheGamesDir);
+  }
+  if (gameSourceDirs.length > 0) {
+    mergeRecursiveAssetDir(gamesDir, gameSourceDirs);
+  }
+
+  for (const mutator of mutators) {
+    if (
+      !mutator.fileName ||
+      mutator.fileName.includes('/') ||
+      mutator.fileName.includes('\\') ||
+      mutator.fileName.includes('..') ||
+      mutator.fileName.includes('\0') ||
+      !mutator.fileName.endsWith('.sdz')
+    ) {
+      throw new Error(`Invalid custom mutator fileName: ${mutator.fileName}`);
+    }
+    if (!fs.existsSync(mutator.archivePath)) {
+      throw new Error(
+        `Custom mutator archive not found: ${mutator.archivePath}`,
+      );
+    }
+    const dstPath = path.join(gamesDir, mutator.fileName);
+    if (pathExistsNoFollow(dstPath)) {
+      fs.unlinkSync(dstPath);
+    }
+    fs.copyFileSync(mutator.archivePath, dstPath);
+  }
+}
+
 function listArchiveCacheFiles(cacheDir: string): string[] {
   if (!fs.existsSync(cacheDir)) {
     return [];
@@ -1103,13 +1176,28 @@ export class MatchRunner extends EventEmitter {
 
     const dedicatedDir = path.join(this.workDir!, 'server');
     linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
+    const customMutators = config.customMutatorArchives ?? [];
+    if (customMutators.length > 0) {
+      mountCustomMutators(
+        dedicatedDir,
+        barDataDir,
+        assetCacheDir,
+        customMutators,
+      );
+    }
     this.writeServerSpringSettings(dedicatedDir, {
       ip: '127.0.0.1',
       port: autohostPort,
     });
 
+    const scriptGameType =
+      customMutators.length > 0
+        ? customMutators[customMutators.length - 1].gameType
+        : scriptInput.gameType;
+
     const scriptContent = generateCustomStartScript({
       ...scriptInput,
+      gameType: scriptGameType,
       hostPort,
       autohostIp: '127.0.0.1',
       autohostPort,
@@ -1124,6 +1212,7 @@ export class MatchRunner extends EventEmitter {
       engineDir,
       hostPort,
       customWorkers,
+      customMutators,
     );
 
     const startupTimeoutMs =
@@ -1672,6 +1761,7 @@ export class MatchRunner extends EventEmitter {
     engineDir: string,
     hostPort: number,
     workers: CustomMatchWorkerSpec[],
+    customMutators: CustomMutatorMountSpec[] = [],
   ): Array<{ workerIndex: number; writeDir: string; scriptPath: string }> {
     if (workers.length === 0) {
       return [];
@@ -1695,6 +1785,9 @@ export class MatchRunner extends EventEmitter {
         engineDir,
         seedCtx,
       );
+      if (customMutators.length > 0) {
+        mountCustomMutators(writeDir, barDataDir, assetCacheDir, customMutators);
+      }
       return {
         workerIndex: worker.workerIndex,
         writeDir,
@@ -2561,6 +2654,7 @@ export function createMatchRunnerController(
             customScriptInput: ctx.customScriptInput,
             customWorkers: ctx.customWorkers,
             customHumanPlayerNums: ctx.customHumanPlayerNums,
+            customMutatorArchives: ctx.customMutatorArchives,
             deferCustomWorkersUntilHumanJoins:
               ctx.deferCustomWorkersUntilHumanJoins,
           });

@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,24 +26,44 @@ import (
 )
 
 const (
-	maxLaunchPayloadBytes = 64 * 1024
-	maxErrorBodyBytes     = 4 * 1024
-	defaultHTTPTimeout    = 15 * time.Second
-	maxLogFileBytes       = 1024 * 1024
+	maxLaunchPayloadBytes  = 64 * 1024
+	maxErrorBodyBytes      = 4 * 1024
+	defaultHTTPTimeout     = 15 * time.Second
+	mutatorDownloadTimeout = 120 * time.Second
+	maxMutatorRedirects    = 5
+	maxMutatorArchiveBytes = 100 * 1024 * 1024
+	maxMutatorFileNameLen  = 160
+	maxLogFileBytes        = 1024 * 1024
 )
 
-var tokenQueryParamRe = regexp.MustCompile(`(?i)([?&]token=)[^&#"'\s>)]*`)
+var (
+	tokenQueryParamRe        = regexp.MustCompile(`(?i)([?&]token=)[^&#"'\s>)]*`)
+	sha256HexRe              = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+	mutatorArchiveLimitBytes = int64(maxMutatorArchiveBytes)
+)
+
+// MutatorArchiveSpec describes an optional custom .sdz mutator archive
+// required by a custom lobby match.
+type MutatorArchiveSpec struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	FileName    string `json:"fileName"`
+	SHA256      string `json:"sha256"`
+	DownloadURL string `json:"downloadUrl"`
+	GameType    string `json:"gameType"`
+}
 
 // LaunchPayload matches the JSON contract returned by
 // GET /api/rooms/:id/launch?token=<joinToken> in Phase 2.
 type LaunchPayload struct {
-	EngineVersion string `json:"engineVersion"`
-	GameType      string `json:"gameType"`
-	MapName       string `json:"mapName"`
-	HostIP        string `json:"hostIp"`
-	HostPort      int    `json:"hostPort"`
-	MyPlayerName  string `json:"myPlayerName"`
-	MyPasswd      string `json:"myPasswd"`
+	EngineVersion string               `json:"engineVersion"`
+	GameType      string               `json:"gameType"`
+	MapName       string               `json:"mapName"`
+	HostIP        string               `json:"hostIp"`
+	HostPort      int                  `json:"hostPort"`
+	MyPlayerName  string               `json:"myPlayerName"`
+	MyPasswd      string               `json:"myPasswd"`
+	Mutators      []MutatorArchiveSpec `json:"mutators,omitempty"`
 }
 
 // JoinOptions configures RunJoin for CLI execution or headless integration tests.
@@ -322,6 +344,11 @@ func ValidatePayload(p LaunchPayload) error {
 	}
 	if err := validateHostIP(p.HostIP); err != nil {
 		return err
+	}
+	for i, m := range p.Mutators {
+		if err := validateMutatorSpec(m); err != nil {
+			return fmt.Errorf("mutators[%d]: %w", i, err)
+		}
 	}
 
 	return nil
@@ -663,6 +690,24 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 			return prErr
 		}
 		logger.logf("INFO", "pr-downloader: %s (cacheDir=%s)", prStatus, cacheDir)
+	}
+
+	if len(payload.Mutators) > 0 {
+		mutStatus, mutErr := ensureMutatorsWithStatus(
+			ctx,
+			serverBase,
+			token,
+			cacheDir,
+			isolatedDir,
+			payload.Mutators,
+			opts.HTTPClient,
+			logger,
+		)
+		if mutErr != nil {
+			logger.logf("ERROR", "launch failed: %v", mutErr)
+			return mutErr
+		}
+		logger.logf("INFO", "mutators: %s (isolatedGamesDir=%s)", mutStatus, filepath.Join(isolatedDir, "games"))
 	}
 
 	if err := seedIsolatedUserSettings(install, isolatedDir); err != nil {
@@ -1343,4 +1388,461 @@ func extractQuotedLuaValue(line string) string {
 
 func normalizeAssetName(s string) string {
 	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), " ", "_")
+}
+
+func validateMutatorSpec(m MutatorArchiveSpec) error {
+	required := []struct {
+		name  string
+		value string
+	}{
+		{"id", m.ID},
+		{"name", m.Name},
+		{"fileName", m.FileName},
+		{"sha256", m.SHA256},
+		{"downloadUrl", m.DownloadURL},
+		{"gameType", m.GameType},
+	}
+	for _, f := range required {
+		if strings.TrimSpace(f.value) == "" {
+			return fmt.Errorf("mutator field %s must not be empty", f.name)
+		}
+	}
+
+	if err := rejectTDFUnsafeChars("mutators[].gameType", m.GameType); err != nil {
+		return err
+	}
+	if err := rejectTDFUnsafeChars("mutators[].fileName", m.FileName); err != nil {
+		return err
+	}
+	if err := rejectTDFUnsafeChars("mutators[].id", m.ID); err != nil {
+		return err
+	}
+	if err := validateMutatorFileName(m.FileName); err != nil {
+		return err
+	}
+	if err := validateSHA256Hex(m.SHA256); err != nil {
+		return err
+	}
+	if err := validateMutatorDownloadURL(m.DownloadURL); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateMutatorFileName(f string) error {
+	if f == "" {
+		return errors.New("mutator fileName must not be empty")
+	}
+	if len(f) > maxMutatorFileNameLen {
+		return fmt.Errorf("mutator fileName %q exceeds maximum length %d", f, maxMutatorFileNameLen)
+	}
+	if hasControlOrSpace(f) {
+		return fmt.Errorf("mutator fileName %q must not contain whitespace or control characters", f)
+	}
+	if strings.HasPrefix(f, "-") {
+		return fmt.Errorf("invalid mutator fileName %q: leading dash is not allowed", f)
+	}
+	if strings.ContainsAny(f, "/\\:\x00") || strings.Contains(f, "..") || f == "." || filepath.Base(f) != f {
+		return fmt.Errorf("invalid mutator fileName %q: must be a single safe filename", f)
+	}
+	if !strings.HasSuffix(strings.ToLower(f), ".sdz") || len(f) <= len(".sdz") {
+		return fmt.Errorf("invalid mutator fileName %q: must end with .sdz", f)
+	}
+	return nil
+}
+
+func validateSHA256Hex(s string) error {
+	if !sha256HexRe.MatchString(s) {
+		return fmt.Errorf("invalid mutator sha256 %q: expected 64 hex characters", s)
+	}
+	return nil
+}
+
+func validateMutatorDownloadURL(raw string) error {
+	if raw == "" {
+		return errors.New("mutator downloadUrl must not be empty")
+	}
+	if hasControlOrSpace(raw) {
+		return fmt.Errorf("mutator downloadUrl %q must not contain whitespace or control characters", raw)
+	}
+	if strings.HasPrefix(raw, "/") {
+		if strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, `/\`) {
+			return fmt.Errorf("invalid mutator downloadUrl %q: protocol-relative paths are not allowed", raw)
+		}
+		u, err := url.Parse(raw)
+		if err != nil {
+			return fmt.Errorf("parse mutator downloadUrl %q: %w", raw, err)
+		}
+		if u.Scheme != "" || u.Host != "" || u.User != nil {
+			return fmt.Errorf("invalid mutator downloadUrl %q: relative path must not specify scheme, host, or userinfo", raw)
+		}
+		return nil
+	}
+
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("parse mutator downloadUrl %q: %w", raw, err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("invalid mutator downloadUrl %q: scheme must be http or https", raw)
+	}
+	if u.User != nil {
+		return fmt.Errorf("invalid mutator downloadUrl %q: embedded user credentials are not allowed", raw)
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return fmt.Errorf("invalid mutator downloadUrl %q: must include a host", raw)
+	}
+	return nil
+}
+
+func resolveMutatorDownloadURL(serverBase, downloadURL, joinToken string) (string, error) {
+	normalizedServer, err := validateServerBase(serverBase)
+	if err != nil {
+		return "", fmt.Errorf("invalid server base for mutator download: %w", err)
+	}
+	if err := validateMutatorDownloadURL(downloadURL); err != nil {
+		return "", err
+	}
+	if joinToken != "" {
+		if err := validateSafeIdentifier("token", joinToken, false); err != nil {
+			return "", err
+		}
+	}
+
+	baseURL, err := url.Parse(normalizedServer)
+	if err != nil {
+		return "", fmt.Errorf("parse server base URL: %w", err)
+	}
+	dlURL, err := url.Parse(downloadURL)
+	if err != nil {
+		return "", fmt.Errorf("parse mutator downloadUrl: %w", err)
+	}
+	if dlURL.User != nil {
+		return "", errors.New("mutator downloadUrl must not contain embedded user credentials")
+	}
+
+	resolved := baseURL.ResolveReference(dlURL)
+	resolved.Scheme = strings.ToLower(resolved.Scheme)
+	if resolved.User != nil {
+		return "", errors.New("resolved mutator download URL must not contain embedded user credentials")
+	}
+	if resolved.Scheme != baseURL.Scheme || !strings.EqualFold(resolved.Host, baseURL.Host) {
+		return "", fmt.Errorf(
+			"cross-origin mutator download URL rejected (resolved=%s://%s, expected=%s://%s)",
+			resolved.Scheme,
+			resolved.Host,
+			baseURL.Scheme,
+			baseURL.Host,
+		)
+	}
+	resolved.Fragment = ""
+
+	if joinToken != "" {
+		q := resolved.Query()
+		if q.Get("token") == "" {
+			q.Set("token", joinToken)
+			resolved.RawQuery = q.Encode()
+		}
+	}
+	return resolved.String(), nil
+}
+
+func newMutatorHTTPClient(baseClient *http.Client, origin *url.URL) *http.Client {
+	var transport http.RoundTripper
+	var existingCheck func(*http.Request, []*http.Request) error
+	if baseClient != nil {
+		transport = baseClient.Transport
+		existingCheck = baseClient.CheckRedirect
+	}
+	return &http.Client{
+		Transport: transport,
+		Timeout:   mutatorDownloadTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) > maxMutatorRedirects {
+				return fmt.Errorf("mutator download exceeded %d redirects", maxMutatorRedirects)
+			}
+			if req.URL == nil {
+				return errors.New("mutator redirect target URL is nil")
+			}
+			if req.URL.User != nil {
+				return errors.New("mutator redirect target must not contain user credentials")
+			}
+			if !strings.EqualFold(req.URL.Scheme, origin.Scheme) || !strings.EqualFold(req.URL.Host, origin.Host) {
+				return fmt.Errorf(
+					"cross-origin mutator redirect rejected (%s://%s != %s://%s)",
+					strings.ToLower(req.URL.Scheme),
+					req.URL.Host,
+					origin.Scheme,
+					origin.Host,
+				)
+			}
+			if existingCheck != nil {
+				return existingCheck(req, via)
+			}
+			return nil
+		},
+	}
+}
+
+func sanitizeURLError(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr != nil {
+		copyErr := *urlErr
+		copyErr.URL = SanitizeJoinURI(urlErr.URL)
+		return &copyErr
+	}
+	return err
+}
+
+func ensureMutatorsWithStatus(
+	ctx context.Context,
+	serverBase string,
+	joinToken string,
+	cacheDir string,
+	isolatedDir string,
+	mutators []MutatorArchiveSpec,
+	httpClient *http.Client,
+	logger *diagnosticLogger,
+) (string, error) {
+	if len(mutators) == 0 {
+		return "skipped (no mutators)", nil
+	}
+	if strings.TrimSpace(isolatedDir) == "" {
+		return "", errors.New("isolatedDir must not be empty")
+	}
+	if strings.TrimSpace(cacheDir) == "" {
+		return "", errors.New("cacheDir must not be empty")
+	}
+
+	normalizedServer, err := validateServerBase(serverBase)
+	if err != nil {
+		return "", fmt.Errorf("invalid server base: %w", err)
+	}
+	originURL, err := url.Parse(normalizedServer)
+	if err != nil {
+		return "", fmt.Errorf("parse server base URL: %w", err)
+	}
+
+	for i, m := range mutators {
+		if err := validateMutatorSpec(m); err != nil {
+			return "", fmt.Errorf("mutators[%d]: %w", i, err)
+		}
+	}
+
+	mutatorCacheDir := filepath.Join(cacheDir, "mutators")
+	if err := os.MkdirAll(mutatorCacheDir, 0o755); err != nil {
+		return "", fmt.Errorf("create mutator cache directory %q: %w", mutatorCacheDir, err)
+	}
+	gamesDir := filepath.Join(isolatedDir, "games")
+	if err := os.MkdirAll(gamesDir, 0o755); err != nil {
+		return "", fmt.Errorf("create isolated games directory %q: %w", gamesDir, err)
+	}
+
+	dlClient := newMutatorHTTPClient(httpClient, originURL)
+	cachedHits := 0
+	downloaded := 0
+
+	for _, m := range mutators {
+		wantHash := strings.ToLower(strings.TrimSpace(m.SHA256))
+		cachedPath := filepath.Join(mutatorCacheDir, wantHash+".sdz")
+
+		gotHash, hashErr := fileSHA256Hex(cachedPath)
+		if hashErr == nil && gotHash == wantHash {
+			cachedHits++
+			logger.logf("INFO", "mutator cache hit: id=%s file=%s sha256=%s", m.ID, m.FileName, wantHash)
+		} else {
+			if hashErr != nil && !errors.Is(hashErr, os.ErrNotExist) {
+				logger.logf("WARN", "removing corrupt cached mutator %s: %v", cachedPath, hashErr)
+				_ = os.Remove(cachedPath)
+			} else if hashErr == nil && gotHash != wantHash {
+				logger.logf("WARN", "removing mismatched cached mutator %s: got=%s want=%s", cachedPath, gotHash, wantHash)
+				_ = os.Remove(cachedPath)
+			}
+
+			dlURL, err := resolveMutatorDownloadURL(normalizedServer, m.DownloadURL, joinToken)
+			if err != nil {
+				return "", err
+			}
+			logger.logf("INFO", "downloading mutator: id=%s file=%s url=%s", m.ID, m.FileName, SanitizeJoinURI(dlURL))
+			if err := downloadAndVerifyMutator(ctx, dlClient, dlURL, m.FileName, wantHash, mutatorCacheDir, cachedPath); err != nil {
+				return "", err
+			}
+			downloaded++
+		}
+
+		if err := mountMutatorFile(cachedPath, gamesDir, m.FileName); err != nil {
+			return "", err
+		}
+	}
+
+	return fmt.Sprintf("mounted %d mutator(s) (%d cached, %d downloaded)", len(mutators), cachedHits, downloaded), nil
+}
+
+func downloadAndVerifyMutator(
+	ctx context.Context,
+	client *http.Client,
+	dlURL string,
+	fileName string,
+	wantHash string,
+	mutatorCacheDir string,
+	cachedPath string,
+) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
+	if err != nil {
+		return fmt.Errorf("build mutator request for %q: %w", fileName, err)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("download mutator %q: %w", fileName, sanitizeURLError(err))
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+		detail := extractServerErrorDetail(errBody)
+		if detail != "" {
+			return fmt.Errorf("download mutator %q failed with HTTP %d: %s", fileName, resp.StatusCode, detail)
+		}
+		return fmt.Errorf("download mutator %q failed with HTTP %d", fileName, resp.StatusCode)
+	}
+
+	if resp.ContentLength > mutatorArchiveLimitBytes {
+		return fmt.Errorf(
+			"mutator %q content-length %d bytes exceeds maximum allowed %d bytes",
+			fileName,
+			resp.ContentLength,
+			mutatorArchiveLimitBytes,
+		)
+	}
+
+	tmpFile, err := os.CreateTemp(mutatorCacheDir, wantHash+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp file for mutator %q: %w", fileName, err)
+	}
+	tmpPath := tmpFile.Name()
+	cleanupTemp := true
+	defer func() {
+		if cleanupTemp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	hasher := sha256.New()
+	limited := io.LimitReader(resp.Body, mutatorArchiveLimitBytes+1)
+	written, copyErr := io.Copy(io.MultiWriter(tmpFile, hasher), limited)
+	closeErr := tmpFile.Close()
+	if copyErr != nil {
+		return fmt.Errorf("stream mutator %q: %w", fileName, copyErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close temp mutator %q: %w", fileName, closeErr)
+	}
+	if written > mutatorArchiveLimitBytes {
+		return fmt.Errorf("mutator %q exceeds maximum allowed size of %d bytes", fileName, mutatorArchiveLimitBytes)
+	}
+
+	gotHash := hex.EncodeToString(hasher.Sum(nil))
+	if gotHash != wantHash {
+		return fmt.Errorf("mutator %q SHA-256 mismatch: got %s, want %s", fileName, gotHash, wantHash)
+	}
+
+	if err := os.Chmod(tmpPath, 0o644); err != nil {
+		return fmt.Errorf("chmod cached mutator %q: %w", fileName, err)
+	}
+	if err := renameReplace(tmpPath, cachedPath); err != nil {
+		return fmt.Errorf("store cached mutator %q: %w", fileName, err)
+	}
+	cleanupTemp = false
+	return nil
+}
+
+func mountMutatorFile(cachedPath, gamesDir, fileName string) error {
+	absGames, err := filepath.Abs(gamesDir)
+	if err != nil {
+		return fmt.Errorf("resolve isolated games directory %q: %w", gamesDir, err)
+	}
+	targetPath := filepath.Join(absGames, fileName)
+	absTarget, err := filepath.Abs(targetPath)
+	if err != nil {
+		return fmt.Errorf("resolve mutator target %q: %w", targetPath, err)
+	}
+	rel, err := filepath.Rel(absGames, absTarget)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || strings.ContainsAny(rel, `/\`) {
+		return fmt.Errorf("mutator target path %q escapes games directory %q", fileName, gamesDir)
+	}
+
+	src, err := os.Open(cachedPath)
+	if err != nil {
+		return fmt.Errorf("open cached mutator %q: %w", cachedPath, err)
+	}
+	defer src.Close()
+
+	tmpFile, err := os.CreateTemp(absGames, "."+fileName+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp mounted mutator %q: %w", fileName, err)
+	}
+	tmpPath := tmpFile.Name()
+	cleanupTemp := true
+	defer func() {
+		if cleanupTemp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	_, copyErr := io.Copy(tmpFile, src)
+	closeErr := tmpFile.Close()
+	if copyErr != nil {
+		return fmt.Errorf("copy mutator %q to isolated games dir: %w", fileName, copyErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close mounted mutator %q: %w", fileName, closeErr)
+	}
+	if err := os.Chmod(tmpPath, 0o644); err != nil {
+		return fmt.Errorf("chmod mounted mutator %q: %w", fileName, err)
+	}
+	if err := renameReplace(tmpPath, absTarget); err != nil {
+		return fmt.Errorf("mount mutator %q: %w", fileName, err)
+	}
+	cleanupTemp = false
+	return nil
+}
+
+func renameReplace(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	} else if removeErr := os.Remove(dst); removeErr == nil || errors.Is(removeErr, os.ErrNotExist) {
+		if err2 := os.Rename(src, dst); err2 == nil {
+			return nil
+		} else {
+			return err2
+		}
+	} else {
+		return err
+	}
+}
+
+func fileSHA256Hex(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%q is not a regular file", path)
+	}
+	if info.Size() > mutatorArchiveLimitBytes {
+		return "", fmt.Errorf("%q exceeds maximum mutator size %d bytes", path, mutatorArchiveLimitBytes)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	h := sha256.New()
+	if _, err := io.Copy(h, io.LimitReader(f, mutatorArchiveLimitBytes+1)); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

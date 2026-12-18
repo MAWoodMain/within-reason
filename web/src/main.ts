@@ -1,6 +1,7 @@
 import type {
   BarMapCatalogEntry,
   BarModOptionsCatalog,
+  BarMutatorCatalogEntry,
   LobbyPreset,
   RoomMode,
   RoomState,
@@ -12,6 +13,7 @@ import {
   fetchAuthStatus,
   fetchMapCatalog,
   fetchModOptionsCatalog,
+  fetchMutatorCatalog,
   fetchPresets,
   fetchRoomState,
   joinRoom,
@@ -147,6 +149,9 @@ class LobbyApp {
   private modOptionsLoading = false;
   private presetsCache: LobbyPreset[] | null = null;
   private presetsLoading = false;
+  private mutatorCatalog: BarMutatorCatalogEntry[] = [];
+  private mutatorCatalogLoaded = false;
+  private mutatorCatalogLoading = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -493,6 +498,23 @@ class LobbyApp {
           this.modOptionsPanel?.setPresets([]);
         });
     }
+
+    // 4. Mutators (Custom Unit Packs)
+    if (this.mutatorCatalogLoaded) {
+      this.modOptionsPanel?.setMutatorCatalog(this.mutatorCatalog);
+    } else if (!this.mutatorCatalogLoading) {
+      this.mutatorCatalogLoading = true;
+      fetchMutatorCatalog()
+        .then((res) => {
+          this.mutatorCatalogLoading = false;
+          this.mutatorCatalogLoaded = true;
+          this.mutatorCatalog = Array.isArray(res.mutators) ? res.mutators : [];
+          this.modOptionsPanel?.setMutatorCatalog(this.mutatorCatalog);
+        })
+        .catch(() => {
+          this.mutatorCatalogLoading = false;
+        });
+    }
   }
 
   private buildLobbyWorkspace(mode: RoomMode): void {
@@ -547,6 +569,9 @@ class LobbyApp {
             ...(patch.mapName ? { mapName: patch.mapName } : {}),
             ...(patch.startPosType !== undefined
               ? { startPosType: patch.startPosType }
+              : {}),
+            ...(patch.mutatorIds !== undefined
+              ? { mutatorIds: patch.mutatorIds }
               : {}),
             ...(patch.startBoxes && allyTeams
               ? {

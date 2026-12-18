@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 
 ## Current State
 
-- **Active Phase:** Custom BAR Lobbies v1 implemented on `support_custom_lobbies` (ready for live graphical playtesting & iteration).
-- **Last Completed Milestone:** Dual-mode (`custom` | `resume`) rooms, official BAR map catalog + interactive/polygon start boxes, dynamic `ModOptions.lua` & `LuaAI.lua` SDP parser, server presets + Chobby `optionsPresets.json` import, raw-Lua TweakDefs editor, custom roster (factions/colors/handicaps/`BARb`+LuaAIs/Balance/Kick), live lobby chat, Recoil UDP `AutohostInterface` custom `MatchRunner`, and live headless Custom Lobby E2E verification (`2026-12-18 22:07 UTC`).
+- **Active Phase:** Custom Unit & Building `.sdz` Mutator Pack Pipeline (`bar-resume-test-pack`) implemented on `feat/custom-unit-mutators` (ready for live graphical playtesting!).
+- **Last Completed Milestone:** End-to-end custom `.sdz` mutator packaging (`MutatorService` + deterministic ZIP), Go launcher same-origin SHA-256 downloader/cache, Web UI Mutator Pack picker, and 4 fully custom BAR units & buildings (`Arc Spire`, `Railgun Bastion`, `Prism Vanguard`, `Sky Striker`) with procedural `.s3o` 3D models, RGBA `.png` textures, `.dds` build icons, LUS scripts, and `GG.DynamicBuildOptions` — verified live by building all 4 to 100% in headless Recoil (`2026-12-18 22:38 UTC`).
 - **Git Repo:** `~/code/bar-resume` → `https://github.com/MAWoodMain/bar-resume` (GHCR package `ghcr.io/mawoodmain/bar-resume:latest`).
 - **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 

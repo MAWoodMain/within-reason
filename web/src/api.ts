@@ -1,6 +1,7 @@
 import type {
   BarMapCatalogEntry,
   BarModOptionsCatalog,
+  BarMutatorCatalogEntry,
   ClientWsMessage,
   CustomAllyTeamConfig,
   LaunchPayload,
@@ -396,6 +397,15 @@ export async function fetchModOptionsCatalog(
     credentials: 'same-origin',
   });
   return parseJsonResponse<BarModOptionsCatalog>(res);
+}
+
+export async function fetchMutatorCatalog(): Promise<{
+  mutators: BarMutatorCatalogEntry[];
+}> {
+  const res = await fetch('/api/catalog/mutators', {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<{ mutators: BarMutatorCatalogEntry[] }>(res);
 }
 
 export async function fetchPresets(): Promise<LobbyPreset[]> {

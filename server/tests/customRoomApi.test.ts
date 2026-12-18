@@ -1078,4 +1078,121 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     });
     expect(importBody.imported[0].bots?.[0].aiShortName).toBe('BARb');
   });
+
+  it('lists mutators catalog, enables mutator via WS, serves authenticated .sdz with matching SHA-256, and forwards customMutatorArchives on start_match', async () => {
+    const startedContexts: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      matchController: {
+        async startMatch(ctx) {
+          startedContexts.push(ctx);
+        },
+        async stopMatch() {},
+      },
+    });
+
+    // Unauthenticated catalog check fails 401
+    const unauthMut = await fetch(`${baseUrl}/api/catalog/mutators`);
+    expect(unauthMut.status).toBe(401);
+
+    // Authenticated catalog lists built-in bar-resume-test-pack
+    const catRes = await fetch(`${baseUrl}/api/catalog/mutators`, {
+      headers: { 'x-host-secret': HOST_SECRET },
+    });
+    expect(catRes.status).toBe(200);
+    const catBody = (await catRes.json()) as {
+      mutators: Array<{ id: string; units: Array<{ id: string }> }>;
+    };
+    const pack = catBody.mutators.find((m) => m.id === 'bar-resume-test-pack');
+    expect(pack).toBeTruthy();
+    expect(pack!.units.length).toBeGreaterThanOrEqual(4);
+
+    // Create custom room
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        passcode: 'mut-pass',
+        hostName: 'HostOne',
+        mapName: 'AcidicQuarry 5.17',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    const helper = await connectWs(
+      `${wsBaseUrl}/ws?room=${encodeURIComponent(created.roomId)}&token=${encodeURIComponent(created.hostToken)}`,
+    );
+    await helper.waitForMessage((m) => m.type === 'room_state');
+
+    // Enable bar-resume-test-pack via update_custom_config.mutatorIds
+    const updatedPromise = helper.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        (m.state.customLobby?.mutators?.length ?? 0) === 1,
+    );
+    helper.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        mutatorIds: ['bar-resume-test-pack'],
+      }),
+    );
+    const updatedMsg = await updatedPromise;
+    if (updatedMsg.type !== 'room_state') throw new Error('expected room_state');
+    const mutSpec = updatedMsg.state.customLobby!.mutators![0];
+    expect(mutSpec.id).toBe('bar-resume-test-pack');
+    expect(mutSpec.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(mutSpec.downloadUrl).toBe(
+      `/api/rooms/${created.roomId}/mutators/bar-resume-test-pack.sdz`,
+    );
+
+    // Unauthenticated download returns 401
+    const unauthDl = await fetch(`${baseUrl}${mutSpec.downloadUrl}`);
+    expect(unauthDl.status).toBe(401);
+
+    // Authenticated download returns exact bytes matching sha256
+    const dlRes = await fetch(
+      `${baseUrl}${mutSpec.downloadUrl}?token=${encodeURIComponent(created.hostToken)}`,
+    );
+    expect(dlRes.status).toBe(200);
+    const sdzBuf = Buffer.from(await dlRes.arrayBuffer());
+    expect(sdzBuf.subarray(0, 2).toString('ascii')).toBe('PK');
+    const crypto = await import('node:crypto');
+    const gotSha = crypto.createHash('sha256').update(sdzBuf).digest('hex');
+    expect(gotSha).toBe(mutSpec.sha256);
+
+    // LaunchPayload includes mutators[]
+    const launchRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/launch?token=${encodeURIComponent(created.hostToken)}`,
+    );
+    expect(launchRes.status).toBe(200);
+    const launchBody = (await launchRes.json()) as {
+      mutators?: Array<{ id: string; sha256: string }>;
+    };
+    expect(launchBody.mutators?.[0]?.id).toBe('bar-resume-test-pack');
+    expect(launchBody.mutators?.[0]?.sha256).toBe(mutSpec.sha256);
+
+    // start_match forwards customMutatorArchives to matchController
+    const statusPromise = helper.waitNextMessage(
+      (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+    );
+    helper.ws.send(JSON.stringify({ type: 'start_match' }));
+    await statusPromise;
+    expect(startedContexts.length).toBe(1);
+    expect(startedContexts[0].customMutatorArchives).toHaveLength(1);
+    expect(startedContexts[0].customMutatorArchives![0].fileName).toBe(
+      mutSpec.fileName,
+    );
+    expect(startedContexts[0].customMutatorArchives![0].gameType).toBe(
+      mutSpec.gameType,
+    );
+
+    helper.ws.close();
+  });
 });

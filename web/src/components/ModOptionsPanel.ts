@@ -1,5 +1,6 @@
 import type {
   BarModOptionsCatalog,
+  BarMutatorCatalogEntry,
   CustomLobbyConfig,
   LobbyPreset,
   LobbyPresetBot,
@@ -41,6 +42,7 @@ export interface ModOptionsPanelProps {
     mapName?: string;
     startPosType?: StartPosType;
     startBoxes?: StartBoxRect[];
+    mutatorIds?: string[];
   }) => void;
   onApplyPresetBots?: (bots: LobbyPresetBot[]) => void;
   onPresetsChanged?: (presets: LobbyPreset[]) => void;
@@ -58,6 +60,7 @@ export class ModOptionsPanel {
   private catalogError = '';
 
   private presets: LobbyPreset[] = [];
+  private mutatorCatalog: BarMutatorCatalogEntry[] = [];
   private selectedPresetId = '';
   private presetsBusy = false;
   private presetStatus = '';
@@ -113,6 +116,13 @@ export class ModOptionsPanel {
     } else if (!this.selectedPresetId && presets.length > 0) {
       this.selectedPresetId = presets[0].id;
     }
+    if (this.latestState) {
+      this.render(this.latestState, this.latestIsHost);
+    }
+  }
+
+  setMutatorCatalog(mutators: BarMutatorCatalogEntry[]): void {
+    this.mutatorCatalog = mutators;
     if (this.latestState) {
       this.render(this.latestState, this.latestIsHost);
     }
@@ -203,6 +213,12 @@ export class ModOptionsPanel {
     );
 
     const body = el('div', { className: 'modoptions-body' });
+
+    // 0. Custom Unit Packs (Mutators)
+    const activeMutators = custom.mutators ?? [];
+    if (this.mutatorCatalog.length > 0 || activeMutators.length > 0) {
+      body.append(this.buildMutatorPacksSection(custom, isHost, locked));
+    }
 
     // 1. Presets Toolbar
     body.append(this.buildPresetsToolbar(custom, state, isHost, locked));
@@ -538,6 +554,156 @@ export class ModOptionsPanel {
     }
 
     return wrap;
+  }
+
+  private buildMutatorPacksSection(
+    custom: CustomLobbyConfig,
+    isHost: boolean,
+    locked: boolean,
+  ): HTMLElement {
+    const activeMutators = custom.mutators ?? [];
+    const activeIds = new Set(activeMutators.map((m) => m.id));
+
+    const packs: BarMutatorCatalogEntry[] = [...this.mutatorCatalog];
+    const knownIds = new Set(packs.map((p) => p.id));
+    for (const active of activeMutators) {
+      if (!knownIds.has(active.id)) {
+        packs.push({
+          id: active.id,
+          name: active.name,
+          version: '',
+          description: '',
+          units: [],
+        });
+      }
+    }
+
+    const section = el('div', {
+      className: 'mutator-packs-section',
+      attrs: { 'aria-labelledby': 'mutator-packs-heading' },
+    });
+
+    const enabledCount = packs.filter((p) => activeIds.has(p.id)).length;
+    section.append(
+      el(
+        'div',
+        { className: 'mutator-packs-header' },
+        el('h3', {
+          className: 'mutator-packs-title',
+          text: 'Custom Unit Packs (Mutators)',
+          attrs: { id: 'mutator-packs-heading' },
+        }),
+        enabledCount > 0
+          ? el('span', {
+              className: 'modopt-badge',
+              text: `${enabledCount} Active`,
+            })
+          : null,
+      ),
+    );
+
+    const grid = el('div', { className: 'mutator-packs-grid' });
+
+    for (const pack of packs) {
+      const isActive = activeIds.has(pack.id);
+      const card = el('div', {
+        className: `mutator-pack-card ${isActive ? 'is-active' : ''}`,
+      });
+
+      const unitCount = pack.units.filter((u) => u.kind === 'unit').length;
+      const buildingCount = pack.units.filter((u) => u.kind === 'building').length;
+      const countParts: string[] = [];
+      if (unitCount > 0) {
+        countParts.push(`${unitCount} Unit${unitCount === 1 ? '' : 's'}`);
+      }
+      if (buildingCount > 0) {
+        countParts.push(
+          `${buildingCount} Building${buildingCount === 1 ? '' : 's'}`,
+        );
+      }
+
+      const versionText = pack.version
+        ? pack.version.startsWith('v')
+          ? pack.version
+          : `v${pack.version}`
+        : '';
+
+      const titleRow = el(
+        'div',
+        { className: 'mutator-pack-title-row' },
+        el('strong', { className: 'mutator-pack-name', text: pack.name }),
+        versionText
+          ? el('span', { className: 'mutator-pack-version', text: versionText })
+          : null,
+        countParts.length > 0
+          ? el('span', {
+              className: 'mutator-pack-count',
+              text: countParts.join(' · '),
+            })
+          : null,
+      );
+
+      const toggleBtn = el('button', {
+        className: `mutator-toggle-btn ${isActive ? 'is-active' : ''}`,
+        text: isActive ? 'Enabled' : 'Enable',
+        attrs: {
+          type: 'button',
+          'aria-pressed': String(isActive),
+          'aria-label': `${isActive ? 'Disable' : 'Enable'} ${pack.name}`,
+          ...(locked
+            ? {
+                disabled: '',
+                title: !isHost
+                  ? 'Only the host can enable or disable unit packs'
+                  : 'Unit packs are locked while a match is active',
+              }
+            : {}),
+        },
+      });
+      toggleBtn.addEventListener('click', () => {
+        if (locked) return;
+        const currentIds = (custom.mutators ?? []).map((m) => m.id);
+        const nextIds = isActive
+          ? currentIds.filter((id) => id !== pack.id)
+          : [...currentIds, pack.id];
+        this.props.onUpdateCustomConfig?.({ mutatorIds: nextIds });
+      });
+
+      card.append(el('div', { className: 'mutator-pack-top' }, titleRow, toggleBtn));
+
+      if (pack.description) {
+        card.append(
+          el('p', { className: 'mutator-pack-desc', text: pack.description }),
+        );
+      }
+
+      if (pack.units.length > 0) {
+        const unitsList = el('div', { className: 'mutator-units-list' });
+        for (const unit of pack.units) {
+          const isBuilding = unit.kind === 'building';
+          unitsList.append(
+            el(
+              'span',
+              {
+                className: 'mutator-unit-chip',
+                attrs: unit.description ? { title: unit.description } : undefined,
+              },
+              el('span', {
+                className: `mutator-kind-tag ${isBuilding ? 'is-building' : 'is-unit'}`,
+                text: isBuilding ? 'BUILDING' : 'UNIT',
+              }),
+              el('span', { className: 'mutator-unit-name', text: unit.name }),
+            ),
+          );
+        }
+        card.append(unitsList);
+      }
+
+      grid.append(card);
+    }
+
+    section.append(grid);
+    return section;
   }
 
   private buildFilterBar(modifiedCount: number, locked: boolean): HTMLElement {

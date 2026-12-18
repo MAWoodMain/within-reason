@@ -2732,6 +2732,193 @@ body {
   gap: 0.85rem;
 }
 
+/* Custom Unit Packs (Mutators) */
+.mutator-packs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(13, 18, 27, 0.78);
+}
+
+.mutator-packs-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mutator-packs-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text);
+}
+
+.mutator-packs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 0.6rem;
+}
+
+.mutator-pack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  transition:
+    border-color 0.14s ease,
+    background-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.mutator-pack-card.is-active {
+  border-color: rgba(242, 169, 0, 0.72);
+  background: rgba(242, 169, 0, 0.06);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.mutator-pack-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.mutator-pack-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.mutator-pack-name {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.mutator-pack-version {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  padding: 0.06rem 0.36rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background: rgba(19, 25, 36, 0.85);
+  color: var(--text-muted);
+}
+
+.mutator-pack-count {
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.06rem 0.42rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--muted-bg);
+  color: #cbd5e1;
+}
+
+.mutator-toggle-btn {
+  flex: none;
+  min-block-size: 28px;
+  padding: 0.18rem 0.68rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.mutator-toggle-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.mutator-toggle-btn.is-active {
+  background: rgba(242, 169, 0, 0.22);
+  border-color: var(--accent);
+  color: #fde68a;
+}
+
+.mutator-toggle-btn:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.mutator-pack-desc {
+  margin: 0;
+  font-size: 0.79rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.mutator-units-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding-block-start: 0.15rem;
+}
+
+.mutator-unit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  padding: 0.16rem 0.45rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(19, 25, 36, 0.9);
+  font-size: 0.75rem;
+  color: #dbe6f5;
+  cursor: help;
+}
+
+.mutator-unit-chip:hover {
+  border-color: var(--border-control);
+}
+
+.mutator-kind-tag {
+  font-family: var(--font-display);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 0.02rem 0.3rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+}
+
+.mutator-kind-tag.is-unit {
+  background: var(--armada-tint);
+  border-color: var(--armada-border);
+  color: #7dd3fc;
+}
+
+.mutator-kind-tag.is-building {
+  background: var(--warn-bg);
+  border-color: rgba(242, 169, 0, 0.55);
+  color: #fde68a;
+}
+
+.mutator-unit-name {
+  font-weight: 600;
+}
+
 .presets-toolbar-wrap {
   display: flex;
   flex-direction: column;
@@ -3027,6 +3214,31 @@ body {
   color: #fde68a;
 }
 
+.launch-mutator-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-block-start: 0.25rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(242, 169, 0, 0.55);
+  background: var(--warn-bg);
+}
+
+.launch-mutator-badge {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #fde68a;
+}
+
+.launch-mutator-hint {
+  font-size: 0.73rem;
+  line-height: 1.35;
+  color: #f8e4a0;
+}
+
 /* LobbyChat */
 .chat-panel {
   display: flex;
@@ -3160,6 +3372,9 @@ body {
   .host-unlocked-badge,
   .server-log-box,
   .ingame-badge,
+  .mutator-pack-card,
+  .mutator-unit-chip,
+  .launch-mutator-notice,
   .local-replay-btn.is-selected {
     border: 1px solid ButtonText;
   }

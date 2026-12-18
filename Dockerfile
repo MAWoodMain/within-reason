@@ -163,6 +163,7 @@ COPY --from=node-builder /app/server/dist ./server/dist
 COPY --from=node-builder /app/web/dist ./web/dist
 
 COPY ai-worker/LuaUI/Widgets/bar_resume_ai_worker.lua ./ai-worker/LuaUI/Widgets/bar_resume_ai_worker.lua
+COPY mutators ./mutators
 COPY --from=engine-builder /build/spring-dedicated ./engine-patch/build/spring-dedicated
 COPY --from=launcher-builder /out/ ./launcher/dist/
 COPY --from=recoil-stock /opt/bar-engine /opt/bar-engine

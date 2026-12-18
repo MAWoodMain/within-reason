@@ -16,6 +16,7 @@ import type {
   LocalReplayEntry,
   MatchStatus,
   MatchTelemetry,
+  MutatorArchiveSpec,
   ReplayPreviewData,
   ResumeConfigJson,
   RoomMode,
@@ -38,9 +39,11 @@ import {
   ModOptionsCatalogService,
   PresetStore,
 } from './catalog/index.js';
+import { MutatorService } from './mutators/index.js';
 import {
   createMatchRunnerController,
   type CustomMatchWorkerSpec,
+  type CustomMutatorMountSpec,
   findRepoRoot,
   MatchCancelledError,
   type MatchRunnerOptions,
@@ -83,6 +86,7 @@ export interface MatchControllerContext {
   >;
   customWorkers?: CustomMatchWorkerSpec[];
   customHumanPlayerNums?: number[];
+  customMutatorArchives?: CustomMutatorMountSpec[];
   deferCustomWorkersUntilHumanJoins?: boolean;
   roomState: RoomState;
   emitStatus: (
@@ -120,6 +124,7 @@ export interface ServerAppOptions {
   mapCatalogService?: MapCatalogService;
   modOptionsCatalogService?: ModOptionsCatalogService;
   presetStore?: PresetStore;
+  mutatorService?: MutatorService;
   matchController?: MatchController;
   matchRunnerOptions?: MatchRunnerOptions;
   staticDir?: string;
@@ -363,6 +368,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           ? path.join(options.matchRunnerOptions.assetCacheDir, 'presets.json')
           : undefined,
     );
+  const mutatorService =
+    options.mutatorService ??
+    new MutatorService({
+      cacheDir:
+        options.assetCacheDir ?? options.matchRunnerOptions?.assetCacheDir,
+    });
   const previewCache = new Map<string, ReplayPreviewData>();
   const clients = new Set<ConnectedClient>();
   const authRateLimiter = new AuthRateLimiter(options.authRateLimiterOptions);
@@ -836,6 +847,96 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           return;
         }
         res.json(await mapCatalogService.getMaps());
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.get(
+    '/api/catalog/mutators',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        if (!(await requireAnyAuthenticatedAccess(req, res))) {
+          return;
+        }
+        res.json({ mutators: mutatorService.listCatalog() });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.get(
+    '/api/rooms/:id/mutators/:mutatorFile',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const ip = getClientIp(req);
+        const rateCheck = authRateLimiter.check(ip);
+        if (!rateCheck.allowed) {
+          sendRateLimited(res, rateCheck.retryAfterSeconds);
+          return;
+        }
+        const roomId = String(req.params.id ?? '');
+        const rawFile = String(req.params.mutatorFile ?? '');
+        const token = extractToken(req);
+        const cookieSession = sessionSigner.getRoomCookie(req);
+        const authToken =
+          token ??
+          (cookieSession && cookieSession.roomId === roomId
+            ? cookieSession.token
+            : null);
+
+        if (!authToken || !roomManager.authenticateMember(roomId, authToken)) {
+          await failAuth(
+            req,
+            res,
+            401,
+            'UNAUTHORIZED',
+            'Valid room token required to download mutator archive',
+          );
+          return;
+        }
+
+        if (
+          !rawFile.endsWith('.sdz') ||
+          rawFile.includes('/') ||
+          rawFile.includes('\\') ||
+          rawFile.includes('..') ||
+          rawFile.includes('\0')
+        ) {
+          res.status(400).json({
+            error: 'INVALID_MUTATOR',
+            message: 'Invalid mutator archive name',
+          });
+          return;
+        }
+
+        const mutatorId = rawFile.slice(0, -4);
+        const state = roomManager.getRoomState(roomId);
+        const custom = state.customLobby;
+        const active = custom?.mutators?.find((m) => m.id === mutatorId);
+        if (!custom || !active) {
+          res.status(404).json({
+            error: 'MUTATOR_NOT_FOUND',
+            message: 'Requested mutator is not active on this room',
+          });
+          return;
+        }
+
+        const built = mutatorService.buildPackForGameType(
+          active.id,
+          custom.gameType,
+          roomId,
+        );
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${built.spec.fileName}"`,
+        );
+        res.setHeader('Content-Length', String(built.buffer.length));
+        res.status(200).send(built.buffer);
       } catch (err) {
         next(err);
       }
@@ -1858,6 +1959,63 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             }
 
             case 'update_custom_config': {
+              let resolvedMutators: MutatorArchiveSpec[] | null | undefined;
+              const prevState = roomManager.getRoomState(roomId);
+              const effectiveGameType =
+                typeof msg.gameType === 'string' && msg.gameType.trim()
+                  ? msg.gameType.trim()
+                  : prevState.customLobby?.gameType ?? '';
+
+              if (msg.mutatorIds !== undefined) {
+                if (!Array.isArray(msg.mutatorIds)) {
+                  throw new RoomError(
+                    'INVALID_MESSAGE',
+                    'mutatorIds must be an array of pack IDs',
+                    400,
+                  );
+                }
+                const uniqueIds = Array.from(
+                  new Set(
+                    msg.mutatorIds.filter(
+                      (id): id is string => typeof id === 'string' && id.trim().length > 0,
+                    ),
+                  ),
+                );
+                if (uniqueIds.length === 0) {
+                  resolvedMutators = null;
+                } else {
+                  resolvedMutators = uniqueIds.map((packId) => {
+                    try {
+                      return mutatorService.buildPackForGameType(
+                        packId,
+                        effectiveGameType,
+                        roomId,
+                      ).spec;
+                    } catch (err) {
+                      throw new RoomError(
+                        'INVALID_MUTATOR',
+                        err instanceof Error ? err.message : String(err),
+                        400,
+                      );
+                    }
+                  });
+                }
+              } else if (
+                msg.gameType !== undefined &&
+                prevState.customLobby?.mutators &&
+                prevState.customLobby.mutators.length > 0
+              ) {
+                // Re-stamp active mutators whenever base gameType changes
+                resolvedMutators = prevState.customLobby.mutators.map(
+                  (m) =>
+                    mutatorService.buildPackForGameType(
+                      m.id,
+                      effectiveGameType,
+                      roomId,
+                    ).spec,
+                );
+              }
+
               const nextState = roomManager.updateCustomConfig(
                 roomId,
                 auth.memberId,
@@ -1872,6 +2030,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   allyTeams: msg.allyTeams,
                   mapOptions: msg.mapOptions,
                   presetName: msg.presetName,
+                  ...(resolvedMutators !== undefined
+                    ? { mutators: resolvedMutators }
+                    : {}),
                 },
               );
               broadcastToRoom(roomId, {
@@ -2165,6 +2326,27 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   telemetry: emptyTelemetry,
                 });
 
+                let customMutatorArchives: CustomMutatorMountSpec[] | undefined;
+                if (
+                  currentState.customLobby?.mutators &&
+                  currentState.customLobby.mutators.length > 0
+                ) {
+                  customMutatorArchives = currentState.customLobby.mutators.map(
+                    (m) => {
+                      const built = mutatorService.buildPackForGameType(
+                        m.id,
+                        currentState.customLobby!.gameType,
+                        roomId,
+                      );
+                      return {
+                        fileName: built.spec.fileName,
+                        archivePath: built.archivePath,
+                        gameType: built.spec.gameType,
+                      };
+                    },
+                  );
+                }
+
                 try {
                   await matchController.startMatch({
                     roomId,
@@ -2173,6 +2355,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     customScriptInput: plan.customScriptInput,
                     customWorkers: plan.customWorkers,
                     customHumanPlayerNums: plan.customHumanPlayerNums,
+                    ...(customMutatorArchives ? { customMutatorArchives } : {}),
                     deferCustomWorkersUntilHumanJoins:
                       plan.customHumanPlayerNums.length > 0,
                     roomState: waitingState ?? currentState,

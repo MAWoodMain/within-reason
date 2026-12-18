@@ -98,9 +98,12 @@ export class LaunchPanel {
 
     const me = state.members.find((m) => m.memberId === currentMemberId) ?? null;
     const currentClaimedPlayerNum = me ? me.claimedPlayerNum : null;
+    const mutatorKey = (state.customLobby?.mutators ?? [])
+      .map((m) => m.id)
+      .join(',');
     const replayKey = state.replay
       ? `${state.roomId}:${state.replay.gameId}:${state.replay.unixTime}:${state.replay.totalFrames}`
-      : `${state.roomId}:custom:${state.customLobby?.mapName ?? ''}:${state.customLobby?.gameType ?? ''}`;
+      : `${state.roomId}:custom:${state.customLobby?.mapName ?? ''}:${state.customLobby?.gameType ?? ''}:${mutatorKey}`;
     if (
       (this.lastReplayKey !== null && this.lastReplayKey !== replayKey) ||
       shouldInvalidateLaunchPreview(
@@ -231,6 +234,8 @@ export class LaunchPanel {
     panel.append(statusBox);
 
     if (state.mode === 'custom' && state.customLobby) {
+      const mutators = state.customLobby.mutators ?? [];
+      const packNames = mutators.map((m) => m.name).join(', ');
       panel.append(
         el('div', { className: 'launch-custom-summary' },
           state.customLobby.title
@@ -249,6 +254,20 @@ export class LaunchPanel {
               text: state.customLobby.gameType,
             }),
           ),
+          mutators.length > 0
+            ? el(
+                'div',
+                { className: 'launch-mutator-notice' },
+                el('span', {
+                  className: 'launch-mutator-badge',
+                  text: `Custom Pack: ${packNames} (auto-downloaded by launcher)`,
+                }),
+                el('span', {
+                  className: 'launch-mutator-hint',
+                  text: "Update your BAR Resume launcher if you haven't grabbed the latest build with mutator support.",
+                }),
+              )
+            : null,
         ),
       );
     }

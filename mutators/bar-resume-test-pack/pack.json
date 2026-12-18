@@ -1,0 +1,34 @@
+{
+  "id": "bar-resume-test-pack",
+  "name": "BAR Resume Test Pack",
+  "shortName": "BRTEST",
+  "version": "custom-v1",
+  "mutator": "BarResumeTestPack",
+  "description": "4 fully custom test units & buildings with new 3D models, textures, icons, and LUS scripts (Arc Spire, Railgun Bastion, Prism Vanguard, Sky Striker).",
+  "units": [
+    {
+      "id": "zzz_test_arc_spire",
+      "name": "Arc Spire",
+      "kind": "building",
+      "description": "Custom Energy Pylon (+120 E/s)"
+    },
+    {
+      "id": "zzz_test_rail_bastion",
+      "name": "Railgun Bastion",
+      "kind": "building",
+      "description": "Custom Twin-Rail Heavy Defense Turret"
+    },
+    {
+      "id": "zzz_test_prism_tank",
+      "name": "Prism Vanguard",
+      "kind": "unit",
+      "description": "Custom Prismatic Beam Assault Tank"
+    },
+    {
+      "id": "zzz_test_sky_striker",
+      "name": "Sky Striker",
+      "kind": "unit",
+      "description": "Custom Twin-Turbine Plasma Gunship"
+    }
+  ]
+}

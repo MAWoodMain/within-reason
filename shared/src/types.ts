@@ -34,6 +34,21 @@ export interface MutatorArchiveSpec {
   gameType: string;
 }
 
+export interface BarMutatorUnitSummary {
+  id: string;
+  name: string;
+  kind: 'unit' | 'building';
+  description: string;
+}
+
+export interface BarMutatorCatalogEntry {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  units: BarMutatorUnitSummary[];
+}
+
 export interface CustomLobbyConfig {
   title: string;
   engineVersion: string;
@@ -465,6 +480,7 @@ export type ClientWsMessage =
       allyTeams?: CustomAllyTeamConfig[];
       mapOptions?: Record<string, string>;
       presetName?: string | null;
+      mutatorIds?: string[];
     }
   | {
       type: 'set_mod_options';

@@ -201,3 +201,22 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
 - **Live BAR Catalog, Dynamic `ModOptions.lua` Parser & Presets (`server/src/catalog/`):** Built a zero-dependency pure-TS Lua parser that reads BAR's `ModOptions.lua` (all 10 sections, lock/unlock rules, `tweakdefs1..29`/`tweakunits1..29`), `LuaAI.lua` (`RaptorsAI`, `ScavengersAI`, `SimpleAI`, etc.), and `BARb` profiles straight from BAR's installed `.sdp` + `pool/` (with offline fallback); combined BAR's official `lobby_maps.validated.json` + `teiserver_maps.validated.json` (228 live maps with official startbox polygons & `mapmetadata_startboxes_set`); and added `PresetStore` with built-in presets + Chobby `optionsPresets.json` import.
 - **Dual-Mode `RoomManager`, REST/WS API & Custom Lobby Web UI:** Extended `shared/src/types.ts`, `RoomManager`, `server/src/index.ts`, and `web/src/` with `MapAndBoxesPanel` (searchable map browser + official polygon presets + interactive click-drag start boxes), `ModOptionsPanel` (section tabs, search, Modified Only filter, base64-decoded Lua Tweaks editor, preset save/apply/Chobby import), custom `RosterBoard` (flexible AllyTeams, Join Team, Factions, Colors, Handicaps, `BARb` profiles + LuaAIs, Balance Teams, Kick), and live `LobbyChat`.
 - **Verification:** Full monorepo build (`tsc -b && vite build`) + **13/13 Vitest suites, 107/107 tests passing**, including a real live headless Custom Lobby E2E test (`spring-dedicated` + `spring-headless` human client + deferred sharded `BARb` AI worker transitioning cleanly through `AutohostInterface` `LIVE` and `STOPPED`).
+
+---
+
+### Entry 14 — 2026-12-18 22:38 UTC — End-to-End Custom Unit & Building `.sdz` Mutator Pack (`bar-resume-test-pack`)
+
+**Milestone:** Built the full custom unit/building mutator pipeline (Server `.sdz` packaging + Go launcher SHA-256 downloader/cache + Web UI pack picker) AND authored the first 4 fully custom BAR units & buildings with brand-new procedural 3D `.s3o` models, RGBA `.png` textures (`tex1` + `tex2` glow/specular), 128×128 `.dds` build icons, LUS animation scripts, i18n JSON, and `GG.DynamicBuildOptions` build-menu integration.
+
+### Key Highlights
+- **Custom 3D Models & Pack (`scripts/generate-test-mutator.py`, `mutators/bar-resume-test-pack/`):**
+  - **Arc Spire (`zzz_test_arc_spire`):** Custom energy building (+120 E/s, 400 storage), 4 articulated `.s3o` pieces (`base`, counter-spinning `ring1`/`ring2`, bobbing `core`).
+  - **Railgun Bastion (`zzz_test_rail_bastion`):** Custom heavy twin-rail defense turret, 7 articulated `.s3o` pieces (`base`, `turret`, `sleeves`, recoiling `barrel1`/`barrel2`, `flare1`/`flare2`).
+  - **Prism Vanguard (`zzz_test_prism_tank`):** Custom prismatic beam assault tank, 4 articulated `.s3o` pieces (`base`, `turret`, `barrel`, `flare`).
+  - **Sky Striker (`zzz_test_sky_striker`):** Custom twin-turbine plasma gunship, 8 articulated `.s3o` pieces (`base`, `wingl`/`wingr`, spinning `rotorl`/`rotorr`, chin `turret`, `flare1`/`flare2`).
+  - Wired into Commanders, T1/T2 Constructors, Vehicle/Bot Labs, and Aircraft Plants cleanly via `luarules/gadgets/zzz_mutator_buildoptions.lua` (`GG.DynamicBuildOptions.Add`) + localized via `language/en/zzz_bar_resume_test_pack.json` without shadowing any stock BAR `unitdefs_post.lua` file.
+- **Server & Launcher Distribution (`server/src/mutators/`, `launcher/internal/launch/launch.go`, `web/`):**
+  - Pure-TS deterministic ZIP builder (`zipBuilder.ts`) + `MutatorService` dynamically stamps `modinfo.lua` (`depend = { "<room gameType>" }`) and serves authenticated `/api/rooms/:id/mutators/:id.sdz` (~1.05 MB).
+  - `MatchRunner.mountCustomMutators` safely replaces symlinked `games/` with a real isolated directory so read-only `barDataDir/games` is never touched.
+  - Go launcher enforces strict same-origin downloads + redirect guard + 100 MiB cap + SHA-256 verification, caches under `<cacheDir>/mutators/<sha256>.sdz`, and mounts into `<isolatedDir>/games/<fileName>`.
+- **Live Recoil Headless Verification:** Spawned real `spring-dedicated` + `spring-headless` with `bar-resume-test-pack`, confirmed all 4 UnitDefs (`id=575..578`) and Commander build-menu options loaded cleanly, and commanded the live Commander to construct all 4 custom units/buildings to `100%` completion with exact piece counts (`4, 7, 4, 8`) and zero S3O/LUS/i18n errors.

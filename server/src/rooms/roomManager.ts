@@ -1673,6 +1673,7 @@ export class RoomManager {
       allyTeams?: CustomAllyTeamConfig[];
       mapOptions?: Record<string, string>;
       presetName?: string | null;
+      mutators?: MutatorArchiveSpec[] | null;
     },
   ): RoomState {
     const room = this.requireRoom(roomId);
@@ -1804,6 +1805,14 @@ export class RoomManager {
         delete custom.presetName;
       } else if (typeof patch.presetName === 'string') {
         custom.presetName = patch.presetName.trim().slice(0, 120);
+      }
+    }
+
+    if (patch.mutators !== undefined) {
+      if (patch.mutators === null || patch.mutators.length === 0) {
+        delete custom.mutators;
+      } else {
+        custom.mutators = patch.mutators.map((m) => ({ ...m }));
       }
     }
 
