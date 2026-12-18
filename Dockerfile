@@ -27,6 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libunwind-dev \
     libvorbis-dev \
     ninja-build \
+    p7zip-full \
     pkg-config \
     python3 \
     zlib1g-dev \
