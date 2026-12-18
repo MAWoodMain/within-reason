@@ -227,7 +227,7 @@ func TestBuildSpringEnvAndArgs(t *testing.T) {
 	wantLinuxVal := isolatedDir + ":" + install.DataDir
 	assertSingleEnvVar(t, envLinux, "SPRING_DATADIR", wantLinuxVal)
 
-	wantArgs := []string{"--write-dir", isolatedDir, scriptPath}
+	wantArgs := []string{"--write-dir", isolatedDir, "--config", isolatedDir + "/springsettings.cfg", scriptPath}
 	if len(argsLinux) != len(wantArgs) {
 		t.Fatalf("argsLinux = %v, want %v", argsLinux, wantArgs)
 	}
@@ -248,7 +248,7 @@ func TestBuildSpringEnvAndArgs(t *testing.T) {
 	wantWinVal := winIsolated + ";" + winInstall.DataDir
 	assertSingleEnvVar(t, envWin, "SPRING_DATADIR", wantWinVal)
 
-	wantWinArgs := []string{"--write-dir", winIsolated, winScript}
+	wantWinArgs := []string{"--write-dir", winIsolated, "--config", winIsolated + `\springsettings.cfg`, winScript}
 	if len(argsWin) != len(wantWinArgs) {
 		t.Fatalf("argsWin = %v, want %v", argsWin, wantWinArgs)
 	}
@@ -608,6 +608,9 @@ func TestRunJoin_EndToEndWithMockEngine(t *testing.T) {
 	barData := filepath.Join(tmp, "bar-data")
 	isolatedDir := filepath.Join(tmp, "isolated")
 
+	// Seed a read-only springsettings.cfg in barData to verify it is copied into isolatedDir
+	writeFile(t, filepath.Join(barData, "springsettings.cfg"), []byte("Fullscreen = 0\n"), 0o644)
+
 	// Pre-populate assets so pr-downloader is not needed
 	writeFile(t, filepath.Join(barData, "maps", "kings_assault_v1.3.sd7"), []byte("map"), 0o644)
 	pkgHash := "7f73e4132643185b0fc9d98c44b5b45c"
@@ -672,9 +675,18 @@ set -eu
 	}
 
 	scriptPath := filepath.Join(isolatedDir, "script.txt")
-	wantArgsLine := "ARGS=--write-dir|" + isolatedDir + "|" + scriptPath + "|"
+	configPath := filepath.Join(isolatedDir, "springsettings.cfg")
+	wantArgsLine := "ARGS=--write-dir|" + isolatedDir + "|--config|" + configPath + "|" + scriptPath + "|"
 	if !strings.Contains(string(captured), wantArgsLine) {
 		t.Errorf("spring args mismatch, want %q; got:\n%s", wantArgsLine, string(captured))
+	}
+
+	cfgBytes, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("read isolated springsettings.cfg: %v", err)
+	}
+	if string(cfgBytes) != "Fullscreen = 0\n" {
+		t.Errorf("isolated springsettings.cfg = %q, want %q", string(cfgBytes), "Fullscreen = 0\n")
 	}
 
 	scriptBytes, err := os.ReadFile(scriptPath)

@@ -237,6 +237,9 @@ func RenderClientScript(p LaunchPayload) string {
 
 // BuildSpringEnvAndArgs builds the isolated SPRING_DATADIR environment and
 // direct argv slice for launching stock spring without any symlinks or shell.
+// Passing --config <isolatedDir>/springsettings.cfg prevents Recoil's
+// ConfigHandlerImpl::RemoveDeprecated/RemoveDefaults from rewriting read-only
+// springsettings.cfg files inside install.DataDir or its engine directory.
 func BuildSpringEnvAndArgs(goos string, install detect.BarInstall, isolatedDir string, scriptPath string) (env []string, args []string) {
 	if goos == "" {
 		goos = runtime.GOOS
@@ -258,8 +261,16 @@ func BuildSpringEnvAndArgs(goos string, install detect.BarInstall, isolatedDir s
 	}
 	env = append(env, "SPRING_DATADIR="+springDataDir)
 
-	args = []string{"--write-dir", isolatedDir, scriptPath}
+	configPath := joinChildForOS(goos, isolatedDir, "springsettings.cfg")
+	args = []string{"--write-dir", isolatedDir, "--config", configPath, scriptPath}
 	return env, args
+}
+
+func joinChildForOS(goos, dir, child string) string {
+	if goos == "windows" && runtime.GOOS != "windows" && strings.Contains(dir, `\`) {
+		return strings.TrimRight(dir, `\/`) + `\` + child
+	}
+	return filepath.Join(dir, child)
 }
 
 // EnsureAssets verifies that the requested map and Rapid game archive are
@@ -369,6 +380,10 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 		}
 	}
 
+	if err := ensureIsolatedSpringSettings(install.DataDir, isolatedDir); err != nil {
+		return err
+	}
+
 	scriptPath := filepath.Join(isolatedDir, "script.txt")
 	if err := os.WriteFile(scriptPath, []byte(RenderClientScript(payload)), 0o600); err != nil {
 		return fmt.Errorf("write client script %q: %w", scriptPath, err)
@@ -400,6 +415,32 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start spring: %w", err)
+	}
+	return nil
+}
+
+// ensureIsolatedSpringSettings creates <isolatedDir>/springsettings.cfg if it
+// does not already exist, seeding it with a read-only copy of
+// <barDataDir>/springsettings.cfg when available so players retain their BAR
+// settings without ever letting Recoil touch barDataDir.
+func ensureIsolatedSpringSettings(barDataDir, isolatedDir string) error {
+	dstPath := filepath.Join(isolatedDir, "springsettings.cfg")
+	if _, err := os.Stat(dstPath); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("stat isolated springsettings.cfg %q: %w", dstPath, err)
+	}
+
+	var seed []byte
+	if strings.TrimSpace(barDataDir) != "" {
+		srcPath := filepath.Join(barDataDir, "springsettings.cfg")
+		if raw, err := os.ReadFile(srcPath); err == nil {
+			seed = raw
+		}
+	}
+
+	if err := os.WriteFile(dstPath, seed, 0o644); err != nil {
+		return fmt.Errorf("write isolated springsettings.cfg %q: %w", dstPath, err)
 	}
 	return nil
 }

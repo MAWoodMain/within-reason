@@ -60,3 +60,19 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
 
 ### Next Step
 - Begin Phase 3 (`docs/superpowers/plans/2026-12-17-phase3-cross-platform-launcher.md`): Cross-platform Windows + Linux local launcher (`bar-resume://` protocol handler + CLI fallback + isolated `pr-downloader`).
+
+---
+
+## Entry 4 — 2026-12-18 01:41 UTC: Phase 3 Complete — Cross-Platform Launcher & Full-Stack E2E Verified
+
+**Goal:** Ship a zero-dependency Go local launcher (`bar-resume-launcher`) for Windows and Linux supporting `bar-resume://` one-click launch, CLI fallback, read-only BAR install detection, isolated `pr-downloader` asset fetching, and verify the entire Phase 1 + Phase 2 + Phase 3 stack end-to-end.
+
+### Key Findings & Surprises
+- **Recoil `ConfigHandlerImpl` writes to "read-only" `springsettings.cfg` files:** During the first full-stack E2E run, our BAR directory mtime guardrail caught Recoil modifying both `<barDataDir>/springsettings.cfg` and `<engineDir>/springsettings.cfg` despite `--write-dir <isolatedDir>`! Tracing `ConfigHandler.cpp` revealed that `RemoveDeprecated()` and `RemoveDefaults()` call `FileConfigSource::Delete()` (which opens `r+` and rewrites) on *every* discovered `FileConfigSource`, including additional read-only data directories. Passing `--config <isolatedDir>/springsettings.cfg` restricts Recoil to a single exclusive config file while `RunJoin` seeds it from a read-only copy of `<barDataDir>/springsettings.cfg` so players keep their BAR graphics/keybind settings with zero writes to their BAR installation.
+- **`SPRING_DATADIR` + `--write-dir` works symlink-free on Linux and Windows:** Because Recoil's `DataDirLocater::IsInstallDirDataDir()` detects `libunitsync.so` / `unitsync.dll` beside the engine binary, `SPRING_DATADIR=<isolatedDir>:<barDataDir>` (or `;` on Windows) plus `--write-dir <isolatedDir> --config <isolatedDir>/springsettings.cfg` finds engine `base/`, `fonts/`, `AI/`, and BAR `maps/`, `packages/`, `pool/`, `rapid/` cleanly with zero symlinks and zero admin privileges.
+
+### Deliverables & Verification
+- **Zero-dependency Go launcher (`launcher/`):** `internal/detect` (Linux Flatpak/native + Windows LocalAppData/ProgramFiles + `config.json`), `internal/launch` (strict URI/payload TDF-injection validation, isolated `SPRING_DATADIR` + `--config`, Rapid/ArchiveCache check + `pr-downloader`), `internal/uri` (user-level XDG `.desktop` + `xdg-mime` on Linux, `HKCU\Software\Classes\bar-resume` via `reg.exe` on Windows), and `cmd/bar-resume-launcher` (`join`, direct `bar-resume://...`, `install-uri`, `set-bar-dir`, `check`).
+- **Cross-compilation (`launcher/scripts/build-all.sh`):** Builds `bar-resume-launcher-linux-amd64` (6.2 MB static ELF64 x86-64) and `bar-resume-launcher-windows-amd64.exe` (6.4 MB PE32+ Windows x86-64), with both Linux and `GOOS=windows GOARCH=amd64` `go vet` + full Go unit test suite passing.
+- **Full-stack E2E (`tests/phase3/test_launcher_e2e.py`, PASS in ~61s):** Live Phase 2 Node server + Phase 1 patched `spring-dedicated` + sharded `BARb` AI worker + two compiled `bar-resume-launcher-linux-amd64` clients (`--engine-bin spring-headless`) progressed cleanly through `WAITING_FOR_CLIENTS -> REPLAYING_DEMO -> SYNC_BARRIER (3/3) -> LIVE` (+120 live frames, zero desyncs, clean `stop_match` teardown, and 100% untouched BAR directory mtimes).
+
