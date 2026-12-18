@@ -1,7 +1,7 @@
 From 30098b2025bdd292eb18b58de6856192ed1b557a Mon Sep 17 00:00:00 2001
 From: Matt Wood <mawoodmain@googlemail.com>
 Date: Fri, 18 Dec 2026 00:52:33 +0000
-Subject: [PATCH 4/4] feat(dedicated): add SyncBarrier AI worker handoff,
+Subject: [PATCH 4/5] feat(dedicated): add SyncBarrier AI worker handoff,
  allyTeam stepping, and AI telemetry
 
 ---

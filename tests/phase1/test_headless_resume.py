@@ -34,6 +34,7 @@ import sandbox
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BAR_DATA_DIR = Path.home() / ".var/app/info.beyondallreason.bar/data"
+BAR_STATE_DIR = Path.home() / ".local/state/Beyond All Reason"
 DEMO_FIXTURE = (
     BAR_DATA_DIR
     / "demos"
@@ -79,6 +80,10 @@ def _snapshot_bar_mtimes(bar_dir: Path, demo_file: Path) -> dict[str, int]:
         fp = bar_dir / f
         if fp.exists():
             snap[str(fp)] = fp.stat().st_mtime_ns
+    if BAR_STATE_DIR.exists():
+        snap[str(BAR_STATE_DIR)] = BAR_STATE_DIR.stat().st_mtime_ns
+        for child in BAR_STATE_DIR.iterdir():
+            snap[str(child)] = child.stat().st_mtime_ns
     return snap
 
 
@@ -523,7 +528,15 @@ def test_headless_two_client_resume_zero_desyncs(target_frame: int):
     assert f"[BarResume] PLAYERNAME_UPDATE player={ALICE_SLOT} name={ALICE_NAME}" in srv_text
     assert f"[BarResume] PLAYERNAME_UPDATE player={BOB_SLOT} name={BOB_NAME}" in srv_text
 
-    assert "[BarResumeWidget] LIVE_ORDER_ISSUED" in alice_log
+    order_match = re.search(
+        r"\[BarResumeWidget\] LIVE_ORDER_ISSUED frame=(\d+) unit=(\d+) myName=(\S+)",
+        alice_log,
+    )
+    assert order_match is not None, (
+        f"Missing valid LIVE_ORDER_ISSUED (unit=(\\d+)) in Alice log:\n{alice_log[-2000:]}"
+    )
+    assert int(order_match.group(1)) >= target_frame + 5
+    assert order_match.group(3) == ALICE_NAME
     assert f"<{ALICE_NAME}> [BarResumeTest] live order at frame" in alice_log
     assert f"<{ALICE_NAME}> [BarResumeTest] live order at frame" in bob_log
 
@@ -632,11 +645,21 @@ def test_invalid_resume_password_is_rejected():
             )
 
             deadline = time.monotonic() + 20.0
+            server_ready = False
             while time.monotonic() < deadline:
                 if "[BarResume] STATE=WAITING_FOR_CLIENTS expected=1" in _read_text_safe(server_stdout_path):
+                    server_ready = True
                     break
-                assert server_proc.poll() is None
+                assert server_proc.poll() is None, (
+                    f"Server exited prematurely (rc={server_proc.poll()}).\n"
+                    f"Server output:\n{_read_text_safe(server_stdout_path)}"
+                )
                 time.sleep(0.1)
+            if not server_ready:
+                pytest.fail(
+                    f"Timed out waiting for WAITING_FOR_CLIENTS expected=1 (rc={server_proc.poll()}).\n"
+                    f"Server output:\n{_read_text_safe(server_stdout_path)}"
+                )
 
             client_proc = subprocess.Popen(
                 [
@@ -652,7 +675,14 @@ def test_invalid_resume_password_is_rejected():
                 text=True,
             )
 
-            client_proc.wait(timeout=30.0)
+            try:
+                client_proc.wait(timeout=30.0)
+            except subprocess.TimeoutExpired:
+                pytest.fail(
+                    f"Timed out waiting for intruder client to exit after invalid password.\n"
+                    f"Server output:\n{_read_text_safe(server_stdout_path)[-4000:]}\n"
+                    f"Client output:\n{_read_text_safe(intruder_stdout_path)[-4000:]}"
+                )
     finally:
         _terminate_process(client_proc)
         _terminate_process(server_proc)
@@ -818,6 +848,7 @@ def test_out_of_order_dynamic_spectator_and_ai_worker_binding():
     assert "[BarResume] CLIENT_CONNECTED player=12 name=DynSpec12" in srv_text
     assert f"[BarResume] STATE=REPLAYING_DEMO targetFrame={target_frame}" in srv_text
     assert f"[BarResume] STATE=SYNC_BARRIER frame={target_frame} synced=2/2" in srv_text
+    assert "[BarResume] PLAYERNAME_UPDATE player=12 name=DynSpec12" in srv_text
     assert f"[BarResume] STATE=LIVE frame={target_frame}" in srv_text
 
     checksums = dict(
@@ -835,3 +866,455 @@ def test_out_of_order_dynamic_spectator_and_ai_worker_binding():
 
     bar_mtimes_after = _snapshot_bar_mtimes(BAR_DATA_DIR, DEMO_FIXTURE)
     assert bar_mtimes_after == bar_mtimes_before
+
+
+def _install_reconnect_bob_widget(write_dir: Path, start_frame: int) -> None:
+    widgets_dir = write_dir / "LuaUI" / "Widgets"
+    widgets_dir.mkdir(parents=True, exist_ok=True)
+    widget_code = f"""
+function widget:GetInfo()
+    return {{
+        name = "BarResumeReconnectBobObserver",
+        desc = "Logs periodic frame checksums before and after Alice reconnects",
+        author = "bar-resume",
+        date = "2026",
+        license = "GPL v2",
+        layer = 0,
+        enabled = true,
+    }}
+end
+
+local START_FRAME = {start_frame}
+
+function widget:GameFrame(f)
+    if f >= START_FRAME and (f % 60) == 0 then
+        local aliceName = Spring.GetPlayerInfo({ALICE_SLOT})
+        local bobName = Spring.GetPlayerInfo({BOB_SLOT})
+        local checksum = Spring.GetPrevFrameSyncChecksum and Spring.GetPrevFrameSyncChecksum() or 0
+        Spring.Echo("[BarResumeReconnectBob] FRAME frame=" .. tostring(f)
+            .. " aliceName=" .. tostring(aliceName)
+            .. " bobName=" .. tostring(bobName)
+            .. " checksum=" .. tostring(checksum))
+    end
+end
+"""
+    (widgets_dir / "bar_resume_reconnect_bob.lua").write_text(widget_code, encoding="utf-8")
+
+
+def _install_reconnect_alice_widget(write_dir: Path, min_frame: int) -> None:
+    widgets_dir = write_dir / "LuaUI" / "Widgets"
+    widgets_dir.mkdir(parents=True, exist_ok=True)
+    widget_code = f"""
+function widget:GetInfo()
+    return {{
+        name = "BarResumeReconnectAlice",
+        desc = "Verifies live control and periodic sync checksums after mid-game reconnect",
+        author = "bar-resume",
+        date = "2026",
+        license = "GPL v2",
+        layer = 0,
+        enabled = true,
+    }}
+end
+
+local MIN_FRAME = {min_frame}
+local orderIssued = false
+
+function widget:GameFrame(f)
+    if f >= MIN_FRAME and (f % 60) == 0 then
+        local aliceName = Spring.GetPlayerInfo({ALICE_SLOT})
+        local bobName = Spring.GetPlayerInfo({BOB_SLOT})
+        local checksum = Spring.GetPrevFrameSyncChecksum and Spring.GetPrevFrameSyncChecksum() or 0
+        Spring.Echo("[BarResumeReconnectAlice2] FRAME frame=" .. tostring(f)
+            .. " aliceName=" .. tostring(aliceName)
+            .. " bobName=" .. tostring(bobName)
+            .. " checksum=" .. tostring(checksum))
+    end
+
+    if (not orderIssued) and f >= (MIN_FRAME + 60) then
+        local myTeam = Spring.GetMyTeamID()
+        local units = Spring.GetTeamUnits(myTeam) or {{}}
+        local orderedUnit = -1
+        if #units > 0 then
+            orderedUnit = units[1]
+            local x, y, z = Spring.GetUnitPosition(orderedUnit)
+            if x and y and z then
+                Spring.GiveOrderToUnit(orderedUnit, CMD.MOVE, {{x - 64, y, z - 64}}, {{}})
+            else
+                Spring.GiveOrderToUnit(orderedUnit, CMD.STOP, {{}}, {{}})
+            end
+        end
+        Spring.SendCommands("say [BarResumeReconnect] alice2 back live at frame " .. tostring(f))
+        local myName = Spring.GetPlayerInfo(Spring.GetMyPlayerID())
+        Spring.Echo("[BarResumeReconnectAlice2] LIVE_ORDER_ISSUED frame=" .. tostring(f)
+            .. " unit=" .. tostring(orderedUnit)
+            .. " myName=" .. tostring(myName))
+        orderIssued = true
+    end
+end
+"""
+    (widgets_dir / "bar_resume_reconnect_alice2.lua").write_text(widget_code, encoding="utf-8")
+
+
+def _parse_reconnect_frames(log_text: str, tag: str) -> dict[int, tuple[str, str, str]]:
+    out: dict[int, tuple[str, str, str]] = {}
+    for frame_str, alice_name, bob_name, checksum in re.findall(
+        rf"\[{re.escape(tag)}\] FRAME frame=(\d+) aliceName=(\S+) bobName=(\S+) checksum=(\S+)",
+        log_text,
+    ):
+        out[int(frame_str)] = (alice_name, bob_name, checksum)
+    return out
+
+
+def test_midgame_reconnect_after_live_handoff():
+    """Verify mid-game crash and fresh-process reconnect after STATE=LIVE catches up with zero desyncs."""
+    if not DEMO_FIXTURE.is_file():
+        pytest.skip(f"Local BAR replay fixture not found: {DEMO_FIXTURE}")
+
+    bar_mtimes_before = _snapshot_bar_mtimes(BAR_DATA_DIR, DEMO_FIXTURE)
+
+    target_frame = 1800
+    kill_frame = target_frame + 60       # 1860: kill Alice1 ~60 frames after STATE=LIVE
+    bob_solo_target = kill_frame + 60    # 1920: advance ~60 more frames while Bob keeps playing
+
+    run_dir = SANDBOX_ROOT / "midgame_reconnect_1800"
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    server_env = sandbox.create_isolated_env(run_dir / "server", BAR_DATA_DIR, DEMO_FIXTURE)
+    alice1_env = sandbox.create_isolated_env(run_dir / "alice1", BAR_DATA_DIR, DEMO_FIXTURE)
+    bob_env = sandbox.create_isolated_env(run_dir / "bob", BAR_DATA_DIR, DEMO_FIXTURE)
+
+    for env_paths in (server_env, alice1_env, bob_env):
+        _link_engine_base_assets(env_paths.write_dir, BAR_DATA_DIR)
+
+    _write_server_settings(server_env.write_dir)
+    _write_client_settings(alice1_env.write_dir)
+    _write_client_settings(bob_env.write_dir)
+
+    _install_alice_widget(alice1_env.write_dir, target_frame, kill_frame)
+    _install_reconnect_bob_widget(bob_env.write_dir, target_frame)
+
+    port = _pick_free_udp_port()
+    resume_cfg = {
+        "hostPort": port,
+        "keepDemoChat": False,
+        "handoffCountdownSec": 1,
+        "slots": [
+            {
+                "playerNum": ALICE_SLOT,
+                "role": "human",
+                "newName": ALICE_NAME,
+                "password": ALICE_PASS,
+                "teamId": ALICE_TEAM,
+            },
+            {
+                "playerNum": BOB_SLOT,
+                "role": "human",
+                "newName": BOB_NAME,
+                "password": BOB_PASS,
+                "teamId": BOB_TEAM,
+            },
+        ],
+        "aiWorkers": [],
+    }
+    resume_cfg_path = run_dir / "resume.json"
+    resume_cfg_path.write_text(json.dumps(resume_cfg, indent=2), encoding="utf-8")
+
+    alice1_script = run_dir / "alice1_connect.txt"
+    bob_script = run_dir / "bob_connect.txt"
+    _write_client_script(alice1_script, port, ALICE_NAME, ALICE_PASS)
+    _write_client_script(bob_script, port, BOB_NAME, BOB_PASS)
+
+    server_stdout_path = run_dir / "server_stdout.log"
+    alice1_stdout_path = run_dir / "alice1_stdout.log"
+    alice2_stdout_path = run_dir / "alice2_stdout.log"
+    bob_stdout_path = run_dir / "bob_stdout.log"
+
+    server_proc: subprocess.Popen[str] | None = None
+    alice1_proc: subprocess.Popen[str] | None = None
+    alice2_proc: subprocess.Popen[str] | None = None
+    bob_proc: subprocess.Popen[str] | None = None
+    alice2_env: sandbox.SandboxPaths | None = None
+
+    bob_frame_at_reconnect_connect = 0
+    caught_up_frame = 0
+    shared_post_reconnect_frames: list[int] = []
+
+    try:
+        with (
+            open(server_stdout_path, "w", encoding="utf-8") as srv_out,
+            open(alice1_stdout_path, "w", encoding="utf-8") as a1_out,
+            open(alice2_stdout_path, "w", encoding="utf-8") as a2_out,
+            open(bob_stdout_path, "w", encoding="utf-8") as bob_out,
+        ):
+            server_proc = subprocess.Popen(
+                [
+                    str(server_env.dedicated_bin),
+                    "--isolation-dir",
+                    str(server_env.write_dir),
+                    "--nocolor",
+                    "--resume-demo",
+                    str(server_env.demo_copy),
+                    "--resume-frame",
+                    str(target_frame),
+                    "--resume-config",
+                    str(resume_cfg_path),
+                ],
+                stdout=srv_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(server_env.write_dir),
+                text=True,
+            )
+
+            wait_deadline = time.monotonic() + 20.0
+            server_ready = False
+            while time.monotonic() < wait_deadline:
+                if "[BarResume] STATE=WAITING_FOR_CLIENTS expected=2" in _read_text_safe(server_stdout_path):
+                    server_ready = True
+                    break
+                if server_proc.poll() is not None:
+                    break
+                time.sleep(0.1)
+            if not server_ready:
+                pytest.fail(
+                    f"Server did not reach WAITING_FOR_CLIENTS (rc={server_proc.poll()}).\n"
+                    f"Server output:\n{_read_text_safe(server_stdout_path)}"
+                )
+
+            alice1_proc = subprocess.Popen(
+                [
+                    str(alice1_env.headless_bin),
+                    "--isolation-dir",
+                    str(alice1_env.write_dir),
+                    "--nocolor",
+                    str(alice1_script),
+                ],
+                stdout=a1_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(alice1_env.write_dir),
+                text=True,
+            )
+            bob_proc = subprocess.Popen(
+                [
+                    str(bob_env.headless_bin),
+                    "--isolation-dir",
+                    str(bob_env.write_dir),
+                    "--nocolor",
+                    str(bob_script),
+                ],
+                stdout=bob_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(bob_env.write_dir),
+                text=True,
+            )
+
+            # 1-2. Wait for STATE=LIVE and advance ~60 live frames (to kill_frame=1860).
+            phase1_deadline = time.monotonic() + 150.0
+            reached_kill_frame = False
+            while time.monotonic() < phase1_deadline:
+                srv_text = _read_text_safe(server_stdout_path)
+                alice1_text = _read_text_safe(alice1_stdout_path) + "\n" + _read_text_safe(alice1_env.write_dir / "infolog.txt")
+                bob_text = _read_text_safe(bob_stdout_path) + "\n" + _read_text_safe(bob_env.write_dir / "infolog.txt")
+
+                if "[BarResume] DESYNC" in srv_text:
+                    pytest.fail(f"Server reported DESYNC before kill!\n{srv_text}")
+                assert server_proc.poll() is None, f"Server exited early:\n{srv_text[-3000:]}"
+                assert alice1_proc.poll() is None, f"Alice1 exited early:\n{alice1_text[-3000:]}"
+                assert bob_proc.poll() is None, f"Bob exited early:\n{bob_text[-3000:]}"
+
+                bob_frames = _parse_reconnect_frames(bob_text, "BarResumeReconnectBob")
+                if (
+                    f"[BarResume] STATE=LIVE frame={target_frame}" in srv_text
+                    and "[BarResumeWidget] LIVE_FRAME_REACHED" in alice1_text
+                    and max(bob_frames.keys(), default=0) >= kill_frame
+                ):
+                    reached_kill_frame = True
+                    break
+                time.sleep(0.25)
+
+            assert reached_kill_frame, (
+                f"Timed out waiting for Alice1 & Bob to reach frame {kill_frame}.\n"
+                f"Server stdout tail:\n{_read_text_safe(server_stdout_path)[-3000:]}"
+            )
+
+            # Kill Alice1 abruptly (SIGKILL) to simulate a hard crash/drop.
+            alice1_proc.kill()
+            alice1_proc.wait(timeout=5)
+            alice1_proc = None
+
+            # 3. Advance ~60 more live frames while Bob keeps playing solo.
+            solo_deadline = time.monotonic() + 30.0
+            bob_solo_frame = 0
+            while time.monotonic() < solo_deadline:
+                srv_text = _read_text_safe(server_stdout_path)
+                bob_text = _read_text_safe(bob_stdout_path) + "\n" + _read_text_safe(bob_env.write_dir / "infolog.txt")
+                assert server_proc.poll() is None, f"Server exited while Alice was dead:\n{srv_text[-3000:]}"
+                assert bob_proc.poll() is None, f"Bob exited while Alice was dead:\n{bob_text[-3000:]}"
+                bob_frames = _parse_reconnect_frames(bob_text, "BarResumeReconnectBob")
+                bob_solo_frame = max(bob_frames.keys(), default=0)
+                if bob_solo_frame >= bob_solo_target:
+                    break
+                time.sleep(0.2)
+
+            assert bob_solo_frame >= bob_solo_target, (
+                f"Bob did not advance to {bob_solo_target} after Alice1 crash (max={bob_solo_frame}).\n"
+                f"Server stdout tail:\n{_read_text_safe(server_stdout_path)[-3000:]}"
+            )
+
+            # 4. Launch a fresh spring-headless process for Alice2 (same password, fresh temp dir).
+            alice2_env = sandbox.create_isolated_env(run_dir / "alice2", BAR_DATA_DIR, DEMO_FIXTURE)
+            _link_engine_base_assets(alice2_env.write_dir, BAR_DATA_DIR)
+            _write_client_settings(alice2_env.write_dir)
+            _install_reconnect_alice_widget(alice2_env.write_dir, bob_solo_frame)
+
+            alice2_script = run_dir / "alice2_connect.txt"
+            _write_client_script(alice2_script, port, ALICE_NAME, ALICE_PASS)
+
+            alice2_proc = subprocess.Popen(
+                [
+                    str(alice2_env.headless_bin),
+                    "--isolation-dir",
+                    str(alice2_env.write_dir),
+                    "--nocolor",
+                    str(alice2_script),
+                ],
+                stdout=a2_out,
+                stderr=subprocess.STDOUT,
+                cwd=str(alice2_env.write_dir),
+                text=True,
+            )
+
+            # 5. Wait for Alice2 to reconnect, fast-forward packetCache, rejoin live play,
+            #    issue a live order, and stay synced with Bob for 120+ live frames.
+            reconnect_deadline = time.monotonic() + 180.0
+            reconnect_verified = False
+            while time.monotonic() < reconnect_deadline:
+                srv_text = _read_text_safe(server_stdout_path)
+                bob_text = _read_text_safe(bob_stdout_path) + "\n" + _read_text_safe(bob_env.write_dir / "infolog.txt")
+                alice2_text = _read_text_safe(alice2_stdout_path) + "\n" + _read_text_safe(alice2_env.write_dir / "infolog.txt")
+
+                if "[BarResume] DESYNC" in srv_text:
+                    pytest.fail(f"Server reported DESYNC during/after reconnect!\n{srv_text}")
+                assert server_proc.poll() is None, f"Server exited after reconnect:\n{srv_text[-3000:]}"
+                assert bob_proc.poll() is None, f"Bob exited after reconnect:\n{bob_text[-3000:]}"
+                assert alice2_proc.poll() is None, (
+                    f"Alice2 exited prematurely (rc={alice2_proc.poll()}).\n"
+                    f"Alice2 log:\n{alice2_text[-3000:]}\n"
+                    f"Server stdout:\n{srv_text[-3000:]}"
+                )
+
+                alice_connects = srv_text.count(f"[BarResume] CLIENT_CONNECTED player={ALICE_SLOT} name={ALICE_NAME}")
+                bob_frames = _parse_reconnect_frames(bob_text, "BarResumeReconnectBob")
+                if alice_connects >= 2 and bob_frame_at_reconnect_connect == 0:
+                    bob_frame_at_reconnect_connect = max(bob_frames.keys(), default=bob_solo_frame)
+
+                if bob_frame_at_reconnect_connect > 0:
+                    alice2_frames = _parse_reconnect_frames(alice2_text, "BarResumeReconnectAlice2")
+                    max_a2 = max(alice2_frames.keys(), default=0)
+                    max_bob = max(bob_frames.keys(), default=0)
+                    if caught_up_frame == 0 and max_a2 > bob_frame_at_reconnect_connect and (max_bob - max_a2) <= 60:
+                        caught_up_frame = max_a2
+
+                    if caught_up_frame > 0:
+                        shared_post_reconnect_frames = sorted(
+                            f
+                            for f in (set(alice2_frames.keys()) & set(bob_frames.keys()))
+                            if f >= caught_up_frame
+                        )
+                        live_sync_frames = [
+                            int(fr)
+                            for fr, _ in re.findall(
+                                r"\[BarResume\]\s+LIVE_SYNC\s+frame=(\d+)\s+checksum=0x([0-9a-fA-F]+)",
+                                srv_text,
+                            )
+                        ]
+                        if (
+                            len(shared_post_reconnect_frames) >= 3
+                            and (shared_post_reconnect_frames[-1] - shared_post_reconnect_frames[0]) >= 120
+                            and any(fr >= shared_post_reconnect_frames[-1] for fr in live_sync_frames)
+                            and "[BarResumeReconnectAlice2] LIVE_ORDER_ISSUED" in alice2_text
+                            and f"<{ALICE_NAME}> [BarResumeReconnect] alice2 back live at frame" in bob_text
+                        ):
+                            reconnect_verified = True
+                            break
+
+                time.sleep(0.5)
+
+            assert reconnect_verified, (
+                f"Timed out verifying post-reconnect live sync.\n"
+                f"bob_frame_at_reconnect_connect={bob_frame_at_reconnect_connect}, "
+                f"caught_up_frame={caught_up_frame}, "
+                f"shared_post_reconnect_frames={shared_post_reconnect_frames}\n"
+                f"Server stdout tail:\n{_read_text_safe(server_stdout_path)[-4000:]}\n"
+                f"Alice2 log tail:\n{_read_text_safe(alice2_env.write_dir / 'infolog.txt')[-3000:]}"
+            )
+    finally:
+        _terminate_process(alice1_proc)
+        _terminate_process(alice2_proc)
+        _terminate_process(bob_proc)
+        _terminate_process(server_proc)
+
+    assert alice2_env is not None
+    srv_text = _read_text_safe(server_stdout_path)
+    srv_infolog = _read_text_safe(server_env.write_dir / "infolog.txt")
+    alice1_log = _read_text_safe(alice1_stdout_path) + "\n" + _read_text_safe(alice1_env.write_dir / "infolog.txt")
+    alice2_log = _read_text_safe(alice2_stdout_path) + "\n" + _read_text_safe(alice2_env.write_dir / "infolog.txt")
+    bob_log = _read_text_safe(bob_stdout_path) + "\n" + _read_text_safe(bob_env.write_dir / "infolog.txt")
+
+    # 1. Server authenticated Alice twice (initial resume + mid-game reconnect).
+    assert srv_text.count(f"[BarResume] CLIENT_CONNECTED player={ALICE_SLOT} name={ALICE_NAME}") == 2
+    assert f"[BarResume] STATE=LIVE frame={target_frame}" in srv_text
+
+    # 2. Both Alice2 and Bob report identical client-side checksums across 120+ post-catchup live frames.
+    assert caught_up_frame > bob_frame_at_reconnect_connect
+    alice2_frames = _parse_reconnect_frames(alice2_log, "BarResumeReconnectAlice2")
+    bob_frames = _parse_reconnect_frames(bob_log, "BarResumeReconnectBob")
+    shared = sorted(
+        f for f in (set(alice2_frames.keys()) & set(bob_frames.keys())) if f >= caught_up_frame
+    )
+    assert len(shared) >= 3 and (shared[-1] - shared[0]) >= 120, (
+        f"Expected >=120 post-reconnect live frames shared between Alice2 and Bob; got {shared}"
+    )
+    for f in shared:
+        a_alice, a_bob, a_chk = alice2_frames[f]
+        b_alice, b_bob, b_chk = bob_frames[f]
+        assert a_alice == ALICE_NAME and b_alice == ALICE_NAME
+        assert a_bob == BOB_NAME and b_bob == BOB_NAME
+        assert a_chk == b_chk, f"Checksum diverged at post-reconnect frame {f}: alice2={a_chk} bob={b_chk}"
+
+    # 3. Server LIVE_SYNC confirmed post-reconnect frames with zero desyncs.
+    live_sync_map = {
+        int(fr): chk
+        for fr, chk in re.findall(
+            r"\[BarResume\]\s+LIVE_SYNC\s+frame=(\d+)\s+checksum=0x([0-9a-fA-F]+)",
+            srv_text,
+        )
+    }
+    post_reconnect_server_syncs = [fr for fr in sorted(live_sync_map) if fr >= shared[0]]
+    assert len(post_reconnect_server_syncs) >= 2 and post_reconnect_server_syncs[-1] >= shared[-1], (
+        f"Missing server LIVE_SYNC after reconnect (shared={shared}, server={post_reconnect_server_syncs})"
+    )
+
+    # 4. Reconnected Alice2 issued a real unit order and live chat observed by Bob.
+    a2_order = re.search(
+        r"\[BarResumeReconnectAlice2\] LIVE_ORDER_ISSUED frame=(\d+) unit=(\d+) myName=(\S+)",
+        alice2_log,
+    )
+    assert a2_order is not None, f"Missing Alice2 post-reconnect LIVE_ORDER_ISSUED:\n{alice2_log[-2000:]}"
+    assert a2_order.group(3) == ALICE_NAME
+    assert f"<{ALICE_NAME}> [BarResumeReconnect] alice2 back live at frame" in bob_log
+
+    # 5. Zero desyncs anywhere.
+    _assert_no_desyncs("server_stdout", srv_text)
+    _assert_no_desyncs("server_infolog", srv_infolog)
+    _assert_no_desyncs("alice1_log", alice1_log)
+    _assert_no_desyncs("alice2_log", alice2_log)
+    _assert_no_desyncs("bob_log", bob_log)
+
+    # 6. Host BAR directories remained completely untouched.
+    bar_mtimes_after = _snapshot_bar_mtimes(BAR_DATA_DIR, DEMO_FIXTURE)
+    assert bar_mtimes_after == bar_mtimes_before, (
+        f"Host BAR data/state dir was modified! before={bar_mtimes_before} after={bar_mtimes_after}"
+    )

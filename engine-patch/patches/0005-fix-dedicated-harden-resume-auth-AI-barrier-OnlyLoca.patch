@@ -1,0 +1,275 @@
+From bfcac3a9219a5775333c6342c4971e62ad12f5cb Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Fri, 18 Dec 2026 08:18:46 +0000
+Subject: [PATCH 5/5] fix(dedicated): harden resume auth, AI barrier, OnlyLocal
+ override, and live reconnect
+
+---
+ rts/Net/GameServer.cpp                   | 85 +++++++++++++++++++++---
+ rts/Net/ResumeController.cpp             |  4 +-
+ rts/builds/dedicated/main.cpp            |  2 +
+ test/engine/Net/testResumeController.cpp | 24 +++++++
+ 4 files changed, 102 insertions(+), 13 deletions(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index 59b2681..0e17936 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -1177,7 +1177,29 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 						hostif->SendPlayerJoined(playerNum, players[playerNum].name);
+ 					break;
+ 				}
+-				players[playerNum].name = reportedName;
++				if (IsResumeMode()) {
++					// On mid-game reconnect during Live, stock clients load verbatim demo GameData
++					// and report the original demo player's name in NETMSG_PLAYERNAME. Preserve the
++					// configured resume slot/worker name instead of reverting it.
++					std::string effectiveName = reportedName;
++					for (const ResumeSlotConfig& slot : resumeController->GetSlots()) {
++						if (slot.playerNum == static_cast<int>(playerNum)
++							&& (slot.role == "human" || slot.role == "spectator")
++							&& !slot.newName.empty()) {
++							effectiveName = slot.newName;
++							break;
++						}
++					}
++					for (const ResumeAIWorkerConfig& worker : resumeController->GetAIWorkers()) {
++						if (worker.playerNum == static_cast<int>(playerNum) && !worker.name.empty()) {
++							effectiveName = worker.name;
++							break;
++						}
++					}
++					players[playerNum].name = effectiveName;
++				} else {
++					players[playerNum].name = reportedName;
++				}
+ 				players[playerNum].myState = GameParticipant::INGAME;
+ 				Broadcast(CBaseNetProtocol::Get().SendPlayerInfo(a, 0, 0)); // reset pathing display
+ 				Message(spring::format(PlayerJoined, players[playerNum].GetType(), players[playerNum].name.c_str()), false);
+@@ -3094,11 +3116,24 @@ unsigned CGameServer::BindConnection(
+ 				return {"Game has already started", false, false};
+ 			}
+ 
+-			if (!canReconnect || !gp.clientLink->CheckTimeout(-1))
++			if (!canReconnect)
+ 				return {"User can not reconnect", false, false};
+ 
+-			if (!reconnect)
+-				return {"", true, true};
++			// Every resume slot uses a unique per-slot password. During Live play,
++			// allow a fresh client process (!reconnect) from a new endpoint to
++			// immediately replace a crashed/stale link instead of waiting for
++			// ReconnectTimeout (which may be configured to 60s).
++			if (!reconnect) {
++				if (gp.clientLink->CheckTimeout(-1)
++					|| (resumeController->GetState() == ResumeState::Live
++						&& gp.clientLink->GetFullAddress() != clientLink->GetFullAddress())) {
++					return {"", true, true};
++				}
++				return {"User can not reconnect", false, false};
++			}
++
++			if (!gp.clientLink->CheckTimeout(-1))
++				return {"User can not reconnect", false, false};
+ 
+ 			if (gp.clientLink->GetFullAddress() != clientLink->GetFullAddress())
+ 				return {"", true, false};
+@@ -3121,7 +3156,9 @@ unsigned CGameServer::BindConnection(
+ 		const ResumeAIWorkerConfig* worker = (slot == nullptr) ? resumeController->FindAIWorkerByPassword(clientPassword) : nullptr;
+ 
+ 		if (slot != nullptr) {
+-			if (slot->role == "spectator") {
++			if (slot->role != "human" && slot->role != "spectator") {
++				errMsg = "Invalid resume password";
++			} else if (slot->role == "spectator") {
+ 				if (static_cast<size_t>(slot->playerNum) >= scriptPlayerCount) {
+ 					const std::string specName = slot->newName.empty() ? clientName : slot->newName;
+ 					ensureDynamicSpectatorSlot(slot->playerNum, specName, slot->password);
+@@ -3265,6 +3302,14 @@ unsigned CGameServer::BindConnection(
+ 	if (newPlayer.isMidgameJoin)
+ 		clientLink->SendData(CBaseNetProtocol::Get().SendCreateNewPlayer(newPlayerNumber, newPlayer.spectator, newPlayer.team, newPlayer.name));
+ 
++	// A fresh client (!reconnect) arriving while the previous link is still in its
++	// 1s DISCONNECTING flush window must get a full Connected()+packetCache handoff,
++	// not ReconnectTo().
++	if (!reconnect && newPlayer.myState == GameParticipant::State::DISCONNECTING && newPlayer.clientLink != nullptr) {
++		newPlayer.clientLink->Close(false);
++		newPlayer.clientLink.reset();
++	}
++
+ 	// there is an open link -> reconnect
+ 	if (newPlayer.clientLink != nullptr) {
+ 		newPlayer.clientLink->ReconnectTo(*clientLink);
+@@ -3725,6 +3770,11 @@ void CGameServer::StepResumeDemoReplay()
+ 						if (deadTeam < teams.size()) {
+ 							teams[deadTeam].SetActive(false);
+ 							teams[deadTeam].SetLeader(-1);
++							for (GameParticipant& p : players) {
++								if (p.team == static_cast<int>(deadTeam) && !p.spectator) {
++									p.spectator = true;
++								}
++							}
+ 						}
+ 					}
+ 				}
+@@ -3852,7 +3902,7 @@ void CGameServer::StepResumeSyncBarrier()
+ 			resumeSyncComplete = true;
+ 
+ 			for (const ResumeSlotConfig& slot : resumeController->GetSlots()) {
+-				if (slot.role == "human" && !slot.newName.empty() && slot.playerNum >= 0 && slot.playerNum < static_cast<int>(players.size())) {
++				if ((slot.role == "human" || slot.role == "spectator") && !slot.newName.empty() && slot.playerNum >= 0 && slot.playerNum < static_cast<int>(players.size())) {
+ 					GameParticipant& gp = players[slot.playerNum];
+ 					if (gp.clientLink != nullptr) {
+ 						gp.name = slot.newName;
+@@ -3876,7 +3926,7 @@ void CGameServer::StepResumeSyncBarrier()
+ 			return;
+ 		}
+ 		if (timedOut && !allAlive) {
+-			LOG_L(L_WARNING, "[BarResume] AI attach barrier timed out after 20s; continuing to Live");
++			EmitResumeStatus("[BarResume] WARNING AI attach barrier timed out after 20s; continuing to Live");
+ 		}
+ 		FinalizeResumeAIWorkers();
+ 		resumeAIWorkersFinalized = true;
+@@ -3917,7 +3967,18 @@ void CGameServer::PrepareResumeAIWorkers()
+ 	if (aiWorkers.empty())
+ 		return;
+ 
+-	// Collect active expected teams per connected AI worker first.
++	auto hasActiveSkirmishAIOnTeam = [&](int teamId) -> bool {
++		for (size_t aiId = 0; aiId < skirmishAIs.size(); ++aiId) {
++			if (!skirmishAIs[aiId].first)
++				continue;
++			if (skirmishAIs[aiId].second.team == teamId)
++				return true;
++		}
++		return false;
++	};
++
++	// Collect active expected teams per connected AI worker first, skipping any
++	// team that already has an active SkirmishAI (e.g. from the replayed demo).
+ 	for (const ResumeAIWorkerConfig& worker : aiWorkers) {
+ 		if (worker.playerNum < 0 || static_cast<size_t>(worker.playerNum) >= players.size())
+ 			continue;
+@@ -3929,6 +3990,8 @@ void CGameServer::PrepareResumeAIWorkers()
+ 				continue;
+ 			if (!teams[teamId].IsActive())
+ 				continue;
++			if (hasActiveSkirmishAIOnTeam(teamId))
++				continue;
+ 			resumeExpectedAITeams.emplace_back(worker.playerNum, teamId);
+ 		}
+ 	}
+@@ -3947,8 +4010,8 @@ void CGameServer::PrepareResumeAIWorkers()
+ 		Broadcast(std::shared_ptr<const RawPacket>(CommandMessage(Action("cheat 1"), SERVER_PLAYER).Pack()));
+ 	}
+ 
+-	// Join each AI worker into its first assigned active team so its allyTeam matches
+-	// and eventHandler.PlayerChanged() fires on the paused spring-headless worker.
++	// Join each AI worker into its first assigned active team that still needs an AI
++	// so its allyTeam matches and eventHandler.PlayerChanged() fires on the paused worker.
+ 	for (const ResumeAIWorkerConfig& worker : aiWorkers) {
+ 		if (worker.playerNum < 0 || static_cast<size_t>(worker.playerNum) >= players.size())
+ 			continue;
+@@ -3960,6 +4023,8 @@ void CGameServer::PrepareResumeAIWorkers()
+ 				continue;
+ 			if (!teams[teamId].IsActive())
+ 				continue;
++			if (hasActiveSkirmishAIOnTeam(teamId))
++				continue;
+ 
+ 			Broadcast(CBaseNetProtocol::Get().SendJoinTeam(
+ 				static_cast<uint8_t>(worker.playerNum),
+diff --git a/rts/Net/ResumeController.cpp b/rts/Net/ResumeController.cpp
+index 364e59c..7f96f03 100644
+--- a/rts/Net/ResumeController.cpp
++++ b/rts/Net/ResumeController.cpp
+@@ -7,7 +7,6 @@
+ 
+ #include <algorithm>
+ #include <fstream>
+-#include <memory>
+ #include <unordered_set>
+ 
+ namespace {
+@@ -384,7 +383,6 @@ bool CResumeController::ShouldAcceptClientPacket(int playerNum, uint8_t opcode)
+ 	// gameplay/simulation-mutating client packets while allowing handshake,
+ 	// keepalive, telemetry, and sync responses.
+ 	switch (opcode) {
+-		case NETMSG_KEYFRAME:
+ 		case NETMSG_QUIT:
+ 		case NETMSG_PLAYERNAME:
+ 		case NETMSG_PATH_CHECKSUM:
+@@ -426,7 +424,7 @@ const ResumeSlotConfig* CResumeController::FindSlotByPassword(const std::string&
+ 		return nullptr;
+ 	}
+ 	for (const auto& slot : slots) {
+-		if (slot.password == passwd) {
++		if ((slot.role == "human" || slot.role == "spectator") && slot.password == passwd) {
+ 			return &slot;
+ 		}
+ 	}
+diff --git a/rts/builds/dedicated/main.cpp b/rts/builds/dedicated/main.cpp
+index a6cbc9f..d662e51 100644
+--- a/rts/builds/dedicated/main.cpp
++++ b/rts/builds/dedicated/main.cpp
+@@ -219,6 +219,8 @@ int main(int argc, char* argv[])
+ 				return 1;
+ 			}
+ 
++			// Always bind udpListener in resume mode even if the source replay had OnlyLocal=1.
++			dsGameSetup->onlyLocal = false;
+ 			dsGameSetup->LoadStartPositions(false); // reduced mode; map/mod checksums come verbatim from demo GameData
+ 
+ 			if (!resumeController->HasDemoRandSeed()) {
+diff --git a/test/engine/Net/testResumeController.cpp b/test/engine/Net/testResumeController.cpp
+index 7525f21..597f9db 100644
+--- a/test/engine/Net/testResumeController.cpp
++++ b/test/engine/Net/testResumeController.cpp
+@@ -110,6 +110,28 @@ TEST_CASE("CResumeController LoadConfig parses valid config and rejects invalid
+ 		CHECK(ctrl.FindAIWorkerByPassword("pw_alice") == nullptr);
+ 	}
+ 
++	SECTION("FindSlotByPassword ignores passwords on ai and unclaimed slots")
++	{
++		const std::string json = R"({
++			"slots": [
++				{ "playerNum": 0, "role": "human", "newName": "Alice", "password": "pw_human", "teamId": 0 },
++				{ "playerNum": 1, "role": "ai", "newName": "Bot1", "password": "pw_ai_slot", "teamId": 1, "aiShortName": "BARb" },
++				{ "playerNum": 2, "role": "unclaimed", "password": "pw_unclaimed", "teamId": 2 },
++				{ "playerNum": 3, "role": "spectator", "newName": "Spec", "password": "pw_spec" }
++			],
++			"aiWorkers": []
++		})";
++		TempJsonFile cfg(json);
++
++		CResumeController ctrl;
++		REQUIRE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++		CHECK(ctrl.FindSlotByPassword("pw_human") != nullptr);
++		CHECK(ctrl.FindSlotByPassword("pw_spec") != nullptr);
++		CHECK(ctrl.FindSlotByPassword("pw_ai_slot") == nullptr);
++		CHECK(ctrl.FindSlotByPassword("pw_unclaimed") == nullptr);
++		CHECK(ctrl.GetExpectedClientCount() == 2);
++	}
++
+ 	SECTION("uses expected defaults for optional top-level fields")
+ 	{
+ 		const std::string json = R"({
+@@ -392,6 +414,7 @@ TEST_CASE("CResumeController ShouldAcceptClientPacket enforces state-based packe
+ 		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_SHARE));
+ 		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_AICOMMAND));
+ 		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_AI_CREATED));
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_KEYFRAME));
+ 
+ 		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_SYNCRESPONSE));
+ 		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_PING));
+@@ -409,6 +432,7 @@ TEST_CASE("CResumeController ShouldAcceptClientPacket enforces state-based packe
+ 			CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_COMMAND));
+ 			CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_LUAMSG));
+ 			CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_PAUSE));
++			CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_KEYFRAME));
+ 			CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_SYNCRESPONSE));
+ 			CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_PING));
+ 			CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_CPU_USAGE));
+-- 
+2.53.0
+
