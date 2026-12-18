@@ -1,6 +1,7 @@
 import type {
   LocalReplayEntry,
   MatchStatus,
+  MatchSyncProgress,
   ReplayTeamInfo,
   SlotAssignment,
 } from '@bar-resume/shared';
@@ -413,6 +414,92 @@ export function formatReplayDate(mtimeMs: number): string {
   const hours = String(d.getHours()).padStart(2, '0');
   const mins = String(d.getMinutes()).padStart(2, '0');
   return `${year}-${month}-${day} ${hours}:${mins}`;
+}
+
+export interface BulkAiActionState {
+  visible: boolean;
+  canFillAi: boolean;
+  canClearAi: boolean;
+  eligibleUnclaimedCount: number;
+  aiCount: number;
+}
+
+export interface InGameSlotBadge {
+  label: string;
+  tone: 'ingame' | 'waiting';
+}
+
+export function getBulkAiActionState(
+  slots: RoomSlot[],
+  isHost: boolean,
+  isMatchActive: boolean,
+): BulkAiActionState {
+  if (!isHost) {
+    return {
+      visible: false,
+      canFillAi: false,
+      canClearAi: false,
+      eligibleUnclaimedCount: 0,
+      aiCount: 0,
+    };
+  }
+
+  const humanTeamIds = new Set<number>();
+  for (const slot of slots) {
+    if (slot.mode === 'human' && slot.claimedByMemberId !== null) {
+      humanTeamIds.add(slot.teamId);
+    }
+  }
+
+  let eligibleUnclaimedCount = 0;
+  let aiCount = 0;
+  for (const slot of slots) {
+    if (
+      slot.originalStatus !== 'resigned' &&
+      slot.originalStatus !== 'spectator' &&
+      slot.mode === 'unclaimed' &&
+      slot.claimedByMemberId === null &&
+      !humanTeamIds.has(slot.teamId)
+    ) {
+      eligibleUnclaimedCount += 1;
+    } else if (slot.mode === 'ai') {
+      aiCount += 1;
+    }
+  }
+
+  return {
+    visible: true,
+    canFillAi: !isMatchActive && eligibleUnclaimedCount > 0,
+    canClearAi: !isMatchActive && aiCount > 0,
+    eligibleUnclaimedCount,
+    aiCount,
+  };
+}
+
+export function getInGameSlotStatus(
+  slot: RoomSlot,
+  matchStatus: MatchStatus,
+  connectedPlayerNums: readonly number[] | undefined,
+): InGameSlotBadge | null {
+  if (!isMatchStatusActive(matchStatus)) {
+    return null;
+  }
+  if (
+    slot.claimedByMemberId === null ||
+    (slot.mode !== 'human' && slot.mode !== 'spectator')
+  ) {
+    return null;
+  }
+  if (connectedPlayerNums?.includes(slot.playerNum)) {
+    return { label: 'In-Game', tone: 'ingame' };
+  }
+  return { label: 'Waiting for BAR...', tone: 'waiting' };
+}
+
+export function formatSyncBarrierCaption(
+  syncProgress: MatchSyncProgress,
+): string {
+  return `Syncing at ${formatFramesAsTime(syncProgress.frame)} — ${syncProgress.synced}/${syncProgress.total} clients ready`;
 }
 
 export function filterLocalReplays(

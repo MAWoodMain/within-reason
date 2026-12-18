@@ -15,6 +15,7 @@ import type {
   ClientWsMessage,
   LocalReplayEntry,
   MatchStatus,
+  MatchTelemetry,
   ReplayPreviewData,
   ResumeConfigJson,
   RoomState,
@@ -68,7 +69,9 @@ export interface MatchControllerContext {
     currentFrame?: number,
     targetFrame?: number,
     matchError?: string,
+    telemetry?: MatchTelemetry,
   ) => void;
+  emitTelemetry?: (telemetry: MatchTelemetry) => void;
 }
 
 export interface MatchController {
@@ -968,6 +971,33 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               break;
             }
 
+            case 'set_all_unclaimed_mode': {
+              if (msg.mode !== 'ai' && msg.mode !== 'unclaimed') {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'set_all_unclaimed_mode requires mode ai|unclaimed',
+                  400,
+                );
+              }
+              const validatedAi = validateAiSlotInputs(
+                msg.aiShortName,
+                msg.aiVersion,
+                undefined,
+              );
+              const nextState = roomManager.setAllUnclaimedMode(
+                roomId,
+                auth.memberId,
+                msg.mode,
+                validatedAi.aiShortName,
+                validatedAi.aiVersion,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
             case 'set_ready': {
               if (typeof msg.ready !== 'boolean') {
                 throw new RoomError(
@@ -1021,10 +1051,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 );
               }
 
+              const emptyTelemetry: MatchTelemetry = {
+                connectedPlayerNums: [],
+                syncProgress: null,
+                recentLogs: [],
+              };
               const waitingState = roomManager.updateMatchStatus(
                 roomId,
                 'WAITING_FOR_CLIENTS',
                 'Starting server and waiting for clients',
+                undefined,
+                undefined,
+                emptyTelemetry,
               );
               if (waitingState) {
                 broadcastToRoom(roomId, {
@@ -1037,6 +1075,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 status: 'WAITING_FOR_CLIENTS',
                 detail: 'Starting server and waiting for clients',
                 targetFrame: currentState.targetFrame,
+                telemetry: emptyTelemetry,
               });
 
               const aiWorkerAssignments = roomManager.getAIWorkerAssignments(
@@ -1050,6 +1089,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 currentFrame,
                 targetFrame,
                 matchError,
+                telemetry,
               ) => {
                 const updated = roomManager.updateMatchStatus(
                   roomId,
@@ -1057,6 +1097,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   detail,
                   currentFrame,
                   matchError,
+                  telemetry,
                 );
                 if (!updated) {
                   return;
@@ -1071,6 +1112,23 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   detail,
                   currentFrame,
                   targetFrame,
+                  ...(telemetry ? { telemetry } : {}),
+                });
+              };
+
+              const emitTelemetry: MatchControllerContext['emitTelemetry'] = (
+                telemetry,
+              ) => {
+                const updated = roomManager.updateMatchTelemetry(
+                  roomId,
+                  telemetry,
+                );
+                if (!updated) {
+                  return;
+                }
+                broadcastToRoom(roomId, {
+                  type: 'room_state',
+                  state: updated,
                 });
               };
 
@@ -1083,6 +1141,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   aiWorkerAssignments,
                   roomState: waitingState ?? currentState,
                   emitStatus,
+                  emitTelemetry,
                 });
               } catch (err) {
                 const currentStatus = roomManager.hasRoom(roomId)

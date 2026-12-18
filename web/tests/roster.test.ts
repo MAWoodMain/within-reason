@@ -14,6 +14,9 @@ import {
   formatMatchStatusLabel,
   formatReplayDate,
   formatReplayFileSize,
+  formatSyncBarrierCaption,
+  getBulkAiActionState,
+  getInGameSlotStatus,
   getSlotActionModel,
   groupSlotsByAllyTeam,
   isLaunchEnabled,
@@ -388,5 +391,123 @@ describe('launch URI, CLI fallback, invite links, status labels, and colors', ()
     expect(filterLocalReplays(entries, 'kings 2026-12-17')).toEqual([entries[0]]);
     expect(filterLocalReplays(entries, 'supreme v2.1')).toEqual([entries[1]]);
     expect(filterLocalReplays(entries, 'nonexistent')).toEqual([]);
+  });
+});
+
+describe('bulk AI toolbar, in-game slot badges, and sync barrier caption', () => {
+  it('computes host bulk AI action availability accurately (skipping resigned, spectator, human, and co-op human teams)', () => {
+    const slots: SlotAssignment[] = [
+      makeSlot({
+        playerNum: 0,
+        teamId: 0,
+        allyTeamId: 0,
+        mode: 'human',
+        claimedByMemberId: 'host',
+        claimedByName: 'Alice',
+      }),
+      // Co-op teammate sharing team 0 with human host -> NOT eligible for AI
+      makeSlot({
+        playerNum: 1,
+        teamId: 0,
+        allyTeamId: 0,
+        mode: 'unclaimed',
+      }),
+      // Open active slot on team 1 -> eligible
+      makeSlot({
+        playerNum: 2,
+        teamId: 1,
+        allyTeamId: 1,
+        mode: 'unclaimed',
+      }),
+      // Already AI
+      makeSlot({
+        playerNum: 3,
+        teamId: 2,
+        allyTeamId: 1,
+        mode: 'ai',
+        aiShortName: 'BARb',
+      }),
+      // Resigned & Spectator
+      makeSlot({
+        playerNum: 4,
+        teamId: 3,
+        allyTeamId: 1,
+        originalStatus: 'resigned',
+        mode: 'unclaimed',
+      }),
+      makeSlot({
+        playerNum: 5,
+        teamId: 0,
+        allyTeamId: null,
+        originalStatus: 'spectator',
+        mode: 'spectator',
+      }),
+    ];
+
+    expect(getBulkAiActionState(slots, false, false)).toEqual({
+      visible: false,
+      canFillAi: false,
+      canClearAi: false,
+      eligibleUnclaimedCount: 0,
+      aiCount: 0,
+    });
+
+    expect(getBulkAiActionState(slots, true, false)).toEqual({
+      visible: true,
+      canFillAi: true,
+      canClearAi: true,
+      eligibleUnclaimedCount: 1,
+      aiCount: 1,
+    });
+
+    // Disabled while match is active
+    expect(getBulkAiActionState(slots, true, true)).toEqual({
+      visible: true,
+      canFillAi: false,
+      canClearAi: false,
+      eligibleUnclaimedCount: 1,
+      aiCount: 1,
+    });
+  });
+
+  it('computes In-Game vs Waiting for BAR... badge for claimed slots during active match only', () => {
+    const claimedHuman = makeSlot({
+      playerNum: 0,
+      mode: 'human',
+      claimedByMemberId: 'm1',
+      claimedByName: 'Alice',
+    });
+    const claimedSpec = makeSlot({
+      playerNum: 4,
+      originalStatus: 'spectator',
+      mode: 'spectator',
+      allyTeamId: null,
+      claimedByMemberId: 'm2',
+      claimedByName: 'Bob',
+    });
+    const aiSlot = makeSlot({ playerNum: 1, mode: 'ai' });
+
+    expect(getInGameSlotStatus(claimedHuman, 'IDLE', [0])).toBeNull();
+    expect(getInGameSlotStatus(claimedHuman, 'STOPPED', [0])).toBeNull();
+    expect(getInGameSlotStatus(aiSlot, 'LIVE', [1])).toBeNull();
+
+    expect(getInGameSlotStatus(claimedHuman, 'WAITING_FOR_CLIENTS', [])).toEqual({
+      label: 'Waiting for BAR...',
+      tone: 'waiting',
+    });
+    expect(getInGameSlotStatus(claimedHuman, 'SYNC_BARRIER', [0])).toEqual({
+      label: 'In-Game',
+      tone: 'ingame',
+    });
+    expect(getInGameSlotStatus(claimedSpec, 'LIVE', [4])).toEqual({
+      label: 'In-Game',
+      tone: 'ingame',
+    });
+  });
+
+  it('formats sync barrier caption with MM:SS timestamp and ready count', () => {
+    expect(
+      formatSyncBarrierCaption({ frame: 9000, synced: 2, total: 4 }),
+    ).toBe('Syncing at 05:00 — 2/4 clients ready');
   });
 });

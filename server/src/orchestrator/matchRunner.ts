@@ -5,7 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-import type { MatchStatus, ResumeConfigJson } from '@bar-resume/shared';
+import type {
+  MatchStatus,
+  MatchSyncProgress,
+  MatchTelemetry,
+  ResumeConfigJson,
+} from '@bar-resume/shared';
 
 import type { MatchController, MatchControllerContext } from '../index.js';
 import {
@@ -26,6 +31,7 @@ export interface MatchStateEvent {
   currentFrame?: number;
   targetFrame?: number;
   matchError?: string;
+  telemetry?: MatchTelemetry;
 }
 
 export interface MatchRunnerOptions {
@@ -72,6 +78,43 @@ const DEFAULT_STARTUP_TIMEOUT_MS = 20_000;
 const DEFAULT_STOP_GRACE_MS = 5_000;
 const SIGKILL_WAIT_MS = 2_000;
 const MAX_RECENT_LOGS = 80;
+const MAX_TELEMETRY_LOGS = 30;
+const MAX_TELEMETRY_LINE_LEN = 300;
+
+/**
+ * Strips ANSI/control characters and redacts passwords/tokens/secrets before
+ * exposing server log lines to room members.
+ */
+export function sanitizeTelemetryLogLine(raw: string): string {
+  let cleaned = raw
+    .replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\r\n]+/g, ' ')
+    .trim();
+
+  if (!cleaned) {
+    return '';
+  }
+
+  cleaned = cleaned
+    .replace(
+      /(password|passwd|mypasswd|token|secret|hostsecret)(\s*[=:]\s*)([^\s&,;'"}\]]+)/gi,
+      '$1$2[REDACTED]',
+    )
+    .replace(
+      /("(?:password|passwd|myPasswd|token|secret|hostSecret)"\s*:\s*")([^"]*)(")/gi,
+      '$1[REDACTED]$3',
+    )
+    .replace(
+      /([?&](?:token|password|passwd|secret|hostSecret)=)([^&\s'"]+)/gi,
+      '$1[REDACTED]',
+    )
+    .replace(/(Bearer\s+)(\S+)/gi, '$1[REDACTED]');
+
+  if (cleaned.length > MAX_TELEMETRY_LINE_LEN) {
+    cleaned = `${cleaned.slice(0, MAX_TELEMETRY_LINE_LEN - 3)}...`;
+  }
+  return cleaned;
+}
 
 const BAR_PRD_HTTP_SEARCH_URL = 'https://files-cdn.beyondallreason.dev/find';
 const BAR_PRD_RAPID_USE_STREAMER = 'false';
@@ -585,6 +628,9 @@ export class MatchRunner extends EventEmitter {
   private stopPromise: Promise<void> | null = null;
   private cleanupPromise: Promise<void> | null = null;
   private recentLogs: string[] = [];
+  private connectedPlayerNums = new Set<number>();
+  private syncProgress: MatchSyncProgress | null = null;
+  private telemetryLogs: string[] = [];
 
   private startupResolve: (() => void) | null = null;
   private startupReject: ((err: Error) => void) | null = null;
@@ -613,6 +659,14 @@ export class MatchRunner extends EventEmitter {
 
   getRecentLogs(): string[] {
     return [...this.recentLogs];
+  }
+
+  getTelemetry(): MatchTelemetry {
+    return {
+      connectedPlayerNums: [...this.connectedPlayerNums].sort((a, b) => a - b),
+      syncProgress: this.syncProgress ? { ...this.syncProgress } : null,
+      recentLogs: [...this.telemetryLogs],
+    };
   }
 
   /**
@@ -647,6 +701,8 @@ export class MatchRunner extends EventEmitter {
     this.stopPromise = null;
     this.cleanupPromise = null;
     this.recentLogs = [];
+    this.resetTelemetry();
+    this.emitTelemetry();
     this.children = [];
     this.workerCount = 0;
     this.targetFrame = config.targetFrame;
@@ -1005,11 +1061,15 @@ export class MatchRunner extends EventEmitter {
     }
 
     if (downloadingParts.length > 0) {
+      const detail = `Downloading missing ${downloadingParts.join(' and ')}...`;
+      this.pushTelemetryLog(detail);
       this.emitState({
         status: 'WAITING_FOR_CLIENTS',
-        detail: `Downloading missing ${downloadingParts.join(' and ')}...`,
+        detail,
         targetFrame: this.targetFrame,
+        telemetry: this.getTelemetry(),
       });
+      this.emitTelemetry();
     }
 
     await new Promise<void>((resolve, reject) => {
@@ -1205,6 +1265,27 @@ export class MatchRunner extends EventEmitter {
     }
   }
 
+  private resetTelemetry(): void {
+    this.connectedPlayerNums.clear();
+    this.syncProgress = null;
+    this.telemetryLogs = [];
+  }
+
+  private pushTelemetryLog(line: string): void {
+    const sanitized = sanitizeTelemetryLogLine(line);
+    if (!sanitized) {
+      return;
+    }
+    this.telemetryLogs.push(sanitized);
+    if (this.telemetryLogs.length > MAX_TELEMETRY_LOGS) {
+      this.telemetryLogs.shift();
+    }
+  }
+
+  private emitTelemetry(): void {
+    this.emit('telemetry', this.getTelemetry());
+  }
+
   private resolveStartup(): void {
     if (this.startupSettled) {
       return;
@@ -1231,7 +1312,15 @@ export class MatchRunner extends EventEmitter {
   }
 
   private handleDedicatedLine(line: string): void {
-    if (!line.includes('[BarResume]')) {
+    const isBarResume = line.includes('[BarResume]');
+    const isDownloadLine = line.includes('Downloading missing ');
+    if (!isBarResume && !isDownloadLine) {
+      return;
+    }
+
+    if (isDownloadLine && !isBarResume) {
+      this.pushTelemetryLog(line);
+      this.emitTelemetry();
       return;
     }
 
@@ -1242,14 +1331,45 @@ export class MatchRunner extends EventEmitter {
     );
     if (waitingMatch) {
       const expected = waitingMatch[1];
+      this.syncProgress = null;
+      this.pushTelemetryLog(line);
+      const telemetry = this.getTelemetry();
       this.emitState({
         status: 'WAITING_FOR_CLIENTS',
         detail: expected
           ? `Waiting for ${expected} client(s) (expected=${expected})`
           : 'Waiting for clients',
         targetFrame: this.targetFrame,
+        telemetry,
       });
+      this.emitTelemetry();
       this.resolveStartup();
+      return;
+    }
+
+    const clientConnectedMatch = line.match(
+      /\[BarResume\]\s+CLIENT_CONNECTED\s+player=(\d+)/,
+    );
+    if (clientConnectedMatch) {
+      const playerNum = Number(clientConnectedMatch[1]);
+      if (Number.isInteger(playerNum) && playerNum >= 0) {
+        this.connectedPlayerNums.add(playerNum);
+      }
+      this.pushTelemetryLog(line);
+      this.emitTelemetry();
+      return;
+    }
+
+    const clientDisconnectedMatch = line.match(
+      /\[BarResume\]\s+CLIENT_DISCONNECTED\s+player=(\d+)/,
+    );
+    if (clientDisconnectedMatch) {
+      const playerNum = Number(clientDisconnectedMatch[1]);
+      if (Number.isInteger(playerNum) && playerNum >= 0) {
+        this.connectedPlayerNums.delete(playerNum);
+      }
+      this.pushTelemetryLog(line);
+      this.emitTelemetry();
       return;
     }
 
@@ -1258,12 +1378,17 @@ export class MatchRunner extends EventEmitter {
     );
     if (replayingMatch) {
       const tf = replayingMatch[1] ? Number(replayingMatch[1]) : this.targetFrame;
+      this.syncProgress = null;
+      this.pushTelemetryLog(line);
+      const telemetry = this.getTelemetry();
       this.emitState({
         status: 'REPLAYING_DEMO',
         detail: `Replaying demo to frame ${tf}`,
         currentFrame: 0,
         targetFrame: tf,
+        telemetry,
       });
+      this.emitTelemetry();
       return;
     }
 
@@ -1272,26 +1397,48 @@ export class MatchRunner extends EventEmitter {
     );
     if (syncBarrierMatch) {
       const frame = Number(syncBarrierMatch[1]);
-      const synced = syncBarrierMatch[2];
-      const total = syncBarrierMatch[3];
+      const syncedNum = Number(syncBarrierMatch[2]);
+      const totalNum = Number(syncBarrierMatch[3]);
+      this.syncProgress = {
+        frame,
+        synced: syncedNum,
+        total: totalNum,
+      };
+      this.pushTelemetryLog(line);
+      const telemetry = this.getTelemetry();
       this.emitState({
         status: 'SYNC_BARRIER',
-        detail: `Sync barrier at frame ${frame} (${synced}/${total})`,
+        detail: `Sync barrier at frame ${frame} (${syncedNum}/${totalNum})`,
         currentFrame: frame,
         targetFrame: this.targetFrame,
+        telemetry,
       });
+      this.emitTelemetry();
+      return;
+    }
+
+    const aiAttachedOrAlive =
+      /\[BarResume\]\s+(?:AI_ATTACHED|AI_ALIVE|WARNING)\b/.test(line);
+    if (aiAttachedOrAlive) {
+      this.pushTelemetryLog(line);
+      this.emitTelemetry();
       return;
     }
 
     const liveMatch = line.match(/\[BarResume\]\s+STATE=LIVE(?:\s+frame=(\d+))?/);
     if (liveMatch) {
       const frame = liveMatch[1] ? Number(liveMatch[1]) : this.targetFrame;
+      this.syncProgress = null;
+      this.pushTelemetryLog(line);
+      const telemetry = this.getTelemetry();
       this.emitState({
         status: 'LIVE',
         detail: `Match live at frame ${frame}`,
         currentFrame: frame,
         targetFrame: this.targetFrame,
+        telemetry,
       });
+      this.emitTelemetry();
       return;
     }
 
@@ -1312,6 +1459,8 @@ export class MatchRunner extends EventEmitter {
     const desyncMatch = line.match(/\[BarResume\]\s+DESYNC(?:\s+frame=(\d+))?/);
     if (desyncMatch) {
       const frameStr = desyncMatch[1] ?? 'unknown';
+      this.pushTelemetryLog(line);
+      this.emitTelemetry();
       void this.handleUnexpectedError(`Desync detected at frame ${frameStr}`);
     }
   }
@@ -1362,18 +1511,28 @@ export class MatchRunner extends EventEmitter {
     activeRunners.delete(this);
 
     if (finalStatus === 'ERROR' && this.status !== 'ERROR') {
+      this.connectedPlayerNums.clear();
+      this.syncProgress = null;
+      this.pushTelemetryLog(`ERROR: ${detailOrError ?? 'Match failed'}`);
+      const telemetry = this.getTelemetry();
       this.emitState({
         status: 'ERROR',
         detail: detailOrError ?? 'Match failed',
         targetFrame: this.targetFrame,
         matchError: detailOrError ?? 'Match failed',
+        telemetry,
       });
+      this.emitTelemetry();
     } else if (finalStatus === 'STOPPED' && this.status !== 'STOPPED') {
+      this.resetTelemetry();
+      const telemetry = this.getTelemetry();
       this.emitState({
         status: 'STOPPED',
         detail: detailOrError ?? 'Match stopped',
         targetFrame: this.targetFrame,
+        telemetry,
       });
+      this.emitTelemetry();
     }
   }
 }
@@ -1445,16 +1604,29 @@ export function createMatchRunnerController(
       const runner = new MatchRunner(runnerOptions);
       runners.set(ctx.roomId, runner);
 
+      let suppressNextTelemetry = false;
       const onState = (ev: MatchStateEvent) => {
+        if (ev.telemetry !== undefined) {
+          suppressNextTelemetry = true;
+        }
         ctx.emitStatus(
           ev.status,
           ev.detail,
           ev.currentFrame,
           ev.targetFrame,
           ev.matchError,
+          ev.telemetry,
         );
       };
+      const onTelemetry = (telemetry: MatchTelemetry) => {
+        if (suppressNextTelemetry) {
+          suppressNextTelemetry = false;
+          return;
+        }
+        ctx.emitTelemetry?.(telemetry);
+      };
       runner.on('state', onState);
+      runner.on('telemetry', onTelemetry);
 
       try {
         await runner.start({
@@ -1469,6 +1641,7 @@ export function createMatchRunnerController(
         });
       } catch (err) {
         runner.off('state', onState);
+        runner.off('telemetry', onTelemetry);
         runners.delete(ctx.roomId);
         throw err;
       }

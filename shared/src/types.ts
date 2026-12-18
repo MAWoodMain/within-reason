@@ -150,6 +150,18 @@ export type MatchStatus =
   | 'STOPPED'
   | 'ERROR';
 
+export interface MatchSyncProgress {
+  frame: number;
+  synced: number;
+  total: number;
+}
+
+export interface MatchTelemetry {
+  connectedPlayerNums: number[];
+  syncProgress: MatchSyncProgress | null;
+  recentLogs: string[];
+}
+
 export interface RoomState {
   roomId: string;
   createdAt: string;
@@ -162,6 +174,7 @@ export interface RoomState {
   matchStatusDetail?: string;
   replayProgressFrame?: number;
   matchError?: string;
+  matchTelemetry?: MatchTelemetry;
 }
 
 /**
@@ -228,6 +241,12 @@ export type ClientWsMessage =
       aiVersion?: string;
       aiOptions?: Record<string, string>;
     }
+  | {
+      type: 'set_all_unclaimed_mode';
+      mode: 'ai' | 'unclaimed';
+      aiShortName?: string;
+      aiVersion?: string;
+    }
   | { type: 'set_ready'; ready: boolean }
   | { type: 'start_match' }
   | { type: 'stop_match' };
@@ -240,5 +259,6 @@ export type ServerWsMessage =
       detail?: string;
       currentFrame?: number;
       targetFrame?: number;
+      telemetry?: MatchTelemetry;
     }
   | { type: 'error'; code: string; message: string };

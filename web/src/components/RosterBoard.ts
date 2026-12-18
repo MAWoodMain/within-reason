@@ -1,9 +1,11 @@
-import type { RoomState } from '@bar-resume/shared';
+import type { MatchStatus, RoomState } from '@bar-resume/shared';
 
 import { clearChildren, el } from '../dom.js';
 import {
   buildTeamColorMap,
   describePlayerActivity,
+  getBulkAiActionState,
+  getInGameSlotStatus,
   getSlotActionModel,
   groupSlotsByAllyTeam,
   isMatchStatusActive,
@@ -14,6 +16,7 @@ export interface RosterBoardProps {
   onClaimSlot: (playerNum: number) => void;
   onUnclaimSlot: (playerNum: number) => void;
   onSetSlotMode: (playerNum: number, mode: 'ai' | 'unclaimed') => void;
+  onSetAllUnclaimedMode: (mode: 'ai' | 'unclaimed') => void;
 }
 
 export class RosterBoard {
@@ -33,6 +36,8 @@ export class RosterBoard {
     clearChildren(this.root);
 
     const activeMatch = isMatchStatusActive(state.matchStatus);
+    const connectedPlayerNums = state.matchTelemetry?.connectedPlayerNums;
+    const bulkModel = getBulkAiActionState(state.slots, isHost, activeMatch);
     const teamColors = buildTeamColorMap(state.replay.teams);
     const grouped = groupSlotsByAllyTeam(state.slots);
 
@@ -40,6 +45,57 @@ export class RosterBoard {
       className: 'panel roster-panel',
       attrs: { 'aria-labelledby': 'roster-heading' },
     });
+
+    let bulkToolbar: HTMLElement | null = null;
+    if (bulkModel.visible) {
+      const fillAiBtn = el('button', {
+        className: 'btn btn-secondary btn-sm',
+        text: 'Fill unclaimed with BARb AI',
+        attrs: {
+          type: 'button',
+          ...(bulkModel.canFillAi
+            ? {}
+            : {
+                disabled: '',
+                title: activeMatch
+                  ? 'Lobby locked while match is running'
+                  : 'No eligible unclaimed player slots to fill',
+              }),
+        },
+      });
+      fillAiBtn.addEventListener('click', () => {
+        this.props.onSetAllUnclaimedMode('ai');
+      });
+
+      const resetAiBtn = el('button', {
+        className: 'btn btn-ghost btn-sm',
+        text: 'Set all AI to /take',
+        attrs: {
+          type: 'button',
+          ...(bulkModel.canClearAi
+            ? {}
+            : {
+                disabled: '',
+                title: activeMatch
+                  ? 'Lobby locked while match is running'
+                  : 'No AI slots currently assigned',
+              }),
+        },
+      });
+      resetAiBtn.addEventListener('click', () => {
+        this.props.onSetAllUnclaimedMode('unclaimed');
+      });
+
+      bulkToolbar = el(
+        'div',
+        {
+          className: 'roster-bulk-toolbar',
+          attrs: { role: 'group', 'aria-label': 'Bulk AI slot actions' },
+        },
+        fillAiBtn,
+        resetAiBtn,
+      );
+    }
 
     const header = el('div', { className: 'roster-header' },
       el('div', {},
@@ -55,6 +111,7 @@ export class RosterBoard {
             : 'Claim an open player or spectator slot to take over that seat when the match launches.',
         }),
       ),
+      bulkToolbar,
     );
 
     section.append(header);
@@ -103,6 +160,8 @@ export class RosterBoard {
               currentMemberId,
               isHost,
               activeMatch,
+              state.matchStatus,
+              connectedPlayerNums,
             ),
           );
         }
@@ -130,6 +189,8 @@ export class RosterBoard {
             currentMemberId,
             isHost,
             activeMatch,
+            state.matchStatus,
+            connectedPlayerNums,
           ),
         );
       }
@@ -147,6 +208,8 @@ export class RosterBoard {
     currentMemberId: string | null,
     isHost: boolean,
     activeMatch: boolean,
+    matchStatus: MatchStatus,
+    connectedPlayerNums: readonly number[] | undefined,
   ): HTMLLIElement {
     const activity = describePlayerActivity(slot, targetFrame);
     const actions = getSlotActionModel(
@@ -154,6 +217,11 @@ export class RosterBoard {
       currentMemberId,
       isHost,
       activeMatch,
+    );
+    const inGameBadge = getInGameSlotStatus(
+      slot,
+      matchStatus,
+      connectedPlayerNums,
     );
 
     const cardClasses = ['slot-card'];
@@ -196,6 +264,12 @@ export class RosterBoard {
         className: `assignment-pill mode-${slot.mode}`,
         text: actions.statusNote,
       }),
+      inGameBadge
+        ? el('span', {
+            className: `ingame-badge tone-${inGameBadge.tone}`,
+            text: inGameBadge.label,
+          })
+        : null,
     );
 
     const controls = el('div', { className: 'slot-controls' });

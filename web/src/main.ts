@@ -205,6 +205,9 @@ class LobbyApp {
             ...(msg.currentFrame !== undefined
               ? { replayProgressFrame: msg.currentFrame }
               : {}),
+            ...(msg.telemetry !== undefined
+              ? { matchTelemetry: msg.telemetry }
+              : {}),
           };
           this.renderLobbyState();
         }
@@ -263,6 +266,13 @@ class LobbyApp {
         this.socket?.send({
           type: 'set_slot_mode',
           playerNum,
+          mode,
+          ...(mode === 'ai' ? { aiShortName: 'BARb' } : {}),
+        });
+      },
+      onSetAllUnclaimedMode: (mode) => {
+        this.socket?.send({
+          type: 'set_all_unclaimed_mode',
           mode,
           ...(mode === 'ai' ? { aiShortName: 'BARb' } : {}),
         });

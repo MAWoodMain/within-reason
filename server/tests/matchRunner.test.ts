@@ -7,13 +7,18 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
-import type { MatchStatus, ServerWsMessage } from '@bar-resume/shared';
+import type {
+  MatchStatus,
+  MatchTelemetry,
+  ServerWsMessage,
+} from '@bar-resume/shared';
 
 import { parseSdfzBuffer } from '../src/analyzer/sdfzParser.js';
 import { createServerApp } from '../src/index.js';
 import {
   MatchRunner,
   type MatchStateEvent,
+  sanitizeTelemetryLogLine,
 } from '../src/orchestrator/matchRunner.js';
 import { RoomManager } from '../src/rooms/roomManager.js';
 
@@ -1024,5 +1029,276 @@ describe('MatchRunner & server orchestrator wiring', () => {
     expect(errorEvents).toHaveLength(1);
     expect(errorEvents[0].matchError).toBe('Desync detected at frame 105');
     expect(fs.readdirSync(tempBaseDir)).toEqual([]);
+  });
+
+  it('parses telemetry events (CLIENT_CONNECTED, CLIENT_DISCONNECTED, SYNC_BARRIER, AI_ATTACHED, AI_ALIVE, Downloading missing), suppresses LIVE_SYNC spam, sanitizes secrets, caps ring buffer at 30, and resets on STOPPED/start', async () => {
+    // Sanitization unit checks
+    expect(
+      sanitizeTelemetryLogLine(
+        '\x1b[32m[BarResume] CLIENT_CONNECTED player=0 name=Alice password=supersecret token=tok123\x1b[0m',
+      ),
+    ).toBe(
+      '[BarResume] CLIENT_CONNECTED player=0 name=Alice password=[REDACTED] token=[REDACTED]',
+    );
+    expect(
+      sanitizeTelemetryLogLine(
+        'GET /api/rooms/abc/launch?token=secret-jwt&foo=1 Authorization: Bearer my-secret-token',
+      ),
+    ).toBe(
+      'GET /api/rooms/abc/launch?token=[REDACTED]&foo=1 Authorization: Bearer [REDACTED]',
+    );
+
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-stub-telemetry-'));
+    const tempBaseDir = path.join(stubRoot, 'matches');
+    const barDir = path.join(stubRoot, 'bar');
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'engine', 'recoil_2026.09.03'), { recursive: true });
+
+    // Emit >30 telemetry lines including CLIENT_CONNECTED, CLIENT_DISCONNECTED, SYNC_BARRIER, AI_ATTACHED, AI_ALIVE, and high-frequency LIVE_SYNC
+    const stubLines: string[] = [
+      '#!/usr/bin/env sh',
+      'trap "exit 0" TERM INT',
+      'echo "[BarResume] STATE=WAITING_FOR_CLIENTS expected=2"',
+      'sleep 0.05',
+      'echo "[BarResume] CLIENT_CONNECTED player=0 name=Alice MyPasswd=topsecret123"',
+      'echo "[BarResume] CLIENT_CONNECTED player=1 name=Bob"',
+      'echo "[BarResume] CLIENT_DISCONNECTED player=1"',
+      'echo "Downloading missing map Kings Assault v1.3..."',
+      'echo "[BarResume] STATE=REPLAYING_DEMO targetFrame=9000"',
+      'echo "[BarResume] STATE=SYNC_BARRIER frame=9000 synced=1/2"',
+      'echo "[BarResume] STATE=SYNC_BARRIER frame=9000 synced=2/2"',
+    ];
+    for (let i = 0; i < 30; i++) {
+      stubLines.push(`echo "[BarResume] AI_ATTACHED player=10 ai=${i} team=${i} name=BARb_${i}"`);
+    }
+    stubLines.push('echo "[BarResume] AI_ALIVE player=10 ai=0 team=0"');
+    stubLines.push('echo "[BarResume] STATE=LIVE frame=9000"');
+    stubLines.push('echo "[BarResume] LIVE_SYNC frame=9001 checksum=0x12345678"');
+    stubLines.push('echo "[BarResume] LIVE_SYNC frame=9002 checksum=0xabcdef01"');
+    stubLines.push('while true; do sleep 0.05; done');
+
+    const stubDedicated = path.join(stubRoot, 'stub-dedicated-telemetry.sh');
+    fs.writeFileSync(stubDedicated, stubLines.join('\n') + '\n', { mode: 0o755 });
+
+    cleanups.push(async () => {
+      fs.rmSync(stubRoot, { recursive: true, force: true });
+    });
+
+    const runner = new MatchRunner({
+      barDataDir: barDir,
+      dedicatedBin: stubDedicated,
+      tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 300,
+    });
+    cleanups.push(() => runner.stop());
+
+    const telemetryEvents: MatchTelemetry[] = [];
+    runner.on('telemetry', (t: MatchTelemetry) => {
+      telemetryEvents.push(t);
+    });
+
+    await runner.start({
+      roomId: 'telemetry-room',
+      engineVersion: '2026.09.03',
+      targetFrame: 9000,
+      demoBuffer: Buffer.from('stub-demo'),
+      resumeConfig: {
+        hostPort: 9455,
+        slots: [
+          { playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 },
+          { playerNum: 1, role: 'human', newName: 'Bob', password: 'pw1', teamId: 1 },
+        ],
+      },
+    });
+
+    // Wait until LIVE_SYNC frame=9002 has been processed
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('Timed out waiting for LIVE_SYNC')),
+        5_000,
+      );
+      const check = (ev: MatchStateEvent) => {
+        if (ev.status === 'LIVE' && ev.currentFrame === 9002) {
+          clearTimeout(timer);
+          runner.off('state', check);
+          resolve();
+        }
+      };
+      runner.on('state', check);
+    });
+
+    const snap = runner.getTelemetry();
+    expect(snap.connectedPlayerNums).toEqual([0]); // player 1 disconnected
+    expect(snap.syncProgress).toBeNull(); // cleared upon reaching LIVE
+    expect(snap.recentLogs.length).toBe(30); // ring buffer capped at 30
+    expect(snap.recentLogs.some((l) => l.includes('LIVE_SYNC'))).toBe(false);
+    expect(snap.recentLogs.some((l) => l.includes('AI_ALIVE'))).toBe(true);
+    expect(snap.recentLogs.some((l) => l.includes('STATE=LIVE'))).toBe(true);
+
+    // Check intermediate telemetry snapshots captured syncProgress and redacted password
+    const syncBarrierSnap = telemetryEvents.find(
+      (t) => t.syncProgress?.frame === 9000 && t.syncProgress?.synced === 1,
+    );
+    expect(syncBarrierSnap?.syncProgress).toEqual({
+      frame: 9000,
+      synced: 1,
+      total: 2,
+    });
+    const connectSnap = telemetryEvents.find((t) =>
+      t.recentLogs.some((l) => l.includes('CLIENT_CONNECTED player=0')),
+    );
+    expect(
+      connectSnap?.recentLogs.some((l) => l.includes('topsecret123')),
+    ).toBe(false);
+    expect(
+      connectSnap?.recentLogs.some((l) => l.includes('MyPasswd=[REDACTED]')),
+    ).toBe(true);
+
+    // stop() resets telemetry cleanly
+    await runner.stop();
+    expect(runner.getTelemetry()).toEqual({
+      connectedPlayerNums: [],
+      syncProgress: null,
+      recentLogs: [],
+    });
+  });
+
+  it('broadcasts live telemetry (connectedPlayerNums, syncProgress, recentLogs) over WebSocket via createServerApp', async () => {
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-ws-telemetry-'));
+    const tempBaseDir = path.join(stubRoot, 'matches');
+    const barDir = path.join(stubRoot, 'bar');
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'engine', 'recoil_2026.09.03'), { recursive: true });
+
+    const stubDedicated = path.join(stubRoot, 'stub-dedicated-ws-telemetry.sh');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env sh',
+        'trap "exit 0" TERM INT',
+        'echo "[BarResume] STATE=WAITING_FOR_CLIENTS expected=1"',
+        'sleep 0.08',
+        'echo "[BarResume] CLIENT_CONNECTED player=0 name=HostPlayer"',
+        'sleep 0.05',
+        'echo "[BarResume] STATE=SYNC_BARRIER frame=150 synced=1/2"',
+        'while true; do sleep 0.05; done',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const demoBuffer = loadSandboxFixture();
+    const serverApp = createServerApp({
+      hostSecret: 'ws-telemetry-secret',
+      hostPort: await pickFreeUdpPort(),
+      barDataDir: barDir,
+      matchRunnerOptions: {
+        barDataDir: barDir,
+        dedicatedBin: stubDedicated,
+        tempBaseDir,
+        startupTimeoutMs: 5_000,
+        stopGraceMs: 300,
+      },
+    });
+    cleanups.push(async () => {
+      await serverApp.close();
+      fs.rmSync(stubRoot, { recursive: true, force: true });
+    });
+
+    await new Promise<void>((resolve) => {
+      serverApp.server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = serverApp.server.address() as AddressInfo;
+
+    const form = new FormData();
+    form.append('replay', new Blob([new Uint8Array(demoBuffer)]), 'match.sdfz');
+    form.append('passcode', 'telepass');
+    form.append('targetFrame', '150');
+    const createRes = await fetch(`http://127.0.0.1:${addr.port}/api/rooms`, {
+      method: 'POST',
+      headers: { 'x-host-secret': 'ws-telemetry-secret' },
+      body: form,
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${addr.port}/ws?room=${created.roomId}&token=${created.hostToken}`,
+    );
+    const messages: ServerWsMessage[] = [];
+    ws.on('message', (d) => {
+      messages.push(JSON.parse(d.toString('utf8')) as ServerWsMessage);
+    });
+    cleanups.push(async () => {
+      ws.close();
+    });
+
+    const waitFor = (pred: (m: ServerWsMessage) => boolean) =>
+      new Promise<ServerWsMessage>((resolve, reject) => {
+        const hit = messages.find(pred);
+        if (hit) {
+          resolve(hit);
+          return;
+        }
+        const t = setTimeout(
+          () => reject(new Error('Timed out waiting for WS telemetry message')),
+          5_000,
+        );
+        const onMsg = (d: WebSocket.RawData) => {
+          const parsed = JSON.parse(d.toString('utf8')) as ServerWsMessage;
+          if (pred(parsed)) {
+            clearTimeout(t);
+            ws.off('message', onMsg);
+            resolve(parsed);
+          }
+        };
+        ws.on('message', onMsg);
+      });
+
+    await waitFor((m) => m.type === 'room_state');
+    ws.send(JSON.stringify({ type: 'claim_slot', playerNum: 0 }));
+    await waitFor(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.some((s) => s.playerNum === 0 && s.mode === 'human'),
+    );
+    ws.send(JSON.stringify({ type: 'start_match' }));
+
+    const syncMsg = await waitFor(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.matchStatus === 'SYNC_BARRIER' &&
+        m.state.matchTelemetry?.syncProgress?.synced === 1,
+    );
+    if (syncMsg.type !== 'room_state') throw new Error('unexpected');
+    expect(syncMsg.state.matchTelemetry?.connectedPlayerNums).toEqual([0]);
+    expect(syncMsg.state.matchTelemetry?.syncProgress).toEqual({
+      frame: 150,
+      synced: 1,
+      total: 2,
+    });
+    expect(
+      syncMsg.state.matchTelemetry?.recentLogs.some((l) =>
+        l.includes('CLIENT_CONNECTED player=0'),
+      ),
+    ).toBe(true);
+
+    ws.send(JSON.stringify({ type: 'stop_match' }));
+    const stoppedMsg = await waitFor(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.matchStatus === 'STOPPED' &&
+        m.state.matchTelemetry?.connectedPlayerNums.length === 0,
+    );
+    if (stoppedMsg.type !== 'room_state') throw new Error('unexpected');
+    expect(stoppedMsg.state.matchTelemetry).toEqual({
+      connectedPlayerNums: [],
+      syncProgress: null,
+      recentLogs: [],
+    });
   });
 });

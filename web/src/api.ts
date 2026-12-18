@@ -3,6 +3,7 @@ import type {
   LaunchPayload,
   LocalReplayEntry,
   MatchStatus,
+  MatchTelemetry,
   ReplayPreviewData,
   RoomState,
   ServerWsMessage,
@@ -222,6 +223,7 @@ export interface RoomSocketHandlers {
     detail?: string;
     currentFrame?: number;
     targetFrame?: number;
+    telemetry?: MatchTelemetry;
   }) => void;
   onError: (code: string, message: string) => void;
   onConnectionChange: (state: WsConnectionState) => void;
@@ -306,6 +308,7 @@ export class RoomSocketClient {
           detail: msg.detail,
           currentFrame: msg.currentFrame,
           targetFrame: msg.targetFrame,
+          telemetry: msg.telemetry,
         });
       } else if (msg.type === 'error') {
         this.handlers.onError(msg.code, msg.message);

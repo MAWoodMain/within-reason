@@ -1504,4 +1504,202 @@ describe('RoomManager & HTTP/WS API', () => {
     });
     expect(await oversizedResolver.getMinimapImage('Big Map')).toBeNull();
   });
+
+  it('handles set_all_unclaimed_mode: host bulk-fills unclaimed active slots (skipping resigned/spectator/human/co-op-human teams) and bulk-resets to /take; non-host is rejected', async () => {
+    // Build a custom replay with:
+    // - playerNum 0 (team 0, ally 0) - active, claimed by host
+    // - playerNum 1 (team 0, ally 0) - active, co-op teammate sharing team 0 with human host!
+    // - playerNum 2 (team 1, ally 1) - active, unclaimed -> should become AI
+    // - playerNum 3 (team 2, ally 1) - resigned at frame 150 -> should stay unclaimed
+    // - playerNum 4 (spectator) -> should stay spectator
+    const scriptLines = [
+      '[GAME]',
+      '{',
+      '  Mapname=Kings Assault v1.3;',
+      '  Gametype=Beyond All Reason test-32279-1d0dc3b;',
+      '  StartPosType=2;',
+      '  NumPlayers=5;',
+      '  NumTeams=3;',
+      '  NumAllyTeams=2;',
+      '  [PLAYER0] { Name=HostOrig; Spectator=0; Team=0; }',
+      '  [PLAYER1] { Name=CoopMate; Spectator=0; Team=0; }',
+      '  [PLAYER2] { Name=EnemyA; Spectator=0; Team=1; }',
+      '  [PLAYER3] { Name=EnemyResigned; Spectator=0; Team=2; }',
+      '  [PLAYER4] { Name=SpecOrig; Spectator=1; Team=0; }',
+      '  [TEAM0] { TeamLeader=0; AllyTeam=0; }',
+      '  [TEAM1] { TeamLeader=2; AllyTeam=1; }',
+      '  [TEAM2] { TeamLeader=3; AllyTeam=1; }',
+      '  [ALLYTEAM0] { NumAllies=0; }',
+      '  [ALLYTEAM1] { NumAllies=0; }',
+      '}',
+    ];
+    const scriptBuf = Buffer.from(scriptLines.join('\n'), 'utf8');
+    const packets: Array<{ modGameTime: number; payload: Buffer }> = [
+      { modGameTime: 10, payload: makeKeyframe(0) },
+    ];
+    for (let f = 1; f <= 300; f++) {
+      packets.push({ modGameTime: 10 + f / 30, payload: makeNewframe() });
+      if (f === 100) {
+        packets.push({ modGameTime: 13, payload: makeTeamResign(3) });
+      }
+    }
+    const chunks: Buffer[] = [];
+    for (const pkt of packets) {
+      const ch = Buffer.alloc(8);
+      ch.writeFloatLE(pkt.modGameTime, 0);
+      ch.writeUInt32LE(pkt.payload.length, 4);
+      chunks.push(ch, pkt.payload);
+    }
+    const streamBuf = Buffer.concat(chunks);
+    const header = Buffer.alloc(HEADER_SIZE, 0);
+    header.write(DEMO_MAGIC, 0, 16, 'ascii');
+    header.writeInt32LE(5, 16);
+    header.writeInt32LE(HEADER_SIZE, 20);
+    header.write('2026.09.03', 24, 255, 'utf8');
+    header.writeInt32LE(scriptBuf.length, 304);
+    header.writeInt32LE(streamBuf.length, 308);
+    header.writeInt32LE(10, 312);
+    header.writeInt32LE(12, 316);
+    header.writeInt32LE(5, 320);
+    const coopSdfz = zlib.gzipSync(Buffer.concat([header, scriptBuf, streamBuf]));
+
+    const { app, baseUrl, wsBaseUrl } = await startTestApp({
+      demoForUrl: coopSdfz,
+    });
+    cleanups.push(() => app.close());
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': 'super-host-secret',
+      },
+      body: JSON.stringify({
+        replayUrl: 'https://api.bar-rts.com/replays/coop-bulk.sdfz',
+        passcode: 'bulk-pass',
+        targetFrame: 200,
+        hostName: 'HostPlayer',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    const joinRes = await fetch(`${baseUrl}/api/rooms/${created.roomId}/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        passcode: 'bulk-pass',
+        displayName: 'GuestPlayer',
+      }),
+    });
+    expect(joinRes.status).toBe(200);
+    const joined = (await joinRes.json()) as { joinToken: string };
+
+    const hostWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${created.hostToken}`,
+    );
+    const guestWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${joined.joinToken}`,
+    );
+    cleanups.push(async () => {
+      hostWs.ws.close();
+      guestWs.ws.close();
+    });
+
+    await hostWs.waitForMessage((m) => m.type === 'room_state');
+    await guestWs.waitForMessage((m) => m.type === 'room_state');
+
+    // Host claims playerNum 0 (team 0)
+    const claimPromise = waitNextMessage(
+      hostWs.ws,
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.some((s) => s.playerNum === 0 && s.mode === 'human'),
+    );
+    hostWs.ws.send(JSON.stringify({ type: 'claim_slot', playerNum: 0 }));
+    await claimPromise;
+
+    // Non-host guest cannot use set_all_unclaimed_mode -> FORBIDDEN
+    const forbiddenPromise = waitNextMessage(
+      guestWs.ws,
+      (m) => m.type === 'error' && m.code === 'FORBIDDEN',
+    );
+    guestWs.ws.send(
+      JSON.stringify({
+        type: 'set_all_unclaimed_mode',
+        mode: 'ai',
+        aiShortName: 'BARb',
+      }),
+    );
+    await forbiddenPromise;
+
+    // Invalid aiShortName -> INVALID_MESSAGE
+    const invalidAiPromise = waitNextMessage(
+      hostWs.ws,
+      (m) => m.type === 'error' && m.code === 'INVALID_MESSAGE',
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'set_all_unclaimed_mode',
+        mode: 'ai',
+        aiShortName: 'BARb\nEvil=1',
+      }),
+    );
+    await invalidAiPromise;
+
+    // Host bulk-fills all unclaimed eligible slots with BARb AI
+    const filledPromise = waitNextMessage(
+      hostWs.ws,
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.some((s) => s.playerNum === 2 && s.mode === 'ai'),
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'set_all_unclaimed_mode',
+        mode: 'ai',
+        aiShortName: 'BARb',
+      }),
+    );
+    const filledMsg = await filledPromise;
+    expect(filledMsg.type).toBe('room_state');
+    if (filledMsg.type !== 'room_state') throw new Error('unexpected');
+
+    const slotByNum = new Map(
+      filledMsg.state.slots.map((s) => [s.playerNum, s]),
+    );
+    expect(slotByNum.get(0)?.mode).toBe('human');
+    expect(slotByNum.get(1)?.mode).toBe('unclaimed'); // shares team 0 with human host
+    expect(slotByNum.get(2)?.mode).toBe('ai');
+    expect(slotByNum.get(2)?.aiShortName).toBe('BARb');
+    expect(slotByNum.get(3)?.originalStatus).toBe('resigned');
+    expect(slotByNum.get(3)?.mode).toBe('unclaimed');
+    expect(slotByNum.get(4)?.mode).toBe('spectator');
+
+    // Host resets all AI slots back to /take (unclaimed)
+    const clearedPromise = waitNextMessage(
+      hostWs.ws,
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.slots.every((s) => s.mode !== 'ai'),
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'set_all_unclaimed_mode',
+        mode: 'unclaimed',
+      }),
+    );
+    const clearedMsg = await clearedPromise;
+    if (clearedMsg.type !== 'room_state') throw new Error('unexpected');
+    const clearedByNum = new Map(
+      clearedMsg.state.slots.map((s) => [s.playerNum, s]),
+    );
+    expect(clearedByNum.get(0)?.mode).toBe('human');
+    expect(clearedByNum.get(2)?.mode).toBe('unclaimed');
+    expect(clearedByNum.get(2)?.aiShortName).toBeUndefined();
+    expect(clearedByNum.get(4)?.mode).toBe('spectator');
+  });
 });

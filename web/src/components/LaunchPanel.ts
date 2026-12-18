@@ -13,6 +13,7 @@ import {
   formatFramesAsTime,
   formatLaunchButtonLabel,
   formatMatchStatusLabel,
+  formatSyncBarrierCaption,
   isLaunchEnabled,
   isMatchStatusActive,
   shouldInvalidateLaunchPreview,
@@ -36,6 +37,7 @@ export class LaunchPanel {
   private lastClaimedPlayerNum: number | null | undefined = undefined;
   private previewGeneration = 0;
   private launcherBoxOpen = false;
+  private serverLogOpen = false;
   private latestRenderArgs: {
     state: RoomState;
     currentMemberId: string | null;
@@ -157,6 +159,30 @@ export class LaunchPanel {
         el('span', {
           className: 'progress-caption',
           text: `Replaying demo: ${formatFramesAsTime(state.replayProgressFrame)} / ${formatFramesAsTime(state.targetFrame)} (${pct}%)`,
+        }),
+      );
+    }
+
+    if (
+      state.matchStatus === 'SYNC_BARRIER' &&
+      state.matchTelemetry?.syncProgress
+    ) {
+      const sp = state.matchTelemetry.syncProgress;
+      if (sp.total > 0) {
+        statusBox.append(
+          el('progress', {
+            className: 'catchup-progress',
+            attrs: {
+              max: String(sp.total),
+              value: String(Math.min(sp.synced, sp.total)),
+            },
+          }),
+        );
+      }
+      statusBox.append(
+        el('span', {
+          className: 'progress-caption sync-barrier-caption',
+          text: formatSyncBarrierCaption(sp),
         }),
       );
     }
@@ -446,7 +472,52 @@ export class LaunchPanel {
 
     panel.append(launchBlock);
 
-    // 6. First-time Launcher Download & Setup
+    // 6. Live Server Log Drawer (preserves open state across WS updates)
+    const recentLogs = state.matchTelemetry?.recentLogs ?? [];
+    const logDetails = el('details', {
+      className: 'server-log-box',
+      attrs: this.serverLogOpen ? { open: '' } : undefined,
+    });
+    logDetails.addEventListener('toggle', () => {
+      this.serverLogOpen = logDetails.open;
+    });
+
+    const logSummary = el('summary', { className: 'server-log-summary' },
+      el('span', { text: 'Live Server Log' }),
+      el('span', {
+        className: 'server-log-count',
+        text: `${recentLogs.length}`,
+      }),
+    );
+
+    const logBody = el('div', { className: 'server-log-body' });
+    let logPreEl: HTMLElement | null = null;
+    if (recentLogs.length === 0) {
+      logBody.append(
+        el('p', {
+          className: 'hint-note server-log-empty',
+          text: 'No server log events yet. Start the match to stream live engine status.',
+        }),
+      );
+    } else {
+      logPreEl = el('div', {
+        className: 'server-log-pre',
+        attrs: { role: 'log', 'aria-label': 'Live server log output' },
+      });
+      for (const line of recentLogs) {
+        logPreEl.append(
+          el('div', {
+            className: 'server-log-line',
+            text: line,
+          }),
+        );
+      }
+      logBody.append(logPreEl);
+    }
+    logDetails.append(logSummary, logBody);
+    panel.append(logDetails);
+
+    // 7. First-time Launcher Download & Setup
     panel.append(
       buildLauncherDownloadBox({
         open: this.launcherBoxOpen,
@@ -456,7 +527,7 @@ export class LaunchPanel {
       }),
     );
 
-    // 7. Leave Room action
+    // 8. Leave Room action
     const leaveBtn = el('button', {
       className: 'btn btn-ghost btn-sm leave-btn',
       text: 'Leave / Switch Room',
@@ -468,5 +539,8 @@ export class LaunchPanel {
     panel.append(leaveBtn);
 
     this.root.append(panel);
+    if (this.serverLogOpen && logPreEl) {
+      logPreEl.scrollTop = logPreEl.scrollHeight;
+    }
   }
 }

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import type {
   LaunchPayload,
   MatchStatus,
+  MatchTelemetry,
   ResumeAIWorkerConfigJson,
   ResumeConfigJson,
   ResumeSlotConfigJson,
@@ -18,6 +19,23 @@ export const DEFAULT_HOST_PORT = 8452;
 export const DEFAULT_MAX_AIS_PER_WORKER = 4;
 const MAX_VALID_PLAYER_NUM = 254; // 255 is SERVER_PLAYER in RecoilEngine
 const TDF_CONTROL_CHARS_RE = /[\r\n\0{};=[\]]/;
+const MAX_ROOM_TELEMETRY_LOGS = 30;
+
+function createEmptyTelemetry(): MatchTelemetry {
+  return {
+    connectedPlayerNums: [],
+    syncProgress: null,
+    recentLogs: [],
+  };
+}
+
+function cloneTelemetry(telemetry: MatchTelemetry): MatchTelemetry {
+  return {
+    connectedPlayerNums: [...telemetry.connectedPlayerNums],
+    syncProgress: telemetry.syncProgress ? { ...telemetry.syncProgress } : null,
+    recentLogs: telemetry.recentLogs.slice(-MAX_ROOM_TELEMETRY_LOGS),
+  };
+}
 
 export function validateAiSlotInputs(
   aiShortName: unknown,
@@ -214,6 +232,7 @@ interface InternalRoom {
   matchStatusDetail?: string;
   replayProgressFrame?: number;
   matchError?: string;
+  matchTelemetry: MatchTelemetry;
 }
 
 export class RoomManager {
@@ -312,6 +331,7 @@ export class RoomManager {
       tokenToMemberId,
       slotPasswords: new Map(),
       matchStatus: 'IDLE',
+      matchTelemetry: createEmptyTelemetry(),
     };
 
     return {
@@ -711,6 +731,69 @@ export class RoomManager {
     return this.toRoomState(room);
   }
 
+  setAllUnclaimedMode(
+    roomId: string,
+    hostMemberId: string,
+    mode: 'ai' | 'unclaimed',
+    aiShortName?: string,
+    aiVersion?: string,
+  ): RoomState {
+    const validatedAi = validateAiSlotInputs(aiShortName, aiVersion, undefined);
+    const room = this.requireRoom(roomId);
+    const member = this.requireMember(room, hostMemberId);
+    this.requireHost(member);
+    this.requireMutableLobby(room);
+
+    if (mode === 'ai') {
+      const humanTeamIds = new Set<number>();
+      for (const slot of room.slots) {
+        if (slot.mode === 'human' && slot.claimedByMemberId !== null) {
+          humanTeamIds.add(slot.teamId);
+        }
+      }
+
+      const resolvedShortName =
+        validatedAi.aiShortName && validatedAi.aiShortName.trim().length > 0
+          ? validatedAi.aiShortName.trim()
+          : 'BARb';
+      const resolvedVersion =
+        validatedAi.aiVersion && validatedAi.aiVersion.trim().length > 0
+          ? validatedAi.aiVersion.trim()
+          : undefined;
+
+      for (const slot of room.slots) {
+        if (
+          slot.originalStatus === 'resigned' ||
+          slot.originalStatus === 'spectator' ||
+          slot.mode !== 'unclaimed' ||
+          slot.claimedByMemberId !== null ||
+          humanTeamIds.has(slot.teamId)
+        ) {
+          continue;
+        }
+        slot.mode = 'ai';
+        slot.aiShortName = resolvedShortName;
+        if (resolvedVersion) {
+          slot.aiVersion = resolvedVersion;
+        } else {
+          delete slot.aiVersion;
+        }
+        delete slot.aiOptions;
+      }
+    } else {
+      for (const slot of room.slots) {
+        if (slot.mode === 'ai') {
+          slot.mode = 'unclaimed';
+          delete slot.aiShortName;
+          delete slot.aiVersion;
+          delete slot.aiOptions;
+        }
+      }
+    }
+
+    return this.toRoomState(room);
+  }
+
   setReady(roomId: string, memberId: string, ready: boolean): RoomState {
     const room = this.requireRoom(roomId);
     const member = this.requireMember(room, memberId);
@@ -930,6 +1013,7 @@ export class RoomManager {
     detail?: string,
     replayProgressFrame?: number,
     matchError?: string,
+    telemetry?: MatchTelemetry,
   ): RoomState | null {
     if (!this.room || this.room.roomId !== roomId) {
       return null;
@@ -946,6 +1030,22 @@ export class RoomManager {
     } else if (status !== 'ERROR') {
       this.room.matchError = undefined;
     }
+    if (telemetry !== undefined) {
+      this.room.matchTelemetry = cloneTelemetry(telemetry);
+    } else if (status === 'IDLE' || status === 'STOPPED') {
+      this.room.matchTelemetry = createEmptyTelemetry();
+    }
+    return this.toRoomState(this.room);
+  }
+
+  updateMatchTelemetry(
+    roomId: string,
+    telemetry: MatchTelemetry,
+  ): RoomState | null {
+    if (!this.room || this.room.roomId !== roomId) {
+      return null;
+    }
+    this.room.matchTelemetry = cloneTelemetry(telemetry);
     return this.toRoomState(this.room);
   }
 
@@ -1013,6 +1113,7 @@ export class RoomManager {
         ? { replayProgressFrame: room.replayProgressFrame }
         : {}),
       ...(room.matchError !== undefined ? { matchError: room.matchError } : {}),
+      matchTelemetry: cloneTelemetry(room.matchTelemetry),
     };
   }
 }
