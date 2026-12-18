@@ -409,6 +409,9 @@ class LobbyApp {
       onStartMatch: () => {
         this.socket?.send({ type: 'start_match' });
       },
+      onForceStart: () => {
+        this.socket?.send({ type: 'force_start' });
+      },
       onStopMatch: () => {
         this.socket?.send({ type: 'stop_match' });
       },

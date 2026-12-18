@@ -82,6 +82,7 @@ export interface MatchControllerContext {
 export interface MatchController {
   startMatch(ctx: MatchControllerContext): Promise<void>;
   stopMatch(roomId: string): Promise<void>;
+  forceStartMatch?(roomId: string): Promise<void>;
 }
 
 export interface ServerAppOptions {
@@ -1649,6 +1650,33 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   message: errMsg,
                 });
               }
+              break;
+            }
+
+            case 'force_start': {
+              if (!auth.isHost) {
+                throw new RoomError(
+                  'FORBIDDEN',
+                  'Only the host can force start the match',
+                  403,
+                );
+              }
+              const currentState = roomManager.getRoomState(roomId);
+              if (currentState.matchStatus !== 'WAITING_FOR_CLIENTS') {
+                throw new RoomError(
+                  'INVALID_STATE',
+                  'Force start is only available while waiting for players to connect',
+                  409,
+                );
+              }
+              if (!matchController.forceStartMatch) {
+                throw new RoomError(
+                  'UNSUPPORTED',
+                  'Force start is not supported by this match controller',
+                  501,
+                );
+              }
+              await matchController.forceStartMatch(roomId);
               break;
             }
 

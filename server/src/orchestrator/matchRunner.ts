@@ -1091,6 +1091,18 @@ export class MatchRunner extends EventEmitter {
     }
   }
 
+  async forceStart(): Promise<void> {
+    if (this.status !== 'WAITING_FOR_CLIENTS' || !this.workDir) {
+      throw new Error('Force start is only available while waiting for clients');
+    }
+    const triggerPath = path.join(this.workDir, 'resume.json.forcestart');
+    await fs.promises.writeFile(triggerPath, '1\n', 'utf8');
+    this.pushTelemetryLog(
+      'Host requested Force Start — launching with connected players',
+    );
+    this.emitTelemetry();
+  }
+
   async stop(): Promise<void> {
     if (this.stopPromise) {
       return this.stopPromise;
@@ -1603,7 +1615,7 @@ export class MatchRunner extends EventEmitter {
     }
 
     const aiAttachedOrAlive =
-      /\[BarResume\]\s+(?:AI_ATTACHED|AI_ALIVE|WARNING)\b/.test(line);
+      /\[BarResume\]\s+(?:AI_ATTACHED|AI_ALIVE|FORCE_START|WARNING)\b/.test(line);
     if (aiAttachedOrAlive) {
       this.pushTelemetryLog(line);
       this.emitTelemetry();
@@ -1847,6 +1859,14 @@ export function createMatchRunnerController(
       }
       runners.delete(roomId);
       await runner.stop();
+    },
+
+    async forceStartMatch(roomId: string): Promise<void> {
+      const runner = runners.get(roomId);
+      if (!runner) {
+        throw new Error('No active match runner found for this room');
+      }
+      await runner.forceStart();
     },
   };
 }

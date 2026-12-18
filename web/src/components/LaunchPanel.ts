@@ -25,6 +25,7 @@ import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 export interface LaunchPanelProps {
   onSetReady: (ready: boolean) => void;
   onStartMatch: () => void;
+  onForceStart: () => void;
   onStopMatch: () => void;
   onLeaveRoom: () => void;
 }
@@ -42,6 +43,8 @@ export class LaunchPanel {
   private serverLogOpen = false;
   private confirmingStopMatch = false;
   private stopConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+  private confirmingForceStart = false;
+  private forceStartConfirmTimer: ReturnType<typeof setTimeout> | null = null;
   private latestRenderArgs: {
     state: RoomState;
     currentMemberId: string | null;
@@ -59,6 +62,14 @@ export class LaunchPanel {
     if (this.stopConfirmTimer !== null) {
       clearTimeout(this.stopConfirmTimer);
       this.stopConfirmTimer = null;
+    }
+  }
+
+  private clearForceStartConfirm(): void {
+    this.confirmingForceStart = false;
+    if (this.forceStartConfirmTimer !== null) {
+      clearTimeout(this.forceStartConfirmTimer);
+      this.forceStartConfirmTimer = null;
     }
   }
 
@@ -108,6 +119,9 @@ export class LaunchPanel {
     const activeMatch = isMatchStatusActive(state.matchStatus);
     if (!activeMatch || !isHost) {
       this.clearStopConfirm();
+    }
+    if (state.matchStatus !== 'WAITING_FOR_CLIENTS' || !isHost) {
+      this.clearForceStartConfirm();
     }
 
     const claimedMembers = state.members.filter((m) => m.claimedPlayerNum !== null);
@@ -247,6 +261,43 @@ export class LaunchPanel {
         });
         actionRow.append(startBtn);
       } else {
+        if (state.matchStatus === 'WAITING_FOR_CLIENTS') {
+          const connectedCount =
+            state.matchTelemetry?.connectedPlayerNums.length ?? 0;
+          const canForceStart =
+            connectedCount > 0 && !this.confirmingForceStart;
+          const forceStartBtn = el('button', {
+            className: 'btn btn-secondary',
+            text: 'Force Start',
+            attrs: {
+              type: 'button',
+              ...(canForceStart
+                ? {
+                    title:
+                      'Start now without waiting for missing players (their units will be /take-able)',
+                  }
+                : {
+                    disabled: '',
+                    title:
+                      connectedCount === 0
+                        ? 'Wait for at least 1 player to connect first'
+                        : 'Confirm below to force start',
+                  }),
+            },
+          });
+          forceStartBtn.addEventListener('click', () => {
+            this.clearStopConfirm();
+            this.clearForceStartConfirm();
+            this.confirmingForceStart = true;
+            this.forceStartConfirmTimer = setTimeout(() => {
+              this.clearForceStartConfirm();
+              this.rerenderLatest();
+            }, 10_000);
+            this.rerenderLatest();
+          });
+          actionRow.append(forceStartBtn);
+        }
+
         const stopBtn = el('button', {
           className: 'btn btn-danger',
           text: 'Stop Match',
@@ -256,6 +307,7 @@ export class LaunchPanel {
           },
         });
         stopBtn.addEventListener('click', () => {
+          this.clearForceStartConfirm();
           this.clearStopConfirm();
           this.confirmingStopMatch = true;
           this.stopConfirmTimer = setTimeout(() => {
@@ -269,6 +321,55 @@ export class LaunchPanel {
     }
 
     panel.append(actionRow);
+
+    if (
+      isHost &&
+      state.matchStatus === 'WAITING_FOR_CLIENTS' &&
+      this.confirmingForceStart
+    ) {
+      const cancelForceBtn = el('button', {
+        className: 'btn btn-secondary btn-sm',
+        text: 'Cancel',
+        attrs: { type: 'button' },
+      });
+      cancelForceBtn.addEventListener('click', () => {
+        this.clearForceStartConfirm();
+        this.rerenderLatest();
+      });
+
+      const confirmForceBtn = el('button', {
+        className: 'btn btn-primary btn-sm',
+        text: 'Yes, Force Start',
+        attrs: { type: 'button' },
+      });
+      confirmForceBtn.addEventListener('click', () => {
+        this.clearForceStartConfirm();
+        this.props.onForceStart();
+      });
+
+      panel.append(
+        el(
+          'div',
+          {
+            className: 'force-start-confirm-box',
+            attrs: {
+              role: 'alertdialog',
+              'aria-label': 'Confirm force starting match',
+            },
+          },
+          el('p', {
+            className: 'stop-confirm-text',
+            text: 'Start now without the missing player(s)? Their units will be takeable by teammates (/take), and they can still reconnect later.',
+          }),
+          el(
+            'div',
+            { className: 'stop-confirm-actions' },
+            cancelForceBtn,
+            confirmForceBtn,
+          ),
+        ),
+      );
+    }
 
     if (isHost && activeMatch && this.confirmingStopMatch) {
       const cancelStopBtn = el('button', {

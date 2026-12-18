@@ -1,0 +1,211 @@
+From 0ec995ef372921992cec64c380d09496fe79e0eb Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Fri, 18 Dec 2026 20:36:53 +0000
+Subject: [PATCH 11/11] feat(dedicated): support Force Start trigger and mark
+ unconnected humans takeable
+
+---
+ rts/Net/GameServer.cpp                   | 57 ++++++++++++++++++++++--
+ rts/Net/GameServer.h                     |  2 +
+ rts/Net/ResumeController.cpp             | 25 +++++++++++
+ rts/Net/ResumeController.h               |  5 +++
+ test/engine/Net/testResumeController.cpp | 24 ++++++++++
+ 5 files changed, 109 insertions(+), 4 deletions(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index 0ccb310..1406b91 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -3594,7 +3594,55 @@ void CGameServer::UpdateResumeState()
+ 
+ 	switch (resumeController->GetState()) {
+ 		case ResumeState::WaitingForClients: {
+-			if (!AreAllResumeClientsInGame())
++			if (!resumeForceStartRequested) {
++				if (!resumeLastForceStartCheck.isTime() || spring_gettime() - resumeLastForceStartCheck >= spring_msecs(250)) {
++					resumeLastForceStartCheck = spring_gettime();
++					if (resumeController->CheckAndConsumeForceStartTrigger()) {
++						resumeForceStartRequested = true;
++						EmitResumeStatus("[BarResume] FORCE_START requested by host");
++						SendResumeNoticeToConnectedClients("[BAR Resume] Host force-started the match! Starting catch-up...");
++					}
++				}
++			}
++
++			bool readyToStart = AreAllResumeClientsInGame();
++			if (!readyToStart && resumeForceStartRequested) {
++				// Allow starting with missing human/spectator clients once at least one
++				// client is INGAME and all configured AI workers are INGAME.
++				size_t inGameTotal = 0;
++				bool allWorkersInGame = true;
++				for (const ResumeSlotConfig& slot : resumeController->GetSlots()) {
++					if ((slot.role == "human" || slot.role == "spectator") && !slot.password.empty()
++						&& slot.playerNum >= 0 && static_cast<size_t>(slot.playerNum) < players.size()) {
++						const GameParticipant& p = players[slot.playerNum];
++						if (p.clientLink != nullptr && p.myState == GameParticipant::INGAME) {
++							++inGameTotal;
++						}
++					}
++				}
++				for (const ResumeAIWorkerConfig& worker : resumeController->GetAIWorkers()) {
++					if (worker.playerNum < 0 || static_cast<size_t>(worker.playerNum) >= players.size()) {
++						allWorkersInGame = false;
++						break;
++					}
++					const GameParticipant& p = players[worker.playerNum];
++					if (p.clientLink == nullptr || p.myState != GameParticipant::INGAME) {
++						allWorkersInGame = false;
++						break;
++					}
++					++inGameTotal;
++				}
++				if (allWorkersInGame && inGameTotal > 0) {
++					EmitResumeStatus(spring::format(
++						"[BarResume] FORCE_START proceeding with %zu/%zu clients",
++						inGameTotal,
++						resumeController->GetExpectedClientCount()
++					));
++					readyToStart = true;
++				}
++			}
++
++			if (!readyToStart)
+ 				return;
+ 
+ 			resumeController->TransitionTo(ResumeState::ReplayingDemo);
+@@ -4397,10 +4445,11 @@ void CGameServer::DisconnectUnclaimedResumeSlots()
+ 
+ 		const auto roleIt = slotRoleByPlayer.find(static_cast<int>(playerNum));
+ 		const std::string role = (roleIt != slotRoleByPlayer.end()) ? roleIt->second : "";
+-		if (role == "ai" || role == "human") {
++		if (role == "ai") {
+ 			// Never disconnect AI-assigned slots (BAR's game_end.lua caches team.isAI at frame 0
+-			// and uses the original player's active flag to keep mid-game AI teams alive) or
+-			// claimed human slots.
++			// and uses the original player's active flag to keep mid-game AI teams alive).
++			// Note: unclaimed slots AND missing/unconnected human slots (e.g. after Force Start)
++			// ARE disconnected below so teammates can /take their units immediately.
+ 			continue;
+ 		}
+ 
+diff --git a/rts/Net/GameServer.h b/rts/Net/GameServer.h
+index 3036da1..a2d9f81 100644
+--- a/rts/Net/GameServer.h
++++ b/rts/Net/GameServer.h
+@@ -325,6 +325,8 @@ private:
+ 	bool resumeAIWorkersPrepared = false;
+ 	bool resumeAIWorkersFinalized = false;
+ 	bool resumeUnclaimedDisconnected = false;
++	bool resumeForceStartRequested = false;
++	spring_time resumeLastForceStartCheck = spring_notime;
+ 	bool resumeCheatEnabledForAI = false;
+ 	spring_time resumeAIWaitStartTime = spring_notime;
+ 	std::vector<std::pair<int, int>> resumeExpectedAITeams;
+diff --git a/rts/Net/ResumeController.cpp b/rts/Net/ResumeController.cpp
+index 58df040..5cc196a 100644
+--- a/rts/Net/ResumeController.cpp
++++ b/rts/Net/ResumeController.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include <algorithm>
+ #include <cctype>
++#include <cstdio>
+ #include <fstream>
+ #include <functional>
+ #include <unordered_map>
+@@ -276,6 +277,7 @@ bool CResumeController::LoadConfig(const std::string& newDemoPath, uint32_t newT
+ 	}
+ 
+ 	demoPath = newDemoPath;
++	configPath = configJsonPath;
+ 	targetFrame = newTargetFrame;
+ 	hostPort = parsedHostPort;
+ 	handoffCountdownSec = parsedCountdown;
+@@ -613,6 +615,29 @@ std::string RewriteNameInPlayerBlock(
+ 
+ } // namespace
+ 
++std::string CResumeController::GetForceStartTriggerPath() const
++{
++	if (configPath.empty()) {
++		return {};
++	}
++	return configPath + ".forcestart";
++}
++
++bool CResumeController::CheckAndConsumeForceStartTrigger() const
++{
++	const std::string triggerPath = GetForceStartTriggerPath();
++	if (triggerPath.empty()) {
++		return false;
++	}
++	std::ifstream probe(triggerPath, std::ios::binary);
++	if (!probe.is_open()) {
++		return false;
++	}
++	probe.close();
++	std::remove(triggerPath.c_str());
++	return true;
++}
++
+ std::string CResumeController::RewriteSetupTextPlayerNames(const std::string& setupText) const
+ {
+ 	std::unordered_map<int, std::string> claimedNames;
+diff --git a/rts/Net/ResumeController.h b/rts/Net/ResumeController.h
+index 584813e..f45f9aa 100644
+--- a/rts/Net/ResumeController.h
++++ b/rts/Net/ResumeController.h
+@@ -50,6 +50,10 @@ public:
+ 	// load the actual lobby display names from frame -1 (preserving map/mod hashes).
+ 	std::string RewriteSetupTextPlayerNames(const std::string& setupText) const;
+ 
++	// Checks for and consumes the sibling `<configPath>.forcestart` trigger file.
++	std::string GetForceStartTriggerPath() const;
++	bool CheckAndConsumeForceStartTrigger() const;
++
+ 	ResumeState GetState() const { return state; }
+ 	void TransitionTo(ResumeState next) { state = next; }
+ 
+@@ -70,6 +74,7 @@ public:
+ private:
+ 	ResumeState state = ResumeState::Disabled;
+ 	std::string demoPath;
++	std::string configPath;
+ 	uint32_t targetFrame = 0;
+ 	int hostPort = 8452;
+ 	int handoffCountdownSec = 3;
+diff --git a/test/engine/Net/testResumeController.cpp b/test/engine/Net/testResumeController.cpp
+index 052b899..85faf21 100644
+--- a/test/engine/Net/testResumeController.cpp
++++ b/test/engine/Net/testResumeController.cpp
+@@ -580,3 +580,27 @@ TEST_CASE("CResumeController RewriteSetupTextPlayerNames swaps claimed names and
+ 	CHECK(rewritten.find("Name=NestedUnchanged;") != std::string::npos);
+ 	CHECK(rewritten.find("Mapname=Full Metal Plate 1.7;") != std::string::npos);
+ }
++
++TEST_CASE("CResumeController CheckAndConsumeForceStartTrigger reads and removes trigger file")
++{
++	const std::string json = R"({
++		"slots": [
++			{ "playerNum": 0, "role": "human", "newName": "Alice", "password": "pw_a", "teamId": 0 }
++		]
++	})";
++	TempJsonFile cfg(json);
++
++	CResumeController ctrl;
++	REQUIRE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++	CHECK(ctrl.GetForceStartTriggerPath() == cfg.Path() + ".forcestart");
++	CHECK_FALSE(ctrl.CheckAndConsumeForceStartTrigger());
++
++	{
++		std::ofstream out(ctrl.GetForceStartTriggerPath(), std::ios::binary);
++		REQUIRE(out.is_open());
++		out << "1\n";
++	}
++	CHECK(ctrl.CheckAndConsumeForceStartTrigger());
++	// Consumed once -> second check must be false
++	CHECK_FALSE(ctrl.CheckAndConsumeForceStartTrigger());
++}
+-- 
+2.53.0
+

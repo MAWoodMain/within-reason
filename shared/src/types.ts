@@ -251,6 +251,7 @@ export type ClientWsMessage =
     }
   | { type: 'set_ready'; ready: boolean }
   | { type: 'start_match' }
+  | { type: 'force_start' }
   | { type: 'stop_match' };
 
 export type ServerWsMessage =

@@ -1492,6 +1492,16 @@ body {
   background: rgba(255, 79, 88, 0.12);
 }
 
+.force-start-confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid rgba(242, 169, 0, 0.55);
+  border-radius: var(--radius-sm);
+  background: rgba(242, 169, 0, 0.12);
+}
+
 .stop-confirm-text {
   margin: 0;
   font-size: 0.84rem;
