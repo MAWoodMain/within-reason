@@ -16,10 +16,62 @@ export interface LauncherDownloadBoxOptions {
   onToggle?: (open: boolean) => void;
 }
 
+function buildLauncherGuide(): HTMLDivElement {
+  const guide = el('div', { className: 'launcher-guide' });
+
+  guide.append(
+    el(
+      'div',
+      { className: 'launcher-guide-section' },
+      el('h3', {
+        className: 'launcher-guide-heading',
+        text: 'What it is & why you need it',
+      }),
+      el('p', {
+        className: 'launcher-guide-text',
+        text: 'Beyond All Reason’s built-in lobby cannot connect directly to a mid-game replay-resume server. The BAR Resume Launcher is a small (~5.5 MB) single-file helper that bridges this web lobby to your existing stock BAR install—fetching any missing map or game version into its own cache without touching your BAR files or settings.',
+      }),
+    ),
+    el(
+      'div',
+      { className: 'launcher-guide-section' },
+      el('h3', {
+        className: 'launcher-guide-heading',
+        text: 'One-time installation',
+      }),
+      el(
+        'ol',
+        { className: 'launcher-guide-steps' },
+        el('li', {
+          text: 'Download the binary for your OS below and keep it in a permanent folder (e.g. C:\\BAR-Resume\\ or ~/.local/bin/).',
+        }),
+        el('li', {
+          text: 'Run the install-uri command below once to register bar-resume:// links in your browser (on Windows SmartScreen, click More info → Run anyway).',
+        }),
+      ),
+    ),
+    el(
+      'div',
+      { className: 'launcher-guide-section' },
+      el('h3', {
+        className: 'launcher-guide-heading',
+        text: 'How to use it',
+      }),
+      el('p', {
+        className: 'launcher-guide-text',
+        text: 'Join a room, claim your original player slot, and click Ready. When the host starts the match, click Launch BAR & Join Match—the launcher handles asset prep and opens your stock BAR client directly into the resumed game.',
+      }),
+    ),
+  );
+
+  return guide;
+}
+
 function buildLauncherDownloadBody(className: string): HTMLDivElement {
   const body = el('div', { className });
 
   body.append(
+    buildLauncherGuide(),
     el(
       'div',
       { className: 'launcher-download-links' },

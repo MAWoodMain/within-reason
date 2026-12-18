@@ -2028,6 +2028,56 @@ body {
   white-space: nowrap;
 }
 
+.launcher-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent);
+  background: rgba(7, 10, 15, 0.72);
+}
+
+.launcher-guide-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.launcher-guide-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.launcher-guide-text {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: #dbe6f5;
+}
+
+.launcher-guide-steps {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: #dbe6f5;
+}
+
+.launcher-guide-steps li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+
 @media (prefers-contrast: more) {
   :root {
     --border: #4b5f7f;

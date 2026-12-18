@@ -119,6 +119,7 @@ RUN npm ci
 COPY shared/src ./shared/src
 COPY server/src ./server/src
 COPY web/index.html ./web/index.html
+COPY web/public ./web/public
 COPY web/src ./web/src
 
 RUN npm run build \
