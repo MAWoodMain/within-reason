@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 
 ## Current State
 
-- **Active Phase:** Phase 1 complete on branch `feat/phase1-engine-resume` — ready to merge/tag and begin Phase 2 (Replay Analyzer, Lobby Server & Web UI).
-- **Last Completed Milestone:** Phase 1 — Patched `spring-dedicated` (`recoil_2026.09.03`, 4 exported patches in `engine-patch/patches/`), `ai-worker/LuaUI/Widgets/bar_resume_ai_worker.lua`, and full automated headless multi-client + sharded `BARb` AI takeover E2E verification (`5:00` & `15:00`, zero desyncs).
+- **Active Phase:** Phase 2 complete on branch `feat/phase2-lobby-and-analyzer` — ready to merge and begin Phase 3 (Cross-Platform Windows + Linux Local Launcher).
+- **Last Completed Milestone:** Phase 2 — Pure-TS `.sdfz` Replay Analyzer, SSRF-guarded Lobby HTTP/WS Server (`server/`), Per-AllyTeam Sharded `MatchRunner` orchestrating patched `spring-dedicated` + `spring-headless` AI workers, and Vite + TypeScript Web Lobby UI (`web/dist` served by `server/src/index.ts`).
 - **Git Repo:** Local-only git repo at `~/code/bar-resume` (**no remote configured** — do not add one unless asked).
 - **Important Phase 2 Contract Note:** BAR's `LuaUI/barwidgets.lua` strips `VFS.RAW` outside `LuaUI/`, so Phase 2's AI worker pool MUST write each worker's JSON config to `<write_dir>/LuaUI/Config/bar_resume_worker.json`.
 
@@ -43,5 +43,5 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 
 - [x] Phase 0: Feasibility, local recon, design spec approved, plans & sources prepared
 - [x] Phase 1: Patched `spring-dedicated` (`recoil_2026.09.03`) + automated headless multi-client & `BARb` AI takeover PoC
-- [ ] Phase 2: Pure-TS `.sdfz` Replay Analyzer + Lobby Server + Sharded `spring-headless` AI Pool + Web UI
+- [x] Phase 2: Pure-TS `.sdfz` Replay Analyzer + Lobby Server + Sharded `spring-headless` AI Pool + Web UI
 - [ ] Phase 3: Cross-platform Windows + Linux local launcher (`bar-resume://` + CLI fallback + isolated `pr-downloader`)

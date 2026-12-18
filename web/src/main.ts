@@ -1,0 +1,359 @@
+import type { RoomState } from '@bar-resume/shared';
+
+import {
+  fetchRoomState,
+  RoomSocketClient,
+  type WsConnectionState,
+} from './api.js';
+import { type AuthSession, CreateRoomView } from './components/CreateRoom.js';
+import { LaunchPanel } from './components/LaunchPanel.js';
+import { RosterBoard } from './components/RosterBoard.js';
+import { TimelinePicker } from './components/TimelinePicker.js';
+import { clearChildren, el } from './dom.js';
+import { extractInviteRoomId } from './rosterLogic.js';
+
+const SESSION_STORAGE_KEY = 'bar-resume:active-session';
+
+function loadSavedSession(): AuthSession | null {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AuthSession>;
+    if (
+      typeof parsed.roomId === 'string' &&
+      typeof parsed.memberId === 'string' &&
+      typeof parsed.token === 'string' &&
+      typeof parsed.isHost === 'boolean'
+    ) {
+      return {
+        roomId: parsed.roomId,
+        memberId: parsed.memberId,
+        token: parsed.token,
+        isHost: parsed.isHost,
+        displayName:
+          typeof parsed.displayName === 'string' ? parsed.displayName : 'Player',
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(session: AuthSession | null): void {
+  try {
+    if (session) {
+      window.sessionStorage.setItem(
+        SESSION_STORAGE_KEY,
+        JSON.stringify(session),
+      );
+    } else {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota / private-browsing failures
+  }
+}
+
+class LobbyApp {
+  private readonly root: HTMLElement;
+  private session: AuthSession | null = null;
+  private roomState: RoomState | null = null;
+  private socket: RoomSocketClient | null = null;
+  private wsState: WsConnectionState = 'closed';
+  private toastError = '';
+
+  private headerStatusEl!: HTMLElement;
+  private headerRoomEl!: HTMLElement;
+  private mainEl!: HTMLElement;
+  private alertContainer!: HTMLElement;
+  private liveAnnouncer!: HTMLElement;
+
+  private timelinePicker: TimelinePicker | null = null;
+  private rosterBoard: RosterBoard | null = null;
+  private launchPanel: LaunchPanel | null = null;
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+    this.buildShell();
+  }
+
+  async init(): Promise<void> {
+    const inviteRoomId = extractInviteRoomId(window.location.pathname);
+    const saved = loadSavedSession();
+
+    if (saved && (!inviteRoomId || inviteRoomId === saved.roomId)) {
+      try {
+        const { state } = await fetchRoomState(saved.roomId, saved.token);
+        this.enterRoom(saved, state);
+        return;
+      } catch {
+        saveSession(null);
+      }
+    }
+
+    this.renderEntryView(inviteRoomId);
+  }
+
+  private buildShell(): void {
+    clearChildren(this.root);
+
+    this.headerRoomEl = el('span', {
+      className: 'header-room-pill',
+      text: 'No active room',
+    });
+    this.headerStatusEl = el('span', {
+      className: 'header-ws-pill tone-idle',
+      text: 'Lobby Ready',
+    });
+
+    const header = el('header', { className: 'top-bar' },
+      el('div', { className: 'brand-block' },
+        el('span', { className: 'brand-emblem', text: 'BAR', attrs: { 'aria-hidden': 'true' } }),
+        el('div', {},
+          el('h1', { className: 'brand-title', text: 'BAR Resume' }),
+          el('p', {
+            className: 'brand-subtitle',
+            text: 'Beyond All Reason — Replay-to-Live Tactical Lobby',
+          }),
+        ),
+      ),
+      el('div', { className: 'header-pills' },
+        this.headerRoomEl,
+        this.headerStatusEl,
+      ),
+    );
+
+    this.alertContainer = el('div', { className: 'toast-slot' });
+    this.liveAnnouncer = el('div', {
+      className: 'visually-hidden',
+      attrs: { 'aria-live': 'polite' },
+    });
+
+    this.mainEl = el('main', {
+      className: 'main-content',
+      attrs: { id: 'main-content', tabindex: '-1' },
+    });
+
+    const footer = el('footer', { className: 'app-footer' },
+      el('span', {
+        text: 'Standalone direct-connect resume server · 30 fps simulation clock · Stock client compatible',
+      }),
+    );
+
+    this.root.append(
+      header,
+      this.alertContainer,
+      this.liveAnnouncer,
+      this.mainEl,
+      footer,
+    );
+  }
+
+  private renderEntryView(inviteRoomId: string | null): void {
+    this.teardownSocket();
+    this.session = null;
+    this.roomState = null;
+    this.headerRoomEl.textContent = inviteRoomId
+      ? `Invite: ${inviteRoomId}`
+      : 'No active room';
+    this.updateWsPill('closed');
+
+    clearChildren(this.mainEl);
+    const entryHost = el('div', { className: 'entry-container' });
+    this.mainEl.append(entryHost);
+
+    new CreateRoomView(entryHost, {
+      initialInviteRoomId: inviteRoomId,
+      onEnterRoom: (session, initialState) => {
+        this.enterRoom(session, initialState);
+      },
+    });
+  }
+
+  private enterRoom(session: AuthSession, initialState: RoomState): void {
+    this.teardownSocket();
+    this.session = session;
+    this.roomState = initialState;
+    this.toastError = '';
+    saveSession(session);
+
+    const targetPath = `/room/${encodeURIComponent(session.roomId)}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, '', targetPath);
+    }
+
+    this.headerRoomEl.textContent = `Room ${session.roomId}`;
+    this.buildLobbyWorkspace();
+    this.renderLobbyState();
+
+    this.socket = new RoomSocketClient(session.roomId, session.token, {
+      onState: (nextState) => {
+        this.roomState = nextState;
+        this.renderLobbyState();
+      },
+      onMatchStatus: (msg) => {
+        if (this.roomState) {
+          this.roomState = {
+            ...this.roomState,
+            matchStatus: msg.status,
+            matchStatusDetail: msg.detail,
+            ...(msg.currentFrame !== undefined
+              ? { replayProgressFrame: msg.currentFrame }
+              : {}),
+          };
+          this.renderLobbyState();
+        }
+      },
+      onError: (_code, message) => {
+        this.showToastError(message);
+      },
+      onConnectionChange: (connState) => {
+        this.updateWsPill(connState);
+      },
+    });
+    this.socket.connect();
+  }
+
+  private buildLobbyWorkspace(): void {
+    clearChildren(this.mainEl);
+
+    const workspace = el('div', { className: 'lobby-workspace' });
+    const leftCol = el('div', { className: 'lobby-primary' });
+    const timelineSlot = el('div', { className: 'slot-region' });
+    const rosterSlot = el('div', { className: 'slot-region' });
+    leftCol.append(timelineSlot, rosterSlot);
+
+    const sidebar = el('div', { className: 'lobby-sidebar' });
+    workspace.append(leftCol, sidebar);
+    this.mainEl.append(workspace);
+
+    this.timelinePicker = new TimelinePicker(timelineSlot, {
+      onCommitTimestamp: (targetFrame) => {
+        this.socket?.send({ type: 'set_timestamp', targetFrame });
+      },
+    });
+
+    this.rosterBoard = new RosterBoard(rosterSlot, {
+      onClaimSlot: (playerNum) => {
+        this.socket?.send({ type: 'claim_slot', playerNum });
+      },
+      onUnclaimSlot: (playerNum) => {
+        this.socket?.send({ type: 'unclaim_slot', playerNum });
+      },
+      onSetSlotMode: (playerNum, mode) => {
+        this.socket?.send({
+          type: 'set_slot_mode',
+          playerNum,
+          mode,
+          ...(mode === 'ai' ? { aiShortName: 'BARb' } : {}),
+        });
+      },
+    });
+
+    this.launchPanel = new LaunchPanel(sidebar, {
+      onSetReady: (ready) => {
+        this.socket?.send({ type: 'set_ready', ready });
+      },
+      onStartMatch: () => {
+        this.socket?.send({ type: 'start_match' });
+      },
+      onStopMatch: () => {
+        this.socket?.send({ type: 'stop_match' });
+      },
+      onLeaveRoom: () => {
+        this.leaveRoom();
+      },
+    });
+  }
+
+  private renderLobbyState(): void {
+    if (!this.session || !this.roomState) return;
+    const { memberId, token, isHost } = this.session;
+
+    this.timelinePicker?.render(this.roomState, isHost);
+    this.rosterBoard?.render(this.roomState, memberId, isHost);
+    this.launchPanel?.render(this.roomState, memberId, token, isHost);
+  }
+
+  private leaveRoom(): void {
+    this.teardownSocket();
+    saveSession(null);
+    this.launchPanel?.resetPreview();
+    if (window.location.pathname !== '/') {
+      window.history.replaceState(null, '', '/');
+    }
+    this.toastError = '';
+    this.renderToast();
+    this.renderEntryView(null);
+  }
+
+  private teardownSocket(): void {
+    if (this.socket) {
+      this.socket.close();
+      this.socket = null;
+    }
+  }
+
+  private updateWsPill(state: WsConnectionState): void {
+    this.wsState = state;
+    if (!this.session) {
+      this.headerStatusEl.className = 'header-ws-pill tone-idle';
+      this.headerStatusEl.textContent = 'Lobby Ready';
+      return;
+    }
+
+    switch (this.wsState) {
+      case 'connected':
+        this.headerStatusEl.className = 'header-ws-pill tone-live';
+        this.headerStatusEl.textContent = 'Live Sync';
+        break;
+      case 'connecting':
+      case 'reconnecting':
+        this.headerStatusEl.className = 'header-ws-pill tone-warn';
+        this.headerStatusEl.textContent =
+          this.wsState === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+        break;
+      case 'closed':
+        this.headerStatusEl.className = 'header-ws-pill tone-muted';
+        this.headerStatusEl.textContent = 'Disconnected';
+        break;
+    }
+  }
+
+  private showToastError(message: string): void {
+    this.toastError = message;
+    this.renderToast();
+    this.liveAnnouncer.textContent = message;
+  }
+
+  private renderToast(): void {
+    clearChildren(this.alertContainer);
+    if (!this.toastError) return;
+
+    const dismissBtn = el('button', {
+      className: 'btn btn-ghost btn-xs',
+      text: 'Dismiss',
+      attrs: { type: 'button', 'aria-label': 'Dismiss error message' },
+    });
+    dismissBtn.addEventListener('click', () => {
+      this.toastError = '';
+      this.renderToast();
+    });
+
+    this.alertContainer.append(
+      el(
+        'div',
+        { className: 'alert-banner is-error toast-banner', attrs: { role: 'alert' } },
+        el('span', { text: this.toastError }),
+        dismissBtn,
+      ),
+    );
+  }
+}
+
+const mount = document.getElementById('app');
+if (mount) {
+  const app = new LobbyApp(mount);
+  void app.init();
+}
