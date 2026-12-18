@@ -8,9 +8,12 @@ import {
   buildLaunchUri,
   describePlayerActivity,
   extractInviteRoomId,
+  filterLocalReplays,
   formatFramesAsTime,
   formatLaunchButtonLabel,
   formatMatchStatusLabel,
+  formatReplayDate,
+  formatReplayFileSize,
   getSlotActionModel,
   groupSlotsByAllyTeam,
   isLaunchEnabled,
@@ -358,5 +361,32 @@ describe('launch URI, CLI fallback, invite links, status labels, and colors', ()
         lastTargetFrame: null,
       }),
     ).toBe(false);
+  });
+
+  it('formats local replay file sizes/dates and filters replays by multi-term query', () => {
+    expect(formatReplayFileSize(0)).toBe('0 KB');
+    expect(formatReplayFileSize(512 * 1024)).toBe('512 KB');
+    expect(formatReplayFileSize(3 * 1024 * 1024)).toBe('3.00 MB');
+
+    const dec17 = new Date(2026, 11, 17, 21, 32).getTime();
+    expect(formatReplayDate(dec17)).toBe('2026-12-17 21:32');
+
+    const entries = [
+      {
+        fileName: '2026-12-17_21-32-57-555_Kings Assault v1.3_2026.09.03.sdfz',
+        sizeBytes: 3_240_194,
+        mtimeMs: dec17,
+      },
+      {
+        fileName: '2026-12-06_15-06-28-111_Supreme Isthmus v2.1_2026.09.03.sdfz',
+        sizeBytes: 5_682_025,
+        mtimeMs: new Date(2026, 11, 6, 15, 6).getTime(),
+      },
+    ];
+
+    expect(filterLocalReplays(entries, '')).toHaveLength(2);
+    expect(filterLocalReplays(entries, 'kings 2026-12-17')).toEqual([entries[0]]);
+    expect(filterLocalReplays(entries, 'supreme v2.1')).toEqual([entries[1]]);
+    expect(filterLocalReplays(entries, 'nonexistent')).toEqual([]);
   });
 });

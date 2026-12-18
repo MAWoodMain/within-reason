@@ -150,6 +150,12 @@ export interface ResumeConfigJson {
   aiWorkers?: ResumeAIWorkerConfigJson[];
 }
 
+export interface LocalReplayEntry {
+  fileName: string;
+  sizeBytes: number;
+  mtimeMs: number;
+}
+
 export interface LaunchPayload {
   engineVersion: string;
   gameType: string;

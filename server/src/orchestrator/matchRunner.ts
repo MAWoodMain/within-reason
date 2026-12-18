@@ -102,7 +102,7 @@ function ensureProcessExitHook(): void {
   });
 }
 
-function findRepoRoot(): string {
+export function findRepoRoot(): string {
   const candidates = [
     path.resolve(import.meta.dirname, '../../..'),
     path.resolve(import.meta.dirname, '../../../..'),
@@ -124,7 +124,7 @@ function findRepoRoot(): string {
   return path.resolve(import.meta.dirname, '../../..');
 }
 
-function resolveDefaultBarDataDir(): string {
+export function resolveDefaultBarDataDir(): string {
   if (process.env.BAR_DATA_DIR) {
     return process.env.BAR_DATA_DIR;
   }

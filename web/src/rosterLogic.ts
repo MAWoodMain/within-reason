@@ -1,4 +1,5 @@
 import type {
+  LocalReplayEntry,
   MatchStatus,
   ReplayTeamInfo,
   SlotAssignment,
@@ -386,4 +387,49 @@ export function buildTeamColorMap(
     map.set(team.teamId, teamColorToCss(team.rgbColor, team.teamId));
   }
   return map;
+}
+
+export function formatReplayFileSize(sizeBytes: number): string {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    return '0 KB';
+  }
+  if (sizeBytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
+  }
+  return `${(sizeBytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function formatReplayDate(mtimeMs: number): string {
+  if (!Number.isFinite(mtimeMs) || mtimeMs <= 0) {
+    return 'Unknown date';
+  }
+  const d = new Date(mtimeMs);
+  if (Number.isNaN(d.getTime())) {
+    return 'Unknown date';
+  }
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hours = String(d.getHours()).padStart(2, '0');
+  const mins = String(d.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hours}:${mins}`;
+}
+
+export function filterLocalReplays(
+  replays: LocalReplayEntry[],
+  query: string,
+): LocalReplayEntry[] {
+  const terms = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((t) => t.length > 0);
+  if (terms.length === 0) {
+    return replays;
+  }
+  return replays.filter((entry) => {
+    const haystack =
+      `${entry.fileName} ${formatReplayDate(entry.mtimeMs)}`.toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
 }

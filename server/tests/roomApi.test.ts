@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import WebSocket from 'ws';
 
 import type {
   LaunchPayload,
+  LocalReplayEntry,
   RoomState,
   ServerWsMessage,
 } from '@bar-resume/shared';
@@ -189,12 +191,16 @@ async function startTestApp(opts?: {
   matchController?: MatchController;
   demoForUrl?: Buffer;
   staticDir?: string;
+  barDataDir?: string;
+  launcherDistDir?: string;
 }): Promise<{ app: ServerApp; baseUrl: string; wsBaseUrl: string }> {
   const demoBuffer = opts?.demoForUrl ?? buildMultiPlayerSdfz();
   const app = createServerApp({
     hostSecret: 'super-host-secret',
     hostPort: 8452,
     hostIp: '203.0.113.10',
+    barDataDir: opts?.barDataDir,
+    launcherDistDir: opts?.launcherDistDir,
     maxUploadBytes: opts?.maxUploadBytes ?? 50 * 1024 * 1024,
     matchController: opts?.matchController,
     staticDir: opts?.staticDir,
@@ -1118,5 +1124,208 @@ describe('RoomManager & HTTP/WS API', () => {
     expect(cfg.slots.find((s) => s.playerNum === 0)?.role).toBe('human');
     expect(cfg.slots.find((s) => s.playerNum === 1)?.role).toBe('unclaimed');
     expect(cfg.slots.find((s) => s.playerNum === 2)?.role).toBe('ai');
+  });
+
+  it('lists local BAR replays with host secret, creates rooms read-only from localReplayFile, and rejects path traversal', async () => {
+    const tmpBarDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-bar-'));
+    cleanups.push(async () => {
+      fs.rmSync(tmpBarDir, { recursive: true, force: true });
+    });
+
+    const { app, baseUrl } = await startTestApp({ barDataDir: tmpBarDir });
+    cleanups.push(() => app.close());
+
+    // Missing / invalid host secret -> 401
+    const unauthMissing = await fetch(`${baseUrl}/api/local-replays`);
+    expect(unauthMissing.status).toBe(401);
+    const unauthWrong = await fetch(`${baseUrl}/api/local-replays`, {
+      headers: { 'x-host-secret': 'wrong-secret' },
+    });
+    expect(unauthWrong.status).toBe(401);
+
+    // Gracefully returns [] when demos/ doesn't exist
+    const missingDemosRes = await fetch(`${baseUrl}/api/local-replays`, {
+      headers: { 'x-host-secret': 'super-host-secret' },
+    });
+    expect(missingDemosRes.status).toBe(200);
+    expect(await missingDemosRes.json()).toEqual({ replays: [] });
+
+    // Populate demos/ with two .sdfz files, a non-sdfz file, and a subdirectory
+    const demosDir = path.join(tmpBarDir, 'demos');
+    fs.mkdirSync(path.join(demosDir, 'subdir'), { recursive: true });
+    const olderSdfz = buildMultiPlayerSdfz({ playersPerAllyTeam: 2 });
+    const newerSdfz = buildMultiPlayerSdfz({ playersPerAllyTeam: 3 });
+
+    const olderPath = path.join(demosDir, '2026-12-01_old_game.sdfz');
+    const newerPath = path.join(demosDir, '2026-12-17_new_game.sdfz');
+    fs.writeFileSync(olderPath, olderSdfz);
+    fs.writeFileSync(newerPath, newerSdfz);
+    fs.writeFileSync(path.join(demosDir, 'notes.txt'), 'not a replay');
+    fs.writeFileSync(
+      path.join(demosDir, 'subdir', 'nested.sdfz'),
+      olderSdfz,
+    );
+    fs.writeFileSync(path.join(tmpBarDir, 'secret.sdfz'), olderSdfz);
+
+    // Explicit mtime ordering: newerPath > olderPath
+    fs.utimesSync(olderPath, new Date(1_700_000_000_000), new Date(1_700_000_000_000));
+    fs.utimesSync(newerPath, new Date(1_700_000_500_000), new Date(1_700_000_500_000));
+
+    const listRes = await fetch(`${baseUrl}/api/local-replays`, {
+      headers: { 'x-host-secret': 'super-host-secret' },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as { replays: LocalReplayEntry[] };
+    expect(listBody.replays).toHaveLength(2);
+    expect(listBody.replays[0].fileName).toBe('2026-12-17_new_game.sdfz');
+    expect(listBody.replays[0].sizeBytes).toBe(newerSdfz.length);
+    expect(listBody.replays[1].fileName).toBe('2026-12-01_old_game.sdfz');
+    expect(listBody.replays[1].sizeBytes).toBe(olderSdfz.length);
+
+    // Path traversal & invalid filenames rejected with 400 INVALID_REPLAY_FILE
+    for (const badName of [
+      '../secret.sdfz',
+      'subdir/nested.sdfz',
+      'subdir\\nested.sdfz',
+      'notdemo.txt',
+      'bad\0.sdfz',
+      '..sdfz',
+      '',
+    ]) {
+      const badRes = await fetch(`${baseUrl}/api/rooms`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-host-secret': 'super-host-secret',
+        },
+        body: JSON.stringify({
+          localReplayFile: badName,
+          passcode: 'roompass',
+        }),
+      });
+      expect(badRes.status).toBe(400);
+      const errJson = (await badRes.json()) as { error: string };
+      expect(errJson.error).toBe('INVALID_REPLAY_FILE');
+    }
+
+    // Valid localReplayFile creates room and keeps demos/ untouched
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': 'super-host-secret',
+      },
+      body: JSON.stringify({
+        localReplayFile: '2026-12-17_new_game.sdfz',
+        passcode: 'localpass',
+        targetFrame: 100,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      state: RoomState;
+    };
+    expect(created.roomId).toBeTruthy();
+    expect(created.state.targetFrame).toBe(100);
+    expect(created.state.replay.players.length).toBe(7); // 3v3 + 1 spec
+    expect(fs.readFileSync(newerPath).equals(newerSdfz)).toBe(true);
+  });
+
+  it('serves only the 2 allowlisted launcher binaries via GET /downloads/:filename and returns 404 otherwise', async () => {
+    const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-dl-static-'));
+    const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-dl-dist-'));
+    cleanups.push(async () => {
+      fs.rmSync(tmpStatic, { recursive: true, force: true });
+      fs.rmSync(tmpDist, { recursive: true, force: true });
+    });
+
+    fs.writeFileSync(
+      path.join(tmpStatic, 'index.html'),
+      '<!doctype html><html><body>SPA</body></html>',
+      'utf8',
+    );
+
+    const { app, baseUrl } = await startTestApp({
+      staticDir: tmpStatic,
+      launcherDistDir: tmpDist,
+    });
+    cleanups.push(() => app.close());
+
+    // When binaries haven't been built yet -> clean 404
+    const unbuiltWin = await fetch(
+      `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+    );
+    expect(unbuiltWin.status).toBe(404);
+
+    // Write the 2 allowlisted binaries + an unallowed file
+    const winBytes = Buffer.from('MZ-fake-windows-launcher');
+    const linuxBytes = Buffer.from('\x7fELF-fake-linux-launcher');
+    fs.writeFileSync(
+      path.join(tmpDist, 'bar-resume-launcher-windows-amd64.exe'),
+      winBytes,
+    );
+    fs.writeFileSync(
+      path.join(tmpDist, 'bar-resume-launcher-linux-amd64'),
+      linuxBytes,
+    );
+    fs.writeFileSync(path.join(tmpDist, 'other.exe'), 'nope');
+
+    const winRes = await fetch(
+      `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+    );
+    expect(winRes.status).toBe(200);
+    expect(winRes.headers.get('content-disposition')).toBe(
+      'attachment; filename="bar-resume-launcher-windows-amd64.exe"',
+    );
+    expect(winRes.headers.get('content-type')).toContain(
+      'application/octet-stream',
+    );
+    expect(Buffer.from(await winRes.arrayBuffer()).equals(winBytes)).toBe(true);
+
+    const linuxRes = await fetch(
+      `${baseUrl}/downloads/bar-resume-launcher-linux-amd64`,
+    );
+    expect(linuxRes.status).toBe(200);
+    expect(linuxRes.headers.get('content-disposition')).toBe(
+      'attachment; filename="bar-resume-launcher-linux-amd64"',
+    );
+    expect(linuxRes.headers.get('content-type')).toContain(
+      'application/octet-stream',
+    );
+    expect(Buffer.from(await linuxRes.arrayBuffer()).equals(linuxBytes)).toBe(
+      true,
+    );
+
+    // Non-allowlisted / traversal paths return 404 (not 200 SPA fallback)
+    for (const badUrl of [
+      `${baseUrl}/downloads/other.exe`,
+      `${baseUrl}/downloads/..%2Fpackage.json`,
+      `${baseUrl}/downloads/sub/bar-resume-launcher-linux-amd64`,
+      `${baseUrl}/downloads/bar-resume-launcher-darwin-amd64`,
+    ]) {
+      const badRes = await fetch(badUrl);
+      expect(badRes.status).toBe(404);
+    }
+
+    // Raw unnormalized /downloads/../package.json also returns 404
+    const rawTraversalStatus = await new Promise<number>((resolve, reject) => {
+      const parsed = new URL(baseUrl);
+      const req = http.request(
+        {
+          hostname: parsed.hostname,
+          port: Number(parsed.port),
+          path: '/downloads/../package.json',
+          method: 'GET',
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    expect(rawTraversalStatus).toBe(404);
   });
 });

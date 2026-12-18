@@ -1,7 +1,11 @@
 import type { LaunchPayload, RoomState } from '@bar-resume/shared';
 
 import { ApiError, fetchLaunchPayload } from '../api.js';
-import { clearChildren, copyTextWithFeedback, el } from '../dom.js';
+import {
+  clearChildren,
+  el,
+  makeCopyButton,
+} from '../dom.js';
 import {
   buildCliFallbackCommand,
   buildInviteUrl,
@@ -13,6 +17,8 @@ import {
   isMatchStatusActive,
   shouldInvalidateLaunchPreview,
 } from '../rosterLogic.js';
+
+import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 
 export interface LaunchPanelProps {
   onSetReady: (ready: boolean) => void;
@@ -29,6 +35,7 @@ export class LaunchPanel {
   private inspectingLaunch = false;
   private lastClaimedPlayerNum: number | null | undefined = undefined;
   private previewGeneration = 0;
+  private launcherBoxOpen = false;
   private latestRenderArgs: {
     state: RoomState;
     currentMemberId: string | null;
@@ -287,7 +294,7 @@ export class LaunchPanel {
             value: inviteUrl,
           },
         }),
-        this.makeCopyButton(inviteUrl, 'Copy invite link'),
+        makeCopyButton(inviteUrl, 'Copy invite link'),
       ),
     );
     panel.append(inviteBlock);
@@ -363,7 +370,7 @@ export class LaunchPanel {
 
       const cliRow = el('div', { className: 'cli-row' },
         cliPre,
-        this.makeCopyButton(cliCommand, 'Copy CLI launch command'),
+        makeCopyButton(cliCommand, 'Copy CLI launch command'),
       );
 
       const inspectBtn = el('button', {
@@ -439,7 +446,17 @@ export class LaunchPanel {
 
     panel.append(launchBlock);
 
-    // 6. Leave Room action
+    // 6. First-time Launcher Download & Setup
+    panel.append(
+      buildLauncherDownloadBox({
+        open: this.launcherBoxOpen,
+        onToggle: (open) => {
+          this.launcherBoxOpen = open;
+        },
+      }),
+    );
+
+    // 7. Leave Room action
     const leaveBtn = el('button', {
       className: 'btn btn-ghost btn-sm leave-btn',
       text: 'Leave / Switch Room',
@@ -451,26 +468,5 @@ export class LaunchPanel {
     panel.append(leaveBtn);
 
     this.root.append(panel);
-  }
-
-  private makeCopyButton(textToCopy: string, ariaLabel: string): HTMLElement {
-    const wrap = el('span', { className: 'copy-wrap' });
-    const btn = el('button', {
-      className: 'btn btn-secondary btn-sm copy-btn',
-      text: 'Copy',
-      attrs: {
-        type: 'button',
-        'aria-label': ariaLabel,
-      },
-    });
-    const status = el('span', {
-      className: 'copy-tip',
-      attrs: { role: 'status' },
-    });
-    btn.addEventListener('click', () => {
-      void copyTextWithFeedback(textToCopy, btn, status);
-    });
-    wrap.append(btn, status);
-    return wrap;
   }
 }

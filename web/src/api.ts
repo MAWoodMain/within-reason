@@ -1,6 +1,7 @@
 import type {
   ClientWsMessage,
   LaunchPayload,
+  LocalReplayEntry,
   MatchStatus,
   RoomState,
   ServerWsMessage,
@@ -61,45 +62,57 @@ async function parseJsonResponse<T>(res: Response): Promise<T> {
   return data as T;
 }
 
-export async function createRoomWithFile(params: {
-  hostSecret: string;
-  file: File;
-  passcode: string;
-  hostName?: string;
-  targetFrame?: number;
-}): Promise<CreateRoomResponse> {
-  const form = new FormData();
-  form.set('replay', params.file);
-  form.set('passcode', params.passcode);
-  if (params.hostName && params.hostName.trim().length > 0) {
-    form.set('hostName', params.hostName.trim());
-  }
-  if (params.targetFrame !== undefined) {
-    form.set('targetFrame', String(params.targetFrame));
-  }
-
-  const res = await fetch('/api/rooms', {
-    method: 'POST',
+export async function listLocalReplays(
+  hostSecret: string,
+): Promise<LocalReplayEntry[]> {
+  const res = await fetch('/api/local-replays', {
     headers: {
-      'X-Host-Secret': params.hostSecret,
+      'X-Host-Secret': hostSecret,
     },
-    body: form,
   });
-
-  return parseJsonResponse<CreateRoomResponse>(res);
+  const data = await parseJsonResponse<{ replays?: LocalReplayEntry[] }>(res);
+  return Array.isArray(data.replays) ? data.replays : [];
 }
 
-export async function createRoomWithUrl(params: {
+export async function createRoom(params: {
   hostSecret: string;
-  replayUrl: string;
   passcode: string;
   hostName?: string;
   targetFrame?: number;
+  file?: File;
+  replayUrl?: string;
+  localReplayFile?: string;
 }): Promise<CreateRoomResponse> {
+  if (params.file) {
+    const form = new FormData();
+    form.set('replay', params.file);
+    form.set('passcode', params.passcode);
+    if (params.hostName && params.hostName.trim().length > 0) {
+      form.set('hostName', params.hostName.trim());
+    }
+    if (params.targetFrame !== undefined) {
+      form.set('targetFrame', String(params.targetFrame));
+    }
+
+    const res = await fetch('/api/rooms', {
+      method: 'POST',
+      headers: {
+        'X-Host-Secret': params.hostSecret,
+      },
+      body: form,
+    });
+
+    return parseJsonResponse<CreateRoomResponse>(res);
+  }
+
   const payload: Record<string, unknown> = {
-    replayUrl: params.replayUrl.trim(),
     passcode: params.passcode,
   };
+  if (params.localReplayFile !== undefined) {
+    payload.localReplayFile = params.localReplayFile;
+  } else if (params.replayUrl !== undefined) {
+    payload.replayUrl = params.replayUrl.trim();
+  }
   if (params.hostName && params.hostName.trim().length > 0) {
     payload.hostName = params.hostName.trim();
   }
@@ -117,6 +130,26 @@ export async function createRoomWithUrl(params: {
   });
 
   return parseJsonResponse<CreateRoomResponse>(res);
+}
+
+export async function createRoomWithFile(params: {
+  hostSecret: string;
+  file: File;
+  passcode: string;
+  hostName?: string;
+  targetFrame?: number;
+}): Promise<CreateRoomResponse> {
+  return createRoom(params);
+}
+
+export async function createRoomWithUrl(params: {
+  hostSecret: string;
+  replayUrl: string;
+  passcode: string;
+  hostName?: string;
+  targetFrame?: number;
+}): Promise<CreateRoomResponse> {
+  return createRoom(params);
 }
 
 export async function joinRoom(params: {

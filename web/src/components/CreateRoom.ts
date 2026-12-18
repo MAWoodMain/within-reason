@@ -1,8 +1,14 @@
-import type { RoomState } from '@bar-resume/shared';
+import type { LocalReplayEntry, RoomState } from '@bar-resume/shared';
 
-import { ApiError, createRoomWithFile, createRoomWithUrl, joinRoom } from '../api.js';
+import { ApiError, createRoom, joinRoom, listLocalReplays } from '../api.js';
 import { clearChildren, el } from '../dom.js';
-import { SIMULATION_FPS } from '../rosterLogic.js';
+import {
+  filterLocalReplays,
+  formatReplayDate,
+  formatReplayFileSize,
+  SIMULATION_FPS,
+} from '../rosterLogic.js';
+import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 
 export interface AuthSession {
   roomId: string;
@@ -18,7 +24,7 @@ export interface CreateRoomProps {
 }
 
 type EntryMode = 'host' | 'join';
-type ReplaySourceMode = 'file' | 'url';
+type ReplaySourceMode = 'file' | 'url' | 'local';
 
 export class CreateRoomView {
   private readonly root: HTMLElement;
@@ -27,6 +33,12 @@ export class CreateRoomView {
   private sourceMode: ReplaySourceMode = 'file';
   private selectedFile: File | null = null;
   private replayUrl = '';
+  private localReplays: LocalReplayEntry[] = [];
+  private localReplaysLoaded = false;
+  private localReplaysLoading = false;
+  private localReplaysError = '';
+  private localReplayFilter = '';
+  private selectedLocalReplay: string | null = null;
   private hostSecret = '';
   private hostPasscode = '';
   private hostName = '';
@@ -34,6 +46,7 @@ export class CreateRoomView {
   private joinRoomId = '';
   private joinPasscode = '';
   private displayName = '';
+  private launcherBoxOpen = false;
   private busy = false;
   private errorMessage = '';
 
@@ -72,7 +85,7 @@ export class CreateRoomView {
         className: 'panel-subtitle',
         text:
           this.entryMode === 'host'
-            ? 'Upload a .sdfz replay or paste a replay URL, choose a room passcode, and invite your squad.'
+            ? 'Upload a .sdfz replay, paste a replay URL, or pick a local BAR replay, then invite your squad.'
             : 'Enter the room ID, passcode, and your in-game player name to claim a slot.',
       }),
     );
@@ -132,7 +145,15 @@ export class CreateRoomView {
     if (this.entryMode === 'host') {
       card.append(this.buildHostForm());
     } else {
-      card.append(this.buildJoinForm());
+      card.append(
+        this.buildJoinForm(),
+        buildLauncherDownloadBox({
+          open: this.launcherBoxOpen,
+          onToggle: (open) => {
+            this.launcherBoxOpen = open;
+          },
+        }),
+      );
     }
 
     this.root.append(card);
@@ -180,24 +201,56 @@ export class CreateRoomView {
       attrs: { for: 'source-url' },
     });
 
+    const localRadio = el('input', {
+      attrs: {
+        type: 'radio',
+        id: 'source-local',
+        name: 'replaySource',
+        value: 'local',
+        ...(this.sourceMode === 'local' ? { checked: '' } : {}),
+      },
+    });
+    const localLabel = el('label', {
+      className: 'radio-pill',
+      text: 'Local BAR Replays',
+      attrs: { for: 'source-local' },
+    });
+
     fileRadio.addEventListener('change', () => {
       if (fileRadio.checked) {
         this.sourceMode = 'file';
+        this.errorMessage = '';
         this.render();
       }
     });
     urlRadio.addEventListener('change', () => {
       if (urlRadio.checked) {
         this.sourceMode = 'url';
+        this.errorMessage = '';
+        this.render();
+      }
+    });
+    localRadio.addEventListener('change', () => {
+      if (localRadio.checked) {
+        this.sourceMode = 'local';
+        this.errorMessage = '';
         this.render();
       }
     });
 
-    radioRow.append(fileRadio, fileLabel, urlRadio, urlLabel);
+    radioRow.append(
+      fileRadio,
+      fileLabel,
+      urlRadio,
+      urlLabel,
+      localRadio,
+      localLabel,
+    );
     sourceFieldset.append(radioRow);
 
     let fileInput: HTMLInputElement | null = null;
     let urlInput: HTMLInputElement | null = null;
+    let localLoadBtn: HTMLButtonElement | null = null;
 
     if (this.sourceMode === 'file') {
       const dropZone = el('div', { className: 'file-drop' });
@@ -251,7 +304,7 @@ export class CreateRoomView {
 
       dropZone.append(fileInput, label);
       sourceFieldset.append(dropZone);
-    } else {
+    } else if (this.sourceMode === 'url') {
       const urlGroup = el('div', { className: 'field' });
       urlGroup.append(
         el('label', {
@@ -285,6 +338,175 @@ export class CreateRoomView {
       });
       urlGroup.append(urlInput);
       sourceFieldset.append(urlGroup);
+    } else {
+      const localBrowser = el('div', { className: 'local-replay-browser' });
+
+      localLoadBtn = el('button', {
+        className: 'btn btn-secondary btn-sm',
+        text: this.localReplaysLoading
+          ? 'Loading Local Replays…'
+          : this.localReplaysLoaded
+            ? 'Refresh Local Replays'
+            : 'Load Local Replays',
+        attrs: {
+          type: 'button',
+          ...(this.localReplaysLoading || this.busy ? { disabled: '' } : {}),
+        },
+      });
+
+      const countStatus = el('span', {
+        className: 'field-hint',
+        attrs: { role: 'status' },
+      });
+
+      const toolbar = el(
+        'div',
+        { className: 'local-replay-toolbar' },
+        localLoadBtn,
+        countStatus,
+      );
+
+      const filterField = el('div', { className: 'field' });
+      filterField.append(
+        el('label', {
+          className: 'field-label',
+          text: 'Filter replays (map, date, filename)',
+          attrs: { for: 'local-replay-filter' },
+        }),
+      );
+      const filterInput = el('input', {
+        className: 'input',
+        attrs: {
+          id: 'local-replay-filter',
+          name: 'localReplayFilter',
+          type: 'search',
+          placeholder: 'e.g. Kings Assault, 2026-12-17, Supreme…',
+          autocorrect: 'off',
+          autocapitalize: 'none',
+          spellcheck: 'false',
+        },
+      });
+      filterInput.value = this.localReplayFilter;
+      filterField.append(filterInput);
+
+      const selectedBar = el('div', {
+        className: 'local-replay-selected-bar',
+        text: this.selectedLocalReplay
+          ? `Selected: ${this.selectedLocalReplay}`
+          : 'Click a replay below to select it.',
+      });
+
+      const listWrap = el('div', { className: 'local-replay-list-wrap' });
+      const listEl = el('ul', {
+        className: 'local-replay-list',
+        attrs: { 'aria-label': 'Local BAR replays' },
+      });
+      listWrap.append(listEl);
+
+      const syncSelectedUi = () => {
+        selectedBar.textContent = this.selectedLocalReplay
+          ? `Selected: ${this.selectedLocalReplay}`
+          : 'Click a replay below to select it.';
+        for (const btn of listEl.querySelectorAll<HTMLButtonElement>(
+          'button[data-replay-file]',
+        )) {
+          const isSel = btn.dataset.replayFile === this.selectedLocalReplay;
+          btn.classList.toggle('is-selected', isSel);
+          btn.setAttribute('aria-pressed', String(isSel));
+        }
+      };
+
+      const renderReplayList = () => {
+        clearChildren(listEl);
+        if (!this.localReplaysLoaded) {
+          countStatus.textContent = 'Uses your Host Secret below.';
+          listEl.append(
+            el('li', {
+              className: 'local-replay-empty',
+              text: 'Enter your Host Secret below and click "Load Local Replays" to browse your BAR demos folder.',
+            }),
+          );
+          return;
+        }
+
+        const filtered = filterLocalReplays(
+          this.localReplays,
+          this.localReplayFilter,
+        );
+        countStatus.textContent =
+          filtered.length === this.localReplays.length
+            ? `${this.localReplays.length} replay${this.localReplays.length === 1 ? '' : 's'}`
+            : `Showing ${filtered.length} of ${this.localReplays.length} replays`;
+
+        if (this.localReplays.length === 0) {
+          listEl.append(
+            el('li', {
+              className: 'local-replay-empty',
+              text: 'No .sdfz replays found in the host BAR demos directory.',
+            }),
+          );
+          return;
+        }
+
+        if (filtered.length === 0) {
+          listEl.append(
+            el('li', {
+              className: 'local-replay-empty',
+              text: 'No local replays match your filter.',
+            }),
+          );
+          return;
+        }
+
+        for (const entry of filtered) {
+          const isSelected = entry.fileName === this.selectedLocalReplay;
+          const btn = el(
+            'button',
+            {
+              className: `local-replay-btn ${isSelected ? 'is-selected' : ''}`,
+              attrs: {
+                type: 'button',
+                'data-replay-file': entry.fileName,
+                'aria-pressed': String(isSelected),
+              },
+            },
+            el('span', {
+              className: 'local-replay-name',
+              text: entry.fileName,
+            }),
+            el('span', {
+              className: 'local-replay-meta',
+              text: `${formatReplayFileSize(entry.sizeBytes)} · ${formatReplayDate(entry.mtimeMs)}`,
+            }),
+          );
+          btn.addEventListener('click', () => {
+            this.selectedLocalReplay = entry.fileName;
+            this.errorMessage = '';
+            syncSelectedUi();
+          });
+          listEl.append(el('li', { className: 'local-replay-item' }, btn));
+        }
+      };
+
+      filterInput.addEventListener('input', () => {
+        this.localReplayFilter = filterInput.value;
+        renderReplayList();
+      });
+
+      renderReplayList();
+
+      localBrowser.append(toolbar);
+      if (this.localReplaysError) {
+        localBrowser.append(
+          el('p', {
+            className: 'field-error',
+            text: this.localReplaysError,
+            attrs: { role: 'alert' },
+          }),
+        );
+      }
+      localBrowser.append(filterField, selectedBar, listWrap);
+      sourceFieldset.append(localBrowser);
     }
 
     // Host Secret
@@ -317,6 +539,46 @@ export class CreateRoomView {
       this.hostSecret = secretInput.value;
     });
     secretGroup.append(secretInput);
+
+    if (localLoadBtn) {
+      localLoadBtn.addEventListener('click', async () => {
+        if (this.localReplaysLoading || this.busy) return;
+        this.hostSecret = secretInput.value;
+        const secret = secretInput.value.trim();
+        if (!secret) {
+          this.localReplaysError =
+            'Enter your Host Secret below first, then click Load Local Replays.';
+          this.render();
+          document.getElementById('host-secret-input')?.focus();
+          return;
+        }
+
+        this.localReplaysLoading = true;
+        this.localReplaysError = '';
+        this.render();
+
+        try {
+          const replays = await listLocalReplays(secret);
+          this.localReplays = replays;
+          this.localReplaysLoaded = true;
+          this.localReplaysLoading = false;
+          if (
+            this.selectedLocalReplay &&
+            !replays.some((r) => r.fileName === this.selectedLocalReplay)
+          ) {
+            this.selectedLocalReplay = null;
+          }
+          this.render();
+        } catch (err) {
+          this.localReplaysLoading = false;
+          this.localReplaysError =
+            err instanceof ApiError || err instanceof Error
+              ? err.message
+              : 'Failed to load local replays';
+          this.render();
+        }
+      });
+    }
 
     // Two-column grid for Passcode & Host Display Name
     const row = el('div', { className: 'field-row' });
@@ -454,6 +716,11 @@ export class CreateRoomView {
         this.render();
         return;
       }
+      if (this.sourceMode === 'local' && !this.selectedLocalReplay) {
+        this.errorMessage = 'Please load and select a local .sdfz replay.';
+        this.render();
+        return;
+      }
       if (!hostSecret) {
         this.errorMessage = 'Host secret is required.';
         this.render();
@@ -484,20 +751,28 @@ export class CreateRoomView {
       try {
         const created =
           this.sourceMode === 'file'
-            ? await createRoomWithFile({
+            ? await createRoom({
                 hostSecret,
                 file: this.selectedFile!,
                 passcode,
                 hostName: hostName || undefined,
                 targetFrame,
               })
-            : await createRoomWithUrl({
-                hostSecret,
-                replayUrl: urlInput!.value.trim(),
-                passcode,
-                hostName: hostName || undefined,
-                targetFrame,
-              });
+            : this.sourceMode === 'local'
+              ? await createRoom({
+                  hostSecret,
+                  localReplayFile: this.selectedLocalReplay!,
+                  passcode,
+                  hostName: hostName || undefined,
+                  targetFrame,
+                })
+              : await createRoom({
+                  hostSecret,
+                  replayUrl: urlInput!.value.trim(),
+                  passcode,
+                  hostName: hostName || undefined,
+                  targetFrame,
+                });
 
         this.busy = false;
         this.props.onEnterRoom(

@@ -326,6 +326,151 @@ body {
   color: var(--text-muted);
 }
 
+/* Local BAR Replay Browser */
+.local-replay-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.local-replay-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.local-replay-selected-bar {
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.local-replay-list-wrap {
+  max-block-size: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  padding: 0.35rem;
+}
+
+.local-replay-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.local-replay-empty {
+  padding: 0.85rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.local-replay-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.local-replay-btn:hover {
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+}
+
+.local-replay-btn.is-selected {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.local-replay-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.local-replay-meta {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+/* Collapsible Launcher Download Box */
+.launcher-download-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+
+.launcher-download-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.launcher-download-summary::before {
+  content: '▸';
+  display: inline-block;
+  font-size: 0.85em;
+  color: var(--accent);
+  transition: transform 0.15s ease;
+}
+
+.launcher-download-box[open] > .launcher-download-summary::before {
+  transform: rotate(90deg);
+}
+
+.launcher-download-summary:hover {
+  color: var(--accent);
+}
+
+.launcher-download-body {
+  padding: 0 0.85rem 0.85rem;
+  border-block-start: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-block-start: 0.7rem;
+}
+
+.launcher-download-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.launcher-cmd-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
 /* Alerts */
 .alert-banner {
   display: flex;
@@ -1064,7 +1209,9 @@ body {
   .btn,
   .input,
   .activity-badge,
-  .status-pill {
+  .status-pill,
+  .launcher-download-box,
+  .local-replay-btn.is-selected {
     border: 1px solid ButtonText;
   }
 }

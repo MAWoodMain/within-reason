@@ -13,6 +13,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 
 import type {
   ClientWsMessage,
+  LocalReplayEntry,
   MatchStatus,
   ResumeConfigJson,
   RoomState,
@@ -26,8 +27,10 @@ import {
 } from './analyzer/sdfzParser.js';
 import {
   createMatchRunnerController,
+  findRepoRoot,
   MatchCancelledError,
   type MatchRunnerOptions,
+  resolveDefaultBarDataDir,
 } from './orchestrator/matchRunner.js';
 import {
   type AIWorkerTeamAssignment,
@@ -71,6 +74,8 @@ export interface ServerAppOptions {
   hostSecret: string;
   hostPort?: number;
   hostIp?: string;
+  barDataDir?: string;
+  launcherDistDir?: string;
   maxUploadBytes?: number;
   maxDecompressedBytes?: number;
   maxAIsPerWorker?: number;
@@ -78,6 +83,136 @@ export interface ServerAppOptions {
   matchController?: MatchController;
   matchRunnerOptions?: MatchRunnerOptions;
   staticDir?: string;
+}
+
+export type CreateServerAppOptions = ServerAppOptions;
+
+const MAX_LOCAL_REPLAY_BYTES = DEFAULT_MAX_REPLAY_BYTES;
+const LAUNCHER_DOWNLOAD_ALLOWLIST = new Set([
+  'bar-resume-launcher-windows-amd64.exe',
+  'bar-resume-launcher-linux-amd64',
+]);
+
+function isValidHostSecret(expected: string, provided: unknown): boolean {
+  return typeof provided === 'string' && timingSafeEqualStrings(expected, provided);
+}
+
+function isPathInsideDir(parentDir: string, childPath: string): boolean {
+  const rel = path.relative(parentDir, childPath);
+  return rel.length > 0 && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+function validateLocalReplayFileName(fileName: unknown): string {
+  if (
+    typeof fileName !== 'string' ||
+    fileName.length === 0 ||
+    fileName.includes('/') ||
+    fileName.includes('\\') ||
+    fileName.includes('\0') ||
+    fileName.includes('..') ||
+    path.basename(fileName) !== fileName ||
+    !fileName.toLowerCase().endsWith('.sdfz')
+  ) {
+    throw new RoomError(
+      'INVALID_REPLAY_FILE',
+      'localReplayFile must be a single .sdfz filename without path separators or traversal',
+      400,
+    );
+  }
+  return fileName;
+}
+
+async function listLocalReplaysReadOnly(
+  demosDir: string,
+): Promise<LocalReplayEntry[]> {
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(demosDir, { withFileTypes: true });
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      return [];
+    }
+    throw err;
+  }
+
+  const replays: LocalReplayEntry[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.sdfz')) {
+      continue;
+    }
+    const fullPath = path.join(demosDir, entry.name);
+    let stat: fs.Stats;
+    try {
+      stat = await fs.promises.lstat(fullPath);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile() || stat.size > MAX_LOCAL_REPLAY_BYTES) {
+      continue;
+    }
+    replays.push({
+      fileName: entry.name,
+      sizeBytes: stat.size,
+      mtimeMs: stat.mtimeMs,
+    });
+  }
+
+  replays.sort(
+    (a, b) => b.mtimeMs - a.mtimeMs || a.fileName.localeCompare(b.fileName),
+  );
+  return replays;
+}
+
+async function readLocalReplayReadOnly(
+  demosDir: string,
+  rawFileName: unknown,
+  maxBytes: number,
+): Promise<Buffer> {
+  const fileName = validateLocalReplayFileName(rawFileName);
+  const resolvedDemosDir = path.resolve(demosDir);
+  const resolvedFile = path.resolve(resolvedDemosDir, fileName);
+  if (!isPathInsideDir(resolvedDemosDir, resolvedFile)) {
+    throw new RoomError(
+      'INVALID_REPLAY_FILE',
+      'localReplayFile must resolve inside the BAR demos directory',
+      400,
+    );
+  }
+
+  let stat: fs.Stats;
+  try {
+    stat = await fs.promises.lstat(resolvedFile);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      throw new RoomError(
+        'REPLAY_NOT_FOUND',
+        `Local replay file not found: ${fileName}`,
+        404,
+      );
+    }
+    throw err;
+  }
+
+  if (!stat.isFile()) {
+    throw new RoomError(
+      'INVALID_REPLAY_FILE',
+      'localReplayFile must reference a regular .sdfz file',
+      400,
+    );
+  }
+
+  const effectiveMax = Math.min(maxBytes, MAX_LOCAL_REPLAY_BYTES);
+  if (stat.size > effectiveMax) {
+    throw new RoomError(
+      'PAYLOAD_TOO_LARGE',
+      `Local replay exceeds maximum allowed size of ${effectiveMax} bytes`,
+      413,
+    );
+  }
+
+  return fs.promises.readFile(resolvedFile);
 }
 
 export interface ServerApp {
@@ -136,6 +271,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     options.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES;
   const hostPort = options.hostPort ?? DEFAULT_HOST_PORT;
   const maxAIsPerWorker = options.maxAIsPerWorker ?? DEFAULT_MAX_AIS_PER_WORKER;
+  const barDataDir = path.resolve(
+    options.barDataDir ??
+      options.matchRunnerOptions?.barDataDir ??
+      resolveDefaultBarDataDir(),
+  );
+  const localDemosDir = path.join(barDataDir, 'demos');
+  const launcherDistDir = path.resolve(
+    options.launcherDistDir ?? path.join(findRepoRoot(), 'launcher', 'dist'),
+  );
   const matchController =
     options.matchController ??
     createMatchRunnerController(options.matchRunnerOptions);
@@ -212,6 +356,86 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.get(
+    '/api/local-replays',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const headerSecret = req.header('x-host-secret');
+        if (!isValidHostSecret(options.hostSecret, headerSecret)) {
+          res.status(401).json({
+            error: 'UNAUTHORIZED',
+            message: 'Invalid or missing host secret',
+          });
+          return;
+        }
+        const replays = await listLocalReplaysReadOnly(localDemosDir);
+        res.json({ replays });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.get(
+    '/downloads/:filename',
+    async (
+      req: Request<{ filename: string }>,
+      res: Response,
+      next: NextFunction,
+    ) => {
+      try {
+        const { filename } = req.params;
+        if (!LAUNCHER_DOWNLOAD_ALLOWLIST.has(filename)) {
+          res.status(404).json({
+            error: 'NOT_FOUND',
+            message: 'Requested download is not available',
+          });
+          return;
+        }
+
+        const filePath = path.resolve(launcherDistDir, filename);
+        let stat: fs.Stats;
+        try {
+          stat = await fs.promises.stat(filePath);
+        } catch {
+          res.status(404).json({
+            error: 'NOT_FOUND',
+            message: 'Launcher binary has not been built yet',
+          });
+          return;
+        }
+
+        if (!stat.isFile()) {
+          res.status(404).json({
+            error: 'NOT_FOUND',
+            message: 'Launcher binary not found',
+          });
+          return;
+        }
+
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${filename}"`,
+        );
+        res.sendFile(filePath, (err) => {
+          if (err && !res.headersSent) {
+            next(err);
+          }
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.use('/downloads', (_req, res) => {
+    res.status(404).json({
+      error: 'NOT_FOUND',
+      message: 'Requested download is not available',
+    });
   });
 
   app.post(
@@ -292,12 +516,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             );
           }
           demoBuffer = file.buffer;
+        } else if (req.body?.localReplayFile !== undefined) {
+          demoBuffer = await readLocalReplayReadOnly(
+            localDemosDir,
+            req.body.localReplayFile,
+            maxUploadBytes,
+          );
         } else {
           const replayUrl = req.body?.replayUrl;
           if (typeof replayUrl !== 'string' || replayUrl.trim().length === 0) {
             throw new RoomError(
               'MISSING_REPLAY_URL',
-              'Request must include a replayUrl or multipart .sdfz file',
+              'Request must include a replayUrl, localReplayFile, or multipart .sdfz file',
               400,
             );
           }
@@ -396,7 +626,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   if (staticDir && fs.existsSync(staticDir)) {
     app.use(express.static(staticDir));
     app.get('/{*splat}', (req: Request, res: Response, next: NextFunction) => {
-      if (req.path.startsWith('/api/') || req.path.startsWith('/ws')) {
+      if (
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/ws') ||
+        req.path === '/downloads' ||
+        req.path.startsWith('/downloads/')
+      ) {
         next();
         return;
       }

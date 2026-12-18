@@ -103,3 +103,27 @@ export async function copyTextWithFeedback(
   );
   return ok;
 }
+
+export function makeCopyButton(
+  textToCopy: string,
+  ariaLabel: string,
+): HTMLElement {
+  const wrap = el('span', { className: 'copy-wrap' });
+  const btn = el('button', {
+    className: 'btn btn-secondary btn-sm copy-btn',
+    text: 'Copy',
+    attrs: {
+      type: 'button',
+      'aria-label': ariaLabel,
+    },
+  });
+  const status = el('span', {
+    className: 'copy-tip',
+    attrs: { role: 'status' },
+  });
+  btn.addEventListener('click', () => {
+    void copyTextWithFeedback(textToCopy, btn, status);
+  });
+  wrap.append(btn, status);
+  return wrap;
+}
