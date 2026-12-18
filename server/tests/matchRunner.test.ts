@@ -861,6 +861,11 @@ describe('MatchRunner & server orchestrator wiring', () => {
     });
     cleanups.push(() => runner.stop());
 
+    const downloadEvents: MatchStateEvent[] = [];
+    runner.on('state', (ev: MatchStateEvent) => {
+      downloadEvents.push(ev);
+    });
+
     await runner.start({
       roomId: 'cache-test-room',
       engineVersion: '2026.09.03',
@@ -878,6 +883,14 @@ describe('MatchRunner & server orchestrator wiring', () => {
         ],
       },
     });
+
+    expect(
+      downloadEvents.some(
+        (ev) =>
+          ev.status === 'WAITING_FOR_CLIENTS' &&
+          ev.detail === 'Downloading missing map Aurelia v4.1...',
+      ),
+    ).toBe(true);
 
     const prLog = fs.readFileSync(prLogPath, 'utf8');
     expect(prLog).toContain(`--filesystem-writepath ${assetCacheDir}`);

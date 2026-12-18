@@ -994,11 +994,22 @@ export class MatchRunner extends EventEmitter {
 
     await fs.promises.mkdir(assetCacheDir, { recursive: true });
     const args = ['--filesystem-writepath', assetCacheDir];
+    const downloadingParts: string[] = [];
     if (!hasGame) {
       args.push('--download-game', gameType);
+      downloadingParts.push(`game ${gameType}`);
     }
     if (!hasMap) {
       args.push('--download-map', mapName);
+      downloadingParts.push(`map ${mapName}`);
+    }
+
+    if (downloadingParts.length > 0) {
+      this.emitState({
+        status: 'WAITING_FOR_CLIENTS',
+        detail: `Downloading missing ${downloadingParts.join(' and ')}...`,
+        targetFrame: this.targetFrame,
+      });
     }
 
     await new Promise<void>((resolve, reject) => {
@@ -1223,6 +1234,8 @@ export class MatchRunner extends EventEmitter {
     if (!line.includes('[BarResume]')) {
       return;
     }
+
+    console.log(line);
 
     const waitingMatch = line.match(
       /\[BarResume\]\s+STATE=WAITING_FOR_CLIENTS(?:\s+expected=(\d+))?/,
