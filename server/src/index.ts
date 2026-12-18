@@ -37,6 +37,7 @@ import {
   RoomError,
   RoomManager,
   timingSafeEqualStrings,
+  validateAiSlotInputs,
 } from './rooms/roomManager.js';
 import {
   DEFAULT_MAX_REPLAY_BYTES,
@@ -432,6 +433,21 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         return;
       }
       if (
+        typeof err === 'object' &&
+        err !== null &&
+        ((err as { status?: unknown }).status === 413 ||
+          (err as { type?: unknown }).type === 'entity.too.large')
+      ) {
+        res.status(413).json({
+          error: 'PAYLOAD_TOO_LARGE',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Request payload exceeds size limit',
+        });
+        return;
+      }
+      if (
         err instanceof SyntaxError &&
         'status' in err &&
         (err as { status?: number }).status === 400
@@ -611,14 +627,19 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   400,
                 );
               }
+              const validatedAi = validateAiSlotInputs(
+                msg.aiShortName,
+                msg.aiVersion,
+                msg.aiOptions,
+              );
               const nextState = roomManager.setSlotMode(
                 roomId,
                 auth.memberId,
                 msg.playerNum,
                 msg.mode,
-                msg.aiShortName,
-                msg.aiVersion,
-                msg.aiOptions,
+                validatedAi.aiShortName,
+                validatedAi.aiVersion,
+                validatedAi.aiOptions,
               );
               broadcastToRoom(roomId, {
                 type: 'room_state',

@@ -17,6 +17,106 @@ import { analyzeAtFrame } from '../analyzer/timeline.js';
 export const DEFAULT_HOST_PORT = 8452;
 export const DEFAULT_MAX_AIS_PER_WORKER = 4;
 const MAX_VALID_PLAYER_NUM = 254; // 255 is SERVER_PLAYER in RecoilEngine
+const TDF_CONTROL_CHARS_RE = /[\r\n\0{};=[\]]/;
+
+export function validateAiSlotInputs(
+  aiShortName: unknown,
+  aiVersion: unknown,
+  aiOptions: unknown,
+): {
+  aiShortName?: string;
+  aiVersion?: string;
+  aiOptions?: Record<string, string>;
+} {
+  if (aiShortName !== undefined) {
+    if (typeof aiShortName !== 'string') {
+      throw new RoomError(
+        'INVALID_MESSAGE',
+        'aiShortName must be a string',
+        400,
+      );
+    }
+    if (TDF_CONTROL_CHARS_RE.test(aiShortName)) {
+      throw new RoomError(
+        'INVALID_MESSAGE',
+        'aiShortName contains invalid control characters',
+        400,
+      );
+    }
+  }
+
+  if (aiVersion !== undefined) {
+    if (typeof aiVersion !== 'string') {
+      throw new RoomError(
+        'INVALID_MESSAGE',
+        'aiVersion must be a string',
+        400,
+      );
+    }
+    if (TDF_CONTROL_CHARS_RE.test(aiVersion)) {
+      throw new RoomError(
+        'INVALID_MESSAGE',
+        'aiVersion contains invalid control characters',
+        400,
+      );
+    }
+  }
+
+  let cleanOptions: Record<string, string> | undefined;
+  if (aiOptions !== undefined) {
+    if (
+      typeof aiOptions !== 'object' ||
+      aiOptions === null ||
+      Array.isArray(aiOptions) ||
+      (Object.getPrototypeOf(aiOptions) !== Object.prototype &&
+        Object.getPrototypeOf(aiOptions) !== null)
+    ) {
+      throw new RoomError(
+        'INVALID_MESSAGE',
+        'aiOptions must be a plain string-map object',
+        400,
+      );
+    }
+
+    const entries = Object.entries(aiOptions as Record<string, unknown>);
+    const normalized: Record<string, string> = {};
+    for (const [key, val] of entries) {
+      if (
+        key === '__proto__' ||
+        key === 'constructor' ||
+        key === 'prototype'
+      ) {
+        throw new RoomError(
+          'INVALID_MESSAGE',
+          'aiOptions contains reserved property name',
+          400,
+        );
+      }
+      if (typeof val !== 'string') {
+        throw new RoomError(
+          'INVALID_MESSAGE',
+          'aiOptions values must be strings',
+          400,
+        );
+      }
+      if (TDF_CONTROL_CHARS_RE.test(key) || TDF_CONTROL_CHARS_RE.test(val)) {
+        throw new RoomError(
+          'INVALID_MESSAGE',
+          'aiOptions contains invalid control characters',
+          400,
+        );
+      }
+      normalized[key] = val;
+    }
+    cleanOptions = normalized;
+  }
+
+  return {
+    aiShortName: aiShortName as string | undefined,
+    aiVersion: aiVersion as string | undefined,
+    aiOptions: cleanOptions,
+  };
+}
 
 export class RoomError extends Error {
   readonly code: string;
@@ -545,6 +645,7 @@ export class RoomManager {
     aiVersion?: string,
     aiOptions?: Record<string, string>,
   ): RoomState {
+    const validatedAi = validateAiSlotInputs(aiShortName, aiVersion, aiOptions);
     const room = this.requireRoom(roomId);
     const member = this.requireMember(room, memberId);
     this.requireHost(member);
@@ -584,16 +685,19 @@ export class RoomManager {
     if (mode === 'ai') {
       slot.mode = 'ai';
       slot.aiShortName =
-        aiShortName && aiShortName.trim().length > 0
-          ? aiShortName.trim()
+        validatedAi.aiShortName && validatedAi.aiShortName.trim().length > 0
+          ? validatedAi.aiShortName.trim()
           : 'BARb';
-      if (aiVersion && aiVersion.trim().length > 0) {
-        slot.aiVersion = aiVersion.trim();
+      if (validatedAi.aiVersion && validatedAi.aiVersion.trim().length > 0) {
+        slot.aiVersion = validatedAi.aiVersion.trim();
       } else {
         delete slot.aiVersion;
       }
-      if (aiOptions && Object.keys(aiOptions).length > 0) {
-        slot.aiOptions = { ...aiOptions };
+      if (
+        validatedAi.aiOptions &&
+        Object.keys(validatedAi.aiOptions).length > 0
+      ) {
+        slot.aiOptions = { ...validatedAi.aiOptions };
       } else {
         delete slot.aiOptions;
       }
@@ -662,6 +766,15 @@ export class RoomManager {
   buildResumeConfig(roomId: string): ResumeConfigJson {
     const room = this.requireRoom(roomId);
 
+    // Guard co-op same-teamId: if a team already has a claimed human player,
+    // never attach an AI worker to that same teamId.
+    const humanTeamIds = new Set<number>();
+    for (const slot of room.slots) {
+      if (slot.mode === 'human' && slot.claimedByMemberId) {
+        humanTeamIds.add(slot.teamId);
+      }
+    }
+
     const slots: ResumeSlotConfigJson[] = [];
     const aiSlotsByTeam = new Map<number, SlotAssignment>();
 
@@ -696,7 +809,7 @@ export class RoomManager {
           playerNum: slot.playerNum,
           role: 'spectator',
         });
-      } else if (slot.mode === 'ai') {
+      } else if (slot.mode === 'ai' && !humanTeamIds.has(slot.teamId)) {
         slots.push({
           playerNum: slot.playerNum,
           role: 'ai',

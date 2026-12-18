@@ -620,7 +620,7 @@ export class MatchRunner extends EventEmitter {
    */
   forceKillSync(): void {
     for (const child of this.children) {
-      if (child.proc.exitCode === null) {
+      if (child.proc.exitCode === null && child.proc.signalCode === null) {
         try {
           process.kill(child.pid, 'SIGKILL');
         } catch {
@@ -642,6 +642,7 @@ export class MatchRunner extends EventEmitter {
       throw new Error(`MatchRunner cannot start from status '${this.status}'`);
     }
 
+    this.status = 'IDLE';
     this.stopping = false;
     this.stopPromise = null;
     this.cleanupPromise = null;
@@ -946,11 +947,6 @@ export class MatchRunner extends EventEmitter {
     this.stopping = true;
     if (!this.startupSettled && this.startupReject) {
       this.failStartup(new MatchCancelledError('Match stopped during startup'));
-    }
-
-    if (this.cleanupPromise) {
-      await this.cleanupPromise;
-      return;
     }
 
     const nextStatus: MatchStatus =
@@ -1309,6 +1305,9 @@ export class MatchRunner extends EventEmitter {
 
   private async handleUnexpectedError(message: string): Promise<void> {
     if (this.stopping || this.status === 'ERROR' || this.status === 'STOPPED') {
+      if (this.cleanupPromise) {
+        await this.cleanupPromise;
+      }
       return;
     }
     this.stopping = true;
@@ -1319,11 +1318,12 @@ export class MatchRunner extends EventEmitter {
     finalStatus: MatchStatus,
     detailOrError?: string,
   ): Promise<void> {
-    if (this.cleanupPromise) {
-      await this.cleanupPromise;
-      return;
+    if (!this.cleanupPromise) {
+      this.cleanupPromise = this.terminateAndCleanup(
+        finalStatus,
+        detailOrError,
+      );
     }
-    this.cleanupPromise = this.terminateAndCleanup(finalStatus, detailOrError);
     await this.cleanupPromise;
   }
 
@@ -1348,7 +1348,7 @@ export class MatchRunner extends EventEmitter {
 
     activeRunners.delete(this);
 
-    if (finalStatus === 'ERROR') {
+    if (finalStatus === 'ERROR' && this.status !== 'ERROR') {
       this.emitState({
         status: 'ERROR',
         detail: detailOrError ?? 'Match failed',
@@ -1369,7 +1369,11 @@ async function terminateChild(
   proc: ChildProcess,
   graceMs: number,
 ): Promise<void> {
-  if (proc.pid === undefined || proc.exitCode !== null) {
+  if (
+    proc.pid === undefined ||
+    proc.exitCode !== null ||
+    proc.signalCode !== null
+  ) {
     return;
   }
   const pid = proc.pid;

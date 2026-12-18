@@ -935,4 +935,81 @@ describe('MatchRunner & server orchestrator wiring', () => {
     expect(fs.existsSync(prLogPath)).toBe(false);
     await runner.stop();
   });
+
+  it('preserves original matchError when stop() is called after an unexpected ERROR and shares cleanup promise', async () => {
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-stub-err-'));
+    const tempBaseDir = path.join(stubRoot, 'matches');
+    const barDir = path.join(stubRoot, 'bar');
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'engine', 'recoil_2026.09.03'), { recursive: true });
+
+    const stubDedicated = path.join(stubRoot, 'stub-dedicated-desync.sh');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env sh',
+        'echo "[BarResume] STATE=WAITING_FOR_CLIENTS expected=1"',
+        'sleep 0.1',
+        'echo "[BarResume] STATE=LIVE frame=100"',
+        'sleep 0.05',
+        'echo "[BarResume] DESYNC frame=105"',
+        'sleep 0.5',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    cleanups.push(async () => {
+      fs.rmSync(stubRoot, { recursive: true, force: true });
+    });
+
+    const runner = new MatchRunner({
+      barDataDir: barDir,
+      dedicatedBin: stubDedicated,
+      tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 300,
+    });
+    cleanups.push(() => runner.stop());
+
+    const errorEvents: MatchStateEvent[] = [];
+    runner.on('state', (ev: MatchStateEvent) => {
+      if (ev.status === 'ERROR') {
+        errorEvents.push(ev);
+      }
+    });
+
+    await runner.start({
+      roomId: 'err-preserve-room',
+      engineVersion: '2026.09.03',
+      targetFrame: 100,
+      demoBuffer: Buffer.from('stub-demo'),
+      resumeConfig: {
+        hostPort: 9454,
+        slots: [{ playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 }],
+      },
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for ERROR')), 5_000);
+      if (runner.getStatus() === 'ERROR') {
+        clearTimeout(timer);
+        resolve();
+        return;
+      }
+      runner.on('state', (ev: MatchStateEvent) => {
+        if (ev.status === 'ERROR') {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
+
+    // Calling stop() after ERROR must NOT emit a second generic 'Match failed' event
+    await runner.stop();
+    expect(runner.getStatus()).toBe('ERROR');
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0].matchError).toBe('Desync detected at frame 105');
+    expect(fs.readdirSync(tempBaseDir)).toEqual([]);
+  });
 });

@@ -5,6 +5,7 @@ import {
   formatFramesAsTime,
   isMatchStatusActive,
   parseTimeToFrames,
+  shouldSyncTimelineInput,
 } from '../rosterLogic.js';
 
 export interface TimelinePickerProps {
@@ -15,22 +16,124 @@ export class TimelinePicker {
   private readonly root: HTMLElement;
   private readonly props: TimelinePickerProps;
 
+  private mountedRoomId: string | null = null;
+  private mountedTotalFrames = 0;
+  private lastTargetFrame: number | null = null;
+  private locked = false;
+
+  private readoutEl: HTMLElement | null = null;
+  private frameSubEl: HTMLElement | null = null;
+  private sliderEl: HTMLInputElement | null = null;
+  private timeInputEl: HTMLInputElement | null = null;
+  private applyBtnEl: HTMLButtonElement | null = null;
+  private presetButtons: Array<{ btn: HTMLButtonElement; frame: number }> = [];
+  private lockNoteEl: HTMLElement | null = null;
+  private errorEl: HTMLElement | null = null;
+
   constructor(root: HTMLElement, props: TimelinePickerProps) {
     this.root = root;
     this.props = props;
   }
 
   render(state: RoomState, isHost: boolean): void {
-    clearChildren(this.root);
-
     const { replay, targetFrame, matchStatus } = state;
     const totalFrames = Math.max(2, replay.totalFrames);
     const maxFrame = totalFrames - 1;
     const locked = !isHost || isMatchStatusActive(matchStatus);
+    this.locked = locked;
+
+    if (
+      this.mountedRoomId !== state.roomId ||
+      this.mountedTotalFrames !== totalFrames ||
+      !this.timeInputEl ||
+      !this.sliderEl
+    ) {
+      this.buildDom(state, totalFrames, maxFrame);
+      this.mountedRoomId = state.roomId;
+      this.mountedTotalFrames = totalFrames;
+      this.lastTargetFrame = null;
+    }
+
+    const formatted = formatFramesAsTime(targetFrame);
+    if (this.readoutEl) {
+      this.readoutEl.textContent = formatted;
+    }
+    if (this.frameSubEl) {
+      this.frameSubEl.textContent = `Frame ${targetFrame.toLocaleString()} / ${maxFrame.toLocaleString()}`;
+    }
+
+    if (this.sliderEl) {
+      this.sliderEl.disabled = locked;
+      if (
+        document.activeElement !== this.sliderEl ||
+        targetFrame !== this.lastTargetFrame
+      ) {
+        this.sliderEl.value = String(targetFrame);
+      }
+    }
+
+    if (this.timeInputEl) {
+      this.timeInputEl.disabled = locked;
+      if (
+        shouldSyncTimelineInput({
+          isFocused: document.activeElement === this.timeInputEl,
+          nextTargetFrame: targetFrame,
+          lastTargetFrame: this.lastTargetFrame,
+        })
+      ) {
+        this.timeInputEl.value = formatted;
+        this.timeInputEl.removeAttribute('aria-invalid');
+        if (this.errorEl) {
+          this.errorEl.textContent = '';
+        }
+      }
+    }
+
+    if (this.applyBtnEl) {
+      this.applyBtnEl.disabled = locked;
+    }
+    for (const entry of this.presetButtons) {
+      entry.btn.disabled = locked;
+    }
+
+    if (this.lockNoteEl) {
+      if (!isHost) {
+        this.lockNoteEl.textContent = 'Only the host can change the resume timestamp.';
+        this.lockNoteEl.hidden = false;
+      } else if (isMatchStatusActive(matchStatus)) {
+        this.lockNoteEl.textContent = 'Stop the active match to adjust timestamp.';
+        this.lockNoteEl.hidden = false;
+      } else {
+        this.lockNoteEl.textContent = '';
+        this.lockNoteEl.hidden = true;
+      }
+    }
+
+    this.lastTargetFrame = targetFrame;
+  }
+
+  private buildDom(
+    state: RoomState,
+    totalFrames: number,
+    maxFrame: number,
+  ): void {
+    clearChildren(this.root);
+
+    const { replay, targetFrame } = state;
 
     const panel = el('section', {
       className: 'panel timeline-panel',
       attrs: { 'aria-labelledby': 'timeline-heading' },
+    });
+
+    this.readoutEl = el('strong', {
+      className: 'target-clock',
+      text: formatFramesAsTime(targetFrame),
+      attrs: { id: 'target-clock-readout' },
+    });
+    this.frameSubEl = el('span', {
+      className: 'target-frame-sub',
+      text: `Frame ${targetFrame.toLocaleString()} / ${maxFrame.toLocaleString()}`,
     });
 
     const header = el('div', { className: 'timeline-header' },
@@ -53,15 +156,8 @@ export class TimelinePicker {
       ),
       el('div', { className: 'target-readout' },
         el('span', { className: 'target-label', text: 'Resume At' }),
-        el('strong', {
-          className: 'target-clock',
-          text: formatFramesAsTime(targetFrame),
-          attrs: { id: 'target-clock-readout' },
-        }),
-        el('span', {
-          className: 'target-frame-sub',
-          text: `Frame ${targetFrame.toLocaleString()} / ${maxFrame.toLocaleString()}`,
-        }),
+        this.readoutEl,
+        this.frameSubEl,
       ),
     );
 
@@ -84,13 +180,10 @@ export class TimelinePicker {
         max: String(maxFrame),
         step: '30',
         value: String(targetFrame),
-        ...(locked ? { disabled: '' } : {}),
       },
     });
     slider.value = String(targetFrame);
-
-    const readoutEl = header.querySelector('#target-clock-readout') as HTMLElement;
-    const frameSubEl = header.querySelector('.target-frame-sub') as HTMLElement;
+    this.sliderEl = slider;
 
     const timeForm = el('form', { className: 'time-jump-form' });
     const timeLabel = el('label', {
@@ -107,33 +200,39 @@ export class TimelinePicker {
         inputmode: 'numeric',
         placeholder: '05:00',
         'aria-describedby': 'timeline-input-error',
-        ...(locked ? { disabled: '' } : {}),
       },
     });
     timeInput.value = formatFramesAsTime(targetFrame);
+    this.timeInputEl = timeInput;
 
     const applyBtn = el('button', {
       className: 'btn btn-secondary btn-sm',
       text: 'Set Time',
-      attrs: { type: 'submit', ...(locked ? { disabled: '' } : {}) },
+      attrs: { type: 'submit' },
     });
+    this.applyBtnEl = applyBtn;
 
     const errorEl = el('span', {
       className: 'field-error',
       attrs: { id: 'timeline-input-error', role: 'status' },
     });
+    this.errorEl = errorEl;
 
     slider.addEventListener('input', () => {
       const f = Number(slider.value);
       const formatted = formatFramesAsTime(f);
-      readoutEl.textContent = formatted;
-      frameSubEl.textContent = `Frame ${f.toLocaleString()} / ${maxFrame.toLocaleString()}`;
+      if (this.readoutEl) {
+        this.readoutEl.textContent = formatted;
+      }
+      if (this.frameSubEl) {
+        this.frameSubEl.textContent = `Frame ${f.toLocaleString()} / ${maxFrame.toLocaleString()}`;
+      }
       timeInput.value = formatted;
       errorEl.textContent = '';
     });
 
     slider.addEventListener('change', () => {
-      if (locked) return;
+      if (this.locked) return;
       const f = Number(slider.value);
       this.props.onCommitTimestamp(f);
     });
@@ -145,7 +244,7 @@ export class TimelinePicker {
 
     timeForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (locked) return;
+      if (this.locked) return;
       try {
         const frame = parseTimeToFrames(timeInput.value, totalFrames);
         errorEl.textContent = '';
@@ -164,36 +263,32 @@ export class TimelinePicker {
       className: 'preset-row',
       attrs: { role: 'group', 'aria-label': 'Quick timeline jumps' },
     });
+    this.presetButtons = [];
     for (const pct of [0.25, 0.5, 0.75]) {
       const frame = Math.min(maxFrame, Math.max(1, Math.floor(totalFrames * pct)));
       const btn = el('button', {
         className: 'btn btn-ghost btn-xs',
         text: `${Math.round(pct * 100)}% (${formatFramesAsTime(frame)})`,
-        attrs: { type: 'button', ...(locked ? { disabled: '' } : {}) },
+        attrs: { type: 'button' },
       });
       btn.addEventListener('click', () => {
-        if (!locked) {
+        if (!this.locked) {
           this.props.onCommitTimestamp(frame);
         }
       });
+      this.presetButtons.push({ btn, frame });
       presets.append(btn);
     }
+
+    const lockNoteEl = el('span', { className: 'lock-note' });
+    lockNoteEl.hidden = true;
+    this.lockNoteEl = lockNoteEl;
 
     const sliderRow = el('div', { className: 'slider-row' }, sliderLabel, slider);
     const barFooter = el('div', { className: 'timeline-footer' },
       timeForm,
       presets,
-      !isHost
-        ? el('span', {
-            className: 'lock-note',
-            text: 'Only the host can change the resume timestamp.',
-          })
-        : isMatchStatusActive(matchStatus)
-          ? el('span', {
-              className: 'lock-note',
-              text: 'Stop the active match to adjust timestamp.',
-            })
-          : null,
+      lockNoteEl,
     );
 
     controls.append(sliderRow, barFooter, errorEl);

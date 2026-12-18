@@ -7,9 +7,11 @@ import {
   buildInviteUrl,
   buildLaunchUri,
   formatFramesAsTime,
+  formatLaunchButtonLabel,
   formatMatchStatusLabel,
   isLaunchEnabled,
   isMatchStatusActive,
+  shouldInvalidateLaunchPreview,
 } from '../rosterLogic.js';
 
 export interface LaunchPanelProps {
@@ -25,6 +27,14 @@ export class LaunchPanel {
   private launchPreview: LaunchPayload | null = null;
   private launchPreviewError = '';
   private inspectingLaunch = false;
+  private lastClaimedPlayerNum: number | null | undefined = undefined;
+  private previewGeneration = 0;
+  private latestRenderArgs: {
+    state: RoomState;
+    currentMemberId: string | null;
+    joinToken: string;
+    isHost: boolean;
+  } | null = null;
 
   constructor(root: HTMLElement, props: LaunchPanelProps) {
     this.root = root;
@@ -35,6 +45,7 @@ export class LaunchPanel {
     this.launchPreview = null;
     this.launchPreviewError = '';
     this.inspectingLaunch = false;
+    this.previewGeneration += 1;
   }
 
   render(
@@ -43,9 +54,21 @@ export class LaunchPanel {
     joinToken: string,
     isHost: boolean,
   ): void {
+    this.latestRenderArgs = { state, currentMemberId, joinToken, isHost };
     clearChildren(this.root);
 
     const me = state.members.find((m) => m.memberId === currentMemberId) ?? null;
+    const currentClaimedPlayerNum = me ? me.claimedPlayerNum : null;
+    if (
+      shouldInvalidateLaunchPreview(
+        this.lastClaimedPlayerNum,
+        currentClaimedPlayerNum,
+      )
+    ) {
+      this.resetPreview();
+    }
+    this.lastClaimedPlayerNum = currentClaimedPlayerNum;
+
     const myClaimedSlot =
       me && me.claimedPlayerNum !== null
         ? state.slots.find((s) => s.playerNum === me.claimedPlayerNum) ?? null
@@ -271,7 +294,10 @@ export class LaunchPanel {
 
     // 5. Launch BAR URI & CLI Fallback
     const launchBlock = el('div', { className: 'launch-uri-block' },
-      el('h3', { className: 'block-title', text: 'Launch Into BAR' }),
+      el('h3', {
+        className: 'block-title',
+        text: state.matchStatus === 'LIVE' ? 'Launch / Rejoin BAR' : 'Launch Into BAR',
+      }),
     );
 
     if (!myClaimedSlot) {
@@ -289,10 +315,12 @@ export class LaunchPanel {
       );
       const cliCommand = buildCliFallbackCommand(launchUri);
       const launchEnabled = isLaunchEnabled(state.matchStatus);
+      const playerName =
+        myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
 
       const launchLink = el('a', {
         className: `btn btn-launch btn-lg${launchEnabled ? '' : ' is-disabled'}`,
-        text: `Launch BAR as ${myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player'}`,
+        text: formatLaunchButtonLabel(state.matchStatus, playerName),
         attrs: {
           href: launchUri,
           ...(launchEnabled
@@ -347,20 +375,37 @@ export class LaunchPanel {
         },
       });
       inspectBtn.addEventListener('click', async () => {
+        const gen = this.previewGeneration;
         this.inspectingLaunch = true;
         this.launchPreviewError = '';
         this.render(state, currentMemberId, joinToken, isHost);
         try {
-          this.launchPreview = await fetchLaunchPayload(state.roomId, joinToken);
+          const payload = await fetchLaunchPayload(state.roomId, joinToken);
+          if (gen !== this.previewGeneration) return;
+          this.launchPreview = payload;
         } catch (err) {
+          if (gen !== this.previewGeneration) return;
           this.launchPreview = null;
           this.launchPreviewError =
             err instanceof ApiError || err instanceof Error
               ? err.message
               : 'Failed to fetch launch payload';
         } finally {
-          this.inspectingLaunch = false;
-          this.render(state, currentMemberId, joinToken, isHost);
+          if (gen === this.previewGeneration) {
+            this.inspectingLaunch = false;
+            const latest = this.latestRenderArgs ?? {
+              state,
+              currentMemberId,
+              joinToken,
+              isHost,
+            };
+            this.render(
+              latest.state,
+              latest.currentMemberId,
+              latest.joinToken,
+              latest.isHost,
+            );
+          }
         }
       });
 

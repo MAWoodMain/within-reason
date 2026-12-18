@@ -9,11 +9,14 @@ import {
   describePlayerActivity,
   extractInviteRoomId,
   formatFramesAsTime,
+  formatLaunchButtonLabel,
   formatMatchStatusLabel,
   getSlotActionModel,
   groupSlotsByAllyTeam,
   isLaunchEnabled,
   parseTimeToFrames,
+  shouldInvalidateLaunchPreview,
+  shouldSyncTimelineInput,
   teamColorToCss,
 } from '../src/rosterLogic.js';
 
@@ -290,5 +293,70 @@ describe('launch URI, CLI fallback, invite links, status labels, and colors', ()
     expect(isLaunchEnabled('REPLAYING_DEMO')).toBe(true);
     expect(isLaunchEnabled('SYNC_BARRIER')).toBe(true);
     expect(isLaunchEnabled('LIVE')).toBe(true);
+  });
+
+  it('formats Launch BAR vs Launch / Rejoin BAR button label depending on matchStatus', () => {
+    expect(formatLaunchButtonLabel('IDLE', 'Alice')).toBe('Launch BAR as Alice');
+    expect(formatLaunchButtonLabel('WAITING_FOR_CLIENTS', 'Alice')).toBe(
+      'Launch BAR as Alice',
+    );
+    expect(formatLaunchButtonLabel('REPLAYING_DEMO', 'Alice')).toBe(
+      'Launch BAR as Alice',
+    );
+    expect(formatLaunchButtonLabel('SYNC_BARRIER', 'Alice')).toBe(
+      'Launch BAR as Alice',
+    );
+    expect(formatLaunchButtonLabel('LIVE', 'Alice')).toBe(
+      'Launch / Rejoin BAR as Alice',
+    );
+  });
+
+  it('invalidates launch preview when claimedPlayerNum changes or is unclaimed', () => {
+    expect(shouldInvalidateLaunchPreview(undefined, null)).toBe(false);
+    expect(shouldInvalidateLaunchPreview(undefined, 0)).toBe(false);
+    expect(shouldInvalidateLaunchPreview(0, 0)).toBe(false);
+    expect(shouldInvalidateLaunchPreview(null, null)).toBe(false);
+
+    expect(shouldInvalidateLaunchPreview(0, 1)).toBe(true);
+    expect(shouldInvalidateLaunchPreview(0, null)).toBe(true);
+    expect(shouldInvalidateLaunchPreview(null, 2)).toBe(true);
+  });
+
+  it('avoids clobbering focused timeline input unless targetFrame actually changed', () => {
+    // Unfocused -> always sync
+    expect(
+      shouldSyncTimelineInput({
+        isFocused: false,
+        nextTargetFrame: 9000,
+        lastTargetFrame: 9000,
+      }),
+    ).toBe(true);
+
+    // Focused with unchanged targetFrame (e.g. another player clicked Ready) -> do not clobber
+    expect(
+      shouldSyncTimelineInput({
+        isFocused: true,
+        nextTargetFrame: 9000,
+        lastTargetFrame: 9000,
+      }),
+    ).toBe(false);
+
+    // Focused when targetFrame actually changed -> sync to new frame
+    expect(
+      shouldSyncTimelineInput({
+        isFocused: true,
+        nextTargetFrame: 10800,
+        lastTargetFrame: 9000,
+      }),
+    ).toBe(true);
+
+    // Focused on initial render (lastTargetFrame === null) -> do not overwrite
+    expect(
+      shouldSyncTimelineInput({
+        isFocused: true,
+        nextTargetFrame: 9000,
+        lastTargetFrame: null,
+      }),
+    ).toBe(false);
   });
 });

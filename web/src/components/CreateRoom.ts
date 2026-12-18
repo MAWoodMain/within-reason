@@ -26,6 +26,14 @@ export class CreateRoomView {
   private entryMode: EntryMode;
   private sourceMode: ReplaySourceMode = 'file';
   private selectedFile: File | null = null;
+  private replayUrl = '';
+  private hostSecret = '';
+  private hostPasscode = '';
+  private hostName = '';
+  private initialMinute = '';
+  private joinRoomId = '';
+  private joinPasscode = '';
+  private displayName = '';
   private busy = false;
   private errorMessage = '';
 
@@ -33,18 +41,20 @@ export class CreateRoomView {
     this.root = root;
     this.props = props;
     this.entryMode = props.initialInviteRoomId ? 'join' : 'host';
+    this.joinRoomId = props.initialInviteRoomId ?? '';
     this.render();
   }
 
   setInviteRoomId(roomId: string | null): void {
     if (roomId) {
       this.entryMode = 'join';
+      this.joinRoomId = roomId;
       this.errorMessage = '';
-      this.render(roomId);
+      this.render();
     }
   }
 
-  private render(overrideRoomId?: string): void {
+  private render(): void {
     clearChildren(this.root);
 
     const card = el('section', {
@@ -122,7 +132,7 @@ export class CreateRoomView {
     if (this.entryMode === 'host') {
       card.append(this.buildHostForm());
     } else {
-      card.append(this.buildJoinForm(overrideRoomId ?? this.props.initialInviteRoomId ?? ''));
+      card.append(this.buildJoinForm());
     }
 
     this.root.append(card);
@@ -269,6 +279,10 @@ export class CreateRoomView {
           required: '',
         },
       });
+      urlInput.value = this.replayUrl;
+      urlInput.addEventListener('input', () => {
+        this.replayUrl = urlInput!.value;
+      });
       urlGroup.append(urlInput);
       sourceFieldset.append(urlGroup);
     }
@@ -297,6 +311,10 @@ export class CreateRoomView {
         'aria-describedby': 'host-secret-hint',
         required: '',
       },
+    });
+    secretInput.value = this.hostSecret;
+    secretInput.addEventListener('input', () => {
+      this.hostSecret = secretInput.value;
     });
     secretGroup.append(secretInput);
 
@@ -330,6 +348,10 @@ export class CreateRoomView {
         required: '',
       },
     });
+    passcodeInput.value = this.hostPasscode;
+    passcodeInput.addEventListener('input', () => {
+      this.hostPasscode = passcodeInput.value;
+    });
     passcodeGroup.append(passcodeInput);
 
     const nameGroup = el('div', { className: 'field' });
@@ -356,6 +378,10 @@ export class CreateRoomView {
         autocomplete: 'nickname',
         'aria-describedby': 'host-name-hint',
       },
+    });
+    hostNameInput.value = this.hostName;
+    hostNameInput.addEventListener('input', () => {
+      this.hostName = hostNameInput.value;
     });
     nameGroup.append(hostNameInput);
     row.append(passcodeGroup, nameGroup);
@@ -386,6 +412,10 @@ export class CreateRoomView {
         'aria-describedby': 'initial-minute-hint',
       },
     });
+    initialMinInput.value = this.initialMinute;
+    initialMinInput.addEventListener('input', () => {
+      this.initialMinute = initialMinInput.value;
+    });
     startTimeGroup.append(initialMinInput);
 
     const submitBtn = el('button', {
@@ -400,8 +430,16 @@ export class CreateRoomView {
       e.preventDefault();
       if (this.busy) return;
 
+      this.hostSecret = secretInput.value;
+      this.hostPasscode = passcodeInput.value;
+      this.hostName = hostNameInput.value;
+      this.initialMinute = initialMinInput.value;
+      if (urlInput) {
+        this.replayUrl = urlInput.value;
+      }
+
       const hostSecret = secretInput.value.trim();
-      const passcode = passcodeInput.value.trim();
+      const passcode = passcodeInput.value;
       const hostName = hostNameInput.value.trim();
       const rawMin = initialMinInput.value.trim();
       let targetFrame: number | undefined;
@@ -422,7 +460,7 @@ export class CreateRoomView {
         document.getElementById('host-secret-input')?.focus();
         return;
       }
-      if (!passcode) {
+      if (!passcode.trim()) {
         this.errorMessage = 'Room passcode must be non-empty.';
         this.render();
         document.getElementById('host-passcode-input')?.focus();
@@ -485,7 +523,7 @@ export class CreateRoomView {
     return form;
   }
 
-  private buildJoinForm(prefilledRoomId: string): HTMLFormElement {
+  private buildJoinForm(): HTMLFormElement {
     const form = el('form', {
       className: 'stack-form',
       attrs: { 'aria-labelledby': 'entry-heading', novalidate: '' },
@@ -505,7 +543,6 @@ export class CreateRoomView {
         id: 'join-room-id',
         name: 'roomId',
         type: 'text',
-        value: prefilledRoomId,
         placeholder: 'e.g. 9f3a12c8d041',
         autocorrect: 'off',
         autocapitalize: 'none',
@@ -513,7 +550,10 @@ export class CreateRoomView {
         required: '',
       },
     });
-    roomInput.value = prefilledRoomId;
+    roomInput.value = this.joinRoomId;
+    roomInput.addEventListener('input', () => {
+      this.joinRoomId = roomInput.value;
+    });
     roomGroup.append(roomInput);
 
     const passcodeGroup = el('div', { className: 'field' });
@@ -533,6 +573,10 @@ export class CreateRoomView {
         autocomplete: 'off',
         required: '',
       },
+    });
+    passcodeInput.value = this.joinPasscode;
+    passcodeInput.addEventListener('input', () => {
+      this.joinPasscode = passcodeInput.value;
     });
     passcodeGroup.append(passcodeInput);
 
@@ -562,6 +606,10 @@ export class CreateRoomView {
         required: '',
       },
     });
+    nameInput.value = this.displayName;
+    nameInput.addEventListener('input', () => {
+      this.displayName = nameInput.value;
+    });
     nameGroup.append(nameInput);
 
     const submitBtn = el('button', {
@@ -576,25 +624,29 @@ export class CreateRoomView {
       e.preventDefault();
       if (this.busy) return;
 
+      this.joinRoomId = roomInput.value;
+      this.joinPasscode = passcodeInput.value;
+      this.displayName = nameInput.value;
+
       const roomId = roomInput.value.trim();
       const passcode = passcodeInput.value;
       const displayName = nameInput.value.trim();
 
       if (!roomId) {
         this.errorMessage = 'Please enter a Room ID.';
-        this.render(roomId);
+        this.render();
         document.getElementById('join-room-id')?.focus();
         return;
       }
       if (!passcode.trim()) {
         this.errorMessage = 'Please enter the room passcode.';
-        this.render(roomId);
+        this.render();
         document.getElementById('join-passcode')?.focus();
         return;
       }
       if (!displayName) {
         this.errorMessage = 'Please enter your in-game name.';
-        this.render(roomId);
+        this.render();
         document.getElementById('join-display-name')?.focus();
         return;
       }
@@ -623,7 +675,7 @@ export class CreateRoomView {
           err instanceof ApiError || err instanceof Error
             ? err.message
             : 'Failed to join room';
-        this.render(roomId);
+        this.render();
       }
     });
 

@@ -951,4 +951,172 @@ describe('RoomManager & HTTP/WS API', () => {
     );
     expect(launchAfter.status).toBe(409);
   });
+
+  it('returns HTTP 413 PAYLOAD_TOO_LARGE for oversized JSON bodies and 400 INVALID_MESSAGE for malformed WS set_slot_mode payloads', async () => {
+    const { app, baseUrl, wsBaseUrl } = await startTestApp();
+    cleanups.push(() => app.close());
+
+    // Oversized JSON (> 1mb express.json limit) -> 413 PAYLOAD_TOO_LARGE
+    const hugeBody = JSON.stringify({
+      hostSecret: 'super-host-secret',
+      replayUrl: 'https://api.bar-rts.com/replays/big.sdfz',
+      passcode: 'x'.repeat(1024 * 1024 + 1024),
+    });
+    const tooLargeRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': 'super-host-secret',
+      },
+      body: hugeBody,
+    });
+    expect(tooLargeRes.status).toBe(413);
+    const tooLargeJson = (await tooLargeRes.json()) as { error: string };
+    expect(tooLargeJson.error).toBe('PAYLOAD_TOO_LARGE');
+
+    // Create a valid room and connect host WS to test set_slot_mode runtime validation
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': 'super-host-secret',
+      },
+      body: JSON.stringify({
+        replayUrl: 'https://api.bar-rts.com/replays/ws-val.sdfz',
+        passcode: 'roompass',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const { roomId, hostToken } = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+
+    const { ws, waitForMessage } = await connectWs(
+      `${wsBaseUrl}/ws?room=${roomId}&token=${hostToken}`,
+    );
+    cleanups.push(async () => ws.close());
+    await waitForMessage((m) => m.type === 'room_state');
+
+    const badPayloads = [
+      { type: 'set_slot_mode', playerNum: 0, mode: 'ai', aiShortName: 123 },
+      { type: 'set_slot_mode', playerNum: 0, mode: 'ai', aiVersion: ['v1'] },
+      { type: 'set_slot_mode', playerNum: 0, mode: 'ai', aiOptions: 'not-obj' },
+      { type: 'set_slot_mode', playerNum: 0, mode: 'ai', aiOptions: ['bad'] },
+      {
+        type: 'set_slot_mode',
+        playerNum: 0,
+        mode: 'ai',
+        aiOptions: { difficulty: 5 },
+      },
+      {
+        type: 'set_slot_mode',
+        playerNum: 0,
+        mode: 'ai',
+        aiShortName: 'BARb\nHostIP=1.2.3.4;',
+      },
+      {
+        type: 'set_slot_mode',
+        playerNum: 0,
+        mode: 'ai',
+        aiVersion: '1.0{bad}',
+      },
+      {
+        type: 'set_slot_mode',
+        playerNum: 0,
+        mode: 'ai',
+        aiOptions: { 'key=bad': 'ok' },
+      },
+      {
+        type: 'set_slot_mode',
+        playerNum: 0,
+        mode: 'ai',
+        aiOptions: { difficulty: 'hard[1]' },
+      },
+    ];
+
+    for (const payload of badPayloads) {
+      const errPromise = waitNextMessage(ws, (m) => m.type === 'error');
+      ws.send(JSON.stringify(payload));
+      const errMsg = await errPromise;
+      expect(errMsg.type).toBe('error');
+      if (errMsg.type === 'error') {
+        expect(errMsg.code).toBe('INVALID_MESSAGE');
+      }
+    }
+  });
+
+  it('guards co-op same-teamId in buildResumeConfig so an AI worker is never attached to a human-claimed teamId', async () => {
+    // Build a 3-player replay where player 0 and player 1 share teamId=0 (co-op),
+    // and player 2 has teamId=1 (enemy).
+    const scriptText = [
+      '[GAME]',
+      '{',
+      '  Mapname=Kings Assault v1.3;',
+      '  Gametype=Beyond All Reason test-32279-1d0dc3b;',
+      '  StartPosType=2;',
+      '  NumPlayers=3;',
+      '  NumTeams=2;',
+      '  NumAllyTeams=2;',
+      '  [PLAYER0] { Name=CoopHuman; Spectator=0; Team=0; }',
+      '  [PLAYER1] { Name=CoopMate; Spectator=0; Team=0; }',
+      '  [PLAYER2] { Name=Enemy; Spectator=0; Team=1; }',
+      '  [TEAM0] { TeamLeader=0; AllyTeam=0; }',
+      '  [TEAM1] { TeamLeader=2; AllyTeam=1; }',
+      '  [ALLYTEAM0] { NumAllies=0; }',
+      '  [ALLYTEAM1] { NumAllies=0; }',
+      '}',
+    ].join('\n');
+    const scriptBuf = Buffer.from(scriptText, 'utf8');
+    const packets: Array<{ modGameTime: number; payload: Buffer }> = [
+      { modGameTime: 10, payload: makeKeyframe(0) },
+    ];
+    for (let f = 1; f <= 20; f++) {
+      packets.push({ modGameTime: 10 + f / 30, payload: makeNewframe() });
+    }
+    const streamChunks: Buffer[] = [];
+    for (const pkt of packets) {
+      const ch = Buffer.alloc(8);
+      ch.writeFloatLE(pkt.modGameTime, 0);
+      ch.writeUInt32LE(pkt.payload.length, 4);
+      streamChunks.push(ch, pkt.payload);
+    }
+    const streamBuf = Buffer.concat(streamChunks);
+    const header = Buffer.alloc(HEADER_SIZE, 0);
+    header.write(DEMO_MAGIC, 0, 16, 'ascii');
+    header.writeInt32LE(5, 16);
+    header.writeInt32LE(HEADER_SIZE, 20);
+    header.write('2026.09.03', 24, 255, 'utf8');
+    header.writeInt32LE(scriptBuf.length, 304);
+    header.writeInt32LE(streamBuf.length, 308);
+    header.writeInt32LE(10, 312);
+    header.writeInt32LE(12, 316);
+    header.writeInt32LE(3, 320);
+
+    const coopSdfz = zlib.gzipSync(Buffer.concat([header, scriptBuf, streamBuf]));
+    const parsed = await parseSdfzBuffer(coopSdfz);
+
+    const mgr = new RoomManager();
+    const { roomId, hostToken } = mgr.createRoom({
+      parsedReplay: parsed,
+      demoBuffer: coopSdfz,
+      passcode: 'coop-pass',
+      targetFrame: 10,
+    });
+    const hostAuth = mgr.authenticateMember(roomId, hostToken)!;
+
+    // Host claims playerNum 0 (teamId=0). Co-op mate playerNum 1 (teamId=0) is set to AI,
+    // and enemy playerNum 2 (teamId=1) is also set to AI.
+    mgr.claimSlot(roomId, hostAuth.memberId, 0);
+    mgr.setSlotMode(roomId, hostAuth.memberId, 1, 'ai', 'BARb');
+    mgr.setSlotMode(roomId, hostAuth.memberId, 2, 'ai', 'BARb');
+
+    const cfg = mgr.buildResumeConfig(roomId);
+    const assignedTeams = (cfg.aiWorkers ?? []).flatMap((w) => w.assignedTeams);
+    expect(assignedTeams).toEqual([1]);
+    expect(assignedTeams).not.toContain(0);
+    expect(cfg.slots.find((s) => s.playerNum === 0)?.role).toBe('human');
+    expect(cfg.slots.find((s) => s.playerNum === 1)?.role).toBe('unclaimed');
+    expect(cfg.slots.find((s) => s.playerNum === 2)?.role).toBe('ai');
+  });
 });

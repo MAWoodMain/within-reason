@@ -311,6 +311,38 @@ export function isLaunchEnabled(matchStatus: MatchStatus): boolean {
   return isMatchStatusActive(matchStatus);
 }
 
+export function formatLaunchButtonLabel(
+  matchStatus: MatchStatus,
+  playerName: string,
+): string {
+  const prefix = matchStatus === 'LIVE' ? 'Launch / Rejoin BAR' : 'Launch BAR';
+  return `${prefix} as ${playerName}`;
+}
+
+export function shouldInvalidateLaunchPreview(
+  prevClaimedPlayerNum: number | null | undefined,
+  nextClaimedPlayerNum: number | null,
+): boolean {
+  return (
+    prevClaimedPlayerNum !== undefined &&
+    prevClaimedPlayerNum !== nextClaimedPlayerNum
+  );
+}
+
+export function shouldSyncTimelineInput(params: {
+  isFocused: boolean;
+  nextTargetFrame: number;
+  lastTargetFrame: number | null;
+}): boolean {
+  if (!params.isFocused) {
+    return true;
+  }
+  return (
+    params.lastTargetFrame !== null &&
+    params.nextTargetFrame !== params.lastTargetFrame
+  );
+}
+
 export function formatMatchStatusLabel(status: MatchStatus): {
   label: string;
   tone: 'idle' | 'progress' | 'live' | 'error';
