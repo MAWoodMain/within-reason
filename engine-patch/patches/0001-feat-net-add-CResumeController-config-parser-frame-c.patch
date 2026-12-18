@@ -1,0 +1,1060 @@
+From a61d2e20a33f99ed1dac3228c9fc14bb5d5c3e3c Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Thu, 17 Dec 2026 23:24:04 +0000
+Subject: [PATCH 1/4] feat(net): add CResumeController config parser, frame
+ counter, and packet filter
+
+---
+ rts/Net/CMakeLists.txt                   |   1 +
+ rts/Net/ResumeController.cpp             | 440 +++++++++++++++++++++
+ rts/Net/ResumeController.h               |  73 ++++
+ test/CMakeLists.txt                      |  16 +
+ test/engine/Net/testResumeController.cpp | 470 +++++++++++++++++++++++
+ 5 files changed, 1000 insertions(+)
+ create mode 100644 rts/Net/ResumeController.cpp
+ create mode 100644 rts/Net/ResumeController.h
+ create mode 100644 test/engine/Net/testResumeController.cpp
+
+diff --git a/rts/Net/CMakeLists.txt b/rts/Net/CMakeLists.txt
+index 1863c7b..444ffbd 100644
+--- a/rts/Net/CMakeLists.txt
++++ b/rts/Net/CMakeLists.txt
+@@ -3,6 +3,7 @@ make_global_var(sources_engine_NetServer
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/AutohostInterface.cpp"
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/GameServer.cpp"
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/GameParticipant.cpp"
++		"${CMAKE_CURRENT_SOURCE_DIR}/ResumeController.cpp"
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/Protocol/BaseNetProtocol.cpp"
+ 	)
+ set(sources_engine_NetClient
+diff --git a/rts/Net/ResumeController.cpp b/rts/Net/ResumeController.cpp
+new file mode 100644
+index 0000000..677f728
+--- /dev/null
++++ b/rts/Net/ResumeController.cpp
+@@ -0,0 +1,440 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++#include "Net/ResumeController.h"
++#include "Net/Protocol/NetMessageTypes.h"
++
++#include <json/json.h>
++
++#include <algorithm>
++#include <fstream>
++#include <memory>
++#include <unordered_set>
++
++namespace {
++
++constexpr int kDefaultHostPort = 8452;
++constexpr int kDefaultHandoffCountdownSec = 3;
++constexpr int kMaxValidPlayerNum = 254; // 255 is SERVER_PLAYER
++
++bool IsValidSlotRole(const std::string& role)
++{
++	return role == "human"
++		|| role == "ai"
++		|| role == "unclaimed"
++		|| role == "spectator";
++}
++
++bool ParseOptionalInt(const Json::Value& obj, const char* key, int defaultValue, int& outValue, std::string& outErr)
++{
++	if (!obj.isMember(key) || obj[key].isNull()) {
++		outValue = defaultValue;
++		return true;
++	}
++	if (!obj[key].isInt()) {
++		outErr = std::string("Field '") + key + "' must be an integer";
++		return false;
++	}
++	outValue = obj[key].asInt();
++	return true;
++}
++
++bool ParseOptionalBool(const Json::Value& obj, const char* key, bool defaultValue, bool& outValue, std::string& outErr)
++{
++	if (!obj.isMember(key) || obj[key].isNull()) {
++		outValue = defaultValue;
++		return true;
++	}
++	if (!obj[key].isBool()) {
++		outErr = std::string("Field '") + key + "' must be a boolean";
++		return false;
++	}
++	outValue = obj[key].asBool();
++	return true;
++}
++
++bool ParseOptionalString(const Json::Value& obj, const char* key, const std::string& defaultValue, std::string& outValue, std::string& outErr)
++{
++	if (!obj.isMember(key) || obj[key].isNull()) {
++		outValue = defaultValue;
++		return true;
++	}
++	if (!obj[key].isString()) {
++		outErr = std::string("Field '") + key + "' must be a string";
++		return false;
++	}
++	outValue = obj[key].asString();
++	return true;
++}
++
++} // namespace
++
++bool CResumeController::LoadConfig(const std::string& newDemoPath, uint32_t newTargetFrame, const std::string& configJsonPath)
++{
++	if (newDemoPath.empty()) {
++		lastError = "demoPath must not be empty";
++		return false;
++	}
++	if (configJsonPath.empty()) {
++		lastError = "configJsonPath must not be empty";
++		return false;
++	}
++
++	std::ifstream ifs(configJsonPath, std::ios::binary);
++	if (!ifs.is_open()) {
++		lastError = "Failed to open resume config file: " + configJsonPath;
++		return false;
++	}
++
++	Json::CharReaderBuilder builder;
++	builder["collectComments"] = false;
++	Json::Value root;
++	std::string parseErrs;
++	if (!Json::parseFromStream(builder, ifs, &root, &parseErrs)) {
++		lastError = "Failed to parse resume config JSON: " + parseErrs;
++		return false;
++	}
++	if (!root.isObject()) {
++		lastError = "Resume config JSON root must be an object";
++		return false;
++	}
++
++	int parsedHostPort = kDefaultHostPort;
++	int parsedCountdown = kDefaultHandoffCountdownSec;
++	bool parsedKeepDemoChat = false;
++	std::string err;
++
++	if (!ParseOptionalInt(root, "hostPort", kDefaultHostPort, parsedHostPort, err)) {
++		lastError = err;
++		return false;
++	}
++	if (parsedHostPort <= 0 || parsedHostPort > 65535) {
++		lastError = "hostPort must be in range 1..65535";
++		return false;
++	}
++
++	if (!ParseOptionalBool(root, "keepDemoChat", false, parsedKeepDemoChat, err)) {
++		lastError = err;
++		return false;
++	}
++
++	if (!ParseOptionalInt(root, "handoffCountdownSec", kDefaultHandoffCountdownSec, parsedCountdown, err)) {
++		lastError = err;
++		return false;
++	}
++	if (parsedCountdown < 0) {
++		lastError = "handoffCountdownSec must be >= 0";
++		return false;
++	}
++
++	if (!root.isMember("slots") || !root["slots"].isArray()) {
++		lastError = "Resume config must contain a 'slots' array";
++		return false;
++	}
++
++	if (root.isMember("aiWorkers") && !root["aiWorkers"].isNull() && !root["aiWorkers"].isArray()) {
++		lastError = "Field 'aiWorkers' must be an array";
++		return false;
++	}
++
++	std::unordered_set<int> seenPlayerNums;
++	std::unordered_set<std::string> seenPasswords;
++
++	std::vector<ResumeSlotConfig> parsedSlots;
++	const Json::Value& slotsJson = root["slots"];
++	parsedSlots.reserve(slotsJson.size());
++
++	for (Json::ArrayIndex i = 0; i < slotsJson.size(); ++i) {
++		const Json::Value& entry = slotsJson[i];
++		if (!entry.isObject()) {
++			lastError = "Each entry in 'slots' must be an object";
++			return false;
++		}
++		if (!entry.isMember("playerNum") || !entry["playerNum"].isInt()) {
++			lastError = "Slot entry missing integer 'playerNum'";
++			return false;
++		}
++		if (!entry.isMember("role") || !entry["role"].isString()) {
++			lastError = "Slot entry missing string 'role'";
++			return false;
++		}
++
++		ResumeSlotConfig slot;
++		slot.playerNum = entry["playerNum"].asInt();
++		slot.role = entry["role"].asString();
++
++		if (slot.playerNum < 0 || slot.playerNum > kMaxValidPlayerNum) {
++			lastError = "Slot playerNum out of range 0..254";
++			return false;
++		}
++		if (!IsValidSlotRole(slot.role)) {
++			lastError = "Invalid slot role: " + slot.role;
++			return false;
++		}
++		if (!ParseOptionalString(entry, "newName", "", slot.newName, err)
++			|| !ParseOptionalString(entry, "password", "", slot.password, err)
++			|| !ParseOptionalInt(entry, "teamId", -1, slot.teamId, err)
++			|| !ParseOptionalString(entry, "aiShortName", "", slot.aiShortName, err)
++			|| !ParseOptionalString(entry, "aiVersion", "", slot.aiVersion, err)) {
++			lastError = err;
++			return false;
++		}
++
++		if (slot.role == "human" && slot.password.empty()) {
++			lastError = "Human slot must have a non-empty password";
++			return false;
++		}
++		if (!seenPlayerNums.insert(slot.playerNum).second) {
++			lastError = "Duplicate playerNum across slots/aiWorkers: " + std::to_string(slot.playerNum);
++			return false;
++		}
++		if (!slot.password.empty() && !seenPasswords.insert(slot.password).second) {
++			lastError = "Duplicate non-empty password in resume config";
++			return false;
++		}
++
++		parsedSlots.push_back(std::move(slot));
++	}
++
++	std::vector<ResumeAIWorkerConfig> parsedWorkers;
++	if (root.isMember("aiWorkers") && root["aiWorkers"].isArray()) {
++		const Json::Value& workersJson = root["aiWorkers"];
++		parsedWorkers.reserve(workersJson.size());
++
++		for (Json::ArrayIndex i = 0; i < workersJson.size(); ++i) {
++			const Json::Value& entry = workersJson[i];
++			if (!entry.isObject()) {
++				lastError = "Each entry in 'aiWorkers' must be an object";
++				return false;
++			}
++			if (!entry.isMember("workerIndex") || !entry["workerIndex"].isInt()) {
++				lastError = "AI worker entry missing integer 'workerIndex'";
++				return false;
++			}
++			if (!entry.isMember("playerNum") || !entry["playerNum"].isInt()) {
++				lastError = "AI worker entry missing integer 'playerNum'";
++				return false;
++			}
++			if (!entry.isMember("name") || !entry["name"].isString()) {
++				lastError = "AI worker entry missing string 'name'";
++				return false;
++			}
++			if (!entry.isMember("password") || !entry["password"].isString()) {
++				lastError = "AI worker entry missing string 'password'";
++				return false;
++			}
++			if (!entry.isMember("assignedTeams") || !entry["assignedTeams"].isArray()) {
++				lastError = "AI worker entry missing array 'assignedTeams'";
++				return false;
++			}
++
++			ResumeAIWorkerConfig worker;
++			worker.workerIndex = entry["workerIndex"].asInt();
++			worker.playerNum = entry["playerNum"].asInt();
++			worker.name = entry["name"].asString();
++			worker.password = entry["password"].asString();
++
++			if (worker.workerIndex < 0) {
++				lastError = "AI worker workerIndex must be >= 0";
++				return false;
++			}
++			if (worker.playerNum < 0 || worker.playerNum > kMaxValidPlayerNum) {
++				lastError = "AI worker playerNum out of range 0..254";
++				return false;
++			}
++			if (worker.name.empty()) {
++				lastError = "AI worker must have a non-empty name";
++				return false;
++			}
++			if (worker.password.empty()) {
++				lastError = "AI worker must have a non-empty password";
++				return false;
++			}
++
++			const Json::Value& teamsJson = entry["assignedTeams"];
++			worker.assignedTeams.reserve(teamsJson.size());
++			for (Json::ArrayIndex t = 0; t < teamsJson.size(); ++t) {
++				if (!teamsJson[t].isInt() || teamsJson[t].asInt() < 0) {
++					lastError = "AI worker assignedTeams entries must be non-negative integers";
++					return false;
++				}
++				worker.assignedTeams.push_back(teamsJson[t].asInt());
++			}
++
++			if (!seenPlayerNums.insert(worker.playerNum).second) {
++				lastError = "Duplicate playerNum across slots/aiWorkers: " + std::to_string(worker.playerNum);
++				return false;
++			}
++			if (!seenPasswords.insert(worker.password).second) {
++				lastError = "Duplicate non-empty password in resume config";
++				return false;
++			}
++
++			parsedWorkers.push_back(std::move(worker));
++		}
++	}
++
++	demoPath = newDemoPath;
++	targetFrame = newTargetFrame;
++	hostPort = parsedHostPort;
++	handoffCountdownSec = parsedCountdown;
++	keepDemoChat = parsedKeepDemoChat;
++	slots = std::move(parsedSlots);
++	aiWorkers = std::move(parsedWorkers);
++	state = ResumeState::WaitingForClients;
++	lastError.clear();
++	return true;
++}
++
++bool CResumeController::ShouldReplayDemoPacket(const uint8_t* data, size_t len, uint32_t& inOutFrameNum) const
++{
++	if (data == nullptr || len == 0) {
++		return false;
++	}
++
++	const uint8_t opcode = data[0];
++	switch (opcode) {
++		case NETMSG_KEYFRAME: {
++			if (len >= 5) {
++				const uint32_t rawFrame =
++					static_cast<uint32_t>(data[1])
++					| (static_cast<uint32_t>(data[2]) << 8)
++					| (static_cast<uint32_t>(data[3]) << 16)
++					| (static_cast<uint32_t>(data[4]) << 24);
++				const int32_t signedFrame = static_cast<int32_t>(rawFrame);
++				if (signedFrame >= 0) {
++					inOutFrameNum = static_cast<uint32_t>(signedFrame);
++				}
++			}
++			return true;
++		}
++		case NETMSG_NEWFRAME: {
++			++inOutFrameNum;
++			return true;
++		}
++
++		case NETMSG_CHAT:
++			return keepDemoChat;
++
++		case NETMSG_PLAYERNAME:
++		case NETMSG_COMMAND:
++		case NETMSG_SELECT:
++		case NETMSG_AICOMMAND:
++		case NETMSG_AICOMMANDS:
++		case NETMSG_AISHARE:
++		case NETMSG_DIRECT_CONTROL:
++		case NETMSG_DC_UPDATE:
++		case NETMSG_SHARE:
++		case NETMSG_SETSHARE:
++		case NETMSG_MAPDRAW_OLD:
++		case NETMSG_MAPDRAW:
++		case NETMSG_STARTPOS:
++		case NETMSG_LUAMSG:
++		case NETMSG_TEAM:
++		case NETMSG_ALLIANCE:
++		case NETMSG_AI_CREATED:
++		case NETMSG_AI_STATE_CHANGED:
++		case NETMSG_CREATE_NEWPLAYER:
++		case NETMSG_AICOMMAND_TRACKED:
++			return true;
++
++		case NETMSG_QUIT:
++		case NETMSG_STARTPLAYING:
++		case NETMSG_SETPLAYERNUM:
++		case NETMSG_RANDSEED:
++		case NETMSG_GAMEID:
++		case NETMSG_PATH_CHECKSUM:
++		case NETMSG_PAUSE:
++		case NETMSG_USER_SPEED:
++		case NETMSG_INTERNAL_SPEED:
++		case NETMSG_CPU_USAGE:
++		case NETMSG_PLAYERSTAT:
++		case NETMSG_GAMEOVER:
++		case NETMSG_SYNCRESPONSE:
++		case NETMSG_SYSTEMMSG:
++		case NETMSG_PLAYERINFO:
++		case NETMSG_PLAYERLEFT:
++		case NETMSG_LOGMSG:
++		case NETMSG_GAMEDATA:
++		case NETMSG_CCOMMAND:
++		case NETMSG_TEAMSTAT:
++		case NETMSG_CLIENTDATA:
++		case NETMSG_REQUEST_TEAMSTAT:
++		case NETMSG_GAME_FRAME_PROGRESS:
++		case NETMSG_PING:
++		default:
++			return false;
++	}
++}
++
++bool CResumeController::ShouldAcceptClientPacket(int /*playerNum*/, uint8_t opcode) const
++{
++	if (state == ResumeState::Disabled || state == ResumeState::Live) {
++		return true;
++	}
++
++	// During WaitingForClients, ReplayingDemo, and SyncBarrier, block all
++	// gameplay/simulation-mutating client packets while allowing handshake,
++	// keepalive, telemetry, and sync responses.
++	switch (opcode) {
++		case NETMSG_KEYFRAME:
++		case NETMSG_QUIT:
++		case NETMSG_PLAYERNAME:
++		case NETMSG_PATH_CHECKSUM:
++		case NETMSG_CPU_USAGE:
++		case NETMSG_SYNCRESPONSE:
++		case NETMSG_LOGMSG:
++		case NETMSG_CLIENTDATA:
++		case NETMSG_PING:
++			return true;
++
++		default:
++			return false;
++	}
++}
++
++bool CResumeController::IsAuthorizedAIWorker(int playerNum, int teamId) const
++{
++	for (const auto& worker : aiWorkers) {
++		if (worker.playerNum == playerNum) {
++			return std::find(worker.assignedTeams.begin(), worker.assignedTeams.end(), teamId) != worker.assignedTeams.end();
++		}
++	}
++	return false;
++}
++
++const ResumeSlotConfig* CResumeController::FindSlotByPassword(const std::string& passwd) const
++{
++	if (passwd.empty()) {
++		return nullptr;
++	}
++	for (const auto& slot : slots) {
++		if (slot.password == passwd) {
++			return &slot;
++		}
++	}
++	return nullptr;
++}
++
++const ResumeAIWorkerConfig* CResumeController::FindAIWorkerByPassword(const std::string& passwd) const
++{
++	if (passwd.empty()) {
++		return nullptr;
++	}
++	for (const auto& worker : aiWorkers) {
++		if (worker.password == passwd) {
++			return &worker;
++		}
++	}
++	return nullptr;
++}
++
++size_t CResumeController::GetExpectedClientCount() const
++{
++	size_t count = aiWorkers.size();
++	for (const auto& slot : slots) {
++		if ((slot.role == "human" || slot.role == "spectator") && !slot.password.empty()) {
++			++count;
++		}
++	}
++	return count;
++}
+diff --git a/rts/Net/ResumeController.h b/rts/Net/ResumeController.h
+new file mode 100644
+index 0000000..102cd5f
+--- /dev/null
++++ b/rts/Net/ResumeController.h
+@@ -0,0 +1,73 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++#ifndef RESUME_CONTROLLER_H
++#define RESUME_CONTROLLER_H
++
++#include <cstddef>
++#include <cstdint>
++#include <string>
++#include <vector>
++
++enum class ResumeState {
++	Disabled,
++	WaitingForClients,
++	ReplayingDemo,
++	SyncBarrier,
++	Live,
++};
++
++struct ResumeSlotConfig {
++	int playerNum = -1;
++	std::string role;        // "human" | "ai" | "unclaimed" | "spectator"
++	std::string newName;
++	std::string password;
++	int teamId = -1;
++	std::string aiShortName;
++	std::string aiVersion;
++};
++
++struct ResumeAIWorkerConfig {
++	int workerIndex = -1;
++	int playerNum = -1;
++	std::string name;
++	std::string password;
++	std::vector<int> assignedTeams;
++};
++
++class CResumeController {
++public:
++	bool LoadConfig(const std::string& demoPath, uint32_t targetFrame, const std::string& configJsonPath);
++
++	bool ShouldReplayDemoPacket(const uint8_t* data, size_t len, uint32_t& inOutFrameNum) const;
++	bool ShouldAcceptClientPacket(int playerNum, uint8_t opcode) const;
++	bool IsAuthorizedAIWorker(int playerNum, int teamId) const;
++
++	const ResumeSlotConfig* FindSlotByPassword(const std::string& passwd) const;
++	const ResumeAIWorkerConfig* FindAIWorkerByPassword(const std::string& passwd) const;
++
++	ResumeState GetState() const { return state; }
++	void TransitionTo(ResumeState next) { state = next; }
++
++	const std::string& GetDemoPath() const { return demoPath; }
++	uint32_t GetTargetFrame() const { return targetFrame; }
++	int GetHostPort() const { return hostPort; }
++	int GetHandoffCountdownSec() const { return handoffCountdownSec; }
++	bool GetKeepDemoChat() const { return keepDemoChat; }
++	const std::vector<ResumeSlotConfig>& GetSlots() const { return slots; }
++	const std::vector<ResumeAIWorkerConfig>& GetAIWorkers() const { return aiWorkers; }
++	size_t GetExpectedClientCount() const;
++	const std::string& GetLastError() const { return lastError; }
++
++private:
++	ResumeState state = ResumeState::Disabled;
++	std::string demoPath;
++	uint32_t targetFrame = 0;
++	int hostPort = 8452;
++	int handoffCountdownSec = 3;
++	bool keepDemoChat = false;
++	std::vector<ResumeSlotConfig> slots;
++	std::vector<ResumeAIWorkerConfig> aiWorkers;
++	std::string lastError;
++};
++
++#endif // RESUME_CONTROLLER_H
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index 61ed085..a3c2bb8 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -299,6 +299,22 @@ endif()
+ 	spring_test_compile_fail(testBitwiseEnum_fail3 ${test_src} "-DTEST3")
+ 
+ 
++################################################################################
++### ResumeController
++	set(test_name ResumeController)
++	set(test_src
++			"${CMAKE_CURRENT_SOURCE_DIR}/engine/Net/testResumeController.cpp"
++			"${ENGINE_SOURCE_DIR}/Net/ResumeController.cpp"
++			${test_Catch_main}
++		)
++
++	set(test_libs
++			prd::jsoncpp
++		)
++
++	add_spring_test(${test_name} "${test_src}" "${test_libs}" "")
++
++
+ ################################################################################
+ ### FileSystem
+ 	set(test_name FileSystem)
+diff --git a/test/engine/Net/testResumeController.cpp b/test/engine/Net/testResumeController.cpp
+new file mode 100644
+index 0000000..09f786a
+--- /dev/null
++++ b/test/engine/Net/testResumeController.cpp
+@@ -0,0 +1,470 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++#include "Net/ResumeController.h"
++#include "Net/Protocol/NetMessageTypes.h"
++
++#include <catch_amalgamated.hpp>
++
++#include <array>
++#include <cstdint>
++#include <filesystem>
++#include <fstream>
++#include <string>
++#include <vector>
++
++namespace {
++
++class TempJsonFile {
++public:
++	explicit TempJsonFile(const std::string& content)
++		: path_(std::filesystem::temp_directory_path() / ("bar_resume_test_" + std::to_string(++counter_) + ".json"))
++	{
++		std::ofstream ofs(path_, std::ios::binary | std::ios::trunc);
++		REQUIRE(ofs.is_open());
++		ofs << content;
++	}
++
++	~TempJsonFile()
++	{
++		std::error_code ec;
++		std::filesystem::remove(path_, ec);
++	}
++
++	std::string Path() const { return path_.string(); }
++
++private:
++	std::filesystem::path path_;
++	static inline int counter_ = 0;
++};
++
++std::array<uint8_t, 5> MakeKeyframePacket(int32_t frameNum)
++{
++	const uint32_t u = static_cast<uint32_t>(frameNum);
++	return {
++		static_cast<uint8_t>(NETMSG_KEYFRAME),
++		static_cast<uint8_t>(u & 0xFFu),
++		static_cast<uint8_t>((u >> 8) & 0xFFu),
++		static_cast<uint8_t>((u >> 16) & 0xFFu),
++		static_cast<uint8_t>((u >> 24) & 0xFFu),
++	};
++}
++
++} // namespace
++
++TEST_CASE("CResumeController LoadConfig parses valid config and rejects invalid configs")
++{
++	SECTION("parses full resume.json and populates getters and lookups")
++	{
++		const std::string json = R"({
++			"hostPort": 9001,
++			"keepDemoChat": true,
++			"handoffCountdownSec": 5,
++			"slots": [
++				{ "playerNum": 0, "role": "human", "newName": "AliceNew", "password": "pw_alice", "teamId": 0 },
++				{ "playerNum": 1, "role": "ai", "newName": "Bot1", "teamId": 1, "aiShortName": "BARb", "aiVersion": "1.0" },
++				{ "playerNum": 2, "role": "unclaimed", "teamId": 2 },
++				{ "playerNum": 3, "role": "spectator", "newName": "SpecHost", "password": "pw_spec" },
++				{ "playerNum": 4, "role": "spectator", "newName": "OldSpec" }
++			],
++			"aiWorkers": [
++				{ "workerIndex": 0, "playerNum": 12, "name": "AIWorker0", "password": "pw_ai0", "assignedTeams": [1] }
++			]
++		})";
++		TempJsonFile cfg(json);
++
++		CResumeController ctrl;
++		REQUIRE(ctrl.GetState() == ResumeState::Disabled);
++		REQUIRE(ctrl.LoadConfig("/tmp/test.sdfz", 12345u, cfg.Path()));
++
++		CHECK(ctrl.GetState() == ResumeState::WaitingForClients);
++		CHECK(ctrl.GetDemoPath() == "/tmp/test.sdfz");
++		CHECK(ctrl.GetTargetFrame() == 12345u);
++		CHECK(ctrl.GetHostPort() == 9001);
++		CHECK(ctrl.GetKeepDemoChat() == true);
++		CHECK(ctrl.GetHandoffCountdownSec() == 5);
++		REQUIRE(ctrl.GetSlots().size() == 5);
++		CHECK(ctrl.GetSlots()[1].aiShortName == "BARb");
++		CHECK(ctrl.GetSlots()[1].aiVersion == "1.0");
++		REQUIRE(ctrl.GetAIWorkers().size() == 1);
++		CHECK(ctrl.GetAIWorkers()[0].assignedTeams == std::vector<int>{1});
++		// human(pw_alice) + spectator with password(pw_spec) + 1 aiWorker = 3
++		CHECK(ctrl.GetExpectedClientCount() == 3);
++
++		const ResumeSlotConfig* alice = ctrl.FindSlotByPassword("pw_alice");
++		REQUIRE(alice != nullptr);
++		CHECK(alice->playerNum == 0);
++		CHECK(alice->newName == "AliceNew");
++
++		const ResumeSlotConfig* spec = ctrl.FindSlotByPassword("pw_spec");
++		REQUIRE(spec != nullptr);
++		CHECK(spec->playerNum == 3);
++
++		CHECK(ctrl.FindSlotByPassword("") == nullptr);
++		CHECK(ctrl.FindSlotByPassword("wrong") == nullptr);
++
++		const ResumeAIWorkerConfig* worker = ctrl.FindAIWorkerByPassword("pw_ai0");
++		REQUIRE(worker != nullptr);
++		CHECK(worker->playerNum == 12);
++		CHECK(worker->name == "AIWorker0");
++		CHECK(ctrl.FindAIWorkerByPassword("") == nullptr);
++		CHECK(ctrl.FindAIWorkerByPassword("pw_alice") == nullptr);
++	}
++
++	SECTION("uses expected defaults for optional top-level fields")
++	{
++		const std::string json = R"({
++			"slots": [
++				{ "playerNum": 0, "role": "human", "newName": "Alice", "password": "pw_a", "teamId": 0 }
++			],
++			"aiWorkers": []
++		})";
++		TempJsonFile cfg(json);
++
++		CResumeController ctrl;
++		REQUIRE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++		CHECK(ctrl.GetHostPort() == 8452);
++		CHECK(ctrl.GetKeepDemoChat() == false);
++		CHECK(ctrl.GetHandoffCountdownSec() == 3);
++		CHECK(ctrl.GetExpectedClientCount() == 1);
++	}
++
++	SECTION("rejects duplicate passwords across slots and aiWorkers")
++	{
++		const std::string json = R"({
++			"slots": [
++				{ "playerNum": 0, "role": "human", "newName": "A", "password": "shared_pw", "teamId": 0 }
++			],
++			"aiWorkers": [
++				{ "workerIndex": 0, "playerNum": 12, "name": "W0", "password": "shared_pw", "assignedTeams": [1] }
++			]
++		})";
++		TempJsonFile cfg(json);
++
++		CResumeController ctrl;
++		CHECK_FALSE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++		CHECK(ctrl.GetState() == ResumeState::Disabled);
++	}
++
++	SECTION("rejects duplicate passwords within slots")
++	{
++		const std::string json = R"({
++			"slots": [
++				{ "playerNum": 0, "role": "human", "newName": "A", "password": "dup", "teamId": 0 },
++				{ "playerNum": 1, "role": "human", "newName": "B", "password": "dup", "teamId": 1 }
++			],
++			"aiWorkers": []
++		})";
++		TempJsonFile cfg(json);
++
++		CResumeController ctrl;
++		CHECK_FALSE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++	}
++
++	SECTION("rejects colliding playerNums between slots and aiWorkers")
++	{
++		const std::string json = R"({
++			"slots": [
++				{ "playerNum": 2, "role": "human", "newName": "A", "password": "pw_a", "teamId": 0 }
++			],
++			"aiWorkers": [
++				{ "workerIndex": 0, "playerNum": 2, "name": "W0", "password": "pw_w0", "assignedTeams": [1] }
++			]
++		})";
++		TempJsonFile cfg(json);
++
++		CResumeController ctrl;
++		CHECK_FALSE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++	}
++
++	SECTION("rejects colliding playerNums within slots")
++	{
++		const std::string json = R"({
++			"slots": [
++				{ "playerNum": 0, "role": "human", "newName": "A", "password": "pw_a", "teamId": 0 },
++				{ "playerNum": 0, "role": "unclaimed", "teamId": 1 }
++			],
++			"aiWorkers": []
++		})";
++		TempJsonFile cfg(json);
++
++		CResumeController ctrl;
++		CHECK_FALSE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++	}
++
++	SECTION("rejects human slot without password")
++	{
++		const std::string json = R"({
++			"slots": [
++				{ "playerNum": 0, "role": "human", "newName": "A", "teamId": 0 }
++			],
++			"aiWorkers": []
++		})";
++		TempJsonFile cfg(json);
++
++		CResumeController ctrl;
++		CHECK_FALSE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++	}
++
++	SECTION("rejects aiWorker without password or name")
++	{
++		const std::string jsonNoPw = R"({
++			"slots": [],
++			"aiWorkers": [
++				{ "workerIndex": 0, "playerNum": 12, "name": "W0", "password": "", "assignedTeams": [0] }
++			]
++		})";
++		TempJsonFile cfg1(jsonNoPw);
++
++		const std::string jsonNoName = R"({
++			"slots": [],
++			"aiWorkers": [
++				{ "workerIndex": 0, "playerNum": 12, "name": "", "password": "pw0", "assignedTeams": [0] }
++			]
++		})";
++		TempJsonFile cfg2(jsonNoName);
++
++		CResumeController ctrl;
++		CHECK_FALSE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg1.Path()));
++		CHECK_FALSE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg2.Path()));
++	}
++
++	SECTION("rejects missing file and invalid JSON")
++	{
++		TempJsonFile badJson("{ not valid json");
++		CResumeController ctrl;
++		CHECK_FALSE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, "/nonexistent/path/resume.json"));
++		CHECK_FALSE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, badJson.Path()));
++	}
++}
++
++TEST_CASE("CResumeController ShouldReplayDemoPacket strips control and state noise packets")
++{
++	const std::string jsonDefault = R"({
++		"keepDemoChat": false,
++		"slots": [],
++		"aiWorkers": []
++	})";
++	TempJsonFile cfgDefault(jsonDefault);
++
++	CResumeController ctrl;
++	REQUIRE(ctrl.LoadConfig("/tmp/test.sdfz", 500u, cfgDefault.Path()));
++
++	const std::vector<uint8_t> strippedOpcodes = {
++		NETMSG_QUIT,
++		NETMSG_STARTPLAYING,
++		NETMSG_SETPLAYERNUM,
++		NETMSG_CHAT,
++		NETMSG_RANDSEED,
++		NETMSG_GAMEID,
++		NETMSG_PATH_CHECKSUM,
++		NETMSG_PAUSE,
++		NETMSG_USER_SPEED,
++		NETMSG_INTERNAL_SPEED,
++		NETMSG_CPU_USAGE,
++		NETMSG_PLAYERSTAT,
++		NETMSG_GAMEOVER,
++		NETMSG_SYNCRESPONSE,
++		NETMSG_SYSTEMMSG,
++		NETMSG_PLAYERINFO,
++		NETMSG_PLAYERLEFT,
++		NETMSG_LOGMSG,
++		NETMSG_GAMEDATA,
++		NETMSG_CCOMMAND,
++		NETMSG_TEAMSTAT,
++		NETMSG_CLIENTDATA,
++		NETMSG_REQUEST_TEAMSTAT,
++		NETMSG_GAME_FRAME_PROGRESS,
++		NETMSG_PING,
++	};
++
++	uint32_t frameNum = 42;
++	for (uint8_t opcode : strippedOpcodes) {
++		const std::array<uint8_t, 8> pkt = { opcode, 1, 2, 3, 4, 5, 6, 7 };
++		CHECK_FALSE(ctrl.ShouldReplayDemoPacket(pkt.data(), pkt.size(), frameNum));
++		CHECK(frameNum == 42);
++	}
++
++	CHECK_FALSE(ctrl.ShouldReplayDemoPacket(nullptr, 0, frameNum));
++	CHECK_FALSE(ctrl.ShouldReplayDemoPacket(strippedOpcodes.data(), 0, frameNum));
++
++	SECTION("keeps NETMSG_CHAT when keepDemoChat is true")
++	{
++		const std::string jsonChat = R"({
++			"keepDemoChat": true,
++			"slots": [],
++			"aiWorkers": []
++		})";
++		TempJsonFile cfgChat(jsonChat);
++		CResumeController chatCtrl;
++		REQUIRE(chatCtrl.LoadConfig("/tmp/test.sdfz", 500u, cfgChat.Path()));
++
++		const std::array<uint8_t, 4> chatPkt = { NETMSG_CHAT, 0, 255, 'h' };
++		uint32_t f = 10;
++		CHECK(chatCtrl.ShouldReplayDemoPacket(chatPkt.data(), chatPkt.size(), f));
++		CHECK(f == 10);
++	}
++}
++
++TEST_CASE("CResumeController ShouldReplayDemoPacket keeps sim packets and tracks frames")
++{
++	CResumeController ctrl;
++
++	const std::vector<uint8_t> keptNonFrameOpcodes = {
++		NETMSG_PLAYERNAME,
++		NETMSG_COMMAND,
++		NETMSG_SELECT,
++		NETMSG_AICOMMAND,
++		NETMSG_AICOMMANDS,
++		NETMSG_AISHARE,
++		NETMSG_DIRECT_CONTROL,
++		NETMSG_DC_UPDATE,
++		NETMSG_SHARE,
++		NETMSG_SETSHARE,
++		NETMSG_MAPDRAW_OLD,
++		NETMSG_MAPDRAW,
++		NETMSG_STARTPOS,
++		NETMSG_LUAMSG,
++		NETMSG_TEAM,
++		NETMSG_ALLIANCE,
++		NETMSG_AI_CREATED,
++		NETMSG_AI_STATE_CHANGED,
++		NETMSG_CREATE_NEWPLAYER,
++		NETMSG_AICOMMAND_TRACKED,
++	};
++
++	uint32_t frameNum = 7;
++	for (uint8_t opcode : keptNonFrameOpcodes) {
++		const std::array<uint8_t, 6> pkt = { opcode, 0, 1, 2, 3, 4 };
++		CHECK(ctrl.ShouldReplayDemoPacket(pkt.data(), pkt.size(), frameNum));
++		CHECK(frameNum == 7);
++	}
++
++	SECTION("advances inOutFrameNum on KEYFRAME and NEWFRAME")
++	{
++		uint32_t simFrame = 0;
++
++		const auto kf0 = MakeKeyframePacket(0);
++		CHECK(ctrl.ShouldReplayDemoPacket(kf0.data(), kf0.size(), simFrame));
++		CHECK(simFrame == 0);
++
++		const std::array<uint8_t, 1> newframe = { NETMSG_NEWFRAME };
++		CHECK(ctrl.ShouldReplayDemoPacket(newframe.data(), newframe.size(), simFrame));
++		CHECK(simFrame == 1);
++		CHECK(ctrl.ShouldReplayDemoPacket(newframe.data(), newframe.size(), simFrame));
++		CHECK(simFrame == 2);
++		CHECK(ctrl.ShouldReplayDemoPacket(newframe.data(), newframe.size(), simFrame));
++		CHECK(simFrame == 3);
++
++		const auto kf16 = MakeKeyframePacket(16);
++		CHECK(ctrl.ShouldReplayDemoPacket(kf16.data(), kf16.size(), simFrame));
++		CHECK(simFrame == 16);
++
++		CHECK(ctrl.ShouldReplayDemoPacket(newframe.data(), newframe.size(), simFrame));
++		CHECK(simFrame == 17);
++
++		const auto kf1024 = MakeKeyframePacket(1024);
++		CHECK(ctrl.ShouldReplayDemoPacket(kf1024.data(), kf1024.size(), simFrame));
++		CHECK(simFrame == 1024);
++
++		// Short KEYFRAME (< 5 bytes) should still be kept without corrupting frameNum
++		const std::array<uint8_t, 2> shortKf = { NETMSG_KEYFRAME, 99 };
++		CHECK(ctrl.ShouldReplayDemoPacket(shortKf.data(), shortKf.size(), simFrame));
++		CHECK(simFrame == 1024);
++	}
++}
++
++TEST_CASE("CResumeController ShouldAcceptClientPacket enforces state-based packet gating")
++{
++	CResumeController ctrl;
++
++	SECTION("drops gameplay packets and allows sync/ping/cpu during ReplayingDemo")
++	{
++		ctrl.TransitionTo(ResumeState::ReplayingDemo);
++		REQUIRE(ctrl.GetState() == ResumeState::ReplayingDemo);
++
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_COMMAND));
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_LUAMSG));
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_PAUSE));
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_SELECT));
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_USER_SPEED));
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_STARTPOS));
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_TEAM));
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_SHARE));
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_AICOMMAND));
++		CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_AI_CREATED));
++
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_SYNCRESPONSE));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_PING));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_CPU_USAGE));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_PLAYERNAME));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_CLIENTDATA));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_PATH_CHECKSUM));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_QUIT));
++	}
++
++	SECTION("gates gameplay packets in WaitingForClients and SyncBarrier")
++	{
++		for (ResumeState s : { ResumeState::WaitingForClients, ResumeState::SyncBarrier }) {
++			ctrl.TransitionTo(s);
++			CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_COMMAND));
++			CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_LUAMSG));
++			CHECK_FALSE(ctrl.ShouldAcceptClientPacket(0, NETMSG_PAUSE));
++			CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_SYNCRESPONSE));
++			CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_PING));
++			CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_CPU_USAGE));
++		}
++	}
++
++	SECTION("allows all gameplay packets in Live")
++	{
++		ctrl.TransitionTo(ResumeState::Live);
++		REQUIRE(ctrl.GetState() == ResumeState::Live);
++
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_COMMAND));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_LUAMSG));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_PAUSE));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_SELECT));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_STARTPOS));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_TEAM));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_AICOMMAND));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_AI_CREATED));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_CHAT));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_SYNCRESPONSE));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_PING));
++		CHECK(ctrl.ShouldAcceptClientPacket(0, NETMSG_CPU_USAGE));
++	}
++}
++
++TEST_CASE("CResumeController IsAuthorizedAIWorker checks worker playerNum and assignedTeams")
++{
++	const std::string json = R"({
++		"slots": [
++			{ "playerNum": 0, "role": "human", "newName": "Alice", "password": "pw_a", "teamId": 0 },
++			{ "playerNum": 1, "role": "ai", "newName": "Bot1", "teamId": 1, "aiShortName": "BARb" },
++			{ "playerNum": 2, "role": "ai", "newName": "Bot2", "teamId": 2, "aiShortName": "BARb" },
++			{ "playerNum": 3, "role": "spectator", "newName": "Spec", "password": "pw_spec" }
++		],
++		"aiWorkers": [
++			{ "workerIndex": 0, "playerNum": 12, "name": "AIWorker0", "password": "pw_w0", "assignedTeams": [1, 3] },
++			{ "workerIndex": 1, "playerNum": 13, "name": "AIWorker1", "password": "pw_w1", "assignedTeams": [2] }
++		]
++	})";
++	TempJsonFile cfg(json);
++
++	CResumeController ctrl;
++	REQUIRE(ctrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++
++	CHECK(ctrl.IsAuthorizedAIWorker(12, 1));
++	CHECK(ctrl.IsAuthorizedAIWorker(12, 3));
++	CHECK_FALSE(ctrl.IsAuthorizedAIWorker(12, 0));
++	CHECK_FALSE(ctrl.IsAuthorizedAIWorker(12, 2));
++
++	CHECK(ctrl.IsAuthorizedAIWorker(13, 2));
++	CHECK_FALSE(ctrl.IsAuthorizedAIWorker(13, 1));
++
++	// Human and spectator slots are not AI workers
++	CHECK_FALSE(ctrl.IsAuthorizedAIWorker(0, 0));
++	CHECK_FALSE(ctrl.IsAuthorizedAIWorker(1, 1));
++	CHECK_FALSE(ctrl.IsAuthorizedAIWorker(3, 1));
++	CHECK_FALSE(ctrl.IsAuthorizedAIWorker(99, 1));
++}
+-- 
+2.53.0
+

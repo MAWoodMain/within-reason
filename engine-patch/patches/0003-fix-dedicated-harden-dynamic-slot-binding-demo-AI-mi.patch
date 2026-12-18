@@ -1,0 +1,268 @@
+From ea80888a9c9d7efa58cd2ca9ececbcc3b2a7de6b Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Thu, 17 Dec 2026 23:57:19 +0000
+Subject: [PATCH 3/4] fix(dedicated): harden dynamic slot binding, demo AI
+ mirroring, canReconnect ordering, and sync-barrier desync logging
+
+---
+ rts/Net/GameServer.cpp | 190 +++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 175 insertions(+), 15 deletions(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index f7f0d26..c274e80 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -272,6 +272,10 @@ void CGameServer::Initialize()
+ 	lastNewFrameTick = spring_gettime();
+ 	lastBandwidthUpdate = spring_gettime();
+ 
++	if (IsResumeMode()) {
++		canReconnect = true;
++	}
++
+ 	thread = spring::thread(std::bind(&CGameServer::UpdateLoop, this));
+ 
+ 	LOG("%s: thread affinity %x", __func__, Threading::GetAffinity());
+@@ -282,7 +286,6 @@ void CGameServer::Initialize()
+ 	streflop::streflop_init<streflop::Simple>();
+ 
+ 	if (IsResumeMode()) {
+-		canReconnect = true;
+ 		EmitResumeStatus(spring::format("[BarResume] STATE=WAITING_FOR_CLIENTS expected=%zu", resumeController->GetExpectedClientCount()));
+ 	} else if (!demoReader) {
+ 		GenerateAndSendGameID();
+@@ -765,7 +768,14 @@ void CGameServer::CheckSync()
+ 				// TODO this should be linked to the resync system so it can roundrobin
+ 				// the resync checksum request packets to multiple clients in the same group.
+ 				if (IsResumeMode()) {
+-					EmitResumeStatus(spring::format("[BarResume] DESYNC frame=%d", outstandingSyncFrame));
++					if (resumeController->GetState() == ResumeState::SyncBarrier && outstandingSyncFrame == resumeSyncTargetFrame) {
++						if (!resumeDesyncDetected) {
++							resumeDesyncDetected = true;
++							EmitResumeStatus(spring::format("[BarResume] DESYNC frame=%d", outstandingSyncFrame));
++						}
++					} else {
++						EmitResumeStatus(spring::format("[BarResume] DESYNC frame=%d", outstandingSyncFrame));
++					}
+ 				}
+ 
+ 				for (const auto& desyncGroup: desyncGroups) {
+@@ -3039,17 +3049,28 @@ unsigned CGameServer::BindConnection(
+ 			return {"User is already ingame", false, false};
+ 		};
+ 
++		const size_t scriptPlayerCount = myGameSetup->GetPlayerStartingDataCont().size();
++		const auto ensureDynamicSpectatorSlot = [&](int targetPlayerNum, const std::string& slotName, const std::string& slotPassword) {
++			const bool needsCreate =
++				(targetPlayerNum >= static_cast<int>(players.size()))
++				|| (players[targetPlayerNum].id != targetPlayerNum)
++				|| (static_cast<size_t>(targetPlayerNum) >= scriptPlayerCount && !players[targetPlayerNum].isMidgameJoin);
++			if (needsCreate) {
++				AddAdditionalUser(slotName, slotPassword, false, true, 0, targetPlayerNum);
++			}
++		};
++
+ 		const ResumeSlotConfig* slot = resumeController->FindSlotByPassword(clientPassword);
+ 		const ResumeAIWorkerConfig* worker = (slot == nullptr) ? resumeController->FindAIWorkerByPassword(clientPassword) : nullptr;
+ 
+ 		if (slot != nullptr) {
+-			if (slot->playerNum >= static_cast<int>(players.size())) {
+-				if (slot->role == "spectator") {
++			if (slot->role == "spectator") {
++				if (static_cast<size_t>(slot->playerNum) >= scriptPlayerCount) {
+ 					const std::string specName = slot->newName.empty() ? clientName : slot->newName;
+-					AddAdditionalUser(specName, slot->password, false, true, 0, slot->playerNum);
+-				} else {
+-					errMsg = "Resume slot playerNum out of range";
++					ensureDynamicSpectatorSlot(slot->playerNum, specName, slot->password);
+ 				}
++			} else if (slot->playerNum < 0 || static_cast<size_t>(slot->playerNum) >= scriptPlayerCount) {
++				errMsg = "Resume slot playerNum out of range";
+ 			}
+ 			if (errMsg.empty()) {
+ 				GameParticipant& gp = players[slot->playerNum];
+@@ -3063,9 +3084,7 @@ unsigned CGameServer::BindConnection(
+ 				}
+ 			}
+ 		} else if (worker != nullptr) {
+-			if (worker->playerNum >= static_cast<int>(players.size()) || players[worker->playerNum].id != worker->playerNum) {
+-				AddAdditionalUser(worker->name, worker->password, false, true, 0, worker->playerNum);
+-			}
++			ensureDynamicSpectatorSlot(worker->playerNum, worker->name, worker->password);
+ 			GameParticipant& gp = players[worker->playerNum];
+ 			const ConnectionFlags flags = GetResumeConnectionFlags(gp);
+ 			if (flags.allowConnect) {
+@@ -3476,17 +3495,154 @@ void CGameServer::StepResumeDemoReplay()
+ 				pckt >> team;
+ 				pckt >> name;
+ 
+-				const bool slotOccupiedByLiveClient = (playerNum < players.size() && players[playerNum].clientLink != nullptr);
+-				if (!slotOccupiedByLiveClient) {
+-					if (playerNum >= players.size() || players[playerNum].myState == GameParticipant::UNCONNECTED) {
+-						AddAdditionalUser(name, "", true, static_cast<bool>(spectator), static_cast<int>(team), playerNum);
+-					}
++				const bool slotOccupiedByLiveClient =
++					(playerNum < players.size() && (players[playerNum].clientLink != nullptr || players[playerNum].isMidgameJoin));
++				if (slotOccupiedByLiveClient) {
++					LOG_L(L_WARNING, "[BarResume] skipping demo NETMSG_CREATE_NEWPLAYER for playerNum=%u (%s): slot occupied by live client",
++						static_cast<unsigned>(playerNum), name.c_str());
++					continue;
++				}
++				if (playerNum >= players.size() || players[playerNum].myState == GameParticipant::UNCONNECTED) {
++					AddAdditionalUser(name, "", true, static_cast<bool>(spectator), static_cast<int>(team), playerNum);
+ 				}
+ 			} catch (const netcode::UnpackPacketException& ex) {
+ 				Message(spring::format("Warning: Discarding invalid new player packet in demo: %s", ex.what()));
+ 				continue;
+ 			}
+ 			Broadcast(rpkt);
++		} else if (msgCode == NETMSG_AI_CREATED) {
++			try {
++				netcode::UnpackPacket pckt(rpkt, 2);
++				uint8_t playerId = 0;
++				uint8_t skirmishAIId = 0;
++				uint8_t aiTeamId = 0;
++				std::string aiName;
++				pckt >> playerId;
++				pckt >> skirmishAIId;
++				pckt >> aiTeamId;
++				pckt >> aiName;
++
++				if (skirmishAIId >= MAX_AIS || aiTeamId >= teams.size()) {
++					LOG_L(L_WARNING, "[BarResume] discarding out-of-range demo NETMSG_AI_CREATED (ai=%u team=%u)",
++						static_cast<unsigned>(skirmishAIId), static_cast<unsigned>(aiTeamId));
++					continue;
++				}
++
++				// Never let a demo NETMSG_AI_CREATED carry a live client's playerNum:
++				// stock NetCommands.cpp:1286 dereferences GetLocalSkirmishAIInCreation()
++				// (nullptr -> segfault) when playerNum == gu->myPlayerNum.
++				auto isReservedLivePlayerNum = [&](int candidate) -> bool {
++					if (candidate < 0)
++						return true;
++					if (static_cast<size_t>(candidate) < players.size() && players[candidate].clientLink != nullptr)
++						return true;
++					for (const ResumeSlotConfig& s : resumeController->GetSlots()) {
++						if (s.playerNum == candidate && !s.password.empty())
++							return true;
++					}
++					for (const ResumeAIWorkerConfig& w : resumeController->GetAIWorkers()) {
++						if (w.playerNum == candidate)
++							return true;
++					}
++					return false;
++				};
++
++				uint8_t effectiveHostPlayer = playerId;
++				if (effectiveHostPlayer >= players.size() || isReservedLivePlayerNum(effectiveHostPlayer)) {
++					bool foundNonLive = false;
++					for (size_t i = 0; i < players.size() && i < 255; ++i) {
++						if (players[i].id == static_cast<int>(i) && !isReservedLivePlayerNum(static_cast<int>(i))) {
++							effectiveHostPlayer = static_cast<uint8_t>(i);
++							foundNonLive = true;
++							break;
++						}
++					}
++					if (!foundNonLive) {
++						int newId = static_cast<int>(players.size());
++						while (newId < 255 && isReservedLivePlayerNum(newId))
++							++newId;
++						if (newId < 255) {
++							AddAdditionalUser("__demo_ai_host", "", false, true, 0, newId);
++							effectiveHostPlayer = static_cast<uint8_t>(newId);
++						}
++					}
++				}
++
++				// Mirror demo SkirmishAI allocation into server state so future live
++				// ReserveSkirmishAIId() calls cannot collide with active demo AI IDs.
++				freeSkirmishAIs.erase(
++					std::remove(freeSkirmishAIs.begin(), freeSkirmishAIs.end(), skirmishAIId),
++					freeSkirmishAIs.end()
++				);
++				if (effectiveHostPlayer < players.size()) {
++					players[effectiveHostPlayer].aiClientLinks[skirmishAIId] = {};
++				}
++				skirmishAIs[skirmishAIId].first = true;
++				skirmishAIs[skirmishAIId].second = GameSkirmishAI{};
++				skirmishAIs[skirmishAIId].second.team = aiTeamId;
++				skirmishAIs[skirmishAIId].second.name = aiName;
++				skirmishAIs[skirmishAIId].second.hostPlayer = effectiveHostPlayer;
++
++				if (!teams[aiTeamId].HasLeader()) {
++					teams[aiTeamId].SetLeader(effectiveHostPlayer);
++					teams[aiTeamId].SetActive(true);
++				}
++
++				if (effectiveHostPlayer != playerId) {
++					Broadcast(CBaseNetProtocol::Get().SendAICreated(effectiveHostPlayer, skirmishAIId, aiTeamId, aiName));
++				} else {
++					Broadcast(rpkt);
++				}
++			} catch (const netcode::UnpackPacketException& ex) {
++				Message(spring::format("Warning: Discarding invalid AI created packet in demo: %s", ex.what()));
++				continue;
++			}
++		} else if (msgCode == NETMSG_AI_STATE_CHANGED) {
++			if (rpkt->length < 4)
++				continue;
++
++			const uint8_t origPlayerId = rpkt->data[1];
++			const uint8_t skirmishAIId = rpkt->data[2];
++			const ESkirmishAIStatus newState = static_cast<ESkirmishAIStatus>(rpkt->data[3]);
++
++			if (skirmishAIId >= MAX_AIS)
++				continue;
++
++			uint8_t effectivePlayerId = origPlayerId;
++			if (skirmishAIs[skirmishAIId].first) {
++				const uint8_t hostPlayer = static_cast<uint8_t>(skirmishAIs[skirmishAIId].second.hostPlayer);
++				const uint8_t aiTeamId = skirmishAIs[skirmishAIId].second.team;
++				const ESkirmishAIStatus oldState = skirmishAIs[skirmishAIId].second.status;
++
++				if (hostPlayer < players.size()) {
++					effectivePlayerId = hostPlayer;
++				}
++
++				if (effectivePlayerId != origPlayerId) {
++					Broadcast(CBaseNetProtocol::Get().SendAIStateChanged(effectivePlayerId, skirmishAIId, static_cast<uint8_t>(newState)));
++				} else {
++					Broadcast(rpkt);
++				}
++
++				const size_t numPlayersInAITeam = countNumPlayersInTeam(players, aiTeamId);
++				const size_t numAIsInAITeam = countNumSkirmishAIsInTeam(skirmishAIs, freeSkirmishAIs, aiTeamId);
++
++				if ((skirmishAIs[skirmishAIId].second.status = newState) == SKIRMAISTATE_DEAD && oldState != SKIRMAISTATE_RELOADING) {
++					skirmishAIs[skirmishAIId] = std::make_pair(false, GameSkirmishAI{});
++					if (std::find(freeSkirmishAIs.begin(), freeSkirmishAIs.end(), skirmishAIId) == freeSkirmishAIs.end()) {
++						freeSkirmishAIs.push_back(skirmishAIId);
++					}
++					if (hostPlayer < players.size()) {
++						players[hostPlayer].aiClientLinks.erase(skirmishAIId);
++					}
++					if (aiTeamId < teams.size() && (numPlayersInAITeam + numAIsInAITeam) == 1) {
++						teams[aiTeamId].SetActive(false);
++						teams[aiTeamId].SetLeader(-1);
++					}
++				}
++			} else {
++				Broadcast(rpkt);
++			}
+ 		} else {
+ 			if (msgCode == NETMSG_TEAM && rpkt->length >= 4) {
+ 				const uint8_t teamPlayer = rpkt->data[1];
+@@ -3565,6 +3721,10 @@ void CGameServer::EnterResumeSyncBarrier()
+ 
+ void CGameServer::StepResumeSyncBarrier()
+ {
++	if (resumeDesyncDetected) {
++		return;
++	}
++
+ 	if (spring_gettime() - resumeLastProgressSent >= spring_msecs(500)) {
+ 		SendResumeFrameProgress(resumeSyncTargetFrame);
+ 	}
+-- 
+2.53.0
+

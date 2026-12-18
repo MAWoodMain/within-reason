@@ -6,9 +6,10 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 
 ## Current State
 
-- **Active Phase:** Planning complete — awaiting user approval of implementation plans before writing code.
-- **Last Completed Milestone:** Design spec approved (`docs/superpowers/specs/2026-12-17-bar-resume-design.md`) and 3-phase plans authored.
+- **Active Phase:** Phase 1 complete on branch `feat/phase1-engine-resume` — ready to merge/tag and begin Phase 2 (Replay Analyzer, Lobby Server & Web UI).
+- **Last Completed Milestone:** Phase 1 — Patched `spring-dedicated` (`recoil_2026.09.03`, 4 exported patches in `engine-patch/patches/`), `ai-worker/LuaUI/Widgets/bar_resume_ai_worker.lua`, and full automated headless multi-client + sharded `BARb` AI takeover E2E verification (`5:00` & `15:00`, zero desyncs).
 - **Git Repo:** Local-only git repo at `~/code/bar-resume` (**no remote configured** — do not add one unless asked).
+- **Important Phase 2 Contract Note:** BAR's `LuaUI/barwidgets.lua` strips `VFS.RAW` outside `LuaUI/`, so Phase 2's AI worker pool MUST write each worker's JSON config to `<write_dir>/LuaUI/Config/bar_resume_worker.json`.
 
 ---
 
@@ -41,6 +42,6 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 ## Milestone Checklist
 
 - [x] Phase 0: Feasibility, local recon, design spec approved, plans & sources prepared
-- [ ] Phase 1: Patched `spring-dedicated` (`recoil_2026.09.03`) + automated headless multi-client & `BARb` AI takeover PoC
+- [x] Phase 1: Patched `spring-dedicated` (`recoil_2026.09.03`) + automated headless multi-client & `BARb` AI takeover PoC
 - [ ] Phase 2: Pure-TS `.sdfz` Replay Analyzer + Lobby Server + Sharded `spring-headless` AI Pool + Web UI
 - [ ] Phase 3: Cross-platform Windows + Linux local launcher (`bar-resume://` + CLI fallback + isolated `pr-downloader`)

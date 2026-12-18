@@ -1,0 +1,17 @@
+# Sandboxes & local test artifacts
+.test-sandbox/
+tests/phase1/fixture_meta.json
+
+# Engine clone, build outputs, and dependencies
+engine-patch/RecoilEngine/
+engine-patch/build/
+node_modules/
+
+# Python & tooling caches
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Superpowers & local state
+.superpowers/

@@ -1,0 +1,1136 @@
+From 4f008d36570620bd10c72de7938fc787c8448ee5 Mon Sep 17 00:00:00 2001
+From: Matt Wood <mawoodmain@googlemail.com>
+Date: Thu, 17 Dec 2026 23:43:27 +0000
+Subject: [PATCH 2/4] feat(dedicated): wire CResumeController replay-to-live
+ handoff into CGameServer
+
+---
+ rts/Net/GameServer.cpp                   | 533 ++++++++++++++++++++++-
+ rts/Net/GameServer.h                     |  24 +-
+ rts/Net/ResumeController.cpp             |  20 +-
+ rts/Net/ResumeController.h               |   7 +
+ rts/builds/dedicated/main.cpp            | 186 +++++---
+ test/engine/Net/testResumeController.cpp |  26 ++
+ 6 files changed, 724 insertions(+), 72 deletions(-)
+
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index 56ebe8b..f7f0d26 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -3,6 +3,7 @@
+ #include "System/Net/UDPListener.h"
+ #include "System/Net/UDPConnection.h"
+ 
++#include <cstdio>
+ #include <functional>
+ 
+ #if defined DEDICATED || defined DEBUG
+@@ -14,6 +15,7 @@
+ #include "GameParticipant.h"
+ #include "GameSkirmishAI.h"
+ #include "AutohostInterface.h"
++#include "ResumeController.h"
+ 
+ #include "Game/ClientSetup.h"
+ #include "Game/GameSetup.h"
+@@ -130,7 +132,8 @@ CGameServer* gameServer = nullptr;
+ CGameServer::CGameServer(
+ 	const std::shared_ptr<const ClientSetup> newClientSetup,
+ 	const std::shared_ptr<const    GameData> newGameData,
+-	const std::shared_ptr<const  CGameSetup> newGameSetup
++	const std::shared_ptr<const  CGameSetup> newGameSetup,
++	const std::shared_ptr<CResumeController> newResumeController
+ ) {
+ 	lastPlayerInfo = serverStartTime;
+ 	lastUpdate = serverStartTime;
+@@ -138,6 +141,7 @@ CGameServer::CGameServer(
+ 	myClientSetup = newClientSetup;
+ 	myGameData = newGameData;
+ 	myGameSetup = newGameSetup;
++	resumeController = newResumeController;
+ 
+ 	Initialize();
+ }
+@@ -170,7 +174,8 @@ void CGameServer::Initialize()
+ 	if (!myGameSetup->onlyLocal)
+ 		udpListener.reset(new netcode::UDPListener(myClientSetup->hostPort, myClientSetup->hostIP));
+ 
+-	AddAutohostInterface(StringToLower(configHandler->GetString("AutohostIP")), configHandler->GetInt("AutohostPort"));
++	if (!IsResumeMode())
++		AddAutohostInterface(StringToLower(configHandler->GetString("AutohostIP")), configHandler->GetInt("AutohostPort"));
+ 	Message(spring::format(ServerStart, myClientSetup->hostPort), false);
+ 
+ 	// start script
+@@ -179,10 +184,15 @@ void CGameServer::Initialize()
+ 	noHelperAIs  = myGameSetup->noHelperAIs;
+ 
+ 	// modify and save GameSetup text (remove passwords)
+-	StripGameSetupText(const_cast<GameData*>(myGameData.get()));
++	// in resume mode, keep GameData verbatim from demo packet #0
++	if (!IsResumeMode())
++		StripGameSetupText(const_cast<GameData*>(myGameData.get()));
+ 
+ 	// load demo (if there is one)
+-	if (myGameSetup->hostDemo) {
++	if (IsResumeMode()) {
++		Message(spring::format(PlayingDemo, resumeController->GetDemoPath().c_str()));
++		demoReader.reset(new CDemoReader(resumeController->GetDemoPath(), modGameTime + 0.1f));
++	} else if (myGameSetup->hostDemo) {
+ 		Message(spring::format(PlayingDemo, myGameSetup->demoName.c_str()));
+ 		demoReader.reset(new CDemoReader(myGameSetup->demoName, modGameTime + 0.1f));
+ 	}
+@@ -271,7 +281,10 @@ void CGameServer::Initialize()
+ 	// Set single precision floating point math.
+ 	streflop::streflop_init<streflop::Simple>();
+ 
+-	if (!demoReader) {
++	if (IsResumeMode()) {
++		canReconnect = true;
++		EmitResumeStatus(spring::format("[BarResume] STATE=WAITING_FOR_CLIENTS expected=%zu", resumeController->GetExpectedClientCount()));
++	} else if (!demoReader) {
+ 		GenerateAndSendGameID();
+ 		if (myGameSetup->fixedRNGSeed == 0) {
+ 			rng.Seed(gameID.intArray[0] ^ gameID.intArray[1] ^ gameID.intArray[2] ^ gameID.intArray[3]);
+@@ -751,6 +764,10 @@ void CGameServer::CheckSync()
+ 				// For each group, output a message with list of player names in it.
+ 				// TODO this should be linked to the resync system so it can roundrobin
+ 				// the resync checksum request packets to multiple clients in the same group.
++				if (IsResumeMode()) {
++					EmitResumeStatus(spring::format("[BarResume] DESYNC frame=%d", outstandingSyncFrame));
++				}
++
+ 				for (const auto& desyncGroup: desyncGroups) {
+ 					const std::string& playerNames = GetPlayerNames(desyncGroup.second);
+ 					Message(spring::format(SyncError, playerNames.c_str(), outstandingSyncFrame, desyncGroup.first, correctChecksum));
+@@ -768,6 +785,15 @@ void CGameServer::CheckSync()
+ 
+ 		// Remove complete sets (for which all player's checksums have been received).
+ 		if (completeResponseSet) {
++			if (IsResumeMode()
++				&& resumeController->GetState() == ResumeState::Live
++				&& haveCorrectChecksum
++				&& desyncGroups.empty()
++				&& desyncSpecs.empty()
++				&& ((outstandingSyncFrame % 60) == 0 || (resumeSyncTargetFrame >= 0 && outstandingSyncFrame == (resumeSyncTargetFrame + 300)))) {
++				EmitResumeStatus(spring::format("[BarResume] LIVE_SYNC frame=%d checksum=0x%08x", outstandingSyncFrame, correctChecksum));
++			}
++
+ 			for (GameParticipant& p: players) {
+ 				if (p.myState < GameParticipant::DISCONNECTING)
+ 					p.syncResponse.erase(outstandingSyncFrame);
+@@ -819,7 +845,8 @@ void CGameServer::Update()
+ 			if (!p.isFromDemo) p.CheckForExpiredConnection();
+ 
+ 		if (!PreSimFrame()) {
+-			LagProtection();
++			if (!IsResumeMode() || resumeController->GetState() == ResumeState::Live)
++				LagProtection();
+ 		} else {
+ 			for (GameParticipant& p: players) {
+ 				if (p.isFromDemo)
+@@ -843,7 +870,9 @@ void CGameServer::Update()
+ 		}
+ 	}
+ 
+-	if (!gameHasStarted)
++	if (IsResumeMode() && resumeController->GetState() != ResumeState::Live)
++		UpdateResumeState();
++	else if (!gameHasStarted)
+ 		CheckForGameStart();
+ 	else if (!PreSimFrame() || demoReader != nullptr)
+ 		CreateNewFrame(true, false);
+@@ -1050,6 +1079,9 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 	if (players[a].myState == GameParticipant::DISCONNECTING)
+ 		return;
+ 
++	if (IsResumeMode() && !resumeController->ShouldAcceptClientPacket(static_cast<int>(a), static_cast<uint8_t>(msgCode)))
++		return;
++
+ 	switch (msgCode) {
+ 		case NETMSG_KEYFRAME: {
+ 			const int frameNum = *(int*) &inbuf[1];
+@@ -1125,7 +1157,17 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 					Message(spring::format(WrongPlayer, msgCode, a, playerNum));
+ 					break;
+ 				}
+-				pckt >> players[playerNum].name;
++				std::string reportedName;
++				pckt >> reportedName;
++				if (IsResumeMode() && resumeController->GetState() != ResumeState::Live) {
++					players[playerNum].myState = GameParticipant::INGAME;
++					Broadcast(CBaseNetProtocol::Get().SendPlayerInfo(a, 0, 0)); // reset pathing display
++					Message(spring::format(PlayerJoined, players[playerNum].GetType(), players[playerNum].name.c_str()), false);
++					if (hostif != nullptr)
++						hostif->SendPlayerJoined(playerNum, players[playerNum].name);
++					break;
++				}
++				players[playerNum].name = reportedName;
+ 				players[playerNum].myState = GameParticipant::INGAME;
+ 				Broadcast(CBaseNetProtocol::Get().SendPlayerInfo(a, 0, 0)); // reset pathing display
+ 				Message(spring::format(PlayerJoined, players[playerNum].GetType(), players[playerNum].name.c_str()), false);
+@@ -1376,7 +1418,8 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 			// send player <a>'s sync-response back to everybody
+ 			// (the only purpose of this is to allow a client to
+ 			// detect if it is desynced wrt. a demo-stream)
+-			if ((frameNum % syncResponseEchoInterval) == 0) {
++			if ((frameNum % syncResponseEchoInterval) == 0
++				&& (!IsResumeMode() || resumeController->GetState() == ResumeState::Live)) {
+ 				Broadcast((CBaseNetProtocol::Get()).SendSyncResponse(playerNum, frameNum, checkSum));
+ 			}
+ #endif
+@@ -1645,15 +1688,19 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 					Message(spring::format(WrongPlayer, msgCode, a, (unsigned)playerId));
+ 					break;
+ 				}
+-				if (aiControlFlags[playerId]) {
+-					Message(spring::format("[GameServer::%s][NETMSG_AI_CREATED] player %d not allowed to use /aicontrol", __func__, int(playerId)));
+-					break;
+-				}
+ 
+ 				pckt >> skirmishAIId;
+ 				pckt >> aiTeamId;
+ 				pckt >> aiName;
+ 
++				const bool authorizedResumeAIWorker = IsResumeMode()
++					&& resumeController->IsAuthorizedAIWorker(static_cast<int>(playerId), static_cast<int>(aiTeamId));
++
++				if (aiControlFlags[playerId] && !authorizedResumeAIWorker) {
++					Message(spring::format("[GameServer::%s][NETMSG_AI_CREATED] player %d not allowed to use /aicontrol", __func__, int(playerId)));
++					break;
++				}
++
+ 				if (aiTeamId >= teams.size()) {
+ 					Message(spring::format("[GameServer::%s][NETMSG_AI_CREATED] invalid teamID %d from player %d", __func__, int(aiTeamId), int(playerId)));
+ 					break;
+@@ -1668,7 +1715,7 @@ void CGameServer::ProcessPacket(const unsigned playerNum, std::shared_ptr<const
+ 				const bool weAreAllied  = (tpl->teamAllyteam == tai->teamAllyteam);
+ 				const bool singlePlayer = (players.size() <= 1);
+ 
+-				if (!(weAreLeader || singlePlayer || (weAreAllied && (cheating || !tai->HasLeader())))) {
++				if (!(authorizedResumeAIWorker || weAreLeader || singlePlayer || (weAreAllied && (cheating || !tai->HasLeader())))) {
+ 					Message(spring::format(NoAICreated, players[playerId].name.c_str(), (int)playerId, (int)aiTeamId));
+ 					break;
+ 				}
+@@ -2012,7 +2059,8 @@ void CGameServer::ServerReadNet()
+ 		if (playerLink == nullptr)
+ 			continue;
+ 
+-		if (playerLink->CheckTimeout(0, !gameHasStarted)) {
++		const bool useInitialTimeout = !gameHasStarted || (IsResumeMode() && resumeController->GetState() != ResumeState::Live);
++		if (playerLink->CheckTimeout(0, useInitialTimeout)) {
+ 			// this must happen BEFORE the reset!
+ 			Message(spring::format(PlayerLeft, player.GetType(), player.name.c_str(), " timeout"));
+ 			Broadcast(CBaseNetProtocol::Get().SendPlayerLeft(player.id, 0));
+@@ -2962,6 +3010,77 @@ unsigned CGameServer::BindConnection(
+ 
+ 	if (clientVersion != refClientVersion.second) {
+ 		errMsg = "client version '" + clientVersion + "' mismatch, reference is '" + refClientVersion.second + "' set by '" + refClientVersion.first + "'";
++	} else if (IsResumeMode()) {
++		struct ConnectionFlags {
++			const char* error;
++			bool allowConnect;
++			bool forceNewLink;
++		};
++
++		const auto GetResumeConnectionFlags = [&](const GameParticipant& gp) -> ConnectionFlags {
++			if (gp.clientLink == nullptr || gp.myState == GameParticipant::State::DISCONNECTING) {
++				if (reconnect)
++					return {"User is not ingame", false, false};
++				if (canReconnect || !gameHasStarted)
++					return {"", true, false};
++
++				return {"Game has already started", false, false};
++			}
++
++			if (!canReconnect || !gp.clientLink->CheckTimeout(-1))
++				return {"User can not reconnect", false, false};
++
++			if (!reconnect)
++				return {"", true, true};
++
++			if (gp.clientLink->GetFullAddress() != clientLink->GetFullAddress())
++				return {"", true, false};
++
++			return {"User is already ingame", false, false};
++		};
++
++		const ResumeSlotConfig* slot = resumeController->FindSlotByPassword(clientPassword);
++		const ResumeAIWorkerConfig* worker = (slot == nullptr) ? resumeController->FindAIWorkerByPassword(clientPassword) : nullptr;
++
++		if (slot != nullptr) {
++			if (slot->playerNum >= static_cast<int>(players.size())) {
++				if (slot->role == "spectator") {
++					const std::string specName = slot->newName.empty() ? clientName : slot->newName;
++					AddAdditionalUser(specName, slot->password, false, true, 0, slot->playerNum);
++				} else {
++					errMsg = "Resume slot playerNum out of range";
++				}
++			}
++			if (errMsg.empty()) {
++				GameParticipant& gp = players[slot->playerNum];
++				const ConnectionFlags flags = GetResumeConnectionFlags(gp);
++				if (flags.allowConnect) {
++					gp.isFromDemo = false;
++					newPlayerNumber = gp.id;
++					killExistingLink = flags.forceNewLink;
++				} else {
++					errMsg = flags.error;
++				}
++			}
++		} else if (worker != nullptr) {
++			if (worker->playerNum >= static_cast<int>(players.size()) || players[worker->playerNum].id != worker->playerNum) {
++				AddAdditionalUser(worker->name, worker->password, false, true, 0, worker->playerNum);
++			}
++			GameParticipant& gp = players[worker->playerNum];
++			const ConnectionFlags flags = GetResumeConnectionFlags(gp);
++			if (flags.allowConnect) {
++				gp.isFromDemo = false;
++				newPlayerNumber = gp.id;
++				killExistingLink = flags.forceNewLink;
++			} else {
++				errMsg = flags.error;
++			}
++		} else {
++			errMsg = "Invalid resume password";
++		}
++
++		if (!reconnect)
++			clientLink->Unmute();
+ 	} else {
+ 		struct ConnectionFlags {
+ 			const char* error;
+@@ -3040,7 +3159,12 @@ unsigned CGameServer::BindConnection(
+ 	// >> Reject Connection <<
+ 	if (!errMsg.empty() || newPlayerNumber >= players.size()) {
+ 		Message(spring::format(" -> %s", errMsg.c_str()));
+-		clientLink->SendData(CBaseNetProtocol::Get().SendQuit(spring::format("Connection rejected: %s", errMsg.c_str())));
++		if (IsResumeMode()) {
++			clientLink->SendData(CBaseNetProtocol::Get().SendRejectConnect(spring::format("Connection rejected: %s", errMsg.c_str())));
++			clientLink->Flush(true);
++		} else {
++			clientLink->SendData(CBaseNetProtocol::Get().SendQuit(spring::format("Connection rejected: %s", errMsg.c_str())));
++		}
+ 		return 0;
+ 	}
+ 
+@@ -3086,7 +3210,7 @@ unsigned CGameServer::BindConnection(
+ 	newPlayer.SendData(CBaseNetProtocol::Get().SendSetPlayerNum((unsigned char)newPlayerNumber));
+ 
+ 	// after gamedata and playerNum, the player can start loading
+-	if (demoReader == nullptr || myGameSetup->demoName.empty()) {
++	if (!IsResumeMode() && (demoReader == nullptr || myGameSetup->demoName.empty())) {
+ 		// player wants to play -> join team
+ 		if (!newPlayer.spectator) {
+ 			const unsigned newPlayerTeam = newPlayer.team;
+@@ -3113,6 +3237,9 @@ unsigned CGameServer::BindConnection(
+ 
+ 	// new connection established
+ 	Message(spring::format(" -> Connection established (given id %i)", newPlayerNumber));
++	if (IsResumeMode()) {
++		EmitResumeStatus(spring::format("[BarResume] CLIENT_CONNECTED player=%zu name=%s", newPlayerNumber, clientName.c_str()));
++	}
+ 	clientLink->SetLossFactor(netloss);
+ 	clientLink->Flush(!gameHasStarted);
+ 	return newPlayerNumber;
+@@ -3168,3 +3295,375 @@ uint8_t CGameServer::ReserveSkirmishAIId()
+ 	return id;
+ }
+ 
++bool CGameServer::IsResumeMode() const
++{
++	return (resumeController != nullptr && resumeController->GetState() != ResumeState::Disabled);
++}
++
++bool CGameServer::AreAllResumeClientsInGame() const
++{
++	if (!IsResumeMode())
++		return false;
++
++	const size_t expected = resumeController->GetExpectedClientCount();
++	if (expected == 0)
++		return false;
++
++	auto isSlotReady = [&](int playerNum) -> bool {
++		if (playerNum < 0 || static_cast<size_t>(playerNum) >= players.size())
++			return false;
++		const GameParticipant& p = players[playerNum];
++		return (p.clientLink != nullptr && p.myState == GameParticipant::INGAME);
++	};
++
++	for (const ResumeSlotConfig& slot : resumeController->GetSlots()) {
++		if ((slot.role == "human" || slot.role == "spectator") && !slot.password.empty()) {
++			if (!isSlotReady(slot.playerNum))
++				return false;
++		}
++	}
++	for (const ResumeAIWorkerConfig& worker : resumeController->GetAIWorkers()) {
++		if (!isSlotReady(worker.playerNum))
++			return false;
++	}
++	return true;
++}
++
++uint8_t CGameServer::GetResumePausePlayerNum() const
++{
++	for (const GameParticipant& p : players) {
++		if (p.clientLink != nullptr && p.myState != GameParticipant::DISCONNECTING && p.id >= 0 && p.id < 255) {
++			return static_cast<uint8_t>(p.id);
++		}
++	}
++	return 0;
++}
++
++void CGameServer::EmitResumeStatus(const std::string& line) const
++{
++	LOG("%s", line.c_str());
++	std::fprintf(stdout, "%s\n", line.c_str());
++	std::fflush(stdout);
++}
++
++void CGameServer::SendResumeFrameProgress(int32_t frameNum)
++{
++	CBaseNetProtocol::PacketType progressPacket = CBaseNetProtocol::Get().SendCurrentFrameProgress(frameNum);
++	for (GameParticipant& p : players) {
++		if (p.clientLink != nullptr)
++			p.SendData(progressPacket);
++	}
++	resumeLastProgressSent = spring_gettime();
++}
++
++void CGameServer::UpdateResumeState()
++{
++	if (!IsResumeMode())
++		return;
++
++	switch (resumeController->GetState()) {
++		case ResumeState::WaitingForClients: {
++			if (!AreAllResumeClientsInGame())
++				return;
++
++			resumeController->TransitionTo(ResumeState::ReplayingDemo);
++			EmitResumeStatus(spring::format("[BarResume] STATE=REPLAYING_DEMO targetFrame=%u", resumeController->GetTargetFrame()));
++
++			gameHasStarted = true;
++			canReconnect = true;
++			startTime = gameTime;
++			isPaused = false;
++			resumeDemoFrameNum = 0;
++			resumeSentStartPlaying = false;
++
++			UserSpeedChange(userSpeedFactor, SERVER_PLAYER);
++			GenerateAndSendGameID();
++			const uint32_t randSeed = resumeController->HasDemoRandSeed()
++				? resumeController->GetDemoRandSeed()
++				: myGameData->GetRandomSeed();
++			Broadcast(CBaseNetProtocol::Get().SendRandSeed(randSeed));
++			SendResumeFrameProgress(static_cast<int32_t>(resumeController->GetTargetFrame()));
++			StepResumeDemoReplay();
++			break;
++		}
++		case ResumeState::ReplayingDemo: {
++			StepResumeDemoReplay();
++			break;
++		}
++		case ResumeState::SyncBarrier: {
++			StepResumeSyncBarrier();
++			break;
++		}
++		case ResumeState::Live:
++		case ResumeState::Disabled:
++		default:
++			break;
++	}
++}
++
++void CGameServer::StepResumeDemoReplay()
++{
++	if (demoReader == nullptr) {
++		EnterResumeSyncBarrier();
++		return;
++	}
++
++	const uint32_t targetFrame = resumeController->GetTargetFrame();
++	constexpr unsigned kMaxFramesPerTick = 120;
++	constexpr unsigned kMaxPacketsPerTick = 2000;
++
++	unsigned framesThisTick = 0;
++	unsigned packetsThisTick = 0;
++	bool reachedTarget = false;
++
++	while (demoReader != nullptr && framesThisTick < kMaxFramesPerTick && packetsThisTick < kMaxPacketsPerTick) {
++		if (demoReader->ReachedEnd()) {
++			LOG_L(L_WARNING, "[BarResume] demo reached EOF at frame %d before targetFrame %u", serverFrameNum, targetFrame);
++			reachedTarget = true;
++			break;
++		}
++
++		const float nextReadTime = demoReader->GetNextDemoReadTime() + 0.001f;
++		if (modGameTime < nextReadTime)
++			modGameTime = nextReadTime;
++
++		netcode::RawPacket* buf = demoReader->GetData(modGameTime);
++		if (buf == nullptr) {
++			if (demoReader->ReachedEnd()) {
++				reachedTarget = true;
++			}
++			break;
++		}
++
++		std::shared_ptr<const RawPacket> rpkt(buf);
++		++packetsThisTick;
++
++		if (rpkt->length <= 0)
++			continue;
++
++		if (!resumeController->ShouldReplayDemoPacket(rpkt->data, rpkt->length, resumeDemoFrameNum))
++			continue;
++
++		const uint8_t msgCode = rpkt->data[0];
++
++		if (msgCode == NETMSG_KEYFRAME || msgCode == NETMSG_NEWFRAME) {
++			if (!resumeSentStartPlaying) {
++				Broadcast(CBaseNetProtocol::Get().SendStartPlaying(0));
++				resumeSentStartPlaying = true;
++			}
++
++			lastNewFrameTick = spring_gettime();
++			if (msgCode == NETMSG_KEYFRAME) {
++				serverFrameNum = static_cast<int>(resumeDemoFrameNum);
++			} else {
++				++serverFrameNum;
++			}
++
++			Broadcast(rpkt);
++			++framesThisTick;
++
++			if (serverFrameNum >= static_cast<int>(targetFrame)) {
++				reachedTarget = true;
++				break;
++			}
++		} else if (msgCode == NETMSG_CREATE_NEWPLAYER) {
++			try {
++				netcode::UnpackPacket pckt(rpkt, 3);
++				unsigned char spectator, team, playerNum;
++				std::string name;
++				pckt >> playerNum;
++				pckt >> spectator;
++				pckt >> team;
++				pckt >> name;
++
++				const bool slotOccupiedByLiveClient = (playerNum < players.size() && players[playerNum].clientLink != nullptr);
++				if (!slotOccupiedByLiveClient) {
++					if (playerNum >= players.size() || players[playerNum].myState == GameParticipant::UNCONNECTED) {
++						AddAdditionalUser(name, "", true, static_cast<bool>(spectator), static_cast<int>(team), playerNum);
++					}
++				}
++			} catch (const netcode::UnpackPacketException& ex) {
++				Message(spring::format("Warning: Discarding invalid new player packet in demo: %s", ex.what()));
++				continue;
++			}
++			Broadcast(rpkt);
++		} else {
++			if (msgCode == NETMSG_TEAM && rpkt->length >= 4) {
++				const uint8_t teamPlayer = rpkt->data[1];
++				const uint8_t teamAction = rpkt->data[2];
++				if (teamPlayer < players.size()) {
++					if (teamAction == TEAMMSG_JOIN_TEAM) {
++						const uint8_t joinedTeam = rpkt->data[3];
++						if (joinedTeam < teams.size()) {
++							teams[joinedTeam].SetActive(true);
++							players[teamPlayer].team = joinedTeam;
++							players[teamPlayer].spectator = false;
++							if (!teams[joinedTeam].HasLeader())
++								teams[joinedTeam].SetLeader(teamPlayer);
++						}
++					} else if (teamAction == TEAMMSG_RESIGN) {
++						players[teamPlayer].spectator = true;
++					} else if (teamAction == TEAMMSG_GIVEAWAY && rpkt->length >= 5) {
++						const uint8_t giverTeam = rpkt->data[4];
++						if (giverTeam == players[teamPlayer].team)
++							players[teamPlayer].spectator = true;
++					} else if (teamAction == TEAMMSG_TEAM_DIED) {
++						const uint8_t deadTeam = rpkt->data[3];
++						if (deadTeam < teams.size()) {
++							teams[deadTeam].SetActive(false);
++							teams[deadTeam].SetLeader(-1);
++						}
++					}
++				}
++			}
++			Broadcast(rpkt);
++		}
++	}
++
++	if (spring_gettime() - resumeLastProgressSent >= spring_msecs(500)) {
++		SendResumeFrameProgress(static_cast<int32_t>(targetFrame));
++	}
++
++	if (reachedTarget) {
++		if (!resumeSentStartPlaying) {
++			Broadcast(CBaseNetProtocol::Get().SendStartPlaying(0));
++			resumeSentStartPlaying = true;
++		}
++		EnterResumeSyncBarrier();
++	}
++}
++
++void CGameServer::EnterResumeSyncBarrier()
++{
++	resumeSyncTargetFrame = serverFrameNum;
++	resumeSyncComplete = false;
++	resumeDesyncDetected = false;
++	resumeLastSyncedCount = -1;
++	resumeHandoffReadyTime = spring_notime;
++
++#ifdef SYNCCHECK
++	if (resumeSyncTargetFrame >= 0) {
++		outstandingSyncFrames.insert(resumeSyncTargetFrame);
++	}
++#endif
++
++	const uint8_t pausePlayer = GetResumePausePlayerNum();
++	isPaused = true;
++	Broadcast(CBaseNetProtocol::Get().SendPause(pausePlayer, true));
++	SendResumeFrameProgress(resumeSyncTargetFrame);
++
++	resumeController->TransitionTo(ResumeState::SyncBarrier);
++
++	size_t totalConnected = 0;
++	for (const GameParticipant& p : players) {
++		if (p.clientLink != nullptr && p.myState != GameParticipant::DISCONNECTING)
++			++totalConnected;
++	}
++	EmitResumeStatus(spring::format("[BarResume] STATE=SYNC_BARRIER frame=%d synced=0/%zu", resumeSyncTargetFrame, totalConnected));
++	resumeLastSyncedCount = 0;
++}
++
++void CGameServer::StepResumeSyncBarrier()
++{
++	if (spring_gettime() - resumeLastProgressSent >= spring_msecs(500)) {
++		SendResumeFrameProgress(resumeSyncTargetFrame);
++	}
++
++	if (!resumeSyncComplete) {
++		int totalConnected = 0;
++		int syncedCount = 0;
++
++		for (const GameParticipant& p : players) {
++			if (p.clientLink == nullptr || p.myState == GameParticipant::DISCONNECTING)
++				continue;
++			++totalConnected;
++#ifdef SYNCCHECK
++			if (p.syncResponse.find(resumeSyncTargetFrame) != p.syncResponse.end())
++				++syncedCount;
++#else
++			++syncedCount;
++#endif
++		}
++
++		if (syncedCount != resumeLastSyncedCount) {
++			resumeLastSyncedCount = syncedCount;
++			EmitResumeStatus(spring::format("[BarResume] STATE=SYNC_BARRIER frame=%d synced=%d/%d", resumeSyncTargetFrame, syncedCount, totalConnected));
++		}
++
++		if (totalConnected > 0 && syncedCount == totalConnected) {
++			bool mismatch = false;
++#ifdef SYNCCHECK
++			bool haveFirst = false;
++			unsigned firstChecksum = 0;
++			for (const GameParticipant& p : players) {
++				if (p.clientLink == nullptr || p.myState == GameParticipant::DISCONNECTING)
++					continue;
++				const auto it = p.syncResponse.find(resumeSyncTargetFrame);
++				if (it != p.syncResponse.end()) {
++					EmitResumeStatus(spring::format("[BarResume] SYNC_CHECKSUM frame=%d player=%d checksum=0x%08x", resumeSyncTargetFrame, p.id, it->second));
++					if (!haveFirst) {
++						haveFirst = true;
++						firstChecksum = it->second;
++					} else if (it->second != firstChecksum) {
++						mismatch = true;
++					}
++				}
++			}
++#endif
++			CheckSync();
++
++			for (const GameParticipant& p : players) {
++				if (p.clientLink != nullptr && p.myState != GameParticipant::DISCONNECTING && p.desynced) {
++					mismatch = true;
++				}
++			}
++
++			if (mismatch) {
++				if (!resumeDesyncDetected) {
++					resumeDesyncDetected = true;
++					EmitResumeStatus(spring::format("[BarResume] DESYNC frame=%d", resumeSyncTargetFrame));
++				}
++				return;
++			}
++
++			resumeSyncComplete = true;
++
++			for (const ResumeSlotConfig& slot : resumeController->GetSlots()) {
++				if (slot.role == "human" && !slot.newName.empty() && slot.playerNum >= 0 && slot.playerNum < static_cast<int>(players.size())) {
++					GameParticipant& gp = players[slot.playerNum];
++					if (gp.clientLink != nullptr) {
++						gp.name = slot.newName;
++						Broadcast(CBaseNetProtocol::Get().SendPlayerName(static_cast<unsigned char>(slot.playerNum), slot.newName));
++						EmitResumeStatus(spring::format("[BarResume] PLAYERNAME_UPDATE player=%d name=%s", slot.playerNum, slot.newName.c_str()));
++					}
++				}
++			}
++
++			resumeHandoffReadyTime = spring_gettime();
++		}
++		return;
++	}
++
++	const int countdownSec = resumeController->GetHandoffCountdownSec();
++	if (spring_gettime() - resumeHandoffReadyTime < spring_secs(countdownSec)) {
++		return;
++	}
++
++	// Transition cleanly from paused sync barrier to live play.
++	demoReader.reset();
++	isPaused = false;
++	if (internalSpeed != userSpeedFactor) {
++		InternalSpeedChange(userSpeedFactor);
++	}
++
++	const uint8_t pausePlayer = GetResumePausePlayerNum();
++	Broadcast(CBaseNetProtocol::Get().SendPause(pausePlayer, false));
++
++	frameTimeLeft = 0.0f;
++	lastNewFrameTick = spring_gettime();
++	lastUpdate = spring_gettime();
++
++	resumeController->TransitionTo(ResumeState::Live);
++	EmitResumeStatus(spring::format("[BarResume] STATE=LIVE frame=%d", serverFrameNum));
++}
++
+diff --git a/rts/Net/GameServer.h b/rts/Net/GameServer.h
+index 234908d..16769d5 100644
+--- a/rts/Net/GameServer.h
++++ b/rts/Net/GameServer.h
+@@ -42,6 +42,7 @@ class CGameSetup;
+ class ChatMessage;
+ class GameParticipant;
+ class GameSkirmishAI;
++class CResumeController;
+ 
+ class GameTeam : public TeamBase
+ {
+@@ -69,7 +70,8 @@ public:
+ 	CGameServer(
+ 		const std::shared_ptr<const ClientSetup> newClientSetup,
+ 		const std::shared_ptr<const    GameData> newGameData,
+-		const std::shared_ptr<const  CGameSetup> newGameSetup
++		const std::shared_ptr<const  CGameSetup> newGameSetup,
++		const std::shared_ptr<CResumeController> newResumeController = nullptr
+ 	);
+ 
+ 	CGameServer(const CGameServer&) = delete; // no-copy
+@@ -198,6 +200,16 @@ private:
+ 
+ 	uint8_t ReserveSkirmishAIId();
+ 
++	bool IsResumeMode() const;
++	bool AreAllResumeClientsInGame() const;
++	uint8_t GetResumePausePlayerNum() const;
++	void EmitResumeStatus(const std::string& line) const;
++	void SendResumeFrameProgress(int32_t frameNum);
++	void UpdateResumeState();
++	void StepResumeDemoReplay();
++	void EnterResumeSyncBarrier();
++	void StepResumeSyncBarrier();
++
+ private:
+ 	/////////////////// game settings ///////////////////
+ 	std::shared_ptr<const ClientSetup> myClientSetup;
+@@ -291,6 +303,16 @@ private:
+ 	std::unique_ptr<CDemoRecorder> demoRecorder;
+ 	std::unique_ptr<AutohostInterface> hostif;
+ 
++	std::shared_ptr<CResumeController> resumeController;
++	uint32_t resumeDemoFrameNum = 0;
++	bool resumeSentStartPlaying = false;
++	int resumeSyncTargetFrame = -1;
++	bool resumeSyncComplete = false;
++	bool resumeDesyncDetected = false;
++	int resumeLastSyncedCount = -1;
++	spring_time resumeHandoffReadyTime = spring_notime;
++	spring_time resumeLastProgressSent = spring_notime;
++
+ 	CGlobalUnsyncedRNG rng;
+ 	spring::thread thread;
+ 
+diff --git a/rts/Net/ResumeController.cpp b/rts/Net/ResumeController.cpp
+index 677f728..364e59c 100644
+--- a/rts/Net/ResumeController.cpp
++++ b/rts/Net/ResumeController.cpp
+@@ -366,12 +366,20 @@ bool CResumeController::ShouldReplayDemoPacket(const uint8_t* data, size_t len,
+ 	}
+ }
+ 
+-bool CResumeController::ShouldAcceptClientPacket(int /*playerNum*/, uint8_t opcode) const
++bool CResumeController::ShouldAcceptClientPacket(int playerNum, uint8_t opcode) const
+ {
+ 	if (state == ResumeState::Disabled || state == ResumeState::Live) {
+ 		return true;
+ 	}
+ 
++	// Permit authorized AI workers to attach/update SkirmishAIs while paused at
++	// the sync barrier at targetFrame T before live play resumes.
++	if (state == ResumeState::SyncBarrier
++		&& (opcode == NETMSG_AI_CREATED || opcode == NETMSG_AI_STATE_CHANGED)
++		&& IsAIWorkerPlayer(playerNum)) {
++		return true;
++	}
++
+ 	// During WaitingForClients, ReplayingDemo, and SyncBarrier, block all
+ 	// gameplay/simulation-mutating client packets while allowing handshake,
+ 	// keepalive, telemetry, and sync responses.
+@@ -392,6 +400,16 @@ bool CResumeController::ShouldAcceptClientPacket(int /*playerNum*/, uint8_t opco
+ 	}
+ }
+ 
++bool CResumeController::IsAIWorkerPlayer(int playerNum) const
++{
++	for (const auto& worker : aiWorkers) {
++		if (worker.playerNum == playerNum) {
++			return true;
++		}
++	}
++	return false;
++}
++
+ bool CResumeController::IsAuthorizedAIWorker(int playerNum, int teamId) const
+ {
+ 	for (const auto& worker : aiWorkers) {
+diff --git a/rts/Net/ResumeController.h b/rts/Net/ResumeController.h
+index 102cd5f..5f891e0 100644
+--- a/rts/Net/ResumeController.h
++++ b/rts/Net/ResumeController.h
+@@ -40,6 +40,7 @@ public:
+ 
+ 	bool ShouldReplayDemoPacket(const uint8_t* data, size_t len, uint32_t& inOutFrameNum) const;
+ 	bool ShouldAcceptClientPacket(int playerNum, uint8_t opcode) const;
++	bool IsAIWorkerPlayer(int playerNum) const;
+ 	bool IsAuthorizedAIWorker(int playerNum, int teamId) const;
+ 
+ 	const ResumeSlotConfig* FindSlotByPassword(const std::string& passwd) const;
+@@ -48,6 +49,10 @@ public:
+ 	ResumeState GetState() const { return state; }
+ 	void TransitionTo(ResumeState next) { state = next; }
+ 
++	void SetDemoRandSeed(uint32_t seed) { demoRandSeed = seed; hasDemoRandSeed = true; }
++	bool HasDemoRandSeed() const { return hasDemoRandSeed; }
++	uint32_t GetDemoRandSeed() const { return demoRandSeed; }
++
+ 	const std::string& GetDemoPath() const { return demoPath; }
+ 	uint32_t GetTargetFrame() const { return targetFrame; }
+ 	int GetHostPort() const { return hostPort; }
+@@ -65,6 +70,8 @@ private:
+ 	int hostPort = 8452;
+ 	int handoffCountdownSec = 3;
+ 	bool keepDemoChat = false;
++	bool hasDemoRandSeed = false;
++	uint32_t demoRandSeed = 0;
+ 	std::vector<ResumeSlotConfig> slots;
+ 	std::vector<ResumeAIWorkerConfig> aiWorkers;
+ 	std::string lastError;
+diff --git a/rts/builds/dedicated/main.cpp b/rts/builds/dedicated/main.cpp
+index fe726ad..a6cbc9f 100644
+--- a/rts/builds/dedicated/main.cpp
++++ b/rts/builds/dedicated/main.cpp
+@@ -13,6 +13,8 @@
+ #include "Game/GameData.h"
+ #include "Game/GameVersion.h"
+ #include "Net/GameServer.h"
++#include "Net/ResumeController.h"
++#include "Net/Protocol/NetMessageTypes.h"
+ #include "System/Exceptions.h"
+ #include "System/GlobalConfig.h"
+ #include "System/GlobalRNG.h"
+@@ -23,7 +25,9 @@
+ #include "System/FileSystem/ArchiveScanner.h"
+ #include "System/FileSystem/VFSHandler.h"
+ #include "System/FileSystem/FileHandler.h"
++#include "System/LoadSave/DemoReader.h"
+ #include "System/LoadSave/DemoRecorder.h"
++#include "System/Net/RawPacket.h"
+ #include "System/Log/ConsoleSink.h"
+ #include "System/Log/ILog.h"
+ #include "System/Log/DefaultFilter.h"
+@@ -50,6 +54,9 @@ DEFINE_bool     (isolation,                            false, "Limit the data-di
+ DEFINE_string_EX(isolation_dir,    "isolation-dir",    "",    "Specify the isolation-mode data-dir (see --isolation)");
+ DEFINE_bool     (nocolor,                              false, "Disables colorized stdout");
+ DEFINE_uint32   (sleeptime,                            1,     "Number of seconds to sleep between game-over checks");
++DEFINE_string_EX  (resume_demo,      "resume-demo",      "",    "Path to .sdfz demo file to resume into a live game");
++DEFINE_VARIABLE_EX(GFLAGS_NAMESPACE::uint32, U, resume_frame, "resume-frame", 0, "Simulation frame number at which to hand off from demo to live play");
++DEFINE_string_EX  (resume_config,    "resume-config",    "",    "Path to JSON resume configuration file");
+ 
+ #ifdef __cplusplus
+ extern "C"
+@@ -76,7 +83,13 @@ void ParseCmdLine(int argc, char* argv[], std::string& scriptName)
+ 	if (argc >= 2)
+ 		scriptName = argv[1];
+ 
+-	if (scriptName.empty() && !FLAGS_list_config_vars) {
++	const bool resumeMode = !FLAGS_resume_demo.empty() || !FLAGS_resume_config.empty();
++	if (resumeMode && (FLAGS_resume_demo.empty() || FLAGS_resume_config.empty())) {
++		LOG_L(L_ERROR, "--resume-demo and --resume-config must both be specified");
++		exit(1);
++	}
++
++	if (scriptName.empty() && !FLAGS_list_config_vars && !resumeMode) {
+ 		gflags::ShowUsageWithFlags(argv[0]);
+ 		exit(1);
+ 	}
+@@ -142,87 +155,154 @@ int main(int argc, char* argv[])
+ 		CrashHandler::Install();
+ 
+ 		LOG("report any errors to Mantis or the forums.");
+-		LOG("loading script from file: %s", scriptName.c_str());
++
++		const bool resumeMode = !FLAGS_resume_demo.empty();
++		const uint32_t sleepTime = FLAGS_sleeptime;
+ 
+ 		// server will take ownership of these
+ 		std::shared_ptr<ClientSetup> dsClientSetup(new ClientSetup());
+-		std::shared_ptr<GameData> dsGameData(new GameData());
++		std::shared_ptr<GameData> dsGameData;
+ 		std::shared_ptr<CGameSetup> dsGameSetup(new CGameSetup());
++		std::shared_ptr<CResumeController> resumeController;
+ 
+-		CFileHandler fh(scriptName);
++		if (resumeMode) {
++			resumeController = std::make_shared<CResumeController>();
++			if (!resumeController->LoadConfig(FLAGS_resume_demo, FLAGS_resume_frame, FLAGS_resume_config)) {
++				LOG_L(L_ERROR, "[BarResume] failed to load resume config: %s", resumeController->GetLastError().c_str());
++				return 1;
++			}
++
++			LOG("[BarResume] loading demo for resume: %s (targetFrame=%u)", FLAGS_resume_demo.c_str(), FLAGS_resume_frame);
++			CDemoReader headerReader(FLAGS_resume_demo, 0.0f);
+ 
+-		if (!fh.FileExists())
+-			throw content_error("script does not exist in given location: " + scriptName);
++			std::shared_ptr<const netcode::RawPacket> gameDataPacket;
++			uint32_t scanned = 0;
++			while (!headerReader.ReachedEnd() && scanned < 256) {
++				netcode::RawPacket* raw = headerReader.GetData(headerReader.GetNextDemoReadTime() + 1.0f);
++				if (raw == nullptr)
++					break;
+ 
+-		if (!fh.LoadStringData(scriptText))
+-			throw content_error("script cannot be read: " + scriptName);
++				std::shared_ptr<const netcode::RawPacket> pkt(raw);
++				++scanned;
+ 
+-		dsClientSetup->LoadFromStartScript(scriptText);
++				if (pkt->length <= 0)
++					continue;
+ 
+-		if (!dsGameSetup->Init(scriptText)) {
+-			// read the script provided by cmdline
+-			LOG_L(L_ERROR, "failed to load script %s", scriptName.c_str());
+-			return 1;
+-		}
++				const uint8_t opcode = pkt->data[0];
++				if (opcode == NETMSG_GAMEDATA && gameDataPacket == nullptr) {
++					gameDataPacket = pkt;
++				} else if (opcode == NETMSG_RANDSEED && pkt->length >= 5 && !resumeController->HasDemoRandSeed()) {
++					uint32_t seed = 0;
++					std::memcpy(&seed, pkt->data + 1, sizeof(seed));
++					resumeController->SetDemoRandSeed(seed);
++				} else if (opcode == NETMSG_KEYFRAME || opcode == NETMSG_NEWFRAME) {
++					break;
++				}
+ 
+-		// create the server, it will run in a separate thread
+-		CGlobalUnsyncedRNG rng;
++				if (gameDataPacket != nullptr && resumeController->HasDemoRandSeed())
++					break;
++			}
+ 
+-		const uint32_t sleepTime = FLAGS_sleeptime;
+-		const uint32_t randSeed = time(nullptr) % ((spring_gettime().toNanoSecsi() + 1) * 9007);
++			if (gameDataPacket == nullptr) {
++				LOG_L(L_ERROR, "[BarResume] demo %s did not contain NETMSG_GAMEDATA packet", FLAGS_resume_demo.c_str());
++				return 1;
++			}
+ 
+-		rng.Seed(randSeed);
+-		if (dsGameSetup->fixedRNGSeed == 0) {
+-			dsGameData->SetRandomSeed(rng.NextInt());
+-		} else {
+-			dsGameData->SetRandomSeed(dsGameSetup->fixedRNGSeed);
+-		}
++			dsGameData = std::make_shared<GameData>(gameDataPacket);
++			dsClientSetup->LoadFromStartScript(dsGameData->GetSetupText());
++			dsClientSetup->hostPort = resumeController->GetHostPort();
++			dsClientSetup->isHost = true;
++			dsClientSetup->hostIP = "";
+ 
+-		{
+-			sha512::raw_digest dsMapChecksum;
+-			sha512::raw_digest dsModChecksum;
+-			sha512::hex_digest dsMapChecksumHex;
+-			sha512::hex_digest dsModChecksumHex;
++			if (!dsGameSetup->Init(dsGameData->GetSetupText())) {
++				LOG_L(L_ERROR, "[BarResume] failed to initialize CGameSetup from demo GameData");
++				return 1;
++			}
+ 
+-			std::memcpy(dsMapChecksum.data(), &dsGameSetup->dsMapHash[0], sizeof(dsGameSetup->dsMapHash));
+-			std::memcpy(dsModChecksum.data(), &dsGameSetup->dsModHash[0], sizeof(dsGameSetup->dsModHash));
+-			sha512::dump_digest(dsMapChecksum, dsMapChecksumHex);
+-			sha512::dump_digest(dsModChecksum, dsModChecksumHex);
++			dsGameSetup->LoadStartPositions(false); // reduced mode; map/mod checksums come verbatim from demo GameData
+ 
+-			LOG("[script-checksums]\n\tmap=%s\n\tmod=%s", dsMapChecksumHex.data(), dsModChecksumHex.data());
++			if (!resumeController->HasDemoRandSeed()) {
++				resumeController->SetDemoRandSeed(dsGameData->GetRandomSeed());
++			}
++		} else {
++			LOG("loading script from file: %s", scriptName.c_str());
++			dsGameData.reset(new GameData());
+ 
+-			// use script-provided hashes if any byte is non-zero; these
+-			// are only used by some client-side (pregame) sanity checks
+-			const auto hashPred = [](uint8_t byte) { return (byte != 0); };
++			CFileHandler fh(scriptName);
+ 
+-			if (std::find_if(dsMapChecksum.begin(), dsMapChecksum.end(), hashPred) != dsMapChecksum.end()) {
+-				dsGameData->SetMapChecksum(dsMapChecksum.data());
+-				dsGameSetup->LoadStartPositions(false); // reduced mode
+-			} else {
+-				dsGameData->SetMapChecksum(&archiveScanner->GetArchiveCompleteChecksumBytes(dsGameSetup->mapName)[0]);
++			if (!fh.FileExists())
++				throw content_error("script does not exist in given location: " + scriptName);
++
++			if (!fh.LoadStringData(scriptText))
++				throw content_error("script cannot be read: " + scriptName);
+ 
+-				CFileHandler f("maps/" + dsGameSetup->mapName);
+-				if (!f.FileExists())
+-					vfsHandler->AddArchiveWithDeps(dsGameSetup->mapName, false);
++			dsClientSetup->LoadFromStartScript(scriptText);
+ 
+-				dsGameSetup->LoadStartPositions(); // full mode
++			if (!dsGameSetup->Init(scriptText)) {
++				// read the script provided by cmdline
++				LOG_L(L_ERROR, "failed to load script %s", scriptName.c_str());
++				return 1;
+ 			}
+ 
+-			if (std::find_if(dsModChecksum.begin(), dsModChecksum.end(), hashPred) != dsModChecksum.end()) {
+-				dsGameData->SetModChecksum(dsModChecksum.data());
++			// create the server, it will run in a separate thread
++			CGlobalUnsyncedRNG rng;
++
++			const uint32_t randSeed = time(nullptr) % ((spring_gettime().toNanoSecsi() + 1) * 9007);
++
++			rng.Seed(randSeed);
++			if (dsGameSetup->fixedRNGSeed == 0) {
++				dsGameData->SetRandomSeed(rng.NextInt());
+ 			} else {
+-				const std::string& modArchive = archiveScanner->ArchiveFromName(dsGameSetup->modName);
+-				const sha512::raw_digest& modCheckSum = archiveScanner->GetArchiveCompleteChecksumBytes(modArchive);
++				dsGameData->SetRandomSeed(dsGameSetup->fixedRNGSeed);
++			}
++
++			{
++				sha512::raw_digest dsMapChecksum;
++				sha512::raw_digest dsModChecksum;
++				sha512::hex_digest dsMapChecksumHex;
++				sha512::hex_digest dsModChecksumHex;
+ 
+-				dsGameData->SetModChecksum(&modCheckSum[0]);
++				std::memcpy(dsMapChecksum.data(), &dsGameSetup->dsMapHash[0], sizeof(dsGameSetup->dsMapHash));
++				std::memcpy(dsModChecksum.data(), &dsGameSetup->dsModHash[0], sizeof(dsGameSetup->dsModHash));
++				sha512::dump_digest(dsMapChecksum, dsMapChecksumHex);
++				sha512::dump_digest(dsModChecksum, dsModChecksumHex);
++
++				LOG("[script-checksums]\n\tmap=%s\n\tmod=%s", dsMapChecksumHex.data(), dsModChecksumHex.data());
++
++				// use script-provided hashes if any byte is non-zero; these
++				// are only used by some client-side (pregame) sanity checks
++				const auto hashPred = [](uint8_t byte) { return (byte != 0); };
++
++				if (std::find_if(dsMapChecksum.begin(), dsMapChecksum.end(), hashPred) != dsMapChecksum.end()) {
++					dsGameData->SetMapChecksum(dsMapChecksum.data());
++					dsGameSetup->LoadStartPositions(false); // reduced mode
++				} else {
++					dsGameData->SetMapChecksum(&archiveScanner->GetArchiveCompleteChecksumBytes(dsGameSetup->mapName)[0]);
++
++					CFileHandler f("maps/" + dsGameSetup->mapName);
++					if (!f.FileExists())
++						vfsHandler->AddArchiveWithDeps(dsGameSetup->mapName, false);
++
++					dsGameSetup->LoadStartPositions(); // full mode
++				}
++
++				if (std::find_if(dsModChecksum.begin(), dsModChecksum.end(), hashPred) != dsModChecksum.end()) {
++					dsGameData->SetModChecksum(dsModChecksum.data());
++				} else {
++					const std::string& modArchive = archiveScanner->ArchiveFromName(dsGameSetup->modName);
++					const sha512::raw_digest& modCheckSum = archiveScanner->GetArchiveCompleteChecksumBytes(modArchive);
++
++					dsGameData->SetModChecksum(&modCheckSum[0]);
++				}
+ 			}
+ 		}
+ 
+ 		LOG("starting server...");
+ 
+ 		{
+-			dsGameData->SetSetupText(dsGameSetup->setupText);
+-			CGameServer server(dsClientSetup, dsGameData, dsGameSetup);
++			if (!resumeMode)
++				dsGameData->SetSetupText(dsGameSetup->setupText);
++			CGameServer server(dsClientSetup, dsGameData, dsGameSetup, resumeController);
+ 
+ 			while (!server.HasGameID()) {
+ 				// wait until gameID has been generated or
+diff --git a/test/engine/Net/testResumeController.cpp b/test/engine/Net/testResumeController.cpp
+index 09f786a..7525f21 100644
+--- a/test/engine/Net/testResumeController.cpp
++++ b/test/engine/Net/testResumeController.cpp
+@@ -415,6 +415,32 @@ TEST_CASE("CResumeController ShouldAcceptClientPacket enforces state-based packe
+ 		}
+ 	}
+ 
++	SECTION("allows AI worker NETMSG_AI_CREATED and NETMSG_AI_STATE_CHANGED during SyncBarrier only")
++	{
++		const std::string json = R"({
++			"slots": [
++				{ "playerNum": 0, "role": "human", "newName": "Alice", "password": "pw_a", "teamId": 0 }
++			],
++			"aiWorkers": [
++				{ "workerIndex": 0, "playerNum": 12, "name": "AIWorker0", "password": "pw_w0", "assignedTeams": [1] }
++			]
++		})";
++		TempJsonFile cfg(json);
++		CResumeController workerCtrl;
++		REQUIRE(workerCtrl.LoadConfig("/tmp/test.sdfz", 100u, cfg.Path()));
++
++		workerCtrl.TransitionTo(ResumeState::ReplayingDemo);
++		CHECK_FALSE(workerCtrl.ShouldAcceptClientPacket(12, NETMSG_AI_CREATED));
++		CHECK_FALSE(workerCtrl.ShouldAcceptClientPacket(12, NETMSG_AI_STATE_CHANGED));
++
++		workerCtrl.TransitionTo(ResumeState::SyncBarrier);
++		CHECK(workerCtrl.ShouldAcceptClientPacket(12, NETMSG_AI_CREATED));
++		CHECK(workerCtrl.ShouldAcceptClientPacket(12, NETMSG_AI_STATE_CHANGED));
++		CHECK_FALSE(workerCtrl.ShouldAcceptClientPacket(12, NETMSG_COMMAND));
++		CHECK_FALSE(workerCtrl.ShouldAcceptClientPacket(0, NETMSG_AI_CREATED));
++		CHECK_FALSE(workerCtrl.ShouldAcceptClientPacket(0, NETMSG_AI_STATE_CHANGED));
++	}
++
+ 	SECTION("allows all gameplay packets in Live")
+ 	{
+ 		ctrl.TransitionTo(ResumeState::Live);
+-- 
+2.53.0
+
