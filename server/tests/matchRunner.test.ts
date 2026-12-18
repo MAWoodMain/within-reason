@@ -763,4 +763,176 @@ describe('MatchRunner & server orchestrator wiring', () => {
     }
     expect(fs.readdirSync(tempBaseDir)).toEqual([]);
   });
+
+  it('auto-downloads missing map into assetCacheDir via pr-downloader with BAR PRD_* env and merges maps/packages symlinks into worker dirs', async () => {
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-asset-cache-'));
+    const tempBaseDir = path.join(stubRoot, 'matches');
+    const barDir = path.join(stubRoot, 'bar');
+    const engineDir = path.join(barDir, 'engine', 'recoil_2026.09.03');
+    const assetCacheDir = path.join(stubRoot, 'cache', 'data');
+    const widgetPath = path.join(stubRoot, 'bar_resume_ai_worker.lua');
+    const prLogPath = path.join(stubRoot, 'pr-downloader.log');
+
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'maps'), { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'packages'), { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'pool', '00'), { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'rapid', 'repos-cdn.beyondallreason.dev', 'byar'), {
+      recursive: true,
+    });
+    fs.mkdirSync(engineDir, { recursive: true });
+    fs.mkdirSync(path.join(assetCacheDir, 'maps'), { recursive: true });
+    fs.mkdirSync(path.join(assetCacheDir, 'packages'), { recursive: true });
+    fs.writeFileSync(widgetPath, '-- stub widget\n', 'utf8');
+
+    // Existing map + duplicate + cached package in barDir / assetCacheDir
+    const existingMapBar = path.join(barDir, 'maps', 'existing_map_v1.sd7');
+    const existingMapCacheDup = path.join(assetCacheDir, 'maps', 'existing_map_v1.sd7');
+    const cachedOtherMap = path.join(assetCacheDir, 'maps', 'cached_other_v1.sd7');
+    fs.writeFileSync(existingMapBar, 'bar-map', 'utf8');
+    fs.writeFileSync(existingMapCacheDup, 'dup-map', 'utf8');
+    fs.writeFileSync(cachedOtherMap, 'other-map', 'utf8');
+    fs.writeFileSync(path.join(barDir, 'packages', 'bar_pkg.sdp'), 'bar-pkg', 'utf8');
+    fs.writeFileSync(path.join(assetCacheDir, 'packages', 'cache_pkg.sdp'), 'cache-pkg', 'utf8');
+    fs.writeFileSync(path.join(barDir, 'pool', '00', 'chunk.gz'), 'chunk', 'utf8');
+
+    // Auto-detected pr-downloader at <barDataDir>/engine/recoil_<version>/pr-downloader
+    const autoPrDownloader = path.join(engineDir, 'pr-downloader');
+    fs.writeFileSync(
+      autoPrDownloader,
+      [
+        '#!/usr/bin/env sh',
+        'set -eu',
+        `printf 'ARGS=%s\\n' "$*" >> "${prLogPath}"`,
+        `printf 'PRD_HTTP_SEARCH_URL=%s\\n' "\${PRD_HTTP_SEARCH_URL:-}" >> "${prLogPath}"`,
+        `printf 'PRD_RAPID_USE_STREAMER=%s\\n' "\${PRD_RAPID_USE_STREAMER:-}" >> "${prLogPath}"`,
+        `printf 'PRD_RAPID_REPO_MASTER=%s\\n' "\${PRD_RAPID_REPO_MASTER:-}" >> "${prLogPath}"`,
+        'writepath=""',
+        'prev=""',
+        'for arg in "$@"; do',
+        '  if [ "$prev" = "--filesystem-writepath" ]; then writepath="$arg"; fi',
+        '  prev="$arg"',
+        'done',
+        'mkdir -p "$writepath/maps"',
+        'printf "downloaded-map" > "$writepath/maps/aurelia_v4.1.sd7"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const stubDedicated = path.join(stubRoot, 'stub-dedicated.sh');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env sh',
+        'trap "exit 0" TERM INT',
+        'echo "[BarResume] STATE=WAITING_FOR_CLIENTS expected=2"',
+        'while true; do sleep 0.1; done',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const stubHeadless = path.join(stubRoot, 'stub-headless.sh');
+    fs.writeFileSync(
+      stubHeadless,
+      [
+        '#!/usr/bin/env sh',
+        'trap "exit 0" TERM INT',
+        'while true; do sleep 0.1; done',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    cleanups.push(async () => {
+      fs.rmSync(stubRoot, { recursive: true, force: true });
+    });
+
+    const runner = new MatchRunner({
+      barDataDir: barDir,
+      assetCacheDir,
+      dedicatedBin: stubDedicated,
+      headlessBin: stubHeadless,
+      aiWorkerWidgetPath: widgetPath,
+      tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 500,
+    });
+    cleanups.push(() => runner.stop());
+
+    await runner.start({
+      roomId: 'cache-test-room',
+      engineVersion: '2026.09.03',
+      mapName: 'Aurelia v4.1',
+      targetFrame: 100,
+      demoBuffer: Buffer.from('stub-demo'),
+      resumeConfig: {
+        hostPort: 9453,
+        slots: [
+          { playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 },
+          { playerNum: 1, role: 'ai', teamId: 1, aiShortName: 'BARb' },
+        ],
+        aiWorkers: [
+          { workerIndex: 0, playerNum: 10, name: 'AI_0', password: 'ai0', assignedTeams: [1] },
+        ],
+      },
+    });
+
+    const prLog = fs.readFileSync(prLogPath, 'utf8');
+    expect(prLog).toContain(`--filesystem-writepath ${assetCacheDir}`);
+    expect(prLog).toContain('--download-map Aurelia v4.1');
+    expect(prLog).toContain('PRD_HTTP_SEARCH_URL=https://files-cdn.beyondallreason.dev/find');
+    expect(prLog).toContain('PRD_RAPID_USE_STREAMER=false');
+    expect(prLog).toContain('PRD_RAPID_REPO_MASTER=https://repos-cdn.beyondallreason.dev/repos.gz');
+
+    // barDir/maps remained untouched (no aurelia_v4.1.sd7 there)
+    expect(fs.readdirSync(path.join(barDir, 'maps'))).toEqual(['existing_map_v1.sd7']);
+
+    // Worker directory has a real merged maps/ directory with symlinks from both barDir and assetCacheDir
+    const workDir = runner.getWorkDir()!;
+    const workerMapsDir = path.join(workDir, 'worker-0', 'maps');
+    expect(fs.lstatSync(workerMapsDir).isDirectory()).toBe(true);
+    expect(fs.lstatSync(workerMapsDir).isSymbolicLink()).toBe(false);
+    expect(fs.readlinkSync(path.join(workerMapsDir, 'existing_map_v1.sd7'))).toBe(existingMapBar);
+    expect(fs.readlinkSync(path.join(workerMapsDir, 'cached_other_v1.sd7'))).toBe(cachedOtherMap);
+    expect(fs.readlinkSync(path.join(workerMapsDir, 'aurelia_v4.1.sd7'))).toBe(
+      path.join(assetCacheDir, 'maps', 'aurelia_v4.1.sd7'),
+    );
+
+    // Packages merged from both barDir and assetCacheDir
+    const workerPkgsDir = path.join(workDir, 'worker-0', 'packages');
+    expect(fs.lstatSync(workerPkgsDir).isDirectory()).toBe(true);
+    expect(fs.lstatSync(workerPkgsDir).isSymbolicLink()).toBe(false);
+    expect(fs.readlinkSync(path.join(workerPkgsDir, 'bar_pkg.sdp'))).toBe(
+      path.join(barDir, 'packages', 'bar_pkg.sdp'),
+    );
+    expect(fs.readlinkSync(path.join(workerPkgsDir, 'cache_pkg.sdp'))).toBe(
+      path.join(assetCacheDir, 'packages', 'cache_pkg.sdp'),
+    );
+
+    await runner.stop();
+
+    // Second start with the same map in assetCacheDir must NOT invoke pr-downloader again
+    fs.rmSync(prLogPath);
+    await runner.start({
+      roomId: 'cache-test-room-2',
+      engineVersion: '2026.09.03',
+      mapName: 'Aurelia v4.1',
+      targetFrame: 100,
+      demoBuffer: Buffer.from('stub-demo'),
+      resumeConfig: {
+        hostPort: 9453,
+        slots: [
+          { playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 },
+          { playerNum: 1, role: 'ai', teamId: 1, aiShortName: 'BARb' },
+        ],
+        aiWorkers: [
+          { workerIndex: 0, playerNum: 10, name: 'AI_0', password: 'ai0', assignedTeams: [1] },
+        ],
+      },
+    });
+    expect(fs.existsSync(prLogPath)).toBe(false);
+    await runner.stop();
+  });
 });

@@ -9,8 +9,13 @@ export const DEFAULT_ALLOWED_REPLAY_HOSTS = [
 ] as const;
 
 export const DEFAULT_MAX_REPLAY_BYTES = 50 * 1024 * 1024;
+export const DEFAULT_MAX_METADATA_BYTES = 1024 * 1024;
 export const DEFAULT_MAX_REDIRECTS = 3;
 export const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
+
+const BAR_REPLAY_PAGE_PATH_RE = /^\/replays\/([0-9a-f]{32})\/?$/i;
+const BAR_REPLAY_OVH_BASE =
+  'https://storage.uk.cloud.ovh.net/v1/AUTH_10286efc0d334efd917d476d7183232e/BAR/demos/';
 
 export type UrlGuardErrorCode =
   | 'INVALID_URL'
@@ -186,14 +191,7 @@ const defaultLookup: LookupFn = async (hostname, options) => {
   return dns.lookup(hostname, options);
 };
 
-/**
- * Validates that a replay URL uses HTTPS on an allowlisted BAR replay host and
- * that every resolved DNS address is a public routable IP.
- */
-export async function validateReplayUrl(
-  rawUrl: string,
-  options?: UrlGuardOptions,
-): Promise<URL> {
+function parseHttpsBasicUrl(rawUrl: string): URL {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -221,6 +219,19 @@ export async function validateReplayUrl(
       `Replay URL must use default HTTPS port, got :${parsed.port}`,
     );
   }
+
+  return parsed;
+}
+
+/**
+ * Validates that a replay URL uses HTTPS on an allowlisted BAR replay host and
+ * that every resolved DNS address is a public routable IP.
+ */
+export async function validateReplayUrl(
+  rawUrl: string,
+  options?: UrlGuardOptions,
+): Promise<URL> {
+  const parsed = parseHttpsBasicUrl(rawUrl);
 
   const host = parsed.hostname.toLowerCase();
   const allowedHosts = new Set(
@@ -269,14 +280,56 @@ export async function validateReplayUrl(
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-/**
- * Fetches a replay from an allowlisted HTTPS URL with manual redirect
- * re-validation (max 3 hops) and a strict response size cap (default 50 MB).
- */
-export async function fetchGuardedReplay(
+function validateBarReplayFileName(fileName: unknown): string {
+  if (typeof fileName !== 'string') {
+    throw new UrlGuardError(
+      'INVALID_URL',
+      'BAR replay metadata is missing a valid fileName',
+    );
+  }
+  const trimmed = fileName.trim();
+  if (
+    trimmed.length <= 5 ||
+    !trimmed.endsWith('.sdfz') ||
+    trimmed.includes('/') ||
+    trimmed.includes('\\') ||
+    trimmed.includes('..') ||
+    /[\x00-\x1f\x7f]/.test(trimmed)
+  ) {
+    throw new UrlGuardError(
+      'INVALID_URL',
+      'BAR replay metadata contains an invalid replay fileName',
+    );
+  }
+  return trimmed;
+}
+
+function parseOvhUrlFromMetadataBuffer(buffer: Buffer): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(buffer.toString('utf8'));
+  } catch {
+    throw new UrlGuardError(
+      'FETCH_FAILED',
+      'BAR replay API returned invalid JSON metadata',
+    );
+  }
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new UrlGuardError(
+      'INVALID_URL',
+      'BAR replay metadata JSON must be an object',
+    );
+  }
+  const fileName = validateBarReplayFileName(
+    (parsed as { fileName?: unknown }).fileName,
+  );
+  return `${BAR_REPLAY_OVH_BASE}${encodeURIComponent(fileName)}`;
+}
+
+async function fetchGuardedRaw(
   rawUrl: string,
   options?: UrlGuardOptions,
-): Promise<{ buffer: Buffer; finalUrl: string }> {
+): Promise<{ buffer: Buffer; finalUrl: string; contentType: string | null }> {
   const maxRedirects = options?.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   const maxBytes = options?.maxBytes ?? DEFAULT_MAX_REPLAY_BYTES;
   const timeoutMs = options?.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
@@ -335,21 +388,30 @@ export async function fetchGuardedReplay(
       );
     }
 
+    const contentType = response.headers.get('content-type');
+    const effectiveMaxBytes =
+      contentType?.toLowerCase().includes('application/json')
+        ? Math.min(maxBytes, DEFAULT_MAX_METADATA_BYTES)
+        : maxBytes;
     const contentLengthHeader = response.headers.get('content-length');
     if (contentLengthHeader !== null) {
       const declaredBytes = Number(contentLengthHeader);
-      if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
+      if (Number.isFinite(declaredBytes) && declaredBytes > effectiveMaxBytes) {
         await response.body?.cancel().catch(() => {});
         throw new UrlGuardError(
           'SIZE_LIMIT_EXCEEDED',
-          `Replay size (${declaredBytes} bytes) exceeds ${maxBytes} byte limit`,
+          `Replay size (${declaredBytes} bytes) exceeds ${effectiveMaxBytes} byte limit`,
           413,
         );
       }
     }
 
     if (!response.body) {
-      return { buffer: Buffer.alloc(0), finalUrl: validatedUrl.toString() };
+      return {
+        buffer: Buffer.alloc(0),
+        finalUrl: validatedUrl.toString(),
+        contentType,
+      };
     }
 
     const reader = response.body.getReader();
@@ -363,11 +425,11 @@ export async function fetchGuardedReplay(
         if (!value) continue;
 
         totalBytes += value.byteLength;
-        if (totalBytes > maxBytes) {
+        if (totalBytes > effectiveMaxBytes) {
           await reader.cancel().catch(() => {});
           throw new UrlGuardError(
             'SIZE_LIMIT_EXCEEDED',
-            `Replay stream exceeded ${maxBytes} byte limit`,
+            `Replay stream exceeded ${effectiveMaxBytes} byte limit`,
             413,
           );
         }
@@ -380,6 +442,65 @@ export async function fetchGuardedReplay(
     return {
       buffer: Buffer.concat(chunks, totalBytes),
       finalUrl: validatedUrl.toString(),
+      contentType,
     };
   }
+}
+
+/**
+ * Fetches a replay from an allowlisted HTTPS URL (or resolves a
+ * `https://bar-rts.com/replays/<id>` / `api.bar-rts.com/replays/<id>` replay
+ * page/metadata URL into its OVH `.sdfz` URL) with manual redirect
+ * re-validation (max 3 hops) and a strict response size cap (default 50 MB).
+ */
+export async function fetchGuardedReplay(
+  rawUrl: string,
+  options?: UrlGuardOptions,
+): Promise<{ buffer: Buffer; finalUrl: string }> {
+  const parsed = parseHttpsBasicUrl(rawUrl);
+  const host = parsed.hostname.toLowerCase();
+  const replayMatch = BAR_REPLAY_PAGE_PATH_RE.exec(parsed.pathname);
+
+  if (host === 'bar-rts.com' || host === 'www.bar-rts.com') {
+    if (!replayMatch) {
+      throw new UrlGuardError(
+        'DISALLOWED_HOST',
+        `Host '${host}' is only allowed for /replays/<id> URLs`,
+      );
+    }
+    const apiUrl = `https://api.bar-rts.com/replays/${replayMatch[1]}`;
+    const meta = await fetchGuardedRaw(apiUrl, {
+      ...options,
+      maxBytes: Math.min(
+        options?.maxBytes ?? DEFAULT_MAX_METADATA_BYTES,
+        DEFAULT_MAX_METADATA_BYTES,
+      ),
+    });
+    const ovhUrl = parseOvhUrlFromMetadataBuffer(meta.buffer);
+    const fetched = await fetchGuardedRaw(ovhUrl, options);
+    return { buffer: fetched.buffer, finalUrl: fetched.finalUrl };
+  }
+
+  if (host === 'api.bar-rts.com' && replayMatch) {
+    const initial = await fetchGuardedRaw(rawUrl, options);
+    const isJson =
+      initial.contentType?.toLowerCase().includes('application/json') ||
+      initial.buffer.toString('utf8', 0, 16).trimStart().startsWith('{');
+    if (isJson) {
+      if (initial.buffer.length > DEFAULT_MAX_METADATA_BYTES) {
+        throw new UrlGuardError(
+          'SIZE_LIMIT_EXCEEDED',
+          `Replay metadata exceeds ${DEFAULT_MAX_METADATA_BYTES} byte limit`,
+          413,
+        );
+      }
+      const ovhUrl = parseOvhUrlFromMetadataBuffer(initial.buffer);
+      const fetched = await fetchGuardedRaw(ovhUrl, options);
+      return { buffer: fetched.buffer, finalUrl: fetched.finalUrl };
+    }
+    return { buffer: initial.buffer, finalUrl: initial.finalUrl };
+  }
+
+  const fetched = await fetchGuardedRaw(rawUrl, options);
+  return { buffer: fetched.buffer, finalUrl: fetched.finalUrl };
 }

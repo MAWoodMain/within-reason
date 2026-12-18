@@ -8,6 +8,7 @@ import {
   buildLaunchUri,
   formatFramesAsTime,
   formatMatchStatusLabel,
+  isLaunchEnabled,
   isMatchStatusActive,
 } from '../rosterLogic.js';
 
@@ -56,8 +57,21 @@ export class LaunchPanel {
     const claimedMembers = state.members.filter((m) => m.claimedPlayerNum !== null);
     const readyClaimedCount = claimedMembers.filter((m) => m.ready).length;
     const aiSlotCount = state.slots.filter((s) => s.mode === 'ai').length;
-    const canStart =
-      isHost && !activeMatch && (claimedMembers.length > 0 || aiSlotCount > 0);
+    const hasParticipants = claimedMembers.length > 0 || aiSlotCount > 0;
+    const allClaimedReady = readyClaimedCount === claimedMembers.length;
+    const canStart = isHost && !activeMatch && hasParticipants && allClaimedReady;
+
+    let startDisabledReason = '';
+    if (isHost && !activeMatch && !canStart) {
+      if (!hasParticipants) {
+        startDisabledReason =
+          'Claim at least one slot or assign an AI slot to enable Start Match.';
+      } else if (me && me.claimedPlayerNum !== null && !me.ready) {
+        startDisabledReason = 'Click Ready first to enable Start Match.';
+      } else {
+        startDisabledReason = `Waiting for all claimed players to ready up (${readyClaimedCount}/${claimedMembers.length} ready).`;
+      }
+    }
 
     const panel = el('aside', {
       className: 'panel launch-panel',
@@ -144,7 +158,9 @@ export class LaunchPanel {
           text: 'Start Match',
           attrs: {
             type: 'button',
-            ...(canStart ? {} : { disabled: '' }),
+            ...(canStart
+              ? {}
+              : { disabled: '', title: startDisabledReason }),
           },
         });
         startBtn.addEventListener('click', () => {
@@ -166,11 +182,11 @@ export class LaunchPanel {
 
     panel.append(actionRow);
 
-    if (isHost && !canStart && !activeMatch) {
+    if (isHost && !canStart && !activeMatch && startDisabledReason) {
       panel.append(
         el('p', {
           className: 'hint-note',
-          text: 'Claim at least one slot or assign an AI slot to enable Start Match.',
+          text: startDisabledReason,
         }),
       );
     }
@@ -272,14 +288,38 @@ export class LaunchPanel {
         joinToken,
       );
       const cliCommand = buildCliFallbackCommand(launchUri);
+      const launchEnabled = isLaunchEnabled(state.matchStatus);
 
       const launchLink = el('a', {
-        className: 'btn btn-launch btn-lg',
+        className: `btn btn-launch btn-lg${launchEnabled ? '' : ' is-disabled'}`,
         text: `Launch BAR as ${myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player'}`,
         attrs: {
           href: launchUri,
+          ...(launchEnabled
+            ? {}
+            : {
+                'aria-disabled': 'true',
+                tabindex: '-1',
+                title:
+                  'Start the match first — Launch BAR activates once the server is listening',
+              }),
         },
       });
+      if (!launchEnabled) {
+        launchLink.addEventListener('click', (e) => {
+          e.preventDefault();
+        });
+      }
+
+      if (!launchEnabled) {
+        launchBlock.append(
+          el('p', {
+            className: 'hint-note launch-guard-note',
+            text: 'Start the match first — Launch BAR activates once the server is listening (WAITING_FOR_CLIENTS or later).',
+            attrs: { role: 'status' },
+          }),
+        );
+      }
 
       const cliLabel = el('span', {
         className: 'cli-label',

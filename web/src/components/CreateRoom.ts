@@ -251,7 +251,7 @@ export class CreateRoomView {
         }),
         el('span', {
           className: 'field-hint',
-          text: 'Direct HTTPS link to a .sdfz file (e.g. from bar-rts.com).',
+          text: 'Paste a https://bar-rts.com/replays/<id> page link directly, or a direct HTTPS link to a .sdfz file.',
           attrs: { id: 'replay-url-hint' },
         }),
       );
@@ -261,7 +261,7 @@ export class CreateRoomView {
           id: 'replay-url-input',
           name: 'replayUrl',
           type: 'url',
-          placeholder: 'https://api.bar-rts.com/replays/...',
+          placeholder: 'https://bar-rts.com/replays/...',
           'aria-describedby': 'replay-url-hint',
           autocorrect: 'off',
           autocapitalize: 'none',

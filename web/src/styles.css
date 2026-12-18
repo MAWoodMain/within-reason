@@ -365,7 +365,9 @@ body {
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.btn:disabled {
+.btn:disabled,
+.btn[aria-disabled='true'],
+.btn.is-disabled {
   opacity: 0.48;
   cursor: not-allowed;
 }
@@ -1026,6 +1028,14 @@ body {
   margin: 0;
   font-size: 0.83rem;
   color: var(--text-muted);
+}
+
+.launch-guard-note {
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: var(--warn-bg);
+  color: #fde68a;
 }
 
 .leave-btn {

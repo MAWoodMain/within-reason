@@ -12,6 +12,7 @@ import {
   formatMatchStatusLabel,
   getSlotActionModel,
   groupSlotsByAllyTeam,
+  isLaunchEnabled,
   parseTimeToFrames,
   teamColorToCss,
 } from '../src/rosterLogic.js';
@@ -278,5 +279,16 @@ describe('launch URI, CLI fallback, invite links, status labels, and colors', ()
 
     expect(teamColorToCss([1, 0.5, 0], 0)).toBe('rgb(255, 128, 0)');
     expect(teamColorToCss(null, 2)).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it('enables Launch BAR only once matchStatus indicates spring-dedicated is listening', () => {
+    expect(isLaunchEnabled('IDLE')).toBe(false);
+    expect(isLaunchEnabled('STOPPED')).toBe(false);
+    expect(isLaunchEnabled('ERROR')).toBe(false);
+
+    expect(isLaunchEnabled('WAITING_FOR_CLIENTS')).toBe(true);
+    expect(isLaunchEnabled('REPLAYING_DEMO')).toBe(true);
+    expect(isLaunchEnabled('SYNC_BARRIER')).toBe(true);
+    expect(isLaunchEnabled('LIVE')).toBe(true);
   });
 });

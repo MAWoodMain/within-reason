@@ -730,3 +730,179 @@ func TestBuildPrDownloaderEnvDefaultsAndOverrides(t *testing.T) {
 		t.Errorf("expected 1 PRD_HTTP_SEARCH_URL entry, got %d", count)
 	}
 }
+
+func TestDefaultAssetCacheDir(t *testing.T) {
+	t.Run("linux", func(t *testing.T) {
+		t.Setenv("HOME", "/home/alice")
+		got := DefaultAssetCacheDir("linux")
+		want := filepath.Join("/home/alice", ".bar-resume", "data")
+		if got != want {
+			t.Errorf("DefaultAssetCacheDir(linux) = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("windows", func(t *testing.T) {
+		t.Setenv("LOCALAPPDATA", `C:\Users\Alice\AppData\Local`)
+		got := DefaultAssetCacheDir("windows")
+		want := `C:\Users\Alice\AppData\Local\bar-resume\data`
+		if got != want {
+			t.Errorf("DefaultAssetCacheDir(windows) = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestBuildSpringEnvAndArgsWithCache(t *testing.T) {
+	install := detect.BarInstall{
+		DataDir:   "/bar/readonly/data",
+		EngineBin: "/bar/readonly/data/engine/recoil_2026.09.03/spring",
+	}
+	isolatedDir := "/tmp/isolated-launch"
+	cacheDir := "/home/alice/.bar-resume/data"
+	scriptPath := "/tmp/isolated-launch/script.txt"
+
+	envLinux, _ := BuildSpringEnvAndArgsWithCache("linux", install, isolatedDir, cacheDir, scriptPath)
+	assertSingleEnvVar(t, envLinux, "SPRING_DATADIR", isolatedDir+":"+cacheDir+":"+install.DataDir)
+
+	// When cacheDir equals isolatedDir, avoid duplicate entry
+	envSame, _ := BuildSpringEnvAndArgsWithCache("linux", install, isolatedDir, isolatedDir, scriptPath)
+	assertSingleEnvVar(t, envSame, "SPRING_DATADIR", isolatedDir+":"+install.DataDir)
+
+	winInstall := detect.BarInstall{
+		DataDir:   `C:\BAR\data`,
+		EngineBin: `C:\BAR\data\engine\recoil_2026.09.03\spring.exe`,
+	}
+	winIsolated := `C:\Temp\launch-1`
+	winCache := `C:\Users\Alice\AppData\Local\bar-resume\data`
+	winScript := `C:\Temp\launch-1\script.txt`
+	envWin, _ := BuildSpringEnvAndArgsWithCache("windows", winInstall, winIsolated, winCache, winScript)
+	assertSingleEnvVar(t, envWin, "SPRING_DATADIR", winIsolated+";"+winCache+";"+winInstall.DataDir)
+}
+
+func TestRunJoin_UsesPersistentAssetCacheAcrossLaunches(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell mock")
+	}
+
+	tmp := t.TempDir()
+	barData := filepath.Join(tmp, "bar-data")
+	cacheDir := filepath.Join(tmp, "bar-resume-cache", "data")
+	prCallsFile := filepath.Join(tmp, "pr-calls.log")
+	springEnvLog := filepath.Join(tmp, "spring-datadir.log")
+
+	// Pre-populate game in barData, leave map missing so first RunJoin downloads it into cacheDir
+	pkgHash := "7f73e4132643185b0fc9d98c44b5b45c"
+	writeFile(t, filepath.Join(barData, "packages", pkgHash+".sdp"), []byte("sdp"), 0o644)
+	writeGzipFile(
+		t,
+		filepath.Join(barData, "rapid", "repos-cdn.beyondallreason.dev", "byar", "versions.gz"),
+		"byar:git:1d0dc3b,"+pkgHash+",,Beyond All Reason test-32279-1d0dc3b\n",
+	)
+	if err := os.MkdirAll(filepath.Join(barData, "maps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	prScript := filepath.Join(barData, "engine", "recoil_2026.09.03", "pr-downloader")
+	writeFile(t, prScript, []byte(`#!/bin/sh
+set -eu
+printf '%s\n' "$*" >> "`+prCallsFile+`"
+writepath=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "--filesystem-writepath" ]; then
+    writepath="$arg"
+  fi
+  prev="$arg"
+done
+mkdir -p "$writepath/maps"
+printf 'map-bytes' > "$writepath/maps/kings_assault_v1.3.sd7"
+`), 0o755)
+
+	springBin := filepath.Join(barData, "engine", "recoil_2026.09.03", "spring")
+	writeFile(t, springBin, []byte(`#!/bin/sh
+set -eu
+printf '%s\n' "$SPRING_DATADIR" >> "`+springEnvLog+`"
+`), 0o755)
+
+	payload := validPayload()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(payload)
+	}))
+	defer srv.Close()
+
+	rawURI, err := BuildJoinURI(srv.URL, "room-cache", "tok-cache")
+	if err != nil {
+		t.Fatalf("BuildJoinURI failed: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Launch 1: IsolatedDir is empty -> creates temp dir, downloads map into cacheDir
+	if err := RunJoin(ctx, JoinOptions{
+		URI:            rawURI,
+		BarDirOverride: barData,
+		AssetCacheDir:  cacheDir,
+		HTTPClient:     srv.Client(),
+		Wait:           true,
+	}); err != nil {
+		t.Fatalf("first RunJoin failed: %v", err)
+	}
+
+	// Launch 2: IsolatedDir is empty -> creates a fresh temp dir, finds map in cacheDir, skips pr-downloader
+	if err := RunJoin(ctx, JoinOptions{
+		URI:            rawURI,
+		BarDirOverride: barData,
+		AssetCacheDir:  cacheDir,
+		HTTPClient:     srv.Client(),
+		Wait:           true,
+	}); err != nil {
+		t.Fatalf("second RunJoin failed: %v", err)
+	}
+
+	prRaw, err := os.ReadFile(prCallsFile)
+	if err != nil {
+		t.Fatalf("read prCallsFile: %v", err)
+	}
+	prCalls := strings.Split(strings.TrimSpace(string(prRaw)), "\n")
+	if len(prCalls) != 1 {
+		t.Fatalf("expected pr-downloader to run exactly once across 2 launches, got %d calls: %v", len(prCalls), prCalls)
+	}
+	if !strings.Contains(prCalls[0], "--filesystem-writepath "+cacheDir) {
+		t.Errorf("expected pr-downloader writepath %q, got %q", cacheDir, prCalls[0])
+	}
+
+	// Verify map persisted in cacheDir and barData/maps remained untouched
+	if _, err := os.Stat(filepath.Join(cacheDir, "maps", "kings_assault_v1.3.sd7")); err != nil {
+		t.Errorf("expected cached map in %q: %v", cacheDir, err)
+	}
+	barMaps, err := os.ReadDir(filepath.Join(barData, "maps"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(barMaps) != 0 {
+		t.Errorf("barData/maps should remain untouched, got %v", barMaps)
+	}
+
+	// Verify SPRING_DATADIR contains <tempIsolatedDir>:<cacheDir>:<barData> on both launches
+	envRaw, err := os.ReadFile(springEnvLog)
+	if err != nil {
+		t.Fatalf("read springEnvLog: %v", err)
+	}
+	envLines := strings.Split(strings.TrimSpace(string(envRaw)), "\n")
+	if len(envLines) != 2 {
+		t.Fatalf("expected 2 spring runs, got %d: %v", len(envLines), envLines)
+	}
+	for i, line := range envLines {
+		parts := strings.Split(line, ":")
+		if len(parts) != 3 {
+			t.Fatalf("run %d SPRING_DATADIR = %q, expected 3 colon-separated parts", i+1, line)
+		}
+		if parts[1] != cacheDir || parts[2] != barData {
+			t.Errorf("run %d SPRING_DATADIR = %q, want <temp>:%s:%s", i+1, line, cacheDir, barData)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(parts[0]) })
+	}
+	if envLines[0] == envLines[1] {
+		t.Errorf("expected distinct per-launch isolated temp dirs, got identical %q", envLines[0])
+	}
+}

@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 import type { MatchStatus, ResumeConfigJson } from '@bar-resume/shared';
 
@@ -30,6 +31,10 @@ export interface MatchStateEvent {
 export interface MatchRunnerOptions {
   /** Directory containing BAR read-only assets (maps, packages, pool, rapid) and engine/recoil_<version>/ */
   barDataDir?: string;
+  /** Persistent writable cache for auto-downloaded maps/games (defaults to BAR_RESUME_CACHE_DIR or ~/.bar-resume/data) */
+  assetCacheDir?: string;
+  /** Path to pr-downloader binary (defaults to <barDataDir>/engine/recoil_<engineVersion>/pr-downloader) */
+  prDownloaderBin?: string;
   /** Path to patched spring-dedicated binary (defaults to repo engine-patch/build/spring-dedicated) */
   dedicatedBin?: string;
   /** Path to spring-headless binary (defaults to <barDataDir>/engine/recoil_<engineVersion>/spring-headless) */
@@ -47,6 +52,8 @@ export interface MatchRunnerOptions {
 export interface MatchStartOptions {
   roomId?: string;
   engineVersion: string;
+  mapName?: string;
+  gameType?: string;
   targetFrame: number;
   demoBuffer: Buffer;
   resumeConfig: ResumeConfigJson;
@@ -65,6 +72,10 @@ const DEFAULT_STARTUP_TIMEOUT_MS = 20_000;
 const DEFAULT_STOP_GRACE_MS = 5_000;
 const SIGKILL_WAIT_MS = 2_000;
 const MAX_RECENT_LOGS = 80;
+
+const BAR_PRD_HTTP_SEARCH_URL = 'https://files-cdn.beyondallreason.dev/find';
+const BAR_PRD_RAPID_USE_STREAMER = 'false';
+const BAR_PRD_RAPID_REPO_MASTER = 'https://repos-cdn.beyondallreason.dev/repos.gz';
 
 const READONLY_BAR_DIRS = ['maps', 'packages', 'pool', 'rapid'] as const;
 const ENGINE_ASSET_NAMES = [
@@ -134,6 +145,258 @@ function resolveDefaultBarDataDir(): string {
   return flatpakDir;
 }
 
+function resolveDefaultAssetCacheDir(): string {
+  if (process.env.BAR_RESUME_CACHE_DIR) {
+    return process.env.BAR_RESUME_CACHE_DIR;
+  }
+  return path.join(os.homedir(), '.bar-resume', 'data');
+}
+
+function buildPrDownloaderEnv(
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...baseEnv };
+  if (!env.PRD_HTTP_SEARCH_URL?.trim()) {
+    env.PRD_HTTP_SEARCH_URL = BAR_PRD_HTTP_SEARCH_URL;
+  }
+  if (!env.PRD_RAPID_USE_STREAMER?.trim()) {
+    env.PRD_RAPID_USE_STREAMER = BAR_PRD_RAPID_USE_STREAMER;
+  }
+  if (!env.PRD_RAPID_REPO_MASTER?.trim()) {
+    env.PRD_RAPID_REPO_MASTER = BAR_PRD_RAPID_REPO_MASTER;
+  }
+  return env;
+}
+
+function normalizeAssetName(name: string): string {
+  return name.trim().toLowerCase().replace(/ /g, '_');
+}
+
+function archiveCacheHasAsset(
+  dir: string,
+  displayName: string,
+  assetSubdir: string,
+): boolean {
+  const cacheDir = path.join(dir, 'cache');
+  if (!fs.existsSync(cacheDir)) {
+    return false;
+  }
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(cacheDir);
+  } catch {
+    return false;
+  }
+  const wantLine = `name = ${JSON.stringify(displayName)},`;
+  for (const entry of entries) {
+    if (!entry.startsWith('ArchiveCache') || !entry.endsWith('.lua')) {
+      continue;
+    }
+    let content: string;
+    try {
+      content = fs.readFileSync(path.join(cacheDir, entry), 'utf8');
+    } catch {
+      continue;
+    }
+    let currentArchiveFile = '';
+    let currentPath = '';
+    let archivedataDepth = 0;
+    for (const rawLine of content.split(/\r?\n/)) {
+      const trimmed = rawLine.trim();
+      if (archivedataDepth === 0) {
+        if (trimmed === 'archivedata = {') {
+          archivedataDepth = 1;
+          continue;
+        }
+        if (trimmed.startsWith('name = "') && trimmed.endsWith('",')) {
+          currentArchiveFile = trimmed.slice(8, -2);
+        } else if (trimmed.startsWith('path = "') && trimmed.endsWith('",')) {
+          currentPath = trimmed.slice(8, -2);
+        }
+        continue;
+      }
+      if (trimmed.endsWith('{')) {
+        archivedataDepth += 1;
+        continue;
+      }
+      if (trimmed === '},' || trimmed === '}') {
+        archivedataDepth -= 1;
+        if (archivedataDepth <= 0) {
+          archivedataDepth = 0;
+          currentArchiveFile = '';
+          currentPath = '';
+        }
+        continue;
+      }
+      if (archivedataDepth === 1 && trimmed === wantLine && currentArchiveFile) {
+        if (
+          currentPath &&
+          fs.existsSync(path.join(currentPath, currentArchiveFile))
+        ) {
+          return true;
+        }
+        if (
+          fs.existsSync(path.join(dir, assetSubdir, currentArchiveFile))
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function hasMapAsset(dir: string, mapName: string): boolean {
+  if (!dir.trim() || !mapName.trim()) {
+    return false;
+  }
+  const wantNorm = normalizeAssetName(mapName);
+  const mapsDir = path.join(dir, 'maps');
+  if (fs.existsSync(mapsDir)) {
+    try {
+      for (const entry of fs.readdirSync(mapsDir, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          continue;
+        }
+        const ext = path.extname(entry.name).toLowerCase();
+        if (ext !== '.sd7' && ext !== '.sdz') {
+          continue;
+        }
+        const stem = entry.name.slice(0, entry.name.length - ext.length);
+        if (stem === mapName || normalizeAssetName(stem) === wantNorm) {
+          return true;
+        }
+      }
+    } catch {
+      // Ignore unreadable maps dir
+    }
+  }
+  return archiveCacheHasAsset(dir, mapName, 'maps');
+}
+
+function findVersionsGzFiles(dir: string): string[] {
+  const results: string[] = [];
+  const stack = [dir];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const fullPath = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.name === 'versions.gz') {
+        results.push(fullPath);
+      }
+    }
+  }
+  return results;
+}
+
+function hasGameAsset(searchDirs: string[], gameType: string): boolean {
+  if (!gameType.trim()) {
+    return false;
+  }
+  const targetTag = gameType.replace(/^rapid:\/\//, '');
+
+  for (const dir of searchDirs) {
+    const rapidRoot = path.join(dir, 'rapid');
+    if (!fs.existsSync(rapidRoot)) {
+      continue;
+    }
+    const matchedHashes: string[] = [];
+    for (const gzPath of findVersionsGzFiles(rapidRoot)) {
+      try {
+        const text = zlib.gunzipSync(fs.readFileSync(gzPath)).toString('utf8');
+        for (const rawLine of text.split(/\r?\n/)) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          const firstComma = line.indexOf(',');
+          if (firstComma === -1) continue;
+          const secondComma = line.indexOf(',', firstComma + 1);
+          if (secondComma === -1) continue;
+          const thirdComma = line.indexOf(',', secondComma + 1);
+          if (thirdComma === -1) continue;
+          const tag = line.slice(0, firstComma);
+          const md5Hash = line.slice(firstComma + 1, secondComma);
+          const displayName = line.slice(thirdComma + 1);
+          if (!md5Hash) continue;
+          if (displayName === gameType || tag === targetTag) {
+            matchedHashes.push(md5Hash);
+          }
+        }
+      } catch {
+        // Ignore corrupt/unreadable versions.gz
+      }
+    }
+    for (const hash of matchedHashes) {
+      for (const candidateDir of searchDirs) {
+        const pkgPath = path.join(candidateDir, 'packages', `${hash}.sdp`);
+        if (fs.existsSync(pkgPath)) {
+          return true;
+        }
+      }
+    }
+  }
+
+  const wantNorm = normalizeAssetName(gameType);
+  for (const dir of searchDirs) {
+    const gamesDir = path.join(dir, 'games');
+    if (fs.existsSync(gamesDir)) {
+      try {
+        for (const entry of fs.readdirSync(gamesDir, { withFileTypes: true })) {
+          const ext = path.extname(entry.name).toLowerCase();
+          if (ext !== '.sd7' && ext !== '.sdz' && ext !== '.sdd') {
+            continue;
+          }
+          const stem = entry.name.slice(0, entry.name.length - ext.length);
+          if (stem === gameType || normalizeAssetName(stem) === wantNorm) {
+            return true;
+          }
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    if (
+      archiveCacheHasAsset(dir, gameType, 'packages') ||
+      archiveCacheHasAsset(dir, gameType, 'games')
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function resolvePrDownloaderBin(
+  barDataDir: string,
+  engineDir: string,
+  overrideBin?: string,
+): string | null {
+  if (overrideBin) {
+    return path.resolve(overrideBin);
+  }
+  if (process.env.BAR_PR_DOWNLOADER_BIN) {
+    return path.resolve(process.env.BAR_PR_DOWNLOADER_BIN);
+  }
+  const candidates = [
+    path.join(engineDir, 'pr-downloader'),
+    path.join(barDataDir, 'bin', 'pr-downloader'),
+    path.join(barDataDir, 'pr-downloader'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+}
+
 function formatEngineDirName(engineVersion: string): string {
   return engineVersion.startsWith('recoil_')
     ? engineVersion
@@ -146,25 +409,125 @@ function assertSafeIniToken(value: string, fieldName: string): void {
   }
 }
 
+function pathExistsNoFollow(targetPath: string): boolean {
+  try {
+    fs.lstatSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function symlinkIfExists(src: string, dst: string): void {
   if (!fs.existsSync(src)) {
     return;
   }
   const stat = fs.statSync(src);
-  if (fs.existsSync(dst)) {
+  if (pathExistsNoFollow(dst)) {
     return;
   }
   fs.symlinkSync(src, dst, stat.isDirectory() ? 'dir' : 'file');
+}
+
+function mergeFlatAssetDir(dstDir: string, srcDirs: string[]): void {
+  fs.mkdirSync(dstDir, { recursive: true });
+  for (const srcDir of srcDirs) {
+    if (!fs.existsSync(srcDir)) {
+      continue;
+    }
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(srcDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const srcPath = path.join(srcDir, entry.name);
+      const dstPath = path.join(dstDir, entry.name);
+      if (pathExistsNoFollow(dstPath)) {
+        continue;
+      }
+      const stat = fs.statSync(srcPath);
+      fs.symlinkSync(srcPath, dstPath, stat.isDirectory() ? 'dir' : 'file');
+    }
+  }
+}
+
+function mergeRecursiveAssetDir(dstDir: string, srcDirs: string[]): void {
+  const existingSrcs = srcDirs.filter((d) => fs.existsSync(d));
+  if (existingSrcs.length === 0) {
+    return;
+  }
+  fs.mkdirSync(dstDir, { recursive: true });
+
+  const entriesByName = new Map<string, string[]>();
+  for (const srcDir of existingSrcs) {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(srcDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const fullPath = path.join(srcDir, entry.name);
+      let list = entriesByName.get(entry.name);
+      if (!list) {
+        list = [];
+        entriesByName.set(entry.name, list);
+      }
+      list.push(fullPath);
+    }
+  }
+
+  for (const [name, paths] of entriesByName) {
+    const dstPath = path.join(dstDir, name);
+    if (pathExistsNoFollow(dstPath)) {
+      continue;
+    }
+    const dirPaths = paths.filter((p) => {
+      try {
+        return fs.statSync(p).isDirectory();
+      } catch {
+        return false;
+      }
+    });
+    if (dirPaths.length > 1) {
+      mergeRecursiveAssetDir(dstPath, dirPaths);
+    } else {
+      symlinkIfExists(paths[0], dstPath);
+    }
+  }
 }
 
 function linkIsolationAssets(
   writeDir: string,
   barDataDir: string,
   engineDir: string,
+  assetCacheDir?: string,
 ): void {
   fs.mkdirSync(writeDir, { recursive: true });
+  const hasDistinctCache =
+    Boolean(assetCacheDir) && path.resolve(assetCacheDir!) !== path.resolve(barDataDir);
+
   for (const subdir of READONLY_BAR_DIRS) {
-    symlinkIfExists(path.join(barDataDir, subdir), path.join(writeDir, subdir));
+    const barSub = path.join(barDataDir, subdir);
+    const cacheSub = hasDistinctCache ? path.join(assetCacheDir!, subdir) : null;
+    const dstSub = path.join(writeDir, subdir);
+
+    if (subdir === 'maps') {
+      const sources = cacheSub ? [barSub, cacheSub] : [barSub];
+      mergeFlatAssetDir(dstSub, sources);
+    } else if (subdir === 'packages') {
+      if (cacheSub && fs.existsSync(cacheSub)) {
+        mergeFlatAssetDir(dstSub, [barSub, cacheSub]);
+      } else {
+        symlinkIfExists(barSub, dstSub);
+      }
+    } else if (cacheSub && fs.existsSync(cacheSub)) {
+      mergeRecursiveAssetDir(dstSub, [barSub, cacheSub]);
+    } else {
+      symlinkIfExists(barSub, dstSub);
+    }
   }
   for (const asset of ENGINE_ASSET_NAMES) {
     symlinkIfExists(path.join(engineDir, asset), path.join(writeDir, asset));
@@ -292,6 +655,9 @@ export class MatchRunner extends EventEmitter {
     const barDataDir = path.resolve(
       this.options.barDataDir ?? resolveDefaultBarDataDir(),
     );
+    const assetCacheDir = path.resolve(
+      this.options.assetCacheDir ?? resolveDefaultAssetCacheDir(),
+    );
     const engineDir = path.join(
       barDataDir,
       'engine',
@@ -345,8 +711,15 @@ export class MatchRunner extends EventEmitter {
     activeRunners.add(this);
 
     try {
+      if (workers.length > 0 && (config.mapName || config.gameType)) {
+        await this.ensureAssets(barDataDir, assetCacheDir, engineDir, config);
+        if (this.stopping) {
+          throw new MatchCancelledError('Match stopped during startup');
+        }
+      }
+
       const dedicatedDir = path.join(this.workDir, 'server');
-      linkIsolationAssets(dedicatedDir, barDataDir, engineDir);
+      linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
 
       fs.writeFileSync(
         path.join(dedicatedDir, 'springsettings.cfg'),
@@ -375,6 +748,7 @@ export class MatchRunner extends EventEmitter {
       const preparedWorkers = this.prepareWorkerDirectories(
         this.workDir,
         barDataDir,
+        assetCacheDir,
         engineDir,
         widgetSrc,
         hostPort,
@@ -587,9 +961,115 @@ export class MatchRunner extends EventEmitter {
     );
   }
 
+  private async ensureAssets(
+    barDataDir: string,
+    assetCacheDir: string,
+    engineDir: string,
+    config: MatchStartOptions,
+  ): Promise<void> {
+    const searchDirs =
+      path.resolve(assetCacheDir) === path.resolve(barDataDir)
+        ? [barDataDir]
+        : [barDataDir, assetCacheDir];
+    const mapName = config.mapName?.trim() ?? '';
+    const gameType = config.gameType?.trim() ?? '';
+
+    const hasMap =
+      !mapName ||
+      searchDirs.some((dir) => hasMapAsset(dir, mapName));
+    const hasGame = !gameType || hasGameAsset(searchDirs, gameType);
+    if (hasMap && hasGame) {
+      return;
+    }
+
+    const prBin = resolvePrDownloaderBin(
+      barDataDir,
+      engineDir,
+      this.options.prDownloaderBin,
+    );
+    if (!prBin || !fs.existsSync(prBin)) {
+      const missing: string[] = [];
+      if (!hasGame) missing.push(`game "${gameType}"`);
+      if (!hasMap) missing.push(`map "${mapName}"`);
+      throw new Error(
+        `Missing required assets (${missing.join(', ')}) and pr-downloader binary was not found at ${prBin ?? '<unknown>'}`,
+      );
+    }
+
+    await fs.promises.mkdir(assetCacheDir, { recursive: true });
+    const args = ['--filesystem-writepath', assetCacheDir];
+    if (!hasGame) {
+      args.push('--download-game', gameType);
+    }
+    if (!hasMap) {
+      args.push('--download-map', mapName);
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const proc = spawn(prBin, args, {
+        env: buildPrDownloaderEnv(),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      if (proc.pid === undefined) {
+        reject(new Error(`Failed to spawn pr-downloader: ${prBin}`));
+        return;
+      }
+
+      const tracked: TrackedChild = {
+        label: 'pr-downloader',
+        isDedicated: false,
+        proc,
+        pid: proc.pid,
+      };
+      this.children.push(tracked);
+
+      const output: string[] = [];
+      const pushOut = (line: string) => {
+        output.push(line);
+        if (output.length > 40) {
+          output.shift();
+        }
+        this.pushLog(`[pr-downloader] ${line}`);
+      };
+      attachLineReader(proc.stdout, pushOut);
+      attachLineReader(proc.stderr, pushOut);
+
+      const removeTracked = () => {
+        const idx = this.children.indexOf(tracked);
+        if (idx !== -1) {
+          this.children.splice(idx, 1);
+        }
+      };
+
+      proc.once('error', (err) => {
+        removeTracked();
+        reject(new Error(`pr-downloader failed to start: ${err.message}`));
+      });
+
+      proc.once('exit', (code, signal) => {
+        removeTracked();
+        if (this.stopping) {
+          reject(new MatchCancelledError('Match stopped during asset download'));
+          return;
+        }
+        if (code === 0) {
+          resolve();
+          return;
+        }
+        const detail = output.length > 0 ? `\n${output.join('\n')}` : '';
+        reject(
+          new Error(
+            `pr-downloader failed (code=${String(code)}, signal=${String(signal)})${detail}`,
+          ),
+        );
+      });
+    });
+  }
+
   private prepareWorkerDirectories(
     workDir: string,
     barDataDir: string,
+    assetCacheDir: string,
     engineDir: string,
     widgetSrc: string,
     hostPort: number,
@@ -620,7 +1100,7 @@ export class MatchRunner extends EventEmitter {
       assertSafeIniToken(worker.password, 'worker.password');
 
       const writeDir = path.join(workDir, `worker-${worker.workerIndex}`);
-      linkIsolationAssets(writeDir, barDataDir, engineDir);
+      linkIsolationAssets(writeDir, barDataDir, engineDir, assetCacheDir);
 
       fs.writeFileSync(
         path.join(writeDir, 'springsettings.cfg'),
@@ -963,6 +1443,8 @@ export function createMatchRunnerController(
         await runner.start({
           roomId: ctx.roomId,
           engineVersion: ctx.roomState.replay.engineVersion,
+          mapName: ctx.roomState.replay.mapName,
+          gameType: ctx.roomState.replay.gameType,
           targetFrame: ctx.targetFrame,
           demoBuffer: ctx.demoBuffer,
           resumeConfig: ctx.resumeConfig,

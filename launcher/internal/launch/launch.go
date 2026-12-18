@@ -49,10 +49,42 @@ type JoinOptions struct {
 	EngineBinOverride string
 	SkipAssetDownload bool
 	IsolatedDir       string
+	AssetCacheDir     string
 	HTTPClient        *http.Client
 	Wait              bool
 	Stdout            io.Writer
 	Stderr            io.Writer
+}
+
+// DefaultAssetCacheDir returns the persistent per-user asset cache directory
+// (~/.bar-resume/data on Linux, %LOCALAPPDATA%\bar-resume\data on Windows).
+func DefaultAssetCacheDir(goos string) string {
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	if goos == "windows" {
+		localAppData := os.Getenv("LOCALAPPDATA")
+		if localAppData == "" {
+			if userProfile := os.Getenv("USERPROFILE"); userProfile != "" {
+				localAppData = joinPartsForOS(goos, userProfile, "AppData", "Local")
+			}
+		}
+		if localAppData == "" {
+			return ""
+		}
+		return joinPartsForOS(goos, localAppData, "bar-resume", "data")
+	}
+
+	home := os.Getenv("HOME")
+	if home == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			home = h
+		}
+	}
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".bar-resume", "data")
 }
 
 // BuildJoinURI builds a validated bar-resume://join?... URI from its parts.
@@ -241,6 +273,13 @@ func RenderClientScript(p LaunchPayload) string {
 // ConfigHandlerImpl::RemoveDeprecated/RemoveDefaults from rewriting read-only
 // springsettings.cfg files inside install.DataDir or its engine directory.
 func BuildSpringEnvAndArgs(goos string, install detect.BarInstall, isolatedDir string, scriptPath string) (env []string, args []string) {
+	return BuildSpringEnvAndArgsWithCache(goos, install, isolatedDir, "", scriptPath)
+}
+
+// BuildSpringEnvAndArgsWithCache builds the SPRING_DATADIR environment (including
+// an optional persistent cacheDir between isolatedDir and install.DataDir) and
+// direct argv slice for launching stock spring without symlinks or a shell.
+func BuildSpringEnvAndArgsWithCache(goos string, install detect.BarInstall, isolatedDir string, cacheDir string, scriptPath string) (env []string, args []string) {
 	if goos == "" {
 		goos = runtime.GOOS
 	}
@@ -248,7 +287,14 @@ func BuildSpringEnvAndArgs(goos string, install detect.BarInstall, isolatedDir s
 	if goos == "windows" {
 		sep = ";"
 	}
-	springDataDir := isolatedDir + sep + install.DataDir
+	dirs := []string{isolatedDir}
+	if trimmedCache := strings.TrimSpace(cacheDir); trimmedCache != "" && trimmedCache != isolatedDir && trimmedCache != install.DataDir {
+		dirs = append(dirs, trimmedCache)
+	}
+	if strings.TrimSpace(install.DataDir) != "" {
+		dirs = append(dirs, install.DataDir)
+	}
+	springDataDir := strings.Join(dirs, sep)
 
 	baseEnv := os.Environ()
 	env = make([]string, 0, len(baseEnv)+1)
@@ -266,11 +312,23 @@ func BuildSpringEnvAndArgs(goos string, install detect.BarInstall, isolatedDir s
 	return env, args
 }
 
-func joinChildForOS(goos, dir, child string) string {
-	if goos == "windows" && runtime.GOOS != "windows" && strings.Contains(dir, `\`) {
-		return strings.TrimRight(dir, `\/`) + `\` + child
+func joinPartsForOS(goos string, elem ...string) string {
+	if goos == "windows" && runtime.GOOS != "windows" && len(elem) > 0 && strings.Contains(elem[0], `\`) {
+		cleaned := make([]string, 0, len(elem))
+		for i, part := range elem {
+			if i == 0 {
+				cleaned = append(cleaned, strings.TrimRight(part, `\/`))
+			} else {
+				cleaned = append(cleaned, strings.Trim(part, `\/`))
+			}
+		}
+		return strings.Join(cleaned, `\`)
 	}
-	return filepath.Join(dir, child)
+	return filepath.Join(elem...)
+}
+
+func joinChildForOS(goos, dir, child string) string {
+	return joinPartsForOS(goos, dir, child)
 }
 
 // EnsureAssets verifies that the requested map and Rapid game archive are
@@ -397,17 +455,29 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 	}
 
 	isolatedDir := strings.TrimSpace(opts.IsolatedDir)
+	cacheDir := strings.TrimSpace(opts.AssetCacheDir)
 	if isolatedDir == "" {
 		isolatedDir, err = os.MkdirTemp("", "bar-resume-launch-*")
 		if err != nil {
 			return fmt.Errorf("create isolated launch directory: %w", err)
 		}
-	} else if err := os.MkdirAll(isolatedDir, 0o755); err != nil {
-		return fmt.Errorf("create isolated launch directory %q: %w", isolatedDir, err)
+		if cacheDir == "" {
+			cacheDir = DefaultAssetCacheDir(goos)
+		}
+		if cacheDir == "" {
+			cacheDir = isolatedDir
+		}
+	} else {
+		if err := os.MkdirAll(isolatedDir, 0o755); err != nil {
+			return fmt.Errorf("create isolated launch directory %q: %w", isolatedDir, err)
+		}
+		if cacheDir == "" {
+			cacheDir = isolatedDir
+		}
 	}
 
 	if !opts.SkipAssetDownload {
-		if err := EnsureAssets(ctx, install, isolatedDir, payload); err != nil {
+		if err := EnsureAssets(ctx, install, cacheDir, payload); err != nil {
 			return err
 		}
 	}
@@ -421,7 +491,7 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 		return fmt.Errorf("write client script %q: %w", scriptPath, err)
 	}
 
-	env, args := BuildSpringEnvAndArgs(goos, install, isolatedDir, scriptPath)
+	env, args := BuildSpringEnvAndArgsWithCache(goos, install, isolatedDir, cacheDir, scriptPath)
 
 	var cmd *exec.Cmd
 	if opts.Wait {

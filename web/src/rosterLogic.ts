@@ -307,6 +307,10 @@ export function isMatchStatusActive(status: MatchStatus): boolean {
   );
 }
 
+export function isLaunchEnabled(matchStatus: MatchStatus): boolean {
+  return isMatchStatusActive(matchStatus);
+}
+
 export function formatMatchStatusLabel(status: MatchStatus): {
   label: string;
   tone: 'idle' | 'progress' | 'live' | 'error';

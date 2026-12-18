@@ -289,5 +289,121 @@ describe('urlGuard', () => {
         }),
       ).rejects.toMatchObject({ code: 'SIZE_LIMIT_EXCEEDED' });
     });
+
+    it('auto-resolves bar-rts.com, www.bar-rts.com, and api.bar-rts.com replay ID URLs via validated metadata & OVH storage', async () => {
+      const replayId = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+      const fileName = '2026-12-17_21-32-57-555_Kings Assault v1.3_2026.09.03.sdfz';
+      const expectedOvhUrl =
+        'https://storage.uk.cloud.ovh.net/v1/AUTH_10286efc0d334efd917d476d7183232e/BAR/demos/' +
+        encodeURIComponent(fileName);
+      const demoBytes = Buffer.from('resolved-sdfz-payload');
+
+      const lookup = makeLookup({
+        'api.bar-rts.com': [{ address: '51.89.123.45', family: 4 }],
+        'storage.uk.cloud.ovh.net': [{ address: '51.89.200.10', family: 4 }],
+      });
+
+      for (const inputUrl of [
+        `https://bar-rts.com/replays/${replayId}`,
+        `https://www.bar-rts.com/replays/${replayId}/`,
+        `https://api.bar-rts.com/replays/${replayId}`,
+      ]) {
+        const seenUrls: string[] = [];
+        const fetchImpl: typeof fetch = async (input, init) => {
+          const url = String(input);
+          seenUrls.push(url);
+          expect(init?.redirect).toBe('manual');
+          if (url === `https://api.bar-rts.com/replays/${replayId}`) {
+            return new Response(JSON.stringify({ id: replayId, fileName }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          if (url === expectedOvhUrl) {
+            return new Response(demoBytes, { status: 200 });
+          }
+          return new Response('not found', { status: 404 });
+        };
+
+        const res = await fetchGuardedReplay(inputUrl, { lookup, fetchImpl });
+        expect(seenUrls).toEqual([
+          `https://api.bar-rts.com/replays/${replayId}`,
+          expectedOvhUrl,
+        ]);
+        expect(res.finalUrl).toBe(expectedOvhUrl);
+        expect(res.buffer.equals(demoBytes)).toBe(true);
+      }
+    });
+
+    it('rejects non-replay paths on bar-rts.com and invalid metadata fileNames or oversized JSON', async () => {
+      const replayId = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+      const lookup = makeLookup({
+        'api.bar-rts.com': [{ address: '51.89.123.45', family: 4 }],
+        'storage.uk.cloud.ovh.net': [{ address: '51.89.200.10', family: 4 }],
+      });
+
+      for (const badPathUrl of [
+        'https://bar-rts.com/anything-else',
+        'https://bar-rts.com/',
+        'https://bar-rts.com/replays/not-32-hex',
+        `https://www.bar-rts.com/replays/${replayId}/extra`,
+        'https://www.bar-rts.com/players/123',
+        `http://bar-rts.com/replays/${replayId}`,
+      ]) {
+        await expect(
+          validateReplayUrl(badPathUrl, { lookup }),
+        ).rejects.toThrow(UrlGuardError);
+        await expect(
+          fetchGuardedReplay(badPathUrl, { lookup }),
+        ).rejects.toThrow(UrlGuardError);
+      }
+
+      for (const badMeta of [
+        {},
+        { fileName: 123 },
+        { fileName: '.sdfz' },
+        { fileName: 'replay.zip' },
+        { fileName: '../secret.sdfz' },
+        { fileName: 'sub/dir.sdfz' },
+        { fileName: 'sub\\dir.sdfz' },
+      ]) {
+        const fetchImpl: typeof fetch = async () =>
+          new Response(JSON.stringify(badMeta), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+
+        await expect(
+          fetchGuardedReplay(`https://bar-rts.com/replays/${replayId}`, {
+            lookup,
+            fetchImpl,
+          }),
+        ).rejects.toThrow(UrlGuardError);
+      }
+
+      // Metadata > 1 MB rejected
+      const hugeMetadataFetch: typeof fetch = async () =>
+        new Response(Buffer.alloc(1024 * 1024 + 100, 0x20), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+
+      await expect(
+        fetchGuardedReplay(`https://bar-rts.com/replays/${replayId}`, {
+          lookup,
+          fetchImpl: hugeMetadataFetch,
+        }),
+      ).rejects.toMatchObject({ code: 'SIZE_LIMIT_EXCEEDED' });
+
+      // Private IP on api.bar-rts.com still rejected
+      const privateApiLookup = makeLookup({
+        'api.bar-rts.com': [{ address: '127.0.0.1', family: 4 }],
+      });
+      await expect(
+        fetchGuardedReplay(`https://bar-rts.com/replays/${replayId}`, {
+          lookup: privateApiLookup,
+        }),
+      ).rejects.toMatchObject({ code: 'PRIVATE_IP_REJECTED' });
+    });
   });
 });
