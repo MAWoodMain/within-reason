@@ -36,6 +36,10 @@ import {
 } from '../src/components/LauncherDownloadBox.js';
 import { LaunchPanel } from '../src/components/LaunchPanel.js';
 import {
+  MapAndBoxesPanel,
+  type MapConfigUpdatePayload,
+} from '../src/components/MapAndBoxesPanel.js';
+import {
   CUSTOM_UNIT_CATEGORIES,
   ModOptionsPanel,
   resolveCustomUnitCategory,
@@ -2802,5 +2806,181 @@ describe('Tier Start helpers, ModOptionsPanel Tier Start bar, presets, and Roste
     board.render(baseState({ tier: 't3', ecoScale: 1.0 }, 'LIVE'), 'm1', true);
     expect(findNodes(root, (n) => n.className.includes('tier-start-branch-select'))).toHaveLength(0);
     expect(findNodes(root, (n) => n.className.includes('tier-start-branch-badge'))).toHaveLength(3);
+  });
+});
+
+describe('MapAndBoxesPanel startbox drag commit', () => {
+  it('preserves untouched teams official polygon and rect when dragging a rectangular box on an official layout', () => {
+    const originalImage = globalThis.Image;
+    const originalResizeObserver = globalThis.ResizeObserver;
+    try {
+      const { root } = createFakeDom();
+      (
+        globalThis.window as unknown as {
+          requestAnimationFrame: (cb: () => void) => number;
+        }
+      ).requestAnimationFrame = () => 0;
+      globalThis.Image = class FakeImage {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        src = '';
+        naturalWidth = 0;
+        naturalHeight = 0;
+      } as unknown as typeof Image;
+      globalThis.ResizeObserver = class FakeResizeObserver {
+        observe() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+
+      const updates: MapConfigUpdatePayload[] = [];
+      const panel = new MapAndBoxesPanel(root, {
+        onUpdateCustomConfig: (patch) => updates.push(patch),
+      });
+
+      const catalogEntry: BarMapCatalogEntry = {
+        springName: 'Supreme Isthmus v2.1',
+        displayName: 'Supreme Isthmus',
+        fileName: 'supreme_isthmus_v2.1.sd7',
+        author: 'BAR',
+        description: 'Classic 8v8',
+        certified: true,
+        width: 20,
+        height: 20,
+        playerCountMin: 2,
+        playerCountMax: 16,
+        mapLists: ['8v8'],
+        previewUrl: null,
+        teiserverStartboxesEncoded: 'OFFICIAL_SET_ENC',
+        startboxesSets: [
+          {
+            maxPlayersPerStartbox: 8,
+            startboxes: [
+              {
+                // Team 1 official SW polygon (0..200 scale)
+                poly: [
+                  { x: 0, y: 120 },
+                  { x: 80, y: 120 },
+                  { x: 60, y: 200 },
+                  { x: 0, y: 200 },
+                ],
+                rect: { left: 0, top: 0.6, right: 0.4, bottom: 1 },
+              },
+              {
+                // Team 2 official NE polygon (0..200 scale)
+                poly: [
+                  { x: 120, y: 0 },
+                  { x: 200, y: 0 },
+                  { x: 200, y: 80 },
+                  { x: 140, y: 80 },
+                ],
+                rect: { left: 0.6, top: 0, right: 1, bottom: 0.4 },
+              },
+              {
+                // Team 3 official 2-point rect (no polygon)
+                poly: [
+                  { x: 0, y: 0 },
+                  { x: 50, y: 50 },
+                ],
+                rect: { left: 0, top: 0, right: 0.25, bottom: 0.25 },
+              },
+            ],
+          },
+        ],
+      };
+
+      const state: RoomState = {
+        roomId: 'room-drag-official',
+        mode: 'custom',
+        createdAt: '2026-12-19T00:00:00Z',
+        replay: null,
+        targetFrame: 0,
+        maxAIsPerWorker: 24,
+        matchStatus: 'IDLE',
+        slots: [],
+        members: [],
+        customLobby: {
+          title: 'Isthmus Test',
+          engineVersion: '2026',
+          gameType: 'Beyond All Reason',
+          gameMode: 'standard',
+          mapName: 'Supreme Isthmus v2.1',
+          startPosType: 2,
+          // Intentionally stale E vs W / default rects on Teams 2 and 3 to ensure officialSet is preserved
+          allyTeams: [
+            {
+              allyTeamId: 0,
+              name: 'Team 1',
+              startBox: { left: 0, top: 0, right: 0.25, bottom: 1 },
+            },
+            {
+              allyTeamId: 1,
+              name: 'Team 2',
+              startBox: { left: 0.75, top: 0, right: 1, bottom: 1 },
+            },
+            {
+              allyTeamId: 2,
+              name: 'Team 3',
+              startBox: { left: 0.4, top: 0.4, right: 0.6, bottom: 0.6 },
+            },
+          ],
+          startBoxPresetIndex: 0,
+          startBoxesSetEncoded: 'OFFICIAL_SET_ENC',
+          modOptions: {},
+          mapOptions: {},
+        },
+      };
+
+      panel.setMapCatalog([catalogEntry]);
+      panel.render(state, 'tok', true);
+
+      const canvas = findNodes(root, (n) => n.tagName === 'CANVAS')[0] as FakeNode & {
+        getBoundingClientRect?: () => { left: number; top: number; width: number; height: number };
+        setPointerCapture?: (id: number) => void;
+        getContext?: () => null;
+      };
+      expect(canvas).toBeTruthy();
+
+      // Square map (20x20) inside 200x200 canvas -> offsetX=0, offsetY=0, drawW=200, drawH=200
+      canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 200 });
+      canvas.setPointerCapture = () => {};
+      canvas.getContext = () => null;
+
+      // Normal drag (no Shift) for Team 1 (selectedEditTeamIdx=0): (20, 40) -> (80, 120) => left=0.1, top=0.2, right=0.4, bottom=0.6
+      canvas.dispatch('pointerdown', { button: 0, clientX: 20, clientY: 40, pointerId: 1, shiftKey: false });
+      canvas.dispatch('pointermove', { clientX: 80, clientY: 120, pointerId: 1, shiftKey: false });
+      canvas.dispatch('pointerup', { clientX: 80, clientY: 120, pointerId: 1, shiftKey: false });
+
+      expect(updates).toHaveLength(1);
+      expect(updates[0].startBoxPresetIndex).toBeNull();
+      expect(updates[0].startBoxesSetEncoded).toBeNull();
+      expect(updates[0].allyTeams).toEqual([
+        {
+          allyTeamId: 0,
+          name: 'Team 1',
+          startBox: { left: 0.1, top: 0.2, right: 0.4, bottom: 0.6 },
+        },
+        {
+          allyTeamId: 1,
+          name: 'Team 2',
+          startBox: { left: 0.6, top: 0, right: 1, bottom: 0.4 },
+          startPoly: [
+            { x: 0.6, y: 0 },
+            { x: 1, y: 0 },
+            { x: 1, y: 0.4 },
+            { x: 0.7, y: 0.4 },
+          ],
+        },
+        {
+          allyTeamId: 2,
+          name: 'Team 3',
+          startBox: { left: 0, top: 0, right: 0.25, bottom: 0.25 },
+        },
+      ]);
+
+      panel.destroy();
+    } finally {
+      globalThis.Image = originalImage;
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
   });
 });

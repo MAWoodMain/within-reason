@@ -339,3 +339,13 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - Added **Apex Construction Mech** (`zzz_eco_t3_constructor`), a T3 amphibious (`HABOT5`, 3×3) construction mech built by `armshltx`/`corgant`/`leggant` and underwater gantries (`armshltxuw`/`corgantuw`/`leggantuw`) with 750 buildpower, 220 build range, 4800 HP, speed 54, procedural 3D `.s3o` model + textures + `.dds` icon + LUS animation script, per-team faction buildlist gadget (`armack`/`corack`/`legack`), and LuaUI mex/geo spot sync widget.
   - Wired `zzz_eco_t3_constructor` into all 10 `zzz_eco_*` buildings (`t3_constructors` option, enabled by default) and Tier Start (`zzz_tier_start_config.lua` with `keepT2Constructor = true`, `TIER_START_CUSTOM_T3_UNITS`, `TIER_START_RECOMMENDED_T4_UNITS`, and `formatTierStartPreview`).
   - Verified with `npm run typecheck`, `npm run build`, `npm run validate:units` (15/15 `[OK]`), `npm test` (15/15 files, 183/183 tests), `npm run verify:unit` (all 11 `zzz_eco_*` units composed together), and `npm run verify:tier-start -- t3_custom t4_custom --require-engine` (2/2 PASS).
+
+---
+
+### 2026-12-19 20:30 UTC — T3 Constructor Build Menu & Custom Start Box Fixes
+- **T3 Constructor Build Menu (`mutators/units/zzz_eco_t3_constructor/`):**
+  - Seeded static `buildoptions = { "armfus" }` in `units/zzz_eco_t3_constructor.lua` + `source/build.py` so BAR's `luaui/configs/unit_buildmenu_config.lua` registers `units.isBuilder[t3ConDefID]` for both `gui_buildmenu` and `gui_gridmenu`, and stripped `armfus` per-team for Cortex/Legion in `luarules/gadgets/zzz_eco_t3_constructor_buildopts.lua` via `GG.DynamicBuildOptions.Remove`.
+- **Custom Drawn Start Boxes (`server/src/orchestrator/scriptGenerator.ts`, `server/src/index.ts`, `web/src/components/MapAndBoxesPanel.ts`, `web/src/main.ts`):**
+  - Emitted `mapmetadata_startbox_override` in `generateCustomStartScript` whenever `startPosType === 2` and no official `startBoxesSetEncoded` is set (so dragged boxes, quick presets, and saved presets no longer fall back to BAR's hardcoded E vs W fallback).
+  - Seeded official map startboxes from `mapCatalogService` on `POST /api/rooms/custom` (fixing default `Supreme Isthmus v2.1` lobbies holding E vs W while displaying SW/NE), preserved untouched team shapes during normal drag in `MapAndBoxesPanel.ts`, and stripped stale `startPoly` when applying presets with `startBoxes` in `web/src/main.ts`.
+  - Verified with `npm run typecheck`, `npm run build`, `npm run validate:units` (29/29 `[OK]`), `npm test` (15/15 files, 187/187 tests), `npm run verify:unit -- zzz_eco_t3_constructor --require-engine`, and live headless Recoil + LuaUI probes on `Supreme Isthmus v2.1`.

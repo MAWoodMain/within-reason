@@ -311,29 +311,37 @@ export function generateCustomStartScript(
   const hasCustomPoly = input.allyTeams.some(
     (ally) => Array.isArray(ally.startPoly) && ally.startPoly.length >= 3,
   );
+  const hasModStartboxesSet = Object.prototype.hasOwnProperty.call(
+    input.modOptions,
+    'mapmetadata_startboxes_set',
+  );
+  const hasModStartboxOverride = Object.prototype.hasOwnProperty.call(
+    input.modOptions,
+    'mapmetadata_startbox_override',
+  );
   const mergedModOptions: Record<string, string> = {};
   if (!Object.prototype.hasOwnProperty.call(input.modOptions, 'ranked_game')) {
     mergedModOptions.ranked_game = '0';
   }
   if (hasCustomPoly) {
-    if (
-      !Object.prototype.hasOwnProperty.call(
-        input.modOptions,
-        'mapmetadata_startbox_override',
-      )
-    ) {
+    if (!hasModStartboxOverride) {
       mergedModOptions.mapmetadata_startbox_override = encodeStartboxOverride(
         input.allyTeams,
       );
     }
+  } else if (input.startBoxesSetEncoded) {
+    if (!hasModStartboxesSet) {
+      mergedModOptions.mapmetadata_startboxes_set = input.startBoxesSetEncoded;
+    }
   } else if (
-    input.startBoxesSetEncoded &&
-    !Object.prototype.hasOwnProperty.call(
-      input.modOptions,
-      'mapmetadata_startboxes_set',
-    )
+    input.startPosType === 2 &&
+    input.allyTeams.length >= 2 &&
+    !hasModStartboxesSet &&
+    !hasModStartboxOverride
   ) {
-    mergedModOptions.mapmetadata_startboxes_set = input.startBoxesSetEncoded;
+    mergedModOptions.mapmetadata_startbox_override = encodeStartboxOverride(
+      input.allyTeams,
+    );
   }
   for (const [k, v] of Object.entries(input.modOptions)) {
     if (hasCustomPoly && k === 'mapmetadata_startboxes_set') {
