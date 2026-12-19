@@ -140,6 +140,7 @@ export class CreateRoomView {
   private initialMinute = '';
   private joinRoomId = '';
   private joinPasscode = '';
+  private joinAsSpectator = false;
   private displayName = '';
   private busy = false;
   private errorMessage = '';
@@ -1848,13 +1849,53 @@ export class CreateRoomView {
     });
     nameGroup.append(nameInput);
 
+    const spectatorGroup = el('div', { className: 'field join-spectator-field' });
+    const spectatorInput = el('input', {
+      className: 'join-spectator-checkbox',
+      attrs: {
+        id: 'join-as-spectator',
+        name: 'asSpectator',
+        type: 'checkbox',
+      },
+    });
+    spectatorInput.checked = this.joinAsSpectator;
+    const spectatorLabel = el(
+      'label',
+      {
+        className: 'join-spectator-label',
+        attrs: { for: 'join-as-spectator' },
+      },
+      spectatorInput,
+      el('span', { text: 'Join as Spectator' }),
+    );
+    const spectatorHint = el('p', {
+      className: 'field-hint join-spectator-hint',
+      text: 'Watch without taking a player slot. If all player slots are full or the match is already live, you will automatically join as a spectator.',
+    });
+    spectatorGroup.append(spectatorLabel, spectatorHint);
+
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
-      text: this.busy ? 'Joining Room…' : 'Join Room',
+      text: this.busy
+        ? this.joinAsSpectator
+          ? 'Joining as Spectator…'
+          : 'Joining Room…'
+        : this.joinAsSpectator
+          ? 'Join as Spectator'
+          : 'Join Room',
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(roomGroup, passcodeGroup, nameGroup, submitBtn);
+    spectatorInput.addEventListener('change', () => {
+      this.joinAsSpectator = spectatorInput.checked;
+      if (!this.busy) {
+        submitBtn.textContent = this.joinAsSpectator
+          ? 'Join as Spectator'
+          : 'Join Room';
+      }
+    });
+
+    form.append(roomGroup, passcodeGroup, nameGroup, spectatorGroup, submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1890,10 +1931,17 @@ export class CreateRoomView {
       this.busy = true;
       this.errorMessage = '';
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Joining Room…';
+      submitBtn.textContent = this.joinAsSpectator
+        ? 'Joining as Spectator…'
+        : 'Joining Room…';
 
       try {
-        const joined = await joinRoom({ roomId, passcode, displayName });
+        const joined = await joinRoom({
+          roomId,
+          passcode,
+          displayName,
+          asSpectator: this.joinAsSpectator,
+        });
         savePlayerPrefs({ displayName, passcode });
         this.busy = false;
         this.props.onEnterRoom(

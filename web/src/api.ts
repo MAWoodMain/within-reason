@@ -52,6 +52,7 @@ export interface JoinRoomResponse {
   memberId: string;
   joinToken: string;
   state: RoomState;
+  joinedAsSpectator?: boolean;
 }
 
 export class ApiError extends Error {
@@ -310,6 +311,7 @@ export async function joinRoom(params: {
   roomId: string;
   passcode: string;
   displayName: string;
+  asSpectator?: boolean;
 }): Promise<JoinRoomResponse> {
   const res = await fetch(
     `/api/rooms/${encodeURIComponent(params.roomId.trim())}/join`,
@@ -322,6 +324,7 @@ export async function joinRoom(params: {
       body: JSON.stringify({
         passcode: params.passcode,
         displayName: params.displayName.trim(),
+        ...(params.asSpectator ? { asSpectator: true } : {}),
       }),
     },
   );

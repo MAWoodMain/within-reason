@@ -1177,7 +1177,7 @@ export class RosterBoard {
       specSection.append(
         el('p', {
           className: 'spectators-empty',
-          text: 'No spectators yet.',
+          text: 'No spectators yet — click Join Spectators or join a full/live room to watch.',
         }),
       );
     }

@@ -108,6 +108,12 @@ export interface MatchController {
   startMatch(ctx: MatchControllerContext): Promise<void>;
   stopMatch(roomId: string): Promise<void>;
   forceStartMatch?(roomId: string): Promise<void>;
+  addLiveSpectator?(
+    roomId: string,
+    name: string,
+    password: string,
+    slotPlayerNum?: number,
+  ): Promise<void> | void;
 }
 
 export interface ServerAppOptions {
@@ -1734,6 +1740,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             req.params.id,
             req.body?.passcode,
             req.body?.displayName,
+            {
+              asSpectator: req.body?.asSpectator === true,
+            },
           );
         } catch (err) {
           if (
@@ -1744,6 +1753,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             return;
           }
           throw err;
+        }
+
+        if (result.liveSpectatorAuth && matchController.addLiveSpectator) {
+          await matchController.addLiveSpectator(
+            req.params.id,
+            result.liveSpectatorAuth.name,
+            result.liveSpectatorAuth.password,
+            result.liveSpectatorAuth.playerNum,
+          );
         }
 
         authRateLimiter.recordMemberSuccess(ip);
@@ -1757,7 +1775,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           type: 'room_state',
           state: result.state,
         });
-        res.json(result);
+        res.json({
+          memberId: result.memberId,
+          joinToken: result.joinToken,
+          state: result.state,
+          joinedAsSpectator: result.joinedAsSpectator,
+        });
       } catch (err) {
         next(err);
       }

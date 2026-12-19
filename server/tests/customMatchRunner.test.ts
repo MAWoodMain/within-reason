@@ -6,6 +6,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 import { afterEach, describe, expect, it } from 'vitest';
+import type { MatchTelemetry } from '@within-reason/shared';
 
 import { ModOptionsCatalogService } from '../src/catalog/modOptionsParser.js';
 import {
@@ -1341,6 +1342,162 @@ describe('MatchRunner custom mode', () => {
         customScriptInput: baseScriptInput,
       }),
     ).rejects.toThrow(/scanning maps\/rifted_v2\.sd7/);
+  });
+
+  it('authorizes live spectators via /adduser over Autohost UDP and remaps telemetry playerNum to room slotPlayerNum', async () => {
+    const env = createStubEnvironment({
+      hasMapInitially: true,
+      hasGameInitially: true,
+    });
+    cleanups.push(() => fs.rmSync(env.root, { recursive: true, force: true }));
+    const receivedCmdPath = path.join(env.root, 'autohost-cmds.log');
+    const stubDedicated = path.join(env.root, 'stub-dedicated-live-spec.mjs');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env node',
+        "import dgram from 'node:dgram';",
+        "import fs from 'node:fs';",
+        "const scriptPath = process.argv[process.argv.length - 1];",
+        "const text = fs.readFileSync(scriptPath, 'utf8');",
+        "const portMatch = /AutohostPort=(\\d+);/.exec(text);",
+        'const port = Number(portMatch[1]);',
+        "const sock = dgram.createSocket('udp4');",
+        'sock.bind(0, "127.0.0.1", () => {',
+        '  // Emit SERVER_STARTED (0) then valid SERVER_STARTPLAYING (2)',
+        '  sock.send(Buffer.from([0]), port, "127.0.0.1");',
+        '  setTimeout(() => {',
+        '    const demo = Buffer.from("live.sdfz\\0", "utf8");',
+        '    const pkt = Buffer.alloc(21 + demo.length);',
+        '    pkt.writeUInt8(2, 0);',
+        '    pkt.writeUInt32LE(pkt.length, 1);',
+        '    demo.copy(pkt, 21);',
+        '    sock.send(pkt, port, "127.0.0.1");',
+        '  }, 40);',
+        '});',
+        "sock.on('message', (msg) => {",
+        "  const cmd = msg.toString('utf8').replace(/\\0+$/, '').trim();",
+        `  fs.appendFileSync(${JSON.stringify(receivedCmdPath)}, cmd + '\\n', 'utf8');`,
+        "  if (cmd.startsWith('/adduser ')) {",
+        "    const parts = cmd.split(/\\s+/);",
+        '    const name = parts[1];',
+        '    // Simulate spring-dedicated assigning engine playerNum=2 for the mid-game spectator',
+        '    const joinPkt = Buffer.concat([Buffer.from([10, 2]), Buffer.from(name, "utf8")]);',
+        '    sock.send(joinPkt, port, "127.0.0.1");',
+        '    setTimeout(() => {',
+        '      // PLAYER_READY (12), playerNum=2, state=1',
+        '      sock.send(Buffer.from([12, 2, 1]), port, "127.0.0.1");',
+        '    }, 30);',
+        '    setTimeout(() => {',
+        '      // PLAYER_LEFT (11), playerNum=2, reason=1',
+        '      sock.send(Buffer.from([11, 2, 1]), port, "127.0.0.1");',
+        '    }, 80);',
+        '  }',
+        '});',
+        'setInterval(() => {}, 1000);',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const runner = new MatchRunner({
+      barDataDir: env.barDir,
+      assetCacheDir: env.cacheDir,
+      dedicatedBin: stubDedicated,
+      headlessBin: env.stubHeadless,
+      tempBaseDir: env.tempBaseDir,
+      startupTimeoutMs: 5000,
+      stopGraceMs: 200,
+    });
+    cleanups.push(() => runner.stop());
+
+    const states: MatchStateEvent[] = [];
+    const telemetryEvents: MatchTelemetry[] = [];
+    runner.on('state', (ev) => states.push(ev));
+    runner.on('telemetry', (t) => telemetryEvents.push(t));
+
+    const waitUntil = (pred: () => boolean, timeoutMs = 2000) =>
+      new Promise<void>((resolve, reject) => {
+        const deadline = Date.now() + timeoutMs;
+        const poll = () => {
+          if (pred()) {
+            resolve();
+          } else if (Date.now() > deadline) {
+            reject(new Error('Timed out waiting for condition'));
+          } else {
+            setTimeout(poll, 15);
+          }
+        };
+        poll();
+      });
+
+    await runner.start({
+      roomId: 'custom-live-spec',
+      mode: 'custom',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-28000',
+      mapName: 'All That Glitters v2.2',
+      hostPort: await pickFreeUdpPort(),
+      customHumanPlayerNums: [0],
+      customWorkers: [],
+      customScriptInput: {
+        mapName: 'All That Glitters v2.2',
+        gameType: 'Beyond All Reason test-28000',
+        startPosType: 2,
+        modOptions: {},
+        allyTeams: [
+          { allyTeamId: 0, startBox: { left: 0, top: 0, right: 0.3, bottom: 1 } },
+        ],
+        teams: [
+          {
+            teamId: 0,
+            allyTeamId: 0,
+            teamLeader: 0,
+            rgbColor: [0.2, 0.5, 0.9],
+            side: 'Armada',
+            handicap: 0,
+          },
+        ],
+        players: [
+          {
+            playerNum: 0,
+            name: 'HostPlayer',
+            password: 'pw',
+            spectator: false,
+            teamId: 0,
+          },
+        ],
+        ais: [],
+      },
+    });
+
+    await waitUntil(() => states.some((s) => s.status === 'LIVE'), 2000);
+
+    expect(runner.addLiveSpectator('Late Spec', 'deadbeef1234', 10)).toBe(true);
+
+    await waitUntil(
+      () =>
+        telemetryEvents.some(
+          (t) =>
+            t.connectedPlayerNums.includes(10) &&
+            t.playerStates?.[10] === 'ingame',
+        ),
+      2000,
+    );
+    await waitUntil(
+      () =>
+        telemetryEvents.some(
+          (t) =>
+            !t.connectedPlayerNums.includes(10) &&
+            t.playerStates?.[10] === 'disconnected',
+        ),
+      2000,
+    );
+
+    expect(fs.readFileSync(receivedCmdPath, 'utf8')).toContain(
+      '/adduser Late_Spec deadbeef1234 1',
+    );
+    await runner.stop();
   });
 
   it('launches a real live headless Custom Lobby (spring-dedicated + human client + sharded BARb AI worker) through LIVE via AutohostInterface', async () => {

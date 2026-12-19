@@ -2285,7 +2285,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       await waitRed;
     }
 
-    // 11th player attempting to join when both sides are 5/5 gets 400 TEAM_FULL
+    // 11th player attempting to join when both sides are 5/5 is automatically seated as a Spectator!
     const fullJoinRes = await fetch(
       `${baseUrl}/api/rooms/${created.roomId}/join`,
       {
@@ -2294,9 +2294,37 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
         body: JSON.stringify({ passcode: 'moba-pass', displayName: 'Extra' }),
       },
     );
-    expect(fullJoinRes.status).toBe(400);
-    const fullJoinBody = (await fullJoinRes.json()) as { error: string };
-    expect(fullJoinBody.error).toBe('TEAM_FULL');
+    expect(fullJoinRes.status).toBe(200);
+    const fullJoinBody = (await fullJoinRes.json()) as {
+      memberId: string;
+      joinToken: string;
+      joinedAsSpectator: boolean;
+      state: RoomState;
+    };
+    expect(fullJoinBody.joinedAsSpectator).toBe(true);
+    const extraSlot = fullJoinBody.state.slots.find(
+      (s) => s.claimedByMemberId === fullJoinBody.memberId,
+    )!;
+    expect(extraSlot.mode).toBe('spectator');
+    expect(extraSlot.allyTeamId).toBeNull();
+    // Moving that spectator onto a full team is still rejected with TEAM_FULL
+    const extraWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${fullJoinBody.joinToken}`,
+    );
+    cleanups.push(() => extraWs.ws.close());
+    const moveFullErr = extraWs.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'TEAM_FULL',
+    );
+    extraWs.ws.send(JSON.stringify({ type: 'move_to_team', allyTeamId: 0 }));
+    await moveFullErr;
+    // Mark Extra ready (or kick/leave) — let's mark Extra ready so start_match includes them as Spectator=1
+    const extraReady = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.members.some((mb) => mb.memberId === fullJoinBody.memberId && mb.ready),
+    );
+    extraWs.ws.send(JSON.stringify({ type: 'set_ready', ready: true }));
+    await extraReady;
 
     // start_match mounts moba-rift archive and injects hidden Blue_Lane & Red_Lane NullAI teams
     const waitingPromise = hostWs.waitNextMessage(
@@ -2311,7 +2339,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(ctx.customMutatorArchives![0].gameType).toBe(
       lobby.mutators![0].gameType,
     );
-    expect(ctx.roomState.slots).toHaveLength(10);
+    expect(ctx.roomState.slots).toHaveLength(11); // 10 combat + 1 auto-seated spectator
     expect(
       ctx.roomState.slots.some(
         (s) => s.originalName === 'Blue_Lane' || s.originalName === 'Red_Lane',
@@ -2321,6 +2349,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     // 9 BARb bots fit on 1 worker (maxAIsPerWorker=24); NO extra worker for NullAI!
     expect(ctx.customWorkers).toHaveLength(1);
     const si = ctx.customScriptInput!;
+    expect(si.players.some((p) => p.name === 'Extra' && p.spectator === true)).toBe(true);
     expect(si.modOptions.deathmode).toBe('neverend');
     expect(si.modOptions.moba_mode).toBe('1');
     const blueLaneAi = si.ais.find((a) => a.name === 'Blue_Lane')!;
@@ -2344,6 +2373,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(scriptText).toContain(`moba_blue_lane_team=${blueLaneAi.teamId};`);
     expect(scriptText).toContain(`moba_red_lane_team=${redLaneAi.teamId};`);
     expect(scriptText).toContain('ShortName=NullAI;');
+    expect(scriptText).toContain('Spectator=1;');
   });
 
   it('hosts MOBA NullAI lane teams on human when solo, on AI worker when AI-only, and spawns fallback worker when only LuaAI exists', () => {
@@ -2660,5 +2690,142 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const noLanePlan = rmNoLane.buildCustomLaunchPlan(noLane.roomId);
     expect(noLanePlan.customWorkers).toHaveLength(0);
     expect(noLanePlan.customScriptInput.modOptions.moba_team_lanes).toBeUndefined();
+  });
+
+  it('supports explicit asSpectator join in lobby and mid-game live spectator join via addLiveSpectator', async () => {
+    const liveSpectators: Array<{
+      roomId: string;
+      name: string;
+      password: string;
+      slotPlayerNum?: number;
+    }> = [];
+
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      matchController: {
+        async startMatch(ctx) {
+          ctx.emitStatus('LIVE', 'Match is live', 100, 0);
+        },
+        async stopMatch() {},
+        addLiveSpectator(roomId, name, password, slotPlayerNum) {
+          liveSpectators.push({ roomId, name, password, slotPlayerNum });
+        },
+      },
+    });
+
+    const createRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        passcode: 'spec-pass',
+        hostName: 'HostPlayer',
+        mapName: 'Supreme Isthmus v2.1',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+      memberId: string;
+      state: RoomState;
+    };
+
+    // 1. Explicit asSpectator: true when player slots are still open
+    const lobbySpecRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/join`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          passcode: 'spec-pass',
+          displayName: 'Lobby Watcher',
+          asSpectator: true,
+        }),
+      },
+    );
+    expect(lobbySpecRes.status).toBe(200);
+    const lobbySpec = (await lobbySpecRes.json()) as {
+      memberId: string;
+      joinToken: string;
+      joinedAsSpectator: boolean;
+      state: RoomState;
+    };
+    expect(lobbySpec.joinedAsSpectator).toBe(true);
+    const lobbySpecSlot = lobbySpec.state.slots.find(
+      (s) => s.claimedByMemberId === lobbySpec.memberId,
+    )!;
+    expect(lobbySpecSlot.mode).toBe('spectator');
+    expect(lobbySpecSlot.allyTeamId).toBeNull();
+    expect(liveSpectators).toHaveLength(0);
+
+    // Mark both host and lobby spectator ready and start match -> LIVE
+    const hostWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${created.hostToken}`,
+    );
+    const specWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${lobbySpec.joinToken}`,
+    );
+    cleanups.push(() => hostWs.ws.close());
+    cleanups.push(() => specWs.ws.close());
+    const bothReady = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.members.every((mb) => mb.ready),
+    );
+    hostWs.ws.send(JSON.stringify({ type: 'set_ready', ready: true }));
+    specWs.ws.send(JSON.stringify({ type: 'set_ready', ready: true }));
+    await bothReady;
+
+    const livePromise = hostWs.waitNextMessage(
+      (m) => m.type === 'match_status' && m.status === 'LIVE',
+    );
+    hostWs.ws.send(JSON.stringify({ type: 'start_match' }));
+    await livePromise;
+
+    // 2. Late joiner arrives while match is LIVE -> automatically seated as mid-game spectator + authorized via addLiveSpectator
+    const lateSpecRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/join`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          passcode: 'spec-pass',
+          displayName: 'Late Caster',
+        }),
+      },
+    );
+    expect(lateSpecRes.status).toBe(200);
+    const lateSpec = (await lateSpecRes.json()) as {
+      memberId: string;
+      joinToken: string;
+      joinedAsSpectator: boolean;
+      state: RoomState;
+    };
+    expect(lateSpec.joinedAsSpectator).toBe(true);
+    const lateSlot = lateSpec.state.slots.find(
+      (s) => s.claimedByMemberId === lateSpec.memberId,
+    )!;
+    expect(lateSlot.mode).toBe('spectator');
+    expect(lateSlot.allyTeamId).toBeNull();
+    expect(lateSlot.playerNum).toBe(2); // did NOT compact existing 0 and 1!
+    expect(lateSpec.state.slots.find((s) => s.claimedByMemberId === created.memberId)?.playerNum).toBe(0);
+    expect(lateSpec.state.slots.find((s) => s.claimedByMemberId === lobbySpec.memberId)?.playerNum).toBe(1);
+
+    expect(liveSpectators).toHaveLength(1);
+    expect(liveSpectators[0].roomId).toBe(created.roomId);
+    expect(liveSpectators[0].name).toBe('Late_Caster');
+    expect(liveSpectators[0].slotPlayerNum).toBe(2);
+
+    // Late spectator can immediately fetch a valid launch payload matching the authorized password!
+    const launchRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/launch?token=${lateSpec.joinToken}`,
+    );
+    expect(launchRes.status).toBe(200);
+    const launch = (await launchRes.json()) as LaunchPayload;
+    expect(launch.myPlayerName).toBe('Late_Caster');
+    expect(launch.myPasswd).toBe(liveSpectators[0].password);
   });
 });

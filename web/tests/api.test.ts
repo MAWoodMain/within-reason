@@ -103,6 +103,33 @@ describe('web api auth and credentials', () => {
     });
   });
 
+  it('forwards asSpectator flag in joinRoom when requested', async () => {
+    const spy = mockJsonFetch(200, {
+      memberId: 'm1',
+      joinToken: 'tok1',
+      joinedAsSpectator: true,
+      state: { roomId: 'room-1' },
+    });
+
+    const res = await joinRoom({
+      roomId: 'room-1',
+      passcode: 'secret',
+      displayName: 'Watcher',
+      asSpectator: true,
+    });
+    expect(res.joinedAsSpectator).toBe(true);
+    expect(spy).toHaveBeenCalledWith('/api/rooms/room-1/join', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        passcode: 'secret',
+        displayName: 'Watcher',
+        asSpectator: true,
+      }),
+    });
+  });
+
   it('parses retryAfterSeconds into ApiError on 429 responses', async () => {
     mockJsonFetch(429, {
       error: 'RATE_LIMITED',

@@ -576,10 +576,17 @@ export class LaunchPanel {
           'Start the match first';
         const playerName =
           myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
+        const isSpectatorSlot =
+          myClaimedSlot.mode === 'spectator' ||
+          myClaimedSlot.originalStatus === 'spectator';
 
         const launchLink = el('a', {
           className: `btn btn-launch launch-cta btn-lg${launchEnabled ? '' : ' is-disabled'}`,
-          text: formatLaunchButtonLabel(state.matchStatus, playerName),
+          text: formatLaunchButtonLabel(
+            state.matchStatus,
+            playerName,
+            isSpectatorSlot,
+          ),
           attrs: {
             href: launchUri,
             ...(launchEnabled
@@ -800,10 +807,17 @@ export class LaunchPanel {
         'Start the match first';
       const playerName =
         myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
+      const isSpectatorSlot =
+        myClaimedSlot.mode === 'spectator' ||
+        myClaimedSlot.originalStatus === 'spectator';
 
       const launchLink = el('a', {
         className: `btn btn-launch launch-cta btn-lg${launchEnabled ? '' : ' is-disabled'}`,
-        text: formatLaunchButtonLabel(state.matchStatus, playerName),
+        text: formatLaunchButtonLabel(
+          state.matchStatus,
+          playerName,
+          isSpectatorSlot,
+        ),
         attrs: {
           href: launchUri,
           ...(launchEnabled

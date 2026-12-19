@@ -1425,7 +1425,18 @@ export class RoomManager {
     roomId: string,
     passcode: unknown,
     displayName: unknown,
-  ): { memberId: string; joinToken: string; state: RoomState } {
+    options?: { asSpectator?: boolean },
+  ): {
+    memberId: string;
+    joinToken: string;
+    state: RoomState;
+    joinedAsSpectator: boolean;
+    liveSpectatorAuth?: {
+      playerNum: number;
+      name: string;
+      password: string;
+    };
+  } {
     const room = this.requireRoom(roomId);
     if (
       typeof passcode !== 'string' ||
@@ -1437,10 +1448,12 @@ export class RoomManager {
     const cleanName = sanitizeDisplayName(displayName);
     const memberId = crypto.randomBytes(8).toString('hex');
     const joinToken = crypto.randomBytes(24).toString('hex');
+    const requestedSpectator = options?.asSpectator === true;
 
     if (room.mode === 'custom') {
       const custom = this.requireCustomRoom(room);
       const uniqueName = this.ensureUniqueSanitizedName(room, cleanName);
+      const matchActive = isMatchStatusActive(room.matchStatus);
 
       // Find AllyTeam with the fewest non-spectator slots
       const counts = new Map<number, number>();
@@ -1462,15 +1475,71 @@ export class RoomManager {
         }
       }
 
-      if (
-        custom.gameMode === 'moba' &&
-        bestCount >= MOBA_MAX_PLAYERS_PER_SIDE
-      ) {
-        throw new RoomError(
-          'TEAM_FULL',
-          'MOBA teams are limited to 5 players per side',
-          400,
-        );
+      const allMobaTeamsFull =
+        custom.gameMode === 'moba' && bestCount >= MOBA_MAX_PLAYERS_PER_SIDE;
+      const seatAsSpectator =
+        requestedSpectator || matchActive || allMobaTeamsFull;
+
+      if (seatAsSpectator) {
+        const nextPlayerNum = matchActive
+          ? Math.max(-1, ...room.slots.map((s) => s.playerNum)) + 1
+          : room.slots.length;
+        if (nextPlayerNum > MAX_VALID_PLAYER_NUM) {
+          throw new RoomError(
+            'TOO_MANY_SPECTATORS',
+            `Allocated spectator playerNum ${nextPlayerNum} exceeds engine max ${MAX_VALID_PLAYER_NUM}`,
+            400,
+          );
+        }
+
+        const specPassword = crypto.randomBytes(16).toString('hex');
+        const specSlot: SlotAssignment = {
+          playerNum: nextPlayerNum,
+          originalName: uniqueName,
+          teamId: 0,
+          allyTeamId: null,
+          originalStatus: 'spectator',
+          lastCommandFrame: null,
+          mode: 'spectator',
+          claimedByMemberId: memberId,
+          claimedByName: uniqueName,
+          ...(matchActive ? { isDynamicSpectator: true } : {}),
+        };
+
+        room.slots.push(specSlot);
+        room.slotPasswords.set(nextPlayerNum, specPassword);
+        room.members.set(memberId, {
+          memberId,
+          displayName: uniqueName,
+          isHost: false,
+          ready: false,
+          connected: false,
+          claimedPlayerNum: nextPlayerNum,
+        });
+        room.tokenToMemberId.set(joinToken, memberId);
+
+        if (!matchActive) {
+          this.compactCustomSlots(room);
+          if (custom.isFfa) {
+            this.syncFfaAllyTeams(room);
+          }
+        }
+
+        return {
+          memberId,
+          joinToken,
+          state: this.toRoomState(room),
+          joinedAsSpectator: true,
+          ...(matchActive
+            ? {
+                liveSpectatorAuth: {
+                  playerNum: nextPlayerNum,
+                  name: sanitizeScriptPlayerName(uniqueName),
+                  password: specPassword,
+                },
+              }
+            : {}),
+        };
       }
 
       const tempPlayerNum = room.slots.length;
@@ -1512,6 +1581,7 @@ export class RoomManager {
         memberId,
         joinToken,
         state: this.toRoomState(room),
+        joinedAsSpectator: false,
       };
     }
 
@@ -1525,10 +1595,21 @@ export class RoomManager {
     });
     room.tokenToMemberId.set(joinToken, memberId);
 
+    if (requestedSpectator && !isMatchStatusActive(room.matchStatus)) {
+      const nextState = this.claimSpectator(roomId, memberId);
+      return {
+        memberId,
+        joinToken,
+        state: nextState,
+        joinedAsSpectator: true,
+      };
+    }
+
     return {
       memberId,
       joinToken,
       state: this.toRoomState(room),
+      joinedAsSpectator: false,
     };
   }
 

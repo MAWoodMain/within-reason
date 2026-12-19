@@ -346,7 +346,13 @@ export function getLaunchDisabledReason(
 export function formatLaunchButtonLabel(
   matchStatus: MatchStatus,
   playerName: string,
+  isSpectator = false,
 ): string {
+  if (isSpectator) {
+    const prefix =
+      matchStatus === 'LIVE' ? 'Spectate Live BAR' : 'Spectate BAR';
+    return `${prefix} as ${playerName}`;
+  }
   const prefix = matchStatus === 'LIVE' ? 'Launch / Rejoin BAR' : 'Launch BAR';
   return `${prefix} as ${playerName}`;
 }

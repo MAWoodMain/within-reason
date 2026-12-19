@@ -869,6 +869,9 @@ export class MatchRunner extends EventEmitter {
   }> = [];
   private customHumanPlayerNums = new Set<number>();
   private customPlayerNameToNum = new Map<string, number>();
+  private pendingCustomAutohostCommands: string[] = [];
+  private liveSpectatorSlotByName = new Map<string, number>();
+  private enginePlayerNumToSlotNum = new Map<number, number>();
 
   constructor(options: MatchRunnerOptions = {}) {
     super();
@@ -1558,6 +1561,48 @@ export class MatchRunner extends EventEmitter {
       'Host requested Force Start — launching with connected players',
     );
     this.emitTelemetry();
+  }
+
+  /**
+   * Authorizes a mid-game spectator on a running custom/MOBA dedicated server
+   * via AutohostInterface `/adduser <name> <password> 1`.
+   */
+  addLiveSpectator(
+    name: string,
+    password: string,
+    slotPlayerNum?: number,
+  ): boolean {
+    if (
+      this.mode !== 'custom' ||
+      this.stopping ||
+      this.status === 'STOPPED' ||
+      this.status === 'ERROR' ||
+      this.status === 'IDLE'
+    ) {
+      return false;
+    }
+    const cleanName = sanitizeScriptPlayerName(name);
+    const cleanPasswd = password.replace(/[\s\r\n\0]+/g, '');
+    if (!cleanName || !cleanPasswd) {
+      return false;
+    }
+    if (typeof slotPlayerNum === 'number' && Number.isInteger(slotPlayerNum)) {
+      this.liveSpectatorSlotByName.set(cleanName, slotPlayerNum);
+      this.customPlayerNameToNum.set(cleanName, slotPlayerNum);
+    }
+
+    const cmd = `/adduser ${cleanName} ${cleanPasswd} 1`;
+    const sent = this.autohostUdp?.sendCommand(cmd) ?? false;
+    if (!sent) {
+      this.pendingCustomAutohostCommands.push(cmd);
+    }
+    this.pushTelemetryLog(
+      sent
+        ? `[Autohost] Authorized live spectator ${cleanName}`
+        : `[Autohost] Queued live spectator ${cleanName}`,
+    );
+    this.emitTelemetry();
+    return true;
   }
 
   async stop(): Promise<void> {
@@ -2284,6 +2329,9 @@ export class MatchRunner extends EventEmitter {
     this.customPreparedWorkers = [];
     this.customHumanPlayerNums.clear();
     this.customPlayerNameToNum.clear();
+    this.pendingCustomAutohostCommands = [];
+    this.liveSpectatorSlotByName.clear();
+    this.enginePlayerNumToSlotNum.clear();
   }
 
   private markCustomWaitingForClients(logLine: string): void {
@@ -2340,6 +2388,16 @@ export class MatchRunner extends EventEmitter {
       this.pendingCustomForceStart = false;
       this.autohostUdp.sendCommand('/forcestart');
     }
+    if (
+      this.pendingCustomAutohostCommands.length > 0 &&
+      this.autohostUdp?.hasRemoteEndpoint()
+    ) {
+      const queued = this.pendingCustomAutohostCommands;
+      this.pendingCustomAutohostCommands = [];
+      for (const cmd of queued) {
+        this.autohostUdp.sendCommand(cmd);
+      }
+    }
 
     switch (ev.type) {
       case 'SERVER_STARTED': {
@@ -2350,24 +2408,32 @@ export class MatchRunner extends EventEmitter {
       }
 
       case 'PLAYER_JOINED': {
-        this.connectedPlayerNums.add(ev.playerNum);
-        this.customPlayerNameToNum.set(ev.name, ev.playerNum);
-        this.customPlayerNameToNum.set(
-          sanitizeScriptPlayerName(ev.name),
-          ev.playerNum,
-        );
+        const sanitizedJoinName = sanitizeScriptPlayerName(ev.name);
+        const mappedLiveSlot =
+          this.liveSpectatorSlotByName.get(ev.name) ??
+          this.liveSpectatorSlotByName.get(sanitizedJoinName);
+        const trackedPlayerNum =
+          mappedLiveSlot !== undefined ? mappedLiveSlot : ev.playerNum;
+        if (mappedLiveSlot !== undefined) {
+          this.enginePlayerNumToSlotNum.set(ev.playerNum, mappedLiveSlot);
+        }
+        this.connectedPlayerNums.add(trackedPlayerNum);
+        this.customPlayerNameToNum.set(ev.name, trackedPlayerNum);
+        this.customPlayerNameToNum.set(sanitizedJoinName, trackedPlayerNum);
         if (this.status !== 'LIVE') {
-          this.playerStates.set(ev.playerNum, 'loading');
+          this.playerStates.set(trackedPlayerNum, 'loading');
+        } else {
+          this.playerStates.set(trackedPlayerNum, 'ingame');
         }
         this.pushTelemetryLog(
-          `[Autohost] Player ${ev.name} (#${ev.playerNum}) joined`,
+          `[Autohost] Player ${ev.name} (#${trackedPlayerNum}) joined`,
         );
         this.emitTelemetry();
 
         if (
           this.customDeferWorkersUntilHumanJoins &&
           !this.customWorkersSpawned &&
-          (this.customHumanPlayerNums.has(ev.playerNum) ||
+          (this.customHumanPlayerNums.has(trackedPlayerNum) ||
             this.customHumanPlayerNums.size === 0)
         ) {
           void this.spawnCustomWorkersIfNeeded().catch((err) => {
@@ -2380,19 +2446,21 @@ export class MatchRunner extends EventEmitter {
       }
 
       case 'PLAYER_READY': {
+        const trackedPlayerNum =
+          this.enginePlayerNumToSlotNum.get(ev.playerNum) ?? ev.playerNum;
         if (ev.state === 1 || ev.state === 2) {
-          this.connectedPlayerNums.add(ev.playerNum);
+          this.connectedPlayerNums.add(trackedPlayerNum);
           this.playerStates.set(
-            ev.playerNum,
+            trackedPlayerNum,
             this.status === 'LIVE' ? 'ingame' : 'loaded',
           );
           this.pushTelemetryLog(
-            `[Autohost] Player #${ev.playerNum} ready (state=${ev.state})`,
+            `[Autohost] Player #${trackedPlayerNum} ready (state=${ev.state})`,
           );
           this.emitTelemetry();
         } else if (ev.state === 3) {
           this.pushTelemetryLog(
-            `[Autohost] Player #${ev.playerNum} failed to load`,
+            `[Autohost] Player #${trackedPlayerNum} failed to load`,
           );
           this.emitTelemetry();
         }
@@ -2421,8 +2489,10 @@ export class MatchRunner extends EventEmitter {
       }
 
       case 'PLAYER_LEFT': {
-        this.connectedPlayerNums.delete(ev.playerNum);
-        this.playerStates.set(ev.playerNum, 'disconnected');
+        const trackedPlayerNum =
+          this.enginePlayerNumToSlotNum.get(ev.playerNum) ?? ev.playerNum;
+        this.connectedPlayerNums.delete(trackedPlayerNum);
+        this.playerStates.set(trackedPlayerNum, 'disconnected');
         const reasonLabel =
           ev.reason === 0
             ? 'lost'
@@ -2432,7 +2502,7 @@ export class MatchRunner extends EventEmitter {
                 ? 'kicked'
                 : `reason=${ev.reason}`;
         this.pushTelemetryLog(
-          `[Autohost] Player #${ev.playerNum} left (${reasonLabel})`,
+          `[Autohost] Player #${trackedPlayerNum} left (${reasonLabel})`,
         );
         this.emitTelemetry();
         if (this.customGameOver && !this.hasConnectedCustomHumans()) {
@@ -2783,6 +2853,19 @@ export function createMatchRunnerController(
         throw new Error('No active match runner found for this room');
       }
       await runner.forceStart();
+    },
+
+    addLiveSpectator(
+      roomId: string,
+      name: string,
+      password: string,
+      slotPlayerNum?: number,
+    ): void {
+      const runner = runners.get(roomId);
+      if (!runner) {
+        return;
+      }
+      runner.addLiveSpectator(name, password, slotPlayerNum);
     },
   };
 }

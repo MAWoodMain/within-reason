@@ -343,6 +343,12 @@ describe('launch URI, CLI fallback, invite links, status labels, and colors', ()
     expect(formatLaunchButtonLabel('LIVE', 'Alice')).toBe(
       'Launch / Rejoin BAR as Alice',
     );
+    expect(formatLaunchButtonLabel('WAITING_FOR_CLIENTS', 'Alice', true)).toBe(
+      'Spectate BAR as Alice',
+    );
+    expect(formatLaunchButtonLabel('LIVE', 'Alice', true)).toBe(
+      'Spectate Live BAR as Alice',
+    );
   });
 
   it('invalidates launch preview when claimedPlayerNum changes or is unclaimed', () => {
