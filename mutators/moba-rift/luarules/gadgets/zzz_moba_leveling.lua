@@ -298,7 +298,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local function evolveCommander(teamID, oldUnitID, oldLevel, newLevel)
+	local function evolveCommander(teamID, oldUnitID, oldLevel, newLevel, isClassMorph)
 		local state = teamProg[teamID]
 		if not state or state.evolving or not isUnitAlive(oldUnitID) then
 			return
@@ -312,8 +312,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		local targetDefName = getCommanderDefForTeam(teamID)
 		if not targetDefName or (oldDef and oldDef.name == targetDefName) or not (UnitDefNames and UnitDefNames[targetDefName]) then
-			healAndSpawnLevelUpFx(oldUnitID)
-			announceMilestone(teamID, oldLevel, newLevel)
+			if not isClassMorph then
+				healAndSpawnLevelUpFx(oldUnitID)
+				announceMilestone(teamID, oldLevel, newLevel)
+			end
 			return
 		end
 
@@ -339,7 +341,8 @@ if gadgetHandler:IsSyncedCode() then
 		if Spring.GetUnitHealth then
 			hp, maxHp = Spring.GetUnitHealth(oldUnitID)
 		end
-		local hpFrac = (maxHp and maxHp > 0) and math.min(1.0, ((hp or maxHp) / maxHp) + LEVEL_UP_HEAL_FRAC) or 1.0
+		local healBonus = isClassMorph and 0 or LEVEL_UP_HEAL_FRAC
+		local hpFrac = (maxHp and maxHp > 0) and math.min(1.0, ((hp or maxHp) / maxHp) + healBonus) or 1.0
 		local savedCmds = (Spring.GetUnitCommands and Spring.GetUnitCommands(oldUnitID, 8)) or nil
 
 		state.evolving = true
@@ -349,8 +352,10 @@ if gadgetHandler:IsSyncedCode() then
 		if not okCreate or not newID then
 			evolvingUnits[oldUnitID] = nil
 			state.evolving = false
-			healAndSpawnLevelUpFx(oldUnitID)
-			announceMilestone(teamID, oldLevel, newLevel)
+			if not isClassMorph then
+				healAndSpawnLevelUpFx(oldUnitID)
+				announceMilestone(teamID, oldLevel, newLevel)
+			end
 			return
 		end
 
@@ -402,12 +407,14 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		if Spring.SpawnCEG then
-			pcall(Spring.SpawnCEG, "commander-levelup", x, y + 18, z)
+			pcall(Spring.SpawnCEG, isClassMorph and "commander-spawn" or "commander-levelup", x, y + 18, z)
 		end
 		if SendToUnsynced then
 			SendToUnsynced("MobaCommanderEvolved", teamID, oldUnitID, newID, newLevel)
 		end
-		announceMilestone(teamID, oldLevel, newLevel)
+		if not isClassMorph then
+			announceMilestone(teamID, oldLevel, newLevel)
+		end
 
 		state.commanderUnitID = newID
 		if Spring.DestroyUnit then
@@ -416,6 +423,30 @@ if gadgetHandler:IsSyncedCode() then
 
 		evolvingUnits[oldUnitID] = nil
 		state.evolving = false
+	end
+
+	local function setTeamCommanderBasePrefix(teamID, newBasePrefix)
+		if not active or not isVisibleTeam(teamID) then
+			return false
+		end
+		if type(newBasePrefix) ~= "string" or newBasePrefix == "" then
+			return false
+		end
+		if UnitDefNames and not UnitDefNames[newBasePrefix] then
+			return false
+		end
+		local state = ensureTeamProg(teamID, newBasePrefix)
+		state.basePrefix = newBasePrefix
+
+		local cmdID = state.commanderUnitID
+		if not isUnitAlive(cmdID) then
+			cmdID = findLivingCommanderForTeam(teamID)
+			state.commanderUnitID = cmdID
+		end
+		if cmdID and isUnitAlive(cmdID) and not state.evolving then
+			evolveCommander(teamID, cmdID, state.level, state.level, true)
+		end
+		return true
 	end
 
 	local function grantTeamXP(teamID, amount, source)
@@ -537,6 +568,7 @@ if gadgetHandler:IsSyncedCode() then
 				hookedMoba = moba
 				moba.IsEvolvingUnit = isEvolvingUnit
 				moba.GetCommanderDefForTeam = getCommanderDefForTeam
+				moba.SetTeamCommanderBasePrefix = setTeamCommanderBasePrefix
 				moba.GrantTeamXP = grantTeamXP
 				moba.GrantSideXP = grantSideXP
 				moba.GrantProximityXP = grantProximityXP
@@ -654,6 +686,9 @@ if gadgetHandler:IsSyncedCode() then
 			end
 			if hookedMoba.GetCommanderDefForTeam == getCommanderDefForTeam then
 				hookedMoba.GetCommanderDefForTeam = nil
+			end
+			if hookedMoba.SetTeamCommanderBasePrefix == setTeamCommanderBasePrefix then
+				hookedMoba.SetTeamCommanderBasePrefix = nil
 			end
 			if hookedMoba.GrantTeamXP == grantTeamXP then
 				hookedMoba.GrantTeamXP = nil

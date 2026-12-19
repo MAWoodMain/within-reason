@@ -5,7 +5,7 @@
   "shortName": "MOBA",
   "version": "moba-v1",
   "mutator": "WithinReasonMobaRift",
-  "description": "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: 28 custom 3D structures, lane minions, neutral jungle camps, and epic bosses, plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets.",
+  "description": "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: 32 custom 3D structures, lane minions, neutral jungle camps, epic bosses, and 4 class-themed Champion Commanders (Lv 1-10), plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets.",
   "units": [
     {
       "id": "zzz_moba_baron",
@@ -35,6 +35,426 @@
         "unittextures/zzz_moba_blue_buff_2.png",
         "unitpics/zzz_moba_blue_buff.dds",
         "scripts/zzz_moba_blue_buff.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_juggernaut",
+      "name": "Colossus Siege-Titan (Juggernaut)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavily armored dreadnought Juggernaut Commander wielding a Seismic War-Hammer Plasma Cannon and Riot Bulwark Tower-Shield.",
+      "files": [
+        "units/zzz_moba_com_juggernaut.lua",
+        "objects3d/zzz_moba_com_juggernaut.s3o",
+        "unittextures/zzz_moba_com_juggernaut_1.png",
+        "unittextures/zzz_moba_com_juggernaut_2.png",
+        "unitpics/zzz_moba_com_juggernaut.dds",
+        "scripts/zzz_moba_com_juggernaut.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_juggernautlvl10",
+      "name": "Colossus Siege-Titan Lv.10 (Juggernaut)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavily armored dreadnought Juggernaut Commander wielding a Seismic War-Hammer Plasma Cannon and Riot Bulwark Tower-Shield.",
+      "files": [
+        "units/zzz_moba_com_juggernautlvl10.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_juggernautlvl2",
+      "name": "Colossus Siege-Titan Lv.2 (Juggernaut)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavily armored dreadnought Juggernaut Commander wielding a Seismic War-Hammer Plasma Cannon and Riot Bulwark Tower-Shield.",
+      "files": [
+        "units/zzz_moba_com_juggernautlvl2.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_juggernautlvl3",
+      "name": "Colossus Siege-Titan Lv.3 (Juggernaut)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavily armored dreadnought Juggernaut Commander wielding a Seismic War-Hammer Plasma Cannon and Riot Bulwark Tower-Shield.",
+      "files": [
+        "units/zzz_moba_com_juggernautlvl3.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_juggernautlvl4",
+      "name": "Colossus Siege-Titan Lv.4 (Juggernaut)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavily armored dreadnought Juggernaut Commander wielding a Seismic War-Hammer Plasma Cannon and Riot Bulwark Tower-Shield.",
+      "files": [
+        "units/zzz_moba_com_juggernautlvl4.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_juggernautlvl5",
+      "name": "Colossus Siege-Titan Lv.5 (Juggernaut)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavily armored dreadnought Juggernaut Commander wielding a Seismic War-Hammer Plasma Cannon and Riot Bulwark Tower-Shield.",
+      "files": [
+        "units/zzz_moba_com_juggernautlvl5.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_juggernautlvl6",
+      "name": "Colossus Siege-Titan Lv.6 (Juggernaut)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavily armored dreadnought Juggernaut Commander wielding a Seismic War-Hammer Plasma Cannon and Riot Bulwark Tower-Shield.",
+      "files": [
+        "units/zzz_moba_com_juggernautlvl6.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_juggernautlvl7",
+      "name": "Colossus Siege-Titan Lv.7 (Juggernaut)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavily armored dreadnought Juggernaut Commander wielding a Seismic War-Hammer Plasma Cannon and Riot Bulwark Tower-Shield.",
+      "files": [
+        "units/zzz_moba_com_juggernautlvl7.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_juggernautlvl8",
+      "name": "Colossus Siege-Titan Lv.8 (Juggernaut)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavily armored dreadnought Juggernaut Commander wielding a Seismic War-Hammer Plasma Cannon and Riot Bulwark Tower-Shield.",
+      "files": [
+        "units/zzz_moba_com_juggernautlvl8.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_juggernautlvl9",
+      "name": "Colossus Siege-Titan Lv.9 (Juggernaut)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavily armored dreadnought Juggernaut Commander wielding a Seismic War-Hammer Plasma Cannon and Riot Bulwark Tower-Shield.",
+      "files": [
+        "units/zzz_moba_com_juggernautlvl9.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_mage",
+      "name": "Arcanist Spell-Archon (Mage)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Levitating Hextech Battle Mage Commander hovering above a rotating rune ring, armed with an Arcane Prism Staff and spell-conduit orb.",
+      "files": [
+        "units/zzz_moba_com_mage.lua",
+        "objects3d/zzz_moba_com_mage.s3o",
+        "unittextures/zzz_moba_com_mage_1.png",
+        "unittextures/zzz_moba_com_mage_2.png",
+        "unitpics/zzz_moba_com_mage.dds",
+        "scripts/zzz_moba_com_mage.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_magelvl10",
+      "name": "Arcanist Spell-Archon Lv.10 (Mage)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Levitating Hextech Battle Mage Commander hovering above a rotating rune ring, armed with an Arcane Prism Staff and spell-conduit orb.",
+      "files": [
+        "units/zzz_moba_com_magelvl10.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_magelvl2",
+      "name": "Arcanist Spell-Archon Lv.2 (Mage)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Levitating Hextech Battle Mage Commander hovering above a rotating rune ring, armed with an Arcane Prism Staff and spell-conduit orb.",
+      "files": [
+        "units/zzz_moba_com_magelvl2.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_magelvl3",
+      "name": "Arcanist Spell-Archon Lv.3 (Mage)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Levitating Hextech Battle Mage Commander hovering above a rotating rune ring, armed with an Arcane Prism Staff and spell-conduit orb.",
+      "files": [
+        "units/zzz_moba_com_magelvl3.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_magelvl4",
+      "name": "Arcanist Spell-Archon Lv.4 (Mage)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Levitating Hextech Battle Mage Commander hovering above a rotating rune ring, armed with an Arcane Prism Staff and spell-conduit orb.",
+      "files": [
+        "units/zzz_moba_com_magelvl4.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_magelvl5",
+      "name": "Arcanist Spell-Archon Lv.5 (Mage)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Levitating Hextech Battle Mage Commander hovering above a rotating rune ring, armed with an Arcane Prism Staff and spell-conduit orb.",
+      "files": [
+        "units/zzz_moba_com_magelvl5.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_magelvl6",
+      "name": "Arcanist Spell-Archon Lv.6 (Mage)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Levitating Hextech Battle Mage Commander hovering above a rotating rune ring, armed with an Arcane Prism Staff and spell-conduit orb.",
+      "files": [
+        "units/zzz_moba_com_magelvl6.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_magelvl7",
+      "name": "Arcanist Spell-Archon Lv.7 (Mage)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Levitating Hextech Battle Mage Commander hovering above a rotating rune ring, armed with an Arcane Prism Staff and spell-conduit orb.",
+      "files": [
+        "units/zzz_moba_com_magelvl7.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_magelvl8",
+      "name": "Arcanist Spell-Archon Lv.8 (Mage)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Levitating Hextech Battle Mage Commander hovering above a rotating rune ring, armed with an Arcane Prism Staff and spell-conduit orb.",
+      "files": [
+        "units/zzz_moba_com_magelvl8.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_magelvl9",
+      "name": "Arcanist Spell-Archon Lv.9 (Mage)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Levitating Hextech Battle Mage Commander hovering above a rotating rune ring, armed with an Arcane Prism Staff and spell-conduit orb.",
+      "files": [
+        "units/zzz_moba_com_magelvl9.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marksman",
+      "name": "Valkyrie Rail-Sniper (Marksman)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Sleek V-wing cyber-ranger Marksman Commander armed with a long twin-rail Gauss Sniper Rifle and D-Gun gauntlet.",
+      "files": [
+        "units/zzz_moba_com_marksman.lua",
+        "objects3d/zzz_moba_com_marksman.s3o",
+        "unittextures/zzz_moba_com_marksman_1.png",
+        "unittextures/zzz_moba_com_marksman_2.png",
+        "unitpics/zzz_moba_com_marksman.dds",
+        "scripts/zzz_moba_com_marksman.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marksmanlvl10",
+      "name": "Valkyrie Rail-Sniper Lv.10 (Marksman)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Sleek V-wing cyber-ranger Marksman Commander armed with a long twin-rail Gauss Sniper Rifle and D-Gun gauntlet.",
+      "files": [
+        "units/zzz_moba_com_marksmanlvl10.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marksmanlvl2",
+      "name": "Valkyrie Rail-Sniper Lv.2 (Marksman)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Sleek V-wing cyber-ranger Marksman Commander armed with a long twin-rail Gauss Sniper Rifle and D-Gun gauntlet.",
+      "files": [
+        "units/zzz_moba_com_marksmanlvl2.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marksmanlvl3",
+      "name": "Valkyrie Rail-Sniper Lv.3 (Marksman)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Sleek V-wing cyber-ranger Marksman Commander armed with a long twin-rail Gauss Sniper Rifle and D-Gun gauntlet.",
+      "files": [
+        "units/zzz_moba_com_marksmanlvl3.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marksmanlvl4",
+      "name": "Valkyrie Rail-Sniper Lv.4 (Marksman)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Sleek V-wing cyber-ranger Marksman Commander armed with a long twin-rail Gauss Sniper Rifle and D-Gun gauntlet.",
+      "files": [
+        "units/zzz_moba_com_marksmanlvl4.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marksmanlvl5",
+      "name": "Valkyrie Rail-Sniper Lv.5 (Marksman)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Sleek V-wing cyber-ranger Marksman Commander armed with a long twin-rail Gauss Sniper Rifle and D-Gun gauntlet.",
+      "files": [
+        "units/zzz_moba_com_marksmanlvl5.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marksmanlvl6",
+      "name": "Valkyrie Rail-Sniper Lv.6 (Marksman)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Sleek V-wing cyber-ranger Marksman Commander armed with a long twin-rail Gauss Sniper Rifle and D-Gun gauntlet.",
+      "files": [
+        "units/zzz_moba_com_marksmanlvl6.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marksmanlvl7",
+      "name": "Valkyrie Rail-Sniper Lv.7 (Marksman)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Sleek V-wing cyber-ranger Marksman Commander armed with a long twin-rail Gauss Sniper Rifle and D-Gun gauntlet.",
+      "files": [
+        "units/zzz_moba_com_marksmanlvl7.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marksmanlvl8",
+      "name": "Valkyrie Rail-Sniper Lv.8 (Marksman)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Sleek V-wing cyber-ranger Marksman Commander armed with a long twin-rail Gauss Sniper Rifle and D-Gun gauntlet.",
+      "files": [
+        "units/zzz_moba_com_marksmanlvl8.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marksmanlvl9",
+      "name": "Valkyrie Rail-Sniper Lv.9 (Marksman)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Sleek V-wing cyber-ranger Marksman Commander armed with a long twin-rail Gauss Sniper Rifle and D-Gun gauntlet.",
+      "files": [
+        "units/zzz_moba_com_marksmanlvl9.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_support",
+      "name": "Seraphim Aegis-Warden (Support)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
+      "files": [
+        "units/zzz_moba_com_support.lua",
+        "objects3d/zzz_moba_com_support.s3o",
+        "unittextures/zzz_moba_com_support_1.png",
+        "unittextures/zzz_moba_com_support_2.png",
+        "unitpics/zzz_moba_com_support.dds",
+        "scripts/zzz_moba_com_support.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_supportlvl10",
+      "name": "Seraphim Aegis-Warden Lv.10 (Support)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
+      "files": [
+        "units/zzz_moba_com_supportlvl10.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_supportlvl2",
+      "name": "Seraphim Aegis-Warden Lv.2 (Support)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
+      "files": [
+        "units/zzz_moba_com_supportlvl2.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_supportlvl3",
+      "name": "Seraphim Aegis-Warden Lv.3 (Support)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
+      "files": [
+        "units/zzz_moba_com_supportlvl3.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_supportlvl4",
+      "name": "Seraphim Aegis-Warden Lv.4 (Support)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
+      "files": [
+        "units/zzz_moba_com_supportlvl4.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_supportlvl5",
+      "name": "Seraphim Aegis-Warden Lv.5 (Support)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
+      "files": [
+        "units/zzz_moba_com_supportlvl5.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_supportlvl6",
+      "name": "Seraphim Aegis-Warden Lv.6 (Support)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
+      "files": [
+        "units/zzz_moba_com_supportlvl6.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_supportlvl7",
+      "name": "Seraphim Aegis-Warden Lv.7 (Support)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
+      "files": [
+        "units/zzz_moba_com_supportlvl7.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_supportlvl8",
+      "name": "Seraphim Aegis-Warden Lv.8 (Support)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
+      "files": [
+        "units/zzz_moba_com_supportlvl8.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_supportlvl9",
+      "name": "Seraphim Aegis-Warden Lv.9 (Support)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
+      "files": [
+        "units/zzz_moba_com_supportlvl9.lua"
       ]
     },
     {

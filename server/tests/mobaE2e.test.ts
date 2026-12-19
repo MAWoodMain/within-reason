@@ -489,6 +489,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '    "zzz_moba_red_buff", "zzz_moba_scuttle", "zzz_moba_scuttle_shrine",',
         '    "zzz_moba_turret_nexus", "zzz_moba_turret_t1", "zzz_moba_turret_t2",',
         '    "zzz_moba_turret_t3", "zzz_moba_ward", "zzz_moba_wolf_big", "zzz_moba_wolf_small",',
+        '    "zzz_moba_com_marksman", "zzz_moba_com_juggernaut", "zzz_moba_com_mage", "zzz_moba_com_support",',
         '  }',
         '  for _, u in ipairs(allUnits) do',
         '    local ud = UnitDefNames and UnitDefNames[u]',
@@ -558,7 +559,13 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '    local cdQ = tonumber(Spring.GetTeamRulesParam(0, "moba_cd_q_frame") or 0)',
         '    local recEnd = tonumber(Spring.GetTeamRulesParam(0, "moba_recall_end_frame") or 0)',
         '    local cls = tostring(Spring.GetTeamRulesParam(0, "moba_class") or "")',
-        '    Spring.Echo(string.format("[MOBA_E2E_PROBE] mechanics f=120 class=%s in_fountain=%d cd_q_ok=%d recall_active=%d", cls, inFtn, (cdQ > 120) and 1 or 0, (recEnd > 120) and 1 or 0))',
+        '    local comDef = "none"',
+        '    for _, uid in ipairs(Spring.GetTeamUnits(0) or {}) do',
+        '      local udid = Spring.GetUnitDefID(uid)',
+        '      local ud = udid and UnitDefs[udid]',
+        '      if ud and ud.customParams and ud.customParams.iscommander then comDef = ud.name; break end',
+        '    end',
+        '    Spring.Echo(string.format("[MOBA_E2E_PROBE] mechanics f=120 class=%s com_def=%s in_fountain=%d cd_q_ok=%d recall_active=%d", cls, comDef, inFtn, (cdQ > 120) and 1 or 0, (recEnd > 120) and 1 or 0))',
         '    local rogueActive = 0',
         '    local noisyStock = 0',
         '    local blockedCheck = { ["Top Bar"] = true, ["Notifications"] = true, ["Command Sounds"] = true, ["AdvPlayersList Music Player New"] = true, ["Ecostats"] = true }',
@@ -585,19 +592,19 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '      local udid = Spring.GetUnitDefID(uid)',
         '      local ud = udid and UnitDefs[udid]',
         '      local team = Spring.GetUnitTeam(uid)',
+        '      if team == 2 and ud and ud.customParams and ud.customParams.iscommander then',
+        '        local bx, _, bz = Spring.GetUnitPosition(uid)',
+        '        if bx and bz then',
+        '          local dx = bx - (0.044 * 8192)',
+        '          local dz = bz - (0.956 * 8192)',
+        '          botMoveDist = math.floor(math.sqrt(dx * dx + dz * dz))',
+        '        end',
+        '      end',
         '      if ud and ud.name and ud.name:find("^zzz_moba_") then',
         '        counts[ud.name] = (counts[ud.name] or 0) + 1',
         '      else',
         '        local label = (ud and ud.name or "?") .. "@t" .. tostring(team)',
         '        others[#others+1] = label',
-        '        if team == 2 and ud and ud.customParams and ud.customParams.iscommander then',
-        '          local bx, _, bz = Spring.GetUnitPosition(uid)',
-        '          if bx and bz then',
-        '            local dx = bx - (0.044 * 8192)',
-        '            local dz = bz - (0.956 * 8192)',
-        '            botMoveDist = math.floor(math.sqrt(dx * dx + dz * dz))',
-        '          end',
-        '        end',
         '      end',
         '    end',
         '    local parts = {}',
@@ -847,10 +854,10 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       'Expected lane minion wave to have spawned by frame 150',
     ).toBe(true);
     expect(
-      /\[MOBA_E2E_PROBE\] vfs_checks_ok=42\/42 unitdefs=28 com_build_dist=380 dgun_rebalanced=1 audio_ok=5\/5\b/.test(
+      /\[MOBA_E2E_PROBE\] vfs_checks_ok=46\/46 unitdefs=32 com_build_dist=380 dgun_rebalanced=1 audio_ok=5\/5\b/.test(
         `${allHumanLogs}\n${humanInfolog}`,
       ),
-      'Expected all 28 UnitDefs/S3O/LUS scripts + layout/champions/shop/bot_ai/audio/clean_mode/widgets + armcom buildDistance>=380 + rebalanced D-Gun + audio files to validate cleanly from VFS',
+      'Expected all 32 base UnitDefs/S3O/LUS scripts (incl. 4 class Champions) + layout/champions/shop/bot_ai/audio/clean_mode/widgets + armcom buildDistance>=380 + rebalanced D-Gun + audio files to validate cleanly from VFS',
     ).toBe(true);
     const sandboxMatch = `${allHumanLogs}\n${humanInfolog}`.match(
       /\[MOBA_E2E_PROBE\] sandbox rogue_active=(\d+) noisy_stock=(\d+) vol_music=(\d+) vol_reply=(\d+) vol_battle=(\d+) vol_ui=(\d+)/,
@@ -863,10 +870,10 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     expect(Number(sandboxMatch![5]), 'BAR battle volume must be heavily attenuated (<= 15)').toBeLessThanOrEqual(15);
     expect(Number(sandboxMatch![6]), 'UI channel (MOBA announcer & SFX) must stay audible').toBeGreaterThanOrEqual(50);
     expect(
-      /\[MOBA_E2E_PROBE\] mechanics f=120 class=marksman in_fountain=1 cd_q_ok=1 recall_active=1\b/.test(
+      /\[MOBA_E2E_PROBE\] mechanics f=120 class=marksman com_def=zzz_moba_com_marksman in_fountain=1 cd_q_ok=1 recall_active=1\b/.test(
         `${allHumanLogs}\n${humanInfolog}`,
       ),
-      'Expected live engine verification of Class pick, Fountain shop detection (in_fountain=1), Q cast cooldown (cd_q_ok=1), and Recall staying active 65 frames later (recall_active=1)',
+      'Expected live engine verification of Class pick -> morph to zzz_moba_com_marksman, Fountain shop detection (in_fountain=1), Q cast cooldown (cd_q_ok=1), and Recall staying active 65 frames later (recall_active=1)',
     ).toBe(true);
     const botDistMatch = `${allHumanLogs}\n${humanInfolog}`.match(
       /\[MOBA_E2E_PROBE\] frame=210\b[^\n]*botDistFromFtn=(\d+)/,

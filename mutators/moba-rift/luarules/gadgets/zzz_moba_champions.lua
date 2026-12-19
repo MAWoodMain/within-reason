@@ -1241,9 +1241,21 @@ if gadgetHandler:IsSyncedCode() then
 			Spring.SetTeamRulesParam(teamID, "moba_class", classId, PUBLIC_PARAM)
 		end
 
+		local m = S.moba
+		local morphed = false
+		local classPrefix = "zzz_moba_com_" .. tostring(classId)
+		if m and type(m.SetTeamCommanderBasePrefix) == "function" and UnitDefNames and UnitDefNames[classPrefix] then
+			local ok, res = pcall(m.SetTeamCommanderBasePrefix, teamID, classPrefix)
+			morphed = ok and (res == true)
+		end
+
 		local comID = findLivingCommanderForTeam(teamID)
 		if comID then
-			applyChampionAndItemsToUnit(comID, teamID)
+			if not morphed then
+				applyChampionAndItemsToUnit(comID, teamID)
+			else
+				refreshTeamManaStorage(teamID)
+			end
 		else
 			refreshTeamManaStorage(teamID)
 		end

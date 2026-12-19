@@ -136,6 +136,12 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
   const buildOptionsLines = isHeroOnly
     ? ['    ud.buildoptions = { "zzz_moba_ward" }']
     : [
+        '    if ud.customparams.moba_class_commander and type(UnitDefs.armcom) == "table" and type(UnitDefs.armcom.buildoptions) == "table" then',
+        '      ud.buildoptions = {}',
+        '      for i = 1, #UnitDefs.armcom.buildoptions do',
+        '        ud.buildoptions[i] = UnitDefs.armcom.buildoptions[i]',
+        '      end',
+        '    end',
         '    ud.buildoptions = ud.buildoptions or {}',
         '    local hasWard = false',
         '    for i = 1, #ud.buildoptions do',

@@ -8,6 +8,7 @@ Generates/assembles:
   - All 5 lane minions & Herald Siege Ram
   - All 10 neutral Gaia jungle camp monsters
   - All 5 river & epic boss units (Scuttle, Vision Shrine, Drake, Herald, Baron)
+  - All 4 class-themed Champion Commanders (4 models/LUS/atlases + 40 Lv 1-10 UnitDefs)
   - `language/en/zzz_moba.json` (unit display names & tooltips)
   - `pack.json` (kind: "mode" manifest consumed by MutatorService)
 
@@ -29,6 +30,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from scripts.moba_assets import (  # noqa: E402
+    build_commanders,
     build_epics,
     build_jungle,
     build_minions,
@@ -109,6 +111,24 @@ UNIT_DISPLAY_METADATA: Dict[str, Tuple[str, str, str, str]] = {
     "zzz_moba_baron": ("Baron Nashor", "unit", "experimental", "Colossal Void raid boss — grants Hand of Baron and empowers allied lane minions."),
 }
 
+# Register all 40 Lv 1-10 Class Champion Commander UnitDefs deterministically
+for _spec in build_commanders.COMMANDER_SPECS:
+    _base_id = _spec["base_id"]
+    UNIT_DISPLAY_METADATA[_base_id] = (
+        _spec["display_name"],
+        "unit",
+        "ground",
+        _spec["description"],
+    )
+    for _lvl in range(2, 11):
+        _uid = build_commanders.unit_id_for_level(_base_id, _lvl)
+        UNIT_DISPLAY_METADATA[_uid] = (
+            f"{_spec['short_name']} Lv.{_lvl} ({_spec['role_label']})",
+            "unit",
+            "ground",
+            _spec["description"],
+        )
+
 
 def _normalize_unit_entry(raw: Dict[str, Any]) -> Dict[str, Any]:
     uid = str(raw.get("id") or raw.get("unit_id"))
@@ -150,6 +170,7 @@ def assemble_pack(pack_dir: Path = PACK_DIR, preview_dir: Path | None = None) ->
         ("minions", build_minions.build_all, "showcase_minions.png"),
         ("jungle", build_jungle.build_all, "showcase_jungle.png"),
         ("epics", build_epics.build_all, "showcase_epics.png"),
+        ("commanders", build_commanders.build_all, "showcase_commanders.png"),
     ]
 
     units: List[Dict[str, Any]] = []
@@ -190,7 +211,8 @@ def assemble_pack(pack_dir: Path = PACK_DIR, preview_dir: Path | None = None) ->
         "mutator": "WithinReasonMobaRift",
         "description": (
             "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: "
-            "28 custom 3D structures, lane minions, neutral jungle camps, and epic bosses, "
+            "32 custom 3D structures, lane minions, neutral jungle camps, epic bosses, "
+            "and 4 class-themed Champion Commanders (Lv 1-10), "
             "plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets."
         ),
         "units": units,
