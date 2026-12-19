@@ -779,12 +779,15 @@ local function applyCloakStateToUnit(unitID, teamID, agg, curFrame)
 		local lastHit = state.lastCombatFrame[unitID] or -9999
 		local outOfCombat = (curFrame - lastHit) >= CONST.CLOAK_COMBAT_DELAY_FRAMES
 		local disabled = state.teamCloakDisabled[teamID] == true
+		local inFountain = inFountainOrDead(teamID)
 		local curMana = (spGetTeamResources and spGetTeamResources(teamID, "energy")) or 0
-		local tickCost = (agg.cloakCost or 20) * (CONST.TICK_INTERVAL / CONST.SIM_FPS)
+		local tickCost = (agg.cloakCost or 15) * (CONST.TICK_INTERVAL / CONST.SIM_FPS)
 
 		if spSetUnitCloak then
-			if (not disabled) and outOfCombat and curMana >= tickCost then
-				pcall(spSetUnitCloak, unitID, 1, CONST.CLOAK_DECLOAK_DIST)
+			-- Mode 2 (script-forced cloak) avoids BAR's 100/1000 E/s engine cloak drain;
+			-- zzz_moba_shop manages the exact 15 Mana/s upkeep cleanly and never cloaks inside own Fountain.
+			if (not disabled) and (not inFountain) and outOfCombat and curMana >= tickCost then
+				pcall(spSetUnitCloak, unitID, 2, CONST.CLOAK_DECLOAK_DIST)
 			else
 				pcall(spSetUnitCloak, unitID, 0)
 			end

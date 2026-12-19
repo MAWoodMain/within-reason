@@ -96,8 +96,8 @@ local CONST = {
 	SUPPORT_CAST_RADIUS = 440,
 	SUPPORT_ALLY_HP_THRESHOLD = 0.78,
 
-	JUGG_Q_RANGE = 235,
-	MAGE_Q_RANGE = 285,
+	JUGG_Q_RANGE = 260,
+	MAGE_Q_RANGE = 305,
 	MARKSMAN_Q_RANGE = 460,
 
 	DGUN_DEFAULT_UNLOCK_LVL = 4,
@@ -146,8 +146,8 @@ local CONST = {
 	SHOP_MAX_ITEMS = 6,
 	SHOP_RECALL_MIN_FOUNTAIN_DIST = 1400,
 	SHOP_RECALL_MIN_HP_FRAC = 0.30,
-	SHOP_RECALL_FIRST_ITEM_GOLD = 950,
-	SHOP_RECALL_NEXT_ITEM_GOLD = 1150,
+	SHOP_RECALL_FIRST_ITEM_GOLD = 700,
+	SHOP_RECALL_NEXT_ITEM_GOLD = 1650,
 	SHOP_RECALL_SAFE_ENEMY_DIST = 750,
 	SHOP_RECALL_SAFE_NEUTRAL_DIST = 450,
 	SHOP_RECALL_MIN_ENEMY_NEXUS_DIST = 1100,
@@ -1161,13 +1161,13 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 									end
 								elseif isNexus then
 									kind = "structure"
-									score = 620 - d * 0.20
+									score = 950 - d * 0.20
 								elseif isInhib then
 									kind = "structure"
-									score = 560 - d * 0.20
+									score = 740 - d * 0.20
 								elseif isTurret then
 									kind = "structure"
-									score = 540 - d * 0.20
+									score = 560 - d * 0.20
 								elseif isWard then
 									kind = "other"
 									score = 480 - d * 0.25
@@ -1967,12 +1967,12 @@ local function tickBotTeam(m, teamID, curFrame)
 		local wantsShopHold = false
 		if itemCount < CONST.SHOP_MAX_ITEMS then
 			if nav.fountainShopHoldUntil > curFrame then
-				if curMetal < 350 or (itemCount > (nav.fountainShopStartItems or 0) and curMetal < 800) then
+				if curMetal < 650 or (itemCount > (nav.fountainShopStartItems or 0) and curMetal < 1500) then
 					nav.fountainShopHoldUntil = 0
 				else
 					wantsShopHold = true
 				end
-			elseif curFrame >= (nav.fountainShopCooldownUntil or 0) and (curMetal >= 850 or (itemCount == 0 and curMetal >= 350)) then
+			elseif curFrame >= (nav.fountainShopCooldownUntil or 0) and (curMetal >= 1500 or (itemCount == 0 and curMetal >= 650)) then
 				nav.fountainShopHoldUntil = curFrame + CONST.FOUNTAIN_SHOP_HOLD_FRAMES
 				nav.fountainShopStartItems = itemCount
 				nav.fountainShopCooldownUntil = curFrame + CONST.FOUNTAIN_SHOP_COOLDOWN_FRAMES
@@ -2138,6 +2138,16 @@ local function tickBotTeam(m, teamID, curFrame)
 
 		-- Contest Elemental Drake at Lv >= 5 with nearby allies or Lv >= 6 solo when healthy
 		if shouldContestDrake(m, side, teamID, nav, comLevel, hpFrac, cx, cz, curFrame) then
+			-- Drake Pit opens NW into Bot River; if approaching from behind the SW/W cliff wall
+			-- (common for Blue Jungler coming from Red Buff/Bot), route via the open river mouth first.
+			local mouthX = 0.605 * S.mapSizeX
+			local mouthZ = 0.615 * S.mapSizeZ
+			local behindDrakeWall = (cx < (S.drakePos.x - 120) and cz > (S.drakePos.z - 220))
+				or (cz > (S.drakePos.z + 120))
+			if behindDrakeWall and dist2D(cx, cz, S.drakePos.x, S.drakePos.z) > 260 and dist2D(cx, cz, mouthX, mouthZ) > 220 then
+				issueMoveTo(comID, mouthX, mouthZ, false)
+				return
+			end
 			local drakeStatus = engageJungleTarget(
 				m, teamID, allyTeamID, side, comID, nav, S.drakePos, true,
 				classId, role, hpFrac, manaFrac, cx, cz, distToFountain, curMetal, curFrame, combat, ownNexus, nearbyTurrets

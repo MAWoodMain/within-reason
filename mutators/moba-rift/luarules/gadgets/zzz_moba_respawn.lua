@@ -23,10 +23,12 @@ if gadgetHandler:IsSyncedCode() then
 
 	local PUBLIC_PARAM = { public = true }
 	local ASSIST_WINDOW_FRAMES = 300 -- 10 seconds
-	local KILL_BOUNTY_METAL = 300
-	local ASSIST_BOUNTY_METAL = 100
+	local KILL_BOUNTY_METAL = 260
+	local ASSIST_BOUNTY_METAL = 90
 	local KILL_XP = 280
 	local ASSIST_XP = 130
+	local DEATH_STREAK_MULT = { [0] = 1.00, [1] = 1.00, [2] = 0.80, [3] = 0.65 }
+	local DEATH_STREAK_MIN_MULT = 0.50
 	local FOUNTAIN_TICK_FRAMES = 15 -- 0.5 seconds
 	local FOUNTAIN_HEAL_FRACTION = 0.08
 	local FOUNTAIN_ENERGY_TICK = 40
@@ -40,6 +42,7 @@ if gadgetHandler:IsSyncedCode() then
 	local commanderDefByTeam = {}
 	local recentDamagers = {} -- [victimUnitID] = { [attackerTeamID] = lastFrame }
 	local pendingRespawns = {} -- [teamID] = { frame, defName, side }
+	local deathStreakByTeam = {} -- [teamID] = consecutive deaths without a kill
 
 	local function getMoba()
 		if not moba then
@@ -350,16 +353,23 @@ if gadgetHandler:IsSyncedCode() then
 			and (vicSide == nil or atkSide ~= vicSide)
 		)
 
+		local prevStreak = deathStreakByTeam[unitTeam] or 0
+		local bountyMult = DEATH_STREAK_MULT[prevStreak] or DEATH_STREAK_MIN_MULT
+		local killBounty = math.max(100, math.floor(KILL_BOUNTY_METAL * bountyMult + 0.5))
+		local assistBounty = math.max(40, math.floor(ASSIST_BOUNTY_METAL * bountyMult + 0.5))
+		deathStreakByTeam[unitTeam] = prevStreak + 1
+
 		addTeamRulesParam(m, unitTeam, "moba_deaths", 1)
 
 		if killerValid then
+			deathStreakByTeam[attackerTeam] = 0
 			addTeamRulesParam(m, attackerTeam, "moba_kills", 1)
 			if atkSide == 0 then
 				addGameRulesParam("moba_blue_kills", 1)
 			elseif atkSide == 1 then
 				addGameRulesParam("moba_red_kills", 1)
 			end
-			m.GrantTeamBounty(attackerTeam, KILL_BOUNTY_METAL, 0)
+			m.GrantTeamBounty(attackerTeam, killBounty, 0)
 			if m.GrantTeamXP then
 				m.GrantTeamXP(attackerTeam, KILL_XP, "champion_kill")
 			end
@@ -371,7 +381,7 @@ if gadgetHandler:IsSyncedCode() then
 					local assistSide = m.GetSideForTeam(assistTeam)
 					if (vicSide == nil or assistSide ~= vicSide) and (curFrame - hitFrame) <= ASSIST_WINDOW_FRAMES then
 						addTeamRulesParam(m, assistTeam, "moba_assists", 1)
-						m.GrantTeamBounty(assistTeam, ASSIST_BOUNTY_METAL, 0)
+						m.GrantTeamBounty(assistTeam, assistBounty, 0)
 						if m.GrantTeamXP then
 							m.GrantTeamXP(assistTeam, ASSIST_XP, "champion_assist")
 						end
@@ -407,7 +417,7 @@ if gadgetHandler:IsSyncedCode() then
 			m.SendBanner(
 				"kill",
 				killerName .. " Eliminated " .. vicName .. "!",
-				"Respawns in " .. tostring(finalSec) .. "s (+" .. tostring(KILL_BOUNTY_METAL) .. "M)",
+				"Respawns in " .. tostring(finalSec) .. "s (+" .. tostring(killBounty) .. "M)",
 				atkSide or -1
 			)
 		else

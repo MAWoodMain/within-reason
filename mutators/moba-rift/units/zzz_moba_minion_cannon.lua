@@ -90,7 +90,7 @@ return {
 				weapontype = "Cannon",
 				weaponvelocity = 440,
 				damage = {
-					default = 68,
+					default = 92,
 					subs = 5,
 				},
 			},

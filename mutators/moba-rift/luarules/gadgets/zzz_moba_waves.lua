@@ -69,8 +69,8 @@ local BARON_MINION_RADIUS = 650
 
 local WAVE_SCALE_INTERVAL_FRAMES = 180 * SIM_FPS -- every 3 minutes
 local WAVE_SCALE_MAX_TIERS = 10
-local WAVE_SCALE_HP_PER_TIER = 0.06
-local WAVE_SCALE_DMG_PER_TIER = 0.05
+local WAVE_SCALE_HP_PER_TIER = 0.11
+local WAVE_SCALE_DMG_PER_TIER = 0.09
 
 local SRC_WAVE_SCALE = "moba_wave_scale"
 local SRC_SUPER_AURA = "moba_super_aura"

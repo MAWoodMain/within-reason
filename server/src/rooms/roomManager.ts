@@ -193,6 +193,8 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
     '    ud.reclaimable = false',
     '    ud.canresurrect = false',
     '    ud.cancapture = false',
+    '    ud.cloakcost = 0',
+    '    ud.cloakcostmoving = 0',
     '    ud.metalmake = 0',
     '    ud.metalstorage = 0',
     '    ud.energystorage = math.max(tonumber(ud.energystorage) or 0, 1000)',

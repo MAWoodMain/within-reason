@@ -1449,17 +1449,36 @@ if gadgetHandler:IsSyncedCode() then
 		local teams = getAllVisibleTeams()
 		for i = 1, #teams do
 			local tid = teams[i]
+			local comID = findLivingCommanderForTeam(tid)
+			if comID then
+				-- Keep BAR's native veterancy XP at 0 and enforce exact composed maxHealth from
+				-- GG.UnitAttributes so CUnit::AddExperience never drops class/item HP mid-fight.
+				if Spring.GetUnitExperience and Spring.SetUnitExperience then
+					local xp = tonumber(Spring.GetUnitExperience(comID) or 0) or 0
+					if xp > 0.0001 then
+						Spring.SetUnitExperience(comID, 0)
+					end
+				end
+				if GG and GG.UnitAttributes and GG.UnitAttributes.GetUnitAttributeValue
+					and Spring.GetUnitHealth and Spring.SetUnitMaxHealth and Spring.SetUnitHealth
+				then
+					local expectedMax = tonumber(GG.UnitAttributes.GetUnitAttributeValue(comID, "maxHealth"))
+					local hp, curMax = Spring.GetUnitHealth(comID)
+					if expectedMax and expectedMax > 100 and curMax and curMax > 0 and math.abs(curMax - expectedMax) > 2 then
+						local frac = math.max(0.01, math.min(1.0, (hp or curMax) / curMax))
+						Spring.SetUnitMaxHealth(comID, expectedMax)
+						Spring.SetUnitHealth(comID, math.max(1, expectedMax * frac))
+					end
+				end
+			end
 			local cls = getClassDef(S.teamClass[tid])
 			local st = cls and cls.stats
 			if st then
 				local hpRegen = tonumber(st.hpRegenFlat) or 0
-				if hpRegen > 0 and Spring.GetUnitHealth and Spring.SetUnitHealth then
-					local comID = findLivingCommanderForTeam(tid)
-					if comID then
-						local hp, maxHp = Spring.GetUnitHealth(comID)
-						if hp and maxHp and hp < maxHp then
-							Spring.SetUnitHealth(comID, math.min(maxHp, hp + hpRegen * 0.5))
-						end
+				if hpRegen > 0 and comID and Spring.GetUnitHealth and Spring.SetUnitHealth then
+					local hp, maxHp = Spring.GetUnitHealth(comID)
+					if hp and maxHp and hp < maxHp then
+						Spring.SetUnitHealth(comID, math.min(maxHp, hp + hpRegen * 0.5))
 					end
 				end
 				local manaRegen = tonumber(st.manaRegenFlat) or 0

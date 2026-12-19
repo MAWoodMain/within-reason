@@ -13,7 +13,7 @@ return {
 		explodeas = "mediumBuildingexplosiongeneric",
 		footprintx = 9,
 		footprintz = 9,
-		health = 8500,
+		health = 4600,
 		maxacc = 0,
 		maxdec = 0,
 		maxslope = 60,

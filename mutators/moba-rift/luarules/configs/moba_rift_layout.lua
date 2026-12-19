@@ -36,7 +36,7 @@ local blueSide = {
 	},
 	lanes = {
 		top = {
-			inhibitor = { x = 0.068, z = 0.778 },
+			inhibitor = { x = 0.068, z = 0.766 },
 			spawnPad = { x = 0.078, z = 0.862 },
 			turrets = {
 				t3 = { x = 0.064, z = 0.690 },
@@ -66,7 +66,7 @@ local blueSide = {
 			},
 		},
 		mid = {
-			inhibitor = { x = 0.172, z = 0.828 },
+			inhibitor = { x = 0.186, z = 0.814 },
 			spawnPad = { x = 0.132, z = 0.868 },
 			turrets = {
 				t3 = { x = 0.245, z = 0.755 },
@@ -94,7 +94,7 @@ local blueSide = {
 			},
 		},
 		bot = {
-			inhibitor = { x = 0.222, z = 0.932 },
+			inhibitor = { x = 0.234, z = 0.932 },
 			spawnPad = { x = 0.138, z = 0.922 },
 			turrets = {
 				t3 = { x = 0.310, z = 0.934 },

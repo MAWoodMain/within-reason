@@ -13,7 +13,7 @@ return {
 		explodeas = "commander_explosion",
 		footprintx = 14,
 		footprintz = 14,
-		health = 16000,
+		health = 8500,
 		maxacc = 0,
 		maxdec = 0,
 		maxslope = 60,

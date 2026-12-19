@@ -1205,7 +1205,7 @@ UNITDEFS: Dict[str, str] = {
 \t\t\t\tweapontype = "Cannon",
 \t\t\t\tweaponvelocity = 440,
 \t\t\t\tdamage = {
-\t\t\t\t\tdefault = 68,
+\t\t\t\t\tdefault = 92,
 \t\t\t\t\tsubs = 5,
 \t\t\t\t},
 \t\t\t},""",

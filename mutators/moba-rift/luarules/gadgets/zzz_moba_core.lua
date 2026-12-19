@@ -38,11 +38,13 @@ if gadgetHandler:IsSyncedCode() then
 	local WARD_UNIT_NAME = "zzz_moba_ward"
 	local WARD_MAX_PER_TEAM = 3
 	local WARD_LIFETIME_FRAMES = 150 * 30 -- 150 seconds @ 30fps = 4500 frames
+	local FORTIFICATION_END_FRAME = 5 * 60 * 30 -- 5 minutes @ 30fps = 9000 frames (LoL early T1 Fortification)
+	local FORTIFICATION_MULT = 0.50
 	local PLATING_END_FRAME = 14 * 60 * 30 -- 14 minutes @ 30fps = 25200 frames
 	local BACKDOOR_RADIUS = 600
 	local BACKDOOR_DAMAGE_MULT = 0.35
-	local PLATE_ARMOR_MULT = 0.85
-	local PLATE_BOUNTY_METAL = 120
+	local PLATE_ARMOR_MULT = 0.75
+	local PLATE_BOUNTY_METAL = 100
 	local PLATE_MAX_COUNT = 5
 	local TURRET_HEAT_WINDOW = 150 -- 5 seconds
 	local TURRET_HEAT_STEP = 0.4
@@ -1346,6 +1348,10 @@ if gadgetHandler:IsSyncedCode() then
 
 			if (tMeta or iMeta) and not hasEnemyMinionNearby(unitID, structMeta.side) then
 				outDamage = outDamage * BACKDOOR_DAMAGE_MULT
+			end
+
+			if tMeta and tMeta.tier == "t1" and curFrame <= FORTIFICATION_END_FRAME then
+				outDamage = outDamage * FORTIFICATION_MULT
 			end
 
 			if tMeta and tMeta.tier == "t1" and moba.modOptions.turretPlating and curFrame <= PLATING_END_FRAME and (tMeta.platesRemaining or 0) > 0 then
