@@ -6,12 +6,12 @@ return {
     footprintx=2, footprintz=2, movementclass="BOT2",
     maxacc=0.3, maxdec=0.22, maxslope=30, maxwaterdepth=10,
     collisionvolumetype="Box", collisionvolumeoffsets="0 8 0",
-    collisionvolumescales="10 16 10",
+    collisionvolumescales="10 17 10",
     sightdistance=520,
     explodeas="smallExplosionGeneric",
     selfdestructas="mediumExplosionGenericSelfd",
-    customparams={techlevel=2, model_author="Dust Column", unitgroup="weapon"},
-    sounds={select={"sounds/zzz_dust_sharpshooter_select.wav"},ok={"sounds/zzz_dust_sharpshooter_ok.wav"}},
+    customparams={dustvoice="zzz_dust_sharpshooter", techlevel=2, model_author="Dust Column", unitgroup="weapon"},
+
 
     weapondefs = {
       main = {
