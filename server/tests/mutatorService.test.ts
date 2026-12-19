@@ -551,6 +551,8 @@ describe('MutatorService', () => {
     const zipNames = [...parsedZip.names].sort();
     const filesInZip = parsedZip.texts;
 
+    expect(filesInZip['modinfo.lua']).toContain('shortName = "BYAR",');
+
     expect(zipNames).toEqual([
       'language/en/zzz_within_reason_custom_units.json',
       'luarules/gadgets/zzz_mutator_buildoptions.lua',
@@ -927,6 +929,7 @@ describe('MutatorService', () => {
     ]);
     expect(modeOnlyZip.texts['modinfo.lua']).toContain(`"${baseGameType}"`);
     expect(modeOnlyZip.texts['modinfo.lua']).toContain('name = "MOBA Rift",');
+    expect(modeOnlyZip.texts['modinfo.lua']).toContain('shortName = "MOBA",');
 
     expect(svc.getCachedArchiveById('moba-rift', 'room-c')?.spec.sha256).toBe(
       modeOnly.spec.sha256,
@@ -988,6 +991,7 @@ describe('MutatorService', () => {
     expect(modePlusZip.texts['luarules/gadgets/zzz_mutator_buildoptions.lua']).toContain(
       'zzz_extra_tank',
     );
+    expect(modePlusZip.texts['modinfo.lua']).toContain('shortName = "MOBA",');
     expect(modePlusZip.texts['luarules/gadgets/zzz_mutator_buildoptions.lua']).toContain(
       'GG.DynamicBuildOptions.Add',
     );
@@ -2432,6 +2436,7 @@ describe('MutatorService standalone units & validation', () => {
       'modinfo.lua',
     ]);
     expect(featOnlyZip.texts['modinfo.lua']).toContain(`"${baseGameType}"`);
+    expect(featOnlyZip.texts['modinfo.lua']).toContain('shortName = "BYAR",');
     expect(
       svc.getBuiltArchive(featureOnly.spec.id, baseGameType, 'room-lookup')?.spec
         .sha256,
@@ -2489,6 +2494,7 @@ describe('MutatorService standalone units & validation', () => {
       'luarules/configs/zzz_tier_start_config.lua',
     );
     expect(mergedZip.names).toContain('luarules/gadgets/zzz_tier_start.lua');
+    expect(mergedZip.texts['modinfo.lua']).toContain('shortName = "BYAR",');
 
     // 4. Rejects unknown feature IDs and empty unitIds+featureIds
     expect(() =>

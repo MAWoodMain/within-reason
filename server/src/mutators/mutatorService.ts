@@ -2304,7 +2304,10 @@ export class MutatorService {
       {
         id: archiveId,
         name: `Within Reason Custom Units (${unitSetHash})`,
-        shortName: 'BRCU',
+        // Keep shortName = 'BYAR' so BAR's luaui/barwidgets.lua loads LuaUI/Config/BYAR.lua
+        // instead of falling back to factory defaults (Grid menu), and stock gadgets checking
+        // Game.gameShortName == "BYAR" keep working.
+        shortName: 'BYAR',
         version: 'custom-v1',
         mutator: 'CustomUnits',
         description: `Composed custom units (${sortedUnitIds.length})`,
@@ -2447,7 +2450,10 @@ export class MutatorService {
       {
         id: archiveId,
         name: `Within Reason Standard (${stdHash})`,
-        shortName: 'BRSD',
+        // Keep shortName = 'BYAR' so BAR's luaui/barwidgets.lua loads LuaUI/Config/BYAR.lua
+        // instead of falling back to factory defaults (Grid menu), and stock gadgets checking
+        // Game.gameShortName == "BYAR" keep working.
+        shortName: 'BYAR',
         version: 'custom-v1',
         mutator: 'WithinReasonStandard',
         description: `Composed standard mutator (${sortedUnitIds.length} units, ${sortedFeatureIds.length} features)`,
