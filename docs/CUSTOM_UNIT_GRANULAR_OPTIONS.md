@@ -1,4 +1,7 @@
-# Granular Custom Unit Toggles & Per-Unit Options — Design Note
+# Granular Custom Unit Toggles & Per-Unit Options
+
+> [!NOTE]
+> **Implemented:** Per-unit toggles, functional category browsing, server-composed `.sdz` packaging, and `barcu_*` `ModOptions` tuning are live in `server/src/mutators/mutatorService.ts` and `web/src/components/ModOptionsPanel.ts`.
 
 ## Goal
 

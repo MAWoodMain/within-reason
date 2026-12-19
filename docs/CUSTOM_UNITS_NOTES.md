@@ -1,6 +1,9 @@
-# Notes: Adding Fully Custom Units to BAR Resume
+# Notes: Authoring Custom Units & Mode Mutators in Within Reason
 
-These notes outline how to add **fully custom units** (custom 3D models, textures, scripts/animations, weapons, icons, sounds, and custom Lua abilities) to resumed BAR matches using our existing `bar-resume` architecture — without modifying anyone's normal BAR installation and without breaking `0..T` replay catch-up.
+> [!NOTE]
+> **Implemented:** Server-composed `.sdz` mutators and automatic launcher syncing are now live in `server/src/mutators/mutatorService.ts` and `launcher/internal/launch/launch.go` (see `mutators/within-reason-test-pack/` and `mutators/moba-rift/` for working examples).
+
+These notes document how to author **fully custom units and game modes** (custom 3D models, textures, scripts/animations, weapons, icons, sounds, and custom Lua abilities) using Within Reason's mutator architecture — without modifying anyone's normal BAR installation and without breaking `0..T` replay catch-up.
 
 ---
 

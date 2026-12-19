@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 ## Current State
 
-- **Active Phase:** Within Reason Rebrand, Launcher v0.3.0 (`within-reason://`), GitHub/GHCR Migration & Unraid Cutover (`2026-12-19`).
-- **Last Completed Milestone:** Refactored the entire project from **BAR Resume** (`bar-resume`) to **Within Reason** (`within-reason`) — updated npm workspaces (`@within-reason/*`), Web UI branding, Go launcher v0.3.0 (`within-reason://`, `X-Within-Reason-Launcher-Version`, `~/.within-reason`), server env vars (`WITHIN_REASON_*` with `BAR_RESUME_*` fallback), AI worker widget (`within_reason_ai_worker.lua`), mutator pack (`mutators/within-reason-test-pack/`), in-game engine SyncBarrier chat notices (`[Within Reason]`), GitHub repo (`MAWoodMain/within-reason`), GHCR image (`ghcr.io/mawoodmain/within-reason:latest`), and live Unraid container (`192.168.50.30`, `/mnt/user/appdata/within-reason`).
+- **Active Phase:** Within Reason — Custom Lobbies, 5v5 Summoner's Rift MOBA Mode, Spectator Support & Docs Polish (`2026-12-19`).
+- **Last Completed Milestone:** Built and balanced the complete **Summoner's Rift 5v5 MOBA Mode** (`mutators/moba-rift/` on `Rifted_V2` with 4 bespoke evolving Champion classes Lv 1–10, Q/W/E/R/B Action Bar, Fountain Item Shop, custom voice/audio pack, role-aware MOBA bot AI, scaled Jungle Monsters & Epic Bosses, disabled commander death explosions/craters, and anti-`/take`/reclaim protections), added live spectator joins, simplified the Host New Custom Game screen, removed the server-incompatible Local BAR Replays feature, and refreshed `README.md` + `docs/images/` with live Web UI and 3D asset visuals.
 - **Git Repo:** `~/code/within-reason` → `https://github.com/MAWoodMain/within-reason` (GHCR package `ghcr.io/mawoodmain/within-reason:latest`).
 - **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 
@@ -46,3 +46,6 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 - [x] Phase 1: Patched `spring-dedicated` (`recoil_2026.09.03`) + automated headless multi-client & `BARb` AI takeover PoC
 - [x] Phase 2: Pure-TS `.sdfz` Replay Analyzer + Lobby Server + Sharded `spring-headless` AI Pool + Web UI
 - [x] Phase 3: Cross-platform Windows + Linux local launcher (`within-reason://` + CLI fallback + isolated `pr-downloader`)
+- [x] Phase 4: Custom Multiplayer Lobbies (Map Catalog, Startbox Polygons, Dynamic ModOptions, Granular Custom Unit Mutators, Presets, Live Spectators)
+- [x] Phase 5: Summoner's Rift 5v5 MOBA Mode (`mutators/moba-rift/` — Champions, Abilities, Shop, Audio Pack, Jungle/Epics, Role-Aware Bot AI, 5-Round Balance Tuning)
+- [x] Phase 6: Docker/GHCR CI, Unraid Production Deployment (`play.example.com`), and Polished Visual Documentation (`README.md` + `docs/images/`)

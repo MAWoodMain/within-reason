@@ -25,7 +25,7 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 
 | Container Path | Host Path | Access Mode | Purpose |
 |---|---|---|---|
-| `/data` | `/mnt/user/appdata/within-reason` | Read/Write | Persistent BAR map/game cache (`pr-downloader`) + optional `cache/demos/` |
+| `/data` | `/mnt/user/appdata/within-reason` | Read/Write | Persistent BAR map/game cache (`pr-downloader`), lobby presets, and server-composed `.sdz` mutators |
 
 ### Environment Variables
 
@@ -98,6 +98,6 @@ If using **Nginx Proxy Manager**:
 
 ## 5. First-Time Player Setup
 
-1. Host unlocks `https://play.example.com` with `WITHIN_REASON_HOST_SECRET`, creates a room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + room passcode.
-2. Friends open the invite URL, enter the room passcode, and immediately see the **Launcher Download** links (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
-3. Once `install-uri` is run once, clicking **Launch BAR & Join Match** opens their stock BAR client directly into the resumed game over `game.example.com:8452/UDP`.
+1. Host unlocks `https://play.example.com` with `WITHIN_REASON_HOST_SECRET`, creates a **Custom Game**, **MOBA (Rift)**, or **Resume Replay** room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + room passcode.
+2. Friends open the invite URL, enter the room passcode (as a player or spectator), and immediately see the **Launcher** button (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
+3. Once `install-uri` is run once, clicking **Launch BAR** automatically downloads any missing map or `.sdz` mutator into an isolated cache and opens their stock BAR client directly into the match over `game.example.com:8452/UDP`.
