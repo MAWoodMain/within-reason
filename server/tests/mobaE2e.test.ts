@@ -66,10 +66,12 @@ const EXPECTED_MOBA_LUA_FILES = [
   'luarules/gadgets/zzz_moba_respawn.lua',
   'luarules/gadgets/zzz_moba_waves.lua',
   'luarules/gadgets/zzz_moba_jungle.lua',
+  'luarules/gadgets/zzz_moba_leveling.lua',
   'luaui/widgets/gui_moba_hud.lua',
   'luaui/widgets/gui_moba_banners.lua',
   'luaui/widgets/gui_moba_minimap.lua',
   'luaui/widgets/gfx_moba_fountain.lua',
+  'luaui/widgets/gui_chat.lua',
   'luaui/widgets/gui_advplayerslist.lua',
   'luaui/widgets/gui_advplayerslist_unittotals.lua',
 ] as const;
@@ -426,6 +428,8 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '  local checkLua = {',
         '    "luaui/widgets/gui_advplayerslist_unittotals.lua",',
         '    "luaui/widgets/gfx_moba_fountain.lua",',
+        '    "luaui/widgets/gui_chat.lua",',
+        '    "luarules/gadgets/zzz_moba_leveling.lua",',
         '    "luarules/configs/moba_rift_layout.lua",',
         '  }',
         '  local allUnits = {',
@@ -760,10 +764,10 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       'Expected lane minion wave to have spawned by frame 150',
     ).toBe(true);
     expect(
-      /\[MOBA_E2E_PROBE\] vfs_checks_ok=31\/31 unitdefs=28 com_build_dist=380\b/.test(
+      /\[MOBA_E2E_PROBE\] vfs_checks_ok=33\/33 unitdefs=28 com_build_dist=380\b/.test(
         `${allHumanLogs}\n${humanInfolog}`,
       ),
-      'Expected all 28 UnitDefs/S3O/LUS scripts + layout + widgets + armcom buildDistance>=380 to validate cleanly from VFS',
+      'Expected all 28 UnitDefs/S3O/LUS scripts + layout + leveling/widgets + armcom buildDistance>=380 to validate cleanly from VFS',
     ).toBe(true);
     expect(mobaErrorsServer, 'Server MOBA Lua errors').toEqual([]);
     expect(mobaErrorsWorker, 'Worker MOBA Lua errors').toEqual([]);

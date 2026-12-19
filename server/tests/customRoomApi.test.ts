@@ -2462,6 +2462,11 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(stdLua).toContain('builddistance');
     expect(stdLua).toContain('380');
     expect(stdLua).toContain('zzz_moba_ward');
+    expect(stdLua).toContain('ud.customparams.evolution_target = nil');
+    expect(stdLua).toContain('ud.customparams.evolution_condition = nil');
+    expect(stdLua).toContain('ud.customparams.evolution_timer = nil');
+    expect(stdLua).toContain('ud.customparams.evolution_power_threshold = nil');
+    expect(stdLua).toContain('ud.customparams.effigy = nil');
     expect(stdLua).not.toContain('ud.buildoptions = { "zzz_moba_ward" }');
 
     // 2. Hero-only MOBA mode replaces ud.buildoptions with only zzz_moba_ward
@@ -2483,6 +2488,8 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(heroLua).toContain('builddistance');
     expect(heroLua).toContain('380');
     expect(heroLua).toContain('ud.buildoptions = { "zzz_moba_ward" }');
+    expect(heroLua).toContain('ud.customparams.evolution_target = nil');
+    expect(heroLua).toContain('ud.customparams.effigy = nil');
 
     // 3. Explicit user tweakdefs9 is preserved untouched
     const rmOverride = new RoomManager();

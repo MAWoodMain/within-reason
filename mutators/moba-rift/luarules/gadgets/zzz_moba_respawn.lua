@@ -25,6 +25,8 @@ if gadgetHandler:IsSyncedCode() then
 	local ASSIST_WINDOW_FRAMES = 300 -- 10 seconds
 	local KILL_BOUNTY_METAL = 300
 	local ASSIST_BOUNTY_METAL = 100
+	local KILL_XP = 280
+	local ASSIST_XP = 130
 	local FOUNTAIN_TICK_FRAMES = 15 -- 0.5 seconds
 	local FOUNTAIN_HEAL_FRACTION = 0.08
 	local FOUNTAIN_ENERGY_TICK = 40
@@ -283,6 +285,9 @@ if gadgetHandler:IsSyncedCode() then
 		if not m or m.gameOver then
 			return
 		end
+		if m.IsEvolvingUnit and m.IsEvolvingUnit(unitID) then
+			return
+		end
 		if not m.IsCommander(unitID) then
 			return
 		end
@@ -313,6 +318,9 @@ if gadgetHandler:IsSyncedCode() then
 		recentDamagers[unitID] = nil
 
 		if not m or m.gameOver then
+			return
+		end
+		if m.IsEvolvingUnit and m.IsEvolvingUnit(unitID) then
 			return
 		end
 		if not isVisibleTeam(m, unitTeam) then
@@ -352,6 +360,9 @@ if gadgetHandler:IsSyncedCode() then
 				addGameRulesParam("moba_red_kills", 1)
 			end
 			m.GrantTeamBounty(attackerTeam, KILL_BOUNTY_METAL, 0)
+			if m.GrantTeamXP then
+				m.GrantTeamXP(attackerTeam, KILL_XP, "champion_kill")
+			end
 		end
 
 		if damagers then
@@ -361,6 +372,9 @@ if gadgetHandler:IsSyncedCode() then
 					if (vicSide == nil or assistSide ~= vicSide) and (curFrame - hitFrame) <= ASSIST_WINDOW_FRAMES then
 						addTeamRulesParam(m, assistTeam, "moba_assists", 1)
 						m.GrantTeamBounty(assistTeam, ASSIST_BOUNTY_METAL, 0)
+						if m.GrantTeamXP then
+							m.GrantTeamXP(assistTeam, ASSIST_XP, "champion_assist")
+						end
 					end
 				end
 			end
@@ -437,7 +451,7 @@ if gadgetHandler:IsSyncedCode() then
 				local slotIdx = slotBySide[side] or 0
 				slotBySide[side] = slotIdx + 1
 
-				local defName = entry.defName or commanderDefByTeam[teamID]
+				local defName = (m.GetCommanderDefForTeam and m.GetCommanderDefForTeam(teamID)) or entry.defName or commanderDefByTeam[teamID]
 				if defName and UnitDefNames and UnitDefNames[defName] then
 					local sx, sy, sz = computeFountainSpawnPoint(m, side, slotIdx, countBySide[side])
 					if sx and sy and sz then

@@ -45,10 +45,27 @@ if gadgetHandler:IsSyncedCode() then
 	local NEXUS_REGEN_PER_SEC = 30
 	local PROXIMITY_BOUNTY_RADIUS = 650
 	local PROXIMITY_BOUNTY_MULT = 0.25
+	local PROXIMITY_XP_RADIUS = 720
 	local TURRET_GLOBAL_BOUNTY = 150
 	local TURRET_KILLER_BONUS = 150
+	local TURRET_GLOBAL_XP = 180
 	local INHIB_GLOBAL_BOUNTY = 150
 	local INHIB_KILLER_BONUS = 100
+	local INHIB_GLOBAL_XP = 240
+	local MINION_FULL_XP = {
+		melee = 45,
+		caster = 35,
+		cannon = 95,
+		super = 140,
+		herald_ram = 150,
+	}
+	local MINION_AMBIENT_XP = {
+		melee = 22,
+		caster = 18,
+		cannon = 45,
+		super = 65,
+		herald_ram = 75,
+	}
 
 	local LANES = { "top", "mid", "bot" }
 	local LANE_LABELS = {
@@ -1254,6 +1271,9 @@ if gadgetHandler:IsSyncedCode() then
 				if isVisibleTeam(attackerTeam) and moba.GetSideForTeam(attackerTeam) == attackSide then
 					moba.GrantTeamBounty(attackerTeam, TURRET_KILLER_BONUS, 0)
 				end
+				if moba.GrantSideXP then
+					moba.GrantSideXP(attackSide, TURRET_GLOBAL_XP, "turret")
+				end
 
 				local tierText = (tMeta.tier == "nexus") and "Nexus" or (laneLabel(tMeta.lane) .. " " .. string.upper(tMeta.tier))
 				moba.SendBanner(
@@ -1287,6 +1307,9 @@ if gadgetHandler:IsSyncedCode() then
 				end
 				if isVisibleTeam(attackerTeam) and moba.GetSideForTeam(attackerTeam) == attackSide then
 					moba.GrantTeamBounty(attackerTeam, INHIB_KILLER_BONUS, 0)
+				end
+				if moba.GrantSideXP then
+					moba.GrantSideXP(attackSide, INHIB_GLOBAL_XP, "inhibitor")
 				end
 
 				moba.SendBanner(
@@ -1342,20 +1365,42 @@ if gadgetHandler:IsSyncedCode() then
 		local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
 		local cp = ud and ud.customParams
 		local bounty = cp and tonumber(cp.bounty_metal) or 0
-		if bounty and bounty > 0 then
-			local isMinion = cp and tostring(cp.is_lane_minion or "") == "1"
-			local isJungle = cp and (tostring(cp.is_jungle_mob or "") == "1" or tostring(cp.is_jungle or "") == "1")
-			local vicSide = moba.GetSideForTeam(unitTeam)
-			if isVisibleTeam(attackerTeam) and attackerTeam ~= unitTeam then
-				local atkSide = moba.GetSideForTeam(attackerTeam)
-				if vicSide == nil or atkSide ~= vicSide then
+		local isMinion = cp and tostring(cp.is_lane_minion or "") == "1"
+		local isJungle = cp and (tostring(cp.is_jungle_mob or "") == "1" or tostring(cp.is_jungle or "") == "1")
+		local vicSide = moba.GetSideForTeam(unitTeam)
+		local killerIsVisibleEnemy = false
+
+		if isVisibleTeam(attackerTeam) and attackerTeam ~= unitTeam then
+			local atkSide = moba.GetSideForTeam(attackerTeam)
+			if vicSide == nil or atkSide ~= vicSide then
+				killerIsVisibleEnemy = true
+				if bounty and bounty > 0 then
 					moba.GrantTeamBounty(attackerTeam, bounty, 0)
 					if isMinion or isJungle then
 						addTeamRulesParam(attackerTeam, "moba_cs", 1)
 					end
 				end
-			elseif attackerTeam ~= nil and moba.hiddenTeams[attackerTeam] and isMinion then
-				grantProximityMinionBounty(unitID, attackerTeam, bounty)
+			end
+		elseif attackerTeam ~= nil and moba.hiddenTeams[attackerTeam] and isMinion and bounty and bounty > 0 then
+			grantProximityMinionBounty(unitID, attackerTeam, bounty)
+		end
+
+		if isMinion and (vicSide == 0 or vicSide == 1) then
+			local mType = tostring((cp and cp.moba_minion_type) or "melee")
+			local oppSide = 1 - vicSide
+			if killerIsVisibleEnemy and moba.GrantTeamXP then
+				local fullXP = MINION_FULL_XP[mType] or MINION_FULL_XP.melee
+				if fullXP > 0 then
+					moba.GrantTeamXP(attackerTeam, fullXP, "minion_" .. mType)
+				end
+			end
+			if moba.GrantProximityXP and Spring.GetUnitPosition then
+				local ux, _, uz = Spring.GetUnitPosition(unitID)
+				local ambXP = MINION_AMBIENT_XP[mType] or MINION_AMBIENT_XP.melee
+				if ux and uz and ambXP > 0 then
+					local excludeTeam = killerIsVisibleEnemy and attackerTeam or nil
+					moba.GrantProximityXP(oppSide, ux, uz, PROXIMITY_XP_RADIUS, ambXP, excludeTeam)
+				end
 			end
 		end
 	end

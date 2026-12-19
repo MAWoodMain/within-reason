@@ -134,7 +134,7 @@ local function accentForBanner(kind, side)
 	if kind == "baron" or kind == "herald" then
 		return COL_VOID
 	end
-	if kind == "drake" then
+	if kind == "drake" or kind == "levelup" then
 		return COL_GOLD
 	end
 	if side == 0 then
@@ -173,7 +173,7 @@ local function queueBanner(kind, title, subtitle, side, dedupKey)
 		side = side,
 		accent = accentForBanner(kind, side),
 		startTime = nil,
-		duration = (kind == "victory") and 8.0 or BANNER_DURATION,
+		duration = (kind == "victory") and 8.0 or ((kind == "levelup") and 2.8 or BANNER_DURATION),
 	}
 end
 
@@ -189,6 +189,8 @@ local function OnMobaBanner(kind, title, subtitle, side)
 		dedupKey = "turret:" .. tostring(side or -1) .. ":" .. stringUpper(tostring(title or ""))
 	elseif kind == "herald" then
 		dedupKey = "herald"
+	elseif kind == "levelup" then
+		dedupKey = "levelup:" .. stringUpper(tostring(title or ""))
 	end
 	queueBanner(kind, title, subtitle, side, dedupKey)
 end
@@ -342,6 +344,27 @@ local function drawEmblem(kind, cx, cy, r, col, alpha)
 			glVertex(cx + r * 0.42, cy - r * 0.35)
 			glVertex(cx - r * 0.42, cy - r * 0.35)
 		end)
+	elseif kind == "levelup" then
+		-- Double upward royal-gold evolution chevron emblem
+		local hw = r * 0.88
+		local thick = r * 0.28
+		local function drawChevron(cyOff)
+			glBeginEnd(GL_QUADS, function()
+				glVertex(cx, cy + cyOff + r * 0.42)
+				glVertex(cx + hw, cy + cyOff - r * 0.24)
+				glVertex(cx + hw, cy + cyOff - r * 0.24 - thick)
+				glVertex(cx, cy + cyOff + r * 0.42 - thick)
+			end)
+			glBeginEnd(GL_QUADS, function()
+				glVertex(cx, cy + cyOff + r * 0.42)
+				glVertex(cx - hw, cy + cyOff - r * 0.24)
+				glVertex(cx - hw, cy + cyOff - r * 0.24 - thick)
+				glVertex(cx, cy + cyOff + r * 0.42 - thick)
+			end)
+		end
+		drawChevron(r * 0.30)
+		glColor(0.984, 0.749, 0.141, 0.85 * alpha)
+		drawChevron(-r * 0.24)
 	else
 		-- Clean Hextech Diamond
 		glBeginEnd(GL_QUADS, function()
@@ -371,7 +394,7 @@ local function drawActiveBanner(b, now, s)
 	local bh = 58 * s
 	local cut = 11 * s
 	local cx = vsx * 0.5
-	local centerY = vsy * 0.69
+	local centerY = vsy * 0.745
 	local cy = centerY + slideY
 	local x1 = cx - bw * 0.5
 	local x2 = cx + bw * 0.5
@@ -410,6 +433,11 @@ local function drawActiveBanner(b, now, s)
 	glColor(ac[1], ac[2], ac[3], 0.95 * alpha)
 	glRect(x1 + 3 * s, y1 + cut, x1 + 7 * s, y2 - cut)
 	glRect(x2 - 7 * s, y1 + cut, x2 - 3 * s, y2 - cut)
+
+	if b.kind == "levelup" then
+		glColor(0.984, 0.749, 0.141, 0.58 * alpha)
+		glRect(x1 + cut, y2 - 3.5 * s, x2 - cut, y2 - 2.0 * s)
+	end
 
 	-- Emblem on left
 	drawEmblem(b.kind, x1 + 34 * s, cy, 13 * s, ac, alpha)

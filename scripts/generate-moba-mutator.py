@@ -54,10 +54,12 @@ REQUIRED_LUA_FILES = [
     "luarules/gadgets/zzz_moba_respawn.lua",
     "luarules/gadgets/zzz_moba_waves.lua",
     "luarules/gadgets/zzz_moba_jungle.lua",
+    "luarules/gadgets/zzz_moba_leveling.lua",
     "luaui/widgets/gui_moba_hud.lua",
     "luaui/widgets/gui_moba_banners.lua",
     "luaui/widgets/gui_moba_minimap.lua",
     "luaui/widgets/gfx_moba_fountain.lua",
+    "luaui/widgets/gui_chat.lua",
     "luaui/widgets/gui_advplayerslist.lua",
     "luaui/widgets/gui_advplayerslist_unittotals.lua",
 ]

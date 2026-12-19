@@ -18,6 +18,7 @@ local spGetGameRulesParam = Spring.GetGameRulesParam
 local spGetTeamRulesParam = Spring.GetTeamRulesParam
 local spGetLocalTeamID = Spring.GetLocalTeamID
 local spGetSpectatingState = Spring.GetSpectatingState
+local spGetTeamResources = Spring.GetTeamResources
 local spGetModOptions = Spring.GetModOptions
 local spGetConfigFloat = Spring.GetConfigFloat
 local spGetViewGeometry = Spring.GetViewGeometry
@@ -63,7 +64,14 @@ local COL_RED_BRIGHT = { 1.000, 0.480, 0.460, 1.0 }
 local COL_RED_TINT = { 0.650, 0.130, 0.140, 0.20 }
 local COL_VOID = { 0.659, 0.333, 0.969, 1.0 }
 local COL_GOLD = { 0.961, 0.620, 0.043, 1.0 }
+local COL_GOLD_BRIGHT = { 0.984, 0.749, 0.141, 1.0 }
+local COL_MANA_DARK = { 0.024, 0.052, 0.105, 0.92 }
+local COL_MANA_DEEP = { 0.145, 0.388, 0.922, 0.92 } -- #2563eb
+local COL_MANA_BRIGHT = { 0.220, 0.741, 0.973, 0.95 } -- #38bdf8
+local COL_MANA_SHEEN = { 0.490, 0.827, 0.988, 0.45 }
 local COL_AMBER_BG = { 0.160, 0.105, 0.035, 0.90 }
+local COL_LEVEL_BADGE_BG = { 0.175, 0.120, 0.032, 0.96 }
+local COL_XP_TRACK = { 0.118, 0.161, 0.231, 0.95 }
 local COL_VOID_BG = { 0.115, 0.055, 0.175, 0.90 }
 local COL_RED_BUFF = { 0.960, 0.310, 0.220, 1.0 }
 local COL_BLUE_BUFF = { 0.220, 0.741, 0.973, 1.0 }
@@ -90,6 +98,9 @@ local ELEMENT_STYLE = {
 local vsx, vsy = 0, 0
 local uiScale = 1
 local startTimer
+local mobaEnabled = false
+local elapsedSinceInit = 0
+local topBarCheckAccum = 0
 
 local function isMobaMode()
 	local opts = spGetModOptions and spGetModOptions() or {}
@@ -264,6 +275,49 @@ local function drawGradientWing(x1, y1, x2, y2, leftCol, rightCol)
 	end)
 end
 
+local function formatGold(metal)
+	if metal >= 10000 then
+		return stringFormat("%.1fk", metal / 1000) .. "g"
+	end
+	return tostring(metal) .. "g"
+end
+
+local function formatManaVal(val)
+	if val >= 10000 then
+		return stringFormat("%.1fk", val / 1000)
+	end
+	return tostring(val)
+end
+
+local function drawManaPill(x, y, w, h, mana, manaMax, s)
+	local frac = (manaMax > 0) and mathMax(0, mathMin(1, mana / manaMax)) or 0
+	drawChamferBox(x, y, x + w, y + h, 4 * s, 4 * s, 4 * s, 4 * s, COL_MANA_DARK, { COL_MANA_BRIGHT[1], COL_MANA_BRIGHT[2], COL_MANA_BRIGHT[3], 0.72 }, 1.05)
+
+	-- Inner sapphire fill bar
+	local pad = 2.5 * s
+	local ix1 = x + pad
+	local iy1 = y + pad
+	local ix2 = x + w - pad
+	local iy2 = y + h - pad
+	local fullW = ix2 - ix1
+	setCol({ 0.045, 0.095, 0.195, 0.92 })
+	glRect(ix1, iy1, ix2, iy2)
+	if frac > 0 then
+		local fx2 = ix1 + fullW * frac
+		drawGradientWing(ix1, iy1, fx2, iy2, COL_MANA_DEEP, COL_MANA_BRIGHT)
+		setCol(COL_MANA_SHEEN)
+		glRect(ix1, iy2 - 2.0 * s, fx2, iy2)
+	end
+
+	-- Droplet/diamond icon + MP label + current / max readout
+	drawDiamond(x + 11 * s, y + h * 0.5, 3.3 * s, COL_MANA_BRIGHT, { 1, 1, 1, 0.65 }, 1)
+	glColor(0.84, 0.95, 1.0, 0.95)
+	glText("MP", x + 18 * s, y + h * 0.5, 7.6 * s, "vo")
+	setCol(COL_TEXT)
+	local manaText = formatManaVal(mana) .. " / " .. formatManaVal(manaMax)
+	glText(manaText, x + w - 8 * s, y + h * 0.5, 8.6 * s, "rvo")
+end
+
 local function drawBuffChip(x, y, w, h, label, remSec, col, s)
 	local bg = { col[1] * 0.20, col[2] * 0.20, col[3] * 0.20, 0.90 }
 	local bd = { col[1], col[2], col[3], 0.80 }
@@ -273,9 +327,120 @@ local function drawBuffChip(x, y, w, h, label, remSec, col, s)
 	glText(label .. " " .. formatClock(remSec), x + w * 0.5 + 4.5 * s, y + h * 0.5, 8.0 * s, "cvo")
 end
 
+local function drawLevelPill(x, y, w, h, level, xp, xpNext, gold, isMaxLevel, s)
+	local xpFrac = isMaxLevel and 1.0 or ((xpNext > 0) and mathMax(0, mathMin(1, xp / xpNext)) or 0)
+	local borderCol = isMaxLevel and COL_GOLD_BRIGHT or COL_BORDER_GOLD
+	drawChamferBox(x, y, x + w, y + h, 4 * s, 4 * s, 4 * s, 4 * s, COL_BG, borderCol, 1.05)
+
+	-- Gold-rimmed Level Badge
+	local pad = 2.5 * s
+	local badgeW = isMaxLevel and (48 * s) or (33 * s)
+	local bx1 = x + pad
+	local by1 = y + pad
+	local bx2 = bx1 + badgeW
+	local by2 = y + h - pad
+	drawChamferBox(bx1, by1, bx2, by2, 2.5 * s, 2.5 * s, 2.5 * s, 2.5 * s, COL_LEVEL_BADGE_BG, COL_GOLD, 1.0)
+	setCol(COL_GOLD_BRIGHT)
+	local badgeText = isMaxLevel and "LV 10 MAX" or ("LV " .. tostring(level))
+	glText(badgeText, (bx1 + bx2) * 0.5, (by1 + by2) * 0.5, isMaxLevel and (7.0 * s) or (8.1 * s), "cvo")
+
+	-- Mini horizontal XP fill bar
+	local tx1 = bx2 + 5 * s
+	local tw = isMaxLevel and (34 * s) or (44 * s)
+	local tx2 = tx1 + tw
+	local ty1 = y + 4.2 * s
+	local ty2 = y + 9.2 * s
+	setCol(COL_XP_TRACK)
+	glRect(tx1, ty1, tx2, ty2)
+	if xpFrac > 0 then
+		drawGradientWing(tx1, ty1, tx1 + tw * xpFrac, ty2, COL_GOLD, COL_GOLD_BRIGHT)
+	end
+	setCol(COL_BORDER_SLATE, 0.75)
+	glLineWidth(1)
+	glBeginEnd(GL_LINE_LOOP, function()
+		glVertex(tx1, ty1)
+		glVertex(tx2, ty1)
+		glVertex(tx2, ty2)
+		glVertex(tx1, ty2)
+	end)
+
+	local xpLabel
+	if isMaxLevel then
+		xpLabel = "MAX"
+		setCol(COL_GOLD_BRIGHT)
+	elseif xpNext > 0 then
+		xpLabel = stringFormat("%d%% XP", mathFloor(xpFrac * 100 + 0.5))
+		setCol(COL_MUTED)
+	else
+		xpLabel = "XP"
+		setCol(COL_MUTED)
+	end
+	glText(xpLabel, (tx1 + tx2) * 0.5, y + 14.8 * s, 6.6 * s, "cvo")
+
+	-- Vertical divider + compact gold readout
+	local divX = tx2 + 5 * s
+	setCol(COL_BORDER_SLATE, 0.65)
+	glRect(divX, y + 4 * s, divX + 1 * s, y + h - 4 * s)
+	drawDiamond(divX + 7.5 * s, y + h * 0.5, 2.9 * s, COL_GOLD_BRIGHT, nil)
+	setCol(COL_GOLD_BRIGHT)
+	glText(formatGold(gold), x + w - 6.5 * s, y + h * 0.5, 8.4 * s, "rvo")
+end
+
 --------------------------------------------------------------------------------
--- Layout & Callins
+-- Top Bar Visibility & Layout
 --------------------------------------------------------------------------------
+local function areBarResourceBarsVisible()
+	if WG and WG.topbar and WG.topbar.getResourceBarsVisible then
+		local ok, v = pcall(WG.topbar.getResourceBarsVisible)
+		if ok then
+			return v == true
+		end
+	end
+	return false
+end
+
+local function hideBarTopBarClutter()
+	if not WG or not WG.topbar then
+		return
+	end
+	if WG.topbar.setResourceBarsVisible then
+		local visible = true
+		if WG.topbar.getResourceBarsVisible then
+			local ok, v = pcall(WG.topbar.getResourceBarsVisible)
+			if ok then
+				visible = v ~= false
+			end
+		end
+		if visible then
+			pcall(WG.topbar.setResourceBarsVisible, false)
+		end
+	end
+	if WG.topbar.setIndicatorsVisible then
+		local indVisible = true
+		if WG.topbar.getIndicatorsVisible then
+			local ok, v = pcall(WG.topbar.getIndicatorsVisible)
+			if ok then
+				indVisible = v ~= false
+			end
+		end
+		if indVisible then
+			pcall(WG.topbar.setIndicatorsVisible, false)
+		end
+	end
+end
+
+local function restoreBarTopBarClutter()
+	if not WG or not WG.topbar then
+		return
+	end
+	if WG.topbar.setResourceBarsVisible then
+		pcall(WG.topbar.setResourceBarsVisible, true)
+	end
+	if WG.topbar.setIndicatorsVisible then
+		pcall(WG.topbar.setIndicatorsVisible, true)
+	end
+end
+
 local function getTopBarBottomY()
 	if WG and WG.topbar and WG.topbar.GetPosition then
 		local ok, pos = pcall(WG.topbar.GetPosition)
@@ -303,8 +468,38 @@ function widget:Initialize()
 		widgetHandler:RemoveWidget(self)
 		return
 	end
+	mobaEnabled = true
+	elapsedSinceInit = 0
+	topBarCheckAccum = 0
 	startTimer = spGetTimer()
 	updateGeometry()
+	hideBarTopBarClutter()
+end
+
+function widget:Shutdown()
+	if mobaEnabled then
+		restoreBarTopBarClutter()
+	end
+end
+
+function widget:GameStart()
+	if mobaEnabled then
+		hideBarTopBarClutter()
+	end
+end
+
+function widget:Update(dt)
+	if not mobaEnabled then
+		return
+	end
+	local step = dt or 0
+	elapsedSinceInit = elapsedSinceInit + step
+	topBarCheckAccum = topBarCheckAccum + step
+	local interval = (elapsedSinceInit < 5.0) and 0.25 or 1.0
+	if topBarCheckAccum >= interval then
+		topBarCheckAccum = 0
+		hideBarTopBarClutter()
+	end
 end
 
 function widget:ViewResize()
@@ -346,12 +541,14 @@ function widget:DrawScreen()
 	local waveNum = numParam("moba_wave_number", 0)
 	local nextWaveFrame = numParam("moba_next_wave_frame", 0)
 
-	-- Main scoreboard geometry (anchored 10*s below BAR's Metal/Energy top bar)
+	-- Main scoreboard geometry (top-center when BAR resource bars are hidden)
 	local barW = 604 * s
 	local barH = 44 * s
 	local cut = 10 * s
-	local yTop = mathMin(vsy - 56 * s, getTopBarBottomY() - 10 * s)
-	local barTop = mathMax(barH + 46 * s, yTop)
+	local yTop = areBarResourceBarsVisible()
+		and mathMin(vsy - 56 * s, getTopBarBottomY() - 10 * s)
+		or (vsy - 6 * s)
+	local barTop = mathMax(barH + 80 * s, yTop)
 	local barBot = barTop - barH
 	local barLeft = cx - barW * 0.5
 	local barRight = cx + barW * 0.5
@@ -432,61 +629,80 @@ function widget:DrawScreen()
 	setCol(COL_BORDER_GOLD, 0.92)
 	glText(waveText, cx, midBot + 11.5 * s, 8.6 * s, "cvo")
 
-	-- Sub-pill row beneath scoreboard
+	-- Sub-pill Tier 1: flush under wings flanking the center clock notch
 	local pillH = 20 * s
 	local pillGap = 6 * s
 	local pillY = barBot - 25 * s
 	local isSpec = select(1, spGetSpectatingState())
 	local myTeamID = spGetLocalTeamID()
 
-	-- Drake Objective Pill (center-left under wing)
-	local drkW = 104 * s
-	local drkX = midLeft - drkW - 4 * s
 	local drkBorder = drakeAlive and { elemStyle.color[1], elemStyle.color[2], elemStyle.color[3], 0.7 + 0.3 * pulse } or COL_BORDER_SLATE
 	local drkBg = drakeAlive and COL_AMBER_BG or COL_BG
-	drawChamferBox(drkX, pillY, drkX + drkW, pillY + pillH, 4 * s, 4 * s, 4 * s, 4 * s, drkBg, drkBorder, 1.1)
-	drawDiamond(drkX + 11 * s, pillY + pillH * 0.5, 4.2 * s, drakeAlive and elemStyle.color or { elemStyle.color[1], elemStyle.color[2], elemStyle.color[3], 0.45 }, nil)
 	local drkLabel
+	local drkTextCol
+	local drkAlpha
 	if drakeAlive then
 		drkLabel = elemStyle.tag .. " DRAKE UP"
-		setCol(elemStyle.color, 0.85 + 0.15 * pulse)
+		drkTextCol = elemStyle.color
+		drkAlpha = 0.85 + 0.15 * pulse
 	elseif nextDrakeFrame > curFrame then
 		drkLabel = elemStyle.tag .. "  " .. formatClock((nextDrakeFrame - curFrame) / SIM_FPS)
-		setCol(COL_TEXT)
+		drkTextCol = COL_TEXT
 	else
 		drkLabel = elemStyle.tag .. "  SOON"
-		setCol(COL_MUTED)
+		drkTextCol = COL_MUTED
 	end
-	glText(drkLabel, drkX + drkW * 0.5 + 6 * s, pillY + pillH * 0.5, 9.0 * s, "cvo")
+	local drkW = drakeAlive and (104 * s) or (92 * s)
 
-	-- Herald / Baron Objective Pill (center-right under wing)
-	local brnW = 114 * s
-	local brnX = midRight + 4 * s
 	local isBaronPhase = baronAlive or curFrame >= HERALD_CUTOFF_FRAME or (nextBaronFrame >= HERALD_CUTOFF_FRAME and not heraldAlive)
 	local pitAlive = baronAlive or heraldAlive
 	local pitBg = pitAlive and COL_VOID_BG or COL_BG
 	local pitBorder = pitAlive and { COL_VOID[1], COL_VOID[2], COL_VOID[3], 0.7 + 0.3 * pulse } or COL_BORDER_SLATE
-	drawChamferBox(brnX, pillY, brnX + brnW, pillY + pillH, 4 * s, 4 * s, 4 * s, 4 * s, pitBg, pitBorder, 1.1)
-	drawDiamond(brnX + 11 * s, pillY + pillH * 0.5, 4.2 * s, pitAlive and COL_VOID or { COL_VOID[1], COL_VOID[2], COL_VOID[3], 0.45 }, nil)
 	local pitLabel
+	local pitTextCol
+	local pitAlpha
+	local pitW = 94 * s
 	if baronAlive then
 		pitLabel = "BARON UP"
-		setCol(COL_VOID, 0.85 + 0.15 * pulse)
+		pitTextCol = COL_VOID
+		pitAlpha = 0.85 + 0.15 * pulse
+		pitW = 98 * s
 	elseif heraldAlive then
 		pitLabel = "HERALD UP"
-		setCol(COL_VOID, 0.85 + 0.15 * pulse)
+		pitTextCol = COL_VOID
+		pitAlpha = 0.85 + 0.15 * pulse
+		pitW = 102 * s
 	elseif nextBaronFrame > curFrame then
 		local prefix = isBaronPhase and "BRN  " or "HRD  "
 		pitLabel = prefix .. formatClock((nextBaronFrame - curFrame) / SIM_FPS)
-		setCol(COL_TEXT)
+		pitTextCol = COL_TEXT
+		pitW = 96 * s
 	else
 		pitLabel = isBaronPhase and "BARON SOON" or "HERALD SOON"
-		setCol(COL_MUTED)
+		pitTextCol = COL_MUTED
+		pitW = 108 * s
 	end
-	glText(pitLabel, brnX + brnW * 0.5 + 6 * s, pillY + pillH * 0.5, 9.0 * s, "cvo")
 
-	-- Player K/D/A + CS Pill (left edge flush under scoreboard)
+	local function drawDrakePill(dx, dy, dh)
+		drawChamferBox(dx, dy, dx + drkW, dy + dh, 4 * s, 4 * s, 4 * s, 4 * s, drkBg, drkBorder, 1.1)
+		drawDiamond(dx + 10.5 * s, dy + dh * 0.5, 4.0 * s, drakeAlive and elemStyle.color or { elemStyle.color[1], elemStyle.color[2], elemStyle.color[3], 0.45 }, nil)
+		setCol(drkTextCol, drkAlpha)
+		glText(drkLabel, dx + drkW * 0.5 + 6 * s, dy + dh * 0.5, 8.6 * s, "cvo")
+	end
+
+	local function drawPitPill(px, dy, dh)
+		drawChamferBox(px, dy, px + pitW, dy + dh, 4 * s, 4 * s, 4 * s, 4 * s, pitBg, pitBorder, 1.1)
+		drawDiamond(px + 10.5 * s, dy + dh * 0.5, 4.0 * s, pitAlive and COL_VOID or { COL_VOID[1], COL_VOID[2], COL_VOID[3], 0.45 }, nil)
+		setCol(pitTextCol, pitAlpha)
+		glText(pitLabel, px + pitW * 0.5 + 6 * s, dy + dh * 0.5, 8.6 * s, "cvo")
+	end
+
 	if not isSpec and myTeamID and myTeamID >= 0 then
+		-- Tier 1 left inner: Drake Pill
+		local drkX = midLeft - drkW - 4 * s
+		drawDrakePill(drkX, pillY, pillH)
+
+		-- Tier 1 left outer: Player K/D/A + CS Pill
 		local k = teamNumParam(myTeamID, "moba_kills", 0)
 		local d = teamNumParam(myTeamID, "moba_deaths", 0)
 		local a = teamNumParam(myTeamID, "moba_assists", 0)
@@ -496,12 +712,16 @@ function widget:DrawScreen()
 			drawChamferBox(barLeft, pillY, barLeft + kdaW, pillY + pillH, 4 * s, 4 * s, 4 * s, 4 * s, COL_BG, COL_BORDER_SLATE, 1.0)
 			local kdaStr = stringFormat("%d / %d / %d", k, d, a)
 			setCol(COL_TEXT)
-			glText(kdaStr, barLeft + 11 * s, pillY + pillH * 0.5, 9.4 * s, "vo")
-			setCol(COL_GOLD)
-			glText(tostring(cs) .. " CS", barLeft + kdaW - 10 * s, pillY + pillH * 0.5, 9.0 * s, "rvo")
+			glText(kdaStr, barLeft + 11 * s, pillY + pillH * 0.5, 9.0 * s, "vo")
+			setCol(COL_GOLD_BRIGHT)
+			glText(tostring(cs) .. " CS", barLeft + kdaW - 10 * s, pillY + pillH * 0.5, 8.8 * s, "rvo")
 		end
 
-		-- Active Personal Buff Pills (right side flush under scoreboard)
+		-- Tier 1 right inner: Herald / Baron Pill
+		local brnX = midRight + 4 * s
+		drawPitPill(brnX, pillY, pillH)
+
+		-- Tier 1 right outer: Active Personal Buff Pills (wraps to Tier 3 if 3 buffs active)
 		local buffs = {}
 		local redUntil = teamNumParam(myTeamID, "moba_buff_red_until", 0)
 		local blueUntil = teamNumParam(myTeamID, "moba_buff_blue_until", 0)
@@ -516,30 +736,68 @@ function widget:DrawScreen()
 			buffs[#buffs + 1] = { label = "BRN", rem = (myBaronUntil - curFrame) / SIM_FPS, col = COL_VOID }
 		end
 
+		local buffsWrapped = false
 		if #buffs > 0 then
 			local chipGap = 4 * s
-			local bx = brnX + brnW + pillGap
+			local bx = brnX + pitW + pillGap
 			local availW = barRight - bx
-			if #buffs <= 2 and availW >= (#buffs * 54 * s) then
-				local chipW = mathMin(64 * s, (availW - chipGap * (#buffs - 1)) / #buffs)
+			if #buffs <= 2 and availW >= (#buffs * 60 * s) then
+				local chipW = mathMin(72 * s, (availW - chipGap * (#buffs - 1)) / #buffs)
 				for i = 1, #buffs do
 					local b = buffs[i]
 					drawBuffChip(bx, pillY, chipW, pillH, b.label, b.rem, b.col, s)
 					bx = bx + chipW + chipGap
 				end
 			else
-				-- Wrap cleanly to a compact centered tray when all 3 buffs are active
-				local chipW = 64 * s
-				local totalW = #buffs * chipW + (#buffs - 1) * chipGap
-				local tx = cx - totalW * 0.5
-				local ty = pillY - (pillH + 4 * s)
-				for i = 1, #buffs do
-					local b = buffs[i]
-					drawBuffChip(tx, ty, chipW, pillH - 1 * s, b.label, b.rem, b.col, s)
-					tx = tx + chipW + chipGap
-				end
+				buffsWrapped = true
 			end
 		end
+
+		-- Tier 2 centered directly beneath scoreboard: Level + XP + Gold (Metal) & Mana (Energy)
+		local level = mathMax(1, mathMin(10, mathFloor(teamNumParam(myTeamID, "moba_com_level", 1) + 0.5)))
+		local xp = mathMax(0, teamNumParam(myTeamID, "moba_com_xp", 0))
+		local xpNext = mathMax(0, teamNumParam(myTeamID, "moba_com_xp_next", 0))
+		local isMaxLevel = (level >= 10) or (xpNext <= 0 and xp > 0)
+		local gold = 0
+		local mana = 0
+		local manaMax = 0
+		if spGetTeamResources then
+			local m = spGetTeamResources(myTeamID, "metal")
+			gold = mathMax(0, mathFloor((tonumber(m) or 0) + 0.5))
+			local e, eMax = spGetTeamResources(myTeamID, "energy")
+			mana = mathMax(0, mathFloor((tonumber(e) or 0) + 0.5))
+			manaMax = mathMax(0, mathFloor((tonumber(eMax) or 0) + 0.5))
+		end
+
+		local tier2H = 22 * s
+		local tier2Y = pillY - tier2H - 4 * s
+		local lvlW = isMaxLevel and (152 * s) or (144 * s)
+		local manaW = 142 * s
+		local resRowW = lvlW + pillGap + manaW
+		local rx = cx - resRowW * 0.5
+		drawLevelPill(rx, tier2Y, lvlW, tier2H, level, xp, xpNext, gold, isMaxLevel, s)
+		drawManaPill(rx + lvlW + pillGap, tier2Y, manaW, tier2H, mana, manaMax, s)
+
+		-- Tier 3 (only if all 3 personal buffs are active or tight right wing)
+		if buffsWrapped then
+			local chipW = 68 * s
+			local chipGap = 4 * s
+			local totalW = #buffs * chipW + (#buffs - 1) * chipGap
+			local tx = cx - totalW * 0.5
+			local ty = tier2Y - (pillH - 1 * s) - 4 * s
+			for i = 1, #buffs do
+				local b = buffs[i]
+				drawBuffChip(tx, ty, chipW, pillH - 2 * s, b.label, b.rem, b.col, s)
+				tx = tx + chipW + chipGap
+			end
+		end
+	else
+		-- Spectator view: center Drake & Pit objective pills neatly under the scoreboard
+		local specY = midBot - 4 * s - pillH
+		local specRowW = drkW + pillGap + pitW
+		local sx = cx - specRowW * 0.5
+		drawDrakePill(sx, specY, pillH)
+		drawPitPill(sx + drkW + pillGap, specY, pillH)
 	end
 
 	glColor(1, 1, 1, 1)

@@ -98,6 +98,23 @@ local BLUE_ENERGY_PER_SEC = 40
 
 local GROMP_HEAL_FRAC = 0.15
 
+local DRAKE_SIDE_XP = 260
+local HERALD_SIDE_XP = 280
+local BARON_SIDE_XP = 450
+local JUNGLE_XP_BY_DEF = {
+	zzz_moba_red_buff = 180,
+	zzz_moba_blue_buff = 180,
+	zzz_moba_gromp = 140,
+	zzz_moba_scuttle = 120,
+	zzz_moba_raptor_big = 90,
+	zzz_moba_wolf_big = 90,
+	zzz_moba_krug_big = 90,
+	zzz_moba_krug_med = 45,
+	zzz_moba_raptor_small = 30,
+	zzz_moba_wolf_small = 30,
+	zzz_moba_krug_small = 30,
+}
+
 local LAST_DAMAGER_TTL_FRAMES = 10 * SIM_FPS
 
 local SRC_DRAKE = "moba_drake_stack"
@@ -874,6 +891,9 @@ local function handleDrakeKill(killerSide, curFrame)
 			)
 		end
 
+		if moba and moba.GrantSideXP then
+			moba.GrantSideXP(killerSide, DRAKE_SIDE_XP, "drake")
+		end
 		applyTeamBuffsToSide(killerSide)
 	end
 
@@ -899,6 +919,9 @@ local function handleHeraldKill(killerSide, ux, uz)
 	if not heraldState.despawning and (killerSide == 0 or killerSide == 1) then
 		local sideName = SIDE_NAMES[killerSide]
 		sendBanner("herald", sideName .. " TEAM SLAIN RIFT HERALD", "Allied Herald Siege Ram deploying", killerSide)
+		if moba and moba.GrantSideXP then
+			moba.GrantSideXP(killerSide, HERALD_SIDE_XP, "herald")
+		end
 		if moba and moba.SpawnHeraldRam then
 			moba.SpawnHeraldRam(killerSide, ux or heraldState.anchorX, uz or heraldState.anchorZ)
 		end
@@ -924,6 +947,9 @@ local function handleBaronKill(killerSide, curFrame)
 			spSetTeamRulesParam(sideTeams[i], "moba_buff_baron_until", expireFrame, PUBLIC_ACCESS)
 		end
 
+		if moba and moba.GrantSideXP then
+			moba.GrantSideXP(killerSide, BARON_SIDE_XP, "baron")
+		end
 		applyTeamBuffsToSide(killerSide)
 
 		local sideName = SIDE_NAMES[killerSide]
@@ -1663,6 +1689,13 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 			camp.memberCount = camp.memberCount - 1
 		end
 
+		if killerTeam and killerTeam ~= gaiaTeamID and not isHiddenTeam(killerTeam) and moba and moba.GrantTeamXP then
+			local xp = (defName and JUNGLE_XP_BY_DEF[defName]) or 0
+			if xp > 0 then
+				moba.GrantTeamXP(killerTeam, xp, "jungle")
+			end
+		end
+
 		if defName == "zzz_moba_krug_big" or defName == "zzz_moba_krug_med" then
 			handleKrugSplit(camp, defName, ux, uz, (killerTeam ~= gaiaTeamID) and killerID or nil)
 		end
@@ -1687,6 +1720,12 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 		sc.fleeUntil = 0
 		sc.respawnFrame = curFrame + (sc.respawnSeconds or 150) * SIM_FPS
 		spSetGameRulesParam("moba_camp_" .. sc.id .. "_respawn", sc.respawnFrame, PUBLIC_ACCESS)
+		if killerTeam and killerTeam ~= gaiaTeamID and not isHiddenTeam(killerTeam) and moba and moba.GrantTeamXP then
+			local xp = (defName and JUNGLE_XP_BY_DEF[defName]) or JUNGLE_XP_BY_DEF.zzz_moba_scuttle
+			if xp and xp > 0 then
+				moba.GrantTeamXP(killerTeam, xp, "scuttle")
+			end
+		end
 		if killerSide == 0 or killerSide == 1 then
 			spawnScuttleShrine(sc, killerSide, curFrame)
 		end
