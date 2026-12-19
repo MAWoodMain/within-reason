@@ -22,12 +22,12 @@ import (
 	"time"
 	"unicode"
 
-	"bar-resume/launcher/internal/detect"
+	"within-reason/launcher/internal/detect"
 )
 
 const (
 	// LauncherVersion is the semantic version reported by --version and HTTP request headers.
-	LauncherVersion        = "0.2.0"
+	LauncherVersion        = "0.3.0"
 	maxLaunchPayloadBytes  = 64 * 1024
 	maxErrorBodyBytes      = 4 * 1024
 	defaultHTTPTimeout     = 15 * time.Second
@@ -85,7 +85,7 @@ type JoinOptions struct {
 	Stderr            io.Writer
 }
 
-func defaultBarResumeDir(goos string) string {
+func defaultWithinReasonDir(goos string) string {
 	if goos == "" {
 		goos = runtime.GOOS
 	}
@@ -99,7 +99,7 @@ func defaultBarResumeDir(goos string) string {
 		if localAppData == "" {
 			return ""
 		}
-		return joinPartsForOS(goos, localAppData, "bar-resume")
+		return joinPartsForOS(goos, localAppData, "within-reason")
 	}
 
 	home := os.Getenv("HOME")
@@ -111,13 +111,13 @@ func defaultBarResumeDir(goos string) string {
 	if home == "" {
 		return ""
 	}
-	return filepath.Join(home, ".bar-resume")
+	return filepath.Join(home, ".within-reason")
 }
 
 // DefaultAssetCacheDir returns the persistent per-user asset cache directory
-// (~/.bar-resume/data on Linux, %LOCALAPPDATA%\bar-resume\data on Windows).
+// (~/.within-reason/data on Linux, %LOCALAPPDATA%\within-reason\data on Windows).
 func DefaultAssetCacheDir(goos string) string {
-	base := defaultBarResumeDir(goos)
+	base := defaultWithinReasonDir(goos)
 	if base == "" {
 		return ""
 	}
@@ -128,9 +128,9 @@ func DefaultAssetCacheDir(goos string) string {
 }
 
 // DefaultLogPath returns the persistent per-user diagnostic log file path
-// (~/.bar-resume/launcher.log on Linux, %LOCALAPPDATA%\bar-resume\launcher.log on Windows).
+// (~/.within-reason/launcher.log on Linux, %LOCALAPPDATA%\within-reason\launcher.log on Windows).
 func DefaultLogPath(goos string) string {
-	base := defaultBarResumeDir(goos)
+	base := defaultWithinReasonDir(goos)
 	if base == "" {
 		return ""
 	}
@@ -242,7 +242,7 @@ func sanitizeLogLine(s string) string {
 	return b.String()
 }
 
-// BuildJoinURI builds a validated bar-resume://join?... URI from its parts.
+// BuildJoinURI builds a validated within-reason://join?... URI from its parts.
 func BuildJoinURI(serverBase, roomID, token string) (string, error) {
 	normalizedServer, err := validateServerBase(serverBase)
 	if err != nil {
@@ -259,10 +259,10 @@ func BuildJoinURI(serverBase, roomID, token string) (string, error) {
 	q.Set("server", normalizedServer)
 	q.Set("room", roomID)
 	q.Set("token", token)
-	return "bar-resume://join?" + q.Encode(), nil
+	return "within-reason://join?" + q.Encode(), nil
 }
 
-// ParseJoinURI parses and validates a bar-resume://join?server=...&room=...&token=... URI.
+// ParseJoinURI parses and validates a within-reason://join?server=...&room=...&token=... URI.
 func ParseJoinURI(rawURI string) (serverBase, roomID, token string, err error) {
 	if strings.TrimSpace(rawURI) == "" {
 		return "", "", "", errors.New("join URI must not be empty")
@@ -278,14 +278,14 @@ func ParseJoinURI(rawURI string) (serverBase, roomID, token string, err error) {
 	if err != nil {
 		return "", "", "", fmt.Errorf("parse join URI: %w", err)
 	}
-	if !strings.EqualFold(u.Scheme, "bar-resume") {
-		return "", "", "", fmt.Errorf("unsupported URI scheme %q: expected bar-resume", u.Scheme)
+	if !strings.EqualFold(u.Scheme, "within-reason") {
+		return "", "", "", fmt.Errorf("unsupported URI scheme %q: expected within-reason", u.Scheme)
 	}
 	if u.User != nil {
 		return "", "", "", errors.New("join URI must not contain user credentials")
 	}
 	if !strings.EqualFold(u.Host, "join") {
-		return "", "", "", fmt.Errorf("unsupported bar-resume action %q: expected join", u.Host)
+		return "", "", "", fmt.Errorf("unsupported within-reason action %q: expected join", u.Host)
 	}
 	if u.Path != "" && u.Path != "/" {
 		return "", "", "", fmt.Errorf("unexpected path %q in join URI", u.Path)
@@ -424,8 +424,8 @@ func FetchLaunchPayload(ctx context.Context, client *http.Client, serverBase, ro
 }
 
 func setLauncherHeaders(req *http.Request) {
-	req.Header.Set("User-Agent", "bar-resume-launcher/"+LauncherVersion)
-	req.Header.Set("X-Bar-Resume-Launcher-Version", LauncherVersion)
+	req.Header.Set("User-Agent", "within-reason-launcher/"+LauncherVersion)
+	req.Header.Set("X-Within-Reason-Launcher-Version", LauncherVersion)
 }
 
 // RenderClientScript emits the exact Recoil client [GAME] TDF script.txt block.
@@ -601,7 +601,7 @@ func buildPrDownloaderEnv(baseEnv []string) []string {
 	return env
 }
 
-// RunJoin parses the bar-resume:// URI, fetches and validates the launch payload,
+// RunJoin parses the within-reason:// URI, fetches and validates the launch payload,
 // locates the matching read-only BAR installation, ensures assets in an isolated
 // directory, writes script.txt, and spawns stock spring.
 func RunJoin(ctx context.Context, opts JoinOptions) error {
@@ -666,7 +666,7 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 	isolatedDir := strings.TrimSpace(opts.IsolatedDir)
 	cacheDir := strings.TrimSpace(opts.AssetCacheDir)
 	if isolatedDir == "" {
-		isolatedDir, err = os.MkdirTemp("", "bar-resume-launch-*")
+		isolatedDir, err = os.MkdirTemp("", "within-reason-launch-*")
 		if err != nil {
 			err = fmt.Errorf("create isolated launch directory: %w", err)
 			logger.logf("ERROR", "launch failed: %v", err)

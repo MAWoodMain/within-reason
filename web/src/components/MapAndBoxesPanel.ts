@@ -4,7 +4,7 @@ import type {
   RoomState,
   StartBoxPoint,
   StartPosType,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import '../custom-ux.css';
 import { getCatalogMinimapUrl } from '../api.js';

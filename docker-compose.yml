@@ -1,7 +1,7 @@
 services:
-  bar-resume:
-    image: ghcr.io/mawoodmain/bar-resume:latest
-    container_name: bar-resume
+  within-reason:
+    image: ghcr.io/mawoodmain/within-reason:latest
+    container_name: within-reason
     restart: unless-stopped
     network_mode: host
     environment:
@@ -9,6 +9,6 @@ services:
       BAR_HOST_PORT: "8452"
       BAR_HOST_IP: "${BAR_HOST_IP:-127.0.0.1}"
       TRUST_PROXY: "1"
-      BAR_RESUME_HOST_SECRET: "${BAR_RESUME_HOST_SECRET:?Set BAR_RESUME_HOST_SECRET before starting}"
+      WITHIN_REASON_HOST_SECRET: "${WITHIN_REASON_HOST_SECRET:?Set WITHIN_REASON_HOST_SECRET before starting}"
     volumes:
-      - /mnt/user/appdata/bar-resume:/data
+      - /mnt/user/appdata/within-reason:/data

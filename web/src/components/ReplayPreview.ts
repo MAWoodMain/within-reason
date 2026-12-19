@@ -2,7 +2,7 @@ import type {
   ReplayPreviewData,
   ReplayTimelineEvent,
   RoomState,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import { buildMinimapImageUrl, fetchReplayPreview } from '../api.js';
 import { clearChildren, el } from '../dom.js';

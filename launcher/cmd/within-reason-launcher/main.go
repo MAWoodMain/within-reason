@@ -14,10 +14,10 @@ import (
 	"strings"
 	"syscall"
 
-	"bar-resume/launcher/internal/detect"
-	"bar-resume/launcher/internal/launch"
-	"bar-resume/launcher/internal/picker"
-	"bar-resume/launcher/internal/uri"
+	"within-reason/launcher/internal/detect"
+	"within-reason/launcher/internal/launch"
+	"within-reason/launcher/internal/picker"
+	"within-reason/launcher/internal/uri"
 )
 
 const version = launch.LauncherVersion
@@ -51,8 +51,8 @@ func runWithIO(
 	cmd := args[0]
 	rest := args[1:]
 
-	// Support direct OS protocol handler invocation: bar-resume-launcher "bar-resume://join?..."
-	if hasBarResumeScheme(cmd) {
+	// Support direct OS protocol handler invocation: within-reason-launcher "within-reason://join?..."
+	if hasWithinReasonScheme(cmd) {
 		return runJoin(args, stdout, stderr)
 	}
 
@@ -68,7 +68,7 @@ func runWithIO(
 	case "check":
 		return runCheck(rest, stdout, stderr)
 	case "version", "--version", "-v":
-		fmt.Fprintf(stdout, "bar-resume-launcher %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(stdout, "within-reason-launcher %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 		return 0
 	case "help", "--help", "-h":
 		printUsage(stdout)
@@ -84,10 +84,10 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("join", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	barDir := fs.String("bar-dir", os.Getenv("BAR_RESUME_BAR_DIR"), "Override Beyond All Reason data directory (read-only)")
+	barDir := fs.String("bar-dir", envWithFallback("WITHIN_REASON_BAR_DIR", "BAR_RESUME_BAR_DIR"), "Override Beyond All Reason data directory (read-only)")
 	isolatedDir := fs.String("isolated-dir", "", "Isolated writable directory for script.txt, logs, and downloaded assets")
-	engineBin := fs.String("engine-bin", os.Getenv("BAR_RESUME_ENGINE_BIN"), "Override Recoil engine binary path (defaults to detected spring)")
-	configPath := fs.String("config", detect.DefaultConfigPath(runtime.GOOS), "Path to bar-resume launcher config.json")
+	engineBin := fs.String("engine-bin", envWithFallback("WITHIN_REASON_ENGINE_BIN", "BAR_RESUME_ENGINE_BIN"), "Override Recoil engine binary path (defaults to detected spring)")
+	configPath := fs.String("config", detect.DefaultConfigPath(runtime.GOOS), "Path to within-reason launcher config.json")
 	logFile := fs.String("log-file", resolveDefaultLogFile(runtime.GOOS), "Path to diagnostic log file (empty or 'none' to disable)")
 	wait := fs.Bool("wait", false, "Wait for the launched Recoil process to exit")
 	skipDownload := fs.Bool("skip-download", false, "Skip pr-downloader asset check/download")
@@ -111,7 +111,7 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 
 	pos := fs.Args()
 	if len(pos) != 1 {
-		fmt.Fprintln(stderr, "usage: bar-resume-launcher join <bar-resume://join?...> [flags]")
+		fmt.Fprintln(stderr, "usage: within-reason-launcher join <within-reason://join?...> [flags]")
 		if resolvedLogFile != "" {
 			if logErr := launch.AppendLogError(resolvedLogFile, fmt.Sprintf("join failed: invalid arguments (expected 1 URI, got %d)", len(pos))); logErr == nil {
 				fmt.Fprintf(stderr, "(details logged to %s)\n", resolvedLogFile)
@@ -156,13 +156,13 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 func defaultSelfInstallPath(goos string) (string, error) {
 	if goos == "windows" {
 		if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
-			return filepath.Join(localAppData, "BAR-Resume", "bar-resume-launcher.exe"), nil
+			return filepath.Join(localAppData, "Within-Reason", "within-reason-launcher.exe"), nil
 		}
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", fmt.Errorf("resolve home directory: %w", err)
 		}
-		return filepath.Join(home, ".bar-resume", "bar-resume-launcher.exe"), nil
+		return filepath.Join(home, ".within-reason", "within-reason-launcher.exe"), nil
 	}
 
 	home := strings.TrimSpace(os.Getenv("HOME"))
@@ -173,7 +173,7 @@ func defaultSelfInstallPath(goos string) (string, error) {
 			return "", fmt.Errorf("resolve home directory: %w", err)
 		}
 	}
-	return filepath.Join(home, ".local", "bin", "bar-resume-launcher"), nil
+	return filepath.Join(home, ".local", "bin", "within-reason-launcher"), nil
 }
 
 func sameFilePath(a, b string) bool {
@@ -257,7 +257,7 @@ func runSelfInstall(
 	res, err := uri.Register(installedExe)
 	if err != nil {
 		fmt.Fprintf(stderr, "============================================================\n")
-		fmt.Fprintf(stderr, "  BAR Resume Launcher — Setup Failed\n")
+		fmt.Fprintf(stderr, "  Within Reason Launcher — Setup Failed\n")
 		fmt.Fprintf(stderr, "============================================================\n")
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
@@ -277,7 +277,7 @@ func runSelfInstall(
 	)
 
 	fmt.Fprintf(stdout, "============================================================\n")
-	fmt.Fprintf(stdout, "  BAR Resume Launcher — Setup Complete!\n")
+	fmt.Fprintf(stdout, "  Within Reason Launcher — Setup Complete!\n")
 	fmt.Fprintf(stdout, "============================================================\n")
 	fmt.Fprintf(stdout, "  Installed to: %s\n", installedExe)
 	fmt.Fprintf(stdout, "  Registered:   %s (%s)\n", res.Detail, res.Location)
@@ -319,7 +319,7 @@ func configureBarInstallOnSetup(
 	interactive bool,
 	pickFolder func(title string) (string, error),
 ) (dataDir string, engines []string, ok bool) {
-	override := strings.TrimSpace(os.Getenv("BAR_RESUME_BAR_DIR"))
+	override := strings.TrimSpace(envWithFallback("WITHIN_REASON_BAR_DIR", "BAR_RESUME_BAR_DIR"))
 	if override == "" && strings.TrimSpace(cfgPath) != "" {
 		if saved, err := detect.LoadConfigBarDir(cfgPath); err == nil {
 			override = saved
@@ -435,7 +435,7 @@ func runInstallURI(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: bar-resume-launcher install-uri [--exe <path>]")
+		fmt.Fprintln(stderr, "usage: within-reason-launcher install-uri [--exe <path>]")
 		return 2
 	}
 
@@ -453,7 +453,7 @@ func runSetBarDir(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("set-bar-dir", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	configPath := fs.String("config", detect.DefaultConfigPath(runtime.GOOS), "Path to bar-resume launcher config.json")
+	configPath := fs.String("config", detect.DefaultConfigPath(runtime.GOOS), "Path to within-reason launcher config.json")
 	normalized := reorderFlagsFirst(args, map[string]bool{
 		"config": true,
 	})
@@ -463,7 +463,7 @@ func runSetBarDir(args []string, stdout, stderr io.Writer) int {
 
 	pos := fs.Args()
 	if len(pos) != 1 || strings.TrimSpace(pos[0]) == "" {
-		fmt.Fprintln(stderr, "usage: bar-resume-launcher set-bar-dir <path> [--config <config.json>]")
+		fmt.Fprintln(stderr, "usage: within-reason-launcher set-bar-dir <path> [--config <config.json>]")
 		return 2
 	}
 
@@ -497,8 +497,8 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	barDir := fs.String("bar-dir", os.Getenv("BAR_RESUME_BAR_DIR"), "Override Beyond All Reason data directory")
-	configPath := fs.String("config", detect.DefaultConfigPath(runtime.GOOS), "Path to bar-resume launcher config.json")
+	barDir := fs.String("bar-dir", envWithFallback("WITHIN_REASON_BAR_DIR", "BAR_RESUME_BAR_DIR"), "Override Beyond All Reason data directory")
+	configPath := fs.String("config", detect.DefaultConfigPath(runtime.GOOS), "Path to within-reason launcher config.json")
 	normalized := reorderFlagsFirst(args, map[string]bool{
 		"bar-dir": true,
 		"config":  true,
@@ -509,7 +509,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 
 	pos := fs.Args()
 	if len(pos) != 1 || strings.TrimSpace(pos[0]) == "" {
-		fmt.Fprintln(stderr, "usage: bar-resume-launcher check <engineVersion> [--bar-dir <path>]")
+		fmt.Fprintln(stderr, "usage: within-reason-launcher check <engineVersion> [--bar-dir <path>]")
 		return 2
 	}
 
@@ -543,17 +543,26 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func hasBarResumeScheme(arg string) bool {
+func envWithFallback(primary, fallback string) string {
+	if v, ok := os.LookupEnv(primary); ok {
+		return v
+	}
+	return os.Getenv(fallback)
+}
+
+func hasWithinReasonScheme(arg string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(arg)), uri.Scheme+"://")
 }
 
 func resolveDefaultLogFile(goos string) string {
-	if envVal, ok := os.LookupEnv("BAR_RESUME_LOG_FILE"); ok {
-		trimmed := strings.TrimSpace(envVal)
-		if trimmed == "" || strings.EqualFold(trimmed, "none") {
-			return ""
+	for _, envKey := range []string{"WITHIN_REASON_LOG_FILE", "BAR_RESUME_LOG_FILE"} {
+		if envVal, ok := os.LookupEnv(envKey); ok {
+			trimmed := strings.TrimSpace(envVal)
+			if trimmed == "" || strings.EqualFold(trimmed, "none") {
+				return ""
+			}
+			return trimmed
 		}
-		return trimmed
 	}
 	return launch.DefaultLogPath(goos)
 }
@@ -591,21 +600,21 @@ func reorderFlagsFirst(args []string, valueFlags map[string]bool) []string {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, "bar-resume-launcher — launch stock Beyond All Reason into a resumed match")
+	fmt.Fprintln(w, "within-reason-launcher — launch stock Beyond All Reason into Within Reason lobbies")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  bar-resume-launcher                      Self-install & register bar-resume:// links")
-	fmt.Fprintln(w, "  bar-resume-launcher join <bar-resume://join?...> [flags]")
-	fmt.Fprintln(w, "  bar-resume-launcher <bar-resume://join?...> [flags]")
-	fmt.Fprintln(w, "  bar-resume-launcher install-uri [--exe <path>]")
-	fmt.Fprintln(w, "  bar-resume-launcher set-bar-dir <path>")
-	fmt.Fprintln(w, "  bar-resume-launcher check <engineVersion> [--bar-dir <path>]")
-	fmt.Fprintln(w, "  bar-resume-launcher version")
+	fmt.Fprintln(w, "  within-reason-launcher                      Self-install & register within-reason:// links")
+	fmt.Fprintln(w, "  within-reason-launcher join <within-reason://join?...> [flags]")
+	fmt.Fprintln(w, "  within-reason-launcher <within-reason://join?...> [flags]")
+	fmt.Fprintln(w, "  within-reason-launcher install-uri [--exe <path>]")
+	fmt.Fprintln(w, "  within-reason-launcher set-bar-dir <path>")
+	fmt.Fprintln(w, "  within-reason-launcher check <engineVersion> [--bar-dir <path>]")
+	fmt.Fprintln(w, "  within-reason-launcher version")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Join flags:")
 	fmt.Fprintln(w, "  --bar-dir <path>       Override read-only Beyond All Reason data directory")
 	fmt.Fprintln(w, "  --isolated-dir <path>  Override isolated writable session directory")
-	fmt.Fprintln(w, "  --engine-bin <path>    Override engine binary (env: BAR_RESUME_ENGINE_BIN)")
+	fmt.Fprintln(w, "  --engine-bin <path>    Override engine binary (env: WITHIN_REASON_ENGINE_BIN)")
 	fmt.Fprintln(w, "  --log-file <path>      Override diagnostic log path (empty or 'none' to disable)")
 	fmt.Fprintln(w, "  --skip-download        Skip automatic pr-downloader check")
 	fmt.Fprintln(w, "  --wait                 Wait until Recoil exits")

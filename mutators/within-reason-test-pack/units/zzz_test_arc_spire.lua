@@ -28,7 +28,7 @@ return {
 		sightdistance = 320,
 		yardmap = "ooo ooo ooo",
 		customparams = {
-			model_author = "BAR Resume Custom Pack",
+			model_author = "Within Reason Custom Pack",
 			techlevel = 1,
 			unitgroup = "energy",
 		},

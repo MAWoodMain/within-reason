@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   ReplayCommandSample,
   ReplayTimelineEvent,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import {
   computeMinimapViewport,

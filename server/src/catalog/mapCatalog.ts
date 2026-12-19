@@ -8,7 +8,7 @@ import type {
   BarStartboxSet,
   StartBoxPoint,
   StartBoxRect,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 export const DEFAULT_LOBBY_MAPS_URL =
   'https://maps-metadata.beyondallreason.dev/latest/lobby_maps.validated.json';
@@ -58,10 +58,13 @@ function defaultBarDataDir(): string {
 }
 
 function defaultAssetCacheDir(): string {
-  if (process.env.BAR_RESUME_CACHE_DIR) {
-    return process.env.BAR_RESUME_CACHE_DIR;
+  if (process.env.WITHIN_REASON_CACHE_DIR?.trim()) {
+    return process.env.WITHIN_REASON_CACHE_DIR.trim();
   }
-  return path.join(os.homedir(), '.bar-resume', 'data');
+  if (process.env.BAR_RESUME_CACHE_DIR?.trim()) {
+    return process.env.BAR_RESUME_CACHE_DIR.trim();
+  }
+  return path.join(os.homedir(), '.within-reason', 'data');
 }
 
 function clamp01(val: number): number {

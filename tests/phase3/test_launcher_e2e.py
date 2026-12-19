@@ -11,8 +11,8 @@ Drives the complete pipeline with zero mocks on the critical path:
      assigns 2 unfilled active slots to ``BARb`` AI via WebSocket, marks both
      players ready, and triggers ``start_match``.
   5. Once ``spring-dedicated`` reaches ``WAITING_FOR_CLIENTS``, invokes the real
-     compiled Linux binary ``launcher/dist/bar-resume-launcher-linux-amd64``
-     for BOTH players with ``bar-resume://join?...`` URIs, passing
+     compiled Linux binary ``launcher/dist/within-reason-launcher-linux-amd64``
+     for BOTH players with ``within-reason://join?...`` URIs, passing
      ``--engine-bin <spring-headless>``, ``--isolated-dir <sandbox>``,
      ``--skip-download``, and ``--wait``.
   6. Verifies the full transition:
@@ -46,7 +46,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVER_ENTRY = REPO_ROOT / "server" / "dist" / "src" / "index.js"
 DEDICATED_BIN = REPO_ROOT / "engine-patch" / "build" / "spring-dedicated"
-LAUNCHER_BIN = REPO_ROOT / "launcher" / "dist" / "bar-resume-launcher-linux-amd64"
+LAUNCHER_BIN = REPO_ROOT / "launcher" / "dist" / "within-reason-launcher-linux-amd64"
 
 BAR_DATA_DIR = Path.home() / ".var/app/info.beyondallreason.bar/data"
 BAR_STATE_DIR = Path.home() / ".local/state/Beyond All Reason"
@@ -374,7 +374,7 @@ def test_full_stack_phase1_phase2_phase3_launcher_e2e():
             "PORT": str(http_port),
             "BAR_HOST_PORT": str(udp_port),
             "BAR_HOST_IP": "127.0.0.1",
-            "BAR_RESUME_HOST_SECRET": HOST_SECRET,
+            "WITHIN_REASON_HOST_SECRET": HOST_SECRET,
             "BAR_DATA_DIR": str(BAR_DATA_DIR),
             "BAR_DEDICATED_BIN": str(DEDICATED_BIN),
             "BAR_HEADLESS_BIN": str(HEADLESS_BIN),
@@ -576,13 +576,13 @@ def test_full_stack_phase1_phase2_phase3_launcher_e2e():
 
             # 7. Invoke the REAL compiled Linux bar-resume-launcher binary for BOTH players!
             p1_uri = (
-                "bar-resume://join?"
+                "within-reason://join?"
                 + urllib.parse.urlencode(
                     {"server": server_base, "room": room_id, "token": p1_token}
                 )
             )
             p2_uri = (
-                "bar-resume://join?"
+                "within-reason://join?"
                 + urllib.parse.urlencode(
                     {"server": server_base, "room": room_id, "token": p2_token}
                 )

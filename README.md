@@ -1,12 +1,12 @@
-# BAR Resume
+# Within Reason
 
-Resume any Beyond All Reason (`.sdfz`) replay at an arbitrary timestamp `T` with friends — swapping players into any active slot and optionally filling unoccupied slots with sharded `BARb` Skirmish AIs — using **100% stock Beyond All Reason client binaries**.
+Host custom Beyond All Reason lobbies (with dynamic ModOptions, startbox polygons, presets, and custom unit mutators) or resume any `.sdfz` replay at an arbitrary timestamp `T` with friends — swapping players into any active slot and optionally filling unoccupied slots with sharded `BARb` Skirmish AIs — using **100% stock Beyond All Reason client binaries**.
 
 ## Architecture
 
 1. **Patched `spring-dedicated` (`engine-patch/`):** Runs on the Linux host, seeds `packetCache` from the `.sdfz` up to target simulation frame `T`, synchronizes all live clients + sharded `spring-headless` `BARb` AI workers at a paused `SyncBarrier`, updates player names, supports immediate mid-game crash/reconnect recovery, and transitions cleanly into live multiplayer.
-2. **Lobby Server & Web UI (`server/`, `web/`, `shared/`):** Fast (~38 ms) pure-TypeScript `.sdfz` timeline analyzer, instant **Activity Chart + 2D Tactical Minimap + Synchronized Chat/Event Preview**, Local BAR Replay browser, direct `bar-rts.com/replays/<id>` URL resolution, passcode-protected WebSocket lobby with bulk `BARb` AI controls, live `In-Game` connection badges + server log drawer, built-in Windows/Linux launcher downloads, and `MatchRunner` process orchestrator with BAR CDN auto-download into `~/.bar-resume/data`.
-3. **Cross-Platform Local Launcher (`launcher/`):** Zero-dependency Go binary for Windows (`.exe`) and Linux that registers `bar-resume://`, auto-detects the player's read-only BAR install, downloads missing maps/games once into a persistent isolated `~/.bar-resume/data` (`%LOCALAPPDATA%\bar-resume\data`) cache via BAR's official CDN, logs diagnostics to `launcher.log` (with tokens redacted), and launches stock `spring` directly into the resumed match without ever modifying the player's BAR installation.
+2. **Lobby Server & Web UI (`server/`, `web/`, `shared/`):** Fast (~38 ms) pure-TypeScript `.sdfz` timeline analyzer, instant **Activity Chart + 2D Tactical Minimap + Synchronized Chat/Event Preview**, Local BAR Replay browser, direct `bar-rts.com/replays/<id>` URL resolution, passcode-protected WebSocket lobby with bulk `BARb` AI controls, live `In-Game` connection badges + server log drawer, built-in Windows/Linux launcher downloads, and `MatchRunner` process orchestrator with BAR CDN auto-download into `~/.within-reason/data`.
+3. **Cross-Platform Local Launcher (`launcher/`):** Zero-dependency Go binary for Windows (`.exe`) and Linux that registers `within-reason://`, auto-detects the player's read-only BAR install, downloads missing maps/games once into a persistent isolated `~/.within-reason/data` (`%LOCALAPPDATA%\within-reason\data`) cache via BAR's official CDN, logs diagnostics to `launcher.log` (with tokens redacted), and launches stock `spring` directly into the resumed match without ever modifying the player's BAR installation.
 
 ---
 
@@ -21,8 +21,8 @@ Resume any Beyond All Reason (`.sdfz`) replay at an arbitrary timestamp `T` with
    bash launcher/scripts/build-all.sh
    ```
    This produces:
-   - `launcher/dist/bar-resume-launcher-linux-amd64` (for Linux players)
-   - `launcher/dist/bar-resume-launcher-windows-amd64.exe` (for Windows friends)
+   - `launcher/dist/within-reason-launcher-linux-amd64` (for Linux players)
+   - `launcher/dist/within-reason-launcher-windows-amd64.exe` (for Windows friends)
 
 2. **Port-forward on your router** to your host machine:
    - **TCP `3000`** (Web Lobby HTTP + WebSocket — or your chosen `PORT`)
@@ -36,8 +36,8 @@ Resume any Beyond All Reason (`.sdfz`) replay at an arbitrary timestamp `T` with
    # Or for local-only testing on this PC:
    bash scripts/start-host.sh --host-ip 127.0.0.1
    ```
-   `start-host.sh` auto-builds any missing server/UI/launcher artifacts, persists a host secret in `~/.bar-resume/host-secret`, auto-detects your read-only BAR directory, and prints the invite & Windows launcher download URLs.  
-   *(You can also run `node server/dist/src/index.js` directly with `PORT`, `BAR_HOST_PORT`, `BAR_HOST_IP`, `BAR_RESUME_HOST_SECRET`, and optional `BAR_DATA_DIR`, `BAR_RESUME_CACHE_DIR`, `BAR_DEDICATED_BIN`, `BAR_HEADLESS_BIN`.)*
+   `start-host.sh` auto-builds any missing server/UI/launcher artifacts, persists a host secret in `~/.within-reason/host-secret`, auto-detects your read-only BAR directory, and prints the invite & Windows launcher download URLs.  
+   *(You can also run `node server/dist/src/index.js` directly with `PORT`, `BAR_HOST_PORT`, `BAR_HOST_IP`, `WITHIN_REASON_HOST_SECRET`, and optional `BAR_DATA_DIR`, `WITHIN_REASON_CACHE_DIR`, `BAR_DEDICATED_BIN`, `BAR_HEADLESS_BIN`.)*
 
 4. **Create a room in the browser:**
    - Open `http://localhost:3000` (or `http://<your-public-ip>:3000`).
@@ -48,34 +48,34 @@ Resume any Beyond All Reason (`.sdfz`) replay at an arbitrary timestamp `T` with
 
 ### 2. Player Setup — Windows Friends
 
-1. Open the host's lobby link (`http://<host-ip>:3000/room/<roomId>`) and click **Download Windows Launcher (.exe)** inside the *"First time? Download Launcher"* panel (or get `bar-resume-launcher-windows-amd64.exe` directly from the host), and save it to a permanent folder (e.g. `C:\Tools\bar-resume-launcher.exe`).
-2. **One-time setup** (no Administrator rights required — registers under `HKCU\Software\Classes\bar-resume`):
+1. Open the host's lobby link (`http://<host-ip>:3000/room/<roomId>`) and click **Download Windows Launcher (.exe)** inside the *"First time? Download Launcher"* panel (or get `within-reason-launcher-windows-amd64.exe` directly from the host), and save it to a permanent folder (e.g. `C:\Tools\within-reason-launcher.exe`).
+2. **One-time setup** (no Administrator rights required — registers under `HKCU\Software\Classes\within-reason`):
    ```powershell
-   .\bar-resume-launcher.exe install-uri
+   .\within-reason-launcher.exe install-uri
    ```
 3. *(Optional)* Verify your Beyond All Reason install is detected:
    ```powershell
-   .\bar-resume-launcher.exe check 2026.09.03
+   .\within-reason-launcher.exe check 2026.09.03
    ```
    If BAR is installed in a non-standard folder, save it once:
    ```powershell
-   .\bar-resume-launcher.exe set-bar-dir "D:\Games\Beyond-All-Reason\data"
+   .\within-reason-launcher.exe set-bar-dir "D:\Games\Beyond-All-Reason\data"
    ```
-4. Join the room with the passcode, claim your slot, click **Ready**, wait for the host to start the match, and click **Launch BAR** (or paste the CLI fallback command). If anything fails when clicking a browser link, check `%LOCALAPPDATA%\bar-resume\launcher.log`.
+4. Join the room with the passcode, claim your slot, click **Ready**, wait for the host to start the match, and click **Launch BAR** (or paste the CLI fallback command). If anything fails when clicking a browser link, check `%LOCALAPPDATA%\within-reason\launcher.log`.
    *(If you crash mid-game, simply click **Launch / Rejoin BAR** again to catch right back up!)*
 
 ---
 
 ### 3. Player Setup — Linux (including Host)
 
-1. Copy `bar-resume-launcher-linux-amd64` to a permanent location (e.g. `~/.local/bin/bar-resume-launcher`) and ensure it is executable (`chmod +x`).
-2. **One-time setup** (writes `~/.local/share/applications/bar-resume-launcher.desktop` and binds `x-scheme-handler/bar-resume` via `xdg-mime`):
+1. Copy `within-reason-launcher-linux-amd64` to a permanent location (e.g. `~/.local/bin/within-reason-launcher`) and ensure it is executable (`chmod +x`).
+2. **One-time setup** (writes `~/.local/share/applications/within-reason-launcher.desktop` and binds `x-scheme-handler/within-reason` via `xdg-mime`):
    ```bash
-   ~/.local/bin/bar-resume-launcher install-uri
+   ~/.local/bin/within-reason-launcher install-uri
    ```
 3. *(Optional)* Verify BAR detection:
    ```bash
-   ~/.local/bin/bar-resume-launcher check 2026.09.03
+   ~/.local/bin/within-reason-launcher check 2026.09.03
    ```
 4. Click **Launch BAR** in the web lobby once the match starts, or run the CLI fallback command directly.
 

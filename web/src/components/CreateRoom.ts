@@ -2,7 +2,7 @@ import type {
   BarMapCatalogEntry,
   LocalReplayEntry,
   RoomState,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import {
   ApiError,

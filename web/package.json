@@ -1,5 +1,5 @@
 {
-  "name": "@bar-resume/web",
+  "name": "@within-reason/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@bar-resume/shared": "*"
+    "@within-reason/shared": "*"
   },
   "devDependencies": {
     "vite": "^5.4.21"

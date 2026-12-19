@@ -1,9 +1,9 @@
 {
-  "id": "bar-resume-test-pack",
-  "name": "BAR Resume Test Pack",
+  "id": "within-reason-test-pack",
+  "name": "Within Reason Test Pack",
   "shortName": "BRTEST",
   "version": "custom-v1",
-  "mutator": "BarResumeTestPack",
+  "mutator": "WithinReasonTestPack",
   "description": "4 fully custom test units & buildings with new 3D models, textures, icons, and LUS scripts (Arc Spire, Railgun Bastion, Prism Vanguard, Sky Striker).",
   "units": [
     {

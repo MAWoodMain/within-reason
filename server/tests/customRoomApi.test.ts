@@ -14,7 +14,7 @@ import type {
   LobbyPreset,
   RoomState,
   ServerWsMessage,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import {
   MapCatalogService,
@@ -1096,7 +1096,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const unauthMut = await fetch(`${baseUrl}/api/catalog/mutators`);
     expect(unauthMut.status).toBe(401);
 
-    // Authenticated catalog lists built-in bar-resume-test-pack
+    // Authenticated catalog lists built-in within-reason-test-pack
     const catRes = await fetch(`${baseUrl}/api/catalog/mutators`, {
       headers: { 'x-host-secret': HOST_SECRET },
     });
@@ -1104,7 +1104,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const catBody = (await catRes.json()) as {
       mutators: Array<{ id: string; units: Array<{ id: string }> }>;
     };
-    const pack = catBody.mutators.find((m) => m.id === 'bar-resume-test-pack');
+    const pack = catBody.mutators.find((m) => m.id === 'within-reason-test-pack');
     expect(pack).toBeTruthy();
     expect(pack!.units.length).toBeGreaterThanOrEqual(4);
 
@@ -1133,7 +1133,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     );
     await helper.waitForMessage((m) => m.type === 'room_state');
 
-    // Enable bar-resume-test-pack via update_custom_config.mutatorIds
+    // Enable within-reason-test-pack via update_custom_config.mutatorIds
     const updatedPromise = helper.waitNextMessage(
       (m) =>
         m.type === 'room_state' &&
@@ -1142,16 +1142,16 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     helper.ws.send(
       JSON.stringify({
         type: 'update_custom_config',
-        mutatorIds: ['bar-resume-test-pack'],
+        mutatorIds: ['within-reason-test-pack'],
       }),
     );
     const updatedMsg = await updatedPromise;
     if (updatedMsg.type !== 'room_state') throw new Error('expected room_state');
     const mutSpec = updatedMsg.state.customLobby!.mutators![0];
-    expect(mutSpec.id).toBe('bar-resume-test-pack');
+    expect(mutSpec.id).toBe('within-reason-test-pack');
     expect(mutSpec.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(mutSpec.downloadUrl).toBe(
-      `/api/rooms/${created.roomId}/mutators/bar-resume-test-pack.sdz`,
+      `/api/rooms/${created.roomId}/mutators/within-reason-test-pack.sdz`,
     );
 
     // Unauthenticated download returns 401
@@ -1177,7 +1177,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const launchBody = (await launchRes.json()) as {
       mutators?: Array<{ id: string; sha256: string }>;
     };
-    expect(launchBody.mutators?.[0]?.id).toBe('bar-resume-test-pack');
+    expect(launchBody.mutators?.[0]?.id).toBe('within-reason-test-pack');
     expect(launchBody.mutators?.[0]?.sha256).toBe(mutSpec.sha256);
 
     // start_match forwards customMutatorArchives to matchController
@@ -1720,15 +1720,16 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
   });
 
   it('evaluates isLauncherVersionOutdated against MIN_RECOMMENDED_LAUNCHER_VERSION', () => {
-    expect(MIN_RECOMMENDED_LAUNCHER_VERSION).toBe('0.2.0');
+    expect(MIN_RECOMMENDED_LAUNCHER_VERSION).toBe('0.3.0');
     expect(isLauncherVersionOutdated(null)).toBe(true);
     expect(isLauncherVersionOutdated('')).toBe(true);
     expect(isLauncherVersionOutdated('not-a-version')).toBe(true);
     expect(isLauncherVersionOutdated('0.1.0')).toBe(true);
-    expect(isLauncherVersionOutdated('0.1.9')).toBe(true);
-    expect(isLauncherVersionOutdated('0.2.0')).toBe(false);
-    expect(isLauncherVersionOutdated('v0.2.0')).toBe(false);
-    expect(isLauncherVersionOutdated('0.2.1')).toBe(false);
+    expect(isLauncherVersionOutdated('0.2.0')).toBe(true);
+    expect(isLauncherVersionOutdated('0.2.9')).toBe(true);
+    expect(isLauncherVersionOutdated('0.3.0')).toBe(false);
+    expect(isLauncherVersionOutdated('v0.3.0')).toBe(false);
+    expect(isLauncherVersionOutdated('0.3.1')).toBe(false);
     expect(isLauncherVersionOutdated('1.0.0')).toBe(false);
   });
 
@@ -1780,7 +1781,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     // 1. Web UI Verify Launch preview must NOT emit launcher_handshake
     const previewRes = await fetch(launchUrl, {
       headers: {
-        'x-bar-resume-client': 'web-preview',
+        'x-within-reason-client': 'web-preview',
         'user-agent': 'Go-http-client/1.1',
       },
     });
@@ -1790,23 +1791,42 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       hostWs.messages.filter((m) => m.type === 'launcher_handshake'),
     ).toHaveLength(0);
 
-    // 2. Native 0.2.0 launcher with X-Bar-Resume-Launcher-Version emits outdated: false
+    // 2. Native 0.3.0 launcher with X-Within-Reason-Launcher-Version emits outdated: false
     const modernHandshakePromise = hostWs.waitNextMessage(
       (m) => m.type === 'launcher_handshake',
     );
     const modernRes = await fetch(launchUrl, {
       headers: {
-        'x-bar-resume-launcher-version': '0.2.0',
-        'user-agent': 'bar-resume-launcher/0.2.0',
+        'x-within-reason-launcher-version': '0.3.0',
+        'user-agent': 'within-reason-launcher/0.3.0',
       },
     });
     expect(modernRes.status).toBe(200);
     const modernMsg = await modernHandshakePromise;
     expect(modernMsg).toEqual({
       type: 'launcher_handshake',
-      launcherVersion: '0.2.0',
-      minRecommendedVersion: '0.2.0',
+      launcherVersion: '0.3.0',
+      minRecommendedVersion: '0.3.0',
       outdated: false,
+    });
+
+    // 2b. Legacy bar-resume-launcher 0.2.0 still emits launcher_handshake with outdated: true
+    const legacyBarHandshakePromise = hostWs.waitNextMessage(
+      (m) => m.type === 'launcher_handshake',
+    );
+    const legacyBarRes = await fetch(launchUrl, {
+      headers: {
+        'x-bar-resume-launcher-version': '0.2.0',
+        'user-agent': 'bar-resume-launcher/0.2.0',
+      },
+    });
+    expect(legacyBarRes.status).toBe(200);
+    const legacyBarMsg = await legacyBarHandshakePromise;
+    expect(legacyBarMsg).toEqual({
+      type: 'launcher_handshake',
+      launcherVersion: '0.2.0',
+      minRecommendedVersion: '0.3.0',
+      outdated: true,
     });
 
     // 3. Legacy 0.1.0 Go launcher (Go-http-client/1.1, no version header) emits launcherVersion: null, outdated: true
@@ -1823,7 +1843,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(legacyMsg).toEqual({
       type: 'launcher_handshake',
       launcherVersion: null,
-      minRecommendedVersion: '0.2.0',
+      minRecommendedVersion: '0.3.0',
       outdated: true,
     });
 

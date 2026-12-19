@@ -10,7 +10,7 @@ import type {
   RoomMember,
   RoomState,
   StartBoxRect,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import {
   ALLY_BOX_COLORS,

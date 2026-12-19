@@ -10,9 +10,10 @@ export interface MapPlayStat {
 }
 
 function defaultMapStatsFilePath(): string {
-  const cacheDir = process.env.BAR_RESUME_CACHE_DIR
-    ? process.env.BAR_RESUME_CACHE_DIR
-    : path.join(os.homedir(), '.bar-resume', 'data');
+  const cacheDir =
+    process.env.WITHIN_REASON_CACHE_DIR?.trim() ||
+    process.env.BAR_RESUME_CACHE_DIR?.trim() ||
+    path.join(os.homedir(), '.within-reason', 'data');
   return path.join(cacheDir, 'map-stats.json');
 }
 

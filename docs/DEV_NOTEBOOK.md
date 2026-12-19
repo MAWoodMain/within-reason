@@ -280,3 +280,11 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - Persists browser launcher state in `localStorage` (`bar_resume_launcher_state`): first-time visitors see a subtle amber `.is-first-visit` highlight on top-bar `⬇ Launcher`, verified users see a quiet `.is-verified` state, and outdated launchers switch to amber `⬇ Update Launcher` + non-blocking warning banner.
   - Clicking `Launch BAR` runs a `3200ms` watchdog that cancels on `launcher_handshake`, `window.blur`, or `document.visibilitychange`, and otherwise opens the Launcher Help & Download modal with a contextual warning notice.
 - **Verification:** `npm run build && npm run typecheck && npm test` (`14/14` test files, `143/143` tests) and `cd launcher && go test ./...` all passed.
+
+---
+
+### 2026-12-19 00:30 UTC — Full Rebrand to Within Reason (`within-reason://`), GitHub/GHCR & Unraid Migration
+- **Codebase & Workspaces:** Renamed root and workspace packages (`within-reason`, `@within-reason/{shared,server,web}`), Web UI title/branding (`WITHIN REASON`), cookies/storage keys (`within_reason_*`), AI worker (`within_reason_ai_worker.lua`, `within_reason_worker.json`), mutator test pack (`mutators/within-reason-test-pack/`), and in-game SyncBarrier chat notices (`[Within Reason]` in `engine-patch/patches/{0007,0010,0011,0012}`).
+- **Go Launcher `0.3.0` (`within-reason://`):** Switched URI scheme to `within-reason://join?...`, renamed Go module (`within-reason/launcher`), command (`cmd/within-reason-launcher`), XDG/Windows registry entries, cache/log dir (`~/.within-reason`, `%LOCALAPPDATA%\within-reason`), and headers (`within-reason-launcher/0.3.0`, `X-Within-Reason-Launcher-Version: 0.3.0`).
+- **Backwards Compatibility:** Server falls back to legacy `BAR_RESUME_{HOST_SECRET,CACHE_DIR,MAX_AIS_PER_WORKER}` env vars when `WITHIN_REASON_*` is unset and treats legacy `bar-resume-launcher/*` clients as outdated to trigger the in-app **Update Launcher** prompt.
+- **GitHub, GHCR & Unraid:** Renamed `MAWoodMain/bar-resume` → `MAWoodMain/within-reason`, published `ghcr.io/mawoodmain/within-reason:latest`, migrated Unraid container on `Custom : br0` (`192.168.50.30`, `play.example.com` unchanged) + `/mnt/user/appdata/within-reason`, and cleaned up old `bar-resume` container/template.

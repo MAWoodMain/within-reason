@@ -12,7 +12,7 @@ import type {
   ReplaySummary,
   ReplayTeamInfo,
   ReplayTimelineEvent,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 export const DEFAULT_MAX_DECOMPRESSED_BYTES = 256 * 1024 * 1024;
 export const PREVIEW_BUCKET_FRAMES = 450; // 15 seconds at 30 fps

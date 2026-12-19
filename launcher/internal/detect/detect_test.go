@@ -261,19 +261,19 @@ func TestDefaultCandidatesAndConfigPath(t *testing.T) {
 	}
 
 	linuxCfg := DefaultConfigPath("linux")
-	if linuxCfg != filepath.Join(tmp, "linuxhome", ".bar-resume", "config.json") {
+	if linuxCfg != filepath.Join(tmp, "linuxhome", ".within-reason", "config.json") {
 		t.Errorf("linux config path = %q", linuxCfg)
 	}
 
 	winCfg := DefaultConfigPath("windows")
-	if winCfg != `C:\Users\Alice\AppData\Local\bar-resume\config.json` {
+	if winCfg != `C:\Users\Alice\AppData\Local\within-reason\config.json` {
 		t.Errorf("windows config path = %q", winCfg)
 	}
 }
 
 func TestSaveAndLoadConfigBarDir(t *testing.T) {
 	tmp := t.TempDir()
-	cfgPath := filepath.Join(tmp, "nested", "bar-resume", "config.json")
+	cfgPath := filepath.Join(tmp, "nested", "within-reason", "config.json")
 
 	// Missing config file returns empty string and nil error
 	got, err := LoadConfigBarDir(cfgPath)

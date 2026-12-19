@@ -6,7 +6,7 @@ import type {
   ModOptionSchema,
   ModOptionSection,
   RoomState,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import {
   createCustomRoom,
@@ -438,8 +438,8 @@ describe('custom lobby API client endpoints', () => {
     const mutatorsPayload = {
       mutators: [
         {
-          id: 'bar-resume-test-pack',
-          name: 'BAR Resume Test Pack',
+          id: 'within-reason-test-pack',
+          name: 'Within Reason Test Pack',
           version: '1.0.0',
           description: 'Custom test units & buildings',
           units: [
@@ -646,8 +646,8 @@ function collectAllText(node: unknown): string {
 describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
   const sampleCatalog: BarMutatorCatalogEntry[] = [
     {
-      id: 'bar-resume-test-pack',
-      name: 'BAR Resume Test Pack',
+      id: 'within-reason-test-pack',
+      name: 'Within Reason Test Pack',
       version: 'custom-v1',
       description: 'Adds experimental test units and structures.',
       units: [
@@ -735,7 +735,7 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
         ...(enabledCustomUnits !== undefined ? { enabledCustomUnits } : {}),
         mutators: mutatorIds.map((id) => ({
           id,
-          name: 'BAR Resume Test Pack',
+          name: 'Within Reason Test Pack',
           fileName: `${id}.sdz`,
           sha256: 'abc',
           downloadUrl: `/api/mutators/${id}.sdz`,
@@ -834,7 +834,7 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     expect(barText).toContain('Custom Units');
     expect(barText).toContain('None');
     expect(barText).toContain('Manage Custom Units');
-    expect(collectAllText(root)).not.toContain('BAR Resume Test Pack');
+    expect(collectAllText(root)).not.toContain('Within Reason Test Pack');
     expect(collectAllText(root)).not.toContain('vcustom-v1');
     expect(collectAllText(root)).not.toContain('Mutators');
 
@@ -849,7 +849,7 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     );
     expect(overlays).toHaveLength(1);
     const modalText = collectAllText(overlays[0]);
-    expect(modalText).not.toContain('BAR Resume Test Pack');
+    expect(modalText).not.toContain('Within Reason Test Pack');
     expect(modalText).not.toContain('vcustom-v1');
     expect(modalText).not.toContain('Mutators');
 
@@ -1458,7 +1458,7 @@ describe('LauncherDownloadBox state persistence & contextual notice', () => {
     expect((infoBody as unknown as FakeNode).children[0]).toBe(infoNotices[0]);
   });
 
-  it('sends X-Bar-Resume-Client: web-preview on fetchLaunchPayload and invokes LaunchPanel onLaunchClicked without preventing default', async () => {
+  it('sends X-Within-Reason-Client: web-preview on fetchLaunchPayload and invokes LaunchPanel onLaunchClicked without preventing default', async () => {
     const fetchSpy = mockJsonFetch(200, {
       engineVersion: '2026',
       gameType: 'Beyond All Reason',
@@ -1474,7 +1474,7 @@ describe('LauncherDownloadBox state persistence & contextual notice', () => {
       {
         credentials: 'same-origin',
         headers: {
-          'X-Bar-Resume-Client': 'web-preview',
+          'X-Within-Reason-Client': 'web-preview',
         },
       },
     );

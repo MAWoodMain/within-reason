@@ -22,7 +22,7 @@ import type {
   RoomMode,
   RoomState,
   ServerWsMessage,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import {
   type MapMetadataOptions,
@@ -136,11 +136,11 @@ export type CreateServerAppOptions = ServerAppOptions;
 
 const MAX_LOCAL_REPLAY_BYTES = DEFAULT_MAX_REPLAY_BYTES;
 const LAUNCHER_DOWNLOAD_ALLOWLIST = new Set([
-  'bar-resume-launcher-windows-amd64.exe',
-  'bar-resume-launcher-linux-amd64',
+  'within-reason-launcher-windows-amd64.exe',
+  'within-reason-launcher-linux-amd64',
 ]);
 
-export const MIN_RECOMMENDED_LAUNCHER_VERSION = '0.2.0';
+export const MIN_RECOMMENDED_LAUNCHER_VERSION = '0.3.0';
 
 function parseSemverTriplet(
   version: string | null,
@@ -1657,22 +1657,40 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         }
         const auth = roomManager.authenticateMember(roomId, token);
         const clientHint =
-          req.header('x-bar-resume-client')?.trim().toLowerCase() ?? '';
+          (
+            req.header('x-within-reason-client') ??
+            req.header('x-bar-resume-client')
+          )
+            ?.trim()
+            .toLowerCase() ?? '';
         if (auth && clientHint !== 'web-preview') {
-          const rawVer =
+          const newVer =
+            req.header('x-within-reason-launcher-version')?.trim() ?? '';
+          const legacyVer =
             req.header('x-bar-resume-launcher-version')?.trim() ?? '';
+          const rawVer = newVer || legacyVer;
           const ua = req.header('user-agent')?.trim() ?? '';
+          const isLegacyClient =
+            (!newVer && legacyVer.length > 0) ||
+            /^bar-resume-launcher\//i.test(ua);
           const isNativeLauncher =
             rawVer.length > 0 ||
-            /^(bar-resume-launcher\/|Go-http-client\/)/i.test(ua);
+            /^(within-reason-launcher\/|bar-resume-launcher\/|Go-http-client\/)/i.test(
+              ua,
+            );
           if (isNativeLauncher) {
-            const uaMatch = /^bar-resume-launcher\/([^\s]+)/i.exec(ua);
+            const uaMatch =
+              /^(?:within-reason-launcher|bar-resume-launcher)\/([^\s]+)/i.exec(
+                ua,
+              );
             const launcherVersion =
               rawVer.length > 0 ? rawVer : uaMatch ? uaMatch[1] : null;
-            const outdated = isLauncherVersionOutdated(
-              launcherVersion,
-              MIN_RECOMMENDED_LAUNCHER_VERSION,
-            );
+            const outdated =
+              isLegacyClient ||
+              isLauncherVersionOutdated(
+                launcherVersion,
+                MIN_RECOMMENDED_LAUNCHER_VERSION,
+              );
             const handshakeMsg: ServerWsMessage = {
               type: 'launcher_handshake',
               launcherVersion,
@@ -2854,17 +2872,23 @@ if (isMainEntrypoint()) {
   const httpPort = Number(process.env.PORT ?? 3000);
   const hostPort = Number(process.env.BAR_HOST_PORT ?? DEFAULT_HOST_PORT);
   const hostIp = process.env.BAR_HOST_IP;
-  const parsedMaxAIs = Number(process.env.BAR_RESUME_MAX_AIS_PER_WORKER);
+  const parsedMaxAIs = Number(
+    process.env.WITHIN_REASON_MAX_AIS_PER_WORKER ??
+      process.env.BAR_RESUME_MAX_AIS_PER_WORKER,
+  );
   const maxAIsPerWorker =
     Number.isInteger(parsedMaxAIs) && parsedMaxAIs >= 1
       ? parsedMaxAIs
       : DEFAULT_MAX_AIS_PER_WORKER;
+  const configuredHostSecret =
+    process.env.WITHIN_REASON_HOST_SECRET ||
+    process.env.BAR_RESUME_HOST_SECRET;
   const hostSecret =
-    process.env.BAR_RESUME_HOST_SECRET ||
+    configuredHostSecret ||
     crypto.randomBytes(16).toString('hex');
 
-  if (!process.env.BAR_RESUME_HOST_SECRET) {
-    console.log(`[bar-resume] Generated host secret: ${hostSecret}`);
+  if (!configuredHostSecret) {
+    console.log(`[within-reason] Generated host secret: ${hostSecret}`);
   }
 
   const serverApp = createServerApp({
@@ -2876,7 +2900,7 @@ if (isMainEntrypoint()) {
 
   serverApp.server.listen(httpPort, '0.0.0.0', () => {
     console.log(
-      `[bar-resume] Lobby server listening on http://0.0.0.0:${httpPort} (UDP hostPort=${hostPort}, maxAIsPerWorker=${maxAIsPerWorker})`,
+      `[within-reason] Lobby server listening on http://0.0.0.0:${httpPort} (UDP hostPort=${hostPort}, maxAIsPerWorker=${maxAIsPerWorker})`,
     );
   });
 

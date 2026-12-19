@@ -13,7 +13,7 @@ import type {
   ReplayPreviewData,
   RoomState,
   ServerWsMessage,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import {
   type MapMetadataOptions,
@@ -861,7 +861,7 @@ describe('RoomManager & HTTP/WS API', () => {
   });
 
   it('serves static files and SPA fallback when staticDir exists without crashing Express 5', async () => {
-    const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-static-'));
+    const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-static-'));
     cleanups.push(async () => {
       fs.rmSync(tmpStatic, { recursive: true, force: true });
     });
@@ -869,12 +869,12 @@ describe('RoomManager & HTTP/WS API', () => {
     fs.mkdirSync(path.join(tmpStatic, 'assets'), { recursive: true });
     fs.writeFileSync(
       path.join(tmpStatic, 'index.html'),
-      '<!doctype html><html><body>BAR Resume UI</body></html>',
+      '<!doctype html><html><body>Within Reason UI</body></html>',
       'utf8',
     );
     fs.writeFileSync(
       path.join(tmpStatic, 'assets', 'app.js'),
-      'console.log("bar-resume");',
+      'console.log("within-reason");',
       'utf8',
     );
 
@@ -883,15 +883,15 @@ describe('RoomManager & HTTP/WS API', () => {
 
     const rootRes = await fetch(`${baseUrl}/`);
     expect(rootRes.status).toBe(200);
-    expect(await rootRes.text()).toContain('BAR Resume UI');
+    expect(await rootRes.text()).toContain('Within Reason UI');
 
     const assetRes = await fetch(`${baseUrl}/assets/app.js`);
     expect(assetRes.status).toBe(200);
-    expect(await assetRes.text()).toContain('console.log("bar-resume")');
+    expect(await assetRes.text()).toContain('console.log("within-reason")');
 
     const spaRes = await fetch(`${baseUrl}/rooms/some-room-id`);
     expect(spaRes.status).toBe(200);
-    expect(await spaRes.text()).toContain('BAR Resume UI');
+    expect(await spaRes.text()).toContain('Within Reason UI');
 
     const apiMissingRes = await fetch(`${baseUrl}/api/nonexistent`);
     expect(apiMissingRes.status).toBe(404);
@@ -1142,7 +1142,7 @@ describe('RoomManager & HTTP/WS API', () => {
   });
 
   it('lists local BAR replays with host secret, creates rooms read-only from localReplayFile, and rejects path traversal', async () => {
-    const tmpBarDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-bar-'));
+    const tmpBarDir = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-bar-'));
     cleanups.push(async () => {
       fs.rmSync(tmpBarDir, { recursive: true, force: true });
     });
@@ -1249,8 +1249,8 @@ describe('RoomManager & HTTP/WS API', () => {
   });
 
   it('serves only the 2 allowlisted launcher binaries via GET /downloads/:filename and returns 404 otherwise', async () => {
-    const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-dl-static-'));
-    const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-dl-dist-'));
+    const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-dl-static-'));
+    const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-dl-dist-'));
     cleanups.push(async () => {
       fs.rmSync(tmpStatic, { recursive: true, force: true });
       fs.rmSync(tmpDist, { recursive: true, force: true });
@@ -1272,13 +1272,13 @@ describe('RoomManager & HTTP/WS API', () => {
 
     // Unauthenticated download request is blocked with 401
     const unauthDl = await fetch(
-      `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+      `${baseUrl}/downloads/within-reason-launcher-windows-amd64.exe`,
     );
     expect(unauthDl.status).toBe(401);
 
     // When binaries haven't been built yet (authenticated) -> clean 404
     const unbuiltWin = await fetch(
-      `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+      `${baseUrl}/downloads/within-reason-launcher-windows-amd64.exe`,
       { headers: hostHeaders },
     );
     expect(unbuiltWin.status).toBe(404);
@@ -1287,22 +1287,22 @@ describe('RoomManager & HTTP/WS API', () => {
     const winBytes = Buffer.from('MZ-fake-windows-launcher');
     const linuxBytes = Buffer.from('\x7fELF-fake-linux-launcher');
     fs.writeFileSync(
-      path.join(tmpDist, 'bar-resume-launcher-windows-amd64.exe'),
+      path.join(tmpDist, 'within-reason-launcher-windows-amd64.exe'),
       winBytes,
     );
     fs.writeFileSync(
-      path.join(tmpDist, 'bar-resume-launcher-linux-amd64'),
+      path.join(tmpDist, 'within-reason-launcher-linux-amd64'),
       linuxBytes,
     );
     fs.writeFileSync(path.join(tmpDist, 'other.exe'), 'nope');
 
     const winRes = await fetch(
-      `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+      `${baseUrl}/downloads/within-reason-launcher-windows-amd64.exe`,
       { headers: hostHeaders },
     );
     expect(winRes.status).toBe(200);
     expect(winRes.headers.get('content-disposition')).toBe(
-      'attachment; filename="bar-resume-launcher-windows-amd64.exe"',
+      'attachment; filename="within-reason-launcher-windows-amd64.exe"',
     );
     expect(winRes.headers.get('content-type')).toContain(
       'application/octet-stream',
@@ -1310,12 +1310,12 @@ describe('RoomManager & HTTP/WS API', () => {
     expect(Buffer.from(await winRes.arrayBuffer()).equals(winBytes)).toBe(true);
 
     const linuxRes = await fetch(
-      `${baseUrl}/downloads/bar-resume-launcher-linux-amd64`,
+      `${baseUrl}/downloads/within-reason-launcher-linux-amd64`,
       { headers: hostHeaders },
     );
     expect(linuxRes.status).toBe(200);
     expect(linuxRes.headers.get('content-disposition')).toBe(
-      'attachment; filename="bar-resume-launcher-linux-amd64"',
+      'attachment; filename="within-reason-launcher-linux-amd64"',
     );
     expect(linuxRes.headers.get('content-type')).toContain(
       'application/octet-stream',
@@ -1328,8 +1328,8 @@ describe('RoomManager & HTTP/WS API', () => {
     for (const badUrl of [
       `${baseUrl}/downloads/other.exe`,
       `${baseUrl}/downloads/..%2Fpackage.json`,
-      `${baseUrl}/downloads/sub/bar-resume-launcher-linux-amd64`,
-      `${baseUrl}/downloads/bar-resume-launcher-darwin-amd64`,
+      `${baseUrl}/downloads/sub/within-reason-launcher-linux-amd64`,
+      `${baseUrl}/downloads/within-reason-launcher-darwin-amd64`,
     ]) {
       const badRes = await fetch(badUrl, { headers: hostHeaders });
       expect(badRes.status).toBe(404);

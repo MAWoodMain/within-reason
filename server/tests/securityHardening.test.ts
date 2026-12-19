@@ -218,13 +218,13 @@ describe('Public-facing security hardening', () => {
   });
 
   it('supports cookie-based host sign-in, gates /downloads behind auth, and allows room members to download launcher', async () => {
-    const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-sec-dl-'));
+    const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-sec-dl-'));
     cleanups.push(async () => {
       fs.rmSync(tmpDist, { recursive: true, force: true });
     });
     const winBytes = Buffer.from('MZ-win-launcher');
     fs.writeFileSync(
-      path.join(tmpDist, 'bar-resume-launcher-windows-amd64.exe'),
+      path.join(tmpDist, 'within-reason-launcher-windows-amd64.exe'),
       winBytes,
     );
 
@@ -241,7 +241,7 @@ describe('Public-facing security hardening', () => {
 
     // Unauthenticated download blocked -> 401
     const dlUnauth = await fetch(
-      `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+      `${baseUrl}/downloads/within-reason-launcher-windows-amd64.exe`,
     );
     expect(dlUnauth.status).toBe(401);
 
@@ -291,7 +291,7 @@ describe('Public-facing security hardening', () => {
 
     // Host cookie unlocks /downloads
     const dlHost = await fetch(
-      `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+      `${baseUrl}/downloads/within-reason-launcher-windows-amd64.exe`,
       { headers: { cookie: hostCookie } },
     );
     expect(dlHost.status).toBe(200);
@@ -307,13 +307,13 @@ describe('Public-facing security hardening', () => {
     const memberCookie = extractCookieHeader(joinRes);
 
     const dlMember = await fetch(
-      `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+      `${baseUrl}/downloads/within-reason-launcher-windows-amd64.exe`,
       { headers: { cookie: memberCookie } },
     );
     expect(dlMember.status).toBe(200);
     expect(Buffer.from(await dlMember.arrayBuffer()).equals(winBytes)).toBe(true);
 
-    // /api/auth/status restores member roomSession from HttpOnly bar_resume_room cookie
+    // /api/auth/status restores member roomSession from HttpOnly within_reason_room cookie
     const statusMember = await fetch(`${baseUrl}/api/auth/status`, {
       headers: { cookie: memberCookie },
     });
@@ -330,16 +330,16 @@ describe('Public-facing security hardening', () => {
     expect(statusMemberJson.roomSession?.isHost).toBe(false);
     expect(statusMemberJson.roomSession?.token).toBeTruthy();
 
-    // POST /api/auth/leave-room clears ONLY bar_resume_room (preserving host cookie)
+    // POST /api/auth/leave-room clears ONLY within_reason_room (preserving host cookie)
     const leaveRoomRes = await fetch(`${baseUrl}/api/auth/leave-room`, {
       method: 'POST',
       headers: { cookie: `${hostCookie}; ${memberCookie}` },
     });
     expect(leaveRoomRes.status).toBe(200);
     const leaveSetCookie = leaveRoomRes.headers.get('set-cookie') ?? '';
-    expect(leaveSetCookie).toContain('bar_resume_room=');
+    expect(leaveSetCookie).toContain('within_reason_room=');
     expect(leaveSetCookie).toContain('Max-Age=0');
-    expect(leaveSetCookie).not.toContain('bar_resume_host=');
+    expect(leaveSetCookie).not.toContain('within_reason_host=');
 
     // Logout clears cookies
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
@@ -465,17 +465,17 @@ describe('Public-facing security hardening', () => {
       const rCatalog = await fetch(`${baseUrl}/api/catalog/maps`, {
         headers: {
           'x-forwarded-for': '198.51.100.77',
-          cookie: 'bar_resume_room=stale.cookie',
+          cookie: 'within_reason_room=stale.cookie',
         },
       });
       expect(rCatalog.status).toBe(401);
 
       const rDownload = await fetch(
-        `${baseUrl}/downloads/bar-resume-launcher-windows-amd64.exe`,
+        `${baseUrl}/downloads/within-reason-launcher-windows-amd64.exe`,
         {
           headers: {
             'x-forwarded-for': '198.51.100.77',
-            cookie: 'bar_resume_host=stale.cookie',
+            cookie: 'within_reason_host=stale.cookie',
           },
         },
       );

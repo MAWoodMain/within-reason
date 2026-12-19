@@ -1,10 +1,10 @@
 import { el, makeCopyButton } from '../dom.js';
 
 export const LAUNCHER_WINDOWS_DOWNLOAD_PATH =
-  '/downloads/bar-resume-launcher-windows-amd64.exe';
+  '/downloads/within-reason-launcher-windows-amd64.exe';
 export const LAUNCHER_LINUX_DOWNLOAD_PATH =
-  '/downloads/bar-resume-launcher-linux-amd64';
-export const LAUNCHER_STATE_STORAGE_KEY = 'bar_resume_launcher_state';
+  '/downloads/within-reason-launcher-linux-amd64';
+export const LAUNCHER_STATE_STORAGE_KEY = 'within_reason_launcher_state';
 
 export interface LauncherInstallState {
   status: 'unknown' | 'downloaded' | 'verified';
@@ -59,17 +59,17 @@ export function saveLauncherState(state: LauncherInstallState): void {
   }
 }
 
-declare const __BAR_RESUME_GIT_SHA__: string | undefined;
+declare const __WITHIN_REASON_GIT_SHA__: string | undefined;
 
-const LAUNCHER_REPO_URL = 'https://github.com/MAWoodMain/bar-resume';
+const LAUNCHER_REPO_URL = 'https://github.com/MAWoodMain/within-reason';
 const LINUX_INSTALL_CMD =
-  'chmod +x bar-resume-launcher-linux-amd64 && ./bar-resume-launcher-linux-amd64';
+  'chmod +x within-reason-launcher-linux-amd64 && ./within-reason-launcher-linux-amd64';
 
 function getLauncherSourceLink(): { href: string; label: string } {
   const raw =
-    typeof __BAR_RESUME_GIT_SHA__ === 'string' &&
-    __BAR_RESUME_GIT_SHA__.trim().length > 0
-      ? __BAR_RESUME_GIT_SHA__.trim()
+    typeof __WITHIN_REASON_GIT_SHA__ === 'string' &&
+    __WITHIN_REASON_GIT_SHA__.trim().length > 0
+      ? __WITHIN_REASON_GIT_SHA__.trim()
       : 'master';
   const safeRef = /^[0-9a-fA-F]{7,40}$/.test(raw) || raw === 'master' ? raw : 'master';
   const shortRef = /^[0-9a-fA-F]{8,40}$/.test(safeRef)
@@ -77,7 +77,7 @@ function getLauncherSourceLink(): { href: string; label: string } {
     : safeRef;
   return {
     href: `${LAUNCHER_REPO_URL}/tree/${encodeURIComponent(safeRef)}/launcher`,
-    label: `MAWoodMain/bar-resume/launcher @ ${shortRef}`,
+    label: `MAWoodMain/within-reason/launcher @ ${shortRef}`,
   };
 }
 
@@ -105,7 +105,7 @@ export function detectLauncherPlatform(): DetectedLauncherPlatform {
     return {
       platform: 'linux',
       href: LAUNCHER_LINUX_DOWNLOAD_PATH,
-      fileName: 'bar-resume-launcher-linux-amd64',
+      fileName: 'within-reason-launcher-linux-amd64',
       shortLabel: 'Linux',
     };
   }
@@ -113,7 +113,7 @@ export function detectLauncherPlatform(): DetectedLauncherPlatform {
   return {
     platform: 'windows',
     href: LAUNCHER_WINDOWS_DOWNLOAD_PATH,
-    fileName: 'bar-resume-launcher-windows-amd64.exe',
+    fileName: 'within-reason-launcher-windows-amd64.exe',
     shortLabel: 'Windows',
   };
 }
@@ -131,7 +131,7 @@ function buildLauncherGuide(): HTMLDivElement {
       }),
       el('p', {
         className: 'launcher-guide-text',
-        text: 'Beyond All Reason’s built-in lobby cannot connect directly to custom web-hosted rooms or mid-game replay-resume servers. The BAR Resume Launcher (~5.5 MB single-file helper) bridges both Custom Lobbies and Replay Resume to your existing stock BAR install—automatically fetching missing maps, game versions, and custom unit packs into its own isolated cache without modifying your stock BAR files or settings.',
+        text: 'Beyond All Reason’s built-in lobby cannot connect directly to custom web-hosted rooms or mid-game replay-resume servers. The Within Reason Launcher (~5.5 MB single-file helper) bridges both Custom Lobbies and Replay Resume to your existing stock BAR install—automatically fetching missing maps, game versions, and custom unit packs into its own isolated cache without modifying your stock BAR files or settings.',
       }),
     ),
     el(
@@ -145,10 +145,10 @@ function buildLauncherGuide(): HTMLDivElement {
         'ol',
         { className: 'launcher-guide-steps' },
         el('li', {
-          text: 'Windows: Download the .exe below and double-click it once (if Windows SmartScreen appears, click More info → Run anyway). It copies itself to AppData and registers bar-resume:// links automatically—no terminal needed.',
+          text: 'Windows: Download the .exe below and double-click it once (if Windows SmartScreen appears, click More info → Run anyway). It copies itself to AppData and registers within-reason:// links automatically—no terminal needed.',
         }),
         el('li', {
-          text: 'Linux: Download the Linux binary below and run the one-line terminal command once to install to ~/.local/bin and register bar-resume:// links.',
+          text: 'Linux: Download the Linux binary below and run the one-line terminal command once to install to ~/.local/bin and register within-reason:// links.',
         }),
       ),
     ),
@@ -237,12 +237,12 @@ function buildLauncherDownloadBody(
       makeDownloadBtn(
         'Windows (.exe)',
         LAUNCHER_WINDOWS_DOWNLOAD_PATH,
-        'bar-resume-launcher-windows-amd64.exe',
+        'within-reason-launcher-windows-amd64.exe',
       ),
       makeDownloadBtn(
         'Linux (amd64)',
         LAUNCHER_LINUX_DOWNLOAD_PATH,
-        'bar-resume-launcher-linux-amd64',
+        'within-reason-launcher-linux-amd64',
       ),
     ),
     el(

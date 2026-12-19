@@ -11,7 +11,7 @@ import type {
   BarMutatorUnitSummary,
   CustomUnitCategory,
   MutatorArchiveSpec,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import { findRepoRoot } from '../orchestrator/matchRunner.js';
 import { buildDeterministicZip, type ZipEntryInput } from './zipBuilder.js';
@@ -95,10 +95,13 @@ const INTEGER_UNITDEF_FIELDS = new Set([
 ]);
 
 function resolveDefaultAssetCacheDir(): string {
+  if (process.env.WITHIN_REASON_CACHE_DIR?.trim()) {
+    return process.env.WITHIN_REASON_CACHE_DIR.trim();
+  }
   if (process.env.BAR_RESUME_CACHE_DIR?.trim()) {
     return process.env.BAR_RESUME_CACHE_DIR.trim();
   }
-  return path.join(os.homedir(), '.bar-resume', 'data');
+  return path.join(os.homedir(), '.within-reason', 'data');
 }
 
 function escapeLuaString(value: string): string {
@@ -749,9 +752,9 @@ function renderBuildOptionsGadgetLua(units: DiscoveredUnit[]): string {
     '',
     'function gadget:GetInfo()',
     '    return {',
-    '        name = "BAR Resume Custom Mutator Build Options",',
+    '        name = "Within Reason Custom Mutator Build Options",',
     '        desc = "Registers custom mutator units and buildings via GG.DynamicBuildOptions",',
-    '        author = "BAR Resume Custom Pack",',
+    '        author = "Within Reason Custom Pack",',
     '        date = "2026.12.18",',
     '        license = "GNU GPL, v2 or later",',
     '        layer = 1,',
@@ -1206,7 +1209,7 @@ export class MutatorService {
       sortedLangDescriptions[unit.id] = langDescriptions[unit.id];
     }
     entries.push({
-      path: 'language/en/zzz_bar_resume_custom_units.json',
+      path: 'language/en/zzz_within_reason_custom_units.json',
       data: Buffer.from(
         JSON.stringify(
           {
@@ -1301,7 +1304,7 @@ export class MutatorService {
       resolvedUnits,
       {
         id: archiveId,
-        name: `BAR Resume Custom Units (${unitSetHash})`,
+        name: `Within Reason Custom Units (${unitSetHash})`,
         shortName: 'BRCU',
         version: 'custom-v1',
         mutator: 'CustomUnits',

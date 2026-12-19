@@ -9,14 +9,14 @@ import (
 )
 
 const (
-	// Scheme is the custom URI scheme handled by bar-resume-launcher.
-	Scheme = "bar-resume"
+	// Scheme is the custom URI scheme handled by within-reason-launcher.
+	Scheme = "within-reason"
 	// DesktopFilename is the per-user XDG desktop entry filename on Linux.
-	DesktopFilename = "bar-resume-launcher.desktop"
-	// MimeType is the xdg-mime scheme handler type for bar-resume://.
-	MimeType = "x-scheme-handler/bar-resume"
+	DesktopFilename = "within-reason-launcher.desktop"
+	// MimeType is the xdg-mime scheme handler type for within-reason://.
+	MimeType = "x-scheme-handler/within-reason"
 	// WindowsRegKey is the user-level HKCU registry key (no Admin rights required).
-	WindowsRegKey = `HKCU\Software\Classes\bar-resume`
+	WindowsRegKey = `HKCU\Software\Classes\within-reason`
 )
 
 // Result describes where the user-level URI handler was registered.
@@ -27,7 +27,7 @@ type Result struct {
 
 // LinuxDesktopEntryPath returns the per-user XDG desktop entry file path,
 // honoring XDG_DATA_HOME when set and otherwise falling back to
-// ~/.local/share/applications/bar-resume-launcher.desktop.
+// ~/.local/share/applications/within-reason-launcher.desktop.
 func LinuxDesktopEntryPath() (string, error) {
 	if xdgDataHome := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdgDataHome != "" {
 		return filepath.Join(xdgDataHome, "applications", DesktopFilename), nil
@@ -48,7 +48,7 @@ func LinuxDesktopEntryPath() (string, error) {
 }
 
 // RenderLinuxDesktopEntry builds the .desktop entry content that registers
-// bar-resume-launcher as the x-scheme-handler/bar-resume handler.
+// within-reason-launcher as the x-scheme-handler/within-reason handler.
 func RenderLinuxDesktopEntry(exePath string) (string, error) {
 	cleaned, err := validateExecutablePath(exePath)
 	if err != nil {
@@ -59,8 +59,8 @@ func RenderLinuxDesktopEntry(exePath string) (string, error) {
 	lines := []string{
 		"[Desktop Entry]",
 		"Type=Application",
-		"Name=BAR Resume Launcher",
-		"Comment=Launch Beyond All Reason directly into a resumed match",
+		"Name=Within Reason Launcher",
+		"Comment=Launch Beyond All Reason into Within Reason lobbies",
 		fmt.Sprintf(`Exec="%s" join %%u`, escaped),
 		"Terminal=false",
 		"NoDisplay=true",
@@ -72,7 +72,7 @@ func RenderLinuxDesktopEntry(exePath string) (string, error) {
 }
 
 // WindowsRegistryArgs returns the exact reg.exe argument lists needed to
-// register HKCU\Software\Classes\bar-resume without administrator privileges.
+// register HKCU\Software\Classes\within-reason without administrator privileges.
 func WindowsRegistryArgs(exePath string) ([][]string, error) {
 	cleaned, err := validateExecutablePath(exePath)
 	if err != nil {
@@ -84,7 +84,7 @@ func WindowsRegistryArgs(exePath string) ([][]string, error) {
 
 	commandValue := fmt.Sprintf(`"%s" join "%%1"`, cleaned)
 	return [][]string{
-		{"add", WindowsRegKey, "/ve", "/t", "REG_SZ", "/d", "URL:BAR Resume Protocol", "/f"},
+		{"add", WindowsRegKey, "/ve", "/t", "REG_SZ", "/d", "URL:Within Reason Protocol", "/f"},
 		{"add", WindowsRegKey, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"},
 		{"add", WindowsRegKey + `\shell\open\command`, "/ve", "/t", "REG_SZ", "/d", commandValue, "/f"},
 	}, nil

@@ -1,5 +1,5 @@
-export const PLAYER_NAME_COOKIE = 'bar_resume_player_name';
-export const ROOM_PASSCODE_COOKIE = 'bar_resume_room_passcode';
+export const PLAYER_NAME_COOKIE = 'within_reason_player_name';
+export const ROOM_PASSCODE_COOKIE = 'within_reason_room_passcode';
 export const COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
 export interface SavedPlayerPrefs {

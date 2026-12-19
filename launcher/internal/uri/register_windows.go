@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// Register registers the bar-resume:// protocol handler under
-// HKCU\Software\Classes\bar-resume using reg.exe (no administrator rights needed).
+// Register registers the within-reason:// protocol handler under
+// HKCU\Software\Classes\within-reason using reg.exe (no administrator rights needed).
 func Register(exePath string) (Result, error) {
 	resolvedExe, err := resolveExecutablePath(exePath)
 	if err != nil {

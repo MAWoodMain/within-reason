@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SlotAssignment } from '@bar-resume/shared';
+import type { SlotAssignment } from '@within-reason/shared';
 
 import {
   buildCliFallbackCommand,
@@ -244,17 +244,17 @@ describe('groupSlotsByAllyTeam and slot action state', () => {
 });
 
 describe('launch URI, CLI fallback, invite links, status labels, and colors', () => {
-  it('generates exact bar-resume://join URI and CLI fallback command', () => {
+  it('generates exact within-reason://join URI and CLI fallback command', () => {
     const uri = buildLaunchUri(
       'http://192.168.1.50:3000',
       'room-abc123',
       'tok_xyz+1',
     );
     expect(uri).toBe(
-      'bar-resume://join?server=http%3A%2F%2F192.168.1.50%3A3000&room=room-abc123&token=tok_xyz%2B1',
+      'within-reason://join?server=http%3A%2F%2F192.168.1.50%3A3000&room=room-abc123&token=tok_xyz%2B1',
     );
     expect(buildCliFallbackCommand(uri)).toBe(
-      `bar-resume-launcher join "${uri}"`,
+      `within-reason-launcher join "${uri}"`,
     );
   });
 

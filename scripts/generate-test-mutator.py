@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generator & verifier for the custom BAR mutator pack `mutators/bar-resume-test-pack/`.
+Generator & verifier for the custom BAR mutator pack `mutators/within-reason-test-pack/`.
 
 Generates:
   - 4 multi-piece binary `.s3o` 3D models under `objects3d/`
@@ -8,7 +8,7 @@ Generates:
   - 4 128x128 uncompressed BGRA `.dds` build icons under `unitpics/`
   - 4 BAR UnitDef `.lua` files under `units/`
   - 4 LUS animation `.lua` scripts under `scripts/`
-  - `language/en/zzz_bar_resume_test_pack.json`
+  - `language/en/zzz_within_reason_test_pack.json`
   - `luarules/gadgets/zzz_mutator_buildoptions.lua`
   - `pack.json`
 
@@ -30,7 +30,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-PACK_DIR = ROOT_DIR / "mutators" / "bar-resume-test-pack"
+PACK_DIR = ROOT_DIR / "mutators" / "within-reason-test-pack"
 
 # Safe inset UV bounds for the 4 texture atlas quadrants (top-left origin matches PNG glTexImage2D)
 # Q0: [0.0..0.5, 0.0..0.5] = Main dark armor plating
@@ -1113,7 +1113,7 @@ UNITDEF_FILES: Dict[str, str] = {
 \t\tsightdistance = 320,
 \t\tyardmap = "ooo ooo ooo",
 \t\tcustomparams = {
-\t\t\tmodel_author = "BAR Resume Custom Pack",
+\t\t\tmodel_author = "Within Reason Custom Pack",
 \t\t\ttechlevel = 1,
 \t\t\tunitgroup = "energy",
 \t\t},
@@ -1162,7 +1162,7 @@ UNITDEF_FILES: Dict[str, str] = {
 \t\tsightdistance = 680,
 \t\tyardmap = "ooo ooo ooo",
 \t\tcustomparams = {
-\t\t\tmodel_author = "BAR Resume Custom Pack",
+\t\t\tmodel_author = "Within Reason Custom Pack",
 \t\t\ttechlevel = 1,
 \t\t\tunitgroup = "weapon",
 \t\t},
@@ -1265,7 +1265,7 @@ UNITDEF_FILES: Dict[str, str] = {
 \t\tturninplacespeedlimit = 2.0,
 \t\tturnrate = 400,
 \t\tcustomparams = {
-\t\t\tmodel_author = "BAR Resume Custom Pack",
+\t\t\tmodel_author = "Within Reason Custom Pack",
 \t\t\ttechlevel = 1,
 \t\t\tunitgroup = "weapon",
 \t\t},
@@ -1365,7 +1365,7 @@ UNITDEF_FILES: Dict[str, str] = {
 \t\tturninplaceanglelimit = 360,
 \t\tturnrate = 750,
 \t\tcustomparams = {
-\t\t\tmodel_author = "BAR Resume Custom Pack",
+\t\t\tmodel_author = "Within Reason Custom Pack",
 \t\t\ttechlevel = 1,
 \t\t\tunitgroup = "weapon",
 \t\t},
@@ -1671,9 +1671,9 @@ GADGET_LUA = """local gadget = gadget
 
 function gadget:GetInfo()
 \treturn {
-\t\tname = "BAR Resume Custom Mutator Build Options",
+\t\tname = "Within Reason Custom Mutator Build Options",
 \t\tdesc = "Registers custom mutator units and buildings via GG.DynamicBuildOptions",
-\t\tauthor = "BAR Resume Custom Pack",
+\t\tauthor = "Within Reason Custom Pack",
 \t\tdate = "2026.12.18",
 \t\tlicense = "GNU GPL, v2 or later",
 \t\tlayer = 1,
@@ -1735,11 +1735,11 @@ end
 """
 
 PACK_MANIFEST = {
-    "id": "bar-resume-test-pack",
-    "name": "BAR Resume Test Pack",
+    "id": "within-reason-test-pack",
+    "name": "Within Reason Test Pack",
     "shortName": "BRTEST",
     "version": "custom-v1",
-    "mutator": "BarResumeTestPack",
+    "mutator": "WithinReasonTestPack",
     "description": (
         "4 fully custom test units & buildings with new 3D models, textures, "
         "icons, and LUS scripts (Arc Spire, Railgun Bastion, Prism Vanguard, Sky Striker)."
@@ -1918,7 +1918,7 @@ def main() -> None:
     # Write manifest, i18n, gadget, unitdefs, LUS scripts
     (PACK_DIR / "pack.json").write_text(json.dumps(PACK_MANIFEST, indent=2) + "\n", encoding="utf-8")
 
-    i18n_path = PACK_DIR / "language" / "en" / "zzz_bar_resume_test_pack.json"
+    i18n_path = PACK_DIR / "language" / "en" / "zzz_within_reason_test_pack.json"
     i18n_path.parent.mkdir(parents=True, exist_ok=True)
     i18n_path.write_text(json.dumps(I18N_DATA, indent=2) + "\n", encoding="utf-8")
 

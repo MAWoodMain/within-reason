@@ -1,6 +1,6 @@
-# Deploying BAR Resume on Unraid NAS (`play.example.com`)
+# Deploying Within Reason on Unraid NAS (`play.example.com`)
 
-This guide covers deploying `ghcr.io/mawoodmain/bar-resume:latest` on Unraid with **Host** networking behind an Nginx reverse proxy (`https://play.example.com`) and UDP port forwarding for game connections.
+This guide covers deploying `ghcr.io/mawoodmain/within-reason:latest` on Unraid with **Custom : br0** fixed-IP networking (`192.168.50.30`, or **Host** networking) behind an Nginx reverse proxy (`https://play.example.com`) and UDP port forwarding for game connections.
 
 ## Ports & Network Architecture
 
@@ -13,17 +13,19 @@ This guide covers deploying `ghcr.io/mawoodmain/bar-resume:latest` on Unraid wit
 
 In Unraid WebGUI → **Docker** → **Add Container**:
 
-- **Name:** `bar-resume`
-- **Repository:** `ghcr.io/mawoodmain/bar-resume:latest`
-- **Network Type:** `Host`
+- **Name:** `within-reason`
+- **Repository:** `ghcr.io/mawoodmain/within-reason:latest`
+- **Network Type:** `Custom : br0` (Fixed IP `192.168.50.30`) — or `Host`
+- **Icon URL:** `https://play.example.com/icon-512.png`
 - **WebUI:** `http://[IP]:8453`
-- **Console shell command:** `Bash`
+- **Extra Parameters:** `--restart unless-stopped`
+- **Console shell command:** `Shell` (`sh`) or `Bash`
 
 ### Volume Mapping
 
 | Container Path | Host Path | Access Mode | Purpose |
 |---|---|---|---|
-| `/data` | `/mnt/user/appdata/bar-resume` | Read/Write | Persistent BAR map/game cache (`pr-downloader`) + optional `cache/demos/` |
+| `/data` | `/mnt/user/appdata/within-reason` | Read/Write | Persistent BAR map/game cache (`pr-downloader`) + optional `cache/demos/` |
 
 ### Environment Variables
 
@@ -33,7 +35,7 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 | `BAR_HOST_PORT` | `8452` | UDP port for `spring-dedicated` |
 | `BAR_HOST_IP` | `game.example.com` | Public hostname sent to players' BAR launchers for UDP connect |
 | `TRUST_PROXY` | `1` | Trust Nginx `X-Forwarded-For` / `X-Forwarded-Proto` for rate limiting & `Secure` cookies |
-| `BAR_RESUME_HOST_SECRET` | `<strong-random-passphrase>` | Required secret to unlock the Host Console and upload replays |
+| `WITHIN_REASON_HOST_SECRET` | `<strong-random-passphrase>` | Required secret to unlock the Host Console and upload replays (legacy `BAR_RESUME_HOST_SECRET` also accepted as fallback) |
 
 ## 2. Router Port Forwarding
 
@@ -92,10 +94,10 @@ If using **Nginx Proxy Manager**:
 - **Pre-Auth Gate:** Unauthenticated visitors only see the Host Sign-In / Room Join gate. No upload forms, URL inputs, or launcher downloads are exposed until authenticated.
 - **Pre-Upload Enforcement:** Unauthenticated multipart uploads to `POST /api/rooms` are rejected with `401` before `multer` parses or buffers any bytes.
 - **Instance-Wide Brute-Force Rate Limiting:** Failed host secrets, room passcodes, or tokens are tracked across the entire instance (as well as per IP via `X-Forwarded-For`), with progressive instance-wide lockouts (`30s` → `2m` → `10m` → `30m`) and artificial failure delays.
-- **Authenticated Launcher Downloads:** `/downloads/bar-resume-launcher-{windows-amd64.exe,linux-amd64}` requires either a signed `HttpOnly` host session cookie or a valid room member cookie/token.
+- **Authenticated Launcher Downloads:** `/downloads/within-reason-launcher-{windows-amd64.exe,linux-amd64}` requires either a signed `HttpOnly` host session cookie or a valid room member cookie/token.
 
 ## 5. First-Time Player Setup
 
-1. Host unlocks `https://play.example.com` with `BAR_RESUME_HOST_SECRET`, creates a room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + room passcode.
+1. Host unlocks `https://play.example.com` with `WITHIN_REASON_HOST_SECRET`, creates a room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + room passcode.
 2. Friends open the invite URL, enter the room passcode, and immediately see the **Launcher Download** links (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
 3. Once `install-uri` is run once, clicking **Launch BAR & Join Match** opens their stock BAR client directly into the resumed game over `game.example.com:8452/UDP`.

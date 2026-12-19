@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 
-export const HOST_SESSION_COOKIE = 'bar_resume_host';
-export const ROOM_SESSION_COOKIE = 'bar_resume_room';
+export const HOST_SESSION_COOKIE = 'within_reason_host';
+export const ROOM_SESSION_COOKIE = 'within_reason_room';
 
 const DEFAULT_HOST_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const DEFAULT_ROOM_TTL_SECONDS = 12 * 60 * 60; // 12 hours
@@ -63,7 +63,7 @@ export class SessionCookieSigner {
   constructor(hostSecret: string) {
     this.key = crypto
       .createHmac('sha256', hostSecret)
-      .update('bar-resume:session-cookie:v1')
+      .update('within-reason:session-cookie:v1')
       .digest();
   }
 

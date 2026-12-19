@@ -20,7 +20,7 @@ import type {
   StartBoxPoint,
   StartBoxRect,
   StartPosType,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import { InvalidReplayError, type ParsedReplay } from '../analyzer/sdfzParser.js';
 import { analyzeAtFrame } from '../analyzer/timeline.js';
@@ -3020,7 +3020,7 @@ export class RoomManager {
         aiWorkers.push({
           workerIndex,
           playerNum: nextWorkerPlayerNum,
-          name: `BarResumeAI_${workerIndex}`,
+          name: `WithinReasonAI_${workerIndex}`,
           password: crypto.randomBytes(16).toString('hex'),
           assignedTeams: shard.map((s) => s.teamId),
         });

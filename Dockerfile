@@ -44,8 +44,8 @@ RUN git clone \
     && git -C /src/RecoilEngine fetch --depth 1 origin "refs/tags/${RECOIL_TAG}:refs/tags/${RECOIL_TAG}" || true
 
 COPY engine-patch/patches /src/patches
-RUN git -C /src/RecoilEngine config user.name "bar-resume-builder" \
-    && git -C /src/RecoilEngine config user.email "builder@bar-resume.local" \
+RUN git -C /src/RecoilEngine config user.name "within-reason-builder" \
+    && git -C /src/RecoilEngine config user.email "builder@within-reason.local" \
     && git -C /src/RecoilEngine am --3way /src/patches/*.patch
 
 RUN cmake -S /src/RecoilEngine -B /build \
@@ -99,9 +99,9 @@ COPY launcher/internal ./internal
 
 RUN mkdir -p /out \
     && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
-      -o /out/bar-resume-launcher-linux-amd64 ./cmd/bar-resume-launcher \
+      -o /out/within-reason-launcher-linux-amd64 ./cmd/within-reason-launcher \
     && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
-      -o /out/bar-resume-launcher-windows-amd64.exe ./cmd/bar-resume-launcher
+      -o /out/within-reason-launcher-windows-amd64.exe ./cmd/within-reason-launcher
 
 # ==============================================================================
 # Stage 4: Build Node/TypeScript shared + server + Vite web UI
@@ -162,7 +162,7 @@ COPY --from=node-builder /app/server/package.json ./server/package.json
 COPY --from=node-builder /app/server/dist ./server/dist
 COPY --from=node-builder /app/web/dist ./web/dist
 
-COPY ai-worker/LuaUI/Widgets/bar_resume_ai_worker.lua ./ai-worker/LuaUI/Widgets/bar_resume_ai_worker.lua
+COPY ai-worker/LuaUI/Widgets/within_reason_ai_worker.lua ./ai-worker/LuaUI/Widgets/within_reason_ai_worker.lua
 COPY mutators ./mutators
 COPY --from=engine-builder /build/spring-dedicated ./engine-patch/build/spring-dedicated
 COPY --from=launcher-builder /out/ ./launcher/dist/
@@ -179,7 +179,7 @@ ENV NODE_ENV=production \
     BAR_HOST_PORT=8452 \
     TRUST_PROXY=1 \
     BAR_DATA_DIR=/data/cache \
-    BAR_RESUME_CACHE_DIR=/data/cache \
+    WITHIN_REASON_CACHE_DIR=/data/cache \
     BAR_ENGINE_DIR=/opt/bar-engine/recoil_2026.09.03 \
     BAR_ENGINES_ROOT=/opt/bar-engine \
     BAR_DEDICATED_BIN=/app/engine-patch/build/spring-dedicated \
@@ -193,8 +193,8 @@ EXPOSE 8453/tcp 8452/udp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null || exit 1
 
-LABEL org.opencontainers.image.title="bar-resume" \
-      org.opencontainers.image.description="Beyond All Reason Replay-Resume Lobby & Patched Recoil Dedicated Server" \
-      org.opencontainers.image.source="https://github.com/MAWoodMain/bar-resume"
+LABEL org.opencontainers.image.title="within-reason" \
+      org.opencontainers.image.description="Within Reason — Beyond All Reason Custom Lobby, Mutators & Replay-Resume Server" \
+      org.opencontainers.image.source="https://github.com/MAWoodMain/within-reason"
 
 CMD ["node", "/app/server/dist/src/index.js"]

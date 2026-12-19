@@ -10,7 +10,7 @@ import (
 )
 
 func TestRenderLinuxDesktopEntry(t *testing.T) {
-	got, err := RenderLinuxDesktopEntry("/opt/bar resume/bar-resume-launcher")
+	got, err := RenderLinuxDesktopEntry("/opt/within reason/within-reason-launcher")
 	if err != nil {
 		t.Fatalf("RenderLinuxDesktopEntry unexpected error: %v", err)
 	}
@@ -18,11 +18,11 @@ func TestRenderLinuxDesktopEntry(t *testing.T) {
 	requiredLines := []string{
 		"[Desktop Entry]",
 		"Type=Application",
-		"Name=BAR Resume Launcher",
-		`Exec="/opt/bar resume/bar-resume-launcher" join %u`,
+		"Name=Within Reason Launcher",
+		`Exec="/opt/within reason/within-reason-launcher" join %u`,
 		"Terminal=false",
 		"NoDisplay=true",
-		"MimeType=x-scheme-handler/bar-resume;",
+		"MimeType=x-scheme-handler/within-reason;",
 	}
 	for _, want := range requiredLines {
 		if !strings.Contains(got, want) {
@@ -79,16 +79,16 @@ func TestLinuxDesktopEntryPath(t *testing.T) {
 }
 
 func TestWindowsRegistryArgs(t *testing.T) {
-	exe := `C:\Users\Alice\AppData\Local\bar-resume\bar-resume-launcher.exe`
+	exe := `C:\Users\Alice\AppData\Local\within-reason\within-reason-launcher.exe`
 	got, err := WindowsRegistryArgs(exe)
 	if err != nil {
 		t.Fatalf("WindowsRegistryArgs unexpected error: %v", err)
 	}
 
 	want := [][]string{
-		{"add", `HKCU\Software\Classes\bar-resume`, "/ve", "/t", "REG_SZ", "/d", "URL:BAR Resume Protocol", "/f"},
-		{"add", `HKCU\Software\Classes\bar-resume`, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"},
-		{"add", `HKCU\Software\Classes\bar-resume\shell\open\command`, "/ve", "/t", "REG_SZ", "/d", `"` + exe + `" join "%1"`, "/f"},
+		{"add", `HKCU\Software\Classes\within-reason`, "/ve", "/t", "REG_SZ", "/d", "URL:Within Reason Protocol", "/f"},
+		{"add", `HKCU\Software\Classes\within-reason`, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"},
+		{"add", `HKCU\Software\Classes\within-reason\shell\open\command`, "/ve", "/t", "REG_SZ", "/d", `"` + exe + `" join "%1"`, "/f"},
 	}
 
 	if !reflect.DeepEqual(got, want) {
@@ -97,7 +97,7 @@ func TestWindowsRegistryArgs(t *testing.T) {
 }
 
 func TestWindowsRegistryArgs_WithSpacesAndRejectsBadPaths(t *testing.T) {
-	exeWithSpace := `C:\Program Files\BAR Resume\bar-resume-launcher.exe`
+	exeWithSpace := `C:\Program Files\Within Reason\within-reason-launcher.exe`
 	got, err := WindowsRegistryArgs(exeWithSpace)
 	if err != nil {
 		t.Fatalf("unexpected error for path with spaces: %v", err)
@@ -137,7 +137,7 @@ func TestRegisterLinux_IsolatedXDG(t *testing.T) {
 	t.Setenv("HOME", filepath.Join(tmp, "home"))
 	t.Setenv("PATH", fakeBinDir)
 
-	exePath := "/opt/bar-resume/bar-resume-launcher"
+	exePath := "/opt/within-reason/within-reason-launcher"
 	res, err := Register(exePath)
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
@@ -153,10 +153,10 @@ func TestRegisterLinux_IsolatedXDG(t *testing.T) {
 		t.Fatalf("read written desktop file: %v", err)
 	}
 	desktopText := string(rawDesktop)
-	if !strings.Contains(desktopText, `Exec="/opt/bar-resume/bar-resume-launcher" join %u`) {
+	if !strings.Contains(desktopText, `Exec="/opt/within-reason/within-reason-launcher" join %u`) {
 		t.Errorf("unexpected Exec line in desktop file:\n%s", desktopText)
 	}
-	if !strings.Contains(desktopText, "MimeType=x-scheme-handler/bar-resume;") {
+	if !strings.Contains(desktopText, "MimeType=x-scheme-handler/within-reason;") {
 		t.Errorf("missing MimeType in desktop file:\n%s", desktopText)
 	}
 

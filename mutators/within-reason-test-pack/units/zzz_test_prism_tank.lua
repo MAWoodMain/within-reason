@@ -34,7 +34,7 @@ return {
 		turninplacespeedlimit = 2.0,
 		turnrate = 400,
 		customparams = {
-			model_author = "BAR Resume Custom Pack",
+			model_author = "Within Reason Custom Pack",
 			techlevel = 1,
 			unitgroup = "weapon",
 		},

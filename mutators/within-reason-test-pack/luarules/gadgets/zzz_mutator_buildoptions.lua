@@ -2,9 +2,9 @@ local gadget = gadget
 
 function gadget:GetInfo()
 	return {
-		name = "BAR Resume Custom Mutator Build Options",
+		name = "Within Reason Custom Mutator Build Options",
 		desc = "Registers custom mutator units and buildings via GG.DynamicBuildOptions",
-		author = "BAR Resume Custom Pack",
+		author = "Within Reason Custom Pack",
 		date = "2026.12.18",
 		license = "GNU GPL, v2 or later",
 		layer = 1,

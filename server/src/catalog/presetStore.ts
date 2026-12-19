@@ -10,7 +10,7 @@ import type {
   LobbyPresetBot,
   StartBoxRect,
   StartPosType,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 const LUA_AI_NAMES = new Set([
   'raptorsai',
@@ -99,9 +99,10 @@ const BUILTIN_PRESETS: readonly LobbyPreset[] = [
 const BUILTIN_IDS = new Set(BUILTIN_PRESETS.map((p) => p.id));
 
 function defaultPresetsFilePath(): string {
-  const cacheDir = process.env.BAR_RESUME_CACHE_DIR
-    ? process.env.BAR_RESUME_CACHE_DIR
-    : path.join(os.homedir(), '.bar-resume', 'data');
+  const cacheDir =
+    process.env.WITHIN_REASON_CACHE_DIR?.trim() ||
+    process.env.BAR_RESUME_CACHE_DIR?.trim() ||
+    path.join(os.homedir(), '.within-reason', 'data');
   return path.join(cacheDir, 'presets.json');
 }
 

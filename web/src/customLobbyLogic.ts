@@ -6,7 +6,7 @@ import type {
   StartBoxPoint,
   StartBoxRect,
   StartPosType,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 export type MapFilterCategory = 'all' | 'certified' | '1v1' | 'team' | 'ffa';
 export type MapSortMode = 'popular' | 'recent' | 'name' | 'size';

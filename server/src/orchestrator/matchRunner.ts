@@ -12,7 +12,7 @@ import type {
   PlayerLoadState,
   ResumeConfigJson,
   RoomMode,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import type { MatchController, MatchControllerContext } from '../index.js';
 import {
@@ -45,7 +45,7 @@ export interface MatchStateEvent {
 export interface MatchRunnerOptions {
   /** Directory containing BAR read-only assets (maps, packages, pool, rapid) and engine/recoil_<version>/ */
   barDataDir?: string;
-  /** Persistent writable cache for auto-downloaded maps/games (defaults to BAR_RESUME_CACHE_DIR or ~/.bar-resume/data) */
+  /** Persistent writable cache for auto-downloaded maps/games (defaults to WITHIN_REASON_CACHE_DIR, BAR_RESUME_CACHE_DIR, or ~/.within-reason/data) */
   assetCacheDir?: string;
   /** Override directory containing Recoil engine binaries and assets (spring-headless, pr-downloader, AI/, base/) */
   engineDir?: string;
@@ -55,7 +55,7 @@ export interface MatchRunnerOptions {
   dedicatedBin?: string;
   /** Path to spring-headless binary (defaults to <engineDir>/spring-headless) */
   headlessBin?: string;
-  /** Path to ai-worker/LuaUI/Widgets/bar_resume_ai_worker.lua */
+  /** Path to ai-worker/LuaUI/Widgets/within_reason_ai_worker.lua */
   aiWorkerWidgetPath?: string;
   /** Base directory for per-match temporary isolation directories (defaults to os.tmpdir()) */
   tempBaseDir?: string;
@@ -221,7 +221,7 @@ export function findRepoRoot(): string {
   for (const dir of candidates) {
     if (
       fs.existsSync(
-        path.join(dir, 'ai-worker', 'LuaUI', 'Widgets', 'bar_resume_ai_worker.lua'),
+        path.join(dir, 'ai-worker', 'LuaUI', 'Widgets', 'within_reason_ai_worker.lua'),
       ) ||
       fs.existsSync(
         path.join(dir, 'engine-patch', 'build', 'spring-dedicated'),
@@ -255,10 +255,13 @@ export function resolveDefaultBarDataDir(): string {
 }
 
 function resolveDefaultAssetCacheDir(): string {
-  if (process.env.BAR_RESUME_CACHE_DIR) {
-    return process.env.BAR_RESUME_CACHE_DIR;
+  if (process.env.WITHIN_REASON_CACHE_DIR?.trim()) {
+    return process.env.WITHIN_REASON_CACHE_DIR.trim();
   }
-  return path.join(os.homedir(), '.bar-resume', 'data');
+  if (process.env.BAR_RESUME_CACHE_DIR?.trim()) {
+    return process.env.BAR_RESUME_CACHE_DIR.trim();
+  }
+  return path.join(os.homedir(), '.within-reason', 'data');
 }
 
 function buildPrDownloaderEnv(
@@ -951,7 +954,7 @@ export class MatchRunner extends EventEmitter {
           'ai-worker',
           'LuaUI',
           'Widgets',
-          'bar_resume_ai_worker.lua',
+          'within_reason_ai_worker.lua',
         ),
     );
 
@@ -998,7 +1001,7 @@ export class MatchRunner extends EventEmitter {
     const tempBaseDir = path.resolve(this.options.tempBaseDir ?? os.tmpdir());
     await fs.promises.mkdir(tempBaseDir, { recursive: true });
     this.workDir = await fs.promises.mkdtemp(
-      path.join(tempBaseDir, 'bar-resume-match-'),
+      path.join(tempBaseDir, 'within-reason-match-'),
     );
 
     ensureProcessExitHook();
@@ -1854,7 +1857,7 @@ export class MatchRunner extends EventEmitter {
 
       const widgetsDir = path.join(writeDir, 'LuaUI', 'Widgets');
       fs.mkdirSync(widgetsDir, { recursive: true });
-      const widgetDst = path.join(widgetsDir, 'bar_resume_ai_worker.lua');
+      const widgetDst = path.join(widgetsDir, 'within_reason_ai_worker.lua');
       if (!fs.existsSync(widgetDst)) {
         fs.symlinkSync(widgetSrc, widgetDst, 'file');
       }
@@ -1886,7 +1889,7 @@ export class MatchRunner extends EventEmitter {
       const configDir = path.join(writeDir, 'LuaUI', 'Config');
       fs.mkdirSync(configDir, { recursive: true });
       fs.writeFileSync(
-        path.join(configDir, 'bar_resume_worker.json'),
+        path.join(configDir, 'within_reason_worker.json'),
         JSON.stringify(
           {
             targetFrame: config.targetFrame ?? 0,

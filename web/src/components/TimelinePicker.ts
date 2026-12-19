@@ -1,4 +1,4 @@
-import type { LocalReplayEntry, RoomState } from '@bar-resume/shared';
+import type { LocalReplayEntry, RoomState } from '@within-reason/shared';
 
 import { listLocalReplays, replaceRoomReplay } from '../api.js';
 import { clearChildren, el } from '../dom.js';

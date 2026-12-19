@@ -200,12 +200,12 @@ func TestEnsureMutators_DownloadCacheMountAndCacheHit(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		wantUA := "bar-resume-launcher/" + LauncherVersion
+		wantUA := "within-reason-launcher/" + LauncherVersion
 		if gotUA := r.Header.Get("User-Agent"); gotUA != wantUA {
 			t.Errorf("User-Agent = %q, want %q", gotUA, wantUA)
 		}
-		if gotVer := r.Header.Get("X-Bar-Resume-Launcher-Version"); gotVer != LauncherVersion {
-			t.Errorf("X-Bar-Resume-Launcher-Version = %q, want %q", gotVer, LauncherVersion)
+		if gotVer := r.Header.Get("X-Within-Reason-Launcher-Version"); gotVer != LauncherVersion {
+			t.Errorf("X-Within-Reason-Launcher-Version = %q, want %q", gotVer, LauncherVersion)
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(archiveBytes)

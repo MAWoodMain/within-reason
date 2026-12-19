@@ -1,5 +1,5 @@
 {
-  "name": "@bar-resume/server",
+  "name": "@within-reason/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@bar-resume/shared": "*",
+    "@within-reason/shared": "*",
     "express": "^5.3.0",
     "multer": "^2.5.0",
     "ws": "^8.23.3"

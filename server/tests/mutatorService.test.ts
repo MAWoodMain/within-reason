@@ -16,7 +16,7 @@ import {
   type CustomMatchControllerContextExtension,
   MatchRunner,
 } from '../src/orchestrator/matchRunner.js';
-import type { RoomState } from '@bar-resume/shared';
+import type { RoomState } from '@within-reason/shared';
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -427,7 +427,7 @@ describe('MutatorService', () => {
     expect(catalog[0].name).toBe('Override Pack');
   });
 
-  it('exposes builders and granular options for all 4 units in bar-resume-test-pack and composes partial unit subsets cleanly', () => {
+  it('exposes builders and granular options for all 4 units in within-reason-test-pack and composes partial unit subsets cleanly', () => {
     const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-granular-cache-'));
     cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
 
@@ -438,7 +438,7 @@ describe('MutatorService', () => {
     });
 
     const catalog = svc.listCatalog();
-    const testPack = catalog.find((p) => p.id === 'bar-resume-test-pack');
+    const testPack = catalog.find((p) => p.id === 'within-reason-test-pack');
     expect(testPack).toBeDefined();
     expect(testPack!.units.map((u) => u.id)).toEqual([
       'zzz_test_arc_spire',
@@ -467,7 +467,7 @@ describe('MutatorService', () => {
     expect(svc.hasUnit('does_not_exist')).toBe(false);
     expect(svc.hasUnit('../evil')).toBe(false);
 
-    expect(svc.resolveUnitIdsForPacks(['bar-resume-test-pack'])).toEqual([
+    expect(svc.resolveUnitIdsForPacks(['within-reason-test-pack'])).toEqual([
       'zzz_test_arc_spire',
       'zzz_test_rail_bastion',
       'zzz_test_prism_tank',
@@ -518,7 +518,7 @@ describe('MutatorService', () => {
     const filesInZip = parsedZip.texts;
 
     expect(zipNames).toEqual([
-      'language/en/zzz_bar_resume_custom_units.json',
+      'language/en/zzz_within_reason_custom_units.json',
       'luarules/gadgets/zzz_mutator_buildoptions.lua',
       'modinfo.lua',
       'objects3d/zzz_test_prism_tank.s3o',
@@ -543,7 +543,7 @@ describe('MutatorService', () => {
 
     // Language JSON only contains the enabled unit
     const langJson = JSON.parse(
-      filesInZip['language/en/zzz_bar_resume_custom_units.json'],
+      filesInZip['language/en/zzz_within_reason_custom_units.json'],
     ) as {
       units: { names: Record<string, string>; descriptions: Record<string, string> };
     };

@@ -1,4 +1,4 @@
-import type { LaunchPayload, RoomState } from '@bar-resume/shared';
+import type { LaunchPayload, RoomState } from '@within-reason/shared';
 
 import { ApiError, fetchLaunchPayload } from '../api.js';
 import {
@@ -31,7 +31,7 @@ export interface LaunchPanelProps {
   onLaunchClicked?: () => void;
 }
 
-const SIDEBAR_COLLAPSED_STORAGE_KEY = 'bar_resume_sidebar_collapsed';
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'within_reason_sidebar_collapsed';
 
 function loadSidebarCollapsed(): boolean {
   try {
@@ -352,7 +352,7 @@ export class LaunchPanel {
                 }),
                 el('span', {
                   className: 'launch-mutator-hint',
-                  text: "Update your BAR Resume launcher if you haven't grabbed the latest build with mutator support.",
+                  text: "Update your Within Reason launcher if you haven't grabbed the latest build with mutator support.",
                 }),
               )
             : null,

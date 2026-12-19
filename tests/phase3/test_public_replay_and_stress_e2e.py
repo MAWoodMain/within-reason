@@ -2,12 +2,12 @@
 
 Exercises two realistic end-to-end scenarios against the real compiled Phase 1
 ``spring-dedicated`` binary, Phase 2 Node Lobby Server (``server/dist/src/index.js``),
-and Phase 3 Go launcher binary (``launcher/dist/bar-resume-launcher-linux-amd64``):
+and Phase 3 Go launcher binary (``launcher/dist/within-reason-launcher-linux-amd64``):
 
 Test 1 — ``test_public_bar_rts_replay_missing_map_and_barb_e2e``:
   - Creates a sandboxed ``HOME`` so the persistent shared cache lives at
-    ``SANDBOX_HOME/.bar-resume/data`` (passed to the server via
-    ``BAR_RESUME_CACHE_DIR`` and auto-resolved by ``bar-resume-launcher`` via
+    ``SANDBOX_HOME/.within-reason/data`` (passed to the server via
+    ``WITHIN_REASON_CACHE_DIR`` and auto-resolved by ``within-reason-launcher`` via
     ``HOME=SANDBOX_HOME``).
   - Creates a room via ``POST /api/rooms`` using the real public BAR replay URL
     ``https://bar-rts.com/replays/02d1246bd7affd694189f069c49809af``
@@ -17,11 +17,11 @@ Test 1 — ``test_public_bar_rts_replay_missing_map_and_barb_e2e``:
     Slot 0 (``[AoW]Vritrasura``) to ``BARb`` AI.
   - Starts the match and verifies ``MatchRunner`` emits a clear download status
     (``Downloading missing map Aurelia v4.1...``), downloads ``aurelia_v4.1.sd7``
-    into ``SANDBOX_HOME/.bar-resume/data/maps/`` via BAR CDN, and reaches
+    into ``SANDBOX_HOME/.within-reason/data/maps/`` via BAR CDN, and reaches
     ``WAITING_FOR_CLIENTS``.
-  - Launches ``bar-resume-launcher-linux-amd64`` WITHOUT ``--skip-download`` so
+  - Launches ``within-reason-launcher-linux-amd64`` WITHOUT ``--skip-download`` so
     ``EnsureAssets`` runs and confirms ``aurelia_v4.1.sd7`` is already cached in
-    ``SANDBOX_HOME/.bar-resume/data`` (zero duplicate download).
+    ``SANDBOX_HOME/.within-reason/data`` (zero duplicate download).
   - Verifies ``WAITING_FOR_CLIENTS -> REPLAYING_DEMO -> SYNC_BARRIER -> LIVE``
     with 120+ live frames, zero desyncs, clean ``BARb`` attachment and live AI
     commands, redacted token & cached-assets log entries in ``launcher.log``,
@@ -34,7 +34,7 @@ Test 2 — ``test_nine_sharded_barb_ais_three_workers_e2e``:
     and assigns 9 active slots across BOTH allyTeams to ``BARb`` AI (5 slots on
     allyTeam 0 -> 2 workers of 4 + 1; 4 slots on allyTeam 1 -> 1 worker of 4;
     total 3 concurrent ``spring-headless`` AI workers).
-  - Launches ``PlayerStress`` via ``bar-resume-launcher-linux-amd64`` and verifies
+  - Launches ``PlayerStress`` via ``within-reason-launcher-linux-amd64`` and verifies
     4/4 connected clients at ``SYNC_BARRIER``, all 9 ``BARb`` AIs attaching
     cleanly without init failures, 300+ live frames with zero desyncs and live
     ``NETMSG_AICOMMAND``s across all 3 workers, zero surviving child processes
@@ -64,7 +64,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVER_ENTRY = REPO_ROOT / "server" / "dist" / "src" / "index.js"
 DEDICATED_BIN = REPO_ROOT / "engine-patch" / "build" / "spring-dedicated"
-LAUNCHER_BIN = REPO_ROOT / "launcher" / "dist" / "bar-resume-launcher-linux-amd64"
+LAUNCHER_BIN = REPO_ROOT / "launcher" / "dist" / "within-reason-launcher-linux-amd64"
 
 BAR_DATA_DIR = Path.home() / ".var/app/info.beyondallreason.bar/data"
 BAR_STATE_DIR = Path.home() / ".local/state/Beyond All Reason"
@@ -359,7 +359,7 @@ def _assert_no_ai_init_errors(label: str, text: str) -> None:
         r"Failed to initialize Skirmish AI",
         r"Could not load Skirmish AI",
         r"Failed loading Skirmish AI",
-        r"\[BarResumeAIWorker\]\s+ERROR:",
+        r"\[WithinReasonAIWorker\]\s+ERROR:",
     ]
     for pat in patterns:
         matches = re.findall(pat, text, flags=re.IGNORECASE)
@@ -428,7 +428,7 @@ def _is_pid_alive(pid: int) -> bool:
 
 
 def _find_match_work_dir(server_tmp_dir: Path) -> Path | None:
-    matches = sorted(server_tmp_dir.glob("bar-resume-match-*"))
+    matches = sorted(server_tmp_dir.glob("within-reason-match-*"))
     return matches[0] if matches else None
 
 
@@ -483,7 +483,7 @@ def test_public_bar_rts_replay_missing_map_and_barb_e2e():
     sandbox_dir.mkdir(parents=True, exist_ok=True)
 
     sandbox_home = sandbox_dir / "home"
-    shared_cache_dir = sandbox_home / ".bar-resume" / "data"
+    shared_cache_dir = sandbox_home / ".within-reason" / "data"
     server_tmp_dir = sandbox_dir / "server_tmp"
     launcher_tmp_dir = sandbox_dir / "launcher_tmp"
     sandbox_home.mkdir(parents=True, exist_ok=True)
@@ -508,9 +508,9 @@ def test_public_bar_rts_replay_missing_map_and_barb_e2e():
             "PORT": str(http_port),
             "BAR_HOST_PORT": str(udp_port),
             "BAR_HOST_IP": "127.0.0.1",
-            "BAR_RESUME_HOST_SECRET": HOST_SECRET,
+            "WITHIN_REASON_HOST_SECRET": HOST_SECRET,
             "BAR_DATA_DIR": str(BAR_DATA_DIR),
-            "BAR_RESUME_CACHE_DIR": str(shared_cache_dir),
+            "WITHIN_REASON_CACHE_DIR": str(shared_cache_dir),
             "BAR_DEDICATED_BIN": str(DEDICATED_BIN),
             "BAR_HEADLESS_BIN": str(HEADLESS_BIN),
             "TMPDIR": str(server_tmp_dir),
@@ -673,7 +673,7 @@ def test_public_bar_rts_replay_missing_map_and_barb_e2e():
                 f"Server log:\n{_read_text_safe(server_log_path)}"
             )
 
-            # Confirm MatchRunner downloaded aurelia_v4.1.sd7 into SANDBOX_HOME/.bar-resume/data/maps/
+            # Confirm MatchRunner downloaded aurelia_v4.1.sd7 into SANDBOX_HOME/.within-reason/data/maps/
             cached_map = shared_cache_dir / "maps" / "aurelia_v4.1.sd7"
             assert cached_map.is_file(), (
                 f"Expected auto-downloaded map at {cached_map}; "
@@ -682,10 +682,10 @@ def test_public_bar_rts_replay_missing_map_and_barb_e2e():
             assert cached_map.stat().st_size > 1_000_000, f"Downloaded map unexpectedly small: {cached_map.stat().st_size}"
             cached_map_mtime_before_launcher = cached_map.stat().st_mtime_ns
 
-            # 5. Invoke real compiled bar-resume-launcher WITHOUT --skip-download and WITHOUT --isolated-dir
+            # 5. Invoke real compiled within-reason-launcher WITHOUT --skip-download and WITHOUT --isolated-dir
             #    so HOME=SANDBOX_HOME resolves the shared cache and EnsureAssets verifies cache hit!
             join_uri = (
-                "bar-resume://join?"
+                "within-reason://join?"
                 + urllib.parse.urlencode(
                     {"server": server_base, "room": room_id, "token": join_token}
                 )
@@ -693,7 +693,7 @@ def test_public_bar_rts_replay_missing_map_and_barb_e2e():
             launcher_env = os.environ.copy()
             launcher_env["HOME"] = str(sandbox_home)
             launcher_env["TMPDIR"] = str(launcher_tmp_dir)
-            for k in ("BAR_RESUME_BAR_DIR", "BAR_RESUME_ENGINE_BIN", "BAR_RESUME_LOG_FILE"):
+            for k in ("WITHIN_REASON_BAR_DIR", "WITHIN_REASON_ENGINE_BIN", "WITHIN_REASON_LOG_FILE"):
                 launcher_env.pop(k, None)
 
             launcher_cmd = [
@@ -768,7 +768,7 @@ def test_public_bar_rts_replay_missing_map_and_barb_e2e():
 
             # Snapshot server & worker infologs + live child PIDs BEFORE stop_match deletes workDir
             work_dir = _find_match_work_dir(server_tmp_dir)
-            assert work_dir is not None, f"Could not find bar-resume-match-* in {server_tmp_dir}"
+            assert work_dir is not None, f"Could not find within-reason-match-* in {server_tmp_dir}"
             resume_cfg = json.loads((work_dir / "resume.json").read_text(encoding="utf-8"))
             assert len(resume_cfg.get("aiWorkers", [])) == 1, f"Expected 1 AI worker: {resume_cfg}"
             ai_worker_player_num = int(resume_cfg["aiWorkers"][0]["playerNum"])
@@ -791,7 +791,7 @@ def test_public_bar_rts_replay_missing_map_and_barb_e2e():
                 f"Expected spring-dedicated + 1 AI worker children while LIVE, got: {live_server_children}"
             )
 
-            launch_dirs = sorted(launcher_tmp_dir.glob("bar-resume-launch-*"))
+            launch_dirs = sorted(launcher_tmp_dir.glob("within-reason-launch-*"))
             assert len(launch_dirs) == 1, f"Expected 1 isolated launcher dir in {launcher_tmp_dir}, got {launch_dirs}"
             launcher_isolated_dir = launch_dirs[0]
 
@@ -844,7 +844,7 @@ def test_public_bar_rts_replay_missing_map_and_barb_e2e():
 
     # Verify BARb attached cleanly on Aurelia v4.1 and issued live commands
     _assert_no_ai_init_errors("aurelia_worker_0", worker_infolog_snapshot)
-    assert re.search(rf"\[BarResumeAIWorker\]\s+attached\s+team={ai_slot_team_id}\b", worker_infolog_snapshot), (
+    assert re.search(rf"\[WithinReasonAIWorker\]\s+attached\s+team={ai_slot_team_id}\b", worker_infolog_snapshot), (
         f"Worker 0 did not attach team={ai_slot_team_id}:\n{worker_infolog_snapshot[-2500:]}"
     )
     assert re.search(
@@ -908,7 +908,7 @@ def test_nine_sharded_barb_ais_three_workers_e2e():
     shutil.copy2(DEMO_FIXTURE, demo_copy)
 
     sandbox_home = sandbox_dir / "home"
-    shared_cache_dir = sandbox_home / ".bar-resume" / "data"
+    shared_cache_dir = sandbox_home / ".within-reason" / "data"
     server_tmp_dir = sandbox_dir / "server_tmp"
     human_isolated = sandbox_dir / "client_playerstress"
     sandbox_home.mkdir(parents=True, exist_ok=True)
@@ -932,9 +932,9 @@ def test_nine_sharded_barb_ais_three_workers_e2e():
             "PORT": str(http_port),
             "BAR_HOST_PORT": str(udp_port),
             "BAR_HOST_IP": "127.0.0.1",
-            "BAR_RESUME_HOST_SECRET": HOST_SECRET,
+            "WITHIN_REASON_HOST_SECRET": HOST_SECRET,
             "BAR_DATA_DIR": str(BAR_DATA_DIR),
-            "BAR_RESUME_CACHE_DIR": str(shared_cache_dir),
+            "WITHIN_REASON_CACHE_DIR": str(shared_cache_dir),
             "BAR_DEDICATED_BIN": str(DEDICATED_BIN),
             "BAR_HEADLESS_BIN": str(HEADLESS_BIN),
             "TMPDIR": str(server_tmp_dir),
@@ -1109,9 +1109,9 @@ def test_nine_sharded_barb_ais_three_workers_e2e():
                 f"Server log:\n{_read_text_safe(server_log_path)}"
             )
 
-            # 5. Launch PlayerStress via real compiled bar-resume-launcher
+            # 5. Launch PlayerStress via real compiled within-reason-launcher
             join_uri = (
-                "bar-resume://join?"
+                "within-reason://join?"
                 + urllib.parse.urlencode(
                     {"server": server_base, "room": room_id, "token": human_token}
                 )
@@ -1185,7 +1185,7 @@ def test_nine_sharded_barb_ais_three_workers_e2e():
 
             # Snapshot resume.json, server telemetry + infolog, all 3 worker infologs, and live child PIDs BEFORE stop_match
             work_dir = _find_match_work_dir(server_tmp_dir)
-            assert work_dir is not None, f"Could not find bar-resume-match-* in {server_tmp_dir}"
+            assert work_dir is not None, f"Could not find within-reason-match-* in {server_tmp_dir}"
             resume_cfg_snapshot = json.loads((work_dir / "resume.json").read_text(encoding="utf-8"))
             server_infolog_snapshot = (
                 _read_text_safe(server_log_path)
@@ -1271,7 +1271,7 @@ def test_nine_sharded_barb_ais_three_workers_e2e():
         _assert_no_ai_init_errors(f"worker_{w_idx}", w_log)
         _assert_no_desyncs(f"worker_{w_idx}_infolog", w_log)
         for team_id in w["assignedTeams"]:
-            assert re.search(rf"\[BarResumeAIWorker\]\s+attached\s+team={team_id}\b", w_log), (
+            assert re.search(rf"\[WithinReasonAIWorker\]\s+attached\s+team={team_id}\b", w_log), (
                 f"Worker {w_idx} missing attached log for team={team_id}:\n{w_log[-2000:]}"
             )
             assert re.search(

@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Register writes the user-level XDG .desktop handler for bar-resume:// and
+// Register writes the user-level XDG .desktop handler for within-reason:// and
 // binds it via xdg-mime without requiring root privileges.
 func Register(exePath string) (Result, error) {
 	resolvedExe, err := resolveExecutablePath(exePath)
@@ -33,7 +33,7 @@ func Register(exePath string) (Result, error) {
 		return Result{}, fmt.Errorf("create applications directory %q: %w", appsDir, err)
 	}
 
-	tmpFile, err := os.CreateTemp(appsDir, ".bar-resume-desktop-*.tmp")
+	tmpFile, err := os.CreateTemp(appsDir, ".within-reason-desktop-*.tmp")
 	if err != nil {
 		return Result{}, fmt.Errorf("create temporary desktop entry: %w", err)
 	}

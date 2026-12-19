@@ -348,7 +348,7 @@ async function fetchGuardedRaw(
         redirect: 'manual',
         signal: AbortSignal.timeout(timeoutMs),
         headers: {
-          'user-agent': 'bar-resume/0.1',
+          'user-agent': 'within-reason/0.3',
         },
       });
     } catch (err) {

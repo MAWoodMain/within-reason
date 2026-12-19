@@ -1,4 +1,4 @@
-import type { LobbyChatMessage } from '@bar-resume/shared';
+import type { LobbyChatMessage } from '@within-reason/shared';
 
 import { clearChildren, el } from '../dom.js';
 

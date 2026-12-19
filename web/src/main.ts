@@ -7,7 +7,7 @@ import type {
   RoomState,
   StartBoxRect,
   StartPosType,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import {
   ApiError,
@@ -48,7 +48,7 @@ import { clampStartBoxRect } from './customLobbyLogic.js';
 import { clearChildren, el } from './dom.js';
 import { buildInviteUrl, extractInviteRoomId } from './rosterLogic.js';
 
-const SESSION_STORAGE_KEY = 'bar-resume:active-session';
+const SESSION_STORAGE_KEY = 'within-reason:active-session';
 
 function loadSavedSession(): AuthSession | null {
   try {
@@ -269,7 +269,7 @@ class LobbyApp {
 
     this.brandAccentEl = el('span', {
       className: 'brand-title-accent',
-      text: 'LOBBY',
+      text: 'REASON',
     });
     this.headerModeEl = el('span', {
       className: 'header-mode-pill',
@@ -310,8 +310,8 @@ class LobbyApp {
       text: '⬇ Launcher',
       attrs: {
         type: 'button',
-        title: `Download BAR Resume Launcher (${platform.fileName})`,
-        'aria-label': `Download BAR Resume Launcher (${platform.fileName})`,
+        title: `Download Within Reason Launcher (${platform.fileName})`,
+        'aria-label': `Download Within Reason Launcher (${platform.fileName})`,
       },
     });
     this.headerLauncherDlBtn.addEventListener('click', () => {
@@ -363,7 +363,7 @@ class LobbyApp {
       el('div', { className: 'brand-block' },
         emblem,
         el('h1', { className: 'brand-title' },
-          'BAR ',
+          'WITHIN ',
           this.brandAccentEl,
         ),
       ),
@@ -426,7 +426,7 @@ class LobbyApp {
     this.session = null;
     this.roomState = null;
     this.downloadsUnlocked = Boolean(initialHostAuthenticated);
-    this.brandAccentEl.textContent = 'LOBBY';
+    this.brandAccentEl.textContent = 'REASON';
     this.headerModeEl.hidden = true;
     this.headerRoomEl.textContent = inviteRoomId
       ? `Invite: ${inviteRoomId}`
@@ -527,7 +527,7 @@ class LobbyApp {
         this.updateHeaderLauncherButton();
         if (msg.outdated) {
           this.showToastWarning(
-            'Your BAR Resume Launcher is outdated — click Update Launcher in the top bar for full custom-unit support.',
+            'Your Within Reason Launcher is outdated — click Update Launcher in the top bar for full custom-unit support.',
           );
         }
       },
@@ -542,7 +542,7 @@ class LobbyApp {
   }
 
   private updateModeBranding(mode: RoomMode): void {
-    this.brandAccentEl.textContent = mode === 'custom' ? 'LOBBY' : 'RESUME';
+    this.brandAccentEl.textContent = 'REASON';
     this.headerModeEl.hidden = false;
     this.headerModeEl.textContent =
       mode === 'custom' ? 'CUSTOM LOBBY' : 'REPLAY RESUME';
@@ -946,20 +946,20 @@ class LobbyApp {
       btn.setAttribute('title', tip);
       btn.setAttribute('aria-label', tip);
     } else if (this.launcherState.status === 'unknown') {
-      const tip = 'Download BAR Resume Launcher (required to join matches)';
+      const tip = 'Download Within Reason Launcher (required to join matches)';
       btn.textContent = '⬇ Launcher';
       btn.classList.add('is-first-visit');
       btn.setAttribute('title', tip);
       btn.setAttribute('aria-label', tip);
     } else if (this.launcherState.status === 'verified') {
-      const tip = `BAR Resume Launcher verified${this.launcherState.version ? ` (v${this.launcherState.version})` : ''}`;
+      const tip = `Within Reason Launcher verified${this.launcherState.version ? ` (v${this.launcherState.version})` : ''}`;
       btn.textContent = '⬇ Launcher';
       btn.classList.add('is-verified');
       btn.setAttribute('title', tip);
       btn.setAttribute('aria-label', tip);
     } else {
       const platform = detectLauncherPlatform();
-      const tip = `Download BAR Resume Launcher (${platform.fileName})`;
+      const tip = `Download Within Reason Launcher (${platform.fileName})`;
       btn.textContent = '⬇ Launcher';
       btn.setAttribute('title', tip);
       btn.setAttribute('aria-label', tip);
@@ -1005,7 +1005,7 @@ class LobbyApp {
         this.openLauncherHelpModal({
           notice: {
             tone: 'warning',
-            text: "Didn't see BAR open? Your browser didn't detect the BAR Resume Launcher — download and run it once below, then click Launch BAR again.",
+            text: "Didn't see BAR open? Your browser didn't detect the Within Reason Launcher — download and run it once below, then click Launch BAR again.",
           },
         });
       }
@@ -1102,7 +1102,7 @@ class LobbyApp {
         { className: 'launcher-help-modal-header' },
         el('h2', {
           className: 'panel-title',
-          text: 'BAR Resume Launcher',
+          text: 'Within Reason Launcher',
           attrs: { id: 'launcher-help-modal-title' },
         }),
         closeBtn,

@@ -11,7 +11,7 @@ import type {
   MatchStatus,
   MatchTelemetry,
   ServerWsMessage,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import { parseSdfzBuffer } from '../src/analyzer/sdfzParser.js';
 import { createServerApp } from '../src/index.js';
@@ -256,7 +256,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
       expect(humanSlot.password).toBeTruthy();
 
       const tempBaseDir = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'bar-resume-match-test-'),
+        path.join(os.tmpdir(), 'within-reason-match-test-'),
       );
       cleanups.push(async () => {
         fs.rmSync(tempBaseDir, { recursive: true, force: true });
@@ -296,11 +296,11 @@ describe('MatchRunner & server orchestrator wiring', () => {
       expect(fs.existsSync(workDir!)).toBe(true);
       expect(fs.existsSync(path.join(workDir!, 'resume.json'))).toBe(true);
 
-      // Verify CRITICAL Phase 1 contract: LuaUI/Config/bar_resume_worker.json & widget exist for both workers
+      // Verify CRITICAL Phase 1 contract: LuaUI/Config/within_reason_worker.json & widget exist for both workers
       for (const workerIdx of [0, 1]) {
         const wDir = path.join(workDir!, `worker-${workerIdx}`);
-        const wCfgPath = path.join(wDir, 'LuaUI', 'Config', 'bar_resume_worker.json');
-        const wLuaPath = path.join(wDir, 'LuaUI', 'Widgets', 'bar_resume_ai_worker.lua');
+        const wCfgPath = path.join(wDir, 'LuaUI', 'Config', 'within_reason_worker.json');
+        const wLuaPath = path.join(wDir, 'LuaUI', 'Widgets', 'within_reason_ai_worker.lua');
         expect(fs.existsSync(wCfgPath)).toBe(true);
         expect(fs.existsSync(wLuaPath)).toBe(true);
 
@@ -409,7 +409,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
       const demoBuffer = loadSandboxFixture();
       const hostPort = await pickFreeUdpPort();
       const tempBaseDir = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'bar-resume-server-runner-'),
+        path.join(os.tmpdir(), 'within-reason-server-runner-'),
       );
       cleanups.push(async () => {
         fs.rmSync(tempBaseDir, { recursive: true, force: true });
@@ -519,7 +519,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
 
   it('does not overwrite STOPPED with ERROR when stop_match cancels startup before WAITING_FOR_CLIENTS', async () => {
     const demoBuffer = loadSandboxFixture();
-    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-stub-cancel-'));
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-stub-cancel-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const barDir = path.join(stubRoot, 'bar');
     fs.mkdirSync(tempBaseDir, { recursive: true });
@@ -650,10 +650,10 @@ describe('MatchRunner & server orchestrator wiring', () => {
   });
 
   it('transitions cleanly to STOPPED (never ERROR) when spring-dedicated exits with code 0 during LIVE while AI workers are running', async () => {
-    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-stub-live-exit-'));
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-stub-live-exit-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const barDir = path.join(stubRoot, 'bar');
-    const widgetPath = path.join(stubRoot, 'bar_resume_ai_worker.lua');
+    const widgetPath = path.join(stubRoot, 'within_reason_ai_worker.lua');
     fs.mkdirSync(tempBaseDir, { recursive: true });
     fs.mkdirSync(path.join(barDir, 'engine', 'recoil_2026.09.03'), { recursive: true });
     fs.writeFileSync(widgetPath, '-- stub widget\n', 'utf8');
@@ -779,10 +779,10 @@ describe('MatchRunner & server orchestrator wiring', () => {
   });
 
   it('transitions cleanly to STOPPED (never ERROR) when AI worker exits with code 0 during LIVE just before spring-dedicated exits 0', async () => {
-    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-stub-ai-first-exit-'));
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-stub-ai-first-exit-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const barDir = path.join(stubRoot, 'bar');
-    const widgetPath = path.join(stubRoot, 'bar_resume_ai_worker.lua');
+    const widgetPath = path.join(stubRoot, 'within_reason_ai_worker.lua');
     fs.mkdirSync(tempBaseDir, { recursive: true });
     fs.mkdirSync(path.join(barDir, 'engine', 'recoil_2026.09.03'), { recursive: true });
     fs.writeFileSync(widgetPath, '-- stub widget\n', 'utf8');
@@ -897,12 +897,12 @@ describe('MatchRunner & server orchestrator wiring', () => {
   });
 
   it('auto-downloads missing map into assetCacheDir via pr-downloader with BAR PRD_* env and merges maps/packages symlinks into worker dirs', async () => {
-    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-asset-cache-'));
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-asset-cache-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const barDir = path.join(stubRoot, 'bar');
     const engineDir = path.join(barDir, 'engine', 'recoil_2026.09.03');
     const assetCacheDir = path.join(stubRoot, 'cache', 'data');
-    const widgetPath = path.join(stubRoot, 'bar_resume_ai_worker.lua');
+    const widgetPath = path.join(stubRoot, 'within_reason_ai_worker.lua');
     const prLogPath = path.join(stubRoot, 'pr-downloader.log');
 
     fs.mkdirSync(tempBaseDir, { recursive: true });
@@ -1117,7 +1117,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
   });
 
   it('preserves original matchError when stop() is called after an unexpected ERROR and shares cleanup promise', async () => {
-    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-stub-err-'));
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-stub-err-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const barDir = path.join(stubRoot, 'bar');
     fs.mkdirSync(tempBaseDir, { recursive: true });
@@ -1210,7 +1210,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
       'GET /api/rooms/abc/launch?token=[REDACTED]&foo=1 Authorization: Bearer [REDACTED]',
     );
 
-    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-stub-telemetry-'));
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-stub-telemetry-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const barDir = path.join(stubRoot, 'bar');
     fs.mkdirSync(tempBaseDir, { recursive: true });
@@ -1328,7 +1328,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
   });
 
   it('broadcasts live telemetry (connectedPlayerNums, syncProgress, recentLogs) over WebSocket via createServerApp', async () => {
-    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-ws-telemetry-'));
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-ws-telemetry-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const barDir = path.join(stubRoot, 'bar');
     fs.mkdirSync(tempBaseDir, { recursive: true });
@@ -1505,11 +1505,11 @@ describe('MatchRunner & server orchestrator wiring', () => {
       }
     }
 
-    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-clean-container-'));
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-clean-container-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const freshDataCache = path.join(stubRoot, 'fresh-data-cache');
     const engineDir = path.join(stubRoot, 'opt-engine');
-    const widgetPath = path.join(stubRoot, 'bar_resume_ai_worker.lua');
+    const widgetPath = path.join(stubRoot, 'within_reason_ai_worker.lua');
     const prLogPath = path.join(stubRoot, 'pr-downloader.log');
 
     fs.mkdirSync(tempBaseDir, { recursive: true });
@@ -1683,12 +1683,12 @@ describe('MatchRunner & server orchestrator wiring', () => {
   });
 
   it('sets 300s timeouts, symlinks cache/paths, pre-seeds and persists ArchiveCache*.lua, and staggers multi-worker spawns', async () => {
-    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-resume-worker-cache-'));
+    const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-worker-cache-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const barDir = path.join(stubRoot, 'bar');
     const engineDir = path.join(barDir, 'engine', 'recoil_2026.09.03');
     const assetCacheDir = path.join(stubRoot, 'asset-cache');
-    const widgetPath = path.join(stubRoot, 'bar_resume_ai_worker.lua');
+    const widgetPath = path.join(stubRoot, 'within_reason_ai_worker.lua');
     const workerSeedLog = path.join(stubRoot, 'worker-seed.log');
 
     fs.mkdirSync(tempBaseDir, { recursive: true });

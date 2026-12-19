@@ -57,8 +57,8 @@ afterEach(() => {
 
 describe('player preference cookies', () => {
   it('exports expected cookie constants', () => {
-    expect(PLAYER_NAME_COOKIE).toBe('bar_resume_player_name');
-    expect(ROOM_PASSCODE_COOKIE).toBe('bar_resume_room_passcode');
+    expect(PLAYER_NAME_COOKIE).toBe('within_reason_player_name');
+    expect(ROOM_PASSCODE_COOKIE).toBe('within_reason_room_passcode');
     expect(COOKIE_MAX_AGE_SECONDS).toBe(2592000);
   });
 

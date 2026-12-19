@@ -4,8 +4,8 @@ Launches the patched ``spring-dedicated`` server in ``--resume-demo`` mode
 against a sandboxed copy of a real BAR ``2026.09.03`` replay and connects:
 - 1 human ``spring-headless`` client (Alice -> playerNum 0, team 0)
 - 2 sharded ``spring-headless`` AI workers (Worker 0 -> playerNum 12,
-  Worker 1 -> playerNum 13) each running ``bar_resume_ai_worker.lua`` and
-  reading ``<write_dir>/bar_resume_worker.json``.
+  Worker 1 -> playerNum 13) each running ``within_reason_ai_worker.lua`` and
+  reading ``<write_dir>/within_reason_worker.json``.
 
 Test 1 (5:00, frame 9000):
   Splits 6 unfilled teams across both allyTeams (teams [1, 2, 3] on Worker 0,
@@ -43,7 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sandbox
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WIDGET_SRC = REPO_ROOT / "ai-worker" / "LuaUI" / "Widgets" / "bar_resume_ai_worker.lua"
+WIDGET_SRC = REPO_ROOT / "ai-worker" / "LuaUI" / "Widgets" / "within_reason_ai_worker.lua"
 BAR_DATA_DIR = Path.home() / ".var/app/info.beyondallreason.bar/data"
 DEMO_FIXTURE = (
     BAR_DATA_DIR
@@ -293,7 +293,7 @@ def _install_ai_worker_widget(
     assert WIDGET_SRC.is_file(), f"Missing AI worker widget: {WIDGET_SRC}"
     widgets_dir = write_dir / "LuaUI" / "Widgets"
     widgets_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(WIDGET_SRC, widgets_dir / "bar_resume_ai_worker.lua")
+    shutil.copy2(WIDGET_SRC, widgets_dir / "within_reason_ai_worker.lua")
 
     worker_cfg = {
         "targetFrame": target_frame,
@@ -301,7 +301,7 @@ def _install_ai_worker_widget(
     }
     config_dir = write_dir / "LuaUI" / "Config"
     config_dir.mkdir(parents=True, exist_ok=True)
-    (config_dir / "bar_resume_worker.json").write_text(
+    (config_dir / "within_reason_worker.json").write_text(
         json.dumps(worker_cfg, indent=2), encoding="utf-8"
     )
 
@@ -608,8 +608,8 @@ def _run_sharded_ai_takeover(
     for w, w_log in zip(workers, worker_logs):
         _assert_no_ai_init_errors(f"worker_{w.worker_index}", w_log)
         for team_id in w.assigned_teams:
-            assert re.search(rf"\[BarResumeAIWorker\]\s+attached\s+team={team_id}\b", w_log), (
-                f"Worker {w.worker_index} did not log '[BarResumeAIWorker] attached team={team_id}'.\n"
+            assert re.search(rf"\[WithinReasonAIWorker\]\s+attached\s+team={team_id}\b", w_log), (
+                f"Worker {w.worker_index} did not log '[WithinReasonAIWorker] attached team={team_id}'.\n"
                 f"Worker log tail:\n{w_log[-3000:]}"
             )
             assert re.search(
@@ -691,7 +691,7 @@ def test_sharded_barb_ai_takeover_5min_zero_desyncs():
         WorkerSpec(
             worker_index=0,
             player_num=12,
-            name="BarResumeAI_0",
+            name="WithinReasonAI_0",
             password="resume_pw_ai_worker_0",
             assignments=(
                 {"teamId": 1, "aiShortName": "BARb", "aiVersion": "stable", "name": "BARb_1", "options": {}},
@@ -702,7 +702,7 @@ def test_sharded_barb_ai_takeover_5min_zero_desyncs():
         WorkerSpec(
             worker_index=1,
             player_num=13,
-            name="BarResumeAI_1",
+            name="WithinReasonAI_1",
             password="resume_pw_ai_worker_1",
             assignments=(
                 {"teamId": 6, "aiShortName": "BARb", "aiVersion": "stable", "name": "BARb_6", "options": {}},
@@ -727,7 +727,7 @@ def test_sharded_barb_ai_takeover_15min_midgame_adoption():
         WorkerSpec(
             worker_index=0,
             player_num=12,
-            name="BarResumeAI_0",
+            name="WithinReasonAI_0",
             password="resume_pw_ai_worker_0_15m",
             assignments=(
                 {"teamId": 1, "aiShortName": "BARb", "aiVersion": "stable", "name": "BARb_1", "options": {}},
@@ -737,7 +737,7 @@ def test_sharded_barb_ai_takeover_15min_midgame_adoption():
         WorkerSpec(
             worker_index=1,
             player_num=13,
-            name="BarResumeAI_1",
+            name="WithinReasonAI_1",
             password="resume_pw_ai_worker_1_15m",
             assignments=(
                 {"teamId": 6, "aiShortName": "BARb", "aiVersion": "stable", "name": "BARb_6", "options": {}},

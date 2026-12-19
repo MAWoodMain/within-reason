@@ -11,7 +11,7 @@ import type {
   ModOptionSchema,
   ModOptionSection,
   ModOptionType,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 const VALID_OPTION_TYPES = new Set<ModOptionType>([
   'bool',
@@ -1800,10 +1800,13 @@ function defaultBarDataDir(): string {
 }
 
 function defaultAssetCacheDir(): string {
-  if (process.env.BAR_RESUME_CACHE_DIR) {
-    return process.env.BAR_RESUME_CACHE_DIR;
+  if (process.env.WITHIN_REASON_CACHE_DIR?.trim()) {
+    return process.env.WITHIN_REASON_CACHE_DIR.trim();
   }
-  return path.join(os.homedir(), '.bar-resume', 'data');
+  if (process.env.BAR_RESUME_CACHE_DIR?.trim()) {
+    return process.env.BAR_RESUME_CACHE_DIR.trim();
+  }
+  return path.join(os.homedir(), '.within-reason', 'data');
 }
 
 export interface ModOptionsCatalogServiceOptions {

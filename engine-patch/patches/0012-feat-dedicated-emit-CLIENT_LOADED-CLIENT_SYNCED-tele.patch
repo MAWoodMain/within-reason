@@ -154,7 +154,7 @@ index 1406b91..312ea89 100644
 -				}
  				resumeLastSyncNoticeSent = spring_gettime();
  				SendResumeNoticeToConnectedClients(spring::format(
- 					"[BAR Resume] Attaching BARb AI (%zu/%zu ready)...",
+ 					"[Within Reason] Attaching BARb AI (%zu/%zu ready)...",
 @@ -4168,8 +4236,10 @@ void CGameServer::StepResumeSyncBarrier()
  		}
  		if (timedOut && !allAlive) {

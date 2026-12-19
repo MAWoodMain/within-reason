@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"bar-resume/launcher/internal/detect"
+	"within-reason/launcher/internal/detect"
 )
 
 func TestParseJoinURI_Valid(t *testing.T) {
@@ -29,21 +29,21 @@ func TestParseJoinURI_Valid(t *testing.T) {
 	}{
 		{
 			name:       "http localhost",
-			rawURI:     "bar-resume://join?server=http%3A%2F%2F127.0.0.1%3A8080&room=room-abc-123&token=tok_xyz_999",
+			rawURI:     "within-reason://join?server=http%3A%2F%2F127.0.0.1%3A8080&room=room-abc-123&token=tok_xyz_999",
 			wantServer: "http://127.0.0.1:8080",
 			wantRoom:   "room-abc-123",
 			wantToken:  "tok_xyz_999",
 		},
 		{
 			name:       "https with trailing slash and base path",
-			rawURI:     "bar-resume://join?server=https%3A%2F%2Fbar.example.com%2Flobby%2F&room=r1&token=abc.def-123_456",
+			rawURI:     "within-reason://join?server=https%3A%2F%2Fbar.example.com%2Flobby%2F&room=r1&token=abc.def-123_456",
 			wantServer: "https://bar.example.com/lobby",
 			wantRoom:   "r1",
 			wantToken:  "abc.def-123_456",
 		},
 		{
 			name:       "trailing slash on action host",
-			rawURI:     "bar-resume://join/?server=https%3A%2F%2Fplay.example.com&room=room1&token=t1",
+			rawURI:     "within-reason://join/?server=https%3A%2F%2Fplay.example.com&room=room1&token=t1",
 			wantServer: "https://play.example.com",
 			wantRoom:   "room1",
 			wantToken:  "t1",
@@ -77,27 +77,27 @@ func TestParseJoinURI_Invalid(t *testing.T) {
 		{"empty", ""},
 		{"wrong scheme http", "http://join?server=http://localhost&room=r1&token=t1"},
 		{"wrong scheme javascript", "javascript:alert(1)"},
-		{"wrong action host", "bar-resume://host?server=http://localhost&room=r1&token=t1"},
-		{"extra path segment", "bar-resume://join/admin?server=http://localhost&room=r1&token=t1"},
-		{"userinfo in bar-resume uri", "bar-resume://user@join?server=http://localhost&room=r1&token=t1"},
-		{"fragment in bar-resume uri", "bar-resume://join?server=http://localhost&room=r1&token=t1#frag"},
-		{"missing server", "bar-resume://join?room=r1&token=t1"},
-		{"missing room", "bar-resume://join?server=http://localhost&token=t1"},
-		{"missing token", "bar-resume://join?server=http://localhost&room=r1"},
-		{"non-http server file", "bar-resume://join?server=file%3A%2F%2F%2Fetc%2Fpasswd&room=r1&token=t1"},
-		{"non-http server ftp", "bar-resume://join?server=ftp%3A%2F%2Fexample.com&room=r1&token=t1"},
-		{"server without host", "bar-resume://join?server=http%3A%2F%2F&room=r1&token=t1"},
-		{"server with credentials", "bar-resume://join?server=http%3A%2F%2Fuser%3Apass%40example.com&room=r1&token=t1"},
-		{"server with fragment", "bar-resume://join?server=http%3A%2F%2Fexample.com%23frag&room=r1&token=t1"},
-		{"server with query", "bar-resume://join?server=http%3A%2F%2Fexample.com%3Fx%3D1&room=r1&token=t1"},
-		{"room with slash", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=a%2Fb&token=t1"},
-		{"room with backslash", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=a%5Cb&token=t1"},
-		{"room with dotdot", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=..&token=t1"},
-		{"room with single dot", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=.&token=t1"},
-		{"room with space", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=a%20b&token=t1"},
-		{"token with newline", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%0Aevil"},
-		{"token with slash", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%2Fevil"},
-		{"token with space", "bar-resume://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%20evil"},
+		{"wrong action host", "within-reason://host?server=http://localhost&room=r1&token=t1"},
+		{"extra path segment", "within-reason://join/admin?server=http://localhost&room=r1&token=t1"},
+		{"userinfo in bar-resume uri", "within-reason://user@join?server=http://localhost&room=r1&token=t1"},
+		{"fragment in bar-resume uri", "within-reason://join?server=http://localhost&room=r1&token=t1#frag"},
+		{"missing server", "within-reason://join?room=r1&token=t1"},
+		{"missing room", "within-reason://join?server=http://localhost&token=t1"},
+		{"missing token", "within-reason://join?server=http://localhost&room=r1"},
+		{"non-http server file", "within-reason://join?server=file%3A%2F%2F%2Fetc%2Fpasswd&room=r1&token=t1"},
+		{"non-http server ftp", "within-reason://join?server=ftp%3A%2F%2Fexample.com&room=r1&token=t1"},
+		{"server without host", "within-reason://join?server=http%3A%2F%2F&room=r1&token=t1"},
+		{"server with credentials", "within-reason://join?server=http%3A%2F%2Fuser%3Apass%40example.com&room=r1&token=t1"},
+		{"server with fragment", "within-reason://join?server=http%3A%2F%2Fexample.com%23frag&room=r1&token=t1"},
+		{"server with query", "within-reason://join?server=http%3A%2F%2Fexample.com%3Fx%3D1&room=r1&token=t1"},
+		{"room with slash", "within-reason://join?server=http%3A%2F%2Flocalhost&room=a%2Fb&token=t1"},
+		{"room with backslash", "within-reason://join?server=http%3A%2F%2Flocalhost&room=a%5Cb&token=t1"},
+		{"room with dotdot", "within-reason://join?server=http%3A%2F%2Flocalhost&room=..&token=t1"},
+		{"room with single dot", "within-reason://join?server=http%3A%2F%2Flocalhost&room=.&token=t1"},
+		{"room with space", "within-reason://join?server=http%3A%2F%2Flocalhost&room=a%20b&token=t1"},
+		{"token with newline", "within-reason://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%0Aevil"},
+		{"token with slash", "within-reason://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%2Fevil"},
+		{"token with space", "within-reason://join?server=http%3A%2F%2Flocalhost&room=r1&token=t1%20evil"},
 	}
 
 	for _, tc := range badURIs {
@@ -128,7 +128,7 @@ func TestValidatePayload_Valid(t *testing.T) {
 	}{
 		{"ipv4", func(p *LaunchPayload) {}},
 		{"ipv6", func(p *LaunchPayload) { p.HostIP = "::1" }},
-		{"hostname", func(p *LaunchPayload) { p.HostIP = "play-1.bar-resume.example.com" }},
+		{"hostname", func(p *LaunchPayload) { p.HostIP = "play-1.within-reason.example.com" }},
 		{"port 1", func(p *LaunchPayload) { p.HostPort = 1 }},
 		{"port 65535", func(p *LaunchPayload) { p.HostPort = 65535 }},
 	}
@@ -248,8 +248,8 @@ func TestBuildSpringEnvAndArgs(t *testing.T) {
 		DataDir:   `C:\Users\Alice\AppData\Local\Programs\Beyond-All-Reason\data`,
 		EngineBin: `C:\Users\Alice\AppData\Local\Programs\Beyond-All-Reason\data\engine\recoil_2026.09.03\spring.exe`,
 	}
-	winIsolated := `C:\Users\Alice\AppData\Local\Temp\bar-resume-1`
-	winScript := `C:\Users\Alice\AppData\Local\Temp\bar-resume-1\script.txt`
+	winIsolated := `C:\Users\Alice\AppData\Local\Temp\within-reason-1`
+	winScript := `C:\Users\Alice\AppData\Local\Temp\within-reason-1\script.txt`
 	envWin, argsWin := BuildSpringEnvAndArgs("windows", winInstall, winIsolated, winScript)
 	wantWinVal := winIsolated + ";" + winInstall.DataDir
 	assertSingleEnvVar(t, envWin, "SPRING_DATADIR", wantWinVal)
@@ -298,11 +298,11 @@ func TestFetchLaunchPayload(t *testing.T) {
 			if r.URL.Query().Get("token") != "secret-tok" {
 				t.Errorf("token query = %q, want secret-tok", r.URL.Query().Get("token"))
 			}
-			if gotUA := r.Header.Get("User-Agent"); gotUA != "bar-resume-launcher/0.2.0" {
-				t.Errorf("User-Agent = %q, want %q", gotUA, "bar-resume-launcher/0.2.0")
+			if gotUA := r.Header.Get("User-Agent"); gotUA != "within-reason-launcher/0.3.0" {
+				t.Errorf("User-Agent = %q, want %q", gotUA, "within-reason-launcher/0.3.0")
 			}
-			if gotVer := r.Header.Get("X-Bar-Resume-Launcher-Version"); gotVer != "0.2.0" {
-				t.Errorf("X-Bar-Resume-Launcher-Version = %q, want %q", gotVer, "0.2.0")
+			if gotVer := r.Header.Get("X-Within-Reason-Launcher-Version"); gotVer != "0.3.0" {
+				t.Errorf("X-Within-Reason-Launcher-Version = %q, want %q", gotVer, "0.3.0")
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(want)
@@ -755,7 +755,7 @@ func TestDefaultAssetCacheDir(t *testing.T) {
 	t.Run("linux", func(t *testing.T) {
 		t.Setenv("HOME", "/home/alice")
 		got := DefaultAssetCacheDir("linux")
-		want := filepath.Join("/home/alice", ".bar-resume", "data")
+		want := filepath.Join("/home/alice", ".within-reason", "data")
 		if got != want {
 			t.Errorf("DefaultAssetCacheDir(linux) = %q, want %q", got, want)
 		}
@@ -764,7 +764,7 @@ func TestDefaultAssetCacheDir(t *testing.T) {
 	t.Run("windows", func(t *testing.T) {
 		t.Setenv("LOCALAPPDATA", `C:\Users\Alice\AppData\Local`)
 		got := DefaultAssetCacheDir("windows")
-		want := `C:\Users\Alice\AppData\Local\bar-resume\data`
+		want := `C:\Users\Alice\AppData\Local\within-reason\data`
 		if got != want {
 			t.Errorf("DefaultAssetCacheDir(windows) = %q, want %q", got, want)
 		}
@@ -777,7 +777,7 @@ func TestBuildSpringEnvAndArgsWithCache(t *testing.T) {
 		EngineBin: "/bar/readonly/data/engine/recoil_2026.09.03/spring",
 	}
 	isolatedDir := "/tmp/isolated-launch"
-	cacheDir := "/home/alice/.bar-resume/data"
+	cacheDir := "/home/alice/.within-reason/data"
 	scriptPath := "/tmp/isolated-launch/script.txt"
 
 	envLinux, _ := BuildSpringEnvAndArgsWithCache("linux", install, isolatedDir, cacheDir, scriptPath)
@@ -792,7 +792,7 @@ func TestBuildSpringEnvAndArgsWithCache(t *testing.T) {
 		EngineBin: `C:\BAR\data\engine\recoil_2026.09.03\spring.exe`,
 	}
 	winIsolated := `C:\Temp\launch-1`
-	winCache := `C:\Users\Alice\AppData\Local\bar-resume\data`
+	winCache := `C:\Users\Alice\AppData\Local\within-reason\data`
 	winScript := `C:\Temp\launch-1\script.txt`
 	envWin, _ := BuildSpringEnvAndArgsWithCache("windows", winInstall, winIsolated, winCache, winScript)
 	assertSingleEnvVar(t, envWin, "SPRING_DATADIR", winIsolated+";"+winCache+";"+winInstall.DataDir)
@@ -805,7 +805,7 @@ func TestRunJoin_UsesPersistentAssetCacheAcrossLaunches(t *testing.T) {
 
 	tmp := t.TempDir()
 	barData := filepath.Join(tmp, "bar-data")
-	cacheDir := filepath.Join(tmp, "bar-resume-cache", "data")
+	cacheDir := filepath.Join(tmp, "within-reason-cache", "data")
 	prCallsFile := filepath.Join(tmp, "pr-calls.log")
 	springEnvLog := filepath.Join(tmp, "spring-datadir.log")
 
@@ -931,7 +931,7 @@ func TestDefaultLogPath(t *testing.T) {
 	t.Run("linux", func(t *testing.T) {
 		t.Setenv("HOME", "/home/alice")
 		got := DefaultLogPath("linux")
-		want := filepath.Join("/home/alice", ".bar-resume", "launcher.log")
+		want := filepath.Join("/home/alice", ".within-reason", "launcher.log")
 		if got != want {
 			t.Errorf("DefaultLogPath(linux) = %q, want %q", got, want)
 		}
@@ -940,7 +940,7 @@ func TestDefaultLogPath(t *testing.T) {
 	t.Run("windows", func(t *testing.T) {
 		t.Setenv("LOCALAPPDATA", `C:\Users\Alice\AppData\Local`)
 		got := DefaultLogPath("windows")
-		want := `C:\Users\Alice\AppData\Local\bar-resume\launcher.log`
+		want := `C:\Users\Alice\AppData\Local\within-reason\launcher.log`
 		if got != want {
 			t.Errorf("DefaultLogPath(windows) = %q, want %q", got, want)
 		}
@@ -950,7 +950,7 @@ func TestDefaultLogPath(t *testing.T) {
 		t.Setenv("LOCALAPPDATA", "")
 		t.Setenv("USERPROFILE", `C:\Users\Alice`)
 		got := DefaultLogPath("windows")
-		want := `C:\Users\Alice\AppData\Local\bar-resume\launcher.log`
+		want := `C:\Users\Alice\AppData\Local\within-reason\launcher.log`
 		if got != want {
 			t.Errorf("DefaultLogPath(windows fallback) = %q, want %q", got, want)
 		}
@@ -958,7 +958,7 @@ func TestDefaultLogPath(t *testing.T) {
 }
 
 func TestSanitizeJoinURI(t *testing.T) {
-	raw := "bar-resume://user:pass@join?server=http%3A%2F%2F127.0.0.1%3A8080&room=room-1&token=superSecretToken123"
+	raw := "within-reason://user:pass@join?server=http%3A%2F%2F127.0.0.1%3A8080&room=room-1&token=superSecretToken123"
 	got := SanitizeJoinURI(raw)
 	if strings.Contains(got, "superSecretToken123") {
 		t.Fatalf("SanitizeJoinURI leaked token: %q", got)
@@ -974,7 +974,7 @@ func TestSanitizeJoinURI(t *testing.T) {
 	}
 
 	// Malformed URI with newline still redacts token and escapes newline
-	malformed := "bar-resume://join?server=bad&token=secretXYZ\nforged"
+	malformed := "within-reason://join?server=bad&token=secretXYZ\nforged"
 	gotMal := SanitizeJoinURI(malformed)
 	if strings.Contains(gotMal, "secretXYZ") {
 		t.Fatalf("SanitizeJoinURI leaked token in malformed URI: %q", gotMal)

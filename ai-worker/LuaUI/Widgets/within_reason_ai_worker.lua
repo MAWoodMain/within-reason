@@ -1,8 +1,8 @@
 function widget:GetInfo()
     return {
-        name    = "BarResumeAIWorker",
-        desc    = "Attaches assigned Skirmish AIs via /aicontrol once targetFrame is reached in BAR Resume",
-        author  = "bar-resume",
+        name    = "WithinReasonAIWorker",
+        desc    = "Attaches assigned Skirmish AIs via /aicontrol once targetFrame is reached in Within Reason",
+        author  = "within-reason",
         date    = "2026",
         license = "GPL v2",
         layer   = 0,
@@ -194,6 +194,9 @@ end
 --------------------------------------------------------------------------------
 
 local CONFIG_PATHS = {
+    "LuaUI/Config/within_reason_worker.json",
+    "LuaUI/within_reason_worker.json",
+    "within_reason_worker.json",
     "LuaUI/Config/bar_resume_worker.json",
     "LuaUI/bar_resume_worker.json",
     "bar_resume_worker.json",
@@ -237,13 +240,13 @@ local function tryAttachAssignments()
                     Spring.SendLuaUIMsg("BAR_RESUME_AI_SKIP:" .. tostring(teamId))
                 end
                 Spring.Echo(string.format(
-                    "[BarResumeAIWorker] skipped dead team=%d frame=%d",
+                    "[WithinReasonAIWorker] skipped dead team=%d frame=%d",
                     teamId, frame
                 ))
             elseif isAI then
                 entry.status = "done"
                 Spring.Echo(string.format(
-                    "[BarResumeAIWorker] team=%d already has AI frame=%d",
+                    "[WithinReasonAIWorker] team=%d already has AI frame=%d",
                     teamId, frame
                 ))
             elseif (leader == myPlayerID) or (cheating and teamAllyTeam == myAllyTeamID) then
@@ -262,7 +265,7 @@ local function tryAttachAssignments()
                 Spring.SendCommands(cmd)
                 entry.status = "attached"
                 Spring.Echo(string.format(
-                    "[BarResumeAIWorker] attached team=%d ai=%s version=%s name=%s frame=%d cmd=%s",
+                    "[WithinReasonAIWorker] attached team=%d ai=%s version=%s name=%s frame=%d cmd=%s",
                     teamId, aiShort, aiVer, aiName, frame, cmd
                 ))
             else
@@ -274,7 +277,7 @@ local function tryAttachAssignments()
     if remaining == 0 then
         allDone = true
         Spring.Echo(string.format(
-            "[BarResumeAIWorker] all assignments processed frame=%d count=%d",
+            "[WithinReasonAIWorker] all assignments processed frame=%d count=%d",
             frame, #assignments
         ))
     end
@@ -294,20 +297,20 @@ function widget:Initialize()
     end
 
     if not raw then
-        Spring.Echo("[BarResumeAIWorker] ERROR: could not read worker config from any of: " .. table.concat(CONFIG_PATHS, ", "))
+        Spring.Echo("[WithinReasonAIWorker] ERROR: could not read worker config from any of: " .. table.concat(CONFIG_PATHS, ", "))
         allDone = true
         return
     end
 
     local cfg, err = decodeJSON(raw)
     if not cfg or type(cfg) ~= "table" then
-        Spring.Echo("[BarResumeAIWorker] ERROR: failed to parse " .. loadedPath .. ": " .. tostring(err))
+        Spring.Echo("[WithinReasonAIWorker] ERROR: failed to parse " .. loadedPath .. ": " .. tostring(err))
         allDone = true
         return
     end
 
     if type(cfg.targetFrame) ~= "number" or type(cfg.assignments) ~= "table" then
-        Spring.Echo("[BarResumeAIWorker] ERROR: invalid config schema in " .. loadedPath)
+        Spring.Echo("[WithinReasonAIWorker] ERROR: invalid config schema in " .. loadedPath)
         allDone = true
         return
     end
@@ -330,7 +333,7 @@ function widget:Initialize()
 
     allDone = (#assignments == 0)
     Spring.Echo(string.format(
-        "[BarResumeAIWorker] initialized path=%s targetFrame=%d assignments=%d",
+        "[WithinReasonAIWorker] initialized path=%s targetFrame=%d assignments=%d",
         loadedPath, targetFrame, #assignments
     ))
 end

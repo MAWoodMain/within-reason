@@ -2,7 +2,7 @@ import type {
   PlayerStatusKind,
   ReplayPlayerStatus,
   ReplaySnapshotAtFrame,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import { InvalidReplayError, type ParsedReplay } from './sdfzParser.js';
 

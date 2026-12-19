@@ -25,11 +25,11 @@ function resolveGitSha(): string {
 export default defineConfig({
   root: webDir,
   define: {
-    __BAR_RESUME_GIT_SHA__: JSON.stringify(resolveGitSha()),
+    __WITHIN_REASON_GIT_SHA__: JSON.stringify(resolveGitSha()),
   },
   resolve: {
     alias: {
-      '@bar-resume/shared': path.resolve(webDir, '../shared/src/types.ts'),
+      '@within-reason/shared': path.resolve(webDir, '../shared/src/types.ts'),
     },
   },
   build: {

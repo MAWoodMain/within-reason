@@ -16,7 +16,7 @@ import type {
   ServerWsMessage,
   StartBoxRect,
   StartPosType,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 export interface AuthRoomSession {
   roomId: string;
@@ -347,7 +347,7 @@ export async function fetchLaunchPayload(
     {
       credentials: 'same-origin',
       headers: {
-        'X-Bar-Resume-Client': 'web-preview',
+        'X-Within-Reason-Client': 'web-preview',
       },
     },
   );

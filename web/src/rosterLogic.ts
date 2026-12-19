@@ -5,7 +5,7 @@ import type {
   PlayerLoadState,
   ReplayTeamInfo,
   SlotAssignment,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 export type RoomSlot = SlotAssignment;
 
@@ -274,14 +274,14 @@ export function buildLaunchUri(
   joinToken: string,
 ): string {
   return (
-    `bar-resume://join?server=${encodeURIComponent(serverOrigin)}` +
+    `within-reason://join?server=${encodeURIComponent(serverOrigin)}` +
     `&room=${encodeURIComponent(roomId)}` +
     `&token=${encodeURIComponent(joinToken)}`
   );
 }
 
 export function buildCliFallbackCommand(launchUri: string): string {
-  return `bar-resume-launcher join "${launchUri}"`;
+  return `within-reason-launcher join "${launchUri}"`;
 }
 
 export function extractInviteRoomId(pathname: string): string | null {

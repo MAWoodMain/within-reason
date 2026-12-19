@@ -1,7 +1,7 @@
 import type {
   ReplayCommandSample,
   ReplayTimelineEvent,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 export const DEFAULT_COMMAND_WINDOW_FRAMES = 1350; // 45s at 30 fps
 export const DEFAULT_EVENT_BEFORE_FRAMES = 1800; // 60s before T

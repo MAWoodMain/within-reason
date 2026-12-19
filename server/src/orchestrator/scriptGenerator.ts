@@ -5,7 +5,7 @@ import type {
   StartBoxPoint,
   StartBoxRect,
   StartPosType,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 export interface CustomScriptPlayerSpec {
   playerNum: number;

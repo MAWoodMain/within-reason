@@ -78,7 +78,7 @@ func DefaultCandidates(goos string) []string {
 	return dedupStrings(raw)
 }
 
-// DefaultConfigPath returns the per-user bar-resume config file path for goos.
+// DefaultConfigPath returns the per-user within-reason config file path for goos.
 func DefaultConfigPath(goos string) string {
 	if goos == "" {
 		goos = runtime.GOOS
@@ -94,7 +94,7 @@ func DefaultConfigPath(goos string) string {
 		if localAppData == "" {
 			return ""
 		}
-		return joinForOS(goos, localAppData, "bar-resume", "config.json")
+		return joinForOS(goos, localAppData, "within-reason", "config.json")
 	}
 
 	home := os.Getenv("HOME")
@@ -106,7 +106,7 @@ func DefaultConfigPath(goos string) string {
 	if home == "" {
 		return ""
 	}
-	return filepath.Join(home, ".bar-resume", "config.json")
+	return filepath.Join(home, ".within-reason", "config.json")
 }
 
 // ResolveBarDataDir resolves a user-supplied folder path (root install folder,

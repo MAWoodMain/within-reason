@@ -76,7 +76,7 @@ index e2dbc34..a47419a 100644
 +	const std::string mmss = FormatResumeTimeMMSS(resumeSyncTargetFrame);
 +	if (waitingNames.empty()) {
 +		SendResumeNoticeToConnectedClients(spring::format(
-+			"[BAR Resume] Paused while syncing at %s (%d/%d ready)...",
++			"[Within Reason] Paused while syncing at %s (%d/%d ready)...",
 +			mmss.c_str(), syncedCount, totalConnected
 +		), /*syncedOnly=*/true);
 +	} else {
@@ -87,7 +87,7 @@ index e2dbc34..a47419a 100644
 +			joinedNames += waitingNames[i];
 +		}
 +		SendResumeNoticeToConnectedClients(spring::format(
-+			"[BAR Resume] Paused while syncing at %s (%d/%d ready — waiting on: %s)...",
++			"[Within Reason] Paused while syncing at %s (%d/%d ready — waiting on: %s)...",
 +			mmss.c_str(), syncedCount, totalConnected, joinedNames.c_str()
 +		), /*syncedOnly=*/true);
 +	}
@@ -191,14 +191,14 @@ index e2dbc34..a47419a 100644
  			resumeHandoffReadyTime = spring_gettime();
 +			if (!resumeExpectedAITeams.empty()) {
 +				SendResumeNoticeToConnectedClients(spring::format(
-+					"[BAR Resume] All clients synced at %s! Attaching BARb AI...",
++					"[Within Reason] All clients synced at %s! Attaching BARb AI...",
 +					FormatResumeTimeMMSS(resumeSyncTargetFrame).c_str()
 +				));
 +			} else {
 +				const int countdownSec = resumeController->GetHandoffCountdownSec();
 +				if (countdownSec > 0) {
 +					SendResumeNoticeToConnectedClients(spring::format(
-+						"[BAR Resume] Ready! Resuming live match in %ds...",
++						"[Within Reason] Ready! Resuming live match in %ds...",
 +						countdownSec
 +					));
 +				}
@@ -215,7 +215,7 @@ index e2dbc34..a47419a 100644
 +		const int countdownSec = resumeController->GetHandoffCountdownSec();
 +		if (countdownSec > 0) {
 +			SendResumeNoticeToConnectedClients(spring::format(
-+				"[BAR Resume] Ready! Resuming live match in %ds...",
++				"[Within Reason] Ready! Resuming live match in %ds...",
 +				countdownSec
 +			));
 +		}
@@ -226,7 +226,7 @@ index e2dbc34..a47419a 100644
  
  	resumeController->TransitionTo(ResumeState::Live);
  	EmitResumeStatus(spring::format("[BarResume] STATE=LIVE frame=%d", serverFrameNum));
-+	SendResumeNoticeToConnectedClients("[BAR Resume] Match is LIVE! Have fun!");
++	SendResumeNoticeToConnectedClients("[Within Reason] Match is LIVE! Have fun!");
  }
  
  void CGameServer::PrepareResumeAIWorkers()

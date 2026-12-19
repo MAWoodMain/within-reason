@@ -27,7 +27,7 @@ index 0ccb310..1406b91 100644
 +					if (resumeController->CheckAndConsumeForceStartTrigger()) {
 +						resumeForceStartRequested = true;
 +						EmitResumeStatus("[BarResume] FORCE_START requested by host");
-+						SendResumeNoticeToConnectedClients("[BAR Resume] Host force-started the match! Starting catch-up...");
++						SendResumeNoticeToConnectedClients("[Within Reason] Host force-started the match! Starting catch-up...");
 +					}
 +				}
 +			}

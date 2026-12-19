@@ -7,8 +7,8 @@ DIST_DIR="${LAUNCHER_DIR}/dist"
 
 mkdir -p "${DIST_DIR}"
 
-LINUX_OUT="${DIST_DIR}/bar-resume-launcher-linux-amd64"
-WINDOWS_OUT="${DIST_DIR}/bar-resume-launcher-windows-amd64.exe"
+LINUX_OUT="${DIST_DIR}/within-reason-launcher-linux-amd64"
+WINDOWS_OUT="${DIST_DIR}/within-reason-launcher-windows-amd64.exe"
 
 echo "[build-all] Building Linux amd64 binary..."
 (
@@ -17,7 +17,7 @@ echo "[build-all] Building Linux amd64 binary..."
     -trimpath \
     -ldflags="-s -w" \
     -o "${LINUX_OUT}" \
-    ./cmd/bar-resume-launcher
+    ./cmd/within-reason-launcher
 )
 
 echo "[build-all] Building Windows amd64 binary..."
@@ -27,7 +27,7 @@ echo "[build-all] Building Windows amd64 binary..."
     -trimpath \
     -ldflags="-s -w" \
     -o "${WINDOWS_OUT}" \
-    ./cmd/bar-resume-launcher
+    ./cmd/within-reason-launcher
 )
 
 echo "[build-all] Verifying compiled artifacts..."

@@ -1,14 +1,14 @@
-# BAR Resume — Agentic Development Handoff
+# Within Reason — Agentic Development Handoff
 
-Read this file first when starting or resuming any session on `~/code/bar-resume`.
+Read this file first when starting or resuming any session on `~/code/within-reason`.
 
 ---
 
 ## Current State
 
-- **Active Phase:** Launcher Sense & Outdated Version Handshake (`v0.2.0`) + Custom Lobby UX Overhaul + Granular Custom Units on `feat/custom-unit-mutators` (ready for the user's review & merge to `master`).
-- **Last Completed Milestone:** Launcher Availability Sense & Version Handshake (`2026-12-19 00:10 UTC`): bumped Go launcher to `0.2.0` with `User-Agent: bar-resume-launcher/0.2.0` & `X-Bar-Resume-Launcher-Version` headers (rebuilt Linux & Windows binaries), added server-side `launcher_handshake` WS event + semver `isLauncherVersionOutdated` check on `GET /api/rooms/:id/launch` (ignoring web UI `web-preview` checks), and added Web UI first-visit amber cue on `⬇ Launcher`, `⬇ Update Launcher` alert when outdated, and 3.2s launch-click handshake watchdog auto-opening the Launcher Help modal if neither focus loss nor server handshake occurs — `143/143` JS/TS tests + all Go tests passing.
-- **Git Repo:** `~/code/bar-resume` → `https://github.com/MAWoodMain/bar-resume` (GHCR package `ghcr.io/mawoodmain/bar-resume:latest`).
+- **Active Phase:** Within Reason Rebrand, Launcher v0.3.0 (`within-reason://`), GitHub/GHCR Migration & Unraid Cutover (`2026-12-19`).
+- **Last Completed Milestone:** Refactored the entire project from **BAR Resume** (`bar-resume`) to **Within Reason** (`within-reason`) — updated npm workspaces (`@within-reason/*`), Web UI branding, Go launcher v0.3.0 (`within-reason://`, `X-Within-Reason-Launcher-Version`, `~/.within-reason`), server env vars (`WITHIN_REASON_*` with `BAR_RESUME_*` fallback), AI worker widget (`within_reason_ai_worker.lua`), mutator pack (`mutators/within-reason-test-pack/`), in-game engine SyncBarrier chat notices (`[Within Reason]`), GitHub repo (`MAWoodMain/within-reason`), GHCR image (`ghcr.io/mawoodmain/within-reason:latest`), and live Unraid container (`192.168.50.30`, `/mnt/user/appdata/within-reason`).
+- **Git Repo:** `~/code/within-reason` → `https://github.com/MAWoodMain/within-reason` (GHCR package `ghcr.io/mawoodmain/within-reason:latest`).
 - **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 
 ---
@@ -29,7 +29,7 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 
 1. **NEVER modify the user's BAR installation:**
    - `~/.var/app/info.beyondallreason.bar/data` and `~/.local/state/Beyond All Reason` are **strictly read-only**.
-   - Always copy `.sdfz` test fixtures into `~/code/bar-resume/.test-sandbox/` and run Recoil binaries with `--isolation-dir` / `--write-dir` + `--config` pointing inside `.test-sandbox/`.
+   - Always copy `.sdfz` test fixtures into `~/code/within-reason/.test-sandbox/` and run Recoil binaries with `--isolation-dir` / `--write-dir` + `--config` pointing inside `.test-sandbox/`.
 2. **Model Delegation Policy (Token Optimization):**
    - **Strong model (orchestrator / `inherit`):** Architecture, C++ `RecoilEngine` netcode patches, complex debugging, spec/code review, integration decisions.
    - **Lighter subagents (`flash` / `flash_lite`):** Bounded codebase/log reading, `.sdfz` fixture inspection, unit/integration test runs, UI/boilerplate implementation once interfaces are specified.
@@ -45,4 +45,4 @@ Read this file first when starting or resuming any session on `~/code/bar-resume
 - [x] Phase 0: Feasibility, local recon, design spec approved, plans & sources prepared
 - [x] Phase 1: Patched `spring-dedicated` (`recoil_2026.09.03`) + automated headless multi-client & `BARb` AI takeover PoC
 - [x] Phase 2: Pure-TS `.sdfz` Replay Analyzer + Lobby Server + Sharded `spring-headless` AI Pool + Web UI
-- [x] Phase 3: Cross-platform Windows + Linux local launcher (`bar-resume://` + CLI fallback + isolated `pr-downloader`)
+- [x] Phase 3: Cross-platform Windows + Linux local launcher (`within-reason://` + CLI fallback + isolated `pr-downloader`)

@@ -12,7 +12,7 @@ import type {
   RoomState,
   StartBoxRect,
   StartPosType,
-} from '@bar-resume/shared';
+} from '@within-reason/shared';
 
 import '../custom-ux.css';
 import {

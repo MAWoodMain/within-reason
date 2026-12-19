@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"bar-resume/launcher/internal/detect"
-	"bar-resume/launcher/internal/launch"
-	"bar-resume/launcher/internal/picker"
+	"within-reason/launcher/internal/detect"
+	"within-reason/launcher/internal/launch"
+	"within-reason/launcher/internal/picker"
 )
 
 func createFakeBarInstall(t *testing.T, engineVersion string) string {
@@ -110,7 +110,7 @@ func TestJoin_SubcommandAndDirectURI_WithTrailingFlags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildJoinURI: %v", err)
 	}
-	t.Setenv("BAR_RESUME_LOG_FILE", filepath.Join(tmp, "launcher.log"))
+	t.Setenv("WITHIN_REASON_LOG_FILE", filepath.Join(tmp, "launcher.log"))
 
 	// 1. Explicit `join <uri> <flags...>` (flags AFTER positional URI)
 	isolated1 := filepath.Join(tmp, "iso1")
@@ -139,7 +139,7 @@ func TestJoin_SubcommandAndDirectURI_WithTrailingFlags(t *testing.T) {
 		t.Errorf("missing script.txt fields:\n%s", text)
 	}
 
-	// 2. Direct URI invocation `bar-resume-launcher <uri> <flags...>`
+	// 2. Direct URI invocation `within-reason-launcher <uri> <flags...>`
 	isolated2 := filepath.Join(tmp, "iso2")
 	stdout.Reset()
 	stderr.Reset()
@@ -184,7 +184,7 @@ func TestInstallURI_LinuxIsolated(t *testing.T) {
 		t.Fatalf("install-uri failed (code=%d): stderr=%s", code, stderr.String())
 	}
 
-	desktopFile := filepath.Join(xdgDir, "applications", "bar-resume-launcher.desktop")
+	desktopFile := filepath.Join(xdgDir, "applications", "within-reason-launcher.desktop")
 	if _, err := os.Stat(desktopFile); err != nil {
 		t.Fatalf("expected desktop entry at %s: %v", desktopFile, err)
 	}
@@ -219,12 +219,12 @@ func TestZeroArgSelfInstall_LinuxIsolated(t *testing.T) {
 		t.Errorf("expected Setup Complete banner, got:\n%s", stdout.String())
 	}
 
-	installedBin := filepath.Join(homeDir, ".local", "bin", "bar-resume-launcher")
+	installedBin := filepath.Join(homeDir, ".local", "bin", "within-reason-launcher")
 	if _, err := os.Stat(installedBin); err != nil {
 		t.Fatalf("expected installed launcher binary at %s: %v", installedBin, err)
 	}
 
-	desktopFile := filepath.Join(xdgDir, "applications", "bar-resume-launcher.desktop")
+	desktopFile := filepath.Join(xdgDir, "applications", "within-reason-launcher.desktop")
 	raw, err := os.ReadFile(desktopFile)
 	if err != nil {
 		t.Fatalf("expected desktop entry at %s: %v", desktopFile, err)
@@ -297,11 +297,11 @@ func TestReorderFlagsFirst_PreservesDoubleDash(t *testing.T) {
 func TestRunJoin_DiagnosticLoggingControlsAndErrorHint(t *testing.T) {
 	tmp := t.TempDir()
 	secretTok := "cli-secret-token-456"
-	badURI := "bar-resume://join?server=http%3A%2F%2F127.0.0.1%3A1&room=r1&token=" + secretTok
+	badURI := "within-reason://join?server=http%3A%2F%2F127.0.0.1%3A1&room=r1&token=" + secretTok
 
-	// 1. Direct URI invocation + BAR_RESUME_LOG_FILE writes log and prints hint on stderr
+	// 1. Direct URI invocation + WITHIN_REASON_LOG_FILE writes log and prints hint on stderr
 	envLogPath := filepath.Join(tmp, "env-launcher.log")
-	t.Setenv("BAR_RESUME_LOG_FILE", envLogPath)
+	t.Setenv("WITHIN_REASON_LOG_FILE", envLogPath)
 	var stdout, stderr bytes.Buffer
 	code := run([]string{badURI}, &stdout, &stderr)
 	if code == 0 {
@@ -321,7 +321,7 @@ func TestRunJoin_DiagnosticLoggingControlsAndErrorHint(t *testing.T) {
 		t.Errorf("unexpected log contents:\n%s", string(raw))
 	}
 
-	// 2. --log-file "" disables logging even when BAR_RESUME_LOG_FILE is set
+	// 2. --log-file "" disables logging even when WITHIN_REASON_LOG_FILE is set
 	stdout.Reset()
 	stderr.Reset()
 	code = run([]string{"join", badURI, "--log-file", ""}, &stdout, &stderr)
@@ -332,8 +332,8 @@ func TestRunJoin_DiagnosticLoggingControlsAndErrorHint(t *testing.T) {
 		t.Errorf("expected no log hint when --log-file is empty, got:\n%s", stderr.String())
 	}
 
-	// 3. BAR_RESUME_LOG_FILE=none disables logging and creates no file named "none"
-	t.Setenv("BAR_RESUME_LOG_FILE", "none")
+	// 3. WITHIN_REASON_LOG_FILE=none disables logging and creates no file named "none"
+	t.Setenv("WITHIN_REASON_LOG_FILE", "none")
 	origWD, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("Getwd: %v", err)
@@ -349,15 +349,15 @@ func TestRunJoin_DiagnosticLoggingControlsAndErrorHint(t *testing.T) {
 		t.Fatalf("expected non-zero exit")
 	}
 	if strings.Contains(stderr.String(), "(details logged to") {
-		t.Errorf("expected no log hint when BAR_RESUME_LOG_FILE=none, got:\n%s", stderr.String())
+		t.Errorf("expected no log hint when WITHIN_REASON_LOG_FILE=none, got:\n%s", stderr.String())
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "none")); !os.IsNotExist(err) {
-		t.Errorf("BAR_RESUME_LOG_FILE=none must not create a 'none' file")
+		t.Errorf("WITHIN_REASON_LOG_FILE=none must not create a 'none' file")
 	}
 }
 
 func TestConfigureBarInstallOnSetup_InteractivePickerAndRetry(t *testing.T) {
-	t.Setenv("BAR_RESUME_BAR_DIR", "")
+	t.Setenv("WITHIN_REASON_BAR_DIR", "")
 	// Create a fake BAR install with a data/ subfolder to verify root-folder resolution
 	installRoot := t.TempDir()
 	engineDir := filepath.Join(installRoot, "data", "engine", "recoil_2026.09.03")
@@ -382,7 +382,7 @@ func TestConfigureBarInstallOnSetup_InteractivePickerAndRetry(t *testing.T) {
 	gotDir, gotEngines, ok := configureBarInstallOnSetup(
 		runtime.GOOS,
 		cfg1,
-		"/tmp/bar-resume-launcher",
+		"/tmp/within-reason-launcher",
 		missingCandidates,
 		bufio.NewReader(strings.NewReader("\n")),
 		&stdout,
@@ -422,7 +422,7 @@ func TestConfigureBarInstallOnSetup_InteractivePickerAndRetry(t *testing.T) {
 	gotDir, _, ok = configureBarInstallOnSetup(
 		runtime.GOOS,
 		cfg2,
-		"/tmp/bar-resume-launcher",
+		"/tmp/within-reason-launcher",
 		missingCandidates,
 		bufio.NewReader(strings.NewReader(inputSeq)),
 		&stdout,
@@ -446,7 +446,7 @@ func TestConfigureBarInstallOnSetup_InteractivePickerAndRetry(t *testing.T) {
 	_, _, ok = configureBarInstallOnSetup(
 		"windows",
 		cfg3,
-		`C:\Users\test\AppData\Local\BAR-Resume\bar-resume-launcher.exe`,
+		`C:\Users\test\AppData\Local\Within-Reason\within-reason-launcher.exe`,
 		missingCandidates,
 		nil,
 		&stdout,

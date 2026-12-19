@@ -39,7 +39,7 @@ index 63a2206..0ccb310 100644
 +				}
 +				resumeLastSyncNoticeSent = spring_gettime();
 +				SendResumeNoticeToConnectedClients(spring::format(
-+					"[BAR Resume] Attaching BARb AI (%zu/%zu ready)...",
++					"[Within Reason] Attaching BARb AI (%zu/%zu ready)...",
 +					aliveCount,
 +					resumeExpectedAITeams.size()
 +				));

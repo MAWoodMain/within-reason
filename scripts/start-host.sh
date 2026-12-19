@@ -6,9 +6,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HTTP_PORT="${PORT:-3000}"
 UDP_PORT="${BAR_HOST_PORT:-8452}"
 HOST_IP="${BAR_HOST_IP:-}"
-HOST_SECRET="${BAR_RESUME_HOST_SECRET:-}"
+HOST_SECRET="${WITHIN_REASON_HOST_SECRET:-${BAR_RESUME_HOST_SECRET:-}}"
 BAR_DATA="${BAR_DATA_DIR:-}"
-SECRET_FILE="${HOME}/.bar-resume/host-secret"
+SECRET_FILE="${HOME}/.within-reason/host-secret"
 
 usage() {
   cat <<EOF
@@ -19,7 +19,7 @@ Options:
                            (defaults to detected LAN IP; use 127.0.0.1 for local-only testing)
   --port <port>            HTTP/WebSocket lobby port (default: 3000)
   --udp-port <port>        Recoil spring-dedicated UDP port (default: 8452)
-  --secret <secret>        Host secret for creating rooms (default: persisted in ~/.bar-resume/host-secret)
+  --secret <secret>        Host secret for creating rooms (default: persisted in ~/.within-reason/host-secret)
   --bar-dir <path>         Read-only BAR data dir override (auto-detected if omitted)
   -h, --help               Show this help message
 EOF
@@ -49,7 +49,7 @@ if [[ ! -f "${REPO_ROOT}/server/dist/src/index.js" || ! -f "${REPO_ROOT}/web/dis
   (cd "${REPO_ROOT}" && npm run build)
 fi
 
-if [[ ! -f "${REPO_ROOT}/launcher/dist/bar-resume-launcher-windows-amd64.exe" || ! -f "${REPO_ROOT}/launcher/dist/bar-resume-launcher-linux-amd64" ]]; then
+if [[ ! -f "${REPO_ROOT}/launcher/dist/within-reason-launcher-windows-amd64.exe" || ! -f "${REPO_ROOT}/launcher/dist/within-reason-launcher-linux-amd64" ]]; then
   echo "[start-host] Building Windows & Linux launcher binaries..."
   (cd "${REPO_ROOT}" && bash launcher/scripts/build-all.sh)
 fi
@@ -83,7 +83,7 @@ if [[ -z "${BAR_DATA}" ]]; then
 fi
 
 echo "================================================================"
-echo "  BAR Resume Host"
+echo "  Within Reason Host"
 echo "================================================================"
 echo "  Lobby URL (local):   http://localhost:${HTTP_PORT}"
 echo "  Lobby URL (friends): http://${HOST_IP}:${HTTP_PORT}"
@@ -91,13 +91,13 @@ echo "  Host Secret:         ${HOST_SECRET}"
 echo "  Game UDP Target:     ${HOST_IP}:${UDP_PORT}"
 echo "  BAR Data (read-only): ${BAR_DATA:-<auto-detect>}"
 echo "  Router Port-Forward: TCP ${HTTP_PORT} + UDP ${UDP_PORT}"
-echo "  Launcher Downloads:  http://${HOST_IP}:${HTTP_PORT}/downloads/bar-resume-launcher-windows-amd64.exe"
+echo "  Launcher Downloads:  http://${HOST_IP}:${HTTP_PORT}/downloads/within-reason-launcher-windows-amd64.exe"
 echo "================================================================"
 
 export PORT="${HTTP_PORT}"
 export BAR_HOST_PORT="${UDP_PORT}"
 export BAR_HOST_IP="${HOST_IP}"
-export BAR_RESUME_HOST_SECRET="${HOST_SECRET}"
+export WITHIN_REASON_HOST_SECRET="${HOST_SECRET}"
 export BAR_DEDICATED_BIN="${DEDICATED_BIN}"
 if [[ -n "${BAR_DATA}" ]]; then
   export BAR_DATA_DIR="${BAR_DATA}"

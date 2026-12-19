@@ -880,10 +880,10 @@ describe('MatchRunner custom mode', () => {
       fs.existsSync(path.join(workDir, 'worker-0', 'games', 'bar_base_mutator.sdz')),
     ).toBe(true);
 
-    // Verify custom worker dir does NOT use bar_resume_ai_worker.lua
+    // Verify custom worker dir does NOT use within_reason_ai_worker.lua
     expect(
       fs.existsSync(
-        path.join(workDir, 'worker-0', 'LuaUI', 'Widgets', 'bar_resume_ai_worker.lua'),
+        path.join(workDir, 'worker-0', 'LuaUI', 'Widgets', 'within_reason_ai_worker.lua'),
       ),
     ).toBe(false);
     const workerScript = fs.readFileSync(
