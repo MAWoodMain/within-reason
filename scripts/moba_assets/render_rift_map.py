@@ -10,6 +10,7 @@ for accidental overlap with dark rock cliff pixels.
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import subprocess
 import sys
@@ -21,8 +22,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_LUA = REPO_ROOT / "mutators" / "moba-rift" / "luarules" / "configs" / "moba_rift_layout.lua"
-DEFAULT_BG = ROOT_DIR / "tmp_moba_previews" / "rifted_v2_preview.png"
-DEFAULT_OUT = ROOT_DIR / "tmp_moba_previews" / "rift_tactical_map.png"
+DEFAULT_BG = REPO_ROOT / "tmp_moba_previews" / "rifted_v2_preview.png"
+DEFAULT_OUT = REPO_ROOT / "tmp_moba_previews" / "rift_tactical_map.png"
 
 MAP_ELMOS = 8192.0
 
@@ -411,6 +412,21 @@ def render_tactical_map(lua_path: Path, bg_path: Path, out_path: Path) -> List[T
             d.ellipse([tx - 8, ty - 8, tx + 8, ty + 8], fill=(*col, 255), outline=(255, 255, 255, 255), width=2)
 
         for ln, ldata in side["lanes"].items():
+            # Minion spawnPad directional triangle pointing toward waypoints[2]
+            spx, spy = px(ldata["spawnPad"])
+            wps = ldata["waypoints"]
+            tx_ref, ty_ref = px(wps[1] if len(wps) >= 2 else ldata["turrets"]["t3"])
+            dx, dy = tx_ref - spx, ty_ref - spy
+            ang = math.atan2(dy, dx) if (dx or dy) else 0.0
+            tri_r = 9
+            tri = [
+                (spx + math.cos(ang) * tri_r, spy + math.sin(ang) * tri_r),
+                (spx + math.cos(ang + 2.35) * tri_r, spy + math.sin(ang + 2.35) * tri_r),
+                (spx + math.cos(ang - 2.35) * tri_r, spy + math.sin(ang - 2.35) * tri_r),
+            ]
+            sp_fill = (120, 235, 255, 255) if skey == "0" else (255, 165, 120, 255)
+            d.polygon(tri, fill=sp_fill, outline=(12, 16, 22, 255), width=2)
+
             ix, iy = px(ldata["inhibitor"])
             d.rectangle([ix - 9, iy - 9, ix + 9, iy + 9], fill=(*col, 245), outline=(255, 220, 90, 255), width=2)
             draw_label((ix, iy), f"{prefix}-{ln[0].upper()}INH", (255, 225, 140), (0, -15))
@@ -445,6 +461,7 @@ def render_tactical_map(lua_path: Path, bg_path: Path, out_path: Path) -> List[T
         ((215, 95, 255), "Baron / Herald Pit", "ring"),
         ((255, 145, 40), "Dragon Pit", "ring"),
         ((60, 240, 190), "Scuttle Patrol", "line"),
+        ((120, 235, 255), "Wave Spawn Pad", "triangle"),
     ]
     x_cur, y_row = 18, h + 46
     for i, (col, text, shape) in enumerate(items):
@@ -458,6 +475,8 @@ def render_tactical_map(lua_path: Path, bg_path: Path, out_path: Path) -> List[T
             dl.polygon([(x_cur + 6, y_row + 1), (x_cur + 13, y_row + 8), (x_cur + 6, y_row + 15), (x_cur - 1, y_row + 8)], fill=(*col, 255))
         elif shape == "ring":
             dl.ellipse([x_cur, y_row + 2, x_cur + 12, y_row + 14], outline=(*col, 255), width=3)
+        elif shape == "triangle":
+            dl.polygon([(x_cur + 13, y_row + 8), (x_cur + 1, y_row + 2), (x_cur + 1, y_row + 14)], fill=(*col, 255), outline=(12, 16, 22, 255))
         else:
             dl.line([(x_cur, y_row + 8), (x_cur + 14, y_row + 8)], fill=(*col, 255), width=3)
         dl.text((x_cur + 20, y_row), text, fill=(205, 218, 235, 255), font=f_mid)

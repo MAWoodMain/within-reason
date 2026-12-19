@@ -29,7 +29,7 @@ return {
 		script = "zzz_moba_minion_melee.lua",
 		seismicsignature = 0,
 		selfdestructas = "smallExplosionGenericSelfd",
-		sightdistance = 450,
+		sightdistance = 580,
 		speed = 82,
 		turninplace = true,
 		turninplaceanglelimit = 140,

@@ -20,9 +20,18 @@ if gadgetHandler:IsSyncedCode() then
 	local gameOver = false
 	local structuresSpawned = false
 	local commandersPositioned = false
+	local commanderBuildOptionsConfigured = false
 	local platesExpired = false
 
 	local PUBLIC_PARAM = { public = true }
+	local COMMANDER_BASE_SOURCE = "moba_commander_base"
+	local COMMANDER_SPEED_MULT = 2.4
+	local COMMANDER_TURN_RATE_MULT = 1.8
+	local COMMANDER_MAX_ACC_MULT = 2.2
+	local COMMANDER_MAX_DEC_MULT = 2.2
+	local WARD_UNIT_NAME = "zzz_moba_ward"
+	local WARD_MAX_PER_TEAM = 3
+	local WARD_LIFETIME_FRAMES = 150 * 30 -- 150 seconds @ 30fps = 4500 frames
 	local PLATING_END_FRAME = 14 * 60 * 30 -- 14 minutes @ 30fps = 25200 frames
 	local BACKDOOR_RADIUS = 600
 	local BACKDOOR_DAMAGE_MULT = 0.35
@@ -56,6 +65,7 @@ if gadgetHandler:IsSyncedCode() then
 	local moba = nil
 	local mobaUnits = {}
 	local pendingHiddenCleanup = {}
+	local teamWards = {} -- [teamID] = { { unitID = u, expireFrame = f }, ... }
 
 	local function makeEmptySideStructures()
 		return {
@@ -106,6 +116,103 @@ if gadgetHandler:IsSyncedCode() then
 			return false
 		end
 		return string.sub(defName, 1, 9) == "zzz_moba_"
+	end
+
+	local function isCommanderUnitDef(ud)
+		local cp = ud and ud.customParams
+		if not cp then
+			return false
+		end
+		local val = cp.iscommander
+		if val == nil or val == false then
+			return false
+		end
+		local str = tostring(val)
+		return str ~= "" and str ~= "0" and str ~= "false"
+	end
+
+	local function isWardUnitDef(ud)
+		return ud ~= nil and ud.name == WARD_UNIT_NAME
+	end
+
+	local function getWardUnitDefID()
+		local wardDef = UnitDefNames and UnitDefNames[WARD_UNIT_NAME]
+		return wardDef and wardDef.id or nil
+	end
+
+	local function removeWard(unitID, teamID)
+		local list = teamWards[teamID]
+		if not list then
+			return
+		end
+		for i = #list, 1, -1 do
+			if list[i] and list[i].unitID == unitID then
+				table.remove(list, i)
+			end
+		end
+		if #list == 0 then
+			teamWards[teamID] = nil
+		end
+	end
+
+	local function registerWard(unitID, teamID)
+		if not unitID or not isVisibleTeam(teamID) then
+			return
+		end
+		local list = teamWards[teamID]
+		if not list then
+			list = {}
+			teamWards[teamID] = list
+		end
+		for i = #list, 1, -1 do
+			local entry = list[i]
+			if not entry or not isUnitAlive(entry.unitID) then
+				table.remove(list, i)
+			elseif entry.unitID == unitID then
+				return
+			end
+		end
+		while #list >= WARD_MAX_PER_TEAM do
+			local oldest = table.remove(list, 1)
+			if oldest and oldest.unitID and oldest.unitID ~= unitID and isUnitAlive(oldest.unitID) and Spring.DestroyUnit then
+				Spring.DestroyUnit(oldest.unitID, false, true)
+			end
+		end
+		local curFrame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
+		list[#list + 1] = {
+			unitID = unitID,
+			expireFrame = curFrame + WARD_LIFETIME_FRAMES,
+		}
+	end
+
+	local function configureCommanderBuildOptions()
+		if commanderBuildOptionsConfigured or not moba then
+			return
+		end
+		if not (GG and GG.DynamicBuildOptions) or not UnitDefs then
+			return
+		end
+		local wardDefID = getWardUnitDefID()
+		if not wardDefID then
+			return
+		end
+		commanderBuildOptionsConfigured = true
+
+		local isHeroOnly = moba.modOptions.commanderMode == "hero_only"
+		for udID, ud in pairs(UnitDefs) do
+			if type(ud) == "table" and isCommanderUnitDef(ud) then
+				if GG.DynamicBuildOptions.Add then
+					GG.DynamicBuildOptions.Add(wardDefID, udID)
+				end
+				if isHeroOnly and GG.DynamicBuildOptions.Remove and type(ud.buildOptions) == "table" then
+					for _, optDefID in pairs(ud.buildOptions) do
+						if optDefID and optDefID ~= wardDefID then
+							GG.DynamicBuildOptions.Remove(optDefID, udID)
+						end
+					end
+				end
+			end
+		end
 	end
 
 	local function formatMMSS(totalSeconds)
@@ -514,16 +621,56 @@ if gadgetHandler:IsSyncedCode() then
 			end
 			local udid = Spring.GetUnitDefID(unitID)
 			local ud = udid and UnitDefs[udid]
-			local cp = ud and ud.customParams
-			if not cp then
+			return isCommanderUnitDef(ud)
+		end
+
+		function api.ApplyCommanderBaseline(unitID)
+			if not unitID or not isUnitAlive(unitID) or not api.IsCommander(unitID) then
 				return false
 			end
-			local val = cp.iscommander
-			if val == nil or val == false then
-				return false
+			if GG and GG.UnitAttributes and GG.UnitAttributes.SetUnitModifier then
+				GG.UnitAttributes.SetUnitModifier(unitID, "speed", COMMANDER_SPEED_MULT, COMMANDER_BASE_SOURCE)
+				GG.UnitAttributes.SetUnitModifier(unitID, "turnRate", COMMANDER_TURN_RATE_MULT, COMMANDER_BASE_SOURCE)
+				GG.UnitAttributes.SetUnitModifier(unitID, "maxAcc", COMMANDER_MAX_ACC_MULT, COMMANDER_BASE_SOURCE)
+				GG.UnitAttributes.SetUnitModifier(unitID, "maxDec", COMMANDER_MAX_DEC_MULT, COMMANDER_BASE_SOURCE)
+				return true
 			end
-			local str = tostring(val)
-			return str ~= "" and str ~= "0" and str ~= "false"
+			return false
+		end
+
+		function api.GetFountainSpawnPoint(side, slotIndex, totalCount)
+			local sideLayout = api.layout and api.layout.sides and api.layout.sides[side]
+			if not sideLayout or not sideLayout.fountain then
+				return nil, nil, nil
+			end
+			local fx, fy, fz = api.MapFracToWorld(sideLayout.fountain.x, sideLayout.fountain.z)
+			local dx = (side == 0) and 0.70710678 or -0.70710678
+			local dz = (side == 0) and -0.70710678 or 0.70710678
+			if sideLayout.nexus then
+				local nx, _, nz = api.MapFracToWorld(sideLayout.nexus.x, sideLayout.nexus.z)
+				local vx, vz = nx - fx, nz - fz
+				local len = math.sqrt(vx * vx + vz * vz)
+				if len > 0.001 then
+					dx, dz = vx / len, vz / len
+				end
+			end
+			local px, pz = -dz, dx
+			local idx = math.max(0, math.floor(tonumber(slotIndex) or 0))
+			local total = math.max(idx + 1, math.floor(tonumber(totalCount) or 1))
+			local lateral = 0
+			local forward = 115
+			if total > 1 then
+				local row = math.floor(idx / 3)
+				local col = idx % 3
+				local rowCount = math.min(3, total - row * 3)
+				local spacing = (rowCount == 2) and 72 or 60
+				lateral = (col - (rowCount - 1) * 0.5) * spacing
+				forward = (total <= 3) and 115 or (100 + row * 50)
+			end
+			local sx = fx + dx * forward + px * lateral
+			local sz = fz + dz * forward + pz * lateral
+			local sy = (Spring.GetGroundHeight and Spring.GetGroundHeight(sx, sz)) or fy
+			return sx, sy, sz
 		end
 
 		function api.IsTurretInvulnerable(unitID)
@@ -787,37 +934,25 @@ if gadgetHandler:IsSyncedCode() then
 		commandersPositioned = true
 
 		for side = 0, 1 do
-			local sideLayout = moba.layout.sides and moba.layout.sides[side]
-			if sideLayout and sideLayout.fountain and sideLayout.nexus then
-				local fx, _, fz = moba.MapFracToWorld(sideLayout.fountain.x, sideLayout.fountain.z)
-				local nx, _, nz = moba.MapFracToWorld(sideLayout.nexus.x, sideLayout.nexus.z)
-				local vx, vz = nx - fx, nz - fz
-				local len = math.sqrt(vx * vx + vz * vz)
-				local dx, dz = 1, 0
-				if len > 0.001 then
-					dx, dz = vx / len, vz / len
-				end
-				local px, pz = -dz, dx
-
-				local visibleTeams = getVisibleTeamsForSide(side)
-				local commanders = {}
-				for i = 1, #visibleTeams do
-					local tid = visibleTeams[i]
-					local units = (Spring.GetTeamUnits and Spring.GetTeamUnits(tid)) or {}
-					for j = 1, #units do
-						local uid = units[j]
-						if isUnitAlive(uid) and moba.IsCommander(uid) then
-							commanders[#commanders + 1] = uid
-						end
+			local visibleTeams = getVisibleTeamsForSide(side)
+			local commanders = {}
+			for i = 1, #visibleTeams do
+				local tid = visibleTeams[i]
+				local units = (Spring.GetTeamUnits and Spring.GetTeamUnits(tid)) or {}
+				for j = 1, #units do
+					local uid = units[j]
+					if isUnitAlive(uid) and moba.IsCommander(uid) then
+						commanders[#commanders + 1] = uid
 					end
 				end
+			end
 
-				local count = #commanders
-				for i = 1, count do
-					local uid = commanders[i]
-					local spread = (i - (count + 1) * 0.5) * 75
-					local sx = fx + dx * 115 + px * spread
-					local sz = fz + dz * 115 + pz * spread
+			local count = #commanders
+			for i = 1, count do
+				local uid = commanders[i]
+				moba.ApplyCommanderBaseline(uid)
+				local sx, _, sz = moba.GetFountainSpawnPoint(side, i - 1, count)
+				if sx and sz then
 					if Spring.SetUnitPosition then
 						Spring.SetUnitPosition(uid, sx, sz)
 					end
@@ -940,6 +1075,7 @@ if gadgetHandler:IsSyncedCode() then
 		if not active then
 			return
 		end
+		configureCommanderBuildOptions()
 		spawnAllStructures()
 		sweepHiddenTeamStarterUnits()
 	end
@@ -948,13 +1084,21 @@ if gadgetHandler:IsSyncedCode() then
 		if not active or not moba then
 			return
 		end
+		local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
 		if moba.hiddenTeams[unitTeam] and not mobaUnits[unitID] then
-			local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
 			local cp = ud and ud.customParams
 			local isMinion = cp and tostring(cp.is_lane_minion or "") == "1"
 			local isMobaDef = ud and isMobaUnitDefName(ud.name)
 			if not isMinion and not isMobaDef then
 				pendingHiddenCleanup[unitID] = true
+			end
+			return
+		end
+		if isVisibleTeam(unitTeam) then
+			if isCommanderUnitDef(ud) then
+				moba.ApplyCommanderBaseline(unitID)
+			elseif isWardUnitDef(ud) then
+				registerWard(unitID, unitTeam)
 			end
 		end
 	end
@@ -964,10 +1108,18 @@ if gadgetHandler:IsSyncedCode() then
 			return true
 		end
 		if moba.modOptions.commanderMode == "hero_only" then
-			local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
-			if ud and ud.isFactory == true then
-				return false
+			if builderID == nil or not isVisibleTeam(builderTeam) then
+				return true
 			end
+			local wardDefID = getWardUnitDefID()
+			if wardDefID and unitDefID == wardDefID then
+				return true
+			end
+			local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
+			if isWardUnitDef(ud) then
+				return true
+			end
+			return false
 		end
 		return true
 	end
@@ -1064,6 +1216,9 @@ if gadgetHandler:IsSyncedCode() then
 
 		mobaUnits[unitID] = nil
 		pendingHiddenCleanup[unitID] = nil
+		if unitTeam ~= nil and teamWards[unitTeam] then
+			removeWard(unitID, unitTeam)
+		end
 
 		local curFrame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
 
@@ -1212,6 +1367,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		flushPendingHiddenCleanup()
 
+		if not commanderBuildOptionsConfigured and frame >= 1 then
+			configureCommanderBuildOptions()
+			commanderBuildOptionsConfigured = true
+		end
 		if not structuresSpawned and frame >= 1 then
 			spawnAllStructures()
 		end
@@ -1233,6 +1392,32 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		if frame > 0 and (frame % 30 == 0) then
+			if next(teamWards) then
+				local expiredWards = {}
+				for tid, list in pairs(teamWards) do
+					for i = #list, 1, -1 do
+						local w = list[i]
+						if not w or not isUnitAlive(w.unitID) then
+							table.remove(list, i)
+						elseif frame >= w.expireFrame then
+							table.remove(list, i)
+							expiredWards[#expiredWards + 1] = w.unitID
+						end
+					end
+					if #list == 0 then
+						teamWards[tid] = nil
+					end
+				end
+				if Spring.DestroyUnit then
+					for i = 1, #expiredWards do
+						local wid = expiredWards[i]
+						if isUnitAlive(wid) then
+							Spring.DestroyUnit(wid, false, true)
+						end
+					end
+				end
+			end
+
 			local pMetal = moba.modOptions.passiveMetal
 			if pMetal > 0 then
 				local visibleTeams = getAllVisibleTeams()

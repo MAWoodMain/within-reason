@@ -5,7 +5,7 @@
   "shortName": "MOBA",
   "version": "moba-v1",
   "mutator": "WithinReasonMobaRift",
-  "description": "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: 27 custom 3D structures, lane minions, neutral jungle camps, and epic bosses, plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets.",
+  "description": "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: 28 custom 3D structures, lane minions, neutral jungle camps, and epic bosses, plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets.",
   "units": [
     {
       "id": "zzz_moba_baron",
@@ -380,6 +380,21 @@
         "unitpics/zzz_moba_turret_t3.dds",
         "units/zzz_moba_turret_t3.lua",
         "scripts/zzz_moba_turret_t3.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_ward",
+      "name": "Stealth Ward",
+      "kind": "building",
+      "category": "utility",
+      "description": "Perimeter camera ward \u2014 grants 720 sight & 780 radar over walls for 2:30 (max 3 active).",
+      "files": [
+        "objects3d/zzz_moba_ward.s3o",
+        "unittextures/zzz_moba_ward_1.png",
+        "unittextures/zzz_moba_ward_2.png",
+        "unitpics/zzz_moba_ward.dds",
+        "units/zzz_moba_ward.lua",
+        "scripts/zzz_moba_ward.lua"
       ]
     },
     {

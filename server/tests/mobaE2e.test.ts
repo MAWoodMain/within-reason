@@ -55,6 +55,7 @@ const EXPECTED_MOBA_UNITS = [
   'zzz_moba_turret_t1',
   'zzz_moba_turret_t2',
   'zzz_moba_turret_t3',
+  'zzz_moba_ward',
   'zzz_moba_wolf_big',
   'zzz_moba_wolf_small',
 ] as const;
@@ -68,6 +69,7 @@ const EXPECTED_MOBA_LUA_FILES = [
   'luaui/widgets/gui_moba_hud.lua',
   'luaui/widgets/gui_moba_banners.lua',
   'luaui/widgets/gui_moba_minimap.lua',
+  'luaui/widgets/gfx_moba_fountain.lua',
   'luaui/widgets/gui_advplayerslist.lua',
   'luaui/widgets/gui_advplayerslist_unittotals.lua',
 ] as const;
@@ -423,6 +425,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         'function widget:Initialize()',
         '  local checkLua = {',
         '    "luaui/widgets/gui_advplayerslist_unittotals.lua",',
+        '    "luaui/widgets/gfx_moba_fountain.lua",',
         '    "luarules/configs/moba_rift_layout.lua",',
         '  }',
         '  local allUnits = {',
@@ -434,7 +437,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '    "zzz_moba_nexus", "zzz_moba_raptor_big", "zzz_moba_raptor_small",',
         '    "zzz_moba_red_buff", "zzz_moba_scuttle", "zzz_moba_scuttle_shrine",',
         '    "zzz_moba_turret_nexus", "zzz_moba_turret_t1", "zzz_moba_turret_t2",',
-        '    "zzz_moba_turret_t3", "zzz_moba_wolf_big", "zzz_moba_wolf_small",',
+        '    "zzz_moba_turret_t3", "zzz_moba_ward", "zzz_moba_wolf_big", "zzz_moba_wolf_small",',
         '  }',
         '  for _, u in ipairs(allUnits) do',
         '    local ud = UnitDefNames and UnitDefNames[u]',
@@ -463,7 +466,12 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '      end',
         '    end',
         '  end',
-        '  Spring.Echo(string.format("[MOBA_E2E_PROBE] vfs_checks_ok=%d/%d unitdefs=%d", compiledCount, #checkLua, #allUnits))',
+        '  local armcom = UnitDefNames and UnitDefNames["armcom"]',
+        '  local comBuildDist = (armcom and armcom.buildDistance) or 0',
+        '  if comBuildDist < 380 then',
+        '    Spring.Echo("[MOBA_E2E_PROBE] [Error] armcom buildDistance too low: " .. tostring(comBuildDist))',
+        '  end',
+        '  Spring.Echo(string.format("[MOBA_E2E_PROBE] vfs_checks_ok=%d/%d unitdefs=%d com_build_dist=%d", compiledCount, #checkLua, #allUnits, math.floor(comBuildDist)))',
         'end',
         'function widget:GameFrame(f)',
         '  if (f == 1 or f == 30 or f == 90 or f == 150 or f == 210) and not reportedFrames[f] then',
@@ -752,10 +760,10 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       'Expected lane minion wave to have spawned by frame 150',
     ).toBe(true);
     expect(
-      /\[MOBA_E2E_PROBE\] vfs_checks_ok=29\/29 unitdefs=27\b/.test(
+      /\[MOBA_E2E_PROBE\] vfs_checks_ok=31\/31 unitdefs=28 com_build_dist=380\b/.test(
         `${allHumanLogs}\n${humanInfolog}`,
       ),
-      'Expected all 27 UnitDefs/S3O/LUS scripts + layout + gui_advplayerslist_unittotals.lua to validate cleanly from VFS',
+      'Expected all 28 UnitDefs/S3O/LUS scripts + layout + widgets + armcom buildDistance>=380 to validate cleanly from VFS',
     ).toBe(true);
     expect(mobaErrorsServer, 'Server MOBA Lua errors').toEqual([]);
     expect(mobaErrorsWorker, 'Worker MOBA Lua errors').toEqual([]);

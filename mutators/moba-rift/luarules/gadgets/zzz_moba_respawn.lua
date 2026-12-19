@@ -159,13 +159,16 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local function computeFountainSpawnPoint(m, side, slotIndex)
+	local function computeFountainSpawnPoint(m, side, slotIndex, totalCount)
+		if type(m.GetFountainSpawnPoint) == "function" then
+			return m.GetFountainSpawnPoint(side, slotIndex, totalCount)
+		end
 		local sideLayout = m.layout and m.layout.sides and m.layout.sides[side]
 		if not sideLayout or not sideLayout.fountain then
 			return nil, nil, nil
 		end
 		local fx, fy, fz = m.MapFracToWorld(sideLayout.fountain.x, sideLayout.fountain.z)
-		local dx, dz = (side == 0) and 0.7071 or -0.7071, (side == 0) and -0.7071 or 0.7071
+		local dx, dz = (side == 0) and 0.70710678 or -0.70710678, (side == 0) and -0.70710678 or 0.70710678
 		if sideLayout.nexus then
 			local nx, _, nz = m.MapFracToWorld(sideLayout.nexus.x, sideLayout.nexus.z)
 			local vx, vz = nx - fx, nz - fz
@@ -175,9 +178,18 @@ if gadgetHandler:IsSyncedCode() then
 			end
 		end
 		local px, pz = -dz, dx
-		local ring = math.floor(slotIndex / 3)
-		local lateral = ((slotIndex % 3) - 1) * 72
-		local forward = 110 + ring * 64
+		local idx = math.max(0, math.floor(tonumber(slotIndex) or 0))
+		local total = math.max(idx + 1, math.floor(tonumber(totalCount) or 1))
+		local lateral = 0
+		local forward = 115
+		if total > 1 then
+			local row = math.floor(idx / 3)
+			local col = idx % 3
+			local rowCount = math.min(3, total - row * 3)
+			local spacing = (rowCount == 2) and 72 or 60
+			lateral = (col - (rowCount - 1) * 0.5) * spacing
+			forward = (total <= 3) and 115 or (100 + row * 50)
+		end
 		local sx = fx + dx * forward + px * lateral
 		local sz = fz + dz * forward + pz * lateral
 		local sy = (Spring.GetGroundHeight and Spring.GetGroundHeight(sx, sz)) or fy
@@ -404,10 +416,13 @@ if gadgetHandler:IsSyncedCode() then
 
 		if next(pendingRespawns) then
 			local slotBySide = { [0] = 0, [1] = 0 }
+			local countBySide = { [0] = 0, [1] = 0 }
 			local readyTeams = {}
 			for teamID, entry in pairs(pendingRespawns) do
 				if frame >= entry.frame then
 					readyTeams[#readyTeams + 1] = teamID
+					local s = entry.side or 0
+					countBySide[s] = (countBySide[s] or 0) + 1
 				end
 			end
 			table.sort(readyTeams)
@@ -424,11 +439,14 @@ if gadgetHandler:IsSyncedCode() then
 
 				local defName = entry.defName or commanderDefByTeam[teamID]
 				if defName and UnitDefNames and UnitDefNames[defName] then
-					local sx, sy, sz = computeFountainSpawnPoint(m, side, slotIdx)
+					local sx, sy, sz = computeFountainSpawnPoint(m, side, slotIdx, countBySide[side])
 					if sx and sy and sz then
 						local facing = (side == 0) and 2 or 0
 						local newUnitID = Spring.CreateUnit(defName, sx, sy, sz, facing, teamID)
 						if newUnitID then
+							if type(m.ApplyCommanderBaseline) == "function" then
+								pcall(m.ApplyCommanderBaseline, newUnitID)
+							end
 							if Spring.SpawnCEG then
 								pcall(Spring.SpawnCEG, "commander-spawn", sx, sy, sz)
 							end

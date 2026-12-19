@@ -16,6 +16,13 @@ end
 local spGetGameFrame = Spring.GetGameFrame
 local spGetGameRulesParam = Spring.GetGameRulesParam
 local spGetModOptions = Spring.GetModOptions
+local spGetAllUnits = Spring.GetAllUnits
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitAllyTeam = Spring.GetUnitAllyTeam
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetLocalAllyTeamID = Spring.GetLocalAllyTeamID
+local spGetSpectatingState = Spring.GetSpectatingState
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
 
@@ -57,7 +64,19 @@ local COL_BARON = { 0.659, 0.333, 0.969, 1.0 }
 local COL_SCUTTLE = { 0.078, 0.722, 0.651, 1.0 }
 local COL_BLUE_SIDE = { 0.231, 0.510, 0.965, 1.0 }
 local COL_RED_SIDE = { 0.937, 0.267, 0.267, 1.0 }
+local COL_WARD_FILL = { 0.160, 0.940, 0.740, 1.0 }
+local COL_WARD_BORDER = { 0.040, 0.140, 0.130, 0.95 }
+local COL_WARD_CORE = { 0.900, 1.000, 0.960, 0.95 }
+local COL_WARD_RING_FILL = { 0.160, 0.920, 0.760, 0.08 }
+local COL_WARD_RING_BORDER = { 0.200, 0.950, 0.800, 0.42 }
+local COL_WARD_ENEMY_FILL = { 1.000, 0.360, 0.320, 0.95 }
+local COL_WARD_ENEMY_RING_FILL = { 1.000, 0.320, 0.280, 0.06 }
+local COL_WARD_ENEMY_RING_BORDER = { 1.000, 0.380, 0.340, 0.34 }
 local COL_TEXT = { 0.973, 0.980, 0.988, 1.0 }
+
+local WARD_POLL_INTERVAL = 0.50
+local DEFAULT_WARD_SIGHT_FRAC = 0.090
+local WARD_DIAMOND_R = 3.5
 
 local FALLBACK_LAYOUT = {
 	sides = {
@@ -108,6 +127,15 @@ local layout = FALLBACK_LAYOUT
 local startTimer
 local scuttleAnchors = {}
 local inhibPoints = {}
+
+local wardDefID = nil
+local wardSightFracX = DEFAULT_WARD_SIGHT_FRAC
+local wardSightFracZ = DEFAULT_WARD_SIGHT_FRAC
+local mapSizeX = 0
+local mapSizeZ = 0
+local wardPollAccum = WARD_POLL_INTERVAL
+local cachedWards = {}
+local cachedWardCount = 0
 
 local function isMobaMode()
 	local opts = spGetModOptions and spGetModOptions() or {}
@@ -255,6 +283,119 @@ local function campStyle(campID)
 	return COL_MINOR_CAMP, false
 end
 
+local function resolveWardDef()
+	if wardDefID then
+		return
+	end
+	if UnitDefNames and UnitDefNames["zzz_moba_ward"] and UnitDefNames["zzz_moba_ward"].id then
+		wardDefID = UnitDefNames["zzz_moba_ward"].id
+		local ud = UnitDefs and UnitDefs[wardDefID]
+		local sight = ud and tonumber(ud.sightDistance)
+		if sight and sight > 0 and mapSizeX > 0 and mapSizeZ > 0 then
+			wardSightFracX = mathMax(0.055, mathMin(0.16, sight / mapSizeX))
+			wardSightFracZ = mathMax(0.055, mathMin(0.16, sight / mapSizeZ))
+		end
+	end
+end
+
+local function refreshCachedWards()
+	cachedWardCount = 0
+	if not wardDefID then
+		resolveWardDef()
+		if not wardDefID then
+			return
+		end
+	end
+	if mapSizeX <= 0 or mapSizeZ <= 0 or not spGetAllUnits or not spGetUnitDefID or not spGetUnitPosition then
+		return
+	end
+	local units = spGetAllUnits()
+	if not units then
+		return
+	end
+	local isSpec = spGetSpectatingState and select(1, spGetSpectatingState()) or false
+	local myAllyTeam = spGetLocalAllyTeamID and spGetLocalAllyTeamID() or nil
+
+	for i = 1, #units do
+		local uid = units[i]
+		if spGetUnitDefID(uid) == wardDefID and not (spGetUnitIsDead and spGetUnitIsDead(uid)) then
+			local wx, _, wz = spGetUnitPosition(uid)
+			if wx and wz then
+				local uAlly = spGetUnitAllyTeam and spGetUnitAllyTeam(uid) or nil
+				local isAlly
+				if isSpec then
+					isAlly = (uAlly == nil or uAlly == 0)
+				else
+					isAlly = (myAllyTeam ~= nil and uAlly == myAllyTeam)
+				end
+				if isAlly or isSpec or (uAlly ~= nil) then
+					cachedWardCount = cachedWardCount + 1
+					local entry = cachedWards[cachedWardCount]
+					if not entry then
+						entry = { fx = 0, fz = 0, isAlly = true }
+						cachedWards[cachedWardCount] = entry
+					end
+					entry.fx = wx / mapSizeX
+					entry.fz = wz / mapSizeZ
+					entry.isAlly = isAlly
+				end
+			end
+		end
+	end
+end
+
+local function drawWardEllipse(cx, cy, rx, rz, fillCol, borderCol, lineW)
+	if fillCol then
+		glColor(fillCol[1], fillCol[2], fillCol[3], fillCol[4] or 1)
+		glBeginEnd(GL_TRIANGLE_FAN, function()
+			glVertex(cx, cy)
+			for i = 0, RING_SEGMENTS do
+				local ang = (i / RING_SEGMENTS) * mathPi * 2
+				glVertex(cx + mathCos(ang) * rx, cy + mathSin(ang) * rz)
+			end
+		end)
+	end
+	if borderCol then
+		glColor(borderCol[1], borderCol[2], borderCol[3], borderCol[4] or 1)
+		glLineWidth(lineW or 1)
+		glBeginEnd(GL_LINE_LOOP, function()
+			for i = 0, RING_SEGMENTS - 1 do
+				local ang = (i / RING_SEGMENTS) * mathPi * 2
+				glVertex(cx + mathCos(ang) * rx, cy + mathSin(ang) * rz)
+			end
+		end)
+		glLineWidth(1)
+	end
+end
+
+local function drawWardDiamond(cx, cy, r, fillCol, borderCol, coreCol)
+	glColor(fillCol[1], fillCol[2], fillCol[3], fillCol[4] or 1)
+	glBeginEnd(GL_QUADS, function()
+		glVertex(cx, cy + r)
+		glVertex(cx + r, cy)
+		glVertex(cx, cy - r)
+		glVertex(cx - r, cy)
+	end)
+	glColor(borderCol[1], borderCol[2], borderCol[3], borderCol[4] or 1)
+	glLineWidth(1.0)
+	glBeginEnd(GL_LINE_LOOP, function()
+		glVertex(cx, cy + r)
+		glVertex(cx + r, cy)
+		glVertex(cx, cy - r)
+		glVertex(cx - r, cy)
+	end)
+	-- Inner bright eye pupil diamond
+	local cr = r * 0.42
+	glColor(coreCol[1], coreCol[2], coreCol[3], coreCol[4] or 1)
+	glBeginEnd(GL_QUADS, function()
+		glVertex(cx, cy + cr)
+		glVertex(cx + cr, cy)
+		glVertex(cx, cy - cr)
+		glVertex(cx - cr, cy)
+	end)
+	glLineWidth(1)
+end
+
 --------------------------------------------------------------------------------
 -- Widget Callins
 --------------------------------------------------------------------------------
@@ -264,6 +405,8 @@ function widget:Initialize()
 		return
 	end
 	startTimer = spGetTimer()
+	mapSizeX = (Game and Game.mapSizeX) or 0
+	mapSizeZ = (Game and Game.mapSizeZ) or 0
 	if VFS and VFS.Include then
 		local ok, loaded = pcall(VFS.Include, "luarules/configs/moba_rift_layout.lua")
 		if ok and type(loaded) == "table" then
@@ -271,6 +414,16 @@ function widget:Initialize()
 		end
 	end
 	cacheLayoutPoints()
+	resolveWardDef()
+	refreshCachedWards()
+end
+
+function widget:Update(dt)
+	wardPollAccum = wardPollAccum + (dt or 0)
+	if wardPollAccum >= WARD_POLL_INTERVAL then
+		wardPollAccum = 0
+		refreshCachedWards()
+	end
 end
 
 function widget:DrawInMiniMap(sx, sy)
@@ -384,6 +537,26 @@ function widget:DrawInMiniMap(sx, sy)
 			local r = mathMax(5.8, minDim * 0.029)
 			drawCircle(mx, my, r + 1.8 * pulse, { sideCol[1], sideCol[2], sideCol[3], 0.25 }, blinkCol, 1.8)
 			drawTimerLabel(mx, my + r + fontSmall * 0.65, formatMiniTimer(remSec), fontSmall, sideCol, sx, sy)
+		end
+	end
+
+	-- 6. Visible Wards (zzz_moba_ward) — glowing eye diamond + subtle vision ring
+	if cachedWardCount > 0 then
+		local rx = wardSightFracX * sx
+		local rz = wardSightFracZ * sy
+		for i = 1, cachedWardCount do
+			local w = cachedWards[i]
+			if w then
+				local mx = w.fx * sx
+				local my = (1.0 - w.fz) * sy
+				if w.isAlly then
+					drawWardEllipse(mx, my, rx, rz, COL_WARD_RING_FILL, COL_WARD_RING_BORDER, 1.0)
+					drawWardDiamond(mx, my, WARD_DIAMOND_R, COL_WARD_FILL, COL_WARD_BORDER, COL_WARD_CORE)
+				else
+					drawWardEllipse(mx, my, rx, rz, COL_WARD_ENEMY_RING_FILL, COL_WARD_ENEMY_RING_BORDER, 1.0)
+					drawWardDiamond(mx, my, WARD_DIAMOND_R, COL_WARD_ENEMY_FILL, COL_WARD_BORDER, COL_WARD_CORE)
+				end
+			end
 		end
 	end
 

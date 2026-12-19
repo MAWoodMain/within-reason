@@ -2444,4 +2444,61 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       rmCap.moveToTeam(capRoom.roomId, capRoom.memberId, 0, 0),
     ).not.toThrow();
   });
+
+  it('injects MOBA tweakdefs9 for Commander builddistance (380) and zzz_moba_ward without overriding custom tweakdefs9', () => {
+    // 1. Standard MOBA mode appends zzz_moba_ward and raises builddistance to 380
+    const rmStd = new RoomManager();
+    const stdRoom = rmStd.createCustomRoom({
+      passcode: 'std',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: MOBA_MAP_NAME,
+      gameMode: 'moba',
+    });
+    const stdPlan = rmStd.buildCustomLaunchPlan(stdRoom.roomId);
+    const stdEncoded = stdPlan.customScriptInput.modOptions.tweakdefs9;
+    expect(stdEncoded).toBeTruthy();
+    const stdLua = Buffer.from(stdEncoded, 'base64').toString('utf8');
+    expect(stdLua).toContain('builddistance');
+    expect(stdLua).toContain('380');
+    expect(stdLua).toContain('zzz_moba_ward');
+    expect(stdLua).not.toContain('ud.buildoptions = { "zzz_moba_ward" }');
+
+    // 2. Hero-only MOBA mode replaces ud.buildoptions with only zzz_moba_ward
+    const rmHero = new RoomManager();
+    const heroRoom = rmHero.createCustomRoom({
+      passcode: 'hero',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: MOBA_MAP_NAME,
+      gameMode: 'moba',
+      modOptions: {
+        moba_commander_mode: 'hero_only',
+      },
+    });
+    const heroPlan = rmHero.buildCustomLaunchPlan(heroRoom.roomId);
+    const heroEncoded = heroPlan.customScriptInput.modOptions.tweakdefs9;
+    expect(heroEncoded).toBeTruthy();
+    const heroLua = Buffer.from(heroEncoded, 'base64').toString('utf8');
+    expect(heroLua).toContain('builddistance');
+    expect(heroLua).toContain('380');
+    expect(heroLua).toContain('ud.buildoptions = { "zzz_moba_ward" }');
+
+    // 3. Explicit user tweakdefs9 is preserved untouched
+    const rmOverride = new RoomManager();
+    const overrideRoom = rmOverride.createCustomRoom({
+      passcode: 'ovr',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: MOBA_MAP_NAME,
+      gameMode: 'moba',
+      modOptions: {
+        tweakdefs9: 'LS0gY3VzdG9t',
+      },
+    });
+    const overridePlan = rmOverride.buildCustomLaunchPlan(overrideRoom.roomId);
+    expect(overridePlan.customScriptInput.modOptions.tweakdefs9).toBe(
+      'LS0gY3VzdG9t',
+    );
+  });
 });

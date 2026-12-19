@@ -19,6 +19,7 @@ local spGetTeamRulesParam = Spring.GetTeamRulesParam
 local spGetLocalTeamID = Spring.GetLocalTeamID
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetModOptions = Spring.GetModOptions
+local spGetConfigFloat = Spring.GetConfigFloat
 local spGetViewGeometry = Spring.GetViewGeometry
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
@@ -275,6 +276,19 @@ end
 --------------------------------------------------------------------------------
 -- Layout & Callins
 --------------------------------------------------------------------------------
+local function getTopBarBottomY()
+	if WG and WG.topbar and WG.topbar.GetPosition then
+		local ok, pos = pcall(WG.topbar.GetPosition)
+		if ok and type(pos) == "table" and type(pos[2]) == "number" and pos[2] > 0 and pos[2] < vsy then
+			return pos[2]
+		end
+	end
+	-- Safe fallback matching BAR's orgHeight = 46 * ui_scale
+	local cfgScale = tonumber(spGetConfigFloat and spGetConfigFloat("ui_scale", 1) or 1) or 1
+	local fallbackH = mathFloor(54 * (1 + (cfgScale - 1) / 1.7))
+	return vsy - fallbackH
+end
+
 local function updateGeometry()
 	vsx, vsy = spGetViewGeometry()
 	if not vsx or not vsy or vsx <= 0 or vsy <= 0 then
@@ -332,11 +346,12 @@ function widget:DrawScreen()
 	local waveNum = numParam("moba_wave_number", 0)
 	local nextWaveFrame = numParam("moba_next_wave_frame", 0)
 
-	-- Main scoreboard geometry
+	-- Main scoreboard geometry (anchored 10*s below BAR's Metal/Energy top bar)
 	local barW = 604 * s
 	local barH = 44 * s
 	local cut = 10 * s
-	local barTop = vsy - 4 * s
+	local yTop = mathMin(vsy - 56 * s, getTopBarBottomY() - 10 * s)
+	local barTop = mathMax(barH + 46 * s, yTop)
 	local barBot = barTop - barH
 	local barLeft = cx - barW * 0.5
 	local barRight = cx + barW * 0.5

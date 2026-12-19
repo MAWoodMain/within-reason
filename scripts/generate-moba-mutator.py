@@ -4,7 +4,7 @@ Master generator & verifier for the Within Reason BAR MOBA Mode mutator pack
 (`mutators/moba-rift/`).
 
 Generates/assembles:
-  - All 7 structures (Nexus, Fountain, Inhibitor, T1/T2/T3/Nexus Turrets)
+  - All 8 structures (Nexus, Fountain Dais, Inhibitor, T1/T2/T3/Nexus Turrets, Stealth Ward)
   - All 5 lane minions & Herald Siege Ram
   - All 10 neutral Gaia jungle camp monsters
   - All 5 river & epic boss units (Scuttle, Vision Shrine, Drake, Herald, Baron)
@@ -57,6 +57,7 @@ REQUIRED_LUA_FILES = [
     "luaui/widgets/gui_moba_hud.lua",
     "luaui/widgets/gui_moba_banners.lua",
     "luaui/widgets/gui_moba_minimap.lua",
+    "luaui/widgets/gfx_moba_fountain.lua",
     "luaui/widgets/gui_advplayerslist.lua",
     "luaui/widgets/gui_advplayerslist_unittotals.lua",
 ]
@@ -71,6 +72,7 @@ UNIT_DISPLAY_METADATA: Dict[str, Tuple[str, str, str, str]] = {
     "zzz_moba_turret_t2": ("Inner Turret", "building", "defense", "Tier 2 Inner Lane Turret — invulnerable while Outer Turret stands."),
     "zzz_moba_turret_t3": ("Inhibitor Turret", "building", "defense", "Tier 3 Inhibitor Turret guarding the base entrance."),
     "zzz_moba_turret_nexus": ("Nexus Turret", "building", "defense", "Twin Guardian Turret protecting the Nexus."),
+    "zzz_moba_ward": ("Stealth Ward", "building", "utility", "Perimeter camera ward — grants 720 sight & 780 radar over walls for 2:30 (max 3 active)."),
     # Lane Minions & Siege Ram
     "zzz_moba_minion_melee": ("Melee Minion", "unit", "ground", "Frontline armored lane brawler (3 per wave)."),
     "zzz_moba_minion_caster": ("Caster Minion", "unit", "ground", "Ranged arcane backline lane minion (3 per wave)."),
@@ -177,7 +179,7 @@ def assemble_pack(pack_dir: Path = PACK_DIR, preview_dir: Path | None = None) ->
         "mutator": "WithinReasonMobaRift",
         "description": (
             "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: "
-            "27 custom 3D structures, lane minions, neutral jungle camps, and epic bosses, "
+            "28 custom 3D structures, lane minions, neutral jungle camps, and epic bosses, "
             "plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets."
         ),
         "units": units,

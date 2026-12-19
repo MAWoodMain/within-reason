@@ -371,7 +371,8 @@ local function drawActiveBanner(b, now, s)
 	local bh = 58 * s
 	local cut = 11 * s
 	local cx = vsx * 0.5
-	local cy = vsy * 0.760 + slideY
+	local centerY = vsy * 0.69
+	local cy = centerY + slideY
 	local x1 = cx - bw * 0.5
 	local x2 = cx + bw * 0.5
 	local y1 = cy - bh * 0.5

@@ -131,6 +131,30 @@ function cloneMobaLockedAllyTeams(): CustomAllyTeamConfig[] {
   }));
 }
 
+function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
+  const buildOptionsLines = isHeroOnly
+    ? ['    ud.buildoptions = { "zzz_moba_ward" }']
+    : [
+        '    ud.buildoptions = ud.buildoptions or {}',
+        '    local hasWard = false',
+        '    for i = 1, #ud.buildoptions do',
+        '      if ud.buildoptions[i] == "zzz_moba_ward" then hasWard = true; break end',
+        '    end',
+        '    if not hasWard then',
+        '      ud.buildoptions[#ud.buildoptions + 1] = "zzz_moba_ward"',
+        '    end',
+      ];
+
+  return [
+    'for _, ud in pairs(UnitDefs) do',
+    '  if type(ud) == "table" and type(ud.customparams) == "table" and ud.customparams.iscommander then',
+    '    ud.builddistance = math.max(tonumber(ud.builddistance) or 128, 380)',
+    ...buildOptionsLines,
+    '  end',
+    'end',
+  ].join('\n');
+}
+
 function validateGameMode(raw: unknown): CustomGameMode {
   if (raw === 'standard' || raw === 'moba') {
     return raw;
@@ -3315,6 +3339,13 @@ export class RoomManager {
     if (custom.gameMode === 'moba') {
       modOptions.deathmode = 'neverend';
       modOptions.moba_mode = '1';
+      if (!modOptions.tweakdefs9) {
+        const isHeroOnly = modOptions.moba_commander_mode === 'hero_only';
+        modOptions.tweakdefs9 = Buffer.from(
+          buildMobaCommanderTweakDefs(isHeroOnly),
+          'utf8',
+        ).toString('base64');
+      }
 
       let laneHostPlayerNum: number | undefined =
         players.find((p) => !p.spectator)?.playerNum ??
