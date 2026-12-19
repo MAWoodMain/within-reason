@@ -385,10 +385,19 @@ if gadgetHandler:IsSyncedCode() then
 		local finalSec = math.max(5, math.floor(baseSec * respawnScale + 0.5))
 		local respawnFrame = curFrame + finalSec * 30
 
+		if Spring.SetTeamResource then
+			Spring.SetTeamResource(unitTeam, "ms", 25000)
+		end
+		local savedGold = 0
+		if Spring.GetTeamResources then
+			savedGold = tonumber(Spring.GetTeamResources(unitTeam, "metal") or 0) or 0
+		end
+
 		pendingRespawns[unitTeam] = {
 			frame = respawnFrame,
 			defName = defName,
 			side = vicSide or 0,
+			savedGold = savedGold,
 		}
 		Spring.SetTeamRulesParam(unitTeam, "moba_respawn_frame", respawnFrame, PUBLIC_PARAM)
 
@@ -446,6 +455,16 @@ if gadgetHandler:IsSyncedCode() then
 				local entry = pendingRespawns[teamID]
 				pendingRespawns[teamID] = nil
 				Spring.SetTeamRulesParam(teamID, "moba_respawn_frame", 0, PUBLIC_PARAM)
+
+				if Spring.SetTeamResource then
+					Spring.SetTeamResource(teamID, "ms", 25000)
+					if entry.savedGold and entry.savedGold > 0 and Spring.GetTeamResources then
+						local curGold = tonumber(Spring.GetTeamResources(teamID, "metal") or 0) or 0
+						if curGold < entry.savedGold then
+							Spring.SetTeamResource(teamID, "m", entry.savedGold)
+						end
+					end
+				end
 
 				local side = entry.side or 0
 				local slotIdx = slotBySide[side] or 0

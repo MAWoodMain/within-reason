@@ -71,8 +71,8 @@ local CONST = {
 	FOUNTAIN_READY_MANA = 0.45,
 	ENEMY_FOUNTAIN_AVOID_RADIUS = 720,
 
-	RETREAT_START_HP = 0.28,
-	RETREAT_CLEAR_HP = 0.45,
+	RETREAT_START_HP = 0.22,
+	RETREAT_CLEAR_HP = 0.40,
 	RECALL_SAFE_ENEMY_RADIUS = 700,
 	RECALL_MIN_FOUNTAIN_DIST = 1300,
 	CHASE_DEFENSIVE_W_RADIUS = 420,
@@ -93,13 +93,17 @@ local CONST = {
 	AOE_MINION_SCAN_RADIUS = 520,
 
 	SUPPORT_ASSIST_RADIUS = 600,
-	SUPPORT_CAST_RADIUS = 420,
-	SUPPORT_ALLY_HP_THRESHOLD = 0.75,
+	SUPPORT_CAST_RADIUS = 440,
+	SUPPORT_ALLY_HP_THRESHOLD = 0.78,
+
+	JUGG_Q_RANGE = 235,
+	MAGE_Q_RANGE = 285,
+	MARKSMAN_Q_RANGE = 460,
 
 	DGUN_DEFAULT_UNLOCK_LVL = 4,
-	DGUN_RANGE = 315,
-	DGUN_TARGET_HP_MAX = 0.70,
-	DGUN_MIN_ENERGY = 420,
+	DGUN_RANGE = 350,
+	DGUN_TARGET_HP_MAX = 0.88,
+	DGUN_MIN_ENERGY = 405,
 	DGUN_REFIRE_GUARD_FRAMES = 30,
 
 	WARD_UNIT_NAME = "zzz_moba_ward",
@@ -112,10 +116,48 @@ local CONST = {
 	WARD_FORWARD_OFFSET = 95,
 
 	WAYPOINT_ADVANCE_RADIUS = 260,
-	JUNGLE_CAMP_SCAN_RADIUS = 460,
+	JUNGLE_CAMP_SCAN_RADIUS = 420,
 	JUNGLE_CAMP_ARRIVE_RADIUS = 280,
+	JUNGLE_APPROACH_WATCH_RADIUS = 500,
+	JUNGLE_REACHED_MOB_RADIUS = 170,
+	JUNGLE_ATTACK_MAX_DIST = 360,
+	JUNGLE_APPROACH_TIMEOUT_FRAMES = 10 * 30, -- 10s cliff-block timeout without dealing damage
+	JUNGLE_CAMP_BLACKLIST_FRAMES = 60 * 30, -- 60s blacklist
+	JUNGLE_FAR_APPROACH_DIST = 520,
 	JUNGLE_EMPTY_RETRY_FRAMES = 90,
 	JUNGLE_ROAM_GANK_RADIUS = 1800,
+
+	DRAKE_SOLO_MIN_LEVEL = 6,
+	DRAKE_ALLY_MIN_LEVEL = 5,
+	DRAKE_MIN_HP_FRAC = 0.78,
+	DRAKE_ALLY_ASSIST_RADIUS = 1600,
+	DRAKE_ALLY_NEAR_SELF_RADIUS = 900,
+	DRAKE_SCAN_RADIUS = 480,
+
+	STUCK_CHECK_INTERVAL_FRAMES = 120, -- 4.0s
+	STUCK_MIN_FOUNTAIN_DIST = 550,
+	STUCK_COMBAT_EXEMPT_DIST = 360,
+	STUCK_MIN_MOVE_DIST = 70,
+	UNSTICK_DURATION_FRAMES = 150, -- 5.0s
+	UNSTICK_MIN_WAYPOINT_DIST = 350,
+	UNSTICK_ARRIVE_DIST = 140,
+	UNSTICK_INTERRUPT_ENEMY_DIST = 300,
+
+	SHOP_MAX_ITEMS = 6,
+	SHOP_RECALL_MIN_FOUNTAIN_DIST = 1400,
+	SHOP_RECALL_MIN_HP_FRAC = 0.30,
+	SHOP_RECALL_FIRST_ITEM_GOLD = 950,
+	SHOP_RECALL_NEXT_ITEM_GOLD = 1150,
+	SHOP_RECALL_SAFE_ENEMY_DIST = 750,
+	SHOP_RECALL_SAFE_NEUTRAL_DIST = 450,
+	SHOP_RECALL_MIN_ENEMY_NEXUS_DIST = 1100,
+	FOUNTAIN_SHOP_HOLD_FRAMES = 105, -- 3.5s (covers 90-frame zzz_moba_shop AI buy cadence)
+	FOUNTAIN_SHOP_COOLDOWN_FRAMES = 180,
+
+	JUNGLE_CLEAR_ORDER = {
+		[0] = { "blue_blue", "blue_wolves", "blue_gromp", "blue_raptors", "blue_red", "blue_krugs" },
+		[1] = { "red_blue", "red_wolves", "red_gromp", "red_raptors", "red_red", "red_krugs" },
+	},
 
 	CMD_Q = 34501,
 	CMD_W = 34502,
@@ -165,6 +207,8 @@ local S = {
 	nexusPos = {}, -- [side] = { x, y, z }
 	laneWaypoints = {}, -- [side][laneKey] = { { x, y, z }, ... }
 	jungleCampsBySide = { [0] = {}, [1] = {} },
+	jungleCampById = {}, -- [campId] = camp
+	drakePos = nil, -- { id = "drake", x, y, z, leashRadius }
 
 	-- Per-team bot state
 	explicitRoles = {}, -- [teamID] = role
@@ -178,6 +222,7 @@ local S = {
 	lastWardFrame = {}, -- [teamID] = frame
 	lastDgunFrame = {}, -- [teamID] = frame
 	lastCastAttempt = {}, -- ["teamID:slot"] = frame
+	navState = {}, -- [teamID] = { lastCheckFrame, lastX, lastZ, unstickUntilFrame, unstickTargetX, unstickTargetZ, campBlacklist, ... }
 }
 
 --------------------------------------------------------------------------------
@@ -487,6 +532,8 @@ local function buildWorldLayout(m)
 	S.nexusPos = {}
 	S.laneWaypoints = { [0] = {}, [1] = {} }
 	S.jungleCampsBySide = { [0] = {}, [1] = {} }
+	S.jungleCampById = {}
+	S.drakePos = nil
 
 	if layout.sides then
 		for side = 0, 1 do
@@ -524,8 +571,7 @@ local function buildWorldLayout(m)
 			local c = layout.jungleCamps[i]
 			if c and (c.side == 0 or c.side == 1) and c.id then
 				local wx, wy, wz = mapFracToWorld(m, c.x, c.z)
-				local list = S.jungleCampsBySide[c.side]
-				list[#list + 1] = {
+				local campInfo = {
 					id = c.id,
 					side = c.side,
 					label = c.label or c.id,
@@ -534,7 +580,24 @@ local function buildWorldLayout(m)
 					z = wz,
 					leashRadius = tonumber(c.leashRadius) or 440,
 				}
+				local list = S.jungleCampsBySide[c.side]
+				list[#list + 1] = campInfo
+				S.jungleCampById[c.id] = campInfo
 			end
+		end
+	end
+
+	if layout.riverObjectives and layout.riverObjectives.drake then
+		local d = layout.riverObjectives.drake
+		if d.x and d.z then
+			local dx, dy, dz = mapFracToWorld(m, d.x, d.z)
+			S.drakePos = {
+				id = d.id or "drake",
+				x = dx,
+				y = dy,
+				z = dz,
+				leashRadius = tonumber(d.leashRadius) or 500,
+			}
 		end
 	end
 
@@ -951,8 +1014,11 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 		dgunTarget = nil,
 		dgunTargetHpFrac = 2.0,
 		enemyMinionsIn520 = 0,
-		enemyMinionsIn280 = 0,
-		enemyMinionsIn220 = 0,
+		enemyMinionsIn460 = 0,
+		enemyMinionsIn285 = 0,
+		enemyMinionsIn235 = 0,
+		enemyNonStructIn285 = 0,
+		enemyNonStructIn235 = 0,
 		hurtAllyCom = nil,
 		hurtAllyDist = math.huge,
 		nearestAllyCom = nil,
@@ -1008,6 +1074,16 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 							local isInhib = m.inhibMeta and m.inhibMeta[uid] ~= nil
 							local isNexus = m.nexusMeta and m.nexusMeta[uid] ~= nil
 							local isWard = (S.wardDefID ~= nil and udid == S.wardDefID)
+							local isNonStruct = not (isTurret or isInhib or isNexus)
+
+							if isNonStruct then
+								if d <= CONST.MAGE_Q_RANGE then
+									info.enemyNonStructIn285 = info.enemyNonStructIn285 + 1
+									if d <= CONST.JUGG_Q_RANGE then
+										info.enemyNonStructIn235 = info.enemyNonStructIn235 + 1
+									end
+								end
+							end
 
 							if isCom then
 								if (not info.closestEnemyCom) or d < info.closestEnemyCom.dist then
@@ -1034,11 +1110,14 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 							elseif isMinion then
 								if d <= CONST.AOE_MINION_SCAN_RADIUS then
 									info.enemyMinionsIn520 = info.enemyMinionsIn520 + 1
-									if d <= 280 then
-										info.enemyMinionsIn280 = info.enemyMinionsIn280 + 1
+									if d <= CONST.MARKSMAN_Q_RANGE then
+										info.enemyMinionsIn460 = info.enemyMinionsIn460 + 1
 									end
-									if d <= 220 then
-										info.enemyMinionsIn220 = info.enemyMinionsIn220 + 1
+									if d <= CONST.MAGE_Q_RANGE then
+										info.enemyMinionsIn285 = info.enemyMinionsIn285 + 1
+									end
+									if d <= CONST.JUGG_Q_RANGE then
+										info.enemyMinionsIn235 = info.enemyMinionsIn235 + 1
 									end
 								end
 							end
@@ -1124,25 +1203,26 @@ local function tryCastCombatAbilities(m, teamID, comID, classId, role, hpFrac, c
 	-- Support Q (Nano-Mend Pulse) & W (Aegis Barrier)
 	if classId == "support" or role == "support" then
 		local hurtAlly = combat.hurtAllyCom
-		if hurtAlly and hurtAlly.dist <= CONST.SUPPORT_CAST_RADIUS then
-			tryCastAbility(m, teamID, comID, "q", curFrame)
-			if hurtAlly.hpFrac < 0.65 or hasEnemyCom then
-				tryCastAbility(m, teamID, comID, "w", curFrame)
-			end
-			return
-		end
-		if hpFrac < 0.70 and (hasEnemyCom or combat.enemyMinionsIn520 >= CONST.AOE_MINION_THRESHOLD) then
+		local allyNeedsHeal = hurtAlly ~= nil
+			and hurtAlly.dist <= CONST.SUPPORT_CAST_RADIUS
+			and hurtAlly.hpFrac < CONST.SUPPORT_ALLY_HP_THRESHOLD
+		if allyNeedsHeal or hpFrac < CONST.SUPPORT_ALLY_HP_THRESHOLD then
 			tryCastAbility(m, teamID, comID, "q", curFrame)
 		end
-		if hasEnemyCom and enemyComDist <= 480 then
+		if allyNeedsHeal and (hurtAlly.hpFrac < 0.65 or hasEnemyCom) then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
+		elseif hasEnemyCom and enemyComDist <= 460 then
 			tryCastAbility(m, teamID, comID, "w", curFrame)
 		end
 		return
 	end
 
 	if classId == "marksman" then
-		-- Q: Overclock (reload buff)
-		if (hasEnemyCom and enemyComDist <= 650) or combat.enemyMinionsIn520 >= CONST.AOE_MINION_THRESHOLD or combat.bestTargetKind == "structure" then
+		-- Q: Overclock (only when actively fighting enemy Commander, Turret/Structure, or >= 2 minions within 460 elmos)
+		if (hasEnemyCom and enemyComDist <= CONST.MARKSMAN_Q_RANGE)
+			or (combat.bestTargetKind == "structure" and combat.bestTargetDist <= CONST.MARKSMAN_Q_RANGE)
+			or combat.enemyMinionsIn460 >= 2
+		then
 			tryCastAbility(m, teamID, comID, "q", curFrame)
 		end
 		-- W: Tactical Dash (kite or finish low-HP champion)
@@ -1152,8 +1232,11 @@ local function tryCastCombatAbilities(m, teamID, comID, classId, role, hpFrac, c
 			end
 		end
 	elseif classId == "juggernaut" then
-		-- Q: Seismic Slam (220-elmo AoE + slow)
-		if (hasEnemyCom and enemyComDist <= 215) or combat.enemyMinionsIn220 >= CONST.AOE_MINION_THRESHOLD then
+		-- Q: Seismic Slam (r=240 AoE + slow — only when a real living non-structure enemy is <= 235 elmos)
+		if (hasEnemyCom and enemyComDist <= CONST.JUGG_Q_RANGE)
+			or combat.enemyMinionsIn235 >= 2
+			or (combat.enemyNonStructIn235 >= 1 and combat.bestTargetDist <= CONST.JUGG_Q_RANGE)
+		then
 			tryCastAbility(m, teamID, comID, "q", curFrame)
 		end
 		-- W: Iron Bastion (45% DR + 20% speed)
@@ -1161,8 +1244,11 @@ local function tryCastCombatAbilities(m, teamID, comID, classId, role, hpFrac, c
 			tryCastAbility(m, teamID, comID, "w", curFrame)
 		end
 	elseif classId == "mage" then
-		-- Q: Arcane Nova (280-elmo AoE)
-		if (hasEnemyCom and enemyComDist <= 275) or combat.enemyMinionsIn280 >= CONST.AOE_MINION_THRESHOLD then
+		-- Q: Arcane Nova (r=290 AoE — only when a real living non-structure enemy is <= 285 elmos)
+		if (hasEnemyCom and enemyComDist <= CONST.MAGE_Q_RANGE)
+			or combat.enemyMinionsIn285 >= 2
+			or (combat.enemyNonStructIn285 >= 1 and combat.bestTargetDist <= CONST.MAGE_Q_RANGE)
+		then
 			tryCastAbility(m, teamID, comID, "q", curFrame)
 		end
 		-- W: Phase Blink (260-elmo forward blink to finish killable champion outside untanked turrets)
@@ -1173,11 +1259,11 @@ local function tryCastCombatAbilities(m, teamID, comID, classId, role, hpFrac, c
 		end
 	else
 		-- Generic fallback if class is not yet locked or custom
-		if hasEnemyCom or combat.enemyMinionsIn520 >= CONST.AOE_MINION_THRESHOLD then
+		if (hasEnemyCom and enemyComDist <= CONST.JUGG_Q_RANGE) or combat.enemyMinionsIn235 >= 2 then
 			tryCastAbility(m, teamID, comID, "q", curFrame)
-			if hasEnemyCom and enemyComDist <= 460 then
-				tryCastAbility(m, teamID, comID, "w", curFrame)
-			end
+		end
+		if hasEnemyCom and enemyComDist <= 460 then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
 		end
 	end
 end
@@ -1210,8 +1296,261 @@ local function tryCastDgunUltimate(teamID, comID, comLevel, curEnergy, curFrame,
 end
 
 --------------------------------------------------------------------------------
--- Jungle Role Logic
+-- Navigation State, Stuck Recovery, & Shopping Helpers
 --------------------------------------------------------------------------------
+local function getNavState(teamID)
+	local nav = S.navState[teamID]
+	if not nav then
+		nav = {
+			lastCheckFrame = nil,
+			lastX = nil,
+			lastZ = nil,
+			unstickUntilFrame = 0,
+			unstickTargetX = nil,
+			unstickTargetZ = nil,
+			campBlacklist = {},
+			campApproachId = nil,
+			campApproachStartFrame = nil,
+			campReachedClose = false,
+			campMobId = nil,
+			campMobHp = nil,
+			lastMobId = nil,
+			lastMobHp = nil,
+			fountainShopHoldUntil = 0,
+			fountainShopStartItems = 0,
+			fountainShopCooldownUntil = 0,
+		}
+		S.navState[teamID] = nav
+	end
+	return nav
+end
+
+local function resetNavTracking(teamID, clearBlacklist)
+	local nav = S.navState[teamID]
+	if not nav then
+		return
+	end
+	nav.lastCheckFrame = nil
+	nav.lastX = nil
+	nav.lastZ = nil
+	nav.unstickUntilFrame = 0
+	nav.unstickTargetX = nil
+	nav.unstickTargetZ = nil
+	nav.campApproachId = nil
+	nav.campApproachStartFrame = nil
+	nav.campReachedClose = false
+	nav.campMobId = nil
+	nav.campMobHp = nil
+	nav.lastMobId = nil
+	nav.lastMobHp = nil
+	nav.fountainShopHoldUntil = 0
+	nav.fountainShopCooldownUntil = 0
+	if clearBlacklist then
+		nav.campBlacklist = {}
+	end
+end
+
+local function getTeamItemCount(m, teamID)
+	if m and type(m.GetTeamItems) == "function" then
+		local ok, items = pcall(m.GetTeamItems, teamID)
+		if ok and type(items) == "table" then
+			return #items
+		end
+	end
+	if spGetTeamRulesParam then
+		local raw = spGetTeamRulesParam(teamID, "moba_items")
+		if type(raw) == "string" and raw ~= "" then
+			local count = 0
+			for tok in stringGmatch(raw, "[^,]+") do
+				if tok ~= "" then
+					count = count + 1
+				end
+			end
+			return count
+		end
+	end
+	return 0
+end
+
+local function findClosestLivingNeutral(cx, cz, radius)
+	if not spGetUnitsInCylinder then
+		return nil, math.huge, nil
+	end
+	local nearby = spGetUnitsInCylinder(cx, cz, radius) or {}
+	local closestId = nil
+	local closestDist = math.huge
+	local closestHp = nil
+	for i = 1, #nearby do
+		local uid = nearby[i]
+		if isUnitAlive(uid) then
+			local uTeam = spGetUnitTeam and spGetUnitTeam(uid)
+			if uTeam == S.gaiaTeamID then
+				local udid = spGetUnitDefID and spGetUnitDefID(uid)
+				if udid ~= S.shrineDefID then
+					local ux, _, uz = spGetUnitPosition(uid)
+					if ux and uz then
+						local d = dist2D(cx, cz, ux, uz)
+						if d < closestDist then
+							closestDist = d
+							closestId = uid
+							if spGetUnitHealth then
+								local hp = spGetUnitHealth(uid)
+								closestHp = hp
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return closestId, closestDist, closestHp
+end
+
+local function pickOpenLaneEscapePoint(side, cx, cz, ownNexus, nearbyTurrets, avoidX, avoidZ)
+	local sideLanes = S.laneWaypoints[side]
+	local myBaseDist = ownNexus and dist2D(cx, cz, ownNexus.x, ownNexus.z) or math.huge
+	local bestBaseWp = nil
+	local bestBaseDist = math.huge
+	local bestAnyWp = nil
+	local bestAnyDist = math.huge
+
+	if sideLanes then
+		for i = 1, #CONST.LANES do
+			local laneKey = CONST.LANES[i]
+			local wps = sideLanes[laneKey]
+			if wps then
+				for j = 1, #wps do
+					local wp = wps[j]
+					local d = dist2D(cx, cz, wp.x, wp.z)
+					if d >= CONST.UNSTICK_MIN_WAYPOINT_DIST then
+						local sameAsPrev = avoidX ~= nil and avoidZ ~= nil and dist2D(wp.x, wp.z, avoidX, avoidZ) < 120
+						if (not sameAsPrev) and not isPointInsideUntankedTurret(wp.x, wp.z, nearbyTurrets, CONST.TURRET_DANGER_RADIUS) then
+							local wpBaseDist = ownNexus and dist2D(wp.x, wp.z, ownNexus.x, ownNexus.z) or 0
+							if wpBaseDist <= myBaseDist + 350 and d < bestBaseDist then
+								bestBaseDist = d
+								bestBaseWp = wp
+							end
+							if d < bestAnyDist then
+								bestAnyDist = d
+								bestAnyWp = wp
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local chosen = bestBaseWp or bestAnyWp or ownNexus
+	if chosen then
+		return chosen.x, chosen.z
+	end
+	return clampToMap(cx, cz)
+end
+
+local function updateStuckAndUnstick(teamID, side, comID, cx, cz, distToFountain, curFrame, combat, ownNexus, nearbyTurrets)
+	local nav = getNavState(teamID)
+
+	if distToFountain <= CONST.STUCK_MIN_FOUNTAIN_DIST then
+		nav.lastCheckFrame = nil
+		nav.unstickUntilFrame = 0
+		return false
+	end
+
+	-- Actively attacking/fighting a hostile enemy within 360 elmos: not stuck
+	if combat.closestEnemyDist <= CONST.STUCK_COMBAT_EXEMPT_DIST then
+		nav.lastCheckFrame = curFrame
+		nav.lastX = cx
+		nav.lastZ = cz
+		if nav.unstickUntilFrame and curFrame < nav.unstickUntilFrame and combat.closestEnemyDist <= CONST.UNSTICK_INTERRUPT_ENEMY_DIST then
+			nav.unstickUntilFrame = 0
+		end
+		return false
+	end
+
+	-- Check if actively engaged in melee/damaging a neutral camp monster (NOT blocked behind a cliff)
+	local nearMobId, nearMobDist, nearMobHp = findClosestLivingNeutral(cx, cz, 320)
+	local activelyKillingMob = false
+	if nearMobId ~= nil then
+		if nearMobDist < CONST.JUNGLE_REACHED_MOB_RADIUS then
+			activelyKillingMob = true
+		elseif nav.lastMobId == nearMobId and nav.lastMobHp ~= nil and nearMobHp ~= nil and nearMobHp < (nav.lastMobHp - 1) then
+			activelyKillingMob = true
+		end
+	end
+
+	if activelyKillingMob then
+		nav.lastCheckFrame = curFrame
+		nav.lastX = cx
+		nav.lastZ = cz
+		nav.lastMobId = nearMobId
+		nav.lastMobHp = nearMobHp
+	elseif nav.lastCheckFrame == nil or nav.lastX == nil or nav.lastZ == nil then
+		nav.lastCheckFrame = curFrame
+		nav.lastX = cx
+		nav.lastZ = cz
+		nav.lastMobId = nearMobId
+		nav.lastMobHp = nearMobHp
+	elseif (curFrame - nav.lastCheckFrame) >= CONST.STUCK_CHECK_INTERVAL_FRAMES then
+		local moved = dist2D(cx, cz, nav.lastX, nav.lastZ)
+		if moved < CONST.STUCK_MIN_MOVE_DIST then
+			-- Blacklist targeted jungle camp or drake if stuck trying to reach it
+			local blockedId = S.targetCampId[teamID] or nav.campApproachId
+			if blockedId then
+				nav.campBlacklist[blockedId] = curFrame + CONST.JUNGLE_CAMP_BLACKLIST_FRAMES
+				if S.targetCampId[teamID] == blockedId then
+					S.targetCampId[teamID] = nil
+				end
+				nav.campApproachId = nil
+				nav.campApproachStartFrame = nil
+				nav.campReachedClose = false
+			end
+
+			local avoidX, avoidZ = nil, nil
+			if nav.unstickUntilFrame and curFrame < nav.unstickUntilFrame then
+				avoidX = nav.unstickTargetX
+				avoidZ = nav.unstickTargetZ
+			end
+			local escX, escZ = pickOpenLaneEscapePoint(side, cx, cz, ownNexus, nearbyTurrets, avoidX, avoidZ)
+			nav.unstickTargetX = escX
+			nav.unstickTargetZ = escZ
+			nav.unstickUntilFrame = curFrame + CONST.UNSTICK_DURATION_FRAMES
+		end
+		nav.lastCheckFrame = curFrame
+		nav.lastX = cx
+		nav.lastZ = cz
+		nav.lastMobId = nearMobId
+		nav.lastMobHp = nearMobHp
+	end
+
+	-- Execute active unstick move unless an enemy attacks within 300 elmos or we arrived
+	if nav.unstickUntilFrame and curFrame < nav.unstickUntilFrame and nav.unstickTargetX and nav.unstickTargetZ then
+		if combat.closestEnemyDist <= CONST.UNSTICK_INTERRUPT_ENEMY_DIST then
+			nav.unstickUntilFrame = 0
+			return false
+		end
+		if dist2D(cx, cz, nav.unstickTargetX, nav.unstickTargetZ) <= CONST.UNSTICK_ARRIVE_DIST then
+			nav.unstickUntilFrame = 0
+			return false
+		end
+		issueMoveTo(comID, nav.unstickTargetX, nav.unstickTargetZ, false)
+		return true
+	end
+
+	return false
+end
+
+--------------------------------------------------------------------------------
+-- Jungle Role Logic (Open Corridor Clear Order, Cliff Guard, & Drake Contest)
+--------------------------------------------------------------------------------
+local function isCampBlacklisted(nav, campId, curFrame)
+	if not nav or not campId then
+		return false
+	end
+	local expire = nav.campBlacklist[campId]
+	return expire ~= nil and expire > curFrame
+end
+
 local function isJungleCampAlive(camp, curFrame)
 	if not camp or not camp.id then
 		return false
@@ -1224,29 +1563,59 @@ local function isJungleCampAlive(camp, curFrame)
 	return respawnFrame <= curFrame
 end
 
-local function findNearestLivingCamp(side, teamID, cx, cz, curFrame)
+local function findNextJungleCamp(side, teamID, nav, cx, cz, curFrame)
 	local camps = S.jungleCampsBySide[side]
 	if not camps or #camps == 0 then
 		return nil
 	end
 
-	-- Sticky camp selection while current target camp is still alive
+	-- Sticky camp selection while current target camp is still alive and not blacklisted
 	local stickyId = S.targetCampId[teamID]
 	if stickyId then
-		for i = 1, #camps do
-			local c = camps[i]
-			if c.id == stickyId and isJungleCampAlive(c, curFrame) then
-				return c
-			end
+		local stickyCamp = S.jungleCampById[stickyId]
+		if stickyCamp and stickyCamp.side == side and isJungleCampAlive(stickyCamp, curFrame) and not isCampBlacklisted(nav, stickyId, curFrame) then
+			return stickyCamp
 		end
 		S.targetCampId[teamID] = nil
 	end
 
+	-- If already close (<= 520 elmos) to an alive non-blacklisted own-side camp, finish it first
+	local closeCamp = nil
+	local closeDistSq = CONST.JUNGLE_FAR_APPROACH_DIST * CONST.JUNGLE_FAR_APPROACH_DIST
+	for i = 1, #camps do
+		local c = camps[i]
+		if isJungleCampAlive(c, curFrame) and not isCampBlacklisted(nav, c.id, curFrame) then
+			local dSq = distSq2D(cx, cz, c.x, c.z)
+			if dSq <= closeDistSq then
+				closeDistSq = dSq
+				closeCamp = c
+			end
+		end
+	end
+	if closeCamp then
+		S.targetCampId[teamID] = closeCamp.id
+		return closeCamp
+	end
+
+	-- Follow open jungle corridor clear order (blue_blue -> blue_wolves -> blue_gromp -> blue_raptors -> blue_red -> blue_krugs, mirrored for Red)
+	local order = CONST.JUNGLE_CLEAR_ORDER[side]
+	if order then
+		for i = 1, #order do
+			local cid = order[i]
+			local c = S.jungleCampById[cid]
+			if c and isJungleCampAlive(c, curFrame) and not isCampBlacklisted(nav, cid, curFrame) then
+				S.targetCampId[teamID] = c.id
+				return c
+			end
+		end
+	end
+
+	-- Fallback to nearest non-blacklisted alive camp (custom layouts)
 	local bestCamp = nil
 	local bestDistSq = math.huge
 	for i = 1, #camps do
 		local c = camps[i]
-		if isJungleCampAlive(c, curFrame) then
+		if isJungleCampAlive(c, curFrame) and not isCampBlacklisted(nav, c.id, curFrame) then
 			local dSq = distSq2D(cx, cz, c.x, c.z)
 			if dSq < bestDistSq then
 				bestDistSq = dSq
@@ -1261,14 +1630,17 @@ local function findNearestLivingCamp(side, teamID, cx, cz, curFrame)
 	return bestCamp
 end
 
-local function findCampNeutralTarget(campX, campZ, cx, cz)
+local function findCampNeutralTarget(campX, campZ, cx, cz, scanRadius)
 	if not spGetUnitsInCylinder then
-		return nil, 0
+		return nil, 0, math.huge, nil, nil, nil
 	end
-	local nearby = spGetUnitsInCylinder(campX, campZ, CONST.JUNGLE_CAMP_SCAN_RADIUS) or {}
+	local radius = scanRadius or CONST.JUNGLE_CAMP_SCAN_RADIUS
+	local nearby = spGetUnitsInCylinder(campX, campZ, radius) or {}
 	local bestID = nil
 	local bestScore = -math.huge
+	local bestX, bestZ, bestHp = nil, nil, nil
 	local mobCount = 0
+	local closestMobDist = math.huge
 	for i = 1, #nearby do
 		local uid = nearby[i]
 		if isUnitAlive(uid) then
@@ -1280,6 +1652,9 @@ local function findCampNeutralTarget(campX, campZ, cx, cz)
 					if ux and uz then
 						mobCount = mobCount + 1
 						local d = dist2D(cx, cz, ux, uz)
+						if d < closestMobDist then
+							closestMobDist = d
+						end
 						local hp, maxHp = spGetUnitHealth(uid)
 						local hpFrac = (hp and maxHp and maxHp > 0) and (hp / maxHp) or 1.0
 						-- Focus low-HP / close monsters cleanly
@@ -1287,13 +1662,192 @@ local function findCampNeutralTarget(campX, campZ, cx, cz)
 						if score > bestScore then
 							bestScore = score
 							bestID = uid
+							bestX = ux
+							bestZ = uz
+							bestHp = hp
 						end
 					end
 				end
 			end
 		end
 	end
-	return bestID, mobCount
+	return bestID, mobCount, closestMobDist, bestX, bestZ, bestHp
+end
+
+local function tryCastJungleAbilities(m, teamID, comID, classId, role, hpFrac, manaFrac, curFrame, combat, mobCount, closestMobDist, isEpic)
+	if classId == "support" or role == "support" then
+		local hurtAlly = combat.hurtAllyCom
+		local allyNeedsHeal = hurtAlly ~= nil
+			and hurtAlly.dist <= CONST.SUPPORT_CAST_RADIUS
+			and hurtAlly.hpFrac < CONST.SUPPORT_ALLY_HP_THRESHOLD
+		if allyNeedsHeal or hpFrac < CONST.SUPPORT_ALLY_HP_THRESHOLD then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+		return
+	end
+
+	if manaFrac < 0.30 then
+		return
+	end
+
+	if classId == "juggernaut" then
+		if closestMobDist <= CONST.JUGG_Q_RANGE then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+		if (isEpic or hpFrac < 0.80) and closestMobDist <= 340 then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
+		end
+	elseif classId == "mage" then
+		if closestMobDist <= CONST.MAGE_Q_RANGE then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+	elseif classId == "marksman" then
+		if (isEpic or mobCount >= 2) and closestMobDist <= CONST.MARKSMAN_Q_RANGE then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+	else
+		if closestMobDist <= CONST.JUGG_Q_RANGE then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+	end
+end
+
+local function isDrakeAlive()
+	if not spGetGameRulesParam then
+		return false
+	end
+	return (tonumber(spGetGameRulesParam("moba_drake_alive") or 0) or 0) == 1
+end
+
+local function hasNearbyAllyForDrake(m, teamID, side, cx, cz, drakeX, drakeZ)
+	if not spGetTeamList then
+		return false
+	end
+	local allTeams = spGetTeamList() or {}
+	for i = 1, #allTeams do
+		local tid = allTeams[i]
+		if tid ~= teamID and isVisibleTeam(tid) and m.GetSideForTeam and m.GetSideForTeam(tid) == side then
+			local allyCom = findLivingCommander(tid)
+			if allyCom then
+				local ax, _, az = spGetUnitPosition(allyCom)
+				if ax and az then
+					if dist2D(ax, az, drakeX, drakeZ) <= CONST.DRAKE_ALLY_ASSIST_RADIUS
+						or dist2D(ax, az, cx, cz) <= CONST.DRAKE_ALLY_NEAR_SELF_RADIUS
+					then
+						return true
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function shouldContestDrake(m, side, teamID, nav, comLevel, hpFrac, cx, cz, curFrame)
+	local drake = S.drakePos
+	if not drake or not isDrakeAlive() then
+		return false
+	end
+	if isCampBlacklisted(nav, drake.id, curFrame) then
+		return false
+	end
+	if hpFrac < CONST.DRAKE_MIN_HP_FRAC then
+		return false
+	end
+	if comLevel >= CONST.DRAKE_SOLO_MIN_LEVEL then
+		return true
+	end
+	if comLevel >= CONST.DRAKE_ALLY_MIN_LEVEL and hasNearbyAllyForDrake(m, teamID, side, cx, cz, drake.x, drake.z) then
+		return true
+	end
+	return false
+end
+
+-- Returns: "acted", "empty", or "blacklisted"
+local function engageJungleTarget(m, teamID, allyTeamID, side, comID, nav, target, isEpic, classId, role, hpFrac, manaFrac, cx, cz, distToFountain, curMetal, curFrame, combat, ownNexus, nearbyTurrets)
+	local targetId = target.id
+	if nav.campApproachId ~= targetId then
+		nav.campApproachId = targetId
+		nav.campApproachStartFrame = nil
+		nav.campReachedClose = false
+		nav.campMobId = nil
+		nav.campMobHp = nil
+	end
+
+	local dTarget = dist2D(cx, cz, target.x, target.z)
+	local scanRadius = isEpic and CONST.DRAKE_SCAN_RADIUS or CONST.JUNGLE_CAMP_SCAN_RADIUS
+
+	if dTarget <= CONST.JUNGLE_APPROACH_WATCH_RADIUS then
+		local mobID, mobCount, closestMobDist, mobX, mobZ, mobHp = findCampNeutralTarget(target.x, target.z, cx, cz, scanRadius)
+		local mobTakingDmg = mobID ~= nil
+			and nav.campMobId == mobID
+			and nav.campMobHp ~= nil
+			and mobHp ~= nil
+			and mobHp < (nav.campMobHp - 1)
+		local mobVisible = mobID ~= nil and isTargetVisibleToTeam(mobID, allyTeamID, closestMobDist)
+		nav.campMobId = mobID
+		nav.campMobHp = mobHp
+
+		if mobID and (mobTakingDmg or closestMobDist < CONST.JUNGLE_REACHED_MOB_RADIUS) then
+			nav.campReachedClose = true
+			nav.campApproachStartFrame = nil
+		else
+			if not nav.campApproachStartFrame then
+				nav.campApproachStartFrame = curFrame
+			elseif (curFrame - nav.campApproachStartFrame) > CONST.JUNGLE_APPROACH_TIMEOUT_FRAMES and not nav.campReachedClose then
+				-- Blocked by cliff for > 10s without dealing damage or entering melee pit (< 170 elmos): blacklist camp and escape!
+				nav.campBlacklist[targetId] = curFrame + CONST.JUNGLE_CAMP_BLACKLIST_FRAMES
+				if S.targetCampId[teamID] == targetId then
+					S.targetCampId[teamID] = nil
+				end
+				nav.campApproachId = nil
+				nav.campApproachStartFrame = nil
+				nav.campReachedClose = false
+				nav.campMobId = nil
+				nav.campMobHp = nil
+				local escX, escZ = pickOpenLaneEscapePoint(side, cx, cz, ownNexus, nearbyTurrets, nil, nil)
+				nav.unstickTargetX = escX
+				nav.unstickTargetZ = escZ
+				nav.unstickUntilFrame = curFrame + 90
+				issueMoveTo(comID, escX, escZ, false)
+				return "blacklisted"
+			end
+		end
+
+		if mobID then
+			-- Only issue CMD.ATTACK once the neutral monster is actually visible and within engagement range;
+			-- Spring silently drops CMD.ATTACK on fogged Gaia units, which otherwise stalls approach!
+			if mobVisible and closestMobDist <= CONST.JUNGLE_ATTACK_MAX_DIST then
+				issueAttackUnit(comID, mobID)
+				tryCastJungleAbilities(m, teamID, comID, classId, role, hpFrac, manaFrac, curFrame, combat, mobCount, closestMobDist, isEpic)
+			else
+				issueMoveTo(comID, mobX or target.x, mobZ or target.z, false)
+			end
+			return "acted"
+		elseif dTarget <= CONST.JUNGLE_CAMP_ARRIVE_RADIUS then
+			if not isEpic then
+				S.campEmptyUntil[targetId] = curFrame + CONST.JUNGLE_EMPTY_RETRY_FRAMES
+				if S.targetCampId[teamID] == targetId then
+					S.targetCampId[teamID] = nil
+				end
+			end
+			nav.campApproachId = nil
+			nav.campApproachStartFrame = nil
+			nav.campReachedClose = false
+			nav.campMobId = nil
+			nav.campMobHp = nil
+			return "empty"
+		end
+	else
+		nav.campApproachStartFrame = nil
+		nav.campReachedClose = false
+		nav.campMobId = nil
+		nav.campMobHp = nil
+	end
+
+	tryPlaceForwardWard(m, teamID, curFrame, cx, cz, target, distToFountain, curMetal)
+	issueMoveTo(comID, target.x, target.z, false)
+	return "acted"
 end
 
 local function isPointNearAnyEnemyTurret(m, side, x, z, radius)
@@ -1359,9 +1913,13 @@ local function tickBotTeam(m, teamID, curFrame)
 		return
 	end
 
+	local nav = getNavState(teamID)
+
 	-- 1. Active Recall Guard: never interrupt our own Recall channel
 	local recallEnd = tonumber((spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_recall_end_frame")) or 0) or 0
 	if recallEnd > curFrame then
+		nav.lastCheckFrame = nil
+		nav.unstickUntilFrame = 0
 		return
 	end
 
@@ -1389,6 +1947,7 @@ local function tickBotTeam(m, teamID, curFrame)
 	local role = S.teamRole[teamID] or "mid"
 	local laneKey = S.teamLane[teamID] or "mid"
 	local allyTeamID = m.allyTeamBySide and m.allyTeamBySide[side] or nil
+	local itemCount = getTeamItemCount(m, teamID)
 
 	local ownFountain = S.fountainPos[side]
 	local ownNexus = S.nexusPos[side] or ownFountain
@@ -1400,19 +1959,47 @@ local function tickBotTeam(m, teamID, curFrame)
 
 	local distToFountain = dist2D(cx, cz, ownFountain.x, ownFountain.z)
 
-	-- 2. Fountain Heal & Buy
-	if distToFountain <= CONST.FOUNTAIN_HEAL_RADIUS and (hpFrac < CONST.FOUNTAIN_READY_HP or manaFrac < CONST.FOUNTAIN_READY_MANA) then
-		S.retreating[teamID] = false
-		if distToFountain > CONST.FOUNTAIN_CENTER_RADIUS then
-			S.stoppedInFountain[teamID] = false
-			issueMoveTo(comID, ownFountain.x, ownFountain.z, false)
-		elseif not S.stoppedInFountain[teamID] then
-			S.stoppedInFountain[teamID] = true
-			if CMD and CMD.STOP then
-				issueOrder(comID, CMD.STOP, {}, 0)
+	-- 2. Fountain Heal & Shopping Hold (stay briefly so zzz_moba_shop auto-buy triggers cleanly)
+	if distToFountain <= CONST.FOUNTAIN_HEAL_RADIUS then
+		nav.lastCheckFrame = nil
+		nav.unstickUntilFrame = 0
+
+		local wantsShopHold = false
+		if itemCount < CONST.SHOP_MAX_ITEMS then
+			if nav.fountainShopHoldUntil > curFrame then
+				if curMetal < 350 or (itemCount > (nav.fountainShopStartItems or 0) and curMetal < 800) then
+					nav.fountainShopHoldUntil = 0
+				else
+					wantsShopHold = true
+				end
+			elseif curFrame >= (nav.fountainShopCooldownUntil or 0) and (curMetal >= 850 or (itemCount == 0 and curMetal >= 350)) then
+				nav.fountainShopHoldUntil = curFrame + CONST.FOUNTAIN_SHOP_HOLD_FRAMES
+				nav.fountainShopStartItems = itemCount
+				nav.fountainShopCooldownUntil = curFrame + CONST.FOUNTAIN_SHOP_COOLDOWN_FRAMES
+				wantsShopHold = true
 			end
+		else
+			nav.fountainShopHoldUntil = 0
 		end
-		return
+
+		if hpFrac < CONST.FOUNTAIN_READY_HP or manaFrac < CONST.FOUNTAIN_READY_MANA or wantsShopHold then
+			S.retreating[teamID] = false
+			if distToFountain > CONST.FOUNTAIN_CENTER_RADIUS then
+				S.stoppedInFountain[teamID] = false
+				issueMoveTo(comID, ownFountain.x, ownFountain.z, false)
+			elseif not S.stoppedInFountain[teamID] then
+				S.stoppedInFountain[teamID] = true
+				if CMD and CMD.STOP then
+					issueOrder(comID, CMD.STOP, {}, 0)
+				end
+			end
+			return
+		end
+	else
+		nav.fountainShopHoldUntil = 0
+		if distToFountain > 900 then
+			nav.fountainShopCooldownUntil = 0
+		end
 	end
 	S.stoppedInFountain[teamID] = false
 
@@ -1437,6 +2024,8 @@ local function tickBotTeam(m, teamID, curFrame)
 		local enemyWithin700 = combat.closestEnemyDist <= CONST.RECALL_SAFE_ENEMY_RADIUS
 		if (not enemyWithin700) and distToFountain > CONST.RECALL_MIN_FOUNTAIN_DIST then
 			if tryCastRecall(m, teamID, comID, curFrame) then
+				nav.lastCheckFrame = nil
+				nav.unstickUntilFrame = 0
 				return
 			end
 		end
@@ -1476,28 +2065,59 @@ local function tickBotTeam(m, teamID, curFrame)
 		return
 	end
 
+	-- 4b. Smart Shopping Recall (B): safely recall out of combat when holding enough Gold to buy items
+	if itemCount < CONST.SHOP_MAX_ITEMS
+		and distToFountain > CONST.SHOP_RECALL_MIN_FOUNTAIN_DIST
+		and hpFrac >= CONST.SHOP_RECALL_MIN_HP_FRAC
+		and combat.closestEnemyDist > CONST.SHOP_RECALL_SAFE_ENEMY_DIST
+	then
+		local shopGoldThreshold = (itemCount == 0) and CONST.SHOP_RECALL_FIRST_ITEM_GOLD or CONST.SHOP_RECALL_NEXT_ITEM_GOLD
+		if curMetal >= shopGoldThreshold then
+			local distToEnemyNexus = enemyNexus and dist2D(cx, cz, enemyNexus.x, enemyNexus.z) or 99999
+			if distToEnemyNexus > CONST.SHOP_RECALL_MIN_ENEMY_NEXUS_DIST then
+				local nearNeutralId = findClosestLivingNeutral(cx, cz, CONST.SHOP_RECALL_SAFE_NEUTRAL_DIST)
+				if nearNeutralId == nil then
+					if tryCastRecall(m, teamID, comID, curFrame) then
+						nav.lastCheckFrame = nil
+						nav.unstickUntilFrame = 0
+						return
+					end
+				end
+			end
+		end
+	end
+
+	-- 4c. Bulletproof Stuck Detection & Unstick Recovery (all bots — laners and junglers)
+	if updateStuckAndUnstick(teamID, side, comID, cx, cz, distToFountain, curFrame, combat, ownNexus, nearbyTurrets) then
+		return
+	end
+
 	-- 5. Active R (D-Gun Ultimate) Execution Check (Level >= 4)
 	if tryCastDgunUltimate(teamID, comID, comLevel, curEnergy, curFrame, combat) then
 		return
 	end
 
-	-- 6. Support Healing/Shielding Priority (even if slightly outside 420 range)
-	if (classId == "support" or role == "support") and combat.hurtAllyCom then
-		if combat.hurtAllyCom.dist <= CONST.SUPPORT_CAST_RADIUS then
+	-- 6. Support Healing/Shielding Priority (self or allied Commander within 440 elmos < 78% HP)
+	if classId == "support" or role == "support" then
+		if combat.hurtAllyCom then
+			if combat.hurtAllyCom.dist <= CONST.SUPPORT_CAST_RADIUS then
+				tryCastAbility(m, teamID, comID, "q", curFrame)
+				if combat.hurtAllyCom.hpFrac < 0.65 or combat.closestEnemyCom ~= nil then
+					tryCastAbility(m, teamID, comID, "w", curFrame)
+				end
+			else
+				-- Close the gap to heal/shield an injured allied Commander within 600 elmos
+				if not isPointInsideUntankedTurret(combat.hurtAllyCom.x, combat.hurtAllyCom.z, nearbyTurrets, CONST.TURRET_DANGER_RADIUS) then
+					issueMoveTo(comID, combat.hurtAllyCom.x, combat.hurtAllyCom.z, false)
+					return
+				end
+			end
+		elseif hpFrac < CONST.SUPPORT_ALLY_HP_THRESHOLD and distToFountain > CONST.FOUNTAIN_HEAL_RADIUS then
 			tryCastAbility(m, teamID, comID, "q", curFrame)
-			if combat.hurtAllyCom.hpFrac < 0.65 or combat.closestEnemyCom ~= nil then
-				tryCastAbility(m, teamID, comID, "w", curFrame)
-			end
-		else
-			-- Close the gap to heal/shield an injured allied Commander within 600 elmos
-			if not isPointInsideUntankedTurret(combat.hurtAllyCom.x, combat.hurtAllyCom.z, nearbyTurrets, CONST.TURRET_DANGER_RADIUS) then
-				issueMoveTo(comID, combat.hurtAllyCom.x, combat.hurtAllyCom.z, false)
-				return
-			end
 		end
 	end
 
-	-- 7. Jungle Role (after firstJungleSeconds): clear own camps, skirmish if enemy Com nearby, else roam/push
+	-- 7. Jungle Role (after firstJungleSeconds): contest Drake, clear own camps in open corridor order, skirmish, or gank
 	if role == "jungle" and curFrame >= S.firstJungleFrame then
 		-- If an enemy Champion is right here, fight them!
 		if combat.closestEnemyCom and combat.bestTarget then
@@ -1516,28 +2136,35 @@ local function tickBotTeam(m, teamID, curFrame)
 			return
 		end
 
-		local camp = findNearestLivingCamp(side, teamID, cx, cz, curFrame)
-		if camp then
-			local dCamp = dist2D(cx, cz, camp.x, camp.z)
-			if dCamp <= CONST.JUNGLE_CAMP_SCAN_RADIUS then
-				local mobID, mobCount = findCampNeutralTarget(camp.x, camp.z, cx, cz)
-				if mobID then
-					issueAttackUnit(comID, mobID)
-					if manaFrac >= 0.35 and (mobCount >= 2 or dCamp <= 260) then
-						tryCastAbility(m, teamID, comID, "q", curFrame)
-					end
-					return
-				elseif dCamp <= CONST.JUNGLE_CAMP_ARRIVE_RADIUS then
-					S.campEmptyUntil[camp.id] = curFrame + CONST.JUNGLE_EMPTY_RETRY_FRAMES
-					S.targetCampId[teamID] = nil
-				end
+		-- Contest Elemental Drake at Lv >= 5 with nearby allies or Lv >= 6 solo when healthy
+		if shouldContestDrake(m, side, teamID, nav, comLevel, hpFrac, cx, cz, curFrame) then
+			local drakeStatus = engageJungleTarget(
+				m, teamID, allyTeamID, side, comID, nav, S.drakePos, true,
+				classId, role, hpFrac, manaFrac, cx, cz, distToFountain, curMetal, curFrame, combat, ownNexus, nearbyTurrets
+			)
+			if drakeStatus == "acted" or drakeStatus == "blacklisted" then
+				return
 			end
-			tryPlaceForwardWard(m, teamID, curFrame, cx, cz, camp, distToFountain, curMetal)
-			issueMoveTo(comID, camp.x, camp.z, false)
-			return
 		end
 
-		-- All own camps are dead: look for a nearby gank before falling through to lane push
+		local camp = findNextJungleCamp(side, teamID, nav, cx, cz, curFrame)
+		if camp then
+			local campStatus = engageJungleTarget(
+				m, teamID, allyTeamID, side, comID, nav, camp, false,
+				classId, role, hpFrac, manaFrac, cx, cz, distToFountain, curMetal, curFrame, combat, ownNexus, nearbyTurrets
+			)
+			if campStatus == "acted" or campStatus == "blacklisted" then
+				return
+			end
+			-- Camp was empty: immediately pick next non-blacklisted camp if available
+			local nextCamp = findNextJungleCamp(side, teamID, nav, cx, cz, curFrame)
+			if nextCamp then
+				issueMoveTo(comID, nextCamp.x, nextCamp.z, false)
+				return
+			end
+		end
+
+		-- All reachable camps are dead/blacklisted: look for a nearby gank before falling through to lane push
 		local gankPos = findRoamGankTarget(m, side, cx, cz)
 		if gankPos then
 			tryPlaceForwardWard(m, teamID, curFrame, cx, cz, gankPos, distToFountain, curMetal)
@@ -1686,6 +2313,7 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 		S.commanderByTeam[unitTeam] = unitID
 		if isAiTeam(unitTeam) then
 			S.stoppedInFountain[unitTeam] = false
+			resetNavTracking(unitTeam, false)
 		end
 	end
 end
@@ -1698,6 +2326,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 		S.commanderByTeam[unitTeam] = nil
 		S.retreating[unitTeam] = false
 		S.stoppedInFountain[unitTeam] = false
+		resetNavTracking(unitTeam, false)
 	end
 end
 

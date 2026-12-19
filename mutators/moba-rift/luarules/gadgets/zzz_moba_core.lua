@@ -22,6 +22,7 @@ if gadgetHandler:IsSyncedCode() then
 	local structuresSpawned = false
 	local commandersPositioned = false
 	local commanderBuildOptionsConfigured = false
+	local teamResourcesConfigured = false
 	local platesExpired = false
 
 	local PUBLIC_PARAM = { public = true }
@@ -552,7 +553,7 @@ if gadgetHandler:IsSyncedCode() then
 			commanderMode = tostring(modOpts.moba_commander_mode or "standard"),
 			inhibRespawn = math.max(1, tonumber(modOpts.moba_inhib_respawn) or 300),
 			turretPlating = tostring(modOpts.moba_turret_plating or "1") == "1",
-			passiveMetal = math.max(0, tonumber(modOpts.moba_passive_metal) or 4),
+			passiveMetal = math.max(0, tonumber(modOpts.moba_passive_metal) or 2),
 		}
 
 		local api = {
@@ -805,6 +806,20 @@ if gadgetHandler:IsSyncedCode() then
 		return api
 	end
 
+	local function configureTeamResources()
+		if not Spring.SetTeamResource then
+			return
+		end
+		local visibleTeams = getAllVisibleTeams()
+		for i = 1, #visibleTeams do
+			local tid = visibleTeams[i]
+			Spring.SetTeamResource(tid, "ms", 25000)
+			if Spring.SetTeamShareLevel then
+				Spring.SetTeamShareLevel(tid, "metal", 1.0)
+			end
+		end
+	end
+
 	local function initializeRulesParams()
 		Spring.SetGameRulesParam("moba_active", 1, PUBLIC_PARAM)
 		Spring.SetGameRulesParam("moba_blue_kills", 0, PUBLIC_PARAM)
@@ -837,6 +852,7 @@ if gadgetHandler:IsSyncedCode() then
 			Spring.SetTeamRulesParam(tid, "moba_cs", 0, PUBLIC_PARAM)
 			Spring.SetTeamRulesParam(tid, "moba_respawn_frame", 0, PUBLIC_PARAM)
 		end
+		configureTeamResources()
 	end
 
 	local function sweepHiddenTeamStarterUnits()
@@ -1170,6 +1186,7 @@ if gadgetHandler:IsSyncedCode() then
 		if not active then
 			return
 		end
+		configureTeamResources()
 		configureCommanderBuildOptions()
 		sculptFountainTerraces()
 		spawnAllStructures()
@@ -1197,6 +1214,13 @@ if gadgetHandler:IsSyncedCode() then
 				registerWard(unitID, unitTeam)
 			end
 		end
+	end
+
+	function gadget:AllowUnitTransfer(unitID, unitDefID, oldTeam, newTeam, capture)
+		if active then
+			return false
+		end
+		return true
 	end
 
 	function gadget:AllowUnitCreation(unitDefID, builderID, builderTeam, x, y, z)
@@ -1491,6 +1515,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		flushPendingHiddenCleanup()
 
+		if not teamResourcesConfigured and frame >= 1 then
+			configureTeamResources()
+			teamResourcesConfigured = true
+		end
 		if not commanderBuildOptionsConfigured and frame >= 1 then
 			configureCommanderBuildOptions()
 			commanderBuildOptionsConfigured = true
@@ -1546,10 +1574,17 @@ if gadgetHandler:IsSyncedCode() then
 			end
 
 			local pMetal = moba.modOptions.passiveMetal
-			if pMetal > 0 then
-				local visibleTeams = getAllVisibleTeams()
-				for i = 1, #visibleTeams do
-					moba.GrantTeamBounty(visibleTeams[i], pMetal, pMetal * 3)
+			local visibleTeams = getAllVisibleTeams()
+			for i = 1, #visibleTeams do
+				local tid = visibleTeams[i]
+				if Spring.GetTeamResources and Spring.SetTeamResource then
+					local _, curMs = Spring.GetTeamResources(tid, "metal")
+					if (tonumber(curMs) or 0) < 25000 then
+						Spring.SetTeamResource(tid, "ms", 25000)
+					end
+				end
+				if pMetal > 0 then
+					moba.GrantTeamBounty(tid, pMetal, pMetal * 3)
 				end
 			end
 

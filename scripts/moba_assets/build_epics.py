@@ -1345,7 +1345,7 @@ UNITDEFS: Dict[str, str] = {
 \t\texplodeas = "largeExplosionGeneric",
 \t\tfootprintx = 4,
 \t\tfootprintz = 4,
-\t\thealth = 5200,
+\t\thealth = 7500,
 \t\tmaxacc = 0.08,
 \t\tmaxdec = 0.14,
 \t\tmaxslope = 36,
@@ -1387,7 +1387,7 @@ UNITDEFS: Dict[str, str] = {
 \t\t\t\tname = "Elemental Breath",
 \t\t\t\tnoselfdamage = true,
 \t\t\t\trange = 360,
-\t\t\t\treloadtime = 1.6,
+\t\t\t\treloadtime = 1.50,
 \t\t\t\trgbcolor = "1.0 0.55 0.12",
 \t\t\t\tsoundhitwet = "sizzle",
 \t\t\t\tsoundstart = "lasrhvy2",
@@ -1397,7 +1397,7 @@ UNITDEFS: Dict[str, str] = {
 \t\t\t\tweapontype = "LaserCannon",
 \t\t\t\tweaponvelocity = 780,
 \t\t\t\tdamage = {{
-\t\t\t\t\tdefault = 125,
+\t\t\t\t\tdefault = 140,
 \t\t\t\t\tsubs = 5,
 \t\t\t\t}},
 \t\t\t}},
@@ -1426,7 +1426,7 @@ UNITDEFS: Dict[str, str] = {
 \t\texplodeas = "largeExplosionGeneric",
 \t\tfootprintx = 4,
 \t\tfootprintz = 4,
-\t\thealth = 6500,
+\t\thealth = 9000,
 \t\tmaxacc = 0.08,
 \t\tmaxdec = 0.14,
 \t\tmaxslope = 36,
@@ -1468,7 +1468,7 @@ UNITDEFS: Dict[str, str] = {
 \t\t\t\tname = "Void Crush Slam",
 \t\t\t\tnoselfdamage = true,
 \t\t\t\trange = 165,
-\t\t\t\treloadtime = 1.5,
+\t\t\t\treloadtime = 1.45,
 \t\t\t\trgbcolor = "0.90 0.25 1.0",
 \t\t\t\tsoundhitwet = "sizzle",
 \t\t\t\tsoundstart = "lasrmas2",
@@ -1478,7 +1478,7 @@ UNITDEFS: Dict[str, str] = {
 \t\t\t\tweapontype = "LaserCannon",
 \t\t\t\tweaponvelocity = 720,
 \t\t\t\tdamage = {{
-\t\t\t\t\tdefault = 145,
+\t\t\t\t\tdefault = 165,
 \t\t\t\t\tsubs = 5,
 \t\t\t\t}},
 \t\t\t}},
@@ -1507,7 +1507,7 @@ UNITDEFS: Dict[str, str] = {
 \t\texplodeas = "commander_explosion",
 \t\tfootprintx = 5,
 \t\tfootprintz = 5,
-\t\thealth = 14000,
+\t\thealth = 18500,
 \t\tmaxacc = 0,
 \t\tmaxdec = 0,
 \t\tmaxslope = 60,
@@ -1544,7 +1544,7 @@ UNITDEFS: Dict[str, str] = {
 \t\t\t\tname = "Corrosive Acid Spit",
 \t\t\t\tnoselfdamage = true,
 \t\t\t\trange = 480,
-\t\t\t\treloadtime = 1.25,
+\t\t\t\treloadtime = 1.20,
 \t\t\t\trgbcolor = "0.65 0.25 1.0",
 \t\t\t\tsoundhitwet = "sizzle",
 \t\t\t\tsoundstart = "lasrhvy2",
@@ -1554,7 +1554,7 @@ UNITDEFS: Dict[str, str] = {
 \t\t\t\tweapontype = "LaserCannon",
 \t\t\t\tweaponvelocity = 920,
 \t\t\t\tdamage = {{
-\t\t\t\t\tdefault = 175,
+\t\t\t\t\tdefault = 260,
 \t\t\t\t\tsubs = 5,
 \t\t\t\t}},
 \t\t\t}},
@@ -2075,7 +2075,7 @@ EPIC_SPECS: List[Dict[str, Any]] = [
     {
         "unit_id": "zzz_moba_baron",
         "title": "Baron Nashor",
-        "subtitle": "Gaia Raid Boss  |  14,000 HP  |  Dual Weapons",
+        "subtitle": "Gaia Raid Boss  |  18,500 HP  |  Dual Weapons",
         "badge": "BOSS",
         "builder": build_baron,
         "tex_cfg": {
@@ -2094,7 +2094,7 @@ EPIC_SPECS: List[Dict[str, Any]] = [
     {
         "unit_id": "zzz_moba_drake",
         "title": "Elemental Drake",
-        "subtitle": "Gaia Epic Boss  |  5,200 HP  |  Fiery Breath",
+        "subtitle": "Gaia Epic Boss  |  7,500 HP  |  Fiery Breath",
         "badge": "DRAKE",
         "builder": build_drake,
         "tex_cfg": {
@@ -2113,7 +2113,7 @@ EPIC_SPECS: List[Dict[str, Any]] = [
     {
         "unit_id": "zzz_moba_herald",
         "title": "Rift Herald",
-        "subtitle": "Gaia Epic Boss  |  6,500 HP  |  Void Crush",
+        "subtitle": "Gaia Epic Boss  |  9,000 HP  |  Void Crush",
         "badge": "VOID",
         "builder": build_herald,
         "tex_cfg": {

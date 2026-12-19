@@ -152,7 +152,7 @@ local FALLBACK_CFG = {
 			role = "Ranged Carry",
 			statSummary = "+18% Rng, +15% Dmg, +8% Spd, -15% HP",
 			abilities = {
-				q = { name = "Overclock", shortLabel = "Overclock", cooldown = 10, manaCost = 140, description = "Overcharge weapons for -35% reload time for 4.0s." },
+				q = { name = "Overclock", shortLabel = "Overclock", cooldown = 10, manaCost = 140, description = "Overcharge weapons for -38% reload time for 4.5s." },
 				w = { name = "Tactical Dash", shortLabel = "Dash", cooldown = 14, manaCost = 180, description = "Surge forward with +85% move speed for 2.2s." },
 			},
 		},
@@ -162,7 +162,7 @@ local FALLBACK_CFG = {
 			role = "Frontline Bruiser",
 			statSummary = "+35% HP, +25 HP/s, -5% Rng, -5% Spd",
 			abilities = {
-				q = { name = "Seismic Slam", shortLabel = "Slam", cooldown = 10, manaCost = 150, description = "Smash ground for 260 AoE damage & 35% slow (220r)." },
+				q = { name = "Seismic Slam", shortLabel = "Slam", cooldown = 10, manaCost = 150, description = "Smash ground for 440 (+14%/lvl) AoE damage & 35% slow (240r)." },
 				w = { name = "Iron Bastion", shortLabel = "Bastion", cooldown = 16, manaCost = 200, description = "Gain 45% damage reduction & +20% speed for 3.5s." },
 			},
 		},
@@ -172,7 +172,7 @@ local FALLBACK_CFG = {
 			role = "Arcane Caster",
 			statSummary = "+450 Mana, +18 MP/s, -18% CD, -12% HP",
 			abilities = {
-				q = { name = "Arcane Nova", shortLabel = "Nova", cooldown = 9, manaCost = 180, description = "Unleash a 320-damage AoE plasma burst (280r)." },
+				q = { name = "Arcane Nova", shortLabel = "Nova", cooldown = 9, manaCost = 180, description = "Unleash a 500 (+15%/lvl) AoE plasma burst (290r)." },
 				w = { name = "Phase Blink", shortLabel = "Blink", cooldown = 15, manaCost = 220, description = "Blink 260 elmos forward along facing, crossing walls." },
 			},
 		},
@@ -182,7 +182,7 @@ local FALLBACK_CFG = {
 			role = "Tactical Enchanter",
 			statSummary = "+15% HP, +15 MP/s, +1 Ward, -10% Dmg",
 			abilities = {
-				q = { name = "Nano-Mend Pulse", shortLabel = "Mend", cooldown = 11, manaCost = 160, description = "Heal self & allied Commanders within 420r for +18% HP." },
+				q = { name = "Nano-Mend Pulse", shortLabel = "Mend", cooldown = 11, manaCost = 160, description = "Heal self & allied Commanders within 450r for +20% HP." },
 				w = { name = "Aegis Barrier", shortLabel = "Barrier", cooldown = 16, manaCost = 200, description = "Grant self & nearby allies 35% DR & +25% speed (3.5s)." },
 			},
 		},
@@ -193,15 +193,15 @@ local FALLBACK_CFG = {
 		"vampiric_siphon", "aegis_cloak", "oracle_sweeper",
 	},
 	items = {
-		boots_swift     = { id = "boots_swift",     name = "Strider Boots",   cost = 300, unique = true,  consumable = false, color = { 0.32, 0.78, 0.96 }, summary = "+22% Move Speed, +25% Turn Rate" },
-		infinity_core   = { id = "infinity_core",   name = "Infinity Core",   cost = 650, unique = false, consumable = false, color = { 0.96, 0.36, 0.24 }, summary = "+28% Weapon Damage" },
-		rapid_coil      = { id = "rapid_coil",      name = "Rapid-Fire Coil", cost = 600, unique = false, consumable = false, color = { 0.98, 0.76, 0.20 }, summary = "-20% Weapon Reload Time" },
-		titan_plate     = { id = "titan_plate",     name = "Titan Plating",   cost = 600, unique = false, consumable = false, color = { 0.34, 0.82, 0.44 }, summary = "+35% Max HP, +18 HP/s Regen" },
-		mana_reactor    = { id = "mana_reactor",    name = "Arcane Reactor",  cost = 500, unique = false, consumable = false, color = { 0.38, 0.56, 0.98 }, summary = "+600 Max Mana, +25 Mana/s, -18% Q/W/R CD" },
-		siege_optics    = { id = "siege_optics",    name = "Sniper Optics",   cost = 700, unique = true,  consumable = false, color = { 0.94, 0.52, 0.82 }, summary = "+20% Weapon Range, +150 Sight Radius" },
-		vampiric_siphon = { id = "vampiric_siphon", name = "Nano-Siphon",     cost = 650, unique = true,  consumable = false, color = { 0.86, 0.18, 0.38 }, summary = "+12% Weapon Damage, 15% Lifesteal" },
-		aegis_cloak     = { id = "aegis_cloak",     name = "Phantom Cloak",   cost = 550, unique = true,  consumable = false, color = { 0.62, 0.44, 0.94 }, summary = "+15% Speed, Tactical Cloak (20 Mana/s)" },
-		oracle_sweeper  = { id = "oracle_sweeper",  name = "Oracle Sweeper",  cost = 100, unique = false, consumable = true,  color = { 0.96, 0.86, 0.34 }, summary = "10s Pulse: Reveals & Destroys Enemy Wards (+30g)" },
+		boots_swift     = { id = "boots_swift",     name = "Strider Boots",   cost = 350,  unique = true,  consumable = false, color = { 0.32, 0.78, 0.96 }, summary = "+22% Move Speed, +25% Turn Rate" },
+		infinity_core   = { id = "infinity_core",   name = "Infinity Core",   cost = 1050, unique = false, consumable = false, color = { 0.96, 0.36, 0.24 }, summary = "+28% Weapon Damage" },
+		rapid_coil      = { id = "rapid_coil",      name = "Rapid-Fire Coil", cost = 950,  unique = false, consumable = false, color = { 0.98, 0.76, 0.20 }, summary = "-20% Weapon Reload Time" },
+		titan_plate     = { id = "titan_plate",     name = "Titan Plating",   cost = 950,  unique = false, consumable = false, color = { 0.34, 0.82, 0.44 }, summary = "+35% Max HP, +18 HP/s Regen" },
+		mana_reactor    = { id = "mana_reactor",    name = "Arcane Reactor",  cost = 800,  unique = false, consumable = false, color = { 0.38, 0.56, 0.98 }, summary = "+600 Max Mana, +25 Mana/s, -18% Q/W/R CD" },
+		siege_optics    = { id = "siege_optics",    name = "Sniper Optics",   cost = 1100, unique = true,  consumable = false, color = { 0.94, 0.52, 0.82 }, summary = "+20% Weapon Range, +150 Sight Radius" },
+		vampiric_siphon = { id = "vampiric_siphon", name = "Nano-Siphon",     cost = 1000, unique = true,  consumable = false, color = { 0.86, 0.18, 0.38 }, summary = "+12% Weapon Damage, 15% Lifesteal" },
+		aegis_cloak     = { id = "aegis_cloak",     name = "Phantom Cloak",   cost = 850,  unique = true,  consumable = false, color = { 0.62, 0.44, 0.94 }, summary = "+15% Speed, Tactical Cloak (20 Mana/s)" },
+		oracle_sweeper  = { id = "oracle_sweeper",  name = "Oracle Sweeper",  cost = 100,  unique = false, consumable = true,  color = { 0.96, 0.86, 0.34 }, summary = "10s Pulse: Reveals & Destroys Enemy Wards (+30g)" },
 	},
 }
 

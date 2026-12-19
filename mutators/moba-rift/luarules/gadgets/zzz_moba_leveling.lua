@@ -25,18 +25,18 @@ if gadgetHandler:IsSyncedCode() then
 	local PUBLIC_PARAM = { public = true }
 	local MAX_LEVEL = 10
 	local XP_TO_NEXT = {
-		[1] = 200,
-		[2] = 350,
-		[3] = 520,
-		[4] = 720,
-		[5] = 950,
-		[6] = 1250,
-		[7] = 1600,
-		[8] = 2000,
-		[9] = 2500,
+		[1] = 320,
+		[2] = 520,
+		[3] = 760,
+		[4] = 1050,
+		[5] = 1400,
+		[6] = 1800,
+		[7] = 2250,
+		[8] = 2750,
+		[9] = 3300,
 		[10] = 0,
 	}
-	local PASSIVE_XP_PER_SEC = 4
+	local PASSIVE_XP_PER_SEC = 2.5
 	local PASSIVE_TICK_FRAMES = 30
 	local PROXIMITY_SHARE_MULTI = 0.65
 	local LEVEL_UP_HEAL_FRAC = 0.15

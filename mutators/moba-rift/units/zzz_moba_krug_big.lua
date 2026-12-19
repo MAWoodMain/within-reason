@@ -16,7 +16,7 @@ return {
 		explodeas = "mediumExplosionGeneric",
 		footprintx = 3,
 		footprintz = 3,
-		health = 1450,
+		health = 1350,
 		maxacc = 0.2,
 		maxdec = 0.3,
 		maxslope = 36,
@@ -71,7 +71,7 @@ return {
 				weapontype = "LaserCannon",
 				weaponvelocity = 820,
 				damage = {
-					default = 58,
+					default = 52,
 					subs = 5,
 				},
 			},
