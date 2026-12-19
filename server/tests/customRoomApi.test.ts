@@ -1102,21 +1102,52 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       },
     });
 
-    // Unauthenticated catalog check fails 401
+    // Unauthenticated catalog checks fail 401
     const unauthMut = await fetch(`${baseUrl}/api/catalog/mutators`);
     expect(unauthMut.status).toBe(401);
+    const unauthCustomUnits = await fetch(`${baseUrl}/api/catalog/custom-units`);
+    expect(unauthCustomUnits.status).toBe(401);
 
-    // Authenticated catalog lists built-in within-reason-test-pack
+    // Authenticated catalog exposes standalone custom units (and mode filtering)
     const catRes = await fetch(`${baseUrl}/api/catalog/mutators`, {
       headers: { 'x-host-secret': HOST_SECRET },
     });
     expect(catRes.status).toBe(200);
     const catBody = (await catRes.json()) as {
-      mutators: Array<{ id: string; units: Array<{ id: string }> }>;
+      units: Array<{ id: string; modes?: string[] }>;
+      mutators: Array<{ id: string; kind?: string; units: Array<{ id: string }> }>;
     };
-    const pack = catBody.mutators.find((m) => m.id === 'within-reason-test-pack');
-    expect(pack).toBeTruthy();
-    expect(pack!.units.length).toBeGreaterThanOrEqual(4);
+    expect(catBody.units.length).toBeGreaterThanOrEqual(4);
+    expect(catBody.units.map((u) => u.id)).toContain('zzz_test_arc_spire');
+    expect(catBody.units.map((u) => u.id)).toContain('zzz_test_prism_tank');
+
+    const stdUnitsRes = await fetch(
+      `${baseUrl}/api/catalog/custom-units?mode=standard`,
+      { headers: { 'x-host-secret': HOST_SECRET } },
+    );
+    expect(stdUnitsRes.status).toBe(200);
+    const stdUnitsBody = (await stdUnitsRes.json()) as {
+      units: Array<{ id: string }>;
+    };
+    expect(stdUnitsBody.units.map((u) => u.id)).toContain('zzz_test_prism_tank');
+    expect(stdUnitsBody.units.map((u) => u.id)).toContain('zzz_test_arc_spire');
+
+    const mobaUnitsRes = await fetch(
+      `${baseUrl}/api/catalog/custom-units?mode=moba`,
+      { headers: { 'x-host-secret': HOST_SECRET } },
+    );
+    expect(mobaUnitsRes.status).toBe(200);
+    const mobaUnitsBody = (await mobaUnitsRes.json()) as {
+      units: Array<{ id: string }>;
+    };
+    expect(mobaUnitsBody.units.map((u) => u.id)).toContain('zzz_test_arc_spire');
+    expect(mobaUnitsBody.units.map((u) => u.id)).not.toContain('zzz_test_prism_tank');
+
+    const badModeRes = await fetch(
+      `${baseUrl}/api/catalog/custom-units?mode=bogus`,
+      { headers: { 'x-host-secret': HOST_SECRET } },
+    );
+    expect(badModeRes.status).toBe(400);
 
     // Create custom room
     const createRes = await fetch(`${baseUrl}/api/rooms`, {
@@ -1143,7 +1174,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     );
     await helper.waitForMessage((m) => m.type === 'room_state');
 
-    // Enable within-reason-test-pack via update_custom_config.mutatorIds
+    // Enable standalone custom units via update_custom_config.enabledCustomUnits
     const updatedPromise = helper.waitNextMessage(
       (m) =>
         m.type === 'room_state' &&
@@ -1152,16 +1183,16 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     helper.ws.send(
       JSON.stringify({
         type: 'update_custom_config',
-        mutatorIds: ['within-reason-test-pack'],
+        enabledCustomUnits: ['zzz_test_arc_spire', 'zzz_test_prism_tank'],
       }),
     );
     const updatedMsg = await updatedPromise;
     if (updatedMsg.type !== 'room_state') throw new Error('expected room_state');
     const mutSpec = updatedMsg.state.customLobby!.mutators![0];
-    expect(mutSpec.id).toBe('within-reason-test-pack');
+    expect(mutSpec.id).toMatch(/^custom-units-[0-9a-f]{12}$/);
     expect(mutSpec.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(mutSpec.downloadUrl).toBe(
-      `/api/rooms/${created.roomId}/mutators/within-reason-test-pack.sdz`,
+      `/api/rooms/${created.roomId}/mutators/${mutSpec.id}.sdz`,
     );
 
     // Unauthenticated download returns 401
@@ -1187,7 +1218,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const launchBody = (await launchRes.json()) as {
       mutators?: Array<{ id: string; sha256: string }>;
     };
-    expect(launchBody.mutators?.[0]?.id).toBe('within-reason-test-pack');
+    expect(launchBody.mutators?.[0]?.id).toBe(mutSpec.id);
     expect(launchBody.mutators?.[0]?.sha256).toBe(mutSpec.sha256);
 
     // start_match forwards customMutatorArchives to matchController
@@ -1205,7 +1236,67 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       mutSpec.gameType,
     );
 
+    const stoppedPromise = helper.waitNextMessage(
+      (m) => m.type === 'match_status' && m.status === 'STOPPED',
+    );
+    helper.ws.send(JSON.stringify({ type: 'stop_match' }));
+    await stoppedPromise;
     helper.ws.close();
+
+    // MOBA room rejects standard-only custom unit on create and WS update, allows moba-tagged unit
+    const badMobaCreate = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        gameMode: 'moba',
+        passcode: 'moba-pass',
+        hostName: 'MobaHost',
+        enabledCustomUnits: ['zzz_test_prism_tank'],
+      }),
+    });
+    expect(badMobaCreate.status).toBe(400);
+
+    const okMobaCreate = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        gameMode: 'moba',
+        passcode: 'moba-pass',
+        hostName: 'MobaHost',
+        enabledCustomUnits: ['zzz_test_arc_spire'],
+      }),
+    });
+    expect(okMobaCreate.status).toBe(201);
+    const mobaCreated = (await okMobaCreate.json()) as {
+      roomId: string;
+      hostToken: string;
+    };
+    const mobaWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${encodeURIComponent(mobaCreated.roomId)}&token=${encodeURIComponent(mobaCreated.hostToken)}`,
+    );
+    await mobaWs.waitForMessage((m) => m.type === 'room_state');
+    const wsErrPromise = mobaWs.waitNextMessage((m) => m.type === 'error');
+    mobaWs.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        enabledCustomUnits: ['zzz_test_prism_tank'],
+      }),
+    );
+    const wsErr = await wsErrPromise;
+    expect(wsErr.type).toBe('error');
+    if (wsErr.type === 'error') {
+      expect(wsErr.code).toBe('INVALID_MUTATOR');
+      expect(wsErr.message).toMatch(/not enabled for game mode "moba"/i);
+    }
+    mobaWs.ws.close();
   });
 
   it('tracks map playCount & lastPlayedAt in GET /api/catalog/maps after start_match in custom and resume modes', async () => {
@@ -1726,6 +1817,11 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       mutSpec.gameType,
     );
 
+    const stoppedPromise = helper.waitNextMessage(
+      (m) => m.type === 'match_status' && m.status === 'STOPPED',
+    );
+    helper.ws.send(JSON.stringify({ type: 'stop_match' }));
+    await stoppedPromise;
     helper.ws.close();
   });
 
@@ -1912,6 +2008,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
             name: 'MOBA Extra Unit',
             kind: 'unit',
             description: 'Test extra unit',
+            modes: ['standard', 'moba'],
             files: ['units/zzz_moba_extra_unit.lua'],
           },
         ],

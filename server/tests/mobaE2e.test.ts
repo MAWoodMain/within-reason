@@ -210,11 +210,22 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       }
     }
 
+    expect(() =>
+      svc.buildModeArchiveForGameType(
+        MOBA_MODE_PACK_ID,
+        baseGameType,
+        'moba-unit-test-rejected',
+        ['zzz_test_prism_tank'],
+        'moba',
+      ),
+    ).toThrow(/not enabled for game mode "moba"/i);
+
     const composedArchive = svc.buildModeArchiveForGameType(
       MOBA_MODE_PACK_ID,
       baseGameType,
       'moba-unit-test-composed',
       ['zzz_test_arc_spire'],
+      'moba',
     );
     expect(composedArchive.spec.id).toMatch(/^moba-rift-plus-[0-9a-f]{12}$/);
     const composedEntries = listZipEntries(composedArchive.archivePath);
