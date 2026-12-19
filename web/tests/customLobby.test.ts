@@ -20,6 +20,7 @@ import {
   importChobbyPresets,
   savePreset,
 } from '../src/api.js';
+import { CreateRoomView } from '../src/components/CreateRoom.js';
 import {
   buildLauncherHelpModalBody,
   LAUNCHER_STATE_STORAGE_KEY,
@@ -485,6 +486,7 @@ interface FakeNode {
   listeners: Record<string, Array<(event?: unknown) => void>>;
   setAttribute(k: string, v: string): void;
   getAttribute(k: string): string | null;
+  removeAttribute(k: string): void;
   append(...nodes: Array<FakeNode | string>): void;
   appendChild(node: FakeNode): FakeNode;
   replaceChildren(...nodes: FakeNode[]): void;
@@ -526,6 +528,9 @@ function createFakeDom(): {
       },
       getAttribute(k: string) {
         return k in this.attrs ? this.attrs[k] : null;
+      },
+      removeAttribute(k: string) {
+        delete this.attrs[k];
       },
       append(...nodes: Array<FakeNode | string>) {
         for (const n of nodes) {
@@ -1974,5 +1979,101 @@ describe('MOBA mode constants, helpers, API, and lobby components', () => {
     m2Selects[0].value = '';
     m2Selects[0].dispatch('change');
     expect(slotUpdates[1]).toEqual({ playerNum: 1, lane: null });
+  });
+});
+
+describe('CreateRoomView New Custom Game form', () => {
+  it('omits map selection controls, skips catalog fetch, and defaults map on server', async () => {
+    const { root } = createFakeDom();
+    const fetchSpy = mockJsonFetch(201, {
+      roomId: 'room-custom-1',
+      hostToken: 'tok-host',
+      memberId: 'mem-1',
+      state: {
+        roomId: 'room-custom-1',
+        mode: 'custom',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        replay: null,
+        targetFrame: 0,
+        maxAIsPerWorker: 24,
+        slots: [],
+        members: [],
+        matchStatus: 'IDLE',
+        customLobby: {
+          title: 'Friday BAR Night',
+          engineVersion: '2026',
+          gameType: 'Beyond All Reason',
+          mapName: 'Supreme Isthmus v2.1',
+          startPosType: 2,
+          allyTeams: [],
+          startBoxPresetIndex: null,
+          modOptions: {},
+          mapOptions: {},
+          mutators: [],
+        },
+      },
+    });
+
+    const entered: Array<{ roomId: string; mapName?: string }> = [];
+    new CreateRoomView(root, {
+      initialInviteRoomId: null,
+      initialHostAuthenticated: true,
+      onEnterRoom: (session, state) => {
+        entered.push({
+          roomId: session.roomId,
+          mapName: state.customLobby?.mapName,
+        });
+      },
+    });
+
+    // No map catalog request on mount and no map selection controls rendered
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(
+      findNodes(root, (n) => n.attrs.id === 'custom-map-name'),
+    ).toHaveLength(0);
+    expect(findNodes(root, (n) => n.tagName === 'SELECT')).toHaveLength(0);
+    const text = collectAllText(root);
+    expect(text).not.toContain('Starting Map');
+    expect(text).toContain('Supreme Isthmus v2.1');
+
+    // Fill title, passcode, and player name and submit
+    const titleInput = findNodes(
+      root,
+      (n) => n.attrs.id === 'custom-room-title',
+    )[0];
+    const passcodeInput = findNodes(
+      root,
+      (n) => n.attrs.id === 'host-passcode-input',
+    )[0];
+    const nameInput = findNodes(
+      root,
+      (n) => n.attrs.id === 'host-name-input',
+    )[0];
+    const form = findNodes(root, (n) => n.tagName === 'FORM')[0];
+
+    titleInput.value = 'Friday BAR Night';
+    titleInput.dispatch('input');
+    passcodeInput.value = 'secret123';
+    passcodeInput.dispatch('input');
+    nameInput.value = 'Alex';
+    nameInput.dispatch('input');
+
+    form.dispatch('submit');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe('/api/rooms');
+    const body = JSON.parse(String(init?.body));
+    expect(body).toEqual({
+      mode: 'custom',
+      passcode: 'secret123',
+      hostName: 'Alex',
+      title: 'Friday BAR Night',
+    });
+    expect(body).not.toHaveProperty('mapName');
+    expect(entered).toEqual([
+      { roomId: 'room-custom-1', mapName: 'Supreme Isthmus v2.1' },
+    ]);
   });
 });

@@ -2729,52 +2729,9 @@ body {
   font-size: 0.78rem;
 }
 
-/* CreateRoom Custom Map Quick Picker */
+/* CreateRoom Host Mode Tabs */
 .host-mode-tabs {
   margin-block-start: -0.2rem;
-}
-
-.custom-map-input-row {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.custom-map-input-row .input {
-  flex: 1 1 auto;
-}
-
-.custom-map-quick-preview {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-input);
-}
-
-.custom-map-quick-thumb {
-  width: 64px;
-  height: 64px;
-  object-fit: contain;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-control);
-  background: #070a0f;
-  flex: none;
-}
-
-.custom-map-quick-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-}
-
-.custom-map-quick-title {
-  font-family: var(--font-display);
-  font-size: 0.98rem;
-  letter-spacing: 0.04em;
-  color: var(--text);
 }
 
 /* MapAndBoxesPanel */
