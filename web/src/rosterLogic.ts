@@ -1,5 +1,4 @@
 import type {
-  LocalReplayEntry,
   MatchStatus,
   MatchSyncProgress,
   PlayerLoadState,
@@ -561,23 +560,4 @@ export function formatSyncBarrierCaption(
   syncProgress: MatchSyncProgress,
 ): string {
   return `Syncing at ${formatFramesAsTime(syncProgress.frame)} — ${syncProgress.synced}/${syncProgress.total} clients ready`;
-}
-
-export function filterLocalReplays(
-  replays: LocalReplayEntry[],
-  query: string,
-): LocalReplayEntry[] {
-  const terms = query
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((t) => t.length > 0);
-  if (terms.length === 0) {
-    return replays;
-  }
-  return replays.filter((entry) => {
-    const haystack =
-      `${entry.fileName} ${formatReplayDate(entry.mtimeMs)}`.toLowerCase();
-    return terms.every((term) => haystack.includes(term));
-  });
 }

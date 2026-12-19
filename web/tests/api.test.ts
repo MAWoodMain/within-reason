@@ -9,7 +9,6 @@ import {
   fetchRoomState,
   joinRoom,
   leaveRoomSession,
-  listLocalReplays,
   loginHost,
   logoutAuth,
 } from '../src/api.js';
@@ -146,20 +145,6 @@ describe('web api auth and credentials', () => {
   });
 
   it('omits X-Host-Secret when hostSecret is omitted and sends same-origin credentials on all requests', async () => {
-    const replaysSpy = mockJsonFetch(200, { replays: [] });
-    await listLocalReplays();
-    expect(replaysSpy).toHaveBeenCalledWith('/api/local-replays', {
-      credentials: 'same-origin',
-      headers: {},
-    });
-
-    const replaysWithSecretSpy = mockJsonFetch(200, { replays: [] });
-    await listLocalReplays('manual-secret');
-    expect(replaysWithSecretSpy).toHaveBeenCalledWith('/api/local-replays', {
-      credentials: 'same-origin',
-      headers: { 'X-Host-Secret': 'manual-secret' },
-    });
-
     const createSpy = mockJsonFetch(200, {
       roomId: 'r1',
       hostToken: 'ht',
@@ -168,7 +153,7 @@ describe('web api auth and credentials', () => {
     });
     await createRoom({
       passcode: 'pass',
-      localReplayFile: 'demo.sdfz',
+      replayUrl: 'https://bar-rts.com/replays/demo.sdfz',
     });
     expect(createSpy).toHaveBeenCalledWith('/api/rooms', {
       method: 'POST',
@@ -176,7 +161,31 @@ describe('web api auth and credentials', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         passcode: 'pass',
-        localReplayFile: 'demo.sdfz',
+        replayUrl: 'https://bar-rts.com/replays/demo.sdfz',
+      }),
+    });
+
+    const createWithSecretSpy = mockJsonFetch(200, {
+      roomId: 'r1',
+      hostToken: 'ht',
+      memberId: 'm1',
+      state: {},
+    });
+    await createRoom({
+      hostSecret: 'manual-secret',
+      passcode: 'pass',
+      replayUrl: 'https://bar-rts.com/replays/demo.sdfz',
+    });
+    expect(createWithSecretSpy).toHaveBeenCalledWith('/api/rooms', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Host-Secret': 'manual-secret',
+      },
+      body: JSON.stringify({
+        passcode: 'pass',
+        replayUrl: 'https://bar-rts.com/replays/demo.sdfz',
       }),
     });
 

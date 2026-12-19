@@ -11,7 +11,6 @@ import type {
   LobbyChatMessage,
   LobbyPreset,
   LobbyPresetBot,
-  LocalReplayEntry,
   MatchStatus,
   MatchTelemetry,
   MobaLaneRole,
@@ -145,21 +144,6 @@ export async function leaveRoomSession(): Promise<void> {
   await parseJsonResponse<{ ok?: boolean }>(res);
 }
 
-export async function listLocalReplays(
-  hostSecret?: string,
-): Promise<LocalReplayEntry[]> {
-  const headers: Record<string, string> = {};
-  if (typeof hostSecret === 'string' && hostSecret.length > 0) {
-    headers['X-Host-Secret'] = hostSecret;
-  }
-  const res = await fetch('/api/local-replays', {
-    credentials: 'same-origin',
-    headers,
-  });
-  const data = await parseJsonResponse<{ replays?: LocalReplayEntry[] }>(res);
-  return Array.isArray(data.replays) ? data.replays : [];
-}
-
 export async function createRoom(params: {
   hostSecret?: string;
   passcode: string;
@@ -167,7 +151,6 @@ export async function createRoom(params: {
   targetFrame?: number;
   file?: File;
   replayUrl?: string;
-  localReplayFile?: string;
 }): Promise<CreateRoomResponse> {
   const hasSecret =
     typeof params.hostSecret === 'string' && params.hostSecret.length > 0;
@@ -201,9 +184,7 @@ export async function createRoom(params: {
   const payload: Record<string, unknown> = {
     passcode: params.passcode,
   };
-  if (params.localReplayFile !== undefined) {
-    payload.localReplayFile = params.localReplayFile;
-  } else if (params.replayUrl !== undefined) {
+  if (params.replayUrl !== undefined) {
     payload.replayUrl = params.replayUrl.trim();
   }
   if (params.hostName && params.hostName.trim().length > 0) {
@@ -236,7 +217,6 @@ export async function replaceRoomReplay(params: {
   targetFrame?: number;
   file?: File;
   replayUrl?: string;
-  localReplayFile?: string;
 }): Promise<{ state: RoomState }> {
   const endpoint = `/api/rooms/${encodeURIComponent(params.roomId)}/replay`;
 
@@ -262,9 +242,7 @@ export async function replaceRoomReplay(params: {
   }
 
   const payload: Record<string, unknown> = {};
-  if (params.localReplayFile !== undefined) {
-    payload.localReplayFile = params.localReplayFile;
-  } else if (params.replayUrl !== undefined) {
+  if (params.replayUrl !== undefined) {
     payload.replayUrl = params.replayUrl.trim();
   }
   if (params.targetFrame !== undefined) {

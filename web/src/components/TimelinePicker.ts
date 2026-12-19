@@ -1,6 +1,6 @@
-import type { LocalReplayEntry, RoomState } from '@within-reason/shared';
+import type { RoomState } from '@within-reason/shared';
 
-import { listLocalReplays, replaceRoomReplay } from '../api.js';
+import { replaceRoomReplay } from '../api.js';
 import { clearChildren, el } from '../dom.js';
 import {
   formatFramesAsTime,
@@ -15,7 +15,7 @@ export interface TimelinePickerProps {
   onReplayChanged?: (state: RoomState) => void;
 }
 
-type ReplaySourceTab = 'url' | 'file' | 'local';
+type ReplaySourceTab = 'url' | 'file';
 
 export class TimelinePicker {
   private readonly root: HTMLElement;
@@ -33,8 +33,6 @@ export class TimelinePicker {
   private changeReplayTab: ReplaySourceTab = 'url';
   private changeReplayBusy = false;
   private changeReplayError = '';
-  private localReplays: LocalReplayEntry[] = [];
-  private localReplaysLoaded = false;
 
   private readoutEl: HTMLElement | null = null;
   private frameSubEl: HTMLElement | null = null;
@@ -223,19 +221,6 @@ export class TimelinePicker {
       if (this.locked || this.changeReplayBusy) return;
       this.changeReplayOpen = !this.changeReplayOpen;
       this.changeReplayError = '';
-      if (this.changeReplayOpen && !this.localReplaysLoaded) {
-        this.localReplaysLoaded = true;
-        void listLocalReplays()
-          .then((entries) => {
-            this.localReplays = entries;
-            if (this.changeReplayOpen) {
-              this.renderChangeReplayDrawer();
-            }
-          })
-          .catch(() => {
-            this.localReplays = [];
-          });
-      }
       this.renderChangeReplayDrawer();
       if (this.changeReplayDrawerEl) {
         this.changeReplayDrawerEl.hidden = !this.changeReplayOpen;
@@ -443,9 +428,6 @@ export class TimelinePicker {
       { id: 'url', label: 'Replay URL' },
       { id: 'file', label: 'Upload .sdfz' },
     ];
-    if (this.localReplays.length > 0) {
-      tabDefs.push({ id: 'local', label: `Server Replays (${this.localReplays.length})` });
-    }
 
     for (const def of tabDefs) {
       const btn = el('button', {
@@ -470,7 +452,6 @@ export class TimelinePicker {
     const form = el('form', { className: 'change-replay-form' });
     let urlInput: HTMLInputElement | null = null;
     let fileInput: HTMLInputElement | null = null;
-    let localSelect: HTMLSelectElement | null = null;
 
     if (this.changeReplayTab === 'url') {
       urlInput = el('input', {
@@ -483,7 +464,7 @@ export class TimelinePicker {
         },
       });
       form.append(urlInput);
-    } else if (this.changeReplayTab === 'file') {
+    } else {
       fileInput = el('input', {
         className: 'input',
         attrs: {
@@ -493,22 +474,6 @@ export class TimelinePicker {
         },
       });
       form.append(fileInput);
-    } else {
-      localSelect = el('select', {
-        className: 'input',
-        attrs: {
-          ...(this.changeReplayBusy ? { disabled: '' } : {}),
-        },
-      });
-      for (const entry of this.localReplays) {
-        localSelect.append(
-          el('option', {
-            text: `${entry.fileName} (${(entry.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`,
-            attrs: { value: entry.fileName },
-          }),
-        );
-      }
-      form.append(localSelect);
     }
 
     const submitBtn = el('button', {
@@ -550,7 +515,6 @@ export class TimelinePicker {
         token: string;
         file?: File;
         replayUrl?: string;
-        localReplayFile?: string;
       } = {
         roomId: this.currentRoomId,
         token: this.currentToken,
@@ -564,7 +528,7 @@ export class TimelinePicker {
           return;
         }
         req.replayUrl = val;
-      } else if (this.changeReplayTab === 'file') {
+      } else {
         const f = fileInput?.files?.[0];
         if (!f) {
           this.changeReplayError = 'Choose a .sdfz replay file to upload.';
@@ -572,14 +536,6 @@ export class TimelinePicker {
           return;
         }
         req.file = f;
-      } else {
-        const chosen = localSelect?.value ?? '';
-        if (!chosen) {
-          this.changeReplayError = 'Select a replay from the list.';
-          this.renderChangeReplayDrawer();
-          return;
-        }
-        req.localReplayFile = chosen;
       }
 
       this.changeReplayBusy = true;

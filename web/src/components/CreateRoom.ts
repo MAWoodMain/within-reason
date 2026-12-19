@@ -1,7 +1,4 @@
-import type {
-  LocalReplayEntry,
-  RoomState,
-} from '@within-reason/shared';
+import type { RoomState } from '@within-reason/shared';
 
 import {
   type CreateCustomRoomBotInput,
@@ -9,7 +6,6 @@ import {
   createCustomRoom,
   createRoom,
   joinRoom,
-  listLocalReplays,
   loginHost,
   logoutAuth,
 } from '../api.js';
@@ -18,16 +14,9 @@ import {
   getSavedPlayerPrefs,
   savePlayerPrefs,
 } from '../cookies.js';
-import {
-  MOBA_MAP_NAME,
-} from '../customLobbyLogic.js';
+import { MOBA_MAP_NAME } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
-import {
-  filterLocalReplays,
-  formatReplayDate,
-  formatReplayFileSize,
-  SIMULATION_FPS,
-} from '../rosterLogic.js';
+import { SIMULATION_FPS } from '../rosterLogic.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 
 export interface AuthSession {
@@ -50,7 +39,7 @@ type EntryMode = 'host' | 'join';
 type HostMode = 'custom' | 'moba' | 'resume';
 type MobaQuickSetup = '1v1_bot' | '3v3' | '5v5' | 'open';
 type MobaCommanderMode = 'standard' | 'hero_only';
-type ReplaySourceMode = 'file' | 'url' | 'local';
+type ReplaySourceMode = 'file' | 'url';
 
 const MOBA_QUICK_SETUPS: ReadonlyArray<{
   key: MobaQuickSetup;
@@ -111,12 +100,6 @@ export class CreateRoomView {
   private sourceMode: ReplaySourceMode = 'file';
   private selectedFile: File | null = null;
   private replayUrl = '';
-  private localReplays: LocalReplayEntry[] = [];
-  private localReplaysLoaded = false;
-  private localReplaysLoading = false;
-  private localReplaysError = '';
-  private localReplayFilter = '';
-  private selectedLocalReplay: string | null = null;
   private customTitle = '';
   private mobaTitle = '';
   private mobaSetup: MobaQuickSetup = '1v1_bot';
@@ -161,18 +144,13 @@ export class CreateRoomView {
   private dropHostAuth(message = ''): void {
     this.hostAuthenticated = false;
     this.hostSecret = '';
-    this.localReplays = [];
-    this.localReplaysLoaded = false;
-    this.localReplaysLoading = false;
-    this.localReplaysError = '';
-    this.selectedLocalReplay = null;
     this.busy = false;
     this.errorMessage = message;
     this.render();
   }
 
   private async handleLogout(): Promise<void> {
-    if (this.busy || this.localReplaysLoading) return;
+    if (this.busy) return;
     this.busy = true;
     this.render();
     try {
@@ -181,38 +159,6 @@ export class CreateRoomView {
       // Clear local host session state even if network logout fails
     } finally {
       this.dropHostAuth('');
-    }
-  }
-
-  private async loadLocalReplays(): Promise<void> {
-    if (this.localReplaysLoading || this.busy || !this.hostAuthenticated) return;
-    this.localReplaysLoading = true;
-    this.localReplaysError = '';
-    this.render();
-
-    try {
-      const replays = await listLocalReplays();
-      this.localReplays = replays;
-      this.localReplaysLoaded = true;
-      this.localReplaysLoading = false;
-      if (
-        this.selectedLocalReplay &&
-        !replays.some((r) => r.fileName === this.selectedLocalReplay)
-      ) {
-        this.selectedLocalReplay = null;
-      }
-      this.render();
-    } catch (err) {
-      this.localReplaysLoading = false;
-      if (err instanceof ApiError && err.status === 401) {
-        this.dropHostAuth(err.message);
-        return;
-      }
-      this.localReplaysError =
-        err instanceof ApiError || err instanceof Error
-          ? err.message
-          : 'Failed to load local replays';
-      this.render();
     }
   }
 
@@ -252,7 +198,7 @@ export class CreateRoomView {
         text: 'Lock / Sign Out',
         attrs: {
           type: 'button',
-          ...(this.busy || this.localReplaysLoading ? { disabled: '' } : {}),
+          ...(this.busy ? { disabled: '' } : {}),
         },
       });
       signOutBtn.addEventListener('click', () => {
@@ -1003,21 +949,6 @@ export class CreateRoomView {
       attrs: { for: 'source-url' },
     });
 
-    const localRadio = el('input', {
-      attrs: {
-        type: 'radio',
-        id: 'source-local',
-        name: 'replaySource',
-        value: 'local',
-        ...(this.sourceMode === 'local' ? { checked: '' } : {}),
-      },
-    });
-    const localLabel = el('label', {
-      className: 'radio-pill',
-      text: 'Local BAR Replays',
-      attrs: { for: 'source-local' },
-    });
-
     fileRadio.addEventListener('change', () => {
       if (fileRadio.checked) {
         this.sourceMode = 'file';
@@ -1032,31 +963,12 @@ export class CreateRoomView {
         this.render();
       }
     });
-    localRadio.addEventListener('change', () => {
-      if (localRadio.checked) {
-        this.sourceMode = 'local';
-        this.errorMessage = '';
-        if (!this.localReplaysLoaded && !this.localReplaysLoading) {
-          void this.loadLocalReplays();
-        } else {
-          this.render();
-        }
-      }
-    });
 
-    radioRow.append(
-      fileRadio,
-      fileLabel,
-      urlRadio,
-      urlLabel,
-      localRadio,
-      localLabel,
-    );
+    radioRow.append(fileRadio, fileLabel, urlRadio, urlLabel);
     sourceFieldset.append(radioRow);
 
     let fileInput: HTMLInputElement | null = null;
     let urlInput: HTMLInputElement | null = null;
-    let localLoadBtn: HTMLButtonElement | null = null;
 
     if (this.sourceMode === 'file') {
       const dropZone = el('div', { className: 'file-drop' });
@@ -1138,185 +1050,6 @@ export class CreateRoomView {
       });
       urlGroup.append(urlInput);
       sourceFieldset.append(urlGroup);
-    } else {
-      const localBrowser = el('div', { className: 'local-replay-browser' });
-
-      localLoadBtn = el('button', {
-        className: 'btn btn-secondary btn-sm',
-        text: this.localReplaysLoading
-          ? 'Loading Local Replays…'
-          : this.localReplaysLoaded
-            ? 'Refresh Local Replays'
-            : 'Load Local Replays',
-        attrs: {
-          type: 'button',
-          ...(this.localReplaysLoading || this.busy ? { disabled: '' } : {}),
-        },
-      });
-
-      const countStatus = el('span', {
-        className: 'field-hint',
-        attrs: { role: 'status' },
-      });
-
-      const toolbar = el(
-        'div',
-        { className: 'local-replay-toolbar' },
-        localLoadBtn,
-        countStatus,
-      );
-
-      const filterField = el('div', { className: 'field' });
-      filterField.append(
-        el('label', {
-          className: 'field-label',
-          text: 'Filter',
-          attrs: { for: 'local-replay-filter' },
-        }),
-      );
-      const filterInput = el('input', {
-        className: 'input',
-        attrs: {
-          id: 'local-replay-filter',
-          name: 'localReplayFilter',
-          type: 'search',
-          placeholder: 'Map, date, filename…',
-          autocorrect: 'off',
-          autocapitalize: 'none',
-          spellcheck: 'false',
-        },
-      });
-      filterInput.value = this.localReplayFilter;
-      filterField.append(filterInput);
-
-      const selectedBar = el('div', {
-        className: 'local-replay-selected-bar',
-        text: this.selectedLocalReplay
-          ? `Selected: ${this.selectedLocalReplay}`
-          : 'No replay selected',
-      });
-
-      const listWrap = el('div', { className: 'local-replay-list-wrap' });
-      const listEl = el('ul', {
-        className: 'local-replay-list',
-        attrs: { 'aria-label': 'Local BAR replays' },
-      });
-      listWrap.append(listEl);
-
-      const syncSelectedUi = () => {
-        selectedBar.textContent = this.selectedLocalReplay
-          ? `Selected: ${this.selectedLocalReplay}`
-          : 'No replay selected';
-        for (const btn of listEl.querySelectorAll<HTMLButtonElement>(
-          'button[data-replay-file]',
-        )) {
-          const isSel = btn.dataset.replayFile === this.selectedLocalReplay;
-          btn.classList.toggle('is-selected', isSel);
-          btn.setAttribute('aria-pressed', String(isSel));
-        }
-      };
-
-      const renderReplayList = () => {
-        clearChildren(listEl);
-        if (!this.localReplaysLoaded) {
-          countStatus.textContent = this.localReplaysLoading
-            ? 'Loading…'
-            : 'Not loaded';
-          listEl.append(
-            el('li', {
-              className: 'local-replay-empty',
-              text: this.localReplaysLoading
-                ? 'Loading local .sdfz replays…'
-                : 'Click Load Local Replays to browse local .sdfz files.',
-            }),
-          );
-          return;
-        }
-
-        const filtered = filterLocalReplays(
-          this.localReplays,
-          this.localReplayFilter,
-        );
-        countStatus.textContent =
-          filtered.length === this.localReplays.length
-            ? `${this.localReplays.length} replay${this.localReplays.length === 1 ? '' : 's'}`
-            : `${filtered.length} / ${this.localReplays.length}`;
-
-        if (this.localReplays.length === 0) {
-          listEl.append(
-            el('li', {
-              className: 'local-replay-empty',
-              text: 'No .sdfz replays found.',
-            }),
-          );
-          return;
-        }
-
-        if (filtered.length === 0) {
-          listEl.append(
-            el('li', {
-              className: 'local-replay-empty',
-              text: 'No matching replays.',
-            }),
-          );
-          return;
-        }
-
-        for (const entry of filtered) {
-          const isSelected = entry.fileName === this.selectedLocalReplay;
-          const btn = el(
-            'button',
-            {
-              className: `local-replay-btn ${isSelected ? 'is-selected' : ''}`,
-              attrs: {
-                type: 'button',
-                'data-replay-file': entry.fileName,
-                'aria-pressed': String(isSelected),
-              },
-            },
-            el('span', {
-              className: 'local-replay-name',
-              text: entry.fileName,
-            }),
-            el('span', {
-              className: 'local-replay-meta',
-              text: `${formatReplayFileSize(entry.sizeBytes)} · ${formatReplayDate(entry.mtimeMs)}`,
-            }),
-          );
-          btn.addEventListener('click', () => {
-            this.selectedLocalReplay = entry.fileName;
-            this.errorMessage = '';
-            syncSelectedUi();
-          });
-          listEl.append(el('li', { className: 'local-replay-item' }, btn));
-        }
-      };
-
-      filterInput.addEventListener('input', () => {
-        this.localReplayFilter = filterInput.value;
-        renderReplayList();
-      });
-
-      renderReplayList();
-
-      localBrowser.append(toolbar);
-      if (this.localReplaysError) {
-        localBrowser.append(
-          el('p', {
-            className: 'field-error',
-            text: this.localReplaysError,
-            attrs: { role: 'alert' },
-          }),
-        );
-      }
-      localBrowser.append(filterField, selectedBar, listWrap);
-      sourceFieldset.append(localBrowser);
-    }
-
-    if (localLoadBtn) {
-      localLoadBtn.addEventListener('click', () => {
-        void this.loadLocalReplays();
-      });
     }
 
     // Two-column grid for Passcode & Host Display Name
@@ -1436,11 +1169,6 @@ export class CreateRoomView {
         this.render();
         return;
       }
-      if (this.sourceMode === 'local' && !this.selectedLocalReplay) {
-        this.errorMessage = 'Please load and select a local .sdfz replay.';
-        this.render();
-        return;
-      }
       if (!passcode.trim()) {
         this.errorMessage = 'Room passcode must be non-empty.';
         this.render();
@@ -1471,19 +1199,12 @@ export class CreateRoomView {
                 hostName: hostName || undefined,
                 targetFrame,
               })
-            : this.sourceMode === 'local'
-              ? await createRoom({
-                  localReplayFile: this.selectedLocalReplay!,
-                  passcode,
-                  hostName: hostName || undefined,
-                  targetFrame,
-                })
-              : await createRoom({
-                  replayUrl: urlInput!.value.trim(),
-                  passcode,
-                  hostName: hostName || undefined,
-                  targetFrame,
-                });
+            : await createRoom({
+                replayUrl: urlInput!.value.trim(),
+                passcode,
+                hostName: hostName || undefined,
+                targetFrame,
+              });
 
         savePlayerPrefs({
           displayName: hostName || undefined,

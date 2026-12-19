@@ -238,6 +238,47 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     for (const unitId of EXPECTED_MOBA_UNITS) {
       expect(composedEntries.has(`units/${unitId}.lua`)).toBe(true);
     }
+
+    // All MOBA commander unitdefs must disable death explosions so fights aren't ruined or cratered
+    const unitsDir = path.join(repoRoot, 'mutators', MOBA_MODE_PACK_ID, 'units');
+    const commanderUnitFiles = fs
+      .readdirSync(unitsDir)
+      .filter((f) => /^zzz_moba_com_.*\.lua$/.test(f));
+    expect(commanderUnitFiles.length).toBeGreaterThanOrEqual(40);
+    for (const file of commanderUnitFiles) {
+      const content = fs.readFileSync(path.join(unitsDir, file), 'utf8');
+      expect(content, `${file} should disable explodeas`).toContain(
+        'explodeas = ""',
+      );
+      expect(content, `${file} should disable selfdestructas`).toContain(
+        'selfdestructas = ""',
+      );
+      expect(content, `${file} must not use commanderExplosion`).not.toContain(
+        'commanderExplosion',
+      );
+    }
+
+    // MOBA room tweakdefs must also strip commander death explosions for any stock/custom commander
+    const rm = new RoomManager();
+    const room = rm.createCustomRoom({
+      passcode: 'test-pass',
+      hostName: 'Host',
+      hostPort: 8452,
+      gameMode: 'moba',
+      engineVersion: '2026',
+      gameType: 'Beyond All Reason',
+      mapName: MOBA_MAP_NAME,
+    });
+    const launchCfg = rm.buildCustomLaunchPlan(room.roomId);
+    const tweakB64 = launchCfg.customScriptInput.modOptions?.tweakdefs9 ?? '';
+    const tweakLua = Buffer.from(
+      tweakB64.replace(/-/g, '+').replace(/_/g, '/'),
+      'base64',
+    ).toString('utf8');
+    expect(tweakLua).toContain('ud.explodeas = ""');
+    expect(tweakLua).toContain('ud.selfdestructas = ""');
+    expect(tweakLua).toContain('wdef.craterboost = 0');
+    expect(tweakLua).toContain('wdef.cratermult = 0');
   });
 
   it('runs a real live headless BAR MOBA match on Rifted_V2 with zero MOBA Lua errors', async () => {
