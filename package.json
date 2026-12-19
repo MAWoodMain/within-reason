@@ -13,7 +13,8 @@
     "build": "tsc -b && npm --workspace=web run build",
     "typecheck": "tsc -b && npm --workspace=web run typecheck",
     "validate:units": "tsc -b shared server && node scripts/validate-custom-units.mjs",
-    "verify:unit": "tsc -b shared server && node scripts/verify-unit-engine.mjs"
+    "verify:unit": "tsc -b shared server && node scripts/verify-unit-engine.mjs",
+    "verify:tier-start": "node scripts/verify-tier-start.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
