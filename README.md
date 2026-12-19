@@ -143,7 +143,7 @@ flowchart LR
 | [`shared/`](shared/) | Shared TypeScript protocol contracts for REST, WebSockets, room state, and launcher payloads. |
 | [`engine-patch/`](engine-patch/) | Minimal C++ patch to `spring-dedicated` (`recoil_2026.09.03`) for frame-exact `.sdfz` packet-cache seeding, `SyncBarrier` handoff, dynamic player/spectator names, and mid-game reconnects. |
 | [`launcher/`](launcher/) | Zero-dependency Go binary (`windows/amd64` + `linux/amd64`) implementing `within-reason://` URI registration, read-only BAR detection, isolated `pr-downloader` caching, and `.sdz` syncing. |
-| [`mutators/`](mutators/) | Custom mutator packs including the full `moba-rift/` 5v5 MOBA conversion and `within-reason-test-pack/` custom units. |
+| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus the full `moba-rift/` 5v5 MOBA mode. |
 | [`ai-worker/`](ai-worker/) | Headless LuaUI worker widget for sharded `BARb` AI takeover and mid-match coordination. |
 
 ---
@@ -254,8 +254,10 @@ cd .. && bash launcher/scripts/build-all.sh
 
 | Guide | Description |
 | :--- | :--- |
+| **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |
+| **[AGENTS.md](AGENTS.md)** | Quick repo orientation, safety rules, and validation commands for AI coding agents |
 | **[docs/UNRAID_DEPLOY.md](docs/UNRAID_DEPLOY.md)** | Deploying `ghcr.io/mawoodmain/within-reason:latest` on Unraid NAS behind Nginx / Nginx Proxy Manager |
-| **[docs/CUSTOM_UNITS_NOTES.md](docs/CUSTOM_UNITS_NOTES.md)** | Authoring custom `.sdz` unit & mode mutators that stay compatible with replay catch-up |
+| **[docs/CUSTOM_UNITS_NOTES.md](docs/CUSTOM_UNITS_NOTES.md)** | Architecture notes for custom `.sdz` unit & mode mutators and replay catch-up compatibility |
 | **[docs/CUSTOM_UNIT_GRANULAR_OPTIONS.md](docs/CUSTOM_UNIT_GRANULAR_OPTIONS.md)** | Architecture of per-unit toggles, server-composed `.sdz` archives, and `ModOptions` tuning |
 | **[docs/SOURCES.md](docs/SOURCES.md)** | Upstream RecoilEngine, `.sdfz` format, and BAR protocol references |
 | **[docs/DEV_NOTEBOOK.md](docs/DEV_NOTEBOOK.md)** | Chronological engineering log and milestone history |

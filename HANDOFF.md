@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 ## Current State
 
-- **Active Phase:** Within Reason — Custom Lobbies, 5v5 Summoner's Rift MOBA Mode, Spectator Support & Docs Polish (`2026-12-19`).
-- **Last Completed Milestone:** Built and balanced the complete **Summoner's Rift 5v5 MOBA Mode** (`mutators/moba-rift/` on `Rifted_V2` with 4 bespoke evolving Champion classes Lv 1–10, Q/W/E/R/B Action Bar, Fountain Item Shop, custom voice/audio pack, role-aware MOBA bot AI, scaled Jungle Monsters & Epic Bosses, disabled commander death explosions/craters, and anti-`/take`/reclaim protections), added live spectator joins, simplified the Host New Custom Game screen, removed the server-incompatible Local BAR Replays feature, and refreshed `README.md` + `docs/images/` with live Web UI and 3D asset visuals.
+- **Active Phase:** Within Reason — Drop-In Custom Units Contributor Workflow, Mode Scoping & Agent Guide (`2026-12-19`).
+- **Last Completed Milestone:** Refactored custom units into zero-conflict drop-in folders (`mutators/units/<unit_id>/unit.json`) with automatic BAR VFS asset discovery, per-unit `modes` (`standard`/`moba`/`internal`) + `author` + `tags` metadata enforced across server & Custom Units Manager UI, migrated the 4 example units/buildings (`zzz_test_arc_spire`, `zzz_test_rail_bastion`, `zzz_test_prism_tank`, `zzz_test_sky_striker`) and retired `within-reason-test-pack`, added `npm run validate:units`, isolated headless Recoil `npm run verify:unit -- <id>`, PR CI (`.github/workflows/ci.yml`), root `AGENTS.md`, and `docs/CUSTOM_UNIT_AGENT_GUIDE.md`.
 - **Git Repo:** `~/code/within-reason` → `https://github.com/MAWoodMain/within-reason` (GHCR package `ghcr.io/mawoodmain/within-reason:latest`).
 - **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 

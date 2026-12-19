@@ -1,7 +1,7 @@
 # Notes: Authoring Custom Units & Mode Mutators in Within Reason
 
 > [!NOTE]
-> **Implemented:** Server-composed `.sdz` mutators and automatic launcher syncing are now live in `server/src/mutators/mutatorService.ts` and `launcher/internal/launch/launch.go` (see `mutators/within-reason-test-pack/` and `mutators/moba-rift/` for working examples).
+> **Implemented:** Drop-in standalone custom units (`mutators/units/<unit_id>/unit.json`), server-composed `.sdz` mutators, mode scoping, and automatic launcher syncing are now live in `server/src/mutators/mutatorService.ts` and `launcher/internal/launch/launch.go`. For the full contributor and coding-agent guide (including 4 live examples under `mutators/units/` and `npm run validate:units` / `npm run verify:unit`), see **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](CUSTOM_UNIT_AGENT_GUIDE.md)**.
 
 These notes document how to author **fully custom units and game modes** (custom 3D models, textures, scripts/animations, weapons, icons, sounds, and custom Lua abilities) using Within Reason's mutator architecture — without modifying anyone's normal BAR installation and without breaking `0..T` replay catch-up.
 

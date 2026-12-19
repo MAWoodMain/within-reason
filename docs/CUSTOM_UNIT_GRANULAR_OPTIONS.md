@@ -1,7 +1,7 @@
 # Granular Custom Unit Toggles & Per-Unit Options
 
 > [!NOTE]
-> **Implemented:** Per-unit toggles, functional category browsing, server-composed `.sdz` packaging, and `barcu_*` `ModOptions` tuning are live in `server/src/mutators/mutatorService.ts` and `web/src/components/ModOptionsPanel.ts`.
+> **Implemented:** Drop-in per-unit folders (`mutators/units/<unit_id>/unit.json`), per-unit game-mode scoping (`modes: ["standard" | "moba" | "internal"]`), functional category browsing, server-composed `.sdz` packaging, and `barcu_*` `ModOptions` tuning are live in `server/src/mutators/mutatorService.ts` and `web/src/components/ModOptionsPanel.ts`. See **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](CUSTOM_UNIT_AGENT_GUIDE.md)** for the current contributor schema and verification workflow.
 
 ## Goal
 
