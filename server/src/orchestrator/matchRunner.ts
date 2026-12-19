@@ -59,7 +59,7 @@ export interface MatchRunnerOptions {
   aiWorkerWidgetPath?: string;
   /** Base directory for per-match temporary isolation directories (defaults to os.tmpdir()) */
   tempBaseDir?: string;
-  /** Timeout waiting for spring-dedicated to emit WAITING_FOR_CLIENTS (default 20000ms) */
+  /** Timeout waiting for spring-dedicated to emit WAITING_FOR_CLIENTS (default 120000ms, or BAR_STARTUP_TIMEOUT_MS) */
   startupTimeoutMs?: number;
   /** Grace period between SIGTERM and SIGKILL on stop() (default 5000ms) */
   stopGraceMs?: number;
@@ -127,10 +127,41 @@ interface TrackedChild {
   pid: number;
 }
 
-const DEFAULT_STARTUP_TIMEOUT_MS = 20_000;
+const DEFAULT_STARTUP_TIMEOUT_MS = 120_000;
 const DEFAULT_STOP_GRACE_MS = 5_000;
 const DEFAULT_WORKER_SPAWN_STAGGER_MS = 1_500;
 const SIGKILL_WAIT_MS = 2_000;
+
+function resolveDefaultStartupTimeoutMs(): number {
+  const raw = process.env.BAR_STARTUP_TIMEOUT_MS?.trim();
+  if (raw) {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 5_000 && parsed <= 600_000) {
+      return Math.round(parsed);
+    }
+  }
+  return DEFAULT_STARTUP_TIMEOUT_MS;
+}
+
+function readDedicatedInfologTail(dedicatedDir: string, maxLines = 20): string {
+  const infologPath = path.join(dedicatedDir, 'infolog.txt');
+  try {
+    if (!fs.existsSync(infologPath)) {
+      return '';
+    }
+    const content = fs.readFileSync(infologPath, 'utf8');
+    const lines = content
+      .split(/\r?\n/)
+      .map((l) => sanitizeTelemetryLogLine(l))
+      .filter((l) => l.length > 0);
+    if (lines.length === 0) {
+      return '';
+    }
+    return `\nspring-dedicated infolog tail:\n${lines.slice(-maxLines).join('\n')}`;
+  } catch {
+    return '';
+  }
+}
 
 const WORKER_TEARDOWN_NOISE_RE =
   /\[(?:VFS|~CPoolArchive|~CBufferedArchive|WatchDog::|SpringApp::Kill|LuaSocket)\]/;
@@ -1068,6 +1099,7 @@ export class MatchRunner extends EventEmitter {
 
     const dedicatedDir = path.join(this.workDir!, 'server');
     linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
+    this.seedArchiveCacheIntoDir(dedicatedDir, barDataDir, assetCacheDir);
     this.writeServerSpringSettings(dedicatedDir);
 
     const demoPath = path.join(this.workDir!, 'match.sdfz');
@@ -1092,7 +1124,7 @@ export class MatchRunner extends EventEmitter {
     );
 
     const startupTimeoutMs =
-      this.options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
+      this.options.startupTimeoutMs ?? resolveDefaultStartupTimeoutMs();
 
     await this.spawnDedicatedAndWaitReady(
       dedicatedBin,
@@ -1179,6 +1211,7 @@ export class MatchRunner extends EventEmitter {
 
     const dedicatedDir = path.join(this.workDir!, 'server');
     linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
+    this.seedArchiveCacheIntoDir(dedicatedDir, barDataDir, assetCacheDir);
     const customMutators = config.customMutatorArchives ?? [];
     if (customMutators.length > 0) {
       mountCustomMutators(
@@ -1226,7 +1259,12 @@ export class MatchRunner extends EventEmitter {
     );
 
     const startupTimeoutMs =
-      this.options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS;
+      this.options.startupTimeoutMs ?? resolveDefaultStartupTimeoutMs();
+
+    this.pushTelemetryLog(
+      'Starting dedicated server and indexing game/map archives...',
+    );
+    this.emitTelemetry();
 
     await this.spawnDedicatedAndWaitReady(
       dedicatedBin,
@@ -1305,9 +1343,10 @@ export class MatchRunner extends EventEmitter {
       this.startupReject = reject;
 
       const startupTimer = setTimeout(() => {
+        const infologTail = readDedicatedInfologTail(dedicatedDir);
         this.failStartup(
           new Error(
-            `Timed out after ${startupTimeoutMs}ms waiting for spring-dedicated WAITING_FOR_CLIENTS.\nRecent logs:\n${this.recentLogs.join('\n')}`,
+            `Timed out after ${startupTimeoutMs}ms waiting for spring-dedicated WAITING_FOR_CLIENTS.\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`,
           ),
         );
       }, startupTimeoutMs);
@@ -1349,9 +1388,10 @@ export class MatchRunner extends EventEmitter {
 
       dedicatedProc.once('exit', (code, signal) => {
         if (!this.startupSettled) {
+          const infologTail = readDedicatedInfologTail(dedicatedDir);
           this.failStartup(
             new Error(
-              `spring-dedicated exited before WAITING_FOR_CLIENTS (code=${String(code)}, signal=${String(signal)}).\nRecent logs:\n${this.recentLogs.join('\n')}`,
+              `spring-dedicated exited before WAITING_FOR_CLIENTS (code=${String(code)}, signal=${String(signal)}).\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`,
             ),
           );
           return;
@@ -1911,12 +1951,36 @@ export class MatchRunner extends EventEmitter {
     return prepared;
   }
 
-  private persistWorkerArchiveCache(assetCacheDir: string): void {
+  private seedArchiveCacheIntoDir(
+    targetDir: string,
+    barDataDir: string,
+    assetCacheDir: string,
+  ): void {
+    const seedCtx = this.createWorkerCacheSeedContext(barDataDir, assetCacheDir);
+    const targetCacheDir = path.join(targetDir, 'cache');
+    fs.mkdirSync(targetCacheDir, { recursive: true });
+    symlinkIfExists(seedCtx.sharedPathsDir, path.join(targetCacheDir, 'paths'));
+    for (const archiveCacheSrc of seedCtx.seedArchiveCaches) {
+      try {
+        fs.copyFileSync(
+          archiveCacheSrc,
+          path.join(targetCacheDir, path.basename(archiveCacheSrc)),
+        );
+      } catch {
+        // Best-effort pre-seeding; engine can regenerate ArchiveCache if needed
+      }
+    }
+  }
+
+  private persistArchiveCacheFrom(
+    sourceSubdir: string,
+    assetCacheDir: string,
+  ): void {
     if (!this.workDir || !assetCacheDir) {
       return;
     }
-    const worker0CacheDir = path.join(this.workDir, 'worker-0', 'cache');
-    const archiveCacheFiles = listArchiveCacheFiles(worker0CacheDir);
+    const sourceCacheDir = path.join(this.workDir, sourceSubdir, 'cache');
+    const archiveCacheFiles = listArchiveCacheFiles(sourceCacheDir);
     if (archiveCacheFiles.length === 0) {
       return;
     }
@@ -1944,6 +2008,14 @@ export class MatchRunner extends EventEmitter {
         }
       }
     }
+  }
+
+  private persistWorkerArchiveCache(assetCacheDir: string): void {
+    this.persistArchiveCacheFrom('worker-0', assetCacheDir);
+  }
+
+  private persistDedicatedArchiveCache(assetCacheDir: string): void {
+    this.persistArchiveCacheFrom('server', assetCacheDir);
   }
 
   private pushLog(line: string): void {
@@ -2219,6 +2291,9 @@ export class MatchRunner extends EventEmitter {
       return;
     }
     this.customWaitingEmitted = true;
+    if (this.currentAssetCacheDir) {
+      this.persistDedicatedArchiveCache(this.currentAssetCacheDir);
+    }
     this.syncProgress = null;
     this.pushTelemetryLog(logLine);
     const telemetry = this.getTelemetry();

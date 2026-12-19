@@ -1192,6 +1192,157 @@ describe('MatchRunner custom mode', () => {
     expect(runner.getStatus()).toBe('STOPPED');
   });
 
+  it('pre-seeds ArchiveCache into dedicated server dir, persists updated cache on SERVER_STARTED, and includes infolog tail on timeout', async () => {
+    const env = createStubEnvironment({
+      hasMapInitially: true,
+      hasGameInitially: true,
+    });
+    cleanups.push(() => fs.rmSync(env.root, { recursive: true, force: true }));
+
+    // Seed an existing ArchiveCache22.lua in assetCacheDir/cache
+    const sharedCacheDir = path.join(env.cacheDir, 'cache');
+    fs.mkdirSync(sharedCacheDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(sharedCacheDir, 'ArchiveCache22.lua'),
+      '-- initial seeded cache\n',
+      'utf8',
+    );
+
+    const observedCachePath = path.join(env.root, 'observed_seed.txt');
+    const stubDedicated = path.join(env.root, 'stub-dedicated-cache.mjs');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env node',
+        "import dgram from 'node:dgram';",
+        "import fs from 'node:fs';",
+        "import path from 'node:path';",
+        "const isoIdx = process.argv.indexOf('--isolation-dir');",
+        'const isoDir = process.argv[isoIdx + 1];',
+        'const cacheFile = path.join(isoDir, "cache", "ArchiveCache22.lua");',
+        `fs.writeFileSync(${JSON.stringify(observedCachePath)}, fs.existsSync(cacheFile) ? fs.readFileSync(cacheFile, "utf8") : "MISSING", "utf8");`,
+        'fs.mkdirSync(path.dirname(cacheFile), { recursive: true });',
+        'fs.writeFileSync(cacheFile, "-- updated by dedicated server\\n", "utf8");',
+        'const scriptPath = process.argv[process.argv.length - 1];',
+        'const scriptText = fs.readFileSync(scriptPath, "utf8");',
+        'const m = scriptText.match(/AutohostPort=(\\d+);/);',
+        'const autohostPort = Number(m[1]);',
+        "const sock = dgram.createSocket('udp4');",
+        'sock.bind(0, "127.0.0.1", () => {',
+        "  sock.send(Buffer.from([0]), autohostPort, '127.0.0.1');",
+        '});',
+        "process.on('SIGTERM', () => process.exit(0));",
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const runner = new MatchRunner({
+      barDataDir: env.barDir,
+      assetCacheDir: env.cacheDir,
+      dedicatedBin: stubDedicated,
+      headlessBin: env.stubHeadless,
+      tempBaseDir: env.tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 300,
+    });
+    cleanups.push(() => runner.stop());
+
+    const baseScriptInput = {
+      gameType: 'Beyond All Reason test-28000',
+      mapName: 'All That Glitters v2.2',
+      startPosType: 2 as const,
+      modOptions: {},
+      allyTeams: [
+        { allyTeamId: 0, startBox: { left: 0, top: 0, right: 0.5, bottom: 1 } },
+        { allyTeamId: 1, startBox: { left: 0.5, top: 0, right: 1, bottom: 1 } },
+      ],
+      teams: [
+        {
+          teamId: 0,
+          allyTeamId: 0,
+          teamLeader: 0,
+          rgbColor: [0.2, 0.5, 0.9] as [number, number, number],
+          side: 'Armada' as const,
+          handicap: 0,
+        },
+      ],
+      players: [
+        {
+          playerNum: 0,
+          name: 'HostPlayer',
+          password: 'pw',
+          spectator: false,
+          teamId: 0,
+        },
+      ],
+      ais: [],
+    };
+
+    await runner.start({
+      roomId: 'custom-cache-seed',
+      mode: 'custom',
+      engineVersion: '2026.09.03',
+      gameType: baseScriptInput.gameType,
+      mapName: baseScriptInput.mapName,
+      hostPort: await pickFreeUdpPort(),
+      customHumanPlayerNums: [0],
+      customWorkers: [],
+      customScriptInput: baseScriptInput,
+    });
+
+    expect(fs.readFileSync(observedCachePath, 'utf8')).toBe(
+      '-- initial seeded cache\n',
+    );
+    expect(
+      fs.readFileSync(path.join(sharedCacheDir, 'ArchiveCache22.lua'), 'utf8'),
+    ).toBe('-- updated by dedicated server\n');
+
+    await runner.stop();
+
+    // Also verify timeout error appends dedicated infolog.txt tail
+    const stubTimeout = path.join(env.root, 'stub-dedicated-timeout.mjs');
+    fs.writeFileSync(
+      stubTimeout,
+      [
+        '#!/usr/bin/env node',
+        "import fs from 'node:fs';",
+        "import path from 'node:path';",
+        "const isoIdx = process.argv.indexOf('--isolation-dir');",
+        'const isoDir = process.argv[isoIdx + 1];',
+        'fs.writeFileSync(path.join(isoDir, "infolog.txt"), "[DedicatedServer] scanning maps/rifted_v2.sd7...\\n", "utf8");',
+        'setInterval(() => {}, 1000);',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const slowRunner = new MatchRunner({
+      barDataDir: env.barDir,
+      assetCacheDir: env.cacheDir,
+      dedicatedBin: stubTimeout,
+      headlessBin: env.stubHeadless,
+      tempBaseDir: env.tempBaseDir,
+      startupTimeoutMs: 400,
+      stopGraceMs: 200,
+    });
+    cleanups.push(() => slowRunner.stop());
+
+    await expect(
+      slowRunner.start({
+        roomId: 'custom-timeout-infolog',
+        mode: 'custom',
+        engineVersion: '2026.09.03',
+        gameType: baseScriptInput.gameType,
+        mapName: baseScriptInput.mapName,
+        hostPort: await pickFreeUdpPort(),
+        customHumanPlayerNums: [0],
+        customWorkers: [],
+        customScriptInput: baseScriptInput,
+      }),
+    ).rejects.toThrow(/scanning maps\/rifted_v2\.sd7/);
+  });
+
   it('launches a real live headless Custom Lobby (spring-dedicated + human client + sharded BARb AI worker) through LIVE via AutohostInterface', async () => {
     const dedicatedBin =
       process.env.BAR_DEDICATED_BIN ??
