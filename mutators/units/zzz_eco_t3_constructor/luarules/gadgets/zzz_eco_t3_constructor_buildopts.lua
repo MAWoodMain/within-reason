@@ -6,6 +6,11 @@
 -- that team's faction (`armack` for Armada, `corack` for Cortex, `legack` for
 -- Legion) via `GG.DynamicBuildOptions.Add(optDefID, t3ConDefID, nil, teamID)`.
 --
+-- The static UnitDef seeds `buildoptions = { "armfus" }` so BAR's LuaUI build
+-- menu configs (`unit_buildmenu_config.lua`) register `zzz_eco_t3_constructor`
+-- in `isBuilder[unitDefID]` (which checks `unitDef.buildOptions[1]`). Non-Armada
+-- teams have that static seed explicitly stripped via `GG.DynamicBuildOptions.Remove`.
+--
 -- Custom `zzz_*` build options added by `zzz_mutator_buildoptions.lua` are
 -- preserved when a team's faction is refined after frame 0 (e.g. Random side).
 --
@@ -31,9 +36,11 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 local T3_CON_NAME = "zzz_eco_t3_constructor"
+local STATIC_SEED_UNIT = "armfus"
 local DEFAULT_FACTION = "arm"
 
 local t3ConDefID = nil
+local seedDefID = nil
 local gaiaTeamID = -1
 
 -- Per-team state:
@@ -259,17 +266,30 @@ local function applyFactionBuildOptions(teamID, faction, prio)
 
 	-- If upgrading from a previous fallback/faction, cleanly strip old faction-only options
 	-- while preserving any shared options and all custom zzz_* options.
+	local seedRemoved = false
 	if oldFaction and GG.DynamicBuildOptions.Remove then
 		local oldOpts = getFactionBuildOptions(oldFaction)
 		for i = 1, #oldOpts.list do
 			local optDefID = oldOpts.list[i]
 			if not newOpts.set[optDefID] and not isCustomUnitDefID(optDefID) then
 				GG.DynamicBuildOptions.Remove(optDefID, t3ConDefID, teamID)
+				if optDefID == seedDefID then
+					seedRemoved = true
+				end
 			end
 		end
 	end
 
+	-- Strip the static UnitDef seed (`STATIC_SEED_UNIT = "armfus"`) when this team's
+	-- faction does not include it (e.g. Cortex or Legion), so it never leaks into
+	-- their build menu or command descriptions.
+	if seedDefID and not seedRemoved and not newOpts.set[seedDefID] and GG.DynamicBuildOptions.Remove then
+		GG.DynamicBuildOptions.Remove(seedDefID, t3ConDefID, teamID)
+	end
+
 	-- Note: GG.DynamicBuildOptions.Add(builtUnitDefID, builderUnitDefID, position, teamID)
+	-- For Armada (where newOpts.set[seedDefID] is true), Add() is idempotent and clears
+	-- any prior per-team removal without duplicating the static seed option.
 	for i = 1, #newOpts.list do
 		local optDefID = newOpts.list[i]
 		GG.DynamicBuildOptions.Add(optDefID, t3ConDefID, nil, teamID)
@@ -306,6 +326,8 @@ function gadget:Initialize()
 		return
 	end
 	t3ConDefID = def.id
+	local seedDef = UnitDefNames and UnitDefNames[STATIC_SEED_UNIT]
+	seedDefID = seedDef and seedDef.id or nil
 	gaiaTeamID = (Spring.GetGaiaTeamID and Spring.GetGaiaTeamID()) or -1
 
 	if not GG or not GG.DynamicBuildOptions or not GG.DynamicBuildOptions.Add then
