@@ -3,6 +3,7 @@ export {
   MutatorService,
   type MutatorServiceOptions,
   type MutatorValidationReport,
+  TIER_START_FEATURE_ID,
 } from './mutatorService.js';
 export {
   collectSafeUnitFiles,

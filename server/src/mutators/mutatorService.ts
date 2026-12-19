@@ -88,6 +88,7 @@ interface ComposedMetadata {
 }
 
 const PACK_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+export const TIER_START_FEATURE_ID = 'tier-start';
 const UNIT_ID_RE = /^[a-zA-Z0-9_]{1,64}$/;
 const SAFE_KEY_RE = /^[a-zA-Z0-9_]{1,64}$/;
 // Reject ASCII control characters, TDF delimiters, and Lua string quotes/escapes.
@@ -854,6 +855,100 @@ function collectPackFiles(packDir: string): ZipEntryInput[] {
   return entries;
 }
 
+function collectSafeFeatureFiles(
+  featureDir: string,
+  featureId: string,
+): ZipEntryInput[] {
+  let realFeatureDir: string;
+  try {
+    realFeatureDir = fs.realpathSync(featureDir);
+  } catch (err) {
+    throw new Error(
+      `Cannot resolve feature pack "${featureId}" directory: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  const realRootPrefix = realFeatureDir.endsWith(path.sep)
+    ? realFeatureDir
+    : `${realFeatureDir}${path.sep}`;
+
+  const entries: ZipEntryInput[] = [];
+
+  const walk = (currentDir: string, relPrefix: string): void => {
+    const dirEntries = fs.readdirSync(currentDir, { withFileTypes: true });
+    dirEntries.sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    );
+
+    for (const entry of dirEntries) {
+      const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      if (entry.name.startsWith('.')) {
+        throw new Error(
+          `Hidden file or directory "${relPath}" is not allowed in feature pack "${featureId}"`,
+        );
+      }
+      if (
+        entry.name === '..' ||
+        entry.name.includes('/') ||
+        entry.name.includes('\\') ||
+        CONTROL_CHAR_RE.test(entry.name)
+      ) {
+        throw new Error(
+          `Unsafe path "${relPath}" in feature pack "${featureId}"`,
+        );
+      }
+      const lowerRel = relPath.toLowerCase();
+      if (lowerRel === 'modinfo.lua' || lowerRel === 'pack.json') {
+        throw new Error(
+          `Forbidden manifest file "${relPath}" in feature pack "${featureId}"`,
+        );
+      }
+
+      const fullPath = path.join(currentDir, entry.name);
+      let resolvedReal: string;
+      let stat: fs.Stats;
+      try {
+        resolvedReal = fs.realpathSync(fullPath);
+        stat = fs.statSync(resolvedReal);
+      } catch (err) {
+        throw new Error(
+          `Broken or unreadable symlink/file "${relPath}" in feature pack "${featureId}": ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+
+      if (
+        resolvedReal !== realFeatureDir &&
+        !resolvedReal.startsWith(realRootPrefix)
+      ) {
+        throw new Error(
+          `Symlink "${relPath}" escapes feature pack "${featureId}" directory`,
+        );
+      }
+
+      if (stat.isDirectory()) {
+        walk(fullPath, relPath);
+      } else if (stat.isFile()) {
+        const data = fs.readFileSync(resolvedReal);
+        if (lowerRel.endsWith('.lua')) {
+          const luaErr = checkLuaSyntaxWithLuac(data.toString('utf8'));
+          if (luaErr) {
+            throw new Error(
+              `Lua syntax check failed for feature "${featureId}" file "${relPath}": ${luaErr}`,
+            );
+          }
+        }
+        entries.push({ path: relPath, data });
+      }
+    }
+  };
+
+  walk(featureDir, '');
+  entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  if (entries.length === 0) {
+    throw new Error(`Feature pack "${featureId}" contains no files`);
+  }
+  return entries;
+}
+
 function renderModInfoLua(
   meta: {
     name: string;
@@ -1418,7 +1513,11 @@ export class MutatorService {
         a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
       );
       for (const entry of entries) {
-        if (entry.name.startsWith('.') || entry.name === 'units') {
+        if (
+          entry.name.startsWith('.') ||
+          entry.name === 'units' ||
+          entry.name === 'features'
+        ) {
           continue;
         }
         const packDir = path.join(rootDir, entry.name);
@@ -1773,6 +1872,54 @@ export class MutatorService {
       return false;
     }
     return this.buildUnitIndex(this.discoverPacks()).has(unitId);
+  }
+
+  private resolveFeaturesDir(rootDir: string): string {
+    return path.join(rootDir, 'features');
+  }
+
+  private resolveFeatureDir(featureId: string): string | null {
+    if (typeof featureId !== 'string' || !PACK_ID_RE.test(featureId)) {
+      return null;
+    }
+    for (const rootDir of this.mutatorsDirs) {
+      const featuresRoot = this.resolveFeaturesDir(rootDir);
+      if (!fs.existsSync(featuresRoot)) {
+        continue;
+      }
+      let realFeaturesRoot: string;
+      try {
+        realFeaturesRoot = fs.realpathSync(featuresRoot);
+      } catch {
+        continue;
+      }
+      const realRootPrefix = realFeaturesRoot.endsWith(path.sep)
+        ? realFeaturesRoot
+        : `${realFeaturesRoot}${path.sep}`;
+      const candidateDir = path.join(featuresRoot, featureId);
+      if (!fs.existsSync(candidateDir)) {
+        continue;
+      }
+      try {
+        const realCandidate = fs.realpathSync(candidateDir);
+        if (
+          realCandidate !== realFeaturesRoot &&
+          !realCandidate.startsWith(realRootPrefix)
+        ) {
+          continue;
+        }
+        if (fs.statSync(realCandidate).isDirectory()) {
+          return candidateDir;
+        }
+      } catch {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  hasFeaturePack(featureId: string): boolean {
+    return this.resolveFeatureDir(featureId) !== null;
   }
 
   resolveUnitIdsForPacks(packIds: string[]): string[] {
@@ -2166,6 +2313,150 @@ export class MutatorService {
       baseGameType,
       roomId,
       cacheKey,
+    );
+  }
+
+  buildStandardMutatorForGameType(options: {
+    unitIds?: string[];
+    featureIds?: string[];
+    baseGameType: string;
+    roomId: string;
+    gameMode?: CustomGameMode;
+  }): BuiltMutatorArchive {
+    const { baseGameType, roomId, gameMode } = options;
+    if (!baseGameType.trim() || CONTROL_CHAR_RE.test(baseGameType)) {
+      throw new Error(
+        `Invalid baseGameType for mutator pack: ${JSON.stringify(baseGameType)}`,
+      );
+    }
+    if (!roomId.trim()) {
+      throw new Error('roomId is required to build mutator archive spec');
+    }
+    if (options.unitIds !== undefined && !Array.isArray(options.unitIds)) {
+      throw new Error('unitIds must be an array');
+    }
+    if (options.featureIds !== undefined && !Array.isArray(options.featureIds)) {
+      throw new Error('featureIds must be an array');
+    }
+
+    const sortedUnitIds =
+      options.unitIds && options.unitIds.length > 0
+        ? this.validateUnitIds(options.unitIds, gameMode)
+        : [];
+
+    const seenFeatures = new Set<string>();
+    for (const rawId of options.featureIds ?? []) {
+      if (typeof rawId !== 'string' || !PACK_ID_RE.test(rawId)) {
+        throw new Error(`Invalid feature pack id: ${JSON.stringify(rawId)}`);
+      }
+      if (!this.resolveFeatureDir(rawId)) {
+        throw new Error(`Unknown feature pack id: ${rawId}`);
+      }
+      seenFeatures.add(rawId);
+    }
+    const sortedFeatureIds = [...seenFeatures].sort((a, b) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    );
+
+    if (sortedUnitIds.length === 0 && sortedFeatureIds.length === 0) {
+      throw new Error(
+        'At least one custom unit id or feature pack id is required',
+      );
+    }
+
+    if (sortedFeatureIds.length === 0) {
+      return this.buildComposedUnitsForGameType(
+        sortedUnitIds,
+        baseGameType,
+        roomId,
+        gameMode,
+      );
+    }
+
+    const collectedFeatures = sortedFeatureIds.map((featureId) => {
+      const featureDir = this.resolveFeatureDir(featureId);
+      if (!featureDir) {
+        throw new Error(`Unknown feature pack id: ${featureId}`);
+      }
+      return {
+        id: featureId,
+        files: collectSafeFeatureFiles(featureDir, featureId),
+      };
+    });
+
+    const hasher = crypto.createHash('sha256');
+    hasher.update(`units:${sortedUnitIds.join(',')}\n`, 'utf8');
+    hasher.update(`features:${sortedFeatureIds.join(',')}\n`, 'utf8');
+    for (const feat of collectedFeatures) {
+      hasher.update(`feature:${feat.id}\n`, 'utf8');
+      for (const file of feat.files) {
+        const fileSha = crypto
+          .createHash('sha256')
+          .update(file.data)
+          .digest('hex');
+        hasher.update(`file:${file.path}:${fileSha}\n`, 'utf8');
+      }
+    }
+    const stdHash = hasher.digest('hex').slice(0, 12);
+    const archiveId = `custom-std-${stdHash}`;
+    const cacheKey = `std::${archiveId}::${baseGameType}`;
+
+    const existing = this.builtCache.get(cacheKey);
+    if (existing && fs.existsSync(existing.archivePath)) {
+      return buildArchiveResult(existing, roomId);
+    }
+
+    const entriesMap = new Map<string, Buffer>();
+    if (sortedUnitIds.length > 0) {
+      const packs = this.discoverPacks();
+      const unitIndex = this.buildUnitIndex(packs);
+      const resolvedUnits = sortedUnitIds.map((id) => unitIndex.get(id)!);
+      this.appendResolvedUnitEntries(
+        entriesMap,
+        resolvedUnits,
+        'standard mutator units',
+      );
+    }
+
+    const lowerPathOwner = new Map<string, string>();
+    for (const existingPath of entriesMap.keys()) {
+      lowerPathOwner.set(existingPath.toLowerCase(), existingPath);
+    }
+
+    for (const feat of collectedFeatures) {
+      for (const entry of feat.files) {
+        const lower = entry.path.toLowerCase();
+        const prevPath = lowerPathOwner.get(lower);
+        if (prevPath !== undefined) {
+          throw new Error(
+            `Conflicting asset path "${entry.path}" (collides with "${prevPath}") while adding feature pack "${feat.id}"`,
+          );
+        }
+        lowerPathOwner.set(lower, entry.path);
+        entriesMap.set(entry.path, entry.data);
+      }
+    }
+
+    const entries: ZipEntryInput[] = [];
+    for (const [relPath, data] of entriesMap.entries()) {
+      entries.push({ path: relPath, data });
+    }
+
+    return this.finalizeAndCacheArchive(
+      entries,
+      {
+        id: archiveId,
+        name: `Within Reason Standard (${stdHash})`,
+        shortName: 'BRSD',
+        version: 'custom-v1',
+        mutator: 'WithinReasonStandard',
+        description: `Composed standard mutator (${sortedUnitIds.length} units, ${sortedFeatureIds.length} features)`,
+        filePrefix: archiveId,
+      },
+      baseGameType,
+      roomId,
+      cacheKey,
+      true,
     );
   }
 

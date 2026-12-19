@@ -8,7 +8,11 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { PresetStore } from '../src/catalog/presetStore.js';
-import { buildDeterministicZip, MutatorService } from '../src/mutators/index.js';
+import {
+  buildDeterministicZip,
+  MutatorService,
+  TIER_START_FEATURE_ID,
+} from '../src/mutators/index.js';
 import type { MatchControllerContext } from '../src/index.js';
 import {
   createMatchRunnerController,
@@ -2367,5 +2371,316 @@ describe('MutatorService standalone units & validation', () => {
     const lusCodes = lusConv.diagnostics.map((d) => `${d.severity}:${d.code}`);
     expect(lusCodes).toContain('warning:ENERGY_CONVERTER_REQUIRES_COB');
     expect(lusCodes).toContain('warning:MISSING_SCALED_UNITDEF_FIELD');
+  });
+
+  it('discovers mutators/features/tier-start separately from units/catalog and composes feature-only, unit-only, and merged standard archives', () => {
+    const repoMutatorsDir = path.join(findRepoRoot(), 'mutators');
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-feat-cache-'));
+    cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+
+    const svc = new MutatorService({
+      mutatorsDirs: [repoMutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+
+    expect(TIER_START_FEATURE_ID).toBe('tier-start');
+    expect(svc.hasFeaturePack(TIER_START_FEATURE_ID)).toBe(true);
+    expect(svc.hasFeaturePack('does-not-exist')).toBe(false);
+    expect(svc.hasFeaturePack('../evil')).toBe(false);
+
+    // Features must never pollute listUnits() or listCatalog()
+    const units = svc.listUnits();
+    const catalog = svc.listCatalog();
+    expect(units.some((u) => u.id.includes('tier_start') || u.id.includes('tier-start'))).toBe(false);
+    expect(catalog.some((p) => p.id === TIER_START_FEATURE_ID)).toBe(false);
+
+    const baseGameType = 'Beyond All Reason test-28000';
+
+    const readZip = (archivePath: string) => {
+      execFileSync('unzip', ['-t', archivePath], { stdio: 'pipe' });
+      const pyOut = execFileSync(
+        'python3',
+        [
+          '-c',
+          'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps({"names": zf.namelist(), "texts": {n: zf.read(n).decode("utf-8") for n in zf.namelist() if n.endswith((".lua", ".json"))}}))',
+          archivePath,
+        ],
+        { encoding: 'utf8' },
+      );
+      return JSON.parse(pyOut) as {
+        names: string[];
+        texts: Record<string, string>;
+      };
+    };
+
+    // 1. Feature-only composition -> custom-std-<hash>
+    const featureOnly = svc.buildStandardMutatorForGameType({
+      featureIds: [TIER_START_FEATURE_ID],
+      baseGameType,
+      roomId: 'room-feat-only',
+    });
+    expect(featureOnly.spec.id).toMatch(/^custom-std-[0-9a-f]{12}$/);
+    expect(featureOnly.spec.fileName).toMatch(
+      /^custom-std-[0-9a-f]{12}_[0-9a-f]{12}\.sdz$/,
+    );
+
+    const featOnlyZip = readZip(featureOnly.archivePath);
+    expect([...featOnlyZip.names].sort()).toEqual([
+      'luarules/configs/zzz_tier_start_config.lua',
+      'luarules/gadgets/zzz_tier_start.lua',
+      'modinfo.lua',
+    ]);
+    expect(featOnlyZip.texts['modinfo.lua']).toContain(`"${baseGameType}"`);
+    expect(
+      svc.getBuiltArchive(featureOnly.spec.id, baseGameType, 'room-lookup')?.spec
+        .sha256,
+    ).toBe(featureOnly.spec.sha256);
+    expect(
+      svc.getCachedArchiveById(featureOnly.spec.id, 'room-cached')?.spec.sha256,
+    ).toBe(featureOnly.spec.sha256);
+
+    // 2. Unit-only via buildStandardMutatorForGameType preserves custom-units-<hash>
+    const unitsOnly = svc.buildStandardMutatorForGameType({
+      unitIds: ['zzz_eco_t3_fusion_reactor'],
+      baseGameType,
+      roomId: 'room-units-only',
+      gameMode: 'standard',
+    });
+    const legacyUnitsOnly = svc.buildComposedUnitsForGameType(
+      ['zzz_eco_t3_fusion_reactor'],
+      baseGameType,
+      'room-units-only',
+      'standard',
+    );
+    expect(unitsOnly.spec.id).toMatch(/^custom-units-[0-9a-f]{12}$/);
+    expect(unitsOnly.spec.id).toBe(legacyUnitsOnly.spec.id);
+    expect(unitsOnly.spec.sha256).toBe(legacyUnitsOnly.spec.sha256);
+
+    // 3. Merged units + features -> single custom-std-<hash> containing both
+    const mergedA = svc.buildStandardMutatorForGameType({
+      unitIds: ['zzz_eco_t3_fusion_reactor'],
+      featureIds: [TIER_START_FEATURE_ID],
+      baseGameType,
+      roomId: 'room-merged-a',
+      gameMode: 'standard',
+    });
+    const mergedB = svc.buildStandardMutatorForGameType({
+      unitIds: ['zzz_eco_t3_fusion_reactor', 'zzz_eco_t3_fusion_reactor'],
+      featureIds: [TIER_START_FEATURE_ID, TIER_START_FEATURE_ID],
+      baseGameType,
+      roomId: 'room-merged-b',
+      gameMode: 'standard',
+    });
+    expect(mergedA.spec.id).toMatch(/^custom-std-[0-9a-f]{12}$/);
+    expect(mergedA.spec.id).toBe(mergedB.spec.id);
+    expect(mergedA.spec.sha256).toBe(mergedB.spec.sha256);
+
+    const mergedZip = readZip(mergedA.archivePath);
+    expect(mergedZip.names).toContain('modinfo.lua');
+    expect(mergedZip.names).toContain('units/zzz_eco_t3_fusion_reactor.lua');
+    expect(mergedZip.names).toContain(
+      'luarules/gadgets/zzz_mutator_buildoptions.lua',
+    );
+    expect(mergedZip.names).toContain(
+      'language/en/zzz_within_reason_custom_units.json',
+    );
+    expect(mergedZip.names).toContain(
+      'luarules/configs/zzz_tier_start_config.lua',
+    );
+    expect(mergedZip.names).toContain('luarules/gadgets/zzz_tier_start.lua');
+
+    // 4. Rejects unknown feature IDs and empty unitIds+featureIds
+    expect(() =>
+      svc.buildStandardMutatorForGameType({
+        featureIds: ['unknown-feature'],
+        baseGameType,
+        roomId: 'room-bad',
+      }),
+    ).toThrow(/feature/i);
+    expect(() =>
+      svc.buildStandardMutatorForGameType({
+        unitIds: [],
+        featureIds: [],
+        baseGameType,
+        roomId: 'room-empty',
+      }),
+    ).toThrow(/at least one/i);
+    expect(() =>
+      svc.buildStandardMutatorForGameType({
+        baseGameType,
+        roomId: 'room-omitted',
+      }),
+    ).toThrow(/at least one/i);
+  });
+
+  it('busts feature-pack cache on Lua edit and rejects unsafe feature-pack paths, collisions, and invalid Lua', () => {
+    const { mutatorsDir, cacheDir } = createEnv();
+    const baseGameType = 'Beyond All Reason test-28000';
+
+    // Temp unit for collision & merged tests
+    const unitDir = path.join(mutatorsDir, 'units', 'zzz_feat_test_unit');
+    fs.mkdirSync(path.join(unitDir, 'units'), { recursive: true });
+    fs.mkdirSync(path.join(unitDir, 'luarules', 'gadgets'), { recursive: true });
+    fs.writeFileSync(
+      path.join(unitDir, 'unit.json'),
+      JSON.stringify({
+        id: 'zzz_feat_test_unit',
+        name: 'Feature Test Unit',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Temp test unit',
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(unitDir, 'units', 'zzz_feat_test_unit.lua'),
+      'return { zzz_feat_test_unit = { health = 500 } }\n',
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(unitDir, 'luarules', 'gadgets', 'zzz_shared_gadget.lua'),
+      '-- unit gadget\n',
+      'utf8',
+    );
+
+    // Valid temp feature pack (even if pack.json were ignored/absent, test normal feature)
+    const featDir = path.join(mutatorsDir, 'features', 'custom-feat');
+    fs.mkdirSync(path.join(featDir, 'luarules', 'gadgets'), { recursive: true });
+    const featLuaPath = path.join(featDir, 'luarules', 'gadgets', 'zzz_custom_feat.lua');
+    fs.writeFileSync(featLuaPath, 'local version = 1\nreturn version\n', 'utf8');
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+
+    const build1 = svc.buildStandardMutatorForGameType({
+      unitIds: ['zzz_feat_test_unit'],
+      featureIds: ['custom-feat'],
+      baseGameType,
+      roomId: 'room-edit-1',
+    });
+
+    // Editing feature Lua file must invalidate cache and change archive ID + sha256
+    fs.writeFileSync(featLuaPath, 'local version = 2\nreturn version\n', 'utf8');
+    const build2 = svc.buildStandardMutatorForGameType({
+      unitIds: ['zzz_feat_test_unit'],
+      featureIds: ['custom-feat'],
+      baseGameType,
+      roomId: 'room-edit-2',
+    });
+    expect(build2.spec.id).not.toBe(build1.spec.id);
+    expect(build2.spec.sha256).not.toBe(build1.spec.sha256);
+
+    // Reject modinfo.lua inside feature pack
+    const modinfoFeatDir = path.join(mutatorsDir, 'features', 'bad-modinfo');
+    fs.mkdirSync(modinfoFeatDir, { recursive: true });
+    fs.writeFileSync(path.join(modinfoFeatDir, 'modinfo.lua'), 'return {}\n', 'utf8');
+    expect(() =>
+      svc.buildStandardMutatorForGameType({
+        featureIds: ['bad-modinfo'],
+        baseGameType,
+        roomId: 'room-bad-modinfo',
+      }),
+    ).toThrow(/modinfo\.lua/i);
+
+    // Reject pack.json inside feature pack (and confirm listCatalog still ignores features/)
+    const packJsonFeatDir = path.join(mutatorsDir, 'features', 'bad-packjson');
+    fs.mkdirSync(packJsonFeatDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(packJsonFeatDir, 'pack.json'),
+      JSON.stringify({
+        id: 'bad-packjson',
+        name: 'Bad Pack',
+        shortName: 'BP',
+        version: 'v1',
+        mutator: 'Bad',
+        description: 'Should never appear in catalog',
+        units: [],
+      }),
+      'utf8',
+    );
+    expect(svc.listCatalog().some((p) => p.id === 'bad-packjson')).toBe(false);
+    expect(() =>
+      svc.buildStandardMutatorForGameType({
+        featureIds: ['bad-packjson'],
+        baseGameType,
+        roomId: 'room-bad-packjson',
+      }),
+    ).toThrow(/pack\.json/i);
+
+    // Reject hidden files inside feature pack
+    const hiddenFeatDir = path.join(mutatorsDir, 'features', 'bad-hidden');
+    fs.mkdirSync(hiddenFeatDir, { recursive: true });
+    fs.writeFileSync(path.join(hiddenFeatDir, '.secret.lua'), 'return {}\n', 'utf8');
+    expect(() =>
+      svc.buildStandardMutatorForGameType({
+        featureIds: ['bad-hidden'],
+        baseGameType,
+        roomId: 'room-bad-hidden',
+      }),
+    ).toThrow(/hidden/i);
+
+    // Reject symlink escaping feature dir
+    const escapeTarget = path.join(mutatorsDir, 'outside-secret.txt');
+    fs.writeFileSync(escapeTarget, 'secret\n', 'utf8');
+    const symlinkFeatDir = path.join(mutatorsDir, 'features', 'bad-symlink');
+    fs.mkdirSync(symlinkFeatDir, { recursive: true });
+    fs.symlinkSync(escapeTarget, path.join(symlinkFeatDir, 'escaped.txt'));
+    expect(() =>
+      svc.buildStandardMutatorForGameType({
+        featureIds: ['bad-symlink'],
+        baseGameType,
+        roomId: 'room-bad-symlink',
+      }),
+    ).toThrow(/outside|escape|symlink/i);
+
+    // Reject path collision (case-insensitive) between unit and feature
+    const collisionFeatDir = path.join(mutatorsDir, 'features', 'collide-feat');
+    fs.mkdirSync(path.join(collisionFeatDir, 'luarules', 'gadgets'), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(collisionFeatDir, 'luarules', 'gadgets', 'ZZZ_SHARED_GADGET.lua'),
+      '-- feature gadget\n',
+      'utf8',
+    );
+    expect(() =>
+      svc.buildStandardMutatorForGameType({
+        unitIds: ['zzz_feat_test_unit'],
+        featureIds: ['collide-feat'],
+        baseGameType,
+        roomId: 'room-collide',
+      }),
+    ).toThrow(/conflict|collision/i);
+
+    // Reject invalid Lua syntax when luac is installed
+    let hasLuac = false;
+    try {
+      execFileSync('luac', ['-v'], { stdio: 'ignore' });
+      hasLuac = true;
+    } catch {
+      hasLuac = false;
+    }
+    if (hasLuac) {
+      const badLuaFeatDir = path.join(mutatorsDir, 'features', 'bad-lua');
+      fs.mkdirSync(path.join(badLuaFeatDir, 'luarules', 'gadgets'), {
+        recursive: true,
+      });
+      fs.writeFileSync(
+        path.join(badLuaFeatDir, 'luarules', 'gadgets', 'zzz_broken.lua'),
+        'local x = (\n',
+        'utf8',
+      );
+      expect(() =>
+        svc.buildStandardMutatorForGameType({
+          featureIds: ['bad-lua'],
+          baseGameType,
+          roomId: 'room-bad-lua',
+        }),
+      ).toThrow(/lua syntax/i);
+    }
   });
 });
