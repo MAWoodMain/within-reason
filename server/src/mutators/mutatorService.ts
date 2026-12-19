@@ -636,7 +636,10 @@ function parseUnitManifestFile(
 
   const unit = parseUnitSummary(parsed, ['standard']);
   if (!unit) {
-    const rawId = typeof parsed.id === 'string' ? parsed.id : dirName;
+    const rawId =
+      typeof parsed.id === 'string' && UNIT_ID_RE.test(parsed.id)
+        ? parsed.id
+        : dirName;
     const problems: string[] = [];
     if (typeof parsed.id !== 'string' || !UNIT_ID_RE.test(parsed.id)) {
       problems.push('invalid "id"');
@@ -1496,7 +1499,8 @@ export class MutatorService {
     const diagnostics: MutatorDiagnostic[] = [];
     const checkedUnits: string[] = [];
     const seenIds = new Map<string, string>();
-    const validEntries: ResolvedUnitEntry[] = [];
+    const allValidEntries: ResolvedUnitEntry[] = [];
+    const checkedValidIds = new Set<string>();
     const foundFilterIds = new Set<string>();
 
     for (const rootDir of this.mutatorsDirs) {
@@ -1535,26 +1539,28 @@ export class MutatorService {
         const { unit: parsedUnit, diagnostics: parseDiags } =
           parseUnitManifestFile(manifestPath, entry.name);
         const effectiveId = parsedUnit?.id ?? entry.name;
+        const isMatchedByFilter =
+          !filterSet ||
+          filterSet.has(entry.name) ||
+          filterSet.has(effectiveId);
 
-        if (filterSet && !filterSet.has(entry.name) && !filterSet.has(effectiveId)) {
-          continue;
-        }
-        if (filterSet) {
+        if (filterSet && isMatchedByFilter) {
           if (filterSet.has(entry.name)) foundFilterIds.add(entry.name);
           if (filterSet.has(effectiveId)) foundFilterIds.add(effectiveId);
         }
 
-        checkedUnits.push(effectiveId);
-
         const prevDir = seenIds.get(effectiveId);
         if (prevDir) {
-          diagnostics.push({
-            sourcePath: unitDir,
-            unitId: effectiveId,
-            severity: 'error',
-            code: 'DUPLICATE_UNIT_ID',
-            message: `Duplicate unit id "${effectiveId}" (already defined in "${prevDir}")`,
-          });
+          if (isMatchedByFilter) {
+            checkedUnits.push(effectiveId);
+            diagnostics.push({
+              sourcePath: unitDir,
+              unitId: effectiveId,
+              severity: 'error',
+              code: 'DUPLICATE_UNIT_ID',
+              message: `Duplicate unit id "${effectiveId}" (already defined in "${prevDir}")`,
+            });
+          }
           continue;
         }
         seenIds.set(effectiveId, unitDir);
@@ -1565,7 +1571,10 @@ export class MutatorService {
           parsedUnit,
           parseDiags,
         );
-        diagnostics.push(...validated.diagnostics);
+        if (isMatchedByFilter) {
+          checkedUnits.push(effectiveId);
+          diagnostics.push(...validated.diagnostics);
+        }
 
         const hasDirError = validated.diagnostics.some(
           (d) => d.severity === 'error',
@@ -1584,58 +1593,63 @@ export class MutatorService {
             },
           };
 
-          // Verify individual archive composition and Lua syntax in memory
-          try {
-            const entriesMap = new Map<string, Buffer>();
-            this.appendResolvedUnitEntries(
-              entriesMap,
-              [resolvedEntry],
-              `unit "${parsedUnit.id}"`,
-            );
-            for (const [relPath, buf] of entriesMap.entries()) {
-              if (relPath.endsWith('.lua')) {
-                const luaErr = checkLuaSyntaxWithLuac(buf.toString('utf8'));
-                if (luaErr) {
-                  diagnostics.push({
-                    sourcePath: path.join(unitDir, relPath),
-                    unitId: parsedUnit.id,
-                    severity: 'error',
-                    code: 'LUA_SYNTAX_ERROR',
-                    message: `Lua syntax check failed for "${relPath}": ${luaErr}`,
-                  });
+          if (isMatchedByFilter) {
+            // Verify individual archive composition and Lua syntax in memory
+            try {
+              const entriesMap = new Map<string, Buffer>();
+              this.appendResolvedUnitEntries(
+                entriesMap,
+                [resolvedEntry],
+                `unit "${parsedUnit.id}"`,
+              );
+              for (const [relPath, buf] of entriesMap.entries()) {
+                if (relPath.endsWith('.lua')) {
+                  const luaErr = checkLuaSyntaxWithLuac(buf.toString('utf8'));
+                  if (luaErr) {
+                    diagnostics.push({
+                      sourcePath: path.join(unitDir, relPath),
+                      unitId: parsedUnit.id,
+                      severity: 'error',
+                      code: 'LUA_SYNTAX_ERROR',
+                      message: `Lua syntax check failed for "${relPath}": ${luaErr}`,
+                    });
+                  }
                 }
               }
-            }
-            const zipInputs: ZipEntryInput[] = [];
-            for (const [relPath, data] of entriesMap.entries()) {
-              zipInputs.push({ path: relPath, data });
-            }
-            zipInputs.push({
-              path: 'modinfo.lua',
-              data: Buffer.from(
-                renderModInfoLua(
-                  {
-                    name: `Validate ${parsedUnit.id}`,
-                    description: parsedUnit.description,
-                    shortName: 'VAL',
-                    version: 'validate-v1',
-                    mutator: 'Validate',
-                  },
-                  'Beyond All Reason test-validation',
+              const zipInputs: ZipEntryInput[] = [];
+              for (const [relPath, data] of entriesMap.entries()) {
+                zipInputs.push({ path: relPath, data });
+              }
+              zipInputs.push({
+                path: 'modinfo.lua',
+                data: Buffer.from(
+                  renderModInfoLua(
+                    {
+                      name: `Validate ${parsedUnit.id}`,
+                      description: parsedUnit.description,
+                      shortName: 'VAL',
+                      version: 'validate-v1',
+                      mutator: 'Validate',
+                    },
+                    'Beyond All Reason test-validation',
+                  ),
+                  'utf8',
                 ),
-                'utf8',
-              ),
-            });
-            buildDeterministicZip(zipInputs);
-            validEntries.push(resolvedEntry);
-          } catch (err) {
-            diagnostics.push({
-              sourcePath: unitDir,
-              unitId: parsedUnit.id,
-              severity: 'error',
-              code: 'ARCHIVE_COMPOSITION_ERROR',
-              message: `Failed to compose .sdz for "${parsedUnit.id}": ${err instanceof Error ? err.message : String(err)}`,
-            });
+              });
+              buildDeterministicZip(zipInputs);
+              allValidEntries.push(resolvedEntry);
+              checkedValidIds.add(parsedUnit.id);
+            } catch (err) {
+              diagnostics.push({
+                sourcePath: unitDir,
+                unitId: parsedUnit.id,
+                severity: 'error',
+                code: 'ARCHIVE_COMPOSITION_ERROR',
+                message: `Failed to compose .sdz for "${parsedUnit.id}": ${err instanceof Error ? err.message : String(err)}`,
+              });
+            }
+          } else {
+            allValidEntries.push(resolvedEntry);
           }
         }
       }
@@ -1655,30 +1669,78 @@ export class MutatorService {
       }
     }
 
-    // Cross-unit VFS collision check across all valid standalone units
-    if (validEntries.length > 1) {
-      const pathOwners = new Map<string, { unitId: string; data: Buffer }>();
-      for (const entry of validEntries) {
-        for (const relPath of entry.unit.files ?? []) {
-          const fullPath = path.resolve(entry.sourceDir, relPath);
-          if (!fs.existsSync(fullPath)) {
+    // Cross-unit case-insensitive VFS collision check using actual composed unit outputs
+    if (allValidEntries.length > 1 && checkedValidIds.size > 0) {
+      const pathOwners = new Map<
+        string,
+        { unitId: string; origPath: string; data: Buffer }
+      >();
+      for (const entry of allValidEntries) {
+        const unitEntriesMap = new Map<string, Buffer>();
+        try {
+          this.appendResolvedUnitEntries(
+            unitEntriesMap,
+            [entry],
+            `unit "${entry.unit.id}"`,
+          );
+        } catch {
+          continue;
+        }
+        for (const [relPath, data] of unitEntriesMap.entries()) {
+          if (
+            relPath === 'language/en/zzz_within_reason_custom_units.json' ||
+            relPath === 'luarules/gadgets/zzz_mutator_buildoptions.lua'
+          ) {
             continue;
           }
-          const data = fs.readFileSync(fullPath);
-          const existing = pathOwners.get(relPath);
+          const lowerKey = relPath.toLowerCase();
+          const existing = pathOwners.get(lowerKey);
           if (existing) {
-            if (!existing.data.equals(data)) {
-              diagnostics.push({
-                sourcePath: fullPath,
-                unitId: entry.unit.id,
-                severity: 'error',
-                code: 'VFS_ASSET_COLLISION',
-                message: `Asset path "${relPath}" in "${entry.unit.id}" conflicts with different content in "${existing.unitId}"`,
-              });
+            if (!existing.data.equals(data) || existing.origPath !== relPath) {
+              if (
+                checkedValidIds.has(entry.unit.id) ||
+                checkedValidIds.has(existing.unitId)
+              ) {
+                const ownerId = checkedValidIds.has(entry.unit.id)
+                  ? entry.unit.id
+                  : existing.unitId;
+                const otherId =
+                  ownerId === entry.unit.id ? existing.unitId : entry.unit.id;
+                diagnostics.push({
+                  sourcePath: path.resolve(entry.sourceDir, relPath),
+                  unitId: ownerId,
+                  severity: 'error',
+                  code: 'VFS_ASSET_COLLISION',
+                  message: `Asset path "${relPath}" in "${ownerId}" conflicts with "${existing.origPath}" in "${otherId}"`,
+                });
+              }
             }
           } else {
-            pathOwners.set(relPath, { unitId: entry.unit.id, data });
+            pathOwners.set(lowerKey, {
+              unitId: entry.unit.id,
+              origPath: relPath,
+              data,
+            });
           }
+        }
+      }
+
+      // Also verify full multi-unit composition succeeds when validating all units
+      if (!filterSet && !diagnostics.some((d) => d.severity === 'error')) {
+        try {
+          const combinedMap = new Map<string, Buffer>();
+          this.appendResolvedUnitEntries(
+            combinedMap,
+            allValidEntries,
+            'all standalone custom units',
+          );
+        } catch (err) {
+          diagnostics.push({
+            sourcePath: this.mutatorsDirs[0] ?? 'mutators',
+            severity: 'error',
+            code: 'VFS_ASSET_COLLISION',
+            message: err instanceof Error ? err.message : String(err),
+          });
         }
       }
     }
@@ -2111,6 +2173,7 @@ export class MutatorService {
     packId: string,
     baseGameType: string,
     roomId: string,
+    gameMode?: CustomGameMode,
   ): BuiltMutatorArchive {
     if (!PACK_ID_RE.test(packId)) {
       throw new Error(`Invalid mutator pack id: ${JSON.stringify(packId)}`);
@@ -2124,13 +2187,6 @@ export class MutatorService {
       throw new Error('roomId is required to build mutator archive spec');
     }
 
-    const composedCached = this.composedByIdAndGame.get(
-      `${packId}::${baseGameType}`,
-    );
-    if (composedCached && fs.existsSync(composedCached.archivePath)) {
-      return buildArchiveResult(composedCached, roomId);
-    }
-
     const packs = this.discoverPacks();
     const pack = packs.get(packId);
     if (!pack) {
@@ -2138,7 +2194,31 @@ export class MutatorService {
     }
 
     if (pack.kind === 'mode') {
-      return this.buildModeArchiveForGameType(packId, baseGameType, roomId);
+      return this.buildModeArchiveForGameType(
+        packId,
+        baseGameType,
+        roomId,
+        undefined,
+        gameMode,
+      );
+    }
+
+    if (gameMode !== undefined) {
+      for (const unit of pack.units) {
+        const allowedModes = unit.modes ?? ['standard'];
+        if (!allowedModes.includes(gameMode)) {
+          throw new Error(
+            `Custom unit "${unit.id}" in pack "${pack.id}" is not enabled for game mode "${gameMode}"`,
+          );
+        }
+      }
+    }
+
+    const composedCached = this.composedByIdAndGame.get(
+      `${packId}::${baseGameType}`,
+    );
+    if (composedCached && fs.existsSync(composedCached.archivePath)) {
+      return buildArchiveResult(composedCached, roomId);
     }
 
     const cacheKey = `${packId}::${baseGameType}`;

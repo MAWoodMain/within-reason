@@ -62,8 +62,13 @@ export function runValidateCustomUnitsCli(argv: string[]): number {
     );
     for (const id of report.checkedUnits) {
       const unit = unitsById.get(id);
-      const unitErrors = errors.filter((d) => d.unitId === id).length;
-      const unitWarnings = warnings.filter((d) => d.unitId === id).length;
+      const dirSegment = `${path.sep}units${path.sep}${id}${path.sep}`;
+      const matchesUnit = (d: { unitId?: string; sourcePath: string }) =>
+        d.unitId === id ||
+        d.sourcePath.includes(dirSegment) ||
+        d.sourcePath.endsWith(`${path.sep}units${path.sep}${id}`);
+      const unitErrors = errors.filter(matchesUnit).length;
+      const unitWarnings = warnings.filter(matchesUnit).length;
       const status =
         unitErrors > 0
           ? `FAIL (${unitErrors} error${unitErrors === 1 ? '' : 's'})`

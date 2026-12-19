@@ -2027,4 +2027,167 @@ describe('MutatorService standalone units & validation', () => {
     expect(failedStatus).not.toBe(0);
     expect(combinedOutput).toContain('INVALID_UNIT_ID');
   });
+
+  it('catches case-insensitive VFS collisions even when filtering by one unit, parses concatenated yardmaps & factory canmove cleanly, enforces gameMode on buildPackForGameType, and reports FAIL in CLI for invalid unit.json id', () => {
+    const { mutatorsDir, cacheDir } = createEnv();
+
+    // 1. Concatenated yardmap + featuredefs footprintx + custom factory (builder = true, canmove = true) -> valid with 0 errors and 0 warnings
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_custom_factory',
+      {
+        id: 'zzz_custom_factory',
+        name: 'Custom Factory',
+        kind: 'building',
+        category: 'utility',
+        description: 'Custom factory with concatenated yardmap and featuredefs',
+      },
+      {
+        'units/zzz_custom_factory.lua': [
+          'return {',
+          '  zzz_custom_factory = {',
+          '    health = 3200,',
+          '    builder = true,',
+          '    canmove = true,',
+          '    featuredefs = {',
+          '      dead = {',
+          '        footprintx = 2,',
+          '        footprintz = 2,',
+          '      },',
+          '    },',
+          '    footprintx = 3,',
+          '    footprintz = 3,',
+          '    yardmap = "ooo" .. "ocy" .. "ocy",',
+          '  },',
+          '}',
+          '',
+        ].join('\n'),
+      },
+    );
+
+    // 2. Case-insensitive VFS collision detected even when filtering validateAll to only zzz_case_b
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_case_a',
+      {
+        id: 'zzz_case_a',
+        name: 'Case A',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Ships zzz_Shared.lua',
+      },
+      {
+        'units/zzz_case_a.lua': 'return { zzz_case_a = { health = 100 } }\n',
+        'luarules/gadgets/zzz_Shared.lua': '-- version A\n',
+      },
+    );
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_case_b',
+      {
+        id: 'zzz_case_b',
+        name: 'Case B',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Ships zzz_shared.lua',
+      },
+      {
+        'units/zzz_case_b.lua': 'return { zzz_case_b = { health = 100 } }\n',
+        'luarules/gadgets/zzz_shared.lua': '-- version B\n',
+      },
+    );
+
+    // 3. Pack with moba-only unit rejected when buildPackForGameType is called for 'standard'
+    const packDir = path.join(mutatorsDir, 'moba-addon-pack');
+    fs.mkdirSync(path.join(packDir, 'units'), { recursive: true });
+    fs.writeFileSync(
+      path.join(packDir, 'pack.json'),
+      JSON.stringify({
+        id: 'moba-addon-pack',
+        name: 'MOBA Addon Pack',
+        shortName: 'MAPK',
+        version: 'v1',
+        mutator: 'MobaAddon',
+        description: 'MOBA only pack',
+        kind: 'units',
+        units: [
+          {
+            id: 'zzz_pack_moba_only',
+            name: 'Pack MOBA Only',
+            kind: 'unit',
+            description: 'Only for MOBA',
+            modes: ['moba'],
+            files: ['units/zzz_pack_moba_only.lua'],
+          },
+        ],
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(packDir, 'units', 'zzz_pack_moba_only.lua'),
+      'return { zzz_pack_moba_only = { health = 400 } }\n',
+      'utf8',
+    );
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+
+    const facReport = svc.validateAll(['zzz_custom_factory']);
+    expect(facReport.ok).toBe(true);
+    expect(facReport.diagnostics).toEqual([]);
+
+    const filteredCaseReport = svc.validateAll(['zzz_case_b']);
+    expect(filteredCaseReport.ok).toBe(false);
+    expect(
+      filteredCaseReport.diagnostics.some(
+        (d) => d.severity === 'error' && d.code === 'VFS_ASSET_COLLISION',
+      ),
+    ).toBe(true);
+
+    expect(() =>
+      svc.buildPackForGameType(
+        'moba-addon-pack',
+        'Beyond All Reason test-28000',
+        'room-std',
+        'standard',
+      ),
+    ).toThrow(/not enabled for game mode "standard"/i);
+
+    // 4. CLI must print [FAIL ...] (never [OK]) when unit.json has an invalid id string like "bad-id!"
+    const badEnv = createEnv();
+    writeStandaloneUnit(
+      badEnv.mutatorsDir,
+      'zzz_bad_manifest_id',
+      {
+        id: 'bad-id!',
+        name: 'Bad Manifest Id',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Has invalid id characters',
+      },
+      { 'units/zzz_bad_manifest_id.lua': 'return { zzz_bad_manifest_id = {} }\n' },
+    );
+
+    const repoRoot = findRepoRoot();
+    const scriptPath = path.join(repoRoot, 'scripts', 'validate-custom-units.mjs');
+    let cliOut = '';
+    let cliStatus = 0;
+    try {
+      execFileSync(process.execPath, [scriptPath, '--dir', badEnv.mutatorsDir], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (err) {
+      const e = err as { status?: number; stdout?: string; stderr?: string };
+      cliStatus = e.status ?? 1;
+      cliOut = `${e.stdout ?? ''}\n${e.stderr ?? ''}`;
+    }
+    expect(cliStatus).not.toBe(0);
+    expect(cliOut).toContain('[FAIL');
+    expect(cliOut).not.toContain('[OK] zzz_bad_manifest_id');
+  });
 });

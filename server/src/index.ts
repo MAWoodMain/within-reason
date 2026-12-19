@@ -904,6 +904,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   active.id,
                   custom.gameType,
                   roomId,
+                  roomGameMode,
                 );
         res.setHeader('Cache-Control', 'private, no-store');
         res.setHeader('Content-Type', 'application/octet-stream');
@@ -1260,7 +1261,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       } else if (pendingPackIds.length > 0) {
         try {
           for (const packId of pendingPackIds) {
-            mutatorService.buildPackForGameType(packId, gameType, 'pending');
+            mutatorService.buildPackForGameType(
+              packId,
+              gameType,
+              'pending',
+              gameMode,
+            );
           }
           pendingEnabledUnits =
             mutatorService.resolveUnitIdsForPacks(pendingPackIds);
@@ -1278,6 +1284,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           MOBA_MODE_PACK_ID,
           gameType,
           'pending',
+          undefined,
+          'moba',
         );
       } catch (err) {
         throw new RoomError(
@@ -1347,8 +1355,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     } else if (pendingPackIds && pendingPackIds.length > 0) {
       const stampedMutators = pendingPackIds.map(
         (packId) =>
-          mutatorService.buildPackForGameType(packId, gameType, created.roomId)
-            .spec,
+          mutatorService.buildPackForGameType(
+            packId,
+            gameType,
+            created.roomId,
+            gameMode,
+          ).spec,
       );
       created.state = roomManager.updateCustomConfig(
         created.roomId,
@@ -2334,12 +2346,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   resolvedMutators = null;
                   resolvedEnabledUnits = [];
                 } else {
+                  const roomMode: CustomGameMode = isMoba ? 'moba' : 'standard';
                   resolvedMutators = uniqueIds.map((packId) => {
                     try {
                       return mutatorService.buildPackForGameType(
                         packId,
                         effectiveGameType,
                         roomId,
+                        roomMode,
                       ).spec;
                     } catch (err) {
                       throw new RoomError(
@@ -2384,6 +2398,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                         m.id,
                         effectiveGameType,
                         roomId,
+                        isMoba ? 'moba' : 'standard',
                       ).spec,
                   );
                 }
@@ -2747,6 +2762,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                             m.id,
                             custom.gameType,
                             roomId,
+                            roomMode,
                           );
                     return {
                       fileName: built.spec.fileName,

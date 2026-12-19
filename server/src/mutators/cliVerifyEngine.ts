@@ -12,6 +12,7 @@ import {
   resolveEngineDir,
 } from '../orchestrator/matchRunner.js';
 import { MutatorService } from './mutatorService.js';
+import { inspectUnitDefLua } from './unitValidator.js';
 import { buildDeterministicZip } from './zipBuilder.js';
 
 function resolveAssetCacheDir(): string {
@@ -449,6 +450,24 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
     const hasHealthMult = (unitSummary.options ?? []).some(
       (o) => o.key === 'health_mult' && o.type === 'number',
     );
+    const unitDefLuaPath = path.join(
+      repoMutatorsDir,
+      'units',
+      unitId,
+      'units',
+      `${unitId}.lua`,
+    );
+    const baseHealth = fs.existsSync(unitDefLuaPath)
+      ? inspectUnitDefLua(
+          unitId,
+          unitSummary.kind,
+          fs.readFileSync(unitDefLuaPath, 'utf8'),
+        ).health
+      : undefined;
+    const expectedScaledHealth =
+      hasHealthMult && baseHealth !== undefined
+        ? Math.max(1, Math.floor(baseHealth * 1.5 + 0.5))
+        : undefined;
     const modOptionLines = hasHealthMult
       ? [`        barcu_${unitId}_health_mult=1.5;`]
       : [];
@@ -601,6 +620,18 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
     const spawnOk = infolog.includes(`VERIFY_SPAWN_OK ${unitId}`);
     const buildOptsOk = infolog.includes('VERIFY_BUILDOPTS_OK');
 
+    let healthScaleOk = true;
+    let observedHealth: number | undefined;
+    if (expectedScaledHealth !== undefined) {
+      const m = infolog.match(
+        new RegExp(`VERIFY_UNITDEF_OK\\s+${unitId}\\s+id=\\d+\\s+health=([\\d.]+)`),
+      );
+      observedHealth = m ? Number(m[1]) : undefined;
+      healthScaleOk =
+        observedHealth !== undefined &&
+        Math.abs(observedHealth - expectedScaledHealth) <= 1;
+    }
+
     const errorLines = infolog
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -623,9 +654,20 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
       console.log(`  ${markerLine.trim()}`);
     }
 
-    if (!unitDefOk || !spawnOk || !buildOptsOk || errorLines.length > 0) {
+    if (
+      !unitDefOk ||
+      !spawnOk ||
+      !buildOptsOk ||
+      !healthScaleOk ||
+      errorLines.length > 0
+    ) {
       console.error(`\nEngine smoke verification FAILED for "${unitId}":`);
       if (!unitDefOk) console.error('  - UnitDef did not load in UnitDefNames');
+      if (!healthScaleOk) {
+        console.error(
+          `  - barcu_${unitId}_health_mult=1.5 scaling mismatch: expected health=${expectedScaledHealth}, observed health=${observedHealth}`,
+        );
+      }
       if (!spawnOk) console.error('  - Unit failed to spawn via Spring.CreateUnit');
       if (!buildOptsOk) console.error('  - Builder build option did not register via GG.DynamicBuildOptions');
       if (errorLines.length > 0) {

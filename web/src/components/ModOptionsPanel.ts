@@ -722,8 +722,37 @@ export class ModOptionsPanel {
       });
       applyBtn.addEventListener('click', () => {
         if (!selectedPreset || locked) return;
+        const catalogLoaded =
+          this.customUnitsCatalog !== null || this.mutatorCatalog.length > 0;
+        const allowedIds = new Set(
+          this.getAllCustomUnits(custom.gameMode ?? 'standard').map(
+            (u) => u.id,
+          ),
+        );
+        let filteredPresetUnits = selectedPreset.enabledCustomUnits;
+        const droppedUnitIds: string[] = [];
+        if (selectedPreset.enabledCustomUnits !== undefined && catalogLoaded) {
+          filteredPresetUnits = [];
+          for (const id of selectedPreset.enabledCustomUnits) {
+            if (allowedIds.has(id)) {
+              filteredPresetUnits.push(id);
+            } else {
+              droppedUnitIds.push(id);
+            }
+          }
+        }
+        const filteredModOptions: Record<string, string> = {};
+        for (const [k, v] of Object.entries(selectedPreset.modOptions)) {
+          const isDroppedUnitOpt = droppedUnitIds.some((uid) =>
+            k.startsWith(`barcu_${uid}_`),
+          );
+          if (!isDroppedUnitOpt) {
+            filteredModOptions[k] = v;
+          }
+        }
+
         this.props.onSetModOptions({
-          updates: selectedPreset.modOptions,
+          updates: filteredModOptions,
           replaceAll: true,
           presetName: selectedPreset.name,
         });
@@ -731,21 +760,8 @@ export class ModOptionsPanel {
           selectedPreset.mapName ||
           selectedPreset.startPosType !== undefined ||
           selectedPreset.startBoxes ||
-          selectedPreset.enabledCustomUnits !== undefined
+          filteredPresetUnits !== undefined
         ) {
-          const allowedIds = new Set(
-            this.getAllCustomUnits(custom.gameMode ?? 'standard').map(
-              (u) => u.id,
-            ),
-          );
-          const filteredPresetUnits =
-            selectedPreset.enabledCustomUnits !== undefined
-              ? allowedIds.size > 0
-                ? selectedPreset.enabledCustomUnits.filter((id) =>
-                    allowedIds.has(id),
-                  )
-                : selectedPreset.enabledCustomUnits
-              : undefined;
           this.props.onUpdateCustomConfig?.({
             ...(selectedPreset.mapName
               ? { mapName: selectedPreset.mapName }
@@ -764,7 +780,10 @@ export class ModOptionsPanel {
         if (selectedPreset.bots && selectedPreset.bots.length > 0) {
           this.props.onApplyPresetBots?.(selectedPreset.bots);
         }
-        this.presetStatus = `Applied preset "${selectedPreset.name}".`;
+        this.presetStatus =
+          droppedUnitIds.length > 0
+            ? `Applied preset "${selectedPreset.name}" (skipped ${droppedUnitIds.length} mode-incompatible custom unit${droppedUnitIds.length === 1 ? '' : 's'}).`
+            : `Applied preset "${selectedPreset.name}".`;
         this.presetError = '';
         this.render(state, isHost);
       });

@@ -2226,4 +2226,82 @@ describe('Custom Units Mode Scoping, Author & Tag Search', () => {
 
     panel.destroy();
   });
+
+  it('filters incompatible preset units and barcu_* modOptions even when loaded catalog has zero units for the active mode', () => {
+    const dom = createFakeDom();
+    const modOptCalls: Array<Record<string, string | null>> = [];
+    const configCalls: Array<{ enabledCustomUnits?: string[] }> = [];
+    const panel = new ModOptionsPanel(dom.root, {
+      onSetModOptions: (params) => {
+        modOptCalls.push(params.updates);
+      },
+      onUpdateCustomConfig: (patch) => {
+        configCalls.push({ enabledCustomUnits: patch.enabledCustomUnits });
+      },
+    });
+
+    // Loaded catalog contains ONLY moba-only units -> 0 units allowed in standard mode!
+    panel.setCustomUnitsCatalog([
+      {
+        id: 'zzz_moba_only_unit',
+        name: 'MOBA Only',
+        kind: 'unit',
+        category: 'ground',
+        description: 'MOBA only',
+        modes: ['moba'],
+      },
+    ]);
+    panel.setPresets([
+      {
+        id: 'preset-moba-unit',
+        name: 'MOBA Unit Preset',
+        updatedAt: '2026-12-19T00:00:00Z',
+        modOptions: {
+          startmetal: '1500',
+          barcu_zzz_moba_only_unit_cost_mult: '2.0',
+        },
+        enabledCustomUnits: ['zzz_moba_only_unit'],
+      },
+    ]);
+
+    panel.render(
+      {
+        roomId: 'room-zero-allowed',
+        mode: 'custom',
+        createdAt: '2026-12-19T00:00:00Z',
+        replay: null,
+        targetFrame: 0,
+        maxAIsPerWorker: 24,
+        slots: [],
+        members: [],
+        matchStatus: 'IDLE',
+        customLobby: {
+          title: 'Standard Room',
+          engineVersion: '2026',
+          gameType: 'Beyond All Reason',
+          gameMode: 'standard',
+          mapName: 'Supreme Isthmus v2.1',
+          startPosType: 2,
+          allyTeams: [],
+          startBoxPresetIndex: null,
+          modOptions: {},
+          mapOptions: {},
+        },
+      },
+      true,
+    );
+
+    const applyBtn = findNodes(
+      dom.root,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Apply Preset',
+    )[0];
+    expect(applyBtn).toBeTruthy();
+    applyBtn.dispatch('click');
+
+    // Must filter down to [] rather than failing open to ['zzz_moba_only_unit']
+    expect(configCalls.at(-1)?.enabledCustomUnits).toEqual([]);
+    // Must strip barcu_zzz_moba_only_unit_* while keeping startmetal
+    expect(modOptCalls.at(-1)).toEqual({ startmetal: '1500' });
+    panel.destroy();
+  });
 });

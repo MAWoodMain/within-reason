@@ -14,6 +14,8 @@ export type S3oHeaderParseResult =
 
 export interface InspectedUnitDefLua {
   hasMatchingKey: boolean;
+  health?: number;
+  isBuilder: boolean;
   objectname?: string;
   script?: string;
   buildpic?: string;
@@ -108,57 +110,245 @@ export function hasValidImageMagic(filePath: string, buf: Buffer): boolean {
   return true;
 }
 
-function stripLuaLineComments(luaText: string): string {
-  // Remove --[[ ... ]] block comments and -- line comments outside quoted strings
-  const noBlock = luaText.replace(/--\[\[[\s\S]*?\]\]/g, '');
-  return noBlock
-    .split(/\r?\n/)
-    .map((line) => {
-      let inSingle = false;
-      let inDouble = false;
-      let escaped = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (escaped) {
-          escaped = false;
-          continue;
-        }
-        if ((inSingle || inDouble) && ch === '\\') {
-          escaped = true;
-          continue;
-        }
-        if (!inDouble && ch === "'") {
-          inSingle = !inSingle;
-          continue;
-        }
-        if (!inSingle && ch === '"') {
-          inDouble = !inDouble;
-          continue;
-        }
-        if (!inSingle && !inDouble && ch === '-' && line[i + 1] === '-') {
-          return line.slice(0, i);
+function stripLuaComments(luaText: string): string {
+  let out = '';
+  let i = 0;
+  const n = luaText.length;
+
+  while (i < n) {
+    const ch = luaText[i];
+    // Quoted string literal
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      out += ch;
+      i += 1;
+      while (i < n) {
+        const c = luaText[i];
+        out += c;
+        i += 1;
+        if (c === '\\' && i < n) {
+          out += luaText[i];
+          i += 1;
+        } else if (c === quote) {
+          break;
         }
       }
-      return line;
-    })
-    .join('\n');
+      continue;
+    }
+
+    // Long string literal [=[ ... ]=]
+    if (ch === '[') {
+      let eqCount = 0;
+      let j = i + 1;
+      while (j < n && luaText[j] === '=') {
+        eqCount += 1;
+        j += 1;
+      }
+      if (j < n && luaText[j] === '[') {
+        const closeMarker = `]${'='.repeat(eqCount)}]`;
+        const closeIdx = luaText.indexOf(closeMarker, j + 1);
+        if (closeIdx !== -1) {
+          out += luaText.slice(i, closeIdx + closeMarker.length);
+          i = closeIdx + closeMarker.length;
+          continue;
+        }
+      }
+    }
+
+    // Comment (-- or --[=[ ... ]=])
+    if (ch === '-' && luaText[i + 1] === '-') {
+      i += 2;
+      if (i < n && luaText[i] === '[') {
+        let eqCount = 0;
+        let j = i + 1;
+        while (j < n && luaText[j] === '=') {
+          eqCount += 1;
+          j += 1;
+        }
+        if (j < n && luaText[j] === '[') {
+          const closeMarker = `]${'='.repeat(eqCount)}]`;
+          const closeIdx = luaText.indexOf(closeMarker, j + 1);
+          if (closeIdx !== -1) {
+            i = closeIdx + closeMarker.length;
+            out += ' ';
+            continue;
+          }
+          break;
+        }
+      }
+      while (i < n && luaText[i] !== '\n') {
+        i += 1;
+      }
+      continue;
+    }
+
+    out += ch;
+    i += 1;
+  }
+
+  return out;
 }
 
-function matchLuaStringField(cleanLua: string, fieldName: string): string | undefined {
-  const re = new RegExp(
-    `\\b${fieldName}\\s*=\\s*(?:"([^"\\r\\n]*)"|'([^'\\r\\n]*)')`,
-    'i',
+/**
+ * Extracts only the top-level fields of the unit's table body (stripping nested
+ * sub-tables such as featuredefs, weapondefs, sounds, customparams) so nested
+ * fields like featuredefs.dead.footprintx never shadow unit-level properties.
+ */
+function extractTopLevelUnitBody(cleanLua: string, unitId: string): string {
+  const escapedId = unitId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const startRe = new RegExp(
+    `(?:\\b${escapedId}\\s*=\\s*\\{|\\[\\s*["']${escapedId}["']\\s*\\]\\s*=\\s*\\{)`,
   );
-  const match = cleanLua.match(re);
+  const match = startRe.exec(cleanLua);
+  if (!match) {
+    return cleanLua;
+  }
+
+  const openBraceIdx = match.index + match[0].length - 1;
+  let depth = 0;
+  let i = openBraceIdx;
+  const n = cleanLua.length;
+  let topLevelOut = '';
+
+  while (i < n) {
+    const ch = cleanLua[i];
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      const start = i;
+      i += 1;
+      while (i < n) {
+        if (cleanLua[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (cleanLua[i] === quote) {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      if (depth === 1) {
+        topLevelOut += cleanLua.slice(start, i);
+      }
+      continue;
+    }
+    if (ch === '[') {
+      let eqCount = 0;
+      let j = i + 1;
+      while (j < n && cleanLua[j] === '=') {
+        eqCount += 1;
+        j += 1;
+      }
+      if (j < n && cleanLua[j] === '[') {
+        const closeMarker = `]${'='.repeat(eqCount)}]`;
+        const closeIdx = cleanLua.indexOf(closeMarker, j + 1);
+        const end = closeIdx !== -1 ? closeIdx + closeMarker.length : n;
+        if (depth === 1) {
+          topLevelOut += cleanLua.slice(i, end);
+        }
+        i = end;
+        continue;
+      }
+    }
+
+    if (ch === '{') {
+      depth += 1;
+      if (depth === 2) {
+        topLevelOut += '{}';
+      }
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth <= 0) {
+        break;
+      }
+    } else if (depth === 1) {
+      topLevelOut += ch;
+    }
+    i += 1;
+  }
+
+  return topLevelOut;
+}
+
+function parseLuaStringExpr(text: string, startIdx: number): string | undefined {
+  let i = startIdx;
+  const n = text.length;
+  let result = '';
+  let sawPart = false;
+
+  while (i < n) {
+    while (i < n && /\s/.test(text[i])) i += 1;
+    if (i >= n) break;
+
+    if (text[i] === '"' || text[i] === "'") {
+      const quote = text[i];
+      i += 1;
+      let part = '';
+      while (i < n) {
+        const c = text[i];
+        i += 1;
+        if (c === '\\' && i < n) {
+          const esc = text[i];
+          i += 1;
+          if (esc === 'n') part += '\n';
+          else if (esc === 't') part += '\t';
+          else if (esc === 'r') part += '\r';
+          else part += esc;
+        } else if (c === quote) {
+          break;
+        } else {
+          part += c;
+        }
+      }
+      result += part;
+      sawPart = true;
+    } else if (text[i] === '[') {
+      let eqCount = 0;
+      let j = i + 1;
+      while (j < n && text[j] === '=') {
+        eqCount += 1;
+        j += 1;
+      }
+      if (j < n && text[j] === '[') {
+        const closeMarker = `]${'='.repeat(eqCount)}]`;
+        const closeIdx = text.indexOf(closeMarker, j + 1);
+        if (closeIdx === -1) break;
+        let part = text.slice(j + 1, closeIdx);
+        if (part.startsWith('\n')) part = part.slice(1);
+        else if (part.startsWith('\r\n')) part = part.slice(2);
+        result += part;
+        sawPart = true;
+        i = closeIdx + closeMarker.length;
+      } else {
+        break;
+      }
+    } else {
+      break;
+    }
+
+    while (i < n && /\s/.test(text[i])) i += 1;
+    if (text[i] === '.' && text[i + 1] === '.') {
+      i += 2;
+      continue;
+    }
+    break;
+  }
+
+  return sawPart ? result : undefined;
+}
+
+function matchLuaStringField(topLua: string, fieldName: string): string | undefined {
+  const re = new RegExp(`\\b${fieldName}\\s*=\\s*`, 'i');
+  const match = re.exec(topLua);
   if (!match) {
     return undefined;
   }
-  return match[1] ?? match[2] ?? '';
+  return parseLuaStringExpr(topLua, match.index + match[0].length);
 }
 
-function matchLuaNumberField(cleanLua: string, fieldName: string): number | undefined {
+function matchLuaNumberField(topLua: string, fieldName: string): number | undefined {
   const re = new RegExp(`\\b${fieldName}\\s*=\\s*(-?\\d+(?:\\.\\d+)?)\\b`, 'i');
-  const match = cleanLua.match(re);
+  const match = topLua.match(re);
   if (!match) {
     return undefined;
   }
@@ -171,24 +361,29 @@ export function inspectUnitDefLua(
   _kind: 'unit' | 'building',
   luaText: string,
 ): InspectedUnitDefLua {
-  const clean = stripLuaLineComments(luaText);
+  const clean = stripLuaComments(luaText);
   const escapedId = unitId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const keyRe = new RegExp(
     `(?:\\b${escapedId}\\s*=\\s*\\{|\\[\\s*["']${escapedId}["']\\s*\\]\\s*=\\s*\\{)`,
   );
   const hasMatchingKey = keyRe.test(clean);
+  const topLua = hasMatchingKey ? extractTopLevelUnitBody(clean, unitId) : clean;
 
-  const objectname = matchLuaStringField(clean, 'objectname');
-  const script = matchLuaStringField(clean, 'script');
-  const buildpic = matchLuaStringField(clean, 'buildpic');
-  const footprintx = matchLuaNumberField(clean, 'footprintx');
-  const footprintz = matchLuaNumberField(clean, 'footprintz');
-  const yardmap = matchLuaStringField(clean, 'yardmap');
-  const hasCanMoveTrue = /\bcanmove\s*=\s*true\b/i.test(clean);
-  const hasMovementClass = /\bmovementclass\s*=\s*["'][^"']+["']/i.test(clean);
+  const health = matchLuaNumberField(topLua, 'health') ?? matchLuaNumberField(topLua, 'maxdamage');
+  const isBuilder = /\bbuilder\s*=\s*true\b/i.test(topLua);
+  const objectname = matchLuaStringField(topLua, 'objectname');
+  const script = matchLuaStringField(topLua, 'script');
+  const buildpic = matchLuaStringField(topLua, 'buildpic');
+  const footprintx = matchLuaNumberField(topLua, 'footprintx');
+  const footprintz = matchLuaNumberField(topLua, 'footprintz');
+  const yardmap = matchLuaStringField(topLua, 'yardmap');
+  const hasCanMoveTrue = /\bcanmove\s*=\s*true\b/i.test(topLua);
+  const hasMovementClass = /\bmovementclass\s*=\s*["'][^"']+["']/i.test(topLua);
 
   return {
     hasMatchingKey,
+    ...(health !== undefined ? { health } : {}),
+    isBuilder,
     ...(objectname !== undefined ? { objectname } : {}),
     ...(script !== undefined ? { script } : {}),
     ...(buildpic !== undefined ? { buildpic } : {}),
@@ -461,7 +656,7 @@ export function validateStandaloneUnitDir(
         });
       }
     }
-    if (inspected.hasCanMoveTrue || inspected.hasMovementClass) {
+    if (inspected.hasMovementClass || (inspected.hasCanMoveTrue && !inspected.isBuilder)) {
       diagnostics.push({
         sourcePath: unitDefFull,
         unitId: parsedUnit.id,
