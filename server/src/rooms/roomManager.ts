@@ -1,27 +1,33 @@
 import crypto from 'node:crypto';
 
-import type {
-  AiKind,
-  CustomAllyTeamConfig,
-  CustomGameMode,
-  CustomLobbyConfig,
-  FactionChoice,
-  LaunchPayload,
-  LobbyChatMessage,
-  MatchStatus,
-  MatchTelemetry,
-  MobaLaneRole,
-  MutatorArchiveSpec,
-  ResumeAIWorkerConfigJson,
-  ResumeConfigJson,
-  ResumeSlotConfigJson,
-  RoomMember,
-  RoomMode,
-  RoomState,
-  SlotAssignment,
-  StartBoxPoint,
-  StartBoxRect,
-  StartPosType,
+import {
+  type AiKind,
+  type CustomAllyTeamConfig,
+  type CustomGameMode,
+  type CustomLobbyConfig,
+  type FactionChoice,
+  type LaunchPayload,
+  type LobbyChatMessage,
+  type MatchStatus,
+  type MatchTelemetry,
+  type MobaLaneRole,
+  type MutatorArchiveSpec,
+  type ResumeAIWorkerConfigJson,
+  type ResumeConfigJson,
+  type ResumeSlotConfigJson,
+  type RoomMember,
+  type RoomMode,
+  type RoomState,
+  type SlotAssignment,
+  type StartBoxPoint,
+  type StartBoxRect,
+  type StartPosType,
+  TIER_START_ECO_SCALE_MAX,
+  TIER_START_ECO_SCALE_MIN,
+  TIER_START_REQUIRED_T4_UNITS,
+  type TierStartBranch,
+  type TierStartConfig,
+  type TierStartTier,
 } from '@within-reason/shared';
 
 import { InvalidReplayError, type ParsedReplay } from '../analyzer/sdfzParser.js';
@@ -122,6 +128,16 @@ const VALID_MOBA_LANES = new Set<MobaLaneRole>([
   'mid',
   'bot',
   'support',
+]);
+
+const VALID_TIER_START_TIERS = new Set<TierStartTier>(['t2', 't3', 't4']);
+
+const VALID_TIER_START_BRANCHES = new Set<TierStartBranch>([
+  'auto',
+  'bots',
+  'vehicles',
+  'air',
+  'sea',
 ]);
 
 function cloneMobaLockedAllyTeams(): CustomAllyTeamConfig[] {
@@ -312,6 +328,119 @@ export function validateLane(raw: unknown): MobaLaneRole {
     'lane must be one of top, jungle, mid, bot, support',
     400,
   );
+}
+
+export function validateStartBranch(raw: unknown): TierStartBranch {
+  if (
+    typeof raw === 'string' &&
+    VALID_TIER_START_BRANCHES.has(raw as TierStartBranch)
+  ) {
+    return raw as TierStartBranch;
+  }
+  throw new RoomError(
+    'INVALID_MESSAGE',
+    'startBranch must be one of auto, bots, vehicles, air, sea',
+    400,
+  );
+}
+
+export function validateTierStartConfig(raw: unknown): TierStartConfig {
+  if (!isPlainObject(raw)) {
+    throw new RoomError(
+      'INVALID_CUSTOM_CONFIG',
+      'tierStart must be an object with tier and ecoScale',
+      400,
+    );
+  }
+  const tier = typeof raw.tier === 'string' ? raw.tier.trim() : '';
+  if (!VALID_TIER_START_TIERS.has(tier as TierStartTier)) {
+    throw new RoomError(
+      'INVALID_CUSTOM_CONFIG',
+      "tierStart.tier must be 't2', 't3', or 't4'",
+      400,
+    );
+  }
+  const rawScale = raw.ecoScale;
+  if (
+    typeof rawScale !== 'number' ||
+    !Number.isFinite(rawScale) ||
+    rawScale < TIER_START_ECO_SCALE_MIN ||
+    rawScale > TIER_START_ECO_SCALE_MAX
+  ) {
+    throw new RoomError(
+      'INVALID_CUSTOM_CONFIG',
+      `tierStart.ecoScale must be a number between ${TIER_START_ECO_SCALE_MIN} and ${TIER_START_ECO_SCALE_MAX}`,
+      400,
+    );
+  }
+  return {
+    tier: tier as TierStartTier,
+    ecoScale: Math.round(rawScale * 100) / 100,
+  };
+}
+
+export function hasAllRequiredT4Units(
+  enabledUnits: readonly string[] | undefined,
+): boolean {
+  const unitSet = new Set(enabledUnits ?? []);
+  return TIER_START_REQUIRED_T4_UNITS.every((id) => unitSet.has(id));
+}
+
+export function assertT4UnitsEnabled(
+  enabledUnits: readonly string[] | undefined,
+): void {
+  if (!hasAllRequiredT4Units(enabledUnits)) {
+    throw new RoomError(
+      'TIER_START_MISSING_T4_UNITS',
+      'T4 Start requires all 4 T4 economy units to be enabled',
+      400,
+    );
+  }
+}
+
+export function assertStartBranchAllowedForTier(
+  branch: TierStartBranch | undefined,
+  tierStart: TierStartConfig | undefined,
+): void {
+  if (
+    branch === 'sea' &&
+    (tierStart?.tier === 't3' || tierStart?.tier === 't4')
+  ) {
+    throw new RoomError(
+      'INVALID_MESSAGE',
+      'Sea start branch is only available for T2 Start',
+      400,
+    );
+  }
+}
+
+export function resolveNextTierStartConfig(
+  prevTierStart: TierStartConfig | undefined,
+  patchTierStart: TierStartConfig | null | undefined,
+  effectiveEnabledUnits: readonly string[] | undefined,
+  enabledUnitsChanged: boolean,
+): TierStartConfig | undefined {
+  if (patchTierStart === null) {
+    return undefined;
+  }
+  if (patchTierStart !== undefined) {
+    const validated = validateTierStartConfig(patchTierStart);
+    if (validated.tier === 't4') {
+      assertT4UnitsEnabled(effectiveEnabledUnits);
+    }
+    return validated;
+  }
+  if (!prevTierStart) {
+    return undefined;
+  }
+  if (
+    enabledUnitsChanged &&
+    prevTierStart.tier === 't4' &&
+    !hasAllRequiredT4Units(effectiveEnabledUnits)
+  ) {
+    return { ...prevTierStart, tier: 't3' };
+  }
+  return { ...prevTierStart };
 }
 
 function countNonSpectatorSlotsOnTeam(
@@ -635,6 +764,7 @@ function cloneCustomLobby(config: CustomLobbyConfig): CustomLobbyConfig {
     ...(config.enabledCustomUnits
       ? { enabledCustomUnits: [...config.enabledCustomUnits] }
       : {}),
+    ...(config.tierStart ? { tierStart: { ...config.tierStart } } : {}),
   };
 }
 
@@ -839,6 +969,7 @@ export interface InitialCustomBotSpec {
   faction?: FactionChoice;
   handicap?: number;
   lane?: MobaLaneRole;
+  startBranch?: TierStartBranch;
 }
 
 export interface CreateCustomRoomOptions {
@@ -862,6 +993,7 @@ export interface CreateCustomRoomOptions {
   presetName?: string;
   mutators?: MutatorArchiveSpec[];
   enabledCustomUnits?: string[];
+  tierStart?: TierStartConfig | null;
   initialBots?: InitialCustomBotSpec[];
 }
 
@@ -1114,6 +1246,21 @@ export class RoomManager {
         ? sanitizeEnabledCustomUnits(options.enabledCustomUnits)
         : undefined;
 
+    let tierStart: TierStartConfig | undefined;
+    if (options.tierStart !== undefined && options.tierStart !== null) {
+      if (isMoba) {
+        throw new RoomError(
+          'MOBA_LOCKED',
+          'Tier Start is not supported in MOBA mode',
+          400,
+        );
+      }
+      tierStart = validateTierStartConfig(options.tierStart);
+      if (tierStart.tier === 't4') {
+        assertT4UnitsEnabled(enabledCustomUnits);
+      }
+    }
+
     const validatedInitialBots: Array<{
       allyTeamId: number;
       aiShortName: string;
@@ -1123,6 +1270,7 @@ export class RoomManager {
       faction: FactionChoice;
       handicap: number;
       lane?: MobaLaneRole;
+      startBranch?: TierStartBranch;
     }> = [];
     if (options.initialBots !== undefined) {
       if (!Array.isArray(options.initialBots)) {
@@ -1232,6 +1380,11 @@ export class RoomManager {
         }
         const lane: MobaLaneRole | undefined =
           rawBot.lane !== undefined ? validateLane(rawBot.lane) : undefined;
+        const startBranch: TierStartBranch | undefined =
+          rawBot.startBranch !== undefined
+            ? validateStartBranch(rawBot.startBranch)
+            : undefined;
+        assertStartBranchAllowedForTier(startBranch, tierStart);
         validatedInitialBots.push({
           allyTeamId,
           aiShortName,
@@ -1244,6 +1397,7 @@ export class RoomManager {
           faction,
           handicap,
           ...(lane !== undefined ? { lane } : {}),
+          ...(startBranch !== undefined ? { startBranch } : {}),
         });
       }
     }
@@ -1349,6 +1503,7 @@ export class RoomManager {
       ...(enabledCustomUnits && enabledCustomUnits.length > 0
         ? { enabledCustomUnits }
         : {}),
+      ...(tierStart ? { tierStart } : {}),
     };
 
     this.room = {
@@ -1397,6 +1552,9 @@ export class RoomManager {
           rgbColor: pickUnusedPaletteColor(this.room.slots),
           handicap: bot.handicap,
           ...(bot.lane !== undefined ? { lane: bot.lane } : {}),
+          ...(bot.startBranch !== undefined
+            ? { startBranch: bot.startBranch }
+            : {}),
         });
       }
       this.compactCustomSlots(this.room);
@@ -2320,6 +2478,7 @@ export class RoomManager {
       presetName?: string | null;
       mutators?: MutatorArchiveSpec[] | null;
       enabledCustomUnits?: string[] | null;
+      tierStart?: TierStartConfig | null;
     },
   ): RoomState {
     const room = this.requireRoom(roomId);
@@ -2329,6 +2488,13 @@ export class RoomManager {
     this.requireMutableLobby(room);
 
     if (custom.gameMode === 'moba') {
+      if (patch.tierStart !== undefined && patch.tierStart !== null) {
+        throw new RoomError(
+          'MOBA_LOCKED',
+          'Tier Start is not supported in MOBA mode',
+          400,
+        );
+      }
       if (
         patch.mapName !== undefined &&
         (typeof patch.mapName !== 'string' ||
@@ -2370,6 +2536,28 @@ export class RoomManager {
         );
       }
     }
+
+    const nextEnabledUnits: string[] | undefined =
+      patch.enabledCustomUnits !== undefined
+        ? patch.enabledCustomUnits === null
+          ? undefined
+          : (() => {
+              const sanitized = sanitizeEnabledCustomUnits(
+                patch.enabledCustomUnits,
+              );
+              return sanitized.length > 0 ? sanitized : undefined;
+            })()
+        : custom.enabledCustomUnits;
+
+    const nextTierStart =
+      custom.gameMode === 'moba'
+        ? undefined
+        : resolveNextTierStartConfig(
+            custom.tierStart,
+            patch.tierStart,
+            nextEnabledUnits,
+            patch.enabledCustomUnits !== undefined,
+          );
 
     if (patch.title !== undefined) {
       if (typeof patch.title !== 'string' || patch.title.trim().length === 0) {
@@ -2545,14 +2733,28 @@ export class RoomManager {
     }
 
     if (patch.enabledCustomUnits !== undefined) {
-      if (patch.enabledCustomUnits === null) {
-        delete custom.enabledCustomUnits;
+      if (nextEnabledUnits && nextEnabledUnits.length > 0) {
+        custom.enabledCustomUnits = nextEnabledUnits;
       } else {
-        const sanitized = sanitizeEnabledCustomUnits(patch.enabledCustomUnits);
-        if (sanitized.length === 0) {
-          delete custom.enabledCustomUnits;
-        } else {
-          custom.enabledCustomUnits = sanitized;
+        delete custom.enabledCustomUnits;
+      }
+    }
+
+    if (patch.tierStart !== undefined || patch.enabledCustomUnits !== undefined) {
+      if (nextTierStart) {
+        custom.tierStart = nextTierStart;
+      } else {
+        delete custom.tierStart;
+      }
+    }
+
+    if (
+      custom.tierStart &&
+      (custom.tierStart.tier === 't3' || custom.tierStart.tier === 't4')
+    ) {
+      for (const slot of room.slots) {
+        if (slot.startBranch === 'sea') {
+          slot.startBranch = 'auto';
         }
       }
     }
@@ -2768,6 +2970,7 @@ export class RoomManager {
       faction?: FactionChoice;
       handicap?: number;
       lane?: MobaLaneRole;
+      startBranch?: TierStartBranch;
     },
   ): RoomState {
     const room = this.requireRoom(roomId);
@@ -2808,6 +3011,11 @@ export class RoomManager {
 
     const lane: MobaLaneRole | undefined =
       spec.lane !== undefined ? validateLane(spec.lane) : undefined;
+    const startBranch: TierStartBranch | undefined =
+      spec.startBranch !== undefined
+        ? validateStartBranch(spec.startBranch)
+        : undefined;
+    assertStartBranchAllowedForTier(startBranch, custom.tierStart);
 
     const validatedAi = validateAiSlotInputs(
       spec.aiShortName,
@@ -2891,6 +3099,7 @@ export class RoomManager {
       rgbColor: pickUnusedPaletteColor(room.slots),
       handicap,
       ...(lane !== undefined ? { lane } : {}),
+      ...(startBranch !== undefined ? { startBranch } : {}),
     };
 
     room.slots.push(aiSlot);
@@ -3074,10 +3283,11 @@ export class RoomManager {
       aiKind?: AiKind;
       aiOptions?: Record<string, string>;
       lane?: MobaLaneRole | null;
+      startBranch?: TierStartBranch | null;
     },
   ): RoomState {
     const room = this.requireRoom(roomId);
-    this.requireCustomRoom(room);
+    const custom = this.requireCustomRoom(room);
     const member = this.requireMember(room, memberId);
     this.requireMutableLobby(room);
 
@@ -3143,6 +3353,16 @@ export class RoomManager {
         delete slot.lane;
       } else {
         slot.lane = validateLane(patch.lane);
+      }
+    }
+
+    if (patch.startBranch !== undefined) {
+      if (patch.startBranch === null) {
+        delete slot.startBranch;
+      } else {
+        const startBranch = validateStartBranch(patch.startBranch);
+        assertStartBranchAllowedForTier(startBranch, custom.tierStart);
+        slot.startBranch = startBranch;
       }
     }
 
@@ -3367,6 +3587,10 @@ export class RoomManager {
     const teams: CustomScriptTeamSpec[] = [];
     const customHumanPlayerNums: number[] = [];
     const mobaTeamLanes: Array<{ teamId: number; lane: MobaLaneRole }> = [];
+    const standardTeamBranches: Array<{
+      teamId: number;
+      branch: TierStartBranch;
+    }> = [];
 
     const recordMobaTeamLane = (teamId: number, lane?: MobaLaneRole): void => {
       if (
@@ -3375,6 +3599,23 @@ export class RoomManager {
         VALID_MOBA_LANES.has(lane)
       ) {
         mobaTeamLanes.push({ teamId, lane });
+      }
+    };
+
+    const recordStandardTeamBranch = (
+      teamId: number,
+      startBranch?: TierStartBranch,
+    ): void => {
+      if (custom.gameMode !== 'moba' && custom.tierStart) {
+        let branch: TierStartBranch =
+          startBranch !== undefined &&
+          VALID_TIER_START_BRANCHES.has(startBranch)
+            ? startBranch
+            : 'auto';
+        if (branch === 'sea' && custom.tierStart.tier !== 't2') {
+          branch = 'auto';
+        }
+        standardTeamBranches.push({ teamId, branch });
       }
     };
 
@@ -3423,6 +3664,7 @@ export class RoomManager {
           handicap: slot.handicap ?? 0,
         });
         recordMobaTeamLane(teamId, slot.lane);
+        recordStandardTeamBranch(teamId, slot.startBranch);
       }
     }
 
@@ -3482,6 +3724,7 @@ export class RoomManager {
         handicap: slot.handicap ?? 0,
       });
       recordMobaTeamLane(teamId, slot.lane);
+      recordStandardTeamBranch(teamId, slot.startBranch);
 
       const shortName = slot.aiShortName ?? 'BARb';
       const aiName = sanitizeTdfValue(
@@ -3548,6 +3791,7 @@ export class RoomManager {
           handicap: slot.handicap ?? 0,
         });
         recordMobaTeamLane(teamId, slot.lane);
+        recordStandardTeamBranch(teamId, slot.startBranch);
 
         const shortName = slot.aiShortName ?? 'RaptorsAI';
         const aiName = sanitizeTdfValue(
@@ -3663,6 +3907,16 @@ export class RoomManager {
             .join(','),
         );
       }
+    } else if (custom.tierStart) {
+      modOptions.zzz_tier_start_tier = custom.tierStart.tier;
+      modOptions.zzz_tier_start_eco_scale = String(custom.tierStart.ecoScale);
+      standardTeamBranches.sort((a, b) => a.teamId - b.teamId);
+      modOptions.zzz_tier_start_team_branches = sanitizeTdfValue(
+        standardTeamBranches
+          .map((entry) => `${entry.teamId}:${entry.branch}`)
+          .join(','),
+      );
+      modOptions.quick_start = 'disabled';
     }
 
     const customScriptInput: CustomLaunchPlan['customScriptInput'] = {
