@@ -835,7 +835,8 @@ local function partitionMetalSpots(teams)
 		elseif type(finder.metalSpots) == "table" then
 			spotsList = finder.metalSpots
 		end
-	elseif GG and type(GG.metalSpots) == "table" then
+	end
+	if #spotsList == 0 and (not isMetalMap) and GG and type(GG.metalSpots) == "table" then
 		hasSpotFinder = true
 		spotsList = GG.metalSpots
 	end
