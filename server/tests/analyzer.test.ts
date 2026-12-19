@@ -19,6 +19,8 @@ const SANDBOX_FIXTURE = path.resolve(
   import.meta.dirname,
   '../../.test-sandbox/fixtures/kings_assault_2026.09.03.sdfz',
 );
+const HAS_REAL_SDFZ_FIXTURE =
+  fs.existsSync(SANDBOX_FIXTURE) || fs.existsSync(SOURCE_FIXTURE);
 
 const HEADER_SIZE = 352;
 const DEMO_MAGIC = 'spring demofile\0';
@@ -215,7 +217,9 @@ function makeChat(fromPlayer: number, dest: number, text: string): Buffer {
 }
 
 describe('sdfzParser & timeline analyzer', () => {
-  it('parses the real 2026.09.03 .sdfz fixture in < 250ms and analyzes frames in < 20ms', async () => {
+  it.skipIf(!HAS_REAL_SDFZ_FIXTURE)(
+    'parses the real 2026.09.03 .sdfz fixture in < 250ms and analyzes frames in < 20ms',
+    async () => {
     const gzBuffer = ensureSandboxFixture();
 
     const t0 = performance.now();
@@ -413,7 +417,9 @@ describe('sdfzParser & timeline analyzer', () => {
     );
   });
 
-  it('extractPreviewData on the real Kings Assault v1.3 fixture extracts startPositions, activityBuckets, commandSamples, and events fast (< 250ms)', async () => {
+  it.skipIf(!HAS_REAL_SDFZ_FIXTURE)(
+    'extractPreviewData on the real Kings Assault v1.3 fixture extracts startPositions, activityBuckets, commandSamples, and events fast (< 250ms)',
+    async () => {
     const gzBuffer = ensureSandboxFixture();
 
     const t0 = performance.now();
