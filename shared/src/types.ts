@@ -141,6 +141,7 @@ export interface BarMutatorUnitSummary {
   category?: CustomUnitCategory;
   description: string;
   author?: string;
+  group?: string;
   modes?: CustomUnitMode[];
   tags?: string[];
   builders?: Record<string, string[]>;

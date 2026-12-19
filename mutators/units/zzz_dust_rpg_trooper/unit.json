@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Long range anti-armour infantry",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

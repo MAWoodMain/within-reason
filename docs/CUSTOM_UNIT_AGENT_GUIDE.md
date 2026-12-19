@@ -88,6 +88,7 @@ Use the existing units and buildings under `mutators/units/` as live templates:
   "name": "Ion Pylon",
   "kind": "building",
   "category": "economy",
+  "group": "T3 Eco",
   "description": "High-output plasma capacitor (+150 E/s)",
   "author": "Alex",
   "modes": ["standard"],
@@ -159,6 +160,7 @@ Use the existing units and buildings under `mutators/units/` as live templates:
 | `name` | Yes | `string` | Display name in Custom Units Manager and in-game English tooltips (unless overridden in `language/en/*.json`). |
 | `kind` | Yes | `"unit" \| "building"` | Displays the `Unit` or `Building` badge in the UI and enables building-specific validation checks (`yardmap`, movement). |
 | `category` | Recommended | `CustomUnitCategory` | Places the unit in the right Custom Units Manager tab: `"economy"`, `"defense"`, `"ground"`, `"air"`, `"naval"`, `"experimental"`, or `"utility"`. (If omitted, inferred from keywords.) |
+| `group` | Optional | `string` | Optional collection/pack label (max 64 chars, no control chars), e.g. `"T3 Eco"`, `"T4 Eco"`, or `"Dust Column"`. When 2+ units share a `group` in the active mode, Within Reason automatically renders quick toggle & filter pills in the lobby bar and Custom Units Manager so hosts can toggle the whole group and still tweak individual units. |
 | `description` | Yes | `string` | Short summary shown on the unit card and used as fallback in-game tooltip description. |
 | `author` | Optional | `string` | Contributor credit (max 64 chars, no control chars). Displayed as `· by <author>` on the card and searchable in the modal. |
 | `modes` | Optional | `CustomUnitMode[]` | Game modes where this unit is offered and accepted: `"standard"`, `"moba"`, `"internal"`. **Defaults to `["standard"]`**. |

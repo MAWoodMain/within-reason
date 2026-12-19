@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Builds Armada economy, factories and defences. Repairs and reclaims.",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

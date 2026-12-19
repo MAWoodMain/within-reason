@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Fast pickup raider",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

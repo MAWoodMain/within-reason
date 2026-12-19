@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Cloaked precision marksman",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

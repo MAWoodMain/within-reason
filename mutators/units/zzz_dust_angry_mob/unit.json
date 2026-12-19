@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Seven fighters, short range barrage, shared health",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

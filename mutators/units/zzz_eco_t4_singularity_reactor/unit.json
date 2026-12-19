@@ -5,6 +5,7 @@
   "category": "economy",
   "description": "T4 zero-point singularity powerhouse (+70,000 E/s, 300k E storage; cataclysmic blast)",
   "author": "Within Reason",
+  "group": "T4 Eco",
   "modes": [
     "standard"
   ],

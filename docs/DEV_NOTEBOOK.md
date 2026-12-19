@@ -349,3 +349,14 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - Emitted `mapmetadata_startbox_override` in `generateCustomStartScript` whenever `startPosType === 2` and no official `startBoxesSetEncoded` is set (so dragged boxes, quick presets, and saved presets no longer fall back to BAR's hardcoded E vs W fallback).
   - Seeded official map startboxes from `mapCatalogService` on `POST /api/rooms/custom` (fixing default `Supreme Isthmus v2.1` lobbies holding E vs W while displaying SW/NE), preserved untouched team shapes during normal drag in `MapAndBoxesPanel.ts`, and stripped stale `startPoly` when applying presets with `startBoxes` in `web/src/main.ts`.
   - Verified with `npm run typecheck`, `npm run build`, `npm run validate:units` (29/29 `[OK]`), `npm test` (15/15 files, 187/187 tests), `npm run verify:unit -- zzz_eco_t3_constructor --require-engine`, and live headless Recoil + LuaUI probes on `Supreme Isthmus v2.1`.
+
+---
+
+### 2026-12-19 20:39 UTC — Custom Unit/Building Groups (`T3 Eco`, `T4 Eco`, `Dust Column`, `Within Reason Classics`)
+- **Zero-Conflict Schema & Catalog (`shared/src/types.ts`, `server/src/mutators/mutatorService.ts`, `mutators/units/*/unit.json`):**
+  - Added optional `group?: string` to `BarMutatorUnitSummary` (trimmed, max 64 chars, no control chars) so any contributor pack automatically surfaces group toggles with zero TypeScript changes.
+  - Tagged all 29 units/buildings: `T3 Eco` (7 — including `zzz_eco_t2_nano_turret` and `zzz_eco_t3_constructor`), `T4 Eco` (4), `Dust Column` (14), and `Within Reason Classics` (4), and documented `group` in `docs/CUSTOM_UNIT_AGENT_GUIDE.md`.
+- **Non-Locking Group Toggle & Filter UI (`web/src/customLobbyLogic.ts`, `web/src/components/ModOptionsPanel.ts`, `web/src/custom-ux.css`):**
+  - Added `deriveCustomUnitGroups` (featured ordering + `minUnits = 2` filter so single-unit groups don't clutter MOBA lobbies) and `toggleCustomUnitGroup` operating on the existing flat `enabledCustomUnits: string[]` list (so presets and individual per-unit overrides keep working seamlessly).
+  - Rendered inline quick group toggle pills (`.cu-bar-groups` / `.cu-bar-group-btn`) directly on the Custom Units lobby bar and split toggle + filter pills (`.cu-groups-strip`, `.cu-group-toggle`, `.cu-group-filter-btn`) inside the Custom Units Manager modal using `aria-pressed="false" | "mixed" | "true"` + `enabled/total` counts so hosts can enable a group, filter to it, and disable individual units without losing group state clarity.
+- **Verification:** `npm run typecheck`, `npm run build`, `npm run validate:units` (29/29 `[OK]`), and `npm test` (15/15 test files, 190/190 tests passed).

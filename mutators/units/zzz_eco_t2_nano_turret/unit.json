@@ -5,6 +5,7 @@
   "category": "utility",
   "description": "T2 armored construction turret (600 buildpower, 520 range)",
   "author": "Within Reason",
+  "group": "T3 Eco",
   "modes": [
     "standard"
   ],

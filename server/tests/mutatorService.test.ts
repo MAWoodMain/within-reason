@@ -2689,4 +2689,90 @@ describe('MutatorService standalone units & validation', () => {
       ).toThrow(/lua syntax/i);
     }
   });
+
+  it('discovers and validates custom unit "group" metadata across real and temp units', () => {
+    // 1. Real repository catalog groups
+    const repoRoot = findRepoRoot();
+    const realCacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-groups-real-'));
+    cleanups.push(() => fs.rmSync(realCacheDir, { recursive: true, force: true }));
+    const realSvc = new MutatorService({
+      mutatorsDirs: [path.join(repoRoot, 'mutators')],
+      cacheDir: realCacheDir,
+      quietDiagnostics: true,
+    });
+
+    const stdUnits = realSvc.listUnits('standard');
+    const byGroup = new Map<string, string[]>();
+    for (const u of stdUnits) {
+      if (!u.group) continue;
+      const list = byGroup.get(u.group) ?? [];
+      list.push(u.id);
+      byGroup.set(u.group, list);
+    }
+
+    const t3Eco = (byGroup.get('T3 Eco') ?? []).sort();
+    expect(t3Eco).toEqual([
+      'zzz_eco_t2_nano_turret',
+      'zzz_eco_t3_constructor',
+      'zzz_eco_t3_energy_converter',
+      'zzz_eco_t3_fusion_reactor',
+      'zzz_eco_t3_metal_extractor',
+      'zzz_eco_t3_nano_spire',
+      'zzz_eco_t3_resource_vault',
+    ]);
+
+    const t4Eco = (byGroup.get('T4 Eco') ?? []).sort();
+    expect(t4Eco).toEqual([
+      'zzz_eco_t4_matter_synthesizer',
+      'zzz_eco_t4_nano_array',
+      'zzz_eco_t4_quantum_vault',
+      'zzz_eco_t4_singularity_reactor',
+    ]);
+
+    expect((byGroup.get('Dust Column') ?? []).length).toBe(14);
+    expect((byGroup.get('Within Reason Classics') ?? []).sort()).toEqual([
+      'zzz_test_arc_spire',
+      'zzz_test_prism_tank',
+      'zzz_test_rail_bastion',
+      'zzz_test_sky_striker',
+    ]);
+
+    // 2. Temp unit parsing: trims valid group, rejects empty / overlong / control-char group
+    const { mutatorsDir, cacheDir } = createEnv();
+    const writeUnit = (id: string, group: unknown) => {
+      const dir = path.join(mutatorsDir, 'units', id);
+      fs.mkdirSync(path.join(dir, 'units'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'unit.json'),
+        JSON.stringify({
+          id,
+          name: `Unit ${id}`,
+          kind: 'unit',
+          category: 'ground',
+          description: 'Test unit',
+          ...(group !== undefined ? { group } : {}),
+        }),
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(dir, 'units', `${id}.lua`),
+        `return { ${id} = { health = 500 } }\n`,
+        'utf8',
+      );
+    };
+
+    writeUnit('zzz_grp_valid', '  Custom Pack  ');
+    writeUnit('zzz_grp_empty', '   ');
+    writeUnit('zzz_grp_long', 'x'.repeat(65));
+    writeUnit('zzz_grp_ctrl', 'Bad\nGroup');
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+    const units = svc.listUnits('standard');
+    expect(units.map((u) => u.id)).toEqual(['zzz_grp_valid']);
+    expect(units[0].group).toBe('Custom Pack');
+  });
 });

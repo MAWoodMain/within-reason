@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Fast long-range rocket volleys",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

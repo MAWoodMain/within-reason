@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `/home/matt/code/w
 
 ## Current State
 
-- **Active Phase:** Within Reason — Custom Units, T3 Gantry Constructor, T2→T3 Mex Upgrades & BYAR UI Config Fix (`2026-12-19`).
-- **Last Completed Milestone:** Fixed `shortName: 'BYAR'` in composed standard/custom-unit mutator `modinfo.lua` so BAR loads each player's seeded `LuaUI/Config/BYAR.lua`; fixed `zzz_eco_t3_metal_extractor` in-place T2→T3 upgrades (`h ` yardmap + LuaUI `WG.resource_spot_builder` sync); added `zzz_eco_t3_constructor` (**Apex Construction Mech** — amphibious `HABOT5` T3 gantry constructor with static `buildoptions` seed + per-team faction buildlist gadget, LuaUI sync, wired into all 10 `zzz_eco_*` buildings and Tier Start); and fixed custom drawn start boxes on `Supreme Isthmus` (`mapmetadata_startbox_override` for rectangular boxes, catalog startbox seeding on room creation, untouched-team preservation on drag).
+- **Active Phase:** Within Reason — Custom Unit Groups, T3 Gantry Constructor, T2→T3 Mex Upgrades & Start Box Fixes (`2026-12-19`).
+- **Last Completed Milestone:** Added custom unit/building **groups** (`"group"` metadata in `unit.json` across all 29 units: `T3 Eco` [7 units incl. `zzz_eco_t2_nano_turret` + `zzz_eco_t3_constructor`], `T4 Eco` [4], `Dust Column` [14], `Within Reason Classics` [4]) with non-locking quick toggle pills on the Custom Units lobby bar and toggle + filter pills inside the Custom Units Manager modal (`aria-pressed="false"|"mixed"|"true"`), allowing hosts to toggle whole groups on/off and still tweak individual units afterward. Earlier in this batch: fixed `shortName: 'BYAR'` in composed mutators, fixed `zzz_eco_t3_metal_extractor` in-place T2→T3 upgrades, added `zzz_eco_t3_constructor` with static `buildoptions` seed, and fixed custom drawn start boxes on `Supreme Isthmus`.
 - **Git Repo:** `/home/matt/code/within-reason` → `https://github.com/MAWoodMain/within-reason` (GHCR package `ghcr.io/mawoodmain/within-reason:latest`).
 - **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 

@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Short range spray, splash damage",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

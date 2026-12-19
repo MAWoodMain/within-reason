@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Light raiding tank",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

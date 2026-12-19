@@ -5,6 +5,7 @@
   "category": "economy",
   "description": "T3 high-density fusion complex (+14,000 E/s, 50k E storage; volatile)",
   "author": "Within Reason",
+  "group": "T3 Eco",
   "modes": [
     "standard"
   ],
