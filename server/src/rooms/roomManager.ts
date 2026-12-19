@@ -101,6 +101,7 @@ export const BAR_COLOR_PALETTE: readonly [number, number, number][] = [
 ];
 
 const LUA_AI_SHORT_NAMES = new Set([
+  'nullai',
   'raptorsai',
   'scavengersai',
   'simpleai',
@@ -3184,6 +3185,17 @@ export class RoomManager {
     const players: CustomScriptPlayerSpec[] = [];
     const teams: CustomScriptTeamSpec[] = [];
     const customHumanPlayerNums: number[] = [];
+    const mobaTeamLanes: Array<{ teamId: number; lane: MobaLaneRole }> = [];
+
+    const recordMobaTeamLane = (teamId: number, lane?: MobaLaneRole): void => {
+      if (
+        custom.gameMode === 'moba' &&
+        lane !== undefined &&
+        VALID_MOBA_LANES.has(lane)
+      ) {
+        mobaTeamLanes.push({ teamId, lane });
+      }
+    };
 
     let nextPlayerNum = 0;
     let nextTeamId = 0;
@@ -3229,6 +3241,7 @@ export class RoomManager {
           side: slot.faction ?? 'Armada',
           handicap: slot.handicap ?? 0,
         });
+        recordMobaTeamLane(teamId, slot.lane);
       }
     }
 
@@ -3287,6 +3300,7 @@ export class RoomManager {
         side: slot.faction ?? 'Armada',
         handicap: slot.handicap ?? 0,
       });
+      recordMobaTeamLane(teamId, slot.lane);
 
       const shortName = slot.aiShortName ?? 'BARb';
       const aiName = sanitizeTdfValue(
@@ -3352,6 +3366,7 @@ export class RoomManager {
           side: slot.faction ?? 'Armada',
           handicap: slot.handicap ?? 0,
         });
+        recordMobaTeamLane(teamId, slot.lane);
 
         const shortName = slot.aiShortName ?? 'RaptorsAI';
         const aiName = sanitizeTdfValue(
@@ -3459,6 +3474,14 @@ export class RoomManager {
 
       modOptions.moba_blue_lane_team = String(blueLaneTeamId);
       modOptions.moba_red_lane_team = String(redLaneTeamId);
+      if (mobaTeamLanes.length > 0) {
+        mobaTeamLanes.sort((a, b) => a.teamId - b.teamId);
+        modOptions.moba_team_lanes = sanitizeTdfValue(
+          mobaTeamLanes
+            .map((entry) => `${entry.teamId}:${entry.lane}`)
+            .join(','),
+        );
+      }
     }
 
     const customScriptInput: CustomLaunchPlan['customScriptInput'] = {

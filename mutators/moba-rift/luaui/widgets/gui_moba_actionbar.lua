@@ -5,7 +5,7 @@ function widget:GetInfo()
 		author = "Within Reason",
 		date = "2026",
 		license = "GNU GPL, v2 or later",
-		layer = 0,
+		layer = -500,
 		enabled = true,
 		handler = true,
 	}
@@ -37,6 +37,9 @@ local spSetActiveCommand = Spring.SetActiveCommand
 local spGetCmdDescIndex = Spring.GetCmdDescIndex
 local spSendLuaRulesMsg = Spring.SendLuaRulesMsg
 local spIsGUIHidden = Spring.IsGUIHidden
+local spIsUserWriting = Spring.IsUserWriting
+local spGetPlayerList = Spring.GetPlayerList
+local spGetPlayerInfo = Spring.GetPlayerInfo
 
 local glColor = gl.Color
 local glRect = gl.Rect
@@ -62,8 +65,11 @@ local mathCos = math.cos
 local mathPi = math.pi
 local stringFormat = string.format
 local stringUpper = string.upper
+local stringLower = string.lower
+local stringFind = string.find
 local stringSub = string.sub
 local stringGmatch = string.gmatch
+local tableConcat = table.concat
 
 --------------------------------------------------------------------------------
 -- Palette & Constants (Matches gui_moba_hud.lua Hextech Dark + Brushed Gold)
@@ -354,6 +360,14 @@ local S = {
 	pickerCollapsed = false,
 	optimisticClass = nil,
 	lockFlashUntil = 0,
+	pendingCmd = nil,
+	tileFlash = {},
+	localToastText = "",
+	localToastUntil = 0,
+	localToastCol = nil,
+	lastSyncedFeedbackFrame = -1,
+	syncedToastText = "",
+	syncedToastUntil = 0,
 	-- Hitbox layout cache (rebuilt each frame in DrawScreen)
 	dock = { 0, 0, 0, 0 },
 	tiles = {},
@@ -389,14 +403,56 @@ local function shouldReplaceBuildGrid()
 	return tostring(opts.moba_commander_mode or "hero_only") ~= "standard"
 end
 
-local function disableBarBuildGrids()
-	if not S.replaceGrid then
+local function removeBarWidgets(names)
+	if not widgetHandler or type(names) ~= "table" then
 		return
 	end
-	if widgetHandler and widgetHandler.DisableWidget then
-		pcall(widgetHandler.DisableWidget, widgetHandler, "Grid menu")
-		pcall(widgetHandler.DisableWidget, widgetHandler, "Build menu")
+	local nameSet = {}
+	for i = 1, #names do
+		nameSet[names[i]] = true
 	end
+	local foundSet = {}
+	if type(widgetHandler.widgets) == "table" and widgetHandler.RemoveWidget then
+		local toRemove = {}
+		for i = 1, #widgetHandler.widgets do
+			local w = widgetHandler.widgets[i]
+			local wName = w and w.whInfo and w.whInfo.name
+			if wName and nameSet[wName] then
+				toRemove[#toRemove + 1] = w
+				foundSet[wName] = true
+			end
+		end
+		for i = 1, #toRemove do
+			pcall(widgetHandler.RemoveWidget, widgetHandler, toRemove[i])
+		end
+	end
+	if widgetHandler.DisableWidgetRaw then
+		for i = 1, #names do
+			local nm = names[i]
+			if not foundSet[nm] then
+				pcall(widgetHandler.DisableWidgetRaw, widgetHandler, nm)
+			end
+		end
+	end
+end
+
+local function cleanupBarWidgets()
+	if not S.mobaEnabled then
+		return
+	end
+	local targets = {
+		"Factionpicker",
+		"Info",
+	}
+	if Game and Game.startPosType == 0 then
+		targets[#targets + 1] = "Pregame UI"
+		targets[#targets + 1] = "Pregame Queue"
+	end
+	if S.replaceGrid then
+		targets[#targets + 1] = "Grid menu"
+		targets[#targets + 1] = "Build menu"
+	end
+	removeBarWidgets(targets)
 end
 
 local function teamNumParam(teamID, key, defaultVal)
@@ -511,50 +567,167 @@ end
 --------------------------------------------------------------------------------
 -- Ability & Command Triggers
 --------------------------------------------------------------------------------
+local function showLocalToast(text, durationSec, col)
+	S.localToastText = tostring(text or "")
+	S.localToastUntil = getNowSec() + (durationSec or 2.2)
+	S.localToastCol = col
+end
+
+local function flashTile(slotKey)
+	S.tileFlash[slotKey] = getNowSec() + 0.25
+end
+
+local function isWardActiveCmd(wardDefID)
+	local _, activeCmdID, _, activeCmdName = spGetActiveCommand()
+	return (wardDefID and activeCmdID == -wardDefID) or (activeCmdName == "buildunit_zzz_moba_ward")
+end
+
+local function isDgunActiveCmd()
+	local _, activeCmdID, _, activeCmdName = spGetActiveCommand()
+	return (CMD and CMD.MANUALFIRE and activeCmdID == CMD.MANUALFIRE)
+		or (CMD and CMD.DGUN and activeCmdID == CMD.DGUN)
+		or activeCmdID == 105
+		or activeCmdName == "manualfire"
+		or activeCmdName == "dgun"
+end
+
+local function tryActivatePendingCmd()
+	local pend = S.pendingCmd
+	if not pend then
+		return false
+	end
+	if S.isSpec or S.myTeamID < 0 then
+		S.pendingCmd = nil
+		return false
+	end
+
+	pend.tries = (pend.tries or 1) - 1
+	local comID = ensureCommanderSelected(S.myTeamID)
+	if not comID then
+		if pend.tries <= 0 then
+			S.pendingCmd = nil
+		end
+		return false
+	end
+
+	if pend.kind == "ward" then
+		local wardDef = UnitDefNames and UnitDefNames["zzz_moba_ward"]
+		local wardDefID = wardDef and wardDef.id
+		if wardDefID then
+			spSetActiveCommand("buildunit_zzz_moba_ward")
+			if isWardActiveCmd(wardDefID) then
+				S.pendingCmd = nil
+				return true
+			end
+			if spGetCmdDescIndex then
+				local idx = spGetCmdDescIndex(-wardDefID)
+				if idx then
+					spSetActiveCommand(idx)
+				end
+			end
+			if isWardActiveCmd(wardDefID) then
+				S.pendingCmd = nil
+				return true
+			end
+		end
+	elseif pend.kind == "dgun" then
+		local unlockLvl = CFG.dgunUnlockLevel or 4
+		if S.level < unlockLvl then
+			S.lockFlashUntil = getNowSec() + 0.65
+			showLocalToast("D-Gun unlocks at Level " .. tostring(unlockLvl) .. "!", 2.2, C.red)
+			S.pendingCmd = nil
+			return false
+		end
+		if spGetCmdDescIndex then
+			local primaryId = (CMD and (CMD.MANUALFIRE or CMD.DGUN)) or 105
+			local idx = spGetCmdDescIndex(primaryId)
+			if idx then
+				spSetActiveCommand(idx)
+			end
+			if isDgunActiveCmd() then
+				S.pendingCmd = nil
+				return true
+			end
+			if CMD and CMD.DGUN and CMD.DGUN ~= primaryId then
+				local idx2 = spGetCmdDescIndex(CMD.DGUN)
+				if idx2 then
+					spSetActiveCommand(idx2)
+				end
+				if isDgunActiveCmd() then
+					S.pendingCmd = nil
+					return true
+				end
+			end
+		end
+		spSetActiveCommand("manualfire")
+		if isDgunActiveCmd() then
+			S.pendingCmd = nil
+			return true
+		end
+		spSetActiveCommand("dgun")
+		if isDgunActiveCmd() then
+			S.pendingCmd = nil
+			return true
+		end
+	end
+
+	if pend.tries <= 0 then
+		S.pendingCmd = nil
+	end
+	return false
+end
+
 local function triggerAbility(slotKey)
+	if S.myTeamID < 0 then
+		S.isSpec = select(1, spGetSpectatingState()) == true
+		S.myTeamID = (spGetMyTeamID and spGetMyTeamID()) or -1
+	end
 	if S.isSpec or S.myTeamID < 0 then
 		return false
 	end
+
+	flashTile(slotKey)
+
 	if slotKey == "Q" then
+		if S.classId == "" then
+			S.pickerCollapsed = false
+			showLocalToast("Pick a Champion Class first!", 2.2, C.goldBright)
+			return true
+		end
 		spSendLuaRulesMsg("moba_cast_q")
 		return true
 	elseif slotKey == "W" then
+		if S.classId == "" then
+			S.pickerCollapsed = false
+			showLocalToast("Pick a Champion Class first!", 2.2, C.goldBright)
+			return true
+		end
 		spSendLuaRulesMsg("moba_cast_w")
 		return true
 	elseif slotKey == "B" then
 		spSendLuaRulesMsg("moba_cast_recall")
 		return true
 	elseif slotKey == "E" then
-		local wardDef = UnitDefNames and UnitDefNames["zzz_moba_ward"]
-		local wardDefID = wardDef and wardDef.id
-		if wardDefID then
-			local comID = ensureCommanderSelected(S.myTeamID)
-			if comID then
-				local ok = spSetActiveCommand("buildunit_zzz_moba_ward")
-				if not ok and spGetCmdDescIndex then
-					local idx = spGetCmdDescIndex(-wardDefID)
-					if idx then
-						spSetActiveCommand(idx)
-					end
-				end
-			end
-		end
-		return true
-	elseif slotKey == "R" then
-		if S.level < (CFG.dgunUnlockLevel or 4) then
-			S.lockFlashUntil = getNowSec() + 0.65
+		if not findLivingCommander(S.myTeamID) then
+			showLocalToast("Commander is respawning!", 2.0, C.red)
 			return true
 		end
-		local comID = ensureCommanderSelected(S.myTeamID)
-		if comID then
-			local ok = spSetActiveCommand("manualfire")
-			if not ok and spGetCmdDescIndex and CMD and CMD.DGUN then
-				local idx = spGetCmdDescIndex(CMD.DGUN)
-				if idx then
-					spSetActiveCommand(idx)
-				end
-			end
+		S.pendingCmd = { kind = "ward", tries = 6 }
+		tryActivatePendingCmd()
+		return true
+	elseif slotKey == "R" then
+		local unlockLvl = CFG.dgunUnlockLevel or 4
+		if S.level < unlockLvl then
+			S.lockFlashUntil = getNowSec() + 0.65
+			showLocalToast("D-Gun unlocks at Level " .. tostring(unlockLvl) .. "!", 2.2, C.red)
+			return true
 		end
+		if not findLivingCommander(S.myTeamID) then
+			showLocalToast("Commander is respawning!", 2.0, C.red)
+			return true
+		end
+		S.pendingCmd = { kind = "dgun", tries = 6 }
+		tryActivatePendingCmd()
 		return true
 	end
 	return false
@@ -982,7 +1155,7 @@ function widget:Initialize()
 	S.startTimer = spGetTimer()
 	loadSharedConfig()
 	updateGeometry()
-	disableBarBuildGrids()
+	cleanupBarWidgets()
 
 	WG.MobaActionBar = {
 		GetPosition = function()
@@ -999,7 +1172,8 @@ end
 
 function widget:GameStart()
 	if S.mobaEnabled then
-		disableBarBuildGrids()
+		cleanupBarWidgets()
+		S.elapsed = mathMin(S.elapsed, 8.0)
 	end
 end
 
@@ -1011,13 +1185,17 @@ function widget:Update(dt)
 	if not S.mobaEnabled then
 		return
 	end
+	if S.pendingCmd then
+		tryActivatePendingCmd()
+	end
 	local step = dt or 0
 	S.elapsed = S.elapsed + step
-	if S.replaceGrid and S.elapsed <= 10.5 then
+	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
+	if S.elapsed <= 12.5 or curFrame <= 0 then
 		S.gridCheckAccum = S.gridCheckAccum + step
-		if S.gridCheckAccum >= 1.5 then
+		if S.gridCheckAccum >= 0.5 then
 			S.gridCheckAccum = 0
-			disableBarBuildGrids()
+			cleanupBarWidgets()
 		end
 	end
 end
@@ -1197,6 +1375,7 @@ function UI.drawAbilitiesSection(ctx)
 		S.tiles[i] = { key = ab.key, rect = rect, def = ab }
 
 		local isHover = pointInRect(ctx.mx, ctx.my, rect)
+		local isFlash = (S.tileFlash[ab.key] or 0) > ctx.nowSec
 		local oom = (not ab.locked and ab.cdRem <= 0.05) and (
 			(ab.costKind == "mana" and ctx.mana < ab.cost) or
 			(ab.costKind == "gold" and ctx.gold < ab.cost)
@@ -1204,7 +1383,10 @@ function UI.drawAbilitiesSection(ctx)
 
 		local borderCol = C.slateBorder
 		local borderW = 1.2
-		if ab.active then
+		if isFlash then
+			borderCol = { 1.0, 0.96, 0.78, 1.0 }
+			borderW = 2.6
+		elseif ab.active then
 			borderCol = { C.goldBright[1], C.goldBright[2], C.goldBright[3], 0.78 + 0.22 * ctx.pulse }
 			borderW = 2.2
 		elseif ab.key == "R" and ab.locked and ctx.nowSec < S.lockFlashUntil then
@@ -1241,6 +1423,10 @@ function UI.drawAbilitiesSection(ctx)
 			glText(ab.cdRem < 5.0 and stringFormat("%.1f", ab.cdRem) or (tostring(mathCeil(ab.cdRem)) .. "s"), (tx1 + tx2) * 0.5, (tileY1 + tileY2) * 0.5, 13.5 * s, "cvo")
 		elseif oom then
 			UI.chamferBox(tx1 + 1, tileY1 + 1, tx2 - 1, tileY2 - 1, 3 * s, 3 * s, 3 * s, 3 * s, C.oomOverlay, nil)
+		end
+
+		if isFlash then
+			UI.chamferBox(tx1 + 1, tileY1 + 1, tx2 - 1, tileY2 - 1, 3 * s, 3 * s, 3 * s, 3 * s, { 1.0, 0.96, 0.78, 0.24 }, nil)
 		end
 
 		UI.chamferBox(tx1, tileY1, tx2, tileY2, 4 * s, 4 * s, 4 * s, 4 * s, nil, borderCol, borderW)
@@ -1419,6 +1605,149 @@ function UI.drawStatusBars(ctx, startY)
 	return y
 end
 
+function UI.drawCastToast(ctx, startY)
+	local s = ctx.s
+	local nowSec = ctx.nowSec
+	local toastText, toastUntil, toastCol = nil, 0, nil
+
+	if S.localToastText ~= "" and S.localToastUntil > nowSec then
+		toastText = S.localToastText
+		toastUntil = S.localToastUntil
+		toastCol = S.localToastCol
+	end
+	if S.syncedToastText ~= "" and S.syncedToastUntil > nowSec and S.syncedToastUntil >= toastUntil then
+		toastText = S.syncedToastText
+		toastUntil = S.syncedToastUntil
+		toastCol = nil
+	end
+	if not toastText or toastText == "" then
+		return startY
+	end
+
+	local rem = toastUntil - nowSec
+	local alpha = (rem < 0.35) and mathMax(0, rem / 0.35) or 1.0
+	local accent = toastCol
+	if not accent then
+		local low = stringLower(toastText)
+		if stringFind(low, "need ", 1, true)
+			or stringFind(low, "cooldown", 1, true)
+			or stringFind(low, "unlocks", 1, true)
+			or stringFind(low, "interrupted", 1, true)
+			or stringFind(low, "respawning", 1, true)
+			or stringFind(low, "choose ", 1, true)
+			or stringFind(low, "pick ", 1, true)
+		then
+			accent = C.red
+		elseif stringFind(low, "recall", 1, true) or stringFind(low, "fountain", 1, true) then
+			accent = C.recallBlue
+		else
+			accent = C.goldBright
+		end
+	end
+
+	local pw = mathMax(176 * s, mathMin(420 * s, (#toastText * 6.4 + 44) * s))
+	local ph = 24 * s
+	local px1 = mathFloor(S.vsx * 0.5 - pw * 0.5)
+	local py1 = startY
+	local px2, py2 = px1 + pw, py1 + ph
+
+	UI.chamferBox(
+		px1, py1, px2, py2,
+		5 * s, 5 * s, 5 * s, 5 * s,
+		{ C.bgDark[1], C.bgDark[2], C.bgDark[3], 0.94 * alpha },
+		{ accent[1], accent[2], accent[3], 0.92 * alpha },
+		1.5
+	)
+	UI.diamond(px1 + 13 * s, (py1 + py2) * 0.5, 3.6 * s, { accent[1], accent[2], accent[3], alpha }, nil)
+	UI.setCol(C.text, alpha)
+	glText(toastText, S.vsx * 0.5 + 5 * s, (py1 + py2) * 0.5, 9.2 * s, "cvo")
+	return py2 + 8 * s
+end
+
+function UI.drawPregameBanner(ctx)
+	if ctx.curFrame > 0 or ctx.shopOpen then
+		return
+	end
+	local s = ctx.s
+	local totalCount = 0
+	local loadedCount = 0
+	local loadingNames = {}
+
+	if spGetPlayerList and spGetPlayerInfo then
+		local plist = spGetPlayerList() or {}
+		for i = 1, #plist do
+			local pid = plist[i]
+			local name, active = spGetPlayerInfo(pid, false)
+			if name and name ~= "" then
+				totalCount = totalCount + 1
+				if active then
+					loadedCount = loadedCount + 1
+				else
+					loadingNames[#loadingNames + 1] = name
+				end
+			end
+		end
+	end
+
+	local dotsCount = (mathFloor(ctx.nowSec * 2.2) % 3) + 1
+	local dots = (dotsCount == 1 and ".") or (dotsCount == 2 and "..") or "..."
+
+	local statusText
+	local statusCol
+	local subText
+	if #loadingNames > 0 then
+		local shown = {}
+		local maxShow = mathMin(3, #loadingNames)
+		for i = 1, maxShow do
+			shown[i] = loadingNames[i]
+		end
+		local extra = #loadingNames - maxShow
+		local listStr = tableConcat(shown, ", ")
+		if extra > 0 then
+			listStr = listStr .. " +" .. tostring(extra) .. " more"
+		end
+		statusText = "Loading: " .. listStr .. dots
+		statusCol = C.goldBright
+		subText = stringFormat("Players & Bots Ready: %d / %d  —  Match launches automatically", loadedCount, mathMax(1, totalCount))
+	else
+		statusText = "All players loaded — launching" .. dots
+		statusCol = C.emerald
+		if ctx.classId == "" and not ctx.isSpec then
+			subText = stringFormat("Ready: %d / %d  —  Choose your Champion Class below!", loadedCount, mathMax(1, totalCount))
+		else
+			subText = stringFormat("Ready: %d / %d  —  Synchronizing Rift start frame...", loadedCount, mathMax(1, totalCount))
+		end
+	end
+
+	local bw = 472 * s
+	local bh = 74 * s
+	local bx1 = mathFloor(S.vsx * 0.5 - bw * 0.5)
+	local by1 = mathFloor(S.vsy * 0.62)
+	local bx2, by2 = bx1 + bw, by1 + bh
+
+	UI.chamferBox(bx1, by1, bx2, by2, 7 * s, 7 * s, 9 * s, 9 * s, C.bg, C.goldBorder, 1.7)
+	UI.setCol(C.goldBright, 0.78)
+	glRect(bx1 + 14 * s, by2 - 2.0 * s, bx2 - 14 * s, by2)
+
+	UI.diamond(bx1 + 18 * s, by2 - 17 * s, 4.0 * s, { C.goldBright[1], C.goldBright[2], C.goldBright[3], 0.70 + 0.30 * ctx.pulse }, nil)
+	UI.diamond(bx2 - 18 * s, by2 - 17 * s, 4.0 * s, { C.goldBright[1], C.goldBright[2], C.goldBright[3], 0.70 + 0.30 * ctx.pulse }, nil)
+	UI.setCol(C.goldBright)
+	glText("SUMMONER'S RIFT — PREPARING MATCH", S.vsx * 0.5, by2 - 17 * s, 10.6 * s, "cvo")
+
+	UI.setCol(statusCol)
+	glText(statusText, S.vsx * 0.5, by2 - 39 * s, 9.2 * s, "cvo")
+
+	UI.setCol(C.muted)
+	glText(subText, S.vsx * 0.5, by1 + 17 * s, 8.0 * s, "cvo")
+
+	local barX1, barX2 = bx1 + 16 * s, bx2 - 16 * s
+	local barY1, barY2 = by1 + 5 * s, by1 + 9 * s
+	local frac = (totalCount > 0) and mathMax(0.08, mathMin(1.0, loadedCount / totalCount)) or 1.0
+	UI.setCol(C.bgDark)
+	glRect(barX1, barY1, barX2, barY2)
+	UI.gradH(barX1, barY1, barX1 + (barX2 - barX1) * frac, barY2, C.manaDeep, statusCol)
+end
+
 function UI.drawClassPicker(ctx, startY)
 	local s = ctx.s
 	S.pickerBox = nil
@@ -1585,6 +1914,16 @@ function widget:DrawScreen()
 	local wardDefID = wardDef and wardDef.id
 	local recallEndFrame = teamNumParam(myTeamID, "moba_recall_end_frame", 0)
 
+	local fbText = teamStrParam(myTeamID, "moba_cast_feedback")
+	local fbFrame = teamNumParam(myTeamID, "moba_cast_feedback_frame", 0)
+	if fbText ~= "" and fbFrame > 0 and fbFrame ~= S.lastSyncedFeedbackFrame then
+		S.lastSyncedFeedbackFrame = fbFrame
+		if (curFrame - fbFrame) <= mathFloor(2.5 * SIM_FPS) then
+			S.syncedToastText = fbText
+			S.syncedToastUntil = nowSec + 2.2
+		end
+	end
+
 	local dockW, dockH = 708 * s, 88 * s
 	local dockX1 = mathFloor(S.vsx * 0.5 - dockW * 0.5)
 	local dockY1 = mathFloor(14 * s)
@@ -1632,7 +1971,11 @@ function widget:DrawScreen()
 		mana = mana,
 		manaMax = manaMax,
 		wardActive = (wardDefID and activeCmdID == -wardDefID) or (activeCmdName == "buildunit_zzz_moba_ward"),
-		dgunActive = (CMD and CMD.DGUN and activeCmdID == CMD.DGUN) or (activeCmdName == "manualfire") or (activeCmdName == "dgun"),
+		dgunActive = (CMD and CMD.MANUALFIRE and activeCmdID == CMD.MANUALFIRE)
+			or (CMD and CMD.DGUN and activeCmdID == CMD.DGUN)
+			or activeCmdID == 105
+			or (activeCmdName == "manualfire")
+			or (activeCmdName == "dgun"),
 		shopOpen = WG and WG.MobaShop and WG.MobaShop.isOpen and WG.MobaShop.isOpen() == true,
 		dockX1 = dockX1,
 		dockY1 = dockY1,
@@ -1648,7 +1991,9 @@ function widget:DrawScreen()
 	UI.drawItemsAndShopSection(ctx)
 
 	local aboveDockY = UI.drawStatusBars(ctx, dockY2 + 10 * s)
+	aboveDockY = UI.drawCastToast(ctx, aboveDockY)
 	aboveDockY = UI.drawClassPicker(ctx, aboveDockY)
+	UI.drawPregameBanner(ctx)
 
 	if ctx.hoveredTooltip and not ctx.shopOpen then
 		drawTooltipCard(
@@ -1761,31 +2106,40 @@ function widget:KeyPress(key, mods, isRepeat)
 	if spIsGUIHidden and spIsGUIHidden() then
 		return false
 	end
+	if spIsUserWriting and spIsUserWriting() then
+		return false
+	end
+	if WG and WG.chat and WG.chat.isInputActive and WG.chat.isInputActive() then
+		return false
+	end
 	if mods and (mods.ctrl or mods.alt or mods.meta) then
 		return false
 	end
 
 	if key == 27 then -- Escape
+		if S.pendingCmd then
+			S.pendingCmd = nil
+		end
 		if WG and WG.MobaShop and WG.MobaShop.isOpen and WG.MobaShop.isOpen() then
 			WG.MobaShop.close()
 			return true
 		end
 		return false
-	elseif key == 112 then -- P: Toggle Fountain Item Shop
+	elseif key == 112 or key == 80 then -- P/p: Toggle Fountain Item Shop
 		if WG and WG.MobaShop and WG.MobaShop.toggle then
 			WG.MobaShop.toggle()
 			return true
 		end
 		return false
-	elseif key == 113 then -- Q
+	elseif key == 113 or key == 81 then -- Q/q
 		return triggerAbility("Q")
-	elseif key == 119 then -- W
+	elseif key == 119 or key == 87 then -- W/w
 		return triggerAbility("W")
-	elseif key == 101 then -- E (Stealth Ward)
+	elseif key == 101 or key == 69 then -- E/e (Stealth Ward)
 		return triggerAbility("E")
-	elseif key == 114 then -- R (D-Gun Ultimate)
+	elseif key == 114 or key == 82 then -- R/r (D-Gun Ultimate)
 		return triggerAbility("R")
-	elseif key == 98 then -- B (Recall)
+	elseif key == 98 or key == 66 then -- B/b (Recall)
 		return triggerAbility("B")
 	end
 

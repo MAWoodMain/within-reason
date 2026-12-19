@@ -1,0 +1,1748 @@
+function gadget:GetInfo()
+	return {
+		name = "MOBA Champion Bot AI",
+		desc = "Synced MOBA Champion Bot AI that drives every visible AI team's Commander (lane pushing, last-hitting, turret dive avoidance, class combat, Q/W/R/B/Ward usage, and jungling).",
+		author = "Within Reason",
+		date = "2026",
+		license = "GNU GPL, v2 or later",
+		layer = 30,
+		enabled = true,
+	}
+end
+
+if not gadgetHandler:IsSyncedCode() then
+	return
+end
+
+--------------------------------------------------------------------------------
+-- Localized Spring & Lua APIs
+--------------------------------------------------------------------------------
+local spGetModOptions = Spring.GetModOptions
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGameRulesParam = Spring.GetGameRulesParam
+local spGetGaiaTeamID = Spring.GetGaiaTeamID
+local spGetTeamList = Spring.GetTeamList
+local spGetTeamInfo = Spring.GetTeamInfo
+local spGetTeamLuaAI = Spring.GetTeamLuaAI
+local spGetTeamUnits = Spring.GetTeamUnits
+local spGetTeamUnitsByDefs = Spring.GetTeamUnitsByDefs
+local spGetTeamResources = Spring.GetTeamResources
+local spUseTeamResource = Spring.UseTeamResource
+local spGetTeamRulesParam = Spring.GetTeamRulesParam
+local spValidUnitID = Spring.ValidUnitID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitHealth = Spring.GetUnitHealth
+local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
+local spGetUnitLosState = Spring.GetUnitLosState
+local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spCreateUnit = Spring.CreateUnit
+local spTestBuildOrder = Spring.TestBuildOrder
+local spAreTeamsAllied = Spring.AreTeamsAllied
+local spEcho = Spring.Echo
+
+local mathSqrt = math.sqrt
+local mathMax = math.max
+local mathMin = math.min
+local mathFloor = math.floor
+local stringLower = string.lower
+local stringSub = string.sub
+local stringMatch = string.match
+local stringGmatch = string.gmatch
+local tableSort = table.sort
+local tableRemove = table.remove
+
+--------------------------------------------------------------------------------
+-- Constants
+--------------------------------------------------------------------------------
+local CONST = {
+	SIM_FPS = 30,
+	TICK_MOD = 15, -- 0.5s staggered AI tick per bot
+	START_FRAME = 15, -- Immediately march out on frame 15..29 after frame-1 positioning
+	MAP_PAD = 64,
+
+	FOUNTAIN_HEAL_RADIUS = 520,
+	FOUNTAIN_CENTER_RADIUS = 220,
+	FOUNTAIN_READY_HP = 0.85,
+	FOUNTAIN_READY_MANA = 0.45,
+	ENEMY_FOUNTAIN_AVOID_RADIUS = 720,
+
+	RETREAT_START_HP = 0.28,
+	RETREAT_CLEAR_HP = 0.45,
+	RECALL_SAFE_ENEMY_RADIUS = 700,
+	RECALL_MIN_FOUNTAIN_DIST = 1300,
+	CHASE_DEFENSIVE_W_RADIUS = 420,
+
+	TURRET_SCAN_RADIUS = 700,
+	TURRET_DANGER_RADIUS = 600,
+	TURRET_TANK_RADIUS = 510,
+	TURRET_MIN_TANK_MINIONS = 2,
+	TURRET_STANDOFF_DIST = 660,
+	TURRET_FIGHT_SUPPRESS_RADIUS = 950,
+
+	COMBAT_SCAN_RADIUS = 780,
+	ENEMY_COM_HARASS_RADIUS = 540,
+	LOW_HP_EXEC_FRAC = 0.35,
+	KITE_TRIGGER_DIST = 180,
+	KITE_STEP_DIST = 140,
+	AOE_MINION_THRESHOLD = 3,
+	AOE_MINION_SCAN_RADIUS = 520,
+
+	SUPPORT_ASSIST_RADIUS = 600,
+	SUPPORT_CAST_RADIUS = 420,
+	SUPPORT_ALLY_HP_THRESHOLD = 0.75,
+
+	DGUN_DEFAULT_UNLOCK_LVL = 4,
+	DGUN_RANGE = 315,
+	DGUN_TARGET_HP_MAX = 0.70,
+	DGUN_MIN_ENERGY = 420,
+	DGUN_REFIRE_GUARD_FRAMES = 30,
+
+	WARD_UNIT_NAME = "zzz_moba_ward",
+	WARD_DEFAULT_MAX = 3,
+	WARD_MIN_METAL = 80,
+	WARD_DEFAULT_COST = 40,
+	WARD_COOLDOWN_FRAMES = 60 * 30, -- 60s
+	WARD_FIRST_ALLOWED_FRAME = 45 * 30, -- 45s
+	WARD_MIN_FOUNTAIN_DIST = 1400,
+	WARD_FORWARD_OFFSET = 95,
+
+	WAYPOINT_ADVANCE_RADIUS = 260,
+	JUNGLE_CAMP_SCAN_RADIUS = 460,
+	JUNGLE_CAMP_ARRIVE_RADIUS = 280,
+	JUNGLE_EMPTY_RETRY_FRAMES = 90,
+	JUNGLE_ROAM_GANK_RADIUS = 1800,
+
+	CMD_Q = 34501,
+	CMD_W = 34502,
+	CMD_RECALL = 34503,
+
+	FALLBACK_LANE_ORDER = { "mid", "top", "bot", "bot", "top" },
+	LANES = { "top", "mid", "bot" },
+	ROLE_ALIASES = {
+		top = "top",
+		mid = "mid",
+		middle = "mid",
+		bot = "bot",
+		bottom = "bot",
+		adc = "bot",
+		carry = "bot",
+		jungle = "jungle",
+		jg = "jungle",
+		jungler = "jungle",
+		support = "support",
+		sup = "support",
+	},
+}
+
+--------------------------------------------------------------------------------
+-- Runtime State (single table to stay well below Lua 5.1 200-local cap)
+--------------------------------------------------------------------------------
+local S = {
+	active = false,
+	suppressExternalAiCmds = false,
+	issuingOrder = false,
+	gaiaTeamID = -1,
+	mapSizeX = 8192,
+	mapSizeZ = 8192,
+	moba = nil,
+	layout = nil,
+	layoutBuilt = false,
+	lanesAssigned = false,
+
+	dgunUnlockLevel = CONST.DGUN_DEFAULT_UNLOCK_LVL,
+	firstJungleFrame = 75 * CONST.SIM_FPS,
+	wardDefID = nil,
+	wardMetalCost = CONST.WARD_DEFAULT_COST,
+	shrineDefID = nil,
+
+	-- Precomputed world geometry
+	fountainPos = {}, -- [side] = { x, y, z }
+	nexusPos = {}, -- [side] = { x, y, z }
+	laneWaypoints = {}, -- [side][laneKey] = { { x, y, z }, ... }
+	jungleCampsBySide = { [0] = {}, [1] = {} },
+
+	-- Per-team bot state
+	explicitRoles = {}, -- [teamID] = role
+	teamRole = {}, -- [teamID] = "top"|"mid"|"bot"|"jungle"|"support"
+	teamLane = {}, -- [teamID] = "top"|"mid"|"bot"
+	commanderByTeam = {}, -- [teamID] = unitID
+	retreating = {}, -- [teamID] = boolean
+	stoppedInFountain = {}, -- [teamID] = boolean
+	targetCampId = {}, -- [teamID] = campId
+	campEmptyUntil = {}, -- [campId] = frame
+	lastWardFrame = {}, -- [teamID] = frame
+	lastDgunFrame = {}, -- [teamID] = frame
+	lastCastAttempt = {}, -- ["teamID:slot"] = frame
+}
+
+--------------------------------------------------------------------------------
+-- ModOptions & Basic Helpers
+--------------------------------------------------------------------------------
+local function isMobaModeEnabled()
+	local modOpts = (spGetModOptions and spGetModOptions()) or {}
+	return tostring(modOpts.moba_mode or "") == "1"
+end
+
+local function shouldSuppressExternalAiCommands()
+	local modOpts = (spGetModOptions and spGetModOptions()) or {}
+	return tostring(modOpts.moba_commander_mode or "hero_only") ~= "standard"
+end
+
+local function isUnitAlive(unitID)
+	if unitID == nil then
+		return false
+	end
+	if spValidUnitID and not spValidUnitID(unitID) then
+		return false
+	end
+	if spGetUnitIsDead and spGetUnitIsDead(unitID) then
+		return false
+	end
+	return true
+end
+
+local function clampToMap(x, z)
+	local pad = CONST.MAP_PAD
+	if x < pad then
+		x = pad
+	elseif x > S.mapSizeX - pad then
+		x = S.mapSizeX - pad
+	end
+	if z < pad then
+		z = pad
+	elseif z > S.mapSizeZ - pad then
+		z = S.mapSizeZ - pad
+	end
+	return x, z
+end
+
+local function distSq2D(x1, z1, x2, z2)
+	local dx = x2 - x1
+	local dz = z2 - z1
+	return dx * dx + dz * dz
+end
+
+local function dist2D(x1, z1, x2, z2)
+	return mathSqrt(distSq2D(x1, z1, x2, z2))
+end
+
+local function groundY(x, z)
+	return (spGetGroundHeight and spGetGroundHeight(x, z)) or 0
+end
+
+local function isCommanderUnitDef(ud)
+	local cp = ud and ud.customParams
+	if not cp then
+		return false
+	end
+	local val = cp.iscommander
+	if val == nil or val == false then
+		return false
+	end
+	local str = tostring(val)
+	return str ~= "" and str ~= "0" and str ~= "false"
+end
+
+local function isCommanderUnit(unitID, unitDefID)
+	if not unitID then
+		return false
+	end
+	local m = S.moba
+	if m and m.IsCommander then
+		return m.IsCommander(unitID) == true
+	end
+	local udid = unitDefID or (spGetUnitDefID and spGetUnitDefID(unitID))
+	local ud = udid and UnitDefs and UnitDefs[udid]
+	return isCommanderUnitDef(ud)
+end
+
+local function isEvolvingUnit(unitID)
+	local m = S.moba
+	return (m and m.IsEvolvingUnit and m.IsEvolvingUnit(unitID) == true) or false
+end
+
+local function isVisibleTeam(teamID)
+	if teamID == nil or teamID == S.gaiaTeamID then
+		return false
+	end
+	local m = S.moba
+	if m and m.IsVisibleTeam then
+		return m.IsVisibleTeam(teamID) == true
+	end
+	if m and m.hiddenTeams and m.hiddenTeams[teamID] then
+		return false
+	end
+	if spGetTeamInfo then
+		local tid = spGetTeamInfo(teamID)
+		return tid ~= nil
+	end
+	return false
+end
+
+local function isAiTeam(teamID)
+	if teamID == nil or teamID == S.gaiaTeamID then
+		return false
+	end
+	if spGetTeamInfo then
+		local _, _, _, isAi = spGetTeamInfo(teamID)
+		if isAi == true then
+			return true
+		end
+	end
+	if spGetTeamLuaAI then
+		local luaAI = spGetTeamLuaAI(teamID)
+		if type(luaAI) == "string" and luaAI ~= "" then
+			return true
+		end
+	end
+	return false
+end
+
+local function isVisibleAiTeam(teamID)
+	return isVisibleTeam(teamID) and isAiTeam(teamID)
+end
+
+local function isLaneMinion(m, unitID, ud)
+	if m and m.IsLaneMinion and m.IsLaneMinion(unitID) then
+		return true
+	end
+	if not ud then
+		local udid = spGetUnitDefID and spGetUnitDefID(unitID)
+		ud = udid and UnitDefs and UnitDefs[udid]
+	end
+	if not ud then
+		return false
+	end
+	local cp = ud.customParams
+	if cp and tostring(cp.is_lane_minion or "") == "1" then
+		return true
+	end
+	local name = ud.name and stringLower(ud.name) or ""
+	return (stringSub(name, 1, 16) == "zzz_moba_minion_") or (name == "zzz_moba_herald_ram")
+end
+
+local function isStructureInvulnerable(m, unitID)
+	if not m or not unitID then
+		return false
+	end
+	if m.fountainMeta and m.fountainMeta[unitID] then
+		return true
+	end
+	if m.IsStructureInvulnerable then
+		local inv = m.IsStructureInvulnerable(unitID)
+		if inv then
+			return true
+		end
+	end
+	if m.IsTurretInvulnerable then
+		local inv = m.IsTurretInvulnerable(unitID)
+		if inv then
+			return true
+		end
+	end
+	return false
+end
+
+--------------------------------------------------------------------------------
+-- Order & Ability Helpers (protected by S.issuingOrder)
+--------------------------------------------------------------------------------
+local function issueOrder(unitID, cmdID, cmdParams, cmdOptions)
+	if not spGiveOrderToUnit or not unitID or not cmdID then
+		return false
+	end
+	S.issuingOrder = true
+	local ok = pcall(spGiveOrderToUnit, unitID, cmdID, cmdParams or {}, cmdOptions or 0)
+	S.issuingOrder = false
+	return ok
+end
+
+local function issueMoveTo(unitID, x, z, useFight)
+	local cx, cz = clampToMap(x, z)
+	local cy = groundY(cx, cz)
+	local cmd = (useFight and CMD and CMD.FIGHT) or (CMD and CMD.MOVE)
+	if not cmd then
+		return false
+	end
+	return issueOrder(unitID, cmd, { cx, cy, cz }, 0)
+end
+
+local function issueAttackUnit(unitID, targetID)
+	if not (CMD and CMD.ATTACK) or not targetID then
+		return false
+	end
+	return issueOrder(unitID, CMD.ATTACK, { targetID }, 0)
+end
+
+local function isAbilityReady(teamID, slot, curFrame)
+	local paramKey = (slot == "q") and "moba_cd_q_frame" or "moba_cd_w_frame"
+	local cdEnd = tonumber((spGetTeamRulesParam and spGetTeamRulesParam(teamID, paramKey)) or 0) or 0
+	if cdEnd > curFrame then
+		return false
+	end
+	local throttleKey = tostring(teamID) .. ":" .. slot
+	local lastTry = S.lastCastAttempt[throttleKey] or -9999
+	if (curFrame - lastTry) < CONST.TICK_MOD then
+		return false
+	end
+	return true
+end
+
+local function tryCastAbility(m, teamID, comID, slot, curFrame)
+	if not isAbilityReady(teamID, slot, curFrame) then
+		return false
+	end
+	S.lastCastAttempt[tostring(teamID) .. ":" .. slot] = curFrame
+
+	if m and type(m.BotCastAbility) == "function" then
+		local ok, res = pcall(m.BotCastAbility, teamID, slot)
+		return ok and (res == true)
+	end
+
+	local cmdId = (slot == "q") and CONST.CMD_Q or CONST.CMD_W
+	return issueOrder(comID, cmdId, {}, 0)
+end
+
+local function tryCastRecall(m, teamID, comID, curFrame)
+	local throttleKey = tostring(teamID) .. ":recall"
+	local lastTry = S.lastCastAttempt[throttleKey] or -9999
+	if (curFrame - lastTry) < 60 then
+		return false
+	end
+	S.lastCastAttempt[throttleKey] = curFrame
+
+	if m and type(m.BotCastRecall) == "function" then
+		local ok, res = pcall(m.BotCastRecall, teamID)
+		if ok and res == true then
+			return true
+		end
+	else
+		issueOrder(comID, CONST.CMD_RECALL, {}, 0)
+	end
+
+	local recEnd = tonumber((spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_recall_end_frame")) or 0) or 0
+	return recEnd > curFrame
+end
+
+--------------------------------------------------------------------------------
+-- Layout Precomputation & Lane/Role Assignment
+--------------------------------------------------------------------------------
+local function parseExplicitTeamLanes(modOpts)
+	S.explicitRoles = {}
+	local raw = modOpts and modOpts.moba_team_lanes
+	if type(raw) ~= "string" or raw == "" then
+		return
+	end
+	for token in stringGmatch(raw, "[^,]+") do
+		local tidStr, roleStr = stringMatch(token, "^%s*(%d+)%s*:%s*([%a_]+)%s*$")
+		if tidStr and roleStr then
+			local tid = tonumber(tidStr)
+			local normRole = CONST.ROLE_ALIASES[stringLower(roleStr)]
+			if tid ~= nil and normRole then
+				S.explicitRoles[tid] = normRole
+			end
+		end
+	end
+end
+
+local function mapFracToWorld(m, fx, fz)
+	if m and m.MapFracToWorld then
+		local wx, wy, wz = m.MapFracToWorld(fx, fz)
+		if wx and wz then
+			return wx, wy or groundY(wx, wz), wz
+		end
+	end
+	local wx = (tonumber(fx) or 0.5) * S.mapSizeX
+	local wz = (tonumber(fz) or 0.5) * S.mapSizeZ
+	return wx, groundY(wx, wz), wz
+end
+
+local function buildWorldLayout(m)
+	if S.layoutBuilt or not m or not m.layout then
+		return
+	end
+	local layout = m.layout
+	S.layout = layout
+	S.mapSizeX = (Game and Game.mapSizeX) or 8192
+	S.mapSizeZ = (Game and Game.mapSizeZ) or 8192
+	S.firstJungleFrame = mathFloor((tonumber(layout.firstJungleSeconds) or 75) * CONST.SIM_FPS + 0.5)
+
+	if UnitDefNames then
+		local wardDef = UnitDefNames[CONST.WARD_UNIT_NAME]
+		if wardDef then
+			S.wardDefID = wardDef.id
+			S.wardMetalCost = tonumber(wardDef.metalCost or wardDef.metalcost) or CONST.WARD_DEFAULT_COST
+		end
+		local shrineDef = UnitDefNames["zzz_moba_scuttle_shrine"]
+		if shrineDef then
+			S.shrineDefID = shrineDef.id
+		end
+	end
+
+	S.fountainPos = {}
+	S.nexusPos = {}
+	S.laneWaypoints = { [0] = {}, [1] = {} }
+	S.jungleCampsBySide = { [0] = {}, [1] = {} }
+
+	if layout.sides then
+		for side = 0, 1 do
+			local sideLayout = layout.sides[side]
+			if sideLayout then
+				if sideLayout.fountain then
+					local fx, fy, fz = mapFracToWorld(m, sideLayout.fountain.x, sideLayout.fountain.z)
+					S.fountainPos[side] = { x = fx, y = fy, z = fz }
+				end
+				if sideLayout.nexus then
+					local nx, ny, nz = mapFracToWorld(m, sideLayout.nexus.x, sideLayout.nexus.z)
+					S.nexusPos[side] = { x = nx, y = ny, z = nz }
+				end
+				if sideLayout.lanes then
+					for i = 1, #CONST.LANES do
+						local laneKey = CONST.LANES[i]
+						local laneData = sideLayout.lanes[laneKey]
+						local worldWps = {}
+						if laneData and laneData.waypoints then
+							for j = 1, #laneData.waypoints do
+								local pt = laneData.waypoints[j]
+								local wx, wy, wz = mapFracToWorld(m, pt.x, pt.z)
+								worldWps[#worldWps + 1] = { x = wx, y = wy, z = wz }
+							end
+						end
+						S.laneWaypoints[side][laneKey] = worldWps
+					end
+				end
+			end
+		end
+	end
+
+	if layout.jungleCamps then
+		for i = 1, #layout.jungleCamps do
+			local c = layout.jungleCamps[i]
+			if c and (c.side == 0 or c.side == 1) and c.id then
+				local wx, wy, wz = mapFracToWorld(m, c.x, c.z)
+				local list = S.jungleCampsBySide[c.side]
+				list[#list + 1] = {
+					id = c.id,
+					side = c.side,
+					label = c.label or c.id,
+					x = wx,
+					y = wy,
+					z = wz,
+					leashRadius = tonumber(c.leashRadius) or 440,
+				}
+			end
+		end
+	end
+
+	S.layoutBuilt = true
+end
+
+local function assignBotLanes(m)
+	if S.lanesAssigned or not m or not spGetTeamList then
+		return
+	end
+	S.lanesAssigned = true
+	S.teamRole = {}
+	S.teamLane = {}
+
+	local allTeams = spGetTeamList() or {}
+	local teamsBySide = { [0] = {}, [1] = {} }
+	for i = 1, #allTeams do
+		local tid = allTeams[i]
+		if isVisibleTeam(tid) then
+			local side = m.GetSideForTeam and m.GetSideForTeam(tid)
+			if side == 0 or side == 1 then
+				local bucket = teamsBySide[side]
+				bucket[#bucket + 1] = tid
+			end
+		end
+	end
+
+	for side = 0, 1 do
+		local sideTeams = teamsBySide[side]
+		tableSort(sideTeams)
+
+		-- Mutable priority pool: "mid", "top", "bot", "bot", "top"
+		local pool = {}
+		for i = 1, #CONST.FALLBACK_LANE_ORDER do
+			pool[i] = CONST.FALLBACK_LANE_ORDER[i]
+		end
+
+		-- Pass 1: apply explicit modOptions.moba_team_lanes claims (for both humans & bots)
+		for i = 1, #sideTeams do
+			local tid = sideTeams[i]
+			local explicit = S.explicitRoles[tid]
+			if explicit then
+				S.teamRole[tid] = explicit
+				local claimedLane = (explicit == "support") and "bot" or explicit
+				if claimedLane == "top" or claimedLane == "mid" or claimedLane == "bot" then
+					for p = 1, #pool do
+						if pool[p] == claimedLane then
+							tableRemove(pool, p)
+							break
+						end
+					end
+				end
+			end
+		end
+
+		-- Pass 2: assign deterministic fallback lanes to unassigned AI bots
+		local extraIdx = 0
+		for i = 1, #sideTeams do
+			local tid = sideTeams[i]
+			if isAiTeam(tid) and not S.teamRole[tid] then
+				local assigned
+				if #pool > 0 then
+					assigned = tableRemove(pool, 1)
+				else
+					extraIdx = extraIdx + 1
+					assigned = CONST.FALLBACK_LANE_ORDER[((extraIdx - 1) % #CONST.FALLBACK_LANE_ORDER) + 1]
+				end
+				S.teamRole[tid] = assigned
+			end
+		end
+
+		-- Resolve physical lane key for every assigned AI bot
+		local jgCount = 0
+		for i = 1, #sideTeams do
+			local tid = sideTeams[i]
+			local role = S.teamRole[tid]
+			if role == "top" or role == "mid" or role == "bot" then
+				S.teamLane[tid] = role
+			elseif role == "support" then
+				S.teamLane[tid] = "bot"
+			elseif role == "jungle" then
+				jgCount = jgCount + 1
+				S.teamLane[tid] = (jgCount % 2 == 1) and "mid" or "bot"
+			end
+		end
+	end
+end
+
+local function refreshMobaRefs()
+	local m = GG and GG.Moba or nil
+	if m and m.active then
+		S.moba = m
+		if not S.layoutBuilt then
+			buildWorldLayout(m)
+		end
+		if not S.lanesAssigned then
+			assignBotLanes(m)
+		end
+		return m
+	end
+	return nil
+end
+
+--------------------------------------------------------------------------------
+-- Commander Lookup & Geometry Helpers
+--------------------------------------------------------------------------------
+local function findLivingCommander(teamID)
+	local cached = S.commanderByTeam[teamID]
+	if cached and isUnitAlive(cached) and not isEvolvingUnit(cached) and isCommanderUnit(cached) then
+		return cached
+	end
+	S.commanderByTeam[teamID] = nil
+	if not spGetTeamUnits then
+		return nil
+	end
+	local units = spGetTeamUnits(teamID) or {}
+	for i = 1, #units do
+		local uid = units[i]
+		if isUnitAlive(uid) and not isEvolvingUnit(uid) and isCommanderUnit(uid) then
+			S.commanderByTeam[teamID] = uid
+			return uid
+		end
+	end
+	return nil
+end
+
+local function findLaneWaypointsProgress(side, laneKey, cx, cz)
+	local wps = S.laneWaypoints[side] and S.laneWaypoints[side][laneKey]
+	if not wps or #wps == 0 then
+		return nil, nil, nil
+	end
+	local count = #wps
+	local closestIdx = 1
+	local bestDistSq = math.huge
+	for i = 1, count do
+		local wp = wps[i]
+		local dSq = distSq2D(cx, cz, wp.x, wp.z)
+		if dSq < bestDistSq then
+			bestDistSq = dSq
+			closestIdx = i
+		end
+	end
+
+	local nextIdx = closestIdx
+	if closestIdx < count then
+		local curWp = wps[closestIdx]
+		local nxtWp = wps[closestIdx + 1]
+		local advanceRadiusSq = CONST.WAYPOINT_ADVANCE_RADIUS * CONST.WAYPOINT_ADVANCE_RADIUS
+		if bestDistSq <= advanceRadiusSq then
+			nextIdx = closestIdx + 1
+		else
+			local vx = nxtWp.x - curWp.x
+			local vz = nxtWp.z - curWp.z
+			local dot = (cx - curWp.x) * vx + (cz - curWp.z) * vz
+			if dot > 0 then
+				nextIdx = closestIdx + 1
+			end
+		end
+	end
+
+	local prevWp
+	if closestIdx > 1 then
+		prevWp = wps[closestIdx - 1]
+	else
+		prevWp = S.nexusPos[side] or S.fountainPos[side]
+	end
+
+	return wps[nextIdx], prevWp, closestIdx
+end
+
+local function countAlliedMinionsNearPoint(m, side, tx, tz, radius)
+	if not spGetUnitsInCylinder then
+		return 0
+	end
+	local nearby = spGetUnitsInCylinder(tx, tz, radius) or {}
+	local count = 0
+	for i = 1, #nearby do
+		local nid = nearby[i]
+		if isUnitAlive(nid) then
+			local nTeam = spGetUnitTeam and spGetUnitTeam(nid)
+			if nTeam ~= nil and nTeam ~= S.gaiaTeamID and m.GetSideForTeam and m.GetSideForTeam(nTeam) == side then
+				if isLaneMinion(m, nid) then
+					count = count + 1
+				end
+			end
+		end
+	end
+	return count
+end
+
+local function scanNearbyEnemyTurrets(m, side, cx, cz)
+	local nearbyTurrets = {}
+	local tankedMap = {}
+	local hasUntankedClose = false
+	local closestUntanked = nil
+	local closestUntankedDist = math.huge
+	local hasAnyUntankedWithinSuppress = false
+
+	if not (m and m.turretMeta and spGetUnitPosition) then
+		return nearbyTurrets, tankedMap, hasUntankedClose, closestUntanked, hasAnyUntankedWithinSuppress
+	end
+
+	for turretID, tMeta in pairs(m.turretMeta) do
+		if tMeta and tMeta.side ~= side and isUnitAlive(turretID) then
+			local tx, _, tz = spGetUnitPosition(turretID)
+			if tx and tz then
+				local d = dist2D(cx, cz, tx, tz)
+				if d <= CONST.TURRET_FIGHT_SUPPRESS_RADIUS then
+					local minionsTanking = countAlliedMinionsNearPoint(m, side, tx, tz, CONST.TURRET_TANK_RADIUS)
+					local isTanked = minionsTanking >= CONST.TURRET_MIN_TANK_MINIONS
+					tankedMap[turretID] = isTanked
+					if not isTanked then
+						hasAnyUntankedWithinSuppress = true
+					end
+					if d <= CONST.TURRET_SCAN_RADIUS then
+						local info = {
+							id = turretID,
+							x = tx,
+							z = tz,
+							dist = d,
+							minions = minionsTanking,
+							tanked = isTanked,
+						}
+						nearbyTurrets[#nearbyTurrets + 1] = info
+						if not isTanked then
+							if d <= CONST.TURRET_DANGER_RADIUS then
+								hasUntankedClose = true
+							end
+							if d < closestUntankedDist then
+								closestUntankedDist = d
+								closestUntanked = info
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return nearbyTurrets, tankedMap, hasUntankedClose, closestUntanked, hasAnyUntankedWithinSuppress
+end
+
+local function computeTurretStandoffPoint(turretX, turretZ, fallbackPos, ownNexus, cx, cz)
+	local refX, refZ
+	if fallbackPos then
+		local distFbToTurret = dist2D(fallbackPos.x, fallbackPos.z, turretX, turretZ)
+		local validSide = true
+		if ownNexus then
+			local fbToNexus = distSq2D(fallbackPos.x, fallbackPos.z, ownNexus.x, ownNexus.z)
+			local turretToNexus = distSq2D(turretX, turretZ, ownNexus.x, ownNexus.z)
+			if fbToNexus >= turretToNexus then
+				validSide = false
+			end
+		end
+		if distFbToTurret >= 80 and validSide then
+			refX, refZ = fallbackPos.x, fallbackPos.z
+		end
+	end
+	if not refX and ownNexus then
+		refX, refZ = ownNexus.x, ownNexus.z
+	elseif not refX then
+		refX, refZ = cx, cz
+	end
+	local dx = refX - turretX
+	local dz = refZ - turretZ
+	local len = mathSqrt(dx * dx + dz * dz)
+	if len < 1.0 then
+		dx = cx - turretX
+		dz = cz - turretZ
+		len = mathSqrt(dx * dx + dz * dz)
+	end
+	if len < 1.0 then
+		dx, dz, len = 1.0, 0.0, 1.0
+	end
+	local ux = dx / len
+	local uz = dz / len
+	return clampToMap(turretX + ux * CONST.TURRET_STANDOFF_DIST, turretZ + uz * CONST.TURRET_STANDOFF_DIST)
+end
+
+local function isPointInsideUntankedTurret(x, z, nearbyTurrets, margin)
+	local pad = margin or CONST.TURRET_DANGER_RADIUS
+	local padSq = pad * pad
+	for i = 1, #nearbyTurrets do
+		local t = nearbyTurrets[i]
+		if not t.tanked then
+			if distSq2D(x, z, t.x, t.z) < padSq then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+--------------------------------------------------------------------------------
+-- Vision Ward Placement (E)
+--------------------------------------------------------------------------------
+local function countLivingTeamWards(teamID)
+	local wardDefID = S.wardDefID
+	if not wardDefID then
+		return 0
+	end
+	if spGetTeamUnitsByDefs then
+		local list = spGetTeamUnitsByDefs(teamID, wardDefID) or {}
+		local count = 0
+		for i = 1, #list do
+			if isUnitAlive(list[i]) then
+				count = count + 1
+			end
+		end
+		return count
+	end
+	if spGetTeamUnits and spGetUnitDefID then
+		local units = spGetTeamUnits(teamID) or {}
+		local count = 0
+		for i = 1, #units do
+			local uid = units[i]
+			if isUnitAlive(uid) and spGetUnitDefID(uid) == wardDefID then
+				count = count + 1
+			end
+		end
+		return count
+	end
+	return 0
+end
+
+local function tryPlaceForwardWard(m, teamID, curFrame, cx, cz, forwardPos, distToFountain, curMetal)
+	local wardDefID = S.wardDefID
+	if not wardDefID or not spCreateUnit then
+		return false
+	end
+	if curFrame < CONST.WARD_FIRST_ALLOWED_FRAME then
+		return false
+	end
+	if (curFrame - (S.lastWardFrame[teamID] or -9999)) < CONST.WARD_COOLDOWN_FRAMES then
+		return false
+	end
+	if distToFountain < CONST.WARD_MIN_FOUNTAIN_DIST or curMetal < CONST.WARD_MIN_METAL then
+		return false
+	end
+
+	local maxWards = (m and m.GetMaxWardsForTeam and m.GetMaxWardsForTeam(teamID)) or CONST.WARD_DEFAULT_MAX
+	if type(maxWards) ~= "number" or maxWards < 1 then
+		maxWards = CONST.WARD_DEFAULT_MAX
+	end
+	if countLivingTeamWards(teamID) >= maxWards then
+		return false
+	end
+
+	local dx, dz = 1.0, 0.0
+	if forwardPos then
+		local vx = forwardPos.x - cx
+		local vz = forwardPos.z - cz
+		local len = mathSqrt(vx * vx + vz * vz)
+		if len > 1.0 then
+			dx = vx / len
+			dz = vz / len
+		end
+	end
+
+	local wx, wz = clampToMap(cx + dx * CONST.WARD_FORWARD_OFFSET, cz + dz * CONST.WARD_FORWARD_OFFSET)
+	local wy = groundY(wx, wz)
+
+	if spTestBuildOrder then
+		local okTest, canBuild = pcall(spTestBuildOrder, wardDefID, wx, wy, wz, 0)
+		if okTest and canBuild == 0 then
+			wx, wz = clampToMap(cx - dz * 70, cz + dx * 70)
+			wy = groundY(wx, wz)
+			okTest, canBuild = pcall(spTestBuildOrder, wardDefID, wx, wy, wz, 0)
+			if okTest and canBuild == 0 then
+				S.lastWardFrame[teamID] = curFrame - CONST.WARD_COOLDOWN_FRAMES + 300
+				return false
+			end
+		end
+	end
+
+	local okSpawn, wardID = pcall(spCreateUnit, wardDefID, wx, wy, wz, 0, teamID)
+	if okSpawn and wardID then
+		if spUseTeamResource and S.wardMetalCost > 0 then
+			pcall(spUseTeamResource, teamID, "metal", S.wardMetalCost)
+		end
+		S.lastWardFrame[teamID] = curFrame
+		return true
+	end
+	return false
+end
+
+--------------------------------------------------------------------------------
+-- Combat Scan & Ability Execution
+--------------------------------------------------------------------------------
+local function isTargetVisibleToTeam(uid, allyTeamID, dist)
+	if spGetUnitIsCloaked and spGetUnitIsCloaked(uid) and dist > 130 then
+		if spGetUnitLosState and allyTeamID ~= nil then
+			local los = spGetUnitLosState(uid, allyTeamID)
+			if type(los) == "table" and not los.los then
+				return false
+			end
+		else
+			return false
+		end
+	end
+	return true
+end
+
+local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearbyTurrets, tankedMap)
+	local info = {
+		bestTarget = nil,
+		bestTargetKind = nil,
+		bestTargetDist = math.huge,
+		bestTargetX = nil,
+		bestTargetZ = nil,
+		bestScore = -math.huge,
+		closestEnemyDist = math.huge,
+		closestEnemyCom = nil,
+		dgunTarget = nil,
+		dgunTargetHpFrac = 2.0,
+		enemyMinionsIn520 = 0,
+		enemyMinionsIn280 = 0,
+		enemyMinionsIn220 = 0,
+		hurtAllyCom = nil,
+		hurtAllyDist = math.huge,
+		nearestAllyCom = nil,
+		nearestAllyDist = math.huge,
+	}
+
+	if not spGetUnitsInCylinder then
+		return info
+	end
+
+	local nearby = spGetUnitsInCylinder(cx, cz, CONST.COMBAT_SCAN_RADIUS) or {}
+	for i = 1, #nearby do
+		local uid = nearby[i]
+		if uid ~= comID and isUnitAlive(uid) then
+			local uTeam = spGetUnitTeam and spGetUnitTeam(uid)
+			if uTeam ~= nil and uTeam ~= S.gaiaTeamID then
+				local ux, uy, uz = spGetUnitPosition(uid)
+				if ux and uz then
+					local d = dist2D(cx, cz, ux, uz)
+					local uSide = m.GetSideForTeam and m.GetSideForTeam(uTeam)
+					local isAllied = (uTeam == teamID)
+						or (uSide ~= nil and uSide == side)
+						or (spAreTeamsAllied and spAreTeamsAllied(teamID, uTeam))
+
+					if isAllied then
+						if isCommanderUnit(uid) and not isEvolvingUnit(uid) then
+							local hp, maxHp = spGetUnitHealth(uid)
+							local hpFrac = (hp and maxHp and maxHp > 0) and (hp / maxHp) or 1.0
+							if d < info.nearestAllyDist then
+								info.nearestAllyDist = d
+								info.nearestAllyCom = { id = uid, x = ux, y = uy or 0, z = uz, dist = d, hpFrac = hpFrac }
+							end
+							if d <= CONST.SUPPORT_ASSIST_RADIUS and hpFrac < CONST.SUPPORT_ALLY_HP_THRESHOLD and d < info.hurtAllyDist then
+								info.hurtAllyDist = d
+								info.hurtAllyCom = { id = uid, x = ux, y = uy or 0, z = uz, dist = d, hpFrac = hpFrac }
+							end
+						end
+					elseif uSide ~= nil and uSide ~= side then
+						-- Hostile enemy-side unit
+						if not isStructureInvulnerable(m, uid) and isTargetVisibleToTeam(uid, allyTeamID, d) then
+							if d < info.closestEnemyDist then
+								info.closestEnemyDist = d
+							end
+
+							local udid = spGetUnitDefID and spGetUnitDefID(uid)
+							local ud = udid and UnitDefs and UnitDefs[udid]
+							local hp, maxHp = spGetUnitHealth(uid)
+							local hpFrac = (hp and maxHp and maxHp > 0) and (hp / maxHp) or 1.0
+
+							local isCom = isCommanderUnit(uid, udid) and not isEvolvingUnit(uid)
+							local isMinion = (not isCom) and isLaneMinion(m, uid, ud)
+							local isTurret = m.turretMeta and m.turretMeta[uid] ~= nil
+							local isInhib = m.inhibMeta and m.inhibMeta[uid] ~= nil
+							local isNexus = m.nexusMeta and m.nexusMeta[uid] ~= nil
+							local isWard = (S.wardDefID ~= nil and udid == S.wardDefID)
+
+							if isCom then
+								if (not info.closestEnemyCom) or d < info.closestEnemyCom.dist then
+									info.closestEnemyCom = {
+										id = uid,
+										x = ux,
+										y = uy or groundY(ux, uz),
+										z = uz,
+										dist = d,
+										hpFrac = hpFrac,
+									}
+								end
+								if d <= CONST.DGUN_RANGE and hpFrac < CONST.DGUN_TARGET_HP_MAX and hpFrac < info.dgunTargetHpFrac then
+									info.dgunTargetHpFrac = hpFrac
+									info.dgunTarget = {
+										id = uid,
+										x = ux,
+										y = uy or groundY(ux, uz),
+										z = uz,
+										dist = d,
+										hpFrac = hpFrac,
+									}
+								end
+							elseif isMinion then
+								if d <= CONST.AOE_MINION_SCAN_RADIUS then
+									info.enemyMinionsIn520 = info.enemyMinionsIn520 + 1
+									if d <= 280 then
+										info.enemyMinionsIn280 = info.enemyMinionsIn280 + 1
+									end
+									if d <= 220 then
+										info.enemyMinionsIn220 = info.enemyMinionsIn220 + 1
+									end
+								end
+							end
+
+							-- Check turret safety: never pick an untanked turret, and don't chase a target deep under an untanked turret
+							local allowed = true
+							if isTurret then
+								local tanked = tankedMap[uid]
+								if tanked == nil then
+									tanked = countAlliedMinionsNearPoint(m, side, ux, uz, CONST.TURRET_TANK_RADIUS) >= CONST.TURRET_MIN_TANK_MINIONS
+								end
+								if not tanked then
+									allowed = false
+								end
+							elseif #nearbyTurrets > 0 then
+								if isPointInsideUntankedTurret(ux, uz, nearbyTurrets, 420) then
+									allowed = false
+								end
+							end
+
+							if allowed then
+								local score = nil
+								local kind = "other"
+								if isCom then
+									kind = "commander"
+									if hpFrac < CONST.LOW_HP_EXEC_FRAC then
+										score = 1000 - d * 0.25 + (1.0 - hpFrac) * 150
+									elseif d <= CONST.ENEMY_COM_HARASS_RADIUS then
+										score = 660 - d * 0.30 + (1.0 - hpFrac) * 80
+									else
+										score = 420 - d * 0.25
+									end
+								elseif isMinion then
+									kind = "minion"
+									local uName = (ud and ud.name and stringLower(ud.name)) or ""
+									local siegeBonus = (uName == "zzz_moba_minion_cannon" or uName == "zzz_moba_minion_super" or uName == "zzz_moba_herald_ram") and 40 or 0
+									if hpFrac < CONST.LOW_HP_EXEC_FRAC then
+										score = 780 + siegeBonus - d * 0.25 + (1.0 - hpFrac) * 100
+									else
+										score = 520 + siegeBonus - d * 0.35
+									end
+								elseif isNexus then
+									kind = "structure"
+									score = 620 - d * 0.20
+								elseif isInhib then
+									kind = "structure"
+									score = 560 - d * 0.20
+								elseif isTurret then
+									kind = "structure"
+									score = 540 - d * 0.20
+								elseif isWard then
+									kind = "other"
+									score = 480 - d * 0.25
+								else
+									kind = "other"
+									score = 360 - d * 0.30
+								end
+
+								if score and score > info.bestScore then
+									info.bestScore = score
+									info.bestTarget = uid
+									info.bestTargetKind = kind
+									info.bestTargetDist = d
+									info.bestTargetX = ux
+									info.bestTargetZ = uz
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return info
+end
+
+local function tryCastCombatAbilities(m, teamID, comID, classId, role, hpFrac, curFrame, combat, nearbyTurrets)
+	local enemyCom = combat.closestEnemyCom
+	local hasEnemyCom = enemyCom ~= nil
+	local enemyComDist = hasEnemyCom and enemyCom.dist or math.huge
+
+	-- Support Q (Nano-Mend Pulse) & W (Aegis Barrier)
+	if classId == "support" or role == "support" then
+		local hurtAlly = combat.hurtAllyCom
+		if hurtAlly and hurtAlly.dist <= CONST.SUPPORT_CAST_RADIUS then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+			if hurtAlly.hpFrac < 0.65 or hasEnemyCom then
+				tryCastAbility(m, teamID, comID, "w", curFrame)
+			end
+			return
+		end
+		if hpFrac < 0.70 and (hasEnemyCom or combat.enemyMinionsIn520 >= CONST.AOE_MINION_THRESHOLD) then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+		if hasEnemyCom and enemyComDist <= 480 then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
+		end
+		return
+	end
+
+	if classId == "marksman" then
+		-- Q: Overclock (reload buff)
+		if (hasEnemyCom and enemyComDist <= 650) or combat.enemyMinionsIn520 >= CONST.AOE_MINION_THRESHOLD or combat.bestTargetKind == "structure" then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+		-- W: Tactical Dash (kite or finish low-HP champion)
+		if hasEnemyCom then
+			if enemyComDist <= 240 or (enemyCom.hpFrac < CONST.LOW_HP_EXEC_FRAC and enemyComDist >= 260 and enemyComDist <= 620) then
+				tryCastAbility(m, teamID, comID, "w", curFrame)
+			end
+		end
+	elseif classId == "juggernaut" then
+		-- Q: Seismic Slam (220-elmo AoE + slow)
+		if (hasEnemyCom and enemyComDist <= 215) or combat.enemyMinionsIn220 >= CONST.AOE_MINION_THRESHOLD then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+		-- W: Iron Bastion (45% DR + 20% speed)
+		if (hasEnemyCom and enemyComDist <= 460) or (combat.enemyMinionsIn520 >= CONST.AOE_MINION_THRESHOLD and hpFrac < 0.80) then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
+		end
+	elseif classId == "mage" then
+		-- Q: Arcane Nova (280-elmo AoE)
+		if (hasEnemyCom and enemyComDist <= 275) or combat.enemyMinionsIn280 >= CONST.AOE_MINION_THRESHOLD then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+		-- W: Phase Blink (260-elmo forward blink to finish killable champion outside untanked turrets)
+		if hasEnemyCom and enemyCom.hpFrac < CONST.LOW_HP_EXEC_FRAC and enemyComDist >= 260 and enemyComDist <= 520 then
+			if not isPointInsideUntankedTurret(enemyCom.x, enemyCom.z, nearbyTurrets, 520) then
+				tryCastAbility(m, teamID, comID, "w", curFrame)
+			end
+		end
+	else
+		-- Generic fallback if class is not yet locked or custom
+		if hasEnemyCom or combat.enemyMinionsIn520 >= CONST.AOE_MINION_THRESHOLD then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+			if hasEnemyCom and enemyComDist <= 460 then
+				tryCastAbility(m, teamID, comID, "w", curFrame)
+			end
+		end
+	end
+end
+
+local function tryCastDgunUltimate(teamID, comID, comLevel, curEnergy, curFrame, combat)
+	if not (CMD and CMD.DGUN) then
+		return false
+	end
+	if comLevel < S.dgunUnlockLevel or curEnergy < CONST.DGUN_MIN_ENERGY then
+		return false
+	end
+	local target = combat.dgunTarget
+	if not target then
+		return false
+	end
+	local rEnd = tonumber((spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_cd_r_frame")) or 0) or 0
+	if rEnd > curFrame then
+		return false
+	end
+	local lastDgun = S.lastDgunFrame[teamID] or -9999
+	if (curFrame - lastDgun) < CONST.DGUN_REFIRE_GUARD_FRAMES then
+		return false
+	end
+
+	if issueOrder(comID, CMD.DGUN, { target.x, target.y, target.z }, 0) then
+		S.lastDgunFrame[teamID] = curFrame
+		return true
+	end
+	return false
+end
+
+--------------------------------------------------------------------------------
+-- Jungle Role Logic
+--------------------------------------------------------------------------------
+local function isJungleCampAlive(camp, curFrame)
+	if not camp or not camp.id then
+		return false
+	end
+	local emptyUntil = S.campEmptyUntil[camp.id]
+	if emptyUntil and curFrame < emptyUntil then
+		return false
+	end
+	local respawnFrame = tonumber((spGetGameRulesParam and spGetGameRulesParam("moba_camp_" .. camp.id .. "_respawn")) or 0) or 0
+	return respawnFrame <= curFrame
+end
+
+local function findNearestLivingCamp(side, teamID, cx, cz, curFrame)
+	local camps = S.jungleCampsBySide[side]
+	if not camps or #camps == 0 then
+		return nil
+	end
+
+	-- Sticky camp selection while current target camp is still alive
+	local stickyId = S.targetCampId[teamID]
+	if stickyId then
+		for i = 1, #camps do
+			local c = camps[i]
+			if c.id == stickyId and isJungleCampAlive(c, curFrame) then
+				return c
+			end
+		end
+		S.targetCampId[teamID] = nil
+	end
+
+	local bestCamp = nil
+	local bestDistSq = math.huge
+	for i = 1, #camps do
+		local c = camps[i]
+		if isJungleCampAlive(c, curFrame) then
+			local dSq = distSq2D(cx, cz, c.x, c.z)
+			if dSq < bestDistSq then
+				bestDistSq = dSq
+				bestCamp = c
+			end
+		end
+	end
+
+	if bestCamp then
+		S.targetCampId[teamID] = bestCamp.id
+	end
+	return bestCamp
+end
+
+local function findCampNeutralTarget(campX, campZ, cx, cz)
+	if not spGetUnitsInCylinder then
+		return nil, 0
+	end
+	local nearby = spGetUnitsInCylinder(campX, campZ, CONST.JUNGLE_CAMP_SCAN_RADIUS) or {}
+	local bestID = nil
+	local bestScore = -math.huge
+	local mobCount = 0
+	for i = 1, #nearby do
+		local uid = nearby[i]
+		if isUnitAlive(uid) then
+			local uTeam = spGetUnitTeam and spGetUnitTeam(uid)
+			if uTeam == S.gaiaTeamID then
+				local udid = spGetUnitDefID and spGetUnitDefID(uid)
+				if udid ~= S.shrineDefID then
+					local ux, _, uz = spGetUnitPosition(uid)
+					if ux and uz then
+						mobCount = mobCount + 1
+						local d = dist2D(cx, cz, ux, uz)
+						local hp, maxHp = spGetUnitHealth(uid)
+						local hpFrac = (hp and maxHp and maxHp > 0) and (hp / maxHp) or 1.0
+						-- Focus low-HP / close monsters cleanly
+						local score = 500 - d * 0.4 + (1.0 - hpFrac) * 120
+						if score > bestScore then
+							bestScore = score
+							bestID = uid
+						end
+					end
+				end
+			end
+		end
+	end
+	return bestID, mobCount
+end
+
+local function isPointNearAnyEnemyTurret(m, side, x, z, radius)
+	if not (m and m.turretMeta and spGetUnitPosition) then
+		return false
+	end
+	local rSq = radius * radius
+	for turretID, tMeta in pairs(m.turretMeta) do
+		if tMeta and tMeta.side ~= side and isUnitAlive(turretID) then
+			local tx, _, tz = spGetUnitPosition(turretID)
+			if tx and tz and distSq2D(x, z, tx, tz) <= rSq then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function findRoamGankTarget(m, side, cx, cz)
+	if not spGetTeamList then
+		return nil
+	end
+	local allTeams = spGetTeamList() or {}
+	local bestPos = nil
+	local bestDist = CONST.JUNGLE_ROAM_GANK_RADIUS
+	for i = 1, #allTeams do
+		local tid = allTeams[i]
+		if isVisibleTeam(tid) and m.GetSideForTeam and m.GetSideForTeam(tid) ~= side then
+			local eCom = findLivingCommander(tid)
+			if eCom then
+				local ex, _, ez = spGetUnitPosition(eCom)
+				if ex and ez then
+					local d = dist2D(cx, cz, ex, ez)
+					if d < bestDist and not isPointNearAnyEnemyTurret(m, side, ex, ez, CONST.TURRET_DANGER_RADIUS) then
+						-- Only roam to enemy champions outside enemy base
+						local enemyFountain = S.fountainPos[1 - side]
+						local distToEnemyFountain = enemyFountain and dist2D(ex, ez, enemyFountain.x, enemyFountain.z) or 9999
+						if distToEnemyFountain > 1800 then
+							bestDist = d
+							bestPos = { x = ex, z = ez }
+						end
+					end
+				end
+			end
+		end
+	end
+	return bestPos
+end
+
+--------------------------------------------------------------------------------
+-- Main Per-Bot Tick State Machine
+--------------------------------------------------------------------------------
+local function tickBotTeam(m, teamID, curFrame)
+	local comID = findLivingCommander(teamID)
+	if not comID then
+		S.retreating[teamID] = false
+		S.stoppedInFountain[teamID] = false
+		return
+	end
+
+	local side = m.GetSideForTeam and m.GetSideForTeam(teamID)
+	if side ~= 0 and side ~= 1 then
+		return
+	end
+
+	-- 1. Active Recall Guard: never interrupt our own Recall channel
+	local recallEnd = tonumber((spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_recall_end_frame")) or 0) or 0
+	if recallEnd > curFrame then
+		return
+	end
+
+	local cx, _, cz = spGetUnitPosition(comID)
+	if not cx or not cz then
+		return
+	end
+
+	local hp, maxHp = spGetUnitHealth(comID)
+	local hpFrac = (hp and maxHp and maxHp > 0) and (hp / maxHp) or 1.0
+	local curEnergy, energyStorage = 0, 1000
+	local curMetal = 0
+	if spGetTeamResources then
+		local eCur, eStor = spGetTeamResources(teamID, "energy")
+		curEnergy = tonumber(eCur) or 0
+		energyStorage = mathMax(1, tonumber(eStor) or 1000)
+		local mCur = spGetTeamResources(teamID, "metal")
+		curMetal = tonumber(mCur) or 0
+	end
+	local manaFrac = curEnergy / energyStorage
+
+	local classId = (m.GetTeamClass and m.GetTeamClass(teamID))
+		or tostring((spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_class")) or "")
+	local comLevel = tonumber((spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_com_level")) or 1) or 1
+	local role = S.teamRole[teamID] or "mid"
+	local laneKey = S.teamLane[teamID] or "mid"
+	local allyTeamID = m.allyTeamBySide and m.allyTeamBySide[side] or nil
+
+	local ownFountain = S.fountainPos[side]
+	local ownNexus = S.nexusPos[side] or ownFountain
+	local enemyFountain = S.fountainPos[1 - side]
+	local enemyNexus = S.nexusPos[1 - side]
+	if not ownFountain then
+		return
+	end
+
+	local distToFountain = dist2D(cx, cz, ownFountain.x, ownFountain.z)
+
+	-- 2. Fountain Heal & Buy
+	if distToFountain <= CONST.FOUNTAIN_HEAL_RADIUS and (hpFrac < CONST.FOUNTAIN_READY_HP or manaFrac < CONST.FOUNTAIN_READY_MANA) then
+		S.retreating[teamID] = false
+		if distToFountain > CONST.FOUNTAIN_CENTER_RADIUS then
+			S.stoppedInFountain[teamID] = false
+			issueMoveTo(comID, ownFountain.x, ownFountain.z, false)
+		elseif not S.stoppedInFountain[teamID] then
+			S.stoppedInFountain[teamID] = true
+			if CMD and CMD.STOP then
+				issueOrder(comID, CMD.STOP, {}, 0)
+			end
+		end
+		return
+	end
+	S.stoppedInFountain[teamID] = false
+
+	-- Determine lane progress & safe retreat anchor
+	local nextWp, prevSafeWp = findLaneWaypointsProgress(side, laneKey, cx, cz)
+	local retreatAnchor = prevSafeWp or ownNexus
+
+	-- Scan enemy turrets & nearby units once per tick
+	local nearbyTurrets, tankedMap, hasUntankedClose, closestUntanked, hasAnyUntankedWithinSuppress =
+		scanNearbyEnemyTurrets(m, side, cx, cz)
+	local combat = scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearbyTurrets, tankedMap)
+
+	-- Update retreat hysteresis latch
+	if hpFrac < CONST.RETREAT_START_HP then
+		S.retreating[teamID] = true
+	elseif hpFrac >= CONST.RETREAT_CLEAR_HP or distToFountain <= CONST.FOUNTAIN_HEAL_RADIUS then
+		S.retreating[teamID] = false
+	end
+
+	-- 3. Low-HP Retreat & Recall (B)
+	if S.retreating[teamID] and distToFountain > CONST.FOUNTAIN_HEAL_RADIUS then
+		local enemyWithin700 = combat.closestEnemyDist <= CONST.RECALL_SAFE_ENEMY_RADIUS
+		if (not enemyWithin700) and distToFountain > CONST.RECALL_MIN_FOUNTAIN_DIST then
+			if tryCastRecall(m, teamID, comID, curFrame) then
+				return
+			end
+		end
+
+		-- Move swiftly toward safe waypoint / own Nexus / Fountain
+		local destX, destZ
+		if distToFountain <= 1300 then
+			destX, destZ = ownFountain.x, ownFountain.z
+		elseif retreatAnchor and dist2D(cx, cz, retreatAnchor.x, retreatAnchor.z) > 160 then
+			destX, destZ = retreatAnchor.x, retreatAnchor.z
+		else
+			destX, destZ = ownNexus.x, ownNexus.z
+		end
+		issueMoveTo(comID, destX, destZ, false)
+
+		-- Cast defensive/escape W if an enemy is chasing within 420 elmos
+		if combat.closestEnemyDist < CONST.CHASE_DEFENSIVE_W_RADIUS then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
+		end
+		return
+	end
+
+	-- 4. Strict Enemy Fountain & Turret Dive Avoidance
+	if enemyFountain then
+		local distToEnemyFountain = dist2D(cx, cz, enemyFountain.x, enemyFountain.z)
+		if distToEnemyFountain <= CONST.ENEMY_FOUNTAIN_AVOID_RADIUS then
+			local sx, sz = computeTurretStandoffPoint(enemyFountain.x, enemyFountain.z, ownNexus, ownNexus, cx, cz)
+			issueMoveTo(comID, sx, sz, false)
+			return
+		end
+	end
+
+	if hasUntankedClose and closestUntanked then
+		local fallbackAnchor = (role == "jungle") and ownNexus or retreatAnchor
+		local sx, sz = computeTurretStandoffPoint(closestUntanked.x, closestUntanked.z, fallbackAnchor, ownNexus, cx, cz)
+		issueMoveTo(comID, sx, sz, false)
+		return
+	end
+
+	-- 5. Active R (D-Gun Ultimate) Execution Check (Level >= 4)
+	if tryCastDgunUltimate(teamID, comID, comLevel, curEnergy, curFrame, combat) then
+		return
+	end
+
+	-- 6. Support Healing/Shielding Priority (even if slightly outside 420 range)
+	if (classId == "support" or role == "support") and combat.hurtAllyCom then
+		if combat.hurtAllyCom.dist <= CONST.SUPPORT_CAST_RADIUS then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+			if combat.hurtAllyCom.hpFrac < 0.65 or combat.closestEnemyCom ~= nil then
+				tryCastAbility(m, teamID, comID, "w", curFrame)
+			end
+		else
+			-- Close the gap to heal/shield an injured allied Commander within 600 elmos
+			if not isPointInsideUntankedTurret(combat.hurtAllyCom.x, combat.hurtAllyCom.z, nearbyTurrets, CONST.TURRET_DANGER_RADIUS) then
+				issueMoveTo(comID, combat.hurtAllyCom.x, combat.hurtAllyCom.z, false)
+				return
+			end
+		end
+	end
+
+	-- 7. Jungle Role (after firstJungleSeconds): clear own camps, skirmish if enemy Com nearby, else roam/push
+	if role == "jungle" and curFrame >= S.firstJungleFrame then
+		-- If an enemy Champion is right here, fight them!
+		if combat.closestEnemyCom and combat.bestTarget then
+			tryCastCombatAbilities(m, teamID, comID, classId, role, hpFrac, curFrame, combat, nearbyTurrets)
+			if (classId == "marksman" or classId == "mage") and combat.closestEnemyCom.dist < CONST.KITE_TRIGGER_DIST then
+				local dx = cx - combat.closestEnemyCom.x
+				local dz = cz - combat.closestEnemyCom.z
+				local len = mathSqrt(dx * dx + dz * dz)
+				if len < 1.0 then
+					dx, dz, len = ownNexus.x - cx, ownNexus.z - cz, mathMax(1.0, dist2D(cx, cz, ownNexus.x, ownNexus.z))
+				end
+				issueMoveTo(comID, cx + (dx / len) * CONST.KITE_STEP_DIST, cz + (dz / len) * CONST.KITE_STEP_DIST, false)
+			else
+				issueAttackUnit(comID, combat.bestTarget)
+			end
+			return
+		end
+
+		local camp = findNearestLivingCamp(side, teamID, cx, cz, curFrame)
+		if camp then
+			local dCamp = dist2D(cx, cz, camp.x, camp.z)
+			if dCamp <= CONST.JUNGLE_CAMP_SCAN_RADIUS then
+				local mobID, mobCount = findCampNeutralTarget(camp.x, camp.z, cx, cz)
+				if mobID then
+					issueAttackUnit(comID, mobID)
+					if manaFrac >= 0.35 and (mobCount >= 2 or dCamp <= 260) then
+						tryCastAbility(m, teamID, comID, "q", curFrame)
+					end
+					return
+				elseif dCamp <= CONST.JUNGLE_CAMP_ARRIVE_RADIUS then
+					S.campEmptyUntil[camp.id] = curFrame + CONST.JUNGLE_EMPTY_RETRY_FRAMES
+					S.targetCampId[teamID] = nil
+				end
+			end
+			tryPlaceForwardWard(m, teamID, curFrame, cx, cz, camp, distToFountain, curMetal)
+			issueMoveTo(comID, camp.x, camp.z, false)
+			return
+		end
+
+		-- All own camps are dead: look for a nearby gank before falling through to lane push
+		local gankPos = findRoamGankTarget(m, side, cx, cz)
+		if gankPos then
+			tryPlaceForwardWard(m, teamID, curFrame, cx, cz, gankPos, distToFountain, curMetal)
+			issueMoveTo(comID, gankPos.x, gankPos.z, false)
+			return
+		end
+	end
+
+	-- 8. Periodic Forward Vision Ward (E) when outside base and safe
+	tryPlaceForwardWard(m, teamID, curFrame, cx, cz, nextWp or enemyNexus, distToFountain, curMetal)
+
+	-- 9. Lane Combat & Class-Aware Engagement
+	if combat.bestTarget then
+		tryCastCombatAbilities(m, teamID, comID, classId, role, hpFrac, curFrame, combat, nearbyTurrets)
+
+		-- Marksman / Mage kite backward 140 elmos if an enemy Commander gets closer than 180 elmos
+		if (classId == "marksman" or classId == "mage") and combat.closestEnemyCom and combat.closestEnemyCom.dist < CONST.KITE_TRIGGER_DIST then
+			local awayX = cx - combat.closestEnemyCom.x
+			local awayZ = cz - combat.closestEnemyCom.z
+			local awayLen = mathSqrt(awayX * awayX + awayZ * awayZ)
+			if awayLen < 1.0 then
+				awayX, awayZ, awayLen = ownNexus.x - cx, ownNexus.z - cz, mathMax(1.0, dist2D(cx, cz, ownNexus.x, ownNexus.z))
+			end
+			local baseX = ownNexus.x - cx
+			local baseZ = ownNexus.z - cz
+			local baseLen = mathMax(1.0, mathSqrt(baseX * baseX + baseZ * baseZ))
+			-- Blend 70% directly away from threat + 30% toward own base so kiting stays safe
+			local kx = (awayX / awayLen) * 0.70 + (baseX / baseLen) * 0.30
+			local kz = (awayZ / awayLen) * 0.70 + (baseZ / baseLen) * 0.30
+			local kLen = mathMax(0.001, mathSqrt(kx * kx + kz * kz))
+			local destX = cx + (kx / kLen) * CONST.KITE_STEP_DIST
+			local destZ = cz + (kz / kLen) * CONST.KITE_STEP_DIST
+			if not isPointInsideUntankedTurret(destX, destZ, nearbyTurrets, CONST.TURRET_DANGER_RADIUS) then
+				issueMoveTo(comID, destX, destZ, false)
+				return
+			end
+		end
+
+		issueAttackUnit(comID, combat.bestTarget)
+		return
+	end
+
+	-- 10. Advance Along Assigned Lane Waypoints (holding safely outside untanked enemy turrets)
+	local marchTarget = nextWp or enemyNexus
+	if not marchTarget then
+		return
+	end
+
+	if closestUntanked and not closestUntanked.tanked then
+		local wpDistToTurret = dist2D(marchTarget.x, marchTarget.z, closestUntanked.x, closestUntanked.z)
+		if wpDistToTurret <= CONST.TURRET_STANDOFF_DIST or closestUntanked.dist <= CONST.TURRET_SCAN_RADIUS then
+			local sx, sz = computeTurretStandoffPoint(closestUntanked.x, closestUntanked.z, retreatAnchor, ownNexus, cx, cz)
+			if dist2D(cx, cz, sx, sz) > 65 then
+				issueMoveTo(comID, sx, sz, false)
+			end
+			return
+		end
+	end
+
+	-- Support stays near a nearby allied bot-lane carry rather than solo-overextending ahead of them
+	if role == "support" and combat.nearestAllyCom and combat.nearestAllyDist > 260 and combat.nearestAllyDist < 720 then
+		local allyDistToEnemy = enemyNexus and dist2D(combat.nearestAllyCom.x, combat.nearestAllyCom.z, enemyNexus.x, enemyNexus.z) or 0
+		local myDistToEnemy = enemyNexus and dist2D(cx, cz, enemyNexus.x, enemyNexus.z) or 0
+		if myDistToEnemy + 160 < allyDistToEnemy then
+			issueMoveTo(comID, combat.nearestAllyCom.x, combat.nearestAllyCom.z, false)
+			return
+		end
+	end
+
+	local useFight = not hasAnyUntankedWithinSuppress
+	issueMoveTo(comID, marchTarget.x, marchTarget.z, useFight)
+end
+
+--------------------------------------------------------------------------------
+-- Gadget Callins
+--------------------------------------------------------------------------------
+function gadget:Initialize()
+	if not isMobaModeEnabled() then
+		gadgetHandler:RemoveGadget(self)
+		return
+	end
+
+	S.gaiaTeamID = (spGetGaiaTeamID and spGetGaiaTeamID()) or -1
+	local modOpts = (spGetModOptions and spGetModOptions()) or {}
+	S.suppressExternalAiCmds = shouldSuppressExternalAiCommands()
+
+	local optUnlock = tonumber(modOpts.moba_dgun_unlock_level)
+	if optUnlock then
+		S.dgunUnlockLevel = mathMax(1, mathMin(10, mathFloor(optUnlock + 0.5)))
+	end
+
+	parseExplicitTeamLanes(modOpts)
+
+	if S.suppressExternalAiCmds then
+		if gadgetHandler and gadgetHandler.RegisterAllowCommand and CMD then
+			local regCmds = {
+				CMD.MOVE,
+				CMD.FIGHT,
+				CMD.ATTACK,
+				CMD.PATROL,
+				CMD.GUARD,
+				CMD.STOP,
+				CMD.RECLAIM,
+				CMD.REPAIR,
+				CMD.WAIT,
+				CMD.RAW_MOVE,
+			}
+			for i = 1, #regCmds do
+				if regCmds[i] ~= nil then
+					gadgetHandler:RegisterAllowCommand(regCmds[i])
+				end
+			end
+		end
+	elseif gadgetHandler and gadgetHandler.RemoveCallIn then
+		gadgetHandler:RemoveCallIn("AllowCommand")
+	end
+
+	S.active = true
+	refreshMobaRefs()
+	spEcho(
+		"[MOBA Bot AI] Initialized (suppressExternalAiCmds="
+			.. tostring(S.suppressExternalAiCmds)
+			.. ", dgunUnlockLevel="
+			.. tostring(S.dgunUnlockLevel)
+			.. ")"
+	)
+end
+
+function gadget:GameStart()
+	if not S.active then
+		return
+	end
+	refreshMobaRefs()
+end
+
+function gadget:UnitCreated(unitID, unitDefID, unitTeam)
+	if not S.active then
+		return
+	end
+	local m = refreshMobaRefs()
+	if not m or not isVisibleTeam(unitTeam) then
+		return
+	end
+	local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
+	if isCommanderUnitDef(ud) and not isEvolvingUnit(unitID) then
+		S.commanderByTeam[unitTeam] = unitID
+		if isAiTeam(unitTeam) then
+			S.stoppedInFountain[unitTeam] = false
+		end
+	end
+end
+
+function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
+	if not S.active then
+		return
+	end
+	if unitTeam ~= nil and S.commanderByTeam[unitTeam] == unitID then
+		S.commanderByTeam[unitTeam] = nil
+		S.retreating[unitTeam] = false
+		S.stoppedInFountain[unitTeam] = false
+	end
+end
+
+if isMobaModeEnabled() and shouldSuppressExternalAiCommands() then
+	function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, synced)
+		if not S.active or not S.suppressExternalAiCmds or S.issuingOrder then
+			return true
+		end
+		if synced then
+			return true
+		end
+		local m = refreshMobaRefs()
+		if not m or m.gameOver then
+			return true
+		end
+		if isVisibleAiTeam(unitTeam) and isCommanderUnit(unitID, unitDefID) then
+			return false
+		end
+		return true
+	end
+end
+
+function gadget:GameFrame(frame)
+	if not S.active or frame < CONST.START_FRAME then
+		return
+	end
+	local m = refreshMobaRefs()
+	if not m or m.gameOver then
+		return
+	end
+	if not spGetTeamList then
+		return
+	end
+
+	local bucket = frame % CONST.TICK_MOD
+	local teams = spGetTeamList() or {}
+	for i = 1, #teams do
+		local tid = teams[i]
+		if (tid % CONST.TICK_MOD) == bucket and isVisibleAiTeam(tid) then
+			tickBotTeam(m, tid, frame)
+		end
+	end
+end
+
+function gadget:Shutdown()
+	S.active = false
+	S.moba = nil
+end

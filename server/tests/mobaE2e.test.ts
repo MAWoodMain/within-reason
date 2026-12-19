@@ -70,6 +70,7 @@ const EXPECTED_MOBA_LUA_FILES = [
   'luarules/gadgets/zzz_moba_leveling.lua',
   'luarules/gadgets/zzz_moba_champions.lua',
   'luarules/gadgets/zzz_moba_shop.lua',
+  'luarules/gadgets/zzz_moba_bot_ai.lua',
   'luaui/widgets/gui_moba_hud.lua',
   'luaui/widgets/gui_moba_banners.lua',
   'luaui/widgets/gui_moba_minimap.lua',
@@ -286,6 +287,14 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       aiVersion: 'stable',
       aiOptions: { profile: 'hard_aggressive' },
     });
+    // Also add an allied zero-worker MOBA Bot (NullAI) on Blue Mid so E2E verifies
+    // synced zzz_moba_bot_ai.lua moves the bot out of Fountain down Mid lane!
+    rm.addAiSlot(created.roomId, created.memberId, {
+      allyTeamId: 0,
+      aiShortName: 'NullAI',
+      aiKind: 'lua',
+      lane: 'mid',
+    });
 
     const built = mutatorSvc.buildModeArchiveForGameType(
       MOBA_MODE_PACK_ID,
@@ -439,6 +448,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '    "luarules/gadgets/zzz_moba_leveling.lua",',
         '    "luarules/gadgets/zzz_moba_champions.lua",',
         '    "luarules/gadgets/zzz_moba_shop.lua",',
+        '    "luarules/gadgets/zzz_moba_bot_ai.lua",',
         '    "luarules/configs/moba_rift_layout.lua",',
         '    "luarules/configs/moba_champions_and_items.lua",',
         '  }',
@@ -504,10 +514,25 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '  Spring.Echo(string.format("[MOBA_E2E_PROBE] vfs_checks_ok=%d/%d unitdefs=%d com_build_dist=%d dgun_rebalanced=%d", compiledCount, #checkLua, #allUnits, math.floor(comBuildDist), dgunOk))',
         'end',
         'function widget:GameFrame(f)',
+        '  if f == 20 then',
+        '    Spring.SendLuaRulesMsg("moba_pick_class:marksman")',
+        '  elseif f == 40 then',
+        '    Spring.SendLuaRulesMsg("moba_cast_q")',
+        '  elseif f == 55 then',
+        '    Spring.SendLuaRulesMsg("moba_cast_recall")',
+        '  end',
+        '  if f == 120 then',
+        '    local inFtn = tonumber(Spring.GetTeamRulesParam(0, "moba_in_fountain") or -1)',
+        '    local cdQ = tonumber(Spring.GetTeamRulesParam(0, "moba_cd_q_frame") or 0)',
+        '    local recEnd = tonumber(Spring.GetTeamRulesParam(0, "moba_recall_end_frame") or 0)',
+        '    local cls = tostring(Spring.GetTeamRulesParam(0, "moba_class") or "")',
+        '    Spring.Echo(string.format("[MOBA_E2E_PROBE] mechanics f=120 class=%s in_fountain=%d cd_q_ok=%d recall_active=%d", cls, inFtn, (cdQ > 120) and 1 or 0, (recEnd > 120) and 1 or 0))',
+        '  end',
         '  if (f == 1 or f == 30 or f == 90 or f == 150 or f == 210) and not reportedFrames[f] then',
         '    reportedFrames[f] = true',
         '    local counts = {}',
         '    local others = {}',
+        '    local botMoveDist = 0',
         '    local allUnits = Spring.GetAllUnits() or {}',
         '    for _, uid in ipairs(allUnits) do',
         '      local udid = Spring.GetUnitDefID(uid)',
@@ -518,13 +543,21 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '      else',
         '        local label = (ud and ud.name or "?") .. "@t" .. tostring(team)',
         '        others[#others+1] = label',
+        '        if team == 2 and ud and ud.customParams and ud.customParams.iscommander then',
+        '          local bx, _, bz = Spring.GetUnitPosition(uid)',
+        '          if bx and bz then',
+        '            local dx = bx - (0.044 * 8192)',
+        '            local dz = bz - (0.956 * 8192)',
+        '            botMoveDist = math.floor(math.sqrt(dx * dx + dz * dz))',
+        '          end',
+        '        end',
         '      end',
         '    end',
         '    local parts = {}',
         '    for k, v in pairs(counts) do parts[#parts+1] = k .. "=" .. v end',
         '    table.sort(parts)',
         '    table.sort(others)',
-        '    Spring.Echo(string.format("[MOBA_E2E_PROBE] frame=%d totalUnits=%d moba=%s other=%s", f, #allUnits, table.concat(parts, ","), table.concat(others, ",")))',
+        '    Spring.Echo(string.format("[MOBA_E2E_PROBE] frame=%d totalUnits=%d botDistFromFtn=%d moba=%s other=%s", f, #allUnits, botMoveDist, table.concat(parts, ","), table.concat(others, ",")))',
         '  end',
         'end',
         '',
@@ -767,11 +800,24 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       'Expected lane minion wave to have spawned by frame 150',
     ).toBe(true);
     expect(
-      /\[MOBA_E2E_PROBE\] vfs_checks_ok=38\/38 unitdefs=28 com_build_dist=380 dgun_rebalanced=1\b/.test(
+      /\[MOBA_E2E_PROBE\] vfs_checks_ok=39\/39 unitdefs=28 com_build_dist=380 dgun_rebalanced=1\b/.test(
         `${allHumanLogs}\n${humanInfolog}`,
       ),
-      'Expected all 28 UnitDefs/S3O/LUS scripts + layout/champions/shop/widgets + armcom buildDistance>=380 + rebalanced D-Gun to validate cleanly from VFS',
+      'Expected all 28 UnitDefs/S3O/LUS scripts + layout/champions/shop/bot_ai/widgets + armcom buildDistance>=380 + rebalanced D-Gun to validate cleanly from VFS',
     ).toBe(true);
+    expect(
+      /\[MOBA_E2E_PROBE\] mechanics f=120 class=marksman in_fountain=1 cd_q_ok=1 recall_active=1\b/.test(
+        `${allHumanLogs}\n${humanInfolog}`,
+      ),
+      'Expected live engine verification of Class pick, Fountain shop detection (in_fountain=1), Q cast cooldown (cd_q_ok=1), and Recall staying active 65 frames later (recall_active=1)',
+    ).toBe(true);
+    const botDistMatch = `${allHumanLogs}\n${humanInfolog}`.match(
+      /\[MOBA_E2E_PROBE\] frame=210\b[^\n]*botDistFromFtn=(\d+)/,
+    );
+    expect(
+      Number(botDistMatch?.[1] ?? 0),
+      'Expected synced MOBA Bot AI to leave Fountain and march down Mid lane (> 350 elmos from Fountain by frame 210)',
+    ).toBeGreaterThan(350);
     expect(mobaErrorsServer, 'Server MOBA Lua errors').toEqual([]);
     expect(mobaErrorsWorker, 'Worker MOBA Lua errors').toEqual([]);
     expect(mobaErrorsHuman, 'Human client MOBA Lua errors').toEqual([]);

@@ -58,6 +58,7 @@ REQUIRED_LUA_FILES = [
     "luarules/gadgets/zzz_moba_leveling.lua",
     "luarules/gadgets/zzz_moba_champions.lua",
     "luarules/gadgets/zzz_moba_shop.lua",
+    "luarules/gadgets/zzz_moba_bot_ai.lua",
     "luaui/widgets/gui_moba_hud.lua",
     "luaui/widgets/gui_moba_banners.lua",
     "luaui/widgets/gui_moba_minimap.lua",

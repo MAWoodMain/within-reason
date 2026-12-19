@@ -63,46 +63,45 @@ const MOBA_QUICK_SETUPS: ReadonlyArray<{
   label: string;
   desc: string;
 }> = [
-  { key: '1v1_bot', label: '1v1 + Bot', desc: '1 BARb bot on Red' },
+  { key: '1v1_bot', label: '1v1 + Bot', desc: '1 MOBA Bot on Red' },
   { key: '3v3', label: '3v3 Skirmish', desc: '2 bots Blue · 3 bots Red' },
   { key: '5v5', label: '5v5 Full Rift', desc: '4 bots Blue · 5 bots Red' },
   { key: 'open', label: 'Open Lobby', desc: 'No bots initially' },
 ];
 
 function buildMobaQuickBots(setup: MobaQuickSetup): CreateCustomRoomBotInput[] {
-  const barb = (
+  const mobaBot = (
     allyTeamId: number,
     lane: CreateCustomRoomBotInput['lane'],
   ): CreateCustomRoomBotInput => ({
     allyTeamId,
-    aiShortName: 'BARb',
-    aiKind: 'skirmish',
-    aiOptions: { profile: 'medium' },
+    aiShortName: 'NullAI',
+    aiKind: 'lua',
     ...(lane ? { lane } : {}),
   });
 
   switch (setup) {
     case '1v1_bot':
-      return [barb(1, 'mid')];
+      return [mobaBot(1, 'mid')];
     case '3v3':
       return [
-        barb(0, 'top'),
-        barb(0, 'bot'),
-        barb(1, 'top'),
-        barb(1, 'mid'),
-        barb(1, 'bot'),
+        mobaBot(0, 'top'),
+        mobaBot(0, 'bot'),
+        mobaBot(1, 'top'),
+        mobaBot(1, 'mid'),
+        mobaBot(1, 'bot'),
       ];
     case '5v5':
       return [
-        barb(0, 'top'),
-        barb(0, 'jungle'),
-        barb(0, 'bot'),
-        barb(0, 'support'),
-        barb(1, 'top'),
-        barb(1, 'jungle'),
-        barb(1, 'mid'),
-        barb(1, 'bot'),
-        barb(1, 'support'),
+        mobaBot(0, 'top'),
+        mobaBot(0, 'jungle'),
+        mobaBot(0, 'bot'),
+        mobaBot(0, 'support'),
+        mobaBot(1, 'top'),
+        mobaBot(1, 'jungle'),
+        mobaBot(1, 'mid'),
+        mobaBot(1, 'bot'),
+        mobaBot(1, 'support'),
       ];
     case 'open':
       return [];

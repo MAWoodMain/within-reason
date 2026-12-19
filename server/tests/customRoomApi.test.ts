@@ -2530,4 +2530,114 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       'LS0gY3VzdG9t',
     );
   });
+
+  it('treats NullAI MOBA bots as zero-worker Lua-hosted teams and exports sorted modOptions.moba_team_lanes', () => {
+    // 1. 3v3 MOBA with NullAI bots (inferred aiKind='lua' & explicit aiKind='lua'): 0 workers, instant start!
+    const rm = new RoomManager();
+    const created = rm.createCustomRoom({
+      passcode: 'instant-moba',
+      hostName: 'MidHost',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: MOBA_MAP_NAME,
+      gameMode: 'moba',
+      initialBots: [
+        { allyTeamId: 0, aiShortName: 'NullAI', lane: 'top' }, // aiKind omitted -> inferred 'lua'
+        { allyTeamId: 0, aiShortName: 'NullAI', aiKind: 'lua', lane: 'bot' },
+        { allyTeamId: 1, aiShortName: 'NullAI', aiKind: 'lua', lane: 'top' },
+        { allyTeamId: 1, aiShortName: 'NullAI', aiKind: 'lua', lane: 'mid' },
+        { allyTeamId: 1, aiShortName: 'NullAI', aiKind: 'lua', lane: 'bot' },
+      ],
+    });
+
+    // Verify inferred aiKind='lua' on first bot
+    const inferredBot = created.state.slots.find((s) => s.mode === 'ai')!;
+    expect(inferredBot.aiShortName).toBe('NullAI');
+    expect(inferredBot.aiKind).toBe('lua');
+
+    // Assign host lane to 'mid'
+    rm.updateSlotSettings(created.roomId, created.memberId, { lane: 'mid' });
+
+    const plan = rm.buildCustomLaunchPlan(created.roomId);
+    expect(plan.customWorkers).toHaveLength(0);
+    expect(plan.customHumanPlayerNums).toEqual([0]);
+
+    // 1 human + 5 NullAI champion bots + 2 hidden lane teams = 8 teams
+    expect(plan.customScriptInput.teams).toHaveLength(8);
+    // 5 NullAI champion bots + 2 hidden lane AIs = 7 AIs, all hosted on human player 0
+    expect(plan.customScriptInput.ais).toHaveLength(7);
+    for (const ai of plan.customScriptInput.ais) {
+      expect(ai.shortName).toBe('NullAI');
+      expect(ai.hostPlayerNum).toBe(0);
+    }
+
+    // modOptions.moba_team_lanes maps every visible team's teamId:lane in sorted teamId order
+    expect(plan.customScriptInput.modOptions.moba_team_lanes).toBe(
+      '0:mid,1:top,2:bot,3:top,4:mid,5:bot',
+    );
+    expect(plan.customScriptInput.modOptions.moba_blue_lane_team).toBe('6');
+    expect(plan.customScriptInput.modOptions.moba_red_lane_team).toBe('7');
+
+    const scriptText = generateCustomStartScript({
+      ...plan.customScriptInput,
+      hostPort: plan.hostPort,
+    });
+    expect(scriptText).toContain(
+      'moba_team_lanes=0:mid,1:top,2:bot,3:top,4:mid,5:bot;',
+    );
+
+    // 2. Mixed human + BARb skirmish + NullAI lua bots with some unassigned lanes
+    const rmMixed = new RoomManager();
+    const mixed = rmMixed.createCustomRoom({
+      passcode: 'mixed-moba',
+      hostName: 'CarryHost',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: MOBA_MAP_NAME,
+      gameMode: 'moba',
+    });
+    rmMixed.updateSlotSettings(mixed.roomId, mixed.memberId, { lane: 'bot' });
+    // Add NullAI (lua) first, then BARb (skirmish) second:
+    // buildCustomLaunchPlan assigns teamIds: human=0, skirmish BARb=1, lua NullAI=2, unassigned NullAI=3
+    rmMixed.addAiSlot(mixed.roomId, mixed.memberId, {
+      allyTeamId: 0,
+      aiShortName: 'NullAI',
+      lane: 'support',
+    });
+    rmMixed.addAiSlot(mixed.roomId, mixed.memberId, {
+      allyTeamId: 1,
+      aiShortName: 'BARb',
+      lane: 'jungle',
+    });
+    rmMixed.addAiSlot(mixed.roomId, mixed.memberId, {
+      allyTeamId: 1,
+      aiShortName: 'NullAI', // flex (no lane)
+    });
+
+    const mixedPlan = rmMixed.buildCustomLaunchPlan(mixed.roomId);
+    // BARb still requires 1 skirmish worker; NullAI bots do not add extra workers
+    expect(mixedPlan.customWorkers).toHaveLength(1);
+    const barbAi = mixedPlan.customScriptInput.ais.find(
+      (a) => a.shortName === 'BARb',
+    )!;
+    expect(barbAi.teamId).toBe(1);
+    expect(barbAi.hostPlayerNum).toBe(mixedPlan.customWorkers[0].playerNum);
+    expect(mixedPlan.customScriptInput.modOptions.moba_team_lanes).toBe(
+      '0:bot,1:jungle,2:support',
+    );
+
+    // 3. When no teams have lanes assigned, moba_team_lanes is omitted
+    const rmNoLane = new RoomManager();
+    const noLane = rmNoLane.createCustomRoom({
+      passcode: 'nolane',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: MOBA_MAP_NAME,
+      gameMode: 'moba',
+      initialBots: [{ allyTeamId: 1, aiShortName: 'NullAI' }],
+    });
+    const noLanePlan = rmNoLane.buildCustomLaunchPlan(noLane.roomId);
+    expect(noLanePlan.customWorkers).toHaveLength(0);
+    expect(noLanePlan.customScriptInput.modOptions.moba_team_lanes).toBeUndefined();
+  });
 });

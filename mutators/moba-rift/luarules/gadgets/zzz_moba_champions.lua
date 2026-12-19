@@ -191,8 +191,9 @@ if gadgetHandler:IsSyncedCode() then
 		dgunUnlockLevel = 4,
 		dgunLevelScale = 0.14,
 		recallChannelFrames = 180,
-		recallCancelCdFrames = 60,
-		recallMaxMoveDistSq = 24 * 24,
+		recallCancelCdFrames = 15,
+		recallMaxMoveDistSq = 48 * 48,
+		issuingStopForRecall = false,
 		shopBonusRadius = 80,
 		dgunWeaponDefIDs = {},
 		commanderDgunSlot = {},
@@ -234,7 +235,7 @@ if gadgetHandler:IsSyncedCode() then
 
 		S.cancelRecallCmds = {}
 		if CMD then
-			local keys = { "MOVE", "ATTACK", "FIGHT", "PATROL", "GUARD", "DGUN", "RAW_MOVE", "RAW_BUILD" }
+			local keys = { "MOVE", "ATTACK", "FIGHT", "PATROL", "GUARD", "DGUN", "MANUALFIRE", "RAW_MOVE", "RAW_BUILD" }
 			for i = 1, #keys do
 				local cid = CMD[keys[i]]
 				if cid ~= nil then
@@ -366,6 +367,15 @@ if gadgetHandler:IsSyncedCode() then
 		pcall(Spring.SendMessageToTeam, teamID, message)
 	end
 
+	local function setCastFeedback(teamID, text)
+		if teamID == nil or not Spring.SetTeamRulesParam then
+			return
+		end
+		local curFrame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
+		Spring.SetTeamRulesParam(teamID, "moba_cast_feedback", tostring(text or ""), PUBLIC_PARAM)
+		Spring.SetTeamRulesParam(teamID, "moba_cast_feedback_frame", curFrame, PUBLIC_PARAM)
+	end
+
 	local function setUnitAttr(unitID, attr, mult, source)
 		if GG and GG.UnitAttributes and GG.UnitAttributes.SetUnitModifier then
 			GG.UnitAttributes.SetUnitModifier(unitID, attr, mult, source)
@@ -386,6 +396,13 @@ if gadgetHandler:IsSyncedCode() then
 		if Spring.SpawnCEG and x and z then
 			pcall(Spring.SpawnCEG, cegName, x, y or 0, z)
 		end
+	end
+
+	local function getUnitPos(uid)
+		if uid ~= nil and Spring.GetUnitPosition then
+			return Spring.GetUnitPosition(uid)
+		end
+		return nil, nil, nil
 	end
 
 	local function cacheDgunWeapons()
@@ -571,7 +588,7 @@ if gadgetHandler:IsSyncedCode() then
 			return false
 		end
 		local fx, _, fz = m.MapFracToWorld(sideLayout.fountain.x, sideLayout.fountain.z)
-		local cx, _, cz = Spring.GetUnitPosition and Spring.GetUnitPosition(comID)
+		local cx, _, cz = getUnitPos(comID)
 		if not fx or not fz or not cx or not cz then
 			return false
 		end
@@ -789,7 +806,10 @@ if gadgetHandler:IsSyncedCode() then
 			Spring.SetTeamRulesParam(teamID, "moba_recall_end_frame", 0, PUBLIC_PARAM)
 		end
 		if reason == "damaged" then
+			setCastFeedback(teamID, "Recall interrupted!")
 			notifyTeamThrottled(teamID, "recall_dmg", "[MOBA] Recall interrupted by damage!", 45)
+		elseif reason == "moved" then
+			setCastFeedback(teamID, "Recall interrupted!")
 		end
 		return true
 	end
@@ -799,30 +819,39 @@ if gadgetHandler:IsSyncedCode() then
 			return false
 		end
 		if S.activeRecalls[teamID] then
-			return false
+			return true
 		end
 		local curFrame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
 		if curFrame < (S.recallCancelCdEnd[teamID] or 0) then
+			setCastFeedback(teamID, "Ability on cooldown")
 			notifyTeamThrottled(teamID, "recall_cd", "[MOBA] Recall is on brief cooldown.", 45)
 			return false
 		end
 
 		local comID = findLivingCommanderForTeam(teamID)
-		if not comID or not Spring.GetUnitPosition then
+		if not comID then
+			setCastFeedback(teamID, "Commander is respawning!")
 			return false
 		end
-		local sx, sy, sz = Spring.GetUnitPosition(comID)
+		local sx, sy, sz = getUnitPos(comID)
 		if not sx or not sz then
 			return false
 		end
 
+		if Spring.SetUnitVelocity then
+			pcall(Spring.SetUnitVelocity, comID, 0, 0, 0)
+		end
 		if Spring.GiveOrderToUnit and CMD and CMD.STOP then
+			S.issuingStopForRecall = true
 			pcall(Spring.GiveOrderToUnit, comID, CMD.STOP, {}, 0)
+			S.issuingStopForRecall = false
 		end
 
 		local endFrame = curFrame + S.recallChannelFrames
 		S.activeRecalls[teamID] = {
 			unitID = comID,
+			startFrame = curFrame,
+			anchored = false,
 			startX = sx,
 			startZ = sz,
 			endFrame = endFrame,
@@ -831,7 +860,8 @@ if gadgetHandler:IsSyncedCode() then
 		if Spring.SetTeamRulesParam then
 			Spring.SetTeamRulesParam(teamID, "moba_recall_end_frame", endFrame, PUBLIC_PARAM)
 		end
-		spawnFx("commander-levelup", sx, (sy or 0) + 12, sz)
+		spawnFx("energyshards", sx, (sy or 0) + 12, sz)
+		setCastFeedback(teamID, "Recalling to Fountain...")
 		return true
 	end
 
@@ -875,6 +905,7 @@ if gadgetHandler:IsSyncedCode() then
 		if Spring.SetTeamRulesParam then
 			Spring.SetTeamRulesParam(teamID, "moba_in_fountain", 1, PUBLIC_PARAM)
 		end
+		setCastFeedback(teamID, "Arrived at Fountain!")
 	end
 
 	local function getAlliedCommandersInRadius(teamID, comID, cx, cz, radius)
@@ -925,7 +956,7 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function executeClassAbility(teamID, comID, classId, slot, ab)
 		local m = S.moba
-		local cx, cy, cz = Spring.GetUnitPosition and Spring.GetUnitPosition(comID)
+		local cx, cy, cz = getUnitPos(comID)
 		if not cx or not cz then
 			return false
 		end
@@ -936,6 +967,8 @@ if gadgetHandler:IsSyncedCode() then
 			local reloadMult = tonumber(ab.reloadMult) or 0.65
 			applyTempAttrBuff(comID, SRC_ABILITY_Q, durFrames, nil, { reloadTime = reloadMult })
 			spawnFx("commander-levelup", cx, cy + 16, cz)
+			spawnFx("energyshards", cx, cy + 16, cz)
+			setCastFeedback(teamID, "Overclock Active!")
 			return true
 		end
 
@@ -946,7 +979,9 @@ if gadgetHandler:IsSyncedCode() then
 				maxAcc = tonumber(ab.maxAccMult) or 2.0,
 				turnRate = tonumber(ab.turnRateMult) or 1.6,
 			}, nil)
-			spawnFx("commander-spawn", cx, cy + 10, cz)
+			spawnFx("commander-levelup", cx, cy + 12, cz)
+			spawnFx("energyshards", cx, cy + 12, cz)
+			setCastFeedback(teamID, "Tactical Dash!")
 			return true
 		end
 
@@ -973,7 +1008,9 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 			end
-			spawnFx("genericshellexplosion-medium", cx, cy + 12, cz)
+			spawnFx("shockwaveceg", cx, cy + 12, cz)
+			spawnFx("juno-explo", cx, cy + 12, cz)
+			setCastFeedback(teamID, "Seismic Slam!")
 			return true
 		end
 
@@ -984,6 +1021,8 @@ if gadgetHandler:IsSyncedCode() then
 			applyDamageReduction(comID, dr, durFrames)
 			applyTempAttrBuff(comID, SRC_ABILITY_W, durFrames, { speed = spd }, nil)
 			spawnFx("commander-levelup", cx, cy + 16, cz)
+			spawnFx("energyshards", cx, cy + 16, cz)
+			setCastFeedback(teamID, "Iron Bastion!")
 			return true
 		end
 
@@ -1005,12 +1044,14 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				end
 			end
-			spawnFx("genericshellexplosion-medium", cx, cy + 16, cz)
+			spawnFx("juno-explo", cx, cy + 16, cz)
+			spawnFx("energyshards", cx, cy + 16, cz)
 			local ringR = radius * 0.55
-			spawnFx("genericshellexplosion-small", cx + ringR, cy + 14, cz)
-			spawnFx("genericshellexplosion-small", cx - ringR, cy + 14, cz)
-			spawnFx("genericshellexplosion-small", cx, cy + 14, cz + ringR)
-			spawnFx("genericshellexplosion-small", cx, cy + 14, cz - ringR)
+			spawnFx("energyshards", cx + ringR, cy + 14, cz)
+			spawnFx("energyshards", cx - ringR, cy + 14, cz)
+			spawnFx("energyshards", cx, cy + 14, cz + ringR)
+			spawnFx("energyshards", cx, cy + 14, cz - ringR)
+			setCastFeedback(teamID, "Arcane Nova!")
 			return true
 		end
 
@@ -1047,13 +1088,19 @@ if gadgetHandler:IsSyncedCode() then
 			local ny = (Spring.GetGroundHeight and Spring.GetGroundHeight(nx, nz)) or cy
 
 			spawnFx("commander-spawn", cx, cy + 14, cz)
+			spawnFx("energyshards", cx, cy + 14, cz)
 			if Spring.SetUnitPosition then
 				pcall(Spring.SetUnitPosition, comID, nx, nz)
 			end
 			if Spring.SetUnitVelocity then
 				pcall(Spring.SetUnitVelocity, comID, 0, 0, 0)
 			end
+			if Spring.GiveOrderToUnit and CMD and CMD.STOP then
+				pcall(Spring.GiveOrderToUnit, comID, CMD.STOP, {}, 0)
+			end
 			spawnFx("commander-spawn", nx, ny + 14, nz)
+			spawnFx("energyshards", nx, ny + 14, nz)
+			setCastFeedback(teamID, "Phase Blink!")
 			return true
 		end
 
@@ -1069,11 +1116,13 @@ if gadgetHandler:IsSyncedCode() then
 						Spring.SetUnitHealth(uid, math.min(maxHp, hp + maxHp * healFrac))
 					end
 				end
-				local ax, ay, az = Spring.GetUnitPosition and Spring.GetUnitPosition(uid)
+				local ax, ay, az = getUnitPos(uid)
 				if ax and az then
-					spawnFx("commander-levelup", ax, (ay or 0) + 16, az)
+					spawnFx("heal", ax, (ay or 0) + 16, az)
+					spawnFx("sparklegreen", ax, (ay or 0) + 16, az)
 				end
 			end
+			setCastFeedback(teamID, "Nano-Mend Pulse!")
 			return true
 		end
 
@@ -1087,11 +1136,13 @@ if gadgetHandler:IsSyncedCode() then
 				local uid = allies[i]
 				applyDamageReduction(uid, dr, durFrames)
 				applyTempAttrBuff(uid, SRC_ABILITY_W, durFrames, { speed = spd }, nil)
-				local ax, ay, az = Spring.GetUnitPosition and Spring.GetUnitPosition(uid)
+				local ax, ay, az = getUnitPos(uid)
 				if ax and az then
-					spawnFx("commander-spawn", ax, (ay or 0) + 14, az)
+					spawnFx("commander-levelup", ax, (ay or 0) + 14, az)
+					spawnFx("energyshards", ax, (ay or 0) + 14, az)
 				end
 			end
+			setCastFeedback(teamID, "Aegis Barrier!")
 			return true
 		end
 
@@ -1105,6 +1156,7 @@ if gadgetHandler:IsSyncedCode() then
 		local classId = S.teamClass[teamID]
 		local cls = getClassDef(classId)
 		if not classId or not cls then
+			setCastFeedback(teamID, "Choose a Champion Class first!")
 			notifyTeamThrottled(teamID, "no_class", "[MOBA] Choose a Champion Class first!", 90)
 			return false
 		end
@@ -1115,12 +1167,14 @@ if gadgetHandler:IsSyncedCode() then
 
 		local comID = findLivingCommanderForTeam(teamID)
 		if not comID then
+			setCastFeedback(teamID, "Commander is respawning!")
 			return false
 		end
 
 		local curFrame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
 		local cdMap = (slot == "q") and S.cdQEndFrame or S.cdWEndFrame
 		if (cdMap[teamID] or 0) > curFrame then
+			setCastFeedback(teamID, "Ability on cooldown")
 			return false
 		end
 
@@ -1128,6 +1182,7 @@ if gadgetHandler:IsSyncedCode() then
 		if manaCost > 0 then
 			local curMana = (Spring.GetTeamResources and Spring.GetTeamResources(teamID, "energy")) or 0
 			if curMana < manaCost then
+				setCastFeedback(teamID, "Need " .. tostring(manaCost) .. " Mana")
 				notifyTeamThrottled(
 					teamID,
 					"mana_" .. slot,
@@ -1193,8 +1248,11 @@ if gadgetHandler:IsSyncedCode() then
 			refreshTeamManaStorage(teamID)
 		end
 
-		if not isAuto and Spring.SendMessageToTeam then
-			pcall(Spring.SendMessageToTeam, teamID, "[MOBA] Champion Class locked: " .. tostring(cls.name))
+		if not isAuto then
+			setCastFeedback(teamID, "Class Locked: " .. tostring(cls.name))
+			if Spring.SendMessageToTeam then
+				pcall(Spring.SendMessageToTeam, teamID, "[MOBA] Champion Class locked: " .. tostring(cls.name))
+			end
 		end
 		return true
 	end
@@ -1230,6 +1288,8 @@ if gadgetHandler:IsSyncedCode() then
 			Spring.SetTeamRulesParam(tid, "moba_cd_r_frame", 0, PUBLIC_PARAM)
 			Spring.SetTeamRulesParam(tid, "moba_recall_end_frame", 0, PUBLIC_PARAM)
 			Spring.SetTeamRulesParam(tid, "moba_in_fountain", 1, PUBLIC_PARAM)
+			Spring.SetTeamRulesParam(tid, "moba_cast_feedback", "", PUBLIC_PARAM)
+			Spring.SetTeamRulesParam(tid, "moba_cast_feedback_frame", 0, PUBLIC_PARAM)
 		end
 	end
 
@@ -1263,6 +1323,14 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function botCastAbility(teamID, slot)
+		return castClassAbility(teamID, slot)
+	end
+
+	local function botCastRecall(teamID)
+		return startRecall(teamID)
+	end
+
 	local function refreshMobaRefs()
 		S.moba = GG and GG.Moba or nil
 		if S.moba and S.moba.active then
@@ -1273,6 +1341,8 @@ if gadgetHandler:IsSyncedCode() then
 				S.moba.GetMaxWardsForTeam = getMaxWardsForTeam
 				S.moba.IsTeamInFountainOrDead = isTeamInFountainOrDead
 				S.moba.GetTeamClassManaBonus = getTeamClassManaBonus
+				S.moba.BotCastAbility = botCastAbility
+				S.moba.BotCastRecall = botCastRecall
 			end
 			return S.moba
 		end
@@ -1331,19 +1401,31 @@ if gadgetHandler:IsSyncedCode() then
 				if not isUnitAlive(comID) then
 					cancelRecall(tid, "dead")
 				else
-					local x, y, z = Spring.GetUnitPosition and Spring.GetUnitPosition(comID)
+					local x, y, z = getUnitPos(comID)
 					if not x or not z then
 						cancelRecall(tid, "invalid")
 					else
-						local dx = x - rec.startX
-						local dz = z - rec.startZ
-						if (dx * dx + dz * dz) > S.recallMaxMoveDistSq then
+						local drifted = false
+						if frame >= (rec.startFrame or 0) + 15 then
+							if not rec.anchored then
+								rec.startX = x
+								rec.startZ = z
+								rec.anchored = true
+							else
+								local dx = x - rec.startX
+								local dz = z - rec.startZ
+								if (dx * dx + dz * dz) > S.recallMaxMoveDistSq then
+									drifted = true
+								end
+							end
+						end
+						if drifted then
 							cancelRecall(tid, "moved")
 						elseif frame >= rec.endFrame then
 							completeRecall(tid, rec)
 						elseif (frame - rec.lastFxFrame) >= 15 then
 							rec.lastFxFrame = frame
-							spawnFx("commander-levelup", x, (y or 0) + 12, z)
+							spawnFx("energyshards", x, (y or 0) + 12, z)
 						end
 					end
 				end
@@ -1421,6 +1503,7 @@ if gadgetHandler:IsSyncedCode() then
 				S.cmdW,
 				S.cmdRecall,
 				CMD and CMD.DGUN,
+				CMD and CMD.MANUALFIRE,
 				CMD and CMD.MOVE,
 				CMD and CMD.ATTACK,
 				CMD and CMD.FIGHT,
@@ -1435,9 +1518,12 @@ if gadgetHandler:IsSyncedCode() then
 				CMD and CMD.RAW_MOVE,
 				CMD and CMD.RAW_BUILD,
 			}
+			local regSeen = {}
 			for i = 1, #regCmds do
-				if regCmds[i] ~= nil then
-					gadgetHandler:RegisterAllowCommand(regCmds[i])
+				local cid = regCmds[i]
+				if cid ~= nil and not regSeen[cid] then
+					regSeen[cid] = true
+					gadgetHandler:RegisterAllowCommand(cid)
 				end
 			end
 		end
@@ -1497,7 +1583,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions)
+	function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions, cmdTag, synced)
 		if not S.active then
 			return true
 		end
@@ -1517,9 +1603,12 @@ if gadgetHandler:IsSyncedCode() then
 			return false
 		end
 
-		if CMD and CMD.DGUN and cmdID == CMD.DGUN then
+		local isDgunCmd = (CMD and CMD.DGUN and cmdID == CMD.DGUN)
+			or (CMD and CMD.MANUALFIRE and cmdID == CMD.MANUALFIRE)
+		if isDgunCmd then
 			local comLevel = getTeamLevel(unitTeam)
 			if comLevel < S.dgunUnlockLevel then
+				setCastFeedback(unitTeam, "D-Gun unlocks at Lv " .. tostring(S.dgunUnlockLevel) .. "!")
 				notifyTeamThrottled(
 					unitTeam,
 					"dgun_lock",
@@ -1531,7 +1620,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		local rec = S.activeRecalls[unitTeam]
-		if rec and rec.unitID == unitID then
+		if rec and rec.unitID == unitID and not synced and not S.issuingStopForRecall then
 			if S.cancelRecallCmds[cmdID] or (type(cmdID) == "number" and cmdID < 0) then
 				cancelRecall(unitTeam, "moved")
 			end
@@ -1695,6 +1784,12 @@ if gadgetHandler:IsSyncedCode() then
 			end
 			if S.hookedMoba.GetTeamClassManaBonus == getTeamClassManaBonus then
 				S.hookedMoba.GetTeamClassManaBonus = nil
+			end
+			if S.hookedMoba.BotCastAbility == botCastAbility then
+				S.hookedMoba.BotCastAbility = nil
+			end
+			if S.hookedMoba.BotCastRecall == botCastRecall then
+				S.hookedMoba.BotCastRecall = nil
 			end
 		end
 		S.hookedMoba = nil

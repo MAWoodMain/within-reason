@@ -281,27 +281,21 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function announceMilestone(teamID, oldLevel, newLevel)
+		-- Personal level-up banners are triggered client-side in gui_moba_banners.lua
+		-- exclusively for the local player's own Commander to avoid 10-player spam.
 		if not (moba and moba.SendBanner) then
 			return
 		end
-		local crossed = false
-		for lvl = oldLevel + 1, newLevel do
-			if MILESTONE_LEVELS[lvl] then
-				crossed = true
-				break
-			end
+		if oldLevel < MAX_LEVEL and newLevel >= MAX_LEVEL then
+			local side = (moba.GetSideForTeam and moba.GetSideForTeam(teamID)) or -1
+			local teamName = getTeamDisplayName(teamID)
+			moba.SendBanner(
+				"levelup",
+				teamName .. " Reached Max Level " .. tostring(MAX_LEVEL) .. "!",
+				"Apex Commander Evolution",
+				side
+			)
 		end
-		if not crossed then
-			return
-		end
-		local side = (moba.GetSideForTeam and moba.GetSideForTeam(teamID)) or -1
-		local teamName = getTeamDisplayName(teamID)
-		moba.SendBanner(
-			"levelup",
-			teamName .. " Reached Level " .. tostring(newLevel) .. "!",
-			"Commander evolved to Tier " .. tostring(newLevel),
-			side
-		)
 	end
 
 	local function evolveCommander(teamID, oldUnitID, oldLevel, newLevel)

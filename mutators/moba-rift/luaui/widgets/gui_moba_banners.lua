@@ -213,6 +213,12 @@ local function pollGameRulesParams(curFrame)
 	local redTurrets = numParam("moba_red_turrets", 0)
 	local heraldAlive = numParam("moba_herald_alive", 0)
 
+	local isSpec = Spring.GetSpectatingState and select(1, Spring.GetSpectatingState()) == true
+	local myTeamID = (not isSpec) and (Spring.GetMyTeamID and Spring.GetMyTeamID() or (Spring.GetLocalTeamID and Spring.GetLocalTeamID())) or nil
+	local myLevel = (myTeamID and myTeamID >= 0 and Spring.GetTeamRulesParam)
+		and (tonumber(Spring.GetTeamRulesParam(myTeamID, "moba_com_level")) or 1)
+		or 1
+
 	if not prevState.initialized then
 		prevState.initialized = true
 		prevState.blueDrakes = blueDrakes
@@ -224,11 +230,30 @@ local function pollGameRulesParams(curFrame)
 		prevState.blueTurrets = blueTurrets
 		prevState.redTurrets = redTurrets
 		prevState.heraldAlive = heraldAlive
+		prevState.myLevel = myLevel
 		for i = 1, #INHIB_KEYS do
 			local info = INHIB_KEYS[i]
 			prevState.inhib[info.key] = numParam(info.key, 0)
 		end
 		return
+	end
+
+	-- Local Commander personal level-up banner (only for YOU, never spamming from other players/bots)
+	if not isSpec and myTeamID and myTeamID >= 0 then
+		local prevLvl = prevState.myLevel or 1
+		if myLevel > prevLvl then
+			local sub = (myLevel == 4)
+				and "D-Gun Ultimate [R] Unlocked · Commander Tier 4"
+				or ("Commander Evolved to Tier " .. tostring(myLevel))
+			queueBanner(
+				"levelup",
+				"LEVEL " .. tostring(myLevel) .. " REACHED!",
+				sub,
+				-1,
+				"levelup:self:" .. tostring(myLevel)
+			)
+		end
+		prevState.myLevel = myLevel
 	end
 
 	-- Inhibitors

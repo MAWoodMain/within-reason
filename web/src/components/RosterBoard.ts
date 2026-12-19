@@ -85,6 +85,15 @@ interface BotOptionSpec {
   aiOptions?: Record<string, string>;
 }
 
+const MOBA_BOT_OPTIONS: ReadonlyArray<BotOptionSpec> = [
+  {
+    id: 'NullAI',
+    label: 'MOBA Bot (Instant)',
+    aiShortName: 'NullAI',
+    aiKind: 'lua',
+  },
+];
+
 const BARB_DIFFICULTIES: ReadonlyArray<{
   key: string;
   label: string;
@@ -143,6 +152,25 @@ const SIMPLE_LUA_BOT_OPTIONS: ReadonlyArray<BotOptionSpec> = [
 
 const BONUS_PRESETS: ReadonlyArray<number> = [0, 10, 25, 50, 75, 100];
 const ADD_BOT_QUANTITIES: ReadonlyArray<1 | 2 | 4> = [1, 2, 4];
+
+function formatBotDisplayName(slot: RoomSlot, isMoba: boolean): string {
+  const shortName = slot.aiShortName ?? 'BARb';
+  if (isMoba && shortName.trim().toLowerCase() === 'nullai') {
+    const raw = slot.aiDisplayName?.trim();
+    if (raw) {
+      const suffixMatch = /^nullai(?:[_\s-]+(\d+))?$/i.exec(raw);
+      if (suffixMatch) {
+        return suffixMatch[1] ? `MOBA Bot ${suffixMatch[1]}` : 'MOBA Bot';
+      }
+      return raw;
+    }
+    return 'MOBA Bot';
+  }
+  return (
+    slot.aiDisplayName ||
+    `${shortName}${slot.aiOptions?.profile ? ` (${slot.aiOptions.profile})` : ''}`
+  );
+}
 
 export class RosterBoard {
   private readonly root: HTMLElement;
@@ -243,8 +271,9 @@ export class RosterBoard {
     }
   }
 
-  private getExtraBotOptions(): BotOptionSpec[] {
+  private getExtraBotOptions(isMoba = false): BotOptionSpec[] {
     const coreIds = new Set<string>([
+      ...(isMoba ? MOBA_BOT_OPTIONS.map((b) => b.id) : []),
       ...BARB_BOT_OPTIONS.map((b) => b.id),
       ...COOP_BOT_OPTIONS.map((b) => b.id),
       ...SIMPLE_LUA_BOT_OPTIONS.map((b) => b.id),
@@ -977,6 +1006,7 @@ export class RosterBoard {
               teamLabel,
               activeMatch,
               remainingSlots,
+              isMoba,
             ),
           );
         }
@@ -1162,6 +1192,7 @@ export class RosterBoard {
     targetLabel: string,
     activeMatch: boolean,
     maxRemainingSlots?: number,
+    isMoba = false,
   ): HTMLElement {
     const isFull = maxRemainingSlots !== undefined && maxRemainingSlots <= 0;
     const isDisabled = activeMatch || isFull;
@@ -1327,11 +1358,14 @@ export class RosterBoard {
         );
       };
 
+      if (isMoba) {
+        addSection('MOBA Champion Bot', MOBA_BOT_OPTIONS);
+      }
       addSection('BARb AI (Skirmish)', BARB_BOT_OPTIONS);
       addSection('Co-op / PvE AI', COOP_BOT_OPTIONS);
       addSection('Simple LuaAIs', SIMPLE_LUA_BOT_OPTIONS);
 
-      const extras = this.getExtraBotOptions();
+      const extras = this.getExtraBotOptions(isMoba);
       if (extras.length > 0) {
         addSection('Other Catalog AIs', extras);
       }
@@ -1613,8 +1647,7 @@ export class RosterBoard {
     // Color swatch button
     const swatchColor = teamColorToCss(slot.rgbColor, slot.teamId);
     const displayName = isBot
-      ? slot.aiDisplayName ||
-        `${slot.aiShortName ?? 'BARb'}${slot.aiOptions?.profile ? ` (${slot.aiOptions.profile})` : ''}`
+      ? formatBotDisplayName(slot, isMoba)
       : slot.claimedByName ?? member?.displayName ?? slot.originalName;
 
     const swatchBtn = el('button', {
