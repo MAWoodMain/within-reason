@@ -1,0 +1,10 @@
+{
+  "units": {
+    "names": {
+      "zzz_aegis_juno_battery": "Aegis-J Counter-Pulse Battery"
+    },
+    "descriptions": {
+      "zzz_aegis_juno_battery": "T2 Anti-Juno Stockpile Interceptor (1400 range, 80M / 4.5kE per shot, ignores nukes)"
+    }
+  }
+}

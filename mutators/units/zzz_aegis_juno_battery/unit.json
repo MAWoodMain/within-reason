@@ -1,0 +1,132 @@
+{
+  "id": "zzz_aegis_juno_battery",
+  "name": "Aegis-J Counter-Pulse Battery",
+  "kind": "building",
+  "category": "defense",
+  "description": "T2 anti-Juno stockpile interceptor (1400 range, 80M / 4.5kE per shot, ignores nukes)",
+  "author": "Within Reason",
+  "modes": [
+    "standard"
+  ],
+  "tags": [
+    "t2",
+    "anti-juno",
+    "juno",
+    "interceptor",
+    "defense",
+    "stockpile",
+    "radar"
+  ],
+  "builders": {
+    "commander": [
+      "armcom",
+      "corcom",
+      "legcom"
+    ],
+    "t1": [
+      "armck",
+      "corck",
+      "legck",
+      "armcv",
+      "corcv",
+      "legcv",
+      "armca",
+      "corca",
+      "legca"
+    ],
+    "t2": [
+      "armack",
+      "corack",
+      "legack",
+      "armacv",
+      "coracv",
+      "legacv",
+      "armaca",
+      "coraca",
+      "legaca"
+    ]
+  },
+  "options": [
+    {
+      "key": "t2_constructors",
+      "type": "bool",
+      "label": "T2 constructors can build",
+      "desc": "Allow T2 bot, vehicle, and air constructors to build the Aegis-J battery.",
+      "default": true,
+      "effect": {
+        "kind": "builder_group",
+        "group": "t2"
+      }
+    },
+    {
+      "key": "t1_constructors",
+      "type": "bool",
+      "label": "T1 constructors can build",
+      "desc": "Optionally unlock the Aegis-J battery for T1 constructors.",
+      "default": false,
+      "effect": {
+        "kind": "builder_group",
+        "group": "t1"
+      }
+    },
+    {
+      "key": "commander_buildable",
+      "type": "bool",
+      "label": "Commander can build directly",
+      "desc": "Optionally allow Commanders to build the Aegis-J battery directly.",
+      "default": false,
+      "effect": {
+        "kind": "builder_group",
+        "group": "commander"
+      }
+    },
+    {
+      "key": "cost_mult",
+      "type": "number",
+      "label": "Cost multiplier",
+      "desc": "Scales metal cost, energy cost, and build time.",
+      "min": 0.25,
+      "max": 3.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "metalcost",
+          "energycost",
+          "buildtime"
+        ]
+      }
+    },
+    {
+      "key": "health_mult",
+      "type": "number",
+      "label": "Health multiplier",
+      "desc": "Scales building hit points.",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "health"
+        ]
+      }
+    },
+    {
+      "key": "coverage_mult",
+      "type": "number",
+      "label": "Coverage radius multiplier",
+      "desc": "Scales the 1400-elmo Juno interception dome radius.",
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.1,
+      "default": 1.0,
+      "effect": {
+        "kind": "customparam",
+        "param": "coverage_mult"
+      }
+    }
+  ]
+}
