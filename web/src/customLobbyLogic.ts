@@ -1,16 +1,24 @@
-import type {
-  BarMapCatalogEntry,
-  BarMutatorCatalogEntry,
-  BarMutatorUnitSummary,
-  CustomAllyTeamConfig,
-  CustomGameMode,
-  MobaLaneRole,
-  ModOptionSchema,
-  ModOptionSection,
-  RoomState,
-  StartBoxPoint,
-  StartBoxRect,
-  StartPosType,
+import {
+  TIER_START_CUSTOM_T3_UNITS,
+  TIER_START_ECO_SCALE_DEFAULT,
+  TIER_START_ECO_SCALE_MAX,
+  TIER_START_ECO_SCALE_MIN,
+  TIER_START_RECOMMENDED_T4_UNITS,
+  TIER_START_REQUIRED_T4_UNITS,
+  type BarMapCatalogEntry,
+  type BarMutatorCatalogEntry,
+  type BarMutatorUnitSummary,
+  type CustomAllyTeamConfig,
+  type CustomGameMode,
+  type MobaLaneRole,
+  type ModOptionSchema,
+  type ModOptionSection,
+  type RoomState,
+  type StartBoxPoint,
+  type StartBoxRect,
+  type StartPosType,
+  type TierStartBranch,
+  type TierStartTier,
 } from '@within-reason/shared';
 
 export const MOBA_MAP_NAME = 'Rifted_V2';
@@ -27,6 +35,161 @@ export const MOBA_LANES: readonly {
   { key: 'bot', label: 'Bot', short: 'Bot' },
   { key: 'support', label: 'Support', short: 'Sup' },
 ] as const;
+
+export const TIER_START_BRANCHES: readonly {
+  key: TierStartBranch;
+  label: string;
+  short: string;
+}[] = [
+  { key: 'auto', label: 'Auto', short: 'Auto' },
+  { key: 'bots', label: 'Bots', short: 'Bots' },
+  { key: 'vehicles', label: 'Vehicles', short: 'Veh' },
+  { key: 'air', label: 'Air', short: 'Air' },
+  { key: 'sea', label: 'Sea', short: 'Sea' },
+] as const;
+
+export function isSeaBranchAllowed(
+  tier: TierStartTier | null | undefined,
+): boolean {
+  return tier === 't2';
+}
+
+export interface TierStartReadiness {
+  hasAllT4Required: boolean;
+  missingT4Units: string[];
+  hasAnyCustomT3: boolean;
+  hasAllCustomT3: boolean;
+}
+
+export function getTierStartReadiness(
+  enabledUnits: readonly string[] | undefined,
+): TierStartReadiness {
+  const set = new Set(enabledUnits ?? []);
+  const missingT4Units = TIER_START_REQUIRED_T4_UNITS.filter(
+    (id) => !set.has(id),
+  );
+  const hasAllT4Required = missingT4Units.length === 0;
+  const hasAnyCustomT3 = TIER_START_CUSTOM_T3_UNITS.some((id) => set.has(id));
+  const hasAllCustomT3 = TIER_START_CUSTOM_T3_UNITS.every((id) => set.has(id));
+  return {
+    hasAllT4Required,
+    missingT4Units,
+    hasAnyCustomT3,
+    hasAllCustomT3,
+  };
+}
+
+export function mergeUnitsForTierEnable(
+  enabledUnits: readonly string[] | undefined,
+  target: 't3' | 't4',
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const id of enabledUnits ?? []) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  const toAdd =
+    target === 't4'
+      ? TIER_START_RECOMMENDED_T4_UNITS
+      : TIER_START_CUSTOM_T3_UNITS;
+  for (const id of toAdd) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+export function formatTierStartEcoScaleLabel(ecoScale: number): string {
+  const clamped = Number.isFinite(ecoScale)
+    ? Math.max(
+        TIER_START_ECO_SCALE_MIN,
+        Math.min(TIER_START_ECO_SCALE_MAX, ecoScale),
+      )
+    : TIER_START_ECO_SCALE_DEFAULT;
+  const rounded = Math.round(clamped * 100) / 100;
+  const numStr = Number.isInteger(rounded * 2)
+    ? rounded.toFixed(1)
+    : rounded.toFixed(2);
+  if (Math.abs(rounded - 1.0) < 1e-6) return `${numStr}× Standard`;
+  if (rounded < 1.0) return `${numStr}× Lean`;
+  if (rounded >= 2.0) return `${numStr}× Boom`;
+  return `${numStr}× Fast`;
+}
+
+export function formatTierStartPreview(
+  tier: TierStartTier,
+  ecoScale: number,
+  enabledUnits: readonly string[] | undefined,
+): string {
+  const scale = Number.isFinite(ecoScale)
+    ? Math.max(
+        TIER_START_ECO_SCALE_MIN,
+        Math.min(TIER_START_ECO_SCALE_MAX, ecoScale),
+      )
+    : TIER_START_ECO_SCALE_DEFAULT;
+  const scaleCount = (base: number, min = 1) =>
+    Math.max(min, Math.round(base * scale));
+
+  const set = new Set(enabledUnits ?? []);
+  const readiness = getTierStartReadiness(enabledUnits);
+
+  if (tier === 't2') {
+    const mex = scaleCount(3);
+    const fus = scaleCount(1);
+    const conv = scaleCount(1, 0);
+    const nano = set.has('zzz_eco_t2_nano_turret')
+      ? `${scaleCount(1)}× T2 Nano`
+      : `${scaleCount(2)}× Nano`;
+    const m = Math.round(2500 * scale);
+    const e = Math.round(6000 * scale);
+    return `T1+T2 Factories, T2 Con · ${mex}× Moho, ${fus}× Fusion, ${conv}× MMKR, ${nano} · ${m}M / ${e}E`;
+  }
+
+  if (tier === 't3') {
+    const m = Math.round(8000 * scale);
+    const e = Math.round(25000 * scale);
+    if (!readiness.hasAnyCustomT3) {
+      const mex = scaleCount(4);
+      const afus = scaleCount(2);
+      const conv = scaleCount(6, 0);
+      const nano = scaleCount(6);
+      return `T1–T3 Factories, T2 Con · Stock T3 Eco (${mex}× Moho, ${afus}× AFUS, ${conv}× MMKR, ${nano}× Nano) · ${m}M / ${e}E`;
+    }
+    const mexPart = set.has('zzz_eco_t3_metal_extractor')
+      ? `${scaleCount(4)}× T3 Mex`
+      : `${scaleCount(4)}× Moho`;
+    const fusPart = set.has('zzz_eco_t3_fusion_reactor')
+      ? `${scaleCount(1)}× T3 Fusion`
+      : `${scaleCount(2)}× AFUS`;
+    const convPart = set.has('zzz_eco_t3_energy_converter')
+      ? `${scaleCount(3, 0)}× T3 Conv`
+      : `${scaleCount(6, 0)}× MMKR`;
+    const nanoPart = set.has('zzz_eco_t3_nano_spire')
+      ? `${scaleCount(2)}× T3 Nano`
+      : `${scaleCount(6)}× Nano`;
+    const vaultPart = set.has('zzz_eco_t3_resource_vault')
+      ? `, ${scaleCount(1)}× Vault`
+      : '';
+    return `T1–T3 Factories, T2 Con · Custom T3 Eco (${mexPart}, ${fusPart}, ${convPart}, ${nanoPart}${vaultPart}) · ${m}M / ${e}E`;
+  }
+
+  // t4
+  const m = Math.round(25000 * scale);
+  const e = Math.round(100000 * scale);
+  const mexPart = set.has('zzz_eco_t3_metal_extractor')
+    ? `${scaleCount(4)}× T3 Mex`
+    : `${scaleCount(4)}× Moho`;
+  const sing = scaleCount(1);
+  const synth = scaleCount(3, 0);
+  const nano = scaleCount(2);
+  const vault = scaleCount(1);
+  return `T1–T3 Factories, T2 Con · Custom T4 Eco (${mexPart}, ${sing}× Singularity, ${synth}× Matter Synth, ${nano}× Nano Array, ${vault}× Quantum Vault) · ${m}M / ${e}E`;
+}
 
 export interface MobaMatchSettingItem {
   key: string;

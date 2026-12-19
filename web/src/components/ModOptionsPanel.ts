@@ -1,18 +1,24 @@
-import type {
-  BarModOptionsCatalog,
-  BarMutatorCatalogEntry,
-  BarMutatorUnitOption,
-  BarMutatorUnitSummary,
-  CustomGameMode,
-  CustomLobbyConfig,
-  CustomUnitCategory,
-  LobbyPreset,
-  LobbyPresetBot,
-  ModOptionSchema,
-  ModOptionSection,
-  RoomState,
-  StartBoxRect,
-  StartPosType,
+import {
+  TIER_START_ECO_SCALE_DEFAULT,
+  TIER_START_ECO_SCALE_MAX,
+  TIER_START_ECO_SCALE_MIN,
+  TIER_START_ECO_SCALE_STEP,
+  type BarModOptionsCatalog,
+  type BarMutatorCatalogEntry,
+  type BarMutatorUnitOption,
+  type BarMutatorUnitSummary,
+  type CustomGameMode,
+  type CustomLobbyConfig,
+  type CustomUnitCategory,
+  type LobbyPreset,
+  type LobbyPresetBot,
+  type ModOptionSchema,
+  type ModOptionSection,
+  type RoomState,
+  type StartBoxRect,
+  type StartPosType,
+  type TierStartConfig,
+  type TierStartTier,
 } from '@within-reason/shared';
 
 import '../custom-ux.css';
@@ -30,13 +36,17 @@ import {
   filterCustomUnitsForMode,
   filterModOptions,
   filterUnitMutatorPacks,
+  formatTierStartEcoScaleLabel,
+  formatTierStartPreview,
   getEffectiveModOptionValues,
   getNextAvailableTweakKey,
+  getTierStartReadiness,
   getTweakSlots,
   isCustomUnitModOptionKey,
   isModOptionBoolTrue,
   isModOptionModified,
   isMobaRoom,
+  mergeUnitsForTierEnable,
   MOBA_MATCH_SETTINGS_SCHEMA,
   type MobaMatchSettingSchema,
   normalizeModOptionDefault,
@@ -51,6 +61,7 @@ export interface ModOptionsConfigUpdatePayload {
   startBoxes?: StartBoxRect[];
   mutatorIds?: string[];
   enabledCustomUnits?: string[];
+  tierStart?: TierStartConfig | null;
 }
 
 export interface ModOptionsPanelProps {
@@ -343,6 +354,9 @@ export class ModOptionsPanel {
     ) {
       body.append(this.renderCustomUnitsBar(custom, allCustomUnits, isHost));
     }
+
+    // 0b. Tier Start Bar (standard custom lobbies only)
+    body.append(this.renderTierStartBar(custom, locked, isHost));
 
     // 1. Presets Toolbar
     body.append(this.buildPresetsToolbar(custom, state, isHost, locked));
@@ -760,7 +774,8 @@ export class ModOptionsPanel {
           selectedPreset.mapName ||
           selectedPreset.startPosType !== undefined ||
           selectedPreset.startBoxes ||
-          filteredPresetUnits !== undefined
+          filteredPresetUnits !== undefined ||
+          selectedPreset.tierStart !== undefined
         ) {
           this.props.onUpdateCustomConfig?.({
             ...(selectedPreset.mapName
@@ -774,6 +789,9 @@ export class ModOptionsPanel {
               : {}),
             ...(filteredPresetUnits !== undefined
               ? { enabledCustomUnits: filteredPresetUnits }
+              : {}),
+            ...(selectedPreset.tierStart !== undefined
+              ? { tierStart: selectedPreset.tierStart }
               : {}),
           });
         }
@@ -953,6 +971,7 @@ export class ModOptionsPanel {
               ...(s.aiOptions ? { aiOptions: s.aiOptions } : {}),
               ...(s.faction ? { faction: s.faction } : {}),
               ...(s.handicap ? { handicap: s.handicap } : {}),
+              ...(s.startBranch ? { startBranch: s.startBranch } : {}),
             }));
 
           const saved = await savePreset({
@@ -964,6 +983,7 @@ export class ModOptionsPanel {
             startBoxes: custom.allyTeams.map((t) => t.startBox),
             bots: bots.length > 0 ? bots : undefined,
             enabledCustomUnits: custom.enabledCustomUnits ?? [],
+            tierStart: custom.tierStart ?? null,
           });
           const next = [...this.presets.filter((p) => p.id !== saved.id), saved];
           this.presets = next;
@@ -1323,6 +1343,258 @@ export class ModOptionsPanel {
     });
 
     bar.append(left, manageBtn);
+    return bar;
+  }
+
+  private renderTierStartBar(
+    custom: CustomLobbyConfig,
+    locked: boolean,
+    isHost: boolean,
+  ): HTMLElement {
+    const activeTierStart = custom.tierStart;
+    const activeTier = activeTierStart?.tier ?? null;
+    const currentScale =
+      activeTierStart?.ecoScale ?? TIER_START_ECO_SCALE_DEFAULT;
+    const enabledUnits = Array.from(this.getEnabledCustomUnitSet(custom));
+    const readiness = getTierStartReadiness(enabledUnits);
+
+    const bar = el('div', {
+      className: `tier-start-bar ${activeTier ? 'has-active' : ''}`.trim(),
+      attrs: { 'aria-labelledby': 'tier-start-bar-heading' },
+    });
+
+    const lockTitle = !isHost
+      ? 'Only the host can configure Tier Start'
+      : 'Tier Start is locked while a match is active';
+
+    const headerLeft = el(
+      'div',
+      { className: 'tier-start-header-left' },
+      el('span', {
+        className: 'tier-start-title',
+        text: 'Tier Start',
+        attrs: { id: 'tier-start-bar-heading' },
+      }),
+      el('span', {
+        className: `tier-start-status-badge ${activeTier ? 'is-active' : ''}`.trim(),
+        text: activeTier ? activeTier.toUpperCase() : 'Off',
+      }),
+    );
+
+    const segGroup = el('div', {
+      className: 'tier-start-segmented',
+      attrs: { role: 'group', 'aria-label': 'Starting Tier' },
+    });
+
+    const tierChoices: Array<{
+      key: TierStartTier | null;
+      label: string;
+    }> = [
+      { key: null, label: 'Off' },
+      { key: 't2', label: 'T2' },
+      { key: 't3', label: 'T3' },
+      { key: 't4', label: 'T4' },
+    ];
+
+    for (const choice of tierChoices) {
+      const isSelected = activeTier === choice.key;
+      const isT4Locked = choice.key === 't4' && !readiness.hasAllT4Required;
+      const btn = el('button', {
+        className: `tier-start-btn tier-start-btn-${choice.key ?? 'off'} ${isSelected ? 'is-selected' : ''} ${isT4Locked ? 'is-t4-locked' : ''}`.trim(),
+        attrs: {
+          type: 'button',
+          'aria-pressed': String(isSelected),
+          ...(locked ? { disabled: '', title: lockTitle } : {}),
+          ...(isT4Locked && !locked
+            ? {
+                title:
+                  'Requires T4 Eco custom units — click to enable T4 Eco and activate T4 Start',
+              }
+            : {}),
+        },
+      });
+      btn.append(el('span', { text: choice.label }));
+      if (isT4Locked) {
+        btn.append(
+          el('span', {
+            className: 'tier-start-lock-badge',
+            text: '🔒',
+            attrs: { 'aria-hidden': 'true' },
+          }),
+        );
+      }
+
+      btn.addEventListener('click', () => {
+        if (locked) return;
+        if (choice.key === null) {
+          if (activeTier !== null) {
+            this.props.onUpdateCustomConfig?.({ tierStart: null });
+          }
+          return;
+        }
+        if (choice.key === 't4' && !readiness.hasAllT4Required) {
+          this.props.onUpdateCustomConfig?.({
+            enabledCustomUnits: mergeUnitsForTierEnable(enabledUnits, 't4'),
+            tierStart: { tier: 't4', ecoScale: currentScale },
+          });
+          return;
+        }
+        if (activeTier === choice.key) return;
+        this.props.onUpdateCustomConfig?.({
+          tierStart: { tier: choice.key, ecoScale: currentScale },
+        });
+      });
+
+      segGroup.append(btn);
+    }
+
+    const controlsRight = el(
+      'div',
+      { className: 'tier-start-controls-right' },
+      segGroup,
+    );
+
+    if (!readiness.hasAllT4Required && isHost) {
+      const enableT4Btn = el('button', {
+        className: 'btn btn-secondary btn-xs tier-start-enable-t4-btn',
+        text: 'Enable T4 Eco',
+        attrs: {
+          type: 'button',
+          ...(locked
+            ? { disabled: '', title: lockTitle }
+            : {
+                title:
+                  'Enable required T4 Eco custom units and switch to T4 Start',
+              }),
+        },
+      });
+      enableT4Btn.addEventListener('click', () => {
+        if (locked) return;
+        this.props.onUpdateCustomConfig?.({
+          enabledCustomUnits: mergeUnitsForTierEnable(enabledUnits, 't4'),
+          tierStart: { tier: 't4', ecoScale: currentScale },
+        });
+      });
+      controlsRight.append(enableT4Btn);
+    }
+
+    const topRow = el(
+      'div',
+      { className: 'tier-start-top-row' },
+      headerLeft,
+      controlsRight,
+    );
+    bar.append(topRow);
+
+    if (activeTierStart) {
+      const quickStartVal = custom.modOptions.quick_start?.trim().toLowerCase();
+      if (quickStartVal && quickStartVal !== 'disabled') {
+        bar.append(
+          el('div', {
+            className: 'tier-start-notice-badge',
+            text: 'BAR Quick Start is paused while Tier Start is active',
+            attrs: { role: 'status' },
+          }),
+        );
+      }
+
+      const scaleRow = el('div', { className: 'tier-start-scale-row' });
+      const scaleLabel = el('span', {
+        className: 'tier-start-eco-label',
+        text: formatTierStartEcoScaleLabel(currentScale),
+      });
+      const slider = el('input', {
+        className: 'modopt-range tier-start-eco-slider',
+        attrs: {
+          id: 'tier-start-eco-scale',
+          type: 'range',
+          min: String(TIER_START_ECO_SCALE_MIN),
+          max: String(TIER_START_ECO_SCALE_MAX),
+          step: String(TIER_START_ECO_SCALE_STEP),
+          value: String(currentScale),
+          'aria-label': 'Tier Start Economy Scale',
+          ...(locked ? { disabled: '', title: lockTitle } : {}),
+        },
+      });
+      slider.value = String(currentScale);
+
+      const previewEl = el('p', {
+        className: 'tier-start-preview',
+        text: formatTierStartPreview(
+          activeTierStart.tier,
+          currentScale,
+          enabledUnits,
+        ),
+      });
+
+      slider.addEventListener('input', () => {
+        if (locked) return;
+        const val = Number(slider.value);
+        if (!Number.isFinite(val)) return;
+        scaleLabel.textContent = formatTierStartEcoScaleLabel(val);
+        previewEl.textContent = formatTierStartPreview(
+          activeTierStart.tier,
+          val,
+          enabledUnits,
+        );
+      });
+
+      slider.addEventListener('change', () => {
+        if (locked) return;
+        const val = Number(slider.value);
+        if (!Number.isFinite(val)) return;
+        const clamped = Math.max(
+          TIER_START_ECO_SCALE_MIN,
+          Math.min(TIER_START_ECO_SCALE_MAX, val),
+        );
+        this.props.onUpdateCustomConfig?.({
+          tierStart: { tier: activeTierStart.tier, ecoScale: clamped },
+        });
+      });
+
+      scaleRow.append(
+        el('label', {
+          className: 'tier-start-scale-title',
+          text: 'Economy Scale',
+          attrs: { for: 'tier-start-eco-scale' },
+        }),
+        slider,
+        scaleLabel,
+      );
+
+      bar.append(scaleRow, previewEl);
+
+      if (activeTierStart.tier === 't3' && !readiness.hasAllCustomT3) {
+        const t3HintRow = el('div', { className: 'tier-start-t3-hint-row' });
+        t3HintRow.append(
+          el('span', {
+            className: 'tier-start-t3-hint',
+            text: readiness.hasAnyCustomT3
+              ? 'Some custom T3 eco structures are disabled — missing roles fall back to stock BAR units.'
+              : 'Using stock BAR T3 eco (AFUS + Moho). Enable Custom T3 Eco for T3 Mex, Fusion & Nano Spire.',
+          }),
+        );
+        if (isHost) {
+          const enableT3Btn = el('button', {
+            className: 'btn btn-secondary btn-xs tier-start-enable-t3-btn',
+            text: 'Enable Custom T3 Eco',
+            attrs: {
+              type: 'button',
+              ...(locked ? { disabled: '', title: lockTitle } : {}),
+            },
+          });
+          enableT3Btn.addEventListener('click', () => {
+            if (locked) return;
+            this.props.onUpdateCustomConfig?.({
+              enabledCustomUnits: mergeUnitsForTierEnable(enabledUnits, 't3'),
+            });
+          });
+          t3HintRow.append(enableT3Btn);
+        }
+        bar.append(t3HintRow);
+      }
+    }
+
     return bar;
   }
 

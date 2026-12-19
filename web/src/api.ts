@@ -21,6 +21,7 @@ import type {
   ServerWsMessage,
   StartBoxRect,
   StartPosType,
+  TierStartConfig,
 } from '@within-reason/shared';
 
 export interface AuthRoomSession {
@@ -423,6 +424,7 @@ export async function savePreset(params: {
   startBoxes?: StartBoxRect[];
   bots?: LobbyPresetBot[];
   enabledCustomUnits?: string[];
+  tierStart?: TierStartConfig | null;
 }): Promise<LobbyPreset> {
   const res = await fetch('/api/presets', {
     method: 'POST',

@@ -11,6 +11,8 @@ import type {
   RoomMember,
   RoomState,
   StartBoxRect,
+  TierStartBranch,
+  TierStartTier,
 } from '@within-reason/shared';
 
 import {
@@ -18,10 +20,12 @@ import {
   buildSyntheticStartBoxes,
   findBestStartboxSetIndex,
   isMobaRoom,
+  isSeaBranchAllowed,
   MOBA_LANES,
   MOBA_MAX_PLAYERS_PER_SIDE,
   nextTeamColor,
   startboxesSetToAllyTeams,
+  TIER_START_BRANCHES,
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import {
@@ -61,6 +65,7 @@ export interface RosterBoardProps {
     aiOptions?: Record<string, string>;
     faction?: FactionChoice;
     handicap?: number;
+    startBranch?: TierStartBranch;
   }) => void;
   onRemoveSlot?: (playerNum: number) => void;
   onUpdateSlotSettings?: (params: {
@@ -73,6 +78,7 @@ export interface RosterBoardProps {
     aiKind?: AiKind;
     aiOptions?: Record<string, string>;
     lane?: MobaLaneRole | null;
+    startBranch?: TierStartBranch | null;
   }) => void;
   onKickMember?: (memberId: string) => void;
 }
@@ -556,6 +562,9 @@ export class RosterBoard {
     const custom = state.customLobby!;
     const isMoba = isMobaRoom(state);
     const isFfa = !isMoba && custom.isFfa === true;
+    const tierStartTier: TierStartTier | null = !isMoba
+      ? (custom.tierStart?.tier ?? null)
+      : null;
     const activeMatch = isMatchStatusActive(state.matchStatus);
     const locked = !isHost || activeMatch;
 
@@ -850,6 +859,8 @@ export class RosterBoard {
               state.matchStatus,
               connectedPlayerNums,
               playerStates,
+              undefined,
+              tierStartTier,
             ),
           );
         }
@@ -1061,6 +1072,7 @@ export class RosterBoard {
                 connectedPlayerNums,
                 playerStates,
                 sideCounts,
+                tierStartTier,
               ),
             );
           }
@@ -1579,6 +1591,7 @@ export class RosterBoard {
     connectedPlayerNums: readonly number[] | undefined,
     playerStates: Record<number, PlayerLoadState> | undefined,
     sideCounts?: Map<number, number>,
+    tierStartTier: TierStartTier | null = null,
   ): HTMLLIElement {
     const isSelf =
       currentMemberId !== null && slot.claimedByMemberId === currentMemberId;
@@ -1765,6 +1778,69 @@ export class RosterBoard {
             attrs: {
               'data-lane': currentLane || 'flex',
               title: laneMeta ? `${laneMeta.label} lane` : 'Flex lane',
+            },
+          }),
+        );
+      }
+    }
+
+    if (!isMoba && tierStartTier !== null && (isHuman || isBot)) {
+      const canEditBranch = !activeMatch && (isHost || isSelf);
+      const seaAllowed = isSeaBranchAllowed(tierStartTier);
+      const rawBranch: TierStartBranch = slot.startBranch ?? 'auto';
+      const currentBranch: TierStartBranch =
+        rawBranch === 'sea' && !seaAllowed ? 'auto' : rawBranch;
+      const branchMeta =
+        TIER_START_BRANCHES.find((b) => b.key === currentBranch) ??
+        TIER_START_BRANCHES[0];
+
+      if (canEditBranch) {
+        const branchSelect = el('select', {
+          className: 'input input-xs tier-start-branch-select',
+          attrs: {
+            'aria-label': `Starting type for ${displayName}`,
+            'data-branch': currentBranch,
+            title: 'Tier Start starting factory branch',
+          },
+        });
+        for (const branch of TIER_START_BRANCHES) {
+          const seaBlocked = branch.key === 'sea' && !seaAllowed;
+          const opt = el('option', {
+            text: branch.label,
+            attrs: {
+              value: branch.key,
+              ...(seaBlocked
+                ? {
+                    disabled: '',
+                    title:
+                      'Sea start is T2-only until T3/T4 water buildings are added',
+                  }
+                : {}),
+            },
+          });
+          if (branch.key === currentBranch) {
+            opt.selected = true;
+          }
+          branchSelect.append(opt);
+        }
+        branchSelect.value = currentBranch;
+        branchSelect.addEventListener('change', () => {
+          const val = branchSelect.value as TierStartBranch;
+          branchSelect.setAttribute('data-branch', val);
+          this.props.onUpdateSlotSettings?.({
+            playerNum: slot.playerNum,
+            startBranch: val,
+          });
+        });
+        controlsRow.append(branchSelect);
+      } else {
+        controlsRow.append(
+          el('span', {
+            className: 'tier-start-branch-badge',
+            text: branchMeta.label,
+            attrs: {
+              'data-branch': currentBranch,
+              title: `Starting type: ${branchMeta.label}`,
             },
           }),
         );
