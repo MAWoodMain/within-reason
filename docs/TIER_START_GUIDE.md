@@ -18,7 +18,7 @@ Shared Contracts (shared/src/types.ts)
   ▼
 Server Validation & Launch Plan (server/src/rooms/roomManager.ts)
   │  validateTierStartConfig, assertT4UnitsEnabled, assertStartBranchAllowedForTier
-  │  toCustomLaunchPlan() emits ModOptions:
+  │  buildCustomLaunchPlan() emits ModOptions:
   │    - zzz_tier_start_tier          = "t2" | "t3" | "t4"
   │    - zzz_tier_start_eco_scale     = "0.5" .. "3.0"
   │    - zzz_tier_start_team_branches = "0:bots,1:vehicles,..."
@@ -43,7 +43,8 @@ Isolated Headless Verifier (scripts/verify-tier-start.mjs)
 | [`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua) | Single source of truth for `TIER_ORDER`, `WATER_ALLOWED_TIERS`, `PLACEMENT`, `FACTORIES`, `CONSTRUCTORS`, `ECONOMY`, and runtime `UnitDefNames` helpers. |
 | [`mutators/features/tier-start/luarules/gadgets/zzz_tier_start.lua`](../mutators/features/tier-start/luarules/gadgets/zzz_tier_start.lua) | Synced gadget (`layer = 20`) running on `GameFrame(1)` (with optional `GameFrame(2)` stockpile top-up via `applyPendingStockpileTopUps`). |
 | [`shared/src/types.ts`](../shared/src/types.ts) | `TierStartTier`, `TierStartBranch`, `TierStartConfig`, `TIER_START_ECO_SCALE_*`, `TIER_START_REQUIRED_T4_UNITS`, `TIER_START_RECOMMENDED_T4_UNITS`, `TIER_START_CUSTOM_T3_UNITS`. |
-| [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts) | Room/preset/WS validation (`validateTierStartConfig`, `validateStartBranch`, `assertT4UnitsEnabled`, `assertStartBranchAllowedForTier`, `resolveNextTierStartConfig`) and `toCustomLaunchPlan()` `modOptions` emission. |
+| [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts) | Room/preset/WS validation (`validateTierStartConfig`, `validateStartBranch`, `assertT4UnitsEnabled`, `assertStartBranchAllowedForTier`, `resolveNextTierStartConfig`) and `buildCustomLaunchPlan()` `modOptions` emission. |
+| [`server/src/catalog/presetStore.ts`](../server/src/catalog/presetStore.ts) | Server preset persistence & sanitization (`VALID_TIER_START_TIERS`, `VALID_TIER_START_BRANCHES`, `sanitizeTierStart`, `sanitizeStartBranch`, `sanitizeFaction`) for `tierStart` and `bots[].startBranch`. |
 | [`server/src/mutators/mutatorService.ts`](../server/src/mutators/mutatorService.ts) | `TIER_START_FEATURE_ID = 'tier-start'`, `resolveFeatureDir`, `collectSafeFeatureFiles`, and `buildStandardMutatorForGameType` feature + unit `.sdz` composition. |
 | [`server/src/index.ts`](../server/src/index.ts) | `resolveStandardCustomMutators()` wiring `featureIds = tierStart ? [TIER_START_FEATURE_ID] : []`. |
 | [`web/src/customLobbyLogic.ts`](../web/src/customLobbyLogic.ts) | `TIER_START_BRANCHES`, `isSeaBranchAllowed`, `getTierStartReadiness`, `mergeUnitsForTierEnable`, `formatTierStartEcoScaleLabel`, `formatTierStartPreview`. |
@@ -245,26 +246,28 @@ converter = {
 
 #### Adding a New Tier (e.g., `t5`)
 1. [`shared/src/types.ts`](../shared/src/types.ts): Add `'t5'` to `TierStartTier` and define any required unit constants (`TIER_START_REQUIRED_T5_UNITS` if gated).
-2. [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts): Add `'t5'` to `VALID_TIER_START_TIERS`, update error messages in `validateTierStartConfig`, and add any custom-unit gating in `resolveNextTierStartConfig` / `assertStartBranchAllowedForTier`.
-3. [`web/src/customLobbyLogic.ts`](../web/src/customLobbyLogic.ts) & [`web/src/components/ModOptionsPanel.ts`](../web/src/components/ModOptionsPanel.ts): Add `'t5'` to `formatTierStartPreview`, readiness helpers (`getTierStartReadiness`, `mergeUnitsForTierEnable`), and `tierChoices` inside `renderTierStartBar()`.
-4. [`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua): Add `"t5"` to `TIER_ORDER`, `TIER_INDEX`, `FACTORY_TIER_ORDER`, `FACTORIES`, `CONSTRUCTORS`, and `Config.ECONOMY.t5_land`.
+2. [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts): Add `'t5'` to `VALID_TIER_START_TIERS`, update error messages in `validateTierStartConfig`, and add any custom-unit gating in `createCustomRoom()`, `resolveNextTierStartConfig()`, and `assertStartBranchAllowedForTier()`.
+3. [`server/src/catalog/presetStore.ts`](../server/src/catalog/presetStore.ts): Add `'t5'` to `VALID_TIER_START_TIERS` so saved/loaded server presets preserve the new tier instead of dropping `tierStart`.
+4. [`web/src/customLobbyLogic.ts`](../web/src/customLobbyLogic.ts) & [`web/src/components/ModOptionsPanel.ts`](../web/src/components/ModOptionsPanel.ts): Add `'t5'` to `formatTierStartPreview`, readiness helpers (`getTierStartReadiness`, `mergeUnitsForTierEnable`), and `tierChoices` inside `renderTierStartBar()`.
+5. [`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua): Add `"t5"` to `TIER_ORDER`, `TIER_INDEX`, `FACTORY_TIER_ORDER`, `FACTORIES`, `CONSTRUCTORS`, and `Config.ECONOMY.t5_land`.
 
 ---
 
 ### Recipe 4: Enabling T3 / T4 Water / Sea Starts
 
-In v1, T3 and T4 are **land-only** because `zzz_eco_t3_*` and `zzz_eco_t4_*` structures have `maxwaterdepth = 0`. Once underwater T3/T4 economy buildings and/or T3/T4 naval shipyards exist, lift the T2-only guard across **all four** places below:
+In v1, T3 and T4 are **land-only** because nearly all `zzz_eco_t3_*` and `zzz_eco_t4_*` structures have `maxwaterdepth = 0` (except shallow-water `zzz_eco_t3_metal_extractor` at `maxwaterdepth = 20`). Once underwater T3/T4 economy buildings and/or T3/T4 naval shipyards exist, lift the T2-only guard across **all four** places below:
 
-1. **Lua Config ([`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua)):**
+1. **Lua Config & Gadget ([`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua) & [`zzz_tier_start.lua`](../mutators/features/tier-start/luarules/gadgets/zzz_tier_start.lua)):**
    - Enable `t3 = true` (and/or `t4 = true`) in `Config.WATER_ALLOWED_TIERS`.
    - Populate `Config.FACTORIES[faction].sea.t3` (and `.t4`) plus `Config.CONSTRUCTORS[faction].sea.t3` (and `.t4`).
    - Add `Config.ECONOMY.t3_water` (and `t4_water`) blueprints with `water = true` on all underwater/floating entries (`mex`, `power`, `converter`, `nano`, `storage` / `metalStorage` / `energyStorage`).
+   - Update `coastal_sea` floating nano resolution in `zzz_tier_start.lua` (`if team.baseMode == "coastal_sea" and Config.ECONOMY.t2_water then nanoEntries = Config.ECONOMY.t2_water.nano ...`), which currently hardcodes `t2_water.nano` instead of resolving `Config.ECONOMY[targetTier .. "_water"]` first (matching `spawnDiscreteMexes`).
 2. **Web UI Helper ([`web/src/customLobbyLogic.ts`](../web/src/customLobbyLogic.ts)):**
    - Update `isSeaBranchAllowed(tier)` (currently `return tier === 't2';`) to allow `'t3'` / `'t4'`.
 3. **Server Guards ([`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts)):**
    - Update `assertStartBranchAllowedForTier(branch, tierStart)` (currently rejects `branch === 'sea'` for `t3`/`t4`).
    - Update `updateCustomConfig()` auto-coercion (around `custom.tierStart.tier === 't3' || custom.tierStart.tier === 't4'` resetting `slot.startBranch = 'auto'`).
-   - Update `recordStandardTeamBranch()` inside `toCustomLaunchPlan()` (`if (branch === 'sea' && custom.tierStart.tier !== 't2')`).
+   - Update `recordStandardTeamBranch()` inside `buildCustomLaunchPlan()` (`if (branch === 'sea' && custom.tierStart.tier !== 't2')`).
 4. **Tests & Headless Verifier:**
    - Update `server/tests/customRoomApi.test.ts` and `web/tests/customLobby.test.ts` Sea-guard assertions, and add T3/T4 coastal scenarios to `scripts/verify-tier-start.mjs`.
 
@@ -279,14 +282,17 @@ In v1, T3 and T4 are **land-only** because `zzz_eco_t3_*` and `zzz_eco_t4_*` str
    - Add `<faction> = "..."` keys to every faction-keyed `{ arm = "...", cor = "...", leg = "..." }` table in `Config.ECONOMY`.
 2. [`mutators/features/tier-start/luarules/gadgets/zzz_tier_start.lua`](../mutators/features/tier-start/luarules/gadgets/zzz_tier_start.lua):
    - Check `isCommanderUnitDef(ud)`: it inspects `ud.customParams.iscommander` first, then falls back to `^armcom` / `^corcom` / `^legcom`. Ensure your new faction's commander sets `customparams = { iscommander = true }` (or add its name pattern to `isCommanderUnitDef`).
-3. [`shared/src/types.ts`](../shared/src/types.ts) & [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts):
-   - If the new faction is selectable in the lobby UI, also add it to `FactionChoice` and `validateFaction`.
+3. [`shared/src/types.ts`](../shared/src/types.ts), [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts) & [`server/src/catalog/presetStore.ts`](../server/src/catalog/presetStore.ts):
+   - If the new faction is selectable in the lobby UI, also add it to `FactionChoice`, `validateFaction()`, and `sanitizeFaction()` in `presetStore.ts` (otherwise saved/loaded presets will drop the new faction).
+4. [`scripts/verify-tier-start.mjs`](../scripts/verify-tier-start.mjs):
+   - Update the faction key check (`k == "arm" or k == "cor" or k == "leg"`) inside `auditTierStartConfigUnitDefs()` so `TSV_CONFIG_AUDIT` includes the new faction's stock `UnitDefNames`.
 
 #### Adding a New Branch (e.g., `hover`)
 1. [`shared/src/types.ts`](../shared/src/types.ts): Add `'hover'` to `TierStartBranch`.
 2. [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts): Add `'hover'` to `VALID_TIER_START_BRANCHES` and `validateStartBranch` error message.
-3. [`web/src/customLobbyLogic.ts`](../web/src/customLobbyLogic.ts): Add `{ key: 'hover', label: 'Hover', short: 'Hov' }` to `TIER_START_BRANCHES`.
-4. [`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua): Add `hover = true` to `Config.VALID_BRANCHES` and populate `FACTORIES[faction].hover` and `CONSTRUCTORS[faction].hover` for every faction.
+3. [`server/src/catalog/presetStore.ts`](../server/src/catalog/presetStore.ts): Add `'hover'` to `VALID_TIER_START_BRANCHES` so `bots[].startBranch` survives preset save/load.
+4. [`web/src/customLobbyLogic.ts`](../web/src/customLobbyLogic.ts): Add `{ key: 'hover', label: 'Hover', short: 'Hov' }` to `TIER_START_BRANCHES`.
+5. [`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua): Add `hover = true` to `Config.VALID_BRANCHES` and populate `FACTORIES[faction].hover` and `CONSTRUCTORS[faction].hover` for every faction.
 
 ---
 
@@ -297,7 +303,7 @@ In v1, T3 and T4 are **land-only** because `zzz_eco_t3_*` and `zzz_eco_t4_*` str
 3. **Factory Exit-Lane Clearance:** Every ground/sea factory must pass `isFactoryExitClear` (`Spring.Pos2BuildPos(defID, rawX, rawGy, rawZ, facing)`, `Spring.TestBuildOrder == 2`, `Spring.GetGroundNormal` slope check, `Spring.TestMoveOrder` using the branch constructor, and an unblocked `makeExitCorridorRect`). Only T1/T2 air plants skip ground exit checks—T3/T4 gantries spawned for an `air` branch still build ground units and receive full ground exit clearance checks (`isAirFactory == false`).
 4. **Volatile Reactor Spacing:** Explosive power generators (`volatile = true`) place in the rear semicircle with three progressive padding passes (`VOLATILE_SPACING_IDEAL = 128`, `VOLATILE_SPACING_RELAXED = 64`, `VOLATILE_SPACING_MIN = 16`) so chain-reaction blast damage is minimized without silently dropping power on tight terrain.
 5. **80% Energy-Stall Converter Cap & 90% Stockpile Clamp:** `spawnBaseForTeam` strictly caps spawned energy converters so `totalConvDraw <= 0.80 * totalEnergyMake` (`ENERGY_STALL_MAX_CONVERTER_RATIO = 0.80`), preventing frame-1 energy stalls. Starting resource top-ups are clamped to `0.90` of post-spawn storage (`STOCKPILE_STORAGE_CLAMP_RATIO = 0.90`) with a one-shot `GameFrame(2)` retry (`applyPendingStockpileTopUps`).
-6. **Non-Destructive BAR `quick_start` Suppression:** `RoomManager.toCustomLaunchPlan()` sets `modOptions.quick_start = 'disabled'` **only in the generated launch plan** while `custom.tierStart` is active. Never mutate `custom.modOptions.quick_start`, so disabling Tier Start restores the host's prior BAR `quick_start` choice automatically.
+6. **Non-Destructive BAR `quick_start` Suppression:** `RoomManager.buildCustomLaunchPlan()` sets `modOptions.quick_start = 'disabled'` **only in the generated launch plan** while `custom.tierStart` is active. Never mutate `custom.modOptions.quick_start`, so disabling Tier Start restores the host's prior BAR `quick_start` choice automatically.
 7. **`zzz_` Prefixing Everywhere:** All Tier Start configs, gadgets, and emitted ModOptions (`zzz_tier_start_config.lua`, `zzz_tier_start.lua`, `zzz_tier_start_*`) are prefixed with `zzz_` to avoid colliding with stock BAR files and to preserve replay-resume `UnitDefID` stability.
 8. **Zero Local BAR Install Writes:** Never modify `~/.var/app/info.beyondallreason.bar/data`, `~/.local/state/Beyond All Reason`, or any local BAR install. Headless runs must always use `--isolation-dir` / `--write-dir` inside `.test-sandbox/` with file-only symlinks under `AI/`.
 9. **Feature Pack vs. Unit Pack Separation:** `mutators/features/tier-start/` is a `features/` pack (never add `unit.json`, `pack.json`, or `modinfo.lua` inside it). `MutatorService.buildStandardMutatorForGameType` composes it via `TIER_START_FEATURE_ID = 'tier-start'` alongside any enabled `mutators/units/<unit_id>/` units into one `custom-std-<hash>.sdz`.
