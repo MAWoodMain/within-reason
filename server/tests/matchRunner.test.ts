@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
@@ -36,6 +37,76 @@ const SANDBOX_FIXTURE = path.join(
   'fixtures',
   'kings_assault_2026.09.03.sdfz',
 );
+const PATCHED_DEDICATED = path.join(
+  REPO_ROOT,
+  'engine-patch',
+  'build',
+  'spring-dedicated',
+);
+const HAS_LOCAL_RESUME_ENV =
+  (fs.existsSync(SANDBOX_FIXTURE) || fs.existsSync(SOURCE_FIXTURE)) &&
+  fs.existsSync(BAR_DATA_DIR) &&
+  fs.existsSync(PATCHED_DEDICATED);
+
+function buildSyntheticResumeSdfz(totalFrames = 2400): Buffer {
+  const scriptText = [
+    '[GAME]',
+    '{',
+    '  Mapname=Kings Assault v1.3;',
+    '  Gametype=Beyond All Reason test-32279-1d0dc3b;',
+    '  StartPosType=2;',
+    '  NumPlayers=2;',
+    '  NumTeams=2;',
+    '  NumAllyTeams=2;',
+    '  [PLAYER0] { Name=OrigPlayer0; Spectator=0; Team=0; }',
+    '  [PLAYER1] { Name=OrigPlayer1; Spectator=0; Team=1; }',
+    '  [TEAM0] { TeamLeader=0; AllyTeam=0; }',
+    '  [TEAM1] { TeamLeader=1; AllyTeam=1; }',
+    '  [ALLYTEAM0] { NumAllies=0; }',
+    '  [ALLYTEAM1] { NumAllies=0; }',
+    '}',
+  ].join('\n');
+  const scriptBuf = Buffer.from(scriptText, 'utf8');
+
+  const keyframe0 = Buffer.alloc(5);
+  keyframe0[0] = 1;
+  keyframe0.writeInt32LE(0, 1);
+
+  const keyframeEnd = Buffer.alloc(5);
+  keyframeEnd[0] = 1;
+  keyframeEnd.writeInt32LE(totalFrames, 1);
+
+  const packets = [
+    { modGameTime: 10, payload: keyframe0 },
+    { modGameTime: 10 + totalFrames / 30, payload: keyframeEnd },
+  ];
+  const streamChunks: Buffer[] = [];
+  for (const pkt of packets) {
+    const ch = Buffer.alloc(8);
+    ch.writeFloatLE(pkt.modGameTime, 0);
+    ch.writeUInt32LE(pkt.payload.length, 4);
+    streamChunks.push(ch, pkt.payload);
+  }
+  const streamBuf = Buffer.concat(streamChunks);
+
+  const headerSize = 352;
+  const header = Buffer.alloc(headerSize, 0);
+  header.write('spring demofile\0', 0, 16, 'ascii');
+  header.writeInt32LE(5, 16);
+  header.writeInt32LE(headerSize, 20);
+  header.write('2026.09.03', 24, 255, 'utf8');
+  for (let i = 0; i < 16; i++) {
+    header[280 + i] = i + 1;
+  }
+  header.writeBigUInt64LE(1797543177n, 296);
+  header.writeInt32LE(scriptBuf.length, 304);
+  header.writeInt32LE(streamBuf.length, 308);
+  header.writeInt32LE(Math.round(totalFrames / 30), 312);
+  header.writeInt32LE(Math.round(totalFrames / 30) + 2, 316);
+  header.writeInt32LE(2, 320);
+
+  return zlib.gzipSync(Buffer.concat([header, scriptBuf, streamBuf]));
+}
 
 function loadSandboxFixture(): Buffer {
   if (!fs.existsSync(SANDBOX_FIXTURE)) {
@@ -212,7 +283,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
     }
   });
 
-  it(
+  it.skipIf(!HAS_LOCAL_RESUME_ENV)(
     'orchestrates patched spring-dedicated + sharded 2-worker AI pool (4+1 AIs) through LIVE and cleans up all PIDs & temp dirs on stop()',
     async () => {
       const barMtimesBefore = snapshotBarMtimes();
@@ -403,7 +474,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
     180_000,
   );
 
-  it(
+  it.skipIf(!HAS_LOCAL_RESUME_ENV)(
     'wires MatchRunner as default matchController in server/src/index.ts and broadcasts match_status over WebSocket',
     async () => {
       const demoBuffer = loadSandboxFixture();
@@ -518,7 +589,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
   );
 
   it('does not overwrite STOPPED with ERROR when stop_match cancels startup before WAITING_FOR_CLIENTS', async () => {
-    const demoBuffer = loadSandboxFixture();
+    const demoBuffer = buildSyntheticResumeSdfz(2400);
     const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-stub-cancel-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const barDir = path.join(stubRoot, 'bar');
@@ -1351,7 +1422,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
       { mode: 0o755 },
     );
 
-    const demoBuffer = loadSandboxFixture();
+    const demoBuffer = buildSyntheticResumeSdfz(600);
     const serverApp = createServerApp({
       hostSecret: 'ws-telemetry-secret',
       hostPort: await pickFreeUdpPort(),
