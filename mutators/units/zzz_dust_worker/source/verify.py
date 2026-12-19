@@ -176,6 +176,9 @@ class Rig:
 def verify():
     folders = sorted(units.glob("zzz_dust_*"))
     assert len(folders) == len(rows)
+    for folder in folders:
+        definition = LuaRuntime().execute((folder / "units" / (folder.name + ".lua")).read_text())
+        assert definition[folder.name] is not None
     folders = [f for f in folders if (f / "luaui").exists()]
     for f in folders:
         widget_test([f])
@@ -207,6 +210,8 @@ def verify():
             if k == 15:
                 assert len(list(g.hidden.keys())) == 9
                 g.advance(75000)
+                assert len(list(g.hidden.keys())) == 9
+                g.advance(45000)
                 assert not list(g.hidden.keys())
             print(row[0], len(ports), "muzzles")
             continue

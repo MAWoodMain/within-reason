@@ -11,22 +11,22 @@ import s3o_lib as lib
 
 # Metal, health, speed, range, damage, burst, reload, splash
 rows = [
-    ("Worker", 65, 240, 54, 0, 0, 0, 0, 0),
-    ("Rebel", 45, 195, 70, 260, 10, 4, 1, 8),
-    ("RPG Trooper", 95, 280, 52, 460, 126, 1, 3, 36),
-    ("Angry Mob", 270, 1500, 56, 205, 23, 9, 1.45, 24),
+    ("Worker", 75, 240, 54, 0, 0, 0, 0, 0),
+    ("Rebel", 45, 210, 70, 260, 10, 4, 1, 8),
+    ("RPG Trooper", 95, 260, 52, 445, 126, 1, 3, 36),
+    ("Angry Mob", 270, 1380, 56, 215, 22, 9, 1.45, 24),
     ("Terrorist", 120, 270, 108, 0, 0, 0, 0, 0),
-    ("Sharpshooter", 330, 260, 48, 680, 420, 1, 8, 8),
-    ("Technical", 105, 570, 129, 295, 16, 6, 1.25, 12),
-    ("Quad Cannon", 240, 1100, 75, 470, 14, 12, 1.6, 16),
-    ("Scorpion", 185, 1300, 87, 355, 102, 1, 1.8, 40),
-    ("Marauder", 430, 3150, 57, 410, 222, 1, 2.1, 64),
-    ("Rocket Buggy", 315, 520, 119, 775, 55, 6, 6, 40),
-    ("SCUD Launcher", 710, 1020, 45, 1110, 910, 1, 13, 175),
-    ("Bomb Truck", 195, 730, 92, 0, 0, 0, 0, 0),
+    ("Sharpshooter", 330, 285, 48, 680, 440, 1, 8, 8),
+    ("Technical", 105, 555, 124, 285, 15, 6, 1.25, 12),
+    ("Quad Cannon", 240, 1050, 75, 455, 12, 12, 1.6, 16),
+    ("Scorpion", 185, 1210, 85, 350, 102, 1, 1.8, 40),
+    ("Marauder", 430, 3250, 57, 410, 230, 1, 2.1, 64),
+    ("Rocket Buggy", 330, 520, 108, 730, 55, 6, 6, 40),
+    ("SCUD Launcher", 730, 1020, 43, 1080, 880, 1, 13, 160),
+    ("Bomb Truck", 185, 880, 96, 0, 0, 0, 0, 0),
     ("Toxin Tractor", 235, 1220, 69, 315, 14, 10, 1.8, 64),
-    ("Stinger Site", 390, 2100, 0, 700, 108, 3, 3.2, 38),
-    ("SCUD Storm", 3800, 5400, 0, 4400, 610, 9, 75, 195),
+    ("Stinger Site", 390, 2000, 0, 650, 90, 3, 3.2, 38),
+    ("SCUD Storm", 9000, 5900, 0, 72000, 1450, 9, 120, 620),
 ]
 roles = [
     "Builds Armada economy, factories and defences. Repairs and reclaims.",
@@ -44,7 +44,7 @@ roles = [
     "Single-use demolition truck",
     "Close spray and lingering toxic ground. Attack an area to contaminate it.",
     "Three missile crews defend against aircraft and ground units.",
-    "Nine-missile barrage with residual damage. Issue an attack order to fire.",
+    "Strategic toxic barrage. Nine interceptable missiles, 120s reload. Order a ground attack.",
 ]
 from motion import animate
 from sites import stinger, storm, site
@@ -193,7 +193,7 @@ def create(k, row):
         explosiongenerator="custom:acid-damage-gen",
         damage={default=31,subs=0},
         customparams={area_onhit_ceg="acid-area-150-repeat",area_onhit_damageceg="acid-damage-gen",
-            area_onhit_time=8,area_onhit_range=105,area_onhit_damage=32,area_onhit_resistance="dust"},
+            area_onhit_time=6,area_onhit_range=105,area_onhit_damage=32,area_onhit_resistance="dust"},
       },""",
                 )
                 .replace(
@@ -205,7 +205,7 @@ def create(k, row):
     elif k == 0:
         extra = """
     builder=true, canassist=true, canrepair=true, canreclaim=true,
-    workertime=65, builddistance=125, terraformSpeed=300,
+    workertime=55, builddistance=125, terraformSpeed=300,
     buildoptions={"armmex","armsolar","armwin","armmakr","armlab","armvp","armllt","armrad","armdrag"},
 """
     else:
@@ -234,7 +234,7 @@ def create(k, row):
     sightdistance={520 if k in (5,7) else 370},
     explodeas="{'smallExplosionGeneric' if foot else 'mediumExplosionGeneric'}",
     selfdestructas="{death}",
-    customparams={{dustvoice="{uid}", {'areadamageresistance="luaareadamage_dust",' if k==13 else ""} techlevel={tier}, model_author="Dust Column", unitgroup="{'builder' if not k else 'weapon'}"}},
+    customparams={{dustvoice="{uid}", {'areadamageresistance="luaareadamage_dust",' if k==13 else ""} dustinfantry={1 if foot else 0}, techlevel={tier}, model_author="Dust Column", unitgroup="{'builder' if not k else 'weapon'}"}},
 
 {extra}  }},
 }}
