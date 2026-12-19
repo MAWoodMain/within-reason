@@ -1,81 +1,81 @@
 {
   "worker": {
-    "voice": "Bilal - Casual",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[weary] You need me again?",
+      "select_1": "[weary, gravelly] You need me again?",
       "select_2": "[sighs] The sun is still up.",
       "select_3": "Just let me catch my breath.",
-      "ok_1": "[complaining] All the way out there?",
+      "ok_1": "[grumbling] All the way out there?",
       "ok_2": "I was just sitting down.",
       "ok_3": "Yes, yes, I am coming.",
       "build_1": "[resigned] Then I will lay the first stone.",
       "build_2": "Bring the timber here.",
       "build_3": "Another roof before dark.",
-      "repair_1": "[annoyed] Who did this to my work?",
+      "repair_1": "[stern] Who did this to my work?",
       "repair_2": "I can save it.",
       "repair_3": "Give me a moment here."
     }
   },
   "rebel": {
-    "voice": "Ahmed - English & Slight Arab Accent",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[defiant] We still hold this ground!",
+      "select_1": "[gruff, defiant] We still hold this ground!",
       "select_2": "My brothers stand ready!",
-      "select_3": "[urgent] Where do you need a rifle?",
+      "select_3": "[firm] Where do you need a rifle?",
       "ok_1": "I know these streets!",
       "ok_2": "We go as one!",
-      "ok_3": "[confident] I will lead the way.",
-      "attack_1": "[shouts] Drive them out!",
+      "ok_3": "[resolute] I will lead the way.",
+      "attack_1": "[barks] Drive them out!",
       "attack_2": "This is OUR land!",
       "attack_3": "Fire from the rooftops!"
     }
   },
   "rpg_trooper": {
-    "voice": "Majed - Saudi Accent, Friendly & Natural",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[nervous] Is that armor I hear?",
+      "select_1": "[low, alert] Is that armor I hear?",
       "select_2": "Keep a lookout for me.",
-      "select_3": "[confident] One rocket in the tube.",
+      "select_3": "[gravelly] One rocket in the tube.",
       "ok_1": "Keep close to the houses.",
       "ok_2": "I will try the hill.",
-      "ok_3": "[urgent] Wait, I am coming!",
-      "attack_1": "[shouts] Clear behind me!",
+      "ok_3": "[urgent, low voice] Wait, I am coming!",
+      "attack_1": "[commands] Clear behind me!",
       "attack_2": "I have the big one!",
       "attack_3": "Let them come closer!"
     }
   },
   "angry_mob": {
-    "voice": "Harry - Fierce Warrior",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[shouting] We have had ENOUGH!",
+      "select_1": "[hoarse, shouting] We have had ENOUGH!",
       "select_2": "Let them hear our voices!",
       "select_3": "The whole street is here!",
-      "ok_1": "[excited] Gather the others!",
+      "ok_1": "[rallying] Gather the others!",
       "ok_2": "From every doorway!",
       "ok_3": "Come, all of you!",
-      "attack_1": "[angry] Tear it apart!",
+      "attack_1": "[roars] Tear it apart!",
       "attack_2": "Out of our city!",
       "attack_3": "Push, brothers, PUSH!"
     }
   },
   "terrorist": {
-    "voice": "BILAL",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[intense] I need only one chance.",
+      "select_1": "[low, determined] I need only one chance.",
       "select_2": "My mind is made up!",
-      "select_3": "[eager] Where are they gathered?",
+      "select_3": "[quiet intensity] Where are they gathered?",
       "ok_1": "No one will see me coming.",
       "ok_2": "I can get through there!",
-      "ok_3": "[urgent] Let me pass!",
-      "attack_1": "[shouts] Stand back!",
+      "ok_3": "[stern] Let me pass!",
+      "attack_1": "[barks] Stand back!",
       "attack_2": "This is the moment!",
       "attack_3": "They cannot stop me now!"
     }
   },
   "sharpshooter": {
-    "voice": "Saleh - Saudi Storyteller, Warm & Soft",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[whispers] Lower your voice.",
+      "select_1": "[low whisper] Lower your voice.",
       "select_2": "I have a clear view.",
       "select_3": "[quietly] Say the name.",
       "ok_1": "From the far window.",
@@ -87,81 +87,81 @@
     }
   },
   "technical": {
-    "voice": "Bilal - Casual",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[impatient] Well? Get in!",
+      "select_1": "[gruff, impatient] Well? Get in!",
       "select_2": "Gunner, you awake?",
       "select_3": "[confident] Fastest truck in the column!",
       "ok_1": "Cut through the market!",
       "ok_2": "Out of the road!",
-      "ok_3": "[excited] Now we can open her up!",
-      "attack_1": "[shouts] Give him the whole belt!",
+      "ok_3": "[wry] Now we can open her up!",
+      "attack_1": "[commands] Give him the whole belt!",
       "attack_2": "Swing around again!",
       "attack_3": "Leave the engine for me!"
     }
   },
   "quad_cannon": {
-    "voice": "Saad - Clear, Engaging",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
       "select_1": "[gruff] Who's watching the sky?",
       "select_2": "Barrels are cool.",
       "select_3": "[impatient] Give me something to shoot!",
       "ok_1": "Keep the guns up.",
       "ok_2": "I'll cover the road.",
-      "ok_3": "[urgent] Move this thing!",
-      "attack_1": "[shouts] Bring them down!",
+      "ok_3": "[stern] Move this thing!",
+      "attack_1": "[roars] Bring them down!",
       "attack_2": "All four guns!",
       "attack_3": "Sweep the whole line!"
     }
   },
   "scorpion": {
-    "voice": "Mo - English with Arabic accent",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[confident] Scorpion at your command.",
+      "select_1": "[deep, commanding] Scorpion at your command.",
       "select_2": "Our armor is ready!",
       "select_3": "Which flank is weak?",
       "ok_1": "[urgent] Through the dust!",
       "ok_2": "We will circle them.",
       "ok_3": "Follow my tracks!",
-      "attack_1": "[shouts] Hit them from the side!",
+      "attack_1": "[barks] Hit them from the side!",
       "attack_2": "Fire and advance!",
       "attack_3": "Show them our strength!"
     }
   },
   "marauder": {
-    "voice": "Saad",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[gruff] The heavy tank is yours.",
+      "select_1": "[deep, gravelly] The heavy tank is yours.",
       "select_2": "I could use more steel.",
       "select_3": "[impatient] Who stands in our way?",
       "ok_1": "Straight through the rubble.",
       "ok_2": "We make our own road.",
       "ok_3": "[confident] Let the others follow.",
-      "attack_1": "[shouts] Smash their armor!",
+      "attack_1": "[roars] Smash their armor!",
       "attack_2": "That turret is mine!",
       "attack_3": "Leave nothing standing!"
     }
   },
   "rocket_buggy": {
-    "voice": "Majed - Saudi Accent, Friendly & Natural",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[excited] Rockets ready to fly!",
+      "select_1": "[rough, confident] Rockets ready to fly!",
       "select_2": "Can we go now?",
       "select_3": "[impatient] I'm wasting fuel here!",
       "ok_1": "Take the dunes!",
       "ok_2": "Try to keep up!",
-      "ok_3": "[laughs] They lost us already!",
-      "attack_1": "[shouts] Send them all!",
+      "ok_3": "[chuckles] They lost us already!",
+      "attack_1": "[commands] Send them all!",
       "attack_2": "Fire, then turn!",
       "attack_3": "Let the rockets chase them!"
     }
   },
   "scud_launcher": {
-    "voice": "Saleh - Saudi Storyteller, Warm & Soft",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[serious] Missile crew standing by.",
+      "select_1": "[low, serious] Missile crew standing by.",
       "select_2": "Give us the coordinates.",
-      "select_3": "[confident] Distance is no concern.",
+      "select_3": "[firm] Distance is no concern.",
       "ok_1": "Secure the missile.",
       "ok_2": "Keep the launcher level.",
       "ok_3": "We need open ground.",
@@ -171,31 +171,31 @@
     }
   },
   "bomb_truck": {
-    "voice": "Ahmed - English & Slight Arab Accent",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
-      "select_1": "[nervous] Mind what you touch.",
+      "select_1": "[low, guarded] Mind what you touch.",
       "select_2": "The cargo is sealed.",
       "select_3": "[quietly] Nobody needs to know.",
       "ok_1": "Take the empty road.",
       "ok_2": "Easy over the stones.",
       "ok_3": "[tense] I can get us inside.",
-      "attack_1": "[shouts] Everybody out!",
+      "attack_1": "[barks] Everybody out!",
       "attack_2": "Straight for the gate!",
       "attack_3": "[urgent] Get away from the truck!"
     }
   },
   "toxin_tractor": {
-    "voice": "BILAL",
+    "voice": "Dust Column — Veteran 1",
     "lines": {
       "select_1": "[raspy] The tanks are full.",
       "select_2": "Did you bring your mask?",
-      "select_3": "[pleased] The mixture is ready.",
+      "select_3": "[dryly] The mixture is ready.",
       "ok_1": "Stay behind the wind.",
       "ok_2": "Close the hatch.",
       "ok_3": "[quietly] We'll take the low ground.",
-      "attack_1": "[excited] Let it pour!",
+      "attack_1": "[gruff] Let it pour!",
       "attack_2": "Cover every inch!",
-      "attack_3": "[shouts] Turn the ground green!"
+      "attack_3": "[commands] Turn the ground green!"
     }
   }
 }
