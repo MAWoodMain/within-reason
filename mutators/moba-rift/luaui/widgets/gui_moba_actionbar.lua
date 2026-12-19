@@ -1143,6 +1143,97 @@ local function updateGeometry()
 	S.s = mathMax(0.75, mathMin(1.45, S.vsy / 720))
 end
 
+local MOBA_KEYBIND_SPECS = {
+	{ key = "q", sc = "sc_q", action = "moba_ability_q", slot = "Q" },
+	{ key = "w", sc = "sc_w", action = "moba_ability_w", slot = "W" },
+	{ key = "e", sc = "sc_e", action = "moba_ability_e", slot = "E" },
+	{ key = "r", sc = "sc_r", action = "moba_ability_r", slot = "R" },
+	{ key = "b", sc = "sc_b", action = "moba_ability_b", slot = "B" },
+	{ key = "p", sc = "sc_p", action = "moba_shop_toggle", slot = "P" },
+}
+
+local function canFireMobaAction()
+	if not S.mobaEnabled or S.isSpec then
+		return false
+	end
+	if spIsGUIHidden and spIsGUIHidden() then
+		return false
+	end
+	if spIsUserWriting and spIsUserWriting() then
+		return false
+	end
+	if WG and WG.chat and WG.chat.isInputActive and WG.chat.isInputActive() then
+		return false
+	end
+	return true
+end
+
+local function registerMobaActions(selfWidget)
+	if S.actionsRegistered or not widgetHandler then
+		return
+	end
+	local ah = widgetHandler.actionHandler
+	for i = 1, #MOBA_KEYBIND_SPECS do
+		local spec = MOBA_KEYBIND_SPECS[i]
+		local handler = function()
+			if not canFireMobaAction() then
+				return false
+			end
+			if spec.slot == "P" then
+				if WG and WG.MobaShop and WG.MobaShop.toggle then
+					WG.MobaShop.toggle()
+					return true
+				end
+				return false
+			end
+			return triggerAbility(spec.slot)
+		end
+		if ah and ah.AddAction then
+			pcall(ah.AddAction, ah, selfWidget, spec.action, handler, nil, "p")
+		elseif widgetHandler.AddAction then
+			pcall(widgetHandler.AddAction, widgetHandler, spec.action, handler, nil, "p")
+		end
+	end
+	S.actionsRegistered = true
+end
+
+local function unregisterMobaActions(selfWidget)
+	if not S.actionsRegistered or not widgetHandler then
+		return
+	end
+	local ah = widgetHandler.actionHandler
+	for i = 1, #MOBA_KEYBIND_SPECS do
+		local spec = MOBA_KEYBIND_SPECS[i]
+		if ah and ah.RemoveAction then
+			pcall(ah.RemoveAction, ah, selfWidget, spec.action, "p")
+		elseif widgetHandler.RemoveAction then
+			pcall(widgetHandler.RemoveAction, widgetHandler, spec.action, "p")
+		end
+	end
+	S.actionsRegistered = false
+end
+
+local function applyMobaKeybinds()
+	if not S.mobaEnabled or not Spring.SendCommands then
+		return
+	end
+	local nowSec = getNowSec()
+	if S.lastBindApplySec and (nowSec - S.lastBindApplySec) < 0.75 then
+		return
+	end
+	S.lastBindApplySec = nowSec
+	local cmds = {}
+	for i = 1, #MOBA_KEYBIND_SPECS do
+		local spec = MOBA_KEYBIND_SPECS[i]
+		cmds[#cmds + 1] = "unbindkeyset " .. spec.sc
+		cmds[#cmds + 1] = "unbindkeyset " .. spec.key
+		cmds[#cmds + 1] = "bind " .. spec.sc .. " " .. spec.action
+		cmds[#cmds + 1] = "bind " .. spec.key .. " " .. spec.action
+	end
+	pcall(Spring.SendCommands, cmds)
+	S.bindsApplied = true
+end
+
 function widget:Initialize()
 	if not isMobaMode() then
 		widgetHandler:RemoveWidget(self)
@@ -1153,9 +1244,14 @@ function widget:Initialize()
 	S.elapsed = 0
 	S.gridCheckAccum = 0
 	S.startTimer = spGetTimer()
+	S.actionsRegistered = false
+	S.bindsApplied = false
+	S.lastBindApplySec = -10
 	loadSharedConfig()
 	updateGeometry()
 	cleanupBarWidgets()
+	registerMobaActions(self)
+	applyMobaKeybinds()
 
 	WG.MobaActionBar = {
 		GetPosition = function()
@@ -1165,14 +1261,27 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+	unregisterMobaActions(self)
+	if S.bindsApplied and Spring.SendCommands then
+		S.bindsApplied = false
+		pcall(Spring.SendCommands, "keyreload")
+	end
 	if WG and WG.MobaActionBar then
 		WG.MobaActionBar = nil
+	end
+end
+
+function widget:KeyBindingsChanged()
+	if S.mobaEnabled then
+		applyMobaKeybinds()
 	end
 end
 
 function widget:GameStart()
 	if S.mobaEnabled then
 		cleanupBarWidgets()
+		S.lastBindApplySec = -10
+		applyMobaKeybinds()
 		S.elapsed = mathMin(S.elapsed, 8.0)
 	end
 end

@@ -77,6 +77,7 @@ const EXPECTED_MOBA_LUA_FILES = [
   'luaui/widgets/gfx_moba_fountain.lua',
   'luaui/widgets/gui_moba_actionbar.lua',
   'luaui/widgets/gui_moba_shop.lua',
+  'luaui/widgets/snd_moba_audio.lua',
   'luaui/widgets/gui_chat.lua',
   'luaui/widgets/gui_advplayerslist.lua',
   'luaui/widgets/gui_advplayerslist_unittotals.lua',
@@ -184,6 +185,10 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     const modeEntries = listZipEntries(modeArchive.archivePath);
     expect(modeEntries.has('modinfo.lua')).toBe(true);
     expect(modeEntries.has('language/en/zzz_moba.json')).toBe(true);
+    const mobaOggEntries = [...modeEntries].filter(
+      (e) => e.startsWith('sounds/moba/') && e.endsWith('.ogg'),
+    );
+    expect(mobaOggEntries.length, 'expected all 34 MOBA audio .ogg tracks').toBe(34);
 
     for (const luaPath of EXPECTED_MOBA_LUA_FILES) {
       expect(modeEntries.has(luaPath), `missing ${luaPath} in moba-rift.sdz`).toBe(
@@ -444,6 +449,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '    "luaui/widgets/gfx_moba_fountain.lua",',
         '    "luaui/widgets/gui_moba_actionbar.lua",',
         '    "luaui/widgets/gui_moba_shop.lua",',
+        '    "luaui/widgets/snd_moba_audio.lua",',
         '    "luaui/widgets/gui_chat.lua",',
         '    "luarules/gadgets/zzz_moba_leveling.lua",',
         '    "luarules/gadgets/zzz_moba_champions.lua",',
@@ -511,7 +517,12 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '      end',
         '    end',
         '  end',
-        '  Spring.Echo(string.format("[MOBA_E2E_PROBE] vfs_checks_ok=%d/%d unitdefs=%d com_build_dist=%d dgun_rebalanced=%d", compiledCount, #checkLua, #allUnits, math.floor(comBuildDist), dgunOk))',
+        '  local audioOk = 0',
+        '  local audioChecks = { "sounds/moba/vo_welcome.ogg", "sounds/moba/vo_first_blood.ogg", "sounds/moba/sfx_level_up.ogg", "sounds/moba/sfx_recall_start.ogg", "sounds/moba/sfx_dgun_fire.ogg" }',
+        '  for _, ap in ipairs(audioChecks) do',
+        '    if VFS.FileExists(ap) then audioOk = audioOk + 1 else Spring.Echo("[MOBA_E2E_PROBE] [Error] Missing audio: " .. ap) end',
+        '  end',
+        '  Spring.Echo(string.format("[MOBA_E2E_PROBE] vfs_checks_ok=%d/%d unitdefs=%d com_build_dist=%d dgun_rebalanced=%d audio_ok=%d/%d", compiledCount, #checkLua, #allUnits, math.floor(comBuildDist), dgunOk, audioOk, #audioChecks))',
         'end',
         'function widget:GameFrame(f)',
         '  if f == 20 then',
@@ -800,10 +811,10 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       'Expected lane minion wave to have spawned by frame 150',
     ).toBe(true);
     expect(
-      /\[MOBA_E2E_PROBE\] vfs_checks_ok=39\/39 unitdefs=28 com_build_dist=380 dgun_rebalanced=1\b/.test(
+      /\[MOBA_E2E_PROBE\] vfs_checks_ok=40\/40 unitdefs=28 com_build_dist=380 dgun_rebalanced=1 audio_ok=5\/5\b/.test(
         `${allHumanLogs}\n${humanInfolog}`,
       ),
-      'Expected all 28 UnitDefs/S3O/LUS scripts + layout/champions/shop/bot_ai/widgets + armcom buildDistance>=380 + rebalanced D-Gun to validate cleanly from VFS',
+      'Expected all 28 UnitDefs/S3O/LUS scripts + layout/champions/shop/bot_ai/audio/widgets + armcom buildDistance>=380 + rebalanced D-Gun + audio files to validate cleanly from VFS',
     ).toBe(true);
     expect(
       /\[MOBA_E2E_PROBE\] mechanics f=120 class=marksman in_fountain=1 cd_q_ok=1 recall_active=1\b/.test(

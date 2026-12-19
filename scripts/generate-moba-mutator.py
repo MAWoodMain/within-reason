@@ -65,6 +65,7 @@ REQUIRED_LUA_FILES = [
     "luaui/widgets/gfx_moba_fountain.lua",
     "luaui/widgets/gui_moba_actionbar.lua",
     "luaui/widgets/gui_moba_shop.lua",
+    "luaui/widgets/snd_moba_audio.lua",
     "luaui/widgets/gui_chat.lua",
     "luaui/widgets/gui_advplayerslist.lua",
     "luaui/widgets/gui_advplayerslist_unittotals.lua",
