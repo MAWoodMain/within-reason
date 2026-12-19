@@ -1,0 +1,104 @@
+{
+  "id": "zzz_eco_t4_matter_synthesizer",
+  "name": "Quantum Matter Synthesizer",
+  "kind": "building",
+  "category": "economy",
+  "description": "T4 hyper-efficient matter fabricator (17,500 E/s -> 367.5 M/s at 47.6 E/M; hazardous)",
+  "author": "Within Reason",
+  "modes": [
+    "standard"
+  ],
+  "tags": [
+    "t4",
+    "metal",
+    "converter",
+    "synthesizer",
+    "experimental",
+    "economy"
+  ],
+  "builders": {
+    "commander": [
+      "armcom",
+      "corcom",
+      "legcom"
+    ],
+    "t2": [
+      "armack",
+      "corack",
+      "legack",
+      "armacv",
+      "coracv",
+      "legacv",
+      "armaca",
+      "coraca",
+      "legaca"
+    ]
+  },
+  "options": [
+    {
+      "key": "commander_buildable",
+      "type": "bool",
+      "label": "Commander can build directly",
+      "default": false,
+      "effect": {
+        "kind": "builder_group",
+        "group": "commander"
+      }
+    },
+    {
+      "key": "t2_constructors",
+      "type": "bool",
+      "label": "T2 constructors can build",
+      "default": true,
+      "effect": {
+        "kind": "builder_group",
+        "group": "t2"
+      }
+    },
+    {
+      "key": "cost_mult",
+      "type": "number",
+      "label": "Cost multiplier",
+      "min": 0.25,
+      "max": 3.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "metalcost",
+          "energycost",
+          "buildtime"
+        ]
+      }
+    },
+    {
+      "key": "health_mult",
+      "type": "number",
+      "label": "Health multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "health"
+        ]
+      }
+    },
+    {
+      "key": "energyconv_capacity",
+      "type": "number",
+      "label": "Conversion capacity (E/s)",
+      "min": 5000,
+      "max": 40000,
+      "step": 500,
+      "default": 17500,
+      "effect": {
+        "kind": "customparam",
+        "param": "energyconv_capacity"
+      }
+    }
+  ]
+}

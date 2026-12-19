@@ -1,0 +1,123 @@
+{
+  "id": "zzz_eco_t3_nano_spire",
+  "name": "Gantry Nano Spire",
+  "kind": "building",
+  "category": "utility",
+  "description": "T3 monumental engineering spire (2400 buildpower, 680 range)",
+  "author": "Within Reason",
+  "modes": [
+    "standard"
+  ],
+  "tags": [
+    "t3",
+    "nano",
+    "build-turret",
+    "spire",
+    "builder",
+    "economy"
+  ],
+  "builders": {
+    "commander": [
+      "armcom",
+      "corcom",
+      "legcom"
+    ],
+    "t2": [
+      "armack",
+      "corack",
+      "legack",
+      "armacv",
+      "coracv",
+      "legacv",
+      "armaca",
+      "coraca",
+      "legaca"
+    ]
+  },
+  "options": [
+    {
+      "key": "commander_buildable",
+      "type": "bool",
+      "label": "Commander can build directly",
+      "default": false,
+      "effect": {
+        "kind": "builder_group",
+        "group": "commander"
+      }
+    },
+    {
+      "key": "t2_constructors",
+      "type": "bool",
+      "label": "T2 constructors can build",
+      "default": true,
+      "effect": {
+        "kind": "builder_group",
+        "group": "t2"
+      }
+    },
+    {
+      "key": "cost_mult",
+      "type": "number",
+      "label": "Cost multiplier",
+      "min": 0.25,
+      "max": 3.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "metalcost",
+          "energycost",
+          "buildtime"
+        ]
+      }
+    },
+    {
+      "key": "health_mult",
+      "type": "number",
+      "label": "Health multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "health"
+        ]
+      }
+    },
+    {
+      "key": "workertime_mult",
+      "type": "number",
+      "label": "Buildpower multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "workertime",
+          "reclaimspeed",
+          "repairspeed"
+        ]
+      }
+    },
+    {
+      "key": "range_mult",
+      "type": "number",
+      "label": "Build range multiplier",
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "builddistance"
+        ]
+      }
+    }
+  ]
+}
