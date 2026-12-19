@@ -6,12 +6,12 @@ return {
     footprintx=2, footprintz=2, movementclass="BOT2",
     maxacc=0.3, maxdec=0.22, maxslope=30, maxwaterdepth=10,
     collisionvolumetype="Box", collisionvolumeoffsets="0 8 0",
-    collisionvolumescales="10 16 10",
+    collisionvolumescales="10 17 10",
     sightdistance=370,
     explodeas="smallExplosionGeneric",
     selfdestructas="mediumExplosionGenericSelfd",
-    customparams={techlevel=1, model_author="Dust Column", unitgroup="builder"},
-    sounds={select={"sounds/zzz_dust_worker_select.wav"},ok={"sounds/zzz_dust_worker_ok.wav"}},
+    customparams={dustvoice="zzz_dust_worker", techlevel=1, model_author="Dust Column", unitgroup="builder"},
+
 
     builder=true, canassist=true, canrepair=true, canreclaim=true,
     workertime=65, builddistance=125, terraformSpeed=300,

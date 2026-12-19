@@ -1,14 +1,36 @@
-function script.Create() end
+local base = piece("base")
+local turret, barrel, flare = piece("turret"), piece("barrel"), piece("flare")
 
-local left,right=piece("left"),piece("right")
+local walkers = {}
+for j = 0, 0 do
+    walkers[j+1] = {
+        body = piece("body"..j),
+        arm = j == 0 and barrel or piece("arm"..j),
+        left = piece("thigh"..j.."l"), right = piece("thigh"..j.."r"),
+        shinL = piece("knee"..j.."l"), shinR = piece("knee"..j.."r"),
+    }
+end
+local function stride(w, phase, walking)
+    local swing = walking and math.sin(phase) or 0
+    local lift = walking and math.cos(phase) or 0
+    Turn(w.left, x_axis, swing * 0.61, 9)
+    Turn(w.right, x_axis, -swing * 0.61, 9)
+    Turn(w.shinL, x_axis, math.max(0, lift) * 0.89, 13)
+    Turn(w.shinR, x_axis, math.max(0, -lift) * 0.89, 13)
+    Move(w.body, y_axis, -0.61 * math.abs(swing), 9)
+    Turn(w.body, z_axis, swing * 0.068, 2)
+    Turn(w.body, y_axis, swing * 0.14, 3)
+    Turn(w.arm, z_axis, -swing * 0.12, 3)
+end
 local function Walk()
     SetSignalMask(4)
-    local step=0.55
+    local phase = 0
     while true do
-        Turn(left,x_axis,step,6)
-        Turn(right,x_axis,-step,6)
-        Sleep(190)
-        step=-step
+        for i,w in ipairs(walkers) do
+            stride(w, phase + i*2.3, true)
+        end
+        phase = (phase + math.pi/4) % (2*math.pi)
+        Sleep(91)
     end
 end
 function script.StartMoving()
@@ -17,20 +39,44 @@ function script.StartMoving()
 end
 function script.StopMoving()
     Signal(4)
-    Turn(left,x_axis,0,6)
-    Turn(right,x_axis,0,6)
+    for _,w in ipairs(walkers) do stride(w,0,false) end
 end
+function script.Create() end
+local ports = { flare }
 
-local turret,barrel,flare=piece("turret"),piece("barrel"),piece("flare")
+local nextPort = 1
+local function ReturnToRest()
+    SetSignalMask(16)
+    Sleep(2200)
+    Turn(turret,y_axis,0,2.3)
+    Turn(barrel,x_axis,0,1.9)
+end
 function script.AimFromWeapon1() return turret end
-function script.QueryWeapon1() return flare end
+function script.QueryWeapon1() return ports[nextPort] end
 function script.AimWeapon1(heading,pitch)
     Signal(2)
+    Signal(16)
     SetSignalMask(2)
-    Turn(turret,y_axis,heading,5)
-    Turn(barrel,x_axis,-pitch,4)
+    Turn(turret,y_axis,heading,6)
+    Turn(barrel,x_axis,-pitch,3.1)
     WaitForTurn(turret,y_axis)
     WaitForTurn(barrel,x_axis)
+    StartThread(ReturnToRest)
     return true
 end
-function script.Killed() return 0 end
+local function Kick()
+    SetSignalMask(32)
+    Move(barrel,z_axis,-0.53,42)
+    Sleep(75)
+    Move(barrel,z_axis,0,10)
+end
+
+function script.Shot1()
+    Signal(32)
+    StartThread(Kick)
+    nextPort = nextPort % #ports + 1
+end
+function script.Killed()
+    Explode(walkers[1].body,SFX.SHATTER)
+    return 0
+end

@@ -5,13 +5,13 @@ return {
     canmove=true, canpatrol=true, speed=119, turnrate=495,
     footprintx=2, footprintz=2, movementclass="TANK2",
     maxacc=0.095, maxdec=0.22, maxslope=14, maxwaterdepth=10,
-    collisionvolumetype="Box", collisionvolumeoffsets="0 12 0",
-    collisionvolumescales="26 24 34",
+    collisionvolumetype="Box", collisionvolumeoffsets="0 13 0",
+    collisionvolumescales="26 27 34",
     sightdistance=370,
     explodeas="mediumExplosionGeneric",
     selfdestructas="mediumExplosionGenericSelfd",
-    customparams={techlevel=2, model_author="Dust Column", unitgroup="weapon"},
-    sounds={select={"sounds/zzz_dust_rocket_buggy_select.wav"},ok={"sounds/zzz_dust_rocket_buggy_ok.wav"}},
+    customparams={dustvoice="zzz_dust_rocket_buggy", techlevel=2, model_author="Dust Column", unitgroup="weapon"},
+
 
     weapondefs = {
       main = {

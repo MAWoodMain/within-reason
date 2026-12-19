@@ -1,0 +1,114 @@
+{
+  "worker_select": {
+    "voice": "Mo - English with Arabic accent",
+    "line": "Another job?"
+  },
+  "worker_ok": {
+    "voice": "Mo - English with Arabic accent",
+    "line": "Pass me the shovel."
+  },
+  "rebel_select": {
+    "voice": "Ahmed - English & Slight Arab Accent",
+    "line": "Rifle ready."
+  },
+  "rebel_ok": {
+    "voice": "Ahmed - English & Slight Arab Accent",
+    "line": "Through the alleys!"
+  },
+  "rpg_trooper_select": {
+    "voice": "BILAL",
+    "line": "Where are their tanks?"
+  },
+  "rpg_trooper_ok": {
+    "voice": "BILAL",
+    "line": "Taking the high ground."
+  },
+  "angry_mob_select": {
+    "voice": "Harry - Fierce Warrior",
+    "line": "[shouting] Stand together!"
+  },
+  "angry_mob_ok": {
+    "voice": "Harry - Fierce Warrior",
+    "line": "[shouting] To the streets!"
+  },
+  "terrorist_select": {
+    "voice": "Callum - Husky Trickster",
+    "line": "[amused] I love a crowd!"
+  },
+  "terrorist_ok": {
+    "voice": "Callum - Husky Trickster",
+    "line": "Here I come!"
+  },
+  "sharpshooter_select": {
+    "voice": "Saleh - Saudi Storyteller, Warm & Soft",
+    "line": "[quietly] Keep it quiet."
+  },
+  "sharpshooter_ok": {
+    "voice": "Saleh - Saudi Storyteller, Warm & Soft",
+    "line": "[whispers] Out of sight."
+  },
+  "technical_select": {
+    "voice": "Majed - Saudi Accent, Friendly & Natural",
+    "line": "Room for one more!"
+  },
+  "technical_ok": {
+    "voice": "Majed - Saudi Accent, Friendly & Natural",
+    "line": "Hang on tight!"
+  },
+  "quad_cannon_select": {
+    "voice": "Saad",
+    "line": "Four barrels ready."
+  },
+  "quad_cannon_ok": {
+    "voice": "Saad",
+    "line": "Eyes on the sky."
+  },
+  "scorpion_select": {
+    "voice": "Ahmed - English & Slight Arab Accent",
+    "line": "Scorpion here."
+  },
+  "scorpion_ok": {
+    "voice": "Ahmed - English & Slight Arab Accent",
+    "line": "Kicking up dust!"
+  },
+  "marauder_select": {
+    "voice": "Jacob L. - Gritty Mobster & Crime Boss",
+    "line": "Heavy armour ready."
+  },
+  "marauder_ok": {
+    "voice": "Jacob L. - Gritty Mobster & Crime Boss",
+    "line": "Make way!"
+  },
+  "rocket_buggy_select": {
+    "voice": "Majed - Saudi Accent, Friendly & Natural",
+    "line": "Full tank, full rack!"
+  },
+  "rocket_buggy_ok": {
+    "voice": "Majed - Saudi Accent, Friendly & Natural",
+    "line": "[excited] Eat my dust!"
+  },
+  "scud_launcher_select": {
+    "voice": "Mo - English with Arabic accent",
+    "line": "Launcher standing by."
+  },
+  "scud_launcher_ok": {
+    "voice": "Mo - English with Arabic accent",
+    "line": "Moving the rig."
+  },
+  "bomb_truck_select": {
+    "voice": "Josh - Expressive Character Actor",
+    "line": "Special delivery."
+  },
+  "bomb_truck_ok": {
+    "voice": "Josh - Expressive Character Actor",
+    "line": "Coming through!"
+  },
+  "toxin_tractor_select": {
+    "voice": "Saleh - Saudi Storyteller, Warm & Soft",
+    "line": "Mind the fumes."
+  },
+  "toxin_tractor_ok": {
+    "voice": "Saleh - Saudi Storyteller, Warm & Soft",
+    "line": "Sealing the cab."
+  }
+}
