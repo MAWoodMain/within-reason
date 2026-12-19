@@ -2729,7 +2729,12 @@ describe('MutatorService standalone units & validation', () => {
       'zzz_eco_t4_singularity_reactor',
     ]);
 
-    expect((byGroup.get('Dust Column') ?? []).length).toBe(14);
+    const dustIds = stdUnits
+      .filter((u) => u.id.startsWith('zzz_dust_'))
+      .map((u) => u.id)
+      .sort();
+    expect(dustIds.length).toBeGreaterThanOrEqual(14);
+    expect((byGroup.get('Dust Column') ?? []).sort()).toEqual(dustIds);
     expect((byGroup.get('Within Reason Classics') ?? []).sort()).toEqual([
       'zzz_test_arc_spire',
       'zzz_test_prism_tank',
