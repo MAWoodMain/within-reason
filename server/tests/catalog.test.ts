@@ -687,6 +687,115 @@ describe('PresetStore', () => {
     expect(emptyBots?.bots).toBeUndefined();
     expect(store.list()).toHaveLength(7);
   });
+
+  it('persists, reloads, and sanitizes tierStart and bots[].startBranch with 3-way null/undefined semantics', () => {
+    const dir = makeTempDir('presets-tier-start-');
+    const filePath = path.join(dir, 'presets.json');
+    const store = new PresetStore(filePath);
+
+    // Built-in presets leave tierStart undefined
+    const builtIns = store.list();
+    expect(builtIns.every((p) => p.tierStart === undefined && !('tierStart' in p))).toBe(true);
+
+    // 1. Saving tierStart + bot startBranch persists and reloads verbatim
+    const savedTier = store.save({
+      name: 'T2 Vehicles Test',
+      modOptions: { startmetal: '1000' },
+      tierStart: { tier: 't2', ecoScale: 1.75 },
+      bots: [
+        {
+          allyTeamId: 1,
+          aiShortName: 'BARb',
+          aiKind: 'skirmish',
+          startBranch: 'vehicles',
+        },
+      ],
+    });
+    expect(savedTier.tierStart).toEqual({ tier: 't2', ecoScale: 1.75 });
+    expect(savedTier.bots?.[0]?.startBranch).toBe('vehicles');
+
+    // 2. Saving tierStart: null persists tierStart: null (distinct from undefined)
+    const savedNull = store.save({
+      name: 'Clear Tier Start',
+      modOptions: {},
+      tierStart: null,
+    });
+    expect(savedNull.tierStart).toBeNull();
+    expect('tierStart' in savedNull).toBe(true);
+
+    // 3. Out-of-range ecoScale clamps to [0.5, 3.0] and rounds to 2 decimals
+    const savedClampedHigh = store.save({
+      name: 'Clamped High',
+      modOptions: {},
+      tierStart: { tier: 't4', ecoScale: 5.0 },
+    });
+    expect(savedClampedHigh.tierStart).toEqual({ tier: 't4', ecoScale: 3.0 });
+
+    const savedClampedLow = store.save({
+      name: 'Clamped Low',
+      modOptions: {},
+      tierStart: { tier: 't3', ecoScale: 0.1 },
+    });
+    expect(savedClampedLow.tierStart).toEqual({ tier: 't3', ecoScale: 0.5 });
+
+    // Reload from disk and verify persistence
+    const reloaded = new PresetStore(filePath);
+    const reloadedList = reloaded.list();
+    const rTier = reloadedList.find((p) => p.id === savedTier.id);
+    expect(rTier?.tierStart).toEqual({ tier: 't2', ecoScale: 1.75 });
+    expect(rTier?.bots?.[0]?.startBranch).toBe('vehicles');
+
+    const rNull = reloadedList.find((p) => p.id === savedNull.id);
+    expect(rNull?.tierStart).toBeNull();
+    expect(rNull ? 'tierStart' in rNull : false).toBe(true);
+
+    const rHigh = reloadedList.find((p) => p.id === savedClampedHigh.id);
+    expect(rHigh?.tierStart).toEqual({ tier: 't4', ecoScale: 3.0 });
+
+    const rLow = reloadedList.find((p) => p.id === savedClampedLow.id);
+    expect(rLow?.tierStart).toEqual({ tier: 't3', ecoScale: 0.5 });
+
+    // Invalid tier, NaN ecoScale, and invalid startBranch on disk are stripped/ignored cleanly
+    const rawOnDisk = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Array<Record<string, unknown>>;
+    rawOnDisk.push(
+      {
+        id: 'corrupt-tier-preset',
+        name: 'Corrupt Tier',
+        builtIn: false,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        modOptions: {},
+        tierStart: { tier: 't99', ecoScale: 1.5 },
+        bots: [
+          {
+            allyTeamId: 1,
+            aiShortName: 'BARb',
+            aiKind: 'skirmish',
+            startBranch: 'submarines',
+          },
+        ],
+      },
+      {
+        id: 'out-of-range-disk-preset',
+        name: 'Disk Clamp',
+        builtIn: false,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        modOptions: {},
+        tierStart: { tier: 't2', ecoScale: 99 },
+      },
+    );
+    fs.writeFileSync(filePath, JSON.stringify(rawOnDisk, null, 2), 'utf8');
+
+    const afterRaw = new PresetStore(filePath).list();
+    const corrupt = afterRaw.find((p) => p.id === 'corrupt-tier-preset');
+    expect(corrupt).toBeDefined();
+    expect(corrupt?.tierStart).toBeUndefined();
+    expect('tierStart' in corrupt!).toBe(false);
+    expect(corrupt?.bots?.[0]?.startBranch).toBeUndefined();
+    expect('startBranch' in corrupt!.bots![0]!).toBe(false);
+
+    const diskClamped = afterRaw.find((p) => p.id === 'out-of-range-disk-preset');
+    expect(diskClamped?.tierStart).toEqual({ tier: 't2', ecoScale: 3.0 });
+  });
 });
 
 describe('MapStatsStore', () => {

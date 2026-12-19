@@ -7,6 +7,39 @@ export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random';
 export type AiKind = 'skirmish' | 'lua';
 export type StartPosType = 0 | 1 | 2 | 3;
 
+export type TierStartTier = 't2' | 't3' | 't4';
+export type TierStartBranch = 'auto' | 'bots' | 'vehicles' | 'air' | 'sea';
+
+export interface TierStartConfig {
+  tier: TierStartTier;
+  ecoScale: number;
+}
+
+export const TIER_START_ECO_SCALE_MIN = 0.5;
+export const TIER_START_ECO_SCALE_MAX = 3.0;
+export const TIER_START_ECO_SCALE_STEP = 0.25;
+export const TIER_START_ECO_SCALE_DEFAULT = 1.0;
+
+export const TIER_START_REQUIRED_T4_UNITS: readonly string[] = [
+  'zzz_eco_t4_singularity_reactor',
+  'zzz_eco_t4_matter_synthesizer',
+  'zzz_eco_t4_quantum_vault',
+  'zzz_eco_t4_nano_array',
+];
+
+export const TIER_START_RECOMMENDED_T4_UNITS: readonly string[] = [
+  ...TIER_START_REQUIRED_T4_UNITS,
+  'zzz_eco_t3_metal_extractor',
+];
+
+export const TIER_START_CUSTOM_T3_UNITS: readonly string[] = [
+  'zzz_eco_t3_metal_extractor',
+  'zzz_eco_t3_fusion_reactor',
+  'zzz_eco_t3_energy_converter',
+  'zzz_eco_t3_resource_vault',
+  'zzz_eco_t3_nano_spire',
+];
+
 export interface StartBoxRect {
   left: number;
   top: number;
@@ -152,6 +185,7 @@ export interface CustomLobbyConfig {
   mutators?: MutatorArchiveSpec[];
   /** Granular per-unit enabled IDs across custom mutator packs. */
   enabledCustomUnits?: string[];
+  tierStart?: TierStartConfig;
 }
 
 export interface LobbyChatMessage {
@@ -269,6 +303,7 @@ export interface LobbyPresetBot {
   aiOptions?: Record<string, string>;
   faction?: FactionChoice;
   handicap?: number;
+  startBranch?: TierStartBranch;
 }
 
 export interface LobbyPreset {
@@ -283,6 +318,7 @@ export interface LobbyPreset {
   startBoxes?: StartBoxRect[];
   bots?: LobbyPresetBot[];
   enabledCustomUnits?: string[];
+  tierStart?: TierStartConfig | null;
 }
 
 export type PlayerStatusKind = 'active' | 'resigned' | 'disconnected' | 'spectator';
@@ -425,6 +461,7 @@ export interface SlotAssignment {
   aiKind?: AiKind;
   aiDisplayName?: string;
   lane?: MobaLaneRole;
+  startBranch?: TierStartBranch;
 }
 
 export interface RoomMember {
@@ -570,6 +607,7 @@ export type ClientWsMessage =
       presetName?: string | null;
       mutatorIds?: string[];
       enabledCustomUnits?: string[];
+      tierStart?: TierStartConfig | null;
     }
   | {
       type: 'set_mod_options';
@@ -587,6 +625,7 @@ export type ClientWsMessage =
       faction?: FactionChoice;
       handicap?: number;
       lane?: MobaLaneRole;
+      startBranch?: TierStartBranch;
     }
   | { type: 'remove_slot'; playerNum: number }
   | {
@@ -608,6 +647,7 @@ export type ClientWsMessage =
       aiKind?: AiKind;
       aiOptions?: Record<string, string>;
       lane?: MobaLaneRole | null;
+      startBranch?: TierStartBranch | null;
     }
   | { type: 'balance_teams' }
   | { type: 'send_chat'; text: string }
