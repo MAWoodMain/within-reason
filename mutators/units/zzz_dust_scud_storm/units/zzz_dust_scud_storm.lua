@@ -14,7 +14,7 @@ return {
         range=4400, burst=9, burstrate=0.37, reloadtime=75, sprayangle=1420, accuracy=680,
         weaponvelocity=650, weaponacceleration=165, weapontimer=1.6, flighttime=18,
         turnrate=14000, areaofeffect=195, edgeeffectiveness=0.45, avoidfriendly=false,
-        explosiongenerator="custom:genericunitexplosion-huge-dirty", soundstart="Rockhvy1",
+        explosiongenerator="custom:genericunitexplosion-huge-dirty", soundstart="rockhvy1",
         customparams={area_onhit_ceg="acid-area-150-repeat",area_onhit_damageceg="acid-damage-gen",
             area_onhit_time=7,area_onhit_range=150,area_onhit_damage=20,area_onhit_resistance="dust"},
         damage={default=610,commanders=200,subs=0},

@@ -15,7 +15,7 @@ rows = [
     ("Rebel", 45, 195, 70, 260, 10, 4, 1, 8),
     ("RPG Trooper", 95, 280, 52, 460, 126, 1, 3, 36),
     ("Angry Mob", 270, 1500, 56, 205, 23, 9, 1.45, 24),
-    ("Terrorist", 90, 270, 108, 0, 0, 0, 0, 0),
+    ("Terrorist", 120, 270, 108, 0, 0, 0, 0, 0),
     ("Sharpshooter", 330, 260, 48, 680, 420, 1, 8, 8),
     ("Technical", 105, 570, 129, 295, 16, 6, 1.25, 12),
     ("Quad Cannon", 240, 1100, 75, 470, 14, 12, 1.6, 16),
@@ -212,6 +212,7 @@ def create(k, row):
         extra = "    canattack=true, kamikaze=true, kamikazedistance=47, kamikazeuseLOS=true, selfdestructcountdown=0,\n"
     (folder / "scripts" / (uid + ".lua")).write_text(script)
     width = 14 if foot and k != 3 else 32
+    energy, work = (1800, 2600) if k == 4 else (c * 9, c * 16)
     death = (
         "crawl_blastsml"
         if k == 4
@@ -224,7 +225,7 @@ def create(k, row):
     (folder / "units" / (uid + ".lua")).write_text(f"""return {{
   {uid} = {{
     objectname="{uid}.s3o", script="{uid}.lua", buildpic="{uid}.png",
-    metalcost={c}, energycost={c*9}, buildtime={c*16}, health={hp},
+    metalcost={c}, energycost={energy}, buildtime={work}, health={hp},
     canmove=true, canpatrol=true, speed={speed}, turnrate={1400 if foot else 495},
     footprintx={size}, footprintz={size}, movementclass="{'BOT' if foot else 'TANK'}{size}",
     maxacc={.3 if foot else .095}, maxdec=0.22, maxslope={30 if foot else 14}, maxwaterdepth=10,
