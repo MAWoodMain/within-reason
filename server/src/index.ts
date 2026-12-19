@@ -140,6 +140,38 @@ const LAUNCHER_DOWNLOAD_ALLOWLIST = new Set([
   'bar-resume-launcher-linux-amd64',
 ]);
 
+export const MIN_RECOMMENDED_LAUNCHER_VERSION = '0.2.0';
+
+function parseSemverTriplet(
+  version: string | null,
+): [number, number, number] | null {
+  if (!version) {
+    return null;
+  }
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  if (!match) {
+    return null;
+  }
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+export function isLauncherVersionOutdated(
+  version: string | null,
+  minVersion = MIN_RECOMMENDED_LAUNCHER_VERSION,
+): boolean {
+  const parsed = parseSemverTriplet(version);
+  const minParsed = parseSemverTriplet(minVersion);
+  if (!parsed || !minParsed) {
+    return true;
+  }
+  for (let i = 0; i < 3; i += 1) {
+    if (parsed[i] !== minParsed[i]) {
+      return parsed[i] < minParsed[i];
+    }
+  }
+  return false;
+}
+
 function isValidHostSecret(expected: string, provided: unknown): boolean {
   return typeof provided === 'string' && timingSafeEqualStrings(expected, provided);
 }
@@ -1607,15 +1639,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/rooms/:id/launch',
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
+        const roomId = req.params.id;
         const token = extractToken(req);
         const hostIp = options.hostIp ?? (req.hostname || '127.0.0.1');
         let payload;
         try {
-          payload = roomManager.getLaunchPayload(
-            req.params.id,
-            token,
-            hostIp,
-          );
+          payload = roomManager.getLaunchPayload(roomId, token, hostIp);
         } catch (err) {
           if (
             err instanceof RoomError &&
@@ -1625,6 +1654,37 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             return;
           }
           throw err;
+        }
+        const auth = roomManager.authenticateMember(roomId, token);
+        const clientHint =
+          req.header('x-bar-resume-client')?.trim().toLowerCase() ?? '';
+        if (auth && clientHint !== 'web-preview') {
+          const rawVer =
+            req.header('x-bar-resume-launcher-version')?.trim() ?? '';
+          const ua = req.header('user-agent')?.trim() ?? '';
+          const isNativeLauncher =
+            rawVer.length > 0 ||
+            /^(bar-resume-launcher\/|Go-http-client\/)/i.test(ua);
+          if (isNativeLauncher) {
+            const uaMatch = /^bar-resume-launcher\/([^\s]+)/i.exec(ua);
+            const launcherVersion =
+              rawVer.length > 0 ? rawVer : uaMatch ? uaMatch[1] : null;
+            const outdated = isLauncherVersionOutdated(
+              launcherVersion,
+              MIN_RECOMMENDED_LAUNCHER_VERSION,
+            );
+            const handshakeMsg: ServerWsMessage = {
+              type: 'launcher_handshake',
+              launcherVersion,
+              minRecommendedVersion: MIN_RECOMMENDED_LAUNCHER_VERSION,
+              outdated,
+            };
+            for (const c of clients) {
+              if (c.roomId === roomId && c.memberId === auth.memberId) {
+                sendWs(c.ws, handshakeMsg);
+              }
+            }
+          }
         }
         res.json(payload);
       } catch (err) {

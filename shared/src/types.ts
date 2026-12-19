@@ -605,4 +605,10 @@ export type ServerWsMessage =
       targetFrame?: number;
       telemetry?: MatchTelemetry;
     }
+  | {
+      type: 'launcher_handshake';
+      launcherVersion: string | null;
+      minRecommendedVersion: string;
+      outdated: boolean;
+    }
   | { type: 'error'; code: string; message: string };

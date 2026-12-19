@@ -11,6 +11,7 @@ import type {
 import {
   createCustomRoom,
   deletePreset,
+  fetchLaunchPayload,
   fetchMapCatalog,
   fetchModOptionsCatalog,
   fetchMutatorCatalog,
@@ -19,6 +20,13 @@ import {
   importChobbyPresets,
   savePreset,
 } from '../src/api.js';
+import {
+  buildLauncherHelpModalBody,
+  LAUNCHER_STATE_STORAGE_KEY,
+  loadLauncherState,
+  saveLauncherState,
+} from '../src/components/LauncherDownloadBox.js';
+import { LaunchPanel } from '../src/components/LaunchPanel.js';
 import {
   CUSTOM_UNIT_CATEGORIES,
   ModOptionsPanel,
@@ -1335,5 +1343,229 @@ describe('customLobbyLogic polygon lasso & custom unit option helpers', () => {
     expect(
       filterModOptions(opts, '', false, {}, true).map((o) => o.key),
     ).toEqual(['startmetal']);
+  });
+});
+
+describe('LauncherDownloadBox state persistence & contextual notice', () => {
+  function attachFakeStorage(initial: Record<string, string> = {}): Map<string, string> {
+    const store = new Map<string, string>(Object.entries(initial));
+    const fakeStorage = {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => {
+        store.clear();
+      },
+      key: (idx: number) => Array.from(store.keys())[idx] ?? null,
+      get length() {
+        return store.size;
+      },
+    } as Storage;
+    globalThis.window = {
+      ...(globalThis.window ?? {}),
+      localStorage: fakeStorage,
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    } as unknown as Window & typeof globalThis;
+    return store;
+  }
+
+  it('defaults to unknown when localStorage is unavailable or invalid and round-trips downloaded/verified/outdated states', () => {
+    // Missing localStorage -> safe fallback
+    globalThis.window = {} as unknown as Window & typeof globalThis;
+    expect(loadLauncherState()).toEqual({ status: 'unknown' });
+    expect(() => saveLauncherState({ status: 'downloaded' })).not.toThrow();
+
+    // Empty / malformed JSON -> unknown
+    const store = attachFakeStorage({
+      [LAUNCHER_STATE_STORAGE_KEY]: '{not-valid-json',
+    });
+    expect(loadLauncherState()).toEqual({ status: 'unknown' });
+
+    store.set(LAUNCHER_STATE_STORAGE_KEY, JSON.stringify({ status: 'bogus' }));
+    expect(loadLauncherState()).toEqual({ status: 'unknown' });
+
+    // Downloaded state
+    saveLauncherState({ status: 'downloaded', outdated: false });
+    expect(loadLauncherState()).toEqual({ status: 'downloaded', outdated: false });
+
+    // Verified + outdated state
+    saveLauncherState({
+      status: 'verified',
+      version: '0.1.0',
+      outdated: true,
+    });
+    expect(loadLauncherState()).toEqual({
+      status: 'verified',
+      version: '0.1.0',
+      outdated: true,
+    });
+
+    // Verified up-to-date state
+    saveLauncherState({
+      status: 'verified',
+      version: '0.2.0',
+      outdated: false,
+    });
+    expect(loadLauncherState()).toEqual({
+      status: 'verified',
+      version: '0.2.0',
+      outdated: false,
+    });
+  });
+
+  it('renders contextual warning and info notices at the top of buildLauncherHelpModalBody', () => {
+    createFakeDom();
+
+    const plainBody = buildLauncherHelpModalBody({ downloadsUnlocked: true });
+    expect(findNodes(plainBody, (n) => n.className.includes('launcher-help-notice'))).toHaveLength(0);
+
+    const warnBody = buildLauncherHelpModalBody({
+      downloadsUnlocked: true,
+      notice: {
+        tone: 'warning',
+        text: "Didn't see BAR open? Install the launcher once below.",
+      },
+    });
+    const warnNotices = findNodes(warnBody, (n) =>
+      n.className.includes('launcher-help-notice'),
+    );
+    expect(warnNotices).toHaveLength(1);
+    expect(warnNotices[0].className).toContain('tone-warning');
+    expect(warnNotices[0].getAttribute('role')).toBe('alert');
+    expect(warnNotices[0].textContent).toBe(
+      "Didn't see BAR open? Install the launcher once below.",
+    );
+    expect((warnBody as unknown as FakeNode).children[0]).toBe(warnNotices[0]);
+
+    const infoBody = buildLauncherHelpModalBody({
+      downloadsUnlocked: false,
+      notice: {
+        tone: 'info',
+        text: 'A newer launcher build is available.',
+      },
+    });
+    const infoNotices = findNodes(infoBody, (n) =>
+      n.className.includes('launcher-help-notice'),
+    );
+    expect(infoNotices).toHaveLength(1);
+    expect(infoNotices[0].className).toContain('tone-info');
+    expect(infoNotices[0].getAttribute('role')).toBe('status');
+    expect((infoBody as unknown as FakeNode).children[0]).toBe(infoNotices[0]);
+  });
+
+  it('sends X-Bar-Resume-Client: web-preview on fetchLaunchPayload and invokes LaunchPanel onLaunchClicked without preventing default', async () => {
+    const fetchSpy = mockJsonFetch(200, {
+      engineVersion: '2026',
+      gameType: 'Beyond All Reason',
+      mapName: 'Supreme Isthmus v2.1',
+      hostIp: '127.0.0.1',
+      hostPort: 8452,
+      myPlayerName: 'Player1',
+      myPasswd: 'secret',
+    });
+    await fetchLaunchPayload('room-1', 'tok-1');
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/rooms/room-1/launch?token=tok-1',
+      {
+        credentials: 'same-origin',
+        headers: {
+          'X-Bar-Resume-Client': 'web-preview',
+        },
+      },
+    );
+
+    const { root } = createFakeDom();
+    (globalThis.window as unknown as { location: { origin: string } }).location = {
+      origin: 'http://localhost:3000',
+    };
+    const onLaunchClicked = vi.fn();
+    const panel = new LaunchPanel(root, {
+      onSetReady: () => {},
+      onStartMatch: () => {},
+      onForceStart: () => {},
+      onStopMatch: () => {},
+      onLaunchClicked,
+    });
+
+    const baseState: RoomState = {
+      roomId: 'room-1',
+      mode: 'custom',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      replay: null,
+      targetFrame: 0,
+      maxAIsPerWorker: 24,
+      slots: [
+        {
+          playerNum: 0,
+          originalName: 'Player1',
+          teamId: 0,
+          allyTeamId: 0,
+          originalStatus: 'active',
+          lastCommandFrame: null,
+          mode: 'human',
+          claimedByMemberId: 'm1',
+          claimedByName: 'Player1',
+        },
+      ],
+      members: [
+        {
+          memberId: 'm1',
+          displayName: 'Player1',
+          isHost: true,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 0,
+        },
+      ],
+      matchStatus: 'LIVE',
+    };
+
+    // Collapsed dock click fires onLaunchClicked without preventDefault
+    panel.render(baseState, 'm1', 'tok-1', true);
+    const collapsedLink = findNodes(root, (n) =>
+      n.className.includes('launch-cta'),
+    )[0];
+    let prevented = false;
+    collapsedLink.dispatch('click', {
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    expect(onLaunchClicked).toHaveBeenCalledTimes(1);
+    expect(prevented).toBe(false);
+
+    // Expand panel and test expanded link
+    const collapseBtn = findNodes(root, (n) =>
+      n.className.includes('launch-collapse-btn'),
+    )[0];
+    collapseBtn.click();
+    const expandedLink = findNodes(root, (n) =>
+      n.className.includes('launch-cta'),
+    )[0];
+    expandedLink.dispatch('click', {
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    expect(onLaunchClicked).toHaveBeenCalledTimes(2);
+    expect(prevented).toBe(false);
+
+    // Disabled (IDLE) launch link does NOT call onLaunchClicked and prevents default
+    panel.render({ ...baseState, matchStatus: 'IDLE' }, 'm1', 'tok-1', true);
+    const disabledLink = findNodes(root, (n) =>
+      n.className.includes('launch-cta'),
+    )[0];
+    disabledLink.dispatch('click', {
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    expect(onLaunchClicked).toHaveBeenCalledTimes(2);
+    expect(prevented).toBe(true);
   });
 });

@@ -267,3 +267,16 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - Added `CustomUnitCategory` (`economy`, `defense`, `ground`, `air`, `naval`, `experimental`, `utility`) in `shared/src/types.ts`, `pack.json`, and `MutatorService`.
   - Replaced "Custom Unit Packs (Mutators)" cards in `ModOptionsPanel` with a compact `Custom Units` bar + `Manage Custom Units` modal flattening all units into functional categories (`Economy & Energy`, `Defense & Fortifications`, `Ground Combat`, `Air & Gunships`) with search, category tabs, `Enable All`/`Clear All`, per-unit toggles, and live scroll-preserving `Options ▾` drawers.
 - **Verification:** `npm run build && npm run typecheck && npm test` passed (`14/14` test files, `138/138` tests). Live browser verification confirmed default `210px` collapsed sidebar, top-bar `⬇ Launcher | ? | Leave`, `0` map `.meta-chip` boxes + working `ⓘ` popover, and the functional Custom Units modal with `0` console errors.
+
+---
+
+### 2026-12-19 00:10 UTC — Launcher Availability Sense, Launch-Click Watchdog & Version Handshake (`feat/custom-unit-mutators`)
+- **Go Launcher `0.2.0` (`launcher/internal/launch/launch.go`, `main.go`, `launcher/dist/`):**
+  - Exported `LauncherVersion = "0.2.0"`, set `User-Agent: bar-resume-launcher/0.2.0` and `X-Bar-Resume-Launcher-Version: 0.2.0` on `/launch` and mutator download requests, and rebuilt both Linux (`bar-resume-launcher-linux-amd64`) and Windows (`bar-resume-launcher-windows-amd64.exe`) binaries.
+- **Server Handshake & Semver Check (`server/src/index.ts`, `shared/src/types.ts`):**
+  - Added `launcher_handshake` WS event emitted strictly to the launching member when `GET /api/rooms/:id/launch` is called by the native Go launcher (`X-Bar-Resume-Launcher-Version` or `bar-resume-launcher/` / `Go-http-client/` UA, explicitly ignoring `X-Bar-Resume-Client: web-preview`).
+  - Added `isLauncherVersionOutdated` against `MIN_RECOMMENDED_LAUNCHER_VERSION = '0.2.0'` so legacy `0.1.0` launchers trigger `outdated: true`.
+- **Web UI Sense & Watchdog (`web/src/main.ts`, `LaunchPanel.ts`, `LauncherDownloadBox.ts`, `api.ts`, `styles.css`):**
+  - Persists browser launcher state in `localStorage` (`bar_resume_launcher_state`): first-time visitors see a subtle amber `.is-first-visit` highlight on top-bar `⬇ Launcher`, verified users see a quiet `.is-verified` state, and outdated launchers switch to amber `⬇ Update Launcher` + non-blocking warning banner.
+  - Clicking `Launch BAR` runs a `3200ms` watchdog that cancels on `launcher_handshake`, `window.blur`, or `document.visibilitychange`, and otherwise opens the Launcher Help & Download modal with a contextual warning notice.
+- **Verification:** `npm run build && npm run typecheck && npm test` (`14/14` test files, `143/143` tests) and `cd launcher && go test ./...` all passed.

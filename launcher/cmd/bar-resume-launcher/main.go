@@ -20,7 +20,7 @@ import (
 	"bar-resume/launcher/internal/uri"
 )
 
-const version = "0.1.0"
+const version = launch.LauncherVersion
 
 func main() {
 	interactive := len(os.Args) <= 1 && isInteractiveTerminal(os.Stdin)

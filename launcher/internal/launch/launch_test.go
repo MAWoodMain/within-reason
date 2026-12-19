@@ -298,6 +298,12 @@ func TestFetchLaunchPayload(t *testing.T) {
 			if r.URL.Query().Get("token") != "secret-tok" {
 				t.Errorf("token query = %q, want secret-tok", r.URL.Query().Get("token"))
 			}
+			if gotUA := r.Header.Get("User-Agent"); gotUA != "bar-resume-launcher/0.2.0" {
+				t.Errorf("User-Agent = %q, want %q", gotUA, "bar-resume-launcher/0.2.0")
+			}
+			if gotVer := r.Header.Get("X-Bar-Resume-Launcher-Version"); gotVer != "0.2.0" {
+				t.Errorf("X-Bar-Resume-Launcher-Version = %q, want %q", gotVer, "0.2.0")
+			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(want)
 		}))

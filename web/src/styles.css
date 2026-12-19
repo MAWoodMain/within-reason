@@ -359,6 +359,50 @@ body {
   color: var(--accent);
 }
 
+.header-launcher-dl-btn.is-first-visit {
+  color: #fde68a;
+  background: rgba(242, 169, 0, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(242, 169, 0, 0.45);
+}
+
+.header-launcher-dl-btn.is-first-visit::before {
+  content: '';
+  display: inline-block;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.header-launcher-dl-btn.is-outdated {
+  color: #fde68a;
+  background: var(--warn-bg);
+  box-shadow: inset 0 0 0 1px rgba(242, 169, 0, 0.72);
+}
+
+.header-launcher-dl-btn.is-outdated::before {
+  content: '';
+  display: inline-block;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--accent-hover);
+  box-shadow: 0 0 6px rgba(242, 169, 0, 0.65);
+  flex: none;
+}
+
+.header-launcher-dl-btn.is-verified {
+  color: var(--text-muted);
+}
+
+.header-launcher-dl-btn.is-verified::after {
+  content: '✓';
+  color: var(--green);
+  font-size: 0.72rem;
+  line-height: 1;
+}
+
 .header-ws-pill.tone-live {
   border-color: rgba(34, 197, 94, 0.65);
   background: var(--green-bg);
@@ -822,6 +866,12 @@ body {
   background: var(--red-bg);
   color: #fecdd3;
   font-size: 0.9rem;
+}
+
+.alert-banner.is-warning {
+  border-color: rgba(242, 169, 0, 0.65);
+  background: var(--warn-bg);
+  color: #fde68a;
 }
 
 .field-error {
@@ -2618,6 +2668,26 @@ body {
   color: #fde68a;
   font-size: 0.82rem;
   line-height: 1.4;
+}
+
+.launcher-help-notice {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.launcher-help-notice.tone-warning {
+  border: 1px solid rgba(242, 169, 0, 0.6);
+  background: var(--warn-bg);
+  color: #fde68a;
+}
+
+.launcher-help-notice.tone-info {
+  border: 1px solid var(--armada-border);
+  background: var(--armada-tint);
+  color: #bae6fd;
 }
 
 /* Header Mode Pill */

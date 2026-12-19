@@ -27,6 +27,10 @@ import { type AuthSession, CreateRoomView } from './components/CreateRoom.js';
 import {
   buildLauncherHelpModalBody,
   detectLauncherPlatform,
+  type LauncherHelpNotice,
+  type LauncherInstallState,
+  loadLauncherState,
+  saveLauncherState,
 } from './components/LauncherDownloadBox.js';
 import { LaunchPanel } from './components/LaunchPanel.js';
 import { LobbyChat } from './components/LobbyChat.js';
@@ -130,13 +134,15 @@ class LobbyApp {
   private workspaceMode: RoomMode | null = null;
   private socket: RoomSocketClient | null = null;
   private wsState: WsConnectionState = 'closed';
-  private toastError = '';
+  private toastMessage = '';
+  private toastTone: 'error' | 'warning' = 'error';
 
   private brandAccentEl!: HTMLElement;
   private headerModeEl!: HTMLElement;
   private headerStatusEl!: HTMLElement;
   private headerRoomEl!: HTMLElement;
   private headerCopyLinkBtn!: HTMLButtonElement;
+  private headerLauncherDlBtn!: HTMLButtonElement;
   private headerLeaveBtn!: HTMLButtonElement;
   private copyLinkTimer: number | null = null;
   private copyAnnounceToggle = false;
@@ -153,6 +159,9 @@ class LobbyApp {
   private lobbyChat: LobbyChat | null = null;
   private chatFloatingEl: HTMLElement | null = null;
   private downloadsUnlocked = false;
+  private launcherState: LauncherInstallState = loadLauncherState();
+  private launchWatchdogTimer: number | null = null;
+  private launchWatchdogCleanup: (() => void) | null = null;
   private launcherModalEl: HTMLElement | null = null;
   private launcherModalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private launcherModalReturnFocus: HTMLElement | null = null;
@@ -296,7 +305,7 @@ class LobbyApp {
     });
 
     const platform = detectLauncherPlatform();
-    const headerLauncherDlBtn = el('button', {
+    this.headerLauncherDlBtn = el('button', {
       className: 'btn btn-secondary btn-xs header-launcher-dl-btn',
       text: '⬇ Launcher',
       attrs: {
@@ -305,9 +314,10 @@ class LobbyApp {
         'aria-label': `Download BAR Resume Launcher (${platform.fileName})`,
       },
     });
-    headerLauncherDlBtn.addEventListener('click', () => {
+    this.headerLauncherDlBtn.addEventListener('click', () => {
       void this.handleHeaderLauncherDownload();
     });
+    this.updateHeaderLauncherButton();
 
     const headerLauncherHelpBtn = el('button', {
       className: 'btn btn-secondary btn-xs header-launcher-help-btn',
@@ -325,7 +335,7 @@ class LobbyApp {
     const headerLauncherGroup = el(
       'div',
       { className: 'header-launcher-group' },
-      headerLauncherDlBtn,
+      this.headerLauncherDlBtn,
       headerLauncherHelpBtn,
     );
 
@@ -386,6 +396,7 @@ class LobbyApp {
   }
 
   private teardownPanels(): void {
+    this.clearLaunchWatchdog();
     this.replayPreview?.destroy();
     this.replayPreview = null;
     this.timelinePicker = null;
@@ -445,7 +456,7 @@ class LobbyApp {
     this.session = session;
     this.roomState = initialState;
     this.downloadsUnlocked = true;
-    this.toastError = '';
+    this.toastMessage = '';
     saveSession(session);
 
     const targetPath = `/room/${encodeURIComponent(session.roomId)}`;
@@ -503,6 +514,21 @@ class LobbyApp {
               : {}),
           };
           this.renderLobbyState();
+        }
+      },
+      onLauncherHandshake: (msg) => {
+        this.clearLaunchWatchdog();
+        this.launcherState = {
+          status: 'verified',
+          version: msg.launcherVersion,
+          outdated: msg.outdated,
+        };
+        saveLauncherState(this.launcherState);
+        this.updateHeaderLauncherButton();
+        if (msg.outdated) {
+          this.showToastWarning(
+            'Your BAR Resume Launcher is outdated — click Update Launcher in the top bar for full custom-unit support.',
+          );
         }
       },
       onError: (_code, message) => {
@@ -838,6 +864,9 @@ class LobbyApp {
       onCollapsedChange: (collapsed) => {
         workspace.classList.toggle('is-sidebar-collapsed', collapsed);
       },
+      onLaunchClicked: () => {
+        this.startLaunchWatchdog();
+      },
     });
     workspace.classList.toggle(
       'is-sidebar-collapsed',
@@ -882,7 +911,7 @@ class LobbyApp {
     if (window.location.pathname !== '/') {
       window.history.replaceState(null, '', '/');
     }
-    this.toastError = '';
+    this.toastMessage = '';
     this.renderToast();
     await leaveRoomSession().catch(() => {});
     const authStatus = await fetchAuthStatus().catch(() => ({
@@ -905,13 +934,105 @@ class LobbyApp {
     }
   }
 
+  private updateHeaderLauncherButton(): void {
+    if (!this.headerLauncherDlBtn) return;
+    const btn = this.headerLauncherDlBtn;
+    btn.classList.remove('is-first-visit', 'is-outdated', 'is-verified');
+
+    if (this.launcherState.outdated === true) {
+      const tip = 'Launcher update available — download latest build';
+      btn.textContent = '⬇ Update Launcher';
+      btn.classList.add('is-outdated');
+      btn.setAttribute('title', tip);
+      btn.setAttribute('aria-label', tip);
+    } else if (this.launcherState.status === 'unknown') {
+      const tip = 'Download BAR Resume Launcher (required to join matches)';
+      btn.textContent = '⬇ Launcher';
+      btn.classList.add('is-first-visit');
+      btn.setAttribute('title', tip);
+      btn.setAttribute('aria-label', tip);
+    } else if (this.launcherState.status === 'verified') {
+      const tip = `BAR Resume Launcher verified${this.launcherState.version ? ` (v${this.launcherState.version})` : ''}`;
+      btn.textContent = '⬇ Launcher';
+      btn.classList.add('is-verified');
+      btn.setAttribute('title', tip);
+      btn.setAttribute('aria-label', tip);
+    } else {
+      const platform = detectLauncherPlatform();
+      const tip = `Download BAR Resume Launcher (${platform.fileName})`;
+      btn.textContent = '⬇ Launcher';
+      btn.setAttribute('title', tip);
+      btn.setAttribute('aria-label', tip);
+    }
+  }
+
+  private clearLaunchWatchdog(): void {
+    if (this.launchWatchdogTimer !== null) {
+      window.clearTimeout(this.launchWatchdogTimer);
+      this.launchWatchdogTimer = null;
+    }
+    if (this.launchWatchdogCleanup) {
+      this.launchWatchdogCleanup();
+      this.launchWatchdogCleanup = null;
+    }
+  }
+
+  private startLaunchWatchdog(): void {
+    this.clearLaunchWatchdog();
+    let sawFocusLoss = false;
+
+    const onBlur = () => {
+      sawFocusLoss = true;
+      this.clearLaunchWatchdog();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        sawFocusLoss = true;
+        this.clearLaunchWatchdog();
+      }
+    };
+
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    this.launchWatchdogCleanup = () => {
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+
+    this.launchWatchdogTimer = window.setTimeout(() => {
+      this.clearLaunchWatchdog();
+      if (!sawFocusLoss && this.session) {
+        this.openLauncherHelpModal({
+          notice: {
+            tone: 'warning',
+            text: "Didn't see BAR open? Your browser didn't detect the BAR Resume Launcher — download and run it once below, then click Launch BAR again.",
+          },
+        });
+      }
+    }, 3200);
+  }
+
   private async handleHeaderLauncherDownload(): Promise<void> {
     if (!this.session) {
       await this.refreshEntryDownloadStatus();
     }
     if (!this.downloadsUnlocked) {
-      this.openLauncherHelpModal();
+      this.openLauncherHelpModal(
+        this.launcherState.outdated
+          ? {
+              notice: {
+                tone: 'warning',
+                text: 'A newer launcher build is available — download it below for full custom-unit support.',
+              },
+            }
+          : undefined,
+      );
       return;
+    }
+    if (this.launcherState.status === 'unknown' || this.launcherState.outdated) {
+      this.launcherState = { status: 'downloaded', outdated: false };
+      saveLauncherState(this.launcherState);
+      this.updateHeaderLauncherButton();
     }
     const platform = detectLauncherPlatform();
     const link = el('a', {
@@ -930,10 +1051,21 @@ class LobbyApp {
     if (!this.session) {
       await this.refreshEntryDownloadStatus();
     }
-    this.openLauncherHelpModal();
+    this.openLauncherHelpModal(
+      this.launcherState.outdated
+        ? {
+            notice: {
+              tone: 'warning',
+              text: 'A newer launcher build is available — download it below for full custom-unit support.',
+            },
+          }
+        : undefined,
+    );
   }
 
-  private openLauncherHelpModal(): void {
+  private openLauncherHelpModal(options?: {
+    notice?: LauncherHelpNotice;
+  }): void {
     this.closeLauncherHelpModal();
     this.launcherModalReturnFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -975,7 +1107,10 @@ class LobbyApp {
         }),
         closeBtn,
       ),
-      buildLauncherHelpModalBody({ downloadsUnlocked: this.downloadsUnlocked }),
+      buildLauncherHelpModalBody({
+        downloadsUnlocked: this.downloadsUnlocked,
+        notice: options?.notice,
+      }),
     );
 
     overlay.addEventListener('click', (e) => {
@@ -1107,30 +1242,47 @@ class LobbyApp {
   }
 
   private showToastError(message: string): void {
-    this.toastError = message;
+    this.toastMessage = message;
+    this.toastTone = 'error';
+    this.renderToast();
+    this.liveAnnouncer.textContent = message;
+  }
+
+  private showToastWarning(message: string): void {
+    this.toastMessage = message;
+    this.toastTone = 'warning';
     this.renderToast();
     this.liveAnnouncer.textContent = message;
   }
 
   private renderToast(): void {
     clearChildren(this.alertContainer);
-    if (!this.toastError) return;
+    if (!this.toastMessage) return;
 
+    const isWarning = this.toastTone === 'warning';
     const dismissBtn = el('button', {
       className: 'btn btn-ghost btn-xs',
       text: 'Dismiss',
-      attrs: { type: 'button', 'aria-label': 'Dismiss error message' },
+      attrs: {
+        type: 'button',
+        'aria-label': isWarning
+          ? 'Dismiss warning message'
+          : 'Dismiss error message',
+      },
     });
     dismissBtn.addEventListener('click', () => {
-      this.toastError = '';
+      this.toastMessage = '';
       this.renderToast();
     });
 
     this.alertContainer.append(
       el(
         'div',
-        { className: 'alert-banner is-error toast-banner', attrs: { role: 'alert' } },
-        el('span', { text: this.toastError }),
+        {
+          className: `alert-banner ${isWarning ? 'is-warning' : 'is-error'} toast-banner`,
+          attrs: { role: isWarning ? 'status' : 'alert' },
+        },
+        el('span', { text: this.toastMessage }),
         dismissBtn,
       ),
     );

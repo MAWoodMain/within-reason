@@ -4,6 +4,60 @@ export const LAUNCHER_WINDOWS_DOWNLOAD_PATH =
   '/downloads/bar-resume-launcher-windows-amd64.exe';
 export const LAUNCHER_LINUX_DOWNLOAD_PATH =
   '/downloads/bar-resume-launcher-linux-amd64';
+export const LAUNCHER_STATE_STORAGE_KEY = 'bar_resume_launcher_state';
+
+export interface LauncherInstallState {
+  status: 'unknown' | 'downloaded' | 'verified';
+  version?: string | null;
+  outdated?: boolean;
+}
+
+function resolveLocalStorage(): Storage | undefined {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    return window.localStorage;
+  }
+  if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
+    return (globalThis as { localStorage?: Storage }).localStorage;
+  }
+  return undefined;
+}
+
+export function loadLauncherState(): LauncherInstallState {
+  try {
+    const storage = resolveLocalStorage();
+    if (!storage) return { status: 'unknown' };
+    const raw = storage.getItem(LAUNCHER_STATE_STORAGE_KEY);
+    if (!raw) return { status: 'unknown' };
+    const parsed = JSON.parse(raw) as Partial<LauncherInstallState>;
+    if (
+      parsed &&
+      (parsed.status === 'unknown' ||
+        parsed.status === 'downloaded' ||
+        parsed.status === 'verified')
+    ) {
+      return {
+        status: parsed.status,
+        ...(parsed.version !== undefined ? { version: parsed.version } : {}),
+        ...(typeof parsed.outdated === 'boolean'
+          ? { outdated: parsed.outdated }
+          : {}),
+      };
+    }
+    return { status: 'unknown' };
+  } catch {
+    return { status: 'unknown' };
+  }
+}
+
+export function saveLauncherState(state: LauncherInstallState): void {
+  try {
+    const storage = resolveLocalStorage();
+    if (!storage) return;
+    storage.setItem(LAUNCHER_STATE_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota / private-browsing failures
+  }
+}
 
 declare const __BAR_RESUME_GIT_SHA__: string | undefined;
 
@@ -115,12 +169,32 @@ function buildLauncherGuide(): HTMLDivElement {
   return guide;
 }
 
+export interface LauncherHelpNotice {
+  tone: 'info' | 'warning';
+  text: string;
+}
+
 function buildLauncherDownloadBody(
   className: string,
-  options?: { downloadsUnlocked?: boolean },
+  options?: {
+    downloadsUnlocked?: boolean;
+    notice?: LauncherHelpNotice;
+  },
 ): HTMLDivElement {
   const body = el('div', { className });
   const locked = options?.downloadsUnlocked === false;
+
+  if (options?.notice?.text) {
+    body.append(
+      el('div', {
+        className: `launcher-help-notice tone-${options.notice.tone}`,
+        text: options.notice.text,
+        attrs: {
+          role: options.notice.tone === 'warning' ? 'alert' : 'status',
+        },
+      }),
+    );
+  }
 
   if (locked) {
     body.append(
@@ -213,6 +287,7 @@ function buildLauncherDownloadBody(
 
 export function buildLauncherHelpModalBody(options?: {
   downloadsUnlocked?: boolean;
+  notice?: LauncherHelpNotice;
 }): HTMLElement {
   return buildLauncherDownloadBody('launcher-help-modal-body', options);
 }

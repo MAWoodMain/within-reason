@@ -26,6 +26,8 @@ import (
 )
 
 const (
+	// LauncherVersion is the semantic version reported by --version and HTTP request headers.
+	LauncherVersion        = "0.2.0"
 	maxLaunchPayloadBytes  = 64 * 1024
 	maxErrorBodyBytes      = 4 * 1024
 	defaultHTTPTimeout     = 15 * time.Second
@@ -384,6 +386,7 @@ func FetchLaunchPayload(ctx context.Context, client *http.Client, serverBase, ro
 		return LaunchPayload{}, fmt.Errorf("build launch request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
+	setLauncherHeaders(req)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -418,6 +421,11 @@ func FetchLaunchPayload(ctx context.Context, client *http.Client, serverBase, ro
 	}
 
 	return payload, nil
+}
+
+func setLauncherHeaders(req *http.Request) {
+	req.Header.Set("User-Agent", "bar-resume-launcher/"+LauncherVersion)
+	req.Header.Set("X-Bar-Resume-Launcher-Version", LauncherVersion)
 }
 
 // RenderClientScript emits the exact Recoil client [GAME] TDF script.txt block.
@@ -1692,6 +1700,7 @@ func downloadAndVerifyMutator(
 	if err != nil {
 		return fmt.Errorf("build mutator request for %q: %w", fileName, err)
 	}
+	setLauncherHeaders(req)
 
 	resp, err := client.Do(req)
 	if err != nil {

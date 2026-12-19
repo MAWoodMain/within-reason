@@ -346,6 +346,9 @@ export async function fetchLaunchPayload(
     `/api/rooms/${encodeURIComponent(roomId)}/launch?token=${encodeURIComponent(token)}`,
     {
       credentials: 'same-origin',
+      headers: {
+        'X-Bar-Resume-Client': 'web-preview',
+      },
     },
   );
   return parseJsonResponse<LaunchPayload>(res);
@@ -550,6 +553,11 @@ export interface RoomSocketHandlers {
     targetFrame?: number;
     telemetry?: MatchTelemetry;
   }) => void;
+  onLauncherHandshake?: (msg: {
+    launcherVersion: string | null;
+    minRecommendedVersion: string;
+    outdated: boolean;
+  }) => void;
   onError: (code: string, message: string) => void;
   onConnectionChange: (state: WsConnectionState) => void;
 }
@@ -636,6 +644,12 @@ export class RoomSocketClient {
           currentFrame: msg.currentFrame,
           targetFrame: msg.targetFrame,
           telemetry: msg.telemetry,
+        });
+      } else if (msg.type === 'launcher_handshake') {
+        this.handlers.onLauncherHandshake?.({
+          launcherVersion: msg.launcherVersion,
+          minRecommendedVersion: msg.minRecommendedVersion,
+          outdated: msg.outdated,
         });
       } else if (msg.type === 'error') {
         this.handlers.onError(msg.code, msg.message);

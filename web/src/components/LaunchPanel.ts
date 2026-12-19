@@ -28,6 +28,7 @@ export interface LaunchPanelProps {
   onLeaveRoom?: () => void;
   onKickMember?: (memberId: string) => void;
   onCollapsedChange?: (collapsed: boolean) => void;
+  onLaunchClicked?: () => void;
 }
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'bar_resume_sidebar_collapsed';
@@ -590,7 +591,11 @@ export class LaunchPanel {
                 }),
           },
         });
-        if (!launchEnabled) {
+        if (launchEnabled) {
+          launchLink.addEventListener('click', () => {
+            this.props.onLaunchClicked?.();
+          });
+        } else {
           launchLink.addEventListener('click', (e) => {
             e.preventDefault();
           });
@@ -810,7 +815,11 @@ export class LaunchPanel {
               }),
         },
       });
-      if (!launchEnabled) {
+      if (launchEnabled) {
+        launchLink.addEventListener('click', () => {
+          this.props.onLaunchClicked?.();
+        });
+      } else {
         launchLink.addEventListener('click', (e) => {
           e.preventDefault();
         });
