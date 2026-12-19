@@ -3172,6 +3172,174 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(clearedOnT4Msg.state.customLobby!.mutators![0].id).toMatch(
       /^custom-std-[0-9a-f]{12}$/,
     );
+
+    // 8. Clearing tierStart: null while custom units remain enabled transitions custom-std-* -> custom-units-*
+    const withUnitAndTier = helper.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.tierStart?.tier === 't2' &&
+        m.state.customLobby?.enabledCustomUnits?.includes('zzz_test_arc_spire') ===
+          true,
+    );
+    helper.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        enabledCustomUnits: ['zzz_test_arc_spire'],
+        tierStart: { tier: 't2', ecoScale: 1.0 },
+      }),
+    );
+    const withUnitMsg = await withUnitAndTier;
+    if (withUnitMsg.type !== 'room_state') throw new Error('expected room_state');
+    expect(withUnitMsg.state.customLobby!.mutators![0].id).toMatch(
+      /^custom-std-[0-9a-f]{12}$/,
+    );
+
+    const clearTierKeepUnits = helper.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.tierStart === undefined &&
+        m.state.customLobby?.mutators?.[0]?.id.startsWith('custom-units-') ===
+          true,
+    );
+    helper.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        tierStart: null,
+      }),
+    );
+    const unitsOnlyMsg = await clearTierKeepUnits;
+    if (unitsOnlyMsg.type !== 'room_state') throw new Error('expected room_state');
+    expect(unitsOnlyMsg.state.customLobby?.enabledCustomUnits).toEqual([
+      'zzz_test_arc_spire',
+    ]);
+    const unitsOnlySpec = unitsOnlyMsg.state.customLobby!.mutators![0];
+    expect(unitsOnlySpec.id).toMatch(/^custom-units-[0-9a-f]{12}$/);
+    const unitsOnlyDl = await fetch(
+      `${baseUrl}${unitsOnlySpec.downloadUrl}?token=${encodeURIComponent(created.hostToken)}`,
+    );
+    expect(unitsOnlyDl.status).toBe(200);
+    const unitsOnlyEntries = JSON.parse(
+      execFileSync(
+        'python3',
+        [
+          '-c',
+          'import io, json, sys, zipfile; zf=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); print(json.dumps(sorted(zf.namelist())))',
+        ],
+        { input: Buffer.from(await unitsOnlyDl.arrayBuffer()), encoding: 'utf8' },
+      ),
+    ) as string[];
+    expect(unitsOnlyEntries).toContain('units/zzz_test_arc_spire.lua');
+    expect(unitsOnlyEntries).not.toContain('luarules/gadgets/zzz_tier_start.lua');
+  });
+
+  it('keeps legacy mutatorIds pack archives intact across gameType re-stamps and start_match', async () => {
+    const tmpMutDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-legacy-pack-'));
+    cleanups.push(() => {
+      fs.rmSync(tmpMutDir, { recursive: true, force: true });
+    });
+    const packDir = path.join(tmpMutDir, 'legacy_pack');
+    fs.mkdirSync(path.join(packDir, 'units'), { recursive: true });
+    fs.writeFileSync(
+      path.join(packDir, 'pack.json'),
+      JSON.stringify({
+        id: 'legacy_pack',
+        name: 'Legacy Pack',
+        shortName: 'LGP',
+        version: 'v1',
+        mutator: 'LegacyPack',
+        description: 'Legacy test pack',
+        units: [
+          {
+            id: 'zzz_legacy_bot',
+            name: 'Legacy Bot',
+            kind: 'unit',
+            description: 'Test bot',
+          },
+        ],
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(packDir, 'units', 'zzz_legacy_bot.lua'),
+      'return { zzz_legacy_bot = { name = "Legacy Bot", health = 100 } }\n',
+      'utf8',
+    );
+
+    const legacySvc = new MutatorService({
+      mutatorsDirs: [tmpMutDir],
+      cacheDir: tmpMutDir,
+      quietDiagnostics: true,
+    });
+    const startedContexts: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      mutatorService: legacySvc,
+      matchController: {
+        async startMatch(ctx) {
+          startedContexts.push(ctx);
+          ctx.emitStatus('WAITING_FOR_CLIENTS', 'Waiting for clients', 0, 0);
+        },
+        async stopMatch() {},
+      },
+    });
+
+    const createRes = await fetch(`${baseUrl}/api/rooms/custom`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        passcode: 'legacy-pass',
+        hostName: 'LegacyHost',
+        mapName: 'Supreme Isthmus v2.1',
+        mutatorIds: ['legacy_pack'],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+      state: RoomState;
+    };
+    const initialSpec = created.state.customLobby!.mutators![0];
+    expect(initialSpec.id).toBe('legacy_pack');
+
+    const helper = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${created.hostToken}`,
+    );
+    cleanups.push(() => helper.ws.close());
+    await helper.waitForMessage((m) => m.type === 'room_state');
+
+    const restampedPromise = helper.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.gameType === 'Beyond All Reason test-999',
+    );
+    helper.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        gameType: 'Beyond All Reason test-999',
+      }),
+    );
+    const restampedMsg = await restampedPromise;
+    if (restampedMsg.type !== 'room_state') throw new Error('expected room_state');
+    const restampedSpec = restampedMsg.state.customLobby!.mutators![0];
+    expect(restampedSpec.id).toBe('legacy_pack');
+    expect(restampedSpec.sha256).not.toBe(initialSpec.sha256);
+
+    const waitMatch = helper.waitNextMessage(
+      (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+    );
+    helper.ws.send(JSON.stringify({ type: 'start_match' }));
+    await waitMatch;
+    expect(startedContexts).toHaveLength(1);
+    expect(startedContexts[0].customMutatorArchives).toHaveLength(1);
+    expect(startedContexts[0].customMutatorArchives![0].fileName).toBe(
+      restampedSpec.fileName,
+    );
+    expect(startedContexts[0].customMutatorArchives![0].gameType).toBe(
+      restampedSpec.gameType,
+    );
   });
 
   it('enforces startBranch permissions, T3/T4 sea guard, auto-coercion, and POST /api/presets tierStart persistence', async () => {
