@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `/home/matt/code/w
 
 ## Current State
 
-- **Active Phase:** Within Reason — Tier Start (T2 / T3 / T4 Skip-Start Mode), Feature-Pack Composition & Agent Maintenance Guide (`2026-12-19`).
-- **Last Completed Milestone:** Implemented full **Tier Start** skip-start mode (`T2`, `T3`, `T4`) as a declarative feature pack (`mutators/features/tier-start/` with `zzz_tier_start_config.lua` + `zzz_tier_start.lua`), composed alongside enabled custom units via `MutatorService.buildStandardMutatorForGameType`; wired shared contracts (`shared/src/types.ts`), `RoomManager` validation + T4 custom-unit gating + T2-only Sea branch guard + ephemeral `quick_start = 'disabled'` suppression, Web UI controls (`ModOptionsPanel` segmented bar, `Eco Scale` slider, one-click T3/T4 eco helpers, `RosterBoard` per-slot `Starting Type` selector, preset persistence), isolated headless Recoil + `BARb` verifier (`npm run verify:tier-start`), and `docs/TIER_START_GUIDE.md`.
+- **Active Phase:** Within Reason — Custom Units, T3 Gantry Constructor, T2→T3 Mex Upgrades & BYAR UI Config Fix (`2026-12-19`).
+- **Last Completed Milestone:** Fixed `shortName: 'BYAR'` in composed standard/custom-unit mutator `modinfo.lua` so BAR loads each player's seeded `LuaUI/Config/BYAR.lua` (preserving Old Build Menu vs. Grid Menu preferences, keeping MOBA on `'MOBA'`); fixed `zzz_eco_t3_metal_extractor` in-place T2→T3 upgrades (center 2×2 `o`-cell `h ` yardmap + LuaUI `WG.resource_spot_builder` dynamic-buildoptions sync); and added `zzz_eco_t3_constructor` (**Apex Construction Mech** — amphibious `HABOT5` T3 gantry constructor built by `armshltx`/`corgant`/`leggant` + underwater gantries, per-team faction T2 buildlist gadget, LuaUI resource-spot sync, wired into all 10 `zzz_eco_*` buildings and Tier Start `t3` constructor slots).
 - **Git Repo:** `/home/matt/code/within-reason` → `https://github.com/MAWoodMain/within-reason` (GHCR package `ghcr.io/mawoodmain/within-reason:latest`).
 - **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 

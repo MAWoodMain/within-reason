@@ -153,12 +153,13 @@ export function formatTierStartPreview(
   if (tier === 't3') {
     const m = Math.round(8000 * scale);
     const e = Math.round(25000 * scale);
+    const conPart = set.has('zzz_eco_t3_constructor') ? 'T2+T3 Con' : 'T2 Con';
     if (!readiness.hasAnyCustomT3) {
       const mex = scaleCount(4);
       const afus = scaleCount(2);
       const conv = scaleCount(6, 0);
       const nano = scaleCount(6);
-      return `T1–T3 Factories, T2 Con · Stock T3 Eco (${mex}× Moho, ${afus}× AFUS, ${conv}× MMKR, ${nano}× Nano) · ${m}M / ${e}E`;
+      return `T1–T3 Factories, ${conPart} · Stock T3 Eco (${mex}× Moho, ${afus}× AFUS, ${conv}× MMKR, ${nano}× Nano) · ${m}M / ${e}E`;
     }
     const mexPart = set.has('zzz_eco_t3_metal_extractor')
       ? `${scaleCount(4)}× T3 Mex`
@@ -175,12 +176,13 @@ export function formatTierStartPreview(
     const vaultPart = set.has('zzz_eco_t3_resource_vault')
       ? `, ${scaleCount(1)}× Vault`
       : '';
-    return `T1–T3 Factories, T2 Con · Custom T3 Eco (${mexPart}, ${fusPart}, ${convPart}, ${nanoPart}${vaultPart}) · ${m}M / ${e}E`;
+    return `T1–T3 Factories, ${conPart} · Custom T3 Eco (${mexPart}, ${fusPart}, ${convPart}, ${nanoPart}${vaultPart}) · ${m}M / ${e}E`;
   }
 
   // t4
   const m = Math.round(25000 * scale);
   const e = Math.round(100000 * scale);
+  const conPart = set.has('zzz_eco_t3_constructor') ? 'T2+T3 Con' : 'T2 Con';
   const mexPart = set.has('zzz_eco_t3_metal_extractor')
     ? `${scaleCount(4)}× T3 Mex`
     : `${scaleCount(4)}× Moho`;
@@ -188,7 +190,7 @@ export function formatTierStartPreview(
   const synth = scaleCount(3, 0);
   const nano = scaleCount(2);
   const vault = scaleCount(1);
-  return `T1–T3 Factories, T2 Con · Custom T4 Eco (${mexPart}, ${sing}× Singularity, ${synth}× Matter Synth, ${nano}× Nano Array, ${vault}× Quantum Vault) · ${m}M / ${e}E`;
+  return `T1–T3 Factories, ${conPart} · Custom T4 Eco (${mexPart}, ${sing}× Singularity, ${synth}× Matter Synth, ${nano}× Nano Array, ${vault}× Quantum Vault) · ${m}M / ${e}E`;
 }
 
 export interface MobaMatchSettingItem {

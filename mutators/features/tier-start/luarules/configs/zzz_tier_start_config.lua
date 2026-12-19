@@ -201,25 +201,25 @@ Config.FACTORIES = {
 -- true (either globally on `CONSTRUCTORS.keepT2Constructor` or on the branch),
 -- the `t2` constructor is spawned alongside it.
 Config.CONSTRUCTORS = {
-	keepT2Constructor = false,
+	keepT2Constructor = true,
 	arm = {
 		bots = {
 			t2 = { "armack" },
-			t3 = {},
+			t3 = { "zzz_eco_t3_constructor" },
 			t4 = {},
-			keepT2Constructor = false,
+			keepT2Constructor = true,
 		},
 		vehicles = {
 			t2 = { "armacv" },
-			t3 = {},
+			t3 = { "zzz_eco_t3_constructor" },
 			t4 = {},
-			keepT2Constructor = false,
+			keepT2Constructor = true,
 		},
 		air = {
 			t2 = { "armaca" },
-			t3 = {},
+			t3 = { "zzz_eco_t3_constructor" },
 			t4 = {},
-			keepT2Constructor = false,
+			keepT2Constructor = true,
 		},
 		sea = {
 			t2 = { "armacsub" },
@@ -231,21 +231,21 @@ Config.CONSTRUCTORS = {
 	cor = {
 		bots = {
 			t2 = { "corack" },
-			t3 = {},
+			t3 = { "zzz_eco_t3_constructor" },
 			t4 = {},
-			keepT2Constructor = false,
+			keepT2Constructor = true,
 		},
 		vehicles = {
 			t2 = { "coracv" },
-			t3 = {},
+			t3 = { "zzz_eco_t3_constructor" },
 			t4 = {},
-			keepT2Constructor = false,
+			keepT2Constructor = true,
 		},
 		air = {
 			t2 = { "coraca" },
-			t3 = {},
+			t3 = { "zzz_eco_t3_constructor" },
 			t4 = {},
-			keepT2Constructor = false,
+			keepT2Constructor = true,
 		},
 		sea = {
 			t2 = { "coracsub" },
@@ -257,21 +257,21 @@ Config.CONSTRUCTORS = {
 	leg = {
 		bots = {
 			t2 = { "legack" },
-			t3 = {},
+			t3 = { "zzz_eco_t3_constructor" },
 			t4 = {},
-			keepT2Constructor = false,
+			keepT2Constructor = true,
 		},
 		vehicles = {
 			t2 = { "legacv" },
-			t3 = {},
+			t3 = { "zzz_eco_t3_constructor" },
 			t4 = {},
-			keepT2Constructor = false,
+			keepT2Constructor = true,
 		},
 		air = {
 			t2 = { "legaca" },
-			t3 = {},
+			t3 = { "zzz_eco_t3_constructor" },
 			t4 = {},
-			keepT2Constructor = false,
+			keepT2Constructor = true,
 		},
 		sea = {
 			t2 = { "leganavyconsub" },

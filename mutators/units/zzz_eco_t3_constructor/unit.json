@@ -1,0 +1,100 @@
+{
+  "id": "zzz_eco_t3_constructor",
+  "name": "Apex Construction Mech",
+  "kind": "unit",
+  "category": "utility",
+  "description": "T3 amphibious gantry construction mech (750 buildpower, 220 range, builds faction T2 & T3/T4 structures)",
+  "author": "Within Reason",
+  "modes": [
+    "standard"
+  ],
+  "tags": [
+    "t3",
+    "constructor",
+    "gantry",
+    "builder",
+    "economy",
+    "amphibious"
+  ],
+  "builders": {
+    "gantry": [
+      "armshltx",
+      "corgant",
+      "leggant"
+    ],
+    "gantry_uw": [
+      "armshltxuw",
+      "corgantuw",
+      "leggantuw"
+    ]
+  },
+  "options": [
+    {
+      "key": "gantry_buildable",
+      "type": "bool",
+      "label": "Experimental Gantries can build",
+      "default": true,
+      "effect": {
+        "kind": "builder_group",
+        "group": "gantry"
+      }
+    },
+    {
+      "key": "uw_gantry_buildable",
+      "type": "bool",
+      "label": "Underwater Gantries can build",
+      "default": true,
+      "effect": {
+        "kind": "builder_group",
+        "group": "gantry_uw"
+      }
+    },
+    {
+      "key": "cost_mult",
+      "type": "number",
+      "label": "Cost multiplier",
+      "min": 0.25,
+      "max": 3.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "metalcost",
+          "energycost",
+          "buildtime"
+        ]
+      }
+    },
+    {
+      "key": "health_mult",
+      "type": "number",
+      "label": "Health multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "health"
+        ]
+      }
+    },
+    {
+      "key": "workertime_mult",
+      "type": "number",
+      "label": "Buildpower multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "workertime"
+        ]
+      }
+    }
+  ]
+}
