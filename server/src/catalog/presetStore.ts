@@ -3,13 +3,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import type {
-  AiKind,
-  FactionChoice,
-  LobbyPreset,
-  LobbyPresetBot,
-  StartBoxRect,
-  StartPosType,
+import {
+  TIER_START_ECO_SCALE_DEFAULT,
+  TIER_START_ECO_SCALE_MAX,
+  TIER_START_ECO_SCALE_MIN,
+  type AiKind,
+  type FactionChoice,
+  type LobbyPreset,
+  type LobbyPresetBot,
+  type StartBoxRect,
+  type StartPosType,
+  type TierStartBranch,
+  type TierStartConfig,
+  type TierStartTier,
 } from '@within-reason/shared';
 
 const LUA_AI_NAMES = new Set([
@@ -124,6 +130,11 @@ function clonePreset(preset: LobbyPreset): LobbyPreset {
     ...(preset.enabledCustomUnits
       ? { enabledCustomUnits: [...preset.enabledCustomUnits] }
       : {}),
+    ...(preset.tierStart === null
+      ? { tierStart: null }
+      : preset.tierStart !== undefined
+        ? { tierStart: { ...preset.tierStart } }
+        : {}),
   };
 }
 
@@ -234,6 +245,51 @@ function inferAiKind(shortName: string): AiKind {
   return 'skirmish';
 }
 
+const VALID_TIER_START_TIERS = new Set<TierStartTier>(['t2', 't3', 't4']);
+const VALID_TIER_START_BRANCHES = new Set<TierStartBranch>([
+  'auto',
+  'bots',
+  'vehicles',
+  'air',
+  'sea',
+]);
+
+function sanitizeStartBranch(raw: unknown): TierStartBranch | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return VALID_TIER_START_BRANCHES.has(trimmed as TierStartBranch)
+    ? (trimmed as TierStartBranch)
+    : undefined;
+}
+
+function sanitizeTierStart(raw: unknown): TierStartConfig | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const tier = typeof obj.tier === 'string' ? obj.tier.trim() : '';
+  if (!VALID_TIER_START_TIERS.has(tier as TierStartTier)) {
+    return undefined;
+  }
+  const rawScale =
+    typeof obj.ecoScale === 'number'
+      ? obj.ecoScale
+      : typeof obj.ecoScale === 'string' && obj.ecoScale.trim() !== ''
+        ? Number(obj.ecoScale)
+        : Number.NaN;
+  const clamped = Number.isFinite(rawScale)
+    ? Math.max(
+        TIER_START_ECO_SCALE_MIN,
+        Math.min(TIER_START_ECO_SCALE_MAX, rawScale),
+      )
+    : TIER_START_ECO_SCALE_DEFAULT;
+  const ecoScale = Math.round(clamped * 100) / 100;
+  return {
+    tier: tier as TierStartTier,
+    ecoScale,
+  };
+}
+
 function sanitizeBots(raw: unknown): LobbyPresetBot[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) {
     return undefined;
@@ -272,6 +328,8 @@ function sanitizeBots(raw: unknown): LobbyPresetBot[] | undefined {
     if (typeof obj.handicap === 'number' && Number.isFinite(obj.handicap)) {
       bot.handicap = obj.handicap;
     }
+    const startBranch = sanitizeStartBranch(obj.startBranch);
+    if (startBranch) bot.startBranch = startBranch;
     bots.push(bot);
   }
   return bots.length > 0 ? bots : undefined;
@@ -351,6 +409,7 @@ export class PresetStore {
         const startBoxes = sanitizeStartBoxes(obj.startBoxes);
         const bots = sanitizeBots(obj.bots);
         const enabledCustomUnits = sanitizeEnabledCustomUnits(obj.enabledCustomUnits);
+        const tierStart = sanitizeTierStart(obj.tierStart);
         const description = sanitizeOptionalString(obj.description);
         const mapName = sanitizeOptionalString(obj.mapName, 200);
         results.push({
@@ -368,6 +427,7 @@ export class PresetStore {
           ...(startBoxes ? { startBoxes } : {}),
           ...(bots ? { bots } : {}),
           ...(enabledCustomUnits ? { enabledCustomUnits } : {}),
+          ...(tierStart !== undefined ? { tierStart } : {}),
         });
       }
       return results;
@@ -402,6 +462,7 @@ export class PresetStore {
     const enabledCustomUnits = sanitizeEnabledCustomUnits(
       input.enabledCustomUnits,
     );
+    const tierStart = sanitizeTierStart(input.tierStart);
 
     const saved: LobbyPreset = {
       id,
@@ -415,6 +476,7 @@ export class PresetStore {
       ...(startBoxes ? { startBoxes } : {}),
       ...(bots ? { bots } : {}),
       ...(enabledCustomUnits ? { enabledCustomUnits } : {}),
+      ...(tierStart !== undefined ? { tierStart } : {}),
     };
 
     const userPresets = this.readUserPresets();
