@@ -1,8 +1,8 @@
 return {
   zzz_dust_rocket_buggy = {
     objectname="zzz_dust_rocket_buggy.s3o", script="zzz_dust_rocket_buggy.lua", buildpic="zzz_dust_rocket_buggy.png",
-    metalcost=315, energycost=2835, buildtime=5040, health=520,
-    canmove=true, canpatrol=true, speed=119, turnrate=495,
+    metalcost=330, energycost=2970, buildtime=5280, health=520,
+    canmove=true, canpatrol=true, speed=108, turnrate=495,
     footprintx=3, footprintz=3, movementclass="TANK3",
     maxacc=0.095, maxdec=0.22, maxslope=14, maxwaterdepth=10,
     collisionvolumetype="Box", collisionvolumeoffsets="0 16 0",
@@ -10,13 +10,13 @@ return {
     sightdistance=370,
     explodeas="mediumExplosionGeneric",
     selfdestructas="mediumExplosionGenericSelfd",
-    customparams={dustvoice="zzz_dust_rocket_buggy",  techlevel=2, model_author="Dust Column", unitgroup="weapon"},
+    customparams={dustvoice="zzz_dust_rocket_buggy",  dustinfantry=0, techlevel=2, model_author="Dust Column", unitgroup="weapon"},
 
 
     weapondefs = {
       main = {
         name="Rocket Buggy attack", weapontype="MissileLauncher", turret=true,
-        range=775, reloadtime=6, burst=6, burstrate=0.075,
+        range=730, reloadtime=6, burst=6, burstrate=0.075,
         areaofeffect=40, noselfdamage=true, cratermult=0,
         weaponvelocity=460,
         soundstart="rocklit1",

@@ -3,7 +3,7 @@
   "name": "SCUD Storm",
   "kind": "building",
   "category": "defense",
-  "description": "Nine-missile barrage with residual damage. Issue an attack order to fire.",
+  "description": "Strategic toxic barrage. Nine interceptable missiles, 120s reload. Order a ground attack.",
   "author": "Dust Column",
   "group": "Dust Column",
   "modes": [

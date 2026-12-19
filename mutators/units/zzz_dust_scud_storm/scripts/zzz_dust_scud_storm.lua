@@ -7,7 +7,7 @@ function script.QueryWeapon1() return ports[index] end
 function script.AimWeapon1() return true end
 local function Reload(missile)
     Hide(missile)
-    Sleep(71000)
+    Sleep(116000)
     Show(missile)
 end
 function script.Shot1()

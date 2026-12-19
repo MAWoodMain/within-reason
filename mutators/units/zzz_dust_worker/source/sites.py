@@ -184,7 +184,7 @@ function script.QueryWeapon1() return ports[index] end
 function script.AimWeapon1() return true end
 local function Reload(missile)
     Hide(missile)
-    Sleep(71000)
+    Sleep(116000)
     Show(missile)
 end
 function script.Shot1()
@@ -198,7 +198,7 @@ function script.Killed() return 0 end
 def site(k, uid, template):
     large = k == 15
     size = 6 if large else 4
-    c, hp, sight = (3800, 5400, 620) if large else (390, 2100, 730)
+    c, hp, sight = (9000, 5900, 620) if large else (390, 2000, 730)
     template.update(
         kind="building",
         category="defense",
@@ -219,20 +219,22 @@ def site(k, uid, template):
     template["options"][1]["default"] = "t2" if large else "both"
     weapon = (
         """name="Storm barrage", weapontype="StarburstLauncher", model="corshiprocket.s3o",
-        range=4400, burst=9, burstrate=0.37, reloadtime=75, sprayangle=1420, accuracy=680,
-        weaponvelocity=650, weaponacceleration=165, weapontimer=1.6, flighttime=18,
-        turnrate=14000, areaofeffect=195, edgeeffectiveness=0.45, avoidfriendly=false,
+        range=72000, burst=9, burstrate=0.37, reloadtime=120, sprayangle=160, accuracy=80,
+        weaponvelocity=1600, weaponacceleration=120, weapontimer=5, flighttime=400,
+        targetable=1, interceptedbyshieldtype=0, avoidfeature=false, collidefriendly=false,
+        metalpershot=100, energypershot=12000, soundhit="nukearm",
+        turnrate=14000, areaofeffect=620, edgeeffectiveness=0.18, avoidfriendly=false,
         explosiongenerator="custom:genericunitexplosion-huge-dirty", soundstart="rockhvy1",
         customparams={area_onhit_ceg="acid-area-150-repeat",area_onhit_damageceg="acid-damage-gen",
-            area_onhit_time=7,area_onhit_range=150,area_onhit_damage=20,area_onhit_resistance="dust"},
-        damage={default=610,commanders=200,subs=0},"""
+            area_onhit_time=10,area_onhit_range=180,area_onhit_damage=14,area_onhit_resistance="dust"},
+        damage={default=1450,commanders=240,subs=0},"""
         if large
         else """name="Stinger", weapontype="MissileLauncher", model="cormissile.s3o",
-        range=700, burst=3, burstrate=0.24, reloadtime=3.2, tracks=true, flighttime=4,
+        range=650, burst=3, burstrate=0.24, reloadtime=3.2, tracks=true, flighttime=4,
         weaponvelocity=760,startvelocity=220,weaponacceleration=255,turnrate=43000,
         tolerance=12000, areaofeffect=38,trajectoryheight=0.2, soundstart="rocklit1",
         explosiongenerator="custom:genericunitexplosion-small",
-        damage={default=108,vtol=215,subs=0},"""
+        damage={default=90,vtol=215,subs=0},"""
     )
     definition = f"""return {{
   {uid} = {{
