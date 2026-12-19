@@ -30,6 +30,7 @@ export const TIER_START_REQUIRED_T4_UNITS: readonly string[] = [
 export const TIER_START_RECOMMENDED_T4_UNITS: readonly string[] = [
   ...TIER_START_REQUIRED_T4_UNITS,
   'zzz_eco_t3_metal_extractor',
+  'zzz_eco_t3_constructor',
 ];
 
 export const TIER_START_CUSTOM_T3_UNITS: readonly string[] = [
@@ -38,6 +39,7 @@ export const TIER_START_CUSTOM_T3_UNITS: readonly string[] = [
   'zzz_eco_t3_energy_converter',
   'zzz_eco_t3_resource_vault',
   'zzz_eco_t3_nano_spire',
+  'zzz_eco_t3_constructor',
 ];
 
 export interface StartBoxRect {

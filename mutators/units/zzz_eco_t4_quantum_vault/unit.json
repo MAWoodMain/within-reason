@@ -33,6 +33,9 @@
       "armaca",
       "coraca",
       "legaca"
+    ],
+    "t3": [
+      "zzz_eco_t3_constructor"
     ]
   },
   "options": [
@@ -54,6 +57,16 @@
       "effect": {
         "kind": "builder_group",
         "group": "t2"
+      }
+    },
+    {
+      "key": "t3_constructors",
+      "type": "bool",
+      "label": "T3 constructors can build",
+      "default": true,
+      "effect": {
+        "kind": "builder_group",
+        "group": "t3"
       }
     },
     {
