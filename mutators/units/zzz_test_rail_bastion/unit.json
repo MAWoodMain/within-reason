@@ -5,6 +5,7 @@
   "category": "defense",
   "description": "Custom Twin-Rail Heavy Defense Turret",
   "author": "Within Reason",
+  "group": "Within Reason Classics",
   "modes": [
     "standard"
   ],

@@ -5,6 +5,7 @@
   "category": "economy",
   "description": "T3 energy-to-metal converter (3,500 E/s -> 70 M/s at 50 E/M; volatile)",
   "author": "Within Reason",
+  "group": "T3 Eco",
   "modes": [
     "standard"
   ],

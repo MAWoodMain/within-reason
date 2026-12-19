@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Cheap burst rifle infantry",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

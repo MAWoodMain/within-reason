@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Heavy salvage tank",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Four-barrel anti-air and ground support",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

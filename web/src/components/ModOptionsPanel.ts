@@ -31,7 +31,9 @@ import {
 import {
   computeLockedModOptionKeys,
   countModifiedModOptions,
+  type CustomUnitGroupSummary,
   customUnitModOptionKey,
+  deriveCustomUnitGroups,
   encodeTweakBase64,
   filterCustomUnitsForMode,
   filterModOptions,
@@ -51,6 +53,7 @@ import {
   type MobaMatchSettingSchema,
   normalizeModOptionDefault,
   sortModOptionSections,
+  toggleCustomUnitGroup,
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
@@ -185,6 +188,7 @@ export class ModOptionsPanel {
   private customUnitsModalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private customUnitsSearch = '';
   private customUnitsCategoryFilter: 'all' | 'enabled' | CustomUnitCategory = 'all';
+  private customUnitsGroupFilter: string | null = null;
 
   private latestState: RoomState | null = null;
   private latestIsHost = false;
@@ -352,7 +356,9 @@ export class ModOptionsPanel {
       (custom.enabledCustomUnits?.length ?? 0) > 0 ||
       (custom.mutators?.length ?? 0) > 0
     ) {
-      body.append(this.renderCustomUnitsBar(custom, allCustomUnits, isHost));
+      body.append(
+        this.renderCustomUnitsBar(custom, allCustomUnits, isHost, locked),
+      );
     }
 
     // 0b. Tier Start Bar (standard custom lobbies only)
@@ -485,7 +491,7 @@ export class ModOptionsPanel {
       (custom.enabledCustomUnits?.length ?? 0) > 0
     ) {
       panel.append(
-        this.renderCustomUnitsBar(custom, allCustomUnits, isHost, true),
+        this.renderCustomUnitsBar(custom, allCustomUnits, isHost, locked, true),
       );
     }
 
@@ -1257,6 +1263,7 @@ export class ModOptionsPanel {
     custom: CustomLobbyConfig,
     allUnits: BarMutatorUnitSummary[],
     isHost: boolean,
+    locked = false,
     isMoba = false,
   ): HTMLElement {
     const enabledSet = this.getEnabledCustomUnitSet(custom);
@@ -1276,6 +1283,11 @@ export class ModOptionsPanel {
       }
     }
 
+    const groups = deriveCustomUnitGroups(allUnits, enabledSet);
+    const lockTitle = !isHost
+      ? 'Only the host can enable or disable custom units'
+      : 'Custom units are locked while a match is active';
+
     const bar = el('div', {
       className: `custom-units-bar ${enabledUnits.length > 0 ? 'has-active' : ''}`,
       attrs: { 'aria-labelledby': 'custom-units-bar-heading' },
@@ -1293,7 +1305,57 @@ export class ModOptionsPanel {
       }),
     );
 
-    if (enabledUnits.length > 0) {
+    if (groups.length > 0) {
+      const quickGroups = el('div', {
+        className: 'cu-bar-groups',
+        attrs: {
+          role: 'group',
+          'aria-label': 'Custom unit groups',
+        },
+      });
+      for (const group of groups) {
+        const pressed =
+          group.state === 'on'
+            ? 'true'
+            : group.state === 'partial'
+              ? 'mixed'
+              : 'false';
+        const toggleTitle = locked
+          ? lockTitle
+          : group.state === 'on'
+            ? `Disable all ${group.totalCount} ${group.name} units`
+            : group.state === 'partial'
+              ? `Enable remaining ${group.totalCount - group.enabledCount} ${group.name} units (${group.enabledCount}/${group.totalCount} active)`
+              : `Enable all ${group.totalCount} ${group.name} units`;
+        const pill = el(
+          'button',
+          {
+            className: 'cu-bar-group-btn',
+            attrs: {
+              type: 'button',
+              'aria-pressed': pressed,
+              'data-unit-group': group.name,
+              title: toggleTitle,
+              ...(locked ? { disabled: '' } : {}),
+            },
+          },
+          el('span', { className: 'cu-group-btn-label', text: group.name }),
+          el('span', {
+            className: 'cu-group-btn-count',
+            text: `${group.enabledCount}/${group.totalCount}`,
+          }),
+        );
+        pill.addEventListener('click', () => {
+          if (locked) return;
+          const nextIds = toggleCustomUnitGroup(enabledSet, group.unitIds);
+          this.props.onUpdateCustomConfig?.({
+            enabledCustomUnits: nextIds,
+          });
+        });
+        quickGroups.append(pill);
+      }
+      left.append(quickGroups);
+    } else if (enabledUnits.length > 0) {
       const activeList = el('div', { className: 'cu-active-list' });
       for (const unit of enabledUnits.slice(0, 4)) {
         const modifiedCount = this.countModifiedUnitOptions(
@@ -1684,6 +1746,14 @@ export class ModOptionsPanel {
       categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1);
     }
 
+    const groups = deriveCustomUnitGroups(allUnits, enabledSet);
+    if (
+      this.customUnitsGroupFilter !== null &&
+      !groups.some((g) => g.name === this.customUnitsGroupFilter)
+    ) {
+      this.customUnitsGroupFilter = null;
+    }
+
     if (
       this.customUnitsCategoryFilter !== 'all' &&
       this.customUnitsCategoryFilter !== 'enabled' &&
@@ -1827,9 +1897,20 @@ export class ModOptionsPanel {
       }
     }
 
+    let groupsStrip: HTMLElement | null = null;
+    if (groups.length > 0) {
+      groupsStrip = this.renderModalGroupsStrip(
+        groups,
+        enabledSet,
+        locked,
+        lockTitle,
+      );
+    }
+
     const filtersBar = el(
       'div',
       { className: 'custom-units-modal-filters' },
+      groupsStrip,
       searchInput,
       tabs,
     );
@@ -1855,7 +1936,7 @@ export class ModOptionsPanel {
       { className: 'custom-units-modal-footer' },
       el('p', {
         className: 'cu-modal-footer-note',
-        text: 'Unit pack presets coming soon — custom selections & tuning already save inside Server Presets.',
+        text: 'Toggle a group on, then tweak individual units below — selections & tuning save inside Server Presets.',
       }),
       doneBtn,
     );
@@ -1874,6 +1955,107 @@ export class ModOptionsPanel {
         searchInput.setSelectionRange?.(prevCursor, prevCursor);
       }
     }
+  }
+
+  private renderModalGroupsStrip(
+    groups: readonly CustomUnitGroupSummary[],
+    enabledSet: Set<string>,
+    locked: boolean,
+    lockTitle: string,
+  ): HTMLElement {
+    const strip = el('div', {
+      className: 'cu-groups-strip',
+      attrs: {
+        role: 'group',
+        'aria-label': 'Toggle custom unit groups',
+      },
+    });
+
+    strip.append(
+      el('span', {
+        className: 'cu-groups-strip-label',
+        text: 'Groups',
+      }),
+    );
+
+    const pills = el('div', { className: 'cu-groups-pills' });
+    for (const group of groups) {
+      const pressed =
+        group.state === 'on'
+          ? 'true'
+          : group.state === 'partial'
+            ? 'mixed'
+            : 'false';
+      const isFiltered = this.customUnitsGroupFilter === group.name;
+
+      const toggleTitle = locked
+        ? lockTitle
+        : group.state === 'on'
+          ? `Disable all ${group.totalCount} units in ${group.name}`
+          : group.state === 'partial'
+            ? `Enable remaining ${group.totalCount - group.enabledCount} units in ${group.name} (${group.enabledCount}/${group.totalCount} active)`
+            : `Enable all ${group.totalCount} units in ${group.name}`;
+
+      const toggleBtn = el(
+        'button',
+        {
+          className: 'cu-group-toggle',
+          attrs: {
+            type: 'button',
+            'aria-pressed': pressed,
+            'data-unit-group': group.name,
+            title: toggleTitle,
+            ...(locked ? { disabled: '' } : {}),
+          },
+        },
+        el('span', { className: 'cu-group-btn-label', text: group.name }),
+        el('span', {
+          className: 'cu-group-btn-count',
+          text: `${group.enabledCount}/${group.totalCount}`,
+        }),
+      );
+      toggleBtn.addEventListener('click', () => {
+        if (locked) return;
+        const nextIds = toggleCustomUnitGroup(enabledSet, group.unitIds);
+        this.props.onUpdateCustomConfig?.({
+          enabledCustomUnits: nextIds,
+        });
+      });
+
+      const filterBtn = el('button', {
+        className: 'cu-group-filter-btn',
+        text: isFiltered ? 'Showing' : 'Filter',
+        attrs: {
+          type: 'button',
+          'aria-pressed': String(isFiltered),
+          'aria-label': isFiltered
+            ? `Clear ${group.name} filter`
+            : `Filter list to ${group.name}`,
+          title: isFiltered
+            ? `Show all groups`
+            : `Filter unit list to ${group.name} to tweak individual units`,
+          'data-filter-group': group.name,
+        },
+      });
+      filterBtn.addEventListener('click', () => {
+        this.customUnitsGroupFilter = isFiltered ? null : group.name;
+        this.renderCustomUnitsModal();
+      });
+
+      pills.append(
+        el(
+          'div',
+          {
+            className: `cu-group-pill ${isFiltered ? 'is-filtered' : ''}`.trim(),
+          },
+          toggleBtn,
+          filterBtn,
+        ),
+      );
+    }
+
+    strip.append(pills);
+    return strip;
   }
 
   private renderCustomUnitsModalBody(
@@ -1900,6 +2082,12 @@ export class ModOptionsPanel {
     for (const unit of allUnits) {
       const cat = resolveCustomUnitCategory(unit);
       if (
+        this.customUnitsGroupFilter !== null &&
+        (unit.group?.trim() ?? '') !== this.customUnitsGroupFilter
+      ) {
+        continue;
+      }
+      if (
         this.customUnitsCategoryFilter === 'enabled' &&
         !enabledSet.has(unit.id)
       ) {
@@ -1915,7 +2103,7 @@ export class ModOptionsPanel {
       if (terms.length > 0) {
         const catLabel = CUSTOM_UNIT_CATEGORY_LABELS.get(cat) ?? cat;
         const searchable =
-          `${unit.name} ${unit.description} ${unit.kind} ${cat} ${catLabel} ${unit.author ?? ''} ${(unit.tags ?? []).join(' ')}`.toLowerCase();
+          `${unit.name} ${unit.description} ${unit.kind} ${cat} ${catLabel} ${unit.author ?? ''} ${unit.group ?? ''} ${(unit.tags ?? []).join(' ')}`.toLowerCase();
         if (!terms.every((t) => searchable.includes(t))) {
           continue;
         }

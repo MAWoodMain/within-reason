@@ -5,6 +5,7 @@
   "category": "economy",
   "description": "T4 fortress-grade mega-reserve (1.0M E + 250k M storage, 65k HP)",
   "author": "Within Reason",
+  "group": "T4 Eco",
   "modes": [
     "standard"
   ],

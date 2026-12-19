@@ -914,6 +914,7 @@ def render_unit_json() -> Dict[str, object]:
         "name": "Apex Construction Mech",
         "kind": "unit",
         "category": "utility",
+        "group": "T3 Eco",
         "description": "T3 amphibious gantry construction mech (750 buildpower, 220 range, builds faction T2 & T3/T4 structures)",
         "author": "Within Reason",
         "modes": ["standard"],

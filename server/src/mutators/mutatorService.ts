@@ -505,6 +505,19 @@ function parseUnitSummary(
     author = raw.author.trim();
   }
 
+  let group: string | undefined;
+  if (raw.group !== undefined) {
+    if (
+      typeof raw.group !== 'string' ||
+      raw.group.trim().length === 0 ||
+      raw.group.trim().length > 64 ||
+      CONTROL_CHAR_RE.test(raw.group)
+    ) {
+      return null;
+    }
+    group = raw.group.trim();
+  }
+
   let modes: CustomUnitMode[] | undefined;
   if (raw.modes !== undefined) {
     if (!Array.isArray(raw.modes)) {
@@ -586,6 +599,7 @@ function parseUnitSummary(
     ...(category !== undefined ? { category } : {}),
     description: raw.description,
     ...(author !== undefined ? { author } : {}),
+    ...(group !== undefined ? { group } : {}),
     ...(modes !== undefined ? { modes } : {}),
     ...(tags !== undefined ? { tags } : {}),
     ...(files !== undefined ? { files } : {}),
@@ -670,6 +684,15 @@ function parseUnitManifestFile(
     ) {
       problems.push('invalid "author"');
     }
+    if (
+      parsed.group !== undefined &&
+      (typeof parsed.group !== 'string' ||
+        !parsed.group.trim() ||
+        parsed.group.trim().length > 64 ||
+        CONTROL_CHAR_RE.test(parsed.group))
+    ) {
+      problems.push('invalid "group"');
+    }
     if (parsed.modes !== undefined) {
       if (
         !Array.isArray(parsed.modes) ||
@@ -721,6 +744,7 @@ function cloneUnitSummary(unit: DiscoveredUnit): BarMutatorUnitSummary {
     ...(unit.category !== undefined ? { category: unit.category } : {}),
     description: unit.description,
     ...(unit.author !== undefined ? { author: unit.author } : {}),
+    ...(unit.group !== undefined ? { group: unit.group } : {}),
     ...(unit.modes !== undefined ? { modes: [...unit.modes] } : {}),
     ...(unit.tags !== undefined ? { tags: [...unit.tags] } : {}),
   };

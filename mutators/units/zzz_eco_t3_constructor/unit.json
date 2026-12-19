@@ -5,6 +5,7 @@
   "category": "utility",
   "description": "T3 amphibious gantry construction mech (750 buildpower, 220 range, builds faction T2 & T3/T4 structures)",
   "author": "Within Reason",
+  "group": "T3 Eco",
   "modes": [
     "standard"
   ],

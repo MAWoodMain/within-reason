@@ -5,6 +5,7 @@
   "category": "ground",
   "description": "Heavy missile artillery",
   "author": "Dust Column",
+  "group": "Dust Column",
   "modes": [
     "standard"
   ],

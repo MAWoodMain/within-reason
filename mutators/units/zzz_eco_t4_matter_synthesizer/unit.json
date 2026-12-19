@@ -5,6 +5,7 @@
   "category": "economy",
   "description": "T4 hyper-efficient matter fabricator (17,500 E/s -> 367.5 M/s at 47.6 E/M; hazardous)",
   "author": "Within Reason",
+  "group": "T4 Eco",
   "modes": [
     "standard"
   ],

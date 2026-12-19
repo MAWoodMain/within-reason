@@ -5,6 +5,7 @@
   "category": "utility",
   "description": "T3 monumental engineering spire (2400 buildpower, 680 range)",
   "author": "Within Reason",
+  "group": "T3 Eco",
   "modes": [
     "standard"
   ],

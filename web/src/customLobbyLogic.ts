@@ -1272,3 +1272,119 @@ export function simplifyStartPolygon(
 
   return result;
 }
+
+export interface CustomUnitGroupSummary {
+  name: string;
+  unitIds: string[];
+  enabledCount: number;
+  totalCount: number;
+  state: 'off' | 'partial' | 'on';
+}
+
+const PREFERRED_CUSTOM_UNIT_GROUP_ORDER = new Map<string, number>([
+  ['t3 eco', 10],
+  ['t4 eco', 20],
+  ['dust column', 30],
+  ['within reason classics', 990],
+]);
+
+/**
+ * Groups discovered custom units by their declared `unit.group` metadata.
+ * Only groups with at least `minUnits` (default 2) visible units in the active
+ * mode are returned so single-unit modes (e.g. MOBA) stay uncluttered.
+ */
+export function deriveCustomUnitGroups(
+  units: readonly BarMutatorUnitSummary[],
+  enabledSet: ReadonlySet<string>,
+  minUnits = 2,
+): CustomUnitGroupSummary[] {
+  const byKey = new Map<string, { name: string; unitIds: string[] }>();
+
+  for (const unit of units) {
+    const rawGroup = typeof unit.group === 'string' ? unit.group.trim() : '';
+    if (!rawGroup) continue;
+    const key = rawGroup.toLowerCase();
+    let bucket = byKey.get(key);
+    if (!bucket) {
+      bucket = { name: rawGroup, unitIds: [] };
+      byKey.set(key, bucket);
+    }
+    if (!bucket.unitIds.includes(unit.id)) {
+      bucket.unitIds.push(unit.id);
+    }
+  }
+
+  const summaries: CustomUnitGroupSummary[] = [];
+  for (const bucket of byKey.values()) {
+    if (bucket.unitIds.length < minUnits) continue;
+    let enabledCount = 0;
+    for (const id of bucket.unitIds) {
+      if (enabledSet.has(id)) {
+        enabledCount += 1;
+      }
+    }
+    const totalCount = bucket.unitIds.length;
+    const state: CustomUnitGroupSummary['state'] =
+      enabledCount === 0 ? 'off' : enabledCount === totalCount ? 'on' : 'partial';
+    summaries.push({
+      name: bucket.name,
+      unitIds: bucket.unitIds,
+      enabledCount,
+      totalCount,
+      state,
+    });
+  }
+
+  summaries.sort((a, b) => {
+    const pa = PREFERRED_CUSTOM_UNIT_GROUP_ORDER.get(a.name.toLowerCase()) ?? 500;
+    const pb = PREFERRED_CUSTOM_UNIT_GROUP_ORDER.get(b.name.toLowerCase()) ?? 500;
+    if (pa !== pb) return pa - pb;
+    return a.name.localeCompare(b.name);
+  });
+
+  return summaries;
+}
+
+/**
+ * Toggles a custom unit group inside the flat `enabledCustomUnits` list without
+ * affecting any units outside the group.
+ * - When all units in the group are currently enabled (`state === 'on'`), disables
+ *   only the group's units.
+ * - When none or only some units in the group are enabled (`'off'` or `'partial'`),
+ *   enables all remaining units in the group.
+ */
+export function toggleCustomUnitGroup(
+  currentEnabled: Iterable<string>,
+  groupUnitIds: readonly string[],
+  mode: 'toggle' | 'enable' | 'disable' = 'toggle',
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const id of currentEnabled) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+
+  if (groupUnitIds.length === 0) {
+    return result;
+  }
+
+  const groupSet = new Set(groupUnitIds);
+  const allEnabled = groupUnitIds.every((id) => seen.has(id));
+  const shouldDisable =
+    mode === 'disable' || (mode === 'toggle' && allEnabled);
+
+  if (shouldDisable) {
+    return result.filter((id) => !groupSet.has(id));
+  }
+
+  for (const id of groupUnitIds) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  return result;
+}

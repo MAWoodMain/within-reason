@@ -5,6 +5,7 @@
   "category": "utility",
   "description": "T4 experimental construction citadel (8000 buildpower, 880 range)",
   "author": "Within Reason",
+  "group": "T4 Eco",
   "modes": [
     "standard"
   ],
