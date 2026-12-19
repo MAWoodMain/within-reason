@@ -8,6 +8,7 @@ import type {
   RoomState,
   StartBoxRect,
   StartPosType,
+  TierStartConfig,
 } from '@within-reason/shared';
 
 import {
@@ -699,6 +700,7 @@ class LobbyApp {
           startBoxes?: StartBoxRect[];
           mutatorIds?: string[];
           enabledCustomUnits?: string[];
+          tierStart?: TierStartConfig | null;
         }) => {
           const custom = this.roomState?.customLobby;
           let allyTeams = custom?.allyTeams;
@@ -721,6 +723,9 @@ class LobbyApp {
               : {}),
             ...(patch.enabledCustomUnits !== undefined
               ? { enabledCustomUnits: patch.enabledCustomUnits }
+              : {}),
+            ...(patch.tierStart !== undefined
+              ? { tierStart: patch.tierStart }
               : {}),
             ...(patch.startBoxes && allyTeams
               ? {
@@ -756,6 +761,7 @@ class LobbyApp {
               ...(bot.aiOptions ? { aiOptions: bot.aiOptions } : {}),
               ...(bot.faction ? { faction: bot.faction } : {}),
               ...(bot.handicap !== undefined ? { handicap: bot.handicap } : {}),
+              ...(bot.startBranch ? { startBranch: bot.startBranch } : {}),
             });
           }
         },

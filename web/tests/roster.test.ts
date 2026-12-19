@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { SlotAssignment } from '@within-reason/shared';
 
 import {
+  isSeaBranchAllowed,
+  TIER_START_BRANCHES,
+} from '../src/customLobbyLogic.js';
+import {
   buildCliFallbackCommand,
   buildInviteUrl,
   buildLaunchUri,
@@ -544,5 +548,18 @@ describe('bulk AI toolbar, in-game slot badges, and sync barrier caption', () =>
     expect(
       formatSyncBarrierCaption({ frame: 9000, synced: 2, total: 4 }),
     ).toBe('Syncing at 05:00 — 2/4 clients ready');
+  });
+
+  it('exposes Tier Start branches and restricts Sea branch to T2 only', () => {
+    expect(TIER_START_BRANCHES.map((b) => b.label)).toEqual([
+      'Auto',
+      'Bots',
+      'Vehicles',
+      'Air',
+      'Sea',
+    ]);
+    expect(isSeaBranchAllowed('t2')).toBe(true);
+    expect(isSeaBranchAllowed('t3')).toBe(false);
+    expect(isSeaBranchAllowed('t4')).toBe(false);
   });
 });
