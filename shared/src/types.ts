@@ -1,5 +1,6 @@
 export type RoomMode = 'custom' | 'resume';
 export type CustomGameMode = 'standard' | 'moba';
+export type CustomUnitMode = CustomGameMode | 'internal';
 export type MobaLaneRole = 'top' | 'jungle' | 'mid' | 'bot' | 'support';
 export type MutatorPackKind = 'units' | 'mode';
 export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random';
@@ -104,6 +105,9 @@ export interface BarMutatorUnitSummary {
   kind: 'unit' | 'building';
   category?: CustomUnitCategory;
   description: string;
+  author?: string;
+  modes?: CustomUnitMode[];
+  tags?: string[];
   builders?: Record<string, string[]>;
   options?: BarMutatorUnitOption[];
 }
@@ -115,6 +119,19 @@ export interface BarMutatorCatalogEntry {
   description: string;
   kind?: MutatorPackKind;
   units: BarMutatorUnitSummary[];
+}
+
+export interface MutatorDiagnostic {
+  sourcePath: string;
+  unitId?: string;
+  severity: 'error' | 'warning';
+  code: string;
+  message: string;
+}
+
+export interface MutatorCatalogResponse {
+  units: BarMutatorUnitSummary[];
+  mutators: BarMutatorCatalogEntry[];
 }
 
 export interface CustomLobbyConfig {
