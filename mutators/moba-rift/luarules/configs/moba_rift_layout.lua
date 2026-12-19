@@ -186,8 +186,8 @@ local blueJungle = {
 		respawnSeconds = 135,
 		units = {
 			{ def = "zzz_moba_wolf_big", dx = 0, dz = 0 },
-			{ def = "zzz_moba_wolf_small", dx = -42, dz = 28 },
-			{ def = "zzz_moba_wolf_small", dx = 42, dz = 28 },
+			{ def = "zzz_moba_wolf_small", dx = -62, dz = 46 },
+			{ def = "zzz_moba_wolf_small", dx = 62, dz = 46 },
 		},
 	},
 	{
@@ -200,10 +200,10 @@ local blueJungle = {
 		respawnSeconds = 135,
 		units = {
 			{ def = "zzz_moba_raptor_big", dx = 0, dz = 0 },
-			{ def = "zzz_moba_raptor_small", dx = -44, dz = -20 },
-			{ def = "zzz_moba_raptor_small", dx = 44, dz = -20 },
-			{ def = "zzz_moba_raptor_small", dx = -34, dz = 34 },
-			{ def = "zzz_moba_raptor_small", dx = 34, dz = 34 },
+			{ def = "zzz_moba_raptor_small", dx = -64, dz = -32 },
+			{ def = "zzz_moba_raptor_small", dx = 64, dz = -32 },
+			{ def = "zzz_moba_raptor_small", dx = -50, dz = 50 },
+			{ def = "zzz_moba_raptor_small", dx = 50, dz = 50 },
 		},
 	},
 	{
@@ -227,8 +227,8 @@ local blueJungle = {
 		leashRadius = 460,
 		respawnSeconds = 135,
 		units = {
-			{ def = "zzz_moba_krug_big", dx = -16, dz = 0 },
-			{ def = "zzz_moba_krug_med", dx = 42, dz = 16 },
+			{ def = "zzz_moba_krug_big", dx = -28, dz = 0 },
+			{ def = "zzz_moba_krug_med", dx = 64, dz = 24 },
 		},
 	},
 }

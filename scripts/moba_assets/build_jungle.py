@@ -924,9 +924,10 @@ def build_gromp() -> Tuple[PieceMesh, float, float, Vec3]:
 
 def _make_unitdef_lua(cfg: Dict[str, Any]) -> str:
     uid = cfg["id"]
-    fp = 3 if cfg["movementclass"] == "BOT3" else 2
-    r = cfg["radius"]
-    h = cfg["height"]
+    scale = float(cfg.get("scale", 1.0))
+    fp = int(cfg.get("footprint", 3 if cfg["movementclass"] == "BOT3" else 2))
+    r = cfg["radius"] * scale
+    h = cfg["height"] * scale
     col_x = int(round(r * 1.45))
     col_y = int(round(h))
     col_z = int(round(r * 1.50))
@@ -1578,10 +1579,12 @@ JUNGLE_SPECS: List[Dict[str, Any]] = [
         "builder": build_red_buff,
         "lus_fn": lambda: _make_golem_lus(has_floating_shoulders=False),
         "movementclass": "BOT3",
+        "footprint": 4,
+        "scale": 1.85,
         "explodeas": "mediumExplosionGeneric",
         "health": 2600,
         "speed": 68,
-        "range": 140,
+        "range": 180,
         "damage": 68,
         "reloadtime": 1.35,
         "bounty_metal": "110",
@@ -1614,10 +1617,12 @@ JUNGLE_SPECS: List[Dict[str, Any]] = [
         "builder": build_blue_buff,
         "lus_fn": lambda: _make_golem_lus(has_floating_shoulders=True),
         "movementclass": "BOT3",
+        "footprint": 4,
+        "scale": 1.85,
         "explodeas": "mediumExplosionGeneric",
         "health": 2600,
         "speed": 66,
-        "range": 140,
+        "range": 180,
         "damage": 65,
         "reloadtime": 1.40,
         "bounty_metal": "110",
@@ -1649,11 +1654,13 @@ JUNGLE_SPECS: List[Dict[str, Any]] = [
         "badge": "JNG",
         "builder": build_raptor_big,
         "lus_fn": _make_raptor_lus,
-        "movementclass": "BOT2",
+        "movementclass": "BOT3",
+        "footprint": 3,
+        "scale": 1.90,
         "explodeas": "smallExplosionGeneric",
         "health": 1050,
         "speed": 86,
-        "range": 125,
+        "range": 155,
         "damage": 42,
         "reloadtime": 1.15,
         "bounty_metal": "55",
@@ -1686,10 +1693,12 @@ JUNGLE_SPECS: List[Dict[str, Any]] = [
         "builder": build_raptor_small,
         "lus_fn": _make_raptor_lus,
         "movementclass": "BOT2",
+        "footprint": 2,
+        "scale": 1.85,
         "explodeas": "smallExplosionGeneric",
         "health": 320,
         "speed": 92,
-        "range": 115,
+        "range": 140,
         "damage": 16,
         "reloadtime": 1.05,
         "bounty_metal": "18",
@@ -1721,11 +1730,13 @@ JUNGLE_SPECS: List[Dict[str, Any]] = [
         "badge": "JNG",
         "builder": build_wolf_big,
         "lus_fn": lambda: _make_wolf_lus(two_headed=True),
-        "movementclass": "BOT2",
+        "movementclass": "BOT3",
+        "footprint": 3,
+        "scale": 2.00,
         "explodeas": "smallExplosionGeneric",
         "health": 1200,
         "speed": 90,
-        "range": 120,
+        "range": 155,
         "damage": 44,
         "reloadtime": 1.10,
         "bounty_metal": "65",
@@ -1758,10 +1769,12 @@ JUNGLE_SPECS: List[Dict[str, Any]] = [
         "builder": build_wolf_small,
         "lus_fn": lambda: _make_wolf_lus(two_headed=False),
         "movementclass": "BOT2",
+        "footprint": 2,
+        "scale": 1.95,
         "explodeas": "smallExplosionGeneric",
         "health": 420,
         "speed": 96,
-        "range": 115,
+        "range": 140,
         "damage": 18,
         "reloadtime": 1.00,
         "bounty_metal": "22",
@@ -1794,10 +1807,12 @@ JUNGLE_SPECS: List[Dict[str, Any]] = [
         "builder": build_krug_big,
         "lus_fn": _make_krug_lus,
         "movementclass": "BOT3",
+        "footprint": 4,
+        "scale": 2.05,
         "explodeas": "mediumExplosionGeneric",
         "health": 1350,
         "speed": 62,
-        "range": 120,
+        "range": 160,
         "damage": 52,
         "reloadtime": 1.45,
         "bounty_metal": "55",
@@ -1830,10 +1845,12 @@ JUNGLE_SPECS: List[Dict[str, Any]] = [
         "builder": build_krug_med,
         "lus_fn": _make_krug_lus,
         "movementclass": "BOT2",
+        "footprint": 3,
+        "scale": 1.95,
         "explodeas": "smallExplosionGeneric",
         "health": 580,
         "speed": 68,
-        "range": 115,
+        "range": 140,
         "damage": 26,
         "reloadtime": 1.30,
         "bounty_metal": "24",
@@ -1866,10 +1883,12 @@ JUNGLE_SPECS: List[Dict[str, Any]] = [
         "builder": build_krug_small,
         "lus_fn": _make_krug_lus,
         "movementclass": "BOT2",
+        "footprint": 2,
+        "scale": 1.95,
         "explodeas": "smallExplosionGeneric",
         "health": 220,
         "speed": 76,
-        "range": 105,
+        "range": 125,
         "damage": 12,
         "reloadtime": 1.15,
         "bounty_metal": "12",
@@ -1902,10 +1921,12 @@ JUNGLE_SPECS: List[Dict[str, Any]] = [
         "builder": build_gromp,
         "lus_fn": _make_gromp_lus,
         "movementclass": "BOT3",
+        "footprint": 4,
+        "scale": 2.10,
         "explodeas": "mediumExplosionGeneric",
         "health": 1750,
         "speed": 64,
-        "range": 250,
+        "range": 280,
         "damage": 52,
         "reloadtime": 1.45,
         "bounty_metal": "90",
@@ -1944,7 +1965,13 @@ def build_all(pack_dir: Path, preview_out: Optional[Path] = None) -> List[dict]:
     cards = []
 
     for spec in JUNGLE_SPECS:
+        scale = float(spec.get("scale", 1.0))
         root, radius, height, mid = spec["builder"]()
+        if abs(scale - 1.0) > 1e-6:
+            root.scale_uniform(scale)
+            radius = radius * scale
+            height = height * scale
+            mid = (mid[0] * scale, mid[1] * scale, mid[2] * scale)
         unitdef_lua = _make_unitdef_lua(spec)
         lus_lua = spec["lus_fn"]()
 

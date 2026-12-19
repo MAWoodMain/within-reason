@@ -141,6 +141,21 @@ class PieceMesh:
     vertices: List[Tuple[float, float, float, float, float, float, float, float]] = field(default_factory=list)
     indices: List[int] = field(default_factory=list)
 
+    def scale_uniform(self, factor: float) -> "PieceMesh":
+        """Recursively scale piece offsets and vertex positions by `factor` (normals/UVs invariant)."""
+        if abs(factor - 1.0) < 1e-6:
+            return self
+        ox, oy, oz = self.offset
+        self.offset = (ox * factor, oy * factor, oz * factor)
+        if self.vertices:
+            self.vertices = [
+                (vx * factor, vy * factor, vz * factor, nx, ny, nz, u, v)
+                for (vx, vy, vz, nx, ny, nz, u, v) in self.vertices
+            ]
+        for child in self.children:
+            child.scale_uniform(factor)
+        return self
+
     def add_tri(
         self,
         p0: Vec3,
