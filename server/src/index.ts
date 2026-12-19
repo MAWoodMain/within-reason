@@ -22,6 +22,7 @@ import type {
   RoomMode,
   RoomState,
   ServerWsMessage,
+  TierStartConfig,
 } from '@within-reason/shared';
 
 import {
@@ -40,7 +41,11 @@ import {
   ModOptionsCatalogService,
   PresetStore,
 } from './catalog/index.js';
-import { MutatorService } from './mutators/index.js';
+import {
+  type BuiltMutatorArchive,
+  MutatorService,
+  TIER_START_FEATURE_ID,
+} from './mutators/index.js';
 import {
   createMatchRunnerController,
   type CustomMatchWorkerSpec,
@@ -58,6 +63,7 @@ import {
   isMatchStatusActive,
   MOBA_MAP_NAME,
   MOBA_MODE_PACK_ID,
+  resolveNextTierStartConfig,
   RoomError,
   RoomManager,
   timingSafeEqualStrings,
@@ -308,6 +314,35 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       cacheDir:
         options.assetCacheDir ?? options.matchRunnerOptions?.assetCacheDir,
     });
+
+  const resolveStandardCustomMutators = (
+    roomId: string,
+    baseGameType: string,
+    enabledUnits: readonly string[] | undefined,
+    tierStart: TierStartConfig | undefined,
+  ): BuiltMutatorArchive | null => {
+    const unitIds =
+      enabledUnits && enabledUnits.length > 0 ? [...enabledUnits] : [];
+    const featureIds = tierStart ? [TIER_START_FEATURE_ID] : [];
+    if (unitIds.length === 0 && featureIds.length === 0) {
+      return null;
+    }
+    try {
+      return mutatorService.buildStandardMutatorForGameType({
+        unitIds,
+        featureIds,
+        baseGameType,
+        roomId,
+        gameMode: 'standard',
+      });
+    } catch (err) {
+      throw new RoomError(
+        'INVALID_MUTATOR',
+        err instanceof Error ? err.message : String(err),
+        400,
+      );
+    }
+  };
   const previewCache = new Map<string, ReplayPreviewData>();
   const clients = new Set<ConnectedClient>();
   const authRateLimiter = new AuthRateLimiter(options.authRateLimiterOptions);
@@ -891,21 +926,37 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 custom.enabledCustomUnits,
                 'moba',
               )
-            : custom.enabledCustomUnits &&
-                custom.enabledCustomUnits.length > 0 &&
-                active.id.startsWith('custom-units-')
-              ? mutatorService.buildComposedUnitsForGameType(
+            : roomGameMode === 'standard' &&
+                (active.id.startsWith('custom-std-') ||
+                  active.id.startsWith('custom-units-'))
+              ? resolveStandardCustomMutators(
+                  roomId,
+                  custom.gameType,
                   custom.enabledCustomUnits,
-                  custom.gameType,
-                  roomId,
-                  roomGameMode,
+                  custom.tierStart,
                 )
-              : mutatorService.buildPackForGameType(
-                  active.id,
-                  custom.gameType,
-                  roomId,
-                  roomGameMode,
-                );
+              : custom.enabledCustomUnits &&
+                  custom.enabledCustomUnits.length > 0 &&
+                  active.id.startsWith('custom-units-')
+                ? mutatorService.buildComposedUnitsForGameType(
+                    custom.enabledCustomUnits,
+                    custom.gameType,
+                    roomId,
+                    roomGameMode,
+                  )
+                : mutatorService.buildPackForGameType(
+                    active.id,
+                    custom.gameType,
+                    roomId,
+                    roomGameMode,
+                  );
+        if (!built) {
+          res.status(404).json({
+            error: 'MUTATOR_NOT_FOUND',
+            message: 'Requested mutator is not active on this room',
+          });
+          return;
+        }
         res.setHeader('Cache-Control', 'private, no-store');
         res.setHeader('Content-Type', 'application/octet-stream');
         res.setHeader(
@@ -1029,6 +1080,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           ...(Array.isArray(req.body.bots) ? { bots: req.body.bots } : {}),
           ...(Array.isArray(req.body.enabledCustomUnits)
             ? { enabledCustomUnits: req.body.enabledCustomUnits }
+            : {}),
+          ...(req.body.tierStart !== undefined
+            ? { tierStart: req.body.tierStart }
             : {}),
         });
         res.status(201).json({ preset });
@@ -1330,6 +1384,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       ...(pendingEnabledUnits !== undefined
         ? { enabledCustomUnits: pendingEnabledUnits }
         : {}),
+      ...(req.body?.tierStart !== undefined
+        ? { tierStart: req.body.tierStart }
+        : {}),
       ...(req.body?.bots !== undefined ? { initialBots: req.body.bots } : {}),
     });
 
@@ -1352,7 +1409,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             : {}),
         },
       );
-    } else if (pendingPackIds && pendingPackIds.length > 0) {
+    } else if (
+      pendingPackIds &&
+      pendingPackIds.length > 0 &&
+      !created.state.customLobby?.tierStart
+    ) {
       const stampedMutators = pendingPackIds.map(
         (packId) =>
           mutatorService.buildPackForGameType(
@@ -1372,6 +1433,28 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             : {}),
         },
       );
+    } else if (!isMoba) {
+      const built = resolveStandardCustomMutators(
+        created.roomId,
+        gameType,
+        created.state.customLobby?.enabledCustomUnits,
+        created.state.customLobby?.tierStart,
+      );
+      if (built) {
+        created.state = roomManager.updateCustomConfig(
+          created.roomId,
+          created.memberId,
+          {
+            mutators: [built.spec],
+            ...(created.state.customLobby?.enabledCustomUnits
+              ? {
+                  enabledCustomUnits:
+                    created.state.customLobby.enabledCustomUnits,
+                }
+              : {}),
+          },
+        );
+      }
     } else if (pendingEnabledUnits && pendingEnabledUnits.length > 0) {
       const built = mutatorService.buildComposedUnitsForGameType(
         pendingEnabledUnits,
@@ -2203,6 +2286,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             }
 
             case 'update_custom_config': {
+              if (!auth.isHost) {
+                throw new RoomError(
+                  'FORBIDDEN',
+                  'Only the room host can perform this action',
+                  403,
+                );
+              }
               let resolvedMutators: MutatorArchiveSpec[] | null | undefined;
               let resolvedEnabledUnits: string[] | null | undefined;
               const prevState = roomManager.getRoomState(roomId);
@@ -2213,6 +2303,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 typeof msg.gameType === 'string' && msg.gameType.trim()
                   ? msg.gameType.trim()
                   : prevState.customLobby?.gameType ?? '';
+
+              if (
+                isMoba &&
+                msg.tierStart !== undefined &&
+                msg.tierStart !== null
+              ) {
+                throw new RoomError(
+                  'MOBA_LOCKED',
+                  'Tier Start is not supported in MOBA mode',
+                  400,
+                );
+              }
 
               if (hasMobaModePack) {
                 let nextEnabledUnits: string[];
@@ -2286,75 +2388,31 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     400,
                   );
                 }
-              } else if (msg.enabledCustomUnits !== undefined) {
-                if (!Array.isArray(msg.enabledCustomUnits)) {
-                  throw new RoomError(
-                    'INVALID_MESSAGE',
-                    'enabledCustomUnits must be an array of unit IDs',
-                    400,
-                  );
-                }
-                const uniqueUnits = Array.from(
-                  new Set(
-                    msg.enabledCustomUnits
-                      .filter((id): id is string => typeof id === 'string')
-                      .map((id) => id.trim())
-                      .filter((id) => id.length > 0),
-                  ),
-                );
-                if (uniqueUnits.length === 0) {
-                  resolvedMutators = [];
-                  resolvedEnabledUnits = [];
-                } else {
-                  try {
-                    const roomMode: CustomGameMode = isMoba
-                      ? 'moba'
-                      : 'standard';
-                    const built = mutatorService.buildComposedUnitsForGameType(
-                      uniqueUnits,
-                      effectiveGameType,
-                      roomId,
-                      roomMode,
-                    );
-                    resolvedMutators = [built.spec];
-                    resolvedEnabledUnits = uniqueUnits;
-                  } catch (err) {
+              } else {
+                const roomMode: CustomGameMode = isMoba ? 'moba' : 'standard';
+                let nextEnabledUnits: string[];
+                let enabledUnitsChanged = false;
+                let legacyPackIds: string[] | undefined;
+
+                if (msg.enabledCustomUnits !== undefined) {
+                  if (!Array.isArray(msg.enabledCustomUnits)) {
                     throw new RoomError(
-                      'INVALID_MUTATOR',
-                      err instanceof Error ? err.message : String(err),
+                      'INVALID_MESSAGE',
+                      'enabledCustomUnits must be an array of unit IDs',
                       400,
                     );
                   }
-                }
-              } else if (msg.mutatorIds !== undefined) {
-                if (!Array.isArray(msg.mutatorIds)) {
-                  throw new RoomError(
-                    'INVALID_MESSAGE',
-                    'mutatorIds must be an array of pack IDs',
-                    400,
+                  const uniqueUnits = Array.from(
+                    new Set(
+                      msg.enabledCustomUnits
+                        .filter((id): id is string => typeof id === 'string')
+                        .map((id) => id.trim())
+                        .filter((id) => id.length > 0),
+                    ),
                   );
-                }
-                const uniqueIds = Array.from(
-                  new Set(
-                    msg.mutatorIds
-                      .filter((id): id is string => typeof id === 'string')
-                      .map((id) => id.trim())
-                      .filter((id) => id.length > 0),
-                  ),
-                );
-                if (uniqueIds.length === 0) {
-                  resolvedMutators = null;
-                  resolvedEnabledUnits = [];
-                } else {
-                  const roomMode: CustomGameMode = isMoba ? 'moba' : 'standard';
-                  resolvedMutators = uniqueIds.map((packId) => {
+                  if (uniqueUnits.length > 0) {
                     try {
-                      return mutatorService.buildPackForGameType(
-                        packId,
-                        effectiveGameType,
-                        roomId,
-                        roomMode,
-                      ).spec;
+                      mutatorService.validateUnitIds(uniqueUnits, roomMode);
                     } catch (err) {
                       throw new RoomError(
                         'INVALID_MUTATOR',
@@ -2362,45 +2420,132 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                         400,
                       );
                     }
-                  });
-                  resolvedEnabledUnits =
-                    mutatorService.resolveUnitIdsForPacks(uniqueIds);
-                }
-              } else if (msg.gameType !== undefined) {
-                const prevMutators = prevState.customLobby?.mutators ?? [];
-                const prevEnabledUnits =
-                  prevState.customLobby?.enabledCustomUnits ?? [];
-                if (
-                  prevEnabledUnits.length > 0 &&
-                  (prevMutators.length === 0 ||
-                    prevMutators.some((m) => m.id.startsWith('custom-units-')))
-                ) {
-                  try {
-                    const built = mutatorService.buildComposedUnitsForGameType(
-                      prevEnabledUnits,
-                      effectiveGameType,
-                      roomId,
-                      isMoba ? 'moba' : 'standard',
-                    );
-                    resolvedMutators = [built.spec];
-                  } catch (err) {
+                  }
+                  nextEnabledUnits = uniqueUnits;
+                  resolvedEnabledUnits = uniqueUnits;
+                  enabledUnitsChanged = true;
+                } else if (msg.mutatorIds !== undefined) {
+                  if (!Array.isArray(msg.mutatorIds)) {
                     throw new RoomError(
-                      'INVALID_MUTATOR',
-                      err instanceof Error ? err.message : String(err),
+                      'INVALID_MESSAGE',
+                      'mutatorIds must be an array of pack IDs',
                       400,
                     );
                   }
-                } else if (prevMutators.length > 0) {
-                  // Re-stamp active mutators whenever base gameType changes
-                  resolvedMutators = prevMutators.map(
-                    (m) =>
-                      mutatorService.buildPackForGameType(
-                        m.id,
-                        effectiveGameType,
-                        roomId,
-                        isMoba ? 'moba' : 'standard',
-                      ).spec,
+                  const uniqueIds = Array.from(
+                    new Set(
+                      msg.mutatorIds
+                        .filter((id): id is string => typeof id === 'string')
+                        .map((id) => id.trim())
+                        .filter((id) => id.length > 0),
+                    ),
                   );
+                  legacyPackIds = uniqueIds;
+                  if (uniqueIds.length === 0) {
+                    nextEnabledUnits = [];
+                    resolvedEnabledUnits = [];
+                  } else {
+                    try {
+                      nextEnabledUnits =
+                        mutatorService.resolveUnitIdsForPacks(uniqueIds);
+                    } catch (err) {
+                      throw new RoomError(
+                        'INVALID_MUTATOR',
+                        err instanceof Error ? err.message : String(err),
+                        400,
+                      );
+                    }
+                    resolvedEnabledUnits = nextEnabledUnits;
+                  }
+                  enabledUnitsChanged = true;
+                } else {
+                  nextEnabledUnits =
+                    prevState.customLobby?.enabledCustomUnits ?? [];
+                }
+
+                const effectiveTierStart = isMoba
+                  ? undefined
+                  : resolveNextTierStartConfig(
+                      prevState.customLobby?.tierStart,
+                      msg.tierStart,
+                      nextEnabledUnits.length > 0 ? nextEnabledUnits : undefined,
+                      enabledUnitsChanged,
+                    );
+
+                if (
+                  legacyPackIds !== undefined &&
+                  effectiveTierStart === undefined
+                ) {
+                  if (legacyPackIds.length === 0) {
+                    resolvedMutators = null;
+                  } else {
+                    resolvedMutators = legacyPackIds.map((packId) => {
+                      try {
+                        return mutatorService.buildPackForGameType(
+                          packId,
+                          effectiveGameType,
+                          roomId,
+                          roomMode,
+                        ).spec;
+                      } catch (err) {
+                        throw new RoomError(
+                          'INVALID_MUTATOR',
+                          err instanceof Error ? err.message : String(err),
+                          400,
+                        );
+                      }
+                    });
+                  }
+                } else if (
+                  !isMoba &&
+                  (msg.enabledCustomUnits !== undefined ||
+                    msg.tierStart !== undefined ||
+                    msg.mutatorIds !== undefined ||
+                    (msg.gameType !== undefined &&
+                      (effectiveTierStart !== undefined ||
+                        nextEnabledUnits.length > 0)))
+                ) {
+                  const built = resolveStandardCustomMutators(
+                    roomId,
+                    effectiveGameType,
+                    nextEnabledUnits,
+                    effectiveTierStart,
+                  );
+                  resolvedMutators = built ? [built.spec] : null;
+                } else if (isMoba && msg.enabledCustomUnits !== undefined) {
+                  if (nextEnabledUnits.length === 0) {
+                    resolvedMutators = [];
+                  } else {
+                    try {
+                      const built =
+                        mutatorService.buildComposedUnitsForGameType(
+                          nextEnabledUnits,
+                          effectiveGameType,
+                          roomId,
+                          'moba',
+                        );
+                      resolvedMutators = [built.spec];
+                    } catch (err) {
+                      throw new RoomError(
+                        'INVALID_MUTATOR',
+                        err instanceof Error ? err.message : String(err),
+                        400,
+                      );
+                    }
+                  }
+                } else if (msg.gameType !== undefined) {
+                  const prevMutators = prevState.customLobby?.mutators ?? [];
+                  if (prevMutators.length > 0) {
+                    resolvedMutators = prevMutators.map(
+                      (m) =>
+                        mutatorService.buildPackForGameType(
+                          m.id,
+                          effectiveGameType,
+                          roomId,
+                          roomMode,
+                        ).spec,
+                    );
+                  }
                 }
               }
 
@@ -2424,6 +2569,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     : {}),
                   ...(resolvedEnabledUnits !== undefined
                     ? { enabledCustomUnits: resolvedEnabledUnits }
+                    : {}),
+                  ...(msg.tierStart !== undefined
+                    ? { tierStart: msg.tierStart }
                     : {}),
                 },
               );
@@ -2466,6 +2614,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 faction: msg.faction,
                 handicap: msg.handicap,
                 lane: msg.lane,
+                startBranch: msg.startBranch,
               });
               broadcastToRoom(roomId, {
                 type: 'room_state',
@@ -2565,6 +2714,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   aiKind: msg.aiKind,
                   aiOptions: msg.aiOptions,
                   lane: msg.lane,
+                  startBranch: msg.startBranch,
                 },
               );
               broadcastToRoom(roomId, {
@@ -2740,36 +2890,64 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                       gameType: built.spec.gameType,
                     },
                   ];
-                } else if (
-                  currentState.customLobby?.mutators &&
-                  currentState.customLobby.mutators.length > 0
-                ) {
+                } else if (currentState.customLobby) {
                   const custom = currentState.customLobby;
-                  const roomMode: CustomGameMode =
-                    custom.gameMode === 'moba' ? 'moba' : 'standard';
-                  customMutatorArchives = custom.mutators!.map((m) => {
-                    const built =
-                      custom.enabledCustomUnits &&
-                      custom.enabledCustomUnits.length > 0 &&
-                      m.id.startsWith('custom-units-')
-                        ? mutatorService.buildComposedUnitsForGameType(
-                            custom.enabledCustomUnits,
-                            custom.gameType,
-                            roomId,
-                            roomMode,
-                          )
-                        : mutatorService.buildPackForGameType(
-                            m.id,
-                            custom.gameType,
-                            roomId,
-                            roomMode,
-                          );
-                    return {
-                      fileName: built.spec.fileName,
-                      archivePath: built.archivePath,
-                      gameType: built.spec.gameType,
-                    };
-                  });
+                  const isMobaRoom = custom.gameMode === 'moba';
+                  const usesStandardComposer =
+                    !isMobaRoom &&
+                    (Boolean(custom.tierStart) ||
+                      (custom.enabledCustomUnits?.length ?? 0) > 0 ||
+                      Boolean(
+                        custom.mutators?.some(
+                          (m) =>
+                            m.id.startsWith('custom-std-') ||
+                            m.id.startsWith('custom-units-'),
+                        ),
+                      ));
+                  if (usesStandardComposer) {
+                    const built = resolveStandardCustomMutators(
+                      roomId,
+                      custom.gameType,
+                      custom.enabledCustomUnits,
+                      custom.tierStart,
+                    );
+                    if (built) {
+                      customMutatorArchives = [
+                        {
+                          fileName: built.spec.fileName,
+                          archivePath: built.archivePath,
+                          gameType: built.spec.gameType,
+                        },
+                      ];
+                    }
+                  } else if (custom.mutators && custom.mutators.length > 0) {
+                    const roomMode: CustomGameMode = isMobaRoom
+                      ? 'moba'
+                      : 'standard';
+                    customMutatorArchives = custom.mutators.map((m) => {
+                      const built =
+                        custom.enabledCustomUnits &&
+                        custom.enabledCustomUnits.length > 0 &&
+                        m.id.startsWith('custom-units-')
+                          ? mutatorService.buildComposedUnitsForGameType(
+                              custom.enabledCustomUnits,
+                              custom.gameType,
+                              roomId,
+                              roomMode,
+                            )
+                          : mutatorService.buildPackForGameType(
+                              m.id,
+                              custom.gameType,
+                              roomId,
+                              roomMode,
+                            );
+                      return {
+                        fileName: built.spec.fileName,
+                        archivePath: built.archivePath,
+                        gameType: built.spec.gameType,
+                      };
+                    });
+                  }
                 }
 
                 try {
