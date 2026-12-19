@@ -518,6 +518,162 @@ describe('scriptGenerator', () => {
     ]);
   });
 
+  it('emits mapmetadata_startbox_override with exact 0..200 rectangular coords when startPosType=2 and no startBoxesSetEncoded', () => {
+    const allyTeams = [
+      {
+        allyTeamId: 0,
+        startBox: { left: 0.02, top: 0.02, right: 0.98, bottom: 0.32 },
+      },
+      {
+        allyTeamId: 1,
+        startBox: { left: 0.02, top: 0.68, right: 0.98, bottom: 0.98 },
+      },
+    ];
+    const baseInput: GenerateCustomScriptInput = {
+      hostPort: 8452,
+      gameType: 'Beyond All Reason test-28000',
+      mapName: 'Supreme Isthmus v2.1',
+      startPosType: 2,
+      modOptions: {},
+      allyTeams,
+      teams: [
+        {
+          teamId: 0,
+          allyTeamId: 0,
+          teamLeader: 0,
+          rgbColor: [0.2, 0.5, 0.9],
+          side: 'Armada',
+          handicap: 0,
+        },
+        {
+          teamId: 1,
+          allyTeamId: 1,
+          teamLeader: 1,
+          rgbColor: [0.9, 0.2, 0.2],
+          side: 'Cortex',
+          handicap: 0,
+        },
+      ],
+      players: [
+        {
+          playerNum: 0,
+          name: 'Alice',
+          password: 'pw0',
+          spectator: false,
+          teamId: 0,
+        },
+        {
+          playerNum: 1,
+          name: 'Bob',
+          password: 'pw1',
+          spectator: false,
+          teamId: 1,
+        },
+      ],
+      ais: [],
+    };
+
+    const script = generateCustomStartScript(baseInput);
+    expect(script).not.toContain('mapmetadata_startboxes_set');
+    const match = script.match(/mapmetadata_startbox_override=([^;]+);/);
+    expect(match).toBeTruthy();
+    const encoded = match![1];
+    expect(encoded).toBe(encodeStartboxOverride(allyTeams));
+
+    const decoded = JSON.parse(
+      zlib.inflateSync(Buffer.from(encoded, 'base64url')).toString('utf8'),
+    ) as {
+      startboxes: Array<{ poly: Array<{ x: number; y: number }> }>;
+    };
+    expect(decoded.startboxes).toEqual([
+      {
+        poly: [
+          { x: 4, y: 4 },
+          { x: 196, y: 4 },
+          { x: 196, y: 64 },
+          { x: 4, y: 64 },
+        ],
+      },
+      {
+        poly: [
+          { x: 4, y: 136 },
+          { x: 196, y: 136 },
+          { x: 196, y: 196 },
+          { x: 4, y: 196 },
+        ],
+      },
+    ]);
+
+    // Fixed startPosType (0) without startPoly should NOT emit mapmetadata_startbox_override
+    const fixedScript = generateCustomStartScript({
+      ...baseInput,
+      startPosType: 0,
+    });
+    expect(fixedScript).not.toContain('mapmetadata_startbox_override');
+    expect(fixedScript).not.toContain('mapmetadata_startboxes_set');
+  });
+
+  it('emits mapmetadata_startboxes_set (and not mapmetadata_startbox_override) when official startBoxesSetEncoded is set without startPoly', () => {
+    const script = generateCustomStartScript({
+      hostPort: 8452,
+      gameType: 'Beyond All Reason test-28000',
+      mapName: 'Supreme Isthmus v2.1',
+      startPosType: 2,
+      startBoxesSetEncoded: 'OFFICIAL_TEISERVER_SET_PAYLOAD',
+      modOptions: {},
+      allyTeams: [
+        {
+          allyTeamId: 0,
+          startBox: { left: 0, top: 0.55, right: 0.45, bottom: 1 },
+        },
+        {
+          allyTeamId: 1,
+          startBox: { left: 0.55, top: 0, right: 1, bottom: 0.45 },
+        },
+      ],
+      teams: [
+        {
+          teamId: 0,
+          allyTeamId: 0,
+          teamLeader: 0,
+          rgbColor: [0.2, 0.5, 0.9],
+          side: 'Armada',
+          handicap: 0,
+        },
+        {
+          teamId: 1,
+          allyTeamId: 1,
+          teamLeader: 1,
+          rgbColor: [0.9, 0.2, 0.2],
+          side: 'Cortex',
+          handicap: 0,
+        },
+      ],
+      players: [
+        {
+          playerNum: 0,
+          name: 'Alice',
+          password: 'pw0',
+          spectator: false,
+          teamId: 0,
+        },
+        {
+          playerNum: 1,
+          name: 'Bob',
+          password: 'pw1',
+          spectator: false,
+          teamId: 1,
+        },
+      ],
+      ais: [],
+    });
+
+    expect(script).toContain(
+      'mapmetadata_startboxes_set=OFFICIAL_TEISERVER_SET_PAYLOAD;',
+    );
+    expect(script).not.toContain('mapmetadata_startbox_override');
+  });
+
   it('emits clean NullAI blocks without empty Version=, deathmode=neverend, lane team ModOptions, and SW/NE StartRects for MOBA scripts', () => {
     const script = generateCustomStartScript({
       hostPort: 8452,

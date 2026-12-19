@@ -254,14 +254,20 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     maxAIsPerWorker?: number;
     minimapBytes?: Buffer;
     mutatorService?: MutatorService;
+    mapCatalogService?: MapCatalogService;
   }) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-custom-test-'));
     cleanups.push(() => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    const { mapCatalogService, modOptionsCatalogService, presetStore } =
-      createStubCatalogServices(tmpDir);
+    const {
+      mapCatalogService: defaultMapCatalogService,
+      modOptionsCatalogService,
+      presetStore,
+    } = createStubCatalogServices(tmpDir);
+    const mapCatalogService =
+      opts?.mapCatalogService ?? defaultMapCatalogService;
 
     const fakeJpeg = opts?.minimapBytes ?? Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
     const liveMaps = [
@@ -3616,5 +3622,135 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
         tierStart: { tier: 't2', ecoScale: 1 },
       }),
     ).toThrowError(RoomError);
+  });
+
+  it('POST /api/rooms/custom seeds Supreme Isthmus official startboxes + encoded set, and sets startBoxPresetIndex: null for uncatalogued maps', async () => {
+    const catalogTmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'bar-catalog-seed-test-'),
+    );
+    cleanups.push(() => {
+      fs.rmSync(catalogTmpDir, { recursive: true, force: true });
+    });
+
+    const lobbyMapsPayload = [
+      {
+        springName: 'Supreme Isthmus v2.1',
+        displayName: 'Supreme Isthmus',
+        filename: 'supreme_isthmus_v2.1.sd7',
+        author: 'BAR',
+        description: 'Classic 8v8',
+        certified: true,
+        mapWidth: 24,
+        mapHeight: 20,
+        playerCountMin: 2,
+        playerCountMax: 16,
+        mapLists: ['8v8'],
+        startboxesSet: [
+          {
+            maxPlayersPerStartbox: 8,
+            startboxes: [
+              {
+                poly: [
+                  { x: 0, y: 110 },
+                  { x: 90, y: 110 },
+                  { x: 90, y: 200 },
+                  { x: 0, y: 200 },
+                ],
+              },
+              {
+                poly: [
+                  { x: 110, y: 0 },
+                  { x: 200, y: 0 },
+                  { x: 200, y: 90 },
+                  { x: 110, y: 90 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const teiserverMapsPayload = [
+      {
+        springName: 'Supreme Isthmus v2.1',
+        modoptions: {
+          mapmetadata_startboxes_set: 'SUPREME_ISTHMUS_OFFICIAL_SET_B64',
+        },
+      },
+    ];
+
+    const mapCatalogService = new MapCatalogService({
+      barDataDir: catalogTmpDir,
+      assetCacheDir: catalogTmpDir,
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url.includes('teiserver_maps')) {
+          return new Response(JSON.stringify(teiserverMapsPayload), {
+            status: 200,
+          });
+        }
+        return new Response(JSON.stringify(lobbyMapsPayload), { status: 200 });
+      },
+    });
+
+    const { baseUrl } = await startCustomTestApp({ mapCatalogService });
+
+    // Default room creation (no mapName / allyTeams / startBoxesSetEncoded) -> Supreme Isthmus v2.1
+    const resDefault = await fetch(`${baseUrl}/api/rooms/custom`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        passcode: 'seed123',
+        hostName: 'Host',
+      }),
+    });
+    expect(resDefault.status).toBe(201);
+    const bodyDefault = (await resDefault.json()) as { state: RoomState };
+    expect(bodyDefault.state.customLobby?.mapName).toBe('Supreme Isthmus v2.1');
+    expect(bodyDefault.state.customLobby?.startBoxPresetIndex).toBe(0);
+    expect(bodyDefault.state.customLobby?.startBoxesSetEncoded).toBe(
+      'SUPREME_ISTHMUS_OFFICIAL_SET_B64',
+    );
+    expect(bodyDefault.state.customLobby?.allyTeams).toEqual([
+      {
+        allyTeamId: 0,
+        name: 'Team 1',
+        startBox: { left: 0, top: 0.55, right: 0.45, bottom: 1 },
+      },
+      {
+        allyTeamId: 1,
+        name: 'Team 2',
+        startBox: { left: 0.55, top: 0, right: 1, bottom: 0.45 },
+      },
+    ]);
+
+    // Uncatalogued map -> falls back to default allyTeams and sets startBoxPresetIndex: null
+    const resUncatalogued = await fetch(`${baseUrl}/api/rooms/custom`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        passcode: 'seed456',
+        hostName: 'Host',
+        mapName: 'Mystery Uncatalogued Map v9.9',
+      }),
+    });
+    expect(resUncatalogued.status).toBe(201);
+    const bodyUncatalogued = (await resUncatalogued.json()) as {
+      state: RoomState;
+    };
+    expect(bodyUncatalogued.state.customLobby?.mapName).toBe(
+      'Mystery Uncatalogued Map v9.9',
+    );
+    expect(bodyUncatalogued.state.customLobby?.startBoxPresetIndex).toBeNull();
+    expect(
+      bodyUncatalogued.state.customLobby?.startBoxesSetEncoded,
+    ).toBeUndefined();
+    expect(bodyUncatalogued.state.customLobby?.allyTeams).toHaveLength(2);
   });
 });

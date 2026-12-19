@@ -1263,10 +1263,31 @@ export class MapAndBoxesPanel {
         end.y,
         0.05,
       );
+      const catalogEntry = this.findCatalogEntry(custom.mapName);
+      const officialSet =
+        custom.startBoxPresetIndex !== null &&
+        catalogEntry?.startboxesSets[custom.startBoxPresetIndex]
+          ? catalogEntry.startboxesSets[custom.startBoxPresetIndex]
+          : null;
       const nextTeams = custom.allyTeams.map((team, idx) => {
         if (idx === this.selectedEditTeamIdx) {
           const { startPoly: _drop, ...rest } = team;
           return { ...rest, startBox: newBox };
+        }
+        const officialBox = officialSet?.startboxes[idx];
+        if (officialBox && (!team.startPoly || team.startPoly.length < 3)) {
+          const preservedRect = clampStartBoxRect(officialBox.rect);
+          if (officialBox.poly && officialBox.poly.length >= 3) {
+            return {
+              ...team,
+              startBox: preservedRect,
+              startPoly: normalizePolyPoints(officialBox.poly),
+            };
+          }
+          return {
+            ...team,
+            startBox: preservedRect,
+          };
         }
         return team;
       });

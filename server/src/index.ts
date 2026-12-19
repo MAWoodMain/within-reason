@@ -1345,6 +1345,53 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       }
     }
 
+    let initialAllyTeams = req.body?.allyTeams;
+    let initialStartBoxPresetIndex = req.body?.startBoxPresetIndex;
+    let initialStartBoxesSetEncoded: string | undefined =
+      typeof req.body?.startBoxesSetEncoded === 'string'
+        ? req.body.startBoxesSetEncoded
+        : undefined;
+
+    if (
+      !isMoba &&
+      initialAllyTeams === undefined &&
+      initialStartBoxesSetEncoded === undefined
+    ) {
+      let seededFromCatalog = false;
+      try {
+        const mapEntry = await mapCatalogService.findMap(mapName);
+        if (mapEntry && mapEntry.startboxesSets.length > 0) {
+          const exactIdx = mapEntry.startboxesSets.findIndex(
+            (s) => s.startboxes.length === 2,
+          );
+          const gteIdx = mapEntry.startboxesSets.findIndex(
+            (s) => s.startboxes.length >= 2,
+          );
+          const bestIdx = exactIdx >= 0 ? exactIdx : gteIdx >= 0 ? gteIdx : 0;
+          const bestSet = mapEntry.startboxesSets[bestIdx];
+          if (bestSet && bestSet.startboxes.length > 0) {
+            initialAllyTeams = bestSet.startboxes.map((box, idx) => ({
+              allyTeamId: idx,
+              name: `Team ${idx + 1}`,
+              startBox: { ...box.rect },
+            }));
+            if (initialStartBoxPresetIndex === undefined) {
+              initialStartBoxPresetIndex = bestIdx;
+            }
+            if (mapEntry.teiserverStartboxesEncoded) {
+              initialStartBoxesSetEncoded = mapEntry.teiserverStartboxesEncoded;
+            }
+            seededFromCatalog = true;
+          }
+        }
+      } catch {
+        // Offline / catalog lookup failure falls back gracefully to default boxes
+      }
+      if (!seededFromCatalog && initialStartBoxPresetIndex === undefined) {
+        initialStartBoxPresetIndex = null;
+      }
+    }
+
     const created = roomManager.createCustomRoom({
       passcode,
       hostName,
@@ -1361,12 +1408,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           : undefined,
       startPosType: req.body?.startPosType,
       isFfa: req.body?.isFfa,
-      allyTeams: req.body?.allyTeams,
-      startBoxPresetIndex: req.body?.startBoxPresetIndex,
-      startBoxesSetEncoded:
-        typeof req.body?.startBoxesSetEncoded === 'string'
-          ? req.body.startBoxesSetEncoded
-          : undefined,
+      allyTeams: initialAllyTeams,
+      startBoxPresetIndex: initialStartBoxPresetIndex,
+      startBoxesSetEncoded: initialStartBoxesSetEncoded,
       modOptions: req.body?.modOptions,
       mapOptions: req.body?.mapOptions,
       presetName:

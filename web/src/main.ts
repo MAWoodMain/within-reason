@@ -705,12 +705,15 @@ class LobbyApp {
           const custom = this.roomState?.customLobby;
           let allyTeams = custom?.allyTeams;
           if (patch.startBoxes && custom) {
-            allyTeams = custom.allyTeams.map((team, idx) => ({
-              ...team,
-              startBox: patch.startBoxes![idx]
-                ? clampStartBoxRect(patch.startBoxes![idx])
-                : team.startBox,
-            }));
+            allyTeams = custom.allyTeams.map((team, idx) => {
+              const { startPoly: _drop, ...rest } = team;
+              return {
+                ...rest,
+                startBox: patch.startBoxes![idx]
+                  ? clampStartBoxRect(patch.startBoxes![idx])
+                  : team.startBox,
+              };
+            });
           }
           this.socket?.send({
             type: 'update_custom_config',
