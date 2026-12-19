@@ -1,0 +1,119 @@
+{
+  "id": "zzz_dust_sharpshooter",
+  "name": "Sharpshooter",
+  "kind": "unit",
+  "category": "ground",
+  "description": "Cloaked precision marksman",
+  "author": "Dust Column",
+  "modes": [
+    "standard"
+  ],
+  "tags": [
+    "dust",
+    "infantry",
+    "t2"
+  ],
+  "builders": {
+    "commander": [
+      "armcom",
+      "corcom",
+      "legcom"
+    ],
+    "t1": [
+      "armlab",
+      "corlab",
+      "leglab"
+    ],
+    "t2": [
+      "armalab",
+      "coralab",
+      "legalab"
+    ]
+  },
+  "options": [
+    {
+      "key": "commander_buildable",
+      "type": "bool",
+      "label": "Commander can build directly",
+      "default": false,
+      "effect": {
+        "kind": "builder_group",
+        "group": "commander"
+      }
+    },
+    {
+      "key": "factory_tier",
+      "type": "list",
+      "label": "Factory tier",
+      "default": "t2",
+      "items": [
+        {
+          "key": "t1",
+          "name": "T1 Factories",
+          "builderGroups": [
+            "t1"
+          ]
+        },
+        {
+          "key": "t2",
+          "name": "T2 Factories",
+          "builderGroups": [
+            "t2"
+          ]
+        },
+        {
+          "key": "both",
+          "name": "T1 & T2 Factories",
+          "builderGroups": [
+            "t1",
+            "t2"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "cost_mult",
+      "type": "number",
+      "label": "Cost multiplier",
+      "min": 0.25,
+      "max": 3.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "metalcost",
+          "energycost",
+          "buildtime"
+        ]
+      }
+    },
+    {
+      "key": "health_mult",
+      "type": "number",
+      "label": "Health multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "health"
+        ]
+      }
+    },
+    {
+      "key": "damage_mult",
+      "type": "number",
+      "label": "Weapon damage multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "weapon_damage_scale"
+      }
+    }
+  ]
+}
