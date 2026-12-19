@@ -4,9 +4,9 @@ local ring = piece("ring")
 
 local function PulseCrystal()
 	while true do
-		Move(crystal, y_axis, 1.4, 1.6)
+		Move(crystal, y_axis, 3.2, 3.0)
 		WaitForMove(crystal, y_axis)
-		Move(crystal, y_axis, -0.4, 1.6)
+		Move(crystal, y_axis, -1.2, 3.0)
 		WaitForMove(crystal, y_axis)
 	end
 end

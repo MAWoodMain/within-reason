@@ -62,15 +62,20 @@ const EXPECTED_MOBA_UNITS = [
 
 const EXPECTED_MOBA_LUA_FILES = [
   'luarules/configs/moba_rift_layout.lua',
+  'luarules/configs/moba_champions_and_items.lua',
   'luarules/gadgets/zzz_moba_core.lua',
   'luarules/gadgets/zzz_moba_respawn.lua',
   'luarules/gadgets/zzz_moba_waves.lua',
   'luarules/gadgets/zzz_moba_jungle.lua',
   'luarules/gadgets/zzz_moba_leveling.lua',
+  'luarules/gadgets/zzz_moba_champions.lua',
+  'luarules/gadgets/zzz_moba_shop.lua',
   'luaui/widgets/gui_moba_hud.lua',
   'luaui/widgets/gui_moba_banners.lua',
   'luaui/widgets/gui_moba_minimap.lua',
   'luaui/widgets/gfx_moba_fountain.lua',
+  'luaui/widgets/gui_moba_actionbar.lua',
+  'luaui/widgets/gui_moba_shop.lua',
   'luaui/widgets/gui_chat.lua',
   'luaui/widgets/gui_advplayerslist.lua',
   'luaui/widgets/gui_advplayerslist_unittotals.lua',
@@ -428,9 +433,14 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '  local checkLua = {',
         '    "luaui/widgets/gui_advplayerslist_unittotals.lua",',
         '    "luaui/widgets/gfx_moba_fountain.lua",',
+        '    "luaui/widgets/gui_moba_actionbar.lua",',
+        '    "luaui/widgets/gui_moba_shop.lua",',
         '    "luaui/widgets/gui_chat.lua",',
         '    "luarules/gadgets/zzz_moba_leveling.lua",',
+        '    "luarules/gadgets/zzz_moba_champions.lua",',
+        '    "luarules/gadgets/zzz_moba_shop.lua",',
         '    "luarules/configs/moba_rift_layout.lua",',
+        '    "luarules/configs/moba_champions_and_items.lua",',
         '  }',
         '  local allUnits = {',
         '    "zzz_moba_baron", "zzz_moba_blue_buff", "zzz_moba_drake",',
@@ -475,7 +485,23 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '  if comBuildDist < 380 then',
         '    Spring.Echo("[MOBA_E2E_PROBE] [Error] armcom buildDistance too low: " .. tostring(comBuildDist))',
         '  end',
-        '  Spring.Echo(string.format("[MOBA_E2E_PROBE] vfs_checks_ok=%d/%d unitdefs=%d com_build_dist=%d", compiledCount, #checkLua, #allUnits, math.floor(comBuildDist)))',
+        '  local dgunOk = 0',
+        '  if armcom and armcom.weapons and WeaponDefs then',
+        '    for _, w in ipairs(armcom.weapons) do',
+        '      local wd = w and w.weaponDef and WeaponDefs[w.weaponDef]',
+        '      if wd and (wd.manualFire or tostring(wd.name or ""):lower():find("disintegrator")) then',
+        '        local dmg = (wd.damages and wd.damages[0]) or 99999',
+        '        local rel = tonumber(wd.reload) or 0',
+        '        local noExp = wd.noExplode and true or false',
+        '        if dmg < 1000 and rel >= 20 and not noExp then',
+        '          dgunOk = 1',
+        '        else',
+        '          Spring.Echo(string.format("[MOBA_E2E_PROBE] [Error] armcom dgun not rebalanced: dmg=%s rel=%s noExplode=%s", tostring(dmg), tostring(rel), tostring(noExp)))',
+        '        end',
+        '      end',
+        '    end',
+        '  end',
+        '  Spring.Echo(string.format("[MOBA_E2E_PROBE] vfs_checks_ok=%d/%d unitdefs=%d com_build_dist=%d dgun_rebalanced=%d", compiledCount, #checkLua, #allUnits, math.floor(comBuildDist), dgunOk))',
         'end',
         'function widget:GameFrame(f)',
         '  if (f == 1 or f == 30 or f == 90 or f == 150 or f == 210) and not reportedFrames[f] then',
@@ -575,41 +601,18 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       fs.writeFileSync(path.join(diagDir, 'human_stdout.txt'), humanLogs.join('\n'));
     };
 
-    // Wait for both human player (#0) and AI worker (#1) to join and finish loading
-    // (handleCustomDedicatedLine marks players loaded via stdout, while a delayed
-    // PLAYER_JOINED UDP event may reset playerStates back to 'loading').
-    // Track ready via server stdout + connectedPlayerNums, then send /forcestart.
-    let forcedStart = false;
-    let bothJoinedAt: number | null = null;
+    // With MOBA StartPosType=0, the match must auto-start cleanly once human + AI
+    // worker finish loading — WITHOUT calling runner.forceStart() or waiting 120s!
     await new Promise<void>((resolve, reject) => {
       const deadline = setTimeout(() => {
         dumpDiagLogs();
         reject(
           new Error(
-            `Timed out waiting for MOBA LIVE. Status=${runner.getStatus()} Workers=${runner.getWorkerCount()} PlayerStates=${JSON.stringify(runner.getTelemetry().playerStates)} Connected=${JSON.stringify(runner.getTelemetry().connectedPlayerNums)} ServerLogs=${JSON.stringify(runner.getTelemetry().recentLogs.slice(-25))} HumanExit=${String(humanProc.exitCode)} HumanTail=${JSON.stringify(humanLogs.slice(-25))}`,
+            `Timed out waiting for MOBA auto-start LIVE (StartPosType=0). Status=${runner.getStatus()} Workers=${runner.getWorkerCount()} PlayerStates=${JSON.stringify(runner.getTelemetry().playerStates)} Connected=${JSON.stringify(runner.getTelemetry().connectedPlayerNums)} ServerLogs=${JSON.stringify(runner.getTelemetry().recentLogs.slice(-25))} HumanExit=${String(humanProc.exitCode)} HumanTail=${JSON.stringify(humanLogs.slice(-25))}`,
           ),
         );
-      }, 60_000);
+      }, 45_000);
       const check = () => {
-        const tel = runner.getTelemetry();
-        const serverJoinedText = `${runner.getRecentLogs().join('\n')}\n${tel.recentLogs.join('\n')}`;
-        const workerReady =
-          tel.connectedPlayerNums.includes(1) &&
-          humanLogs.some((l) => l.includes('took over control of team 1'));
-        const humanReady =
-          tel.connectedPlayerNums.includes(0) &&
-          /Moba_Tester finished loading and is now ingame/.test(serverJoinedText);
-        if (humanReady && workerReady && bothJoinedAt === null) {
-          bothJoinedAt = Date.now();
-        }
-        if (
-          !forcedStart &&
-          bothJoinedAt !== null &&
-          Date.now() - bothJoinedAt >= 500
-        ) {
-          forcedStart = true;
-          void runner.forceStart();
-        }
         if (runner.getStatus() === 'LIVE') {
           clearTimeout(deadline);
           resolve();
@@ -764,10 +767,10 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       'Expected lane minion wave to have spawned by frame 150',
     ).toBe(true);
     expect(
-      /\[MOBA_E2E_PROBE\] vfs_checks_ok=33\/33 unitdefs=28 com_build_dist=380\b/.test(
+      /\[MOBA_E2E_PROBE\] vfs_checks_ok=38\/38 unitdefs=28 com_build_dist=380 dgun_rebalanced=1\b/.test(
         `${allHumanLogs}\n${humanInfolog}`,
       ),
-      'Expected all 28 UnitDefs/S3O/LUS scripts + layout + leveling/widgets + armcom buildDistance>=380 to validate cleanly from VFS',
+      'Expected all 28 UnitDefs/S3O/LUS scripts + layout/champions/shop/widgets + armcom buildDistance>=380 + rebalanced D-Gun to validate cleanly from VFS',
     ).toBe(true);
     expect(mobaErrorsServer, 'Server MOBA Lua errors').toEqual([]);
     expect(mobaErrorsWorker, 'Worker MOBA Lua errors').toEqual([]);

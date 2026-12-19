@@ -5,9 +5,9 @@ local crystal = piece("crystal")
 
 local function BobCrystal()
 	while true do
-		Move(crystal, y_axis, 2.8, 2.4)
+		Move(crystal, y_axis, 4.8, 4.0)
 		WaitForMove(crystal, y_axis)
-		Move(crystal, y_axis, -2.8, 2.4)
+		Move(crystal, y_axis, -4.8, 4.0)
 		WaitForMove(crystal, y_axis)
 	end
 end

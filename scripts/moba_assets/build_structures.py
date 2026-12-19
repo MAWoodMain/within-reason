@@ -354,6 +354,56 @@ def _rotate_piece_tree_y(piece: PieceMesh, rad: float, rotate_self_offset: bool 
         _rotate_piece_tree_y(child, rad, rotate_self_offset=True)
 
 
+def _scale_piece_tree(
+    piece: PieceMesh,
+    sx: float,
+    sy: Optional[float] = None,
+    sz: Optional[float] = None,
+    scale_self_offset: bool = False,
+) -> None:
+    """Scale a PieceMesh hierarchy's vertices, normals (inverse-transpose), and child offsets."""
+    if sy is None:
+        sy = sx
+    if sz is None:
+        sz = sx
+    if scale_self_offset:
+        piece.offset = (piece.offset[0] * sx, piece.offset[1] * sy, piece.offset[2] * sz)
+    inv_x, inv_y, inv_z = 1.0 / sx, 1.0 / sy, 1.0 / sz
+    new_verts = []
+    for vx, vy, vz, nx, ny, nz, u, v in piece.vertices:
+        nnx, nny, nnz = nx * inv_x, ny * inv_y, nz * inv_z
+        nlen = math.sqrt(nnx * nnx + nny * nny + nnz * nnz)
+        if nlen > 1e-8:
+            nnx, nny, nnz = nnx / nlen, nny / nlen, nnz / nlen
+        new_verts.append((vx * sx, vy * sy, vz * sz, nnx, nny, nnz, u, v))
+    piece.vertices = new_verts
+    for child in piece.children:
+        _scale_piece_tree(child, sx, sy, sz, scale_self_offset=True)
+
+
+def _scale_piece_only(piece: PieceMesh, sx: float, sy: float, sz: float) -> None:
+    """Scale only a single PieceMesh's local vertices (not its children)."""
+    inv_x, inv_y, inv_z = 1.0 / sx, 1.0 / sy, 1.0 / sz
+    new_verts = []
+    for vx, vy, vz, nx, ny, nz, u, v in piece.vertices:
+        nnx, nny, nnz = nx * inv_x, ny * inv_y, nz * inv_z
+        nlen = math.sqrt(nnx * nnx + nny * nny + nnz * nnz)
+        if nlen > 1e-8:
+            nnx, nny, nnz = nnx / nlen, nny / nlen, nnz / nlen
+        new_verts.append((vx * sx, vy * sy, vz * sz, nnx, nny, nnz, u, v))
+    piece.vertices = new_verts
+
+
+def _lift_piece_tree_y(piece: PieceMesh, dy: float) -> None:
+    """Shift a piece's vertices and direct children's Y offsets upward by dy."""
+    piece.vertices = [
+        (vx, vy + dy, vz, nx, ny, nz, u, v)
+        for vx, vy, vz, nx, ny, nz, u, v in piece.vertices
+    ]
+    for child in piece.children:
+        child.offset = (child.offset[0], child.offset[1] + dy, child.offset[2])
+
+
 # ---------------------------------------------------------------------------
 # 1. Monumental Nexus (zzz_moba_nexus) — Footprint 10x10, radius ~84, height ~118
 # ---------------------------------------------------------------------------
@@ -522,221 +572,376 @@ def build_nexus() -> Tuple[PieceMesh, float, float, Vec3]:
     # Floating apex zenith diamond reaching y = 72 + 39 + 7 = 118.0
     crystal.add_octahedron(5.0, 7.0, center=(0.0, 39.0, 0.0), uv_rect=UV_GLOW)
 
+    # Scale Nexus to heroic LoL scale (~228 elmos wide, ~218 elmos tall, footprint 14x14)
+    # Keep halo rings circular (uniform 1.45x) while elevating arches & crystal to ~218 elmos.
+    _scale_piece_only(base, 1.40, 1.80, 1.40)
+
+    ring_outer.offset = (0.0, 118.0, 0.0)
+    _scale_piece_tree(ring_outer, 1.45, 1.45, 1.45)
+
+    ring_inner.offset = (0.0, 126.0, 0.0)
+    _scale_piece_tree(ring_inner, 1.45, 1.45, 1.45)
+
+    crystal.offset = (0.0, 132.0, 0.0)
+    _scale_piece_tree(crystal, 1.50, 1.78, 1.50)
+
     base.children = [ring_outer, ring_inner, crystal]
-    return base, 84.0, 118.0, (0.0, 56.0, 0.0)
+    return base, 122.0, 218.0, (0.0, 108.0, 0.0)
 
 
 # ---------------------------------------------------------------------------
-# 2. LoL Fountain Summoning Dais & Obelisk (zzz_moba_fountain) — 4x4 non-blocking
+# 2. Grand LoL Fountain Sanctuary & Obelisk (zzz_moba_fountain) — 12x12 non-blocking
 # ---------------------------------------------------------------------------
 
 def build_fountain() -> Tuple[PieceMesh, float, float, Vec3]:
     """
-    Grand League-style Fountain Summoning Platform & Amphitheater.
+    Monumental True-LoL-Scale Fountain Sanctuary (~430 elmos across, obelisk h~188).
 
-    Built with front = +Z (descending steps toward Nexus) and back = -Z (tall Obelisk &
-    curved colonnade), then rotated -45 deg around Y so:
+    Built with front = +Z (wide ceremonial steps toward Nexus) and back = -Z (towering
+    Nexus Obelisk & 7-pillar semicircular colonnade), then rotated -45 deg around Y so:
       - Red Side (facing = 0, identity) looks SW (-0.707, 0, +0.707) toward Red Nexus
       - Blue Side (facing = 2, 180 deg) looks NE (+0.707, 0, -0.707) toward Blue Nexus
     """
     base = PieceMesh("base", (0.0, 0.0, 0.0))
 
-    # --- Wide D-shaped summoning dais floor (z = -74..+60, width ~152, walkable y <= 3.0) ---
-    dais_pts_outer: List[Tuple[float, float]] = []
-    # Back semicircle centered at (0, +2), radius 76 (sweeps -178 deg -> -2 deg)
-    for i in range(17):
-        ang = math.radians(-180.0 + (180.0 * i) / 16.0)
-        dais_pts_outer.append((76.0 * math.cos(ang), 2.0 + 76.0 * math.sin(ang)))
-    # Front chamfered apron straight toward Nexus
-    dais_pts_outer.extend([(72.0, 46.0), (58.0, 60.0), (-58.0, 60.0), (-72.0, 46.0)])
-    _add_poly_slab(base, dais_pts_outer, 0.0, 1.5, uv_side=UV_PRIMARY, uv_top=UV_METAL, uv_bot=UV_PRIMARY, center_xz=(0.0, 6.0))
+    # --- 1. Massive low-profile Chamfered Octagonal Marble & Obsidian Plaza (r = 215, y = 0..4.5) ---
+    plaza_outer: List[Tuple[float, float]] = []
+    # Sweeping back semicircle centered at (0, 0), radius 215 (-180 deg -> 0 deg)
+    for i in range(25):
+        ang = math.radians(-180.0 + (180.0 * i) / 24.0)
+        plaza_outer.append((215.0 * math.cos(ang), 215.0 * math.sin(ang)))
+    # Chamfered octagonal front apron opening cleanly toward Nexus (+Z)
+    plaza_outer.extend([
+        (206.0, 62.0),
+        (178.0, 120.0),
+        (124.0, 160.0),
+        (-124.0, 160.0),
+        (-178.0, 120.0),
+        (-206.0, 62.0),
+    ])
+    _add_poly_slab(
+        base, plaza_outer, 0.0, 2.2,
+        uv_side=UV_METAL, uv_top=UV_METAL, uv_bot=UV_METAL, center_xz=(0.0, 0.0),
+    )
 
-    dais_pts_inner: List[Tuple[float, float]] = []
-    for i in range(17):
-        ang = math.radians(-180.0 + (180.0 * i) / 16.0)
-        dais_pts_inner.append((71.8 * math.cos(ang), 2.0 + 71.8 * math.sin(ang)))
-    dais_pts_inner.extend([(68.0, 43.5), (54.5, 56.5), (-54.5, 56.5), (-68.0, 43.5)])
-    _add_poly_slab(base, dais_pts_inner, 1.5, 2.75, uv_side=UV_TEAM, uv_top=UV_PRIMARY, uv_bot=UV_PRIMARY, center_xz=(0.0, 6.0))
+    plaza_mid: List[Tuple[float, float]] = []
+    for i in range(25):
+        ang = math.radians(-180.0 + (180.0 * i) / 24.0)
+        plaza_mid.append((208.5 * math.cos(ang), 208.5 * math.sin(ang)))
+    plaza_mid.extend([
+        (199.0, 60.0),
+        (172.0, 116.0),
+        (119.0, 156.0),
+        (-119.0, 156.0),
+        (-172.0, 116.0),
+        (-199.0, 60.0),
+    ])
+    _add_poly_slab(
+        base, plaza_mid, 2.2, 3.25,
+        uv_side=UV_TEAM, uv_top=UV_TEAM, uv_bot=UV_METAL, center_xz=(0.0, 0.0),
+    )
 
-    # --- 3 broad descending marble steps across the front (+Z toward Nexus) ---
+    plaza_inner: List[Tuple[float, float]] = []
+    for i in range(25):
+        ang = math.radians(-180.0 + (180.0 * i) / 24.0)
+        plaza_inner.append((202.0 * math.cos(ang), 202.0 * math.sin(ang)))
+    plaza_inner.extend([
+        (192.0, 57.0),
+        (165.0, 111.0),
+        (113.0, 151.0),
+        (-113.0, 151.0),
+        (-165.0, 111.0),
+        (-192.0, 57.0),
+    ])
+    _add_poly_slab(
+        base, plaza_inner, 3.25, 4.5,
+        uv_side=UV_PRIMARY, uv_top=UV_PRIMARY, uv_bot=UV_PRIMARY, center_xz=(0.0, 0.0),
+    )
+
+    # Flush dark-obsidian radial floor inlay bands on the marble dais
+    for k in range(8):
+        ang_r = math.radians(22.5 + 45.0 * k)
+        tf = lambda p, a=ang_r: _rot_y(p, a)
+        base.add_box(-3.6, 3.6, 4.35, 4.66, 86.0, 184.0, uv_side=UV_METAL, uv_top=UV_METAL, uv_front=UV_METAL, transform=tf)
+        base.add_box(-1.2, 1.2, 4.45, 4.74, 88.0, 182.0, uv_side=UV_GLOW, uv_top=UV_GLOW, uv_front=UV_GLOW, transform=tf)
+
+    # --- 2. Wide 3-Tier Ceremonial Descending Steps on Front (+Z, width ~190..216 elmos) ---
     step_specs = [
-        (54.0, 54.0, 66.0, 2.15),
-        (58.0, 65.0, 76.0, 1.40),
-        (62.0, 75.0, 86.0, 0.70),
+        (95.0, 155.0, 174.0, 3.45),
+        (102.0, 172.0, 192.0, 2.30),
+        (109.0, 190.0, 210.0, 1.15),
     ]
     for hw, z0, z1, yt in step_specs:
         base.add_box(-hw, hw, 0.0, yt, z0, z1, uv_side=UV_PRIMARY, uv_top=UV_PRIMARY, uv_front=UV_TEAM)
-        # Subtle glowing inlaid riser edge strip along step front
-        base.add_box(-(hw - 2.0), hw - 2.0, max(0.0, yt - 0.35), yt + 0.08, z1 - 1.2, z1 + 0.1, uv_side=UV_GLOW, uv_top=UV_GLOW, uv_front=UV_GLOW)
+        # Luminous gold/arcane riser accent strip along step front edge
+        base.add_box(
+            -(hw - 3.5), hw - 3.5, max(0.0, yt - 0.45), yt + 0.12, z1 - 1.8, z1 + 0.25,
+            uv_side=UV_GLOW, uv_top=UV_GLOW, uv_front=UV_GLOW,
+        )
 
-    # Flanking marble stair cheek curbs with bronze coping and glowing strip
+    # Sculpted flanking stair cheek curbs + twin stair-foot sentinel lantern bollards
     for sx in (-1.0, 1.0):
-        x0, x1 = (54.0, 61.5) if sx > 0 else (-61.5, -54.0)
-        base.add_tapered_box(x0, x1, 49.0, 86.5, 0.0, x0, x1, 46.5, 79.0, 8.2, uv_side=UV_PRIMARY, uv_top=UV_METAL, uv_front=UV_TEAM)
-        gx0, gx1 = (56.4, 59.1) if sx > 0 else (-59.1, -56.4)
-        base.add_tapered_box(gx0, gx1, 51.0, 82.0, 2.4, gx0, gx1, 48.0, 76.5, 8.6, uv_side=UV_GLOW, uv_top=UV_GLOW, uv_front=UV_GLOW)
-        # Low stair-foot sentinel bollard finial
-        bx = 58.0 * sx
-        base.add_prism(6, 4.2, 3.3, 0.0, 10.5, center=(bx, 0.0, 83.0), uv_side=UV_METAL, uv_cap=UV_TEAM)
-        base.add_octahedron(2.4, 3.4, center=(bx, 13.8, 83.0), uv_rect=UV_GLOW)
+        x0, x1 = (95.0, 114.0) if sx > 0 else (-114.0, -95.0)
+        base.add_tapered_box(
+            x0, x1, 148.0, 210.0, 0.0,
+            x0 * 0.99, x1 * 0.99, 144.0, 198.0, 14.2,
+            uv_side=UV_PRIMARY, uv_top=UV_METAL, uv_front=UV_TEAM,
+        )
+        gx0, gx1 = (101.0, 108.0) if sx > 0 else (-108.0, -101.0)
+        base.add_tapered_box(
+            gx0, gx1, 150.0, 203.0, 4.0,
+            gx0, gx1, 146.5, 195.0, 15.0,
+            uv_side=UV_GLOW, uv_top=UV_GLOW, uv_front=UV_GLOW,
+        )
+        bx = 105.0 * sx
+        base.add_prism(8, 9.2, 7.2, 0.0, 20.5, center=(bx, 0.0, 204.0), uv_side=UV_METAL, uv_cap=UV_TEAM, phase=math.pi / 8.0)
+        base.add_prism(8, 7.6, 9.4, 20.5, 24.0, center=(bx, 0.0, 204.0), uv_side=UV_TEAM, uv_cap=UV_METAL, phase=math.pi / 8.0)
+        _add_bipyramid(base, 6, radius=5.2, h_top=8.8, h_bot=3.8, center=(bx, 28.5, 204.0), uv_rect=UV_GLOW)
 
-    # --- Concentric glowing arcane summoning ring inlaid flush at (0, 2.8, +14) ---
-    ring_c = (0.0, 2.88, 14.0)
-    base.add_ring(24, major_r=42.2, minor_rx=3.8, minor_ry=0.55, center=ring_c, uv_outer=UV_METAL, uv_inner=UV_TEAM, uv_cap=UV_METAL)
-    base.add_ring(24, major_r=38.0, minor_rx=4.4, minor_ry=0.72, center=(0.0, 2.94, 14.0), uv_outer=UV_GLOW, uv_inner=UV_GLOW, uv_cap=UV_GLOW)
-    base.add_ring(20, major_r=32.8, minor_rx=2.0, minor_ry=0.55, center=ring_c, uv_outer=UV_METAL, uv_inner=UV_GLOW, uv_cap=UV_METAL)
-    base.add_ring(16, major_r=21.2, minor_rx=2.4, minor_ry=0.62, center=(0.0, 2.92, 14.0), uv_outer=UV_GLOW, uv_inner=UV_GLOW, uv_cap=UV_GLOW)
-    # Central medallion emblem
-    base.add_prism(12, 12.6, 11.4, 2.6, 3.05, center=(0.0, 0.0, 14.0), uv_side=UV_METAL, uv_cap=UV_TEAM)
-    base.add_prism(8, 6.2, 5.6, 2.85, 3.12, center=(0.0, 0.0, 14.0), uv_side=UV_GLOW, uv_cap=UV_GLOW, phase=math.pi / 8.0)
-    # 8 radial glowing rune spokes connecting central medallion to main summoning ring
+    # --- 3. Inlaid Floor Summoning Ring & 5 Commander Spawn Medallions (flush y = 4.6..5.2) ---
+    ring_c = (0.0, 4.78, 6.0)
+    base.add_ring(32, major_r=86.0, minor_rx=7.5, minor_ry=0.75, center=ring_c, uv_outer=UV_METAL, uv_inner=UV_TEAM, uv_cap=UV_METAL)
+    base.add_ring(32, major_r=78.5, minor_rx=6.8, minor_ry=0.92, center=(0.0, 4.86, 6.0), uv_outer=UV_GLOW, uv_inner=UV_GLOW, uv_cap=UV_GLOW)
+    base.add_ring(28, major_r=70.5, minor_rx=3.8, minor_ry=0.72, center=ring_c, uv_outer=UV_METAL, uv_inner=UV_GLOW, uv_cap=UV_METAL)
+    base.add_ring(24, major_r=46.0, minor_rx=4.5, minor_ry=0.82, center=(0.0, 4.84, 6.0), uv_outer=UV_GLOW, uv_inner=UV_GLOW, uv_cap=UV_GLOW)
+    # Central sanctuary crest medallion
+    base.add_prism(12, 26.0, 23.5, 4.4, 5.05, center=(0.0, 0.0, 6.0), uv_side=UV_METAL, uv_cap=UV_TEAM)
+    base.add_prism(8, 13.5, 12.2, 4.85, 5.22, center=(0.0, 0.0, 6.0), uv_side=UV_GLOW, uv_cap=UV_GLOW, phase=math.pi / 8.0)
+    # 8 radial glowing rune spokes inside summoning circle
     for k in range(8):
         ang_r = math.radians(45.0 * k)
-        tf = lambda p, a=ang_r: _v_add(_rot_y(p, a), (0.0, 0.0, 14.0))
-        base.add_box(-1.25, 1.25, 2.65, 3.0, 13.0, 35.8, uv_side=UV_GLOW, uv_top=UV_GLOW, uv_front=UV_GLOW, transform=tf)
+        tf = lambda p, a=ang_r: _v_add(_rot_y(p, a), (0.0, 0.0, 6.0))
+        base.add_box(-2.0, 2.0, 4.55, 5.02, 25.0, 74.5, uv_side=UV_GLOW, uv_top=UV_GLOW, uv_front=UV_GLOW, transform=tf)
 
-    # --- Curved back amphitheater parapet wall cradling the obelisk and platform ---
-    wall_c = (0.0, 2.0)
+    # 5 Iconic LoL Commander Spawn Medallions in forward-facing semicircle arc (r = 112 toward +Z)
+    for deg_off in (-56.0, -28.0, 0.0, 28.0, 56.0):
+        ang_r = math.radians(deg_off)
+        mx = 112.0 * math.sin(ang_r)
+        mz = 112.0 * math.cos(ang_r)
+        base.add_ring(16, major_r=16.0, minor_rx=3.8, minor_ry=0.68, center=(mx, 4.80, mz), uv_outer=UV_METAL, uv_inner=UV_TEAM, uv_cap=UV_METAL)
+        base.add_prism(12, 13.4, 12.6, 4.50, 4.96, center=(mx, 0.0, mz), uv_side=UV_TEAM, uv_cap=UV_TEAM)
+        base.add_prism(8, 9.6, 9.0, 4.75, 5.16, center=(mx, 0.0, mz), uv_side=UV_GLOW, uv_cap=UV_GLOW, phase=math.pi / 8.0)
+
+    # --- 4. Sweeping Rear Semicircular Colonnade Amphitheater (7 Fluted Marble Pillars + Entablature) ---
+    wall_c = (0.0, 0.0)
+    # Low rear perimeter marble parapet wall
     _add_curved_wall_arc(
-        base, wall_c, r_in=68.5, r_out=75.8, y_bot=0.0, y_top=14.2,
-        ang_start_deg=-154.0, ang_end_deg=-26.0, segments=14, taper_in=0.9,
+        base, wall_c, r_in=191.0, r_out=209.0, y_bot=0.0, y_top=22.0,
+        ang_start_deg=-168.0, ang_end_deg=-12.0, segments=20, taper_in=1.6,
         uv_outer=UV_PRIMARY, uv_inner=UV_PRIMARY, uv_top=UV_TEAM, uv_cap=UV_METAL,
     )
-    # Recessed glowing horizontal rune channel along inner parapet wall face
+    # Glowing inner arcane channel along rear parapet wall
     _add_curved_wall_arc(
-        base, wall_c, r_in=67.8, r_out=69.0, y_bot=8.0, y_top=9.8,
-        ang_start_deg=-151.0, ang_end_deg=-29.0, segments=14,
+        base, wall_c, r_in=189.6, r_out=192.2, y_bot=11.5, y_top=14.8,
+        ang_start_deg=-166.0, ang_end_deg=-14.0, segments=20,
         uv_outer=UV_GLOW, uv_inner=UV_GLOW, uv_top=UV_GLOW, uv_cap=UV_GLOW,
     )
-    # Heavy bronze upper parapet coping rail
+    # Dark obsidian-bronze upper parapet coping rail
     _add_curved_wall_arc(
-        base, wall_c, r_in=68.4, r_out=76.0, y_bot=14.0, y_top=16.5,
-        ang_start_deg=-155.0, ang_end_deg=-25.0, segments=14,
+        base, wall_c, r_in=190.5, r_out=210.0, y_bot=21.8, y_top=26.4,
+        ang_start_deg=-169.0, ang_end_deg=-11.0, segments=20,
         uv_outer=UV_METAL, uv_inner=UV_METAL, uv_top=UV_METAL, uv_cap=UV_METAL,
     )
-    # Raised inner rear colonnade throne wall behind the obelisk
+    # Raised inner rear throne sanctuary wall behind the Obelisk
     _add_curved_wall_arc(
-        base, wall_c, r_in=69.2, r_out=77.4, y_bot=16.2, y_top=24.8,
-        ang_start_deg=-124.0, ang_end_deg=-56.0, segments=10, taper_in=0.7,
+        base, wall_c, r_in=193.0, r_out=211.0, y_bot=26.0, y_top=44.0,
+        ang_start_deg=-122.0, ang_end_deg=-58.0, segments=10, taper_in=1.2,
         uv_outer=UV_PRIMARY, uv_inner=UV_TEAM, uv_top=UV_METAL, uv_cap=UV_METAL,
     )
 
-    # --- 4 ornate flanking pillar braziers with crystal flames & teamcolor banners ---
-    brazier_specs = [
-        (-152.0, 29.0, 4.4),
-        (-122.0, 36.0, 5.2),
-        (-58.0, 36.0, 5.2),
-        (-28.0, 29.0, 4.4),
-    ]
-    for ang_deg, top_y, rad in brazier_specs:
+    # 7 tall fluted marble pillars with gilded capitals & inward-facing sanctuary banners
+    pillar_angles = [-162.0, -138.0, -114.0, -90.0, -66.0, -42.0, -18.0]
+    for idx, ang_deg in enumerate(pillar_angles):
         ang_r = math.radians(ang_deg)
-        px = wall_c[0] + 72.5 * math.cos(ang_r)
-        pz = wall_c[1] + 72.5 * math.sin(ang_r)
-        # Pillar pedestal & shaft
-        base.add_prism(8, rad * 1.28, rad * 1.05, 0.0, 11.5, center=(px, 0.0, pz), uv_side=UV_PRIMARY, uv_cap=UV_METAL, phase=ang_r)
-        base.add_prism(8, rad * 0.96, rad * 0.84, 11.5, top_y - 3.0, center=(px, 0.0, pz), uv_side=UV_TEAM, uv_cap=UV_METAL, phase=ang_r)
-        # Bronze brazier crown bowl
-        base.add_prism(8, rad * 0.88, rad * 1.38, top_y - 3.0, top_y + 1.2, center=(px, 0.0, pz), uv_side=UV_METAL, uv_cap=UV_METAL, phase=ang_r)
-        # Blazing crystal flame
-        _add_bipyramid(base, 6, radius=rad * 0.68, h_top=7.6, h_bot=2.8, center=(px, top_y + 3.4, pz), uv_rect=UV_GLOW)
-        _add_bipyramid(base, 4, radius=rad * 0.45, h_top=5.8, h_bot=1.8, center=(px, top_y + 4.4, pz), uv_rect=UV_GLOW, phase=math.pi / 4.0)
+        px = 196.0 * math.cos(ang_r)
+        pz = 196.0 * math.sin(ang_r)
+        is_center = (idx == 3)
+        rad_s = 1.18 if is_center else 1.0
 
-        # Hanging teamcolor banner facing inward toward the summoning floor
-        in_ang = ang_r + math.pi
-        in_yaw = math.atan2(math.cos(in_ang), math.sin(in_ang))
-        btf = lambda p, x=px, z=pz, r_off=rad * 1.05, yw=in_yaw: _v_add(_rot_y(p, yw), (x + r_off * math.sin(yw), 0.0, z + r_off * math.cos(yw)))
-        # Crossbar
-        base.add_box(-rad * 0.95, rad * 0.95, top_y - 6.0, top_y - 4.6, -0.8, 0.8, uv_side=UV_METAL, uv_top=UV_METAL, transform=btf)
-        # Teamcolor fabric banner tapering down toward platform
-        base.add_tapered_box(
-            -rad * 0.22, rad * 0.22, -0.35, 0.35, 11.2,
-            -rad * 0.78, rad * 0.78, -0.35, 0.35, top_y - 5.6,
-            uv_side=UV_TEAM, uv_top=UV_METAL, uv_front=UV_TEAM, transform=btf,
-        )
-        base.add_box(-rad * 0.46, rad * 0.46, 15.0, top_y - 8.2, 0.2, 0.55, uv_side=UV_GLOW, uv_top=UV_GLOW, uv_front=UV_GLOW, transform=btf)
+        # Heavy octagonal stepped plinth
+        base.add_prism(8, 15.2 * rad_s, 12.6 * rad_s, 0.0, 12.0, center=(px, 0.0, pz), uv_side=UV_PRIMARY, uv_cap=UV_METAL, phase=ang_r)
+        base.add_prism(8, 12.4 * rad_s, 10.6 * rad_s, 12.0, 20.0, center=(px, 0.0, pz), uv_side=UV_METAL, uv_cap=UV_TEAM, phase=ang_r)
 
-    # --- Back Nexus Obelisk Laser Spire centered at (0, 0, -52), towering to y = 112 ---
-    ob_c = (0.0, 0.0, -52.0)
-    base.add_prism(8, 21.6, 18.4, 2.0, 9.5, center=ob_c, uv_side=UV_PRIMARY, uv_cap=UV_TEAM, phase=math.pi / 8.0)
-    base.add_prism(8, 17.6, 14.8, 9.5, 15.2, center=ob_c, uv_side=UV_METAL, uv_cap=UV_PRIMARY, phase=math.pi / 8.0)
-    _add_crystal_band_collar(base, 15.2, 19.2, r_main=14.6, r_glow=13.8, sides=8, phase=math.pi / 8.0, center=ob_c)
+        # Tall fluted marble shaft (12-sided column + 4 vertical pilaster ribs + glowing collar)
+        base.add_prism(12, 9.6 * rad_s, 8.2 * rad_s, 20.0, 94.0, center=(px, 0.0, pz), uv_side=UV_PRIMARY, uv_cap=UV_METAL, phase=ang_r)
+        _add_crystal_band_collar(base, 54.0, 60.0, r_main=9.8 * rad_s, r_glow=9.2 * rad_s, sides=8, phase=ang_r, center=(px, 0.0, pz))
+        for fl in range(4):
+            fl_r = ang_r + math.radians(90.0 * fl)
+            ftf = lambda p, x=px, z=pz, a=fl_r: _v_add(_rot_y(p, a), (x, 0.0, z))
+            base.add_tapered_box(
+                -1.8 * rad_s, 1.8 * rad_s, 7.6 * rad_s, 10.6 * rad_s, 20.0,
+                -1.3 * rad_s, 1.3 * rad_s, 6.4 * rad_s, 9.0 * rad_s, 93.0,
+                uv_side=UV_METAL, uv_top=UV_TEAM, uv_front=UV_TEAM, transform=ftf,
+            )
 
-    # Tall regal tapered octagonal obelisk shaft
-    base.add_prism(8, 13.6, 6.8, 19.0, 82.0, center=ob_c, uv_side=UV_PRIMARY, uv_cap=UV_METAL, phase=math.pi / 8.0)
-    _add_crystal_band_collar(base, 38.0, 42.2, r_main=12.4, r_glow=11.6, sides=8, phase=math.pi / 8.0, center=ob_c)
-    _add_crystal_band_collar(base, 60.0, 64.0, r_main=10.2, r_glow=9.4, sides=8, phase=math.pi / 8.0, center=ob_c)
+        # Flared gilded capital supporting entablature arch
+        base.add_prism(8, 8.4 * rad_s, 14.6 * rad_s, 93.0, 104.5, center=(px, 0.0, pz), uv_side=UV_TEAM, uv_cap=UV_METAL, phase=ang_r)
+        base.add_prism(8, 15.2 * rad_s, 15.2 * rad_s, 104.0, 107.5, center=(px, 0.0, pz), uv_side=UV_METAL, uv_cap=UV_METAL, phase=ang_r)
 
-    # 4 glowing vertical rune slits along cardinal shaft faces
+        # Finial lantern spire crowning the entablature above every pillar
+        fin_h = 26.0 if is_center else 18.0
+        base.add_prism(6, 7.8 * rad_s, 5.2 * rad_s, 118.0, 118.0 + fin_h * 0.55, center=(px, 0.0, pz), uv_side=UV_METAL, uv_cap=UV_TEAM, phase=ang_r)
+        _add_bipyramid(base, 6, radius=5.6 * rad_s, h_top=fin_h * 0.65, h_bot=4.2, center=(px, 118.0 + fin_h * 0.72, pz), uv_rect=UV_GLOW)
+
+        # Hanging teamcolor sanctuary banners on the 6 flanking pillars facing inward
+        if not is_center:
+            in_ang = ang_r + math.pi
+            in_yaw = math.atan2(math.cos(in_ang), math.sin(in_ang))
+            btf = lambda p, x=px, z=pz, yw=in_yaw: _v_add(
+                _rot_y(p, yw),
+                (x + 11.2 * math.sin(yw), 0.0, z + 11.2 * math.cos(yw)),
+            )
+            base.add_box(-7.5, 7.5, 86.0, 89.2, -1.6, 1.6, uv_side=UV_METAL, uv_top=UV_METAL, transform=btf)
+            base.add_tapered_box(
+                -2.2, 2.2, -0.7, 0.7, 36.0,
+                -6.4, 6.4, -0.7, 0.7, 86.4,
+                uv_side=UV_TEAM, uv_top=UV_METAL, uv_front=UV_TEAM, transform=btf,
+            )
+            base.add_box(-3.2, 3.2, 46.0, 81.0, 0.4, 1.1, uv_side=UV_GLOW, uv_top=UV_GLOW, uv_front=UV_GLOW, transform=btf)
+
+    # Curved upper entablature arch & cornice uniting all 7 colonnade pillars (y = 104..119)
+    _add_curved_wall_arc(
+        base, wall_c, r_in=185.0, r_out=207.0, y_bot=104.0, y_top=108.5,
+        ang_start_deg=-166.0, ang_end_deg=-14.0, segments=22,
+        uv_outer=UV_METAL, uv_inner=UV_METAL, uv_top=UV_METAL, uv_cap=UV_METAL,
+    )
+    _add_curved_wall_arc(
+        base, wall_c, r_in=187.0, r_out=205.0, y_bot=108.5, y_top=112.5,
+        ang_start_deg=-165.0, ang_end_deg=-15.0, segments=22,
+        uv_outer=UV_GLOW, uv_inner=UV_GLOW, uv_top=UV_GLOW, uv_cap=UV_GLOW,
+    )
+    _add_curved_wall_arc(
+        base, wall_c, r_in=183.0, r_out=209.0, y_bot=112.5, y_top=119.0,
+        ang_start_deg=-167.0, ang_end_deg=-13.0, segments=22, taper_in=-1.2,
+        uv_outer=UV_PRIMARY, uv_inner=UV_TEAM, uv_top=UV_METAL, uv_cap=UV_METAL,
+    )
+
+    # --- 5. Twin Golden Shopkeeper / Lantern Pedestals flanking front wings (x = ±145, z = +55) ---
+    for sx in (-1.0, 1.0):
+        sc = (145.0 * sx, 0.0, 55.0)
+        # Stepped marble & gilded bronze kiosk plinth
+        base.add_prism(8, 22.0, 18.5, 4.0, 11.5, center=sc, uv_side=UV_PRIMARY, uv_cap=UV_METAL, phase=math.pi / 8.0)
+        base.add_prism(8, 17.5, 14.5, 11.5, 18.0, center=sc, uv_side=UV_TEAM, uv_cap=UV_METAL, phase=math.pi / 8.0)
+        # Ornate lantern column shaft + glowing collar
+        base.add_prism(8, 11.8, 9.6, 18.0, 42.0, center=sc, uv_side=UV_PRIMARY, uv_cap=UV_METAL, phase=math.pi / 8.0)
+        _add_crystal_band_collar(base, 27.5, 32.5, r_main=11.6, r_glow=10.8, sides=8, phase=math.pi / 8.0, center=sc)
+        # Broad flared gilded brazier bowl
+        base.add_prism(8, 10.6, 20.5, 41.5, 49.5, center=sc, uv_side=UV_METAL, uv_cap=UV_TEAM, phase=math.pi / 8.0)
+        base.add_ring(12, major_r=19.8, minor_rx=3.8, minor_ry=2.6, center=(sc[0], 50.0, sc[2]), uv_outer=UV_TEAM, uv_inner=UV_GLOW, uv_cap=UV_METAL)
+        # 4 slender bronze lantern canopy arches meeting in a spire above the glowing shop brazier
+        for k in range(4):
+            ang_r = math.radians(45.0 + 90.0 * k)
+            ca, sa = math.cos(ang_r), math.sin(ang_r)
+            p_low = (sc[0] + 18.0 * ca, 49.0, sc[2] + 18.0 * sa)
+            p_mid = (sc[0] + 15.5 * ca, 68.0, sc[2] + 15.5 * sa)
+            p_top = (sc[0] + 3.2 * ca, 81.5, sc[2] + 3.2 * sa)
+            base.add_limb(p_low, p_mid, r0=1.9, r1=1.5, sides=6, uv_side=UV_METAL, uv_cap=UV_METAL)
+            base.add_limb(p_mid, p_top, r0=1.5, r1=1.1, sides=6, uv_side=UV_TEAM, uv_cap=UV_METAL)
+        base.add_cone(8, 6.2, 80.0, 91.0, center=sc, uv_side=UV_METAL, uv_cap=UV_TEAM, phase=math.pi / 8.0)
+        # Glowing warm-gold arcane shopkeeper brazier crystal hovering inside the lantern canopy
+        _add_bipyramid(base, 6, radius=9.2, h_top=14.8, h_bot=9.6, center=(sc[0], 62.5, sc[2]), uv_rect=UV_GLOW)
+        _add_bipyramid(base, 4, radius=6.8, h_top=11.4, h_bot=7.2, center=(sc[0], 62.5, sc[2]), uv_rect=UV_GLOW, phase=math.pi / 4.0)
+
+    # --- 6. Towering Central Fountain Nexus Obelisk at (0, 0, -155), height ~188 elmos ---
+    ob_c = (0.0, 0.0, -155.0)
+    # Massive layered stone & obsidian plinth
+    base.add_prism(8, 38.0, 32.0, 3.5, 16.5, center=ob_c, uv_side=UV_PRIMARY, uv_cap=UV_TEAM, phase=math.pi / 8.0)
+    base.add_prism(8, 30.5, 25.5, 16.5, 26.5, center=ob_c, uv_side=UV_METAL, uv_cap=UV_PRIMARY, phase=math.pi / 8.0)
+    _add_crystal_band_collar(base, 26.5, 33.5, r_main=25.0, r_glow=23.6, sides=8, phase=math.pi / 8.0, center=ob_c)
+
+    # Towering regal tapered octagonal obelisk shaft (y = 33..134)
+    base.add_prism(8, 22.8, 11.4, 33.0, 134.0, center=ob_c, uv_side=UV_PRIMARY, uv_cap=UV_METAL, phase=math.pi / 8.0)
+    _add_crystal_band_collar(base, 64.0, 71.0, r_main=20.6, r_glow=19.4, sides=8, phase=math.pi / 8.0, center=ob_c)
+    _add_crystal_band_collar(base, 98.0, 104.5, r_main=16.8, r_glow=15.6, sides=8, phase=math.pi / 8.0, center=ob_c)
+
+    # 4 vertical glowing arcane rune slits along cardinal obelisk faces
     for k in range(4):
         ang_r = math.radians(90.0 * k)
         tf = lambda p, a=ang_r: _v_add(_rot_y(p, a), ob_c)
         base.add_tapered_box(
-            -1.5, 1.5, 11.4, 13.6, 19.5,
-            -0.95, 0.95, 5.8, 7.2, 79.5,
+            -2.4, 2.4, 19.2, 22.8, 34.0,
+            -1.5, 1.5, 9.8, 12.0, 130.0,
             uv_side=UV_GLOW, uv_top=UV_GLOW, uv_front=UV_GLOW, transform=tf,
         )
 
-    # 4 monumental fluted pillar ribs + flaring spear finials framing obelisk
+    # 4 monumental diagonal buttress piers + soaring bronze spear ribs & flaring finials
     for k in range(4):
         ang = 45.0 + 90.0 * k
         ang_r = math.radians(ang)
         tf = lambda p, a=ang_r: _v_add(_rot_y(p, a), ob_c)
         base.add_tapered_box(
-            -4.0, 4.0, 12.2, 23.8, 2.0,
-            -3.0, 3.0, 11.2, 16.5, 22.0,
+            -6.8, 6.8, 20.0, 44.0, 3.5,
+            -5.0, 5.0, 18.0, 29.0, 38.0,
             uv_side=UV_PRIMARY, uv_top=UV_METAL, uv_front=UV_TEAM, transform=tf,
         )
         base.add_tapered_box(
-            -2.6, 2.6, 9.4, 15.8, 20.5,
-            -1.7, 1.7, 5.8, 10.8, 75.5,
+            -4.2, 4.2, 16.0, 26.8, 35.0,
+            -2.6, 2.6, 9.8, 17.5, 125.0,
             uv_side=UV_METAL, uv_top=UV_TEAM, uv_front=UV_TEAM, transform=tf,
         )
-        p0 = (ob_c[0] + 9.2 * math.cos(ang_r), 73.0, ob_c[2] + 9.2 * math.sin(ang_r))
-        p1 = (ob_c[0] + 12.8 * math.cos(ang_r), 88.0, ob_c[2] + 12.8 * math.sin(ang_r))
-        base.add_blade(p0, p1, width=4.2, thickness=2.0, normal_hint=(-math.sin(ang_r), 0.0, math.cos(ang_r)), uv_rect=UV_TEAM)
+        p0 = (ob_c[0] + 15.2 * math.cos(ang_r), 120.0, ob_c[2] + 15.2 * math.sin(ang_r))
+        p1 = (ob_c[0] + 22.5 * math.cos(ang_r), 146.0, ob_c[2] + 22.5 * math.sin(ang_r))
+        base.add_blade(p0, p1, width=7.2, thickness=3.2, normal_hint=(-math.sin(ang_r), 0.0, math.cos(ang_r)), uv_rect=UV_TEAM)
 
-    # Floating levitating crown ring (above obelisk shaft at y = 86.0)
-    crown = PieceMesh("crown", (0.0, 86.0, -52.0))
+    # Floating rotating outer energy halo crown (child at y = 141)
+    crown = PieceMesh("crown", (0.0, 141.0, -155.0))
     crown.add_ring(
-        16, major_r=16.5, minor_rx=2.8, minor_ry=3.0,
+        20, major_r=28.0, minor_rx=4.4, minor_ry=4.6,
         uv_outer=UV_TEAM, uv_inner=UV_GLOW, uv_cap=UV_METAL,
     )
     for k in range(8):
         ang_r = math.radians(45.0 * k)
-        cx, cz = 16.5 * math.cos(ang_r), 16.5 * math.sin(ang_r)
+        cx, cz = 28.0 * math.cos(ang_r), 28.0 * math.sin(ang_r)
         tall = (k % 2 == 0)
-        spire_h = 9.4 if tall else 5.2
+        spire_h = 15.5 if tall else 8.8
         crown.add_cone(
-            4, 2.1 if tall else 1.5, 1.4, 1.4 + spire_h,
+            4, 3.4 if tall else 2.4, 2.2, 2.2 + spire_h,
             center=(cx, 0.0, cz), uv_side=UV_METAL if tall else UV_TEAM, uv_cap=UV_METAL, phase=ang_r,
         )
         if tall:
-            crown.add_octahedron(1.3, 2.1, center=(cx, 1.8 + spire_h, cz), uv_rect=UV_GLOW)
+            crown.add_octahedron(2.2, 3.4, center=(cx, 2.8 + spire_h, cz), uv_rect=UV_GLOW)
 
-    # Blazing celestial orb (above obelisk at y = 99.5) peaking at y = 112.0
-    orb = PieceMesh("orb", (0.0, 99.5, -52.0))
-    orb.add_ellipsoid(7.4, 7.4, 7.4, lat_segs=6, lon_segs=10, uv_rect=UV_GLOW)
-    orb.add_ring(
-        14, major_r=10.6, minor_rx=1.4, minor_ry=1.5,
+    # Counter-rotating tilted inner halo ring (child at y = 156)
+    ring_inner = PieceMesh("ring_inner", (0.0, 156.0, -155.0))
+    tilt_in = lambda p: _rot_x(p, math.radians(24.0))
+    ring_inner.add_ring(
+        18, major_r=20.5, minor_rx=3.0, minor_ry=3.2,
         uv_outer=UV_METAL, uv_inner=UV_GLOW, uv_cap=UV_TEAM,
-        transform=lambda p: _rot_x(p, math.radians(32.0)),
+        transform=tilt_in,
+    )
+    for k in range(4):
+        ang_r = math.radians(90.0 * k)
+        ring_inner.add_octahedron(
+            2.2, 3.6, center=(20.5 * math.cos(ang_r), 0.0, 20.5 * math.sin(ang_r)),
+            uv_rect=UV_GLOW, transform=tilt_in,
+        )
+
+    # Blazing glowing crystal core & laser spire tip (child at y = 165, reaching y = 188)
+    orb = PieceMesh("orb", (0.0, 165.0, -155.0))
+    _add_bipyramid(orb, 6, radius=12.4, h_top=18.0, h_bot=14.5, uv_rect=UV_GLOW, phase=0.0)
+    _add_bipyramid(orb, 4, radius=9.8, h_top=14.5, h_bot=11.5, uv_rect=UV_GLOW, phase=math.pi / 4.0)
+    orb.add_ring(
+        16, major_r=16.2, minor_rx=2.2, minor_ry=2.2,
+        uv_outer=UV_METAL, uv_inner=UV_GLOW, uv_cap=UV_TEAM,
+        transform=lambda p: _rot_x(p, math.radians(34.0)),
     )
     orb.add_ring(
-        14, major_r=10.6, minor_rx=1.4, minor_ry=1.5,
+        16, major_r=16.2, minor_rx=2.2, minor_ry=2.2,
         uv_outer=UV_TEAM, uv_inner=UV_GLOW, uv_cap=UV_METAL,
-        transform=lambda p: _rot_z(p, math.radians(-32.0)),
+        transform=lambda p: _rot_z(p, math.radians(-34.0)),
     )
-    orb.add_octahedron(2.8, 4.5, center=(0.0, 8.0, 0.0), uv_rect=UV_GLOW)
+    # Zenith laser spire tip reaching y = 165 + 23 = 188.0
+    orb.add_octahedron(4.2, 6.8, center=(0.0, 16.2, 0.0), uv_rect=UV_GLOW)
 
-    flare = PieceMesh("flare", (0.0, 0.0, 0.0))
+    flare = PieceMesh("flare", (0.0, 4.0, 0.0))
     orb.children = [flare]
 
-    base.children = [crown, orb]
+    base.children = [crown, ring_inner, orb]
 
-    # Rotate whole platform -45 deg around Y so local front (+Z) faces SW (-0.707, +0.707)
+    # Rotate whole Sanctuary -45 deg around Y so local front (+Z) faces SW (-0.707, +0.707)
     # for Red (facing=0) and NE (+0.707, -0.707) for Blue (facing=2).
     _rotate_piece_tree_y(base, -math.pi / 4.0)
-    return base, 125.0, 112.0, (0.0, 48.0, 0.0)
+    return base, 220.0, 188.0, (0.0, 82.0, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -847,8 +1052,17 @@ def build_inhibitor() -> Tuple[PieceMesh, float, float, Vec3]:
         nx, nz = 19.2 * math.cos(ang_r), 19.2 * math.sin(ang_r)
         ring.add_octahedron(1.7, 2.5, center=(nx, 0.0, nz), uv_rect=UV_GLOW)
 
+    # Scale Inhibitor to grand hexagonal crystal shrine (~136 elmos wide, ~115 elmos tall, 9x9)
+    _scale_piece_only(base, 2.15, 2.65, 2.15)
+
+    crystal.offset = (0.0, 31.0, 0.0)
+    _scale_piece_tree(crystal, 2.20, 2.88, 2.20)
+
+    ring.offset = (0.0, 62.0, 0.0)
+    _scale_piece_tree(ring, 2.15, 2.15, 2.15)
+
     base.children = [crystal, ring]
-    return base, 32.0, 40.0, (0.0, 20.0, 0.0)
+    return base, 68.0, 115.0, (0.0, 56.0, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -933,8 +1147,14 @@ def build_turret_t1() -> Tuple[PieceMesh, float, float, Vec3]:
         turret.add_blade(p0, p1, width=2.8, thickness=1.8, normal_hint=(0.0, 1.0, 0.0), uv_rect=UV_METAL)
 
     _build_turret_head_crystal(turret, orb_y=9.8, orb_r=5.2, orb_hh=8.2, flare_z=6.6, with_focus_ring=False)
+
+    # Scale T1 Turret to monumental LoL scale (7x7 footprint, r~53, h~155 elmos)
+    _scale_piece_only(base, 1.92, 2.62, 1.92)
+    turret.offset = (0.0, 115.0, 0.0)
+    _scale_piece_tree(turret, 2.12, 2.12, 2.12)
+
     base.children = [turret]
-    return base, 28.0, 62.0, (0.0, 31.0, 0.0)
+    return base, 53.0, 155.0, (0.0, 78.0, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -1006,8 +1226,14 @@ def build_turret_t2() -> Tuple[PieceMesh, float, float, Vec3]:
         turret.add_octahedron(1.25, 2.1, center=(7.8 * sx, 16.4, 10.0), uv_rect=UV_GLOW)
 
     _build_turret_head_crystal(turret, orb_y=10.6, orb_r=5.8, orb_hh=8.4, flare_z=7.4, with_focus_ring=False)
+
+    # Scale T2 Turret to monumental LoL scale (7x7 footprint, r~55, h~165 elmos)
+    _scale_piece_only(base, 1.86, 2.52, 1.86)
+    turret.offset = (0.0, 123.5, 0.0)
+    _scale_piece_tree(turret, 2.15, 2.15, 2.15)
+
     base.children = [turret]
-    return base, 30.0, 68.0, (0.0, 34.0, 0.0)
+    return base, 55.0, 165.0, (0.0, 82.0, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -1078,8 +1304,14 @@ def build_turret_t3() -> Tuple[PieceMesh, float, float, Vec3]:
         turret.add_blade((11.2 * sx, 3.6, 1.0), (11.6 * sx, 13.8, 8.6), width=3.0, thickness=1.6, normal_hint=(sx, 0.0, 0.0), uv_rect=UV_METAL)
 
     _build_turret_head_crystal(turret, orb_y=11.0, orb_r=5.8, orb_hh=9.0, flare_z=7.6, with_focus_ring=True)
+
+    # Scale T3 Turret to monumental LoL scale (7x7 footprint, r~57, h~175 elmos)
+    _scale_piece_only(base, 1.88, 2.52, 1.88)
+    turret.offset = (0.0, 131.0, 0.0)
+    _scale_piece_tree(turret, 2.18, 2.18, 2.18)
+
     base.children = [turret]
-    return base, 31.0, 72.0, (0.0, 36.0, 0.0)
+    return base, 57.0, 175.0, (0.0, 88.0, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -1186,8 +1418,18 @@ def build_turret_nexus() -> Tuple[PieceMesh, float, float, Vec3]:
         turret.add_blade((7.8 * sx, 6.4, -0.4), (9.8 * sx, 19.8, 2.8), width=2.8, thickness=1.6, normal_hint=(sx, 0.0, 0.0), uv_rect=UV_TEAM)
 
     _build_turret_head_crystal(turret, orb_y=11.5, orb_r=6.2, orb_hh=10.5, flare_z=7.6, with_focus_ring=False)
+
+    # Scale Nexus Turret to monumental LoL scale (7x7 footprint, r~58, h~185 elmos)
+    _scale_piece_only(base, 1.88, 2.52, 1.88)
+    ring_lower.offset = (0.0, 111.0, 0.0)
+    _scale_piece_tree(ring_lower, 1.88, 1.88, 1.88)
+    ring_upper.offset = (0.0, 141.0, 0.0)
+    _scale_piece_tree(ring_upper, 2.08, 2.08, 2.08)
+    turret.offset = (0.0, 136.0, 0.0)
+    _scale_piece_tree(turret, 2.20, 2.20, 2.20)
+
     base.children = [ring_lower, ring_upper, turret]
-    return base, 32.0, 76.0, (0.0, 38.0, 0.0)
+    return base, 58.0, 185.0, (0.0, 92.0, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -1266,7 +1508,9 @@ def build_ward() -> Tuple[PieceMesh, float, float, Vec3]:
     )
 
     base.children = [scanner, eye]
-    return base, 12.0, 28.0, (0.0, 14.0, 0.0)
+    # Keep Ward compact & readable (~1.15x)
+    _scale_piece_tree(base, 1.15, 1.15, 1.15)
+    return base, 14.0, 32.0, (0.0, 16.0, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -1301,6 +1545,7 @@ def _make_structure_unitdef(
     weapon_block: str = "",
     select_sound: str = "servmed2",
     blocking: Optional[bool] = None,
+    levelground: Optional[bool] = None,
     metalcost: int = 0,
     buildtime: int = 1000,
     power: int = 500,
@@ -1315,6 +1560,8 @@ def _make_structure_unitdef(
     extra_lines = ""
     if blocking is not None:
         extra_lines += f'\t\tblocking = {"true" if blocking else "false"},\n'
+    if levelground is not None:
+        extra_lines += f'\t\tlevelground = {"true" if levelground else "false"},\n'
     if radardistance is not None:
         extra_lines += f"\t\tradardistance = {radardistance},\n"
     nochase = '\t\tnochasecategory = "VTOL",\n' if ("moba_tier" in customparams) else ""
@@ -1491,9 +1738,9 @@ local crystal = piece("crystal")
 
 local function BobCrystal()
 \twhile true do
-\t\tMove(crystal, y_axis, 2.8, 2.4)
+\t\tMove(crystal, y_axis, 4.8, 4.0)
 \t\tWaitForMove(crystal, y_axis)
-\t\tMove(crystal, y_axis, -2.8, 2.4)
+\t\tMove(crystal, y_axis, -4.8, 4.0)
 \t\tWaitForMove(crystal, y_axis)
 \tend
 end
@@ -1516,14 +1763,15 @@ end
 
 FOUNTAIN_LUS = """local base = piece("base")
 local crown = piece("crown")
+local ring_inner = piece("ring_inner")
 local orb = piece("orb")
 local flare = piece("flare")
 
 local function BobOrb()
 \twhile true do
-\t\tMove(orb, y_axis, 1.8, 2.0)
+\t\tMove(orb, y_axis, 3.6, 3.2)
 \t\tWaitForMove(orb, y_axis)
-\t\tMove(orb, y_axis, -1.8, 2.0)
+\t\tMove(orb, y_axis, -3.6, 3.2)
 \t\tWaitForMove(orb, y_axis)
 \tend
 end
@@ -1536,6 +1784,7 @@ end
 
 function script.Create()
 \tSpin(crown, y_axis, math.rad(22))
+\tSpin(ring_inner, y_axis, math.rad(-38))
 \tSpin(orb, y_axis, math.rad(65))
 \tStartThread(BobOrb)
 end
@@ -1558,6 +1807,7 @@ end
 
 function script.Killed(recentDamage, maxHealth)
 \tExplode(orb, SFX.EXPLODE + SFX.NO_HEATCLOUD)
+\tExplode(ring_inner, SFX.SHATTER + SFX.NO_HEATCLOUD)
 \tExplode(crown, SFX.SHATTER + SFX.NO_HEATCLOUD)
 \tExplode(base, SFX.SHATTER + SFX.NO_HEATCLOUD)
 \treturn 0
@@ -1570,9 +1820,9 @@ local ring = piece("ring")
 
 local function PulseCrystal()
 \twhile true do
-\t\tMove(crystal, y_axis, 1.4, 1.6)
+\t\tMove(crystal, y_axis, 3.2, 3.0)
 \t\tWaitForMove(crystal, y_axis)
-\t\tMove(crystal, y_axis, -0.4, 1.6)
+\t\tMove(crystal, y_axis, -1.2, 3.0)
 \t\tWaitForMove(crystal, y_axis)
 \tend
 end
@@ -1639,10 +1889,10 @@ local flare = piece("flare")
 local SIG_AIM = 2
 
 local function RecoilOrb()
-\tMove(orb, y_axis, 2.2, 22)
+\tMove(orb, y_axis, 4.8, 42)
 \tSpin(orb, y_axis, math.rad(220))
 \tSleep(130)
-\tMove(orb, y_axis, 0.0, 9)
+\tMove(orb, y_axis, 0.0, 18)
 \tSpin(orb, y_axis, math.rad(68))
 end
 
@@ -1705,12 +1955,12 @@ def _get_structure_specs() -> List[Dict[str, Any]]:
             },
             "unitdef": _make_structure_unitdef(
                 unit_id="zzz_moba_nexus",
-                footprint=10,
+                footprint=14,
                 health=15000,
                 sightdistance=850,
-                col_offset_y=56,
-                col_scale_xz=144,
-                col_scale_y=118,
+                col_offset_y=109,
+                col_scale_xz=212,
+                col_scale_y=218,
                 explodeas="commander_explosion",
                 customparams={"moba_role": "nexus", "moba_structure": "1"},
                 select_sound="solar1",
@@ -1719,30 +1969,30 @@ def _get_structure_specs() -> List[Dict[str, Any]]:
         },
         {
             "id": "zzz_moba_fountain",
-            "name": "Nexus Obelisk",
+            "name": "Fountain Sanctuary",
             "category": "objective",
-            "description": "Invulnerable spawn fountain obelisk that obliterates enemies with a true-damage solar beam.",
-            "badge": "OBELISK",
+            "description": "Monumental invulnerable LoL-scale corner Fountain Sanctuary & Obelisk that heals allies and obliterates enemies.",
+            "badge": "FOUNTAIN",
             "builder": build_fountain,
             "yaw_deg": 24.0,
-            "pitch_deg": 25.0,
+            "pitch_deg": 26.0,
             "icon_accent_rgb": (255, 212, 85),
             "tex_cfg": {
-                "primary_rgb": (128, 124, 114),
-                "secondary_rgb": (244, 200, 82),
-                "glow_rgb": (255, 232, 122),
-                "metal_rgb": (86, 74, 54),
+                "primary_rgb": (176, 172, 164),
+                "secondary_rgb": (246, 204, 86),
+                "glow_rgb": (255, 228, 120),
+                "metal_rgb": (58, 54, 62),
                 "style": "hextech",
                 "use_teamcolor": True,
             },
             "unitdef": _make_structure_unitdef(
                 unit_id="zzz_moba_fountain",
-                footprint=4,
+                footprint=12,
                 health=999999,
                 sightdistance=900,
-                col_offset_y=48,
-                col_scale_xz=64,
-                col_scale_y=96,
+                col_offset_y=80,
+                col_scale_xz=48,
+                col_scale_y=160,
                 explodeas="commander_explosion",
                 customparams={"moba_role": "fountain", "moba_structure": "1"},
                 weapon_block=_make_beam_laser_weapon(
@@ -1758,6 +2008,8 @@ def _get_structure_specs() -> List[Dict[str, Any]]:
                 ),
                 select_sound="solar1",
                 blocking=False,
+                levelground=False,
+                power=500,
             ),
             "lus": FOUNTAIN_LUS,
         },
@@ -1781,12 +2033,12 @@ def _get_structure_specs() -> List[Dict[str, Any]]:
             },
             "unitdef": _make_structure_unitdef(
                 unit_id="zzz_moba_inhibitor",
-                footprint=4,
+                footprint=9,
                 health=7000,
                 sightdistance=620,
-                col_offset_y=20,
-                col_scale_xz=60,
-                col_scale_y=40,
+                col_offset_y=58,
+                col_scale_xz=128,
+                col_scale_y=115,
                 explodeas="mediumBuildingexplosiongeneric",
                 customparams={"moba_role": "inhibitor", "moba_structure": "1"},
                 select_sound="solar1",
@@ -1813,12 +2065,12 @@ def _get_structure_specs() -> List[Dict[str, Any]]:
             },
             "unitdef": _make_structure_unitdef(
                 unit_id="zzz_moba_turret_t1",
-                footprint=4,
+                footprint=7,
                 health=5500,
                 sightdistance=620,
-                col_offset_y=31,
-                col_scale_xz=52,
-                col_scale_y=62,
+                col_offset_y=78,
+                col_scale_xz=102,
+                col_scale_y=155,
                 explodeas="mediumBuildingexplosiongeneric",
                 customparams={
                     "moba_role": "turret",
@@ -1859,12 +2111,12 @@ def _get_structure_specs() -> List[Dict[str, Any]]:
             },
             "unitdef": _make_structure_unitdef(
                 unit_id="zzz_moba_turret_t2",
-                footprint=4,
+                footprint=7,
                 health=6500,
                 sightdistance=640,
-                col_offset_y=34,
-                col_scale_xz=56,
-                col_scale_y=68,
+                col_offset_y=82,
+                col_scale_xz=106,
+                col_scale_y=165,
                 explodeas="mediumBuildingexplosiongeneric",
                 customparams={
                     "moba_role": "turret",
@@ -1905,12 +2157,12 @@ def _get_structure_specs() -> List[Dict[str, Any]]:
             },
             "unitdef": _make_structure_unitdef(
                 unit_id="zzz_moba_turret_t3",
-                footprint=4,
+                footprint=7,
                 health=7500,
                 sightdistance=660,
-                col_offset_y=36,
-                col_scale_xz=58,
-                col_scale_y=72,
+                col_offset_y=88,
+                col_scale_xz=110,
+                col_scale_y=175,
                 explodeas="mediumBuildingexplosiongeneric",
                 customparams={
                     "moba_role": "turret",
@@ -1955,12 +2207,12 @@ def _get_structure_specs() -> List[Dict[str, Any]]:
             },
             "unitdef": _make_structure_unitdef(
                 unit_id="zzz_moba_turret_nexus",
-                footprint=4,
+                footprint=7,
                 health=7000,
                 sightdistance=680,
-                col_offset_y=38,
-                col_scale_xz=60,
-                col_scale_y=76,
+                col_offset_y=92,
+                col_scale_xz=112,
+                col_scale_y=185,
                 explodeas="mediumBuildingexplosiongeneric",
                 customparams={
                     "moba_role": "turret",
@@ -2011,9 +2263,9 @@ def _get_structure_specs() -> List[Dict[str, Any]]:
                 footprint=1,
                 health=180,
                 sightdistance=720,
-                col_offset_y=14,
-                col_scale_xz=18,
-                col_scale_y=28,
+                col_offset_y=16,
+                col_scale_xz=20,
+                col_scale_y=32,
                 explodeas="smallExplosionGeneric",
                 customparams={
                     "moba_role": "ward",

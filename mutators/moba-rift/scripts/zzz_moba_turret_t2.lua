@@ -6,10 +6,10 @@ local flare = piece("flare")
 local SIG_AIM = 2
 
 local function RecoilOrb()
-	Move(orb, y_axis, 2.2, 22)
+	Move(orb, y_axis, 4.8, 42)
 	Spin(orb, y_axis, math.rad(220))
 	Sleep(130)
-	Move(orb, y_axis, 0.0, 9)
+	Move(orb, y_axis, 0.0, 18)
 	Spin(orb, y_axis, math.rad(68))
 end
 

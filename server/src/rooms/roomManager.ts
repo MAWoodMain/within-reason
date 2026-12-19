@@ -149,12 +149,43 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
     'for _, ud in pairs(UnitDefs) do',
     '  if type(ud) == "table" and type(ud.customparams) == "table" and ud.customparams.iscommander then',
     '    ud.builddistance = math.max(tonumber(ud.builddistance) or 128, 380)',
+    '    ud.energystorage = math.max(tonumber(ud.energystorage) or 0, 1000)',
+    '    ud.energyupkeep = nil',
+    '    ud.energymake = math.max(tonumber(ud.energymake) or 15, 20)',
     '    ud.customparams.evolution_target = nil',
     '    ud.customparams.evolution_condition = nil',
     '    ud.customparams.evolution_timer = nil',
     '    ud.customparams.evolution_power_threshold = nil',
     '    ud.customparams.effigy = nil',
     ...buildOptionsLines,
+    '    if type(ud.weapondefs) == "table" then',
+    '      for wname, wdef in pairs(ud.weapondefs) do',
+    '        if type(wdef) == "table" then',
+    '          local wn = tostring(wname):lower()',
+    '          local wt = tostring(wdef.weapontype or ""):lower()',
+    '          if wdef.commandfire == true or wt == "dgun" or wn:find("disintegrator", 1, true) or wn:find("dgun", 1, true) then',
+    '            wdef.noexplode = false',
+    '            wdef.areaofeffect = 68',
+    '            wdef.edgeeffectiveness = 0.5',
+    '            wdef.range = 340',
+    '            wdef.reloadtime = 22.0',
+    '            wdef.energypershot = 400',
+    '            wdef.weaponvelocity = 520',
+    '            wdef.craterboost = 0',
+    '            wdef.cratermult = 0',
+    '            if type(wdef.damage) == "table" then',
+    '              for dk in pairs(wdef.damage) do',
+    '                wdef.damage[dk] = 420',
+    '              end',
+    '            else',
+    '              wdef.damage = { default = 420 }',
+    '            end',
+    '            wdef.damage.default = 420',
+    '            wdef.damage.commanders = 420',
+    '          end',
+    '        end',
+    '      end',
+    '    end',
     '  end',
     'end',
   ].join('\n');
@@ -946,7 +977,7 @@ export class RoomManager {
     }
 
     const startPosType: StartPosType = isMoba
-      ? 2
+      ? 0
       : options.startPosType !== undefined
         ? validateStartPosType(options.startPosType)
         : 2;
@@ -2218,7 +2249,10 @@ export class RoomManager {
     }
 
     if (patch.startPosType !== undefined) {
-      custom.startPosType = validateStartPosType(patch.startPosType);
+      custom.startPosType =
+        custom.gameMode === 'moba'
+          ? 0
+          : validateStartPosType(patch.startPosType);
     }
 
     if (patch.startBoxPresetIndex !== undefined) {

@@ -2046,7 +2046,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(lobby.mapName).toBe(MOBA_MAP_NAME);
     expect(lobby.mapFileName).toBe(MOBA_MAP_FILE_NAME);
     expect(lobby.isFfa).toBe(false);
-    expect(lobby.startPosType).toBe(2);
+    expect(lobby.startPosType).toBe(0);
     expect(lobby.allyTeams).toEqual([
       {
         allyTeamId: 0,
@@ -2467,6 +2467,21 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(stdLua).toContain('ud.customparams.evolution_timer = nil');
     expect(stdLua).toContain('ud.customparams.evolution_power_threshold = nil');
     expect(stdLua).toContain('ud.customparams.effigy = nil');
+    expect(stdLua).toContain('ud.energystorage = math.max(tonumber(ud.energystorage) or 0, 1000)');
+    expect(stdLua).toContain('ud.energyupkeep = nil');
+    expect(stdLua).toContain('ud.energymake = math.max(tonumber(ud.energymake) or 15, 20)');
+    expect(stdLua).toContain('wdef.noexplode = false');
+    expect(stdLua).toContain('wdef.areaofeffect = 68');
+    expect(stdLua).toContain('wdef.edgeeffectiveness = 0.5');
+    expect(stdLua).toContain('wdef.range = 340');
+    expect(stdLua).toContain('wdef.reloadtime = 22.0');
+    expect(stdLua).toContain('wdef.energypershot = 400');
+    expect(stdLua).toContain('wdef.weaponvelocity = 520');
+    expect(stdLua).toContain('wdef.craterboost = 0');
+    expect(stdLua).toContain('wdef.cratermult = 0');
+    expect(stdLua).toContain('wdef.damage[dk] = 420');
+    expect(stdLua).toContain('wdef.damage.default = 420');
+    expect(stdLua).toContain('wdef.damage.commanders = 420');
     expect(stdLua).not.toContain('ud.buildoptions = { "zzz_moba_ward" }');
 
     // 2. Hero-only MOBA mode replaces ud.buildoptions with only zzz_moba_ward
@@ -2490,6 +2505,13 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(heroLua).toContain('ud.buildoptions = { "zzz_moba_ward" }');
     expect(heroLua).toContain('ud.customparams.evolution_target = nil');
     expect(heroLua).toContain('ud.customparams.effigy = nil');
+    expect(heroLua).toContain('wdef.noexplode = false');
+    expect(heroLua).toContain('wdef.areaofeffect = 68');
+    expect(heroLua).toContain('wdef.reloadtime = 22.0');
+    expect(heroLua).toContain('wdef.energypershot = 400');
+    expect(heroLua).toContain('wdef.damage.default = 420');
+    expect(heroLua).toContain('ud.energystorage');
+    expect(heroLua).toContain('ud.energymake');
 
     // 3. Explicit user tweakdefs9 is preserved untouched
     const rmOverride = new RoomManager();

@@ -57,6 +57,7 @@ local mathMin = math.min
 local mathSin = math.sin
 local mathCos = math.cos
 local mathSqrt = math.sqrt
+local mathAtan2 = math.atan2
 local mathPi = math.pi
 local stringSub = string.sub
 
@@ -68,14 +69,18 @@ local POLL_INTERVAL = 0.12
 
 local FOUNTAIN_RING_SEGS = 64
 local INNER_RING_SEGS = 48
-local NEXUS_RING_SEGS = 40
+local NEXUS_RING_SEGS = 48
 local TURRET_RING_SEGS = 64
 local WARD_RING_SEGS = 28
+local PAD_RING_SEGS = 24
+local MOSAIC_PANELS = 16
+local SHIMMER_RING_SEGS = 40
 
 local TURRET_WARN_DIST = 820
 local WARD_RING_RADIUS = 36
 
 local Y_OFF_BAND = 4.5
+local Y_OFF_DAIS_FX = 6.2
 local Y_OFF_LINE = 6.0
 local Y_OFF_TURRET = 7.0
 local Y_OFF_WARD = 5.0
@@ -85,12 +90,12 @@ local FALLBACK_LAYOUT = {
 	turretRange = 540,
 	sides = {
 		[0] = {
-			fountain = { x = 0.060, z = 0.940 },
-			nexus = { x = 0.135, z = 0.865 },
+			fountain = { x = 0.044, z = 0.956 },
+			nexus = { x = 0.104, z = 0.896 },
 		},
 		[1] = {
-			fountain = { x = 0.940, z = 0.060 },
-			nexus = { x = 0.865, z = 0.135 },
+			fountain = { x = 0.956, z = 0.044 },
+			nexus = { x = 0.896, z = 0.104 },
 		},
 	},
 }
@@ -100,7 +105,15 @@ local SIDE_COLORS = {
 	[1] = { 1.00, 0.28, 0.28 }, -- Red
 }
 
+local SIDE_MARBLE_TINTS = {
+	[0] = { 0.14, 0.28, 0.52 }, -- Royal Blue inlaid marble
+	[1] = { 0.48, 0.12, 0.16 }, -- Crimson inlaid marble
+}
+
+local COL_DARK_MARBLE = { 0.09, 0.11, 0.16 }
 local COL_GOLD = { 0.98, 0.80, 0.35 }
+local COL_SHOP_GOLD = { 1.00, 0.84, 0.34 }
+local COL_HEAL_MOTE = { 0.62, 1.00, 0.82 }
 local COL_AMBER = { 1.00, 0.72, 0.22 }
 local COL_CRIMSON = { 1.00, 0.18, 0.18 }
 local COL_WARD = { 0.18, 0.92, 0.85 }
@@ -115,6 +128,7 @@ local startTimer
 
 local fountainRadius = 460
 local turretRange = 540
+local heightsRecached = false
 
 local cachedFountains = {}
 local cachedNexuses = {}
@@ -137,12 +151,40 @@ local function groundY(x, z, yOff)
 	return gy + (yOff or 0)
 end
 
-local function buildRingSamples(cx, cz, radius, segments, yOff)
+local function buildRingSamples(cx, cz, radius, segments, yOff, phaseRad)
 	local pts = {}
+	local phase = phaseRad or 0
 	for i = 0, segments - 1 do
-		local ang = (i / segments) * mathPi * 2
+		local ang = phase + (i / segments) * mathPi * 2
 		local vx = cx + mathCos(ang) * radius
 		local vz = cz + mathSin(ang) * radius
+		pts[i + 1] = { x = vx, y = groundY(vx, vz, yOff), z = vz }
+	end
+	return pts
+end
+
+local function buildArcBandSamples(cx, cz, rIn, rOut, angStart, angEnd, steps, yOff)
+	local inPts = {}
+	local outPts = {}
+	for i = 0, steps do
+		local t = i / steps
+		local ang = angStart + (angEnd - angStart) * t
+		local ca, sa = mathCos(ang), mathSin(ang)
+		local ix, iz = cx + ca * rIn, cz + sa * rIn
+		local ox, oz = cx + ca * rOut, cz + sa * rOut
+		inPts[i + 1] = { x = ix, y = groundY(ix, iz, yOff), z = iz }
+		outPts[i + 1] = { x = ox, y = groundY(ox, oz, yOff), z = oz }
+	end
+	return inPts, outPts
+end
+
+local function buildConduitSamples(cx, cz, rStart, rEnd, ang, steps, yOff)
+	local pts = {}
+	local ca, sa = mathCos(ang), mathSin(ang)
+	for i = 0, steps do
+		local t = i / steps
+		local r = rStart + (rEnd - rStart) * t
+		local vx, vz = cx + ca * r, cz + sa * r
 		pts[i + 1] = { x = vx, y = groundY(vx, vz, yOff), z = vz }
 	end
 	return pts
@@ -158,28 +200,125 @@ local function cacheStaticZones()
 	for side = 0, 1 do
 		local sData = sides[side]
 		local col = SIDE_COLORS[side]
+		local marbleCol = SIDE_MARBLE_TINTS[side] or COL_DARK_MARBLE
 		if sData and sData.fountain and sData.fountain.x and sData.fountain.z then
 			local fx = sData.fountain.x * mapSizeX
 			local fz = sData.fountain.z * mapSizeZ
+			local fwdX = (side == 0) and 0.70710678 or -0.70710678
+			local fwdZ = (side == 0) and -0.70710678 or 0.70710678
+			if sData.nexus and sData.nexus.x and sData.nexus.z then
+				local nx = sData.nexus.x * mapSizeX
+				local nz = sData.nexus.z * mapSizeZ
+				local vx, vz = nx - fx, nz - fz
+				local len = mathSqrt(vx * vx + vz * vz)
+				if len > 0.001 then
+					fwdX, fwdZ = vx / len, vz / len
+				end
+			end
+			local fwdAng = mathAtan2(fwdZ, fwdX)
+			local octPhase = fwdAng + mathPi / 8.0
+
+			-- Pre-cache tiled Sanctuary ground mosaic radial panels (r = 212..348 across terrace ramp)
+			local mosaicPanels = {}
+			local panelArc = (mathPi * 2) / MOSAIC_PANELS
+			for i = 0, MOSAIC_PANELS - 1 do
+				local a0 = fwdAng + i * panelArc + 0.015
+				local a1 = fwdAng + (i + 1) * panelArc - 0.015
+				local pIn, pOut = buildArcBandSamples(fx, fz, 214, 350, a0, a1, 3, Y_OFF_BAND - 1.2)
+				mosaicPanels[i + 1] = {
+					inPts = pIn,
+					outPts = pOut,
+					isTeam = (i % 2 == 0),
+				}
+			end
+
+			-- 8 radiating arcane conduit lines extending from terrace rim (r = 242) to outer border (r = 460)
+			local conduits = {}
+			for i = 0, 7 do
+				local ang = fwdAng + (i / 8) * mathPi * 2
+				conduits[i + 1] = {
+					pts = buildConduitSamples(fx, fz, 240, fountainRadius, ang, 8, Y_OFF_LINE),
+					nodeRing = buildRingSamples(
+						fx + mathCos(ang) * fountainRadius,
+						fz + mathSin(ang) * fountainRadius,
+						12, 12, Y_OFF_LINE + 0.4
+					),
+				}
+			end
+
+			-- 5 Iconic LoL Commander Summoning Pads in forward-facing semicircle arc (r = 112)
+			local spawnPads = {}
+			local padAnglesDeg = { -56, -28, 0, 28, 56 }
+			for i = 1, #padAnglesDeg do
+				local ang = fwdAng + padAnglesDeg[i] * (mathPi / 180)
+				local px = fx + mathCos(ang) * 112
+				local pz = fz + mathSin(ang) * 112
+				spawnPads[i] = {
+					x = px,
+					y = groundY(px, pz, Y_OFF_DAIS_FX),
+					z = pz,
+					innerRing = buildRingSamples(px, pz, 20, PAD_RING_SEGS, Y_OFF_DAIS_FX),
+					outerRing = buildRingSamples(px, pz, 26, PAD_RING_SEGS, Y_OFF_DAIS_FX),
+					bandIn = buildRingSamples(px, pz, 11, PAD_RING_SEGS, Y_OFF_DAIS_FX - 0.5),
+					bandOut = buildRingSamples(px, pz, 22, PAD_RING_SEGS, Y_OFF_DAIS_FX - 0.5),
+				}
+			end
+
+			-- Twin Golden Shop Zone Flank Arcs (left & right alcoves around Shopkeeper pedestals)
+			local shopArcs = {}
+			for _, sign in ipairs({ -1, 1 }) do
+				local a0 = fwdAng + sign * (52 * mathPi / 180)
+				local a1 = fwdAng + sign * (126 * mathPi / 180)
+				if a0 > a1 then
+					a0, a1 = a1, a0
+				end
+				local sIn, sOut = buildArcBandSamples(fx, fz, 178, 244, a0, a1, 14, Y_OFF_DAIS_FX - 0.4)
+				local oIn, oOut = buildArcBandSamples(fx, fz, fountainRadius, fountainRadius + 76, a0, a1, 14, Y_OFF_BAND - 0.3)
+				shopArcs[#shopArcs + 1] = {
+					innerIn = sIn,
+					innerOut = sOut,
+					outerIn = oIn,
+					outerOut = oOut,
+				}
+			end
+
 			cachedFountains[#cachedFountains + 1] = {
 				side = side,
 				x = fx,
 				y = groundY(fx, fz, Y_OFF_LINE),
 				z = fz,
+				fwdAng = fwdAng,
 				col = col,
+				marbleCol = marbleCol,
 				rotDir = (side == 0) and 1 or -1,
+				-- Outer healing/shop border (r = 460) + subtle outer shop rim (r = 536)
 				outerLine = buildRingSamples(fx, fz, fountainRadius, FOUNTAIN_RING_SEGS, Y_OFF_LINE),
-				outerBandIn = buildRingSamples(fx, fz, fountainRadius - 28, FOUNTAIN_RING_SEGS, Y_OFF_BAND),
+				outerBandIn = buildRingSamples(fx, fz, fountainRadius - 32, FOUNTAIN_RING_SEGS, Y_OFF_BAND),
 				outerBandOut = buildRingSamples(fx, fz, fountainRadius, FOUNTAIN_RING_SEGS, Y_OFF_BAND),
-				outerInset = buildRingSamples(fx, fz, fountainRadius - 12, FOUNTAIN_RING_SEGS, Y_OFF_LINE),
-				summonOuter = buildRingSamples(fx, fz, 178, INNER_RING_SEGS, Y_OFF_LINE),
-				summonMain = buildRingSamples(fx, fz, 165, INNER_RING_SEGS, Y_OFF_LINE),
-				summonBandIn = buildRingSamples(fx, fz, 148, INNER_RING_SEGS, Y_OFF_BAND),
-				summonBandOut = buildRingSamples(fx, fz, 165, INNER_RING_SEGS, Y_OFF_BAND),
-				goldOuter = buildRingSamples(fx, fz, 85, INNER_RING_SEGS, Y_OFF_LINE),
-				goldBandIn = buildRingSamples(fx, fz, 60, INNER_RING_SEGS, Y_OFF_BAND),
-				goldBandOut = buildRingSamples(fx, fz, 85, INNER_RING_SEGS, Y_OFF_BAND),
-				coreRing = buildRingSamples(fx, fz, 30, 32, Y_OFF_LINE),
+				outerInset = buildRingSamples(fx, fz, fountainRadius - 14, FOUNTAIN_RING_SEGS, Y_OFF_LINE),
+				shopOuterLine = buildRingSamples(fx, fz, fountainRadius + 76, FOUNTAIN_RING_SEGS, Y_OFF_LINE - 0.5),
+				shopOuterBandIn = buildRingSamples(fx, fz, fountainRadius + 4, FOUNTAIN_RING_SEGS, Y_OFF_BAND - 0.6),
+				shopOuterBandOut = buildRingSamples(fx, fz, fountainRadius + 76, FOUNTAIN_RING_SEGS, Y_OFF_BAND - 0.6),
+				-- Octagonal gilded terrace rim hugging the sculpted +16 elmo terrace edge (r = 246)
+				terraceOctOuter = buildRingSamples(fx, fz, 248, 8, Y_OFF_LINE + 0.3, octPhase),
+				terraceOctInner = buildRingSamples(fx, fz, 238, 8, Y_OFF_LINE + 0.3, octPhase),
+				terraceRimIn = buildRingSamples(fx, fz, 224, 8, Y_OFF_BAND + 0.2, octPhase),
+				terraceRimOut = buildRingSamples(fx, fz, 248, 8, Y_OFF_BAND + 0.2, octPhase),
+				rampOuterRing = buildRingSamples(fx, fz, 350, FOUNTAIN_RING_SEGS, Y_OFF_LINE - 0.8),
+				-- Mosaic, conduits, summoning pads, shop flank arcs
+				mosaicPanels = mosaicPanels,
+				conduits = conduits,
+				spawnPads = spawnPads,
+				shopArcs = shopArcs,
+				-- Inner summoning floor rings on top of the marble dais
+				summonOuter = buildRingSamples(fx, fz, 186, INNER_RING_SEGS, Y_OFF_DAIS_FX),
+				summonMain = buildRingSamples(fx, fz, 172, INNER_RING_SEGS, Y_OFF_DAIS_FX),
+				summonBandIn = buildRingSamples(fx, fz, 152, INNER_RING_SEGS, Y_OFF_DAIS_FX - 0.6),
+				summonBandOut = buildRingSamples(fx, fz, 172, INNER_RING_SEGS, Y_OFF_DAIS_FX - 0.6),
+				goldOuter = buildRingSamples(fx, fz, 90, INNER_RING_SEGS, Y_OFF_DAIS_FX),
+				goldBandIn = buildRingSamples(fx, fz, 64, INNER_RING_SEGS, Y_OFF_DAIS_FX - 0.5),
+				goldBandOut = buildRingSamples(fx, fz, 90, INNER_RING_SEGS, Y_OFF_DAIS_FX - 0.5),
+				coreRing = buildRingSamples(fx, fz, 34, 32, Y_OFF_DAIS_FX),
 			}
 		end
 
@@ -193,10 +332,10 @@ local function cacheStaticZones()
 				z = nz,
 				col = col,
 				rotDir = (side == 0) and -1 or 1,
-				outerLine = buildRingSamples(nx, nz, 110, NEXUS_RING_SEGS, Y_OFF_LINE),
-				outerBandIn = buildRingSamples(nx, nz, 82, NEXUS_RING_SEGS, Y_OFF_BAND),
-				outerBandOut = buildRingSamples(nx, nz, 110, NEXUS_RING_SEGS, Y_OFF_BAND),
-				innerGold = buildRingSamples(nx, nz, 76, NEXUS_RING_SEGS, Y_OFF_LINE),
+				outerLine = buildRingSamples(nx, nz, 165, NEXUS_RING_SEGS, Y_OFF_LINE),
+				outerBandIn = buildRingSamples(nx, nz, 128, NEXUS_RING_SEGS, Y_OFF_BAND),
+				outerBandOut = buildRingSamples(nx, nz, 165, NEXUS_RING_SEGS, Y_OFF_BAND),
+				innerGold = buildRingSamples(nx, nz, 118, NEXUS_RING_SEGS, Y_OFF_LINE),
 			}
 		end
 	end
@@ -268,43 +407,123 @@ local function drawCachedBand(inPts, outPts, ir, ig, ib, ia, or_, og, ob, oa)
 	end)
 end
 
+local function drawCachedOpenBand(inPts, outPts, ir, ig, ib, ia, or_, og, ob, oa)
+	local n = #inPts
+	glBeginEnd(GL_TRIANGLE_STRIP, function()
+		for i = 1, n do
+			local pi = inPts[i]
+			local po = outPts[i]
+			glColor(ir, ig, ib, ia)
+			glVertex(pi.x, pi.y, pi.z)
+			glColor(or_, og, ob, oa)
+			glVertex(po.x, po.y, po.z)
+		end
+	end)
+end
+
+local function drawCachedLineStrip(pts, r, g, b, a, lineW)
+	glLineWidth(lineW or 1.5)
+	glColor(r, g, b, a)
+	glBeginEnd(GL_LINE_STRIP, function()
+		for i = 1, #pts do
+			local p = pts[i]
+			glVertex(p.x, p.y, p.z)
+		end
+	end)
+end
+
 local function drawFountain(f, nowSec, pulse)
 	local c = f.col
 	local cr, cg, cb = c[1], c[2], c[3]
+	local mc = f.marbleCol
+	local mr, mg, mb = mc[1], mc[2], mc[3]
 
-	-- Soft outer fountain healing boundary glow band + crisp ring
-	drawCachedBand(f.outerBandIn, f.outerBandOut, cr, cg, cb, 0.0, cr, cg, cb, 0.18 + 0.07 * pulse)
-	drawCachedLineRing(f.outerLine, cr, cg, cb, 0.56 + 0.22 * pulse, 2.6)
-	drawCachedLineRing(f.outerInset, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.18 + 0.08 * pulse, 1.1)
+	-- 1. Tiled Sanctuary Ground Mosaic (r = 214..350 alternating dark marble & royal team stone)
+	if f.mosaicPanels then
+		for i = 1, #f.mosaicPanels do
+			local p = f.mosaicPanels[i]
+			if p.isTeam then
+				drawCachedOpenBand(p.inPts, p.outPts, mr, mg, mb, 0.24, mr, mg, mb, 0.06)
+			else
+				drawCachedOpenBand(
+					p.inPts, p.outPts,
+					COL_DARK_MARBLE[1], COL_DARK_MARBLE[2], COL_DARK_MARBLE[3], 0.28,
+					COL_DARK_MARBLE[1], COL_DARK_MARBLE[2], COL_DARK_MARBLE[3], 0.06
+				)
+			end
+		end
+	end
+	drawCachedLineRing(f.rampOuterRing, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.22 + 0.08 * pulse, 1.3)
 
-	-- Inner summoning circle (r = 165) + companion gold trim (r = 178)
+	-- 2. Octagonal Gilded Terrace Rim hugging sculpted +16 elmo plateau edge (r = 248)
+	drawCachedBand(f.terraceRimIn, f.terraceRimOut, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.03, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.24 + 0.10 * pulse)
+	drawCachedLineRing(f.terraceOctOuter, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.68 + 0.22 * pulse, 2.6)
+	drawCachedLineRing(f.terraceOctInner, cr, cg, cb, 0.42 + 0.16 * pulse, 1.5)
+
+	-- 3. 8 Radiating Arcane Conduit Lines extending from terrace rim to r = 460 outer healing/shop border
+	if f.conduits then
+		for i = 1, #f.conduits do
+			local cond = f.conduits[i]
+			drawCachedLineStrip(cond.pts, cr * 0.55 + COL_GOLD[1] * 0.45, cg * 0.55 + COL_GOLD[2] * 0.45, cb * 0.55 + COL_GOLD[3] * 0.45, 0.34 + 0.16 * pulse, 1.8)
+			drawCachedLineRing(cond.nodeRing, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.48 + 0.20 * pulse, 1.6)
+		end
+	end
+
+	-- 4. Golden Shop Zone Flank Arcs & Outer Shop Radius Halo (r = 460..536)
+	drawCachedBand(f.shopOuterBandIn, f.shopOuterBandOut, COL_SHOP_GOLD[1], COL_SHOP_GOLD[2], COL_SHOP_GOLD[3], 0.09 + 0.04 * pulse, COL_SHOP_GOLD[1], COL_SHOP_GOLD[2], COL_SHOP_GOLD[3], 0.0)
+	drawCachedLineRing(f.shopOuterLine, COL_SHOP_GOLD[1], COL_SHOP_GOLD[2], COL_SHOP_GOLD[3], 0.26 + 0.10 * pulse, 1.4)
+	if f.shopArcs then
+		for i = 1, #f.shopArcs do
+			local arc = f.shopArcs[i]
+			drawCachedOpenBand(arc.innerIn, arc.innerOut, COL_SHOP_GOLD[1], COL_SHOP_GOLD[2], COL_SHOP_GOLD[3], 0.04, COL_SHOP_GOLD[1], COL_SHOP_GOLD[2], COL_SHOP_GOLD[3], 0.26 + 0.12 * pulse)
+			drawCachedOpenBand(arc.outerIn, arc.outerOut, COL_SHOP_GOLD[1], COL_SHOP_GOLD[2], COL_SHOP_GOLD[3], 0.16 + 0.06 * pulse, COL_SHOP_GOLD[1], COL_SHOP_GOLD[2], COL_SHOP_GOLD[3], 0.02)
+		end
+	end
+
+	-- 5. Soft outer fountain healing boundary glow band + crisp ring (r = 460)
+	drawCachedBand(f.outerBandIn, f.outerBandOut, cr, cg, cb, 0.0, cr, cg, cb, 0.20 + 0.08 * pulse)
+	drawCachedLineRing(f.outerLine, cr, cg, cb, 0.58 + 0.22 * pulse, 2.8)
+	drawCachedLineRing(f.outerInset, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.22 + 0.10 * pulse, 1.2)
+
+	-- 6. Inner summoning circle on marble dais (r = 172) + companion gold trim (r = 186)
 	drawCachedBand(f.summonBandIn, f.summonBandOut, cr, cg, cb, 0.02, cr, cg, cb, 0.24 + 0.08 * pulse)
 	drawCachedLineRing(f.summonMain, cr, cg, cb, 0.68 + 0.18 * pulse, 2.2)
-	drawCachedLineRing(f.summonOuter, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.34 + 0.12 * pulse, 1.2)
+	drawCachedLineRing(f.summonOuter, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.38 + 0.14 * pulse, 1.3)
 
-	-- 12 slowly rotating arcane chevron tick-marks pointing inward
+	-- 7. 5 Iconic LoL Commander Summoning Pads in forward semicircle arc (r = 112)
+	if f.spawnPads then
+		for i = 1, #f.spawnPads do
+			local pad = f.spawnPads[i]
+			local padPulse = 0.5 + 0.5 * mathSin(nowSec * 3.0 + i * 0.75)
+			drawCachedBand(pad.bandIn, pad.bandOut, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.04, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.22 + 0.12 * padPulse)
+			drawCachedLineRing(pad.innerRing, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.64 + 0.24 * padPulse, 1.9)
+			drawCachedLineRing(pad.outerRing, cr, cg, cb, 0.34 + 0.14 * padPulse, 1.2)
+		end
+	end
+
+	-- 8. 12 slowly rotating arcane chevron tick-marks pointing inward
 	local baseRot = nowSec * 0.14 * f.rotDir
-	local chevOuter = 161
-	local chevMid = 136
-	local chevSpread = 0.105
+	local chevOuter = 168
+	local chevMid = 142
+	local chevSpread = 0.10
 	glLineWidth(2.0)
-	glColor(cr * 0.65 + COL_GOLD[1] * 0.35, cg * 0.65 + COL_GOLD[2] * 0.35, cb * 0.65 + COL_GOLD[3] * 0.35, 0.50 + 0.20 * pulse)
+	glColor(cr * 0.65 + COL_GOLD[1] * 0.35, cg * 0.65 + COL_GOLD[2] * 0.35, cb * 0.65 + COL_GOLD[3] * 0.35, 0.48 + 0.20 * pulse)
 	glBeginEnd(GL_LINES, function()
 		for i = 0, 11 do
 			local ang = baseRot + (i / 12) * mathPi * 2
 			local tipX = f.x + mathCos(ang) * chevMid
 			local tipZ = f.z + mathSin(ang) * chevMid
-			local tipY = groundY(tipX, tipZ, Y_OFF_LINE + 0.5)
+			local tipY = groundY(tipX, tipZ, Y_OFF_DAIS_FX + 0.4)
 
 			local aL = ang - chevSpread
 			local lx = f.x + mathCos(aL) * chevOuter
 			local lz = f.z + mathSin(aL) * chevOuter
-			local ly = groundY(lx, lz, Y_OFF_LINE + 0.5)
+			local ly = groundY(lx, lz, Y_OFF_DAIS_FX + 0.4)
 
 			local aR = ang + chevSpread
 			local rx = f.x + mathCos(aR) * chevOuter
 			local rz = f.z + mathSin(aR) * chevOuter
-			local ry = groundY(rx, rz, Y_OFF_LINE + 0.5)
+			local ry = groundY(rx, rz, Y_OFF_DAIS_FX + 0.4)
 
 			glVertex(lx, ly, lz)
 			glVertex(tipX, tipY, tipZ)
@@ -313,42 +532,75 @@ local function drawFountain(f, nowSec, pulse)
 		end
 	end)
 
-	-- 4 counter-rotating cardinal spokes bridging gold spawn ring to summoning floor
-	local spokeRot = -nowSec * 0.08 * f.rotDir
-	glLineWidth(1.6)
-	glColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.38 + 0.18 * pulse)
+	-- 9. Soft golden inner Commander summoning ring (r = 90)
+	drawCachedBand(f.goldBandIn, f.goldBandOut, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.03, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.26 + 0.12 * pulse)
+	drawCachedLineRing(f.goldOuter, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.64 + 0.22 * pulse, 2.0)
+	drawCachedLineRing(f.coreRing, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.34 + 0.14 * pulse, 1.3)
+
+	-- 10. Animated Expanding Healing Shimmer Rings + Rising Healing Motes across the terrace
+	for k = 0, 1 do
+		local phase = ((nowSec * 0.24) + k * 0.5) % 1.0
+		local shimmerR = 78 + phase * 265
+		local shimmerAlpha = mathSin(phase * mathPi) * 0.34
+		if shimmerAlpha > 0.02 then
+			glLineWidth(1.8)
+			glColor(
+				cr * 0.45 + COL_HEAL_MOTE[1] * 0.55,
+				cg * 0.45 + COL_HEAL_MOTE[2] * 0.55,
+				cb * 0.45 + COL_HEAL_MOTE[3] * 0.55,
+				shimmerAlpha
+			)
+			glBeginEnd(GL_LINE_LOOP, function()
+				for i = 0, SHIMMER_RING_SEGS - 1 do
+					local ang = (i / SHIMMER_RING_SEGS) * mathPi * 2
+					local vx = f.x + mathCos(ang) * shimmerR
+					local vz = f.z + mathSin(ang) * shimmerR
+					glVertex(vx, groundY(vx, vz, Y_OFF_DAIS_FX + 0.6), vz)
+				end
+			end)
+		end
+	end
+
+	-- Rising luminous healing motes gently drifting upward over the terrace
+	glLineWidth(2.2)
 	glBeginEnd(GL_LINES, function()
-		for i = 0, 3 do
-			local ang = spokeRot + (i / 4) * mathPi * 2
-			local ca, sa = mathCos(ang), mathSin(ang)
-			local x1, z1 = f.x + ca * 88, f.z + sa * 88
-			local x2, z2 = f.x + ca * 124, f.z + sa * 124
-			glVertex(x1, groundY(x1, z1, Y_OFF_LINE), z1)
-			glVertex(x2, groundY(x2, z2, Y_OFF_LINE), z2)
+		for m = 1, 12 do
+			local life = ((nowSec * 0.32) + (m * 0.173)) % 1.0
+			local ang = f.fwdAng + (m * 2.39996) + nowSec * 0.12 * f.rotDir
+			local rad = 60 + ((m * 37) % 165)
+			local mx = f.x + mathCos(ang) * rad
+			local mz = f.z + mathSin(ang) * rad
+			local baseY = groundY(mx, mz, Y_OFF_DAIS_FX + 2.0) + life * 42.0
+			local mAlpha = mathSin(life * mathPi) * 0.58
+			if mAlpha > 0.02 then
+				local isGold = (m % 3 == 0)
+				if isGold then
+					glColor(COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], mAlpha)
+				else
+					glColor(COL_HEAL_MOTE[1], COL_HEAL_MOTE[2], COL_HEAL_MOTE[3], mAlpha)
+				end
+				glVertex(mx, baseY, mz)
+				glVertex(mx, baseY + 10.5, mz)
+			end
 		end
 	end)
-
-	-- Soft golden inner Commander spawn glow ring (r = 85)
-	drawCachedBand(f.goldBandIn, f.goldBandOut, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.03, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.28 + 0.12 * pulse)
-	drawCachedLineRing(f.goldOuter, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.65 + 0.22 * pulse, 2.0)
-	drawCachedLineRing(f.coreRing, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.32 + 0.14 * pulse, 1.3)
 end
 
 local function drawNexusHalo(n, nowSec, pulse)
 	local c = n.col
 	local cr, cg, cb = c[1], c[2], c[3]
 
-	drawCachedBand(n.outerBandIn, n.outerBandOut, cr, cg, cb, 0.02, cr, cg, cb, 0.20 + 0.08 * pulse)
-	drawCachedLineRing(n.outerLine, cr, cg, cb, 0.50 + 0.20 * pulse, 2.0)
-	drawCachedLineRing(n.innerGold, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.34 + 0.14 * pulse, 1.4)
+	drawCachedBand(n.outerBandIn, n.outerBandOut, cr, cg, cb, 0.02, cr, cg, cb, 0.22 + 0.08 * pulse)
+	drawCachedLineRing(n.outerLine, cr, cg, cb, 0.54 + 0.20 * pulse, 2.4)
+	drawCachedLineRing(n.innerGold, COL_GOLD[1], COL_GOLD[2], COL_GOLD[3], 0.38 + 0.14 * pulse, 1.6)
 
-	-- Slowly rotating 4 cardinal rune arcs around the Nexus
+	-- Slowly rotating 4 cardinal rune arcs framing the enlarged Nexus (arcRadius = 182)
 	local rot = nowSec * 0.18 * n.rotDir
-	local arcRadius = 123
+	local arcRadius = 182
 	local halfSpan = 0.30
-	local steps = 6
-	glLineWidth(2.4)
-	glColor(cr * 0.55 + COL_GOLD[1] * 0.45, cg * 0.55 + COL_GOLD[2] * 0.45, cb * 0.55 + COL_GOLD[3] * 0.45, 0.46 + 0.20 * pulse)
+	local steps = 7
+	glLineWidth(2.6)
+	glColor(cr * 0.55 + COL_GOLD[1] * 0.45, cg * 0.55 + COL_GOLD[2] * 0.45, cb * 0.55 + COL_GOLD[3] * 0.45, 0.48 + 0.20 * pulse)
 	for q = 0, 3 do
 		local centerAng = rot + (q / 4) * mathPi * 2
 		glBeginEnd(GL_LINE_STRIP, function()
@@ -611,6 +863,7 @@ function widget:Initialize()
 		return
 	end
 	startTimer = spGetTimer and spGetTimer() or nil
+	heightsRecached = false
 	mapSizeX = (Game and Game.mapSizeX) or 8192
 	mapSizeZ = (Game and Game.mapSizeZ) or 8192
 	if VFS and VFS.Include then
@@ -630,6 +883,13 @@ function widget:ViewResize()
 end
 
 function widget:Update(dt)
+	if not heightsRecached and spGetGameFrame then
+		local curFrame = spGetGameFrame() or 0
+		if curFrame >= 2 then
+			heightsRecached = true
+			cacheStaticZones()
+		end
+	end
 	pollAccum = pollAccum + (dt or 0)
 	if pollAccum >= POLL_INTERVAL then
 		pollAccum = 0
@@ -649,6 +909,10 @@ function widget:DrawWorldPreUnit()
 	end
 
 	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
+	if not heightsRecached and curFrame >= 2 then
+		heightsRecached = true
+		cacheStaticZones()
+	end
 	local nowSec = (startTimer and spDiffTimers and spGetTimer)
 		and spDiffTimers(spGetTimer(), startTimer)
 		or (curFrame / SIM_FPS)

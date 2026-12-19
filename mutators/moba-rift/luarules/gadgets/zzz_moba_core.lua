@@ -18,12 +18,16 @@ end
 if gadgetHandler:IsSyncedCode() then
 	local active = false
 	local gameOver = false
+	local terracesSculpted = false
 	local structuresSpawned = false
 	local commandersPositioned = false
 	local commanderBuildOptionsConfigured = false
 	local platesExpired = false
 
 	local PUBLIC_PARAM = { public = true }
+	local FOUNTAIN_TERRACE_HEIGHT = 16.0
+	local FOUNTAIN_TERRACE_FLAT_RADIUS = 235.0
+	local FOUNTAIN_TERRACE_OUTER_RADIUS = 340.0
 	local COMMANDER_BASE_SOURCE = "moba_commander_base"
 	local COMMANDER_SPEED_MULT = 2.4
 	local COMMANDER_TURN_RATE_MULT = 1.8
@@ -189,7 +193,11 @@ if gadgetHandler:IsSyncedCode() then
 				return
 			end
 		end
-		while #list >= WARD_MAX_PER_TEAM do
+		local maxWards = (moba and moba.GetMaxWardsForTeam and moba.GetMaxWardsForTeam(teamID)) or WARD_MAX_PER_TEAM
+		if type(maxWards) ~= "number" or maxWards < 1 then
+			maxWards = WARD_MAX_PER_TEAM
+		end
+		while #list >= maxWards do
 			local oldest = table.remove(list, 1)
 			if oldest and oldest.unitID and oldest.unitID ~= unitID and isUnitAlive(oldest.unitID) and Spring.DestroyUnit then
 				Spring.DestroyUnit(oldest.unitID, false, true)
@@ -645,14 +653,19 @@ if gadgetHandler:IsSyncedCode() then
 			if not unitID or not isUnitAlive(unitID) or not api.IsCommander(unitID) then
 				return false
 			end
+			local applied = false
 			if GG and GG.UnitAttributes and GG.UnitAttributes.SetUnitModifier then
 				GG.UnitAttributes.SetUnitModifier(unitID, "speed", COMMANDER_SPEED_MULT, COMMANDER_BASE_SOURCE)
 				GG.UnitAttributes.SetUnitModifier(unitID, "turnRate", COMMANDER_TURN_RATE_MULT, COMMANDER_BASE_SOURCE)
 				GG.UnitAttributes.SetUnitModifier(unitID, "maxAcc", COMMANDER_MAX_ACC_MULT, COMMANDER_BASE_SOURCE)
 				GG.UnitAttributes.SetUnitModifier(unitID, "maxDec", COMMANDER_MAX_DEC_MULT, COMMANDER_BASE_SOURCE)
-				return true
+				applied = true
 			end
-			return false
+			local teamID = Spring.GetUnitTeam and Spring.GetUnitTeam(unitID)
+			if api.ApplyChampionAndItemsToUnit and teamID ~= nil then
+				api.ApplyChampionAndItemsToUnit(unitID, teamID)
+			end
+			return applied
 		end
 
 		function api.GetFountainSpawnPoint(side, slotIndex, totalCount)
@@ -674,15 +687,21 @@ if gadgetHandler:IsSyncedCode() then
 			local px, pz = -dz, dx
 			local idx = math.max(0, math.floor(tonumber(slotIndex) or 0))
 			local total = math.max(idx + 1, math.floor(tonumber(totalCount) or 1))
-			local lateral = 0
-			local forward = 115
-			if total > 1 then
-				local row = math.floor(idx / 3)
-				local col = idx % 3
-				local rowCount = math.min(3, total - row * 3)
-				local spacing = (rowCount == 2) and 72 or 60
-				lateral = (col - (rowCount - 1) * 0.5) * spacing
-				forward = (total <= 3) and 115 or (100 + row * 50)
+			-- Align with the 5 iconic LoL Commander Summoning Pads on the raised marble dais (r = 112)
+			local padAnglesDeg = { 0, -28, 28, -56, 56 }
+			local forward, lateral
+			if idx < #padAnglesDeg then
+				local angRad = math.rad(padAnglesDeg[idx + 1])
+				local padR = 112.0
+				forward = math.cos(angRad) * padR
+				lateral = math.sin(angRad) * padR
+			else
+				local extra = idx - #padAnglesDeg
+				local row = math.floor(extra / 3)
+				local col = extra % 3
+				local rowCount = math.min(3, total - #padAnglesDeg - row * 3)
+				lateral = (col - (rowCount - 1) * 0.5) * 62.0
+				forward = 62.0 - row * 46.0
 			end
 			local sx = fx + dx * forward + px * lateral
 			local sz = fz + dz * forward + pz * lateral
@@ -856,6 +875,60 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function sculptFountainTerraces()
+		if terracesSculpted or not moba or not moba.layout or not moba.layout.sides then
+			return
+		end
+		terracesSculpted = true
+		if not (Spring.SetHeightMapFunc and Spring.SetHeightMap and Spring.GetGroundHeight) then
+			return
+		end
+
+		local step = (Game and Game.squareSize) or 8
+		local mapW = (Game and Game.mapSizeX) or 8192
+		local mapH = (Game and Game.mapSizeZ) or 8192
+		local flatR = FOUNTAIN_TERRACE_FLAT_RADIUS
+		local outerR = FOUNTAIN_TERRACE_OUTER_RADIUS
+		local rampSpan = outerR - flatR
+		local deltaH = FOUNTAIN_TERRACE_HEIGHT
+
+		local ok, err = pcall(Spring.SetHeightMapFunc, function()
+			for side = 0, 1 do
+				local sideLayout = moba.layout.sides[side]
+				if sideLayout and sideLayout.fountain and sideLayout.fountain.x and sideLayout.fountain.z then
+					local fx, _, fz = moba.MapFracToWorld(sideLayout.fountain.x, sideLayout.fountain.z)
+					local baseH = Spring.GetGroundHeight(fx, fz) or 0
+					local targetTop = baseH + deltaH
+					local minX = math.max(0, math.floor((fx - outerR - step) / step) * step)
+					local maxX = math.min(mapW, math.ceil((fx + outerR + step) / step) * step)
+					local minZ = math.max(0, math.floor((fz - outerR - step) / step) * step)
+					local maxZ = math.min(mapH, math.ceil((fz + outerR + step) / step) * step)
+
+					for x = minX, maxX, step do
+						local dx = x - fx
+						local dxSq = dx * dx
+						for z = minZ, maxZ, step do
+							local dz = z - fz
+							local dist = math.sqrt(dxSq + dz * dz)
+							if dist <= flatR then
+								Spring.SetHeightMap(x, z, targetTop)
+							elseif dist < outerR then
+								local t = (dist - flatR) / rampSpan
+								local s = 0.5 * (1.0 + math.cos(math.pi * t))
+								local curH = Spring.GetGroundHeight(x, z) or baseH
+								local blendBase = baseH * s + curH * (1.0 - s)
+								Spring.SetHeightMap(x, z, blendBase + deltaH * s)
+							end
+						end
+					end
+				end
+			end
+		end)
+		if not ok then
+			Spring.Echo("[MOBA Core] sculptFountainTerraces failed: " .. tostring(err))
+		end
+	end
+
 	local function spawnAllStructures()
 		if structuresSpawned or not moba or not moba.layout then
 			return
@@ -968,10 +1041,15 @@ if gadgetHandler:IsSyncedCode() then
 			for i = 1, count do
 				local uid = commanders[i]
 				moba.ApplyCommanderBaseline(uid)
-				local sx, _, sz = moba.GetFountainSpawnPoint(side, i - 1, count)
+				local sx, sy, sz = moba.GetFountainSpawnPoint(side, i - 1, count)
 				if sx and sz then
+					local groundY = (Spring.GetGroundHeight and Spring.GetGroundHeight(sx, sz)) or sy
 					if Spring.SetUnitPosition then
-						Spring.SetUnitPosition(uid, sx, sz)
+						if groundY ~= nil then
+							Spring.SetUnitPosition(uid, sx, groundY, sz)
+						else
+							Spring.SetUnitPosition(uid, sx, sz)
+						end
 					end
 					if Spring.SetUnitVelocity then
 						Spring.SetUnitVelocity(uid, 0, 0, 0)
@@ -1093,6 +1171,7 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 		configureCommanderBuildOptions()
+		sculptFountainTerraces()
 		spawnAllStructures()
 		sweepHiddenTeamStarterUnits()
 	end
@@ -1415,6 +1494,9 @@ if gadgetHandler:IsSyncedCode() then
 		if not commanderBuildOptionsConfigured and frame >= 1 then
 			configureCommanderBuildOptions()
 			commanderBuildOptionsConfigured = true
+		end
+		if not terracesSculpted and frame >= 1 then
+			sculptFountainTerraces()
 		end
 		if not structuresSpawned and frame >= 1 then
 			spawnAllStructures()

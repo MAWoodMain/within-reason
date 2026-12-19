@@ -134,7 +134,7 @@ export class CreateRoomView {
   private selectedCatalogMap: BarMapCatalogEntry | null = null;
   private mobaTitle = '';
   private mobaSetup: MobaQuickSetup = '1v1_bot';
-  private mobaCommanderMode: MobaCommanderMode = 'standard';
+  private mobaCommanderMode: MobaCommanderMode = 'hero_only';
   private hostSecret = '';
   private hostPasscode = '';
   private hostName = '';

@@ -467,6 +467,9 @@ if gadgetHandler:IsSyncedCode() then
 							if type(m.ApplyTeamBuffsToUnit) == "function" then
 								pcall(m.ApplyTeamBuffsToUnit, newUnitID, teamID)
 							end
+							if type(m.ApplyChampionAndItemsToUnit) == "function" then
+								pcall(m.ApplyChampionAndItemsToUnit, newUnitID, teamID)
+							end
 							if SendToUnsynced then
 								SendToUnsynced("MobaCenterCamera", teamID, newUnitID, sx, sy, sz)
 							end

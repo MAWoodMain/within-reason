@@ -384,6 +384,9 @@ if gadgetHandler:IsSyncedCode() then
 				local side = moba.GetSideForTeam and moba.GetSideForTeam(teamID) or nil
 				pcall(moba.ApplyTeamBuffsToUnit, newID, side)
 			end
+			if type(moba.ApplyChampionAndItemsToUnit) == "function" then
+				pcall(moba.ApplyChampionAndItemsToUnit, newID, teamID)
+			end
 		end
 
 		if type(savedCmds) == "table" and Spring.GiveOrderToUnit then
