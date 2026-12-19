@@ -16,6 +16,8 @@ export interface InspectedUnitDefLua {
   hasMatchingKey: boolean;
   health?: number;
   isBuilder: boolean;
+  isNanoTurret: boolean;
+  hasEnergyConvCapacity: boolean;
   objectname?: string;
   script?: string;
   buildpic?: string;
@@ -24,6 +26,8 @@ export interface InspectedUnitDefLua {
   yardmap?: string;
   hasCanMoveTrue: boolean;
   hasMovementClass: boolean;
+  movementClass?: string;
+  topLevelNumericFields: Set<string>;
 }
 
 export interface CollectedUnitFilesResult {
@@ -356,6 +360,20 @@ function matchLuaNumberField(topLua: string, fieldName: string): number | undefi
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function collectTopLevelNumericFields(topLua: string): Set<string> {
+  const fields = new Set<string>();
+  const assignRe =
+    /(?:\b([A-Za-z_][A-Za-z0-9_]*)|\[\s*["']([A-Za-z_][A-Za-z0-9_]*)["']\s*\])\s*=\s*(?:-?\d+(?:\.\d+)?(?:\s*[+\-*/]\s*-?\d+(?:\.\d+)?)*)/g;
+  let match: RegExpExecArray | null;
+  while ((match = assignRe.exec(topLua)) !== null) {
+    const name = match[1] ?? match[2];
+    if (name) {
+      fields.add(name);
+    }
+  }
+  return fields;
+}
+
 export function inspectUnitDefLua(
   unitId: string,
   _kind: 'unit' | 'building',
@@ -371,6 +389,8 @@ export function inspectUnitDefLua(
 
   const health = matchLuaNumberField(topLua, 'health') ?? matchLuaNumberField(topLua, 'maxdamage');
   const isBuilder = /\bbuilder\s*=\s*true\b/i.test(topLua);
+  const isNanoTurret = /\bisnanoturret\s*=\s*(?:true|1)\b/i.test(clean);
+  const hasEnergyConvCapacity = /\benergyconv_capacity\s*=\s*-?\d/i.test(clean);
   const objectname = matchLuaStringField(topLua, 'objectname');
   const script = matchLuaStringField(topLua, 'script');
   const buildpic = matchLuaStringField(topLua, 'buildpic');
@@ -378,12 +398,16 @@ export function inspectUnitDefLua(
   const footprintz = matchLuaNumberField(topLua, 'footprintz');
   const yardmap = matchLuaStringField(topLua, 'yardmap');
   const hasCanMoveTrue = /\bcanmove\s*=\s*true\b/i.test(topLua);
-  const hasMovementClass = /\bmovementclass\s*=\s*["'][^"']+["']/i.test(topLua);
+  const movementClass = matchLuaStringField(topLua, 'movementclass');
+  const hasMovementClass = Boolean(movementClass && movementClass.trim().length > 0);
+  const topLevelNumericFields = collectTopLevelNumericFields(topLua);
 
   return {
     hasMatchingKey,
     ...(health !== undefined ? { health } : {}),
     isBuilder,
+    isNanoTurret,
+    hasEnergyConvCapacity,
     ...(objectname !== undefined ? { objectname } : {}),
     ...(script !== undefined ? { script } : {}),
     ...(buildpic !== undefined ? { buildpic } : {}),
@@ -392,6 +416,8 @@ export function inspectUnitDefLua(
     ...(yardmap !== undefined ? { yardmap } : {}),
     hasCanMoveTrue,
     hasMovementClass,
+    ...(movementClass !== undefined ? { movementClass } : {}),
+    topLevelNumericFields,
   };
 }
 
@@ -644,25 +670,38 @@ export function validateStandaloneUnitDir(
       inspected.footprintx !== undefined &&
       inspected.footprintz !== undefined
     ) {
-      const cells = inspected.yardmap.replace(/\s+/g, '');
-      const expectedCells = inspected.footprintx * inspected.footprintz;
+      const trimmedYardmap = inspected.yardmap.trim();
+      const isHighRes = /^h(?:\s|$)/i.test(trimmedYardmap);
+      const cells = (isHighRes ? trimmedYardmap.slice(1) : trimmedYardmap).replace(/\s+/g, '');
+      const expectedCells = isHighRes
+        ? inspected.footprintx * 2 * (inspected.footprintz * 2)
+        : inspected.footprintx * inspected.footprintz;
       if (cells.length !== expectedCells) {
+        const expectedLabel = isHighRes
+          ? `(footprintx (${inspected.footprintx}) * 2) * (footprintz (${inspected.footprintz}) * 2) = ${expectedCells} (high-res "h" yardmap)`
+          : `footprintx (${inspected.footprintx}) * footprintz (${inspected.footprintz}) = ${expectedCells}`;
         diagnostics.push({
           sourcePath: unitDefFull,
           unitId: parsedUnit.id,
           severity: 'error',
           code: 'INVALID_YARDMAP',
-          message: `Building "${parsedUnit.id}" has yardmap length ${cells.length}, expected footprintx (${inspected.footprintx}) * footprintz (${inspected.footprintz}) = ${expectedCells}`,
+          message: `Building "${parsedUnit.id}" has yardmap length ${cells.length}, expected ${expectedLabel}`,
         });
       }
     }
-    if (inspected.hasMovementClass || (inspected.hasCanMoveTrue && !inspected.isBuilder)) {
+    const isNanoBuildTurret =
+      inspected.movementClass?.trim().toUpperCase() === 'NANO' &&
+      (inspected.isBuilder || inspected.isNanoTurret);
+    if (
+      (inspected.hasMovementClass && !isNanoBuildTurret) ||
+      (inspected.hasCanMoveTrue && !inspected.isBuilder)
+    ) {
       diagnostics.push({
         sourcePath: unitDefFull,
         unitId: parsedUnit.id,
         severity: 'warning',
         code: 'BUILDING_HAS_MOVEMENT',
-        message: `Building "${parsedUnit.id}" sets canmove = true or movementclass; static buildings should omit movement fields`,
+        message: `Building "${parsedUnit.id}" sets canmove = true or movementclass; static buildings should omit movement fields (stationary nano turrets may set movementclass = "NANO")`,
       });
     }
   } else if (inspected.yardmap !== undefined) {
@@ -673,6 +712,39 @@ export function validateStandaloneUnitDir(
       code: 'UNIT_HAS_YARDMAP',
       message: `Mobile unit "${parsedUnit.id}" sets yardmap; did you mean kind: "building"?`,
     });
+  }
+
+  // BAR game_energy_conversion.lua calls Spring.CallCOBScript(uID, "MMStatus", ...),
+  // which throws LUA_ERRRUN on LUS (.lua) unit scripts.
+  if (
+    inspected.hasEnergyConvCapacity &&
+    inspected.script?.trim().toLowerCase().endsWith('.lua')
+  ) {
+    diagnostics.push({
+      sourcePath: unitDefFull,
+      unitId: parsedUnit.id,
+      severity: 'warning',
+      code: 'ENERGY_CONVERTER_REQUIRES_COB',
+      message: `Unit "${parsedUnit.id}" defines customparams.energyconv_capacity with LUS script "${inspected.script}"; BAR's game_energy_conversion.lua requires a binary .cob script with an MMStatus() function`,
+    });
+  }
+
+  // Warn when a unitdef_scale option references a top-level numeric field not defined in units/<id>.lua
+  for (const opt of parsedUnit.options ?? []) {
+    if (opt.effect?.kind !== 'unitdef_scale') {
+      continue;
+    }
+    for (const field of opt.effect.fields) {
+      if (!inspected.topLevelNumericFields.has(field)) {
+        diagnostics.push({
+          sourcePath: manifestPath,
+          unitId: parsedUnit.id,
+          severity: 'warning',
+          code: 'MISSING_SCALED_UNITDEF_FIELD',
+          message: `Option "${opt.key}" scales UnitDef field "${field}", but "${unitDefRel}" does not define a top-level numeric "${field}" field (this slider will be a no-op)`,
+        });
+      }
+    }
   }
 
   // Asset cross-checks for custom (zzz_*) references or local overrides

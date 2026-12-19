@@ -107,17 +107,25 @@ function getExpectedDefaultBuilders(unit: BarMutatorUnitSummary): string[] {
   return builders;
 }
 
-function renderSmokeTestGadgetLua(
-  unitId: string,
-  expectedBuilders: string[],
-): string {
-  const buildersLua = expectedBuilders.map((b) => `"${b}"`).join(', ');
+interface SmokeVerifyTarget {
+  id: string;
+  expectedBuilders: string[];
+}
+
+function renderSmokeTestGadgetLua(targets: SmokeVerifyTarget[]): string {
+  const targetEntries = targets
+    .map((t) => {
+      const buildersLua = t.expectedBuilders.map((b) => `"${b}"`).join(', ');
+      return `    { id = "${t.id}", builders = { ${buildersLua} } },`;
+    })
+    .join('\n');
+  const targetLabel = targets.map((t) => t.id).join(', ');
   return `local gadget = gadget
 
 function gadget:GetInfo()
     return {
         name = "Within Reason Custom Unit Smoke Verifier",
-        desc = "Temporary headless smoke verifier for ${unitId}",
+        desc = "Temporary headless smoke verifier for ${targetLabel}",
         author = "Within Reason",
         date = "2026.12.19",
         license = "GNU GPL, v2 or later",
@@ -130,70 +138,100 @@ if not gadgetHandler:IsSyncedCode() then
     return
 end
 
-local TARGET_UNIT = "${unitId}"
-local EXPECTED_BUILDERS = { ${buildersLua} }
+local TARGETS = {
+${targetEntries}
+}
 local checked = false
 local done = false
 
 function gadget:Initialize()
-    local ud = UnitDefNames[TARGET_UNIT]
-    if not ud then
-        Spring.Echo("VERIFY_UNITDEF_MISSING " .. TARGET_UNIT)
-        return
+    for _, t in ipairs(TARGETS) do
+        local ud = UnitDefNames[t.id]
+        if not ud then
+            Spring.Echo("VERIFY_UNITDEF_MISSING " .. t.id)
+        else
+            Spring.Echo(string.format(
+                "VERIFY_UNITDEF_OK %s id=%d health=%s metal=%s",
+                t.id,
+                ud.id,
+                tostring(ud.health),
+                tostring(ud.metalCost)
+            ))
+        end
     end
-    Spring.Echo(string.format(
-        "VERIFY_UNITDEF_OK %s id=%d health=%s metal=%s",
-        TARGET_UNIT,
-        ud.id,
-        tostring(ud.health),
-        tostring(ud.metalCost)
-    ))
 end
 
 function gadget:GameFrame(frame)
     if frame == 5 and not checked then
         checked = true
-        local ud = UnitDefNames[TARGET_UNIT]
-        if not ud then
-            Spring.Echo("VERIFY_FAIL missing_unitdef")
-            return
-        end
 
         local sx, sy, sz = Spring.GetTeamStartPosition(0)
         local cx = (sx and sx > 0) and sx or (Game.mapSizeX * 0.5)
         local cz = (sz and sz > 0) and sz or (Game.mapSizeZ * 0.5)
-        local cy = Spring.GetGroundHeight(cx, cz)
 
-        -- 1. Spawn custom unit/building near team 0 start pos (guaranteed valid terrain)
-        local spawnX = math.min(Game.mapSizeX - 128, cx + 160)
-        local spawnZ = math.min(Game.mapSizeZ - 128, cz + 160)
-        local spawnedId = Spring.CreateUnit(TARGET_UNIT, spawnX, Spring.GetGroundHeight(spawnX, spawnZ), spawnZ, 0, 0)
-        if spawnedId then
-            Spring.Echo("VERIFY_SPAWN_OK " .. TARGET_UNIT .. " uid=" .. tostring(spawnedId))
-        else
-            Spring.Echo("VERIFY_SPAWN_FAIL " .. TARGET_UNIT)
-        end
+        local spawnedBuilders = {}
+        local builderCount = 0
 
-        -- 2. Verify build option on first expected builder
-        if #EXPECTED_BUILDERS == 0 then
-            Spring.Echo("VERIFY_BUILDOPTS_OK none_declared")
-        else
-            local firstBuilder = EXPECTED_BUILDERS[1]
-            local bDef = UnitDefNames[firstBuilder]
-            if not bDef then
-                Spring.Echo("VERIFY_BUILDOPTS_FAIL unknown_builder=" .. firstBuilder)
+        for idx, t in ipairs(TARGETS) do
+            local ud = UnitDefNames[t.id]
+            if not ud then
+                Spring.Echo("VERIFY_FAIL missing_unitdef " .. t.id)
             else
-                local bX = math.max(128, cx - 160)
-                local bZ = math.max(128, cz - 160)
-                local bUid = Spring.CreateUnit(firstBuilder, bX, Spring.GetGroundHeight(bX, bZ), bZ, 0, 0)
-                if not bUid then
-                    Spring.Echo("VERIFY_BUILDOPTS_FAIL spawn_builder=" .. firstBuilder)
+                -- 1. Spawn custom unit/building in a spaced grid near team 0 start pos
+                local col = (idx - 1) % 4
+                local row = math.floor((idx - 1) / 4)
+                local rawX = cx + (col - 1.5) * 160
+                local rawZ = cz + (row + 1) * 160
+                local spawnX = math.max(128, math.min(Game.mapSizeX - 128, rawX))
+                local spawnZ = math.max(128, math.min(Game.mapSizeZ - 128, rawZ))
+                local spawnedId = Spring.CreateUnit(
+                    t.id,
+                    spawnX,
+                    Spring.GetGroundHeight(spawnX, spawnZ),
+                    spawnZ,
+                    0,
+                    0
+                )
+                if spawnedId then
+                    Spring.Echo("VERIFY_SPAWN_OK " .. t.id .. " uid=" .. tostring(spawnedId))
                 else
-                    local cmdDesc = Spring.FindUnitCmdDesc(bUid, -ud.id)
-                    if cmdDesc then
-                        Spring.Echo("VERIFY_BUILDOPTS_OK builder=" .. firstBuilder .. " cmd=" .. tostring(cmdDesc))
+                    Spring.Echo("VERIFY_SPAWN_FAIL " .. t.id)
+                end
+
+                -- 2. Verify build option on first expected builder (reuse spawned builders)
+                if #t.builders == 0 then
+                    Spring.Echo("VERIFY_BUILDOPTS_OK " .. t.id .. " none_declared")
+                else
+                    local firstBuilder = t.builders[1]
+                    local bDef = UnitDefNames[firstBuilder]
+                    if not bDef then
+                        Spring.Echo("VERIFY_BUILDOPTS_FAIL " .. t.id .. " unknown_builder=" .. firstBuilder)
                     else
-                        Spring.Echo("VERIFY_BUILDOPTS_FAIL missing_cmd_on=" .. firstBuilder)
+                        local bUid = spawnedBuilders[firstBuilder]
+                        if not bUid then
+                            builderCount = builderCount + 1
+                            local bX = math.max(128, math.min(Game.mapSizeX - 128, cx + (builderCount - 2) * 112))
+                            local bZ = math.max(128, math.min(Game.mapSizeZ - 128, cz - 160))
+                            bUid = Spring.CreateUnit(
+                                firstBuilder,
+                                bX,
+                                Spring.GetGroundHeight(bX, bZ),
+                                bZ,
+                                0,
+                                0
+                            )
+                            spawnedBuilders[firstBuilder] = bUid or false
+                        end
+                        if not bUid then
+                            Spring.Echo("VERIFY_BUILDOPTS_FAIL " .. t.id .. " spawn_builder=" .. firstBuilder)
+                        else
+                            local cmdDesc = Spring.FindUnitCmdDesc(bUid, -ud.id)
+                            if cmdDesc then
+                                Spring.Echo("VERIFY_BUILDOPTS_OK " .. t.id .. " builder=" .. firstBuilder .. " cmd=" .. tostring(cmdDesc))
+                            else
+                                Spring.Echo("VERIFY_BUILDOPTS_FAIL " .. t.id .. " missing_cmd_on=" .. firstBuilder)
+                            end
+                        end
                     end
                 end
             end
@@ -212,7 +250,8 @@ end
 }
 
 export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
-  let unitId = '';
+  const unitIds: string[] = [];
+  const seenIds = new Set<string>();
   let requireEngine = false;
   let customMapName: string | undefined;
   let keepSandbox = false;
@@ -222,13 +261,13 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
     if (arg === '--help' || arg === '-h') {
       console.log(
         [
-          'Usage: npm run verify:unit -- <unit_id> [--map "<Spring Map Name>"] [--require-engine] [--keep-sandbox]',
+          'Usage: npm run verify:unit -- <unit_id> [<unit_id> ...] [--map "<Spring Map Name>"] [--require-engine] [--keep-sandbox]',
           '',
-          'Runs a fast, isolated headless Recoil smoke test in .test-sandbox/ for a standalone custom unit:',
-          '  1. Runs manifest/asset static validation first',
-          '  2. Builds the exact server-composed .sdz for <unit_id>',
+          'Runs a fast, isolated headless Recoil smoke test in .test-sandbox/ for one or more standalone custom units:',
+          '  1. Runs manifest/asset/collision static validation first',
+          '  2. Builds the exact server-composed .sdz containing all listed <unit_id>s together',
           '  3. Boots stock spring-headless with --isolation-dir inside .test-sandbox/ (BAR install stays read-only)',
-          '  4. Verifies UnitDefNames[<unit_id>], GG.DynamicBuildOptions registration, unit spawning, and zero Lua/model errors',
+          '  4. Verifies UnitDefNames[<unit_id>], barcu_<id>_health_mult scaling, GG.DynamicBuildOptions registration, unit spawning, and zero Lua/model errors',
         ].join('\n'),
       );
       return 0;
@@ -246,15 +285,24 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
       i += 1;
       continue;
     }
-    if (arg && !arg.startsWith('-') && !unitId) {
-      unitId = arg.trim();
+    if (arg && !arg.startsWith('-')) {
+      const trimmed = arg.trim();
+      if (trimmed && !seenIds.has(trimmed)) {
+        seenIds.add(trimmed);
+        unitIds.push(trimmed);
+      }
     }
   }
 
-  if (!unitId) {
-    console.error('Error: Please provide a custom unit ID (e.g. `npm run verify:unit -- zzz_test_prism_tank`).');
+  if (unitIds.length === 0) {
+    console.error(
+      'Error: Please provide at least one custom unit ID (e.g. `npm run verify:unit -- zzz_test_prism_tank`).',
+    );
     return 1;
   }
+
+  const targetSummaryLabel =
+    unitIds.length === 1 ? `"${unitIds[0]}"` : `${unitIds.length} units (${unitIds.join(', ')})`;
 
   const repoRoot = findRepoRoot();
   const repoMutatorsDir = path.join(repoRoot, 'mutators');
@@ -263,25 +311,29 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
 
   // 1. Static validation first
   const tmpValCache = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-verify-val-'));
-  let unitSummary: BarMutatorUnitSummary | undefined;
+  const unitSummaries: BarMutatorUnitSummary[] = [];
   try {
     const svc = new MutatorService({
       mutatorsDirs: [repoMutatorsDir],
       cacheDir: tmpValCache,
       quietDiagnostics: true,
     });
-    const val = svc.validateAll([unitId]);
+    const val = svc.validateAll(unitIds);
     if (!val.ok) {
-      console.error(`Static validation failed for "${unitId}":`);
+      console.error(`Static validation failed for ${targetSummaryLabel}:`);
       for (const d of val.diagnostics) {
         console.error(`  ${d.severity.toUpperCase()} [${d.code}] ${d.sourcePath}: ${d.message}`);
       }
       return 1;
     }
-    unitSummary = svc.listUnits().find((u) => u.id === unitId);
-    if (!unitSummary) {
-      console.error(`Custom unit "${unitId}" not found in catalog.`);
-      return 1;
+    const byId = new Map(svc.listUnits().map((u) => [u.id, u]));
+    for (const id of unitIds) {
+      const summary = byId.get(id);
+      if (!summary) {
+        console.error(`Custom unit "${id}" not found in catalog.`);
+        return 1;
+      }
+      unitSummaries.push(summary);
     }
   } finally {
     fs.rmSync(tmpValCache, { recursive: true, force: true });
@@ -327,7 +379,9 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
   // 3. Build isolated .test-sandbox workspace
   const sandboxRoot = path.join(repoRoot, '.test-sandbox');
   fs.mkdirSync(sandboxRoot, { recursive: true });
-  const runDir = path.join(sandboxRoot, `verify-unit-${unitId}-${Date.now()}`);
+  const runSlug =
+    unitIds.length === 1 ? unitIds[0] : `${unitIds[0]}_plus_${unitIds.length - 1}`;
+  const runDir = path.join(sandboxRoot, `verify-unit-${runSlug}-${Date.now()}`);
   fs.mkdirSync(path.join(runDir, 'games'), { recursive: true });
 
   try {
@@ -337,7 +391,7 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
       quietDiagnostics: true,
     });
     const built = mutatorSvc.buildComposedUnitsForGameType(
-      [unitId],
+      unitIds,
       gameType,
       'verify-unit',
     );
@@ -411,8 +465,11 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
       path.join(runDir, 'games', built.spec.fileName),
     );
 
-    const expectedBuilders = getExpectedDefaultBuilders(unitSummary);
-    const smokeGameName = `Within Reason Smoke Verify ${unitId}`;
+    const targets: SmokeVerifyTarget[] = unitSummaries.map((summary) => ({
+      id: summary.id,
+      expectedBuilders: getExpectedDefaultBuilders(summary),
+    }));
+    const smokeGameName = `Within Reason Smoke Verify ${runSlug}`;
     const smokeGameVersion = 'smoke-v1';
     const smokeGameType = `${smokeGameName} ${smokeGameVersion}`;
     const smokeModInfo = [
@@ -435,42 +492,44 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
       { path: 'modinfo.lua', data: Buffer.from(smokeModInfo, 'utf8') },
       {
         path: 'luarules/gadgets/zzz_verify_unit_smoke.lua',
-        data: Buffer.from(
-          renderSmokeTestGadgetLua(unitId, expectedBuilders),
-          'utf8',
-        ),
+        data: Buffer.from(renderSmokeTestGadgetLua(targets), 'utf8'),
       },
     ]);
     fs.writeFileSync(
-      path.join(runDir, 'games', `zzz_smoke_verify_${unitId}.sdz`),
+      path.join(runDir, 'games', `zzz_smoke_verify_${runSlug}.sdz`),
       smokeZip,
     );
 
-    // Optional health_mult option test if unit declares one
-    const hasHealthMult = (unitSummary.options ?? []).some(
-      (o) => o.key === 'health_mult' && o.type === 'number',
-    );
-    const unitDefLuaPath = path.join(
-      repoMutatorsDir,
-      'units',
-      unitId,
-      'units',
-      `${unitId}.lua`,
-    );
-    const baseHealth = fs.existsSync(unitDefLuaPath)
-      ? inspectUnitDefLua(
-          unitId,
-          unitSummary.kind,
-          fs.readFileSync(unitDefLuaPath, 'utf8'),
-        ).health
-      : undefined;
-    const expectedScaledHealth =
-      hasHealthMult && baseHealth !== undefined
-        ? Math.max(1, Math.floor(baseHealth * 1.5 + 0.5))
+    // Optional health_mult option test for every unit that declares one
+    const expectedScaledHealthById = new Map<string, number>();
+    const modOptionLines: string[] = [];
+    for (const summary of unitSummaries) {
+      const hasHealthMult = (summary.options ?? []).some(
+        (o) => o.key === 'health_mult' && o.type === 'number',
+      );
+      if (!hasHealthMult) continue;
+      modOptionLines.push(`        barcu_${summary.id}_health_mult=1.5;`);
+      const unitDefLuaPath = path.join(
+        repoMutatorsDir,
+        'units',
+        summary.id,
+        'units',
+        `${summary.id}.lua`,
+      );
+      const baseHealth = fs.existsSync(unitDefLuaPath)
+        ? inspectUnitDefLua(
+            summary.id,
+            summary.kind,
+            fs.readFileSync(unitDefLuaPath, 'utf8'),
+          ).health
         : undefined;
-    const modOptionLines = hasHealthMult
-      ? [`        barcu_${unitId}_health_mult=1.5;`]
-      : [];
+      if (baseHealth !== undefined) {
+        expectedScaledHealthById.set(
+          summary.id,
+          Math.max(1, Math.floor(baseHealth * 1.5 + 0.5)),
+        );
+      }
+    }
 
     const scriptTxt = [
       '[GAME]',
@@ -545,7 +604,7 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
     );
 
     console.log(
-      `Running isolated headless Recoil smoke test for "${unitId}" on "${mapName}" (${gameType})...`,
+      `Running isolated headless Recoil smoke test for ${targetSummaryLabel} on "${mapName}" (${gameType})...`,
     );
 
     const infologPath = path.join(runDir, 'infolog.txt');
@@ -574,7 +633,7 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
       combinedStd += chunk.toString('utf8');
     });
 
-    const timeoutMs = 45_000;
+    const timeoutMs = 45_000 + Math.min(30_000, unitIds.length * 2_000);
     await new Promise<void>((resolve) => {
       let settled = false;
       const finish = () => {
@@ -589,10 +648,7 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
         const logText = fs.existsSync(infologPath)
           ? fs.readFileSync(infologPath, 'utf8')
           : combinedStd;
-        if (
-          logText.includes('VERIFY_ALL_DONE') ||
-          logText.includes('VERIFY_UNITDEF_MISSING')
-        ) {
+        if (logText.includes('VERIFY_ALL_DONE')) {
           child.kill('SIGTERM');
           setTimeout(() => {
             if (child.exitCode === null) child.kill('SIGKILL');
@@ -616,20 +672,34 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
       ? fs.readFileSync(infologPath, 'utf8')
       : combinedStd;
 
-    const unitDefOk = infolog.includes(`VERIFY_UNITDEF_OK ${unitId}`);
-    const spawnOk = infolog.includes(`VERIFY_SPAWN_OK ${unitId}`);
-    const buildOptsOk = infolog.includes('VERIFY_BUILDOPTS_OK');
-
-    let healthScaleOk = true;
-    let observedHealth: number | undefined;
-    if (expectedScaledHealth !== undefined) {
-      const m = infolog.match(
-        new RegExp(`VERIFY_UNITDEF_OK\\s+${unitId}\\s+id=\\d+\\s+health=([\\d.]+)`),
-      );
-      observedHealth = m ? Number(m[1]) : undefined;
-      healthScaleOk =
-        observedHealth !== undefined &&
-        Math.abs(observedHealth - expectedScaledHealth) <= 1;
+    const failures: string[] = [];
+    for (const id of unitIds) {
+      if (!infolog.includes(`VERIFY_UNITDEF_OK ${id}`)) {
+        failures.push(`[${id}] UnitDef did not load in UnitDefNames`);
+      }
+      const expectedScaled = expectedScaledHealthById.get(id);
+      if (expectedScaled !== undefined) {
+        const m = infolog.match(
+          new RegExp(`VERIFY_UNITDEF_OK\\s+${id}\\s+id=\\d+\\s+health=([\\d.]+)`),
+        );
+        const observedHealth = m ? Number(m[1]) : undefined;
+        if (
+          observedHealth === undefined ||
+          Math.abs(observedHealth - expectedScaled) > 1
+        ) {
+          failures.push(
+            `[${id}] barcu_${id}_health_mult=1.5 scaling mismatch: expected health=${expectedScaled}, observed health=${observedHealth}`,
+          );
+        }
+      }
+      if (!infolog.includes(`VERIFY_SPAWN_OK ${id}`)) {
+        failures.push(`[${id}] Unit failed to spawn via Spring.CreateUnit`);
+      }
+      if (!infolog.includes(`VERIFY_BUILDOPTS_OK ${id} `)) {
+        failures.push(
+          `[${id}] Builder build option did not register via GG.DynamicBuildOptions`,
+        );
+      }
     }
 
     const errorLines = infolog
@@ -637,15 +707,16 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
       .map((l) => l.trim())
       .filter((line) => {
         if (!line) return false;
-        const mentionsUnit =
-          line.includes(unitId) ||
+        const mentionsTarget =
+          unitIds.some((id) => line.includes(id)) ||
           line.includes('zzz_mutator_buildoptions') ||
-          line.includes('zzz_verify_unit_smoke');
+          line.includes('zzz_verify_unit_smoke') ||
+          (line.includes('game_energy_conversion') && /CallCOBScript|LUA_ERRRUN/i.test(line));
         const isError =
-          /(\[Error\]|Error in |Failed to load|syntax error|stack traceback|Could not load|could not open.*\.s3o|Invalid model|attempt to |bad argument)/i.test(
+          /(\[Error\]|Error in |Failed to load|syntax error|stack traceback|Could not load|could not open.*\.s3o|Invalid model|attempt to |bad argument|LUA_ERRRUN)/i.test(
             line,
           );
-        return mentionsUnit && isError;
+        return mentionsTarget && isError;
       });
 
     for (const markerLine of infolog
@@ -654,22 +725,11 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
       console.log(`  ${markerLine.trim()}`);
     }
 
-    if (
-      !unitDefOk ||
-      !spawnOk ||
-      !buildOptsOk ||
-      !healthScaleOk ||
-      errorLines.length > 0
-    ) {
-      console.error(`\nEngine smoke verification FAILED for "${unitId}":`);
-      if (!unitDefOk) console.error('  - UnitDef did not load in UnitDefNames');
-      if (!healthScaleOk) {
-        console.error(
-          `  - barcu_${unitId}_health_mult=1.5 scaling mismatch: expected health=${expectedScaledHealth}, observed health=${observedHealth}`,
-        );
+    if (failures.length > 0 || errorLines.length > 0) {
+      console.error(`\nEngine smoke verification FAILED for ${targetSummaryLabel}:`);
+      for (const f of failures) {
+        console.error(`  - ${f}`);
       }
-      if (!spawnOk) console.error('  - Unit failed to spawn via Spring.CreateUnit');
-      if (!buildOptsOk) console.error('  - Builder build option did not register via GG.DynamicBuildOptions');
       if (errorLines.length > 0) {
         console.error('  - Engine error lines:');
         for (const el of errorLines.slice(0, 15)) {
@@ -682,7 +742,7 @@ export async function runVerifyUnitEngineCli(argv: string[]): Promise<number> {
       return 1;
     }
 
-    console.log(`\nEngine smoke verification PASSED for "${unitId}"!`);
+    console.log(`\nEngine smoke verification PASSED for ${targetSummaryLabel}!`);
     return 0;
   } finally {
     if (!keepSandbox) {

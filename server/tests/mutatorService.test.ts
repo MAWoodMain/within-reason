@@ -2190,4 +2190,182 @@ describe('MutatorService standalone units & validation', () => {
     expect(cliOut).toContain('[FAIL');
     expect(cliOut).not.toContain('[OK] zzz_bad_manifest_id');
   });
+
+  it('supports NANO build turrets without warning, validates high-res h yardmaps, warns on LUS energy converters, and warns on missing unitdef_scale fields', () => {
+    const { mutatorsDir, cacheDir } = createEnv();
+
+    // 1. Valid NANO build turret -> 0 errors, 0 warnings
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_valid_nano',
+      {
+        id: 'zzz_valid_nano',
+        name: 'Valid Nano',
+        kind: 'building',
+        category: 'utility',
+        description: 'Stationary nano turret',
+      },
+      {
+        'units/zzz_valid_nano.lua': [
+          'return {',
+          '  zzz_valid_nano = {',
+          '    builder = true,',
+          '    canassist = true,',
+          '    health = 1500,',
+          '    movementclass = "NANO",',
+          '    customparams = { isnanoturret = true },',
+          '  },',
+          '}',
+          '',
+        ].join('\n'),
+      },
+    );
+
+    // 2. Valid high-res h yardmap (4x4 => 8x8 = 64 cells) -> 0 errors, 0 warnings
+    const validHighResYardmap = `h ${'o'.repeat(64)}`;
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_hires_mex',
+      {
+        id: 'zzz_hires_mex',
+        name: 'HiRes Mex',
+        kind: 'building',
+        category: 'economy',
+        description: '4x4 mex with h yardmap',
+      },
+      {
+        'units/zzz_hires_mex.lua': [
+          'return {',
+          '  zzz_hires_mex = {',
+          '    footprintx = 4,',
+          '    footprintz = 4,',
+          `    yardmap = "${validHighResYardmap}",`,
+          '    extractsmetal = 0.008,',
+          '    health = 5000,',
+          '  },',
+          '}',
+          '',
+        ].join('\n'),
+      },
+    );
+
+    // 3. Invalid high-res h yardmap (only 16 cells instead of 64) -> INVALID_YARDMAP error
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_bad_hires_mex',
+      {
+        id: 'zzz_bad_hires_mex',
+        name: 'Bad HiRes Mex',
+        kind: 'building',
+        category: 'economy',
+        description: '4x4 mex with too-short h yardmap',
+      },
+      {
+        'units/zzz_bad_hires_mex.lua': [
+          'return {',
+          '  zzz_bad_hires_mex = {',
+          '    footprintx = 4,',
+          '    footprintz = 4,',
+          '    yardmap = "h oooooooooooooooo",',
+          '    health = 5000,',
+          '  },',
+          '}',
+          '',
+        ].join('\n'),
+      },
+    );
+
+    // 4. Energy converter with .lua script + missing unitdef_scale field -> both warnings
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_lus_converter',
+      {
+        id: 'zzz_lus_converter',
+        name: 'LUS Converter',
+        kind: 'building',
+        category: 'economy',
+        description: 'Wrongly uses LUS script and scales missing field',
+        options: [
+          {
+            key: 'energy_mult',
+            type: 'number',
+            label: 'Energy output',
+            min: 0.5,
+            max: 2.0,
+            step: 0.1,
+            default: 1.0,
+            effect: { kind: 'unitdef_scale', fields: ['energymake'] },
+          },
+        ],
+      },
+      {
+        'units/zzz_lus_converter.lua': [
+          'return {',
+          '  zzz_lus_converter = {',
+          '    health = 3000,',
+          '    energyupkeep = -100,',
+          '    script = "zzz_lus_converter.lua",',
+          '    customparams = {',
+          '      energyconv_capacity = 3500,',
+          '      energyconv_efficiency = 0.02,',
+          '    },',
+          '  },',
+          '}',
+          '',
+        ].join('\n'),
+        'scripts/zzz_lus_converter.lua': 'function script.Create() end\n',
+      },
+    );
+
+    // 5. Energy converter with .cob script -> 0 errors, 0 warnings
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_cob_converter',
+      {
+        id: 'zzz_cob_converter',
+        name: 'COB Converter',
+        kind: 'building',
+        category: 'economy',
+        description: 'Properly uses COB script',
+      },
+      {
+        'units/zzz_cob_converter.lua': [
+          'return {',
+          '  zzz_cob_converter = {',
+          '    health = 3000,',
+          '    script = "zzz_cob_converter.cob",',
+          '    customparams = {',
+          '      energyconv_capacity = 3500,',
+          '      energyconv_efficiency = 0.02,',
+          '    },',
+          '  },',
+          '}',
+          '',
+        ].join('\n'),
+        'scripts/zzz_cob_converter.cob': Buffer.from([4, 0, 0, 0]),
+      },
+    );
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+
+    expect(svc.validateAll(['zzz_valid_nano']).diagnostics).toEqual([]);
+    expect(svc.validateAll(['zzz_hires_mex']).diagnostics).toEqual([]);
+    expect(svc.validateAll(['zzz_cob_converter']).diagnostics).toEqual([]);
+
+    const badHiRes = svc.validateAll(['zzz_bad_hires_mex']);
+    expect(badHiRes.ok).toBe(false);
+    expect(badHiRes.diagnostics.map((d) => `${d.severity}:${d.code}`)).toContain(
+      'error:INVALID_YARDMAP',
+    );
+
+    const lusConv = svc.validateAll(['zzz_lus_converter']);
+    expect(lusConv.ok).toBe(true);
+    const lusCodes = lusConv.diagnostics.map((d) => `${d.severity}:${d.code}`);
+    expect(lusCodes).toContain('warning:ENERGY_CONVERTER_REQUIRES_COB');
+    expect(lusCodes).toContain('warning:MISSING_SCALED_UNITDEF_FIELD');
+  });
 });
