@@ -1,114 +1,201 @@
 {
-  "worker_select": {
-    "voice": "Mo - English with Arabic accent",
-    "line": "Another job?"
+  "worker": {
+    "voice": "Bilal - Casual",
+    "lines": {
+      "select_1": "[weary] You need me again?",
+      "select_2": "[sighs] The sun is still up.",
+      "select_3": "Just let me catch my breath.",
+      "ok_1": "[complaining] All the way out there?",
+      "ok_2": "I was just sitting down.",
+      "ok_3": "Yes, yes, I am coming.",
+      "build_1": "[resigned] Then I will lay the first stone.",
+      "build_2": "Bring the timber here.",
+      "build_3": "Another roof before dark.",
+      "repair_1": "[annoyed] Who did this to my work?",
+      "repair_2": "I can save it.",
+      "repair_3": "Give me a moment here."
+    }
   },
-  "worker_ok": {
-    "voice": "Mo - English with Arabic accent",
-    "line": "Pass me the shovel."
-  },
-  "rebel_select": {
+  "rebel": {
     "voice": "Ahmed - English & Slight Arab Accent",
-    "line": "Rifle ready."
+    "lines": {
+      "select_1": "[defiant] We still hold this ground!",
+      "select_2": "My brothers stand ready!",
+      "select_3": "[urgent] Where do you need a rifle?",
+      "ok_1": "I know these streets!",
+      "ok_2": "We go as one!",
+      "ok_3": "[confident] I will lead the way.",
+      "attack_1": "[shouts] Drive them out!",
+      "attack_2": "This is OUR land!",
+      "attack_3": "Fire from the rooftops!"
+    }
   },
-  "rebel_ok": {
-    "voice": "Ahmed - English & Slight Arab Accent",
-    "line": "Through the alleys!"
+  "rpg_trooper": {
+    "voice": "Majed - Saudi Accent, Friendly & Natural",
+    "lines": {
+      "select_1": "[nervous] Is that armor I hear?",
+      "select_2": "Keep a lookout for me.",
+      "select_3": "[confident] One rocket in the tube.",
+      "ok_1": "Keep close to the houses.",
+      "ok_2": "I will try the hill.",
+      "ok_3": "[urgent] Wait, I am coming!",
+      "attack_1": "[shouts] Clear behind me!",
+      "attack_2": "I have the big one!",
+      "attack_3": "Let them come closer!"
+    }
   },
-  "rpg_trooper_select": {
-    "voice": "BILAL",
-    "line": "Where are their tanks?"
-  },
-  "rpg_trooper_ok": {
-    "voice": "BILAL",
-    "line": "Taking the high ground."
-  },
-  "angry_mob_select": {
+  "angry_mob": {
     "voice": "Harry - Fierce Warrior",
-    "line": "[shouting] Stand together!"
+    "lines": {
+      "select_1": "[shouting] We have had ENOUGH!",
+      "select_2": "Let them hear our voices!",
+      "select_3": "The whole street is here!",
+      "ok_1": "[excited] Gather the others!",
+      "ok_2": "From every doorway!",
+      "ok_3": "Come, all of you!",
+      "attack_1": "[angry] Tear it apart!",
+      "attack_2": "Out of our city!",
+      "attack_3": "Push, brothers, PUSH!"
+    }
   },
-  "angry_mob_ok": {
-    "voice": "Harry - Fierce Warrior",
-    "line": "[shouting] To the streets!"
+  "terrorist": {
+    "voice": "BILAL",
+    "lines": {
+      "select_1": "[intense] I need only one chance.",
+      "select_2": "My mind is made up!",
+      "select_3": "[eager] Where are they gathered?",
+      "ok_1": "No one will see me coming.",
+      "ok_2": "I can get through there!",
+      "ok_3": "[urgent] Let me pass!",
+      "attack_1": "[shouts] Stand back!",
+      "attack_2": "This is the moment!",
+      "attack_3": "They cannot stop me now!"
+    }
   },
-  "terrorist_select": {
-    "voice": "Callum - Husky Trickster",
-    "line": "[amused] I love a crowd!"
-  },
-  "terrorist_ok": {
-    "voice": "Callum - Husky Trickster",
-    "line": "Here I come!"
-  },
-  "sharpshooter_select": {
+  "sharpshooter": {
     "voice": "Saleh - Saudi Storyteller, Warm & Soft",
-    "line": "[quietly] Keep it quiet."
+    "lines": {
+      "select_1": "[whispers] Lower your voice.",
+      "select_2": "I have a clear view.",
+      "select_3": "[quietly] Say the name.",
+      "ok_1": "From the far window.",
+      "ok_2": "I'll take the ridge.",
+      "ok_3": "[calm] You won't see me move.",
+      "attack_1": "The wind has dropped.",
+      "attack_2": "One clean shot.",
+      "attack_3": "[coldly] He's standing still."
+    }
   },
-  "sharpshooter_ok": {
-    "voice": "Saleh - Saudi Storyteller, Warm & Soft",
-    "line": "[whispers] Out of sight."
+  "technical": {
+    "voice": "Bilal - Casual",
+    "lines": {
+      "select_1": "[impatient] Well? Get in!",
+      "select_2": "Gunner, you awake?",
+      "select_3": "[confident] Fastest truck in the column!",
+      "ok_1": "Cut through the market!",
+      "ok_2": "Out of the road!",
+      "ok_3": "[excited] Now we can open her up!",
+      "attack_1": "[shouts] Give him the whole belt!",
+      "attack_2": "Swing around again!",
+      "attack_3": "Leave the engine for me!"
+    }
   },
-  "technical_select": {
-    "voice": "Majed - Saudi Accent, Friendly & Natural",
-    "line": "Room for one more!"
+  "quad_cannon": {
+    "voice": "Saad - Clear, Engaging",
+    "lines": {
+      "select_1": "[gruff] Who's watching the sky?",
+      "select_2": "Barrels are cool.",
+      "select_3": "[impatient] Give me something to shoot!",
+      "ok_1": "Keep the guns up.",
+      "ok_2": "I'll cover the road.",
+      "ok_3": "[urgent] Move this thing!",
+      "attack_1": "[shouts] Bring them down!",
+      "attack_2": "All four guns!",
+      "attack_3": "Sweep the whole line!"
+    }
   },
-  "technical_ok": {
-    "voice": "Majed - Saudi Accent, Friendly & Natural",
-    "line": "Hang on tight!"
-  },
-  "quad_cannon_select": {
-    "voice": "Saad",
-    "line": "Four barrels ready."
-  },
-  "quad_cannon_ok": {
-    "voice": "Saad",
-    "line": "Eyes on the sky."
-  },
-  "scorpion_select": {
-    "voice": "Ahmed - English & Slight Arab Accent",
-    "line": "Scorpion here."
-  },
-  "scorpion_ok": {
-    "voice": "Ahmed - English & Slight Arab Accent",
-    "line": "Kicking up dust!"
-  },
-  "marauder_select": {
-    "voice": "Jacob L. - Gritty Mobster & Crime Boss",
-    "line": "Heavy armour ready."
-  },
-  "marauder_ok": {
-    "voice": "Jacob L. - Gritty Mobster & Crime Boss",
-    "line": "Make way!"
-  },
-  "rocket_buggy_select": {
-    "voice": "Majed - Saudi Accent, Friendly & Natural",
-    "line": "Full tank, full rack!"
-  },
-  "rocket_buggy_ok": {
-    "voice": "Majed - Saudi Accent, Friendly & Natural",
-    "line": "[excited] Eat my dust!"
-  },
-  "scud_launcher_select": {
+  "scorpion": {
     "voice": "Mo - English with Arabic accent",
-    "line": "Launcher standing by."
+    "lines": {
+      "select_1": "[confident] Scorpion at your command.",
+      "select_2": "Our armor is ready!",
+      "select_3": "Which flank is weak?",
+      "ok_1": "[urgent] Through the dust!",
+      "ok_2": "We will circle them.",
+      "ok_3": "Follow my tracks!",
+      "attack_1": "[shouts] Hit them from the side!",
+      "attack_2": "Fire and advance!",
+      "attack_3": "Show them our strength!"
+    }
   },
-  "scud_launcher_ok": {
-    "voice": "Mo - English with Arabic accent",
-    "line": "Moving the rig."
+  "marauder": {
+    "voice": "Saad",
+    "lines": {
+      "select_1": "[gruff] The heavy tank is yours.",
+      "select_2": "I could use more steel.",
+      "select_3": "[impatient] Who stands in our way?",
+      "ok_1": "Straight through the rubble.",
+      "ok_2": "We make our own road.",
+      "ok_3": "[confident] Let the others follow.",
+      "attack_1": "[shouts] Smash their armor!",
+      "attack_2": "That turret is mine!",
+      "attack_3": "Leave nothing standing!"
+    }
   },
-  "bomb_truck_select": {
-    "voice": "Josh - Expressive Character Actor",
-    "line": "Special delivery."
+  "rocket_buggy": {
+    "voice": "Majed - Saudi Accent, Friendly & Natural",
+    "lines": {
+      "select_1": "[excited] Rockets ready to fly!",
+      "select_2": "Can we go now?",
+      "select_3": "[impatient] I'm wasting fuel here!",
+      "ok_1": "Take the dunes!",
+      "ok_2": "Try to keep up!",
+      "ok_3": "[laughs] They lost us already!",
+      "attack_1": "[shouts] Send them all!",
+      "attack_2": "Fire, then turn!",
+      "attack_3": "Let the rockets chase them!"
+    }
   },
-  "bomb_truck_ok": {
-    "voice": "Josh - Expressive Character Actor",
-    "line": "Coming through!"
-  },
-  "toxin_tractor_select": {
+  "scud_launcher": {
     "voice": "Saleh - Saudi Storyteller, Warm & Soft",
-    "line": "Mind the fumes."
+    "lines": {
+      "select_1": "[serious] Missile crew standing by.",
+      "select_2": "Give us the coordinates.",
+      "select_3": "[confident] Distance is no concern.",
+      "ok_1": "Secure the missile.",
+      "ok_2": "Keep the launcher level.",
+      "ok_3": "We need open ground.",
+      "attack_1": "[commanding] Raise the platform!",
+      "attack_2": "Begin the countdown!",
+      "attack_3": "Launch on my mark!"
+    }
   },
-  "toxin_tractor_ok": {
-    "voice": "Saleh - Saudi Storyteller, Warm & Soft",
-    "line": "Sealing the cab."
+  "bomb_truck": {
+    "voice": "Ahmed - English & Slight Arab Accent",
+    "lines": {
+      "select_1": "[nervous] Mind what you touch.",
+      "select_2": "The cargo is sealed.",
+      "select_3": "[quietly] Nobody needs to know.",
+      "ok_1": "Take the empty road.",
+      "ok_2": "Easy over the stones.",
+      "ok_3": "[tense] I can get us inside.",
+      "attack_1": "[shouts] Everybody out!",
+      "attack_2": "Straight for the gate!",
+      "attack_3": "[urgent] Get away from the truck!"
+    }
+  },
+  "toxin_tractor": {
+    "voice": "BILAL",
+    "lines": {
+      "select_1": "[raspy] The tanks are full.",
+      "select_2": "Did you bring your mask?",
+      "select_3": "[pleased] The mixture is ready.",
+      "ok_1": "Stay behind the wind.",
+      "ok_2": "Close the hatch.",
+      "ok_3": "[quietly] We'll take the low ground.",
+      "attack_1": "[excited] Let it pour!",
+      "attack_2": "Cover every inch!",
+      "attack_3": "[shouts] Turn the ground green!"
+    }
   }
 }
