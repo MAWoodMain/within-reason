@@ -63,7 +63,10 @@ for i, c in enumerate(palette):
             np.sin(x * 0.13) + np.sin(y * 0.1) + np.cos(0.16 * (x + y)) > 0.6, 32, -24
         )
     tile[:, :, :3] = np.clip(
-        np.array(list(bytes.fromhex(c))) + noise[:, :, None], 0, 255
+        (np.array(list(bytes.fromhex(c))) + noise[:, :, None])
+        * (1 if i in (team, lamp) else 0.67),
+        0,
+        255,
     )
     tile[:, :, 3] = 255 if i == team else 0
 spec = np.zeros_like(tex)
@@ -184,7 +187,7 @@ def head(p, style, h=5.95):
 def soldier(p, j, k):
     mob = k == 3
     style = [0, 1, 2, 3, 4, 5, 6][j] if mob else k
-    coat = [tan, khaki, olive, rust, iron, camo, cream][style]
+    coat = [tan, khaki, olive, rust, iron, camo, cream][style] if k != 4 else rust
     pants = khaki if style in (0, 4, 6) else fatigue
     shell(
         p,
@@ -221,6 +224,13 @@ def soldier(p, j, k):
         for s in sides:
             rod(p, olive, (s, -0.32, -2), (s, 5.44, -1.6), 0.7)
     elif k == 4:
+        # High-contrast vest and trailing headscarf distinguish the runner at map zoom.
+        box(p, wood, 0, 2.21, -1.65, 3.61, 4.08, 1.79, 0.86)
+        for x in (-1.24, 1.24):
+            rod(p, team, (x, 4.54, 0.6), (x, 1.43, 1.68), 0.33)
+            box(p, team, x, 2.23, -2.43, 0.49, 3.95, 0.45)
+        rod(p, red, (-0.87, 5.6, -1.16), (-2.11, 4.8, -4.87), 0.69, 0.46)
+        rod(p, team, (-0.87, 5.6, -1.16), (-0.85, 4.3, -5.23), 0.73, 0.44)
         for a in range(-2, 3):
             rod(p, red, (a * 0.72, 0.84, 1.46), (a * 0.72, 3.34, 1.55), 0.35)
         box(p, iron, 0, 1.97, 1.85, 3.8, 0.66, 0.28)
@@ -617,6 +627,14 @@ def truck(b, k):
     if tractor:
         for s in sides:
             rod(b, olive, (s * 4, 14, -16), (s * 4, 14, 0.3), 4.12, 1, 12)
+            for z in (-12, -8):
+                rod(b, team, (s * 4, 14, z), (s * 4, 14, z + 1.32), 4.25)
+            rod(b, iron, (s * 4, 18, -10), (s * 4, 20, -10), 1.39)
+            rod(b, red, (s * 4, 20, -10), (s * 4, 20.62, -10), 1.79)
+            rod(b, black, (s * 4, 19, -10), (s * 2, 22, -5), 0.56)
+            box(b, olive, s * 10, 11, -10, 5.24, 1.7, 13)
+            for j in range(3):
+                box(b, iron, s * 9, 13.13 + 1.5 * j, 9, 1, 0.42, 9.6)
             for z in (-15, -4):
                 rod(b, lamp, (s * 4, 14, z), (s * 4, 14, z + 1.7), 4.36)
             rod(b, steel, (s * 4, 14, -16.2), (s * 4, 14, -17.21), 1.45)
@@ -671,6 +689,11 @@ def truck(b, k):
         child(g, "flare", 0, 0, 10)
     else:
         box(g, olive, 0, 0, 0, 6, 4, 6)
+        for s in sides:
+            rod(g, olive, (s * 2, -0.5, 1), (s * 2, -0.5, 10.55), 1.12)
+            rod(g, brass, (s * 2, -0.5, 9.2), (s * 2, -0.5, 11.12), 1.33)
+            box(g, team, s * 3.05, 0, -0.25, 0.56, 3.03, 4.25)
+        rod(g, black, (0, 0, 4), (0, 0, 6.2), 1.91)
         rod(g, steel, (0, 0, 1), (0, 0, 14), 1.29)
         rod(g, lamp, (0, 0, 12), (0, 0, 15), 1.48, 1.66)
         rod(g, black, (0, 0, 15), (0, 0, 15.32), 2.32)

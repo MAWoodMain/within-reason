@@ -1,18 +1,22 @@
 # Dust Column
 
-Enable any subset in **Standard → Manage Custom Units → Ground**. All three factions use bot labs for infantry and vehicle plants for vehicles. Sharpshooter, Marauder, Rocket Buggy and SCUD Launcher default to T2. Other units default to T1.
+Enable any subset in **Standard → Manage Custom Units → Ground or Defense**. All three factions use bot labs for infantry and vehicle plants for vehicles. Sharpshooter, Marauder, Rocket Buggy and SCUD Launcher default to T2. Other units default to T1.
 
-The Worker builds a basic Armada base for any faction. Angry Mob has seven animated fighters sharing health and orders. Toxin spray deals direct splash damage. The two demolition units use engine proximity self-destruction.
+The Worker builds a basic Armada base for any faction. Angry Mob has seven animated fighters sharing health and orders. Toxin spray has a secondary shot which leaves a damaging patch for eight seconds. The tractor resists its own residue. The two demolition units use engine proximity self-destruction.
+
+## Field structures
+
+The Worker can build the Stinger Site (three rotating missile crews) and SCUD Storm (nine launch positions) when enabled under Defense. The Storm starts on hold fire. Order a ground attack to fire a salvo, then allow 75 seconds for reload. The T2 mobile SCUD Launcher is a different unit.
 
 ## Artwork and sound
 
-[Front and rear views of all 14 units](source/roster.jpg)
+[Front and rear views of all 16 entries](source/roster.jpg)
 
 The rigs use low-poly articulated S3O pieces. The Worker swings a shovel during construction, the group marches out of phase, and vehicles have driven wheels, moving pennants, weapon recoil and rotating mounts. Quad Cannon cycles through four firing points. The Buggy and SCUD hide spent rounds until reload.
 
-The 28 mono 22.05 kHz WAVs are edited ElevenLabs eleven_v4 performances. See [casting and lines](source/voices.json). Vehicle crews use radio filtering and the mob layers voices. The recordings ship with the units. Rebuilding meshes never calls ElevenLabs.
+The pack includes 265 numbered Ogg Vorbis voice clips and 28 unnumbered fallback files. The original ElevenLabs casting notes are in [voices.json](source/voices.json). Rebuilding meshes leaves the audio unchanged.
 
-BAR strips UnitDef selection and order sounds. Each folder therefore carries its own LuaUI widget. Only the alphabetically first enabled Dust Column unit keeps its widget running. It reads dustvoice from the enabled definitions, plays WAV paths directly and limits replies to one per 1.25 seconds. This includes a fallback for direct orders. Spectators, opponents and selection shrinkage do not trigger replies.
+BAR strips UnitDef selection and order sounds. Each folder therefore carries its own LuaUI widget. Only the alphabetically first enabled Dust Column unit keeps its widget running. It reads dustvoice from the enabled definitions, plays WAV paths directly and limits replies to one per 1.25 seconds. This includes a fallback for direct orders. Spectators, opponents, automatic orders and selection shrinkage do not trigger replies. Numbered Ogg clips (or local WAVs) for select, ok, attack, build and repair cycle by event.
 
 ## Rebuild and verify
 
@@ -24,4 +28,4 @@ python -B mutators/units/zzz_dust_worker/source/verify.py
 npm run validate:units
 ```
 
-The generator rewrites all 14 Dust Column folders. Edit models.py for the meshes, motion.py for Lua unit scripts and reply.lua for widget behaviour. The offline Lua 5.1 tests exercise callbacks with simulated engine functions and check model piece references, group selection, cooldowns, reloads and WAV paths. Use a sound-enabled BAR client for final listening and a live match for balance.
+The generator rewrites all 16 Dust Column folders. Edit models.py for the meshes, motion.py for Lua unit scripts and reply.lua for widget behaviour. The offline Lua 5.1 tests exercise callbacks with simulated engine functions and check model piece references, group selection, cooldowns, reloads and WAV paths. Use a sound-enabled BAR client for final listening and a live match for balance.

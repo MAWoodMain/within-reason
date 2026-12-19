@@ -1,17 +1,17 @@
 return {
   zzz_dust_terrorist = {
     objectname="zzz_dust_terrorist.s3o", script="zzz_dust_terrorist.lua", buildpic="zzz_dust_terrorist.png",
-    metalcost=55, energycost=495, buildtime=880, health=125,
-    canmove=true, canpatrol=true, speed=93, turnrate=1400,
+    metalcost=120, energycost=1800, buildtime=2600, health=270,
+    canmove=true, canpatrol=true, speed=108, turnrate=1400,
     footprintx=2, footprintz=2, movementclass="BOT2",
     maxacc=0.3, maxdec=0.22, maxslope=30, maxwaterdepth=10,
-    collisionvolumetype="Box", collisionvolumeoffsets="0 8 0",
-    collisionvolumescales="10 17 10",
+    collisionvolumetype="Box", collisionvolumeoffsets="0 13 0",
+    collisionvolumescales="14 26 14",
     sightdistance=370,
     explodeas="smallExplosionGeneric",
-    selfdestructas="mediumExplosionGenericSelfd",
-    customparams={dustvoice="zzz_dust_terrorist", techlevel=1, model_author="Dust Column", unitgroup="weapon"},
+    selfdestructas="crawl_blastsml",
+    customparams={dustvoice="zzz_dust_terrorist",  techlevel=1, model_author="Dust Column", unitgroup="weapon"},
 
-    canattack=true, kamikaze=true, kamikazedistance=40, kamikazeuseLOS=true, selfdestructcountdown=0,
+    canattack=true, kamikaze=true, kamikazedistance=47, kamikazeuseLOS=true, selfdestructcountdown=0,
   },
 }

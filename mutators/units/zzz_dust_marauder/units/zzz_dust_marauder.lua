@@ -5,12 +5,12 @@ return {
     canmove=true, canpatrol=true, speed=57, turnrate=495,
     footprintx=3, footprintz=3, movementclass="TANK3",
     maxacc=0.095, maxdec=0.22, maxslope=14, maxwaterdepth=10,
-    collisionvolumetype="Box", collisionvolumeoffsets="0 13 0",
-    collisionvolumescales="26 27 34",
+    collisionvolumetype="Box", collisionvolumeoffsets="0 16 0",
+    collisionvolumescales="32 33 41",
     sightdistance=370,
     explodeas="mediumExplosionGeneric",
     selfdestructas="mediumExplosionGenericSelfd",
-    customparams={dustvoice="zzz_dust_marauder", techlevel=2, model_author="Dust Column", unitgroup="weapon"},
+    customparams={dustvoice="zzz_dust_marauder",  techlevel=2, model_author="Dust Column", unitgroup="weapon"},
 
 
     weapondefs = {

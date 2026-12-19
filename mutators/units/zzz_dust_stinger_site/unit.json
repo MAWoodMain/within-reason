@@ -1,0 +1,134 @@
+{
+  "id": "zzz_dust_stinger_site",
+  "name": "Stinger Site",
+  "kind": "building",
+  "category": "defense",
+  "description": "Three missile crews defend against aircraft and ground units.",
+  "author": "Dust Column",
+  "group": "Dust Column",
+  "modes": [
+    "standard"
+  ],
+  "tags": [
+    "dust",
+    "defense",
+    "antiair"
+  ],
+  "builders": {
+    "commander": [
+      "armcom",
+      "corcom",
+      "legcom"
+    ],
+    "t1": [
+      "armck",
+      "corck",
+      "legck",
+      "armcv",
+      "corcv",
+      "legcv",
+      "armca",
+      "corca",
+      "legca",
+      "zzz_dust_worker"
+    ],
+    "t2": [
+      "armack",
+      "corack",
+      "legack",
+      "armacv",
+      "coracv",
+      "legacv",
+      "armaca",
+      "coraca",
+      "legaca",
+      "zzz_dust_worker"
+    ]
+  },
+  "options": [
+    {
+      "key": "commander_buildable",
+      "type": "bool",
+      "label": "Commander can build directly",
+      "default": true,
+      "effect": {
+        "kind": "builder_group",
+        "group": "commander"
+      }
+    },
+    {
+      "key": "constructor_tier",
+      "type": "list",
+      "label": "Constructor tier",
+      "default": "both",
+      "items": [
+        {
+          "key": "t1",
+          "name": "T1 Constructors",
+          "builderGroups": [
+            "t1"
+          ]
+        },
+        {
+          "key": "t2",
+          "name": "T2 Constructors",
+          "builderGroups": [
+            "t2"
+          ]
+        },
+        {
+          "key": "both",
+          "name": "T1 & T2 Constructors",
+          "builderGroups": [
+            "t1",
+            "t2"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "cost_mult",
+      "type": "number",
+      "label": "Cost multiplier",
+      "min": 0.25,
+      "max": 3.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "metalcost",
+          "energycost",
+          "buildtime"
+        ]
+      }
+    },
+    {
+      "key": "health_mult",
+      "type": "number",
+      "label": "Health multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "health"
+        ]
+      }
+    },
+    {
+      "key": "damage_mult",
+      "type": "number",
+      "label": "Weapon damage multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "weapon_damage_scale"
+      }
+    }
+  ]
+}

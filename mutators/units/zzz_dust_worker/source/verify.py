@@ -1,7 +1,8 @@
 """Offline Lua 5.1 contract tests. Requires lupa in addition to build dependencies."""
 
 from build import rows, units, infantry, vehicle, lib
-import wave, struct
+import json, wave, struct
+from sites import stinger, storm
 from lupa.lua51 import LuaRuntime
 
 
@@ -11,7 +12,7 @@ def walk(b):
         yield from walk(c)
 
 
-def widget_test(folders):
+def widget_test(folders, numbered=False):
     lua = LuaRuntime()
     lua.execute("""
  CMD={MOVE=10,ATTACK=20,STOP=0}
@@ -25,6 +26,7 @@ def widget_test(folders):
  function Spring.GetTimer() return now end
  function Spring.DiffTimers(a,b) return a-b end
  function Spring.GetSpectatingState() return spectator end
+ function Spring.GetMyPlayerID() return 0 end
  function Spring.GetMyTeamID() return 1 end
  function Spring.GetUnitTeam(u) return u>100 and 2 or 1 end
  function Spring.GetUnitDefID(u) return u%100 end
@@ -43,6 +45,10 @@ def widget_test(folders):
             'UnitDefNames["%s"]={id=%d,customParams={dustvoice="%s"}}'
             % (f.name, i, f.name)
         )
+    if numbered:
+        lua.globals().VFS = lua.table_from({
+            "FileExists": lambda path: any((folder / path).is_file() for folder in folders)
+        })
     active = 0
     for f in folders:
         lua.execute("widget={}")
@@ -68,16 +74,24 @@ def widget_test(folders):
   assert(#plays==1)
   now=now+2
   assert(listener:CommandNotify(CMD.MOVE,nil,{internal=true})==false)
+  listener:UnitCommand(i,i,1,CMD.ATTACK,nil,nil,1,-1,true)
+  listener:UnitCommand(i,i,1,CMD.ATTACK,nil,nil,2,2,false)
   assert(#plays==1)
   assert(listener:CommandNotify(CMD.MOVE)==false)
-  listener:UnitCommand(i,i,1,CMD.MOVE)
+  listener:UnitCommand(i,i,1,CMD.MOVE,nil,nil,1,0,true)
   assert(#plays==2)
   now=now+2
-  listener:UnitCommand(i,i,1,CMD.MOVE)
+  listener:UnitCommand(i,i,1,CMD.MOVE,nil,nil,1,0,true)
   now=now+2
   listener:SelectionChanged({i})
-  assert(#plays==3 and plays[3]==plays[2])
+  assert(#plays==3)
   """ % i)
+        plays = lua.globals().plays
+        if numbered:
+            for j, event in enumerate(("select_1", "ok_1", "ok_2"), 1):
+                assert plays[j] == f"sounds/{f.name}_{event}.ogg", (f.name, plays[j])
+            continue
+        assert plays[3] == plays[2]
         for j, event in enumerate(["select", "ok"], 1):
             file = lua.globals().plays[j]
             assert file == "sounds/" + f.name + "_" + event + ".wav"
@@ -94,7 +108,11 @@ def widget_test(folders):
 class Rig:
     def __init__(self, k):
         self.b = lib.PieceMesh("base")
-        (infantry if k < 6 else vehicle)(k, self.b)
+        (
+            (infantry if k < 6 else vehicle)(k, self.b)
+            if k < 14
+            else (stinger if k == 14 else storm)(self.b)
+        )
         names = [q.name for q in walk(self.b)]
         assert len(names) == len(set(names))
         folder = units / ("zzz_dust_" + rows[k][0].lower().replace(" ", "_"))
@@ -158,16 +176,40 @@ class Rig:
 def verify():
     folders = sorted(units.glob("zzz_dust_*"))
     assert len(folders) == len(rows)
+    folders = [f for f in folders if (f / "luaui").exists()]
     for f in folders:
         widget_test([f])
     widget_test(folders)
     widget_test(folders[1::2])
+    widget_test(folders, numbered=True)
+    for name, default in (("stinger_site", "both"), ("scud_storm", "t2")):
+        manifest = json.loads((units / ("zzz_dust_" + name) / "unit.json").read_text())
+        tier = next(o for o in manifest["options"] if o["key"] == "constructor_tier")
+        assert tier["default"] == default
+        for key, prefix in (("t1", "c"), ("t2", "ac")):
+            expected = {side + prefix + kind for side in ("arm", "cor", "leg")
+                        for kind in ("k", "v", "a")}
+            assert set(manifest["builders"][key]) == expected | {"zzz_dust_worker"}
     print(
-        "PASS: solo, mixed and full pack voice dispatch, spectator, team, cooldown and WAV checks"
+        "PASS: solo, mixed and full pack voice dispatch, spectator, team, cooldown, Ogg, WAV and constructor checks"
     )
     for k, row in enumerate(rows):
         rig = Rig(k)
         g, s = rig.g, rig.s
+        if k >= 14:
+            assert s.AimWeapon1(0.12, 0.36)
+            ports = set()
+            for i in range(row[6]):
+                ports.add(s.QueryWeapon1())
+                s.Shot1()
+                g.advance(400)
+            assert len(ports) == row[6]
+            if k == 15:
+                assert len(list(g.hidden.keys())) == 9
+                g.advance(75000)
+                assert not list(g.hidden.keys())
+            print(row[0], len(ports), "muzzles")
+            continue
         s.StartMoving()
         for _ in range(40):
             g.advance(20)
