@@ -29,8 +29,16 @@ import {
   type MatchControllerContext,
   type ServerApp,
 } from '../src/index.js';
+import { MutatorService } from '../src/mutators/index.js';
 import { generateCustomStartScript } from '../src/orchestrator/scriptGenerator.js';
-import { RoomError, RoomManager } from '../src/rooms/roomManager.js';
+import {
+  MOBA_DEFAULT_MOD_OPTIONS,
+  MOBA_MAP_FILE_NAME,
+  MOBA_MAP_NAME,
+  MOBA_MODE_PACK_ID,
+  RoomError,
+  RoomManager,
+} from '../src/rooms/roomManager.js';
 
 const HOST_SECRET = 'custom-test-host-secret';
 
@@ -242,6 +250,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     matchController?: MatchController;
     maxAIsPerWorker?: number;
     minimapBytes?: Buffer;
+    mutatorService?: MutatorService;
   }) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-custom-test-'));
     cleanups.push(() => {
@@ -275,6 +284,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       mapCatalogService,
       modOptionsCatalogService,
       presetStore,
+      ...(opts?.mutatorService ? { mutatorService: opts.mutatorService } : {}),
       authRateLimiterOptions: { failDelayMs: 0 },
       mapMetadataOptions: {
         fetchImpl: async (input) => {
@@ -1854,5 +1864,584 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
 
     hostWs.ws.close();
     otherWs.ws.close();
+  });
+
+  it('creates MOBA room via POST /api/rooms/custom with locked map/teams/options, mounts moba-rift mode pack, enforces 5v5/lane rules, and injects NullAI lane teams', async () => {
+    const tmpMutRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-moba-mut-'));
+    cleanups.push(() => {
+      fs.rmSync(tmpMutRoot, { recursive: true, force: true });
+    });
+    const modeDir = path.join(tmpMutRoot, MOBA_MODE_PACK_ID);
+    const modeGadgetDir = path.join(modeDir, 'luarules', 'gadgets');
+    fs.mkdirSync(modeGadgetDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(modeDir, 'pack.json'),
+      JSON.stringify({
+        id: MOBA_MODE_PACK_ID,
+        name: 'Summoners Rift MOBA',
+        shortName: 'MOBA',
+        version: '0.1.0',
+        mutator: 'MobaRift',
+        description: 'MOBA mode pack for testing',
+        kind: 'mode',
+        units: [],
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(modeGadgetDir, 'moba_test.lua'),
+      '-- moba gadget stub\n',
+      'utf8',
+    );
+
+    const extraDir = path.join(tmpMutRoot, 'extra-pack');
+    fs.mkdirSync(path.join(extraDir, 'units'), { recursive: true });
+    fs.writeFileSync(
+      path.join(extraDir, 'pack.json'),
+      JSON.stringify({
+        id: 'extra-pack',
+        name: 'Extra Units',
+        shortName: 'EXT',
+        version: '0.1.0',
+        mutator: 'Extra',
+        description: 'Extra unit pack',
+        kind: 'units',
+        units: [
+          {
+            id: 'zzz_moba_extra_unit',
+            name: 'MOBA Extra Unit',
+            kind: 'unit',
+            description: 'Test extra unit',
+            files: ['units/zzz_moba_extra_unit.lua'],
+          },
+        ],
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(extraDir, 'units', 'zzz_moba_extra_unit.lua'),
+      'return { zzz_moba_extra_unit = { name = "MOBA Extra Unit" } }\n',
+      'utf8',
+    );
+
+    const mutatorService = new MutatorService({
+      mutatorsDirs: [tmpMutRoot],
+      cacheDir: path.join(tmpMutRoot, 'cache'),
+    });
+
+    const startedContexts: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      mutatorService,
+      matchController: {
+        async startMatch(ctx) {
+          startedContexts.push(ctx);
+          ctx.emitStatus('WAITING_FOR_CLIENTS', 'Ready');
+        },
+        async stopMatch() {},
+      },
+    });
+
+    // Reject invalid gameMode
+    const badModeRes = await fetch(`${baseUrl}/api/rooms/custom`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        passcode: 'moba-pass',
+        gameMode: 'invalid-mode',
+      }),
+    });
+    expect(badModeRes.status).toBe(400);
+
+    // Reject POST /api/rooms with MOBA bots exceeding 5 per side (host + 5 blue bots = 6)
+    const tooManyBotsRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        gameMode: 'moba',
+        passcode: 'moba-pass',
+        bots: [
+          { allyTeamId: 0, aiShortName: 'BARb', lane: 'top' },
+          { allyTeamId: 0, aiShortName: 'BARb', lane: 'jungle' },
+          { allyTeamId: 0, aiShortName: 'BARb', lane: 'mid' },
+          { allyTeamId: 0, aiShortName: 'BARb', lane: 'bot' },
+          { allyTeamId: 0, aiShortName: 'BARb', lane: 'support' },
+        ],
+      }),
+    });
+    expect(tooManyBotsRes.status).toBe(400);
+    expect(((await tooManyBotsRes.json()) as { error: string }).error).toBe(
+      'TEAM_FULL',
+    );
+
+    // Create MOBA room via POST /api/rooms with initial bots (4 blue + 5 red -> 5v5 with host)
+    const seededRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        mode: 'custom',
+        gameMode: 'moba',
+        passcode: 'moba-pass',
+        hostName: 'SeedHost',
+        bots: [
+          { allyTeamId: 0, aiShortName: 'BARb', lane: 'top' },
+          { allyTeamId: 0, aiShortName: 'BARb', lane: 'jungle' },
+          { allyTeamId: 0, aiShortName: 'BARb', lane: 'bot' },
+          { allyTeamId: 0, aiShortName: 'BARb', lane: 'support' },
+          { allyTeamId: 1, aiShortName: 'BARb', lane: 'top' },
+          { allyTeamId: 1, aiShortName: 'BARb', lane: 'jungle' },
+          { allyTeamId: 1, aiShortName: 'BARb', lane: 'mid' },
+          { allyTeamId: 1, aiShortName: 'BARb', lane: 'bot' },
+          { allyTeamId: 1, aiShortName: 'BARb', lane: 'support' },
+        ],
+      }),
+    });
+    expect(seededRes.status).toBe(201);
+    const seeded = (await seededRes.json()) as { state: RoomState };
+    expect(seeded.state.customLobby?.gameMode).toBe('moba');
+    expect(seeded.state.slots).toHaveLength(10);
+    expect(seeded.state.slots.filter((s) => s.allyTeamId === 0)).toHaveLength(5);
+    expect(seeded.state.slots.filter((s) => s.allyTeamId === 1)).toHaveLength(5);
+    expect(
+      seeded.state.slots
+        .filter((s) => s.mode === 'ai' && s.allyTeamId === 0)
+        .map((s) => s.lane),
+    ).toEqual(['top', 'jungle', 'bot', 'support']);
+
+    // Create MOBA room via POST /api/rooms/custom
+    const createRes = await fetch(`${baseUrl}/api/rooms/custom`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-host-secret': HOST_SECRET,
+      },
+      body: JSON.stringify({
+        passcode: 'moba-pass',
+        hostName: 'MidHost',
+        gameMode: 'moba',
+        mapName: 'Wrong Map Ignored',
+        isFfa: true,
+        modOptions: { startmetal: '1200', deathmode: 'com' },
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      roomId: string;
+      hostToken: string;
+      memberId: string;
+      state: RoomState;
+    };
+    const lobby = created.state.customLobby!;
+    expect(lobby.gameMode).toBe('moba');
+    expect(lobby.title).toBe("Summoner's Rift MOBA");
+    expect(lobby.mapName).toBe(MOBA_MAP_NAME);
+    expect(lobby.mapFileName).toBe(MOBA_MAP_FILE_NAME);
+    expect(lobby.isFfa).toBe(false);
+    expect(lobby.startPosType).toBe(2);
+    expect(lobby.allyTeams).toEqual([
+      {
+        allyTeamId: 0,
+        name: 'Blue Side',
+        startBox: { left: 0, top: 0.75, right: 0.25, bottom: 1 },
+      },
+      {
+        allyTeamId: 1,
+        name: 'Red Side',
+        startBox: { left: 0.75, top: 0, right: 1, bottom: 0.25 },
+      },
+    ]);
+    expect(lobby.modOptions).toEqual({
+      ...MOBA_DEFAULT_MOD_OPTIONS,
+      startmetal: '1200',
+      deathmode: 'neverend',
+      moba_mode: '1',
+    });
+    expect(created.state.slots[0].rgbColor).toEqual([0.18, 0.56, 0.98]);
+    expect(lobby.mutators).toHaveLength(1);
+    expect(lobby.mutators![0].id).toBe(MOBA_MODE_PACK_ID);
+
+    // Download mode .sdz and verify SHA-256
+    const dlRes = await fetch(
+      `${baseUrl}${lobby.mutators![0].downloadUrl}?token=${encodeURIComponent(created.hostToken)}`,
+    );
+    expect(dlRes.status).toBe(200);
+    const sdzBuf = Buffer.from(await dlRes.arrayBuffer());
+    const crypto = await import('node:crypto');
+    expect(crypto.createHash('sha256').update(sdzBuf).digest('hex')).toBe(
+      lobby.mutators![0].sha256,
+    );
+
+    // /launch payload includes moba-rift mutator
+    const launchRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/launch?token=${encodeURIComponent(created.hostToken)}`,
+    );
+    expect(launchRes.status).toBe(200);
+    const launchBody = (await launchRes.json()) as LaunchPayload;
+    expect(launchBody.mutators?.[0]?.id).toBe(MOBA_MODE_PACK_ID);
+    expect(launchBody.mapName).toBe(MOBA_MAP_NAME);
+
+    const hostWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${encodeURIComponent(created.roomId)}&token=${encodeURIComponent(created.hostToken)}`,
+    );
+    cleanups.push(() => hostWs.ws.close());
+    await hostWs.waitForMessage((m) => m.type === 'room_state');
+
+    // Locked checks: mapName, isFfa, allyTeams length !== 2, set_ally_team_count
+    const errMap = hostWs.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'MOBA_LOCKED',
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        mapName: 'Supreme Isthmus v2.1',
+      }),
+    );
+    await errMap;
+
+    const errFfa = hostWs.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'MOBA_LOCKED',
+    );
+    hostWs.ws.send(
+      JSON.stringify({ type: 'update_custom_config', isFfa: true }),
+    );
+    await errFfa;
+
+    const errTeams = hostWs.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'MOBA_LOCKED',
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        allyTeams: [
+          { allyTeamId: 0, startBox: { left: 0, top: 0, right: 0.3, bottom: 1 } },
+          { allyTeamId: 1, startBox: { left: 0.35, top: 0, right: 0.65, bottom: 1 } },
+          { allyTeamId: 2, startBox: { left: 0.7, top: 0, right: 1, bottom: 1 } },
+        ],
+      }),
+    );
+    await errTeams;
+
+    const errTeamCount = hostWs.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'MOBA_LOCKED',
+    );
+    hostWs.ws.send(
+      JSON.stringify({ type: 'set_ally_team_count', count: 3 }),
+    );
+    await errTeamCount;
+
+    // set_mod_options with replaceAll keeps deathmode=neverend and moba_mode=1
+    const modOptsRes = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.modOptions.moba_wave_interval === '45',
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'set_mod_options',
+        replaceAll: true,
+        updates: {
+          moba_wave_interval: '45',
+          deathmode: null,
+          moba_mode: '0',
+        },
+      }),
+    );
+    const modOptsMsg = await modOptsRes;
+    if (modOptsMsg.type !== 'room_state') throw new Error('expected room_state');
+    expect(modOptsMsg.state.customLobby?.modOptions).toEqual({
+      moba_wave_interval: '45',
+      deathmode: 'neverend',
+      moba_mode: '1',
+    });
+
+    // Enable extra custom unit -> composes moba-rift-plus-<hash>, then clear -> stays moba-rift
+    const plusUpdated = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        Boolean(
+          m.state.customLobby?.mutators?.[0]?.id.startsWith(
+            `${MOBA_MODE_PACK_ID}-plus-`,
+          ),
+        ),
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        title: 'Custom Rift Night',
+        enabledCustomUnits: ['zzz_moba_extra_unit'],
+        mapOptions: { wind: '10' },
+        presetName: 'RiftNight',
+      }),
+    );
+    const plusMsg = await plusUpdated;
+    if (plusMsg.type !== 'room_state') throw new Error('expected room_state');
+    expect(plusMsg.state.customLobby?.title).toBe('Custom Rift Night');
+    expect(plusMsg.state.customLobby?.presetName).toBe('RiftNight');
+    expect(plusMsg.state.customLobby?.mapOptions).toEqual({ wind: '10' });
+    const plusSpec = plusMsg.state.customLobby!.mutators![0];
+    const plusDl = await fetch(
+      `${baseUrl}${plusSpec.downloadUrl}?token=${encodeURIComponent(created.hostToken)}`,
+    );
+    expect(plusDl.status).toBe(200);
+    const plusBuf = Buffer.from(await plusDl.arrayBuffer());
+    expect(crypto.createHash('sha256').update(plusBuf).digest('hex')).toBe(
+      plusSpec.sha256,
+    );
+
+    // Clearing enabledCustomUnits keeps moba-rift mounted!
+    const clearUnits = hostWs.waitNextMessage(
+      (m) =>
+        m.type === 'room_state' &&
+        m.state.customLobby?.mutators?.[0]?.id === MOBA_MODE_PACK_ID,
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        enabledCustomUnits: [],
+      }),
+    );
+    await clearUnits;
+
+    // Set and clear lane role on host slot, reject invalid lane
+    const laneSet = hostWs.waitNextMessage(
+      (m) => m.type === 'room_state' && m.state.slots[0].lane === 'mid',
+    );
+    hostWs.ws.send(
+      JSON.stringify({ type: 'update_slot_settings', lane: 'mid' }),
+    );
+    await laneSet;
+
+    const laneCleared = hostWs.waitNextMessage(
+      (m) => m.type === 'room_state' && m.state.slots[0].lane === undefined,
+    );
+    hostWs.ws.send(
+      JSON.stringify({ type: 'update_slot_settings', lane: null }),
+    );
+    await laneCleared;
+
+    const badLane = hostWs.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'INVALID_MESSAGE',
+    );
+    hostWs.ws.send(
+      JSON.stringify({ type: 'update_slot_settings', lane: 'roam' }),
+    );
+    await badLane;
+
+    // Fill Blue side to 5 (host + 4 BARb bots with lanes), 5th bot rejected with TEAM_FULL
+    for (const lane of ['top', 'jungle', 'bot', 'support'] as const) {
+      const waitBot = hostWs.waitNextMessage(
+        (m) =>
+          m.type === 'room_state' &&
+          m.state.slots.some((s) => s.mode === 'ai' && s.lane === lane),
+      );
+      hostWs.ws.send(
+        JSON.stringify({
+          type: 'add_ai_slot',
+          allyTeamId: 0,
+          aiShortName: 'BARb',
+          lane,
+        }),
+      );
+      await waitBot;
+    }
+
+    const blueFullErr = hostWs.waitNextMessage(
+      (m) => m.type === 'error' && m.code === 'TEAM_FULL',
+    );
+    hostWs.ws.send(
+      JSON.stringify({
+        type: 'add_ai_slot',
+        allyTeamId: 0,
+        aiShortName: 'BARb',
+      }),
+    );
+    await blueFullErr;
+
+    // Fill Red side to 5 BARb bots
+    for (let i = 0; i < 5; i += 1) {
+      const expectedCount = i + 1;
+      const waitRed = hostWs.waitNextMessage(
+        (m) =>
+          m.type === 'room_state' &&
+          m.state.slots.filter((s) => s.allyTeamId === 1).length ===
+            expectedCount,
+      );
+      hostWs.ws.send(
+        JSON.stringify({
+          type: 'add_ai_slot',
+          allyTeamId: 1,
+          aiShortName: 'BARb',
+        }),
+      );
+      await waitRed;
+    }
+
+    // 11th player attempting to join when both sides are 5/5 gets 400 TEAM_FULL
+    const fullJoinRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/join`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: 'moba-pass', displayName: 'Extra' }),
+      },
+    );
+    expect(fullJoinRes.status).toBe(400);
+    const fullJoinBody = (await fullJoinRes.json()) as { error: string };
+    expect(fullJoinBody.error).toBe('TEAM_FULL');
+
+    // start_match mounts moba-rift archive and injects hidden Blue_Lane & Red_Lane NullAI teams
+    const waitingPromise = hostWs.waitNextMessage(
+      (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+    );
+    hostWs.ws.send(JSON.stringify({ type: 'start_match' }));
+    await waitingPromise;
+
+    expect(startedContexts).toHaveLength(1);
+    const ctx = startedContexts[0];
+    expect(ctx.customMutatorArchives).toHaveLength(1);
+    expect(ctx.customMutatorArchives![0].gameType).toBe(
+      lobby.mutators![0].gameType,
+    );
+    expect(ctx.roomState.slots).toHaveLength(10);
+    expect(
+      ctx.roomState.slots.some(
+        (s) => s.originalName === 'Blue_Lane' || s.originalName === 'Red_Lane',
+      ),
+    ).toBe(false);
+
+    // 9 BARb bots fit on 1 worker (maxAIsPerWorker=24); NO extra worker for NullAI!
+    expect(ctx.customWorkers).toHaveLength(1);
+    const si = ctx.customScriptInput!;
+    expect(si.modOptions.deathmode).toBe('neverend');
+    expect(si.modOptions.moba_mode).toBe('1');
+    const blueLaneAi = si.ais.find((a) => a.name === 'Blue_Lane')!;
+    const redLaneAi = si.ais.find((a) => a.name === 'Red_Lane')!;
+    expect(blueLaneAi.shortName).toBe('NullAI');
+    expect(redLaneAi.shortName).toBe('NullAI');
+    expect(blueLaneAi.hostPlayerNum).toBe(0); // first non-spectator human
+    expect(redLaneAi.hostPlayerNum).toBe(0);
+    expect(si.modOptions.moba_blue_lane_team).toBe(String(blueLaneAi.teamId));
+    expect(si.modOptions.moba_red_lane_team).toBe(String(redLaneAi.teamId));
+    const blueLaneTeam = si.teams.find((t) => t.teamId === blueLaneAi.teamId)!;
+    const redLaneTeam = si.teams.find((t) => t.teamId === redLaneAi.teamId)!;
+    expect(blueLaneTeam.allyTeamId).toBe(0);
+    expect(redLaneTeam.allyTeamId).toBe(1);
+
+    const scriptText = generateCustomStartScript({
+      ...si,
+      hostPort: ctx.hostPort!,
+    });
+    expect(scriptText).toContain('deathmode=neverend;');
+    expect(scriptText).toContain(`moba_blue_lane_team=${blueLaneAi.teamId};`);
+    expect(scriptText).toContain(`moba_red_lane_team=${redLaneAi.teamId};`);
+    expect(scriptText).toContain('ShortName=NullAI;');
+  });
+
+  it('hosts MOBA NullAI lane teams on human when solo, on AI worker when AI-only, and spawns fallback worker when only LuaAI exists', () => {
+    // 1. Solo human MOBA: 0 AI workers, human hosts NullAI
+    const rmSolo = new RoomManager();
+    const solo = rmSolo.createCustomRoom({
+      passcode: 'solo',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: 'ignored',
+      gameMode: 'moba',
+    });
+    const soloPlan = rmSolo.buildCustomLaunchPlan(solo.roomId);
+    expect(soloPlan.customWorkers).toHaveLength(0);
+    expect(soloPlan.customScriptInput.teams).toHaveLength(3); // host + 2 lane teams
+    expect(soloPlan.customScriptInput.ais).toHaveLength(2);
+    expect(soloPlan.customScriptInput.ais[0].hostPlayerNum).toBe(0);
+    expect(soloPlan.customScriptInput.ais[1].hostPlayerNum).toBe(0);
+    expect(soloPlan.customScriptInput.modOptions.moba_blue_lane_team).toBe('1');
+    expect(soloPlan.customScriptInput.modOptions.moba_red_lane_team).toBe('2');
+
+    // 2. AI-only MOBA (2 BARb bots, host spectating): worker hosts NullAI with no extra worker
+    const rmAiOnly = new RoomManager();
+    const aiOnly = rmAiOnly.createCustomRoom({
+      passcode: 'aionly',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: 'ignored',
+      gameMode: 'moba',
+    });
+    rmAiOnly.claimSpectator(aiOnly.roomId, aiOnly.memberId);
+    rmAiOnly.addAiSlot(aiOnly.roomId, aiOnly.memberId, {
+      allyTeamId: 0,
+      aiShortName: 'BARb',
+    });
+    rmAiOnly.addAiSlot(aiOnly.roomId, aiOnly.memberId, {
+      allyTeamId: 1,
+      aiShortName: 'BARb',
+    });
+    const aiOnlyPlan = rmAiOnly.buildCustomLaunchPlan(aiOnly.roomId);
+    expect(aiOnlyPlan.customWorkers).toHaveLength(1);
+    const workerPnum = aiOnlyPlan.customWorkers[0].playerNum;
+    expect(
+      aiOnlyPlan.customScriptInput.ais.find((a) => a.name === 'Blue_Lane')
+        ?.hostPlayerNum,
+    ).toBe(workerPnum);
+    expect(
+      aiOnlyPlan.customScriptInput.ais.find((a) => a.name === 'Red_Lane')
+        ?.hostPlayerNum,
+    ).toBe(workerPnum);
+
+    // 3. LuaAI-only + spectator: creates fallback worker for NullAI lane teams
+    const rmFallback = new RoomManager();
+    const fb = rmFallback.createCustomRoom({
+      passcode: 'fb',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: 'ignored',
+      gameMode: 'moba',
+    });
+    rmFallback.claimSpectator(fb.roomId, fb.memberId);
+    rmFallback.addAiSlot(fb.roomId, fb.memberId, {
+      allyTeamId: 1,
+      aiShortName: 'RaptorsAI',
+    });
+    const fbPlan = rmFallback.buildCustomLaunchPlan(fb.roomId);
+    expect(fbPlan.customWorkers).toHaveLength(1);
+    expect(
+      fbPlan.customScriptInput.ais.find((a) => a.name === 'Blue_Lane')
+        ?.hostPlayerNum,
+    ).toBe(fbPlan.customWorkers[0].playerNum);
+
+    // moveToTeam enforces 5-per-side cap in MOBA mode
+    const rmCap = new RoomManager();
+    const capRoom = rmCap.createCustomRoom({
+      passcode: 'cap',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: MOBA_MAP_NAME,
+      gameMode: 'moba',
+    });
+    for (let i = 0; i < 4; i += 1) {
+      rmCap.addAiSlot(capRoom.roomId, capRoom.memberId, {
+        allyTeamId: 0,
+        aiShortName: 'BARb',
+      });
+    }
+    const redBotState = rmCap.addAiSlot(capRoom.roomId, capRoom.memberId, {
+      allyTeamId: 1,
+      aiShortName: 'BARb',
+    });
+    const redBot = redBotState.slots.find((s) => s.allyTeamId === 1)!;
+    expect(() =>
+      rmCap.moveToTeam(capRoom.roomId, capRoom.memberId, 0, redBot.playerNum),
+    ).toThrow(/5 players per side/);
+    // Moving a player to the same side they're already on succeeds (no-op)
+    expect(() =>
+      rmCap.moveToTeam(capRoom.roomId, capRoom.memberId, 0, 0),
+    ).not.toThrow();
   });
 });

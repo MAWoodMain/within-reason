@@ -3,12 +3,14 @@ import crypto from 'node:crypto';
 import type {
   AiKind,
   CustomAllyTeamConfig,
+  CustomGameMode,
   CustomLobbyConfig,
   FactionChoice,
   LaunchPayload,
   LobbyChatMessage,
   MatchStatus,
   MatchTelemetry,
+  MobaLaneRole,
   MutatorArchiveSpec,
   ResumeAIWorkerConfigJson,
   ResumeConfigJson,
@@ -36,6 +38,39 @@ import {
 
 export const DEFAULT_HOST_PORT = 8452;
 export const DEFAULT_MAX_AIS_PER_WORKER = 24;
+export const MOBA_MAP_NAME = 'Rifted_V2';
+export const MOBA_MAP_FILE_NAME = 'rifted_v2.sd7';
+export const MOBA_MODE_PACK_ID = 'moba-rift';
+export const MOBA_MAX_PLAYERS_PER_SIDE = 5;
+export const MOBA_DEFAULT_MOD_OPTIONS: Readonly<Record<string, string>> = {
+  deathmode: 'neverend',
+  moba_mode: '1',
+  startmetal: '1000',
+  startenergy: '1500',
+  moba_wave_interval: '30',
+  moba_respawn_scale: '1.0',
+  moba_tower_scale: '1.0',
+  moba_buff_duration: '120',
+  moba_commander_mode: 'standard',
+  moba_inhib_respawn: '300',
+  moba_turret_plating: '1',
+  moba_passive_metal: '4',
+};
+const MOBA_BLUE_HOST_COLOR: readonly [number, number, number] = [
+  0.18, 0.56, 0.98,
+];
+const MOBA_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
+  {
+    allyTeamId: 0,
+    name: 'Blue Side',
+    startBox: { left: 0, top: 0.75, right: 0.25, bottom: 1 },
+  },
+  {
+    allyTeamId: 1,
+    name: 'Red Side',
+    startBox: { left: 0.75, top: 0, right: 1, bottom: 0.25 },
+  },
+];
 const MAX_VALID_PLAYER_NUM = 254; // 255 is SERVER_PLAYER in RecoilEngine
 const TDF_CONTROL_CHARS_RE = /[\r\n\0{};=[\]]/;
 const TDF_VALUE_FORBIDDEN_RE = /[\r\n\0{};]/;
@@ -79,6 +114,61 @@ const VALID_FACTIONS = new Set<FactionChoice>([
   'Legion',
   'Random',
 ]);
+
+const VALID_MOBA_LANES = new Set<MobaLaneRole>([
+  'top',
+  'jungle',
+  'mid',
+  'bot',
+  'support',
+]);
+
+function cloneMobaLockedAllyTeams(): CustomAllyTeamConfig[] {
+  return MOBA_LOCKED_ALLY_TEAMS.map((at) => ({
+    allyTeamId: at.allyTeamId,
+    name: at.name,
+    startBox: { ...at.startBox },
+  }));
+}
+
+function validateGameMode(raw: unknown): CustomGameMode {
+  if (raw === 'standard' || raw === 'moba') {
+    return raw;
+  }
+  throw new RoomError(
+    'INVALID_CUSTOM_CONFIG',
+    "gameMode must be 'standard' or 'moba'",
+    400,
+  );
+}
+
+export function validateLane(raw: unknown): MobaLaneRole {
+  if (typeof raw === 'string' && VALID_MOBA_LANES.has(raw as MobaLaneRole)) {
+    return raw as MobaLaneRole;
+  }
+  throw new RoomError(
+    'INVALID_MESSAGE',
+    'lane must be one of top, jungle, mid, bot, support',
+    400,
+  );
+}
+
+function countNonSpectatorSlotsOnTeam(
+  slots: SlotAssignment[],
+  allyTeamId: number,
+  excludeSlot?: SlotAssignment,
+): number {
+  let count = 0;
+  for (const s of slots) {
+    if (s === excludeSlot) {
+      continue;
+    }
+    if (s.mode !== 'spectator' && s.allyTeamId === allyTeamId) {
+      count += 1;
+    }
+  }
+  return count;
+}
 
 function inferAiKindFromShortName(shortName: string): AiKind {
   return LUA_AI_SHORT_NAMES.has(shortName.trim().toLowerCase())
@@ -579,6 +669,17 @@ export interface CreateRoomOptions {
   maxAIsPerWorker?: number;
 }
 
+export interface InitialCustomBotSpec {
+  allyTeamId: number;
+  aiShortName: string;
+  aiVersion?: string;
+  aiKind?: AiKind;
+  aiOptions?: Record<string, string>;
+  faction?: FactionChoice;
+  handicap?: number;
+  lane?: MobaLaneRole;
+}
+
 export interface CreateCustomRoomOptions {
   passcode: string;
   hostName?: string;
@@ -587,6 +688,7 @@ export interface CreateCustomRoomOptions {
   title?: string;
   engineVersion: string;
   gameType: string;
+  gameMode?: CustomGameMode;
   mapName: string;
   mapFileName?: string;
   startPosType?: StartPosType;
@@ -599,6 +701,7 @@ export interface CreateCustomRoomOptions {
   presetName?: string;
   mutators?: MutatorArchiveSpec[];
   enabledCustomUnits?: string[];
+  initialBots?: InitialCustomBotSpec[];
 }
 
 export interface CustomLaunchPlan {
@@ -781,14 +884,23 @@ export class RoomManager {
       throw new RoomError('INVALID_PASSCODE', 'Room passcode is too long', 400);
     }
 
+    const gameMode: CustomGameMode =
+      options.gameMode !== undefined
+        ? validateGameMode(options.gameMode)
+        : 'standard';
+    const isMoba = gameMode === 'moba';
+
     const engineVersion =
       typeof options.engineVersion === 'string'
         ? options.engineVersion.trim()
         : '';
     const gameType =
       typeof options.gameType === 'string' ? options.gameType.trim() : '';
-    const mapName =
-      typeof options.mapName === 'string' ? options.mapName.trim() : '';
+    const mapName = isMoba
+      ? MOBA_MAP_NAME
+      : typeof options.mapName === 'string'
+        ? options.mapName.trim()
+        : '';
     if (
       !engineVersion ||
       TDF_VALUE_FORBIDDEN_RE.test(engineVersion) ||
@@ -804,8 +916,9 @@ export class RoomManager {
       );
     }
 
-    const startPosType: StartPosType =
-      options.startPosType !== undefined
+    const startPosType: StartPosType = isMoba
+      ? 2
+      : options.startPosType !== undefined
         ? validateStartPosType(options.startPosType)
         : 2;
 
@@ -816,12 +929,22 @@ export class RoomManager {
         400,
       );
     }
-    const isFfa = Boolean(options.isFfa);
+    const isFfa = isMoba ? false : Boolean(options.isFfa);
 
-    const allyTeams = this.normalizeAllyTeamsInput(options.allyTeams);
-    const modOptions = options.modOptions
+    const allyTeams = isMoba
+      ? cloneMobaLockedAllyTeams()
+      : this.normalizeAllyTeamsInput(options.allyTeams);
+    const rawModOptions = options.modOptions
       ? validateOptionMap(options.modOptions, 'modOptions')
       : {};
+    const modOptions = isMoba
+      ? {
+          ...MOBA_DEFAULT_MOD_OPTIONS,
+          ...rawModOptions,
+          deathmode: 'neverend',
+          moba_mode: '1',
+        }
+      : rawModOptions;
     const mapOptions = options.mapOptions
       ? validateOptionMap(options.mapOptions, 'mapOptions')
       : {};
@@ -830,8 +953,142 @@ export class RoomManager {
         ? sanitizeEnabledCustomUnits(options.enabledCustomUnits)
         : undefined;
 
+    const validatedInitialBots: Array<{
+      allyTeamId: number;
+      aiShortName: string;
+      aiVersion?: string;
+      aiKind: AiKind;
+      aiOptions?: Record<string, string>;
+      faction: FactionChoice;
+      handicap: number;
+      lane?: MobaLaneRole;
+    }> = [];
+    if (options.initialBots !== undefined) {
+      if (!Array.isArray(options.initialBots)) {
+        throw new RoomError(
+          'INVALID_CUSTOM_CONFIG',
+          'bots must be an array of bot slot specs',
+          400,
+        );
+      }
+      if (1 + options.initialBots.length > MAX_VALID_PLAYER_NUM) {
+        throw new RoomError(
+          'TOO_MANY_SLOTS',
+          `Cannot exceed ${MAX_VALID_PLAYER_NUM} lobby slots`,
+          400,
+        );
+      }
+      const mobaTeamCounts = [1, 0]; // Host starts on Blue Side (0)
+      for (const rawBot of options.initialBots) {
+        if (!isPlainObject(rawBot)) {
+          throw new RoomError(
+            'INVALID_MESSAGE',
+            'Each bot spec must be an object',
+            400,
+          );
+        }
+        const allyTeamId = rawBot.allyTeamId;
+        if (typeof allyTeamId !== 'number' || !Number.isInteger(allyTeamId)) {
+          throw new RoomError(
+            'INVALID_ALLY_TEAM',
+            'Bot allyTeamId must be an integer',
+            400,
+          );
+        }
+        if (isMoba) {
+          if (allyTeamId !== 0 && allyTeamId !== 1) {
+            throw new RoomError(
+              'INVALID_ALLY_TEAM',
+              'MOBA mode only allows Blue Side (0) and Red Side (1)',
+              400,
+            );
+          }
+          if (mobaTeamCounts[allyTeamId] >= MOBA_MAX_PLAYERS_PER_SIDE) {
+            throw new RoomError(
+              'TEAM_FULL',
+              'MOBA teams are limited to 5 players per side',
+              400,
+            );
+          }
+          mobaTeamCounts[allyTeamId] += 1;
+        } else if (
+          allyTeamId < 0 ||
+          (!isFfa && allyTeamId >= allyTeams.length)
+        ) {
+          throw new RoomError(
+            'INVALID_ALLY_TEAM',
+            `allyTeamId must be between 0 and ${allyTeams.length - 1}`,
+            400,
+          );
+        }
+        const validatedAi = validateAiSlotInputs(
+          rawBot.aiShortName,
+          rawBot.aiVersion,
+          rawBot.aiOptions,
+        );
+        const aiShortName = validatedAi.aiShortName?.trim() ?? '';
+        if (!aiShortName) {
+          throw new RoomError(
+            'INVALID_MESSAGE',
+            'aiShortName must be non-empty',
+            400,
+          );
+        }
+        let aiKind: AiKind;
+        if (rawBot.aiKind !== undefined) {
+          if (rawBot.aiKind !== 'skirmish' && rawBot.aiKind !== 'lua') {
+            throw new RoomError(
+              'INVALID_MESSAGE',
+              'aiKind must be skirmish or lua',
+              400,
+            );
+          }
+          aiKind = rawBot.aiKind;
+        } else {
+          aiKind = inferAiKindFromShortName(aiShortName);
+        }
+        let aiVersion = validatedAi.aiVersion?.trim();
+        if (!aiVersion && aiShortName === 'BARb') {
+          aiVersion = 'stable';
+        }
+        const faction: FactionChoice =
+          rawBot.faction !== undefined
+            ? validateFaction(rawBot.faction)
+            : 'Armada';
+        let handicap = 0;
+        if (rawBot.handicap !== undefined) {
+          if (
+            typeof rawBot.handicap !== 'number' ||
+            !Number.isFinite(rawBot.handicap)
+          ) {
+            throw new RoomError(
+              'INVALID_MESSAGE',
+              'handicap must be a finite number',
+              400,
+            );
+          }
+          handicap = Math.max(0, Math.min(100, Math.round(rawBot.handicap)));
+        }
+        const lane: MobaLaneRole | undefined =
+          rawBot.lane !== undefined ? validateLane(rawBot.lane) : undefined;
+        validatedInitialBots.push({
+          allyTeamId,
+          aiShortName,
+          ...(aiVersion ? { aiVersion } : {}),
+          aiKind,
+          ...(validatedAi.aiOptions &&
+          Object.keys(validatedAi.aiOptions).length > 0
+            ? { aiOptions: { ...validatedAi.aiOptions } }
+            : {}),
+          faction,
+          handicap,
+          ...(lane !== undefined ? { lane } : {}),
+        });
+      }
+    }
+
     let startBoxesSetEncoded: string | undefined;
-    if (options.startBoxesSetEncoded !== undefined) {
+    if (!isMoba && options.startBoxesSetEncoded !== undefined) {
       if (
         typeof options.startBoxesSetEncoded !== 'string' ||
         TDF_VALUE_FORBIDDEN_RE.test(options.startBoxesSetEncoded)
@@ -858,7 +1115,9 @@ export class RoomManager {
     const title =
       typeof options.title === 'string' && options.title.trim().length > 0
         ? options.title.trim().slice(0, 100)
-        : `${hostDisplayName}'s Custom Lobby`;
+        : isMoba
+          ? "Summoner's Rift MOBA"
+          : `${hostDisplayName}'s Custom Lobby`;
 
     const roomId = crypto.randomBytes(6).toString('hex');
     const hostMemberId = crypto.randomBytes(8).toString('hex');
@@ -891,18 +1150,25 @@ export class RoomManager {
       claimedByMemberId: hostMemberId,
       claimedByName: hostDisplayName,
       faction: 'Armada',
-      rgbColor: [...BAR_COLOR_PALETTE[0]],
+      rgbColor: isMoba
+        ? [...MOBA_BLUE_HOST_COLOR]
+        : [...BAR_COLOR_PALETTE[0]],
       handicap: 0,
     };
+
+    const mapFileName = isMoba
+      ? MOBA_MAP_FILE_NAME
+      : typeof options.mapFileName === 'string' && options.mapFileName.trim()
+        ? options.mapFileName.trim()
+        : undefined;
 
     const customLobby: CustomLobbyConfig = {
       title,
       engineVersion,
       gameType,
+      gameMode,
       mapName,
-      ...(typeof options.mapFileName === 'string' && options.mapFileName.trim()
-        ? { mapFileName: options.mapFileName.trim() }
-        : {}),
+      ...(mapFileName ? { mapFileName } : {}),
       startPosType,
       isFfa,
       allyTeams,
@@ -943,6 +1209,37 @@ export class RoomManager {
       matchStatus: 'IDLE',
       matchTelemetry: createEmptyTelemetry(),
     };
+
+    if (validatedInitialBots.length > 0) {
+      for (const bot of validatedInitialBots) {
+        const existingSameAiCount = this.room.slots.filter(
+          (s) => s.mode === 'ai' && s.aiShortName === bot.aiShortName,
+        ).length;
+        const aiDisplayName = `${bot.aiShortName}_${existingSameAiCount + 1}`;
+        const tempPlayerNum = this.room.slots.length;
+        this.room.slots.push({
+          playerNum: tempPlayerNum,
+          originalName: aiDisplayName,
+          teamId: tempPlayerNum,
+          allyTeamId: bot.allyTeamId,
+          originalStatus: 'active',
+          lastCommandFrame: null,
+          mode: 'ai',
+          claimedByMemberId: null,
+          claimedByName: null,
+          aiShortName: bot.aiShortName,
+          ...(bot.aiVersion ? { aiVersion: bot.aiVersion } : {}),
+          ...(bot.aiOptions ? { aiOptions: { ...bot.aiOptions } } : {}),
+          aiKind: bot.aiKind,
+          aiDisplayName,
+          faction: bot.faction,
+          rgbColor: pickUnusedPaletteColor(this.room.slots),
+          handicap: bot.handicap,
+          ...(bot.lane !== undefined ? { lane: bot.lane } : {}),
+        });
+      }
+      this.compactCustomSlots(this.room);
+    }
 
     if (customLobby.isFfa) {
       this.syncFfaAllyTeams(this.room);
@@ -1045,6 +1342,17 @@ export class RoomManager {
           bestCount = c;
           bestAllyTeamId = at.allyTeamId;
         }
+      }
+
+      if (
+        custom.gameMode === 'moba' &&
+        bestCount >= MOBA_MAX_PLAYERS_PER_SIDE
+      ) {
+        throw new RoomError(
+          'TEAM_FULL',
+          'MOBA teams are limited to 5 players per side',
+          400,
+        );
       }
 
       const tempPlayerNum = room.slots.length;
@@ -1778,6 +2086,49 @@ export class RoomManager {
     this.requireHost(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'moba') {
+      if (
+        patch.mapName !== undefined &&
+        (typeof patch.mapName !== 'string' ||
+          patch.mapName.trim() !== MOBA_MAP_NAME)
+      ) {
+        throw new RoomError(
+          'MOBA_LOCKED',
+          `MOBA mode is locked to map ${MOBA_MAP_NAME}`,
+          400,
+        );
+      }
+      if (
+        patch.mapFileName !== undefined &&
+        typeof patch.mapFileName === 'string' &&
+        patch.mapFileName.trim() !== '' &&
+        patch.mapFileName.trim() !== MOBA_MAP_FILE_NAME
+      ) {
+        throw new RoomError(
+          'MOBA_LOCKED',
+          `MOBA mode is locked to map file ${MOBA_MAP_FILE_NAME}`,
+          400,
+        );
+      }
+      if (patch.isFfa === true) {
+        throw new RoomError(
+          'MOBA_LOCKED',
+          'MOBA mode cannot be switched to FFA',
+          400,
+        );
+      }
+      if (
+        patch.allyTeams !== undefined &&
+        (!Array.isArray(patch.allyTeams) || patch.allyTeams.length !== 2)
+      ) {
+        throw new RoomError(
+          'MOBA_LOCKED',
+          'MOBA mode is locked to 2 teams (Blue vs Red)',
+          400,
+        );
+      }
+    }
+
     if (patch.title !== undefined) {
       if (typeof patch.title !== 'string' || patch.title.trim().length === 0) {
         throw new RoomError(
@@ -1880,7 +2231,11 @@ export class RoomManager {
     }
 
     if (patch.allyTeams !== undefined) {
-      custom.allyTeams = this.normalizeAllyTeamsInput(patch.allyTeams);
+      if (custom.gameMode === 'moba') {
+        custom.allyTeams = cloneMobaLockedAllyTeams();
+      } else {
+        custom.allyTeams = this.normalizeAllyTeamsInput(patch.allyTeams);
+      }
       for (const slot of room.slots) {
         if (
           slot.mode !== 'spectator' &&
@@ -2027,6 +2382,11 @@ export class RoomManager {
       }
     }
 
+    if (custom.gameMode === 'moba') {
+      next.deathmode = 'neverend';
+      next.moba_mode = '1';
+    }
+
     if (Object.keys(next).length > MAX_MOD_OPTIONS_COUNT) {
       throw new RoomError(
         'TOO_MANY_MOD_OPTIONS',
@@ -2061,6 +2421,14 @@ export class RoomManager {
     const member = this.requireMember(room, memberId);
     this.requireHost(member);
     this.requireMutableLobby(room);
+
+    if (custom.gameMode === 'moba') {
+      throw new RoomError(
+        'MOBA_LOCKED',
+        'MOBA mode is locked to 2 teams (Blue vs Red)',
+        400,
+      );
+    }
 
     if (!Number.isInteger(count) || count < 2 || count > 16) {
       throw new RoomError(
@@ -2154,6 +2522,7 @@ export class RoomManager {
       aiOptions?: Record<string, string>;
       faction?: FactionChoice;
       handicap?: number;
+      lane?: MobaLaneRole;
     },
   ): RoomState {
     const room = this.requireRoom(roomId);
@@ -2162,7 +2531,25 @@ export class RoomManager {
     this.requireHost(member);
     this.requireMutableLobby(room);
 
-    if (
+    if (custom.gameMode === 'moba') {
+      if (spec.allyTeamId !== 0 && spec.allyTeamId !== 1) {
+        throw new RoomError(
+          'INVALID_ALLY_TEAM',
+          'MOBA mode only allows Blue Side (0) and Red Side (1)',
+          400,
+        );
+      }
+      if (
+        countNonSpectatorSlotsOnTeam(room.slots, spec.allyTeamId) >=
+        MOBA_MAX_PLAYERS_PER_SIDE
+      ) {
+        throw new RoomError(
+          'TEAM_FULL',
+          'MOBA teams are limited to 5 players per side',
+          400,
+        );
+      }
+    } else if (
       !Number.isInteger(spec.allyTeamId) ||
       spec.allyTeamId < 0 ||
       (!custom.isFfa && spec.allyTeamId >= custom.allyTeams.length)
@@ -2173,6 +2560,9 @@ export class RoomManager {
         400,
       );
     }
+
+    const lane: MobaLaneRole | undefined =
+      spec.lane !== undefined ? validateLane(spec.lane) : undefined;
 
     const validatedAi = validateAiSlotInputs(
       spec.aiShortName,
@@ -2255,6 +2645,7 @@ export class RoomManager {
       faction,
       rgbColor: pickUnusedPaletteColor(room.slots),
       handicap,
+      ...(lane !== undefined ? { lane } : {}),
     };
 
     room.slots.push(aiSlot);
@@ -2310,7 +2701,15 @@ export class RoomManager {
     const member = this.requireMember(room, memberId);
     this.requireMutableLobby(room);
 
-    if (
+    if (custom.gameMode === 'moba') {
+      if (allyTeamId !== 0 && allyTeamId !== 1) {
+        throw new RoomError(
+          'INVALID_ALLY_TEAM',
+          'MOBA mode only allows Blue Side (0) and Red Side (1)',
+          400,
+        );
+      }
+    } else if (
       !Number.isInteger(allyTeamId) ||
       allyTeamId < 0 ||
       (!custom.isFfa && allyTeamId >= custom.allyTeams.length)
@@ -2342,6 +2741,17 @@ export class RoomManager {
           : room.slots.find((s) => s.claimedByMemberId === memberId);
 
       if (!targetSlot) {
+        if (
+          custom.gameMode === 'moba' &&
+          countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >=
+            MOBA_MAX_PLAYERS_PER_SIDE
+        ) {
+          throw new RoomError(
+            'TEAM_FULL',
+            'MOBA teams are limited to 5 players per side',
+            400,
+          );
+        }
         const tempPlayerNum = room.slots.length;
         targetSlot = {
           playerNum: tempPlayerNum,
@@ -2369,6 +2779,18 @@ export class RoomManager {
         }
         return this.toRoomState(room);
       }
+    }
+
+    if (
+      custom.gameMode === 'moba' &&
+      countNonSpectatorSlotsOnTeam(room.slots, allyTeamId, targetSlot) >=
+        MOBA_MAX_PLAYERS_PER_SIDE
+    ) {
+      throw new RoomError(
+        'TEAM_FULL',
+        'MOBA teams are limited to 5 players per side',
+        400,
+      );
     }
 
     if (targetSlot.mode === 'spectator') {
@@ -2406,6 +2828,7 @@ export class RoomManager {
       aiVersion?: string;
       aiKind?: AiKind;
       aiOptions?: Record<string, string>;
+      lane?: MobaLaneRole | null;
     },
   ): RoomState {
     const room = this.requireRoom(roomId);
@@ -2468,6 +2891,14 @@ export class RoomManager {
         );
       }
       slot.handicap = Math.max(0, Math.min(100, Math.round(patch.handicap)));
+    }
+
+    if (patch.lane !== undefined) {
+      if (patch.lane === null) {
+        delete slot.lane;
+      } else {
+        slot.lane = validateLane(patch.lane);
+      }
     }
 
     const hasAiPatch =
@@ -2879,6 +3310,87 @@ export class RoomManager {
       }
     }
 
+    const modOptions: Record<string, string> = { ...custom.modOptions };
+
+    if (custom.gameMode === 'moba') {
+      modOptions.deathmode = 'neverend';
+      modOptions.moba_mode = '1';
+
+      let laneHostPlayerNum: number | undefined =
+        players.find((p) => !p.spectator)?.playerNum ??
+        customWorkers[0]?.playerNum;
+
+      if (laneHostPlayerNum === undefined) {
+        if (nextPlayerNum > MAX_VALID_PLAYER_NUM) {
+          throw new RoomError(
+            'TOO_MANY_AI_WORKERS',
+            `Allocated AI worker playerNum ${nextPlayerNum} exceeds engine max ${MAX_VALID_PLAYER_NUM}`,
+            400,
+          );
+        }
+        const fallbackWorker: CustomMatchWorkerSpec = {
+          workerIndex: customWorkers.length,
+          playerNum: nextPlayerNum,
+          name: `BAR_AI_Worker_${customWorkers.length}`,
+          password: crypto.randomBytes(16).toString('hex'),
+        };
+        nextPlayerNum += 1;
+        customWorkers.push(fallbackWorker);
+        players.push({
+          playerNum: fallbackWorker.playerNum,
+          name: fallbackWorker.name,
+          password: fallbackWorker.password,
+          spectator: true,
+        });
+        laneHostPlayerNum = fallbackWorker.playerNum;
+      }
+
+      const blueLaneTeamId = nextTeamId;
+      nextTeamId += 1;
+      const redLaneTeamId = nextTeamId;
+      nextTeamId += 1;
+
+      teams.push(
+        {
+          teamId: blueLaneTeamId,
+          allyTeamId: 0,
+          teamLeader: laneHostPlayerNum,
+          rgbColor: [0.16, 0.56, 1.0],
+          side: 'Armada',
+          handicap: 0,
+        },
+        {
+          teamId: redLaneTeamId,
+          allyTeamId: 1,
+          teamLeader: laneHostPlayerNum,
+          rgbColor: [0.95, 0.22, 0.24],
+          side: 'Cortex',
+          handicap: 0,
+        },
+      );
+
+      ais.push(
+        {
+          aiIndex,
+          name: 'Blue_Lane',
+          shortName: 'NullAI',
+          hostPlayerNum: laneHostPlayerNum,
+          teamId: blueLaneTeamId,
+        },
+        {
+          aiIndex: aiIndex + 1,
+          name: 'Red_Lane',
+          shortName: 'NullAI',
+          hostPlayerNum: laneHostPlayerNum,
+          teamId: redLaneTeamId,
+        },
+      );
+      aiIndex += 2;
+
+      modOptions.moba_blue_lane_team = String(blueLaneTeamId);
+      modOptions.moba_red_lane_team = String(redLaneTeamId);
+    }
+
     const customScriptInput: CustomLaunchPlan['customScriptInput'] = {
       gameType: custom.gameType,
       mapName: custom.mapName,
@@ -2893,7 +3405,7 @@ export class RoomManager {
           : {}),
       })),
       ais,
-      modOptions: { ...custom.modOptions },
+      modOptions,
       ...(Object.keys(custom.mapOptions).length > 0
         ? { mapOptions: { ...custom.mapOptions } }
         : {}),

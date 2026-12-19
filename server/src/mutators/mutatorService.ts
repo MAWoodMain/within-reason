@@ -11,6 +11,7 @@ import type {
   BarMutatorUnitSummary,
   CustomUnitCategory,
   MutatorArchiveSpec,
+  MutatorPackKind,
 } from '@within-reason/shared';
 
 import { findRepoRoot } from '../orchestrator/matchRunner.js';
@@ -38,6 +39,7 @@ interface DiscoveredPack {
   version: string;
   mutator: string;
   description: string;
+  kind: MutatorPackKind;
   units: DiscoveredUnit[];
   dir: string;
 }
@@ -544,6 +546,14 @@ function parsePackManifest(packDir: string): DiscoveredPack | null {
     return null;
   }
 
+  let kind: MutatorPackKind = 'units';
+  if (parsed.kind !== undefined) {
+    if (parsed.kind !== 'units' && parsed.kind !== 'mode') {
+      return null;
+    }
+    kind = parsed.kind;
+  }
+
   const units: DiscoveredUnit[] = [];
   const seenUnitIds = new Set<string>();
   for (const rawUnit of parsed.units) {
@@ -562,6 +572,7 @@ function parsePackManifest(packDir: string): DiscoveredPack | null {
     version: parsed.version,
     mutator: parsed.mutator,
     description: parsed.description,
+    kind,
     units,
     dir: packDir,
   };
@@ -1051,6 +1062,9 @@ export class MutatorService {
   ): Map<string, ResolvedUnitEntry> {
     const index = new Map<string, ResolvedUnitEntry>();
     for (const pack of packs.values()) {
+      if (pack.kind === 'mode') {
+        continue;
+      }
       for (const unit of pack.units) {
         if (!index.has(unit.id)) {
           index.set(unit.id, { pack, unit });
@@ -1067,8 +1081,13 @@ export class MutatorService {
       name: pack.name,
       version: pack.version,
       description: pack.description,
+      kind: pack.kind,
       units: pack.units.map(cloneUnitSummary),
     }));
+  }
+
+  listUnitCatalog(): BarMutatorCatalogEntry[] {
+    return this.listCatalog().filter((entry) => entry.kind !== 'mode');
   }
 
   hasPack(packId: string): boolean {
@@ -1076,6 +1095,14 @@ export class MutatorService {
       return false;
     }
     return this.discoverPacks().has(packId);
+  }
+
+  hasModePack(packId: string): boolean {
+    if (!PACK_ID_RE.test(packId)) {
+      return false;
+    }
+    const pack = this.discoverPacks().get(packId);
+    return Boolean(pack && pack.kind === 'mode');
   }
 
   hasUnit(unitId: string): boolean {
@@ -1128,19 +1155,11 @@ export class MutatorService {
     return [...seen].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   }
 
-  private buildComposedFromResolved(
+  private appendResolvedUnitEntries(
+    entriesMap: Map<string, Buffer>,
     resolvedUnits: ResolvedUnitEntry[],
-    meta: ComposedMetadata,
-    baseGameType: string,
-    roomId: string,
-    cacheKey: string,
-  ): BuiltMutatorArchive {
-    const existing = this.builtCache.get(cacheKey);
-    if (existing && fs.existsSync(existing.archivePath)) {
-      return buildArchiveResult(existing, roomId);
-    }
-
-    const entriesMap = new Map<string, Buffer>();
+    contextLabel: string,
+  ): void {
     const packTranslationCache = new Map<
       string,
       { names: Record<string, string>; descriptions: Record<string, string> }
@@ -1151,6 +1170,19 @@ export class MutatorService {
     const sortedResolved = [...resolvedUnits].sort((a, b) =>
       a.unit.id < b.unit.id ? -1 : a.unit.id > b.unit.id ? 1 : 0,
     );
+
+    const setEntryChecked = (relPath: string, fileData: Buffer): void => {
+      const prev = entriesMap.get(relPath);
+      if (prev) {
+        if (!prev.equals(fileData)) {
+          throw new Error(
+            `Conflicting asset path "${relPath}" while composing ${contextLabel}`,
+          );
+        }
+      } else {
+        entriesMap.set(relPath, fileData);
+      }
+    };
 
     for (const { pack, unit } of sortedResolved) {
       const unitFiles = unit.files ?? [];
@@ -1175,16 +1207,7 @@ export class MutatorService {
           fileData = Buffer.from(wrapped, 'utf8');
         }
 
-        const prev = entriesMap.get(relPath);
-        if (prev) {
-          if (!prev.equals(fileData)) {
-            throw new Error(
-              `Conflicting asset path "${relPath}" while composing custom units`,
-            );
-          }
-        } else {
-          entriesMap.set(relPath, fileData);
-        }
+        setEntryChecked(relPath, fileData);
       }
 
       let translations = packTranslationCache.get(pack.dir);
@@ -1197,20 +1220,15 @@ export class MutatorService {
         translations.descriptions[unit.id] ?? unit.description;
     }
 
-    const entries: ZipEntryInput[] = [];
-    for (const [relPath, data] of entriesMap.entries()) {
-      entries.push({ path: relPath, data });
-    }
-
     const sortedLangNames: Record<string, string> = {};
     const sortedLangDescriptions: Record<string, string> = {};
     for (const { unit } of sortedResolved) {
       sortedLangNames[unit.id] = langNames[unit.id];
       sortedLangDescriptions[unit.id] = langDescriptions[unit.id];
     }
-    entries.push({
-      path: 'language/en/zzz_within_reason_custom_units.json',
-      data: Buffer.from(
+    setEntryChecked(
+      'language/en/zzz_within_reason_custom_units.json',
+      Buffer.from(
         JSON.stringify(
           {
             units: {
@@ -1223,26 +1241,38 @@ export class MutatorService {
         ) + '\n',
         'utf8',
       ),
-    });
+    );
 
     const unitsWithBuilders = sortedResolved
       .map((r) => r.unit)
       .filter((u) => u.builders && Object.keys(u.builders).length > 0);
     if (unitsWithBuilders.length > 0) {
       const gadgetLua = renderBuildOptionsGadgetLua(unitsWithBuilders);
-      entries.push({
-        path: 'luarules/gadgets/zzz_mutator_buildoptions.lua',
-        data: Buffer.from(gadgetLua, 'utf8'),
-      });
+      setEntryChecked(
+        'luarules/gadgets/zzz_mutator_buildoptions.lua',
+        Buffer.from(gadgetLua, 'utf8'),
+      );
     }
+  }
 
+  private finalizeAndCacheArchive(
+    entries: ZipEntryInput[],
+    meta: ComposedMetadata,
+    baseGameType: string,
+    roomId: string,
+    cacheKey: string,
+    registerComposedById: boolean,
+  ): BuiltMutatorArchive {
     const modinfoLua = renderModInfoLua(meta, baseGameType);
-    entries.push({
-      path: 'modinfo.lua',
-      data: Buffer.from(modinfoLua, 'utf8'),
-    });
+    const allEntries: ZipEntryInput[] = [
+      ...entries,
+      {
+        path: 'modinfo.lua',
+        data: Buffer.from(modinfoLua, 'utf8'),
+      },
+    ];
 
-    const buffer = buildDeterministicZip(entries);
+    const buffer = buildDeterministicZip(allEntries);
     const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
     const shortHash = sha256.slice(0, 12);
 
@@ -1263,10 +1293,143 @@ export class MutatorService {
       buffer,
     };
     this.builtCache.set(cacheKey, cached);
-    this.composedByIdAndGame.set(`${meta.id}::${baseGameType}`, cached);
+    if (registerComposedById) {
+      this.composedByIdAndGame.set(`${meta.id}::${baseGameType}`, cached);
+    }
     this.cachedByArchiveId.set(meta.id, cached);
 
     return buildArchiveResult(cached, roomId);
+  }
+
+  private buildComposedFromResolved(
+    resolvedUnits: ResolvedUnitEntry[],
+    meta: ComposedMetadata,
+    baseGameType: string,
+    roomId: string,
+    cacheKey: string,
+  ): BuiltMutatorArchive {
+    const existing = this.builtCache.get(cacheKey);
+    if (existing && fs.existsSync(existing.archivePath)) {
+      return buildArchiveResult(existing, roomId);
+    }
+
+    const entriesMap = new Map<string, Buffer>();
+    this.appendResolvedUnitEntries(entriesMap, resolvedUnits, 'custom units');
+
+    const entries: ZipEntryInput[] = [];
+    for (const [relPath, data] of entriesMap.entries()) {
+      entries.push({ path: relPath, data });
+    }
+
+    return this.finalizeAndCacheArchive(
+      entries,
+      meta,
+      baseGameType,
+      roomId,
+      cacheKey,
+      true,
+    );
+  }
+
+  buildModeArchiveForGameType(
+    modePackId: string,
+    baseGameType: string,
+    roomId: string,
+    extraCustomUnitIds?: string[],
+  ): BuiltMutatorArchive {
+    if (!PACK_ID_RE.test(modePackId)) {
+      throw new Error(`Invalid mode pack id: ${JSON.stringify(modePackId)}`);
+    }
+    if (!baseGameType.trim() || CONTROL_CHAR_RE.test(baseGameType)) {
+      throw new Error(
+        `Invalid baseGameType for mode pack: ${JSON.stringify(baseGameType)}`,
+      );
+    }
+    if (!roomId.trim()) {
+      throw new Error('roomId is required to build mode archive spec');
+    }
+
+    const packs = this.discoverPacks();
+    const modePack = packs.get(modePackId);
+    if (!modePack) {
+      throw new Error(`Mode pack not found: ${modePackId}`);
+    }
+    if (modePack.kind !== 'mode') {
+      throw new Error(
+        `Mutator pack "${modePackId}" is not a mode pack (kind="${modePack.kind}")`,
+      );
+    }
+
+    const sortedExtraUnitIds =
+      extraCustomUnitIds !== undefined &&
+      (!Array.isArray(extraCustomUnitIds) || extraCustomUnitIds.length > 0)
+        ? this.validateUnitIds(extraCustomUnitIds)
+        : [];
+
+    let archiveId: string;
+    let archiveName: string;
+    let cacheKey: string;
+    if (sortedExtraUnitIds.length > 0) {
+      const unitSetHash = crypto
+        .createHash('sha256')
+        .update(sortedExtraUnitIds.join('\n'), 'utf8')
+        .digest('hex')
+        .slice(0, 12);
+      archiveId = `${modePack.id}-plus-${unitSetHash}`;
+      archiveName = `${modePack.name} + Custom (${unitSetHash})`;
+      cacheKey = `mode::${archiveId}::${baseGameType}`;
+    } else {
+      archiveId = modePack.id;
+      archiveName = modePack.name;
+      cacheKey = `mode::${modePack.id}::${baseGameType}`;
+    }
+
+    const existing = this.builtCache.get(cacheKey);
+    if (existing && fs.existsSync(existing.archivePath)) {
+      return buildArchiveResult(existing, roomId);
+    }
+
+    const entriesMap = new Map<string, Buffer>();
+    for (const entry of collectPackFiles(modePack.dir)) {
+      entriesMap.set(entry.path, entry.data);
+    }
+
+    if (sortedExtraUnitIds.length > 0) {
+      const unitIndex = this.buildUnitIndex(packs);
+      const resolvedExtraUnits = sortedExtraUnitIds.map(
+        (id) => unitIndex.get(id)!,
+      );
+      this.appendResolvedUnitEntries(
+        entriesMap,
+        resolvedExtraUnits,
+        `mode pack "${modePack.id}" with custom units`,
+      );
+    }
+
+    const entries: ZipEntryInput[] = [];
+    for (const [relPath, data] of entriesMap.entries()) {
+      entries.push({ path: relPath, data });
+    }
+
+    return this.finalizeAndCacheArchive(
+      entries,
+      {
+        id: archiveId,
+        name: archiveName,
+        shortName: modePack.shortName,
+        version: modePack.version,
+        mutator: modePack.mutator,
+        description:
+          sortedExtraUnitIds.length > 0
+            ? `${modePack.description} + custom units (${sortedExtraUnitIds.length})`
+            : modePack.description,
+        filePrefix: archiveId,
+      },
+      baseGameType,
+      roomId,
+      cacheKey,
+      true,
+    );
   }
 
   buildComposedUnitsForGameType(
@@ -1347,6 +1510,10 @@ export class MutatorService {
       throw new Error(`Mutator pack not found: ${packId}`);
     }
 
+    if (pack.kind === 'mode') {
+      return this.buildModeArchiveForGameType(packId, baseGameType, roomId);
+    }
+
     const cacheKey = `${packId}::${baseGameType}`;
     const existing = this.builtCache.get(cacheKey);
     if (existing && fs.existsSync(existing.archivePath)) {
@@ -1375,36 +1542,22 @@ export class MutatorService {
     }
 
     const entries = collectPackFiles(pack.dir);
-    const modinfoLua = renderModInfoLua(pack, baseGameType);
-    entries.push({
-      path: 'modinfo.lua',
-      data: Buffer.from(modinfoLua, 'utf8'),
-    });
-
-    const buffer = buildDeterministicZip(entries);
-    const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-    const shortHash = sha256.slice(0, 12);
-
-    const archivePath = path.join(
-      this.cacheDir,
-      'mutators-built',
-      `${pack.id}-${shortHash}.sdz`,
+    return this.finalizeAndCacheArchive(
+      entries,
+      {
+        id: pack.id,
+        name: pack.name,
+        shortName: pack.shortName,
+        version: pack.version,
+        mutator: pack.mutator,
+        description: pack.description,
+        filePrefix: pack.id,
+      },
+      baseGameType,
+      roomId,
+      cacheKey,
+      false,
     );
-    writeFileAtomic(archivePath, buffer);
-
-    const cached: CachedBuildEntry = {
-      id: pack.id,
-      name: pack.name,
-      fileName: `${pack.id}_${shortHash}.sdz`,
-      sha256,
-      gameType: `${pack.name} ${pack.version}`,
-      archivePath,
-      buffer,
-    };
-    this.builtCache.set(cacheKey, cached);
-    this.cachedByArchiveId.set(pack.id, cached);
-
-    return buildArchiveResult(cached, roomId);
   }
 
   getCachedArchiveById(

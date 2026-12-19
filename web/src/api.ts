@@ -1,9 +1,12 @@
 import type {
+  AiKind,
   BarMapCatalogEntry,
   BarModOptionsCatalog,
   BarMutatorCatalogEntry,
   ClientWsMessage,
   CustomAllyTeamConfig,
+  CustomGameMode,
+  FactionChoice,
   LaunchPayload,
   LobbyChatMessage,
   LobbyPreset,
@@ -11,6 +14,7 @@ import type {
   LocalReplayEntry,
   MatchStatus,
   MatchTelemetry,
+  MobaLaneRole,
   ReplayPreviewData,
   RoomState,
   ServerWsMessage,
@@ -463,6 +467,17 @@ export async function importChobbyPresets(
   return parseJsonResponse<{ imported: LobbyPreset[]; count: number }>(res);
 }
 
+export interface CreateCustomRoomBotInput {
+  allyTeamId: number;
+  aiShortName: string;
+  aiVersion?: string;
+  aiKind?: AiKind;
+  aiOptions?: Record<string, string>;
+  faction?: FactionChoice;
+  handicap?: number;
+  lane?: MobaLaneRole;
+}
+
 export interface CreateCustomRoomParams {
   hostSecret?: string;
   passcode: string;
@@ -471,6 +486,7 @@ export interface CreateCustomRoomParams {
   mapName?: string;
   mapFileName?: string;
   gameType?: string;
+  gameMode?: CustomGameMode;
   engineVersion?: string;
   startPosType?: StartPosType;
   allyTeams?: CustomAllyTeamConfig[];
@@ -478,6 +494,7 @@ export interface CreateCustomRoomParams {
   startBoxesSetEncoded?: string;
   modOptions?: Record<string, string>;
   presetName?: string;
+  bots?: CreateCustomRoomBotInput[];
 }
 
 export async function createCustomRoom(
@@ -502,6 +519,9 @@ export async function createCustomRoom(
   if (params.gameType !== undefined && params.gameType.trim().length > 0) {
     payload.gameType = params.gameType.trim();
   }
+  if (params.gameMode !== undefined) {
+    payload.gameMode = params.gameMode;
+  }
   if (params.engineVersion !== undefined && params.engineVersion.trim().length > 0) {
     payload.engineVersion = params.engineVersion.trim();
   }
@@ -522,6 +542,9 @@ export async function createCustomRoom(
   }
   if (params.presetName !== undefined && params.presetName.trim().length > 0) {
     payload.presetName = params.presetName.trim();
+  }
+  if (params.bots !== undefined && params.bots.length > 0) {
+    payload.bots = params.bots;
   }
 
   const headers: Record<string, string> = {

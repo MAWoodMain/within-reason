@@ -681,3 +681,659 @@
   font-size: 0.75rem;
   line-height: 1.4;
 }
+
+/* ==========================================================================
+   MOBA Mode ("Summoner's Rift" / Rifted_V2)
+   ========================================================================== */
+
+:root {
+  --moba-blue: #2b86ff;
+  --moba-blue-tint: rgba(43, 134, 255, 0.14);
+  --moba-blue-border: rgba(43, 134, 255, 0.52);
+  --moba-red: #ef4444;
+  --moba-red-tint: rgba(239, 68, 68, 0.14);
+  --moba-red-border: rgba(239, 68, 68, 0.52);
+  --moba-emerald: #10b981;
+  --moba-baron: #c084fc;
+}
+
+/* Header Mode Pill */
+.header-mode-pill.mode-moba {
+  border-color: var(--moba-blue-border);
+  background: linear-gradient(
+    90deg,
+    rgba(43, 134, 255, 0.2) 0%,
+    rgba(16, 185, 129, 0.16) 52%,
+    rgba(239, 68, 68, 0.2) 100%
+  );
+  color: #e0f2fe;
+}
+
+/* Host Mode 3-Tab Strip (single row, non-color underline on aria-selected) */
+.segmented-tabs.host-mode-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.host-mode-tabs [role='tab'] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  white-space: nowrap;
+  padding-inline: 0.5rem;
+  font-size: 0.88rem;
+}
+
+.host-mode-tabs [role='tab'][aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--accent);
+}
+
+.host-mode-tabs .host-tab-moba[aria-selected='true'] {
+  color: #93c5fd;
+  border-color: var(--moba-blue-border);
+  background: linear-gradient(
+    180deg,
+    rgba(43, 134, 255, 0.16) 0%,
+    var(--bg-card) 100%
+  );
+}
+
+.host-mode-tabs .host-tab-moba[aria-selected='true']::after {
+  border-block-end-color: var(--moba-blue);
+}
+
+.host-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.host-tab-badge {
+  flex: none;
+  padding: 0.08rem 0.34rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(43, 134, 255, 0.45);
+  background: rgba(43, 134, 255, 0.16);
+  color: #bfdbfe;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+}
+
+/* MOBA Host Form Hero Card & Choice Cards */
+.moba-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--moba-blue-border);
+  background:
+    radial-gradient(
+      ellipse at 100% 0%,
+      rgba(239, 68, 68, 0.16) 0%,
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 0% 100%,
+      rgba(43, 134, 255, 0.18) 0%,
+      transparent 55%
+    ),
+    linear-gradient(180deg, rgba(13, 22, 34, 0.96) 0%, rgba(9, 13, 20, 0.96) 100%);
+  container-type: inline-size;
+}
+
+.moba-hero-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.moba-hero-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.moba-hero-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+
+.moba-hero-badge {
+  padding: 0.12rem 0.48rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.moba-hero-desc {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.moba-spec-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.moba-spec-chip {
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(19, 25, 36, 0.85);
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.moba-spec-chip.is-blue {
+  border-color: var(--moba-blue-border);
+  background: var(--moba-blue-tint);
+  color: #bfdbfe;
+}
+
+.moba-spec-chip.is-red {
+  border-color: var(--moba-red-border);
+  background: var(--moba-red-tint);
+  color: #fecaca;
+}
+
+.moba-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+@media (max-width: 520px) {
+  .moba-choice-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.moba-choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.58rem 0.72rem;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--border);
+  background: rgba(13, 18, 27, 0.9);
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background-color 0.12s ease;
+}
+
+.moba-choice-card:hover {
+  border-color: var(--border-control);
+}
+
+.moba-choice-card:has(> .moba-choice-radio:checked) {
+  border-color: var(--moba-blue);
+  background: rgba(43, 134, 255, 0.1);
+}
+
+.moba-choice-card:has(> .moba-choice-radio:focus-visible) {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.moba-choice-radio {
+  flex: none;
+  margin: 0.16rem 0 0;
+  accent-color: var(--moba-blue);
+  cursor: pointer;
+}
+
+.moba-choice-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.moba-choice-title {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.moba-choice-desc {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.moba-submit-btn {
+  border-color: rgba(43, 134, 255, 0.65);
+  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+  color: #f8fafc;
+}
+
+.moba-submit-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #60a5fa 0%, #2563eb 100%);
+  border-color: #93c5fd;
+}
+
+/* Summoner's Rift Tactical Overview Card (MapAndBoxesPanel) */
+.moba-rift-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  container-type: inline-size;
+  border-block-start: 2px solid var(--moba-blue);
+  background:
+    radial-gradient(
+      ellipse at 100% 0%,
+      rgba(239, 68, 68, 0.08) 0%,
+      transparent 48%
+    ),
+    radial-gradient(
+      ellipse at 0% 100%,
+      rgba(43, 134, 255, 0.09) 0%,
+      transparent 48%
+    ),
+    linear-gradient(180deg, var(--bg-card) 0%, var(--bg-panel) 100%);
+}
+
+.moba-rift-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.moba-rift-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.moba-rift-title {
+  border-inline-start-color: var(--moba-blue);
+}
+
+.moba-rift-badge {
+  padding: 0.18rem 0.56rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--moba-blue-border);
+  background: rgba(43, 134, 255, 0.12);
+  color: #bfdbfe;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.moba-rift-body {
+  display: grid;
+  grid-template-columns: minmax(210px, 270px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@container (max-width: 580px) {
+  .moba-rift-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .moba-rift-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.moba-rift-map-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 270px;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  overflow: hidden;
+  background: #0b1e29;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.moba-rift-fallback-svg,
+.moba-rift-minimap-img,
+.moba-rift-overlay-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.moba-rift-minimap-img {
+  object-fit: cover;
+  opacity: 0.86;
+}
+
+.moba-rift-overlay-svg {
+  pointer-events: none;
+}
+
+.moba-rift-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.moba-rift-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.moba-legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  padding: 0.18rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(9, 13, 20, 0.78);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.moba-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex: none;
+}
+
+.moba-legend-pill.is-blue {
+  border-color: var(--moba-blue-border);
+  color: #bfdbfe;
+}
+.moba-legend-pill.is-blue .moba-legend-dot {
+  background: var(--moba-blue);
+}
+
+.moba-legend-pill.is-red {
+  border-color: var(--moba-red-border);
+  color: #fecaca;
+}
+.moba-legend-pill.is-red .moba-legend-dot {
+  background: var(--moba-red);
+}
+
+.moba-legend-pill.is-lanes .moba-legend-dot {
+  background: #e2e8f0;
+}
+
+.moba-legend-pill.is-jungle {
+  border-color: rgba(192, 132, 252, 0.45);
+  color: #e9d5ff;
+}
+.moba-legend-pill.is-jungle .moba-legend-dot {
+  background: var(--moba-baron);
+}
+
+.moba-rift-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.48rem;
+}
+
+.moba-rift-stat {
+  padding: 0.48rem 0.62rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(9, 13, 20, 0.72);
+}
+
+.moba-rift-stat dt {
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+
+.moba-rift-stat dd {
+  margin: 0.1rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.moba-rift-note {
+  margin: 0;
+  padding: 0.5rem 0.68rem;
+  border-inline-start: 3px solid var(--moba-emerald);
+  border-radius: var(--radius-sm);
+  background: rgba(16, 185, 129, 0.08);
+  color: #d1fae5;
+  font-size: 0.79rem;
+  line-height: 1.4;
+}
+
+/* RosterBoard MOBA 2-Side Layout & Lane Roles */
+.format-badge.is-moba {
+  border-color: var(--moba-blue-border);
+  background: var(--moba-blue-tint);
+  color: #bfdbfe;
+}
+
+.ally-grid.is-moba-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+@media (max-width: 780px) {
+  .ally-grid.is-moba-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ally-column.moba-side-blue {
+  background: linear-gradient(
+    180deg,
+    rgba(43, 134, 255, 0.1) 0%,
+    rgba(9, 13, 20, 0.94) 110px
+  );
+  border-color: rgba(43, 134, 255, 0.34);
+}
+
+.ally-column.moba-side-blue .ally-title {
+  color: #93c5fd;
+}
+
+.ally-column.moba-side-red {
+  background: linear-gradient(
+    180deg,
+    rgba(239, 68, 68, 0.1) 0%,
+    rgba(9, 13, 20, 0.94) 110px
+  );
+  border-color: rgba(239, 68, 68, 0.34);
+}
+
+.ally-column.moba-side-red .ally-title {
+  color: #fca5a5;
+}
+
+.moba-capacity-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.44rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(19, 25, 36, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.moba-capacity-badge.is-full {
+  border-color: rgba(242, 169, 0, 0.55);
+  background: rgba(242, 169, 0, 0.16);
+  color: #fde68a;
+}
+
+.moba-lane-select,
+.moba-lane-badge {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-radius: var(--radius-sm);
+}
+
+.moba-lane-select {
+  min-block-size: 24px;
+  padding: 0.08rem 0.42rem;
+  width: auto;
+  min-width: 64px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.moba-lane-badge {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 22px;
+  padding: 0.08rem 0.45rem;
+  border: 1px solid var(--border);
+  background: rgba(19, 25, 36, 0.9);
+  color: var(--text-muted);
+}
+
+.moba-lane-select[data-lane='top'],
+.moba-lane-badge[data-lane='top'] {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.moba-lane-select[data-lane='jungle'],
+.moba-lane-badge[data-lane='jungle'] {
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #a7f3d0;
+}
+
+.moba-lane-select[data-lane='mid'],
+.moba-lane-badge[data-lane='mid'] {
+  border-color: rgba(242, 169, 0, 0.6);
+  color: #fde68a;
+}
+
+.moba-lane-select[data-lane='bot'],
+.moba-lane-badge[data-lane='bot'] {
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #fecdd3;
+}
+
+.moba-lane-select[data-lane='support'],
+.moba-lane-badge[data-lane='support'] {
+  border-color: rgba(192, 132, 252, 0.55);
+  color: #e9d5ff;
+}
+
+/* ModOptionsPanel MOBA Match Settings Grid */
+.moba-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  container-type: inline-size;
+}
+
+.moba-settings-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.moba-settings-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.moba-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+@container (max-width: 580px) {
+  .moba-settings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .moba-settings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.moba-setting-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+
+.moba-setting-select {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moba-choice-card,
+  .host-mode-tabs [role='tab'] {
+    transition: none;
+  }
+}

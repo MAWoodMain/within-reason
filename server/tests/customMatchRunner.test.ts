@@ -516,6 +516,97 @@ describe('scriptGenerator', () => {
       },
     ]);
   });
+
+  it('emits clean NullAI blocks without empty Version=, deathmode=neverend, lane team ModOptions, and SW/NE StartRects for MOBA scripts', () => {
+    const script = generateCustomStartScript({
+      hostPort: 8452,
+      gameType: 'MOBA Rift 0.1.0',
+      mapName: 'Rifted_V2',
+      startPosType: 2,
+      modOptions: {
+        deathmode: 'neverend',
+        moba_mode: '1',
+        moba_blue_lane_team: '1',
+        moba_red_lane_team: '2',
+      },
+      allyTeams: [
+        {
+          allyTeamId: 0,
+          startBox: { left: 0, top: 0.75, right: 0.25, bottom: 1 },
+        },
+        {
+          allyTeamId: 1,
+          startBox: { left: 0.75, top: 0, right: 1, bottom: 0.25 },
+        },
+      ],
+      teams: [
+        {
+          teamId: 0,
+          allyTeamId: 0,
+          teamLeader: 0,
+          rgbColor: [0.18, 0.56, 0.98],
+          side: 'Armada',
+          handicap: 0,
+        },
+        {
+          teamId: 1,
+          allyTeamId: 0,
+          teamLeader: 0,
+          rgbColor: [0.16, 0.56, 1.0],
+          side: 'Armada',
+          handicap: 0,
+        },
+        {
+          teamId: 2,
+          allyTeamId: 1,
+          teamLeader: 0,
+          rgbColor: [0.95, 0.22, 0.24],
+          side: 'Cortex',
+          handicap: 0,
+        },
+      ],
+      players: [
+        {
+          playerNum: 0,
+          name: 'Host',
+          password: 'pw0',
+          spectator: false,
+          teamId: 0,
+        },
+      ],
+      ais: [
+        {
+          aiIndex: 0,
+          name: 'Blue_Lane',
+          shortName: 'NullAI',
+          version: '   ',
+          hostPlayerNum: 0,
+          teamId: 1,
+        },
+        {
+          aiIndex: 1,
+          name: 'Red_Lane',
+          shortName: 'NullAI',
+          hostPlayerNum: 0,
+          teamId: 2,
+        },
+      ],
+    });
+
+    expect(script).toContain('MapName=Rifted_V2;');
+    expect(script).toContain('deathmode=neverend;');
+    expect(script).toContain('moba_blue_lane_team=1;');
+    expect(script).toContain('moba_red_lane_team=2;');
+    expect(script).toContain('StartRectTop=0.7500;');
+    expect(script).toContain('StartRectLeft=0.7500;');
+    expect(script).toMatch(
+      /\[AI0\]\s*\{\s*Name=Blue_Lane;\s*ShortName=NullAI;\s*Host=0;\s*Team=1;\s*\}/,
+    );
+    expect(script).toMatch(
+      /\[AI1\]\s*\{\s*Name=Red_Lane;\s*ShortName=NullAI;\s*Host=0;\s*Team=2;\s*\}/,
+    );
+    expect(script).not.toContain('Version=');
+  });
 });
 
 describe('AutohostUdpServer', () => {

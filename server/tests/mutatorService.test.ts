@@ -281,6 +281,7 @@ describe('MutatorService', () => {
         name: 'Sample Custom Pack',
         version: 'v1.0',
         description: 'Adds "mega" unit\nLine 2 \\ slash',
+        kind: 'units',
         units: [
           {
             id: 'arm_super_bot',
@@ -684,6 +685,417 @@ describe('MutatorService', () => {
     expect(unitLua).toContain('barcu_arm_custom_bot_beam_mode');
     // Unit without builder options still activates its declared builder group
     expect(gadgetLua).toContain('activeGroups["t1"] = true');
+  });
+
+  it('discovers mode packs separately from unit packs and builds deterministic mode archives with optional extra custom units', () => {
+    const { mutatorsDir, cacheDir } = createTempMutatorEnv();
+
+    writePack(
+      mutatorsDir,
+      'moba-rift',
+      {
+        id: 'moba-rift',
+        name: 'MOBA Rift',
+        shortName: 'MOBA',
+        version: 'v0.1',
+        mutator: 'MOBA Rift',
+        kind: 'mode',
+        description: '5v5 lane mode for BAR',
+        units: [
+          {
+            id: 'zzz_moba_tower',
+            name: 'Lane Tower',
+            kind: 'building',
+            description: 'Defensive lane turret',
+            // Even when every unit lists files, mode packs must still include all gadgets/configs/widgets
+            files: ['units/zzz_moba_tower.lua'],
+          },
+        ],
+      },
+      {
+        'luarules/gadgets/zzz_moba_mode.lua': '-- mode gadget\n',
+        'luarules/configs/zzz_moba_config.lua': 'return { lanes = 3 }\n',
+        'luaui/widgets/zzz_moba_hud.lua': '-- mode hud widget\n',
+        'units/zzz_moba_tower.lua': 'return { zzz_moba_tower = { name = "Lane Tower" } }\n',
+        'objects3d/zzz_moba_tower.s3o': 'fake-s3o',
+        'unittextures/zzz_moba_tower_1.png': 'fake-png',
+        'unitpics/zzz_moba_tower.dds': 'fake-dds',
+        'scripts/zzz_moba_tower.lua': '-- tower script\n',
+        'language/en/zzz_moba_units.json': JSON.stringify({
+          units: {
+            names: { zzz_moba_tower: 'Lane Tower' },
+            descriptions: { zzz_moba_tower: 'Defensive lane turret' },
+          },
+        }),
+      },
+    );
+
+    writePack(
+      mutatorsDir,
+      'extra-unit-pack',
+      {
+        id: 'extra-units',
+        name: 'Extra Units',
+        shortName: 'EXU',
+        version: 'v1.0',
+        mutator: 'ExtraUnits',
+        kind: 'units',
+        description: 'Optional RTS custom units',
+        units: [
+          {
+            id: 'zzz_extra_tank',
+            name: 'Extra Tank',
+            kind: 'unit',
+            description: 'Extra heavy tank',
+            files: [
+              'units/zzz_extra_tank.lua',
+              'objects3d/zzz_extra_tank.s3o',
+            ],
+            builders: {
+              t1: ['armvp'],
+            },
+            options: [
+              {
+                key: 'health_mult',
+                type: 'number',
+                label: 'Health',
+                min: 0.5,
+                max: 2,
+                step: 0.1,
+                default: 1,
+                effect: { kind: 'unitdef_scale', fields: ['health'] },
+              },
+            ],
+          },
+        ],
+      },
+      {
+        'units/zzz_extra_tank.lua':
+          'return { zzz_extra_tank = { name = "Extra Tank", health = 1200 } }\n',
+        'objects3d/zzz_extra_tank.s3o': 'extra-s3o',
+      },
+    );
+
+    // Invalid kind value should be skipped during discovery
+    writePack(
+      mutatorsDir,
+      'invalid-kind-pack',
+      {
+        id: 'bad-kind',
+        name: 'Bad Kind Pack',
+        shortName: 'BADK',
+        version: 'v1',
+        mutator: 'BadKind',
+        kind: 'campaign',
+        description: 'Invalid kind',
+        units: [],
+      },
+      {},
+    );
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+    });
+
+    const catalog = svc.listCatalog();
+    expect(catalog.map((p) => [p.id, p.kind])).toEqual([
+      ['extra-units', 'units'],
+      ['moba-rift', 'mode'],
+    ]);
+
+    const unitCatalog = svc.listUnitCatalog();
+    expect(unitCatalog.map((p) => [p.id, p.kind])).toEqual([
+      ['extra-units', 'units'],
+    ]);
+
+    expect(svc.hasModePack('moba-rift')).toBe(true);
+    expect(svc.hasModePack('extra-units')).toBe(false);
+    expect(svc.hasModePack('bad-kind')).toBe(false);
+    expect(svc.hasModePack('../evil')).toBe(false);
+
+    // Mode-internal units must NOT be indexed as standard RTS custom units
+    expect(svc.hasUnit('zzz_moba_tower')).toBe(false);
+    expect(svc.hasUnit('zzz_extra_tank')).toBe(true);
+    expect(() => svc.validateUnitIds(['zzz_moba_tower'])).toThrow(
+      /Unknown custom unit id/,
+    );
+
+    const baseGameType = 'Beyond All Reason test-28000';
+
+    // Rejects non-mode, missing, and invalid pack IDs
+    expect(() =>
+      svc.buildModeArchiveForGameType('extra-units', baseGameType, 'room-1'),
+    ).toThrow(/not a mode pack/);
+    expect(() =>
+      svc.buildModeArchiveForGameType('missing-mode', baseGameType, 'room-1'),
+    ).toThrow(/Mode pack not found/);
+    expect(() =>
+      svc.buildModeArchiveForGameType('../escape', baseGameType, 'room-1'),
+    ).toThrow(/Invalid mode pack id/);
+
+    // 1. Mode archive without extra custom units
+    const modeOnly = svc.buildModeArchiveForGameType(
+      'moba-rift',
+      baseGameType,
+      'room-moba',
+    );
+    const modeOnlyEmptyArr = svc.buildModeArchiveForGameType(
+      'moba-rift',
+      baseGameType,
+      'room-moba-empty',
+      [],
+    );
+    const modeViaPackBuild = svc.buildPackForGameType(
+      'moba-rift',
+      baseGameType,
+      'room-moba-pack',
+    );
+
+    expect(modeOnly.spec.id).toBe('moba-rift');
+    expect(modeOnly.spec.name).toBe('MOBA Rift');
+    expect(modeOnlyEmptyArr.spec.sha256).toBe(modeOnly.spec.sha256);
+    expect(modeViaPackBuild.spec.sha256).toBe(modeOnly.spec.sha256);
+    expect(modeViaPackBuild.archivePath).toBe(modeOnly.archivePath);
+    expect(modeOnly.spec.downloadUrl).toBe(
+      '/api/rooms/room-moba/mutators/moba-rift.sdz',
+    );
+
+    execFileSync('unzip', ['-t', modeOnly.archivePath], { stdio: 'pipe' });
+
+    const inspectZip = (archivePath: string) => {
+      const out = execFileSync(
+        'python3',
+        [
+          '-c',
+          'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps({"names": zf.namelist(), "texts": {n: zf.read(n).decode("utf-8") for n in zf.namelist() if n.endswith((".lua", ".json"))}}))',
+          archivePath,
+        ],
+        { encoding: 'utf8' },
+      );
+      return JSON.parse(out) as {
+        names: string[];
+        texts: Record<string, string>;
+      };
+    };
+
+    const modeOnlyZip = inspectZip(modeOnly.archivePath);
+    expect([...modeOnlyZip.names].sort()).toEqual([
+      'language/en/zzz_moba_units.json',
+      'luarules/configs/zzz_moba_config.lua',
+      'luarules/gadgets/zzz_moba_mode.lua',
+      'luaui/widgets/zzz_moba_hud.lua',
+      'modinfo.lua',
+      'objects3d/zzz_moba_tower.s3o',
+      'scripts/zzz_moba_tower.lua',
+      'unitpics/zzz_moba_tower.dds',
+      'units/zzz_moba_tower.lua',
+      'unittextures/zzz_moba_tower_1.png',
+    ]);
+    expect(modeOnlyZip.texts['modinfo.lua']).toContain(`"${baseGameType}"`);
+    expect(modeOnlyZip.texts['modinfo.lua']).toContain('name = "MOBA Rift",');
+
+    expect(svc.getCachedArchiveById('moba-rift', 'room-c')?.spec.sha256).toBe(
+      modeOnly.spec.sha256,
+    );
+    expect(
+      svc.getBuiltArchive('moba-rift', baseGameType, 'room-b')?.spec.sha256,
+    ).toBe(modeOnly.spec.sha256);
+
+    // 2. Mode archive WITH extra custom units
+    const modePlus = svc.buildModeArchiveForGameType(
+      'moba-rift',
+      baseGameType,
+      'room-plus',
+      ['zzz_extra_tank'],
+    );
+    const modePlusDup = svc.buildModeArchiveForGameType(
+      'moba-rift',
+      baseGameType,
+      'room-plus-2',
+      ['zzz_extra_tank', 'zzz_extra_tank'],
+    );
+    const expectedUnitHash = sha256Hex(Buffer.from('zzz_extra_tank', 'utf8')).slice(
+      0,
+      12,
+    );
+    expect(modePlus.spec.id).toBe(`moba-rift-plus-${expectedUnitHash}`);
+    expect(modePlus.spec.name).toBe(`MOBA Rift + Custom (${expectedUnitHash})`);
+    expect(modePlus.spec.fileName).toMatch(
+      new RegExp(`^moba-rift-plus-${expectedUnitHash}_[0-9a-f]{12}\\.sdz$`),
+    );
+    expect(modePlusDup.spec.sha256).toBe(modePlus.spec.sha256);
+    expect(modePlusDup.archivePath).toBe(modePlus.archivePath);
+
+    execFileSync('unzip', ['-t', modePlus.archivePath], { stdio: 'pipe' });
+
+    const modePlusZip = inspectZip(modePlus.archivePath);
+    expect([...modePlusZip.names].sort()).toEqual([
+      'language/en/zzz_moba_units.json',
+      'language/en/zzz_within_reason_custom_units.json',
+      'luarules/configs/zzz_moba_config.lua',
+      'luarules/gadgets/zzz_moba_mode.lua',
+      'luarules/gadgets/zzz_mutator_buildoptions.lua',
+      'luaui/widgets/zzz_moba_hud.lua',
+      'modinfo.lua',
+      'objects3d/zzz_extra_tank.s3o',
+      'objects3d/zzz_moba_tower.s3o',
+      'scripts/zzz_moba_tower.lua',
+      'unitpics/zzz_moba_tower.dds',
+      'units/zzz_extra_tank.lua',
+      'units/zzz_moba_tower.lua',
+      'unittextures/zzz_moba_tower_1.png',
+    ]);
+    expect(modePlusZip.texts['units/zzz_extra_tank.lua']).toContain(
+      'Spring.GetModOptions',
+    );
+    expect(modePlusZip.texts['units/zzz_extra_tank.lua']).toContain(
+      'barcu_zzz_extra_tank_health_mult',
+    );
+    expect(modePlusZip.texts['luarules/gadgets/zzz_mutator_buildoptions.lua']).toContain(
+      'zzz_extra_tank',
+    );
+    expect(modePlusZip.texts['luarules/gadgets/zzz_mutator_buildoptions.lua']).toContain(
+      'GG.DynamicBuildOptions.Add',
+    );
+    const customLang = JSON.parse(
+      modePlusZip.texts['language/en/zzz_within_reason_custom_units.json'],
+    ) as {
+      units: { names: Record<string, string>; descriptions: Record<string, string> };
+    };
+    expect(customLang.units.names).toEqual({ zzz_extra_tank: 'Extra Tank' });
+    expect(modePlusZip.texts['modinfo.lua']).toContain(
+      `name = "MOBA Rift + Custom (${expectedUnitHash})",`,
+    );
+    expect(modePlusZip.texts['modinfo.lua']).toContain(`"${baseGameType}"`);
+
+    expect(
+      svc.getCachedArchiveById(modePlus.spec.id, 'room-lookup')?.spec.sha256,
+    ).toBe(modePlus.spec.sha256);
+    expect(
+      svc.getBuiltArchive(modePlus.spec.id, baseGameType, 'room-lookup')?.spec
+        .sha256,
+    ).toBe(modePlus.spec.sha256);
+  });
+
+  it('rejects conflicting asset paths when composing extra custom units onto a mode pack', () => {
+    const { mutatorsDir, cacheDir } = createTempMutatorEnv();
+
+    writePack(
+      mutatorsDir,
+      'conflict-mode',
+      {
+        id: 'conflict-mode',
+        name: 'Conflict Mode',
+        shortName: 'CFM',
+        version: 'v1',
+        mutator: 'ConflictMode',
+        kind: 'mode',
+        description: 'Mode with conflicting asset',
+        units: [],
+      },
+      {
+        'units/shared_unit.lua': 'return { shared_unit = { name = "Mode Version" } }\n',
+      },
+    );
+
+    writePack(
+      mutatorsDir,
+      'conflict-units',
+      {
+        id: 'conflict-units',
+        name: 'Conflict Units',
+        shortName: 'CFU',
+        version: 'v1',
+        mutator: 'ConflictUnits',
+        kind: 'units',
+        description: 'Unit pack colliding with mode pack',
+        units: [
+          {
+            id: 'shared_unit',
+            name: 'Shared Unit',
+            kind: 'unit',
+            description: 'Collides with mode pack',
+            files: ['units/shared_unit.lua'],
+          },
+        ],
+      },
+      {
+        'units/shared_unit.lua': 'return { shared_unit = { name = "Unit Version" } }\n',
+      },
+    );
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+    });
+
+    expect(() =>
+      svc.buildModeArchiveForGameType(
+        'conflict-mode',
+        'Beyond All Reason test-28000',
+        'room-conflict',
+        ['shared_unit'],
+      ),
+    ).toThrow(/Conflicting asset path "units\/shared_unit\.lua"/);
+  });
+
+  it('lets fresh MutatorService delegate mode packs through buildPackForGameType even with file-listed units', () => {
+    const { mutatorsDir, cacheDir } = createTempMutatorEnv();
+
+    writePack(
+      mutatorsDir,
+      'fresh-mode',
+      {
+        id: 'fresh-mode',
+        name: 'Fresh Mode',
+        shortName: 'FRM',
+        version: 'v1',
+        mutator: 'FreshMode',
+        kind: 'mode',
+        description: 'Cold-cache delegation test',
+        units: [
+          {
+            id: 'zzz_fresh_unit',
+            name: 'Fresh Unit',
+            kind: 'unit',
+            description: 'Listed unit',
+            files: ['units/zzz_fresh_unit.lua'],
+          },
+        ],
+      },
+      {
+        'units/zzz_fresh_unit.lua': 'return { zzz_fresh_unit = { name = "Fresh" } }\n',
+        'luarules/gadgets/zzz_fresh_gadget.lua': '-- gadget\n',
+        'luaui/widgets/zzz_fresh_widget.lua': '-- widget\n',
+      },
+    );
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+    });
+
+    const built = svc.buildPackForGameType(
+      'fresh-mode',
+      'Beyond All Reason test-28000',
+      'room-fresh',
+    );
+    const out = execFileSync(
+      'python3',
+      [
+        '-c',
+        'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps(sorted(zf.namelist())))',
+        built.archivePath,
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(JSON.parse(out)).toEqual([
+      'luarules/gadgets/zzz_fresh_gadget.lua',
+      'luaui/widgets/zzz_fresh_widget.lua',
+      'modinfo.lua',
+      'units/zzz_fresh_unit.lua',
+    ]);
   });
 });
 
