@@ -27,7 +27,7 @@ return {
 		seismicsignature = 0,
 		selfdestructas = "largeBuildingExplosionGenericSelfd",
 		sightdistance = 320,
-		yardmap = "h cbbbbbbc bssssssb bsssossb bsobbssb bssbbosb bssosssb bssssssb cbbbbbbc",
+		yardmap = "h cbbbbbbc bssssssb bssssssb bssoossb bssoossb bssssssb bssssssb cbbbbbbc",
 		customparams = {
 			cvbuildable = true,
 			metal_extractor = 8,
