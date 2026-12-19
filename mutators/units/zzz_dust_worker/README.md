@@ -14,7 +14,7 @@ The Worker can build the Stinger Site (three rotating missile crews) and SCUD St
 
 The rigs use low-poly articulated S3O pieces. The Worker swings a shovel during construction, the group marches out of phase, and vehicles have driven wheels, moving pennants, weapon recoil and rotating mounts. Quad Cannon cycles through four firing points. The Buggy and SCUD hide spent rounds until reload.
 
-The pack includes 129 newly recorded Ogg Vorbis voice clips and 28 unnumbered fallback files. The new ElevenLabs v4 scripts and casting notes are in [voices.json](source/voices.json). Rebuilding meshes leaves the audio unchanged.
+The pack includes 129 Ogg Vorbis replies recorded with the custom ElevenLabs voice Dust Column - Veteran 1 and 28 WAV fallbacks from the same takes. The clips retain the original pitch and timing of the performances. Editing is limited to trimming, level matching and brief fades. The new ElevenLabs v4 scripts and casting notes are in [voices.json](source/voices.json). Rebuilding meshes leaves the audio unchanged.
 
 BAR strips UnitDef selection and order sounds. Each folder therefore carries its own LuaUI widget. Only the alphabetically first enabled Dust Column unit keeps its widget running. It reads dustvoice from the enabled definitions, plays audio paths directly and limits replies to one per 1.25 seconds. This includes a fallback for direct orders. Spectators, opponents, automatic orders and selection shrinkage do not trigger replies. Numbered Ogg clips (or local WAVs) for select, ok, attack, build and repair cycle by event.
 
