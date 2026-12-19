@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """
-Generator & verifier for the custom BAR mutator pack `mutators/within-reason-test-pack/`.
+Generator & verifier for the 4 example standalone custom units & buildings
+under `mutators/units/<unit_id>/`.
 
-Generates:
-  - 4 multi-piece binary `.s3o` 3D models under `objects3d/`
-  - 8 512x512 RGBA `.png` textures (`*_1.png` diffuse+teamcolor, `*_2.png` glow+spec) under `unittextures/`
-  - 4 128x128 uncompressed BGRA `.dds` build icons under `unitpics/`
-  - 4 BAR UnitDef `.lua` files under `units/`
-  - 4 LUS animation `.lua` scripts under `scripts/`
-  - `language/en/zzz_within_reason_test_pack.json`
-  - `luarules/gadgets/zzz_mutator_buildoptions.lua`
-  - `pack.json`
+Generates for each example unit/building:
+  - `unit.json` (manifest with modes, category, author, tags, builders, and options)
+  - `objects3d/<id>.s3o` (multi-piece binary 3D model)
+  - `unittextures/<id>_1.png` & `<id>_2.png` (512x512 RGBA diffuse+teamcolor & glow+spec)
+  - `unitpics/<id>.dds` (128x128 uncompressed BGRA build icon)
+  - `units/<id>.lua` (BAR UnitDef)
+  - `scripts/<id>.lua` (LUS animation script)
 
 Usage:
   python3 scripts/generate-test-mutator.py
@@ -30,7 +29,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-PACK_DIR = ROOT_DIR / "mutators" / "within-reason-test-pack"
+UNITS_ROOT = ROOT_DIR / "mutators" / "units"
 
 # Safe inset UV bounds for the 4 texture atlas quadrants (top-left origin matches PNG glTexImage2D)
 # Q0: [0.0..0.5, 0.0..0.5] = Main dark armor plating
@@ -900,8 +899,9 @@ def generate_unit_textures(
     arr2[:, :, 3] = 255
     tex2 = Image.fromarray(arr2, "RGBA")
 
-    p1 = PACK_DIR / "unittextures" / f"{unit_id}_1.png"
-    p2 = PACK_DIR / "unittextures" / f"{unit_id}_2.png"
+    unit_dir = UNITS_ROOT / unit_id
+    p1 = unit_dir / "unittextures" / f"{unit_id}_1.png"
+    p2 = unit_dir / "unittextures" / f"{unit_id}_2.png"
     p1.parent.mkdir(parents=True, exist_ok=True)
     tex1.save(p1, "PNG")
     tex2.save(p2, "PNG")
@@ -1072,7 +1072,7 @@ def render_build_icon_dds(
         0, 0, 0, 0,
     )
     assert len(header) == 128
-    out_path = PACK_DIR / "unitpics" / f"{unit_id}.dds"
+    out_path = UNITS_ROOT / unit_id / "unitpics" / f"{unit_id}.dds"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(header + bgra)
     return out_path
@@ -1650,126 +1650,269 @@ end
 """,
 }
 
-I18N_DATA = {
-    "units": {
-        "names": {
-            "zzz_test_arc_spire": "Arc Spire",
-            "zzz_test_rail_bastion": "Railgun Bastion",
-            "zzz_test_prism_tank": "Prism Vanguard",
-            "zzz_test_sky_striker": "Sky Striker",
+UNIT_MANIFESTS: Dict[str, dict] = {
+    "zzz_test_arc_spire": {
+        "id": "zzz_test_arc_spire",
+        "name": "Arc Spire",
+        "kind": "building",
+        "category": "economy",
+        "description": "Custom Energy Pylon (+120 E/s)",
+        "author": "Within Reason",
+        "modes": ["standard", "moba"],
+        "tags": ["energy", "pylon", "economy"],
+        "builders": {
+            "commander": ["armcom", "corcom", "legcom"],
+            "t1": ["armck", "corck", "legck", "armcv", "corcv", "legcv", "armca", "corca", "legca"],
+            "t2": ["armack", "corack", "legack", "armacv", "coracv", "legacv"],
         },
-        "descriptions": {
-            "zzz_test_arc_spire": "Custom Energy Pylon (+120 E/s, 400 Storage)",
-            "zzz_test_rail_bastion": "Custom Twin-Rail Heavy Defense Turret",
-            "zzz_test_prism_tank": "Custom Prismatic Beam Assault Tank",
-            "zzz_test_sky_striker": "Custom Twin-Turbine Plasma Gunship",
+        "options": [
+            {
+                "key": "commander_buildable",
+                "type": "bool",
+                "label": "Commander can build directly",
+                "default": True,
+                "effect": {"kind": "builder_group", "group": "commander"},
+            },
+            {
+                "key": "constructor_tier",
+                "type": "list",
+                "label": "Constructor tier",
+                "default": "both",
+                "items": [
+                    {"key": "t1", "name": "T1 Constructors", "builderGroups": ["t1"]},
+                    {"key": "t2", "name": "T2 Constructors", "builderGroups": ["t2"]},
+                    {"key": "both", "name": "T1 & T2 Constructors", "builderGroups": ["t1", "t2"]},
+                    {"key": "none", "name": "Commander only", "builderGroups": []},
+                ],
+            },
+            {
+                "key": "cost_mult",
+                "type": "number",
+                "label": "Cost multiplier",
+                "min": 0.25,
+                "max": 3.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "unitdef_scale", "fields": ["metalcost", "energycost", "buildtime"]},
+            },
+            {
+                "key": "health_mult",
+                "type": "number",
+                "label": "Health multiplier",
+                "min": 0.25,
+                "max": 4.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "unitdef_scale", "fields": ["health"]},
+            },
+            {
+                "key": "energy_mult",
+                "type": "number",
+                "label": "Energy output multiplier",
+                "min": 0.25,
+                "max": 4.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "unitdef_scale", "fields": ["energymake"]},
+            },
+        ],
+    },
+    "zzz_test_rail_bastion": {
+        "id": "zzz_test_rail_bastion",
+        "name": "Railgun Bastion",
+        "kind": "building",
+        "category": "defense",
+        "description": "Custom Twin-Rail Heavy Defense Turret",
+        "author": "Within Reason",
+        "modes": ["standard"],
+        "tags": ["turret", "railgun", "defense"],
+        "builders": {
+            "commander": ["armcom", "corcom", "legcom"],
+            "t1": ["armck", "corck", "legck", "armcv", "corcv", "legcv", "armca", "corca", "legca"],
+            "t2": ["armack", "corack", "legack", "armacv", "coracv", "legacv"],
         },
-    }
-}
-
-GADGET_LUA = """local gadget = gadget
-
-function gadget:GetInfo()
-\treturn {
-\t\tname = "Within Reason Custom Mutator Build Options",
-\t\tdesc = "Registers custom mutator units and buildings via GG.DynamicBuildOptions",
-\t\tauthor = "Within Reason Custom Pack",
-\t\tdate = "2026.12.18",
-\t\tlicense = "GNU GPL, v2 or later",
-\t\tlayer = 1,
-\t\tenabled = true,
-\t}
-end
-
-if not gadgetHandler:IsSyncedCode() then
-\treturn
-end
-
-local BUILD_MAP = {
-\tzzz_test_arc_spire = {
-\t\t"armcom", "corcom", "legcom",
-\t\t"armck", "corck", "legck",
-\t\t"armcv", "corcv", "legcv",
-\t\t"armca", "corca", "legca",
-\t\t"armack", "corack", "legack",
-\t\t"armacv", "coracv", "legacv",
-\t},
-\tzzz_test_rail_bastion = {
-\t\t"armcom", "corcom", "legcom",
-\t\t"armck", "corck", "legck",
-\t\t"armcv", "corcv", "legcv",
-\t\t"armca", "corca", "legca",
-\t\t"armack", "corack", "legack",
-\t\t"armacv", "coracv", "legacv",
-\t},
-\tzzz_test_prism_tank = {
-\t\t"armcom", "corcom", "legcom",
-\t\t"armvp", "corvp", "legvp",
-\t\t"armavp", "coravp", "legavp",
-\t\t"armlab", "corlab", "leglab",
-\t},
-\tzzz_test_sky_striker = {
-\t\t"armcom", "corcom", "legcom",
-\t\t"armap", "corap", "legap",
-\t\t"armaap", "coraap", "legaap",
-\t},
-}
-
-function gadget:Initialize()
-\tif not GG.DynamicBuildOptions or not GG.DynamicBuildOptions.Add then
-\t\tSpring.Log("zzz_mutator_buildoptions", LOG.WARNING, "GG.DynamicBuildOptions.Add unavailable")
-\t\treturn
-\tend
-\tfor builtName, builders in pairs(BUILD_MAP) do
-\t\tlocal builtDef = UnitDefNames[builtName]
-\t\tif builtDef then
-\t\t\tfor _, builderName in ipairs(builders) do
-\t\t\t\tlocal builderDef = UnitDefNames[builderName]
-\t\t\t\tif builderDef then
-\t\t\t\t\tGG.DynamicBuildOptions.Add(builtDef.id, builderDef.id)
-\t\t\t\tend
-\t\t\tend
-\t\tend
-\tend
-end
-"""
-
-PACK_MANIFEST = {
-    "id": "within-reason-test-pack",
-    "name": "Within Reason Test Pack",
-    "shortName": "BRTEST",
-    "version": "custom-v1",
-    "mutator": "WithinReasonTestPack",
-    "description": (
-        "4 fully custom test units & buildings with new 3D models, textures, "
-        "icons, and LUS scripts (Arc Spire, Railgun Bastion, Prism Vanguard, Sky Striker)."
-    ),
-    "units": [
-        {
-            "id": "zzz_test_arc_spire",
-            "name": "Arc Spire",
-            "kind": "building",
-            "description": "Custom Energy Pylon (+120 E/s)",
+        "options": [
+            {
+                "key": "commander_buildable",
+                "type": "bool",
+                "label": "Commander can build directly",
+                "default": True,
+                "effect": {"kind": "builder_group", "group": "commander"},
+            },
+            {
+                "key": "constructor_tier",
+                "type": "list",
+                "label": "Constructor tier",
+                "default": "both",
+                "items": [
+                    {"key": "t1", "name": "T1 Constructors", "builderGroups": ["t1"]},
+                    {"key": "t2", "name": "T2 Constructors", "builderGroups": ["t2"]},
+                    {"key": "both", "name": "T1 & T2 Constructors", "builderGroups": ["t1", "t2"]},
+                    {"key": "none", "name": "Commander only", "builderGroups": []},
+                ],
+            },
+            {
+                "key": "cost_mult",
+                "type": "number",
+                "label": "Cost multiplier",
+                "min": 0.25,
+                "max": 3.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "unitdef_scale", "fields": ["metalcost", "energycost", "buildtime"]},
+            },
+            {
+                "key": "health_mult",
+                "type": "number",
+                "label": "Health multiplier",
+                "min": 0.25,
+                "max": 4.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "unitdef_scale", "fields": ["health"]},
+            },
+            {
+                "key": "damage_mult",
+                "type": "number",
+                "label": "Weapon damage multiplier",
+                "min": 0.25,
+                "max": 4.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "weapon_damage_scale"},
+            },
+        ],
+    },
+    "zzz_test_prism_tank": {
+        "id": "zzz_test_prism_tank",
+        "name": "Prism Vanguard",
+        "kind": "unit",
+        "category": "ground",
+        "description": "Custom Prismatic Beam Assault Tank",
+        "author": "Within Reason",
+        "modes": ["standard"],
+        "tags": ["tank", "laser", "beam"],
+        "builders": {
+            "commander": ["armcom", "corcom", "legcom"],
+            "t1": ["armvp", "corvp", "legvp", "armlab", "corlab", "leglab"],
+            "t2": ["armavp", "coravp", "legavp"],
         },
-        {
-            "id": "zzz_test_rail_bastion",
-            "name": "Railgun Bastion",
-            "kind": "building",
-            "description": "Custom Twin-Rail Heavy Defense Turret",
+        "options": [
+            {
+                "key": "commander_buildable",
+                "type": "bool",
+                "label": "Commander can build directly",
+                "default": False,
+                "effect": {"kind": "builder_group", "group": "commander"},
+            },
+            {
+                "key": "factory_tier",
+                "type": "list",
+                "label": "Factory tier",
+                "default": "t1",
+                "items": [
+                    {"key": "t1", "name": "T1 Factories", "builderGroups": ["t1"]},
+                    {"key": "t2", "name": "T2 Factories", "builderGroups": ["t2"]},
+                    {"key": "both", "name": "T1 & T2 Factories", "builderGroups": ["t1", "t2"]},
+                ],
+            },
+            {
+                "key": "cost_mult",
+                "type": "number",
+                "label": "Cost multiplier",
+                "min": 0.25,
+                "max": 3.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "unitdef_scale", "fields": ["metalcost", "energycost", "buildtime"]},
+            },
+            {
+                "key": "health_mult",
+                "type": "number",
+                "label": "Health multiplier",
+                "min": 0.25,
+                "max": 4.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "unitdef_scale", "fields": ["health"]},
+            },
+            {
+                "key": "damage_mult",
+                "type": "number",
+                "label": "Weapon damage multiplier",
+                "min": 0.25,
+                "max": 4.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "weapon_damage_scale"},
+            },
+        ],
+    },
+    "zzz_test_sky_striker": {
+        "id": "zzz_test_sky_striker",
+        "name": "Sky Striker",
+        "kind": "unit",
+        "category": "air",
+        "description": "Custom Twin-Turbine Plasma Gunship",
+        "author": "Within Reason",
+        "modes": ["standard"],
+        "tags": ["gunship", "air", "plasma"],
+        "builders": {
+            "commander": ["armcom", "corcom", "legcom"],
+            "t1": ["armap", "corap", "legap"],
+            "t2": ["armaap", "coraap", "legaap"],
         },
-        {
-            "id": "zzz_test_prism_tank",
-            "name": "Prism Vanguard",
-            "kind": "unit",
-            "description": "Custom Prismatic Beam Assault Tank",
-        },
-        {
-            "id": "zzz_test_sky_striker",
-            "name": "Sky Striker",
-            "kind": "unit",
-            "description": "Custom Twin-Turbine Plasma Gunship",
-        },
-    ],
+        "options": [
+            {
+                "key": "commander_buildable",
+                "type": "bool",
+                "label": "Commander can build directly",
+                "default": False,
+                "effect": {"kind": "builder_group", "group": "commander"},
+            },
+            {
+                "key": "factory_tier",
+                "type": "list",
+                "label": "Factory tier",
+                "default": "t1",
+                "items": [
+                    {"key": "t1", "name": "T1 Air Plant", "builderGroups": ["t1"]},
+                    {"key": "t2", "name": "T2 Air Plant", "builderGroups": ["t2"]},
+                    {"key": "both", "name": "T1 & T2 Air Plants", "builderGroups": ["t1", "t2"]},
+                ],
+            },
+            {
+                "key": "cost_mult",
+                "type": "number",
+                "label": "Cost multiplier",
+                "min": 0.25,
+                "max": 3.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "unitdef_scale", "fields": ["metalcost", "energycost", "buildtime"]},
+            },
+            {
+                "key": "health_mult",
+                "type": "number",
+                "label": "Health multiplier",
+                "min": 0.25,
+                "max": 4.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "unitdef_scale", "fields": ["health"]},
+            },
+            {
+                "key": "damage_mult",
+                "type": "number",
+                "label": "Weapon damage multiplier",
+                "min": 0.25,
+                "max": 4.0,
+                "step": 0.05,
+                "default": 1.0,
+                "effect": {"kind": "weapon_damage_scale"},
+            },
+        ],
+    },
 }
 
 
@@ -1880,8 +2023,9 @@ def verify_s3o(path: Path, unit_id: str) -> str:
 
 
 def verify_textures(unit_id: str) -> str:
-    p1 = PACK_DIR / "unittextures" / f"{unit_id}_1.png"
-    p2 = PACK_DIR / "unittextures" / f"{unit_id}_2.png"
+    unit_dir = UNITS_ROOT / unit_id
+    p1 = unit_dir / "unittextures" / f"{unit_id}_1.png"
+    p2 = unit_dir / "unittextures" / f"{unit_id}_2.png"
     im1 = Image.open(p1)
     im2 = Image.open(p2)
     assert im1.mode == "RGBA" and im1.size == (512, 512), f"{p1}: {im1.mode} {im1.size}"
@@ -1897,7 +2041,7 @@ def verify_textures(unit_id: str) -> str:
 
 
 def verify_dds(unit_id: str) -> str:
-    p = PACK_DIR / "unitpics" / f"{unit_id}.dds"
+    p = UNITS_ROOT / unit_id / "unitpics" / f"{unit_id}.dds"
     data = p.read_bytes()
     expected_len = 128 + 128 * 128 * 4
     assert len(data) == expected_len, f"{p}: length {len(data)} != {expected_len}"
@@ -1913,30 +2057,8 @@ def verify_dds(unit_id: str) -> str:
 
 
 def main() -> None:
-    PACK_DIR.mkdir(parents=True, exist_ok=True)
+    UNITS_ROOT.mkdir(parents=True, exist_ok=True)
 
-    # Write manifest, i18n, gadget, unitdefs, LUS scripts
-    (PACK_DIR / "pack.json").write_text(json.dumps(PACK_MANIFEST, indent=2) + "\n", encoding="utf-8")
-
-    i18n_path = PACK_DIR / "language" / "en" / "zzz_within_reason_test_pack.json"
-    i18n_path.parent.mkdir(parents=True, exist_ok=True)
-    i18n_path.write_text(json.dumps(I18N_DATA, indent=2) + "\n", encoding="utf-8")
-
-    gadget_path = PACK_DIR / "luarules" / "gadgets" / "zzz_mutator_buildoptions.lua"
-    gadget_path.parent.mkdir(parents=True, exist_ok=True)
-    gadget_path.write_text(GADGET_LUA, encoding="utf-8")
-
-    for unit_id, content in UNITDEF_FILES.items():
-        p = PACK_DIR / "units" / f"{unit_id}.lua"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
-
-    for unit_id, content in LUS_FILES.items():
-        p = PACK_DIR / "scripts" / f"{unit_id}.lua"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
-
-    # Build 3D models, textures, and icons
     builders = {
         "zzz_test_arc_spire": (
             build_arc_spire,
@@ -1960,32 +2082,49 @@ def main() -> None:
         ),
     }
 
+    generated_files: List[Path] = []
     for unit_id, (builder_fn, pal, icon_accent) in builders.items():
+        unit_dir = UNITS_ROOT / unit_id
+        unit_dir.mkdir(parents=True, exist_ok=True)
+
+        manifest_path = unit_dir / "unit.json"
+        manifest_path.write_text(
+            json.dumps(UNIT_MANIFESTS[unit_id], indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+        unitdef_path = unit_dir / "units" / f"{unit_id}.lua"
+        unitdef_path.parent.mkdir(parents=True, exist_ok=True)
+        unitdef_path.write_text(UNITDEF_FILES[unit_id], encoding="utf-8")
+
+        lus_path = unit_dir / "scripts" / f"{unit_id}.lua"
+        lus_path.parent.mkdir(parents=True, exist_ok=True)
+        lus_path.write_text(LUS_FILES[unit_id], encoding="utf-8")
+
         root, rad, h, mid = builder_fn()
-        s3o_path = PACK_DIR / "objects3d" / f"{unit_id}.s3o"
+        s3o_path = unit_dir / "objects3d" / f"{unit_id}.s3o"
         write_s3o(s3o_path, root, f"{unit_id}_1.png", f"{unit_id}_2.png", rad, h, mid)
         t1_path, t2_path = generate_unit_textures(unit_id, *pal)
         render_build_icon_dds(unit_id, root, icon_accent, t1_path, t2_path)
 
+        json.loads(manifest_path.read_text(encoding="utf-8"))
+        generated_files.extend(sorted(p for p in unit_dir.rglob("*") if p.is_file()))
+
     # Verify everything
     forbidden = ("legion", "scavengers", "raptors")
-    all_files = sorted(p for p in PACK_DIR.rglob("*") if p.is_file())
-    for p in all_files:
-        rel = p.relative_to(PACK_DIR).as_posix().lower()
+    for p in generated_files:
+        rel = p.relative_to(UNITS_ROOT).as_posix().lower()
         assert p.name.lower() != "modinfo.lua", f"Forbidden modinfo.lua found: {p}"
         for bad in forbidden:
             assert bad not in rel, f"Forbidden substring {bad!r} in path: {rel}"
 
-    json.loads((PACK_DIR / "pack.json").read_text(encoding="utf-8"))
-    json.loads(i18n_path.read_text(encoding="utf-8"))
-
-    print(f"Generated {len(all_files)} files under {PACK_DIR.relative_to(ROOT_DIR)}:")
-    for p in all_files:
+    print(f"Generated {len(generated_files)} files across {len(builders)} units under {UNITS_ROOT.relative_to(ROOT_DIR)}:")
+    for p in generated_files:
         print(f"  - {p.relative_to(ROOT_DIR)} ({p.stat().st_size} B)")
 
     print("\nVerification:")
     for unit_id in EXPECTED_SPECS:
-        s3o_msg = verify_s3o(PACK_DIR / "objects3d" / f"{unit_id}.s3o", unit_id)
+        s3o_msg = verify_s3o(UNITS_ROOT / unit_id / "objects3d" / f"{unit_id}.s3o", unit_id)
         tex_msg = verify_textures(unit_id)
         dds_msg = verify_dds(unit_id)
         print(f"  [{unit_id}] {s3o_msg} | {tex_msg} | {dds_msg}")

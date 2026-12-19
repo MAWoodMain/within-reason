@@ -1,0 +1,137 @@
+{
+  "id": "zzz_test_arc_spire",
+  "name": "Arc Spire",
+  "kind": "building",
+  "category": "economy",
+  "description": "Custom Energy Pylon (+120 E/s)",
+  "author": "Within Reason",
+  "modes": [
+    "standard",
+    "moba"
+  ],
+  "tags": [
+    "energy",
+    "pylon",
+    "economy"
+  ],
+  "builders": {
+    "commander": [
+      "armcom",
+      "corcom",
+      "legcom"
+    ],
+    "t1": [
+      "armck",
+      "corck",
+      "legck",
+      "armcv",
+      "corcv",
+      "legcv",
+      "armca",
+      "corca",
+      "legca"
+    ],
+    "t2": [
+      "armack",
+      "corack",
+      "legack",
+      "armacv",
+      "coracv",
+      "legacv"
+    ]
+  },
+  "options": [
+    {
+      "key": "commander_buildable",
+      "type": "bool",
+      "label": "Commander can build directly",
+      "default": true,
+      "effect": {
+        "kind": "builder_group",
+        "group": "commander"
+      }
+    },
+    {
+      "key": "constructor_tier",
+      "type": "list",
+      "label": "Constructor tier",
+      "default": "both",
+      "items": [
+        {
+          "key": "t1",
+          "name": "T1 Constructors",
+          "builderGroups": [
+            "t1"
+          ]
+        },
+        {
+          "key": "t2",
+          "name": "T2 Constructors",
+          "builderGroups": [
+            "t2"
+          ]
+        },
+        {
+          "key": "both",
+          "name": "T1 & T2 Constructors",
+          "builderGroups": [
+            "t1",
+            "t2"
+          ]
+        },
+        {
+          "key": "none",
+          "name": "Commander only",
+          "builderGroups": []
+        }
+      ]
+    },
+    {
+      "key": "cost_mult",
+      "type": "number",
+      "label": "Cost multiplier",
+      "min": 0.25,
+      "max": 3.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "metalcost",
+          "energycost",
+          "buildtime"
+        ]
+      }
+    },
+    {
+      "key": "health_mult",
+      "type": "number",
+      "label": "Health multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "health"
+        ]
+      }
+    },
+    {
+      "key": "energy_mult",
+      "type": "number",
+      "label": "Energy output multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "energymake"
+        ]
+      }
+    }
+  ]
+}

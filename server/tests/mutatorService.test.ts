@@ -429,7 +429,7 @@ describe('MutatorService', () => {
     expect(catalog[0].name).toBe('Override Pack');
   });
 
-  it('exposes builders and granular options for all 4 units in within-reason-test-pack and composes partial unit subsets cleanly', () => {
+  it('validates all discovered standalone units in repo mutators/units/ and composes partial unit subsets cleanly', () => {
     const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-granular-cache-'));
     cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
 
@@ -439,23 +439,32 @@ describe('MutatorService', () => {
       cacheDir,
     });
 
-    const catalog = svc.listCatalog();
-    const testPack = catalog.find((p) => p.id === 'within-reason-test-pack');
-    expect(testPack).toBeDefined();
-    expect(testPack!.units.map((u) => u.id)).toEqual([
+    // Legacy within-reason-test-pack is retired
+    expect(svc.hasPack('within-reason-test-pack')).toBe(false);
+
+    // Every unit under mutators/units/ must validate cleanly with zero errors
+    const validation = svc.validateAll();
+    expect(validation.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    expect(validation.ok).toBe(true);
+    expect(validation.checkedUnits.length).toBeGreaterThanOrEqual(4);
+
+    const allUnits = svc.listUnits();
+    const byId = new Map(allUnits.map((u) => [u.id, u]));
+
+    const standardIds = svc.listUnits('standard').map((u) => u.id);
+    const mobaIds = svc.listUnits('moba').map((u) => u.id);
+
+    const exampleIds = [
       'zzz_test_arc_spire',
       'zzz_test_rail_bastion',
       'zzz_test_prism_tank',
       'zzz_test_sky_striker',
-    ]);
-    expect(testPack!.units.map((u) => [u.id, u.category])).toEqual([
-      ['zzz_test_arc_spire', 'economy'],
-      ['zzz_test_rail_bastion', 'defense'],
-      ['zzz_test_prism_tank', 'ground'],
-      ['zzz_test_sky_striker', 'air'],
-    ]);
+    ] as const;
 
-    for (const unit of testPack!.units) {
+    for (const id of exampleIds) {
+      expect(byId.has(id)).toBe(true);
+      expect(standardIds).toContain(id);
+      const unit = byId.get(id)!;
       expect(unit.builders).toBeDefined();
       expect(Object.keys(unit.builders!).sort()).toEqual(['commander', 't1', 't2']);
       expect(unit.options).toBeDefined();
@@ -465,22 +474,30 @@ describe('MutatorService', () => {
       expect(unit.options!.map((o) => o.key)).toContain('health_mult');
     }
 
+    expect(byId.get('zzz_test_arc_spire')?.category).toBe('economy');
+    expect(byId.get('zzz_test_rail_bastion')?.category).toBe('defense');
+    expect(byId.get('zzz_test_prism_tank')?.category).toBe('ground');
+    expect(byId.get('zzz_test_sky_striker')?.category).toBe('air');
+
+    // Mode scoping on example units: Arc Spire opts into standard+moba, others standard-only
+    expect(mobaIds).toContain('zzz_test_arc_spire');
+    expect(mobaIds).not.toContain('zzz_test_prism_tank');
+    expect(mobaIds).not.toContain('zzz_test_rail_bastion');
+    expect(mobaIds).not.toContain('zzz_test_sky_striker');
+
     expect(svc.hasUnit('zzz_test_prism_tank')).toBe(true);
     expect(svc.hasUnit('does_not_exist')).toBe(false);
     expect(svc.hasUnit('../evil')).toBe(false);
 
-    expect(svc.resolveUnitIdsForPacks(['within-reason-test-pack'])).toEqual([
-      'zzz_test_arc_spire',
-      'zzz_test_rail_bastion',
-      'zzz_test_prism_tank',
-      'zzz_test_sky_striker',
-    ]);
     expect(
-      svc.validateUnitIds([
-        'zzz_test_sky_striker',
-        'zzz_test_prism_tank',
-        'zzz_test_sky_striker',
-      ]),
+      svc.validateUnitIds(
+        [
+          'zzz_test_sky_striker',
+          'zzz_test_prism_tank',
+          'zzz_test_sky_striker',
+        ],
+        'standard',
+      ),
     ).toEqual(['zzz_test_prism_tank', 'zzz_test_sky_striker']);
     expect(() => svc.validateUnitIds(['unknown_unit'])).toThrow(
       /Unknown custom unit id/,
@@ -490,10 +507,21 @@ describe('MutatorService', () => {
     );
 
     const baseGameType = 'Beyond All Reason test-28000';
+    // Every discovered unit composes into a valid .sdz
+    for (const unit of allUnits) {
+      const builtUnit = svc.buildComposedUnitsForGameType(
+        [unit.id],
+        baseGameType,
+        'room-all-check',
+      );
+      execFileSync('unzip', ['-t', builtUnit.archivePath], { stdio: 'pipe' });
+    }
+
     const builtSingle = svc.buildComposedUnitsForGameType(
       ['zzz_test_prism_tank'],
       baseGameType,
       'room-granular',
+      'standard',
     );
 
     expect(builtSingle.spec.id).toMatch(/^custom-units-[0-9a-f]{12}$/);
