@@ -313,3 +313,15 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - Upgraded `npm run verify:unit` to accept multiple unit IDs in a single composed `.sdz` smoke test (`10/10` `zzz_eco_*` buildings verified together in 16s).
 - **Agent Guide Expansion (`docs/CUSTOM_UNIT_AGENT_GUIDE.md`, `AGENTS.md`):**
   - Added Visual Progress Checkpoints (concept art & studio Blue/Red 3D renders for early user review), Automated Balance & Pacing Playtesting guidance, and Special BAR Building Recipes & Gotchas (NANO build turrets, `.cob` energy converters, `h ` mex yardmaps, and top-level `unitdef_scale` rules).
+
+---
+
+### 2026-12-19 14:27 UTC — Tier Start (T2 / T3 / T4 Skip-Start Mode), Feature-Pack Composition & Headless Verifier (`feat/tier-start`)
+- **Declarative Feature Pack (`mutators/features/tier-start/`):**
+  - Added `luarules/configs/zzz_tier_start_config.lua` (single source of truth for `FACTORIES`, `CONSTRUCTORS` with `keepT2Constructor` support, `ECONOMY` blueprints with `matchPowerId` pairings, `WATER_ALLOWED_TIERS = { t2 = true }`, `PLACEMENT` constants, and runtime `UnitDefNames` fallback resolution) and `luarules/gadgets/zzz_tier_start.lua` (`GameFrame(1)` smart-placement gadget).
+  - Gadget enforces two-pass nearest-commander metal spot partitioning (`partitionMetalSpots` + `spawnDiscreteMexes` before `spawnBaseForTeam`), descending cumulative factory ladders (`t1 .. targetTier`) with `Spring.Pos2BuildPos(..., facing)` + `Spring.TestMoveOrder` exit-lane clearance, volatile reactor rear spacing, `0.80` energy-stall converter capping, `0.90` storage-clamped resource stockpiles (with `GameFrame(2)` top-up), and T2 coastal vs. pure-water Sea starts (with landlocked fallback).
+- **Mutator Composition, Server Validation & Lobby UI (`mutatorService.ts`, `roomManager.ts`, `shared/src/types.ts`, `web/src/`):**
+  - Extended `MutatorService` with `TIER_START_FEATURE_ID = 'tier-start'` and `buildStandardMutatorForGameType({ unitIds, featureIds, ... })` to compose selected `mutators/units/` and `mutators/features/tier-start/` into one deterministic `custom-std-<hash>.sdz`.
+  - Added `TierStartConfig` / `TierStartBranch` contracts, T4 unit gating (`TIER_START_REQUIRED_T4_UNITS`), T2-only Sea branch guards, `toCustomLaunchPlan()` emission of `zzz_tier_start_*` + ephemeral `quick_start = 'disabled'`, preset persistence (`tierStart`, `bots[].startBranch`), `ModOptionsPanel` Tier Start bar + Eco Scale slider + one-click `Enable T4 Eco` / `Enable Custom T3 Eco` helpers, and `RosterBoard` per-slot `Starting Type` selector.
+- **Headless Engine Verification & Agent Guide (`scripts/verify-tier-start.mjs`, `docs/TIER_START_GUIDE.md`):**
+  - Added isolated `.test-sandbox/` `spring-headless` + `BARb` harness (`npm run verify:tier-start`) covering `t2`, `t2_2x`, `t3_stock`, `t3_custom`, `t4_custom`, `t2_coastal`, and `t2_landlocked` (+ live 78+ stock Armada/Cortex/Legion `UnitDefNames` audit), plus `docs/TIER_START_GUIDE.md` and updated `AGENTS.md` / `HANDOFF.md`.

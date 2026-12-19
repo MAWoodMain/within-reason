@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 ## Current State
 
-- **Active Phase:** Within Reason — Drop-In Custom Units Contributor Workflow, T3/T4 Economy Pack & Agent Guide (`2026-12-19`).
-- **Last Completed Milestone:** Refactored custom units into zero-conflict drop-in folders (`mutators/units/<unit_id>/unit.json`) with per-unit `modes` scoping, validator (`npm run validate:units`), multi-unit isolated headless Recoil verifier (`npm run verify:unit -- <id1> [<id2> ...]`), PR CI, and `docs/CUSTOM_UNIT_AGENT_GUIDE.md`; dogfood-tested the workflow with a cold subagent to add 10 custom-modeled T3 & T4 economy buildings + T2–T4 nano build turrets (`zzz_eco_*`), upgraded `unitValidator.ts` (NANO turrets, high-res `h ` mex yardmaps, `.cob` energy converter warning, `MISSING_SCALED_UNITDEF_FIELD`), fixed `zzz_test_arc_spire` (`energymake = 120`), and expanded the agent guide with visual progress checkpoints, automated playtesting guidance, and BAR building recipes.
+- **Active Phase:** Within Reason — Tier Start (T2 / T3 / T4 Skip-Start Mode), Feature-Pack Composition & Agent Maintenance Guide (`2026-12-19`).
+- **Last Completed Milestone:** Implemented full **Tier Start** skip-start mode (`T2`, `T3`, `T4`) as a declarative feature pack (`mutators/features/tier-start/` with `zzz_tier_start_config.lua` + `zzz_tier_start.lua`), composed alongside enabled custom units via `MutatorService.buildStandardMutatorForGameType`; wired shared contracts (`shared/src/types.ts`), `RoomManager` validation + T4 custom-unit gating + T2-only Sea branch guard + ephemeral `quick_start = 'disabled'` suppression, Web UI controls (`ModOptionsPanel` segmented bar, `Eco Scale` slider, one-click T3/T4 eco helpers, `RosterBoard` per-slot `Starting Type` selector, preset persistence), isolated headless Recoil + `BARb` verifier (`npm run verify:tier-start`), and `docs/TIER_START_GUIDE.md`.
 - **Git Repo:** `~/code/within-reason` → `https://github.com/MAWoodMain/within-reason` (GHCR package `ghcr.io/mawoodmain/within-reason:latest`).
 - **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 
@@ -19,6 +19,8 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 - **Approved Design Spec:** `docs/superpowers/specs/2026-12-17-bar-resume-design.md`
 - **Upstream Sources & Protocol Reference:** `docs/SOURCES.md`
 - **Development Notebook (update at every milestone!):** `docs/DEV_NOTEBOOK.md`
+- **Custom Units Contributor Guide:** `docs/CUSTOM_UNIT_AGENT_GUIDE.md`
+- **Tier Start Maintenance & Extension Guide:** `docs/TIER_START_GUIDE.md`
 - **Phase 1 Plan (Engine Patch & Headless PoC):** `docs/superpowers/plans/2026-12-17-phase1-engine-resume-poc.md`
 - **Phase 2 Plan (Replay Analyzer, Lobby Server & Web UI):** `docs/superpowers/plans/2026-12-17-phase2-lobby-and-analyzer.md`
 - **Phase 3 Plan (Cross-Platform Windows + Linux Local Launcher):** `docs/superpowers/plans/2026-12-17-phase3-cross-platform-launcher.md`
