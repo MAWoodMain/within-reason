@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,12 +10,21 @@ import type {
   BarMutatorUnitOptionEffect,
   BarMutatorUnitOptionListItem,
   BarMutatorUnitSummary,
+  CustomGameMode,
   CustomUnitCategory,
+  CustomUnitMode,
   MutatorArchiveSpec,
+  MutatorDiagnostic,
   MutatorPackKind,
 } from '@within-reason/shared';
 
 import { findRepoRoot } from '../orchestrator/matchRunner.js';
+import {
+  collectSafeUnitFiles,
+  STANDALONE_UNIT_ID_RE,
+  validateBuilderGroupReferences,
+  validateStandaloneUnitDir,
+} from './unitValidator.js';
 import { buildDeterministicZip, type ZipEntryInput } from './zipBuilder.js';
 
 export interface BuiltMutatorArchive {
@@ -26,6 +36,13 @@ export interface BuiltMutatorArchive {
 export interface MutatorServiceOptions {
   mutatorsDirs?: string[];
   cacheDir?: string;
+  quietDiagnostics?: boolean;
+}
+
+export interface MutatorValidationReport {
+  ok: boolean;
+  checkedUnits: string[];
+  diagnostics: MutatorDiagnostic[];
 }
 
 interface DiscoveredUnit extends BarMutatorUnitSummary {
@@ -45,7 +62,8 @@ interface DiscoveredPack {
 }
 
 interface ResolvedUnitEntry {
-  pack: DiscoveredPack;
+  sourceDir: string;
+  sourceLabel: string;
   unit: DiscoveredUnit;
 }
 
@@ -85,6 +103,46 @@ const VALID_UNIT_CATEGORIES = new Set<CustomUnitCategory>([
   'experimental',
   'utility',
 ]);
+
+const VALID_UNIT_MODES = new Set<CustomUnitMode>([
+  'standard',
+  'moba',
+  'internal',
+]);
+
+let cachedLuacAvailable: boolean | null = null;
+function isLuacAvailable(): boolean {
+  if (cachedLuacAvailable !== null) {
+    return cachedLuacAvailable;
+  }
+  try {
+    execFileSync('luac', ['-v'], { stdio: 'ignore' });
+    cachedLuacAvailable = true;
+  } catch {
+    cachedLuacAvailable = false;
+  }
+  return cachedLuacAvailable;
+}
+
+function checkLuaSyntaxWithLuac(luaSource: string): string | null {
+  if (!isLuacAvailable()) {
+    return null;
+  }
+  try {
+    execFileSync('luac', ['-p', '-'], {
+      input: luaSource,
+      stdio: ['pipe', 'ignore', 'pipe'],
+      encoding: 'utf8',
+    });
+    return null;
+  } catch (err) {
+    const stderr =
+      err && typeof err === 'object' && 'stderr' in err
+        ? String((err as { stderr?: unknown }).stderr ?? '').trim()
+        : '';
+    return stderr || (err instanceof Error ? err.message : String(err));
+  }
+}
 
 const INTEGER_UNITDEF_FIELDS = new Set([
   'metalcost',
@@ -403,7 +461,10 @@ function parseUnitOptions(
   return options;
 }
 
-function parseUnitSummary(raw: unknown): DiscoveredUnit | null {
+function parseUnitSummary(
+  raw: unknown,
+  defaultModes?: CustomUnitMode[],
+): DiscoveredUnit | null {
   if (!isPlainObject(raw)) {
     return null;
   }
@@ -412,6 +473,7 @@ function parseUnitSummary(raw: unknown): DiscoveredUnit | null {
     !UNIT_ID_RE.test(raw.id) ||
     typeof raw.name !== 'string' ||
     !raw.name.trim() ||
+    CONTROL_CHAR_RE.test(raw.name) ||
     (raw.kind !== 'unit' && raw.kind !== 'building') ||
     typeof raw.description !== 'string'
   ) {
@@ -427,6 +489,64 @@ function parseUnitSummary(raw: unknown): DiscoveredUnit | null {
       return null;
     }
     category = raw.category as CustomUnitCategory;
+  }
+
+  let author: string | undefined;
+  if (raw.author !== undefined) {
+    if (
+      typeof raw.author !== 'string' ||
+      raw.author.trim().length === 0 ||
+      raw.author.trim().length > 64 ||
+      CONTROL_CHAR_RE.test(raw.author)
+    ) {
+      return null;
+    }
+    author = raw.author.trim();
+  }
+
+  let modes: CustomUnitMode[] | undefined;
+  if (raw.modes !== undefined) {
+    if (!Array.isArray(raw.modes)) {
+      return null;
+    }
+    const seenModes = new Set<CustomUnitMode>();
+    modes = [];
+    for (const m of raw.modes) {
+      if (typeof m !== 'string' || !VALID_UNIT_MODES.has(m as CustomUnitMode)) {
+        return null;
+      }
+      const modeVal = m as CustomUnitMode;
+      if (!seenModes.has(modeVal)) {
+        seenModes.add(modeVal);
+        modes.push(modeVal);
+      }
+    }
+  } else if (defaultModes !== undefined) {
+    modes = [...defaultModes];
+  }
+
+  let tags: string[] | undefined;
+  if (raw.tags !== undefined) {
+    if (!Array.isArray(raw.tags)) {
+      return null;
+    }
+    const seenTags = new Set<string>();
+    tags = [];
+    for (const t of raw.tags) {
+      if (
+        typeof t !== 'string' ||
+        t.trim().length === 0 ||
+        t.trim().length > 32 ||
+        CONTROL_CHAR_RE.test(t)
+      ) {
+        return null;
+      }
+      const cleanTag = t.trim();
+      if (!seenTags.has(cleanTag)) {
+        seenTags.add(cleanTag);
+        tags.push(cleanTag);
+      }
+    }
   }
 
   let files: string[] | undefined;
@@ -464,10 +584,129 @@ function parseUnitSummary(raw: unknown): DiscoveredUnit | null {
     kind: raw.kind,
     ...(category !== undefined ? { category } : {}),
     description: raw.description,
+    ...(author !== undefined ? { author } : {}),
+    ...(modes !== undefined ? { modes } : {}),
+    ...(tags !== undefined ? { tags } : {}),
     ...(files !== undefined ? { files } : {}),
     ...(builders !== undefined ? { builders } : {}),
     ...(options !== undefined ? { options } : {}),
   };
+}
+
+function parseUnitManifestFile(
+  manifestPath: string,
+  dirName: string,
+): { unit: DiscoveredUnit | null; diagnostics: MutatorDiagnostic[] } {
+  const diagnostics: MutatorDiagnostic[] = [];
+  if (!fs.existsSync(manifestPath)) {
+    diagnostics.push({
+      sourcePath: manifestPath,
+      unitId: dirName,
+      severity: 'error',
+      code: 'MISSING_UNIT_MANIFEST',
+      message: `Missing required unit.json in "${dirName}"`,
+    });
+    return { unit: null, diagnostics };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  } catch (err) {
+    diagnostics.push({
+      sourcePath: manifestPath,
+      unitId: dirName,
+      severity: 'error',
+      code: 'INVALID_JSON',
+      message: `Failed to parse unit.json: ${err instanceof Error ? err.message : String(err)}`,
+    });
+    return { unit: null, diagnostics };
+  }
+
+  if (!isPlainObject(parsed)) {
+    diagnostics.push({
+      sourcePath: manifestPath,
+      unitId: dirName,
+      severity: 'error',
+      code: 'INVALID_UNIT_MANIFEST',
+      message: 'unit.json must be a JSON object',
+    });
+    return { unit: null, diagnostics };
+  }
+
+  const unit = parseUnitSummary(parsed, ['standard']);
+  if (!unit) {
+    const rawId = typeof parsed.id === 'string' ? parsed.id : dirName;
+    const problems: string[] = [];
+    if (typeof parsed.id !== 'string' || !UNIT_ID_RE.test(parsed.id)) {
+      problems.push('invalid "id"');
+    }
+    if (typeof parsed.name !== 'string' || !parsed.name.trim() || CONTROL_CHAR_RE.test(parsed.name)) {
+      problems.push('invalid "name"');
+    }
+    if (parsed.kind !== 'unit' && parsed.kind !== 'building') {
+      problems.push('"kind" must be "unit" or "building"');
+    }
+    if (typeof parsed.description !== 'string') {
+      problems.push('"description" must be a string');
+    }
+    if (
+      parsed.category !== undefined &&
+      (typeof parsed.category !== 'string' ||
+        !VALID_UNIT_CATEGORIES.has(parsed.category as CustomUnitCategory))
+    ) {
+      problems.push('invalid "category"');
+    }
+    if (
+      parsed.author !== undefined &&
+      (typeof parsed.author !== 'string' ||
+        !parsed.author.trim() ||
+        parsed.author.trim().length > 64 ||
+        CONTROL_CHAR_RE.test(parsed.author))
+    ) {
+      problems.push('invalid "author"');
+    }
+    if (parsed.modes !== undefined) {
+      if (
+        !Array.isArray(parsed.modes) ||
+        parsed.modes.some(
+          (m) => typeof m !== 'string' || !VALID_UNIT_MODES.has(m as CustomUnitMode),
+        )
+      ) {
+        problems.push('"modes" must be an array of "standard", "moba", or "internal"');
+      }
+    }
+    if (parsed.tags !== undefined) {
+      if (
+        !Array.isArray(parsed.tags) ||
+        parsed.tags.some(
+          (t) =>
+            typeof t !== 'string' ||
+            !t.trim() ||
+            t.trim().length > 32 ||
+            CONTROL_CHAR_RE.test(t),
+        )
+      ) {
+        problems.push('invalid "tags" array');
+      }
+    }
+    if (parseUnitBuilders(parsed.builders) === null) {
+      problems.push('invalid "builders" map');
+    }
+    if (parseUnitOptions(parsed.options) === null) {
+      problems.push('invalid "options" array');
+    }
+    diagnostics.push({
+      sourcePath: manifestPath,
+      unitId: rawId,
+      severity: 'error',
+      code: 'INVALID_UNIT_MANIFEST',
+      message: `Invalid unit.json schema: ${problems.length > 0 ? problems.join('; ') : 'failed field validation'}`,
+    });
+    return { unit: null, diagnostics };
+  }
+
+  return { unit, diagnostics };
 }
 
 function cloneUnitSummary(unit: DiscoveredUnit): BarMutatorUnitSummary {
@@ -477,6 +716,9 @@ function cloneUnitSummary(unit: DiscoveredUnit): BarMutatorUnitSummary {
     kind: unit.kind,
     ...(unit.category !== undefined ? { category: unit.category } : {}),
     description: unit.description,
+    ...(unit.author !== undefined ? { author: unit.author } : {}),
+    ...(unit.modes !== undefined ? { modes: [...unit.modes] } : {}),
+    ...(unit.tags !== undefined ? { tags: [...unit.tags] } : {}),
   };
   if (unit.builders !== undefined) {
     const buildersCopy: Record<string, string[]> = {};
@@ -554,10 +796,12 @@ function parsePackManifest(packDir: string): DiscoveredPack | null {
     kind = parsed.kind;
   }
 
+  const defaultModes: CustomUnitMode[] =
+    kind === 'mode' ? ['internal'] : ['standard'];
   const units: DiscoveredUnit[] = [];
   const seenUnitIds = new Set<string>();
   for (const rawUnit of parsed.units) {
-    const unit = parseUnitSummary(rawUnit);
+    const unit = parseUnitSummary(rawUnit, defaultModes);
     if (!unit || seenUnitIds.has(unit.id)) {
       return null;
     }
@@ -982,11 +1226,15 @@ function buildArchiveResult(
 export class MutatorService {
   private readonly mutatorsDirs: string[];
   private readonly cacheDir: string;
+  private readonly quietDiagnostics: boolean;
+  private readonly warnedDiagnosticKeys = new Set<string>();
+  private lastDiscoveryDiagnostics: MutatorDiagnostic[] = [];
   private readonly builtCache = new Map<string, CachedBuildEntry>();
   private readonly composedByIdAndGame = new Map<string, CachedBuildEntry>();
   private readonly cachedByArchiveId = new Map<string, CachedBuildEntry>();
 
   constructor(options?: MutatorServiceOptions) {
+    this.quietDiagnostics = Boolean(options?.quietDiagnostics);
     this.cacheDir = path.resolve(
       options?.cacheDir?.trim()
         ? options.cacheDir.trim()
@@ -1016,6 +1264,141 @@ export class MutatorService {
     this.mutatorsDirs = deduped;
   }
 
+  private emitDiscoveryDiagnostics(diagnostics: MutatorDiagnostic[]): void {
+    this.lastDiscoveryDiagnostics = diagnostics;
+    if (this.quietDiagnostics) {
+      return;
+    }
+    for (const diag of diagnostics) {
+      if (diag.severity !== 'error') {
+        continue;
+      }
+      const key = `${diag.sourcePath}::${diag.code}::${diag.message}`;
+      if (this.warnedDiagnosticKeys.has(key)) {
+        continue;
+      }
+      this.warnedDiagnosticKeys.add(key);
+      console.warn(
+        `[MutatorService] ${diag.code} (${diag.sourcePath}): ${diag.message}`,
+      );
+    }
+  }
+
+  getDiscoveryDiagnostics(): MutatorDiagnostic[] {
+    this.discoverStandaloneUnits();
+    return this.lastDiscoveryDiagnostics.map((d) => ({ ...d }));
+  }
+
+  private discoverStandaloneUnits(): Map<string, ResolvedUnitEntry> {
+    const units = new Map<string, ResolvedUnitEntry>();
+    const diagnostics: MutatorDiagnostic[] = [];
+
+    for (const rootDir of this.mutatorsDirs) {
+      const unitsRoot = path.join(rootDir, 'units');
+      if (!fs.existsSync(unitsRoot)) {
+        continue;
+      }
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(unitsRoot, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      entries.sort((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+      );
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) {
+          continue;
+        }
+        const unitDir = path.join(unitsRoot, entry.name);
+        let isDir = entry.isDirectory();
+        if (!isDir && entry.isSymbolicLink()) {
+          try {
+            isDir = fs.statSync(unitDir).isDirectory();
+          } catch {
+            isDir = false;
+          }
+        }
+        if (!isDir) {
+          continue;
+        }
+
+        const manifestPath = path.join(unitDir, 'unit.json');
+        const { unit, diagnostics: parseDiags } = parseUnitManifestFile(
+          manifestPath,
+          entry.name,
+        );
+        if (parseDiags.length > 0) {
+          diagnostics.push(...parseDiags);
+          continue;
+        }
+        if (!unit) {
+          continue;
+        }
+        if (!STANDALONE_UNIT_ID_RE.test(entry.name) || !STANDALONE_UNIT_ID_RE.test(unit.id)) {
+          diagnostics.push({
+            sourcePath: manifestPath,
+            unitId: unit.id,
+            severity: 'error',
+            code: 'INVALID_UNIT_ID',
+            message: `Standalone unit "${unit.id}" in folder "${entry.name}" must match /^zzz_[a-z0-9_]{1,60}$/`,
+          });
+          continue;
+        }
+        if (unit.id !== entry.name) {
+          diagnostics.push({
+            sourcePath: manifestPath,
+            unitId: unit.id,
+            severity: 'error',
+            code: 'FOLDER_ID_MISMATCH',
+            message: `Folder name "${entry.name}" does not match unit.json id "${unit.id}"`,
+          });
+          continue;
+        }
+
+        const builderDiags = validateBuilderGroupReferences(unit, manifestPath);
+        if (builderDiags.length > 0) {
+          diagnostics.push(...builderDiags);
+          continue;
+        }
+
+        const collected = collectSafeUnitFiles(unitDir, unit.id);
+        if (collected.diagnostics.some((d) => d.severity === 'error')) {
+          diagnostics.push(...collected.diagnostics);
+          continue;
+        }
+        if (!collected.files.includes(`units/${unit.id}.lua`)) {
+          diagnostics.push({
+            sourcePath: path.join(unitDir, 'units', `${unit.id}.lua`),
+            unitId: unit.id,
+            severity: 'error',
+            code: 'MISSING_UNITDEF_LUA',
+            message: `Required UnitDef file "units/${unit.id}.lua" not found`,
+          });
+          continue;
+        }
+
+        if (units.has(unit.id)) {
+          continue;
+        }
+        const resolvedFiles =
+          unit.files && unit.files.length > 0 ? unit.files : collected.files;
+        units.set(unit.id, {
+          sourceDir: unitDir,
+          sourceLabel: `unit "${unit.id}"`,
+          unit: {
+            ...unit,
+            files: resolvedFiles,
+          },
+        });
+      }
+    }
+
+    this.emitDiscoveryDiagnostics(diagnostics);
+    return units;
+  }
+
   private discoverPacks(): Map<string, DiscoveredPack> {
     const packs = new Map<string, DiscoveredPack>();
     for (const rootDir of this.mutatorsDirs) {
@@ -1032,7 +1415,7 @@ export class MutatorService {
         a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
       );
       for (const entry of entries) {
-        if (entry.name.startsWith('.')) {
+        if (entry.name.startsWith('.') || entry.name === 'units') {
           continue;
         }
         const packDir = path.join(rootDir, entry.name);
@@ -1060,18 +1443,36 @@ export class MutatorService {
   private buildUnitIndex(
     packs: Map<string, DiscoveredPack>,
   ): Map<string, ResolvedUnitEntry> {
-    const index = new Map<string, ResolvedUnitEntry>();
+    const index = this.discoverStandaloneUnits();
     for (const pack of packs.values()) {
       if (pack.kind === 'mode') {
         continue;
       }
       for (const unit of pack.units) {
         if (!index.has(unit.id)) {
-          index.set(unit.id, { pack, unit });
+          index.set(unit.id, {
+            sourceDir: pack.dir,
+            sourceLabel: `pack "${pack.id}"`,
+            unit,
+          });
         }
       }
     }
     return index;
+  }
+
+  listUnits(gameMode?: CustomGameMode): BarMutatorUnitSummary[] {
+    const unitIndex = this.buildUnitIndex(this.discoverPacks());
+    const out: BarMutatorUnitSummary[] = [];
+    for (const entry of unitIndex.values()) {
+      const modes = entry.unit.modes ?? ['standard'];
+      if (gameMode !== undefined && !modes.includes(gameMode)) {
+        continue;
+      }
+      out.push(cloneUnitSummary(entry.unit));
+    }
+    out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return out;
   }
 
   listCatalog(): BarMutatorCatalogEntry[] {
@@ -1084,6 +1485,206 @@ export class MutatorService {
       kind: pack.kind,
       units: pack.units.map(cloneUnitSummary),
     }));
+  }
+
+  validateAll(filterUnitIds?: string[]): MutatorValidationReport {
+    const filterSet =
+      filterUnitIds && filterUnitIds.length > 0
+        ? new Set(filterUnitIds.map((id) => id.trim()).filter(Boolean))
+        : null;
+
+    const diagnostics: MutatorDiagnostic[] = [];
+    const checkedUnits: string[] = [];
+    const seenIds = new Map<string, string>();
+    const validEntries: ResolvedUnitEntry[] = [];
+    const foundFilterIds = new Set<string>();
+
+    for (const rootDir of this.mutatorsDirs) {
+      const unitsRoot = path.join(rootDir, 'units');
+      if (!fs.existsSync(unitsRoot)) {
+        continue;
+      }
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(unitsRoot, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      entries.sort((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+      );
+
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) {
+          continue;
+        }
+        const unitDir = path.join(unitsRoot, entry.name);
+        let isDir = entry.isDirectory();
+        if (!isDir && entry.isSymbolicLink()) {
+          try {
+            isDir = fs.statSync(unitDir).isDirectory();
+          } catch {
+            isDir = false;
+          }
+        }
+        if (!isDir) {
+          continue;
+        }
+
+        const manifestPath = path.join(unitDir, 'unit.json');
+        const { unit: parsedUnit, diagnostics: parseDiags } =
+          parseUnitManifestFile(manifestPath, entry.name);
+        const effectiveId = parsedUnit?.id ?? entry.name;
+
+        if (filterSet && !filterSet.has(entry.name) && !filterSet.has(effectiveId)) {
+          continue;
+        }
+        if (filterSet) {
+          if (filterSet.has(entry.name)) foundFilterIds.add(entry.name);
+          if (filterSet.has(effectiveId)) foundFilterIds.add(effectiveId);
+        }
+
+        checkedUnits.push(effectiveId);
+
+        const prevDir = seenIds.get(effectiveId);
+        if (prevDir) {
+          diagnostics.push({
+            sourcePath: unitDir,
+            unitId: effectiveId,
+            severity: 'error',
+            code: 'DUPLICATE_UNIT_ID',
+            message: `Duplicate unit id "${effectiveId}" (already defined in "${prevDir}")`,
+          });
+          continue;
+        }
+        seenIds.set(effectiveId, unitDir);
+
+        const validated = validateStandaloneUnitDir(
+          unitDir,
+          entry.name,
+          parsedUnit,
+          parseDiags,
+        );
+        diagnostics.push(...validated.diagnostics);
+
+        const hasDirError = validated.diagnostics.some(
+          (d) => d.severity === 'error',
+        );
+        if (!hasDirError && parsedUnit) {
+          const resolvedFiles =
+            parsedUnit.files && parsedUnit.files.length > 0
+              ? parsedUnit.files
+              : validated.files;
+          const resolvedEntry: ResolvedUnitEntry = {
+            sourceDir: unitDir,
+            sourceLabel: `unit "${parsedUnit.id}"`,
+            unit: {
+              ...parsedUnit,
+              files: resolvedFiles,
+            },
+          };
+
+          // Verify individual archive composition and Lua syntax in memory
+          try {
+            const entriesMap = new Map<string, Buffer>();
+            this.appendResolvedUnitEntries(
+              entriesMap,
+              [resolvedEntry],
+              `unit "${parsedUnit.id}"`,
+            );
+            for (const [relPath, buf] of entriesMap.entries()) {
+              if (relPath.endsWith('.lua')) {
+                const luaErr = checkLuaSyntaxWithLuac(buf.toString('utf8'));
+                if (luaErr) {
+                  diagnostics.push({
+                    sourcePath: path.join(unitDir, relPath),
+                    unitId: parsedUnit.id,
+                    severity: 'error',
+                    code: 'LUA_SYNTAX_ERROR',
+                    message: `Lua syntax check failed for "${relPath}": ${luaErr}`,
+                  });
+                }
+              }
+            }
+            const zipInputs: ZipEntryInput[] = [];
+            for (const [relPath, data] of entriesMap.entries()) {
+              zipInputs.push({ path: relPath, data });
+            }
+            zipInputs.push({
+              path: 'modinfo.lua',
+              data: Buffer.from(
+                renderModInfoLua(
+                  {
+                    name: `Validate ${parsedUnit.id}`,
+                    description: parsedUnit.description,
+                    shortName: 'VAL',
+                    version: 'validate-v1',
+                    mutator: 'Validate',
+                  },
+                  'Beyond All Reason test-validation',
+                ),
+                'utf8',
+              ),
+            });
+            buildDeterministicZip(zipInputs);
+            validEntries.push(resolvedEntry);
+          } catch (err) {
+            diagnostics.push({
+              sourcePath: unitDir,
+              unitId: parsedUnit.id,
+              severity: 'error',
+              code: 'ARCHIVE_COMPOSITION_ERROR',
+              message: `Failed to compose .sdz for "${parsedUnit.id}": ${err instanceof Error ? err.message : String(err)}`,
+            });
+          }
+        }
+      }
+    }
+
+    if (filterSet) {
+      for (const requestedId of filterSet) {
+        if (!foundFilterIds.has(requestedId)) {
+          diagnostics.push({
+            sourcePath: this.mutatorsDirs[0] ?? 'mutators',
+            unitId: requestedId,
+            severity: 'error',
+            code: 'UNIT_NOT_FOUND',
+            message: `Requested custom unit "${requestedId}" was not found under mutators/units/`,
+          });
+        }
+      }
+    }
+
+    // Cross-unit VFS collision check across all valid standalone units
+    if (validEntries.length > 1) {
+      const pathOwners = new Map<string, { unitId: string; data: Buffer }>();
+      for (const entry of validEntries) {
+        for (const relPath of entry.unit.files ?? []) {
+          const fullPath = path.resolve(entry.sourceDir, relPath);
+          if (!fs.existsSync(fullPath)) {
+            continue;
+          }
+          const data = fs.readFileSync(fullPath);
+          const existing = pathOwners.get(relPath);
+          if (existing) {
+            if (!existing.data.equals(data)) {
+              diagnostics.push({
+                sourcePath: fullPath,
+                unitId: entry.unit.id,
+                severity: 'error',
+                code: 'VFS_ASSET_COLLISION',
+                message: `Asset path "${relPath}" in "${entry.unit.id}" conflicts with different content in "${existing.unitId}"`,
+              });
+            }
+          } else {
+            pathOwners.set(relPath, { unitId: entry.unit.id, data });
+          }
+        }
+      }
+    }
+
+    const ok = !diagnostics.some((d) => d.severity === 'error');
+    return { ok, checkedUnits, diagnostics };
   }
 
   listUnitCatalog(): BarMutatorCatalogEntry[] {
@@ -1137,7 +1738,7 @@ export class MutatorService {
     return unitIds;
   }
 
-  validateUnitIds(unitIds: string[]): string[] {
+  validateUnitIds(unitIds: string[], gameMode?: CustomGameMode): string[] {
     if (!Array.isArray(unitIds)) {
       throw new Error('unitIds must be an array');
     }
@@ -1147,8 +1748,17 @@ export class MutatorService {
       if (typeof rawId !== 'string' || !UNIT_ID_RE.test(rawId)) {
         throw new Error(`Invalid custom unit id: ${JSON.stringify(rawId)}`);
       }
-      if (!unitIndex.has(rawId)) {
+      const entry = unitIndex.get(rawId);
+      if (!entry) {
         throw new Error(`Unknown custom unit id: ${rawId}`);
+      }
+      if (gameMode !== undefined) {
+        const allowedModes = entry.unit.modes ?? ['standard'];
+        if (!allowedModes.includes(gameMode)) {
+          throw new Error(
+            `Custom unit "${rawId}" is not enabled for game mode "${gameMode}"`,
+          );
+        }
       }
       seen.add(rawId);
     }
@@ -1184,21 +1794,36 @@ export class MutatorService {
       }
     };
 
-    for (const { pack, unit } of sortedResolved) {
+    for (const { sourceDir, sourceLabel, unit } of sortedResolved) {
       const unitFiles = unit.files ?? [];
       const unitDefPath = `units/${unit.id}.lua`;
+      let realSourceDir: string;
+      try {
+        realSourceDir = fs.realpathSync(sourceDir);
+      } catch {
+        throw new Error(`Missing mutator source directory for unit "${unit.id}" in ${sourceLabel}`);
+      }
+      const sourceRootPrefix = realSourceDir.endsWith(path.sep)
+        ? realSourceDir
+        : `${realSourceDir}${path.sep}`;
+
       for (const relPath of unitFiles) {
-        const fullPath = path.resolve(pack.dir, relPath);
-        const packRootPrefix = pack.dir.endsWith(path.sep)
-          ? pack.dir
-          : `${pack.dir}${path.sep}`;
-        if (!fullPath.startsWith(packRootPrefix) || !fs.existsSync(fullPath)) {
+        const fullPath = path.resolve(sourceDir, relPath);
+        let realFilePath: string;
+        try {
+          realFilePath = fs.realpathSync(fullPath);
+        } catch {
           throw new Error(
-            `Missing mutator asset "${relPath}" for unit "${unit.id}" in pack "${pack.id}"`,
+            `Missing mutator asset "${relPath}" for unit "${unit.id}" in ${sourceLabel}`,
+          );
+        }
+        if (!realFilePath.startsWith(sourceRootPrefix)) {
+          throw new Error(
+            `Unsafe mutator asset path "${relPath}" for unit "${unit.id}" in ${sourceLabel}`,
           );
         }
 
-        let fileData = fs.readFileSync(fullPath);
+        let fileData = fs.readFileSync(realFilePath);
         if (relPath === unitDefPath && unit.options && unit.options.length > 0) {
           const wrapped = renderUnitDefWithModOptions(
             unit,
@@ -1210,10 +1835,10 @@ export class MutatorService {
         setEntryChecked(relPath, fileData);
       }
 
-      let translations = packTranslationCache.get(pack.dir);
+      let translations = packTranslationCache.get(sourceDir);
       if (!translations) {
-        translations = readPackEnglishTranslations(pack.dir);
-        packTranslationCache.set(pack.dir, translations);
+        translations = readPackEnglishTranslations(sourceDir);
+        packTranslationCache.set(sourceDir, translations);
       }
       langNames[unit.id] = translations.names[unit.id] ?? unit.name;
       langDescriptions[unit.id] =
@@ -1336,6 +1961,7 @@ export class MutatorService {
     baseGameType: string,
     roomId: string,
     extraCustomUnitIds?: string[],
+    gameMode?: CustomGameMode,
   ): BuiltMutatorArchive {
     if (!PACK_ID_RE.test(modePackId)) {
       throw new Error(`Invalid mode pack id: ${JSON.stringify(modePackId)}`);
@@ -1363,7 +1989,7 @@ export class MutatorService {
     const sortedExtraUnitIds =
       extraCustomUnitIds !== undefined &&
       (!Array.isArray(extraCustomUnitIds) || extraCustomUnitIds.length > 0)
-        ? this.validateUnitIds(extraCustomUnitIds)
+        ? this.validateUnitIds(extraCustomUnitIds, gameMode)
         : [];
 
     let archiveId: string;
@@ -1436,6 +2062,7 @@ export class MutatorService {
     unitIds: string[],
     baseGameType: string,
     roomId: string,
+    gameMode?: CustomGameMode,
   ): BuiltMutatorArchive {
     if (!baseGameType.trim() || CONTROL_CHAR_RE.test(baseGameType)) {
       throw new Error(
@@ -1446,7 +2073,7 @@ export class MutatorService {
       throw new Error('roomId is required to build mutator archive spec');
     }
 
-    const sortedUnitIds = this.validateUnitIds(unitIds);
+    const sortedUnitIds = this.validateUnitIds(unitIds, gameMode);
     if (sortedUnitIds.length === 0) {
       throw new Error('At least one custom unit id is required');
     }
@@ -1525,7 +2152,11 @@ export class MutatorService {
       pack.units.every((u) => Array.isArray(u.files) && u.files.length > 0);
     if (usesGranularAssets) {
       return this.buildComposedFromResolved(
-        pack.units.map((unit) => ({ pack, unit })),
+        pack.units.map((unit) => ({
+          sourceDir: pack.dir,
+          sourceLabel: `pack "${pack.id}"`,
+          unit,
+        })),
         {
           id: pack.id,
           name: pack.name,

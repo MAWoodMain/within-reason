@@ -288,6 +288,7 @@ describe('MutatorService', () => {
             name: 'Super Bot',
             kind: 'unit',
             description: 'Fast assault bot',
+            modes: ['standard'],
           },
         ],
       },
@@ -1541,5 +1542,417 @@ describe('MatchRunner custom mode with customMutatorArchives', () => {
     ).toContain('GameType=Ctrl Mutator v1;');
 
     await controller.stopMatch('ctrl-room');
+  });
+});
+
+describe('MutatorService standalone units & validation', () => {
+  function makeValidS3oBuffer(tex1: string, tex2: string): Buffer {
+    const tex1Bytes = Buffer.from(`${tex1}\0`, 'ascii');
+    const tex2Bytes = Buffer.from(`${tex2}\0`, 'ascii');
+    const tex1Offset = 52;
+    const tex2Offset = tex1Offset + tex1Bytes.length;
+    const rootOffset = tex2Offset + tex2Bytes.length;
+    const header = Buffer.alloc(52);
+    header.write('Spring unit\0', 0, 'ascii');
+    header.writeInt32LE(0, 12); // version
+    header.writeFloatLE(20, 16); // radius
+    header.writeFloatLE(20, 20); // height
+    header.writeFloatLE(0, 24); // midx
+    header.writeFloatLE(10, 28); // midy
+    header.writeFloatLE(0, 32); // midz
+    header.writeInt32LE(rootOffset, 36); // rootPieceOffset
+    header.writeInt32LE(0, 40); // collisionData
+    header.writeInt32LE(tex1Offset, 44);
+    header.writeInt32LE(tex2Offset, 48);
+    // Minimal dummy piece bytes at rootOffset
+    const dummyPiece = Buffer.alloc(52);
+    return Buffer.concat([header, tex1Bytes, tex2Bytes, dummyPiece]);
+  }
+
+  function makePngBytes(): Buffer {
+    return Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  }
+
+  function makeDdsBytes(): Buffer {
+    return Buffer.concat([Buffer.from('DDS ', 'ascii'), Buffer.alloc(124)]);
+  }
+
+  function createEnv() {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-standalone-units-'));
+    cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }));
+    const mutatorsDir = path.join(root, 'mutators');
+    const cacheDir = path.join(root, 'cache');
+    fs.mkdirSync(path.join(mutatorsDir, 'units'), { recursive: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    return { root, mutatorsDir, cacheDir };
+  }
+
+  function writeStandaloneUnit(
+    mutatorsDir: string,
+    dirName: string,
+    manifest: Record<string, unknown>,
+    files: Record<string, string | Buffer>,
+  ): string {
+    const unitDir = path.join(mutatorsDir, 'units', dirName);
+    fs.mkdirSync(unitDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(unitDir, 'unit.json'),
+      JSON.stringify(manifest, null, 2),
+      'utf8',
+    );
+    for (const [relPath, data] of Object.entries(files)) {
+      const fullPath = path.join(unitDir, relPath);
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+      fs.writeFileSync(fullPath, data);
+    }
+    return unitDir;
+  }
+
+  it('discovers mutators/units/<id>/unit.json, auto-collects VFS assets, ignores source/docs, and merges language files', () => {
+    const { mutatorsDir, cacheDir } = createEnv();
+
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_friend_mech',
+      {
+        id: 'zzz_friend_mech',
+        name: 'Friend Assault Mech',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Fast dual-beam mech contributed by Alice',
+        author: 'Alice',
+        tags: ['mech', 'laser', 'mech'],
+        builders: {
+          t1: ['armlab', 'corlab'],
+        },
+        options: [
+          {
+            key: 'health_mult',
+            type: 'number',
+            label: 'Health multiplier',
+            min: 0.5,
+            max: 2.0,
+            step: 0.1,
+            default: 1.0,
+            effect: { kind: 'unitdef_scale', fields: ['health'] },
+          },
+        ],
+      },
+      {
+        'units/zzz_friend_mech.lua':
+          'return {\n  zzz_friend_mech = {\n    health = 1800,\n    objectname = "zzz_friend_mech.s3o",\n    script = "zzz_friend_mech.lua",\n    buildpic = "zzz_friend_mech.dds",\n  },\n}\n',
+        'objects3d/zzz_friend_mech.s3o': makeValidS3oBuffer(
+          'zzz_friend_mech_1.png',
+          'zzz_friend_mech_2.png',
+        ),
+        'unittextures/zzz_friend_mech_1.png': makePngBytes(),
+        'unittextures/zzz_friend_mech_2.png': makePngBytes(),
+        'unitpics/zzz_friend_mech.dds': makeDdsBytes(),
+        'scripts/zzz_friend_mech.lua': 'function script.Create() end\n',
+        'language/en/zzz_friend_mech.json': JSON.stringify({
+          units: {
+            names: { zzz_friend_mech: 'Friend Assault Mech (EN)' },
+            descriptions: { zzz_friend_mech: 'Localized description' },
+          },
+        }),
+        'README.md': '# Authoring notes that must not enter sdz\n',
+        'source/build.py': '# Generator script that must not enter sdz\n',
+        '.DS_Store': 'junk',
+        'modinfo.lua': '-- ignored\n',
+      },
+    );
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+
+    // units/ must NOT be mistaken for a pack
+    expect(svc.listCatalog()).toEqual([]);
+
+    const units = svc.listUnits();
+    expect(units).toHaveLength(1);
+    expect(units[0]).toMatchObject({
+      id: 'zzz_friend_mech',
+      name: 'Friend Assault Mech',
+      kind: 'unit',
+      category: 'ground',
+      author: 'Alice',
+      modes: ['standard'],
+      tags: ['mech', 'laser'],
+    });
+
+    const validation = svc.validateAll();
+    expect(validation.ok).toBe(true);
+    expect(validation.checkedUnits).toEqual(['zzz_friend_mech']);
+    expect(validation.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+
+    const built = svc.buildComposedUnitsForGameType(
+      ['zzz_friend_mech'],
+      'Beyond All Reason test-28000',
+      'room-standalone',
+      'standard',
+    );
+    const pyOut = execFileSync(
+      'python3',
+      [
+        '-c',
+        'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps({"names": sorted(zf.namelist()), "lang": zf.read("language/en/zzz_within_reason_custom_units.json").decode("utf-8")}))',
+        built.archivePath,
+      ],
+      { encoding: 'utf8' },
+    );
+    const parsed = JSON.parse(pyOut) as { names: string[]; lang: string };
+    expect(parsed.names).toEqual([
+      'language/en/zzz_within_reason_custom_units.json',
+      'luarules/gadgets/zzz_mutator_buildoptions.lua',
+      'modinfo.lua',
+      'objects3d/zzz_friend_mech.s3o',
+      'scripts/zzz_friend_mech.lua',
+      'unitpics/zzz_friend_mech.dds',
+      'units/zzz_friend_mech.lua',
+      'unittextures/zzz_friend_mech_1.png',
+      'unittextures/zzz_friend_mech_2.png',
+    ]);
+    const langObj = JSON.parse(parsed.lang) as {
+      units: { names: Record<string, string>; descriptions: Record<string, string> };
+    };
+    expect(langObj.units.names.zzz_friend_mech).toBe('Friend Assault Mech (EN)');
+    expect(langObj.units.descriptions.zzz_friend_mech).toBe('Localized description');
+  });
+
+  it('filters selectable units by modes (standard, moba, internal) and rejects mismatched gameMode on validateUnitIds', () => {
+    const { mutatorsDir, cacheDir } = createEnv();
+
+    const makeMinimalFiles = (id: string) => ({
+      [`units/${id}.lua`]: `return { ${id} = { health = 500 } }\n`,
+    });
+
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_std_default',
+      {
+        id: 'zzz_std_default',
+        name: 'Standard Default',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Defaults to standard mode',
+      },
+      makeMinimalFiles('zzz_std_default'),
+    );
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_moba_only',
+      {
+        id: 'zzz_moba_only',
+        name: 'MOBA Only Tower',
+        kind: 'building',
+        category: 'defense',
+        description: 'Only offered in MOBA lobbies',
+        modes: ['moba'],
+      },
+      makeMinimalFiles('zzz_moba_only'),
+    );
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_both_modes',
+      {
+        id: 'zzz_both_modes',
+        name: 'Dual Mode Spire',
+        kind: 'building',
+        category: 'economy',
+        description: 'Available in standard and MOBA',
+        modes: ['standard', 'moba'],
+      },
+      makeMinimalFiles('zzz_both_modes'),
+    );
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_internal_helper',
+      {
+        id: 'zzz_internal_helper',
+        name: 'Internal Helper',
+        kind: 'unit',
+        category: 'utility',
+        description: 'Never offered in lobbies',
+        modes: ['internal'],
+      },
+      makeMinimalFiles('zzz_internal_helper'),
+    );
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+
+    expect(svc.listUnits('standard').map((u) => u.id)).toEqual([
+      'zzz_both_modes',
+      'zzz_std_default',
+    ]);
+    expect(svc.listUnits('moba').map((u) => u.id)).toEqual([
+      'zzz_both_modes',
+      'zzz_moba_only',
+    ]);
+
+    expect(svc.validateUnitIds(['zzz_std_default', 'zzz_both_modes'], 'standard')).toEqual([
+      'zzz_both_modes',
+      'zzz_std_default',
+    ]);
+    expect(() => svc.validateUnitIds(['zzz_moba_only'], 'standard')).toThrow(
+      /not enabled for game mode "standard"/i,
+    );
+    expect(() => svc.validateUnitIds(['zzz_std_default'], 'moba')).toThrow(
+      /not enabled for game mode "moba"/i,
+    );
+    expect(() => svc.validateUnitIds(['zzz_internal_helper'], 'standard')).toThrow(
+      /not enabled for game mode "standard"/i,
+    );
+    expect(svc.validateUnitIds(['zzz_moba_only', 'zzz_both_modes'], 'moba')).toEqual([
+      'zzz_both_modes',
+      'zzz_moba_only',
+    ]);
+  });
+
+  it('reports actionable validation errors for bad folder names, undefined builder groups, symlink escapes, building yardmaps, missing S3O textures, and cross-unit VFS collisions', () => {
+    const { root, mutatorsDir, cacheDir } = createEnv();
+
+    // 1. Folder name mismatch & missing zzz_ prefix
+    writeStandaloneUnit(
+      mutatorsDir,
+      'bad_prefix_unit',
+      {
+        id: 'different_id',
+        name: 'Bad Prefix',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Invalid id',
+      },
+      { 'units/different_id.lua': 'return { different_id = {} }\n' },
+    );
+
+    // 2. Undefined builder group + mismatched building yardmap + canmove warning + missing S3O tex2 & script
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_broken_building',
+      {
+        id: 'zzz_broken_building',
+        name: 'Broken Building',
+        kind: 'building',
+        category: 'defense',
+        description: 'Has multiple defects',
+        builders: {
+          t1: ['armck'],
+        },
+        options: [
+          {
+            key: 'cmd_build',
+            type: 'bool',
+            label: 'Commander',
+            default: true,
+            effect: { kind: 'builder_group', group: 'missing_group' },
+          },
+          {
+            key: 'tier',
+            type: 'list',
+            label: 'Tier',
+            default: 't2',
+            items: [{ key: 't2', name: 'T2', builderGroups: ['missing_list_group'] }],
+          },
+        ],
+      },
+      {
+        'units/zzz_broken_building.lua': [
+          'return {',
+          '  zzz_broken_building = {',
+          '    footprintx = 3,',
+          '    footprintz = 3,',
+          '    yardmap = "oooo",',
+          '    canmove = true,',
+          '    objectname = "zzz_broken_building.s3o",',
+          '    script = "zzz_broken_building.lua",',
+          '    buildpic = "zzz_broken_building.dds",',
+          '  },',
+          '}',
+          '',
+        ].join('\n'),
+        'objects3d/zzz_broken_building.s3o': makeValidS3oBuffer(
+          'zzz_broken_building_1.png',
+          'zzz_broken_building_2.png',
+        ),
+        'unittextures/zzz_broken_building_1.png': makePngBytes(),
+        // missing _2.png, missing script, missing buildpic
+      },
+    );
+
+    // 3. Symlink escaping unit directory
+    const outsideSecret = path.join(root, 'outside-secret.lua');
+    fs.writeFileSync(outsideSecret, 'return { zzz_escape = {} }\n', 'utf8');
+    const escapeDir = writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_escape_unit',
+      {
+        id: 'zzz_escape_unit',
+        name: 'Escape Unit',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Attempts symlink traversal',
+      },
+      {},
+    );
+    fs.mkdirSync(path.join(escapeDir, 'units'), { recursive: true });
+    fs.symlinkSync(outsideSecret, path.join(escapeDir, 'units', 'zzz_escape_unit.lua'));
+
+    // 4. Two valid units that collide on the same VFS gadget path
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_collide_a',
+      {
+        id: 'zzz_collide_a',
+        name: 'Collide A',
+        kind: 'unit',
+        category: 'ground',
+        description: 'First collider',
+      },
+      {
+        'units/zzz_collide_a.lua': 'return { zzz_collide_a = { health = 100 } }\n',
+        'luarules/gadgets/zzz_shared_gadget.lua': '-- version A\n',
+      },
+    );
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_collide_b',
+      {
+        id: 'zzz_collide_b',
+        name: 'Collide B',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Second collider',
+      },
+      {
+        'units/zzz_collide_b.lua': 'return { zzz_collide_b = { health = 100 } }\n',
+        'luarules/gadgets/zzz_shared_gadget.lua': '-- version B\n',
+      },
+    );
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+    const report = svc.validateAll();
+    expect(report.ok).toBe(false);
+
+    const codes = report.diagnostics.map((d) => `${d.severity}:${d.code}`);
+    expect(codes).toContain('error:INVALID_UNIT_ID');
+    expect(codes).toContain('error:FOLDER_ID_MISMATCH');
+    expect(codes).toContain('error:UNKNOWN_BUILDER_GROUP');
+    expect(codes).toContain('error:INVALID_YARDMAP');
+    expect(codes).toContain('warning:BUILDING_HAS_MOVEMENT');
+    expect(codes).toContain('error:MISSING_S3O_TEXTURE');
+    expect(codes).toContain('error:MISSING_UNIT_ASSET');
+    expect(codes).toContain('error:SYMLINK_ESCAPE');
+    expect(codes).toContain('error:VFS_ASSET_COLLISION');
   });
 });
