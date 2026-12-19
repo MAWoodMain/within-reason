@@ -1,7 +1,7 @@
 return {
   zzz_dust_terrorist = {
     objectname="zzz_dust_terrorist.s3o", script="zzz_dust_terrorist.lua", buildpic="zzz_dust_terrorist.png",
-    metalcost=90, energycost=810, buildtime=1440, health=270,
+    metalcost=120, energycost=1800, buildtime=2600, health=270,
     canmove=true, canpatrol=true, speed=108, turnrate=1400,
     footprintx=2, footprintz=2, movementclass="BOT2",
     maxacc=0.3, maxdec=0.22, maxslope=30, maxwaterdepth=10,

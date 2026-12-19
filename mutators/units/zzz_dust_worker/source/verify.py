@@ -1,7 +1,7 @@
 """Offline Lua 5.1 contract tests. Requires lupa in addition to build dependencies."""
 
 from build import rows, units, infantry, vehicle, lib
-import wave, struct
+import json, wave, struct
 from sites import stinger, storm
 from lupa.lua51 import LuaRuntime
 
@@ -12,7 +12,7 @@ def walk(b):
         yield from walk(c)
 
 
-def widget_test(folders):
+def widget_test(folders, numbered=False):
     lua = LuaRuntime()
     lua.execute("""
  CMD={MOVE=10,ATTACK=20,STOP=0}
@@ -45,6 +45,10 @@ def widget_test(folders):
             'UnitDefNames["%s"]={id=%d,customParams={dustvoice="%s"}}'
             % (f.name, i, f.name)
         )
+    if numbered:
+        lua.globals().VFS = lua.table_from({
+            "FileExists": lambda path: any((folder / path).is_file() for folder in folders)
+        })
     active = 0
     for f in folders:
         lua.execute("widget={}")
@@ -80,8 +84,14 @@ def widget_test(folders):
   listener:UnitCommand(i,i,1,CMD.MOVE,nil,nil,1,0,true)
   now=now+2
   listener:SelectionChanged({i})
-  assert(#plays==3 and plays[3]==plays[2])
+  assert(#plays==3)
   """ % i)
+        plays = lua.globals().plays
+        if numbered:
+            for j, event in enumerate(("select_1", "ok_1", "ok_2"), 1):
+                assert plays[j] == f"sounds/{f.name}_{event}.ogg", (f.name, plays[j])
+            continue
+        assert plays[3] == plays[2]
         for j, event in enumerate(["select", "ok"], 1):
             file = lua.globals().plays[j]
             assert file == "sounds/" + f.name + "_" + event + ".wav"
@@ -171,8 +181,17 @@ def verify():
         widget_test([f])
     widget_test(folders)
     widget_test(folders[1::2])
+    widget_test(folders, numbered=True)
+    for name, default in (("stinger_site", "both"), ("scud_storm", "t2")):
+        manifest = json.loads((units / ("zzz_dust_" + name) / "unit.json").read_text())
+        tier = next(o for o in manifest["options"] if o["key"] == "constructor_tier")
+        assert tier["default"] == default
+        for key, prefix in (("t1", "c"), ("t2", "ac")):
+            expected = {side + prefix + kind for side in ("arm", "cor", "leg")
+                        for kind in ("k", "v", "a")}
+            assert set(manifest["builders"][key]) == expected | {"zzz_dust_worker"}
     print(
-        "PASS: solo, mixed and full pack voice dispatch, spectator, team, cooldown and WAV checks"
+        "PASS: solo, mixed and full pack voice dispatch, spectator, team, cooldown, Ogg, WAV and constructor checks"
     )
     for k, row in enumerate(rows):
         rig = Rig(k)

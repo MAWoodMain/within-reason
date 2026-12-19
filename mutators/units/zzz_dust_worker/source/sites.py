@@ -204,7 +204,17 @@ def site(k, uid, template):
         category="defense",
         tags=["dust", "defense", "artillery" if large else "antiair"],
     )
-    template["builders"]["t2" if large else "t1"].append("zzz_dust_worker")
+    template["builders"] = {
+        "commander": ["armcom", "corcom", "legcom"],
+        "t1": ["armck", "corck", "legck", "armcv", "corcv", "legcv",
+               "armca", "corca", "legca", "zzz_dust_worker"],
+        "t2": ["armack", "corack", "legack", "armacv", "coracv", "legacv",
+               "armaca", "coraca", "legaca", "zzz_dust_worker"],
+    }
+    tier = template["options"][1]
+    tier.update(key="constructor_tier", label="Constructor tier")
+    for item in tier["items"]:
+        item["name"] = item["name"].replace("Factories", "Constructors")
     template["options"][0]["default"] = not large
     template["options"][1]["default"] = "t2" if large else "both"
     weapon = (
@@ -212,7 +222,7 @@ def site(k, uid, template):
         range=4400, burst=9, burstrate=0.37, reloadtime=75, sprayangle=1420, accuracy=680,
         weaponvelocity=650, weaponacceleration=165, weapontimer=1.6, flighttime=18,
         turnrate=14000, areaofeffect=195, edgeeffectiveness=0.45, avoidfriendly=false,
-        explosiongenerator="custom:genericunitexplosion-huge-dirty", soundstart="Rockhvy1",
+        explosiongenerator="custom:genericunitexplosion-huge-dirty", soundstart="rockhvy1",
         customparams={area_onhit_ceg="acid-area-150-repeat",area_onhit_damageceg="acid-damage-gen",
             area_onhit_time=7,area_onhit_range=150,area_onhit_damage=20,area_onhit_resistance="dust"},
         damage={default=610,commanders=200,subs=0},"""

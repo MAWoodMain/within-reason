@@ -16,7 +16,8 @@ local function choose(voice,event)
         local list={}
         if VFS then
             for i=1,20 do
-                local path=key.."_"..i..".wav"
+                local path=key.."_"..i..".ogg"
+                if not VFS.FileExists(path) then path=key.."_"..i..".wav" end
                 if not VFS.FileExists(path) then break end
                 list[i]=path
             end

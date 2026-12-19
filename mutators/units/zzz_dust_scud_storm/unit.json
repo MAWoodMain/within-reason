@@ -21,17 +21,27 @@
       "legcom"
     ],
     "t1": [
-      "armvp",
-      "corvp",
-      "legvp",
-      "armlab",
-      "corlab",
-      "leglab"
+      "armck",
+      "corck",
+      "legck",
+      "armcv",
+      "corcv",
+      "legcv",
+      "armca",
+      "corca",
+      "legca",
+      "zzz_dust_worker"
     ],
     "t2": [
-      "armavp",
-      "coravp",
-      "legavp",
+      "armack",
+      "corack",
+      "legack",
+      "armacv",
+      "coracv",
+      "legacv",
+      "armaca",
+      "coraca",
+      "legaca",
       "zzz_dust_worker"
     ]
   },
@@ -47,28 +57,28 @@
       }
     },
     {
-      "key": "factory_tier",
+      "key": "constructor_tier",
       "type": "list",
-      "label": "Factory tier",
+      "label": "Constructor tier",
       "default": "t2",
       "items": [
         {
           "key": "t1",
-          "name": "T1 Factories",
+          "name": "T1 Constructors",
           "builderGroups": [
             "t1"
           ]
         },
         {
           "key": "t2",
-          "name": "T2 Factories",
+          "name": "T2 Constructors",
           "builderGroups": [
             "t2"
           ]
         },
         {
           "key": "both",
-          "name": "T1 & T2 Factories",
+          "name": "T1 & T2 Constructors",
           "builderGroups": [
             "t1",
             "t2"
