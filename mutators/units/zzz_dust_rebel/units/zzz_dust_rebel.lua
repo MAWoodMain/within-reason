@@ -1,7 +1,7 @@
 return {
   zzz_dust_rebel = {
     objectname="zzz_dust_rebel.s3o", script="zzz_dust_rebel.lua", buildpic="zzz_dust_rebel.png",
-    metalcost=45, energycost=405, buildtime=720, health=195,
+    metalcost=45, energycost=405, buildtime=720, health=210,
     canmove=true, canpatrol=true, speed=70, turnrate=1400,
     footprintx=2, footprintz=2, movementclass="BOT2",
     maxacc=0.3, maxdec=0.22, maxslope=30, maxwaterdepth=10,
@@ -10,7 +10,7 @@ return {
     sightdistance=370,
     explodeas="smallExplosionGeneric",
     selfdestructas="mediumExplosionGenericSelfd",
-    customparams={dustvoice="zzz_dust_rebel",  techlevel=1, model_author="Dust Column", unitgroup="weapon"},
+    customparams={dustvoice="zzz_dust_rebel",  dustinfantry=1, techlevel=1, model_author="Dust Column", unitgroup="weapon"},
 
 
     weapondefs = {

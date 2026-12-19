@@ -10,7 +10,7 @@ return {
     sightdistance=370,
     explodeas="smallExplosionGeneric",
     selfdestructas="crawl_blastsml",
-    customparams={dustvoice="zzz_dust_terrorist",  techlevel=1, model_author="Dust Column", unitgroup="weapon"},
+    customparams={dustvoice="zzz_dust_terrorist",  dustinfantry=1, techlevel=1, model_author="Dust Column", unitgroup="weapon"},
 
     canattack=true, kamikaze=true, kamikazedistance=47, kamikazeuseLOS=true, selfdestructcountdown=0,
   },

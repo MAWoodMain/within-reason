@@ -10,7 +10,7 @@ return {
     sightdistance=370,
     explodeas="mediumExplosionGeneric",
     selfdestructas="mediumExplosionGenericSelfd",
-    customparams={dustvoice="zzz_dust_toxin_tractor", areadamageresistance="luaareadamage_dust", techlevel=1, model_author="Dust Column", unitgroup="weapon"},
+    customparams={dustvoice="zzz_dust_toxin_tractor", areadamageresistance="luaareadamage_dust", dustinfantry=0, techlevel=1, model_author="Dust Column", unitgroup="weapon"},
 
 
     weapondefs={
@@ -21,7 +21,7 @@ return {
         explosiongenerator="custom:acid-damage-gen",
         damage={default=31,subs=0},
         customparams={area_onhit_ceg="acid-area-150-repeat",area_onhit_damageceg="acid-damage-gen",
-            area_onhit_time=8,area_onhit_range=105,area_onhit_damage=32,area_onhit_resistance="dust"},
+            area_onhit_time=6,area_onhit_range=105,area_onhit_damage=32,area_onhit_resistance="dust"},
       },
       main = {
         name="Toxin Tractor attack", weapontype="Flame", turret=true,
