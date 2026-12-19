@@ -300,3 +300,16 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - Exposed mode-filtered `GET /api/catalog/custom-units` and `units` on `GET /api/catalog/mutators`, enforced `gameMode` on room creation & WS `update_custom_config`, and updated `ModOptionsPanel` to filter by room mode, show `by <author>`, search author/tags, and strip mode-incompatible units when applying Server Presets.
 - **Validation Tooling, Engine Smoke Test, CI & Agent Guide:**
   - Added `npm run validate:units` (`cliValidate.ts` — checks manifest, `zzz_` ID/folder match, builder-group refs, building `yardmap` cell counts & movement sanity, `.s3o` headers + textures, image magic bytes, Lua syntax, `.sdz` composition, and cross-unit VFS collisions), `npm run verify:unit -- <id>` (`cliVerifyEngine.ts` — isolated `.test-sandbox/` `spring-headless` smoke test verifying `UnitDefNames`, `barcu_*` scaling, spawning, and `GG.DynamicBuildOptions`), `.github/workflows/ci.yml`, root `AGENTS.md`, and `docs/CUSTOM_UNIT_AGENT_GUIDE.md`.
+
+---
+
+### 2026-12-19 12:45 UTC — Dogfood Test, 10 T3/T4 Economy & Nano Turret Buildings, Validator/CLI Upgrades & Guide Polish
+- **Cold-Agent Dogfood Test & 10 New Custom Buildings (`mutators/units/zzz_eco_*`):**
+  - Ran a cold contributor subagent in an isolated worktree using only the repo's `AGENTS.md` and `docs/CUSTOM_UNIT_AGENT_GUIDE.md` to build a T3 & T4 economy expansion + higher-tier build turrets with zero edits to existing files.
+  - Imported all 10 custom-modeled buildings into `mutators/units/`: `zzz_eco_t2_nano_turret`, `zzz_eco_t3_nano_spire`, `zzz_eco_t4_nano_array` (T2–T4 stationary NANO build turrets), `zzz_eco_t3_fusion_reactor`, `zzz_eco_t3_energy_converter`, `zzz_eco_t3_metal_extractor` (upgraded to stock BAR's 64-cell `h ` mex yardmap for in-place `armmoho` upgrades), `zzz_eco_t3_resource_vault`, `zzz_eco_t4_singularity_reactor`, `zzz_eco_t4_matter_synthesizer`, and `zzz_eco_t4_quantum_vault`.
+- **Validator, Example & Multi-Unit Verify Improvements (`unitValidator.ts`, `cliVerifyEngine.ts`, `zzz_test_arc_spire`):**
+  - Allowed stationary `movementclass = "NANO"` build turrets without false `BUILDING_HAS_MOVEMENT` warnings; added high-res `h ` yardmap length validation (`(fx*2)*(fz*2)`); added `ENERGY_CONVERTER_REQUIRES_COB` warning when `energyconv_capacity` uses LUS `.lua` (BAR's `game_energy_conversion.lua` calls `Spring.CallCOBScript(..., "MMStatus", ...)`); added `MISSING_SCALED_UNITDEF_FIELD` warning when a `unitdef_scale` field is missing from `units/<id>.lua`.
+  - Fixed `zzz_test_arc_spire` (`units/zzz_test_arc_spire.lua` + `scripts/generate-test-mutator.py`) to set `energymake = 120` so its `energy_mult` slider works properly.
+  - Upgraded `npm run verify:unit` to accept multiple unit IDs in a single composed `.sdz` smoke test (`10/10` `zzz_eco_*` buildings verified together in 16s).
+- **Agent Guide Expansion (`docs/CUSTOM_UNIT_AGENT_GUIDE.md`, `AGENTS.md`):**
+  - Added Visual Progress Checkpoints (concept art & studio Blue/Red 3D renders for early user review), Automated Balance & Pacing Playtesting guidance, and Special BAR Building Recipes & Gotchas (NANO build turrets, `.cob` energy converters, `h ` mex yardmaps, and top-level `unitdef_scale` rules).

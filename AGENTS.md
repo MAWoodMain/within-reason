@@ -16,8 +16,9 @@ Contributing a new custom unit or building is designed to be **zero-conflict**:
   npm run validate:units -- <unit_id>
   npm run build && npm test
   # Optional (if BAR is installed locally — isolated inside .test-sandbox/):
-  npm run verify:unit -- <unit_id>
+  npm run verify:unit -- <unit_id> [<unit_id_2> ...]
   ```
+- **Visual checkpoints & playtesting:** Share concept art / multi-angle 3D renders early so the user can steer aesthetics, and run automated headless Recoil balance/progression playtests inside `.test-sandbox/` before hand-off (see [`docs/CUSTOM_UNIT_AGENT_GUIDE.md`](docs/CUSTOM_UNIT_AGENT_GUIDE.md) §8 & §10).
 
 ---
 

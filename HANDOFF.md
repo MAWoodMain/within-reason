@@ -6,8 +6,8 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 ## Current State
 
-- **Active Phase:** Within Reason — Drop-In Custom Units Contributor Workflow, Mode Scoping & Agent Guide (`2026-12-19`).
-- **Last Completed Milestone:** Refactored custom units into zero-conflict drop-in folders (`mutators/units/<unit_id>/unit.json`) with automatic BAR VFS asset discovery, per-unit `modes` (`standard`/`moba`/`internal`) + `author` + `tags` metadata enforced across server & Custom Units Manager UI, migrated the 4 example units/buildings (`zzz_test_arc_spire`, `zzz_test_rail_bastion`, `zzz_test_prism_tank`, `zzz_test_sky_striker`) and retired `within-reason-test-pack`, added `npm run validate:units`, isolated headless Recoil `npm run verify:unit -- <id>`, PR CI (`.github/workflows/ci.yml`), root `AGENTS.md`, and `docs/CUSTOM_UNIT_AGENT_GUIDE.md`.
+- **Active Phase:** Within Reason — Drop-In Custom Units Contributor Workflow, T3/T4 Economy Pack & Agent Guide (`2026-12-19`).
+- **Last Completed Milestone:** Refactored custom units into zero-conflict drop-in folders (`mutators/units/<unit_id>/unit.json`) with per-unit `modes` scoping, validator (`npm run validate:units`), multi-unit isolated headless Recoil verifier (`npm run verify:unit -- <id1> [<id2> ...]`), PR CI, and `docs/CUSTOM_UNIT_AGENT_GUIDE.md`; dogfood-tested the workflow with a cold subagent to add 10 custom-modeled T3 & T4 economy buildings + T2–T4 nano build turrets (`zzz_eco_*`), upgraded `unitValidator.ts` (NANO turrets, high-res `h ` mex yardmaps, `.cob` energy converter warning, `MISSING_SCALED_UNITDEF_FIELD`), fixed `zzz_test_arc_spire` (`energymake = 120`), and expanded the agent guide with visual progress checkpoints, automated playtesting guidance, and BAR building recipes.
 - **Git Repo:** `~/code/within-reason` → `https://github.com/MAWoodMain/within-reason` (GHCR package `ghcr.io/mawoodmain/within-reason:latest`).
 - **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
 

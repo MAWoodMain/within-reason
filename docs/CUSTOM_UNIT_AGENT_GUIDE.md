@@ -62,7 +62,7 @@ The following paths are **automatically excluded** from the `.sdz`:
 
 ## 3. Live Working Examples in This Repo
 
-Use these 4 migrated units and buildings under `mutators/units/` as templates:
+Use the existing units and buildings under `mutators/units/` as live templates:
 
 | Folder | Kind | Category | Modes | Demonstrates |
 | :--- | :--- | :--- | :--- | :--- |
@@ -70,6 +70,11 @@ Use these 4 migrated units and buildings under `mutators/units/` as templates:
 | [`mutators/units/zzz_test_rail_bastion/`](../mutators/units/zzz_test_rail_bastion/) | `building` | `defense` | `["standard"]` | Heavy twin-rail defense turret, alternating barrel recoil LUS, `weapon_damage_scale` option |
 | [`mutators/units/zzz_test_prism_tank/`](../mutators/units/zzz_test_prism_tank/) | `unit` | `ground` | `["standard"]` | Mobile beam assault tank, factory builders (`t1`/`t2`), turret/barrel aiming & recoil LUS |
 | [`mutators/units/zzz_test_sky_striker/`](../mutators/units/zzz_test_sky_striker/) | `unit` | `air` | `["standard"]` | Twin-turbine gunship (`canfly = true`, `hoverattack = true`), spinning rotors, air plant builders |
+| [`mutators/units/zzz_eco_t2_nano_turret/`](../mutators/units/zzz_eco_t2_nano_turret/), [`zzz_eco_t3_nano_spire/`](../mutators/units/zzz_eco_t3_nano_spire/), [`zzz_eco_t4_nano_array/`](../mutators/units/zzz_eco_t4_nano_array/) | `building` | `utility` | `["standard"]` | Stationary `movementclass = "NANO"` build turrets (T2–T4) with rotating emitter heads & `workertime` scaling |
+| [`mutators/units/zzz_eco_t3_fusion_reactor/`](../mutators/units/zzz_eco_t3_fusion_reactor/), [`zzz_eco_t4_singularity_reactor/`](../mutators/units/zzz_eco_t4_singularity_reactor/) | `building` | `economy` | `["standard"]` | High-tier T3/T4 power generators (`techlevel = 3`/`4`, multi-piece LUS animations) |
+| [`mutators/units/zzz_eco_t3_energy_converter/`](../mutators/units/zzz_eco_t3_energy_converter/), [`zzz_eco_t4_matter_synthesizer/`](../mutators/units/zzz_eco_t4_matter_synthesizer/) | `building` | `economy` | `["standard"]` | BAR energy converters using binary `.cob` scripts (`MMStatus`) compiled by `source/build.py` |
+| [`mutators/units/zzz_eco_t3_metal_extractor/`](../mutators/units/zzz_eco_t3_metal_extractor/) | `building` | `economy` | `["standard"]` | T3 metal extractor with 64-cell high-res `h ` yardmap for in-place upgrade over stock `armmoho` |
+| [`mutators/units/zzz_eco_t3_resource_vault/`](../mutators/units/zzz_eco_t3_resource_vault/), [`zzz_eco_t4_quantum_vault/`](../mutators/units/zzz_eco_t4_quantum_vault/) | `building` | `economy` | `["standard"]` | Combined high-capacity T3/T4 metal + energy storage vaults |
 
 ---
 
@@ -197,6 +202,10 @@ Supported `effect` objects (auto-generated into `units/<id>.lua` or `luarules/ga
 > [!TIP]
 > If you declare `builders` without any `builder_group` or `builderGroups` options, **all** groups in `builders` are enabled automatically. Every `group` referenced by an option **must** exist as a key in `builders` (enforced by `npm run validate:units`).
 
+> [!WARNING]
+> **`unitdef_scale` only scales top-level numeric fields that actually exist in `units/<id>.lua`.**
+> For example, scaling `fields: ["energymake"]` silently does nothing if your UnitDef uses `energyupkeep = -120` instead of `energymake = 120`, and `unitdef_scale` cannot scale nested `customparams.*` fields (like `energyconv_capacity`). `npm run validate:units` warns (`MISSING_SCALED_UNITDEF_FIELD`) whenever a `unitdef_scale` field is missing from the top-level UnitDef table.
+
 ---
 
 ## 5. BAR Builder UnitDef ID Quick Reference
@@ -236,7 +245,7 @@ Copy-paste these exact BAR UnitDef names into `unit.json`'s `builders` map:
 ### UnitDef Rules & BAR `unitdefs_post.lua` Gotchas
 BAR runs `gamedata/unitdefs_post.lua` on every loaded UnitDef. To avoid load-time Lua errors:
 1. **Top-level return table:** `units/zzz_my_unit.lua` must return `{ zzz_my_unit = { ... } }` with the exact lowercase ID.
-2. **Required `customparams`:** Always include `techlevel` (`1`, `2`, or `3`) and `unitgroup` (`"weapon"`, `"energy"`, `"metal"`, `"builder"`, `"util"`, `"aa"`, `"explo"`, etc.) so BAR's UI, build menus, and `BARb` AI categorize your unit properly.
+2. **Required `customparams`:** Always include `techlevel` (`1`, `2`, `3`, or `4`) and `unitgroup` (`"weapon"`, `"energy"`, `"metal"`, `"builder"`, `"util"`, `"aa"`, `"explo"`, etc.) so BAR's UI, build menus, and `BARb` AI categorize your unit properly.
 3. **Weapon def linking:** Keys in `weapondefs = { my_laser = { ... } }` are referenced in `weapons = { [1] = { def = "MY_LASER", ... } }` (case-insensitive, conventionally UPPERCASE in `weapons[].def`). Always include `damage = { default = <number> }`.
 4. **Movement classes (Ground / Amphib / Naval):** Use valid BAR `movementclass` strings such as `BOT2`, `BOT3`, `BOT4`, `TANK2`, `TANK3`, `TANK4`, `HOVER3`, `BOAT4`, `UBOAT3`, or omit `movementclass` and set `canfly = true`, `cruisealtitude = 120`, `hoverattack = true` for gunships/aircraft.
 5. **Collision volume:** Always define `collisionvolumeoffsets`, `collisionvolumescales`, and `collisionvolumetype` (`"Box"`, `"CylY"`, or `"Sphere"`) matching your 3D model dimensions so projectiles hit accurately.
@@ -264,25 +273,51 @@ If your unit has a special mechanic (aura, blink, shield burst, passive regen, s
 Buildings live in the exact same `mutators/units/<unit_id>/` folder with `"kind": "building"` in `unit.json`, and have a few BAR-specific requirements that differ from mobile units:
 
 ### Static Building Checklist
-1. **No movement fields:** Omit `canmove`, `movementclass`, `speed`, `maxacc`, `maxdec`, and `turnrate`. (`npm run validate:units` warns if a `"building"` sets `canmove = true` or `movementclass`.)
+1. **No movement fields (except stationary Nano Build Turrets — see below):** Omit `canmove`, `movementclass`, `speed`, `maxacc`, `maxdec`, and `turnrate`. (`npm run validate:units` warns if a `"building"` sets `canmove = true` or `movementclass`, except for `movementclass = "NANO"` build turrets.)
 2. **Footprint & `yardmap` (Critical!):**
    - `footprintx` and `footprintz` are in **16-elmo footprint squares** (e.g., `3x3` = 48×48 elmos, `4x4` = 64×64 elmos).
-   - `yardmap` **must** contain exactly `footprintx * footprintz` non-whitespace characters (`npm run validate:units` checks this automatically!).
+   - Standard `yardmap` **must** contain exactly `footprintx * footprintz` non-whitespace characters.
+   - **High-resolution `h ` yardmaps** (used by Metal Extractors for in-place upgrades) start with `h ` and **must** contain exactly `(footprintx * 2) * (footprintz * 2)` non-whitespace characters (e.g., 64 cells for a `4x4` mex). `npm run validate:units` validates both formats automatically!
    - Common `yardmap` characters:
      - `o` — impassable/occupied by building (standard for economy, defense, radar, storage)
      - `y` — always open/passable (e.g., open exit lane or landing pad)
      - `c` — passable while building/opening, closed when idle (used in factory build bays!)
      - `e` — passable only when yard is closed
+     - `b` / `s` — high-res mex buildable/solid footprint masks (used in stock `armmoho` `h ` yardmaps)
    - Example for a `3x3` turret or pylon: `footprintx = 3, footprintz = 3, yardmap = "ooo ooo ooo"` (9 cells).
 3. **Terrain & Water Placement:**
    - **Land building:** `maxslope = 15`, `maxwaterdepth = 0` (or `12` to allow shallow coast).
    - **Floating / Naval building:** `minwaterdepth = 15`, `waterline = 0` (and use naval builders `armcs`/`corcs`/`legcs`).
 4. **Economy / Utility fields:**
    - Energy generator: `energymake = 120`, `energystorage = 400`, `customparams = { unitgroup = "energy", techlevel = 1 }` (see `zzz_test_arc_spire`).
-   - Metal extractor / converter: `extractsmetal = 0.002` (mex) or `customparams = { energyconv_capacity = 70, energyconv_efficiency = 0.0143 }` (BAR converter).
+   - Metal extractor: `extractsmetal = 0.004`, `customparams = { metal_extractor = 4, standardextractor = true, unitgroup = "metal", ... }` (see `zzz_eco_t3_metal_extractor`).
+   - Energy converter: `customparams = { energyconv_capacity = 600, energyconv_efficiency = 0.01724, unitgroup = "metal", ... }` — **must use a `.cob` script** (see below!).
    - Defense turret: `category = "defense"`, `sightdistance`, `weapondefs`, `weapons`, turret/sleeves/barrel pieces in LUS (see `zzz_test_rail_bastion`).
    - Radar / Jammer / Shield: `radardistance = 2100`, `radardistancejam = 500`, `energyupkeep = 50`.
 5. **Builders in `unit.json`:** Buildings are normally built by **Commanders & Constructors** (`armcom`/`corcom`/`legcom`, `armck`/`corck`/`legck`, `armcv`/`corcv`/`legcv`, `armca`/`corca`/`legca`, T2 `armack`/`armacv`, etc.) rather than factories.
+
+### Special BAR Building Recipes & Gotchas
+
+#### 1. Stationary Nano Build Turrets (`armnanotc` Style)
+In Recoil/BAR, stationary construction turrets that assist, reclaim, repair, and patrol **must** follow stock `armnanotc` / `armnanotct2` conventions:
+- **Required fields:** `builder = true`, `canassist = true`, `canreclaim = true`, `canrepair = true`, `canpatrol = true`, `canmove = false`, `movementclass = "NANO"`, `maxdec = 4.5`, `turnrate = 1`, `workertime = <bp>`, `builddistance = <range>`, and `customparams = { isnanoturret = true, unitgroup = "builder", ... }`.
+- **Omit `yardmap`!** If you omit `movementclass = "NANO"` on a stationary `builder = true` building, Recoil classifies it as an immobile factory (`isFactory = true`, `canAssist = false`) and it will contribute **0 buildpower** when ordered to assist!
+- Reference examples: [`mutators/units/zzz_eco_t2_nano_turret/`](../mutators/units/zzz_eco_t2_nano_turret/), [`zzz_eco_t3_nano_spire/`](../mutators/units/zzz_eco_t3_nano_spire/), [`zzz_eco_t4_nano_array/`](../mutators/units/zzz_eco_t4_nano_array/).
+
+#### 2. Energy Converters Require Binary `.cob` (Not LUS `.lua`)
+BAR's stock `luarules/gadgets/game_energy_conversion.lua` toggles converter status visuals by calling `Spring.CallCOBScript(unitID, "MMStatus", 0, 1 | 0)`. In Recoil `2026.09.03`, calling `Spring.CallCOBScript` on a unit whose `script` is a Lua Unit Script (`.lua`) throws a fatal `LUA_ERRRUN` runtime error!
+- Always give buildings with `customparams.energyconv_capacity` a binary **`.cob`** script defining an `MMStatus(active)` function (`npm run validate:units` emits `warning:ENERGY_CONVERTER_REQUIRES_COB` if you use `.lua`).
+- You do **not** need external Bos2Cob binaries: see the zero-dependency Python COB v4 compiler inside [`mutators/units/zzz_eco_t3_energy_converter/source/build.py`](../mutators/units/zzz_eco_t3_energy_converter/source/build.py) and [`zzz_eco_t4_matter_synthesizer/source/build.py`](../mutators/units/zzz_eco_t4_matter_synthesizer/source/build.py) for copy-pasteable templates!
+
+#### 3. High-Resolution `h ` Metal Extractor Yardmaps (In-Place Upgrades)
+Stock BAR Metal Extractors (`armmex`, `armmoho`) use double-resolution `h ` yardmaps (`(footprintx * 2) * (footprintz * 2)` cells) so BAR's `unit_mex_upgrade_reclaimer.lua` lets constructors place higher-tier extractors directly on top of lower-tier extractors for automatic reclaim-and-upgrade.
+- For a standard `4x4` T2/T3 Metal Extractor, match stock `armmoho`:
+  ```lua
+  footprintx = 4,
+  footprintz = 4,
+  yardmap = "h cbbbbbbc bssssssb bsssossb bsobbssb bssbbosb bssosssb bssssssb cbbbbbbc",
+  ```
+- Reference example: [`mutators/units/zzz_eco_t3_metal_extractor/units/zzz_eco_t3_metal_extractor.lua`](../mutators/units/zzz_eco_t3_metal_extractor/units/zzz_eco_t3_metal_extractor.lua).
 
 ### Custom Factories (Buildings That Build Units)
 If your building is a **custom factory**, also include:
@@ -330,6 +365,13 @@ Recoil supports two authoring workflows—choose whichever fits your tools best:
   - `A`: Alpha mask (`255` opaque; `< 128` transparent cutout).
 - **`unitpics/<id>.dds` (or `.png`):** 128×128 (or 96×96) build-menu icon shown in commanders/factories.
 
+### Visual Progress Checkpoints (Strongly Recommended for Agents & Custom Models)
+When designing new custom models—especially multi-unit sets or new building tiers—**don't wait until the very end to show visuals**:
+1. **Start with a quick concept picture or design sheet** (silhouette, architectural motifs, tier progression, color/glow accents) and share it with the user before investing heavily in mesh details so they can steer the aesthetic direction early.
+2. **Render multi-angle studio 3D previews during modeling** (e.g., isometric hero view + top-down + Blue/Armada vs. Red/Cortex teamcolor comparison + build-icon grid) and present them to the user as progress checkpoints.
+3. **Inspect your own renders critically** for inverted face normals, floating/clipped geometry, muddied teamcolor masks, unreadable silhouettes at RTS zoom distance, or mismatched footprint scale.
+4. Keep preview PNGs and generator scripts under `mutators/units/<unit_id>/source/` (automatically excluded from `.sdz` archives).
+
 ---
 
 ## 9. How the Custom Units Manager Works
@@ -375,22 +417,34 @@ All Vitest tests (`shared`, `server`, `web`) must pass. (`server/tests/mutatorSe
 
 ### Step 3 — Live Isolated Headless Recoil Engine Smoke Test (Recommended When BAR Is Installed Locally)
 ```bash
+# Verify a single unit or building:
 npm run verify:unit -- zzz_your_unit_id --require-engine
+
+# Or verify an entire set composed together in one .sdz:
+npm run verify:unit -- zzz_unit_a zzz_unit_b zzz_unit_c --require-engine
 ```
-This runs stock `spring-headless` strictly inside `.test-sandbox/` (your real BAR install is never modified) and verifies:
-- `VERIFY_UNITDEF_OK` — BAR's `unitdefs_post.lua` loaded your UnitDef cleanly and applied `barcu_*` ModOption scaling
-- `VERIFY_SPAWN_OK` — `Spring.CreateUnit` spawned your unit/building and stepped 30 frames with zero LUS/model/texture errors
+This runs stock `spring-headless` strictly inside `.test-sandbox/` (your real BAR install is never modified) and verifies for every listed unit:
+- `VERIFY_UNITDEF_OK` — BAR's `unitdefs_post.lua` loaded your UnitDef cleanly and applied `barcu_<id>_health_mult=1.5` scaling (when declared)
+- `VERIFY_SPAWN_OK` — `Spring.CreateUnit` spawned your unit/building and stepped 30 frames with zero LUS/COB/model/texture errors
 - `VERIFY_BUILDOPTS_OK` — `GG.DynamicBuildOptions` registered the build button on your configured builder (`Spring.FindUnitCmdDesc`)
 
 *(If BAR is not installed on your machine, omit `--require-engine`; the script runs static validation and skips the engine phase cleanly.)*
 
-### Step 4 — Manual Custom Units Manager Sanity Check (Optional but Recommended)
+### Step 4 — Automated Balance & Pacing Playtesting (Essential Before Hand-Off!)
+Static validation (`validate:units`) and engine smoke tests (`verify:unit`) only confirm your unit **boots without crashing**—they do **not** prove it is well-balanced or fun to play. Human players will always do the final tuning through real matches, but **never hand the user an untested or wildly unbalanced setup**.
+
+Before finishing your MR (whenever BAR is installed locally), run a short automated headless Recoil playtest inside `.test-sandbox/` (with `--isolation-dir` / `--write-dir` so the local BAR install stays untouched) tailored to what you added:
+- **Economy buildings & build turrets:** Script a live multi-minute progression run (e.g., T2 → T3 → T4 ramp) and verify real build durations with intended constructors/nano turrets, active energy-converter metal output, vault storage headroom, and realistic payback times (catching stalled ramps, non-assisting turrets, broken converter scripts, or runaway exponential spikes).
+- **Combat units & defenses:** Run scripted headless duels (1v1, cost-equalized squads, and counter matchups against stock BAR units of the same tier) verifying aiming/tracking, projectile travel, effective DPS, range, survivability, and cost efficiency.
+- **Report your playtest findings:** Summarize the measured metrics (build times, payback curves, DPS/metal ratios, or match progression timestamps) and any balance adjustments you made in your PR description or final response.
+
+### Step 5 — Manual Custom Units Manager Sanity Check (Optional but Recommended)
 Start the local lobby server (`bash scripts/start-host.sh --host-ip 127.0.0.1`), create a Custom Game room, open **Manage Custom Units**, and confirm:
 1. Your unit/building appears under the expected category tab (and **does not** appear in a MOBA lobby unless `"moba"` is in `modes`).
 2. Toggling it on enables the `Options ▾` drawer and every control updates cleanly.
 3. Launching a solo test match lets your commander/factory build it with the right icon, 3D model, teamcolors, textures, weapon fire, and death animation.
 
-### Step 5 — Clean MR Diff Check
+### Step 6 — Clean MR Diff Check
 ```bash
 git status
 ```
