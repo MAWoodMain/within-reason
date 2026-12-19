@@ -718,7 +718,7 @@ def render_unitdef_lua() -> str:
 \t\tturnrate = 680,
 \t\tupright = true,
 \t\tworkertime = 750,
-\t\tbuildoptions = {{}},
+\t\tbuildoptions = {{ "armfus" }},
 \t\tcustomparams = {{
 \t\t\tmodel_author = "Within Reason",
 \t\t\ttechlevel = 3,

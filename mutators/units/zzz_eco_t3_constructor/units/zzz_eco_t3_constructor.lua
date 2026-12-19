@@ -45,7 +45,7 @@ return {
 		turnrate = 680,
 		upright = true,
 		workertime = 750,
-		buildoptions = {},
+		buildoptions = { "armfus" },
 		customparams = {
 			model_author = "Within Reason",
 			techlevel = 3,
