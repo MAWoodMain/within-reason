@@ -323,7 +323,7 @@ local function auditTierStartConfigUnitDefs()
     end
     local ok, cfg = pcall(VFS.Include, "luarules/configs/zzz_tier_start_config.lua")
     if not ok or type(cfg) ~= "table" then
-        Spring.Echo("TSV_CONFIG_AUDIT status=load_failed missing=config_load_error")
+        Spring.Echo("TSV_CONFIG_AUDIT checked=0 missingCount=1 missing=config_load_error")
         return
     end
     local missing = {}
@@ -650,8 +650,8 @@ function buildScenarios(landMap, coastalMap) {
       sides: ['Armada', 'Cortex'],
       assertScenario(data, failures) {
         for (const [tid, expected] of [
-          [0, { t1: 'armlab', t2: 'armalab', t3: 'armshltx', con: 'armack', mex: 'armmoho', pow: 'armafus', powCount: 2, conv: 'armmmkr', convMin: 4 }],
-          [1, { t1: 'corvp', t2: 'coravp', t3: 'corgant', con: 'coracv', mex: 'cormoho', pow: 'corafus', powCount: 2, conv: 'cormmkr', convMin: 4 }],
+          [0, { t1: 'armlab', t2: 'armalab', t3: 'armshltx', con: 'armack', mex: 'armmoho', pow: 'armafus', powCount: 2, conv: 'armmmkr', convMin: 4, nano: 'armnanotc', mStor: 'armmstor', eStor: 'armestor' }],
+          [1, { t1: 'corvp', t2: 'coravp', t3: 'corgant', con: 'coracv', mex: 'cormoho', pow: 'corafus', powCount: 2, conv: 'cormmkr', convMin: 4, nano: 'cornanotc', mStor: 'cormstor', eStor: 'corestor' }],
         ]) {
           const c = data.initialCounts[tid] ?? {};
           if ((c[expected.t1] ?? 0) < 1) failures.push(`Team ${tid}: missing T1 factory ${expected.t1}`);
@@ -665,6 +665,10 @@ function buildScenarios(landMap, coastalMap) {
             failures.push(`Team ${tid}: expected >=${expected.convMin} ${expected.conv}, got ${c[expected.conv] ?? 0}`);
           }
           if ((c[expected.mex] ?? 0) < 1) failures.push(`Team ${tid}: missing mex ${expected.mex}`);
+          if ((c[expected.nano] ?? 0) < 1) failures.push(`Team ${tid}: missing stock nano ${expected.nano}`);
+          if ((c[expected.mStor] ?? 0) < 1 || (c[expected.eStor] ?? 0) < 1) {
+            failures.push(`Team ${tid}: missing stock M/E storage (${expected.mStor}/${expected.eStor})`);
+          }
           assertEcoAndBarb(tid, data, failures, { requireBarb: true });
         }
       },
@@ -754,8 +758,8 @@ function buildScenarios(landMap, coastalMap) {
       assertScenario(data, failures) {
         if (isCoastal) {
           for (const [tid, expected] of [
-            [0, { t1: 'armsy', t2: 'armasy', con: 'armacsub', nano: 'armnanotcplat', landPow: 'armfus', waterPow: 'armuwfus' }],
-            [1, { t1: 'corsy', t2: 'corasy', con: 'coracsub', nano: 'cornanotcplat', landPow: 'corfus', waterPow: 'coruwfus' }],
+            [0, { t1: 'armsy', t2: 'armasy', con: 'armacsub', nano: 'armnanotcplat', landPow: 'armfus', waterPow: 'armuwfus', landMex: 'armmoho', waterMex: 'armuwmme' }],
+            [1, { t1: 'corsy', t2: 'corasy', con: 'coracsub', nano: 'cornanotcplat', landPow: 'corfus', waterPow: 'coruwfus', landMex: 'cormoho', waterMex: 'coruwmme' }],
           ]) {
             const c = data.initialCounts[tid] ?? {};
             const sum = data.tierSummary[tid];
@@ -769,6 +773,9 @@ function buildScenarios(landMap, coastalMap) {
             if ((c[expected.t2] ?? 0) < 1) failures.push(`Team ${tid}: missing T2 shipyard ${expected.t2}`);
             if ((c[expected.con] ?? 0) < 1) failures.push(`Team ${tid}: missing T2 sea con ${expected.con}`);
             if ((c[expected.nano] ?? 0) < 1) failures.push(`Team ${tid}: missing floating nano ${expected.nano}`);
+            if (sumMatching(c, [expected.landMex, expected.waterMex]) < 1) {
+              failures.push(`Team ${tid}: missing coastal mex (${expected.landMex}/${expected.waterMex})`);
+            }
 
             // Verify shipyards are actually in water (groundY < 0)
             const shipyards = meta.filter((m) => m.name === expected.t1 || m.name === expected.t2);
@@ -839,11 +846,16 @@ function buildScenarios(landMap, coastalMap) {
       },
       auditConfigUnitDefs: true,
       assertScenario(data, failures) {
-        if (!data.configAudit) {
-          failures.push('Missing TSV_CONFIG_AUDIT output for stock Armada/Cortex/Legion unit defs');
-        } else if (data.configAudit.missingCount > 0) {
+        if (
+          !data.configAudit ||
+          data.configAudit.checked < 1 ||
+          data.configAudit.missingCount > 0 ||
+          data.configAudit.missing.length > 0
+        ) {
           failures.push(
-            `zzz_tier_start_config.lua references unknown BAR UnitDef(s): ${data.configAudit.missing.join(', ')}`,
+            !data.configAudit
+              ? 'Missing TSV_CONFIG_AUDIT output for stock Armada/Cortex/Legion unit defs'
+              : `zzz_tier_start_config.lua UnitDef audit failed (checked=${data.configAudit.checked}, missingCount=${data.configAudit.missingCount}, missing=${data.configAudit.missing.join(', ') || 'none'})`,
           );
         }
         for (const [tid, expected] of [
@@ -889,12 +901,14 @@ function assertEcoAndBarb(tid, data, failures, { requireBarb }) {
   const sum = data.tierSummary[tid];
 
   const mexExt = data.mexExtract[tid];
-  if (mexExt && mexExt.total > 0) {
-    if (mexExt.active < mexExt.total || !(mexExt.totalMetalMake > 0)) {
-      failures.push(
-        `Team ${tid}: only ${mexExt.active}/${mexExt.total} mexes actively extracting at frame 90 (totalMetalMake=${mexExt.totalMetalMake}, details=${mexExt.details})`,
-      );
-    }
+  if (!mexExt || mexExt.total < 1) {
+    failures.push(
+      `Team ${tid}: missing or empty frame-90 mex extraction telemetry (mexExt=${mexExt ? `total=${mexExt.total}` : 'absent'})`,
+    );
+  } else if (mexExt.active < mexExt.total || !(mexExt.totalMetalMake > 0)) {
+    failures.push(
+      `Team ${tid}: only ${mexExt.active}/${mexExt.total} mexes actively extracting at frame 90 (totalMetalMake=${mexExt.totalMetalMake}, details=${mexExt.details})`,
+    );
   }
 
   if (!eco90) {
@@ -914,7 +928,9 @@ function assertEcoAndBarb(tid, data, failures, { requireBarb }) {
     }
   }
 
-  if (sum) {
+  if (!sum) {
+    failures.push(`Team ${tid}: missing [zzz_tier_start] summary log (cannot verify 80% energy-stall invariant)`);
+  } else {
     const eMake = Number(sum.energyMake ?? 0);
     const cDraw = Number(sum.convDraw ?? 0);
     if (!(eMake > 0)) {
@@ -1187,6 +1203,7 @@ async function runScenario(scenario, env) {
 
     const timeoutMs = 150_000;
     let timedOut = false;
+    let spawnError = null;
 
     await new Promise((resolve) => {
       let settled = false;
@@ -1203,6 +1220,7 @@ async function runScenario(scenario, env) {
           ? fs.readFileSync(infologPath, 'utf8')
           : combinedStd;
         if (logText.includes('TSV_ALL_DONE')) {
+          clearInterval(poll);
           child.kill('SIGTERM');
           setTimeout(() => {
             if (child.exitCode === null) child.kill('SIGKILL');
@@ -1213,6 +1231,7 @@ async function runScenario(scenario, env) {
 
       const timer = setTimeout(() => {
         timedOut = true;
+        clearInterval(poll);
         child.kill('SIGTERM');
         setTimeout(() => {
           if (child.exitCode === null) child.kill('SIGKILL');
@@ -1220,6 +1239,10 @@ async function runScenario(scenario, env) {
         }, 500);
       }, timeoutMs);
 
+      child.once('error', (err) => {
+        spawnError = err;
+        finish();
+      });
       child.once('exit', finish);
     });
 
@@ -1260,10 +1283,12 @@ async function runScenario(scenario, env) {
       } else if (line.includes('TSV_CONFIG_AUDIT ')) {
         const kv = parseKeyValueLine(line, 'TSV_CONFIG_AUDIT ');
         if (kv) {
+          const missing = kv.missing ? kv.missing.split(',').filter(Boolean) : [];
           data.configAudit = {
             checked: Number(kv.checked ?? 0),
-            missingCount: Number(kv.missingCount ?? 0),
-            missing: kv.missing ? kv.missing.split(',').filter(Boolean) : [],
+            missingCount:
+              kv.missingCount !== undefined ? Number(kv.missingCount) : missing.length,
+            missing,
           };
         }
       } else if (line.includes('TSV_INITIAL_UNITS ')) {
@@ -1324,6 +1349,9 @@ async function runScenario(scenario, env) {
     }
 
     const failures = [];
+    if (spawnError) {
+      failures.push(`Failed to spawn spring-headless: ${spawnError.message ?? String(spawnError)}`);
+    }
     if (timedOut) {
       failures.push(`Timed out after ${timeoutMs / 1000}s before reaching frame ${targetFrame}`);
     }
