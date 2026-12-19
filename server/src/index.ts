@@ -1259,12 +1259,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         }
       } else if (pendingEnabledUnits.length > 0) {
         try {
-          mutatorService.buildComposedUnitsForGameType(
-            pendingEnabledUnits,
-            gameType,
-            'pending',
-            gameMode,
-          );
+          mutatorService.validateUnitIds(pendingEnabledUnits, gameMode);
         } catch (err) {
           throw new RoomError(
             'INVALID_MUTATOR',
@@ -2296,7 +2291,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               let resolvedMutators: MutatorArchiveSpec[] | null | undefined;
               let resolvedEnabledUnits: string[] | null | undefined;
               const prevState = roomManager.getRoomState(roomId);
-              const isMoba = prevState.customLobby?.gameMode === 'moba';
+              if (prevState.mode !== 'custom' || !prevState.customLobby) {
+                throw new RoomError(
+                  'NOT_CUSTOM_ROOM',
+                  'This operation is only supported in custom lobby rooms',
+                  400,
+                );
+              }
+              const isMoba = prevState.customLobby.gameMode === 'moba';
               const hasMobaModePack =
                 isMoba && mutatorService.hasModePack(MOBA_MODE_PACK_ID);
               const effectiveGameType =
@@ -2472,6 +2474,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                       enabledUnitsChanged,
                     );
 
+                const prevMutators = prevState.customLobby.mutators ?? [];
+                const hasComposedPrevSpec = prevMutators.some(
+                  (m) =>
+                    m.id.startsWith('custom-std-') ||
+                    m.id.startsWith('custom-units-'),
+                );
+
                 if (
                   legacyPackIds !== undefined &&
                   effectiveTierStart === undefined
@@ -2503,7 +2512,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     msg.mutatorIds !== undefined ||
                     (msg.gameType !== undefined &&
                       (effectiveTierStart !== undefined ||
-                        nextEnabledUnits.length > 0)))
+                        hasComposedPrevSpec ||
+                        (prevMutators.length === 0 &&
+                          nextEnabledUnits.length > 0))))
                 ) {
                   const built = resolveStandardCustomMutators(
                     roomId,
@@ -2534,7 +2545,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     }
                   }
                 } else if (msg.gameType !== undefined) {
-                  const prevMutators = prevState.customLobby?.mutators ?? [];
                   if (prevMutators.length > 0) {
                     resolvedMutators = prevMutators.map(
                       (m) =>
@@ -2896,14 +2906,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   const usesStandardComposer =
                     !isMobaRoom &&
                     (Boolean(custom.tierStart) ||
-                      (custom.enabledCustomUnits?.length ?? 0) > 0 ||
                       Boolean(
                         custom.mutators?.some(
                           (m) =>
                             m.id.startsWith('custom-std-') ||
                             m.id.startsWith('custom-units-'),
                         ),
-                      ));
+                      ) ||
+                      ((custom.mutators?.length ?? 0) === 0 &&
+                        (custom.enabledCustomUnits?.length ?? 0) > 0));
                   if (usesStandardComposer) {
                     const built = resolveStandardCustomMutators(
                       roomId,
