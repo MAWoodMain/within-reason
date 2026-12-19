@@ -1983,4 +1983,48 @@ describe('MutatorService standalone units & validation', () => {
     expect(codes).toContain('error:SYMLINK_ESCAPE');
     expect(codes).toContain('error:VFS_ASSET_COLLISION');
   });
+
+  it('validate-custom-units CLI exits 0 on valid repo units and exits non-zero on invalid temp unit', () => {
+    const repoRoot = findRepoRoot();
+    const scriptPath = path.join(repoRoot, 'scripts', 'validate-custom-units.mjs');
+
+    // Valid repo units pass with exit 0
+    const okOut = execFileSync(process.execPath, [scriptPath], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    expect(okOut).toContain('zzz_test_arc_spire');
+    expect(okOut).toContain('zzz_test_prism_tank');
+
+    // Invalid temp unit fails with exit 1 and error diagnostic
+    const { mutatorsDir } = createEnv();
+    writeStandaloneUnit(
+      mutatorsDir,
+      'bad_cli_unit',
+      {
+        id: 'bad_cli_unit',
+        name: 'Bad CLI Unit',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Missing zzz_ prefix',
+      },
+      { 'units/bad_cli_unit.lua': 'return { bad_cli_unit = {} }\n' },
+    );
+
+    let failedStatus = 0;
+    let combinedOutput = '';
+    try {
+      execFileSync(process.execPath, [scriptPath, '--dir', mutatorsDir], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (err) {
+      const e = err as { status?: number; stdout?: string; stderr?: string };
+      failedStatus = e.status ?? 1;
+      combinedOutput = `${e.stdout ?? ''}\n${e.stderr ?? ''}`;
+    }
+    expect(failedStatus).not.toBe(0);
+    expect(combinedOutput).toContain('INVALID_UNIT_ID');
+  });
 });

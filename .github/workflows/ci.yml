@@ -1,0 +1,33 @@
+name: CI — Build, Validate Custom Units & Tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+      - main
+
+jobs:
+  validate-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared, server, and web
+        run: npm run build
+
+      - name: Validate all custom units & buildings
+        run: npm run validate:units
+
+      - name: Run unit and integration tests
+        run: npm test
