@@ -428,6 +428,25 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     // Read-only probe widget to verify live frame count, MOBA structures, and loaded widgets.
     const probeDir = path.join(humanDir, 'LuaUI', 'Widgets');
     fs.mkdirSync(probeDir, { recursive: true });
+    // Drop a rogue third-party local user widget to verify MOBA Clean Mode strips random plugins
+    fs.writeFileSync(
+      path.join(probeDir, 'rogue_user_plugin.lua'),
+      [
+        'function widget:GetInfo()',
+        '  return {',
+        '    name = "Rogue Clutter Plugin",',
+        '    desc = "Simulates a random user-installed widget that should be disabled in MOBA mode",',
+        '    author = "Test",',
+        '    date = "2026",',
+        '    license = "MIT",',
+        '    layer = 0,',
+        '    enabled = true,',
+        '  }',
+        'end',
+      ].join('\n'),
+      'utf8',
+    );
+
     fs.writeFileSync(
       path.join(probeDir, 'zzz_moba_e2e_probe.lua'),
       [
@@ -447,6 +466,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '  local checkLua = {',
         '    "luaui/widgets/gui_advplayerslist_unittotals.lua",',
         '    "luaui/widgets/gfx_moba_fountain.lua",',
+        '    "luaui/widgets/gui_moba_clean_mode.lua",',
         '    "luaui/widgets/gui_moba_actionbar.lua",',
         '    "luaui/widgets/gui_moba_shop.lua",',
         '    "luaui/widgets/snd_moba_audio.lua",',
@@ -455,6 +475,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '    "luarules/gadgets/zzz_moba_champions.lua",',
         '    "luarules/gadgets/zzz_moba_shop.lua",',
         '    "luarules/gadgets/zzz_moba_bot_ai.lua",',
+        '    "luarules/gadgets/zzz_moba_silence_bar_audio.lua",',
         '    "luarules/configs/moba_rift_layout.lua",',
         '    "luarules/configs/moba_champions_and_items.lua",',
         '  }',
@@ -538,6 +559,21 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '    local recEnd = tonumber(Spring.GetTeamRulesParam(0, "moba_recall_end_frame") or 0)',
         '    local cls = tostring(Spring.GetTeamRulesParam(0, "moba_class") or "")',
         '    Spring.Echo(string.format("[MOBA_E2E_PROBE] mechanics f=120 class=%s in_fountain=%d cd_q_ok=%d recall_active=%d", cls, inFtn, (cdQ > 120) and 1 or 0, (recEnd > 120) and 1 or 0))',
+        '    local rogueActive = 0',
+        '    local noisyStock = 0',
+        '    local blockedCheck = { ["Top Bar"] = true, ["Notifications"] = true, ["Command Sounds"] = true, ["AdvPlayersList Music Player New"] = true, ["Ecostats"] = true }',
+        '    if widgetHandler and type(widgetHandler.widgets) == "table" then',
+        '      for _, w in ipairs(widgetHandler.widgets) do',
+        '        local nm = w and w.whInfo and w.whInfo.name',
+        '        if nm == "Rogue Clutter Plugin" then rogueActive = 1 end',
+        '        if nm and blockedCheck[nm] then noisyStock = noisyStock + 1 end',
+        '      end',
+        '    end',
+        '    local vm = Spring.GetConfigInt("snd_volmusic", -1)',
+        '    local vr = Spring.GetConfigInt("snd_volunitreply", -1)',
+        '    local vb = Spring.GetConfigInt("snd_volbattle", -1)',
+        '    local vu = Spring.GetConfigInt("snd_volui", -1)',
+        '    Spring.Echo(string.format("[MOBA_E2E_PROBE] sandbox rogue_active=%d noisy_stock=%d vol_music=%d vol_reply=%d vol_battle=%d vol_ui=%d", rogueActive, noisyStock, vm, vr, vb, vu))',
         '  end',
         '  if (f == 1 or f == 30 or f == 90 or f == 150 or f == 210) and not reportedFrames[f] then',
         '    reportedFrames[f] = true',
@@ -811,11 +847,21 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       'Expected lane minion wave to have spawned by frame 150',
     ).toBe(true);
     expect(
-      /\[MOBA_E2E_PROBE\] vfs_checks_ok=40\/40 unitdefs=28 com_build_dist=380 dgun_rebalanced=1 audio_ok=5\/5\b/.test(
+      /\[MOBA_E2E_PROBE\] vfs_checks_ok=42\/42 unitdefs=28 com_build_dist=380 dgun_rebalanced=1 audio_ok=5\/5\b/.test(
         `${allHumanLogs}\n${humanInfolog}`,
       ),
-      'Expected all 28 UnitDefs/S3O/LUS scripts + layout/champions/shop/bot_ai/audio/widgets + armcom buildDistance>=380 + rebalanced D-Gun + audio files to validate cleanly from VFS',
+      'Expected all 28 UnitDefs/S3O/LUS scripts + layout/champions/shop/bot_ai/audio/clean_mode/widgets + armcom buildDistance>=380 + rebalanced D-Gun + audio files to validate cleanly from VFS',
     ).toBe(true);
+    const sandboxMatch = `${allHumanLogs}\n${humanInfolog}`.match(
+      /\[MOBA_E2E_PROBE\] sandbox rogue_active=(\d+) noisy_stock=(\d+) vol_music=(\d+) vol_reply=(\d+) vol_battle=(\d+) vol_ui=(\d+)/,
+    );
+    expect(sandboxMatch, 'Expected MOBA sandbox & audio telemetry line').not.toBeNull();
+    expect(Number(sandboxMatch![1]), 'Rogue local user plugin must be stripped').toBe(0);
+    expect(Number(sandboxMatch![2]), 'Noisy stock BAR UI/audio widgets must be stripped').toBe(0);
+    expect(Number(sandboxMatch![3]), 'BAR music volume must be muted (0)').toBe(0);
+    expect(Number(sandboxMatch![4]), 'BAR unit reply volume must be muted (0)').toBe(0);
+    expect(Number(sandboxMatch![5]), 'BAR battle volume must be heavily attenuated (<= 15)').toBeLessThanOrEqual(15);
+    expect(Number(sandboxMatch![6]), 'UI channel (MOBA announcer & SFX) must stay audible').toBeGreaterThanOrEqual(50);
     expect(
       /\[MOBA_E2E_PROBE\] mechanics f=120 class=marksman in_fountain=1 cd_q_ok=1 recall_active=1\b/.test(
         `${allHumanLogs}\n${humanInfolog}`,

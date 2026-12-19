@@ -411,7 +411,6 @@ local function removeBarWidgets(names)
 	for i = 1, #names do
 		nameSet[names[i]] = true
 	end
-	local foundSet = {}
 	if type(widgetHandler.widgets) == "table" and widgetHandler.RemoveWidget then
 		local toRemove = {}
 		for i = 1, #widgetHandler.widgets do
@@ -419,19 +418,10 @@ local function removeBarWidgets(names)
 			local wName = w and w.whInfo and w.whInfo.name
 			if wName and nameSet[wName] then
 				toRemove[#toRemove + 1] = w
-				foundSet[wName] = true
 			end
 		end
 		for i = 1, #toRemove do
 			pcall(widgetHandler.RemoveWidget, widgetHandler, toRemove[i])
-		end
-	end
-	if widgetHandler.DisableWidgetRaw then
-		for i = 1, #names do
-			local nm = names[i]
-			if not foundSet[nm] then
-				pcall(widgetHandler.DisableWidgetRaw, widgetHandler, nm)
-			end
 		end
 	end
 end

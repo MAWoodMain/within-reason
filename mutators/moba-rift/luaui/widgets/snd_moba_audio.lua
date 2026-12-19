@@ -31,6 +31,9 @@ local spGetGaiaTeamID = Spring.GetGaiaTeamID
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
 local spPlaySoundFile = Spring.PlaySoundFile
+local spStopSoundStream = Spring.StopSoundStream
+local spGetConfigInt = Spring.GetConfigInt
+local spSetConfigInt = Spring.SetConfigInt
 local spEcho = Spring.Echo
 
 local mathMax = math.max
@@ -156,6 +159,7 @@ local S = {
 	gameOverAnnounced = false,
 	allyTeamToSide = nil,
 	exportedApi = nil,
+	savedVolumes = nil,
 
 	-- Voice queue state
 	voiceQueue = {},
@@ -954,6 +958,44 @@ local function pollRulesParams(curFrame, now)
 end
 
 --------------------------------------------------------------------------------
+-- Session-Only BAR Stock Audio Channel Suppression (In-Memory Overlay Only)
+--------------------------------------------------------------------------------
+local function suppressBarAudioChannels()
+	if spStopSoundStream then
+		pcall(spStopSoundStream)
+	end
+	if not (spGetConfigInt and spSetConfigInt) then
+		return
+	end
+	if not S.savedVolumes then
+		S.savedVolumes = {
+			snd_volmusic = spGetConfigInt("snd_volmusic", 100) or 100,
+			snd_volunitreply = spGetConfigInt("snd_volunitreply", 100) or 100,
+			snd_volbattle = spGetConfigInt("snd_volbattle", 100) or 100,
+			snd_volgeneral = spGetConfigInt("snd_volgeneral", 100) or 100,
+		}
+	end
+	local origBattle = S.savedVolumes.snd_volbattle or 100
+	local origGeneral = S.savedVolumes.snd_volgeneral or 100
+	-- Third arg `true` writes to RecoilEngine's in-memory config overlay only
+	-- (never modifies the player's saved springsettings.cfg on disk).
+	pcall(spSetConfigInt, "snd_volmusic", 0, true)
+	pcall(spSetConfigInt, "snd_volunitreply", 0, true)
+	pcall(spSetConfigInt, "snd_volbattle", mathMax(0, mathFloor(origBattle * 0.12)), true)
+	pcall(spSetConfigInt, "snd_volgeneral", mathMax(0, mathFloor(origGeneral * 0.10)), true)
+end
+
+local function restoreBarAudioChannels()
+	if not (S.savedVolumes and spSetConfigInt) then
+		return
+	end
+	for k, v in pairs(S.savedVolumes) do
+		pcall(spSetConfigInt, k, v, true)
+	end
+	S.savedVolumes = nil
+end
+
+--------------------------------------------------------------------------------
 -- Widget Callins
 --------------------------------------------------------------------------------
 function widget:Initialize()
@@ -964,6 +1006,7 @@ function widget:Initialize()
 
 	S.startTimer = spGetTimer and spGetTimer() or nil
 	S.wardDefID = getWardDefID()
+	suppressBarAudioChannels()
 
 	local modOpts = (spGetModOptions and spGetModOptions()) or {}
 	local firstWaveSec = tonumber(modOpts.moba_first_wave) or 45
@@ -994,7 +1037,12 @@ function widget:Initialize()
 	end
 end
 
+function widget:GameStart()
+	suppressBarAudioChannels()
+end
+
 function widget:Shutdown()
+	restoreBarAudioChannels()
 	if WG and S.exportedApi and WG.MobaAudio == S.exportedApi then
 		WG.MobaAudio = nil
 	end
