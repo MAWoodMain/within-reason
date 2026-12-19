@@ -3,6 +3,7 @@ import type {
   BarMapCatalogEntry,
   BarModOptionsCatalog,
   BarMutatorCatalogEntry,
+  BarMutatorUnitSummary,
   ClientWsMessage,
   CustomAllyTeamConfig,
   CustomGameMode,
@@ -14,6 +15,7 @@ import type {
   MatchStatus,
   MatchTelemetry,
   MobaLaneRole,
+  MutatorCatalogResponse,
   ReplayPreviewData,
   RoomState,
   ServerWsMessage,
@@ -387,13 +389,21 @@ export async function fetchModOptionsCatalog(
   return parseJsonResponse<BarModOptionsCatalog>(res);
 }
 
-export async function fetchMutatorCatalog(): Promise<{
-  mutators: BarMutatorCatalogEntry[];
-}> {
+export async function fetchMutatorCatalog(): Promise<MutatorCatalogResponse> {
   const res = await fetch('/api/catalog/mutators', {
     credentials: 'same-origin',
   });
-  return parseJsonResponse<{ mutators: BarMutatorCatalogEntry[] }>(res);
+  return parseJsonResponse<MutatorCatalogResponse>(res);
+}
+
+export async function fetchCustomUnitsCatalog(
+  mode?: CustomGameMode,
+): Promise<{ units: BarMutatorUnitSummary[] }> {
+  const qs = mode ? `?mode=${encodeURIComponent(mode)}` : '';
+  const res = await fetch(`/api/catalog/custom-units${qs}`, {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<{ units: BarMutatorUnitSummary[] }>(res);
 }
 
 export async function fetchPresets(): Promise<LobbyPreset[]> {

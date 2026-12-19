@@ -2,6 +2,7 @@ import type {
   BarMapCatalogEntry,
   BarModOptionsCatalog,
   BarMutatorCatalogEntry,
+  BarMutatorUnitSummary,
   LobbyPreset,
   RoomMode,
   RoomState,
@@ -178,6 +179,7 @@ class LobbyApp {
   private presetsCache: LobbyPreset[] | null = null;
   private presetsLoading = false;
   private mutatorCatalog: BarMutatorCatalogEntry[] = [];
+  private customUnitsCatalog: BarMutatorUnitSummary[] = [];
   private mutatorCatalogLoaded = false;
   private mutatorCatalogLoading = false;
 
@@ -629,11 +631,12 @@ class LobbyApp {
         });
     }
 
-    // 4. Mutators (Custom Unit Packs — exclude mode packs such as MOBA)
+    // 4. Custom Units & Mutators
     if (this.mutatorCatalogLoaded) {
       this.modOptionsPanel?.setMutatorCatalog(
         filterUnitMutatorPacks(this.mutatorCatalog),
       );
+      this.modOptionsPanel?.setCustomUnitsCatalog(this.customUnitsCatalog);
     } else if (!this.mutatorCatalogLoading) {
       this.mutatorCatalogLoading = true;
       fetchMutatorCatalog()
@@ -641,9 +644,13 @@ class LobbyApp {
           this.mutatorCatalogLoading = false;
           this.mutatorCatalogLoaded = true;
           this.mutatorCatalog = Array.isArray(res.mutators) ? res.mutators : [];
-          this.modOptionsPanel?.setMutatorCatalog(
-            filterUnitMutatorPacks(this.mutatorCatalog),
-          );
+          const unitPacks = filterUnitMutatorPacks(this.mutatorCatalog);
+          this.customUnitsCatalog =
+            Array.isArray(res.units) && res.units.length > 0
+              ? res.units
+              : unitPacks.flatMap((pack) => pack.units ?? []);
+          this.modOptionsPanel?.setMutatorCatalog(unitPacks);
+          this.modOptionsPanel?.setCustomUnitsCatalog(this.customUnitsCatalog);
         })
         .catch(() => {
           this.mutatorCatalogLoading = false;

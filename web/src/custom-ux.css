@@ -585,6 +585,12 @@
   color: var(--text-muted);
 }
 
+.cu-unit-author {
+  color: var(--text-subtle, var(--text-muted));
+  font-size: 0.72rem;
+  opacity: 0.85;
+}
+
 .custom-units-modal-footer {
   display: flex;
   flex-wrap: wrap;

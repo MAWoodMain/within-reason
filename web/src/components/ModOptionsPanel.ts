@@ -3,6 +3,7 @@ import type {
   BarMutatorCatalogEntry,
   BarMutatorUnitOption,
   BarMutatorUnitSummary,
+  CustomGameMode,
   CustomLobbyConfig,
   CustomUnitCategory,
   LobbyPreset,
@@ -26,6 +27,7 @@ import {
   countModifiedModOptions,
   customUnitModOptionKey,
   encodeTweakBase64,
+  filterCustomUnitsForMode,
   filterModOptions,
   filterUnitMutatorPacks,
   getEffectiveModOptionValues,
@@ -148,6 +150,7 @@ export class ModOptionsPanel {
 
   private presets: LobbyPreset[] = [];
   private mutatorCatalog: BarMutatorCatalogEntry[] = [];
+  private customUnitsCatalog: BarMutatorUnitSummary[] | null = null;
   private selectedPresetId = '';
   private presetsBusy = false;
   private presetStatus = '';
@@ -218,6 +221,13 @@ export class ModOptionsPanel {
 
   setMutatorCatalog(mutators: BarMutatorCatalogEntry[]): void {
     this.mutatorCatalog = mutators;
+    if (this.latestState) {
+      this.render(this.latestState, this.latestIsHost);
+    }
+  }
+
+  setCustomUnitsCatalog(units: BarMutatorUnitSummary[]): void {
+    this.customUnitsCatalog = units;
     if (this.latestState) {
       this.render(this.latestState, this.latestIsHost);
     }
@@ -723,6 +733,19 @@ export class ModOptionsPanel {
           selectedPreset.startBoxes ||
           selectedPreset.enabledCustomUnits !== undefined
         ) {
+          const allowedIds = new Set(
+            this.getAllCustomUnits(custom.gameMode ?? 'standard').map(
+              (u) => u.id,
+            ),
+          );
+          const filteredPresetUnits =
+            selectedPreset.enabledCustomUnits !== undefined
+              ? allowedIds.size > 0
+                ? selectedPreset.enabledCustomUnits.filter((id) =>
+                    allowedIds.has(id),
+                  )
+                : selectedPreset.enabledCustomUnits
+              : undefined;
           this.props.onUpdateCustomConfig?.({
             ...(selectedPreset.mapName
               ? { mapName: selectedPreset.mapName }
@@ -733,8 +756,8 @@ export class ModOptionsPanel {
             ...(selectedPreset.startBoxes
               ? { startBoxes: selectedPreset.startBoxes }
               : {}),
-            ...(selectedPreset.enabledCustomUnits !== undefined
-              ? { enabledCustomUnits: selectedPreset.enabledCustomUnits }
+            ...(filteredPresetUnits !== undefined
+              ? { enabledCustomUnits: filteredPresetUnits }
               : {}),
           });
         }
@@ -1170,17 +1193,25 @@ export class ModOptionsPanel {
     return row;
   }
 
-  private getAllCustomUnits(): BarMutatorUnitSummary[] {
+  private getAllCustomUnits(gameMode?: CustomGameMode): BarMutatorUnitSummary[] {
+    const activeMode: CustomGameMode =
+      gameMode ?? this.latestState?.customLobby?.gameMode ?? 'standard';
     const seen = new Set<string>();
-    const out: BarMutatorUnitSummary[] = [];
-    for (const pack of filterUnitMutatorPacks(this.mutatorCatalog)) {
-      for (const unit of pack.units ?? []) {
-        if (seen.has(unit.id)) continue;
-        seen.add(unit.id);
-        out.push(unit);
-      }
+    const combined: BarMutatorUnitSummary[] = [];
+
+    const sourceList =
+      this.customUnitsCatalog !== null
+        ? this.customUnitsCatalog
+        : filterUnitMutatorPacks(this.mutatorCatalog).flatMap(
+            (pack) => pack.units ?? [],
+          );
+
+    for (const unit of sourceList) {
+      if (seen.has(unit.id)) continue;
+      seen.add(unit.id);
+      combined.push(unit);
     }
-    return out;
+    return filterCustomUnitsForMode(combined, activeMode);
   }
 
   private renderCustomUnitsBar(
@@ -1593,7 +1624,7 @@ export class ModOptionsPanel {
       if (terms.length > 0) {
         const catLabel = CUSTOM_UNIT_CATEGORY_LABELS.get(cat) ?? cat;
         const searchable =
-          `${unit.name} ${unit.description} ${unit.kind} ${cat} ${catLabel}`.toLowerCase();
+          `${unit.name} ${unit.description} ${unit.kind} ${cat} ${catLabel} ${unit.author ?? ''} ${(unit.tags ?? []).join(' ')}`.toLowerCase();
         if (!terms.every((t) => searchable.includes(t))) {
           continue;
         }
@@ -1743,10 +1774,20 @@ export class ModOptionsPanel {
 
     card.append(topRow);
 
-    if (unit.description) {
-      card.append(
-        el('p', { className: 'cu-unit-desc', text: unit.description }),
-      );
+    if (unit.description || unit.author) {
+      const descWrap = el('p', {
+        className: 'cu-unit-desc',
+        text: unit.description || '',
+      });
+      if (unit.author) {
+        descWrap.append(
+          el('span', {
+            className: 'cu-unit-author',
+            text: unit.description ? ` · by ${unit.author}` : `by ${unit.author}`,
+          }),
+        );
+      }
+      card.append(descWrap);
     }
 
     if (isExpanded && unitOptions.length > 0) {

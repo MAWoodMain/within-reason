@@ -1,7 +1,9 @@
 import type {
   BarMapCatalogEntry,
   BarMutatorCatalogEntry,
+  BarMutatorUnitSummary,
   CustomAllyTeamConfig,
+  CustomGameMode,
   MobaLaneRole,
   ModOptionSchema,
   ModOptionSection,
@@ -138,6 +140,16 @@ export function filterUnitMutatorPacks(
   catalog: BarMutatorCatalogEntry[],
 ): BarMutatorCatalogEntry[] {
   return catalog.filter((pack) => pack.kind !== 'mode');
+}
+
+export function filterCustomUnitsForMode(
+  units: BarMutatorUnitSummary[],
+  gameMode: CustomGameMode = 'standard',
+): BarMutatorUnitSummary[] {
+  return units.filter((unit) => {
+    const allowedModes = unit.modes ?? ['standard'];
+    return allowedModes.includes(gameMode);
+  });
 }
 
 export type MapFilterCategory = 'all' | 'certified' | '1v1' | 'team' | 'ffa';

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   BarMapCatalogEntry,
   BarMutatorCatalogEntry,
+  BarMutatorUnitSummary,
   ModOptionSchema,
   ModOptionSection,
   RoomState,
@@ -43,6 +44,7 @@ import {
   CUSTOM_UNIT_OPT_PREFIX,
   customUnitModOptionKey,
   decodeTweakBase64,
+  filterCustomUnitsForMode,
   encodeTweakBase64,
   filterMapCatalog,
   filterModOptions,
@@ -444,22 +446,16 @@ describe('custom lobby API client endpoints', () => {
     });
 
     const mutatorsPayload = {
-      mutators: [
+      units: [
         {
-          id: 'within-reason-test-pack',
-          name: 'Within Reason Test Pack',
-          version: '1.0.0',
-          description: 'Custom test units & buildings',
-          units: [
-            {
-              id: 'test_bot',
-              name: 'Test Bot',
-              kind: 'unit',
-              description: 'Fast experimental bot',
-            },
-          ],
+          id: 'zzz_test_bot',
+          name: 'Test Bot',
+          kind: 'unit',
+          description: 'Fast experimental bot',
+          modes: ['standard'],
         },
       ],
+      mutators: [],
     };
     const mutatorsSpy = mockJsonFetch(200, mutatorsPayload);
     expect(await fetchMutatorCatalog()).toEqual(mutatorsPayload);
@@ -1798,6 +1794,7 @@ describe('MOBA mode constants, helpers, API, and lobby components', () => {
             kind: 'building',
             category: 'defense',
             description: 'Tesla tower',
+            modes: ['standard', 'moba'],
           },
         ],
       },
@@ -2075,5 +2072,158 @@ describe('CreateRoomView New Custom Game form', () => {
     expect(entered).toEqual([
       { roomId: 'room-custom-1', mapName: 'Supreme Isthmus v2.1' },
     ]);
+  });
+});
+
+describe('Custom Units Mode Scoping, Author & Tag Search', () => {
+  const sampleUnits: BarMutatorUnitSummary[] = [
+    {
+      id: 'zzz_std_tank',
+      name: 'Standard Tank',
+      kind: 'unit',
+      category: 'ground',
+      description: 'Default standard tank',
+      author: 'Alice',
+      tags: ['railgun', 'heavy'],
+    },
+    {
+      id: 'zzz_both_pylon',
+      name: 'Dual Mode Pylon',
+      kind: 'building',
+      category: 'economy',
+      description: 'Works in standard and MOBA',
+      author: 'Bob',
+      modes: ['standard', 'moba'],
+      tags: ['energy', 'pylon'],
+    },
+    {
+      id: 'zzz_moba_turret',
+      name: 'MOBA Void Turret',
+      kind: 'building',
+      category: 'defense',
+      description: 'Only for MOBA games',
+      author: 'Charlie',
+      modes: ['moba'],
+      tags: ['void', 'lane'],
+    },
+    {
+      id: 'zzz_internal_drone',
+      name: 'Internal Drone',
+      kind: 'unit',
+      category: 'air',
+      description: 'Spawned by script only',
+      modes: ['internal'],
+    },
+  ];
+
+  it('filters custom units accurately for standard and moba modes', () => {
+    expect(filterCustomUnitsForMode(sampleUnits, 'standard').map((u) => u.id)).toEqual([
+      'zzz_std_tank',
+      'zzz_both_pylon',
+    ]);
+    expect(filterCustomUnitsForMode(sampleUnits, 'moba').map((u) => u.id)).toEqual([
+      'zzz_both_pylon',
+      'zzz_moba_turret',
+    ]);
+  });
+
+  it('filters Custom Units Modal by room gameMode, renders author, searches author/tags, and filters incompatible units on preset apply', () => {
+    const dom = createFakeDom();
+    const root = dom.root;
+    const updates: Array<{ enabledCustomUnits?: string[] }> = [];
+    const panel = new ModOptionsPanel(root, {
+      onSetModOptions: () => {},
+      onUpdateCustomConfig: (patch) => {
+        updates.push({ enabledCustomUnits: patch.enabledCustomUnits });
+      },
+    });
+    panel.setCustomUnitsCatalog(sampleUnits);
+    panel.setPresets([
+      {
+        id: 'preset-mixed',
+        name: 'Mixed Preset',
+        updatedAt: '2026-12-19T00:00:00Z',
+        modOptions: {},
+        enabledCustomUnits: ['zzz_std_tank', 'zzz_both_pylon', 'zzz_moba_turret'],
+      },
+    ]);
+
+    const makeState = (gameMode: 'standard' | 'moba'): RoomState => ({
+      roomId: 'room-mode-ui',
+      mode: 'custom',
+      createdAt: '2026-12-19T00:00:00Z',
+      replay: null,
+      targetFrame: 0,
+      maxAIsPerWorker: 24,
+      slots: [],
+      members: [],
+      matchStatus: 'IDLE',
+      customLobby: {
+        title: 'Mode Test',
+        engineVersion: '2026',
+        gameType: 'Beyond All Reason',
+        gameMode,
+        mapName: gameMode === 'moba' ? 'Rifted_V2' : 'Supreme Isthmus v2.1',
+        startPosType: 2,
+        allyTeams: [],
+        startBoxPresetIndex: null,
+        modOptions: {},
+        mapOptions: {},
+      },
+    });
+
+    // 1. Standard room: hides MOBA-only and internal units, shows author, searches tags/author
+    panel.render(makeState('standard'), true);
+    const manageBtn = findNodes(root, (n) => n.className.includes('cu-manage-btn'))[0];
+    expect(manageBtn).toBeTruthy();
+    manageBtn.dispatch('click');
+
+    const overlay = dom.body.children[0];
+    const stdText = collectAllText(overlay);
+    expect(stdText).toContain('Standard Tank');
+    expect(stdText).toContain('Dual Mode Pylon');
+    expect(stdText).not.toContain('MOBA Void Turret');
+    expect(stdText).not.toContain('Internal Drone');
+    expect(stdText).toContain('by Alice');
+    expect(stdText).toContain('by Bob');
+
+    // Search by tag ("railgun") matches Standard Tank only
+    const searchInput = findNodes(overlay, (n) => n.className.includes('cu-modal-search'))[0];
+    searchInput.value = 'railgun';
+    searchInput.dispatch('input');
+    expect(collectAllText(overlay)).toContain('Standard Tank');
+    expect(collectAllText(overlay)).not.toContain('Dual Mode Pylon');
+
+    // Search by author ("bob") matches Dual Mode Pylon only
+    searchInput.value = 'bob';
+    searchInput.dispatch('input');
+    expect(collectAllText(overlay)).toContain('Dual Mode Pylon');
+    expect(collectAllText(overlay)).not.toContain('Standard Tank');
+
+    // Clear search
+    searchInput.value = '';
+    searchInput.dispatch('input');
+
+    // Apply mixed preset in standard room -> drops zzz_moba_turret before sending!
+    const applyBtn = findNodes(
+      root,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Apply Preset',
+    )[0];
+    expect(applyBtn).toBeTruthy();
+    applyBtn.dispatch('click');
+    expect(updates.at(-1)?.enabledCustomUnits).toEqual([
+      'zzz_std_tank',
+      'zzz_both_pylon',
+    ]);
+
+    // 2. MOBA room: hides standard-only & internal units, shows dual-mode & MOBA-only units
+    panel.render(makeState('moba'), true);
+    const mobaText = collectAllText(dom.body.children[0]);
+    expect(mobaText).toContain('Dual Mode Pylon');
+    expect(mobaText).toContain('MOBA Void Turret');
+    expect(mobaText).not.toContain('Standard Tank');
+    expect(mobaText).not.toContain('Internal Drone');
+
+    panel.destroy();
   });
 });
