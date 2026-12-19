@@ -66,7 +66,10 @@ if not Config.TIER_INDEX[targetTier] then
 end
 
 local P = Config.PLACEMENT
-local rawEcoScale = tonumber(modOptions.zzz_tier_start_eco_scale) or P.ECO_SCALE_DEFAULT
+local rawEcoScale = tonumber(modOptions.zzz_tier_start_eco_scale)
+if not rawEcoScale or rawEcoScale ~= rawEcoScale then
+	rawEcoScale = P.ECO_SCALE_DEFAULT
+end
 local ecoScale = math.max(P.ECO_SCALE_MIN, math.min(P.ECO_SCALE_MAX, rawEcoScale))
 
 local function parseTeamBranches(raw)
@@ -309,28 +312,13 @@ local function getUnitEnergyConvDraw(defID, entry)
 	return (entry and tonumber(entry.energyDraw)) or 0
 end
 
--- Optional defensive load of BAR's `common/traversability_grid.lua`.
--- Used purely as an optional hint when present; exact engine TestBuildOrder,
--- GetGroundNormal, and TestMoveOrder always remain authoritative.
-local function tryLoadTraversabilityGrid()
-	if not (VFS and VFS.FileExists and VFS.Include) then
-		return nil
-	end
-	local path = "common/traversability_grid.lua"
-	local existsOk, exists = pcall(VFS.FileExists, path)
-	if not existsOk or not exists then
-		return nil
-	end
-	local ok, mod = pcall(VFS.Include, path)
-	if ok and mod ~= nil then
-		return mod
-	end
-	return nil
-end
-
 -- =============================================================================
 -- EXIT CLEARANCE & CANDIDATE PLACEMENT SEARCH
 -- =============================================================================
+-- Terrain buildability and exit traversability are verified directly against
+-- the engine via `Spring.Pos2BuildPos`, `Spring.TestBuildOrder`,
+-- `Spring.GetGroundNormal`, and `Spring.TestMoveOrder` (no reliance on
+-- internal BAR helper module signatures).
 
 local function isFactoryExitClear(placedRects, bx, bz, hx, hz, facing, isWater, branch, isAirFactory, moveTestDefID, minNormalY)
 	local exitRect = makeExitCorridorRect(bx, bz, hx, hz, facing, -1)
@@ -416,62 +404,58 @@ local function tryCandidatePoint(placedRects, defID, rawX, rawZ, opts)
 		end
 	end
 
-	local bx, by, bz = Spring.Pos2BuildPos(defID, rawX, rawGy, rawZ)
-	if not bx or not bz or not isInsideMap(bx, bz, 64) then
-		return nil
-	end
-
-	local bgy = Spring.GetGroundHeight(bx, bz)
-	if opts.isWater then
-		if bgy > -8 then
-			return nil
-		end
-	else
-		if bgy < 0 then
-			return nil
-		end
-	end
-
-	-- Optional max-distance constraint (e.g. nano turrets within 0.85 * buildDistance of primary factory).
-	if opts.maxDistTarget then
-		local tdx = bx - opts.maxDistTarget.x
-		local tdz = bz - opts.maxDistTarget.z
-		if (tdx * tdx + tdz * tdz) > opts.maxDistTarget.maxDist2 then
-			return nil
-		end
-	end
-
 	local facings = opts.facingList or { 0 }
 	for fi = 1, #facings do
 		local facing = facings[fi]
-		local hx, hz = getFootprintHalfExtents(defID, facing)
-		local minX, maxX = bx - hx, bx + hx
-		local minZ, maxZ = bz - hz, bz + hz
-		if isInsideMap(minX, minZ, 48) and isInsideMap(maxX, maxZ, 48) then
-			if not checkRectCollisions(placedRects, minX, maxX, minZ, maxZ, opts.minPad or 16, opts.volatilePad or 0) then
-				local buildStatus = Spring.TestBuildOrder(defID, bx, by, bz, facing)
-				if buildStatus == 2 then
-					if (not opts.checkExit) or isFactoryExitClear(
-						placedRects,
-						bx,
-						bz,
-						hx,
-						hz,
-						facing,
-						opts.isWater,
-						opts.branch,
-						opts.isAirFactory == true,
-						opts.moveTestDefID,
-						opts.minNormalY
-					) then
-						return {
-							x = bx,
-							y = by,
-							z = bz,
-							facing = facing,
-							hx = hx,
-							hz = hz,
-						}
+		-- Pass `facing` to Pos2BuildPos because Spring snaps asymmetric footprints
+		-- (e.g. 7x6 coralab, 5x4 armfus) to different 8-elmo half-grid offsets when rotated.
+		local bx, by, bz = Spring.Pos2BuildPos(defID, rawX, rawGy, rawZ, facing)
+		if bx and bz and isInsideMap(bx, bz, 64) then
+			local bgy = Spring.GetGroundHeight(bx, bz)
+			local heightOk = (opts.isWater and bgy <= -8) or ((not opts.isWater) and bgy >= 0)
+			if heightOk then
+				local distOk = true
+				-- Optional max-distance constraint (e.g. nano turrets within 0.85 * buildDistance of primary factory).
+				if opts.maxDistTarget then
+					local tdx = bx - opts.maxDistTarget.x
+					local tdz = bz - opts.maxDistTarget.z
+					if (tdx * tdx + tdz * tdz) > opts.maxDistTarget.maxDist2 then
+						distOk = false
+					end
+				end
+
+				if distOk then
+					local hx, hz = getFootprintHalfExtents(defID, facing)
+					local minX, maxX = bx - hx, bx + hx
+					local minZ, maxZ = bz - hz, bz + hz
+					if isInsideMap(minX, minZ, 48) and isInsideMap(maxX, maxZ, 48) then
+						if not checkRectCollisions(placedRects, minX, maxX, minZ, maxZ, opts.minPad or 16, opts.volatilePad or 0) then
+							local buildStatus = Spring.TestBuildOrder(defID, bx, by, bz, facing)
+							if buildStatus == 2 then
+								if (not opts.checkExit) or isFactoryExitClear(
+									placedRects,
+									bx,
+									bz,
+									hx,
+									hz,
+									facing,
+									opts.isWater,
+									opts.branch,
+									opts.isAirFactory == true,
+									opts.moveTestDefID,
+									opts.minNormalY
+								) then
+									return {
+										x = bx,
+										y = by,
+										z = bz,
+										facing = facing,
+										hx = hx,
+										hz = hz,
+									}
+								end
+							end
+						end
 					end
 				end
 			end
@@ -783,6 +767,8 @@ local function resolveTeamModeAndBranch(team, placedRects)
 			if comInWater then
 				team.baseMode = "water"
 				team.ecoMode = "water"
+				team.ecoAnchorX = wx
+				team.ecoAnchorZ = wz
 			else
 				-- Coastal Sea: shipyards + sea con + floating nanos in water; eco on dry shore.
 				team.baseMode = "coastal_sea"
@@ -816,6 +802,8 @@ local function resolveTeamModeAndBranch(team, placedRects)
 				team.branch = "sea"
 				team.factoryAnchorX = wx
 				team.factoryAnchorZ = wz
+				team.ecoAnchorX = wx
+				team.ecoAnchorZ = wz
 				team.baseMode = "water"
 				team.ecoMode = "water"
 				team.fallbackReason = "water_spawn_to_sea"
@@ -835,18 +823,28 @@ end
 
 local function partitionMetalSpots(teams)
 	local finder = GG and GG.resource_spot_finder
-	local isMetalMap = (type(finder) == "table" and finder.isMetalMap == true)
+	local isMetalMap = false
+	local hasSpotFinder = false
 	local spotsList = {}
+
 	if type(finder) == "table" then
+		hasSpotFinder = true
+		isMetalMap = (finder.isMetalMap == true)
 		if type(finder.metalSpotsList) == "table" then
 			spotsList = finder.metalSpotsList
 		elseif type(finder.metalSpots) == "table" then
 			spotsList = finder.metalSpots
 		end
+	elseif GG and type(GG.metalSpots) == "table" then
+		hasSpotFinder = true
+		spotsList = GG.metalSpots
 	end
 
-	if isMetalMap or #spotsList == 0 then
-		return isMetalMap, #spotsList
+	-- Fall back to metal-map style mex placement when the map is a metal map or
+	-- when no spot-finder data is available (or reports 0 discrete spots).
+	local useMetalMapPlacement = isMetalMap or (not hasSpotFinder) or (#spotsList == 0)
+	if useMetalMapPlacement then
+		return true, isMetalMap, #spotsList
 	end
 
 	local maxDist2 = P.METAL_SPOT_CLAIM_RADIUS * P.METAL_SPOT_CLAIM_RADIUS
@@ -895,7 +893,7 @@ local function partitionMetalSpots(teams)
 		end)
 	end
 
-	return false, #spotsList
+	return false, false, #spotsList
 end
 
 -- =============================================================================
@@ -1005,16 +1003,41 @@ local function spawnDiscreteMexes(team, placedRects, ecoBlueprint)
 		local spot = team.claimedSpots[si]
 		local sgy = Spring.GetGroundHeight(spot.x, spot.z)
 		local isWaterSpot = (sgy < 0)
-		local defID = isWaterSpot and waterDefID or landDefID
 
-		if defID then
+		-- On underwater spots, try water mex first, then fall back to land mex so
+		-- shallow coastal spots (-20 <= sgy < 0) work with units like zzz_eco_t3_metal_extractor.
+		local candidateDefs = {}
+		if isWaterSpot then
+			if waterDefID then
+				candidateDefs[#candidateDefs + 1] = { defID = waterDefID, requireWater = true }
+			end
+			if landDefID then
+				candidateDefs[#candidateDefs + 1] = { defID = landDefID, requireWater = false }
+			end
+		elseif landDefID then
+			candidateDefs[#candidateDefs + 1] = { defID = landDefID, requireLand = true }
+		end
+
+		local spotPlaced = false
+		for ci = 1, #candidateDefs do
+			if spotPlaced then
+				break
+			end
+			local cand = candidateDefs[ci]
+			local defID = cand.defID
 			for oi = 1, #offsets do
 				local sx = spot.x + offsets[oi][1]
 				local sz = spot.z + offsets[oi][2]
 				if isInsideMap(sx, sz, 48) then
 					local gy = Spring.GetGroundHeight(sx, sz)
-					if (isWaterSpot and gy < 0) or ((not isWaterSpot) and gy >= 0) then
-						local bx, by, bz = Spring.Pos2BuildPos(defID, sx, gy, sz)
+					local depthOk = true
+					if cand.requireWater and gy >= 0 then
+						depthOk = false
+					elseif cand.requireLand and gy < 0 then
+						depthOk = false
+					end
+					if depthOk then
+						local bx, by, bz = Spring.Pos2BuildPos(defID, sx, gy, sz, facing)
 						if bx and bz and isInsideMap(bx, bz, 48) then
 							local hx, hz = getFootprintHalfExtents(defID, facing)
 							if not checkRectCollisions(placedRects, bx - hx, bx + hx, bz - hz, bz + hz, 0, 0) then
@@ -1029,6 +1052,7 @@ local function spawnDiscreteMexes(team, placedRects, ecoBlueprint)
 									}, team.teamID, "building", false)
 									if uid then
 										spawned = spawned + 1
+										spotPlaced = true
 										break
 									end
 								end
@@ -1050,6 +1074,8 @@ local function spawnMetalMapMexes(team, placedRects, ecoBlueprint, rearFx, rearF
 	end
 	local mexCap = scaleCount(mexEntry.baseCount, ecoScale, mexEntry.minCount or 1)
 	local isWaterEco = (team.ecoMode == "water")
+	local extRadius = (Game and tonumber(Game.extractorRadius)) or 0
+	local idealPad = (extRadius > 0) and mathMax(24, mathFloor(extRadius * 1.5)) or 24
 	local spawned = 0
 
 	for _ = 1, mexCap do
@@ -1057,16 +1083,32 @@ local function spawnMetalMapMexes(team, placedRects, ecoBlueprint, rearFx, rearF
 			anchorX = team.ecoAnchorX,
 			anchorZ = team.ecoAnchorZ,
 			minRadius = 112,
-			maxRadius = 750,
+			maxRadius = 900,
 			radiusStep = 48,
 			preferDirX = rearFx,
 			preferDirZ = rearFz,
 			halfArc = mathPi,
 			facingList = { baseFacing },
 			isWater = isWaterEco,
-			minPad = 24,
+			minPad = idealPad,
 			checkExit = false,
 		})
+		if not pos and idealPad > 24 then
+			pos = findPlacement(placedRects, mexDefID, {
+				anchorX = team.ecoAnchorX,
+				anchorZ = team.ecoAnchorZ,
+				minRadius = 112,
+				maxRadius = 900,
+				radiusStep = 48,
+				preferDirX = rearFx,
+				preferDirZ = rearFz,
+				halfArc = mathPi,
+				facingList = { baseFacing },
+				isWater = isWaterEco,
+				minPad = 24,
+				checkExit = false,
+			})
+		end
 		if pos then
 			if spawnBuildingAt(placedRects, mexDefID, pos, team.teamID, "building", false) then
 				spawned = spawned + 1
@@ -1137,12 +1179,13 @@ local function spawnConstructorsNearFactory(team, placedRects, constructors, pri
 			end
 		end
 
-		-- Fallback: spawn right next to anchor/commander if exit pad was crowded.
+		-- Fallback: spawn right next to anchor/commander (clamped inside map bounds).
 		if not placed then
-			local fxFallback = team.factoryAnchorX + (ci * 40)
-			local fzFallback = team.factoryAnchorZ + 40
+			local fxFallback = mathMax(48, mathMin(mapSizeX - 48, team.factoryAnchorX + (ci * 40)))
+			local fzFallback = mathMax(48, mathMin(mapSizeZ - 48, team.factoryAnchorZ + 40))
 			local gy = Spring.GetGroundHeight(fxFallback, fzFallback)
-			local uid = Spring.CreateUnit(con.defID, fxFallback, gy, fzFallback, facing, team.teamID, false, false)
+			local cy = (isWaterFactory and gy < 0) and gy or mathMax(0, gy)
+			local uid = Spring.CreateUnit(con.defID, fxFallback, cy, fzFallback, facing, team.teamID, false, false)
 			if uid then
 				spawned = spawned + 1
 			end
@@ -1256,7 +1299,7 @@ local function spawnRearStructureBatch(placedRects, defID, count, teamID, anchor
 	return spawned
 end
 
-local function spawnBaseForTeam(team, placedRects, isMetalMap)
+local function spawnBaseForTeam(team, placedRects, useMetalMapPlacement)
 	if team.skipReason then
 		Spring.Echo(string.format(
 			"[zzz_tier_start] team=%d faction=%s tier=%s branch=%s mode=%s ecoScale=%.2f factories=0 constructors=0 mexes=0 power=0 converters=0 nanos=0 storage=0 energyMake=0 convDraw=0 metal=0 energy=0 fallback=%s skipped=%s",
@@ -1291,11 +1334,9 @@ local function spawnBaseForTeam(team, placedRects, isMetalMap)
 		moveTestDefID = constructors[1].defID
 	end
 
-	-- 1. Discrete metal spot mexes first so factories never overwrite metal spots.
-	local mexesSpawned = 0
-	if not isMetalMap then
-		mexesSpawned = spawnDiscreteMexes(team, placedRects, ecoBlueprint)
-	end
+	-- 1. Discrete metal spot mexes were already placed in Pass 1 across all teams
+	--    so no earlier team's buildings can overwrite a later team's metal spots.
+	local mexesSpawned = team.mexesSpawned or 0
 
 	-- 2. Cumulative factory ladder (largest / highest-tier first).
 	local factoriesToSpawn = resolveFactoriesForTeam(team.faction, team.branch)
@@ -1545,8 +1586,8 @@ local function spawnBaseForTeam(team, placedRects, isMetalMap)
 		end
 	end
 
-	-- 8. Metal map mexes (tidy arc near base when discrete spots do not exist).
-	if isMetalMap then
+	-- 8. Metal map / spot-finder-fallback mexes (tidy arc near base when discrete spots are absent).
+	if useMetalMapPlacement then
 		mexesSpawned = spawnMetalMapMexes(team, placedRects, ecoBlueprint, rearFx, rearFz, baseFacing)
 	end
 
@@ -1623,9 +1664,6 @@ end
 -- =============================================================================
 
 local function runTierStart()
-	-- Optional probe of BAR's traversability grid (kept defensive via pcall).
-	local _ = tryLoadTraversabilityGrid()
-
 	local teams = collectActiveTeams()
 	local placedRects = {}
 
@@ -1640,19 +1678,42 @@ local function runTierStart()
 		resolveTeamModeAndBranch(teams[i], placedRects)
 	end
 
-	local isMetalMap, totalSpots = partitionMetalSpots(teams)
+	local useMetalMapPlacement, isMetalMap, totalSpots = partitionMetalSpots(teams)
 
 	Spring.Echo(string.format(
-		"[zzz_tier_start] init tier=%s ecoScale=%.2f teams=%d metalMap=%s metalSpots=%d",
+		"[zzz_tier_start] init tier=%s ecoScale=%.2f teams=%d metalMap=%s metalSpots=%d fallbackMetalMap=%s",
 		targetTier,
 		ecoScale,
 		#teams,
 		tostring(isMetalMap),
-		totalSpots
+		totalSpots,
+		tostring(useMetalMapPlacement and (not isMetalMap))
 	))
 
+	-- Pass 1: Place discrete metal extractors for ALL eligible teams first so an
+	-- earlier team's factories/eco can never cover a later team's claimed metal spots.
+	if not useMetalMapPlacement then
+		for i = 1, #teams do
+			local team = teams[i]
+			if not team.skipReason then
+				local ecoKey = targetTier .. "_" .. team.ecoMode
+				local ecoBlueprint = Config.ECONOMY[ecoKey] or Config.ECONOMY[targetTier .. "_land"]
+				if ecoBlueprint then
+					local ok, spawnedOrErr = pcall(spawnDiscreteMexes, team, placedRects, ecoBlueprint)
+					if ok then
+						team.mexesSpawned = spawnedOrErr or 0
+					else
+						team.mexesSpawned = 0
+						Spring.Echo("[zzz_tier_start] ERROR spawning mexes for team=" .. tostring(team.teamID) .. ": " .. tostring(spawnedOrErr))
+					end
+				end
+			end
+		end
+	end
+
+	-- Pass 2: Spawn factories, constructors, nanos, reactors, converters, storage, and stockpiles.
 	for i = 1, #teams do
-		local ok, err = pcall(spawnBaseForTeam, teams[i], placedRects, isMetalMap)
+		local ok, err = pcall(spawnBaseForTeam, teams[i], placedRects, useMetalMapPlacement)
 		if not ok then
 			Spring.Echo("[zzz_tier_start] ERROR spawning team=" .. tostring(teams[i].teamID) .. ": " .. tostring(err))
 		end
