@@ -30,7 +30,7 @@ local function Walk()
             stride(w, phase + i*2.3, true)
         end
         phase = (phase + math.pi/4) % (2*math.pi)
-        Sleep(78)
+        Sleep(100)
     end
 end
 function script.StartMoving()

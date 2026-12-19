@@ -3,7 +3,7 @@
   "name": "Terrorist",
   "kind": "unit",
   "category": "ground",
-  "description": "Single-use demolition runner",
+  "description": "Fast proximity attacker. Keep clear of friendly groups.",
   "author": "Dust Column",
   "group": "Dust Column",
   "modes": [

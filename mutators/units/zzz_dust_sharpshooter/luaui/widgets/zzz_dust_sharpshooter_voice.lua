@@ -8,6 +8,33 @@ function widget:GetInfo()
 end
 
 local bank, lastTime = {}, nil
+local choices, nextIndex = {}, {}
+local function choose(voice,event)
+    local prefix="sounds/"..voice.."_"
+    local key=prefix..event
+    if not choices[key] then
+        local list={}
+        if VFS then
+            for i=1,20 do
+                local path=key.."_"..i..".wav"
+                if not VFS.FileExists(path) then break end
+                list[i]=path
+            end
+        end
+        if #list==0 then list[1]=prefix..(event=="select" and "select" or "ok")..".wav" end
+        choices[key]=list
+    end
+    local index=(nextIndex[key] or 0)%#choices[key]+1
+    nextIndex[key]=index
+    return choices[key][index]
+end
+local function eventFor(cmd)
+    if cmd<0 then return "build" end
+    if cmd==CMD.ATTACK or cmd==CMD.FIGHT then return "attack" end
+    if cmd==CMD.REPAIR then return "repair" end
+    if cmd==CMD.MOVE or cmd==CMD.PATROL or cmd==CMD.GUARD or cmd==CMD.RECLAIM
+        or cmd==CMD.RAW_MOVE or cmd==31109 then return "ok" end
+end
 function widget:Initialize()
     local first
     for name, def in pairs(UnitDefNames) do
@@ -27,7 +54,7 @@ local function reply(units, event)
     for _,unit in ipairs(units) do
         local voice = bank[Spring.GetUnitDefID(unit)]
         if voice and Spring.GetUnitTeam(unit) == team then
-            Spring.PlaySoundFile("sounds/"..voice.."_"..event..".wav",0.74,"ui")
+            Spring.PlaySoundFile(choose(voice,event),0.82,"ui")
             lastTime = now
             return
         end
@@ -46,17 +73,14 @@ function widget:SelectionChanged(units)
 end
 function widget:CommandNotify(cmd,params,opts)
     if opts and opts.internal then return false end
-    if cmd < 0 or cmd == CMD.MOVE or cmd == CMD.ATTACK or cmd == CMD.PATROL
-        or cmd == CMD.FIGHT or cmd == CMD.REPAIR or cmd == CMD.RECLAIM
-        or cmd == CMD.GUARD or cmd == CMD.RAW_MOVE then
-        reply(Spring.GetSelectedUnits(),"ok")
-    end
+    local event=eventFor(cmd)
+    if event then reply(Spring.GetSelectedUnits(),event) end
     return false
 end
--- Some BAR UI tools issue orders directly without triggering CommandNotify.
-function widget:UnitCommand(unit,def,team,cmd,params,opts)
-    if bank[def] and team == Spring.GetMyTeamID() and Spring.IsUnitSelected(unit)
-        and (not opts or not opts.internal) and cmd ~= CMD.STOP then
-        reply({unit},"ok")
-    end
+-- Handle client widgets that send orders directly. Ignore automatic synced orders.
+function widget:UnitCommand(unit,def,team,cmd,params,opts,tag,player,fromSynced)
+    if player~=nil and player~=Spring.GetMyPlayerID() then return end
+    if not bank[def] or team~=Spring.GetMyTeamID() or not Spring.IsUnitSelected(unit) then return end
+    local event=eventFor(cmd)
+    if event and (not opts or not opts.internal) then reply({unit},event) end
 end

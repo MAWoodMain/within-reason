@@ -15,7 +15,7 @@ rows = [
     ("Rebel", 45, 195, 70, 260, 10, 4, 1, 8),
     ("RPG Trooper", 95, 280, 52, 460, 126, 1, 3, 36),
     ("Angry Mob", 270, 1500, 56, 205, 23, 9, 1.45, 24),
-    ("Terrorist", 55, 125, 93, 0, 0, 0, 0, 0),
+    ("Terrorist", 90, 270, 108, 0, 0, 0, 0, 0),
     ("Sharpshooter", 330, 260, 48, 680, 420, 1, 8, 8),
     ("Technical", 105, 570, 129, 295, 16, 6, 1.25, 12),
     ("Quad Cannon", 240, 1100, 75, 470, 14, 12, 1.6, 16),
@@ -24,14 +24,16 @@ rows = [
     ("Rocket Buggy", 315, 520, 119, 775, 55, 6, 6, 40),
     ("SCUD Launcher", 710, 1020, 45, 1110, 910, 1, 13, 175),
     ("Bomb Truck", 195, 730, 92, 0, 0, 0, 0, 0),
-    ("Toxin Tractor", 210, 1140, 65, 275, 18, 8, 1.6, 64),
+    ("Toxin Tractor", 235, 1220, 69, 315, 14, 10, 1.8, 64),
+    ("Stinger Site", 390, 2100, 0, 700, 108, 3, 3.2, 38),
+    ("SCUD Storm", 3800, 5400, 0, 4400, 610, 9, 75, 195),
 ]
 roles = [
     "Builds Armada economy, factories and defences. Repairs and reclaims.",
     "Cheap burst rifle infantry",
     "Long range anti-armour infantry",
     "Seven fighters, short range barrage, shared health",
-    "Single-use demolition runner",
+    "Fast proximity attacker. Keep clear of friendly groups.",
     "Cloaked precision marksman",
     "Fast pickup raider",
     "Four-barrel anti-air and ground support",
@@ -40,9 +42,12 @@ roles = [
     "Fast long-range rocket volleys",
     "Heavy missile artillery",
     "Single-use demolition truck",
-    "Short range spray, splash damage",
+    "Close spray and lingering toxic ground. Attack an area to contaminate it.",
+    "Three missile crews defend against aircraft and ground units.",
+    "Nine-missile barrage with residual damage. Issue an attack order to fire.",
 ]
 from motion import animate
+from sites import stinger, storm, site
 from models import infantry, vehicle, tex, spec
 
 
@@ -62,7 +67,7 @@ def render(b, yaw, w, h):
     return bg
 
 
-sheet = Image.new("RGB", (1200, 7 * 221), "#202829")
+sheet = Image.new("RGB", (1200, 8 * 221), "#202829")
 font = lib._load_font(19, True)
 
 
@@ -73,17 +78,28 @@ def create(k, row):
     for sub in ["objects3d", "units", "unittextures", "scripts", "unitpics", "sounds"]:
         (folder / sub).mkdir(parents=True, exist_ok=True)
     foot = k < 6
-    size = 2 if foot and k != 3 or k in (6, 10, 13) else 3
-    tier = 2 if k in (5, 9, 10, 11) else 1
+    size = 2 if foot and k != 3 else 3
+    tier = 2 if k in (5, 9, 10, 11, 15) else 1
     b = lib.PieceMesh("base")
-    (infantry if foot else vehicle)(k, b)
+    scale = 1.52 if foot and k != 3 else 1.29 if foot else 1.22
+    if k >= 14:
+        (stinger if k == 14 else storm)(b)
+    else:
+        (infantry if foot else vehicle)(k, b)
+        b.scale_uniform(scale)
     a, f = [uid + "_" + i + ".png" for i in "12"]
     Image.fromarray(tex).save(folder / "unittextures" / a)
     Image.fromarray(spec).save(folder / "unittextures" / f)
     path = folder / "objects3d" / (uid + ".s3o")
-    height = 17 if foot and k != 3 else 27
+    height = {14: 24, 15: 44}.get(k, round(scale * (17 if foot and k != 3 else 27)))
     lib.write_s3o(
-        path, b, a, f, 13 if foot and k != 3 else 32, height, (0, height / 2, 0)
+        path,
+        b,
+        a,
+        f,
+        {14: 32, 15: 68}.get(k, scale * (13 if foot and k != 3 else 32)),
+        height,
+        (0, height / 2, 0),
     )
     lib.validate_s3o(path, a, f)
     x = k % 2 * 600
@@ -109,8 +125,15 @@ def create(k, row):
         name=name,
         description=roles[k],
         author="Dust Column",
+        group="Dust Column",
         tags=["dust", "infantry" if foot else "vehicle", "t" + str(tier)],
     )
+    if k >= 14:
+        definition, script = site(k, uid, template)
+        (folder / "unit.json").write_text(json.dumps(template, indent=2) + "\n")
+        (folder / "scripts" / (uid + ".lua")).write_text(script)
+        (folder / "units" / (uid + ".lua")).write_text(definition)
+        return
     for j in (1, 2):
         template["builders"]["t" + str(j)] = [
             fac + ("a" if j == 2 else "") + ("lab" if foot else "vp")
@@ -120,7 +143,7 @@ def create(k, row):
     if not r:
         template["options"].pop()
     (folder / "unit.json").write_text(json.dumps(template, indent=2) + "\n")
-    script = animate(k, speed, reload)
+    script = animate(k, speed / scale, reload)
     widget = folder / "luaui/widgets"
     widget.mkdir(exist_ok=True, parents=True)
     (widget / (uid + "_voice.lua")).write_text(
@@ -155,6 +178,30 @@ def create(k, row):
 """
         if k == 5:
             extra += "    cancloak=true, cloakcost=20, cloakcostmoving=55, mincloakdistance=135,\n"
+        if k == 13:
+            # The fine spray and timed residue share a single animated nozzle.
+            extra = (
+                extra.replace('soundstart="minigun2"', 'soundstart="flamhvy1"')
+                .replace("duration=1,", "duration=1, size=6, sizegrowth=1.1,")
+                .replace(
+                    "weapondefs = {",
+                    """weapondefs={
+      residue={
+        name="Contaminate",weapontype="Cannon",turret=true,range=315,reloadtime=3.6,
+        weaponvelocity=420,gravityaffected=true,areaofeffect=80,noselfdamage=true,
+        rgbcolor="0.43 0.9 0.01",size=4,cratermult=0,impulsefactor=0,
+        explosiongenerator="custom:acid-damage-gen",
+        damage={default=31,subs=0},
+        customparams={area_onhit_ceg="acid-area-150-repeat",area_onhit_damageceg="acid-damage-gen",
+            area_onhit_time=8,area_onhit_range=105,area_onhit_damage=32,area_onhit_resistance="dust"},
+      },""",
+                )
+                .replace(
+                    "weapons={{",
+                    'weapons={{def="RESIDUE",onlytargetcategory="SURFACE"},{',
+                )
+            )
+            script += "\nscript.AimFromWeapon2=script.AimFromWeapon1\nscript.QueryWeapon2=script.QueryWeapon1\nfunction script.AimWeapon2() return true end\nscript.Shot2=script.Shot1\n"
     elif k == 0:
         extra = """
     builder=true, canassist=true, canrepair=true, canreclaim=true,
@@ -162,10 +209,18 @@ def create(k, row):
     buildoptions={"armmex","armsolar","armwin","armmakr","armlab","armvp","armllt","armrad","armdrag"},
 """
     else:
-        extra = "    canattack=true, kamikaze=true, kamikazedistance=40, kamikazeuseLOS=true, selfdestructcountdown=0,\n"
+        extra = "    canattack=true, kamikaze=true, kamikazedistance=47, kamikazeuseLOS=true, selfdestructcountdown=0,\n"
     (folder / "scripts" / (uid + ".lua")).write_text(script)
-    width = 10 if foot and k != 3 else 26
-    death = "largeBuildingExplosionGeneric" if k == 12 else "mediumExplosionGeneric"
+    width = 14 if foot and k != 3 else 32
+    death = (
+        "crawl_blastsml"
+        if k == 4
+        else (
+            "largeBuildingExplosionGenericSelfd"
+            if k == 12
+            else "mediumExplosionGenericSelfd"
+        )
+    )
     (folder / "units" / (uid + ".lua")).write_text(f"""return {{
   {uid} = {{
     objectname="{uid}.s3o", script="{uid}.lua", buildpic="{uid}.png",
@@ -174,11 +229,11 @@ def create(k, row):
     footprintx={size}, footprintz={size}, movementclass="{'BOT' if foot else 'TANK'}{size}",
     maxacc={.3 if foot else .095}, maxdec=0.22, maxslope={30 if foot else 14}, maxwaterdepth=10,
     collisionvolumetype="Box", collisionvolumeoffsets="0 {height//2} 0",
-    collisionvolumescales="{width} {height} {width if foot else 34}",
+    collisionvolumescales="{width} {height} {width if foot else 41}",
     sightdistance={520 if k in (5,7) else 370},
     explodeas="{'smallExplosionGeneric' if foot else 'mediumExplosionGeneric'}",
-    selfdestructas="{death}Selfd",
-    customparams={{dustvoice="{uid}", techlevel={tier}, model_author="Dust Column", unitgroup="{'builder' if not k else 'weapon'}"}},
+    selfdestructas="{death}",
+    customparams={{dustvoice="{uid}", {'areadamageresistance="luaareadamage_dust",' if k==13 else ""} techlevel={tier}, model_author="Dust Column", unitgroup="{'builder' if not k else 'weapon'}"}},
 
 {extra}  }},
 }}

@@ -3,7 +3,7 @@
   "name": "Toxin Tractor",
   "kind": "unit",
   "category": "ground",
-  "description": "Short range spray, splash damage",
+  "description": "Close spray and lingering toxic ground. Attack an area to contaminate it.",
   "author": "Dust Column",
   "group": "Dust Column",
   "modes": [

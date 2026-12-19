@@ -1,29 +1,38 @@
 return {
   zzz_dust_toxin_tractor = {
     objectname="zzz_dust_toxin_tractor.s3o", script="zzz_dust_toxin_tractor.lua", buildpic="zzz_dust_toxin_tractor.png",
-    metalcost=210, energycost=1890, buildtime=3360, health=1140,
-    canmove=true, canpatrol=true, speed=65, turnrate=495,
-    footprintx=2, footprintz=2, movementclass="TANK2",
+    metalcost=235, energycost=2115, buildtime=3760, health=1220,
+    canmove=true, canpatrol=true, speed=69, turnrate=495,
+    footprintx=3, footprintz=3, movementclass="TANK3",
     maxacc=0.095, maxdec=0.22, maxslope=14, maxwaterdepth=10,
-    collisionvolumetype="Box", collisionvolumeoffsets="0 13 0",
-    collisionvolumescales="26 27 34",
+    collisionvolumetype="Box", collisionvolumeoffsets="0 16 0",
+    collisionvolumescales="32 33 41",
     sightdistance=370,
     explodeas="mediumExplosionGeneric",
     selfdestructas="mediumExplosionGenericSelfd",
-    customparams={dustvoice="zzz_dust_toxin_tractor", techlevel=1, model_author="Dust Column", unitgroup="weapon"},
+    customparams={dustvoice="zzz_dust_toxin_tractor", areadamageresistance="luaareadamage_dust", techlevel=1, model_author="Dust Column", unitgroup="weapon"},
 
 
-    weapondefs = {
+    weapondefs={
+      residue={
+        name="Contaminate",weapontype="Cannon",turret=true,range=315,reloadtime=3.6,
+        weaponvelocity=420,gravityaffected=true,areaofeffect=80,noselfdamage=true,
+        rgbcolor="0.43 0.9 0.01",size=4,cratermult=0,impulsefactor=0,
+        explosiongenerator="custom:acid-damage-gen",
+        damage={default=31,subs=0},
+        customparams={area_onhit_ceg="acid-area-150-repeat",area_onhit_damageceg="acid-damage-gen",
+            area_onhit_time=8,area_onhit_range=105,area_onhit_damage=32,area_onhit_resistance="dust"},
+      },
       main = {
         name="Toxin Tractor attack", weapontype="Flame", turret=true,
-        range=275, reloadtime=1.6, burst=8, burstrate=0.075,
+        range=315, reloadtime=1.8, burst=10, burstrate=0.075,
         areaofeffect=64, noselfdamage=true, cratermult=0,
         weaponvelocity=320,
-        soundstart="minigun2",
-        colormap="0.4 0.7 0.1 0.7  0.3 0.6 0.1 0.4  0 0 0 0", duration=1,
-        damage={default=18, vtol=18, subs=0},
+        soundstart="flamhvy1",
+        colormap="0.4 0.7 0.1 0.7  0.3 0.6 0.1 0.4  0 0 0 0", duration=1, size=6, sizegrowth=1.1,
+        damage={default=14, vtol=14, subs=0},
       },
     },
-    weapons={{def="MAIN", onlytargetcategory="SURFACE"}},
+    weapons={{def="RESIDUE",onlytargetcategory="SURFACE"},{def="MAIN", onlytargetcategory="SURFACE"}},
   },
 }

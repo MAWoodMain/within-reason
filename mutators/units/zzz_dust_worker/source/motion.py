@@ -104,7 +104,7 @@ function script.QueryNanoPiece() return flare end
     else:
         tracked = k in (7, 8, 9)
         count = 5 if tracked else {11: 4, 12: 3}.get(k, 2)
-        radius = 2.94 if tracked else 5.42 if k == 13 else 4.51
+        radius = (2.94 if tracked else 5.42 if k == 13 else 4.51) * 1.22
         lua += """
 local wheels, whip = {}, piece("whip")
 for i=0,%d do
