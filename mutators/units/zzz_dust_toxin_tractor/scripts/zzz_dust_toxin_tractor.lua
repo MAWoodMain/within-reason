@@ -13,7 +13,7 @@ local function Drive()
     while true do
         local _,_,_,speed = Spring.GetUnitVelocity(unitID)
         for _,wheel in ipairs(wheels) do
-            Spin(wheel, x_axis, (speed or 0)*30/5.42, 48)
+            Spin(wheel, x_axis, (speed or 0)*30/6.61, 48)
         end
         Turn(whip, x_axis, -0.23, 1.8)
         Turn(whip, z_axis, 0.14*side, 1.4)
@@ -70,3 +70,8 @@ function script.Killed()
     Explode(turret,SFX.FALL + SFX.FIRE)
     return 0
 end
+
+script.AimFromWeapon2=script.AimFromWeapon1
+script.QueryWeapon2=script.QueryWeapon1
+function script.AimWeapon2() return true end
+script.Shot2=script.Shot1

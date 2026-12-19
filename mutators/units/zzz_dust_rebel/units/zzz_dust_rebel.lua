@@ -5,12 +5,12 @@ return {
     canmove=true, canpatrol=true, speed=70, turnrate=1400,
     footprintx=2, footprintz=2, movementclass="BOT2",
     maxacc=0.3, maxdec=0.22, maxslope=30, maxwaterdepth=10,
-    collisionvolumetype="Box", collisionvolumeoffsets="0 8 0",
-    collisionvolumescales="10 17 10",
+    collisionvolumetype="Box", collisionvolumeoffsets="0 13 0",
+    collisionvolumescales="14 26 14",
     sightdistance=370,
     explodeas="smallExplosionGeneric",
     selfdestructas="mediumExplosionGenericSelfd",
-    customparams={dustvoice="zzz_dust_rebel", techlevel=1, model_author="Dust Column", unitgroup="weapon"},
+    customparams={dustvoice="zzz_dust_rebel",  techlevel=1, model_author="Dust Column", unitgroup="weapon"},
 
 
     weapondefs = {

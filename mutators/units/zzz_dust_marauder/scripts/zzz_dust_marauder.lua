@@ -13,7 +13,7 @@ local function Drive()
     while true do
         local _,_,_,speed = Spring.GetUnitVelocity(unitID)
         for _,wheel in ipairs(wheels) do
-            Spin(wheel, x_axis, (speed or 0)*30/2.94, 48)
+            Spin(wheel, x_axis, (speed or 0)*30/3.59, 48)
         end
         Turn(whip, x_axis, -0.23, 1.8)
         Turn(whip, z_axis, 0.14*side, 1.4)
