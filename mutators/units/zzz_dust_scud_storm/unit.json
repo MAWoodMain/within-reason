@@ -1,0 +1,134 @@
+{
+  "id": "zzz_dust_scud_storm",
+  "name": "SCUD Storm",
+  "kind": "building",
+  "category": "defense",
+  "description": "Nine-missile barrage with residual damage. Issue an attack order to fire.",
+  "author": "Dust Column",
+  "group": "Dust Column",
+  "modes": [
+    "standard"
+  ],
+  "tags": [
+    "dust",
+    "defense",
+    "artillery"
+  ],
+  "builders": {
+    "commander": [
+      "armcom",
+      "corcom",
+      "legcom"
+    ],
+    "t1": [
+      "armck",
+      "corck",
+      "legck",
+      "armcv",
+      "corcv",
+      "legcv",
+      "armca",
+      "corca",
+      "legca",
+      "zzz_dust_worker"
+    ],
+    "t2": [
+      "armack",
+      "corack",
+      "legack",
+      "armacv",
+      "coracv",
+      "legacv",
+      "armaca",
+      "coraca",
+      "legaca",
+      "zzz_dust_worker"
+    ]
+  },
+  "options": [
+    {
+      "key": "commander_buildable",
+      "type": "bool",
+      "label": "Commander can build directly",
+      "default": false,
+      "effect": {
+        "kind": "builder_group",
+        "group": "commander"
+      }
+    },
+    {
+      "key": "constructor_tier",
+      "type": "list",
+      "label": "Constructor tier",
+      "default": "t2",
+      "items": [
+        {
+          "key": "t1",
+          "name": "T1 Constructors",
+          "builderGroups": [
+            "t1"
+          ]
+        },
+        {
+          "key": "t2",
+          "name": "T2 Constructors",
+          "builderGroups": [
+            "t2"
+          ]
+        },
+        {
+          "key": "both",
+          "name": "T1 & T2 Constructors",
+          "builderGroups": [
+            "t1",
+            "t2"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "cost_mult",
+      "type": "number",
+      "label": "Cost multiplier",
+      "min": 0.25,
+      "max": 3.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "metalcost",
+          "energycost",
+          "buildtime"
+        ]
+      }
+    },
+    {
+      "key": "health_mult",
+      "type": "number",
+      "label": "Health multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "unitdef_scale",
+        "fields": [
+          "health"
+        ]
+      }
+    },
+    {
+      "key": "damage_mult",
+      "type": "number",
+      "label": "Weapon damage multiplier",
+      "min": 0.25,
+      "max": 4.0,
+      "step": 0.05,
+      "default": 1.0,
+      "effect": {
+        "kind": "weapon_damage_scale"
+      }
+    }
+  ]
+}
