@@ -77,11 +77,11 @@ local CONST = {
 	RECALL_MIN_FOUNTAIN_DIST = 1300,
 	CHASE_DEFENSIVE_W_RADIUS = 420,
 
-	TURRET_SCAN_RADIUS = 700,
-	TURRET_DANGER_RADIUS = 600,
-	TURRET_TANK_RADIUS = 510,
+	TURRET_SCAN_RADIUS = 740,
+	TURRET_DANGER_RADIUS = 640,
+	TURRET_TANK_RADIUS = 550,
 	TURRET_MIN_TANK_MINIONS = 2,
-	TURRET_STANDOFF_DIST = 660,
+	TURRET_STANDOFF_DIST = 700,
 	TURRET_FIGHT_SUPPRESS_RADIUS = 950,
 
 	COMBAT_SCAN_RADIUS = 780,
@@ -155,8 +155,8 @@ local CONST = {
 	FOUNTAIN_SHOP_COOLDOWN_FRAMES = 180,
 
 	JUNGLE_CLEAR_ORDER = {
-		[0] = { "blue_blue", "blue_wolves", "blue_gromp", "blue_raptors", "blue_red", "blue_krugs" },
-		[1] = { "red_blue", "red_wolves", "red_gromp", "red_raptors", "red_red", "red_krugs" },
+		[0] = { "blue_blue", "blue_gromp", "blue_wolves", "blue_raptors", "blue_red", "blue_krugs" },
+		[1] = { "red_blue", "red_gromp", "red_wolves", "red_raptors", "red_red", "red_krugs" },
 	},
 
 	CMD_Q = 34501,

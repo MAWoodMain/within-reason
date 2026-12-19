@@ -134,7 +134,11 @@ function cloneMobaLockedAllyTeams(): CustomAllyTeamConfig[] {
 
 function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
   const buildOptionsLines = isHeroOnly
-    ? ['    ud.buildoptions = { "zzz_moba_ward" }']
+    ? [
+        '    ud.buildoptions = { "zzz_moba_ward" }',
+        '    ud.canreclaim = false',
+        '    ud.canrestore = false',
+      ]
     : [
         '    if ud.customparams.moba_class_commander and type(UnitDefs.armcom) == "table" and type(UnitDefs.armcom.buildoptions) == "table" then',
         '      ud.buildoptions = {}',
@@ -152,8 +156,24 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
         '    end',
       ];
 
+  const heroOnlyUnitSweepLines = isHeroOnly
+    ? ['    ud.corpse = ""', '    ud.reclaimable = false']
+    : [];
+
   return [
     'for udName, ud in pairs(UnitDefs) do',
+    '  if type(ud) == "table" then',
+    '    if type(ud.featuredefs) == "table" then',
+    '      for _, fd in pairs(ud.featuredefs) do',
+    '        if type(fd) == "table" then',
+    '          fd.metal = 0',
+    '          fd.energy = 0',
+    '          fd.reclaimable = false',
+    '        end',
+    '      end',
+    '    end',
+    ...heroOnlyUnitSweepLines,
+    '  end',
     '  if type(ud) == "table" and type(ud.customparams) == "table" and ud.customparams.iscommander then',
     '    local uname = tostring(udName):lower()',
     '    local lvl = tonumber(uname:match("lvl(%d+)$")) or 1',
@@ -168,6 +188,11 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
     '    ud.maxdamage = nil',
     '    ud.autoheal = 8 + (lvl - 1) * 2',
     '    ud.builddistance = math.max(tonumber(ud.builddistance) or 128, 380)',
+    '    ud.corpse = ""',
+    '    ud.featuredefs = nil',
+    '    ud.reclaimable = false',
+    '    ud.canresurrect = false',
+    '    ud.cancapture = false',
     '    ud.metalmake = 0',
     '    ud.metalstorage = 0',
     '    ud.energystorage = math.max(tonumber(ud.energystorage) or 0, 1000)',
@@ -180,6 +205,7 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
     '    ud.customparams.effigy = nil',
     ...buildOptionsLines,
     '    if type(ud.weapondefs) == "table" then',
+    '      local isClassCom = ud.customparams.moba_class_commander ~= nil',
     '      local targetDps = 155 + (lvl - 1) * 35',
     '      local maxAutoRange = 310 + (lvl - 1) * 5',
     '      local totalPrimaryDps = 0',
@@ -188,6 +214,9 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
     '        if type(wdef) == "table" then',
     '          local wn = tostring(wname):lower()',
     '          local wt = tostring(wdef.weapontype or ""):lower()',
+    '          if type(wdef.customparams) == "table" then',
+    '            wdef.customparams.overrange_distance = nil',
+    '          end',
     '          if wdef.commandfire == true or wt == "dgun" or wn:find("disintegrator", 1, true) or wn:find("dgun", 1, true) then',
     '            wdef.noexplode = false',
     '            wdef.areaofeffect = 72',
@@ -207,9 +236,10 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
     '            end',
     '            wdef.damage.default = 650',
     '            wdef.damage.commanders = 650',
-    '          elseif wn:find("empflashbang", 1, true) or wn:find("botcannon", 1, true) or wn:find("longgun", 1, true) or wn:find("repulsor", 1, true) or wdef.paralyzer == true or wt == "shield" then',
+    '          elseif wn:find("empflashbang", 1, true) or wn:find("botcannon", 1, true) or wn:find("longgun", 1, true) or wn:find("repulsor", 1, true) or wn:find("backlauncher", 1, true) or wn:find("rocket", 1, true) or wn:find("missile", 1, true) or (not isClassCom and (wn:find("eyelaser", 1, true) or wn:find("heavycannon", 1, true) or wn:find("railgun", 1, true))) or wt == "starburstlauncher" or wt == "missilelauncher" or wdef.paralyzer == true or wt == "shield" then',
     '            wdef.range = 10',
     '            wdef.reloadtime = 999',
+    '            wdef.stockpile = false',
     '            wdef.canattackground = false',
     '            if wt == "shield" or wn:find("repulsor", 1, true) then',
     '              wdef.shieldpower = 0',

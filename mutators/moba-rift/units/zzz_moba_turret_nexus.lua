@@ -27,7 +27,7 @@ return {
 		script = "zzz_moba_turret_nexus.lua",
 		seismicsignature = 0,
 		selfdestructas = "mediumBuildingExplosionGenericSelfd",
-		sightdistance = 680,
+		sightdistance = 720,
 		yardmap = "ooooooo ooooooo ooooooo ooooooo ooooooo ooooooo ooooooo",
 		customparams = {
 			model_author = "Within Reason MOBA Pack",
@@ -68,7 +68,7 @@ return {
 				laserflaresize = 9,
 				name = "Nexus Guardian Beam-Bolt",
 				noselfdamage = true,
-				range = 560,
+				range = 600,
 				reloadtime = 1.0,
 				rgbcolor = "0.28 0.88 1.0",
 				soundhitwet = "sizzle",

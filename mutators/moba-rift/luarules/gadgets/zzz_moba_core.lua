@@ -23,6 +23,7 @@ if gadgetHandler:IsSyncedCode() then
 	local commandersPositioned = false
 	local commanderBuildOptionsConfigured = false
 	local teamResourcesConfigured = false
+	local featuresStripped = false
 	local platesExpired = false
 
 	local PUBLIC_PARAM = { public = true }
@@ -855,6 +856,20 @@ if gadgetHandler:IsSyncedCode() then
 		configureTeamResources()
 	end
 
+	local function stripAllFeatureResources()
+		if featuresStripped then
+			return
+		end
+		featuresStripped = true
+		if not (Spring.GetAllFeatures and Spring.SetFeatureResources) then
+			return
+		end
+		local features = Spring.GetAllFeatures() or {}
+		for i = 1, #features do
+			pcall(Spring.SetFeatureResources, features[i], 0, 0)
+		end
+	end
+
 	local function sweepHiddenTeamStarterUnits()
 		if not (Spring.GetTeamUnits and Spring.DestroyUnit) then
 			return
@@ -1171,6 +1186,17 @@ if gadgetHandler:IsSyncedCode() then
 		active = true
 
 		initializeRulesParams()
+		if gadgetHandler and gadgetHandler.RegisterAllowCommand and CMD then
+			if CMD.RECLAIM ~= nil then
+				gadgetHandler:RegisterAllowCommand(CMD.RECLAIM)
+			end
+			if CMD.RESURRECT ~= nil then
+				gadgetHandler:RegisterAllowCommand(CMD.RESURRECT)
+			end
+			if CMD.CAPTURE ~= nil then
+				gadgetHandler:RegisterAllowCommand(CMD.CAPTURE)
+			end
+		end
 		Spring.Echo(
 			"[MOBA Core] Initialized (Blue laneTeam="
 				.. tostring(moba.laneTeamBySide[0])
@@ -1188,9 +1214,55 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		configureTeamResources()
 		configureCommanderBuildOptions()
+		stripAllFeatureResources()
 		sculptFountainTerraces()
 		spawnAllStructures()
 		sweepHiddenTeamStarterUnits()
+	end
+
+	function gadget:FeatureCreated(featureID, allyTeamID)
+		if not active or not featureID then
+			return
+		end
+		if Spring.SetFeatureResources then
+			pcall(Spring.SetFeatureResources, featureID, 0, 0)
+		end
+		local frame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
+		if frame > 0 and Spring.DestroyFeature then
+			-- Immediately remove any dead-unit corpses/wrecks/heaps so bodies never yield gold
+			pcall(Spring.DestroyFeature, featureID)
+		end
+	end
+
+	function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions)
+		if not active or not moba or not CMD then
+			return true
+		end
+		if cmdID == CMD.RESURRECT or cmdID == CMD.CAPTURE then
+			return false
+		end
+		if cmdID == CMD.RECLAIM then
+			if moba.modOptions.commanderMode == "hero_only" then
+				return false
+			end
+			-- In Standard Build mode, block area reclaim, feature/corpse reclaim, and enemy/gaia unit reclaim
+			if type(cmdParams) ~= "table" or #cmdParams ~= 1 then
+				return false
+			end
+			local targetID = tonumber(cmdParams[1])
+			local maxUnits = (Game and Game.maxUnits) or 32000
+			if not targetID or targetID >= maxUnits then
+				return false
+			end
+			if not (Spring.ValidUnitID and Spring.ValidUnitID(targetID)) then
+				return false
+			end
+			local targetTeam = Spring.GetUnitTeam and Spring.GetUnitTeam(targetID)
+			if targetTeam ~= unitTeam then
+				return false
+			end
+		end
+		return true
 	end
 
 	function gadget:UnitCreated(unitID, unitDefID, unitTeam)
@@ -1522,6 +1594,9 @@ if gadgetHandler:IsSyncedCode() then
 		if not commanderBuildOptionsConfigured and frame >= 1 then
 			configureCommanderBuildOptions()
 			commanderBuildOptionsConfigured = true
+		end
+		if not featuresStripped and frame >= 1 then
+			stripAllFeatureResources()
 		end
 		if not terracesSculpted and frame >= 1 then
 			sculptFountainTerraces()

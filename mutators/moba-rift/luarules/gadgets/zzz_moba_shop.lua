@@ -840,7 +840,7 @@ local function applyShopItemsToUnit(unitID, teamID)
 
 	setWeaponAttr(unitID, "damage", (agg.damageMult ~= 1.0) and agg.damageMult or nil)
 	setWeaponAttr(unitID, "reloadTime", (agg.reloadMult ~= 1.0) and agg.reloadMult or nil)
-	setWeaponAttr(unitID, "range", (agg.rangeMult ~= 1.0) and agg.rangeMult or nil)
+	setWeaponAttr(unitID, "maxWeaponRange", (agg.rangeMult ~= 1.0) and agg.rangeMult or nil)
 
 	-- Preserve current HP fraction after maxHealth update
 	if hpFrac and spGetUnitHealth and spSetUnitHealth then

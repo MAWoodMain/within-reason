@@ -27,7 +27,7 @@ return {
 		script = "zzz_moba_turret_t1.lua",
 		seismicsignature = 0,
 		selfdestructas = "mediumBuildingExplosionGenericSelfd",
-		sightdistance = 620,
+		sightdistance = 660,
 		yardmap = "ooooooo ooooooo ooooooo ooooooo ooooooo ooooooo ooooooo",
 		customparams = {
 			model_author = "Within Reason MOBA Pack",
@@ -68,7 +68,7 @@ return {
 				laserflaresize = 9,
 				name = "Outer Turret Arcane Bolt",
 				noselfdamage = true,
-				range = 540,
+				range = 580,
 				reloadtime = 1.15,
 				rgbcolor = "0.28 0.88 1.0",
 				soundhitwet = "sizzle",

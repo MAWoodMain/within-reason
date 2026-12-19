@@ -27,7 +27,7 @@ return {
 		script = "zzz_moba_turret_t3.lua",
 		seismicsignature = 0,
 		selfdestructas = "mediumBuildingExplosionGenericSelfd",
-		sightdistance = 660,
+		sightdistance = 700,
 		yardmap = "ooooooo ooooooo ooooooo ooooooo ooooooo ooooooo ooooooo",
 		customparams = {
 			model_author = "Within Reason MOBA Pack",
@@ -68,7 +68,7 @@ return {
 				laserflaresize = 9,
 				name = "Inhibitor Turret High-Impact Bolt",
 				noselfdamage = true,
-				range = 560,
+				range = 600,
 				reloadtime = 1.05,
 				rgbcolor = "0.28 0.88 1.0",
 				soundhitwet = "sizzle",
