@@ -1,12 +1,144 @@
 import type {
   BarMapCatalogEntry,
+  BarMutatorCatalogEntry,
   CustomAllyTeamConfig,
+  MobaLaneRole,
   ModOptionSchema,
   ModOptionSection,
+  RoomState,
   StartBoxPoint,
   StartBoxRect,
   StartPosType,
 } from '@within-reason/shared';
+
+export const MOBA_MAP_NAME = 'Rifted_V2';
+export const MOBA_MAX_PLAYERS_PER_SIDE = 5;
+
+export const MOBA_LANES: readonly {
+  key: MobaLaneRole;
+  label: string;
+  short: string;
+}[] = [
+  { key: 'top', label: 'Top', short: 'Top' },
+  { key: 'jungle', label: 'Jungle', short: 'Jgl' },
+  { key: 'mid', label: 'Mid', short: 'Mid' },
+  { key: 'bot', label: 'Bot', short: 'Bot' },
+  { key: 'support', label: 'Support', short: 'Sup' },
+] as const;
+
+export interface MobaMatchSettingItem {
+  key: string;
+  label: string;
+  desc?: string;
+}
+
+export interface MobaMatchSettingSchema {
+  key: string;
+  label: string;
+  desc: string;
+  type: 'number' | 'list' | 'bool';
+  default: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  items?: readonly MobaMatchSettingItem[];
+}
+
+export const MOBA_MATCH_SETTINGS_SCHEMA: readonly MobaMatchSettingSchema[] = [
+  {
+    key: 'startmetal',
+    label: 'Starting Metal / Gold',
+    desc: 'Initial economy granted to each player at match start.',
+    type: 'number',
+    min: 500,
+    max: 3000,
+    step: 100,
+    default: '1000',
+  },
+  {
+    key: 'moba_passive_metal',
+    label: 'Passive Metal / s',
+    desc: 'Steady passive metal income per second for every lane player.',
+    type: 'number',
+    min: 0,
+    max: 15,
+    step: 1,
+    default: '4',
+  },
+  {
+    key: 'moba_wave_interval',
+    label: 'Minion Wave Interval',
+    desc: 'Time between lane minion wave spawns across Top, Mid, and Bot.',
+    type: 'list',
+    default: '30',
+    items: [
+      { key: '20', label: '20s (Fast)' },
+      { key: '30', label: '30s (Classic)' },
+      { key: '45', label: '45s (Slow)' },
+    ],
+  },
+  {
+    key: 'moba_respawn_scale',
+    label: 'Respawn Timer Scale',
+    desc: 'Multiplier applied to commander fountain respawn timers.',
+    type: 'number',
+    min: 0.5,
+    max: 2.0,
+    step: 0.1,
+    default: '1.0',
+  },
+  {
+    key: 'moba_tower_scale',
+    label: 'Tower HP & Damage Scale',
+    desc: 'Scales health and weapon damage for all lane turrets.',
+    type: 'number',
+    min: 0.5,
+    max: 2.0,
+    step: 0.1,
+    default: '1.0',
+  },
+  {
+    key: 'moba_buff_duration',
+    label: 'Jungle Buff Duration',
+    desc: 'Duration of neutral jungle camp, Dragon, and Baron buffs.',
+    type: 'list',
+    default: '120',
+    items: [
+      { key: '60', label: '1:00' },
+      { key: '120', label: '2:00 (Classic)' },
+      { key: '180', label: '3:00' },
+      { key: '240', label: '4:00' },
+    ],
+  },
+  {
+    key: 'moba_commander_mode',
+    label: 'Commander Mode',
+    desc: 'Allow standard RTS factories alongside commanders, or restrict players to Hero-Only.',
+    type: 'list',
+    default: 'standard',
+    items: [
+      { key: 'standard', label: 'Standard RTS + Commander' },
+      { key: 'hero_only', label: 'Hero-Only (No Factories)' },
+    ],
+  },
+  {
+    key: 'moba_turret_plating',
+    label: 'Early Turret Plating',
+    desc: 'Fortifies outer turrets with bonus early-game armor plating.',
+    type: 'bool',
+    default: '1',
+  },
+] as const;
+
+export function isMobaRoom(state: RoomState | null | undefined): boolean {
+  return state?.mode === 'custom' && state.customLobby?.gameMode === 'moba';
+}
+
+export function filterUnitMutatorPacks(
+  catalog: BarMutatorCatalogEntry[],
+): BarMutatorCatalogEntry[] {
+  return catalog.filter((pack) => pack.kind !== 'mode');
+}
 
 export type MapFilterCategory = 'all' | 'certified' | '1v1' | 'team' | 'ffa';
 export type MapSortMode = 'popular' | 'recent' | 'name' | 'size';

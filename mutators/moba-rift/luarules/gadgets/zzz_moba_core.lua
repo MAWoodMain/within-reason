@@ -1,0 +1,1324 @@
+function gadget:GetInfo()
+	return {
+		name = "MOBA Core",
+		desc = "Core Summoner's Rift state, structures, progression gating, turret plating, backdoor armor, bounties, and win condition.",
+		author = "Within Reason",
+		date = "2026",
+		license = "GNU GPL, v2 or later",
+		layer = -50,
+		enabled = true,
+	}
+end
+
+local function isMobaModeEnabled()
+	local modOpts = (Spring.GetModOptions and Spring.GetModOptions()) or {}
+	return tostring(modOpts.moba_mode or "") == "1"
+end
+
+if gadgetHandler:IsSyncedCode() then
+	local active = false
+	local gameOver = false
+	local structuresSpawned = false
+	local commandersPositioned = false
+	local platesExpired = false
+
+	local PUBLIC_PARAM = { public = true }
+	local PLATING_END_FRAME = 14 * 60 * 30 -- 14 minutes @ 30fps = 25200 frames
+	local BACKDOOR_RADIUS = 600
+	local BACKDOOR_DAMAGE_MULT = 0.35
+	local PLATE_ARMOR_MULT = 0.85
+	local PLATE_BOUNTY_METAL = 120
+	local PLATE_MAX_COUNT = 5
+	local TURRET_HEAT_WINDOW = 150 -- 5 seconds
+	local TURRET_HEAT_STEP = 0.4
+	local TURRET_HEAT_MAX_STACKS = 3 -- +120% max (2.2x)
+	local NEXUS_REGEN_DELAY = 150 -- 5 seconds
+	local NEXUS_REGEN_PER_SEC = 30
+	local PROXIMITY_BOUNTY_RADIUS = 650
+	local PROXIMITY_BOUNTY_MULT = 0.25
+	local TURRET_GLOBAL_BOUNTY = 150
+	local TURRET_KILLER_BONUS = 150
+	local INHIB_GLOBAL_BOUNTY = 150
+	local INHIB_KILLER_BONUS = 100
+
+	local LANES = { "top", "mid", "bot" }
+	local LANE_LABELS = {
+		top = "Top",
+		mid = "Mid",
+		bot = "Bot",
+	}
+	local SIDE_LABELS = {
+		[0] = "Blue",
+		[1] = "Red",
+	}
+
+	local gaiaTeamID = -1
+	local moba = nil
+	local mobaUnits = {}
+	local pendingHiddenCleanup = {}
+
+	local function makeEmptySideStructures()
+		return {
+			fountain = nil,
+			nexus = nil,
+			nexusTurrets = {},
+			lanes = {
+				top = { inhib = nil, turrets = {}, inhibDown = false, inhibRespawnFrame = 0 },
+				mid = { inhib = nil, turrets = {}, inhibDown = false, inhibRespawnFrame = 0 },
+				bot = { inhib = nil, turrets = {}, inhibDown = false, inhibRespawnFrame = 0 },
+			},
+		}
+	end
+
+	local function isUnitAlive(unitID)
+		if unitID == nil then
+			return false
+		end
+		if Spring.ValidUnitID and not Spring.ValidUnitID(unitID) then
+			return false
+		end
+		if Spring.GetUnitIsDead and Spring.GetUnitIsDead(unitID) then
+			return false
+		end
+		return true
+	end
+
+	local function isTeamValid(teamID)
+		if teamID == nil or not Spring.GetTeamInfo then
+			return false
+		end
+		local tid = Spring.GetTeamInfo(teamID)
+		return tid ~= nil
+	end
+
+	local function isVisibleTeam(teamID)
+		if teamID == nil or teamID == gaiaTeamID then
+			return false
+		end
+		if moba and moba.hiddenTeams and moba.hiddenTeams[teamID] then
+			return false
+		end
+		return isTeamValid(teamID)
+	end
+
+	local function isMobaUnitDefName(defName)
+		if not defName then
+			return false
+		end
+		return string.sub(defName, 1, 9) == "zzz_moba_"
+	end
+
+	local function formatMMSS(totalSeconds)
+		local sec = math.max(0, math.floor((tonumber(totalSeconds) or 0) + 0.5))
+		local m = math.floor(sec / 60)
+		local s = sec % 60
+		return string.format("%d:%02d", m, s)
+	end
+
+	local function sideLabel(side)
+		return SIDE_LABELS[side] or "Unknown"
+	end
+
+	local function laneLabel(lane)
+		return LANE_LABELS[lane] or tostring(lane or "")
+	end
+
+	local function collectTeamNameLower(teamID)
+		local parts = {}
+		if Spring.GetTeamLuaAI then
+			local luaAI = Spring.GetTeamLuaAI(teamID)
+			if type(luaAI) == "string" and luaAI ~= "" then
+				parts[#parts + 1] = string.lower(luaAI)
+			end
+		end
+		if Spring.GetAIInfo then
+			local a1, a2, a3, a4, a5 = Spring.GetAIInfo(teamID)
+			local fields = { a1, a2, a3, a4, a5 }
+			for i = 1, #fields do
+				if type(fields[i]) == "string" and fields[i] ~= "" then
+					parts[#parts + 1] = string.lower(fields[i])
+				end
+			end
+		end
+		if Spring.GetTeamInfo then
+			local _, leader, _, isAiTeam, _, _, customTeamKeys = Spring.GetTeamInfo(teamID)
+			if type(customTeamKeys) == "table" then
+				for _, v in pairs(customTeamKeys) do
+					if type(v) == "string" and v ~= "" then
+						parts[#parts + 1] = string.lower(v)
+					end
+				end
+			end
+			if not isAiTeam and leader and Spring.GetPlayerInfo then
+				local pName = Spring.GetPlayerInfo(leader)
+				if type(pName) == "string" and pName ~= "" then
+					parts[#parts + 1] = string.lower(pName)
+				end
+			end
+		end
+		return table.concat(parts, " ")
+	end
+
+	local function getNonGaiaAllyTeams()
+		local out = {}
+		if not Spring.GetAllyTeamList then
+			return out
+		end
+		local list = Spring.GetAllyTeamList() or {}
+		for i = 1, #list do
+			local allyID = list[i]
+			local teams = (Spring.GetTeamList and Spring.GetTeamList(allyID)) or {}
+			local hasNonGaia = false
+			for j = 1, #teams do
+				if teams[j] ~= gaiaTeamID then
+					hasNonGaia = true
+					break
+				end
+			end
+			if hasNonGaia then
+				out[#out + 1] = allyID
+			end
+		end
+		table.sort(out)
+		return out
+	end
+
+	local function getNonGaiaTeamsInAlly(allyTeamID)
+		local out = {}
+		if allyTeamID == nil or not Spring.GetTeamList then
+			return out
+		end
+		local teams = Spring.GetTeamList(allyTeamID) or {}
+		for i = 1, #teams do
+			if teams[i] ~= gaiaTeamID then
+				out[#out + 1] = teams[i]
+			end
+		end
+		table.sort(out)
+		return out
+	end
+
+	local function getAllyTeamForTeam(teamID)
+		if teamID == nil or not Spring.GetTeamInfo then
+			return nil
+		end
+		local _, _, _, _, _, allyTeamID = Spring.GetTeamInfo(teamID)
+		return allyTeamID
+	end
+
+	local function findTeamByNamePattern(allTeams, pattern)
+		for i = 1, #allTeams do
+			local tid = allTeams[i]
+			if tid ~= gaiaTeamID then
+				local blob = collectTeamNameLower(tid)
+				if string.find(blob, pattern, 1, true) then
+					return tid
+				end
+			end
+		end
+		return nil
+	end
+
+	local function resolveSidesAndTeams(modOpts)
+		local allTeams = (Spring.GetTeamList and Spring.GetTeamList()) or {}
+		local allyTeams = getNonGaiaAllyTeams()
+
+		local blueLane = tonumber(modOpts.moba_blue_lane_team)
+		local redLane = tonumber(modOpts.moba_red_lane_team)
+
+		if blueLane ~= nil and (blueLane == gaiaTeamID or not isTeamValid(blueLane)) then
+			blueLane = nil
+		end
+		if redLane ~= nil and (redLane == gaiaTeamID or not isTeamValid(redLane)) then
+			redLane = nil
+		end
+
+		if blueLane == nil then
+			blueLane = findTeamByNamePattern(allTeams, "blue_lane")
+		end
+		if redLane == nil then
+			redLane = findTeamByNamePattern(allTeams, "red_lane")
+		end
+
+		local blueAlly = blueLane and getAllyTeamForTeam(blueLane) or nil
+		local redAlly = redLane and getAllyTeamForTeam(redLane) or nil
+
+		if blueAlly == nil and allyTeams[1] ~= nil then
+			if allyTeams[1] ~= redAlly then
+				blueAlly = allyTeams[1]
+			elseif allyTeams[2] ~= nil then
+				blueAlly = allyTeams[2]
+			end
+		end
+		if redAlly == nil then
+			for i = 1, #allyTeams do
+				if allyTeams[i] ~= blueAlly then
+					redAlly = allyTeams[i]
+					break
+				end
+			end
+		end
+
+		if blueLane == nil and blueAlly ~= nil then
+			local blueTeams = getNonGaiaTeamsInAlly(blueAlly)
+			if #blueTeams > 0 then
+				blueLane = blueTeams[#blueTeams]
+			end
+		end
+		if redLane == nil and redAlly ~= nil then
+			local redTeams = getNonGaiaTeamsInAlly(redAlly)
+			if #redTeams > 0 then
+				local candidate = redTeams[#redTeams]
+				if candidate ~= blueLane then
+					redLane = candidate
+				end
+			end
+		end
+
+		local laneTeamBySide = {
+			[0] = blueLane,
+			[1] = redLane,
+		}
+		local allyTeamBySide = {
+			[0] = blueAlly,
+			[1] = redAlly,
+		}
+		local sideByAllyTeam = {}
+		if blueAlly ~= nil then
+			sideByAllyTeam[blueAlly] = 0
+		end
+		if redAlly ~= nil then
+			sideByAllyTeam[redAlly] = 1
+		end
+		local hiddenTeams = {}
+		if blueLane ~= nil then
+			hiddenTeams[blueLane] = true
+		end
+		if redLane ~= nil then
+			hiddenTeams[redLane] = true
+		end
+
+		return laneTeamBySide, allyTeamBySide, sideByAllyTeam, hiddenTeams
+	end
+
+	local function getVisibleTeamsForSide(side)
+		local out = {}
+		if not moba then
+			return out
+		end
+		local allyTeamID = moba.allyTeamBySide[side]
+		local teams = getNonGaiaTeamsInAlly(allyTeamID)
+		for i = 1, #teams do
+			local tid = teams[i]
+			if not moba.hiddenTeams[tid] then
+				out[#out + 1] = tid
+			end
+		end
+		return out
+	end
+
+	local function getAllVisibleTeams()
+		local out = {}
+		if not Spring.GetTeamList then
+			return out
+		end
+		local teams = Spring.GetTeamList() or {}
+		for i = 1, #teams do
+			local tid = teams[i]
+			if isVisibleTeam(tid) then
+				out[#out + 1] = tid
+			end
+		end
+		return out
+	end
+
+	local function applyStructureScale(unitID, scale)
+		if not unitID or not scale or scale == 1.0 then
+			return
+		end
+		if not (Spring.GetUnitHealth and Spring.SetUnitMaxHealth and Spring.SetUnitHealth) then
+			return
+		end
+		local _, maxHp = Spring.GetUnitHealth(unitID)
+		if maxHp and maxHp > 0 then
+			local newMax = math.max(1, math.floor(maxHp * scale + 0.5))
+			Spring.SetUnitMaxHealth(unitID, newMax)
+			Spring.SetUnitHealth(unitID, newMax)
+		end
+	end
+
+	local function spawnStructureUnit(defName, fx, fz, side, facing)
+		if not moba then
+			return nil
+		end
+		local laneTeam = moba.laneTeamBySide[side]
+		if laneTeam == nil then
+			Spring.Echo("[MOBA Core] Missing lane team for side " .. tostring(side) .. "; cannot spawn " .. tostring(defName))
+			return nil
+		end
+		if not (UnitDefNames and UnitDefNames[defName]) then
+			Spring.Echo("[MOBA Core] Missing UnitDef '" .. tostring(defName) .. "'")
+			return nil
+		end
+		local x, y, z = moba.MapFracToWorld(fx, fz)
+		local uid = Spring.CreateUnit(defName, x, y, z, facing, laneTeam)
+		if not uid then
+			Spring.Echo("[MOBA Core] Failed to create unit '" .. tostring(defName) .. "' for side " .. tostring(side))
+			return nil
+		end
+		mobaUnits[uid] = true
+		applyStructureScale(uid, moba.modOptions.towerScale)
+		if Spring.SetUnitAlwaysVisible then
+			Spring.SetUnitAlwaysVisible(uid, true)
+		end
+		return uid, x, y, z
+	end
+
+	local function addTeamRulesParam(teamID, key, delta)
+		if not isVisibleTeam(teamID) then
+			return
+		end
+		local cur = tonumber((Spring.GetTeamRulesParam and Spring.GetTeamRulesParam(teamID, key)) or 0) or 0
+		Spring.SetTeamRulesParam(teamID, key, cur + delta, PUBLIC_PARAM)
+	end
+
+	local function addGameRulesParam(key, delta)
+		local cur = tonumber((Spring.GetGameRulesParam and Spring.GetGameRulesParam(key)) or 0) or 0
+		Spring.SetGameRulesParam(key, cur + delta, PUBLIC_PARAM)
+	end
+
+	local function hasEnemyMinionNearby(unitID, structSide)
+		if not (Spring.GetUnitPosition and Spring.GetUnitsInCylinder) then
+			return false
+		end
+		local ux, _, uz = Spring.GetUnitPosition(unitID)
+		if not ux or not uz then
+			return false
+		end
+		local nearby = Spring.GetUnitsInCylinder(ux, uz, BACKDOOR_RADIUS) or {}
+		for i = 1, #nearby do
+			local nid = nearby[i]
+			if nid ~= unitID and isUnitAlive(nid) and moba.IsLaneMinion(nid) then
+				local nTeam = Spring.GetUnitTeam and Spring.GetUnitTeam(nid)
+				local nSide = nTeam and moba.GetSideForTeam(nTeam)
+				if nSide ~= nil and nSide ~= structSide then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	local function createMobaApi(layout, modOpts)
+		local laneTeamBySide, allyTeamBySide, sideByAllyTeam, hiddenTeams = resolveSidesAndTeams(modOpts)
+
+		local parsedOpts = {
+			waveInterval = math.max(5, tonumber(modOpts.moba_wave_interval) or 30),
+			respawnScale = math.max(0.05, tonumber(modOpts.moba_respawn_scale) or 1.0),
+			towerScale = math.max(0.05, tonumber(modOpts.moba_tower_scale) or 1.0),
+			buffDuration = math.max(10, tonumber(modOpts.moba_buff_duration) or 120),
+			commanderMode = tostring(modOpts.moba_commander_mode or "standard"),
+			inhibRespawn = math.max(1, tonumber(modOpts.moba_inhib_respawn) or 300),
+			turretPlating = tostring(modOpts.moba_turret_plating or "1") == "1",
+			passiveMetal = math.max(0, tonumber(modOpts.moba_passive_metal) or 4),
+		}
+
+		local api = {
+			active = true,
+			gameOver = false,
+			layout = layout,
+			modOptions = parsedOpts,
+			laneTeamBySide = laneTeamBySide,
+			allyTeamBySide = allyTeamBySide,
+			sideByAllyTeam = sideByAllyTeam,
+			hiddenTeams = hiddenTeams,
+			structures = {
+				[0] = makeEmptySideStructures(),
+				[1] = makeEmptySideStructures(),
+			},
+			turretMeta = {},
+			inhibMeta = {},
+			nexusMeta = {},
+			fountainMeta = {},
+		}
+
+		function api.MapFracToWorld(fx, fz)
+			local mapW = (Game and Game.mapSizeX) or 8192
+			local mapH = (Game and Game.mapSizeZ) or 8192
+			local x = (tonumber(fx) or 0.5) * mapW
+			local z = (tonumber(fz) or 0.5) * mapH
+			local y = (Spring.GetGroundHeight and Spring.GetGroundHeight(x, z)) or 0
+			return x, y, z
+		end
+
+		function api.SendBanner(kind, title, subtitle, side)
+			local k = tostring(kind or "info")
+			local t = tostring(title or "")
+			local s = tostring(subtitle or "")
+			local sd = tonumber(side)
+			if sd == nil then
+				sd = -1
+			end
+			local logLine = "[MOBA Banner][" .. k .. "] " .. t
+			if s ~= "" then
+				logLine = logLine .. " - " .. s
+			end
+			Spring.Echo(logLine)
+			if SendToUnsynced then
+				SendToUnsynced("MobaBanner", k, t, s, sd)
+			end
+		end
+
+		function api.GrantTeamBounty(teamID, metal, energy)
+			if not isVisibleTeam(teamID) or not Spring.AddTeamResource then
+				return
+			end
+			local m = tonumber(metal) or 0
+			local e = tonumber(energy) or 0
+			if m > 0 then
+				Spring.AddTeamResource(teamID, "metal", m)
+			end
+			if e > 0 then
+				Spring.AddTeamResource(teamID, "energy", e)
+			end
+		end
+
+		function api.GetSideForTeam(teamID)
+			if teamID == nil or teamID == gaiaTeamID then
+				return nil
+			end
+			local allyTeamID = getAllyTeamForTeam(teamID)
+			if allyTeamID == nil then
+				return nil
+			end
+			return api.sideByAllyTeam[allyTeamID]
+		end
+
+		function api.IsVisibleTeam(teamID)
+			return isVisibleTeam(teamID)
+		end
+
+		function api.IsLaneMinion(unitID)
+			if not unitID or not Spring.GetUnitDefID or not UnitDefs then
+				return false
+			end
+			local udid = Spring.GetUnitDefID(unitID)
+			local ud = udid and UnitDefs[udid]
+			local cp = ud and ud.customParams
+			return (cp and tostring(cp.is_lane_minion or "") == "1") or false
+		end
+
+		function api.IsCommander(unitID)
+			if not unitID or not Spring.GetUnitDefID or not UnitDefs then
+				return false
+			end
+			local udid = Spring.GetUnitDefID(unitID)
+			local ud = udid and UnitDefs[udid]
+			local cp = ud and ud.customParams
+			if not cp then
+				return false
+			end
+			local val = cp.iscommander
+			if val == nil or val == false then
+				return false
+			end
+			local str = tostring(val)
+			return str ~= "" and str ~= "0" and str ~= "false"
+		end
+
+		function api.IsTurretInvulnerable(unitID)
+			if not unitID then
+				return false
+			end
+			if api.fountainMeta[unitID] then
+				return true, "fountain"
+			end
+			local nMeta = api.nexusMeta[unitID]
+			if nMeta then
+				local sideStruct = api.structures[nMeta.side]
+				if sideStruct and sideStruct.nexusTurrets then
+					for _, ntID in pairs(sideStruct.nexusTurrets) do
+						if isUnitAlive(ntID) then
+							return true, "nexus_turrets_alive"
+						end
+					end
+				end
+				return false
+			end
+			local iMeta = api.inhibMeta[unitID]
+			if iMeta then
+				local sideStruct = api.structures[iMeta.side]
+				local laneState = sideStruct and sideStruct.lanes[iMeta.lane]
+				if laneState and isUnitAlive(laneState.turrets.t3) then
+					return true, "t3_alive"
+				end
+				return false
+			end
+			local tMeta = api.turretMeta[unitID]
+			if tMeta then
+				local sideStruct = api.structures[tMeta.side]
+				if not sideStruct then
+					return false
+				end
+				if tMeta.tier == "nexus" then
+					local anyInhibDown = false
+					for i = 1, #LANES do
+						local laneState = sideStruct.lanes[LANES[i]]
+						if laneState and laneState.inhibDown then
+							anyInhibDown = true
+							break
+						end
+					end
+					if not anyInhibDown then
+						return true, "all_inhibs_alive"
+					end
+					return false
+				end
+				local laneState = sideStruct.lanes[tMeta.lane]
+				if not laneState then
+					return false
+				end
+				if tMeta.tier == "t3" then
+					if isUnitAlive(laneState.turrets.t2) then
+						return true, "t2_alive"
+					end
+					return false
+				elseif tMeta.tier == "t2" then
+					if isUnitAlive(laneState.turrets.t1) then
+						return true, "t1_alive"
+					end
+					return false
+				end
+			end
+			return false
+		end
+
+		function api.SpawnInhibitor(side, lane)
+			local sideLayout = api.layout and api.layout.sides and api.layout.sides[side]
+			local laneLayout = sideLayout and sideLayout.lanes and sideLayout.lanes[lane]
+			local sideStruct = api.structures[side]
+			local laneState = sideStruct and sideStruct.lanes and sideStruct.lanes[lane]
+			if not laneLayout or not laneLayout.inhibitor or not laneState then
+				return nil
+			end
+
+			local facing = (side == 0) and 2 or 0
+			local uid, x, y, z = spawnStructureUnit("zzz_moba_inhibitor", laneLayout.inhibitor.x, laneLayout.inhibitor.z, side, facing)
+			if not uid then
+				return nil
+			end
+
+			laneState.inhib = uid
+			laneState.inhibDown = false
+			laneState.inhibRespawnFrame = 0
+			api.inhibMeta[uid] = { side = side, lane = lane }
+			Spring.SetGameRulesParam("moba_inhib_" .. tostring(side) .. "_" .. lane, 0, PUBLIC_PARAM)
+			if Spring.SpawnCEG and x and y and z then
+				pcall(Spring.SpawnCEG, "commander-spawn", x, y, z)
+			end
+			return uid
+		end
+
+		return api
+	end
+
+	local function initializeRulesParams()
+		Spring.SetGameRulesParam("moba_active", 1, PUBLIC_PARAM)
+		Spring.SetGameRulesParam("moba_blue_kills", 0, PUBLIC_PARAM)
+		Spring.SetGameRulesParam("moba_red_kills", 0, PUBLIC_PARAM)
+		Spring.SetGameRulesParam("moba_blue_turrets", 0, PUBLIC_PARAM)
+		Spring.SetGameRulesParam("moba_red_turrets", 0, PUBLIC_PARAM)
+		Spring.SetGameRulesParam("moba_blue_drakes", 0, PUBLIC_PARAM)
+		Spring.SetGameRulesParam("moba_red_drakes", 0, PUBLIC_PARAM)
+		Spring.SetGameRulesParam("moba_blue_soul", 0, PUBLIC_PARAM)
+		Spring.SetGameRulesParam("moba_red_soul", 0, PUBLIC_PARAM)
+
+		for side = 0, 1 do
+			for i = 1, #LANES do
+				Spring.SetGameRulesParam("moba_inhib_" .. tostring(side) .. "_" .. LANES[i], 0, PUBLIC_PARAM)
+			end
+		end
+
+		for tid, isHidden in pairs(moba.hiddenTeams) do
+			if isHidden and isTeamValid(tid) then
+				Spring.SetTeamRulesParam(tid, "moba_hidden_team", 1, PUBLIC_PARAM)
+			end
+		end
+
+		local visibleTeams = getAllVisibleTeams()
+		for i = 1, #visibleTeams do
+			local tid = visibleTeams[i]
+			Spring.SetTeamRulesParam(tid, "moba_kills", 0, PUBLIC_PARAM)
+			Spring.SetTeamRulesParam(tid, "moba_deaths", 0, PUBLIC_PARAM)
+			Spring.SetTeamRulesParam(tid, "moba_assists", 0, PUBLIC_PARAM)
+			Spring.SetTeamRulesParam(tid, "moba_cs", 0, PUBLIC_PARAM)
+			Spring.SetTeamRulesParam(tid, "moba_respawn_frame", 0, PUBLIC_PARAM)
+		end
+	end
+
+	local function sweepHiddenTeamStarterUnits()
+		if not (Spring.GetTeamUnits and Spring.DestroyUnit) then
+			return
+		end
+		for tid, isHidden in pairs(moba.hiddenTeams) do
+			if isHidden and isTeamValid(tid) then
+				local units = Spring.GetTeamUnits(tid) or {}
+				for i = 1, #units do
+					local uid = units[i]
+					if not mobaUnits[uid] then
+						local udid = Spring.GetUnitDefID and Spring.GetUnitDefID(uid)
+						local ud = udid and UnitDefs and UnitDefs[udid]
+						local cp = ud and ud.customParams
+						local isMinion = cp and tostring(cp.is_lane_minion or "") == "1"
+						local isMobaDef = ud and isMobaUnitDefName(ud.name)
+						if not isMinion and not isMobaDef then
+							pendingHiddenCleanup[uid] = true
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local function flushPendingHiddenCleanup()
+		if not next(pendingHiddenCleanup) or not Spring.DestroyUnit then
+			return
+		end
+		for uid in pairs(pendingHiddenCleanup) do
+			pendingHiddenCleanup[uid] = nil
+			if isUnitAlive(uid) and not mobaUnits[uid] then
+				Spring.DestroyUnit(uid, false, true)
+			end
+		end
+	end
+
+	local function spawnAllStructures()
+		if structuresSpawned or not moba or not moba.layout then
+			return
+		end
+		structuresSpawned = true
+
+		for side = 0, 1 do
+			local sideLayout = moba.layout.sides and moba.layout.sides[side]
+			local sideStruct = moba.structures[side]
+			local facing = (side == 0) and 2 or 0
+
+			if sideLayout and sideStruct then
+				if sideLayout.fountain then
+					local fid = spawnStructureUnit("zzz_moba_fountain", sideLayout.fountain.x, sideLayout.fountain.z, side, facing)
+					if fid then
+						sideStruct.fountain = fid
+						moba.fountainMeta[fid] = { side = side }
+					end
+				end
+
+				if sideLayout.nexus then
+					local nid = spawnStructureUnit("zzz_moba_nexus", sideLayout.nexus.x, sideLayout.nexus.z, side, facing)
+					if nid then
+						sideStruct.nexus = nid
+						moba.nexusMeta[nid] = { side = side, lastDamagedFrame = -9999 }
+					end
+				end
+
+				if sideLayout.nexusTurrets then
+					for i = 1, #sideLayout.nexusTurrets do
+						local nt = sideLayout.nexusTurrets[i]
+						local ntid = spawnStructureUnit("zzz_moba_turret_nexus", nt.x, nt.z, side, facing)
+						if ntid then
+							sideStruct.nexusTurrets[i] = ntid
+							moba.turretMeta[ntid] = {
+								side = side,
+								lane = "nexus",
+								tier = "nexus",
+								id = nt.id or ("nexus_" .. tostring(i)),
+								platesRemaining = 0,
+								heatTargetID = nil,
+								heatStacks = 0,
+								heatLastFrame = -9999,
+							}
+						end
+					end
+				end
+
+				if sideLayout.lanes then
+					for i = 1, #LANES do
+						local lane = LANES[i]
+						local laneLayout = sideLayout.lanes[lane]
+						local laneState = sideStruct.lanes[lane]
+						if laneLayout and laneState then
+							moba.SpawnInhibitor(side, lane)
+
+							if laneLayout.turrets then
+								local tiers = { "t1", "t2", "t3" }
+								for t = 1, #tiers do
+									local tier = tiers[t]
+									local tPos = laneLayout.turrets[tier]
+									if tPos then
+										local defName = "zzz_moba_turret_" .. tier
+										local tid = spawnStructureUnit(defName, tPos.x, tPos.z, side, facing)
+										if tid then
+											laneState.turrets[tier] = tid
+											moba.turretMeta[tid] = {
+												side = side,
+												lane = lane,
+												tier = tier,
+												platesRemaining = (tier == "t1" and moba.modOptions.turretPlating) and PLATE_MAX_COUNT or 0,
+												heatTargetID = nil,
+												heatStacks = 0,
+												heatLastFrame = -9999,
+											}
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+
+		sweepHiddenTeamStarterUnits()
+	end
+
+	local function positionStartingCommanders()
+		if commandersPositioned or not moba or not moba.layout then
+			return
+		end
+		commandersPositioned = true
+
+		for side = 0, 1 do
+			local sideLayout = moba.layout.sides and moba.layout.sides[side]
+			if sideLayout and sideLayout.fountain and sideLayout.nexus then
+				local fx, _, fz = moba.MapFracToWorld(sideLayout.fountain.x, sideLayout.fountain.z)
+				local nx, _, nz = moba.MapFracToWorld(sideLayout.nexus.x, sideLayout.nexus.z)
+				local vx, vz = nx - fx, nz - fz
+				local len = math.sqrt(vx * vx + vz * vz)
+				local dx, dz = 1, 0
+				if len > 0.001 then
+					dx, dz = vx / len, vz / len
+				end
+				local px, pz = -dz, dx
+
+				local visibleTeams = getVisibleTeamsForSide(side)
+				local commanders = {}
+				for i = 1, #visibleTeams do
+					local tid = visibleTeams[i]
+					local units = (Spring.GetTeamUnits and Spring.GetTeamUnits(tid)) or {}
+					for j = 1, #units do
+						local uid = units[j]
+						if isUnitAlive(uid) and moba.IsCommander(uid) then
+							commanders[#commanders + 1] = uid
+						end
+					end
+				end
+
+				local count = #commanders
+				for i = 1, count do
+					local uid = commanders[i]
+					local spread = (i - (count + 1) * 0.5) * 75
+					local sx = fx + dx * 115 + px * spread
+					local sz = fz + dz * 115 + pz * spread
+					if Spring.SetUnitPosition then
+						Spring.SetUnitPosition(uid, sx, sz)
+					end
+					if Spring.SetUnitVelocity then
+						Spring.SetUnitVelocity(uid, 0, 0, 0)
+					end
+					if Spring.GiveOrderToUnit and CMD and CMD.STOP then
+						Spring.GiveOrderToUnit(uid, CMD.STOP, {}, 0)
+					end
+				end
+			end
+		end
+	end
+
+	local function destroyLosingStructures(losingSide)
+		if not Spring.DestroyUnit then
+			return
+		end
+		local sideStruct = moba.structures[losingSide]
+		if not sideStruct then
+			return
+		end
+		if sideStruct.nexusTurrets then
+			for _, uid in pairs(sideStruct.nexusTurrets) do
+				if isUnitAlive(uid) then
+					Spring.DestroyUnit(uid, true, false)
+				end
+			end
+		end
+		for i = 1, #LANES do
+			local laneState = sideStruct.lanes[LANES[i]]
+			if laneState then
+				if isUnitAlive(laneState.inhib) then
+					Spring.DestroyUnit(laneState.inhib, true, false)
+				end
+				for _, tid in pairs(laneState.turrets) do
+					if isUnitAlive(tid) then
+						Spring.DestroyUnit(tid, true, false)
+					end
+				end
+			end
+		end
+		if isUnitAlive(sideStruct.fountain) then
+			Spring.DestroyUnit(sideStruct.fountain, true, false)
+		end
+	end
+
+	local function grantProximityMinionBounty(killedUnitID, killerTeam, bounty)
+		if not (Spring.GetUnitPosition and Spring.GetUnitsInCylinder) then
+			return
+		end
+		local ux, _, uz = Spring.GetUnitPosition(killedUnitID)
+		if not ux or not uz then
+			return
+		end
+		local killerSide = moba.GetSideForTeam(killerTeam)
+		if killerSide == nil then
+			return
+		end
+		local nearby = Spring.GetUnitsInCylinder(ux, uz, PROXIMITY_BOUNTY_RADIUS) or {}
+		local bestTeam = nil
+		local bestDistSq = math.huge
+		for i = 1, #nearby do
+			local uid = nearby[i]
+			if isUnitAlive(uid) and moba.IsCommander(uid) then
+				local uTeam = Spring.GetUnitTeam and Spring.GetUnitTeam(uid)
+				if isVisibleTeam(uTeam) and moba.GetSideForTeam(uTeam) == killerSide then
+					local cx, _, cz = Spring.GetUnitPosition(uid)
+					if cx and cz then
+						local ddx, ddz = cx - ux, cz - uz
+						local dSq = ddx * ddx + ddz * ddz
+						if dSq < bestDistSq then
+							bestDistSq = dSq
+							bestTeam = uTeam
+						end
+					end
+				end
+			end
+		end
+		if bestTeam ~= nil then
+			local ambient = bounty * PROXIMITY_BOUNTY_MULT
+			if ambient > 0 then
+				moba.GrantTeamBounty(bestTeam, ambient, 0)
+			end
+		end
+	end
+
+	function gadget:Initialize()
+		if not isMobaModeEnabled() then
+			gadgetHandler:RemoveGadget(self)
+			return
+		end
+
+		local ok, layout = pcall(VFS.Include, "luarules/configs/moba_rift_layout.lua")
+		if not ok or type(layout) ~= "table" then
+			Spring.Echo("[MOBA Core] Failed to load moba_rift_layout.lua: " .. tostring(layout))
+			gadgetHandler:RemoveGadget(self)
+			return
+		end
+
+		gaiaTeamID = (Spring.GetGaiaTeamID and Spring.GetGaiaTeamID()) or -1
+		local modOpts = (Spring.GetModOptions and Spring.GetModOptions()) or {}
+		moba = createMobaApi(layout, modOpts)
+		GG.Moba = moba
+		active = true
+
+		initializeRulesParams()
+		Spring.Echo(
+			"[MOBA Core] Initialized (Blue laneTeam="
+				.. tostring(moba.laneTeamBySide[0])
+				.. ", Red laneTeam="
+				.. tostring(moba.laneTeamBySide[1])
+				.. ", mode="
+				.. moba.modOptions.commanderMode
+				.. ")"
+		)
+	end
+
+	function gadget:GameStart()
+		if not active then
+			return
+		end
+		spawnAllStructures()
+		sweepHiddenTeamStarterUnits()
+	end
+
+	function gadget:UnitCreated(unitID, unitDefID, unitTeam)
+		if not active or not moba then
+			return
+		end
+		if moba.hiddenTeams[unitTeam] and not mobaUnits[unitID] then
+			local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
+			local cp = ud and ud.customParams
+			local isMinion = cp and tostring(cp.is_lane_minion or "") == "1"
+			local isMobaDef = ud and isMobaUnitDefName(ud.name)
+			if not isMinion and not isMobaDef then
+				pendingHiddenCleanup[unitID] = true
+			end
+		end
+	end
+
+	function gadget:AllowUnitCreation(unitDefID, builderID, builderTeam, x, y, z)
+		if not active or not moba then
+			return true
+		end
+		if moba.modOptions.commanderMode == "hero_only" then
+			local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
+			if ud and ud.isFactory == true then
+				return false
+			end
+		end
+		return true
+	end
+
+	function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, projectileID, attackerID, attackerDefID, attackerTeam)
+		if not active or not moba or gameOver then
+			return damage
+		end
+		if damage == nil or damage <= 0 then
+			return damage
+		end
+
+		if moba.fountainMeta[unitID] then
+			return 0, 0
+		end
+
+		local nMeta = moba.nexusMeta[unitID]
+		local iMeta = moba.inhibMeta[unitID]
+		local tMeta = moba.turretMeta[unitID]
+		local structMeta = nMeta or iMeta or tMeta
+
+		if structMeta then
+			if attackerTeam ~= nil and moba.GetSideForTeam(attackerTeam) == structMeta.side then
+				return 0, 0
+			end
+			if moba.IsTurretInvulnerable(unitID) then
+				return 0, 0
+			end
+
+			local curFrame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
+			local outDamage = damage
+
+			if (tMeta or iMeta) and not hasEnemyMinionNearby(unitID, structMeta.side) then
+				outDamage = outDamage * BACKDOOR_DAMAGE_MULT
+			end
+
+			if tMeta and tMeta.tier == "t1" and moba.modOptions.turretPlating and curFrame <= PLATING_END_FRAME and (tMeta.platesRemaining or 0) > 0 then
+				outDamage = outDamage * PLATE_ARMOR_MULT
+				if Spring.GetUnitHealth then
+					local hp, maxHp = Spring.GetUnitHealth(unitID)
+					if hp and maxHp and maxHp > 0 then
+						local postHp = hp - outDamage
+						local newPlates = math.max(0, math.min(PLATE_MAX_COUNT, math.ceil((postHp / maxHp) * PLATE_MAX_COUNT)))
+						while tMeta.platesRemaining > newPlates do
+							tMeta.platesRemaining = tMeta.platesRemaining - 1
+							local attackSide = 1 - tMeta.side
+							if isVisibleTeam(attackerTeam) and moba.GetSideForTeam(attackerTeam) == attackSide then
+								moba.GrantTeamBounty(attackerTeam, PLATE_BOUNTY_METAL, 0)
+							end
+							moba.SendBanner(
+								"turret",
+								"Turret Plate Destroyed!",
+								sideLabel(tMeta.side) .. " " .. laneLabel(tMeta.lane) .. " T1 (+" .. tostring(PLATE_BOUNTY_METAL) .. "M)",
+								attackSide
+							)
+						end
+					end
+				end
+			end
+
+			if nMeta then
+				nMeta.lastDamagedFrame = curFrame
+			end
+
+			return outDamage, 0
+		end
+
+		if attackerID and moba.turretMeta[attackerID] then
+			local atkMeta = moba.turretMeta[attackerID]
+			local towerDmgMult = (moba.modOptions and moba.modOptions.towerScale) or 1.0
+			local outDmg = damage * towerDmgMult
+			if moba.IsCommander(unitID) then
+				local curFrame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
+				if atkMeta.heatTargetID == unitID and (curFrame - (atkMeta.heatLastFrame or -9999)) <= TURRET_HEAT_WINDOW then
+					atkMeta.heatStacks = math.min(TURRET_HEAT_MAX_STACKS, (atkMeta.heatStacks or 0) + 1)
+				else
+					atkMeta.heatTargetID = unitID
+					atkMeta.heatStacks = 0
+				end
+				atkMeta.heatLastFrame = curFrame
+				local heatMult = 1.0 + TURRET_HEAT_STEP * atkMeta.heatStacks
+				return outDmg * heatMult
+			end
+			return outDmg
+		end
+
+		return damage
+	end
+
+	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam)
+		if not active or not moba then
+			return
+		end
+
+		mobaUnits[unitID] = nil
+		pendingHiddenCleanup[unitID] = nil
+
+		local curFrame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
+
+		local tMeta = moba.turretMeta[unitID]
+		if tMeta then
+			moba.turretMeta[unitID] = nil
+			local sideStruct = moba.structures[tMeta.side]
+			if sideStruct then
+				if tMeta.tier == "nexus" then
+					for idx, ntID in pairs(sideStruct.nexusTurrets) do
+						if ntID == unitID then
+							sideStruct.nexusTurrets[idx] = nil
+							break
+						end
+					end
+				else
+					local laneState = sideStruct.lanes[tMeta.lane]
+					if laneState and laneState.turrets[tMeta.tier] == unitID then
+						laneState.turrets[tMeta.tier] = nil
+					end
+				end
+			end
+
+			if not gameOver then
+				local attackSide = 1 - tMeta.side
+				local counterKey = (attackSide == 0) and "moba_blue_turrets" or "moba_red_turrets"
+				addGameRulesParam(counterKey, 1)
+
+				local teammates = getVisibleTeamsForSide(attackSide)
+				for i = 1, #teammates do
+					moba.GrantTeamBounty(teammates[i], TURRET_GLOBAL_BOUNTY, 0)
+				end
+				if isVisibleTeam(attackerTeam) and moba.GetSideForTeam(attackerTeam) == attackSide then
+					moba.GrantTeamBounty(attackerTeam, TURRET_KILLER_BONUS, 0)
+				end
+
+				local tierText = (tMeta.tier == "nexus") and "Nexus" or (laneLabel(tMeta.lane) .. " " .. string.upper(tMeta.tier))
+				moba.SendBanner(
+					"turret",
+					sideLabel(tMeta.side) .. " " .. tierText .. " Turret Destroyed!",
+					"+" .. tostring(TURRET_GLOBAL_BOUNTY) .. "M global bounty",
+					attackSide
+				)
+			end
+			return
+		end
+
+		local iMeta = moba.inhibMeta[unitID]
+		if iMeta then
+			moba.inhibMeta[unitID] = nil
+			local sideStruct = moba.structures[iMeta.side]
+			local laneState = sideStruct and sideStruct.lanes[iMeta.lane]
+			if not gameOver then
+				local respawnFrame = curFrame + moba.modOptions.inhibRespawn * 30
+				if laneState then
+					laneState.inhib = nil
+					laneState.inhibDown = true
+					laneState.inhibRespawnFrame = respawnFrame
+				end
+				Spring.SetGameRulesParam("moba_inhib_" .. tostring(iMeta.side) .. "_" .. iMeta.lane, respawnFrame, PUBLIC_PARAM)
+
+				local attackSide = 1 - iMeta.side
+				local teammates = getVisibleTeamsForSide(attackSide)
+				for i = 1, #teammates do
+					moba.GrantTeamBounty(teammates[i], INHIB_GLOBAL_BOUNTY, 0)
+				end
+				if isVisibleTeam(attackerTeam) and moba.GetSideForTeam(attackerTeam) == attackSide then
+					moba.GrantTeamBounty(attackerTeam, INHIB_KILLER_BONUS, 0)
+				end
+
+				moba.SendBanner(
+					"inhibitor",
+					sideLabel(iMeta.side) .. " " .. laneLabel(iMeta.lane) .. " Inhibitor Destroyed",
+					"Respawns in " .. formatMMSS(moba.modOptions.inhibRespawn),
+					attackSide
+				)
+			end
+			return
+		end
+
+		local nMeta = moba.nexusMeta[unitID]
+		if nMeta then
+			moba.nexusMeta[unitID] = nil
+			local sideStruct = moba.structures[nMeta.side]
+			if sideStruct then
+				sideStruct.nexus = nil
+			end
+			if not gameOver then
+				gameOver = true
+				moba.gameOver = true
+				local winSide = 1 - nMeta.side
+				local winAllyTeam = moba.allyTeamBySide[winSide]
+				moba.SendBanner(
+					"victory",
+					string.upper(sideLabel(winSide)) .. " TEAM VICTORY!",
+					sideLabel(nMeta.side) .. " Nexus Destroyed",
+					winSide
+				)
+				destroyLosingStructures(nMeta.side)
+				if winAllyTeam ~= nil and Spring.GameOver then
+					Spring.GameOver({ winAllyTeam })
+				end
+			end
+			return
+		end
+
+		local fMeta = moba.fountainMeta[unitID]
+		if fMeta then
+			moba.fountainMeta[unitID] = nil
+			local sideStruct = moba.structures[fMeta.side]
+			if sideStruct then
+				sideStruct.fountain = nil
+			end
+			return
+		end
+
+		if gameOver then
+			return
+		end
+
+		local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
+		local cp = ud and ud.customParams
+		local bounty = cp and tonumber(cp.bounty_metal) or 0
+		if bounty and bounty > 0 then
+			local isMinion = cp and tostring(cp.is_lane_minion or "") == "1"
+			local isJungle = cp and (tostring(cp.is_jungle_mob or "") == "1" or tostring(cp.is_jungle or "") == "1")
+			local vicSide = moba.GetSideForTeam(unitTeam)
+			if isVisibleTeam(attackerTeam) and attackerTeam ~= unitTeam then
+				local atkSide = moba.GetSideForTeam(attackerTeam)
+				if vicSide == nil or atkSide ~= vicSide then
+					moba.GrantTeamBounty(attackerTeam, bounty, 0)
+					if isMinion or isJungle then
+						addTeamRulesParam(attackerTeam, "moba_cs", 1)
+					end
+				end
+			elseif attackerTeam ~= nil and moba.hiddenTeams[attackerTeam] and isMinion then
+				grantProximityMinionBounty(unitID, attackerTeam, bounty)
+			end
+		end
+	end
+
+	function gadget:GameFrame(frame)
+		if not active or not moba then
+			return
+		end
+
+		flushPendingHiddenCleanup()
+
+		if not structuresSpawned and frame >= 1 then
+			spawnAllStructures()
+		end
+		if not commandersPositioned and frame >= 1 then
+			positionStartingCommanders()
+		end
+
+		if gameOver then
+			return
+		end
+
+		if not platesExpired and frame > PLATING_END_FRAME then
+			platesExpired = true
+			for _, tMeta in pairs(moba.turretMeta) do
+				if tMeta.tier == "t1" and (tMeta.platesRemaining or 0) > 0 then
+					tMeta.platesRemaining = 0
+				end
+			end
+		end
+
+		if frame > 0 and (frame % 30 == 0) then
+			local pMetal = moba.modOptions.passiveMetal
+			if pMetal > 0 then
+				local visibleTeams = getAllVisibleTeams()
+				for i = 1, #visibleTeams do
+					moba.GrantTeamBounty(visibleTeams[i], pMetal, pMetal * 3)
+				end
+			end
+
+			for side = 0, 1 do
+				local sideStruct = moba.structures[side]
+				if sideStruct then
+					local nid = sideStruct.nexus
+					local nMeta = nid and moba.nexusMeta[nid]
+					if nid and nMeta and isUnitAlive(nid) and (frame - (nMeta.lastDamagedFrame or -9999)) >= NEXUS_REGEN_DELAY then
+						if Spring.GetUnitHealth and Spring.SetUnitHealth then
+							local hp, maxHp = Spring.GetUnitHealth(nid)
+							if hp and maxHp and hp < maxHp then
+								Spring.SetUnitHealth(nid, math.min(maxHp, hp + NEXUS_REGEN_PER_SEC))
+							end
+						end
+					end
+
+					for i = 1, #LANES do
+						local lane = LANES[i]
+						local laneState = sideStruct.lanes[lane]
+						if laneState and laneState.inhibDown and laneState.inhibRespawnFrame > 0 and frame >= laneState.inhibRespawnFrame then
+							local newInhibID = moba.SpawnInhibitor(side, lane)
+							if newInhibID then
+								moba.SendBanner(
+									"inhibitor",
+									sideLabel(side) .. " " .. laneLabel(lane) .. " Inhibitor Respawned!",
+									"Lane minions return to normal strength.",
+									side
+								)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	function gadget:Shutdown()
+		if active and GG and GG.Moba == moba then
+			GG.Moba = nil
+		end
+	end
+else
+	local function OnMobaBanner(_, kind, title, subtitle, side)
+		if Script and Script.LuaUI and Script.LuaUI("MobaBanner") then
+			Script.LuaUI.MobaBanner(kind, title, subtitle, side)
+		end
+	end
+
+	local function OnMobaCenterCamera(_, teamID, unitID, x, y, z)
+		if Spring.GetSpectatingState then
+			local spec = Spring.GetSpectatingState()
+			if spec then
+				return
+			end
+		end
+		local myTeamID = Spring.GetMyTeamID and Spring.GetMyTeamID()
+		if myTeamID == nil or teamID == nil or myTeamID ~= teamID then
+			return
+		end
+		if unitID and Spring.SelectUnitArray then
+			Spring.SelectUnitArray({ unitID })
+		end
+		if x and y and z and Spring.SetCameraTarget then
+			Spring.SetCameraTarget(x, y, z, 0.5)
+		end
+	end
+
+	function gadget:Initialize()
+		if not isMobaModeEnabled() then
+			gadgetHandler:RemoveGadget(self)
+			return
+		end
+		gadgetHandler:AddSyncAction("MobaBanner", OnMobaBanner)
+		gadgetHandler:AddSyncAction("MobaCenterCamera", OnMobaCenterCamera)
+	end
+
+	function gadget:Shutdown()
+		if gadgetHandler.RemoveSyncAction then
+			gadgetHandler:RemoveSyncAction("MobaBanner")
+			gadgetHandler:RemoveSyncAction("MobaCenterCamera")
+		end
+	end
+end

@@ -5,6 +5,7 @@ import type {
 } from '@within-reason/shared';
 
 import {
+  type CreateCustomRoomBotInput,
   ApiError,
   createCustomRoom,
   createRoom,
@@ -23,6 +24,7 @@ import {
 import {
   filterMapCatalog,
   findBestStartboxSetIndex,
+  MOBA_MAP_NAME,
   startboxesSetToAllyTeams,
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
@@ -51,8 +53,61 @@ export interface CreateRoomProps {
 }
 
 type EntryMode = 'host' | 'join';
-type HostMode = 'custom' | 'resume';
+type HostMode = 'custom' | 'moba' | 'resume';
+type MobaQuickSetup = '1v1_bot' | '3v3' | '5v5' | 'open';
+type MobaCommanderMode = 'standard' | 'hero_only';
 type ReplaySourceMode = 'file' | 'url' | 'local';
+
+const MOBA_QUICK_SETUPS: ReadonlyArray<{
+  key: MobaQuickSetup;
+  label: string;
+  desc: string;
+}> = [
+  { key: '1v1_bot', label: '1v1 + Bot', desc: '1 BARb bot on Red' },
+  { key: '3v3', label: '3v3 Skirmish', desc: '2 bots Blue · 3 bots Red' },
+  { key: '5v5', label: '5v5 Full Rift', desc: '4 bots Blue · 5 bots Red' },
+  { key: 'open', label: 'Open Lobby', desc: 'No bots initially' },
+];
+
+function buildMobaQuickBots(setup: MobaQuickSetup): CreateCustomRoomBotInput[] {
+  const barb = (
+    allyTeamId: number,
+    lane: CreateCustomRoomBotInput['lane'],
+  ): CreateCustomRoomBotInput => ({
+    allyTeamId,
+    aiShortName: 'BARb',
+    aiKind: 'skirmish',
+    aiOptions: { profile: 'medium' },
+    ...(lane ? { lane } : {}),
+  });
+
+  switch (setup) {
+    case '1v1_bot':
+      return [barb(1, 'mid')];
+    case '3v3':
+      return [
+        barb(0, 'top'),
+        barb(0, 'bot'),
+        barb(1, 'top'),
+        barb(1, 'mid'),
+        barb(1, 'bot'),
+      ];
+    case '5v5':
+      return [
+        barb(0, 'top'),
+        barb(0, 'jungle'),
+        barb(0, 'bot'),
+        barb(0, 'support'),
+        barb(1, 'top'),
+        barb(1, 'jungle'),
+        barb(1, 'mid'),
+        barb(1, 'bot'),
+        barb(1, 'support'),
+      ];
+    case 'open':
+      return [];
+  }
+}
 
 export class CreateRoomView {
   private readonly root: HTMLElement;
@@ -77,6 +132,9 @@ export class CreateRoomView {
   private customTitle = '';
   private customMapName = 'Supreme Isthmus v2.1';
   private selectedCatalogMap: BarMapCatalogEntry | null = null;
+  private mobaTitle = '';
+  private mobaSetup: MobaQuickSetup = '1v1_bot';
+  private mobaCommanderMode: MobaCommanderMode = 'standard';
   private hostSecret = '';
   private hostPasscode = '';
   private hostName = '';
@@ -189,7 +247,9 @@ export class CreateRoomView {
         : isHostConsole
           ? this.hostMode === 'custom'
             ? 'Create Custom Game'
-            : 'Create Resume Room'
+            : this.hostMode === 'moba'
+              ? 'Create MOBA Match'
+              : 'Create Resume Room'
           : 'Host Sign-In';
 
     const header = el('div', {
@@ -294,50 +354,90 @@ export class CreateRoomView {
         className: 'segmented-tabs host-mode-tabs',
         attrs: { role: 'tablist', 'aria-label': 'Host game type' },
       });
-      const customModeBtn = el('button', {
-        className: `segmented-tab ${this.hostMode === 'custom' ? 'is-active' : ''}`,
-        text: 'New Custom Game',
-        attrs: {
-          type: 'button',
-          role: 'tab',
-          'aria-selected': String(this.hostMode === 'custom'),
+
+      const tabSpecs: Array<{
+        mode: HostMode;
+        label: string;
+        extraClass?: string;
+        badge?: string;
+      }> = [
+        { mode: 'custom', label: 'New Custom Game' },
+        {
+          mode: 'moba',
+          label: 'MOBA (Rift)',
+          extraClass: 'host-tab-moba',
+          badge: '5v5',
         },
-      });
-      customModeBtn.addEventListener('click', () => {
-        if (this.hostMode !== 'custom' && !this.busy) {
-          this.hostMode = 'custom';
+        { mode: 'resume', label: 'Resume Replay' },
+      ];
+
+      const activateHostMode = (mode: HostMode, focusTab = false) => {
+        if (this.busy) return;
+        const changed = this.hostMode !== mode;
+        this.hostMode = mode;
+        if (changed) {
           this.errorMessage = '';
-          if (!this.mapCatalogLoaded && !this.mapCatalogLoading) {
+          if (
+            mode === 'custom' &&
+            !this.mapCatalogLoaded &&
+            !this.mapCatalogLoading
+          ) {
             void this.loadMapCatalog();
           }
           this.render();
         }
-      });
-
-      const resumeModeBtn = el('button', {
-        className: `segmented-tab ${this.hostMode === 'resume' ? 'is-active' : ''}`,
-        text: 'Resume Replay',
-        attrs: {
-          type: 'button',
-          role: 'tab',
-          'aria-selected': String(this.hostMode === 'resume'),
-        },
-      });
-      resumeModeBtn.addEventListener('click', () => {
-        if (this.hostMode !== 'resume' && !this.busy) {
-          this.hostMode = 'resume';
-          this.errorMessage = '';
-          this.render();
+        if (focusTab) {
+          this.root
+            .querySelector<HTMLButtonElement>(`[data-host-mode-tab="${mode}"]`)
+            ?.focus();
         }
+      };
+
+      tabSpecs.forEach((spec, idx) => {
+        const isSelected = this.hostMode === spec.mode;
+        const btn = el(
+          'button',
+          {
+            className: `segmented-tab ${spec.extraClass ?? ''} ${isSelected ? 'is-active' : ''}`.trim(),
+            attrs: {
+              type: 'button',
+              role: 'tab',
+              'aria-selected': String(isSelected),
+              tabindex: isSelected ? '0' : '-1',
+              'data-host-mode-tab': spec.mode,
+            },
+          },
+          el('span', { className: 'host-tab-label', text: spec.label }),
+          spec.badge
+            ? el('span', { className: 'host-tab-badge', text: spec.badge })
+            : null,
+        );
+        btn.addEventListener('click', () => {
+          activateHostMode(spec.mode, false);
+        });
+        btn.addEventListener('keydown', (e) => {
+          let nextIdx: number | null = null;
+          if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabSpecs.length;
+          else if (e.key === 'ArrowLeft') {
+            nextIdx = (idx - 1 + tabSpecs.length) % tabSpecs.length;
+          } else if (e.key === 'Home') nextIdx = 0;
+          else if (e.key === 'End') nextIdx = tabSpecs.length - 1;
+          if (nextIdx !== null) {
+            e.preventDefault();
+            activateHostMode(tabSpecs[nextIdx].mode, true);
+          }
+        });
+        hostModeTabs.append(btn);
       });
 
-      hostModeTabs.append(customModeBtn, resumeModeBtn);
-      card.append(
-        hostModeTabs,
+      const activeHostForm =
         this.hostMode === 'custom'
           ? this.buildCustomHostForm()
-          : this.buildHostForm(),
-      );
+          : this.hostMode === 'moba'
+            ? this.buildMobaHostForm()
+            : this.buildHostForm();
+
+      card.append(hostModeTabs, activeHostForm);
       this.root.append(
         card,
         buildLauncherDownloadBox({ variant: 'details', open: false }),
@@ -812,6 +912,296 @@ export class CreateRoomView {
           err instanceof ApiError || err instanceof Error
             ? err.message
             : 'Failed to create custom lobby';
+        this.render();
+      }
+    });
+
+    return form;
+  }
+
+  private buildMobaHostForm(): HTMLFormElement {
+    const form = el('form', {
+      className: 'stack-form moba-host-form',
+      attrs: { 'aria-labelledby': 'entry-heading', novalidate: '' },
+    });
+
+    const heroCard = el(
+      'article',
+      { className: 'moba-hero-card' },
+      el(
+        'header',
+        { className: 'moba-hero-header' },
+        el(
+          'div',
+          { className: 'moba-hero-title-wrap' },
+          el('h3', {
+            className: 'moba-hero-title',
+            text: "Summoner's Rift MOBA Mode",
+          }),
+          el('span', {
+            className: 'moba-hero-badge',
+            text: `${MOBA_MAP_NAME} • Up to 5v5`,
+          }),
+        ),
+      ),
+      el('p', {
+        className: 'moba-hero-desc',
+        text: '3 Lanes • 22 Turrets • 6 Inhibitors • Neutral Jungle • Dragon & Baron • Fountain Respawn',
+      }),
+      el(
+        'div',
+        { className: 'moba-spec-strip', attrs: { 'aria-label': 'Match highlights' } },
+        el('span', { className: 'moba-spec-chip is-blue', text: 'Blue Side (SW)' }),
+        el('span', { className: 'moba-spec-chip is-red', text: 'Red Side (NE)' }),
+        el('span', { className: 'moba-spec-chip', text: 'Hidden Minion Factions' }),
+        el('span', { className: 'moba-spec-chip', text: 'Destroy Enemy Nexus' }),
+      ),
+    );
+
+    const titleGroup = el('div', { className: 'field' });
+    titleGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Match Title (optional)',
+        attrs: { for: 'moba-room-title' },
+      }),
+    );
+    const titleInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'moba-room-title',
+        name: 'title',
+        type: 'text',
+        maxlength: '64',
+        placeholder: "Summoner's Rift MOBA",
+      },
+    });
+    titleInput.value = this.mobaTitle;
+    titleInput.addEventListener('input', () => {
+      this.mobaTitle = titleInput.value;
+    });
+    titleGroup.append(titleInput);
+
+    // Quick Match Setup choice cards
+    const setupFieldset = el(
+      'fieldset',
+      { className: 'fieldset moba-fieldset' },
+      el('legend', { className: 'field-label', text: 'Quick Match Setup' }),
+    );
+    const setupGrid = el('div', { className: 'moba-choice-grid' });
+    for (const preset of MOBA_QUICK_SETUPS) {
+      const radio = el('input', {
+        className: 'moba-choice-radio',
+        attrs: {
+          type: 'radio',
+          name: 'mobaQuickSetup',
+          value: preset.key,
+          ...(this.mobaSetup === preset.key ? { checked: '' } : {}),
+        },
+      });
+      radio.checked = this.mobaSetup === preset.key;
+      radio.addEventListener('change', () => {
+        if (radio.checked) {
+          this.mobaSetup = preset.key;
+        }
+      });
+      const label = el(
+        'label',
+        { className: 'moba-choice-card' },
+        radio,
+        el(
+          'span',
+          { className: 'moba-choice-content' },
+          el('strong', { className: 'moba-choice-title', text: preset.label }),
+          el('span', { className: 'moba-choice-desc', text: preset.desc }),
+        ),
+      );
+      setupGrid.append(label);
+    }
+    setupFieldset.append(setupGrid);
+
+    // Commander Mode quick toggle
+    const cmdFieldset = el(
+      'fieldset',
+      { className: 'fieldset moba-fieldset' },
+      el('legend', { className: 'field-label', text: 'Commander Mode' }),
+    );
+    const cmdGrid = el('div', { className: 'moba-choice-grid is-two-col' });
+    const cmdOptions: ReadonlyArray<{
+      key: MobaCommanderMode;
+      label: string;
+      desc: string;
+    }> = [
+      {
+        key: 'standard',
+        label: 'Standard RTS + Com',
+        desc: 'Commanders & factories enabled',
+      },
+      {
+        key: 'hero_only',
+        label: 'Hero-Only No Factories',
+        desc: 'Pure lane & commander combat',
+      },
+    ];
+    for (const opt of cmdOptions) {
+      const radio = el('input', {
+        className: 'moba-choice-radio',
+        attrs: {
+          type: 'radio',
+          name: 'mobaCommanderMode',
+          value: opt.key,
+          ...(this.mobaCommanderMode === opt.key ? { checked: '' } : {}),
+        },
+      });
+      radio.checked = this.mobaCommanderMode === opt.key;
+      radio.addEventListener('change', () => {
+        if (radio.checked) {
+          this.mobaCommanderMode = opt.key;
+        }
+      });
+      cmdGrid.append(
+        el(
+          'label',
+          { className: 'moba-choice-card' },
+          radio,
+          el(
+            'span',
+            { className: 'moba-choice-content' },
+            el('strong', { className: 'moba-choice-title', text: opt.label }),
+            el('span', { className: 'moba-choice-desc', text: opt.desc }),
+          ),
+        ),
+      );
+    }
+    cmdFieldset.append(cmdGrid);
+
+    const row = el('div', { className: 'field-row' });
+
+    const passcodeGroup = el('div', { className: 'field' });
+    passcodeGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Room Passcode',
+        attrs: { for: 'host-passcode-input' },
+      }),
+    );
+    const passcodeInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'host-passcode-input',
+        name: 'passcode',
+        type: 'text',
+        placeholder: 'Passcode',
+        autocomplete: 'off',
+        autocorrect: 'off',
+        autocapitalize: 'none',
+        spellcheck: 'false',
+        required: '',
+      },
+    });
+    passcodeInput.value = this.hostPasscode;
+    passcodeInput.addEventListener('input', () => {
+      this.hostPasscode = passcodeInput.value;
+    });
+    passcodeGroup.append(passcodeInput);
+
+    const nameGroup = el('div', { className: 'field' });
+    nameGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Host Display Name',
+        attrs: { for: 'host-name-input' },
+      }),
+    );
+    const hostNameInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'host-name-input',
+        name: 'hostName',
+        type: 'text',
+        maxlength: '32',
+        placeholder: 'Host',
+        autocomplete: 'nickname',
+      },
+    });
+    hostNameInput.value = this.hostName;
+    hostNameInput.addEventListener('input', () => {
+      this.hostName = hostNameInput.value;
+    });
+    nameGroup.append(hostNameInput);
+    row.append(passcodeGroup, nameGroup);
+
+    const submitBtn = el('button', {
+      className: 'btn btn-primary btn-lg moba-submit-btn',
+      text: this.busy ? 'Creating MOBA Lobby…' : 'Create MOBA Lobby',
+      attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
+    });
+
+    form.append(heroCard, titleGroup, setupFieldset, cmdFieldset, row, submitBtn);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (this.busy) return;
+
+      this.mobaTitle = titleInput.value;
+      this.hostPasscode = passcodeInput.value;
+      this.hostName = hostNameInput.value;
+
+      const passcode = passcodeInput.value;
+      const hostName = hostNameInput.value.trim();
+
+      if (!passcode.trim()) {
+        this.errorMessage = 'Room passcode must be non-empty.';
+        this.render();
+        document.getElementById('host-passcode-input')?.focus();
+        return;
+      }
+
+      const bots = buildMobaQuickBots(this.mobaSetup);
+
+      this.busy = true;
+      this.errorMessage = '';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Creating MOBA Lobby…';
+
+      try {
+        const created = await createCustomRoom({
+          passcode,
+          hostName: hostName || undefined,
+          title: this.mobaTitle.trim() || "Summoner's Rift MOBA",
+          mapName: MOBA_MAP_NAME,
+          gameMode: 'moba',
+          modOptions: {
+            moba_commander_mode: this.mobaCommanderMode,
+          },
+          ...(bots.length > 0 ? { bots } : {}),
+        });
+
+        savePlayerPrefs({
+          displayName: hostName || undefined,
+          passcode,
+        });
+        this.busy = false;
+        this.props.onEnterRoom(
+          {
+            roomId: created.roomId,
+            memberId: created.memberId,
+            token: created.hostToken,
+            isHost: true,
+            displayName: hostName || 'Host',
+          },
+          created.state,
+        );
+      } catch (err) {
+        this.busy = false;
+        if (err instanceof ApiError && err.status === 401) {
+          this.dropHostAuth(err.message);
+          return;
+        }
+        this.errorMessage =
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : 'Failed to create MOBA lobby';
         this.render();
       }
     });

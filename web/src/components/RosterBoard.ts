@@ -6,6 +6,7 @@ import type {
   BarMapCatalogEntry,
   FactionChoice,
   MatchStatus,
+  MobaLaneRole,
   PlayerLoadState,
   RoomMember,
   RoomState,
@@ -16,6 +17,9 @@ import {
   ALLY_BOX_COLORS,
   buildSyntheticStartBoxes,
   findBestStartboxSetIndex,
+  isMobaRoom,
+  MOBA_LANES,
+  MOBA_MAX_PLAYERS_PER_SIDE,
   nextTeamColor,
   startboxesSetToAllyTeams,
 } from '../customLobbyLogic.js';
@@ -68,6 +72,7 @@ export interface RosterBoardProps {
     aiVersion?: string;
     aiKind?: AiKind;
     aiOptions?: Record<string, string>;
+    lane?: MobaLaneRole | null;
   }) => void;
   onKickMember?: (memberId: string) => void;
 }
@@ -520,7 +525,8 @@ export class RosterBoard {
     isHost: boolean,
   ): void {
     const custom = state.customLobby!;
-    const isFfa = custom.isFfa === true;
+    const isMoba = isMobaRoom(state);
+    const isFfa = !isMoba && custom.isFfa === true;
     const activeMatch = isMatchStatusActive(state.matchStatus);
     const locked = !isHost || activeMatch;
 
@@ -557,7 +563,28 @@ export class RosterBoard {
     // Header Toolbar
     const toolbar = el('div', { className: 'custom-roster-toolbar' });
 
-    if (isHost) {
+    if (isMoba) {
+      toolbar.append(
+        el('span', {
+          className: 'format-badge is-moba',
+          text: `MOBA • Max ${MOBA_MAX_PLAYERS_PER_SIDE}v${MOBA_MAX_PLAYERS_PER_SIDE}`,
+        }),
+      );
+      if (isHost) {
+        const balanceBtn = el('button', {
+          className: 'btn btn-secondary btn-sm',
+          text: 'Balance Teams',
+          attrs: {
+            type: 'button',
+            ...(activeMatch ? { disabled: '' } : {}),
+          },
+        });
+        balanceBtn.addEventListener('click', () => {
+          this.props.onBalanceTeams?.();
+        });
+        toolbar.append(balanceBtn);
+      }
+    } else if (isHost) {
       const formatGroup = el('div', {
         className: 'format-segmented-control',
         attrs: { role: 'group', 'aria-label': 'Game Format' },
@@ -700,7 +727,11 @@ export class RosterBoard {
       { className: 'roster-header' },
       el('h2', {
         className: 'panel-title',
-        text: isFfa ? 'Free-For-All Roster' : 'Teams & AI Roster',
+        text: isMoba
+          ? "Summoner's Rift Teams"
+          : isFfa
+            ? 'Free-For-All Roster'
+            : 'Teams & AI Roster',
         attrs: { id: 'roster-heading' },
       }),
       toolbar,
@@ -777,10 +808,11 @@ export class RosterBoard {
         const list = el('ul', { className: 'slot-list ffa-slot-grid' });
         for (const slot of combatSlots) {
           list.append(
-            this.renderCustomSlotCard(
+              this.renderCustomSlotCard(
               slot,
               custom.allyTeams.length,
               true,
+              false,
               membersById,
               currentMemberId,
               isHost,
@@ -797,15 +829,53 @@ export class RosterBoard {
 
       section.append(ffaPanel);
     } else {
-      const grid = el('div', { className: 'ally-grid' });
+      const grid = el('div', {
+        className: `ally-grid ${isMoba ? 'is-moba-grid' : ''}`.trim(),
+      });
 
-      for (const allyTeam of custom.allyTeams) {
+      const teamsToRender = isMoba
+        ? [
+            {
+              allyTeamId: 0,
+              name: 'Blue Side (SW)',
+            },
+            {
+              allyTeamId: 1,
+              name: 'Red Side (NE)',
+            },
+          ]
+        : custom.allyTeams;
+
+      const sideCounts = new Map<number, number>();
+      for (const t of teamsToRender) {
+        sideCounts.set(
+          t.allyTeamId,
+          (grouped.allyTeams.get(t.allyTeamId) ?? []).length,
+        );
+      }
+
+      for (const allyTeam of teamsToRender) {
         const allyId = allyTeam.allyTeamId;
-        const teamLabel = allyTeam.name || `Team ${allyId + 1}`;
+        const teamLabel = isMoba
+          ? allyId === 0
+            ? 'Blue Side (SW)'
+            : 'Red Side (NE)'
+          : allyTeam.name || `Team ${allyId + 1}`;
         const slots = grouped.allyTeams.get(allyId) ?? [];
-        const teamColor = ALLY_BOX_COLORS[allyId % ALLY_BOX_COLORS.length];
-        const factionClass =
-          allyId === 0
+        const isSideFull = isMoba && slots.length >= MOBA_MAX_PLAYERS_PER_SIDE;
+        const remainingSlots = isMoba
+          ? Math.max(0, MOBA_MAX_PLAYERS_PER_SIDE - slots.length)
+          : undefined;
+        const teamColor = isMoba
+          ? allyId === 0
+            ? '#2b86ff'
+            : '#ef4444'
+          : ALLY_BOX_COLORS[allyId % ALLY_BOX_COLORS.length];
+        const factionClass = isMoba
+          ? allyId === 0
+            ? 'moba-side-blue'
+            : 'moba-side-red'
+          : allyId === 0
             ? 'faction-armada'
             : allyId === 1
               ? 'faction-cortex'
@@ -824,8 +894,9 @@ export class RosterBoard {
         if (isHost && !activeMatch) {
           col.addEventListener('dragover', (e) => {
             if (
-              this.draggedPlayerNum === null &&
-              !e.dataTransfer?.types.includes('text/plain')
+              isSideFull ||
+              (this.draggedPlayerNum === null &&
+                !e.dataTransfer?.types.includes('text/plain'))
             ) {
               return;
             }
@@ -848,6 +919,7 @@ export class RosterBoard {
           col.addEventListener('drop', (e) => {
             e.preventDefault();
             col.classList.remove('is-drop-target');
+            if (isSideFull) return;
             const raw = e.dataTransfer?.getData('text/plain');
             const parsed =
               raw !== undefined && raw !== '' && Number.isFinite(Number(raw))
@@ -874,14 +946,25 @@ export class RosterBoard {
         if (currentMemberId !== null && !isMyTeam) {
           const joinTeamBtn = el('button', {
             className: 'btn btn-primary btn-xs',
-            text: 'Join Team',
+            text: isSideFull ? 'Full' : 'Join Team',
             attrs: {
               type: 'button',
-              ...(activeMatch ? { disabled: '' } : {}),
+              ...(activeMatch || isSideFull
+                ? {
+                    disabled: '',
+                    ...(isSideFull
+                      ? {
+                          title: `Team is full (${MOBA_MAX_PLAYERS_PER_SIDE} / ${MOBA_MAX_PLAYERS_PER_SIDE})`,
+                        }
+                      : {}),
+                  }
+                : {}),
             },
           });
           joinTeamBtn.addEventListener('click', () => {
-            this.props.onMoveToTeam?.(allyId);
+            if (!isSideFull) {
+              this.props.onMoveToTeam?.(allyId);
+            }
           });
           colActions.append(joinTeamBtn);
         }
@@ -893,6 +976,7 @@ export class RosterBoard {
               allyId,
               teamLabel,
               activeMatch,
+              remainingSlots,
             ),
           );
         }
@@ -910,8 +994,12 @@ export class RosterBoard {
                 attrs: { id: `ally-heading-${allyId}` },
               }),
               el('span', {
-                className: 'ally-summary',
-                text: `${slots.length} slot${slots.length === 1 ? '' : 's'}`,
+                className: isMoba
+                  ? `ally-summary moba-capacity-badge ${isSideFull ? 'is-full' : ''}`
+                  : 'ally-summary',
+                text: isMoba
+                  ? `${slots.length} / ${MOBA_MAX_PLAYERS_PER_SIDE}`
+                  : `${slots.length} slot${slots.length === 1 ? '' : 's'}`,
               }),
             ),
             colActions,
@@ -931,8 +1019,9 @@ export class RosterBoard {
             list.append(
               this.renderCustomSlotCard(
                 slot,
-                custom.allyTeams.length,
+                teamsToRender.length,
                 false,
+                isMoba,
                 membersById,
                 currentMemberId,
                 isHost,
@@ -941,6 +1030,7 @@ export class RosterBoard {
                 state.matchStatus,
                 connectedPlayerNums,
                 playerStates,
+                sideCounts,
               ),
             );
           }
@@ -1071,8 +1161,11 @@ export class RosterBoard {
     allyTeamId: number,
     targetLabel: string,
     activeMatch: boolean,
+    maxRemainingSlots?: number,
   ): HTMLElement {
-    const isOpen = this.openAddBotKey === key && !activeMatch;
+    const isFull = maxRemainingSlots !== undefined && maxRemainingSlots <= 0;
+    const isDisabled = activeMatch || isFull;
+    const isOpen = this.openAddBotKey === key && !isDisabled;
     const wrap = el('div', { className: 'add-bot-popover-wrap' });
 
     const triggerBtn = el('button', {
@@ -1083,11 +1176,20 @@ export class RosterBoard {
         'aria-expanded': String(isOpen),
         'aria-haspopup': 'dialog',
         'aria-label': `Add bot to ${targetLabel}`,
-        ...(activeMatch ? { disabled: '' } : {}),
+        ...(isDisabled
+          ? {
+              disabled: '',
+              ...(isFull
+                ? {
+                    title: `Maximum ${MOBA_MAX_PLAYERS_PER_SIDE} players/bots per side`,
+                  }
+                : {}),
+            }
+          : {}),
       },
     });
     triggerBtn.addEventListener('click', () => {
-      if (activeMatch) return;
+      if (isDisabled) return;
       this.openBonusSlot = null;
       if (this.openAddBotKey === key) {
         this.openAddBotKey = null;
@@ -1194,7 +1296,11 @@ export class RosterBoard {
             },
           });
           btn.addEventListener('click', () => {
-            const count = this.addBotQty;
+            const count =
+              maxRemainingSlots !== undefined
+                ? Math.min(this.addBotQty, maxRemainingSlots)
+                : this.addBotQty;
+            if (count <= 0) return;
             const summaryLabel =
               opt.aiShortName === 'BARb' ? `BARb (${opt.label})` : opt.label;
             const feedbackText = `Added ${count}× ${summaryLabel}`;
@@ -1429,6 +1535,7 @@ export class RosterBoard {
     slot: RoomSlot,
     allyTeamCount: number,
     isFfa: boolean,
+    isMoba: boolean,
     membersById: Map<string, RoomMember>,
     currentMemberId: string | null,
     isHost: boolean,
@@ -1437,6 +1544,7 @@ export class RosterBoard {
     matchStatus: MatchStatus,
     connectedPlayerNums: readonly number[] | undefined,
     playerStates: Record<number, PlayerLoadState> | undefined,
+    sideCounts?: Map<number, number>,
   ): HTMLLIElement {
     const isSelf =
       currentMemberId !== null && slot.claimedByMemberId === currentMemberId;
@@ -1574,8 +1682,61 @@ export class RosterBoard {
 
     li.append(headerRow);
 
-    // Controls / Management row (BARb difficulty pills, move arrows, remove/kick)
+    // Controls / Management row (Lane role, BARb difficulty pills, move arrows, remove/kick)
     const controlsRow = el('div', { className: 'custom-slot-controls-row' });
+
+    if (isMoba) {
+      const canEditLane = !activeMatch && (isHost || isSelf);
+      const currentLane = slot.lane ?? '';
+      const laneMeta = MOBA_LANES.find((l) => l.key === slot.lane);
+      if (canEditLane) {
+        const laneSelect = el('select', {
+          className: 'input input-xs moba-lane-select',
+          attrs: {
+            'aria-label': `Lane role for ${displayName}`,
+            'data-lane': currentLane || 'flex',
+          },
+        });
+        const flexOpt = el('option', {
+          text: 'Flex',
+          attrs: { value: '' },
+        });
+        if (!currentLane) flexOpt.selected = true;
+        laneSelect.append(flexOpt);
+
+        for (const lane of MOBA_LANES) {
+          const opt = el('option', {
+            text: lane.short,
+            attrs: { value: lane.key, title: lane.label },
+          });
+          if (slot.lane === lane.key) {
+            opt.selected = true;
+          }
+          laneSelect.append(opt);
+        }
+        laneSelect.value = currentLane;
+        laneSelect.addEventListener('change', () => {
+          const val = laneSelect.value;
+          laneSelect.setAttribute('data-lane', val || 'flex');
+          this.props.onUpdateSlotSettings?.({
+            playerNum: slot.playerNum,
+            lane: (val || null) as MobaLaneRole | null,
+          });
+        });
+        controlsRow.append(laneSelect);
+      } else {
+        controlsRow.append(
+          el('span', {
+            className: 'moba-lane-badge',
+            text: laneMeta ? laneMeta.short : 'Flex',
+            attrs: {
+              'data-lane': currentLane || 'flex',
+              title: laneMeta ? `${laneMeta.label} lane` : 'Flex lane',
+            },
+          }),
+        );
+      }
+    }
 
     if (isBot && !hostLocked && (slot.aiShortName ?? 'BARb') === 'BARb') {
       const currentProfile = slot.aiOptions?.profile ?? 'hard';
@@ -1615,6 +1776,14 @@ export class RosterBoard {
     if (isHost && !activeMatch) {
       if (!isFfa && allyTeamCount > 1 && slot.allyTeamId !== null) {
         const currentAlly = slot.allyTeamId;
+        const prevTargetFull =
+          isMoba &&
+          currentAlly > 0 &&
+          (sideCounts?.get(currentAlly - 1) ?? 0) >= MOBA_MAX_PLAYERS_PER_SIDE;
+        const nextTargetFull =
+          isMoba &&
+          currentAlly < allyTeamCount - 1 &&
+          (sideCounts?.get(currentAlly + 1) ?? 0) >= MOBA_MAX_PLAYERS_PER_SIDE;
         const prevBtn = el('button', {
           className: 'slot-move-arrow',
           text: '←',
@@ -1623,13 +1792,17 @@ export class RosterBoard {
             'aria-label': `Move ${displayName} to previous team`,
             title:
               currentAlly > 0
-                ? `Move to Team ${currentAlly}`
+                ? prevTargetFull
+                  ? `Side is full (${MOBA_MAX_PLAYERS_PER_SIDE} / ${MOBA_MAX_PLAYERS_PER_SIDE})`
+                  : isMoba
+                    ? 'Move to Blue Side (SW)'
+                    : `Move to Team ${currentAlly}`
                 : 'Already on first team',
-            ...(currentAlly <= 0 ? { disabled: '' } : {}),
+            ...(currentAlly <= 0 || prevTargetFull ? { disabled: '' } : {}),
           },
         });
         prevBtn.addEventListener('click', () => {
-          if (currentAlly > 0) {
+          if (currentAlly > 0 && !prevTargetFull) {
             this.props.onMoveToTeam?.(currentAlly - 1, slot.playerNum);
           }
         });
@@ -1642,13 +1815,19 @@ export class RosterBoard {
             'aria-label': `Move ${displayName} to next team`,
             title:
               currentAlly < allyTeamCount - 1
-                ? `Move to Team ${currentAlly + 2}`
+                ? nextTargetFull
+                  ? `Side is full (${MOBA_MAX_PLAYERS_PER_SIDE} / ${MOBA_MAX_PLAYERS_PER_SIDE})`
+                  : isMoba
+                    ? 'Move to Red Side (NE)'
+                    : `Move to Team ${currentAlly + 2}`
                 : 'Already on last team',
-            ...(currentAlly >= allyTeamCount - 1 ? { disabled: '' } : {}),
+            ...(currentAlly >= allyTeamCount - 1 || nextTargetFull
+              ? { disabled: '' }
+              : {}),
           },
         });
         nextBtn.addEventListener('click', () => {
-          if (currentAlly < allyTeamCount - 1) {
+          if (currentAlly < allyTeamCount - 1 && !nextTargetFull) {
             this.props.onMoveToTeam?.(currentAlly + 1, slot.playerNum);
           }
         });

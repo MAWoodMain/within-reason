@@ -1,0 +1,416 @@
+{
+  "id": "moba-rift",
+  "kind": "mode",
+  "name": "Summoners Rift MOBA",
+  "shortName": "MOBA",
+  "version": "moba-v1",
+  "mutator": "WithinReasonMobaRift",
+  "description": "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: 27 custom 3D structures, lane minions, neutral jungle camps, and epic bosses, plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets.",
+  "units": [
+    {
+      "id": "zzz_moba_baron",
+      "name": "Baron Nashor",
+      "kind": "unit",
+      "category": "experimental",
+      "description": "Colossal Void raid boss \u2014 grants Hand of Baron and empowers allied lane minions.",
+      "files": [
+        "units/zzz_moba_baron.lua",
+        "objects3d/zzz_moba_baron.s3o",
+        "unittextures/zzz_moba_baron_1.png",
+        "unittextures/zzz_moba_baron_2.png",
+        "unitpics/zzz_moba_baron.dds",
+        "scripts/zzz_moba_baron.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_blue_buff",
+      "name": "Blue Sentinel",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Neutral runic stone golem \u2014 grants Crest of Insight (-25% reload, +35% build speed, +E/s).",
+      "files": [
+        "units/zzz_moba_blue_buff.lua",
+        "objects3d/zzz_moba_blue_buff.s3o",
+        "unittextures/zzz_moba_blue_buff_1.png",
+        "unittextures/zzz_moba_blue_buff_2.png",
+        "unitpics/zzz_moba_blue_buff.dds",
+        "scripts/zzz_moba_blue_buff.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_drake",
+      "name": "Elemental Drake",
+      "kind": "unit",
+      "category": "experimental",
+      "description": "Epic dragon granting permanent stacking team buffs and Dragon Soul at 4 stacks.",
+      "files": [
+        "units/zzz_moba_drake.lua",
+        "objects3d/zzz_moba_drake.s3o",
+        "unittextures/zzz_moba_drake_1.png",
+        "unittextures/zzz_moba_drake_2.png",
+        "unitpics/zzz_moba_drake.dds",
+        "scripts/zzz_moba_drake.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_fountain",
+      "name": "Nexus Obelisk",
+      "kind": "building",
+      "category": "defense",
+      "description": "Invulnerable Fountain Obelisk \u2014 heals allies and vaporizes enemy divers.",
+      "files": [
+        "objects3d/zzz_moba_fountain.s3o",
+        "unittextures/zzz_moba_fountain_1.png",
+        "unittextures/zzz_moba_fountain_2.png",
+        "unitpics/zzz_moba_fountain.dds",
+        "units/zzz_moba_fountain.lua",
+        "scripts/zzz_moba_fountain.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_gromp",
+      "name": "Gromp",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Giant bioluminescent ranged swamp toad \u2014 restores killer HP on death.",
+      "files": [
+        "units/zzz_moba_gromp.lua",
+        "objects3d/zzz_moba_gromp.s3o",
+        "unittextures/zzz_moba_gromp_1.png",
+        "unittextures/zzz_moba_gromp_2.png",
+        "unitpics/zzz_moba_gromp.dds",
+        "scripts/zzz_moba_gromp.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_herald",
+      "name": "Rift Herald",
+      "kind": "unit",
+      "category": "experimental",
+      "description": "Pre-20m Void epic monster \u2014 slaying it deploys an allied Siege Ram down the nearest lane.",
+      "files": [
+        "units/zzz_moba_herald.lua",
+        "objects3d/zzz_moba_herald.s3o",
+        "unittextures/zzz_moba_herald_1.png",
+        "unittextures/zzz_moba_herald_2.png",
+        "unitpics/zzz_moba_herald.dds",
+        "scripts/zzz_moba_herald.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_herald_ram",
+      "name": "Rift Herald Siege Ram",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Allied void-armored siege ram charging down the nearest lane into turrets.",
+      "files": [
+        "units/zzz_moba_herald_ram.lua",
+        "objects3d/zzz_moba_herald_ram.s3o",
+        "unittextures/zzz_moba_herald_ram_1.png",
+        "unittextures/zzz_moba_herald_ram_2.png",
+        "unitpics/zzz_moba_herald_ram.dds",
+        "scripts/zzz_moba_herald_ram.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_inhibitor",
+      "name": "Inhibitor",
+      "kind": "building",
+      "category": "utility",
+      "description": "Lane Inhibitor \u2014 spawns allied minion waves; destroying it unlocks enemy Super Minions for 5:00.",
+      "files": [
+        "objects3d/zzz_moba_inhibitor.s3o",
+        "unittextures/zzz_moba_inhibitor_1.png",
+        "unittextures/zzz_moba_inhibitor_2.png",
+        "unitpics/zzz_moba_inhibitor.dds",
+        "units/zzz_moba_inhibitor.lua",
+        "scripts/zzz_moba_inhibitor.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_krug_big",
+      "name": "Ancient Krug",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavy volcanic rock golem that splits into two Krugs on death.",
+      "files": [
+        "units/zzz_moba_krug_big.lua",
+        "objects3d/zzz_moba_krug_big.s3o",
+        "unittextures/zzz_moba_krug_big_1.png",
+        "unittextures/zzz_moba_krug_big_2.png",
+        "unitpics/zzz_moba_krug_big.dds",
+        "scripts/zzz_moba_krug_big.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_krug_med",
+      "name": "Krug",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Medium stone golem that splits into two Mini Krugs on death.",
+      "files": [
+        "units/zzz_moba_krug_med.lua",
+        "objects3d/zzz_moba_krug_med.s3o",
+        "unittextures/zzz_moba_krug_med_1.png",
+        "unittextures/zzz_moba_krug_med_2.png",
+        "unitpics/zzz_moba_krug_med.dds",
+        "scripts/zzz_moba_krug_med.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_krug_small",
+      "name": "Mini Krug",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Small rocky jungle beetle split from a Krug.",
+      "files": [
+        "units/zzz_moba_krug_small.lua",
+        "objects3d/zzz_moba_krug_small.s3o",
+        "unittextures/zzz_moba_krug_small_1.png",
+        "unittextures/zzz_moba_krug_small_2.png",
+        "unitpics/zzz_moba_krug_small.dds",
+        "scripts/zzz_moba_krug_small.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_minion_cannon",
+      "name": "Siege Cannon Minion",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Heavy wheeled siege cannon dealing bonus damage to turrets.",
+      "files": [
+        "units/zzz_moba_minion_cannon.lua",
+        "objects3d/zzz_moba_minion_cannon.s3o",
+        "unittextures/zzz_moba_minion_cannon_1.png",
+        "unittextures/zzz_moba_minion_cannon_2.png",
+        "unitpics/zzz_moba_minion_cannon.dds",
+        "scripts/zzz_moba_minion_cannon.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_minion_caster",
+      "name": "Caster Minion",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Ranged arcane backline lane minion (3 per wave).",
+      "files": [
+        "units/zzz_moba_minion_caster.lua",
+        "objects3d/zzz_moba_minion_caster.s3o",
+        "unittextures/zzz_moba_minion_caster_1.png",
+        "unittextures/zzz_moba_minion_caster_2.png",
+        "unitpics/zzz_moba_minion_caster.dds",
+        "scripts/zzz_moba_minion_caster.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_minion_melee",
+      "name": "Melee Minion",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Frontline armored lane brawler (3 per wave).",
+      "files": [
+        "units/zzz_moba_minion_melee.lua",
+        "objects3d/zzz_moba_minion_melee.s3o",
+        "unittextures/zzz_moba_minion_melee_1.png",
+        "unittextures/zzz_moba_minion_melee_2.png",
+        "unitpics/zzz_moba_minion_melee.dds",
+        "scripts/zzz_moba_minion_melee.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_minion_super",
+      "name": "Super Minion",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Massive armored juggernaut spawned when an enemy Inhibitor falls.",
+      "files": [
+        "units/zzz_moba_minion_super.lua",
+        "objects3d/zzz_moba_minion_super.s3o",
+        "unittextures/zzz_moba_minion_super_1.png",
+        "unittextures/zzz_moba_minion_super_2.png",
+        "unitpics/zzz_moba_minion_super.dds",
+        "scripts/zzz_moba_minion_super.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_nexus",
+      "name": "Nexus",
+      "kind": "building",
+      "category": "utility",
+      "description": "Core team objective \u2014 destroy the enemy Nexus to win the match.",
+      "files": [
+        "objects3d/zzz_moba_nexus.s3o",
+        "unittextures/zzz_moba_nexus_1.png",
+        "unittextures/zzz_moba_nexus_2.png",
+        "unitpics/zzz_moba_nexus.dds",
+        "units/zzz_moba_nexus.lua",
+        "scripts/zzz_moba_nexus.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_raptor_big",
+      "name": "Crimson Raptor",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Feathered alpha jungle predator guarding the Raptor camp.",
+      "files": [
+        "units/zzz_moba_raptor_big.lua",
+        "objects3d/zzz_moba_raptor_big.s3o",
+        "unittextures/zzz_moba_raptor_big_1.png",
+        "unittextures/zzz_moba_raptor_big_2.png",
+        "unitpics/zzz_moba_raptor_big.dds",
+        "scripts/zzz_moba_raptor_big.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_raptor_small",
+      "name": "Raptor Chick",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Crimson Raptor pack member.",
+      "files": [
+        "units/zzz_moba_raptor_small.lua",
+        "objects3d/zzz_moba_raptor_small.s3o",
+        "unittextures/zzz_moba_raptor_small_1.png",
+        "unittextures/zzz_moba_raptor_small_2.png",
+        "unitpics/zzz_moba_raptor_small.dds",
+        "scripts/zzz_moba_raptor_small.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_red_buff",
+      "name": "Red Brambleback",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Neutral jungle sentinel \u2014 grants Crest of Cinders (+20% damage, burn DoT, HP regen).",
+      "files": [
+        "units/zzz_moba_red_buff.lua",
+        "objects3d/zzz_moba_red_buff.s3o",
+        "unittextures/zzz_moba_red_buff_1.png",
+        "unittextures/zzz_moba_red_buff_2.png",
+        "unitpics/zzz_moba_red_buff.dds",
+        "scripts/zzz_moba_red_buff.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_scuttle",
+      "name": "Rift Scuttler",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Peaceful river crab that flees when attacked and leaves a Speed & Vision Shrine.",
+      "files": [
+        "units/zzz_moba_scuttle.lua",
+        "objects3d/zzz_moba_scuttle.s3o",
+        "unittextures/zzz_moba_scuttle_1.png",
+        "unittextures/zzz_moba_scuttle_2.png",
+        "unitpics/zzz_moba_scuttle.dds",
+        "scripts/zzz_moba_scuttle.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_scuttle_shrine",
+      "name": "Speed & Vision Shrine",
+      "kind": "building",
+      "category": "utility",
+      "description": "River shrine granting vision and +28% movement speed to allies for 75s.",
+      "files": [
+        "units/zzz_moba_scuttle_shrine.lua",
+        "objects3d/zzz_moba_scuttle_shrine.s3o",
+        "unittextures/zzz_moba_scuttle_shrine_1.png",
+        "unittextures/zzz_moba_scuttle_shrine_2.png",
+        "unitpics/zzz_moba_scuttle_shrine.dds",
+        "scripts/zzz_moba_scuttle_shrine.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_turret_nexus",
+      "name": "Nexus Turret",
+      "kind": "building",
+      "category": "defense",
+      "description": "Twin Guardian Turret protecting the Nexus.",
+      "files": [
+        "objects3d/zzz_moba_turret_nexus.s3o",
+        "unittextures/zzz_moba_turret_nexus_1.png",
+        "unittextures/zzz_moba_turret_nexus_2.png",
+        "unitpics/zzz_moba_turret_nexus.dds",
+        "units/zzz_moba_turret_nexus.lua",
+        "scripts/zzz_moba_turret_nexus.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_turret_t1",
+      "name": "Outer Turret",
+      "kind": "building",
+      "category": "defense",
+      "description": "Tier 1 Outer Lane Turret with early-game Turret Plating.",
+      "files": [
+        "objects3d/zzz_moba_turret_t1.s3o",
+        "unittextures/zzz_moba_turret_t1_1.png",
+        "unittextures/zzz_moba_turret_t1_2.png",
+        "unitpics/zzz_moba_turret_t1.dds",
+        "units/zzz_moba_turret_t1.lua",
+        "scripts/zzz_moba_turret_t1.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_turret_t2",
+      "name": "Inner Turret",
+      "kind": "building",
+      "category": "defense",
+      "description": "Tier 2 Inner Lane Turret \u2014 invulnerable while Outer Turret stands.",
+      "files": [
+        "objects3d/zzz_moba_turret_t2.s3o",
+        "unittextures/zzz_moba_turret_t2_1.png",
+        "unittextures/zzz_moba_turret_t2_2.png",
+        "unitpics/zzz_moba_turret_t2.dds",
+        "units/zzz_moba_turret_t2.lua",
+        "scripts/zzz_moba_turret_t2.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_turret_t3",
+      "name": "Inhibitor Turret",
+      "kind": "building",
+      "category": "defense",
+      "description": "Tier 3 Inhibitor Turret guarding the base entrance.",
+      "files": [
+        "objects3d/zzz_moba_turret_t3.s3o",
+        "unittextures/zzz_moba_turret_t3_1.png",
+        "unittextures/zzz_moba_turret_t3_2.png",
+        "unitpics/zzz_moba_turret_t3.dds",
+        "units/zzz_moba_turret_t3.lua",
+        "scripts/zzz_moba_turret_t3.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_wolf_big",
+      "name": "Greater Murk Wolf",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Two-headed shadow alpha wolf leading the Murk Wolf camp.",
+      "files": [
+        "units/zzz_moba_wolf_big.lua",
+        "objects3d/zzz_moba_wolf_big.s3o",
+        "unittextures/zzz_moba_wolf_big_1.png",
+        "unittextures/zzz_moba_wolf_big_2.png",
+        "unitpics/zzz_moba_wolf_big.dds",
+        "scripts/zzz_moba_wolf_big.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_wolf_small",
+      "name": "Murk Wolf",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Fast shadow pack wolf.",
+      "files": [
+        "units/zzz_moba_wolf_small.lua",
+        "objects3d/zzz_moba_wolf_small.s3o",
+        "unittextures/zzz_moba_wolf_small_1.png",
+        "unittextures/zzz_moba_wolf_small_2.png",
+        "unitpics/zzz_moba_wolf_small.dds",
+        "scripts/zzz_moba_wolf_small.lua"
+      ]
+    }
+  ]
+}

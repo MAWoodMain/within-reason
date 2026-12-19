@@ -44,7 +44,11 @@ import {
   getSavedPlayerPrefs,
   savePlayerPrefs,
 } from './cookies.js';
-import { clampStartBoxRect } from './customLobbyLogic.js';
+import {
+  clampStartBoxRect,
+  filterUnitMutatorPacks,
+  isMobaRoom,
+} from './customLobbyLogic.js';
 import { clearChildren, el } from './dom.js';
 import { buildInviteUrl, extractInviteRoomId } from './rosterLogic.js';
 
@@ -468,7 +472,7 @@ class LobbyApp {
     this.headerCopyLinkBtn.hidden = false;
     this.headerLeaveBtn.hidden = false;
     this.resetCopyLinkButton();
-    this.updateModeBranding(initialState.mode);
+    this.updateModeBranding(initialState.mode, initialState);
     this.buildLobbyWorkspace(initialState.mode);
     this.renderLobbyState();
 
@@ -480,8 +484,8 @@ class LobbyApp {
       onState: (nextState) => {
         const modeChanged = this.workspaceMode !== nextState.mode;
         this.roomState = nextState;
+        this.updateModeBranding(nextState.mode, nextState);
         if (modeChanged) {
-          this.updateModeBranding(nextState.mode);
           this.buildLobbyWorkspace(nextState.mode);
           if (nextState.mode === 'custom') {
             void this.ensureCustomCatalogsLoaded(nextState.customLobby?.gameType);
@@ -541,9 +545,14 @@ class LobbyApp {
     this.socket.connect();
   }
 
-  private updateModeBranding(mode: RoomMode): void {
+  private updateModeBranding(mode: RoomMode, state?: RoomState | null): void {
     this.brandAccentEl.textContent = 'REASON';
     this.headerModeEl.hidden = false;
+    if (isMobaRoom(state)) {
+      this.headerModeEl.textContent = 'MOBA • RIFTED';
+      this.headerModeEl.className = 'header-mode-pill mode-moba';
+      return;
+    }
     this.headerModeEl.textContent =
       mode === 'custom' ? 'CUSTOM LOBBY' : 'REPLAY RESUME';
     this.headerModeEl.className = `header-mode-pill mode-${mode}`;
@@ -620,9 +629,11 @@ class LobbyApp {
         });
     }
 
-    // 4. Mutators (Custom Unit Packs)
+    // 4. Mutators (Custom Unit Packs — exclude mode packs such as MOBA)
     if (this.mutatorCatalogLoaded) {
-      this.modOptionsPanel?.setMutatorCatalog(this.mutatorCatalog);
+      this.modOptionsPanel?.setMutatorCatalog(
+        filterUnitMutatorPacks(this.mutatorCatalog),
+      );
     } else if (!this.mutatorCatalogLoading) {
       this.mutatorCatalogLoading = true;
       fetchMutatorCatalog()
@@ -630,7 +641,9 @@ class LobbyApp {
           this.mutatorCatalogLoading = false;
           this.mutatorCatalogLoaded = true;
           this.mutatorCatalog = Array.isArray(res.mutators) ? res.mutators : [];
-          this.modOptionsPanel?.setMutatorCatalog(this.mutatorCatalog);
+          this.modOptionsPanel?.setMutatorCatalog(
+            filterUnitMutatorPacks(this.mutatorCatalog),
+          );
         })
         .catch(() => {
           this.mutatorCatalogLoading = false;

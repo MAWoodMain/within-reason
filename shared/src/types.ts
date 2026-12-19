@@ -1,4 +1,7 @@
 export type RoomMode = 'custom' | 'resume';
+export type CustomGameMode = 'standard' | 'moba';
+export type MobaLaneRole = 'top' | 'jungle' | 'mid' | 'bot' | 'support';
+export type MutatorPackKind = 'units' | 'mode';
 export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random';
 export type AiKind = 'skirmish' | 'lua';
 export type StartPosType = 0 | 1 | 2 | 3;
@@ -110,6 +113,7 @@ export interface BarMutatorCatalogEntry {
   name: string;
   version: string;
   description: string;
+  kind?: MutatorPackKind;
   units: BarMutatorUnitSummary[];
 }
 
@@ -117,6 +121,7 @@ export interface CustomLobbyConfig {
   title: string;
   engineVersion: string;
   gameType: string;
+  gameMode?: CustomGameMode;
   mapName: string;
   mapFileName?: string;
   startPosType: StartPosType;
@@ -402,6 +407,7 @@ export interface SlotAssignment {
   handicap?: number;
   aiKind?: AiKind;
   aiDisplayName?: string;
+  lane?: MobaLaneRole;
 }
 
 export interface RoomMember {
@@ -569,6 +575,7 @@ export type ClientWsMessage =
       aiOptions?: Record<string, string>;
       faction?: FactionChoice;
       handicap?: number;
+      lane?: MobaLaneRole;
     }
   | { type: 'remove_slot'; playerNum: number }
   | {
@@ -589,6 +596,7 @@ export type ClientWsMessage =
       aiVersion?: string;
       aiKind?: AiKind;
       aiOptions?: Record<string, string>;
+      lane?: MobaLaneRole | null;
     }
   | { type: 'balance_teams' }
   | { type: 'send_chat'; text: string }
