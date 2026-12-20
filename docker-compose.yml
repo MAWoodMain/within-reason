@@ -13,4 +13,5 @@ services:
       WITHIN_REASON_ADMIN_TOKEN: "${WITHIN_REASON_ADMIN_TOKEN:-}"
       WITHIN_REASON_ARCHIVE_MAX_GB: "${WITHIN_REASON_ARCHIVE_MAX_GB:-10}"
     volumes:
+      # Stores /data/cache and the /data/match-archive rolling archive
       - /mnt/user/appdata/within-reason:/data
