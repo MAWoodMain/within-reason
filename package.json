@@ -17,6 +17,7 @@
     "verify:tier-start": "node scripts/verify-tier-start.mjs",
     "verify:td": "node scripts/verify-td.mjs",
     "verify:telemetry": "tsc -b shared server && node scripts/verify-telemetry-e2e.mjs",
+    "verify:multi-lobby": "node scripts/verify-multi-lobby.mjs",
     "fetch:matches": "node scripts/fetch-match-report.mjs"
   },
   "devDependencies": {
