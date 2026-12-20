@@ -531,6 +531,23 @@ local function getWaveBlueprint(wave, catalog)
 	end
 end
 
+-- Preview a complete family at the same per-body rounding used by UnitDestroyed.
+local function familyPreview(catalog, root, hpMult, bountyMult)
+	local hp, reward, copies = 0, 0, 1
+	local children, seen = {}, {}
+	local def = root
+	while def and not seen[def.id] do
+		seen[def.id] = true
+		hp = hp + copies * mathMax(20, mathFloor(def.baseHp * hpMult + 0.5))
+		reward = reward + copies * mathMax(1, mathFloor(def.baseBounty * bountyMult + 0.5))
+		if not def.splitInto then break end
+		copies = copies * def.splitInto.count
+		def = catalog.creepsByDef[def.splitInto.unitId]
+		if def then children[#children + 1] = copies .. "x " .. def.name end
+	end
+	return hp, reward, table.concat(children, " > ")
+end
+
 local function buildWavePlan(wave)
 	local td = getTD()
 	local catalog = td.catalog
@@ -548,7 +565,7 @@ local function buildWavePlan(wave)
 	local domainSet = {}
 	local domainList = {}
 	local totalHp = 0
-	local bountyTotal = 0
+	local bountyTotal, parentBounty = 0, 0
 
 	for i = 1, #specs do
 		local spec = specs[i]
@@ -558,6 +575,10 @@ local function buildWavePlan(wave)
 			local hp = mathMax(20, mathFloor((creepDef.baseHp or 100) * hpMult + 0.5))
 			local bounty = mathMax(1, mathFloor((creepDef.baseBounty or 8) * bountyMult + 0.5))
 			local domains = creepDef.domains or { "standard" }
+			local familyHp, familyBounty, children = familyPreview(catalog, creepDef, hpMult, bountyMult)
+			if i == 1 and catalog.creepPack == "skyfair" then
+				title = creepDef.name .. (spec.domain == "boss" and " Parade" or " Run")
+			end
 
 			entries[#entries + 1] = {
 				defName = creepDef.id,
@@ -566,12 +587,14 @@ local function buildWavePlan(wave)
 				hp = hp,
 				bounty = bounty,
 				domains = domains,
+				children = children,
 				stagger = spec.stagger or 14,
 				creepDef = creepDef,
 			}
 
-			totalHp = totalHp + hp * count
-			bountyTotal = bountyTotal + bounty * count
+			totalHp = totalHp + familyHp * count
+			bountyTotal = bountyTotal + familyBounty * count
+			parentBounty = parentBounty + bounty * count
 			for j = 1, #domains do
 				local d = domains[j]
 				if not domainSet[d] then
@@ -588,6 +611,7 @@ local function buildWavePlan(wave)
 		domains = domainList,
 		totalHp = totalHp,
 		bountyTotal = bountyTotal,
+		parentBounty = parentBounty,
 		hpMult = hpMult,
 		bountyMult = bountyMult,
 		speedMult = speedMult,
@@ -608,6 +632,7 @@ local function encodeWavePlanJson(plan)
 			'"name":', jsonEscape(e.name), ",",
 			'"count":', jsonNumber(e.count), ",",
 			'"hp":', jsonNumber(e.hp), ",",
+			'"children":', jsonEscape(e.children or ""), ",",
 			'"domains":', jsonStringArray(e.domains),
 			"}",
 		})
@@ -1095,7 +1120,7 @@ local function sendWaveNow()
 
 	-- +5% early-send Metal bonus when sending early during Timed prep
 	if prepMode == "timed" and prepRemainingFrames > SIM_FPS then
-		local baseBounty = (nextWavePlan and nextWavePlan.bountyTotal) or 200
+		local baseBounty = (nextWavePlan and nextWavePlan.parentBounty) or 200
 		local earlyBonus = mathMax(10, mathFloor(baseBounty * 0.05 + 0.5))
 		if spAddTeamResource then
 			spAddTeamResource(td.playerTeam or 0, "metal", earlyBonus)

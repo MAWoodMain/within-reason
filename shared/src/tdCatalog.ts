@@ -12,6 +12,29 @@ export const TD_MAP_NAME = 'Full Metal Plate 1.7';
 export const TD_MAP_FILE_NAME = 'full_metal_plate_1.7.sd7';
 export const TD_MODE_PACK_ID = 'tower-defense';
 
+export const PIER_MAP = {
+  name: 'Whaletail Pier 1.0',
+  version: '1.0',
+  fileName: 'whaletail_pier_1.0.sd7',
+  sizeBytes: 7479632,
+  sha256: '062cd89c11a1b6196c9d9e7b41ef0b5541e20e9e08eacd67cccf1eaa08a70c9d',
+} as const;
+
+export function tdMapForLayout(layout?: string) {
+  return layout === 'whaletail_pier'
+    ? PIER_MAP
+    : { name: TD_MAP_NAME, fileName: TD_MAP_FILE_NAME };
+}
+
+export const SKYFAIR_TOWERS = [
+  'springneedle', 'spoolspinner', 'confettimortar', 'rivetpress', 'kitereel', 'lanternhouse',
+].map(name => 'zzz_skyfair_' + name);
+export const SKYFAIR_CREEPS = [
+  'pip', 'twinpod', 'concertina', 'carousel', 'button', 'whistler',
+  'clamp', 'mistbell', 'skimmer', 'manta', 'drummajor', 'grandwhale',
+].map(name => 'zzz_skyfair_' + name);
+export const SKYFAIR_UNITS = [...SKYFAIR_TOWERS, ...SKYFAIR_CREEPS];
+
 export interface TdLayoutInfo {
   readonly id: TdLayoutId;
   readonly name: string;
@@ -38,6 +61,11 @@ export const TD_LAYOUTS: readonly TdLayoutInfo[] = [
     id: 'u_bend',
     name: 'U-Bend Gauntlet',
     description: 'Long central build island surrounded by a wide perimeter gauntlet track.',
+  },
+  {
+    id: 'whaletail_pier',
+    name: 'Whaletail Pier',
+    description: `Two outer hooks and a central terrace. ${(PIER_MAP.sizeBytes / 1048576).toFixed(1)} MiB download with launcher 0.4.0 or newer.`,
   },
 ];
 
@@ -599,6 +627,14 @@ export const TD_DEFAULT_MOD_OPTIONS: Readonly<Record<string, string>> = {
   deathmode: 'neverend',
   globallos: '1',
 };
+
+export const SKYFAIR_OPTIONS = {
+  ...TD_DEFAULT_MOD_OPTIONS,
+  td_layout: 'whaletail_pier',
+  td_creep_pack: 'skyfair',
+  td_enabled_towers: SKYFAIR_TOWERS.join(','),
+  td_wave_preset: 'quick_15',
+} as const;
 
 export function parseTdCsvList(
   raw: string | undefined,

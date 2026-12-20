@@ -1,0 +1,28 @@
+{
+  "id": "zzz_skyfair_button",
+  "name": "Button",
+  "kind": "unit",
+  "category": "ground",
+  "group": "Skyfair",
+  "description": "A small sewn disc rolling on a single wheel.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "swarm"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "swarm"
+    ],
+    "tier": 1,
+    "hp": 50,
+    "speed": 102,
+    "bounty": 4,
+    "livesCost": 1,
+    "packTag": "skyfair"
+  }
+}

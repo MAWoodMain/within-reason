@@ -1,0 +1,32 @@
+{
+  "id": "zzz_skyfair_concertina",
+  "name": "Concertina",
+  "kind": "unit",
+  "category": "ground",
+  "group": "Skyfair",
+  "description": "Pleated parade float that releases two Pips.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "standard"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "standard"
+    ],
+    "tier": 3,
+    "hp": 410,
+    "speed": 68,
+    "bounty": 14,
+    "livesCost": 2,
+    "splitInto": {
+      "unitId": "zzz_skyfair_pip",
+      "count": 2
+    },
+    "packTag": "skyfair"
+  }
+}

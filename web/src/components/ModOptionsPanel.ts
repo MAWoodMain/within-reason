@@ -1,5 +1,7 @@
 import {
   detectTdDomainCoverageWarnings,
+  SKYFAIR_OPTIONS,
+  SKYFAIR_UNITS,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
   TD_DIFFICULTIES,
@@ -539,6 +541,17 @@ export class ModOptionsPanel {
     });
 
     const headerActions = el('div', { className: 'td-settings-header-actions' });
+    if (!locked && SKYFAIR_UNITS.every(id => allCustomUnits.some(unit => unit.id === id))) {
+      const play = el('button', {
+        className: 'btn btn-primary btn-xs',
+        text: 'Play Skyfair',
+        attrs: { type: 'button', title: 'Six defenses, twelve floats and Quick 15 on Whaletail Pier' },
+      });
+      play.addEventListener('click', () => {
+        this.props.onSetModOptions({ updates: { ...SKYFAIR_OPTIONS } });
+      });
+      headerActions.append(play);
+    }
     if (!locked && modifiedCount > 0) {
       const resetBtn = el('button', {
         className: 'btn btn-ghost btn-xs td-reset-defaults-btn',
@@ -548,6 +561,7 @@ export class ModOptionsPanel {
       resetBtn.addEventListener('click', () => {
         this.props.onSetModOptions({
           updates: {
+            td_layout: TD_DEFAULT_MOD_OPTIONS.td_layout,
             td_wave_preset: TD_DEFAULT_MOD_OPTIONS.td_wave_preset,
             td_difficulty: TD_DEFAULT_MOD_OPTIONS.td_difficulty,
             td_start_metal: TD_DEFAULT_MOD_OPTIONS.td_start_metal,
@@ -1959,6 +1973,12 @@ export class ModOptionsPanel {
         this.latestState.customLobby,
       );
       const nextSet = new Set(nextIds);
+      const options = this.latestState.customLobby.modOptions;
+      if (options.td_creep_pack === 'skyfair' && this.getAllCustomUnits('td').some(
+        u => u.td?.role === 'creep' && u.td.packTag === 'skyfair' && !nextSet.has(u.id),
+      )) {
+        this.props.onSetModOptions({ updates: { td_creep_pack: 'builtin' } });
+      }
       const tdTowers = this.getAllCustomUnits('td').filter(
         (u) => u.td?.role === 'tower',
       );

@@ -2809,6 +2809,7 @@ describe('MutatorService standalone units & validation', () => {
       'spiral',
       'dual_merge',
       'u_bend',
+      'whaletail_pier',
     ]);
     expect(TD_DOMAINS.map((d) => d.id)).toEqual([
       'standard',

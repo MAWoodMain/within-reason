@@ -1,0 +1,28 @@
+{
+  "id": "zzz_skyfair_pip",
+  "name": "Pip",
+  "kind": "unit",
+  "category": "ground",
+  "group": "Skyfair",
+  "description": "Tiny canvas runner with a winding key.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "standard"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "standard"
+    ],
+    "tier": 1,
+    "hp": 100,
+    "speed": 85,
+    "bounty": 6,
+    "livesCost": 1,
+    "packTag": "skyfair"
+  }
+}

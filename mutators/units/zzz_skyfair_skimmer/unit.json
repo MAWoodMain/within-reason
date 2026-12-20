@@ -1,0 +1,28 @@
+{
+  "id": "zzz_skyfair_skimmer",
+  "name": "Skimmer",
+  "kind": "unit",
+  "category": "air",
+  "group": "Skyfair",
+  "description": "A high triangular paper kite. Target it with a Kite Reel.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "air"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "air"
+    ],
+    "tier": 1,
+    "hp": 205,
+    "speed": 115,
+    "bounty": 16,
+    "livesCost": 1,
+    "packTag": "skyfair"
+  }
+}

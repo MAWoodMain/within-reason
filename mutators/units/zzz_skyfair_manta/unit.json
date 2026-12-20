@@ -1,0 +1,28 @@
+{
+  "id": "zzz_skyfair_manta",
+  "name": "Manta",
+  "kind": "unit",
+  "category": "air",
+  "group": "Skyfair",
+  "description": "A broad double-wing kite. Target it with a Kite Reel.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "air"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "air"
+    ],
+    "tier": 3,
+    "hp": 820,
+    "speed": 78,
+    "bounty": 42,
+    "livesCost": 2,
+    "packTag": "skyfair"
+  }
+}

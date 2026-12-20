@@ -54,7 +54,7 @@ const { resolveDefaultBarDataDir, resolveEngineDir } = await import(
 const { buildTdTweakDefs } = await import(
   pathToFileURL(path.join(serverDistRoot, 'rooms', 'tdTweakDefs.js')).href
 );
-const { TD_MAP_NAME, TD_MAP_FILE_NAME, TD_MODE_PACK_ID, TD_BUILTIN_TOWERS, TD_BUILTIN_CREEPS } =
+const { PIER_MAP, SKYFAIR_OPTIONS, SKYFAIR_UNITS, TD_MAP_NAME, TD_MAP_FILE_NAME, TD_MODE_PACK_ID, TD_BUILTIN_TOWERS, TD_BUILTIN_CREEPS } =
   await import(pathToFileURL(sharedDistTd).href);
 
 function resolveAssetCacheDir() {
@@ -172,7 +172,7 @@ function scanInfologErrors(infolog) {
       continue;
     }
     const mentionsTd =
-      line.includes('zzz_td_') ||
+      line.includes('zzz_td_') || /skyfair|whaletail/i.test(line) ||
       line.includes('gui_td_') ||
       line.includes('zzz_verify_td_') ||
       line.includes('TD Arena') ||
@@ -221,15 +221,19 @@ async function runHeadlessTdMatch({
       quietDiagnostics: true,
     });
 
-    const built = mutatorSvc.buildPackForGameType(
-      TD_MODE_PACK_ID,
-      gameType,
-      `verify-${scenarioId}`,
-      'td',
+    const pier = mapName === PIER_MAP.name;
+    const built = mutatorSvc.buildModeArchiveForGameType(
+      TD_MODE_PACK_ID, gameType, `verify-${scenarioId}`, pier ? SKYFAIR_UNITS : [], 'td',
     );
 
     // Mount read-only BAR asset dirs
     for (const dirName of ['maps', 'packages', 'pool', 'rapid']) {
+      if (dirName === 'maps' && pier) {
+        fs.mkdirSync(path.join(runDir, 'maps'));
+        fs.copyFileSync(path.join(repoRoot, 'maps', 'whaletail-pier', PIER_MAP.fileName),
+          path.join(runDir, 'maps', PIER_MAP.fileName));
+        continue;
+      }
       linkReadOnlyDataDir(barDataDir, assetCacheDir, runDir, dirName);
     }
 
@@ -1460,7 +1464,7 @@ async function runMechanicsScenario(env) {
 // Scenario 2: td-balance-endless (Smart Automated Bot + Escalation Telemetry)
 // ---------------------------------------------------------------------------
 
-function renderBalanceBotObserverLua(maxWaves, maxFrames) {
+function renderBalanceBotObserverLua(maxWaves, maxFrames, skyfairPlan) {
   return `local gadget = gadget
 
 function gadget:GetInfo()
@@ -1546,6 +1550,10 @@ local BUILD_PLAN = {
     { def = "zzz_td_twr_anni",    gx = 10.5, gz = 2.5,  minWave = 24 },
     { def = "zzz_td_twr_flak",    gx = 18.5, gz = 2.5,  minWave = 25 },
 }
+
+${skyfairPlan ? `BUILD_PLAN = {
+${skyfairPlan.map(([name,x,z]) => `    { def = "zzz_skyfair_${name}", gx = ${x}, gz = ${z} },`).join('\n')}
+}` : ''}
 
 local UPGRADE_PRIORITY = {
     zzz_td_twr_doom = 10,
@@ -1811,6 +1819,15 @@ function gadget:GameFrame(frame)
         end
     end
 
+    if curState == "VICTORY" then
+        emitWaveTelemetry(td, curWave, activeWavePlan, curState)
+        for uid, meta in pairs(td.towers) do
+            Spring.Echo("TDV_DAMAGE", meta.defName, meta.damageDealt, meta.kills, meta.investedMetal)
+        end
+        finishBalanceRun(td, frame, curWave, curState)
+        return
+    end
+
     -- Emit telemetry and exit immediately on DEFEAT
     if curState == "DEFEAT" then
         if lastObservedState ~= "DEFEAT" and curWave > 0 then
@@ -1846,6 +1863,39 @@ function gadget:GameFrame(frame)
     end
 end
 `;
+}
+
+async function runSkyfair(env, opening) {
+  const plan = [
+    ...(opening === 'mortar'
+      ? [['springneedle',6.5,11.5], ['springneedle',21.5,11.5], ['confettimortar',14,13]]
+      : [['rivetpress',6,12], ['springneedle',14,13], ['springneedle',21.5,11.5]]),
+    ['lanternhouse',6,12.6], ['spoolspinner',6.6,14.6], ['rivetpress',6.5,13.5],
+    ['kitereel',6,13], ['kitereel',14,12], ['confettimortar',6,11.5],
+    ['rivetpress',14,14], ['lanternhouse',14,13.5], ['rivetpress',14,10],
+    ['kitereel',22,13], ['kitereel',6,14], ['kitereel',14,8],
+    ['lanternhouse',22,12], ['confettimortar',22,13.8], ['rivetpress',22,14.5],
+    ['rivetpress',14,7], ['rivetpress',6,8], ['rivetpress',10,9],
+    ['confettimortar',10,12], ['rivetpress',18,11], ['rivetpress',14,6],
+    ['rivetpress',6,6], ['rivetpress',6.5,14], ['rivetpress',14,11],
+    ['rivetpress',22,8], ['rivetpress',21.5,14.5], ['rivetpress',14,14.5],
+  ];
+  const id = 'td-skyfair-' + opening;
+  const res = await runHeadlessTdMatch({
+    scenarioId: id, label: 'Skyfair Quick 15 with ' + opening + ' opening',
+    observerFileName: 'zzz_verify_td_skyfair.lua',
+    observerLua: renderBalanceBotObserverLua(15, 120000, plan),
+    modOptions: { ...SKYFAIR_OPTIONS, td_prep_mode: 'auto' },
+    timeoutMs: 180000, env: { ...env, mapName: PIER_MAP.name },
+  });
+  const lines = res.infolog.split(/\r?\n/);
+  const errors = scanInfologErrors(res.infolog);
+  const summary = lines.find(line => line.includes('TDV_BALANCE_SUMMARY'));
+  console.log(lines.filter(line => line.includes('TDV_WAVE:') || line.includes('TDV_STUCK')).join('\n'));
+  console.log(summary ?? 'No Skyfair summary', errors.slice(0, 10));
+  const ok = !res.timedOut && errors.length === 0 && summary?.includes('state=VICTORY') &&
+    lines.some(line => line.includes('TDV_WAVE: wave=5 ') && line.includes('leaks=0'));
+  return { id, ok, elapsedSec: res.elapsedSec };
 }
 
 async function runBalanceEndlessScenario(env, { maxWaves, maxFrames }) {
@@ -2316,6 +2366,7 @@ async function main() {
           'Scenarios:',
           '  td-mechanics        Core TD mechanics in real spring-headless [alias: mechanics]',
           '  td-balance-endless  Smart bot endless survival balance playtest [alias: balance, endless]',
+          '  td-skyfair         Whaletail Pier and both Skyfair openings [alias: skyfair]',
           '  td-ui-audit         Exhaustive real BYAR .sdp widget & audio audit [alias: ui, audit]',
           '',
           'Options:',
@@ -2351,6 +2402,7 @@ async function main() {
   }
 
   const aliasMap = {
+    skyfair: 'td-skyfair',
     mechanics: 'td-mechanics',
     balance: 'td-balance-endless',
     endless: 'td-balance-endless',
@@ -2358,7 +2410,7 @@ async function main() {
     audit: 'td-ui-audit',
   };
 
-  const allIds = ['td-mechanics', 'td-balance-endless', 'td-ui-audit'];
+  const allIds = ['td-mechanics', 'td-balance-endless', 'td-ui-audit', 'td-skyfair'];
   let selected = allIds;
   if (rawFilters.length > 0) {
     const set = new Set(rawFilters.map((f) => aliasMap[f] ?? f));
@@ -2388,7 +2440,8 @@ async function main() {
     process.exit(0);
   }
 
-  const mapName = findMapInstalled(barDataDir, assetCacheDir);
+  const mapName = selected.length === 1 && selected[0] === 'td-skyfair'
+    ? PIER_MAP.name : findMapInstalled(barDataDir, assetCacheDir);
   if (!mapName) {
     const msg = `Required TD map "${TD_MAP_NAME}" (${TD_MAP_FILE_NAME}) not found in local BAR maps/.`;
     if (requireEngine) {
@@ -2423,6 +2476,8 @@ async function main() {
       results.push(await runMechanicsScenario(env));
     } else if (id === 'td-balance-endless') {
       results.push(await runBalanceEndlessScenario(env, { maxWaves, maxFrames }));
+    } else if (id === 'td-skyfair') {
+      results.push(await runSkyfair(env, 'mortar'), await runSkyfair(env, 'press'));
     } else if (id === 'td-ui-audit') {
       results.push(runUiAuditScenario(env));
     }
