@@ -25,6 +25,10 @@ import {
   TIER_START_ECO_SCALE_MAX,
   TIER_START_ECO_SCALE_MIN,
   TIER_START_REQUIRED_T4_UNITS,
+  TD_DEFAULT_MOD_OPTIONS,
+  TD_MAP_FILE_NAME,
+  TD_MAP_NAME,
+  TD_MODE_PACK_ID,
   type TierStartBranch,
   type TierStartConfig,
   type TierStartTier,
@@ -41,6 +45,7 @@ import {
   sanitizeScriptPlayerName,
   sanitizeTdfValue,
 } from '../orchestrator/scriptGenerator.js';
+import { buildTdTweakDefs } from './tdTweakDefs.js';
 
 export const DEFAULT_HOST_PORT = 8452;
 export const DEFAULT_MAX_AIS_PER_WORKER = 24;
@@ -75,6 +80,14 @@ const MOBA_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
     allyTeamId: 1,
     name: 'Red Side',
     startBox: { left: 0.75, top: 0, right: 1, bottom: 0.25 },
+  },
+];
+export { TD_DEFAULT_MOD_OPTIONS, TD_MAP_FILE_NAME, TD_MAP_NAME, TD_MODE_PACK_ID };
+const TD_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
+  {
+    allyTeamId: 0,
+    name: 'Defenders (Co-op)',
+    startBox: { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 },
   },
 ];
 const MAX_VALID_PLAYER_NUM = 254; // 255 is SERVER_PLAYER in RecoilEngine
@@ -142,6 +155,14 @@ const VALID_TIER_START_BRANCHES = new Set<TierStartBranch>([
 
 function cloneMobaLockedAllyTeams(): CustomAllyTeamConfig[] {
   return MOBA_LOCKED_ALLY_TEAMS.map((at) => ({
+    allyTeamId: at.allyTeamId,
+    name: at.name,
+    startBox: { ...at.startBox },
+  }));
+}
+
+function cloneTdLockedAllyTeams(): CustomAllyTeamConfig[] {
+  return TD_LOCKED_ALLY_TEAMS.map((at) => ({
     allyTeamId: at.allyTeamId,
     name: at.name,
     startBox: { ...at.startBox },
@@ -309,12 +330,12 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
 }
 
 function validateGameMode(raw: unknown): CustomGameMode {
-  if (raw === 'standard' || raw === 'moba') {
+  if (raw === 'standard' || raw === 'moba' || raw === 'td') {
     return raw;
   }
   throw new RoomError(
     'INVALID_CUSTOM_CONFIG',
-    "gameMode must be 'standard' or 'moba'",
+    "gameMode must be 'standard', 'moba', or 'td'",
     400,
   );
 }
@@ -1182,6 +1203,7 @@ export class RoomManager {
         ? validateGameMode(options.gameMode)
         : 'standard';
     const isMoba = gameMode === 'moba';
+    const isTd = gameMode === 'td';
 
     const engineVersion =
       typeof options.engineVersion === 'string'
@@ -1191,9 +1213,11 @@ export class RoomManager {
       typeof options.gameType === 'string' ? options.gameType.trim() : '';
     const mapName = isMoba
       ? MOBA_MAP_NAME
-      : typeof options.mapName === 'string'
-        ? options.mapName.trim()
-        : '';
+      : isTd
+        ? TD_MAP_NAME
+        : typeof options.mapName === 'string'
+          ? options.mapName.trim()
+          : '';
     if (
       !engineVersion ||
       TDF_VALUE_FORBIDDEN_RE.test(engineVersion) ||
@@ -1209,11 +1233,12 @@ export class RoomManager {
       );
     }
 
-    const startPosType: StartPosType = isMoba
-      ? 0
-      : options.startPosType !== undefined
-        ? validateStartPosType(options.startPosType)
-        : 2;
+    const startPosType: StartPosType =
+      isMoba || isTd
+        ? 0
+        : options.startPosType !== undefined
+          ? validateStartPosType(options.startPosType)
+          : 2;
 
     if (options.isFfa !== undefined && typeof options.isFfa !== 'boolean') {
       throw new RoomError(
@@ -1222,11 +1247,13 @@ export class RoomManager {
         400,
       );
     }
-    const isFfa = isMoba ? false : Boolean(options.isFfa);
+    const isFfa = isMoba || isTd ? false : Boolean(options.isFfa);
 
     const allyTeams = isMoba
       ? cloneMobaLockedAllyTeams()
-      : this.normalizeAllyTeamsInput(options.allyTeams);
+      : isTd
+        ? cloneTdLockedAllyTeams()
+        : this.normalizeAllyTeamsInput(options.allyTeams);
     const rawModOptions = options.modOptions
       ? validateOptionMap(options.modOptions, 'modOptions')
       : {};
@@ -1237,7 +1264,15 @@ export class RoomManager {
           deathmode: 'neverend',
           moba_mode: '1',
         }
-      : rawModOptions;
+      : isTd
+        ? {
+            ...TD_DEFAULT_MOD_OPTIONS,
+            ...rawModOptions,
+            deathmode: 'neverend',
+            td_mode: '1',
+            globallos: '1',
+          }
+        : rawModOptions;
     const mapOptions = options.mapOptions
       ? validateOptionMap(options.mapOptions, 'mapOptions')
       : {};
@@ -1252,6 +1287,13 @@ export class RoomManager {
         throw new RoomError(
           'MOBA_LOCKED',
           'Tier Start is not supported in MOBA mode',
+          400,
+        );
+      }
+      if (isTd) {
+        throw new RoomError(
+          'TD_LOCKED',
+          'Tier Start is not supported in Tower Defense mode',
           400,
         );
       }
@@ -1277,6 +1319,13 @@ export class RoomManager {
         throw new RoomError(
           'INVALID_CUSTOM_CONFIG',
           'bots must be an array of bot slot specs',
+          400,
+        );
+      }
+      if (isTd && options.initialBots.length > 0) {
+        throw new RoomError(
+          'TD_LOCKED',
+          'Tower Defense co-op does not support player-side AI bots',
           400,
         );
       }
@@ -1403,7 +1452,7 @@ export class RoomManager {
     }
 
     let startBoxesSetEncoded: string | undefined;
-    if (!isMoba && options.startBoxesSetEncoded !== undefined) {
+    if (!isMoba && !isTd && options.startBoxesSetEncoded !== undefined) {
       if (
         typeof options.startBoxesSetEncoded !== 'string' ||
         TDF_VALUE_FORBIDDEN_RE.test(options.startBoxesSetEncoded)
@@ -1432,7 +1481,9 @@ export class RoomManager {
         ? options.title.trim().slice(0, 100)
         : isMoba
           ? "Summoner's Rift MOBA"
-          : `${hostDisplayName}'s Custom Lobby`;
+          : isTd
+            ? 'Tower Defense (Co-op)'
+            : `${hostDisplayName}'s Custom Lobby`;
 
     const roomId = crypto.randomBytes(6).toString('hex');
     const hostMemberId = crypto.randomBytes(8).toString('hex');
@@ -1473,9 +1524,11 @@ export class RoomManager {
 
     const mapFileName = isMoba
       ? MOBA_MAP_FILE_NAME
-      : typeof options.mapFileName === 'string' && options.mapFileName.trim()
-        ? options.mapFileName.trim()
-        : undefined;
+      : isTd
+        ? TD_MAP_FILE_NAME
+        : typeof options.mapFileName === 'string' && options.mapFileName.trim()
+          ? options.mapFileName.trim()
+          : undefined;
 
     const customLobby: CustomLobbyConfig = {
       title,
@@ -2537,6 +2590,56 @@ export class RoomManager {
       }
     }
 
+    if (custom.gameMode === 'td') {
+      if (patch.tierStart !== undefined && patch.tierStart !== null) {
+        throw new RoomError(
+          'TD_LOCKED',
+          'Tier Start is not supported in Tower Defense mode',
+          400,
+        );
+      }
+      if (
+        patch.mapName !== undefined &&
+        (typeof patch.mapName !== 'string' ||
+          patch.mapName.trim() !== TD_MAP_NAME)
+      ) {
+        throw new RoomError(
+          'TD_LOCKED',
+          `Tower Defense mode is locked to map ${TD_MAP_NAME}`,
+          400,
+        );
+      }
+      if (
+        patch.mapFileName !== undefined &&
+        typeof patch.mapFileName === 'string' &&
+        patch.mapFileName.trim() !== '' &&
+        patch.mapFileName.trim() !== TD_MAP_FILE_NAME
+      ) {
+        throw new RoomError(
+          'TD_LOCKED',
+          `Tower Defense mode is locked to map file ${TD_MAP_FILE_NAME}`,
+          400,
+        );
+      }
+      if (patch.isFfa === true) {
+        throw new RoomError(
+          'TD_LOCKED',
+          'Tower Defense mode cannot be switched to FFA',
+          400,
+        );
+      }
+      if (
+        patch.allyTeams !== undefined &&
+        (!Array.isArray(patch.allyTeams) || patch.allyTeams.length !== 1)
+      ) {
+        throw new RoomError(
+          'TD_LOCKED',
+          'Tower Defense mode is locked to 1 co-op ally team (Defenders)',
+          400,
+        );
+      }
+    }
+
     const nextEnabledUnits: string[] | undefined =
       patch.enabledCustomUnits !== undefined
         ? patch.enabledCustomUnits === null
@@ -2550,7 +2653,7 @@ export class RoomManager {
         : custom.enabledCustomUnits;
 
     const nextTierStart =
-      custom.gameMode === 'moba'
+      custom.gameMode === 'moba' || custom.gameMode === 'td'
         ? undefined
         : resolveNextTierStartConfig(
             custom.tierStart,
@@ -2620,7 +2723,7 @@ export class RoomManager {
 
     if (patch.startPosType !== undefined) {
       custom.startPosType =
-        custom.gameMode === 'moba'
+        custom.gameMode === 'moba' || custom.gameMode === 'td'
           ? 0
           : validateStartPosType(patch.startPosType);
     }
@@ -2666,6 +2769,8 @@ export class RoomManager {
     if (patch.allyTeams !== undefined) {
       if (custom.gameMode === 'moba') {
         custom.allyTeams = cloneMobaLockedAllyTeams();
+      } else if (custom.gameMode === 'td') {
+        custom.allyTeams = cloneTdLockedAllyTeams();
       } else {
         custom.allyTeams = this.normalizeAllyTeamsInput(patch.allyTeams);
       }
@@ -2832,6 +2937,10 @@ export class RoomManager {
     if (custom.gameMode === 'moba') {
       next.deathmode = 'neverend';
       next.moba_mode = '1';
+    } else if (custom.gameMode === 'td') {
+      next.deathmode = 'neverend';
+      next.td_mode = '1';
+      next.globallos = '1';
     }
 
     if (Object.keys(next).length > MAX_MOD_OPTIONS_COUNT) {
@@ -2873,6 +2982,13 @@ export class RoomManager {
       throw new RoomError(
         'MOBA_LOCKED',
         'MOBA mode is locked to 2 teams (Blue vs Red)',
+        400,
+      );
+    }
+    if (custom.gameMode === 'td') {
+      throw new RoomError(
+        'TD_LOCKED',
+        'Tower Defense mode is locked to 1 co-op ally team (Defenders)',
         400,
       );
     }
@@ -2978,6 +3094,14 @@ export class RoomManager {
     const member = this.requireMember(room, memberId);
     this.requireHost(member);
     this.requireMutableLobby(room);
+
+    if (custom.gameMode === 'td') {
+      throw new RoomError(
+        'TD_LOCKED',
+        'Tower Defense co-op does not support player-side AI bots',
+        400,
+      );
+    }
 
     if (custom.gameMode === 'moba') {
       if (spec.allyTeamId !== 0 && spec.allyTeamId !== 1) {
@@ -3160,6 +3284,14 @@ export class RoomManager {
         throw new RoomError(
           'INVALID_ALLY_TEAM',
           'MOBA mode only allows Blue Side (0) and Red Side (1)',
+          400,
+        );
+      }
+    } else if (custom.gameMode === 'td') {
+      if (allyTeamId !== 0) {
+        throw new RoomError(
+          'TD_LOCKED',
+          'Tower Defense co-op only allows Defenders (allyTeamId 0)',
           400,
         );
       }
@@ -3575,7 +3707,11 @@ export class RoomManager {
     const nonSpecHumanSlots = humanAndSpecSlots.filter(
       (s) => s.mode === 'human',
     );
-    if (nonSpecHumanSlots.length === 0 && aiSlots.length === 0) {
+    if (
+      custom.gameMode !== 'td' &&
+      nonSpecHumanSlots.length === 0 &&
+      aiSlots.length === 0
+    ) {
       throw new RoomError(
         'NO_PARTICIPANTS',
         'At least one human player or AI team is required to start',
@@ -3621,6 +3757,7 @@ export class RoomManager {
 
     let nextPlayerNum = 0;
     let nextTeamId = 0;
+    let tdDefenderTeamCreated = false;
 
     for (const slot of humanAndSpecSlots) {
       const playerNum = nextPlayerNum;
@@ -3643,6 +3780,28 @@ export class RoomManager {
           password,
           spectator: true,
         });
+      } else if (custom.gameMode === 'td') {
+        players.push({
+          playerNum,
+          name,
+          password,
+          spectator: false,
+          teamId: 0,
+        });
+        if (!tdDefenderTeamCreated) {
+          tdDefenderTeamCreated = true;
+          nextTeamId = 1;
+          teams.push({
+            teamId: 0,
+            allyTeamId: 0,
+            teamLeader: playerNum,
+            rgbColor: slot.rgbColor
+              ? ([...slot.rgbColor] as [number, number, number])
+              : [...BAR_COLOR_PALETTE[0]],
+            side: slot.faction ?? 'Armada',
+            handicap: slot.handicap ?? 0,
+          });
+        }
       } else {
         const teamId = nextTeamId;
         nextTeamId += 1;
@@ -3907,6 +4066,85 @@ export class RoomManager {
             .join(','),
         );
       }
+    } else if (custom.gameMode === 'td') {
+      modOptions.deathmode = 'neverend';
+      modOptions.td_mode = '1';
+      modOptions.globallos = '1';
+      if (!modOptions.tweakdefs9) {
+        modOptions.tweakdefs9 = Buffer.from(
+          buildTdTweakDefs(),
+          'utf8',
+        ).toString('base64');
+      }
+
+      let tdHostPlayerNum: number | undefined = players.find(
+        (p) => !p.spectator,
+      )?.playerNum;
+
+      if (tdHostPlayerNum === undefined) {
+        if (nextPlayerNum > MAX_VALID_PLAYER_NUM) {
+          throw new RoomError(
+            'TOO_MANY_AI_WORKERS',
+            `Allocated AI worker playerNum ${nextPlayerNum} exceeds engine max ${MAX_VALID_PLAYER_NUM}`,
+            400,
+          );
+        }
+        const fallbackWorker: CustomMatchWorkerSpec = {
+          workerIndex: customWorkers.length,
+          playerNum: nextPlayerNum,
+          name: `BAR_AI_Worker_${customWorkers.length}`,
+          password: crypto.randomBytes(16).toString('hex'),
+        };
+        nextPlayerNum += 1;
+        customWorkers.push(fallbackWorker);
+        players.push({
+          playerNum: fallbackWorker.playerNum,
+          name: fallbackWorker.name,
+          password: fallbackWorker.password,
+          spectator: true,
+        });
+        tdHostPlayerNum = fallbackWorker.playerNum;
+
+        teams.push({
+          teamId: 0,
+          allyTeamId: 0,
+          teamLeader: tdHostPlayerNum,
+          rgbColor: [...BAR_COLOR_PALETTE[0]],
+          side: 'Armada',
+          handicap: 0,
+        });
+        ais.push({
+          aiIndex,
+          name: 'TD_Defenders',
+          shortName: 'NullAI',
+          hostPlayerNum: tdHostPlayerNum,
+          teamId: 0,
+        });
+        aiIndex += 1;
+        nextTeamId = 1;
+      }
+
+      const creepTeamId = nextTeamId;
+      nextTeamId += 1;
+      teams.push({
+        teamId: creepTeamId,
+        allyTeamId: 1,
+        teamLeader: tdHostPlayerNum,
+        rgbColor: [0.95, 0.22, 0.24],
+        side: 'Cortex',
+        handicap: 0,
+      });
+      ais.push({
+        aiIndex,
+        name: 'TD_Creeps',
+        shortName: 'NullAI',
+        hostPlayerNum: tdHostPlayerNum,
+        teamId: creepTeamId,
+      });
+      aiIndex += 1;
+
+      modOptions.td_player_team = '0';
+      modOptions.td_creep_team = String(creepTeamId);
     } else if (custom.tierStart) {
       modOptions.zzz_tier_start_tier = custom.tierStart.tier;
       modOptions.zzz_tier_start_eco_scale = String(custom.tierStart.ecoScale);
@@ -3925,13 +4163,27 @@ export class RoomManager {
       startPosType: custom.startPosType,
       players,
       teams,
-      allyTeams: custom.allyTeams.map((at) => ({
-        allyTeamId: at.allyTeamId,
-        startBox: { ...at.startBox },
-        ...(at.startPoly
-          ? { startPoly: at.startPoly.map((pt) => ({ ...pt })) }
-          : {}),
-      })),
+      allyTeams:
+        custom.gameMode === 'td'
+          ? [
+              {
+                allyTeamId: 0,
+                startBox: custom.allyTeams[0]
+                  ? { ...custom.allyTeams[0].startBox }
+                  : { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 },
+              },
+              {
+                allyTeamId: 1,
+                startBox: { left: 0, top: 0, right: 0.1, bottom: 0.1 },
+              },
+            ]
+          : custom.allyTeams.map((at) => ({
+              allyTeamId: at.allyTeamId,
+              startBox: { ...at.startBox },
+              ...(at.startPoly
+                ? { startPoly: at.startPoly.map((pt) => ({ ...pt })) }
+                : {}),
+            })),
       ais,
       modOptions,
       ...(Object.keys(custom.mapOptions).length > 0
