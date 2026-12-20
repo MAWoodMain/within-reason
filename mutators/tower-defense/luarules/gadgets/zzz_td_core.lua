@@ -74,6 +74,7 @@ local DEFAULT_DETECTOR_RADIUS = 650
 local EXP_FLOAT_EPSILON = 0.0005
 
 local active = false
+local gameStarted = false
 local playerTeam = 0
 local creepTeam = 1
 local playerAllyTeam = 0
@@ -94,6 +95,39 @@ local statsTowersBuilt = 0
 local statsTotalMetalEarned = 0
 local initialMetalSet = false
 local frame1MetalApplied = false
+local towerTelemetryStats = {} -- [defName] = { built, sold, maxRank, totalKills, totalDamage, totalMetalInvested }
+
+local function ensureTowerTelemetry(defName)
+	local key = tostring(defName or "unknown")
+	local entry = towerTelemetryStats[key]
+	if not entry then
+		entry = {
+			built = 0,
+			sold = 0,
+			maxRank = 0,
+			totalKills = 0,
+			totalDamage = 0,
+			totalMetalInvested = 0,
+		}
+		towerTelemetryStats[key] = entry
+	end
+	return entry
+end
+
+local function getTowerTelemetrySummary()
+	local out = {}
+	for towerId, entry in pairs(towerTelemetryStats) do
+		out[towerId] = {
+			built = entry.built or 0,
+			sold = entry.sold or 0,
+			maxRank = entry.maxRank or 0,
+			totalKills = entry.totalKills or 0,
+			totalDamage = mathFloor((entry.totalDamage or 0) + 0.5),
+			totalMetalInvested = mathFloor((entry.totalMetalInvested or 0) + 0.5),
+		}
+	end
+	return out
+end
 
 --------------------------------------------------------------------------------
 -- JSON Serialization Helpers (strict JSON, Lua 5.1 safe)
@@ -458,6 +492,10 @@ local function checkTowerOrganicXp(unitID, meta, catalog)
 
 	if rankChanged then
 		meta.rank = detectedRank
+		local tEntry = ensureTowerTelemetry(meta.defName)
+		if detectedRank > tEntry.maxRank then
+			tEntry.maxRank = detectedRank
+		end
 	end
 	if rankChanged or expChanged then
 		meta.exp = exp
@@ -571,6 +609,9 @@ local function buildTower(defName, wx, wz, facing)
 	syncTowerUnitParams(unitID, meta)
 
 	statsTowersBuilt = statsTowersBuilt + 1
+	local tEntry = ensureTowerTelemetry(defName)
+	tEntry.built = tEntry.built + 1
+	tEntry.totalMetalInvested = tEntry.totalMetalInvested + cost
 	if spSetGameRulesParam then
 		spSetGameRulesParam("td_stats_towers_built", statsTowersBuilt, PUBLIC_PARAM)
 	end
@@ -629,6 +670,11 @@ local function levelUpTower(unitID)
 	meta.rank = targetRank
 	meta.exp = targetExp
 	meta.investedMetal = (meta.investedMetal or meta.cost or 0) + cost
+	local tEntry = ensureTowerTelemetry(meta.defName)
+	tEntry.totalMetalInvested = tEntry.totalMetalInvested + cost
+	if targetRank > tEntry.maxRank then
+		tEntry.maxRank = targetRank
+	end
 	syncTowerUnitParams(uid, meta)
 
 	local wy = (spGetGroundHeight and spGetGroundHeight(meta.x, meta.z)) or 0
@@ -655,6 +701,8 @@ local function sellTower(unitID)
 	end
 
 	local name = meta.name
+	local tEntry = ensureTowerTelemetry(meta.defName)
+	tEntry.sold = tEntry.sold + 1
 	towers[uid] = nil
 	sensorTowers[uid] = nil
 	if spDestroyUnit then
@@ -674,6 +722,8 @@ local function recordCreepKill(attackerID)
 		return
 	end
 	meta.kills = (meta.kills or 0) + 1
+	local tEntry = ensureTowerTelemetry(meta.defName)
+	tEntry.totalKills = tEntry.totalKills + 1
 	local catalog = getCatalog()
 	checkTowerOrganicXp(attackerID, meta, catalog)
 	syncTowerUnitParams(attackerID, meta)
@@ -771,6 +821,7 @@ function gadget:Initialize()
 	end
 
 	active = true
+	gameStarted = ((spGetGameFrame and spGetGameFrame()) or 0) > 0
 	local modOpts = (spGetModOptions and spGetModOptions()) or {}
 	resolveTeams(modOpts)
 
@@ -808,6 +859,10 @@ function gadget:Initialize()
 	td.JsonEscape = jsonEscape
 	td.JsonNumber = jsonNumber
 	td.JsonStringArray = jsonStringArray
+	td.GetTowerTelemetrySummary = getTowerTelemetrySummary
+	td.GetTotalMetalEarned = function()
+		return statsTotalMetalEarned
+	end
 
 	if spSetGameRulesParam then
 		spSetGameRulesParam("td_stats_kills", 0, PUBLIC_PARAM)
@@ -823,6 +878,7 @@ function gadget:GameStart()
 	if not active then
 		return
 	end
+	gameStarted = true
 	if spSetGlobalLos then
 		pcall(spSetGlobalLos, playerAllyTeam, true)
 	end
@@ -953,6 +1009,8 @@ function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, w
 			local scaled = (damage or 0) * mult
 			if not paralyzer and scaled > 0 then
 				meta.damageDealt = (meta.damageDealt or 0) + scaled
+				local tEntry = ensureTowerTelemetry(meta.defName)
+				tEntry.totalDamage = tEntry.totalDamage + scaled
 				local rounded = mathFloor(meta.damageDealt + 0.5)
 				if rounded ~= meta.lastReportedDmg and spSetUnitRulesParam then
 					meta.lastReportedDmg = rounded
@@ -971,6 +1029,10 @@ function gadget:RecvLuaMsg(msg, playerID)
 		return
 	end
 	if not isAuthorizedPlayer(playerID) then
+		return
+	end
+	local frame = (spGetGameFrame and spGetGameFrame()) or 0
+	if not gameStarted and frame <= 0 then
 		return
 	end
 

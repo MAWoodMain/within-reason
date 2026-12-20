@@ -229,6 +229,11 @@ local function isAllowedWidget(w, ki)
 		return true
 	end
 
+	-- 2b. Allow universal Within Reason Bug Reporter widget
+	if base == "gui_wr_bug_report.lua" or nameLow == "within reason bug reporter" then
+		return true
+	end
+
 	-- 3. Check EXPLICITLY_BLOCKED_FILES before any allowlist or prefix rule (even if hidden = true!)
 	if base ~= "" and EXPLICITLY_BLOCKED_FILES[base] then
 		return false

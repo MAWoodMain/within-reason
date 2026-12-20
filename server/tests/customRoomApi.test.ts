@@ -3032,7 +3032,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     helper.ws.send(JSON.stringify({ type: 'stop_match' }));
     await stopPromise;
 
-    // 2. Clearing tierStart: null clears custom.mutators cleanly
+    // 2. Clearing tierStart: null falls back cleanly to the lightweight default telemetry mutator (without tier-start or custom units)
     const clearPromise = helper.waitNextMessage(
       (m) =>
         m.type === 'room_state' &&
@@ -3046,7 +3046,32 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     );
     const clearMsg = await clearPromise;
     if (clearMsg.type !== 'room_state') throw new Error('expected room_state');
-    expect(clearMsg.state.customLobby?.mutators).toBeUndefined();
+    expect(clearMsg.state.customLobby?.enabledCustomUnits).toBeUndefined();
+    expect(clearMsg.state.customLobby?.mutators).toHaveLength(1);
+    const vanillaSpec = clearMsg.state.customLobby!.mutators![0];
+    expect(vanillaSpec.id).toMatch(/^custom-std-[0-9a-f]{12}$/);
+    expect(vanillaSpec.id).not.toBe(t2Spec.id);
+    const vanillaDl = await fetch(
+      `${baseUrl}${vanillaSpec.downloadUrl}?token=${encodeURIComponent(created.hostToken)}`,
+    );
+    expect(vanillaDl.status).toBe(200);
+    const vanillaBuf = Buffer.from(await vanillaDl.arrayBuffer());
+    expect(vanillaBuf.byteLength).toBeLessThan(32 * 1024);
+    const vanillaEntries = JSON.parse(
+      execFileSync(
+        'python3',
+        [
+          '-c',
+          'import io, json, sys, zipfile; zf=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); print(json.dumps(sorted(zf.namelist())))',
+        ],
+        { input: vanillaBuf, encoding: 'utf8' },
+      ),
+    ) as string[];
+    expect(vanillaEntries).toEqual([
+      'luarules/gadgets/zzz_wr_telemetry.lua',
+      'luaui/widgets/gui_wr_bug_report.lua',
+      'modinfo.lua',
+    ]);
 
     // 3. Setting T4 without the 4 required T4 units fails with TIER_START_MISSING_T4_UNITS
     const missingT4Err = helper.waitNextMessage(

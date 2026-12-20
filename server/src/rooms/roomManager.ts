@@ -6,6 +6,7 @@ import {
   type CustomGameMode,
   type CustomLobbyConfig,
   type FactionChoice,
+  type LastCompletedMatchSummary,
   type LaunchPayload,
   type LobbyChatMessage,
   type MatchStatus,
@@ -1067,6 +1068,7 @@ interface InternalRoom {
   replayProgressFrame?: number;
   matchError?: string;
   matchTelemetry: MatchTelemetry;
+  lastCompletedMatch?: LastCompletedMatchSummary | null;
 }
 
 export class RoomManager {
@@ -4428,6 +4430,45 @@ export class RoomManager {
     return this.toRoomState(this.room);
   }
 
+  setLastCompletedMatch(
+    summary: LastCompletedMatchSummary | null,
+  ): RoomState | null {
+    if (!this.room) {
+      return null;
+    }
+    if (summary !== null && summary.roomId && summary.roomId !== this.room.roomId) {
+      return null;
+    }
+    this.room.lastCompletedMatch = summary ? structuredClone(summary) : null;
+    return this.toRoomState(this.room);
+  }
+
+  updateCompletedMatchReportNote(
+    matchId: string,
+    reportId: string,
+    postGameNote: string,
+  ): RoomState | null {
+    if (!this.room || !this.room.lastCompletedMatch) {
+      return null;
+    }
+    if (this.room.lastCompletedMatch.matchId !== matchId) {
+      return null;
+    }
+    const target = this.room.lastCompletedMatch.reports.find(
+      (r) => r.reportId === reportId,
+    );
+    if (!target) {
+      return null;
+    }
+    const trimmed = postGameNote.trim();
+    if (trimmed) {
+      target.postGameNote = trimmed;
+    } else {
+      delete target.postGameNote;
+    }
+    return this.toRoomState(this.room);
+  }
+
   private requireRoom(roomId: string): InternalRoom {
     if (!this.room || this.room.roomId !== roomId) {
       throw new RoomError('ROOM_NOT_FOUND', `Room '${roomId}' not found`, 404);
@@ -4696,6 +4737,13 @@ export class RoomManager {
         : {}),
       ...(room.matchError !== undefined ? { matchError: room.matchError } : {}),
       matchTelemetry: cloneTelemetry(room.matchTelemetry),
+      ...(room.lastCompletedMatch !== undefined
+        ? {
+            lastCompletedMatch: room.lastCompletedMatch
+              ? structuredClone(room.lastCompletedMatch)
+              : null,
+          }
+        : {}),
     };
   }
 }

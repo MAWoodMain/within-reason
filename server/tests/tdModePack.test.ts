@@ -218,6 +218,8 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(entries['luaui/widgets/gui_td_clean_mode.lua']).toBeDefined();
     expect(entries['luaui/widgets/gui_td_builder.lua']).toBeDefined();
     expect(entries['luaui/widgets/gui_td_hud.lua']).toBeDefined();
+    expect(entries['luaui/widgets/gui_wr_bug_report.lua']).toBeDefined();
+    expect(entries['luarules/gadgets/zzz_wr_telemetry.lua']).toBeDefined();
 
     const wallLua = entries['units/zzz_td_wall.lua'];
     expect(wallLua).toContain('Units/ARMFORT.s3o');
@@ -663,8 +665,10 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(cleanLua).not.toMatch(/\bDisableWidget\b/);
     expect(cleanLua).not.toMatch(/\bSaveConfigData\b/);
 
-    // Emits structured audit log for verification
+    // Emits structured audit log for verification and allowlists universal bug reporter
     expect(cleanLua).toContain('TD_UI_AUDIT:kept=');
+    expect(cleanLua).toContain('gui_wr_bug_report.lua');
+    expect(cleanLua).toContain('within reason bug reporter');
   });
 
   it('caps familyPreview and UnitDestroyed split depth at MAX_SPLIT_DEPTH = 8 consistently', () => {

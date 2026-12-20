@@ -63,8 +63,11 @@ local JUNO_SLOW_MULT_NORMAL = 0.60        -- 40% slow
 local JUNO_SLOW_MULT_BOSS = 0.80          -- 20% slow
 
 local active = false
+local gameStarted = false
 local empReadyFrame = 0
 local junoReadyFrame = 0
+local empCasts = 0
+local junoCasts = 0
 
 --------------------------------------------------------------------------------
 -- Helpers
@@ -174,6 +177,7 @@ local function castEmpStrike(wx, wz, curFrame)
 	local creepTeam = td.creepTeam or 1
 	local creepsMap = td.creeps or {}
 
+	empCasts = empCasts + 1
 	empReadyFrame = curFrame + EMP_COOLDOWN_FRAMES
 	if spSetGameRulesParam then
 		spSetGameRulesParam("td_emp_ready_frame", empReadyFrame, PUBLIC_PARAM)
@@ -224,6 +228,7 @@ local function castJunoPulse(wx, wz, curFrame)
 	td.junoRevealUntil = td.junoRevealUntil or {}
 	td.slowedCreeps = td.slowedCreeps or {}
 
+	junoCasts = junoCasts + 1
 	junoReadyFrame = curFrame + JUNO_COOLDOWN_FRAMES
 	if spSetGameRulesParam then
 		spSetGameRulesParam("td_juno_ready_frame", junoReadyFrame, PUBLIC_PARAM)
@@ -331,13 +336,22 @@ function gadget:Initialize()
 	end
 
 	active = true
+	gameStarted = ((spGetGameFrame and spGetGameFrame()) or 0) > 0
 	empReadyFrame = 0
 	junoReadyFrame = 0
+	empCasts = 0
+	junoCasts = 0
 
 	local td = getTD()
 	td.junoRevealUntil = td.junoRevealUntil or {}
 	td.slowedCreeps = td.slowedCreeps or {}
 	td.CastAbility = castAbility
+	td.GetAbilityTelemetryCounts = function()
+		return {
+			empCasts = empCasts,
+			junoCasts = junoCasts,
+		}
+	end
 
 	if spSetGameRulesParam then
 		spSetGameRulesParam("td_emp_ready_frame", empReadyFrame, PUBLIC_PARAM)
@@ -347,6 +361,13 @@ function gadget:Initialize()
 		spSetGameRulesParam("td_juno_cooldown_frames", JUNO_COOLDOWN_FRAMES, PUBLIC_PARAM)
 		spSetGameRulesParam("td_juno_radius", JUNO_RADIUS, PUBLIC_PARAM)
 	end
+end
+
+function gadget:GameStart()
+	if not active then
+		return
+	end
+	gameStarted = true
 end
 
 function gadget:GameFrame(frame)
@@ -396,6 +417,10 @@ function gadget:RecvLuaMsg(msg, playerID)
 
 	local kind, wxStr, wzStr = stringMatch(msg, "^td_ability:([^:]+):([^:]+):([^:]+)$")
 	if kind then
+		local frame = (spGetGameFrame and spGetGameFrame()) or 0
+		if not gameStarted and frame <= 0 then
+			return
+		end
 		castAbility(kind, tonumber(wxStr), tonumber(wzStr))
 	end
 end
