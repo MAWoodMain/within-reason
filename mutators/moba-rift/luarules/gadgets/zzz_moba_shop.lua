@@ -242,6 +242,18 @@ local state = {
 --------------------------------------------------------------------------------
 -- Config Normalization
 --------------------------------------------------------------------------------
+local function sortedKeys(tbl)
+	local keys = {}
+	if type(tbl) ~= "table" then
+		return keys
+	end
+	for k in pairs(tbl) do
+		keys[#keys + 1] = k
+	end
+	tableSort(keys)
+	return keys
+end
+
 local function copyTableShallow(src)
 	local out = {}
 	if type(src) == "table" then
@@ -324,7 +336,10 @@ local function loadShopConfig()
 		itemsById[itemId] = normalizeItemDef(def, loadedDef)
 	end
 	if loaded and type(loaded.items) == "table" then
-		for key, loadedDef in pairs(loaded.items) do
+		local itemKeys = sortedKeys(loaded.items)
+		for i = 1, #itemKeys do
+			local key = itemKeys[i]
+			local loadedDef = loaded.items[key]
 			if type(loadedDef) == "table" then
 				local itemId = tostring(loadedDef.id or key)
 				if itemId ~= "" and not itemsById[itemId] then
@@ -817,15 +832,6 @@ local function applyShopItemsToUnit(unitID, teamID)
 	state.applyInvocationCount = state.applyInvocationCount + 1
 	local agg = computeTeamAgg(teamID)
 
-	-- Record HP fraction before modifying maxHealth
-	local hpFrac = nil
-	if spGetUnitHealth then
-		local hp, maxHp = spGetUnitHealth(unitID)
-		if hp and maxHp and maxHp > 0 then
-			hpFrac = mathMax(0.01, mathMin(1.0, hp / maxHp))
-		end
-	end
-
 	-- Compute losRadius multiplier for Sniper Optics (+150 sight radius)
 	local losMult = nil
 	if agg.sightBonus > 0 then
@@ -835,7 +841,9 @@ local function applyShopItemsToUnit(unitID, teamID)
 		losMult = mathMin(CONST.MAX_LOS_MULT, 1.0 + (agg.sightBonus / mathMax(300, baseSight)))
 	end
 
-	-- Apply aggregated unit & weapon modifiers under single source "moba_items"
+	-- Apply aggregated unit & weapon modifiers under single source "moba_items".
+	-- GG.UnitAttributes applies maxHealth on api_unit_attributes:GameFrame and
+	-- automatically rescales current HP proportionally (health * newMax / oldMax).
 	setUnitAttr(unitID, "speed", (agg.speedMult ~= 1.0) and agg.speedMult or nil)
 	setUnitAttr(unitID, "turnRate", (agg.turnRateMult ~= 1.0) and agg.turnRateMult or nil)
 	setUnitAttr(unitID, "maxHealth", (agg.maxHealthMult ~= 1.0) and agg.maxHealthMult or nil)
@@ -844,15 +852,6 @@ local function applyShopItemsToUnit(unitID, teamID)
 	setWeaponAttr(unitID, "damage", (agg.damageMult ~= 1.0) and agg.damageMult or nil)
 	setWeaponAttr(unitID, "reloadTime", (agg.reloadMult ~= 1.0) and agg.reloadMult or nil)
 	setWeaponAttr(unitID, "maxWeaponRange", (agg.rangeMult ~= 1.0) and agg.rangeMult or nil)
-
-	-- Preserve current HP fraction after maxHealth update
-	if hpFrac and spGetUnitHealth and spSetUnitHealth then
-		local _, newMaxHp = spGetUnitHealth(unitID)
-		if newMaxHp and newMaxHp > 0 then
-			local targetHp = mathMax(1, mathMin(newMaxHp, newMaxHp * hpFrac))
-			pcall(spSetUnitHealth, unitID, targetHp)
-		end
-	end
 
 	-- Update Phantom Cloak stealth/cloak & Arcane Reactor energy storage
 	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
@@ -913,6 +912,7 @@ local function runSweeperPulseForTeam(teamID, comID, curFrame, spawnPingCeg)
 	local bounty = tonumber(st.wardKillBounty) or 30
 
 	local nearby = spGetUnitsInCylinder(cx, cz, radius) or {}
+	tableSort(nearby)
 	local sweptCount = 0
 	for i = 1, #nearby do
 		local uid = nearby[i]
@@ -1048,6 +1048,9 @@ local function purchaseItemForTeam(teamID, itemId, silent)
 		if okSpend == false then
 			return false
 		end
+		if state.moba and type(state.moba.AdjustPendingRespawnGold) == "function" then
+			state.moba.AdjustPendingRespawnGold(teamID, -item.cost)
+		end
 	end
 
 	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
@@ -1092,6 +1095,9 @@ local function sellItemForTeam(teamID, slotIndex)
 
 	if refund > 0 and spAddTeamResource then
 		spAddTeamResource(teamID, "metal", refund)
+		if state.moba and type(state.moba.AdjustPendingRespawnGold) == "function" then
+			state.moba.AdjustPendingRespawnGold(teamID, refund)
+		end
 	end
 
 	invalidateTeamAgg(teamID)

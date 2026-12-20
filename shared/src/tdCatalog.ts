@@ -334,7 +334,7 @@ export const TD_BUILTIN_TOWERS: readonly TdBuiltinTowerDef[] = [
     id: 'zzz_td_twr_pb',
     sourceUnitDef: 'armpb',
     name: 'Pit Bull',
-    category: 'splash',
+    category: 'heavy',
     cost: 420,
     footprint: [2, 2],
     counters: ['standard', 'armored'],

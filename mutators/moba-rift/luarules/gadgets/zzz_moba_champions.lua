@@ -212,6 +212,18 @@ if gadgetHandler:IsSyncedCode() then
 		aiPickIdxBySide = { [0] = 0, [1] = 0 },
 	}
 
+	local function sortedKeys(tbl)
+		local keys = {}
+		if type(tbl) ~= "table" then
+			return keys
+		end
+		for k in pairs(tbl) do
+			keys[#keys + 1] = k
+		end
+		table.sort(keys)
+		return keys
+	end
+
 	local function loadConfig()
 		local ok, loaded = pcall(VFS.Include, "luarules/configs/moba_champions_and_items.lua")
 		if ok and type(loaded) == "table" and type(loaded.classes) == "table" then
@@ -502,6 +514,12 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function getTeamItemManaBonus(teamID)
 		local m = S.moba
+		if m and type(m.GetTeamShopBonusManaStorage) == "function" then
+			local ok, val = pcall(m.GetTeamShopBonusManaStorage, teamID)
+			if ok and type(val) == "number" then
+				return val
+			end
+		end
 		if m and type(m.GetTeamItemManaStorageBonus) == "function" then
 			local ok, val = pcall(m.GetTeamItemManaStorageBonus, teamID)
 			if ok and type(val) == "number" then
@@ -654,27 +672,14 @@ if gadgetHandler:IsSyncedCode() then
 			return false
 		end
 
-		local hpFrac = nil
-		if Spring.GetUnitHealth then
-			local hp, maxHp = Spring.GetUnitHealth(unitID)
-			if hp and maxHp and maxHp > 0 then
-				hpFrac = math.max(0.01, math.min(1.0, hp / maxHp))
-			end
-		end
-
 		local st = cls.stats
 		setWeaponAttr(unitID, "maxWeaponRange", st.rangeMult, SRC_CLASS)
 		setWeaponAttr(unitID, "damage", st.damageMult, SRC_CLASS)
 		setWeaponAttr(unitID, "reloadTime", st.reloadMult, SRC_CLASS)
 		setUnitAttr(unitID, "speed", st.speedMult, SRC_CLASS)
+		-- GG.UnitAttributes applies maxHealth on api_unit_attributes:GameFrame and
+		-- automatically rescales current HP proportionally (health * newMax / oldMax).
 		setUnitAttr(unitID, "maxHealth", st.healthMult, SRC_CLASS)
-
-		if hpFrac and st.healthMult and Spring.GetUnitHealth and Spring.SetUnitHealth then
-			local _, newMaxHp = Spring.GetUnitHealth(unitID)
-			if newMaxHp and newMaxHp > 0 then
-				Spring.SetUnitHealth(unitID, math.max(1, newMaxHp * hpFrac))
-			end
-		end
 		return true
 	end
 
@@ -712,13 +717,15 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		if isUnitAlive(unitID) then
 			if entry.unitAttrs then
-				for attr in pairs(entry.unitAttrs) do
-					setUnitAttr(unitID, attr, nil, source)
+				local uKeys = sortedKeys(entry.unitAttrs)
+				for i = 1, #uKeys do
+					setUnitAttr(unitID, uKeys[i], nil, source)
 				end
 			end
 			if entry.weaponAttrs then
-				for attr in pairs(entry.weaponAttrs) do
-					setWeaponAttr(unitID, attr, nil, source)
+				local wKeys = sortedKeys(entry.weaponAttrs)
+				for i = 1, #wKeys do
+					setWeaponAttr(unitID, wKeys[i], nil, source)
 				end
 			end
 		end
@@ -744,14 +751,18 @@ if gadgetHandler:IsSyncedCode() then
 		local prev = byUnit[source]
 		if prev then
 			if prev.unitAttrs then
-				for attr in pairs(prev.unitAttrs) do
+				local puKeys = sortedKeys(prev.unitAttrs)
+				for i = 1, #puKeys do
+					local attr = puKeys[i]
 					if not (unitAttrs and unitAttrs[attr] ~= nil) then
 						setUnitAttr(unitID, attr, nil, source)
 					end
 				end
 			end
 			if prev.weaponAttrs then
-				for attr in pairs(prev.weaponAttrs) do
+				local pwKeys = sortedKeys(prev.weaponAttrs)
+				for i = 1, #pwKeys do
+					local attr = pwKeys[i]
 					if not (weaponAttrs and weaponAttrs[attr] ~= nil) then
 						setWeaponAttr(unitID, attr, nil, source)
 					end
@@ -760,13 +771,17 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		if unitAttrs then
-			for attr, mult in pairs(unitAttrs) do
-				setUnitAttr(unitID, attr, mult, source)
+			local uKeys = sortedKeys(unitAttrs)
+			for i = 1, #uKeys do
+				local attr = uKeys[i]
+				setUnitAttr(unitID, attr, unitAttrs[attr], source)
 			end
 		end
 		if weaponAttrs then
-			for attr, mult in pairs(weaponAttrs) do
-				setWeaponAttr(unitID, attr, mult, source)
+			local wKeys = sortedKeys(weaponAttrs)
+			for i = 1, #wKeys do
+				local attr = wKeys[i]
+				setWeaponAttr(unitID, attr, weaponAttrs[attr], source)
 			end
 		end
 
@@ -860,7 +875,7 @@ if gadgetHandler:IsSyncedCode() then
 		if Spring.SetTeamRulesParam then
 			Spring.SetTeamRulesParam(teamID, "moba_recall_end_frame", endFrame, PUBLIC_PARAM)
 		end
-		spawnFx("energyshards", sx, (sy or 0) + 12, sz)
+		spawnFx("energyshards1", sx, (sy or 0) + 12, sz)
 		setCastFeedback(teamID, "Recalling to Fountain...")
 		return true
 	end
@@ -921,6 +936,7 @@ if gadgetHandler:IsSyncedCode() then
 			return out
 		end
 		local nearby = Spring.GetUnitsInCylinder(cx, cz, radius) or {}
+		table.sort(nearby)
 		for i = 1, #nearby do
 			local uid = nearby[i]
 			if not seen[uid] and isUnitAlive(uid) and m and m.IsCommander and m.IsCommander(uid) then
@@ -967,7 +983,7 @@ if gadgetHandler:IsSyncedCode() then
 			local reloadMult = tonumber(ab.reloadMult) or 0.65
 			applyTempAttrBuff(comID, SRC_ABILITY_Q, durFrames, nil, { reloadTime = reloadMult })
 			spawnFx("commander-levelup", cx, cy + 16, cz)
-			spawnFx("energyshards", cx, cy + 16, cz)
+			spawnFx("energyshards1", cx, cy + 16, cz)
 			setCastFeedback(teamID, "Overclock Active!")
 			return true
 		end
@@ -980,7 +996,7 @@ if gadgetHandler:IsSyncedCode() then
 				turnRate = tonumber(ab.turnRateMult) or 1.6,
 			}, nil)
 			spawnFx("commander-levelup", cx, cy + 12, cz)
-			spawnFx("energyshards", cx, cy + 12, cz)
+			spawnFx("energyshards1", cx, cy + 12, cz)
 			setCastFeedback(teamID, "Tactical Dash!")
 			return true
 		end
@@ -996,6 +1012,7 @@ if gadgetHandler:IsSyncedCode() then
 
 			if Spring.GetUnitsInCylinder then
 				local nearby = Spring.GetUnitsInCylinder(cx, cz, radius) or {}
+				table.sort(nearby)
 				for i = 1, #nearby do
 					local uid = nearby[i]
 					if isEnemyNonStructureTarget(m, teamID, comID, uid) then
@@ -1021,7 +1038,7 @@ if gadgetHandler:IsSyncedCode() then
 			applyDamageReduction(comID, dr, durFrames)
 			applyTempAttrBuff(comID, SRC_ABILITY_W, durFrames, { speed = spd }, nil)
 			spawnFx("commander-levelup", cx, cy + 16, cz)
-			spawnFx("energyshards", cx, cy + 16, cz)
+			spawnFx("energyshards1", cx, cy + 16, cz)
 			setCastFeedback(teamID, "Iron Bastion!")
 			return true
 		end
@@ -1035,6 +1052,7 @@ if gadgetHandler:IsSyncedCode() then
 
 			if Spring.GetUnitsInCylinder then
 				local nearby = Spring.GetUnitsInCylinder(cx, cz, radius) or {}
+				table.sort(nearby)
 				for i = 1, #nearby do
 					local uid = nearby[i]
 					if isEnemyNonStructureTarget(m, teamID, comID, uid) then
@@ -1045,12 +1063,12 @@ if gadgetHandler:IsSyncedCode() then
 				end
 			end
 			spawnFx("juno-explo", cx, cy + 16, cz)
-			spawnFx("energyshards", cx, cy + 16, cz)
+			spawnFx("energyshards1", cx, cy + 16, cz)
 			local ringR = radius * 0.55
-			spawnFx("energyshards", cx + ringR, cy + 14, cz)
-			spawnFx("energyshards", cx - ringR, cy + 14, cz)
-			spawnFx("energyshards", cx, cy + 14, cz + ringR)
-			spawnFx("energyshards", cx, cy + 14, cz - ringR)
+			spawnFx("energyshards1", cx + ringR, cy + 14, cz)
+			spawnFx("energyshards1", cx - ringR, cy + 14, cz)
+			spawnFx("energyshards1", cx, cy + 14, cz + ringR)
+			spawnFx("energyshards1", cx, cy + 14, cz - ringR)
 			setCastFeedback(teamID, "Arcane Nova!")
 			return true
 		end
@@ -1088,7 +1106,7 @@ if gadgetHandler:IsSyncedCode() then
 			local ny = (Spring.GetGroundHeight and Spring.GetGroundHeight(nx, nz)) or cy
 
 			spawnFx("commander-spawn", cx, cy + 14, cz)
-			spawnFx("energyshards", cx, cy + 14, cz)
+			spawnFx("energyshards1", cx, cy + 14, cz)
 			if Spring.SetUnitPosition then
 				pcall(Spring.SetUnitPosition, comID, nx, nz)
 			end
@@ -1099,7 +1117,7 @@ if gadgetHandler:IsSyncedCode() then
 				pcall(Spring.GiveOrderToUnit, comID, CMD.STOP, {}, 0)
 			end
 			spawnFx("commander-spawn", nx, ny + 14, nz)
-			spawnFx("energyshards", nx, ny + 14, nz)
+			spawnFx("energyshards1", nx, ny + 14, nz)
 			setCastFeedback(teamID, "Phase Blink!")
 			return true
 		end
@@ -1139,7 +1157,7 @@ if gadgetHandler:IsSyncedCode() then
 				local ax, ay, az = getUnitPos(uid)
 				if ax and az then
 					spawnFx("commander-levelup", ax, (ay or 0) + 14, az)
-					spawnFx("energyshards", ax, (ay or 0) + 14, az)
+					spawnFx("energyshards1", ax, (ay or 0) + 14, az)
 				end
 			end
 			setCastFeedback(teamID, "Aegis Barrier!")
@@ -1363,36 +1381,39 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function tickBuffExpirations(frame)
 		if next(S.tempAttrBuffs) then
-			local emptyUnits = {}
-			for uid, bySource in pairs(S.tempAttrBuffs) do
-				local alive = isUnitAlive(uid)
-				local expiredSources = {}
-				for src, entry in pairs(bySource) do
-					if (not alive) or frame >= entry.expireFrame then
-						expiredSources[#expiredSources + 1] = src
+			local unitIds = sortedKeys(S.tempAttrBuffs)
+			for u = 1, #unitIds do
+				local uid = unitIds[u]
+				local bySource = S.tempAttrBuffs[uid]
+				if bySource then
+					local alive = isUnitAlive(uid)
+					local expiredSources = {}
+					local sources = sortedKeys(bySource)
+					for s = 1, #sources do
+						local src = sources[s]
+						local entry = bySource[src]
+						if (not alive) or (entry and frame >= entry.expireFrame) then
+							expiredSources[#expiredSources + 1] = src
+						end
+					end
+					for i = 1, #expiredSources do
+						clearTempAttrBuff(uid, expiredSources[i])
+					end
+					if not S.tempAttrBuffs[uid] or not next(S.tempAttrBuffs[uid]) then
+						S.tempAttrBuffs[uid] = nil
 					end
 				end
-				for i = 1, #expiredSources do
-					clearTempAttrBuff(uid, expiredSources[i])
-				end
-				if not S.tempAttrBuffs[uid] or not next(S.tempAttrBuffs[uid]) then
-					emptyUnits[#emptyUnits + 1] = uid
-				end
-			end
-			for i = 1, #emptyUnits do
-				S.tempAttrBuffs[emptyUnits[i]] = nil
 			end
 		end
 
 		if next(S.damageReductionBuffs) then
-			local expiredDR = {}
-			for uid, entry in pairs(S.damageReductionBuffs) do
-				if (not isUnitAlive(uid)) or frame >= entry.expireFrame then
-					expiredDR[#expiredDR + 1] = uid
+			local drIds = sortedKeys(S.damageReductionBuffs)
+			for i = 1, #drIds do
+				local uid = drIds[i]
+				local entry = S.damageReductionBuffs[uid]
+				if (not isUnitAlive(uid)) or (entry and frame >= entry.expireFrame) then
+					S.damageReductionBuffs[uid] = nil
 				end
-			end
-			for i = 1, #expiredDR do
-				S.damageReductionBuffs[expiredDR[i]] = nil
 			end
 		end
 	end
@@ -1401,10 +1422,7 @@ if gadgetHandler:IsSyncedCode() then
 		if not next(S.activeRecalls) then
 			return
 		end
-		local teams = {}
-		for tid in pairs(S.activeRecalls) do
-			teams[#teams + 1] = tid
-		end
+		local teams = sortedKeys(S.activeRecalls)
 		for i = 1, #teams do
 			local tid = teams[i]
 			local rec = S.activeRecalls[tid]
@@ -1437,7 +1455,7 @@ if gadgetHandler:IsSyncedCode() then
 							completeRecall(tid, rec)
 						elseif (frame - rec.lastFxFrame) >= 15 then
 							rec.lastFxFrame = frame
-							spawnFx("energyshards", x, (y or 0) + 12, z)
+							spawnFx("energyshards1", x, (y or 0) + 12, z)
 						end
 					end
 				end
@@ -1451,23 +1469,12 @@ if gadgetHandler:IsSyncedCode() then
 			local tid = teams[i]
 			local comID = findLivingCommanderForTeam(tid)
 			if comID then
-				-- Keep BAR's native veterancy XP at 0 and enforce exact composed maxHealth from
-				-- GG.UnitAttributes so CUnit::AddExperience never drops class/item HP mid-fight.
+				-- Keep BAR's native veterancy XP at 0; api_unit_attributes hooks UnitExperience
+				-- and recomposes exact maxHealth cleanly on the next GameFrame without thrashing.
 				if Spring.GetUnitExperience and Spring.SetUnitExperience then
 					local xp = tonumber(Spring.GetUnitExperience(comID) or 0) or 0
 					if xp > 0.0001 then
 						Spring.SetUnitExperience(comID, 0)
-					end
-				end
-				if GG and GG.UnitAttributes and GG.UnitAttributes.GetUnitAttributeValue
-					and Spring.GetUnitHealth and Spring.SetUnitMaxHealth and Spring.SetUnitHealth
-				then
-					local expectedMax = tonumber(GG.UnitAttributes.GetUnitAttributeValue(comID, "maxHealth"))
-					local hp, curMax = Spring.GetUnitHealth(comID)
-					if expectedMax and expectedMax > 100 and curMax and curMax > 0 and math.abs(curMax - expectedMax) > 2 then
-						local frac = math.max(0.01, math.min(1.0, (hp or curMax) / curMax))
-						Spring.SetUnitMaxHealth(comID, expectedMax)
-						Spring.SetUnitHealth(comID, math.max(1, expectedMax * frac))
 					end
 				end
 			end

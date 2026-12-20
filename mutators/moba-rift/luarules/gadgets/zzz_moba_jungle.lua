@@ -52,6 +52,7 @@ local mathMax = math.max
 local mathMin = math.min
 local stringFind = string.find
 local stringUpper = string.upper
+local tableSort = table.sort
 
 --------------------------------------------------------------------------------
 -- Constants
@@ -148,11 +149,13 @@ local initializedJungle = false
 
 -- Standard 12 jungle camps: camps[campID] = { id, def, anchorX, anchorZ, leashRadius, respawnSeconds, members, memberCount, awake, returning, aggroTarget, respawnFrame }
 local camps = {}
+local campOrder = {}
 -- Reverse lookup for any camp or epic monster unitID -> campID
 local unitToCamp = {}
 
 -- Scuttle crabs: scuttles[pitID] = { id, def, patrol, bounds, unitID, wpIdx, wpDir, fleeUntil, respawnFrame, respawnSeconds, centerX, centerZ }
 local scuttles = {}
+local scuttleOrder = {}
 local unitToScuttle = {}
 
 -- Active Scuttle speed/vision shrines: shrines[unitID] = { side, pitID, x, z, expireFrame }
@@ -222,6 +225,18 @@ local lastDamager = {}
 --------------------------------------------------------------------------------
 -- Helpers
 --------------------------------------------------------------------------------
+local function sortedKeys(tbl)
+	local keys = {}
+	if type(tbl) ~= "table" then
+		return keys
+	end
+	for k in pairs(tbl) do
+		keys[#keys + 1] = k
+	end
+	tableSort(keys)
+	return keys
+end
+
 local function isUnitAlive(unitID)
 	if not unitID or not spValidUnitID(unitID) then
 		return false
@@ -320,6 +335,7 @@ local function getTeamsOnSide(side, includeHidden)
 			end
 		end
 	end
+	tableSort(out)
 	return out
 end
 
@@ -474,8 +490,11 @@ local function syncTeamTimedBuffParam(teamID, buffMap, paramKey)
 		return
 	end
 	local best = 0
-	for u, info in pairs(buffMap) do
-		if info.teamID == teamID and isUnitAlive(u) and info.expireFrame > best then
+	local keys = sortedKeys(buffMap)
+	for i = 1, #keys do
+		local u = keys[i]
+		local info = buffMap[u]
+		if info and info.teamID == teamID and isUnitAlive(u) and info.expireFrame > best then
 			best = info.expireFrame
 		end
 	end
@@ -605,7 +624,9 @@ local function wakeCamp(camp, attackerID)
 	end
 	camp.awake = true
 	camp.aggroTarget = attackerID
-	for mu in pairs(camp.members) do
+	local memberIds = sortedKeys(camp.members)
+	for i = 1, #memberIds do
+		local mu = memberIds[i]
 		if isUnitAlive(mu) then
 			spSetUnitNeutral(mu, false)
 			spGiveOrderToUnit(mu, CMD_MOVE_STATE, { 1 }, 0)
@@ -619,8 +640,11 @@ local function leashResetCamp(camp)
 	camp.awake = false
 	camp.returning = true
 	camp.aggroTarget = nil
-	for mu, info in pairs(camp.members) do
-		if isUnitAlive(mu) then
+	local memberIds = sortedKeys(camp.members)
+	for i = 1, #memberIds do
+		local mu = memberIds[i]
+		local info = camp.members[mu]
+		if info and isUnitAlive(mu) then
 			local hy = spGetGroundHeight(info.homeX, info.homeZ) or 0
 			spSetUnitNeutral(mu, true)
 			spGiveOrderToUnit(mu, CMD_MOVE_STATE, { 0 }, 0)
@@ -640,22 +664,27 @@ local function updateCamp(camp, curFrame)
 	if camp.returning then
 		local allReset = true
 		local doneRadSq = RETURN_DONE_DIST * RETURN_DONE_DIST
-		for mu, info in pairs(camp.members) do
-			if isUnitAlive(mu) then
-				local fullHp = healUnitFrac(mu, RESET_HEAL_FRAC_PER_TICK)
-				local mx, _, mz = spGetUnitPosition(mu)
-				local atHome = mx and mz and distSq2D(mx, mz, info.homeX, info.homeZ) <= doneRadSq
-				if not atHome then
-					local hy = spGetGroundHeight(info.homeX, info.homeZ) or 0
-					spGiveOrderToUnit(mu, CMD_MOVE, { info.homeX, hy, info.homeZ }, 0)
+		local memberIds = sortedKeys(camp.members)
+		for i = 1, #memberIds do
+			local mu = memberIds[i]
+			local info = camp.members[mu]
+			if info then
+				if isUnitAlive(mu) then
+					local fullHp = healUnitFrac(mu, RESET_HEAL_FRAC_PER_TICK)
+					local mx, _, mz = spGetUnitPosition(mu)
+					local atHome = mx and mz and distSq2D(mx, mz, info.homeX, info.homeZ) <= doneRadSq
+					if not atHome then
+						local hy = spGetGroundHeight(info.homeX, info.homeZ) or 0
+						spGiveOrderToUnit(mu, CMD_MOVE, { info.homeX, hy, info.homeZ }, 0)
+					end
+					if not (fullHp and atHome) then
+						allReset = false
+					end
+				else
+					camp.members[mu] = nil
+					camp.memberCount = camp.memberCount - 1
+					unitToCamp[mu] = nil
 				end
-				if not (fullHp and atHome) then
-					allReset = false
-				end
-			else
-				camp.members[mu] = nil
-				camp.memberCount = camp.memberCount - 1
-				unitToCamp[mu] = nil
 			end
 		end
 		if camp.memberCount <= 0 then
@@ -691,7 +720,9 @@ local function updateCamp(camp, curFrame)
 		return
 	end
 
-	for mu in pairs(camp.members) do
+	local memberIds = sortedKeys(camp.members)
+	for i = 1, #memberIds do
+		local mu = memberIds[i]
 		if isUnitAlive(mu) then
 			local mx, _, mz = spGetUnitPosition(mu)
 			if mx and mz and distSq2D(mx, mz, camp.anchorX, camp.anchorZ) > leashSq then
@@ -1111,8 +1142,11 @@ local function spawnScuttleShrine(sc, side, curFrame)
 	end
 
 	-- Remove any existing shrine in this river pit first
-	for sID, info in pairs(shrines) do
-		if info.pitID == sc.id then
+	local existingShrines = sortedKeys(shrines)
+	for i = 1, #existingShrines do
+		local sID = existingShrines[i]
+		local info = shrines[sID]
+		if info and info.pitID == sc.id then
 			shrines[sID] = nil
 			if spValidUnitID(sID) then
 				spDestroyUnit(sID, false, true)
@@ -1142,20 +1176,26 @@ end
 
 local function updateShrines(curFrame)
 	local activeList = {}
-	for shrineID, info in pairs(shrines) do
-		if curFrame >= info.expireFrame or not isUnitAlive(shrineID) then
-			shrines[shrineID] = nil
-			if spValidUnitID(shrineID) then
-				spDestroyUnit(shrineID, false, true)
+	local shrineIds = sortedKeys(shrines)
+	for i = 1, #shrineIds do
+		local shrineID = shrineIds[i]
+		local info = shrines[shrineID]
+		if info then
+			if curFrame >= info.expireFrame or not isUnitAlive(shrineID) then
+				shrines[shrineID] = nil
+				if spValidUnitID(shrineID) then
+					spDestroyUnit(shrineID, false, true)
+				end
+			else
+				activeList[#activeList + 1] = info
 			end
-		else
-			activeList[#activeList + 1] = info
 		end
 	end
 
 	if #activeList == 0 then
-		for u in pairs(shrineSpeedUnits) do
-			setShrineSpeed(u, false)
+		local prevSpeedIds = sortedKeys(shrineSpeedUnits)
+		for i = 1, #prevSpeedIds do
+			setShrineSpeed(prevSpeedIds[i], false)
 		end
 		return
 	end
@@ -1182,13 +1222,16 @@ local function updateShrines(curFrame)
 		end
 	end
 
-	for u in pairs(shrineSpeedUnits) do
+	local prevSpeedIds = sortedKeys(shrineSpeedUnits)
+	for i = 1, #prevSpeedIds do
+		local u = prevSpeedIds[i]
 		if not newSpeedSet[u] then
 			setShrineSpeed(u, false)
 		end
 	end
-	for u in pairs(newSpeedSet) do
-		setShrineSpeed(u, true)
+	local nextSpeedIds = sortedKeys(newSpeedSet)
+	for i = 1, #nextSpeedIds do
+		setShrineSpeed(nextSpeedIds[i], true)
 	end
 end
 
@@ -1198,34 +1241,47 @@ end
 local function updateTimedBuffsAndBurns(curFrame)
 	-- Red Buff: expiry + +2% maxHealth/s regen
 	local dirtyRedTeams = {}
-	for u, info in pairs(redBuffUnits) do
-		if curFrame >= info.expireFrame or not isUnitAlive(u) then
-			dirtyRedTeams[info.teamID] = true
-			clearRedBuffFromUnit(u)
-		else
-			healUnitFrac(u, RED_REGEN_FRAC_PER_SEC)
+	local redIds = sortedKeys(redBuffUnits)
+	for i = 1, #redIds do
+		local u = redIds[i]
+		local info = redBuffUnits[u]
+		if info then
+			if curFrame >= info.expireFrame or not isUnitAlive(u) then
+				dirtyRedTeams[info.teamID] = true
+				clearRedBuffFromUnit(u)
+			else
+				healUnitFrac(u, RED_REGEN_FRAC_PER_SEC)
+			end
 		end
 	end
-	for teamID in pairs(dirtyRedTeams) do
-		syncTeamTimedBuffParam(teamID, redBuffUnits, "moba_buff_red_until")
+	local dirtyRedList = sortedKeys(dirtyRedTeams)
+	for i = 1, #dirtyRedList do
+		syncTeamTimedBuffParam(dirtyRedList[i], redBuffUnits, "moba_buff_red_until")
 	end
 
 	-- Blue Buff: expiry + +40 energy/s income
 	local dirtyBlueTeams = {}
 	local energyTeams = {}
-	for u, info in pairs(blueBuffUnits) do
-		if curFrame >= info.expireFrame or not isUnitAlive(u) then
-			dirtyBlueTeams[info.teamID] = true
-			clearBlueBuffFromUnit(u)
-		elseif not isHiddenTeam(info.teamID) then
-			energyTeams[info.teamID] = true
+	local blueIds = sortedKeys(blueBuffUnits)
+	for i = 1, #blueIds do
+		local u = blueIds[i]
+		local info = blueBuffUnits[u]
+		if info then
+			if curFrame >= info.expireFrame or not isUnitAlive(u) then
+				dirtyBlueTeams[info.teamID] = true
+				clearBlueBuffFromUnit(u)
+			elseif not isHiddenTeam(info.teamID) then
+				energyTeams[info.teamID] = true
+			end
 		end
 	end
-	for teamID in pairs(energyTeams) do
-		spAddTeamResource(teamID, "energy", BLUE_ENERGY_PER_SEC)
+	local energyTeamList = sortedKeys(energyTeams)
+	for i = 1, #energyTeamList do
+		spAddTeamResource(energyTeamList[i], "energy", BLUE_ENERGY_PER_SEC)
 	end
-	for teamID in pairs(dirtyBlueTeams) do
-		syncTeamTimedBuffParam(teamID, blueBuffUnits, "moba_buff_blue_until")
+	local dirtyBlueList = sortedKeys(dirtyBlueTeams)
+	for i = 1, #dirtyBlueList do
+		syncTeamTimedBuffParam(dirtyBlueList[i], blueBuffUnits, "moba_buff_blue_until")
 	end
 
 	-- Hand of Baron expiration
@@ -1239,8 +1295,10 @@ local function updateTimedBuffsAndBurns(curFrame)
 			for i = 1, #sideTeams do
 				spSetTeamRulesParam(sideTeams[i], "moba_buff_baron_until", 0, PUBLIC_ACCESS)
 			end
-			for u, uSide in pairs(baronAppliedUnits) do
-				if uSide == side then
+			local baronUnitIds = sortedKeys(baronAppliedUnits)
+			for i = 1, #baronUnitIds do
+				local u = baronUnitIds[i]
+				if baronAppliedUnits[u] == side then
 					clearBaronFromUnit(u)
 				end
 			end
@@ -1249,25 +1307,33 @@ local function updateTimedBuffsAndBurns(curFrame)
 
 	-- Red Buff Burn DoT ticks (+18 total = 3 ticks of 6 dmg over 3s)
 	applyingBurn = true
-	for targetID, burn in pairs(activeBurns) do
-		if not isUnitAlive(targetID) then
-			activeBurns[targetID] = nil
-		elseif curFrame >= burn.nextTickFrame then
-			local src = isUnitAlive(burn.attackerID) and burn.attackerID or nil
-			spAddUnitDamage(targetID, RED_BURN_DMG_PER_TICK, 0, src)
-			burn.remainingTicks = burn.remainingTicks - 1
-			if burn.remainingTicks <= 0 then
+	local burnTargets = sortedKeys(activeBurns)
+	for i = 1, #burnTargets do
+		local targetID = burnTargets[i]
+		local burn = activeBurns[targetID]
+		if burn then
+			if not isUnitAlive(targetID) then
 				activeBurns[targetID] = nil
-			else
-				burn.nextTickFrame = curFrame + SIM_FPS
+			elseif curFrame >= burn.nextTickFrame then
+				local src = isUnitAlive(burn.attackerID) and burn.attackerID or nil
+				spAddUnitDamage(targetID, RED_BURN_DMG_PER_TICK, 0, src)
+				burn.remainingTicks = burn.remainingTicks - 1
+				if burn.remainingTicks <= 0 then
+					activeBurns[targetID] = nil
+				else
+					burn.nextTickFrame = curFrame + SIM_FPS
+				end
 			end
 		end
 	end
 	applyingBurn = false
 
 	-- Prune stale lastDamager entries
-	for u, rec in pairs(lastDamager) do
-		if (curFrame - rec.frame) > LAST_DAMAGER_TTL_FRAMES or not isUnitAlive(u) then
+	local damagerIds = sortedKeys(lastDamager)
+	for i = 1, #damagerIds do
+		local u = damagerIds[i]
+		local rec = lastDamager[u]
+		if not rec or (curFrame - rec.frame) > LAST_DAMAGER_TTL_FRAMES or not isUnitAlive(u) then
 			lastDamager[u] = nil
 		end
 	end
@@ -1314,10 +1380,12 @@ local function setupFromLayout()
 
 	-- 12 Standard jungle camps
 	camps = {}
+	campOrder = {}
 	local campList = layout.jungleCamps or {}
 	for i = 1, #campList do
 		local c = campList[i]
 		local ax, az = mapFracToWorld(c.x, c.z)
+		campOrder[#campOrder + 1] = c.id
 		camps[c.id] = {
 			id = c.id,
 			def = c,
@@ -1339,11 +1407,13 @@ local function setupFromLayout()
 
 	-- Scuttle crabs
 	scuttles = {}
+	scuttleOrder = {}
 	local scuttleIDs = { "scuttle_top", "scuttle_bot" }
 	for i = 1, #scuttleIDs do
 		local sID = scuttleIDs[i]
 		local sDef = ro[sID]
 		if sDef and sDef.patrol and #sDef.patrol > 0 then
+			scuttleOrder[#scuttleOrder + 1] = sID
 			local worldPatrol = {}
 			local minX, maxX = math.huge, -math.huge
 			local minZ, maxZ = math.huge, -math.huge
@@ -1479,14 +1549,20 @@ function gadget:GameFrame(frame)
 		setupFromLayout()
 	end
 
-	-- 15-frame jungle/epic/scuttle/shrine update
+	-- 15-frame jungle/epic/scuttle/shrine update (deterministic order)
 	if (frame % TICK_INTERVAL) == 0 then
-		for _, camp in pairs(camps) do
-			updateCamp(camp, frame)
+		for i = 1, #campOrder do
+			local camp = camps[campOrder[i]]
+			if camp then
+				updateCamp(camp, frame)
+			end
 		end
 
-		for _, sc in pairs(scuttles) do
-			updateScuttle(sc, frame)
+		for i = 1, #scuttleOrder do
+			local sc = scuttles[scuttleOrder[i]]
+			if sc then
+				updateScuttle(sc, frame)
+			end
 		end
 
 		updateShrines(frame)

@@ -577,6 +577,7 @@ describe('MutatorService', () => {
       'luarules/gadgets/zzz_mutator_buildoptions.lua',
       'luarules/gadgets/zzz_wr_telemetry.lua',
       'luaui/widgets/gui_wr_bug_report.lua',
+      'luaui/widgets/gui_wr_custom_unit_shape_fallback.lua',
       'modinfo.lua',
       'objects3d/zzz_test_prism_tank.s3o',
       'scripts/zzz_test_prism_tank.lua',
@@ -2456,6 +2457,7 @@ describe('MutatorService standalone units & validation', () => {
       'luarules/gadgets/zzz_tier_start.lua',
       'luarules/gadgets/zzz_wr_telemetry.lua',
       'luaui/widgets/gui_wr_bug_report.lua',
+      'luaui/widgets/gui_wr_custom_unit_shape_fallback.lua',
       'modinfo.lua',
     ]);
     expect(featOnlyZip.texts['modinfo.lua']).toContain(`"${baseGameType}"`);
@@ -3458,6 +3460,7 @@ describe('MutatorService standalone units & validation', () => {
     expect(listZipEntries(vanillaStd.archivePath)).toEqual([
       'luarules/gadgets/zzz_wr_telemetry.lua',
       'luaui/widgets/gui_wr_bug_report.lua',
+      'luaui/widgets/gui_wr_custom_unit_shape_fallback.lua',
       'modinfo.lua',
     ]);
 

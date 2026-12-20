@@ -27,19 +27,26 @@ function luaQuote(value: string): string {
 const POPUP_TURRET_SOURCES = new Set(['armpb', 'armamb', 'corvipe']);
 
 const TOWER_WEAPON_TUNING: Readonly<
-  Record<string, { readonly dmgMult: number; readonly reloadMult: number }>
+  Record<
+    string,
+    {
+      readonly dmgMult: number;
+      readonly reloadMult: number;
+      readonly minWeaponRange?: number;
+    }
+  >
 > = {
-  zzz_td_twr_hlt: { dmgMult: 1.55, reloadMult: 0.85 },
+  zzz_td_twr_hlt: { dmgMult: 1.85, reloadMult: 0.72 },
   zzz_td_twr_claw: { dmgMult: 1.75, reloadMult: 1.0 },
-  zzz_td_twr_guard: { dmgMult: 1.35, reloadMult: 0.85 },
-  zzz_td_twr_pun: { dmgMult: 1.35, reloadMult: 0.85 },
-  zzz_td_twr_pb: { dmgMult: 1.35, reloadMult: 0.85 },
+  zzz_td_twr_guard: { dmgMult: 2.2, reloadMult: 0.65 },
+  zzz_td_twr_pun: { dmgMult: 2.5, reloadMult: 0.6 },
+  zzz_td_twr_pb: { dmgMult: 1.6, reloadMult: 0.75 },
   zzz_td_twr_vipe: { dmgMult: 1.9, reloadMult: 0.65 },
   zzz_td_twr_anni: { dmgMult: 1.4, reloadMult: 0.45 },
-  zzz_td_twr_doom: { dmgMult: 1.65, reloadMult: 0.6 },
+  zzz_td_twr_doom: { dmgMult: 1.95, reloadMult: 0.52, minWeaponRange: 800 },
   zzz_td_twr_flak: { dmgMult: 1.3, reloadMult: 1.0 },
-  zzz_td_twr_cir: { dmgMult: 1.35, reloadMult: 0.9 },
-  zzz_td_twr_mercury: { dmgMult: 1.5, reloadMult: 0.7 },
+  zzz_td_twr_cir: { dmgMult: 0.96, reloadMult: 1.0 },
+  zzz_td_twr_mercury: { dmgMult: 2.0, reloadMult: 0.62 },
 };
 
 /**
@@ -106,7 +113,13 @@ export function buildTdTweakDefs(): string {
     '    for _, wd in pairs(ud.weapondefs) do',
     '      if type(wd) == "table" then',
     '        wd.energypershot = 0',
-    '        wd.energycost = 0',
+    '        if wd.stockpile then',
+    '          wd.stockpile = false',
+    '          wd.stockpiletime = nil',
+    '        end',
+    '        if cfg.minWeaponRange and tonumber(wd.range) and tonumber(wd.range) > 0 then',
+    '          wd.range = math.max(tonumber(wd.range), cfg.minWeaponRange)',
+    '        end',
     '        if cfg.rangeOverride then',
     '          wd.range = math.min(tonumber(wd.range) or cfg.rangeOverride, cfg.rangeOverride)',
     '        end',
@@ -225,7 +238,13 @@ export function buildTdTweakDefs(): string {
         ? [`rangeOverride = ${tower.rangeOverride}`]
         : []),
       ...(tuning
-        ? [`dmgMult = ${tuning.dmgMult}`, `reloadMult = ${tuning.reloadMult}`]
+        ? [
+            `dmgMult = ${tuning.dmgMult}`,
+            `reloadMult = ${tuning.reloadMult}`,
+            ...(tuning.minWeaponRange !== undefined
+              ? [`minWeaponRange = ${tuning.minWeaponRange}`]
+              : []),
+          ]
         : []),
       ...(isPopup ? ['isPopup = true'] : []),
       ...(isSensor ? ['isSensor = true'] : []),

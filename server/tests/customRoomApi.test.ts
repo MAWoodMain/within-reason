@@ -3070,6 +3070,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(vanillaEntries).toEqual([
       'luarules/gadgets/zzz_wr_telemetry.lua',
       'luaui/widgets/gui_wr_bug_report.lua',
+      'luaui/widgets/gui_wr_custom_unit_shape_fallback.lua',
       'modinfo.lua',
     ]);
 

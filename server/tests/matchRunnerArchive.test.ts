@@ -147,6 +147,61 @@ describe('matchReportingSession parsers & rate limiter', () => {
     expect(parseLuaReportMessage('OTHER_PREFIX:{}')).toBeNull();
   });
 
+  it('filters benign BAR startup console lines while keeping real errors', () => {
+    const parsed = parseLuaReportMessage(
+      'WR_REPORT:' +
+        JSON.stringify({
+          category: 'bug',
+          note: 'unit bug',
+          gameFrame: 900,
+          context: {
+            gameFrame: 900,
+            recentErrors: [
+              'Failed to load: unit_catalogue.lua  (no GetInfo() call)',
+              'Failed to load: blueprints.lua  (no GetInfo() call)',
+              'Failed to load: tf_weather.lua  (no GetInfo() call)',
+              'Error: [SetConfigInt] key "AdvSky" is deprecated',
+              '[weapondefs.lua] Error: removed ceg_test_projectile_unit_ceg_test_projectile weaponDef, missing model',
+              'Grass: Failed to load image for grass: bitmaps/grass.png',
+              'Error in Update(): [string "foo.lua"]:42: attempt to index nil value',
+              'Sync error at frame 900',
+              'Removed widget: Broken Widget',
+              'Removed gadget: zzz_broken_gadget',
+              'Failed to load: broken_widget.lua (syntax error near end)',
+            ],
+          },
+        }),
+    );
+
+    expect(parsed).not.toBeNull();
+    expect(parsed!.context?.recentErrors).toEqual([
+      'Error in Update(): [string "foo.lua"]:42: attempt to index nil value',
+      'Sync error at frame 900',
+      'Removed widget: Broken Widget',
+      'Removed gadget: zzz_broken_gadget',
+      'Failed to load: broken_widget.lua (syntax error near end)',
+    ]);
+
+    // When all reported lines are benign startup noise, recentErrors is omitted
+    const benignOnly = parseLuaReportMessage(
+      'WR_REPORT:' +
+        JSON.stringify({
+          category: 'note',
+          note: 'balance feedback',
+          gameFrame: 900,
+          context: {
+            gameFrame: 900,
+            recentErrors: [
+              'Failed to load: unit_catalogue.lua  (no GetInfo() call)',
+              'Error: [SetConfigInt] key "AdvSky" is deprecated',
+            ],
+          },
+        }),
+    );
+    expect(benignOnly).not.toBeNull();
+    expect(benignOnly!.context?.recentErrors).toBeUndefined();
+  });
+
   it('parses WR_TELEMETRY: for TD, MOBA, and Standard and rejects malformed payloads', () => {
     const td = parseLuaTelemetryMessage(
       'WR_TELEMETRY:' +
@@ -570,6 +625,156 @@ describe('MatchReportingSession integration with MatchArchiveService', () => {
     expect(detail?.telemetry?.gameFrame).toBe(9000);
     expect(detail?.telemetry?.waveReached).toBe(9);
     expect(detail?.telemetry?.livesRemaining).toBe(14);
+
+    await session.finalize({ finalStatus: 'STOPPED' });
+  });
+
+  it('does not misclassify standard match as draw when SERVER_GAMEOVER has empty winningAllyTeams but telemetry.winner is set', async () => {
+    const runStandardCase = async (opts: {
+      gameMode?: 'standard' | 'moba';
+      telemetryWinner?: number | string | null;
+      sendTelemetry?: boolean;
+      winningAllyTeams?: number[];
+    }) => {
+      const archiveDir = makeTempDir('wr-archive-outcome-');
+      const archiveService = new MatchArchiveService({ archiveDir });
+      let fakeNow = Date.parse('2026-12-20T19:00:00.000Z');
+
+      const session = new MatchReportingSession({
+        archiveService,
+        nowMs: () => fakeNow,
+        metadata: {
+          roomId: 'room-outcome',
+          roomMode: 'custom',
+          gameMode: opts.gameMode ?? 'standard',
+          mapName: 'Supreme Isthmus v2.1',
+          engineVersion: '2026.09.03',
+          gameType: 'Beyond All Reason test',
+          players: [
+            { name: 'Alice', teamId: 0, allyTeamId: 0, isSpectator: false },
+            { name: 'Bob', teamId: 1, allyTeamId: 1, isSpectator: false },
+          ],
+        },
+      });
+
+      const matchId = await session.start();
+      session.markLive();
+      fakeNow += 300_000; // 05:00
+
+      if (opts.sendTelemetry !== false) {
+        session.handleLuaMsg(
+          0,
+          'WR_TELEMETRY:' +
+            JSON.stringify({
+              gameMode: opts.gameMode ?? 'standard',
+              gameFrame: 9000,
+              durationSec: 300,
+              ...(opts.telemetryWinner !== undefined
+                ? { winner: opts.telemetryWinner }
+                : {}),
+              teamCount: 2,
+            }),
+        );
+      }
+
+      session.recordGameOver(opts.winningAllyTeams ?? []);
+      const summary = await session.finalize({
+        finalStatus: 'STOPPED',
+        detailOrError: 'Match ended cleanly',
+      });
+      const detail = await archiveService.getMatchDetail(matchId!);
+      return { summary, detail };
+    };
+
+    // AllyTeam 1 won (telemetry.winner = 1, SERVER_GAMEOVER winningAllyTeams = [])
+    const win1 = await runStandardCase({ telemetryWinner: 1, winningAllyTeams: [] });
+    expect(win1.detail?.meta.outcome.status).toBe('completed');
+    expect(win1.detail?.meta.outcome.winner).toBe(1);
+    expect(win1.detail?.meta.outcome.winningAllyTeams).toEqual([1]);
+    expect(win1.detail?.meta.outcome.result).toBe('unknown');
+    expect(win1.summary?.outcomeSummary).toBe('Team 2 Victory (05:00)');
+
+    // AllyTeam 0 won (telemetry.winner = 0, SERVER_GAMEOVER winningAllyTeams = [])
+    const win0 = await runStandardCase({ telemetryWinner: 0, winningAllyTeams: [] });
+    expect(win0.detail?.meta.outcome.status).toBe('completed');
+    expect(win0.detail?.meta.outcome.winner).toBe(0);
+    expect(win0.detail?.meta.outcome.winningAllyTeams).toEqual([0]);
+    expect(win0.detail?.meta.outcome.result).toBe('unknown');
+    expect(win0.summary?.outcomeSummary).toBe('Team 1 Victory (05:00)');
+
+    // String winner (e.g. "blue" in MOBA with empty SERVER_GAMEOVER winningAllyTeams)
+    const winBlue = await runStandardCase({
+      gameMode: 'moba',
+      telemetryWinner: 'blue',
+      winningAllyTeams: [],
+    });
+    expect(winBlue.detail?.meta.outcome.status).toBe('completed');
+    expect(winBlue.detail?.meta.outcome.winner).toBe('blue');
+    expect(winBlue.detail?.meta.outcome.winningAllyTeams).toBeUndefined();
+    expect(winBlue.detail?.meta.outcome.result).toBe('unknown');
+    expect(winBlue.summary?.outcomeSummary).toBe('Blue Victory (05:00)');
+
+    // True draw: winner = null and winningAllyTeams = []
+    const drawNull = await runStandardCase({ telemetryWinner: null, winningAllyTeams: [] });
+    expect(drawNull.detail?.meta.outcome.status).toBe('completed');
+    expect(drawNull.detail?.meta.outcome.winner).toBeNull();
+    expect(drawNull.detail?.meta.outcome.winningAllyTeams).toBeUndefined();
+    expect(drawNull.detail?.meta.outcome.result).toBe('draw');
+    expect(drawNull.summary?.outcomeSummary).toBe('Draw (05:00)');
+
+    // True draw: no telemetry / winner = undefined and winningAllyTeams = []
+    const drawNoTelemetry = await runStandardCase({
+      sendTelemetry: false,
+      winningAllyTeams: [],
+    });
+    expect(drawNoTelemetry.detail?.meta.outcome.status).toBe('completed');
+    expect(drawNoTelemetry.detail?.meta.outcome.winner).toBeUndefined();
+    expect(drawNoTelemetry.detail?.meta.outcome.winningAllyTeams).toBeUndefined();
+    expect(drawNoTelemetry.detail?.meta.outcome.result).toBe('draw');
+    expect(drawNoTelemetry.summary?.outcomeSummary).toBe('Draw (05:00)');
+  });
+
+  it('keeps clientErrorCount at 0 when client report only contains benign BAR startup noise', async () => {
+    const archiveDir = makeTempDir('wr-archive-benign-err-');
+    const archiveService = new MatchArchiveService({ archiveDir });
+    const session = new MatchReportingSession({
+      archiveService,
+      metadata: {
+        roomId: 'room-benign',
+        roomMode: 'custom',
+        gameMode: 'standard',
+        mapName: 'Red Comet Remake 1.8',
+        engineVersion: '2026.09.03',
+        gameType: 'BAR',
+        players: [{ name: 'Alice', teamId: 0, allyTeamId: 0, isSpectator: false }],
+      },
+    });
+    const matchId = await session.start();
+    session.markLive();
+
+    session.handleLuaMsg(
+      0,
+      'WR_REPORT:' +
+        JSON.stringify({
+          category: 'balance',
+          note: 'checking custom unit balance',
+          gameFrame: 1200,
+          context: {
+            gameFrame: 1200,
+            recentErrors: [
+              'Failed to load: unit_catalogue.lua  (no GetInfo() call)',
+              'Failed to load: blueprints.lua  (no GetInfo() call)',
+              'Error: [SetConfigInt] key "AdvSky" is deprecated',
+            ],
+          },
+        }),
+    );
+    await session.flushPendingWrites();
+
+    const detail = await archiveService.getMatchDetail(matchId!);
+    expect(detail?.reports).toHaveLength(1);
+    expect(detail?.reports[0].context?.recentErrors).toBeUndefined();
+    expect(detail?.meta.clientErrorCount).toBe(0);
 
     await session.finalize({ finalStatus: 'STOPPED' });
   });

@@ -34,7 +34,8 @@ local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spSetUnitTarget = Spring.SetUnitTarget
-local spGetCommandQueue = Spring.GetCommandQueue
+local spGetUnitCommandCount = Spring.GetUnitCommandCount
+local spGetCommandQueue = (not spGetUnitCommandCount) and Spring.GetCommandQueue or nil
 local spEcho = Spring.Echo
 
 local CMD_MOVE = CMD.MOVE
@@ -46,6 +47,7 @@ local mathFloor = math.floor
 local mathMax = math.max
 local mathMin = math.min
 local stringFind = string.find
+local tableSort = table.sort
 
 --------------------------------------------------------------------------------
 -- Constants
@@ -136,6 +138,18 @@ local turretLockUntil = {} -- [turretID] = frame
 --------------------------------------------------------------------------------
 -- Helpers
 --------------------------------------------------------------------------------
+local function sortedKeys(tbl)
+	local keys = {}
+	if type(tbl) ~= "table" then
+		return keys
+	end
+	for k in pairs(tbl) do
+		keys[#keys + 1] = k
+	end
+	tableSort(keys)
+	return keys
+end
+
 local function numGameParam(key, defaultVal)
 	local v = spGetGameRulesParam(key)
 	if v == nil then
@@ -749,7 +763,9 @@ local function updateLaneMinion(unitID, m, curFrame)
 	end
 
 	-- Resume marching with CMD.FIGHT when idle, waypoint advanced, or aggro ended
-	local qLen = spGetCommandQueue and spGetCommandQueue(unitID, 0) or 0
+	local qLen = (spGetUnitCommandCount and spGetUnitCommandCount(unitID))
+		or (spGetCommandQueue and spGetCommandQueue(unitID, 0))
+		or 0
 	if type(qLen) ~= "number" then
 		qLen = 0
 	end
@@ -761,7 +777,10 @@ end
 
 local function updateTurretLocks(curFrame)
 	local maxSq = TURRET_HELP_RADIUS * TURRET_HELP_RADIUS
-	for turretID, targetID in pairs(turretLock) do
+	local lockedTurrets = sortedKeys(turretLock)
+	for i = 1, #lockedTurrets do
+		local turretID = lockedTurrets[i]
+		local targetID = turretLock[turretID]
 		local expired = (curFrame >= (turretLockUntil[turretID] or 0))
 		if expired or not isUnitAlive(turretID) or not isUnitAlive(targetID) then
 			turretLock[turretID] = nil
@@ -809,9 +828,12 @@ local function updateAurasAndBaronMinions(curFrame)
 		cmds = collectLivingCommandersBySide()
 	end
 
+	local minionIds = sortedKeys(minions)
 	local supers = { [0] = {}, [1] = {} }
-	for u, m in pairs(minions) do
-		if m.role == "super" and isUnitAlive(u) then
+	for idx = 1, #minionIds do
+		local u = minionIds[idx]
+		local m = minions[u]
+		if m and m.role == "super" and isUnitAlive(u) then
 			local sx, _, sz = spGetUnitPosition(u)
 			if sx and sz then
 				local list = supers[m.side]
@@ -823,49 +845,54 @@ local function updateAurasAndBaronMinions(curFrame)
 	local superRadSq = SUPER_AURA_RADIUS * SUPER_AURA_RADIUS
 	local baronRadSq = BARON_MINION_RADIUS * BARON_MINION_RADIUS
 
-	for u, m in pairs(minions) do
-		if isUnitAlive(u) then
-			local ux, _, uz = spGetUnitPosition(u)
-			if ux and uz then
-				-- Super Minion Aura (+20% damage, +15% speed)
-				local wantSuper = false
-				if m.role ~= "super" then
-					local sList = supers[m.side]
-					for i = 1, #sList do
-						local sp = sList[i]
-						if distSq2D(ux, uz, sp.x, sp.z) <= superRadSq then
-							wantSuper = true
-							break
+	for idx = 1, #minionIds do
+		local u = minionIds[idx]
+		local m = minions[u]
+		if m then
+			if isUnitAlive(u) then
+				local ux, _, uz = spGetUnitPosition(u)
+				if ux and uz then
+					-- Super Minion Aura (+20% damage, +15% speed)
+					local wantSuper = false
+					if m.role ~= "super" then
+						local sList = supers[m.side]
+						for i = 1, #sList do
+							local sp = sList[i]
+							if distSq2D(ux, uz, sp.x, sp.z) <= superRadSq then
+								wantSuper = true
+								break
+							end
 						end
 					end
-				end
-				setSuperAura(u, wantSuper)
+					setSuperAura(u, wantSuper)
 
-				-- Baron Minion Empowerment (+35% range, +30% damage, +25% maxHealth)
-				local wantBaron = false
-				if baronActive[m.side] and cmds then
-					local cList = cmds[m.side]
-					for i = 1, #cList do
-						local cp = cList[i]
-						if distSq2D(ux, uz, cp.x, cp.z) <= baronRadSq then
-							wantBaron = true
-							break
+					-- Baron Minion Empowerment (+35% range, +30% damage, +25% maxHealth)
+					local wantBaron = false
+					if baronActive[m.side] and cmds then
+						local cList = cmds[m.side]
+						for i = 1, #cList do
+							local cp = cList[i]
+							if distSq2D(ux, uz, cp.x, cp.z) <= baronRadSq then
+								wantBaron = true
+								break
+							end
 						end
 					end
+					setBaronMinionBuff(u, wantBaron)
 				end
-				setBaronMinionBuff(u, wantBaron)
+			else
+				setSuperAura(u, false)
+				setBaronMinionBuff(u, false)
+				minions[u] = nil
 			end
-		else
-			setSuperAura(u, false)
-			setBaronMinionBuff(u, false)
-			minions[u] = nil
 		end
 	end
 
 	-- Clear any leftover baron buffs if side buff expired
 	if not blueBaron and not redBaron then
-		for u in pairs(baronMinionUnits) do
-			setBaronMinionBuff(u, false)
+		local baronIds = sortedKeys(baronMinionUnits)
+		for i = 1, #baronIds do
+			setBaronMinionBuff(baronIds[i], false)
 		end
 	end
 end
@@ -884,7 +911,10 @@ local function cacheUnitDefs()
 		return
 	end
 
-	for udID, ud in pairs(UnitDefs) do
+	local udIDs = sortedKeys(UnitDefs)
+	for i = 1, #udIDs do
+		local udID = udIDs[i]
+		local ud = UnitDefs[udID]
 		local name = ud and ud.name
 		if name then
 			defIDByName[name] = udID
@@ -991,10 +1021,19 @@ function gadget:GameFrame(frame)
 		processSpawnQueue(frame)
 	end
 
-	-- Staggered 15-frame lane AI (bucketed by unitID % 15)
+	-- Staggered 15-frame lane AI (bucketed by unitID % 15, deterministic ascending unitID order)
 	local bucket = frame % AI_BUCKET_COUNT
-	for unitID, m in pairs(minions) do
+	local bucketUnits = {}
+	for unitID in pairs(minions) do
 		if (unitID % AI_BUCKET_COUNT) == bucket then
+			bucketUnits[#bucketUnits + 1] = unitID
+		end
+	end
+	tableSort(bucketUnits)
+	for i = 1, #bucketUnits do
+		local unitID = bucketUnits[i]
+		local m = minions[unitID]
+		if m then
 			updateLaneMinion(unitID, m, frame)
 		end
 	end
@@ -1067,7 +1106,10 @@ function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weap
 	-- Allied turrets within 580 elmos lock onto the aggressor Commander
 	if moba.turretMeta then
 		local tRadSq = TURRET_HELP_RADIUS * TURRET_HELP_RADIUS
-		for turretID, meta in pairs(moba.turretMeta) do
+		local turretIds = sortedKeys(moba.turretMeta)
+		for i = 1, #turretIds do
+			local turretID = turretIds[i]
+			local meta = moba.turretMeta[turretID]
 			if meta and meta.side == victimSide and isUnitAlive(turretID) then
 				local tx, _, tz = spGetUnitPosition(turretID)
 				if tx and tz and distSq2D(tx, tz, ax, az) <= tRadSq then
@@ -1083,6 +1125,7 @@ function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weap
 	local laneTeam = getLaneTeam(victimSide)
 	local nearby = laneTeam and spGetUnitsInCylinder(ax, az, MINION_HELP_RADIUS, laneTeam) or nil
 	if nearby then
+		tableSort(nearby)
 		for i = 1, #nearby do
 			local mu = nearby[i]
 			local m = minions[mu]
@@ -1121,8 +1164,10 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	turretLock[unitID] = nil
 	turretLockUntil[unitID] = nil
 
-	for turretID, lockedTarget in pairs(turretLock) do
-		if lockedTarget == unitID then
+	local lockedTurrets = sortedKeys(turretLock)
+	for i = 1, #lockedTurrets do
+		local turretID = lockedTurrets[i]
+		if turretLock[turretID] == unitID then
 			turretLock[turretID] = nil
 			turretLockUntil[turretID] = nil
 		end

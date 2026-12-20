@@ -75,14 +75,14 @@ local RESOURCE_CAP = 1000000
 local DEFAULT_DETECTOR_RADIUS = 650
 local EXP_FLOAT_EPSILON = 0.0005
 local CREEP_TIER_XP = {
-	[1] = 0.018,
-	[2] = 0.028,
-	[3] = 0.045,
-	[4] = 0.070,
-	[5] = 0.110,
+	[1] = 0.010,
+	[2] = 0.016,
+	[3] = 0.026,
+	[4] = 0.042,
+	[5] = 0.068,
 }
-local BOSS_XP_MULT = 1.8
-local KILL_XP_BONUS_RATIO = 0.35
+local BOSS_XP_MULT = 1.6
+local KILL_XP_BONUS_RATIO = 0.20
 
 local active = false
 local gameStarted = false
@@ -489,7 +489,7 @@ local function computeCreepXpWeight(creepMeta, unitDefID)
 		baseXp = baseXp * BOSS_XP_MULT
 	end
 	local curWave = tonumber(spGetGameRulesParam and spGetGameRulesParam("td_wave") or 1) or 1
-	local waveMult = 1.0 + mathMin(1.5, mathMax(0, curWave - 1) * 0.04)
+	local waveMult = 1.0 + mathMin(0.60, mathMax(0, curWave - 1) * 0.02)
 	return baseXp * waveMult
 end
 

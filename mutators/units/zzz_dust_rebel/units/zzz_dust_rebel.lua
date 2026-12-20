@@ -16,7 +16,7 @@ return {
     weapondefs = {
       main = {
         name="Rebel attack", weapontype="Cannon", turret=true,
-        range=260, reloadtime=1, burst=4, burstrate=0.075,
+        range=235, reloadtime=1, burst=4, burstrate=0.075,
         areaofeffect=8, noselfdamage=true, cratermult=0,
         weaponvelocity=880,
         soundstart="minigun2",

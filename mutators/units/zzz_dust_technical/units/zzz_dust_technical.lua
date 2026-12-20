@@ -1,7 +1,7 @@
 return {
   zzz_dust_technical = {
     objectname="zzz_dust_technical.s3o", script="zzz_dust_technical.lua", buildpic="zzz_dust_technical.png",
-    metalcost=105, energycost=945, buildtime=1680, health=555,
+    metalcost=120, energycost=1080, buildtime=1920, health=555,
     canmove=true, canpatrol=true, speed=124, turnrate=495,
     footprintx=3, footprintz=3, movementclass="TANK3",
     maxacc=0.095, maxdec=0.22, maxslope=14, maxwaterdepth=10,
@@ -21,7 +21,7 @@ return {
         weaponvelocity=880,
         soundstart="minigun2",
         gravityaffected=true,
-        damage={default=15, vtol=15, subs=0},
+        damage={default=13, vtol=13, subs=0},
       },
     },
     weapons={{def="MAIN", onlytargetcategory="SURFACE"}},

@@ -267,6 +267,28 @@ function sanitizeSelectedUnits(
   return units.length > 0 ? units : undefined;
 }
 
+const BENIGN_BAR_CONSOLE_SUBSTRINGS = [
+  '[setconfigint] key "advsky" is deprecated',
+  'removed ceg_test_projectile_unit_ceg_test_projectile weapondef, missing model',
+  'grass: failed to load image for grass:',
+];
+
+export function isBenignBarConsoleLine(line: string): boolean {
+  const low = line.toLowerCase();
+  if (low.includes('[wr bug]')) {
+    return true;
+  }
+  if (low.includes('failed to load:') && low.includes('(no getinfo() call)')) {
+    return true;
+  }
+  for (const needle of BENIGN_BAR_CONSOLE_SUBSTRINGS) {
+    if (low.includes(needle)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function sanitizeRecentErrors(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) {
     return undefined;
@@ -275,7 +297,7 @@ function sanitizeRecentErrors(raw: unknown): string[] | undefined {
   const errors: string[] = [];
   for (const item of raw) {
     const line = asTrimmedString(item, 512);
-    if (!line || seen.has(line)) {
+    if (!line || seen.has(line) || isBenignBarConsoleLine(line)) {
       continue;
     }
     seen.add(line);
@@ -1014,6 +1036,21 @@ export class MatchReportingSession {
           ? 'completed'
           : 'stopped';
 
+    const telemetryWinner = this.latestTelemetry?.winner;
+    const hasTelemetryWinner =
+      telemetryWinner !== undefined &&
+      telemetryWinner !== null &&
+      !(typeof telemetryWinner === 'string' && telemetryWinner.trim() === '');
+
+    const effectiveWinningAllyTeams: number[] =
+      this.winningAllyTeams.length > 0
+        ? [...this.winningAllyTeams]
+        : typeof telemetryWinner === 'number' &&
+            Number.isInteger(telemetryWinner) &&
+            telemetryWinner >= 0
+          ? [telemetryWinner]
+          : [];
+
     let result: MatchArchiveOutcome['result'];
     const rawTelemetryOutcome = this.latestTelemetry?.outcome?.toLowerCase();
     if (
@@ -1029,11 +1066,11 @@ export class MatchReportingSession {
     ) {
       result = 'defeat';
     } else if (this.gameOver) {
-      if (this.winningAllyTeams.length === 0) {
+      if (effectiveWinningAllyTeams.length === 0 && !hasTelemetryWinner) {
         result = 'draw';
       } else if (
         this.metadata.gameMode === 'td' &&
-        this.winningAllyTeams.includes(0)
+        effectiveWinningAllyTeams.includes(0)
       ) {
         result = 'victory';
       } else {
@@ -1043,11 +1080,9 @@ export class MatchReportingSession {
 
     return {
       status,
-      ...(this.latestTelemetry?.winner !== undefined
-        ? { winner: this.latestTelemetry.winner }
-        : {}),
-      ...(this.winningAllyTeams.length > 0
-        ? { winningAllyTeams: [...this.winningAllyTeams] }
+      ...(telemetryWinner !== undefined ? { winner: telemetryWinner } : {}),
+      ...(effectiveWinningAllyTeams.length > 0
+        ? { winningAllyTeams: effectiveWinningAllyTeams }
         : {}),
       ...(this.latestTelemetry?.waveReached !== undefined
         ? { waveReached: this.latestTelemetry.waveReached }
@@ -1083,8 +1118,20 @@ export class MatchReportingSession {
       if (outcome.result === 'draw') {
         return `Draw (${formatMatchClock(durationSec)})`;
       }
-      if (this.winningAllyTeams.length > 0) {
-        return `Team ${this.winningAllyTeams.map((t) => t + 1).join(', ')} Victory (${formatMatchClock(durationSec)})`;
+      const winningTeams =
+        outcome.winningAllyTeams && outcome.winningAllyTeams.length > 0
+          ? outcome.winningAllyTeams
+          : this.winningAllyTeams;
+      if (winningTeams.length > 0) {
+        return `Team ${winningTeams.map((t) => t + 1).join(', ')} Victory (${formatMatchClock(durationSec)})`;
+      }
+      if (typeof outcome.winner === 'number' && Number.isFinite(outcome.winner)) {
+        return `Team ${outcome.winner + 1} Victory (${formatMatchClock(durationSec)})`;
+      }
+      if (typeof outcome.winner === 'string' && outcome.winner.trim().length > 0) {
+        const trimmed = outcome.winner.trim();
+        const label = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+        return `${label} Victory (${formatMatchClock(durationSec)})`;
       }
       return `Match completed (${formatMatchClock(durationSec)})`;
     }

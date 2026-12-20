@@ -15,6 +15,7 @@ import {
 } from '@within-reason/shared';
 
 import { MutatorService } from '../src/mutators/index.js';
+import { buildTdTweakDefs } from '../src/rooms/tdTweakDefs.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -665,8 +666,9 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(cleanLua).not.toMatch(/\bDisableWidget\b/);
     expect(cleanLua).not.toMatch(/\bSaveConfigData\b/);
 
-    // Emits structured audit log for verification and allowlists universal bug reporter
+    // Emits structured audit log for verification and allowlists universal WR widgets (bug reporter, shape fallbacks, etc.)
     expect(cleanLua).toContain('TD_UI_AUDIT:kept=');
+    expect(cleanLua).toContain('stringSub(base, 1, 7) == "gui_wr_"');
     expect(cleanLua).toContain('gui_wr_bug_report.lua');
     expect(cleanLua).toContain('within reason bug reporter');
   });
@@ -753,7 +755,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     ]);
   });
 
-  it('scales late-wave TD pressure via higher creep counts, flatter HP growth, and stronger bounties', () => {
+  it('keeps late-wave horde counts while bounding W15-W30 cumulative metal, HP curve, and Endless W42 air', () => {
     const wavesLua = fs.readFileSync(
       path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
       'utf8',
@@ -767,12 +769,51 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
         '-c',
         [
           'import ctypes as C, ctypes.util, re, sys',
-          'src = open(sys.argv[1]).read()',
-          'm_hp = re.search(r"local function computeWaveHpMult\\b.*?\\nend", src, re.S)',
-          'm_cnt = re.search(r"local function computeWaveCountMult\\b.*?\\nend", src, re.S)',
-          'm_bnt = re.search(r"local function computeWaveBountyMult\\b.*?\\nend", src, re.S)',
-          'assert m_hp and m_cnt and m_bnt, "Missing wave scaling functions"',
-          'script = f"""local mathMax, mathMin, mathFloor = math.max, math.min, math.floor\\n{m_hp.group(0)}\\n{m_cnt.group(0)}\\n{m_bnt.group(0)}\\nassert(computeWaveCountMult(1) == 1.0, "W1 countMult")\\nassert(computeWaveCountMult(9) == 1.0, "W9 countMult")\\nassert(computeWaveCountMult(20) >= 1.8, "W20 countMult should be >= 1.8")\\nassert(computeWaveCountMult(25) >= 2.3, "W25 countMult should be >= 2.3")\\nassert(computeWaveHpMult(25, 1.0) < 40, "W25 hpMult should stay far below old 195x wall")\\nassert(computeWaveHpMult(25, 1.0) > computeWaveHpMult(15, 1.0) * 2.0, "HP still escalates W15->W25")\\nassert(computeWaveBountyMult(25, 1.0) >= 4.0, "W25 bountyMult should scale aggressively")\\n"""',
+          'waves_src = open(sys.argv[1]).read()',
+          'cat_src = open(sys.argv[2]).read()',
+          'def ext(name):',
+          '  m = re.search(rf"local function {name}\\b.*?\\nend", waves_src, re.S)',
+          '  assert m, f"Missing {name}"',
+          '  return m.group(0)',
+          'm_clr = re.search(r"local baseClear\\n.*?local clearBonus = mathFloor\\(baseClear \\* diffBounty \\+ 0\\.5\\)", waves_src, re.S)',
+          'assert m_clr, "Missing clearBonus calculation in enterPrepAfterWave"',
+          'fns = "\\n\\n".join(ext(n) for n in ["hasDomain","computeWaveHpMult","computeWaveCountMult","computeWaveBountyMult","computeWaveSpeedMult","getSortedDomainPool","pickCreep","isDomainEnabled","getWaveBlueprint","familyPreview","buildWavePlan"])',
+          'script = f"""local mathMax, mathMin, mathFloor, mathAbs = math.max, math.min, math.floor, math.abs',
+          'local MAX_SPLIT_DEPTH = 8',
+          'local catMod = (function()',
+          '{cat_src}',
+          'end)()',
+          'local catalog = catMod.build({{ td_difficulty = "normal" }})',
+          'local function getTD() return {{ catalog = catalog }} end',
+          '{fns}',
+          'assert(computeWaveCountMult(1) == 1.0, "W1 countMult")',
+          'assert(computeWaveCountMult(9) == 1.0, "W9 countMult")',
+          'assert(computeWaveCountMult(20) >= 1.8, "W20 countMult should be >= 1.8")',
+          'assert(computeWaveCountMult(25) >= 2.3, "W25 countMult should be >= 2.3")',
+          'assert(computeWaveCountMult(30) >= 2.9, "W30 countMult should be >= 2.9")',
+          'assert(computeWaveBountyMult(1, 1.0) == 1.0, "W1 bountyMult")',
+          'assert(computeWaveBountyMult(10, 1.0) >= 1.40 and computeWaveBountyMult(10, 1.0) <= 1.50, "W10 bountyMult")',
+          'assert(computeWaveBountyMult(20, 1.0) >= 1.70 and computeWaveBountyMult(20, 1.0) <= 1.90, "W20 bountyMult")',
+          'assert(computeWaveBountyMult(30, 1.0) >= 1.95 and computeWaveBountyMult(30, 1.0) <= 2.25, "W30 bountyMult")',
+          'local diffBounty = catalog.difficulty.bountyMult',
+          'local cumMetal = catalog.difficulty.startMetal',
+          'local hpByWave, metalByWave = {{}}, {{}}',
+          'for currentWave = 1, 42 do',
+          '  local p = buildWavePlan(currentWave)',
+          '  {m_clr.group(0)}',
+          '  cumMetal = cumMetal + p.bountyTotal + clearBonus',
+          '  hpByWave[currentWave] = p.totalHp',
+          '  metalByWave[currentWave] = cumMetal',
+          'end',
+          'assert(metalByWave[15] >= 11500 and metalByWave[15] <= 15500, "W15 cumMetal out of range: " .. metalByWave[15])',
+          'assert(metalByWave[20] >= 23000 and metalByWave[20] <= 31000, "W20 cumMetal out of range: " .. metalByWave[20])',
+          'assert(metalByWave[25] >= 41000 and metalByWave[25] <= 53000, "W25 cumMetal out of range: " .. metalByWave[25])',
+          'assert(metalByWave[30] >= 68000 and metalByWave[30] <= 86000, "W30 cumMetal out of range: " .. metalByWave[30])',
+          'assert(hpByWave[20] >= 950000 and hpByWave[20] <= 1300000, "W20 HP out of range: " .. hpByWave[20])',
+          'assert(hpByWave[25] >= 2700000 and hpByWave[25] <= 3800000, "W25 HP out of range: " .. hpByWave[25])',
+          'assert(hpByWave[30] >= 13500000 and hpByWave[30] <= 19000000, "W30 HP out of range: " .. hpByWave[30])',
+          'assert(hpByWave[42] < hpByWave[41] * 2.0, "W42 air cliff too steep vs W41: " .. hpByWave[42] .. " vs " .. hpByWave[41])',
+          '"""',
           'libname = ctypes.util.find_library("lua5.4") or ctypes.util.find_library("lua5.3") or ctypes.util.find_library("lua")',
           'assert libname, "liblua not found"',
           'lua = C.CDLL(libname)',
@@ -791,10 +832,30 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
           'assert rc == 0, err',
         ].join('\n'),
         path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
+        path.join(TD_PACK_DIR, 'luarules/configs/zzz_td_catalog.lua'),
       ],
       { encoding: 'utf8' },
     );
     expect(pyCheck).toBe('');
+  });
+
+  it('omits invalid wd.energycost in buildTdTweakDefs and applies rebalanced tower tuning & categories', () => {
+    const lua = buildTdTweakDefs();
+    expect(lua).not.toContain('wd.energycost');
+    expect(lua).toContain('wd.energypershot = 0');
+    expect(lua).toContain('wd.stockpile = false');
+    expect(lua).toContain('minWeaponRange = 800');
+
+    expect(lua).toContain('"zzz_td_twr_hlt", { name = "Heavy Laser", description = "Twin heavy laser tower with strong mid-range DPS.", category = "basic", cost = 260, dmgMult = 1.85, reloadMult = 0.72 }');
+    expect(lua).toContain('"zzz_td_twr_guard", { name = "Gauntlet Plasma", description = "Twin plasma battery shelling wide AoE salvos over walls.", category = "splash", cost = 480, dmgMult = 2.2, reloadMult = 0.65 }');
+    expect(lua).toContain('"zzz_td_twr_pun", { name = "Agitator Plasma", description = "Heavy plasma artillery pounding dense armored packs.", category = "splash", cost = 620, dmgMult = 2.5, reloadMult = 0.6 }');
+    expect(lua).toContain('"zzz_td_twr_pb", { name = "Pit Bull", description = "Compact gauss cannon firing high-velocity armor-piercing rounds.", category = "heavy", cost = 420, dmgMult = 1.6, reloadMult = 0.75, isPopup = true }');
+    expect(lua).toContain('"zzz_td_twr_doom", { name = "Bulwark", description = "Tri-beam doomsday fortress shredding bosses and heavy columns.", category = "heavy", cost = 2200, dmgMult = 1.95, reloadMult = 0.52, minWeaponRange = 800 }');
+    expect(lua).toContain('"zzz_td_twr_cir", { name = "Chainsaw", description = "High-rate-of-fire AA missile battery for fast air intercept.", category = "anti_air", cost = 340, dmgMult = 0.96, reloadMult = 1 }');
+    expect(lua).toContain('"zzz_td_twr_mercury", { name = "Mercury AA", description = "Long-range heavy SAM launcher tuned to 1600 elmo arena coverage.", category = "anti_air", cost = 950, rangeOverride = 1600, dmgMult = 2, reloadMult = 0.62 }');
+
+    const pitBull = TD_BUILTIN_TOWERS.find((t) => t.id === 'zzz_td_twr_pb');
+    expect(pitBull?.category).toBe('heavy');
   });
 
   it('tracks organic combat XP, air crash kill attribution, minimap slave mode, and runtime GIT_SHA', () => {

@@ -94,6 +94,18 @@ if gadgetHandler:IsSyncedCode() then
 	local turretFallTimes = {}
 	local commanderDefNameByTeam = {}
 
+	local function sortedKeys(tbl)
+		local keys = {}
+		if type(tbl) ~= "table" then
+			return keys
+		end
+		for k in pairs(tbl) do
+			keys[#keys + 1] = k
+		end
+		table.sort(keys)
+		return keys
+	end
+
 	local function makeEmptySideStructures()
 		return {
 			fountain = nil,
@@ -230,13 +242,17 @@ if gadgetHandler:IsSyncedCode() then
 		commanderBuildOptionsConfigured = true
 
 		local isHeroOnly = moba.modOptions.commanderMode == "hero_only"
-		for udID, ud in pairs(UnitDefs) do
+		local udIDs = sortedKeys(UnitDefs)
+		for i = 1, #udIDs do
+			local udID = udIDs[i]
+			local ud = UnitDefs[udID]
 			if type(ud) == "table" and isCommanderUnitDef(ud) then
 				if GG.DynamicBuildOptions.Add then
 					GG.DynamicBuildOptions.Add(wardDefID, udID)
 				end
 				if isHeroOnly and GG.DynamicBuildOptions.Remove and type(ud.buildOptions) == "table" then
-					for _, optDefID in pairs(ud.buildOptions) do
+					for j = 1, #ud.buildOptions do
+						local optDefID = ud.buildOptions[j]
 						if optDefID and optDefID ~= wardDefID then
 							GG.DynamicBuildOptions.Remove(optDefID, udID)
 						end
@@ -281,7 +297,9 @@ if gadgetHandler:IsSyncedCode() then
 		if Spring.GetTeamInfo then
 			local _, leader, _, isAiTeam, _, _, customTeamKeys = Spring.GetTeamInfo(teamID)
 			if type(customTeamKeys) == "table" then
-				for _, v in pairs(customTeamKeys) do
+				local ckKeys = sortedKeys(customTeamKeys)
+				for i = 1, #ckKeys do
+					local v = customTeamKeys[ckKeys[i]]
 					if type(v) == "string" and v ~= "" then
 						parts[#parts + 1] = string.lower(v)
 					end
@@ -467,6 +485,7 @@ if gadgetHandler:IsSyncedCode() then
 				out[#out + 1] = tid
 			end
 		end
+		table.sort(out)
 		return out
 	end
 
@@ -767,7 +786,9 @@ if gadgetHandler:IsSyncedCode() then
 			if nMeta then
 				local sideStruct = api.structures[nMeta.side]
 				if sideStruct and sideStruct.nexusTurrets then
-					for _, ntID in pairs(sideStruct.nexusTurrets) do
+					local ntKeys = sortedKeys(sideStruct.nexusTurrets)
+					for i = 1, #ntKeys do
+						local ntID = sideStruct.nexusTurrets[ntKeys[i]]
 						if isUnitAlive(ntID) then
 							return true, "nexus_turrets_alive"
 						end
@@ -883,8 +904,10 @@ if gadgetHandler:IsSyncedCode() then
 			end
 		end
 
-		for tid, isHidden in pairs(moba.hiddenTeams) do
-			if isHidden and isTeamValid(tid) then
+		local hiddenIds = sortedKeys(moba.hiddenTeams)
+		for i = 1, #hiddenIds do
+			local tid = hiddenIds[i]
+			if moba.hiddenTeams[tid] and isTeamValid(tid) then
 				Spring.SetTeamRulesParam(tid, "moba_hidden_team", 1, PUBLIC_PARAM)
 			end
 		end
@@ -919,8 +942,10 @@ if gadgetHandler:IsSyncedCode() then
 		if not (Spring.GetTeamUnits and Spring.DestroyUnit) then
 			return
 		end
-		for tid, isHidden in pairs(moba.hiddenTeams) do
-			if isHidden and isTeamValid(tid) then
+		local hiddenIds = sortedKeys(moba.hiddenTeams)
+		for h = 1, #hiddenIds do
+			local tid = hiddenIds[h]
+			if moba.hiddenTeams[tid] and isTeamValid(tid) then
 				local units = Spring.GetTeamUnits(tid) or {}
 				for i = 1, #units do
 					local uid = units[i]
@@ -943,7 +968,9 @@ if gadgetHandler:IsSyncedCode() then
 		if not next(pendingHiddenCleanup) or not Spring.DestroyUnit then
 			return
 		end
-		for uid in pairs(pendingHiddenCleanup) do
+		local cleanupIds = sortedKeys(pendingHiddenCleanup)
+		for i = 1, #cleanupIds do
+			local uid = cleanupIds[i]
 			pendingHiddenCleanup[uid] = nil
 			if isUnitAlive(uid) and not mobaUnits[uid] then
 				Spring.DestroyUnit(uid, false, true)
@@ -1152,19 +1179,23 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 		if sideStruct.nexusTurrets then
-			for _, uid in pairs(sideStruct.nexusTurrets) do
+			local ntKeys = sortedKeys(sideStruct.nexusTurrets)
+			for i = 1, #ntKeys do
+				local uid = sideStruct.nexusTurrets[ntKeys[i]]
 				if isUnitAlive(uid) then
 					Spring.DestroyUnit(uid, true, false)
 				end
 			end
 		end
+		local tiers = { "t1", "t2", "t3" }
 		for i = 1, #LANES do
 			local laneState = sideStruct.lanes[LANES[i]]
 			if laneState then
 				if isUnitAlive(laneState.inhib) then
 					Spring.DestroyUnit(laneState.inhib, true, false)
 				end
-				for _, tid in pairs(laneState.turrets) do
+				for t = 1, #tiers do
+					local tid = laneState.turrets[tiers[t]]
 					if isUnitAlive(tid) then
 						Spring.DestroyUnit(tid, true, false)
 					end
@@ -1200,7 +1231,7 @@ if gadgetHandler:IsSyncedCode() then
 					if cx and cz then
 						local ddx, ddz = cx - ux, cz - uz
 						local dSq = ddx * ddx + ddz * ddz
-						if dSq < bestDistSq then
+						if dSq < bestDistSq or (dSq == bestDistSq and (bestTeam == nil or uTeam < bestTeam)) then
 							bestDistSq = dSq
 							bestTeam = uTeam
 						end
@@ -1477,8 +1508,10 @@ if gadgetHandler:IsSyncedCode() then
 			local sideStruct = moba.structures[tMeta.side]
 			if sideStruct then
 				if tMeta.tier == "nexus" then
-					for idx, ntID in pairs(sideStruct.nexusTurrets) do
-						if ntID == unitID then
+					local ntKeys = sortedKeys(sideStruct.nexusTurrets)
+					for i = 1, #ntKeys do
+						local idx = ntKeys[i]
+						if sideStruct.nexusTurrets[idx] == unitID then
 							sideStruct.nexusTurrets[idx] = nil
 							break
 						end
@@ -1695,8 +1728,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		if not platesExpired and frame > PLATING_END_FRAME then
 			platesExpired = true
-			for _, tMeta in pairs(moba.turretMeta) do
-				if tMeta.tier == "t1" and (tMeta.platesRemaining or 0) > 0 then
+			local turretIds = sortedKeys(moba.turretMeta)
+			for i = 1, #turretIds do
+				local tMeta = moba.turretMeta[turretIds[i]]
+				if tMeta and tMeta.tier == "t1" and (tMeta.platesRemaining or 0) > 0 then
 					tMeta.platesRemaining = 0
 				end
 			end
@@ -1705,21 +1740,27 @@ if gadgetHandler:IsSyncedCode() then
 		if frame > 0 and (frame % 30 == 0) then
 			if next(teamWards) then
 				local expiredWards = {}
-				for tid, list in pairs(teamWards) do
-					for i = #list, 1, -1 do
-						local w = list[i]
-						if not w or not isUnitAlive(w.unitID) then
-							table.remove(list, i)
-						elseif frame >= w.expireFrame then
-							table.remove(list, i)
-							expiredWards[#expiredWards + 1] = w.unitID
+				local wardTeams = sortedKeys(teamWards)
+				for t = 1, #wardTeams do
+					local tid = wardTeams[t]
+					local list = teamWards[tid]
+					if list then
+						for i = #list, 1, -1 do
+							local w = list[i]
+							if not w or not isUnitAlive(w.unitID) then
+								table.remove(list, i)
+							elseif frame >= w.expireFrame then
+								table.remove(list, i)
+								expiredWards[#expiredWards + 1] = w.unitID
+							end
+						end
+						if #list == 0 then
+							teamWards[tid] = nil
 						end
 					end
-					if #list == 0 then
-						teamWards[tid] = nil
-					end
 				end
-				if Spring.DestroyUnit then
+				if Spring.DestroyUnit and #expiredWards > 0 then
+					table.sort(expiredWards)
 					for i = 1, #expiredWards do
 						local wid = expiredWards[i]
 						if isUnitAlive(wid) then

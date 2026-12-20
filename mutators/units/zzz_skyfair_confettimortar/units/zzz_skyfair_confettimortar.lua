@@ -44,7 +44,7 @@ return {
         name = "Confetti Mortar",
         weapontype = "Cannon",
         range = 720,
-        reloadtime = 1.65,
+        reloadtime = 1.35,
         weaponvelocity = 450,
         areaofeffect = 166,
         edgeeffectiveness = 0.62,
@@ -65,7 +65,7 @@ return {
         impulseboost = 0,
         energypershot = 0,
         damage = {
-          default = 320,
+          default = 440,
           vtol = 0,
         },
         explosiongenerator = "custom:zzz_skyfair_confettimortar_impact",

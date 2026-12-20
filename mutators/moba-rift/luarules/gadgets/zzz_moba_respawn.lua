@@ -44,11 +44,33 @@ if gadgetHandler:IsSyncedCode() then
 	local pendingRespawns = {} -- [teamID] = { frame, defName, side }
 	local deathStreakByTeam = {} -- [teamID] = consecutive deaths without a kill
 
+	local function sortedKeys(tbl)
+		local keys = {}
+		if type(tbl) ~= "table" then
+			return keys
+		end
+		for k in pairs(tbl) do
+			keys[#keys + 1] = k
+		end
+		table.sort(keys)
+		return keys
+	end
+
+	local function adjustPendingRespawnGold(teamID, delta)
+		local entry = pendingRespawns[teamID]
+		if entry and entry.savedGold ~= nil then
+			entry.savedGold = math.max(0, (tonumber(entry.savedGold) or 0) + (tonumber(delta) or 0))
+		end
+	end
+
 	local function getMoba()
 		if not moba then
 			moba = GG.Moba
 		end
 		if moba and moba.active then
+			if moba.AdjustPendingRespawnGold ~= adjustPendingRespawnGold then
+				moba.AdjustPendingRespawnGold = adjustPendingRespawnGold
+			end
 			return moba
 		end
 		return nil
@@ -213,6 +235,7 @@ if gadgetHandler:IsSyncedCode() then
 				local fountainID = m.structures[side] and m.structures[side].fountain
 				local fountainAlive = isUnitAlive(fountainID)
 				local units = Spring.GetUnitsInCylinder(fx, fz, radius) or {}
+				table.sort(units)
 				local healedTeams = {}
 
 				for i = 1, #units do
@@ -376,7 +399,10 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		if damagers then
-			for assistTeam, hitFrame in pairs(damagers) do
+			local assistTeams = sortedKeys(damagers)
+			for i = 1, #assistTeams do
+				local assistTeam = assistTeams[i]
+				local hitFrame = damagers[assistTeam]
 				if assistTeam ~= attackerTeam and assistTeam ~= unitTeam and isVisibleTeam(m, assistTeam) then
 					local assistSide = m.GetSideForTeam(assistTeam)
 					if (vicSide == nil or assistSide ~= vicSide) and (curFrame - hitFrame) <= ASSIST_WINDOW_FRAMES then

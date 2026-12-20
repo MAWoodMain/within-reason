@@ -164,8 +164,13 @@ local function isAllowedWidget(w, ki)
 		return true
 	end
 
-	-- 1b. Allow universal Within Reason Bug Reporter widget
-	if base == "gui_wr_bug_report.lua" or nameLow == "within reason bug reporter" then
+	-- 1b. Allow universal Within Reason widgets (bug reporter, custom unit shape fallback, etc.)
+	if base == "gui_wr_bug_report.lua"
+		or stringSub(base, 1, 7) == "gui_wr_"
+		or stringSub(base, 1, 7) == "gfx_wr_"
+		or stringSub(base, 1, 7) == "snd_wr_"
+		or nameLow == "within reason bug reporter"
+	then
 		return true
 	end
 

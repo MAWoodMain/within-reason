@@ -216,6 +216,7 @@ if gadgetHandler:IsSyncedCode() then
 			return nil
 		end
 		local units = Spring.GetTeamUnits(teamID) or {}
+		table.sort(units)
 		for i = 1, #units do
 			local uid = units[i]
 			if isUnitAlive(uid) and not evolvingUnits[uid] then
@@ -593,6 +594,7 @@ if gadgetHandler:IsSyncedCode() then
 		initVisibleTeamParams()
 
 		local allUnits = Spring.GetAllUnits() or {}
+		table.sort(allUnits)
 		for i = 1, #allUnits do
 			local uid = allUnits[i]
 			if isUnitAlive(uid) then

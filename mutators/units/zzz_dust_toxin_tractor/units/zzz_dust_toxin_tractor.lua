@@ -21,7 +21,7 @@ return {
         explosiongenerator="custom:acid-damage-gen",
         damage={default=31,subs=0},
         customparams={area_onhit_ceg="acid-area-150-repeat",area_onhit_damageceg="acid-damage-gen",
-            area_onhit_time=6,area_onhit_range=105,area_onhit_damage=32,area_onhit_resistance="dust"},
+            area_onhit_time=5,area_onhit_range=105,area_onhit_damage=24,area_onhit_resistance="dust"},
       },
       main = {
         name="Toxin Tractor attack", weapontype="Flame", turret=true,

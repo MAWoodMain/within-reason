@@ -88,7 +88,15 @@ local ERROR_PATTERNS = {
 	"failed to load",
 	"could not load",
 	"invalid model",
+	"removed widget:",
+	"removed gadget:",
 	"lua_err",
+}
+
+local BENIGN_CONSOLE_SUBSTRINGS = {
+	'[setconfigint] key "advsky" is deprecated',
+	"removed ceg_test_projectile_unit_ceg_test_projectile weapondef, missing model",
+	"grass: failed to load image for grass:",
 }
 
 local CATEGORIES = {
@@ -308,12 +316,27 @@ local function trimString(str)
 	return s
 end
 
+local function isBenignConsoleLine(low)
+	if stringFind(low, "[wr bug]", 1, true) then
+		return true
+	end
+	if stringFind(low, "failed to load:", 1, true) and stringFind(low, "(no getinfo() call)", 1, true) then
+		return true
+	end
+	for i = 1, #BENIGN_CONSOLE_SUBSTRINGS do
+		if stringFind(low, BENIGN_CONSOLE_SUBSTRINGS[i], 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
 local function isErrorConsoleLine(line)
 	if line == "" then
 		return false
 	end
 	local low = stringLower(line)
-	if stringFind(low, "[wr bug]", 1, true) then
+	if isBenignConsoleLine(low) then
 		return false
 	end
 	for i = 1, #ERROR_PATTERNS do

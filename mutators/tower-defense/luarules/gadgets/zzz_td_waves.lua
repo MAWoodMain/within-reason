@@ -263,12 +263,12 @@ local function computeWaveHpMult(wave, diffHpMult)
 	elseif w <= 15 then
 		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ (w - 10))
 	elseif w <= 25 then
-		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.11 ^ (w - 15))
+		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.185 ^ (w - 15))
 	elseif w <= 30 then
-		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.11 ^ 10) * (1.12 ^ (w - 25))
+		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.185 ^ 10) * (1.09 ^ (w - 25))
 	else
 		-- Endless waves (31+): steady HP ramp combined with dense hordes eventually overwhelms fixed arenas
-		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.11 ^ 10) * (1.12 ^ 5) * (1.17 ^ (w - 30))
+		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.185 ^ 10) * (1.09 ^ 5) * (1.16 ^ (w - 30))
 	end
 	return mult * (diffHpMult or 1.0)
 end
@@ -291,13 +291,18 @@ end
 local function computeWaveBountyMult(wave, diffBountyMult)
 	local w = mathMax(1, mathFloor(wave))
 	local mult
-	if w <= 8 then
-		mult = 1.0 + (w - 1) * 0.08
+	if w <= 10 then
+		-- Gentle early ramp: 1.00 (W1) -> 1.45 (W10)
+		mult = 1.0 + (w - 1) * 0.05
 	elseif w <= 20 then
-		mult = 1.56 + (w - 8) * 0.14
+		-- Decoupled from computeWaveCountMult so horde growth doesn't explode metal: 1.45 (W10) -> 1.75 (W20)
+		mult = 1.45 + (w - 10) * 0.03
+	elseif w <= 30 then
+		-- 1.75 (W20) -> 2.00 (W30)
+		mult = 1.75 + (w - 20) * 0.025
 	else
-		-- Aggressive late-game metal scaling while staying sub-exponential vs. endless scaling
-		mult = 3.24 + (w - 20) * 0.18
+		-- Endless waves (31+): gentle sub-linear cap
+		mult = mathMin(2.60, 2.00 + (w - 30) * 0.02)
 	end
 	return mult * (diffBountyMult or 1.0)
 end
@@ -587,8 +592,8 @@ local function getWaveBlueprint(wave, catalog)
 			}
 		elseif mod5 == 2 then
 			return "Endless Sky Armada", {
-				{ domain = hasAir and "air" or "standard", tier = 3, count = mathMin(24, 14 + mathFloor(over * 0.3)), stagger = 12 },
-				{ domain = hasAir and "air" or "standard", tier = 4, count = mathMin(8, 3 + mathFloor(over / 4)), stagger = 24 },
+				{ domain = hasAir and "air" or "standard", tier = 3, count = mathMin(16, 10 + mathFloor(over * 0.2)), stagger = 14 },
+				{ domain = hasAir and "air" or "standard", tier = 4, count = mathMin(5, 2 + mathFloor(over / 6)), stagger = 28 },
 			}
 		elseif mod5 == 3 then
 			return "Endless Iron Phalanx", {
@@ -1217,10 +1222,11 @@ local function enterPrepAfterWave(curFrame)
 	local diffBounty = (catalog and catalog.difficulty and catalog.difficulty.bountyMult) or 1.0
 	local baseClear
 	if currentWave <= 10 then
-		baseClear = 50 + currentWave * 20
+		baseClear = 50 + currentWave * 18
+	elseif currentWave <= 20 then
+		baseClear = 230 + (currentWave - 10) * 12
 	else
-		local late = currentWave - 10
-		baseClear = 250 + late * 55 + mathFloor((late ^ 1.35) * 10 + 0.5)
+		baseClear = mathMin(650, 350 + (currentWave - 20) * 12)
 	end
 	local clearBonus = mathFloor(baseClear * diffBounty + 0.5)
 

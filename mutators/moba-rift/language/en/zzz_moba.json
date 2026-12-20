@@ -1,4 +1,12 @@
 {
+  "commands": {
+    "moba_cmd_34501": "Champion Ability Q",
+    "moba_cmd_34501_tooltip": "Cast your Champion's primary Q ability.",
+    "moba_cmd_34502": "Champion Ability W",
+    "moba_cmd_34502_tooltip": "Cast your Champion's secondary W ability.",
+    "moba_cmd_34503": "Recall (B)",
+    "moba_cmd_34503_tooltip": "Channel 6.0s to teleport back to your Fountain."
+  },
   "units": {
     "names": {
       "zzz_moba_baron": "Baron Nashor",

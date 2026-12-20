@@ -290,6 +290,36 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     expect(tweakLua).toContain('ud.selfdestructas = ""');
     expect(tweakLua).toContain('wdef.craterboost = 0');
     expect(tweakLua).toContain('wdef.cratermult = 0');
+
+    // Regression guards: valid CEG names, modern command count API, i18n command keys,
+    // universal gui_wr_* clean-mode allowlist, and no maxHealth/UnitExperience thrash.
+    const mobaDir = path.join(repoRoot, 'mutators', MOBA_MODE_PACK_ID);
+    const championsLua = fs.readFileSync(
+      path.join(mobaDir, 'luarules/gadgets/zzz_moba_champions.lua'),
+      'utf8',
+    );
+    expect(championsLua).not.toContain('"energyshards"');
+    expect(championsLua).toContain('"energyshards1"');
+    expect(championsLua).not.toContain('GetUnitAttributeValue(comID, "maxHealth")');
+
+    const wavesLua = fs.readFileSync(
+      path.join(mobaDir, 'luarules/gadgets/zzz_moba_waves.lua'),
+      'utf8',
+    );
+    expect(wavesLua).toContain('Spring.GetUnitCommandCount');
+
+    const cleanModeLua = fs.readFileSync(
+      path.join(mobaDir, 'luaui/widgets/gui_moba_clean_mode.lua'),
+      'utf8',
+    );
+    expect(cleanModeLua).toContain('"gui_wr_"');
+
+    const langJson = JSON.parse(
+      fs.readFileSync(path.join(mobaDir, 'language/en/zzz_moba.json'), 'utf8'),
+    ) as { commands?: Record<string, string> };
+    expect(langJson.commands?.moba_cmd_34501).toBeTruthy();
+    expect(langJson.commands?.moba_cmd_34502).toBeTruthy();
+    expect(langJson.commands?.moba_cmd_34503).toBeTruthy();
   });
 
   it('runs a real live headless BAR MOBA match on Rifted_V2 with zero MOBA Lua errors', async () => {
