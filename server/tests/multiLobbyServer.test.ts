@@ -25,6 +25,7 @@ import {
   type MatchRuntimeInfo,
   type ServerApp,
 } from '../src/index.js';
+import { MatchCancelledError } from '../src/orchestrator/matchRunner.js';
 
 const HOST_SECRET = 'multi-lobby-host-secret';
 const ADMIN_TOKEN = 'multi-lobby-admin-token';
@@ -1770,5 +1771,346 @@ describe('Multi-Lobby HTTP/WS Server Integration', () => {
     const hostCloseInfo = await hostCloseWait;
     expect(hostCloseInfo.code).toBe(1000);
     expect(hostCloseInfo.reason).toBe('Lobby closed by host');
+  });
+
+  it('10. prevents stale stopRoomMatchSafely from overwriting a concurrent rematch matchStatus', async () => {
+    let releaseStopFinish!: () => void;
+    let stopPausedResolve!: () => void;
+    const stopPaused = new Promise<void>((res) => {
+      stopPausedResolve = res;
+    });
+    const activeCtxs = new Map<string, MatchControllerContext>();
+    let startCount = 0;
+    let stopCount = 0;
+
+    const controller: MatchController = {
+      async startMatch(ctx) {
+        startCount += 1;
+        activeCtxs.set(ctx.roomId, ctx);
+      },
+      async stopMatch(roomId) {
+        const ctx = activeCtxs.get(roomId);
+        if (!ctx) return;
+        activeCtxs.delete(roomId);
+        stopCount += 1;
+        ctx.emitStatus('STOPPED', `Attempt ${stopCount} stopped`);
+        ctx.onCleanupComplete?.(ctx.attemptId);
+        if (stopCount === 1) {
+          // Pause after releasing attempt #1's port but before stopMatch resolves,
+          // allowing a rematch (attempt #2) to start concurrently.
+          stopPausedResolve();
+          await new Promise<void>((res) => {
+            releaseStopFinish = res;
+          });
+        }
+      },
+    };
+
+    const { app, baseUrl, wsBaseUrl } = await startMultiLobbyApp({
+      maxGameServers: 1,
+      hostPort: 8452,
+      matchController: controller,
+    });
+
+    const created = (await (
+      await fetch(`${baseUrl}/api/rooms/custom`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-host-secret': HOST_SECRET,
+        },
+        body: JSON.stringify({ title: 'Rematch Race Room', hostName: 'Host' }),
+      })
+    ).json()) as { roomId: string; hostToken: string };
+
+    const hostWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${created.hostToken}`,
+    );
+    cleanups.push(async () => hostWs.ws.close());
+    await hostWs.waitForMessage((m) => m.type === 'room_state');
+
+    // Start attempt #1
+    const start1Wait = waitNextMessage(
+      hostWs.ws,
+      (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+    );
+    hostWs.ws.send(JSON.stringify({ type: 'start_match' }));
+    await start1Wait;
+    expect(startCount).toBe(1);
+
+    // Trigger stop_match; wait until onCleanupComplete has freed port 8452 while stopMatch is still awaiting
+    const stop1StatusWait = waitNextMessage(
+      hostWs.ws,
+      (m) => m.type === 'match_status' && m.status === 'STOPPED',
+    );
+    hostWs.ws.send(JSON.stringify({ type: 'stop_match' }));
+    await Promise.all([stop1StatusWait, stopPaused]);
+
+    // Immediately start rematch (attempt #2) BEFORE stopRoomMatchSafely resumes
+    const start2Wait = waitNextMessage(
+      hostWs.ws,
+      (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+    );
+    hostWs.ws.send(JSON.stringify({ type: 'start_match' }));
+    await start2Wait;
+    expect(startCount).toBe(2);
+    const msgsAfterRematchIdx = hostWs.messages.length;
+
+    // Now let attempt #1's stopMatch resolve so stopRoomMatchSafely resumes
+    releaseStopFinish();
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Attempt #2 must remain WAITING_FOR_CLIENTS with port 8452 reserved and NO bogus STOPPED broadcast
+    const state = app.roomManager.getRoomState(created.roomId);
+    expect(state.matchStatus).toBe('WAITING_FOR_CLIENTS');
+    expect(state.activeHostPort).toBe(8452);
+    expect(app.serverPool.getCapacity().inUse).toBe(1);
+    const trailingStopped = hostWs.messages
+      .slice(msgsAfterRematchIdx)
+      .filter((m) => m.type === 'match_status' && m.status === 'STOPPED');
+    expect(trailingStopped).toHaveLength(0);
+  });
+
+  it('11. rejects concurrent start_match and join while closeRoomAndCleanup is awaiting stopMatch without leaking ports', async () => {
+    let releaseCloseStop!: () => void;
+    let stopEnteredResolve!: () => void;
+    const stopEntered = new Promise<void>((res) => {
+      stopEnteredResolve = res;
+    });
+    const activeCtxs = new Map<string, MatchControllerContext>();
+    let startCalls = 0;
+
+    const controller: MatchController = {
+      async startMatch(ctx) {
+        startCalls += 1;
+        activeCtxs.set(ctx.roomId, ctx);
+      },
+      async stopMatch(roomId) {
+        const ctx = activeCtxs.get(roomId);
+        if (ctx) {
+          activeCtxs.delete(roomId);
+          ctx.emitStatus('STOPPED', 'Stopping for close');
+          ctx.onCleanupComplete?.(ctx.attemptId);
+        }
+        stopEnteredResolve();
+        await new Promise<void>((res) => {
+          releaseCloseStop = res;
+        });
+      },
+    };
+
+    const { app, baseUrl, wsBaseUrl } = await startMultiLobbyApp({
+      maxGameServers: 1,
+      hostPort: 8452,
+      matchController: controller,
+    });
+
+    const created = (await (
+      await fetch(`${baseUrl}/api/rooms/custom`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-host-secret': HOST_SECRET,
+        },
+        body: JSON.stringify({ title: 'Close Race Room', hostName: 'Host' }),
+      })
+    ).json()) as { roomId: string; hostToken: string };
+
+    const hostWs = await connectWs(
+      `${wsBaseUrl}/ws?room=${created.roomId}&token=${created.hostToken}`,
+    );
+    cleanups.push(async () => hostWs.ws.close());
+    await hostWs.waitForMessage((m) => m.type === 'room_state');
+
+    const startWait = waitNextMessage(
+      hostWs.ws,
+      (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+    );
+    hostWs.ws.send(JSON.stringify({ type: 'start_match' }));
+    await startWait;
+    expect(startCalls).toBe(1);
+
+    // Initiate DELETE /api/rooms/:id and wait until closeRoomAndCleanup is inside stopMatch
+    const deletePromise = fetch(`${baseUrl}/api/rooms/${created.roomId}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${created.hostToken}` },
+    });
+    await stopEntered;
+
+    // Concurrent start_match over open WS MUST be rejected with ROOM_CLOSING (no port reserved, no startMatch call!)
+    const startErrWait = waitNextMessage(hostWs.ws, (m) => m.type === 'error');
+    hostWs.ws.send(JSON.stringify({ type: 'start_match' }));
+    const startErr = await startErrWait;
+    expect(startErr.type === 'error' && startErr.code).toBe('ROOM_CLOSING');
+    expect(startCalls).toBe(1);
+
+    // Concurrent join REST call MUST be rejected with 409 ROOM_CLOSING
+    const joinDuringClose = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/join`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ displayName: 'LateJoiner' }),
+      },
+    );
+    expect(joinDuringClose.status).toBe(409);
+
+    // Let stopMatch finish -> DELETE completes cleanly with 0 leaked ports and room removed
+    const wsClosedWait = hostWs.waitForClose();
+    releaseCloseStop();
+    const deleteRes = await deletePromise;
+    expect(deleteRes.status).toBe(200);
+    await wsClosedWait;
+
+    expect(app.roomManager.hasRoom(created.roomId)).toBe(false);
+    expect(app.serverPool.getCapacity().inUse).toBe(0);
+    expect(app.serverPool.listReservations()).toHaveLength(0);
+  });
+
+  it('12. holds port reservation on MatchCancelledError until child process cleanup completes (custom & resume modes)', async () => {
+    for (const mode of ['custom', 'resume'] as const) {
+      let rejectStart!: (err: Error) => void;
+      let finishProcessExit!: () => void;
+      let startEnteredResolve!: () => void;
+      const startEntered = new Promise<void>((res) => {
+        startEnteredResolve = res;
+      });
+      const activeCtxs = new Map<string, MatchControllerContext>();
+      let stopCount = 0;
+
+      const controller: MatchController = {
+        async startMatch(ctx) {
+          activeCtxs.set(ctx.roomId, ctx);
+          if (activeCtxs.size === 1) {
+            startEnteredResolve();
+            await new Promise<void>((_res, rej) => {
+              rejectStart = rej;
+            });
+          }
+        },
+        async stopMatch(roomId) {
+          const ctx = activeCtxs.get(roomId);
+          if (!ctx) return;
+          stopCount += 1;
+          if (stopCount === 1) {
+            // Simulate MatchRunner.performStop(): reject start() with MatchCancelledError FIRST,
+            // then wait for child processes to finish exiting before calling onCleanupComplete!
+            rejectStart(new MatchCancelledError('Match stopped during startup'));
+            await new Promise<void>((res) => {
+              finishProcessExit = res;
+            });
+          }
+          activeCtxs.delete(roomId);
+          ctx.emitStatus('STOPPED', 'Match stopped');
+          ctx.onCleanupComplete?.(ctx.attemptId);
+        },
+      };
+
+      const { app, baseUrl, wsBaseUrl } = await startMultiLobbyApp({
+        maxGameServers: 1,
+        hostPort: 8452,
+        matchController: controller,
+      });
+
+      let r1: { roomId: string; hostToken: string };
+      if (mode === 'custom') {
+        r1 = (await (
+          await fetch(`${baseUrl}/api/rooms/custom`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-host-secret': HOST_SECRET,
+            },
+            body: JSON.stringify({ title: 'Cancel Custom Room', hostName: 'H1' }),
+          })
+        ).json()) as { roomId: string; hostToken: string };
+      } else {
+        const form = new FormData();
+        form.set(
+          'replay',
+          new Blob([new Uint8Array(buildMinimalSdfz('Cancel Map'))], {
+            type: 'application/gzip',
+          }),
+          'cancel.sdfz',
+        );
+        form.set('hostName', 'H1');
+        r1 = (await (
+          await fetch(`${baseUrl}/api/rooms`, {
+            method: 'POST',
+            headers: { 'x-host-secret': HOST_SECRET },
+            body: form,
+          })
+        ).json()) as { roomId: string; hostToken: string };
+      }
+
+      const r2 = (await (
+        await fetch(`${baseUrl}/api/rooms/custom`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-host-secret': HOST_SECRET,
+          },
+          body: JSON.stringify({ title: 'Waiting Room 2', hostName: 'H2' }),
+        })
+      ).json()) as { roomId: string; hostToken: string };
+
+      const ws1 = await connectWs(
+        `${wsBaseUrl}/ws?room=${r1.roomId}&token=${r1.hostToken}`,
+      );
+      const ws2 = await connectWs(
+        `${wsBaseUrl}/ws?room=${r2.roomId}&token=${r2.hostToken}`,
+      );
+      cleanups.push(async () => {
+        ws1.ws.close();
+        ws2.ws.close();
+      });
+      await ws1.waitForMessage((m) => m.type === 'room_state');
+      await ws2.waitForMessage((m) => m.type === 'room_state');
+
+      if (mode === 'resume') {
+        const claimWait = waitNextMessage(
+          ws1.ws,
+          (m) =>
+            m.type === 'room_state' &&
+            m.state.slots.some(
+              (s) => s.playerNum === 0 && s.claimedByMemberId !== null,
+            ),
+        );
+        ws1.ws.send(JSON.stringify({ type: 'claim_slot', playerNum: 0 }));
+        await claimWait;
+      }
+
+      // Start Room 1 (hangs in startMatch startup)
+      ws1.ws.send(JSON.stringify({ type: 'start_match' }));
+      await startEntered;
+
+      // Send stop_match -> rejects startMatch with MatchCancelledError while processes are STILL exiting
+      ws1.ws.send(JSON.stringify({ type: 'stop_match' }));
+      await new Promise((r) => setTimeout(r, 40));
+
+      // Port MUST still be reserved until process exit / onCleanupComplete runs!
+      expect(app.serverPool.getCapacity().inUse).toBe(1);
+      const poolFullErr = waitNextMessage(ws2.ws, (m) => m.type === 'error');
+      ws2.ws.send(JSON.stringify({ type: 'start_match' }));
+      const fullMsg = await poolFullErr;
+      expect(fullMsg.type === 'error' && fullMsg.code).toBe('SERVER_POOL_FULL');
+
+      // Now finish child process exit -> onCleanupComplete releases port -> Room 2 can start!
+      const stop1Done = waitNextMessage(
+        ws1.ws,
+        (m) => m.type === 'match_status' && m.status === 'STOPPED',
+      );
+      finishProcessExit();
+      await stop1Done;
+
+      expect(app.serverPool.getCapacity().inUse).toBe(0);
+      const r2Start = waitNextMessage(
+        ws2.ws,
+        (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
+      );
+      ws2.ws.send(JSON.stringify({ type: 'start_match' }));
+      await r2Start;
+      expect(app.serverPool.getCapacity().inUse).toBe(1);
+    }
   });
 });

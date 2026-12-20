@@ -385,6 +385,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   );
   const previewCache = new Map<string, ReplayPreviewData>();
   const latestAttemptByRoom = new Map<string, string>();
+  const closingRooms = new Set<string>();
   const clients = new Set<ConnectedClient>();
   const authRateLimiter = new AuthRateLimiter(options.authRateLimiterOptions);
   const browserSessionStore = new BrowserSessionStore({
@@ -719,10 +720,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     detail: string,
   ): Promise<void> => {
     const reservationBeforeStop = serverPool.getReservation(roomId);
+    const attemptBeforeStop =
+      reservationBeforeStop?.attemptId ?? latestAttemptByRoom.get(roomId);
     await matchController.stopMatch(roomId);
     if (reservationBeforeStop) {
       serverPool.release(reservationBeforeStop.attemptId);
       roomManager.clearMatchAttempt(roomId, reservationBeforeStop.attemptId);
+    }
+    if (latestAttemptByRoom.get(roomId) !== attemptBeforeStop) {
+      return;
     }
     if (
       roomManager.hasRoom(roomId) &&
@@ -751,21 +757,32 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     roomId: string,
     reason: string,
   ): Promise<boolean> => {
-    if (!roomManager.hasRoom(roomId)) {
+    if (!roomManager.hasRoom(roomId) || closingRooms.has(roomId)) {
       return false;
     }
-    const reservationBeforeClose = serverPool.getReservation(roomId);
-    await matchController.stopMatch(roomId).catch(() => {});
-    if (reservationBeforeClose) {
-      serverPool.release(reservationBeforeClose.attemptId);
-      roomManager.clearMatchAttempt(roomId, reservationBeforeClose.attemptId);
+    closingRooms.add(roomId);
+    try {
+      const reservationBeforeClose = serverPool.getReservation(roomId);
+      await matchController.stopMatch(roomId).catch(() => {});
+      if (reservationBeforeClose) {
+        serverPool.release(reservationBeforeClose.attemptId);
+        roomManager.clearMatchAttempt(roomId, reservationBeforeClose.attemptId);
+      }
+      const remainingReservation = serverPool.getReservation(roomId);
+      if (remainingReservation) {
+        await matchController.stopMatch(roomId).catch(() => {});
+        serverPool.release(remainingReservation.attemptId);
+        roomManager.clearMatchAttempt(roomId, remainingReservation.attemptId);
+      }
+      previewCache.delete(roomId);
+      latestAttemptByRoom.delete(roomId);
+      browserSessionStore.revokeRoom(roomId);
+      closeRoomSockets(roomId, reason);
+      roomManager.deleteRoom(roomId);
+      return true;
+    } finally {
+      closingRooms.delete(roomId);
     }
-    previewCache.delete(roomId);
-    latestAttemptByRoom.delete(roomId);
-    browserSessionStore.revokeRoom(roomId);
-    closeRoomSockets(roomId, reason);
-    roomManager.deleteRoom(roomId);
-    return true;
   };
 
   const upload = multer({
@@ -918,6 +935,17 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       res.status(403).json({
         error: 'FORBIDDEN',
         message: 'Only the room host or an editor can change the room replay',
+      });
+      return;
+    }
+
+    if (closingRooms.has(roomId)) {
+      if (isMultipart) {
+        res.setHeader('Connection', 'close');
+      }
+      res.status(409).json({
+        error: 'ROOM_CLOSING',
+        message: 'Lobby is currently closing',
       });
       return;
     }
@@ -2219,6 +2247,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           return;
         }
 
+        if (closingRooms.has(req.params.id)) {
+          throw new RoomError(
+            'ROOM_CLOSING',
+            'Lobby is currently closing',
+            409,
+          );
+        }
+
         let result;
         try {
           result = roomManager.joinRoom(
@@ -2604,6 +2640,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
 
     const roomId = url.searchParams.get('room') ?? '';
+    if (closingRooms.has(roomId)) {
+      socket.write('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     const queryToken = url.searchParams.get('token') ?? '';
     let resolvedToken = queryToken;
     let cookieSessionId: string | null = null;
@@ -3509,6 +3550,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   403,
                 );
               }
+              if (closingRooms.has(roomId)) {
+                throw new RoomError(
+                  'ROOM_CLOSING',
+                  'Lobby is currently closing',
+                  409,
+                );
+              }
               const currentState = roomManager.getRoomState(roomId);
               if (
                 isMatchStatusActive(currentState.matchStatus) ||
@@ -3856,6 +3904,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     // Non-fatal: map popularity tracking must not fail match start
                   }
                 } catch (err) {
+                  if (err instanceof MatchCancelledError) {
+                    break;
+                  }
                   serverPool.release(attemptId);
                   roomManager.clearMatchAttempt(roomId, attemptId);
                   if (!isCurrentAttempt()) {
@@ -3864,10 +3915,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   const currentStatus = roomManager.hasRoom(roomId)
                     ? roomManager.getRoomState(roomId).matchStatus
                     : 'STOPPED';
-                  if (
-                    err instanceof MatchCancelledError ||
-                    currentStatus === 'STOPPED'
-                  ) {
+                  if (currentStatus === 'STOPPED') {
                     break;
                   }
                   const errMsg =
@@ -3995,6 +4043,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   // Non-fatal: map popularity tracking must not fail match start
                 }
               } catch (err) {
+                if (err instanceof MatchCancelledError) {
+                  break;
+                }
                 serverPool.release(attemptId);
                 roomManager.clearMatchAttempt(roomId, attemptId);
                 if (!isCurrentAttempt()) {
@@ -4003,10 +4054,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 const currentStatus = roomManager.hasRoom(roomId)
                   ? roomManager.getRoomState(roomId).matchStatus
                   : 'STOPPED';
-                if (
-                  err instanceof MatchCancelledError ||
-                  currentStatus === 'STOPPED'
-                ) {
+                if (currentStatus === 'STOPPED') {
                   break;
                 }
                 const errMsg =
