@@ -1,0 +1,757 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { LastCompletedMatchSummary, MatchTelemetrySnapshot } from '@within-reason/shared';
+import { MatchArchiveService } from '../src/archive/matchArchiveService.js';
+import { createServerApp } from '../src/index.js';
+import {
+  formatMatchClock,
+  MatchReportingSession,
+  parseChatReportCommand,
+  parseLuaReportMessage,
+  parseLuaTelemetryMessage,
+  PlayerReportRateLimiter,
+  resolveMatchDemoPath,
+} from '../src/orchestrator/matchReportingSession.js';
+import { MatchRunner } from '../src/orchestrator/matchRunner.js';
+import { RoomManager } from '../src/rooms/roomManager.js';
+
+const tempDirsToRemove: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirsToRemove.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (tempDirsToRemove.length > 0) {
+    const dir = tempDirsToRemove.pop()!;
+    await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+});
+
+describe('matchReportingSession parsers & rate limiter', () => {
+  it('parses universal chat commands (!bug, !balance, !ui, !lag)', () => {
+    expect(parseChatReportCommand('!bug pathing stuck on ramp')).toEqual({
+      category: 'bug',
+      note: 'pathing stuck on ramp',
+    });
+    expect(parseChatReportCommand('  !BALANCE   pulsar feels too weak  ')).toEqual({
+      category: 'balance',
+      note: 'pulsar feels too weak',
+    });
+    expect(parseChatReportCommand('!Ui')).toEqual({
+      category: 'ui',
+      note: '',
+    });
+    expect(parseChatReportCommand('!LaG\n  spike on wave 12  ')).toEqual({
+      category: 'lag',
+      note: 'spike on wave 12',
+    });
+    expect(parseChatReportCommand('!bug   \nline1\nline2  ')).toEqual({
+      category: 'bug',
+      note: 'line1\nline2',
+    });
+
+    // Non-commands ignored
+    expect(parseChatReportCommand('gl hf!')).toBeNull();
+    expect(parseChatReportCommand('!help me')).toBeNull();
+    expect(parseChatReportCommand('hey !bug in chat')).toBeNull();
+    expect(parseChatReportCommand('!bugfix')).toBeNull();
+    expect(parseChatReportCommand('')).toBeNull();
+  });
+
+  it('formats match clock as MM:SS and H:MM:SS when >= 1 hour', () => {
+    expect(formatMatchClock(0)).toBe('00:00');
+    expect(formatMatchClock(65)).toBe('01:05');
+    expect(formatMatchClock(763)).toBe('12:43');
+    expect(formatMatchClock(3599)).toBe('59:59');
+    expect(formatMatchClock(3600)).toBe('1:00:00');
+    expect(formatMatchClock(3665)).toBe('1:01:05');
+    expect(formatMatchClock(-5)).toBe('00:00');
+  });
+
+  it('parses WR_REPORT: with full context, normalizes category, and enforces caps', () => {
+    const valid = parseLuaReportMessage(
+      'WR_REPORT:' +
+        JSON.stringify({
+          category: 'PATHING',
+          note: '  creeps stall near corner  ',
+          gameFrame: 5400,
+          context: {
+            gameFrame: 5400,
+            clock: '03:00',
+            camera: { name: 'ta', px: 100, py: 250, pz: 300, dist: 900 },
+            cursorWorld: { x: 120, z: 340 },
+            selectedUnits: [
+              { unitID: 1, defName: 'arm_tower', hp: 500, maxHp: 500, tdRank: 2, tdKills: 15 },
+              { unitID: 2, defName: 'arm_tower', hp: 400, maxHp: 500 },
+              { unitID: 3, defName: 'arm_tower' },
+              { unitID: 4, defName: 'arm_tower' },
+              { unitID: 5, defName: 'arm_tower' },
+              { unitID: 6, defName: 'extra_should_be_dropped' },
+            ],
+            modeState: { td_wave: 8, td_lives: 19 },
+            recentErrors: [
+              'Error: A',
+              'Error: B',
+              'Error: A', // duplicate
+              'Error: C',
+              'Error: D',
+              'Error: E',
+              'Error: F',
+              'Error: G',
+              'Error: H',
+              'Error: I (should be truncated)',
+            ],
+          },
+        }),
+    );
+
+    expect(valid).not.toBeNull();
+    expect(valid!.category).toBe('pathing');
+    expect(valid!.note).toBe('creeps stall near corner');
+    expect(valid!.gameFrame).toBe(5400);
+    expect(valid!.context?.selectedUnits).toHaveLength(5);
+    expect(valid!.context?.selectedUnits?.[4].unitID).toBe(5);
+    expect(valid!.context?.recentErrors).toEqual([
+      'Error: A',
+      'Error: B',
+      'Error: C',
+      'Error: D',
+      'Error: E',
+      'Error: F',
+      'Error: G',
+      'Error: H',
+    ]);
+
+    // Unknown category falls back to 'bug'
+    const fallbackCat = parseLuaReportMessage(
+      'WR_REPORT:' + JSON.stringify({ category: 'unknown_cat', note: 'hi' }),
+    );
+    expect(fallbackCat?.category).toBe('bug');
+
+    // Rejects payloads > 4 KB (4096 bytes)
+    const oversized = 'WR_REPORT:' + JSON.stringify({ category: 'bug', note: 'x'.repeat(4100) });
+    expect(Buffer.byteLength(oversized, 'utf8')).toBeGreaterThan(4096);
+    expect(parseLuaReportMessage(oversized)).toBeNull();
+
+    // Rejects malformed / truncated JSON without throwing
+    expect(parseLuaReportMessage('WR_REPORT:{"category":"bug","note":"trunc')).toBeNull();
+    expect(parseLuaReportMessage('WR_REPORT:not-json')).toBeNull();
+    expect(parseLuaReportMessage('WR_REPORT:[1,2,3]')).toBeNull();
+    expect(parseLuaReportMessage('OTHER_PREFIX:{}')).toBeNull();
+  });
+
+  it('parses WR_TELEMETRY: for TD, MOBA, and Standard and rejects malformed payloads', () => {
+    const td = parseLuaTelemetryMessage(
+      'WR_TELEMETRY:' +
+        JSON.stringify({
+          gameFrame: 3600,
+          waveReached: 12,
+          livesRemaining: 17,
+          waves: [{ wave: 12, totalHp: 4500, count: 25, leakedByDef: { armflea: 2 } }],
+          towers: {
+            zzz_td_pulsar: {
+              built: 4,
+              sold: 0,
+              maxRank: 3,
+              totalKills: 40,
+              totalDamage: 12000,
+              totalMetalInvested: 1600,
+            },
+          },
+          abilities: { empCasts: 2, junoCasts: 1 },
+        }),
+      'td',
+    );
+    expect(td).not.toBeNull();
+    expect(td!.gameMode).toBe('td');
+    expect(td!.waveReached).toBe(12);
+    expect(td!.livesRemaining).toBe(17);
+    expect(td!.towers?.zzz_td_pulsar.built).toBe(4);
+    expect(td!.abilities).toEqual({ empCasts: 2, junoCasts: 1 });
+
+    const moba = parseLuaTelemetryMessage(
+      'WR_TELEMETRY:' +
+        JSON.stringify({
+          gameMode: 'moba',
+          durationSec: 920,
+          winner: 0,
+          blueKills: 14,
+          redKills: 9,
+          turretFallTimes: [{ side: 'red', lane: 'mid', tier: 1, timeSec: 410 }],
+          champions: [{ defName: 'champ_vanguard', team: 0, lane: 'mid', level: 11, kills: 5 }],
+        }),
+      'moba',
+    );
+    expect(moba).not.toBeNull();
+    expect(moba!.gameMode).toBe('moba');
+    expect(moba!.blueKills).toBe(14);
+    expect(moba!.champions).toHaveLength(1);
+
+    const std = parseLuaTelemetryMessage(
+      'WR_TELEMETRY:' +
+        JSON.stringify({
+          durationSec: 500,
+          teamCount: 2,
+          customUnitsEnabled: ['zzz_alice_walker'],
+          customUnitsBuiltCount: 3,
+        }),
+      'standard',
+    );
+    expect(std).not.toBeNull();
+    expect(std!.gameMode).toBe('standard');
+    expect(std!.teamCount).toBe(2);
+    expect(std!.customUnitsEnabled).toEqual(['zzz_alice_walker']);
+    expect(std!.customUnitsBuiltCount).toBe(3);
+
+    expect(parseLuaTelemetryMessage('WR_TELEMETRY:{truncated', 'td')).toBeNull();
+    expect(parseLuaTelemetryMessage('WR_TELEMETRY:null', 'td')).toBeNull();
+    expect(parseLuaTelemetryMessage('NOT_TELEMETRY:{}', 'td')).toBeNull();
+  });
+
+  it('enforces per-player 10/min sliding-window rate limit', () => {
+    let fakeNow = 1_000_000;
+    const limiter = new PlayerReportRateLimiter({
+      maxReports: 10,
+      windowMs: 60_000,
+      nowMs: () => fakeNow,
+    });
+
+    for (let i = 0; i < 10; i++) {
+      expect(limiter.tryAcquire(0)).toBe(true);
+      fakeNow += 1000;
+    }
+    // 11th within 60s for player 0 blocked
+    expect(limiter.tryAcquire(0)).toBe(false);
+    // Player 1 is independent
+    expect(limiter.tryAcquire(1)).toBe(true);
+
+    // Advance past first timestamp (1_000_000 + 60_000)
+    fakeNow = 1_060_001;
+    expect(limiter.tryAcquire(0)).toBe(true);
+    // Next one is blocked because remaining 9 + 1 = 10 in window
+    expect(limiter.tryAcquire(0)).toBe(false);
+  });
+});
+
+describe('MatchReportingSession integration with MatchArchiveService', () => {
+  it('persists reports immediately, deduplicates telemetry, archives demo/infolog, and emits summary only on gameover or >= 60s', async () => {
+    const archiveDir = makeTempDir('wr-archive-');
+    const archiveService = new MatchArchiveService({ archiveDir });
+    let fakeNow = Date.parse('2026-12-20T12:00:00.000Z');
+
+    const session = new MatchReportingSession({
+      archiveService,
+      nowMs: () => fakeNow,
+      metadata: {
+        roomId: 'room-1',
+        roomMode: 'custom',
+        gameMode: 'td',
+        mapName: 'Red Comet Remake 1.8',
+        engineVersion: '2026.09.03',
+        gameType: 'Beyond All Reason test',
+        players: [{ name: 'Alice', teamId: 0, allyTeamId: 0, isSpectator: false }],
+        modOptions: { td_difficulty: 'normal' },
+      },
+    });
+
+    const matchId = await session.start('[GAME] { HostPassword=secret; }');
+    expect(matchId).toBeTruthy();
+
+    session.markLive('20261220_live.sdfz');
+    fakeNow += 65_000;
+
+    // Chat report
+    const chatRes = session.handlePlayerChat(0, '!balance wave 5 too tanky');
+    expect(chatRes.accepted).toBe(true);
+    expect(chatRes.confirmation).toBe(
+      'Logged #1 [balance] at 01:05 — replay & context saved',
+    );
+
+    // Lua UI report
+    const luaRes = session.handleLuaMsg(
+      0,
+      'WR_REPORT:' +
+        JSON.stringify({
+          category: 'ui',
+          note: '',
+          gameFrame: 3000,
+          context: { gameFrame: 3000, recentErrors: ['Error: test line'] },
+        }),
+    );
+    expect(luaRes.kind).toBe('report');
+    expect(luaRes.accepted).toBe(true);
+    expect(luaRes.confirmation).toBe(
+      'Logged #2 [ui] at 01:40 — replay & context saved',
+    );
+
+    // Duplicate telemetry from 2 clients -> only 1 saveTelemetry write
+    const originalSaveTelemetry = archiveService.saveTelemetry.bind(archiveService);
+    let saveTelemetryCalls = 0;
+    archiveService.saveTelemetry = async (id: string, snap: MatchTelemetrySnapshot) => {
+      saveTelemetryCalls += 1;
+      return originalSaveTelemetry(id, snap);
+    };
+
+    const telemetryPayload =
+      'WR_TELEMETRY:' +
+      JSON.stringify({
+        gameFrame: 3000,
+        waveReached: 5,
+        livesRemaining: 18,
+        towers: {
+          zzz_td_pulsar: {
+            built: 2,
+            sold: 0,
+            maxRank: 2,
+            totalKills: 15,
+            totalDamage: 3000,
+            totalMetalInvested: 800,
+          },
+        },
+      });
+    session.handleLuaMsg(0, telemetryPayload);
+    session.handleLuaMsg(1, telemetryPayload);
+    await session.flushPendingWrites();
+    expect(saveTelemetryCalls).toBe(1);
+
+    // Verify reports.jsonl and telemetry.json were already written mid-game before finalize()
+    const midGameDetail = await archiveService.getMatchDetail(matchId!);
+    expect(midGameDetail?.reports).toHaveLength(2);
+    expect(midGameDetail?.telemetry?.waveReached).toBe(5);
+
+    // Create dummy dedicatedDir with demos/ and infolog.txt
+    const dedicatedDir = makeTempDir('wr-ded-');
+    fs.mkdirSync(path.join(dedicatedDir, 'demos'), { recursive: true });
+    const demoFile = path.join(dedicatedDir, 'demos', '20261220_live.sdfz');
+    const infologFile = path.join(dedicatedDir, 'infolog.txt');
+    fs.writeFileSync(demoFile, 'SDFZ-BYTES');
+    fs.writeFileSync(infologFile, 'Log line 1\nLog line 2\n');
+
+    session.recordGameOver([0]);
+
+    const resolvedDemo = await resolveMatchDemoPath(dedicatedDir, session.getDemoName());
+    expect(resolvedDemo).toBe(demoFile);
+
+    const summary = await session.finalize({
+      finalStatus: 'STOPPED',
+      detailOrError: 'Match ended cleanly',
+      demoPath: resolvedDemo,
+      infologPath: infologFile,
+    });
+
+    expect(summary).not.toBeNull();
+    expect(summary!.matchId).toBe(matchId);
+    expect(summary!.gameMode).toBe('td');
+    expect(summary!.durationSec).toBe(65);
+    expect(summary!.maxWave).toBe(5);
+    expect(summary!.builtTowers).toEqual(['zzz_td_pulsar']);
+    expect(summary!.reports).toHaveLength(2);
+    expect(Date.parse(summary!.interviewExpiresAt) - Date.parse(summary!.endedAt)).toBe(
+      15 * 60 * 1000,
+    );
+
+    // Second finalize is idempotent
+    const second = await session.finalize({
+      finalStatus: 'STOPPED',
+      demoPath: resolvedDemo,
+      infologPath: infologFile,
+    });
+    expect(second).toBeNull();
+
+    // Verify archived files on disk
+    const detail = await archiveService.getMatchDetail(matchId!);
+    expect(detail?.reports).toHaveLength(2);
+    expect(detail?.telemetry?.waveReached).toBe(5);
+    expect(detail?.meta.hasReplay).toBe(true);
+    expect(detail?.meta.hasInfolog).toBe(true);
+    expect(detail?.meta.hasScript).toBe(true);
+    const scriptPath = await archiveService.getMatchFilePath(matchId!, 'script');
+    expect(scriptPath).toBeTruthy();
+    const scriptTxt = fs.readFileSync(scriptPath!, 'utf8');
+    expect(scriptTxt).toContain('HostPassword=[REDACTED]');
+    expect(scriptTxt).not.toContain('secret');
+  });
+
+  it('picks newest .sdfz fallback when demoName is missing and suppresses summary for < 60s non-gameover abort', async () => {
+    const archiveDir = makeTempDir('wr-archive-short-');
+    const archiveService = new MatchArchiveService({ archiveDir });
+    let fakeNow = Date.parse('2026-12-20T12:00:00.000Z');
+
+    const session = new MatchReportingSession({
+      archiveService,
+      nowMs: () => fakeNow,
+      metadata: {
+        roomId: 'room-short',
+        roomMode: 'custom',
+        gameMode: 'standard',
+        mapName: 'Comet Catcher Redux',
+        engineVersion: '2026.09.03',
+        gameType: 'BAR',
+        players: [],
+      },
+    });
+
+    const matchId = await session.start();
+    session.markLive();
+    fakeNow += 25_000; // 25s < 60s, no gameover
+
+    const dedicatedDir = makeTempDir('wr-ded-fallback-');
+    const demosDir = path.join(dedicatedDir, 'demos');
+    fs.mkdirSync(demosDir, { recursive: true });
+    const older = path.join(demosDir, 'older.sdfz');
+    const newer = path.join(demosDir, 'newer.sdfz');
+    fs.writeFileSync(older, 'OLD');
+    fs.writeFileSync(newer, 'NEW');
+    fs.utimesSync(older, new Date(1000), new Date(1000));
+    fs.utimesSync(newer, new Date(5000), new Date(5000));
+
+    const resolvedDemo = await resolveMatchDemoPath(dedicatedDir, null);
+    expect(resolvedDemo).toBe(newer);
+
+    const summary = await session.finalize({
+      finalStatus: 'STOPPED',
+      detailOrError: 'Stopped early',
+      demoPath: resolvedDemo,
+      infologPath: null,
+    });
+    expect(summary).toBeNull();
+
+    const detail = await archiveService.getMatchDetail(matchId!);
+    expect(detail?.meta.hasReplay).toBe(true);
+    expect(detail?.meta.outcome.status).toBe('stopped');
+  });
+});
+
+describe('MatchRunner live autohost reporting, telemetry & demo archiving', () => {
+  it('enables ServerRecordDemos=1, captures live chat/GAME_LUAMSG, and archives demo/infolog before deleting workDir', async () => {
+    const root = makeTempDir('wr-runner-archive-');
+    const barDir = path.join(root, 'bar');
+    const cacheDir = path.join(root, 'cache');
+    const tempBaseDir = path.join(root, 'matches');
+    const archiveDir = path.join(root, 'archive');
+    const engineDir = path.join(barDir, 'engine', 'recoil_2026.09.03');
+
+    fs.mkdirSync(path.join(barDir, 'maps'), { recursive: true });
+    fs.mkdirSync(path.join(barDir, 'games'), { recursive: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.mkdirSync(tempBaseDir, { recursive: true });
+    fs.mkdirSync(engineDir, { recursive: true });
+    fs.writeFileSync(path.join(barDir, 'maps', 'Red_Comet_Remake_1.8.sd7'), 'map');
+    fs.writeFileSync(path.join(barDir, 'games', 'Beyond_All_Reason_test.sdz'), 'game');
+    const stubPrDownloader = path.join(root, 'stub-pr-downloader.sh');
+    fs.writeFileSync(stubPrDownloader, '#!/usr/bin/env sh\nexit 0\n', { mode: 0o755 });
+
+    const springSettingsObservedPath = path.join(root, 'observed-settings.txt');
+    const demosDirExistedPath = path.join(root, 'demos-existed.txt');
+    const udpEchoPath = path.join(root, 'udp-echo.log');
+    const stubDedicated = path.join(root, 'stub-dedicated.mjs');
+
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env node',
+        "import dgram from 'node:dgram';",
+        "import fs from 'node:fs';",
+        "import path from 'node:path';",
+        '',
+        'const args = process.argv.slice(2);',
+        "const isoIdx = args.indexOf('--isolation-dir');",
+        'const isoDir = args[isoIdx + 1];',
+        "const cfg = fs.readFileSync(path.join(isoDir, 'springsettings.cfg'), 'utf8');",
+        `fs.writeFileSync(${JSON.stringify(springSettingsObservedPath)}, cfg);`,
+        `fs.writeFileSync(${JSON.stringify(demosDirExistedPath)}, String(fs.existsSync(path.join(isoDir, 'demos'))));`,
+        'const portMatch = cfg.match(/AutohostPort\\s*=\\s*(\\d+)/);',
+        'const autohostPort = Number(portMatch[1]);',
+        '',
+        'const demoName = "20261220_stub_match.sdfz";',
+        'fs.writeFileSync(path.join(isoDir, "demos", demoName), "STUB-SDFZ-DATA");',
+        'fs.writeFileSync(path.join(isoDir, "infolog.txt"), "Dedicated started\\nGame finished\\n");',
+        '',
+        'function makePlayerJoined(playerNum, name) {',
+        '  const nameBuf = Buffer.from(name + "\\0", "utf8");',
+        '  const buf = Buffer.alloc(2 + nameBuf.length);',
+        '  buf.writeUInt8(10, 0);',
+        '  buf.writeUInt8(playerNum, 1);',
+        '  nameBuf.copy(buf, 2);',
+        '  return buf;',
+        '}',
+        'function makeStartPlaying(name) {',
+        '  const nameBuf = Buffer.from(name + "\\0", "utf8");',
+        '  const buf = Buffer.alloc(21 + nameBuf.length);',
+        '  buf.writeUInt8(2, 0);',
+        '  buf.writeUInt32LE(buf.length, 1);',
+        '  nameBuf.copy(buf, 21);',
+        '  return buf;',
+        '}',
+        'function makeChat(playerNum, text) {',
+        '  const textBuf = Buffer.from(text + "\\0", "utf8");',
+        '  const buf = Buffer.alloc(3 + textBuf.length);',
+        '  buf.writeUInt8(13, 0);',
+        '  buf.writeUInt8(playerNum, 1);',
+        '  buf.writeUInt8(255, 2);',
+        '  textBuf.copy(buf, 3);',
+        '  return buf;',
+        '}',
+        'function makeLuaMsg(playerNum, data) {',
+        '  const dataBuf = Buffer.from(data, "utf8");',
+        '  const buf = Buffer.alloc(8 + dataBuf.length);',
+        '  buf.writeUInt8(20, 0);',
+        '  buf.writeUInt8(50, 1);',
+        '  buf.writeUInt16LE(7 + dataBuf.length, 2);',
+        '  buf.writeUInt8(playerNum, 4);',
+        '  buf.writeUInt16LE(100, 5);',
+        '  buf.writeUInt8(0, 7);',
+        '  dataBuf.copy(buf, 8);',
+        '  return buf;',
+        '}',
+        '',
+        "const sock = dgram.createSocket('udp4');",
+        "sock.on('message', (msg) => {",
+        `  fs.appendFileSync(${JSON.stringify(udpEchoPath)}, msg.toString('utf8') + '\\n');`,
+        '});',
+        'sock.bind(0, "127.0.0.1", () => {',
+        '  sock.send(Buffer.from([0]), autohostPort, "127.0.0.1");',
+        '  setTimeout(() => sock.send(makePlayerJoined(0, "Alice"), autohostPort, "127.0.0.1"), 20);',
+        '  setTimeout(() => sock.send(makeStartPlaying(demoName), autohostPort, "127.0.0.1"), 40);',
+        '  setTimeout(() => sock.send(makeChat(0, "!bug pathing issue"), autohostPort, "127.0.0.1"), 60);',
+        '  setTimeout(() => sock.send(makeLuaMsg(0, \'WR_REPORT:{"category":"balance","note":"boss too fast","gameFrame":1800}\'), autohostPort, "127.0.0.1"), 80);',
+        '  setTimeout(() => sock.send(makeLuaMsg(0, \'WR_TELEMETRY:{"gameFrame":1800,"waveReached":7,"livesRemaining":15}\'), autohostPort, "127.0.0.1"), 100);',
+        '  setTimeout(() => sock.send(Buffer.from([3, 0, 4, 0]), autohostPort, "127.0.0.1"), 140);',
+        '  setTimeout(() => {',
+        '    sock.send(Buffer.from([1]), autohostPort, "127.0.0.1", () => {',
+        '      setTimeout(() => process.exit(0), 30);',
+        '    });',
+        '  }, 190);',
+        '});',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const archiveService = new MatchArchiveService({ archiveDir });
+    const runner = new MatchRunner({
+      barDataDir: barDir,
+      assetCacheDir: cacheDir,
+      engineDir,
+      prDownloaderBin: stubPrDownloader,
+      dedicatedBin: stubDedicated,
+      tempBaseDir,
+      startupTimeoutMs: 5000,
+      stopGraceMs: 1000,
+      matchArchiveService: archiveService,
+    });
+
+    const archivedSummaries: LastCompletedMatchSummary[] = [];
+    const stoppedPromise = new Promise<void>((resolve) => {
+      runner.on('state', (ev) => {
+        if (ev.status === 'STOPPED' || ev.status === 'ERROR') {
+          resolve();
+        }
+      });
+    });
+
+    await runner.start({
+      roomId: 'room-e2e',
+      mode: 'custom',
+      engineVersion: '2026.09.03',
+      mapName: 'Red Comet Remake 1.8',
+      gameType: 'Beyond All Reason test',
+      customScriptInput: {
+        mapName: 'Red Comet Remake 1.8',
+        gameType: 'Beyond All Reason test',
+        startPosType: 2,
+        players: [
+          {
+            playerNum: 0,
+            name: 'Alice',
+            password: 'super-secret-password',
+            spectator: false,
+            teamId: 0,
+          },
+        ],
+        teams: [
+          {
+            teamId: 0,
+            allyTeamId: 0,
+            teamLeader: 0,
+            rgbColor: [0.1, 0.5, 0.9],
+            side: 'Armada',
+            handicap: 0,
+          },
+        ],
+        allyTeams: [
+          { allyTeamId: 0, startBox: { left: 0, top: 0, right: 0.4, bottom: 1 } },
+          { allyTeamId: 1, startBox: { left: 0.6, top: 0, right: 1, bottom: 1 } },
+        ],
+        ais: [],
+        modOptions: { td_difficulty: 'hard' },
+      },
+      customHumanPlayerNums: [0],
+      archiveMetadata: {
+        roomId: 'room-e2e',
+        roomMode: 'custom',
+        gameMode: 'td',
+        mapName: 'Red Comet Remake 1.8',
+        engineVersion: '2026.09.03',
+        gameType: 'Beyond All Reason test',
+        gitSha: 'deadbeef',
+        players: [
+          { name: 'Alice', teamId: 0, allyTeamId: 0, isSpectator: false, isAi: false },
+        ],
+        modOptions: { td_difficulty: 'hard' },
+      },
+      onMatchArchived: (summary) => {
+        archivedSummaries.push(summary);
+      },
+    });
+
+    await stoppedPromise;
+
+    // Verify ServerRecordDemos = 1 and demos/ existed
+    const settings = fs.readFileSync(springSettingsObservedPath, 'utf8');
+    expect(settings).toContain('ServerRecordDemos = 1');
+    expect(fs.readFileSync(demosDirExistedPath, 'utf8')).toBe('true');
+
+    // Verify UDP confirmation messages were sent back
+    const udpEcho = fs.readFileSync(udpEchoPath, 'utf8');
+    expect(udpEcho).toContain('Logged #1 [bug] at ');
+    expect(udpEcho).toContain('Logged #2 [balance] at 01:00');
+    expect(udpEcho).toContain('— replay & context saved');
+
+    // Verify workDir was cleaned up
+    expect(runner.getWorkDir()).toBeNull();
+
+    // Verify archive + summary
+    expect(archivedSummaries).toHaveLength(1);
+    const summary = archivedSummaries[0];
+    expect(summary.roomId).toBe('room-e2e');
+    expect(summary.gameMode).toBe('td');
+    expect(summary.maxWave).toBe(7);
+    expect(summary.reports).toHaveLength(2);
+
+    const detail = await archiveService.getMatchDetail(summary.matchId);
+    expect(detail).not.toBeNull();
+    expect(detail!.meta.hasReplay).toBe(true);
+    expect(detail!.meta.hasInfolog).toBe(true);
+    expect(detail!.meta.hasScript).toBe(true);
+    expect(detail!.meta.hasTelemetry).toBe(true);
+    expect(detail!.meta.outcome.status).toBe('completed');
+    expect(detail!.meta.outcome.winningAllyTeams).toEqual([0]);
+    expect(detail!.reports.map((r) => r.category)).toEqual(['bug', 'balance']);
+
+    const replayPath = await archiveService.getMatchFilePath(summary.matchId, 'replay');
+    const replayBytes = fs.readFileSync(replayPath!, 'utf8');
+    expect(replayBytes).toBe('STUB-SDFZ-DATA');
+
+    const logPath = await archiveService.getMatchFilePath(summary.matchId, 'log');
+    const infologText = fs.readFileSync(logPath!, 'utf8');
+    expect(infologText).toContain('Dedicated started');
+
+    const scriptPath = await archiveService.getMatchFilePath(summary.matchId, 'script');
+    const sanitizedScript = fs.readFileSync(scriptPath!, 'utf8');
+    expect(sanitizedScript).not.toContain('super-secret-password');
+    expect(sanitizedScript).toContain('Password=[REDACTED]');
+  });
+});
+
+describe('RoomManager & ServerApp archive wiring', () => {
+  it('publishes lastCompletedMatch on RoomState and annotates report notes', () => {
+    const rm = new RoomManager();
+    const { roomId } = rm.createCustomRoom({
+      passcode: 'test-pass',
+      hostName: 'HostPlayer',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test',
+      mapName: 'Red Comet Remake 1.8',
+    });
+
+    expect(rm.getRoomState(roomId).lastCompletedMatch).toBeUndefined();
+
+    const summary: LastCompletedMatchSummary = {
+      matchId: '20261220-120000-td-abc123',
+      roomId,
+      gameMode: 'td',
+      mapName: 'Red Comet Remake 1.8',
+      durationSec: 420,
+      endedAt: '2026-12-20T12:07:00.000Z',
+      interviewExpiresAt: '2026-12-20T12:22:00.000Z',
+      outcomeSummary: 'Wave 14 — Defeat',
+      builtTowers: ['zzz_td_pulsar'],
+      maxWave: 14,
+      reports: [
+        {
+          reportId: 'r-1',
+          reportSeq: 1,
+          category: 'balance',
+          note: '',
+          playerName: 'HostPlayer',
+          approxGameSec: 300,
+        },
+      ],
+    };
+
+    const updated = rm.setLastCompletedMatch(summary);
+    expect(updated).not.toBeNull();
+    expect(updated!.lastCompletedMatch).toEqual(summary);
+
+    const annotated = rm.updateCompletedMatchReportNote(
+      summary.matchId,
+      'r-1',
+      'Wave 14 armored needs nerf',
+    );
+    expect(annotated).not.toBeNull();
+    expect(annotated!.lastCompletedMatch?.reports[0].postGameNote).toBe(
+      'Wave 14 armored needs nerf',
+    );
+
+    // Mismatched matchId or roomId returns null
+    expect(rm.updateCompletedMatchReportNote('other-match', 'r-1', 'x')).toBeNull();
+    expect(
+      rm.setLastCompletedMatch({ ...summary, roomId: 'other-room' }),
+    ).toBeNull();
+  });
+
+  it('exposes matchArchiveService on createServerApp with custom archiveDir and /cache parent resolution', async () => {
+    const archiveDir = makeTempDir('wr-server-archive-');
+    const cacheDir = makeTempDir('wr-server-cache-');
+    const app = createServerApp({
+      hostSecret: 'secret-token',
+      assetCacheDir: cacheDir,
+      archiveDir,
+      archiveMaxBytes: 50 * 1024 * 1024,
+    });
+    try {
+      expect(app.matchArchiveService).toBeInstanceOf(MatchArchiveService);
+      expect(app.matchArchiveService.archiveDir).toBe(path.resolve(archiveDir));
+      expect(app.matchArchiveService.maxBytes).toBe(50 * 1024 * 1024);
+    } finally {
+      await app.close();
+    }
+
+    const dockerLikeRoot = makeTempDir('wr-docker-data-');
+    const dockerLikeCache = path.join(dockerLikeRoot, 'cache');
+    fs.mkdirSync(dockerLikeCache, { recursive: true });
+    const prevArchiveEnv = process.env.WITHIN_REASON_ARCHIVE_DIR;
+    delete process.env.WITHIN_REASON_ARCHIVE_DIR;
+    const app2 = createServerApp({
+      hostSecret: 'secret-token-2',
+      assetCacheDir: dockerLikeCache,
+    });
+    try {
+      expect(app2.matchArchiveService.archiveDir).toBe(
+        path.join(dockerLikeRoot, 'match-archive'),
+      );
+    } finally {
+      if (prevArchiveEnv !== undefined) {
+        process.env.WITHIN_REASON_ARCHIVE_DIR = prevArchiveEnv;
+      }
+      await app2.close();
+    }
+  });
+});

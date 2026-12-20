@@ -6,6 +6,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 import type {
+  LastCompletedMatchSummary,
+  MatchArchivePlayer,
   MatchStatus,
   MatchSyncProgress,
   MatchTelemetry,
@@ -14,12 +16,18 @@ import type {
   RoomMode,
 } from '@within-reason/shared';
 
+import type { MatchArchiveService } from '../archive/matchArchiveService.js';
 import type { MatchController, MatchControllerContext } from '../index.js';
 import {
   type AIWorkerTeamAssignment,
   DEFAULT_HOST_PORT,
 } from '../rooms/roomManager.js';
 import { type AutohostEvent, AutohostUdpServer } from './autohostUdp.js';
+import {
+  type MatchArchiveStartMetadata,
+  MatchReportingSession,
+  resolveMatchDemoPath,
+} from './matchReportingSession.js';
 import {
   type GenerateCustomScriptInput,
   generateCustomStartScript,
@@ -65,6 +73,8 @@ export interface MatchRunnerOptions {
   stopGraceMs?: number;
   /** Delay in milliseconds between spawning consecutive AI workers (default 1500ms) */
   workerSpawnStaggerMs?: number;
+  /** Optional match archive service for recording demos, reports, logs, and telemetry */
+  matchArchiveService?: MatchArchiveService;
 }
 
 export interface CustomMatchWorkerSpec {
@@ -104,6 +114,9 @@ export interface MatchStartOptions {
    * auto-start before humans connect.
    */
   deferCustomWorkersUntilHumanJoins?: boolean;
+  matchArchiveService?: MatchArchiveService;
+  archiveMetadata?: MatchArchiveStartMetadata;
+  onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
 }
 
 export interface CustomMatchControllerContextExtension {
@@ -117,6 +130,8 @@ export interface CustomMatchControllerContextExtension {
   customHumanPlayerNums?: number[];
   customMutatorArchives?: CustomMutatorMountSpec[];
   deferCustomWorkersUntilHumanJoins?: boolean;
+  archiveMetadata?: MatchArchiveStartMetadata;
+  onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
 }
 
 interface TrackedChild {
@@ -872,6 +887,10 @@ export class MatchRunner extends EventEmitter {
   private pendingCustomAutohostCommands: string[] = [];
   private liveSpectatorSlotByName = new Map<string, number>();
   private enginePlayerNumToSlotNum = new Map<number, number>();
+  private dedicatedDir: string | null = null;
+  private reportingSession: MatchReportingSession | null = null;
+  private onMatchArchived: ((summary: LastCompletedMatchSummary) => void) | null =
+    null;
 
   constructor(options: MatchRunnerOptions = {}) {
     super();
@@ -945,6 +964,7 @@ export class MatchRunner extends EventEmitter {
     const mode: RoomMode = config.mode ?? 'resume';
     this.mode = mode;
     this.resetCustomState();
+    this.onMatchArchived = config.onMatchArchived ?? null;
 
     this.status = 'IDLE';
     this.stopping = false;
@@ -1101,9 +1121,38 @@ export class MatchRunner extends EventEmitter {
     }
 
     const dedicatedDir = path.join(this.workDir!, 'server');
+    this.dedicatedDir = dedicatedDir;
     linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
     this.seedArchiveCacheIntoDir(dedicatedDir, barDataDir, assetCacheDir);
     this.writeServerSpringSettings(dedicatedDir);
+
+    const archiveService =
+      config.matchArchiveService ?? this.options.matchArchiveService;
+    if (archiveService) {
+      const players: MatchArchivePlayer[] = (resumeConfig.slots ?? [])
+        .filter((s) => s.role !== 'unclaimed')
+        .map((s) => ({
+          name: s.newName ?? `Slot#${s.playerNum}`,
+          ...(s.teamId !== undefined ? { teamId: s.teamId } : {}),
+          isSpectator: s.role === 'spectator',
+          isAi: s.role === 'ai',
+          ...(s.aiShortName ? { aiShortName: s.aiShortName } : {}),
+        }));
+      const metadata: MatchArchiveStartMetadata = config.archiveMetadata ?? {
+        roomId: config.roomId ?? 'unknown',
+        roomMode: 'resume',
+        gameMode: 'standard',
+        mapName: config.mapName ?? '',
+        engineVersion: config.engineVersion,
+        gameType: config.gameType ?? '',
+        players,
+      };
+      this.reportingSession = new MatchReportingSession({
+        archiveService,
+        metadata,
+      });
+      await this.reportingSession.start();
+    }
 
     const demoPath = path.join(this.workDir!, 'match.sdfz');
     await fs.promises.writeFile(demoPath, demoBuffer);
@@ -1213,6 +1262,7 @@ export class MatchRunner extends EventEmitter {
     }
 
     const dedicatedDir = path.join(this.workDir!, 'server');
+    this.dedicatedDir = dedicatedDir;
     linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
     this.seedArchiveCacheIntoDir(dedicatedDir, barDataDir, assetCacheDir);
     const customMutators = config.customMutatorArchives ?? [];
@@ -1250,6 +1300,53 @@ export class MatchRunner extends EventEmitter {
     });
     const scriptPath = path.join(dedicatedDir, 'script.txt');
     await fs.promises.writeFile(scriptPath, scriptContent, 'utf8');
+
+    const archiveService =
+      config.matchArchiveService ?? this.options.matchArchiveService;
+    if (archiveService) {
+      const teamById = new Map(scriptInput.teams.map((t) => [t.teamId, t]));
+      const fallbackPlayers: MatchArchivePlayer[] = [
+        ...scriptInput.players
+          .filter((p) => !p.name.startsWith('BAR_AI_Worker_'))
+          .map((p) => {
+            const team =
+              p.teamId !== undefined ? teamById.get(p.teamId) : undefined;
+            return {
+              name: p.name,
+              ...(p.teamId !== undefined ? { teamId: p.teamId } : {}),
+              ...(team ? { allyTeamId: team.allyTeamId, faction: team.side } : {}),
+              isSpectator: p.spectator,
+              isAi: false,
+            };
+          }),
+        ...scriptInput.ais.map((ai) => {
+          const team = teamById.get(ai.teamId);
+          return {
+            name: ai.name,
+            teamId: ai.teamId,
+            ...(team ? { allyTeamId: team.allyTeamId, faction: team.side } : {}),
+            isSpectator: false,
+            isAi: true,
+            aiShortName: ai.shortName,
+          };
+        }),
+      ];
+      const metadata: MatchArchiveStartMetadata = config.archiveMetadata ?? {
+        roomId: config.roomId ?? 'unknown',
+        roomMode: 'custom',
+        gameMode: 'standard',
+        mapName: mapName ?? '',
+        engineVersion: config.engineVersion,
+        gameType: scriptGameType,
+        players: fallbackPlayers,
+        modOptions: scriptInput.modOptions,
+      };
+      this.reportingSession = new MatchReportingSession({
+        archiveService,
+        metadata,
+      });
+      await this.reportingSession.start(scriptContent);
+    }
 
     this.customPreparedWorkers = this.prepareCustomWorkerDirectories(
       this.workDir!,
@@ -1293,9 +1390,10 @@ export class MatchRunner extends EventEmitter {
     dedicatedDir: string,
     autohost?: { ip: string; port: number },
   ): void {
+    fs.mkdirSync(path.join(dedicatedDir, 'demos'), { recursive: true });
     const lines = [
       'LogFlush = 1',
-      'ServerRecordDemos = 0',
+      'ServerRecordDemos = 1',
       ...(autohost
         ? [`AutohostIP = ${autohost.ip}`, `AutohostPort = ${autohost.port}`]
         : []),
@@ -2274,6 +2372,7 @@ export class MatchRunner extends EventEmitter {
       if (this.currentAssetCacheDir) {
         this.persistWorkerArchiveCache(this.currentAssetCacheDir);
       }
+      this.reportingSession?.markLive();
       const frame = liveMatch[1] ? Number(liveMatch[1]) : this.targetFrame;
       this.syncProgress = null;
       for (const playerNum of this.connectedPlayerNums) {
@@ -2332,6 +2431,9 @@ export class MatchRunner extends EventEmitter {
     this.pendingCustomAutohostCommands = [];
     this.liveSpectatorSlotByName.clear();
     this.enginePlayerNumToSlotNum.clear();
+    this.dedicatedDir = null;
+    this.reportingSession = null;
+    this.onMatchArchived = null;
   }
 
   private markCustomWaitingForClients(logLine: string): void {
@@ -2420,6 +2522,10 @@ export class MatchRunner extends EventEmitter {
         this.connectedPlayerNums.add(trackedPlayerNum);
         this.customPlayerNameToNum.set(ev.name, trackedPlayerNum);
         this.customPlayerNameToNum.set(sanitizedJoinName, trackedPlayerNum);
+        this.reportingSession?.setPlayerName(ev.playerNum, ev.name);
+        if (trackedPlayerNum !== ev.playerNum) {
+          this.reportingSession?.setPlayerName(trackedPlayerNum, ev.name);
+        }
         if (this.status !== 'LIVE') {
           this.playerStates.set(trackedPlayerNum, 'loading');
         } else {
@@ -2471,6 +2577,7 @@ export class MatchRunner extends EventEmitter {
         if (this.currentAssetCacheDir) {
           this.persistWorkerArchiveCache(this.currentAssetCacheDir);
         }
+        this.reportingSession?.markLive(ev.demoName);
         this.syncProgress = null;
         for (const playerNum of this.connectedPlayerNums) {
           this.playerStates.set(playerNum, 'ingame');
@@ -2513,6 +2620,7 @@ export class MatchRunner extends EventEmitter {
 
       case 'SERVER_GAMEOVER': {
         this.customGameOver = true;
+        this.reportingSession?.recordGameOver(ev.winningAllyTeams);
         this.pushTelemetryLog('[Match] Game Over');
         this.emitTelemetry();
         if (!this.hasConnectedCustomHumans()) {
@@ -2547,6 +2655,28 @@ export class MatchRunner extends EventEmitter {
       case 'PLAYER_CHAT': {
         this.pushTelemetryLog(`[Chat #${ev.playerNum}] ${ev.text}`);
         this.emitTelemetry();
+        const chatResult = this.reportingSession?.handlePlayerChat(
+          ev.playerNum,
+          ev.text,
+        );
+        if (chatResult?.accepted && chatResult.confirmation) {
+          this.autohostUdp?.sendCommand(chatResult.confirmation);
+        }
+        return;
+      }
+
+      case 'GAME_LUAMSG': {
+        const luaResult = this.reportingSession?.handleLuaMsg(
+          ev.playerNum,
+          ev.data,
+        );
+        if (
+          luaResult?.kind === 'report' &&
+          luaResult.accepted &&
+          luaResult.confirmation
+        ) {
+          this.autohostUdp?.sendCommand(luaResult.confirmation);
+        }
         return;
       }
 
@@ -2652,6 +2782,54 @@ export class MatchRunner extends EventEmitter {
       this.persistWorkerArchiveCache(this.currentAssetCacheDir);
     }
     this.currentAssetCacheDir = null;
+
+    const sessionToFinalize = this.reportingSession;
+    const archivedCallback = this.onMatchArchived;
+    const dedicatedDirForArchive =
+      this.dedicatedDir ?? (this.workDir ? path.join(this.workDir, 'server') : null);
+    this.reportingSession = null;
+    this.onMatchArchived = null;
+    this.dedicatedDir = null;
+
+    if (sessionToFinalize) {
+      try {
+        let demoPath: string | null = null;
+        let infologPath: string | null = null;
+        if (dedicatedDirForArchive) {
+          demoPath = await resolveMatchDemoPath(
+            dedicatedDirForArchive,
+            sessionToFinalize.getDemoName(),
+          );
+          const candidateInfolog = path.join(dedicatedDirForArchive, 'infolog.txt');
+          if (fs.existsSync(candidateInfolog)) {
+            infologPath = candidateInfolog;
+          }
+        }
+        const summary = await sessionToFinalize.finalize({
+          finalStatus,
+          detailOrError,
+          demoPath,
+          infologPath,
+        });
+        if (summary && archivedCallback) {
+          try {
+            archivedCallback(summary);
+          } catch (cbErr) {
+            console.warn(
+              `[MatchArchive] onMatchArchived callback failed: ${
+                cbErr instanceof Error ? cbErr.message : String(cbErr)
+              }`,
+            );
+          }
+        }
+      } catch (archiveErr) {
+        console.warn(
+          `[MatchArchive] Archive finalization failed during cleanup: ${
+            archiveErr instanceof Error ? archiveErr.message : String(archiveErr)
+          }`,
+        );
+      }
+    }
 
     if (this.workDir) {
       const dirToRemove = this.workDir;
@@ -2812,6 +2990,9 @@ export function createMatchRunnerController(
             customMutatorArchives: ctx.customMutatorArchives,
             deferCustomWorkersUntilHumanJoins:
               ctx.deferCustomWorkersUntilHumanJoins,
+            matchArchiveService: runnerOptions?.matchArchiveService,
+            archiveMetadata: ctx.archiveMetadata,
+            onMatchArchived: ctx.onMatchArchived,
           });
         } else {
           if (!ctx.roomState.replay) {
@@ -2828,6 +3009,9 @@ export function createMatchRunnerController(
             resumeConfig: ctx.resumeConfig,
             aiWorkerAssignments: ctx.aiWorkerAssignments,
             hostPort: ctx.hostPort ?? ctx.resumeConfig?.hostPort,
+            matchArchiveService: runnerOptions?.matchArchiveService,
+            archiveMetadata: ctx.archiveMetadata,
+            onMatchArchived: ctx.onMatchArchived,
           });
         }
       } catch (err) {
