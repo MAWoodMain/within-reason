@@ -14,6 +14,8 @@ import WebSocket, { WebSocketServer } from 'ws';
 import type {
   ClientWsMessage,
   CustomGameMode,
+  LastCompletedMatchSummary,
+  MatchArchivePlayer,
   MatchStatus,
   MatchTelemetry,
   MutatorArchiveSpec,
@@ -35,6 +37,11 @@ import {
   InvalidReplayError,
   parseSdfzBuffer,
 } from './analyzer/sdfzParser.js';
+import { registerAdminRoutes } from './archive/adminRoutes.js';
+import {
+  MatchArchiveService,
+  resolveArchiveConfig,
+} from './archive/matchArchiveService.js';
 import {
   MapCatalogService,
   MapStatsStore,
@@ -44,6 +51,7 @@ import {
 import {
   type BuiltMutatorArchive,
   MutatorService,
+  TELEMETRY_FEATURE_ID,
   TIER_START_FEATURE_ID,
 } from './mutators/index.js';
 import {
@@ -55,6 +63,7 @@ import {
   type MatchRunnerOptions,
   resolveDefaultBarDataDir,
 } from './orchestrator/matchRunner.js';
+import type { MatchArchiveStartMetadata } from './orchestrator/matchReportingSession.js';
 import type { GenerateCustomScriptInput } from './orchestrator/scriptGenerator.js';
 import {
   type AIWorkerTeamAssignment,
@@ -119,6 +128,8 @@ export interface MatchControllerContext {
     telemetry?: MatchTelemetry,
   ) => void;
   emitTelemetry?: (telemetry: MatchTelemetry) => void;
+  archiveMetadata?: MatchArchiveStartMetadata;
+  onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
 }
 
 export interface MatchController {
@@ -135,6 +146,7 @@ export interface MatchController {
 
 export interface ServerAppOptions {
   hostSecret: string;
+  adminToken?: string;
   hostPort?: number;
   hostIp?: string;
   barDataDir?: string;
@@ -155,6 +167,9 @@ export interface ServerAppOptions {
   mutatorService?: MutatorService;
   matchController?: MatchController;
   matchRunnerOptions?: MatchRunnerOptions;
+  archiveDir?: string;
+  archiveMaxBytes?: number;
+  matchArchiveService?: MatchArchiveService;
   staticDir?: string;
 }
 
@@ -206,6 +221,7 @@ export interface ServerApp {
   server: http.Server;
   wss: WebSocketServer;
   roomManager: RoomManager;
+  matchArchiveService: MatchArchiveService;
   close: () => Promise<void>;
 }
 
@@ -265,9 +281,36 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const launcherDistDir = path.resolve(
     options.launcherDistDir ?? path.join(findRepoRoot(), 'launcher', 'dist'),
   );
+  const effectiveAssetCacheDir =
+    options.assetCacheDir?.trim() ||
+    options.matchRunnerOptions?.assetCacheDir?.trim() ||
+    process.env.WITHIN_REASON_CACHE_DIR?.trim() ||
+    process.env.BAR_RESUME_CACHE_DIR?.trim() ||
+    undefined;
+  let archiveDataDir: string | undefined;
+  if (effectiveAssetCacheDir) {
+    const resolvedCacheDir = path.resolve(effectiveAssetCacheDir);
+    archiveDataDir =
+      path.basename(resolvedCacheDir) === 'cache'
+        ? path.dirname(resolvedCacheDir)
+        : resolvedCacheDir;
+  }
+  const matchArchiveService =
+    options.matchArchiveService ??
+    options.matchRunnerOptions?.matchArchiveService ??
+    new MatchArchiveService(
+      resolveArchiveConfig({
+        dataDir: archiveDataDir,
+        archiveDir: options.archiveDir,
+        maxBytes: options.archiveMaxBytes,
+      }),
+    );
   const matchController =
     options.matchController ??
-    createMatchRunnerController(options.matchRunnerOptions);
+    createMatchRunnerController({
+      ...options.matchRunnerOptions,
+      matchArchiveService,
+    });
 
   const app = express();
   app.disable('x-powered-by');
@@ -335,7 +378,17 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   ): BuiltMutatorArchive | null => {
     const unitIds =
       enabledUnits && enabledUnits.length > 0 ? [...enabledUnits] : [];
-    const featureIds = tierStart ? [TIER_START_FEATURE_ID] : [];
+    const featureIds: string[] = [];
+    if (tierStart) {
+      featureIds.push(TIER_START_FEATURE_ID);
+    }
+    if (
+      unitIds.length === 0 &&
+      featureIds.length === 0 &&
+      mutatorService.hasFeaturePack(TELEMETRY_FEATURE_ID)
+    ) {
+      featureIds.push(TELEMETRY_FEATURE_ID);
+    }
     if (unitIds.length === 0 && featureIds.length === 0) {
       return null;
     }
@@ -2015,6 +2068,23 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     },
   );
 
+  const adminToken = (
+    options.adminToken !== undefined
+      ? options.adminToken
+      : (process.env.WITHIN_REASON_ADMIN_TOKEN ?? '')
+  ).trim();
+
+  registerAdminRoutes(app, {
+    adminToken,
+    matchArchiveService,
+    roomManager,
+    authRateLimiter,
+    sessionSigner,
+    hostSecret: options.hostSecret,
+    getClientIp,
+    broadcastToRoom,
+  });
+
   const staticDir = options.staticDir ?? resolveDefaultStaticDir();
   if (staticDir && fs.existsSync(staticDir)) {
     app.use(express.static(staticDir));
@@ -2555,7 +2625,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   effectiveTierStart === undefined
                 ) {
                   if (legacyPackIds.length === 0) {
-                    resolvedMutators = null;
+                    const built = !isLockedMode
+                      ? resolveStandardCustomMutators(
+                          roomId,
+                          effectiveGameType,
+                          nextEnabledUnits,
+                          effectiveTierStart,
+                        )
+                      : null;
+                    resolvedMutators = built ? [built.spec] : null;
                   } else {
                     resolvedMutators = legacyPackIds.map((packId) => {
                       try {
@@ -2925,6 +3003,21 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 recentLogs: [],
               };
 
+              const onMatchArchived = (summary: LastCompletedMatchSummary) => {
+                const updated = roomManager.setLastCompletedMatch(summary);
+                if (updated) {
+                  broadcastToRoom(roomId, {
+                    type: 'room_state',
+                    state: updated,
+                  });
+                }
+              };
+              const gitSha =
+                process.env.GIT_SHA?.trim() ||
+                process.env.WITHIN_REASON_GIT_SHA?.trim() ||
+                process.env.VITE_GIT_SHA?.trim() ||
+                undefined;
+
               if (currentState.mode === 'custom') {
                 const plan = roomManager.buildCustomLaunchPlan(roomId);
                 const waitingState = roomManager.updateMatchStatus(
@@ -2950,6 +3043,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 });
 
                 let customMutatorArchives: CustomMutatorMountSpec[] | undefined;
+                let mutatorArchiveId: string | undefined;
+                let mutatorSha256: string | undefined;
                 const startGameMode: CustomGameMode =
                   currentState.customLobby?.gameMode ?? 'standard';
                 const startModePackId = getModePackIdForGameMode(startGameMode);
@@ -2966,6 +3061,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     custom.enabledCustomUnits,
                     startGameMode,
                   );
+                  mutatorArchiveId = built.spec.id;
+                  mutatorSha256 = built.spec.sha256;
                   customMutatorArchives = [
                     {
                       fileName: built.spec.fileName,
@@ -2987,7 +3084,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                         ),
                       ) ||
                       ((custom.mutators?.length ?? 0) === 0 &&
-                        (custom.enabledCustomUnits?.length ?? 0) > 0));
+                        ((custom.enabledCustomUnits?.length ?? 0) > 0 ||
+                          mutatorService.hasFeaturePack(TELEMETRY_FEATURE_ID))));
                   if (usesStandardComposer) {
                     const built = resolveStandardCustomMutators(
                       roomId,
@@ -2996,6 +3094,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                       custom.tierStart,
                     );
                     if (built) {
+                      mutatorArchiveId = built.spec.id;
+                      mutatorSha256 = built.spec.sha256;
                       customMutatorArchives = [
                         {
                           fileName: built.spec.fileName,
@@ -3022,6 +3122,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                               roomId,
                               startGameMode,
                             );
+                      mutatorArchiveId = built.spec.id;
+                      mutatorSha256 = built.spec.sha256;
                       return {
                         fileName: built.spec.fileName,
                         archivePath: built.archivePath,
@@ -3030,6 +3132,63 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     });
                   }
                 }
+
+                const teamById = new Map(
+                  plan.customScriptInput.teams.map((t) => [t.teamId, t]),
+                );
+                const archivePlayers: MatchArchivePlayer[] = [
+                  ...plan.customScriptInput.players
+                    .filter((p) => !p.name.startsWith('BAR_AI_Worker_'))
+                    .map((p) => {
+                      const team =
+                        p.teamId !== undefined
+                          ? teamById.get(p.teamId)
+                          : undefined;
+                      return {
+                        name: p.name,
+                        ...(p.teamId !== undefined ? { teamId: p.teamId } : {}),
+                        ...(team
+                          ? { allyTeamId: team.allyTeamId, faction: team.side }
+                          : {}),
+                        isSpectator: p.spectator,
+                        isAi: false,
+                      };
+                    }),
+                  ...plan.customScriptInput.ais.map((ai) => {
+                    const team = teamById.get(ai.teamId);
+                    return {
+                      name: ai.name,
+                      teamId: ai.teamId,
+                      ...(team
+                        ? { allyTeamId: team.allyTeamId, faction: team.side }
+                        : {}),
+                      isSpectator: false,
+                      isAi: true,
+                      aiShortName: ai.shortName,
+                    };
+                  }),
+                ];
+                const customArchiveMetadata: MatchArchiveStartMetadata = {
+                  roomId,
+                  roomMode: 'custom',
+                  gameMode: startGameMode,
+                  mapName:
+                    plan.customScriptInput.mapName ||
+                    currentState.customLobby?.mapName ||
+                    '',
+                  engineVersion:
+                    currentState.customLobby?.engineVersion ?? '',
+                  gameType:
+                    customMutatorArchives && customMutatorArchives.length > 0
+                      ? customMutatorArchives[customMutatorArchives.length - 1]
+                          .gameType
+                      : plan.customScriptInput.gameType,
+                  ...(gitSha ? { gitSha } : {}),
+                  ...(mutatorArchiveId ? { mutatorArchiveId } : {}),
+                  ...(mutatorSha256 ? { mutatorSha256 } : {}),
+                  players: archivePlayers,
+                  modOptions: plan.customScriptInput.modOptions,
+                };
 
                 try {
                   await matchController.startMatch({
@@ -3045,6 +3204,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     roomState: waitingState ?? currentState,
                     emitStatus,
                     emitTelemetry,
+                    archiveMetadata: customArchiveMetadata,
+                    onMatchArchived,
                   });
                   try {
                     const playedMap =
@@ -3124,6 +3285,31 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               );
               const demoBuffer = roomManager.getDemoBuffer(roomId);
 
+              const resumeArchivePlayers: MatchArchivePlayer[] =
+                currentState.slots
+                  .filter((s) => s.mode !== 'unclaimed')
+                  .map((s) => ({
+                    name: s.claimedByName ?? s.originalName,
+                    teamId: s.teamId,
+                    ...(s.allyTeamId !== null && s.allyTeamId !== undefined
+                      ? { allyTeamId: s.allyTeamId }
+                      : {}),
+                    isSpectator: s.mode === 'spectator',
+                    isAi: s.mode === 'ai',
+                    ...(s.aiShortName ? { aiShortName: s.aiShortName } : {}),
+                    ...(s.faction ? { faction: s.faction } : {}),
+                  }));
+              const resumeArchiveMetadata: MatchArchiveStartMetadata = {
+                roomId,
+                roomMode: 'resume',
+                gameMode: 'standard',
+                mapName: currentState.replay?.mapName ?? '',
+                engineVersion: currentState.replay?.engineVersion ?? '',
+                gameType: currentState.replay?.gameType ?? '',
+                ...(gitSha ? { gitSha } : {}),
+                players: resumeArchivePlayers,
+              };
+
               try {
                 await matchController.startMatch({
                   roomId,
@@ -3136,6 +3322,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   roomState: waitingState ?? currentState,
                   emitStatus,
                   emitTelemetry,
+                  archiveMetadata: resumeArchiveMetadata,
+                  onMatchArchived,
                 });
                 try {
                   const playedMap = currentState.replay?.mapName;
@@ -3304,7 +3492,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
   };
 
-  return { app, server, wss, roomManager, close };
+  return { app, server, wss, roomManager, matchArchiveService, close };
 }
 
 function isMainEntrypoint(): boolean {

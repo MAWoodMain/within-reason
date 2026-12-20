@@ -13,6 +13,7 @@ export const AUTOHOST_EVENT_OPCODES = {
   PLAYER_READY: 12,
   PLAYER_CHAT: 13,
   PLAYER_DEFEATED: 14,
+  GAME_LUAMSG: 20,
 } as const;
 
 export type AutohostPlayerLeftReason = 0 | 1 | 2;
@@ -29,7 +30,14 @@ export type AutohostEvent =
   | { type: 'PLAYER_LEFT'; playerNum: number; reason: number }
   | { type: 'PLAYER_READY'; playerNum: number; state: number }
   | { type: 'PLAYER_CHAT'; playerNum: number; dest: number; text: string }
-  | { type: 'PLAYER_DEFEATED'; playerNum: number };
+  | { type: 'PLAYER_DEFEATED'; playerNum: number }
+  | {
+      type: 'GAME_LUAMSG';
+      playerNum: number;
+      script: number;
+      mode: number;
+      data: string;
+    };
 
 function decodeCString(buf: Buffer): string {
   if (buf.length === 0) {
@@ -145,6 +153,32 @@ export function parseAutohostPacket(msg: Buffer): AutohostEvent | null {
       return {
         type: 'PLAYER_DEFEATED',
         playerNum: msg.readUInt8(1),
+      };
+    }
+
+    case AUTOHOST_EVENT_OPCODES.GAME_LUAMSG: {
+      // Recoil AutohostInterface::SendLuaMsg wraps the raw NETMSG_LUAMSG packet:
+      //   [0]    u8    Autohost opcode (20)
+      //   [1]    u8    NETMSG_LUAMSG (50)
+      //   [2..3] u16LE netMsgSize (total NETMSG_LUAMSG bytes = 7 + payloadBytes)
+      //   [4]    u8    playerNum
+      //   [5..6] u16LE script (100 = SendLuaRulesMsg, 2000 = SendLuaUIMsg)
+      //   [7]    u8    mode
+      //   [8..]  utf8  payload (length-delimited, not NUL-terminated)
+      if (msg.length < 8 || msg.readUInt8(1) !== 50) {
+        return null;
+      }
+      const netMsgSize = msg.readUInt16LE(2);
+      if (netMsgSize < 7) {
+        return null;
+      }
+      const end = Math.min(msg.length, 1 + netMsgSize);
+      return {
+        type: 'GAME_LUAMSG',
+        playerNum: msg.readUInt8(4),
+        script: msg.readUInt16LE(5),
+        mode: msg.readUInt8(7),
+        data: msg.subarray(8, end).toString('utf8'),
       };
     }
 

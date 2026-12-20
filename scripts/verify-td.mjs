@@ -158,6 +158,38 @@ function parseKeyValueLine(line, prefix) {
   return out;
 }
 
+function listZipEntryPaths(zipBuffer) {
+  const EOCD_SIG = 0x06054b50;
+  const CENTRAL_DIR_HEADER_SIG = 0x02014b50;
+  let eocdOffset = -1;
+  const minOffset = Math.max(0, zipBuffer.length - 65557);
+  for (let i = zipBuffer.length - 22; i >= minOffset; i -= 1) {
+    if (zipBuffer.readUInt32LE(i) === EOCD_SIG) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) {
+    throw new Error('Invalid ZIP buffer: EOCD signature not found');
+  }
+  const totalEntries = zipBuffer.readUInt16LE(eocdOffset + 10);
+  const centralDirOffset = zipBuffer.readUInt32LE(eocdOffset + 16);
+  const paths = [];
+  let cursor = centralDirOffset;
+  for (let i = 0; i < totalEntries; i += 1) {
+    if (cursor + 46 > zipBuffer.length || zipBuffer.readUInt32LE(cursor) !== CENTRAL_DIR_HEADER_SIG) {
+      throw new Error(`Invalid ZIP central directory header at offset ${cursor}`);
+    }
+    const nameLen = zipBuffer.readUInt16LE(cursor + 28);
+    const extraLen = zipBuffer.readUInt16LE(cursor + 30);
+    const commentLen = zipBuffer.readUInt16LE(cursor + 32);
+    const name = zipBuffer.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
+    paths.push(name);
+    cursor += 46 + nameLen + extraLen + commentLen;
+  }
+  return paths;
+}
+
 function scanInfologErrors(infolog) {
   const lines = infolog.split(/\r?\n/);
   const errors = [];
@@ -175,6 +207,10 @@ function scanInfologErrors(infolog) {
       line.includes('zzz_td_') ||
       line.includes('gui_td_') ||
       line.includes('zzz_verify_td_') ||
+      line.includes('gui_wr_bug_report') ||
+      line.includes('zzz_wr_telemetry') ||
+      line.includes('Within Reason Bug Reporter') ||
+      line.includes('Within Reason Passive Telemetry') ||
       line.includes('TD Arena') ||
       line.includes('TD Core') ||
       line.includes('TD Waves') ||
@@ -195,6 +231,7 @@ async function runHeadlessTdMatch({
   label,
   observerFileName,
   observerLua,
+  extraZipEntries = [],
   modOptions,
   timeoutMs,
   env,
@@ -227,6 +264,7 @@ async function runHeadlessTdMatch({
       `verify-${scenarioId}`,
       'td',
     );
+    const composedZipPaths = listZipEntryPaths(built.buffer);
 
     // Mount read-only BAR asset dirs
     for (const dirName of ['maps', 'packages', 'pool', 'rapid']) {
@@ -287,6 +325,7 @@ async function runHeadlessTdMatch({
         path: `luarules/gadgets/${observerFileName}`,
         data: Buffer.from(observerLua, 'utf8'),
       },
+      ...extraZipEntries,
     ]);
     fs.writeFileSync(path.join(runDir, 'games', `zzz_td_observer_${scenarioId}.sdz`), observerZip);
 
@@ -459,7 +498,7 @@ async function runHeadlessTdMatch({
       ? fs.readFileSync(infologPath, 'utf8')
       : combinedStd;
 
-    return { runDir, elapsedSec, timedOut, spawnError, infolog };
+    return { runDir, elapsedSec, timedOut, spawnError, infolog, composedZipPaths };
   } finally {
     if (!keepSandbox) {
       fs.rmSync(runDir, { recursive: true, force: true });
@@ -540,6 +579,20 @@ local aaCirUid = nil
 local twinHits, twinMaxHit, twinTotalDmg = 0, 0, 0
 local flakHits, flakMaxHit, flakTotalDmg = 0, 0, 0
 local cirHits, cirMaxHit, cirTotalDmg = 0, 0, 0
+local defeatObservedFrame = nil
+
+function gadget:RecvLuaMsg(msg, playerID)
+    if type(msg) ~= "string" then
+        return
+    end
+    if string.sub(msg, 1, 10) == "WR_REPORT:" then
+        Spring.Echo("TDV_WR_REPORT_BYTES=" .. tostring(#msg))
+        Spring.Echo("TDV_WR_REPORT_JSON:" .. string.sub(msg, 11))
+    elseif string.sub(msg, 1, 13) == "WR_TELEMETRY:" then
+        Spring.Echo("TDV_WR_TELEMETRY_BYTES=" .. tostring(#msg))
+        Spring.Echo("TDV_WR_TELEMETRY_JSON:" .. string.sub(msg, 14))
+    end
+end
 
 function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, projectileID, attackerID)
     if not aaDragonUid or unitID ~= aaDragonUid or not damage or damage <= 0 or not attackerID then
@@ -1151,14 +1204,107 @@ function gadget:GameFrame(frame)
         local lives = tonumber(Spring.GetGameRulesParam("td_lives") or -1)
         local leaks = tonumber(Spring.GetGameRulesParam("td_stats_leaks") or 0)
         local alive = tonumber(Spring.GetGameRulesParam("td_creeps_alive") or 0)
-        if curState == "DEFEAT" or frame > stageStartFrame + 14000 then
+        if curState == "DEFEAT" then
+            if not defeatObservedFrame then
+                defeatObservedFrame = frame
+            elseif frame >= defeatObservedFrame + 15 then
+                Spring.Echo(string.format(
+                    "TDV_LEAK_DEFEAT state=%s lives=%d leaks=%d creepsAlive=%d frame=%d",
+                    curState, lives, leaks, alive, frame
+                ))
+                finishRun(frame, "ok")
+            end
+        elseif frame > stageStartFrame + 14000 then
             Spring.Echo(string.format(
                 "TDV_LEAK_DEFEAT state=%s lives=%d leaks=%d creepsAlive=%d frame=%d",
                 curState, lives, leaks, alive, frame
             ))
-            finishRun(frame, curState == "DEFEAT" and "ok" or "leak_timeout")
+            finishRun(frame, "leak_timeout")
         end
     end
+end
+`;
+}
+
+function renderTelemetryWidgetVerifierLua() {
+  return `function widget:GetInfo()
+    return {
+        name = "TD Verify Telemetry Helper",
+        desc = "Ephemeral LuaUI verifier exercising gui_wr_bug_report.lua inside TD Clean Mode",
+        author = "Within Reason",
+        date = "2026",
+        license = "GNU GPL, v2 or later",
+        layer = 900,
+        handler = true,
+        enabled = true,
+    }
+end
+
+local ran = false
+
+function widget:GameFrame(frame)
+    if ran or frame < 35 then
+        return
+    end
+    ran = true
+
+    local bugWidget = nil
+    if widgetHandler and type(widgetHandler.widgets) == "table" then
+        for i = 1, #widgetHandler.widgets do
+            local w = widgetHandler.widgets[i]
+            if w and w.whInfo and w.whInfo.name == "Within Reason Bug Reporter" then
+                bugWidget = w
+                break
+            end
+        end
+    end
+
+    local survived = (bugWidget ~= nil)
+    local hasWg = (WG ~= nil and WG.WR_BugReport ~= nil)
+    local hasTestErr = false
+    local errCount = 0
+    local selfTestOk = false
+    local payloadBytes = 0
+    local reportCount = 0
+
+    if bugWidget and type(bugWidget.AddConsoleLine) == "function" then
+        bugWidget:AddConsoleLine("Error: COBThread test failure", 0)
+    end
+
+    if hasWg and type(WG.WR_BugReport.getRecentErrors) == "function" then
+        local errs = WG.WR_BugReport.getRecentErrors() or {}
+        errCount = #errs
+        for i = 1, #errs do
+            if errs[i] == "Error: COBThread test failure" then
+                hasTestErr = true
+                break
+            end
+        end
+    end
+
+    if hasWg and type(WG.WR_BugReport.triggerSelfTest) == "function" then
+        local res = WG.WR_BugReport.triggerSelfTest({
+            category = "bug",
+            note = "td-verify telemetry check",
+            submit = true,
+        })
+        if type(res) == "table" then
+            selfTestOk = (res.ok == true)
+            payloadBytes = tonumber(res.payloadBytes) or 0
+            reportCount = tonumber(res.reportCount) or 0
+        end
+    end
+
+    Spring.Echo(string.format(
+        "TDV_WR_WIDGET_CHECK survived=%s hasWg=%s errCount=%d hasTestErr=%s selfTestOk=%s payloadBytes=%d reportCount=%d",
+        tostring(survived),
+        tostring(hasWg),
+        errCount,
+        tostring(hasTestErr),
+        tostring(selfTestOk),
+        payloadBytes,
+        reportCount
+    ))
 end
 `;
 }
@@ -1169,6 +1315,12 @@ async function runMechanicsScenario(env) {
     label: 'Headless Recoil Core TD Mechanics & Zero-Error Verification',
     observerFileName: 'zzz_verify_td_mechanics.lua',
     observerLua: renderMechanicsObserverLua(),
+    extraZipEntries: [
+      {
+        path: 'luaui/widgets/gui_td_verify_telemetry.lua',
+        data: Buffer.from(renderTelemetryWidgetVerifierLua(), 'utf8'),
+      },
+    ],
     modOptions: {
       td_layout: 'serpentine',
       td_difficulty: 'normal',
@@ -1194,9 +1346,14 @@ async function runMechanicsScenario(env) {
     prepSet: null,
     prepToggle: null,
     leakDefeat: null,
+    wrWidget: null,
   };
 
   let liveUiAudit = null;
+  const wrReportBytes = [];
+  const wrReportJsons = [];
+  const wrTelemetryBytes = [];
+  const wrTelemetryJsons = [];
   for (const raw of lines) {
     const line = raw.trim();
     if (line.includes('TDV_ARENA ')) parsed.arena = parseKeyValueLine(line, 'TDV_ARENA ');
@@ -1209,7 +1366,19 @@ async function runMechanicsScenario(env) {
     else if (line.includes('TDV_PREP_SET ')) parsed.prepSet = parseKeyValueLine(line, 'TDV_PREP_SET ');
     else if (line.includes('TDV_PREP_TOGGLE ')) parsed.prepToggle = parseKeyValueLine(line, 'TDV_PREP_TOGGLE ');
     else if (line.includes('TDV_LEAK_DEFEAT ')) parsed.leakDefeat = parseKeyValueLine(line, 'TDV_LEAK_DEFEAT ');
+    else if (line.includes('TDV_WR_WIDGET_CHECK ')) parsed.wrWidget = parseKeyValueLine(line, 'TDV_WR_WIDGET_CHECK ');
     else if (line.includes('TD_UI_AUDIT:')) liveUiAudit = line.slice(line.indexOf('TD_UI_AUDIT:'));
+    else if (line.includes('TDV_WR_REPORT_BYTES=')) {
+      const m = line.match(/TDV_WR_REPORT_BYTES=(\d+)/);
+      if (m) wrReportBytes.push(Number(m[1]));
+    } else if (line.includes('TDV_WR_REPORT_JSON:')) {
+      wrReportJsons.push(line.slice(line.indexOf('TDV_WR_REPORT_JSON:') + 'TDV_WR_REPORT_JSON:'.length));
+    } else if (line.includes('TDV_WR_TELEMETRY_BYTES=')) {
+      const m = line.match(/TDV_WR_TELEMETRY_BYTES=(\d+)/);
+      if (m) wrTelemetryBytes.push(Number(m[1]));
+    } else if (line.includes('TDV_WR_TELEMETRY_JSON:')) {
+      wrTelemetryJsons.push(line.slice(line.indexOf('TDV_WR_TELEMETRY_JSON:') + 'TDV_WR_TELEMETRY_JSON:'.length));
+    }
   }
 
   const failures = [];
@@ -1395,7 +1564,78 @@ async function runMechanicsScenario(env) {
     if (!liveUiAudit.includes('gui_rank_icons_gl4.lua') || !liveUiAudit.includes('gui_td_hud.lua')) {
       failures.push(`Live TD_UI_AUDIT missing gui_rank_icons_gl4.lua or gui_td_hud.lua: ${liveUiAudit}`);
     }
-    console.log(`  LiveUI:  kept=${keptMatch?.[1] ?? '?'} removed=${removedCount} (gui_rank_icons_gl4 + gui_td_* preserved)`);
+    if (!liveUiAudit.includes('gui_wr_bug_report.lua')) {
+      failures.push(`Live TD_UI_AUDIT missing gui_wr_bug_report.lua (removed by gui_td_clean_mode.lua?): ${liveUiAudit}`);
+    }
+    console.log(`  LiveUI:  kept=${keptMatch?.[1] ?? '?'} removed=${removedCount} (gui_rank_icons_gl4 + gui_td_* + gui_wr_bug_report preserved)`);
+  }
+
+  // 9. Composed TD .sdz telemetry & bug report widget assertions
+  const composedLower = new Set((res.composedZipPaths ?? []).map((p) => p.toLowerCase()));
+  if (!composedLower.has('luaui/widgets/gui_wr_bug_report.lua')) {
+    failures.push('Composed TD .sdz missing luaui/widgets/gui_wr_bug_report.lua');
+  }
+  if (!composedLower.has('luarules/gadgets/zzz_wr_telemetry.lua')) {
+    failures.push('Composed TD .sdz missing luarules/gadgets/zzz_wr_telemetry.lua');
+  }
+
+  if (!parsed.wrWidget) {
+    failures.push('TDV_WR_WIDGET_CHECK missing (gui_td_verify_telemetry.lua did not run)');
+  } else {
+    const w = parsed.wrWidget;
+    if (w.survived !== 'true') failures.push('gui_wr_bug_report.lua did not survive in widgetHandler.widgets');
+    if (w.hasWg !== 'true') failures.push('WG.WR_BugReport was not exposed');
+    if (w.hasTestErr !== 'true') failures.push('AddConsoleLine did not capture "Error: COBThread test failure"');
+    if (w.selfTestOk !== 'true') failures.push(`WG.WR_BugReport.triggerSelfTest failed (payloadBytes=${w.payloadBytes})`);
+    if (Number(w.payloadBytes) <= 0 || Number(w.payloadBytes) > 4096) {
+      failures.push(`Expected WR_REPORT payloadBytes in 1..4096, got ${w.payloadBytes}`);
+    }
+  }
+
+  if (wrReportJsons.length === 0) {
+    failures.push('No WR_REPORT: LuaMsg received by gadget:RecvLuaMsg');
+  } else {
+    if (!Number.isFinite(wrReportBytes[0]) || wrReportBytes[0] <= 0 || wrReportBytes[0] > 4096) {
+      failures.push(`Expected WR_REPORT wire payload in 1..4096 bytes, got ${wrReportBytes[0]}`);
+    }
+    try {
+      const reportObj = JSON.parse(wrReportJsons[0]);
+      const errs = reportObj?.context?.recentErrors;
+      if (!Array.isArray(errs) || !errs.includes('Error: COBThread test failure')) {
+        failures.push(`WR_REPORT context.recentErrors missing simulated error: ${JSON.stringify(errs)}`);
+      }
+    } catch (err) {
+      failures.push(`Failed to parse WR_REPORT JSON: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  if (wrTelemetryJsons.length === 0) {
+    failures.push('No WR_TELEMETRY: LuaMsg received by gadget:RecvLuaMsg');
+  } else {
+    let parsedTelCount = 0;
+    for (const rawTel of wrTelemetryJsons) {
+      try {
+        const tel = JSON.parse(rawTel);
+        parsedTelCount += 1;
+        if (tel.gameMode !== 'td') {
+          failures.push(`Expected WR_TELEMETRY gameMode="td", got ${JSON.stringify(tel.gameMode)}`);
+        }
+        if (!Array.isArray(tel.waves) || tel.waves.length < 1) {
+          failures.push(`Expected WR_TELEMETRY waves array length >= 1, got ${JSON.stringify(tel.waves)}`);
+        }
+        if (!tel.towers || typeof tel.towers !== 'object') {
+          failures.push(`Expected WR_TELEMETRY towers object, got ${JSON.stringify(tel.towers)}`);
+        }
+        if (!tel.abilities || typeof tel.abilities !== 'object') {
+          failures.push(`Expected WR_TELEMETRY abilities object, got ${JSON.stringify(tel.abilities)}`);
+        }
+      } catch (err) {
+        failures.push(`Failed to parse WR_TELEMETRY JSON: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    console.log(
+      `  Telem:   WR_REPORT=${wrReportBytes[0] ?? '?'}B (recentErrors captured) | WR_TELEMETRY=${parsedTelCount} payload(s) (latest ${wrTelemetryBytes[wrTelemetryBytes.length - 1] ?? '?'}B)`,
+    );
   }
 
   // Print concise telemetry summary
@@ -2103,6 +2343,9 @@ function runUiAuditScenario(env) {
   }
   if (!allowed.has('gui_rank_icons_gl4.lua')) {
     failures.push('gui_rank_icons_gl4.lua must be in ALLOWED_STOCK_FILES');
+  }
+  if (!cleanLua.includes('"gui_wr_bug_report.lua"')) {
+    failures.push('gui_wr_bug_report.lua must be explicitly allowlisted in gui_td_clean_mode.lua');
   }
 
   // Verify all TD widgets in mutators/tower-defense/luaui/widgets/ are kept
