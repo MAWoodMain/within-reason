@@ -1180,17 +1180,15 @@ export class MapAndBoxesPanel {
       exit = { x: 146, y: 100 };
     } else if (layoutId === 'dual_merge') {
       trackPaths.push(
-        'M24,30 L108,30 L108,100 L256,100',
-        'M24,170 L108,170 L108,100',
+        'M24,30 L242,30 L242,100 L24,100',
+        'M24,170 L242,170 L242,100',
       );
       wallRects.push(
-        { x: 14, y: 52, w: 72, h: 12 },
-        { x: 14, y: 136, w: 72, h: 12 },
-        { x: 134, y: 74, w: 126, h: 10 },
-        { x: 134, y: 116, w: 126, h: 10 },
+        { x: 26, y: 54, w: 192, h: 12 },
+        { x: 26, y: 134, w: 192, h: 12 },
       );
       spawns.push({ x: 24, y: 30 }, { x: 24, y: 170 });
-      exit = { x: 256, y: 100 };
+      exit = { x: 24, y: 100 };
     } else {
       // u_bend
       trackPaths.push('M24,28 L252,28 L252,172 L24,172');

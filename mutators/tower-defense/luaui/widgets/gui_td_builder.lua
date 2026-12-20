@@ -516,7 +516,7 @@ local function refreshArenaCache(forceGeometry)
 
 	local cols = numParam("td_arena_cols", 28)
 	local rows = numParam("td_arena_rows", 20)
-	local tileSize = numParam("td_arena_tile_size", 128)
+	local tileSize = numParam("td_arena_tile_size", 160)
 	local originX = numParam("td_arena_origin_x", 0)
 	local originZ = numParam("td_arena_origin_z", 0)
 	local baseH = numParam("td_arena_base_h", 100)
@@ -1017,10 +1017,13 @@ function widget:DrawWorld()
 				if spValidUnitID and spValidUnitID(uid) and not (spGetUnitIsDead and spGetUnitIsDead(uid)) then
 					local udID = spGetUnitDefID(uid)
 					local ud = udID and UnitDefs and UnitDefs[udID]
-					if ud and ud.name == "zzz_td_twr_sensor" then
+					local catEntry = ud and S.catalogById and S.catalogById[ud.name]
+					local isSensorTower = ud and (ud.name == "zzz_td_twr_sensor" or (catEntry and catEntry.isSensor))
+					if isSensorTower then
 						local ux, _, uz = spGetUnitPosition(uid)
 						if ux and uz then
-							selectedSensors[#selectedSensors + 1] = { x = ux, z = uz }
+							local detR = (catEntry and catEntry.detectorRadius) or 650
+							selectedSensors[#selectedSensors + 1] = { x = ux, z = uz, radius = detR }
 							drawSelectedSensor = true
 						end
 					end
@@ -1042,7 +1045,7 @@ function widget:DrawWorld()
 	if drawSelectedSensor then
 		for i = 1, #selectedSensors do
 			local ss = selectedSensors[i]
-			drawGroundCircle(ss.x, ss.z, DEFAULT_SENSOR_RADIUS, 64, 6.0, 0.20, 0.90, 1.0, 0.72, 2.2, 0.06)
+			drawGroundCircle(ss.x, ss.z, ss.radius or DEFAULT_SENSOR_RADIUS, 64, 6.0, 0.20, 0.90, 1.0, 0.72, 2.2, 0.06)
 		end
 	end
 
