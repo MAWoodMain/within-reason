@@ -103,3 +103,17 @@ If using **Nginx Proxy Manager**:
 1. Host unlocks `https://play.example.com` with `WITHIN_REASON_HOST_SECRET`, creates a **Custom Game**, **MOBA (Rift)**, or **Resume Replay** room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + room passcode.
 2. Friends open the invite URL, enter the room passcode (as a player or spectator), and immediately see the **Launcher** button (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
 3. Once `install-uri` is run once, clicking **Launch BAR** automatically downloads any missing map or `.sdz` mutator into an isolated cache and opens their stock BAR client directly into the match over `game.example.com:8452/UDP`.
+
+## 6. Updating the Container & Verifying Admin Telemetry
+
+1. After merging changes to `master`, wait for the GitHub Actions workflow **`Build and Push Docker Image to GHCR`** to finish pushing `ghcr.io/mawoodmain/within-reason:latest`.
+2. In Unraid WebGUI → **Docker**:
+   - Click **Check for Updates**.
+   - On the `within-reason` row, click **apply update** and wait for `"The command finished successfully!"`.
+3. To add or rotate `WITHIN_REASON_ADMIN_TOKEN` (or `WITHIN_REASON_ARCHIVE_MAX_GB`), click `within-reason` → **Edit**, update the variable, click **Apply**, and wait for recreation.
+4. Verify the live Admin API from your workstation (after setting `WITHIN_REASON_URL` and `WITHIN_REASON_ADMIN_TOKEN` in your shell env or git-ignored `.env.local`):
+   ```bash
+   npm run fetch:matches -- --storage
+   npm run fetch:matches -- --list --limit 10
+   ```
+   See [`docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) for full telemetry inspection and error triage commands.
