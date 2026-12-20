@@ -860,7 +860,7 @@ describe('Admin API & Player Interview Endpoints', () => {
       });
 
       // Set lastCompletedMatch on roomManager so report annotation updates room_state
-      serverApp.roomManager.setLastCompletedMatch({
+      serverApp.roomManager.setLastCompletedMatch(roomId, {
         matchId,
         roomId,
         gameMode: 'td',

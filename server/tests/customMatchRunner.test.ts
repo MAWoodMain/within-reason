@@ -2006,6 +2006,8 @@ describe('MatchRunner custom mode', () => {
       aiOptions: { profile: 'hard_aggressive' },
     });
 
+    rm.beginMatchAttempt(created.roomId, hostPort, 'custom-e2e');
+    rm.updateMatchStatus(created.roomId, 'WAITING_FOR_CLIENTS');
     const launchPayload = rm.getLaunchPayload(
       created.roomId,
       created.hostToken,

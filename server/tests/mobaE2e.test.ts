@@ -389,6 +389,8 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       created.roomId,
     );
 
+    rm.beginMatchAttempt(created.roomId, hostPort, 'moba-e2e');
+    rm.updateMatchStatus(created.roomId, 'WAITING_FOR_CLIENTS');
     const launchPayload = rm.getLaunchPayload(
       created.roomId,
       created.hostToken,

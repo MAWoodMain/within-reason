@@ -1049,11 +1049,12 @@ describe('RoomManager & ServerApp archive wiring', () => {
       ],
     };
 
-    const updated = rm.setLastCompletedMatch(summary);
+    const updated = rm.setLastCompletedMatch(roomId, summary);
     expect(updated).not.toBeNull();
     expect(updated!.lastCompletedMatch).toEqual(summary);
 
     const annotated = rm.updateCompletedMatchReportNote(
+      roomId,
       summary.matchId,
       'r-1',
       'Wave 14 armored needs nerf',
@@ -1065,7 +1066,7 @@ describe('RoomManager & ServerApp archive wiring', () => {
 
     // Re-publishing the same matchId (e.g. final server shutdown after early GAME_OVER)
     // preserves already-submitted postGameNote annotations.
-    const refreshed = rm.setLastCompletedMatch({
+    const refreshed = rm.setLastCompletedMatch(roomId, {
       ...summary,
       endedAt: '2026-12-20T12:12:00.000Z',
       interviewExpiresAt: '2026-12-20T12:27:00.000Z',
@@ -1078,9 +1079,11 @@ describe('RoomManager & ServerApp archive wiring', () => {
     );
 
     // Mismatched matchId or roomId returns null
-    expect(rm.updateCompletedMatchReportNote('other-match', 'r-1', 'x')).toBeNull();
     expect(
-      rm.setLastCompletedMatch({ ...summary, roomId: 'other-room' }),
+      rm.updateCompletedMatchReportNote(roomId, 'other-match', 'r-1', 'x'),
+    ).toBeNull();
+    expect(
+      rm.setLastCompletedMatch(roomId, { ...summary, roomId: 'other-room' }),
     ).toBeNull();
   });
 

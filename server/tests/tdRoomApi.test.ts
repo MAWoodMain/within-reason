@@ -204,7 +204,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
   }
 
   it('composes Skyfair and distributes the pinned map only to current room members', async () => {
-    const { baseUrl } = await startTdTestApp();
+    const { baseUrl, roomManager } = await startTdTestApp();
     const res = await fetch(`${baseUrl}/api/rooms`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-host-secret': HOST_SECRET },
@@ -213,6 +213,8 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     expect(res.status).toBe(201);
     const { roomId, hostToken, state } = await res.json() as { roomId: string; hostToken: string; state: RoomState };
     expect(state.customLobby!.enabledCustomUnits!.sort()).toEqual([...SKYFAIR_UNITS].sort());
+    roomManager.beginMatchAttempt(roomId, 8452, 'test-td-skyfair');
+    roomManager.updateMatchStatus(roomId, 'WAITING_FOR_CLIENTS');
     const launch = `${baseUrl}/api/rooms/${roomId}/launch?token=${encodeURIComponent(hostToken)}`;
     expect((await fetch(launch, { headers: { 'x-within-reason-launcher-version': '0.3.0' } })).status).toBe(426);
     const payload = await (await fetch(launch)).json() as LaunchPayload;
@@ -425,7 +427,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     });
 
     const startedContexts: MatchControllerContext[] = [];
-    const { baseUrl, wsBaseUrl } = await startTdTestApp({
+    const { baseUrl, wsBaseUrl, roomManager } = await startTdTestApp({
       mutatorService,
       matchController: {
         async startMatch(ctx) {
@@ -546,7 +548,9 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
       lobby.mutators![0].sha256,
     );
 
-    // /launch payload includes tower-defense mutator
+    // /launch payload includes tower-defense mutator while match is active
+    roomManager.beginMatchAttempt(created.roomId, 8452, 'test-td-launch');
+    roomManager.updateMatchStatus(created.roomId, 'WAITING_FOR_CLIENTS');
     const launchRes = await fetch(
       `${baseUrl}/api/rooms/${created.roomId}/launch?token=${encodeURIComponent(created.hostToken)}`,
     );
@@ -554,6 +558,8 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     const launchBody = (await launchRes.json()) as LaunchPayload;
     expect(launchBody.mutators?.[0]?.id).toBe(TD_MODE_PACK_ID);
     expect(launchBody.mapName).toBe(TD_MAP_NAME);
+    roomManager.updateMatchStatus(created.roomId, 'IDLE');
+    roomManager.clearMatchAttempt(created.roomId, 'test-td-launch');
 
     // WS TD_LOCKED checks
     const hostWs = await connectWs(

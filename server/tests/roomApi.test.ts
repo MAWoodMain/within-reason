@@ -666,7 +666,9 @@ describe('RoomManager & HTTP/WS API', () => {
     const nonHostErr = await nonHostErrPromise;
     expect(nonHostErr.type === 'error' && nonHostErr.code).toBe('FORBIDDEN');
 
-    // Launch payload works for winner with exact contract and non-empty unique password
+    // Launch payload works for winner while match is active with exact contract and non-empty unique password
+    app.roomManager.beginMatchAttempt(roomId, 8452, 'test-launch-1');
+    app.roomManager.updateMatchStatus(roomId, 'WAITING_FOR_CLIENTS');
     const launchRes = await fetch(
       `${baseUrl}/api/rooms/${roomId}/launch?token=${winner.joinToken}`,
     );
@@ -681,6 +683,8 @@ describe('RoomManager & HTTP/WS API', () => {
     });
     expect(payload.myPlayerName.length).toBeGreaterThan(0);
     expect(payload.myPasswd.length).toBeGreaterThanOrEqual(16);
+    app.roomManager.updateMatchStatus(roomId, 'IDLE');
+    app.roomManager.clearMatchAttempt(roomId, 'test-launch-1');
 
     // Host moves timestamp before resign (frame 50) -> slot 3 becomes active
     const tsPromise = waitNextMessage(
@@ -942,10 +946,14 @@ describe('RoomManager & HTTP/WS API', () => {
     );
     app.roomManager.setReady(roomId, joiner.memberId, true);
 
+    app.roomManager.beginMatchAttempt(roomId, 8452, 'test-launch-2');
+    app.roomManager.updateMatchStatus(roomId, 'WAITING_FOR_CLIENTS');
     const launchBefore = await fetch(
       `${baseUrl}/api/rooms/${roomId}/launch?token=${joiner.joinToken}`,
     );
     expect(launchBefore.status).toBe(200);
+    app.roomManager.updateMatchStatus(roomId, 'IDLE');
+    app.roomManager.clearMatchAttempt(roomId, 'test-launch-2');
 
     // Move timestamp to frame 200 -> playerNum 4 joined team 1 at frame 120, becoming active
     const updatedState = app.roomManager.setTimestamp(
@@ -1871,7 +1879,9 @@ describe('RoomManager & HTTP/WS API', () => {
       w2Msg.state.replay!.maxPlayerNumSeen,
     );
 
-    // Dynamic spectator can fetch a valid /launch payload
+    // Dynamic spectator can fetch a valid /launch payload while match is active
+    app.roomManager.beginMatchAttempt(created.roomId, 8452, 'test-launch-3');
+    app.roomManager.updateMatchStatus(created.roomId, 'WAITING_FOR_CLIENTS');
     const launchRes = await fetch(
       `${baseUrl}/api/rooms/${created.roomId}/launch?token=${w2.joinToken}`,
     );
@@ -1879,6 +1889,8 @@ describe('RoomManager & HTTP/WS API', () => {
     const launchPayload = (await launchRes.json()) as LaunchPayload;
     expect(launchPayload.myPlayerName).toBe('Watcher2');
     expect(launchPayload.myPasswd.length).toBeGreaterThanOrEqual(16);
+    app.roomManager.updateMatchStatus(created.roomId, 'IDLE');
+    app.roomManager.clearMatchAttempt(created.roomId, 'test-launch-3');
 
     // Host scrubs timestamp -> dynamic spectator slot is preserved!
     const afterScrub = waitNextMessage(

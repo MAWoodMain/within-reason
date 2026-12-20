@@ -1270,6 +1270,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
         let latestRoomState: RoomState | null = null;
         for (const updatedReport of result.updatedReports) {
           const state = roomManager.updateCompletedMatchReportNote(
+            roomId,
             safeId,
             updatedReport.reportId,
             updatedReport.postGameNote ?? '',

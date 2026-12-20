@@ -13,6 +13,8 @@ import {
   type MatchTelemetry,
   type MobaLaneRole,
   type MutatorArchiveSpec,
+  type PublicRoomStatus,
+  type PublicRoomSummary,
   type ResumeAIWorkerConfigJson,
   type ResumeConfigJson,
   type ResumeSlotConfigJson,
@@ -51,6 +53,9 @@ import { buildTdTweakDefs } from './tdTweakDefs.js';
 
 export const DEFAULT_HOST_PORT = 8452;
 export const DEFAULT_MAX_AIS_PER_WORKER = 24;
+export const DEFAULT_HOST_DISCONNECT_GRACE_MS = 60_000;
+export const DEFAULT_LOBBY_IDLE_TIMEOUT_MS = 15 * 60_000;
+export const DEFAULT_ROOM_ACCESS_MAX_AGE_MS = 24 * 60 * 60_000;
 export const MOBA_MAP_NAME = 'Rifted_V2';
 export const MOBA_MAP_FILE_NAME = 'rifted_v2.sd7';
 export const MOBA_MODE_PACK_ID = 'moba-rift';
@@ -973,10 +978,36 @@ export function isMatchStatusActive(status: MatchStatus): boolean {
   );
 }
 
+export interface RoomManagerOptions {
+  now?: () => number;
+  hostDisconnectGraceMs?: number;
+  lobbyIdleTimeoutMs?: number;
+  roomAccessMaxAgeMs?: number;
+  onRoomStateChanged?: (roomId: string, state: RoomState) => void;
+  onRoomExpired?: (roomId: string, reason: string) => void;
+}
+
+export interface AdminRoomSnapshot {
+  roomId: string;
+  title: string;
+  mode: RoomMode;
+  gameMode: CustomGameMode | 'resume';
+  mapName: string;
+  hostName: string;
+  humanPlayerCount: number;
+  connectedCount: number;
+  hasPasscode: boolean;
+  matchStatus: MatchStatus;
+  assignedPort: number | null;
+  createdAt: string;
+  idleSince: string | null;
+}
+
 export interface CreateRoomOptions {
   parsedReplay: ParsedReplay;
   demoBuffer: Buffer;
-  passcode: string;
+  passcode?: string;
+  title?: string;
   targetFrame?: number;
   hostName?: string;
   hostPort?: number;
@@ -996,7 +1027,7 @@ export interface InitialCustomBotSpec {
 }
 
 export interface CreateCustomRoomOptions {
-  passcode: string;
+  passcode?: string;
   hostName?: string;
   hostPort?: number;
   maxAIsPerWorker?: number;
@@ -1042,13 +1073,18 @@ interface InternalMember {
   memberId: string;
   displayName: string;
   isHost: boolean;
+  isEditor: boolean;
   ready: boolean;
   connected: boolean;
+  connectedSince: number | null;
+  expiresAt: number;
   claimedPlayerNum: number | null;
 }
 
 interface InternalRoom {
   roomId: string;
+  title: string;
+  hasCustomTitle: boolean;
   mode: RoomMode;
   createdAt: string;
   passcode: string;
@@ -1057,6 +1093,8 @@ interface InternalRoom {
   customLobby?: CustomLobbyConfig;
   targetFrame: number;
   hostPort: number;
+  activeHostPort: number | null;
+  activeMatchAttemptId: string | null;
   maxAIsPerWorker: number;
   slots: SlotAssignment[];
   members: Map<string, InternalMember>;
@@ -1069,17 +1107,331 @@ interface InternalRoom {
   matchError?: string;
   matchTelemetry: MatchTelemetry;
   lastCompletedMatch?: LastCompletedMatchSummary | null;
+  awaitingHost: boolean;
+  hostGraceTimer: ReturnType<typeof setTimeout> | null;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+  idleSince: number | null;
+}
+
+function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
+  if (
+    typeof timer === 'object' &&
+    timer !== null &&
+    'unref' in timer &&
+    typeof timer.unref === 'function'
+  ) {
+    timer.unref();
+  }
+}
+
+function normalizeRoomPasscode(raw: unknown): string {
+  if (raw === undefined) {
+    return '';
+  }
+  if (typeof raw !== 'string') {
+    throw new RoomError('INVALID_PASSCODE', 'Room passcode must be a string', 400);
+  }
+  if (raw.length > 128) {
+    throw new RoomError('INVALID_PASSCODE', 'Room passcode is too long', 400);
+  }
+  return raw.trim().length === 0 ? '' : raw;
+}
+
+function matchStatusToPublicStatus(status: MatchStatus): PublicRoomStatus {
+  switch (status) {
+    case 'IDLE':
+      return 'waiting';
+    case 'WAITING_FOR_CLIENTS':
+    case 'REPLAYING_DEMO':
+    case 'SYNC_BARRIER':
+      return 'starting';
+    case 'LIVE':
+      return 'in_game';
+    case 'STOPPED':
+      return 'stopped';
+    case 'ERROR':
+      return 'error';
+  }
 }
 
 export class RoomManager {
-  private room: InternalRoom | null = null;
+  private readonly rooms = new Map<string, InternalRoom>();
+  private readonly now: () => number;
+  private readonly hostDisconnectGraceMs: number;
+  private readonly lobbyIdleTimeoutMs: number;
+  private readonly roomAccessMaxAgeMs: number;
+  private readonly onRoomStateChanged?: (roomId: string, state: RoomState) => void;
+  private readonly onRoomExpired?: (roomId: string, reason: string) => void;
 
-  hasRoom(roomId: string): boolean {
-    return this.room !== null && this.room.roomId === roomId;
+  constructor(options: RoomManagerOptions = {}) {
+    this.now = options.now ?? (() => Date.now());
+    this.hostDisconnectGraceMs =
+      options.hostDisconnectGraceMs ?? DEFAULT_HOST_DISCONNECT_GRACE_MS;
+    this.lobbyIdleTimeoutMs =
+      options.lobbyIdleTimeoutMs ?? DEFAULT_LOBBY_IDLE_TIMEOUT_MS;
+    this.roomAccessMaxAgeMs =
+      options.roomAccessMaxAgeMs ?? DEFAULT_ROOM_ACCESS_MAX_AGE_MS;
+    this.onRoomStateChanged = options.onRoomStateChanged;
+    this.onRoomExpired = options.onRoomExpired;
   }
 
+  hasRoom(roomId: string): boolean {
+    return this.rooms.has(roomId);
+  }
+
+  /**
+   * @deprecated Use listRoomIds() or explicit roomId routing instead.
+   */
   getActiveRoomId(): string | null {
-    return this.room ? this.room.roomId : null;
+    const first = this.rooms.keys().next();
+    return first.done ? null : first.value;
+  }
+
+  listRoomIds(): string[] {
+    return [...this.rooms.keys()];
+  }
+
+  listRooms(): PublicRoomSummary[] {
+    const summaries: PublicRoomSummary[] = [];
+    for (const room of this.rooms.values()) {
+      summaries.push({
+        roomId: room.roomId,
+        title: this.resolveRoomTitle(room),
+        mode: room.mode,
+        gameMode: this.resolveGameMode(room),
+        mapName: this.resolveMapName(room),
+        hostName: this.resolveHostName(room),
+        humanPlayerCount: this.countHumanPlayers(room),
+        hasPasscode: room.passcode.length > 0,
+        matchStatus: room.matchStatus,
+        status: matchStatusToPublicStatus(room.matchStatus),
+        canSpectate:
+          room.mode === 'custom' ? true : !isMatchStatusActive(room.matchStatus),
+        createdAt: room.createdAt,
+      });
+    }
+    return summaries;
+  }
+
+  getReplayMemoryBytes(): number {
+    let total = 0;
+    for (const room of this.rooms.values()) {
+      if (room.demoBuffer) {
+        total += room.demoBuffer.byteLength;
+      }
+    }
+    return total;
+  }
+
+  getAdminRoomSnapshots(): AdminRoomSnapshot[] {
+    const snapshots: AdminRoomSnapshot[] = [];
+    for (const room of this.rooms.values()) {
+      snapshots.push({
+        roomId: room.roomId,
+        title: this.resolveRoomTitle(room),
+        mode: room.mode,
+        gameMode: this.resolveGameMode(room),
+        mapName: this.resolveMapName(room),
+        hostName: this.resolveHostName(room),
+        humanPlayerCount: this.countHumanPlayers(room),
+        connectedCount: this.countConnectedMembers(room),
+        hasPasscode: room.passcode.length > 0,
+        matchStatus: room.matchStatus,
+        assignedPort: room.activeHostPort,
+        createdAt: room.createdAt,
+        idleSince:
+          room.idleSince !== null ? new Date(room.idleSince).toISOString() : null,
+      });
+    }
+    return snapshots;
+  }
+
+  deleteRoom(roomId: string): void {
+    const room = this.rooms.get(roomId);
+    if (!room) {
+      return;
+    }
+    this.clearHostGraceTimer(room);
+    this.clearIdleTimer(room);
+    this.rooms.delete(roomId);
+  }
+
+  dispose(): void {
+    for (const room of this.rooms.values()) {
+      this.clearHostGraceTimer(room);
+      this.clearIdleTimer(room);
+    }
+  }
+
+  getMemberRole(
+    roomId: string,
+    memberId: string,
+  ): { isHost: boolean; isEditor: boolean } | null {
+    const room = this.rooms.get(roomId);
+    if (!room) {
+      return null;
+    }
+    const member = room.members.get(memberId);
+    if (!member) {
+      return null;
+    }
+    return {
+      isHost: member.isHost,
+      isEditor: member.isEditor,
+    };
+  }
+
+  grantEditAccess(
+    roomId: string,
+    actorMemberId: string,
+    targetMemberId: string,
+  ): RoomState {
+    const room = this.requireRoom(roomId);
+    const actor = this.requireMember(room, actorMemberId);
+    this.requireHost(actor);
+    const target = room.members.get(targetMemberId);
+    if (!target) {
+      throw new RoomError(
+        'MEMBER_NOT_FOUND',
+        'Target member not found in room',
+        404,
+      );
+    }
+    if (!target.isHost) {
+      target.isEditor = true;
+    }
+    return this.toRoomState(room);
+  }
+
+  revokeEditAccess(
+    roomId: string,
+    actorMemberId: string,
+    targetMemberId: string,
+  ): RoomState {
+    const room = this.requireRoom(roomId);
+    const actor = this.requireMember(room, actorMemberId);
+    this.requireHost(actor);
+    const target = room.members.get(targetMemberId);
+    if (!target) {
+      throw new RoomError(
+        'MEMBER_NOT_FOUND',
+        'Target member not found in room',
+        404,
+      );
+    }
+    target.isEditor = false;
+    return this.toRoomState(room);
+  }
+
+  leaveRoom(
+    roomId: string,
+    memberId: string,
+  ): {
+    state: RoomState;
+    hostChanged: boolean;
+    newHostMemberId: string | null;
+  } {
+    const room = this.requireRoom(roomId);
+    const member = this.requireMember(room, memberId);
+    const wasHost = member.isHost;
+
+    room.members.delete(memberId);
+    for (const [token, mId] of room.tokenToMemberId.entries()) {
+      if (mId === memberId) {
+        room.tokenToMemberId.delete(token);
+      }
+    }
+
+    if (room.mode === 'custom') {
+      for (let i = room.slots.length - 1; i >= 0; i -= 1) {
+        const slot = room.slots[i];
+        if (slot.claimedByMemberId === memberId) {
+          room.slotPasswords.delete(slot.playerNum);
+          room.slots.splice(i, 1);
+        }
+      }
+      if (!isMatchStatusActive(room.matchStatus)) {
+        this.compactCustomSlots(room);
+        if (room.customLobby?.isFfa) {
+          this.syncFfaAllyTeams(room);
+        }
+      }
+    } else {
+      for (let i = room.slots.length - 1; i >= 0; i -= 1) {
+        const slot = room.slots[i];
+        if (slot.claimedByMemberId === memberId) {
+          room.slotPasswords.delete(slot.playerNum);
+          if (slot.isDynamicSpectator) {
+            room.slots.splice(i, 1);
+          } else {
+            slot.claimedByMemberId = null;
+            slot.claimedByName = null;
+            slot.mode =
+              slot.originalStatus === 'spectator' ? 'spectator' : 'unclaimed';
+          }
+        }
+      }
+    }
+
+    let hostChanged = false;
+    let newHostMemberId: string | null = null;
+    if (wasHost) {
+      this.clearHostGraceTimer(room);
+      const nextHost = this.pickNextHostCandidate(room);
+      if (nextHost) {
+        nextHost.isHost = true;
+        nextHost.isEditor = false;
+        room.awaitingHost = false;
+        newHostMemberId = nextHost.memberId;
+      } else {
+        room.awaitingHost = true;
+      }
+      hostChanged = true;
+    }
+
+    this.syncIdleTimer(room);
+    return {
+      state: this.toRoomState(room),
+      hostChanged,
+      newHostMemberId,
+    };
+  }
+
+  beginMatchAttempt(
+    roomId: string,
+    hostPort: number,
+    attemptId: string,
+  ): RoomState {
+    const room = this.requireRoom(roomId);
+    if (!Number.isInteger(hostPort) || hostPort <= 0) {
+      throw new RoomError(
+        'INVALID_MESSAGE',
+        'hostPort must be a positive integer',
+        400,
+      );
+    }
+    if (typeof attemptId !== 'string' || attemptId.trim().length === 0) {
+      throw new RoomError(
+        'INVALID_MESSAGE',
+        'attemptId must be a non-empty string',
+        400,
+      );
+    }
+    room.activeHostPort = hostPort;
+    room.activeMatchAttemptId = attemptId;
+    return this.toRoomState(room);
+  }
+
+  clearMatchAttempt(roomId: string, attemptId: string): void {
+    const room = this.rooms.get(roomId);
+    if (!room) {
+      return;
+    }
+    if (room.activeMatchAttemptId !== attemptId) {
+      return;
+    }
+    room.activeHostPort = null;
+    room.activeMatchAttemptId = null;
   }
 
   createRoom(options: CreateRoomOptions): {
@@ -1088,20 +1440,7 @@ export class RoomManager {
     memberId: string;
     state: RoomState;
   } {
-    if (this.room && isMatchStatusActive(this.room.matchStatus)) {
-      throw new RoomError(
-        'ROOM_ALREADY_ACTIVE',
-        'A match is currently active; stop it before creating a new room',
-        409,
-      );
-    }
-
-    if (typeof options.passcode !== 'string' || options.passcode.trim().length === 0) {
-      throw new RoomError('INVALID_PASSCODE', 'Room passcode must be non-empty', 400);
-    }
-    if (options.passcode.length > 128) {
-      throw new RoomError('INVALID_PASSCODE', 'Room passcode is too long', 400);
-    }
+    const passcode = normalizeRoomPasscode(options.passcode);
 
     const totalFrames = options.parsedReplay.summary.totalFrames;
     if (totalFrames < 2) {
@@ -1124,17 +1463,31 @@ export class RoomManager {
     );
 
     const hostDisplayName = sanitizeDisplayName(options.hostName ?? 'Host');
+    const explicitTitle =
+      typeof options.title === 'string' && options.title.trim().length > 0
+        ? options.title.trim().slice(0, 100)
+        : '';
+    const title =
+      explicitTitle ||
+      (options.parsedReplay.summary.mapName?.trim()
+        ? `Replay: ${options.parsedReplay.summary.mapName.trim()}`
+        : `${hostDisplayName}'s Replay Resume`);
+
     const roomId = crypto.randomBytes(6).toString('hex');
     const hostMemberId = crypto.randomBytes(8).toString('hex');
     const hostToken = crypto.randomBytes(24).toString('hex');
+    const nowMs = this.now();
 
     const members = new Map<string, InternalMember>();
     members.set(hostMemberId, {
       memberId: hostMemberId,
       displayName: hostDisplayName,
       isHost: true,
+      isEditor: false,
       ready: false,
       connected: false,
+      connectedSince: null,
+      expiresAt: nowMs + this.roomAccessMaxAgeMs,
       claimedPlayerNum: null,
     });
 
@@ -1153,15 +1506,19 @@ export class RoomManager {
       claimedByName: null,
     }));
 
-    this.room = {
+    const room: InternalRoom = {
       roomId,
+      title,
+      hasCustomTitle: explicitTitle.length > 0,
       mode: 'resume',
-      createdAt: new Date().toISOString(),
-      passcode: options.passcode,
+      createdAt: new Date(nowMs).toISOString(),
+      passcode,
       parsedReplay: options.parsedReplay,
       demoBuffer: options.demoBuffer,
       targetFrame: snapshot.targetFrame,
       hostPort,
+      activeHostPort: null,
+      activeMatchAttemptId: null,
       maxAIsPerWorker,
       slots,
       members,
@@ -1170,13 +1527,20 @@ export class RoomManager {
       chatMessages: [],
       matchStatus: 'IDLE',
       matchTelemetry: createEmptyTelemetry(),
+      awaitingHost: false,
+      hostGraceTimer: null,
+      idleTimer: null,
+      idleSince: null,
     };
+
+    this.rooms.set(roomId, room);
+    this.syncIdleTimer(room);
 
     return {
       roomId,
       hostToken,
       memberId: hostMemberId,
-      state: this.toRoomState(this.room),
+      state: this.toRoomState(room),
     };
   }
 
@@ -1186,20 +1550,7 @@ export class RoomManager {
     memberId: string;
     state: RoomState;
   } {
-    if (this.room && isMatchStatusActive(this.room.matchStatus)) {
-      throw new RoomError(
-        'ROOM_ALREADY_ACTIVE',
-        'A match is currently active; stop it before creating a new room',
-        409,
-      );
-    }
-
-    if (typeof options.passcode !== 'string' || options.passcode.trim().length === 0) {
-      throw new RoomError('INVALID_PASSCODE', 'Room passcode must be non-empty', 400);
-    }
-    if (options.passcode.length > 128) {
-      throw new RoomError('INVALID_PASSCODE', 'Room passcode is too long', 400);
-    }
+    const passcode = normalizeRoomPasscode(options.passcode);
 
     const gameMode: CustomGameMode =
       options.gameMode !== undefined
@@ -1492,14 +1843,18 @@ export class RoomManager {
     const roomId = crypto.randomBytes(6).toString('hex');
     const hostMemberId = crypto.randomBytes(8).toString('hex');
     const hostToken = crypto.randomBytes(24).toString('hex');
+    const nowMs = this.now();
 
     const members = new Map<string, InternalMember>();
     members.set(hostMemberId, {
       memberId: hostMemberId,
       displayName: hostDisplayName,
       isHost: true,
+      isEditor: false,
       ready: false,
       connected: false,
+      connectedSince: null,
+      expiresAt: nowMs + this.roomAccessMaxAgeMs,
       claimedPlayerNum: 0,
     });
 
@@ -1563,16 +1918,21 @@ export class RoomManager {
       ...(tierStart ? { tierStart } : {}),
     };
 
-    this.room = {
+    const room: InternalRoom = {
       roomId,
+      title,
+      hasCustomTitle:
+        typeof options.title === 'string' && options.title.trim().length > 0,
       mode: 'custom',
-      createdAt: new Date().toISOString(),
-      passcode: options.passcode,
+      createdAt: new Date(nowMs).toISOString(),
+      passcode,
       parsedReplay: null,
       demoBuffer: null,
       customLobby,
       targetFrame: 0,
       hostPort,
+      activeHostPort: null,
+      activeMatchAttemptId: null,
       maxAIsPerWorker,
       slots: [hostSlot],
       members,
@@ -1581,16 +1941,20 @@ export class RoomManager {
       chatMessages: [],
       matchStatus: 'IDLE',
       matchTelemetry: createEmptyTelemetry(),
+      awaitingHost: false,
+      hostGraceTimer: null,
+      idleTimer: null,
+      idleSince: null,
     };
 
     if (validatedInitialBots.length > 0) {
       for (const bot of validatedInitialBots) {
-        const existingSameAiCount = this.room.slots.filter(
+        const existingSameAiCount = room.slots.filter(
           (s) => s.mode === 'ai' && s.aiShortName === bot.aiShortName,
         ).length;
         const aiDisplayName = `${bot.aiShortName}_${existingSameAiCount + 1}`;
-        const tempPlayerNum = this.room.slots.length;
-        this.room.slots.push({
+        const tempPlayerNum = room.slots.length;
+        room.slots.push({
           playerNum: tempPlayerNum,
           originalName: aiDisplayName,
           teamId: tempPlayerNum,
@@ -1606,7 +1970,7 @@ export class RoomManager {
           aiKind: bot.aiKind,
           aiDisplayName,
           faction: bot.faction,
-          rgbColor: pickUnusedPaletteColor(this.room.slots),
+          rgbColor: pickUnusedPaletteColor(room.slots),
           handicap: bot.handicap,
           ...(bot.lane !== undefined ? { lane: bot.lane } : {}),
           ...(bot.startBranch !== undefined
@@ -1614,18 +1978,21 @@ export class RoomManager {
             : {}),
         });
       }
-      this.compactCustomSlots(this.room);
+      this.compactCustomSlots(room);
     }
 
     if (customLobby.isFfa) {
-      this.syncFfaAllyTeams(this.room);
+      this.syncFfaAllyTeams(room);
     }
+
+    this.rooms.set(roomId, room);
+    this.syncIdleTimer(room);
 
     return {
       roomId,
       hostToken,
       memberId: hostMemberId,
-      state: this.toRoomState(this.room),
+      state: this.toRoomState(room),
     };
   }
 
@@ -1635,10 +2002,15 @@ export class RoomManager {
       parsedReplay: ParsedReplay;
       demoBuffer: Buffer;
       targetFrame?: number;
+      actorMemberId?: string;
     },
   ): RoomState {
     const room = this.requireRoom(roomId);
     this.requireResumeRoom(room);
+    if (options.actorMemberId !== undefined) {
+      const actor = this.requireMember(room, options.actorMemberId);
+      this.requireHostOrEditor(actor);
+    }
     this.requireMutableLobby(room);
 
     const totalFrames = options.parsedReplay.summary.totalFrames;
@@ -1658,6 +2030,9 @@ export class RoomManager {
     room.mode = 'resume';
     room.parsedReplay = options.parsedReplay;
     room.demoBuffer = options.demoBuffer;
+    if (!room.hasCustomTitle && options.parsedReplay.summary.mapName?.trim()) {
+      room.title = `Replay: ${options.parsedReplay.summary.mapName.trim()}`;
+    }
     room.targetFrame = snapshot.targetFrame;
     room.matchStatus = 'IDLE';
     room.matchStatusDetail = undefined;
@@ -1676,6 +2051,7 @@ export class RoomManager {
       claimedByName: null,
     }));
 
+    this.syncIdleTimer(room);
     return this.toRoomState(room);
   }
 
@@ -1696,9 +2072,18 @@ export class RoomManager {
     };
   } {
     const room = this.requireRoom(roomId);
-    if (
-      typeof passcode !== 'string' ||
-      !timingSafeEqualStrings(room.passcode, passcode)
+    if (room.passcode.length > 0) {
+      if (
+        typeof passcode !== 'string' ||
+        passcode.length === 0 ||
+        !timingSafeEqualStrings(room.passcode, passcode)
+      ) {
+        throw new RoomError('INVALID_PASSCODE', 'Invalid room passcode', 401);
+      }
+    } else if (
+      passcode !== undefined &&
+      passcode !== null &&
+      typeof passcode !== 'string'
     ) {
       throw new RoomError('INVALID_PASSCODE', 'Invalid room passcode', 401);
     }
@@ -1707,6 +2092,7 @@ export class RoomManager {
     const memberId = crypto.randomBytes(8).toString('hex');
     const joinToken = crypto.randomBytes(24).toString('hex');
     const requestedSpectator = options?.asSpectator === true;
+    const expiresAt = this.now() + this.roomAccessMaxAgeMs;
 
     if (room.mode === 'custom') {
       const custom = this.requireCustomRoom(room);
@@ -1770,8 +2156,11 @@ export class RoomManager {
           memberId,
           displayName: uniqueName,
           isHost: false,
+          isEditor: false,
           ready: false,
           connected: false,
+          connectedSince: null,
+          expiresAt,
           claimedPlayerNum: nextPlayerNum,
         });
         room.tokenToMemberId.set(joinToken, memberId);
@@ -1825,8 +2214,11 @@ export class RoomManager {
         memberId,
         displayName: uniqueName,
         isHost: false,
+        isEditor: false,
         ready: false,
         connected: false,
+        connectedSince: null,
+        expiresAt,
         claimedPlayerNum: tempPlayerNum,
       });
       room.tokenToMemberId.set(joinToken, memberId);
@@ -1847,8 +2239,11 @@ export class RoomManager {
       memberId,
       displayName: cleanName,
       isHost: false,
+      isEditor: false,
       ready: false,
       connected: false,
+      connectedSince: null,
+      expiresAt,
       claimedPlayerNum: null,
     });
     room.tokenToMemberId.set(joinToken, memberId);
@@ -1874,22 +2269,34 @@ export class RoomManager {
   authenticateMember(
     roomId: string,
     token: string,
-  ): { memberId: string; isHost: boolean; displayName: string } | null {
-    if (!this.room || this.room.roomId !== roomId || !token) {
+  ): {
+    memberId: string;
+    isHost: boolean;
+    isEditor: boolean;
+    displayName: string;
+    expiresAt: number;
+  } | null {
+    const room = this.rooms.get(roomId);
+    if (!room || !token) {
       return null;
     }
-    const memberId = this.room.tokenToMemberId.get(token);
+    const memberId = room.tokenToMemberId.get(token);
     if (!memberId) {
       return null;
     }
-    const member = this.room.members.get(memberId);
+    const member = room.members.get(memberId);
     if (!member) {
+      return null;
+    }
+    if (this.now() >= member.expiresAt) {
       return null;
     }
     return {
       memberId: member.memberId,
       isHost: member.isHost,
+      isEditor: member.isEditor,
       displayName: member.displayName,
+      expiresAt: member.expiresAt,
     };
   }
 
@@ -1902,15 +2309,38 @@ export class RoomManager {
     memberId: string,
     connected: boolean,
   ): RoomState | null {
-    if (!this.room || this.room.roomId !== roomId) {
+    const room = this.rooms.get(roomId);
+    if (!room) {
       return null;
     }
-    const member = this.room.members.get(memberId);
+    const member = room.members.get(memberId);
     if (!member) {
       return null;
     }
+    const wasConnected = member.connected;
     member.connected = connected;
-    return this.toRoomState(this.room);
+
+    if (connected) {
+      if (!wasConnected) {
+        member.connectedSince = this.now();
+      }
+      if (member.isHost) {
+        this.clearHostGraceTimer(room);
+      } else if (room.awaitingHost && this.now() < member.expiresAt) {
+        member.isHost = true;
+        member.isEditor = false;
+        room.awaitingHost = false;
+        this.clearHostGraceTimer(room);
+      }
+    } else {
+      member.connectedSince = null;
+      if (member.isHost) {
+        this.startHostGraceTimer(room, member.memberId);
+      }
+    }
+
+    this.syncIdleTimer(room);
+    return this.toRoomState(room);
   }
 
   setTimestamp(
@@ -1921,7 +2351,7 @@ export class RoomManager {
     const room = this.requireRoom(roomId);
     const parsedReplay = this.requireResumeRoom(room);
     const member = this.requireMember(room, memberId);
-    this.requireHost(member);
+    this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
     const snapshot = analyzeAtFrame(parsedReplay, targetFrame);
@@ -2282,12 +2712,8 @@ export class RoomManager {
       return this.toRoomState(room);
     }
 
-    if (slot.claimedByMemberId !== memberId && !member.isHost) {
-      throw new RoomError(
-        'FORBIDDEN',
-        'Only the slot claimant or the host can unclaim this slot',
-        403,
-      );
+    if (slot.claimedByMemberId !== memberId) {
+      this.requireHostOrEditor(member);
     }
 
     const claimant = room.members.get(slot.claimedByMemberId);
@@ -2324,7 +2750,7 @@ export class RoomManager {
     const room = this.requireRoom(roomId);
     this.requireResumeRoom(room);
     const member = this.requireMember(room, memberId);
-    this.requireHost(member);
+    this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
     const slot = room.slots.find((s) => s.playerNum === playerNum);
@@ -2398,7 +2824,7 @@ export class RoomManager {
     const room = this.requireRoom(roomId);
     this.requireResumeRoom(room);
     const member = this.requireMember(room, hostMemberId);
-    this.requireHost(member);
+    this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
     if (mode === 'ai') {
@@ -2469,6 +2895,14 @@ export class RoomManager {
       throw new RoomError('UNAUTHORIZED', 'Invalid join token', 401);
     }
 
+    if (!isMatchStatusActive(room.matchStatus) || room.activeHostPort == null) {
+      throw new RoomError(
+        'MATCH_NOT_ACTIVE',
+        'Match is not currently active; wait for the host to start the match',
+        409,
+      );
+    }
+
     const member = this.requireMember(room, auth.memberId);
     if (member.claimedPlayerNum === null) {
       throw new RoomError(
@@ -2497,7 +2931,7 @@ export class RoomManager {
         gameType: custom.gameType,
         mapName: custom.mapName,
         hostIp,
-        hostPort: room.hostPort,
+        hostPort: room.activeHostPort,
         myPlayerName: sanitizeScriptPlayerName(
           slot?.claimedByName ?? member.displayName,
         ),
@@ -2512,7 +2946,7 @@ export class RoomManager {
       gameType: parsedReplay.summary.gameType,
       mapName: parsedReplay.summary.mapName,
       hostIp,
-      hostPort: room.hostPort,
+      hostPort: room.activeHostPort,
       myPlayerName: member.displayName,
       myPasswd,
     };
@@ -2541,7 +2975,7 @@ export class RoomManager {
     const room = this.requireRoom(roomId);
     const custom = this.requireCustomRoom(room);
     const member = this.requireMember(room, memberId);
-    this.requireHost(member);
+    this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
     if (custom.gameMode === 'moba') {
@@ -2674,6 +3108,8 @@ export class RoomManager {
         );
       }
       custom.title = patch.title.trim().slice(0, 100);
+      room.title = custom.title;
+      room.hasCustomTitle = true;
     }
 
     if (patch.mapName !== undefined) {
@@ -2880,7 +3316,7 @@ export class RoomManager {
     const room = this.requireRoom(roomId);
     const custom = this.requireCustomRoom(room);
     const member = this.requireMember(room, memberId);
-    this.requireHost(member);
+    this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
     if (!isPlainObject(updates)) {
@@ -2983,7 +3419,7 @@ export class RoomManager {
     const room = this.requireRoom(roomId);
     const custom = this.requireCustomRoom(room);
     const member = this.requireMember(room, memberId);
-    this.requireHost(member);
+    this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
     if (custom.gameMode === 'moba') {
@@ -3100,7 +3536,7 @@ export class RoomManager {
     const room = this.requireRoom(roomId);
     const custom = this.requireCustomRoom(room);
     const member = this.requireMember(room, memberId);
-    this.requireHost(member);
+    this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
     if (custom.gameMode === 'td') {
@@ -3246,7 +3682,7 @@ export class RoomManager {
     const room = this.requireRoom(roomId);
     this.requireCustomRoom(room);
     const member = this.requireMember(room, memberId);
-    this.requireHost(member);
+    this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
     const idx = room.slots.findIndex((s) => s.playerNum === playerNum);
@@ -3326,7 +3762,7 @@ export class RoomManager {
         );
       }
       if (targetSlot.claimedByMemberId !== memberId) {
-        this.requireHost(member);
+        this.requireHostOrEditor(member);
       }
     } else {
       targetSlot =
@@ -3451,7 +3887,7 @@ export class RoomManager {
 
     const isOwnSlot = slot.claimedByMemberId === memberId;
     if (!isOwnSlot) {
-      this.requireHost(member);
+      this.requireHostOrEditor(member);
     }
 
     const hasHostOnlyFields =
@@ -3461,10 +3897,10 @@ export class RoomManager {
       patch.aiKind !== undefined ||
       patch.aiOptions !== undefined;
 
-    if (!member.isHost && hasHostOnlyFields) {
+    if (!member.isHost && !member.isEditor && hasHostOnlyFields) {
       throw new RoomError(
         'FORBIDDEN',
-        'Only the host can modify handicap or AI settings',
+        'Only the host or an editor can modify handicap or AI settings',
         403,
       );
     }
@@ -3573,7 +4009,7 @@ export class RoomManager {
     const room = this.requireRoom(roomId);
     const custom = this.requireCustomRoom(room);
     const member = this.requireMember(room, memberId);
-    this.requireHost(member);
+    this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
     if (custom.isFfa) {
@@ -3625,7 +4061,7 @@ export class RoomManager {
       memberId: member.memberId,
       senderName: member.displayName,
       text: trimmed,
-      timestamp: new Date().toISOString(),
+      timestamp: new Date(this.now()).toISOString(),
       isHost: member.isHost,
     };
 
@@ -3698,6 +4134,7 @@ export class RoomManager {
       }
     }
 
+    this.syncIdleTimer(room);
     return { state: this.toRoomState(room) };
   }
 
@@ -4203,7 +4640,7 @@ export class RoomManager {
     };
 
     return {
-      hostPort: room.hostPort,
+      hostPort: room.activeHostPort ?? room.hostPort,
       customScriptInput,
       customWorkers,
       customHumanPlayerNums,
@@ -4330,7 +4767,7 @@ export class RoomManager {
     }
 
     return {
-      hostPort: room.hostPort,
+      hostPort: room.activeHostPort ?? room.hostPort,
       keepDemoChat: false,
       handoffCountdownSec: 3,
       slots,
@@ -4396,55 +4833,60 @@ export class RoomManager {
     matchError?: string,
     telemetry?: MatchTelemetry,
   ): RoomState | null {
-    if (!this.room || this.room.roomId !== roomId) {
+    const room = this.rooms.get(roomId);
+    if (!room) {
       return null;
     }
-    this.room.matchStatus = status;
-    this.room.matchStatusDetail = detail;
+    room.matchStatus = status;
+    room.matchStatusDetail = detail;
     if (replayProgressFrame !== undefined) {
-      this.room.replayProgressFrame = replayProgressFrame;
+      room.replayProgressFrame = replayProgressFrame;
     } else if (status === 'IDLE' || status === 'STOPPED') {
-      this.room.replayProgressFrame = undefined;
+      room.replayProgressFrame = undefined;
     }
     if (matchError !== undefined) {
-      this.room.matchError = matchError;
+      room.matchError = matchError;
     } else if (status !== 'ERROR') {
-      this.room.matchError = undefined;
+      room.matchError = undefined;
     }
     if (telemetry !== undefined) {
-      this.room.matchTelemetry = cloneTelemetry(telemetry);
+      room.matchTelemetry = cloneTelemetry(telemetry);
     } else if (status === 'IDLE' || status === 'STOPPED') {
-      this.room.matchTelemetry = createEmptyTelemetry();
+      room.matchTelemetry = createEmptyTelemetry();
     }
-    return this.toRoomState(this.room);
+    this.syncIdleTimer(room);
+    return this.toRoomState(room);
   }
 
   updateMatchTelemetry(
     roomId: string,
     telemetry: MatchTelemetry,
   ): RoomState | null {
-    if (!this.room || this.room.roomId !== roomId) {
+    const room = this.rooms.get(roomId);
+    if (!room) {
       return null;
     }
-    this.room.matchTelemetry = cloneTelemetry(telemetry);
-    return this.toRoomState(this.room);
+    room.matchTelemetry = cloneTelemetry(telemetry);
+    return this.toRoomState(room);
   }
 
   setLastCompletedMatch(
+    roomId: string,
     summary: LastCompletedMatchSummary | null,
   ): RoomState | null {
-    if (!this.room) {
+    const room = this.rooms.get(roomId);
+    if (!room) {
       return null;
     }
-    if (summary !== null && summary.roomId && summary.roomId !== this.room.roomId) {
+    if (summary !== null && summary.roomId && summary.roomId !== room.roomId) {
       return null;
     }
     if (summary === null) {
-      this.room.lastCompletedMatch = null;
-      return this.toRoomState(this.room);
+      room.lastCompletedMatch = null;
+      return this.toRoomState(room);
     }
     const nextSummary = structuredClone(summary);
-    const existing = this.room.lastCompletedMatch;
+    const existing = room.lastCompletedMatch;
     if (existing && existing.matchId === nextSummary.matchId) {
       const existingNotes = new Map<string, string>();
       for (const r of existing.reports) {
@@ -4463,22 +4905,24 @@ export class RoomManager {
         }
       }
     }
-    this.room.lastCompletedMatch = nextSummary;
-    return this.toRoomState(this.room);
+    room.lastCompletedMatch = nextSummary;
+    return this.toRoomState(room);
   }
 
   updateCompletedMatchReportNote(
+    roomId: string,
     matchId: string,
     reportId: string,
     postGameNote: string,
   ): RoomState | null {
-    if (!this.room || !this.room.lastCompletedMatch) {
+    const room = this.rooms.get(roomId);
+    if (!room || !room.lastCompletedMatch) {
       return null;
     }
-    if (this.room.lastCompletedMatch.matchId !== matchId) {
+    if (room.lastCompletedMatch.matchId !== matchId) {
       return null;
     }
-    const target = this.room.lastCompletedMatch.reports.find(
+    const target = room.lastCompletedMatch.reports.find(
       (r) => r.reportId === reportId,
     );
     if (!target) {
@@ -4490,14 +4934,15 @@ export class RoomManager {
     } else {
       delete target.postGameNote;
     }
-    return this.toRoomState(this.room);
+    return this.toRoomState(room);
   }
 
   private requireRoom(roomId: string): InternalRoom {
-    if (!this.room || this.room.roomId !== roomId) {
+    const room = this.rooms.get(roomId);
+    if (!room) {
       throw new RoomError('ROOM_NOT_FOUND', `Room '${roomId}' not found`, 404);
     }
-    return this.room;
+    return room;
   }
 
   private requireMember(room: InternalRoom, memberId: string): InternalMember {
@@ -4516,6 +4961,214 @@ export class RoomManager {
         403,
       );
     }
+  }
+
+  private requireHostOrEditor(member: InternalMember): void {
+    if (!member.isHost && !member.isEditor) {
+      throw new RoomError(
+        'FORBIDDEN',
+        'Only the room host or an editor can perform this action',
+        403,
+      );
+    }
+  }
+
+  private countConnectedMembers(room: InternalRoom): number {
+    let count = 0;
+    for (const m of room.members.values()) {
+      if (m.connected) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  private countHumanPlayers(room: InternalRoom): number {
+    let count = 0;
+    for (const s of room.slots) {
+      if (s.mode === 'human' && s.claimedByMemberId !== null) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  private resolveGameMode(room: InternalRoom): CustomGameMode | 'resume' {
+    return room.mode === 'custom'
+      ? (room.customLobby?.gameMode ?? 'standard')
+      : 'resume';
+  }
+
+  private resolveMapName(room: InternalRoom): string {
+    return room.mode === 'custom'
+      ? (room.customLobby?.mapName ?? '')
+      : (room.parsedReplay?.summary.mapName ?? '');
+  }
+
+  private resolveHostName(room: InternalRoom): string {
+    for (const m of room.members.values()) {
+      if (m.isHost) {
+        return m.displayName;
+      }
+    }
+    return '';
+  }
+
+  private resolveRoomTitle(room: InternalRoom): string {
+    const candidate =
+      room.mode === 'custom'
+        ? (room.customLobby?.title ?? room.title)
+        : room.title;
+    const trimmed = typeof candidate === 'string' ? candidate.trim() : '';
+    if (trimmed.length > 0) {
+      return trimmed;
+    }
+    if (room.mode === 'custom' && room.customLobby) {
+      if (room.customLobby.gameMode === 'moba') {
+        return "Summoner's Rift MOBA";
+      }
+      if (room.customLobby.gameMode === 'td') {
+        return 'Tower Defense (Co-op)';
+      }
+      if (room.customLobby.mapName.trim().length > 0) {
+        return room.customLobby.mapName.trim();
+      }
+      return 'Custom Lobby';
+    }
+    if (room.parsedReplay?.summary.mapName?.trim()) {
+      return `Replay: ${room.parsedReplay.summary.mapName.trim()}`;
+    }
+    const hostName = this.resolveHostName(room);
+    return hostName ? `${hostName}'s Replay Resume` : 'Replay Resume';
+  }
+
+  private getPromotionTier(room: InternalRoom, member: InternalMember): number {
+    if (member.isEditor) {
+      return 0;
+    }
+    if (member.claimedPlayerNum !== null) {
+      const slot = room.slots.find(
+        (s) => s.playerNum === member.claimedPlayerNum,
+      );
+      if (slot && slot.mode === 'human') {
+        return 1;
+      }
+    }
+    return 2;
+  }
+
+  private pickNextHostCandidate(
+    room: InternalRoom,
+    excludeMemberId?: string,
+  ): InternalMember | null {
+    const nowMs = this.now();
+    const candidates: InternalMember[] = [];
+    for (const m of room.members.values()) {
+      if (m.memberId === excludeMemberId) {
+        continue;
+      }
+      if (!m.connected || nowMs >= m.expiresAt) {
+        continue;
+      }
+      candidates.push(m);
+    }
+    if (candidates.length === 0) {
+      return null;
+    }
+    candidates.sort((a, b) => {
+      const tierDiff =
+        this.getPromotionTier(room, a) - this.getPromotionTier(room, b);
+      if (tierDiff !== 0) {
+        return tierDiff;
+      }
+      const aSince = a.connectedSince ?? Number.POSITIVE_INFINITY;
+      const bSince = b.connectedSince ?? Number.POSITIVE_INFINITY;
+      if (aSince !== bSince) {
+        return aSince - bSince;
+      }
+      if (a.memberId < b.memberId) return -1;
+      if (a.memberId > b.memberId) return 1;
+      return 0;
+    });
+    return candidates[0];
+  }
+
+  private clearHostGraceTimer(room: InternalRoom): void {
+    if (room.hostGraceTimer !== null) {
+      clearTimeout(room.hostGraceTimer);
+      room.hostGraceTimer = null;
+    }
+  }
+
+  private startHostGraceTimer(room: InternalRoom, hostMemberId: string): void {
+    if (room.hostGraceTimer !== null) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      room.hostGraceTimer = null;
+      if (!this.rooms.has(room.roomId)) {
+        return;
+      }
+      const host = room.members.get(hostMemberId);
+      if (!host || !host.isHost || host.connected) {
+        return;
+      }
+      host.isHost = false;
+      host.isEditor = false;
+      const nextHost = this.pickNextHostCandidate(room, hostMemberId);
+      if (nextHost) {
+        nextHost.isHost = true;
+        nextHost.isEditor = false;
+        room.awaitingHost = false;
+      } else {
+        room.awaitingHost = true;
+      }
+      this.onRoomStateChanged?.(room.roomId, this.toRoomState(room));
+    }, this.hostDisconnectGraceMs);
+    unrefTimer(timer);
+    room.hostGraceTimer = timer;
+  }
+
+  private clearIdleTimer(room: InternalRoom): void {
+    if (room.idleTimer !== null) {
+      clearTimeout(room.idleTimer);
+      room.idleTimer = null;
+    }
+  }
+
+  private syncIdleTimer(room: InternalRoom): void {
+    const shouldBeIdle =
+      this.countConnectedMembers(room) === 0 &&
+      !isMatchStatusActive(room.matchStatus);
+
+    if (!shouldBeIdle) {
+      this.clearIdleTimer(room);
+      room.idleSince = null;
+      return;
+    }
+
+    if (room.idleTimer !== null) {
+      return;
+    }
+
+    room.idleSince = this.now();
+    const timer = setTimeout(() => {
+      room.idleTimer = null;
+      if (!this.rooms.has(room.roomId)) {
+        return;
+      }
+      if (
+        this.countConnectedMembers(room) > 0 ||
+        isMatchStatusActive(room.matchStatus)
+      ) {
+        room.idleSince = null;
+        return;
+      }
+      this.deleteRoom(room.roomId);
+      this.onRoomExpired?.(room.roomId, 'idle_timeout');
+    }, this.lobbyIdleTimeoutMs);
+    unrefTimer(timer);
+    room.idleTimer = timer;
   }
 
   private requireResumeRoom(room: InternalRoom): ParsedReplay {
@@ -4728,20 +5381,14 @@ export class RoomManager {
       memberId: m.memberId,
       displayName: m.displayName,
       isHost: m.isHost,
-      isEditor: false,
+      isEditor: m.isEditor,
       ready: m.ready,
       connected: m.connected,
       claimedPlayerNum: m.claimedPlayerNum,
     }));
 
-    const hostName =
-      [...room.members.values()].find((m) => m.isHost)?.displayName ?? 'Host';
-    const title =
-      room.customLobby?.title ??
-      (room.parsedReplay?.summary.mapName
-        ? `Replay: ${room.parsedReplay.summary.mapName}`
-        : `${hostName}'s Replay Resume`);
-    const hasPasscode = room.passcode.trim().length > 0;
+    const title = this.resolveRoomTitle(room);
+    const hasPasscode = room.passcode.length > 0;
 
     return {
       roomId: room.roomId,
@@ -4749,6 +5396,7 @@ export class RoomManager {
       mode: room.mode,
       createdAt: room.createdAt,
       hasPasscode,
+      activeHostPort: room.activeHostPort,
       replay: room.parsedReplay ? room.parsedReplay.summary : null,
       ...(room.customLobby
         ? { customLobby: cloneCustomLobby(room.customLobby) }

@@ -1638,6 +1638,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
 
     if (previousRoomId && previousRoomId !== created.roomId) {
+      roomManager.deleteRoom(previousRoomId);
       previewCache.delete(previousRoomId);
       closeRoomSockets(previousRoomId, 'Room replaced by host');
     }
@@ -1758,6 +1759,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         });
 
         if (previousRoomId && previousRoomId !== created.roomId) {
+          roomManager.deleteRoom(previousRoomId);
           previewCache.delete(previousRoomId);
           closeRoomSockets(previousRoomId, 'Room replaced by host');
         }
@@ -3047,6 +3049,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 );
               }
 
+              const attemptId = crypto.randomBytes(8).toString('hex');
               const emitStatus: MatchControllerContext['emitStatus'] = (
                 status,
                 detail,
@@ -3055,6 +3058,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 matchError,
                 telemetry,
               ) => {
+                if (!isMatchStatusActive(status)) {
+                  roomManager.clearMatchAttempt(roomId, attemptId);
+                }
                 const updated = roomManager.updateMatchStatus(
                   roomId,
                   status,
@@ -3103,7 +3109,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               };
 
               const onMatchArchived = (summary: LastCompletedMatchSummary) => {
-                const updated = roomManager.setLastCompletedMatch(summary);
+                const updated = roomManager.setLastCompletedMatch(roomId, summary);
                 if (updated) {
                   broadcastToRoom(roomId, {
                     type: 'room_state',
@@ -3119,6 +3125,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
               if (currentState.mode === 'custom') {
                 const plan = roomManager.buildCustomLaunchPlan(roomId);
+                roomManager.beginMatchAttempt(roomId, plan.hostPort, attemptId);
                 const waitingState = roomManager.updateMatchStatus(
                   roomId,
                   'WAITING_FOR_CLIENTS',
@@ -3317,6 +3324,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     // Non-fatal: map popularity tracking must not fail match start
                   }
                 } catch (err) {
+                  roomManager.clearMatchAttempt(roomId, attemptId);
                   const currentStatus = roomManager.hasRoom(roomId)
                     ? roomManager.getRoomState(roomId).matchStatus
                     : 'STOPPED';
@@ -3356,6 +3364,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 );
               }
 
+              roomManager.beginMatchAttempt(
+                roomId,
+                resumeConfig.hostPort ?? hostPort,
+                attemptId,
+              );
               const waitingState = roomManager.updateMatchStatus(
                 roomId,
                 'WAITING_FOR_CLIENTS',
@@ -3433,6 +3446,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   // Non-fatal: map popularity tracking must not fail match start
                 }
               } catch (err) {
+                roomManager.clearMatchAttempt(roomId, attemptId);
                 const currentStatus = roomManager.hasRoom(roomId)
                   ? roomManager.getRoomState(roomId).matchStatus
                   : 'STOPPED';
@@ -3573,6 +3587,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     if (activeRoomId) {
       await matchController.stopMatch(activeRoomId).catch(() => {});
     }
+    roomManager.dispose();
 
     for (const client of clients) {
       client.ws.close(1001, 'Server shutting down');

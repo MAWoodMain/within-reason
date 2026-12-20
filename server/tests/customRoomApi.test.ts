@@ -327,7 +327,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
   }
 
   it('creates custom room, auto-seats joining player on Team 2, enforces unique sanitized names, and serves launch/minimap/guards', async () => {
-    const { baseUrl } = await startCustomTestApp();
+    const { baseUrl, roomManager } = await startCustomTestApp();
 
     // Create custom room
     const createRes = await fetch(`${baseUrl}/api/rooms`, {
@@ -399,7 +399,9 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const p3Member = p3.state.members.find((m) => m.memberId === p3.memberId)!;
     expect(p3Member.displayName).toBe('Bob Ross_2');
 
-    // Launch payload sanitizes spaces to underscores
+    // Launch payload sanitizes spaces to underscores (while match is active)
+    roomManager.beginMatchAttempt(created.roomId, 8452, 'test-launch-custom-1');
+    roomManager.updateMatchStatus(created.roomId, 'WAITING_FOR_CLIENTS');
     const launchRes = await fetch(
       `${baseUrl}/api/rooms/${created.roomId}/launch?token=${p2.joinToken}`,
     );
@@ -408,6 +410,8 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(launch.myPlayerName).toBe('Bob_Ross');
     expect(launch.mapName).toBe('Supreme Isthmus v2.1');
     expect(launch.myPasswd.length).toBeGreaterThanOrEqual(16);
+    roomManager.updateMatchStatus(created.roomId, 'IDLE');
+    roomManager.clearMatchAttempt(created.roomId, 'test-launch-custom-1');
 
     // Preview returns 400 NOT_RESUME_ROOM
     const previewRes = await fetch(
@@ -1219,17 +1223,6 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const gotSha = crypto.createHash('sha256').update(sdzBuf).digest('hex');
     expect(gotSha).toBe(mutSpec.sha256);
 
-    // LaunchPayload includes mutators[]
-    const launchRes = await fetch(
-      `${baseUrl}/api/rooms/${created.roomId}/launch?token=${encodeURIComponent(created.hostToken)}`,
-    );
-    expect(launchRes.status).toBe(200);
-    const launchBody = (await launchRes.json()) as {
-      mutators?: Array<{ id: string; sha256: string }>;
-    };
-    expect(launchBody.mutators?.[0]?.id).toBe(mutSpec.id);
-    expect(launchBody.mutators?.[0]?.sha256).toBe(mutSpec.sha256);
-
     // start_match forwards customMutatorArchives to matchController
     const statusPromise = helper.waitNextMessage(
       (m) => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS',
@@ -1244,6 +1237,17 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(startedContexts[0].customMutatorArchives![0].gameType).toBe(
       mutSpec.gameType,
     );
+
+    // LaunchPayload includes mutators[] while match is active
+    const launchRes = await fetch(
+      `${baseUrl}/api/rooms/${created.roomId}/launch?token=${encodeURIComponent(created.hostToken)}`,
+    );
+    expect(launchRes.status).toBe(200);
+    const launchBody = (await launchRes.json()) as {
+      mutators?: Array<{ id: string; sha256: string }>;
+    };
+    expect(launchBody.mutators?.[0]?.id).toBe(mutSpec.id);
+    expect(launchBody.mutators?.[0]?.sha256).toBe(mutSpec.sha256);
 
     const stoppedPromise = helper.waitNextMessage(
       (m) => m.type === 'match_status' && m.status === 'STOPPED',
@@ -1849,7 +1853,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
   });
 
   it('emits launcher_handshake WS events on native launcher /launch requests and ignores web-preview', async () => {
-    const { baseUrl, wsBaseUrl } = await startCustomTestApp();
+    const { baseUrl, wsBaseUrl, roomManager } = await startCustomTestApp();
 
     const createRes = await fetch(`${baseUrl}/api/rooms`, {
       method: 'POST',
@@ -1891,6 +1895,8 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     await hostWs.waitForMessage((m) => m.type === 'room_state');
     await otherWs.waitForMessage((m) => m.type === 'room_state');
 
+    roomManager.beginMatchAttempt(created.roomId, 8452, 'test-handshake');
+    roomManager.updateMatchStatus(created.roomId, 'WAITING_FOR_CLIENTS');
     const launchUrl = `${baseUrl}/api/rooms/${created.roomId}/launch?token=${encodeURIComponent(created.hostToken)}`;
 
     // 1. Web UI Verify Launch preview must NOT emit launcher_handshake
@@ -2036,7 +2042,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     });
 
     const startedContexts: MatchControllerContext[] = [];
-    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+    const { baseUrl, wsBaseUrl, roomManager } = await startCustomTestApp({
       mutatorService,
       matchController: {
         async startMatch(ctx) {
@@ -2186,7 +2192,9 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       lobby.mutators![0].sha256,
     );
 
-    // /launch payload includes moba-rift mutator
+    // /launch payload includes moba-rift mutator while match is active
+    roomManager.beginMatchAttempt(created.roomId, 8452, 'test-moba-launch');
+    roomManager.updateMatchStatus(created.roomId, 'WAITING_FOR_CLIENTS');
     const launchRes = await fetch(
       `${baseUrl}/api/rooms/${created.roomId}/launch?token=${encodeURIComponent(created.hostToken)}`,
     );
@@ -2194,6 +2202,8 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const launchBody = (await launchRes.json()) as LaunchPayload;
     expect(launchBody.mutators?.[0]?.id).toBe(MOBA_MODE_PACK_ID);
     expect(launchBody.mapName).toBe(MOBA_MAP_NAME);
+    roomManager.updateMatchStatus(created.roomId, 'IDLE');
+    roomManager.clearMatchAttempt(created.roomId, 'test-moba-launch');
 
     const hostWs = await connectWs(
       `${wsBaseUrl}/ws?room=${encodeURIComponent(created.roomId)}&token=${encodeURIComponent(created.hostToken)}`,
