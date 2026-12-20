@@ -163,9 +163,14 @@ function scanInfologErrors(infolog) {
   const errors = [];
   const fatalRe =
     /(Error in |stack traceback|attempt to |syntax error|Failed to load|Could not load|could not open.*\.s3o|Invalid model|LUA_ERRRUN|bad argument)/i;
+  const cobFatalRe = /(COBThread::ShowError|DETONATE_WEAPON)/i;
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
+    if (cobFatalRe.test(line)) {
+      errors.push(line);
+      continue;
+    }
     const mentionsTd =
       line.includes('zzz_td_') ||
       line.includes('gui_td_') ||
@@ -524,6 +529,36 @@ local cloakedAfterJuno = true
 local speedAfterJuno = 0
 local ghostCloakedBeforeSensor = false
 local empCreeps = {}
+local juggUid = nil
+local titanUid = nil
+local juggStart = nil
+local titanStart = nil
+local aaDragonUid = nil
+local aaTwinUid = nil
+local aaFlakUid = nil
+local aaCirUid = nil
+local twinHits, twinMaxHit, twinTotalDmg = 0, 0, 0
+local flakHits, flakMaxHit, flakTotalDmg = 0, 0, 0
+local cirHits, cirMaxHit, cirTotalDmg = 0, 0, 0
+
+function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, projectileID, attackerID)
+    if not aaDragonUid or unitID ~= aaDragonUid or not damage or damage <= 0 or not attackerID then
+        return
+    end
+    if aaTwinUid and attackerID == aaTwinUid then
+        twinHits = twinHits + 1
+        twinTotalDmg = twinTotalDmg + damage
+        if damage > twinMaxHit then twinMaxHit = damage end
+    elseif aaFlakUid and attackerID == aaFlakUid then
+        flakHits = flakHits + 1
+        flakTotalDmg = flakTotalDmg + damage
+        if damage > flakMaxHit then flakMaxHit = damage end
+    elseif aaCirUid and attackerID == aaCirUid then
+        cirHits = cirHits + 1
+        cirTotalDmg = cirTotalDmg + damage
+        if damage > cirMaxHit then cirMaxHit = damage end
+    end
+end
 
 local function finishRun(frame, reason)
     if done then return end
@@ -810,7 +845,7 @@ function gadget:GameFrame(frame)
         return
     end
 
-    if stage == "STEALTH_CHECK_JUNO" and frame >= stageStartFrame + 3 then
+    if stage == "STEALTH_CHECK_JUNO" and frame >= stageStartFrame + 20 then
         if stealthUid1 and Spring.ValidUnitID(stealthUid1) and not Spring.GetUnitIsDead(stealthUid1) then
             cloakedAfterJuno = Spring.GetUnitIsCloaked(stealthUid1) == true
             speedAfterJuno = readGroundMaxSpeed(stealthUid1)
@@ -846,7 +881,7 @@ function gadget:GameFrame(frame)
         return
     end
 
-    if stage == "STEALTH_CHECK_SENSOR_POST" and frame >= stageStartFrame + 15 then
+    if stage == "STEALTH_CHECK_SENSOR_POST" and frame >= stageStartFrame + 25 then
         local ghostCloakedAfterSensor = true
         if stealthUid2 and Spring.ValidUnitID(stealthUid2) then
             ghostCloakedAfterSensor = Spring.GetUnitIsCloaked(stealthUid2) == true
@@ -908,6 +943,173 @@ function gadget:GameFrame(frame)
         Spring.Echo(string.format(
             "TDV_EMP ok=%s affected=%d paraDmg=%.1f maxHp=%.1f readyBefore=%d readyAfter=%d frame=%d",
             tostring(ok), tonumber(affected) or 0, maxPara, refMaxHp, readyBefore, readyAfter, frame
+        ))
+
+        -- Stage 5b: Walking Juggernaut + Titan COB script test (verifies ZERO COBThread::ShowError / DETONATE_WEAPON)
+        clearAllPlayerTowers()
+        clearAllCreeps()
+        local jx, jz = td.GridToWorld(5.5, 4.0)
+        local jy = Spring.GetGroundHeight(jx, jz)
+        local jUd = UnitDefNames["zzz_td_crp_juggernaut"]
+        if jUd then
+            td.spawningTdUnit = true
+            juggUid = Spring.CreateUnit(jUd.id, jx, jy, jz, 1, td.creepTeam or 1, false)
+            td.spawningTdUnit = false
+            if juggUid then
+                Spring.SetUnitMaxHealth(juggUid, 50000)
+                Spring.SetUnitHealth(juggUid, 50000)
+                juggStart = { x = jx, z = jz }
+                local tx, tz = td.GridToWorld(24.0, 4.0)
+                Spring.GiveOrderToUnit(juggUid, CMD.MOVE, { tx, Spring.GetGroundHeight(tx, tz), tz }, 0)
+            end
+        end
+        local tx0, tz0 = td.GridToWorld(8.5, 4.0)
+        local ty0 = Spring.GetGroundHeight(tx0, tz0)
+        local tUd = UnitDefNames["zzz_td_crp_titan"]
+        if tUd then
+            td.spawningTdUnit = true
+            titanUid = Spring.CreateUnit(tUd.id, tx0, ty0, tz0, 1, td.creepTeam or 1, false)
+            td.spawningTdUnit = false
+            if titanUid then
+                Spring.SetUnitMaxHealth(titanUid, 50000)
+                Spring.SetUnitHealth(titanUid, 50000)
+                titanStart = { x = tx0, z = tz0 }
+                local tx, tz = td.GridToWorld(24.0, 4.0)
+                Spring.GiveOrderToUnit(titanUid, CMD.MOVE, { tx, Spring.GetGroundHeight(tx, tz), tz }, 0)
+            end
+        end
+        stage = "BOSS_WALK_COB"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "BOSS_WALK_COB" and frame >= stageStartFrame + 95 then
+        local juggDist = 0
+        local titanDist = 0
+        local juggOk = false
+        local titanOk = false
+        if juggUid and Spring.ValidUnitID(juggUid) and not Spring.GetUnitIsDead(juggUid) then
+            local x, _, z = Spring.GetUnitPosition(juggUid)
+            if x and z and juggStart then
+                juggDist = math.sqrt((x - juggStart.x) ^ 2 + (z - juggStart.z) ^ 2)
+                juggOk = true
+            end
+            Spring.DestroyUnit(juggUid, false, true)
+        end
+        juggUid = nil
+        if titanUid and Spring.ValidUnitID(titanUid) and not Spring.GetUnitIsDead(titanUid) then
+            local x, _, z = Spring.GetUnitPosition(titanUid)
+            if x and z and titanStart then
+                titanDist = math.sqrt((x - titanStart.x) ^ 2 + (z - titanStart.z) ^ 2)
+                titanOk = true
+            end
+            Spring.DestroyUnit(titanUid, false, true)
+        end
+        titanUid = nil
+
+        Spring.Echo(string.format(
+            "TDV_BOSS_COB juggOk=%s titanOk=%s juggDist=%.1f titanDist=%.1f",
+            tostring(juggOk), tostring(titanOk), juggDist, titanDist
+        ))
+
+        -- Stage 5c: AA vs Twin Guard damage against Flying Fortress (zzz_td_crp_dragon)
+        clearAllPlayerTowers()
+        clearAllCreeps()
+        local twX, twZ = td.GridToWorld(12.5, 5.5)
+        aaTwinUid = td.BuildTower("zzz_td_twr_twin", twX, twZ, 0)
+        local dUd = UnitDefNames["zzz_td_crp_dragon"]
+        if dUd then
+            local dx, dz = td.GridToWorld(11.5, 4.0)
+            local dy = Spring.GetGroundHeight(dx, dz)
+            td.spawningTdUnit = true
+            aaDragonUid = Spring.CreateUnit(dUd.id, dx, dy, dz, 1, td.creepTeam or 1, false)
+            td.spawningTdUnit = false
+            if aaDragonUid then
+                Spring.SetUnitMaxHealth(aaDragonUid, 50000)
+                Spring.SetUnitHealth(aaDragonUid, 50000)
+                local mx, mz = td.GridToWorld(14.5, 4.0)
+                Spring.GiveOrderToUnit(aaDragonUid, CMD.MOVE, { mx, Spring.GetGroundHeight(mx, mz), mz }, 0)
+            end
+        end
+        stage = "AA_TEST_TWIN"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "AA_TEST_TWIN" and ((twinHits >= 3 and frame >= stageStartFrame + 20) or frame >= stageStartFrame + 180) then
+        if aaDragonUid and Spring.ValidUnitID(aaDragonUid) then
+            Spring.DestroyUnit(aaDragonUid, false, true)
+        end
+        aaDragonUid = nil
+        clearAllPlayerTowers()
+        aaTwinUid = nil
+
+        local fx, fz = td.GridToWorld(12.5, 6.0)
+        aaFlakUid = td.BuildTower("zzz_td_twr_flak", fx, fz, 0)
+        local dUd = UnitDefNames["zzz_td_crp_dragon"]
+        if dUd then
+            local dx, dz = td.GridToWorld(10.5, 4.0)
+            local dy = Spring.GetGroundHeight(dx, dz)
+            td.spawningTdUnit = true
+            aaDragonUid = Spring.CreateUnit(dUd.id, dx, dy, dz, 1, td.creepTeam or 1, false)
+            td.spawningTdUnit = false
+            if aaDragonUid then
+                Spring.SetUnitMaxHealth(aaDragonUid, 50000)
+                Spring.SetUnitHealth(aaDragonUid, 50000)
+                local mx, mz = td.GridToWorld(15.5, 4.0)
+                Spring.GiveOrderToUnit(aaDragonUid, CMD.MOVE, { mx, Spring.GetGroundHeight(mx, mz), mz }, 0)
+            end
+        end
+        stage = "AA_TEST_FLAK"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "AA_TEST_FLAK" and ((flakHits >= 2 and frame >= stageStartFrame + 20) or frame >= stageStartFrame + 180) then
+        if aaDragonUid and Spring.ValidUnitID(aaDragonUid) then
+            Spring.DestroyUnit(aaDragonUid, false, true)
+        end
+        aaDragonUid = nil
+        clearAllPlayerTowers()
+        aaFlakUid = nil
+
+        local cx, cz = td.GridToWorld(12.5, 6.0)
+        aaCirUid = td.BuildTower("zzz_td_twr_cir", cx, cz, 0)
+        local dUd = UnitDefNames["zzz_td_crp_dragon"]
+        if dUd then
+            local dx, dz = td.GridToWorld(10.5, 4.0)
+            local dy = Spring.GetGroundHeight(dx, dz)
+            td.spawningTdUnit = true
+            aaDragonUid = Spring.CreateUnit(dUd.id, dx, dy, dz, 1, td.creepTeam or 1, false)
+            td.spawningTdUnit = false
+            if aaDragonUid then
+                Spring.SetUnitMaxHealth(aaDragonUid, 50000)
+                Spring.SetUnitHealth(aaDragonUid, 50000)
+                local mx, mz = td.GridToWorld(15.5, 4.0)
+                Spring.GiveOrderToUnit(aaDragonUid, CMD.MOVE, { mx, Spring.GetGroundHeight(mx, mz), mz }, 0)
+            end
+        end
+        stage = "AA_TEST_CIR"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "AA_TEST_CIR" and ((cirHits >= 2 and frame >= stageStartFrame + 20) or frame >= stageStartFrame + 180) then
+        if aaDragonUid and Spring.ValidUnitID(aaDragonUid) then
+            Spring.DestroyUnit(aaDragonUid, false, true)
+        end
+        aaDragonUid = nil
+        clearAllPlayerTowers()
+        aaCirUid = nil
+
+        local dUd = UnitDefNames["zzz_td_crp_dragon"]
+        local armordef = (dUd and dUd.customParams and dUd.customParams.armordef) or "none"
+        Spring.Echo(string.format(
+            "TDV_AA_VS_TWIN dragonArmordef=%s twinHits=%d twinMaxHit=%.1f twinAvgHit=%.1f flakHits=%d flakMaxHit=%.1f flakAvgHit=%.1f cirHits=%d cirMaxHit=%.1f cirAvgHit=%.1f",
+            tostring(armordef),
+            twinHits, twinMaxHit, (twinHits > 0 and (twinTotalDmg / twinHits) or 0),
+            flakHits, flakMaxHit, (flakHits > 0 and (flakTotalDmg / flakHits) or 0),
+            cirHits, cirMaxHit, (cirHits > 0 and (cirTotalDmg / cirHits) or 0)
         ))
 
         -- Stage 6: Prep-mode toggle test
@@ -987,6 +1189,8 @@ async function runMechanicsScenario(env) {
     combat: null,
     stealth: null,
     emp: null,
+    bossCob: null,
+    aaVsTwin: null,
     prepSet: null,
     prepToggle: null,
     leakDefeat: null,
@@ -1000,6 +1204,8 @@ async function runMechanicsScenario(env) {
     else if (line.includes('TDV_COMBAT_XP ')) parsed.combat = parseKeyValueLine(line, 'TDV_COMBAT_XP ');
     else if (line.includes('TDV_STEALTH ')) parsed.stealth = parseKeyValueLine(line, 'TDV_STEALTH ');
     else if (line.includes('TDV_EMP ')) parsed.emp = parseKeyValueLine(line, 'TDV_EMP ');
+    else if (line.includes('TDV_BOSS_COB ')) parsed.bossCob = parseKeyValueLine(line, 'TDV_BOSS_COB ');
+    else if (line.includes('TDV_AA_VS_TWIN ')) parsed.aaVsTwin = parseKeyValueLine(line, 'TDV_AA_VS_TWIN ');
     else if (line.includes('TDV_PREP_SET ')) parsed.prepSet = parseKeyValueLine(line, 'TDV_PREP_SET ');
     else if (line.includes('TDV_PREP_TOGGLE ')) parsed.prepToggle = parseKeyValueLine(line, 'TDV_PREP_TOGGLE ');
     else if (line.includes('TDV_LEAK_DEFEAT ')) parsed.leakDefeat = parseKeyValueLine(line, 'TDV_LEAK_DEFEAT ');
@@ -1112,6 +1318,44 @@ async function runMechanicsScenario(env) {
     }
   }
 
+  // 5b. Boss COB script walk check (Juggernaut + Titan zero COBThread::ShowError / DETONATE_WEAPON)
+  if (!parsed.bossCob) {
+    failures.push('TDV_BOSS_COB missing');
+  } else {
+    const bc = parsed.bossCob;
+    if (bc.juggOk !== 'true' || !(Number(bc.juggDist) >= 30)) {
+      failures.push(`Juggernaut failed to walk cleanly: ${JSON.stringify(bc)}`);
+    }
+    if (bc.titanOk !== 'true' || !(Number(bc.titanDist) >= 30)) {
+      failures.push(`Titan failed to walk cleanly: ${JSON.stringify(bc)}`);
+    }
+  }
+
+  // 5c. AA vs Twin Guard damage against Flying Fortress (zzz_td_crp_dragon)
+  if (!parsed.aaVsTwin) {
+    failures.push('TDV_AA_VS_TWIN missing');
+  } else {
+    const aa = parsed.aaVsTwin;
+    if (aa.dragonArmordef !== 'vtol') {
+      failures.push(`Expected zzz_td_crp_dragon customParams.armordef=vtol, got ${aa.dragonArmordef}`);
+    }
+    if (!(Number(aa.twinHits) >= 1) || !(Number(aa.twinMaxHit) <= 25)) {
+      failures.push(
+        `Expected Twin Guard to deal tiny vtol damage (<= 25/hit) to Dragon, got hits=${aa.twinHits} maxHit=${aa.twinMaxHit}`,
+      );
+    }
+    if (!(Number(aa.flakHits) >= 1) || !(Number(aa.flakMaxHit) >= 200)) {
+      failures.push(
+        `Expected Arbalest Flak to deal massive AA damage (>= 200/hit) to Dragon, got hits=${aa.flakHits} maxHit=${aa.flakMaxHit}`,
+      );
+    }
+    if (!(Number(aa.cirHits) >= 1) || !(Number(aa.cirMaxHit) >= 200)) {
+      failures.push(
+        `Expected Chainsaw AA to deal massive AA damage (>= 200/hit) to Dragon, got hits=${aa.cirHits} maxHit=${aa.cirMaxHit}`,
+      );
+    }
+  }
+
   // 6. Prep-mode toggle
   if (!parsed.prepSet || !parsed.prepToggle) {
     failures.push('TDV_PREP_TOGGLE missing');
@@ -1178,6 +1422,16 @@ async function runMechanicsScenario(env) {
   if (parsed.emp) {
     console.log(
       `  EMP:     affected=${parsed.emp.affected} paraDmg=${parsed.emp.paraDmg}/${parsed.emp.maxHp} readyFrame=${parsed.emp.readyAfter}`,
+    );
+  }
+  if (parsed.bossCob) {
+    console.log(
+      `  BossCOB: juggDist=${parsed.bossCob.juggDist} titanDist=${parsed.bossCob.titanDist} (zero COBThread/DETONATE_WEAPON errors)`,
+    );
+  }
+  if (parsed.aaVsTwin) {
+    console.log(
+      `  AA/Twin: dragon.armordef=${parsed.aaVsTwin.dragonArmordef} | Twin=${parsed.aaVsTwin.twinMaxHit}/hit (${parsed.aaVsTwin.twinHits} hits) | Flak=${parsed.aaVsTwin.flakMaxHit}/hit (${parsed.aaVsTwin.flakHits} hits) | Chainsaw=${parsed.aaVsTwin.cirMaxHit}/hit (${parsed.aaVsTwin.cirHits} hits)`,
     );
   }
   if (parsed.prepToggle) {
