@@ -49,11 +49,13 @@ local spSetUnitHealth = Spring.SetUnitHealth
 local spSetUnitBlocking = Spring.SetUnitBlocking
 local spSetUnitCloak = Spring.SetUnitCloak
 local spSetUnitStealth = Spring.SetUnitStealth
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spGetGroundHeight = Spring.GetGroundHeight
 local spSpawnCEG = Spring.SpawnCEG
 local spEcho = Spring.Echo
 
 local CMD_SELFD = CMD and CMD.SELFD
+local CMD_CLOAK = CMD and CMD.CLOAK
 
 local mathFloor = math.floor
 local mathMax = math.max
@@ -221,6 +223,33 @@ local function isUnitAlive(unitID)
 	return true
 end
 
+local function isFiniteNumber(v)
+	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function isKnownTdUnitDef(ud)
+	if not ud then
+		return false
+	end
+	local role = ud.customParams and tostring(ud.customParams.td_role or "") or ""
+	if role == "tower" or role == "creep" or role == "wall" then
+		return true
+	end
+	local name = ud.name
+	if name then
+		local catalog = getCatalog()
+		if catalog then
+			if (catalog.allTowersByDef and catalog.allTowersByDef[name])
+				or (catalog.towersByDef and catalog.towersByDef[name])
+				or (catalog.creepsByDef and catalog.creepsByDef[name])
+			then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function emitEvent(kind, msg)
 	local frame = (spGetGameFrame and spGetGameFrame()) or 0
 	local cleanKind = stringGsub(tostring(kind or "info"), ":", "_")
@@ -375,8 +404,7 @@ local function sweepStartupUnits()
 				if isUnitAlive(u) and not towers[u] and not creepsMap[u] and not wallsMap[u] then
 					local udID = spGetUnitDefID and spGetUnitDefID(u)
 					local ud = udID and UnitDefs and UnitDefs[udID]
-					local role = ud and ud.customParams and tostring(ud.customParams.td_role or "") or ""
-					if role ~= "tower" and role ~= "creep" and role ~= "wall" then
+					if not isKnownTdUnitDef(ud) then
 						spDestroyUnit(u, false, true)
 					end
 				end
@@ -490,7 +518,9 @@ local function buildTower(defName, wx, wz, facing)
 	local arena = td.arena
 	local wy = (spGetGroundHeight and spGetGroundHeight(snapX, snapZ)) or (arena and arena.padH) or 0
 	local f = mathFloor(tonumber(facing) or 0) % 4
+	td.spawningTdUnit = true
 	local unitID = spCreateUnit(ud.id, snapX, wy, snapZ, f, playerTeam, false)
+	td.spawningTdUnit = false
 	if not unitID then
 		if cost > 0 and spAddTeamResource then
 			spAddTeamResource(playerTeam, "metal", cost)
@@ -646,20 +676,45 @@ end
 --------------------------------------------------------------------------------
 -- Strict True-Sight Stealth Tracker
 --------------------------------------------------------------------------------
+local function setStealthCreepRevealed(unitID, revealed)
+	if not unitID or not isUnitAlive(unitID) then
+		return
+	end
+	if revealed then
+		if spGiveOrderToUnit and CMD_CLOAK then
+			spGiveOrderToUnit(unitID, CMD_CLOAK, { 0 }, 0)
+		end
+		if spSetUnitCloak then
+			spSetUnitCloak(unitID, false, 10000)
+		end
+		if spSetUnitStealth then
+			spSetUnitStealth(unitID, false)
+		end
+		if spSetUnitRulesParam then
+			spSetUnitRulesParam(unitID, "td_stealth_revealed", 1, PUBLIC_PARAM)
+		end
+	else
+		if spGiveOrderToUnit and CMD_CLOAK then
+			spGiveOrderToUnit(unitID, CMD_CLOAK, { 1 }, 0)
+		end
+		if spSetUnitCloak then
+			spSetUnitCloak(unitID, true, 4)
+		end
+		if spSetUnitStealth then
+			spSetUnitStealth(unitID, true)
+		end
+		if spSetUnitRulesParam then
+			spSetUnitRulesParam(unitID, "td_stealth_revealed", 0, PUBLIC_PARAM)
+		end
+	end
+end
+
 local function registerStealthCreep(unitID)
 	if not unitID or not isUnitAlive(unitID) then
 		return
 	end
 	stealthCreeps[unitID] = true
-	if spSetUnitCloak then
-		spSetUnitCloak(unitID, true, 4)
-	end
-	if spSetUnitStealth then
-		spSetUnitStealth(unitID, true)
-	end
-	if spSetUnitRulesParam then
-		spSetUnitRulesParam(unitID, "td_stealth_revealed", 0, PUBLIC_PARAM)
-	end
+	setStealthCreepRevealed(unitID, false)
 end
 
 local function updateStealthCreeps(curFrame)
@@ -688,27 +743,7 @@ local function updateStealthCreeps(curFrame)
 				end
 			end
 
-			if revealed then
-				if spSetUnitCloak then
-					spSetUnitCloak(unitID, false)
-				end
-				if spSetUnitStealth then
-					spSetUnitStealth(unitID, false)
-				end
-				if spSetUnitRulesParam then
-					spSetUnitRulesParam(unitID, "td_stealth_revealed", 1, PUBLIC_PARAM)
-				end
-			else
-				if spSetUnitCloak then
-					spSetUnitCloak(unitID, true, 4)
-				end
-				if spSetUnitStealth then
-					spSetUnitStealth(unitID, true)
-				end
-				if spSetUnitRulesParam then
-					spSetUnitRulesParam(unitID, "td_stealth_revealed", 0, PUBLIC_PARAM)
-				end
-			end
+			setStealthCreepRevealed(unitID, revealed)
 		end
 	end
 end
@@ -755,6 +790,7 @@ function gadget:Initialize()
 	td.RecordStatsLeak = recordStatsLeak
 	td.RecordCreepKill = recordCreepKill
 	td.RegisterStealthCreep = registerStealthCreep
+	td.SetStealthCreepRevealed = setStealthCreepRevealed
 	td.SyncTowerParams = syncTowerUnitParams
 	td.JsonEscape = jsonEscape
 	td.JsonNumber = jsonNumber
@@ -833,15 +869,17 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 	if not active then
 		return
 	end
+	local td = getTD()
+	if td.spawningTdUnit then
+		return
+	end
 	local frame = (spGetGameFrame and spGetGameFrame()) or 0
 	if frame <= 5 and (unitTeam == playerTeam or unitTeam == creepTeam) then
-		local td = getTD()
 		local creepsMap = td.creeps or {}
 		local wallsMap = td.wallUnits or {}
 		if not towers[unitID] and not creepsMap[unitID] and not wallsMap[unitID] then
 			local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
-			local role = ud and ud.customParams and tostring(ud.customParams.td_role or "") or ""
-			if role ~= "tower" and role ~= "creep" and role ~= "wall" then
+			if not isKnownTdUnitDef(ud) then
 				pendingDestroy[#pendingDestroy + 1] = unitID
 			end
 		end
@@ -920,7 +958,7 @@ function gadget:RecvLuaMsg(msg, playerID)
 		local wx = tonumber(wxStr)
 		local wz = tonumber(wzStr)
 		local facing = tonumber(fStr) or 0
-		if wx and wz then
+		if isFiniteNumber(wx) and isFiniteNumber(wz) then
 			buildTower(defName, wx, wz, facing)
 		end
 		return
