@@ -168,7 +168,7 @@ COPY --from=engine-builder /build/spring-dedicated ./engine-patch/build/spring-d
 COPY --from=launcher-builder /out/ ./launcher/dist/
 COPY --from=recoil-stock /opt/bar-engine /opt/bar-engine
 
-RUN mkdir -p /data/cache/demos \
+RUN mkdir -p /data/cache/demos /data/match-archive \
     && chmod +x /app/engine-patch/build/spring-dedicated \
     && node --version \
     && node -e "import('/app/server/dist/src/index.js').then((m) => { if (typeof m.createServerApp !== 'function') process.exit(1); console.log('SERVER_IMPORT_OK'); })" \

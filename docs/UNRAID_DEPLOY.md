@@ -25,7 +25,7 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 
 | Container Path | Host Path | Access Mode | Purpose |
 |---|---|---|---|
-| `/data` | `/mnt/user/appdata/within-reason` | Read/Write | Persistent BAR map/game cache (`pr-downloader`), lobby presets, and server-composed `.sdz` mutators |
+| `/data` | `/mnt/user/appdata/within-reason` | Read/Write | Persistent BAR map/game cache (`pr-downloader`), lobby presets, server-composed `.sdz` mutators, and the `/data/match-archive` 10 GiB rolling match archive |
 
 ### Environment Variables
 
@@ -36,6 +36,8 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 | `BAR_HOST_IP` | `game.example.com` | Public hostname sent to players' BAR launchers for UDP connect |
 | `TRUST_PROXY` | `1` | Trust Nginx `X-Forwarded-For` / `X-Forwarded-Proto` for rate limiting & `Secure` cookies |
 | `WITHIN_REASON_HOST_SECRET` | `<strong-random-passphrase>` | Required secret to unlock the Host Console and upload replays (legacy `BAR_RESUME_HOST_SECRET` also accepted as fallback) |
+| `WITHIN_REASON_ADMIN_TOKEN` | `<admin-bearer-token>` | Required secret token securing both the `/admin` Web Portal and the Bearer-authenticated Machine API (`npm run fetch:matches`) |
+| `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Maximum rolling size (in GB) for the match archive stored at `/data/match-archive` inside `/data` (auto-prunes oldest unpinned matches when exceeded) |
 
 ## 2. Router Port Forwarding
 
