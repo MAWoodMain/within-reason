@@ -377,3 +377,14 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - `gui_td_clean_mode.lua`, `gui_td_builder.lua`, `gui_td_hud.lua`: complete replacement HUD + snapped build ghost / AoE reticles + strict session-only clean mode (`handler = true`) suppressing 240/330 stock BYAR widgets (including `gui_spectator_hud.lua` and all RTS bars/menus/notifications) while preserving `gui_rank_icons_gl4.lua`.
 - **Headless Recoil & Balance Verification (`scripts/verify-td.mjs`, `npm run verify:td`):**
   - Isolated `.test-sandbox/` runs on `Full Metal Plate 1.7` verified all core mechanics (`td-mechanics`, 0 Lua errors, live `TD_UI_AUDIT` 164 removed / 63 kept), exhaustive 330-widget BYAR clean-UI audit (`td-ui-audit`, 0 stray HUD widgets), and automated endless survival balance (`td-balance-endless`, smart defense cleared 16 waves including Swarm, Fast, Armored, Stealth, Air, Titan & Juggernaut/Dragon bosses before being overwhelmed to `DEFEAT` on Wave 17).
+
+---
+
+### 2026-12-20 23:40 UTC — Home Page Player Changelog (`CHANGELOG.md` + `ChangelogPanel`)
+- **Player-Facing Changelog & Historic Backfill (`CHANGELOG.md`, `web/src/changelog.ts`, `Dockerfile`):**
+  - Created repo-root `CHANGELOG.md` with plain-English historic entries bridging Replay Resume launch through Multi-Lobby Browser, Co-op Tower Defense, Skyfair, MOBA, Dust Column, Tier Start, and recent balance/spectator fixes, using strict minute-precision UTC headings (`## YYYY-MM-DD HH:MM UTC — Title`).
+  - Added pure parser, validator, bundled Vite `?raw` loader, and `Intl.DateTimeFormat` local-time formatter (no seconds, safe fallback to UTC) in `web/src/changelog.ts`, plus `COPY CHANGELOG.md ./CHANGELOG.md` in `Dockerfile` stage 4.
+- **Home Page Side-by-Side Panel (`web/src/components/ChangelogPanel.ts`, `web/src/components/RoomBrowser.ts`, `web/src/styles.css`):**
+  - Placed a scrollable **What's New** `<aside>` panel alongside **Active Lobbies** in `.room-browser-main-grid` (`minmax(0, 1fr) 360px`, stacking cleanly below `980px`) with accessible `<article>` / `<time datetime>` markup, `scrollbar-gutter: stable`, `overscroll-behavior: contain`, high-contrast scrollbar overrides, and `forced-colors` support.
+- **Agent Docs & Verification (`AGENTS.md`, `HANDOFF.md`, `web/tests/changelog.test.ts`, `web/tests/roomBrowser.test.ts`):**
+  - Updated `AGENTS.md` and `HANDOFF.md` to require future player-visible changes to prepend a timestamped, player-understandable entry to `CHANGELOG.md` (format- and order-checked by `npm test`).

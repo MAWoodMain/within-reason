@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-20 23:40 UTC — Home Page "What's New" Changelog
+- Added a What's New panel right beside Active Lobbies on the home page so you can see recent features, balance updates, and fixes in plain language.
+- Backfilled historic patch notes with timestamps shown in your local date and time.
+
 ## 2026-12-20 23:33 UTC — Spectators No Longer Block Match Start
 - Spectators in a lobby are no longer required to ready up before the host can start the match.
 - Fixed the spectator status label in lobbies so players watching a game are clearly marked as Spectating.
@@ -29,7 +33,7 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Tower Defense co-op and fixed-start multiplayer matches now begin automatically once all players and bots finish loading — no waiting around on the pregame screen.
 
 ## 2026-12-20 15:08 UTC — In-Game Bug Reporter & Post-Game Survey
-- Added an in-game feedback panel (press F9 or type `!bug`, `!balance`, `!ui`, or `!lag` in chat) so you can report issues mid-match without leaving the game.
+- Added an in-game feedback panel (press F9 or type !bug, !balance, !ui, or !lag in chat) so you can report issues mid-match without leaving the game.
 - Added an optional, dismissible post-game feedback card in the lobby after matches end to help guide balance and fixes.
 
 ## 2026-12-20 12:47 UTC — Skyfair Tower Defense Pack & Whaletail Pier Map
@@ -64,5 +68,5 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Added interactive Start Box drawing (including Shift-lasso custom shapes), live spectator joining, floating lobby chat, and automatic launcher version checks.
 
 ## 2026-12-18 01:44 UTC — Replay Resume & One-Click Launcher
-- Launched Within Reason with `.sdfz` Replay Resume so groups can pick any timestamp from a past BAR match, claim player slots (with BARb AI filling unclaimed spots), and jump back into live play.
+- Launched Within Reason with BAR Replay Resume so groups can pick any timestamp from a past match, claim player slots (with BARb AI filling unclaimed spots), and jump back into live play.
 - Released the Windows and Linux Within Reason Launcher for one-click game launches and automatic map downloads without touching your regular BAR install.

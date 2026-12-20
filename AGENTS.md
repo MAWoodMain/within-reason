@@ -63,6 +63,22 @@ Contributing a new custom unit or building is designed to be **zero-conflict**:
 1. **NEVER modify any local BAR installation** (e.g., `~/.var/app/info.beyondallreason.bar/data`, `~/.local/state/Beyond All Reason`, or Windows `Beyond-All-Reason/data`). Always run Recoil/Spring binaries with `--isolation-dir` / `--write-dir` pointing inside `.test-sandbox/`.
 2. **Always prefix custom unit IDs and custom LuaRules gadgets with `zzz_`** (e.g., `zzz_alice_siege_walker`) so stock BAR `UnitDefID`s never shift during `0..T` replay catch-up.
 3. **Never ship `modinfo.lua` inside a unit folder** — `MutatorService` generates `modinfo.lua` and `luarules/gadgets/zzz_mutator_buildoptions.lua` dynamically per match.
+4. **Always add a player-facing changelog entry in [`CHANGELOG.md`](CHANGELOG.md) for any player-visible change** (see below).
+
+---
+
+## Updating the Player Changelog (`CHANGELOG.md`)
+
+The home page **What's New** panel renders directly from repo-root [`CHANGELOG.md`](CHANGELOG.md).
+
+- **Required for every player-visible change:** Whenever you add or modify features, game modes, custom units/buildings, balance values, lobby/web UI behavior, launcher behavior, or gameplay bug fixes, **prepend** a new entry at the top of `CHANGELOG.md` before finishing. (Skip only for purely internal docs/test/CI refactors with zero player-visible effect.)
+- **Write in player-understandable plain text:** Describe what changed for players in plain English without Markdown emphasis/backticks (bullets render directly as plain text). Avoid file paths, commit hashes, function names, or internal implementation jargon.
+- **Required heading format (minute-precision UTC, no seconds):**
+  ```markdown
+  ## YYYY-MM-DD HH:MM UTC — Short Player-Friendly Title
+  - Plain-English summary of a player-visible change or fix.
+  ```
+- **Newest-first & verified by tests:** Always insert new entries at the top (above older entries). `npm test` (`web/tests/changelog.test.ts`) validates the heading format, calendar validity, minute-only precision, non-empty bullets, and newest-first order.
 
 ---
 
@@ -79,6 +95,9 @@ Contributing a new custom unit or building is designed to be **zero-conflict**:
 | `server/src/archive/` | `MatchArchiveService` (10 GiB rolling archive, redaction, `.zip` bundles, analytics) & `/api/admin/*` + interview routes (`adminRoutes.ts`) |
 | `server/src/orchestrator/` | `MatchRunner`, `AutohostUdpServer` (`GAME_LUAMSG`), `MatchReportingSession`, and `scriptGenerator.ts` |
 | `server/src/mutators/` | `MutatorService`, unit validator (`unitValidator.ts`), CLI validators, deterministic `.sdz` builder |
+| `CHANGELOG.md` | Player-facing home page changelog (`## YYYY-MM-DD HH:MM UTC — Title`), bundled into web UI and format-tested by Vitest |
+| `web/src/changelog.ts` | Pure Markdown changelog parser, validator, bundled loader, and local minute-precision timestamp formatter |
+| `web/src/components/ChangelogPanel.ts` | Home page **What's New** `<aside>` panel rendered beside Active Lobbies in `RoomBrowserView` |
 | `web/src/components/ModOptionsPanel.ts` | Custom Units Manager modal, Tier Start controls, mode filtering, per-unit options drawer |
 | `web/src/components/AdminPortal.ts` | `/admin` (`#admin`) Match Archive & Telemetry Portal UI |
 | `web/src/components/PostGameInterview.ts` | Optional, dismissible post-game lobby feedback card |

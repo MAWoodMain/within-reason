@@ -11,6 +11,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
   - **Tower Defense + Skyfair Pack (PR #6):** Full co-op Tower Defense mode (`mutators/tower-defense/`, `scripts/verify-td.mjs`), Skyfair custom creep pack (`modes: ["td"]` + `splitInto`), and Whaletail Pier map support.
   - **Match Archive, Universal In-Game Bug Reporting, Passive Telemetry, Post-Game Interviews & Admin Portal (PR #7):** 10 GiB rolling `/data/match-archive` (`MatchArchiveService`), Recoil `GAME_LUAMSG` decoding, `!bug`/`!balance`/`!ui`/`!lag` chat + `gui_wr_bug_report.lua` (`F9` + 30-line client console error ring buffer) + `zzz_wr_telemetry.lua` auto-injected into all custom matches, optional dismissible `PostGameInterview` lobby card, fail-closed `/admin` Web Portal & Bearer Machine API (`/api/admin/*`), zero-popup CLI (`npm run fetch:matches`), and live Recoil E2E verification (`npm run verify:telemetry`).
   - **2+ Player Fixed-Start Auto-Launch Fix (PR #8):** `MatchRunner` automatically sends `/forcestart` for `StartPosType = 0` matches (TD co-op & multiplayer MOBA) once all expected players/AI workers finish loading (`PLAYER_JOINED`), and TD gadgets guard gameplay `RecvLuaMsg` calls until `GameStart()`.
+  - **Multi-Lobby Browser & Home Page Player Changelog (`2026-12-20`):** Multi-room registry, concurrent game server pool, Lobby Browser home page (`RoomBrowserView`), and side-by-side **What's New** panel backed by repo-root `CHANGELOG.md` with minute-precision UTC timestamps rendered in local time.
 - **Git Repo:** `~/code/within-reason` → `https://github.com/MAWoodMain/within-reason` (GHCR package `ghcr.io/mawoodmain/within-reason:latest`).
 - **Quickstart, Telemetry & Unraid Deployment:** See `README.md`, `docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`, and `docs/UNRAID_DEPLOY.md`.
 
@@ -42,6 +43,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
    - **Lighter subagents (`flash` / `flash_lite`):** Bounded codebase/log reading, `.sdfz` fixture inspection, unit/integration test runs, UI/boilerplate implementation once interfaces are specified.
 3. **Clean Checkpoints:**
    - Commit at the end of every completed task (small, passing commits).
+   - Prepend a plain-English, minute-timestamped UTC entry (`## YYYY-MM-DD HH:MM UTC — <Title>`) to `CHANGELOG.md` for every player-visible change (verified by `npm test`).
    - Append a brief, high-level timestamped entry (`YYYY-MM-DD HH:MM UTC`) to `docs/DEV_NOTEBOOK.md` at the end of every milestone (or whenever a significant technical problem is solved).
    - Update `Current State` in this `HANDOFF.md` before finishing a session or milestone.
 
