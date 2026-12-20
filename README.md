@@ -254,6 +254,7 @@ cd .. && bash launcher/scripts/build-all.sh
 
 | Guide | Description |
 | :--- | :--- |
+| **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Planned player and host flows, game server allocation, deployment and acceptance tests |
 | **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |
 | **[AGENTS.md](AGENTS.md)** | Quick repo orientation, safety rules, and validation commands for AI coding agents |
 | **[docs/UNRAID_DEPLOY.md](docs/UNRAID_DEPLOY.md)** | Deploying `ghcr.io/mawoodmain/within-reason:latest` on Unraid NAS behind Nginx / Nginx Proxy Manager |
