@@ -51,8 +51,9 @@ local PUBLIC_PARAM = { public = true }
 
 local EMP_COOLDOWN_FRAMES = 35 * SIM_FPS  -- 1050 frames
 local EMP_RADIUS = 360
-local EMP_PARALYZE_NORMAL = 2.6
-local EMP_PARALYZE_BOSS = 1.35
+local EMP_STUN_SECONDS_NORMAL = 4.5
+local EMP_STUN_SECONDS_BOSS = 2.0
+local DEFAULT_PARALYZE_DECLINE_RATE = 40
 
 local JUNO_COOLDOWN_FRAMES = 25 * SIM_FPS -- 750 frames
 local JUNO_RADIUS = 520
@@ -128,17 +129,10 @@ local function getCreepBaseSpeed(unitID, creepMeta, isAir)
 	if creepMeta and creepMeta.baseSpeed and creepMeta.baseSpeed > 0 then
 		return creepMeta.baseSpeed
 	end
-	if Spring.MoveCtrl then
-		if isAir and Spring.MoveCtrl.GetAirMoveTypeData then
-			local ok, data = pcall(Spring.MoveCtrl.GetAirMoveTypeData, unitID)
-			if ok and type(data) == "table" and tonumber(data.maxSpeed) and tonumber(data.maxSpeed) > 0 then
-				return tonumber(data.maxSpeed)
-			end
-		elseif (not isAir) and Spring.MoveCtrl.GetGroundMoveTypeData then
-			local ok, data = pcall(Spring.MoveCtrl.GetGroundMoveTypeData, unitID)
-			if ok and type(data) == "table" and tonumber(data.maxSpeed) and tonumber(data.maxSpeed) > 0 then
-				return tonumber(data.maxSpeed)
-			end
+	if Spring.GetUnitMoveTypeData then
+		local ok, data = pcall(Spring.GetUnitMoveTypeData, unitID)
+		if ok and type(data) == "table" and tonumber(data.maxSpeed) and tonumber(data.maxSpeed) > 0 then
+			return tonumber(data.maxSpeed)
 		end
 	end
 	local udID = spGetUnitDefID and spGetUnitDefID(unitID)
@@ -150,10 +144,20 @@ local function setCreepMoveSpeed(unitID, isAir, speed)
 	if not Spring.MoveCtrl or not speed or speed <= 0 then
 		return
 	end
-	if isAir and Spring.MoveCtrl.SetAirMoveTypeData then
-		pcall(Spring.MoveCtrl.SetAirMoveTypeData, unitID, { maxSpeed = speed })
-	elseif (not isAir) and Spring.MoveCtrl.SetGroundMoveTypeData then
-		pcall(Spring.MoveCtrl.SetGroundMoveTypeData, unitID, { maxSpeed = speed })
+	local mtName = nil
+	if Spring.GetUnitMoveTypeData then
+		local ok, data = pcall(Spring.GetUnitMoveTypeData, unitID)
+		if ok and type(data) == "table" then
+			mtName = data.name
+		end
+	end
+	local payload = { maxSpeed = speed, maxWantedSpeed = speed }
+	if mtName == "gunship" and Spring.MoveCtrl.SetGunshipMoveTypeData then
+		pcall(Spring.MoveCtrl.SetGunshipMoveTypeData, unitID, payload)
+	elseif (mtName == "air" or isAir) and Spring.MoveCtrl.SetAirMoveTypeData then
+		pcall(Spring.MoveCtrl.SetAirMoveTypeData, unitID, payload)
+	elseif Spring.MoveCtrl.SetGroundMoveTypeData then
+		pcall(Spring.MoveCtrl.SetGroundMoveTypeData, unitID, payload)
 	end
 end
 
@@ -180,10 +184,18 @@ local function castEmpStrike(wx, wz, curFrame)
 	for i = 1, #units do
 		local u = units[i]
 		if isUnitAlive(u) then
-			local _, maxHp = spGetUnitHealth and spGetUnitHealth(u)
+			local maxHp = nil
+			if spGetUnitHealth then
+				_, maxHp = spGetUnitHealth(u)
+			end
 			local hpRef = (maxHp and maxHp > 0) and maxHp or 200
 			local boss = isBossCreep(u, creepsMap[u], hpRef)
-			local paraVal = hpRef * (boss and EMP_PARALYZE_BOSS or EMP_PARALYZE_NORMAL)
+			local declineRate = (Game and tonumber(Game.paralyzeDeclineRate)) or DEFAULT_PARALYZE_DECLINE_RATE
+			if declineRate <= 0 then
+				declineRate = DEFAULT_PARALYZE_DECLINE_RATE
+			end
+			local stunSecs = boss and EMP_STUN_SECONDS_BOSS or EMP_STUN_SECONDS_NORMAL
+			local paraVal = hpRef * (1.0 + (stunSecs / declineRate))
 			if spSetUnitHealth then
 				spSetUnitHealth(u, { paralyze = paraVal })
 			end
@@ -194,7 +206,7 @@ local function castEmpStrike(wx, wz, curFrame)
 		end
 	end
 
-	spawnAbilityCeg("empblast", "emp_explosion", wx, wz)
+	spawnAbilityCeg("genericshellexplosion-huge-lightning", "commander-spawn", wx, wz)
 	emitEvent("emp", "EMP Strike stunned " .. tostring(affected) .. " creeps!")
 	return true, affected
 end
@@ -226,7 +238,10 @@ local function castJunoPulse(wx, wz, curFrame)
 		local u = units[i]
 		if isUnitAlive(u) then
 			local creepMeta = creepsMap[u]
-			local _, maxHp = spGetUnitHealth and spGetUnitHealth(u)
+			local maxHp = nil
+			if spGetUnitHealth then
+				_, maxHp = spGetUnitHealth(u)
+			end
 			local boss = isBossCreep(u, creepMeta, maxHp)
 
 			-- Reveal stealth creeps immediately & extend Juno reveal timer
@@ -276,7 +291,7 @@ local function castJunoPulse(wx, wz, curFrame)
 		end
 	end
 
-	spawnAbilityCeg("juno_pulse", "commander-spawn", wx, wz)
+	spawnAbilityCeg("juno-explo", "commander-spawn", wx, wz)
 	emitEvent("juno", "Juno Pulse revealed & slowed " .. tostring(affected) .. " creeps!")
 	return true, affected
 end

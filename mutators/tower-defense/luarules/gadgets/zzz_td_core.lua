@@ -92,6 +92,7 @@ local statsLeaks = 0
 local statsTowersBuilt = 0
 local statsTotalMetalEarned = 0
 local initialMetalSet = false
+local frame1MetalApplied = false
 
 --------------------------------------------------------------------------------
 -- JSON Serialization Helpers (strict JSON, Lua 5.1 safe)
@@ -842,6 +843,14 @@ function gadget:GameFrame(frame)
 		end
 		sweepStartupUnits()
 		refreshTeamEconomy(not initialMetalSet)
+		-- Re-apply startMetal at frame >= 1 so stock BAR game_team_resources.lua (layer 1 GameStart)
+		-- cannot overwrite td_start_metal with stock startmetal=1000.
+		if frame >= 1 and not frame1MetalApplied and statsTowersBuilt == 0 then
+			frame1MetalApplied = true
+			if spSetTeamResource then
+				spSetTeamResource(playerTeam, "m", startMetal)
+			end
+		end
 	end
 
 	if frame > 0 and (frame % 30) == 0 then

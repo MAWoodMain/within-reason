@@ -37,6 +37,7 @@ local spSetUnitMaxHealth = Spring.SetUnitMaxHealth
 local spSetUnitHealth = Spring.SetUnitHealth
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spGetUnitCommandCount = Spring.GetUnitCommandCount
 local spGetCommandQueue = Spring.GetCommandQueue
 local spGameOver = Spring.GameOver
 
@@ -251,7 +252,27 @@ local function getSortedDomainPool(catalog, domain)
 		local c = rawPool[i]
 		-- Only include creeps whose UnitDef actually exists (or all in offline tests)
 		if not UnitDefNames or UnitDefNames[c.id] then
-			pool[#pool + 1] = c
+			-- Prevent higher-priority special domains (boss/air/stealth) from leaking into
+			-- unrelated wave slots (e.g. Titan boss or Roughneck gunship spawning in Armored).
+			local exclude = false
+			if domain ~= "boss" and domain ~= "air" and hasDomain(c.domains, "boss") then
+				exclude = true
+			elseif domain ~= "air" and hasDomain(c.domains, "air") then
+				exclude = true
+			elseif domain ~= "stealth" and hasDomain(c.domains, "stealth") then
+				exclude = true
+			end
+			if not exclude then
+				pool[#pool + 1] = c
+			end
+		end
+	end
+	if #pool == 0 then
+		for i = 1, #rawPool do
+			local c = rawPool[i]
+			if not UnitDefNames or UnitDefNames[c.id] then
+				pool[#pool + 1] = c
+			end
 		end
 	end
 	if #pool == 0 then
@@ -619,17 +640,10 @@ end
 -- Creep Spawning & Waypoint Navigation
 --------------------------------------------------------------------------------
 local function readEngineBaseSpeed(unitID, isAir, fallbackSpeed)
-	if Spring.MoveCtrl then
-		if isAir and Spring.MoveCtrl.GetAirMoveTypeData then
-			local ok, data = pcall(Spring.MoveCtrl.GetAirMoveTypeData, unitID)
-			if ok and type(data) == "table" and tonumber(data.maxSpeed) and tonumber(data.maxSpeed) > 0 then
-				return tonumber(data.maxSpeed)
-			end
-		elseif (not isAir) and Spring.MoveCtrl.GetGroundMoveTypeData then
-			local ok, data = pcall(Spring.MoveCtrl.GetGroundMoveTypeData, unitID)
-			if ok and type(data) == "table" and tonumber(data.maxSpeed) and tonumber(data.maxSpeed) > 0 then
-				return tonumber(data.maxSpeed)
-			end
+	if Spring.GetUnitMoveTypeData then
+		local ok, data = pcall(Spring.GetUnitMoveTypeData, unitID)
+		if ok and type(data) == "table" and tonumber(data.maxSpeed) and tonumber(data.maxSpeed) > 0 then
+			return tonumber(data.maxSpeed)
 		end
 	end
 	return fallbackSpeed or 70
@@ -639,10 +653,20 @@ local function applyEngineSpeed(unitID, isAir, targetSpeed)
 	if not Spring.MoveCtrl or not targetSpeed or targetSpeed <= 0 then
 		return
 	end
-	if isAir and Spring.MoveCtrl.SetAirMoveTypeData then
-		pcall(Spring.MoveCtrl.SetAirMoveTypeData, unitID, { maxSpeed = targetSpeed })
-	elseif (not isAir) and Spring.MoveCtrl.SetGroundMoveTypeData then
-		pcall(Spring.MoveCtrl.SetGroundMoveTypeData, unitID, { maxSpeed = targetSpeed })
+	local mtName = nil
+	if Spring.GetUnitMoveTypeData then
+		local ok, data = pcall(Spring.GetUnitMoveTypeData, unitID)
+		if ok and type(data) == "table" then
+			mtName = data.name
+		end
+	end
+	local payload = { maxSpeed = targetSpeed, maxWantedSpeed = targetSpeed }
+	if mtName == "gunship" and Spring.MoveCtrl.SetGunshipMoveTypeData then
+		pcall(Spring.MoveCtrl.SetGunshipMoveTypeData, unitID, payload)
+	elseif (mtName == "air" or isAir) and Spring.MoveCtrl.SetAirMoveTypeData then
+		pcall(Spring.MoveCtrl.SetAirMoveTypeData, unitID, payload)
+	elseif Spring.MoveCtrl.SetGroundMoveTypeData then
+		pcall(Spring.MoveCtrl.SetGroundMoveTypeData, unitID, payload)
 	end
 end
 
@@ -909,7 +933,12 @@ local function updateCreepNavigation(unitID, meta, curFrame)
 		meta.stallTicks = 0
 	end
 
-	local qLen = (spGetCommandQueue and spGetCommandQueue(unitID, 0)) or 0
+	local qLen = 0
+	if spGetUnitCommandCount then
+		qLen = spGetUnitCommandCount(unitID) or 0
+	elseif spGetCommandQueue then
+		qLen = spGetCommandQueue(unitID, 0) or 0
+	end
 	if type(qLen) ~= "number" then
 		qLen = 0
 	end
@@ -1291,7 +1320,10 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 			local childCount = mathMax(1, mathFloor(creepDef.splitInto.count or 1))
 			local childDef = catalog and catalog.creepsByDef and catalog.creepsByDef[childId]
 			if childDef and (not UnitDefNames or UnitDefNames[childId]) then
-				local px, _, pz = spGetUnitPosition and spGetUnitPosition(unitID)
+				local px, pz
+				if spGetUnitPosition then
+					px, _, pz = spGetUnitPosition(unitID)
+				end
 				px = px or meta.lastX
 				pz = pz or meta.lastZ
 				local curFrame = (spGetGameFrame and spGetGameFrame()) or 0

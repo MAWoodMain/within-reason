@@ -1132,6 +1132,9 @@ function widget:MousePress(mx, my, button)
 	if not S.tdActive or S.mode == "idle" then
 		return false
 	end
+	if spIsGUIHidden and spIsGUIHidden() then
+		return false
+	end
 
 	-- Never intercept clicks inside the HUD panels
 	if WG and WG.TDHud and WG.TDHud.isPointInside and WG.TDHud.isPointInside(mx, my) then
@@ -1145,7 +1148,10 @@ function widget:MousePress(mx, my, button)
 	end
 
 	if button == 1 then
-		local hitType, coords = spTraceScreenRay and spTraceScreenRay(mx, my, true)
+		local hitType, coords
+		if spTraceScreenRay then
+			hitType, coords = spTraceScreenRay(mx, my, true)
+		end
 		if hitType ~= "ground" or type(coords) ~= "table" or not coords[1] or not coords[3] then
 			return true
 		end

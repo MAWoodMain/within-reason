@@ -6,6 +6,7 @@ function gadget:GetInfo()
 		date = "2026",
 		license = "GNU GPL, v2 or later",
 		layer = 999,
+		handler = true,
 		enabled = true,
 	}
 end
@@ -82,6 +83,9 @@ function gadget:GameFrame(frame)
 	end
 	if frame >= 1 then
 		sweptAtFrame1 = true
-		removeStockAudioGadgets()
+		local removed = removeStockAudioGadgets()
+		if spEcho and removed > 0 then
+			spEcho("[TD Audio] Silenced " .. tostring(removed) .. " stock BAR audio gadget(s) at frame 1")
+		end
 	end
 end

@@ -436,6 +436,9 @@ local function isPointInsideHud(mx, my)
 	if not S.tdActive then
 		return false
 	end
+	if spIsGUIHidden and spIsGUIHidden() then
+		return false
+	end
 	if R.gameOverModal and not S.modalDismissed then
 		return true
 	end
@@ -700,10 +703,17 @@ end
 -- HUD Section Renderers
 --------------------------------------------------------------------------------
 local function drawTopBar(mx, my, s, metal)
-	local w = mathMin(S.vsx - 350 * s, 700 * s)
-	w = mathMax(w, 540 * s)
-	local h = 54 * s
+	local maxSafeW = mathMax(320 * s, S.vsx - 28 * s)
+	local w = mathMin(maxSafeW, 700 * s)
+	local nextWaveLeft = S.vsx - 328 * s
 	local x1 = mathFloor((S.vsx - w) * 0.5)
+	if x1 + w > nextWaveLeft then
+		x1 = mathMax(14 * s, mathFloor(nextWaveLeft - w))
+		if x1 + w > nextWaveLeft then
+			w = mathMax(mathMin(540 * s, maxSafeW), nextWaveLeft - x1)
+		end
+	end
+	local h = 54 * s
 	local x2 = x1 + w
 	local y2 = S.vsy - 12 * s
 	local y1 = y2 - h
