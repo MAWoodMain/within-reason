@@ -66,6 +66,8 @@ import {
   resolveNextTierStartConfig,
   RoomError,
   RoomManager,
+  TD_MAP_NAME,
+  TD_MODE_PACK_ID,
   timingSafeEqualStrings,
   validateAiSlotInputs,
 } from './rooms/roomManager.js';
@@ -80,6 +82,16 @@ import {
   UrlGuardError,
   type UrlGuardOptions,
 } from './security/urlGuard.js';
+
+function getModePackIdForGameMode(gameMode: CustomGameMode): string | null {
+  if (gameMode === 'moba') {
+    return MOBA_MODE_PACK_ID;
+  }
+  if (gameMode === 'td') {
+    return TD_MODE_PACK_ID;
+  }
+  return null;
+}
 
 export interface MatchControllerContext {
   roomId: string;
@@ -809,7 +821,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     if (!normalized) {
       return undefined;
     }
-    if (normalized === 'standard' || normalized === 'moba') {
+    if (normalized === 'standard' || normalized === 'moba' || normalized === 'td') {
       return normalized;
     }
     return 'invalid';
@@ -826,7 +838,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (mode === 'invalid') {
           res.status(400).json({
             error: 'INVALID_GAME_MODE',
-            message: 'mode query parameter must be "standard" or "moba"',
+            message: 'mode query parameter must be "standard", "moba", or "td"',
           });
           return;
         }
@@ -851,7 +863,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (mode === 'invalid') {
           res.status(400).json({
             error: 'INVALID_GAME_MODE',
-            message: 'mode query parameter must be "standard" or "moba"',
+            message: 'mode query parameter must be "standard", "moba", or "td"',
           });
           return;
         }
@@ -912,19 +924,19 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           return;
         }
 
-        const roomGameMode: CustomGameMode =
-          custom.gameMode === 'moba' ? 'moba' : 'standard';
+        const roomGameMode: CustomGameMode = custom.gameMode ?? 'standard';
+        const modePackId = getModePackIdForGameMode(roomGameMode);
         const built =
-          roomGameMode === 'moba' &&
-          mutatorService.hasModePack(MOBA_MODE_PACK_ID) &&
-          (active.id === MOBA_MODE_PACK_ID ||
-            active.id.startsWith(`${MOBA_MODE_PACK_ID}-plus-`))
+          modePackId &&
+          mutatorService.hasModePack(modePackId) &&
+          (active.id === modePackId ||
+            active.id.startsWith(`${modePackId}-plus-`))
             ? mutatorService.buildModeArchiveForGameType(
-                MOBA_MODE_PACK_ID,
+                modePackId,
                 custom.gameType,
                 roomId,
                 custom.enabledCustomUnits,
-                'moba',
+                roomGameMode,
               )
             : roomGameMode === 'standard' &&
                 (active.id.startsWith('custom-std-') ||
@@ -1194,18 +1206,23 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
     let gameMode: CustomGameMode = 'standard';
     if (req.body?.gameMode !== undefined) {
-      if (req.body.gameMode !== 'standard' && req.body.gameMode !== 'moba') {
+      if (
+        req.body.gameMode !== 'standard' &&
+        req.body.gameMode !== 'moba' &&
+        req.body.gameMode !== 'td'
+      ) {
         throw new RoomError(
           'INVALID_CUSTOM_CONFIG',
-          "gameMode must be 'standard' or 'moba'",
+          "gameMode must be 'standard', 'moba', or 'td'",
           400,
         );
       }
       gameMode = req.body.gameMode;
     }
-    const isMoba = gameMode === 'moba';
-    const hasMobaModePack =
-      isMoba && mutatorService.hasModePack(MOBA_MODE_PACK_ID);
+    const isStandardMode = gameMode === 'standard';
+    const modePackId = getModePackIdForGameMode(gameMode);
+    const hasModePack =
+      modePackId !== null && mutatorService.hasModePack(modePackId);
 
     const defaults = modOptionsCatalogService.resolveDefaultGameAndEngine();
     const engineVersion =
@@ -1217,11 +1234,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       typeof req.body?.gameType === 'string' && req.body.gameType.trim()
         ? req.body.gameType.trim()
         : defaults.gameType;
-    const mapName = isMoba
-      ? MOBA_MAP_NAME
-      : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
-        ? req.body.mapName.trim()
-        : 'Supreme Isthmus v2.1';
+    const mapName =
+      gameMode === 'moba'
+        ? MOBA_MAP_NAME
+        : gameMode === 'td'
+          ? TD_MAP_NAME
+          : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
+            ? req.body.mapName.trim()
+            : 'Supreme Isthmus v2.1';
 
     let pendingEnabledUnits: string[] | undefined;
     let pendingPackIds: string[] | undefined;
@@ -1241,14 +1261,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             .filter((id: string) => id.length > 0),
         ),
       );
-      if (hasMobaModePack) {
+      if (hasModePack && modePackId) {
         try {
           mutatorService.buildModeArchiveForGameType(
-            MOBA_MODE_PACK_ID,
+            modePackId,
             gameType,
             'pending',
             pendingEnabledUnits,
-            'moba',
+            gameMode,
           );
         } catch (err) {
           throw new RoomError(
@@ -1284,21 +1304,19 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             .filter((id: string) => id.length > 0),
         ),
       );
-      if (hasMobaModePack) {
+      if (hasModePack && modePackId) {
         try {
-          const unitPackIds = pendingPackIds.filter(
-            (id) => id !== MOBA_MODE_PACK_ID,
-          );
+          const unitPackIds = pendingPackIds.filter((id) => id !== modePackId);
           pendingEnabledUnits =
             unitPackIds.length > 0
               ? mutatorService.resolveUnitIdsForPacks(unitPackIds)
               : [];
           mutatorService.buildModeArchiveForGameType(
-            MOBA_MODE_PACK_ID,
+            modePackId,
             gameType,
             'pending',
             pendingEnabledUnits,
-            'moba',
+            gameMode,
           );
         } catch (err) {
           throw new RoomError(
@@ -1327,14 +1345,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           );
         }
       }
-    } else if (hasMobaModePack) {
+    } else if (hasModePack && modePackId) {
       try {
         mutatorService.buildModeArchiveForGameType(
-          MOBA_MODE_PACK_ID,
+          modePackId,
           gameType,
           'pending',
           undefined,
-          'moba',
+          gameMode,
         );
       } catch (err) {
         throw new RoomError(
@@ -1353,7 +1371,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         : undefined;
 
     if (
-      !isMoba &&
+      isStandardMode &&
       initialAllyTeams === undefined &&
       initialStartBoxesSetEncoded === undefined
     ) {
@@ -1429,13 +1447,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       ...(req.body?.bots !== undefined ? { initialBots: req.body.bots } : {}),
     });
 
-    if (hasMobaModePack) {
+    if (hasModePack && modePackId) {
       const built = mutatorService.buildModeArchiveForGameType(
-        MOBA_MODE_PACK_ID,
+        modePackId,
         gameType,
         created.roomId,
         pendingEnabledUnits,
-        'moba',
+        gameMode,
       );
       created.state = roomManager.updateCustomConfig(
         created.roomId,
@@ -1472,7 +1490,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             : {}),
         },
       );
-    } else if (!isMoba) {
+    } else if (isStandardMode) {
       const built = resolveStandardCustomMutators(
         created.roomId,
         gameType,
@@ -1841,17 +1859,20 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           throw err;
         }
         const roomStateForLaunch = roomManager.getRoomState(roomId);
+        const launchGameMode: CustomGameMode =
+          roomStateForLaunch.customLobby?.gameMode ?? 'standard';
+        const launchModePackId = getModePackIdForGameMode(launchGameMode);
         if (
           roomStateForLaunch.mode === 'custom' &&
-          roomStateForLaunch.customLobby?.gameMode === 'moba' &&
-          mutatorService.hasModePack(MOBA_MODE_PACK_ID)
+          launchModePackId &&
+          mutatorService.hasModePack(launchModePackId)
         ) {
           const built = mutatorService.buildModeArchiveForGameType(
-            MOBA_MODE_PACK_ID,
-            roomStateForLaunch.customLobby.gameType,
+            launchModePackId,
+            roomStateForLaunch.customLobby!.gameType,
             roomId,
-            roomStateForLaunch.customLobby.enabledCustomUnits,
-            'moba',
+            roomStateForLaunch.customLobby!.enabledCustomUnits,
+            launchGameMode,
           );
           payload = { ...payload, mutators: [built.spec] };
         }
@@ -2342,27 +2363,32 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   400,
                 );
               }
-              const isMoba = prevState.customLobby.gameMode === 'moba';
-              const hasMobaModePack =
-                isMoba && mutatorService.hasModePack(MOBA_MODE_PACK_ID);
+              const roomMode: CustomGameMode =
+                prevState.customLobby.gameMode ?? 'standard';
+              const isLockedMode = roomMode !== 'standard';
+              const modePackId = getModePackIdForGameMode(roomMode);
+              const hasModePack =
+                modePackId !== null && mutatorService.hasModePack(modePackId);
               const effectiveGameType =
                 typeof msg.gameType === 'string' && msg.gameType.trim()
                   ? msg.gameType.trim()
                   : prevState.customLobby?.gameType ?? '';
 
               if (
-                isMoba &&
+                isLockedMode &&
                 msg.tierStart !== undefined &&
                 msg.tierStart !== null
               ) {
                 throw new RoomError(
-                  'MOBA_LOCKED',
-                  'Tier Start is not supported in MOBA mode',
+                  roomMode === 'td' ? 'TD_LOCKED' : 'MOBA_LOCKED',
+                  roomMode === 'td'
+                    ? 'Tier Start is not supported in Tower Defense mode'
+                    : 'Tier Start is not supported in MOBA mode',
                   400,
                 );
               }
 
-              if (hasMobaModePack) {
+              if (hasModePack && modePackId) {
                 let nextEnabledUnits: string[];
                 if (msg.enabledCustomUnits !== undefined) {
                   if (!Array.isArray(msg.enabledCustomUnits)) {
@@ -2398,7 +2424,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     ),
                   );
                   const unitPackIds = uniqueIds.filter(
-                    (id) => id !== MOBA_MODE_PACK_ID,
+                    (id) => id !== modePackId,
                   );
                   try {
                     nextEnabledUnits =
@@ -2420,11 +2446,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
                 try {
                   const built = mutatorService.buildModeArchiveForGameType(
-                    MOBA_MODE_PACK_ID,
+                    modePackId,
                     effectiveGameType,
                     roomId,
                     nextEnabledUnits,
-                    'moba',
+                    roomMode,
                   );
                   resolvedMutators = [built.spec];
                 } catch (err) {
@@ -2435,7 +2461,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   );
                 }
               } else {
-                const roomMode: CustomGameMode = isMoba ? 'moba' : 'standard';
                 let nextEnabledUnits: string[];
                 let enabledUnitsChanged = false;
                 let legacyPackIds: string[] | undefined;
@@ -2509,7 +2534,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     prevState.customLobby?.enabledCustomUnits ?? [];
                 }
 
-                const effectiveTierStart = isMoba
+                const effectiveTierStart = isLockedMode
                   ? undefined
                   : resolveNextTierStartConfig(
                       prevState.customLobby?.tierStart,
@@ -2550,7 +2575,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     });
                   }
                 } else if (
-                  !isMoba &&
+                  !isLockedMode &&
                   (msg.enabledCustomUnits !== undefined ||
                     msg.tierStart !== undefined ||
                     msg.mutatorIds !== undefined ||
@@ -2567,7 +2592,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     effectiveTierStart,
                   );
                   resolvedMutators = built ? [built.spec] : null;
-                } else if (isMoba && msg.enabledCustomUnits !== undefined) {
+                } else if (isLockedMode && msg.enabledCustomUnits !== undefined) {
                   if (nextEnabledUnits.length === 0) {
                     resolvedMutators = [];
                   } else {
@@ -2577,7 +2602,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                           nextEnabledUnits,
                           effectiveGameType,
                           roomId,
-                          'moba',
+                          roomMode,
                         );
                       resolvedMutators = [built.spec];
                     } catch (err) {
@@ -2925,17 +2950,21 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 });
 
                 let customMutatorArchives: CustomMutatorMountSpec[] | undefined;
+                const startGameMode: CustomGameMode =
+                  currentState.customLobby?.gameMode ?? 'standard';
+                const startModePackId = getModePackIdForGameMode(startGameMode);
                 if (
-                  currentState.customLobby?.gameMode === 'moba' &&
-                  mutatorService.hasModePack(MOBA_MODE_PACK_ID)
+                  currentState.customLobby &&
+                  startModePackId &&
+                  mutatorService.hasModePack(startModePackId)
                 ) {
                   const custom = currentState.customLobby;
                   const built = mutatorService.buildModeArchiveForGameType(
-                    MOBA_MODE_PACK_ID,
+                    startModePackId,
                     custom.gameType,
                     roomId,
                     custom.enabledCustomUnits,
-                    'moba',
+                    startGameMode,
                   );
                   customMutatorArchives = [
                     {
@@ -2946,9 +2975,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   ];
                 } else if (currentState.customLobby) {
                   const custom = currentState.customLobby;
-                  const isMobaRoom = custom.gameMode === 'moba';
+                  const isStandardRoom = startGameMode === 'standard';
                   const usesStandardComposer =
-                    !isMobaRoom &&
+                    isStandardRoom &&
                     (Boolean(custom.tierStart) ||
                       Boolean(
                         custom.mutators?.some(
@@ -2976,9 +3005,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                       ];
                     }
                   } else if (custom.mutators && custom.mutators.length > 0) {
-                    const roomMode: CustomGameMode = isMobaRoom
-                      ? 'moba'
-                      : 'standard';
                     customMutatorArchives = custom.mutators.map((m) => {
                       const built =
                         custom.enabledCustomUnits &&
@@ -2988,13 +3014,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                               custom.enabledCustomUnits,
                               custom.gameType,
                               roomId,
-                              roomMode,
+                              startGameMode,
                             )
                           : mutatorService.buildPackForGameType(
                               m.id,
                               custom.gameType,
                               roomId,
-                              roomMode,
+                              startGameMode,
                             );
                       return {
                         fileName: built.spec.fileName,
