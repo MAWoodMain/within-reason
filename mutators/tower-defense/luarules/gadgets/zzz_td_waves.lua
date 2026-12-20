@@ -70,6 +70,7 @@ local GAME_OVER_DELAY_FRAMES = 150
 -- State
 --------------------------------------------------------------------------------
 local active = false
+local gameStarted = false
 local state = "PREP" -- "PREP" | "WAVE_ACTIVE" | "VICTORY" | "DEFEAT"
 local currentWave = 0
 local totalWaves = 30 -- 0 = endless
@@ -1236,6 +1237,7 @@ function gadget:Initialize()
 	end
 
 	active = true
+	gameStarted = ((spGetGameFrame and spGetGameFrame()) or 0) > 0
 	local modOpts = (spGetModOptions and spGetModOptions()) or {}
 	local td = getTD()
 	local catalog = td.catalog
@@ -1301,6 +1303,7 @@ function gadget:GameStart()
 	if not active then
 		return
 	end
+	gameStarted = true
 	refreshLaneIds()
 	publishNextWavePreview(1)
 end
@@ -1469,6 +1472,10 @@ function gadget:RecvLuaMsg(msg, playerID)
 	end
 
 	if msg == "td_send_now" then
+		local frame = (spGetGameFrame and spGetGameFrame()) or 0
+		if not gameStarted and frame <= 0 then
+			return
+		end
 		sendWaveNow()
 		return
 	end
