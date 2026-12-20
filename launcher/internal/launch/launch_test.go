@@ -298,11 +298,11 @@ func TestFetchLaunchPayload(t *testing.T) {
 			if r.URL.Query().Get("token") != "secret-tok" {
 				t.Errorf("token query = %q, want secret-tok", r.URL.Query().Get("token"))
 			}
-			if gotUA := r.Header.Get("User-Agent"); gotUA != "within-reason-launcher/0.3.0" {
-				t.Errorf("User-Agent = %q, want %q", gotUA, "within-reason-launcher/0.3.0")
+			if gotUA := r.Header.Get("User-Agent"); gotUA != "within-reason-launcher/"+LauncherVersion {
+				t.Errorf("User-Agent = %q, want %q", gotUA, "within-reason-launcher/"+LauncherVersion)
 			}
-			if gotVer := r.Header.Get("X-Within-Reason-Launcher-Version"); gotVer != "0.3.0" {
-				t.Errorf("X-Within-Reason-Launcher-Version = %q, want %q", gotVer, "0.3.0")
+			if gotVer := r.Header.Get("X-Within-Reason-Launcher-Version"); gotVer != LauncherVersion {
+				t.Errorf("X-Within-Reason-Launcher-Version = %q, want %q", gotVer, LauncherVersion)
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(want)

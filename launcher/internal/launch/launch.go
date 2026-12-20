@@ -27,7 +27,7 @@ import (
 
 const (
 	// LauncherVersion is the semantic version reported by --version and HTTP request headers.
-	LauncherVersion        = "0.3.0"
+	LauncherVersion        = "0.4.0"
 	maxLaunchPayloadBytes  = 64 * 1024
 	maxErrorBodyBytes      = 4 * 1024
 	defaultHTTPTimeout     = 15 * time.Second
@@ -58,6 +58,7 @@ type MutatorArchiveSpec struct {
 // LaunchPayload matches the JSON contract returned by
 // GET /api/rooms/:id/launch?token=<joinToken> in Phase 2.
 type LaunchPayload struct {
+	ManagedMap    *ManagedMapSpec      `json:"managedMap,omitempty"`
 	EngineVersion string               `json:"engineVersion"`
 	GameType      string               `json:"gameType"`
 	MapName       string               `json:"mapName"`
@@ -347,6 +348,11 @@ func ValidatePayload(p LaunchPayload) error {
 	if err := validateHostIP(p.HostIP); err != nil {
 		return err
 	}
+	if p.ManagedMap != nil {
+		if err := p.ManagedMap.validate(p.MapName); err != nil {
+			return err
+		}
+	}
 	for i, m := range p.Mutators {
 		if err := validateMutatorSpec(m); err != nil {
 			return fmt.Errorf("mutators[%d]: %w", i, err)
@@ -520,7 +526,7 @@ func ensureAssetsWithStatus(ctx context.Context, install detect.BarInstall, isol
 		return "", errors.New("isolatedDir must not be empty")
 	}
 
-	hasMap := hasMapAsset(install.DataDir, p.MapName) || hasMapAsset(isolatedDir, p.MapName)
+	hasMap := p.ManagedMap != nil || hasMapAsset(install.DataDir, p.MapName) || hasMapAsset(isolatedDir, p.MapName)
 	hasGame := hasGameAsset(install.DataDir, isolatedDir, p.GameType)
 	if hasMap && hasGame {
 		return "skipped (assets already present)", nil
@@ -689,6 +695,12 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 		}
 	}
 
+	if payload.ManagedMap != nil {
+		if err := ensureManagedMap(ctx, serverBase, token, cacheDir, isolatedDir, payload, opts.HTTPClient); err != nil {
+			return fmt.Errorf("prepare managed map: %w", err)
+		}
+		logger.logf("INFO", "mounted map %s in isolated maps directory", payload.MapName)
+	}
 	if opts.SkipAssetDownload {
 		logger.logf("INFO", "pr-downloader: skipped (--skip-download)")
 	} else {
@@ -1673,7 +1685,7 @@ func ensureMutatorsWithStatus(
 				return "", err
 			}
 			logger.logf("INFO", "downloading mutator: id=%s file=%s url=%s", m.ID, m.FileName, SanitizeJoinURI(dlURL))
-			if err := downloadAndVerifyMutator(ctx, dlClient, dlURL, m.FileName, wantHash, mutatorCacheDir, cachedPath); err != nil {
+			if err := downloadAndVerifyArchive(ctx, dlClient, dlURL, m.FileName, wantHash, mutatorCacheDir, cachedPath, 0); err != nil {
 				return "", err
 			}
 			downloaded++
@@ -1687,7 +1699,7 @@ func ensureMutatorsWithStatus(
 	return fmt.Sprintf("mounted %d mutator(s) (%d cached, %d downloaded)", len(mutators), cachedHits, downloaded), nil
 }
 
-func downloadAndVerifyMutator(
+func downloadAndVerifyArchive(
 	ctx context.Context,
 	client *http.Client,
 	dlURL string,
@@ -1695,6 +1707,7 @@ func downloadAndVerifyMutator(
 	wantHash string,
 	mutatorCacheDir string,
 	cachedPath string,
+	expectedSize int64,
 ) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
 	if err != nil {
@@ -1752,6 +1765,9 @@ func downloadAndVerifyMutator(
 		return fmt.Errorf("mutator %q exceeds maximum allowed size of %d bytes", fileName, mutatorArchiveLimitBytes)
 	}
 
+	if expectedSize > 0 && written != expectedSize {
+		return fmt.Errorf("archive %q size mismatch: got %d, want %d", fileName, written, expectedSize)
+	}
 	gotHash := hex.EncodeToString(hasher.Sum(nil))
 	if gotHash != wantHash {
 		return fmt.Errorf("mutator %q SHA-256 mismatch: got %s, want %s", fileName, gotHash, wantHash)
