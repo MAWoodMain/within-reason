@@ -237,6 +237,7 @@ describe('Public-facing security hardening', () => {
       authenticated: false,
       role: 'none',
       downloadsUnlocked: false,
+      roomMemberships: {},
     });
 
     // Unauthenticated download blocked -> 401
@@ -269,6 +270,7 @@ describe('Public-facing security hardening', () => {
       authenticated: true,
       role: 'host',
       downloadsUnlocked: true,
+      roomMemberships: {},
     });
 
     // Host cookie allows multipart upload WITHOUT X-Host-Secret header
@@ -313,7 +315,7 @@ describe('Public-facing security hardening', () => {
     expect(dlMember.status).toBe(200);
     expect(Buffer.from(await dlMember.arrayBuffer()).equals(winBytes)).toBe(true);
 
-    // /api/auth/status restores member roomSession from HttpOnly within_reason_room cookie
+    // /api/auth/status restores member roomMemberships from HttpOnly within_reason_browser cookie
     const statusMember = await fetch(`${baseUrl}/api/auth/status`, {
       headers: { cookie: memberCookie },
     });
@@ -321,16 +323,33 @@ describe('Public-facing security hardening', () => {
       authenticated: boolean;
       role: string;
       downloadsUnlocked: boolean;
-      roomSession?: { roomId: string; displayName: string; isHost: boolean; token: string };
+      roomMemberships: Record<
+        string,
+        {
+          roomId: string;
+          memberId: string;
+          displayName: string;
+          isHost: boolean;
+          isEditor: boolean;
+          expiresAt: string;
+        }
+      >;
     };
     expect(statusMemberJson.authenticated).toBe(true);
-    expect(statusMemberJson.role).toBe('member');
-    expect(statusMemberJson.roomSession?.roomId).toBe(created.roomId);
-    expect(statusMemberJson.roomSession?.displayName).toBe('Alice');
-    expect(statusMemberJson.roomSession?.isHost).toBe(false);
-    expect(statusMemberJson.roomSession?.token).toBeTruthy();
+    expect(statusMemberJson.role).toBe('none');
+    expect(statusMemberJson.downloadsUnlocked).toBe(true);
+    expect(statusMemberJson.roomMemberships[created.roomId]?.roomId).toBe(
+      created.roomId,
+    );
+    expect(statusMemberJson.roomMemberships[created.roomId]?.displayName).toBe(
+      'Alice',
+    );
+    expect(statusMemberJson.roomMemberships[created.roomId]?.isHost).toBe(false);
+    expect(statusMemberJson.roomMemberships[created.roomId]?.isEditor).toBe(
+      false,
+    );
 
-    // POST /api/auth/leave-room clears ONLY within_reason_room (preserving host cookie)
+    // POST /api/auth/leave-room clears legacy within_reason_room (preserving host & browser cookies)
     const leaveRoomRes = await fetch(`${baseUrl}/api/auth/leave-room`, {
       method: 'POST',
       headers: { cookie: `${hostCookie}; ${memberCookie}` },
@@ -340,14 +359,18 @@ describe('Public-facing security hardening', () => {
     expect(leaveSetCookie).toContain('within_reason_room=');
     expect(leaveSetCookie).toContain('Max-Age=0');
     expect(leaveSetCookie).not.toContain('within_reason_host=');
+    expect(leaveSetCookie).not.toContain('within_reason_browser=');
 
-    // Logout clears cookies
+    // Logout clears ONLY within_reason_host (preserving within_reason_browser memberships)
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
       method: 'POST',
-      headers: { cookie: hostCookie },
+      headers: { cookie: `${hostCookie}; ${memberCookie}` },
     });
     expect(logoutRes.status).toBe(200);
-    expect(logoutRes.headers.get('set-cookie')).toContain('Max-Age=0');
+    const logoutSetCookie = logoutRes.headers.get('set-cookie') ?? '';
+    expect(logoutSetCookie).toContain('within_reason_host=');
+    expect(logoutSetCookie).toContain('Max-Age=0');
+    expect(logoutSetCookie).not.toContain('within_reason_browser=');
   });
 
   it('applies instance-wide failed-password rate limit across distinct X-Forwarded-For IPs and endpoints', async () => {

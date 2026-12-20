@@ -304,7 +304,7 @@ describe('RoomManager & HTTP/WS API', () => {
     }
   });
 
-  it('enforces host secret on POST /api/rooms, supports multipart & URL upload, and enforces single active room', async () => {
+  it('enforces host secret on POST /api/rooms, supports multipart & URL upload, and allows concurrent multi-room creation', async () => {
     let activeMatchState = false;
     const { app, baseUrl } = await startTestApp({
       maxUploadBytes: 1024 * 1024,
@@ -415,8 +415,8 @@ describe('RoomManager & HTTP/WS API', () => {
     );
     expect(activeMatchState).toBe(true);
 
-    // Creating a room while match is active -> 409 Conflict
-    const conflictRes = await fetch(`${baseUrl}/api/rooms`, {
+    // Creating a second room while another room has an active match succeeds (multi-lobby) -> 201
+    const concurrentRes = await fetch(`${baseUrl}/api/rooms`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -427,9 +427,10 @@ describe('RoomManager & HTTP/WS API', () => {
         passcode: 'secret789',
       }),
     });
-    expect(conflictRes.status).toBe(409);
+    expect(concurrentRes.status).toBe(201);
+    expect(activeMatchState).toBe(true);
 
-    // Host stops match -> status becomes STOPPED, and room can then be replaced
+    // Host stops match -> status becomes STOPPED
     const stoppedPromise = waitNextMessage(
       ws,
       (m) => m.type === 'match_status' && m.status === 'STOPPED',
@@ -438,8 +439,8 @@ describe('RoomManager & HTTP/WS API', () => {
     await stoppedPromise;
     expect(activeMatchState).toBe(false);
 
-    // Host secret in JSON body is also accepted, and replaces STOPPED room
-    const replaceStoppedRes = await fetch(`${baseUrl}/api/rooms`, {
+    // Host secret in JSON body is also accepted
+    const bodySecretRes = await fetch(`${baseUrl}/api/rooms`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -448,7 +449,7 @@ describe('RoomManager & HTTP/WS API', () => {
         passcode: 'secret000',
       }),
     });
-    expect(replaceStoppedRes.status).toBe(201);
+    expect(bodySecretRes.status).toBe(201);
 
     // Corrupt .sdfz upload -> 400
     const badForm = new FormData();
@@ -1707,7 +1708,7 @@ describe('RoomManager & HTTP/WS API', () => {
     friendWs.ws.send(JSON.stringify({ type: 'set_ready', ready: true }));
     await friendReady;
 
-    // Non-host without host secret cannot replace replay
+    // Non-host, non-editor member cannot replace replay -> 403 FORBIDDEN
     const unauthForm = new FormData();
     unauthForm.set(
       'replay',
@@ -1722,7 +1723,7 @@ describe('RoomManager & HTTP/WS API', () => {
         body: unauthForm,
       },
     );
-    expect(unauthRes.status).toBe(401);
+    expect(unauthRes.status).toBe(403);
 
     // Host replaces replay -> friend stays connected over WS and receives new map/slots
     const friendReceivedNewReplay = waitNextMessage(

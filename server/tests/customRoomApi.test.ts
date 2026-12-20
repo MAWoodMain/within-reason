@@ -992,9 +992,9 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     });
     const member = (await joinRes.json()) as { joinToken: string };
 
-    // Member token can read catalog & presets
+    // Member token (with explicit room=) can read catalog & presets
     const mapsRes = await fetch(
-      `${baseUrl}/api/catalog/maps?token=${member.joinToken}`,
+      `${baseUrl}/api/catalog/maps?room=${created.roomId}&token=${member.joinToken}`,
     );
     expect(mapsRes.status).toBe(200);
     const mapsBody = (await mapsRes.json()) as { maps: BarMapCatalogEntry[] };
@@ -1003,20 +1003,20 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     );
 
     const catMinimapRes = await fetch(
-      `${baseUrl}/api/catalog/minimap?map=${encodeURIComponent('Supreme Isthmus v2.1')}&token=${member.joinToken}`,
+      `${baseUrl}/api/catalog/minimap?map=${encodeURIComponent('Supreme Isthmus v2.1')}&room=${created.roomId}&token=${member.joinToken}`,
     );
     expect(catMinimapRes.status).toBe(200);
     expect(catMinimapRes.headers.get('content-type')).toContain('image/jpeg');
 
     const modOptsRes = await fetch(
-      `${baseUrl}/api/catalog/modoptions?token=${member.joinToken}`,
+      `${baseUrl}/api/catalog/modoptions?room=${created.roomId}&token=${member.joinToken}`,
     );
     expect(modOptsRes.status).toBe(200);
     const modOptsBody = (await modOptsRes.json()) as BarModOptionsCatalog;
     expect(modOptsBody.options.length).toBeGreaterThan(0);
 
     const presetsRes = await fetch(
-      `${baseUrl}/api/presets?token=${member.joinToken}`,
+      `${baseUrl}/api/presets?room=${created.roomId}&token=${member.joinToken}`,
     );
     expect(presetsRes.status).toBe(200);
     const presetsBody = (await presetsRes.json()) as { presets: LobbyPreset[] };

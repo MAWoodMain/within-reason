@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import express, {
   type Express,
   type NextFunction,
@@ -8,6 +9,8 @@ import express, {
 } from 'express';
 
 import type {
+  AdminLiveRoomSummary,
+  AdminLiveRoomsResponse,
   AdminMatchesQuery,
   CustomGameMode,
   MatchInterviewDifficulty,
@@ -22,11 +25,11 @@ import {
   MatchArchiveService,
   sanitizeMatchId,
 } from './matchArchiveService.js';
-import {
-  RoomManager,
-  timingSafeEqualStrings,
-} from '../rooms/roomManager.js';
+import type { MatchRuntimeInfo } from '../orchestrator/matchRunner.js';
+import type { ServerPool } from '../orchestrator/serverPool.js';
+import { RoomManager } from '../rooms/roomManager.js';
 import { AuthRateLimiter } from '../security/authRateLimiter.js';
+import type { BrowserSessionStore } from '../security/browserSessionStore.js';
 import {
   isRequestSecure,
   parseCookies,
@@ -70,7 +73,12 @@ export interface AdminRoutesDeps {
   roomManager: RoomManager;
   authRateLimiter: AuthRateLimiter;
   sessionSigner: SessionCookieSigner;
-  hostSecret: string;
+  browserSessionStore: BrowserSessionStore;
+  serverPool: ServerPool;
+  getMatchRuntimeInfo: (roomId: string) => MatchRuntimeInfo | null;
+  adminStopRoomMatch: (roomId: string) => Promise<void>;
+  adminCloseRoom: (roomId: string) => Promise<boolean>;
+  now?: () => number;
   getClientIp: (req: Request) => string;
   broadcastToRoom: (roomId: string, msg: ServerWsMessage) => void;
 }
@@ -650,10 +658,15 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     roomManager,
     authRateLimiter,
     sessionSigner,
-    hostSecret,
+    browserSessionStore,
+    serverPool,
+    getMatchRuntimeInfo,
+    adminStopRoomMatch,
+    adminCloseRoom,
     getClientIp,
     broadcastToRoom,
   } = deps;
+  const now = deps.now ?? (() => Date.now());
 
   const sendRateLimited = (res: Response, retryAfterSeconds: number): void => {
     res.setHeader('Retry-After', String(retryAfterSeconds));
@@ -1086,6 +1099,110 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     },
   );
 
+  adminRouter.get(
+    '/rooms',
+    (_req: Request, res: Response, next: NextFunction) => {
+      try {
+        const nowMs = now();
+        const snapshots = roomManager.getAdminRoomSnapshots();
+        const rooms: AdminLiveRoomSummary[] = snapshots.map((snapshot) => {
+          const runtime = getMatchRuntimeInfo(snapshot.roomId);
+          const reservation = serverPool.getReservation(snapshot.roomId);
+          const assignedPort =
+            runtime?.assignedPort ??
+            reservation?.port ??
+            snapshot.assignedPort ??
+            null;
+          const startedAtMs =
+            runtime?.startedAt ?? reservation?.reservedAt ?? null;
+          return {
+            roomId: snapshot.roomId,
+            title: snapshot.title,
+            mode: snapshot.mode,
+            gameMode: snapshot.gameMode,
+            mapName: snapshot.mapName,
+            hostName: snapshot.hostName,
+            humanPlayerCount: snapshot.humanPlayerCount,
+            connectedCount: snapshot.connectedCount,
+            hasPasscode: snapshot.hasPasscode,
+            matchStatus: snapshot.matchStatus,
+            assignedPort,
+            matchStartedAt:
+              startedAtMs !== null ? new Date(startedAtMs).toISOString() : null,
+            durationSeconds:
+              startedAtMs !== null
+                ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000))
+                : null,
+            processCount: runtime?.processCount ?? 0,
+            createdAt: snapshot.createdAt,
+            idleSince: snapshot.idleSince,
+          };
+        });
+
+        const payload: AdminLiveRoomsResponse = {
+          capacity: serverPool.getCapacity(),
+          system: {
+            cpuCount: os.cpus().length,
+            loadAvg1m: os.loadavg()[0] ?? 0,
+            totalMemBytes: os.totalmem(),
+            freeMemBytes: os.freemem(),
+            processRssBytes: process.memoryUsage().rss,
+            replayBufferBytes: roomManager.getReplayMemoryBytes(),
+          },
+          rooms,
+        };
+        res.json(payload);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  adminRouter.post(
+    '/rooms/:id/stop',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const roomId = paramString(req.params.id);
+        if (!roomId || !roomManager.hasRoom(roomId)) {
+          res.status(404).json({
+            error: 'ROOM_NOT_FOUND',
+            message: 'Room not found',
+          });
+          return;
+        }
+        await adminStopRoomMatch(roomId);
+        res.json({
+          ok: true,
+          state: roomManager.hasRoom(roomId)
+            ? roomManager.getRoomState(roomId)
+            : null,
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  adminRouter.delete(
+    '/rooms/:id',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const roomId = paramString(req.params.id);
+        if (!roomId || !roomManager.hasRoom(roomId)) {
+          res.status(404).json({
+            error: 'ROOM_NOT_FOUND',
+            message: 'Room not found',
+          });
+          return;
+        }
+        await adminCloseRoom(roomId);
+        res.json({ ok: true, deleted: true });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
   adminRouter.use((_req: Request, res: Response) => {
     res.status(404).json({
       error: 'NOT_FOUND',
@@ -1109,48 +1226,6 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     res: Response,
     roomId: string,
   ): Promise<{ playerName: string } | null> => {
-    const resolveHostPlayerName = (): string => {
-      try {
-        const state = roomManager.getRoomState(roomId);
-        const hostMember = state.members.find((m) => m.isHost);
-        if (hostMember?.displayName?.trim()) {
-          return hostMember.displayName.trim();
-        }
-      } catch {
-        // Room may no longer be active in memory; fall back to 'Host'
-      }
-      return 'Host';
-    };
-
-    const headerSecret = req.header('x-host-secret');
-    if (headerSecret !== undefined) {
-      const ip = getClientIp(req);
-      const rateCheck = authRateLimiter.check(ip);
-      if (!rateCheck.allowed) {
-        sendRateLimited(res, rateCheck.retryAfterSeconds);
-        return null;
-      }
-      if (!timingSafeEqualStrings(hostSecret, headerSecret)) {
-        await failAuth(
-          req,
-          res,
-          401,
-          'UNAUTHORIZED',
-          'Invalid host secret',
-        );
-        return null;
-      }
-      authRateLimiter.recordHostSuccess(ip);
-      const token = extractRoomToken(req);
-      if (token) {
-        const auth = roomManager.authenticateMember(roomId, token);
-        if (auth) {
-          return { playerName: auth.displayName };
-        }
-      }
-      return { playerName: resolveHostPlayerName() };
-    }
-
     const token = extractRoomToken(req);
     if (token) {
       const auth = roomManager.authenticateMember(roomId, token);
@@ -1164,29 +1239,22 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       return { playerName: auth.displayName };
     }
 
-    const roomCookie = sessionSigner.getRoomCookie(req);
-    if (roomCookie) {
-      if (roomCookie.roomId === roomId) {
-        const auth = roomManager.authenticateMember(
-          roomCookie.roomId,
-          roomCookie.token,
-        );
+    const sessionId = sessionSigner.getBrowserSessionId(req);
+    if (sessionId) {
+      const membership = browserSessionStore.getMembership(sessionId, roomId);
+      if (membership) {
+        const auth = roomManager.authenticateMember(roomId, membership.token);
         if (auth) {
           return { playerName: auth.displayName };
         }
-      } else if (sessionSigner.hasValidHostCookie(req)) {
-        return { playerName: resolveHostPlayerName() };
-      } else {
+        browserSessionStore.removeMembership(sessionId, roomId);
+      } else if (browserSessionStore.listMemberships(sessionId).length > 0) {
         res.status(403).json({
           error: 'FORBIDDEN',
           message: 'Room session belongs to a different room',
         });
         return null;
       }
-    }
-
-    if (sessionSigner.hasValidHostCookie(req)) {
-      return { playerName: resolveHostPlayerName() };
     }
 
     res.status(401).json({

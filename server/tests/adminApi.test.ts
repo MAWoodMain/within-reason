@@ -796,7 +796,7 @@ describe('Admin API & Player Interview Endpoints', () => {
       expect(createRoomRes.status).toBe(201);
       const created = (await createRoomRes.json()) as {
         roomId: string;
-        joinToken: string;
+        hostToken: string;
         state: RoomState;
       };
       const roomId = created.roomId;
@@ -1092,14 +1092,33 @@ describe('Admin API & Player Interview Endpoints', () => {
       expect(expiredMineBody.expired).toBe(true);
       expect(expiredMineBody.expiresAt).not.toBeNull();
 
-      // 6. Host auth via x-host-secret uses host member displayName ('HostAlice') and updates host's own report
-      const hostSubmitRes = await fetch(
+      // 6. Creation secret alone (x-host-secret) has NO interview privilege (401),
+      // while the room host's own hostToken authenticates as 'HostAlice' and updates host's own report
+      const secretOnlyRes = await fetch(
         `${baseUrl}/api/rooms/${roomId}/matches/${matchId}/interview`,
         {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
             'x-host-secret': 'test-host-secret-123',
+          },
+          body: JSON.stringify({
+            funRating: 5,
+            reportAnnotations: {
+              'rep-alice-1': 'Should not be accepted without room membership',
+            },
+          }),
+        },
+      );
+      expect(secretOnlyRes.status).toBe(401);
+
+      const hostSubmitRes = await fetch(
+        `${baseUrl}/api/rooms/${roomId}/matches/${matchId}/interview`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${created.hostToken}`,
           },
           body: JSON.stringify({
             funRating: 5,

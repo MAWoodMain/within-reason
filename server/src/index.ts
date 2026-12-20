@@ -13,6 +13,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 
 import { PIER_MAP, SKYFAIR_CREEPS, SKYFAIR_TOWERS, tdMapForLayout } from '@within-reason/shared';
 import type {
+  BrowserRoomMembershipSummary,
   ClientWsMessage,
   CustomGameMode,
   LastCompletedMatchSummary,
@@ -20,6 +21,7 @@ import type {
   MatchStatus,
   MatchTelemetry,
   MutatorArchiveSpec,
+  PublicRoomsListResponse,
   ReplayPreviewData,
   ResumeConfigJson,
   RoomMode,
@@ -67,10 +69,13 @@ import {
   resolveDefaultBarDataDir,
 } from './orchestrator/matchRunner.js';
 import type { MatchArchiveStartMetadata } from './orchestrator/matchReportingSession.js';
+import {
+  parseMultiLobbyConfig,
+  ServerPool,
+} from './orchestrator/serverPool.js';
 import type { GenerateCustomScriptInput } from './orchestrator/scriptGenerator.js';
 import {
   type AIWorkerTeamAssignment,
-  DEFAULT_HOST_PORT,
   DEFAULT_MAX_AIS_PER_WORKER,
   isMatchStatusActive,
   MOBA_MAP_NAME,
@@ -86,7 +91,16 @@ import {
   AuthRateLimiter,
   type AuthRateLimiterOptions,
 } from './security/authRateLimiter.js';
-import { SessionCookieSigner } from './security/sessionCookie.js';
+import {
+  BrowserSessionStore,
+  ROOM_ACCESS_MAX_AGE_MS,
+} from './security/browserSessionStore.js';
+import {
+  BROWSER_SESSION_COOKIE,
+  parseCookies,
+  ROOM_SESSION_COOKIE,
+  SessionCookieSigner,
+} from './security/sessionCookie.js';
 import {
   DEFAULT_MAX_REPLAY_BYTES,
   fetchGuardedReplay,
@@ -168,6 +182,11 @@ export interface ServerAppOptions {
   hostSecret: string;
   adminToken?: string;
   hostPort?: number;
+  maxGameServers?: number;
+  lobbyIdleTimeoutMinutes?: number;
+  hostDisconnectGraceSeconds?: number;
+  now?: () => number;
+  roomAccessMaxAgeMs?: number;
   hostIp?: string;
   barDataDir?: string;
   assetCacheDir?: string;
@@ -242,6 +261,8 @@ export interface ServerApp {
   wss: WebSocketServer;
   roomManager: RoomManager;
   matchArchiveService: MatchArchiveService;
+  serverPool: ServerPool;
+  browserSessionStore: BrowserSessionStore;
   close: () => Promise<void>;
 }
 
@@ -249,8 +270,9 @@ interface ConnectedClient {
   ws: WebSocket;
   roomId: string;
   memberId: string;
-  isHost: boolean;
 }
+
+const MAX_PREVIEW_CACHE_ENTRIES = 32;
 
 function sendWs(ws: WebSocket, msg: ServerWsMessage): void {
   if (ws.readyState === WebSocket.OPEN) {
@@ -291,7 +313,19 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_REPLAY_BYTES;
   const maxDecompressedBytes =
     options.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES;
-  const hostPort = options.hostPort ?? DEFAULT_HOST_PORT;
+  const poolConfig = parseMultiLobbyConfig(
+    {},
+    {
+      basePort: options.hostPort,
+      maxGameServers: options.maxGameServers,
+      lobbyIdleTimeoutMinutes: options.lobbyIdleTimeoutMinutes,
+      hostDisconnectGraceSeconds: options.hostDisconnectGraceSeconds,
+    },
+  );
+  const hostPort = poolConfig.basePort;
+  const now = options.now ?? (() => Date.now());
+  const roomAccessMaxAgeMs =
+    options.roomAccessMaxAgeMs ?? ROOM_ACCESS_MAX_AGE_MS;
   const maxAIsPerWorker = options.maxAIsPerWorker ?? DEFAULT_MAX_AIS_PER_WORKER;
   const barDataDir = path.resolve(
     options.barDataDir ??
@@ -345,7 +379,67 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
-  const roomManager = new RoomManager();
+  const serverPool = new ServerPool(
+    poolConfig.basePort,
+    poolConfig.maxGameServers,
+  );
+  const previewCache = new Map<string, ReplayPreviewData>();
+  const latestAttemptByRoom = new Map<string, string>();
+  const clients = new Set<ConnectedClient>();
+  const authRateLimiter = new AuthRateLimiter(options.authRateLimiterOptions);
+  const browserSessionStore = new BrowserSessionStore({
+    now,
+    maxAgeMs: roomAccessMaxAgeMs,
+  });
+  const sessionSigner = new SessionCookieSigner(options.hostSecret, { now });
+
+  const setPreviewCache = (roomId: string, preview: ReplayPreviewData): void => {
+    if (previewCache.has(roomId)) {
+      previewCache.delete(roomId);
+    } else if (previewCache.size >= MAX_PREVIEW_CACHE_ENTRIES) {
+      const oldestKey = previewCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        previewCache.delete(oldestKey);
+      }
+    }
+    previewCache.set(roomId, preview);
+  };
+
+  const broadcastToRoom = (
+    roomId: string,
+    msg: ServerWsMessage,
+    excludeWs?: WebSocket,
+  ): void => {
+    for (const client of clients) {
+      if (client.roomId === roomId && client.ws !== excludeWs) {
+        sendWs(client.ws, msg);
+      }
+    }
+  };
+
+  const closeRoomSockets = (roomId: string, reason: string): void => {
+    for (const client of [...clients]) {
+      if (client.roomId === roomId) {
+        client.ws.close(1000, reason);
+      }
+    }
+  };
+
+  const roomManager = new RoomManager({
+    now,
+    hostDisconnectGraceMs: poolConfig.hostDisconnectGraceSeconds * 1000,
+    lobbyIdleTimeoutMs: poolConfig.lobbyIdleTimeoutMinutes * 60_000,
+    roomAccessMaxAgeMs,
+    onRoomStateChanged: (roomId, state) => {
+      broadcastToRoom(roomId, { type: 'room_state', state });
+    },
+    onRoomExpired: (roomId, _reason) => {
+      previewCache.delete(roomId);
+      latestAttemptByRoom.delete(roomId);
+      browserSessionStore.revokeRoom(roomId);
+      closeRoomSockets(roomId, 'Lobby expired due to inactivity');
+    },
+  });
   const mapMetadata = new MapMetadataResolver(options.mapMetadataOptions);
   const mapCatalogService =
     options.mapCatalogService ??
@@ -428,11 +522,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       );
     }
   };
-  const previewCache = new Map<string, ReplayPreviewData>();
-  const clients = new Set<ConnectedClient>();
-  const authRateLimiter = new AuthRateLimiter(options.authRateLimiterOptions);
-  const sessionSigner = new SessionCookieSigner(options.hostSecret);
-
   const getClientIp = (req: Request): string =>
     req.ip || req.socket.remoteAddress || 'unknown';
 
@@ -504,6 +593,92 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     });
   };
 
+  const clearLegacyRoomCookieIfPresent = (req: Request, res: Response): void => {
+    const cookies = parseCookies(req.headers.cookie);
+    if (cookies.has(ROOM_SESSION_COOKIE)) {
+      sessionSigner.clearLegacyRoomCookie(req, res);
+    }
+  };
+
+  const getBrowserSessionIdFromHeader = (
+    cookieHeader: string | undefined,
+  ): string | null => {
+    const cookies = parseCookies(cookieHeader);
+    const payload = sessionSigner.verify(cookies.get(BROWSER_SESSION_COOKIE));
+    return payload?.role === 'browser' ? payload.sessionId : null;
+  };
+
+  const getValidBrowserMemberships = (
+    req: Request,
+  ): Record<string, BrowserRoomMembershipSummary> => {
+    const sessionId = sessionSigner.getBrowserSessionId(req);
+    if (!sessionId) {
+      return {};
+    }
+    const stored = browserSessionStore.listMemberships(sessionId);
+    const result: Record<string, BrowserRoomMembershipSummary> = {};
+    for (const entry of stored) {
+      const auth = roomManager.authenticateMember(entry.roomId, entry.token);
+      if (!auth) {
+        browserSessionStore.removeMembership(sessionId, entry.roomId);
+        continue;
+      }
+      result[entry.roomId] = {
+        roomId: entry.roomId,
+        memberId: auth.memberId,
+        displayName: auth.displayName,
+        isHost: auth.isHost,
+        isEditor: auth.isEditor,
+        expiresAt: new Date(auth.expiresAt).toISOString(),
+      };
+    }
+    return result;
+  };
+
+  const resolveRoomMemberAuth = (
+    req: Request,
+    roomId: string,
+  ): {
+    token: string;
+    memberId: string;
+    isHost: boolean;
+    isEditor: boolean;
+    displayName: string;
+    expiresAt: number;
+    sessionId: string | null;
+  } | null => {
+    const explicitToken = extractToken(req);
+    if (explicitToken.length > 0) {
+      const auth = roomManager.authenticateMember(roomId, explicitToken);
+      if (!auth) {
+        return null;
+      }
+      return {
+        token: explicitToken,
+        ...auth,
+        sessionId: sessionSigner.getBrowserSessionId(req),
+      };
+    }
+    const sessionId = sessionSigner.getBrowserSessionId(req);
+    if (!sessionId) {
+      return null;
+    }
+    const membership = browserSessionStore.getMembership(sessionId, roomId);
+    if (!membership) {
+      return null;
+    }
+    const auth = roomManager.authenticateMember(roomId, membership.token);
+    if (!auth) {
+      browserSessionStore.removeMembership(sessionId, roomId);
+      return null;
+    }
+    return {
+      token: membership.token,
+      ...auth,
+      sessionId,
+    };
+  };
+
   const hasHostAuthHeaderOrCookie = (req: Request): boolean => {
     const headerSecret = req.header('x-host-secret');
     if (headerSecret !== undefined) {
@@ -512,29 +687,26 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     return sessionSigner.hasValidHostCookie(req);
   };
 
-  const hasValidMemberSessionCookie = (req: Request): boolean => {
-    const roomCookie = sessionSigner.getRoomCookie(req);
-    if (!roomCookie) {
-      return false;
-    }
-    return Boolean(
-      roomManager.authenticateMember(roomCookie.roomId, roomCookie.token),
-    );
-  };
-
   const hasAnyAuthenticatedDownloadAccess = (req: Request): boolean => {
     if (hasHostAuthHeaderOrCookie(req)) {
       return true;
     }
-    if (hasValidMemberSessionCookie(req)) {
-      return true;
+    const sessionId = sessionSigner.getBrowserSessionId(req);
+    if (sessionId) {
+      const memberships = browserSessionStore.listMemberships(sessionId);
+      for (const entry of memberships) {
+        if (roomManager.authenticateMember(entry.roomId, entry.token)) {
+          return true;
+        }
+        browserSessionStore.removeMembership(sessionId, entry.roomId);
+      }
     }
     const token = extractToken(req);
-    if (token) {
+    if (token.length > 0) {
       const explicitRoom =
         typeof req.query.room === 'string' && req.query.room.length > 0
           ? req.query.room
-          : roomManager.getActiveRoomId();
+          : '';
       if (explicitRoom && roomManager.authenticateMember(explicitRoom, token)) {
         return true;
       }
@@ -542,24 +714,58 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     return false;
   };
 
-  const broadcastToRoom = (
+  const stopRoomMatchSafely = async (
     roomId: string,
-    msg: ServerWsMessage,
-    excludeWs?: WebSocket,
-  ): void => {
-    for (const client of clients) {
-      if (client.roomId === roomId && client.ws !== excludeWs) {
-        sendWs(client.ws, msg);
+    detail: string,
+  ): Promise<void> => {
+    const reservationBeforeStop = serverPool.getReservation(roomId);
+    await matchController.stopMatch(roomId);
+    if (reservationBeforeStop) {
+      serverPool.release(reservationBeforeStop.attemptId);
+      roomManager.clearMatchAttempt(roomId, reservationBeforeStop.attemptId);
+    }
+    if (
+      roomManager.hasRoom(roomId) &&
+      roomManager.getRoomState(roomId).matchStatus !== 'STOPPED'
+    ) {
+      const stoppedState = roomManager.updateMatchStatus(
+        roomId,
+        'STOPPED',
+        detail,
+      );
+      if (stoppedState) {
+        broadcastToRoom(roomId, {
+          type: 'room_state',
+          state: stoppedState,
+        });
       }
+      broadcastToRoom(roomId, {
+        type: 'match_status',
+        status: 'STOPPED',
+        detail,
+      });
     }
   };
 
-  const closeRoomSockets = (roomId: string, reason: string): void => {
-    for (const client of clients) {
-      if (client.roomId === roomId) {
-        client.ws.close(1000, reason);
-      }
+  const closeRoomAndCleanup = async (
+    roomId: string,
+    reason: string,
+  ): Promise<boolean> => {
+    if (!roomManager.hasRoom(roomId)) {
+      return false;
     }
+    const reservationBeforeClose = serverPool.getReservation(roomId);
+    await matchController.stopMatch(roomId).catch(() => {});
+    if (reservationBeforeClose) {
+      serverPool.release(reservationBeforeClose.attemptId);
+      roomManager.clearMatchAttempt(roomId, reservationBeforeClose.attemptId);
+    }
+    previewCache.delete(roomId);
+    latestAttemptByRoom.delete(roomId);
+    browserSessionStore.revokeRoom(roomId);
+    closeRoomSockets(roomId, reason);
+    roomManager.deleteRoom(roomId);
+    return true;
   };
 
   const upload = multer({
@@ -672,53 +878,118 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     next();
   };
 
+  const requireRoomEditorPreUpload = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    const roomId = String(req.params.id ?? '');
+    const isMultipart = Boolean(req.is('multipart/form-data'));
+
+    const memberAuth = resolveRoomMemberAuth(req, roomId);
+    if (!memberAuth) {
+      const sessionId = sessionSigner.getBrowserSessionId(req);
+      const hasOtherMembership =
+        extractToken(req).length === 0 &&
+        sessionId !== null &&
+        browserSessionStore.listMemberships(sessionId).length > 0;
+      if (isMultipart) {
+        res.setHeader('Connection', 'close');
+      }
+      if (hasOtherMembership) {
+        res.status(403).json({
+          error: 'FORBIDDEN',
+          message: 'You do not have edit access to this room',
+        });
+      } else {
+        res.status(401).json({
+          error: 'UNAUTHORIZED',
+          message: 'Valid room host or editor session required',
+        });
+      }
+      return;
+    }
+
+    const role = roomManager.getMemberRole(roomId, memberAuth.memberId);
+    if (!role || (!role.isHost && !role.isEditor)) {
+      if (isMultipart) {
+        res.setHeader('Connection', 'close');
+      }
+      res.status(403).json({
+        error: 'FORBIDDEN',
+        message: 'Only the room host or an editor can change the room replay',
+      });
+      return;
+    }
+
+    try {
+      const currentState = roomManager.getRoomState(roomId);
+      if (isMatchStatusActive(currentState.matchStatus)) {
+        if (isMultipart) {
+          res.setHeader('Connection', 'close');
+        }
+        res.status(409).json({
+          error: 'MATCH_ACTIVE',
+          message: 'Stop the active match before loading a new replay',
+        });
+        return;
+      }
+    } catch (err) {
+      next(err);
+      return;
+    }
+
+    res.locals.replayActorMemberId = memberAuth.memberId;
+    next();
+  };
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
 
-  app.get('/api/auth/status', (req: Request, res: Response) => {
-    const isHost = sessionSigner.hasValidHostCookie(req);
-    const roomCookie = sessionSigner.getRoomCookie(req);
-    let roomSession:
-      | {
-          roomId: string;
-          memberId: string;
-          token: string;
-          isHost: boolean;
-          displayName: string;
-        }
-      | undefined;
-
-    if (roomCookie) {
-      const auth = roomManager.authenticateMember(
-        roomCookie.roomId,
-        roomCookie.token,
-      );
-      if (auth) {
-        roomSession = {
-          roomId: roomCookie.roomId,
-          memberId: auth.memberId,
-          token: roomCookie.token,
-          isHost: auth.isHost,
-          displayName: auth.displayName,
-        };
-      } else {
-        sessionSigner.clearRoomCookie(req, res);
-      }
-    }
-
-    const isMember = Boolean(roomSession);
+  app.get('/api/capacity', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.json(serverPool.getCapacity());
+  });
+
+  app.get('/api/rooms', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    clearLegacyRoomCookieIfPresent(req, res);
+    sessionSigner.renewHostCookieIfValid(req, res);
+    const capacity = serverPool.getCapacity();
+    const rooms = roomManager.listRooms().map((summary) => ({
+      ...summary,
+      status:
+        summary.status === 'waiting' && capacity.available === 0
+          ? ('waiting_for_server' as const)
+          : summary.status,
+    }));
+    const memberships = getValidBrowserMemberships(req);
+    const payload: PublicRoomsListResponse = {
+      capacity,
+      rooms,
+      memberships,
+    };
+    res.json(payload);
+  });
+
+  app.get('/api/auth/status', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    clearLegacyRoomCookieIfPresent(req, res);
+    const isHost = sessionSigner.renewHostCookieIfValid(req, res);
+    const roomMemberships = getValidBrowserMemberships(req);
+    const hasMemberships = Object.keys(roomMemberships).length > 0;
+
     res.json({
-      authenticated: isHost || isMember,
-      role: isHost ? 'host' : isMember ? 'member' : 'none',
-      downloadsUnlocked: isHost || isMember,
-      ...(roomSession ? { roomSession } : {}),
+      authenticated: isHost || hasMemberships,
+      role: isHost ? 'host' : 'none',
+      downloadsUnlocked: isHost || hasMemberships,
+      roomMemberships,
     });
   });
 
   app.post('/api/auth/leave-room', (req: Request, res: Response) => {
-    sessionSigner.clearRoomCookie(req, res);
+    sessionSigner.clearLegacyRoomCookie(req, res);
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true });
   });
@@ -767,7 +1038,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   );
 
   app.post('/api/auth/logout', (req: Request, res: Response) => {
-    sessionSigner.clearCookies(req, res);
+    sessionSigner.clearHostCookie(req, res);
+    clearLegacyRoomCookieIfPresent(req, res);
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true });
   });
@@ -958,7 +1230,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   app.get('/api/rooms/:id/maps/:file', (req, res) => {
     const { id, file } = req.params;
-    if (!roomManager.authenticateMember(id, extractToken(req))) {
+    if (!resolveRoomMemberAuth(req, id)) {
       sendUnauthorized(res, 'Valid room token required to download map');
       return;
     }
@@ -978,15 +1250,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       try {
         const roomId = String(req.params.id ?? '');
         const rawFile = String(req.params.mutatorFile ?? '');
-        const token = extractToken(req);
-        const cookieSession = sessionSigner.getRoomCookie(req);
-        const authToken =
-          token ??
-          (cookieSession && cookieSession.roomId === roomId
-            ? cookieSession.token
-            : null);
-
-        if (!authToken || !roomManager.authenticateMember(roomId, authToken)) {
+        if (!resolveRoomMemberAuth(req, roomId)) {
           sendUnauthorized(
             res,
             'Valid room token required to download mutator archive',
@@ -1276,26 +1540,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     req: Request,
     res: Response,
   ): Promise<void> => {
-    const previousRoomId = roomManager.getActiveRoomId();
-    if (previousRoomId) {
-      const prevState = roomManager.getRoomState(previousRoomId);
-      if (isMatchStatusActive(prevState.matchStatus)) {
-        throw new RoomError(
-          'ROOM_ALREADY_ACTIVE',
-          'A match is currently active; stop it before creating a new room',
-          409,
-        );
-      }
-    }
-
-    const passcode = req.body?.passcode;
-    if (typeof passcode !== 'string' || passcode.trim().length === 0) {
+    const rawPasscode = req.body?.passcode;
+    if (rawPasscode !== undefined && typeof rawPasscode !== 'string') {
       throw new RoomError(
         'INVALID_PASSCODE',
-        'Room passcode must be non-empty',
+        'Room passcode must be a string',
         400,
       );
     }
+    const passcode = rawPasscode ?? '';
 
     const hostName =
       typeof req.body?.hostName === 'string' ? req.body.hostName : undefined;
@@ -1644,14 +1897,24 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       );
     }
 
-    if (previousRoomId && previousRoomId !== created.roomId) {
-      roomManager.deleteRoom(previousRoomId);
-      previewCache.delete(previousRoomId);
-      closeRoomSockets(previousRoomId, 'Room replaced by host');
-    }
-
     sessionSigner.setHostCookie(req, res);
-    sessionSigner.setRoomCookie(req, res, created.roomId, created.hostToken);
+    clearLegacyRoomCookieIfPresent(req, res);
+    const sessionId = sessionSigner.ensureBrowserSessionId(
+      req,
+      res,
+      browserSessionStore,
+    );
+    const hostAuth = roomManager.authenticateMember(
+      created.roomId,
+      created.hostToken,
+    );
+    browserSessionStore.setMembership(
+      sessionId,
+      created.roomId,
+      created.memberId,
+      created.hostToken,
+      hostAuth?.expiresAt,
+    );
     res.status(201).json(created);
   };
 
@@ -1678,26 +1941,17 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           return;
         }
 
-        const previousRoomId = roomManager.getActiveRoomId();
-        if (previousRoomId) {
-          const prevState = roomManager.getRoomState(previousRoomId);
-          if (isMatchStatusActive(prevState.matchStatus)) {
-            throw new RoomError(
-              'ROOM_ALREADY_ACTIVE',
-              'A match is currently active; stop it before creating a new room',
-              409,
-            );
-          }
-        }
-
-        const passcode = req.body?.passcode;
-        if (typeof passcode !== 'string' || passcode.trim().length === 0) {
+        const rawPasscode = req.body?.passcode;
+        if (rawPasscode !== undefined && typeof rawPasscode !== 'string') {
           throw new RoomError(
             'INVALID_PASSCODE',
-            'Room passcode must be non-empty',
+            'Room passcode must be a string',
             400,
           );
         }
+        const passcode = rawPasscode ?? '';
+        const title =
+          typeof req.body?.title === 'string' ? req.body.title : undefined;
 
         let targetFrame: number | undefined;
         if (
@@ -1759,20 +2013,31 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           parsedReplay,
           demoBuffer,
           passcode,
+          title,
           targetFrame,
           hostName,
           hostPort,
           maxAIsPerWorker,
         });
 
-        if (previousRoomId && previousRoomId !== created.roomId) {
-          roomManager.deleteRoom(previousRoomId);
-          previewCache.delete(previousRoomId);
-          closeRoomSockets(previousRoomId, 'Room replaced by host');
-        }
-
         sessionSigner.setHostCookie(req, res);
-        sessionSigner.setRoomCookie(req, res, created.roomId, created.hostToken);
+        clearLegacyRoomCookieIfPresent(req, res);
+        const sessionId = sessionSigner.ensureBrowserSessionId(
+          req,
+          res,
+          browserSessionStore,
+        );
+        const hostAuth = roomManager.authenticateMember(
+          created.roomId,
+          created.hostToken,
+        );
+        browserSessionStore.setMembership(
+          sessionId,
+          created.roomId,
+          created.memberId,
+          created.hostToken,
+          hostAuth?.expiresAt,
+        );
         res.status(201).json(created);
       } catch (err) {
         next(err);
@@ -1782,11 +2047,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   app.post(
     '/api/rooms/:id/replay',
-    requireHostAuthPreUpload,
+    requireRoomEditorPreUpload,
     maybeMulter,
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const roomId = String(req.params.id);
+        const actorMemberId = res.locals.replayActorMemberId as
+          | string
+          | undefined;
         const currentState = roomManager.getRoomState(roomId);
         if (isMatchStatusActive(currentState.matchStatus)) {
           throw new RoomError(
@@ -1794,18 +2062,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             'Stop the active match before loading a new replay',
             409,
           );
-        }
-
-        const bearer = extractToken(req);
-        if (bearer) {
-          const authMember = roomManager.authenticateMember(roomId, bearer);
-          if (!authMember || !authMember.isHost) {
-            throw new RoomError(
-              'FORBIDDEN',
-              'Only the host can change the room replay',
-              403,
-            );
-          }
         }
 
         let targetFrame: number | undefined;
@@ -1863,6 +2119,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           parsedReplay,
           demoBuffer,
           targetFrame,
+          actorMemberId,
         });
 
         previewCache.delete(roomId);
@@ -1879,12 +2136,72 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
         const roomId = req.params.id;
-        const token = extractToken(req);
-        if (!roomManager.authenticateMember(roomId, token)) {
+        if (!resolveRoomMemberAuth(req, roomId)) {
           sendUnauthorized(res, 'Valid join token required');
           return;
         }
         res.json({ state: roomManager.getRoomState(roomId) });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.post(
+    '/api/rooms/:id/leave',
+    async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+      try {
+        const roomId = req.params.id;
+        const memberAuth = resolveRoomMemberAuth(req, roomId);
+        if (!memberAuth) {
+          sendUnauthorized(res, 'Valid room session or token required');
+          return;
+        }
+        const left = roomManager.leaveRoom(roomId, memberAuth.memberId);
+        browserSessionStore.revokeMember(roomId, memberAuth.memberId);
+        for (const c of [...clients]) {
+          if (c.roomId === roomId && c.memberId === memberAuth.memberId) {
+            c.ws.close(1000, 'Left room');
+          }
+        }
+        broadcastToRoom(roomId, {
+          type: 'room_state',
+          state: left.state,
+        });
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          ok: true,
+          state: left.state,
+          hostChanged: left.hostChanged,
+          newHostMemberId: left.newHostMemberId,
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  app.delete(
+    '/api/rooms/:id',
+    async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+      try {
+        const roomId = req.params.id;
+        const memberAuth = resolveRoomMemberAuth(req, roomId);
+        if (!memberAuth) {
+          sendUnauthorized(res, 'Valid room host session required');
+          return;
+        }
+        const role = roomManager.getMemberRole(roomId, memberAuth.memberId);
+        if (!role || !role.isHost) {
+          res.status(403).json({
+            error: 'FORBIDDEN',
+            message: 'Only the room host can close the lobby',
+          });
+          return;
+        }
+        await closeRoomAndCleanup(roomId, 'Lobby closed by host');
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true });
       } catch (err) {
         next(err);
       }
@@ -1933,11 +2250,22 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         }
 
         authRateLimiter.recordMemberSuccess(ip);
-        sessionSigner.setRoomCookie(
+        clearLegacyRoomCookieIfPresent(req, res);
+        const sessionId = sessionSigner.ensureBrowserSessionId(
           req,
           res,
+          browserSessionStore,
+        );
+        const memberAuth = roomManager.authenticateMember(
           req.params.id,
           result.joinToken,
+        );
+        browserSessionStore.setMembership(
+          sessionId,
+          req.params.id,
+          result.memberId,
+          result.joinToken,
+          memberAuth?.expiresAt,
         );
         broadcastToRoom(req.params.id, {
           type: 'room_state',
@@ -1960,11 +2288,19 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
         const roomId = req.params.id;
-        const token = extractToken(req);
+        const memberAuth = resolveRoomMemberAuth(req, roomId);
+        if (!memberAuth) {
+          sendUnauthorized(res, 'Valid join token required');
+          return;
+        }
         const hostIp = options.hostIp ?? (req.hostname || '127.0.0.1');
         let payload;
         try {
-          payload = roomManager.getLaunchPayload(roomId, token, hostIp);
+          payload = roomManager.getLaunchPayload(
+            roomId,
+            memberAuth.token,
+            hostIp,
+          );
         } catch (err) {
           if (
             err instanceof RoomError &&
@@ -1995,7 +2331,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         }
         const needsPier = launchGameMode === 'td' && payload.mapName === PIER_MAP.name;
         if (needsPier) payload = { ...payload, managedMap: managedMap(roomId) };
-        const auth = roomManager.authenticateMember(roomId, token);
+        const auth = memberAuth;
         const clientHint =
           (
             req.header('x-within-reason-client') ??
@@ -2064,8 +2400,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
         const roomId = req.params.id;
-        const token = extractToken(req);
-        if (!roomManager.authenticateMember(roomId, token)) {
+        if (!resolveRoomMemberAuth(req, roomId)) {
           sendUnauthorized(res, 'Valid join token required');
           return;
         }
@@ -2082,6 +2417,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
         const cached = previewCache.get(roomId);
         if (cached) {
+          setPreviewCache(roomId, cached);
           res.json(cached);
           return;
         }
@@ -2097,7 +2433,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           hasMinimapImage: resolvedMap !== null,
         });
 
-        previewCache.set(roomId, preview);
+        setPreviewCache(roomId, preview);
         res.json(preview);
       } catch (err) {
         next(err);
@@ -2110,8 +2446,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
         const roomId = req.params.id;
-        const token = extractToken(req);
-        if (!roomManager.authenticateMember(roomId, token)) {
+        if (!resolveRoomMemberAuth(req, roomId)) {
           sendUnauthorized(res, 'Valid join token required');
           return;
         }
@@ -2154,7 +2489,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     roomManager,
     authRateLimiter,
     sessionSigner,
-    hostSecret: options.hostSecret,
+    browserSessionStore,
+    serverPool,
+    getMatchRuntimeInfo: (roomId) =>
+      matchController.getRuntimeInfo?.(roomId) ?? null,
+    adminStopRoomMatch: (roomId) =>
+      stopRoomMatchSafely(roomId, 'Match stopped by admin'),
+    adminCloseRoom: (roomId) =>
+      closeRoomAndCleanup(roomId, 'Lobby closed by admin'),
+    now,
     getClientIp,
     broadcastToRoom,
   });
@@ -2261,10 +2604,27 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
 
     const roomId = url.searchParams.get('room') ?? '';
-    const token = url.searchParams.get('token') ?? '';
-    const auth = roomManager.authenticateMember(roomId, token);
+    const queryToken = url.searchParams.get('token') ?? '';
+    let resolvedToken = queryToken;
+    let cookieSessionId: string | null = null;
+    if (!resolvedToken && roomId) {
+      cookieSessionId = getBrowserSessionIdFromHeader(req.headers.cookie);
+      if (cookieSessionId) {
+        const membership = browserSessionStore.getMembership(
+          cookieSessionId,
+          roomId,
+        );
+        if (membership) {
+          resolvedToken = membership.token;
+        }
+      }
+    }
+    const auth = roomManager.authenticateMember(roomId, resolvedToken);
 
     if (!auth) {
+      if (cookieSessionId && roomId) {
+        browserSessionStore.removeMembership(cookieSessionId, roomId);
+      }
       socket.write(
         'HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n',
       );
@@ -2273,7 +2633,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
 
     wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit('connection', ws, req, roomId, auth);
+      wss.emit('connection', ws, req, roomId, { memberId: auth.memberId });
     });
   });
 
@@ -2283,13 +2643,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       ws: WebSocket,
       _req: http.IncomingMessage,
       roomId: string,
-      auth: { memberId: string; isHost: boolean },
+      auth: { memberId: string },
     ) => {
       const client: ConnectedClient = {
         ws,
         roomId,
         memberId: auth.memberId,
-        isHost: auth.isHost,
       };
       clients.add(client);
 
@@ -2333,6 +2692,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           }
 
           const msg = parsed as ClientWsMessage;
+          const liveRole = roomManager.getMemberRole(roomId, auth.memberId);
+          if (!liveRole) {
+            throw new RoomError(
+              'UNAUTHORIZED',
+              'You are no longer a member of this room',
+              401,
+            );
+          }
 
           switch (msg.type) {
             case 'set_timestamp': {
@@ -2490,10 +2857,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             }
 
             case 'update_custom_config': {
-              if (!auth.isHost) {
+              if (!liveRole.isHost && !liveRole.isEditor) {
                 throw new RoomError(
                   'FORBIDDEN',
-                  'Only the room host can perform this action',
+                  'Only the room host or an editor can perform this action',
                   403,
                 );
               }
@@ -2832,7 +3199,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             case 'set_mod_options': {
               const lobby = roomManager.getRoomState(roomId).customLobby;
               let roster: { enabledCustomUnits: string[]; mutators: MutatorArchiveSpec[] } | undefined;
-              if (auth.isHost && lobby?.gameMode === 'td' && msg.updates) {
+              if ((liveRole.isHost || liveRole.isEditor) && lobby?.gameMode === 'td' && msg.updates) {
                 const current = lobby.enabledCustomUnits ?? [];
                 const ids = withSkyfairUnits(current, msg.updates);
                 if (ids.length > current.length) {
@@ -3012,6 +3379,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             }
 
             case 'kick_member': {
+              if (!liveRole.isHost) {
+                throw new RoomError(
+                  'FORBIDDEN',
+                  'Only the room host can kick members',
+                  403,
+                );
+              }
               if (
                 typeof msg.memberId !== 'string' ||
                 msg.memberId.length === 0
@@ -3027,6 +3401,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 auth.memberId,
                 msg.memberId,
               );
+              browserSessionStore.revokeMember(roomId, msg.memberId);
               for (const c of [...clients]) {
                 if (c.roomId === roomId && c.memberId === msg.memberId) {
                   c.ws.close(4003, 'Kicked by host');
@@ -3039,8 +3414,95 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               break;
             }
 
+            case 'grant_edit_access': {
+              if (!liveRole.isHost) {
+                throw new RoomError(
+                  'FORBIDDEN',
+                  'Only the room host can grant edit access',
+                  403,
+                );
+              }
+              if (
+                typeof msg.targetMemberId !== 'string' ||
+                msg.targetMemberId.length === 0
+              ) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'grant_edit_access requires non-empty targetMemberId',
+                  400,
+                );
+              }
+              const nextState = roomManager.grantEditAccess(
+                roomId,
+                auth.memberId,
+                msg.targetMemberId,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'revoke_edit_access': {
+              if (!liveRole.isHost) {
+                throw new RoomError(
+                  'FORBIDDEN',
+                  'Only the room host can revoke edit access',
+                  403,
+                );
+              }
+              if (
+                typeof msg.targetMemberId !== 'string' ||
+                msg.targetMemberId.length === 0
+              ) {
+                throw new RoomError(
+                  'INVALID_MESSAGE',
+                  'revoke_edit_access requires non-empty targetMemberId',
+                  400,
+                );
+              }
+              const nextState = roomManager.revokeEditAccess(
+                roomId,
+                auth.memberId,
+                msg.targetMemberId,
+              );
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: nextState,
+              });
+              break;
+            }
+
+            case 'leave_room': {
+              const left = roomManager.leaveRoom(roomId, auth.memberId);
+              browserSessionStore.revokeMember(roomId, auth.memberId);
+              for (const c of [...clients]) {
+                if (c.roomId === roomId && c.memberId === auth.memberId) {
+                  c.ws.close(1000, 'Left room');
+                }
+              }
+              broadcastToRoom(roomId, {
+                type: 'room_state',
+                state: left.state,
+              });
+              break;
+            }
+
+            case 'close_room': {
+              if (!liveRole.isHost) {
+                throw new RoomError(
+                  'FORBIDDEN',
+                  'Only the room host can close the lobby',
+                  403,
+                );
+              }
+              await closeRoomAndCleanup(roomId, 'Lobby closed by host');
+              break;
+            }
+
             case 'start_match': {
-              if (!auth.isHost) {
+              if (!liveRole.isHost) {
                 throw new RoomError(
                   'FORBIDDEN',
                   'Only the host can start the match',
@@ -3048,7 +3510,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 );
               }
               const currentState = roomManager.getRoomState(roomId);
-              if (isMatchStatusActive(currentState.matchStatus)) {
+              if (
+                isMatchStatusActive(currentState.matchStatus) ||
+                serverPool.getReservation(roomId) !== null
+              ) {
                 throw new RoomError(
                   'MATCH_ACTIVE',
                   'Match is already running',
@@ -3056,7 +3521,36 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 );
               }
 
-              const attemptId = crypto.randomBytes(8).toString('hex');
+              // Synchronously reserve a server port before any async work.
+              let reservation;
+              try {
+                reservation = serverPool.reserve(roomId);
+              } catch (err) {
+                if (
+                  err instanceof Error &&
+                  err.message === 'ROOM_ALREADY_RESERVED'
+                ) {
+                  throw new RoomError(
+                    'MATCH_ACTIVE',
+                    'Match is already running',
+                    409,
+                  );
+                }
+                throw err;
+              }
+              if (!reservation) {
+                throw new RoomError(
+                  'SERVER_POOL_FULL',
+                  'All game servers are currently in use. Waiting for available game server.',
+                  503,
+                );
+              }
+
+              const attemptId = reservation.attemptId;
+              const assignedPort = reservation.port;
+              const isCurrentAttempt = (): boolean =>
+                latestAttemptByRoom.get(roomId) === attemptId;
+
               const emitStatus: MatchControllerContext['emitStatus'] = (
                 status,
                 detail,
@@ -3065,6 +3559,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 matchError,
                 telemetry,
               ) => {
+                if (!isCurrentAttempt()) {
+                  return;
+                }
                 if (!isMatchStatusActive(status)) {
                   roomManager.clearMatchAttempt(roomId, attemptId);
                 }
@@ -3096,6 +3593,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               const emitTelemetry: MatchControllerContext['emitTelemetry'] = (
                 telemetry,
               ) => {
+                if (!isCurrentAttempt()) {
+                  return;
+                }
                 const updated = roomManager.updateMatchTelemetry(
                   roomId,
                   telemetry,
@@ -3116,6 +3616,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               };
 
               const onMatchArchived = (summary: LastCompletedMatchSummary) => {
+                if (!isCurrentAttempt()) {
+                  return;
+                }
                 const updated = roomManager.setLastCompletedMatch(roomId, summary);
                 if (updated) {
                   broadcastToRoom(roomId, {
@@ -3124,6 +3627,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   });
                 }
               };
+
+              const onCleanupComplete = (cbAttemptId?: string) => {
+                const targetAttemptId = cbAttemptId ?? attemptId;
+                serverPool.release(targetAttemptId);
+                roomManager.clearMatchAttempt(roomId, targetAttemptId);
+              };
+
               const gitSha =
                 process.env.GIT_SHA?.trim() ||
                 process.env.WITHIN_REASON_GIT_SHA?.trim() ||
@@ -3131,183 +3641,197 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 undefined;
 
               if (currentState.mode === 'custom') {
-                const plan = roomManager.buildCustomLaunchPlan(roomId);
-                roomManager.beginMatchAttempt(roomId, plan.hostPort, attemptId);
-                const waitingState = roomManager.updateMatchStatus(
-                  roomId,
-                  'WAITING_FOR_CLIENTS',
-                  'Starting server and waiting for clients',
-                  undefined,
-                  undefined,
-                  emptyTelemetry,
-                );
-                if (waitingState) {
-                  broadcastToRoom(roomId, {
-                    type: 'room_state',
-                    state: waitingState,
-                  });
-                }
-                broadcastToRoom(roomId, {
-                  type: 'match_status',
-                  status: 'WAITING_FOR_CLIENTS',
-                  detail: 'Starting server and waiting for clients',
-                  targetFrame: 0,
-                  telemetry: emptyTelemetry,
-                });
-
+                let plan;
+                let waitingState: RoomState | null = null;
                 let customMutatorArchives: CustomMutatorMountSpec[] | undefined;
-                let mutatorArchiveId: string | undefined;
-                let mutatorSha256: string | undefined;
-                const startGameMode: CustomGameMode =
-                  currentState.customLobby?.gameMode ?? 'standard';
-                const startModePackId = getModePackIdForGameMode(startGameMode);
-                if (
-                  currentState.customLobby &&
-                  startModePackId &&
-                  mutatorService.hasModePack(startModePackId)
-                ) {
-                  const custom = currentState.customLobby;
-                  const built = mutatorService.buildModeArchiveForGameType(
-                    startModePackId,
-                    custom.gameType,
-                    roomId,
-                    custom.enabledCustomUnits,
-                    startGameMode,
-                  );
-                  mutatorArchiveId = built.spec.id;
-                  mutatorSha256 = built.spec.sha256;
-                  customMutatorArchives = [
-                    {
-                      fileName: built.spec.fileName,
-                      archivePath: built.archivePath,
-                      gameType: built.spec.gameType,
-                    },
-                  ];
-                } else if (currentState.customLobby) {
-                  const custom = currentState.customLobby;
-                  const isStandardRoom = startGameMode === 'standard';
-                  const usesStandardComposer =
-                    isStandardRoom &&
-                    (Boolean(custom.tierStart) ||
-                      Boolean(
-                        custom.mutators?.some(
-                          (m) =>
-                            m.id.startsWith('custom-std-') ||
-                            m.id.startsWith('custom-units-'),
-                        ),
-                      ) ||
-                      ((custom.mutators?.length ?? 0) === 0 &&
-                        ((custom.enabledCustomUnits?.length ?? 0) > 0 ||
-                          mutatorService.hasFeaturePack(TELEMETRY_FEATURE_ID))));
-                  if (usesStandardComposer) {
-                    const built = resolveStandardCustomMutators(
-                      roomId,
+                let customArchiveMetadata: MatchArchiveStartMetadata;
+
+                try {
+                  roomManager.beginMatchAttempt(roomId, assignedPort, attemptId);
+                  latestAttemptByRoom.set(roomId, attemptId);
+                  plan = roomManager.buildCustomLaunchPlan(roomId);
+
+                  let mutatorArchiveId: string | undefined;
+                  let mutatorSha256: string | undefined;
+                  const startGameMode: CustomGameMode =
+                    currentState.customLobby?.gameMode ?? 'standard';
+                  const startModePackId = getModePackIdForGameMode(startGameMode);
+                  if (
+                    currentState.customLobby &&
+                    startModePackId &&
+                    mutatorService.hasModePack(startModePackId)
+                  ) {
+                    const custom = currentState.customLobby;
+                    const built = mutatorService.buildModeArchiveForGameType(
+                      startModePackId,
                       custom.gameType,
+                      roomId,
                       custom.enabledCustomUnits,
-                      custom.tierStart,
+                      startGameMode,
                     );
-                    if (built) {
-                      mutatorArchiveId = built.spec.id;
-                      mutatorSha256 = built.spec.sha256;
-                      customMutatorArchives = [
-                        {
-                          fileName: built.spec.fileName,
-                          archivePath: built.archivePath,
-                          gameType: built.spec.gameType,
-                        },
-                      ];
-                    }
-                  } else if (custom.mutators && custom.mutators.length > 0) {
-                    customMutatorArchives = custom.mutators.map((m) => {
-                      const built =
-                        custom.enabledCustomUnits &&
-                        custom.enabledCustomUnits.length > 0 &&
-                        m.id.startsWith('custom-units-')
-                          ? mutatorService.buildComposedUnitsForGameType(
-                              custom.enabledCustomUnits,
-                              custom.gameType,
-                              roomId,
-                              startGameMode,
-                            )
-                          : mutatorService.buildPackForGameType(
-                              m.id,
-                              custom.gameType,
-                              roomId,
-                              startGameMode,
-                            );
-                      mutatorArchiveId = built.spec.id;
-                      mutatorSha256 = built.spec.sha256;
-                      return {
+                    mutatorArchiveId = built.spec.id;
+                    mutatorSha256 = built.spec.sha256;
+                    customMutatorArchives = [
+                      {
                         fileName: built.spec.fileName,
                         archivePath: built.archivePath,
                         gameType: built.spec.gameType,
-                      };
-                    });
+                      },
+                    ];
+                  } else if (currentState.customLobby) {
+                    const custom = currentState.customLobby;
+                    const isStandardRoom = startGameMode === 'standard';
+                    const usesStandardComposer =
+                      isStandardRoom &&
+                      (Boolean(custom.tierStart) ||
+                        Boolean(
+                          custom.mutators?.some(
+                            (m) =>
+                              m.id.startsWith('custom-std-') ||
+                              m.id.startsWith('custom-units-'),
+                          ),
+                        ) ||
+                        ((custom.mutators?.length ?? 0) === 0 &&
+                          ((custom.enabledCustomUnits?.length ?? 0) > 0 ||
+                            mutatorService.hasFeaturePack(TELEMETRY_FEATURE_ID))));
+                    if (usesStandardComposer) {
+                      const built = resolveStandardCustomMutators(
+                        roomId,
+                        custom.gameType,
+                        custom.enabledCustomUnits,
+                        custom.tierStart,
+                      );
+                      if (built) {
+                        mutatorArchiveId = built.spec.id;
+                        mutatorSha256 = built.spec.sha256;
+                        customMutatorArchives = [
+                          {
+                            fileName: built.spec.fileName,
+                            archivePath: built.archivePath,
+                            gameType: built.spec.gameType,
+                          },
+                        ];
+                      }
+                    } else if (custom.mutators && custom.mutators.length > 0) {
+                      customMutatorArchives = custom.mutators.map((m) => {
+                        const built =
+                          custom.enabledCustomUnits &&
+                          custom.enabledCustomUnits.length > 0 &&
+                          m.id.startsWith('custom-units-')
+                            ? mutatorService.buildComposedUnitsForGameType(
+                                custom.enabledCustomUnits,
+                                custom.gameType,
+                                roomId,
+                                startGameMode,
+                              )
+                            : mutatorService.buildPackForGameType(
+                                m.id,
+                                custom.gameType,
+                                roomId,
+                                startGameMode,
+                              );
+                        mutatorArchiveId = built.spec.id;
+                        mutatorSha256 = built.spec.sha256;
+                        return {
+                          fileName: built.spec.fileName,
+                          archivePath: built.archivePath,
+                          gameType: built.spec.gameType,
+                        };
+                      });
+                    }
                   }
-                }
 
-                const teamById = new Map(
-                  plan.customScriptInput.teams.map((t) => [t.teamId, t]),
-                );
-                const archivePlayers: MatchArchivePlayer[] = [
-                  ...plan.customScriptInput.players
-                    .filter((p) => !p.name.startsWith('BAR_AI_Worker_'))
-                    .map((p) => {
-                      const team =
-                        p.teamId !== undefined
-                          ? teamById.get(p.teamId)
-                          : undefined;
+                  const teamById = new Map(
+                    plan.customScriptInput.teams.map((t) => [t.teamId, t]),
+                  );
+                  const archivePlayers: MatchArchivePlayer[] = [
+                    ...plan.customScriptInput.players
+                      .filter((p) => !p.name.startsWith('BAR_AI_Worker_'))
+                      .map((p) => {
+                        const team =
+                          p.teamId !== undefined
+                            ? teamById.get(p.teamId)
+                            : undefined;
+                        return {
+                          name: p.name,
+                          ...(p.teamId !== undefined ? { teamId: p.teamId } : {}),
+                          ...(team
+                            ? { allyTeamId: team.allyTeamId, faction: team.side }
+                            : {}),
+                          isSpectator: p.spectator,
+                          isAi: false,
+                        };
+                      }),
+                    ...plan.customScriptInput.ais.map((ai) => {
+                      const team = teamById.get(ai.teamId);
                       return {
-                        name: p.name,
-                        ...(p.teamId !== undefined ? { teamId: p.teamId } : {}),
+                        name: ai.name,
+                        teamId: ai.teamId,
                         ...(team
                           ? { allyTeamId: team.allyTeamId, faction: team.side }
                           : {}),
-                        isSpectator: p.spectator,
-                        isAi: false,
+                        isSpectator: false,
+                        isAi: true,
+                        aiShortName: ai.shortName,
                       };
                     }),
-                  ...plan.customScriptInput.ais.map((ai) => {
-                    const team = teamById.get(ai.teamId);
-                    return {
-                      name: ai.name,
-                      teamId: ai.teamId,
-                      ...(team
-                        ? { allyTeamId: team.allyTeamId, faction: team.side }
-                        : {}),
-                      isSpectator: false,
-                      isAi: true,
-                      aiShortName: ai.shortName,
-                    };
-                  }),
-                ];
-                const customArchiveMetadata: MatchArchiveStartMetadata = {
-                  roomId,
-                  roomMode: 'custom',
-                  gameMode: startGameMode,
-                  mapName:
-                    plan.customScriptInput.mapName ||
-                    currentState.customLobby?.mapName ||
-                    '',
-                  engineVersion:
-                    currentState.customLobby?.engineVersion ?? '',
-                  gameType:
-                    customMutatorArchives && customMutatorArchives.length > 0
-                      ? customMutatorArchives[customMutatorArchives.length - 1]
-                          .gameType
-                      : plan.customScriptInput.gameType,
-                  ...(gitSha ? { gitSha } : {}),
-                  ...(mutatorArchiveId ? { mutatorArchiveId } : {}),
-                  ...(mutatorSha256 ? { mutatorSha256 } : {}),
-                  players: archivePlayers,
-                  modOptions: plan.customScriptInput.modOptions,
-                };
+                  ];
+                  customArchiveMetadata = {
+                    roomId,
+                    roomMode: 'custom',
+                    gameMode: startGameMode,
+                    mapName:
+                      plan.customScriptInput.mapName ||
+                      currentState.customLobby?.mapName ||
+                      '',
+                    engineVersion:
+                      currentState.customLobby?.engineVersion ?? '',
+                    gameType:
+                      customMutatorArchives && customMutatorArchives.length > 0
+                        ? customMutatorArchives[customMutatorArchives.length - 1]
+                            .gameType
+                        : plan.customScriptInput.gameType,
+                    ...(gitSha ? { gitSha } : {}),
+                    ...(mutatorArchiveId ? { mutatorArchiveId } : {}),
+                    ...(mutatorSha256 ? { mutatorSha256 } : {}),
+                    players: archivePlayers,
+                    modOptions: plan.customScriptInput.modOptions,
+                  };
+
+                  // Mark WAITING_FOR_CLIENTS synchronously before any await
+                  waitingState = roomManager.updateMatchStatus(
+                    roomId,
+                    'WAITING_FOR_CLIENTS',
+                    'Starting server and waiting for clients',
+                    undefined,
+                    undefined,
+                    emptyTelemetry,
+                  );
+                  if (waitingState) {
+                    broadcastToRoom(roomId, {
+                      type: 'room_state',
+                      state: waitingState,
+                    });
+                  }
+                  broadcastToRoom(roomId, {
+                    type: 'match_status',
+                    status: 'WAITING_FOR_CLIENTS',
+                    detail: 'Starting server and waiting for clients',
+                    targetFrame: 0,
+                    telemetry: emptyTelemetry,
+                  });
+                } catch (syncErr) {
+                  serverPool.release(attemptId);
+                  roomManager.clearMatchAttempt(roomId, attemptId);
+                  throw syncErr;
+                }
 
                 try {
                   await matchController.startMatch({
                     roomId,
                     mode: 'custom',
-                    hostPort: plan.hostPort,
+                    hostPort: assignedPort,
+                    attemptId,
                     customScriptInput: plan.customScriptInput,
                     customWorkers: plan.customWorkers,
                     customHumanPlayerNums: plan.customHumanPlayerNums,
@@ -3319,6 +3843,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     emitTelemetry,
                     archiveMetadata: customArchiveMetadata,
                     onMatchArchived,
+                    onCleanupComplete,
                   });
                   try {
                     const playedMap =
@@ -3331,7 +3856,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     // Non-fatal: map popularity tracking must not fail match start
                   }
                 } catch (err) {
+                  serverPool.release(attemptId);
                   roomManager.clearMatchAttempt(roomId, attemptId);
+                  if (!isCurrentAttempt()) {
+                    break;
+                  }
                   const currentStatus = roomManager.hasRoom(roomId)
                     ? roomManager.getRoomState(roomId).matchStatus
                     : 'STOPPED';
@@ -3355,85 +3884,97 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 break;
               }
 
-              const resumeConfig = roomManager.buildResumeConfig(roomId);
-              const expectedClients =
-                resumeConfig.slots.filter(
-                  (s) =>
-                    (s.role === 'human' || s.role === 'spectator') &&
-                    Boolean(s.password),
-                ).length + (resumeConfig.aiWorkers?.length ?? 0);
+              let resumeConfig: ResumeConfigJson;
+              let aiWorkerAssignments: Map<number, AIWorkerTeamAssignment[]>;
+              let demoBuffer: Buffer;
+              let waitingState: RoomState | null = null;
+              let resumeArchiveMetadata: MatchArchiveStartMetadata;
 
-              if (expectedClients < 1) {
-                throw new RoomError(
-                  'NO_PARTICIPANTS',
-                  'At least one claimed slot or AI slot is required to start',
-                  400,
+              try {
+                roomManager.beginMatchAttempt(roomId, assignedPort, attemptId);
+                latestAttemptByRoom.set(roomId, attemptId);
+
+                resumeConfig = roomManager.buildResumeConfig(roomId);
+                const expectedClients =
+                  resumeConfig.slots.filter(
+                    (s) =>
+                      (s.role === 'human' || s.role === 'spectator') &&
+                      Boolean(s.password),
+                  ).length + (resumeConfig.aiWorkers?.length ?? 0);
+
+                if (expectedClients < 1) {
+                  throw new RoomError(
+                    'NO_PARTICIPANTS',
+                    'At least one claimed slot or AI slot is required to start',
+                    400,
+                  );
+                }
+
+                aiWorkerAssignments = roomManager.getAIWorkerAssignments(
+                  roomId,
+                  resumeConfig,
                 );
-              }
+                demoBuffer = roomManager.getDemoBuffer(roomId);
 
-              roomManager.beginMatchAttempt(
-                roomId,
-                resumeConfig.hostPort ?? hostPort,
-                attemptId,
-              );
-              const waitingState = roomManager.updateMatchStatus(
-                roomId,
-                'WAITING_FOR_CLIENTS',
-                'Starting server and waiting for clients',
-                undefined,
-                undefined,
-                emptyTelemetry,
-              );
-              if (waitingState) {
+                const resumeArchivePlayers: MatchArchivePlayer[] =
+                  currentState.slots
+                    .filter((s) => s.mode !== 'unclaimed')
+                    .map((s) => ({
+                      name: s.claimedByName ?? s.originalName,
+                      teamId: s.teamId,
+                      ...(s.allyTeamId !== null && s.allyTeamId !== undefined
+                        ? { allyTeamId: s.allyTeamId }
+                        : {}),
+                      isSpectator: s.mode === 'spectator',
+                      isAi: s.mode === 'ai',
+                      ...(s.aiShortName ? { aiShortName: s.aiShortName } : {}),
+                      ...(s.faction ? { faction: s.faction } : {}),
+                    }));
+                resumeArchiveMetadata = {
+                  roomId,
+                  roomMode: 'resume',
+                  gameMode: 'standard',
+                  mapName: currentState.replay?.mapName ?? '',
+                  engineVersion: currentState.replay?.engineVersion ?? '',
+                  gameType: currentState.replay?.gameType ?? '',
+                  ...(gitSha ? { gitSha } : {}),
+                  players: resumeArchivePlayers,
+                };
+
+                // Mark WAITING_FOR_CLIENTS synchronously before any await
+                waitingState = roomManager.updateMatchStatus(
+                  roomId,
+                  'WAITING_FOR_CLIENTS',
+                  'Starting server and waiting for clients',
+                  undefined,
+                  undefined,
+                  emptyTelemetry,
+                );
+                if (waitingState) {
+                  broadcastToRoom(roomId, {
+                    type: 'room_state',
+                    state: waitingState,
+                  });
+                }
                 broadcastToRoom(roomId, {
-                  type: 'room_state',
-                  state: waitingState,
+                  type: 'match_status',
+                  status: 'WAITING_FOR_CLIENTS',
+                  detail: 'Starting server and waiting for clients',
+                  targetFrame: currentState.targetFrame,
+                  telemetry: emptyTelemetry,
                 });
+              } catch (syncErr) {
+                serverPool.release(attemptId);
+                roomManager.clearMatchAttempt(roomId, attemptId);
+                throw syncErr;
               }
-              broadcastToRoom(roomId, {
-                type: 'match_status',
-                status: 'WAITING_FOR_CLIENTS',
-                detail: 'Starting server and waiting for clients',
-                targetFrame: currentState.targetFrame,
-                telemetry: emptyTelemetry,
-              });
-
-              const aiWorkerAssignments = roomManager.getAIWorkerAssignments(
-                roomId,
-                resumeConfig,
-              );
-              const demoBuffer = roomManager.getDemoBuffer(roomId);
-
-              const resumeArchivePlayers: MatchArchivePlayer[] =
-                currentState.slots
-                  .filter((s) => s.mode !== 'unclaimed')
-                  .map((s) => ({
-                    name: s.claimedByName ?? s.originalName,
-                    teamId: s.teamId,
-                    ...(s.allyTeamId !== null && s.allyTeamId !== undefined
-                      ? { allyTeamId: s.allyTeamId }
-                      : {}),
-                    isSpectator: s.mode === 'spectator',
-                    isAi: s.mode === 'ai',
-                    ...(s.aiShortName ? { aiShortName: s.aiShortName } : {}),
-                    ...(s.faction ? { faction: s.faction } : {}),
-                  }));
-              const resumeArchiveMetadata: MatchArchiveStartMetadata = {
-                roomId,
-                roomMode: 'resume',
-                gameMode: 'standard',
-                mapName: currentState.replay?.mapName ?? '',
-                engineVersion: currentState.replay?.engineVersion ?? '',
-                gameType: currentState.replay?.gameType ?? '',
-                ...(gitSha ? { gitSha } : {}),
-                players: resumeArchivePlayers,
-              };
 
               try {
                 await matchController.startMatch({
                   roomId,
                   mode: 'resume',
-                  hostPort: resumeConfig.hostPort,
+                  hostPort: assignedPort,
+                  attemptId,
                   targetFrame: currentState.targetFrame,
                   demoBuffer,
                   resumeConfig,
@@ -3443,6 +3984,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   emitTelemetry,
                   archiveMetadata: resumeArchiveMetadata,
                   onMatchArchived,
+                  onCleanupComplete,
                 });
                 try {
                   const playedMap = currentState.replay?.mapName;
@@ -3453,7 +3995,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   // Non-fatal: map popularity tracking must not fail match start
                 }
               } catch (err) {
+                serverPool.release(attemptId);
                 roomManager.clearMatchAttempt(roomId, attemptId);
+                if (!isCurrentAttempt()) {
+                  break;
+                }
                 const currentStatus = roomManager.hasRoom(roomId)
                   ? roomManager.getRoomState(roomId).matchStatus
                   : 'STOPPED';
@@ -3484,7 +4030,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             }
 
             case 'force_start': {
-              if (!auth.isHost) {
+              if (!liveRole.isHost) {
                 throw new RoomError(
                   'FORBIDDEN',
                   'Only the host can force start the match',
@@ -3511,32 +4057,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             }
 
             case 'stop_match': {
-              if (!auth.isHost) {
+              if (!liveRole.isHost) {
                 throw new RoomError(
                   'FORBIDDEN',
                   'Only the host can stop the match',
                   403,
                 );
               }
-              await matchController.stopMatch(roomId);
-              if (roomManager.getRoomState(roomId).matchStatus !== 'STOPPED') {
-                const stoppedState = roomManager.updateMatchStatus(
-                  roomId,
-                  'STOPPED',
-                  'Match stopped by host',
-                );
-                if (stoppedState) {
-                  broadcastToRoom(roomId, {
-                    type: 'room_state',
-                    state: stoppedState,
-                  });
-                }
-                broadcastToRoom(roomId, {
-                  type: 'match_status',
-                  status: 'STOPPED',
-                  detail: 'Match stopped by host',
-                });
-              }
+              await stopRoomMatchSafely(roomId, 'Match stopped by host');
               break;
             }
 
@@ -3590,9 +4118,21 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   );
 
   const close = async (): Promise<void> => {
-    const activeRoomId = roomManager.getActiveRoomId();
-    if (activeRoomId) {
-      await matchController.stopMatch(activeRoomId).catch(() => {});
+    const reservationsBeforeClose = serverPool.listReservations();
+    if (matchController.stopAllMatches) {
+      await matchController.stopAllMatches().catch(() => {});
+    } else {
+      const roomIds = new Set([
+        ...roomManager.listRoomIds(),
+        ...reservationsBeforeClose.map((r) => r.roomId),
+      ]);
+      await Promise.all(
+        [...roomIds].map((id) => matchController.stopMatch(id).catch(() => {})),
+      );
+    }
+    for (const res of serverPool.listReservations()) {
+      serverPool.release(res.attemptId);
+      roomManager.clearMatchAttempt(res.roomId, res.attemptId);
     }
     roomManager.dispose();
 
@@ -3613,7 +4153,16 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
   };
 
-  return { app, server, wss, roomManager, matchArchiveService, close };
+  return {
+    app,
+    server,
+    wss,
+    roomManager,
+    matchArchiveService,
+    serverPool,
+    browserSessionStore,
+    close,
+  };
 }
 
 function isMainEntrypoint(): boolean {
@@ -3624,7 +4173,7 @@ function isMainEntrypoint(): boolean {
 
 if (isMainEntrypoint()) {
   const httpPort = Number(process.env.PORT ?? 3000);
-  const hostPort = Number(process.env.BAR_HOST_PORT ?? DEFAULT_HOST_PORT);
+  const poolConfig = parseMultiLobbyConfig(process.env);
   const hostIp = process.env.BAR_HOST_IP;
   const parsedMaxAIs = Number(
     process.env.WITHIN_REASON_MAX_AIS_PER_WORKER ??
@@ -3647,14 +4196,18 @@ if (isMainEntrypoint()) {
 
   const serverApp = createServerApp({
     hostSecret,
-    hostPort,
+    hostPort: poolConfig.basePort,
+    maxGameServers: poolConfig.maxGameServers,
+    lobbyIdleTimeoutMinutes: poolConfig.lobbyIdleTimeoutMinutes,
+    hostDisconnectGraceSeconds: poolConfig.hostDisconnectGraceSeconds,
     hostIp,
     maxAIsPerWorker,
   });
 
   serverApp.server.listen(httpPort, '0.0.0.0', () => {
+    const maxPort = poolConfig.basePort + poolConfig.maxGameServers - 1;
     console.log(
-      `[within-reason] Lobby server listening on http://0.0.0.0:${httpPort} (UDP hostPort=${hostPort}, maxAIsPerWorker=${maxAIsPerWorker})`,
+      `[within-reason] Lobby server listening on http://0.0.0.0:${httpPort} (UDP ports=${poolConfig.basePort}-${maxPort}, maxGameServers=${poolConfig.maxGameServers}, idleTimeoutMin=${poolConfig.lobbyIdleTimeoutMinutes}, hostGraceSec=${poolConfig.hostDisconnectGraceSeconds}, maxAIsPerWorker=${maxAIsPerWorker})`,
     );
   });
 
