@@ -77,7 +77,7 @@ local maxLives = 20
 local prepMode = "timed" -- "timed" | "manual" | "auto"
 local prepSeconds = 20
 local prepRemainingFrames = 20 * SIM_FPS
-local waveSpawnedAny = false
+local waveAllDispatched = false
 
 local gameOverAtFrame = nil
 local gameOverWinnerAllyTeam = nil
@@ -682,7 +682,9 @@ local function spawnCreepEntry(entry)
 	local facing = facingFromDir(targetWp.x - sx, targetWp.z - sz)
 
 	local creepTeam = td.creepTeam or 1
+	td.spawningTdUnit = true
 	local unitID = spCreateUnit(ud.id, sx, sy, sz, facing, creepTeam, false)
+	td.spawningTdUnit = false
 	if not unitID then
 		return nil
 	end
@@ -748,7 +750,6 @@ local function spawnCreepEntry(entry)
 
 	creeps[unitID] = meta
 	activeCreepCount = activeCreepCount + 1
-	waveSpawnedAny = true
 
 	if spSetUnitRulesParam then
 		spSetUnitRulesParam(unitID, "td_creep_wave", currentWave, PUBLIC_PARAM)
@@ -950,7 +951,7 @@ local function startNextWave(curFrame)
 	currentWave = nextNum
 	state = "WAVE_ACTIVE"
 	prepRemainingFrames = 0
-	waveSpawnedAny = false
+	waveAllDispatched = false
 
 	-- Schedule staggered spawns across all arena lanes
 	local laneCursor = 0
@@ -1207,6 +1208,9 @@ function gadget:GameFrame(frame)
 			updateCreepsAliveParam()
 		end
 	end
+	if state == "WAVE_ACTIVE" and #spawnQueue == 0 then
+		waveAllDispatched = true
+	end
 
 	-- Staggered 15-frame bucketed waypoint navigation & leak checks
 	local bucket = frame % NAV_BUCKET_COUNT
@@ -1245,7 +1249,7 @@ function gadget:GameFrame(frame)
 			end
 		end
 	elseif state == "WAVE_ACTIVE" then
-		if waveSpawnedAny and activeCreepCount <= 0 and #spawnQueue == 0 then
+		if waveAllDispatched and activeCreepCount <= 0 and #spawnQueue == 0 then
 			enterPrepAfterWave(frame)
 		end
 	end

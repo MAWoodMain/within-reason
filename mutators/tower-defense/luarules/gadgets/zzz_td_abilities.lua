@@ -33,8 +33,11 @@ local spGetUnitHealth = Spring.GetUnitHealth
 local spSetUnitHealth = Spring.SetUnitHealth
 local spSetUnitCloak = Spring.SetUnitCloak
 local spSetUnitStealth = Spring.SetUnitStealth
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spGetGroundHeight = Spring.GetGroundHeight
 local spSpawnCEG = Spring.SpawnCEG
+
+local CMD_CLOAK = CMD and CMD.CLOAK
 
 local mathMax = math.max
 local stringLower = string.lower
@@ -104,16 +107,19 @@ local function isFiniteNumber(v)
 end
 
 local function isBossCreep(unitID, creepMeta, maxHp)
-	if creepMeta and creepMeta.isBoss then
-		return true
-	end
-	local domains = creepMeta and creepMeta.domains
-	if type(domains) == "table" then
-		for i = 1, #domains do
-			if domains[i] == "boss" then
-				return true
+	if creepMeta ~= nil then
+		if creepMeta.isBoss == true then
+			return true
+		end
+		local domains = creepMeta.domains
+		if type(domains) == "table" then
+			for i = 1, #domains do
+				if domains[i] == "boss" then
+					return true
+				end
 			end
 		end
+		return false
 	end
 	return (maxHp ~= nil and maxHp >= 5000)
 end
@@ -229,14 +235,21 @@ local function castJunoPulse(wx, wz, curFrame)
 				spSetUnitRulesParam(u, "td_revealed_until", revealUntil, PUBLIC_PARAM)
 			end
 			if stealthMap[u] then
-				if spSetUnitCloak then
-					spSetUnitCloak(u, false)
-				end
-				if spSetUnitStealth then
-					spSetUnitStealth(u, false)
-				end
-				if spSetUnitRulesParam then
-					spSetUnitRulesParam(u, "td_stealth_revealed", 1, PUBLIC_PARAM)
+				if td.SetStealthCreepRevealed then
+					td.SetStealthCreepRevealed(u, true)
+				else
+					if spGiveOrderToUnit and CMD_CLOAK then
+						spGiveOrderToUnit(u, CMD_CLOAK, { 0 }, 0)
+					end
+					if spSetUnitCloak then
+						spSetUnitCloak(u, false, 10000)
+					end
+					if spSetUnitStealth then
+						spSetUnitStealth(u, false)
+					end
+					if spSetUnitRulesParam then
+						spSetUnitRulesParam(u, "td_stealth_revealed", 1, PUBLIC_PARAM)
+					end
 				end
 			end
 
