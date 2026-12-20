@@ -3431,7 +3431,9 @@ export function createMatchRunnerController(
           });
         }
       } catch (err) {
-        finalizeEntry();
+        if (!(err instanceof MatchCancelledError)) {
+          finalizeEntry();
+        }
         throw err;
       }
     },

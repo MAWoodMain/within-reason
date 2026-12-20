@@ -1298,7 +1298,7 @@ export class RoomBrowserView {
       busy = true;
       errorEl.hidden = true;
       submitBtn.disabled = true;
-      submitBtn.textContent = options.asSpectator ? 'Joining…' : 'Joining…';
+      submitBtn.textContent = options.asSpectator ? 'Spectating…' : 'Joining…';
 
       try {
         const joined = await joinRoom({
