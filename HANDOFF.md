@@ -6,16 +6,21 @@ Read this file first when starting or resuming any session on `/home/matt/code/w
 
 ## Current State
 
-- **Active Phase:** Within Reason — Tower Defense Custom Game Mode (`feat/tower-defense-mode`, `2026-12-20`).
-- **Last Completed Milestone:** Implemented, audited, and balance-tested the full Co-op **Tower Defense (`td`)** custom game mode (`mutators/tower-defense/`, `shared/src/tdCatalog.ts`, `server/src/rooms/tdTweakDefs.ts`, `roomManager.ts`, `server/src/index.ts`, `mutatorService.ts`, `web/` TD lobby UI, and `scripts/verify-td.mjs`). Features frame-0 sculpted `4480 × 3200` elmo recessed-track arenas with flat elevated build terraces and invincible walls across 4 preset layouts (`Serpentine`, `Spiral`, `Dual Merge`, `U-Bend`), zero-unit global builder UI, shared co-op Metal with `1,000,000` storage + hidden infinite Energy, 14 curated factionless BAR turrets + 16 multi-domain creeps (Standard, Swarm, Fast, Armored, Stealth, Air, Boss), lobby-configurable tower roster & wave domains, drop-in custom TD pack contract (`modes: ["td"]` + `splitInto`), native BAR XP + `+10%`/rank damage bonus + Force Level Up + 75% Sell refund, EMP & Juno cooldown abilities, togglable build timer + Next-Wave warnings, strict clean-mode LuaUI (240/330 stock BYAR widgets suppressed, 0 stray HUD elements, `gui_rank_icons_gl4.lua` preserved), and isolated headless Recoil verification (`npm run verify:td` — mechanics, 330-widget UI audit, and endless survival balance clearing 16 waves before `DEFEAT` on Wave 17).
+- **Active Phase:** Within Reason — Production Live Telemetry, Match Archive, Co-op Tower Defense (incl. Skyfair pack), & Admin Portal (`master`, `2026-12-20`).
+- **Last Completed Milestones:**
+  - **Tower Defense + Skyfair Pack (PR #6):** Full co-op Tower Defense mode (`mutators/tower-defense/`, `scripts/verify-td.mjs`), Skyfair custom creep pack (`modes: ["td"]` + `splitInto`), and Whaletail Pier map support.
+  - **Match Archive, Universal In-Game Bug Reporting, Passive Telemetry, Post-Game Interviews & Admin Portal (PR #7):** 10 GiB rolling `/data/match-archive` (`MatchArchiveService`), Recoil `GAME_LUAMSG` decoding, `!bug`/`!balance`/`!ui`/`!lag` chat + `gui_wr_bug_report.lua` (`F9` + 30-line client console error ring buffer) + `zzz_wr_telemetry.lua` auto-injected into all custom matches, optional dismissible `PostGameInterview` lobby card, fail-closed `/admin` Web Portal & Bearer Machine API (`/api/admin/*`), zero-popup CLI (`npm run fetch:matches`), and live Recoil E2E verification (`npm run verify:telemetry`).
+  - **2+ Player Fixed-Start Auto-Launch Fix (PR #8):** `MatchRunner` automatically sends `/forcestart` for `StartPosType = 0` matches (TD co-op & multiplayer MOBA) once all expected players/AI workers finish loading (`PLAYER_JOINED`), and TD gadgets guard gameplay `RecvLuaMsg` calls until `GameStart()`.
 - **Git Repo:** `/home/matt/code/within-reason` → `https://github.com/MAWoodMain/within-reason` (GHCR package `ghcr.io/mawoodmain/within-reason:latest`).
-- **Quickstart & Unraid Deployment:** See `README.md` and `docs/UNRAID_DEPLOY.md`.
+- **Quickstart, Telemetry & Unraid Deployment:** See `README.md`, `docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`, and `docs/UNRAID_DEPLOY.md`.
 
 ---
 
 ## Key Documents
 
 - **Quickstart ("How to Run With Friends"):** `README.md`
+- **Match Telemetry, Error Review & Debugging Guide (For Agents):** `docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`
+- **Unraid Deployment & Container Update Guide:** `docs/UNRAID_DEPLOY.md`
 - **Approved Design Spec:** `docs/superpowers/specs/2026-12-17-bar-resume-design.md`
 - **Upstream Sources & Protocol Reference:** `docs/SOURCES.md`
 - **Development Notebook (update at every milestone!):** `docs/DEV_NOTEBOOK.md`
@@ -51,3 +56,6 @@ Read this file first when starting or resuming any session on `/home/matt/code/w
 - [x] Phase 4: Custom Multiplayer Lobbies (Map Catalog, Startbox Polygons, Dynamic ModOptions, Granular Custom Unit Mutators, Presets, Live Spectators)
 - [x] Phase 5: Summoner's Rift 5v5 MOBA Mode (`mutators/moba-rift/` — Champions, Abilities, Shop, Audio Pack, Jungle/Epics, Role-Aware Bot AI, 5-Round Balance Tuning)
 - [x] Phase 6: Docker/GHCR CI, Unraid Production Deployment (`bar.mawood.me`), and Polished Visual Documentation (`README.md` + `docs/images/`)
+- [x] Phase 7: Co-op Tower Defense Mode (`mutators/tower-defense/`), Custom TD Pack Contract (`Skyfair`), & Headless Verifier (`npm run verify:td`)
+- [x] Phase 8: 10 GiB Match Archive, Universal In-Game Bug Reporting, Passive Telemetry, Post-Game Interviews, Admin Portal & Machine API (`npm run fetch:matches`, `npm run verify:telemetry`)
+- [x] Phase 9: Multi-player `StartPosType = 0` Auto-Start (`MatchRunner`) & TD Pregame `RecvLuaMsg` Guards
