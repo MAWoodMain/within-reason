@@ -210,7 +210,7 @@ export function groupSlotsByAllyTeam(slots: RoomSlot[]): GroupedSlots {
 export function getSlotActionModel(
   slot: RoomSlot,
   currentMemberId: string | null,
-  isHost: boolean,
+  canEdit: boolean,
   isMatchActive: boolean,
 ): SlotActionModel {
   const isClaimedBySelf =
@@ -243,8 +243,8 @@ export function getSlotActionModel(
 
   const isSpectator = slot.originalStatus === 'spectator' || slot.mode === 'spectator';
   const canClaim = !isClaimedBySelf && !isClaimedByOther;
-  const canUnclaim = isClaimedBySelf || (isHost && isClaimedByOther);
-  const canToggleAi = isHost && !isSpectator;
+  const canUnclaim = isClaimedBySelf || (canEdit && isClaimedByOther);
+  const canToggleAi = canEdit && !isSpectator;
 
   let statusNote = 'Open (/take)';
   if (isClaimedBySelf) {
@@ -466,10 +466,10 @@ export interface InGameSlotBadge {
 
 export function getBulkAiActionState(
   slots: RoomSlot[],
-  isHost: boolean,
+  canEdit: boolean,
   isMatchActive: boolean,
 ): BulkAiActionState {
-  if (!isHost) {
+  if (!canEdit) {
     return {
       visible: false,
       canFillAi: false,

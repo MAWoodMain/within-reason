@@ -79,7 +79,7 @@ export class ReplayPreview {
   private loadError = '';
 
   private roomState: RoomState | null = null;
-  private isHost = false;
+  private canEdit = false;
   private locked = true;
   private displayFrame = 1;
 
@@ -112,7 +112,7 @@ export class ReplayPreview {
     this.props = props;
   }
 
-  render(state: RoomState, token: string, isHost: boolean): void {
+  render(state: RoomState, token: string, canEdit: boolean): void {
     if (!state.replay) {
       clearChildren(this.root);
       this.mountedReplayKey = null;
@@ -121,8 +121,8 @@ export class ReplayPreview {
     const replayKey = `${state.roomId}:${state.replay.gameId}:${state.replay.unixTime}:${state.replay.totalFrames}`;
     const replayChanged = this.mountedReplayKey !== replayKey;
     this.roomState = state;
-    this.isHost = isHost;
-    this.locked = !isHost || isMatchStatusActive(state.matchStatus);
+    this.canEdit = canEdit;
+    this.locked = !canEdit || isMatchStatusActive(state.matchStatus);
 
     this.teamColorMap = buildTeamColorMap(state.replay.teams);
     this.playerAllyMap.clear();
@@ -492,8 +492,8 @@ export class ReplayPreview {
       this.chartCanvas.classList.toggle('is-scrubbable', !this.locked);
     }
     if (this.chartHintEl) {
-      if (!this.isHost) {
-        this.chartHintEl.textContent = 'Host playhead';
+      if (!this.canEdit) {
+        this.chartHintEl.textContent = 'Host / editor playhead';
       } else if (this.locked) {
         this.chartHintEl.textContent = 'Locked while live';
       } else {

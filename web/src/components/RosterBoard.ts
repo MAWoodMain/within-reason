@@ -82,6 +82,8 @@ export interface RosterBoardProps {
     startBranch?: TierStartBranch | null;
   }) => void;
   onKickMember?: (memberId: string) => void;
+  onGrantEditAccess?: (memberId: string) => void;
+  onRevokeEditAccess?: (memberId: string) => void;
 }
 
 interface BotOptionSpec {
@@ -200,6 +202,7 @@ export class RosterBoard {
     state: RoomState;
     currentMemberId: string | null;
     isHost: boolean;
+    isEditor: boolean;
   } | null = null;
 
   private readonly onDocClick = (e: MouseEvent): void => {
@@ -236,6 +239,7 @@ export class RosterBoard {
         this.latestArgs.state,
         this.latestArgs.currentMemberId,
         this.latestArgs.isHost,
+        this.latestArgs.isEditor,
       );
     }
   }
@@ -274,6 +278,7 @@ export class RosterBoard {
         this.latestArgs.state,
         this.latestArgs.currentMemberId,
         this.latestArgs.isHost,
+        this.latestArgs.isEditor,
       );
     }
   }
@@ -332,30 +337,150 @@ export class RosterBoard {
     state: RoomState,
     currentMemberId: string | null,
     isHost: boolean,
+    isEditor = false,
   ): void {
-    this.latestArgs = { state, currentMemberId, isHost };
+    this.latestArgs = { state, currentMemberId, isHost, isEditor };
     clearChildren(this.root);
 
     if (state.mode === 'custom' && state.customLobby) {
-      this.renderCustomLobby(state, currentMemberId, isHost);
+      this.renderCustomLobby(state, currentMemberId, isHost, isEditor);
       return;
     }
 
     this.openAddBotKey = null;
     this.openBonusSlot = null;
     this.syncDocListeners();
-    this.renderResumeLobby(state, currentMemberId, isHost);
+    this.renderResumeLobby(state, currentMemberId, isHost, isEditor);
+  }
+
+  private makeEditAccessButton(member: RoomMember): HTMLButtonElement {
+    const isEditor = Boolean(member.isEditor);
+    const btn = el('button', {
+      className: `btn btn-ghost btn-xs slot-editor-btn ${isEditor ? 'is-revoke' : 'is-grant'}`,
+      text: isEditor ? 'Revoke edit access' : 'Grant edit access',
+      attrs: {
+        type: 'button',
+        'aria-label': isEditor
+          ? `Revoke edit access from ${member.displayName}`
+          : `Grant edit access to ${member.displayName}`,
+        'data-member-id': member.memberId,
+        'data-editor-action': isEditor ? 'revoke' : 'grant',
+      },
+    });
+    btn.addEventListener('click', () => {
+      if (isEditor) {
+        this.props.onRevokeEditAccess?.(member.memberId);
+      } else {
+        this.props.onGrantEditAccess?.(member.memberId);
+      }
+    });
+    return btn;
+  }
+
+  private renderUnseatedMembersBlock(
+    state: RoomState,
+    currentMemberId: string | null,
+    isHost: boolean,
+    activeMatch: boolean,
+  ): HTMLElement | null {
+    const seatedMemberIds = new Set<string>();
+    for (const slot of state.slots) {
+      if (slot.claimedByMemberId) {
+        seatedMemberIds.add(slot.claimedByMemberId);
+      }
+    }
+    const unseated = state.members.filter(
+      (m) => !seatedMemberIds.has(m.memberId),
+    );
+    if (unseated.length === 0) {
+      return null;
+    }
+
+    const block = el(
+      'div',
+      { className: 'unseated-members-block' },
+      el(
+        'div',
+        { className: 'spectators-header' },
+        el('h3', {
+          className: 'spectators-title',
+          text: `Unseated Members (${unseated.length})`,
+        }),
+      ),
+    );
+
+    const list = el('ul', { className: 'slot-list slot-list-unseated' });
+    for (const member of unseated) {
+      const isSelf =
+        currentMemberId !== null && member.memberId === currentMemberId;
+      const card = el(
+        'li',
+        {
+          className: `slot-card ${isSelf ? 'is-mine' : ''}`.trim(),
+        },
+        el(
+          'div',
+          { className: 'slot-name-row' },
+          el('span', {
+            className: 'slot-original-name',
+            text: member.displayName,
+          }),
+          member.isHost
+            ? el('span', { className: 'role-tag', text: 'HOST' })
+            : null,
+          !member.isHost && member.isEditor
+            ? el('span', { className: 'role-tag is-editor', text: 'EDITOR' })
+            : null,
+          isSelf
+            ? el('span', { className: 'role-tag is-you', text: 'YOU' })
+            : null,
+          !member.connected
+            ? el('span', { className: 'role-tag is-offline', text: 'OFFLINE' })
+            : null,
+        ),
+      );
+
+      if (isHost && !member.isHost && !isSelf) {
+        const controls = el('div', { className: 'slot-controls' });
+        controls.append(this.makeEditAccessButton(member));
+        if (!activeMatch && this.props.onKickMember) {
+          const kickBtn = el('button', {
+            className: 'btn btn-ghost btn-xs slot-kick-btn',
+            text: 'Kick',
+            attrs: {
+              type: 'button',
+              'aria-label': `Kick ${member.displayName}`,
+            },
+          });
+          kickBtn.addEventListener('click', () => {
+            this.props.onKickMember?.(member.memberId);
+          });
+          controls.append(kickBtn);
+        }
+        card.append(controls);
+      }
+
+      list.append(card);
+    }
+
+    block.append(list);
+    return block;
   }
 
   private renderResumeLobby(
     state: RoomState,
     currentMemberId: string | null,
     isHost: boolean,
+    isEditor: boolean,
   ): void {
+    const canEdit = isHost || isEditor;
     const activeMatch = isMatchStatusActive(state.matchStatus);
     const connectedPlayerNums = state.matchTelemetry?.connectedPlayerNums;
     const playerStates = state.matchTelemetry?.playerStates;
-    const bulkModel = getBulkAiActionState(state.slots, isHost, activeMatch);
+    const membersById = new Map<string, RoomMember>(
+      state.members.map((m) => [m.memberId, m]),
+    );
+    const bulkModel = getBulkAiActionState(state.slots, canEdit, activeMatch);
     const teamColors = buildTeamColorMap(state.replay?.teams ?? []);
     const grouped = groupSlotsByAllyTeam(state.slots);
 
@@ -473,8 +598,10 @@ export class RosterBoard {
               slot,
               state.targetFrame,
               teamColors.get(slot.teamId) ?? '#38bdf8',
+              membersById,
               currentMemberId,
               isHost,
+              canEdit,
               activeMatch,
               state.matchStatus,
               connectedPlayerNums,
@@ -531,8 +658,10 @@ export class RosterBoard {
             slot,
             state.targetFrame,
             '#64748b',
+            membersById,
             currentMemberId,
             isHost,
+            canEdit,
             activeMatch,
             state.matchStatus,
             connectedPlayerNums,
@@ -552,6 +681,16 @@ export class RosterBoard {
 
     section.append(specSection);
 
+    const unseatedBlock = this.renderUnseatedMembersBlock(
+      state,
+      currentMemberId,
+      isHost,
+      activeMatch,
+    );
+    if (unseatedBlock) {
+      section.append(unseatedBlock);
+    }
+
     this.root.append(section);
   }
 
@@ -559,7 +698,9 @@ export class RosterBoard {
     state: RoomState,
     currentMemberId: string | null,
     isHost: boolean,
+    isEditor: boolean,
   ): void {
+    const canEdit = isHost || isEditor;
     const custom = state.customLobby!;
     const isMoba = isMobaRoom(state);
     const isTd = isTdRoom(state);
@@ -567,7 +708,7 @@ export class RosterBoard {
     const tierStartTier: TierStartTier | null =
       !isMoba && !isTd ? (custom.tierStart?.tier ?? null) : null;
     const activeMatch = isMatchStatusActive(state.matchStatus);
-    const locked = !isHost || activeMatch;
+    const locked = !canEdit || activeMatch;
 
     if (locked) {
       this.openAddBotKey = null;
@@ -616,7 +757,7 @@ export class RosterBoard {
           text: `MOBA • Max ${MOBA_MAX_PLAYERS_PER_SIDE}v${MOBA_MAX_PLAYERS_PER_SIDE}`,
         }),
       );
-      if (isHost) {
+      if (canEdit) {
         const balanceBtn = el('button', {
           className: 'btn btn-secondary btn-sm',
           text: 'Balance Teams',
@@ -630,7 +771,7 @@ export class RosterBoard {
         });
         toolbar.append(balanceBtn);
       }
-    } else if (isHost) {
+    } else if (canEdit) {
       const formatGroup = el('div', {
         className: 'format-segmented-control',
         attrs: { role: 'group', 'aria-label': 'Game Format' },
@@ -817,7 +958,7 @@ export class RosterBoard {
         ffaActions.append(joinFfaBtn);
       }
 
-      if (isHost) {
+      if (canEdit) {
         const targetAllyId = custom.allyTeams[0]?.allyTeamId ?? 0;
         ffaActions.append(
           this.renderAddBotControl('ffa', targetAllyId, 'FFA', activeMatch),
@@ -856,7 +997,7 @@ export class RosterBoard {
         const list = el('ul', { className: 'slot-list ffa-slot-grid' });
         for (const slot of combatSlots) {
           list.append(
-              this.renderCustomSlotCard(
+            this.renderCustomSlotCard(
               slot,
               custom.allyTeams.length,
               true,
@@ -864,6 +1005,7 @@ export class RosterBoard {
               membersById,
               currentMemberId,
               isHost,
+              canEdit,
               activeMatch,
               locked,
               state.matchStatus,
@@ -954,7 +1096,7 @@ export class RosterBoard {
         col.style.borderTopWidth = '2px';
         col.style.borderTopColor = teamColor;
 
-        if (isHost && !activeMatch && !isTd) {
+        if (canEdit && !activeMatch && !isTd) {
           col.addEventListener('dragover', (e) => {
             if (
               isSideFull ||
@@ -1032,7 +1174,7 @@ export class RosterBoard {
           colActions.append(joinTeamBtn);
         }
 
-        if (isHost && !isTd) {
+        if (canEdit && !isTd) {
           colActions.append(
             this.renderAddBotControl(
               `team:${allyId}`,
@@ -1093,6 +1235,7 @@ export class RosterBoard {
                 membersById,
                 currentMemberId,
                 isHost,
+                canEdit,
                 activeMatch,
                 locked,
                 state.matchStatus,
@@ -1177,6 +1320,9 @@ export class RosterBoard {
             member?.isHost
               ? el('span', { className: 'role-tag', text: 'HOST' })
               : null,
+            !member?.isHost && member?.isEditor
+              ? el('span', { className: 'role-tag is-editor', text: 'EDITOR' })
+              : null,
             isSelf
               ? el('span', { className: 'role-tag is-you', text: 'YOU' })
               : null,
@@ -1189,25 +1335,28 @@ export class RosterBoard {
           ),
         );
 
-        if (
-          isHost &&
-          slot.claimedByMemberId &&
-          !isSelf &&
-          !member?.isHost &&
-          !activeMatch
-        ) {
-          const kickBtn = el('button', {
-            className: 'btn btn-ghost btn-xs slot-kick-btn',
-            text: 'Kick',
-            attrs: {
-              type: 'button',
-              'aria-label': `Kick ${slot.claimedByName ?? member?.displayName ?? slot.originalName}`,
-            },
-          });
-          kickBtn.addEventListener('click', () => {
-            this.props.onKickMember?.(slot.claimedByMemberId!);
-          });
-          card.append(el('div', { className: 'slot-controls' }, kickBtn));
+        if (isHost && slot.claimedByMemberId && !isSelf && !member?.isHost) {
+          const specControls = el('div', { className: 'slot-controls' });
+          if (member) {
+            specControls.append(this.makeEditAccessButton(member));
+          }
+          if (!activeMatch) {
+            const kickBtn = el('button', {
+              className: 'btn btn-ghost btn-xs slot-kick-btn',
+              text: 'Kick',
+              attrs: {
+                type: 'button',
+                'aria-label': `Kick ${slot.claimedByName ?? member?.displayName ?? slot.originalName}`,
+              },
+            });
+            kickBtn.addEventListener('click', () => {
+              this.props.onKickMember?.(slot.claimedByMemberId!);
+            });
+            specControls.append(kickBtn);
+          }
+          if (specControls.children.length > 0) {
+            card.append(specControls);
+          }
         }
 
         specList.append(card);
@@ -1223,6 +1372,17 @@ export class RosterBoard {
     }
 
     section.append(specSection);
+
+    const unseatedBlock = this.renderUnseatedMembersBlock(
+      state,
+      currentMemberId,
+      isHost,
+      activeMatch,
+    );
+    if (unseatedBlock) {
+      section.append(unseatedBlock);
+    }
+
     this.root.append(section);
   }
 
@@ -1419,11 +1579,11 @@ export class RosterBoard {
   private renderBonusControl(
     slot: RoomSlot,
     displayName: string,
-    isHost: boolean,
-    hostLocked: boolean,
+    canEditRole: boolean,
+    editLocked: boolean,
   ): HTMLElement | null {
     const handicap = Math.max(0, Math.min(100, slot.handicap ?? 0));
-    const canEdit = isHost && !hostLocked;
+    const canEdit = canEditRole && !editLocked;
 
     if (handicap === 0 && !canEdit) {
       return null;
@@ -1613,8 +1773,9 @@ export class RosterBoard {
     membersById: Map<string, RoomMember>,
     currentMemberId: string | null,
     isHost: boolean,
+    canEdit: boolean,
     activeMatch: boolean,
-    hostLocked: boolean,
+    editLocked: boolean,
     matchStatus: MatchStatus,
     connectedPlayerNums: readonly number[] | undefined,
     playerStates: Record<number, PlayerLoadState> | undefined,
@@ -1626,7 +1787,7 @@ export class RosterBoard {
       currentMemberId !== null && slot.claimedByMemberId === currentMemberId;
     const isBot = slot.mode === 'ai';
     const isHuman = slot.mode === 'human';
-    const canEditAppearance = !activeMatch && (isHost || isSelf);
+    const canEditAppearance = !activeMatch && (canEdit || isSelf);
     const member = slot.claimedByMemberId
       ? membersById.get(slot.claimedByMemberId) ?? null
       : null;
@@ -1638,8 +1799,8 @@ export class RosterBoard {
       playerStates,
     );
 
-    const canDrag = isHost && !activeMatch && !isFfa && !isTd;
-    const isBonusOpen = this.openBonusSlot === slot.playerNum && !hostLocked;
+    const canDrag = canEdit && !activeMatch && !isFfa && !isTd;
+    const isBonusOpen = this.openBonusSlot === slot.playerNum && !editLocked;
 
     const cardClasses = ['slot-card', 'custom-slot-card'];
     if (isSelf) cardClasses.push('is-mine');
@@ -1715,7 +1876,7 @@ export class RosterBoard {
 
     const bonusControl = isTd
       ? null
-      : this.renderBonusControl(slot, displayName, isHost, hostLocked);
+      : this.renderBonusControl(slot, displayName, canEdit, editLocked);
 
     const statusBadge = liveBadge
       ? el('span', {
@@ -1746,6 +1907,9 @@ export class RosterBoard {
         { className: 'custom-slot-badges' },
         isBot ? el('span', { className: 'role-tag role-tag-bot', text: 'AI' }) : null,
         member?.isHost ? el('span', { className: 'role-tag', text: 'HOST' }) : null,
+        !member?.isHost && member?.isEditor
+          ? el('span', { className: 'role-tag is-editor', text: 'EDITOR' })
+          : null,
         isSelf ? el('span', { className: 'role-tag is-you', text: 'YOU' }) : null,
         bonusControl,
         statusBadge,
@@ -1758,7 +1922,7 @@ export class RosterBoard {
     const controlsRow = el('div', { className: 'custom-slot-controls-row' });
 
     if (isMoba) {
-      const canEditLane = !activeMatch && (isHost || isSelf);
+      const canEditLane = !activeMatch && (canEdit || isSelf);
       const currentLane = slot.lane ?? '';
       const laneMeta = MOBA_LANES.find((l) => l.key === slot.lane);
       if (canEditLane) {
@@ -1811,7 +1975,7 @@ export class RosterBoard {
     }
 
     if (!isMoba && tierStartTier !== null && (isHuman || isBot)) {
-      const canEditBranch = !activeMatch && (isHost || isSelf);
+      const canEditBranch = !activeMatch && (canEdit || isSelf);
       const seaAllowed = isSeaBranchAllowed(tierStartTier);
       const rawBranch: TierStartBranch = slot.startBranch ?? 'auto';
       const currentBranch: TierStartBranch =
@@ -1873,7 +2037,7 @@ export class RosterBoard {
       }
     }
 
-    if (isBot && !hostLocked && (slot.aiShortName ?? 'BARb') === 'BARb') {
+    if (isBot && !editLocked && (slot.aiShortName ?? 'BARb') === 'BARb') {
       const currentProfile = slot.aiOptions?.profile ?? 'hard';
       const pills = el('div', {
         className: 'bot-difficulty-pills',
@@ -1908,7 +2072,7 @@ export class RosterBoard {
 
     const hostActions = el('div', { className: 'custom-slot-host-actions' });
 
-    if (isHost && !activeMatch) {
+    if (canEdit && !activeMatch) {
       if (!isFfa && allyTeamCount > 1 && slot.allyTeamId !== null) {
         const currentAlly = slot.allyTeamId;
         const prevTargetFull =
@@ -1993,7 +2157,14 @@ export class RosterBoard {
           this.props.onRemoveSlot?.(slot.playerNum);
         });
         hostActions.append(removeBtn);
-      } else if (isHuman && slot.claimedByMemberId && !isSelf && !member?.isHost) {
+      }
+    }
+
+    if (isHost && isHuman && slot.claimedByMemberId && !isSelf && !member?.isHost) {
+      if (member) {
+        hostActions.append(this.makeEditAccessButton(member));
+      }
+      if (!activeMatch) {
         const kickBtn = el('button', {
           className: 'btn btn-ghost btn-xs slot-kick-btn',
           text: 'Kick',
@@ -2024,8 +2195,10 @@ export class RosterBoard {
     slot: RoomSlot,
     targetFrame: number,
     teamColor: string,
+    membersById: Map<string, RoomMember>,
     currentMemberId: string | null,
     isHost: boolean,
+    canEdit: boolean,
     activeMatch: boolean,
     matchStatus: MatchStatus,
     connectedPlayerNums: readonly number[] | undefined,
@@ -2035,7 +2208,7 @@ export class RosterBoard {
     const actions = getSlotActionModel(
       slot,
       currentMemberId,
-      isHost,
+      canEdit,
       activeMatch,
     );
     const inGameBadge = getInGameSlotStatus(
@@ -2044,6 +2217,9 @@ export class RosterBoard {
       connectedPlayerNums,
       playerStates,
     );
+    const member = slot.claimedByMemberId
+      ? membersById.get(slot.claimedByMemberId) ?? null
+      : null;
 
     const cardClasses = ['slot-card'];
     if (actions.isClaimedBySelf) cardClasses.push('is-mine');
@@ -2063,6 +2239,12 @@ export class RosterBoard {
       el('div', { className: 'slot-name-row' },
         swatch,
         el('span', { className: 'slot-original-name', text: slot.originalName }),
+        member?.isHost
+          ? el('span', { className: 'role-tag', text: 'HOST' })
+          : null,
+        !member?.isHost && member?.isEditor
+          ? el('span', { className: 'role-tag is-editor', text: 'EDITOR' })
+          : null,
         el('span', {
           className: 'slot-ids',
           text:
@@ -2111,7 +2293,7 @@ export class RosterBoard {
     } else if (actions.canUnclaim) {
       const unclaimBtn = el('button', {
         className: 'btn btn-secondary btn-sm',
-        text: actions.isClaimedBySelf ? 'Unclaim' : 'Kick / Unclaim',
+        text: actions.isClaimedBySelf ? 'Unclaim' : 'Unclaim Player',
         attrs: {
           type: 'button',
           'aria-label': actions.isClaimedBySelf
@@ -2123,6 +2305,29 @@ export class RosterBoard {
         this.props.onUnclaimSlot(slot.playerNum);
       });
       controls.append(unclaimBtn);
+    }
+
+    if (
+      isHost &&
+      member &&
+      !member.isHost &&
+      member.memberId !== currentMemberId
+    ) {
+      controls.append(this.makeEditAccessButton(member));
+      if (!activeMatch && this.props.onKickMember) {
+        const kickBtn = el('button', {
+          className: 'btn btn-ghost btn-xs slot-kick-btn',
+          text: 'Kick',
+          attrs: {
+            type: 'button',
+            'aria-label': `Kick ${member.displayName}`,
+          },
+        });
+        kickBtn.addEventListener('click', () => {
+          this.props.onKickMember?.(member.memberId);
+        });
+        controls.append(kickBtn);
+      }
     }
 
     if (actions.canToggleAi) {

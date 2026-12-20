@@ -237,6 +237,27 @@
   cursor: not-allowed;
 }
 
+.slot-editor-btn {
+  min-block-size: 24px;
+  min-inline-size: 0;
+  padding: 0.12rem 0.48rem;
+  font-size: 0.72rem;
+  color: #fcd34d;
+  border-color: rgba(242, 169, 0, 0.35);
+}
+
+.slot-editor-btn:hover:not(:disabled) {
+  color: #fef3c7;
+  background: rgba(242, 169, 0, 0.18);
+  border-color: var(--accent);
+}
+
+.unseated-members-block {
+  margin-block-start: 0.75rem;
+  padding-block-start: 0.65rem;
+  border-block-start: 1px solid var(--border);
+}
+
 .slot-remove-btn,
 .slot-kick-btn {
   min-block-size: 24px;

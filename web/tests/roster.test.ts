@@ -218,6 +218,17 @@ describe('groupSlotsByAllyTeam and slot action state', () => {
       canUnclaim: true,
       canToggleAi: true,
     });
+    // Editor (canEdit = true) can unclaim another player and toggle AI vs /take, locked when active
+    expect(getSlotActionModel(claimedOther, 'editor-1', true, false)).toMatchObject({
+      canClaim: false,
+      canUnclaim: true,
+      canToggleAi: true,
+    });
+    expect(getSlotActionModel(claimedOther, 'editor-1', true, true)).toMatchObject({
+      canClaim: false,
+      canUnclaim: false,
+      canToggleAi: false,
+    });
 
     const resigned = makeSlot({ playerNum: 3, originalStatus: 'resigned' });
     expect(getSlotActionModel(resigned, 'host', true, false)).toMatchObject({

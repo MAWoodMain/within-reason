@@ -209,7 +209,7 @@ export class ModOptionsPanel {
   private customUnitsGroupFilter: string | null = null;
 
   private latestState: RoomState | null = null;
-  private latestIsHost = false;
+  private latestCanEdit = false;
 
   constructor(root: HTMLElement, props: ModOptionsPanelProps) {
     this.root = root;
@@ -233,7 +233,7 @@ export class ModOptionsPanel {
       }
     }
     if (this.latestState) {
-      this.render(this.latestState, this.latestIsHost);
+      this.render(this.latestState, this.latestCanEdit);
     }
   }
 
@@ -248,21 +248,21 @@ export class ModOptionsPanel {
       this.selectedPresetId = presets[0].id;
     }
     if (this.latestState) {
-      this.render(this.latestState, this.latestIsHost);
+      this.render(this.latestState, this.latestCanEdit);
     }
   }
 
   setMutatorCatalog(mutators: BarMutatorCatalogEntry[]): void {
     this.mutatorCatalog = mutators;
     if (this.latestState) {
-      this.render(this.latestState, this.latestIsHost);
+      this.render(this.latestState, this.latestCanEdit);
     }
   }
 
   setCustomUnitsCatalog(units: BarMutatorUnitSummary[]): void {
     this.customUnitsCatalog = units;
     if (this.latestState) {
-      this.render(this.latestState, this.latestIsHost);
+      this.render(this.latestState, this.latestCanEdit);
     }
   }
 
@@ -301,9 +301,9 @@ export class ModOptionsPanel {
     this.debounceTimers.set(key, timer);
   }
 
-  render(state: RoomState, isHost: boolean): void {
+  render(state: RoomState, canEdit: boolean): void {
     this.latestState = state;
-    this.latestIsHost = isHost;
+    this.latestCanEdit = canEdit;
 
     if (state.mode !== 'custom' || !state.customLobby) {
       this.closeCustomUnitsModal();
@@ -312,17 +312,17 @@ export class ModOptionsPanel {
     }
 
     if (isMobaRoom(state)) {
-      this.renderMobaPanel(state, isHost);
+      this.renderMobaPanel(state, canEdit);
       return;
     }
 
     if (isTdRoom(state)) {
-      this.renderTdPanel(state, isHost);
+      this.renderTdPanel(state, canEdit);
       return;
     }
 
     const custom = state.customLobby;
-    const locked = !isHost || isMatchStatusActive(state.matchStatus);
+    const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     const options = this.catalog?.options ?? [];
     const modifiedCount = countModifiedModOptions(options, custom.modOptions);
     const prevScrollTop =
@@ -380,15 +380,15 @@ export class ModOptionsPanel {
       (custom.mutators?.length ?? 0) > 0
     ) {
       body.append(
-        this.renderCustomUnitsBar(custom, allCustomUnits, isHost, locked),
+        this.renderCustomUnitsBar(custom, allCustomUnits, canEdit, locked),
       );
     }
 
     // 0b. Tier Start Bar (standard custom lobbies only)
-    body.append(this.renderTierStartBar(custom, locked, isHost));
+    body.append(this.renderTierStartBar(custom, locked, canEdit));
 
     // 1. Presets Toolbar
-    body.append(this.buildPresetsToolbar(custom, state, isHost, locked));
+    body.append(this.buildPresetsToolbar(custom, state, canEdit, locked));
 
     // 2. Search / Filter / Reset Controls
     body.append(this.buildFilterBar(modifiedCount, locked));
@@ -449,9 +449,9 @@ export class ModOptionsPanel {
     return raw !== setting.default;
   }
 
-  private renderMobaPanel(state: RoomState, isHost: boolean): void {
+  private renderMobaPanel(state: RoomState, canEdit: boolean): void {
     const custom = state.customLobby!;
-    const locked = !isHost || isMatchStatusActive(state.matchStatus);
+    const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     const modOptions = custom.modOptions;
     const modifiedCount = MOBA_MATCH_SETTINGS_SCHEMA.filter((s) =>
       this.isMobaSettingModified(s, modOptions),
@@ -514,7 +514,7 @@ export class ModOptionsPanel {
       (custom.enabledCustomUnits?.length ?? 0) > 0
     ) {
       panel.append(
-        this.renderCustomUnitsBar(custom, allCustomUnits, isHost, locked, true),
+        this.renderCustomUnitsBar(custom, allCustomUnits, canEdit, locked, true),
       );
     }
 
@@ -525,9 +525,9 @@ export class ModOptionsPanel {
     }
   }
 
-  private renderTdPanel(state: RoomState, isHost: boolean): void {
+  private renderTdPanel(state: RoomState, canEdit: boolean): void {
     const custom = state.customLobby!;
-    const locked = !isHost || isMatchStatusActive(state.matchStatus);
+    const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     const modOptions = custom.modOptions;
     const allCustomUnits = this.getAllCustomUnits('td');
     const enabledCustomSet = this.getEnabledCustomUnitSet(custom);
@@ -1057,7 +1057,7 @@ export class ModOptionsPanel {
       this.renderCustomUnitsBar(
         custom,
         allCustomUnits,
-        isHost,
+        canEdit,
         locked,
         false,
         'Custom TD Packs',
@@ -1379,7 +1379,7 @@ export class ModOptionsPanel {
   private buildPresetsToolbar(
     custom: CustomLobbyConfig,
     state: RoomState,
-    isHost: boolean,
+    canEdit: boolean,
     locked: boolean,
   ): HTMLElement {
     const wrap = el('div', { className: 'presets-toolbar-wrap' });
@@ -1427,7 +1427,7 @@ export class ModOptionsPanel {
     }
     select.addEventListener('change', () => {
       this.selectedPresetId = select.value;
-      this.render(state, isHost);
+      this.render(state, canEdit);
     });
 
     const selectedPreset =
@@ -1437,7 +1437,7 @@ export class ModOptionsPanel {
 
     row.append(select);
 
-    if (isHost) {
+    if (canEdit) {
       const applyBtn = el('button', {
         className: 'btn btn-primary btn-sm',
         text: 'Apply Preset',
@@ -1517,7 +1517,7 @@ export class ModOptionsPanel {
             ? `Applied preset "${selectedPreset.name}" (skipped ${droppedUnitIds.length} mode-incompatible custom unit${droppedUnitIds.length === 1 ? '' : 's'}).`
             : `Applied preset "${selectedPreset.name}".`;
         this.presetError = '';
-        this.render(state, isHost);
+        this.render(state, canEdit);
       });
 
       const saveToggleBtn = el('button', {
@@ -1531,7 +1531,7 @@ export class ModOptionsPanel {
       saveToggleBtn.addEventListener('click', () => {
         this.saveDrawerOpen = !this.saveDrawerOpen;
         this.presetError = '';
-        this.render(state, isHost);
+        this.render(state, canEdit);
       });
 
       const canDelete = Boolean(selectedPreset && !selectedPreset.builtIn);
@@ -1550,7 +1550,7 @@ export class ModOptionsPanel {
         if (!selectedPreset || selectedPreset.builtIn || this.presetsBusy) return;
         this.presetsBusy = true;
         this.presetError = '';
-        this.render(state, isHost);
+        this.render(state, canEdit);
         try {
           await deletePreset(selectedPreset.id);
           const next = this.presets.filter((p) => p.id !== selectedPreset.id);
@@ -1565,7 +1565,7 @@ export class ModOptionsPanel {
               : 'Failed to delete preset';
         } finally {
           this.presetsBusy = false;
-          this.render(state, isHost);
+          this.render(state, canEdit);
         }
       });
 
@@ -1583,7 +1583,7 @@ export class ModOptionsPanel {
         this.presetsBusy = true;
         this.presetError = '';
         this.presetStatus = '';
-        this.render(state, isHost);
+        this.render(state, canEdit);
         try {
           const text = await file.text();
           const parsed = JSON.parse(text) as Record<string, unknown>;
@@ -1607,7 +1607,7 @@ export class ModOptionsPanel {
               : 'Failed to import Chobby presets JSON';
         } finally {
           this.presetsBusy = false;
-          this.render(state, isHost);
+          this.render(state, canEdit);
         }
       });
 
@@ -1628,7 +1628,7 @@ export class ModOptionsPanel {
       );
     }
 
-    if (isHost && this.saveDrawerOpen) {
+    if (canEdit && this.saveDrawerOpen) {
       const saveForm = el('form', { className: 'preset-save-form' });
       const nameInput = el('input', {
         className: 'input input-sm',
@@ -1673,7 +1673,7 @@ export class ModOptionsPanel {
         if (!name || this.presetsBusy) return;
         this.presetsBusy = true;
         this.presetError = '';
-        this.render(state, isHost);
+        this.render(state, canEdit);
         try {
           const bots: LobbyPresetBot[] = state.slots
             .filter((s) => s.mode === 'ai' && s.allyTeamId !== null)
@@ -1714,7 +1714,7 @@ export class ModOptionsPanel {
               : 'Failed to save preset';
         } finally {
           this.presetsBusy = false;
-          this.render(state, isHost);
+          this.render(state, canEdit);
         }
       });
       wrap.append(saveForm);
@@ -2012,7 +2012,7 @@ export class ModOptionsPanel {
   private renderCustomUnitsBar(
     custom: CustomLobbyConfig,
     allUnits: BarMutatorUnitSummary[],
-    isHost: boolean,
+    canEdit: boolean,
     locked = false,
     isMoba = false,
     titleOverride?: string,
@@ -2035,8 +2035,8 @@ export class ModOptionsPanel {
     }
 
     const groups = deriveCustomUnitGroups(allUnits, enabledSet);
-    const lockTitle = !isHost
-      ? 'Only the host can enable or disable custom units'
+    const lockTitle = !canEdit
+      ? 'Only the host or an editor can enable or disable custom units'
       : 'Custom units are locked while a match is active';
 
     const bar = el('div', {
@@ -2146,7 +2146,7 @@ export class ModOptionsPanel {
 
     const manageBtn = el('button', {
       className: 'btn btn-secondary btn-sm cu-manage-btn',
-      text: isHost ? 'Manage Custom Units' : 'View Custom Units',
+      text: canEdit ? 'Manage Custom Units' : 'View Custom Units',
       attrs: { type: 'button' },
     });
     manageBtn.addEventListener('click', () => {
@@ -2160,7 +2160,7 @@ export class ModOptionsPanel {
   private renderTierStartBar(
     custom: CustomLobbyConfig,
     locked: boolean,
-    isHost: boolean,
+    canEdit: boolean,
   ): HTMLElement {
     const activeTierStart = custom.tierStart;
     const activeTier = activeTierStart?.tier ?? null;
@@ -2174,8 +2174,8 @@ export class ModOptionsPanel {
       attrs: { 'aria-labelledby': 'tier-start-bar-heading' },
     });
 
-    const lockTitle = !isHost
-      ? 'Only the host can configure Tier Start'
+    const lockTitle = !canEdit
+      ? 'Only the host or an editor can configure Tier Start'
       : 'Tier Start is locked while a match is active';
 
     const headerLeft = el(
@@ -2265,7 +2265,7 @@ export class ModOptionsPanel {
       segGroup,
     );
 
-    if (!readiness.hasAllT4Required && isHost) {
+    if (!readiness.hasAllT4Required && canEdit) {
       const enableT4Btn = el('button', {
         className: 'btn btn-secondary btn-xs tier-start-enable-t4-btn',
         text: 'Enable T4 Eco',
@@ -2385,7 +2385,7 @@ export class ModOptionsPanel {
               : 'Using stock BAR T3 eco (AFUS + Moho). Enable Custom T3 Eco for T3 Mex, Fusion & Nano Spire.',
           }),
         );
-        if (isHost) {
+        if (canEdit) {
           const enableT3Btn = el('button', {
             className: 'btn btn-secondary btn-xs tier-start-enable-t3-btn',
             text: 'Enable Custom T3 Eco',
@@ -2465,8 +2465,8 @@ export class ModOptionsPanel {
     }
 
     const custom = this.latestState.customLobby;
-    const isHost = this.latestIsHost;
-    const locked = !isHost || isMatchStatusActive(this.latestState.matchStatus);
+    const canEdit = this.latestCanEdit;
+    const locked = !canEdit || isMatchStatusActive(this.latestState.matchStatus);
     const allUnits = this.getAllCustomUnits();
     const enabledSet = this.getEnabledCustomUnitSet(custom);
 
@@ -2514,8 +2514,8 @@ export class ModOptionsPanel {
     const modal = el('div', { className: 'panel custom-units-modal' });
 
     // Header
-    const lockTitle = !isHost
-      ? 'Only the host can enable or disable custom units'
+    const lockTitle = !canEdit
+      ? 'Only the host or an editor can enable or disable custom units'
       : 'Custom units are locked while a match is active';
 
     const enableAllBtn = el('button', {
@@ -3055,7 +3055,7 @@ export class ModOptionsPanel {
       this.searchQuery = searchInput.value;
       const cursor = searchInput.selectionStart;
       if (this.latestState) {
-        this.render(this.latestState, this.latestIsHost);
+        this.render(this.latestState, this.latestCanEdit);
         const restored = this.root.querySelector<HTMLInputElement>(
           '.modoptions-search',
         );
@@ -3075,7 +3075,7 @@ export class ModOptionsPanel {
     });
     modifiedPill.addEventListener('click', () => {
       this.modifiedOnly = !this.modifiedOnly;
-      if (this.latestState) this.render(this.latestState, this.latestIsHost);
+      if (this.latestState) this.render(this.latestState, this.latestCanEdit);
     });
 
     const hiddenPill = el('button', {
@@ -3085,7 +3085,7 @@ export class ModOptionsPanel {
     });
     hiddenPill.addEventListener('click', () => {
       this.showHidden = !this.showHidden;
-      if (this.latestState) this.render(this.latestState, this.latestIsHost);
+      if (this.latestState) this.render(this.latestState, this.latestCanEdit);
     });
 
     bar.append(searchInput, modifiedPill, hiddenPill);
@@ -3153,7 +3153,7 @@ export class ModOptionsPanel {
         this.activeSectionKey = sec.key;
         this.searchQuery = '';
         this.modifiedOnly = false;
-        if (this.latestState) this.render(this.latestState, this.latestIsHost);
+        if (this.latestState) this.render(this.latestState, this.latestCanEdit);
       });
       tabsRow.append(tab);
     }
@@ -3176,7 +3176,7 @@ export class ModOptionsPanel {
       this.activeSectionKey = TWEAKS_TAB_KEY;
       this.searchQuery = '';
       this.modifiedOnly = false;
-      if (this.latestState) this.render(this.latestState, this.latestIsHost);
+      if (this.latestState) this.render(this.latestState, this.latestCanEdit);
     });
     tabsRow.append(tweaksTab);
     container.append(tabsRow);
@@ -3472,7 +3472,7 @@ export class ModOptionsPanel {
           key: nextKey,
           lua: '{\n  -- Example unitDef tweak\n}',
         });
-        if (this.latestState) this.render(this.latestState, this.latestIsHost);
+        if (this.latestState) this.render(this.latestState, this.latestCanEdit);
       });
 
       const addUnitBtn = el('button', {
@@ -3489,7 +3489,7 @@ export class ModOptionsPanel {
           key: nextKey,
           lua: '{\n  -- Example unit tweak\n}',
         });
-        if (this.latestState) this.render(this.latestState, this.latestIsHost);
+        if (this.latestState) this.render(this.latestState, this.latestCanEdit);
       });
 
       toolbar.append(
@@ -3589,7 +3589,7 @@ export class ModOptionsPanel {
           if (!slot.isDraft) {
             this.props.onSetModOptions({ updates: { [slot.key]: null } });
           } else if (this.latestState) {
-            this.render(this.latestState, this.latestIsHost);
+            this.render(this.latestState, this.latestCanEdit);
           }
         });
 

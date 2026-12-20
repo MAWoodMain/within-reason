@@ -76,7 +76,7 @@ export class MapAndBoxesPanel {
 
   private latestState: RoomState | null = null;
   private latestToken = '';
-  private latestIsHost = false;
+  private latestCanEdit = false;
 
   private selectedEditTeamIdx = 0;
   private modalOpen = false;
@@ -160,7 +160,7 @@ export class MapAndBoxesPanel {
     this.mapCatalogLoading = Boolean(options?.loading);
     this.mapCatalogError = options?.error ?? '';
     if (this.latestState) {
-      this.render(this.latestState, this.latestToken, this.latestIsHost);
+      this.render(this.latestState, this.latestToken, this.latestCanEdit);
     }
     if (this.modalOpen && this.modalOverlayEl) {
       this.renderModalBody();
@@ -288,10 +288,10 @@ export class MapAndBoxesPanel {
     img.src = minimapUrl;
   }
 
-  render(state: RoomState, token: string, isHost: boolean): void {
+  render(state: RoomState, token: string, canEdit: boolean): void {
     this.latestState = state;
     this.latestToken = token;
-    this.latestIsHost = isHost;
+    this.latestCanEdit = canEdit;
 
     if (state.mode !== 'custom' || !state.customLobby) {
       clearChildren(this.root);
@@ -317,12 +317,12 @@ export class MapAndBoxesPanel {
       this.setInfoOpen(false);
       this.resizeObserver?.disconnect();
       this.minimapCanvas = null;
-      this.renderTdArenaCard(state, isHost);
+      this.renderTdArenaCard(state, canEdit);
       return;
     }
 
     const custom = state.customLobby;
-    const locked = !isHost || isMatchStatusActive(state.matchStatus);
+    const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     this.latestLocked = locked;
     const catalogEntry = this.findCatalogEntry(custom.mapName);
     const isFfa = Boolean(custom.isFfa);
@@ -360,9 +360,9 @@ export class MapAndBoxesPanel {
         ...(locked
           ? {
               disabled: '',
-              title: isHost
+              title: canEdit
                 ? 'Stop match before changing map'
-                : 'Only the host can change the map',
+                : 'Only the host or an editor can change the map',
             }
           : {}),
       },
@@ -489,7 +489,7 @@ export class MapAndBoxesPanel {
         el('div', { className: 'custom-map-title-row' },
           el('h2', {
             className: 'panel-title',
-            text: catalogEntry?.displayName || custom.mapName || 'Custom Match',
+            text: catalogEntry?.displayName || custom.mapName || 'Standard Match',
             attrs: { id: 'custom-map-heading' },
           }),
           custom.title
@@ -506,7 +506,7 @@ export class MapAndBoxesPanel {
           el('span', { className: 'field-label-inline', text: 'Start Pos' }),
           startPosSelect,
         ),
-        isHost ? browseBtn : null,
+        canEdit ? browseBtn : null,
       ),
     );
 
@@ -586,7 +586,7 @@ export class MapAndBoxesPanel {
       }
       btn.addEventListener('click', () => {
         this.selectedEditTeamIdx = idx;
-        this.render(state, token, isHost);
+        this.render(state, token, canEdit);
       });
       teamPills.append(btn);
     });
@@ -1307,10 +1307,10 @@ export class MapAndBoxesPanel {
     return svg;
   }
 
-  private renderTdArenaCard(state: RoomState, isHost: boolean): void {
+  private renderTdArenaCard(state: RoomState, canEdit: boolean): void {
     const custom = state.customLobby!;
     const mapName = custom.mapName || TD_MAP_NAME;
-    const locked = !isHost || isMatchStatusActive(state.matchStatus);
+    const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     const activeLayout = getTdLayoutInfo(custom.modOptions.td_layout);
 
     clearChildren(this.root);
@@ -1371,9 +1371,9 @@ export class MapAndBoxesPanel {
           ...(locked
             ? {
                 disabled: '',
-                ...(isHost
+                ...(canEdit
                   ? { title: 'Stop match before changing layout' }
-                  : { title: 'Only the host can change the arena layout' }),
+                  : { title: 'Only the host or an editor can change the arena layout' }),
               }
             : {}),
         },

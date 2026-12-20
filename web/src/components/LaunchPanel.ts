@@ -1,4 +1,8 @@
-import type { LaunchPayload, RoomState } from '@within-reason/shared';
+import type {
+  LaunchPayload,
+  RoomState,
+  ServerCapacityInfo,
+} from '@within-reason/shared';
 
 import { ApiError, fetchLaunchPayload } from '../api.js';
 import {
@@ -27,11 +31,81 @@ export interface LaunchPanelProps {
   onStopMatch: () => void;
   onLeaveRoom?: () => void;
   onKickMember?: (memberId: string) => void;
+  onGrantEditAccess?: (memberId: string) => void;
+  onRevokeEditAccess?: (memberId: string) => void;
+  onCloseLobby?: () => void;
+  fetchCapacity?: () => Promise<ServerCapacityInfo>;
   onCollapsedChange?: (collapsed: boolean) => void;
   onLaunchClicked?: () => void;
 }
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'within_reason_sidebar_collapsed';
+export const ACTIVE_LAUNCH_STORAGE_KEY = 'within_reason_active_launch';
+export const ACTIVE_LAUNCH_CHANNEL_NAME = 'within_reason_active_launch';
+export const CAPACITY_POLL_INTERVAL_MS = 10_000;
+const ACTIVE_LAUNCH_TTL_MS = 2 * 60 * 60 * 1000;
+
+export interface ActiveLaunchRecord {
+  roomId: string;
+  launchedAt: number;
+}
+
+function readStoredActiveLaunch(): ActiveLaunchRecord | null {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_LAUNCH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveLaunchRecord>;
+    if (
+      typeof parsed?.roomId !== 'string' ||
+      parsed.roomId.length === 0 ||
+      typeof parsed?.launchedAt !== 'number' ||
+      !Number.isFinite(parsed.launchedAt)
+    ) {
+      return null;
+    }
+    if (Date.now() - parsed.launchedAt > ACTIVE_LAUNCH_TTL_MS) {
+      window.localStorage.removeItem(ACTIVE_LAUNCH_STORAGE_KEY);
+      return null;
+    }
+    return { roomId: parsed.roomId, launchedAt: parsed.launchedAt };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredActiveLaunch(record: ActiveLaunchRecord): void {
+  try {
+    window.localStorage.setItem(
+      ACTIVE_LAUNCH_STORAGE_KEY,
+      JSON.stringify(record),
+    );
+  } catch {
+    // Ignore storage quota / unavailable localStorage
+  }
+}
+
+export function clearStoredActiveLaunch(roomId?: string): void {
+  try {
+    if (roomId) {
+      const existing = readStoredActiveLaunch();
+      if (existing && existing.roomId !== roomId) {
+        return;
+      }
+    }
+    window.localStorage.removeItem(ACTIVE_LAUNCH_STORAGE_KEY);
+  } catch {
+    // Ignore storage failures
+  }
+  try {
+    if (typeof BroadcastChannel === 'function') {
+      const ch = new BroadcastChannel(ACTIVE_LAUNCH_CHANNEL_NAME);
+      ch.postMessage({ type: 'launch_cleared', roomId: roomId ?? null });
+      ch.close();
+    }
+  } catch {
+    // Ignore BroadcastChannel failures
+  }
+}
 
 function loadSidebarCollapsed(): boolean {
   try {
@@ -64,6 +138,18 @@ export class LaunchPanel {
   private stopConfirmTimer: ReturnType<typeof setTimeout> | null = null;
   private confirmingForceStart = false;
   private forceStartConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+  private capacity: ServerCapacityInfo | null = null;
+  private capacityPollTimer: ReturnType<typeof setInterval> | null = null;
+  private capacityRequestSeq = 0;
+  private visibilityListenerAttached = false;
+  private destroyed = false;
+  private prevMatchActive: boolean | null = null;
+  private launchChannel: BroadcastChannel | null = null;
+  private remoteActiveLaunch: ActiveLaunchRecord | null = null;
+  private pendingSecondLaunch: {
+    existingRoomId: string;
+    launchUri: string;
+  } | null = null;
   private latestRenderArgs: {
     state: RoomState;
     currentMemberId: string | null;
@@ -71,9 +157,267 @@ export class LaunchPanel {
     isHost: boolean;
   } | null = null;
 
+  private readonly onVisibilityChange = (): void => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible'
+    ) {
+      void this.refreshCapacity();
+    }
+  };
+
   constructor(root: HTMLElement, props: LaunchPanelProps) {
     this.root = root;
     this.props = props;
+    this.initLaunchChannel();
+  }
+
+  private initLaunchChannel(): void {
+    try {
+      if (typeof BroadcastChannel !== 'function') return;
+      const ch = new BroadcastChannel(ACTIVE_LAUNCH_CHANNEL_NAME);
+      ch.addEventListener('message', (event: MessageEvent) => {
+        const data = event.data as
+          | { type?: unknown; roomId?: unknown; launchedAt?: unknown }
+          | null
+          | undefined;
+        if (!data || typeof data !== 'object') return;
+        if (
+          data.type === 'launch_started' &&
+          typeof data.roomId === 'string' &&
+          data.roomId.length > 0 &&
+          typeof data.launchedAt === 'number' &&
+          Number.isFinite(data.launchedAt)
+        ) {
+          this.remoteActiveLaunch = {
+            roomId: data.roomId,
+            launchedAt: data.launchedAt,
+          };
+        } else if (data.type === 'launch_cleared') {
+          if (
+            !data.roomId ||
+            (typeof data.roomId === 'string' &&
+              this.remoteActiveLaunch?.roomId === data.roomId)
+          ) {
+            this.remoteActiveLaunch = null;
+          }
+        }
+      });
+      this.launchChannel = ch;
+    } catch {
+      this.launchChannel = null;
+    }
+  }
+
+  private closeLaunchChannel(): void {
+    if (this.launchChannel) {
+      try {
+        this.launchChannel.close();
+      } catch {
+        // Ignore close errors
+      }
+      this.launchChannel = null;
+    }
+  }
+
+  private getActiveLaunch(): ActiveLaunchRecord | null {
+    const stored = readStoredActiveLaunch();
+    let remote = this.remoteActiveLaunch;
+    if (remote && Date.now() - remote.launchedAt > ACTIVE_LAUNCH_TTL_MS) {
+      this.remoteActiveLaunch = null;
+      remote = null;
+    }
+    if (stored && remote) {
+      return remote.launchedAt >= stored.launchedAt ? remote : stored;
+    }
+    return stored ?? remote;
+  }
+
+  private recordActiveLaunch(roomId: string): void {
+    const record: ActiveLaunchRecord = {
+      roomId,
+      launchedAt: Date.now(),
+    };
+    writeStoredActiveLaunch(record);
+    try {
+      this.launchChannel?.postMessage({
+        type: 'launch_started',
+        roomId: record.roomId,
+        launchedAt: record.launchedAt,
+      });
+    } catch {
+      // Ignore broadcast errors
+    }
+  }
+
+  private clearActiveLaunch(roomId?: string): void {
+    if (
+      !roomId ||
+      (this.remoteActiveLaunch && this.remoteActiveLaunch.roomId === roomId)
+    ) {
+      this.remoteActiveLaunch = null;
+    }
+    try {
+      if (roomId) {
+        const existing = readStoredActiveLaunch();
+        if (!existing || existing.roomId === roomId) {
+          window.localStorage.removeItem(ACTIVE_LAUNCH_STORAGE_KEY);
+        }
+      } else {
+        window.localStorage.removeItem(ACTIVE_LAUNCH_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage failures
+    }
+    try {
+      this.launchChannel?.postMessage({
+        type: 'launch_cleared',
+        roomId: roomId ?? null,
+      });
+    } catch {
+      // Ignore broadcast errors
+    }
+  }
+
+  private startCapacityPolling(): void {
+    if (this.destroyed || !this.props.fetchCapacity) return;
+    if (this.capacityPollTimer === null) {
+      this.capacityPollTimer = setInterval(() => {
+        void this.refreshCapacity();
+      }, CAPACITY_POLL_INTERVAL_MS);
+      void this.refreshCapacity();
+    }
+    if (
+      !this.visibilityListenerAttached &&
+      typeof document !== 'undefined' &&
+      typeof document.addEventListener === 'function'
+    ) {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+      this.visibilityListenerAttached = true;
+    }
+  }
+
+  private stopCapacityPolling(): void {
+    if (this.capacityPollTimer !== null) {
+      clearInterval(this.capacityPollTimer);
+      this.capacityPollTimer = null;
+    }
+    if (
+      this.visibilityListenerAttached &&
+      typeof document !== 'undefined' &&
+      typeof document.removeEventListener === 'function'
+    ) {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      this.visibilityListenerAttached = false;
+    }
+  }
+
+  private async refreshCapacity(): Promise<void> {
+    const fetcher = this.props.fetchCapacity;
+    if (!fetcher || this.destroyed) return;
+    if (
+      this.latestRenderArgs &&
+      isMatchStatusActive(this.latestRenderArgs.state.matchStatus)
+    ) {
+      return;
+    }
+    const seq = ++this.capacityRequestSeq;
+    try {
+      const next = await fetcher();
+      if (this.destroyed || seq !== this.capacityRequestSeq) return;
+      const changed =
+        !this.capacity ||
+        this.capacity.available !== next.available ||
+        this.capacity.inUse !== next.inUse ||
+        this.capacity.total !== next.total;
+      this.capacity = next;
+      if (changed && this.latestRenderArgs) {
+        this.rerenderLatest();
+      }
+    } catch {
+      // Ignore transient capacity polling errors
+    }
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.stopCapacityPolling();
+    this.clearStopConfirm();
+    this.clearForceStartConfirm();
+    this.pendingSecondLaunch = null;
+    this.closeLaunchChannel();
+  }
+
+  private handleLaunchClick(
+    e: Event,
+    roomId: string,
+    launchUri: string,
+  ): void {
+    const existing = this.getActiveLaunch();
+    if (existing) {
+      e.preventDefault();
+      this.pendingSecondLaunch = {
+        existingRoomId: existing.roomId,
+        launchUri,
+      };
+      this.rerenderLatest();
+      return;
+    }
+    this.pendingSecondLaunch = null;
+    this.recordActiveLaunch(roomId);
+    this.props.onLaunchClicked?.();
+  }
+
+  private renderSecondLaunchConfirmBox(roomId: string): HTMLElement | null {
+    if (!this.pendingSecondLaunch) return null;
+    const { existingRoomId, launchUri } = this.pendingSecondLaunch;
+    const warningText =
+      existingRoomId === roomId
+        ? 'BAR was already launched for this room. Launching a second instance may conflict with your running game.'
+        : `BAR appears to already be running from another lobby (${existingRoomId}). Launching a second instance may conflict with your running game.`;
+
+    const cancelBtn = el('button', {
+      className: 'btn btn-secondary btn-sm',
+      text: 'Cancel',
+      attrs: { type: 'button' },
+    });
+    cancelBtn.addEventListener('click', () => {
+      this.pendingSecondLaunch = null;
+      this.rerenderLatest();
+    });
+
+    const launchAnywayLink = el('a', {
+      className: 'btn btn-primary btn-sm second-launch-confirm-btn',
+      text: 'Launch anyway',
+      attrs: { href: launchUri },
+    });
+    launchAnywayLink.addEventListener('click', () => {
+      this.pendingSecondLaunch = null;
+      this.recordActiveLaunch(roomId);
+      this.props.onLaunchClicked?.();
+      this.rerenderLatest();
+    });
+
+    return el(
+      'div',
+      {
+        className: 'second-launch-confirm-box',
+        attrs: {
+          role: 'alertdialog',
+          'aria-label': 'Confirm second BAR launch',
+        },
+      },
+      el('p', {
+        className: 'stop-confirm-text',
+        text: warningText,
+      }),
+      el(
+        'div',
+        { className: 'stop-confirm-actions' },
+        cancelBtn,
+        launchAnywayLink,
+      ),
+    );
   }
 
   private clearStopConfirm(): void {
@@ -152,6 +496,21 @@ export class LaunchPanel {
 
     const statusInfo = formatMatchStatusLabel(state.matchStatus);
     const activeMatch = isMatchStatusActive(state.matchStatus);
+    if (this.prevMatchActive === true && !activeMatch) {
+      this.clearActiveLaunch(state.roomId);
+      this.pendingSecondLaunch = null;
+    }
+    this.prevMatchActive = activeMatch;
+
+    if (!activeMatch && !this.destroyed && this.props.fetchCapacity) {
+      this.startCapacityPolling();
+    } else {
+      this.stopCapacityPolling();
+    }
+
+    if (!isLaunchEnabled(state.matchStatus, state.matchStatusDetail)) {
+      this.pendingSecondLaunch = null;
+    }
     if (!activeMatch || !isHost) {
       this.clearStopConfirm();
     }
@@ -164,7 +523,14 @@ export class LaunchPanel {
     const aiSlotCount = state.slots.filter((s) => s.mode === 'ai').length;
     const hasParticipants = claimedMembers.length > 0 || aiSlotCount > 0;
     const allClaimedReady = readyClaimedCount === claimedMembers.length;
-    const canStart = isHost && !activeMatch && hasParticipants && allClaimedReady;
+    const capacityExhausted =
+      !activeMatch && this.capacity !== null && this.capacity.available === 0;
+    const canStart =
+      isHost &&
+      !activeMatch &&
+      !capacityExhausted &&
+      hasParticipants &&
+      allClaimedReady;
 
     const connectedPlayerNums = state.matchTelemetry?.connectedPlayerNums;
     const playerStates = state.matchTelemetry?.playerStates;
@@ -178,7 +544,9 @@ export class LaunchPanel {
 
     let startDisabledReason = '';
     if (isHost && !activeMatch && !canStart) {
-      if (!hasParticipants) {
+      if (capacityExhausted) {
+        startDisabledReason = 'Waiting for available game server';
+      } else if (!hasParticipants) {
         startDisabledReason = 'Claim a slot or assign AI first';
       } else if (me && me.claimedPlayerNum !== null && !me.ready) {
         startDisabledReason = 'Click Ready first';
@@ -599,8 +967,8 @@ export class LaunchPanel {
           },
         });
         if (launchEnabled) {
-          launchLink.addEventListener('click', () => {
-            this.props.onLaunchClicked?.();
+          launchLink.addEventListener('click', (e) => {
+            this.handleLaunchClick(e, state.roomId, launchUri);
           });
         } else {
           launchLink.addEventListener('click', (e) => {
@@ -608,6 +976,18 @@ export class LaunchPanel {
           });
         }
         compactLaunchBlock.append(launchLink);
+        const secondLaunchBox = this.renderSecondLaunchConfirmBox(state.roomId);
+        if (secondLaunchBox) {
+          compactLaunchBlock.append(secondLaunchBox);
+        }
+      }
+      if (isHost && capacityExhausted && startDisabledReason) {
+        compactLaunchBlock.append(
+          el('p', {
+            className: 'hint-note launch-compact-hint',
+            text: startDisabledReason,
+          }),
+        );
       }
       panel.append(compactLaunchBlock);
       this.root.append(panel);
@@ -713,26 +1093,56 @@ export class LaunchPanel {
             )
           : null;
 
+      const canToggleEditor =
+        isHost && !member.isHost && member.memberId !== currentMemberId;
       const canKick =
         isHost &&
         !activeMatch &&
         !member.isHost &&
         member.memberId !== currentMemberId &&
         Boolean(this.props.onKickMember);
-      let kickBtn: HTMLButtonElement | null = null;
-      if (canKick) {
-        kickBtn = el('button', {
-          className: 'btn btn-xs member-kick-btn',
-          text: 'Kick',
-          attrs: {
-            type: 'button',
-            'aria-label': `Kick ${member.displayName}`,
-            title: `Remove ${member.displayName} from room`,
-          },
-        });
-        kickBtn.addEventListener('click', () => {
-          this.props.onKickMember?.(member.memberId);
-        });
+
+      let memberActionsEl: HTMLElement | null = null;
+      if (canToggleEditor || canKick) {
+        memberActionsEl = el('div', { className: 'member-actions' });
+        if (canToggleEditor) {
+          const isEditor = Boolean(member.isEditor);
+          const editorBtn = el('button', {
+            className: `btn btn-xs member-editor-btn ${isEditor ? 'is-revoke' : 'is-grant'}`,
+            text: isEditor ? 'Revoke edit access' : 'Grant edit access',
+            attrs: {
+              type: 'button',
+              'aria-label': isEditor
+                ? `Revoke edit access from ${member.displayName}`
+                : `Grant edit access to ${member.displayName}`,
+              'data-member-id': member.memberId,
+              'data-editor-action': isEditor ? 'revoke' : 'grant',
+            },
+          });
+          editorBtn.addEventListener('click', () => {
+            if (isEditor) {
+              this.props.onRevokeEditAccess?.(member.memberId);
+            } else {
+              this.props.onGrantEditAccess?.(member.memberId);
+            }
+          });
+          memberActionsEl.append(editorBtn);
+        }
+        if (canKick) {
+          const kickBtn = el('button', {
+            className: 'btn btn-xs member-kick-btn',
+            text: 'Kick',
+            attrs: {
+              type: 'button',
+              'aria-label': `Kick ${member.displayName}`,
+              title: `Remove ${member.displayName} from room`,
+            },
+          });
+          kickBtn.addEventListener('click', () => {
+            this.props.onKickMember?.(member.memberId);
+          });
+          memberActionsEl.append(kickBtn);
+        }
       }
 
       memberList.append(
@@ -750,13 +1160,16 @@ export class LaunchPanel {
             member.isHost
               ? el('span', { className: 'role-tag', text: 'HOST' })
               : null,
+            !member.isHost && member.isEditor
+              ? el('span', { className: 'role-tag is-editor', text: 'EDITOR' })
+              : null,
             member.memberId === currentMemberId
               ? el('span', { className: 'role-tag is-you', text: 'YOU' })
               : null,
             !member.connected
               ? el('span', { className: 'role-tag is-offline', text: 'OFFLINE' })
               : null,
-            kickBtn,
+            memberActionsEl,
           ),
           el('div', { className: 'member-sub' },
             el('span', { className: 'member-seat', text: seatText }),
@@ -830,8 +1243,8 @@ export class LaunchPanel {
         },
       });
       if (launchEnabled) {
-        launchLink.addEventListener('click', () => {
-          this.props.onLaunchClicked?.();
+        launchLink.addEventListener('click', (e) => {
+          this.handleLaunchClick(e, state.roomId, launchUri);
         });
       } else {
         launchLink.addEventListener('click', (e) => {
@@ -909,7 +1322,12 @@ export class LaunchPanel {
         }
       });
 
-      launchBlock.append(launchLink, cliLabel, cliRow, inspectBtn);
+      const secondLaunchBox = this.renderSecondLaunchConfirmBox(state.roomId);
+      launchBlock.append(launchLink);
+      if (secondLaunchBox) {
+        launchBlock.append(secondLaunchBox);
+      }
+      launchBlock.append(cliLabel, cliRow, inspectBtn);
 
       if (this.launchPreviewError) {
         launchBlock.append(
@@ -983,6 +1401,24 @@ export class LaunchPanel {
     }
     logDetails.append(logSummary, logBody);
     panel.append(logDetails);
+
+    if (isHost && this.props.onCloseLobby) {
+      const closeLobbyBtn = el('button', {
+        className: 'btn btn-danger btn-xs launch-close-lobby-btn',
+        text: 'Close lobby',
+        attrs: {
+          type: 'button',
+          'aria-label': 'Close lobby',
+          title: 'Close lobby for all players',
+        },
+      });
+      closeLobbyBtn.addEventListener('click', () => {
+        this.props.onCloseLobby?.();
+      });
+      panel.append(
+        el('div', { className: 'launch-close-lobby-row' }, closeLobbyBtn),
+      );
+    }
 
     this.root.append(panel);
     if (this.serverLogOpen && logPreEl) {

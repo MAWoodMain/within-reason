@@ -18,6 +18,7 @@ import {
   type AuthStatusResponse,
   closeRoom,
   fetchAuthStatus,
+  fetchCapacity,
   fetchMapCatalog,
   fetchModOptionsCatalog,
   fetchMutatorCatalog,
@@ -37,7 +38,7 @@ import {
   loadLauncherState,
   saveLauncherState,
 } from './components/LauncherDownloadBox.js';
-import { LaunchPanel } from './components/LaunchPanel.js';
+import { clearStoredActiveLaunch, LaunchPanel } from './components/LaunchPanel.js';
 import { LobbyChat } from './components/LobbyChat.js';
 import { MapAndBoxesPanel } from './components/MapAndBoxesPanel.js';
 import { ModOptionsPanel } from './components/ModOptionsPanel.js';
@@ -577,6 +578,7 @@ export class LobbyApp {
     this.modOptionsPanel?.destroy();
     this.modOptionsPanel = null;
     this.rosterBoard = null;
+    this.launchPanel?.destroy();
     this.launchPanel = null;
     this.lobbyChat?.destroy();
     this.lobbyChat = null;
@@ -779,6 +781,7 @@ export class LobbyApp {
           }
           if (closedRoomId) {
             removeSavedRoomToken(closedRoomId);
+            clearStoredActiveLaunch(closedRoomId);
           }
           if (window.location.pathname !== '/') {
             window.history.replaceState(null, '', '/');
@@ -1129,6 +1132,12 @@ export class LobbyApp {
       onKickMember: (memberId) => {
         this.socket?.send({ type: 'kick_member', memberId });
       },
+      onGrantEditAccess: (targetMemberId) => {
+        this.socket?.grantEditAccess(targetMemberId);
+      },
+      onRevokeEditAccess: (targetMemberId) => {
+        this.socket?.revokeEditAccess(targetMemberId);
+      },
       onSetFfa: (isFfa: boolean) => {
         this.socket?.send({ type: 'update_custom_config', isFfa });
       },
@@ -1153,6 +1162,16 @@ export class LobbyApp {
       onKickMember: (memberId) => {
         this.socket?.send({ type: 'kick_member', memberId });
       },
+      onGrantEditAccess: (targetMemberId) => {
+        this.socket?.grantEditAccess(targetMemberId);
+      },
+      onRevokeEditAccess: (targetMemberId) => {
+        this.socket?.revokeEditAccess(targetMemberId);
+      },
+      onCloseLobby: () => {
+        void this.handleCloseLobby();
+      },
+      fetchCapacity: () => fetchCapacity(),
       onCollapsedChange: (collapsed) => {
         workspace.classList.toggle('is-sidebar-collapsed', collapsed);
       },
@@ -1187,6 +1206,7 @@ export class LobbyApp {
       this.roomState.members.find((m) => m.memberId === memberId) ?? null;
     const isHost = Boolean(me?.isHost);
     const isEditor = Boolean(me?.isEditor);
+    const canEdit = isHost || isEditor;
     this.liveIsHost = isHost;
     this.liveIsEditor = isEditor;
 
@@ -1197,13 +1217,13 @@ export class LobbyApp {
     }
 
     if (this.roomState.mode === 'custom') {
-      this.mapAndBoxesPanel?.render(this.roomState, token, isHost);
-      this.rosterBoard?.render(this.roomState, memberId, isHost);
-      this.modOptionsPanel?.render(this.roomState, isHost);
+      this.mapAndBoxesPanel?.render(this.roomState, token, canEdit);
+      this.rosterBoard?.render(this.roomState, memberId, isHost, isEditor);
+      this.modOptionsPanel?.render(this.roomState, canEdit);
     } else {
-      this.timelinePicker?.render(this.roomState, isHost, token);
-      this.replayPreview?.render(this.roomState, token, isHost);
-      this.rosterBoard?.render(this.roomState, memberId, isHost);
+      this.timelinePicker?.render(this.roomState, canEdit, token);
+      this.replayPreview?.render(this.roomState, token, canEdit);
+      this.rosterBoard?.render(this.roomState, memberId, isHost, isEditor);
     }
 
     this.launchPanel?.render(this.roomState, memberId, token, isHost);
@@ -1240,6 +1260,7 @@ export class LobbyApp {
       await closeRoom(roomId, token);
       this.teardownSocket();
       removeSavedRoomToken(roomId);
+      clearStoredActiveLaunch(roomId);
       this.launchPanel?.resetPreview();
       if (window.location.pathname !== '/') {
         window.history.replaceState(null, '', '/');
@@ -1280,6 +1301,7 @@ export class LobbyApp {
       this.teardownSocket();
       if (leavingRoomId) {
         removeSavedRoomToken(leavingRoomId);
+        clearStoredActiveLaunch(leavingRoomId);
       }
       this.launchPanel?.resetPreview();
       if (window.location.pathname !== '/') {

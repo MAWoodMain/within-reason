@@ -431,7 +431,7 @@ describe('Tower Defense Web Lobby UI', () => {
 
     titleInput.value = 'Thursday Co-op TD';
     titleInput.dispatch('input');
-    passcodeInput.value = 'tdpass';
+    passcodeInput.value = '';
     passcodeInput.dispatch('input');
     nameInput.value = 'BuilderOne';
     nameInput.dispatch('input');
@@ -444,7 +444,7 @@ describe('Tower Defense Web Lobby UI', () => {
     const body = JSON.parse(String(init?.body));
     expect(body).toEqual({
       mode: 'custom',
-      passcode: 'tdpass',
+      passcode: '',
       hostName: 'BuilderOne',
       title: 'Thursday Co-op TD',
       mapName: TD_MAP_NAME,
@@ -646,6 +646,136 @@ describe('Tower Defense Web Lobby UI', () => {
     expect(joinBtn).toBeTruthy();
     joinBtn.click();
     expect(moves).toEqual([0]);
+  });
+
+  it('supports TD Editor role permissions and host Grant/Revoke edit access on defenders, spectators, and unseated members', () => {
+    const { root } = createFakeDom();
+    const granted: string[] = [];
+    const revoked: string[] = [];
+    const board = new RosterBoard(root, {
+      onClaimSlot: () => {},
+      onJoinSpectator: () => {},
+      onUnclaimSlot: () => {},
+      onSetSlotMode: () => {},
+      onSetAllUnclaimedMode: () => {},
+      onKickMember: () => {},
+      onGrantEditAccess: (id) => granted.push(id),
+      onRevokeEditAccess: (id) => revoked.push(id),
+    });
+
+    const tdState = makeTdState({
+      slots: [
+        {
+          playerNum: 0,
+          originalName: 'Host',
+          teamId: 0,
+          allyTeamId: 0,
+          originalStatus: 'active',
+          lastCommandFrame: null,
+          mode: 'human',
+          claimedByMemberId: 'm1',
+          claimedByName: 'Host',
+        },
+        {
+          playerNum: 1,
+          originalName: 'TdEditor',
+          teamId: 0,
+          allyTeamId: 0,
+          originalStatus: 'active',
+          lastCommandFrame: null,
+          mode: 'human',
+          claimedByMemberId: 'm2',
+          claimedByName: 'TdEditor',
+        },
+        {
+          playerNum: 2,
+          originalName: 'Watcher',
+          teamId: 0,
+          allyTeamId: null,
+          originalStatus: 'spectator',
+          lastCommandFrame: null,
+          mode: 'spectator',
+          claimedByMemberId: 'm3',
+          claimedByName: 'Watcher',
+        },
+      ],
+      members: [
+        {
+          memberId: 'm1',
+          displayName: 'Host',
+          isHost: true,
+          isEditor: false,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 0,
+        },
+        {
+          memberId: 'm2',
+          displayName: 'TdEditor',
+          isHost: false,
+          isEditor: true,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 1,
+        },
+        {
+          memberId: 'm3',
+          displayName: 'Watcher',
+          isHost: false,
+          isEditor: false,
+          ready: false,
+          connected: true,
+          claimedPlayerNum: 2,
+        },
+        {
+          memberId: 'm4',
+          displayName: 'UnseatedTd',
+          isHost: false,
+          isEditor: false,
+          ready: false,
+          connected: true,
+          claimedPlayerNum: null,
+        },
+      ],
+    });
+
+    // Host sees EDITOR badge on TdEditor, Revoke on TdEditor, Grant on Watcher & UnseatedTd
+    board.render(tdState, 'm1', true, false);
+    expect(
+      findNodes(
+        root,
+        (n) => n.className.includes('role-tag') && n.textContent === 'EDITOR',
+      ),
+    ).toHaveLength(1);
+    const grantBtns = findNodes(
+      root,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Grant edit access',
+    );
+    const revokeBtns = findNodes(
+      root,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Revoke edit access',
+    );
+    expect(grantBtns).toHaveLength(2);
+    expect(revokeBtns).toHaveLength(1);
+    grantBtns.forEach((b) => b.click());
+    revokeBtns.forEach((b) => b.click());
+    expect(granted).toEqual(['m3', 'm4']);
+    expect(revoked).toEqual(['m2']);
+
+    // Editor cannot see Kick or Grant/Revoke in TD RosterBoard
+    board.render(tdState, 'm2', false, true);
+    expect(
+      findNodes(root, (n) => n.className.includes('slot-kick-btn')),
+    ).toHaveLength(0);
+    expect(
+      findNodes(
+        root,
+        (n) =>
+          n.tagName === 'BUTTON' &&
+          (n.textContent === 'Grant edit access' ||
+            n.textContent === 'Revoke edit access'),
+      ),
+    ).toHaveLength(0);
   });
 
   it('renders TD ModOptionsPanel with wave/difficulty settings, domain pills, tower roster toggles, coverage warnings, and TD custom packs', () => {

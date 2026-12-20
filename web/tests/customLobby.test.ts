@@ -34,7 +34,10 @@ import {
   loadLauncherState,
   saveLauncherState,
 } from '../src/components/LauncherDownloadBox.js';
-import { LaunchPanel } from '../src/components/LaunchPanel.js';
+import {
+  LaunchPanel,
+  ACTIVE_LAUNCH_STORAGE_KEY,
+} from '../src/components/LaunchPanel.js';
 import {
   MapAndBoxesPanel,
   type MapConfigUpdatePayload,
@@ -44,7 +47,9 @@ import {
   ModOptionsPanel,
   resolveCustomUnitCategory,
 } from '../src/components/ModOptionsPanel.js';
+import { ReplayPreview } from '../src/components/ReplayPreview.js';
 import { RosterBoard } from '../src/components/RosterBoard.js';
+import { TimelinePicker } from '../src/components/TimelinePicker.js';
 import {
   buildSyntheticStartBoxes,
   clampPointToMap,
@@ -497,6 +502,14 @@ interface FakeNode {
   attrs: Record<string, string>;
   children: FakeNode[];
   listeners: Record<string, Array<(event?: unknown) => void>>;
+  classList: {
+    add: (...tokens: string[]) => void;
+    remove: (...tokens: string[]) => void;
+    toggle: (token: string, force?: boolean) => boolean;
+    contains: (token: string) => boolean;
+  };
+  getBoundingClientRect: () => { left: number; top: number; width: number; height: number };
+  getContext: () => null;
   setAttribute(k: string, v: string): void;
   getAttribute(k: string): string | null;
   removeAttribute(k: string): void;
@@ -533,6 +546,35 @@ function createFakeDom(): {
       attrs: {},
       children: [],
       listeners: {},
+      classList: {
+        add(...tokens: string[]) {
+          const set = new Set(node.className.split(/\s+/).filter(Boolean));
+          for (const t of tokens) set.add(t);
+          node.className = Array.from(set).join(' ');
+        },
+        remove(...tokens: string[]) {
+          const set = new Set(node.className.split(/\s+/).filter(Boolean));
+          for (const t of tokens) set.delete(t);
+          node.className = Array.from(set).join(' ');
+        },
+        toggle(token: string, force?: boolean) {
+          const set = new Set(node.className.split(/\s+/).filter(Boolean));
+          const shouldAdd = force !== undefined ? force : !set.has(token);
+          if (shouldAdd) set.add(token);
+          else set.delete(token);
+          node.className = Array.from(set).join(' ');
+          return shouldAdd;
+        },
+        contains(token: string) {
+          return node.className.split(/\s+/).filter(Boolean).includes(token);
+        },
+      },
+      getBoundingClientRect() {
+        return { left: 0, top: 0, width: 400, height: 120 };
+      },
+      getContext() {
+        return null;
+      },
       setAttribute(k: string, v: string) {
         this.attrs[k] = v;
         if (k === 'open') this.open = true;
@@ -2005,8 +2047,8 @@ describe('MOBA mode constants, helpers, API, and lobby components', () => {
   });
 });
 
-describe('CreateRoomView New Custom Game form', () => {
-  it('omits map selection controls, skips catalog fetch, and defaults map on server', async () => {
+describe('CreateRoomView Standard Lobby form', () => {
+  it('labels tab as Standard, omits map selection controls, skips catalog fetch, and allows blank optional passcode', async () => {
     const { root } = createFakeDom();
     const fetchSpy = mockJsonFetch(201, {
       roomId: 'room-custom-1',
@@ -2014,8 +2056,10 @@ describe('CreateRoomView New Custom Game form', () => {
       memberId: 'mem-1',
       state: {
         roomId: 'room-custom-1',
+        title: 'Thursday Night BAR',
         mode: 'custom',
         createdAt: '2026-01-01T00:00:00.000Z',
+        hasPasscode: false,
         replay: null,
         targetFrame: 0,
         maxAIsPerWorker: 24,
@@ -2056,10 +2100,12 @@ describe('CreateRoomView New Custom Game form', () => {
     ).toHaveLength(0);
     expect(findNodes(root, (n) => n.tagName === 'SELECT')).toHaveLength(0);
     const text = collectAllText(root);
+    expect(text).toContain('Standard');
+    expect(text).not.toContain('Custom Game');
     expect(text).not.toContain('Starting Map');
     expect(text).toContain('Supreme Isthmus v2.1');
 
-    // Fill title, passcode, and player name and submit
+    // Fill title and player name while leaving passcode blank (optional)
     const titleInput = findNodes(
       root,
       (n) => n.attrs.id === 'custom-room-title',
@@ -2076,7 +2122,7 @@ describe('CreateRoomView New Custom Game form', () => {
 
     titleInput.value = 'Thursday Night BAR';
     titleInput.dispatch('input');
-    passcodeInput.value = 'secret123';
+    passcodeInput.value = '';
     passcodeInput.dispatch('input');
     nameInput.value = 'Alex';
     nameInput.dispatch('input');
@@ -2090,7 +2136,7 @@ describe('CreateRoomView New Custom Game form', () => {
     const body = JSON.parse(String(init?.body));
     expect(body).toEqual({
       mode: 'custom',
-      passcode: 'secret123',
+      passcode: '',
       hostName: 'Alex',
       title: 'Thursday Night BAR',
     });
@@ -2335,7 +2381,6 @@ describe('Custom Units Mode Scoping, Author & Tag Search', () => {
     panel.destroy();
   });
 });
-
 describe('Tier Start helpers, ModOptionsPanel Tier Start bar, presets, and RosterBoard start type', () => {
   it('validates sea branch allowance, T3/T4 readiness, unit merging, and preview text', () => {
     expect(TIER_START_BRANCHES.map((b) => b.key)).toEqual([
@@ -3343,5 +3388,1063 @@ describe('Custom unit groups — deriveCustomUnitGroups, toggleCustomUnitGroup, 
     expect(nonHostBarBtns.every((b) => b.getAttribute('disabled') === '')).toBe(true);
 
     panel.destroy();
+  });
+});
+
+describe('Role Permissions (Host vs Editor vs Player), Capacity Polling & Second-Launch Warning', () => {
+  function createStorageMock(): Storage {
+    const map = new Map<string, string>();
+    return {
+      get length() {
+        return map.size;
+      },
+      clear() {
+        map.clear();
+      },
+      getItem(key: string) {
+        return map.has(key) ? map.get(key)! : null;
+      },
+      key(index: number) {
+        return [...map.keys()][index] ?? null;
+      },
+      removeItem(key: string) {
+        map.delete(key);
+      },
+      setItem(key: string, value: string) {
+        map.set(key, String(value));
+      },
+    };
+  }
+
+  function makeRoleTestState(overrides: Partial<RoomState> = {}): RoomState {
+    return {
+      roomId: 'room-roles-1',
+      title: 'Role Matrix Room',
+      mode: 'custom',
+      createdAt: '2026-12-20T00:00:00.000Z',
+      hasPasscode: false,
+      replay: null,
+      targetFrame: 0,
+      maxAIsPerWorker: 24,
+      matchStatus: 'IDLE',
+      slots: [
+        {
+          playerNum: 0,
+          originalName: 'HostPlayer',
+          teamId: 0,
+          allyTeamId: 0,
+          originalStatus: 'active',
+          lastCommandFrame: null,
+          mode: 'human',
+          claimedByMemberId: 'm-host',
+          claimedByName: 'HostPlayer',
+        },
+        {
+          playerNum: 1,
+          originalName: 'EditorPlayer',
+          teamId: 1,
+          allyTeamId: 0,
+          originalStatus: 'active',
+          lastCommandFrame: null,
+          mode: 'human',
+          claimedByMemberId: 'm-editor',
+          claimedByName: 'EditorPlayer',
+        },
+        {
+          playerNum: 2,
+          originalName: 'RegularPlayer',
+          teamId: 2,
+          allyTeamId: 1,
+          originalStatus: 'active',
+          lastCommandFrame: null,
+          mode: 'human',
+          claimedByMemberId: 'm-player',
+          claimedByName: 'RegularPlayer',
+        },
+        {
+          playerNum: 3,
+          originalName: 'BARb (hard)',
+          teamId: 3,
+          allyTeamId: 1,
+          originalStatus: 'active',
+          lastCommandFrame: null,
+          mode: 'ai',
+          aiShortName: 'BARb',
+          aiKind: 'skirmish',
+          aiOptions: { profile: 'hard' },
+          claimedByMemberId: null,
+          claimedByName: null,
+        },
+        {
+          playerNum: 4,
+          originalName: 'SpecEditor',
+          teamId: 0,
+          allyTeamId: null,
+          originalStatus: 'spectator',
+          lastCommandFrame: null,
+          mode: 'spectator',
+          claimedByMemberId: 'm-spec',
+          claimedByName: 'SpecEditor',
+        },
+      ],
+      members: [
+        {
+          memberId: 'm-host',
+          displayName: 'HostPlayer',
+          isHost: true,
+          isEditor: false,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 0,
+        },
+        {
+          memberId: 'm-editor',
+          displayName: 'EditorPlayer',
+          isHost: false,
+          isEditor: true,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 1,
+        },
+        {
+          memberId: 'm-player',
+          displayName: 'RegularPlayer',
+          isHost: false,
+          isEditor: false,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 2,
+        },
+        {
+          memberId: 'm-spec',
+          displayName: 'SpecEditor',
+          isHost: false,
+          isEditor: true,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 4,
+        },
+        {
+          memberId: 'm-unseated',
+          displayName: 'UnseatedGuest',
+          isHost: false,
+          isEditor: false,
+          ready: false,
+          connected: true,
+          claimedPlayerNum: null,
+        },
+        {
+          memberId: 'm-unseated-ed',
+          displayName: 'UnseatedEditor',
+          isHost: false,
+          isEditor: true,
+          ready: false,
+          connected: true,
+          claimedPlayerNum: null,
+        },
+      ],
+      customLobby: {
+        title: 'Role Matrix Room',
+        engineVersion: '2026',
+        gameType: 'Beyond All Reason',
+        gameMode: 'standard',
+        mapName: 'Supreme Isthmus v2.1',
+        startPosType: 2,
+        isFfa: false,
+        allyTeams: [
+          {
+            allyTeamId: 0,
+            name: 'Team 1',
+            startBox: { left: 0, top: 0, right: 0.3, bottom: 1 },
+          },
+          {
+            allyTeamId: 1,
+            name: 'Team 2',
+            startBox: { left: 0.7, top: 0, right: 1, bottom: 1 },
+          },
+        ],
+        startBoxPresetIndex: null,
+        modOptions: {},
+        mapOptions: {},
+      },
+      ...overrides,
+    };
+  }
+
+  it('allows Editor to manage roster/bots/teams/bonuses while forbidding Kick and Grant/Revoke edit access, and shows EDITOR badges + host Grant/Revoke across seated, spectator, and unseated members', () => {
+    const { root } = createFakeDom();
+    const granted: string[] = [];
+    const revoked: string[] = [];
+    const kicked: string[] = [];
+    const moved: Array<{ allyTeamId: number; playerNum?: number }> = [];
+    const removed: number[] = [];
+
+    const board = new RosterBoard(root, {
+      onClaimSlot: () => {},
+      onJoinSpectator: () => {},
+      onUnclaimSlot: () => {},
+      onSetSlotMode: () => {},
+      onSetAllUnclaimedMode: () => {},
+      onSetFfa: () => {},
+      onSetAllyTeamCount: () => {},
+      onBalanceTeams: () => {},
+      onMoveToTeam: (allyTeamId, playerNum) => {
+        moved.push({ allyTeamId, playerNum });
+      },
+      onAddAiSlot: () => {},
+      onRemoveSlot: (playerNum) => {
+        removed.push(playerNum);
+      },
+      onUpdateSlotSettings: () => {},
+      onKickMember: (id) => {
+        kicked.push(id);
+      },
+      onGrantEditAccess: (id) => {
+        granted.push(id);
+      },
+      onRevokeEditAccess: (id) => {
+        revoked.push(id);
+      },
+    });
+
+    const state = makeRoleTestState();
+
+    // 1. Render as Host: sees EDITOR badges and Grant/Revoke buttons on seated, spectator, AND unseated members
+    board.render(state, 'm-host', true, false);
+    const editorTags = findNodes(
+      root,
+      (n) => n.className.includes('role-tag') && n.textContent === 'EDITOR',
+    );
+    // EditorPlayer (seated) + SpecEditor (spectator) + UnseatedEditor (unseated) = 3 EDITOR badges
+    expect(editorTags).toHaveLength(3);
+
+    const grantBtns = findNodes(
+      root,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Grant edit access',
+    );
+    const revokeBtns = findNodes(
+      root,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Revoke edit access',
+    );
+    // RegularPlayer (seated) + UnseatedGuest (unseated) = 2 Grant buttons
+    expect(grantBtns).toHaveLength(2);
+    // EditorPlayer (seated) + SpecEditor (spectator) + UnseatedEditor (unseated) = 3 Revoke buttons
+    expect(revokeBtns).toHaveLength(3);
+
+    // Click Grant on RegularPlayer & UnseatedGuest, Revoke on EditorPlayer, SpecEditor, UnseatedEditor
+    grantBtns.forEach((b) => b.click());
+    revokeBtns.forEach((b) => b.click());
+    expect(granted).toEqual(['m-player', 'm-unseated']);
+    expect(revoked).toEqual(['m-editor', 'm-spec', 'm-unseated-ed']);
+
+    // Unseated section displays both unseated members
+    const unseatedBlock = findNodes(root, (n) =>
+      n.className.includes('unseated-members-block'),
+    )[0];
+    expect(unseatedBlock).toBeTruthy();
+    expect(collectAllText(unseatedBlock)).toContain('UnseatedGuest');
+    expect(collectAllText(unseatedBlock)).toContain('UnseatedEditor');
+
+    // 2. Render as Editor (isHost=false, isEditor=true)
+    board.render(state, 'm-editor', false, true);
+    const editorText = collectAllText(root);
+    expect(editorText).toContain('Balance Teams');
+    expect(editorText).toContain('+ Add Bot');
+    expect(editorText).toContain('× Remove');
+    expect(
+      findNodes(root, (n) => n.className.includes('team-count-select')),
+    ).toHaveLength(1);
+    expect(
+      findNodes(root, (n) => n.className.includes('bot-diff-pill')).length,
+    ).toBeGreaterThan(0);
+    expect(
+      findNodes(root, (n) => n.className.includes('bonus-add-btn')).length,
+    ).toBeGreaterThan(0);
+
+    // Editor can move other players and remove bots
+    const moveRightRegular = findNodes(
+      root,
+      (n) =>
+        n.tagName === 'BUTTON' &&
+        n.attrs['aria-label'] === 'Move RegularPlayer to previous team',
+    )[0];
+    expect(moveRightRegular).toBeTruthy();
+    moveRightRegular.click();
+    expect(moved).toEqual([{ allyTeamId: 0, playerNum: 2 }]);
+
+    const removeBotBtn = findNodes(
+      root,
+      (n) => n.className.includes('slot-remove-btn'),
+    )[0];
+    expect(removeBotBtn).toBeTruthy();
+    removeBotBtn.click();
+    expect(removed).toEqual([3]);
+
+    // Editor CANNOT see Kick or Grant/Revoke edit access anywhere
+    expect(
+      findNodes(root, (n) => n.className.includes('slot-kick-btn')),
+    ).toHaveLength(0);
+    expect(
+      findNodes(
+        root,
+        (n) =>
+          n.tagName === 'BUTTON' &&
+          (n.textContent === 'Grant edit access' ||
+            n.textContent === 'Revoke edit access'),
+      ),
+    ).toHaveLength(0);
+
+    // 3. Active match locks Editor controls too
+    board.render(
+      makeRoleTestState({ matchStatus: 'LIVE' }),
+      'm-editor',
+      false,
+      true,
+    );
+    expect(
+      findNodes(root, (n) => n.className.includes('slot-move-arrow')),
+    ).toHaveLength(0);
+    expect(
+      findNodes(root, (n) => n.className.includes('slot-remove-btn')),
+    ).toHaveLength(0);
+    const addBotLocked = findNodes(root, (n) =>
+      n.className.includes('add-bot-trigger'),
+    );
+    expect(addBotLocked.every((b) => 'disabled' in b.attrs)).toBe(true);
+    expect(kicked).toEqual([]);
+  });
+
+  it('gives Editor full setup control in MapAndBoxesPanel (with Standard Match fallback), ModOptionsPanel, TimelinePicker, and ReplayPreview while respecting active-match locks', () => {
+    const originalImage = globalThis.Image;
+    const originalResizeObserver = globalThis.ResizeObserver;
+    try {
+      globalThis.Image = class {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        src = '';
+      } as unknown as typeof Image;
+      globalThis.ResizeObserver = class {
+        observe() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+
+      const dom = createFakeDom();
+      (globalThis.window as unknown as { requestAnimationFrame?: (cb: FrameRequestCallback) => number }).requestAnimationFrame = () => 0;
+
+      // 1. MapAndBoxesPanel: Standard Match fallback & Editor canEdit=true
+      const mapPanel = new MapAndBoxesPanel(dom.root, {
+        onUpdateCustomConfig: () => {},
+      });
+      const blankMapState = makeRoleTestState();
+      blankMapState.customLobby!.mapName = '';
+      mapPanel.render(blankMapState, 'tok', true);
+      expect(collectAllText(dom.root)).toContain('Standard Match');
+      expect(collectAllText(dom.root)).not.toContain('Custom Match');
+      expect(collectAllText(dom.root)).toContain('Browse Maps');
+      const startPosEnabled = findNodes(dom.root, (n) =>
+        n.className.includes('startpos-select'),
+      )[0];
+      expect('disabled' in startPosEnabled.attrs).toBe(false);
+
+      // Active match locks MapAndBoxesPanel even when canEdit=true
+      mapPanel.render(
+        { ...blankMapState, matchStatus: 'LIVE' },
+        'tok',
+        true,
+      );
+      const startPosLocked = findNodes(dom.root, (n) =>
+        n.className.includes('startpos-select'),
+      )[0];
+      expect('disabled' in startPosLocked.attrs).toBe(true);
+      mapPanel.destroy();
+
+      // 2. ModOptionsPanel: Editor (canEdit=true) gets Manage Custom Units, Tier Start, Apply Preset
+      const modRoot = createFakeDom().root;
+      const modPanel = new ModOptionsPanel(modRoot, {
+        onSetModOptions: () => {},
+        onUpdateCustomConfig: () => {},
+      });
+      modPanel.setPresets([
+        {
+          id: 'p1',
+          name: 'Classic',
+          updatedAt: '2026-12-20T00:00:00Z',
+          modOptions: { startmetal: '1500' },
+        },
+      ]);
+      modPanel.render(makeRoleTestState(), true);
+      expect(collectAllText(modRoot)).toContain('Apply Preset');
+      const tierT2Btn = findNodes(modRoot, (n) =>
+        n.className.includes('tier-start-btn-t2'),
+      )[0];
+      expect('disabled' in tierT2Btn.attrs).toBe(false);
+      modPanel.destroy();
+
+      // 3. TimelinePicker & ReplayPreview: Editor (canEdit=true) can scrub/change replay; Player (false) is locked
+      const resumeState: RoomState = {
+        ...makeRoleTestState({ mode: 'resume', customLobby: undefined }),
+        targetFrame: 3600,
+        replay: {
+          gameId: 'g1',
+          unixTime: 1700000000,
+          mapName: 'Red Comet',
+          gameType: 'Beyond All Reason',
+          engineVersion: '2026',
+          startPosType: 2,
+          totalFrames: 18000,
+          durationSeconds: 600,
+          headerGameTimeSec: 600,
+          wallclockTimeSec: 600,
+          maxPlayerNumSeen: 4,
+          players: [],
+          teams: [],
+          allyTeams: [],
+        },
+      };
+
+      const tlDom = createFakeDom();
+      const committed: number[] = [];
+      const timeline = new TimelinePicker(tlDom.root, {
+        onCommitTimestamp: (f) => committed.push(f),
+      });
+      timeline.render(resumeState, true, 'tok');
+      const slider = findNodes(tlDom.root, (n) =>
+        n.className.includes('timeline-slider'),
+      )[0] as FakeNode & { disabled?: boolean };
+      const changeBtn = findNodes(tlDom.root, (n) =>
+        n.className.includes('change-replay-btn'),
+      )[0] as FakeNode & { hidden?: boolean; disabled?: boolean };
+      expect(slider.disabled).toBe(false);
+      expect(changeBtn.hidden).toBe(false);
+
+      // Regular player (canEdit=false) is locked
+      timeline.render(resumeState, false, 'tok');
+      expect(slider.disabled).toBe(true);
+      expect(changeBtn.hidden).toBe(true);
+
+      const previewDom = createFakeDom();
+      mockJsonFetch(200, {
+        totalFrames: 18000,
+        mapWidth: 8192,
+        mapHeight: 8192,
+        hasMinimapImage: false,
+        activityBuckets: [],
+        events: [],
+        commands: [],
+        startPositions: [],
+      });
+      const preview = new ReplayPreview(previewDom.root, {
+        onCommitTimestamp: () => {},
+      });
+      preview.render(resumeState, 'tok', true);
+      const hintEl = findNodes(previewDom.root, (n) =>
+        n.className.includes('preview-hint-pill'),
+      )[0];
+      expect(hintEl.textContent).toBe('Drag chart to scrub');
+      preview.render(resumeState, 'tok', false);
+      expect(hintEl.textContent).not.toBe('Drag chart to scrub');
+      preview.destroy();
+    } finally {
+      globalThis.Image = originalImage;
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
+
+  it('keeps Start/ForceStart/Stop/Kick/Grant/Revoke/CloseLobby strictly host-only in LaunchPanel and shows EDITOR badges on members', () => {
+    const { root } = createFakeDom();
+    const storage = createStorageMock();
+    storage.setItem('within_reason_sidebar_collapsed', 'false');
+    (globalThis.window as unknown as { localStorage: Storage; location: { origin: string } }).localStorage = storage;
+    (globalThis.window as unknown as { location: { origin: string } }).location = {
+      origin: 'http://localhost:3000',
+    };
+
+    const granted: string[] = [];
+    const revoked: string[] = [];
+    const closed = vi.fn();
+
+    const panel = new LaunchPanel(root, {
+      onSetReady: () => {},
+      onStartMatch: () => {},
+      onForceStart: () => {},
+      onStopMatch: () => {},
+      onKickMember: () => {},
+      onGrantEditAccess: (id) => granted.push(id),
+      onRevokeEditAccess: (id) => revoked.push(id),
+      onCloseLobby: closed,
+    });
+
+    const state = makeRoleTestState();
+
+    // 1. Editor (isHost=false) sees Ready button and EDITOR badges, but NO Start Match, Kick, Grant/Revoke, or Close lobby
+    panel.render(state, 'm-editor', 'tok-ed', false);
+    const editorButtons = findNodes(root, (n) => n.tagName === 'BUTTON').map(
+      (b) => b.textContent,
+    );
+    expect(editorButtons).toContain('Ready ✓');
+    expect(editorButtons).not.toContain('Start Match');
+    expect(editorButtons).not.toContain('Force Start');
+    expect(editorButtons).not.toContain('Stop Match');
+    expect(editorButtons).not.toContain('Kick');
+    expect(editorButtons).not.toContain('Grant edit access');
+    expect(editorButtons).not.toContain('Revoke edit access');
+    expect(editorButtons).not.toContain('Close lobby');
+    expect(
+      findNodes(
+        root,
+        (n) => n.className.includes('role-tag') && n.textContent === 'EDITOR',
+      ),
+    ).toHaveLength(3);
+
+    // 2. Host sees Start Match, Close lobby, Kick, and Grant/Revoke on all non-host members (seated, spectator, unseated)
+    panel.render(state, 'm-host', 'tok-host', true);
+    const hostButtons = findNodes(root, (n) => n.tagName === 'BUTTON');
+    expect(hostButtons.some((b) => b.textContent === 'Start Match')).toBe(true);
+    const closeBtn = hostButtons.find((b) => b.textContent === 'Close lobby')!;
+    expect(closeBtn).toBeTruthy();
+    closeBtn.click();
+    expect(closed).toHaveBeenCalledTimes(1);
+
+    const grantBtns = hostButtons.filter(
+      (b) => b.textContent === 'Grant edit access',
+    );
+    const revokeBtns = hostButtons.filter(
+      (b) => b.textContent === 'Revoke edit access',
+    );
+    expect(grantBtns).toHaveLength(2);
+    expect(revokeBtns).toHaveLength(3);
+    grantBtns.forEach((b) => b.click());
+    revokeBtns.forEach((b) => b.click());
+    expect(granted).toEqual(['m-player', 'm-unseated']);
+    expect(revoked).toEqual(['m-editor', 'm-spec', 'm-unseated-ed']);
+
+    panel.destroy();
+  });
+
+  it('polls fetchCapacity every 10s while idle and on visibilitychange, disabling Start Match when available === 0 while keeping Ready usable', async () => {
+    vi.useFakeTimers();
+    try {
+      const { root } = createFakeDom();
+      const storage = createStorageMock();
+      storage.setItem('within_reason_sidebar_collapsed', 'false');
+      (globalThis.window as unknown as { localStorage: Storage; location: { origin: string } }).localStorage = storage;
+      (globalThis.window as unknown as { location: { origin: string } }).location = {
+        origin: 'http://localhost:3000',
+      };
+
+      const visListeners: Array<() => void> = [];
+      let visibilityState: DocumentVisibilityState = 'visible';
+      const baseDoc = globalThis.document as unknown as Record<string, unknown>;
+      Object.defineProperty(baseDoc, 'visibilityState', {
+        get: () => visibilityState,
+        configurable: true,
+      });
+      const origAdd = baseDoc.addEventListener as (
+        t: string,
+        cb: (e?: unknown) => void,
+      ) => void;
+      const origRem = baseDoc.removeEventListener as (
+        t: string,
+        cb: (e?: unknown) => void,
+      ) => void;
+      baseDoc.addEventListener = (t: string, cb: () => void) => {
+        if (t === 'visibilitychange') visListeners.push(cb);
+        origAdd(t, cb);
+      };
+      baseDoc.removeEventListener = (t: string, cb: () => void) => {
+        if (t === 'visibilitychange') {
+          const idx = visListeners.indexOf(cb);
+          if (idx >= 0) visListeners.splice(idx, 1);
+        }
+        origRem(t, cb);
+      };
+
+      let capacityResponse = {
+        total: 2,
+        inUse: 2,
+        available: 0,
+        basePort: 8452,
+        maxPort: 8453,
+      };
+      const fetchCapacitySpy = vi.fn(async () => ({ ...capacityResponse }));
+      const onSetReady = vi.fn();
+
+      const panel = new LaunchPanel(root, {
+        onSetReady,
+        onStartMatch: () => {},
+        onForceStart: () => {},
+        onStopMatch: () => {},
+        fetchCapacity: fetchCapacitySpy,
+      });
+
+      const idleState = makeRoleTestState({
+        members: [
+          {
+            memberId: 'm-host',
+            displayName: 'HostPlayer',
+            isHost: true,
+            isEditor: false,
+            ready: true,
+            connected: true,
+            claimedPlayerNum: 0,
+          },
+        ],
+        slots: [makeRoleTestState().slots[0]],
+      });
+
+      panel.render(idleState, 'm-host', 'tok-host', true);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(fetchCapacitySpy).toHaveBeenCalledTimes(1);
+      const startBtnExhausted = findNodes(
+        root,
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Start Match',
+      )[0];
+      expect('disabled' in startBtnExhausted.attrs).toBe(true);
+      expect(startBtnExhausted.attrs.title).toBe(
+        'Waiting for available game server',
+      );
+      expect(collectAllText(root)).toContain(
+        'Waiting for available game server',
+      );
+
+      // Ready button stays usable while capacity === 0
+      const readyBtn = findNodes(
+        root,
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Ready ✓',
+      )[0];
+      expect('disabled' in readyBtn.attrs).toBe(false);
+      readyBtn.click();
+      expect(onSetReady).toHaveBeenCalledWith(false);
+
+      // Next 10s poll frees up a slot -> Start Match automatically re-enables
+      capacityResponse = { ...capacityResponse, inUse: 1, available: 1 };
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fetchCapacitySpy).toHaveBeenCalledTimes(2);
+      const startBtnAvailable = findNodes(
+        root,
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Start Match',
+      )[0];
+      expect('disabled' in startBtnAvailable.attrs).toBe(false);
+
+      // Exhaust again via 10s poll, then restore via visibilitychange
+      capacityResponse = { ...capacityResponse, inUse: 2, available: 0 };
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fetchCapacitySpy).toHaveBeenCalledTimes(3);
+      expect(
+        'disabled' in
+          findNodes(
+            root,
+            (n) => n.tagName === 'BUTTON' && n.textContent === 'Start Match',
+          )[0].attrs,
+      ).toBe(true);
+
+      capacityResponse = { ...capacityResponse, inUse: 1, available: 1 };
+      visibilityState = 'visible';
+      for (const cb of [...visListeners]) cb();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchCapacitySpy).toHaveBeenCalledTimes(4);
+      expect(
+        'disabled' in
+          findNodes(
+            root,
+            (n) => n.tagName === 'BUTTON' && n.textContent === 'Start Match',
+          )[0].attrs,
+      ).toBe(false);
+
+      // Destroy cleans up interval & visibilitychange listener
+      panel.destroy();
+      expect(visListeners).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fetchCapacitySpy).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('warns before triggering a second within-reason://join launch when an active launch exists and clears when match stops', () => {
+    const { root } = createFakeDom();
+    const storage = createStorageMock();
+    storage.setItem('within_reason_sidebar_collapsed', 'false');
+    (globalThis.window as unknown as { localStorage: Storage; location: { origin: string } }).localStorage = storage;
+    (globalThis.window as unknown as { location: { origin: string } }).location = {
+      origin: 'http://localhost:3000',
+    };
+
+    const onLaunchClicked = vi.fn();
+    const panel = new LaunchPanel(root, {
+      onSetReady: () => {},
+      onStartMatch: () => {},
+      onForceStart: () => {},
+      onStopMatch: () => {},
+      onLaunchClicked,
+    });
+
+    const liveStateA = makeRoleTestState({
+      roomId: 'room-A',
+      matchStatus: 'LIVE',
+    });
+
+    // 1. First launch in Room A succeeds immediately and stores active launch record
+    panel.render(liveStateA, 'm-host', 'tok-A', true);
+    const launchA = findNodes(root, (n) =>
+      n.className.includes('launch-cta'),
+    )[0];
+    let prevented = false;
+    launchA.dispatch('click', {
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    expect(prevented).toBe(false);
+    expect(onLaunchClicked).toHaveBeenCalledTimes(1);
+    const storedRaw = storage.getItem(ACTIVE_LAUNCH_STORAGE_KEY);
+    expect(storedRaw).toBeTruthy();
+    expect(JSON.parse(storedRaw!).roomId).toBe('room-A');
+
+    // 2. Switching to Room B and clicking Launch BAR intercepts with inline warning
+    const liveStateB = makeRoleTestState({
+      roomId: 'room-B',
+      matchStatus: 'LIVE',
+    });
+    panel.render(liveStateB, 'm-host', 'tok-B', true);
+    const launchB = findNodes(root, (n) =>
+      n.className.includes('launch-cta'),
+    )[0];
+    let preventedB = false;
+    launchB.dispatch('click', {
+      preventDefault: () => {
+        preventedB = true;
+      },
+    });
+    expect(preventedB).toBe(true);
+    expect(onLaunchClicked).toHaveBeenCalledTimes(1);
+
+    const confirmBox = findNodes(root, (n) =>
+      n.className.includes('second-launch-confirm-box'),
+    )[0];
+    expect(confirmBox).toBeTruthy();
+    expect(collectAllText(confirmBox)).toContain('room-A');
+
+    // Cancel dismisses warning without launching
+    const cancelBtn = findNodes(
+      confirmBox,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Cancel',
+    )[0];
+    cancelBtn.click();
+    expect(
+      findNodes(root, (n) => n.className.includes('second-launch-confirm-box')),
+    ).toHaveLength(0);
+    expect(onLaunchClicked).toHaveBeenCalledTimes(1);
+
+    // Clicking Launch BAR again shows warning; clicking Launch anyway proceeds
+    findNodes(root, (n) => n.className.includes('launch-cta'))[0].dispatch(
+      'click',
+      { preventDefault: () => {} },
+    );
+    const launchAnywayLink = findNodes(
+      root,
+      (n) => n.className.includes('second-launch-confirm-btn'),
+    )[0];
+    expect(launchAnywayLink).toBeTruthy();
+    expect(launchAnywayLink.attrs.href).toContain('within-reason://join');
+    expect(launchAnywayLink.attrs.href).toContain('room=room-B');
+    launchAnywayLink.dispatch('click', { preventDefault: () => {} });
+    expect(onLaunchClicked).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(storage.getItem(ACTIVE_LAUNCH_STORAGE_KEY)!).roomId).toBe(
+      'room-B',
+    );
+
+    // Stopping match in Room B clears its active launch record
+    panel.render({ ...liveStateB, matchStatus: 'STOPPED' }, 'm-host', 'tok-B', true);
+    expect(storage.getItem(ACTIVE_LAUNCH_STORAGE_KEY)).toBeNull();
+
+    panel.destroy();
+  });
+
+  it('supports Resume-mode RosterBoard Editor permissions and host Grant/Revoke on seated, spectator, and unseated members', () => {
+    const { root } = createFakeDom();
+    const granted: string[] = [];
+    const revoked: string[] = [];
+    const unclaimed: number[] = [];
+    const bulkModes: Array<'ai' | 'unclaimed'> = [];
+
+    const board = new RosterBoard(root, {
+      onClaimSlot: () => {},
+      onJoinSpectator: () => {},
+      onUnclaimSlot: (playerNum) => unclaimed.push(playerNum),
+      onSetSlotMode: () => {},
+      onSetAllUnclaimedMode: (mode) => bulkModes.push(mode),
+      onKickMember: () => {},
+      onGrantEditAccess: (id) => granted.push(id),
+      onRevokeEditAccess: (id) => revoked.push(id),
+    });
+
+    const resumeState: RoomState = {
+      ...makeRoleTestState({ mode: 'resume', customLobby: undefined }),
+      targetFrame: 3600,
+      replay: {
+        gameId: 'g-resume',
+        unixTime: 1700000000,
+        mapName: 'Red Comet',
+        gameType: 'Beyond All Reason',
+        engineVersion: '2026',
+        startPosType: 2,
+        totalFrames: 18000,
+        durationSeconds: 600,
+        headerGameTimeSec: 600,
+        wallclockTimeSec: 600,
+        maxPlayerNumSeen: 4,
+        players: [],
+        teams: [],
+        allyTeams: [],
+      },
+      slots: [
+        {
+          playerNum: 0,
+          originalName: 'OrigHost',
+          teamId: 0,
+          allyTeamId: 0,
+          originalStatus: 'active',
+          lastCommandFrame: 3500,
+          mode: 'human',
+          claimedByMemberId: 'm-host',
+          claimedByName: 'HostPlayer',
+        },
+        {
+          playerNum: 1,
+          originalName: 'OrigEd',
+          teamId: 1,
+          allyTeamId: 0,
+          originalStatus: 'active',
+          lastCommandFrame: 3500,
+          mode: 'human',
+          claimedByMemberId: 'm-editor',
+          claimedByName: 'EditorPlayer',
+        },
+        {
+          playerNum: 2,
+          originalName: 'OrigOpen',
+          teamId: 2,
+          allyTeamId: 1,
+          originalStatus: 'active',
+          lastCommandFrame: 3500,
+          mode: 'unclaimed',
+          claimedByMemberId: null,
+          claimedByName: null,
+        },
+        {
+          playerNum: 3,
+          originalName: 'OrigSpec',
+          teamId: 0,
+          allyTeamId: null,
+          originalStatus: 'spectator',
+          lastCommandFrame: null,
+          mode: 'spectator',
+          claimedByMemberId: 'm-spec',
+          claimedByName: 'SpecEditor',
+        },
+      ],
+      members: [
+        {
+          memberId: 'm-host',
+          displayName: 'HostPlayer',
+          isHost: true,
+          isEditor: false,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 0,
+        },
+        {
+          memberId: 'm-editor',
+          displayName: 'EditorPlayer',
+          isHost: false,
+          isEditor: true,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 1,
+        },
+        {
+          memberId: 'm-spec',
+          displayName: 'SpecEditor',
+          isHost: false,
+          isEditor: true,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 3,
+        },
+        {
+          memberId: 'm-unseated',
+          displayName: 'UnseatedGuest',
+          isHost: false,
+          isEditor: false,
+          ready: false,
+          connected: true,
+          claimedPlayerNum: null,
+        },
+      ],
+    };
+
+    // Host sees EDITOR badges and Grant/Revoke across seated, spectator, and unseated
+    board.render(resumeState, 'm-host', true, false);
+    expect(
+      findNodes(
+        root,
+        (n) => n.className.includes('role-tag') && n.textContent === 'EDITOR',
+      ),
+    ).toHaveLength(2);
+    const grantBtns = findNodes(
+      root,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Grant edit access',
+    );
+    const revokeBtns = findNodes(
+      root,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Revoke edit access',
+    );
+    expect(grantBtns).toHaveLength(1);
+    expect(revokeBtns).toHaveLength(2);
+    grantBtns.forEach((b) => b.click());
+    revokeBtns.forEach((b) => b.click());
+    expect(granted).toEqual(['m-unseated']);
+    expect(revoked).toEqual(['m-editor', 'm-spec']);
+
+    // Editor gets bulk AI toolbar + Unclaim Player on others, but NO Kick or Grant/Revoke
+    board.render(resumeState, 'm-editor', false, true);
+    const fillAiBtn = findNodes(
+      root,
+      (n) =>
+        n.tagName === 'BUTTON' &&
+        n.textContent === 'Fill unclaimed with BARb AI',
+    )[0];
+    expect(fillAiBtn).toBeTruthy();
+    fillAiBtn.click();
+    expect(bulkModes).toEqual(['ai']);
+
+    const unclaimHostBtn = findNodes(
+      root,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Unclaim Player',
+    )[0];
+    expect(unclaimHostBtn).toBeTruthy();
+    unclaimHostBtn.click();
+    expect(unclaimed).toEqual([0]);
+
+    expect(
+      findNodes(root, (n) => n.className.includes('slot-kick-btn')),
+    ).toHaveLength(0);
+    expect(
+      findNodes(
+        root,
+        (n) =>
+          n.tagName === 'BUTTON' &&
+          (n.textContent === 'Grant edit access' ||
+            n.textContent === 'Revoke edit access'),
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('detects active launches across tabs via BroadcastChannel and stops capacity polling during active match', async () => {
+    vi.useFakeTimers();
+    const originalBC = globalThis.BroadcastChannel;
+    const channels = new Set<{
+      name: string;
+      listeners: Array<(e: { data: unknown }) => void>;
+      closed: boolean;
+    }>();
+
+    class MockBroadcastChannel {
+      name: string;
+      listeners: Array<(e: { data: unknown }) => void> = [];
+      closed = false;
+      constructor(name: string) {
+        this.name = name;
+        channels.add(this);
+      }
+      addEventListener(type: string, cb: (e: { data: unknown }) => void) {
+        if (type === 'message') this.listeners.push(cb);
+      }
+      postMessage(data: unknown) {
+        for (const ch of channels) {
+          if (ch !== this && ch.name === this.name && !ch.closed) {
+            for (const cb of ch.listeners) cb({ data });
+          }
+        }
+      }
+      close() {
+        this.closed = true;
+        channels.delete(this);
+      }
+    }
+
+    try {
+      globalThis.BroadcastChannel =
+        MockBroadcastChannel as unknown as typeof BroadcastChannel;
+      const dom1 = createFakeDom();
+      (globalThis.window as unknown as { location: { origin: string } }).location = {
+        origin: 'http://localhost:3000',
+      };
+      const root2 = globalThis.document.createElement('div');
+
+      const fetchCapacitySpy = vi.fn(async () => ({
+        total: 2,
+        inUse: 0,
+        available: 2,
+        basePort: 8452,
+        maxPort: 8453,
+      }));
+      const launch1 = vi.fn();
+      const launch2 = vi.fn();
+
+      const panel1 = new LaunchPanel(dom1.root, {
+        onSetReady: () => {},
+        onStartMatch: () => {},
+        onForceStart: () => {},
+        onStopMatch: () => {},
+        onLaunchClicked: launch1,
+        fetchCapacity: fetchCapacitySpy,
+      });
+      const panel2 = new LaunchPanel(root2, {
+        onSetReady: () => {},
+        onStartMatch: () => {},
+        onForceStart: () => {},
+        onStopMatch: () => {},
+        onLaunchClicked: launch2,
+      });
+
+      // Idle polls capacity; switching to LIVE pauses capacity polling
+      panel1.render(makeRoleTestState({ roomId: 'tab-1', matchStatus: 'IDLE' }), 'm-host', 'tok-1', true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchCapacitySpy).toHaveBeenCalledTimes(1);
+
+      panel1.render(makeRoleTestState({ roomId: 'tab-1', matchStatus: 'LIVE' }), 'm-host', 'tok-1', true);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(fetchCapacitySpy).toHaveBeenCalledTimes(1);
+
+      // Tab 1 launches BAR -> broadcasts to Tab 2
+      const link1 = findNodes(dom1.root, (n) => n.className.includes('launch-cta'))[0];
+      link1.dispatch('click', { preventDefault: () => {} });
+      expect(launch1).toHaveBeenCalledTimes(1);
+
+      // Tab 2 clicking Launch BAR warns because Tab 1 broadcast an active launch
+      panel2.render(makeRoleTestState({ roomId: 'tab-2', matchStatus: 'LIVE' }), 'm-host', 'tok-2', true);
+      const link2 = findNodes(root2, (n) => n.className.includes('launch-cta'))[0];
+      let prevented2 = false;
+      link2.dispatch('click', {
+        preventDefault: () => {
+          prevented2 = true;
+        },
+      });
+      expect(prevented2).toBe(true);
+      expect(launch2).toHaveBeenCalledTimes(0);
+      expect(
+        findNodes(root2, (n) => n.className.includes('second-launch-confirm-box')),
+      ).toHaveLength(1);
+
+      panel1.destroy();
+      panel2.destroy();
+      expect(channels.size).toBe(0);
+    } finally {
+      globalThis.BroadcastChannel = originalBC;
+      vi.useRealTimers();
+    }
   });
 });

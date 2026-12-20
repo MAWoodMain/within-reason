@@ -27,7 +27,7 @@ export class TimelinePicker {
   private locked = false;
   private currentRoomId = '';
   private currentToken = '';
-  private isHost = false;
+  private canEdit = false;
 
   private changeReplayOpen = false;
   private changeReplayTab: ReplaySourceTab = 'url';
@@ -50,7 +50,7 @@ export class TimelinePicker {
     this.props = props;
   }
 
-  render(state: RoomState, isHost: boolean, token = ''): void {
+  render(state: RoomState, canEdit: boolean, token = ''): void {
     const { replay, targetFrame, matchStatus } = state;
     if (!replay) {
       clearChildren(this.root);
@@ -59,12 +59,12 @@ export class TimelinePicker {
     }
     const totalFrames = Math.max(2, replay.totalFrames);
     const maxFrame = totalFrames - 1;
-    const locked = !isHost || isMatchStatusActive(matchStatus);
+    const locked = !canEdit || isMatchStatusActive(matchStatus);
     const replayKey = `${state.roomId}:${replay.gameId}:${replay.unixTime}:${totalFrames}`;
     this.locked = locked;
     this.currentRoomId = state.roomId;
     this.currentToken = token;
-    this.isHost = isHost;
+    this.canEdit = canEdit;
 
     if (locked && this.changeReplayOpen && !this.changeReplayBusy) {
       this.changeReplayOpen = false;
@@ -128,8 +128,8 @@ export class TimelinePicker {
     }
 
     if (this.lockNoteEl) {
-      if (!isHost) {
-        this.lockNoteEl.textContent = 'Host controls timeline';
+      if (!canEdit) {
+        this.lockNoteEl.textContent = 'Host or editor controls timeline';
         this.lockNoteEl.hidden = false;
       } else if (isMatchStatusActive(matchStatus)) {
         this.lockNoteEl.textContent = 'Stop match to edit';
@@ -141,7 +141,7 @@ export class TimelinePicker {
     }
 
     if (this.changeReplayBtnEl) {
-      this.changeReplayBtnEl.hidden = !isHost;
+      this.changeReplayBtnEl.hidden = !canEdit;
       this.changeReplayBtnEl.disabled = locked || this.changeReplayBusy;
       this.changeReplayBtnEl.title = isMatchStatusActive(matchStatus)
         ? 'Stop the match before loading a new replay'
@@ -155,7 +155,7 @@ export class TimelinePicker {
         : 'Change Replay';
     }
     if (this.changeReplayDrawerEl) {
-      this.changeReplayDrawerEl.hidden = !isHost || !this.changeReplayOpen;
+      this.changeReplayDrawerEl.hidden = !canEdit || !this.changeReplayOpen;
     }
 
     this.lastTargetFrame = targetFrame;
@@ -216,7 +216,7 @@ export class TimelinePicker {
         'aria-expanded': 'false',
       },
     });
-    changeReplayBtn.hidden = !this.isHost;
+    changeReplayBtn.hidden = !this.canEdit;
     changeReplayBtn.addEventListener('click', () => {
       if (this.locked || this.changeReplayBusy) return;
       this.changeReplayOpen = !this.changeReplayOpen;

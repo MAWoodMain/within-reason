@@ -1746,7 +1746,8 @@ body {
 }
 
 .launch-panel.is-collapsed .stop-confirm-box,
-.launch-panel.is-collapsed .force-start-confirm-box {
+.launch-panel.is-collapsed .force-start-confirm-box,
+.launch-panel.is-collapsed .second-launch-confirm-box {
   padding: 0.55rem 0.65rem;
   gap: 0.45rem;
 }
@@ -1785,7 +1786,8 @@ body {
   background: rgba(255, 79, 88, 0.12);
 }
 
-.force-start-confirm-box {
+.force-start-confirm-box,
+.second-launch-confirm-box {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
@@ -1793,6 +1795,13 @@ body {
   border: 1px solid rgba(242, 169, 0, 0.55);
   border-radius: var(--radius-sm);
   background: rgba(242, 169, 0, 0.12);
+}
+
+.launch-close-lobby-row {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: 0.25rem;
+  border-block-start: 1px solid var(--border);
 }
 
 .stop-confirm-text {
@@ -1969,6 +1978,11 @@ body {
   color: #7dd3fc;
 }
 
+.role-tag.is-editor {
+  background: rgba(242, 169, 0, 0.18);
+  color: #fcd34d;
+}
+
 .role-tag.is-you {
   background: rgba(34, 197, 94, 0.16);
   color: #86efac;
@@ -1984,8 +1998,30 @@ body {
   font-weight: 700;
 }
 
-.member-kick-btn {
+.member-actions {
   margin-inline-start: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.member-editor-btn {
+  min-block-size: 22px;
+  padding: 0.08rem 0.45rem;
+  font-size: 0.7rem;
+  background: rgba(242, 169, 0, 0.12);
+  border: 1px solid rgba(242, 169, 0, 0.42);
+  color: #fcd34d;
+}
+
+.member-editor-btn:hover:not(:disabled) {
+  background: rgba(242, 169, 0, 0.24);
+  border-color: var(--accent);
+  color: #fef3c7;
+}
+
+.member-kick-btn {
   min-block-size: 22px;
   padding: 0.08rem 0.45rem;
   font-size: 0.7rem;
