@@ -219,6 +219,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     expect(lua).toContain('energypershot = 0');
     expect(lua).toContain('energycost = 0');
     expect(lua).toContain('energyuse = 0');
+    expect(lua).toContain('energyupkeep = 0');
     expect(lua).toContain('buildtime = 1');
     expect(lua).toContain('maxslope = 36');
     expect(lua).toContain('reclaimable = false');
