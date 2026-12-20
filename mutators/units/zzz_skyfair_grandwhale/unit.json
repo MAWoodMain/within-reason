@@ -1,0 +1,32 @@
+{
+  "id": "zzz_skyfair_grandwhale",
+  "name": "Grand Whale",
+  "kind": "unit",
+  "category": "ground",
+  "group": "Skyfair",
+  "description": "The navy parade flagship releases two Clamps.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "boss"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "boss"
+    ],
+    "tier": 5,
+    "hp": 12000,
+    "speed": 38,
+    "bounty": 320,
+    "livesCost": 5,
+    "splitInto": {
+      "unitId": "zzz_skyfair_clamp",
+      "count": 2
+    },
+    "packTag": "skyfair"
+  }
+}

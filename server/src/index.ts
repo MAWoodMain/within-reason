@@ -11,6 +11,7 @@ import express, {
 import multer, { MulterError } from 'multer';
 import WebSocket, { WebSocketServer } from 'ws';
 
+import { PIER_MAP, SKYFAIR_CREEPS, SKYFAIR_TOWERS, tdMapForLayout } from '@within-reason/shared';
 import type {
   ClientWsMessage,
   CustomGameMode,
@@ -59,6 +60,7 @@ import {
   type CustomMatchWorkerSpec,
   type CustomMutatorMountSpec,
   findRepoRoot,
+  readPierMap,
   MatchCancelledError,
   type MatchRunnerOptions,
   resolveDefaultBarDataDir,
@@ -75,7 +77,6 @@ import {
   resolveNextTierStartConfig,
   RoomError,
   RoomManager,
-  TD_MAP_NAME,
   TD_MODE_PACK_ID,
   timingSafeEqualStrings,
   validateAiSlotInputs,
@@ -91,6 +92,18 @@ import {
   UrlGuardError,
   type UrlGuardOptions,
 } from './security/urlGuard.js';
+
+// A pack selection must compose its units into the archive as well as set Lua options.
+function withSkyfairUnits(ids: string[], options: Record<string, string | null>) {
+  const selected = new Set(ids);
+  if (typeof options.td_creep_pack === 'string' && options.td_creep_pack.trim() === 'skyfair') {
+    for (const id of SKYFAIR_CREEPS) selected.add(id);
+  }
+  const towers = new Set(typeof options.td_enabled_towers === 'string'
+    ? options.td_enabled_towers.split(',').map(id => id.trim()) : []);
+  for (const id of SKYFAIR_TOWERS) if (towers.has(id)) selected.add(id);
+  return [...selected];
+}
 
 function getModePackIdForGameMode(gameMode: CustomGameMode): string | null {
   if (gameMode === 'moba') {
@@ -929,6 +942,29 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     },
   );
 
+  function managedMap(roomId: string) {
+    return {
+      ...PIER_MAP,
+      downloadUrl: `/api/rooms/${encodeURIComponent(roomId)}/maps/${PIER_MAP.fileName}`,
+    };
+  }
+
+  app.get('/api/rooms/:id/maps/:file', (req, res) => {
+    const { id, file } = req.params;
+    if (!roomManager.authenticateMember(id, extractToken(req))) {
+      sendUnauthorized(res, 'Valid room token required to download map');
+      return;
+    }
+    const room = roomManager.getRoomState(id);
+    if (file !== PIER_MAP.fileName || room.customLobby?.gameMode !== 'td' ||
+        room.customLobby.mapName !== PIER_MAP.name) {
+      res.status(404).json({ error: 'MAP_NOT_FOUND', message: 'Map is not active in this room' });
+      return;
+    }
+    res.set('Cache-Control', 'private, no-store');
+    res.type('application/octet-stream').send(readPierMap());
+  });
+
   app.get(
     '/api/rooms/:id/mutators/:mutatorFile',
     async (req: Request, res: Response, next: NextFunction) => {
@@ -1291,7 +1327,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       gameMode === 'moba'
         ? MOBA_MAP_NAME
         : gameMode === 'td'
-          ? TD_MAP_NAME
+          ? tdMapForLayout(req.body?.modOptions?.td_layout).name
           : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
             ? req.body.mapName.trim()
             : 'Supreme Isthmus v2.1';
@@ -1316,6 +1352,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       );
       if (hasModePack && modePackId) {
         try {
+          if (pendingEnabledUnits.length > 0) {
+            pendingEnabledUnits = mutatorService.validateUnitIds(
+              pendingEnabledUnits,
+              gameMode,
+            );
+          }
           mutatorService.buildModeArchiveForGameType(
             modePackId,
             gameType,
@@ -1332,7 +1374,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         }
       } else if (pendingEnabledUnits.length > 0) {
         try {
-          mutatorService.validateUnitIds(pendingEnabledUnits, gameMode);
+          pendingEnabledUnits = mutatorService.validateUnitIds(
+            pendingEnabledUnits,
+            gameMode,
+          );
         } catch (err) {
           throw new RoomError(
             'INVALID_MUTATOR',
@@ -1463,6 +1508,16 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       }
     }
 
+    if (gameMode === 'td') {
+      const ids = withSkyfairUnits(pendingEnabledUnits ?? [], req.body?.modOptions ?? {});
+      if (ids.length > (pendingEnabledUnits?.length ?? 0)) {
+        try {
+          pendingEnabledUnits = mutatorService.validateUnitIds(ids, 'td');
+        } catch (err) {
+          throw new RoomError('INVALID_MUTATOR', String(err), 400);
+        }
+      }
+    }
     const created = roomManager.createCustomRoom({
       passcode,
       hostName,
@@ -1929,6 +1984,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           );
           payload = { ...payload, mutators: [built.spec] };
         }
+        const needsPier = launchGameMode === 'td' && payload.mapName === PIER_MAP.name;
+        if (needsPier) payload = { ...payload, managedMap: managedMap(roomId) };
         const auth = roomManager.authenticateMember(roomId, token);
         const clientHint =
           (
@@ -1959,22 +2016,30 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               );
             const launcherVersion =
               rawVer.length > 0 ? rawVer : uaMatch ? uaMatch[1] : null;
+            const minimum = needsPier ? '0.4.0' : MIN_RECOMMENDED_LAUNCHER_VERSION;
             const outdated =
               isLegacyClient ||
               isLauncherVersionOutdated(
                 launcherVersion,
-                MIN_RECOMMENDED_LAUNCHER_VERSION,
+                minimum,
               );
             const handshakeMsg: ServerWsMessage = {
               type: 'launcher_handshake',
               launcherVersion,
-              minRecommendedVersion: MIN_RECOMMENDED_LAUNCHER_VERSION,
+              minRecommendedVersion: minimum,
               outdated,
             };
             for (const c of clients) {
               if (c.roomId === roomId && c.memberId === auth.memberId) {
                 sendWs(c.ws, handshakeMsg);
               }
+            }
+            if (needsPier && outdated) {
+              res.status(426).json({
+                error: 'LAUNCHER_UPDATE_REQUIRED',
+                message: 'Install Within Reason launcher 0.4.0 or newer for Whaletail Pier.',
+              });
+              return;
             }
           }
         }
@@ -2514,7 +2579,23 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     prevState.customLobby?.enabledCustomUnits ?? [];
                 }
 
+                if (roomMode === 'td' && resolvedEnabledUnits !== undefined) {
+                  const currentOptions = prevState.customLobby.modOptions;
+                  const required = withSkyfairUnits(nextEnabledUnits, currentOptions);
+                  if (required.length > nextEnabledUnits.length) {
+                    throw new RoomError('INVALID_MUTATOR', 'Switch creep packs or disable the selected Skyfair towers before removing their units.', 400);
+                  }
+                }
                 try {
+                  if (nextEnabledUnits.length > 0) {
+                    nextEnabledUnits = mutatorService.validateUnitIds(
+                      nextEnabledUnits,
+                      roomMode,
+                    );
+                    if (resolvedEnabledUnits !== undefined) {
+                      resolvedEnabledUnits = nextEnabledUnits;
+                    }
+                  }
                   const built = mutatorService.buildModeArchiveForGameType(
                     modePackId,
                     effectiveGameType,
@@ -2740,13 +2821,31 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             }
 
             case 'set_mod_options': {
-              const nextState = roomManager.setModOptions(
+              const lobby = roomManager.getRoomState(roomId).customLobby;
+              let roster: { enabledCustomUnits: string[]; mutators: MutatorArchiveSpec[] } | undefined;
+              if (auth.isHost && lobby?.gameMode === 'td' && msg.updates) {
+                const current = lobby.enabledCustomUnits ?? [];
+                const ids = withSkyfairUnits(current, msg.updates);
+                if (ids.length > current.length) {
+                  try {
+                    const validatedIds = mutatorService.validateUnitIds(ids, 'td');
+                    const built = mutatorService.buildModeArchiveForGameType(
+                      TD_MODE_PACK_ID, lobby.gameType, roomId, validatedIds, 'td',
+                    );
+                    roster = { enabledCustomUnits: validatedIds, mutators: [built.spec] };
+                  } catch (err) {
+                    throw new RoomError('INVALID_MUTATOR', String(err), 400);
+                  }
+                }
+              }
+              let nextState = roomManager.setModOptions(
                 roomId,
                 auth.memberId,
                 msg.updates,
                 msg.replaceAll,
                 msg.presetName,
               );
+              if (roster) nextState = roomManager.updateCustomConfig(roomId, auth.memberId, roster);
               broadcastToRoom(roomId, {
                 type: 'room_state',
                 state: nextState,

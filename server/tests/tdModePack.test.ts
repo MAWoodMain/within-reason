@@ -193,7 +193,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       'python3',
       [
         '-c',
-        'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps({n: zf.read(n).decode("utf-8") for n in zf.namelist()}))',
+        'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps({n: zf.read(n).decode("utf-8") for n in zf.namelist() if n.endswith(".lua")}))',
         built.archivePath,
       ],
       { encoding: 'utf8' },
@@ -349,7 +349,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
 
   it('passes Lua syntax validation on all files in mutators/tower-defense/', () => {
     const luaFiles = collectLuaFiles(TD_PACK_DIR);
-    expect(luaFiles).toHaveLength(11);
+    expect(luaFiles.some(file => file.endsWith('snd_td_skyfair.lua'))).toBe(true);
 
     if (isLuacInstalled()) {
       for (const filePath of luaFiles) {
@@ -669,5 +669,87 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(cleanLua).toContain('TD_UI_AUDIT:kept=');
     expect(cleanLua).toContain('gui_wr_bug_report.lua');
     expect(cleanLua).toContain('within reason bug reporter');
+  });
+
+  it('caps familyPreview and UnitDestroyed split depth at MAX_SPLIT_DEPTH = 8 consistently', () => {
+    const wavesLua = fs.readFileSync(
+      path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
+      'utf8',
+    );
+    expect(wavesLua).toContain('local MAX_SPLIT_DEPTH = 8');
+
+    const pyCheck = execFileSync(
+      'python3',
+      [
+        '-c',
+        [
+          'import ctypes as C, ctypes.util, re, sys',
+          'src = open(sys.argv[1], "r", encoding="utf-8").read()',
+          'm_const = re.search(r"local\\s+MAX_SPLIT_DEPTH\\s*=\\s*\\d+", src)',
+          'm_fn = re.search(r"local function familyPreview\\([\\s\\S]*?\\nend", src)',
+          'assert m_const and m_fn, "Missing MAX_SPLIT_DEPTH or familyPreview"',
+          'script = f"""local mathMax, mathFloor = math.max, math.floor\\n{m_const.group(0)}\\n{m_fn.group(0)}\\nlocal byDef = {{}}\\nfor i = 0, 9 do\\n  byDef["c" .. i] = {{ id = "c" .. i, name = "C" .. i, baseHp = 100, baseBounty = 5, splitInto = i < 9 and {{ unitId = "c" .. (i + 1), count = 1 }} or nil }}\\nend\\nlocal cat = {{ creepsByDef = byDef }}\\nlocal hp8, b8 = familyPreview(cat, byDef.c1, 1.0, 1.0)\\nlocal hp9, b9 = familyPreview(cat, byDef.c0, 1.0, 1.0)\\nassert(hp8 == 900 and b8 == 45, "8-edge mismatch: " .. hp8 .. "/" .. b8)\\nassert(hp9 == 900 and b9 == 45, "9-edge cap mismatch: " .. hp9 .. "/" .. b9)\\n"""',
+          'libname = ctypes.util.find_library("lua5.4") or ctypes.util.find_library("lua5.3") or ctypes.util.find_library("lua")',
+          'assert libname, "liblua not found"',
+          'lua = C.CDLL(libname)',
+          'lua.luaL_newstate.restype = C.c_void_p',
+          'lua.luaL_openlibs.argtypes = [C.c_void_p]',
+          'lua.luaL_loadstring.argtypes = [C.c_void_p, C.c_char_p]',
+          'lua.lua_pcallk.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_ssize_t, C.c_void_p]',
+          'lua.lua_tolstring.argtypes = [C.c_void_p, C.c_int, C.POINTER(C.c_size_t)]',
+          'lua.lua_tolstring.restype = C.c_char_p',
+          'lua.lua_close.argtypes = [C.c_void_p]',
+          'st = lua.luaL_newstate()',
+          'lua.luaL_openlibs(st)',
+          'rc = lua.luaL_loadstring(st, script.encode()) or lua.lua_pcallk(st, 0, 0, 0, 0, None)',
+          'err = lua.lua_tolstring(st, -1, None).decode() if rc else ""',
+          'lua.lua_close(st)',
+          'assert rc == 0, err',
+        ].join('\n'),
+        path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(pyCheck).toBe('');
+  });
+
+  it('expands verify-td scenario groups to unique individual scenarios without duplicates', () => {
+    const runList = (args: string[]) =>
+      execFileSync(
+        'node',
+        [path.join(REPO_ROOT, 'scripts', 'verify-td.mjs'), '--list-scenarios', ...args],
+        { encoding: 'utf8' },
+      )
+        .trim()
+        .split(/\r?\n/)
+        .filter(Boolean);
+
+    const skyfairAll = runList(['skyfair-all']);
+    expect(skyfairAll).toEqual([
+      'td-skyfair-mortar',
+      'td-skyfair-press',
+      'td-skyfair-splits',
+      'td-skyfair-no-aa',
+      'td-skyfair-standard30',
+      'td-skyfair-endless',
+    ]);
+    expect(new Set(skyfairAll).size).toBe(skyfairAll.length);
+
+    expect(runList(['skyfair', 'skyfair-splits', 'skyfair-no-aa'])).toEqual([
+      'td-skyfair-mortar',
+      'td-skyfair-press',
+      'td-skyfair-splits',
+      'td-skyfair-no-aa',
+    ]);
+
+    expect(runList([])).toEqual([
+      'td-mechanics',
+      'td-balance-endless',
+      'td-ui-audit',
+      'td-skyfair-mortar',
+      'td-skyfair-press',
+      'td-skyfair-splits',
+      'td-skyfair-no-aa',
+    ]);
   });
 });

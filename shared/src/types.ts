@@ -2,7 +2,7 @@ export type RoomMode = 'custom' | 'resume';
 export type CustomGameMode = 'standard' | 'moba' | 'td';
 export type CustomUnitMode = CustomGameMode | 'internal';
 export type MobaLaneRole = 'top' | 'jungle' | 'mid' | 'bot' | 'support';
-export type TdLayoutId = 'serpentine' | 'spiral' | 'dual_merge' | 'u_bend';
+export type TdLayoutId = 'serpentine' | 'spiral' | 'dual_merge' | 'u_bend' | 'whaletail_pier';
 export type TdDomainId =
   | 'standard'
   | 'swarm'
@@ -897,7 +897,17 @@ export interface ResumeConfigJson {
   aiWorkers?: ResumeAIWorkerConfigJson[];
 }
 
+export interface ManagedMapSpec {
+  name: string;
+  version: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  downloadUrl: string;
+}
+
 export interface LaunchPayload {
+  managedMap?: ManagedMapSpec;
   engineVersion: string;
   gameType: string;
   mapName: string;

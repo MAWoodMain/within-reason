@@ -1,0 +1,31 @@
+return {
+  zzz_skyfair_kitereel_impact = {
+    usedefaultexplosions = false,
+    paper = {
+      air = true,
+      ground = true,
+      water = true,
+      class = "CSimpleParticleSystem",
+      count = 1,
+      properties = {
+        airdrag = 0.9,
+        colormap = ".84 .94 .56 0.95   .98 .89 .66 .78   .43 .27 .11 .02",
+        directional = true,
+        emitrot = 27,
+        emitrotspread = 72,
+        emitvector = "0, 1, 0",
+        gravity = "0, -0.16, 0",
+        numparticles = 12,
+        particlelife = 12,
+        particlelifespread = 8,
+        particlesize = 4,
+        particlesizespread = 2.0,
+        particlespeed = 2.8,
+        particlespeedspread = 2.5,
+        pos = "0, 2, 0",
+        sizegrowth = -0.08,
+        texture = "plasma",
+      },
+    },
+  },
+}

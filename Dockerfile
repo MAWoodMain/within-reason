@@ -164,6 +164,7 @@ COPY --from=node-builder /app/web/dist ./web/dist
 
 COPY ai-worker/LuaUI/Widgets/within_reason_ai_worker.lua ./ai-worker/LuaUI/Widgets/within_reason_ai_worker.lua
 COPY mutators ./mutators
+COPY maps/whaletail-pier/*.sd7 ./maps/whaletail-pier/
 COPY --from=engine-builder /build/spring-dedicated ./engine-patch/build/spring-dedicated
 COPY --from=launcher-builder /out/ ./launcher/dist/
 COPY --from=recoil-stock /opt/bar-engine /opt/bar-engine

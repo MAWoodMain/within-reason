@@ -1,7 +1,9 @@
 import {
   TD_DIFFICULTIES,
   TD_LAYOUTS,
-  TD_MAP_NAME,
+  SKYFAIR_OPTIONS,
+  SKYFAIR_UNITS,
+  tdMapForLayout,
   TD_WAVE_PRESETS,
   type RoomState,
   type TdDifficultyId,
@@ -114,6 +116,7 @@ export class CreateRoomView {
   private mobaSetup: MobaQuickSetup = '1v1_bot';
   private mobaCommanderMode: MobaCommanderMode = 'hero_only';
   private tdTitle = '';
+  private tdSkyfair = false;
   private tdLayout: TdLayoutId = 'serpentine';
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
@@ -936,6 +939,10 @@ export class CreateRoomView {
       attrs: { 'aria-labelledby': 'entry-heading', novalidate: '' },
     });
 
+    const mapBadge = el('span', {
+      className: 'td-hero-badge',
+      text: `${tdMapForLayout(this.tdLayout).name} • Co-op`,
+    });
     const heroCard = el(
       'article',
       { className: 'td-hero-card' },
@@ -949,15 +956,12 @@ export class CreateRoomView {
             className: 'td-hero-title',
             text: 'Co-op Tower Defense',
           }),
-          el('span', {
-            className: 'td-hero-badge',
-            text: `${TD_MAP_NAME} • Co-op`,
-          }),
+          mapBadge,
         ),
       ),
       el('p', {
         className: 'td-hero-desc',
-        text: '4 Sculpted Arena Layouts • Progressive Waves • Special Domains • Tower Ranks & Abilities',
+        text: 'Five layouts • Shared defenses • Tower ranks and abilities',
       }),
       el(
         'div',
@@ -1014,6 +1018,7 @@ export class CreateRoomView {
       radio.addEventListener('change', () => {
         if (radio.checked) {
           this.tdLayout = layout.id;
+          mapBadge.textContent = `${tdMapForLayout(layout.id).name} • Co-op`;
         }
       });
       layoutGrid.append(
@@ -1175,8 +1180,32 @@ export class CreateRoomView {
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
+    const packs = el('div', { className: 'td-choice-grid' });
+    for (const skyfair of [false, true]) {
+      const selected = this.tdSkyfair === skyfair;
+      const button = el('button', {
+        className: `td-choice-card td-pack-choice${selected ? ' is-active' : ''}`,
+        attrs: { type: 'button', 'aria-pressed': String(selected) },
+      },
+        el('span', { className: 'td-choice-content' },
+          el('strong', { className: 'td-choice-title', text: skyfair ? 'Play Skyfair' : 'Classic BAR' }),
+          el('span', { className: 'td-choice-desc', text: skyfair
+            ? 'Pop splitting parade floats with six fairground defenses. Quick 15 on Whaletail Pier.'
+            : 'Defend Serpentine with 14 BAR towers across 30 waves.' }),
+        ),
+      );
+      button.addEventListener('click', () => {
+        this.tdSkyfair = skyfair;
+        this.tdLayout = skyfair ? 'whaletail_pier' : 'serpentine';
+        this.tdWavePreset = skyfair ? 'quick_15' : 'standard_30';
+        this.tdDifficulty = 'normal';
+        this.render();
+      });
+      packs.append(button);
+    }
     form.append(
       heroCard,
+      packs,
       titleGroup,
       layoutFieldset,
       waveFieldset,
@@ -1214,10 +1243,12 @@ export class CreateRoomView {
         const created = await createCustomRoom({
           passcode,
           hostName: hostName || undefined,
-          title: this.tdTitle.trim() || 'Co-op Tower Defense',
-          mapName: TD_MAP_NAME,
+          title: this.tdTitle.trim() || (this.tdSkyfair ? 'Skyfair' : 'Co-op Tower Defense'),
+          mapName: tdMapForLayout(this.tdLayout).name,
           gameMode: 'td',
+          ...(this.tdSkyfair ? { enabledCustomUnits: SKYFAIR_UNITS } : {}),
           modOptions: {
+            ...(this.tdSkyfair ? SKYFAIR_OPTIONS : {}),
             td_layout: this.tdLayout,
             td_difficulty: this.tdDifficulty,
             td_wave_preset: this.tdWavePreset,

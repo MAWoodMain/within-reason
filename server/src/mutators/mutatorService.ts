@@ -4,19 +4,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import type {
-  BarMutatorCatalogEntry,
-  BarMutatorUnitOption,
-  BarMutatorUnitOptionEffect,
-  BarMutatorUnitOptionListItem,
-  BarMutatorUnitSummary,
-  CustomGameMode,
-  CustomUnitCategory,
-  CustomUnitMode,
-  MutatorArchiveSpec,
-  MutatorDiagnostic,
-  MutatorPackKind,
-  TdUnitManifestConfig,
+import {
+  TD_BUILTIN_CREEPS,
+  type BarMutatorCatalogEntry,
+  type BarMutatorUnitOption,
+  type BarMutatorUnitOptionEffect,
+  type BarMutatorUnitOptionListItem,
+  type BarMutatorUnitSummary,
+  type CustomGameMode,
+  type CustomUnitCategory,
+  type CustomUnitMode,
+  type MutatorArchiveSpec,
+  type MutatorDiagnostic,
+  type MutatorPackKind,
+  type TdUnitManifestConfig,
 } from '@within-reason/shared';
 
 import { findRepoRoot } from '../orchestrator/matchRunner.js';
@@ -108,6 +109,95 @@ const VALID_UNIT_CATEGORIES = new Set<CustomUnitCategory>([
   'experimental',
   'utility',
 ]);
+const TD_BUILTIN_CREEP_IDS = new Set<string>(
+  TD_BUILTIN_CREEPS.map((c) => c.id),
+);
+const MAX_TD_SPLIT_DEPTH = 8;
+
+interface TdSplitValidationIssue {
+  code:
+    | 'TD_SPLIT_CYCLE'
+    | 'TD_SPLIT_MISSING_TARGET'
+    | 'TD_SPLIT_INVALID_TARGET'
+    | 'TD_SPLIT_MAX_DEPTH';
+  message: string;
+}
+
+function inspectTdSplitChain(
+  rootId: string,
+  unitById: Map<string, DiscoveredUnit>,
+): { descendants: string[]; issue?: TdSplitValidationIssue } {
+  const descendants: string[] = [];
+  const chain: string[] = [rootId];
+  const inChain = new Set<string>([rootId]);
+
+  let curId = rootId;
+  let depth = 0;
+  while (true) {
+    const curUnit = unitById.get(curId);
+    if (!curUnit || curUnit.td?.role !== 'creep' || !curUnit.td.splitInto) {
+      return { descendants };
+    }
+    const targetId = curUnit.td.splitInto.unitId;
+    if (inChain.has(targetId)) {
+      const cycleStart = chain.indexOf(targetId);
+      const cyclePath = [...chain.slice(cycleStart), targetId].join(' -> ');
+      return {
+        descendants,
+        issue: {
+          code: 'TD_SPLIT_CYCLE',
+          message: `Cyclic TD splitInto dependency detected: ${cyclePath}`,
+        },
+      };
+    }
+    depth += 1;
+    if (depth > MAX_TD_SPLIT_DEPTH) {
+      return {
+        descendants,
+        issue: {
+          code: 'TD_SPLIT_MAX_DEPTH',
+          message: `TD splitInto chain from "${rootId}" exceeds maximum depth of ${MAX_TD_SPLIT_DEPTH} splits`,
+        },
+      };
+    }
+    if (TD_BUILTIN_CREEP_IDS.has(targetId)) {
+      return { descendants };
+    }
+    const targetUnit = unitById.get(targetId);
+    if (!targetUnit) {
+      return {
+        descendants,
+        issue: {
+          code: 'TD_SPLIT_MISSING_TARGET',
+          message: `TD creep "${curId}" references missing splitInto unit "${targetId}"`,
+        },
+      };
+    }
+    if (targetUnit.td?.role !== 'creep') {
+      return {
+        descendants,
+        issue: {
+          code: 'TD_SPLIT_INVALID_TARGET',
+          message: `TD creep "${curId}" splitInto target "${targetId}" is not a TD creep`,
+        },
+      };
+    }
+    const targetModes = targetUnit.modes ?? ['standard'];
+    if (!targetModes.includes('td')) {
+      return {
+        descendants,
+        issue: {
+          code: 'TD_SPLIT_INVALID_TARGET',
+          message: `TD creep "${curId}" splitInto target "${targetId}" is not enabled for game mode "td"`,
+        },
+      };
+    }
+    descendants.push(targetId);
+    chain.push(targetId);
+    inChain.add(targetId);
+    curId = targetId;
+  }
+}
 
 let cachedLuacAvailable: boolean | null = null;
 function isLuacAvailable(): boolean {
@@ -1986,6 +2076,32 @@ export class MutatorService {
       }
     }
 
+    // Validate TD splitInto dependency graph (missing targets, non-creep targets, and cycles)
+    if (checkedValidIds.size > 0) {
+      const discoveredById = new Map<string, DiscoveredUnit>();
+      for (const entry of allValidEntries) {
+        discoveredById.set(entry.unit.id, entry.unit);
+      }
+      for (const entry of allValidEntries) {
+        if (!checkedValidIds.has(entry.unit.id)) {
+          continue;
+        }
+        if (entry.unit.td?.role !== 'creep' || !entry.unit.td.splitInto) {
+          continue;
+        }
+        const { issue } = inspectTdSplitChain(entry.unit.id, discoveredById);
+        if (issue) {
+          diagnostics.push({
+            sourcePath: path.join(entry.sourceDir, 'unit.json'),
+            unitId: entry.unit.id,
+            severity: 'error',
+            code: issue.code,
+            message: issue.message,
+          });
+        }
+      }
+    }
+
     const ok = !diagnostics.some((d) => d.severity === 'error');
     return { ok, checkedUnits, diagnostics };
   }
@@ -2113,6 +2229,23 @@ export class MutatorService {
       }
       seen.add(rawId);
     }
+
+    if (gameMode === 'td' && seen.size > 0) {
+      const unitById = new Map<string, DiscoveredUnit>();
+      for (const [id, entry] of unitIndex.entries()) {
+        unitById.set(id, entry.unit);
+      }
+      for (const id of [...seen]) {
+        const { descendants, issue } = inspectTdSplitChain(id, unitById);
+        if (issue) {
+          throw new Error(issue.message);
+        }
+        for (const descId of descendants) {
+          seen.add(descId);
+        }
+      }
+    }
+
     return [...seen].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   }
 

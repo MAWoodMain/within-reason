@@ -1,0 +1,32 @@
+{
+  "id": "zzz_skyfair_clamp",
+  "name": "Clamp",
+  "kind": "unit",
+  "category": "ground",
+  "group": "Skyfair",
+  "description": "Riveted crab shell that releases two Pips.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "armored"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "armored"
+    ],
+    "tier": 3,
+    "hp": 2150,
+    "speed": 40,
+    "bounty": 53,
+    "livesCost": 2,
+    "splitInto": {
+      "unitId": "zzz_skyfair_pip",
+      "count": 2
+    },
+    "packTag": "skyfair"
+  }
+}

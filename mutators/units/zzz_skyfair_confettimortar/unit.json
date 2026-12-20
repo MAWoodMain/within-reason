@@ -1,0 +1,27 @@
+{
+  "id": "zzz_skyfair_confettimortar",
+  "name": "Confetti Mortar",
+  "kind": "building",
+  "category": "defense",
+  "group": "Skyfair",
+  "description": "Long arcing shots scatter wide bursts of confetti.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "splash"
+  ],
+  "td": {
+    "role": "tower",
+    "category": "splash",
+    "cost": 300,
+    "footprint": [
+      3,
+      3
+    ],
+    "sellRefundRatio": 0.75,
+    "packTag": "skyfair"
+  }
+}

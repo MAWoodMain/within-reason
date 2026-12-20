@@ -1,0 +1,28 @@
+{
+  "id": "zzz_skyfair_mistbell",
+  "name": "Mistbell",
+  "kind": "unit",
+  "category": "ground",
+  "group": "Skyfair",
+  "description": "A concealed bell float. Reveal it with a Lantern or Juno.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "stealth"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "stealth"
+    ],
+    "tier": 2,
+    "hp": 260,
+    "speed": 78,
+    "bounty": 20,
+    "livesCost": 1,
+    "packTag": "skyfair"
+  }
+}

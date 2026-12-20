@@ -1,0 +1,32 @@
+{
+  "id": "zzz_skyfair_drummajor",
+  "name": "Drum Major",
+  "kind": "unit",
+  "category": "ground",
+  "group": "Skyfair",
+  "description": "Towering bass drum that releases two Twinpods.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "boss"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "boss"
+    ],
+    "tier": 4,
+    "hp": 8300,
+    "speed": 44,
+    "bounty": 248,
+    "livesCost": 5,
+    "splitInto": {
+      "unitId": "zzz_skyfair_twinpod",
+      "count": 2
+    },
+    "packTag": "skyfair"
+  }
+}

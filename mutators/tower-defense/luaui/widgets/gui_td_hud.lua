@@ -950,10 +950,10 @@ local function drawNextWaveCard(s)
 			warnCol = C.red
 			break
 		elseif d == "stealth" then
-			warnHint = "STEALTH: Needs Sensor Beacon or Juno Pulse!"
+			warnHint = "Stealth • Use a detector or Juno Pulse"
 			warnCol = DOMAIN_STYLE.stealth.col
 		elseif d == "air" and not warnHint then
-			warnHint = "AIR WAVE: Build Flak, Chainsaw, or Mercury AA!"
+			warnHint = "Air wave • Build an anti-air tower"
 			warnCol = DOMAIN_STYLE.air.col
 		end
 	end
@@ -961,6 +961,9 @@ local function drawNextWaveCard(s)
 	local headerH = 54 * s
 	local pillsH = (#domains > 0) and (26 * s) or 0
 	local rowH = 34 * s
+	for i = 1, #entries do
+		if entries[i].children and entries[i].children ~= "" then rowH = 46 * s end
+	end
 	local rowsH = mathMax(1, #entries) * rowH
 	local hintH = warnHint and (24 * s) or 0
 	local h = headerH + pillsH + rowsH + hintH + 12 * s
@@ -1032,7 +1035,12 @@ local function drawNextWaveCard(s)
 			glText("x" .. tostring(e.count or 1), x1 + 44 * s, rcy, 12.2 * s, "ovB")
 
 			setCol(C.text)
-			glText(tostring(e.name or e.defName or "Creep"), x1 + 78 * s, rcy, 12.0 * s, "ov")
+			local splits = e.children and e.children ~= ""
+			glText(tostring(e.name or e.defName or "Creep"), x1 + 78 * s, rcy + (splits and 7 * s or 0), 12.0 * s, "ov")
+			if splits then
+				setCol(C.gold)
+				glText("Each > " .. e.children, x1 + 78 * s, rcy - 8 * s, 10 * s, "ov")
+			end
 
 			setCol(C.muted)
 			glText(formatCompactNum(e.hp or 100) .. " HP", x2 - 16 * s, rcy, 11.2 * s, "orvB")
@@ -1420,13 +1428,16 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 
 	local lx1 = x1 + 12 * s
 	local lx2 = lx1 + lvlW
-	R.levelUpBtn = { lx1, actY1, lx2, actY2, uid, rank < MAX_RANK and metal >= levelCost }
+	local canLvl = rank < MAX_RANK and levelCost > 0 and metal >= levelCost
+	R.levelUpBtn = { lx1, actY1, lx2, actY2, uid, canLvl }
 	local lvlHover = inRect(mx, my, R.levelUpBtn)
-	local canLvl = (rank < MAX_RANK and metal >= levelCost)
 	local lvlFill = canLvl and (lvlHover and C.emeraldHov or C.emeraldBg) or C.bgCardDim
 	local lvlBorder = (rank >= MAX_RANK) and C.goldDim or (canLvl and C.emerald or C.borderSoft)
 	drawPanel(lx1, actY1, lx2, actY2, 5 * s, lvlFill, lvlBorder, canLvl and 1.4 or 1.0)
-	if rank >= MAX_RANK then
+	if towerId == "zzz_skyfair_lanternhouse" then
+		setCol(C.muted)
+		glText("DETECTOR", (lx1 + lx2) * 0.5, (actY1 + actY2) * 0.5, 11.5 * s, "ocvB")
+	elseif rank >= MAX_RANK then
 		setCol(C.gold)
 		glText("MAX RANK", (lx1 + lx2) * 0.5, (actY1 + actY2) * 0.5, 11.5 * s, "ocvB")
 	else
@@ -1727,7 +1738,7 @@ local function triggerLevelUpSelected()
 		return false
 	end
 	local rank = mathFloor(tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_rank")) or 0)
-	if rank >= MAX_RANK then
+	if rank >= MAX_RANK or (spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_levelup_cost") == 0) then
 		return false
 	end
 	spSendLuaRulesMsg("td_levelup:" .. tostring(uid))

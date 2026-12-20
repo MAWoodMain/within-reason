@@ -1,0 +1,32 @@
+{
+  "id": "zzz_skyfair_carousel",
+  "name": "Carousel",
+  "kind": "unit",
+  "category": "ground",
+  "group": "Skyfair",
+  "description": "Striped canopy float that releases two Twinpods.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "standard"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "standard"
+    ],
+    "tier": 4,
+    "hp": 610,
+    "speed": 56,
+    "bounty": 12,
+    "livesCost": 4,
+    "splitInto": {
+      "unitId": "zzz_skyfair_twinpod",
+      "count": 2
+    },
+    "packTag": "skyfair"
+  }
+}

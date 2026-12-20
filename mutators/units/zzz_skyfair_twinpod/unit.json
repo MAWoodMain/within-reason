@@ -1,0 +1,32 @@
+{
+  "id": "zzz_skyfair_twinpod",
+  "name": "Twinpod",
+  "kind": "unit",
+  "category": "ground",
+  "group": "Skyfair",
+  "description": "Teal twin-lobed shell that releases two Pips.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "standard"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "standard"
+    ],
+    "tier": 2,
+    "hp": 120,
+    "speed": 62,
+    "bounty": 4,
+    "livesCost": 2,
+    "splitInto": {
+      "unitId": "zzz_skyfair_pip",
+      "count": 2
+    },
+    "packTag": "skyfair"
+  }
+}
