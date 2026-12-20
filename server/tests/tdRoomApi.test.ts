@@ -223,6 +223,57 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     expect(crypto.createHash('sha256').update(Buffer.from(data)).digest('hex')).toBe(PIER_MAP.sha256);
   });
 
+  it('auto-includes split descendants for partial Skyfair custom selections on room create and WS update_custom_config', async () => {
+    const { baseUrl, wsBaseUrl } = await startTdTestApp();
+    const res = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-host-secret': HOST_SECRET },
+      body: JSON.stringify({
+        mode: 'custom',
+        gameMode: 'td',
+        passcode: 'partial-whale',
+        enabledCustomUnits: ['zzz_skyfair_grandwhale'],
+        modOptions: { td_creep_pack: 'all' },
+      }),
+    });
+    expect(res.status).toBe(201);
+    const { roomId, hostToken, state } = (await res.json()) as {
+      roomId: string;
+      hostToken: string;
+      state: RoomState;
+    };
+    expect(state.customLobby!.enabledCustomUnits!.sort()).toEqual([
+      'zzz_skyfair_clamp',
+      'zzz_skyfair_grandwhale',
+      'zzz_skyfair_pip',
+    ]);
+
+    const ws = await connectWs(
+      `${wsBaseUrl}/ws?room=${encodeURIComponent(roomId)}&token=${encodeURIComponent(hostToken)}`,
+    );
+    cleanups.push(() => {
+      ws.ws.close();
+    });
+    await ws.waitForMessage((m) => m.type === 'room_state');
+
+    const updatedPromise = ws.waitNextMessage((m) => m.type === 'room_state');
+    ws.ws.send(
+      JSON.stringify({
+        type: 'update_custom_config',
+        enabledCustomUnits: ['zzz_skyfair_carousel'],
+      }),
+    );
+    const updated = (await updatedPromise) as {
+      type: 'room_state';
+      state: RoomState;
+    };
+    expect(updated.state.customLobby!.enabledCustomUnits!.sort()).toEqual([
+      'zzz_skyfair_carousel',
+      'zzz_skyfair_pip',
+      'zzz_skyfair_twinpod',
+    ]);
+  });
+
   it('generates valid Lua tweakdefs9 cloning all built-in TD towers and creeps safely', () => {
     const lua = buildTdTweakDefs();
     expect(lua).toContain('copyTable');

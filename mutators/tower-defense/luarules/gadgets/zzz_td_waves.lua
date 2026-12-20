@@ -794,6 +794,7 @@ local function spawnCreepEntry(entry)
 		isStealth = isStealth,
 		isBoss = isBoss,
 		leaked = false,
+		splitDepth = entry.splitDepth or 0,
 		lastX = sx,
 		lastZ = sz,
 		stallTicks = 0,
@@ -1356,14 +1357,15 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 			td.RecordCreepKill(attackerID)
 		end
 
-		-- Support custom pack splitInto (e.g., BTD Bloons) deferred by 1 frame
+		-- Support custom pack splitInto (e.g., Skyfair floats, BTD Bloons) deferred by 1 frame
 		local creepDef = meta.creepDef
-		if creepDef and creepDef.splitInto and creepDef.splitInto.unitId then
+		local nextSplitDepth = (meta.splitDepth or 0) + 1
+		if creepDef and creepDef.splitInto and creepDef.splitInto.unitId and nextSplitDepth <= 8 then
 			local catalog = td.catalog
 			local childId = creepDef.splitInto.unitId
 			local childCount = mathMax(1, mathFloor(creepDef.splitInto.count or 1))
 			local childDef = catalog and catalog.creepsByDef and catalog.creepsByDef[childId]
-			if childDef and (not UnitDefNames or UnitDefNames[childId]) then
+			if childDef and childId ~= meta.defName and (not UnitDefNames or UnitDefNames[childId]) then
 				local px, pz
 				if spGetUnitPosition then
 					px, _, pz = spGetUnitPosition(unitID)
@@ -1385,6 +1387,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 						hpMult = meta.hpMult,
 						bountyMult = meta.bountyMult,
 						speedMult = meta.speedMult,
+						splitDepth = nextSplitDepth,
 						creepDef = childDef,
 						overrideX = px and (px + math.cos(angle) * 18) or nil,
 						overrideZ = pz and (pz + math.sin(angle) * 18) or nil,

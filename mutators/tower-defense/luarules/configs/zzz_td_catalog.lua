@@ -721,12 +721,23 @@ local function buildCatalog(modOptions)
 		end
 	end
 
-	-- Keep splitInto child creeps resolvable in creepsByDef even if their tag/domain differed
-	for _, c in pairs(creepsByDef) do
-		if c.splitInto and c.splitInto.unitId and not creepsByDef[c.splitInto.unitId] then
-			local child = allCreepById[c.splitInto.unitId]
-			if child then
-				creepsByDef[child.id] = child
+	-- Keep splitInto descendants transitively resolvable in creepsByDef even if their tag/domain differed
+	local splitQueue = {}
+	for id in pairs(creepsByDef) do
+		splitQueue[#splitQueue + 1] = id
+	end
+	local qHead = 1
+	while qHead <= #splitQueue do
+		local cur = creepsByDef[splitQueue[qHead]]
+		qHead = qHead + 1
+		if cur and cur.splitInto and cur.splitInto.unitId then
+			local childId = cur.splitInto.unitId
+			if not creepsByDef[childId] then
+				local child = allCreepById[childId]
+				if child then
+					creepsByDef[childId] = child
+					splitQueue[#splitQueue + 1] = childId
+				end
 			end
 		end
 	end

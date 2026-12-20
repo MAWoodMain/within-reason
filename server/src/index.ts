@@ -1299,6 +1299,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       );
       if (hasModePack && modePackId) {
         try {
+          if (pendingEnabledUnits.length > 0) {
+            pendingEnabledUnits = mutatorService.validateUnitIds(
+              pendingEnabledUnits,
+              gameMode,
+            );
+          }
           mutatorService.buildModeArchiveForGameType(
             modePackId,
             gameType,
@@ -1315,7 +1321,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         }
       } else if (pendingEnabledUnits.length > 0) {
         try {
-          mutatorService.validateUnitIds(pendingEnabledUnits, gameMode);
+          pendingEnabledUnits = mutatorService.validateUnitIds(
+            pendingEnabledUnits,
+            gameMode,
+          );
         } catch (err) {
           throw new RoomError(
             'INVALID_MUTATOR',
@@ -2508,6 +2517,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   }
                 }
                 try {
+                  if (nextEnabledUnits.length > 0) {
+                    nextEnabledUnits = mutatorService.validateUnitIds(
+                      nextEnabledUnits,
+                      roomMode,
+                    );
+                    if (resolvedEnabledUnits !== undefined) {
+                      resolvedEnabledUnits = nextEnabledUnits;
+                    }
+                  }
                   const built = mutatorService.buildModeArchiveForGameType(
                     modePackId,
                     effectiveGameType,
@@ -2732,10 +2750,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 const ids = withSkyfairUnits(current, msg.updates);
                 if (ids.length > current.length) {
                   try {
+                    const validatedIds = mutatorService.validateUnitIds(ids, 'td');
                     const built = mutatorService.buildModeArchiveForGameType(
-                      TD_MODE_PACK_ID, lobby.gameType, roomId, ids, 'td',
+                      TD_MODE_PACK_ID, lobby.gameType, roomId, validatedIds, 'td',
                     );
-                    roster = { enabledCustomUnits: ids, mutators: [built.spec] };
+                    roster = { enabledCustomUnits: validatedIds, mutators: [built.spec] };
                   } catch (err) {
                     throw new RoomError('INVALID_MUTATOR', String(err), 400);
                   }
