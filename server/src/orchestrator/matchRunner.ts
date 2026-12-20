@@ -14,6 +14,7 @@ import type {
   PlayerLoadState,
   ResumeConfigJson,
   RoomMode,
+  StartPosType,
 } from '@within-reason/shared';
 
 import type { MatchArchiveService } from '../archive/matchArchiveService.js';
@@ -73,6 +74,8 @@ export interface MatchRunnerOptions {
   stopGraceMs?: number;
   /** Delay in milliseconds between spawning consecutive AI workers (default 1500ms) */
   workerSpawnStaggerMs?: number;
+  /** Delay in milliseconds before automatically sending /forcestart for Fixed (StartPosType=0) custom matches once all expected players join (default 500ms) */
+  autoForceStartDelayMs?: number;
   /** Optional match archive service for recording demos, reports, logs, and telemetry */
   matchArchiveService?: MatchArchiveService;
 }
@@ -145,6 +148,7 @@ interface TrackedChild {
 const DEFAULT_STARTUP_TIMEOUT_MS = 120_000;
 const DEFAULT_STOP_GRACE_MS = 5_000;
 const DEFAULT_WORKER_SPAWN_STAGGER_MS = 1_500;
+const DEFAULT_AUTO_FORCE_START_DELAY_MS = 500;
 const SIGKILL_WAIT_MS = 2_000;
 
 function resolveDefaultStartupTimeoutMs(): number {
@@ -876,6 +880,11 @@ export class MatchRunner extends EventEmitter {
   private customWorkersTerminatedForGameOver = false;
   private customDeferWorkersUntilHumanJoins = false;
   private pendingCustomForceStart = false;
+  private customStartPosType: StartPosType | null = null;
+  private customAutoStartRequiredPlayerNums = new Set<number>();
+  private customJoinedPlayerNums = new Set<number>();
+  private customAutoForceStartTimer: NodeJS.Timeout | null = null;
+  private customAutoForceStartSent = false;
   private customExpectedClients = 0;
   private customHeadlessBin: string | null = null;
   private customPreparedWorkers: Array<{
@@ -935,6 +944,14 @@ export class MatchRunner extends EventEmitter {
    * Synchronous emergency cleanup for process `exit` handler.
    */
   forceKillSync(): void {
+    if (this.customAutoForceStartTimer) {
+      clearTimeout(this.customAutoForceStartTimer);
+      this.customAutoForceStartTimer = null;
+    }
+    if (this.customQuitFallbackTimer) {
+      clearTimeout(this.customQuitFallbackTimer);
+      this.customQuitFallbackTimer = null;
+    }
     if (this.autohostUdp) {
       void this.autohostUdp.close();
       this.autohostUdp = null;
@@ -955,6 +972,7 @@ export class MatchRunner extends EventEmitter {
         // Best-effort temp cleanup
       }
     }
+    this.resetCustomState();
   }
 
   async start(config: MatchStartOptions): Promise<void> {
@@ -1223,6 +1241,15 @@ export class MatchRunner extends EventEmitter {
 
     this.customHeadlessBin = headlessBin;
     this.customExpectedClients = scriptInput.players.length;
+    this.customStartPosType = scriptInput.startPosType;
+    for (const player of scriptInput.players) {
+      if (!player.spectator) {
+        this.customAutoStartRequiredPlayerNums.add(player.playerNum);
+      }
+    }
+    for (const worker of customWorkers) {
+      this.customAutoStartRequiredPlayerNums.add(worker.playerNum);
+    }
     for (const playerNum of config.customHumanPlayerNums ?? []) {
       this.customHumanPlayerNums.add(playerNum);
     }
@@ -1635,6 +1662,7 @@ export class MatchRunner extends EventEmitter {
         this.customPreparedWorkers,
       );
       this.customWorkersSpawned = true;
+      this.maybeScheduleFixedStartAutoForceStart();
     } finally {
       this.customWorkersSpawning = false;
     }
@@ -1645,6 +1673,11 @@ export class MatchRunner extends EventEmitter {
       throw new Error('Force start is only available while waiting for clients');
     }
     if (this.mode === 'custom') {
+      if (this.customAutoForceStartTimer) {
+        clearTimeout(this.customAutoForceStartTimer);
+        this.customAutoForceStartTimer = null;
+      }
+      this.customAutoForceStartSent = true;
       if (this.customPreparedWorkers.length > 0 && !this.customWorkersSpawned) {
         await this.spawnCustomWorkersIfNeeded();
       }
@@ -2422,6 +2455,10 @@ export class MatchRunner extends EventEmitter {
   }
 
   private resetCustomState(): void {
+    if (this.customAutoForceStartTimer) {
+      clearTimeout(this.customAutoForceStartTimer);
+      this.customAutoForceStartTimer = null;
+    }
     if (this.customQuitFallbackTimer) {
       clearTimeout(this.customQuitFallbackTimer);
       this.customQuitFallbackTimer = null;
@@ -2434,6 +2471,10 @@ export class MatchRunner extends EventEmitter {
     this.customWorkersTerminatedForGameOver = false;
     this.customDeferWorkersUntilHumanJoins = false;
     this.pendingCustomForceStart = false;
+    this.customStartPosType = null;
+    this.customAutoStartRequiredPlayerNums.clear();
+    this.customJoinedPlayerNums.clear();
+    this.customAutoForceStartSent = false;
     this.customExpectedClients = 0;
     this.customHeadlessBin = null;
     this.customPreparedWorkers = [];
@@ -2466,6 +2507,64 @@ export class MatchRunner extends EventEmitter {
     });
     this.emitTelemetry();
     this.resolveStartup();
+    this.maybeScheduleFixedStartAutoForceStart();
+  }
+
+  private hasAllRequiredPlayersJoined(): boolean {
+    if (this.customAutoStartRequiredPlayerNums.size === 0) {
+      return false;
+    }
+    for (const num of this.customAutoStartRequiredPlayerNums) {
+      if (!this.customJoinedPlayerNums.has(num)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private maybeScheduleFixedStartAutoForceStart(): void {
+    if (
+      this.mode !== 'custom' ||
+      this.customStartPosType !== 0 ||
+      this.status !== 'WAITING_FOR_CLIENTS' ||
+      this.stopping ||
+      this.customAutoForceStartSent ||
+      this.customAutoForceStartTimer !== null ||
+      this.customAutoStartRequiredPlayerNums.size === 0
+    ) {
+      return;
+    }
+    if (this.customPreparedWorkers.length > 0 && !this.customWorkersSpawned) {
+      return;
+    }
+    if (!this.hasAllRequiredPlayersJoined()) {
+      return;
+    }
+
+    const delayMs = Math.max(
+      0,
+      this.options.autoForceStartDelayMs ?? DEFAULT_AUTO_FORCE_START_DELAY_MS,
+    );
+    this.customAutoForceStartTimer = setTimeout(() => {
+      this.customAutoForceStartTimer = null;
+      if (
+        this.stopping ||
+        this.status !== 'WAITING_FOR_CLIENTS' ||
+        this.customAutoForceStartSent ||
+        !this.hasAllRequiredPlayersJoined()
+      ) {
+        return;
+      }
+      this.customAutoForceStartSent = true;
+      const sent = this.autohostUdp?.sendCommand('/forcestart') ?? false;
+      if (!sent) {
+        this.pendingCustomForceStart = true;
+      }
+      this.pushTelemetryLog(
+        '[Match] All expected players loaded (Fixed start) — sending /forcestart',
+      );
+      this.emitTelemetry();
+    }, delayMs);
   }
 
   private hasConnectedCustomHumans(): boolean {
@@ -2531,6 +2630,7 @@ export class MatchRunner extends EventEmitter {
           this.enginePlayerNumToSlotNum.set(ev.playerNum, mappedLiveSlot);
         }
         this.connectedPlayerNums.add(trackedPlayerNum);
+        this.customJoinedPlayerNums.add(ev.playerNum);
         this.customPlayerNameToNum.set(ev.name, trackedPlayerNum);
         this.customPlayerNameToNum.set(sanitizedJoinName, trackedPlayerNum);
         this.reportingSession?.setPlayerName(ev.playerNum, ev.name);
@@ -2559,6 +2659,7 @@ export class MatchRunner extends EventEmitter {
             );
           });
         }
+        this.maybeScheduleFixedStartAutoForceStart();
         return;
       }
 
@@ -2585,6 +2686,11 @@ export class MatchRunner extends EventEmitter {
       }
 
       case 'SERVER_STARTPLAYING': {
+        if (this.customAutoForceStartTimer) {
+          clearTimeout(this.customAutoForceStartTimer);
+          this.customAutoForceStartTimer = null;
+        }
+        this.customAutoForceStartSent = true;
         if (this.currentAssetCacheDir) {
           this.persistWorkerArchiveCache(this.currentAssetCacheDir);
         }
@@ -2610,6 +2716,11 @@ export class MatchRunner extends EventEmitter {
         const trackedPlayerNum =
           this.enginePlayerNumToSlotNum.get(ev.playerNum) ?? ev.playerNum;
         this.connectedPlayerNums.delete(trackedPlayerNum);
+        this.customJoinedPlayerNums.delete(ev.playerNum);
+        if (this.customAutoForceStartTimer) {
+          clearTimeout(this.customAutoForceStartTimer);
+          this.customAutoForceStartTimer = null;
+        }
         this.playerStates.set(trackedPlayerNum, 'disconnected');
         const reasonLabel =
           ev.reason === 0
@@ -2793,6 +2904,10 @@ export class MatchRunner extends EventEmitter {
     finalStatus: MatchStatus,
     detailOrError?: string,
   ): Promise<void> {
+    if (this.customAutoForceStartTimer) {
+      clearTimeout(this.customAutoForceStartTimer);
+      this.customAutoForceStartTimer = null;
+    }
     if (this.customQuitFallbackTimer) {
       clearTimeout(this.customQuitFallbackTimer);
       this.customQuitFallbackTimer = null;
