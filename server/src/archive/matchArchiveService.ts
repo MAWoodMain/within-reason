@@ -33,7 +33,7 @@ const TRUNCATION_NOTICE = Buffer.from(
 
 const MATCH_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$/;
 const SCRIPT_SECRET_LINE_RE =
-  /([{\s;]|^)(Password|HostPassword|MyPasswd|Passwd|SpectatorPassword|Secret)(\s*=\s*)([^;\r\n}]*)(;?)/gi;
+  /([{\s;]|^)(Password|HostPassword|MyPasswd|Passwd|SpectatorPassword|Secret)(\s*=\s*)([^;\r\n}]*)/gi;
 
 const MAX_ADMIN_NOTES_CHARS = 16_000;
 const MAX_TAGS_COUNT = 32;
@@ -166,7 +166,7 @@ export function sanitizeMatchId(matchId: string): string | null {
 export function sanitizeScriptText(rawScript: string): string {
   return rawScript.replace(
     SCRIPT_SECRET_LINE_RE,
-    '$1$2$3[REDACTED]$5',
+    '$1$2$3[REDACTED]',
   );
 }
 
@@ -303,6 +303,50 @@ async function computeDirBytes(dirPath: string): Promise<number> {
     }
   }
   return total;
+}
+
+async function appendJsonlLine(
+  filePath: string,
+  record: unknown,
+): Promise<void> {
+  let prefix = '';
+  try {
+    const fh = await fs.promises.open(filePath, 'r');
+    try {
+      const stat = await fh.stat();
+      if (stat.size > 0) {
+        const lastByte = Buffer.allocUnsafe(1);
+        const { bytesRead } = await fh.read(lastByte, 0, 1, stat.size - 1);
+        if (bytesRead === 1 && lastByte[0] !== 0x0a) {
+          prefix = '\n';
+        }
+      }
+    } finally {
+      await fh.close();
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      throw err;
+    }
+  }
+  await fs.promises.appendFile(
+    filePath,
+    prefix + JSON.stringify(record) + '\n',
+    'utf8',
+  );
+}
+
+function createNullMatchMap(): Record<string, MatchArchiveMeta> {
+  return Object.create(null) as Record<string, MatchArchiveMeta>;
+}
+
+function getMatchEntry(
+  matches: Record<string, MatchArchiveMeta>,
+  matchId: string,
+): MatchArchiveMeta | undefined {
+  return Object.prototype.hasOwnProperty.call(matches, matchId)
+    ? matches[matchId]
+    : undefined;
 }
 
 async function readJsonl<T>(filePath: string): Promise<T[]> {
@@ -489,7 +533,7 @@ export class MatchArchiveService {
       withFileTypes: true,
     });
 
-    const matches: Record<string, MatchArchiveMeta> = {};
+    const matches = createNullMatchMap();
     for (const entry of entries) {
       if (!entry.isDirectory()) {
         continue;
@@ -540,9 +584,10 @@ export class MatchArchiveService {
         !Array.isArray((parsed as Record<string, unknown>).matches)
       ) {
         const rawMatches = (parsed as MatchArchiveIndexFile).matches;
-        const validated: Record<string, MatchArchiveMeta> = {};
+        const validated = createNullMatchMap();
         let allValid = true;
-        for (const [key, val] of Object.entries(rawMatches)) {
+        for (const key of Object.keys(rawMatches)) {
+          const val = getMatchEntry(rawMatches, key);
           const safeId = sanitizeMatchId(key);
           if (!safeId || !isValidMetaShape(val, safeId)) {
             allValid = false;
@@ -598,6 +643,11 @@ export class MatchArchiveService {
     const candidates = Object.values(index.matches)
       .filter((m) => m.pinned === false)
       .sort((a, b) => {
+        const aInProgress = a.outcome.status === 'in_progress' ? 1 : 0;
+        const bInProgress = b.outcome.status === 'in_progress' ? 1 : 0;
+        if (aInProgress !== bInProgress) {
+          return aInProgress - bInProgress;
+        }
         const cmp = compareTimestampAsc(a.startedAt, b.startedAt);
         if (cmp !== 0) return cmp;
         return a.matchId < b.matchId ? -1 : a.matchId > b.matchId ? 1 : 0;
@@ -662,7 +712,7 @@ export class MatchArchiveService {
           : this.generateMatchId(input.gameMode, startedAtDate);
       const { safeId, dir: matchDir } = this.getMatchDir(rawId);
 
-      if (index.matches[safeId]) {
+      if (getMatchEntry(index.matches, safeId)) {
         throw new Error(`Match archive already exists: ${safeId}`);
       }
 
@@ -718,17 +768,13 @@ export class MatchArchiveService {
     return this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
-      const existing = index.matches[safeId];
+      const existing = getMatchEntry(index.matches, safeId);
       if (!existing) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
 
       const reportsPath = path.join(matchDir, 'reports.jsonl');
-      await fs.promises.appendFile(
-        reportsPath,
-        JSON.stringify(report) + '\n',
-        'utf8',
-      );
+      await appendJsonlLine(reportsPath, report);
 
       const errorLineCount = Array.isArray(report.context?.recentErrors)
         ? report.context.recentErrors.length
@@ -752,7 +798,7 @@ export class MatchArchiveService {
     await this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
-      const existing = index.matches[safeId];
+      const existing = getMatchEntry(index.matches, safeId);
       if (!existing) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
@@ -796,7 +842,7 @@ export class MatchArchiveService {
     return this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
-      const existingMeta = index.matches[safeId];
+      const existingMeta = getMatchEntry(index.matches, safeId);
       if (!existingMeta) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
@@ -827,11 +873,7 @@ export class MatchArchiveService {
             : {}),
       };
 
-      await fs.promises.appendFile(
-        interviewsPath,
-        JSON.stringify(recordToAppend) + '\n',
-        'utf8',
-      );
+      await appendJsonlLine(interviewsPath, recordToAppend);
 
       const updatedReports: MatchBugReport[] = [];
       if (
@@ -915,7 +957,7 @@ export class MatchArchiveService {
         return null;
       }
       const index = await this.ensureLoadedInternal();
-      if (!index.matches[safeId]) {
+      if (!getMatchEntry(index.matches, safeId)) {
         return null;
       }
       const { dir: matchDir } = this.getMatchDir(safeId);
@@ -937,7 +979,7 @@ export class MatchArchiveService {
     return this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
-      const existing = index.matches[safeId];
+      const existing = getMatchEntry(index.matches, safeId);
       if (!existing) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
@@ -1119,7 +1161,7 @@ export class MatchArchiveService {
         return null;
       }
       const index = await this.ensureLoadedInternal();
-      const meta = index.matches[safeId];
+      const meta = getMatchEntry(index.matches, safeId);
       if (!meta) {
         return null;
       }
@@ -1201,40 +1243,49 @@ export class MatchArchiveService {
   }
 
   async buildMatchBundleZip(matchId: string): Promise<Buffer | null> {
-    return this.runSerialized(async () => {
-      const safeId = sanitizeMatchId(matchId);
-      if (!safeId) {
-        return null;
-      }
-      const index = await this.ensureLoadedInternal();
-      if (!index.matches[safeId]) {
-        return null;
-      }
-      const { dir: matchDir } = this.getMatchDir(safeId);
-      const entries: ZipEntryInput[] = [];
+    const safeId = sanitizeMatchId(matchId);
+    if (!safeId) {
+      return null;
+    }
 
-      for (const filename of BUNDLE_FILENAMES) {
-        const filePath = assertPathInside(
-          matchDir,
-          path.join(matchDir, filename),
-        );
-        const st = await statFileOrNull(filePath);
-        if (!st) {
-          continue;
-        }
+    const matchDir = await this.runSerialized(async () => {
+      const index = await this.ensureLoadedInternal();
+      if (!getMatchEntry(index.matches, safeId)) {
+        return null;
+      }
+      return this.getMatchDir(safeId).dir;
+    });
+
+    if (!matchDir) {
+      return null;
+    }
+
+    const entries: ZipEntryInput[] = [];
+    for (const filename of BUNDLE_FILENAMES) {
+      const filePath = assertPathInside(
+        matchDir,
+        path.join(matchDir, filename),
+      );
+      try {
         const data = await fs.promises.readFile(filePath);
         entries.push({
           path: filename,
           data,
           compress: filename !== 'match.sdfz',
         });
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR') {
+          continue;
+        }
+        throw err;
       }
+    }
 
-      if (entries.length === 0) {
-        return null;
-      }
-      return buildDeterministicZip(entries);
-    });
+    if (entries.length === 0) {
+      return null;
+    }
+    return buildDeterministicZip(entries);
   }
 
   async patchMatch(
@@ -1247,7 +1298,7 @@ export class MatchArchiveService {
         return null;
       }
       const index = await this.ensureLoadedInternal();
-      const existing = index.matches[safeId];
+      const existing = getMatchEntry(index.matches, safeId);
       if (!existing) {
         return null;
       }
@@ -1290,7 +1341,7 @@ export class MatchArchiveService {
       }
       const index = await this.ensureLoadedInternal();
       const { dir: matchDir } = this.getMatchDir(safeId);
-      const existsInIndex = Boolean(index.matches[safeId]);
+      const existsInIndex = Boolean(getMatchEntry(index.matches, safeId));
       let existsOnDisk = false;
       try {
         await fs.promises.stat(matchDir);
@@ -1317,236 +1368,238 @@ export class MatchArchiveService {
   async getAnalyticsSummary(
     options: { mode?: CustomGameMode | 'all'; days?: number } = {},
   ): Promise<AdminAnalyticsSummary> {
-    return this.runSerialized(async () => {
+    const mode: CustomGameMode | 'all' = options.mode ?? 'all';
+    const days =
+      typeof options.days === 'number' && Number.isFinite(options.days)
+        ? Math.min(MAX_ANALYTICS_DAYS, Math.max(1, Math.trunc(options.days)))
+        : DEFAULT_ANALYTICS_DAYS;
+
+    const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
+    const matches = await this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
-      const mode: CustomGameMode | 'all' = options.mode ?? 'all';
-      const days =
-        typeof options.days === 'number' && Number.isFinite(options.days)
-          ? Math.min(MAX_ANALYTICS_DAYS, Math.max(1, Math.trunc(options.days)))
-          : DEFAULT_ANALYTICS_DAYS;
-
-      const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
-      const matches = Object.values(index.matches).filter((m) => {
-        if (mode !== 'all' && m.gameMode !== mode) {
-          return false;
-        }
-        const startedMs = Date.parse(m.startedAt);
-        return Number.isFinite(startedMs) && startedMs >= cutoffMs;
-      });
-
-      const matchCount = matches.length;
-      let completedCount = 0;
-      let durationSum = 0;
-      let matchesWithErrors = 0;
-      const reportCategoryCounts: Record<string, number> = {};
-      let interviewCount = 0;
-      let funRatingSum = 0;
-      let funRatingCount = 0;
-      const difficultyCounts: Record<MatchInterviewDifficulty, number> = {
-        too_easy: 0,
-        just_right: 0,
-        too_hard: 0,
-      };
-
-      const tdMatches: MatchArchiveMeta[] = [];
-
-      for (const m of matches) {
-        if (m.outcome.status === 'completed') {
-          completedCount += 1;
-        }
-        durationSum += m.durationSec;
-        if (m.clientErrorCount > 0) {
-          matchesWithErrors += 1;
-        }
-        if (m.gameMode === 'td') {
-          tdMatches.push(m);
-        }
-
-        const { dir: matchDir } = this.getMatchDir(m.matchId);
-        const reports = await readJsonl<MatchBugReport>(
-          path.join(matchDir, 'reports.jsonl'),
-        );
-        for (const r of reports) {
-          if (r.category) {
-            reportCategoryCounts[r.category] =
-              (reportCategoryCounts[r.category] ?? 0) + 1;
+      return Object.values(index.matches)
+        .filter((m) => {
+          if (mode !== 'all' && m.gameMode !== mode) {
+            return false;
           }
-        }
-
-        const interviews = collapseInterviews(
-          await readJsonl<MatchInterviewSubmission>(
-            path.join(matchDir, 'interviews.jsonl'),
-          ),
-        );
-        interviewCount += interviews.length;
-        for (const iv of interviews) {
-          if (
-            typeof iv.funRating === 'number' &&
-            Number.isFinite(iv.funRating)
-          ) {
-            funRatingSum += iv.funRating;
-            funRatingCount += 1;
-          }
-          if (
-            iv.difficulty === 'too_easy' ||
-            iv.difficulty === 'just_right' ||
-            iv.difficulty === 'too_hard'
-          ) {
-            difficultyCounts[iv.difficulty] += 1;
-          }
-        }
-      }
-
-      const summary: AdminAnalyticsSummary = {
-        mode,
-        days,
-        matchCount,
-        completedCount,
-        avgDurationSec: matchCount > 0 ? durationSum / matchCount : 0,
-        reportCategoryCounts,
-        matchesWithErrors,
-        interviewCount,
-        avgFunRating: funRatingCount > 0 ? funRatingSum / funRatingCount : null,
-        difficultyCounts,
-      };
-
-      if (mode === 'td' || (mode === 'all' && tdMatches.length > 0)) {
-        let waveSum = 0;
-        let waveCount = 0;
-        let completedTdCount = 0;
-        let victoryTdCount = 0;
-        const leakedCounts = new Map<string, number>();
-        const towerAgg = new Map<
-          string,
-          {
-            matchesBuilt: number;
-            totalBuilt: number;
-            totalKills: number;
-            totalDamage: number;
-            totalMetalInvested: number;
-          }
-        >();
-
-        for (const tm of tdMatches) {
-          const { dir: matchDir } = this.getMatchDir(tm.matchId);
-          let telemetry: MatchTelemetrySnapshot | null = null;
-          try {
-            const raw = await fs.promises.readFile(
-              path.join(matchDir, 'telemetry.json'),
-              'utf8',
-            );
-            telemetry = JSON.parse(raw) as MatchTelemetrySnapshot;
-          } catch {
-            telemetry = null;
-          }
-
-          const waveReached =
-            typeof telemetry?.waveReached === 'number' &&
-            Number.isFinite(telemetry.waveReached)
-              ? telemetry.waveReached
-              : typeof tm.outcome.waveReached === 'number' &&
-                  Number.isFinite(tm.outcome.waveReached)
-                ? tm.outcome.waveReached
-                : null;
-          if (waveReached !== null) {
-            waveSum += waveReached;
-            waveCount += 1;
-          }
-
-          if (tm.outcome.status === 'completed') {
-            completedTdCount += 1;
-            if (
-              tm.outcome.result === 'victory' ||
-              telemetry?.outcome === 'victory'
-            ) {
-              victoryTdCount += 1;
-            }
-          }
-
-          if (Array.isArray(telemetry?.waves)) {
-            for (const w of telemetry.waves) {
-              if (!w.leakedByDef || typeof w.leakedByDef !== 'object') {
-                continue;
-              }
-              for (const [defName, count] of Object.entries(w.leakedByDef)) {
-                if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
-                  leakedCounts.set(
-                    defName,
-                    (leakedCounts.get(defName) ?? 0) + count,
-                  );
-                }
-              }
-            }
-          }
-
-          if (telemetry?.towers && typeof telemetry.towers === 'object') {
-            for (const [towerId, stats] of Object.entries(telemetry.towers)) {
-              if (!stats || typeof stats !== 'object') continue;
-              const entry = towerAgg.get(towerId) ?? {
-                matchesBuilt: 0,
-                totalBuilt: 0,
-                totalKills: 0,
-                totalDamage: 0,
-                totalMetalInvested: 0,
-              };
-              const built = Number.isFinite(stats.built) ? stats.built : 0;
-              if (built > 0) {
-                entry.matchesBuilt += 1;
-              }
-              entry.totalBuilt += built;
-              entry.totalKills += Number.isFinite(stats.totalKills)
-                ? stats.totalKills
-                : 0;
-              entry.totalDamage += Number.isFinite(stats.totalDamage)
-                ? stats.totalDamage
-                : 0;
-              entry.totalMetalInvested += Number.isFinite(stats.totalMetalInvested)
-                ? stats.totalMetalInvested
-                : 0;
-              towerAgg.set(towerId, entry);
-            }
-          }
-        }
-
-        const topLeakedCreeps = Array.from(leakedCounts.entries())
-          .map(([defName, count]) => ({ defName, count }))
-          .sort((a, b) =>
-            b.count !== a.count
-              ? b.count - a.count
-              : a.defName.localeCompare(b.defName),
-          );
-
-        const towerStats = Array.from(towerAgg.entries())
-          .map(([towerId, agg]) => ({
-            towerId,
-            matchesBuilt: agg.matchesBuilt,
-            totalBuilt: agg.totalBuilt,
-            totalKills: agg.totalKills,
-            totalDamage: agg.totalDamage,
-            totalMetalInvested: agg.totalMetalInvested,
-            damagePerMetal:
-              agg.totalMetalInvested > 0
-                ? agg.totalDamage / agg.totalMetalInvested
-                : 0,
-          }))
-          .sort((a, b) =>
-            b.totalDamage !== a.totalDamage
-              ? b.totalDamage - a.totalDamage
-              : b.totalBuilt !== a.totalBuilt
-                ? b.totalBuilt - a.totalBuilt
-                : a.towerId.localeCompare(b.towerId),
-          );
-
-        summary.td = {
-          avgWaveReached: waveCount > 0 ? waveSum / waveCount : null,
-          victoryRate:
-            completedTdCount > 0 ? victoryTdCount / completedTdCount : null,
-          topLeakedCreeps,
-          towerStats,
-        };
-      }
-
-      return summary;
+          const startedMs = Date.parse(m.startedAt);
+          return Number.isFinite(startedMs) && startedMs >= cutoffMs;
+        })
+        .map((m) => structuredClone(m));
     });
+
+    const matchCount = matches.length;
+    let completedCount = 0;
+    let durationSum = 0;
+    let matchesWithErrors = 0;
+    const reportCategoryCounts: Record<string, number> = {};
+    let interviewCount = 0;
+    let funRatingSum = 0;
+    let funRatingCount = 0;
+    const difficultyCounts: Record<MatchInterviewDifficulty, number> = {
+      too_easy: 0,
+      just_right: 0,
+      too_hard: 0,
+    };
+
+    const tdMatches: MatchArchiveMeta[] = [];
+
+    for (const m of matches) {
+      if (m.outcome.status === 'completed') {
+        completedCount += 1;
+      }
+      durationSum += m.durationSec;
+      if (m.clientErrorCount > 0) {
+        matchesWithErrors += 1;
+      }
+      if (m.gameMode === 'td') {
+        tdMatches.push(m);
+      }
+
+      const { dir: matchDir } = this.getMatchDir(m.matchId);
+      const reports = await readJsonl<MatchBugReport>(
+        path.join(matchDir, 'reports.jsonl'),
+      );
+      for (const r of reports) {
+        if (r.category) {
+          reportCategoryCounts[r.category] =
+            (reportCategoryCounts[r.category] ?? 0) + 1;
+        }
+      }
+
+      const interviews = collapseInterviews(
+        await readJsonl<MatchInterviewSubmission>(
+          path.join(matchDir, 'interviews.jsonl'),
+        ),
+      );
+      interviewCount += interviews.length;
+      for (const iv of interviews) {
+        if (
+          typeof iv.funRating === 'number' &&
+          Number.isFinite(iv.funRating)
+        ) {
+          funRatingSum += iv.funRating;
+          funRatingCount += 1;
+        }
+        if (
+          iv.difficulty === 'too_easy' ||
+          iv.difficulty === 'just_right' ||
+          iv.difficulty === 'too_hard'
+        ) {
+          difficultyCounts[iv.difficulty] += 1;
+        }
+      }
+    }
+
+    const summary: AdminAnalyticsSummary = {
+      mode,
+      days,
+      matchCount,
+      completedCount,
+      avgDurationSec: matchCount > 0 ? durationSum / matchCount : 0,
+      reportCategoryCounts,
+      matchesWithErrors,
+      interviewCount,
+      avgFunRating: funRatingCount > 0 ? funRatingSum / funRatingCount : null,
+      difficultyCounts,
+    };
+
+    if (mode === 'td' || (mode === 'all' && tdMatches.length > 0)) {
+      let waveSum = 0;
+      let waveCount = 0;
+      let completedTdCount = 0;
+      let victoryTdCount = 0;
+      const leakedCounts = new Map<string, number>();
+      const towerAgg = new Map<
+        string,
+        {
+          matchesBuilt: number;
+          totalBuilt: number;
+          totalKills: number;
+          totalDamage: number;
+          totalMetalInvested: number;
+        }
+      >();
+
+      for (const tm of tdMatches) {
+        const { dir: matchDir } = this.getMatchDir(tm.matchId);
+        let telemetry: MatchTelemetrySnapshot | null = null;
+        try {
+          const raw = await fs.promises.readFile(
+            path.join(matchDir, 'telemetry.json'),
+            'utf8',
+          );
+          telemetry = JSON.parse(raw) as MatchTelemetrySnapshot;
+        } catch {
+          telemetry = null;
+        }
+
+        const waveReached =
+          typeof telemetry?.waveReached === 'number' &&
+          Number.isFinite(telemetry.waveReached)
+            ? telemetry.waveReached
+            : typeof tm.outcome.waveReached === 'number' &&
+                Number.isFinite(tm.outcome.waveReached)
+              ? tm.outcome.waveReached
+              : null;
+        if (waveReached !== null) {
+          waveSum += waveReached;
+          waveCount += 1;
+        }
+
+        if (tm.outcome.status === 'completed') {
+          completedTdCount += 1;
+          if (
+            tm.outcome.result === 'victory' ||
+            telemetry?.outcome === 'victory'
+          ) {
+            victoryTdCount += 1;
+          }
+        }
+
+        if (Array.isArray(telemetry?.waves)) {
+          for (const w of telemetry.waves) {
+            if (!w.leakedByDef || typeof w.leakedByDef !== 'object') {
+              continue;
+            }
+            for (const [defName, count] of Object.entries(w.leakedByDef)) {
+              if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
+                leakedCounts.set(
+                  defName,
+                  (leakedCounts.get(defName) ?? 0) + count,
+                );
+              }
+            }
+          }
+        }
+
+        if (telemetry?.towers && typeof telemetry.towers === 'object') {
+          for (const [towerId, stats] of Object.entries(telemetry.towers)) {
+            if (!stats || typeof stats !== 'object') continue;
+            const entry = towerAgg.get(towerId) ?? {
+              matchesBuilt: 0,
+              totalBuilt: 0,
+              totalKills: 0,
+              totalDamage: 0,
+              totalMetalInvested: 0,
+            };
+            const built = Number.isFinite(stats.built) ? stats.built : 0;
+            if (built > 0) {
+              entry.matchesBuilt += 1;
+            }
+            entry.totalBuilt += built;
+            entry.totalKills += Number.isFinite(stats.totalKills)
+              ? stats.totalKills
+              : 0;
+            entry.totalDamage += Number.isFinite(stats.totalDamage)
+              ? stats.totalDamage
+              : 0;
+            entry.totalMetalInvested += Number.isFinite(stats.totalMetalInvested)
+              ? stats.totalMetalInvested
+              : 0;
+            towerAgg.set(towerId, entry);
+          }
+        }
+      }
+
+      const topLeakedCreeps = Array.from(leakedCounts.entries())
+        .map(([defName, count]) => ({ defName, count }))
+        .sort((a, b) =>
+          b.count !== a.count
+            ? b.count - a.count
+            : a.defName.localeCompare(b.defName),
+        );
+
+      const towerStats = Array.from(towerAgg.entries())
+        .map(([towerId, agg]) => ({
+          towerId,
+          matchesBuilt: agg.matchesBuilt,
+          totalBuilt: agg.totalBuilt,
+          totalKills: agg.totalKills,
+          totalDamage: agg.totalDamage,
+          totalMetalInvested: agg.totalMetalInvested,
+          damagePerMetal:
+            agg.totalMetalInvested > 0
+              ? agg.totalDamage / agg.totalMetalInvested
+              : 0,
+        }))
+        .sort((a, b) =>
+          b.totalDamage !== a.totalDamage
+            ? b.totalDamage - a.totalDamage
+            : b.totalBuilt !== a.totalBuilt
+              ? b.totalBuilt - a.totalBuilt
+              : a.towerId.localeCompare(b.towerId),
+        );
+
+      summary.td = {
+        avgWaveReached: waveCount > 0 ? waveSum / waveCount : null,
+        victoryRate:
+          completedTdCount > 0 ? victoryTdCount / completedTdCount : null,
+        topLeakedCreeps,
+        towerStats,
+      };
+    }
+
+    return summary;
   }
 }

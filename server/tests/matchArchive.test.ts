@@ -164,6 +164,20 @@ describe('sanitizeScriptText & resolveArchiveConfig', () => {
     expect(sanitized).toContain('  Mapname=Red Comet Remake 1.8;');
   });
 
+  it('redacts consecutive semicolon-separated secrets with zero intervening whitespace', () => {
+    const compact =
+      '[GAME]{Password=alphaPass;HostPassword=betaPass;MyPasswd=gammaPass;SpectatorPassword=deltaPass;Secret=epsSecret;}';
+    const sanitized = sanitizeScriptText(compact);
+    expect(sanitized).not.toContain('alphaPass');
+    expect(sanitized).not.toContain('betaPass');
+    expect(sanitized).not.toContain('gammaPass');
+    expect(sanitized).not.toContain('deltaPass');
+    expect(sanitized).not.toContain('epsSecret');
+    expect(sanitized).toBe(
+      '[GAME]{Password=[REDACTED];HostPassword=[REDACTED];MyPasswd=[REDACTED];SpectatorPassword=[REDACTED];Secret=[REDACTED];}',
+    );
+  });
+
   it('resolves archive config from options and environment', () => {
     expect(DEFAULT_ARCHIVE_MAX_BYTES).toBe(10 * 1024 * 1024 * 1024);
 
@@ -394,6 +408,57 @@ describe('MatchArchiveService lifecycle & files', () => {
     expect(detail!.meta.reportCount).toBe(15);
     expect(detail!.meta.clientErrorCount).toBe(5);
   });
+
+  it('does not swallow newly appended reports after a crash-truncated reports.jsonl line without trailing newline', async () => {
+    const root = await makeTempDir();
+    const archiveDir = path.join(root, 'archive');
+    const service = new MatchArchiveService({ archiveDir });
+    const matchId = '20261220-111000-standard-222222';
+    await service.startMatchSession({
+      matchId,
+      roomId: 'room-trunc',
+      startedAt: '2026-12-20T11:10:00.000Z',
+      roomMode: 'custom',
+      gameMode: 'standard',
+      mapName: 'Comet Catcher',
+      engineVersion: '2026.09.03',
+      gameType: 'BAR',
+      players: [{ name: 'Alice', isSpectator: false }],
+    });
+
+    const reportsPath = path.join(archiveDir, matchId, 'reports.jsonl');
+    const firstValid = JSON.stringify(makeReport({ reportId: 'r-ok-1', reportSeq: 1 }));
+    // Simulate a crash mid-write leaving a truncated JSON line with NO trailing newline
+    await fs.promises.writeFile(
+      reportsPath,
+      `${firstValid}\n{"reportId":"r-crashed",`,
+      'utf8',
+    );
+
+    await service.appendReport(
+      matchId,
+      makeReport({ reportId: 'r-after-crash', reportSeq: 2, note: 'Recovered cleanly' }),
+    );
+
+    const detail = await service.getMatchDetail(matchId);
+    expect(detail).not.toBeNull();
+    expect(detail!.reports.map((r) => r.reportId)).toEqual([
+      'r-ok-1',
+      'r-after-crash',
+    ]);
+  });
+
+  it('avoids Object.prototype collisions for matchIds like toString or constructor', async () => {
+    const root = await makeTempDir();
+    const service = new MatchArchiveService({
+      archiveDir: path.join(root, 'archive'),
+    });
+
+    expect(await service.getMatchDetail('toString')).toBeNull();
+    expect(await service.deleteMatch('toString')).toBe(false);
+    expect(await service.patchMatch('constructor', { pinned: true })).toBeNull();
+    expect(await service.buildMatchBundleZip('hasOwnProperty')).toBeNull();
+  });
 });
 
 describe('10 GiB FIFO retention eviction & pin protection', () => {
@@ -465,6 +530,73 @@ describe('10 GiB FIFO retention eviction & pin protection', () => {
     await service.patchMatch('m1-pinned', { pinned: false });
     list = await service.listMatches();
     expect(list.matches.map((m) => m.matchId)).not.toContain('m1-pinned');
+  });
+
+  it('spares older in_progress matches when finished unpinned matches can be evicted first', async () => {
+    const root = await makeTempDir();
+    const archiveDir = path.join(root, 'archive');
+    // Each match: ~630B meta + 400B script/demo ≈ ~1030B.
+    // Budget 2500B allows 2 matches (~2060B <= 2375B), 3 matches (~3090B) triggers 1 eviction.
+    const maxBytes = 2500;
+    const service = new MatchArchiveService({ archiveDir, maxBytes });
+
+    // Older active match (in_progress)
+    await service.startMatchSession({
+      matchId: 'm-active-older',
+      roomId: 'r-active',
+      startedAt: '2026-12-20T01:00:00.000Z',
+      roomMode: 'custom',
+      gameMode: 'standard',
+      mapName: 'ActiveMap',
+      engineVersion: '2026.09.03',
+      gameType: 'BAR',
+      players: [{ name: 'Alice', isSpectator: false }],
+      rawScript: `[GAME] { Mapname=${'X'.repeat(400)}; }`,
+    });
+
+    // Newer finished match (unpinned) — must be evicted before m-active-older!
+    await service.startMatchSession({
+      matchId: 'm-finished-newer',
+      roomId: 'r-done-1',
+      startedAt: '2026-12-20T02:00:00.000Z',
+      roomMode: 'custom',
+      gameMode: 'standard',
+      mapName: 'DoneMap1',
+      engineVersion: '2026.09.03',
+      gameType: 'BAR',
+      players: [{ name: 'Alice', isSpectator: false }],
+    });
+    const demo1 = path.join(root, 'done1.sdfz');
+    await fs.promises.writeFile(demo1, Buffer.alloc(400, 'D'));
+    await service.finalizeMatch('m-finished-newer', {
+      outcome: { status: 'completed' },
+      demoPath: demo1,
+    });
+
+    // Third match finalizes and pushes total > 2500B
+    await service.startMatchSession({
+      matchId: 'm-finished-newest',
+      roomId: 'r-done-2',
+      startedAt: '2026-12-20T03:00:00.000Z',
+      roomMode: 'custom',
+      gameMode: 'standard',
+      mapName: 'DoneMap2',
+      engineVersion: '2026.09.03',
+      gameType: 'BAR',
+      players: [{ name: 'Alice', isSpectator: false }],
+    });
+    const demo2 = path.join(root, 'done2.sdfz');
+    await fs.promises.writeFile(demo2, Buffer.alloc(400, 'E'));
+    await service.finalizeMatch('m-finished-newest', {
+      outcome: { status: 'completed' },
+      demoPath: demo2,
+    });
+
+    const list = await service.listMatches();
+    const ids = list.matches.map((m) => m.matchId);
+    expect(ids).toContain('m-active-older');
+    expect(ids).not.toContain('m-finished-newer');
+    expect(ids).toContain('m-finished-newest');
   });
 });
 
