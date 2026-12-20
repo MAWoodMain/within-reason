@@ -6,6 +6,7 @@ import type {
   RoomState,
 } from '@within-reason/shared';
 
+import { buildChangelogPanel } from '../src/components/ChangelogPanel.js';
 import { RoomBrowserView } from '../src/components/RoomBrowser.js';
 import {
   PLAYER_NAME_STORAGE_KEY,
@@ -1853,5 +1854,68 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     } finally {
       app.destroy();
     }
+  });
+
+  it('renders the What’s New changelog panel beside Active Lobbies with minute-precision timestamps', async () => {
+    const dom = createFakeDom();
+    savePlayerName('CommanderAlex');
+    vi.stubGlobal('fetch', async () =>
+      new Response(
+        JSON.stringify({
+          capacity: { total: 2, inUse: 0, available: 2, basePort: 8452, maxPort: 8453 },
+          rooms: [],
+          memberships: {},
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const view = new RoomBrowserView(dom.root, {
+      onEnterRoom: () => {},
+    });
+    try {
+      await flushRealTimers();
+
+      const grid = dom.rootNode.querySelector('.room-browser-main-grid');
+      expect(grid).not.toBeNull();
+
+      const lobbiesSection = grid?.querySelector('.room-browser-panel');
+      expect(lobbiesSection?.getAttribute('aria-labelledby')).toBe('room-browser-heading');
+
+      const changelogAside = grid?.querySelector('.changelog-panel');
+      expect(changelogAside?.tagName).toBe('ASIDE');
+      expect(changelogAside?.getAttribute('aria-labelledby')).toBe('changelog-heading');
+
+      const heading = changelogAside?.querySelector('#changelog-heading');
+      expect(heading?.tagName).toBe('H2');
+      expect(heading?.textContent).toBe("What's New");
+
+      const entries = findNodes(
+        changelogAside,
+        (n) => n.tagName === 'ARTICLE' && n.classList.contains('changelog-entry'),
+      );
+      expect(entries.length).toBeGreaterThanOrEqual(10);
+
+      const firstEntry = entries[0];
+      const entryTitle = findNodes(firstEntry, (n) => n.tagName === 'H3')[0];
+      expect(entryTitle?.textContent.trim().length).toBeGreaterThan(0);
+
+      const timeEl = findNodes(firstEntry, (n) => n.tagName === 'TIME')[0];
+      expect(timeEl?.getAttribute('datetime')).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/);
+      expect(timeEl?.getAttribute('title')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+      expect(timeEl?.textContent).not.toMatch(/:\d{2}:\d{2}/);
+
+      const bullets = findNodes(firstEntry, (n) => n.tagName === 'LI');
+      expect(bullets.length).toBeGreaterThan(0);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it('renders a calm empty state when buildChangelogPanel receives no entries', () => {
+    createFakeDom();
+    const panel = buildChangelogPanel([]);
+    expect(panel.tagName).toBe('ASIDE');
+    expect(collectAllText(panel)).toContain('No updates posted yet.');
   });
 });

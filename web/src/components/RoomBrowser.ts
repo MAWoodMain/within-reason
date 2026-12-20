@@ -21,6 +21,7 @@ import {
   savePlayerName,
 } from '../cookies.js';
 import { clearChildren, el } from '../dom.js';
+import { buildChangelogPanel } from './ChangelogPanel.js';
 import { type AuthSession, CreateRoomView } from './CreateRoom.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 
@@ -304,11 +305,18 @@ export class RoomBrowserView {
       this.listRegionEl,
     );
 
+    const mainGrid = el(
+      'div',
+      { className: 'room-browser-main-grid' },
+      listPanel,
+      buildChangelogPanel(),
+    );
+
     container.append(
       topControls,
       this.noticeRegionEl,
       this.capacityRegionEl,
-      listPanel,
+      mainGrid,
       buildLauncherDownloadBox({ variant: 'details', open: false }),
     );
     this.root.append(container);

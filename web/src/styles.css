@@ -3947,13 +3947,20 @@ body {
  * ========================================================================== */
 
 .room-browser-container {
-  width: min(1140px, 100%);
+  width: min(1340px, 100%);
   margin: 0 auto;
 }
 
 .room-browser-shell {
   display: flex;
   flex-direction: column;
+  gap: 0.9rem;
+}
+
+.room-browser-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  align-items: start;
   gap: 0.9rem;
 }
 
@@ -4052,6 +4059,128 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+  min-inline-size: 0;
+}
+
+.changelog-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.changelog-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.changelog-subtitle {
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.changelog-list {
+  --changelog-scrollbar-thumb: #61799e;
+  --changelog-scrollbar-track: var(--scrollbar-track);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  max-block-size: min(640px, 68dvh);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  padding-inline-end: 0.25rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--changelog-scrollbar-thumb) var(--changelog-scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .changelog-list {
+    scrollbar-width: auto;
+  }
+
+  .changelog-list::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .changelog-list::-webkit-scrollbar-thumb {
+    background: var(--changelog-scrollbar-thumb);
+  }
+
+  .changelog-list::-webkit-scrollbar-track {
+    background: var(--changelog-scrollbar-track);
+  }
+}
+
+.changelog-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--border-control);
+  border-radius: var(--radius);
+}
+
+.changelog-entry.is-latest {
+  border-inline-start-color: var(--accent);
+}
+
+.changelog-entry-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.changelog-entry-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.changelog-entry-time {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.changelog-bullets {
+  margin: 0;
+  padding-inline-start: 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #d6e0f0;
+}
+
+.changelog-bullets li::marker {
+  color: var(--accent);
+}
+
+.changelog-empty {
+  margin: 0;
+  padding: 1.25rem 0.9rem;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
 }
 
 .room-browser-list-header {
@@ -4287,6 +4416,17 @@ body {
   margin-top: 0.25rem;
 }
 
+/* Stack Lobby Browser + What's New below 980px */
+@media (max-width: 980px) {
+  .room-browser-main-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .changelog-list {
+    max-block-size: min(440px, 60dvh);
+  }
+}
+
 /* Responsive mobile cards for room browser table */
 @media (max-width: 720px) {
   .room-browser-topbar {
@@ -4357,6 +4497,11 @@ body {
     --border-control: #6c84ab;
     --scrollbar-thumb: #5c7294;
   }
+
+  .changelog-list {
+    --changelog-scrollbar-thumb: #9fb0cc;
+    --changelog-scrollbar-track: #070a0f;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4410,6 +4555,8 @@ body {
   .capacity-banner,
   .room-browser-topbar,
   .room-browser-row,
+  .changelog-panel,
+  .changelog-entry,
   .header-launcher-group,
   .map-info-popover,
   .host-unlocked-badge,
