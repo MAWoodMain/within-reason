@@ -1,0 +1,2192 @@
+#!/usr/bin/env node
+/**
+ * Isolated headless Recoil verification & balance playtest harness for Tower Defense mode.
+ *
+ * Runs real `spring-headless` matches strictly inside `.test-sandbox/td-verify/`
+ * (leaving local BAR data directories 100% read-only) covering:
+ *   1. `td-mechanics`: Frame-1 terrain sculpting, walls, build validation, combat/XP/force-level/sell,
+ *      strict true-sight stealth isolation (LLT vs Juno/Sensor), EMP Strike, prep-mode toggle,
+ *      leak & defeat transition, and zero Lua/engine errors in `infolog.txt`.
+ *   2. `td-balance-endless`: Automated smart TD defense bot playing `endless` (`normal`, `auto` prep)
+ *      to verify strong difficulty escalation, Wave 10+ survivability, and eventual defeat.
+ *   3. `td-ui-audit`: Exhaustive audit of every stock BYAR `.sdp` widget against
+ *      `gui_td_clean_mode.lua` plus stock audio gadget audit against `zzz_td_silence_bar_audio.lua`.
+ *
+ * Usage:
+ *   npm run verify:td
+ *   npm run verify:td -- td-mechanics
+ *   npm run verify:td -- td-balance-endless --keep-sandbox
+ *   npm run verify:td -- td-ui-audit
+ */
+
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..');
+
+const serverDistRoot = path.join(repoRoot, 'server', 'dist', 'src');
+const sharedDistTd = path.join(repoRoot, 'shared', 'dist', 'tdCatalog.js');
+
+if (!fs.existsSync(path.join(serverDistRoot, 'mutators', 'mutatorService.js'))) {
+  console.error(
+    'Server build output not found. Run `npm run build` (or `tsc -b shared server`) first.',
+  );
+  process.exit(1);
+}
+
+const { MutatorService } = await import(
+  pathToFileURL(path.join(serverDistRoot, 'mutators', 'mutatorService.js')).href
+);
+const { buildDeterministicZip } = await import(
+  pathToFileURL(path.join(serverDistRoot, 'mutators', 'zipBuilder.js')).href
+);
+const { ModOptionsCatalogService } = await import(
+  pathToFileURL(path.join(serverDistRoot, 'catalog', 'modOptionsParser.js')).href
+);
+const { resolveDefaultBarDataDir, resolveEngineDir } = await import(
+  pathToFileURL(path.join(serverDistRoot, 'orchestrator', 'matchRunner.js')).href
+);
+const { buildTdTweakDefs } = await import(
+  pathToFileURL(path.join(serverDistRoot, 'rooms', 'tdTweakDefs.js')).href
+);
+const { TD_MAP_NAME, TD_MAP_FILE_NAME, TD_MODE_PACK_ID, TD_BUILTIN_TOWERS, TD_BUILTIN_CREEPS } =
+  await import(pathToFileURL(sharedDistTd).href);
+
+function resolveAssetCacheDir() {
+  return (
+    process.env.WITHIN_REASON_CACHE_DIR?.trim() ||
+    process.env.BAR_RESUME_CACHE_DIR?.trim() ||
+    path.join(os.homedir(), '.within-reason', 'data')
+  );
+}
+
+function findMapInstalled(barDataDir, assetCacheDir) {
+  const dirs = [path.join(barDataDir, 'maps'), path.join(assetCacheDir, 'maps')].filter((d) =>
+    fs.existsSync(d),
+  );
+  for (const dir of dirs) {
+    try {
+      for (const entry of fs.readdirSync(dir)) {
+        if (entry.toLowerCase() === TD_MAP_FILE_NAME.toLowerCase()) {
+          return TD_MAP_NAME;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
+/**
+ * Recursively mirror a directory tree using real directories and file-only symlinks.
+ * Guarantees Recoil/AI writes stay strictly inside `.test-sandbox/`.
+ */
+function linkReadOnlyTree(srcDir, dstDir) {
+  fs.mkdirSync(dstDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = path.join(srcDir, entry.name);
+    const dstPath = path.join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      linkReadOnlyTree(srcPath, dstPath);
+    } else if (!fs.existsSync(dstPath)) {
+      fs.symlinkSync(srcPath, dstPath, 'file');
+    }
+  }
+}
+
+function linkReadOnlyDataDir(barDataDir, assetCacheDir, runDir, dirName) {
+  const src = path.join(barDataDir, dirName);
+  const cacheSrc = path.join(assetCacheDir, dirName);
+  const dst = path.join(runDir, dirName);
+
+  const hasSrc = fs.existsSync(src);
+  const hasDistinctCache =
+    path.resolve(cacheSrc) !== path.resolve(src) && fs.existsSync(cacheSrc);
+
+  if (!hasSrc && !hasDistinctCache) {
+    return;
+  }
+
+  if (hasSrc && !hasDistinctCache) {
+    fs.symlinkSync(src, dst, 'dir');
+    return;
+  }
+
+  fs.mkdirSync(dst, { recursive: true });
+  if (hasSrc) {
+    for (const entry of fs.readdirSync(src)) {
+      fs.symlinkSync(path.join(src, entry), path.join(dst, entry));
+    }
+  }
+  if (hasDistinctCache) {
+    for (const entry of fs.readdirSync(cacheSrc)) {
+      const target = path.join(dst, entry);
+      if (!fs.existsSync(target)) {
+        fs.symlinkSync(path.join(cacheSrc, entry), target);
+      }
+    }
+  }
+}
+
+function detectNullAiVersion(engineDir) {
+  const dir = path.join(engineDir, 'AI', 'Skirmish', 'NullAI');
+  if (!fs.existsSync(dir)) return '0.1';
+  const versions = fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+  return versions[0] ?? '0.1';
+}
+
+function parseKeyValueLine(line, prefix) {
+  const idx = line.indexOf(prefix);
+  if (idx === -1) return null;
+  const rest = line.slice(idx + prefix.length).trim();
+  const out = {};
+  for (const token of rest.split(/\s+/)) {
+    const eq = token.indexOf('=');
+    if (eq === -1) continue;
+    out[token.slice(0, eq)] = token.slice(eq + 1);
+  }
+  return out;
+}
+
+function scanInfologErrors(infolog) {
+  const lines = infolog.split(/\r?\n/);
+  const errors = [];
+  const fatalRe =
+    /(Error in |stack traceback|attempt to |syntax error|Failed to load|Could not load|could not open.*\.s3o|Invalid model|LUA_ERRRUN|bad argument)/i;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const mentionsTd =
+      line.includes('zzz_td_') ||
+      line.includes('gui_td_') ||
+      line.includes('zzz_verify_td_') ||
+      line.includes('TD Arena') ||
+      line.includes('TD Core') ||
+      line.includes('TD Waves') ||
+      line.includes('TD Active Abilities') ||
+      line.includes('tweakdefs9');
+    if (mentionsTd && fatalRe.test(line)) {
+      errors.push(line);
+    }
+  }
+  return errors;
+}
+
+/**
+ * Shared sandbox runner for headless Recoil TD scenarios.
+ */
+async function runHeadlessTdMatch({
+  scenarioId,
+  label,
+  observerFileName,
+  observerLua,
+  modOptions,
+  timeoutMs,
+  env,
+}) {
+  const {
+    barDataDir,
+    assetCacheDir,
+    engineDir,
+    headlessBin,
+    gameType,
+    mapName,
+    sandboxBaseDir,
+    keepSandbox,
+    nullAiVersion,
+  } = env;
+
+  const runDir = path.join(sandboxBaseDir, `${scenarioId}-${Date.now()}`);
+  fs.mkdirSync(path.join(runDir, 'games'), { recursive: true });
+
+  try {
+    const mutatorSvc = new MutatorService({
+      mutatorsDirs: [path.join(repoRoot, 'mutators')],
+      cacheDir: path.join(runDir, 'mutator-cache'),
+      quietDiagnostics: true,
+    });
+
+    const built = mutatorSvc.buildPackForGameType(
+      TD_MODE_PACK_ID,
+      gameType,
+      `verify-${scenarioId}`,
+      'td',
+    );
+
+    // Mount read-only BAR asset dirs
+    for (const dirName of ['maps', 'packages', 'pool', 'rapid']) {
+      linkReadOnlyDataDir(barDataDir, assetCacheDir, runDir, dirName);
+    }
+
+    // Mirror engine AI/ read-only with real directories so nothing writes to local BAR install
+    const engineAiDir = path.join(engineDir, 'AI');
+    if (fs.existsSync(engineAiDir)) {
+      linkReadOnlyTree(engineAiDir, path.join(runDir, 'AI'));
+    }
+    for (const name of ['base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpanel.txt']) {
+      const src = path.join(engineDir, name);
+      if (fs.existsSync(src)) {
+        const stat = fs.statSync(src);
+        fs.symlinkSync(src, path.join(runDir, name), stat.isDirectory() ? 'dir' : 'file');
+      }
+    }
+
+    // Copy archive cache read-only for fast archive scanning
+    const barCacheDir = path.join(barDataDir, 'cache');
+    if (fs.existsSync(barCacheDir)) {
+      const runCacheDir = path.join(runDir, 'cache');
+      fs.mkdirSync(runCacheDir, { recursive: true });
+      for (const entry of fs.readdirSync(barCacheDir)) {
+        const src = path.join(barCacheDir, entry);
+        if (fs.statSync(src).isFile()) {
+          fs.copyFileSync(src, path.join(runCacheDir, entry));
+        }
+      }
+    }
+
+    // Copy composed TD mode .sdz + ephemeral observer overlay .sdz
+    fs.copyFileSync(built.archivePath, path.join(runDir, 'games', built.spec.fileName));
+
+    const obsGameName = `Within Reason TD Verify ${scenarioId}`;
+    const obsGameVersion = 'verify-v1';
+    const obsGameType = `${obsGameName} ${obsGameVersion}`;
+    const obsModInfo = [
+      'return {',
+      `    name = "${obsGameName}",`,
+      `    version = "${obsGameVersion}",`,
+      '    shortName = "BYAR",',
+      '    mutator = "TDVerify",',
+      '    game = "Beyond All Reason",',
+      '    shortGame = "BYAR",',
+      '    modtype = 1,',
+      '    depend = {',
+      `        "${built.spec.gameType}",`,
+      '    },',
+      '}',
+      '',
+    ].join('\n');
+
+    const observerZip = buildDeterministicZip([
+      { path: 'modinfo.lua', data: Buffer.from(obsModInfo, 'utf8') },
+      {
+        path: `luarules/gadgets/${observerFileName}`,
+        data: Buffer.from(observerLua, 'utf8'),
+      },
+    ]);
+    fs.writeFileSync(path.join(runDir, 'games', `zzz_td_observer_${scenarioId}.sdz`), observerZip);
+
+    const tweakdefs9B64 = Buffer.from(buildTdTweakDefs(), 'utf8').toString('base64');
+    const mergedModOpts = {
+      deathmode: 'neverend',
+      globallos: '1',
+      td_mode: '1',
+      td_player_team: '0',
+      td_creep_team: '1',
+      tweakdefs9: tweakdefs9B64,
+      ...modOptions,
+    };
+    const modOptLines = Object.entries(mergedModOpts).map(([k, v]) => `        ${k}=${v};`);
+
+    const scriptTxt = [
+      '[GAME]',
+      '{',
+      `    GameType=${obsGameType};`,
+      `    Mapname=${mapName};`,
+      '    StartPosType=0;',
+      '    IsHost=1;',
+      '    HostIP=127.0.0.1;',
+      '    HostPort=0;',
+      '    MyPlayerName=TDVerifier;',
+      '    NoHelperAIs=0;',
+      '    [MODOPTIONS]',
+      '    {',
+      ...modOptLines,
+      '    }',
+      '    [PLAYER0]',
+      '    {',
+      '        Name=TDVerifier;',
+      '        Spectator=1;',
+      '    }',
+      '    [TEAM0]',
+      '    {',
+      '        TeamLeader=0;',
+      '        AllyTeam=0;',
+      '        Side=Armada;',
+      '        RGBColor=0.2 0.65 1.0;',
+      '    }',
+      '    [TEAM1]',
+      '    {',
+      '        TeamLeader=0;',
+      '        AllyTeam=1;',
+      '        Side=Cortex;',
+      '        RGBColor=0.95 0.22 0.24;',
+      '    }',
+      '    [AI0]',
+      '    {',
+      '        Name=TD_Defenders;',
+      '        ShortName=NullAI;',
+      `        Version=${nullAiVersion};`,
+      '        Team=0;',
+      '        Host=0;',
+      '    }',
+      '    [AI1]',
+      '    {',
+      '        Name=TD_Creeps;',
+      '        ShortName=NullAI;',
+      `        Version=${nullAiVersion};`,
+      '        Team=1;',
+      '        Host=0;',
+      '    }',
+      '    [ALLYTEAM0]',
+      '    {',
+      '        NumAllies=0;',
+      '        StartRectLeft=0.05;',
+      '        StartRectTop=0.05;',
+      '        StartRectRight=0.45;',
+      '        StartRectBottom=0.95;',
+      '    }',
+      '    [ALLYTEAM1]',
+      '    {',
+      '        NumAllies=0;',
+      '        StartRectLeft=0.55;',
+      '        StartRectTop=0.05;',
+      '        StartRectRight=0.95;',
+      '        StartRectBottom=0.95;',
+      '    }',
+      '}',
+      '',
+    ].join('\n');
+
+    const scriptPath = path.join(runDir, 'verify_script.txt');
+    fs.writeFileSync(scriptPath, scriptTxt, 'utf8');
+    fs.writeFileSync(
+      path.join(runDir, 'springsettings.cfg'),
+      'LogFlush = 1\nSound = 0\n',
+      'utf8',
+    );
+
+    console.log(`\n=== [${scenarioId}] ${label} ===`);
+    console.log(`  Map: "${mapName}" | GameType: "${gameType}"`);
+
+    const startMs = Date.now();
+    const infologPath = path.join(runDir, 'infolog.txt');
+    const child = spawn(
+      headlessBin,
+      [
+        '--isolation-dir',
+        runDir,
+        '--write-dir',
+        runDir,
+        '--config',
+        path.join(runDir, 'springsettings.cfg'),
+        scriptPath,
+      ],
+      {
+        cwd: runDir,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+
+    let combinedStd = '';
+    child.stdout?.on('data', (chunk) => {
+      combinedStd += chunk.toString('utf8');
+    });
+    child.stderr?.on('data', (chunk) => {
+      combinedStd += chunk.toString('utf8');
+    });
+
+    let timedOut = false;
+    let spawnError = null;
+
+    await new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearInterval(poll);
+        clearTimeout(timer);
+        resolve();
+      };
+
+      const poll = setInterval(() => {
+        const logText = fs.existsSync(infologPath)
+          ? fs.readFileSync(infologPath, 'utf8')
+          : combinedStd;
+        if (logText.includes('TDV_ALL_DONE')) {
+          clearInterval(poll);
+          child.kill('SIGTERM');
+          setTimeout(() => {
+            if (child.exitCode === null) child.kill('SIGKILL');
+            finish();
+          }, 350);
+        }
+      }, 300);
+
+      const timer = setTimeout(() => {
+        timedOut = true;
+        clearInterval(poll);
+        child.kill('SIGTERM');
+        setTimeout(() => {
+          if (child.exitCode === null) child.kill('SIGKILL');
+          finish();
+        }, 500);
+      }, timeoutMs);
+
+      child.once('error', (err) => {
+        spawnError = err;
+        finish();
+      });
+      child.once('exit', finish);
+    });
+
+    const elapsedSec = ((Date.now() - startMs) / 1000).toFixed(1);
+    const infolog = fs.existsSync(infologPath)
+      ? fs.readFileSync(infologPath, 'utf8')
+      : combinedStd;
+
+    return { runDir, elapsedSec, timedOut, spawnError, infolog };
+  } finally {
+    if (!keepSandbox) {
+      fs.rmSync(runDir, { recursive: true, force: true });
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 1: td-mechanics (Observer Lua + Assertions)
+// ---------------------------------------------------------------------------
+
+function renderMechanicsObserverLua() {
+  const allExpectedIds = [
+    ...TD_BUILTIN_TOWERS.map((t) => t.id),
+    ...TD_BUILTIN_CREEPS.map((c) => c.id),
+    'zzz_td_wall',
+  ];
+  const expectedLuaList = allExpectedIds.map((id) => `"${id}"`).join(', ');
+
+  return `local gadget = gadget
+
+function gadget:GetInfo()
+    return {
+        name = "Within Reason TD Mechanics Verifier",
+        desc = "Ephemeral headless verifier exercising all core Tower Defense mechanics",
+        author = "Within Reason",
+        date = "2026",
+        license = "GNU GPL, v2 or later",
+        layer = 200,
+        enabled = true,
+    }
+end
+
+if not gadgetHandler:IsSyncedCode() then
+    local speedSet = false
+    function gadget:GameFrame(frame)
+        if not speedSet and frame >= 1 then
+            speedSet = true
+            if Spring.SendCommands then
+                Spring.SendCommands("setminspeed 100", "setmaxspeed 100")
+            end
+        end
+    end
+    return
+end
+
+local EXPECTED_DEFS = { ${expectedLuaList} }
+
+local stage = "INIT"
+local stageStartFrame = 0
+local done = false
+
+-- Cross-stage state
+local placedTowers = {}
+local lltUid = nil
+local sensorBuildUid = nil
+local maxCreepTravel = 0
+local wave1SpawnPos = {}
+local stealthUid1 = nil
+local stealthUid2 = nil
+local stealthLltUid = nil
+local stealthPreJunoSpeed = 0
+local cloakedNearLlt = false
+local revealedParamNearLlt = -1
+local junoOk = false
+local cloakedAfterJuno = true
+local speedAfterJuno = 0
+local ghostCloakedBeforeSensor = false
+local empCreeps = {}
+
+local function finishRun(frame, reason)
+    if done then return end
+    done = true
+    Spring.Echo("TDV_ALL_DONE frame=" .. tostring(frame) .. " reason=" .. tostring(reason or "ok"))
+    if Spring.Quit then
+        Spring.Quit()
+    end
+end
+
+local function clearAllPlayerTowers()
+    local td = GG and GG.TD
+    if not td then return end
+    local units = Spring.GetTeamUnits(td.playerTeam or 0) or {}
+    for i = 1, #units do
+        local u = units[i]
+        if Spring.ValidUnitID(u) and not Spring.GetUnitIsDead(u) then
+            if td.towers and td.towers[u] and td.SellTower then
+                td.SellTower(u)
+            else
+                Spring.DestroyUnit(u, false, true)
+            end
+        end
+    end
+end
+
+local function clearAllCreeps()
+    local td = GG and GG.TD
+    local cTeam = (td and td.creepTeam) or 1
+    local units = Spring.GetTeamUnits(cTeam) or {}
+    for i = 1, #units do
+        local u = units[i]
+        if Spring.ValidUnitID(u) and not Spring.GetUnitIsDead(u) then
+            if td and td.creeps and td.creeps[u] then
+                td.creeps[u].leaked = true
+            end
+            Spring.DestroyUnit(u, false, true)
+        end
+    end
+end
+
+local function readGroundMaxSpeed(uid)
+    if Spring.GetUnitMoveTypeData then
+        local ok, d = pcall(Spring.GetUnitMoveTypeData, uid)
+        if ok and type(d) == "table" and tonumber(d.maxSpeed) then
+            return tonumber(d.maxSpeed)
+        end
+    end
+    return -1
+end
+
+local function runArenaCheck()
+    local td = GG and GG.TD
+    local arena = td and td.arena
+    if not arena then
+        Spring.Echo("TDV_ARENA ok=false reason=no_arena")
+        return
+    end
+
+    local missing = {}
+    for i = 1, #EXPECTED_DEFS do
+        if not UnitDefNames[EXPECTED_DEFS[i]] then
+            missing[#missing + 1] = EXPECTED_DEFS[i]
+        end
+    end
+
+    -- Verify TRACK height == baseH and BUILD_PAD interior height == baseH + 24 (flat)
+    local maxTrackErr = 0
+    local maxPadErr = 0
+    local trackSamples = 0
+    local padSamples = 0
+    for row = 1, arena.rows do
+        for col = 1, arena.cols do
+            local ch = arena.codes[row][col]
+            local wx, wz = td.GridToWorld(col - 0.5, row - 0.5)
+            if ch == "T" then
+                local h = Spring.GetGroundHeight(wx, wz)
+                local err = math.abs(h - arena.baseH)
+                if err > maxTrackErr then maxTrackErr = err end
+                trackSamples = trackSamples + 1
+            elseif ch == "P" then
+                for _, off in ipairs({ {0,0}, {-32,-32}, {32,-32}, {-32,32}, {32,32} }) do
+                    local h = Spring.GetGroundHeight(wx + off[1], wz + off[2])
+                    local err = math.abs(h - arena.padH)
+                    if err > maxPadErr then maxPadErr = err end
+                    padSamples = padSamples + 1
+                end
+            end
+        end
+    end
+
+    local wallCount = #(arena.wallUnitIDs or {})
+    local wallInvuln = false
+    if wallCount > 0 then
+        local wUid = arena.wallUnitIDs[1]
+        local hpBefore = Spring.GetUnitHealth(wUid)
+        Spring.AddUnitDamage(wUid, 5000)
+        local hpAfter = Spring.GetUnitHealth(wUid)
+        wallInvuln = (hpBefore ~= nil and hpAfter ~= nil and hpAfter >= hpBefore and not Spring.GetUnitIsDead(wUid))
+    end
+
+    local pTeam = td.playerTeam or 0
+    local startUnits = #(Spring.GetTeamUnits(pTeam) or {})
+    local mCur, mStor = Spring.GetTeamResources(pTeam, "metal")
+    local eCur, eStor = Spring.GetTeamResources(pTeam, "energy")
+
+    Spring.Echo(string.format(
+        "TDV_ARENA ok=true padDelta=%.2f maxTrackErr=%.4f maxPadErr=%.4f trackSamples=%d padSamples=%d wallCount=%d wallInvuln=%s team0StartUnits=%d mCur=%.1f mStor=%.1f eCur=%.1f eStor=%.1f missingDefs=%d missingList=%s",
+        arena.padH - arena.baseH,
+        maxTrackErr,
+        maxPadErr,
+        trackSamples,
+        padSamples,
+        wallCount,
+        tostring(wallInvuln),
+        startUnits,
+        mCur or 0,
+        mStor or 0,
+        eCur or 0,
+        eStor or 0,
+        #missing,
+        table.concat(missing, ",")
+    ))
+end
+
+local function runBuildCheck()
+    local td = GG and GG.TD
+    local function tryBuild(defName, gx, gz)
+        local wx, wz = td.GridToWorld(gx, gz)
+        local uid, reason = td.BuildTower(defName, wx, wz, 0)
+        return uid, reason
+    end
+
+    -- Valid BUILD_PAD placements on Serpentine Island 1 (rows 6..7, cols 2..23)
+    local uLlt, rLlt = tryBuild("zzz_td_twr_llt", 6.5, 5.5)
+    local uAnni, rAnni = tryBuild("zzz_td_twr_anni", 10.5, 6.0)
+    local uDoom, rDoom = tryBuild("zzz_td_twr_doom", 14.5, 6.0)
+    local uFlak, rFlak = tryBuild("zzz_td_twr_flak", 18.5, 6.0)
+    -- Sensor far away (rows 18..19) and then removed before Stage 4
+    local uSensor, rSensor = tryBuild("zzz_td_twr_sensor", 22.5, 18.5)
+
+    -- Invalid placements: TRACK (col 10, row 4 -> gx=9.5, gz=3.5) and WALL (col 1, row 1 -> gx=0.5, gz=0.5)
+    local uTrack, rTrack = tryBuild("zzz_td_twr_llt", 9.5, 3.5)
+    local uWall, rWall = tryBuild("zzz_td_twr_llt", 0.5, 0.5)
+
+    lltUid = uLlt
+    sensorBuildUid = uSensor
+    placedTowers = { uLlt, uAnni, uDoom, uFlak }
+
+    Spring.Echo(string.format(
+        "TDV_BUILD lltOk=%s lltReason=%s anniOk=%s anniReason=%s doomOk=%s doomReason=%s flakOk=%s flakReason=%s sensorOk=%s sensorReason=%s trackRejected=%s trackReason=%s wallRejected=%s wallReason=%s",
+        tostring(uLlt ~= nil), tostring(rLlt),
+        tostring(uAnni ~= nil), tostring(rAnni),
+        tostring(uDoom ~= nil), tostring(rDoom),
+        tostring(uFlak ~= nil), tostring(rFlak),
+        tostring(uSensor ~= nil), tostring(rSensor),
+        tostring(uTrack == nil), tostring(rTrack),
+        tostring(uWall == nil), tostring(rWall)
+    ))
+
+    -- Remove sensor right away so Stage 4 stealth test starts with zero sensors
+    if sensorBuildUid and Spring.ValidUnitID(sensorBuildUid) then
+        td.SellTower(sensorBuildUid)
+        sensorBuildUid = nil
+    end
+end
+
+function gadget:GameFrame(frame)
+    if done then return end
+    local td = GG and GG.TD
+    if not td then return end
+
+    if stage == "INIT" and frame >= 10 then
+        runArenaCheck()
+        stage = "BUILD"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "BUILD" and frame >= 20 then
+        runBuildCheck()
+        -- Launch Wave 1 manually (prep_mode = manual)
+        local ok = td.SendWaveNow()
+        Spring.Echo("TDV_WAVE1_LAUNCH ok=" .. tostring(ok) .. " state=" .. tostring(Spring.GetGameRulesParam("td_state")))
+        stage = "COMBAT_WAIT"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "COMBAT_WAIT" then
+        -- Track creep travel distance to verify creeps march cleanly
+        local cTeam = td.creepTeam or 1
+        local cUnits = Spring.GetTeamUnits(cTeam) or {}
+        for i = 1, #cUnits do
+            local u = cUnits[i]
+            local x, _, z = Spring.GetUnitPosition(u)
+            if x and z then
+                local sp = wave1SpawnPos[u]
+                if not sp then
+                    wave1SpawnPos[u] = { x = x, z = z }
+                else
+                    local d = math.sqrt((x - sp.x) ^ 2 + (z - sp.z) ^ 2)
+                    if d > maxCreepTravel then
+                        maxCreepTravel = d
+                    end
+                end
+            end
+        end
+
+        local curState = tostring(Spring.GetGameRulesParam("td_state") or "")
+        local curWave = tonumber(Spring.GetGameRulesParam("td_wave") or 0)
+        local alive = tonumber(Spring.GetGameRulesParam("td_creeps_alive") or 0)
+
+        if (curState == "PREP" and curWave == 1 and alive == 0 and frame > stageStartFrame + 30) or (frame > stageStartFrame + 3600) then
+            local arena = td.arena
+            local feats = Spring.GetFeaturesInRectangle(arena.originX, arena.originZ, arena.originX + arena.width, arena.originZ + arena.height) or {}
+            local kills = tonumber(Spring.GetGameRulesParam("td_stats_kills") or 0)
+            local leaks = tonumber(Spring.GetGameRulesParam("td_stats_leaks") or 0)
+
+            -- Force-Level and Sell check on lltUid
+            local pTeam = td.playerTeam or 0
+            local rankBefore = tonumber(Spring.GetUnitRulesParam(lltUid, "td_rank") or 0)
+            local dmgMultBefore = tonumber(Spring.GetUnitRulesParam(lltUid, "td_dmg_mult") or 1.0)
+            local investedBefore = tonumber(Spring.GetUnitRulesParam(lltUid, "td_invested_metal") or 0)
+            local metalBeforeLvl = Spring.GetTeamResources(pTeam, "metal") or 0
+
+            local lvlOk, newRank, lvlCost = td.LevelUpTower(lltUid)
+            local metalAfterLvl = Spring.GetTeamResources(pTeam, "metal") or 0
+            local rankAfter = tonumber(Spring.GetUnitRulesParam(lltUid, "td_rank") or 0)
+            local dmgMultAfter = tonumber(Spring.GetUnitRulesParam(lltUid, "td_dmg_mult") or 1.0)
+            local investedAfter = tonumber(Spring.GetUnitRulesParam(lltUid, "td_invested_metal") or 0)
+
+            local metalBeforeSell = Spring.GetTeamResources(pTeam, "metal") or 0
+            local sellOk, sellRefund = td.SellTower(lltUid)
+            local metalAfterSell = Spring.GetTeamResources(pTeam, "metal") or 0
+            local expectedRefund = math.floor(investedAfter * 0.75 + 0.5)
+            local lltStillValid = (Spring.ValidUnitID(lltUid) and not Spring.GetUnitIsDead(lltUid))
+
+            Spring.Echo(string.format(
+                "TDV_COMBAT_XP kills=%d leaks=%d features=%d maxCreepTravel=%.1f lvlOk=%s rankBefore=%d rankAfter=%d dmgMultBefore=%.2f dmgMultAfter=%.2f lvlCost=%d metalDeducted=%.1f sellOk=%s sellRefund=%d expectedRefund=%d metalAdded=%.1f lltRemoved=%s",
+                kills, leaks, #feats, maxCreepTravel,
+                tostring(lvlOk), rankBefore, rankAfter, dmgMultBefore, dmgMultAfter,
+                tonumber(lvlCost) or 0, metalBeforeLvl - metalAfterLvl,
+                tostring(sellOk), tonumber(sellRefund) or 0, expectedRefund,
+                metalAfterSell - metalBeforeSell, tostring(not lltStillValid)
+            ))
+
+            -- Prepare Stage 4: clear all towers, place ONLY one track-side LLT, spawn a Stealth Gremlin
+            clearAllPlayerTowers()
+            local wxLlt, wzLlt = td.GridToWorld(6.5, 5.5)
+            stealthLltUid = td.BuildTower("zzz_td_twr_llt", wxLlt, wzLlt, 0)
+
+            local sx, sz = td.GridToWorld(5.5, 4.0)
+            local sy = Spring.GetGroundHeight(sx, sz)
+            local ud = UnitDefNames["zzz_td_crp_gremlin"]
+            td.spawningTdUnit = true
+            stealthUid1 = Spring.CreateUnit(ud.id, sx, sy, sz, 1, td.creepTeam or 1, false)
+            td.spawningTdUnit = false
+            if stealthUid1 then
+                Spring.SetUnitMaxHealth(stealthUid1, 5000)
+                Spring.SetUnitHealth(stealthUid1, 5000)
+                td.RegisterStealthCreep(stealthUid1)
+                local tx, tz = td.GridToWorld(24.0, 4.0)
+                Spring.GiveOrderToUnit(stealthUid1, CMD.MOVE, { tx, Spring.GetGroundHeight(tx, tz), tz }, 0)
+            end
+            stage = "STEALTH_CHECK_LLT"
+            stageStartFrame = frame
+            return
+        end
+        return
+    end
+
+    if stage == "STEALTH_CHECK_LLT" and frame >= stageStartFrame + 25 then
+        if stealthUid1 and Spring.ValidUnitID(stealthUid1) and not Spring.GetUnitIsDead(stealthUid1) then
+            cloakedNearLlt = Spring.GetUnitIsCloaked(stealthUid1) == true
+            revealedParamNearLlt = tonumber(Spring.GetUnitRulesParam(stealthUid1, "td_stealth_revealed") or -1)
+            stealthPreJunoSpeed = readGroundMaxSpeed(stealthUid1)
+            local cx, _, cz = Spring.GetUnitPosition(stealthUid1)
+            local ok = td.CastAbility("juno", cx, cz)
+            junoOk = (ok == true)
+        end
+        stage = "STEALTH_CHECK_JUNO"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "STEALTH_CHECK_JUNO" and frame >= stageStartFrame + 3 then
+        if stealthUid1 and Spring.ValidUnitID(stealthUid1) and not Spring.GetUnitIsDead(stealthUid1) then
+            cloakedAfterJuno = Spring.GetUnitIsCloaked(stealthUid1) == true
+            speedAfterJuno = readGroundMaxSpeed(stealthUid1)
+            Spring.DestroyUnit(stealthUid1, false, true)
+        end
+        stealthUid1 = nil
+
+        -- Test Sensor Beacon true-sight independently on a fresh Ghost stealth creep
+        local sx, sz = td.GridToWorld(8.5, 4.0)
+        local sy = Spring.GetGroundHeight(sx, sz)
+        local ud = UnitDefNames["zzz_td_crp_ghost"]
+        td.spawningTdUnit = true
+        stealthUid2 = Spring.CreateUnit(ud.id, sx, sy, sz, 1, td.creepTeam or 1, false)
+        td.spawningTdUnit = false
+        if stealthUid2 then
+            Spring.SetUnitMaxHealth(stealthUid2, 5000)
+            Spring.SetUnitHealth(stealthUid2, 5000)
+            td.RegisterStealthCreep(stealthUid2)
+        end
+        stage = "STEALTH_CHECK_SENSOR_PRE"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "STEALTH_CHECK_SENSOR_PRE" and frame >= stageStartFrame + 15 then
+        if stealthUid2 and Spring.ValidUnitID(stealthUid2) then
+            ghostCloakedBeforeSensor = Spring.GetUnitIsCloaked(stealthUid2) == true
+        end
+        local bx, bz = td.GridToWorld(8.5, 5.5)
+        td.BuildTower("zzz_td_twr_sensor", bx, bz, 0)
+        stage = "STEALTH_CHECK_SENSOR_POST"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "STEALTH_CHECK_SENSOR_POST" and frame >= stageStartFrame + 15 then
+        local ghostCloakedAfterSensor = true
+        if stealthUid2 and Spring.ValidUnitID(stealthUid2) then
+            ghostCloakedAfterSensor = Spring.GetUnitIsCloaked(stealthUid2) == true
+            Spring.DestroyUnit(stealthUid2, false, true)
+        end
+        stealthUid2 = nil
+
+        Spring.Echo(string.format(
+            "TDV_STEALTH cloakedNearLlt=%s revealedParamNearLlt=%d junoOk=%s cloakedAfterJuno=%s speedBeforeJuno=%.2f speedAfterJuno=%.2f ghostCloakedBeforeSensor=%s ghostCloakedAfterSensor=%s",
+            tostring(cloakedNearLlt),
+            revealedParamNearLlt,
+            tostring(junoOk),
+            tostring(cloakedAfterJuno),
+            stealthPreJunoSpeed,
+            speedAfterJuno,
+            tostring(ghostCloakedBeforeSensor),
+            tostring(ghostCloakedAfterSensor)
+        ))
+
+        -- Prepare Stage 5: EMP Strike test
+        clearAllPlayerTowers()
+        empCreeps = {}
+        local ud = UnitDefNames["zzz_td_crp_stout"]
+        for i = 1, 3 do
+            local ex, ez = td.GridToWorld(10.0 + (i - 2) * 0.3, 4.0)
+            local ey = Spring.GetGroundHeight(ex, ez)
+            td.spawningTdUnit = true
+            local u = Spring.CreateUnit(ud.id, ex, ey, ez, 1, td.creepTeam or 1, false)
+            td.spawningTdUnit = false
+            if u then
+                empCreeps[#empCreeps + 1] = u
+            end
+        end
+        stage = "EMP_TEST"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "EMP_TEST" and frame >= stageStartFrame + 5 then
+        local ex, ez = td.GridToWorld(10.0, 4.0)
+        local readyBefore = tonumber(Spring.GetGameRulesParam("td_emp_ready_frame") or 0)
+        local ok, affected = td.CastAbility("emp", ex, ez)
+        local readyAfter = tonumber(Spring.GetGameRulesParam("td_emp_ready_frame") or 0)
+        local maxPara = 0
+        local refMaxHp = 0
+        for i = 1, #empCreeps do
+            local u = empCreeps[i]
+            if Spring.ValidUnitID(u) then
+                local _, mhp, para = Spring.GetUnitHealth(u)
+                if (para or 0) > maxPara then
+                    maxPara = para or 0
+                    refMaxHp = mhp or 0
+                end
+                Spring.DestroyUnit(u, false, true)
+            end
+        end
+        empCreeps = {}
+
+        Spring.Echo(string.format(
+            "TDV_EMP ok=%s affected=%d paraDmg=%.1f maxHp=%.1f readyBefore=%d readyAfter=%d frame=%d",
+            tostring(ok), tonumber(affected) or 0, maxPara, refMaxHp, readyBefore, readyAfter, frame
+        ))
+
+        -- Stage 6: Prep-mode toggle test
+        td.SetPrepMode("timed")
+        local timedMode = tostring(Spring.GetGameRulesParam("td_prep_mode") or "")
+        local timedFrames = tonumber(Spring.GetGameRulesParam("td_prep_remaining_frames") or 0)
+        td.SetPrepMode("manual")
+        local manualMode = tostring(Spring.GetGameRulesParam("td_prep_mode") or "")
+        Spring.Echo(string.format("TDV_PREP_SET timedMode=%s timedFrames=%d manualMode=%s", timedMode, timedFrames, manualMode))
+        stage = "PREP_HOLD_WAIT"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "PREP_HOLD_WAIT" and frame >= stageStartFrame + 130 then
+        local stateBeforeSend = tostring(Spring.GetGameRulesParam("td_state") or "")
+        local waveBeforeSend = tonumber(Spring.GetGameRulesParam("td_wave") or 0)
+        local sendOk = td.SendWaveNow()
+        local stateAfterSend = tostring(Spring.GetGameRulesParam("td_state") or "")
+        local waveAfterSend = tonumber(Spring.GetGameRulesParam("td_wave") or 0)
+
+        Spring.Echo(string.format(
+            "TDV_PREP_TOGGLE manualHeld=%s waveBeforeSend=%d sendOk=%s stateAfterSend=%s waveAfterSend=%d",
+            tostring(stateBeforeSend == "PREP" and waveBeforeSend == 1),
+            waveBeforeSend,
+            tostring(sendOk),
+            stateAfterSend,
+            waveAfterSend
+        ))
+
+        -- Stage 7: Wait for uncontested Wave 2 (14 Pawns vs 8 lives) to leak and trigger DEFEAT
+        stage = "LEAK_DEFEAT_WAIT"
+        stageStartFrame = frame
+        return
+    end
+
+    if stage == "LEAK_DEFEAT_WAIT" then
+        local curState = tostring(Spring.GetGameRulesParam("td_state") or "")
+        local lives = tonumber(Spring.GetGameRulesParam("td_lives") or -1)
+        local leaks = tonumber(Spring.GetGameRulesParam("td_stats_leaks") or 0)
+        local alive = tonumber(Spring.GetGameRulesParam("td_creeps_alive") or 0)
+        if curState == "DEFEAT" or frame > stageStartFrame + 14000 then
+            Spring.Echo(string.format(
+                "TDV_LEAK_DEFEAT state=%s lives=%d leaks=%d creepsAlive=%d frame=%d",
+                curState, lives, leaks, alive, frame
+            ))
+            finishRun(frame, curState == "DEFEAT" and "ok" or "leak_timeout")
+        end
+    end
+end
+`;
+}
+
+async function runMechanicsScenario(env) {
+  const res = await runHeadlessTdMatch({
+    scenarioId: 'td-mechanics',
+    label: 'Headless Recoil Core TD Mechanics & Zero-Error Verification',
+    observerFileName: 'zzz_verify_td_mechanics.lua',
+    observerLua: renderMechanicsObserverLua(),
+    modOptions: {
+      td_layout: 'serpentine',
+      td_difficulty: 'normal',
+      td_wave_preset: 'standard_30',
+      td_prep_mode: 'manual',
+      td_start_metal: '10000',
+      td_lives: '8',
+      td_domains: 'standard,swarm,fast,armored,stealth,air,boss',
+    },
+    timeoutMs: 120_000,
+    env,
+  });
+
+  const lines = res.infolog.split(/\r?\n/);
+  const parsed = {
+    arena: null,
+    build: null,
+    combat: null,
+    stealth: null,
+    emp: null,
+    prepSet: null,
+    prepToggle: null,
+    leakDefeat: null,
+  };
+
+  let liveUiAudit = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line.includes('TDV_ARENA ')) parsed.arena = parseKeyValueLine(line, 'TDV_ARENA ');
+    else if (line.includes('TDV_BUILD ')) parsed.build = parseKeyValueLine(line, 'TDV_BUILD ');
+    else if (line.includes('TDV_COMBAT_XP ')) parsed.combat = parseKeyValueLine(line, 'TDV_COMBAT_XP ');
+    else if (line.includes('TDV_STEALTH ')) parsed.stealth = parseKeyValueLine(line, 'TDV_STEALTH ');
+    else if (line.includes('TDV_EMP ')) parsed.emp = parseKeyValueLine(line, 'TDV_EMP ');
+    else if (line.includes('TDV_PREP_SET ')) parsed.prepSet = parseKeyValueLine(line, 'TDV_PREP_SET ');
+    else if (line.includes('TDV_PREP_TOGGLE ')) parsed.prepToggle = parseKeyValueLine(line, 'TDV_PREP_TOGGLE ');
+    else if (line.includes('TDV_LEAK_DEFEAT ')) parsed.leakDefeat = parseKeyValueLine(line, 'TDV_LEAK_DEFEAT ');
+    else if (line.includes('TD_UI_AUDIT:')) liveUiAudit = line.slice(line.indexOf('TD_UI_AUDIT:'));
+  }
+
+  const failures = [];
+  if (res.spawnError) failures.push(`Failed to spawn spring-headless: ${res.spawnError.message}`);
+  if (res.timedOut) failures.push('Timed out waiting for TDV_ALL_DONE');
+  if (!res.infolog.includes('TDV_ALL_DONE')) failures.push('Did not reach TDV_ALL_DONE');
+
+  const errorLines = scanInfologErrors(res.infolog);
+  if (errorLines.length > 0) {
+    failures.push(`Found ${errorLines.length} Lua/engine error line(s) in infolog.txt`);
+  }
+
+  // 1. Arena assertions
+  if (!parsed.arena || parsed.arena.ok !== 'true') {
+    failures.push('TDV_ARENA missing or failed');
+  } else {
+    const a = parsed.arena;
+    if (Math.abs(Number(a.padDelta) - 24) > 0.05) failures.push(`Expected padDelta=24, got ${a.padDelta}`);
+    if (Number(a.maxTrackErr) > 0.1) failures.push(`Track height not flat at baseH: maxTrackErr=${a.maxTrackErr}`);
+    if (Number(a.maxPadErr) > 0.1) failures.push(`BUILD_PAD interior not flat at baseH+24: maxPadErr=${a.maxPadErr}`);
+    if (!(Number(a.wallCount) > 0)) failures.push(`Expected wallCount > 0, got ${a.wallCount}`);
+    if (a.wallInvuln !== 'true') failures.push('Arena walls were not invulnerable when damaged');
+    if (Number(a.team0StartUnits) !== 0) failures.push(`Expected 0 starting units on team 0, got ${a.team0StartUnits}`);
+    if (!(Number(a.mStor) >= 1_000_000)) failures.push(`Expected mStor >= 1000000, got ${a.mStor}`);
+    if (!(Number(a.eCur) >= 1_000_000)) failures.push(`Expected eCur >= 1000000, got ${a.eCur}`);
+    if (Number(a.missingDefs) !== 0) failures.push(`Missing TD UnitDefs: ${a.missingList}`);
+  }
+
+  // 2. Build validation assertions
+  if (!parsed.build) {
+    failures.push('TDV_BUILD missing');
+  } else {
+    const b = parsed.build;
+    if (b.lltOk !== 'true') failures.push(`Build zzz_td_twr_llt failed: ${b.lltReason}`);
+    if (b.anniOk !== 'true') failures.push(`Build zzz_td_twr_anni (4x4) failed: ${b.anniReason}`);
+    if (b.doomOk !== 'true') failures.push(`Build zzz_td_twr_doom (4x4) failed: ${b.doomReason}`);
+    if (b.flakOk !== 'true') failures.push(`Build zzz_td_twr_flak failed: ${b.flakReason}`);
+    if (b.sensorOk !== 'true') failures.push(`Build zzz_td_twr_sensor failed: ${b.sensorReason}`);
+    if (b.trackRejected !== 'true') failures.push(`Expected TRACK placement to be rejected, got reason=${b.trackReason}`);
+    if (b.wallRejected !== 'true') failures.push(`Expected WALL placement to be rejected, got reason=${b.wallReason}`);
+  }
+
+  // 3. Combat, zero corpses, XP/force-level, sell refund
+  if (!parsed.combat) {
+    failures.push('TDV_COMBAT_XP missing');
+  } else {
+    const c = parsed.combat;
+    if (Number(c.kills) < 10) failures.push(`Expected Wave 1 kills >= 10, got ${c.kills}`);
+    if (Number(c.leaks) !== 0) failures.push(`Expected 0 leaks on Wave 1, got ${c.leaks}`);
+    if (Number(c.features) !== 0) failures.push(`Expected 0 corpses/features left in arena, got ${c.features}`);
+    if (!(Number(c.maxCreepTravel) >= 120)) failures.push(`Creeps barely moved (maxCreepTravel=${c.maxCreepTravel})`);
+    if (c.lvlOk !== 'true') failures.push('GG.TD.LevelUpTower failed');
+    if (Number(c.rankAfter) !== Number(c.rankBefore) + 1) {
+      failures.push(`Expected rank to advance from ${c.rankBefore} to ${Number(c.rankBefore) + 1}, got ${c.rankAfter}`);
+    }
+    if (!(Number(c.dmgMultAfter) > 1.0)) failures.push(`Expected td_dmg_mult > 1.0 after level-up, got ${c.dmgMultAfter}`);
+    if (Math.abs(Number(c.metalDeducted) - Number(c.lvlCost)) > 1) {
+      failures.push(`Level-up metal deduction mismatch: deducted=${c.metalDeducted}, cost=${c.lvlCost}`);
+    }
+    if (c.sellOk !== 'true') failures.push('GG.TD.SellTower failed');
+    if (Number(c.sellRefund) !== Number(c.expectedRefund)) {
+      failures.push(`Sell refund mismatch: got=${c.sellRefund}, expected=${c.expectedRefund}`);
+    }
+    if (Math.abs(Number(c.metalAdded) - Number(c.sellRefund)) > 1) {
+      failures.push(`Sell metal added mismatch: added=${c.metalAdded}, refund=${c.sellRefund}`);
+    }
+    if (c.lltRemoved !== 'true') failures.push('Sold tower unit was not destroyed');
+  }
+
+  // 4. Strict true-sight stealth isolation
+  if (!parsed.stealth) {
+    failures.push('TDV_STEALTH missing');
+  } else {
+    const s = parsed.stealth;
+    if (s.cloakedNearLlt !== 'true') {
+      failures.push(`Stealth creep was accidentally decloaked by track-side LLT! (cloakedNearLlt=${s.cloakedNearLlt})`);
+    }
+    if (Number(s.revealedParamNearLlt) !== 0) {
+      failures.push(`Expected td_stealth_revealed=0 near LLT, got ${s.revealedParamNearLlt}`);
+    }
+    if (s.junoOk !== 'true') failures.push('Juno Pulse cast failed');
+    if (s.cloakedAfterJuno !== 'false') failures.push(`Juno Pulse failed to decloak Stealth creep (cloakedAfterJuno=${s.cloakedAfterJuno})`);
+    if (!(Number(s.speedAfterJuno) > 0 && Number(s.speedAfterJuno) < Number(s.speedBeforeJuno) * 0.85)) {
+      failures.push(`Juno Pulse failed to slow Stealth creep (before=${s.speedBeforeJuno}, after=${s.speedAfterJuno})`);
+    }
+    if (s.ghostCloakedBeforeSensor !== 'true') {
+      failures.push(`Second Stealth creep (Ghost) not cloaked before Sensor Beacon (got ${s.ghostCloakedBeforeSensor})`);
+    }
+    if (s.ghostCloakedAfterSensor !== 'false') {
+      failures.push(`Sensor Beacon failed to decloak Ghost within 650 elmos (got ${s.ghostCloakedAfterSensor})`);
+    }
+  }
+
+  // 5. EMP Strike
+  if (!parsed.emp) {
+    failures.push('TDV_EMP missing');
+  } else {
+    const e = parsed.emp;
+    if (e.ok !== 'true') failures.push('EMP Strike cast failed');
+    if (Number(e.affected) < 3) failures.push(`Expected EMP to hit 3 creeps, hit ${e.affected}`);
+    if (!(Number(e.paraDmg) >= Number(e.maxHp) && Number(e.maxHp) > 0)) {
+      failures.push(`Expected EMP paralyzeDamage (${e.paraDmg}) >= maxHp (${e.maxHp}) to stun creep`);
+    }
+    if (!(Number(e.readyAfter) > Number(e.frame))) {
+      failures.push(`Expected EMP cooldown updated (readyAfter=${e.readyAfter} > frame=${e.frame})`);
+    }
+  }
+
+  // 6. Prep-mode toggle
+  if (!parsed.prepSet || !parsed.prepToggle) {
+    failures.push('TDV_PREP_TOGGLE missing');
+  } else {
+    if (parsed.prepSet.timedMode !== 'timed' || !(Number(parsed.prepSet.timedFrames) > 0)) {
+      failures.push(`Timed prep mode switch failed: ${JSON.stringify(parsed.prepSet)}`);
+    }
+    if (parsed.prepToggle.manualHeld !== 'true') {
+      failures.push('Manual prep mode failed to hold in PREP past normal timer');
+    }
+    if (parsed.prepToggle.sendOk !== 'true' || parsed.prepToggle.stateAfterSend !== 'WAVE_ACTIVE' || Number(parsed.prepToggle.waveAfterSend) !== 2) {
+      failures.push(`SendWaveNow failed after manual hold: ${JSON.stringify(parsed.prepToggle)}`);
+    }
+  }
+
+  // 7. Leak & Defeat
+  if (!parsed.leakDefeat) {
+    failures.push('TDV_LEAK_DEFEAT missing');
+  } else {
+    const ld = parsed.leakDefeat;
+    if (ld.state !== 'DEFEAT') failures.push(`Expected td_state=DEFEAT after leak, got ${ld.state}`);
+    if (Number(ld.lives) !== 0) failures.push(`Expected td_lives=0 on defeat, got ${ld.lives}`);
+    if (Number(ld.leaks) < 8) failures.push(`Expected >= 8 leaks, got ${ld.leaks}`);
+    if (Number(ld.creepsAlive) !== 0) failures.push(`Expected remaining creeps cleared on defeat, got ${ld.creepsAlive}`);
+  }
+
+  // 8. Live Recoil LuaUI clean mode audit check
+  if (!liveUiAudit) {
+    failures.push('Live TD_UI_AUDIT marker not emitted by gui_td_clean_mode.lua in infolog.txt');
+  } else {
+    const keptMatch = liveUiAudit.match(/kept=(\d+)/);
+    const removedMatch = liveUiAudit.match(/removed=(\d+)/);
+    const removedCount = removedMatch ? Number(removedMatch[1]) : 0;
+    if (removedCount < 50) {
+      failures.push(`Expected gui_td_clean_mode.lua to suppress >= 50 stray stock widgets live, got ${removedCount}`);
+    }
+    if (!liveUiAudit.includes('gui_rank_icons_gl4.lua') || !liveUiAudit.includes('gui_td_hud.lua')) {
+      failures.push(`Live TD_UI_AUDIT missing gui_rank_icons_gl4.lua or gui_td_hud.lua: ${liveUiAudit}`);
+    }
+    console.log(`  LiveUI:  kept=${keptMatch?.[1] ?? '?'} removed=${removedCount} (gui_rank_icons_gl4 + gui_td_* preserved)`);
+  }
+
+  // Print concise telemetry summary
+  if (parsed.arena) {
+    console.log(
+      `  Arena:   padDelta=${parsed.arena.padDelta} maxTrackErr=${parsed.arena.maxTrackErr} maxPadErr=${parsed.arena.maxPadErr} walls=${parsed.arena.wallCount} (invuln=${parsed.arena.wallInvuln}) startUnits=${parsed.arena.team0StartUnits} missingDefs=${parsed.arena.missingDefs}`,
+    );
+  }
+  if (parsed.build) {
+    console.log(
+      `  Build:   LLT=${parsed.build.lltOk} Anni4x4=${parsed.build.anniOk} Doom4x4=${parsed.build.doomOk} Flak=${parsed.build.flakOk} Sensor=${parsed.build.sensorOk} | Reject TRACK=${parsed.build.trackRejected} WALL=${parsed.build.wallRejected}`,
+    );
+  }
+  if (parsed.combat) {
+    console.log(
+      `  Combat:  kills=${parsed.combat.kills} leaks=${parsed.combat.leaks} corpses=${parsed.combat.features} travel=${parsed.combat.maxCreepTravel} | rank ${parsed.combat.rankBefore}->${parsed.combat.rankAfter} (x${parsed.combat.dmgMultAfter}) | sell +${parsed.combat.sellRefund}M`,
+    );
+  }
+  if (parsed.stealth) {
+    console.log(
+      `  Stealth: cloakedNearLLT=${parsed.stealth.cloakedNearLlt} | Juno decloaked=${parsed.stealth.cloakedAfterJuno === 'false'} speed ${parsed.stealth.speedBeforeJuno}->${parsed.stealth.speedAfterJuno} | Sensor decloaked=${parsed.stealth.ghostCloakedAfterSensor === 'false'}`,
+    );
+  }
+  if (parsed.emp) {
+    console.log(
+      `  EMP:     affected=${parsed.emp.affected} paraDmg=${parsed.emp.paraDmg}/${parsed.emp.maxHp} readyFrame=${parsed.emp.readyAfter}`,
+    );
+  }
+  if (parsed.prepToggle) {
+    console.log(
+      `  Prep:    manualHeld=${parsed.prepToggle.manualHeld} sendNow->wave ${parsed.prepToggle.waveAfterSend} (${parsed.prepToggle.stateAfterSend})`,
+    );
+  }
+  if (parsed.leakDefeat) {
+    console.log(
+      `  Leak:    state=${parsed.leakDefeat.state} lives=${parsed.leakDefeat.lives} leaks=${parsed.leakDefeat.leaks} @frame ${parsed.leakDefeat.frame}`,
+    );
+  }
+
+  if (failures.length > 0) {
+    console.error(`  FAIL [td-mechanics] (${res.elapsedSec}s):`);
+    for (const f of failures) console.error(`    - ${f}`);
+    for (const e of errorLines.slice(0, 12)) console.error(`    [infolog] ${e}`);
+    return { id: 'td-mechanics', ok: false, elapsedSec: res.elapsedSec, failures, errorLines, parsed };
+  }
+
+  console.log(`  PASS [td-mechanics] (${res.elapsedSec}s)`);
+  return { id: 'td-mechanics', ok: true, elapsedSec: res.elapsedSec, failures: [], errorLines: [], parsed };
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 2: td-balance-endless (Smart Automated Bot + Escalation Telemetry)
+// ---------------------------------------------------------------------------
+
+function renderBalanceBotObserverLua(maxWaves, maxFrames) {
+  return `local gadget = gadget
+
+function gadget:GetInfo()
+    return {
+        name = "Within Reason TD Balance Bot Verifier",
+        desc = "Automated smart TD player bot verifying escalating difficulty, mid-game survivability, and eventual endless defeat",
+        author = "Within Reason",
+        date = "2026",
+        license = "GNU GPL, v2 or later",
+        layer = 200,
+        enabled = true,
+    }
+end
+
+if not gadgetHandler:IsSyncedCode() then
+    local speedSet = false
+    function gadget:GameFrame(frame)
+        if not speedSet and frame >= 1 then
+            speedSet = true
+            if Spring.SendCommands then
+                Spring.SendCommands("setminspeed 200", "setmaxspeed 200")
+            end
+        end
+    end
+    return
+end
+
+local MAX_WAVES = ${maxWaves}
+local MAX_FRAMES = ${maxFrames}
+
+local done = false
+local lastObservedWave = 0
+local lastObservedState = "PREP"
+local activeWavePlan = nil
+local planStepIdx = 1
+
+-- Curated high-value build plan on Serpentine central terraces (Islands 1, 2, 3)
+-- Island 1 (rows 6-7, gz=5.0..7.0, cols 2..23) covers Leg 1 + Leg 2
+-- Island 2 (rows 10-11, gz=9.0..11.0, cols 6..27) covers Leg 2 + Leg 3
+-- Island 3 (rows 14-15, gz=13.0..15.0, cols 2..23) covers Leg 3 + Leg 4
+local BUILD_PLAN = {
+    -- Opening (600 M start -> Wave 1-2)
+    { def = "zzz_td_twr_twin",    gx = 10.5, gz = 5.5, minWave = 0 },
+    { def = "zzz_td_twr_hlt",     gx = 12.5, gz = 6.0, minWave = 0 },
+    { def = "zzz_td_twr_twin",    gx = 14.5, gz = 5.5, minWave = 0 },
+    -- Wave 2-3 Swarm prep
+    { def = "zzz_td_twr_claw",    gx = 8.5,  gz = 5.5, minWave = 1 },
+    { def = "zzz_td_twr_guard",   gx = 16.5, gz = 6.0, minWave = 2 },
+    -- Wave 4-6 Fast + Armored prep
+    { def = "zzz_td_twr_pb",      gx = 19.0, gz = 5.5, minWave = 3 },
+    { def = "zzz_td_twr_hlt",     gx = 10.5, gz = 6.5, minWave = 4 },
+    { def = "zzz_td_twr_sensor",  gx = 14.5, gz = 6.5, minWave = 5 }, -- True-sight covering Island 1 before Wave 7 Stealth!
+    { def = "zzz_td_twr_vipe",    gx = 12.5, gz = 10.0, minWave = 5 },
+    -- Wave 7-8 Stealth + Air prep
+    { def = "zzz_td_twr_sensor",  gx = 14.5, gz = 10.0, minWave = 6 }, -- True-sight covering Island 2
+    { def = "zzz_td_twr_flak",    gx = 16.5, gz = 10.0, minWave = 6 }, -- AA before Wave 8 Air!
+    { def = "zzz_td_twr_cir",     gx = 19.0, gz = 10.0, minWave = 7 },
+    { def = "zzz_td_twr_flak",    gx = 8.5,  gz = 6.5,  minWave = 7 },
+    -- Wave 9-10 Boss 1 prep
+    { def = "zzz_td_twr_pun",     gx = 21.0, gz = 6.0,  minWave = 8 },
+    { def = "zzz_td_twr_vipe",    gx = 21.0, gz = 10.0, minWave = 8 },
+    { def = "zzz_td_twr_anni",    gx = 10.5, gz = 10.0, minWave = 9 },
+    -- Wave 11-15 Mid-game scaling (Swarm surge, Gunships, Shadow Raiders, Armored, Juggernaut Boss)
+    { def = "zzz_td_twr_mercury", gx = 18.5, gz = 14.0, minWave = 10 },
+    { def = "zzz_td_twr_flak",    gx = 12.5, gz = 14.0, minWave = 10 },
+    { def = "zzz_td_twr_sensor",  gx = 14.5, gz = 14.0, minWave = 11 }, -- True-sight covering Island 3
+    { def = "zzz_td_twr_doom",    gx = 16.5, gz = 14.0, minWave = 11 },
+    { def = "zzz_td_twr_pun",     gx = 8.5,  gz = 10.0, minWave = 12 },
+    { def = "zzz_td_twr_anni",    gx = 21.0, gz = 14.0, minWave = 12 },
+    { def = "zzz_td_twr_doom",    gx = 6.5,  gz = 6.0,  minWave = 13 },
+    { def = "zzz_td_twr_mercury", gx = 6.5,  gz = 14.0, minWave = 14 },
+    -- Wave 16+ Endless late-game fortress
+    { def = "zzz_td_twr_doom",    gx = 23.0, gz = 10.0, minWave = 15 },
+    { def = "zzz_td_twr_anni",    gx = 10.5, gz = 14.0, minWave = 16 },
+    { def = "zzz_td_twr_flak",    gx = 23.0, gz = 14.0, minWave = 16 },
+    { def = "zzz_td_twr_doom",    gx = 4.5,  gz = 6.0,  minWave = 17 },
+    { def = "zzz_td_twr_mercury", gx = 25.0, gz = 10.0, minWave = 18 },
+    { def = "zzz_td_twr_doom",    gx = 4.5,  gz = 14.0, minWave = 19 },
+    { def = "zzz_td_twr_anni",    gx = 14.5, gz = 18.5, minWave = 20 },
+    { def = "zzz_td_twr_doom",    gx = 10.5, gz = 18.5, minWave = 21 },
+    { def = "zzz_td_twr_mercury", gx = 18.5, gz = 18.5, minWave = 22 },
+    { def = "zzz_td_twr_doom",    gx = 14.5, gz = 2.5,  minWave = 23 },
+    { def = "zzz_td_twr_anni",    gx = 10.5, gz = 2.5,  minWave = 24 },
+    { def = "zzz_td_twr_flak",    gx = 18.5, gz = 2.5,  minWave = 25 },
+}
+
+local UPGRADE_PRIORITY = {
+    zzz_td_twr_doom = 10,
+    zzz_td_twr_anni = 9,
+    zzz_td_twr_mercury = 8,
+    zzz_td_twr_flak = 7,
+    zzz_td_twr_vipe = 6,
+    zzz_td_twr_pun = 5,
+    zzz_td_twr_guard = 4,
+    zzz_td_twr_pb = 3,
+    zzz_td_twr_hlt = 2,
+    zzz_td_twr_twin = 1,
+}
+
+local function countTowers(td)
+    local n = 0
+    for uid in pairs(td.towers or {}) do
+        if Spring.ValidUnitID(uid) and not Spring.GetUnitIsDead(uid) then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+local function emitWaveTelemetry(td, waveNum, plan, stateStr)
+    local pTeam = td.playerTeam or 0
+    local metal = Spring.GetTeamResources(pTeam, "metal") or 0
+    local lives = tonumber(Spring.GetGameRulesParam("td_lives") or 0)
+    local kills = tonumber(Spring.GetGameRulesParam("td_stats_kills") or 0)
+    local leaks = tonumber(Spring.GetGameRulesParam("td_stats_leaks") or 0)
+    local totalHp = (plan and plan.totalHp) or 0
+    local count = 0
+    if plan and plan.entries then
+        for i = 1, #plan.entries do
+            count = count + (plan.entries[i].count or 0)
+        end
+    end
+    local domainsStr = (plan and plan.domains and table.concat(plan.domains, ",")) or "standard"
+    Spring.Echo(string.format(
+        "TDV_WAVE: wave=%d domains=%s totalHp=%d count=%d lives=%d towers=%d metal=%.0f state=%s kills=%d leaks=%d",
+        waveNum, domainsStr, totalHp, count, lives, countTowers(td), metal, stateStr, kills, leaks
+    ))
+end
+
+local function runSmartBotEconomy(td, curWave)
+    local pTeam = td.playerTeam or 0
+    local catalog = td.catalog
+    if not catalog or not td.arena then return end
+
+    -- 1. Build next planned towers when affordable (and try nearby offsets if snapped slot is busy)
+    local builtCount = 0
+    while planStepIdx <= #BUILD_PLAN and builtCount < 3 do
+        local step = BUILD_PLAN[planStepIdx]
+        local towerDef = catalog.towersByDef[step.def]
+        if not towerDef then
+            planStepIdx = planStepIdx + 1
+        else
+            local curMetal = Spring.GetTeamResources(pTeam, "metal") or 0
+            if curMetal < (towerDef.cost or 100) then
+                break
+            end
+            local placed = false
+            for _, off in ipairs({ {0,0}, {0.5,0}, {-0.5,0}, {0,0.5}, {0,-0.5}, {1.0,0}, {-1.0,0} }) do
+                local wx, wz = td.GridToWorld(step.gx + off[1], step.gz + off[2])
+                local uid = td.BuildTower(step.def, wx, wz, 0)
+                if uid then
+                    placed = true
+                    builtCount = builtCount + 1
+                    break
+                end
+            end
+            -- Advance even if slot couldn't fit so bot never deadlocks on a slot
+            planStepIdx = planStepIdx + 1
+            if not placed then
+                break
+            end
+        end
+    end
+
+    -- 2. Once core build plan is ahead or completed, force-level top DPS/AA towers
+    local shouldUpgrade = (planStepIdx > #BUILD_PLAN)
+    if not shouldUpgrade then
+        local nextStep = BUILD_PLAN[planStepIdx]
+        if nextStep and curWave < (nextStep.minWave or 0) then
+            shouldUpgrade = true
+        end
+    end
+
+    if shouldUpgrade then
+        for _ = 1, 2 do
+            local curMetal = Spring.GetTeamResources(pTeam, "metal") or 0
+            local bestUid = nil
+            local bestScore = -1
+            for uid, meta in pairs(td.towers or {}) do
+                if Spring.ValidUnitID(uid) and not Spring.GetUnitIsDead(uid) and not meta.isSensor then
+                    local rank = meta.rank or 0
+                    if rank < (catalog.maxRank or 10) then
+                        local cost = catalog.getLevelUpCost(meta.defName, rank, meta.exp or 0)
+                        if cost > 0 and curMetal >= cost then
+                            local prio = UPGRADE_PRIORITY[meta.defName] or 1
+                            local score = prio * 100 - rank * 12 + math.min(50, (meta.damageDealt or 0) / 5000)
+                            if score > bestScore then
+                                bestScore = score
+                                bestUid = uid
+                            end
+                        end
+                    end
+                end
+            end
+            if bestUid then
+                td.LevelUpTower(bestUid)
+            else
+                break
+            end
+        end
+    end
+end
+
+local function runSmartBotAbilities(td, frame)
+    local creeps = td.creeps
+    if not creeps then return end
+
+    local empReady = tonumber(Spring.GetGameRulesParam("td_emp_ready_frame") or 0)
+    local junoReady = tonumber(Spring.GetGameRulesParam("td_juno_ready_frame") or 0)
+    if frame < empReady and frame < junoReady then
+        return
+    end
+
+    -- Collect active creep positions that are within tower firing range (kill-zone)
+    local towerPos = {}
+    for tUid, meta in pairs(td.towers or {}) do
+        if not meta.isSensor and Spring.ValidUnitID(tUid) and not Spring.GetUnitIsDead(tUid) then
+            towerPos[#towerPos + 1] = { x = meta.x, z = meta.z }
+        end
+    end
+    if #towerPos == 0 then return end
+
+    local function nearAnyTower(cx, cz)
+        for i = 1, #towerPos do
+            local dx = cx - towerPos[i].x
+            local dz = cz - towerPos[i].z
+            if (dx * dx + dz * dz) <= (600 * 600) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local pts = {}
+    local stealthPts = {}
+    local bossPt = nil
+    for uid, meta in pairs(creeps) do
+        if Spring.ValidUnitID(uid) and not Spring.GetUnitIsDead(uid) then
+            local x, _, z = Spring.GetUnitPosition(uid)
+            if x and z and nearAnyTower(x, z) then
+                pts[#pts + 1] = { x = x, z = z, boss = meta.isBoss }
+                if meta.isStealth then
+                    stealthPts[#stealthPts + 1] = { x = x, z = z }
+                end
+                if meta.isBoss and not bossPt then
+                    bossPt = { x = x, z = z }
+                end
+            end
+        end
+    end
+
+    if #pts == 0 then return end
+
+    -- Cast Juno on Stealth clusters, Bosses, or dense packs (>= 5)
+    if frame >= junoReady then
+        local target = nil
+        if #stealthPts >= 2 then
+            target = stealthPts[math.ceil(#stealthPts * 0.5)]
+        elseif bossPt then
+            target = bossPt
+        elseif #pts >= 5 then
+            target = pts[math.ceil(#pts * 0.5)]
+        end
+        if target then
+            td.CastAbility("juno", target.x, target.z)
+        end
+    end
+
+    -- Cast EMP on Bosses or dense packs (>= 4)
+    if frame >= empReady then
+        local target = bossPt
+        if not target and #pts >= 4 then
+            -- Find creep with most neighbors within 320 elmos
+            local bestC = nil
+            local bestN = 0
+            local limit = math.min(#pts, 20)
+            for i = 1, limit do
+                local a = pts[i]
+                local n = 0
+                for j = 1, #pts do
+                    local dx = pts[j].x - a.x
+                    local dz = pts[j].z - a.z
+                    if (dx * dx + dz * dz) <= (320 * 320) then
+                        n = n + 1
+                    end
+                end
+                if n > bestN then
+                    bestN = n
+                    bestC = a
+                end
+            end
+            if bestN >= 4 then
+                target = bestC
+            end
+        end
+        if target then
+            td.CastAbility("emp", target.x, target.z)
+        end
+    end
+end
+
+local function finishBalanceRun(td, frame, curWave, curState)
+    if done then return end
+    done = true
+    local survived = (curState == "DEFEAT") and math.max(0, curWave - 1) or curWave
+    local lives = tonumber(Spring.GetGameRulesParam("td_lives") or 0)
+    local kills = tonumber(Spring.GetGameRulesParam("td_stats_kills") or 0)
+    local leaks = tonumber(Spring.GetGameRulesParam("td_stats_leaks") or 0)
+    local totalMetal = tonumber(Spring.GetGameRulesParam("td_stats_total_metal_earned") or 0)
+    Spring.Echo(string.format(
+        "TDV_BALANCE_SUMMARY maxWaveSurvived=%d defeatWave=%d state=%s lives=%d towers=%d kills=%d leaks=%d totalMetalEarned=%d frame=%d",
+        survived,
+        (curState == "DEFEAT") and curWave or 0,
+        curState,
+        lives,
+        countTowers(td),
+        kills,
+        leaks,
+        totalMetal,
+        frame
+    ))
+    Spring.Echo("TDV_ALL_DONE frame=" .. tostring(frame))
+    if Spring.Quit then
+        Spring.Quit()
+    end
+end
+
+function gadget:GameFrame(frame)
+    if done or frame < 5 then return end
+    local td = GG and GG.TD
+    if not td or not td.arena then return end
+
+    local curState = tostring(Spring.GetGameRulesParam("td_state") or "PREP")
+    local curWave = tonumber(Spring.GetGameRulesParam("td_wave") or 0)
+
+    -- Track wave start
+    if curState == "WAVE_ACTIVE" and curWave ~= lastObservedWave then
+        lastObservedWave = curWave
+        activeWavePlan = td.GetWavePlan and td.GetWavePlan(curWave) or nil
+    end
+
+    -- Emit telemetry whenever a wave finishes (WAVE_ACTIVE -> PREP)
+    if lastObservedState == "WAVE_ACTIVE" and curState == "PREP" and curWave > 0 then
+        emitWaveTelemetry(td, curWave, activeWavePlan, "CLEARED")
+        if curWave >= MAX_WAVES then
+            finishBalanceRun(td, frame, curWave, curState)
+            return
+        end
+    end
+
+    -- Emit telemetry and exit immediately on DEFEAT
+    if curState == "DEFEAT" then
+        if lastObservedState ~= "DEFEAT" and curWave > 0 then
+            emitWaveTelemetry(td, curWave, activeWavePlan, "DEFEAT")
+        end
+        finishBalanceRun(td, frame, curWave, curState)
+        return
+    end
+
+    lastObservedState = curState
+
+    -- Run bot economy every 15 frames and abilities every 30 frames
+    if (frame % 15) == 0 then
+        runSmartBotEconomy(td, curWave)
+    end
+    if curState == "WAVE_ACTIVE" and (frame % 30) == 0 then
+        runSmartBotAbilities(td, frame)
+    end
+
+    if frame >= MAX_FRAMES then
+        for uid, meta in pairs(td.creeps or {}) do
+            local x, y, z = Spring.GetUnitPosition(uid)
+            local hp, mhp, para = Spring.GetUnitHealth(uid)
+            local mt = Spring.GetUnitMoveTypeData and Spring.GetUnitMoveTypeData(uid) or {}
+            local q = Spring.GetUnitCommandCount and Spring.GetUnitCommandCount(uid) or -1
+            Spring.Echo(string.format(
+                "TDV_STUCK_CREEP uid=%d def=%s pos=%.0f,%.0f hp=%.0f/%.0f para=%.0f maxSpd=%.1f wantedSpd=%.1f wp=%d q=%d",
+                uid, tostring(meta.defName), x or 0, z or 0, hp or 0, mhp or 0, para or 0,
+                tonumber(mt.maxSpeed) or -1, tonumber(mt.maxWantedSpeed) or -1, meta.wpIndex or -1, q
+            ))
+        end
+        finishBalanceRun(td, frame, curWave, curState)
+    end
+end
+`;
+}
+
+async function runBalanceEndlessScenario(env, { maxWaves, maxFrames }) {
+  const res = await runHeadlessTdMatch({
+    scenarioId: 'td-balance-endless',
+    label: 'Escalating-Difficulty Endless Survival Playtest (Smart Bot)',
+    observerFileName: 'zzz_verify_td_balance.lua',
+    observerLua: renderBalanceBotObserverLua(maxWaves, maxFrames),
+    modOptions: {
+      td_layout: 'serpentine',
+      td_difficulty: 'normal',
+      td_wave_preset: 'endless',
+      td_prep_mode: 'auto',
+      td_start_metal: '600',
+      td_lives: '20',
+      td_domains: 'standard,swarm,fast,armored,stealth,air,boss',
+    },
+    timeoutMs: 300_000,
+    env,
+  });
+
+  const lines = res.infolog.split(/\r?\n/);
+  const waves = [];
+  let summary = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line.includes('TDV_WAVE: ')) {
+      const kv = parseKeyValueLine(line, 'TDV_WAVE: ');
+      if (kv) {
+        waves.push({
+          wave: Number(kv.wave),
+          domains: kv.domains ?? '',
+          totalHp: Number(kv.totalHp),
+          count: Number(kv.count),
+          lives: Number(kv.lives),
+          towers: Number(kv.towers),
+          metal: Number(kv.metal),
+          state: kv.state ?? '',
+          kills: Number(kv.kills),
+          leaks: Number(kv.leaks),
+        });
+      }
+    } else if (line.includes('TDV_BALANCE_SUMMARY ')) {
+      summary = parseKeyValueLine(line, 'TDV_BALANCE_SUMMARY ');
+    }
+  }
+
+  const failures = [];
+  if (res.spawnError) failures.push(`Failed to spawn spring-headless: ${res.spawnError.message}`);
+  if (res.timedOut) failures.push('Timed out waiting for endless playtest to finish');
+  if (!res.infolog.includes('TDV_ALL_DONE')) failures.push('Did not reach TDV_ALL_DONE');
+
+  const errorLines = scanInfologErrors(res.infolog);
+  if (errorLines.length > 0) {
+    failures.push(`Found ${errorLines.length} Lua/engine error line(s) in infolog.txt`);
+  }
+
+  // Print per-wave table
+  console.log('  Wave | Domains                   |   Total HP | Cnt | Lives | Twrs | Metal | Result');
+  console.log('  -----+---------------------------+------------+-----+-------+------+-------+--------');
+  for (const w of waves) {
+    console.log(
+      `  ${String(w.wave).padStart(4)} | ${w.domains.padEnd(25)} | ${String(w.totalHp).padStart(10)} | ${String(w.count).padStart(3)} | ${String(w.lives).padStart(5)} | ${String(w.towers).padStart(4)} | ${String(w.metal).padStart(5)} | ${w.state}`,
+    );
+  }
+
+  if (!summary) {
+    failures.push('Missing TDV_BALANCE_SUMMARY');
+  } else {
+    const maxSurvived = Number(summary.maxWaveSurvived);
+    const defeatWave = Number(summary.defeatWave);
+    const finalState = summary.state;
+
+    // Assertion 1: Difficulty escalates strongly across rounds
+    const w1 = waves.find((w) => w.wave === 1);
+    const w10 = waves.find((w) => w.wave === 10);
+    const wLast = waves[waves.length - 1];
+    if (!w1 || !w10) {
+      failures.push(`Missing wave 1 or wave 10 telemetry (recorded ${waves.length} waves)`);
+    } else {
+      if (!(w10.totalHp > w1.totalHp * 5)) {
+        failures.push(
+          `Expected Wave 10 totalHp (${w10.totalHp}) > 5x Wave 1 totalHp (${w1.totalHp})`,
+        );
+      }
+      if (wLast && wLast.wave > 12 && !(wLast.totalHp > w10.totalHp * 2)) {
+        failures.push(
+          `Expected late Wave ${wLast.wave} totalHp (${wLast.totalHp}) > 2x Wave 10 totalHp (${w10.totalHp})`,
+        );
+      }
+    }
+
+    // Assertion 2: Smart defense survives early & mid rounds (clears Wave 10+)
+    if (!(maxSurvived >= 10)) {
+      failures.push(
+        `Smart defense died too early: maxWaveSurvived=${maxSurvived} (expected >= 10, clearing Stealth, Air, and Boss 1)`,
+      );
+    }
+
+    // Assertion 3: Escalating rounds ultimately break through to DEFEAT
+    if (finalState !== 'DEFEAT' || Number(summary.lives) !== 0 || !(defeatWave >= 11)) {
+      failures.push(
+        `Expected smart defense to eventually reach DEFEAT (lives=0), got state=${finalState} lives=${summary.lives} defeatWave=${defeatWave} maxWaveSurvived=${maxSurvived}`,
+      );
+    }
+
+    console.log(
+      `  Summary: survived=${maxSurvived} defeatWave=${defeatWave} state=${finalState} lives=${summary.lives} towers=${summary.towers} kills=${summary.kills} leaks=${summary.leaks} totalMetal=${summary.totalMetalEarned}M @frame ${summary.frame}`,
+    );
+  }
+
+  if (failures.length > 0) {
+    console.error(`  FAIL [td-balance-endless] (${res.elapsedSec}s):`);
+    for (const f of failures) console.error(`    - ${f}`);
+    for (const e of errorLines.slice(0, 12)) console.error(`    [infolog] ${e}`);
+    return {
+      id: 'td-balance-endless',
+      ok: false,
+      elapsedSec: res.elapsedSec,
+      failures,
+      errorLines,
+      waves,
+      summary,
+    };
+  }
+
+  console.log(`  PASS [td-balance-endless] (${res.elapsedSec}s)`);
+  return {
+    id: 'td-balance-endless',
+    ok: true,
+    elapsedSec: res.elapsedSec,
+    failures: [],
+    errorLines: [],
+    waves,
+    summary,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Scenario 3: td-ui-audit (Exhaustive Real BYAR .sdp Widget & Audio Audit)
+// ---------------------------------------------------------------------------
+
+function parseSdpManifest(barDataDir, md5) {
+  const sdpPath = path.join(barDataDir, 'packages', `${md5.toLowerCase()}.sdp`);
+  if (!fs.existsSync(sdpPath)) return null;
+  const buf = zlib.gunzipSync(fs.readFileSync(sdpPath));
+  const entries = [];
+  let offset = 0;
+  while (offset < buf.length) {
+    const nameLen = buf[offset++];
+    if (offset + nameLen + 24 > buf.length) break;
+    const name = buf.subarray(offset, offset + nameLen).toString('utf8');
+    const fileMd5 = buf.subarray(offset + nameLen, offset + nameLen + 16).toString('hex');
+    offset += nameLen + 24;
+    entries.push({ name, fileMd5 });
+  }
+  return entries;
+}
+
+function readPoolFileUtf8(barDataDir, fileMd5) {
+  const p = path.join(barDataDir, 'pool', fileMd5.slice(0, 2), `${fileMd5.slice(2)}.gz`);
+  if (!fs.existsSync(p)) return null;
+  try {
+    return zlib.gunzipSync(fs.readFileSync(p)).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+function resolveByarTestMd5(barDataDir) {
+  const vgz = path.join(barDataDir, 'rapid', 'repos-cdn.beyondallreason.dev', 'byar', 'versions.gz');
+  if (!fs.existsSync(vgz)) return null;
+  const lines = zlib.gunzipSync(fs.readFileSync(vgz)).toString('utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const parts = line.split(',');
+    if (parts[0] === 'byar:test' && parts[1]) {
+      return { md5: parts[1], gameType: parts[3] ?? 'byar:test' };
+    }
+  }
+  return null;
+}
+
+function extractLuaSetKeys(luaSource, tableName) {
+  const re = new RegExp(`local\\s+${tableName}\\s*=\\s*\\{([\\s\\S]*?)\\n\\}`);
+  const m = luaSource.match(re);
+  if (!m) return null;
+  const keys = new Set();
+  for (const km of m[1].matchAll(/\["([^"]+)"\]\s*=\s*true/g)) {
+    keys.add(km[1].toLowerCase());
+  }
+  return keys;
+}
+
+function extractExactLuaSetKeys(luaSource, tableName) {
+  const re = new RegExp(`local\\s+${tableName}\\s*=\\s*\\{([\\s\\S]*?)\\n\\}`);
+  const m = luaSource.match(re);
+  if (!m) return null;
+  const keys = new Set();
+  for (const km of m[1].matchAll(/\["([^"]+)"\]\s*=\s*true/g)) {
+    keys.add(km[1]);
+  }
+  return keys;
+}
+
+function runUiAuditScenario(env) {
+  console.log('\n=== [td-ui-audit] Exhaustive Real BYAR Widget & Audio Gadget Audit ===');
+  const failures = [];
+
+  const cleanModePath = path.join(
+    repoRoot,
+    'mutators',
+    'tower-defense',
+    'luaui',
+    'widgets',
+    'gui_td_clean_mode.lua',
+  );
+  const silenceAudioPath = path.join(
+    repoRoot,
+    'mutators',
+    'tower-defense',
+    'luarules',
+    'gadgets',
+    'zzz_td_silence_bar_audio.lua',
+  );
+  const cleanLua = fs.readFileSync(cleanModePath, 'utf8');
+  const silenceLua = fs.readFileSync(silenceAudioPath, 'utf8');
+
+  const blocked = extractLuaSetKeys(cleanLua, 'EXPLICITLY_BLOCKED_FILES');
+  const allowed = extractLuaSetKeys(cleanLua, 'ALLOWED_STOCK_FILES');
+  const blockedAudioGadgets = extractExactLuaSetKeys(silenceLua, 'BLOCKED_GADGET_NAMES');
+
+  if (!blocked || !allowed) {
+    failures.push('Could not parse EXPLICITLY_BLOCKED_FILES or ALLOWED_STOCK_FILES from gui_td_clean_mode.lua');
+    return { id: 'td-ui-audit', ok: false, failures };
+  }
+
+  // Verify strict fromZip check occurs BEFORE isTdOwnedWidget and EXPLICITLY_BLOCKED_FILES
+  const fnStart = cleanLua.indexOf('local function isAllowedWidget');
+  const fnBody = fnStart >= 0 ? cleanLua.slice(fnStart, fnStart + 1400) : '';
+  const idxFromZip = fnBody.indexOf('if fromZip == false then');
+  const idxTdOwned = fnBody.indexOf('if isTdOwnedWidget(');
+  const idxExplicitBlock = fnBody.indexOf('EXPLICITLY_BLOCKED_FILES[base]');
+  if (!(idxFromZip > 0 && idxTdOwned > idxFromZip && idxExplicitBlock > idxTdOwned)) {
+    failures.push('gui_td_clean_mode.lua does not enforce fromZip==false -> isTdOwnedWidget -> EXPLICITLY_BLOCKED_FILES order');
+  }
+  if (cleanLua.includes('DisableWidget') || cleanLua.includes('SaveConfigData')) {
+    failures.push('gui_td_clean_mode.lua must never call DisableWidget or SaveConfigData');
+  }
+
+  // Check zero overlap between blocked and allowed
+  for (const key of blocked) {
+    if (allowed.has(key)) {
+      failures.push(`Overlap between EXPLICITLY_BLOCKED_FILES and ALLOWED_STOCK_FILES: ${key}`);
+    }
+  }
+  if (!allowed.has('gui_rank_icons_gl4.lua')) {
+    failures.push('gui_rank_icons_gl4.lua must be in ALLOWED_STOCK_FILES');
+  }
+
+  // Verify all TD widgets in mutators/tower-defense/luaui/widgets/ are kept
+  const tdWidgetDir = path.join(repoRoot, 'mutators', 'tower-defense', 'luaui', 'widgets');
+  const tdWidgets = fs
+    .readdirSync(tdWidgetDir)
+    .filter((f) => f.endsWith('.lua'))
+    .sort();
+  for (const wf of tdWidgets) {
+    const low = wf.toLowerCase();
+    const isTdOwned =
+      low.startsWith('gui_td_') ||
+      low.startsWith('gfx_td_') ||
+      low.startsWith('snd_td_') ||
+      low.startsWith('zzz_td_');
+    if (!isTdOwned) {
+      failures.push(`TD widget "${wf}" does not match TD-owned prefix rule`);
+    }
+  }
+
+  // Inspect real BYAR .sdp widgets
+  const byarMeta = resolveByarTestMd5(env.barDataDir);
+  if (!byarMeta) {
+    failures.push('Could not locate byar:test rapid versions.gz in local BAR data dir');
+    return { id: 'td-ui-audit', ok: false, failures };
+  }
+  const sdpEntries = parseSdpManifest(env.barDataDir, byarMeta.md5);
+  if (!sdpEntries) {
+    failures.push(`Could not parse BYAR .sdp manifest (${byarMeta.md5}.sdp)`);
+    return { id: 'td-ui-audit', ok: false, failures };
+  }
+
+  const stockWidgets = sdpEntries
+    .filter((e) => {
+      const low = e.name.toLowerCase();
+      return low.startsWith('luaui/widgets/') && low.endsWith('.lua') && !low.slice(14).includes('/');
+    })
+    .map((e) => ({ file: path.basename(e.name.toLowerCase()), fileMd5: e.fileMd5 }))
+    .sort((a, b) => a.file.localeCompare(b.file));
+
+  const keptStock = [];
+  const suppressedStock = [];
+  const keptDrawScreen = [];
+
+  for (const w of stockWidgets) {
+    const f = w.file;
+    const isKept =
+      !blocked.has(f) &&
+      (allowed.has(f) || f.startsWith('camera_') || f.startsWith('gfx_') || f.startsWith('api_'));
+    if (isKept) {
+      keptStock.push(f);
+      const src = readPoolFileUtf8(env.barDataDir, w.fileMd5);
+      if (src && /function\s+widget:DrawScreen\b/.test(src)) {
+        keptDrawScreen.push(f);
+      }
+    } else {
+      suppressedStock.push(f);
+    }
+  }
+
+  // Assert ZERO forbidden stray RTS UI widgets survive
+  const forbiddenPatterns = [
+    /top_bar/i,
+    /spectator_hud/i,
+    /ecostats/i,
+    /converter_usage/i,
+    /reclaiminfo/i,
+    /buildmenu/i,
+    /gridmenu/i,
+    /ordermenu/i,
+    /buildbar/i,
+    /pregame/i,
+    /factionpicker/i,
+    /idle_?builder/i,
+    /advplayerslist/i,
+    /gui_teamstats/i,
+    /awards/i,
+    /statspanel/i,
+    /vote_interface/i,
+    /replaybuttons/i,
+    /commanderhurt/i,
+    /unit_stats/i,
+    /snd_notifications/i,
+    /snd_unit_finished/i,
+    /snd_command_sounds/i,
+    /death_messages/i,
+    /gui_messages/i,
+    /gui_tooltip/i,
+    /gui_info/i,
+    /gui_gameinfo/i,
+    /gui_mapinfo/i,
+    /gui_savegame/i,
+    /camera_player_tv/i,
+    /showbuilderqueue/i,
+    /norush_timer/i,
+    /commander_wrecks/i,
+  ];
+
+  for (const f of keptStock) {
+    for (const pat of forbiddenPatterns) {
+      if (pat.test(f)) {
+        failures.push(`Forbidden stray stock widget survived clean mode: ${f} (matched ${pat})`);
+      }
+    }
+  }
+
+  // Assert every kept stock widget with DrawScreen() is an approved shader/UX/range helper
+  const APPROVED_DRAW_SCREEN_STOCK = new Set([
+    'gfx_airjets_gl4.lua',
+    'gfx_deferred_rendering_gl4.lua',
+    'gfx_distortion_gl4.lua',
+    'gfx_guishader.lua',
+    'gfx_unit_stencil_gl4.lua',
+    'gfx_volumetric_clouds.lua',
+    'gui_attackrange_gl4.lua',
+    'gui_cache_icons.lua',
+    'gui_chat.lua',
+    'gui_defenserange_gl4.lua',
+    'gui_minimap.lua',
+    'gui_options.lua',
+    'gui_pausescreen.lua',
+    'gui_rejoinprogress.lua',
+    'gui_selectionbox.lua',
+    'snd_volume_osd.lua',
+    'widget_selector.lua',
+  ]);
+  for (const f of keptDrawScreen) {
+    if (!APPROVED_DRAW_SCREEN_STOCK.has(f)) {
+      failures.push(`Unapproved DrawScreen() stock widget kept: ${f}`);
+    }
+  }
+
+  // Verify gui_rank_icons_gl4.lua actually exists in stock BYAR and is kept
+  if (!keptStock.includes('gui_rank_icons_gl4.lua')) {
+    failures.push('gui_rank_icons_gl4.lua was NOT in the kept stock BYAR widget list');
+  }
+
+  // Audit zzz_td_silence_bar_audio.lua against real stock BYAR gadgets
+  const stockGadgets = sdpEntries.filter((e) => {
+    const low = e.name.toLowerCase();
+    return low.startsWith('luarules/gadgets/') && low.endsWith('.lua') && !low.slice(17).includes('/');
+  });
+  const stockGadgetNames = new Set();
+  for (const g of stockGadgets) {
+    const src = readPoolFileUtf8(env.barDataDir, g.fileMd5);
+    if (!src) continue;
+    const nm = src.match(/name\s*=\s*["']([^"']+)["']/);
+    if (nm) stockGadgetNames.add(nm[1]);
+  }
+  const matchedAudioGadgets = [];
+  for (const name of blockedAudioGadgets ?? []) {
+    if (stockGadgetNames.has(name)) {
+      matchedAudioGadgets.push(name);
+    }
+  }
+  if (matchedAudioGadgets.length === 0) {
+    failures.push('None of zzz_td_silence_bar_audio.lua BLOCKED_GADGET_NAMES matched stock BYAR gadgets');
+  }
+
+  console.log(`  BYAR Package: ${byarMeta.gameType} (${byarMeta.md5})`);
+  console.log(
+    `  Stock Widgets: ${stockWidgets.length} total | ${keptStock.length} kept | ${suppressedStock.length} suppressed`,
+  );
+  console.log(`  TD Widgets Kept (${tdWidgets.length}): ${tdWidgets.join(', ')}`);
+  console.log(`  Stock DrawScreen() Kept (${keptDrawScreen.length}): ${keptDrawScreen.join(', ')}`);
+  console.log(`  Silenced Audio Gadgets Matched (${matchedAudioGadgets.length}): ${matchedAudioGadgets.join(', ')}`);
+  console.log(`  Full Kept Stock Widgets (${keptStock.length}):`);
+  for (const f of keptStock) {
+    console.log(`    - ${f}`);
+  }
+
+  if (failures.length > 0) {
+    console.error('  FAIL [td-ui-audit]:');
+    for (const f of failures) console.error(`    - ${f}`);
+    return { id: 'td-ui-audit', ok: false, failures, keptStock, suppressedStock, tdWidgets, keptDrawScreen };
+  }
+
+  console.log('  PASS [td-ui-audit]');
+  return {
+    id: 'td-ui-audit',
+    ok: true,
+    failures: [],
+    totalStock: stockWidgets.length,
+    keptStock,
+    suppressedStock,
+    tdWidgets,
+    keptDrawScreen,
+    matchedAudioGadgets,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Main CLI Entrypoint
+// ---------------------------------------------------------------------------
+
+async function main() {
+  const argv = process.argv.slice(2);
+  let keepSandbox = false;
+  let requireEngine = false;
+  let maxWaves = 50;
+  let maxFrames = 95_000;
+  const rawFilters = [];
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--help' || arg === '-h') {
+      console.log(
+        [
+          'Usage: npm run verify:td -- [scenario ...] [options]',
+          '',
+          'Scenarios:',
+          '  td-mechanics        Core TD mechanics in real spring-headless [alias: mechanics]',
+          '  td-balance-endless  Smart bot endless survival balance playtest [alias: balance, endless]',
+          '  td-ui-audit         Exhaustive real BYAR .sdp widget & audio audit [alias: ui, audit]',
+          '',
+          'Options:',
+          '  --max-waves <N>     Safety wave cap for endless balance run (default: 50)',
+          '  --max-frames <N>    Safety frame cap for endless balance run (default: 60000)',
+          '  --keep-sandbox      Keep .test-sandbox/td-verify/<run> dirs after run',
+          '  --require-engine    Exit 1 instead of 0 when local BAR is not installed',
+        ].join('\n'),
+      );
+      process.exit(0);
+    }
+    if (arg === '--keep-sandbox') {
+      keepSandbox = true;
+      continue;
+    }
+    if (arg === '--require-engine') {
+      requireEngine = true;
+      continue;
+    }
+    if (arg === '--max-waves') {
+      const n = Number(argv[++i]);
+      if (Number.isFinite(n) && n >= 10) maxWaves = Math.floor(n);
+      continue;
+    }
+    if (arg === '--max-frames') {
+      const n = Number(argv[++i]);
+      if (Number.isFinite(n) && n >= 3000) maxFrames = Math.floor(n);
+      continue;
+    }
+    if (arg && !arg.startsWith('-')) {
+      rawFilters.push(arg.trim().toLowerCase());
+    }
+  }
+
+  const aliasMap = {
+    mechanics: 'td-mechanics',
+    balance: 'td-balance-endless',
+    endless: 'td-balance-endless',
+    ui: 'td-ui-audit',
+    audit: 'td-ui-audit',
+  };
+
+  const allIds = ['td-mechanics', 'td-balance-endless', 'td-ui-audit'];
+  let selected = allIds;
+  if (rawFilters.length > 0) {
+    const set = new Set(rawFilters.map((f) => aliasMap[f] ?? f));
+    selected = allIds.filter((id) => set.has(id));
+    if (selected.length === 0) {
+      console.error(`No matching scenarios for: ${rawFilters.join(', ')}`);
+      process.exit(1);
+    }
+  }
+
+  const barDataDir = resolveDefaultBarDataDir();
+  const assetCacheDir = resolveAssetCacheDir();
+  const modCatalog = new ModOptionsCatalogService({ barDataDir, assetCacheDir });
+  const { engineVersion, gameType } = modCatalog.resolveDefaultGameAndEngine();
+  const engineDir = resolveEngineDir(barDataDir, engineVersion);
+  const headlessBin = path.join(engineDir, 'spring-headless');
+
+  if (!fs.existsSync(barDataDir) || !fs.existsSync(headlessBin) || !gameType || gameType === 'byar:test') {
+    const msg =
+      `Local BAR installation or spring-headless not found (barDataDir="${barDataDir}", headless="${headlessBin}", gameType="${gameType}"). ` +
+      'Install BAR locally to run headless Tower Defense verification.';
+    if (requireEngine) {
+      console.error(`ERROR: ${msg}`);
+      process.exit(1);
+    }
+    console.log(`SKIP: ${msg}`);
+    process.exit(0);
+  }
+
+  const mapName = findMapInstalled(barDataDir, assetCacheDir);
+  if (!mapName) {
+    const msg = `Required TD map "${TD_MAP_NAME}" (${TD_MAP_FILE_NAME}) not found in local BAR maps/.`;
+    if (requireEngine) {
+      console.error(`ERROR: ${msg}`);
+      process.exit(1);
+    }
+    console.log(`SKIP: ${msg}`);
+    process.exit(0);
+  }
+
+  const sandboxBaseDir = path.join(repoRoot, '.test-sandbox', 'td-verify');
+  fs.mkdirSync(sandboxBaseDir, { recursive: true });
+
+  const env = {
+    barDataDir,
+    assetCacheDir,
+    engineDir,
+    headlessBin,
+    gameType,
+    mapName,
+    sandboxBaseDir,
+    keepSandbox,
+    nullAiVersion: detectNullAiVersion(engineDir),
+  };
+
+  console.log(`Tower Defense Headless Verification (${selected.length} scenario(s))`);
+  console.log(`  Engine: ${engineVersion} | GameType: ${gameType} | Map: ${mapName}`);
+
+  const results = [];
+  for (const id of selected) {
+    if (id === 'td-mechanics') {
+      results.push(await runMechanicsScenario(env));
+    } else if (id === 'td-balance-endless') {
+      results.push(await runBalanceEndlessScenario(env, { maxWaves, maxFrames }));
+    } else if (id === 'td-ui-audit') {
+      results.push(runUiAuditScenario(env));
+    }
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  console.log('\n=== TD Verification Summary ===');
+  for (const r of results) {
+    console.log(`  ${r.ok ? 'PASS' : 'FAIL'}  ${r.id}${r.elapsedSec ? ` (${r.elapsedSec}s)` : ''}`);
+  }
+  if (failed.length > 0) {
+    console.error(`\n${failed.length}/${results.length} scenario(s) failed.`);
+    process.exit(1);
+  }
+  console.log(`\nAll ${results.length}/${results.length} Tower Defense verification scenario(s) passed!`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
