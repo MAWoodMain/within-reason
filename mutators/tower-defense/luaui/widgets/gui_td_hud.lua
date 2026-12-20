@@ -1,0 +1,1775 @@
+function widget:GetInfo()
+	return {
+		name = "TD Complete HUD",
+		desc = "Complete replacement Tower Defense HUD: Top wave/lives/metal/prep bar, Next-Wave warning card, Bottom-Center categorized build dock, Bottom-Right EMP/Juno abilities & selected tower inspector, toasts, and Victory/Defeat summary.",
+		author = "Within Reason",
+		date = "2026",
+		license = "GNU GPL, v2 or later",
+		layer = -10,
+		enabled = true,
+	}
+end
+
+--------------------------------------------------------------------------------
+-- Localized Spring & OpenGL APIs
+--------------------------------------------------------------------------------
+local spGetModOptions = Spring.GetModOptions
+local spGetGameFrame = Spring.GetGameFrame
+local spGetGameRulesParam = Spring.GetGameRulesParam
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
+local spGetTeamResources = Spring.GetTeamResources
+local spGetMyTeamID = Spring.GetMyTeamID or Spring.GetLocalTeamID
+local spGetSpectatingState = Spring.GetSpectatingState
+local spGetSelectedUnits = Spring.GetSelectedUnits
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitExperience = Spring.GetUnitExperience
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spValidUnitID = Spring.ValidUnitID
+local spGetViewGeometry = Spring.GetViewGeometry
+local spGetMouseState = Spring.GetMouseState
+local spSendLuaRulesMsg = Spring.SendLuaRulesMsg
+local spGetTimer = Spring.GetTimer
+local spDiffTimers = Spring.DiffTimers
+local spIsGUIHidden = Spring.IsGUIHidden
+local spIsUserWriting = Spring.IsUserWriting
+
+local glColor = gl.Color
+local glRect = gl.Rect
+local glText = gl.Text
+local glTexture = gl.Texture
+local glTexRect = gl.TexRect
+local glBeginEnd = gl.BeginEnd
+local glVertex = gl.Vertex
+local glLineWidth = gl.LineWidth
+
+local GL_POLYGON = GL.POLYGON
+local GL_LINE_LOOP = GL.LINE_LOOP
+local GL_QUADS = GL.QUADS
+
+local mathFloor = math.floor
+local mathCeil = math.ceil
+local mathMax = math.max
+local mathMin = math.min
+local mathSin = math.sin
+local stringByte = string.byte
+local stringSub = string.sub
+local stringUpper = string.upper
+local stringLower = string.lower
+local stringFormat = string.format
+local stringMatch = string.match
+local stringGsub = string.gsub
+local tableSort = table.sort
+local tableConcat = table.concat
+
+--------------------------------------------------------------------------------
+-- Constants & Palette
+--------------------------------------------------------------------------------
+local SIM_FPS = 30
+local MAX_RANK = 10
+local RANK_THRESHOLDS = {
+	[0] = 0.0,
+	[1] = 0.10,
+	[2] = 0.25,
+	[3] = 0.45,
+	[4] = 0.70,
+	[5] = 1.00,
+	[6] = 1.40,
+	[7] = 1.90,
+	[8] = 2.50,
+	[9] = 3.25,
+	[10] = 4.20,
+}
+
+local CATEGORY_ORDER = { "basic", "splash", "heavy", "anti_air", "support" }
+local CATEGORY_LABELS = {
+	basic = "Basic",
+	splash = "Splash",
+	heavy = "Heavy",
+	anti_air = "Anti-Air",
+	support = "Support",
+}
+
+local DOMAIN_STYLE = {
+	air      = { label = "AIR",      col = { 0.220, 0.741, 0.973, 1.0 }, bg = { 0.055, 0.200, 0.310, 0.92 } },
+	stealth  = { label = "STEALTH",  col = { 0.710, 0.440, 0.990, 1.0 }, bg = { 0.200, 0.085, 0.320, 0.92 } },
+	armored  = { label = "ARMORED",  col = { 0.965, 0.630, 0.095, 1.0 }, bg = { 0.280, 0.165, 0.030, 0.92 } },
+	swarm    = { label = "SWARM",    col = { 0.540, 0.870, 0.180, 1.0 }, bg = { 0.125, 0.240, 0.045, 0.92 } },
+	fast     = { label = "FAST",     col = { 0.100, 0.880, 0.800, 1.0 }, bg = { 0.035, 0.230, 0.220, 0.92 } },
+	boss     = { label = "BOSS",     col = { 0.960, 0.250, 0.290, 1.0 }, bg = { 0.320, 0.055, 0.070, 0.94 } },
+	standard = { label = "STANDARD", col = { 0.650, 0.730, 0.830, 1.0 }, bg = { 0.120, 0.160, 0.225, 0.90 } },
+}
+
+local C = {
+	bg          = { 0.038, 0.060, 0.102, 0.92 },
+	bgDark      = { 0.022, 0.036, 0.066, 0.95 },
+	bgCard      = { 0.055, 0.088, 0.145, 0.94 },
+	bgCardHover = { 0.090, 0.142, 0.228, 0.98 },
+	bgCardDim   = { 0.028, 0.042, 0.072, 0.88 },
+	border      = { 0.250, 0.345, 0.475, 0.72 },
+	borderSoft  = { 0.180, 0.250, 0.355, 0.55 },
+	gold        = { 0.975, 0.725, 0.145, 1.00 },
+	goldDim     = { 0.760, 0.570, 0.220, 0.75 },
+	goldBg      = { 0.240, 0.165, 0.030, 0.92 },
+	emerald     = { 0.100, 0.855, 0.545, 1.00 },
+	emeraldBg   = { 0.040, 0.215, 0.140, 0.94 },
+	emeraldHov  = { 0.065, 0.305, 0.200, 0.98 },
+	cyan        = { 0.200, 0.820, 0.985, 1.00 },
+	cyanBg      = { 0.045, 0.195, 0.285, 0.94 },
+	cyanHov     = { 0.075, 0.275, 0.390, 0.98 },
+	magenta     = { 0.910, 0.380, 0.860, 1.00 },
+	junoBg      = { 0.225, 0.105, 0.230, 0.94 },
+	junoHov     = { 0.315, 0.145, 0.315, 0.98 },
+	red         = { 0.960, 0.265, 0.285, 1.00 },
+	redBg       = { 0.275, 0.055, 0.070, 0.94 },
+	redHov      = { 0.370, 0.080, 0.095, 0.98 },
+	amber       = { 0.965, 0.625, 0.090, 1.00 },
+	amberBg     = { 0.240, 0.140, 0.030, 0.92 },
+	text        = { 0.965, 0.978, 0.992, 1.00 },
+	muted       = { 0.590, 0.665, 0.760, 1.00 },
+	track       = { 0.100, 0.145, 0.215, 0.95 },
+	scrim       = { 0.010, 0.018, 0.035, 0.62 },
+}
+
+--------------------------------------------------------------------------------
+-- Minimal Self-Contained Lua 5.1 JSON Decoder (string.byte based)
+--------------------------------------------------------------------------------
+local function decodeJson(str)
+	if type(str) ~= "string" or str == "" then
+		return nil
+	end
+	local pos = 1
+	local len = #str
+
+	local function skipWs()
+		while pos <= len do
+			local b = stringByte(str, pos)
+			if b == 32 or b == 9 or b == 10 or b == 13 then
+				pos = pos + 1
+			else
+				break
+			end
+		end
+	end
+
+	local parseValue
+
+	local function parseString()
+		pos = pos + 1
+		local out = {}
+		local segStart = pos
+		while pos <= len do
+			local b = stringByte(str, pos)
+			if b == 34 then
+				if pos > segStart then
+					out[#out + 1] = stringSub(str, segStart, pos - 1)
+				end
+				pos = pos + 1
+				return tableConcat(out)
+			elseif b == 92 then
+				if pos > segStart then
+					out[#out + 1] = stringSub(str, segStart, pos - 1)
+				end
+				pos = pos + 1
+				local esc = stringByte(str, pos)
+				if esc == 34 then out[#out + 1] = '"'
+				elseif esc == 92 then out[#out + 1] = "\\"
+				elseif esc == 47 then out[#out + 1] = "/"
+				elseif esc == 110 then out[#out + 1] = "\n"
+				elseif esc == 114 then out[#out + 1] = "\r"
+				elseif esc == 116 then out[#out + 1] = "\t"
+				elseif esc == 98 then out[#out + 1] = "\b"
+				elseif esc == 102 then out[#out + 1] = "\f"
+				elseif esc == 117 then
+					local hex = stringSub(str, pos + 1, pos + 4)
+					local code = tonumber(hex, 16)
+					if code and code >= 32 and code <= 126 then
+						out[#out + 1] = string.char(code)
+					else
+						out[#out + 1] = "?"
+					end
+					pos = pos + 4
+				elseif esc then
+					out[#out + 1] = string.char(esc)
+				end
+				pos = pos + 1
+				segStart = pos
+			else
+				pos = pos + 1
+			end
+		end
+		return tableConcat(out)
+	end
+
+	local function parseNumber()
+		local startPos = pos
+		while pos <= len do
+			local b = stringByte(str, pos)
+			if (b >= 48 and b <= 57) or b == 45 or b == 43 or b == 46 or b == 101 or b == 69 then
+				pos = pos + 1
+			else
+				break
+			end
+		end
+		return tonumber(stringSub(str, startPos, pos - 1)) or 0
+	end
+
+	local function parseArray()
+		pos = pos + 1
+		local arr = {}
+		skipWs()
+		if pos <= len and stringByte(str, pos) == 93 then
+			pos = pos + 1
+			return arr
+		end
+		while pos <= len do
+			skipWs()
+			arr[#arr + 1] = parseValue()
+			skipWs()
+			local b = stringByte(str, pos)
+			if b == 44 then
+				pos = pos + 1
+			elseif b == 93 then
+				pos = pos + 1
+				return arr
+			else
+				return arr
+			end
+		end
+		return arr
+	end
+
+	local function parseObject()
+		pos = pos + 1
+		local obj = {}
+		skipWs()
+		if pos <= len and stringByte(str, pos) == 125 then
+			pos = pos + 1
+			return obj
+		end
+		while pos <= len do
+			skipWs()
+			if stringByte(str, pos) ~= 34 then
+				return obj
+			end
+			local key = parseString()
+			skipWs()
+			if stringByte(str, pos) == 58 then
+				pos = pos + 1
+			end
+			skipWs()
+			obj[key] = parseValue()
+			skipWs()
+			local b = stringByte(str, pos)
+			if b == 44 then
+				pos = pos + 1
+			elseif b == 125 then
+				pos = pos + 1
+				return obj
+			else
+				return obj
+			end
+		end
+		return obj
+	end
+
+	parseValue = function()
+		skipWs()
+		if pos > len then
+			return nil
+		end
+		local b = stringByte(str, pos)
+		if b == 123 then
+			return parseObject()
+		elseif b == 91 then
+			return parseArray()
+		elseif b == 34 then
+			return parseString()
+		elseif b == 116 then
+			pos = pos + 4
+			return true
+		elseif b == 102 then
+			pos = pos + 5
+			return false
+		elseif b == 110 then
+			pos = pos + 4
+			return nil
+		else
+			return parseNumber()
+		end
+	end
+
+	local ok, res = pcall(parseValue)
+	if ok then
+		return res
+	end
+	return nil
+end
+
+--------------------------------------------------------------------------------
+-- Widget State & Layout Hit-Rects
+--------------------------------------------------------------------------------
+local S = {
+	tdActive = false,
+	vsx = 1920,
+	vsy = 1080,
+	scale = 1.0,
+	startTimer = nil,
+	elapsed = 0,
+	pollAccum = 0,
+
+	-- Cached catalog & waves
+	rawCatalogJson = "",
+	catalog = {},
+	catalogById = {},
+	categories = {},
+	towersByCategory = {},
+	activeCategory = "basic",
+
+	rawNextWaveJson = "",
+	nextWave = nil,
+
+	-- Live feedback
+	lastLives = nil,
+	leakFlashUntil = 0,
+	rawLastEvent = "",
+	toastKind = "info",
+	toastMsg = "",
+	toastUntil = 0,
+	modalDismissed = false,
+	lastGameState = "PREP",
+}
+
+-- Computed rects for hit-testing & overlap protection
+local R = {
+	panels = {},      -- list of { x1, y1, x2, y2 } for every visible HUD panel
+	topBar = nil,
+	sendBtn = nil,
+	prepBtn = nil,
+	nextWave = nil,
+	buildDock = nil,
+	tabBtns = {},     -- { x1, y1, x2, y2, category }
+	towerBtns = {},   -- { x1, y1, x2, y2, tower, affordable }
+	tactical = nil,
+	empBtn = nil,
+	junoBtn = nil,
+	inspector = nil,
+	levelUpBtn = nil,
+	sellBtn = nil,
+	gameOverModal = nil,
+	dismissBtn = nil,
+}
+
+--------------------------------------------------------------------------------
+-- Helpers
+--------------------------------------------------------------------------------
+local function isTdMode()
+	local opts = (spGetModOptions and spGetModOptions()) or {}
+	return tostring(opts.td_mode or "") == "1"
+end
+
+local function numParam(key, fallback)
+	local v = spGetGameRulesParam and spGetGameRulesParam(key)
+	if v == nil then
+		return fallback
+	end
+	return tonumber(v) or fallback
+end
+
+local function strParam(key, fallback)
+	local v = spGetGameRulesParam and spGetGameRulesParam(key)
+	if v == nil then
+		return fallback or ""
+	end
+	return tostring(v)
+end
+
+local function getPlayerTeamID()
+	local opts = (spGetModOptions and spGetModOptions()) or {}
+	local modTeam = tonumber(opts.td_player_team)
+	if modTeam ~= nil then
+		return modTeam
+	end
+	local isSpec = spGetSpectatingState and spGetSpectatingState()
+	if not isSpec and spGetMyTeamID then
+		return spGetMyTeamID()
+	end
+	return 0
+end
+
+local function getCurrentMetal()
+	local tid = getPlayerTeamID()
+	local m = (spGetTeamResources and spGetTeamResources(tid, "metal")) or 0
+	return mathFloor(m + 0.0001)
+end
+
+local function formatCompactNum(n)
+	local num = tonumber(n) or 0
+	if num >= 1000000 then
+		return stringFormat("%.2fM", num / 1000000)
+	elseif num >= 10000 then
+		return stringFormat("%.1fk", num / 1000)
+	elseif num >= 1000 then
+		return stringFormat("%.2fk", num / 1000)
+	end
+	return tostring(mathFloor(num + 0.5))
+end
+
+local function formatCategoryLabel(cat)
+	if CATEGORY_LABELS[cat] then
+		return CATEGORY_LABELS[cat]
+	end
+	local clean = stringGsub(tostring(cat or "Custom"), "_", " ")
+	return stringGsub(clean, "(%a)([%w']*)", function(a, b)
+		return stringUpper(a) .. stringLower(b)
+	end)
+end
+
+local function inRect(mx, my, rect)
+	if not rect then
+		return false
+	end
+	return mx >= rect[1] and mx <= rect[3] and my >= rect[2] and my <= rect[4]
+end
+
+local function isPointInsideHud(mx, my)
+	if not S.tdActive then
+		return false
+	end
+	if R.gameOverModal and not S.modalDismissed then
+		return true
+	end
+	for i = 1, #R.panels do
+		if inRect(mx, my, R.panels[i]) then
+			return true
+		end
+	end
+	return false
+end
+
+local function getBuilderState()
+	if WG and WG.TDBuilder and WG.TDBuilder.getState then
+		return WG.TDBuilder.getState()
+	end
+	return { mode = "idle" }
+end
+
+local function getSelectedTowerUnit()
+	if not spGetSelectedUnits then
+		return nil
+	end
+	local sel = spGetSelectedUnits()
+	if not sel or #sel == 0 then
+		return nil
+	end
+	local playerTeam = getPlayerTeamID()
+	for i = 1, #sel do
+		local uid = sel[i]
+		if spValidUnitID and spValidUnitID(uid) and not (spGetUnitIsDead and spGetUnitIsDead(uid)) then
+			local uTeam = spGetUnitTeam and spGetUnitTeam(uid)
+			local towerId = spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_tower_id")
+			local rankParam = spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_rank")
+			if (towerId ~= nil or rankParam ~= nil) and (uTeam == nil or uTeam == playerTeam) then
+				return uid
+			end
+		end
+	end
+	return nil
+end
+
+--------------------------------------------------------------------------------
+-- Data Polling (Catalog, Next Wave, Toasts, Leak Pulse)
+--------------------------------------------------------------------------------
+local function rebuildCatalogIndex(list)
+	S.catalog = {}
+	S.catalogById = {}
+	S.towersByCategory = {}
+	S.categories = {}
+
+	local seenCat = {}
+	if type(list) == "table" then
+		for i = 1, #list do
+			local t = list[i]
+			if type(t) == "table" and t.id then
+				local cat = tostring(t.category or "basic")
+				if (not t.unitDefID or t.unitDefID == 0) and UnitDefNames and UnitDefNames[t.id] then
+					t.unitDefID = UnitDefNames[t.id].id
+				end
+				S.catalog[#S.catalog + 1] = t
+				S.catalogById[t.id] = t
+				if not S.towersByCategory[cat] then
+					S.towersByCategory[cat] = {}
+				end
+				local bucket = S.towersByCategory[cat]
+				bucket[#bucket + 1] = t
+				seenCat[cat] = true
+			end
+		end
+	end
+
+	-- Fixed built-in tab order first, then sorted dynamic custom categories
+	local added = {}
+	for i = 1, #CATEGORY_ORDER do
+		local cat = CATEGORY_ORDER[i]
+		if seenCat[cat] then
+			S.categories[#S.categories + 1] = cat
+			added[cat] = true
+		end
+	end
+	local extras = {}
+	for cat in pairs(seenCat) do
+		if not added[cat] then
+			extras[#extras + 1] = cat
+		end
+	end
+	tableSort(extras)
+	for i = 1, #extras do
+		S.categories[#S.categories + 1] = extras[i]
+	end
+
+	if #S.categories > 0 and not S.towersByCategory[S.activeCategory] then
+		S.activeCategory = S.categories[1]
+	end
+end
+
+local function pollGameRules()
+	-- Catalog JSON
+	local rawCat = strParam("td_catalog_json", "")
+	if rawCat ~= "" and rawCat ~= S.rawCatalogJson then
+		S.rawCatalogJson = rawCat
+		local parsed = decodeJson(rawCat)
+		if type(parsed) == "table" then
+			rebuildCatalogIndex(parsed)
+		end
+	end
+
+	-- Next Wave JSON
+	local rawWave = strParam("td_next_wave_json", "")
+	if rawWave ~= S.rawNextWaveJson then
+		S.rawNextWaveJson = rawWave
+		if rawWave == "" or rawWave == "{}" then
+			S.nextWave = nil
+		else
+			local parsed = decodeJson(rawWave)
+			if type(parsed) == "table" and parsed.wave then
+				S.nextWave = parsed
+			else
+				S.nextWave = nil
+			end
+		end
+	end
+
+	-- Leak flash detector
+	local lives = numParam("td_lives", 20)
+	if S.lastLives ~= nil and lives < S.lastLives then
+		S.leakFlashUntil = S.elapsed + 1.6
+	end
+	S.lastLives = lives
+
+	-- Toast notifications from td_last_event ("frame:kind:message")
+	local rawEv = strParam("td_last_event", "")
+	if rawEv ~= "" and rawEv ~= S.rawLastEvent then
+		S.rawLastEvent = rawEv
+		local _, kind, msg = stringMatch(rawEv, "^([^:]+):([^:]+):(.*)$")
+		if kind and msg and msg ~= "" and kind ~= "init" then
+			S.toastKind = kind
+			S.toastMsg = msg
+			S.toastUntil = S.elapsed + 4.0
+		end
+	end
+
+	-- Reset modal dismiss flag if transitioning freshly into VICTORY/DEFEAT
+	local st = strParam("td_state", "PREP")
+	if (st == "VICTORY" or st == "DEFEAT") and S.lastGameState ~= st then
+		S.modalDismissed = false
+	end
+	S.lastGameState = st
+end
+
+--------------------------------------------------------------------------------
+-- OpenGL Drawing Primitives
+--------------------------------------------------------------------------------
+local function setCol(col, alphaOverride)
+	glColor(col[1], col[2], col[3], alphaOverride or col[4] or 1.0)
+end
+
+local function drawChamferPoly(x1, y1, x2, y2, cut)
+	glVertex(x1 + cut, y1)
+	glVertex(x2 - cut, y1)
+	if cut > 0 then glVertex(x2, y1 + cut) end
+	glVertex(x2, y2 - cut)
+	if cut > 0 then glVertex(x2 - cut, y2) end
+	glVertex(x1 + cut, y2)
+	if cut > 0 then glVertex(x1, y2 - cut) end
+	if cut > 0 then glVertex(x1, y1 + cut) end
+end
+
+local function drawPanel(x1, y1, x2, y2, cut, fillCol, borderCol, lineW)
+	local c = cut or 0
+	if fillCol then
+		setCol(fillCol)
+		if c > 0 then
+			glBeginEnd(GL_POLYGON, drawChamferPoly, x1, y1, x2, y2, c)
+		else
+			glRect(x1, y1, x2, y2)
+		end
+	end
+	if borderCol then
+		setCol(borderCol)
+		glLineWidth(lineW or 1.0)
+		glBeginEnd(GL_LINE_LOOP, drawChamferPoly, x1, y1, x2, y2, c)
+		glLineWidth(1.0)
+	end
+end
+
+local function drawHeartGlyph(cx, cy, r, col)
+	setCol(col)
+	glBeginEnd(GL_POLYGON, function()
+		glVertex(cx, cy - r * 0.95)
+		glVertex(cx - r * 0.92, cy + r * 0.12)
+		glVertex(cx - r * 0.68, cy + r * 0.78)
+		glVertex(cx - r * 0.20, cy + r * 0.80)
+		glVertex(cx, cy + r * 0.42)
+		glVertex(cx + r * 0.20, cy + r * 0.80)
+		glVertex(cx + r * 0.68, cy + r * 0.78)
+		glVertex(cx + r * 0.92, cy + r * 0.12)
+	end)
+end
+
+local function drawHexGlyph(cx, cy, r, col)
+	setCol(col)
+	glBeginEnd(GL_POLYGON, function()
+		for i = 0, 5 do
+			local ang = (i / 6) * math.pi * 2 + math.pi / 6
+			glVertex(cx + math.cos(ang) * r, cy + math.sin(ang) * r)
+		end
+	end)
+end
+
+local function drawUnitPic(unitDefID, x1, y1, x2, y2, alpha)
+	if unitDefID and unitDefID > 0 and glTexture and glTexRect then
+		glColor(1, 1, 1, alpha or 1.0)
+		glTexture("#" .. tostring(unitDefID))
+		glTexRect(x1, y1, x2, y2)
+		glTexture(false)
+	else
+		drawPanel(x1, y1, x2, y2, 2, C.bgDark, C.borderSoft, 1)
+		setCol(C.muted)
+		glText("?", (x1 + x2) * 0.5, (y1 + y2) * 0.5, (y2 - y1) * 0.45, "ocv")
+	end
+end
+
+local function drawDomainPill(domain, x1, y1, h, s)
+	local key = stringLower(tostring(domain or "standard"))
+	local st = DOMAIN_STYLE[key] or DOMAIN_STYLE.standard
+	local fontSize = 10.5 * s
+	local textW = #st.label * 6.6 * s
+	local w = mathMax(42 * s, textW + 12 * s)
+	local x2 = x1 + w
+	local y2 = y1 + h
+	drawPanel(x1, y1, x2, y2, 3 * s, st.bg, st.col, 1.0)
+	setCol(st.col)
+	glText(st.label, (x1 + x2) * 0.5, (y1 + y2) * 0.5, fontSize, "ocvB")
+	return x2
+end
+
+local function wrapTextTwoLines(text, maxChars)
+	local str = tostring(text or "")
+	if #str <= maxChars then
+		return str, nil
+	end
+	local cut = maxChars
+	while cut > 10 and stringSub(str, cut, cut) ~= " " do
+		cut = cut - 1
+	end
+	if cut <= 10 then
+		cut = maxChars
+	end
+	local line1 = stringSub(str, 1, cut)
+	local line2 = stringSub(str, cut + 1)
+	if stringSub(line2, 1, 1) == " " then
+		line2 = stringSub(line2, 2)
+	end
+	if #line2 > maxChars then
+		line2 = stringSub(line2, 1, maxChars - 3) .. "..."
+	end
+	return line1, line2
+end
+
+--------------------------------------------------------------------------------
+-- HUD Section Renderers
+--------------------------------------------------------------------------------
+local function drawTopBar(mx, my, s, metal)
+	local w = mathMin(S.vsx - 350 * s, 700 * s)
+	w = mathMax(w, 540 * s)
+	local h = 54 * s
+	local x1 = mathFloor((S.vsx - w) * 0.5)
+	local x2 = x1 + w
+	local y2 = S.vsy - 12 * s
+	local y1 = y2 - h
+	local cy = (y1 + y2) * 0.5
+
+	R.topBar = { x1, y1, x2, y2 }
+	R.panels[#R.panels + 1] = R.topBar
+
+	drawPanel(x1, y1, x2, y2, 8 * s, C.bg, C.border, 1.4)
+	-- Top subtle accent line
+	setCol(C.cyan, 0.45)
+	glRect(x1 + 14 * s, y2 - 2 * s, x2 - 14 * s, y2)
+
+	local state = strParam("td_state", "PREP")
+	local wave = numParam("td_wave", 0)
+	local totalWaves = numParam("td_total_waves", 30)
+	local lives = numParam("td_lives", 20)
+	local maxLives = numParam("td_max_lives", 20)
+	local creepsAlive = numParam("td_creeps_alive", 0)
+	local prepMode = strParam("td_prep_mode", "timed")
+	local prepFrames = numParam("td_prep_remaining_frames", 0)
+	local prepSecs = mathMax(0, mathCeil(prepFrames / SIM_FPS))
+
+	-- 1. Wave counter
+	local curX = x1 + 14 * s
+	local waveText
+	if totalWaves <= 0 then
+		waveText = "WAVE " .. tostring(wave) .. " • ENDLESS"
+	else
+		waveText = "WAVE " .. tostring(wave) .. " / " .. tostring(totalWaves)
+	end
+	setCol(C.text)
+	glText(waveText, curX, cy + 8 * s, 14.5 * s, "ovB")
+
+	if state == "WAVE_ACTIVE" then
+		setCol(C.amber)
+		glText(tostring(creepsAlive) .. " creeps active", curX, cy - 11 * s, 11 * s, "ov")
+	elseif state == "VICTORY" then
+		setCol(C.gold)
+		glText("VICTORY", curX, cy - 11 * s, 11 * s, "ovB")
+	elseif state == "DEFEAT" then
+		setCol(C.red)
+		glText("DEFEAT", curX, cy - 11 * s, 11 * s, "ovB")
+	else
+		setCol(C.emerald)
+		glText("BUILD & PREPARE", curX, cy - 11 * s, 11 * s, "ov")
+	end
+
+	-- 2. Shared Lives Pill (flashes red on leak)
+	local livesW = 110 * s
+	local lx1 = x1 + 178 * s
+	local lx2 = lx1 + livesW
+	local ly1 = y1 + 8 * s
+	local ly2 = y2 - 8 * s
+	local leakPulse = 0
+	if S.elapsed < S.leakFlashUntil then
+		leakPulse = 0.5 + 0.5 * mathSin((S.leakFlashUntil - S.elapsed) * 14.0)
+	end
+	local livesFill = (leakPulse > 0) and { 0.48 + 0.30 * leakPulse, 0.06, 0.08, 0.95 } or C.bgDark
+	local livesBorder = (leakPulse > 0 or lives <= 5) and C.red or C.borderSoft
+	drawPanel(lx1, ly1, lx2, ly2, 5 * s, livesFill, livesBorder, (leakPulse > 0) and 2.0 or 1.0)
+	drawHeartGlyph(lx1 + 18 * s, cy, 7.5 * s, C.red)
+	setCol((lives <= 5 or leakPulse > 0) and C.red or C.text)
+	glText(tostring(lives) .. " / " .. tostring(maxLives), lx1 + 33 * s, cy, 14 * s, "ovB")
+
+	-- 3. Shared Metal Pill
+	local metalW = 114 * s
+	local mx1 = lx2 + 10 * s
+	local mx2 = mx1 + metalW
+	drawPanel(mx1, ly1, mx2, ly2, 5 * s, C.bgDark, C.goldDim, 1.0)
+	drawHexGlyph(mx1 + 18 * s, cy, 7.2 * s, C.gold)
+	setCol(C.gold)
+	glText(tostring(metal) .. " M", mx1 + 32 * s, cy, 14 * s, "ovB")
+
+	-- 4. Send Wave Now Button + Countdown
+	local prepModeW = 104 * s
+	local px2 = x2 - 12 * s
+	local px1 = px2 - prepModeW
+	local sx2 = px1 - 8 * s
+	local sx1 = mx2 + 12 * s
+
+	R.sendBtn = { sx1, ly1, sx2, ly2 }
+	local sendHover = inRect(mx, my, R.sendBtn)
+	local canSend = (state == "PREP")
+	local sendFill = C.bgCardDim
+	local sendBorder = C.borderSoft
+	if canSend then
+		sendFill = sendHover and C.emeraldHov or C.emeraldBg
+		sendBorder = C.emerald
+	end
+	drawPanel(sx1, ly1, sx2, ly2, 5 * s, sendFill, sendBorder, canSend and 1.4 or 1.0)
+
+	local sendLabel
+	if state == "PREP" then
+		if prepMode == "manual" then
+			sendLabel = "SEND NOW [SPC]"
+		else
+			sendLabel = "SEND NOW (" .. tostring(prepSecs) .. "s)"
+		end
+	elseif state == "WAVE_ACTIVE" then
+		sendLabel = "IN WAVE"
+	else
+		sendLabel = state
+	end
+	setCol(canSend and C.text or C.muted)
+	glText(sendLabel, (sx1 + sx2) * 0.5, cy, 12.2 * s, "ocvB")
+
+	-- 5. Prep Mode Cycle Button (Timed | Manual | Auto)
+	R.prepBtn = { px1, ly1, px2, ly2 }
+	local prepHover = inRect(mx, my, R.prepBtn)
+	local modeCol = C.cyan
+	local modeLabel = "TIMED"
+	if prepMode == "manual" then
+		modeCol = C.amber
+		modeLabel = "MANUAL"
+	elseif prepMode == "auto" then
+		modeCol = C.emerald
+		modeLabel = "AUTO"
+	end
+	drawPanel(px1, ly1, px2, ly2, 5 * s, prepHover and C.bgCardHover or C.bgCard, modeCol, 1.2)
+	setCol(C.muted)
+	glText("PREP MODE", (px1 + px2) * 0.5, cy + 8 * s, 9.0 * s, "ocv")
+	setCol(modeCol)
+	glText(modeLabel, (px1 + px2) * 0.5, cy - 7 * s, 12.2 * s, "ocvB")
+end
+
+local function drawToastBanner(s)
+	if S.toastMsg == "" or S.elapsed >= S.toastUntil then
+		return
+	end
+	local rem = S.toastUntil - S.elapsed
+	local alpha = (rem < 0.8) and mathMax(0, rem / 0.8) or 1.0
+
+	local accent = C.emerald
+	if S.toastKind == "leak" or S.toastKind == "defeat" then
+		accent = C.red
+	elseif S.toastKind == "warn" then
+		accent = C.amber
+	elseif S.toastKind == "victory" or S.toastKind == "rankup" or S.toastKind == "levelup" then
+		accent = C.gold
+	elseif S.toastKind == "emp" then
+		accent = C.cyan
+	elseif S.toastKind == "juno" then
+		accent = C.magenta
+	end
+
+	local w = mathMax(320 * s, mathMin(560 * s, (#S.toastMsg * 7.6 + 44) * s))
+	local h = 30 * s
+	local x1 = mathFloor((S.vsx - w) * 0.5)
+	local x2 = x1 + w
+	local y2 = (R.topBar and R.topBar[2] or (S.vsy - 70 * s)) - 8 * s
+	local y1 = y2 - h
+
+	drawPanel(x1, y1, x2, y2, 6 * s, { C.bgDark[1], C.bgDark[2], C.bgDark[3], 0.90 * alpha }, { accent[1], accent[2], accent[3], 0.92 * alpha }, 1.4)
+	setCol(C.text, alpha)
+	glText(S.toastMsg, (x1 + x2) * 0.5, (y1 + y2) * 0.5, 12.5 * s, "ocvB")
+end
+
+local function drawNextWaveCard(s)
+	local nw = S.nextWave
+	local w = 304 * s
+	local x2 = S.vsx - 14 * s
+	local x1 = x2 - w
+	local y2 = S.vsy - 12 * s
+
+	local entries = (nw and type(nw.entries) == "table") and nw.entries or {}
+	local domains = (nw and type(nw.domains) == "table") and nw.domains or {}
+
+	local warnHint = nil
+	local warnCol = C.amber
+	for i = 1, #domains do
+		local d = stringLower(tostring(domains[i]))
+		if d == "boss" then
+			warnHint = "BOSS WAVE: Build Heavy single-target DPS!"
+			warnCol = C.red
+			break
+		elseif d == "stealth" then
+			warnHint = "STEALTH: Needs Sensor Beacon or Juno Pulse!"
+			warnCol = DOMAIN_STYLE.stealth.col
+		elseif d == "air" and not warnHint then
+			warnHint = "AIR WAVE: Build Flak, Chainsaw, or Mercury AA!"
+			warnCol = DOMAIN_STYLE.air.col
+		end
+	end
+
+	local headerH = 54 * s
+	local pillsH = (#domains > 0) and (26 * s) or 0
+	local rowH = 34 * s
+	local rowsH = mathMax(1, #entries) * rowH
+	local hintH = warnHint and (24 * s) or 0
+	local h = headerH + pillsH + rowsH + hintH + 12 * s
+	local y1 = y2 - h
+
+	R.nextWave = { x1, y1, x2, y2 }
+	R.panels[#R.panels + 1] = R.nextWave
+
+	local cardBorder = (warnHint and warnCol == C.red) and C.red or C.border
+	drawPanel(x1, y1, x2, y2, 8 * s, C.bg, cardBorder, 1.3)
+
+	-- Header
+	local curY = y2 - 14 * s
+	setCol(C.muted)
+	glText("NEXT WAVE", x1 + 12 * s, curY, 10.2 * s, "ovB")
+
+	if nw and nw.bountyTotal then
+		setCol(C.gold)
+		glText("+" .. tostring(nw.bountyTotal) .. " M bounty", x2 - 12 * s, curY, 10.5 * s, "orvB")
+	end
+
+	curY = curY - 22 * s
+	if nw then
+		local titleText = "Wave " .. tostring(nw.wave) .. ": " .. tostring(nw.title or "Incoming")
+		setCol(C.text)
+		glText(titleText, x1 + 12 * s, curY, 13.5 * s, "ovB")
+	else
+		setCol(C.gold)
+		glText("Final Wave Active", x1 + 12 * s, curY, 13.5 * s, "ovB")
+	end
+
+	-- Domain Pills
+	curY = curY - 14 * s
+	if #domains > 0 then
+		local px = x1 + 12 * s
+		local pillH = 19 * s
+		local py = curY - pillH
+		for i = 1, #domains do
+			local nextX = drawDomainPill(domains[i], px, py, pillH, s)
+			px = nextX + 6 * s
+			if px > x2 - 54 * s then
+				break
+			end
+		end
+		curY = py - 8 * s
+	else
+		curY = curY - 4 * s
+	end
+
+	-- Creep Rows
+	if #entries == 0 then
+		setCol(C.muted)
+		glText("No further waves scheduled.", x1 + 12 * s, curY - 16 * s, 11.5 * s, "ov")
+		curY = curY - rowH
+	else
+		for i = 1, #entries do
+			local e = entries[i]
+			local ry2 = curY
+			local ry1 = ry2 - (rowH - 4 * s)
+			local rcy = (ry1 + ry2) * 0.5
+			drawPanel(x1 + 10 * s, ry1, x2 - 10 * s, ry2, 4 * s, C.bgDark, C.borderSoft, 1.0)
+
+			local ud = UnitDefNames and e.defName and UnitDefNames[e.defName]
+			local udID = ud and ud.id or 0
+			local iconS = 24 * s
+			drawUnitPic(udID, x1 + 14 * s, rcy - iconS * 0.5, x1 + 14 * s + iconS, rcy + iconS * 0.5, 1.0)
+
+			setCol(C.cyan)
+			glText("x" .. tostring(e.count or 1), x1 + 44 * s, rcy, 12.2 * s, "ovB")
+
+			setCol(C.text)
+			glText(tostring(e.name or e.defName or "Creep"), x1 + 78 * s, rcy, 12.0 * s, "ov")
+
+			setCol(C.muted)
+			glText(formatCompactNum(e.hp or 100) .. " HP", x2 - 16 * s, rcy, 11.2 * s, "orvB")
+
+			curY = curY - rowH
+		end
+	end
+
+	-- Tactical Counter Hint
+	if warnHint then
+		local hy2 = curY - 2 * s
+		local hy1 = y1 + 8 * s
+		drawPanel(x1 + 10 * s, hy1, x2 - 10 * s, hy2, 4 * s, { warnCol[1] * 0.25, warnCol[2] * 0.25, warnCol[3] * 0.25, 0.90 }, warnCol, 1.0)
+		setCol(warnCol)
+		glText(warnHint, (x1 + x2) * 0.5, (hy1 + hy2) * 0.5, 10.5 * s, "ocvB")
+	end
+end
+
+local function drawTowerTooltip(tower, anchorX, anchorY, s)
+	local w = 264 * s
+	local counters = (type(tower.counters) == "table") and tower.counters or {}
+	local line1, line2 = wrapTextTwoLines(tower.description or "", 38)
+	local h = 92 * s + (line2 and (15 * s) or 0) + (#counters > 0 and (26 * s) or 0)
+
+	local x1 = mathFloor(anchorX - w * 0.5)
+	if x1 < 14 * s then x1 = 14 * s end
+	if x1 + w > S.vsx - 14 * s then x1 = S.vsx - 14 * s - w end
+	local x2 = x1 + w
+	local y1 = anchorY + 10 * s
+	local y2 = y1 + h
+
+	drawPanel(x1, y1, x2, y2, 6 * s, C.bgDark, C.cyan, 1.4)
+
+	local curY = y2 - 16 * s
+	setCol(C.text)
+	glText(tostring(tower.name or tower.id), x1 + 12 * s, curY, 13.5 * s, "ovB")
+	setCol(C.gold)
+	glText(tostring(tower.cost or 0) .. " M", x2 - 12 * s, curY, 13.0 * s, "orvB")
+
+	curY = curY - 19 * s
+	local roleLabel = formatCategoryLabel(tower.category or "basic")
+	local rangeStr = "Range: " .. tostring(tower.range or 450)
+	if tower.isSensor or tower.id == "zzz_td_twr_sensor" then
+		rangeStr = "True-Sight: " .. tostring((tower.detectorRadius and tower.detectorRadius > 0) and tower.detectorRadius or 650)
+	end
+	setCol(C.cyan)
+	glText(roleLabel .. "  •  " .. rangeStr, x1 + 12 * s, curY, 11.2 * s, "ovB")
+
+	curY = curY - 18 * s
+	setCol(C.muted)
+	glText(line1, x1 + 12 * s, curY, 10.8 * s, "ov")
+	if line2 then
+		curY = curY - 15 * s
+		glText(line2, x1 + 12 * s, curY, 10.8 * s, "ov")
+	end
+
+	if #counters > 0 then
+		curY = curY - 24 * s
+		setCol(C.muted)
+		glText("GOOD VS:", x1 + 12 * s, curY + 8 * s, 9.8 * s, "ovB")
+		local px = x1 + 72 * s
+		for i = 1, #counters do
+			local nx = drawDomainPill(counters[i], px, curY - 1 * s, 18 * s, s)
+			px = nx + 5 * s
+			if px > x2 - 46 * s then
+				break
+			end
+		end
+	end
+end
+
+local function drawBuildDock(mx, my, s, metal, builderState)
+	R.tabBtns = {}
+	R.towerBtns = {}
+
+	local activeTowers = S.towersByCategory[S.activeCategory] or {}
+	local count = mathMin(9, #activeTowers)
+	local cardW = 86 * s
+	local cardH = 98 * s
+	local gap = 8 * s
+	local pad = 10 * s
+	local tabH = 26 * s
+
+	local minCardsW = mathMax(5, count) * cardW + mathMax(4, count - 1) * gap + pad * 2
+	local maxAllowedW = S.vsx - 350 * s - 28 * s
+	local w = mathMin(minCardsW, mathMax(460 * s, maxAllowedW))
+	if count > 0 and (count * cardW + (count - 1) * gap + pad * 2) > w then
+		cardW = mathFloor((w - pad * 2 - (count - 1) * gap) / count)
+	end
+
+	local h = tabH + cardH + pad * 2 + 8 * s
+	local x1 = mathFloor((S.vsx - w) * 0.5)
+	-- Keep clear of bottom-right tactical panel
+	local tacticalLeft = S.vsx - 324 * s
+	if x1 + w > tacticalLeft then
+		x1 = mathMax(14 * s, tacticalLeft - w)
+	end
+	local x2 = x1 + w
+	local y1 = 12 * s
+	local y2 = y1 + h
+
+	R.buildDock = { x1, y1, x2, y2 }
+	R.panels[#R.panels + 1] = R.buildDock
+
+	drawPanel(x1, y1, x2, y2, 8 * s, C.bg, C.border, 1.4)
+
+	-- 1. Category Tabs Row
+	local tx = x1 + pad
+	local ty2 = y2 - 6 * s
+	local ty1 = ty2 - tabH
+	local numCats = #S.categories
+	local tabGap = 6 * s
+	local tabW = (numCats > 0) and mathMin(108 * s, (w - pad * 2 - (numCats - 1) * tabGap) / numCats) or 90 * s
+
+	for i = 1, numCats do
+		local cat = S.categories[i]
+		local rect = { tx, ty1, tx + tabW, ty2 }
+		R.tabBtns[#R.tabBtns + 1] = { rect[1], rect[2], rect[3], rect[4], cat }
+		local isActive = (cat == S.activeCategory)
+		local isHov = inRect(mx, my, rect)
+		local fill = isActive and C.cyanBg or (isHov and C.bgCardHover or C.bgDark)
+		local border = isActive and C.cyan or C.borderSoft
+		drawPanel(rect[1], rect[2], rect[3], rect[4], 4 * s, fill, border, isActive and 1.4 or 1.0)
+		setCol(isActive and C.text or C.muted)
+		glText(formatCategoryLabel(cat), (rect[1] + rect[3]) * 0.5, (rect[2] + rect[4]) * 0.5, 11.4 * s, "ocvB")
+		tx = tx + tabW + tabGap
+	end
+
+	-- 2. Tower Cards Row
+	local cardsTotalW = count * cardW + mathMax(0, count - 1) * gap
+	local cxStart = x1 + mathFloor((w - cardsTotalW) * 0.5)
+	local cy1 = y1 + pad
+	local cy2 = cy1 + cardH
+	local hoveredTower = nil
+	local hoveredAnchorX = 0
+
+	for i = 1, count do
+		local tower = activeTowers[i]
+		local bx1 = cxStart + (i - 1) * (cardW + gap)
+		local bx2 = bx1 + cardW
+		local rect = { bx1, cy1, bx2, cy2 }
+		local cost = tonumber(tower.cost) or 0
+		local affordable = (metal >= cost)
+		local isPlacing = (builderState.mode == "build" and builderState.tower and builderState.tower.id == tower.id)
+		local isHov = inRect(mx, my, rect)
+
+		R.towerBtns[#R.towerBtns + 1] = { bx1, cy1, bx2, cy2, tower, affordable }
+
+		local fill = affordable and (isHov and C.bgCardHover or C.bgCard) or C.bgCardDim
+		local border = isPlacing and C.emerald or (isHov and C.cyan or C.borderSoft)
+		if isPlacing then
+			fill = C.emeraldBg
+		end
+		drawPanel(bx1, cy1, bx2, cy2, 5 * s, fill, border, isPlacing and 2.2 or 1.1)
+
+		-- BAR unitpic
+		local picPad = 8 * s
+		local picY2 = cy2 - 8 * s
+		local picY1 = cy1 + 36 * s
+		local udID = tonumber(tower.unitDefID) or 0
+		if udID == 0 and UnitDefNames and UnitDefNames[tower.id] then
+			udID = UnitDefNames[tower.id].id
+		end
+		drawUnitPic(udID, bx1 + picPad, picY1, bx2 - picPad, picY2, affordable and 1.0 or 0.42)
+
+		-- Hotkey badge top-left
+		drawPanel(bx1 + 3 * s, cy2 - 18 * s, bx1 + 18 * s, cy2 - 3 * s, 2 * s, C.bgDark, isPlacing and C.emerald or C.borderSoft, 1.0)
+		setCol(isPlacing and C.emerald or C.text)
+		glText(tostring(i), bx1 + 10.5 * s, cy2 - 10.5 * s, 10.0 * s, "ocvB")
+
+		-- Short name
+		local shortName = tostring(tower.name or tower.id)
+		if #shortName > 13 then
+			shortName = stringSub(shortName, 1, 12) .. "."
+		end
+		setCol(affordable and C.text or C.muted)
+		glText(shortName, (bx1 + bx2) * 0.5, cy1 + 25 * s, 10.2 * s, "ocvB")
+
+		-- Metal cost
+		setCol(affordable and C.gold or C.red)
+		glText(tostring(cost) .. " M", (bx1 + bx2) * 0.5, cy1 + 10 * s, 11.2 * s, "ocvB")
+
+		if isHov then
+			hoveredTower = tower
+			hoveredAnchorX = (bx1 + bx2) * 0.5
+		end
+	end
+
+	-- Placement hint badge above dock (hidden while hovering a tower tooltip so they never overlap)
+	if not hoveredTower then
+		if builderState.mode == "build" and builderState.tower then
+			setCol(C.emerald)
+			glText("Placing: " .. tostring(builderState.tower.name) .. "  [LMB Build • Shift Multi • RMB/Esc Cancel]", (x1 + x2) * 0.5, y2 + 12 * s, 11.5 * s, "ocvB")
+		elseif builderState.mode == "ability" and builderState.ability then
+			local abName = (builderState.ability == "emp") and "EMP Strike" or "Juno Pulse"
+			setCol(C.cyan)
+			glText("Targeting " .. abName .. "  [LMB Cast • RMB/Esc Cancel]", (x1 + x2) * 0.5, y2 + 12 * s, 11.5 * s, "ocvB")
+		end
+	else
+		drawTowerTooltip(hoveredTower, hoveredAnchorX, y2, s)
+	end
+end
+
+local function drawTacticalAndInspector(mx, my, s, metal, builderState)
+	local w = 304 * s
+	local x2 = S.vsx - 14 * s
+	local x1 = x2 - w
+	local y1 = 12 * s
+	local h = 80 * s
+	local y2 = y1 + h
+
+	R.tactical = { x1, y1, x2, y2 }
+	R.panels[#R.panels + 1] = R.tactical
+
+	drawPanel(x1, y1, x2, y2, 8 * s, C.bg, C.border, 1.4)
+	setCol(C.muted)
+	glText("TACTICAL ABILITIES", x1 + 12 * s, y2 - 12 * s, 9.8 * s, "ovB")
+
+	local frame = (spGetGameFrame and spGetGameFrame()) or 0
+	local empReady = numParam("td_emp_ready_frame", 0)
+	local empCdTotal = mathMax(1, numParam("td_emp_cooldown_frames", 1050))
+	local empRem = mathMax(0, empReady - frame)
+	local empIsReady = (empRem <= 0)
+
+	local junoReady = numParam("td_juno_ready_frame", 0)
+	local junoCdTotal = mathMax(1, numParam("td_juno_cooldown_frames", 750))
+	local junoRem = mathMax(0, junoReady - frame)
+	local junoIsReady = (junoRem <= 0)
+
+	local btnY1 = y1 + 10 * s
+	local btnY2 = y2 - 24 * s
+	local btnGap = 10 * s
+	local btnW = (w - 24 * s - btnGap) * 0.5
+
+	-- EMP Strike [Q]
+	local ex1 = x1 + 12 * s
+	local ex2 = ex1 + btnW
+	R.empBtn = { ex1, btnY1, ex2, btnY2 }
+	local empHover = inRect(mx, my, R.empBtn)
+	local empTargeting = (builderState.mode == "ability" and builderState.ability == "emp")
+	local empFill = empIsReady and (empHover and C.cyanHov or C.cyanBg) or C.bgDark
+	local empBorder = empTargeting and C.text or (empIsReady and C.cyan or C.borderSoft)
+	drawPanel(ex1, btnY1, ex2, btnY2, 5 * s, empFill, empBorder, (empIsReady or empTargeting) and 1.6 or 1.0)
+	if not empIsReady then
+		local frac = 1.0 - mathMin(1.0, empRem / empCdTotal)
+		setCol(C.cyan, 0.22)
+		glRect(ex1 + 2, btnY1 + 2, ex1 + 2 + (btnW - 4) * frac, btnY2 - 2)
+	end
+	setCol(empIsReady and C.text or C.muted)
+	glText("EMP STRIKE [Q]", (ex1 + ex2) * 0.5, (btnY1 + btnY2) * 0.5 + 8 * s, 11.2 * s, "ocvB")
+	if empTargeting then
+		setCol(C.cyan)
+		glText("SELECT TARGET", (ex1 + ex2) * 0.5, (btnY1 + btnY2) * 0.5 - 8 * s, 10.2 * s, "ocvB")
+	elseif empIsReady then
+		setCol(C.cyan)
+		glText("READY • STUN", (ex1 + ex2) * 0.5, (btnY1 + btnY2) * 0.5 - 8 * s, 10.2 * s, "ocvB")
+	else
+		setCol(C.muted)
+		glText(stringFormat("%.1fs", empRem / SIM_FPS), (ex1 + ex2) * 0.5, (btnY1 + btnY2) * 0.5 - 8 * s, 11.2 * s, "ocvB")
+	end
+
+	-- Juno Pulse [W]
+	local jx1 = ex2 + btnGap
+	local jx2 = jx1 + btnW
+	R.junoBtn = { jx1, btnY1, jx2, btnY2 }
+	local junoHover = inRect(mx, my, R.junoBtn)
+	local junoTargeting = (builderState.mode == "ability" and builderState.ability == "juno")
+	local junoFill = junoIsReady and (junoHover and C.junoHov or C.junoBg) or C.bgDark
+	local junoBorder = junoTargeting and C.gold or (junoIsReady and C.magenta or C.borderSoft)
+	drawPanel(jx1, btnY1, jx2, btnY2, 5 * s, junoFill, junoBorder, (junoIsReady or junoTargeting) and 1.6 or 1.0)
+	if not junoIsReady then
+		local frac = 1.0 - mathMin(1.0, junoRem / junoCdTotal)
+		setCol(C.magenta, 0.24)
+		glRect(jx1 + 2, btnY1 + 2, jx1 + 2 + (btnW - 4) * frac, btnY2 - 2)
+	end
+	setCol(junoIsReady and C.text or C.muted)
+	glText("JUNO PULSE [W]", (jx1 + jx2) * 0.5, (btnY1 + btnY2) * 0.5 + 8 * s, 11.2 * s, "ocvB")
+	if junoTargeting then
+		setCol(C.gold)
+		glText("SELECT TARGET", (jx1 + jx2) * 0.5, (btnY1 + btnY2) * 0.5 - 8 * s, 10.2 * s, "ocvB")
+	elseif junoIsReady then
+		setCol(C.gold)
+		glText("READY • REVEAL", (jx1 + jx2) * 0.5, (btnY1 + btnY2) * 0.5 - 8 * s, 10.2 * s, "ocvB")
+	else
+		setCol(C.muted)
+		glText(stringFormat("%.1fs", junoRem / SIM_FPS), (jx1 + jx2) * 0.5, (btnY1 + btnY2) * 0.5 - 8 * s, 11.2 * s, "ocvB")
+	end
+
+	-- Selected Tower Inspector Panel (stacked directly above Tactical Abilities)
+	R.inspector = nil
+	R.levelUpBtn = nil
+	R.sellBtn = nil
+
+	local uid = getSelectedTowerUnit()
+	if not uid then
+		return
+	end
+
+	local towerId = spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_tower_id")
+	local catEntry = towerId and S.catalogById[tostring(towerId)] or nil
+	local udID = spGetUnitDefID and spGetUnitDefID(uid) or (catEntry and catEntry.unitDefID) or 0
+	local ud = udID > 0 and UnitDefs and UnitDefs[udID] or nil
+	local towerName = (catEntry and catEntry.name) or (ud and ud.humanName) or tostring(towerId or "Tower")
+	local category = (catEntry and catEntry.category) or "basic"
+
+	local rank = mathFloor(tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_rank")) or 0)
+	local dmgMult = tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_dmg_mult")) or (1.0 + 0.10 * rank)
+	local dmgPct = mathFloor((dmgMult - 1.0) * 100 + 0.5)
+	local levelCost = mathFloor(tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_levelup_cost")) or 0)
+	local sellRefund = mathFloor(tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_sell_refund")) or 0)
+	local kills = mathFloor(tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_kills")) or 0)
+	local dmgDealt = tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_damage_dealt")) or 0
+	local exp = (spGetUnitExperience and spGetUnitExperience(uid)) or 0
+
+	local ih = 186 * s
+	local iy1 = y2 + 8 * s
+	local iy2 = iy1 + ih
+
+	R.inspector = { x1, iy1, x2, iy2 }
+	R.panels[#R.panels + 1] = R.inspector
+
+	drawPanel(x1, iy1, x2, iy2, 8 * s, C.bg, C.goldDim, 1.4)
+
+	-- Header: Unitpic + Name + Role
+	local picS = 40 * s
+	local picX1 = x1 + 12 * s
+	local picY2 = iy2 - 10 * s
+	local picY1 = picY2 - picS
+	drawUnitPic(udID, picX1, picY1, picX1 + picS, picY2, 1.0)
+	drawPanel(picX1, picY1, picX1 + picS, picY2, 0, nil, C.borderSoft, 1.0)
+
+	setCol(C.text)
+	glText(towerName, picX1 + picS + 10 * s, picY2 - 12 * s, 14.0 * s, "ovB")
+	setCol(C.muted)
+	glText(formatCategoryLabel(category) .. " Tower", picX1 + picS + 10 * s, picY2 - 30 * s, 10.8 * s, "ov")
+
+	-- Rank & Damage Bonus badges
+	local ry = picY1 - 18 * s
+	setCol(C.gold)
+	glText("RANK " .. tostring(rank) .. " / " .. tostring(MAX_RANK), x1 + 12 * s, ry, 12.2 * s, "ovB")
+	setCol(C.emerald)
+	glText("+" .. tostring(dmgPct) .. "% DMG", x2 - 12 * s, ry, 12.2 * s, "orvB")
+
+	-- XP Progress Bar
+	local xpY2 = ry - 11 * s
+	local xpY1 = xpY2 - 14 * s
+	local xpX1 = x1 + 12 * s
+	local xpX2 = x2 - 12 * s
+	drawPanel(xpX1, xpY1, xpX2, xpY2, 3 * s, C.track, C.borderSoft, 1.0)
+
+	local xpFrac = 1.0
+	local xpLabel = "MAX RANK"
+	if rank < MAX_RANK then
+		local curFloor = RANK_THRESHOLDS[rank] or 0
+		local nextTarget = RANK_THRESHOLDS[rank + 1] or (curFloor + 0.5)
+		local span = mathMax(0.01, nextTarget - curFloor)
+		xpFrac = mathMax(0, mathMin(1, (exp - curFloor) / span))
+		xpLabel = stringFormat("XP %d%%", mathFloor(xpFrac * 100 + 0.5))
+	end
+	if xpFrac > 0.01 then
+		local barCol = (rank >= MAX_RANK) and C.gold or C.cyan
+		setCol(barCol, 0.85)
+		glRect(xpX1 + 2, xpY1 + 2, xpX1 + 2 + (xpX2 - xpX1 - 4) * xpFrac, xpY2 - 2)
+	end
+	setCol(C.text)
+	glText(xpLabel, (xpX1 + xpX2) * 0.5, (xpY1 + xpY2) * 0.5, 9.8 * s, "ocvB")
+
+	-- Combat Stats Row (Kills + Damage Dealt)
+	local statY = xpY1 - 18 * s
+	setCol(C.muted)
+	glText("Kills: ", x1 + 12 * s, statY, 11.2 * s, "ov")
+	setCol(C.text)
+	glText(tostring(kills), x1 + 48 * s, statY, 11.8 * s, "ovB")
+
+	setCol(C.muted)
+	glText("Damage: ", x1 + 132 * s, statY, 11.2 * s, "ov")
+	setCol(C.text)
+	glText(formatCompactNum(dmgDealt), x2 - 12 * s, statY, 11.8 * s, "orvB")
+
+	-- Action Buttons: Force Level Up [U] and Sell [X]
+	local actY1 = iy1 + 10 * s
+	local actY2 = actY1 + 36 * s
+	local lvlW = (w - 24 * s - 8 * s) * 0.58
+	local sellW = (w - 24 * s - 8 * s) - lvlW
+
+	local lx1 = x1 + 12 * s
+	local lx2 = lx1 + lvlW
+	R.levelUpBtn = { lx1, actY1, lx2, actY2, uid, rank < MAX_RANK and metal >= levelCost }
+	local lvlHover = inRect(mx, my, R.levelUpBtn)
+	local canLvl = (rank < MAX_RANK and metal >= levelCost)
+	local lvlFill = canLvl and (lvlHover and C.emeraldHov or C.emeraldBg) or C.bgCardDim
+	local lvlBorder = (rank >= MAX_RANK) and C.goldDim or (canLvl and C.emerald or C.borderSoft)
+	drawPanel(lx1, actY1, lx2, actY2, 5 * s, lvlFill, lvlBorder, canLvl and 1.4 or 1.0)
+	if rank >= MAX_RANK then
+		setCol(C.gold)
+		glText("MAX RANK", (lx1 + lx2) * 0.5, (actY1 + actY2) * 0.5, 11.5 * s, "ocvB")
+	else
+		setCol(canLvl and C.text or C.muted)
+		glText("LEVEL UP [U]", (lx1 + lx2) * 0.5, (actY1 + actY2) * 0.5 + 7 * s, 10.6 * s, "ocvB")
+		setCol(canLvl and C.gold or C.red)
+		glText(tostring(levelCost) .. " M", (lx1 + lx2) * 0.5, (actY1 + actY2) * 0.5 - 7 * s, 10.8 * s, "ocvB")
+	end
+
+	local sx1 = lx2 + 8 * s
+	local sx2 = sx1 + sellW
+	R.sellBtn = { sx1, actY1, sx2, actY2, uid }
+	local sellHover = inRect(mx, my, R.sellBtn)
+	drawPanel(sx1, actY1, sx2, actY2, 5 * s, sellHover and C.redHov or C.redBg, C.red, 1.3)
+	setCol(C.text)
+	glText("SELL [X]", (sx1 + sx2) * 0.5, (actY1 + actY2) * 0.5 + 7 * s, 10.6 * s, "ocvB")
+	setCol(C.gold)
+	glText("+" .. tostring(sellRefund) .. " M", (sx1 + sx2) * 0.5, (actY1 + actY2) * 0.5 - 7 * s, 10.8 * s, "ocvB")
+end
+
+local function drawGameOverModal(mx, my, s)
+	R.gameOverModal = nil
+	R.dismissBtn = nil
+
+	local st = strParam("td_state", "PREP")
+	if (st ~= "VICTORY" and st ~= "DEFEAT") or S.modalDismissed then
+		return
+	end
+
+	-- Full-screen dim scrim
+	setCol(C.scrim)
+	glRect(0, 0, S.vsx, S.vsy)
+
+	local w = 460 * s
+	local h = 336 * s
+	local x1 = mathFloor((S.vsx - w) * 0.5)
+	local x2 = x1 + w
+	local y1 = mathFloor((S.vsy - h) * 0.5)
+	local y2 = y1 + h
+
+	R.gameOverModal = { x1, y1, x2, y2 }
+	R.panels[#R.panels + 1] = R.gameOverModal
+
+	local isVictory = (st == "VICTORY")
+	local accent = isVictory and C.gold or C.red
+	drawPanel(x1, y1, x2, y2, 12 * s, C.bgDark, accent, 2.2)
+
+	-- Title
+	setCol(accent)
+	glText(isVictory and "VICTORY" or "DEFEAT", (x1 + x2) * 0.5, y2 - 36 * s, 28 * s, "ocvB")
+
+	local curWave = numParam("td_wave", 0)
+	local totalWaves = numParam("td_total_waves", 30)
+	local survived = isVictory and curWave or mathMax(0, curWave - 1)
+	local subtitle = isVictory
+		and ("Cleared all " .. tostring(totalWaves > 0 and totalWaves or curWave) .. " waves!")
+		or ("Defenses breached on Wave " .. tostring(curWave))
+	setCol(C.muted)
+	glText(subtitle, (x1 + x2) * 0.5, y2 - 66 * s, 13.5 * s, "ocv")
+
+	-- Divider
+	setCol(accent, 0.45)
+	glRect(x1 + 28 * s, y2 - 84 * s, x2 - 28 * s, y2 - 82 * s)
+
+	-- Stats Rows
+	local stats = {
+		{ "Rounds Survived", tostring(survived), C.cyan },
+		{ "Total Kills", tostring(numParam("td_stats_kills", 0)), C.emerald },
+		{ "Creeps Leaked", tostring(numParam("td_stats_leaks", 0)), C.red },
+		{ "Towers Built", tostring(numParam("td_stats_towers_built", 0)), C.text },
+		{ "Total Metal Earned", tostring(numParam("td_stats_total_metal_earned", 0)) .. " M", C.gold },
+	}
+
+	local rowY = y2 - 110 * s
+	for i = 1, #stats do
+		local item = stats[i]
+		drawPanel(x1 + 28 * s, rowY - 14 * s, x2 - 28 * s, rowY + 14 * s, 4 * s, C.bgCard, C.borderSoft, 1.0)
+		setCol(C.muted)
+		glText(item[1], x1 + 42 * s, rowY, 13.0 * s, "ov")
+		setCol(item[3])
+		glText(item[2], x2 - 42 * s, rowY, 14.0 * s, "orvB")
+		rowY = rowY - 34 * s
+	end
+
+	-- Dismiss Button
+	local bx1 = x1 + 90 * s
+	local bx2 = x2 - 90 * s
+	local by1 = y1 + 18 * s
+	local by2 = by1 + 36 * s
+	R.dismissBtn = { bx1, by1, bx2, by2 }
+	local hov = inRect(mx, my, R.dismissBtn)
+	drawPanel(bx1, by1, bx2, by2, 6 * s, hov and C.bgCardHover or C.bgCard, accent, 1.4)
+	setCol(C.text)
+	glText("Inspect Arena", (bx1 + bx2) * 0.5, (by1 + by2) * 0.5, 13.0 * s, "ocvB")
+end
+
+--------------------------------------------------------------------------------
+-- Actions (Shared by Clicks & Hotkeys)
+--------------------------------------------------------------------------------
+local function triggerSendWave()
+	if strParam("td_state", "PREP") == "PREP" and spSendLuaRulesMsg then
+		spSendLuaRulesMsg("td_send_now")
+		return true
+	end
+	return false
+end
+
+local function cyclePrepMode()
+	local cur = strParam("td_prep_mode", "timed")
+	local nextMode = "manual"
+	if cur == "manual" then
+		nextMode = "auto"
+	elseif cur == "auto" then
+		nextMode = "timed"
+	end
+	if spSendLuaRulesMsg then
+		spSendLuaRulesMsg("td_prep_mode:" .. nextMode)
+	end
+	return true
+end
+
+local function triggerAbility(kind)
+	local frame = (spGetGameFrame and spGetGameFrame()) or 0
+	local readyFrame = (kind == "emp") and numParam("td_emp_ready_frame", 0) or numParam("td_juno_ready_frame", 0)
+	if frame < readyFrame then
+		return false
+	end
+	if WG and WG.TDBuilder and WG.TDBuilder.startAbility then
+		local bs = getBuilderState()
+		if bs.mode == "ability" and bs.ability == kind then
+			WG.TDBuilder.cancel()
+		else
+			WG.TDBuilder.startAbility(kind)
+		end
+		return true
+	end
+	return false
+end
+
+local function triggerBuildByIndex(idx)
+	local activeTowers = S.towersByCategory[S.activeCategory] or {}
+	local tower = activeTowers[idx]
+	if not tower then
+		return false
+	end
+	if WG and WG.TDBuilder and WG.TDBuilder.startBuild then
+		local bs = getBuilderState()
+		if bs.mode == "build" and bs.tower and bs.tower.id == tower.id then
+			WG.TDBuilder.cancel()
+		else
+			WG.TDBuilder.startBuild(tower)
+		end
+		return true
+	end
+	return false
+end
+
+local function triggerLevelUpSelected()
+	local uid = getSelectedTowerUnit()
+	if not uid or not spSendLuaRulesMsg then
+		return false
+	end
+	local rank = mathFloor(tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_rank")) or 0)
+	if rank >= MAX_RANK then
+		return false
+	end
+	spSendLuaRulesMsg("td_levelup:" .. tostring(uid))
+	return true
+end
+
+local function triggerSellSelected()
+	local uid = getSelectedTowerUnit()
+	if not uid or not spSendLuaRulesMsg then
+		return false
+	end
+	spSendLuaRulesMsg("td_sell:" .. tostring(uid))
+	return true
+end
+
+--------------------------------------------------------------------------------
+-- Widget Callins
+--------------------------------------------------------------------------------
+function widget:ViewResize(w, h)
+	S.vsx = mathMax(640, tonumber(w) or 1920)
+	S.vsy = mathMax(480, tonumber(h) or 1080)
+	S.scale = mathMax(0.75, mathMin(1.25, S.vsy / 1080.0))
+end
+
+function widget:Initialize()
+	if not isTdMode() then
+		widgetHandler:RemoveWidget(self)
+		return
+	end
+
+	S.tdActive = true
+	S.startTimer = spGetTimer and spGetTimer() or nil
+	S.elapsed = 0
+	S.pollAccum = 0
+	S.modalDismissed = false
+
+	if spGetViewGeometry then
+		local w, h = spGetViewGeometry()
+		widget:ViewResize(w, h)
+	end
+
+	pollGameRules()
+
+	WG = WG or {}
+	WG.TDHud = {
+		isPointInside = isPointInsideHud,
+	}
+end
+
+function widget:Shutdown()
+	if WG and WG.TDHud then
+		WG.TDHud = nil
+	end
+end
+
+function widget:GameStart()
+	if S.tdActive then
+		pollGameRules()
+	end
+end
+
+function widget:Update(dt)
+	if not S.tdActive then
+		return
+	end
+	if S.startTimer and spGetTimer and spDiffTimers then
+		S.elapsed = spDiffTimers(spGetTimer(), S.startTimer)
+	else
+		S.elapsed = S.elapsed + (dt or 0)
+	end
+
+	S.pollAccum = S.pollAccum + (dt or 0)
+	if S.pollAccum >= 0.15 then
+		S.pollAccum = 0
+		pollGameRules()
+	end
+end
+
+function widget:DrawScreen()
+	if not S.tdActive then
+		return
+	end
+	if spIsGUIHidden and spIsGUIHidden() then
+		return
+	end
+
+	R.panels = {}
+	local mx, my = 0, 0
+	if spGetMouseState then
+		mx, my = spGetMouseState()
+	end
+	local s = S.scale
+	local metal = getCurrentMetal()
+	local builderState = getBuilderState()
+
+	drawTopBar(mx, my, s, metal)
+	drawToastBanner(s)
+	drawNextWaveCard(s)
+	drawBuildDock(mx, my, s, metal, builderState)
+	drawTacticalAndInspector(mx, my, s, metal, builderState)
+	drawGameOverModal(mx, my, s)
+
+	glColor(1, 1, 1, 1)
+end
+
+function widget:MousePress(mx, my, button)
+	if not S.tdActive then
+		return false
+	end
+	if spIsGUIHidden and spIsGUIHidden() then
+		return false
+	end
+
+	-- Victory / Defeat modal captures all input until dismissed
+	if R.gameOverModal and not S.modalDismissed then
+		if button == 1 and inRect(mx, my, R.dismissBtn) then
+			S.modalDismissed = true
+		end
+		return true
+	end
+
+	if not isPointInsideHud(mx, my) then
+		return false
+	end
+
+	-- Right-click inside HUD cancels active builder/ability mode & consumes click
+	if button == 3 then
+		if WG and WG.TDBuilder and WG.TDBuilder.cancel then
+			WG.TDBuilder.cancel()
+		end
+		return true
+	end
+
+	if button == 1 then
+		if inRect(mx, my, R.sendBtn) then
+			triggerSendWave()
+			return true
+		end
+		if inRect(mx, my, R.prepBtn) then
+			cyclePrepMode()
+			return true
+		end
+
+		for i = 1, #R.tabBtns do
+			local tb = R.tabBtns[i]
+			if inRect(mx, my, tb) then
+				S.activeCategory = tb[5]
+				return true
+			end
+		end
+
+		for i = 1, #R.towerBtns do
+			local btn = R.towerBtns[i]
+			if inRect(mx, my, btn) then
+				local tower = btn[5]
+				if WG and WG.TDBuilder and WG.TDBuilder.startBuild then
+					local bs = getBuilderState()
+					if bs.mode == "build" and bs.tower and bs.tower.id == tower.id then
+						WG.TDBuilder.cancel()
+					else
+						WG.TDBuilder.startBuild(tower)
+					end
+				end
+				return true
+			end
+		end
+
+		if inRect(mx, my, R.empBtn) then
+			triggerAbility("emp")
+			return true
+		end
+		if inRect(mx, my, R.junoBtn) then
+			triggerAbility("juno")
+			return true
+		end
+
+		if R.levelUpBtn and inRect(mx, my, R.levelUpBtn) then
+			if R.levelUpBtn[6] and spSendLuaRulesMsg then
+				spSendLuaRulesMsg("td_levelup:" .. tostring(R.levelUpBtn[5]))
+			end
+			return true
+		end
+		if R.sellBtn and inRect(mx, my, R.sellBtn) then
+			if spSendLuaRulesMsg then
+				spSendLuaRulesMsg("td_sell:" .. tostring(R.sellBtn[5]))
+			end
+			return true
+		end
+	end
+
+	-- Consume all clicks inside HUD panels so ground orders never leak through
+	return true
+end
+
+function widget:KeyPress(key, mods, isRepeat)
+	if not S.tdActive or isRepeat then
+		return false
+	end
+	if spIsGUIHidden and spIsGUIHidden() then
+		return false
+	end
+	if spIsUserWriting and spIsUserWriting() then
+		return false
+	end
+	if WG and WG.chat and WG.chat.isInputActive and WG.chat.isInputActive() then
+		return false
+	end
+	if mods and (mods.ctrl or mods.alt or mods.meta) then
+		return false
+	end
+
+	-- Escape cancels placement / ability targeting (without opening pause menu)
+	if key == 27 then
+		if WG and WG.TDBuilder and WG.TDBuilder.isActive and WG.TDBuilder.isActive() then
+			WG.TDBuilder.cancel()
+			return true
+		end
+		return false
+	end
+
+	-- Number keys 1..9 select towers in active tab
+	if key >= 49 and key <= 57 then
+		local idx = key - 48
+		if triggerBuildByIndex(idx) then
+			return true
+		end
+		return false
+	end
+
+	if key == 113 then -- Q: EMP Strike
+		triggerAbility("emp")
+		return true
+	elseif key == 119 then -- W: Juno Pulse
+		triggerAbility("juno")
+		return true
+	elseif key == 117 then -- U: Force Level Up selected tower
+		if triggerLevelUpSelected() then
+			return true
+		end
+	elseif key == 120 then -- X: Sell selected tower
+		if triggerSellSelected() then
+			return true
+		end
+	elseif key == 32 then -- Space: Send Wave Now during Prep
+		if triggerSendWave() then
+			return true
+		end
+	end
+
+	return false
+end
