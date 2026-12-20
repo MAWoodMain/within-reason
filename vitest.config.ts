@@ -7,7 +7,7 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   resolve: {
     alias: {
-      '@within-reason/shared': path.resolve(rootDir, 'shared/src/types.ts'),
+      '@within-reason/shared': path.resolve(rootDir, 'shared/src/index.ts'),
     },
   },
   test: {

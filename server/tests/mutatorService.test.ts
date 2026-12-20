@@ -12,6 +12,7 @@ import {
   buildDeterministicZip,
   MutatorService,
   TIER_START_FEATURE_ID,
+  validateStandaloneUnitDir,
 } from '../src/mutators/index.js';
 import type { MatchControllerContext } from '../src/index.js';
 import {
@@ -20,7 +21,24 @@ import {
   type CustomMatchControllerContextExtension,
   MatchRunner,
 } from '../src/orchestrator/matchRunner.js';
-import type { RoomState } from '@within-reason/shared';
+import {
+  detectTdDomainCoverageWarnings,
+  parseTdCsvList,
+  TD_BUILTIN_CREEPS,
+  TD_BUILTIN_TOWERS,
+  TD_DEFAULT_MOD_OPTIONS,
+  TD_DIFFICULTIES,
+  TD_DOMAINS,
+  TD_LAYOUTS,
+  TD_MAP_FILE_NAME,
+  TD_MAP_NAME,
+  TD_MODE_PACK_ID,
+  TD_PREP_MODES,
+  TD_TOWER_CATEGORIES,
+  TD_WAVE_PRESETS,
+  type BarMutatorUnitSummary,
+  type RoomState,
+} from '@within-reason/shared';
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -2779,5 +2797,343 @@ describe('MutatorService standalone units & validation', () => {
     const units = svc.listUnits('standard');
     expect(units.map((u) => u.id)).toEqual(['zzz_grp_valid']);
     expect(units[0].group).toBe('Custom Pack');
+  });
+
+  it('exposes curated TD catalog constants, CSV parsing, and domain coverage warnings', () => {
+    expect(TD_MAP_NAME).toBe('Full Metal Plate 1.7');
+    expect(TD_MAP_FILE_NAME).toBe('full_metal_plate_1.7.sd7');
+    expect(TD_MODE_PACK_ID).toBe('tower-defense');
+
+    expect(TD_LAYOUTS.map((l) => l.id)).toEqual([
+      'serpentine',
+      'spiral',
+      'dual_merge',
+      'u_bend',
+    ]);
+    expect(TD_DOMAINS.map((d) => d.id)).toEqual([
+      'standard',
+      'swarm',
+      'fast',
+      'armored',
+      'stealth',
+      'air',
+      'boss',
+    ]);
+    expect(TD_TOWER_CATEGORIES.map((c) => c.id)).toEqual([
+      'basic',
+      'splash',
+      'heavy',
+      'anti_air',
+      'support',
+    ]);
+    expect(TD_WAVE_PRESETS.map((w) => w.id)).toEqual([
+      'quick_15',
+      'standard_30',
+      'endless',
+    ]);
+    expect(TD_DIFFICULTIES.map((d) => d.id)).toEqual([
+      'casual',
+      'normal',
+      'hard',
+      'insane',
+    ]);
+    expect(TD_PREP_MODES.map((p) => p.id)).toEqual(['timed', 'manual', 'auto']);
+
+    expect(TD_BUILTIN_TOWERS).toHaveLength(14);
+    expect(new Set(TD_BUILTIN_TOWERS.map((t) => t.id)).size).toBe(14);
+    for (const t of TD_BUILTIN_TOWERS) {
+      expect(t.id).toMatch(/^zzz_td_twr_/);
+      expect(t.cost).toBeGreaterThan(0);
+    }
+    const mercury = TD_BUILTIN_TOWERS.find((t) => t.id === 'zzz_td_twr_mercury');
+    expect(mercury?.rangeOverride).toBe(1600);
+    const sensor = TD_BUILTIN_TOWERS.find((t) => t.id === 'zzz_td_twr_sensor');
+    expect(sensor?.counters).toContain('stealth');
+
+    expect(TD_BUILTIN_CREEPS).toHaveLength(16);
+    expect(new Set(TD_BUILTIN_CREEPS.map((c) => c.id)).size).toBe(16);
+    for (const c of TD_BUILTIN_CREEPS) {
+      expect(c.id).toMatch(/^zzz_td_crp_/);
+      expect(c.baseHp).toBeGreaterThan(0);
+      expect(c.baseSpeed).toBeGreaterThan(0);
+    }
+    const coveredDomains = new Set(TD_BUILTIN_CREEPS.flatMap((c) => c.domains));
+    expect([...coveredDomains].sort()).toEqual(
+      ['air', 'armored', 'boss', 'fast', 'standard', 'stealth', 'swarm'].sort(),
+    );
+
+    expect(TD_DEFAULT_MOD_OPTIONS.td_mode).toBe('1');
+    expect(TD_DEFAULT_MOD_OPTIONS.td_layout).toBe('serpentine');
+    expect(TD_DEFAULT_MOD_OPTIONS.deathmode).toBe('neverend');
+    expect(TD_DEFAULT_MOD_OPTIONS.globallos).toBe('1');
+
+    expect(parseTdCsvList(undefined, ['a', 'b'])).toEqual(['a', 'b']);
+    expect(parseTdCsvList(' zzz_a , zzz_b , zzz_a , ', ['fallback'])).toEqual([
+      'zzz_a',
+      'zzz_b',
+    ]);
+    expect(parseTdCsvList('', ['fallback'])).toEqual([]);
+
+    const allIds = TD_BUILTIN_TOWERS.map((t) => t.id);
+    expect(
+      detectTdDomainCoverageWarnings(allIds, ['standard', 'air', 'stealth']),
+    ).toEqual([]);
+
+    const noAntiAir = allIds.filter(
+      (id) => !['zzz_td_twr_flak', 'zzz_td_twr_cir', 'zzz_td_twr_mercury'].includes(id),
+    );
+    const airWarn = detectTdDomainCoverageWarnings(noAntiAir, ['standard', 'air']);
+    expect(airWarn.some((w) => /air/i.test(w))).toBe(true);
+
+    const noSensor = allIds.filter((id) => id !== 'zzz_td_twr_sensor');
+    const stealthWarn = detectTdDomainCoverageWarnings(noSensor, ['standard', 'stealth']);
+    expect(stealthWarn.some((w) => /stealth/i.test(w))).toBe(true);
+
+    const customStealthTower: BarMutatorUnitSummary = {
+      id: 'zzz_custom_detector',
+      name: 'Custom Detector',
+      kind: 'building',
+      description: 'Detects stealth',
+      modes: ['td'],
+      td: {
+        role: 'tower',
+        category: 'support',
+        cost: 120,
+        counters: ['stealth'],
+      },
+    };
+    expect(
+      detectTdDomainCoverageWarnings(
+        [...noSensor, 'zzz_custom_detector'],
+        ['standard', 'stealth'],
+        [customStealthTower],
+      ),
+    ).toEqual([]);
+  });
+
+  it('validates custom TD tower/creep unit.json manifests, scopes listUnits("td"), and emits zzz_td_custom_packs.lua', () => {
+    const { mutatorsDir, cacheDir } = createEnv();
+
+    const writeStandaloneTdUnit = (
+      id: string,
+      manifestExtra: Record<string, unknown>,
+      kind: 'unit' | 'building' = 'building',
+    ): string => {
+      const unitDir = path.join(mutatorsDir, 'units', id);
+      fs.mkdirSync(path.join(unitDir, 'units'), { recursive: true });
+      fs.writeFileSync(
+        path.join(unitDir, 'unit.json'),
+        JSON.stringify({
+          id,
+          name: `Unit ${id}`,
+          kind,
+          description: `TD test ${id}`,
+          ...manifestExtra,
+        }),
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(unitDir, 'units', `${id}.lua`),
+        `return { ${id} = { health = 500 } }\n`,
+        'utf8',
+      );
+      return unitDir;
+    };
+
+    // 1. Valid TD tower
+    const towerDir = writeStandaloneTdUnit('zzz_td_pack_dart', {
+      group: 'BTD Towers',
+      modes: ['td'],
+      td: {
+        role: 'tower',
+        category: 'basic',
+        cost: 200,
+        footprint: [2, 2],
+        counters: ['standard', 'fast'],
+        levelCostMult: 0.65,
+        sellRefundRatio: 0.75,
+        packTag: 'btd',
+      },
+    });
+    const towerParsed = JSON.parse(
+      fs.readFileSync(path.join(towerDir, 'unit.json'), 'utf8'),
+    ) as BarMutatorUnitSummary;
+    const towerCheck = validateStandaloneUnitDir(
+      towerDir,
+      'zzz_td_pack_dart',
+      towerParsed,
+      [],
+    );
+    expect(towerCheck.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+
+    // 2. Valid TD creep with splitInto
+    const creepDir = writeStandaloneTdUnit(
+      'zzz_td_pack_blue_bloon',
+      {
+        group: 'BTD Bloons',
+        modes: ['td'],
+        td: {
+          role: 'creep',
+          domains: ['swarm'],
+          tier: 1,
+          hp: 100,
+          speed: 70,
+          bounty: 5,
+          livesCost: 1,
+          splitInto: { unitId: 'zzz_btd_red', count: 2 },
+          packTag: 'btd',
+        },
+      },
+      'unit',
+    );
+    const creepParsed = JSON.parse(
+      fs.readFileSync(path.join(creepDir, 'unit.json'), 'utf8'),
+    ) as BarMutatorUnitSummary;
+    const creepCheck = validateStandaloneUnitDir(
+      creepDir,
+      'zzz_td_pack_blue_bloon',
+      creepParsed,
+      [],
+    );
+    expect(creepCheck.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+
+    // 3. Invalid TD manifests: negative cost, unknown category, unknown domain, invalid splitInto.count <= 0
+    const badCostDir = writeStandaloneTdUnit('zzz_td_bad_cost', {
+      modes: ['td'],
+      td: { role: 'tower', category: 'basic', cost: -50 },
+    });
+    const badCatDir = writeStandaloneTdUnit('zzz_td_bad_cat', {
+      modes: ['td'],
+      td: { role: 'tower', category: 'orbital_nuke', cost: 100 },
+    });
+    const badDomainDir = writeStandaloneTdUnit(
+      'zzz_td_bad_domain',
+      {
+        modes: ['td'],
+        td: { role: 'creep', domains: ['alien_void'], tier: 1, hp: 100, speed: 60, bounty: 5 },
+      },
+      'unit',
+    );
+    const badSplitDir = writeStandaloneTdUnit(
+      'zzz_td_bad_split',
+      {
+        modes: ['td'],
+        td: {
+          role: 'creep',
+          domains: ['swarm'],
+          tier: 1,
+          hp: 100,
+          speed: 60,
+          bounty: 5,
+          splitInto: { unitId: 'zzz_btd_red', count: 0 },
+        },
+      },
+      'unit',
+    );
+
+    const svc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+
+    // Mode filtering: TD units appear in listUnits('td'), NOT listUnits('standard')
+    const tdUnits = svc.listUnits('td');
+    const stdUnits = svc.listUnits('standard');
+    expect(tdUnits.map((u) => u.id)).toEqual([
+      'zzz_td_pack_blue_bloon',
+      'zzz_td_pack_dart',
+    ]);
+    expect(stdUnits.map((u) => u.id)).not.toContain('zzz_td_pack_dart');
+    expect(stdUnits.map((u) => u.id)).not.toContain('zzz_td_pack_blue_bloon');
+    expect(tdUnits[0].td).toEqual({
+      role: 'creep',
+      domains: ['swarm'],
+      tier: 1,
+      hp: 100,
+      speed: 70,
+      bounty: 5,
+      livesCost: 1,
+      splitInto: { unitId: 'zzz_btd_red', count: 2 },
+      packTag: 'btd',
+    });
+    expect(tdUnits[1].td).toEqual({
+      role: 'tower',
+      category: 'basic',
+      cost: 200,
+      footprint: [2, 2],
+      counters: ['standard', 'fast'],
+      levelCostMult: 0.65,
+      sellRefundRatio: 0.75,
+      packTag: 'btd',
+    });
+
+    // Invalid TD units fail validateAll & validateStandaloneUnitDir
+    for (const [id, dir] of [
+      ['zzz_td_bad_cost', badCostDir],
+      ['zzz_td_bad_cat', badCatDir],
+      ['zzz_td_bad_domain', badDomainDir],
+      ['zzz_td_bad_split', badSplitDir],
+    ] as const) {
+      const report = svc.validateAll([id]);
+      expect(report.ok).toBe(false);
+      expect(report.diagnostics.some((d) => d.severity === 'error')).toBe(true);
+
+      const rawBad = JSON.parse(
+        fs.readFileSync(path.join(dir, 'unit.json'), 'utf8'),
+      ) as BarMutatorUnitSummary;
+      const directRes = validateStandaloneUnitDir(dir, id, rawBad, []);
+      expect(directRes.diagnostics.some((d) => d.severity === 'error')).toBe(true);
+    }
+
+    // 4. Mode archive composition for 'tower-defense' with gameMode='td' emits zzz_td_custom_packs.lua
+    const tdModeDir = path.join(mutatorsDir, 'tower-defense');
+    fs.mkdirSync(path.join(tdModeDir, 'luarules', 'gadgets'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tdModeDir, 'pack.json'),
+      JSON.stringify({
+        id: 'tower-defense',
+        name: 'Tower Defense',
+        shortName: 'TD',
+        version: 'td-v1',
+        mutator: 'TowerDefense',
+        kind: 'mode',
+        description: 'Co-op Tower Defense mode pack',
+        units: [],
+      }),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(tdModeDir, 'luarules', 'gadgets', 'zzz_td_stub.lua'),
+      '-- stub\n',
+      'utf8',
+    );
+
+    const builtTd = svc.buildModeArchiveForGameType(
+      'tower-defense',
+      'Beyond All Reason test-28000',
+      'room-td-custom',
+      ['zzz_td_pack_dart', 'zzz_td_pack_blue_bloon'],
+      'td',
+    );
+    execFileSync('unzip', ['-t', builtTd.archivePath], { stdio: 'pipe' });
+
+    const pyOut = execFileSync(
+      'python3',
+      [
+        '-c',
+        'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps({n: zf.read(n).decode("utf-8") for n in zf.namelist() if n.endswith((".lua", ".json"))}))',
+        builtTd.archivePath,
+      ],
+      { encoding: 'utf8' },
+    );
+    const zipTexts = JSON.parse(pyOut) as Record<string, string>;
+    const customPacksLua = zipTexts['luarules/configs/zzz_td_custom_packs.lua'];
+    expect(customPacksLua).toBeDefined();
+    expect(customPacksLua).toContain('zzz_td_pack_dart');
+    expect(customPacksLua).toContain('zzz_td_pack_blue_bloon');
+    expect(customPacksLua).toContain('splitInto');
+    expect(customPacksLua).toContain('zzz_btd_red');
+    expect(customPacksLua).toContain('count = 2');
   });
 });

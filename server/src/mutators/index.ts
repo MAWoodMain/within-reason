@@ -10,7 +10,9 @@ export {
   hasValidImageMagic,
   inspectUnitDefLua,
   parseS3oHeader,
+  parseTdManifestConfig,
   STANDALONE_UNIT_ID_RE,
+  VALID_UNIT_MODES,
   validateBuilderGroupReferences,
   validateStandaloneUnitDir,
 } from './unitValidator.js';
