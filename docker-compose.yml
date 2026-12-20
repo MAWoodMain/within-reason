@@ -12,6 +12,12 @@ services:
       WITHIN_REASON_HOST_SECRET: "${WITHIN_REASON_HOST_SECRET:?Set WITHIN_REASON_HOST_SECRET before starting}"
       WITHIN_REASON_ADMIN_TOKEN: "${WITHIN_REASON_ADMIN_TOKEN:-}"
       WITHIN_REASON_ARCHIVE_MAX_GB: "${WITHIN_REASON_ARCHIVE_MAX_GB:-10}"
+      # Multi-lobby server pool & lifecycle (uses network_mode: host):
+      # Default is 1 (uses UDP BAR_HOST_PORT, i.e. 8452).
+      # Example: 5 concurrent matches use UDP 8452-8456 (forward UDP 8452-8460 on your router for headroom).
+      WITHIN_REASON_MAX_GAME_SERVERS: "${WITHIN_REASON_MAX_GAME_SERVERS:-1}"
+      WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES: "${WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES:-15}"
+      WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS: "${WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS:-60}"
     volumes:
       # Stores /data/cache and the /data/match-archive rolling archive
       - /mnt/user/appdata/within-reason:/data

@@ -7,7 +7,7 @@ This guide covers deploying `ghcr.io/mawoodmain/within-reason:latest` on Unraid 
 | Traffic | Port / Protocol | Exposure | Purpose |
 |---|---|---|---|
 | Web UI & WebSockets | `8453/TCP` | **LAN / Nginx Reverse Proxy only** | Lobby web UI, authenticated API, `/ws`, `/downloads/*` |
-| BAR Game Server | `8452/UDP` | **Port-forward on Router -> Unraid IP** | Stock BAR client UDP gameplay connection (`spring-dedicated`) |
+| BAR Game Server(s) | `8452/UDP` (default `1` server) or `8452–8456/UDP` (example `5` servers; `8452–8460/UDP` headroom) | **Port-forward on Router -> Unraid IP** | Stock BAR client UDP gameplay connections (`spring-dedicated`) |
 
 ## 1. Unraid Docker Container Configuration
 
@@ -32,20 +32,27 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 | Variable | Value | Notes |
 |---|---|---|
 | `PORT` | `8453` | HTTP/WebSocket listen port (Host mode) |
-| `BAR_HOST_PORT` | `8452` | UDP port for `spring-dedicated` |
+| `BAR_HOST_PORT` | `8452` | First UDP port for `spring-dedicated` (multi-lobby pool allocates consecutive ports starting here) |
 | `BAR_HOST_IP` | `game.example.com` | Public hostname sent to players' BAR launchers for UDP connect |
 | `TRUST_PROXY` | `1` | Trust Nginx `X-Forwarded-For` / `X-Forwarded-Proto` for rate limiting & `Secure` cookies |
-| `WITHIN_REASON_HOST_SECRET` | `<strong-random-passphrase>` | Required secret to unlock the Host Console and upload replays (legacy `BAR_RESUME_HOST_SECRET` also accepted as fallback) |
-| `WITHIN_REASON_ADMIN_TOKEN` | `<admin-bearer-token>` | Required secret token securing both the `/admin` Web Portal and the Bearer-authenticated Machine API (`npm run fetch:matches`) |
+| `WITHIN_REASON_HOST_SECRET` | `<strong-random-passphrase>` | Required secret to unlock room creation and upload replays (legacy `BAR_RESUME_HOST_SECRET` also accepted as fallback) |
+| `WITHIN_REASON_ADMIN_TOKEN` | `<admin-bearer-token>` | Required secret token securing both the `/admin` Web Portal (Live Lobbies & Match Archive) and the Bearer-authenticated Machine API (`npm run fetch:matches`) |
 | `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Maximum rolling size (in GB) for the match archive stored at `/data/match-archive` inside `/data` (auto-prunes oldest unpinned matches when exceeded) |
+| `WITHIN_REASON_MAX_GAME_SERVERS` | `1` *(example: `5`)* | Maximum concurrent game servers. Defaults to `1` (`8452/UDP`). Example: `5` uses UDP `8452–8456` (router forwarding `8452–8460` leaves headroom) |
+| `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies automatically close |
+| `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Seconds before host privileges migrate to another connected player after an unexpected disconnect |
 
 ## 2. Router Port Forwarding
 
-Forward **only** the UDP game port on your router:
+Forward **only** the UDP game port(s) on your router:
 
-- **External Port:** `8452` (UDP)
-- **Internal IP:** `<Unraid LAN IP>`
-- **Internal Port:** `8452` (UDP)
+- **Single server (`WITHIN_REASON_MAX_GAME_SERVERS=1`, default):**
+  - **External Port:** `8452` (UDP)
+  - **Internal IP:** `<Unraid LAN IP>`
+  - **Internal Port:** `8452` (UDP)
+- **Multi-lobby (`WITHIN_REASON_MAX_GAME_SERVERS=5` example):**
+  - Forward the contiguous UDP range **`8452–8456`** (1:1 external → internal `<Unraid LAN IP>`).
+  - Forwarding **`8452–8460`** (UDP) provides headroom for up to 9 concurrent servers without needing to edit router rules when tuning `WITHIN_REASON_MAX_GAME_SERVERS`.
 
 Do **not** port-forward TCP `8453` directly; expose the web UI exclusively through HTTPS on your Nginx reverse proxy.
 
@@ -100,9 +107,9 @@ If using **Nginx Proxy Manager**:
 
 ## 5. First-Time Player Setup
 
-1. Host unlocks `https://play.example.com` with `WITHIN_REASON_HOST_SECRET`, creates a **Custom Game**, **MOBA (Rift)**, or **Resume Replay** room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + room passcode.
-2. Friends open the invite URL, enter the room passcode (as a player or spectator), and immediately see the **Launcher** button (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
-3. Once `install-uri` is run once, clicking **Launch BAR** automatically downloads any missing map or `.sdz` mutator into an isolated cache and opens their stock BAR client directly into the match over `game.example.com:8452/UDP`.
+1. Host unlocks `https://play.example.com` with `WITHIN_REASON_HOST_SECRET`, creates a **Standard**, **MOBA (Rift)**, **Tower Defense**, or **Resume Replay** room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + optional room passcode.
+2. Friends open the invite URL, enter the room passcode if required (as a player or spectator), and immediately see the **Launcher** button (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
+3. Once `install-uri` is run once, clicking **Launch BAR** automatically downloads any missing map or `.sdz` mutator into an isolated cache and opens their stock BAR client directly into the match over `game.example.com` (on the match's assigned UDP port, starting at `8452`).
 
 ## 6. Updating the Container & Verifying Admin Telemetry
 
@@ -110,8 +117,8 @@ If using **Nginx Proxy Manager**:
 2. In Unraid WebGUI → **Docker**:
    - Click **Check for Updates**.
    - On the `within-reason` row, click **apply update** and wait for `"The command finished successfully!"`.
-3. To add or rotate `WITHIN_REASON_ADMIN_TOKEN` (or `WITHIN_REASON_ARCHIVE_MAX_GB`), click `within-reason` → **Edit**, update the variable, click **Apply**, and wait for recreation.
-4. Verify the live Admin API from your workstation (after setting `WITHIN_REASON_URL` and `WITHIN_REASON_ADMIN_TOKEN` in your shell env or git-ignored `.env.local`):
+3. To add or rotate `WITHIN_REASON_ADMIN_TOKEN`, `WITHIN_REASON_ARCHIVE_MAX_GB`, or multi-lobby settings (`WITHIN_REASON_MAX_GAME_SERVERS`, `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES`, `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS`), click `within-reason` → **Edit**, update the variable, click **Apply**, and wait for recreation.
+4. Open `https://play.example.com/#admin` to monitor **Live Lobbies** (server pool capacity, system CPU/RAM/RSS/replay buffer, waiting & active rooms, and emergency **Stop Match** / **Close Lobby** controls) as well as archived match telemetry, or verify the live Admin API from your workstation (after setting `WITHIN_REASON_URL` and `WITHIN_REASON_ADMIN_TOKEN` in your shell env or git-ignored `.env.local`):
    ```bash
    npm run fetch:matches -- --storage
    npm run fetch:matches -- --list --limit 10

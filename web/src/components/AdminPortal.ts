@@ -1,5 +1,7 @@
 import {
   type AdminAnalyticsSummary,
+  type AdminLiveRoomSummary,
+  type AdminLiveRoomsResponse,
   type AdminMatchDetailResponse,
   type AdminMatchesQuery,
   type CustomGameMode,
@@ -8,17 +10,21 @@ import {
   type MatchBugReport,
   type MatchInterviewDifficulty,
   type MatchInterviewSubmission,
+  type MatchStatus,
   type MatchTelemetrySnapshot,
   TD_BUILTIN_TOWERS,
 } from '@within-reason/shared';
 
 import {
+  adminCloseRoom,
   adminLogin,
   adminLogout,
+  adminStopRoom,
   ApiError,
   deleteAdminMatch,
   fetchAdminAnalytics,
   fetchAdminAuthStatus,
+  fetchAdminLiveRooms,
   fetchAdminMatchDetail,
   fetchAdminMatches,
   fetchAdminStorage,
@@ -132,6 +138,66 @@ function formatModeBadge(mode: CustomGameMode): string {
   return 'STD';
 }
 
+const LIVE_ROOMS_REFRESH_INTERVAL_MS = 10_000;
+
+const ACTIVE_MATCH_STATUSES = new Set<MatchStatus>([
+  'WAITING_FOR_CLIENTS',
+  'REPLAYING_DEMO',
+  'SYNC_BARRIER',
+  'LIVE',
+]);
+
+export function isLiveRoomMatchActive(
+  room: Pick<AdminLiveRoomSummary, 'matchStatus'>,
+): boolean {
+  return ACTIVE_MATCH_STATUSES.has(room.matchStatus);
+}
+
+export function formatLiveRoomMode(
+  room: Pick<AdminLiveRoomSummary, 'mode' | 'gameMode'>,
+): string {
+  if (room.mode === 'resume' || room.gameMode === 'resume') return 'Resume';
+  if (room.gameMode === 'moba') return 'MOBA';
+  if (room.gameMode === 'td') return 'TD';
+  return 'Standard';
+}
+
+export function formatLiveRoomStatus(status: MatchStatus): string {
+  switch (status) {
+    case 'IDLE':
+      return 'Waiting';
+    case 'WAITING_FOR_CLIENTS':
+      return 'Waiting for Clients';
+    case 'REPLAYING_DEMO':
+      return 'Replaying Demo';
+    case 'SYNC_BARRIER':
+      return 'Syncing';
+    case 'LIVE':
+      return 'Live';
+    case 'STOPPED':
+      return 'Stopped';
+    case 'ERROR':
+      return 'Error';
+    default:
+      return status;
+  }
+}
+
+function isValidLiveRoomsResponse(
+  data: unknown,
+): data is AdminLiveRoomsResponse {
+  if (!data || typeof data !== 'object') return false;
+  const obj = data as Partial<AdminLiveRoomsResponse>;
+  return (
+    Boolean(obj.capacity) &&
+    typeof obj.capacity?.total === 'number' &&
+    typeof obj.capacity?.inUse === 'number' &&
+    Boolean(obj.system) &&
+    typeof obj.system?.cpuCount === 'number' &&
+    Array.isArray(obj.rooms)
+  );
+}
+
 function formatDateCompact(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -199,6 +265,18 @@ export class AdminPortal {
   private listLoading = false;
   private listError = '';
 
+  private liveRoomsData: AdminLiveRoomsResponse | null = null;
+  private liveRoomsLoading = false;
+  private liveRoomsError = '';
+  private liveRoomsRequestSeq = 0;
+  private liveRoomsAutoRefresh = true;
+  private liveRoomsRefreshTimer: number | null = null;
+  private pendingLiveRoomAction: {
+    roomId: string;
+    action: 'stop' | 'close';
+  } | null = null;
+  private liveRoomActionBusyId: string | null = null;
+
   private filterMode: '' | CustomGameMode = '';
   private filterHasReports = false;
   private filterHasErrors = false;
@@ -232,11 +310,44 @@ export class AdminPortal {
 
   destroy(): void {
     this.destroyed = true;
+    this.clearLiveRoomsTimer();
     if (this.copyStatusTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.copyStatusTimer);
       this.copyStatusTimer = null;
     }
     clearChildren(this.root);
+  }
+
+  private clearLiveRoomsTimer(): void {
+    if (this.liveRoomsRefreshTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.liveRoomsRefreshTimer);
+      this.liveRoomsRefreshTimer = null;
+    }
+  }
+
+  private scheduleLiveRoomsRefresh(): void {
+    this.clearLiveRoomsTimer();
+    if (
+      this.destroyed ||
+      !this.authenticated ||
+      !this.liveRoomsAutoRefresh ||
+      typeof window === 'undefined'
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      this.liveRoomsRefreshTimer = null;
+      if (this.destroyed || !this.authenticated || !this.liveRoomsAutoRefresh) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.scheduleLiveRoomsRefresh();
+        return;
+      }
+      void this.refreshLiveRooms();
+    }, LIVE_ROOMS_REFRESH_INTERVAL_MS);
+    (timer as unknown as { unref?: () => void })?.unref?.();
+    this.liveRoomsRefreshTimer = timer;
   }
 
   async init(): Promise<void> {
@@ -275,11 +386,74 @@ export class AdminPortal {
     };
   }
 
+  async refreshLiveRooms(options?: { deferRender?: boolean }): Promise<boolean> {
+    const seq = ++this.liveRoomsRequestSeq;
+    this.liveRoomsLoading = true;
+    this.liveRoomsError = '';
+    if (!options?.deferRender) {
+      this.render();
+    }
+
+    try {
+      const data = await fetchAdminLiveRooms();
+      if (
+        this.destroyed ||
+        !this.authenticated ||
+        seq !== this.liveRoomsRequestSeq
+      ) {
+        return false;
+      }
+      this.liveRoomsData = isValidLiveRoomsResponse(data) ? data : null;
+      if (this.pendingLiveRoomAction && this.liveRoomsData) {
+        const target = this.liveRoomsData.rooms.find(
+          (r) => r.roomId === this.pendingLiveRoomAction?.roomId,
+        );
+        if (
+          !target ||
+          (this.pendingLiveRoomAction.action === 'stop' &&
+            !isLiveRoomMatchActive(target))
+        ) {
+          this.pendingLiveRoomAction = null;
+        }
+      }
+      this.liveRoomsLoading = false;
+      this.scheduleLiveRoomsRefresh();
+      if (!options?.deferRender) {
+        this.render();
+      }
+      return true;
+    } catch (err) {
+      if (this.destroyed || seq !== this.liveRoomsRequestSeq) {
+        return false;
+      }
+      this.liveRoomsLoading = false;
+      if (err instanceof ApiError && err.status === 401) {
+        this.authenticated = false;
+        this.clearLiveRoomsTimer();
+        this.liveRoomsData = null;
+        this.authError = 'Admin session expired. Please sign in again.';
+        if (!options?.deferRender) {
+          this.render();
+        }
+        return false;
+      }
+      this.liveRoomsError =
+        err instanceof Error ? err.message : 'Failed to load live lobbies.';
+      this.scheduleLiveRoomsRefresh();
+      if (!options?.deferRender) {
+        this.render();
+      }
+      return false;
+    }
+  }
+
   async refreshDashboard(): Promise<void> {
     const seq = ++this.dashboardRequestSeq;
     this.listLoading = true;
     this.listError = '';
     this.render();
+
+    const liveRoomsPromise = this.refreshLiveRooms({ deferRender: true });
 
     try {
       const [storage, initialMatchesRes, analytics] = await Promise.all([
@@ -290,6 +464,7 @@ export class AdminPortal {
           days: 14,
         }),
       ]);
+      await liveRoomsPromise;
       if (this.destroyed || seq !== this.dashboardRequestSeq) return;
 
       let matchesRes = initialMatchesRes;
@@ -320,10 +495,13 @@ export class AdminPortal {
       this.listLoading = false;
       this.render();
     } catch (err) {
+      await liveRoomsPromise;
       if (this.destroyed || seq !== this.dashboardRequestSeq) return;
       this.listLoading = false;
       if (err instanceof ApiError && err.status === 401) {
         this.authenticated = false;
+        this.clearLiveRoomsTimer();
+        this.liveRoomsData = null;
         this.authError = 'Admin session expired. Please sign in again.';
       } else {
         this.listError =
@@ -362,6 +540,8 @@ export class AdminPortal {
   private async handleLogout(): Promise<void> {
     this.dashboardRequestSeq += 1;
     this.detailRequestSeq += 1;
+    this.liveRoomsRequestSeq += 1;
+    this.clearLiveRoomsTimer();
     await adminLogout().catch(() => {});
     if (this.destroyed) return;
     this.authenticated = false;
@@ -376,7 +556,49 @@ export class AdminPortal {
     this.matches = [];
     this.storageStats = null;
     this.analytics = null;
+    this.liveRoomsData = null;
+    this.liveRoomsError = '';
+    this.pendingLiveRoomAction = null;
+    this.liveRoomActionBusyId = null;
     this.render();
+  }
+
+  private async confirmLiveRoomAction(
+    roomId: string,
+    action: 'stop' | 'close',
+  ): Promise<void> {
+    this.pendingLiveRoomAction = null;
+    this.liveRoomActionBusyId = roomId;
+    this.liveRoomsError = '';
+    this.render();
+
+    try {
+      if (action === 'stop') {
+        await adminStopRoom(roomId);
+      } else {
+        await adminCloseRoom(roomId);
+      }
+      if (this.destroyed) return;
+      this.liveRoomActionBusyId = null;
+      await this.refreshLiveRooms();
+    } catch (err) {
+      if (this.destroyed) return;
+      this.liveRoomActionBusyId = null;
+      if (err instanceof ApiError && err.status === 401) {
+        this.authenticated = false;
+        this.clearLiveRoomsTimer();
+        this.liveRoomsData = null;
+        this.authError = 'Admin session expired. Please sign in again.';
+      } else {
+        this.liveRoomsError =
+          err instanceof Error
+            ? err.message
+            : action === 'stop'
+              ? 'Failed to stop match.'
+              : 'Failed to close lobby.';
+      }
+      this.render();
+    }
   }
 
   private async selectMatch(matchId: string): Promise<void> {
@@ -613,6 +835,9 @@ export class AdminPortal {
     }
 
     // Authenticated dashboard
+    if (this.liveRoomsData || this.liveRoomsError || this.liveRoomsLoading) {
+      container.append(this.buildLiveLobbiesSection());
+    }
     if (this.storageStats) {
       container.append(this.buildStorageBar(this.storageStats));
     }
@@ -625,6 +850,309 @@ export class AdminPortal {
     }
 
     this.root.append(container);
+  }
+
+  private buildLiveLobbiesSection(): HTMLElement {
+    const autoRefreshInput = el('input', {
+      className: 'admin-live-autorefresh-toggle',
+      attrs: { type: 'checkbox' },
+    });
+    autoRefreshInput.checked = this.liveRoomsAutoRefresh;
+    autoRefreshInput.addEventListener('change', () => {
+      this.liveRoomsAutoRefresh = autoRefreshInput.checked;
+      if (this.liveRoomsAutoRefresh) {
+        this.scheduleLiveRoomsRefresh();
+      } else {
+        this.clearLiveRoomsTimer();
+      }
+    });
+
+    const autoRefreshLabel = el(
+      'label',
+      { className: 'admin-filter-toggle' },
+      autoRefreshInput,
+      'Auto-refresh (10s)',
+    );
+
+    const refreshBtn = el('button', {
+      className: 'btn btn-secondary btn-sm admin-live-refresh-btn',
+      text: this.liveRoomsLoading ? 'Refreshing…' : 'Refresh',
+      attrs: { type: 'button' },
+    });
+    refreshBtn.disabled = this.liveRoomsLoading;
+    refreshBtn.addEventListener('click', () => {
+      void this.refreshLiveRooms();
+    });
+
+    const roomCount = this.liveRoomsData?.rooms.length ?? 0;
+    const header = el(
+      'div',
+      { className: 'admin-live-header' },
+      el('h3', {
+        className: 'admin-section-heading',
+        text: `Live Lobbies (${roomCount})`,
+      }),
+      el(
+        'div',
+        { className: 'admin-live-controls' },
+        autoRefreshLabel,
+        refreshBtn,
+      ),
+    );
+
+    const panel = el(
+      'section',
+      {
+        className: 'panel admin-live-lobbies-panel',
+        attrs: { 'aria-label': 'Live Lobbies' },
+      },
+      header,
+    );
+
+    if (this.liveRoomsError) {
+      panel.append(
+        el('div', {
+          className: 'alert-banner admin-live-error',
+          text: this.liveRoomsError,
+          attrs: { role: 'alert' },
+        }),
+      );
+    }
+
+    const data = this.liveRoomsData;
+    if (!data) {
+      if (!this.liveRoomsError) {
+        panel.append(
+          el('p', {
+            className: 'field-hint',
+            text: this.liveRoomsLoading
+              ? 'Loading live lobbies…'
+              : 'Live lobby status unavailable.',
+          }),
+        );
+      }
+      return panel;
+    }
+
+    const { capacity, system, rooms } = data;
+    const waitingCount = rooms.filter((r) => !isLiveRoomMatchActive(r)).length;
+    const usedMemBytes = Math.max(0, system.totalMemBytes - system.freeMemBytes);
+    const portRangeText =
+      capacity.total > 0
+        ? capacity.total === 1
+          ? `UDP ${capacity.basePort}`
+          : `UDP ${capacity.basePort}–${capacity.maxPort}`
+        : '—';
+
+    const statsStrip = el(
+      'div',
+      { className: 'admin-live-stats-grid' },
+      this.buildStatCard(
+        'Server Pool',
+        `${capacity.inUse} / ${capacity.total} in use (${portRangeText})`,
+        capacity.total > 0 && capacity.inUse >= capacity.total ? 'is-danger' : '',
+      ),
+      this.buildStatCard('Waiting Lobbies', String(waitingCount)),
+      this.buildStatCard(
+        'CPU / 1m Load',
+        `${system.cpuCount} cores · ${system.loadAvg1m.toFixed(2)}`,
+      ),
+      this.buildStatCard(
+        'Host RAM',
+        `${formatBytes(usedMemBytes)} / ${formatBytes(system.totalMemBytes)}`,
+      ),
+      this.buildStatCard('Node RSS', formatBytes(system.processRssBytes)),
+      this.buildStatCard('Replay Buffer', formatBytes(system.replayBufferBytes)),
+    );
+    panel.append(statsStrip);
+
+    if (rooms.length === 0) {
+      panel.append(
+        el('p', {
+          className: 'field-hint admin-live-empty',
+          text: 'No active or waiting lobbies.',
+        }),
+      );
+      return panel;
+    }
+
+    const tbody = el('tbody');
+    for (const room of rooms) {
+      const isBusy = this.liveRoomActionBusyId === room.roomId;
+      const isConfirmStop =
+        this.pendingLiveRoomAction?.roomId === room.roomId &&
+        this.pendingLiveRoomAction.action === 'stop';
+      const isConfirmClose =
+        this.pendingLiveRoomAction?.roomId === room.roomId &&
+        this.pendingLiveRoomAction.action === 'close';
+
+      const lobbyCell = el(
+        'td',
+        undefined,
+        el('div', { className: 'admin-cell-main', text: room.title }),
+        el('div', {
+          className: 'admin-cell-sub admin-mono',
+          text: `${room.roomId}${room.hasPasscode ? ' · passcode' : ''}`,
+        }),
+      );
+
+      const modeCell = el(
+        'td',
+        undefined,
+        el('span', {
+          className: `admin-mode-badge mode-${room.gameMode}`,
+          text: formatLiveRoomMode(room),
+        }),
+      );
+
+      const mapCell = el('td', undefined, room.mapName);
+      const hostCell = el('td', undefined, room.hostName);
+
+      const playersCell = el(
+        'td',
+        { className: 'admin-mono' },
+        `${room.humanPlayerCount} (${room.connectedCount} online)`,
+      );
+
+      const statusCell = el(
+        'td',
+        undefined,
+        el('span', {
+          className: `admin-live-status-badge status-${room.matchStatus.toLowerCase()}`,
+          text: formatLiveRoomStatus(room.matchStatus),
+        }),
+      );
+
+      const portCell = el(
+        'td',
+        { className: 'admin-mono' },
+        room.assignedPort !== null ? String(room.assignedPort) : '—',
+      );
+
+      const durationCell = el(
+        'td',
+        { className: 'admin-mono' },
+        room.durationSeconds !== null
+          ? formatDurationShort(room.durationSeconds)
+          : '—',
+      );
+
+      const processCell = el(
+        'td',
+        { className: 'admin-mono' },
+        String(room.processCount),
+      );
+
+      const actionsCell = el('td', { className: 'admin-actions-cell' });
+
+      if (isConfirmStop || isConfirmClose) {
+        const actionKind = isConfirmStop ? 'stop' : 'close';
+        const confirmBtn = el('button', {
+          className: `btn btn-danger btn-xs ${
+            isConfirmStop
+              ? 'admin-live-confirm-stop-btn'
+              : 'admin-live-confirm-close-btn'
+          }`,
+          text: isConfirmStop ? 'Confirm Stop?' : 'Confirm Close?',
+          attrs: { type: 'button' },
+        });
+        confirmBtn.disabled = isBusy;
+        confirmBtn.addEventListener('click', () => {
+          void this.confirmLiveRoomAction(room.roomId, actionKind);
+        });
+
+        const cancelBtn = el('button', {
+          className: 'btn btn-ghost btn-xs admin-live-cancel-action-btn',
+          text: 'Cancel',
+          attrs: { type: 'button' },
+        });
+        cancelBtn.disabled = isBusy;
+        cancelBtn.addEventListener('click', () => {
+          this.pendingLiveRoomAction = null;
+          this.render();
+        });
+
+        actionsCell.append(confirmBtn, cancelBtn);
+      } else {
+        if (isLiveRoomMatchActive(room)) {
+          const stopBtn = el('button', {
+            className: 'btn btn-secondary btn-xs admin-live-stop-btn',
+            text: 'Stop Match',
+            attrs: { type: 'button' },
+          });
+          stopBtn.disabled = isBusy;
+          stopBtn.addEventListener('click', () => {
+            this.pendingLiveRoomAction = {
+              roomId: room.roomId,
+              action: 'stop',
+            };
+            this.render();
+          });
+          actionsCell.append(stopBtn);
+        }
+
+        const closeBtn = el('button', {
+          className: 'btn btn-ghost btn-xs admin-live-close-btn',
+          text: 'Close Lobby',
+          attrs: { type: 'button' },
+        });
+        closeBtn.disabled = isBusy;
+        closeBtn.addEventListener('click', () => {
+          this.pendingLiveRoomAction = {
+            roomId: room.roomId,
+            action: 'close',
+          };
+          this.render();
+        });
+        actionsCell.append(closeBtn);
+      }
+
+      const row = el(
+        'tr',
+        {
+          className: 'admin-live-room-row',
+          attrs: { 'data-room-id': room.roomId },
+        },
+        lobbyCell,
+        modeCell,
+        mapCell,
+        hostCell,
+        playersCell,
+        statusCell,
+        portCell,
+        durationCell,
+        processCell,
+        actionsCell,
+      );
+      tbody.append(row);
+    }
+
+    const table = el(
+      'table',
+      { className: 'admin-live-table' },
+      el(
+        'thead',
+        undefined,
+        el(
+          'tr',
+          undefined,
+          el('th', { text: 'Lobby' }),
+          el('th', { text: 'Mode' }),
+          el('th', { text: 'Map' }),
+          el('th', { text: 'Host' }),
+          el('th', { text: 'Players' }),
+          el('th', { text: 'Status' }),
+          el('th', { text: 'Port' }),
+          el('th', { text: 'Duration' }),
+          el('th', { text: 'Procs' }),
+          el('th', { text: 'Actions' }),
+        ),
+      ),
+      tbody,
+    );
+
+    panel.append(el('div', { className: 'admin-table-wrap' }, table));
+    return panel;
   }
 
   private buildStorageBar(stats: MatchArchiveStorageStats): HTMLElement {

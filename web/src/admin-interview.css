@@ -707,3 +707,97 @@
   align-items: center;
   gap: 0.65rem;
 }
+
+/* Live Lobbies Monitor & Controls */
+.admin-live-lobbies-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.admin-live-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+.admin-live-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.admin-live-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 0.65rem;
+}
+
+.admin-live-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.admin-live-table th,
+.admin-live-table td {
+  padding: 0.5rem 0.6rem;
+  border-block-end: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.admin-live-table th {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  background: var(--bg-input);
+}
+
+.admin-live-room-row:hover {
+  background: rgba(148, 175, 214, 0.05);
+}
+
+.admin-mode-badge.mode-resume {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.admin-live-status-badge {
+  display: inline-block;
+  padding: 0.14rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.admin-live-status-badge.status-live {
+  border-color: var(--green);
+  background: var(--green-bg);
+  color: #bbf7d0;
+}
+
+.admin-live-status-badge.status-waiting_for_clients,
+.admin-live-status-badge.status-replaying_demo,
+.admin-live-status-badge.status-sync_barrier {
+  border-color: var(--accent);
+  background: var(--warn-bg);
+  color: #fde68a;
+}
+
+.admin-live-status-badge.status-error {
+  border-color: var(--red);
+  background: var(--red-bg);
+  color: #fecdd3;
+}

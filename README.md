@@ -50,7 +50,7 @@
 Create a lobby in one click (starts on a default map — browse and switch maps inside the lobby), paint custom or official polygon startboxes, tune `ModOptions` and per-unit mutators, and balance teams with humans, spectators, or `BARb` bots.
 
 <p align="center">
-  <img src="docs/images/webui-custom-lobby.png" alt="Within Reason Custom Game Lobby with Supreme Isthmus startbox editor and 4v4 roster" width="100%" />
+  <img src="docs/images/webui-custom-lobby.png" alt="Within Reason Standard Lobby with Supreme Isthmus startbox editor and 4v4 roster" width="100%" />
 </p>
 
 ### Time-Travel Replay Resume
@@ -131,7 +131,7 @@ flowchart LR
     Browser -->|"within-reason://launch"| Launcher
     Launcher -->|"Fetch payload & .sdz"| WebAPI
     Launcher -->|"Launch isolated"| StockBAR
-    StockBAR <-->|"Game traffic (8452/UDP)"| Dedicated
+    StockBAR <-->|"Game traffic (8452+/UDP)"| Dedicated
     WebAPI <-->|"Autohost UDP"| Dedicated
     Dedicated <-->|"Local UDP"| AI
 ```
@@ -166,7 +166,8 @@ docker run -d \
   ghcr.io/mawoodmain/within-reason:latest
 ```
 
-- **Ports:** Expose `8453/TCP` behind HTTPS (e.g. Nginx reverse proxy with WebSockets) and port-forward **`8452/UDP`** on your router for BAR gameplay connections.
+- **Ports:** Expose `8453/TCP` behind HTTPS (e.g. Nginx reverse proxy with WebSockets) and port-forward **`8452/UDP`** on your router for single-server BAR gameplay connections (default `WITHIN_REASON_MAX_GAME_SERVERS=1`).
+- **Multi-Lobby Port Range:** Each concurrent game server uses one sequential UDP port starting at `BAR_HOST_PORT` (`8452`). For example, setting `WITHIN_REASON_MAX_GAME_SERVERS=5` uses **UDP `8452–8456`** (`-p 8452-8456:8452-8456/udp` or `network_mode: host`); forwarding **UDP `8452–8460`** on your router leaves headroom to scale up without updating router rules.
 - **Unraid NAS:** See the step-by-step Unraid + Nginx Proxy Manager guide in **[docs/UNRAID_DEPLOY.md](docs/UNRAID_DEPLOY.md)**.
 
 ### Option B — Run Directly on a Linux Host
@@ -189,9 +190,13 @@ bash scripts/start-host.sh --host-ip "<your-public-ip-or-ddns>"
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | `PORT` | `8453` (Docker) / `3000` (local) | HTTP + WebSocket server port |
-| `BAR_HOST_PORT` | `8452` | UDP port for `spring-dedicated` |
+| `BAR_HOST_PORT` | `8452` | First UDP port for `spring-dedicated` (`8452`..`8452 + maxServers - 1`) |
 | `BAR_HOST_IP` | `127.0.0.1` | Public IP/hostname sent to players' launchers for UDP connect |
-| `WITHIN_REASON_HOST_SECRET` | *(required)* | Secret passphrase to unlock the Host Console |
+| `WITHIN_REASON_HOST_SECRET` | *(required)* | Secret passphrase to unlock the Host Console and room creation |
+| `WITHIN_REASON_ADMIN_TOKEN` | *(optional)* | Bearer token enabling the `/admin` portal (Live Lobbies & Match Archive) |
+| `WITHIN_REASON_MAX_GAME_SERVERS` | `1` | Max concurrent `spring-dedicated` matches. Example: `5` uses UDP `8452–8456` (forwarding `8452–8460` leaves headroom) |
+| `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies expire automatically |
+| `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Grace period before host control transfers after an unexpected disconnect |
 | `TRUST_PROXY` | `1` (Docker) | Trust reverse-proxy `X-Forwarded-*` headers for rate limiting & `Secure` cookies |
 | `BAR_DATA_DIR` | `/data/cache` (Docker) | Base BAR data directory (read-only on local desktop installs) |
 | `WITHIN_REASON_CACHE_DIR` | `/data/cache` (Docker) | Persistent cache for `pr-downloader` maps, engines, and composed mutators |
