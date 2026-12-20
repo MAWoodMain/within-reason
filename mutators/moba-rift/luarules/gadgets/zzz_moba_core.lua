@@ -91,6 +91,8 @@ if gadgetHandler:IsSyncedCode() then
 	local mobaUnits = {}
 	local pendingHiddenCleanup = {}
 	local teamWards = {} -- [teamID] = { { unitID = u, expireFrame = f }, ... }
+	local turretFallTimes = {}
+	local commanderDefNameByTeam = {}
 
 	local function makeEmptySideStructures()
 		return {
@@ -466,6 +468,47 @@ if gadgetHandler:IsSyncedCode() then
 			end
 		end
 		return out
+	end
+
+	local function emitMobaTelemetry(frame, winnerSide)
+		if not (GG and GG.WR_EmitTelemetry) then
+			return
+		end
+		local f = math.max(0, math.floor(tonumber(frame) or 0))
+		local champions = {}
+		local visibleTeams = getAllVisibleTeams()
+		for i = 1, #visibleTeams do
+			local tid = visibleTeams[i]
+			local classId = tostring((Spring.GetTeamRulesParam and Spring.GetTeamRulesParam(tid, "moba_class")) or "")
+			local cmdDef = commanderDefNameByTeam[tid] or "commander"
+			local defName = (classId ~= "") and (classId .. " (" .. cmdDef .. ")") or cmdDef
+			local gold = 0
+			if Spring.GetTeamResources then
+				local m = Spring.GetTeamResources(tid, "metal")
+				gold = math.floor((tonumber(m) or 0) + 0.5)
+			end
+			champions[#champions + 1] = {
+				defName = defName,
+				team = tid,
+				level = tonumber(Spring.GetTeamRulesParam and Spring.GetTeamRulesParam(tid, "moba_com_level")) or 1,
+				kills = tonumber(Spring.GetTeamRulesParam and Spring.GetTeamRulesParam(tid, "moba_kills")) or 0,
+				deaths = tonumber(Spring.GetTeamRulesParam and Spring.GetTeamRulesParam(tid, "moba_deaths")) or 0,
+				assists = tonumber(Spring.GetTeamRulesParam and Spring.GetTeamRulesParam(tid, "moba_assists")) or 0,
+				gold = gold,
+			}
+		end
+		local fallList = (GG.WR_JsonArray and GG.WR_JsonArray(turretFallTimes)) or turretFallTimes
+		local champList = (GG.WR_JsonArray and GG.WR_JsonArray(champions)) or champions
+		GG.WR_EmitTelemetry({
+			gameMode = "moba",
+			gameFrame = f,
+			durationSec = math.floor(f / 30),
+			winner = winnerSide,
+			blueKills = tonumber(Spring.GetGameRulesParam and Spring.GetGameRulesParam("moba_blue_kills")) or 0,
+			redKills = tonumber(Spring.GetGameRulesParam and Spring.GetGameRulesParam("moba_red_kills")) or 0,
+			turretFallTimes = fallList,
+			champions = champList,
+		})
 	end
 
 	local function applyStructureScale(unitID, scale)
@@ -1065,6 +1108,11 @@ if gadgetHandler:IsSyncedCode() then
 				for j = 1, #units do
 					local uid = units[j]
 					if isUnitAlive(uid) and moba.IsCommander(uid) then
+						local udid = Spring.GetUnitDefID and Spring.GetUnitDefID(uid)
+						local ud = udid and UnitDefs and UnitDefs[udid]
+						if ud and ud.name then
+							commanderDefNameByTeam[tid] = ud.name
+						end
 						commanders[#commanders + 1] = uid
 					end
 				end
@@ -1283,6 +1331,9 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		if isVisibleTeam(unitTeam) then
 			if isCommanderUnitDef(ud) then
+				if ud and ud.name then
+					commanderDefNameByTeam[unitTeam] = ud.name
+				end
 				moba.ApplyCommanderBaseline(unitID)
 			elseif isWardUnitDef(ud) then
 				registerWard(unitID, unitTeam)
@@ -1441,6 +1492,12 @@ if gadgetHandler:IsSyncedCode() then
 			end
 
 			if not gameOver then
+				turretFallTimes[#turretFallTimes + 1] = {
+					side = (tMeta.side == 0) and "blue" or "red",
+					lane = tostring(tMeta.lane or "unknown"),
+					tier = tostring(tMeta.tier or "unknown"),
+					timeSec = math.floor(curFrame / 30),
+				}
 				local attackSide = 1 - tMeta.side
 				local counterKey = (attackSide == 0) and "moba_blue_turrets" or "moba_red_turrets"
 				addGameRulesParam(counterKey, 1)
@@ -1522,6 +1579,7 @@ if gadgetHandler:IsSyncedCode() then
 					winSide
 				)
 				destroyLosingStructures(nMeta.side)
+				emitMobaTelemetry(curFrame, (winSide == 0) and "blue" or "red")
 				if winAllyTeam ~= nil and Spring.GameOver then
 					Spring.GameOver({ winAllyTeam })
 				end
@@ -1541,6 +1599,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		if gameOver then
 			return
+		end
+
+		if frame > 0 and (frame % (30 * 300)) == 0 then
+			emitMobaTelemetry(frame, nil)
 		end
 
 		local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
@@ -1616,6 +1678,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		if gameOver then
 			return
+		end
+
+		if frame > 0 and (frame % (30 * 300)) == 0 then
+			emitMobaTelemetry(frame, nil)
 		end
 
 		if not platesExpired and frame > PLATING_END_FRAME then

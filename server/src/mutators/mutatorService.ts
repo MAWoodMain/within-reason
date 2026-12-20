@@ -92,6 +92,7 @@ interface ComposedMetadata {
 
 const PACK_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 export const TIER_START_FEATURE_ID = 'tier-start';
+export const TELEMETRY_FEATURE_ID = 'telemetry';
 const UNIT_ID_RE = /^[a-zA-Z0-9_]{1,64}$/;
 const SAFE_KEY_RE = /^[a-zA-Z0-9_]{1,64}$/;
 // Reject ASCII control characters, TDF delimiters, and Lua string quotes/escapes.
@@ -2276,6 +2277,35 @@ export class MutatorService {
     return buildArchiveResult(cached, roomId);
   }
 
+  private appendTelemetryFeature(
+    entriesMap: Map<string, Buffer>,
+    contextLabel: string,
+  ): void {
+    const featureDir = this.resolveFeatureDir(TELEMETRY_FEATURE_ID);
+    if (!featureDir) {
+      return;
+    }
+    const telemetryFiles = collectSafeFeatureFiles(
+      featureDir,
+      TELEMETRY_FEATURE_ID,
+    );
+    const lowerPathOwner = new Map<string, string>();
+    for (const existingPath of entriesMap.keys()) {
+      lowerPathOwner.set(existingPath.toLowerCase(), existingPath);
+    }
+    for (const entry of telemetryFiles) {
+      const lower = entry.path.toLowerCase();
+      const prevPath = lowerPathOwner.get(lower);
+      if (prevPath !== undefined) {
+        throw new Error(
+          `Conflicting asset path "${entry.path}" (collides with "${prevPath}") while adding feature pack "${TELEMETRY_FEATURE_ID}" to ${contextLabel}`,
+        );
+      }
+      lowerPathOwner.set(lower, entry.path);
+      entriesMap.set(entry.path, entry.data);
+    }
+  }
+
   private buildComposedFromResolved(
     resolvedUnits: ResolvedUnitEntry[],
     meta: ComposedMetadata,
@@ -2290,6 +2320,7 @@ export class MutatorService {
 
     const entriesMap = new Map<string, Buffer>();
     this.appendResolvedUnitEntries(entriesMap, resolvedUnits, 'custom units');
+    this.appendTelemetryFeature(entriesMap, 'custom units');
 
     const entries: ZipEntryInput[] = [];
     for (const [relPath, data] of entriesMap.entries()) {
@@ -2393,6 +2424,8 @@ export class MutatorService {
         entriesMap.set(tdPacksPath, Buffer.from(tdPacksLua, 'utf8'));
       }
     }
+
+    this.appendTelemetryFeature(entriesMap, `mode pack "${modePack.id}"`);
 
     const entries: ZipEntryInput[] = [];
     for (const [relPath, data] of entriesMap.entries()) {
@@ -2527,6 +2560,15 @@ export class MutatorService {
         roomId,
         gameMode,
       );
+    }
+
+    if (
+      !seenFeatures.has(TELEMETRY_FEATURE_ID) &&
+      this.resolveFeatureDir(TELEMETRY_FEATURE_ID)
+    ) {
+      seenFeatures.add(TELEMETRY_FEATURE_ID);
+      sortedFeatureIds.push(TELEMETRY_FEATURE_ID);
+      sortedFeatureIds.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     }
 
     const collectedFeatures = sortedFeatureIds.map((featureId) => {
@@ -2702,7 +2744,16 @@ export class MutatorService {
       );
     }
 
-    const entries = collectPackFiles(pack.dir);
+    const packFiles = collectPackFiles(pack.dir);
+    const entriesMap = new Map<string, Buffer>();
+    for (const entry of packFiles) {
+      entriesMap.set(entry.path, entry.data);
+    }
+    this.appendTelemetryFeature(entriesMap, `pack "${pack.id}"`);
+    const entries: ZipEntryInput[] = [];
+    for (const [relPath, data] of entriesMap.entries()) {
+      entries.push({ path: relPath, data });
+    }
     return this.finalizeAndCacheArchive(
       entries,
       {

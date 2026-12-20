@@ -161,6 +161,11 @@ local function isAllowedWidget(w, ki)
 		return true
 	end
 
+	-- 1b. Allow universal Within Reason Bug Reporter widget
+	if base == "gui_wr_bug_report.lua" or nameLow == "within reason bug reporter" then
+		return true
+	end
+
 	-- 2. Always preserve hidden engine-backing library widgets
 	if (ki and ki.hidden) or (info and info.hidden) then
 		return true

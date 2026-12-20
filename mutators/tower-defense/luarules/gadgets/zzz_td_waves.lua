@@ -88,6 +88,8 @@ local creeps = {}         -- [unitID] = creepMeta
 local activeCreepCount = 0
 local spawnQueue = {}     -- array of pending creep spawn entries
 local nextWavePlan = nil  -- pre-generated plan for currentWave + 1
+local telemetryWaves = {}
+local activeWaveTelemetry = nil
 
 --------------------------------------------------------------------------------
 -- Helpers
@@ -196,6 +198,54 @@ local function updateCreepsAliveParam()
 	if spSetGameRulesParam then
 		spSetGameRulesParam("td_creeps_alive", activeCreepCount + #spawnQueue, PUBLIC_PARAM)
 	end
+end
+
+local function finalizeActiveWaveTelemetry(curFrame)
+	if not activeWaveTelemetry or activeWaveTelemetry.recorded then
+		return
+	end
+	activeWaveTelemetry.recorded = true
+	local td = getTD()
+	local startF = activeWaveTelemetry.startFrame or curFrame or 0
+	local durSec = mathMax(0, mathFloor((((curFrame - startF) / SIM_FPS) * 10) + 0.5) / 10)
+	local metalTotal = (td.GetTotalMetalEarned and td.GetTotalMetalEarned()) or 0
+	local domains = activeWaveTelemetry.domains or {}
+	if GG and GG.WR_JsonArray then
+		domains = GG.WR_JsonArray(domains)
+	end
+	telemetryWaves[#telemetryWaves + 1] = {
+		wave = activeWaveTelemetry.wave,
+		domains = domains,
+		totalHp = activeWaveTelemetry.totalHp or 0,
+		count = activeWaveTelemetry.count or 0,
+		livesBefore = activeWaveTelemetry.livesBefore or lives,
+		livesAfter = lives,
+		leakedByDef = activeWaveTelemetry.leakedByDef or {},
+		durationSec = durSec,
+		metalTotal = metalTotal,
+	}
+end
+
+local function emitTdTelemetry(curFrame, outcomeStr)
+	if not (GG and GG.WR_EmitTelemetry) then
+		return
+	end
+	local td = getTD()
+	local f = mathMax(0, mathFloor(tonumber(curFrame) or 0))
+	local wavesPayload = (GG.WR_JsonArray and GG.WR_JsonArray(telemetryWaves)) or telemetryWaves
+	local towersPayload = (td.GetTowerTelemetrySummary and td.GetTowerTelemetrySummary()) or {}
+	local abilitiesPayload = (td.GetAbilityTelemetryCounts and td.GetAbilityTelemetryCounts()) or { empCasts = 0, junoCasts = 0 }
+	GG.WR_EmitTelemetry({
+		gameMode = "td",
+		gameFrame = f,
+		durationSec = mathFloor(f / SIM_FPS),
+		outcome = outcomeStr,
+		waveReached = currentWave,
+		livesRemaining = lives,
+		waves = wavesPayload,
+		towers = towersPayload,
+		abilities = abilitiesPayload,
+	})
 end
 
 --------------------------------------------------------------------------------
@@ -820,6 +870,8 @@ local function triggerDefeat(curFrame)
 
 	local survived = mathMax(0, currentWave - 1)
 	emitEvent("defeat", "DEFEAT on Wave " .. tostring(currentWave) .. "! Survived " .. tostring(survived) .. " waves.")
+	finalizeActiveWaveTelemetry(curFrame)
+	emitTdTelemetry(curFrame, "defeat")
 	gameOverAtFrame = curFrame + GAME_OVER_DELAY_FRAMES
 	gameOverWinnerAllyTeam = td.creepAllyTeam or 1
 end
@@ -840,6 +892,8 @@ local function triggerVictory(curFrame)
 	end
 
 	emitEvent("victory", "VICTORY! Cleared all " .. tostring(totalWaves) .. " waves!")
+	finalizeActiveWaveTelemetry(curFrame)
+	emitTdTelemetry(curFrame, "victory")
 	gameOverAtFrame = curFrame + GAME_OVER_DELAY_FRAMES
 	gameOverWinnerAllyTeam = td.playerAllyTeam or 0
 end
@@ -853,6 +907,11 @@ local function handleCreepLeak(unitID, meta, curFrame)
 	local td = getTD()
 	local cost = mathMax(1, mathFloor(meta.livesCost or 1))
 	lives = mathMax(0, lives - cost)
+	if activeWaveTelemetry and not activeWaveTelemetry.recorded then
+		local defKey = tostring(meta.defName or "unknown")
+		activeWaveTelemetry.leakedByDef[defKey] = (activeWaveTelemetry.leakedByDef[defKey] or 0) + 1
+		activeWaveTelemetry.livesAfter = lives
+	end
 	if spSetGameRulesParam then
 		spSetGameRulesParam("td_lives", lives, PUBLIC_PARAM)
 	end
@@ -1001,6 +1060,28 @@ local function startNextWave(curFrame)
 	prepRemainingFrames = 0
 	waveAllDispatched = false
 
+	local waveCreepCount = 0
+	for i = 1, #plan.entries do
+		waveCreepCount = waveCreepCount + (plan.entries[i].count or 0)
+	end
+	local domainsCopy = {}
+	if type(plan.domains) == "table" then
+		for i = 1, #plan.domains do
+			domainsCopy[i] = plan.domains[i]
+		end
+	end
+	activeWaveTelemetry = {
+		wave = currentWave,
+		domains = domainsCopy,
+		totalHp = plan.totalHp or 0,
+		count = waveCreepCount,
+		livesBefore = lives,
+		livesAfter = lives,
+		leakedByDef = {},
+		startFrame = curFrame,
+		recorded = false,
+	}
+
 	-- Schedule staggered spawns across all arena lanes
 	local laneCursor = 0
 	local laneNextFrame = {}
@@ -1062,10 +1143,14 @@ local function enterPrepAfterWave(curFrame)
 		end
 	end
 
+	finalizeActiveWaveTelemetry(curFrame)
+
 	if totalWaves > 0 and currentWave >= totalWaves then
 		triggerVictory(curFrame)
 		return
 	end
+
+	emitTdTelemetry(curFrame, nil)
 
 	state = "PREP"
 	if prepMode == "manual" then
@@ -1185,6 +1270,8 @@ function gadget:Initialize()
 	creeps = {}
 	activeCreepCount = 0
 	spawnQueue = {}
+	telemetryWaves = {}
+	activeWaveTelemetry = nil
 
 	td.creeps = creeps
 	td.SendWaveNow = sendWaveNow

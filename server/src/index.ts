@@ -51,6 +51,7 @@ import {
 import {
   type BuiltMutatorArchive,
   MutatorService,
+  TELEMETRY_FEATURE_ID,
   TIER_START_FEATURE_ID,
 } from './mutators/index.js';
 import {
@@ -377,7 +378,17 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   ): BuiltMutatorArchive | null => {
     const unitIds =
       enabledUnits && enabledUnits.length > 0 ? [...enabledUnits] : [];
-    const featureIds = tierStart ? [TIER_START_FEATURE_ID] : [];
+    const featureIds: string[] = [];
+    if (tierStart) {
+      featureIds.push(TIER_START_FEATURE_ID);
+    }
+    if (
+      unitIds.length === 0 &&
+      featureIds.length === 0 &&
+      mutatorService.hasFeaturePack(TELEMETRY_FEATURE_ID)
+    ) {
+      featureIds.push(TELEMETRY_FEATURE_ID);
+    }
     if (unitIds.length === 0 && featureIds.length === 0) {
       return null;
     }
@@ -2614,7 +2625,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   effectiveTierStart === undefined
                 ) {
                   if (legacyPackIds.length === 0) {
-                    resolvedMutators = null;
+                    const built = !isLockedMode
+                      ? resolveStandardCustomMutators(
+                          roomId,
+                          effectiveGameType,
+                          nextEnabledUnits,
+                          effectiveTierStart,
+                        )
+                      : null;
+                    resolvedMutators = built ? [built.spec] : null;
                   } else {
                     resolvedMutators = legacyPackIds.map((packId) => {
                       try {
@@ -3065,7 +3084,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                         ),
                       ) ||
                       ((custom.mutators?.length ?? 0) === 0 &&
-                        (custom.enabledCustomUnits?.length ?? 0) > 0));
+                        ((custom.enabledCustomUnits?.length ?? 0) > 0 ||
+                          mutatorService.hasFeaturePack(TELEMETRY_FEATURE_ID))));
                   if (usesStandardComposer) {
                     const built = resolveStandardCustomMutators(
                       roomId,
