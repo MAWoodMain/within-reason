@@ -1697,6 +1697,216 @@ describe('AdminPortal helpers and component', () => {
       'Page 1 Recovered Map',
     );
   });
+
+  it('does not clobber active draft notes/tags when an earlier Save Notes PATCH resolves after editing or switching matches', async () => {
+    const { root } = createFakeDom();
+    const metaA: MatchArchiveMeta = {
+      matchId: 'match-a',
+      roomId: 'r1',
+      startedAt: '2026-12-20T10:00:00.000Z',
+      durationSec: 300,
+      roomMode: 'custom',
+      gameMode: 'td',
+      mapName: 'Map A',
+      engineVersion: '2025.04',
+      gameType: 'BAR',
+      players: [],
+      modOptions: {},
+      outcome: { status: 'completed', result: 'victory' },
+      pinned: false,
+      adminNotes: 'Initial A',
+      tags: ['a'],
+      reportCount: 0,
+      clientErrorCount: 0,
+      interviewCount: 0,
+      totalBytes: 100,
+      hasReplay: false,
+      hasInfolog: false,
+      hasScript: false,
+      hasTelemetry: false,
+    };
+    const metaB: MatchArchiveMeta = {
+      ...metaA,
+      matchId: 'match-b',
+      mapName: 'Map B',
+      adminNotes: 'Initial B',
+      tags: ['b'],
+    };
+
+    const patchResolvers: Array<(res: Response) => void> = [];
+    globalThis.fetch = vi.fn<typeof fetch>((url, init) => {
+      const u = String(url);
+      if (u === '/api/admin/auth/status') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ configured: true, authenticated: true }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (u === '/api/admin/storage') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              archiveDir: '/tmp/a',
+              usedBytes: 200,
+              maxBytes: 1024,
+              usageRatio: 0.2,
+              matchCount: 2,
+              pinnedCount: 0,
+              pinnedBytes: 0,
+              pinnedWarning: false,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (u.startsWith('/api/admin/analytics/summary')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              mode: 'all',
+              days: 14,
+              matchCount: 2,
+              completedCount: 2,
+              avgDurationSec: 300,
+              reportCategoryCounts: {},
+              matchesWithErrors: 0,
+              interviewCount: 0,
+              avgFunRating: null,
+              difficultyCounts: { too_easy: 0, just_right: 0, too_hard: 0 },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (u.startsWith('/api/admin/matches?')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              matches: [metaA, metaB],
+              total: 2,
+              limit: 50,
+              offset: 0,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (u === '/api/admin/matches/match-a' && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              meta: metaA,
+              reports: [],
+              telemetry: null,
+              interviews: [],
+              files: {
+                replayBytes: null,
+                infologBytes: null,
+                scriptBytes: null,
+                telemetryBytes: null,
+                reportsBytes: null,
+                interviewsBytes: null,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (u === '/api/admin/matches/match-b' && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              meta: metaB,
+              reports: [],
+              telemetry: null,
+              interviews: [],
+              files: {
+                replayBytes: null,
+                infologBytes: null,
+                scriptBytes: null,
+                telemetryBytes: null,
+                reportsBytes: null,
+                interviewsBytes: null,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (u === '/api/admin/matches/match-a' && init?.method === 'PATCH') {
+        return new Promise<Response>((resolve) => {
+          patchResolvers.push(resolve);
+        });
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    });
+
+    const portal = new AdminPortal(root);
+    await portal.init();
+    const rootNode = root as unknown as FakeNode;
+
+    // 1. Open Match A, type and click Save Notes while PATCH stays in flight
+    rootNode.querySelectorAll('.admin-match-row')[0]?.click();
+    await flushMicrotasks();
+
+    const notesA = rootNode.querySelector('.admin-notes-textarea');
+    if (notesA) {
+      notesA.value = 'First saved A';
+      notesA.dispatch('input');
+    }
+    rootNode.querySelector('.admin-save-notes-btn')?.click();
+
+    // Case B: Keep typing newer edits in Match A while PATCH #1 is still in flight
+    if (notesA) {
+      notesA.value = 'Newer unsaved edit in A';
+      notesA.dispatch('input');
+    }
+    expect(rootNode.querySelector('.admin-save-status')?.textContent).toBe('');
+
+    patchResolvers[0]?.(
+      new Response(
+        JSON.stringify({ ...metaA, adminNotes: 'First saved A', tags: ['a'] }),
+        { status: 200 },
+      ),
+    );
+    await flushMicrotasks();
+
+    // Newer unsaved edit in A must NOT be overwritten by resolving PATCH #1
+    expect(rootNode.querySelector('.admin-notes-textarea')?.value).toBe(
+      'Newer unsaved edit in A',
+    );
+    expect(rootNode.querySelector('.admin-save-status')?.textContent).toBe('');
+
+    // 2. Click Save Notes again on Match A, then immediately switch to Match B before PATCH #2 resolves
+    rootNode.querySelector('.admin-save-notes-btn')?.click();
+    rootNode.querySelectorAll('.admin-match-row')[1]?.click();
+    await flushMicrotasks();
+
+    expect(rootNode.querySelector('.admin-notes-textarea')?.value).toBe(
+      'Initial B',
+    );
+
+    patchResolvers[1]?.(
+      new Response(
+        JSON.stringify({
+          ...metaA,
+          adminNotes: 'Newer unsaved edit in A',
+          tags: ['a'],
+        }),
+        { status: 200 },
+      ),
+    );
+    await flushMicrotasks();
+
+    // Match B's draft and status must remain completely intact
+    expect(rootNode.querySelector('.admin-notes-textarea')?.value).toBe(
+      'Initial B',
+    );
+    expect(rootNode.querySelector('.admin-tags-input')?.value).toBe('b');
+    expect(rootNode.querySelector('.admin-save-status')?.textContent).toBe('');
+  });
 });
 
 describe('PostGameInterview server expiration guard', () => {

@@ -223,6 +223,7 @@ export class AdminPortal {
   private draftTags = '';
   private draftNotesDirty = false;
   private draftNotesStatus = '';
+  private draftRevision = 0;
 
   constructor(root: HTMLElement, options: AdminPortalOptions = {}) {
     this.root = root;
@@ -371,6 +372,7 @@ export class AdminPortal {
     this.draftTags = '';
     this.draftNotesDirty = false;
     this.draftNotesStatus = '';
+    this.draftRevision += 1;
     this.matches = [];
     this.storageStats = null;
     this.analytics = null;
@@ -386,6 +388,7 @@ export class AdminPortal {
       this.draftTags = '';
       this.draftNotesDirty = false;
       this.draftNotesStatus = '';
+      this.draftRevision += 1;
     }
     this.selectedMatchId = matchId;
     this.detailLoading = true;
@@ -1794,6 +1797,7 @@ export class AdminPortal {
       this.draftTags = (meta.tags ?? []).join(', ');
       this.draftNotesDirty = false;
       this.draftNotesStatus = '';
+      this.draftRevision += 1;
     }
 
     const notesTextarea = el('textarea', {
@@ -1807,12 +1811,6 @@ export class AdminPortal {
     notesTextarea.value = this.draftNotesDirty
       ? this.draftNotes
       : (meta.adminNotes ?? '');
-    notesTextarea.addEventListener('input', () => {
-      this.draftMatchId = meta.matchId;
-      this.draftNotes = notesTextarea.value;
-      this.draftNotesDirty = true;
-      this.draftNotesStatus = '';
-    });
 
     const tagsInput = el('input', {
       className: 'input admin-tags-input',
@@ -1825,12 +1823,6 @@ export class AdminPortal {
     tagsInput.value = this.draftNotesDirty
       ? this.draftTags
       : (meta.tags ?? []).join(', ');
-    tagsInput.addEventListener('input', () => {
-      this.draftMatchId = meta.matchId;
-      this.draftTags = tagsInput.value;
-      this.draftNotesDirty = true;
-      this.draftNotesStatus = '';
-    });
 
     const saveBtn = el('button', {
       className: 'btn btn-primary btn-sm admin-save-notes-btn',
@@ -1843,7 +1835,27 @@ export class AdminPortal {
       attrs: { role: 'status' },
     });
 
+    notesTextarea.addEventListener('input', () => {
+      this.draftMatchId = meta.matchId;
+      this.draftNotes = notesTextarea.value;
+      this.draftNotesDirty = true;
+      this.draftNotesStatus = '';
+      this.draftRevision += 1;
+      statusEl.textContent = '';
+    });
+
+    tagsInput.addEventListener('input', () => {
+      this.draftMatchId = meta.matchId;
+      this.draftTags = tagsInput.value;
+      this.draftNotesDirty = true;
+      this.draftNotesStatus = '';
+      this.draftRevision += 1;
+      statusEl.textContent = '';
+    });
+
     saveBtn.addEventListener('click', () => {
+      const saveMatchId = meta.matchId;
+      const saveRevision = this.draftRevision;
       const tags = tagsInput.value
         .split(',')
         .map((t) => t.trim())
@@ -1851,32 +1863,41 @@ export class AdminPortal {
       saveBtn.disabled = true;
       this.draftNotesStatus = 'Saving…';
       statusEl.textContent = 'Saving…';
-      void patchAdminMatch(meta.matchId, {
+      void patchAdminMatch(saveMatchId, {
         adminNotes: notesTextarea.value,
         tags,
       })
         .then((updated) => {
           if (this.destroyed) return;
           saveBtn.disabled = false;
-          this.draftMatchId = updated.matchId;
-          this.draftNotes = updated.adminNotes ?? '';
-          this.draftTags = (updated.tags ?? []).join(', ');
-          this.draftNotesDirty = false;
-          this.draftNotesStatus = 'Saved!';
-          statusEl.textContent = 'Saved!';
           this.matches = this.matches.map((m) =>
             m.matchId === updated.matchId ? updated : m,
           );
           if (this.selectedDetail?.meta.matchId === updated.matchId) {
             this.selectedDetail = { ...this.selectedDetail, meta: updated };
           }
+          if (
+            this.draftMatchId === saveMatchId &&
+            this.draftRevision === saveRevision
+          ) {
+            this.draftNotes = updated.adminNotes ?? '';
+            this.draftTags = (updated.tags ?? []).join(', ');
+            this.draftNotesDirty = false;
+            this.draftNotesStatus = 'Saved!';
+            statusEl.textContent = 'Saved!';
+          }
         })
         .catch((err) => {
           if (this.destroyed) return;
           saveBtn.disabled = false;
-          const msg = err instanceof Error ? err.message : 'Save failed';
-          this.draftNotesStatus = msg;
-          statusEl.textContent = msg;
+          if (
+            this.draftMatchId === saveMatchId &&
+            this.draftRevision === saveRevision
+          ) {
+            const msg = err instanceof Error ? err.message : 'Save failed';
+            this.draftNotesStatus = msg;
+            statusEl.textContent = msg;
+          }
         });
     });
 
