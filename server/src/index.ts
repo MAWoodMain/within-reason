@@ -37,6 +37,7 @@ import {
   InvalidReplayError,
   parseSdfzBuffer,
 } from './analyzer/sdfzParser.js';
+import { registerAdminRoutes } from './archive/adminRoutes.js';
 import {
   MatchArchiveService,
   resolveArchiveConfig,
@@ -144,6 +145,7 @@ export interface MatchController {
 
 export interface ServerAppOptions {
   hostSecret: string;
+  adminToken?: string;
   hostPort?: number;
   hostIp?: string;
   barDataDir?: string;
@@ -2054,6 +2056,23 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       }
     },
   );
+
+  const adminToken = (
+    options.adminToken !== undefined
+      ? options.adminToken
+      : (process.env.WITHIN_REASON_ADMIN_TOKEN ?? '')
+  ).trim();
+
+  registerAdminRoutes(app, {
+    adminToken,
+    matchArchiveService,
+    roomManager,
+    authRateLimiter,
+    sessionSigner,
+    hostSecret: options.hostSecret,
+    getClientIp,
+    broadcastToRoom,
+  });
 
   const staticDir = options.staticDir ?? resolveDefaultStaticDir();
   if (staticDir && fs.existsSync(staticDir)) {
