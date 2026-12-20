@@ -10,5 +10,7 @@ services:
       BAR_HOST_IP: "bar.mawood.me"
       TRUST_PROXY: "1"
       WITHIN_REASON_HOST_SECRET: "${WITHIN_REASON_HOST_SECRET:?Set WITHIN_REASON_HOST_SECRET before starting}"
+      WITHIN_REASON_ADMIN_TOKEN: "${WITHIN_REASON_ADMIN_TOKEN:-}"
+      WITHIN_REASON_ARCHIVE_MAX_GB: "${WITHIN_REASON_ARCHIVE_MAX_GB:-10}"
     volumes:
       - /mnt/user/appdata/within-reason:/data

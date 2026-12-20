@@ -15,7 +15,8 @@
     "validate:units": "tsc -b shared server && node scripts/validate-custom-units.mjs",
     "verify:unit": "tsc -b shared server && node scripts/verify-unit-engine.mjs",
     "verify:tier-start": "node scripts/verify-tier-start.mjs",
-    "verify:td": "node scripts/verify-td.mjs"
+    "verify:td": "node scripts/verify-td.mjs",
+    "fetch:matches": "node scripts/fetch-match-report.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

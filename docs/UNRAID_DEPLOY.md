@@ -36,6 +36,8 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 | `BAR_HOST_IP` | `bar.mawood.me` | Public hostname sent to players' BAR launchers for UDP connect |
 | `TRUST_PROXY` | `1` | Trust Nginx `X-Forwarded-For` / `X-Forwarded-Proto` for rate limiting & `Secure` cookies |
 | `WITHIN_REASON_HOST_SECRET` | `<strong-random-passphrase>` | Required secret to unlock the Host Console and upload replays (legacy `BAR_RESUME_HOST_SECRET` also accepted as fallback) |
+| `WITHIN_REASON_ADMIN_TOKEN` | `<admin-bearer-token>` | Required secret token for querying archived matches, telemetry reports, balance analytics, and running `npm run fetch:matches` |
+| `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Maximum rolling size (in GB) for the match archive stored at `/data/match-archive` (auto-prunes oldest unpinned matches when exceeded) |
 
 ## 2. Router Port Forwarding
 

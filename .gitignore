@@ -18,3 +18,4 @@ __pycache__/
 
 # Superpowers & local state
 .superpowers/
+.env.local
