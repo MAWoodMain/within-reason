@@ -6,6 +6,7 @@ function widget:GetInfo()
 		date = "2026",
 		license = "GNU GPL, v2 or later",
 		layer = 99999,
+		handler = true,
 		enabled = true,
 	}
 end
@@ -212,19 +213,24 @@ local function isAllowedWidget(w, ki)
 	local filename = (ki and ki.filename) or (info and info.filename) or ""
 	local base = basenameLower(filename)
 
-	-- 1. Always allow all TD mutator widgets
+	-- 1. Block all local/third-party user plugins (fromZip == false) FIRST
+	local fromZip
+	if ki and ki.fromZip ~= nil then
+		fromZip = ki.fromZip
+	elseif info and info.fromZip ~= nil then
+		fromZip = info.fromZip
+	end
+	if fromZip == false then
+		return false
+	end
+
+	-- 2. Always allow all TD mutator widgets (packaged inside the mode .sdz)
 	if isTdOwnedWidget(base, nameLow) then
 		return true
 	end
 
-	-- 2. Check EXPLICITLY_BLOCKED_FILES FIRST (even if hidden = true!)
+	-- 3. Check EXPLICITLY_BLOCKED_FILES before any allowlist or prefix rule (even if hidden = true!)
 	if base ~= "" and EXPLICITLY_BLOCKED_FILES[base] then
-		return false
-	end
-
-	-- 3. Block all local/third-party user plugins (fromZip == false)
-	local fromZip = (ki and ki.fromZip ~= nil) and ki.fromZip or (info and info.fromZip)
-	if fromZip == false then
 		return false
 	end
 
