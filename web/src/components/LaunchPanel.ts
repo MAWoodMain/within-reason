@@ -19,8 +19,10 @@ import {
   formatSyncBarrierCaption,
   getInGameSlotStatus,
   getLaunchDisabledReason,
+  getMatchStartReadiness,
   isLaunchEnabled,
   isMatchStatusActive,
+  isSpectatorSlot,
   shouldInvalidateLaunchPreview,
 } from '../rosterLogic.js';
 
@@ -545,19 +547,22 @@ export class LaunchPanel {
       this.clearForceStartConfirm();
     }
 
-    const claimedMembers = state.members.filter((m) => m.claimedPlayerNum !== null);
-    const readyClaimedCount = claimedMembers.filter((m) => m.ready).length;
-    const aiSlotCount = state.slots.filter((s) => s.mode === 'ai').length;
-    const hasParticipants = claimedMembers.length > 0 || aiSlotCount > 0;
-    const allClaimedReady = readyClaimedCount === claimedMembers.length;
+    const readiness = getMatchStartReadiness(state, currentMemberId, isHost);
+    const {
+      claimedMembers,
+      seatedPlayerMembers,
+      readyPlayerCount,
+      aiSlotCount,
+    } = readiness;
     const capacityExhausted =
       !activeMatch && this.capacity !== null && this.capacity.available === 0;
-    const canStart =
-      isHost &&
-      !activeMatch &&
-      !capacityExhausted &&
-      hasParticipants &&
-      allClaimedReady;
+    const canStart = readiness.canStart && !capacityExhausted;
+    const startDisabledReason =
+      isHost && !activeMatch && !canStart
+        ? capacityExhausted
+          ? 'Waiting for available game server'
+          : readiness.startDisabledReason
+        : '';
 
     const connectedPlayerNums = state.matchTelemetry?.connectedPlayerNums;
     const playerStates = state.matchTelemetry?.playerStates;
@@ -569,18 +574,6 @@ export class LaunchPanel {
         ).length
       : 0;
 
-    let startDisabledReason = '';
-    if (isHost && !activeMatch && !canStart) {
-      if (capacityExhausted) {
-        startDisabledReason = 'Waiting for available game server';
-      } else if (!hasParticipants) {
-        startDisabledReason = 'Claim a slot or assign AI first';
-      } else if (me && me.claimedPlayerNum !== null && !me.ready) {
-        startDisabledReason = 'Click Ready first';
-      } else {
-        startDisabledReason = `Waiting for ready (${readyClaimedCount}/${claimedMembers.length})`;
-      }
-    }
 
     const panel = el('aside', {
       className: `panel launch-panel${this.collapsed ? ' is-collapsed' : ''}`,
@@ -625,7 +618,7 @@ export class LaunchPanel {
             className: 'ready-counter launch-compact-counter',
             text: activeMatch
               ? `${connectedSeatedCount}/${claimedMembers.length} in BAR`
-              : `${readyClaimedCount}/${claimedMembers.length} ready`,
+              : `${readyPlayerCount}/${seatedPlayerMembers.length} ready`,
           }),
           state.matchError
             ? el('p', {
@@ -760,7 +753,8 @@ export class LaunchPanel {
       className: `launch-actions${this.collapsed ? ' is-collapsed' : ''}`,
     });
 
-    if (me) {
+    const myIsSpectator = isSpectatorSlot(myClaimedSlot);
+    if (me && !myIsSpectator) {
       const readyBtn = el('button', {
         className: `btn ${me.ready ? 'btn-success' : 'btn-secondary'}`,
         text: me.ready ? 'Ready ✓' : 'Mark Ready',
@@ -977,16 +971,14 @@ export class LaunchPanel {
           'Start the match first';
         const playerName =
           myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
-        const isSpectatorSlot =
-          myClaimedSlot.mode === 'spectator' ||
-          myClaimedSlot.originalStatus === 'spectator';
+        const isSpectator = isSpectatorSlot(myClaimedSlot);
 
         const launchLink = el('a', {
           className: `btn btn-launch launch-cta btn-lg${launchEnabled ? '' : ' is-disabled'}`,
           text: formatLaunchButtonLabel(
             state.matchStatus,
             playerName,
-            isSpectatorSlot,
+            isSpectator,
           ),
           attrs: {
             href: launchUri,
@@ -1092,7 +1084,7 @@ export class LaunchPanel {
           className: 'ready-counter',
           text: activeMatch
             ? `${connectedSeatedCount}/${claimedMembers.length} in BAR`
-            : `${readyClaimedCount}/${claimedMembers.length} seated ready`,
+            : `${readyPlayerCount}/${seatedPlayerMembers.length} seated ready`,
         }),
       ),
     );
@@ -1104,8 +1096,9 @@ export class LaunchPanel {
           ? state.slots.find((s) => s.playerNum === member.claimedPlayerNum)
           : null;
 
+      const isMemberSpectator = isSpectatorSlot(slot);
       const seatText = slot
-        ? slot.originalStatus === 'spectator' || slot.mode === 'spectator'
+        ? isMemberSpectator
           ? state.mode === 'custom'
             ? 'Spectating'
             : `Spectating (${slot.originalName})`
@@ -1211,10 +1204,15 @@ export class LaunchPanel {
                   className: `ingame-badge tone-${liveBadge.tone}`,
                   text: liveBadge.label,
                 })
-              : el('span', {
-                  className: `ready-badge ${member.ready ? 'is-ready' : ''}`,
-                  text: member.ready ? 'Ready' : 'Not Ready',
-                }),
+              : isMemberSpectator
+                ? el('span', {
+                    className: 'ready-badge is-spectator',
+                    text: 'Spectator',
+                  })
+                : el('span', {
+                    className: `ready-badge ${member.ready ? 'is-ready' : ''}`,
+                    text: member.ready ? 'Ready' : 'Not Ready',
+                  }),
           ),
         ),
       );
@@ -1253,16 +1251,14 @@ export class LaunchPanel {
         'Start the match first';
       const playerName =
         myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
-      const isSpectatorSlot =
-        myClaimedSlot.mode === 'spectator' ||
-        myClaimedSlot.originalStatus === 'spectator';
+      const isSpectator = isSpectatorSlot(myClaimedSlot);
 
       const launchLink = el('a', {
         className: `btn btn-launch launch-cta btn-lg${launchEnabled ? '' : ' is-disabled'}`,
         text: formatLaunchButtonLabel(
           state.matchStatus,
           playerName,
-          isSpectatorSlot,
+          isSpectator,
         ),
         attrs: {
           href: launchUri,

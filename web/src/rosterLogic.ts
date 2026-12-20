@@ -3,6 +3,8 @@ import type {
   MatchSyncProgress,
   PlayerLoadState,
   ReplayTeamInfo,
+  RoomMember,
+  RoomState,
   SlotAssignment,
 } from '@within-reason/shared';
 
@@ -554,6 +556,93 @@ export function getInGameSlotStatus(
     return { label: 'In-Game', tone: 'ingame' };
   }
   return { label: 'Waiting for BAR...', tone: 'waiting' };
+}
+
+export function isSpectatorSlot(
+  slot: Pick<SlotAssignment, 'mode' | 'originalStatus'> | null | undefined,
+): boolean {
+  return Boolean(
+    slot && (slot.mode === 'spectator' || slot.originalStatus === 'spectator'),
+  );
+}
+
+export interface MatchStartReadiness {
+  claimedMembers: RoomMember[];
+  seatedPlayerMembers: RoomMember[];
+  readyPlayerCount: number;
+  aiSlotCount: number;
+  hasParticipants: boolean;
+  allPlayersReady: boolean;
+  canStart: boolean;
+  startDisabledReason: string;
+}
+
+export function getMatchStartReadiness(
+  state: Pick<
+    RoomState,
+    'mode' | 'customLobby' | 'slots' | 'members' | 'matchStatus'
+  >,
+  currentMemberId: string | null,
+  isHost: boolean,
+): MatchStartReadiness {
+  const slotsByPlayerNum = new Map<number, SlotAssignment>();
+  for (const slot of state.slots) {
+    slotsByPlayerNum.set(slot.playerNum, slot);
+  }
+
+  const claimedMembers = state.members.filter(
+    (m) =>
+      m.claimedPlayerNum !== null && slotsByPlayerNum.has(m.claimedPlayerNum),
+  );
+  const seatedPlayerMembers = claimedMembers.filter((m) => {
+    const slot = slotsByPlayerNum.get(m.claimedPlayerNum!);
+    return !isSpectatorSlot(slot);
+  });
+  const readyPlayerCount = seatedPlayerMembers.filter((m) => m.ready).length;
+  const aiSlotCount = state.slots.filter((s) => s.mode === 'ai').length;
+
+  const requiresNonSpecParticipant =
+    state.mode === 'custom' && state.customLobby?.gameMode !== 'td';
+  const hasParticipants = requiresNonSpecParticipant
+    ? seatedPlayerMembers.length > 0 || aiSlotCount > 0
+    : claimedMembers.length > 0 || aiSlotCount > 0;
+
+  const allPlayersReady = readyPlayerCount === seatedPlayerMembers.length;
+  const activeMatch = isMatchStatusActive(state.matchStatus);
+  const canStart = isHost && !activeMatch && hasParticipants && allPlayersReady;
+
+  const me =
+    currentMemberId !== null
+      ? state.members.find((m) => m.memberId === currentMemberId) ?? null
+      : null;
+  const meIsSeatedPlayer = Boolean(
+    me &&
+      me.claimedPlayerNum !== null &&
+      slotsByPlayerNum.has(me.claimedPlayerNum) &&
+      !isSpectatorSlot(slotsByPlayerNum.get(me.claimedPlayerNum)),
+  );
+
+  let startDisabledReason = '';
+  if (isHost && !activeMatch && !canStart) {
+    if (!hasParticipants) {
+      startDisabledReason = 'Claim a slot or assign AI first';
+    } else if (me && meIsSeatedPlayer && !me.ready) {
+      startDisabledReason = 'Click Ready first';
+    } else {
+      startDisabledReason = `Waiting for ready (${readyPlayerCount}/${seatedPlayerMembers.length})`;
+    }
+  }
+
+  return {
+    claimedMembers,
+    seatedPlayerMembers,
+    readyPlayerCount,
+    aiSlotCount,
+    hasParticipants,
+    allPlayersReady,
+    canStart,
+    startDisabledReason,
+  };
 }
 
 export function formatSyncBarrierCaption(
