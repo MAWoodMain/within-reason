@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="976" height="852" viewBox="0 0 976 852" role="img" aria-labelledby="title desc">
+  <title id="title">Skyfair · Whaletail Pier</title>
+  <desc id="desc">A two-tile-wide single lane from west to east. Break shells at the left hook, cover both central straights, catch children at the right hook.</desc>
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#fff5d3" stroke-width="2" opacity=".35"/></pattern>
+    <pattern id="wall" width="32" height="32" patternUnits="userSpaceOnUse"><rect x="2" y="2" width="28" height="28" rx="4" fill="#245463"/><circle cx="16" cy="16" r="3" fill="#50737b"/></pattern>
+  </defs>
+  <rect width="976" height="852" fill="#103645"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#fff1d0">
+    <text x="40" y="41" font-size="15" font-weight="bold" letter-spacing="3" fill="#ffc457">SKYFAIR  /  MAP 01</text>
+    <text x="40" y="85" font-size="38" font-weight="bold">Whaletail Pier</text>
+    <text x="936" y="82" font-size="18" text-anchor="end">28 × 20 tiles   /   14,240 elmos   /   1 lane</text>
+    <g transform="translate(40 110)">
+      <rect width="896" height="640" fill="url(#wall)"/>
+      <rect x="32" y="32" width="832" height="576" fill="#25867d"/>
+      <path d="M48 512 L256 512 L256 320 L128 320 L128 128 L384 128 L384 512 L512 512 L512 128 L768 128 L768 320 L640 320 L640 512 L848 512" stroke="#163f47" fill="none" stroke-width="68"/>
+      <path d="M48 512 L256 512 L256 320 L128 320 L128 128 L384 128 L384 512 L512 512 L512 128 L768 128 L768 320 L640 320 L640 512 L848 512" stroke="#f6d395" fill="none" stroke-width="64"/>
+      <path d="M32 480h32v64H32z" fill="#a6d969"/>
+      <path d="M832 480h32v64h-32z" fill="#ff8562"/>
+      <rect x="32" y="32" width="832" height="576" fill="url(#grid)"/>
+      <path transform="translate(152 512) rotate(0)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(256 416) rotate(-90)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(192 320) rotate(180)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(128 224) rotate(-90)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(256 128) rotate(0)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(384 320) rotate(90)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(448 512) rotate(0)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(512 320) rotate(-90)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(640 128) rotate(0)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(768 224) rotate(90)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(704 320) rotate(180)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(640 416) rotate(90)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path transform="translate(744 512) rotate(0)" d="M-6 -10L5 0 -6 10" stroke="#995431" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <g text-anchor="middle" font-size="18" font-weight="bold">
+        <circle cx="192" cy="384" r="21" fill="#103645" stroke="#fff1d0" stroke-width="3"/><text x="192" y="390">A</text>
+        <circle cx="448" cy="416" r="21" fill="#103645" stroke="#fff1d0" stroke-width="3"/><text x="448" y="422">B</text>
+        <circle cx="704" cy="384" r="21" fill="#103645" stroke="#fff1d0" stroke-width="3"/><text x="704" y="390">C</text>
+        <text x="80" y="581">ENTRY</text><text x="812" y="581">EXIT</text>
+      </g>
+    </g>
+    <g font-size="19" font-weight="bold">
+      <text x="40" y="794">A   Break the shells</text>
+      <text x="355" y="794">B   Cover both straights</text>
+      <text x="673" y="794">C   Catch stragglers</text>
+    </g>
+    <text x="40" y="830" fill="#b9d9d5" font-size="16">Build on teal decking. Follow the arrows from the green gate to the coral gate.</text>
+  </g>
+</svg>
