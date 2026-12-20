@@ -15,6 +15,9 @@ end
 --------------------------------------------------------------------------------
 local spGetModOptions = Spring.GetModOptions
 local spEcho = Spring.Echo
+local spGetConfigInt = Spring.GetConfigInt
+local spSendCommands = Spring.SendCommands
+local glSlaveMiniMap = gl and gl.SlaveMiniMap
 local stringLower = string.lower
 local stringSub = string.sub
 local stringMatch = string.match
@@ -203,6 +206,7 @@ local function sweepDisallowedWidgets()
 	end
 	local known = widgetHandler.knownWidgets or {}
 	local toRemove = {}
+	local keptMinimap = false
 
 	for i = 1, #widgetHandler.widgets do
 		local w = widgetHandler.widgets[i]
@@ -211,6 +215,11 @@ local function sweepDisallowedWidgets()
 			local ki = wName and known[wName] or nil
 			if not isAllowedWidget(w, ki) then
 				toRemove[#toRemove + 1] = w
+			else
+				local filename = (ki and ki.filename) or (w.whInfo and w.whInfo.filename) or wName or ""
+				if basenameLower(filename) == "gui_minimap.lua" then
+					keptMinimap = true
+				end
 			end
 		end
 	end
@@ -219,6 +228,15 @@ local function sweepDisallowedWidgets()
 	for i = 1, #toRemove do
 		if widgetHandler.RemoveWidget then
 			pcall(widgetHandler.RemoveWidget, widgetHandler, toRemove[i])
+		end
+	end
+
+	-- Removed stock widgets like gui_pip_minimap.lua call gl.SlaveMiniMap(false) in Shutdown(),
+	-- which breaks the kept gui_minimap.lua DrawScreen() call. Re-assert slave mode when needed.
+	if #toRemove > 0 and keptMinimap and glSlaveMiniMap then
+		pcall(glSlaveMiniMap, true)
+		if spGetConfigInt and spSendCommands and spGetConfigInt("MinimapMinimize", 0) == 1 then
+			pcall(spSendCommands, "minimap minimize 1")
 		end
 	end
 

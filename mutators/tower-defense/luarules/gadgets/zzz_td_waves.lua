@@ -258,24 +258,47 @@ local function computeWaveHpMult(wave, diffHpMult)
 	local mult
 	if w <= 5 then
 		mult = 1.14 ^ (w - 1)
+	elseif w <= 10 then
+		mult = (1.14 ^ 4) * (1.18 ^ (w - 5))
 	elseif w <= 15 then
-		mult = (1.14 ^ 4) * (1.22 ^ (w - 5))
-	elseif w <= 17 then
-		mult = (1.14 ^ 4) * (1.22 ^ 10) * (1.27 ^ (w - 15))
+		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ (w - 10))
+	elseif w <= 25 then
+		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.11 ^ (w - 15))
 	elseif w <= 30 then
-		mult = (1.14 ^ 4) * (1.22 ^ 10) * (1.27 ^ 2) * (1.33 ^ (w - 17))
+		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.11 ^ 10) * (1.12 ^ (w - 25))
 	else
-		mult = (1.14 ^ 4) * (1.22 ^ 10) * (1.27 ^ 2) * (1.33 ^ 13) * (1.38 ^ (w - 30))
+		-- Endless waves (31+): steady HP ramp combined with dense hordes eventually overwhelms fixed arenas
+		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.11 ^ 10) * (1.12 ^ 5) * (1.17 ^ (w - 30))
 	end
 	return mult * (diffHpMult or 1.0)
 end
 
+local function computeWaveCountMult(wave)
+	local w = mathMax(1, mathFloor(wave))
+	if w <= 9 then
+		return 1.0
+	elseif w <= 15 then
+		-- Smooth ramp from 1.0x (W9) to ~1.36x (W15)
+		return 1.0 + (w - 9) * 0.06
+	elseif w <= 30 then
+		-- Shift late-wave scaling into larger hordes: ~1.91x (W20), ~2.46x (W25), ~3.01x (W30)
+		return 1.36 + (w - 15) * 0.11
+	else
+		return mathMin(4.5, 3.01 + (w - 30) * 0.14)
+	end
+end
+
 local function computeWaveBountyMult(wave, diffBountyMult)
 	local w = mathMax(1, mathFloor(wave))
-	local earlyStep = mathMin(w - 1, 14)
-	local lateStep = mathMax(0, w - 15)
-	-- Sub-linear bounty growth so late/endless HP eventually outpaces economy
-	local mult = 1.0 + earlyStep * 0.08 + lateStep * 0.05
+	local mult
+	if w <= 8 then
+		mult = 1.0 + (w - 1) * 0.08
+	elseif w <= 20 then
+		mult = 1.56 + (w - 8) * 0.14
+	else
+		-- Aggressive late-game metal scaling while staying sub-exponential vs. endless scaling
+		mult = 3.24 + (w - 20) * 0.18
+	end
 	return mult * (diffBountyMult or 1.0)
 end
 
@@ -585,12 +608,13 @@ end
 
 -- Preview a complete family at the same per-body rounding and depth cap used by UnitDestroyed.
 local function familyPreview(catalog, root, hpMult, bountyMult)
-	local hp, reward, copies = 0, 0, 1
+	local hp, reward, copies, totalBodies = 0, 0, 1, 0
 	local children, seen = {}, {}
 	local def = root
 	local depth = 0
 	while def and not seen[def.id] do
 		seen[def.id] = true
+		totalBodies = totalBodies + copies
 		hp = hp + copies * mathMax(20, mathFloor(def.baseHp * hpMult + 0.5))
 		reward = reward + copies * mathMax(1, mathFloor(def.baseBounty * bountyMult + 0.5))
 		if not def.splitInto or depth >= MAX_SPLIT_DEPTH then break end
@@ -599,7 +623,7 @@ local function familyPreview(catalog, root, hpMult, bountyMult)
 		def = catalog.creepsByDef[def.splitInto.unitId]
 		if def then children[#children + 1] = copies .. "x " .. def.name end
 	end
-	return hp, reward, table.concat(children, " > ")
+	return hp, reward, table.concat(children, " > "), mathMax(1, totalBodies)
 end
 
 local function buildWavePlan(wave)
@@ -611,6 +635,7 @@ local function buildWavePlan(wave)
 
 	local diff = catalog.difficulty or { hpMult = 1.0, bountyMult = 1.0 }
 	local hpMult = computeWaveHpMult(wave, diff.hpMult)
+	local countMult = computeWaveCountMult(wave)
 	local bountyMult = computeWaveBountyMult(wave, diff.bountyMult)
 	local speedMult = computeWaveSpeedMult(wave)
 
@@ -625,24 +650,49 @@ local function buildWavePlan(wave)
 		local spec = specs[i]
 		local creepDef = pickCreep(catalog, spec.domain, spec.tier, wave)
 		if creepDef then
-			local count = mathMax(1, mathFloor(spec.count))
-			local hp = mathMax(20, mathFloor((creepDef.baseHp or 100) * hpMult + 0.5))
+			local baseCount = mathMax(1, mathFloor(spec.count))
+			local _, _, _, familyBodies = familyPreview(catalog, creepDef, hpMult, bountyMult)
+			local isBossSpec = (spec.domain == "boss") or hasDomain(creepDef.domains, "boss")
+			-- Bosses scale count more moderately; splitting packs dampen count growth to avoid body lag
+			local effCountMult = countMult
+			if isBossSpec then
+				effCountMult = 1.0 + (countMult - 1.0) * 0.5
+			end
+			if familyBodies > 1 then
+				effCountMult = 1.0 + (effCountMult - 1.0) / math.sqrt(familyBodies)
+			end
+			local maxBodiesCap = isBossSpec and 24 or 110
+			local maxParentsForCap = mathMax(baseCount, mathFloor(maxBodiesCap / familyBodies))
+			local count = mathMin(maxParentsForCap, mathMax(1, mathFloor(baseCount * effCountMult + 0.5)))
+
+			-- Compensate damped splitting packs with a modest HP boost so total wave pressure stays consistent
+			local entryHpMult = hpMult
+			if familyBodies > 1 and effCountMult < countMult and countMult > 1.0 then
+				local ratio = countMult / mathMax(1.0, count / baseCount)
+				entryHpMult = hpMult * (ratio ^ 0.65)
+			end
+
+			local hp = mathMax(20, mathFloor((creepDef.baseHp or 100) * entryHpMult + 0.5))
 			local bounty = mathMax(1, mathFloor((creepDef.baseBounty or 8) * bountyMult + 0.5))
 			local domains = creepDef.domains or { "standard" }
-			local familyHp, familyBounty, children = familyPreview(catalog, creepDef, hpMult, bountyMult)
+			local familyHp, familyBounty, children = familyPreview(catalog, creepDef, entryHpMult, bountyMult)
 			if i == 1 and catalog.creepPack == "skyfair" then
 				title = creepDef.name .. (spec.domain == "boss" and " Parade" or " Run")
 			end
+
+			local baseStagger = spec.stagger or 14
+			local scaledStagger = mathMax(4, mathFloor(baseStagger / (mathMax(1.0, count / baseCount) ^ 0.65) + 0.5))
 
 			entries[#entries + 1] = {
 				defName = creepDef.id,
 				name = creepDef.name or creepDef.id,
 				count = count,
 				hp = hp,
+				hpMult = entryHpMult,
 				bounty = bounty,
 				domains = domains,
 				children = children,
-				stagger = spec.stagger or 14,
+				stagger = scaledStagger,
 				creepDef = creepDef,
 			}
 
@@ -667,6 +717,7 @@ local function buildWavePlan(wave)
 		bountyTotal = bountyTotal,
 		parentBounty = parentBounty,
 		hpMult = hpMult,
+		countMult = countMult,
 		bountyMult = bountyMult,
 		speedMult = speedMult,
 		entries = entries,
@@ -1121,29 +1172,29 @@ local function startNextWave(curFrame)
 
 	for i = 1, #plan.entries do
 		local entry = plan.entries[i]
-		local stagger = mathMax(5, mathFloor(entry.stagger or 14))
-		for cIdx = 1, entry.count do
-			laneCursor = laneCursor + 1
-			local lid = laneIds[((laneCursor - 1) % #laneIds) + 1]
-			local spawnFrame = laneNextFrame[lid]
-			laneNextFrame[lid] = spawnFrame + stagger
+			local stagger = mathMax(4, mathFloor(entry.stagger or 14))
+			for cIdx = 1, entry.count do
+				laneCursor = laneCursor + 1
+				local lid = laneIds[((laneCursor - 1) % #laneIds) + 1]
+				local spawnFrame = laneNextFrame[lid]
+				laneNextFrame[lid] = spawnFrame + stagger
 
-			-- Small deterministic perpendicular spread so creeps don't stack identically
-			local spread = ((cIdx % 3) - 1) * 14
-			spawnQueue[#spawnQueue + 1] = {
-				frame = spawnFrame,
-				laneId = lid,
-				defName = entry.defName,
-				hp = entry.hp,
-				bounty = entry.bounty,
-				hpMult = plan.hpMult,
-				bountyMult = plan.bountyMult,
-				speedMult = plan.speedMult,
-				creepDef = entry.creepDef,
-				jitterX = spread,
-				jitterZ = ((cIdx % 2) == 0) and 8 or -8,
-			}
-		end
+				-- Small deterministic perpendicular spread so creeps don't stack identically
+				local spread = ((cIdx % 3) - 1) * 14
+				spawnQueue[#spawnQueue + 1] = {
+					frame = spawnFrame,
+					laneId = lid,
+					defName = entry.defName,
+					hp = entry.hp,
+					bounty = entry.bounty,
+					hpMult = entry.hpMult or plan.hpMult,
+					bountyMult = plan.bountyMult,
+					speedMult = plan.speedMult,
+					creepDef = entry.creepDef,
+					jitterX = spread,
+					jitterZ = ((cIdx % 2) == 0) and 8 or -8,
+				}
+			end
 	end
 
 	if spSetGameRulesParam then
@@ -1164,7 +1215,14 @@ local function enterPrepAfterWave(curFrame)
 	local td = getTD()
 	local catalog = td.catalog
 	local diffBounty = (catalog and catalog.difficulty and catalog.difficulty.bountyMult) or 1.0
-	local clearBonus = mathFloor((50 + currentWave * 18) * diffBounty + 0.5)
+	local baseClear
+	if currentWave <= 10 then
+		baseClear = 50 + currentWave * 20
+	else
+		local late = currentWave - 10
+		baseClear = 250 + late * 55 + mathFloor((late ^ 1.35) * 10 + 0.5)
+	end
+	local clearBonus = mathFloor(baseClear * diffBounty + 0.5)
 
 	if clearBonus > 0 and spAddTeamResource then
 		spAddTeamResource(td.playerTeam or 0, "metal", clearBonus)
@@ -1446,8 +1504,13 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 		if td.RecordStatsKill then
 			td.RecordStatsKill()
 		end
-		if attackerID and td.RecordCreepKill then
-			td.RecordCreepKill(attackerID)
+		local lastAttacker = td.ConsumeCreepLastAttacker and td.ConsumeCreepLastAttacker(unitID) or nil
+		local killerID = attackerID
+		if not killerID or not (td.towers and td.towers[killerID]) then
+			killerID = lastAttacker
+		end
+		if killerID and td.RecordCreepKill then
+			td.RecordCreepKill(killerID, meta)
 		end
 
 		-- Support custom pack splitInto (e.g., Skyfair floats, BTD Bloons) deferred by 1 frame

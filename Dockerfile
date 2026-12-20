@@ -187,6 +187,9 @@ ENV NODE_ENV=production \
     BAR_HEADLESS_BIN=/opt/bar-engine/recoil_2026.09.03/spring-headless \
     BAR_PR_DOWNLOADER_BIN=/opt/bar-engine/recoil_2026.09.03/pr-downloader
 
+ARG GIT_SHA=master
+ENV GIT_SHA=${GIT_SHA}
+
 VOLUME ["/data"]
 
 EXPOSE 8453/tcp 8452/udp

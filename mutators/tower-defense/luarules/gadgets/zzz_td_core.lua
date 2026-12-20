@@ -34,6 +34,7 @@ local spAddTeamResource = Spring.AddTeamResource
 local spGetPlayerInfo = Spring.GetPlayerInfo
 local spGetPlayerList = Spring.GetPlayerList
 local spSetGlobalLos = Spring.SetGlobalLos
+local spGetGameRulesParam = Spring.GetGameRulesParam
 local spSetGameRulesParam = Spring.SetGameRulesParam
 local spSetUnitRulesParam = Spring.SetUnitRulesParam
 local spCreateUnit = Spring.CreateUnit
@@ -43,6 +44,7 @@ local spGetUnitIsDead = Spring.GetUnitIsDead
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitTeam = Spring.GetUnitTeam
 local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitHealth = Spring.GetUnitHealth
 local spGetUnitExperience = Spring.GetUnitExperience
 local spSetUnitExperience = Spring.SetUnitExperience
 local spSetUnitHealth = Spring.SetUnitHealth
@@ -72,6 +74,15 @@ local PUBLIC_PARAM = { public = true }
 local RESOURCE_CAP = 1000000
 local DEFAULT_DETECTOR_RADIUS = 650
 local EXP_FLOAT_EPSILON = 0.0005
+local CREEP_TIER_XP = {
+	[1] = 0.018,
+	[2] = 0.028,
+	[3] = 0.045,
+	[4] = 0.070,
+	[5] = 0.110,
+}
+local BOSS_XP_MULT = 1.8
+local KILL_XP_BONUS_RATIO = 0.35
 
 local active = false
 local gameStarted = false
@@ -86,6 +97,7 @@ local sensorTowers = {} -- [unitID] = towerMeta (subset with stealth detection)
 local stealthCreeps = {} -- [unitID] = true
 local junoRevealUntil = {} -- [unitID] = frame
 local slowedCreeps = {} -- [unitID] = { untilFrame, baseSpeed, isAir }
+local creepLastAttacker = {} -- [creepUnitID] = towerUnitID (for air crash kill attribution)
 local pendingDestroy = {} -- deferred non-TD startup unit cleanup
 local updateStealthCreeps -- forward declaration for immediate sensor reveal on build
 
@@ -457,6 +469,30 @@ local function computeRankWithEpsilon(catalog, exp)
 	return catalog.getRankForExp(e)
 end
 
+local function computeCreepXpWeight(creepMeta, unitDefID)
+	local tier = 1
+	local isBoss = false
+	if type(creepMeta) == "table" then
+		isBoss = creepMeta.isBoss == true
+		if creepMeta.creepDef and creepMeta.creepDef.tier then
+			tier = mathMax(1, mathMin(5, mathFloor(tonumber(creepMeta.creepDef.tier) or 1)))
+		end
+	elseif unitDefID and UnitDefs and UnitDefs[unitDefID] then
+		local ud = UnitDefs[unitDefID]
+		local cp = ud and ud.customParams
+		if cp and cp.td_tier then
+			tier = mathMax(1, mathMin(5, mathFloor(tonumber(cp.td_tier) or 1)))
+		end
+	end
+	local baseXp = CREEP_TIER_XP[tier] or CREEP_TIER_XP[1]
+	if isBoss then
+		baseXp = baseXp * BOSS_XP_MULT
+	end
+	local curWave = tonumber(spGetGameRulesParam and spGetGameRulesParam("td_wave") or 1) or 1
+	local waveMult = 1.0 + mathMin(1.5, mathMax(0, curWave - 1) * 0.04)
+	return baseXp * waveMult
+end
+
 local function syncTowerUnitParams(unitID, meta)
 	if not spSetUnitRulesParam or not meta or not isUnitAlive(unitID) then
 		return
@@ -481,10 +517,22 @@ local function syncTowerUnitParams(unitID, meta)
 end
 
 local function checkTowerOrganicXp(unitID, meta, catalog)
-	if not spGetUnitExperience or not isUnitAlive(unitID) then
+	if not isUnitAlive(unitID) then
 		return
 	end
-	local exp = spGetUnitExperience(unitID) or 0
+	local engineExp = (spGetUnitExperience and spGetUnitExperience(unitID)) or 0
+	local exp = mathMax(engineExp, meta.exp or 0)
+	local pending = meta.pendingXp or 0
+	if pending > 0 and meta.defName ~= "zzz_skyfair_lanternhouse" and not meta.isSensor then
+		exp = exp + pending
+		meta.pendingXp = 0
+		if spSetUnitExperience then
+			spSetUnitExperience(unitID, exp)
+		end
+	elseif pending > 0 then
+		meta.pendingXp = 0
+	end
+
 	local detectedRank = computeRankWithEpsilon(catalog, exp)
 	local prevRank = meta.rank or 0
 	local rankChanged = detectedRank > prevRank
@@ -588,6 +636,7 @@ local function buildTower(defName, wx, wz, facing)
 		investedMetal = cost,
 		rank = 0,
 		exp = 0,
+		pendingXp = 0,
 		kills = 0,
 		damageDealt = 0,
 		lastReportedDmg = 0,
@@ -634,8 +683,9 @@ local function levelUpTower(unitID)
 
 	local catalog = getCatalog()
 	if meta.defName == "zzz_skyfair_lanternhouse" then return false, "no_weapon" end
+	checkTowerOrganicXp(uid, meta, catalog)
 	local maxRank = catalog.maxRank or 10
-	local exp = (spGetUnitExperience and spGetUnitExperience(uid)) or meta.exp or 0
+	local exp = mathMax((spGetUnitExperience and spGetUnitExperience(uid)) or 0, meta.exp or 0)
 	local rank = mathMax(meta.rank or 0, computeRankWithEpsilon(catalog, exp))
 	meta.rank = rank
 	meta.exp = exp
@@ -669,6 +719,7 @@ local function levelUpTower(unitID)
 
 	meta.rank = targetRank
 	meta.exp = targetExp
+	meta.pendingXp = 0
 	meta.investedMetal = (meta.investedMetal or meta.cost or 0) + cost
 	local tEntry = ensureTowerTelemetry(meta.defName)
 	tEntry.totalMetalInvested = tEntry.totalMetalInvested + cost
@@ -713,7 +764,7 @@ local function sellTower(unitID)
 	return true, refund
 end
 
-local function recordCreepKill(attackerID)
+local function recordCreepKill(attackerID, creepMeta)
 	if not attackerID then
 		return
 	end
@@ -724,9 +775,22 @@ local function recordCreepKill(attackerID)
 	meta.kills = (meta.kills or 0) + 1
 	local tEntry = ensureTowerTelemetry(meta.defName)
 	tEntry.totalKills = tEntry.totalKills + 1
+	if meta.defName ~= "zzz_skyfair_lanternhouse" and not meta.isSensor then
+		local xpWeight = computeCreepXpWeight(creepMeta, nil)
+		meta.pendingXp = (meta.pendingXp or 0) + xpWeight * KILL_XP_BONUS_RATIO
+	end
 	local catalog = getCatalog()
 	checkTowerOrganicXp(attackerID, meta, catalog)
 	syncTowerUnitParams(attackerID, meta)
+end
+
+local function consumeCreepLastAttacker(creepUnitID)
+	if not creepUnitID then
+		return nil
+	end
+	local attacker = creepLastAttacker[creepUnitID]
+	creepLastAttacker[creepUnitID] = nil
+	return attacker
 end
 
 --------------------------------------------------------------------------------
@@ -853,6 +917,7 @@ function gadget:Initialize()
 	td.RecordStatsKill = recordStatsKill
 	td.RecordStatsLeak = recordStatsLeak
 	td.RecordCreepKill = recordCreepKill
+	td.ConsumeCreepLastAttacker = consumeCreepLastAttacker
 	td.RegisterStealthCreep = registerStealthCreep
 	td.SetStealthCreepRevealed = setStealthCreepRevealed
 	td.SyncTowerParams = syncTowerUnitParams
@@ -940,6 +1005,14 @@ function gadget:GameFrame(frame)
 			end
 		end
 	end
+
+	if frame > 0 and (frame % 150) == 0 then
+		for creepUid in pairs(creepLastAttacker) do
+			if not isUnitAlive(creepUid) then
+				creepLastAttacker[creepUid] = nil
+			end
+		end
+	end
 end
 
 function gadget:UnitCreated(unitID, unitDefID, unitTeam)
@@ -1008,9 +1081,20 @@ function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, w
 			local mult = 1.0 + 0.10 * (meta.rank or 0)
 			local scaled = (damage or 0) * mult
 			if not paralyzer and scaled > 0 then
+				creepLastAttacker[unitID] = attackerID
 				meta.damageDealt = (meta.damageDealt or 0) + scaled
 				local tEntry = ensureTowerTelemetry(meta.defName)
 				tEntry.totalDamage = tEntry.totalDamage + scaled
+				if spGetUnitHealth and meta.defName ~= "zzz_skyfair_lanternhouse" and not meta.isSensor then
+					local curHp, maxHp = spGetUnitHealth(unitID)
+					if maxHp and maxHp > 0 and curHp and curHp > 0 then
+						local effDmg = mathMin(scaled, curHp)
+						local dmgFrac = mathMin(1.0, effDmg / maxHp)
+						local creepMeta = td.creeps and td.creeps[unitID]
+						local xpWeight = computeCreepXpWeight(creepMeta, unitDefID)
+						meta.pendingXp = (meta.pendingXp or 0) + dmgFrac * xpWeight
+					end
+				end
 				local rounded = mathFloor(meta.damageDealt + 0.5)
 				if rounded ~= meta.lastReportedDmg and spSetUnitRulesParam then
 					meta.lastReportedDmg = rounded

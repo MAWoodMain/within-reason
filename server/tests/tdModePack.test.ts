@@ -752,4 +752,80 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       'td-skyfair-no-aa',
     ]);
   });
+
+  it('scales late-wave TD pressure via higher creep counts, flatter HP growth, and stronger bounties', () => {
+    const wavesLua = fs.readFileSync(
+      path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
+      'utf8',
+    );
+    expect(wavesLua).toContain('computeWaveCountMult');
+    expect(wavesLua).toContain('ConsumeCreepLastAttacker');
+
+    const pyCheck = execFileSync(
+      'python3',
+      [
+        '-c',
+        [
+          'import ctypes as C, ctypes.util, re, sys',
+          'src = open(sys.argv[1]).read()',
+          'm_hp = re.search(r"local function computeWaveHpMult\\b.*?\\nend", src, re.S)',
+          'm_cnt = re.search(r"local function computeWaveCountMult\\b.*?\\nend", src, re.S)',
+          'm_bnt = re.search(r"local function computeWaveBountyMult\\b.*?\\nend", src, re.S)',
+          'assert m_hp and m_cnt and m_bnt, "Missing wave scaling functions"',
+          'script = f"""local mathMax, mathMin, mathFloor = math.max, math.min, math.floor\\n{m_hp.group(0)}\\n{m_cnt.group(0)}\\n{m_bnt.group(0)}\\nassert(computeWaveCountMult(1) == 1.0, "W1 countMult")\\nassert(computeWaveCountMult(9) == 1.0, "W9 countMult")\\nassert(computeWaveCountMult(20) >= 1.8, "W20 countMult should be >= 1.8")\\nassert(computeWaveCountMult(25) >= 2.3, "W25 countMult should be >= 2.3")\\nassert(computeWaveHpMult(25, 1.0) < 40, "W25 hpMult should stay far below old 195x wall")\\nassert(computeWaveHpMult(25, 1.0) > computeWaveHpMult(15, 1.0) * 2.0, "HP still escalates W15->W25")\\nassert(computeWaveBountyMult(25, 1.0) >= 4.0, "W25 bountyMult should scale aggressively")\\n"""',
+          'libname = ctypes.util.find_library("lua5.4") or ctypes.util.find_library("lua5.3") or ctypes.util.find_library("lua")',
+          'assert libname, "liblua not found"',
+          'lua = C.CDLL(libname)',
+          'lua.luaL_newstate.restype = C.c_void_p',
+          'lua.luaL_openlibs.argtypes = [C.c_void_p]',
+          'lua.luaL_loadstring.argtypes = [C.c_void_p, C.c_char_p]',
+          'lua.lua_pcallk.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_ssize_t, C.c_void_p]',
+          'lua.lua_tolstring.argtypes = [C.c_void_p, C.c_int, C.POINTER(C.c_size_t)]',
+          'lua.lua_tolstring.restype = C.c_char_p',
+          'lua.lua_close.argtypes = [C.c_void_p]',
+          'st = lua.luaL_newstate()',
+          'lua.luaL_openlibs(st)',
+          'rc = lua.luaL_loadstring(st, script.encode()) or lua.lua_pcallk(st, 0, 0, 0, 0, None)',
+          'err = lua.lua_tolstring(st, -1, None).decode() if rc else ""',
+          'lua.lua_close(st)',
+          'assert rc == 0, err',
+        ].join('\n'),
+        path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(pyCheck).toBe('');
+  });
+
+  it('tracks organic combat XP, air crash kill attribution, minimap slave mode, and runtime GIT_SHA', () => {
+    const coreLua = fs.readFileSync(
+      path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_core.lua'),
+      'utf8',
+    );
+    expect(coreLua).toContain('CREEP_TIER_XP');
+    expect(coreLua).toContain('pendingXp');
+    expect(coreLua).toContain('creepLastAttacker');
+    expect(coreLua).toContain('td.ConsumeCreepLastAttacker = consumeCreepLastAttacker');
+
+    const tdCleanLua = fs.readFileSync(
+      path.join(TD_PACK_DIR, 'luaui/widgets/gui_td_clean_mode.lua'),
+      'utf8',
+    );
+    expect(tdCleanLua).toContain('glSlaveMiniMap');
+    expect(tdCleanLua).toContain('keptMinimap');
+
+    const mobaCleanLua = fs.readFileSync(
+      path.join(MUTATORS_DIR, 'moba-rift/luaui/widgets/gui_moba_clean_mode.lua'),
+      'utf8',
+    );
+    expect(mobaCleanLua).toContain('glSlaveMiniMap');
+    expect(mobaCleanLua).toContain('keptMinimap');
+
+    const dockerfile = fs.readFileSync(path.join(REPO_ROOT, 'Dockerfile'), 'utf8');
+    const runtimeStageIdx = dockerfile.indexOf('AS runtime');
+    expect(runtimeStageIdx).toBeGreaterThan(0);
+    const runtimeStage = dockerfile.slice(runtimeStageIdx);
+    expect(runtimeStage).toContain('ARG GIT_SHA=');
+    expect(runtimeStage).toContain('ENV GIT_SHA=${GIT_SHA}');
+  });
 });

@@ -206,6 +206,7 @@ function scanInfologErrors(infolog) {
     const mentionsTd =
       line.includes('zzz_td_') || /skyfair|whaletail/i.test(line) ||
       line.includes('gui_td_') ||
+      line.includes('gui_minimap.lua') ||
       line.includes('zzz_verify_td_') ||
       line.includes('gui_wr_bug_report') ||
       line.includes('zzz_wr_telemetry') ||
