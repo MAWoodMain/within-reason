@@ -2770,6 +2770,7 @@ export class MatchRunner extends EventEmitter {
         this.reportingSession?.recordGameOver(ev.winningAllyTeams);
         this.pushTelemetryLog('[Match] Game Over');
         this.emitTelemetry();
+        this.publishEarlyGameOverSummary();
         if (!this.hasConnectedCustomHumans()) {
           void this.terminateCustomWorkersForGameOver();
         }
@@ -2841,6 +2842,12 @@ export class MatchRunner extends EventEmitter {
           luaResult.confirmation
         ) {
           this.autohostUdp?.sendCommand(luaResult.confirmation);
+        } else if (
+          luaResult?.kind === 'telemetry' &&
+          luaResult.accepted &&
+          (luaResult.isTerminalOutcome || this.customGameOver)
+        ) {
+          this.publishEarlyGameOverSummary();
         }
         return;
       }
@@ -2851,6 +2858,37 @@ export class MatchRunner extends EventEmitter {
         return;
       }
     }
+  }
+
+  private publishEarlyGameOverSummary(): void {
+    const session = this.reportingSession;
+    const archivedCallback = this.onMatchArchived;
+    if (!session || !archivedCallback) {
+      return;
+    }
+    void session
+      .publishGameOverSummary()
+      .then((summary) => {
+        if (!summary || this.reportingSession !== session) {
+          return;
+        }
+        try {
+          archivedCallback(summary);
+        } catch (cbErr) {
+          console.warn(
+            `[MatchArchive] Early onMatchArchived callback failed: ${
+              cbErr instanceof Error ? cbErr.message : String(cbErr)
+            }`,
+          );
+        }
+      })
+      .catch((err) => {
+        console.warn(
+          `[MatchArchive] Early game-over publish failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      });
   }
 
   private handleCustomDedicatedLine(line: string): void {

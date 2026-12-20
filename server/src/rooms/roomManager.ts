@@ -4439,7 +4439,31 @@ export class RoomManager {
     if (summary !== null && summary.roomId && summary.roomId !== this.room.roomId) {
       return null;
     }
-    this.room.lastCompletedMatch = summary ? structuredClone(summary) : null;
+    if (summary === null) {
+      this.room.lastCompletedMatch = null;
+      return this.toRoomState(this.room);
+    }
+    const nextSummary = structuredClone(summary);
+    const existing = this.room.lastCompletedMatch;
+    if (existing && existing.matchId === nextSummary.matchId) {
+      const existingNotes = new Map<string, string>();
+      for (const r of existing.reports) {
+        if (r.postGameNote) {
+          existingNotes.set(r.reportId, r.postGameNote);
+        }
+      }
+      if (existingNotes.size > 0) {
+        for (const r of nextSummary.reports) {
+          if (!r.postGameNote) {
+            const preserved = existingNotes.get(r.reportId);
+            if (preserved) {
+              r.postGameNote = preserved;
+            }
+          }
+        }
+      }
+    }
+    this.room.lastCompletedMatch = nextSummary;
     return this.toRoomState(this.room);
   }
 

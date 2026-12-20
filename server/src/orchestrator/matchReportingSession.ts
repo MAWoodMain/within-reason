@@ -720,6 +720,7 @@ export class MatchReportingSession {
   private demoName: string | null = null;
   private liveStartedAtMs: number | null = null;
   private gameOver = false;
+  private gameOverAtMs: number | null = null;
   private winningAllyTeams: number[] = [];
   private reportSeqCounter = 0;
   private lastTelemetryDedupKey: string | null = null;
@@ -765,6 +766,9 @@ export class MatchReportingSession {
 
   recordGameOver(winningAllyTeams: number[]): void {
     this.gameOver = true;
+    if (this.gameOverAtMs === null) {
+      this.gameOverAtMs = this.nowMs();
+    }
     this.winningAllyTeams = [...winningAllyTeams];
   }
 
@@ -908,6 +912,7 @@ export class MatchReportingSession {
     kind: 'report' | 'telemetry' | 'ignored';
     accepted?: boolean;
     confirmation?: string;
+    isTerminalOutcome?: boolean;
   } {
     if (typeof data !== 'string') {
       return { kind: 'ignored' };
@@ -963,6 +968,18 @@ export class MatchReportingSession {
       this.lastTelemetryDedupKey = dedupKey;
       this.latestTelemetry = snapshot;
 
+      const rawOutcome = snapshot.outcome?.toLowerCase();
+      const isTerminalOutcome =
+        rawOutcome === 'victory' ||
+        rawOutcome === 'defeat' ||
+        rawOutcome === 'draw';
+      if (isTerminalOutcome) {
+        this.gameOver = true;
+        if (this.gameOverAtMs === null) {
+          this.gameOverAtMs = this.nowMs();
+        }
+      }
+
       const writeOp = (this.startPromise ?? Promise.resolve(this.matchId))
         .then((id) => {
           if (!id) return;
@@ -976,7 +993,11 @@ export class MatchReportingSession {
           );
         });
       this.trackWrite(writeOp);
-      return { kind: 'telemetry', accepted: true };
+      return {
+        kind: 'telemetry',
+        accepted: true,
+        ...(isTerminalOutcome ? { isTerminalOutcome: true } : {}),
+      };
     }
 
     return { kind: 'ignored' };
@@ -1089,6 +1110,97 @@ export class MatchReportingSession {
     }
   }
 
+  private buildCompletedMatchSummary(
+    startId: string,
+    endMs: number,
+    outcome: MatchArchiveOutcome,
+    durationSec: number,
+  ): LastCompletedMatchSummary {
+    const endedAt = new Date(endMs).toISOString();
+    const builtTowers = this.latestTelemetry?.towers
+      ? Object.entries(this.latestTelemetry.towers)
+          .filter(([, stats]) => (stats?.built ?? 0) > 0)
+          .map(([towerId]) => towerId)
+      : undefined;
+
+    const reports: LastCompletedMatchReportRef[] = this.reports.map((r) => ({
+      reportId: r.reportId,
+      reportSeq: r.reportSeq,
+      category: r.category,
+      note: r.note,
+      ...(r.postGameNote ? { postGameNote: r.postGameNote } : {}),
+      playerName: r.playerName,
+      ...(r.approxGameSec !== undefined ? { approxGameSec: r.approxGameSec } : {}),
+      ...(r.gameFrame !== undefined ? { gameFrame: r.gameFrame } : {}),
+    }));
+
+    return {
+      matchId: startId,
+      roomId: this.metadata.roomId,
+      gameMode: this.metadata.gameMode,
+      mapName: this.metadata.mapName,
+      durationSec,
+      endedAt,
+      interviewExpiresAt: new Date(endMs + INTERVIEW_WINDOW_MS).toISOString(),
+      outcomeSummary: this.formatOutcomeSummary(outcome, durationSec),
+      ...(builtTowers && builtTowers.length > 0 ? { builtTowers } : {}),
+      ...(this.latestTelemetry?.waveReached !== undefined
+        ? { maxWave: this.latestTelemetry.waveReached }
+        : {}),
+      reports,
+    };
+  }
+
+  /**
+   * Publishes post-game archive metadata and lobby summary immediately when
+   * GAME_OVER or terminal telemetry fires so players who return to the lobby
+   * can submit feedback without waiting for AFK players to disconnect.
+   */
+  async publishGameOverSummary(): Promise<LastCompletedMatchSummary | null> {
+    if (this.finalized || !this.gameOver) {
+      return null;
+    }
+
+    const startId = this.startPromise
+      ? await this.startPromise.catch(() => null)
+      : this.matchId;
+
+    await this.flushPendingWrites(FINALIZE_WRITES_TIMEOUT_MS);
+
+    if (this.finalized || !startId) {
+      return null;
+    }
+
+    const endMs = this.gameOverAtMs ?? this.nowMs();
+    const endedAt = new Date(endMs).toISOString();
+    const durationSec =
+      this.liveStartedAtMs !== null
+        ? Math.max(0, (endMs - this.liveStartedAtMs) / 1000)
+        : (this.latestTelemetry?.durationSec ?? 0);
+    const outcome = this.deriveOutcome('LIVE', 'Match ended cleanly');
+
+    try {
+      await this.archiveService.finalizeMatch(startId, {
+        endedAt,
+        durationSec,
+        outcome,
+      });
+    } catch (err) {
+      console.warn(
+        `[MatchArchive] Failed to publish early game-over metadata for ${startId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return null;
+    }
+
+    if (this.finalized) {
+      return null;
+    }
+
+    return this.buildCompletedMatchSummary(startId, endMs, outcome, durationSec);
+  }
+
   async finalize(params: {
     finalStatus: MatchStatus;
     detailOrError?: string;
@@ -1108,9 +1220,10 @@ export class MatchReportingSession {
 
     const now = this.nowMs();
     const endedAt = new Date(now).toISOString();
+    const durationEndMs = this.gameOverAtMs ?? now;
     const durationSec =
       this.liveStartedAtMs !== null
-        ? Math.max(0, (now - this.liveStartedAtMs) / 1000)
+        ? Math.max(0, (durationEndMs - this.liveStartedAtMs) / 1000)
         : (this.latestTelemetry?.durationSec ?? 0);
 
     const outcome = this.deriveOutcome(params.finalStatus, params.detailOrError);
@@ -1137,37 +1250,6 @@ export class MatchReportingSession {
       return null;
     }
 
-    const builtTowers = this.latestTelemetry?.towers
-      ? Object.entries(this.latestTelemetry.towers)
-          .filter(([, stats]) => (stats?.built ?? 0) > 0)
-          .map(([towerId]) => towerId)
-      : undefined;
-
-    const reports: LastCompletedMatchReportRef[] = this.reports.map((r) => ({
-      reportId: r.reportId,
-      reportSeq: r.reportSeq,
-      category: r.category,
-      note: r.note,
-      ...(r.postGameNote ? { postGameNote: r.postGameNote } : {}),
-      playerName: r.playerName,
-      ...(r.approxGameSec !== undefined ? { approxGameSec: r.approxGameSec } : {}),
-      ...(r.gameFrame !== undefined ? { gameFrame: r.gameFrame } : {}),
-    }));
-
-    return {
-      matchId: startId,
-      roomId: this.metadata.roomId,
-      gameMode: this.metadata.gameMode,
-      mapName: this.metadata.mapName,
-      durationSec,
-      endedAt,
-      interviewExpiresAt: new Date(now + INTERVIEW_WINDOW_MS).toISOString(),
-      outcomeSummary: this.formatOutcomeSummary(outcome, durationSec),
-      ...(builtTowers && builtTowers.length > 0 ? { builtTowers } : {}),
-      ...(this.latestTelemetry?.waveReached !== undefined
-        ? { maxWave: this.latestTelemetry.waveReached }
-        : {}),
-      reports,
-    };
+    return this.buildCompletedMatchSummary(startId, now, outcome, durationSec);
   }
 }

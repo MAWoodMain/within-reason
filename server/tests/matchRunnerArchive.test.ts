@@ -773,9 +773,11 @@ describe('MatchRunner live autohost reporting, telemetry & demo archiving', () =
     // Verify workDir was cleaned up
     expect(runner.getWorkDir()).toBeNull();
 
-    // Verify archive + summary
-    expect(archivedSummaries).toHaveLength(1);
-    const summary = archivedSummaries[0];
+    // Verify archive + summary (may emit early on SERVER_GAMEOVER and refresh on SERVER_QUIT)
+    expect(archivedSummaries.length).toBeGreaterThanOrEqual(1);
+    const uniqueMatchIds = new Set(archivedSummaries.map((s) => s.matchId));
+    expect(uniqueMatchIds.size).toBe(1);
+    const summary = archivedSummaries[archivedSummaries.length - 1];
     expect(summary.roomId).toBe('room-e2e');
     expect(summary.gameMode).toBe('td');
     expect(summary.maxWave).toBe(7);
@@ -856,11 +858,186 @@ describe('RoomManager & ServerApp archive wiring', () => {
       'Wave 14 armored needs nerf',
     );
 
+    // Re-publishing the same matchId (e.g. final server shutdown after early GAME_OVER)
+    // preserves already-submitted postGameNote annotations.
+    const refreshed = rm.setLastCompletedMatch({
+      ...summary,
+      endedAt: '2026-12-20T12:12:00.000Z',
+      interviewExpiresAt: '2026-12-20T12:27:00.000Z',
+    });
+    expect(refreshed?.lastCompletedMatch?.reports[0].postGameNote).toBe(
+      'Wave 14 armored needs nerf',
+    );
+    expect(refreshed?.lastCompletedMatch?.interviewExpiresAt).toBe(
+      '2026-12-20T12:27:00.000Z',
+    );
+
     // Mismatched matchId or roomId returns null
     expect(rm.updateCompletedMatchReportNote('other-match', 'r-1', 'x')).toBeNull();
     expect(
       rm.setLastCompletedMatch({ ...summary, roomId: 'other-room' }),
     ).toBeNull();
+  });
+
+  it('publishes post-game feedback immediately on GAME_OVER / terminal telemetry while AFK players remain in-game', async () => {
+    const archiveDir = makeTempDir('wr-early-gameover-');
+    const archiveService = new MatchArchiveService({ archiveDir });
+    let fakeNow = Date.parse('2026-12-20T18:00:00.000Z');
+
+    const session = new MatchReportingSession({
+      archiveService,
+      metadata: {
+        roomId: 'room-afk',
+        roomMode: 'custom',
+        gameMode: 'td',
+        mapName: 'Full Metal Plate 1.7',
+        engineVersion: '2026.09.03',
+        gameType: 'Tower Defense td-v1',
+        players: [
+          { name: 'Alex', isSpectator: false, teamId: 0, allyTeamId: 0, isAi: false },
+          { name: 'AfkFriend', isSpectator: false, teamId: 0, allyTeamId: 0, isAi: false },
+        ],
+      },
+      nowMs: () => fakeNow,
+    });
+
+    await session.start('[GAME]{Mapname=Full Metal Plate 1.7;}');
+    session.markLive('demo.sdfz');
+
+    // Simulate 10 minutes of play, then mid-game report + terminal TD defeat telemetry
+    fakeNow += 600_000;
+    const chatRes = session.handlePlayerChat(0, '!balance wave 24 feels rough');
+    expect(chatRes.accepted).toBe(true);
+
+    const telRes = session.handleLuaMsg(
+      0,
+      'WR_TELEMETRY:' +
+        JSON.stringify({
+          gameMode: 'td',
+          gameFrame: 18000,
+          durationSec: 600,
+          outcome: 'defeat',
+          waveReached: 24,
+          livesRemaining: 0,
+          towers: {
+            zzz_td_twr_anni: {
+              built: 3,
+              sold: 0,
+              maxRank: 4,
+              totalKills: 30,
+              totalDamage: 500000,
+              totalMetalInvested: 4650,
+            },
+          },
+        }),
+    );
+    expect(telRes.kind).toBe('telemetry');
+    expect(telRes.accepted).toBe(true);
+    expect(telRes.isTerminalOutcome).toBe(true);
+
+    // Publish immediately (while AFK player is still connected and server hasn't exited)
+    const earlySummary = await session.publishGameOverSummary();
+    expect(earlySummary).not.toBeNull();
+    expect(earlySummary!.outcomeSummary).toBe('Wave 24 — Defeat');
+    expect(earlySummary!.durationSec).toBe(600);
+    expect(earlySummary!.builtTowers).toEqual(['zzz_td_twr_anni']);
+    expect(earlySummary!.maxWave).toBe(24);
+    expect(earlySummary!.reports).toHaveLength(1);
+
+    // Archive metadata already has endedAt so interview API accepts submissions right away
+    const midDetail = await archiveService.getMatchDetail(earlySummary!.matchId);
+    expect(midDetail?.meta.endedAt).toBe('2026-12-20T18:10:00.000Z');
+    expect(midDetail?.meta.outcome.status).toBe('completed');
+
+    // Player submits feedback while AFK player is still sitting in BAR
+    await archiveService.upsertInterview(earlySummary!.matchId, {
+      matchId: earlySummary!.matchId,
+      playerName: 'Alex',
+      submittedAt: new Date(fakeNow + 15_000).toISOString(),
+      funRating: 5,
+      difficulty: 'just_right',
+      freeText: 'Submitted while AfkFriend was still on end screen',
+    });
+
+    // 5 minutes later, AfkFriend finally leaves and spring-dedicated exits
+    fakeNow += 300_000;
+    session.recordGameOver([1]);
+    const finalSummary = await session.finalize({
+      finalStatus: 'STOPPED',
+      detailOrError: 'Match ended cleanly',
+    });
+    expect(finalSummary).not.toBeNull();
+    expect(finalSummary!.matchId).toBe(earlySummary!.matchId);
+    // Duration stays at actual game-over (600s), not inflated to 900s by AFK idle time
+    expect(finalSummary!.durationSec).toBe(600);
+    // Interview window refreshes cleanly for late leavers
+    expect(Date.parse(finalSummary!.interviewExpiresAt)).toBeGreaterThan(
+      Date.parse(earlySummary!.interviewExpiresAt),
+    );
+
+    // Early interview submission is preserved after finalization
+    const finalDetail = await archiveService.getMatchDetail(earlySummary!.matchId);
+    expect(finalDetail?.meta.interviewCount).toBe(1);
+    expect(finalDetail?.meta.avgFunRating).toBe(5);
+    expect(finalDetail?.interviews).toHaveLength(1);
+    expect(finalDetail?.interviews[0].freeText).toBe(
+      'Submitted while AfkFriend was still on end screen',
+    );
+  });
+
+  it('triggers onMatchArchived early from MatchRunner when SERVER_GAMEOVER fires before SERVER_QUIT', async () => {
+    const archiveDir = makeTempDir('wr-runner-early-');
+    const archiveService = new MatchArchiveService({ archiveDir });
+    const published: LastCompletedMatchSummary[] = [];
+
+    const runner = new MatchRunner({
+      barDataDir: makeTempDir('wr-bar-'),
+      engineDir: makeTempDir('wr-eng-'),
+    });
+    const session = new MatchReportingSession({
+      archiveService,
+      metadata: {
+        roomId: 'room-runner-afk',
+        roomMode: 'custom',
+        gameMode: 'td',
+        mapName: 'Full Metal Plate 1.7',
+        engineVersion: '2026.09.03',
+        gameType: 'Tower Defense td-v1',
+        players: [{ name: 'Alex', isSpectator: false, teamId: 0, allyTeamId: 0, isAi: false }],
+      },
+    });
+    await session.start('[GAME]{Mapname=Full Metal Plate 1.7;}');
+    session.markLive();
+
+    // Inject active session + callback + connected human (simulating AFK player still in-game)
+    const anyRunner = runner as unknown as {
+      reportingSession: MatchReportingSession | null;
+      onMatchArchived: ((summary: LastCompletedMatchSummary) => void) | null;
+      customHumanPlayerNums: Set<number>;
+      playerStates: Map<number, string>;
+      handleAutohostEvent: (ev: unknown) => void;
+    };
+    anyRunner.reportingSession = session;
+    anyRunner.onMatchArchived = (summary) => {
+      published.push(summary);
+    };
+    anyRunner.customHumanPlayerNums.add(0);
+    anyRunner.playerStates.set(0, 'connected');
+
+    anyRunner.handleAutohostEvent({
+      type: 'SERVER_GAMEOVER',
+      playerNum: 255,
+      winningAllyTeams: [1],
+    });
+
+    // Wait briefly for async publishGameOverSummary()
+    for (let i = 0; i < 40 && published.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+
+    expect(published).toHaveLength(1);
+    expect(published[0].roomId).toBe('room-runner-afk');
+    expect(published[0].matchId).toBe(session.getMatchId());
   });
 
   it('exposes matchArchiveService on createServerApp with custom archiveDir and /cache parent resolution', async () => {

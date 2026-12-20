@@ -200,6 +200,7 @@ export class PostGameInterview {
   private dirtyFields = new Set<string>();
   private fetchedMatchIds = new Set<string>();
   private renderedReportIdsKey = '';
+  private renderedBuiltTowersKey = '';
   private destroyed = false;
 
   // Live DOM refs for non-destructive updates
@@ -274,6 +275,7 @@ export class PostGameInterview {
 
     if (this.activeMatchId !== summary.matchId) {
       this.activeMatchId = summary.matchId;
+      this.renderedBuiltTowersKey = (summary.builtTowers ?? []).join(',');
       this.draft = createEmptyDraft();
       this.dirtyFields.clear();
       for (const report of filterPlayerReports(
@@ -293,6 +295,18 @@ export class PostGameInterview {
           memberToken,
         );
       }
+      return;
+    }
+
+    // Same matchId: if builtTowers arrived on a follow-up update before the user edits the form,
+    // rebuild the card so tower chips show the actual built towers instead of fallback chips.
+    const nextBuiltTowersKey = (summary.builtTowers ?? []).join(',');
+    if (
+      nextBuiltTowersKey !== this.renderedBuiltTowersKey &&
+      this.dirtyFields.size === 0
+    ) {
+      this.renderedBuiltTowersKey = nextBuiltTowersKey;
+      this.buildCard();
       return;
     }
 
