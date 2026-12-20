@@ -12,7 +12,7 @@
     "isolatedModules": true,
     "noEmit": true,
     "paths": {
-      "@within-reason/shared": ["../shared/src/types.ts"]
+      "@within-reason/shared": ["../shared/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "tests/**/*.ts", "vite.config.ts"]

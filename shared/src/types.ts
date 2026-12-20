@@ -1,7 +1,55 @@
 export type RoomMode = 'custom' | 'resume';
-export type CustomGameMode = 'standard' | 'moba';
+export type CustomGameMode = 'standard' | 'moba' | 'td';
 export type CustomUnitMode = CustomGameMode | 'internal';
 export type MobaLaneRole = 'top' | 'jungle' | 'mid' | 'bot' | 'support';
+export type TdLayoutId = 'serpentine' | 'spiral' | 'dual_merge' | 'u_bend';
+export type TdDomainId =
+  | 'standard'
+  | 'swarm'
+  | 'fast'
+  | 'armored'
+  | 'stealth'
+  | 'air'
+  | 'boss';
+export type TdTowerCategory =
+  | 'basic'
+  | 'splash'
+  | 'heavy'
+  | 'anti_air'
+  | 'support';
+export type TdWavePresetId = 'quick_15' | 'standard_30' | 'endless';
+export type TdDifficultyId = 'casual' | 'normal' | 'hard' | 'insane';
+export type TdPrepMode = 'timed' | 'manual' | 'auto';
+
+export interface TdUnitSplitConfig {
+  unitId: string;
+  count: number;
+}
+
+export interface TdTowerManifestConfig {
+  role: 'tower';
+  category: TdTowerCategory;
+  cost: number;
+  footprint?: [number, number];
+  counters?: TdDomainId[];
+  levelCostMult?: number;
+  sellRefundRatio?: number;
+  packTag?: string;
+}
+
+export interface TdCreepManifestConfig {
+  role: 'creep';
+  domains: TdDomainId[];
+  tier: number;
+  hp: number;
+  speed: number;
+  bounty: number;
+  livesCost?: number;
+  splitInto?: TdUnitSplitConfig;
+  packTag?: string;
+}
+
+export type TdUnitManifestConfig = TdTowerManifestConfig | TdCreepManifestConfig;
 export type MutatorPackKind = 'units' | 'mode';
 export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random';
 export type AiKind = 'skirmish' | 'lua';
@@ -146,6 +194,7 @@ export interface BarMutatorUnitSummary {
   tags?: string[];
   builders?: Record<string, string[]>;
   options?: BarMutatorUnitOption[];
+  td?: TdUnitManifestConfig;
 }
 
 export interface BarMutatorCatalogEntry {

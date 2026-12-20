@@ -29,7 +29,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@within-reason/shared': path.resolve(webDir, '../shared/src/types.ts'),
+      '@within-reason/shared': path.resolve(webDir, '../shared/src/index.ts'),
     },
   },
   build: {

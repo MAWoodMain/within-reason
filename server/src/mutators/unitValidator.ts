@@ -3,10 +3,41 @@ import path from 'node:path';
 
 import type {
   BarMutatorUnitSummary,
+  CustomUnitMode,
   MutatorDiagnostic,
+  TdCreepManifestConfig,
+  TdDomainId,
+  TdTowerCategory,
+  TdTowerManifestConfig,
+  TdUnitManifestConfig,
+  TdUnitSplitConfig,
 } from '@within-reason/shared';
 
 export const STANDALONE_UNIT_ID_RE = /^zzz_[a-z0-9_]{1,60}$/;
+export const VALID_UNIT_MODES = new Set<CustomUnitMode>([
+  'standard',
+  'moba',
+  'td',
+  'internal',
+]);
+const VALID_TD_TOWER_CATEGORIES = new Set<TdTowerCategory>([
+  'basic',
+  'splash',
+  'heavy',
+  'anti_air',
+  'support',
+]);
+const VALID_TD_DOMAINS = new Set<TdDomainId>([
+  'standard',
+  'swarm',
+  'fast',
+  'armored',
+  'stealth',
+  'air',
+  'boss',
+]);
+const TD_UNIT_ID_RE = /^[a-zA-Z0-9_]{1,64}$/;
+const TD_CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 
 export type S3oHeaderParseResult =
   | { ok: true; tex1: string; tex2: string; rootOffset: number }
@@ -573,6 +604,231 @@ export function validateBuilderGroupReferences(
   return diagnostics;
 }
 
+export function parseTdManifestConfig(
+  rawTd: unknown,
+  sourcePath: string,
+  unitId?: string,
+): { td?: TdUnitManifestConfig; diagnostics: MutatorDiagnostic[] } {
+  const diagnostics: MutatorDiagnostic[] = [];
+  if (rawTd === undefined) {
+    return { diagnostics };
+  }
+  const pushErr = (message: string) => {
+    diagnostics.push({
+      sourcePath,
+      ...(unitId ? { unitId } : {}),
+      severity: 'error',
+      code: 'INVALID_TD_MANIFEST',
+      message,
+    });
+  };
+
+  if (!rawTd || typeof rawTd !== 'object' || Array.isArray(rawTd)) {
+    pushErr('"td" must be a JSON object');
+    return { diagnostics };
+  }
+  const obj = rawTd as Record<string, unknown>;
+
+  let packTag: string | undefined;
+  if (obj.packTag !== undefined) {
+    if (
+      typeof obj.packTag !== 'string' ||
+      !obj.packTag.trim() ||
+      obj.packTag.trim().length > 64 ||
+      TD_CONTROL_CHAR_RE.test(obj.packTag)
+    ) {
+      pushErr('"td.packTag" must be a non-empty string up to 64 characters');
+    } else {
+      packTag = obj.packTag.trim();
+    }
+  }
+
+  const parseDomainsList = (
+    rawList: unknown,
+    fieldPath: string,
+    requireNonEmpty: boolean,
+  ): TdDomainId[] | undefined => {
+    if (rawList === undefined) {
+      if (requireNonEmpty) {
+        pushErr(`"${fieldPath}" must be a non-empty array of valid TD domains`);
+      }
+      return undefined;
+    }
+    if (!Array.isArray(rawList)) {
+      pushErr(`"${fieldPath}" must be an array of valid TD domains`);
+      return undefined;
+    }
+    const seen = new Set<TdDomainId>();
+    const out: TdDomainId[] = [];
+    for (const item of rawList) {
+      if (typeof item !== 'string' || !VALID_TD_DOMAINS.has(item as TdDomainId)) {
+        pushErr(
+          `"${fieldPath}" contains unknown TD domain ${JSON.stringify(item)}`,
+        );
+        continue;
+      }
+      const dom = item as TdDomainId;
+      if (!seen.has(dom)) {
+        seen.add(dom);
+        out.push(dom);
+      }
+    }
+    if (requireNonEmpty && out.length === 0) {
+      pushErr(`"${fieldPath}" must contain at least one valid TD domain`);
+    }
+    return out;
+  };
+
+  if (obj.role === 'tower') {
+    if (
+      typeof obj.category !== 'string' ||
+      !VALID_TD_TOWER_CATEGORIES.has(obj.category as TdTowerCategory)
+    ) {
+      pushErr(
+        `"td.category" must be one of basic, splash, heavy, anti_air, support (got ${JSON.stringify(obj.category)})`,
+      );
+    }
+    if (typeof obj.cost !== 'number' || !Number.isFinite(obj.cost) || obj.cost <= 0) {
+      pushErr('"td.cost" must be a positive finite number');
+    }
+
+    let footprint: [number, number] | undefined;
+    if (obj.footprint !== undefined) {
+      if (
+        !Array.isArray(obj.footprint) ||
+        obj.footprint.length !== 2 ||
+        !Number.isInteger(obj.footprint[0]) ||
+        !Number.isInteger(obj.footprint[1]) ||
+        obj.footprint[0] < 1 ||
+        obj.footprint[0] > 16 ||
+        obj.footprint[1] < 1 ||
+        obj.footprint[1] > 16
+      ) {
+        pushErr('"td.footprint" must be a [width, height] tuple of integers between 1 and 16');
+      } else {
+        footprint = [obj.footprint[0], obj.footprint[1]];
+      }
+    }
+
+    const counters = parseDomainsList(obj.counters, 'td.counters', false);
+
+    if (
+      obj.levelCostMult !== undefined &&
+      (typeof obj.levelCostMult !== 'number' ||
+        !Number.isFinite(obj.levelCostMult) ||
+        obj.levelCostMult <= 0)
+    ) {
+      pushErr('"td.levelCostMult" must be a positive finite number');
+    }
+
+    if (
+      obj.sellRefundRatio !== undefined &&
+      (typeof obj.sellRefundRatio !== 'number' ||
+        !Number.isFinite(obj.sellRefundRatio) ||
+        obj.sellRefundRatio < 0 ||
+        obj.sellRefundRatio > 1)
+    ) {
+      pushErr('"td.sellRefundRatio" must be a finite number between 0 and 1');
+    }
+
+    if (diagnostics.length > 0) {
+      return { diagnostics };
+    }
+
+    const tower: TdTowerManifestConfig = {
+      role: 'tower',
+      category: obj.category as TdTowerCategory,
+      cost: obj.cost as number,
+      ...(footprint !== undefined ? { footprint } : {}),
+      ...(counters !== undefined ? { counters } : {}),
+      ...(obj.levelCostMult !== undefined
+        ? { levelCostMult: obj.levelCostMult as number }
+        : {}),
+      ...(obj.sellRefundRatio !== undefined
+        ? { sellRefundRatio: obj.sellRefundRatio as number }
+        : {}),
+      ...(packTag !== undefined ? { packTag } : {}),
+    };
+    return { td: tower, diagnostics };
+  }
+
+  if (obj.role === 'creep') {
+    const domains = parseDomainsList(obj.domains, 'td.domains', true);
+    if (typeof obj.tier !== 'number' || !Number.isFinite(obj.tier) || obj.tier < 1) {
+      pushErr('"td.tier" must be a finite number >= 1');
+    }
+    if (typeof obj.hp !== 'number' || !Number.isFinite(obj.hp) || obj.hp <= 0) {
+      pushErr('"td.hp" must be a positive finite number');
+    }
+    if (typeof obj.speed !== 'number' || !Number.isFinite(obj.speed) || obj.speed <= 0) {
+      pushErr('"td.speed" must be a positive finite number');
+    }
+    if (typeof obj.bounty !== 'number' || !Number.isFinite(obj.bounty) || obj.bounty < 0) {
+      pushErr('"td.bounty" must be a non-negative finite number');
+    }
+    if (
+      obj.livesCost !== undefined &&
+      (typeof obj.livesCost !== 'number' ||
+        !Number.isInteger(obj.livesCost) ||
+        obj.livesCost < 0)
+    ) {
+      pushErr('"td.livesCost" must be a non-negative integer');
+    }
+
+    let splitInto: TdUnitSplitConfig | undefined;
+    if (obj.splitInto !== undefined) {
+      if (
+        !obj.splitInto ||
+        typeof obj.splitInto !== 'object' ||
+        Array.isArray(obj.splitInto)
+      ) {
+        pushErr('"td.splitInto" must be an object with unitId and count');
+      } else {
+        const splitObj = obj.splitInto as Record<string, unknown>;
+        if (
+          typeof splitObj.unitId !== 'string' ||
+          !TD_UNIT_ID_RE.test(splitObj.unitId)
+        ) {
+          pushErr('"td.splitInto.unitId" must be a valid unit id');
+        }
+        if (
+          typeof splitObj.count !== 'number' ||
+          !Number.isInteger(splitObj.count) ||
+          splitObj.count <= 0
+        ) {
+          pushErr('"td.splitInto.count" must be an integer >= 1');
+        }
+        if (diagnostics.length === 0) {
+          splitInto = {
+            unitId: splitObj.unitId as string,
+            count: splitObj.count as number,
+          };
+        }
+      }
+    }
+
+    if (diagnostics.length > 0 || !domains) {
+      return { diagnostics };
+    }
+
+    const creep: TdCreepManifestConfig = {
+      role: 'creep',
+      domains,
+      tier: obj.tier as number,
+      hp: obj.hp as number,
+      speed: obj.speed as number,
+      bounty: obj.bounty as number,
+      ...(obj.livesCost !== undefined ? { livesCost: obj.livesCost as number } : {}),
+      ...(splitInto !== undefined ? { splitInto } : {}),
+      ...(packTag !== undefined ? { packTag } : {}),
+    };
+    return { td: creep, diagnostics };
+  }
+
+  pushErr(`"td.role" must be "tower" or "creep" (got ${JSON.stringify(obj.role)})`);
+  return { diagnostics };
+}
+
 function normalizeVfsLookup(subDir: string, assetRef: string): string {
   const cleaned = assetRef.replace(/\\/g, '/').replace(/^\/+/, '');
   if (cleaned.toLowerCase().startsWith(`${subDir.toLowerCase()}/`)) {
@@ -621,6 +877,35 @@ export function validateStandaloneUnitDir(
       });
     }
     diagnostics.push(...validateBuilderGroupReferences(parsedUnit, manifestPath));
+    if (parsedUnit.modes !== undefined) {
+      if (!Array.isArray(parsedUnit.modes)) {
+        diagnostics.push({
+          sourcePath: manifestPath,
+          unitId: parsedUnit.id,
+          severity: 'error',
+          code: 'INVALID_UNIT_MODE',
+          message: '"modes" must be an array of "standard", "moba", "td", or "internal"',
+        });
+      } else {
+        for (const m of parsedUnit.modes) {
+          if (typeof m !== 'string' || !VALID_UNIT_MODES.has(m as CustomUnitMode)) {
+            diagnostics.push({
+              sourcePath: manifestPath,
+              unitId: parsedUnit.id,
+              severity: 'error',
+              code: 'INVALID_UNIT_MODE',
+              message: `Unknown mode ${JSON.stringify(m)} in "modes" (expected "standard", "moba", "td", or "internal")`,
+            });
+          }
+        }
+      }
+    }
+    if (parsedUnit.td !== undefined) {
+      diagnostics.push(
+        ...parseTdManifestConfig(parsedUnit.td, manifestPath, parsedUnit.id)
+          .diagnostics,
+      );
+    }
   }
 
   const collected = collectSafeUnitFiles(unitDir, unitId);
