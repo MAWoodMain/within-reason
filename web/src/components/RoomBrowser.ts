@@ -105,6 +105,8 @@ export class RoomBrowserView {
   private activeModalOverlay: HTMLElement | null = null;
   private activeModalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private activeModalReturnFocus: HTMLElement | null = null;
+  private activeModalFallbackReturnFocus: (() => HTMLElement | null) | null =
+    null;
   private activeModalBlocking = false;
   private activeModalOnCancel: (() => void) | null = null;
 
@@ -600,6 +602,7 @@ export class RoomBrowserView {
         attrs: {
           type: 'button',
           'data-room-action': 'rejoin',
+          'data-room-action-for': room.roomId,
           'data-room-id': room.roomId,
           ...(isJoiningThis ? { disabled: '' } : {}),
         },
@@ -616,6 +619,7 @@ export class RoomBrowserView {
           attrs: {
             type: 'button',
             'data-room-action': 'spectate',
+            'data-room-action-for': room.roomId,
             'data-room-id': room.roomId,
             ...(isJoiningThis ? { disabled: '' } : {}),
           },
@@ -636,6 +640,7 @@ export class RoomBrowserView {
               title: reason,
               'aria-label': reason,
               'data-room-action': 'unavailable',
+              'data-room-action-for': room.roomId,
               'data-room-id': room.roomId,
             },
           }),
@@ -648,6 +653,7 @@ export class RoomBrowserView {
         attrs: {
           type: 'button',
           'data-room-action': 'join',
+          'data-room-action-for': room.roomId,
           'data-room-id': room.roomId,
           ...(isJoiningThis ? { disabled: '' } : {}),
         },
@@ -836,6 +842,7 @@ export class RoomBrowserView {
     dialogClassName?: string;
     blocking?: boolean;
     triggerEl?: HTMLElement | null;
+    fallbackReturnFocus?: () => HTMLElement | null;
     onCancel?: () => void;
     content: HTMLElement;
   }): HTMLElement {
@@ -848,6 +855,7 @@ export class RoomBrowserView {
       (document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null);
+    this.activeModalFallbackReturnFocus = options.fallbackReturnFocus ?? null;
 
     const overlay = el('div', {
       className: 'modal-overlay room-browser-modal-overlay',
@@ -900,16 +908,22 @@ export class RoomBrowserView {
       this.activeModalOverlay = null;
     }
     const returnFocus = this.activeModalReturnFocus;
+    const fallbackFocusFn = this.activeModalFallbackReturnFocus;
     this.activeModalReturnFocus = null;
+    this.activeModalFallbackReturnFocus = null;
     this.activeModalBlocking = false;
     this.activeModalOnCancel = null;
 
-    if (
-      restoreFocus &&
-      returnFocus &&
-      returnFocus.isConnected !== false
-    ) {
-      returnFocus.focus({ preventScroll: true });
+    if (restoreFocus) {
+      let target: HTMLElement | null =
+        returnFocus && returnFocus.isConnected !== false ? returnFocus : null;
+      if (!target && fallbackFocusFn) {
+        const candidate = fallbackFocusFn();
+        if (candidate && candidate.isConnected !== false) {
+          target = candidate;
+        }
+      }
+      target?.focus({ preventScroll: true });
     }
   }
 
@@ -1324,6 +1338,21 @@ export class RoomBrowserView {
       dialogClassName: 'room-browser-modal-sm',
       blocking: false,
       triggerEl: options.triggerEl,
+      fallbackReturnFocus: () => {
+        const rowBtns = Array.from(
+          this.listRegionEl.querySelectorAll<HTMLElement>('[data-room-action-for]'),
+        );
+        const matchingBtn =
+          rowBtns.find(
+            (btn) => btn.getAttribute('data-room-action-for') === room.roomId,
+          ) ?? null;
+        if (matchingBtn && matchingBtn.isConnected !== false) {
+          return matchingBtn;
+        }
+        return this.listActionsEl.querySelector<HTMLElement>(
+          '#room-browser-refresh-btn',
+        );
+      },
       onCancel: cancelDeepLink,
       content: body,
     });
@@ -1356,12 +1385,18 @@ export class RoomBrowserView {
       },
     });
 
-    this.openModalShell({
+    const dialog = this.openModalShell({
       titleId,
       dialogClassName: 'room-browser-modal-lg',
       blocking: false,
       triggerEl,
       content: hostEl,
     });
+
+    const initialFocus =
+      dialog.querySelector<HTMLElement>('#custom-room-title') ??
+      dialog.querySelector<HTMLElement>('[data-host-mode-tab="custom"]') ??
+      dialog.querySelector<HTMLElement>('.modal-close-btn');
+    initialFocus?.focus();
   }
 }

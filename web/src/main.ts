@@ -245,6 +245,11 @@ export class LobbyApp {
   private routeListenersBound = false;
   private routeSeq = 0;
   private destroyed = false;
+  private closingRoomId: string | null = null;
+  private leavingRoom = false;
+  private readonly boundRouteChangeHandler = (): void => {
+    void this.handleRouteChange();
+  };
   private chatFloatingEl: HTMLElement | null = null;
   private downloadsUnlocked = false;
   private launcherState: LauncherInstallState = loadLauncherState();
@@ -276,12 +281,8 @@ export class LobbyApp {
   async init(): Promise<void> {
     if (!this.routeListenersBound) {
       this.routeListenersBound = true;
-      window.addEventListener('hashchange', () => {
-        void this.handleRouteChange();
-      });
-      window.addEventListener('popstate', () => {
-        void this.handleRouteChange();
-      });
+      window.addEventListener('hashchange', this.boundRouteChangeHandler);
+      window.addEventListener('popstate', this.boundRouteChangeHandler);
     }
 
     await this.handleRouteChange();
@@ -289,6 +290,11 @@ export class LobbyApp {
 
   destroy(): void {
     this.destroyed = true;
+    if (this.routeListenersBound) {
+      window.removeEventListener('hashchange', this.boundRouteChangeHandler);
+      window.removeEventListener('popstate', this.boundRouteChangeHandler);
+      this.routeListenersBound = false;
+    }
     this.teardownSocket();
     this.teardownPanels();
     this.closeLauncherHelpModal();
@@ -299,6 +305,7 @@ export class LobbyApp {
   }
 
   private async handleRouteChange(): Promise<void> {
+    if (this.destroyed) return;
     const seq = ++this.routeSeq;
     if (isAdminRoute(window.location.pathname, window.location.hash)) {
       this.renderAdminView();
@@ -668,19 +675,27 @@ export class LobbyApp {
     this.teardownSocket();
     this.roomBrowser?.destroy();
     this.roomBrowser = null;
-    this.session = session;
+
+    const stored = !session.token ? loadSavedRoomToken(session.roomId) : null;
+    const hydratedSession: AuthSession =
+      !session.token && stored && stored.memberId === session.memberId
+        ? { ...session, token: stored.token }
+        : session;
+
+    this.session = hydratedSession;
     this.roomState = initialState;
     this.downloadsUnlocked = true;
     this.toastMessage = '';
-    saveRoomToken(session);
+    saveRoomToken(hydratedSession);
 
-    const targetPath = `/room/${encodeURIComponent(session.roomId)}`;
+    const targetPath = `/room/${encodeURIComponent(hydratedSession.roomId)}`;
     if (window.location.pathname !== targetPath) {
       window.history.replaceState(null, '', targetPath);
     }
 
-    this.headerRoomEl.textContent = initialState.title || `ROOM ${session.roomId}`;
-    this.headerRoomEl.setAttribute('title', `Room ID: ${session.roomId}`);
+    this.headerRoomEl.textContent =
+      initialState.title || `ROOM ${hydratedSession.roomId}`;
+    this.headerRoomEl.setAttribute('title', `Room ID: ${hydratedSession.roomId}`);
     this.headerCopyLinkBtn.hidden = false;
     this.headerLeaveBtn.hidden = false;
     this.resetCopyLinkButton();
@@ -692,12 +707,15 @@ export class LobbyApp {
       void this.ensureCustomCatalogsLoaded(initialState.customLobby?.gameType);
     }
 
-    this.socket = new RoomSocketClient(session.roomId, session.token, {
+    this.socket = new RoomSocketClient(
+      hydratedSession.roomId,
+      hydratedSession.token,
+      {
       onState: (nextState) => {
         const modeChanged = this.workspaceMode !== nextState.mode;
         this.roomState = nextState;
         this.headerRoomEl.textContent =
-          nextState.title || `ROOM ${session.roomId}`;
+          nextState.title || `ROOM ${hydratedSession.roomId}`;
         this.updateModeBranding(nextState.mode, nextState);
         if (modeChanged) {
           this.buildLobbyWorkspace(nextState.mode);
@@ -752,6 +770,13 @@ export class LobbyApp {
       onError: (code, message) => {
         if (code === 'ROOM_CLOSED' || code === 'KICKED') {
           const closedRoomId = this.session?.roomId;
+          if (
+            code === 'ROOM_CLOSED' &&
+            closedRoomId &&
+            this.closingRoomId === closedRoomId
+          ) {
+            return;
+          }
           if (closedRoomId) {
             removeSavedRoomToken(closedRoomId);
           }
@@ -1188,7 +1213,14 @@ export class LobbyApp {
   }
 
   private async handleCloseLobby(): Promise<void> {
-    if (!this.session || !this.roomState || !this.liveIsHost) return;
+    if (
+      !this.session ||
+      !this.roomState ||
+      !this.liveIsHost ||
+      this.closingRoomId !== null
+    ) {
+      return;
+    }
     const activeMatch = isMatchStatusActive(this.roomState.matchStatus);
     if (activeMatch && !this.confirmingCloseLobby) {
       this.confirmingCloseLobby = true;
@@ -1202,6 +1234,7 @@ export class LobbyApp {
 
     const { roomId, token } = this.session;
     this.clearCloseLobbyConfirm();
+    this.closingRoomId = roomId;
     this.headerCloseLobbyBtn.disabled = true;
     try {
       await closeRoom(roomId, token);
@@ -1230,36 +1263,47 @@ export class LobbyApp {
           : 'Failed to close lobby',
       );
     } finally {
+      if (this.closingRoomId === roomId) {
+        this.closingRoomId = null;
+      }
       this.headerCloseLobbyBtn.disabled = false;
     }
   }
 
   private async handleLeaveRoom(): Promise<void> {
-    const leavingRoomId = this.session?.roomId;
-    const leavingToken = this.session?.token;
-    this.teardownSocket();
-    if (leavingRoomId) {
-      removeSavedRoomToken(leavingRoomId);
+    if (this.leavingRoom) return;
+    this.leavingRoom = true;
+    this.headerLeaveBtn.disabled = true;
+    try {
+      const leavingRoomId = this.session?.roomId;
+      const leavingToken = this.session?.token;
+      this.teardownSocket();
+      if (leavingRoomId) {
+        removeSavedRoomToken(leavingRoomId);
+      }
+      this.launchPanel?.resetPreview();
+      if (window.location.pathname !== '/') {
+        window.history.replaceState(null, '', '/');
+      }
+      this.toastMessage = '';
+      this.renderToast();
+      if (leavingRoomId) {
+        await leaveRoom(leavingRoomId, leavingToken).catch(() => {});
+      }
+      if (this.destroyed) return;
+      const authStatus = await fetchAuthStatus().catch(() => ({
+        authenticated: false,
+        role: 'none' as const,
+        downloadsUnlocked: false,
+      }));
+      if (this.destroyed) return;
+      this.hostAuthenticated = authStatus.role === 'host';
+      this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
+      this.renderRoomBrowserView(null);
+    } finally {
+      this.leavingRoom = false;
+      this.headerLeaveBtn.disabled = false;
     }
-    this.launchPanel?.resetPreview();
-    if (window.location.pathname !== '/') {
-      window.history.replaceState(null, '', '/');
-    }
-    this.toastMessage = '';
-    this.renderToast();
-    if (leavingRoomId) {
-      await leaveRoom(leavingRoomId, leavingToken).catch(() => {});
-    }
-    if (this.destroyed) return;
-    const authStatus = await fetchAuthStatus().catch(() => ({
-      authenticated: false,
-      role: 'none' as const,
-      downloadsUnlocked: false,
-    }));
-    if (this.destroyed) return;
-    this.hostAuthenticated = authStatus.role === 'host';
-    this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
-    this.renderRoomBrowserView(null);
   }
 
   private async refreshEntryDownloadStatus(): Promise<void> {

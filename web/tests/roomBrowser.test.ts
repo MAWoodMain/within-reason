@@ -225,6 +225,11 @@ function createFakeDom(options?: { pathname?: string; hash?: string }) {
           const [, k, v] = attrMatch;
           return findNodes(this, (n) => n.attrs[k] === v);
         }
+        const attrPresentMatch = /^\[([^=\]]+)\]$/.exec(selector);
+        if (attrPresentMatch) {
+          const [, k] = attrPresentMatch;
+          return findNodes(this, (n) => k in n.attrs);
+        }
         return [];
       },
       focus() {
@@ -403,6 +408,12 @@ function createFakeDom(options?: { pathname?: string; hash?: string }) {
         cb({});
       }
     },
+    dispatchWindowEvent: (type: string) => {
+      for (const cb of [...(winListeners[type] ?? [])]) {
+        cb({});
+      }
+    },
+    getWindowListenerCount: (type: string) => (winListeners[type] ?? []).length,
   };
 }
 
@@ -467,6 +478,12 @@ function makeRoomState(overrides: Partial<RoomState> = {}): RoomState {
 async function flushMicrotasks(): Promise<void> {
   for (let i = 0; i < 12; i += 1) {
     await Promise.resolve();
+  }
+}
+
+async function flushRealTimers(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
 }
 
@@ -770,11 +787,20 @@ describe('RoomBrowserView', () => {
     expect(passcodeInput.value).toBe('my-half-typed-code');
     expect(dom.getActiveElement()).toBe(passcodeInput);
 
-    // Close Passcode modal with Escape -> focus restored to trigger
+    // Close Passcode modal with Escape -> original Join button was detached by 10s poll,
+    // so focus restores to the freshly rendered Join button for locked-1 (still connected)
     dom.dispatchDocumentKey('Escape');
     expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(0);
+    expect(joinBtn.isConnected).toBe(false);
+    const refreshedJoinBtn = findNodes(
+      listRegion,
+      (n) => n.attrs['data-room-action-for'] === 'locked-1',
+    )[0];
+    expect(refreshedJoinBtn).toBeTruthy();
+    expect(refreshedJoinBtn.isConnected).toBe(true);
+    expect(dom.getActiveElement()).toBe(refreshedJoinBtn);
 
-    // Now test Create Lobby modal during 10s poll + visibilitychange refresh
+    // Now test Create Lobby modal: opening moves focus inside the dialog immediately
     const createBtn = dom.rootNode.querySelector('#room-browser-create-lobby-btn')!;
     createBtn.focus();
     createBtn.click();
@@ -784,7 +810,7 @@ describe('RoomBrowserView', () => {
       (n) => n.attrs.id === 'custom-room-title',
     )[0];
     expect(titleInput).toBeTruthy();
-    titleInput.focus();
+    expect(dom.getActiveElement()).toBe(titleInput);
     titleInput.value = 'My Friday Night Lobby';
     titleInput.dispatch('input');
 
@@ -1383,5 +1409,449 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     expect(apiLog).toContain('POST /api/rooms/room-cookie/leave');
     expect(dom.location.pathname).toBe('/');
     app.destroy();
+  });
+
+  it('preserves saved room token across navigating to / and clicking Rejoin so Launch BAR keeps a valid token', async () => {
+    const dom = createFakeDom({ pathname: '/room/rejoin-1' });
+    savePlayerName('Commander');
+
+    const wsUrls: string[] = [];
+    class UrlCapturingWebSocket {
+      static readonly OPEN = 1;
+      readyState = 1;
+      constructor(url: string) {
+        wsUrls.push(url);
+      }
+      addEventListener() {}
+      send() {}
+      close() {}
+    }
+    globalThis.WebSocket = UrlCapturingWebSocket as unknown as typeof WebSocket;
+
+    const liveState = makeRoomState({
+      roomId: 'rejoin-1',
+      title: 'Token Check Lobby',
+      matchStatus: 'LIVE',
+      slots: [
+        {
+          playerNum: 0,
+          originalName: 'Commander',
+          teamId: 0,
+          allyTeamId: 0,
+          originalStatus: 'active',
+          lastCommandFrame: null,
+          mode: 'human',
+          claimedByMemberId: 'mem-cmdr',
+          claimedByName: 'Commander',
+        },
+      ],
+      members: [
+        {
+          memberId: 'mem-cmdr',
+          displayName: 'Commander',
+          isHost: true,
+          isEditor: false,
+          ready: true,
+          connected: true,
+          claimedPlayerNum: 0,
+        },
+      ],
+    });
+
+    let joinedYet = false;
+    globalThis.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === '/api/auth/status') {
+        return new Response(
+          JSON.stringify({
+            authenticated: joinedYet,
+            role: 'none',
+            downloadsUnlocked: joinedYet,
+            roomMemberships: joinedYet
+              ? {
+                  'rejoin-1': {
+                    roomId: 'rejoin-1',
+                    memberId: 'mem-cmdr',
+                    displayName: 'Commander',
+                    isHost: true,
+                    isEditor: false,
+                    expiresAt: '2026-12-21T00:00:00.000Z',
+                  },
+                }
+              : {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            capacity: { total: 4, inUse: 1, available: 3, basePort: 8452, maxPort: 8455 },
+            rooms: [makeRoomSummary({ roomId: 'rejoin-1', title: 'Token Check Lobby' })],
+            memberships: joinedYet
+              ? {
+                  'rejoin-1': {
+                    roomId: 'rejoin-1',
+                    memberId: 'mem-cmdr',
+                    displayName: 'Commander',
+                    isHost: true,
+                    isEditor: false,
+                    expiresAt: '2026-12-21T00:00:00.000Z',
+                  },
+                }
+              : {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/rejoin-1/join' && method === 'POST') {
+        joinedYet = true;
+        return new Response(
+          JSON.stringify({
+            memberId: 'mem-cmdr',
+            joinToken: 'secret-launch-tok-42',
+            state: liveState,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/rejoin-1' && method === 'GET') {
+        return new Response(JSON.stringify({ state: liveState }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/api/catalog/') || url === '/api/presets') {
+        return new Response(
+          JSON.stringify({
+            maps: [],
+            options: [],
+            sections: [],
+            luaAIs: [],
+            skirmishAIs: [],
+            presets: [],
+            mutators: [],
+            units: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    // 1. Initial join via deep link receives joinToken 'secret-launch-tok-42'
+    const app = new LobbyApp(dom.root);
+    try {
+      await app.init();
+      await flushRealTimers();
+
+      expect(dom.location.pathname).toBe('/room/rejoin-1');
+      expect(wsUrls.at(-1)).toContain('token=secret-launch-tok-42');
+
+      // 2. Navigate back to / via header brand click
+      const brandBlock = dom.rootNode.querySelector('.brand-block')!;
+      brandBlock.click();
+      await flushRealTimers();
+
+      expect(dom.location.pathname).toBe('/');
+      const rejoinBtn = findNodes(
+        dom.rootNode,
+        (n) => n.attrs['data-room-action'] === 'rejoin',
+      )[0];
+      expect(rejoinBtn).toBeTruthy();
+
+      // 3. Click Rejoin -> hydrates saved token from sessionStorage
+      rejoinBtn.click();
+      await flushRealTimers();
+
+      expect(dom.location.pathname).toBe('/room/rejoin-1');
+      expect(wsUrls.at(-1)).toContain('token=secret-launch-tok-42');
+
+      // Verify LaunchPanel launch link carries the non-empty saved token
+      const launchLinks = findNodes(
+        dom.rootNode,
+        (n) =>
+          n.tagName === 'A' &&
+          typeof n.attrs.href === 'string' &&
+          n.attrs.href.startsWith('within-reason://'),
+      );
+      expect(launchLinks.length).toBeGreaterThan(0);
+      expect(launchLinks[0].attrs.href).toContain('token=secret-launch-tok-42');
+    } finally {
+      app.destroy();
+    }
+  });
+
+  it('ignores server WS 1000 ROOM_CLOSED while host Close lobby DELETE is in flight so RoomBrowser mounts once without warning banner', async () => {
+    const dom = createFakeDom({ pathname: '/room/host-close-1' });
+    savePlayerName('HostCap');
+
+    const wsHandlers: Record<string, Array<(ev: unknown) => void>> = {};
+    class RaceWebSocket {
+      static readonly OPEN = 1;
+      readyState = 1;
+      addEventListener(type: string, cb: (ev: unknown) => void) {
+        if (!wsHandlers[type]) wsHandlers[type] = [];
+        wsHandlers[type].push(cb);
+      }
+      send() {}
+      close() {}
+    }
+    globalThis.WebSocket = RaceWebSocket as unknown as typeof WebSocket;
+
+    let resolveDelete!: (res: Response) => void;
+    let publicRoomsFetchCount = 0;
+
+    globalThis.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === '/api/auth/status') {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            role: 'host',
+            downloadsUnlocked: true,
+            roomMemberships: {
+              'host-close-1': {
+                roomId: 'host-close-1',
+                memberId: 'mem-host',
+                displayName: 'HostCap',
+                isHost: true,
+                isEditor: false,
+                expiresAt: '2026-12-21T00:00:00.000Z',
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/host-close-1' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            state: makeRoomState({
+              roomId: 'host-close-1',
+              matchStatus: 'IDLE',
+              members: [
+                {
+                  memberId: 'mem-host',
+                  displayName: 'HostCap',
+                  isHost: true,
+                  isEditor: false,
+                  ready: false,
+                  connected: true,
+                  claimedPlayerNum: null,
+                },
+              ],
+            }),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/host-close-1' && method === 'DELETE') {
+        return new Promise<Response>((resolve) => {
+          resolveDelete = resolve;
+        });
+      }
+      if (url === '/api/rooms' && method === 'GET') {
+        publicRoomsFetchCount += 1;
+        return new Response(
+          JSON.stringify({
+            capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+            rooms: [],
+            memberships: {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/catalog/') || url === '/api/presets') {
+        return new Response(
+          JSON.stringify({
+            maps: [],
+            options: [],
+            sections: [],
+            luaAIs: [],
+            skirmishAIs: [],
+            presets: [],
+            mutators: [],
+            units: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const app = new LobbyApp(dom.root);
+    try {
+      await app.init();
+      await flushRealTimers();
+
+      const closeBtn = dom.rootNode.querySelector('.header-close-lobby-btn')!;
+      expect(closeBtn.hidden).toBe(false);
+
+      // Click Close lobby -> DELETE /api/rooms/host-close-1 is in flight
+      closeBtn.click();
+      await Promise.resolve();
+
+      // Server sends WS close 1000 ('Lobby closed by host') BEFORE DELETE resolves
+      for (const cb of wsHandlers.close ?? []) {
+        cb({ code: 1000, reason: 'Lobby closed by host' });
+      }
+      await flushRealTimers();
+
+      // Must NOT have prematurely mounted RoomBrowserView or fetched /api/rooms yet
+      expect(publicRoomsFetchCount).toBe(0);
+
+      // Now HTTP DELETE resolves
+      resolveDelete(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await flushRealTimers();
+
+      // RoomBrowser mounted exactly once with zero warning notice banner
+      expect(dom.location.pathname).toBe('/');
+      expect(publicRoomsFetchCount).toBe(1);
+      const noticeRegion = dom.rootNode.querySelector('#room-browser-notice-region')!;
+      expect(collectAllText(noticeRegion).trim()).toBe('');
+    } finally {
+      app.destroy();
+    }
+  });
+
+  it('removes window route listeners on destroy() and prevents duplicate Leave requests on rapid double-click', async () => {
+    const dom = createFakeDom({ pathname: '/room/leave-guard-1' });
+    savePlayerName('Bob');
+    globalThis.WebSocket = SilentWebSocket as unknown as typeof WebSocket;
+
+    let leaveCalls = 0;
+    let resolveLeave!: (res: Response) => void;
+    let authStatusCallsAfterDestroy = 0;
+    let destroyedYet = false;
+
+    globalThis.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (destroyedYet) {
+        authStatusCallsAfterDestroy += 1;
+      }
+      if (url === '/api/auth/status') {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            role: 'none',
+            downloadsUnlocked: true,
+            roomMemberships: {
+              'leave-guard-1': {
+                roomId: 'leave-guard-1',
+                memberId: 'mem-bob',
+                displayName: 'Bob',
+                isHost: false,
+                isEditor: false,
+                expiresAt: '2026-12-21T00:00:00.000Z',
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/leave-guard-1' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            state: makeRoomState({
+              roomId: 'leave-guard-1',
+              members: [
+                {
+                  memberId: 'mem-bob',
+                  displayName: 'Bob',
+                  isHost: false,
+                  isEditor: false,
+                  ready: false,
+                  connected: true,
+                  claimedPlayerNum: null,
+                },
+              ],
+            }),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/leave-guard-1/leave' && method === 'POST') {
+        leaveCalls += 1;
+        return new Promise<Response>((resolve) => {
+          resolveLeave = resolve;
+        });
+      }
+      if (url === '/api/rooms' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+            rooms: [],
+            memberships: {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/catalog/') || url === '/api/presets') {
+        return new Response(
+          JSON.stringify({
+            maps: [],
+            options: [],
+            sections: [],
+            luaAIs: [],
+            skirmishAIs: [],
+            presets: [],
+            mutators: [],
+            units: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const app = new LobbyApp(dom.root);
+    try {
+      await app.init();
+      await flushRealTimers();
+
+      expect(dom.getWindowListenerCount('hashchange')).toBe(1);
+      expect(dom.getWindowListenerCount('popstate')).toBe(1);
+
+      const leaveBtn = dom.rootNode.querySelector('.header-leave-btn')!;
+      // Rapid double-click Leave while first POST is in flight
+      leaveBtn.click();
+      expect(leaveBtn.disabled).toBe(true);
+      leaveBtn.click();
+      await Promise.resolve();
+      expect(leaveCalls).toBe(1);
+
+      resolveLeave(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await flushRealTimers();
+      expect(dom.location.pathname).toBe('/');
+      expect(leaveBtn.disabled).toBe(false);
+
+      // destroy() removes window route listeners so subsequent hashchange/popstate do nothing
+      app.destroy();
+      destroyedYet = true;
+      expect(dom.getWindowListenerCount('hashchange')).toBe(0);
+      expect(dom.getWindowListenerCount('popstate')).toBe(0);
+
+      dom.location.hash = '#admin';
+      dom.dispatchWindowEvent('hashchange');
+      dom.dispatchWindowEvent('popstate');
+      await flushRealTimers();
+      expect(authStatusCallsAfterDestroy).toBe(0);
+    } finally {
+      app.destroy();
+    }
   });
 });
