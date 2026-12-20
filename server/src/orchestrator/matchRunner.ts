@@ -186,11 +186,14 @@ function resolveDefaultStartupTimeoutMs(): number {
   return DEFAULT_STARTUP_TIMEOUT_MS;
 }
 
-function readDedicatedInfologTail(dedicatedDir: string, maxLines = 20): string {
+function readDedicatedInfologInfo(
+  dedicatedDir: string,
+  maxTailLines = 20,
+): { fullText: string; tail: string } {
   const infologPath = path.join(dedicatedDir, 'infolog.txt');
   try {
     if (!fs.existsSync(infologPath)) {
-      return '';
+      return { fullText: '', tail: '' };
     }
     const content = fs.readFileSync(infologPath, 'utf8');
     const lines = content
@@ -198,11 +201,14 @@ function readDedicatedInfologTail(dedicatedDir: string, maxLines = 20): string {
       .map((l) => sanitizeTelemetryLogLine(l))
       .filter((l) => l.length > 0);
     if (lines.length === 0) {
-      return '';
+      return { fullText: '', tail: '' };
     }
-    return `\nspring-dedicated infolog tail:\n${lines.slice(-maxLines).join('\n')}`;
+    return {
+      fullText: lines.join('\n'),
+      tail: `\nspring-dedicated infolog tail:\n${lines.slice(-maxTailLines).join('\n')}`,
+    };
   } catch {
-    return '';
+    return { fullText: '', tail: '' };
   }
 }
 
@@ -215,9 +221,9 @@ const PORT_BIND_ERROR_RE =
 function detectOccupiedPortError(
   hostPort: number,
   logs: readonly string[],
-  infologTail: string,
+  infologText: string,
 ): string | null {
-  const combined = `${logs.join('\n')}\n${infologTail}`;
+  const combined = `${logs.join('\n')}\n${infologText}`;
   if (!PORT_BIND_ERROR_RE.test(combined)) {
     return null;
   }
@@ -1136,6 +1142,9 @@ export class MatchRunner extends EventEmitter {
       if (!fs.existsSync(barDataDir)) {
         if (path.resolve(barDataDir) === path.resolve(assetCacheDir)) {
           await fs.promises.mkdir(barDataDir, { recursive: true });
+          if (this.stopping) {
+            throw new MatchCancelledError('Match stopped during startup');
+          }
         } else {
           throw new Error(`BAR data directory not found: ${barDataDir}`);
         }
@@ -1172,9 +1181,19 @@ export class MatchRunner extends EventEmitter {
 
       const tempBaseDir = path.resolve(this.options.tempBaseDir ?? os.tmpdir());
       await fs.promises.mkdir(tempBaseDir, { recursive: true });
-      this.workDir = await fs.promises.mkdtemp(
+      if (this.stopping) {
+        throw new MatchCancelledError('Match stopped during startup');
+      }
+      const createdWorkDir = await fs.promises.mkdtemp(
         path.join(tempBaseDir, 'within-reason-match-'),
       );
+      if (this.stopping) {
+        await fs.promises
+          .rm(createdWorkDir, { recursive: true, force: true })
+          .catch(() => {});
+        throw new MatchCancelledError('Match stopped during startup');
+      }
+      this.workDir = createdWorkDir;
 
       ensureProcessExitHook();
       activeRunners.add(this);
@@ -1276,6 +1295,9 @@ export class MatchRunner extends EventEmitter {
 
     const demoPath = path.join(this.workDir!, 'match.sdfz');
     await fs.promises.writeFile(demoPath, demoBuffer);
+    if (this.stopping) {
+      throw new MatchCancelledError('Match stopped during startup');
+    }
 
     const resumeJsonPath = path.join(this.workDir!, 'resume.json');
     await fs.promises.writeFile(
@@ -1283,6 +1305,9 @@ export class MatchRunner extends EventEmitter {
       JSON.stringify(resumeConfig, null, 2),
       'utf8',
     );
+    if (this.stopping) {
+      throw new MatchCancelledError('Match stopped during startup');
+    }
 
     const hostPort = config.hostPort ?? resumeConfig.hostPort ?? DEFAULT_HOST_PORT;
     this.currentHostPort = hostPort;
@@ -1390,6 +1415,7 @@ export class MatchRunner extends EventEmitter {
 
     const autohostPort = await autohostUdp.start();
     if (this.stopping) {
+      await autohostUdp.close().catch(() => {});
       throw new MatchCancelledError('Match stopped during startup');
     }
 
@@ -1433,6 +1459,9 @@ export class MatchRunner extends EventEmitter {
     });
     const scriptPath = path.join(dedicatedDir, 'script.txt');
     await fs.promises.writeFile(scriptPath, scriptContent, 'utf8');
+    if (this.stopping) {
+      throw new MatchCancelledError('Match stopped during startup');
+    }
 
     const archiveService =
       config.matchArchiveService ?? this.options.matchArchiveService;
@@ -1559,6 +1588,9 @@ export class MatchRunner extends EventEmitter {
     startupTimeoutMs: number,
     onLine: (line: string) => void,
   ): Promise<void> {
+    if (this.stopping) {
+      throw new MatchCancelledError('Match stopped during startup');
+    }
     const dedicatedProc = spawn(dedicatedBin, args, {
       cwd: dedicatedDir,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -1581,17 +1613,17 @@ export class MatchRunner extends EventEmitter {
       this.startupReject = reject;
 
       const startupTimer = setTimeout(() => {
-        const infologTail = readDedicatedInfologTail(dedicatedDir);
+        const infolog = readDedicatedInfologInfo(dedicatedDir);
         const occupiedPortMsg = detectOccupiedPortError(
           this.currentHostPort,
           this.recentLogs,
-          infologTail,
+          infolog.fullText,
         );
         this.failStartup(
           new Error(
             occupiedPortMsg
-              ? `${occupiedPortMsg}\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`
-              : `Timed out after ${startupTimeoutMs}ms waiting for spring-dedicated WAITING_FOR_CLIENTS.\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`,
+              ? `${occupiedPortMsg}\nRecent logs:\n${this.recentLogs.join('\n')}${infolog.tail}`
+              : `Timed out after ${startupTimeoutMs}ms waiting for spring-dedicated WAITING_FOR_CLIENTS.\nRecent logs:\n${this.recentLogs.join('\n')}${infolog.tail}`,
           ),
         );
       }, startupTimeoutMs);
@@ -1631,19 +1663,21 @@ export class MatchRunner extends EventEmitter {
         }
       });
 
-      dedicatedProc.once('exit', (code, signal) => {
+      // Use 'close' so stdout/stderr pipes have flushed all final lines into
+      // this.recentLogs before inspecting bind errors or failure output.
+      dedicatedProc.once('close', (code, signal) => {
         if (!this.startupSettled) {
-          const infologTail = readDedicatedInfologTail(dedicatedDir);
+          const infolog = readDedicatedInfologInfo(dedicatedDir);
           const occupiedPortMsg = detectOccupiedPortError(
             this.currentHostPort,
             this.recentLogs,
-            infologTail,
+            infolog.fullText,
           );
           this.failStartup(
             new Error(
               occupiedPortMsg
-                ? `${occupiedPortMsg}\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`
-                : `spring-dedicated exited before WAITING_FOR_CLIENTS (code=${String(code)}, signal=${String(signal)}).\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`,
+                ? `${occupiedPortMsg}\nRecent logs:\n${this.recentLogs.join('\n')}${infolog.tail}`
+                : `spring-dedicated exited before WAITING_FOR_CLIENTS (code=${String(code)}, signal=${String(signal)}).\nRecent logs:\n${this.recentLogs.join('\n')}${infolog.tail}`,
             ),
           );
           return;
@@ -1658,11 +1692,11 @@ export class MatchRunner extends EventEmitter {
           this.stopping = true;
           void this.finishWithCleanup('STOPPED', 'Match ended cleanly');
         } else {
-          const infologTail = readDedicatedInfologTail(dedicatedDir);
+          const infolog = readDedicatedInfologInfo(dedicatedDir);
           const occupiedPortMsg = detectOccupiedPortError(
             this.currentHostPort,
             this.recentLogs,
-            infologTail,
+            infolog.fullText,
           );
           void this.handleUnexpectedError(
             occupiedPortMsg ??
@@ -1686,6 +1720,9 @@ export class MatchRunner extends EventEmitter {
         ? (this.options.workerSpawnStaggerMs ?? DEFAULT_WORKER_SPAWN_STAGGER_MS)
         : 0;
     for (let i = 0; i < preparedWorkers.length; i++) {
+      if (this.stopping) {
+        throw new MatchCancelledError('Match stopped during startup');
+      }
       if (i > 0 && workerSpawnStaggerMs > 0) {
         await new Promise<void>((resolve) =>
           setTimeout(resolve, workerSpawnStaggerMs),
@@ -1934,6 +1971,9 @@ export class MatchRunner extends EventEmitter {
       }
 
       await fs.promises.mkdir(assetCacheDir, { recursive: true });
+      if (this.stopping) {
+        throw new MatchCancelledError('Match stopped during startup');
+      }
       const args = ['--filesystem-writepath', assetCacheDir];
       const downloadingParts: string[] = [];
       if (!hasGame) {
@@ -1958,6 +1998,10 @@ export class MatchRunner extends EventEmitter {
       }
 
       await new Promise<void>((resolve, reject) => {
+        if (this.stopping) {
+          reject(new MatchCancelledError('Match stopped during startup'));
+          return;
+        }
         const proc = spawn(prBin, args, {
           env: buildPrDownloaderEnv(),
           stdio: ['ignore', 'pipe', 'pipe'],

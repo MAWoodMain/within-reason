@@ -13,6 +13,7 @@ import type { MatchControllerContext } from '../src/index.js';
 import {
   createMatchRunnerController,
   type CustomMatchControllerContextExtension,
+  MatchCancelledError,
   MatchRunner,
 } from '../src/orchestrator/matchRunner.js';
 import {
@@ -944,6 +945,132 @@ describe('createMatchRunnerController lifecycle, stale callbacks & occupied UDP 
 
     expect(cleanupPreSpawn).toEqual([resPreSpawn.attemptId]);
     expect(missingBinController.getRuntimeInfo('pre-spawn-fail-room')).toBeNull();
+    expect(pool.getCapacity().inUse).toBe(0);
+  });
+
+  it('cancelling startMatch immediately before spawn fires onCleanupComplete once with zero orphaned processes or leaked workDirs', async () => {
+    const env = createStubEnv('within-reason-cancel-prespawn-');
+    const spawnedMarker = path.join(env.stubRoot, 'dedicated-was-spawned.log');
+    const stubDedicated = writeExecutableScript(
+      path.join(env.stubRoot, 'stub-dedicated-marker.sh'),
+      [
+        '#!/usr/bin/env sh',
+        `echo "$$" >> "${spawnedMarker}"`,
+        'echo "[BarResume] STATE=WAITING_FOR_CLIENTS expected=1"',
+        'while true; do sleep 0.05; done',
+      ],
+    );
+
+    const pool = new ServerPool(8452, 2);
+    const controller = createMatchRunnerController({
+      barDataDir: env.barDir,
+      assetCacheDir: env.assetCacheDir,
+      dedicatedBin: stubDedicated,
+      tempBaseDir: env.tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 300,
+    });
+    cleanups.push(() => controller.stopAllMatches());
+
+    const res = pool.reserve('cancel-early-room')!;
+    const cleanupCalls: Array<string | undefined> = [];
+
+    const startPromise = controller.startMatch({
+      roomId: 'cancel-early-room',
+      mode: 'resume',
+      hostPort: res.port,
+      attemptId: res.attemptId,
+      targetFrame: 100,
+      demoBuffer: Buffer.from('demo-cancel-early'),
+      resumeConfig: {
+        hostPort: res.port,
+        slots: [{ playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 }],
+      },
+      roomState: makeRoomState('cancel-early-room', res.port),
+      emitStatus: () => {},
+      onCleanupComplete: (attemptId) => {
+        cleanupCalls.push(attemptId);
+        pool.release(attemptId!);
+      },
+    });
+
+    // Cancel immediately while start() is still awaiting fs.promises.mkdir/mkdtemp/writeFile
+    const stopPromise = controller.stopMatch('cancel-early-room');
+
+    await expect(startPromise).rejects.toBeInstanceOf(MatchCancelledError);
+    await stopPromise;
+
+    // Wait briefly to confirm no delayed spawn happens after stop settles
+    await new Promise((r) => setTimeout(r, 100));
+
+    expect(cleanupCalls).toEqual([res.attemptId]);
+    expect(controller.getRuntimeInfo('cancel-early-room')).toBeNull();
+    expect(pool.getCapacity().inUse).toBe(0);
+    expect(fs.existsSync(spawnedMarker)).toBe(false);
+    expect(fs.readdirSync(env.tempBaseDir)).toEqual([]);
+  });
+
+  it('detects occupied UDP port errors in infolog.txt even when buried >20 lines before EOF by teardown logs', async () => {
+    const env = createStubEnv('within-reason-infolog-buried-port-');
+    const stubDedicatedBuried = writeExecutableScript(
+      path.join(env.stubRoot, 'stub-dedicated-buried-eaddrinuse.sh'),
+      [
+        '#!/usr/bin/env sh',
+        '{',
+        '  echo "[f=0000000] [UDPListener::TryBindSocket] bind: Address already in use"',
+        '  i=1',
+        '  while [ "$i" -le 35 ]; do',
+        '    echo "[f=0000000] [VFS] ~CPoolArchive teardown line $i"',
+        '    i=$((i + 1))',
+        '  done',
+        '} > infolog.txt',
+        'exit 1',
+      ],
+    );
+
+    const pool = new ServerPool(8452, 2);
+    const controller = createMatchRunnerController({
+      barDataDir: env.barDir,
+      assetCacheDir: env.assetCacheDir,
+      dedicatedBin: stubDedicatedBuried,
+      tempBaseDir: env.tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 300,
+    });
+    cleanups.push(() => controller.stopAllMatches());
+
+    const res = pool.reserve('buried-infolog-room')!;
+    const cleanupCalls: Array<string | undefined> = [];
+    const errorEvents: Array<{ status: MatchStatus; matchError?: string }> = [];
+
+    await expect(
+      controller.startMatch({
+        roomId: 'buried-infolog-room',
+        mode: 'resume',
+        hostPort: res.port,
+        attemptId: res.attemptId,
+        targetFrame: 100,
+        demoBuffer: Buffer.from('demo-buried-infolog'),
+        resumeConfig: {
+          hostPort: res.port,
+          slots: [{ playerNum: 0, role: 'human', newName: 'Alice', password: 'pw0', teamId: 0 }],
+        },
+        roomState: makeRoomState('buried-infolog-room', res.port),
+        emitStatus: (status, _detail, _cur, _target, matchError) => {
+          errorEvents.push({ status, matchError });
+        },
+        onCleanupComplete: (attemptId) => {
+          cleanupCalls.push(attemptId);
+          pool.release(attemptId!);
+        },
+      }),
+    ).rejects.toThrow(/8452.*already in use/i);
+
+    const errEvt = errorEvents.find((e) => e.status === 'ERROR');
+    expect(errEvt?.matchError).toMatch(/8452/);
+    expect(errEvt?.matchError).toMatch(/already in use/i);
+    expect(cleanupCalls).toEqual([res.attemptId]);
+    expect(controller.getRuntimeInfo('buried-infolog-room')).toBeNull();
     expect(pool.getCapacity().inUse).toBe(0);
   });
 });
