@@ -786,7 +786,8 @@ local function drawTopBar(mx, my, s, metal)
 	drawPanel(mx1, ly1, mx2, ly2, 5 * s, C.bgDark, C.goldDim, 1.0)
 	drawHexGlyph(mx1 + 18 * s, cy, 7.2 * s, C.gold)
 	setCol(C.gold)
-	glText(tostring(metal) .. " M", mx1 + 32 * s, cy, 14 * s, "ovB")
+	local metalLabel = (metal >= 100000 and formatCompactNum(metal) or tostring(metal)) .. " M"
+	glText(metalLabel, mx1 + 32 * s, cy, 14 * s, "ovB")
 
 	-- 4. Send Wave Now Button + Countdown
 	local prepModeW = 104 * s
