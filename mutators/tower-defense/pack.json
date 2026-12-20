@@ -1,0 +1,24 @@
+{
+  "id": "tower-defense",
+  "kind": "mode",
+  "name": "Tower Defense",
+  "shortName": "TD",
+  "version": "td-v1",
+  "mutator": "WithinReasonTowerDefense",
+  "description": "Co-op Tower Defense mode for Beyond All Reason on Full Metal Plate 1.7: sculpted build terraces, 4 layouts (Serpentine, Spiral, Dual Merge, U-Bend), 7 creep domains, 14 built-in towers plus custom pack support, XP ranking, and EMP/Juno abilities.",
+  "units": [
+    {
+      "id": "zzz_td_wall",
+      "name": "Arena Wall",
+      "kind": "building",
+      "category": "defense",
+      "description": "Indestructible TD maze barrier.",
+      "modes": [
+        "internal"
+      ],
+      "files": [
+        "units/zzz_td_wall.lua"
+      ]
+    }
+  ]
+}
