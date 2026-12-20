@@ -2947,6 +2947,7 @@ async function main() {
   const argv = process.argv.slice(2);
   let keepSandbox = false;
   let requireEngine = false;
+  let listScenarios = false;
   let maxWaves = 50;
   let maxFrames = 95_000;
   const rawFilters = [];
@@ -2981,6 +2982,10 @@ async function main() {
       requireEngine = true;
       continue;
     }
+    if (arg === '--list-scenarios') {
+      listScenarios = true;
+      continue;
+    }
     if (arg === '--max-waves') {
       const n = Number(argv[++i]);
       if (Number.isFinite(n) && n >= 10) maxWaves = Math.floor(n);
@@ -2998,6 +3003,8 @@ async function main() {
 
   const aliasMap = {
     skyfair: 'td-skyfair',
+    'skyfair-mortar': 'td-skyfair-mortar',
+    'skyfair-press': 'td-skyfair-press',
     'skyfair-splits': 'td-skyfair-splits',
     'skyfair-no-aa': 'td-skyfair-no-aa',
     'skyfair-30': 'td-skyfair-standard30',
@@ -3011,29 +3018,38 @@ async function main() {
     audit: 'td-ui-audit',
   };
 
-  const defaultIds = ['td-mechanics', 'td-balance-endless', 'td-ui-audit', 'td-skyfair'];
-  const allValidIds = [
-    ...defaultIds,
+  const skyfairCoreIds = [
+    'td-skyfair-mortar',
+    'td-skyfair-press',
     'td-skyfair-splits',
     'td-skyfair-no-aa',
+  ];
+  const groupExpansions = {
+    'td-skyfair': skyfairCoreIds,
+    'td-skyfair-all': [
+      ...skyfairCoreIds,
+      'td-skyfair-standard30',
+      'td-skyfair-endless',
+    ],
+  };
+  const individualIds = new Set([
+    'td-mechanics',
+    'td-balance-endless',
+    'td-ui-audit',
+    ...skyfairCoreIds,
     'td-skyfair-standard30',
     'td-skyfair-endless',
-    'td-skyfair-all',
-  ];
+  ]);
+  const defaultIds = ['td-mechanics', 'td-balance-endless', 'td-ui-audit', ...skyfairCoreIds];
+
   let selected = defaultIds;
   if (rawFilters.length > 0) {
     const expanded = [];
     for (const raw of rawFilters) {
       const mapped = aliasMap[raw] ?? raw;
-      if (mapped === 'td-skyfair-all') {
-        expanded.push(
-          'td-skyfair',
-          'td-skyfair-splits',
-          'td-skyfair-no-aa',
-          'td-skyfair-standard30',
-          'td-skyfair-endless',
-        );
-      } else if (allValidIds.includes(mapped)) {
+      if (groupExpansions[mapped]) {
+        expanded.push(...groupExpansions[mapped]);
+      } else if (individualIds.has(mapped)) {
         expanded.push(mapped);
       }
     }
@@ -3042,6 +3058,13 @@ async function main() {
       console.error(`No matching scenarios for: ${rawFilters.join(', ')}`);
       process.exit(1);
     }
+  }
+
+  if (listScenarios) {
+    for (const id of selected) {
+      console.log(id);
+    }
+    process.exit(0);
   }
 
   const barDataDir = resolveDefaultBarDataDir();
@@ -3101,13 +3124,10 @@ async function main() {
       results.push(await runMechanicsScenario(env));
     } else if (id === 'td-balance-endless') {
       results.push(await runBalanceEndlessScenario(env, { maxWaves, maxFrames }));
-    } else if (id === 'td-skyfair') {
-      results.push(
-        await runSkyfair(env, 'mortar'),
-        await runSkyfair(env, 'press'),
-        await runSkyfairSplitsScenario(env),
-        await runSkyfairNoAaScenario(env),
-      );
+    } else if (id === 'td-skyfair-mortar') {
+      results.push(await runSkyfair(env, 'mortar'));
+    } else if (id === 'td-skyfair-press') {
+      results.push(await runSkyfair(env, 'press'));
     } else if (id === 'td-skyfair-splits') {
       results.push(await runSkyfairSplitsScenario(env));
     } else if (id === 'td-skyfair-no-aa') {

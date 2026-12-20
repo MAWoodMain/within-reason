@@ -39,11 +39,23 @@ local lastLeakSound = -10
 local lastSpecial = {}
 local criticalUntil = -1
 
+local function hasSkyfairCreepDef()
+	for _, ud in pairs(UnitDefs or {}) do
+		local name = string.match(ud.name or "", "^zzz_skyfair_([a-z0-9]+)$")
+		if name and CREEPS[name] then
+			return true
+		end
+	end
+	return false
+end
+
 local function optionEnabled()
 	local opts = Spring.GetModOptions() or {}
 	if tostring(opts.td_mode or "") ~= "1" then return false, false end
 	local isPier = opts.td_layout == "whaletail_pier"
-	local selected = tostring(opts.td_creep_pack or "") == "skyfair"
+	local pack = tostring(opts.td_creep_pack or "")
+	local selected = pack == "skyfair"
+		or (pack == "all" and hasSkyfairCreepDef())
 		or string.find(tostring(opts.td_enabled_towers or ""), "zzz_skyfair_", 1, true) ~= nil
 	return isPier or selected, isPier
 end
