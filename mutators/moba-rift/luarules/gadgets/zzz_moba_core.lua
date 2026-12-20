@@ -1492,10 +1492,23 @@ if gadgetHandler:IsSyncedCode() then
 			end
 
 			if not gameOver then
+				local rawTier = tMeta.tier
+				local numericTier = tonumber(rawTier)
+				if not numericTier then
+					if rawTier == "t1" then
+						numericTier = 1
+					elseif rawTier == "t2" then
+						numericTier = 2
+					elseif rawTier == "t3" then
+						numericTier = 3
+					elseif rawTier == "nexus" then
+						numericTier = 4
+					end
+				end
 				turretFallTimes[#turretFallTimes + 1] = {
 					side = (tMeta.side == 0) and "blue" or "red",
 					lane = tostring(tMeta.lane or "unknown"),
-					tier = tostring(tMeta.tier or "unknown"),
+					tier = numericTier,
 					timeSec = math.floor(curFrame / 30),
 				}
 				local attackSide = 1 - tMeta.side
@@ -1599,10 +1612,6 @@ if gadgetHandler:IsSyncedCode() then
 
 		if gameOver then
 			return
-		end
-
-		if frame > 0 and (frame % (30 * 300)) == 0 then
-			emitMobaTelemetry(frame, nil)
 		end
 
 		local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]

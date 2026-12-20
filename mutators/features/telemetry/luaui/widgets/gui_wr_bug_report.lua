@@ -291,11 +291,19 @@ end
 --------------------------------------------------------------------------------
 -- Console Error Ring Buffer
 --------------------------------------------------------------------------------
+local function stripRecoilColorCodes(str)
+	if type(str) ~= "string" then
+		return ""
+	end
+	local s = str:gsub("\255...", ""):gsub("\008", "")
+	return s
+end
+
 local function trimString(str)
 	if type(str) ~= "string" then
 		return ""
 	end
-	local s = str:gsub("[\r\n]+", " ")
+	local s = stripRecoilColorCodes(str):gsub("[\r\n]+", " ")
 	s = s:match("^%s*(.-)%s*$") or ""
 	return s
 end
@@ -911,7 +919,7 @@ function widget:DrawScreen()
 		end
 
 		-- Inline 1-line optional note input + Send button
-		local sendW = 68 * s
+		local sendW = 82 * s
 		local inpY1 = by1 + 8 * s
 		local inpY2 = inpY1 + 26 * s
 		local inpX1 = bx1 + padX
@@ -941,7 +949,7 @@ function widget:DrawScreen()
 		local sendHov = inRect(mx, my, R.sendBtn)
 		drawPanel(sx1, inpY1, sx2, inpY2, 4 * s, sendHov and COL.bgHover or COL.emeraldBg, COL.emerald, 1.2)
 		setCol(COL.text)
-		glText("Send [↵]", (sx1 + sx2) * 0.5, (inpY1 + inpY2) * 0.5, 10.2 * s, "ocvB")
+		glText("Send [Enter]", (sx1 + sx2) * 0.5, (inpY1 + inpY2) * 0.5, 10.2 * s, "ocvB")
 	end
 
 	-- 1.5s confirmation toast
