@@ -1,11 +1,14 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
+import type { BrowserSessionStore } from './browserSessionStore.js';
 
 export const HOST_SESSION_COOKIE = 'within_reason_host';
 export const ROOM_SESSION_COOKIE = 'within_reason_room';
+export const BROWSER_SESSION_COOKIE = 'within_reason_browser';
 
 const DEFAULT_HOST_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const DEFAULT_ROOM_TTL_SECONDS = 12 * 60 * 60; // 12 hours
+const DEFAULT_BROWSER_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 
 export interface HostSessionPayload {
   role: 'host';
@@ -19,7 +22,16 @@ export interface RoomSessionPayload {
   exp: number;
 }
 
-export type SessionPayload = HostSessionPayload | RoomSessionPayload;
+export interface BrowserSessionPayload {
+  role: 'browser';
+  sessionId: string;
+  exp: number;
+}
+
+export type SessionPayload =
+  | HostSessionPayload
+  | RoomSessionPayload
+  | BrowserSessionPayload;
 
 export function parseCookies(cookieHeader: string | undefined): Map<string, string> {
   const result = new Map<string, string>();
@@ -59,12 +71,14 @@ export function isRequestSecure(req: Request): boolean {
  */
 export class SessionCookieSigner {
   private readonly key: Buffer;
+  private readonly now: () => number;
 
-  constructor(hostSecret: string) {
+  constructor(hostSecret: string, options?: { now?: () => number }) {
     this.key = crypto
       .createHmac('sha256', hostSecret)
       .update('within-reason:session-cookie:v1')
       .digest();
+    this.now = options?.now ?? (() => Date.now());
   }
 
   sign(payload: SessionPayload): string {
@@ -101,11 +115,22 @@ export class SessionCookieSigner {
       const parsed = JSON.parse(
         Buffer.from(encoded, 'base64url').toString('utf8'),
       ) as Partial<SessionPayload>;
-      if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) {
+      if (typeof parsed.exp !== 'number' || parsed.exp <= this.now()) {
         return null;
       }
       if (parsed.role === 'host') {
         return { role: 'host', exp: parsed.exp };
+      }
+      if (
+        parsed.role === 'browser' &&
+        typeof parsed.sessionId === 'string' &&
+        parsed.sessionId.length > 0
+      ) {
+        return {
+          role: 'browser',
+          sessionId: parsed.sessionId,
+          exp: parsed.exp,
+        };
       }
       if (
         parsed.role === 'member' &&
@@ -134,9 +159,65 @@ export class SessionCookieSigner {
   ): void {
     const token = this.sign({
       role: 'host',
-      exp: Date.now() + ttlSeconds * 1000,
+      exp: this.now() + ttlSeconds * 1000,
     });
     this.appendCookie(res, HOST_SESSION_COOKIE, token, ttlSeconds, isRequestSecure(req));
+  }
+
+  renewHostCookieIfValid(
+    req: Request,
+    res: Response,
+    ttlSeconds = DEFAULT_HOST_TTL_SECONDS,
+  ): boolean {
+    if (!this.hasValidHostCookie(req)) {
+      return false;
+    }
+    this.setHostCookie(req, res, ttlSeconds);
+    return true;
+  }
+
+  clearHostCookie(req: Request, res: Response): void {
+    this.appendCookie(res, HOST_SESSION_COOKIE, '', 0, isRequestSecure(req));
+  }
+
+  getBrowserSessionId(req: Request): string | null {
+    const cookies = parseCookies(req.headers.cookie);
+    const payload = this.verify(cookies.get(BROWSER_SESSION_COOKIE));
+    return payload?.role === 'browser' ? payload.sessionId : null;
+  }
+
+  setBrowserSessionCookie(
+    req: Request,
+    res: Response,
+    sessionId: string,
+    ttlSeconds = DEFAULT_BROWSER_TTL_SECONDS,
+  ): void {
+    const token = this.sign({
+      role: 'browser',
+      sessionId,
+      exp: this.now() + ttlSeconds * 1000,
+    });
+    this.appendCookie(
+      res,
+      BROWSER_SESSION_COOKIE,
+      token,
+      ttlSeconds,
+      isRequestSecure(req),
+    );
+  }
+
+  ensureBrowserSessionId(
+    req: Request,
+    res: Response,
+    store: BrowserSessionStore,
+  ): string {
+    const existing = this.getBrowserSessionId(req);
+    if (existing) {
+      return existing;
+    }
+    const sessionId = store.createSessionId();
+    this.setBrowserSessionCookie(req, res, sessionId);
+    return sessionId;
   }
 
   setRoomCookie(
@@ -150,13 +231,17 @@ export class SessionCookieSigner {
       role: 'member',
       roomId,
       token: memberToken,
-      exp: Date.now() + ttlSeconds * 1000,
+      exp: this.now() + ttlSeconds * 1000,
     });
     this.appendCookie(res, ROOM_SESSION_COOKIE, token, ttlSeconds, isRequestSecure(req));
   }
 
   clearRoomCookie(req: Request, res: Response): void {
     this.appendCookie(res, ROOM_SESSION_COOKIE, '', 0, isRequestSecure(req));
+  }
+
+  clearLegacyRoomCookie(req: Request, res: Response): void {
+    this.clearRoomCookie(req, res);
   }
 
   clearCookies(req: Request, res: Response): void {
