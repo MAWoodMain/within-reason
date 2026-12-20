@@ -11,6 +11,7 @@ import { PresetStore } from '../src/catalog/presetStore.js';
 import {
   buildDeterministicZip,
   MutatorService,
+  TELEMETRY_FEATURE_ID,
   TIER_START_FEATURE_ID,
   validateStandaloneUnitDir,
 } from '../src/mutators/index.js';
@@ -574,6 +575,8 @@ describe('MutatorService', () => {
     expect(zipNames).toEqual([
       'language/en/zzz_within_reason_custom_units.json',
       'luarules/gadgets/zzz_mutator_buildoptions.lua',
+      'luarules/gadgets/zzz_wr_telemetry.lua',
+      'luaui/widgets/gui_wr_bug_report.lua',
       'modinfo.lua',
       'objects3d/zzz_test_prism_tank.s3o',
       'scripts/zzz_test_prism_tank.lua',
@@ -2451,6 +2454,8 @@ describe('MutatorService standalone units & validation', () => {
     expect([...featOnlyZip.names].sort()).toEqual([
       'luarules/configs/zzz_tier_start_config.lua',
       'luarules/gadgets/zzz_tier_start.lua',
+      'luarules/gadgets/zzz_wr_telemetry.lua',
+      'luaui/widgets/gui_wr_bug_report.lua',
       'modinfo.lua',
     ]);
     expect(featOnlyZip.texts['modinfo.lua']).toContain(`"${baseGameType}"`);
@@ -3397,5 +3402,175 @@ describe('MutatorService standalone units & validation', () => {
     const overDepthRep = chainSvc.validateAll(['zzz_td_chain_0']);
     expect(overDepthRep.ok).toBe(false);
     expect(overDepthRep.diagnostics.some((d) => d.code === 'TD_SPLIT_MAX_DEPTH')).toBe(true);
+  });
+
+  it('auto-injects telemetry feature across vanilla Standard, custom-unit, tier-start, TD, and MOBA archives under 32 KB', () => {
+    const repoRoot = findRepoRoot();
+    const repoMutatorsDir = path.join(repoRoot, 'mutators');
+    const telemetryDir = path.join(repoMutatorsDir, 'features', 'telemetry');
+    expect(fs.existsSync(path.join(telemetryDir, 'modinfo.lua'))).toBe(false);
+    expect(fs.existsSync(path.join(telemetryDir, 'pack.json'))).toBe(false);
+
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-telemetry-feat-'));
+    cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+
+    const svc = new MutatorService({
+      mutatorsDirs: [repoMutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+
+    expect(TELEMETRY_FEATURE_ID).toBe('telemetry');
+    expect(svc.hasFeaturePack(TELEMETRY_FEATURE_ID)).toBe(true);
+    expect(
+      svc.listUnits().some((u) => u.id.includes('telemetry') || u.id.includes('wr_')),
+    ).toBe(false);
+    expect(
+      svc.listCatalog().some((p) => p.id === TELEMETRY_FEATURE_ID),
+    ).toBe(false);
+
+    const baseGameType = 'Beyond All Reason test-28000';
+    const listZipEntries = (archivePath: string): string[] => {
+      execFileSync('unzip', ['-t', archivePath], { stdio: 'pipe' });
+      return JSON.parse(
+        execFileSync(
+          'python3',
+          [
+            '-c',
+            'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps(sorted(zf.namelist())))',
+            archivePath,
+          ],
+          { encoding: 'utf8' },
+        ),
+      ) as string[];
+    };
+
+    // 1. Vanilla zero-mutator Standard .sdz
+    const vanillaStd = svc.buildStandardMutatorForGameType({
+      unitIds: [],
+      featureIds: [TELEMETRY_FEATURE_ID],
+      baseGameType,
+      roomId: 'room-vanilla-std',
+      gameMode: 'standard',
+    });
+    expect(vanillaStd.spec.id).toMatch(/^custom-std-[0-9a-f]{12}$/);
+    expect(vanillaStd.buffer.byteLength).toBeLessThan(32 * 1024);
+    expect(listZipEntries(vanillaStd.archivePath)).toEqual([
+      'luarules/gadgets/zzz_wr_telemetry.lua',
+      'luaui/widgets/gui_wr_bug_report.lua',
+      'modinfo.lua',
+    ]);
+
+    // 2. Custom-unit Standard .sdz
+    const customUnitsStd = svc.buildStandardMutatorForGameType({
+      unitIds: ['zzz_test_prism_tank'],
+      baseGameType,
+      roomId: 'room-custom-units',
+      gameMode: 'standard',
+    });
+    expect(customUnitsStd.spec.id).toMatch(/^custom-units-[0-9a-f]{12}$/);
+    const customUnitEntries = listZipEntries(customUnitsStd.archivePath);
+    expect(customUnitEntries).toContain('luaui/widgets/gui_wr_bug_report.lua');
+    expect(customUnitEntries).toContain('luarules/gadgets/zzz_wr_telemetry.lua');
+
+    // 3. Tier-start Standard .sdz
+    const tierStartStd = svc.buildStandardMutatorForGameType({
+      featureIds: [TIER_START_FEATURE_ID],
+      baseGameType,
+      roomId: 'room-tier-start',
+      gameMode: 'standard',
+    });
+    const tierStartEntries = listZipEntries(tierStartStd.archivePath);
+    expect(tierStartEntries).toContain('luaui/widgets/gui_wr_bug_report.lua');
+    expect(tierStartEntries).toContain('luarules/gadgets/zzz_wr_telemetry.lua');
+    expect(tierStartEntries).toContain('luarules/gadgets/zzz_tier_start.lua');
+
+    // 4. TD mode .sdz
+    const tdMode = svc.buildModeArchiveForGameType(
+      'tower-defense',
+      baseGameType,
+      'room-td-telemetry',
+      undefined,
+      'td',
+    );
+    const tdEntries = listZipEntries(tdMode.archivePath);
+    expect(tdEntries).toContain('luaui/widgets/gui_wr_bug_report.lua');
+    expect(tdEntries).toContain('luarules/gadgets/zzz_wr_telemetry.lua');
+
+    // 5. MOBA mode .sdz
+    const mobaMode = svc.buildModeArchiveForGameType(
+      'moba-rift',
+      baseGameType,
+      'room-moba-telemetry',
+      undefined,
+      'moba',
+    );
+    const mobaEntries = listZipEntries(mobaMode.archivePath);
+    expect(mobaEntries).toContain('luaui/widgets/gui_wr_bug_report.lua');
+    expect(mobaEntries).toContain('luarules/gadgets/zzz_wr_telemetry.lua');
+
+    // Clean-mode allowlists & telemetry hooks
+    const tdCleanLua = fs.readFileSync(
+      path.join(repoMutatorsDir, 'tower-defense/luaui/widgets/gui_td_clean_mode.lua'),
+      'utf8',
+    );
+    const mobaCleanLua = fs.readFileSync(
+      path.join(repoMutatorsDir, 'moba-rift/luaui/widgets/gui_moba_clean_mode.lua'),
+      'utf8',
+    );
+    expect(tdCleanLua).toContain('gui_wr_bug_report.lua');
+    expect(tdCleanLua).toContain('within reason bug reporter');
+    expect(mobaCleanLua).toContain('gui_wr_bug_report.lua');
+    expect(mobaCleanLua).toContain('within reason bug reporter');
+
+    const mobaCoreLua = fs.readFileSync(
+      path.join(repoMutatorsDir, 'moba-rift/luarules/gadgets/zzz_moba_core.lua'),
+      'utf8',
+    );
+    expect(mobaCoreLua).toContain('GG.WR_EmitTelemetry');
+    expect(mobaCoreLua).toContain('turretFallTimes');
+    expect(mobaCoreLua).toContain('champions');
+
+    // Verify Lua syntax / balanced structure for all new & modified telemetry Lua files
+    const luaPathsToCheck = [
+      path.join(telemetryDir, 'luaui/widgets/gui_wr_bug_report.lua'),
+      path.join(telemetryDir, 'luarules/gadgets/zzz_wr_telemetry.lua'),
+      path.join(repoMutatorsDir, 'tower-defense/luaui/widgets/gui_td_clean_mode.lua'),
+      path.join(repoMutatorsDir, 'tower-defense/luarules/gadgets/zzz_td_waves.lua'),
+      path.join(repoMutatorsDir, 'tower-defense/luarules/gadgets/zzz_td_core.lua'),
+      path.join(repoMutatorsDir, 'tower-defense/luarules/gadgets/zzz_td_abilities.lua'),
+      path.join(repoMutatorsDir, 'moba-rift/luaui/widgets/gui_moba_clean_mode.lua'),
+      path.join(repoMutatorsDir, 'moba-rift/luarules/gadgets/zzz_moba_core.lua'),
+    ];
+    let hasLuac = false;
+    try {
+      execFileSync('luac', ['-v'], { stdio: 'ignore' });
+      hasLuac = true;
+    } catch {
+      hasLuac = false;
+    }
+    for (const filePath of luaPathsToCheck) {
+      const src = fs.readFileSync(filePath, 'utf8');
+      expect(src.length).toBeGreaterThan(100);
+      if (hasLuac) {
+        execFileSync('luac', ['-p', filePath], {
+          stdio: ['ignore', 'ignore', 'pipe'],
+          encoding: 'utf8',
+        });
+      } else {
+        let parens = 0;
+        let braces = 0;
+        for (const ch of src) {
+          if (ch === '(') parens += 1;
+          else if (ch === ')') parens -= 1;
+          else if (ch === '{') braces += 1;
+          else if (ch === '}') braces -= 1;
+          expect(parens).toBeGreaterThanOrEqual(0);
+          expect(braces).toBeGreaterThanOrEqual(0);
+        }
+        expect(parens).toBe(0);
+        expect(braces).toBe(0);
+      }
+    }
   });
 });

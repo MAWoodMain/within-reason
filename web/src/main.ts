@@ -1,3 +1,5 @@
+import './admin-interview.css';
+
 import type {
   BarMapCatalogEntry,
   BarModOptionsCatalog,
@@ -25,6 +27,7 @@ import {
   RoomSocketClient,
   type WsConnectionState,
 } from './api.js';
+import { AdminPortal, isAdminRoute } from './components/AdminPortal.js';
 import { type AuthSession, CreateRoomView } from './components/CreateRoom.js';
 import {
   buildLauncherHelpModalBody,
@@ -38,9 +41,24 @@ import { LaunchPanel } from './components/LaunchPanel.js';
 import { LobbyChat } from './components/LobbyChat.js';
 import { MapAndBoxesPanel } from './components/MapAndBoxesPanel.js';
 import { ModOptionsPanel } from './components/ModOptionsPanel.js';
+import { PostGameInterview } from './components/PostGameInterview.js';
 import { ReplayPreview } from './components/ReplayPreview.js';
 import { RosterBoard } from './components/RosterBoard.js';
 import { TimelinePicker } from './components/TimelinePicker.js';
+
+export { isAdminRoute };
+
+export function buildLobbyUrlFromAdmin(pathname: string, hash: string): string {
+  const normPath = pathname.trim();
+  const normHash = hash.trim();
+  const hadAdminPath =
+    normPath === '/admin' || normPath.startsWith('/admin/');
+  const hadAdminHash =
+    normHash === '#admin' || normHash.startsWith('#admin/');
+  const nextPath = hadAdminPath ? '/' : normPath || '/';
+  const nextHash = hadAdminHash ? '' : normHash;
+  return `${nextPath}${nextHash}`;
+}
 import {
   clearSavedPasscode,
   getSavedPlayerPrefs,
@@ -164,6 +182,10 @@ class LobbyApp {
   private rosterBoard: RosterBoard | null = null;
   private launchPanel: LaunchPanel | null = null;
   private lobbyChat: LobbyChat | null = null;
+  private postGameInterview: PostGameInterview | null = null;
+  private adminPortal: AdminPortal | null = null;
+  private routeListenersBound = false;
+  private routeSeq = 0;
   private chatFloatingEl: HTMLElement | null = null;
   private downloadsUnlocked = false;
   private launcherState: LauncherInstallState = loadLauncherState();
@@ -191,6 +213,42 @@ class LobbyApp {
   }
 
   async init(): Promise<void> {
+    if (!this.routeListenersBound) {
+      this.routeListenersBound = true;
+      window.addEventListener('hashchange', () => {
+        void this.handleRouteChange();
+      });
+      window.addEventListener('popstate', () => {
+        void this.handleRouteChange();
+      });
+    }
+
+    await this.handleRouteChange();
+  }
+
+  private async handleRouteChange(): Promise<void> {
+    const seq = ++this.routeSeq;
+    if (isAdminRoute(window.location.pathname, window.location.hash)) {
+      this.renderAdminView();
+      return;
+    }
+
+    if (this.adminPortal) {
+      this.adminPortal.destroy();
+      this.adminPortal = null;
+    }
+
+    await this.initLobbyRoute(seq);
+  }
+
+  private isStaleLobbyRoute(seq: number): boolean {
+    return (
+      seq !== this.routeSeq ||
+      isAdminRoute(window.location.pathname, window.location.hash)
+    );
+  }
+
+  private async initLobbyRoute(seq: number): Promise<void> {
     const inviteRoomId = extractInviteRoomId(window.location.pathname);
     const saved = loadSavedSession();
 
@@ -199,6 +257,7 @@ class LobbyApp {
       role: 'none' as const,
       downloadsUnlocked: false,
     }));
+    if (this.isStaleLobbyRoute(seq)) return;
     this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
 
     const savedCandidate =
@@ -213,9 +272,11 @@ class LobbyApp {
     if (candidate) {
       try {
         const { state } = await fetchRoomState(candidate.roomId, candidate.token);
+        if (this.isStaleLobbyRoute(seq)) return;
         this.enterRoom(candidate, state);
         return;
       } catch {
+        if (this.isStaleLobbyRoute(seq)) return;
         saveSession(null);
       }
     }
@@ -232,6 +293,7 @@ class LobbyApp {
             passcode: prefs.passcode,
             displayName: prefs.displayName,
           });
+          if (this.isStaleLobbyRoute(seq)) return;
           savePlayerPrefs({
             displayName: prefs.displayName,
             passcode: prefs.passcode,
@@ -248,6 +310,7 @@ class LobbyApp {
           );
           return;
         } catch (err) {
+          if (this.isStaleLobbyRoute(seq)) return;
           if (
             err instanceof ApiError &&
             (err.status === 401 || err.code === 'INVALID_PASSCODE')
@@ -266,6 +329,7 @@ class LobbyApp {
       }
     }
 
+    if (this.isStaleLobbyRoute(seq)) return;
     this.renderEntryView(inviteRoomId, authStatus.role === 'host', {
       initialErrorMessage,
       focusPasscodeOnMount,
@@ -405,6 +469,10 @@ class LobbyApp {
 
   private teardownPanels(): void {
     this.clearLaunchWatchdog();
+    this.adminPortal?.destroy();
+    this.adminPortal = null;
+    this.postGameInterview?.destroy();
+    this.postGameInterview = null;
     this.replayPreview?.destroy();
     this.replayPreview = null;
     this.timelinePicker = null;
@@ -419,6 +487,38 @@ class LobbyApp {
     this.chatFloatingEl?.remove();
     this.chatFloatingEl = null;
     this.workspaceMode = null;
+  }
+
+  private renderAdminView(): void {
+    this.teardownSocket();
+    this.teardownPanels();
+    this.brandAccentEl.textContent = 'REASON';
+    this.headerModeEl.hidden = true;
+    this.headerRoomEl.textContent = 'Admin Portal';
+    this.headerCopyLinkBtn.hidden = true;
+    this.headerLeaveBtn.hidden = true;
+    this.headerStatusEl.className = 'header-ws-pill tone-idle';
+    this.headerStatusEl.textContent = 'Admin';
+    this.resetCopyLinkButton();
+
+    clearChildren(this.mainEl);
+    this.adminPortal = new AdminPortal(this.mainEl, {
+      onNavigateBack: () => {
+        this.navigateBackFromAdmin();
+      },
+    });
+    void this.adminPortal.init();
+  }
+
+  private navigateBackFromAdmin(): void {
+    const target = buildLobbyUrlFromAdmin(
+      window.location.pathname,
+      window.location.hash,
+    );
+    if (`${window.location.pathname}${window.location.hash}` !== target) {
+      window.history.pushState(null, '', target);
+    }
+    void this.handleRouteChange();
   }
 
   private renderEntryView(
@@ -677,12 +777,17 @@ class LobbyApp {
     const launchSlot = el('div', { className: 'slot-region' });
     sidebar.append(launchSlot);
 
+    const interviewSlot = el('div', {
+      className: 'slot-region post-game-interview-slot',
+    });
+    this.postGameInterview = new PostGameInterview(interviewSlot);
+
     const rosterSlot = el('div', { className: 'slot-region' });
 
     if (mode === 'custom') {
       const mapSlot = el('div', { className: 'slot-region' });
       const modOptSlot = el('div', { className: 'slot-region' });
-      leftCol.append(mapSlot, rosterSlot, modOptSlot);
+      leftCol.append(interviewSlot, mapSlot, rosterSlot, modOptSlot);
 
       this.mapAndBoxesPanel = new MapAndBoxesPanel(mapSlot, {
         onUpdateCustomConfig: (patch) => {
@@ -787,7 +892,7 @@ class LobbyApp {
     } else {
       const timelineSlot = el('div', { className: 'slot-region' });
       const previewSlot = el('div', { className: 'slot-region' });
-      leftCol.append(timelineSlot, previewSlot, rosterSlot);
+      leftCol.append(interviewSlot, timelineSlot, previewSlot, rosterSlot);
 
       this.timelinePicker = new TimelinePicker(timelineSlot, {
         onPreviewFrame: (frame) => {
@@ -943,6 +1048,10 @@ class LobbyApp {
 
     this.launchPanel?.render(this.roomState, memberId, token, isHost);
     this.lobbyChat?.render(this.roomState.chatMessages ?? []);
+    const memberName =
+      this.roomState.members.find((m) => m.memberId === memberId)?.displayName ??
+      this.session.displayName;
+    this.postGameInterview?.render(this.roomState, memberName, token);
   }
 
   private async handleLeaveRoom(): Promise<void> {
@@ -1330,8 +1439,10 @@ class LobbyApp {
   }
 }
 
-const mount = document.getElementById('app');
-if (mount) {
-  const app = new LobbyApp(mount);
-  void app.init();
+if (typeof document !== 'undefined') {
+  const mount = document.getElementById('app');
+  if (mount) {
+    const app = new LobbyApp(mount);
+    void app.init();
+  }
 }

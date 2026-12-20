@@ -1,4 +1,8 @@
 import type {
+  AdminAnalyticsSummary,
+  AdminMatchDetailResponse,
+  AdminMatchesListResponse,
+  AdminMatchesQuery,
   AiKind,
   BarMapCatalogEntry,
   BarModOptionsCatalog,
@@ -12,6 +16,12 @@ import type {
   LobbyChatMessage,
   LobbyPreset,
   LobbyPresetBot,
+  MatchArchiveMeta,
+  MatchArchiveStorageStats,
+  MatchBugReport,
+  MatchInterviewDifficulty,
+  MatchInterviewSubmission,
+  MatchPatchRequest,
   MatchStatus,
   MatchTelemetry,
   MobaLaneRole,
@@ -710,4 +720,232 @@ export class RoomSocketClient {
       }
     }, delayMs);
   }
+}
+
+export interface MyMatchInterviewResponse {
+  interview: MatchInterviewSubmission | null;
+  myReports: MatchBugReport[];
+  expiresAt: string | null;
+  expired: boolean;
+}
+
+export interface SubmitMatchInterviewPayload {
+  funRating?: number;
+  difficulty?: MatchInterviewDifficulty;
+  weakPicks?: string[];
+  strongPicks?: string[];
+  unfairWave?: number | null;
+  tags?: string[];
+  reportAnnotations?: Record<string, string>;
+  freeText?: string;
+}
+
+export interface AdminAuthStatusResponse {
+  configured: boolean;
+  authenticated: boolean;
+  authMethod?: 'bearer' | 'cookie';
+}
+
+export async function fetchMyMatchInterview(
+  roomId: string,
+  matchId: string,
+  memberToken?: string,
+): Promise<MyMatchInterviewResponse> {
+  const headers: Record<string, string> = {};
+  if (memberToken) {
+    headers.Authorization = `Bearer ${memberToken}`;
+  }
+  const res = await fetch(
+    `/api/rooms/${encodeURIComponent(roomId)}/matches/${encodeURIComponent(matchId)}/interview/mine`,
+    {
+      credentials: 'same-origin',
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    },
+  );
+  return parseJsonResponse<MyMatchInterviewResponse>(res);
+}
+
+export async function submitMatchInterview(
+  roomId: string,
+  matchId: string,
+  payload: SubmitMatchInterviewPayload,
+  memberToken?: string,
+): Promise<{
+  ok: boolean;
+  interview: MatchInterviewSubmission;
+  updatedReportCount: number;
+}> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (memberToken) {
+    headers.Authorization = `Bearer ${memberToken}`;
+  }
+  const res = await fetch(
+    `/api/rooms/${encodeURIComponent(roomId)}/matches/${encodeURIComponent(matchId)}/interview`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseJsonResponse<{
+    ok: boolean;
+    interview: MatchInterviewSubmission;
+    updatedReportCount: number;
+  }>(res);
+}
+
+export async function fetchAdminAuthStatus(): Promise<AdminAuthStatusResponse> {
+  const res = await fetch('/api/admin/auth/status', {
+    credentials: 'same-origin',
+  });
+  try {
+    return await parseJsonResponse<AdminAuthStatusResponse>(res);
+  } catch (err) {
+    if (
+      err instanceof ApiError &&
+      (err.status === 503 || err.code === 'ADMIN_NOT_CONFIGURED')
+    ) {
+      return { configured: false, authenticated: false };
+    }
+    throw err;
+  }
+}
+
+export async function adminLogin(token: string): Promise<{ ok: boolean }> {
+  const res = await fetch('/api/admin/auth/login', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ token }),
+  });
+  return parseJsonResponse<{ ok: boolean }>(res);
+}
+
+export async function adminLogout(): Promise<{ ok: boolean }> {
+  const res = await fetch('/api/admin/auth/logout', {
+    method: 'POST',
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<{ ok: boolean }>(res);
+}
+
+export async function fetchAdminStorage(): Promise<MatchArchiveStorageStats> {
+  const res = await fetch('/api/admin/storage', {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<MatchArchiveStorageStats>(res);
+}
+
+export async function fetchAdminMatches(
+  query?: AdminMatchesQuery,
+): Promise<AdminMatchesListResponse> {
+  const params = new URLSearchParams();
+  if (query?.mode) params.set('mode', query.mode);
+  if (query?.hasReports !== undefined) {
+    params.set('hasReports', String(query.hasReports));
+  }
+  if (query?.hasErrors !== undefined) {
+    params.set('hasErrors', String(query.hasErrors));
+  }
+  if (query?.pinned !== undefined) {
+    params.set('pinned', String(query.pinned));
+  }
+  if (query?.map && query.map.trim().length > 0) {
+    params.set('map', query.map.trim());
+  }
+  if (query?.since && query.since.trim().length > 0) {
+    params.set('since', query.since.trim());
+  }
+  if (query?.limit !== undefined) {
+    params.set('limit', String(query.limit));
+  }
+  if (query?.offset !== undefined) {
+    params.set('offset', String(query.offset));
+  }
+  const qs = params.toString();
+  const res = await fetch(`/api/admin/matches${qs ? `?${qs}` : ''}`, {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<AdminMatchesListResponse>(res);
+}
+
+export async function fetchAdminMatchDetail(
+  matchId: string,
+): Promise<AdminMatchDetailResponse> {
+  const res = await fetch(
+    `/api/admin/matches/${encodeURIComponent(matchId)}`,
+    {
+      credentials: 'same-origin',
+    },
+  );
+  return parseJsonResponse<AdminMatchDetailResponse>(res);
+}
+
+export async function patchAdminMatch(
+  matchId: string,
+  patch: MatchPatchRequest,
+): Promise<MatchArchiveMeta> {
+  const res = await fetch(
+    `/api/admin/matches/${encodeURIComponent(matchId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(patch),
+    },
+  );
+  return parseJsonResponse<MatchArchiveMeta>(res);
+}
+
+export async function deleteAdminMatch(
+  matchId: string,
+): Promise<{ ok: boolean; deleted: boolean }> {
+  const res = await fetch(
+    `/api/admin/matches/${encodeURIComponent(matchId)}`,
+    {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    },
+  );
+  return parseJsonResponse<{ ok: boolean; deleted: boolean }>(res);
+}
+
+export async function fetchAdminAnalytics(options?: {
+  mode?: CustomGameMode | 'all';
+  days?: number;
+}): Promise<AdminAnalyticsSummary> {
+  const params = new URLSearchParams();
+  if (options?.mode) params.set('mode', options.mode);
+  if (options?.days !== undefined) params.set('days', String(options.days));
+  const qs = params.toString();
+  const res = await fetch(
+    `/api/admin/analytics/summary${qs ? `?${qs}` : ''}`,
+    {
+      credentials: 'same-origin',
+    },
+  );
+  return parseJsonResponse<AdminAnalyticsSummary>(res);
+}
+
+export function getAdminMatchReplayUrl(matchId: string): string {
+  return `/api/admin/matches/${encodeURIComponent(matchId)}/replay`;
+}
+
+export function getAdminMatchBundleUrl(matchId: string): string {
+  return `/api/admin/matches/${encodeURIComponent(matchId)}/bundle.zip`;
+}
+
+export function getAdminMatchLogUrl(matchId: string): string {
+  return `/api/admin/matches/${encodeURIComponent(matchId)}/log`;
+}
+
+export function getAdminMatchScriptUrl(matchId: string): string {
+  return `/api/admin/matches/${encodeURIComponent(matchId)}/script`;
 }

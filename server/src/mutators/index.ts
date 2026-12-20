@@ -3,6 +3,7 @@ export {
   MutatorService,
   type MutatorServiceOptions,
   type MutatorValidationReport,
+  TELEMETRY_FEATURE_ID,
   TIER_START_FEATURE_ID,
 } from './mutatorService.js';
 export {
