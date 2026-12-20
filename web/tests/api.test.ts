@@ -1,22 +1,36 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  adminCloseRoom,
+  adminStopRoom,
   ApiError,
+  buildMinimapImageUrl,
+  closeRoom,
+  createCustomRoom,
   createRoom,
+  fetchAdminLiveRooms,
   fetchAuthStatus,
+  fetchCapacity,
   fetchLaunchPayload,
+  fetchPublicRooms,
   fetchReplayPreview,
   fetchRoomState,
   joinRoom,
+  leaveRoom,
   leaveRoomSession,
   loginHost,
   logoutAuth,
+  RoomSocketClient,
 } from '../src/api.js';
 
 const originalFetch = globalThis.fetch;
+const originalWindow = globalThis.window;
+const originalWebSocket = globalThis.WebSocket;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  globalThis.window = originalWindow;
+  globalThis.WebSocket = originalWebSocket;
   vi.restoreAllMocks();
 });
 
@@ -37,12 +51,14 @@ describe('web api auth and credentials', () => {
       authenticated: true,
       role: 'host',
       downloadsUnlocked: true,
+      roomMemberships: {},
     });
     const status = await fetchAuthStatus();
     expect(status).toEqual({
       authenticated: true,
       role: 'host',
       downloadsUnlocked: true,
+      roomMemberships: {},
     });
     expect(statusSpy).toHaveBeenCalledWith('/api/auth/status', {
       credentials: 'same-origin',
@@ -78,31 +94,34 @@ describe('web api auth and credentials', () => {
     });
   });
 
-  it('preserves optional roomSession from fetchAuthStatus', async () => {
-    const roomSession = {
-      roomId: 'room-123',
-      memberId: 'member-1',
-      token: 'tok-abc',
-      isHost: false,
-      displayName: 'Commander',
+  it('preserves roomMemberships from fetchAuthStatus', async () => {
+    const roomMemberships = {
+      'room-123': {
+        roomId: 'room-123',
+        memberId: 'member-1',
+        displayName: 'Commander',
+        isHost: false,
+        isEditor: true,
+        expiresAt: '2026-12-21T00:00:00.000Z',
+      },
     };
     mockJsonFetch(200, {
       authenticated: true,
-      role: 'member',
+      role: 'none',
       downloadsUnlocked: true,
-      roomSession,
+      roomMemberships,
     });
 
     const status = await fetchAuthStatus();
     expect(status).toEqual({
       authenticated: true,
-      role: 'member',
+      role: 'none',
       downloadsUnlocked: true,
-      roomSession,
+      roomMemberships,
     });
   });
 
-  it('forwards asSpectator flag in joinRoom when requested', async () => {
+  it('forwards asSpectator flag and supports blank/optional passcode in joinRoom', async () => {
     const spy = mockJsonFetch(200, {
       memberId: 'm1',
       joinToken: 'tok1',
@@ -112,7 +131,6 @@ describe('web api auth and credentials', () => {
 
     const res = await joinRoom({
       roomId: 'room-1',
-      passcode: 'secret',
       displayName: 'Watcher',
       asSpectator: true,
     });
@@ -122,7 +140,7 @@ describe('web api auth and credentials', () => {
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        passcode: 'secret',
+        passcode: '',
         displayName: 'Watcher',
         asSpectator: true,
       }),
@@ -144,15 +162,15 @@ describe('web api auth and credentials', () => {
     } satisfies Partial<ApiError>);
   });
 
-  it('omits X-Host-Secret when hostSecret is omitted and sends same-origin credentials on all requests', async () => {
-    const createSpy = mockJsonFetch(200, {
+  it('supports optional blank passcode and title on createRoom & createCustomRoom', async () => {
+    const createSpy = mockJsonFetch(201, {
       roomId: 'r1',
       hostToken: 'ht',
       memberId: 'm1',
       state: {},
     });
     await createRoom({
-      passcode: 'pass',
+      title: 'Friday Resume',
       replayUrl: 'https://bar-rts.com/replays/demo.sdfz',
     });
     expect(createSpy).toHaveBeenCalledWith('/api/rooms', {
@@ -160,53 +178,183 @@ describe('web api auth and credentials', () => {
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        passcode: 'pass',
+        passcode: '',
+        title: 'Friday Resume',
         replayUrl: 'https://bar-rts.com/replays/demo.sdfz',
       }),
     });
 
-    const createWithSecretSpy = mockJsonFetch(200, {
-      roomId: 'r1',
-      hostToken: 'ht',
-      memberId: 'm1',
+    const createCustomSpy = mockJsonFetch(201, {
+      roomId: 'r2',
+      hostToken: 'ht2',
+      memberId: 'm2',
       state: {},
     });
-    await createRoom({
-      hostSecret: 'manual-secret',
-      passcode: 'pass',
-      replayUrl: 'https://bar-rts.com/replays/demo.sdfz',
+    await createCustomRoom({
+      title: 'Open Standard',
+      hostName: 'Alice',
     });
-    expect(createWithSecretSpy).toHaveBeenCalledWith('/api/rooms', {
+    expect(createCustomSpy).toHaveBeenCalledWith('/api/rooms', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Host-Secret': 'manual-secret',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        passcode: 'pass',
-        replayUrl: 'https://bar-rts.com/replays/demo.sdfz',
+        mode: 'custom',
+        passcode: '',
+        hostName: 'Alice',
+        title: 'Open Standard',
       }),
     });
+  });
 
-    const joinSpy = mockJsonFetch(200, {
-      memberId: 'm2',
-      joinToken: 'jt',
-      state: {},
+  it('calls public rooms, capacity, leaveRoom, closeRoom, and cookie-authenticated room endpoints', async () => {
+    const roomsSpy = mockJsonFetch(200, {
+      capacity: { total: 4, inUse: 1, available: 3, basePort: 8452, maxPort: 8455 },
+      rooms: [],
+      memberships: {},
     });
-    await joinRoom({ roomId: 'r1', passcode: 'pass', displayName: 'Bob' });
-    expect(joinSpy.mock.calls[0]?.[1]?.credentials).toBe('same-origin');
+    const list = await fetchPublicRooms();
+    expect(list.capacity.total).toBe(4);
+    expect(roomsSpy).toHaveBeenCalledWith('/api/rooms', {
+      credentials: 'same-origin',
+    });
 
-    const roomSpy = mockJsonFetch(200, { state: {} });
-    await fetchRoomState('r1', 'tok');
-    expect(roomSpy.mock.calls[0]?.[1]?.credentials).toBe('same-origin');
+    const capSpy = mockJsonFetch(200, {
+      total: 4,
+      inUse: 2,
+      available: 2,
+      basePort: 8452,
+      maxPort: 8455,
+    });
+    const cap = await fetchCapacity();
+    expect(cap.inUse).toBe(2);
+    expect(capSpy).toHaveBeenCalledWith('/api/capacity', {
+      credentials: 'same-origin',
+    });
+
+    const leaveSpy = mockJsonFetch(200, { ok: true });
+    await leaveRoom('room-9');
+    expect(leaveSpy).toHaveBeenCalledWith('/api/rooms/room-9/leave', {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+
+    const leaveTokSpy = mockJsonFetch(200, { ok: true });
+    await leaveRoom('room-9', 'tok-9');
+    expect(leaveTokSpy).toHaveBeenCalledWith('/api/rooms/room-9/leave', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Authorization: 'Bearer tok-9' },
+    });
+
+    const closeSpy = mockJsonFetch(200, { ok: true });
+    await closeRoom('room-9', 'host-tok');
+    expect(closeSpy).toHaveBeenCalledWith('/api/rooms/room-9', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: { Authorization: 'Bearer host-tok' },
+    });
+
+    // Cookie-authenticated room fetches omit token query/header when token is omitted
+    const stateSpy = mockJsonFetch(200, { state: {} });
+    await fetchRoomState('room-9');
+    expect(stateSpy).toHaveBeenCalledWith('/api/rooms/room-9', {
+      credentials: 'same-origin',
+    });
 
     const launchSpy = mockJsonFetch(200, {});
-    await fetchLaunchPayload('r1', 'tok');
-    expect(launchSpy.mock.calls[0]?.[1]?.credentials).toBe('same-origin');
+    await fetchLaunchPayload('room-9');
+    expect(launchSpy).toHaveBeenCalledWith('/api/rooms/room-9/launch', {
+      credentials: 'same-origin',
+      headers: { 'X-Within-Reason-Client': 'web-preview' },
+    });
 
     const previewSpy = mockJsonFetch(200, {});
-    await fetchReplayPreview('r1', 'tok');
-    expect(previewSpy.mock.calls[0]?.[1]?.credentials).toBe('same-origin');
+    await fetchReplayPreview('room-9');
+    expect(previewSpy).toHaveBeenCalledWith('/api/rooms/room-9/preview', {
+      credentials: 'same-origin',
+    });
+
+    expect(buildMinimapImageUrl('room-9')).toBe('/api/rooms/room-9/minimap');
+    expect(buildMinimapImageUrl('room-9', 't1')).toBe('/api/rooms/room-9/minimap?token=t1');
+  });
+
+  it('calls admin live rooms endpoints with credentials: same-origin', async () => {
+    const liveSpy = mockJsonFetch(200, {
+      capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+      system: {
+        cpuCount: 4,
+        loadAvg1m: 0.5,
+        totalMemBytes: 1000,
+        freeMemBytes: 500,
+        processRssBytes: 100,
+        replayBufferBytes: 0,
+      },
+      rooms: [],
+    });
+    await fetchAdminLiveRooms();
+    expect(liveSpy).toHaveBeenCalledWith('/api/admin/rooms', {
+      credentials: 'same-origin',
+    });
+
+    const stopSpy = mockJsonFetch(200, { ok: true, state: null });
+    await adminStopRoom('room-4');
+    expect(stopSpy).toHaveBeenCalledWith('/api/admin/rooms/room-4/stop', {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+
+    const delSpy = mockJsonFetch(200, { ok: true, deleted: true });
+    await adminCloseRoom('room-4');
+    expect(delSpy).toHaveBeenCalledWith('/api/admin/rooms/room-4', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+  });
+
+  it('RoomSocketClient supports optional token and editor/leave/close helpers', () => {
+    const sent: string[] = [];
+    const openedUrls: string[] = [];
+    class FakeWebSocket {
+      static readonly OPEN = 1;
+      readyState = 1;
+      constructor(url: string) {
+        openedUrls.push(url);
+      }
+      addEventListener() {}
+      send(payload: string) {
+        sent.push(payload);
+      }
+      close() {}
+    }
+
+    globalThis.window = {
+      location: { protocol: 'https:', host: 'bar.example.com' },
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    } as unknown as Window & typeof globalThis;
+    globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+
+    const client = new RoomSocketClient('room-abc', undefined, {
+      onState: () => {},
+      onMatchStatus: () => {},
+      onError: () => {},
+      onConnectionChange: () => {},
+    });
+    client.connect();
+
+    expect(openedUrls).toEqual(['wss://bar.example.com/ws?room=room-abc']);
+
+    expect(client.grantEditAccess('mem-2')).toBe(true);
+    expect(client.revokeEditAccess('mem-2')).toBe(true);
+    expect(client.leaveRoom()).toBe(true);
+    expect(client.closeRoom()).toBe(true);
+
+    expect(sent.map((s) => JSON.parse(s))).toEqual([
+      { type: 'grant_edit_access', targetMemberId: 'mem-2' },
+      { type: 'revoke_edit_access', targetMemberId: 'mem-2' },
+      { type: 'leave_room' },
+      { type: 'close_room' },
+    ]);
   });
 });

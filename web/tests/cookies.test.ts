@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  clearSavedPasscode,
-  COOKIE_MAX_AGE_SECONDS,
-  getSavedPlayerPrefs,
+  clearLegacyPasscodeCookie,
+  getSavedPlayerName,
   PLAYER_NAME_COOKIE,
+  PLAYER_NAME_STORAGE_KEY,
   ROOM_PASSCODE_COOKIE,
-  savePlayerPrefs,
+  sanitizePlayerName,
+  savePlayerName,
 } from '../src/cookies.js';
 
 function createMockDocument(initialCookie = ''): {
@@ -14,7 +15,7 @@ function createMockDocument(initialCookie = ''): {
   writes: string[];
 } {
   const writes: string[] = [];
-  let cookieJar: Record<string, string> = {};
+  const cookieJar: Record<string, string> = {};
 
   if (initialCookie) {
     for (const part of initialCookie.split(';')) {
@@ -50,123 +51,151 @@ function createMockDocument(initialCookie = ''): {
   };
 }
 
+function createMockLocalStorage(options?: {
+  initial?: Record<string, string>;
+  throwOnSet?: Error;
+  throwOnGet?: Error;
+}): Storage {
+  const store = new Map<string, string>(Object.entries(options?.initial ?? {}));
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    getItem(key: string) {
+      if (options?.throwOnGet) throw options.throwOnGet;
+      return store.has(key) ? store.get(key)! : null;
+    },
+    setItem(key: string, value: string) {
+      if (options?.throwOnSet) throw options.throwOnSet;
+      store.set(key, String(value));
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+  };
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-describe('player preference cookies', () => {
-  it('exports expected cookie constants', () => {
+describe('player name preferences and legacy cookie migration', () => {
+  it('exports expected storage and legacy cookie constants', () => {
+    expect(PLAYER_NAME_STORAGE_KEY).toBe('within_reason_player_name');
     expect(PLAYER_NAME_COOKIE).toBe('within_reason_player_name');
     expect(ROOM_PASSCODE_COOKIE).toBe('within_reason_room_passcode');
-    expect(COOKIE_MAX_AGE_SECONDS).toBe(2592000);
   });
 
-  it('parses and decodes saved player prefs from cookieSource', () => {
-    const raw = [
-      'other_cookie=ignored',
-      `${PLAYER_NAME_COOKIE}_extra=nope`,
-      `${PLAYER_NAME_COOKIE}=${encodeURIComponent('Cmdr Alpha=1; test')}`,
-      `${ROOM_PASSCODE_COOKIE}=${encodeURIComponent('p@ss word/123')}`,
-    ].join('; ');
-
-    expect(getSavedPlayerPrefs(raw)).toEqual({
-      displayName: 'Cmdr Alpha=1; test',
-      passcode: 'p@ss word/123',
-    });
+  it('sanitizes player names using server 32-char rules', () => {
+    expect(sanitizePlayerName('  Cmdr   Alpha  ')).toBe('Cmdr Alpha');
+    expect(sanitizePlayerName('Bob{test};=[1]\r\n')).toBe('Bobtest1');
+    expect(sanitizePlayerName('A'.repeat(50))).toBe('A'.repeat(32));
+    expect(sanitizePlayerName('   ;={}   ')).toBe('');
   });
 
-  it('returns empty strings when cookies are missing or malformed', () => {
-    expect(getSavedPlayerPrefs('')).toEqual({ displayName: '', passcode: '' });
-    expect(
-      getSavedPlayerPrefs(
-        `${PLAYER_NAME_COOKIE}=%E0%A4%A; ${ROOM_PASSCODE_COOKIE}=valid`,
-      ),
-    ).toEqual({
-      displayName: '',
-      passcode: 'valid',
-    });
-  });
-
-  it('reads document.cookie when cookieSource is omitted and returns empty if document is undefined', () => {
-    expect(getSavedPlayerPrefs()).toEqual({ displayName: '', passcode: '' });
-
+  it('saves and reads player name from localStorage with no expiry and clears legacy cookies', () => {
+    const storage = createMockLocalStorage();
     const mockDoc = createMockDocument(
-      `${PLAYER_NAME_COOKIE}=Zaphod; ${ROOM_PASSCODE_COOKIE}=42`,
+      `${PLAYER_NAME_COOKIE}=OldName; ${ROOM_PASSCODE_COOKIE}=oldsecret`,
     );
-    vi.stubGlobal('document', mockDoc);
-
-    expect(getSavedPlayerPrefs()).toEqual({
-      displayName: 'Zaphod',
-      passcode: '42',
-    });
-  });
-
-  it('saves trimmed non-empty prefs with 30-day Max-Age and omits Secure on http', () => {
-    const mockDoc = createMockDocument();
+    vi.stubGlobal('localStorage', storage);
     vi.stubGlobal('document', mockDoc);
     vi.stubGlobal('window', { location: { protocol: 'http:' } });
 
-    savePlayerPrefs({
-      displayName: '  Commander Bob  ',
-      passcode: '  secret pass  ',
-    });
+    const saved = savePlayerName('  Commander Bob  ');
+    expect(saved).toBe('Commander Bob');
+    expect(storage.getItem(PLAYER_NAME_STORAGE_KEY)).toBe('Commander Bob');
+    expect(getSavedPlayerName()).toBe('Commander Bob');
 
-    expect(mockDoc.writes).toEqual([
-      `${PLAYER_NAME_COOKIE}=${encodeURIComponent('Commander Bob')}; Path=/; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE_SECONDS}`,
-      `${ROOM_PASSCODE_COOKIE}=${encodeURIComponent('secret pass')}; Path=/; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE_SECONDS}`,
-    ]);
-    expect(getSavedPlayerPrefs()).toEqual({
-      displayName: 'Commander Bob',
-      passcode: 'secret pass',
-    });
+    // Both legacy cookies expired, passcode never persisted
+    expect(mockDoc.cookie).not.toContain(ROOM_PASSCODE_COOKIE);
+    expect(mockDoc.cookie).not.toContain(PLAYER_NAME_COOKIE);
+    expect(storage.getItem(ROOM_PASSCODE_COOKIE)).toBeNull();
   });
 
-  it('includes Secure attribute when window.location.protocol is https:', () => {
-    const mockDoc = createMockDocument();
+  it('migrates valid legacy within_reason_player_name cookie into localStorage with 32-char sanitization and clears legacy passcode cookie', () => {
+    const storage = createMockLocalStorage();
+    const rawName = `  Commander   ${'X'.repeat(40)}{bad};=  `;
+    const mockDoc = createMockDocument(
+      `${PLAYER_NAME_COOKIE}=${encodeURIComponent(rawName)}; ${ROOM_PASSCODE_COOKIE}=hunter2`,
+    );
+    vi.stubGlobal('localStorage', storage);
     vi.stubGlobal('document', mockDoc);
     vi.stubGlobal('window', { location: { protocol: 'https:' } });
 
-    savePlayerPrefs({ displayName: 'Alice', passcode: 'hunter2' });
-    expect(mockDoc.writes).toEqual([
-      `${PLAYER_NAME_COOKIE}=Alice; Path=/; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE_SECONDS}; Secure`,
-      `${ROOM_PASSCODE_COOKIE}=hunter2; Path=/; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE_SECONDS}; Secure`,
-    ]);
+    const expected = sanitizePlayerName(rawName);
+    expect(expected.length).toBe(32);
 
-    clearSavedPasscode();
-    expect(mockDoc.writes[2]).toBe(
-      `${ROOM_PASSCODE_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax; Secure`,
-    );
+    expect(getSavedPlayerName()).toBe(expected);
+    expect(storage.getItem(PLAYER_NAME_STORAGE_KEY)).toBe(expected);
+    expect(mockDoc.cookie).not.toContain(PLAYER_NAME_COOKIE);
+    expect(mockDoc.cookie).not.toContain(ROOM_PASSCODE_COOKIE);
+    expect(mockDoc.writes.some((w) => w.includes('; Secure'))).toBe(true);
   });
 
-  it('skips empty or omitted fields in savePlayerPrefs', () => {
-    const mockDoc = createMockDocument();
-    vi.stubGlobal('document', mockDoc);
-    vi.stubGlobal('window', { location: { protocol: 'http:' } });
-
-    savePlayerPrefs({ displayName: '   ', passcode: undefined });
-    expect(mockDoc.writes).toEqual([]);
-
-    savePlayerPrefs({ displayName: 'SoloName' });
-    expect(mockDoc.writes).toHaveLength(1);
-    expect(mockDoc.writes[0]).toContain(`${PLAYER_NAME_COOKIE}=SoloName`);
-  });
-
-  it('clearSavedPasscode expires only passcode cookie and keeps displayName', () => {
+  it('clears within_reason_room_passcode cookie on clearLegacyPasscodeCookie()', () => {
     const mockDoc = createMockDocument(
-      `${PLAYER_NAME_COOKIE}=Alice; ${ROOM_PASSCODE_COOKIE}=oldpass`,
+      `${ROOM_PASSCODE_COOKIE}=secret123; other=keep`,
     );
+    vi.stubGlobal('document', mockDoc);
+    vi.stubGlobal('window', { location: { protocol: 'https:' } });
+
+    clearLegacyPasscodeCookie();
+
+    expect(mockDoc.writes).toEqual([
+      `${ROOM_PASSCODE_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax; Secure`,
+    ]);
+    expect(mockDoc.cookie).toBe('other=keep');
+  });
+
+  it('falls back cleanly to in-memory storage when localStorage.setItem throws SecurityError', () => {
+    const secErr = Object.assign(new Error('Storage blocked'), {
+      name: 'SecurityError',
+    });
+    const storage = createMockLocalStorage({ throwOnSet: secErr });
+    const mockDoc = createMockDocument();
+    vi.stubGlobal('localStorage', storage);
     vi.stubGlobal('document', mockDoc);
     vi.stubGlobal('window', { location: { protocol: 'http:' } });
 
-    clearSavedPasscode();
+    expect(savePlayerName('  SafePilot  ')).toBe('SafePilot');
+    expect(getSavedPlayerName()).toBe('SafePilot');
+  });
 
-    expect(mockDoc.writes).toEqual([
-      `${ROOM_PASSCODE_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax`,
-    ]);
-    expect(getSavedPlayerPrefs()).toEqual({
-      displayName: 'Alice',
-      passcode: '',
+  it('migrates legacy cookie to in-memory fallback when localStorage.setItem throws SecurityError', () => {
+    const secErr = Object.assign(new Error('Storage blocked'), {
+      name: 'SecurityError',
     });
+    const storage = createMockLocalStorage({ throwOnSet: secErr });
+    const mockDoc = createMockDocument(
+      `${PLAYER_NAME_COOKIE}=LegacyAce; ${ROOM_PASSCODE_COOKIE}=oldpass`,
+    );
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('document', mockDoc);
+    vi.stubGlobal('window', { location: { protocol: 'http:' } });
+
+    expect(getSavedPlayerName()).toBe('LegacyAce');
+    expect(mockDoc.cookie).not.toContain(ROOM_PASSCODE_COOKIE);
+    expect(getSavedPlayerName()).toBe('LegacyAce');
+  });
+
+  it('ignores malformed legacy cookie values safely', () => {
+    const storage = createMockLocalStorage();
+    const mockDoc = createMockDocument(
+      `${PLAYER_NAME_COOKIE}=%E0%A4%A; ${ROOM_PASSCODE_COOKIE}=stale`,
+    );
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('document', mockDoc);
+    vi.stubGlobal('window', { location: { protocol: 'http:' } });
+
+    expect(getSavedPlayerName()).toBe('');
+    expect(mockDoc.cookie).not.toContain(ROOM_PASSCODE_COOKIE);
   });
 });

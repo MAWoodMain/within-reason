@@ -1,0 +1,1387 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type {
+  PublicRoomsListResponse,
+  PublicRoomSummary,
+  RoomState,
+} from '@within-reason/shared';
+
+import { RoomBrowserView } from '../src/components/RoomBrowser.js';
+import {
+  PLAYER_NAME_STORAGE_KEY,
+  savePlayerName,
+} from '../src/cookies.js';
+import { LobbyApp } from '../src/main.js';
+
+interface FakeNode {
+  tagName: string;
+  className: string;
+  textContent: string;
+  value: string;
+  checked: boolean;
+  selected: boolean;
+  open: boolean;
+  disabled: boolean;
+  hidden: boolean;
+  isConnected: boolean;
+  scrollTop: number;
+  selectionStart: number | null;
+  parentNode: FakeNode | null;
+  style: Record<string, string>;
+  attrs: Record<string, string>;
+  children: FakeNode[];
+  listeners: Record<string, Array<(event?: unknown) => void>>;
+  classList: {
+    add: (...tokens: string[]) => void;
+    remove: (...tokens: string[]) => void;
+    toggle: (token: string, force?: boolean) => boolean;
+    contains: (token: string) => boolean;
+  };
+  setAttribute: (k: string, v: string) => void;
+  getAttribute: (k: string) => string | null;
+  removeAttribute: (k: string) => void;
+  append: (...nodes: Array<FakeNode | string>) => void;
+  appendChild: (child: FakeNode) => FakeNode;
+  replaceChildren: (...nodes: FakeNode[]) => void;
+  remove: () => void;
+  querySelector: (selector: string) => FakeNode | null;
+  querySelectorAll: (selector: string) => FakeNode[];
+  focus: () => void;
+  select: () => void;
+  setSelectionRange: () => void;
+  getContext: () => null;
+  getBoundingClientRect: () => { width: number; height: number; left: number; top: number };
+  addEventListener: (type: string, cb: (event?: unknown) => void) => void;
+  removeEventListener: (type: string, cb: (event?: unknown) => void) => void;
+  click: () => void;
+  dispatch: (type: string, event?: unknown) => void;
+}
+
+function findNodes(
+  node: unknown,
+  predicate: (n: FakeNode) => boolean,
+): FakeNode[] {
+  const fake = node as FakeNode;
+  const out: FakeNode[] = [];
+  if (predicate(fake)) out.push(fake);
+  for (const child of fake.children ?? []) {
+    out.push(...findNodes(child, predicate));
+  }
+  return out;
+}
+
+function collectAllText(node: unknown): string {
+  const fake = node as FakeNode;
+  const parts: string[] = [];
+  if (fake.textContent) parts.push(fake.textContent);
+  for (const child of fake.children ?? []) {
+    const childText = collectAllText(child);
+    if (childText) parts.push(childText);
+  }
+  return parts.join(' ');
+}
+
+function createMockStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear() {
+      map.clear();
+    },
+    key(i: number) {
+      return Array.from(map.keys())[i] ?? null;
+    },
+    getItem(k: string) {
+      return map.has(k) ? map.get(k)! : null;
+    },
+    setItem(k: string, v: string) {
+      map.set(k, String(v));
+    },
+    removeItem(k: string) {
+      map.delete(k);
+    },
+  };
+}
+
+function createFakeDom(options?: { pathname?: string; hash?: string }) {
+  const docListeners: Record<string, Array<(event?: unknown) => void>> = {};
+  const winListeners: Record<string, Array<(event?: unknown) => void>> = {};
+  let activeEl: FakeNode | null = null;
+
+  function setConnected(node: FakeNode, connected: boolean) {
+    node.isConnected = connected;
+    for (const child of node.children) {
+      setConnected(child, connected);
+    }
+  }
+
+  function makeNode(tagName: string): FakeNode {
+    const node: FakeNode = {
+      tagName: tagName.toUpperCase(),
+      className: '',
+      textContent: '',
+      value: '',
+      checked: false,
+      selected: false,
+      open: false,
+      disabled: false,
+      hidden: false,
+      isConnected: false,
+      scrollTop: 0,
+      selectionStart: null,
+      parentNode: null,
+      style: {},
+      attrs: {},
+      children: [],
+      listeners: {},
+      classList: {
+        add(...tokens: string[]) {
+          const set = new Set(node.className.split(/\s+/).filter(Boolean));
+          for (const t of tokens) set.add(t);
+          node.className = Array.from(set).join(' ');
+        },
+        remove(...tokens: string[]) {
+          const set = new Set(node.className.split(/\s+/).filter(Boolean));
+          for (const t of tokens) set.delete(t);
+          node.className = Array.from(set).join(' ');
+        },
+        toggle(token: string, force?: boolean) {
+          const set = new Set(node.className.split(/\s+/).filter(Boolean));
+          const shouldAdd = force !== undefined ? force : !set.has(token);
+          if (shouldAdd) set.add(token);
+          else set.delete(token);
+          node.className = Array.from(set).join(' ');
+          return shouldAdd;
+        },
+        contains(token: string) {
+          return node.className.split(/\s+/).filter(Boolean).includes(token);
+        },
+      },
+      setAttribute(k: string, v: string) {
+        this.attrs[k] = v;
+        if (k === 'class') this.className = v;
+        if (k === 'open') this.open = true;
+        if (k === 'checked') this.checked = true;
+        if (k === 'value') this.value = v;
+        if (k === 'disabled') this.disabled = true;
+      },
+      getAttribute(k: string) {
+        if (k === 'disabled' && this.disabled) return '';
+        return k in this.attrs ? this.attrs[k] : null;
+      },
+      removeAttribute(k: string) {
+        delete this.attrs[k];
+        if (k === 'disabled') this.disabled = false;
+      },
+      append(...nodes: Array<FakeNode | string>) {
+        for (const n of nodes) {
+          const child = typeof n === 'string' ? makeTextNode(n) : n;
+          child.parentNode = this;
+          this.children.push(child);
+          if (this.isConnected) setConnected(child, true);
+        }
+      },
+      appendChild(child: FakeNode) {
+        child.parentNode = this;
+        this.children.push(child);
+        if (this.isConnected) setConnected(child, true);
+        return child;
+      },
+      replaceChildren(...nodes: FakeNode[]) {
+        for (const prev of this.children) {
+          prev.parentNode = null;
+          setConnected(prev, false);
+        }
+        this.children = [...nodes];
+        for (const child of this.children) {
+          child.parentNode = this;
+          if (this.isConnected) setConnected(child, true);
+        }
+      },
+      remove() {
+        if (!this.parentNode) return;
+        this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+        this.parentNode = null;
+        setConnected(this, false);
+      },
+      querySelector(selector: string) {
+        return this.querySelectorAll(selector)[0] ?? null;
+      },
+      querySelectorAll(selector: string) {
+        if (selector.startsWith('#')) {
+          const id = selector.slice(1);
+          return findNodes(this, (n) => n.attrs.id === id);
+        }
+        if (selector.startsWith('.')) {
+          const cls = selector.slice(1);
+          return findNodes(this, (n) =>
+            n.className.split(/\s+/).includes(cls),
+          );
+        }
+        const attrMatch = /^\[([^=\]]+)="([^"]*)"\]$/.exec(selector);
+        if (attrMatch) {
+          const [, k, v] = attrMatch;
+          return findNodes(this, (n) => n.attrs[k] === v);
+        }
+        return [];
+      },
+      focus() {
+        activeEl = this;
+      },
+      select() {},
+      setSelectionRange() {},
+      getContext() {
+        return null;
+      },
+      getBoundingClientRect() {
+        return { width: 400, height: 300, left: 0, top: 0 };
+      },
+      addEventListener(type: string, cb: (event?: unknown) => void) {
+        if (!this.listeners[type]) this.listeners[type] = [];
+        this.listeners[type].push(cb);
+      },
+      removeEventListener(type: string, cb: (event?: unknown) => void) {
+        if (!this.listeners[type]) return;
+        this.listeners[type] = this.listeners[type].filter((fn) => fn !== cb);
+      },
+      click() {
+        if (this.disabled || 'disabled' in this.attrs) return;
+        for (const cb of [...(this.listeners.click ?? [])]) {
+          cb({ preventDefault() {}, target: this });
+        }
+      },
+      dispatch(type: string, event?: unknown) {
+        if (this.disabled || 'disabled' in this.attrs) return;
+        for (const cb of [...(this.listeners[type] ?? [])]) {
+          cb(event ?? { preventDefault() {}, target: this });
+        }
+      },
+    };
+    return node;
+  }
+
+  function makeTextNode(text: string): FakeNode {
+    return {
+      ...makeNode('#TEXT'),
+      textContent: text,
+    };
+  }
+
+  const body = makeNode('body');
+  body.isConnected = true;
+  const root = makeNode('div');
+  body.append(root);
+
+  let hidden = false;
+  let cookieStr = '';
+
+  const fakeDocument = {
+    body: body as unknown as HTMLElement,
+    get activeElement() {
+      return activeEl as unknown as Element | null;
+    },
+    set activeElement(el: Element | null) {
+      activeEl = el as unknown as FakeNode | null;
+    },
+    get hidden() {
+      return hidden;
+    },
+    get cookie() {
+      return cookieStr;
+    },
+    set cookie(v: string) {
+      cookieStr = v;
+    },
+    createElement: (tag: string) => makeNode(tag) as unknown as HTMLElement,
+    createElementNS: (_ns: string, tag: string) =>
+      makeNode(tag) as unknown as SVGElement,
+    createTextNode: (text: string) => makeTextNode(text) as unknown as Text,
+    getElementById: (id: string) =>
+      (findNodes(body, (n) => n.attrs.id === id)[0] ??
+        null) as unknown as HTMLElement | null,
+    querySelectorAll: (selector: string) =>
+      body.querySelectorAll(selector) as unknown as NodeListOf<Element>,
+    addEventListener: (type: string, cb: (event?: unknown) => void) => {
+      if (!docListeners[type]) docListeners[type] = [];
+      docListeners[type].push(cb);
+    },
+    removeEventListener: (type: string, cb: (event?: unknown) => void) => {
+      if (!docListeners[type]) return;
+      docListeners[type] = docListeners[type].filter((fn) => fn !== cb);
+    },
+  };
+
+  const localStorageMock = createMockStorage();
+  const sessionStorageMock = createMockStorage();
+  const locationState = {
+    protocol: 'http:',
+    host: 'localhost:3000',
+    origin: 'http://localhost:3000',
+    pathname: options?.pathname ?? '/',
+    hash: options?.hash ?? '',
+  };
+
+  const fakeWindow = {
+    location: locationState,
+    localStorage: localStorageMock,
+    sessionStorage: sessionStorageMock,
+    history: {
+      replaceState: (_data: unknown, _unused: string, url?: string | URL | null) => {
+        if (typeof url === 'string') {
+          const [p, h] = url.split('#');
+          locationState.pathname = p || '/';
+          locationState.hash = h ? `#${h}` : '';
+        }
+      },
+      pushState: (_data: unknown, _unused: string, url?: string | URL | null) => {
+        if (typeof url === 'string') {
+          const [p, h] = url.split('#');
+          locationState.pathname = p || '/';
+          locationState.hash = h ? `#${h}` : '';
+        }
+      },
+    },
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    setInterval: globalThis.setInterval.bind(globalThis),
+    clearInterval: globalThis.clearInterval.bind(globalThis),
+    requestAnimationFrame: (cb: FrameRequestCallback) => {
+      cb(0);
+      return 0;
+    },
+    addEventListener: (type: string, cb: (event?: unknown) => void) => {
+      if (!winListeners[type]) winListeners[type] = [];
+      winListeners[type].push(cb);
+    },
+    removeEventListener: (type: string, cb: (event?: unknown) => void) => {
+      if (!winListeners[type]) return;
+      winListeners[type] = winListeners[type].filter((fn) => fn !== cb);
+    },
+  };
+
+  vi.stubGlobal('document', fakeDocument);
+  vi.stubGlobal('window', fakeWindow);
+  vi.stubGlobal('localStorage', localStorageMock);
+  vi.stubGlobal('sessionStorage', sessionStorageMock);
+  vi.stubGlobal('HTMLElement', Object);
+  vi.stubGlobal(
+    'Image',
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      src = '';
+    },
+  );
+  vi.stubGlobal(
+    'ResizeObserver',
+    class FakeResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' });
+
+  return {
+    root: root as unknown as HTMLElement,
+    rootNode: root,
+    body,
+    localStorage: localStorageMock,
+    sessionStorage: sessionStorageMock,
+    location: locationState,
+    getActiveElement: () => activeEl,
+    dispatchDocumentKey: (key: string) => {
+      for (const cb of [...(docListeners.keydown ?? [])]) {
+        cb({ key, preventDefault() {} });
+      }
+    },
+    setHiddenAndDispatchVisibility: (nextHidden: boolean) => {
+      hidden = nextHidden;
+      for (const cb of [...(docListeners.visibilitychange ?? [])]) {
+        cb({});
+      }
+    },
+  };
+}
+
+function makeRoomSummary(overrides: Partial<PublicRoomSummary> = {}): PublicRoomSummary {
+  return {
+    roomId: 'room-1',
+    title: 'Thursday Isthmus',
+    mode: 'custom',
+    gameMode: 'standard',
+    mapName: 'Supreme Isthmus v2.1',
+    hostName: 'HostOne',
+    humanPlayerCount: 3,
+    hasPasscode: false,
+    matchStatus: 'IDLE',
+    status: 'waiting',
+    canSpectate: true,
+    createdAt: '2026-12-20T20:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeRoomState(overrides: Partial<RoomState> = {}): RoomState {
+  return {
+    roomId: 'room-1',
+    title: 'Thursday Isthmus',
+    mode: 'custom',
+    createdAt: '2026-12-20T20:00:00.000Z',
+    hasPasscode: false,
+    replay: null,
+    targetFrame: 0,
+    maxAIsPerWorker: 24,
+    slots: [],
+    members: [
+      {
+        memberId: 'mem-1',
+        displayName: 'Alice',
+        isHost: true,
+        isEditor: false,
+        ready: false,
+        connected: true,
+        claimedPlayerNum: null,
+      },
+    ],
+    matchStatus: 'IDLE',
+    customLobby: {
+      title: 'Thursday Isthmus',
+      engineVersion: '2026',
+      gameType: 'Beyond All Reason',
+      gameMode: 'standard',
+      mapName: 'Supreme Isthmus v2.1',
+      startPosType: 2,
+      allyTeams: [],
+      startBoxPresetIndex: null,
+      modOptions: {},
+      mapOptions: {},
+      mutators: [],
+    },
+    ...overrides,
+  };
+}
+
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 12; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+const originalFetch = globalThis.fetch;
+const originalWebSocket = globalThis.WebSocket;
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  globalThis.fetch = originalFetch;
+  globalThis.WebSocket = originalWebSocket;
+});
+
+describe('RoomBrowserView', () => {
+  it('blocks first-visit users with a required player name modal until a valid name is saved', async () => {
+    const dom = createFakeDom();
+    const listResponse: PublicRoomsListResponse = {
+      capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+      rooms: [],
+      memberships: {},
+    };
+    globalThis.fetch = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify(listResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+
+    const view = new RoomBrowserView(dom.root, {
+      initialHostAuthenticated: false,
+      onEnterRoom: () => {},
+    });
+    await flushMicrotasks();
+
+    // First-visit name dialog is open and blocks Escape
+    const dialog = findNodes(dom.body, (n) => n.attrs.role === 'dialog')[0];
+    expect(dialog).toBeTruthy();
+    expect(dialog.attrs['aria-modal']).toBe('true');
+
+    dom.dispatchDocumentKey('Escape');
+    expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(1);
+
+    // Submitting blank/invalid name keeps modal open and shows error
+    const input = findNodes(
+      dialog,
+      (n) => n.attrs.id === 'player-name-modal-input',
+    )[0];
+    const form = findNodes(dialog, (n) => n.tagName === 'FORM')[0];
+    input.value = '  {};=  ';
+    input.dispatch('input');
+    form.dispatch('submit');
+    expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(1);
+    expect(collectAllText(dialog).toLowerCase()).toContain('name');
+
+    // Submitting valid name saves to localStorage and closes the modal
+    input.value = '  Commander Nova  ';
+    input.dispatch('input');
+    form.dispatch('submit');
+
+    expect(dom.localStorage.getItem(PLAYER_NAME_STORAGE_KEY)).toBe('Commander Nova');
+    expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(0);
+    expect(collectAllText(dom.rootNode)).toContain('Commander Nova');
+
+    view.destroy();
+  });
+
+  it('renders separate capacity banner, loading/empty/error+retry states, padlock, Standard mode label, and room action states', async () => {
+    const dom = createFakeDom();
+    savePlayerName('Commander Nova');
+
+    let resolveFirst!: (res: Response) => void;
+    let callCount = 0;
+    const populatedResponse: PublicRoomsListResponse = {
+      capacity: { total: 2, inUse: 2, available: 0, basePort: 8452, maxPort: 8453 },
+      rooms: [
+        makeRoomSummary({
+          roomId: 'std-open',
+          title: 'Open Standard Room',
+          gameMode: 'standard',
+          hasPasscode: false,
+          status: 'waiting_for_server',
+          humanPlayerCount: 4,
+        }),
+        makeRoomSummary({
+          roomId: 'td-locked',
+          title: 'Protected TD',
+          gameMode: 'td',
+          hasPasscode: true,
+          status: 'waiting',
+          humanPlayerCount: 2,
+        }),
+        makeRoomSummary({
+          roomId: 'moba-live',
+          title: 'Live Rift',
+          gameMode: 'moba',
+          status: 'in_game',
+          matchStatus: 'LIVE',
+          canSpectate: true,
+        }),
+        makeRoomSummary({
+          roomId: 'resume-live-nospec',
+          title: 'Resume Replay Match',
+          mode: 'resume',
+          gameMode: 'resume',
+          status: 'in_game',
+          matchStatus: 'LIVE',
+          canSpectate: false,
+        }),
+        makeRoomSummary({
+          roomId: 'my-room',
+          title: 'My Rejoinable Lobby',
+          gameMode: 'standard',
+          hasPasscode: true,
+          status: 'waiting',
+        }),
+      ],
+      memberships: {
+        'my-room': {
+          roomId: 'my-room',
+          memberId: 'mem-me',
+          displayName: 'Commander Nova',
+          isHost: false,
+          isEditor: false,
+          expiresAt: '2026-12-21T00:00:00.000Z',
+        },
+      },
+    };
+
+    globalThis.fetch = vi.fn<typeof fetch>(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      if (callCount === 2) {
+        return Promise.reject(new Error('Network down'));
+      }
+      if (callCount === 3) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              capacity: { total: 4, inUse: 1, available: 3, basePort: 8452, maxPort: 8455 },
+              rooms: [],
+              memberships: {},
+            } satisfies PublicRoomsListResponse),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(populatedResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+
+    const view = new RoomBrowserView(dom.root, {
+      initialHostAuthenticated: false,
+      onEnterRoom: () => {},
+    });
+
+    // 1. Loading state before first fetch resolves
+    const listRegion = dom.rootNode.querySelector('#room-browser-list-region')!;
+    const capRegion = dom.rootNode.querySelector('#room-browser-capacity-region')!;
+    expect(listRegion).toBeTruthy();
+    expect(capRegion).toBeTruthy();
+    expect(collectAllText(listRegion).toLowerCase()).toContain('loading');
+
+    // Resolve first fetch with empty list -> empty state
+    resolveFirst(
+      new Response(
+        JSON.stringify({
+          capacity: { total: 4, inUse: 1, available: 3, basePort: 8452, maxPort: 8455 },
+          rooms: [],
+          memberships: {},
+        } satisfies PublicRoomsListResponse),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    await flushMicrotasks();
+    expect(collectAllText(capRegion)).toContain('1 of 4 game servers in use');
+    expect(collectAllText(listRegion).toLowerCase()).toContain('no active lobbies');
+
+    // 2. Trigger error state and verify Retry recovers
+    await view.refresh();
+    expect(collectAllText(listRegion)).toContain('Network down');
+    const retryBtn = findNodes(
+      listRegion,
+      (n) => n.tagName === 'BUTTON' && collectAllText(n).includes('Retry'),
+    )[0];
+    expect(retryBtn).toBeTruthy();
+    retryBtn.click();
+    await flushMicrotasks();
+    expect(collectAllText(listRegion).toLowerCase()).toContain('no active lobbies');
+
+    // 3. Populated rooms list
+    await view.refresh();
+    expect(collectAllText(capRegion)).toContain('All 2 game servers in use');
+
+    const listText = collectAllText(listRegion);
+    expect(listText).toContain('Standard');
+    expect(listText).toContain('Tower Defense');
+    expect(listText).toContain('MOBA');
+    expect(listText).toContain('Resume Replay');
+    expect(listText).not.toContain('Custom Game');
+    expect(listText).toContain('🔒');
+    expect(listText).toContain('Waiting for server');
+    expect(listText).toContain('In game');
+
+    const buttons = findNodes(listRegion, (n) => n.tagName === 'BUTTON');
+    const labels = buttons.map((b) => collectAllText(b).trim());
+    expect(labels).toContain('Join');
+    expect(labels).toContain('Spectate');
+    expect(labels).toContain('Rejoin');
+
+    // Live room with canSpectate=false has a disabled action with reason
+    const disabledBtn = buttons.find((b) => b.disabled || 'disabled' in b.attrs);
+    expect(disabledBtn).toBeTruthy();
+    expect(
+      `${collectAllText(disabledBtn)} ${disabledBtn!.attrs.title ?? ''}`.toLowerCase(),
+    ).toContain('spectat');
+
+    view.destroy();
+  });
+
+  it('updates room list on 10-second live poll without closing open Passcode or Create Lobby modals, clearing inputs, or stealing focus', async () => {
+    vi.useFakeTimers();
+    const dom = createFakeDom();
+    savePlayerName('Commander Nova');
+
+    let pollCount = 0;
+    globalThis.fetch = vi.fn<typeof fetch>(async () => {
+      pollCount += 1;
+      const rooms: PublicRoomSummary[] = [
+        makeRoomSummary({
+          roomId: 'locked-1',
+          title: 'Secret Scrim',
+          hasPasscode: true,
+        }),
+      ];
+      if (pollCount >= 2) {
+        rooms.push(
+          makeRoomSummary({
+            roomId: 'new-room',
+            title: 'Freshly Appeared Lobby',
+            hasPasscode: false,
+          }),
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          capacity: {
+            total: 4,
+            inUse: pollCount >= 2 ? 2 : 1,
+            available: pollCount >= 2 ? 2 : 3,
+            basePort: 8452,
+            maxPort: 8455,
+          },
+          rooms,
+          memberships: {},
+        } satisfies PublicRoomsListResponse),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const view = new RoomBrowserView(dom.root, {
+      initialHostAuthenticated: true,
+      onEnterRoom: () => {},
+    });
+    await flushMicrotasks();
+
+    // Open Passcode modal by clicking Join on locked-1
+    const listRegion = dom.rootNode.querySelector('#room-browser-list-region')!;
+    const joinBtn = findNodes(
+      listRegion,
+      (n) => n.tagName === 'BUTTON' && collectAllText(n).trim() === 'Join',
+    )[0];
+    joinBtn.click();
+
+    const passcodeInput = findNodes(
+      dom.body,
+      (n) => n.attrs.id === 'passcode-modal-input',
+    )[0];
+    expect(passcodeInput).toBeTruthy();
+    passcodeInput.focus();
+    passcodeInput.value = 'my-half-typed-code';
+    passcodeInput.dispatch('input');
+    expect(dom.getActiveElement()).toBe(passcodeInput);
+
+    // Advance 10s poll
+    await vi.advanceTimersByTimeAsync(10_000);
+    await flushMicrotasks();
+
+    // Background list updated, modal still open, input value & focus preserved
+    expect(collectAllText(listRegion)).toContain('Freshly Appeared Lobby');
+    expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(1);
+    expect(passcodeInput.value).toBe('my-half-typed-code');
+    expect(dom.getActiveElement()).toBe(passcodeInput);
+
+    // Close Passcode modal with Escape -> focus restored to trigger
+    dom.dispatchDocumentKey('Escape');
+    expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(0);
+
+    // Now test Create Lobby modal during 10s poll + visibilitychange refresh
+    const createBtn = dom.rootNode.querySelector('#room-browser-create-lobby-btn')!;
+    createBtn.focus();
+    createBtn.click();
+
+    const titleInput = findNodes(
+      dom.body,
+      (n) => n.attrs.id === 'custom-room-title',
+    )[0];
+    expect(titleInput).toBeTruthy();
+    titleInput.focus();
+    titleInput.value = 'My Friday Night Lobby';
+    titleInput.dispatch('input');
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    dom.setHiddenAndDispatchVisibility(false);
+    await flushMicrotasks();
+
+    expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(1);
+    expect(titleInput.value).toBe('My Friday Night Lobby');
+    expect(dom.getActiveElement()).toBe(titleInput);
+
+    // Escape closes Create Lobby modal and restores focus to Create lobby trigger
+    dom.dispatchDocumentKey('Escape');
+    expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(0);
+    expect(dom.getActiveElement()).toBe(createBtn);
+
+    view.destroy();
+  });
+
+  it('supports host unlock/lock flow and Create Lobby modal with all 4 modes, Standard naming, auto-filled name, and blank-by-default passcode', async () => {
+    const dom = createFakeDom();
+    savePlayerName('Commander Nova');
+
+    const createdBodies: unknown[] = [];
+    globalThis.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url === '/api/rooms' && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+            rooms: [],
+            memberships: {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/auth/host') {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            authenticated: true,
+            role: 'host',
+            downloadsUnlocked: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/auth/logout') {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === '/api/rooms' && init?.method === 'POST') {
+        createdBodies.push(JSON.parse(String(init.body)));
+        return new Response(
+          JSON.stringify({
+            roomId: 'std-open-1',
+            hostToken: 'ht-1',
+            memberId: 'mem-1',
+            state: makeRoomState({ roomId: 'std-open-1', hasPasscode: false }),
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const entered: string[] = [];
+    const view = new RoomBrowserView(dom.root, {
+      initialHostAuthenticated: false,
+      onEnterRoom: (session) => {
+        entered.push(session.roomId);
+      },
+    });
+    await flushMicrotasks();
+
+    // Before unlock: Unlock room creation visible, Create lobby hidden
+    const hostAuthBtn = dom.rootNode.querySelector('#room-browser-host-auth-btn')!;
+    expect(collectAllText(hostAuthBtn)).toContain('Unlock room creation');
+    expect(dom.rootNode.querySelector('#room-browser-create-lobby-btn')).toBeNull();
+
+    // Open Host Unlock modal and verify Escape focus restoration first
+    hostAuthBtn.focus();
+    hostAuthBtn.click();
+    expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(1);
+    dom.dispatchDocumentKey('Escape');
+    expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(0);
+    expect(dom.getActiveElement()).toBe(hostAuthBtn);
+
+    // Re-open and unlock
+    hostAuthBtn.click();
+    const secretInput = findNodes(
+      dom.body,
+      (n) => n.attrs.id === 'host-unlock-secret-input',
+    )[0];
+    const unlockForm = findNodes(
+      dom.body,
+      (n) => n.attrs.role === 'dialog',
+    )[0].querySelectorAll('form')[0] ??
+      findNodes(dom.body, (n) => n.tagName === 'FORM')[0];
+    secretInput.value = 'top-secret';
+    secretInput.dispatch('input');
+    unlockForm.dispatch('submit');
+    await flushMicrotasks();
+
+    // Unlocked: Lock room creation + Create lobby visible
+    expect(
+      collectAllText(dom.rootNode.querySelector('#room-browser-host-auth-btn')!),
+    ).toContain('Lock room creation');
+    const createBtn = dom.rootNode.querySelector('#room-browser-create-lobby-btn')!;
+    expect(createBtn).toBeTruthy();
+
+    // Open Create Lobby modal
+    createBtn.click();
+    const modal = findNodes(dom.body, (n) => n.attrs.role === 'dialog')[0];
+    expect(modal).toBeTruthy();
+
+    const modalText = collectAllText(modal);
+    expect(modalText).toContain('Standard');
+    expect(modalText).toContain('MOBA (Rift)');
+    expect(modalText).toContain('Tower Defense');
+    expect(modalText).toContain('Resume Replay');
+    expect(modalText).not.toContain('New Custom Game');
+    expect(modalText).not.toContain('Create Custom Lobby');
+
+    // Auto-filled saved player name & blank-by-default passcode
+    const nameInput = findNodes(modal, (n) => n.attrs.id === 'host-name-input')[0];
+    const passInput = findNodes(modal, (n) => n.attrs.id === 'host-passcode-input')[0];
+    expect(nameInput.value).toBe('Commander Nova');
+    expect(passInput.value).toBe('');
+
+    // Check Resume Replay tab also has an optional title input
+    const resumeTab = findNodes(
+      modal,
+      (n) => n.attrs['data-host-mode-tab'] === 'resume',
+    )[0];
+    resumeTab.click();
+    expect(
+      findNodes(modal, (n) => n.attrs.id === 'resume-room-title'),
+    ).toHaveLength(1);
+
+    // Switch back to Standard and submit with blank passcode
+    const stdTab = findNodes(
+      modal,
+      (n) => n.attrs['data-host-mode-tab'] === 'custom',
+    )[0];
+    stdTab.click();
+    const stdForm = findNodes(modal, (n) => n.tagName === 'FORM')[0];
+    stdForm.dispatch('submit');
+    await flushMicrotasks();
+
+    expect(createdBodies).toEqual([
+      {
+        mode: 'custom',
+        passcode: '',
+        hostName: 'Commander Nova',
+      },
+    ]);
+    expect(entered).toEqual(['std-open-1']);
+
+    // Lock room creation hides Create lobby again
+    dom.rootNode.querySelector('#room-browser-host-auth-btn')!.click();
+    await flushMicrotasks();
+    expect(
+      collectAllText(dom.rootNode.querySelector('#room-browser-host-auth-btn')!),
+    ).toContain('Unlock room creation');
+    expect(dom.rootNode.querySelector('#room-browser-create-lobby-btn')).toBeNull();
+
+    view.destroy();
+  });
+});
+
+describe('LobbyApp routing, first-visit deep links, and live authority', () => {
+  class SilentWebSocket {
+    static readonly OPEN = 1;
+    readyState = 1;
+    addEventListener() {}
+    send() {}
+    close() {}
+  }
+
+  it('always lands in RoomBrowserView on / even when browser has an active room membership', async () => {
+    const dom = createFakeDom({ pathname: '/' });
+    savePlayerName('Alice');
+    globalThis.WebSocket = SilentWebSocket as unknown as typeof WebSocket;
+
+    globalThis.fetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === '/api/auth/status') {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            role: 'none',
+            downloadsUnlocked: true,
+            roomMemberships: {
+              'room-old': {
+                roomId: 'room-old',
+                memberId: 'mem-1',
+                displayName: 'Alice',
+                isHost: true,
+                isEditor: false,
+                expiresAt: '2026-12-21T00:00:00.000Z',
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms') {
+        return new Response(
+          JSON.stringify({
+            capacity: { total: 4, inUse: 1, available: 3, basePort: 8452, maxPort: 8455 },
+            rooms: [makeRoomSummary({ roomId: 'room-old', title: 'Previous Lobby' })],
+            memberships: {
+              'room-old': {
+                roomId: 'room-old',
+                memberId: 'mem-1',
+                displayName: 'Alice',
+                isHost: true,
+                isEditor: false,
+                expiresAt: '2026-12-21T00:00:00.000Z',
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const app = new LobbyApp(dom.root);
+    await app.init();
+    await flushMicrotasks();
+
+    // Still at / in RoomBrowserView, NOT auto-redirected to /room/room-old
+    expect(dom.location.pathname).toBe('/');
+    expect(dom.rootNode.querySelector('#room-browser-list-region')).toBeTruthy();
+    expect(collectAllText(dom.rootNode)).toContain('Rejoin');
+    app.destroy();
+  });
+
+  it('deep link /room/<id> collects missing name first, enters open room directly, uses STANDARD header badge, and never caches isHost in sessionStorage', async () => {
+    const dom = createFakeDom({ pathname: '/room/open-1' });
+    globalThis.WebSocket = SilentWebSocket as unknown as typeof WebSocket;
+
+    const joinCalls: unknown[] = [];
+    globalThis.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url === '/api/auth/status') {
+        return new Response(
+          JSON.stringify({
+            authenticated: false,
+            role: 'none',
+            downloadsUnlocked: false,
+            roomMemberships: {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms' && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+            rooms: [makeRoomSummary({ roomId: 'open-1', hasPasscode: false })],
+            memberships: {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/open-1/join') {
+        joinCalls.push(JSON.parse(String(init?.body)));
+        return new Response(
+          JSON.stringify({
+            memberId: 'mem-2',
+            joinToken: 'tok-2',
+            state: makeRoomState({
+              roomId: 'open-1',
+              members: [
+                {
+                  memberId: 'mem-1',
+                  displayName: 'HostOne',
+                  isHost: true,
+                  isEditor: false,
+                  ready: false,
+                  connected: true,
+                  claimedPlayerNum: null,
+                },
+                {
+                  memberId: 'mem-2',
+                  displayName: 'Newbie',
+                  isHost: false,
+                  isEditor: false,
+                  ready: false,
+                  connected: true,
+                  claimedPlayerNum: null,
+                },
+              ],
+            }),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/catalog/') || url === '/api/presets') {
+        return new Response(JSON.stringify({ maps: [], options: [], sections: [], luaAIs: [], skirmishAIs: [], presets: [], mutators: [], units: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const app = new LobbyApp(dom.root);
+    await app.init();
+    await flushMicrotasks();
+
+    // Must collect player name BEFORE calling join
+    expect(joinCalls).toHaveLength(0);
+    const nameInput = findNodes(
+      dom.body,
+      (n) => n.attrs.id === 'player-name-modal-input',
+    )[0];
+    expect(nameInput).toBeTruthy();
+    const form = findNodes(dom.body, (n) => n.tagName === 'FORM')[0];
+    nameInput.value = 'Newbie';
+    nameInput.dispatch('input');
+    form.dispatch('submit');
+    await flushMicrotasks();
+
+    expect(joinCalls).toEqual([{ passcode: '', displayName: 'Newbie' }]);
+    expect(dom.location.pathname).toBe('/room/open-1');
+
+    // Header shows STANDARD (not CUSTOM LOBBY)
+    const modePill = dom.rootNode.querySelector('.header-mode-pill')!;
+    expect(modePill.textContent).toBe('STANDARD');
+
+    // No isHost / isEditor authority cached in sessionStorage
+    for (let i = 0; i < dom.sessionStorage.length; i += 1) {
+      const k = dom.sessionStorage.key(i)!;
+      const val = dom.sessionStorage.getItem(k) ?? '';
+      expect(val).not.toContain('isHost');
+      expect(val).not.toContain('isEditor');
+    }
+
+    // Non-host should NOT see Close lobby button
+    const closeLobbyBtn = dom.rootNode.querySelector('.header-close-lobby-btn')!;
+    expect(closeLobbyBtn.hidden).toBe(true);
+    app.destroy();
+  });
+
+  it('deep link /room/<id> for passcode-protected room prompts name then Passcode modal, and host Close lobby + Leave work cleanly', async () => {
+    const dom = createFakeDom({ pathname: '/room/locked-1' });
+    globalThis.WebSocket = SilentWebSocket as unknown as typeof WebSocket;
+
+    const apiLog: string[] = [];
+    globalThis.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      apiLog.push(`${method} ${url}`);
+      if (url === '/api/auth/status') {
+        return new Response(
+          JSON.stringify({
+            authenticated: false,
+            role: 'none',
+            downloadsUnlocked: false,
+            roomMemberships: {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+            rooms: [makeRoomSummary({ roomId: 'locked-1', title: 'Locked Match', hasPasscode: true })],
+            memberships: {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/locked-1/join' && method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            memberId: 'mem-host',
+            joinToken: 'tok-host',
+            state: makeRoomState({
+              roomId: 'locked-1',
+              hasPasscode: true,
+              matchStatus: 'LIVE',
+              members: [
+                {
+                  memberId: 'mem-host',
+                  displayName: 'Captain',
+                  isHost: true,
+                  isEditor: false,
+                  ready: true,
+                  connected: true,
+                  claimedPlayerNum: null,
+                },
+              ],
+            }),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/locked-1' && method === 'DELETE') {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/api/catalog/') || url === '/api/presets') {
+        return new Response(JSON.stringify({ maps: [], options: [], sections: [], luaAIs: [], skirmishAIs: [], presets: [], mutators: [], units: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const app = new LobbyApp(dom.root);
+    await app.init();
+    await flushMicrotasks();
+
+    // 1. Enter player name first
+    const nameInput = findNodes(
+      dom.body,
+      (n) => n.attrs.id === 'player-name-modal-input',
+    )[0];
+    nameInput.value = 'Captain';
+    nameInput.dispatch('input');
+    findNodes(dom.body, (n) => n.tagName === 'FORM')[0].dispatch('submit');
+    await flushMicrotasks();
+
+    // 2. Passcode modal opens without making a blind 401 join call
+    expect(apiLog.filter((l) => l.includes('/join'))).toHaveLength(0);
+    const passInput = findNodes(
+      dom.body,
+      (n) => n.attrs.id === 'passcode-modal-input',
+    )[0];
+    expect(passInput).toBeTruthy();
+    passInput.value = 'secret99';
+    passInput.dispatch('input');
+    findNodes(dom.body, (n) => n.tagName === 'FORM')[0].dispatch('submit');
+    await flushMicrotasks();
+
+    // 3. Host enters room and sees Close lobby button; because match is LIVE, first click asks inline confirmation
+    const closeBtn = dom.rootNode.querySelector('.header-close-lobby-btn')!;
+    expect(closeBtn.hidden).toBe(false);
+    closeBtn.click();
+    await flushMicrotasks();
+    expect(apiLog).not.toContain('DELETE /api/rooms/locked-1');
+    expect(closeBtn.textContent.toLowerCase()).toContain('confirm');
+
+    // Second click confirms and closes lobby, returning to /
+    closeBtn.click();
+    await flushMicrotasks();
+    expect(apiLog).toContain('DELETE /api/rooms/locked-1');
+    expect(dom.location.pathname).toBe('/');
+    app.destroy();
+  });
+
+  it('reloading /room/<id> restores membership via cookie, reflects live host migration, and Leave calls POST /api/rooms/:id/leave', async () => {
+    const dom = createFakeDom({ pathname: '/room/room-cookie' });
+    savePlayerName('Bob');
+
+    const wsHandlers: Record<string, Array<(ev: unknown) => void>> = {};
+    class CapturingWebSocket {
+      static readonly OPEN = 1;
+      readyState = 1;
+      addEventListener(type: string, cb: (ev: unknown) => void) {
+        if (!wsHandlers[type]) wsHandlers[type] = [];
+        wsHandlers[type].push(cb);
+      }
+      send() {}
+      close() {}
+    }
+    globalThis.WebSocket = CapturingWebSocket as unknown as typeof WebSocket;
+
+    const apiLog: string[] = [];
+    globalThis.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      apiLog.push(`${method} ${url}`);
+      if (url === '/api/auth/status') {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            role: 'none',
+            downloadsUnlocked: true,
+            roomMemberships: {
+              'room-cookie': {
+                roomId: 'room-cookie',
+                memberId: 'mem-bob',
+                displayName: 'Bob',
+                isHost: false,
+                isEditor: false,
+                expiresAt: '2026-12-21T00:00:00.000Z',
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/room-cookie' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            state: makeRoomState({
+              roomId: 'room-cookie',
+              members: [
+                {
+                  memberId: 'mem-alice',
+                  displayName: 'Alice',
+                  isHost: true,
+                  isEditor: false,
+                  ready: false,
+                  connected: true,
+                  claimedPlayerNum: null,
+                },
+                {
+                  memberId: 'mem-bob',
+                  displayName: 'Bob',
+                  isHost: false,
+                  isEditor: false,
+                  ready: false,
+                  connected: true,
+                  claimedPlayerNum: null,
+                },
+              ],
+            }),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/rooms/room-cookie/leave' && method === 'POST') {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === '/api/rooms' && method === 'GET') {
+        return new Response(
+          JSON.stringify({
+            capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+            rooms: [],
+            memberships: {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/catalog/') || url === '/api/presets') {
+        return new Response(JSON.stringify({ maps: [], options: [], sections: [], luaAIs: [], skirmishAIs: [], presets: [], mutators: [], units: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const app = new LobbyApp(dom.root);
+    await app.init();
+    await flushMicrotasks();
+
+    // Restored directly into room-cookie via cookie without prompting passcode
+    expect(apiLog).toContain('GET /api/rooms/room-cookie');
+    expect(dom.location.pathname).toBe('/room/room-cookie');
+
+    const closeBtn = dom.rootNode.querySelector('.header-close-lobby-btn')!;
+    expect(closeBtn.hidden).toBe(true);
+
+    // Simulate live host migration to mem-bob via WS room_state push
+    const migratedState = makeRoomState({
+      roomId: 'room-cookie',
+      members: [
+        {
+          memberId: 'mem-bob',
+          displayName: 'Bob',
+          isHost: true,
+          isEditor: false,
+          ready: false,
+          connected: true,
+          claimedPlayerNum: null,
+        },
+      ],
+    });
+    for (const cb of wsHandlers.message ?? []) {
+      cb({ data: JSON.stringify({ type: 'room_state', state: migratedState }) });
+    }
+    expect(closeBtn.hidden).toBe(false);
+
+    // Click Leave -> calls POST /api/rooms/room-cookie/leave and returns to /
+    const leaveBtn = dom.rootNode.querySelector('.header-leave-btn')!;
+    leaveBtn.click();
+    await flushMicrotasks();
+
+    expect(apiLog).toContain('POST /api/rooms/room-cookie/leave');
+    expect(dom.location.pathname).toBe('/');
+    app.destroy();
+  });
+});

@@ -310,6 +310,19 @@ body {
   color: #fff1f2;
 }
 
+.header-close-lobby-btn {
+  min-block-size: 28px;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.76rem;
+}
+
+.header-close-lobby-btn.is-confirming {
+  border-color: var(--accent);
+  background: var(--warn-bg);
+  color: #fde68a;
+}
+
+.header-close-lobby-btn[hidden],
 .header-leave-btn[hidden],
 .header-copy-link-btn[hidden],
 .header-mode-pill[hidden] {
@@ -3893,6 +3906,415 @@ body {
   min-width: 0;
 }
 
+/* ============================================================================
+ * Room Browser & Accessible Modals
+ * ========================================================================== */
+
+.room-browser-container {
+  width: min(1140px, 100%);
+  margin: 0 auto;
+}
+
+.room-browser-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.room-browser-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.9rem;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.room-browser-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.room-browser-identity-label {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.room-browser-player-name {
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  letter-spacing: 0.03em;
+  color: var(--text);
+}
+
+.room-browser-host-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.room-browser-notice-region:empty {
+  display: none;
+}
+
+.capacity-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.95rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--border-control);
+  border-radius: var(--radius);
+  font-size: 0.86rem;
+}
+
+.capacity-banner.tone-open {
+  border-inline-start-color: var(--green);
+}
+
+.capacity-banner.tone-full {
+  border-inline-start-color: var(--accent);
+  background: rgba(242, 169, 0, 0.08);
+}
+
+.capacity-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.capacity-banner.tone-open .capacity-banner-dot {
+  background: var(--green);
+}
+
+.capacity-banner.tone-full .capacity-banner-dot {
+  background: var(--accent);
+}
+
+.capacity-banner-text {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  letter-spacing: 0.03em;
+  color: var(--text);
+}
+
+.capacity-banner-detail {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.room-browser-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.room-browser-list-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.room-browser-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.room-browser-state {
+  padding: 2rem 1.25rem;
+  text-align: center;
+  background: var(--bg-input);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.room-browser-state.is-error {
+  border-color: rgba(244, 63, 94, 0.55);
+  background: rgba(244, 63, 94, 0.07);
+}
+
+.room-browser-state-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.room-browser-state-msg {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.room-browser-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.room-browser-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.room-browser-table thead th {
+  text-align: left;
+  padding: 0.55rem 0.7rem;
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.room-browser-table tbody td {
+  padding: 0.65rem 0.7rem;
+  border-bottom: 1px solid rgba(36, 48, 68, 0.65);
+  vertical-align: middle;
+}
+
+.room-browser-row:hover {
+  background: rgba(56, 189, 248, 0.05);
+}
+
+.room-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.room-lock-icon {
+  flex-shrink: 0;
+  font-size: 0.9rem;
+}
+
+.room-title-text {
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.room-cell-players {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.room-cell-action {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.room-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.room-mode-badge.mode-standard {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+
+.room-mode-badge.mode-moba {
+  border-color: rgba(168, 85, 247, 0.5);
+  color: #e9d5ff;
+}
+
+.room-mode-badge.mode-td {
+  border-color: rgba(34, 197, 94, 0.5);
+  color: #bbf7d0;
+}
+
+.room-mode-badge.mode-resume {
+  border-color: rgba(242, 169, 0, 0.5);
+  color: #fde68a;
+}
+
+.room-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.room-status-pill.is-waiting {
+  background: var(--muted-bg);
+  color: #cbd5e1;
+}
+
+.room-status-pill.is-live {
+  background: var(--green-bg);
+  color: #86efac;
+}
+
+.room-status-pill.is-warn {
+  background: var(--warn-bg);
+  color: #fde68a;
+}
+
+.room-status-pill.is-error {
+  background: var(--red-bg);
+  color: #fecdd3;
+}
+
+/* Accessible Dialog Modals */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 230;
+  background: rgba(5, 8, 13, 0.82);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.modal-dialog {
+  width: min(520px, 100%);
+  max-height: min(90vh, 840px);
+  overflow-y: auto;
+  border-block-start: 2px solid var(--accent);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.room-browser-modal-sm {
+  width: min(460px, 100%);
+}
+
+.room-browser-modal-lg {
+  width: min(760px, 100%);
+}
+
+.modal-body,
+.create-lobby-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.modal-close-btn {
+  min-inline-size: 30px;
+  min-block-size: 30px;
+  padding: 0.1rem 0.45rem;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  margin-top: 0.25rem;
+}
+
+/* Responsive mobile cards for room browser table */
+@media (max-width: 720px) {
+  .room-browser-topbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .room-browser-host-controls {
+    justify-content: flex-start;
+  }
+
+  .room-browser-table thead {
+    display: none;
+  }
+
+  .room-browser-table,
+  .room-browser-table tbody,
+  .room-browser-table tr,
+  .room-browser-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .room-browser-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .room-browser-row {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.65rem 0.8rem;
+  }
+
+  .room-browser-table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid rgba(36, 48, 68, 0.4);
+    text-align: right;
+  }
+
+  .room-browser-table tbody td::before {
+    content: attr(data-label);
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .room-browser-table tbody td:last-child {
+    border-bottom: 0;
+    padding-top: 0.55rem;
+  }
+}
+
 @media (prefers-contrast: more) {
   :root {
     --border: #4b5f7f;
@@ -3948,6 +4370,10 @@ body {
   .launcher-download-box,
   .launcher-panel-badge,
   .launcher-help-modal,
+  .modal-dialog,
+  .capacity-banner,
+  .room-browser-topbar,
+  .room-browser-row,
   .header-launcher-group,
   .map-info-popover,
   .host-unlocked-badge,

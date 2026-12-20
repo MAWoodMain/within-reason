@@ -1,5 +1,6 @@
 import type {
   AdminAnalyticsSummary,
+  AdminLiveRoomsResponse,
   AdminMatchDetailResponse,
   AdminMatchesListResponse,
   AdminMatchesQuery,
@@ -8,6 +9,7 @@ import type {
   BarModOptionsCatalog,
   BarMutatorCatalogEntry,
   BarMutatorUnitSummary,
+  BrowserRoomMembershipSummary,
   ClientWsMessage,
   CustomAllyTeamConfig,
   CustomGameMode,
@@ -26,8 +28,10 @@ import type {
   MatchTelemetry,
   MobaLaneRole,
   MutatorCatalogResponse,
+  PublicRoomsListResponse,
   ReplayPreviewData,
   RoomState,
+  ServerCapacityInfo,
   ServerWsMessage,
   StartBoxRect,
   StartPosType,
@@ -44,8 +48,9 @@ export interface AuthRoomSession {
 
 export interface AuthStatusResponse {
   authenticated: boolean;
-  role: 'host' | 'member' | 'none';
+  role: 'host' | 'none';
   downloadsUnlocked: boolean;
+  roomMemberships?: Record<string, BrowserRoomMembershipSummary>;
   roomSession?: AuthRoomSession;
 }
 
@@ -157,9 +162,50 @@ export async function leaveRoomSession(): Promise<void> {
   await parseJsonResponse<{ ok?: boolean }>(res);
 }
 
+export async function fetchPublicRooms(): Promise<PublicRoomsListResponse> {
+  const res = await fetch('/api/rooms', {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<PublicRoomsListResponse>(res);
+}
+
+export async function fetchCapacity(): Promise<ServerCapacityInfo> {
+  const res = await fetch('/api/capacity', {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<ServerCapacityInfo>(res);
+}
+
+export async function leaveRoom(roomId: string, token?: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/leave`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+  });
+  await parseJsonResponse<{ ok?: boolean }>(res);
+}
+
+export async function closeRoom(roomId: string, token?: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+  });
+  await parseJsonResponse<{ ok?: boolean }>(res);
+}
+
 export async function createRoom(params: {
   hostSecret?: string;
-  passcode: string;
+  passcode?: string;
+  title?: string;
   hostName?: string;
   targetFrame?: number;
   file?: File;
@@ -167,11 +213,15 @@ export async function createRoom(params: {
 }): Promise<CreateRoomResponse> {
   const hasSecret =
     typeof params.hostSecret === 'string' && params.hostSecret.length > 0;
+  const passcode = params.passcode ?? '';
 
   if (params.file) {
     const form = new FormData();
     form.set('replay', params.file);
-    form.set('passcode', params.passcode);
+    form.set('passcode', passcode);
+    if (params.title && params.title.trim().length > 0) {
+      form.set('title', params.title.trim());
+    }
     if (params.hostName && params.hostName.trim().length > 0) {
       form.set('hostName', params.hostName.trim());
     }
@@ -195,8 +245,11 @@ export async function createRoom(params: {
   }
 
   const payload: Record<string, unknown> = {
-    passcode: params.passcode,
+    passcode,
   };
+  if (params.title && params.title.trim().length > 0) {
+    payload.title = params.title.trim();
+  }
   if (params.replayUrl !== undefined) {
     payload.replayUrl = params.replayUrl.trim();
   }
@@ -281,7 +334,8 @@ export async function replaceRoomReplay(params: {
 export async function createRoomWithFile(params: {
   hostSecret?: string;
   file: File;
-  passcode: string;
+  passcode?: string;
+  title?: string;
   hostName?: string;
   targetFrame?: number;
 }): Promise<CreateRoomResponse> {
@@ -291,7 +345,8 @@ export async function createRoomWithFile(params: {
 export async function createRoomWithUrl(params: {
   hostSecret?: string;
   replayUrl: string;
-  passcode: string;
+  passcode?: string;
+  title?: string;
   hostName?: string;
   targetFrame?: number;
 }): Promise<CreateRoomResponse> {
@@ -300,7 +355,7 @@ export async function createRoomWithUrl(params: {
 
 export async function joinRoom(params: {
   roomId: string;
-  passcode: string;
+  passcode?: string;
   displayName: string;
   asSpectator?: boolean;
 }): Promise<JoinRoomResponse> {
@@ -313,7 +368,7 @@ export async function joinRoom(params: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        passcode: params.passcode,
+        passcode: params.passcode ?? '',
         displayName: params.displayName.trim(),
         ...(params.asSpectator ? { asSpectator: true } : {}),
       }),
@@ -325,23 +380,26 @@ export async function joinRoom(params: {
 
 export async function fetchRoomState(
   roomId: string,
-  token: string,
+  token?: string,
 ): Promise<{ state: RoomState }> {
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, {
     credentials: 'same-origin',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
   });
   return parseJsonResponse<{ state: RoomState }>(res);
 }
 
 export async function fetchLaunchPayload(
   roomId: string,
-  token: string,
+  token?: string,
 ): Promise<LaunchPayload> {
+  const qs = token ? `?token=${encodeURIComponent(token)}` : '';
   const res = await fetch(
-    `/api/rooms/${encodeURIComponent(roomId)}/launch?token=${encodeURIComponent(token)}`,
+    `/api/rooms/${encodeURIComponent(roomId)}/launch${qs}`,
     {
       credentials: 'same-origin',
       headers: {
@@ -354,19 +412,22 @@ export async function fetchLaunchPayload(
 
 export async function fetchReplayPreview(
   roomId: string,
-  token: string,
+  token?: string,
 ): Promise<ReplayPreviewData> {
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/preview`, {
     credentials: 'same-origin',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
   });
   return parseJsonResponse<ReplayPreviewData>(res);
 }
 
-export function buildMinimapImageUrl(roomId: string, token: string): string {
-  return `/api/rooms/${encodeURIComponent(roomId)}/minimap?token=${encodeURIComponent(token)}`;
+export function buildMinimapImageUrl(roomId: string, token?: string): string {
+  const base = `/api/rooms/${encodeURIComponent(roomId)}/minimap`;
+  return token ? `${base}?token=${encodeURIComponent(token)}` : base;
 }
 
 export interface MapCatalogResponse {
@@ -484,7 +545,7 @@ export interface CreateCustomRoomBotInput {
 export interface CreateCustomRoomParams {
   enabledCustomUnits?: string[];
   hostSecret?: string;
-  passcode: string;
+  passcode?: string;
   hostName?: string;
   title?: string;
   mapName?: string;
@@ -506,7 +567,7 @@ export async function createCustomRoom(
 ): Promise<CreateRoomResponse> {
   const payload: Record<string, unknown> = {
     mode: 'custom',
-    passcode: params.passcode,
+    passcode: params.passcode ?? '',
   };
   if (params.hostName && params.hostName.trim().length > 0) {
     payload.hostName = params.hostName.trim();
@@ -592,14 +653,18 @@ export interface RoomSocketHandlers {
 
 export class RoomSocketClient {
   private readonly roomId: string;
-  private readonly token: string;
+  private readonly token: string | undefined;
   private readonly handlers: RoomSocketHandlers;
   private ws: WebSocket | null = null;
   private closedByUser = false;
   private reconnectAttempt = 0;
   private reconnectTimer: number | null = null;
 
-  constructor(roomId: string, token: string, handlers: RoomSocketHandlers) {
+  constructor(
+    roomId: string,
+    token: string | undefined,
+    handlers: RoomSocketHandlers,
+  ) {
     this.roomId = roomId;
     this.token = token;
     this.handlers = handlers;
@@ -622,6 +687,22 @@ export class RoomSocketClient {
     return true;
   }
 
+  grantEditAccess(targetMemberId: string): boolean {
+    return this.send({ type: 'grant_edit_access', targetMemberId });
+  }
+
+  revokeEditAccess(targetMemberId: string): boolean {
+    return this.send({ type: 'revoke_edit_access', targetMemberId });
+  }
+
+  leaveRoom(): boolean {
+    return this.send({ type: 'leave_room' });
+  }
+
+  closeRoom(): boolean {
+    return this.send({ type: 'close_room' });
+  }
+
   close(): void {
     this.closedByUser = true;
     if (this.reconnectTimer !== null) {
@@ -637,9 +718,12 @@ export class RoomSocketClient {
 
   private openSocket(): void {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const tokenQs = this.token
+      ? `&token=${encodeURIComponent(this.token)}`
+      : '';
     const wsUrl =
       `${protocol}//${window.location.host}/ws` +
-      `?room=${encodeURIComponent(this.roomId)}&token=${encodeURIComponent(this.token)}`;
+      `?room=${encodeURIComponent(this.roomId)}${tokenQs}`;
 
     this.handlers.onConnectionChange(
       this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting',
@@ -932,6 +1016,36 @@ export async function fetchAdminAnalytics(options?: {
     },
   );
   return parseJsonResponse<AdminAnalyticsSummary>(res);
+}
+
+export async function fetchAdminLiveRooms(): Promise<AdminLiveRoomsResponse> {
+  const res = await fetch('/api/admin/rooms', {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<AdminLiveRoomsResponse>(res);
+}
+
+export async function adminStopRoom(
+  roomId: string,
+): Promise<{ ok: boolean; state: RoomState | null }> {
+  const res = await fetch(
+    `/api/admin/rooms/${encodeURIComponent(roomId)}/stop`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+    },
+  );
+  return parseJsonResponse<{ ok: boolean; state: RoomState | null }>(res);
+}
+
+export async function adminCloseRoom(
+  roomId: string,
+): Promise<{ ok: boolean; deleted: boolean }> {
+  const res = await fetch(`/api/admin/rooms/${encodeURIComponent(roomId)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<{ ok: boolean; deleted: boolean }>(res);
 }
 
 export function getAdminMatchReplayUrl(matchId: string): string {

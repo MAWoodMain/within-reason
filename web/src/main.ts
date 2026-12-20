@@ -16,19 +16,19 @@ import type {
 import {
   ApiError,
   type AuthStatusResponse,
+  closeRoom,
   fetchAuthStatus,
   fetchMapCatalog,
   fetchModOptionsCatalog,
   fetchMutatorCatalog,
   fetchPresets,
   fetchRoomState,
-  joinRoom,
-  leaveRoomSession,
+  leaveRoom,
   RoomSocketClient,
   type WsConnectionState,
 } from './api.js';
 import { AdminPortal, isAdminRoute } from './components/AdminPortal.js';
-import { type AuthSession, CreateRoomView } from './components/CreateRoom.js';
+import type { AuthSession } from './components/CreateRoom.js';
 import {
   buildLauncherHelpModalBody,
   detectLauncherPlatform,
@@ -43,6 +43,7 @@ import { MapAndBoxesPanel } from './components/MapAndBoxesPanel.js';
 import { ModOptionsPanel } from './components/ModOptionsPanel.js';
 import { PostGameInterview } from './components/PostGameInterview.js';
 import { ReplayPreview } from './components/ReplayPreview.js';
+import { RoomBrowserView } from './components/RoomBrowser.js';
 import { RosterBoard } from './components/RosterBoard.js';
 import { TimelinePicker } from './components/TimelinePicker.js';
 
@@ -60,9 +61,9 @@ export function buildLobbyUrlFromAdmin(pathname: string, hash: string): string {
   return `${nextPath}${nextHash}`;
 }
 import {
-  clearSavedPasscode,
-  getSavedPlayerPrefs,
-  savePlayerPrefs,
+  clearLegacyPasscodeCookie,
+  getSavedPlayerName,
+  savePlayerName,
 } from './cookies.js';
 import {
   clampStartBoxRect,
@@ -71,48 +72,98 @@ import {
   isTdRoom,
 } from './customLobbyLogic.js';
 import { clearChildren, el } from './dom.js';
-import { buildInviteUrl, extractInviteRoomId } from './rosterLogic.js';
+import {
+  buildInviteUrl,
+  extractInviteRoomId,
+  isMatchStatusActive,
+} from './rosterLogic.js';
 
-const SESSION_STORAGE_KEY = 'within-reason:active-session';
+const LEGACY_SESSION_STORAGE_KEY = 'within-reason:active-session';
+const ROOM_TOKENS_STORAGE_KEY = 'within-reason:room-tokens';
 
-function loadSavedSession(): AuthSession | null {
+interface StoredRoomToken {
+  roomId: string;
+  memberId: string;
+  token: string;
+  displayName: string;
+}
+
+function clearLegacyAuthoritySession(): void {
   try {
-    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<AuthSession>;
-    if (
-      typeof parsed.roomId === 'string' &&
-      typeof parsed.memberId === 'string' &&
-      typeof parsed.token === 'string' &&
-      typeof parsed.isHost === 'boolean'
-    ) {
-      return {
-        roomId: parsed.roomId,
-        memberId: parsed.memberId,
-        token: parsed.token,
-        isHost: parsed.isHost,
-        displayName:
-          typeof parsed.displayName === 'string' ? parsed.displayName : 'Player',
-      };
-    }
-    return null;
+    window.sessionStorage.removeItem(LEGACY_SESSION_STORAGE_KEY);
   } catch {
-    return null;
+    // Ignore storage failures
   }
 }
 
-function saveSession(session: AuthSession | null): void {
+function readStoredRoomTokens(): Record<string, StoredRoomToken> {
   try {
-    if (session) {
-      window.sessionStorage.setItem(
-        SESSION_STORAGE_KEY,
-        JSON.stringify(session),
-      );
-    } else {
-      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(ROOM_TOKENS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, StoredRoomToken> = {};
+    for (const [roomId, val] of Object.entries(parsed)) {
+      if (!val || typeof val !== 'object') continue;
+      const entry = val as Partial<StoredRoomToken>;
+      if (
+        typeof entry.memberId === 'string' &&
+        typeof entry.token === 'string'
+      ) {
+        out[roomId] = {
+          roomId,
+          memberId: entry.memberId,
+          token: entry.token,
+          displayName:
+            typeof entry.displayName === 'string'
+              ? entry.displayName
+              : 'Player',
+        };
+      }
     }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function loadSavedRoomToken(roomId: string): StoredRoomToken | null {
+  const all = readStoredRoomTokens();
+  return all[roomId] ?? null;
+}
+
+function saveRoomToken(session: AuthSession): void {
+  if (!session.token) return;
+  try {
+    const all = readStoredRoomTokens();
+    all[session.roomId] = {
+      roomId: session.roomId,
+      memberId: session.memberId,
+      token: session.token,
+      displayName: session.displayName,
+    };
+    window.sessionStorage.setItem(ROOM_TOKENS_STORAGE_KEY, JSON.stringify(all));
   } catch {
     // Ignore storage quota / private-browsing failures
+  }
+}
+
+function removeSavedRoomToken(roomId: string): void {
+  try {
+    const all = readStoredRoomTokens();
+    if (roomId in all) {
+      delete all[roomId];
+      if (Object.keys(all).length === 0) {
+        window.sessionStorage.removeItem(ROOM_TOKENS_STORAGE_KEY);
+      } else {
+        window.sessionStorage.setItem(
+          ROOM_TOKENS_STORAGE_KEY,
+          JSON.stringify(all),
+        );
+      }
+    }
+  } catch {
+    // Ignore storage failures
   }
 }
 
@@ -152,10 +203,13 @@ function buildBarInsignia(): SVGSVGElement {
   return svg;
 }
 
-class LobbyApp {
+export class LobbyApp {
   private readonly root: HTMLElement;
   private session: AuthSession | null = null;
   private roomState: RoomState | null = null;
+  private liveIsHost = false;
+  private liveIsEditor = false;
+  private hostAuthenticated = false;
   private workspaceMode: RoomMode | null = null;
   private socket: RoomSocketClient | null = null;
   private wsState: WsConnectionState = 'closed';
@@ -168,13 +222,17 @@ class LobbyApp {
   private headerRoomEl!: HTMLElement;
   private headerCopyLinkBtn!: HTMLButtonElement;
   private headerLauncherDlBtn!: HTMLButtonElement;
+  private headerCloseLobbyBtn!: HTMLButtonElement;
   private headerLeaveBtn!: HTMLButtonElement;
+  private confirmingCloseLobby = false;
+  private closeLobbyConfirmTimer: number | null = null;
   private copyLinkTimer: number | null = null;
   private copyAnnounceToggle = false;
   private mainEl!: HTMLElement;
   private alertContainer!: HTMLElement;
   private liveAnnouncer!: HTMLElement;
 
+  private roomBrowser: RoomBrowserView | null = null;
   private timelinePicker: TimelinePicker | null = null;
   private replayPreview: ReplayPreview | null = null;
   private mapAndBoxesPanel: MapAndBoxesPanel | null = null;
@@ -186,6 +244,7 @@ class LobbyApp {
   private adminPortal: AdminPortal | null = null;
   private routeListenersBound = false;
   private routeSeq = 0;
+  private destroyed = false;
   private chatFloatingEl: HTMLElement | null = null;
   private downloadsUnlocked = false;
   private launcherState: LauncherInstallState = loadLauncherState();
@@ -209,6 +268,8 @@ class LobbyApp {
 
   constructor(root: HTMLElement) {
     this.root = root;
+    clearLegacyAuthoritySession();
+    clearLegacyPasscodeCookie();
     this.buildShell();
   }
 
@@ -224,6 +285,17 @@ class LobbyApp {
     }
 
     await this.handleRouteChange();
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.teardownSocket();
+    this.teardownPanels();
+    this.closeLauncherHelpModal();
+    if (this.copyLinkTimer !== null) {
+      window.clearTimeout(this.copyLinkTimer);
+      this.copyLinkTimer = null;
+    }
   }
 
   private async handleRouteChange(): Promise<void> {
@@ -243,6 +315,7 @@ class LobbyApp {
 
   private isStaleLobbyRoute(seq: number): boolean {
     return (
+      this.destroyed ||
       seq !== this.routeSeq ||
       isAdminRoute(window.location.pathname, window.location.hash)
     );
@@ -250,90 +323,66 @@ class LobbyApp {
 
   private async initLobbyRoute(seq: number): Promise<void> {
     const inviteRoomId = extractInviteRoomId(window.location.pathname);
-    const saved = loadSavedSession();
 
     const authStatus: AuthStatusResponse = await fetchAuthStatus().catch(() => ({
       authenticated: false,
       role: 'none' as const,
       downloadsUnlocked: false,
+      roomMemberships: {},
     }));
     if (this.isStaleLobbyRoute(seq)) return;
+
+    this.hostAuthenticated = authStatus.role === 'host';
     this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
 
-    const savedCandidate =
-      saved && (!inviteRoomId || inviteRoomId === saved.roomId) ? saved : null;
-    const cookieCandidate =
-      authStatus.roomSession &&
-      (!inviteRoomId || inviteRoomId === authStatus.roomSession.roomId)
-        ? authStatus.roomSession
-        : null;
-    const candidate = savedCandidate ?? cookieCandidate;
+    // Returning visit to / ALWAYS lands in RoomBrowserView (never auto-redirects to a prior room)
+    if (!inviteRoomId) {
+      this.renderRoomBrowserView(null);
+      return;
+    }
 
-    if (candidate) {
+    // Visiting /room/<id>: restore existing browser session membership or stored room token first
+    const membership = authStatus.roomMemberships?.[inviteRoomId];
+    const storedToken = loadSavedRoomToken(inviteRoomId);
+    if (membership || storedToken) {
+      let restoredState: RoomState | null = null;
       try {
-        const { state } = await fetchRoomState(candidate.roomId, candidate.token);
-        if (this.isStaleLobbyRoute(seq)) return;
-        this.enterRoom(candidate, state);
-        return;
+        const res = await fetchRoomState(inviteRoomId, storedToken?.token);
+        restoredState = res.state;
       } catch {
         if (this.isStaleLobbyRoute(seq)) return;
-        saveSession(null);
+        removeSavedRoomToken(inviteRoomId);
       }
-    }
-
-    let initialErrorMessage: string | undefined;
-    let focusPasscodeOnMount = false;
-
-    if (inviteRoomId) {
-      const prefs = getSavedPlayerPrefs();
-      if (prefs.displayName.trim().length > 0 && prefs.passcode.trim().length > 0) {
-        try {
-          const joined = await joinRoom({
-            roomId: inviteRoomId,
-            passcode: prefs.passcode,
-            displayName: prefs.displayName,
-          });
-          if (this.isStaleLobbyRoute(seq)) return;
-          savePlayerPrefs({
-            displayName: prefs.displayName,
-            passcode: prefs.passcode,
-          });
-          this.enterRoom(
-            {
-              roomId: inviteRoomId,
-              memberId: joined.memberId,
-              token: joined.joinToken,
-              isHost: false,
-              displayName: prefs.displayName.trim(),
-            },
-            joined.state,
-          );
-          return;
-        } catch (err) {
-          if (this.isStaleLobbyRoute(seq)) return;
-          if (
-            err instanceof ApiError &&
-            (err.status === 401 || err.code === 'INVALID_PASSCODE')
-          ) {
-            clearSavedPasscode();
-            initialErrorMessage =
-              'Saved passcode did not match this room. Please enter the room passcode.';
-            focusPasscodeOnMount = true;
-          } else {
-            initialErrorMessage =
-              err instanceof ApiError || err instanceof Error
-                ? err.message
-                : 'Failed to join room';
-          }
+      if (this.isStaleLobbyRoute(seq)) return;
+      if (restoredState) {
+        const memberId = membership?.memberId ?? storedToken?.memberId ?? '';
+        const matchedMember = restoredState.members.find(
+          (m) => m.memberId === memberId,
+        );
+        const displayName =
+          matchedMember?.displayName ??
+          membership?.displayName ??
+          storedToken?.displayName ??
+          (getSavedPlayerName() || 'Player');
+        if (!getSavedPlayerName() && displayName && displayName !== 'Player') {
+          savePlayerName(displayName);
         }
+        this.enterRoom(
+          {
+            roomId: inviteRoomId,
+            memberId,
+            token: storedToken?.token,
+            displayName,
+          },
+          restoredState,
+        );
+        return;
       }
     }
 
-    if (this.isStaleLobbyRoute(seq)) return;
-    this.renderEntryView(inviteRoomId, authStatus.role === 'host', {
-      initialErrorMessage,
-      focusPasscodeOnMount,
-    });
+    // Deep link to /room/<id> without existing membership:
+    // RoomBrowserView collects missing player name first, then enters open room or prompts passcode
+    this.renderRoomBrowserView(inviteRoomId);
   }
 
   private buildShell(): void {
@@ -411,6 +460,20 @@ class LobbyApp {
       headerLauncherHelpBtn,
     );
 
+    this.headerCloseLobbyBtn = el('button', {
+      className: 'btn btn-danger btn-xs header-close-lobby-btn',
+      text: 'Close lobby',
+      attrs: {
+        type: 'button',
+        'aria-label': 'Close lobby',
+        title: 'Close lobby for all players',
+      },
+    });
+    this.headerCloseLobbyBtn.hidden = true;
+    this.headerCloseLobbyBtn.addEventListener('click', () => {
+      void this.handleCloseLobby();
+    });
+
     this.headerLeaveBtn = el('button', {
       className: 'btn btn-xs header-leave-btn',
       text: 'Leave',
@@ -431,19 +494,30 @@ class LobbyApp {
     });
     emblem.append(buildBarInsignia());
 
+    const brandBlock = el(
+      'div',
+      {
+        className: 'brand-block',
+        attrs: { title: 'Back to Lobby Browser' },
+      },
+      emblem,
+      el('h1', { className: 'brand-title' }, 'WITHIN ', this.brandAccentEl),
+    );
+    brandBlock.addEventListener('click', () => {
+      if (this.session) {
+        window.history.pushState(null, '', '/');
+        void this.handleRouteChange();
+      }
+    });
+
     const header = el('header', { className: 'top-bar' },
-      el('div', { className: 'brand-block' },
-        emblem,
-        el('h1', { className: 'brand-title' },
-          'WITHIN ',
-          this.brandAccentEl,
-        ),
-      ),
+      brandBlock,
       el('div', { className: 'header-pills' },
         this.headerModeEl,
         headerRoomGroup,
         this.headerStatusEl,
         headerLauncherGroup,
+        this.headerCloseLobbyBtn,
         this.headerLeaveBtn,
       ),
     );
@@ -467,8 +541,23 @@ class LobbyApp {
     );
   }
 
+  private clearCloseLobbyConfirm(): void {
+    this.confirmingCloseLobby = false;
+    if (this.closeLobbyConfirmTimer !== null) {
+      window.clearTimeout(this.closeLobbyConfirmTimer);
+      this.closeLobbyConfirmTimer = null;
+    }
+    if (this.headerCloseLobbyBtn) {
+      this.headerCloseLobbyBtn.textContent = 'Close lobby';
+      this.headerCloseLobbyBtn.classList.remove('is-confirming');
+    }
+  }
+
   private teardownPanels(): void {
     this.clearLaunchWatchdog();
+    this.clearCloseLobbyConfirm();
+    this.roomBrowser?.destroy();
+    this.roomBrowser = null;
     this.adminPortal?.destroy();
     this.adminPortal = null;
     this.postGameInterview?.destroy();
@@ -492,10 +581,15 @@ class LobbyApp {
   private renderAdminView(): void {
     this.teardownSocket();
     this.teardownPanels();
+    this.session = null;
+    this.roomState = null;
+    this.liveIsHost = false;
+    this.liveIsEditor = false;
     this.brandAccentEl.textContent = 'REASON';
     this.headerModeEl.hidden = true;
     this.headerRoomEl.textContent = 'Admin Portal';
     this.headerCopyLinkBtn.hidden = true;
+    this.headerCloseLobbyBtn.hidden = true;
     this.headerLeaveBtn.hidden = true;
     this.headerStatusEl.className = 'header-ws-pill tone-idle';
     this.headerStatusEl.textContent = 'Admin';
@@ -521,38 +615,49 @@ class LobbyApp {
     void this.handleRouteChange();
   }
 
-  private renderEntryView(
-    inviteRoomId: string | null,
-    initialHostAuthenticated = false,
+  private renderRoomBrowserView(
+    deepLinkRoomId: string | null,
     options?: {
-      initialErrorMessage?: string;
-      focusPasscodeOnMount?: boolean;
+      initialNotice?: string;
     },
   ): void {
     this.teardownSocket();
     this.teardownPanels();
     this.session = null;
     this.roomState = null;
-    this.downloadsUnlocked = Boolean(initialHostAuthenticated);
+    this.liveIsHost = false;
+    this.liveIsEditor = false;
     this.brandAccentEl.textContent = 'REASON';
     this.headerModeEl.hidden = true;
-    this.headerRoomEl.textContent = inviteRoomId
-      ? `Invite: ${inviteRoomId}`
-      : 'No active room';
+    this.headerRoomEl.textContent = deepLinkRoomId
+      ? `Joining: ${deepLinkRoomId}`
+      : 'Lobby Browser';
     this.headerCopyLinkBtn.hidden = true;
+    this.headerCloseLobbyBtn.hidden = true;
     this.headerLeaveBtn.hidden = true;
     this.resetCopyLinkButton();
     this.updateWsPill('closed');
 
     clearChildren(this.mainEl);
-    const entryHost = el('div', { className: 'entry-container' });
-    this.mainEl.append(entryHost);
+    const browserHost = el('div', { className: 'room-browser-container' });
+    this.mainEl.append(browserHost);
 
-    new CreateRoomView(entryHost, {
-      initialInviteRoomId: inviteRoomId,
-      initialHostAuthenticated,
-      initialErrorMessage: options?.initialErrorMessage,
-      focusPasscodeOnMount: options?.focusPasscodeOnMount,
+    this.roomBrowser = new RoomBrowserView(browserHost, {
+      initialHostAuthenticated: this.hostAuthenticated,
+      initialNotice: options?.initialNotice,
+      initialDeepLinkRoomId: deepLinkRoomId,
+      onHostAuthChange: (authenticated) => {
+        this.hostAuthenticated = authenticated;
+        if (authenticated) {
+          this.downloadsUnlocked = true;
+        }
+      },
+      onDeepLinkCancelled: () => {
+        if (window.location.pathname !== '/') {
+          window.history.replaceState(null, '', '/');
+        }
+        this.headerRoomEl.textContent = 'Lobby Browser';
+      },
       onEnterRoom: (session, initialState) => {
         this.enterRoom(session, initialState);
       },
@@ -561,18 +666,21 @@ class LobbyApp {
 
   private enterRoom(session: AuthSession, initialState: RoomState): void {
     this.teardownSocket();
+    this.roomBrowser?.destroy();
+    this.roomBrowser = null;
     this.session = session;
     this.roomState = initialState;
     this.downloadsUnlocked = true;
     this.toastMessage = '';
-    saveSession(session);
+    saveRoomToken(session);
 
     const targetPath = `/room/${encodeURIComponent(session.roomId)}`;
     if (window.location.pathname !== targetPath) {
       window.history.replaceState(null, '', targetPath);
     }
 
-    this.headerRoomEl.textContent = `ROOM ${session.roomId}`;
+    this.headerRoomEl.textContent = initialState.title || `ROOM ${session.roomId}`;
+    this.headerRoomEl.setAttribute('title', `Room ID: ${session.roomId}`);
     this.headerCopyLinkBtn.hidden = false;
     this.headerLeaveBtn.hidden = false;
     this.resetCopyLinkButton();
@@ -588,6 +696,8 @@ class LobbyApp {
       onState: (nextState) => {
         const modeChanged = this.workspaceMode !== nextState.mode;
         this.roomState = nextState;
+        this.headerRoomEl.textContent =
+          nextState.title || `ROOM ${session.roomId}`;
         this.updateModeBranding(nextState.mode, nextState);
         if (modeChanged) {
           this.buildLobbyWorkspace(nextState.mode);
@@ -639,7 +749,18 @@ class LobbyApp {
           );
         }
       },
-      onError: (_code, message) => {
+      onError: (code, message) => {
+        if (code === 'ROOM_CLOSED' || code === 'KICKED') {
+          const closedRoomId = this.session?.roomId;
+          if (closedRoomId) {
+            removeSavedRoomToken(closedRoomId);
+          }
+          if (window.location.pathname !== '/') {
+            window.history.replaceState(null, '', '/');
+          }
+          this.renderRoomBrowserView(null, { initialNotice: message });
+          return;
+        }
         this.showToastError(message);
       },
       onConnectionChange: (connState) => {
@@ -663,7 +784,7 @@ class LobbyApp {
       return;
     }
     this.headerModeEl.textContent =
-      mode === 'custom' ? 'CUSTOM LOBBY' : 'REPLAY RESUME';
+      mode === 'custom' ? 'STANDARD' : 'REPLAY RESUME';
     this.headerModeEl.className = `header-mode-pill mode-${mode}`;
   }
 
@@ -1033,8 +1154,22 @@ class LobbyApp {
 
   private renderLobbyState(): void {
     if (!this.session || !this.roomState) return;
-    const { memberId, token, isHost } = this.session;
+    const { memberId } = this.session;
+    const token = this.session.token ?? '';
+
+    // Derive live authority from roomState.members on every state push (never cached)
+    const me =
+      this.roomState.members.find((m) => m.memberId === memberId) ?? null;
+    const isHost = Boolean(me?.isHost);
+    const isEditor = Boolean(me?.isEditor);
+    this.liveIsHost = isHost;
+    this.liveIsEditor = isEditor;
+
     this.headerLeaveBtn.hidden = false;
+    this.headerCloseLobbyBtn.hidden = !isHost;
+    if (!isHost || !isMatchStatusActive(this.roomState.matchStatus)) {
+      this.clearCloseLobbyConfirm();
+    }
 
     if (this.roomState.mode === 'custom') {
       this.mapAndBoxesPanel?.render(this.roomState, token, isHost);
@@ -1048,29 +1183,83 @@ class LobbyApp {
 
     this.launchPanel?.render(this.roomState, memberId, token, isHost);
     this.lobbyChat?.render(this.roomState.chatMessages ?? []);
-    const memberName =
-      this.roomState.members.find((m) => m.memberId === memberId)?.displayName ??
-      this.session.displayName;
+    const memberName = me?.displayName ?? this.session.displayName;
     this.postGameInterview?.render(this.roomState, memberName, token);
   }
 
+  private async handleCloseLobby(): Promise<void> {
+    if (!this.session || !this.roomState || !this.liveIsHost) return;
+    const activeMatch = isMatchStatusActive(this.roomState.matchStatus);
+    if (activeMatch && !this.confirmingCloseLobby) {
+      this.confirmingCloseLobby = true;
+      this.headerCloseLobbyBtn.textContent = 'Confirm close?';
+      this.headerCloseLobbyBtn.classList.add('is-confirming');
+      this.closeLobbyConfirmTimer = window.setTimeout(() => {
+        this.clearCloseLobbyConfirm();
+      }, 5000);
+      return;
+    }
+
+    const { roomId, token } = this.session;
+    this.clearCloseLobbyConfirm();
+    this.headerCloseLobbyBtn.disabled = true;
+    try {
+      await closeRoom(roomId, token);
+      this.teardownSocket();
+      removeSavedRoomToken(roomId);
+      this.launchPanel?.resetPreview();
+      if (window.location.pathname !== '/') {
+        window.history.replaceState(null, '', '/');
+      }
+      this.toastMessage = '';
+      this.renderToast();
+      const authStatus = await fetchAuthStatus().catch(() => ({
+        authenticated: false,
+        role: 'none' as const,
+        downloadsUnlocked: false,
+      }));
+      if (this.destroyed) return;
+      this.hostAuthenticated = authStatus.role === 'host';
+      this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
+      this.renderRoomBrowserView(null);
+    } catch (err) {
+      if (this.destroyed) return;
+      this.showToastError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Failed to close lobby',
+      );
+    } finally {
+      this.headerCloseLobbyBtn.disabled = false;
+    }
+  }
+
   private async handleLeaveRoom(): Promise<void> {
+    const leavingRoomId = this.session?.roomId;
+    const leavingToken = this.session?.token;
     this.teardownSocket();
-    saveSession(null);
+    if (leavingRoomId) {
+      removeSavedRoomToken(leavingRoomId);
+    }
     this.launchPanel?.resetPreview();
     if (window.location.pathname !== '/') {
       window.history.replaceState(null, '', '/');
     }
     this.toastMessage = '';
     this.renderToast();
-    await leaveRoomSession().catch(() => {});
+    if (leavingRoomId) {
+      await leaveRoom(leavingRoomId, leavingToken).catch(() => {});
+    }
+    if (this.destroyed) return;
     const authStatus = await fetchAuthStatus().catch(() => ({
       authenticated: false,
       role: 'none' as const,
       downloadsUnlocked: false,
     }));
+    if (this.destroyed) return;
+    this.hostAuthenticated = authStatus.role === 'host';
     this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
-    this.renderEntryView(null, authStatus.role === 'host');
+    this.renderRoomBrowserView(null);
   }
 
   private async refreshEntryDownloadStatus(): Promise<void> {
