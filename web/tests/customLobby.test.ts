@@ -741,8 +741,10 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
   ): RoomState {
     return {
       roomId: 'custom-1',
+      title: 'Test Room',
       mode: 'custom',
       createdAt: '2026-01-01T00:00:00.000Z',
+      hasPasscode: true,
       replay: null,
       targetFrame: 0,
       maxAIsPerWorker: 24,
@@ -1521,8 +1523,10 @@ describe('LauncherDownloadBox state persistence & contextual notice', () => {
 
     const baseState: RoomState = {
       roomId: 'room-1',
+      title: 'Launch Test Room',
       mode: 'custom',
       createdAt: '2026-01-01T00:00:00.000Z',
+      hasPasscode: true,
       replay: null,
       targetFrame: 0,
       maxAIsPerWorker: 24,
@@ -1544,6 +1548,7 @@ describe('LauncherDownloadBox state persistence & contextual notice', () => {
           memberId: 'm1',
           displayName: 'Player1',
           isHost: true,
+          isEditor: false,
           ready: true,
           connected: true,
           claimedPlayerNum: 0,
@@ -1604,8 +1609,10 @@ describe('MOBA mode constants, helpers, API, and lobby components', () => {
   ): RoomState {
     return {
       roomId: 'moba-1',
+      title: "Summoner's Rift MOBA",
       mode: 'custom',
       createdAt: '2026-01-01T00:00:00.000Z',
+      hasPasscode: true,
       replay: null,
       targetFrame: 0,
       maxAIsPerWorker: 24,
@@ -1940,6 +1947,7 @@ describe('MOBA mode constants, helpers, API, and lobby components', () => {
           memberId: 'm1',
           displayName: 'Host',
           isHost: true,
+          isEditor: false,
           ready: false,
           connected: true,
           claimedPlayerNum: 0,
@@ -1948,6 +1956,7 @@ describe('MOBA mode constants, helpers, API, and lobby components', () => {
           memberId: 'm2',
           displayName: 'Ally2',
           isHost: false,
+          isEditor: false,
           ready: false,
           connected: true,
           claimedPlayerNum: 1,
@@ -2167,8 +2176,10 @@ describe('Custom Units Mode Scoping, Author & Tag Search', () => {
 
     const makeState = (gameMode: 'standard' | 'moba'): RoomState => ({
       roomId: 'room-mode-ui',
+      title: 'Mode Test',
       mode: 'custom',
       createdAt: '2026-12-19T00:00:00Z',
+      hasPasscode: true,
       replay: null,
       targetFrame: 0,
       maxAIsPerWorker: 24,
@@ -2284,8 +2295,10 @@ describe('Custom Units Mode Scoping, Author & Tag Search', () => {
     panel.render(
       {
         roomId: 'room-zero-allowed',
+        title: 'Standard Room',
         mode: 'custom',
         createdAt: '2026-12-19T00:00:00Z',
+        hasPasscode: true,
         replay: null,
         targetFrame: 0,
         maxAIsPerWorker: 24,
@@ -2435,8 +2448,10 @@ describe('Tier Start helpers, ModOptionsPanel Tier Start bar, presets, and Roste
       matchStatus?: RoomState['matchStatus'];
     } = {}): RoomState => ({
       roomId: 'room-tier-ui',
+      title: 'Tier Start Test',
       mode: 'custom',
       createdAt: '2026-12-19T00:00:00Z',
+      hasPasscode: true,
       replay: null,
       targetFrame: 0,
       maxAIsPerWorker: 24,
@@ -2686,8 +2701,10 @@ describe('Tier Start helpers, ModOptionsPanel Tier Start bar, presets, and Roste
       matchStatus: RoomState['matchStatus'] = 'IDLE',
     ): RoomState => ({
       roomId: 'room-roster-tier',
+      title: 'Standard Lobby',
       mode: 'custom',
       createdAt: '2026-12-19T00:00:00Z',
+      hasPasscode: true,
       replay: null,
       targetFrame: 0,
       maxAIsPerWorker: 24,
@@ -2736,6 +2753,7 @@ describe('Tier Start helpers, ModOptionsPanel Tier Start bar, presets, and Roste
           memberId: 'm1',
           displayName: 'Host',
           isHost: true,
+          isEditor: false,
           ready: false,
           connected: true,
           claimedPlayerNum: 0,
@@ -2744,6 +2762,7 @@ describe('Tier Start helpers, ModOptionsPanel Tier Start bar, presets, and Roste
           memberId: 'm2',
           displayName: 'Guest',
           isHost: false,
+          isEditor: false,
           ready: false,
           connected: true,
           claimedPlayerNum: 1,
@@ -2892,8 +2911,10 @@ describe('MapAndBoxesPanel startbox drag commit', () => {
 
       const state: RoomState = {
         roomId: 'room-drag-official',
+        title: 'Isthmus Test',
         mode: 'custom',
         createdAt: '2026-12-19T00:00:00Z',
+        hasPasscode: true,
         replay: null,
         targetFrame: 0,
         maxAIsPerWorker: 24,
@@ -3150,8 +3171,10 @@ describe('Custom unit groups — deriveCustomUnitGroups, toggleCustomUnitGroup, 
 
     const makeRoom = (): RoomState => ({
       roomId: 'room-groups-ui',
+      title: 'Group Toggle Test',
       mode: 'custom',
       createdAt: '2026-12-19T00:00:00Z',
+      hasPasscode: true,
       replay: null,
       targetFrame: 0,
       maxAIsPerWorker: 24,

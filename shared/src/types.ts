@@ -520,6 +520,7 @@ export interface RoomMember {
   memberId: string;
   displayName: string;
   isHost: boolean;
+  isEditor: boolean;
   ready: boolean;
   connected: boolean;
   claimedPlayerNum: number | null;
@@ -558,8 +559,11 @@ export interface MatchTelemetry {
 
 export interface RoomState {
   roomId: string;
+  title: string;
   mode: RoomMode;
   createdAt: string;
+  hasPasscode: boolean;
+  activeHostPort?: number | null;
   replay: ReplaySummary | null;
   customLobby?: CustomLobbyConfig;
   targetFrame: number;
@@ -573,6 +577,86 @@ export interface RoomState {
   matchError?: string;
   matchTelemetry?: MatchTelemetry;
   lastCompletedMatch?: LastCompletedMatchSummary | null;
+}
+
+export interface ServerCapacityInfo {
+  total: number;
+  inUse: number;
+  available: number;
+  basePort: number;
+  maxPort: number;
+}
+
+export type PublicRoomStatus =
+  | 'waiting'
+  | 'starting'
+  | 'in_game'
+  | 'waiting_for_server'
+  | 'stopped'
+  | 'error';
+
+export interface PublicRoomSummary {
+  roomId: string;
+  title: string;
+  mode: RoomMode;
+  gameMode: CustomGameMode | 'resume';
+  mapName: string;
+  hostName: string;
+  humanPlayerCount: number;
+  hasPasscode: boolean;
+  matchStatus: MatchStatus;
+  status: PublicRoomStatus;
+  canSpectate: boolean;
+  createdAt: string;
+}
+
+export interface BrowserRoomMembershipSummary {
+  roomId: string;
+  memberId: string;
+  displayName: string;
+  isHost: boolean;
+  isEditor: boolean;
+  expiresAt: string;
+}
+
+export interface PublicRoomsListResponse {
+  capacity: ServerCapacityInfo;
+  rooms: PublicRoomSummary[];
+  memberships: Record<string, BrowserRoomMembershipSummary>;
+}
+
+export interface AdminLiveRoomSummary {
+  roomId: string;
+  title: string;
+  mode: RoomMode;
+  gameMode: CustomGameMode | 'resume';
+  mapName: string;
+  hostName: string;
+  humanPlayerCount: number;
+  connectedCount: number;
+  hasPasscode: boolean;
+  matchStatus: MatchStatus;
+  assignedPort: number | null;
+  matchStartedAt: string | null;
+  durationSeconds: number | null;
+  processCount: number;
+  createdAt: string;
+  idleSince: string | null;
+}
+
+export interface AdminSystemStats {
+  cpuCount: number;
+  loadAvg1m: number;
+  totalMemBytes: number;
+  freeMemBytes: number;
+  processRssBytes: number;
+  replayBufferBytes: number;
+}
+
+export interface AdminLiveRoomsResponse {
+  capacity: ServerCapacityInfo;
+  system: AdminSystemStats;
+  rooms: AdminLiveRoomSummary[];
 }
 
 export type MatchReportCategory =
@@ -1000,7 +1084,11 @@ export type ClientWsMessage =
     }
   | { type: 'balance_teams' }
   | { type: 'send_chat'; text: string }
-  | { type: 'kick_member'; memberId: string };
+  | { type: 'kick_member'; memberId: string }
+  | { type: 'grant_edit_access'; targetMemberId: string }
+  | { type: 'revoke_edit_access'; targetMemberId: string }
+  | { type: 'leave_room' }
+  | { type: 'close_room' };
 
 export type ServerWsMessage =
   | { type: 'room_state'; state: RoomState }

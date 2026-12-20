@@ -1525,8 +1525,10 @@ describe('MatchRunner custom mode with customMutatorArchives', () => {
 
     const roomState: RoomState = {
       roomId: 'ctrl-room',
+      title: 'Ctrl Test',
       mode: 'custom',
       createdAt: new Date().toISOString(),
+      hasPasscode: true,
       replay: null,
       customLobby: {
         title: 'Ctrl Test',

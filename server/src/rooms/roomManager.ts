@@ -4728,15 +4728,27 @@ export class RoomManager {
       memberId: m.memberId,
       displayName: m.displayName,
       isHost: m.isHost,
+      isEditor: false,
       ready: m.ready,
       connected: m.connected,
       claimedPlayerNum: m.claimedPlayerNum,
     }));
 
+    const hostName =
+      [...room.members.values()].find((m) => m.isHost)?.displayName ?? 'Host';
+    const title =
+      room.customLobby?.title ??
+      (room.parsedReplay?.summary.mapName
+        ? `Replay: ${room.parsedReplay.summary.mapName}`
+        : `${hostName}'s Replay Resume`);
+    const hasPasscode = room.passcode.trim().length > 0;
+
     return {
       roomId: room.roomId,
+      title,
       mode: room.mode,
       createdAt: room.createdAt,
+      hasPasscode,
       replay: room.parsedReplay ? room.parsedReplay.summary : null,
       ...(room.customLobby
         ? { customLobby: cloneCustomLobby(room.customLobby) }

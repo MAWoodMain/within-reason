@@ -309,8 +309,10 @@ function makeRoomState(
 ): RoomState {
   return {
     roomId: 'room-1',
+    title: 'Test Room',
     mode: 'custom',
     createdAt: '2026-12-20T12:00:00.000Z',
+    hasPasscode: true,
     replay: null,
     targetFrame: 0,
     maxAIsPerWorker: 4,
@@ -320,6 +322,7 @@ function makeRoomState(
         memberId: 'm1',
         displayName: 'Alice',
         isHost: true,
+        isEditor: false,
         ready: false,
         connected: true,
         claimedPlayerNum: 0,
@@ -666,6 +669,7 @@ describe('PostGameInterview helpers and component', () => {
       memberId: 'm2',
       displayName: 'Bob',
       isHost: false,
+      isEditor: false,
       ready: true,
       connected: true,
       claimedPlayerNum: 1,
