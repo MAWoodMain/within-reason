@@ -162,15 +162,17 @@ export function parseAutohostPacket(msg: Buffer): AutohostEvent | null {
       //   [1]    u8    NETMSG_LUAMSG (50)
       //   [2..3] u16LE netMsgSize (total NETMSG_LUAMSG bytes = 7 + payloadBytes)
       //   [4]    u8    playerNum
-      //   [5..6] u16LE script (100 = LuaRules, 2000 = LuaUI)
+      //   [5..6] u16LE script (100 = SendLuaRulesMsg, 2000 = SendLuaUIMsg)
       //   [7]    u8    mode
       //   [8..]  utf8  payload (length-delimited, not NUL-terminated)
-      if (msg.length < 8) {
+      if (msg.length < 8 || msg.readUInt8(1) !== 50) {
         return null;
       }
       const netMsgSize = msg.readUInt16LE(2);
-      const end =
-        netMsgSize >= 7 ? Math.min(msg.length, 1 + netMsgSize) : msg.length;
+      if (netMsgSize < 7) {
+        return null;
+      }
+      const end = Math.min(msg.length, 1 + netMsgSize);
       return {
         type: 'GAME_LUAMSG',
         playerNum: msg.readUInt8(4),

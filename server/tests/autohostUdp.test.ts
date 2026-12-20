@@ -125,6 +125,32 @@ describe('parseAutohostPacket GAME_LUAMSG', () => {
     }
   });
 
+  it('returns null when netMsgId is not NETMSG_LUAMSG (50)', () => {
+    for (const badNetMsgId of [0, 49, 51, 255]) {
+      const pkt = makeGameLuaMsgPacket({
+        playerNum: 0,
+        script: 100,
+        mode: 0,
+        data: 'WR_REPORT:{"test":"bad_id"}',
+        netMsgId: badNetMsgId,
+      });
+      expect(parseAutohostPacket(pkt)).toBeNull();
+    }
+  });
+
+  it('returns null when netMsgSize is less than the 7-byte NETMSG_LUAMSG header', () => {
+    for (let badSize = 0; badSize < 7; badSize++) {
+      const pkt = makeGameLuaMsgPacket({
+        playerNum: 0,
+        script: 100,
+        mode: 0,
+        data: 'WR_REPORT:{"test":"bad_size"}',
+        netMsgSizeOverride: badSize,
+      });
+      expect(parseAutohostPacket(pkt)).toBeNull();
+    }
+  });
+
   it('respects netMsgSize bounds and safely clamps oversized sizes', () => {
     const pktWithTrailing = Buffer.concat([
       makeGameLuaMsgPacket({
