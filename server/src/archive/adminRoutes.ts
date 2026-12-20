@@ -43,8 +43,15 @@ const MAX_TAG_CHARS = 64;
 const MAX_INTERVIEW_PICKS_COUNT = 20;
 const MAX_INTERVIEW_PICK_CHARS = 80;
 const MAX_INTERVIEW_TAGS_COUNT = 20;
+const MAX_INTERVIEW_ANNOTATIONS_COUNT = 50;
+const MAX_INTERVIEW_ANNOTATION_KEY_CHARS = 128;
 const MAX_INTERVIEW_ANNOTATION_CHARS = 1000;
 const MAX_INTERVIEW_FREE_TEXT_CHARS = 4000;
+const FORBIDDEN_RECORD_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
 const MAX_LIST_LIMIT = 200;
 const DEFAULT_LIST_LIMIT = 50;
 const DEFAULT_ANALYTICS_DAYS = 14;
@@ -466,6 +473,7 @@ function parseInterviewBody(
       );
     }
     const annotations: Record<string, string> = {};
+    let count = 0;
     for (const [key, val] of Object.entries(body.reportAnnotations)) {
       if (typeof val !== 'string') {
         throw new ValidationError(
@@ -473,9 +481,13 @@ function parseInterviewBody(
           `Annotation for report '${key}' must be a string`,
         );
       }
-      const trimmedKey = key.trim();
-      if (trimmedKey) {
+      const trimmedKey = key.trim().slice(0, MAX_INTERVIEW_ANNOTATION_KEY_CHARS);
+      if (trimmedKey && !FORBIDDEN_RECORD_KEYS.has(trimmedKey)) {
         annotations[trimmedKey] = val.trim().slice(0, MAX_INTERVIEW_ANNOTATION_CHARS);
+        count += 1;
+        if (count >= MAX_INTERVIEW_ANNOTATIONS_COUNT) {
+          break;
+        }
       }
     }
     submission.reportAnnotations = annotations;
@@ -555,30 +567,76 @@ async function streamArchiveFile(
     });
     return;
   }
-  res.setHeader('Content-Type', contentType);
-  res.setHeader('Content-Length', String(stat.size));
-  res.setHeader('Cache-Control', 'no-store');
-  if (dispositionFilename) {
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${dispositionFilename}"`,
-    );
-  }
-
   try {
     await new Promise<void>((resolve, reject) => {
       const stream = fs.createReadStream(filePath);
-      res.on('close', () => stream.destroy());
-      stream.on('error', (err) => {
-        if (!res.headersSent) {
+      let settled = false;
+      const finish = (err?: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (err !== undefined) {
           reject(err);
         } else {
-          res.destroy(err);
           resolve();
         }
+      };
+
+      const onResClose = () => {
+        if (!stream.destroyed) {
+          stream.destroy();
+        }
+        finish();
+      };
+      res.once('close', onResClose);
+
+      stream.once('open', () => {
+        if (res.destroyed || res.writableEnded) {
+          if (!stream.destroyed) {
+            stream.destroy();
+          }
+          finish();
+          return;
+        }
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Content-Length', String(stat.size));
+        res.setHeader('Cache-Control', 'no-store');
+        if (dispositionFilename) {
+          res.setHeader(
+            'Content-Disposition',
+            `attachment; filename="${dispositionFilename}"`,
+          );
+        }
+        stream.pipe(res);
       });
-      stream.on('end', () => resolve());
-      stream.pipe(res);
+
+      stream.once('error', (err) => {
+        res.off('close', onResClose);
+        if (!res.headersSent) {
+          const code = (err as NodeJS.ErrnoException)?.code;
+          if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR') {
+            res.status(404).json({
+              error: 'FILE_NOT_FOUND',
+              message: 'Requested match artifact was not found',
+            });
+            finish();
+            return;
+          }
+          finish(err);
+        } else {
+          res.destroy(err);
+          finish();
+        }
+      });
+
+      stream.once('end', () => {
+        res.off('close', onResClose);
+        finish();
+      });
+
+      stream.once('close', () => {
+        res.off('close', onResClose);
+        finish();
+      });
     });
   } catch (err) {
     next(err);
@@ -630,8 +688,8 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
 
   // Fail closed on ALL /api/admin/* endpoints when adminToken is unset
   adminRouter.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
     if (!adminToken || !adminCookieSigner) {
-      res.setHeader('Cache-Control', 'no-store');
       res.status(503).json({
         error: 'ADMIN_NOT_CONFIGURED',
         message: 'Admin API not configured',
@@ -643,41 +701,64 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     next();
   });
 
-  adminRouter.get('/auth/status', (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const bearer = extractBearerHeader(req);
-    if (
-      bearer.present &&
-      bearer.token.length > 0 &&
-      timingSafeEqualToken(adminToken, bearer.token)
-    ) {
-      res.json({
-        configured: true,
-        authenticated: true,
-        authMethod: 'bearer',
-      });
-      return;
-    }
+  adminRouter.get(
+    '/auth/status',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const bearer = extractBearerHeader(req);
+        if (bearer.present) {
+          const ip = getClientIp(req);
+          const rateCheck = authRateLimiter.check(ip);
+          if (!rateCheck.allowed) {
+            sendRateLimited(res, rateCheck.retryAfterSeconds);
+            return;
+          }
+          if (
+            bearer.token.length > 0 &&
+            timingSafeEqualToken(adminToken, bearer.token)
+          ) {
+            authRateLimiter.recordHostSuccess(ip);
+            res.json({
+              configured: true,
+              authenticated: true,
+              authMethod: 'bearer',
+            });
+            return;
+          }
+          await failAuth(
+            req,
+            res,
+            401,
+            'UNAUTHORIZED',
+            'Invalid admin token',
+          );
+          return;
+        }
 
-    const cookieCheck = adminCookieSigner!.verifyRequestCookie(req);
-    if (cookieCheck.valid) {
-      res.json({
-        configured: true,
-        authenticated: true,
-        authMethod: 'cookie',
-      });
-      return;
-    }
+        const cookieCheck = adminCookieSigner!.verifyRequestCookie(req);
+        if (cookieCheck.valid) {
+          res.json({
+            configured: true,
+            authenticated: true,
+            authMethod: 'cookie',
+          });
+          return;
+        }
 
-    if (cookieCheck.present) {
-      adminCookieSigner!.clearCookie(req, res);
-    }
+        if (cookieCheck.present) {
+          adminCookieSigner!.clearCookie(req, res);
+        }
 
-    res.json({
-      configured: true,
-      authenticated: false,
-    });
-  });
+        res.json({
+          configured: true,
+          authenticated: false,
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   adminRouter.post(
     '/auth/login',
@@ -1157,6 +1238,30 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
           safeId,
           actor.playerName,
         );
+        if (submission.reportAnnotations) {
+          const playerKey = actor.playerName.trim().toLowerCase();
+          const ownedReportIds = new Set(
+            detail.reports
+              .filter((r) => r.playerName.trim().toLowerCase() === playerKey)
+              .map((r) => r.reportId),
+          );
+          const filteredAnnotations: Record<string, string> = {};
+          for (const [reportId, note] of Object.entries(
+            submission.reportAnnotations,
+          )) {
+            if (
+              ownedReportIds.has(reportId) &&
+              !FORBIDDEN_RECORD_KEYS.has(reportId)
+            ) {
+              filteredAnnotations[reportId] = note;
+            }
+          }
+          if (Object.keys(filteredAnnotations).length > 0) {
+            submission.reportAnnotations = filteredAnnotations;
+          } else {
+            delete submission.reportAnnotations;
+          }
+        }
         const result = await matchArchiveService.upsertInterview(
           safeId,
           submission,

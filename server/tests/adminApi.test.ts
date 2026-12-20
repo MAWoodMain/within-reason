@@ -346,6 +346,64 @@ describe('Admin API & Player Interview Endpoints', () => {
       expect(validWhileLocked.status).toBe(429);
     });
 
+    it('rate-limits repeated bad Bearer tokens on GET /api/admin/auth/status and repeated bad POST /api/admin/auth/login calls', async () => {
+      // 1. Bad Bearer tokens against GET /api/admin/auth/status
+      const statusServer = await startTestServer({
+        adminToken: 'status-oracle-guard-token',
+        authLockoutThreshold: 3,
+      });
+
+      for (let i = 0; i < 2; i++) {
+        const res = await fetch(`${statusServer.baseUrl}/api/admin/auth/status`, {
+          headers: { authorization: `Bearer bad-guess-${i}` },
+        });
+        expect(res.status).toBe(401);
+      }
+
+      const statusLocked = await fetch(
+        `${statusServer.baseUrl}/api/admin/auth/status`,
+        {
+          headers: { authorization: 'Bearer bad-guess-2' },
+        },
+      );
+      expect(statusLocked.status).toBe(429);
+      expect(Number(statusLocked.headers.get('retry-after'))).toBeGreaterThan(0);
+
+      const statusValidWhileLocked = await fetch(
+        `${statusServer.baseUrl}/api/admin/auth/status`,
+        {
+          headers: { authorization: 'Bearer status-oracle-guard-token' },
+        },
+      );
+      expect(statusValidWhileLocked.status).toBe(429);
+
+      // 2. Repeated bad POST /api/admin/auth/login calls
+      const loginServer = await startTestServer({
+        adminToken: 'login-lockout-token',
+        authLockoutThreshold: 3,
+      });
+
+      for (let i = 0; i < 2; i++) {
+        const res = await fetch(`${loginServer.baseUrl}/api/admin/auth/login`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ token: `wrong-${i}` }),
+        });
+        expect(res.status).toBe(401);
+      }
+
+      const loginLocked = await fetch(
+        `${loginServer.baseUrl}/api/admin/auth/login`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ token: 'wrong-2' }),
+        },
+      );
+      expect(loginLocked.status).toBe(429);
+      expect(Number(loginLocked.headers.get('retry-after'))).toBeGreaterThan(0);
+    });
+
     it('supports login cookie lifecycle (HttpOnly, SameSite=Strict, Path=/api/admin, Secure on HTTPS) and logout', async () => {
       const { baseUrl } = await startTestServer({
         adminToken: 'admin-cookie-secret-999',
@@ -423,6 +481,25 @@ describe('Admin API & Player Interview Endpoints', () => {
       expect(logoutCookie).toContain('Max-Age=0');
       expect(logoutCookie).toContain('Path=/api/admin');
       expect(logoutCookie).toContain('SameSite=Strict');
+
+      // Using cleared cookie value (simulating cookie cleared by browser -> no cookie) -> 401
+      const clearedCookieHeader = extractCookieHeader(logoutRes);
+      const afterLogoutNoCookie = await fetch(`${baseUrl}/api/admin/matches`);
+      expect(afterLogoutNoCookie.status).toBe(401);
+      const afterLogoutCleared = await fetch(`${baseUrl}/api/admin/matches`, {
+        headers: { cookie: clearedCookieHeader },
+      });
+      expect(afterLogoutCleared.status).toBe(401);
+
+      // Tampered/invalid cookie returns 401 and clears cookie
+      const tamperedRes = await fetch(`${baseUrl}/api/admin/matches`, {
+        headers: { cookie: 'within_reason_admin=tampered.payload' },
+      });
+      expect(tamperedRes.status).toBe(401);
+      const tamperedSetCookie = extractSetCookies(tamperedRes).find((c) =>
+        c.startsWith('within_reason_admin='),
+      );
+      expect(tamperedSetCookie).toContain('Max-Age=0');
     });
   });
 
@@ -804,7 +881,7 @@ describe('Admin API & Player Interview Endpoints', () => {
         })),
       });
 
-      // 1. Unauthenticated POST -> 401
+      // 1. Unauthenticated POST & GET .../mine -> 401
       const unauthPost = await fetch(
         `${baseUrl}/api/rooms/${roomId}/matches/${matchId}/interview`,
         {
@@ -814,6 +891,39 @@ describe('Admin API & Player Interview Endpoints', () => {
         },
       );
       expect(unauthPost.status).toBe(401);
+
+      const unauthMine = await fetch(
+        `${baseUrl}/api/rooms/${roomId}/matches/${matchId}/interview/mine`,
+      );
+      expect(unauthMine.status).toBe(401);
+
+      // Invalid interview body -> 400
+      const invalidBodyRes = await fetch(
+        `${baseUrl}/api/rooms/${roomId}/matches/${matchId}/interview`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            cookie: bobCookie,
+          },
+          body: JSON.stringify({ funRating: 99 }),
+        },
+      );
+      expect(invalidBodyRes.status).toBe(400);
+
+      // Wrong-room cookie -> 403
+      const wrongRoomCookieRes = await fetch(
+        `${baseUrl}/api/rooms/different-room-id/matches/${matchId}/interview`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            cookie: bobCookie,
+          },
+          body: JSON.stringify({ funRating: 4 }),
+        },
+      );
+      expect(wrongRoomCookieRes.status).toBe(403);
 
       // 2. Authenticated Bob via cookie submits interview + reportAnnotations
       // (tries to annotate both his own report AND HostAlice's report; only his own updates!)
@@ -837,6 +947,8 @@ describe('Admin API & Player Interview Endpoints', () => {
             reportAnnotations: {
               'rep-bob-1': 'Happened right after upgrading rank 2',
               'rep-alice-1': 'Attempted overwrite of another player report',
+              'rep-nonexistent': 'Should be stripped before persistence',
+              ['__proto__']: 'Reserved key must be dropped',
             },
             freeText: 'Great run overall!',
           }),
@@ -852,6 +964,15 @@ describe('Admin API & Player Interview Endpoints', () => {
       expect(submitBody.interview.playerName).toBe('Bob');
       expect(submitBody.interview.funRating).toBe(4);
       expect(submitBody.updatedReportCount).toBe(1);
+      expect(submitBody.interview.reportAnnotations).toEqual({
+        'rep-bob-1': 'Happened right after upgrading rank 2',
+      });
+      expect(
+        Object.prototype.hasOwnProperty.call(
+          submitBody.interview.reportAnnotations ?? {},
+          'rep-alice-1',
+        ),
+      ).toBe(false);
 
       // Verify WS room_state broadcast updated Bob's report note and left Alice's untouched
       await new Promise((r) => setTimeout(r, 50));
@@ -885,10 +1006,27 @@ describe('Admin API & Player Interview Endpoints', () => {
       expect(mine.expiresAt).not.toBeNull();
       expect(mine.interview?.playerName).toBe('Bob');
       expect(mine.interview?.funRating).toBe(4);
+      expect(mine.interview?.reportAnnotations).toEqual({
+        'rep-bob-1': 'Happened right after upgrading rank 2',
+      });
       expect(mine.myReports.map((r) => r.reportId)).toEqual(['rep-bob-1']);
       expect(mine.myReports[0]?.postGameNote).toBe(
         'Happened right after upgrading rank 2',
       );
+
+      // Verify persisted archive detail also does NOT contain rep-alice-1 in Bob's annotations
+      const adminDetailRes = await fetch(
+        `${baseUrl}/api/admin/matches/${matchId}`,
+        { headers: { authorization: 'Bearer admin-tok' } },
+      );
+      expect(adminDetailRes.status).toBe(200);
+      const adminDetail = (await adminDetailRes.json()) as AdminMatchDetailResponse;
+      const bobArchivedIv = adminDetail.interviews.find(
+        (iv) => iv.playerName === 'Bob',
+      );
+      expect(bobArchivedIv?.reportAnnotations).toEqual({
+        'rep-bob-1': 'Happened right after upgrading rank 2',
+      });
 
       // 4. Re-edit within 15 minutes via Bearer memberToken
       const reeditRes = await fetch(
