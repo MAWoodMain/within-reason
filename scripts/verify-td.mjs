@@ -1595,8 +1595,8 @@ async function runMechanicsScenario(env) {
   if (wrReportJsons.length === 0) {
     failures.push('No WR_REPORT: LuaMsg received by gadget:RecvLuaMsg');
   } else {
-    if (wrReportBytes[0] > 4096) {
-      failures.push(`WR_REPORT wire payload exceeded 4096 bytes (${wrReportBytes[0]})`);
+    if (!Number.isFinite(wrReportBytes[0]) || wrReportBytes[0] <= 0 || wrReportBytes[0] > 4096) {
+      failures.push(`Expected WR_REPORT wire payload in 1..4096 bytes, got ${wrReportBytes[0]}`);
     }
     try {
       const reportObj = JSON.parse(wrReportJsons[0]);

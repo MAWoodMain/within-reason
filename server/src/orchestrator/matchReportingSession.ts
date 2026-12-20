@@ -622,9 +622,21 @@ export async function resolveMatchDemoPath(
   demoName?: string | null,
 ): Promise<string | null> {
   const demoDirs = [
-    path.join(dedicatedDir, 'demos-server'),
-    path.join(dedicatedDir, 'demos'),
+    path.resolve(dedicatedDir, 'demos-server'),
+    path.resolve(dedicatedDir, 'demos'),
   ];
+
+  const isRegularDemoFile = async (candidate: string): Promise<boolean> => {
+    if (!candidate.toLowerCase().endsWith('.sdfz')) {
+      return false;
+    }
+    try {
+      const lst = await fs.promises.lstat(candidate);
+      return lst.isFile() && !lst.isSymbolicLink();
+    } catch {
+      return false;
+    }
+  };
 
   if (demoName && demoName.trim()) {
     const trimmed = demoName.trim().replace(/\\/g, '/');
@@ -635,29 +647,25 @@ export async function resolveMatchDemoPath(
     ) {
       const resolvedDed = path.resolve(dedicatedDir);
       const relCandidate = path.resolve(resolvedDed, trimmed);
-      if (relCandidate.startsWith(resolvedDed + path.sep)) {
-        try {
-          const st = await fs.promises.stat(relCandidate);
-          if (st.isFile()) {
-            return relCandidate;
-          }
-        } catch {
-          // Fall through to demoDirs lookup
-        }
+      const insideDemoDir = demoDirs.some((dir) =>
+        relCandidate.startsWith(dir + path.sep),
+      );
+      if (insideDemoDir && (await isRegularDemoFile(relCandidate))) {
+        return relCandidate;
       }
     }
 
     const safeBase = path.basename(trimmed);
-    if (safeBase && safeBase !== '.' && safeBase !== '..') {
+    if (
+      safeBase &&
+      safeBase !== '.' &&
+      safeBase !== '..' &&
+      safeBase.toLowerCase().endsWith('.sdfz')
+    ) {
       for (const dir of demoDirs) {
         const candidate = path.join(dir, safeBase);
-        try {
-          const st = await fs.promises.stat(candidate);
-          if (st.isFile()) {
-            return candidate;
-          }
-        } catch {
-          // Try next dir
+        if (await isRegularDemoFile(candidate)) {
+          return candidate;
         }
       }
     }
@@ -679,9 +687,9 @@ export async function resolveMatchDemoPath(
       }
       const candidate = path.join(dir, entry.name);
       try {
-        const st = await fs.promises.stat(candidate);
-        if (st.isFile() && st.mtimeMs >= newestMtimeMs) {
-          newestMtimeMs = st.mtimeMs;
+        const lst = await fs.promises.lstat(candidate);
+        if (lst.isFile() && !lst.isSymbolicLink() && lst.mtimeMs >= newestMtimeMs) {
+          newestMtimeMs = lst.mtimeMs;
           newestPath = candidate;
         }
       } catch {

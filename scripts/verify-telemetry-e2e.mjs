@@ -406,6 +406,7 @@ async function main() {
 
   let serverApp = null;
   let runner = null;
+  let matchTimeout = null;
 
   try {
     const startMs = Date.now();
@@ -506,7 +507,8 @@ async function main() {
     let archivedSummary = null;
     const stateHistory = [];
     const matchFinished = new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
+      matchTimeout = setTimeout(() => {
+        matchTimeout = null;
         const tel = runner.getTelemetry();
         reject(
           new Error(
@@ -519,14 +521,21 @@ async function main() {
         stateHistory.push(ev.status);
         console.log(`  State:   ${ev.status}${ev.detail ? ` (${ev.detail})` : ''}`);
         if (ev.status === 'STOPPED') {
-          clearTimeout(timeout);
+          if (matchTimeout) {
+            clearTimeout(matchTimeout);
+            matchTimeout = null;
+          }
           resolve();
         } else if (ev.status === 'ERROR') {
-          clearTimeout(timeout);
+          if (matchTimeout) {
+            clearTimeout(matchTimeout);
+            matchTimeout = null;
+          }
           reject(new Error(`MatchRunner entered ERROR state: ${ev.matchError ?? ev.detail ?? 'unknown'}`));
         }
       });
     });
+    matchFinished.catch(() => {});
 
     await runner.start({
       roomId: 'e2e-telemetry-room',
@@ -741,6 +750,10 @@ async function main() {
     console.log(`  Bundle:  ${zipBuf.length}B zip | match.sdfz=${replayBuf.length}B | script-sanitized=[REDACTED]`);
     console.log(`PASS [verify-telemetry-e2e] (${elapsedSec}s)`);
   } finally {
+    if (matchTimeout) {
+      clearTimeout(matchTimeout);
+      matchTimeout = null;
+    }
     if (runner) {
       await runner.stop().catch(() => {});
     }

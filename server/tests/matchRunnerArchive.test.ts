@@ -426,6 +426,14 @@ describe('MatchReportingSession integration with MatchArchiveService', () => {
     ).toBe(serverDemoFile);
     expect(await resolveMatchDemoPath(dedServerDir, null)).toBe(serverDemoFile);
 
+    // Rejects non-demo paths / non-.sdfz files even if passed as demoName
+    fs.writeFileSync(path.join(dedServerDir, 'script.txt'), 'secret');
+    fs.writeFileSync(path.join(demosServerDir, 'notes.txt'), 'not a demo');
+    expect(await resolveMatchDemoPath(dedServerDir, 'script.txt')).toBe(serverDemoFile);
+    expect(await resolveMatchDemoPath(dedServerDir, 'demos-server/notes.txt')).toBe(
+      serverDemoFile,
+    );
+
     const summary = await session.finalize({
       finalStatus: 'STOPPED',
       detailOrError: 'Stopped early',
