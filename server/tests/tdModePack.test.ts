@@ -1,0 +1,472 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  TD_BUILTIN_CREEPS,
+  TD_BUILTIN_TOWERS,
+  TD_DIFFICULTIES,
+  TD_LAYOUTS,
+  TD_MODE_PACK_ID,
+  TD_WAVE_PRESETS,
+} from '@within-reason/shared';
+
+import { MutatorService } from '../src/mutators/index.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, '../..');
+const MUTATORS_DIR = path.join(REPO_ROOT, 'mutators');
+const TD_PACK_DIR = path.join(MUTATORS_DIR, TD_MODE_PACK_ID);
+
+function isLuacInstalled(): boolean {
+  try {
+    execFileSync('luac', ['-v'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function collectLuaFiles(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (cur: string) => {
+    for (const entry of fs.readdirSync(cur, { withFileTypes: true })) {
+      const full = path.join(cur, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile() && entry.name.endsWith('.lua')) {
+        out.push(full);
+      }
+    }
+  };
+  walk(dir);
+  return out.sort();
+}
+
+interface ParsedWaypoint {
+  gx: number;
+  gz: number;
+}
+
+interface ParsedLane {
+  id: string;
+  spawn: ParsedWaypoint;
+  exit: ParsedWaypoint;
+  waypoints: ParsedWaypoint[];
+}
+
+interface ParsedLayout {
+  id: string;
+  gridRows: string[];
+  lanes: Record<string, ParsedLane>;
+}
+
+function parseLayoutsFromLua(luaSource: string): Record<string, ParsedLayout> {
+  const result: Record<string, ParsedLayout> = {};
+  const layoutIds = TD_LAYOUTS.map((l) => l.id);
+
+  for (let idx = 0; idx < layoutIds.length; idx += 1) {
+    const id = layoutIds[idx];
+    const startMarker = `\t${id} = {`;
+    const startIdx = luaSource.indexOf(startMarker);
+    expect(startIdx, `Layout "${id}" block missing`).toBeGreaterThanOrEqual(0);
+
+    let endIdx = luaSource.length;
+    for (let next = idx + 1; next < layoutIds.length; next += 1) {
+      const nextIdx = luaSource.indexOf(`\t${layoutIds[next]} = {`, startIdx + 1);
+      if (nextIdx !== -1) {
+        endIdx = Math.min(endIdx, nextIdx);
+      }
+    }
+    const block = luaSource.slice(startIdx, endIdx);
+
+    const gridMatch = block.match(/gridRows\s*=\s*\{([\s\S]*?)\},/);
+    expect(gridMatch, `gridRows missing for layout "${id}"`).not.toBeNull();
+    const gridRows = [...gridMatch![1].matchAll(/"([TPWSE]+)"/g)].map(
+      (m) => m[1],
+    );
+
+    const lanesMatch = block.match(/lanes\s*=\s*\{([\s\S]*?)\n\t\t\},/);
+    expect(lanesMatch, `lanes missing for layout "${id}"`).not.toBeNull();
+    const lanesBody = lanesMatch![1];
+
+    const lanes: Record<string, ParsedLane> = {};
+    const laneHeaderRe = /(\w+)\s*=\s*\{\s*\n\s*id\s*=\s*"([^"]+)"/g;
+    const laneMatches = [...lanesBody.matchAll(laneHeaderRe)];
+    expect(laneMatches.length, `No lanes parsed for "${id}"`).toBeGreaterThan(0);
+
+    for (let li = 0; li < laneMatches.length; li += 1) {
+      const m = laneMatches[li];
+      const laneKey = m[1];
+      const laneId = m[2];
+      const lStart = m.index!;
+      const lEnd =
+        li + 1 < laneMatches.length
+          ? laneMatches[li + 1].index!
+          : lanesBody.length;
+      const lBlock = lanesBody.slice(lStart, lEnd);
+
+      const parsePoint = (text: string): ParsedWaypoint => {
+        const pm = text.match(
+          /gx\s*=\s*([0-9.]+)\s*,\s*gz\s*=\s*([0-9.]+)/,
+        );
+        expect(pm, `Invalid point in ${id}.${laneId}`).not.toBeNull();
+        return { gx: Number(pm![1]), gz: Number(pm![2]) };
+      };
+
+      const spawnMatch = lBlock.match(/spawn\s*=\s*\{([^}]+)\}/);
+      const exitMatch = lBlock.match(/exit\s*=\s*\{([^}]+)\}/);
+      const wpsMatch = lBlock.match(/waypoints\s*=\s*\{([\s\S]*?)\n\t+\},/);
+      expect(spawnMatch).not.toBeNull();
+      expect(exitMatch).not.toBeNull();
+      expect(wpsMatch).not.toBeNull();
+
+      const waypoints = [...wpsMatch![1].matchAll(/\{([^}]+)\}/g)].map((wm) =>
+        parsePoint(wm[1]),
+      );
+
+      lanes[laneKey] = {
+        id: laneId,
+        spawn: parsePoint(spawnMatch![1]),
+        exit: parsePoint(exitMatch![1]),
+        waypoints,
+      };
+    }
+
+    result[id] = { id, gridRows, lanes };
+  }
+
+  return result;
+}
+
+describe('Tower Defense (TD) Mode Pack Foundation', () => {
+  const cleanups: Array<() => void> = [];
+
+  afterEach(() => {
+    while (cleanups.length > 0) {
+      cleanups.pop()!();
+    }
+  });
+
+  it('discovers tower-defense mode pack without checked-in modinfo.lua and builds a valid .sdz archive', () => {
+    expect(
+      fs.existsSync(path.join(TD_PACK_DIR, 'modinfo.lua')),
+    ).toBe(false);
+    expect(
+      fs.existsSync(path.join(TD_PACK_DIR, 'pack.json')),
+    ).toBe(true);
+
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-td-pack-cache-'));
+    cleanups.push(() => {
+      fs.rmSync(cacheDir, { recursive: true, force: true });
+    });
+
+    const svc = new MutatorService({
+      mutatorsDirs: [MUTATORS_DIR],
+      cacheDir,
+    });
+
+    expect(svc.hasModePack('tower-defense')).toBe(true);
+
+    // Internal wall unit must not leak into standard or td custom-unit picker lists
+    expect(svc.listUnits('standard').some((u) => u.id === 'zzz_td_wall')).toBe(
+      false,
+    );
+    expect(svc.listUnits('td').some((u) => u.id === 'zzz_td_wall')).toBe(false);
+
+    const built = svc.buildModeArchiveForGameType(
+      'tower-defense',
+      'Beyond All Reason test-1',
+      'room-td',
+      undefined,
+      'td',
+    );
+    expect(fs.existsSync(built.archivePath)).toBe(true);
+
+    execFileSync('unzip', ['-t', built.archivePath], { stdio: 'pipe' });
+
+    const pyOut = execFileSync(
+      'python3',
+      [
+        '-c',
+        'import json, sys, zipfile; zf=zipfile.ZipFile(sys.argv[1]); print(json.dumps({n: zf.read(n).decode("utf-8") for n in zf.namelist()}))',
+        built.archivePath,
+      ],
+      { encoding: 'utf8' },
+    );
+    const entries = JSON.parse(pyOut) as Record<string, string>;
+
+    expect(entries['pack.json']).toBeUndefined();
+    expect(entries['modinfo.lua']).toBeDefined();
+    expect(entries['modinfo.lua']).toContain('Beyond All Reason test-1');
+    expect(entries['modinfo.lua']).toContain('WithinReasonTowerDefense');
+
+    expect(entries['units/zzz_td_wall.lua']).toBeDefined();
+    expect(entries['luarules/configs/zzz_td_layouts.lua']).toBeDefined();
+    expect(entries['luarules/configs/zzz_td_catalog.lua']).toBeDefined();
+    expect(entries['luarules/gadgets/zzz_td_arena.lua']).toBeDefined();
+
+    const wallLua = entries['units/zzz_td_wall.lua'];
+    expect(wallLua).toContain('Units/ARMFORT.s3o');
+    expect(wallLua).toContain('Units/ARMFORT.cob');
+    expect(wallLua).toContain('footprintx = 4');
+    expect(wallLua).toContain('footprintz = 4');
+    expect(wallLua).toContain('yardmap = "ffff ffff ffff ffff"');
+    expect(wallLua).toContain('td_role = "wall"');
+
+    const arenaLua = entries['luarules/gadgets/zzz_td_arena.lua'];
+    expect(arenaLua).toContain('Spring.SetHeightMapFunc');
+    expect(arenaLua).toContain('Spring.SetUnitBlocking(uid, true, false, false)');
+    expect(arenaLua).toContain('GG.TD.ValidateBuildPos');
+    expect(arenaLua).toContain('td_arena_grid_rle');
+    expect(arenaLua).toContain('td_arena_lanes_json');
+  });
+
+  it('passes Lua syntax validation on all files in mutators/tower-defense/', () => {
+    const luaFiles = collectLuaFiles(TD_PACK_DIR);
+    expect(luaFiles).toHaveLength(4);
+
+    if (isLuacInstalled()) {
+      for (const filePath of luaFiles) {
+        expect(() =>
+          execFileSync('luac', ['-p', filePath], {
+            stdio: ['ignore', 'ignore', 'pipe'],
+            encoding: 'utf8',
+          }),
+        ).not.toThrow();
+      }
+    } else {
+      // Fallback delimiter balance check when luac is unavailable in test container
+      for (const filePath of luaFiles) {
+        const src = fs.readFileSync(filePath, 'utf8');
+        expect(src.length).toBeGreaterThan(100);
+        let parens = 0;
+        let braces = 0;
+        for (const ch of src) {
+          if (ch === '(') parens += 1;
+          else if (ch === ')') parens -= 1;
+          else if (ch === '{') braces += 1;
+          else if (ch === '}') braces -= 1;
+          expect(parens).toBeGreaterThanOrEqual(0);
+          expect(braces).toBeGreaterThanOrEqual(0);
+        }
+        expect(parens).toBe(0);
+        expect(braces).toBe(0);
+      }
+    }
+  });
+
+  it('keeps zzz_td_catalog.lua consistent with shared/src/tdCatalog.ts and supports custom packs', () => {
+    const catalogLua = fs.readFileSync(
+      path.join(TD_PACK_DIR, 'luarules/configs/zzz_td_catalog.lua'),
+      'utf8',
+    );
+
+    expect(catalogLua).toContain('luarules/configs/zzz_td_custom_packs.lua');
+    expect(catalogLua).toContain('VFS.FileExists');
+    expect(catalogLua).toContain('VFS.Include');
+    expect(catalogLua).toContain('getLevelUpCost');
+    expect(catalogLua).toContain('rankThresholds');
+
+    for (const tower of TD_BUILTIN_TOWERS) {
+      expect(catalogLua).toContain(`id = "${tower.id}"`);
+      expect(catalogLua).toContain(`sourceUnitDef = "${tower.sourceUnitDef}"`);
+      expect(catalogLua).toContain(`cost = ${tower.cost}`);
+      expect(catalogLua).toContain(`category = "${tower.category}"`);
+    }
+
+    for (const creep of TD_BUILTIN_CREEPS) {
+      expect(catalogLua).toContain(`id = "${creep.id}"`);
+      expect(catalogLua).toContain(`sourceUnitDef = "${creep.sourceUnitDef}"`);
+      expect(catalogLua).toContain(`baseHp = ${creep.baseHp}`);
+      expect(catalogLua).toContain(`baseSpeed = ${creep.baseSpeed}`);
+      expect(catalogLua).toContain(`baseBounty = ${creep.baseBounty}`);
+      expect(catalogLua).toContain(`livesCost = ${creep.livesCost}`);
+    }
+
+    for (const diff of TD_DIFFICULTIES) {
+      expect(catalogLua).toContain(`${diff.id} = {`);
+      expect(catalogLua).toContain(`hpMult = ${diff.hpMult}`);
+      expect(catalogLua).toContain(`startMetal = ${diff.startMetal}`);
+      expect(catalogLua).toContain(`lives = ${diff.lives}`);
+    }
+
+    for (const preset of TD_WAVE_PRESETS) {
+      expect(catalogLua).toContain(`${preset.id} = {`);
+      expect(catalogLua).toContain(`waves = ${preset.waves}`);
+    }
+  });
+
+  it('validates all 4 TD layout grids and lane waypoint geometry invariants', () => {
+    const layoutsLua = fs.readFileSync(
+      path.join(TD_PACK_DIR, 'luarules/configs/zzz_td_layouts.lua'),
+      'utf8',
+    );
+    const layouts = parseLayoutsFromLua(layoutsLua);
+
+    const isTrack = (ch: string) => ch === 'T' || ch === 'S' || ch === 'E';
+
+    for (const layoutInfo of TD_LAYOUTS) {
+      const layout = layouts[layoutInfo.id];
+      expect(layout).toBeDefined();
+      expect(layout.gridRows).toHaveLength(20);
+      for (const row of layout.gridRows) {
+        expect(row).toHaveLength(28);
+      }
+
+      const grid = layout.gridRows.map((r) => r.split(''));
+      const cellAt = (c: number, r: number) => grid[r]?.[c] ?? null;
+
+      // 1. Perimeter is WALL
+      for (let c = 0; c < 28; c += 1) {
+        expect(grid[0][c]).toBe('W');
+        expect(grid[19][c]).toBe('W');
+      }
+      for (let r = 0; r < 20; r += 1) {
+        expect(grid[r][0]).toBe('W');
+        expect(grid[r][27]).toBe('W');
+      }
+
+      // 2. Presence of S, E, P, T
+      let spawnCount = 0;
+      let exitCount = 0;
+      let padCount = 0;
+      let trackCount = 0;
+
+      for (let r = 0; r < 20; r += 1) {
+        for (let c = 0; c < 28; c += 1) {
+          const ch = grid[r][c];
+          if (ch === 'S') spawnCount += 1;
+          else if (ch === 'E') exitCount += 1;
+          else if (ch === 'P') padCount += 1;
+          else if (ch === 'T') trackCount += 1;
+        }
+      }
+
+      expect(spawnCount).toBeGreaterThanOrEqual(2);
+      expect(exitCount).toBeGreaterThanOrEqual(2);
+      expect(padCount).toBeGreaterThanOrEqual(120);
+      expect(trackCount).toBeGreaterThanOrEqual(40);
+
+      // 3. Every T/S/E tile belongs to at least one 2x2 T/S/E block (2-tile width everywhere)
+      //    Every P tile belongs to at least one 2x2 P block (>= 2x2 build terraces everywhere)
+      const in2x2 = (
+        c: number,
+        r: number,
+        pred: (ch: string) => boolean,
+      ): boolean => {
+        for (const dc of [-1, 0]) {
+          for (const dr of [-1, 0]) {
+            const c0 = c + dc;
+            const r0 = r + dr;
+            if (c0 < 0 || c0 + 1 >= 28 || r0 < 0 || r0 + 1 >= 20) continue;
+            if (
+              pred(grid[r0][c0]) &&
+              pred(grid[r0][c0 + 1]) &&
+              pred(grid[r0 + 1][c0]) &&
+              pred(grid[r0 + 1][c0 + 1])
+            ) {
+              return true;
+            }
+          }
+        }
+        return false;
+      };
+
+      for (let r = 0; r < 20; r += 1) {
+        for (let c = 0; c < 28; c += 1) {
+          const ch = grid[r][c];
+          if (isTrack(ch)) {
+            expect(
+              in2x2(c, r, isTrack),
+              `${layout.id} (${c + 1},${r + 1}) track cell is narrower than 2x2`,
+            ).toBe(true);
+          }
+          if (ch === 'P') {
+            expect(
+              in2x2(c, r, (x) => x === 'P'),
+              `${layout.id} (${c + 1},${r + 1}) pad cell is narrower than 2x2`,
+            ).toBe(true);
+          }
+          // 4. WALL never sits orthogonally between a BUILD_PAD and a TRACK/SPAWN/EXIT
+          if (ch === 'W') {
+            const n = cellAt(c, r - 1);
+            const s = cellAt(c, r + 1);
+            const w = cellAt(c - 1, r);
+            const e = cellAt(c + 1, r);
+            const blocksNS =
+              (n === 'P' && s !== null && isTrack(s)) ||
+              (s === 'P' && n !== null && isTrack(n));
+            const blocksEW =
+              (w === 'P' && e !== null && isTrack(e)) ||
+              (e === 'P' && w !== null && isTrack(w));
+            expect(
+              blocksNS || blocksEW,
+              `${layout.id} WALL at (${c + 1},${r + 1}) sits between BUILD_PAD and TRACK`,
+            ).toBe(false);
+          }
+        }
+      }
+
+      // 5. All lane waypoints and segments stay strictly inside T/S/E with lateral clearance
+      const laneList = Object.values(layout.lanes);
+      expect(laneList.length).toBeGreaterThanOrEqual(1);
+      if (layout.id === 'dual_merge') {
+        expect(laneList).toHaveLength(2);
+        expect(layout.lanes.north.spawn.gz).not.toBe(
+          layout.lanes.south.spawn.gz,
+        );
+      }
+
+      const checkTrackAtPoint = (gx: number, gz: number, label: string) => {
+        // Sample slight +/- offsets around centerline so seams between 2 track rows/cols verify both sides
+        for (const ox of [-0.35, 0.35]) {
+          for (const oz of [-0.35, 0.35]) {
+            const c = Math.floor(gx + ox);
+            const r = Math.floor(gz + oz);
+            const ch = cellAt(c, r);
+            expect(
+              ch !== null && isTrack(ch),
+              `${layout.id} ${label} (${gx},${gz}) sample (${c + 1},${r + 1})="${ch}" is not TRACK`,
+            ).toBe(true);
+          }
+        }
+      };
+
+      for (const lane of laneList) {
+        expect(lane.waypoints.length).toBeGreaterThanOrEqual(2);
+        expect(lane.waypoints[0]).toEqual(lane.spawn);
+        expect(lane.waypoints[lane.waypoints.length - 1]).toEqual(lane.exit);
+
+        const spawnCol = Math.floor(lane.spawn.gx);
+        const spawnRow = Math.floor(lane.spawn.gz);
+        expect(cellAt(spawnCol, spawnRow)).toBe('S');
+
+        const exitCol = Math.floor(lane.exit.gx);
+        const exitRow = Math.floor(lane.exit.gz);
+        expect(cellAt(exitCol, exitRow)).toBe('E');
+
+        for (let i = 0; i < lane.waypoints.length - 1; i += 1) {
+          const a = lane.waypoints[i];
+          const b = lane.waypoints[i + 1];
+          const dx = b.gx - a.gx;
+          const dz = b.gz - a.gz;
+          expect(dx === 0 || dz === 0).toBe(true);
+          const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) * 4));
+          for (let s = 0; s <= steps; s += 1) {
+            const t = s / steps;
+            checkTrackAtPoint(
+              a.gx + dx * t,
+              a.gz + dz * t,
+              `${lane.id}[${i}->${i + 1}]`,
+            );
+          }
+        }
+      }
+    }
+  });
+});
