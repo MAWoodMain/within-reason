@@ -317,6 +317,10 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(hudLua).toContain('td_last_event');
     expect(hudLua).toContain('"VICTORY"');
     expect(hudLua).toContain('"DEFEAT"');
+    expect(hudLua).toContain('setspeed ');
+    expect(hudLua).toContain('QuitForce');
+    expect(hudLua).toContain('MATCH MENU');
+    expect(hudLua).toContain('Quit Match');
     expect(hudLua).toContain('WG.TDHud');
 
     // Enforce gadget layer initialization order: arena < core < waves & abilities

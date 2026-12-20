@@ -230,8 +230,23 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     expect(lua).toContain('damagemodifier = 1');
     expect(lua).toContain('1600');
 
-    expect(lua).toContain('weapons = {}');
-    expect(lua).toContain('weapondefs = {}');
+    expect(lua).not.toContain('ud.weapons = {}');
+    expect(lua).not.toContain('ud.weapondefs = {}');
+    expect(lua).toContain('w.onlytargetcategory = "NOTARGET"');
+    expect(lua).toContain('w.badtargetcategory = "ALL"');
+    expect(lua).toContain('wd.damage = { default = 0 }');
+    expect(lua).toContain('ud.nochasecategory = "ALL"');
+    expect(lua).toContain('string.find(lowKey, "footstep", 1, true)');
+    expect(lua).toContain('ud.customparams.armordef = "vtol"');
+    expect(lua).toContain('wd.damage.default = wd.damage.vtol');
+    expect(lua).toContain('"zzz_td_crp_dragon"');
+    expect(lua).toContain('isAir = true');
+    expect(lua).toContain('"zzz_td_twr_vipe", { name = "Scorpion", description = "Precision heavy laser battery built to crack armored tanks.", category = "heavy", cost = 680, dmgMult = 1.9, reloadMult = 0.65, isPopup = true }');
+    expect(lua).toContain('"zzz_td_twr_anni", { name = "Pulsar", description = "Long-range tachyon accelerator delivering devastating single-target bursts.", category = "heavy", cost = 1550, dmgMult = 1.4, reloadMult = 0.45 }');
+    expect(lua).toContain('"zzz_td_twr_doom", { name = "Bulwark", description = "Tri-beam doomsday fortress shredding bosses and heavy columns.", category = "heavy", cost = 2200, dmgMult = 1.65, reloadMult = 0.6 }');
+    expect(lua).toContain('"zzz_td_twr_flak", { name = "Arbalest Flak", description = "Rapid-fire AoE flak cannon shredding clustered air squadrons.", category = "anti_air", cost = 480, dmgMult = 1.3, reloadMult = 1 }');
+    expect(lua).toContain('"zzz_td_twr_cir", { name = "Chainsaw", description = "High-rate-of-fire AA missile battery for fast air intercept.", category = "anti_air", cost = 340, dmgMult = 1.35, reloadMult = 0.9 }');
+    expect(lua).toContain('"zzz_td_twr_mercury", { name = "Mercury AA", description = "Long-range heavy SAM launcher tuned to 1600 elmo arena coverage.", category = "anti_air", cost = 950, rangeOverride = 1600, dmgMult = 1.5, reloadMult = 0.7 }');
     expect(lua).toContain('corpse = ""');
     expect(lua).toContain('explodeas = "small_unitex"');
     expect(lua).toContain('selfdestructas = "small_unitex"');
