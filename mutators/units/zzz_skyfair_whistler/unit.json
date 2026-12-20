@@ -1,0 +1,28 @@
+{
+  "id": "zzz_skyfair_whistler",
+  "name": "Whistler",
+  "kind": "unit",
+  "category": "ground",
+  "group": "Skyfair",
+  "description": "Swept fins mark this fast ground runner.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "fast"
+  ],
+  "td": {
+    "role": "creep",
+    "domains": [
+      "fast"
+    ],
+    "tier": 2,
+    "hp": 155,
+    "speed": 135,
+    "bounty": 12,
+    "livesCost": 1,
+    "packTag": "skyfair"
+  }
+}

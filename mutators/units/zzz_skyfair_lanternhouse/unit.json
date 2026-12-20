@@ -1,0 +1,30 @@
+{
+  "id": "zzz_skyfair_lanternhouse",
+  "name": "Lantern House",
+  "kind": "building",
+  "category": "utility",
+  "group": "Skyfair",
+  "description": "Reveals Mistbells within 650 elmos.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "support"
+  ],
+  "td": {
+    "role": "tower",
+    "category": "support",
+    "cost": 120,
+    "footprint": [
+      2,
+      2
+    ],
+    "sellRefundRatio": 0.75,
+    "counters": [
+      "stealth"
+    ],
+    "packTag": "skyfair"
+  }
+}

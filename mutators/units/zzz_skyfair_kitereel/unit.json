@@ -1,0 +1,30 @@
+{
+  "id": "zzz_skyfair_kitereel",
+  "name": "Kite Reel",
+  "kind": "building",
+  "category": "defense",
+  "group": "Skyfair",
+  "description": "Tracking cable hooks target airborne kites.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "anti_air"
+  ],
+  "td": {
+    "role": "tower",
+    "category": "anti_air",
+    "cost": 260,
+    "footprint": [
+      2,
+      2
+    ],
+    "sellRefundRatio": 0.75,
+    "counters": [
+      "air"
+    ],
+    "packTag": "skyfair"
+  }
+}

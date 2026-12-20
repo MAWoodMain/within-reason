@@ -472,6 +472,7 @@ export interface CreateCustomRoomBotInput {
 }
 
 export interface CreateCustomRoomParams {
+  enabledCustomUnits?: string[];
   hostSecret?: string;
   passcode: string;
   hostName?: string;
@@ -512,6 +513,7 @@ export async function createCustomRoom(
   if (params.gameType !== undefined && params.gameType.trim().length > 0) {
     payload.gameType = params.gameType.trim();
   }
+  if (params.enabledCustomUnits !== undefined) payload.enabledCustomUnits = params.enabledCustomUnits;
   if (params.gameMode !== undefined) {
     payload.gameMode = params.gameMode;
   }

@@ -1,0 +1,27 @@
+{
+  "id": "zzz_skyfair_rivetpress",
+  "name": "Rivet Press",
+  "kind": "building",
+  "category": "defense",
+  "group": "Skyfair",
+  "description": "Heavy single hits punch through armored floats.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "heavy"
+  ],
+  "td": {
+    "role": "tower",
+    "category": "heavy",
+    "cost": 420,
+    "footprint": [
+      3,
+      3
+    ],
+    "sellRefundRatio": 0.75,
+    "packTag": "skyfair"
+  }
+}

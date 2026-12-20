@@ -488,11 +488,11 @@ describe('Tower Defense Web Lobby UI', () => {
     ).toHaveLength(0);
     expect(collectAllText(root)).not.toContain('Browse Maps');
 
-    // 4 layout preset buttons + inline SVG preview
+    // Layout preset buttons + inline SVG preview
     const layoutBtns = findNodes(root, (n) =>
       n.className.includes('td-layout-btn'),
     );
-    expect(layoutBtns).toHaveLength(4);
+    expect(layoutBtns).toHaveLength(TD_LAYOUTS.length);
     const btnLabels = layoutBtns.map((b) => collectAllText(b));
     expect(btnLabels.some((t) => t.includes('Serpentine'))).toBe(true);
     expect(btnLabels.some((t) => t.includes('Spiral'))).toBe(true);

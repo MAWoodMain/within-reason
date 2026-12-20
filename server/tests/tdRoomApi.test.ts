@@ -11,6 +11,7 @@ import {
   type LaunchPayload,
   type RoomState,
   type ServerWsMessage,
+  PIER_MAP, SKYFAIR_OPTIONS, SKYFAIR_UNITS,
   TD_BUILTIN_CREEPS,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
@@ -201,6 +202,26 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     const wsBaseUrl = `ws://127.0.0.1:${addr.port}`;
     return { ...appObj, baseUrl, wsBaseUrl, tmpDir };
   }
+
+  it('composes Skyfair and distributes the pinned map only to current room members', async () => {
+    const { baseUrl } = await startTdTestApp();
+    const res = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-host-secret': HOST_SECRET },
+      body: JSON.stringify({ mode: 'custom', gameMode: 'td', passcode: 'pier', modOptions: SKYFAIR_OPTIONS }),
+    });
+    expect(res.status).toBe(201);
+    const { roomId, hostToken, state } = await res.json() as { roomId: string; hostToken: string; state: RoomState };
+    expect(state.customLobby!.enabledCustomUnits!.sort()).toEqual([...SKYFAIR_UNITS].sort());
+    const launch = `${baseUrl}/api/rooms/${roomId}/launch?token=${encodeURIComponent(hostToken)}`;
+    expect((await fetch(launch, { headers: { 'x-within-reason-launcher-version': '0.3.0' } })).status).toBe(426);
+    const payload = await (await fetch(launch)).json() as LaunchPayload;
+    expect(payload.managedMap).toMatchObject(PIER_MAP);
+    const url = baseUrl + payload.managedMap!.downloadUrl;
+    expect((await fetch(url)).status).toBe(401);
+    const data = await (await fetch(url + '?token=' + encodeURIComponent(hostToken))).arrayBuffer();
+    expect(crypto.createHash('sha256').update(Buffer.from(data)).digest('hex')).toBe(PIER_MAP.sha256);
+  });
 
   it('generates valid Lua tweakdefs9 cloning all built-in TD towers and creeps safely', () => {
     const lua = buildTdTweakDefs();

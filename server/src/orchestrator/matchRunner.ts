@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +15,7 @@ import type {
   RoomMode,
 } from '@within-reason/shared';
 
+import { PIER_MAP } from '@within-reason/shared';
 import type { MatchController, MatchControllerContext } from '../index.js';
 import {
   type AIWorkerTeamAssignment,
@@ -699,6 +701,24 @@ function linkIsolationAssets(
   }
 }
 
+export function readPierMap(): Buffer {
+  const data = fs.readFileSync(path.join(findRepoRoot(), 'maps', 'whaletail-pier', PIER_MAP.fileName));
+  if (data.length !== PIER_MAP.sizeBytes || createHash('sha256').update(data).digest('hex') !== PIER_MAP.sha256) {
+    throw new Error('Whaletail Pier archive is corrupt. Restore the packaged map before starting.');
+  }
+  return data;
+}
+
+// Only ever replace a link in the per-process isolation directory, never its target.
+export function mountPierMap(writeDir: string): void {
+  const maps = path.join(writeDir, 'maps');
+  fs.mkdirSync(maps, { recursive: true });
+  if (fs.lstatSync(maps).isSymbolicLink()) throw new Error('Expected isolated maps directory');
+  const target = path.join(maps, PIER_MAP.fileName);
+  if (pathExistsNoFollow(target)) fs.unlinkSync(target);
+  fs.writeFileSync(target, readPierMap(), { flag: 'wx' });
+}
+
 export function mountCustomMutators(
   writeDir: string,
   barDataDir: string,
@@ -1167,6 +1187,7 @@ export class MatchRunner extends EventEmitter {
     const hostPort = config.hostPort ?? DEFAULT_HOST_PORT;
     const mapName = config.mapName ?? scriptInput.mapName;
     const gameType = config.gameType ?? scriptInput.gameType;
+    const usePier = mapName === PIER_MAP.name && scriptInput.modOptions?.td_mode === '1';
 
     this.customHeadlessBin = headlessBin;
     this.customExpectedClients = scriptInput.players.length;
@@ -1187,7 +1208,7 @@ export class MatchRunner extends EventEmitter {
     if (mapName || gameType) {
       await this.ensureAssets(barDataDir, assetCacheDir, engineDir, {
         ...config,
-        mapName,
+        mapName: usePier ? undefined : mapName,
         gameType,
       });
       if (this.stopping) {
@@ -1215,6 +1236,7 @@ export class MatchRunner extends EventEmitter {
     const dedicatedDir = path.join(this.workDir!, 'server');
     linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
     this.seedArchiveCacheIntoDir(dedicatedDir, barDataDir, assetCacheDir);
+    if (usePier) mountPierMap(dedicatedDir);
     const customMutators = config.customMutatorArchives ?? [];
     if (customMutators.length > 0) {
       mountCustomMutators(
@@ -1259,6 +1281,7 @@ export class MatchRunner extends EventEmitter {
       hostPort,
       customWorkers,
       customMutators,
+      usePier,
     );
 
     const startupTimeoutMs =
@@ -1857,6 +1880,7 @@ export class MatchRunner extends EventEmitter {
     hostPort: number,
     workers: CustomMatchWorkerSpec[],
     customMutators: CustomMutatorMountSpec[] = [],
+    usePier = false,
   ): Array<{ workerIndex: number; writeDir: string; scriptPath: string }> {
     if (workers.length === 0) {
       return [];
@@ -1880,6 +1904,7 @@ export class MatchRunner extends EventEmitter {
         engineDir,
         seedCtx,
       );
+      if (usePier) mountPierMap(writeDir);
       if (customMutators.length > 0) {
         mountCustomMutators(writeDir, barDataDir, assetCacheDir, customMutators);
       }
