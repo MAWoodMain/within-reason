@@ -561,15 +561,16 @@ local function centerCameraOnArena()
 	if camName == "spring" then
 		nextCam.px = cx
 		nextCam.py = cy
-		nextCam.pz = cz + 120
-		nextCam.dist = 3050
-		nextCam.rx = 1.08
-		nextCam.ry = 0
+		nextCam.pz = cz
+		nextCam.dist = 4200
+		if type(nextCam.rx) ~= "number" or nextCam.rx < 1.8 then
+			nextCam.rx = 2.677
+		end
 	else
 		nextCam.px = cx
 		nextCam.py = cy
-		nextCam.pz = cz + 260
-		nextCam.height = 2950
+		nextCam.pz = cz
+		nextCam.height = 4200
 	end
 
 	local ok = pcall(spSetCameraState, nextCam, 0.35)
