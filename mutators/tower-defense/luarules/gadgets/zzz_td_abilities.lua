@@ -1,0 +1,369 @@
+function gadget:GetInfo()
+	return {
+		name = "TD Active Abilities",
+		desc = "Tower Defense active support abilities: EMP Strike (AoE paralyze stun) and Juno Pulse (AoE stealth reveal + slow).",
+		author = "Within Reason",
+		date = "2026",
+		license = "GNU GPL, v2 or later",
+		layer = -10,
+		enabled = true,
+	}
+end
+
+local function isTdModeEnabled()
+	local modOpts = (Spring.GetModOptions and Spring.GetModOptions()) or {}
+	return tostring(modOpts.td_mode or "") == "1"
+end
+
+if not gadgetHandler:IsSyncedCode() then
+	return false
+end
+
+--------------------------------------------------------------------------------
+-- Localized APIs
+--------------------------------------------------------------------------------
+local spGetGameFrame = Spring.GetGameFrame
+local spSetGameRulesParam = Spring.SetGameRulesParam
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
+local spValidUnitID = Spring.ValidUnitID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitHealth = Spring.GetUnitHealth
+local spSetUnitHealth = Spring.SetUnitHealth
+local spSetUnitCloak = Spring.SetUnitCloak
+local spSetUnitStealth = Spring.SetUnitStealth
+local spGetGroundHeight = Spring.GetGroundHeight
+local spSpawnCEG = Spring.SpawnCEG
+
+local mathMax = math.max
+local stringLower = string.lower
+local stringMatch = string.match
+
+--------------------------------------------------------------------------------
+-- Constants & State
+--------------------------------------------------------------------------------
+local SIM_FPS = 30
+local PUBLIC_PARAM = { public = true }
+
+local EMP_COOLDOWN_FRAMES = 35 * SIM_FPS  -- 1050 frames
+local EMP_RADIUS = 360
+local EMP_PARALYZE_NORMAL = 2.6
+local EMP_PARALYZE_BOSS = 1.35
+
+local JUNO_COOLDOWN_FRAMES = 25 * SIM_FPS -- 750 frames
+local JUNO_RADIUS = 520
+local JUNO_REVEAL_FRAMES = 12 * SIM_FPS   -- 360 frames
+local JUNO_SLOW_FRAMES = 6 * SIM_FPS      -- 180 frames
+local JUNO_SLOW_MULT_NORMAL = 0.60        -- 40% slow
+local JUNO_SLOW_MULT_BOSS = 0.80          -- 20% slow
+
+local active = false
+local empReadyFrame = 0
+local junoReadyFrame = 0
+
+--------------------------------------------------------------------------------
+-- Helpers
+--------------------------------------------------------------------------------
+local function getTD()
+	GG = GG or {}
+	GG.TD = GG.TD or {}
+	return GG.TD
+end
+
+local function isUnitAlive(unitID)
+	if not unitID or not spValidUnitID or not spValidUnitID(unitID) then
+		return false
+	end
+	if spGetUnitIsDead and spGetUnitIsDead(unitID) then
+		return false
+	end
+	return true
+end
+
+local function emitEvent(kind, msg)
+	local td = getTD()
+	if td.EmitEvent then
+		td.EmitEvent(kind, msg)
+	end
+end
+
+local function spawnAbilityCeg(primary, fallback, wx, wz)
+	if not spSpawnCEG or not wx or not wz then
+		return
+	end
+	local wy = (spGetGroundHeight and spGetGroundHeight(wx, wz)) or 0
+	local ok = pcall(spSpawnCEG, primary, wx, wy + 12, wz, 0, 1, 0)
+	if not ok and fallback then
+		pcall(spSpawnCEG, fallback, wx, wy + 12, wz, 0, 1, 0)
+	end
+end
+
+local function isFiniteNumber(v)
+	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function isBossCreep(unitID, creepMeta, maxHp)
+	if creepMeta and creepMeta.isBoss then
+		return true
+	end
+	local domains = creepMeta and creepMeta.domains
+	if type(domains) == "table" then
+		for i = 1, #domains do
+			if domains[i] == "boss" then
+				return true
+			end
+		end
+	end
+	return (maxHp ~= nil and maxHp >= 5000)
+end
+
+local function getCreepBaseSpeed(unitID, creepMeta, isAir)
+	if creepMeta and creepMeta.baseSpeed and creepMeta.baseSpeed > 0 then
+		return creepMeta.baseSpeed
+	end
+	if Spring.MoveCtrl then
+		if isAir and Spring.MoveCtrl.GetAirMoveTypeData then
+			local ok, data = pcall(Spring.MoveCtrl.GetAirMoveTypeData, unitID)
+			if ok and type(data) == "table" and tonumber(data.maxSpeed) and tonumber(data.maxSpeed) > 0 then
+				return tonumber(data.maxSpeed)
+			end
+		elseif (not isAir) and Spring.MoveCtrl.GetGroundMoveTypeData then
+			local ok, data = pcall(Spring.MoveCtrl.GetGroundMoveTypeData, unitID)
+			if ok and type(data) == "table" and tonumber(data.maxSpeed) and tonumber(data.maxSpeed) > 0 then
+				return tonumber(data.maxSpeed)
+			end
+		end
+	end
+	local udID = spGetUnitDefID and spGetUnitDefID(unitID)
+	local ud = udID and UnitDefs and UnitDefs[udID]
+	return (ud and ud.speed) or 70
+end
+
+local function setCreepMoveSpeed(unitID, isAir, speed)
+	if not Spring.MoveCtrl or not speed or speed <= 0 then
+		return
+	end
+	if isAir and Spring.MoveCtrl.SetAirMoveTypeData then
+		pcall(Spring.MoveCtrl.SetAirMoveTypeData, unitID, { maxSpeed = speed })
+	elseif (not isAir) and Spring.MoveCtrl.SetGroundMoveTypeData then
+		pcall(Spring.MoveCtrl.SetGroundMoveTypeData, unitID, { maxSpeed = speed })
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Ability Execution
+--------------------------------------------------------------------------------
+local function castEmpStrike(wx, wz, curFrame)
+	if curFrame < empReadyFrame then
+		emitEvent("warn", "EMP Strike is on cooldown")
+		return false, "on_cooldown"
+	end
+
+	local td = getTD()
+	local creepTeam = td.creepTeam or 1
+	local creepsMap = td.creeps or {}
+
+	empReadyFrame = curFrame + EMP_COOLDOWN_FRAMES
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_emp_ready_frame", empReadyFrame, PUBLIC_PARAM)
+	end
+
+	local affected = 0
+	local units = (spGetUnitsInCylinder and spGetUnitsInCylinder(wx, wz, EMP_RADIUS, creepTeam)) or {}
+	for i = 1, #units do
+		local u = units[i]
+		if isUnitAlive(u) then
+			local _, maxHp = spGetUnitHealth and spGetUnitHealth(u)
+			local hpRef = (maxHp and maxHp > 0) and maxHp or 200
+			local boss = isBossCreep(u, creepsMap[u], hpRef)
+			local paraVal = hpRef * (boss and EMP_PARALYZE_BOSS or EMP_PARALYZE_NORMAL)
+			if spSetUnitHealth then
+				spSetUnitHealth(u, { paralyze = paraVal })
+			end
+			if spSetUnitRulesParam then
+				spSetUnitRulesParam(u, "td_emp_stunned_frame", curFrame, PUBLIC_PARAM)
+			end
+			affected = affected + 1
+		end
+	end
+
+	spawnAbilityCeg("empblast", "emp_explosion", wx, wz)
+	emitEvent("emp", "EMP Strike stunned " .. tostring(affected) .. " creeps!")
+	return true, affected
+end
+
+local function castJunoPulse(wx, wz, curFrame)
+	if curFrame < junoReadyFrame then
+		emitEvent("warn", "Juno Pulse is on cooldown")
+		return false, "on_cooldown"
+	end
+
+	local td = getTD()
+	local creepTeam = td.creepTeam or 1
+	local creepsMap = td.creeps or {}
+	local stealthMap = td.stealthCreeps or {}
+	td.junoRevealUntil = td.junoRevealUntil or {}
+	td.slowedCreeps = td.slowedCreeps or {}
+
+	junoReadyFrame = curFrame + JUNO_COOLDOWN_FRAMES
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_juno_ready_frame", junoReadyFrame, PUBLIC_PARAM)
+	end
+
+	local revealUntil = curFrame + JUNO_REVEAL_FRAMES
+	local slowUntil = curFrame + JUNO_SLOW_FRAMES
+	local affected = 0
+
+	local units = (spGetUnitsInCylinder and spGetUnitsInCylinder(wx, wz, JUNO_RADIUS, creepTeam)) or {}
+	for i = 1, #units do
+		local u = units[i]
+		if isUnitAlive(u) then
+			local creepMeta = creepsMap[u]
+			local _, maxHp = spGetUnitHealth and spGetUnitHealth(u)
+			local boss = isBossCreep(u, creepMeta, maxHp)
+
+			-- Reveal stealth creeps immediately & extend Juno reveal timer
+			td.junoRevealUntil[u] = revealUntil
+			if spSetUnitRulesParam then
+				spSetUnitRulesParam(u, "td_revealed_until", revealUntil, PUBLIC_PARAM)
+			end
+			if stealthMap[u] then
+				if spSetUnitCloak then
+					spSetUnitCloak(u, false)
+				end
+				if spSetUnitStealth then
+					spSetUnitStealth(u, false)
+				end
+				if spSetUnitRulesParam then
+					spSetUnitRulesParam(u, "td_stealth_revealed", 1, PUBLIC_PARAM)
+				end
+			end
+
+			-- Apply movement slow while preserving original baseSpeed for clean restoration
+			local udID = spGetUnitDefID and spGetUnitDefID(u)
+			local ud = udID and UnitDefs and UnitDefs[udID]
+			local isAir = (creepMeta and creepMeta.isAir) or (ud and ud.canFly == true) or false
+			local existingSlow = td.slowedCreeps[u]
+			local baseSpeed = (existingSlow and existingSlow.baseSpeed) or getCreepBaseSpeed(u, creepMeta, isAir)
+			local slowMult = boss and JUNO_SLOW_MULT_BOSS or JUNO_SLOW_MULT_NORMAL
+			local slowedSpeed = mathMax(10, baseSpeed * slowMult)
+
+			setCreepMoveSpeed(u, isAir, slowedSpeed)
+			td.slowedCreeps[u] = {
+				untilFrame = slowUntil,
+				baseSpeed = baseSpeed,
+				isAir = isAir,
+			}
+			if spSetUnitRulesParam then
+				spSetUnitRulesParam(u, "td_slowed_until", slowUntil, PUBLIC_PARAM)
+			end
+
+			affected = affected + 1
+		end
+	end
+
+	spawnAbilityCeg("juno_pulse", "commander-spawn", wx, wz)
+	emitEvent("juno", "Juno Pulse revealed & slowed " .. tostring(affected) .. " creeps!")
+	return true, affected
+end
+
+local function castAbility(kind, wx, wz)
+	local td = getTD()
+	if td.gameOver then
+		return false, "game_over"
+	end
+	local xNum = tonumber(wx)
+	local zNum = tonumber(wz)
+	if not isFiniteNumber(xNum) or not isFiniteNumber(zNum) then
+		return false, "invalid_coords"
+	end
+
+	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
+	local k = stringLower(tostring(kind or ""))
+	if k == "emp" then
+		return castEmpStrike(xNum, zNum, curFrame)
+	elseif k == "juno" then
+		return castJunoPulse(xNum, zNum, curFrame)
+	end
+	return false, "unknown_ability"
+end
+
+--------------------------------------------------------------------------------
+-- Gadget Callins
+--------------------------------------------------------------------------------
+function gadget:Initialize()
+	if not isTdModeEnabled() then
+		gadgetHandler:RemoveGadget(self)
+		return
+	end
+
+	active = true
+	empReadyFrame = 0
+	junoReadyFrame = 0
+
+	local td = getTD()
+	td.junoRevealUntil = td.junoRevealUntil or {}
+	td.slowedCreeps = td.slowedCreeps or {}
+	td.CastAbility = castAbility
+
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_emp_ready_frame", empReadyFrame, PUBLIC_PARAM)
+		spSetGameRulesParam("td_emp_cooldown_frames", EMP_COOLDOWN_FRAMES, PUBLIC_PARAM)
+		spSetGameRulesParam("td_emp_radius", EMP_RADIUS, PUBLIC_PARAM)
+		spSetGameRulesParam("td_juno_ready_frame", junoReadyFrame, PUBLIC_PARAM)
+		spSetGameRulesParam("td_juno_cooldown_frames", JUNO_COOLDOWN_FRAMES, PUBLIC_PARAM)
+		spSetGameRulesParam("td_juno_radius", JUNO_RADIUS, PUBLIC_PARAM)
+	end
+end
+
+function gadget:GameFrame(frame)
+	if not active or frame <= 0 or (frame % 10) ~= 0 then
+		return
+	end
+
+	local td = getTD()
+	local slowed = td.slowedCreeps
+	if slowed then
+		for unitID, entry in pairs(slowed) do
+			if not isUnitAlive(unitID) then
+				slowed[unitID] = nil
+			elseif frame >= (entry.untilFrame or 0) then
+				setCreepMoveSpeed(unitID, entry.isAir, entry.baseSpeed)
+				if spSetUnitRulesParam then
+					spSetUnitRulesParam(unitID, "td_slowed_until", 0, PUBLIC_PARAM)
+				end
+				slowed[unitID] = nil
+			end
+		end
+	end
+
+	local reveals = td.junoRevealUntil
+	if reveals then
+		for unitID, untilFrame in pairs(reveals) do
+			if not isUnitAlive(unitID) then
+				reveals[unitID] = nil
+			elseif frame >= untilFrame then
+				if spSetUnitRulesParam then
+					spSetUnitRulesParam(unitID, "td_revealed_until", 0, PUBLIC_PARAM)
+				end
+				reveals[unitID] = nil
+			end
+		end
+	end
+end
+
+function gadget:RecvLuaMsg(msg, playerID)
+	if not active or type(msg) ~= "string" then
+		return
+	end
+	local td = getTD()
+	if td.IsAuthorizedPlayer and not td.IsAuthorizedPlayer(playerID) then
+		return
+	end
+
+	local kind, wxStr, wzStr = stringMatch(msg, "^td_ability:([^:]+):([^:]+):([^:]+)$")
+	if kind then
+		castAbility(kind, tonumber(wxStr), tonumber(wzStr))
+	end
+end

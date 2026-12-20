@@ -1,0 +1,1339 @@
+function gadget:GetInfo()
+	return {
+		name = "TD Waves & Progression",
+		desc = "Tower Defense wave generator, escalating survival balance, staggered waypoint navigation, splitInto child spawns, leak detection, and prep state machine.",
+		author = "Within Reason",
+		date = "2026",
+		license = "GNU GPL, v2 or later",
+		layer = -20,
+		enabled = true,
+	}
+end
+
+local function isTdModeEnabled()
+	local modOpts = (Spring.GetModOptions and Spring.GetModOptions()) or {}
+	return tostring(modOpts.td_mode or "") == "1"
+end
+
+if not gadgetHandler:IsSyncedCode() then
+	return false
+end
+
+--------------------------------------------------------------------------------
+-- Localized APIs
+--------------------------------------------------------------------------------
+local spGetModOptions = Spring.GetModOptions
+local spGetGameFrame = Spring.GetGameFrame
+local spSetGameRulesParam = Spring.SetGameRulesParam
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spAddTeamResource = Spring.AddTeamResource
+local spCreateUnit = Spring.CreateUnit
+local spDestroyUnit = Spring.DestroyUnit
+local spValidUnitID = Spring.ValidUnitID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitHealth = Spring.GetUnitHealth
+local spSetUnitMaxHealth = Spring.SetUnitMaxHealth
+local spSetUnitHealth = Spring.SetUnitHealth
+local spGetGroundHeight = Spring.GetGroundHeight
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spGetCommandQueue = Spring.GetCommandQueue
+local spGameOver = Spring.GameOver
+
+local CMD_MOVE = CMD and CMD.MOVE
+local CMD_MOVE_STATE = CMD and CMD.MOVE_STATE
+local CMD_FIRE_STATE = CMD and CMD.FIRE_STATE
+
+local mathFloor = math.floor
+local mathMax = math.max
+local mathMin = math.min
+local mathAbs = math.abs
+local stringMatch = string.match
+local stringGsub = string.gsub
+local stringFormat = string.format
+
+--------------------------------------------------------------------------------
+-- Constants
+--------------------------------------------------------------------------------
+local SIM_FPS = 30
+local PUBLIC_PARAM = { public = true }
+local NAV_BUCKET_COUNT = 15
+local GROUND_ADVANCE_RADIUS = 140
+local AIR_ADVANCE_RADIUS = 220
+local GROUND_EXIT_RADIUS = 150
+local AIR_EXIT_RADIUS = 200
+local AUTO_PREP_FRAMES = 3 * SIM_FPS
+local GAME_OVER_DELAY_FRAMES = 150
+
+--------------------------------------------------------------------------------
+-- State
+--------------------------------------------------------------------------------
+local active = false
+local state = "PREP" -- "PREP" | "WAVE_ACTIVE" | "VICTORY" | "DEFEAT"
+local currentWave = 0
+local totalWaves = 30 -- 0 = endless
+local lives = 20
+local maxLives = 20
+local prepMode = "timed" -- "timed" | "manual" | "auto"
+local prepSeconds = 20
+local prepRemainingFrames = 20 * SIM_FPS
+local waveSpawnedAny = false
+
+local gameOverAtFrame = nil
+local gameOverWinnerAllyTeam = nil
+
+local laneIds = {}
+local creeps = {}         -- [unitID] = creepMeta
+local activeCreepCount = 0
+local spawnQueue = {}     -- array of pending creep spawn entries
+local nextWavePlan = nil  -- pre-generated plan for currentWave + 1
+
+--------------------------------------------------------------------------------
+-- Helpers
+--------------------------------------------------------------------------------
+local function getTD()
+	GG = GG or {}
+	GG.TD = GG.TD or {}
+	return GG.TD
+end
+
+local function isUnitAlive(unitID)
+	if not unitID or not spValidUnitID or not spValidUnitID(unitID) then
+		return false
+	end
+	if spGetUnitIsDead and spGetUnitIsDead(unitID) then
+		return false
+	end
+	return true
+end
+
+local function emitEvent(kind, msg)
+	local td = getTD()
+	if td.EmitEvent then
+		td.EmitEvent(kind, msg)
+	end
+end
+
+local function jsonEscape(str)
+	local td = getTD()
+	if td.JsonEscape then
+		return td.JsonEscape(str)
+	end
+	local s = tostring(str or "")
+	s = stringGsub(s, "\\", "\\\\")
+	s = stringGsub(s, '"', '\\"')
+	s = stringGsub(s, "\n", "\\n")
+	s = stringGsub(s, "\r", "\\r")
+	s = stringGsub(s, "\t", "\\t")
+	return '"' .. s .. '"'
+end
+
+local function jsonNumber(n)
+	local td = getTD()
+	if td.JsonNumber then
+		return td.JsonNumber(n)
+	end
+	local num = tonumber(n) or 0
+	if num ~= num or num == math.huge or num == -math.huge then
+		return "0"
+	end
+	if mathFloor(num) == num then
+		return stringFormat("%d", num)
+	end
+	return stringFormat("%.4f", num)
+end
+
+local function jsonStringArray(arr)
+	local parts = {}
+	if type(arr) == "table" then
+		for i = 1, #arr do
+			parts[#parts + 1] = jsonEscape(arr[i])
+		end
+	end
+	return "[" .. table.concat(parts, ",") .. "]"
+end
+
+local function hasDomain(domains, target)
+	if type(domains) ~= "table" then
+		return false
+	end
+	for i = 1, #domains do
+		if domains[i] == target then
+			return true
+		end
+	end
+	return false
+end
+
+local function distSq2D(x1, z1, x2, z2)
+	local dx = x2 - x1
+	local dz = z2 - z1
+	return dx * dx + dz * dz
+end
+
+local function facingFromDir(dx, dz)
+	local absX = mathAbs(dx)
+	local absZ = mathAbs(dz)
+	if absX >= absZ then
+		return (dx >= 0) and 1 or 3
+	end
+	return (dz >= 0) and 0 or 2
+end
+
+local function refreshLaneIds()
+	laneIds = {}
+	local arena = getTD().arena
+	if arena and arena.lanes then
+		for lid in pairs(arena.lanes) do
+			laneIds[#laneIds + 1] = lid
+		end
+		table.sort(laneIds)
+	end
+end
+
+local function updateCreepsAliveParam()
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_creeps_alive", activeCreepCount + #spawnQueue, PUBLIC_PARAM)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Wave Generator & Escalating Survival Balance
+--------------------------------------------------------------------------------
+local function computeWaveHpMult(wave, diffHpMult)
+	local w = mathMax(1, mathFloor(wave))
+	local mult
+	if w <= 5 then
+		mult = 1.14 ^ (w - 1)
+	elseif w <= 15 then
+		mult = (1.14 ^ 4) * (1.22 ^ (w - 5))
+	elseif w <= 30 then
+		mult = (1.14 ^ 4) * (1.22 ^ 10) * (1.27 ^ (w - 15))
+	else
+		mult = (1.14 ^ 4) * (1.22 ^ 10) * (1.27 ^ 15) * (1.33 ^ (w - 30))
+	end
+	return mult * (diffHpMult or 1.0)
+end
+
+local function computeWaveBountyMult(wave, diffBountyMult)
+	local w = mathMax(1, mathFloor(wave))
+	local earlyStep = mathMin(w - 1, 14)
+	local lateStep = mathMax(0, w - 15)
+	-- Sub-linear bounty growth so late/endless HP eventually outpaces economy
+	local mult = 1.0 + earlyStep * 0.08 + lateStep * 0.05
+	return mult * (diffBountyMult or 1.0)
+end
+
+local function computeWaveSpeedMult(wave)
+	local w = mathMax(1, mathFloor(wave))
+	if w <= 15 then
+		return 1.0
+	end
+	return 1.0 + mathMin(0.65, (w - 15) * 0.025)
+end
+
+local function getSortedDomainPool(catalog, domain)
+	if not catalog then
+		return {}
+	end
+	local enabled = catalog.enabledDomains or {}
+	local rawPool
+	if enabled[domain] and catalog.creepsByDomain and catalog.creepsByDomain[domain] and #catalog.creepsByDomain[domain] > 0 then
+		rawPool = catalog.creepsByDomain[domain]
+	elseif catalog.creepsByDomain and catalog.creepsByDomain.standard and #catalog.creepsByDomain.standard > 0 then
+		rawPool = catalog.creepsByDomain.standard
+	else
+		rawPool = catalog.creepList or {}
+	end
+
+	local pool = {}
+	for i = 1, #rawPool do
+		local c = rawPool[i]
+		-- Only include creeps whose UnitDef actually exists (or all in offline tests)
+		if not UnitDefNames or UnitDefNames[c.id] then
+			pool[#pool + 1] = c
+		end
+	end
+	if #pool == 0 then
+		for i = 1, #rawPool do
+			pool[#pool + 1] = rawPool[i]
+		end
+	end
+
+	table.sort(pool, function(a, b)
+		if (a.tier or 1) ~= (b.tier or 1) then
+			return (a.tier or 1) < (b.tier or 1)
+		end
+		if (a.baseHp or 100) ~= (b.baseHp or 100) then
+			return (a.baseHp or 100) < (b.baseHp or 100)
+		end
+		return tostring(a.id) < tostring(b.id)
+	end)
+	return pool
+end
+
+local function pickCreep(catalog, domain, preferredTier, waveNum)
+	local pool = getSortedDomainPool(catalog, domain)
+	if #pool == 0 then
+		return nil
+	end
+	local best = pool[1]
+	local bestDiff = mathAbs((best.tier or 1) - preferredTier)
+	for i = 2, #pool do
+		local c = pool[i]
+		local d = mathAbs((c.tier or 1) - preferredTier)
+		if d < bestDiff or (d == bestDiff and ((waveNum or 1) % 2 == 0)) then
+			best = c
+			bestDiff = d
+		end
+	end
+	return best
+end
+
+local function isDomainEnabled(catalog, domain)
+	return catalog and catalog.enabledDomains and catalog.enabledDomains[domain] == true
+		and catalog.creepsByDomain and catalog.creepsByDomain[domain]
+		and #catalog.creepsByDomain[domain] > 0
+end
+
+local function getWaveBlueprint(wave, catalog)
+	local hasSwarm = isDomainEnabled(catalog, "swarm")
+	local hasFast = isDomainEnabled(catalog, "fast")
+	local hasArmored = isDomainEnabled(catalog, "armored")
+	local hasStealth = isDomainEnabled(catalog, "stealth")
+	local hasAir = isDomainEnabled(catalog, "air")
+	local hasBoss = isDomainEnabled(catalog, "boss")
+
+	if wave == 1 then
+		return "Opening Vanguard", {
+			{ domain = "standard", tier = 1, count = 10, stagger = 16 },
+		}
+	elseif wave == 2 then
+		return "Infantry Push", {
+			{ domain = "standard", tier = 1, count = 14, stagger = 14 },
+		}
+	elseif wave == 3 then
+		if hasSwarm then
+			return "Swarm Rush", {
+				{ domain = "swarm", tier = 1, count = 24, stagger = 8 },
+			}
+		end
+		return "Double Column", {
+			{ domain = "standard", tier = 1, count = 18, stagger = 12 },
+		}
+	elseif wave == 4 then
+		if hasFast then
+			return "Fast Raiders", {
+				{ domain = "fast", tier = 2, count = 12, stagger = 12 },
+			}
+		end
+		return "Medium March", {
+			{ domain = "standard", tier = 2, count = 12, stagger = 14 },
+		}
+	elseif wave == 5 then
+		return "Mixed Battalion", {
+			{ domain = "standard", tier = 2, count = 10, stagger = 14 },
+			{ domain = "standard", tier = 1, count = 10, stagger = 10 },
+		}
+	elseif wave == 6 then
+		if hasArmored then
+			return "Armored Advance", {
+				{ domain = "armored", tier = 3, count = 5, stagger = 24 },
+				{ domain = "standard", tier = 2, count = 6, stagger = 14 },
+			}
+		end
+		return "Heavy Infantry", {
+			{ domain = "standard", tier = 3, count = 12, stagger = 14 },
+		}
+	elseif wave == 7 then
+		if hasStealth then
+			return "Stealth Infiltrators", {
+				{ domain = "stealth", tier = 2, count = 10, stagger = 15 },
+			}
+		end
+		return "Flanking Squad", {
+			{ domain = hasFast and "fast" or "standard", tier = 2, count = 16, stagger = 11 },
+		}
+	elseif wave == 8 then
+		if hasAir then
+			return "Air Raid", {
+				{ domain = "air", tier = 1, count = 10, stagger = 14 },
+			}
+		end
+		return "Mechanized Push", {
+			{ domain = "standard", tier = 3, count = 14, stagger = 13 },
+		}
+	elseif wave == 9 then
+		return "Combined Offensive", {
+			{ domain = "standard", tier = 3, count = 10, stagger = 13 },
+			{ domain = hasFast and "fast" or "standard", tier = 2, count = 10, stagger = 10 },
+		}
+	elseif wave == 10 then
+		if hasBoss then
+			return "Boss: Titan Dreadnought", {
+				{ domain = "boss", tier = 4, count = 1, stagger = 40 },
+				{ domain = "standard", tier = 2, count = 8, stagger = 14 },
+			}
+		end
+		return "Heavy Breakthrough", {
+			{ domain = hasArmored and "armored" or "standard", tier = 4, count = 8, stagger = 18 },
+		}
+	elseif wave == 11 then
+		return "Swarm Surge", {
+			{ domain = hasSwarm and "swarm" or "standard", tier = 1, count = 36, stagger = 7 },
+			{ domain = hasFast and "fast" or "standard", tier = 2, count = 10, stagger = 10 },
+		}
+	elseif wave == 12 then
+		if hasAir then
+			return "Gunship Squadron", {
+				{ domain = "air", tier = 2, count = 10, stagger = 14 },
+				{ domain = "air", tier = 3, count = 5, stagger = 18 },
+			}
+		end
+		return "Tank Platoon", {
+			{ domain = "standard", tier = 4, count = 12, stagger = 14 },
+		}
+	elseif wave == 13 then
+		if hasStealth then
+			return "Shadow Raiders", {
+				{ domain = "stealth", tier = 3, count = 10, stagger = 13 },
+				{ domain = "stealth", tier = 2, count = 8, stagger = 13 },
+			}
+		end
+		return "Blitz Column", {
+			{ domain = hasFast and "fast" or "standard", tier = 2, count = 20, stagger = 9 },
+		}
+	elseif wave == 14 then
+		return "Armored Column", {
+			{ domain = hasArmored and "armored" or "standard", tier = 3, count = 8, stagger = 18 },
+			{ domain = hasArmored and "armored" or "standard", tier = 4, count = 5, stagger = 22 },
+		}
+	elseif wave == 15 then
+		if hasBoss then
+			local specs = {
+				{ domain = "boss", tier = 5, count = 1, stagger = 45 },
+			}
+			if hasAir then
+				specs[#specs + 1] = { domain = "air", tier = 4, count = 1, stagger = 35 }
+			end
+			specs[#specs + 1] = { domain = "standard", tier = 4, count = 8, stagger = 15 }
+			return "Boss: Juggernaut Assault", specs
+		end
+		return "Elite Siege Line", {
+			{ domain = hasArmored and "armored" or "standard", tier = 4, count = 12, stagger = 16 },
+		}
+	elseif wave <= 30 then
+		local idx = wave - 15
+		if wave == 20 then
+			local specs = {
+				{ domain = hasBoss and "boss" or "armored", tier = 4, count = 2, stagger = 45 },
+			}
+			if hasAir then
+				specs[#specs + 1] = { domain = "air", tier = 4, count = 2, stagger = 35 }
+			end
+			specs[#specs + 1] = { domain = "standard", tier = 4, count = 10, stagger = 14 }
+			return "Double Boss Onslaught", specs
+		elseif wave == 25 then
+			return "Dreadnought Vanguard", {
+				{ domain = hasBoss and "boss" or "armored", tier = 5, count = 2, stagger = 48 },
+				{ domain = hasArmored and "armored" or "standard", tier = 4, count = 10, stagger = 16 },
+			}
+		elseif wave == 30 then
+			local specs = {
+				{ domain = hasBoss and "boss" or "armored", tier = 5, count = 3, stagger = 45 },
+			}
+			if hasAir then
+				specs[#specs + 1] = { domain = "air", tier = 4, count = 3, stagger = 35 }
+			end
+			specs[#specs + 1] = { domain = hasArmored and "armored" or "standard", tier = 4, count = 12, stagger = 15 }
+			return "Final Boss Armada", specs
+		elseif (idx % 5) == 1 then
+			return "Stealth & Fast Rush", {
+				{ domain = hasStealth and "stealth" or "standard", tier = 3, count = 12 + mathFloor(idx * 0.5), stagger = 11 },
+				{ domain = hasFast and "fast" or "standard", tier = 2, count = 14 + mathFloor(idx * 0.5), stagger = 9 },
+			}
+		elseif (idx % 5) == 2 then
+			return "Air & Armor Pincer", {
+				{ domain = hasAir and "air" or "standard", tier = 3, count = 10 + mathFloor(idx * 0.4), stagger = 14 },
+				{ domain = hasArmored and "armored" or "standard", tier = 4, count = 8 + mathFloor(idx * 0.4), stagger = 18 },
+			}
+		elseif (idx % 5) == 3 then
+			return "Mega Swarm Siege", {
+				{ domain = hasSwarm and "swarm" or "standard", tier = 1, count = mathMin(50, 38 + idx), stagger = 6 },
+				{ domain = "standard", tier = 4, count = 12, stagger = 13 },
+			}
+		else
+			return "Cloaked Heavy Strike", {
+				{ domain = hasStealth and "stealth" or "standard", tier = 3, count = 14 + mathFloor(idx * 0.5), stagger = 11 },
+				{ domain = hasArmored and "armored" or "standard", tier = 4, count = 9 + mathFloor(idx * 0.4), stagger = 17 },
+			}
+		end
+	else
+		-- Endless waves (31+): relentless scaling guaranteed to overwhelm fixed arenas
+		local over = wave - 30
+		local mod5 = wave % 5
+		if mod5 == 0 then
+			local bossCount = mathMin(8, 3 + mathFloor(over / 5))
+			local specs = {
+				{ domain = hasBoss and "boss" or "armored", tier = 5, count = bossCount, stagger = 38 },
+			}
+			if hasAir then
+				specs[#specs + 1] = { domain = "air", tier = 4, count = mathMin(6, 2 + mathFloor(over / 6)), stagger = 30 }
+			end
+			specs[#specs + 1] = { domain = hasArmored and "armored" or "standard", tier = 4, count = 12, stagger = 14 }
+			return "Endless Boss Wave " .. tostring(wave), specs
+		elseif mod5 == 1 then
+			return "Endless Phantom Blitz", {
+				{ domain = hasStealth and "stealth" or "standard", tier = 3, count = mathMin(28, 18 + mathFloor(over * 0.4)), stagger = 9 },
+				{ domain = hasFast and "fast" or "standard", tier = 2, count = mathMin(28, 18 + mathFloor(over * 0.4)), stagger = 8 },
+			}
+		elseif mod5 == 2 then
+			return "Endless Sky Armada", {
+				{ domain = hasAir and "air" or "standard", tier = 3, count = mathMin(24, 14 + mathFloor(over * 0.3)), stagger = 12 },
+				{ domain = hasAir and "air" or "standard", tier = 4, count = mathMin(8, 3 + mathFloor(over / 4)), stagger = 24 },
+			}
+		elseif mod5 == 3 then
+			return "Endless Iron Phalanx", {
+				{ domain = hasBoss and "boss" or "armored", tier = 4, count = mathMin(4, 1 + mathFloor(over / 8)), stagger = 40 },
+				{ domain = hasArmored and "armored" or "standard", tier = 4, count = mathMin(22, 14 + mathFloor(over * 0.3)), stagger = 14 },
+			}
+		else
+			return "Endless All-Domain Surge", {
+				{ domain = hasBoss and "boss" or "armored", tier = 4, count = mathMin(4, 1 + mathFloor(over / 8)), stagger = 38 },
+				{ domain = hasStealth and "stealth" or "standard", tier = 3, count = 14, stagger = 10 },
+				{ domain = hasAir and "air" or "standard", tier = 3, count = 12, stagger = 12 },
+				{ domain = hasArmored and "armored" or "standard", tier = 4, count = 10, stagger = 15 },
+			}
+		end
+	end
+end
+
+local function buildWavePlan(wave)
+	local td = getTD()
+	local catalog = td.catalog
+	if not catalog then
+		return nil
+	end
+
+	local diff = catalog.difficulty or { hpMult = 1.0, bountyMult = 1.0 }
+	local hpMult = computeWaveHpMult(wave, diff.hpMult)
+	local bountyMult = computeWaveBountyMult(wave, diff.bountyMult)
+	local speedMult = computeWaveSpeedMult(wave)
+
+	local title, specs = getWaveBlueprint(wave, catalog)
+	local entries = {}
+	local domainSet = {}
+	local domainList = {}
+	local totalHp = 0
+	local bountyTotal = 0
+
+	for i = 1, #specs do
+		local spec = specs[i]
+		local creepDef = pickCreep(catalog, spec.domain, spec.tier, wave)
+		if creepDef then
+			local count = mathMax(1, mathFloor(spec.count))
+			local hp = mathMax(20, mathFloor((creepDef.baseHp or 100) * hpMult + 0.5))
+			local bounty = mathMax(1, mathFloor((creepDef.baseBounty or 8) * bountyMult + 0.5))
+			local domains = creepDef.domains or { "standard" }
+
+			entries[#entries + 1] = {
+				defName = creepDef.id,
+				name = creepDef.name or creepDef.id,
+				count = count,
+				hp = hp,
+				bounty = bounty,
+				domains = domains,
+				stagger = spec.stagger or 14,
+				creepDef = creepDef,
+			}
+
+			totalHp = totalHp + hp * count
+			bountyTotal = bountyTotal + bounty * count
+			for j = 1, #domains do
+				local d = domains[j]
+				if not domainSet[d] then
+					domainSet[d] = true
+					domainList[#domainList + 1] = d
+				end
+			end
+		end
+	end
+
+	return {
+		wave = wave,
+		title = title,
+		domains = domainList,
+		totalHp = totalHp,
+		bountyTotal = bountyTotal,
+		hpMult = hpMult,
+		bountyMult = bountyMult,
+		speedMult = speedMult,
+		entries = entries,
+	}
+end
+
+local function encodeWavePlanJson(plan)
+	if not plan then
+		return "{}"
+	end
+	local entryParts = {}
+	for i = 1, #plan.entries do
+		local e = plan.entries[i]
+		entryParts[#entryParts + 1] = table.concat({
+			"{",
+			'"defName":', jsonEscape(e.defName), ",",
+			'"name":', jsonEscape(e.name), ",",
+			'"count":', jsonNumber(e.count), ",",
+			'"hp":', jsonNumber(e.hp), ",",
+			'"domains":', jsonStringArray(e.domains),
+			"}",
+		})
+	end
+	return table.concat({
+		"{",
+		'"wave":', jsonNumber(plan.wave), ",",
+		'"title":', jsonEscape(plan.title), ",",
+		'"domains":', jsonStringArray(plan.domains), ",",
+		'"totalHp":', jsonNumber(plan.totalHp), ",",
+		'"bountyTotal":', jsonNumber(plan.bountyTotal), ",",
+		'"entries":[', table.concat(entryParts, ","), "]",
+		"}",
+	})
+end
+
+local function publishNextWavePreview(waveNum)
+	if totalWaves > 0 and waveNum > totalWaves then
+		nextWavePlan = nil
+		if spSetGameRulesParam then
+			spSetGameRulesParam("td_next_wave_json", "{}", PUBLIC_PARAM)
+		end
+		return
+	end
+	nextWavePlan = buildWavePlan(waveNum)
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_next_wave_json", encodeWavePlanJson(nextWavePlan), PUBLIC_PARAM)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Creep Spawning & Waypoint Navigation
+--------------------------------------------------------------------------------
+local function readEngineBaseSpeed(unitID, isAir, fallbackSpeed)
+	if Spring.MoveCtrl then
+		if isAir and Spring.MoveCtrl.GetAirMoveTypeData then
+			local ok, data = pcall(Spring.MoveCtrl.GetAirMoveTypeData, unitID)
+			if ok and type(data) == "table" and tonumber(data.maxSpeed) and tonumber(data.maxSpeed) > 0 then
+				return tonumber(data.maxSpeed)
+			end
+		elseif (not isAir) and Spring.MoveCtrl.GetGroundMoveTypeData then
+			local ok, data = pcall(Spring.MoveCtrl.GetGroundMoveTypeData, unitID)
+			if ok and type(data) == "table" and tonumber(data.maxSpeed) and tonumber(data.maxSpeed) > 0 then
+				return tonumber(data.maxSpeed)
+			end
+		end
+	end
+	return fallbackSpeed or 70
+end
+
+local function applyEngineSpeed(unitID, isAir, targetSpeed)
+	if not Spring.MoveCtrl or not targetSpeed or targetSpeed <= 0 then
+		return
+	end
+	if isAir and Spring.MoveCtrl.SetAirMoveTypeData then
+		pcall(Spring.MoveCtrl.SetAirMoveTypeData, unitID, { maxSpeed = targetSpeed })
+	elseif (not isAir) and Spring.MoveCtrl.SetGroundMoveTypeData then
+		pcall(Spring.MoveCtrl.SetGroundMoveTypeData, unitID, { maxSpeed = targetSpeed })
+	end
+end
+
+local function spawnCreepEntry(entry)
+	local td = getTD()
+	local arena = td.arena
+	if not arena or not arena.lanes or td.gameOver then
+		return nil
+	end
+
+	local lane = arena.lanes[entry.laneId]
+	if not lane or not lane.waypoints or #lane.waypoints == 0 then
+		return nil
+	end
+
+	local ud = UnitDefNames and UnitDefNames[entry.defName]
+	if not ud or not ud.id then
+		return nil
+	end
+
+	local isAir = ud.canFly == true
+	local sx = entry.overrideX or lane.spawn.x
+	local sz = entry.overrideZ or lane.spawn.z
+	if entry.jitterX then
+		sx = sx + entry.jitterX
+	end
+	if entry.jitterZ then
+		sz = sz + entry.jitterZ
+	end
+	local sy = (spGetGroundHeight and spGetGroundHeight(sx, sz)) or arena.baseH or 0
+
+	local wpIndex = entry.wpIndex or ((#lane.waypoints >= 2) and 2 or 1)
+	if wpIndex > #lane.waypoints then
+		wpIndex = #lane.waypoints
+	end
+	local targetWp = lane.waypoints[wpIndex]
+	local facing = facingFromDir(targetWp.x - sx, targetWp.z - sz)
+
+	local creepTeam = td.creepTeam or 1
+	local unitID = spCreateUnit(ud.id, sx, sy, sz, facing, creepTeam, false)
+	if not unitID then
+		return nil
+	end
+
+	-- Apply scaled HP
+	local scaledHp = mathMax(20, mathFloor((entry.hp or 100) + 0.5))
+	if spSetUnitMaxHealth then
+		spSetUnitMaxHealth(unitID, scaledHp)
+	end
+	if spSetUnitHealth then
+		spSetUnitHealth(unitID, scaledHp)
+	end
+
+	-- Read exact native engine speed and apply wave speed scaling cleanly
+	local nativeBase = readEngineBaseSpeed(unitID, isAir, (entry.creepDef and entry.creepDef.baseSpeed) or ud.speed or 70)
+	local speedMult = entry.speedMult or 1.0
+	local scaledSpeed = nativeBase * speedMult
+	if speedMult > 1.001 then
+		applyEngineSpeed(unitID, isAir, scaledSpeed)
+	end
+
+	-- Pacifist movement orders
+	if spGiveOrderToUnit then
+		if CMD_MOVE_STATE then
+			spGiveOrderToUnit(unitID, CMD_MOVE_STATE, { 0 }, 0)
+		end
+		if CMD_FIRE_STATE then
+			spGiveOrderToUnit(unitID, CMD_FIRE_STATE, { 0 }, 0)
+		end
+		if CMD_MOVE then
+			local ty = (spGetGroundHeight and spGetGroundHeight(targetWp.x, targetWp.z)) or sy
+			spGiveOrderToUnit(unitID, CMD_MOVE, { targetWp.x, ty, targetWp.z }, 0)
+		end
+	end
+
+	local creepDef = entry.creepDef
+	local domains = (creepDef and creepDef.domains) or { "standard" }
+	local isStealth = hasDomain(domains, "stealth") or (ud.canCloak == true)
+	local isBoss = hasDomain(domains, "boss")
+
+	local meta = {
+		unitID = unitID,
+		defName = entry.defName,
+		name = (creepDef and creepDef.name) or entry.defName,
+		creepDef = creepDef,
+		domains = domains,
+		laneId = entry.laneId,
+		wpIndex = wpIndex,
+		bounty = entry.bounty or (creepDef and creepDef.baseBounty) or 8,
+		livesCost = (creepDef and creepDef.livesCost) or 1,
+		hpMult = entry.hpMult or 1.0,
+		bountyMult = entry.bountyMult or 1.0,
+		speedMult = speedMult,
+		baseSpeed = scaledSpeed,
+		isAir = isAir,
+		isStealth = isStealth,
+		isBoss = isBoss,
+		leaked = false,
+		lastX = sx,
+		lastZ = sz,
+		stallTicks = 0,
+	}
+
+	creeps[unitID] = meta
+	activeCreepCount = activeCreepCount + 1
+	waveSpawnedAny = true
+
+	if spSetUnitRulesParam then
+		spSetUnitRulesParam(unitID, "td_creep_wave", currentWave, PUBLIC_PARAM)
+		spSetUnitRulesParam(unitID, "td_creep_bounty", meta.bounty, PUBLIC_PARAM)
+		spSetUnitRulesParam(unitID, "td_creep_boss", isBoss and 1 or 0, PUBLIC_PARAM)
+	end
+
+	if isStealth and td.RegisterStealthCreep then
+		td.RegisterStealthCreep(unitID)
+	end
+
+	return unitID
+end
+
+local function triggerDefeat(curFrame)
+	local td = getTD()
+	if td.gameOver then
+		return
+	end
+	state = "DEFEAT"
+	td.gameOver = true
+	prepRemainingFrames = 0
+	spawnQueue = {}
+
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_state", state, PUBLIC_PARAM)
+		spSetGameRulesParam("td_prep_remaining_frames", 0, PUBLIC_PARAM)
+	end
+
+	-- Silently clear remaining creeps so arena freezes cleanly
+	local toDestroy = {}
+	for uid, meta in pairs(creeps) do
+		meta.leaked = true
+		toDestroy[#toDestroy + 1] = uid
+	end
+	for i = 1, #toDestroy do
+		if isUnitAlive(toDestroy[i]) and spDestroyUnit then
+			spDestroyUnit(toDestroy[i], false, true)
+		end
+	end
+	updateCreepsAliveParam()
+
+	local survived = mathMax(0, currentWave - 1)
+	emitEvent("defeat", "DEFEAT on Wave " .. tostring(currentWave) .. "! Survived " .. tostring(survived) .. " waves.")
+	gameOverAtFrame = curFrame + GAME_OVER_DELAY_FRAMES
+	gameOverWinnerAllyTeam = td.creepAllyTeam or 1
+end
+
+local function triggerVictory(curFrame)
+	local td = getTD()
+	if td.gameOver then
+		return
+	end
+	state = "VICTORY"
+	td.gameOver = true
+	prepRemainingFrames = 0
+	spawnQueue = {}
+
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_state", state, PUBLIC_PARAM)
+		spSetGameRulesParam("td_prep_remaining_frames", 0, PUBLIC_PARAM)
+	end
+
+	emitEvent("victory", "VICTORY! Cleared all " .. tostring(totalWaves) .. " waves!")
+	gameOverAtFrame = curFrame + GAME_OVER_DELAY_FRAMES
+	gameOverWinnerAllyTeam = td.playerAllyTeam or 0
+end
+
+local function handleCreepLeak(unitID, meta, curFrame)
+	if meta.leaked then
+		return
+	end
+	meta.leaked = true
+
+	local td = getTD()
+	local cost = mathMax(1, mathFloor(meta.livesCost or 1))
+	lives = mathMax(0, lives - cost)
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_lives", lives, PUBLIC_PARAM)
+	end
+	if td.RecordStatsLeak then
+		td.RecordStatsLeak()
+	end
+
+	if spDestroyUnit and isUnitAlive(unitID) then
+		spDestroyUnit(unitID, false, true)
+	end
+
+	emitEvent("leak", meta.name .. " leaked! (-" .. tostring(cost) .. " lives, " .. tostring(lives) .. " left)")
+
+	if lives <= 0 then
+		triggerDefeat(curFrame)
+	end
+end
+
+local function updateCreepNavigation(unitID, meta, curFrame)
+	if not isUnitAlive(unitID) or meta.leaked then
+		return
+	end
+	local arena = getTD().arena
+	local lane = arena and arena.lanes and arena.lanes[meta.laneId]
+	if not lane or not lane.waypoints then
+		return
+	end
+
+	local x, _, z = spGetUnitPosition(unitID)
+	if not x or not z then
+		return
+	end
+
+	-- Leak check against lane exit
+	local exitRadius = meta.isAir and AIR_EXIT_RADIUS or GROUND_EXIT_RADIUS
+	if distSq2D(x, z, lane.exit.x, lane.exit.z) <= (exitRadius * exitRadius) then
+		handleCreepLeak(unitID, meta, curFrame)
+		return
+	end
+
+	-- Advance waypoint index when within advance radius
+	local wps = lane.waypoints
+	local wpIndex = meta.wpIndex or 1
+	local advRadius = meta.isAir and AIR_ADVANCE_RADIUS or GROUND_ADVANCE_RADIUS
+	local advSq = advRadius * advRadius
+	local advanced = false
+
+	while wpIndex < #wps do
+		local wp = wps[wpIndex]
+		if distSq2D(x, z, wp.x, wp.z) <= advSq then
+			wpIndex = wpIndex + 1
+			advanced = true
+		else
+			break
+		end
+	end
+	meta.wpIndex = wpIndex
+
+	-- Anti-stall check (ignore while paralyzed by EMP)
+	local movedSq = distSq2D(x, z, meta.lastX or x, meta.lastZ or z)
+	meta.lastX = x
+	meta.lastZ = z
+
+	local isParalyzed = false
+	if spGetUnitHealth then
+		local _, maxHp, paralyzeDmg = spGetUnitHealth(unitID)
+		if maxHp and paralyzeDmg and paralyzeDmg >= maxHp then
+			isParalyzed = true
+		end
+	end
+
+	local stalled = false
+	if not isParalyzed and movedSq < 64 then
+		meta.stallTicks = (meta.stallTicks or 0) + 1
+		if meta.stallTicks >= 2 then
+			stalled = true
+			meta.stallTicks = 0
+		end
+	else
+		meta.stallTicks = 0
+	end
+
+	local qLen = (spGetCommandQueue and spGetCommandQueue(unitID, 0)) or 0
+	if type(qLen) ~= "number" then
+		qLen = 0
+	end
+
+	if (advanced or stalled or qLen == 0) and spGiveOrderToUnit and CMD_MOVE then
+		local wp = wps[wpIndex]
+		local wy = (spGetGroundHeight and spGetGroundHeight(wp.x, wp.z)) or 0
+		spGiveOrderToUnit(unitID, CMD_MOVE, { wp.x, wy, wp.z }, 0)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Wave Lifecycle & Prep State Machine
+--------------------------------------------------------------------------------
+local function startNextWave(curFrame)
+	local td = getTD()
+	if td.gameOver then
+		return false
+	end
+
+	refreshLaneIds()
+	if #laneIds == 0 then
+		return false
+	end
+
+	local nextNum = currentWave + 1
+	if totalWaves > 0 and nextNum > totalWaves then
+		return false
+	end
+
+	local plan = nextWavePlan
+	if not plan or plan.wave ~= nextNum then
+		plan = buildWavePlan(nextNum)
+	end
+	if not plan or #plan.entries == 0 then
+		return false
+	end
+
+	currentWave = nextNum
+	state = "WAVE_ACTIVE"
+	prepRemainingFrames = 0
+	waveSpawnedAny = false
+
+	-- Schedule staggered spawns across all arena lanes
+	local laneCursor = 0
+	local laneNextFrame = {}
+	for i = 1, #laneIds do
+		laneNextFrame[laneIds[i]] = curFrame + 2
+	end
+
+	for i = 1, #plan.entries do
+		local entry = plan.entries[i]
+		local stagger = mathMax(5, mathFloor(entry.stagger or 14))
+		for cIdx = 1, entry.count do
+			laneCursor = laneCursor + 1
+			local lid = laneIds[((laneCursor - 1) % #laneIds) + 1]
+			local spawnFrame = laneNextFrame[lid]
+			laneNextFrame[lid] = spawnFrame + stagger
+
+			-- Small deterministic perpendicular spread so creeps don't stack identically
+			local spread = ((cIdx % 3) - 1) * 14
+			spawnQueue[#spawnQueue + 1] = {
+				frame = spawnFrame,
+				laneId = lid,
+				defName = entry.defName,
+				hp = entry.hp,
+				bounty = entry.bounty,
+				hpMult = plan.hpMult,
+				bountyMult = plan.bountyMult,
+				speedMult = plan.speedMult,
+				creepDef = entry.creepDef,
+				jitterX = spread,
+				jitterZ = ((cIdx % 2) == 0) and 8 or -8,
+			}
+		end
+	end
+
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_state", state, PUBLIC_PARAM)
+		spSetGameRulesParam("td_wave", currentWave, PUBLIC_PARAM)
+		spSetGameRulesParam("td_prep_remaining_frames", 0, PUBLIC_PARAM)
+	end
+	updateCreepsAliveParam()
+
+	-- Immediately publish preview for the FOLLOWING wave so players can prepare counters
+	publishNextWavePreview(currentWave + 1)
+
+	emitEvent("wave_start", "Wave " .. tostring(currentWave) .. ": " .. plan.title)
+	return true
+end
+
+local function enterPrepAfterWave(curFrame)
+	local td = getTD()
+	local catalog = td.catalog
+	local diffBounty = (catalog and catalog.difficulty and catalog.difficulty.bountyMult) or 1.0
+	local clearBonus = mathFloor((50 + currentWave * 18) * diffBounty + 0.5)
+
+	if clearBonus > 0 and spAddTeamResource then
+		spAddTeamResource(td.playerTeam or 0, "metal", clearBonus)
+		if td.AddMetalEarned then
+			td.AddMetalEarned(clearBonus)
+		end
+	end
+
+	if totalWaves > 0 and currentWave >= totalWaves then
+		triggerVictory(curFrame)
+		return
+	end
+
+	state = "PREP"
+	if prepMode == "manual" then
+		prepRemainingFrames = 0
+	elseif prepMode == "auto" then
+		prepRemainingFrames = AUTO_PREP_FRAMES
+	else
+		prepRemainingFrames = prepSeconds * SIM_FPS
+	end
+
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_state", state, PUBLIC_PARAM)
+		spSetGameRulesParam("td_prep_remaining_frames", prepRemainingFrames, PUBLIC_PARAM)
+	end
+
+	publishNextWavePreview(currentWave + 1)
+	emitEvent("wave_clear", "Wave " .. tostring(currentWave) .. " cleared! (+" .. tostring(clearBonus) .. " M)")
+end
+
+local function sendWaveNow()
+	local td = getTD()
+	if td.gameOver or state ~= "PREP" then
+		return false, "not_in_prep"
+	end
+
+	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
+
+	-- +5% early-send Metal bonus when sending early during Timed prep
+	if prepMode == "timed" and prepRemainingFrames > SIM_FPS then
+		local baseBounty = (nextWavePlan and nextWavePlan.bountyTotal) or 200
+		local earlyBonus = mathMax(10, mathFloor(baseBounty * 0.05 + 0.5))
+		if spAddTeamResource then
+			spAddTeamResource(td.playerTeam or 0, "metal", earlyBonus)
+			if td.AddMetalEarned then
+				td.AddMetalEarned(earlyBonus)
+			end
+		end
+		emitEvent("early_bonus", "Early wave bonus: +" .. tostring(earlyBonus) .. " M")
+	end
+
+	local ok = startNextWave(curFrame)
+	return ok, currentWave
+end
+
+local function setPrepMode(newMode)
+	local m = tostring(newMode or "")
+	if m ~= "timed" and m ~= "manual" and m ~= "auto" then
+		return false, "invalid_prep_mode"
+	end
+	prepMode = m
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_prep_mode", prepMode, PUBLIC_PARAM)
+	end
+
+	if state == "PREP" then
+		if prepMode == "manual" then
+			prepRemainingFrames = 0
+		elseif prepMode == "auto" then
+			if prepRemainingFrames <= 0 or prepRemainingFrames > AUTO_PREP_FRAMES then
+				prepRemainingFrames = AUTO_PREP_FRAMES
+			end
+		else
+			if prepRemainingFrames <= 0 then
+				prepRemainingFrames = prepSeconds * SIM_FPS
+			end
+		end
+		if spSetGameRulesParam then
+			spSetGameRulesParam("td_prep_remaining_frames", prepRemainingFrames, PUBLIC_PARAM)
+		end
+	end
+
+	emitEvent("prep_mode", "Prep mode: " .. prepMode)
+	return true
+end
+
+--------------------------------------------------------------------------------
+-- Gadget Callins
+--------------------------------------------------------------------------------
+function gadget:Initialize()
+	if not isTdModeEnabled() then
+		gadgetHandler:RemoveGadget(self)
+		return
+	end
+
+	active = true
+	local modOpts = (spGetModOptions and spGetModOptions()) or {}
+	local td = getTD()
+	local catalog = td.catalog
+	if not catalog then
+		local catalogMod = VFS.Include("luarules/configs/zzz_td_catalog.lua")
+		catalog = catalogMod.build(modOpts)
+		td.catalog = catalog
+	end
+
+	totalWaves = (catalog.wavePreset and catalog.wavePreset.waves) or 30
+	lives = mathMax(1, mathFloor(tonumber(modOpts.td_lives) or (catalog.difficulty and catalog.difficulty.lives) or 20))
+	maxLives = lives
+	prepSeconds = mathMax(3, mathFloor(tonumber(modOpts.td_prep_seconds) or 20))
+
+	local rawPrepMode = tostring(modOpts.td_prep_mode or "timed")
+	if rawPrepMode == "timed" or rawPrepMode == "manual" or rawPrepMode == "auto" then
+		prepMode = rawPrepMode
+	else
+		prepMode = "timed"
+	end
+
+	if prepMode == "manual" then
+		prepRemainingFrames = 0
+	elseif prepMode == "auto" then
+		prepRemainingFrames = AUTO_PREP_FRAMES
+	else
+		prepRemainingFrames = prepSeconds * SIM_FPS
+	end
+
+	state = "PREP"
+	currentWave = 0
+	creeps = {}
+	activeCreepCount = 0
+	spawnQueue = {}
+
+	td.creeps = creeps
+	td.SendWaveNow = sendWaveNow
+	td.SetPrepMode = setPrepMode
+	td.GetState = function()
+		return state
+	end
+	td.GetWavePlan = buildWavePlan
+
+	refreshLaneIds()
+
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_state", state, PUBLIC_PARAM)
+		spSetGameRulesParam("td_wave", currentWave, PUBLIC_PARAM)
+		spSetGameRulesParam("td_total_waves", totalWaves, PUBLIC_PARAM)
+		spSetGameRulesParam("td_lives", lives, PUBLIC_PARAM)
+		spSetGameRulesParam("td_max_lives", maxLives, PUBLIC_PARAM)
+		spSetGameRulesParam("td_creeps_alive", 0, PUBLIC_PARAM)
+		spSetGameRulesParam("td_prep_mode", prepMode, PUBLIC_PARAM)
+		spSetGameRulesParam("td_prep_remaining_frames", prepRemainingFrames, PUBLIC_PARAM)
+	end
+
+	publishNextWavePreview(1)
+end
+
+function gadget:GameStart()
+	if not active then
+		return
+	end
+	refreshLaneIds()
+	publishNextWavePreview(1)
+end
+
+function gadget:GameFrame(frame)
+	if not active then
+		return
+	end
+
+	-- Trigger delayed official Recoil GameOver after Victory/Defeat grace window
+	if gameOverAtFrame and frame >= gameOverAtFrame then
+		local winner = gameOverWinnerAllyTeam
+		gameOverAtFrame = nil
+		if spGameOver and winner ~= nil then
+			spGameOver({ winner })
+		end
+		return
+	end
+
+	if getTD().gameOver then
+		return
+	end
+
+	-- Process scheduled creep spawns (and deferred splitInto spawns)
+	if #spawnQueue > 0 then
+		local i = 1
+		local spawnedAnyNow = false
+		while i <= #spawnQueue do
+			local item = spawnQueue[i]
+			if item.frame <= frame then
+				spawnCreepEntry(item)
+				spawnQueue[i] = spawnQueue[#spawnQueue]
+				spawnQueue[#spawnQueue] = nil
+				spawnedAnyNow = true
+			else
+				i = i + 1
+			end
+		end
+		if spawnedAnyNow then
+			updateCreepsAliveParam()
+		end
+	end
+
+	-- Staggered 15-frame bucketed waypoint navigation & leak checks
+	local bucket = frame % NAV_BUCKET_COUNT
+	local navUnits = {}
+	for unitID in pairs(creeps) do
+		if (unitID % NAV_BUCKET_COUNT) == bucket then
+			navUnits[#navUnits + 1] = unitID
+		end
+	end
+	for i = 1, #navUnits do
+		if getTD().gameOver then
+			break
+		end
+		local unitID = navUnits[i]
+		local meta = creeps[unitID]
+		if meta then
+			updateCreepNavigation(unitID, meta, frame)
+		end
+	end
+
+	-- State machine tick
+	if state == "PREP" then
+		if prepMode == "timed" or prepMode == "auto" then
+			if frame >= 2 then
+				if prepRemainingFrames > 0 then
+					prepRemainingFrames = prepRemainingFrames - 1
+					if (frame % 5) == 0 or prepRemainingFrames <= 0 then
+						if spSetGameRulesParam then
+							spSetGameRulesParam("td_prep_remaining_frames", prepRemainingFrames, PUBLIC_PARAM)
+						end
+					end
+				end
+				if prepRemainingFrames <= 0 then
+					startNextWave(frame)
+				end
+			end
+		end
+	elseif state == "WAVE_ACTIVE" then
+		if waveSpawnedAny and activeCreepCount <= 0 and #spawnQueue == 0 then
+			enterPrepAfterWave(frame)
+		end
+	end
+end
+
+function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
+	if not active then
+		return
+	end
+	local meta = creeps[unitID]
+	if not meta then
+		return
+	end
+
+	creeps[unitID] = nil
+	activeCreepCount = mathMax(0, activeCreepCount - 1)
+
+	local td = getTD()
+	if not meta.leaked and not td.gameOver then
+		local bounty = mathMax(0, mathFloor(meta.bounty or 0))
+		if bounty > 0 and spAddTeamResource then
+			spAddTeamResource(td.playerTeam or 0, "metal", bounty)
+			if td.AddMetalEarned then
+				td.AddMetalEarned(bounty)
+			end
+		end
+		if td.RecordStatsKill then
+			td.RecordStatsKill()
+		end
+		if attackerID and td.RecordCreepKill then
+			td.RecordCreepKill(attackerID)
+		end
+
+		-- Support custom pack splitInto (e.g., BTD Bloons) deferred by 1 frame
+		local creepDef = meta.creepDef
+		if creepDef and creepDef.splitInto and creepDef.splitInto.unitId then
+			local catalog = td.catalog
+			local childId = creepDef.splitInto.unitId
+			local childCount = mathMax(1, mathFloor(creepDef.splitInto.count or 1))
+			local childDef = catalog and catalog.creepsByDef and catalog.creepsByDef[childId]
+			if childDef and (not UnitDefNames or UnitDefNames[childId]) then
+				local px, _, pz = spGetUnitPosition and spGetUnitPosition(unitID)
+				px = px or meta.lastX
+				pz = pz or meta.lastZ
+				local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
+				local childHp = mathMax(20, mathFloor((childDef.baseHp or 60) * (meta.hpMult or 1.0) + 0.5))
+				local childBounty = mathMax(1, mathFloor((childDef.baseBounty or 4) * (meta.bountyMult or 1.0) + 0.5))
+				for cIdx = 1, childCount do
+					local angle = (cIdx / childCount) * math.pi * 2
+					spawnQueue[#spawnQueue + 1] = {
+						frame = curFrame + 1,
+						laneId = meta.laneId,
+						wpIndex = meta.wpIndex,
+						defName = childDef.id,
+						hp = childHp,
+						bounty = childBounty,
+						hpMult = meta.hpMult,
+						bountyMult = meta.bountyMult,
+						speedMult = meta.speedMult,
+						creepDef = childDef,
+						overrideX = px and (px + math.cos(angle) * 18) or nil,
+						overrideZ = pz and (pz + math.sin(angle) * 18) or nil,
+					}
+				end
+			end
+		end
+	end
+
+	updateCreepsAliveParam()
+end
+
+function gadget:RecvLuaMsg(msg, playerID)
+	if not active or type(msg) ~= "string" then
+		return
+	end
+	local td = getTD()
+	if td.IsAuthorizedPlayer and not td.IsAuthorizedPlayer(playerID) then
+		return
+	end
+
+	if msg == "td_send_now" then
+		sendWaveNow()
+		return
+	end
+
+	local mode = stringMatch(msg, "^td_prep_mode:([%w_]+)$")
+	if mode then
+		setPrepMode(mode)
+		return
+	end
+end

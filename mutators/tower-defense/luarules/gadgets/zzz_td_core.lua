@@ -1,0 +1,940 @@
+function gadget:GetInfo()
+	return {
+		name = "TD Core",
+		desc = "Tower Defense core economy, tower building/selling, BAR XP + rank damage scaling, force-leveling, and strict true-sight stealth tracking.",
+		author = "Within Reason",
+		date = "2026",
+		license = "GNU GPL, v2 or later",
+		layer = -40,
+		enabled = true,
+	}
+end
+
+local function isTdModeEnabled()
+	local modOpts = (Spring.GetModOptions and Spring.GetModOptions()) or {}
+	return tostring(modOpts.td_mode or "") == "1"
+end
+
+if not gadgetHandler:IsSyncedCode() then
+	return false
+end
+
+--------------------------------------------------------------------------------
+-- Localized APIs
+--------------------------------------------------------------------------------
+local spGetModOptions = Spring.GetModOptions
+local spGetGameFrame = Spring.GetGameFrame
+local spGetTeamList = Spring.GetTeamList
+local spGetTeamInfo = Spring.GetTeamInfo
+local spGetTeamUnits = Spring.GetTeamUnits
+local spGetTeamResources = Spring.GetTeamResources
+local spSetTeamResource = Spring.SetTeamResource
+local spUseTeamResource = Spring.UseTeamResource
+local spAddTeamResource = Spring.AddTeamResource
+local spGetPlayerInfo = Spring.GetPlayerInfo
+local spGetPlayerList = Spring.GetPlayerList
+local spSetGlobalLos = Spring.SetGlobalLos
+local spSetGameRulesParam = Spring.SetGameRulesParam
+local spSetUnitRulesParam = Spring.SetUnitRulesParam
+local spCreateUnit = Spring.CreateUnit
+local spDestroyUnit = Spring.DestroyUnit
+local spValidUnitID = Spring.ValidUnitID
+local spGetUnitIsDead = Spring.GetUnitIsDead
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitExperience = Spring.GetUnitExperience
+local spSetUnitExperience = Spring.SetUnitExperience
+local spSetUnitHealth = Spring.SetUnitHealth
+local spSetUnitBlocking = Spring.SetUnitBlocking
+local spSetUnitCloak = Spring.SetUnitCloak
+local spSetUnitStealth = Spring.SetUnitStealth
+local spGetGroundHeight = Spring.GetGroundHeight
+local spSpawnCEG = Spring.SpawnCEG
+local spEcho = Spring.Echo
+
+local CMD_SELFD = CMD and CMD.SELFD
+
+local mathFloor = math.floor
+local mathMax = math.max
+local mathMin = math.min
+local mathAbs = math.abs
+local stringMatch = string.match
+local stringGsub = string.gsub
+local stringFormat = string.format
+
+--------------------------------------------------------------------------------
+-- Constants & State
+--------------------------------------------------------------------------------
+local PUBLIC_PARAM = { public = true }
+local RESOURCE_CAP = 1000000
+local DEFAULT_DETECTOR_RADIUS = 650
+local EXP_FLOAT_EPSILON = 0.0005
+
+local active = false
+local playerTeam = 0
+local creepTeam = 1
+local playerAllyTeam = 0
+local creepAllyTeam = 1
+local startMetal = 600
+
+local towers = {}       -- [unitID] = towerMeta
+local sensorTowers = {} -- [unitID] = towerMeta (subset with stealth detection)
+local stealthCreeps = {} -- [unitID] = true
+local junoRevealUntil = {} -- [unitID] = frame
+local slowedCreeps = {} -- [unitID] = { untilFrame, baseSpeed, isAir }
+local pendingDestroy = {} -- deferred non-TD startup unit cleanup
+
+local statsKills = 0
+local statsLeaks = 0
+local statsTowersBuilt = 0
+local statsTotalMetalEarned = 0
+local initialMetalSet = false
+
+--------------------------------------------------------------------------------
+-- JSON Serialization Helpers (strict JSON, Lua 5.1 safe)
+--------------------------------------------------------------------------------
+local function jsonEscape(str)
+	local s = tostring(str or "")
+	s = stringGsub(s, "\\", "\\\\")
+	s = stringGsub(s, '"', '\\"')
+	s = stringGsub(s, "\n", "\\n")
+	s = stringGsub(s, "\r", "\\r")
+	s = stringGsub(s, "\t", "\\t")
+	return '"' .. s .. '"'
+end
+
+local function jsonNumber(n)
+	local num = tonumber(n) or 0
+	if num ~= num or num == math.huge or num == -math.huge then
+		return "0"
+	end
+	if mathFloor(num) == num then
+		return stringFormat("%d", num)
+	end
+	return stringFormat("%.4f", num)
+end
+
+local function jsonStringArray(arr)
+	local parts = {}
+	if type(arr) == "table" then
+		for i = 1, #arr do
+			parts[#parts + 1] = jsonEscape(arr[i])
+		end
+	end
+	return "[" .. table.concat(parts, ",") .. "]"
+end
+
+local function computeTowerRange(tower)
+	if tower.rangeOverride and tower.rangeOverride > 0 then
+		return tower.rangeOverride
+	end
+	if tower.isSensor and tower.detectorRadius and tower.detectorRadius > 0 then
+		return tower.detectorRadius
+	end
+	local ud = UnitDefNames and UnitDefNames[tower.id]
+	if ud then
+		local bestRange = 0
+		if type(ud.weapons) == "table" and WeaponDefs then
+			for i = 1, #ud.weapons do
+				local w = ud.weapons[i]
+				local wd = w and w.weaponDef and WeaponDefs[w.weaponDef]
+				local r = wd and tonumber(wd.range)
+				if r and r > bestRange then
+					bestRange = r
+				end
+			end
+		end
+		if bestRange > 0 then
+			return mathFloor(bestRange + 0.5)
+		end
+		if tonumber(ud.maxWeaponRange) and tonumber(ud.maxWeaponRange) > 0 then
+			return mathFloor(tonumber(ud.maxWeaponRange) + 0.5)
+		end
+		if tonumber(ud.radarDistance) and tonumber(ud.radarDistance) > 0 then
+			return mathFloor(tonumber(ud.radarDistance) + 0.5)
+		end
+		if tonumber(ud.sightDistance) and tonumber(ud.sightDistance) > 0 then
+			return mathFloor(tonumber(ud.sightDistance) + 0.5)
+		end
+	end
+	return 450
+end
+
+local function encodeCatalogJson(catalog)
+	local list = (catalog and catalog.towerList) or {}
+	local items = {}
+	for i = 1, #list do
+		local t = list[i]
+		local ud = UnitDefNames and UnitDefNames[t.id]
+		local unitDefID = (ud and ud.id) or 0
+		local fp = t.footprint or { 2, 2 }
+		local range = computeTowerRange(t)
+		local entry = table.concat({
+			"{",
+			'"id":', jsonEscape(t.id), ",",
+			'"name":', jsonEscape(t.name or t.id), ",",
+			'"category":', jsonEscape(t.category or "basic"), ",",
+			'"cost":', jsonNumber(t.cost or 100), ",",
+			'"footprint":[', jsonNumber(fp[1] or 2), ",", jsonNumber(fp[2] or 2), "],",
+			'"range":', jsonNumber(range), ",",
+			'"counters":', jsonStringArray(t.counters), ",",
+			'"levelCostMult":', jsonNumber(t.levelCostMult or 0.65), ",",
+			'"sellRefundRatio":', jsonNumber(t.sellRefundRatio or 0.75), ",",
+			'"isSensor":', (t.isSensor and "true" or "false"), ",",
+			'"detectorRadius":', jsonNumber(t.detectorRadius or 0), ",",
+			'"description":', jsonEscape(t.description or ""), ",",
+			'"unitDefID":', jsonNumber(unitDefID),
+			"}",
+		})
+		items[#items + 1] = entry
+	end
+	return "[" .. table.concat(items, ",") .. "]"
+end
+
+--------------------------------------------------------------------------------
+-- Shared Helpers
+--------------------------------------------------------------------------------
+local function getTD()
+	GG = GG or {}
+	GG.TD = GG.TD or {}
+	return GG.TD
+end
+
+local function getCatalog()
+	local td = getTD()
+	if not td.catalog then
+		local modOpts = (spGetModOptions and spGetModOptions()) or {}
+		local catalogMod = VFS.Include("luarules/configs/zzz_td_catalog.lua")
+		td.catalog = catalogMod.build(modOpts)
+	end
+	return td.catalog
+end
+
+local function isUnitAlive(unitID)
+	if not unitID or not spValidUnitID or not spValidUnitID(unitID) then
+		return false
+	end
+	if spGetUnitIsDead and spGetUnitIsDead(unitID) then
+		return false
+	end
+	return true
+end
+
+local function emitEvent(kind, msg)
+	local frame = (spGetGameFrame and spGetGameFrame()) or 0
+	local cleanKind = stringGsub(tostring(kind or "info"), ":", "_")
+	local cleanMsg = tostring(msg or "")
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_last_event", tostring(frame) .. ":" .. cleanKind .. ":" .. cleanMsg, PUBLIC_PARAM)
+	end
+end
+
+local function spawnSafeCeg(cegName, x, y, z)
+	if spSpawnCEG and x and z then
+		pcall(spSpawnCEG, cegName, x, y or 0, z)
+	end
+end
+
+local function resolveTeams(modOpts)
+	local gaiaTeamID = (Spring.GetGaiaTeamID and Spring.GetGaiaTeamID()) or -1
+	local pTeam = tonumber(modOpts.td_player_team)
+	if pTeam == nil then
+		pTeam = 0
+	end
+	local cTeam = tonumber(modOpts.td_creep_team)
+	if cTeam == nil and spGetTeamList then
+		local teamList = spGetTeamList()
+		if teamList then
+			for i = 1, #teamList do
+				local tid = teamList[i]
+				if tid ~= pTeam and tid ~= gaiaTeamID then
+					cTeam = tid
+					break
+				end
+			end
+		end
+	end
+	if cTeam == nil then
+		cTeam = (pTeam == 0) and 1 or 0
+	end
+
+	playerTeam = pTeam
+	creepTeam = cTeam
+
+	if spGetTeamInfo then
+		local _, _, _, _, _, pAlly = spGetTeamInfo(playerTeam, false)
+		if pAlly ~= nil then
+			playerAllyTeam = pAlly
+		end
+		local _, _, _, _, _, cAlly = spGetTeamInfo(creepTeam, false)
+		if cAlly ~= nil then
+			creepAllyTeam = cAlly
+		end
+	end
+end
+
+local function isAuthorizedPlayer(playerID)
+	if playerID == nil or not spGetPlayerInfo then
+		return false
+	end
+	local _, _, spectator, teamID = spGetPlayerInfo(playerID, false)
+	if not spectator and teamID == playerTeam then
+		return true
+	end
+	-- In headless observer/single-AI-team test setups, playerTeam is NullAI with zero human players
+	if spectator and spGetTeamInfo then
+		local _, _, _, isAI = spGetTeamInfo(playerTeam, false)
+		if isAI then
+			local hasHumanOnPlayerTeam = false
+			if spGetPlayerList then
+				local plist = spGetPlayerList(playerTeam, true)
+				if plist then
+					for i = 1, #plist do
+						local _, _, pSpec = spGetPlayerInfo(plist[i], false)
+						if not pSpec then
+							hasHumanOnPlayerTeam = true
+							break
+						end
+					end
+				end
+			end
+			if not hasHumanOnPlayerTeam then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function refreshTeamEconomy(setInitial)
+	if not spSetTeamResource then
+		return
+	end
+	spSetTeamResource(playerTeam, "ms", RESOURCE_CAP)
+	spSetTeamResource(playerTeam, "es", RESOURCE_CAP)
+	spSetTeamResource(playerTeam, "e", RESOURCE_CAP)
+	if setInitial and not initialMetalSet then
+		initialMetalSet = true
+		spSetTeamResource(playerTeam, "m", startMetal)
+		statsTotalMetalEarned = startMetal
+		if spSetGameRulesParam then
+			spSetGameRulesParam("td_stats_total_metal_earned", statsTotalMetalEarned, PUBLIC_PARAM)
+		end
+	end
+	if creepTeam ~= playerTeam then
+		spSetTeamResource(creepTeam, "m", 0)
+		spSetTeamResource(creepTeam, "e", 0)
+	end
+end
+
+local function addMetalEarned(amount)
+	local delta = mathFloor(tonumber(amount) or 0)
+	if delta <= 0 then
+		return
+	end
+	statsTotalMetalEarned = statsTotalMetalEarned + delta
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_stats_total_metal_earned", statsTotalMetalEarned, PUBLIC_PARAM)
+	end
+end
+
+local function recordStatsKill()
+	statsKills = statsKills + 1
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_stats_kills", statsKills, PUBLIC_PARAM)
+	end
+end
+
+local function recordStatsLeak()
+	statsLeaks = statsLeaks + 1
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_stats_leaks", statsLeaks, PUBLIC_PARAM)
+	end
+end
+
+local function sweepStartupUnits()
+	if not (spGetTeamUnits and spDestroyUnit) then
+		return
+	end
+	local td = getTD()
+	local creepsMap = td.creeps or {}
+	local wallsMap = td.wallUnits or {}
+
+	local teamsToSweep = { playerTeam }
+	if creepTeam ~= playerTeam then
+		teamsToSweep[#teamsToSweep + 1] = creepTeam
+	end
+
+	for tIdx = 1, #teamsToSweep do
+		local tid = teamsToSweep[tIdx]
+		local units = spGetTeamUnits(tid)
+		if units then
+			for i = 1, #units do
+				local u = units[i]
+				if isUnitAlive(u) and not towers[u] and not creepsMap[u] and not wallsMap[u] then
+					local udID = spGetUnitDefID and spGetUnitDefID(u)
+					local ud = udID and UnitDefs and UnitDefs[udID]
+					local role = ud and ud.customParams and tostring(ud.customParams.td_role or "") or ""
+					if role ~= "tower" and role ~= "creep" and role ~= "wall" then
+						spDestroyUnit(u, false, true)
+					end
+				end
+			end
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Tower UnitRulesParams & XP Sync
+--------------------------------------------------------------------------------
+local function computeRankWithEpsilon(catalog, exp)
+	local e = (tonumber(exp) or 0) + 0.0001
+	return catalog.getRankForExp(e)
+end
+
+local function syncTowerUnitParams(unitID, meta)
+	if not spSetUnitRulesParam or not meta or not isUnitAlive(unitID) then
+		return
+	end
+	local catalog = getCatalog()
+	local rank = mathMax(0, mathMin(catalog.maxRank or 10, meta.rank or 0))
+	local dmgMult = 1.0 + 0.10 * rank
+	local exp = meta.exp or 0
+	local levelCost = catalog.getLevelUpCost(meta.defName, rank, exp)
+	local sellRefund = catalog.getSellRefund(meta.defName, meta.investedMetal)
+	local dmgRounded = mathFloor((meta.damageDealt or 0) + 0.5)
+
+	spSetUnitRulesParam(unitID, "td_rank", rank, PUBLIC_PARAM)
+	spSetUnitRulesParam(unitID, "td_dmg_mult", dmgMult, PUBLIC_PARAM)
+	spSetUnitRulesParam(unitID, "td_invested_metal", mathFloor(meta.investedMetal or meta.cost or 0), PUBLIC_PARAM)
+	spSetUnitRulesParam(unitID, "td_levelup_cost", levelCost, PUBLIC_PARAM)
+	spSetUnitRulesParam(unitID, "td_sell_refund", sellRefund, PUBLIC_PARAM)
+	spSetUnitRulesParam(unitID, "td_kills", meta.kills or 0, PUBLIC_PARAM)
+	spSetUnitRulesParam(unitID, "td_damage_dealt", dmgRounded, PUBLIC_PARAM)
+	spSetUnitRulesParam(unitID, "td_tower_id", meta.defName, PUBLIC_PARAM)
+	meta.lastReportedDmg = dmgRounded
+end
+
+local function checkTowerOrganicXp(unitID, meta, catalog)
+	if not spGetUnitExperience or not isUnitAlive(unitID) then
+		return
+	end
+	local exp = spGetUnitExperience(unitID) or 0
+	local detectedRank = computeRankWithEpsilon(catalog, exp)
+	local prevRank = meta.rank or 0
+	local rankChanged = detectedRank > prevRank
+	local expChanged = mathAbs(exp - (meta.exp or 0)) >= 0.005
+
+	if rankChanged then
+		meta.rank = detectedRank
+	end
+	if rankChanged or expChanged then
+		meta.exp = exp
+		syncTowerUnitParams(unitID, meta)
+	end
+	if rankChanged then
+		local wy = (spGetGroundHeight and spGetGroundHeight(meta.x, meta.z)) or 0
+		spawnSafeCeg("commander-levelup", meta.x, wy + 18, meta.z)
+		emitEvent("rankup", meta.name .. " reached Rank " .. tostring(meta.rank) .. "!")
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Synced Tower Actions (Build / LevelUp / Sell)
+--------------------------------------------------------------------------------
+local function buildTower(defName, wx, wz, facing)
+	local td = getTD()
+	if td.gameOver then
+		return nil, "game_over"
+	end
+	local catalog = getCatalog()
+	local tower = catalog and catalog.towersByDef and catalog.towersByDef[defName]
+	if not tower then
+		emitEvent("warn", "Tower unavailable: " .. tostring(defName))
+		return nil, "invalid_tower"
+	end
+	local ud = UnitDefNames and UnitDefNames[defName]
+	if not ud or not ud.id then
+		emitEvent("warn", "Tower UnitDef missing: " .. tostring(defName))
+		return nil, "missing_unitdef"
+	end
+
+	local validateFn = td.ValidateBuildPos
+	local ok, snapX, snapZ, reason
+	if validateFn then
+		ok, snapX, snapZ, reason = validateFn(defName, wx, wz, facing)
+	else
+		ok, snapX, snapZ, reason = false, wx, wz, "arena_not_ready"
+	end
+	if not ok then
+		emitEvent("warn", "Cannot build " .. (tower.name or defName) .. ": " .. tostring(reason))
+		return nil, reason
+	end
+
+	local cost = mathMax(0, mathFloor(tonumber(tower.cost) or 100))
+	local curMetal = (spGetTeamResources and spGetTeamResources(playerTeam, "metal")) or 0
+	if curMetal < cost then
+		emitEvent("warn", "Not enough Metal for " .. (tower.name or defName) .. " (" .. tostring(cost) .. " M required)")
+		return nil, "insufficient_metal"
+	end
+
+	if cost > 0 and spUseTeamResource then
+		local used = spUseTeamResource(playerTeam, "metal", cost)
+		if used == false then
+			emitEvent("warn", "Not enough Metal for " .. (tower.name or defName))
+			return nil, "insufficient_metal"
+		end
+	end
+
+	local arena = td.arena
+	local wy = (spGetGroundHeight and spGetGroundHeight(snapX, snapZ)) or (arena and arena.padH) or 0
+	local f = mathFloor(tonumber(facing) or 0) % 4
+	local unitID = spCreateUnit(ud.id, snapX, wy, snapZ, f, playerTeam, false)
+	if not unitID then
+		if cost > 0 and spAddTeamResource then
+			spAddTeamResource(playerTeam, "metal", cost)
+		end
+		emitEvent("warn", "Failed to spawn " .. (tower.name or defName))
+		return nil, "create_failed"
+	end
+
+	if spSetUnitHealth then
+		spSetUnitHealth(unitID, { build = 1.0 })
+	end
+	if spSetUnitBlocking then
+		spSetUnitBlocking(unitID, true, true, true)
+	end
+
+	local isSensor = tower.isSensor == true
+	local detectorRadius = tonumber(tower.detectorRadius) or (isSensor and DEFAULT_DETECTOR_RADIUS or 0)
+	local meta = {
+		unitID = unitID,
+		defName = defName,
+		defID = ud.id,
+		name = tower.name or defName,
+		category = tower.category or "basic",
+		cost = cost,
+		investedMetal = cost,
+		rank = 0,
+		exp = 0,
+		kills = 0,
+		damageDealt = 0,
+		lastReportedDmg = 0,
+		isSensor = isSensor,
+		detectorRadius = detectorRadius,
+		sellRefundRatio = tower.sellRefundRatio or 0.75,
+		x = snapX,
+		z = snapZ,
+	}
+
+	towers[unitID] = meta
+	if isSensor then
+		sensorTowers[unitID] = meta
+	end
+
+	syncTowerUnitParams(unitID, meta)
+
+	statsTowersBuilt = statsTowersBuilt + 1
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_stats_towers_built", statsTowersBuilt, PUBLIC_PARAM)
+	end
+
+	spawnSafeCeg("commander-spawn", snapX, wy + 12, snapZ)
+	emitEvent("build", "Built " .. meta.name .. " (-" .. tostring(cost) .. " M)")
+	return unitID, "ok"
+end
+
+local function levelUpTower(unitID)
+	local td = getTD()
+	if td.gameOver then
+		return false, "game_over"
+	end
+	local uid = tonumber(unitID)
+	local meta = uid and towers[uid]
+	if not meta or not isUnitAlive(uid) then
+		return false, "invalid_tower"
+	end
+
+	local catalog = getCatalog()
+	local maxRank = catalog.maxRank or 10
+	local exp = (spGetUnitExperience and spGetUnitExperience(uid)) or meta.exp or 0
+	local rank = mathMax(meta.rank or 0, computeRankWithEpsilon(catalog, exp))
+	meta.rank = rank
+	meta.exp = exp
+
+	if rank >= maxRank then
+		syncTowerUnitParams(uid, meta)
+		emitEvent("warn", meta.name .. " is already at max Rank " .. tostring(maxRank))
+		return false, "max_rank"
+	end
+
+	local cost = catalog.getLevelUpCost(meta.defName, rank, exp)
+	local curMetal = (spGetTeamResources and spGetTeamResources(playerTeam, "metal")) or 0
+	if curMetal < cost then
+		emitEvent("warn", "Need " .. tostring(cost) .. " M to level up " .. meta.name)
+		return false, "insufficient_metal"
+	end
+
+	if cost > 0 and spUseTeamResource then
+		local used = spUseTeamResource(playerTeam, "metal", cost)
+		if used == false then
+			return false, "insufficient_metal"
+		end
+	end
+
+	local targetRank = rank + 1
+	local thresholds = catalog.rankThresholds or {}
+	local targetExp = (thresholds[targetRank] or (exp + 0.5)) + EXP_FLOAT_EPSILON
+	if spSetUnitExperience then
+		spSetUnitExperience(uid, targetExp)
+	end
+
+	meta.rank = targetRank
+	meta.exp = targetExp
+	meta.investedMetal = (meta.investedMetal or meta.cost or 0) + cost
+	syncTowerUnitParams(uid, meta)
+
+	local wy = (spGetGroundHeight and spGetGroundHeight(meta.x, meta.z)) or 0
+	spawnSafeCeg("commander-levelup", meta.x, wy + 18, meta.z)
+	emitEvent("levelup", meta.name .. " upgraded to Rank " .. tostring(targetRank) .. " (-" .. tostring(cost) .. " M)")
+	return true, targetRank, cost
+end
+
+local function sellTower(unitID)
+	local td = getTD()
+	if td.gameOver then
+		return false, "game_over"
+	end
+	local uid = tonumber(unitID)
+	local meta = uid and towers[uid]
+	if not meta or not isUnitAlive(uid) then
+		return false, "invalid_tower"
+	end
+
+	local catalog = getCatalog()
+	local refund = catalog.getSellRefund(meta.defName, meta.investedMetal)
+	if refund > 0 and spAddTeamResource then
+		spAddTeamResource(playerTeam, "metal", refund)
+	end
+
+	local name = meta.name
+	towers[uid] = nil
+	sensorTowers[uid] = nil
+	if spDestroyUnit then
+		spDestroyUnit(uid, false, true)
+	end
+
+	emitEvent("sell", "Sold " .. name .. " (+" .. tostring(refund) .. " M)")
+	return true, refund
+end
+
+local function recordCreepKill(attackerID)
+	if not attackerID then
+		return
+	end
+	local meta = towers[attackerID]
+	if not meta or not isUnitAlive(attackerID) then
+		return
+	end
+	meta.kills = (meta.kills or 0) + 1
+	local catalog = getCatalog()
+	checkTowerOrganicXp(attackerID, meta, catalog)
+	syncTowerUnitParams(attackerID, meta)
+end
+
+--------------------------------------------------------------------------------
+-- Strict True-Sight Stealth Tracker
+--------------------------------------------------------------------------------
+local function registerStealthCreep(unitID)
+	if not unitID or not isUnitAlive(unitID) then
+		return
+	end
+	stealthCreeps[unitID] = true
+	if spSetUnitCloak then
+		spSetUnitCloak(unitID, true, 4)
+	end
+	if spSetUnitStealth then
+		spSetUnitStealth(unitID, true)
+	end
+	if spSetUnitRulesParam then
+		spSetUnitRulesParam(unitID, "td_stealth_revealed", 0, PUBLIC_PARAM)
+	end
+end
+
+local function updateStealthCreeps(curFrame)
+	for unitID in pairs(stealthCreeps) do
+		if not isUnitAlive(unitID) then
+			stealthCreeps[unitID] = nil
+			junoRevealUntil[unitID] = nil
+		else
+			local revealed = (junoRevealUntil[unitID] ~= nil and junoRevealUntil[unitID] > curFrame)
+			if not revealed and spGetUnitPosition then
+				local cx, _, cz = spGetUnitPosition(unitID)
+				if cx and cz then
+					for sUid, sMeta in pairs(sensorTowers) do
+						if not isUnitAlive(sUid) then
+							sensorTowers[sUid] = nil
+						else
+							local r = sMeta.detectorRadius or DEFAULT_DETECTOR_RADIUS
+							local dx = cx - sMeta.x
+							local dz = cz - sMeta.z
+							if (dx * dx + dz * dz) <= (r * r) then
+								revealed = true
+								break
+							end
+						end
+					end
+				end
+			end
+
+			if revealed then
+				if spSetUnitCloak then
+					spSetUnitCloak(unitID, false)
+				end
+				if spSetUnitStealth then
+					spSetUnitStealth(unitID, false)
+				end
+				if spSetUnitRulesParam then
+					spSetUnitRulesParam(unitID, "td_stealth_revealed", 1, PUBLIC_PARAM)
+				end
+			else
+				if spSetUnitCloak then
+					spSetUnitCloak(unitID, true, 4)
+				end
+				if spSetUnitStealth then
+					spSetUnitStealth(unitID, true)
+				end
+				if spSetUnitRulesParam then
+					spSetUnitRulesParam(unitID, "td_stealth_revealed", 0, PUBLIC_PARAM)
+				end
+			end
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Gadget Callins
+--------------------------------------------------------------------------------
+function gadget:Initialize()
+	if not isTdModeEnabled() then
+		gadgetHandler:RemoveGadget(self)
+		return
+	end
+
+	active = true
+	local modOpts = (spGetModOptions and spGetModOptions()) or {}
+	resolveTeams(modOpts)
+
+	local catalog = getCatalog()
+	startMetal = tonumber(modOpts.td_start_metal) or (catalog.difficulty and catalog.difficulty.startMetal) or 600
+	statsTotalMetalEarned = startMetal
+
+	local td = getTD()
+	td.playerTeam = playerTeam
+	td.creepTeam = creepTeam
+	td.playerAllyTeam = playerAllyTeam
+	td.creepAllyTeam = creepAllyTeam
+	td.startMetal = startMetal
+	td.towers = towers
+	td.sensorTowers = sensorTowers
+	td.stealthCreeps = stealthCreeps
+	td.junoRevealUntil = junoRevealUntil
+	td.slowedCreeps = slowedCreeps
+	td.creeps = td.creeps or {}
+	td.wallUnits = td.wallUnits or {}
+	td.gameOver = false
+
+	td.BuildTower = buildTower
+	td.LevelUpTower = levelUpTower
+	td.SellTower = sellTower
+	td.EmitEvent = emitEvent
+	td.IsAuthorizedPlayer = isAuthorizedPlayer
+	td.AddMetalEarned = addMetalEarned
+	td.RecordStatsKill = recordStatsKill
+	td.RecordStatsLeak = recordStatsLeak
+	td.RecordCreepKill = recordCreepKill
+	td.RegisterStealthCreep = registerStealthCreep
+	td.SyncTowerParams = syncTowerUnitParams
+	td.JsonEscape = jsonEscape
+	td.JsonNumber = jsonNumber
+	td.JsonStringArray = jsonStringArray
+
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_stats_kills", 0, PUBLIC_PARAM)
+		spSetGameRulesParam("td_stats_leaks", 0, PUBLIC_PARAM)
+		spSetGameRulesParam("td_stats_towers_built", 0, PUBLIC_PARAM)
+		spSetGameRulesParam("td_stats_total_metal_earned", statsTotalMetalEarned, PUBLIC_PARAM)
+		spSetGameRulesParam("td_last_event", "0:init:Tower Defense initialized", PUBLIC_PARAM)
+		spSetGameRulesParam("td_catalog_json", encodeCatalogJson(catalog), PUBLIC_PARAM)
+	end
+end
+
+function gadget:GameStart()
+	if not active then
+		return
+	end
+	if spSetGlobalLos then
+		pcall(spSetGlobalLos, playerAllyTeam, true)
+	end
+	sweepStartupUnits()
+	refreshTeamEconomy(true)
+	if spSetGameRulesParam then
+		spSetGameRulesParam("td_catalog_json", encodeCatalogJson(getCatalog()), PUBLIC_PARAM)
+	end
+end
+
+function gadget:GameFrame(frame)
+	if not active then
+		return
+	end
+
+	-- Process any deferred destruction of non-TD startup units (e.g. default Commanders)
+	if #pendingDestroy > 0 then
+		for i = 1, #pendingDestroy do
+			local u = pendingDestroy[i]
+			if isUnitAlive(u) then
+				spDestroyUnit(u, false, true)
+			end
+		end
+		pendingDestroy = {}
+	end
+
+	if frame <= 2 then
+		if spSetGlobalLos then
+			pcall(spSetGlobalLos, playerAllyTeam, true)
+		end
+		sweepStartupUnits()
+		refreshTeamEconomy(not initialMetalSet)
+	end
+
+	if frame > 0 and (frame % 30) == 0 then
+		refreshTeamEconomy(false)
+	end
+
+	if frame > 0 and (frame % 10) == 0 then
+		updateStealthCreeps(frame)
+	end
+
+	if frame > 0 and (frame % 15) == 0 then
+		local catalog = getCatalog()
+		for uid, meta in pairs(towers) do
+			if not isUnitAlive(uid) then
+				towers[uid] = nil
+				sensorTowers[uid] = nil
+			else
+				checkTowerOrganicXp(uid, meta, catalog)
+			end
+		end
+	end
+end
+
+function gadget:UnitCreated(unitID, unitDefID, unitTeam)
+	if not active then
+		return
+	end
+	local frame = (spGetGameFrame and spGetGameFrame()) or 0
+	if frame <= 5 and (unitTeam == playerTeam or unitTeam == creepTeam) then
+		local td = getTD()
+		local creepsMap = td.creeps or {}
+		local wallsMap = td.wallUnits or {}
+		if not towers[unitID] and not creepsMap[unitID] and not wallsMap[unitID] then
+			local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
+			local role = ud and ud.customParams and tostring(ud.customParams.td_role or "") or ""
+			if role ~= "tower" and role ~= "creep" and role ~= "wall" then
+				pendingDestroy[#pendingDestroy + 1] = unitID
+			end
+		end
+	end
+end
+
+function gadget:UnitDestroyed(unitID)
+	if not active then
+		return
+	end
+	towers[unitID] = nil
+	sensorTowers[unitID] = nil
+	stealthCreeps[unitID] = nil
+	junoRevealUntil[unitID] = nil
+	slowedCreeps[unitID] = nil
+end
+
+function gadget:AllowFeatureCreation()
+	if not active then
+		return true
+	end
+	return false
+end
+
+function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID)
+	if not active then
+		return true
+	end
+	if CMD_SELFD and cmdID == CMD_SELFD and unitTeam == playerTeam and towers[unitID] then
+		return false
+	end
+	return true
+end
+
+function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, projectileID, attackerID, attackerDefID, attackerTeam)
+	if not active then
+		return damage, 1.0
+	end
+
+	local td = getTD()
+	local wallsMap = td.wallUnits or {}
+	if wallsMap[unitID] or unitTeam == playerTeam then
+		return 0, 0
+	end
+
+	if attackerID and attackerTeam == playerTeam and unitTeam == creepTeam then
+		local meta = towers[attackerID]
+		if meta then
+			local mult = 1.0 + 0.10 * (meta.rank or 0)
+			local scaled = (damage or 0) * mult
+			if not paralyzer and scaled > 0 then
+				meta.damageDealt = (meta.damageDealt or 0) + scaled
+				local rounded = mathFloor(meta.damageDealt + 0.5)
+				if rounded ~= meta.lastReportedDmg and spSetUnitRulesParam then
+					meta.lastReportedDmg = rounded
+					spSetUnitRulesParam(attackerID, "td_damage_dealt", rounded, PUBLIC_PARAM)
+				end
+			end
+			return scaled, 1.0
+		end
+	end
+
+	return damage, 1.0
+end
+
+function gadget:RecvLuaMsg(msg, playerID)
+	if not active or type(msg) ~= "string" then
+		return
+	end
+	if not isAuthorizedPlayer(playerID) then
+		return
+	end
+
+	local defName, wxStr, wzStr, fStr = stringMatch(msg, "^td_build:([^:]+):([^:]+):([^:]+):?([^:]*)$")
+	if defName then
+		local wx = tonumber(wxStr)
+		local wz = tonumber(wzStr)
+		local facing = tonumber(fStr) or 0
+		if wx and wz then
+			buildTower(defName, wx, wz, facing)
+		end
+		return
+	end
+
+	local lvlUnitStr = stringMatch(msg, "^td_levelup:(%d+)$")
+	if lvlUnitStr then
+		levelUpTower(tonumber(lvlUnitStr))
+		return
+	end
+
+	local sellUnitStr = stringMatch(msg, "^td_sell:(%d+)$")
+	if sellUnitStr then
+		sellTower(tonumber(sellUnitStr))
+		return
+	end
+end
