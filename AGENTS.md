@@ -1,6 +1,30 @@
 # Within Reason — Coding Agent Guide
 
-Welcome to `within-reason`, a self-hosted Beyond All Reason (BAR) multiplayer hub for custom lobbies, 5v5 Summoner's Rift MOBA mode, and `.sdfz` replay resume.
+Welcome to `within-reason`, a self-hosted Beyond All Reason (BAR) multiplayer hub for custom lobbies, Co-op Tower Defense, 5v5 Summoner's Rift MOBA mode, and `.sdfz` replay resume.
+
+---
+
+## Investigating Match Bugs, Logs & Balance Telemetry?
+
+> **Read [`docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) first.**
+
+Every played match is archived on the server (`/data/match-archive/<matchId>/`, 10 GiB rolling FIFO + pins) with `.sdfz` replays, sanitized scripts, server logs, mid-game `!bug`/`!balance`/`!ui`/`!lag` & `F9` widget reports (including client console errors), passive balance telemetry, and post-game player interviews.
+
+- Fetch and inspect live match data via the Bearer-authenticated Machine API CLI (`scripts/fetch-match-report.mjs`):
+  ```bash
+  # Note: non-interactive shells don't source ~/.bashrc automatically; load WITHIN_REASON_* without printing secrets:
+  bash -c '
+    eval "$(grep -E "^[[:space:]]*export[[:space:]]+WITHIN_REASON_(ADMIN_TOKEN|URL)=" ~/.bashrc 2>/dev/null || true)"
+    node scripts/fetch-match-report.mjs --list --limit 10
+  '
+  # Or when WITHIN_REASON_URL & WITHIN_REASON_ADMIN_TOKEN are set in env or git-ignored .env.local:
+  npm run fetch:matches -- --list --mode td --has-reports --limit 10
+  npm run fetch:matches -- --inspect <matchId>
+  npm run fetch:matches -- --summary --mode td --days 14
+  npm run fetch:matches -- --download <matchId> --out .test-sandbox/diag
+  ```
+- **Local client diagnostics (read-only):** Check `~/.within-reason/launcher.log` for recent launch sessions (`isolatedDir=/tmp/within-reason-launch-*`) and inspect `/tmp/within-reason-launch-*/infolog.txt` and `demos/*.sdfz`.
+- **Never print or log `WITHIN_REASON_ADMIN_TOKEN`** (or `WITHIN_REASON_HOST_SECRET`) in chat, stdout, or commits.
 
 ---
 
@@ -48,14 +72,25 @@ Contributing a new custom unit or building is designed to be **zero-conflict**:
 | :--- | :--- |
 | `mutators/units/<unit_id>/` | Drop-in standalone custom units & buildings (auto-discovered via `unit.json`) |
 | `mutators/features/tier-start/` | Tier Start (T2/T3/T4 skip-start) feature pack (`zzz_tier_start_config.lua` + `zzz_tier_start.lua`) |
+| `mutators/features/telemetry/` | Universal in-game bug reporter widget (`gui_wr_bug_report.lua`) & passive telemetry gadget (`zzz_wr_telemetry.lua`), auto-injected into all custom matches |
+| `mutators/tower-defense/` | Co-op Tower Defense game mode (`pack.json`, sculpted arena, wave/tower/ability gadgets, clean-mode HUD) |
 | `mutators/moba-rift/` | Full 5v5 MOBA game mode (`pack.json` with `kind: "mode"`) |
-| `shared/src/types.ts` | Shared REST, WebSocket, room state, Tier Start, and custom unit manifest contracts |
+| `shared/src/types.ts` | Shared REST, WebSocket, room state, Tier Start, custom unit, archive, telemetry, and Admin API contracts |
+| `server/src/archive/` | `MatchArchiveService` (10 GiB rolling archive, redaction, `.zip` bundles, analytics) & `/api/admin/*` + interview routes (`adminRoutes.ts`) |
+| `server/src/orchestrator/` | `MatchRunner`, `AutohostUdpServer` (`GAME_LUAMSG`), `MatchReportingSession`, and `scriptGenerator.ts` |
 | `server/src/mutators/` | `MutatorService`, unit validator (`unitValidator.ts`), CLI validators, deterministic `.sdz` builder |
 | `web/src/components/ModOptionsPanel.ts` | Custom Units Manager modal, Tier Start controls, mode filtering, per-unit options drawer |
+| `web/src/components/AdminPortal.ts` | `/admin` (`#admin`) Match Archive & Telemetry Portal UI |
+| `web/src/components/PostGameInterview.ts` | Optional, dismissible post-game lobby feedback card |
+| `scripts/fetch-match-report.mjs` | Zero-popup Bearer-token CLI for querying/inspecting/downloading archived matches (`npm run fetch:matches`) |
 | `scripts/validate-custom-units.mjs` | Zero-BAR-required static + `.sdz` validator (`npm run validate:units`) |
 | `scripts/verify-unit-engine.mjs` | Isolated headless Recoil smoke verifier (`npm run verify:unit -- <id>`) |
 | `scripts/verify-tier-start.mjs` | Isolated headless Recoil + `BARb` Tier Start verifier (`npm run verify:tier-start`) |
+| `scripts/verify-td.mjs` | Isolated headless Recoil Tower Defense mechanics, clean-mode UI, endless balance & telemetry verifier (`npm run verify:td`) |
+| `scripts/verify-telemetry-e2e.mjs` | Isolated live `spring-dedicated` + `spring-headless` telemetry/report/archive/bundle E2E verifier (`npm run verify:telemetry`) |
+| `docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md` | Agent guide for fetching match reports/telemetry, triaging Lua/server errors, and updating Unraid |
 | `docs/TIER_START_GUIDE.md` | Agent maintenance & extension guide for Tier Start (T3 cons, T4 factories, Sea starts) |
+| `docs/UNRAID_DEPLOY.md` | Unraid Docker deployment, env vars, Nginx proxy, and container update procedure |
 | `HANDOFF.md` | Current project status and development conventions |
 
 ### Common Commands
@@ -66,7 +101,10 @@ npm run build                            # Build shared, server, and web UI
 npm run typecheck                        # Full TypeScript typecheck
 npm run validate:units                   # Validate all custom units & buildings
 npm run validate:units -- <unit_id>      # Validate a single custom unit/building
+npm run fetch:matches -- --list          # Query archived matches/reports/telemetry from server
 npm run verify:unit -- <unit_id>         # Optional local headless Recoil engine smoke test
 npm run verify:tier-start                # Optional local headless Recoil + BARb Tier Start verifier
+npm run verify:td                        # Optional local headless Recoil TD mechanics/UI/balance/telemetry verifier
+npm run verify:telemetry                 # Optional local live Recoil E2E telemetry & bundle.zip verifier
 npm test                                 # Run full Vitest suite (shared, server, web)
 ```
