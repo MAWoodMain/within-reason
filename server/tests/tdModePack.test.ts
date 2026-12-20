@@ -215,6 +215,9 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(
       entries['luarules/gadgets/zzz_td_silence_bar_audio.lua'],
     ).toBeDefined();
+    expect(entries['luaui/widgets/gui_td_clean_mode.lua']).toBeDefined();
+    expect(entries['luaui/widgets/gui_td_builder.lua']).toBeDefined();
+    expect(entries['luaui/widgets/gui_td_hud.lua']).toBeDefined();
 
     const wallLua = entries['units/zzz_td_wall.lua'];
     expect(wallLua).toContain('Units/ARMFORT.s3o');
@@ -290,6 +293,32 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(audioLua).toContain('"Music API for Gadgets"');
     expect(audioLua).toContain('"Battle Volume Controller"');
 
+    const cleanLua = entries['luaui/widgets/gui_td_clean_mode.lua'];
+    expect(cleanLua).toContain('td_mode');
+    expect(cleanLua).toContain('TD_UI_AUDIT:kept=');
+
+    const builderLua = entries['luaui/widgets/gui_td_builder.lua'];
+    expect(builderLua).toContain('td_mode');
+    expect(builderLua).toContain('td_arena_grid');
+    expect(builderLua).toContain('td_arena_lanes_json');
+    expect(builderLua).toContain('WG.TDBuilder');
+    expect(builderLua).toContain('td_build:');
+    expect(builderLua).toContain('td_ability:');
+    expect(builderLua).toContain('SetCameraState');
+
+    const hudLua = entries['luaui/widgets/gui_td_hud.lua'];
+    expect(hudLua).toContain('td_mode');
+    expect(hudLua).toContain('td_catalog_json');
+    expect(hudLua).toContain('td_next_wave_json');
+    expect(hudLua).toContain('td_send_now');
+    expect(hudLua).toContain('td_prep_mode:');
+    expect(hudLua).toContain('td_levelup:');
+    expect(hudLua).toContain('td_sell:');
+    expect(hudLua).toContain('td_last_event');
+    expect(hudLua).toContain('"VICTORY"');
+    expect(hudLua).toContain('"DEFEAT"');
+    expect(hudLua).toContain('WG.TDHud');
+
     // Enforce gadget layer initialization order: arena < core < waves & abilities
     const readLayer = (src: string): number => {
       const m = src.match(/layer\s*=\s*(-?\d+)/);
@@ -303,11 +332,18 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(arenaLayer).toBeLessThan(coreLayer);
     expect(coreLayer).toBeLessThan(wavesLayer);
     expect(coreLayer).toBeLessThan(abilitiesLayer);
+
+    // Enforce LuaUI layer order: HUD intercepts clicks before Builder; Clean Mode runs last
+    const hudLayer = readLayer(hudLua);
+    const builderLayer = readLayer(builderLua);
+    const cleanLayer = readLayer(cleanLua);
+    expect(hudLayer).toBeLessThan(builderLayer);
+    expect(builderLayer).toBeLessThan(cleanLayer);
   });
 
   it('passes Lua syntax validation on all files in mutators/tower-defense/', () => {
     const luaFiles = collectLuaFiles(TD_PACK_DIR);
-    expect(luaFiles).toHaveLength(8);
+    expect(luaFiles).toHaveLength(11);
 
     if (isLuacInstalled()) {
       for (const filePath of luaFiles) {
@@ -547,5 +583,83 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
         }
       }
     }
+  });
+
+  it('audits gui_td_clean_mode.lua for strict zero-stray-UI suppression, rank chevron preservation, and session-only safety', () => {
+    const cleanLua = fs.readFileSync(
+      path.join(TD_PACK_DIR, 'luaui/widgets/gui_td_clean_mode.lua'),
+      'utf8',
+    );
+
+    const parseLuaSet = (tableName: string): Set<string> => {
+      const re = new RegExp(`local\\s+${tableName}\\s*=\\s*\\{([\\s\\S]*?)\\n\\}`);
+      const m = cleanLua.match(re);
+      expect(m, `Table ${tableName} missing from gui_td_clean_mode.lua`).not.toBeNull();
+      const set = new Set<string>();
+      for (const entry of m![1].matchAll(/\["([^"]+)"\]\s*=\s*true/g)) {
+        set.add(entry[1]);
+      }
+      return set;
+    };
+
+    const blocked = parseLuaSet('EXPLICITLY_BLOCKED_FILES');
+    const allowed = parseLuaSet('ALLOWED_STOCK_FILES');
+
+    // Every high-risk stray BAR HUD/economy/build/spectator widget must be explicitly blocked & never allowed
+    const highRiskStrayWidgets = [
+      'gui_spectator_hud.lua',
+      'gui_top_bar.lua',
+      'gui_ecostats.lua',
+      'gui_buildmenu.lua',
+      'gui_gridmenu.lua',
+      'gui_ordermenu.lua',
+      'gui_pregameui.lua',
+      'gui_factionpicker.lua',
+      'gui_idle_builders.lua',
+      'gui_advplayerslist.lua',
+      'gui_awards.lua',
+      'gui_teamstats.lua',
+      'gui_tooltip.lua',
+    ];
+    for (const widgetFile of highRiskStrayWidgets) {
+      expect(
+        blocked.has(widgetFile),
+        `${widgetFile} must be in EXPLICITLY_BLOCKED_FILES`,
+      ).toBe(true);
+      expect(
+        allowed.has(widgetFile),
+        `${widgetFile} must NOT be in ALLOWED_STOCK_FILES`,
+      ).toBe(false);
+    }
+
+    // Zero overlap between blocked and allowed tables
+    for (const f of blocked) {
+      expect(
+        allowed.has(f),
+        `${f} appears in both EXPLICITLY_BLOCKED_FILES and ALLOWED_STOCK_FILES`,
+      ).toBe(false);
+    }
+
+    // Preserve BAR native tower rank chevrons & essential gameplay overlays
+    expect(allowed.has('gui_rank_icons_gl4.lua')).toBe(true);
+    expect(allowed.has('gui_healthbars_gl4.lua')).toBe(true);
+    expect(allowed.has('gui_attackrange_gl4.lua')).toBe(true);
+    expect(allowed.has('gui_chat.lua')).toBe(true);
+    expect(allowed.has('gui_minimap.lua')).toBe(true);
+
+    // Must check EXPLICITLY_BLOCKED_FILES before ALLOWED_STOCK_FILES and never blindly bypass hidden=true widgets
+    const blockedCheckIdx = cleanLua.indexOf('EXPLICITLY_BLOCKED_FILES[base]');
+    const allowedCheckIdx = cleanLua.indexOf('ALLOWED_STOCK_FILES[base]');
+    expect(blockedCheckIdx).toBeGreaterThan(0);
+    expect(allowedCheckIdx).toBeGreaterThan(blockedCheckIdx);
+    expect(cleanLua).not.toMatch(/if\s*\(?[^)]*\.hidden/);
+
+    // Session-only safety: uses RemoveWidget, NEVER DisableWidget or SaveConfigData
+    expect(cleanLua).toContain('widgetHandler.RemoveWidget');
+    expect(cleanLua).not.toMatch(/\bDisableWidget\b/);
+    expect(cleanLua).not.toMatch(/\bSaveConfigData\b/);
+
+    // Emits structured audit log for verification
+    expect(cleanLua).toContain('TD_UI_AUDIT:kept=');
   });
 });
