@@ -427,7 +427,7 @@ describe('Tower Defense Web Lobby UI', () => {
     )[0];
     const form = findNodes(root, (n) => n.tagName === 'FORM')[0];
 
-    titleInput.value = 'Friday Co-op TD';
+    titleInput.value = 'Thursday Co-op TD';
     titleInput.dispatch('input');
     passcodeInput.value = 'tdpass';
     passcodeInput.dispatch('input');
@@ -444,7 +444,7 @@ describe('Tower Defense Web Lobby UI', () => {
       mode: 'custom',
       passcode: 'tdpass',
       hostName: 'BuilderOne',
-      title: 'Friday Co-op TD',
+      title: 'Thursday Co-op TD',
       mapName: TD_MAP_NAME,
       gameMode: 'td',
       modOptions: {

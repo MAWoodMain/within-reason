@@ -385,7 +385,7 @@ describe('custom lobby API client endpoints', () => {
       hostSecret: 'sec',
       passcode: 'bar123',
       hostName: 'HostOne',
-      title: 'Friday BAR Night',
+      title: 'Thursday Night BAR',
       mapName: 'Supreme Isthmus v2.1',
       startPosType: 2,
     });
@@ -400,7 +400,7 @@ describe('custom lobby API client endpoints', () => {
         mode: 'custom',
         passcode: 'bar123',
         hostName: 'HostOne',
-        title: 'Friday BAR Night',
+        title: 'Thursday Night BAR',
         mapName: 'Supreme Isthmus v2.1',
         startPosType: 2,
       }),
@@ -2014,7 +2014,7 @@ describe('CreateRoomView New Custom Game form', () => {
         members: [],
         matchStatus: 'IDLE',
         customLobby: {
-          title: 'Friday BAR Night',
+          title: 'Thursday Night BAR',
           engineVersion: '2026',
           gameType: 'Beyond All Reason',
           mapName: 'Supreme Isthmus v2.1',
@@ -2065,7 +2065,7 @@ describe('CreateRoomView New Custom Game form', () => {
     )[0];
     const form = findNodes(root, (n) => n.tagName === 'FORM')[0];
 
-    titleInput.value = 'Friday BAR Night';
+    titleInput.value = 'Thursday Night BAR';
     titleInput.dispatch('input');
     passcodeInput.value = 'secret123';
     passcodeInput.dispatch('input');
@@ -2083,7 +2083,7 @@ describe('CreateRoomView New Custom Game form', () => {
       mode: 'custom',
       passcode: 'secret123',
       hostName: 'Alex',
-      title: 'Friday BAR Night',
+      title: 'Thursday Night BAR',
     });
     expect(body).not.toHaveProperty('mapName');
     expect(entered).toEqual([

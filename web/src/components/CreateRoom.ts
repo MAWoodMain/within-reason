@@ -497,7 +497,7 @@ export class CreateRoomView {
         name: 'title',
         type: 'text',
         maxlength: '64',
-        placeholder: 'Friday BAR Night',
+        placeholder: 'Thursday Night BAR',
         enterkeyhint: 'next',
       },
     });
