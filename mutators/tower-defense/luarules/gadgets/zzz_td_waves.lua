@@ -208,10 +208,12 @@ local function computeWaveHpMult(wave, diffHpMult)
 		mult = 1.14 ^ (w - 1)
 	elseif w <= 15 then
 		mult = (1.14 ^ 4) * (1.22 ^ (w - 5))
-	elseif w <= 30 then
+	elseif w <= 17 then
 		mult = (1.14 ^ 4) * (1.22 ^ 10) * (1.27 ^ (w - 15))
+	elseif w <= 30 then
+		mult = (1.14 ^ 4) * (1.22 ^ 10) * (1.27 ^ 2) * (1.33 ^ (w - 17))
 	else
-		mult = (1.14 ^ 4) * (1.22 ^ 10) * (1.27 ^ 15) * (1.33 ^ (w - 30))
+		mult = (1.14 ^ 4) * (1.22 ^ 10) * (1.27 ^ 2) * (1.33 ^ 13) * (1.38 ^ (w - 30))
 	end
 	return mult * (diffHpMult or 1.0)
 end
@@ -925,12 +927,29 @@ local function updateCreepNavigation(unitID, meta, curFrame)
 	local stalled = false
 	if not isParalyzed and movedSq < 64 then
 		meta.stallTicks = (meta.stallTicks or 0) + 1
+		meta.hardStallTicks = (meta.hardStallTicks or 0) + 1
 		if meta.stallTicks >= 2 then
 			stalled = true
 			meta.stallTicks = 0
 		end
+		-- Recover from rare knockback-onto-cliff/wall traps after ~5s immobile while unparalyzed
+		if not meta.isAir and meta.hardStallTicks >= 10 and Spring.SetUnitPosition then
+			local wp = wps[wpIndex]
+			if wp then
+				local dx = wp.x - x
+				local dz = wp.z - z
+				local dist = math.sqrt(dx * dx + dz * dz)
+				if dist > 1 then
+					local step = mathMin(96, dist)
+					Spring.SetUnitPosition(unitID, x + (dx / dist) * step, z + (dz / dist) * step)
+				end
+			end
+			meta.hardStallTicks = 0
+			stalled = true
+		end
 	else
 		meta.stallTicks = 0
+		meta.hardStallTicks = 0
 	end
 
 	local qLen = 0

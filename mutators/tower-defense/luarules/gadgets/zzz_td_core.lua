@@ -86,6 +86,7 @@ local stealthCreeps = {} -- [unitID] = true
 local junoRevealUntil = {} -- [unitID] = frame
 local slowedCreeps = {} -- [unitID] = { untilFrame, baseSpeed, isAir }
 local pendingDestroy = {} -- deferred non-TD startup unit cleanup
+local updateStealthCreeps -- forward declaration for immediate sensor reveal on build
 
 local statsKills = 0
 local statsLeaks = 0
@@ -562,6 +563,9 @@ local function buildTower(defName, wx, wz, facing)
 	towers[unitID] = meta
 	if isSensor then
 		sensorTowers[unitID] = meta
+		if updateStealthCreeps then
+			updateStealthCreeps((spGetGameFrame and spGetGameFrame()) or 0)
+		end
 	end
 
 	syncTowerUnitParams(unitID, meta)
@@ -682,11 +686,15 @@ local function setStealthCreepRevealed(unitID, revealed)
 		return
 	end
 	if revealed then
+		if GG and GG.SetWantedCloaked then
+			GG.SetWantedCloaked(unitID, 0)
+		end
 		if spGiveOrderToUnit and CMD_CLOAK then
 			spGiveOrderToUnit(unitID, CMD_CLOAK, { 0 }, 0)
 		end
 		if spSetUnitCloak then
 			spSetUnitCloak(unitID, false, 10000)
+			spSetUnitCloak(unitID, 0)
 		end
 		if spSetUnitStealth then
 			spSetUnitStealth(unitID, false)
@@ -695,6 +703,9 @@ local function setStealthCreepRevealed(unitID, revealed)
 			spSetUnitRulesParam(unitID, "td_stealth_revealed", 1, PUBLIC_PARAM)
 		end
 	else
+		if GG and GG.SetWantedCloaked then
+			GG.SetWantedCloaked(unitID, 1)
+		end
 		if spGiveOrderToUnit and CMD_CLOAK then
 			spGiveOrderToUnit(unitID, CMD_CLOAK, { 1 }, 0)
 		end
@@ -718,7 +729,7 @@ local function registerStealthCreep(unitID)
 	setStealthCreepRevealed(unitID, false)
 end
 
-local function updateStealthCreeps(curFrame)
+updateStealthCreeps = function(curFrame)
 	for unitID in pairs(stealthCreeps) do
 		if not isUnitAlive(unitID) then
 			stealthCreeps[unitID] = nil

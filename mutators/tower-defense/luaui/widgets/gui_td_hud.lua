@@ -29,6 +29,8 @@ local spValidUnitID = Spring.ValidUnitID
 local spGetViewGeometry = Spring.GetViewGeometry
 local spGetMouseState = Spring.GetMouseState
 local spSendLuaRulesMsg = Spring.SendLuaRulesMsg
+local spSendCommands = Spring.SendCommands
+local spGetGameSpeed = Spring.GetGameSpeed
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
 local spIsGUIHidden = Spring.IsGUIHidden
@@ -51,6 +53,7 @@ local mathFloor = math.floor
 local mathCeil = math.ceil
 local mathMax = math.max
 local mathMin = math.min
+local mathAbs = math.abs
 local mathSin = math.sin
 local stringByte = string.byte
 local stringSub = string.sub
@@ -66,6 +69,7 @@ local tableConcat = table.concat
 -- Constants & Palette
 --------------------------------------------------------------------------------
 local SIM_FPS = 30
+local SPEED_STEPS = { 1, 2, 3, 5 }
 local MAX_RANK = 10
 local RANK_THRESHOLDS = {
 	[0] = 0.0,
@@ -337,6 +341,7 @@ local S = {
 	toastMsg = "",
 	toastUntil = 0,
 	modalDismissed = false,
+	quitModalOpen = false,
 	lastGameState = "PREP",
 }
 
@@ -346,6 +351,8 @@ local R = {
 	topBar = nil,
 	sendBtn = nil,
 	prepBtn = nil,
+	speedBtn = nil,
+	quitBtn = nil,
 	nextWave = nil,
 	buildDock = nil,
 	tabBtns = {},     -- { x1, y1, x2, y2, category }
@@ -358,6 +365,11 @@ local R = {
 	sellBtn = nil,
 	gameOverModal = nil,
 	dismissBtn = nil,
+	gameOverQuitBtn = nil,
+	quitModal = nil,
+	quitResumeBtn = nil,
+	quitSettingsBtn = nil,
+	quitConfirmBtn = nil,
 }
 
 --------------------------------------------------------------------------------
@@ -439,6 +451,9 @@ local function isPointInsideHud(mx, my)
 	if spIsGUIHidden and spIsGUIHidden() then
 		return false
 	end
+	if S.quitModalOpen then
+		return true
+	end
 	if R.gameOverModal and not S.modalDismissed then
 		return true
 	end
@@ -448,6 +463,14 @@ local function isPointInsideHud(mx, my)
 		end
 	end
 	return false
+end
+
+local function getLiveGameSpeed()
+	if spGetGameSpeed then
+		local userSpeed, speedFactor, isPaused = spGetGameSpeed()
+		return tonumber(userSpeed) or 1, tonumber(speedFactor) or 1, isPaused == true
+	end
+	return 1, 1, false
 end
 
 local function getBuilderState()
@@ -703,14 +726,14 @@ end
 -- HUD Section Renderers
 --------------------------------------------------------------------------------
 local function drawTopBar(mx, my, s, metal)
-	local maxSafeW = mathMax(320 * s, S.vsx - 28 * s)
-	local w = mathMin(maxSafeW, 700 * s)
+	local maxSafeW = mathMax(360 * s, S.vsx - 28 * s)
+	local w = mathMin(maxSafeW, 836 * s)
 	local nextWaveLeft = S.vsx - 328 * s
 	local x1 = mathFloor((S.vsx - w) * 0.5)
 	if x1 + w > nextWaveLeft then
 		x1 = mathMax(14 * s, mathFloor(nextWaveLeft - w))
 		if x1 + w > nextWaveLeft then
-			w = mathMax(mathMin(540 * s, maxSafeW), nextWaveLeft - x1)
+			w = mathMax(mathMin(680 * s, maxSafeW), nextWaveLeft - x1)
 		end
 	end
 	local h = 54 * s
@@ -763,8 +786,8 @@ local function drawTopBar(mx, my, s, metal)
 	end
 
 	-- 2. Shared Lives Pill (flashes red on leak)
-	local livesW = 110 * s
-	local lx1 = x1 + 178 * s
+	local livesW = 104 * s
+	local lx1 = x1 + 174 * s
 	local lx2 = lx1 + livesW
 	local ly1 = y1 + 8 * s
 	local ly2 = y2 - 8 * s
@@ -775,27 +798,34 @@ local function drawTopBar(mx, my, s, metal)
 	local livesFill = (leakPulse > 0) and { 0.48 + 0.30 * leakPulse, 0.06, 0.08, 0.95 } or C.bgDark
 	local livesBorder = (leakPulse > 0 or lives <= 5) and C.red or C.borderSoft
 	drawPanel(lx1, ly1, lx2, ly2, 5 * s, livesFill, livesBorder, (leakPulse > 0) and 2.0 or 1.0)
-	drawHeartGlyph(lx1 + 18 * s, cy, 7.5 * s, C.red)
+	drawHeartGlyph(lx1 + 17 * s, cy, 7.2 * s, C.red)
 	setCol((lives <= 5 or leakPulse > 0) and C.red or C.text)
-	glText(tostring(lives) .. " / " .. tostring(maxLives), lx1 + 33 * s, cy, 14 * s, "ovB")
+	glText(tostring(lives) .. " / " .. tostring(maxLives), lx1 + 31 * s, cy, 13.5 * s, "ovB")
 
 	-- 3. Shared Metal Pill
-	local metalW = 114 * s
-	local mx1 = lx2 + 10 * s
+	local metalW = 110 * s
+	local mx1 = lx2 + 8 * s
 	local mx2 = mx1 + metalW
 	drawPanel(mx1, ly1, mx2, ly2, 5 * s, C.bgDark, C.goldDim, 1.0)
-	drawHexGlyph(mx1 + 18 * s, cy, 7.2 * s, C.gold)
+	drawHexGlyph(mx1 + 17 * s, cy, 7.0 * s, C.gold)
 	setCol(C.gold)
 	local metalLabel = (metal >= 100000 and formatCompactNum(metal) or tostring(metal)) .. " M"
-	glText(metalLabel, mx1 + 32 * s, cy, 14 * s, "ovB")
+	glText(metalLabel, mx1 + 30 * s, cy, 13.5 * s, "ovB")
+
+	-- Right-anchored controls: [Send Wave Now] [Prep Mode] [Speed] [Quit]
+	local quitW = 58 * s
+	local speedW = 64 * s
+	local prepModeW = 96 * s
+	local qx2 = x2 - 10 * s
+	local qx1 = qx2 - quitW
+	local spx2 = qx1 - 6 * s
+	local spx1 = spx2 - speedW
+	local px2 = spx1 - 6 * s
+	local px1 = px2 - prepModeW
+	local sx2 = px1 - 6 * s
+	local sx1 = mx2 + 10 * s
 
 	-- 4. Send Wave Now Button + Countdown
-	local prepModeW = 104 * s
-	local px2 = x2 - 12 * s
-	local px1 = px2 - prepModeW
-	local sx2 = px1 - 8 * s
-	local sx1 = mx2 + 12 * s
-
 	R.sendBtn = { sx1, ly1, sx2, ly2 }
 	local sendHover = inRect(mx, my, R.sendBtn)
 	local canSend = (state == "PREP")
@@ -820,7 +850,7 @@ local function drawTopBar(mx, my, s, metal)
 		sendLabel = state
 	end
 	setCol(canSend and C.text or C.muted)
-	glText(sendLabel, (sx1 + sx2) * 0.5, cy, 12.2 * s, "ocvB")
+	glText(sendLabel, (sx1 + sx2) * 0.5, cy, 12.0 * s, "ocvB")
 
 	-- 5. Prep Mode Cycle Button (Timed | Manual | Auto)
 	R.prepBtn = { px1, ly1, px2, ly2 }
@@ -836,9 +866,37 @@ local function drawTopBar(mx, my, s, metal)
 	end
 	drawPanel(px1, ly1, px2, ly2, 5 * s, prepHover and C.bgCardHover or C.bgCard, modeCol, 1.2)
 	setCol(C.muted)
-	glText("PREP MODE", (px1 + px2) * 0.5, cy + 8 * s, 9.0 * s, "ocv")
+	glText("PREP MODE", (px1 + px2) * 0.5, cy + 8 * s, 8.8 * s, "ocv")
 	setCol(modeCol)
-	glText(modeLabel, (px1 + px2) * 0.5, cy - 7 * s, 12.2 * s, "ocvB")
+	glText(modeLabel, (px1 + px2) * 0.5, cy - 7 * s, 11.8 * s, "ocvB")
+
+	-- 6. Game Speed Control Button (1x / 2x / 3x / 5x)
+	R.speedBtn = { spx1, ly1, spx2, ly2 }
+	local speedHover = inRect(mx, my, R.speedBtn)
+	local userSpeed, _, isPaused = getLiveGameSpeed()
+	local isFast = (not isPaused) and (userSpeed > 1.05)
+	local speedLabel
+	if isPaused then
+		speedLabel = "PAUSE"
+	elseif mathAbs(userSpeed - mathFloor(userSpeed + 0.5)) < 0.05 then
+		speedLabel = tostring(mathFloor(userSpeed + 0.5)) .. "x"
+	else
+		speedLabel = stringFormat("%.1fx", userSpeed)
+	end
+	local speedFill = isFast and (speedHover and C.goldBg or C.amberBg) or (speedHover and C.bgCardHover or C.bgCard)
+	local speedBorder = isPaused and C.amber or (isFast and C.gold or C.borderSoft)
+	drawPanel(spx1, ly1, spx2, ly2, 5 * s, speedFill, speedBorder, isFast and 1.5 or 1.1)
+	setCol(isFast and C.goldDim or C.muted)
+	glText("SPEED [F]", (spx1 + spx2) * 0.5, cy + 8 * s, 8.5 * s, "ocv")
+	setCol(isPaused and C.amber or (isFast and C.gold or C.text))
+	glText(speedLabel, (spx1 + spx2) * 0.5, cy - 7 * s, 12.2 * s, "ocvB")
+
+	-- 7. Quit / Match Menu Button
+	R.quitBtn = { qx1, ly1, qx2, ly2 }
+	local quitHover = inRect(mx, my, R.quitBtn)
+	drawPanel(qx1, ly1, qx2, ly2, 5 * s, (quitHover or S.quitModalOpen) and C.redHov or C.redBg, C.red, 1.3)
+	setCol(C.text)
+	glText("QUIT", (qx1 + qx2) * 0.5, cy, 11.6 * s, "ocvB")
 end
 
 local function drawToastBanner(s)
@@ -1392,6 +1450,7 @@ end
 local function drawGameOverModal(mx, my, s)
 	R.gameOverModal = nil
 	R.dismissBtn = nil
+	R.gameOverQuitBtn = nil
 
 	local st = strParam("td_state", "PREP")
 	if (st ~= "VICTORY" and st ~= "DEFEAT") or S.modalDismissed then
@@ -1453,21 +1512,157 @@ local function drawGameOverModal(mx, my, s)
 		rowY = rowY - 34 * s
 	end
 
-	-- Dismiss Button
-	local bx1 = x1 + 90 * s
-	local bx2 = x2 - 90 * s
+	-- Bottom Action Row: Inspect Arena + Quit Match
+	local btnGap = 12 * s
+	local btnW = (w - 56 * s - btnGap) * 0.5
 	local by1 = y1 + 18 * s
 	local by2 = by1 + 36 * s
+
+	local bx1 = x1 + 28 * s
+	local bx2 = bx1 + btnW
 	R.dismissBtn = { bx1, by1, bx2, by2 }
 	local hov = inRect(mx, my, R.dismissBtn)
 	drawPanel(bx1, by1, bx2, by2, 6 * s, hov and C.bgCardHover or C.bgCard, accent, 1.4)
 	setCol(C.text)
 	glText("Inspect Arena", (bx1 + bx2) * 0.5, (by1 + by2) * 0.5, 13.0 * s, "ocvB")
+
+	local qx1 = bx2 + btnGap
+	local qx2 = x2 - 28 * s
+	R.gameOverQuitBtn = { qx1, by1, qx2, by2 }
+	local qhov = inRect(mx, my, R.gameOverQuitBtn)
+	drawPanel(qx1, by1, qx2, by2, 6 * s, qhov and C.redHov or C.redBg, C.red, 1.6)
+	setCol(C.text)
+	glText("Quit Match", (qx1 + qx2) * 0.5, (by1 + by2) * 0.5, 13.5 * s, "ocvB")
+end
+
+local function drawQuitModal(mx, my, s)
+	R.quitModal = nil
+	R.quitResumeBtn = nil
+	R.quitSettingsBtn = nil
+	R.quitConfirmBtn = nil
+
+	if not S.quitModalOpen then
+		return
+	end
+
+	-- Full-screen dim scrim
+	setCol(C.scrim)
+	glRect(0, 0, S.vsx, S.vsy)
+
+	local w = 340 * s
+	local h = 258 * s
+	local x1 = mathFloor((S.vsx - w) * 0.5)
+	local x2 = x1 + w
+	local y1 = mathFloor((S.vsy - h) * 0.5)
+	local y2 = y1 + h
+
+	R.quitModal = { x1, y1, x2, y2 }
+	R.panels[#R.panels + 1] = R.quitModal
+
+	drawPanel(x1, y1, x2, y2, 10 * s, C.bgDark, C.border, 1.8)
+	setCol(C.red, 0.80)
+	glRect(x1 + 18 * s, y2 - 2.5 * s, x2 - 18 * s, y2)
+
+	setCol(C.text)
+	glText("MATCH MENU", (x1 + x2) * 0.5, y2 - 30 * s, 20 * s, "ocvB")
+	setCol(C.muted)
+	glText("Tower Defense", (x1 + x2) * 0.5, y2 - 52 * s, 11.5 * s, "ocv")
+
+	setCol(C.borderSoft, 0.70)
+	glRect(x1 + 26 * s, y2 - 68 * s, x2 - 26 * s, y2 - 66.5 * s)
+
+	local bx1 = x1 + 26 * s
+	local bx2 = x2 - 26 * s
+	local btnH = 42 * s
+	local gap = 12 * s
+
+	-- 1. Resume Match
+	local rY2 = y2 - 84 * s
+	local rY1 = rY2 - btnH
+	R.quitResumeBtn = { bx1, rY1, bx2, rY2 }
+	local rHov = inRect(mx, my, R.quitResumeBtn)
+	drawPanel(bx1, rY1, bx2, rY2, 6 * s, rHov and C.emeraldHov or C.emeraldBg, C.emerald, 1.4)
+	setCol(C.text)
+	glText("Resume Match  [Esc]", (bx1 + bx2) * 0.5, (rY1 + rY2) * 0.5, 13.5 * s, "ocvB")
+
+	-- 2. Game Settings
+	local sY2 = rY1 - gap
+	local sY1 = sY2 - btnH
+	R.quitSettingsBtn = { bx1, sY1, bx2, sY2 }
+	local sHov = inRect(mx, my, R.quitSettingsBtn)
+	drawPanel(bx1, sY1, bx2, sY2, 6 * s, sHov and C.bgCardHover or C.bgCard, C.cyan, 1.3)
+	setCol(C.text)
+	glText("Game Settings", (bx1 + bx2) * 0.5, (sY1 + sY2) * 0.5, 13.5 * s, "ocvB")
+
+	-- 3. Quit Game
+	local qY2 = sY1 - gap
+	local qY1 = qY2 - btnH
+	R.quitConfirmBtn = { bx1, qY1, bx2, qY2 }
+	local qHov = inRect(mx, my, R.quitConfirmBtn)
+	drawPanel(bx1, qY1, bx2, qY2, 6 * s, qHov and C.redHov or C.redBg, C.red, 1.6)
+	setCol(C.text)
+	glText("Quit Game", (bx1 + bx2) * 0.5, (qY1 + qY2) * 0.5, 13.8 * s, "ocvB")
 end
 
 --------------------------------------------------------------------------------
 -- Actions (Shared by Clicks & Hotkeys)
 --------------------------------------------------------------------------------
+local function findNearestSpeedIndex(userSpeed)
+	local bestIdx = 1
+	local bestDiff = math.huge
+	for i = 1, #SPEED_STEPS do
+		local diff = mathAbs(userSpeed - SPEED_STEPS[i])
+		if diff < bestDiff then
+			bestDiff = diff
+			bestIdx = i
+		end
+	end
+	return bestIdx
+end
+
+local function applyGameSpeed(targetSpeed)
+	if spSendCommands then
+		spSendCommands("setspeed " .. tostring(targetSpeed))
+	end
+	return targetSpeed
+end
+
+local function cycleGameSpeed()
+	local userSpeed = getLiveGameSpeed()
+	local curIdx = findNearestSpeedIndex(userSpeed)
+	local nextIdx = (curIdx % #SPEED_STEPS) + 1
+	return applyGameSpeed(SPEED_STEPS[nextIdx])
+end
+
+local function stepGameSpeed(delta)
+	local userSpeed = getLiveGameSpeed()
+	local curIdx = findNearestSpeedIndex(userSpeed)
+	local nextIdx = mathMax(1, mathMin(#SPEED_STEPS, curIdx + delta))
+	return applyGameSpeed(SPEED_STEPS[nextIdx])
+end
+
+local function quitMatchForce()
+	if spSendCommands then
+		spSendCommands("QuitForce")
+	end
+end
+
+local function openGameSettings()
+	S.quitModalOpen = false
+	if WG and WG.options and type(WG.options.toggle) == "function" then
+		WG.options.toggle()
+	elseif spSendCommands then
+		spSendCommands("options")
+	end
+end
+
+local function toggleQuitModal()
+	if not S.quitModalOpen and WG and WG.TDBuilder and WG.TDBuilder.cancel then
+		WG.TDBuilder.cancel()
+	end
+	S.quitModalOpen = not S.quitModalOpen
+end
+
 local function triggerSendWave()
 	if strParam("td_state", "PREP") == "PREP" and spSendLuaRulesMsg then
 		spSendLuaRulesMsg("td_send_now")
@@ -1568,6 +1763,7 @@ function widget:Initialize()
 	S.elapsed = 0
 	S.pollAccum = 0
 	S.modalDismissed = false
+	S.quitModalOpen = false
 
 	if spGetViewGeometry then
 		local w, h = spGetViewGeometry()
@@ -1634,6 +1830,7 @@ function widget:DrawScreen()
 	drawBuildDock(mx, my, s, metal, builderState)
 	drawTacticalAndInspector(mx, my, s, metal, builderState)
 	drawGameOverModal(mx, my, s)
+	drawQuitModal(mx, my, s)
 
 	glColor(1, 1, 1, 1)
 end
@@ -1646,10 +1843,28 @@ function widget:MousePress(mx, my, button)
 		return false
 	end
 
+	-- Match Menu / Quit confirmation modal captures all input cleanly
+	if S.quitModalOpen then
+		if button == 1 then
+			if inRect(mx, my, R.quitResumeBtn) then
+				S.quitModalOpen = false
+			elseif inRect(mx, my, R.quitSettingsBtn) then
+				openGameSettings()
+			elseif inRect(mx, my, R.quitConfirmBtn) then
+				quitMatchForce()
+			end
+		end
+		return true
+	end
+
 	-- Victory / Defeat modal captures all input until dismissed
 	if R.gameOverModal and not S.modalDismissed then
-		if button == 1 and inRect(mx, my, R.dismissBtn) then
-			S.modalDismissed = true
+		if button == 1 then
+			if inRect(mx, my, R.gameOverQuitBtn) then
+				quitMatchForce()
+			elseif inRect(mx, my, R.dismissBtn) then
+				S.modalDismissed = true
+			end
 		end
 		return true
 	end
@@ -1658,8 +1873,12 @@ function widget:MousePress(mx, my, button)
 		return false
 	end
 
-	-- Right-click inside HUD cancels active builder/ability mode & consumes click
+	-- Right-click inside HUD: Speed button steps down; otherwise cancels builder/ability mode
 	if button == 3 then
+		if inRect(mx, my, R.speedBtn) then
+			stepGameSpeed(-1)
+			return true
+		end
 		if WG and WG.TDBuilder and WG.TDBuilder.cancel then
 			WG.TDBuilder.cancel()
 		end
@@ -1673,6 +1892,14 @@ function widget:MousePress(mx, my, button)
 		end
 		if inRect(mx, my, R.prepBtn) then
 			cyclePrepMode()
+			return true
+		end
+		if inRect(mx, my, R.speedBtn) then
+			cycleGameSpeed()
+			return true
+		end
+		if inRect(mx, my, R.quitBtn) then
+			toggleQuitModal()
 			return true
 		end
 
@@ -1744,13 +1971,38 @@ function widget:KeyPress(key, mods, isRepeat)
 		return false
 	end
 
-	-- Escape cancels placement / ability targeting (without opening pause menu)
+	-- Match Menu / Quit modal intercepts Esc to close and blocks underlying hotkeys
+	if S.quitModalOpen then
+		if key == 27 then
+			S.quitModalOpen = false
+			return true
+		end
+		return true
+	end
+
+	-- Escape cancels placement / ability targeting, or toggles Match Menu / Quit modal
 	if key == 27 then
 		if WG and WG.TDBuilder and WG.TDBuilder.isActive and WG.TDBuilder.isActive() then
 			WG.TDBuilder.cancel()
 			return true
 		end
-		return false
+		if WG and WG.options and type(WG.options.isvisible) == "function" and WG.options.isvisible() then
+			return false
+		end
+		S.quitModalOpen = true
+		return true
+	end
+
+	-- Game speed hotkeys: F cycles (1->2->3->5->1), =/+ steps up, - steps down
+	if key == 102 then -- F
+		cycleGameSpeed()
+		return true
+	elseif key == 61 or key == 43 or key == 270 then -- =, +, KP_+
+		stepGameSpeed(1)
+		return true
+	elseif key == 45 or key == 269 then -- -, KP_-
+		stepGameSpeed(-1)
+		return true
 	end
 
 	-- Number keys 1..9 select towers in active tab

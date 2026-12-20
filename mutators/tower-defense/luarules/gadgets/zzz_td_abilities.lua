@@ -253,11 +253,15 @@ local function castJunoPulse(wx, wz, curFrame)
 				if td.SetStealthCreepRevealed then
 					td.SetStealthCreepRevealed(u, true)
 				else
+					if GG and GG.SetWantedCloaked then
+						GG.SetWantedCloaked(u, 0)
+					end
 					if spGiveOrderToUnit and CMD_CLOAK then
 						spGiveOrderToUnit(u, CMD_CLOAK, { 0 }, 0)
 					end
 					if spSetUnitCloak then
 						spSetUnitCloak(u, false, 10000)
+						spSetUnitCloak(u, 0)
 					end
 					if spSetUnitStealth then
 						spSetUnitStealth(u, false)

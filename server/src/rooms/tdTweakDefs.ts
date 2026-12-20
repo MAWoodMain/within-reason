@@ -26,6 +26,22 @@ function luaQuote(value: string): string {
 
 const POPUP_TURRET_SOURCES = new Set(['armpb', 'armamb', 'corvipe']);
 
+const TOWER_WEAPON_TUNING: Readonly<
+  Record<string, { readonly dmgMult: number; readonly reloadMult: number }>
+> = {
+  zzz_td_twr_hlt: { dmgMult: 1.55, reloadMult: 0.85 },
+  zzz_td_twr_claw: { dmgMult: 1.75, reloadMult: 1.0 },
+  zzz_td_twr_guard: { dmgMult: 1.35, reloadMult: 0.85 },
+  zzz_td_twr_pun: { dmgMult: 1.35, reloadMult: 0.85 },
+  zzz_td_twr_pb: { dmgMult: 1.35, reloadMult: 0.85 },
+  zzz_td_twr_vipe: { dmgMult: 1.9, reloadMult: 0.65 },
+  zzz_td_twr_anni: { dmgMult: 1.4, reloadMult: 0.45 },
+  zzz_td_twr_doom: { dmgMult: 1.65, reloadMult: 0.6 },
+  zzz_td_twr_flak: { dmgMult: 1.3, reloadMult: 1.0 },
+  zzz_td_twr_cir: { dmgMult: 1.35, reloadMult: 0.9 },
+  zzz_td_twr_mercury: { dmgMult: 1.5, reloadMult: 0.7 },
+};
+
 /**
  * Generates self-contained Lua for `modOptions.tweakdefs9` that clones stock BAR
  * UnitDefs into isolated `zzz_td_twr_*` towers and `zzz_td_crp_*` creeps without
@@ -94,6 +110,22 @@ export function buildTdTweakDefs(): string {
     '        if cfg.rangeOverride then',
     '          wd.range = math.min(tonumber(wd.range) or cfg.rangeOverride, cfg.rangeOverride)',
     '        end',
+    '        if type(wd.damage) == "table" then',
+    '          if cfg.dmgMult and cfg.dmgMult ~= 1 then',
+    '            for k, v in pairs(wd.damage) do',
+    '              local num = tonumber(v)',
+    '              if num and num > 0 then',
+    '                wd.damage[k] = math.max(1, math.floor(num * cfg.dmgMult + 0.5))',
+    '              end',
+    '            end',
+    '          end',
+    '          if cfg.category == "anti_air" and tonumber(wd.damage.vtol) and tonumber(wd.damage.vtol) > 0 then',
+    '            wd.damage.default = wd.damage.vtol',
+    '          end',
+    '        end',
+    '        if cfg.reloadMult and cfg.reloadMult ~= 1 and tonumber(wd.reloadtime) then',
+    '          wd.reloadtime = math.max(0.1, tonumber(wd.reloadtime) * cfg.reloadMult)',
+    '        end',
     '      end',
     '    end',
     '  end',
@@ -105,13 +137,41 @@ export function buildTdTweakDefs(): string {
     '  if type(src) ~= "table" then return end',
     '  local ud = copyTable(src)',
     '  ud.name = cfg.name',
-    '  ud.weapons = {}',
-    '  ud.weapondefs = {}',
+    '  if type(ud.weapons) == "table" then',
+    '    for _, w in pairs(ud.weapons) do',
+    '      if type(w) == "table" then',
+    '        w.onlytargetcategory = "NOTARGET"',
+    '        w.badtargetcategory = "ALL"',
+    '      end',
+    '    end',
+    '  end',
+    '  if type(ud.weapondefs) == "table" then',
+    '    for wKey, wd in pairs(ud.weapondefs) do',
+    '      if type(wd) == "table" then',
+    '        wd.damage = { default = 0 }',
+    '        wd.areaofeffect = 0',
+    '        wd.impulseboost = 0',
+    '        wd.impulsefactor = 0',
+    '        wd.craterboost = 0',
+    '        wd.cratermult = 0',
+    '        wd.paralyzer = false',
+    '        wd.energypershot = 0',
+    '        wd.range = 1',
+    '        local lowKey = string.lower(tostring(wKey))',
+    '        if string.find(lowKey, "footstep", 1, true) or string.find(lowKey, "aim", 1, true) or string.find(lowKey, "restore", 1, true) then',
+    '          wd.reloadtime = 0.2',
+    '        else',
+    '          wd.reloadtime = 9999',
+    '        end',
+    '      end',
+    '    end',
+    '  end',
     '  ud.corpse = ""',
     '  ud.featuredefs = nil',
     '  ud.explodeas = "small_unitex"',
     '  ud.selfdestructas = "small_unitex"',
     '  ud.canattack = false',
+    '  ud.nochasecategory = "ALL"',
     '  ud.canreclaim = false',
     '  ud.reclaimable = false',
     '  ud.canselfd = false',
@@ -144,6 +204,9 @@ export function buildTdTweakDefs(): string {
     '  ud.customparams.td_bounty = tostring(cfg.baseBounty)',
     '  ud.customparams.td_lives_cost = tostring(cfg.livesCost)',
     '  ud.customparams.i18n_en_humanname = cfg.name',
+    '  if cfg.isAir then',
+    '    ud.customparams.armordef = "vtol"',
+    '  end',
     '  UnitDefs[dstId] = ud',
     'end',
     '',
@@ -152,6 +215,7 @@ export function buildTdTweakDefs(): string {
   for (const tower of TD_BUILTIN_TOWERS) {
     const isPopup = POPUP_TURRET_SOURCES.has(tower.sourceUnitDef);
     const isSensor = tower.sourceUnitDef === 'armrad';
+    const tuning = TOWER_WEAPON_TUNING[tower.id];
     const fields = [
       `name = ${luaQuote(tower.name)}`,
       `description = ${luaQuote(tower.description)}`,
@@ -159,6 +223,9 @@ export function buildTdTweakDefs(): string {
       `cost = ${tower.cost}`,
       ...(tower.rangeOverride !== undefined
         ? [`rangeOverride = ${tower.rangeOverride}`]
+        : []),
+      ...(tuning
+        ? [`dmgMult = ${tuning.dmgMult}`, `reloadMult = ${tuning.reloadMult}`]
         : []),
       ...(isPopup ? ['isPopup = true'] : []),
       ...(isSensor ? ['isSensor = true'] : []),
@@ -172,6 +239,7 @@ export function buildTdTweakDefs(): string {
 
   for (const creep of TD_BUILTIN_CREEPS) {
     const isStealth = creep.domains.includes('stealth');
+    const isAir = creep.domains.includes('air');
     const fields = [
       `name = ${luaQuote(creep.name)}`,
       `tier = ${creep.tier}`,
@@ -180,6 +248,7 @@ export function buildTdTweakDefs(): string {
       `baseBounty = ${creep.baseBounty}`,
       `livesCost = ${creep.livesCost}`,
       ...(isStealth ? ['isStealth = true'] : []),
+      ...(isAir ? ['isAir = true'] : []),
     ];
     lines.push(
       `applyTdCreep(${luaQuote(creep.sourceUnitDef)}, ${luaQuote(creep.id)}, { ${fields.join(', ')} })`,
