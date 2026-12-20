@@ -1,3 +1,5 @@
+import bundledChangelogMarkdown from '../../CHANGELOG.md?raw';
+
 export interface ChangelogEntry {
   /** ISO 8601 UTC minute string, e.g. "2026-12-20T22:57Z" */
   isoTimestamp: string;
@@ -214,4 +216,13 @@ export function formatChangelogTimestamp(
   } catch {
     return parsed.utcLabel;
   }
+}
+
+let cachedBundledEntries: readonly ChangelogEntry[] | null = null;
+
+export function getBundledChangelogEntries(): readonly ChangelogEntry[] {
+  if (!cachedBundledEntries) {
+    cachedBundledEntries = parseChangelogMarkdown(bundledChangelogMarkdown);
+  }
+  return cachedBundledEntries;
 }

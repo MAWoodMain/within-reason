@@ -1,0 +1,68 @@
+# Within Reason — Player Changelog
+
+Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
+
+## 2026-12-20 23:33 UTC — Spectators No Longer Block Match Start
+- Spectators in a lobby are no longer required to ready up before the host can start the match.
+- Fixed the spectator status label in lobbies so players watching a game are clearly marked as Spectating.
+
+## 2026-12-20 22:57 UTC — Multi-Lobby Browser & Concurrent Matches
+- Replaced the single-room landing screen with a live Lobby Browser showing all open games, modes, player counts, and server availability.
+- Added support for running multiple lobbies and simultaneous matches at once when extra game servers are available.
+- Added a quick player name prompt on first visit (changeable anytime from the top bar) and Editor permissions so hosts can let trusted players help configure a lobby.
+- Added safer lobby close confirmations and cleaner reconnect handling if you refresh or rejoin an open room.
+
+## 2026-12-20 20:42 UTC — Tower Defense, MOBA & Dust Column Balance Update
+- Tower Defense: Rebalanced waves 16–30 health, experience gain, wave bounties, and endless air waves, and tuned Bulwark, Gauntlet, Agitator, HLT, Pit Bull, Chainsaw, and Mercury turrets (plus buffs to Skyfair's Kite Reel, Confetti Mortar, and Rivet Press).
+- MOBA: Improved bot turret-aggro and jungle retreat behavior, fixed a shop gold refund issue while dead, and made matches more consistent across players.
+- Dust Column: Greatly reduced friendly-fire splash from allied Toxin Tractors and SCUD Storms, and tuned Rebel range along with Technical cost and damage.
+- Custom Units & Reporting: Added fallback build-ghost shapes for custom units on all graphics setups and cleaned up noisy startup warnings in bug reports.
+
+## 2026-12-20 19:03 UTC — Instant Post-Game Feedback
+- Post-game lobby feedback now appears immediately as soon as a match finishes instead of waiting for everyone to disconnect.
+
+## 2026-12-20 18:17 UTC — Late-Game Tower Defense Tuning & Minimap Fix
+- Rebalanced late-game Tower Defense wave scaling, tower XP progression, and shared metal income.
+- Fixed anti-air kill credit and restored clean minimap behavior in Tower Defense.
+
+## 2026-12-20 15:48 UTC — Faster Auto-Start for Co-op & Team Matches
+- Tower Defense co-op and fixed-start multiplayer matches now begin automatically once all players and bots finish loading — no waiting around on the pregame screen.
+
+## 2026-12-20 15:08 UTC — In-Game Bug Reporter & Post-Game Survey
+- Added an in-game feedback panel (press F9 or type `!bug`, `!balance`, `!ui`, or `!lag` in chat) so you can report issues mid-match without leaving the game.
+- Added an optional, dismissible post-game feedback card in the lobby after matches end to help guide balance and fixes.
+
+## 2026-12-20 12:47 UTC — Skyfair Tower Defense Pack & Whaletail Pier Map
+- Added the Skyfair Tower Defense pack with custom festive towers, multi-stage splitting balloon floats, and custom sound effects.
+- Added the Whaletail Pier map for Tower Defense lobbies, automatically downloaded and mounted by the launcher.
+- Preserved your camera angle when centering on the Tower Defense arena instead of resetting your pitch.
+
+## 2026-12-20 01:55 UTC — Co-op Tower Defense Mode
+- Launched a brand-new Co-op Tower Defense game mode where defenders share metal to hold back escalating waves of swarm, fast, armored, stealth, air, and boss creeps.
+- Added four sculpted arena layouts (Serpentine, Spiral, Dual Merge, and U-Bend), tower rank-ups and force leveling, 75% sell refunds, and active EMP Strike and Juno Pulse abilities.
+- Built a streamlined Tower Defense HUD with tower range previews, wave warnings, and customizable prep timers.
+
+## 2026-12-19 22:51 UTC — Dust Column Pack, New Voices & Aegis-J Battery
+- Added the Dust Column custom unit pack (16 ground units and defenses) with original voice performances and cycling radio responses.
+- Added the Tier 2 Aegis-J Counter-Pulse Battery to help protect bases against Juno strikes.
+- Added quick Custom Unit Group toggles (T3 Eco, T4 Eco, Dust Column, and Classics) so hosts can enable or filter entire packs with one click.
+
+## 2026-12-19 19:08 UTC — Tier 3 & Tier 4 Economy Expansion
+- Added 10 new late-game economy and build-turret structures (Tier 2–4 Nano build turrets, Tier 3 Fusion, Converter, Extractor, and Vault, plus Tier 4 Singularity Reactor, Matter Synthesizer, and Quantum Vault).
+- Added the Apex Construction Mech (Tier 3 gantry constructor) and enabled upgrading Tier 2 metal extractors directly into Tier 3 extractors in place.
+
+## 2026-12-19 14:27 UTC — Tier Start (Skip-Start Mode)
+- Added Tier Start options in Standard lobbies so players can jump straight into Tier 2, Tier 3, or Tier 4 action with pre-built factories, constructors, and starting economy.
+- Hosts can pick a shared starting tier or customize each player's starting factory type right in the lobby.
+
+## 2026-12-19 04:55 UTC — 5v5 Summoner's Rift MOBA Mode
+- Launched a full 5v5 MOBA game mode with custom three-lane terrain, evolving Level 1–10 Champions across four classes, Q/W/E/R abilities, Recall, Stealth Wards, Fountain Shop, and Jungle/Drake/Baron objectives.
+- Added custom announcer voiceovers, Hextech sound effects, role-aware MOBA bots for 1v1, 3v3, or 5v5 matches, and a 5-round balance pass.
+
+## 2026-12-18 23:41 UTC — Custom Lobbies, Start Boxes & Lobby Chat
+- Added full Custom Multiplayer Lobbies with a visual map browser, searchable game options, custom unit toggles, FFA support, and saved lobby presets.
+- Added interactive Start Box drawing (including Shift-lasso custom shapes), live spectator joining, floating lobby chat, and automatic launcher version checks.
+
+## 2026-12-18 01:44 UTC — Replay Resume & One-Click Launcher
+- Launched Within Reason with `.sdfz` Replay Resume so groups can pick any timestamp from a past BAR match, claim player slots (with BARb AI filling unclaimed spots), and jump back into live play.
+- Released the Windows and Linux Within Reason Launcher for one-click game launches and automatic map downloads without touching your regular BAR install.

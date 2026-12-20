@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import rawChangelog from '../../CHANGELOG.md?raw';
 
 import {
   formatChangelogTimestamp,
+  getBundledChangelogEntries,
   parseChangelogMarkdown,
   validateChangelogMarkdown,
 } from '../src/changelog.js';
@@ -128,5 +130,13 @@ describe('changelog parser, validator, and formatter', () => {
 
     const invalidIsoFallback = formatChangelogTimestamp('not-a-timestamp');
     expect(invalidIsoFallback).toBe('not-a-timestamp');
+  });
+
+  it('validates the bundled repo-root CHANGELOG.md with backfilled player entries', () => {
+    const result = validateChangelogMarkdown(rawChangelog);
+    expect(result.errors).toEqual([]);
+    expect(result.valid).toBe(true);
+    expect(result.entries.length).toBeGreaterThanOrEqual(10);
+    expect(getBundledChangelogEntries()).toEqual(result.entries);
   });
 });

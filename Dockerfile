@@ -116,6 +116,7 @@ COPY web/package.json web/tsconfig.json web/vite.config.ts ./web/
 
 RUN npm ci
 
+COPY CHANGELOG.md ./CHANGELOG.md
 COPY shared/src ./shared/src
 COPY server/src ./server/src
 COPY web/index.html ./web/index.html
