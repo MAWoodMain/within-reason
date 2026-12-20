@@ -1656,6 +1656,305 @@ describe('MatchRunner custom mode', () => {
     await runner.stop();
   });
 
+  async function setupControlledAutoStartTest(options: {
+    startPosType: 0 | 2;
+    autoForceStartDelayMs?: number;
+    withAiWorker?: boolean;
+  }) {
+    const env = createStubEnvironment({
+      hasMapInitially: true,
+      hasGameInitially: true,
+    });
+    cleanups.push(() => fs.rmSync(env.root, { recursive: true, force: true }));
+
+    const udpCommandsPath = path.join(env.root, 'autohost-cmds.log');
+    const ctrlPortPath = path.join(env.root, 'ctrl-port.txt');
+    const stubDedicated = path.join(env.root, 'stub-dedicated-ctrl.mjs');
+    fs.writeFileSync(
+      stubDedicated,
+      [
+        '#!/usr/bin/env node',
+        "import dgram from 'node:dgram';",
+        "import fs from 'node:fs';",
+        "import path from 'node:path';",
+        'const args = process.argv.slice(2);',
+        "const isoDir = args[args.indexOf('--isolation-dir') + 1];",
+        "const cfg = fs.readFileSync(path.join(isoDir, 'springsettings.cfg'), 'utf8');",
+        'const autohostPort = Number(cfg.match(/AutohostPort\\s*=\\s*(\\d+)/)[1]);',
+        "const sock = dgram.createSocket('udp4');",
+        "const ctrl = dgram.createSocket('udp4');",
+        "sock.on('message', (msg) => {",
+        `  fs.appendFileSync(${JSON.stringify(udpCommandsPath)}, msg.toString('utf8') + '\\n');`,
+        '});',
+        "ctrl.on('message', (msg) => {",
+        "  sock.send(msg, autohostPort, '127.0.0.1');",
+        '});',
+        "sock.bind(0, '127.0.0.1', () => {",
+        "  ctrl.bind(0, '127.0.0.1', () => {",
+        `    fs.writeFileSync(${JSON.stringify(ctrlPortPath)}, String(ctrl.address().port), 'utf8');`,
+        "    sock.send(Buffer.from([0]), autohostPort, '127.0.0.1');",
+        '  });',
+        '});',
+        "process.on('SIGTERM', () => process.exit(0));",
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+
+    const runner = new MatchRunner({
+      barDataDir: env.barDir,
+      assetCacheDir: env.cacheDir,
+      dedicatedBin: stubDedicated,
+      headlessBin: env.stubHeadless,
+      prDownloaderBin: env.stubPrDownloader,
+      tempBaseDir: env.tempBaseDir,
+      startupTimeoutMs: 5_000,
+      stopGraceMs: 200,
+      workerSpawnStaggerMs: 0,
+      autoForceStartDelayMs: options.autoForceStartDelayMs ?? 60,
+    });
+    cleanups.push(() => runner.stop());
+
+    const players = [
+      {
+        playerNum: 0,
+        name: 'Matt',
+        password: 'pw0',
+        spectator: false,
+        teamId: 0,
+      },
+      options.withAiWorker
+        ? {
+            playerNum: 1,
+            name: 'BAR_Worker_0',
+            password: 'wpw',
+            spectator: false,
+            teamId: 1,
+          }
+        : {
+            playerNum: 1,
+            name: 'Oxy',
+            password: 'pw1',
+            spectator: false,
+            teamId: 0,
+          },
+    ];
+
+    const teams = options.withAiWorker
+      ? [
+          {
+            teamId: 0,
+            allyTeamId: 0,
+            teamLeader: 0,
+            rgbColor: [0.2, 0.5, 0.9] as [number, number, number],
+            side: 'Armada' as const,
+            handicap: 0,
+          },
+          {
+            teamId: 1,
+            allyTeamId: 1,
+            teamLeader: 1,
+            rgbColor: [0.9, 0.2, 0.2] as [number, number, number],
+            side: 'Cortex' as const,
+            handicap: 0,
+          },
+        ]
+      : [
+          {
+            teamId: 0,
+            allyTeamId: 0,
+            teamLeader: 0,
+            rgbColor: [0.2, 0.5, 0.9] as [number, number, number],
+            side: 'Armada' as const,
+            handicap: 0,
+          },
+        ];
+
+    await runner.start({
+      roomId: `custom-autostart-${options.startPosType}`,
+      mode: 'custom',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-28000',
+      mapName: 'All That Glitters v2.2',
+      hostPort: await pickFreeUdpPort(),
+      customHumanPlayerNums: options.withAiWorker ? [0] : [0, 1],
+      customWorkers: options.withAiWorker
+        ? [
+            {
+              workerIndex: 0,
+              playerNum: 1,
+              name: 'BAR_Worker_0',
+              password: 'wpw',
+            },
+          ]
+        : [],
+      customScriptInput: {
+        mapName: 'All That Glitters v2.2',
+        gameType: 'Beyond All Reason test-28000',
+        startPosType: options.startPosType,
+        modOptions: {},
+        allyTeams: options.withAiWorker
+          ? [
+              { allyTeamId: 0, startBox: { left: 0, top: 0, right: 0.4, bottom: 1 } },
+              { allyTeamId: 1, startBox: { left: 0.6, top: 0, right: 1, bottom: 1 } },
+            ]
+          : [
+              { allyTeamId: 0, startBox: { left: 0, top: 0, right: 1, bottom: 1 } },
+            ],
+        teams,
+        players,
+        ais: options.withAiWorker
+          ? [
+              {
+                aiIndex: 0,
+                name: 'BARb_1',
+                shortName: 'BARb',
+                hostPlayerNum: 1,
+                teamId: 1,
+              },
+            ]
+          : [],
+      },
+    });
+
+    const ctrlPort = Number(fs.readFileSync(ctrlPortPath, 'utf8').trim());
+    const sender = dgram.createSocket('udp4');
+    cleanups.push(
+      () =>
+        new Promise<void>((resolve) => {
+          try {
+            sender.close(() => resolve());
+          } catch {
+            resolve();
+          }
+        }),
+    );
+
+    const sendPacket = (pkt: Buffer) =>
+      new Promise<void>((resolve, reject) => {
+        sender.send(pkt, ctrlPort, '127.0.0.1', (err) =>
+          err ? reject(err) : resolve(),
+        );
+      });
+
+    const readCommands = () =>
+      fs.existsSync(udpCommandsPath)
+        ? fs
+            .readFileSync(udpCommandsPath, 'utf8')
+            .split(/\r?\n/)
+            .filter(Boolean)
+        : [];
+
+    const waitUntil = (pred: () => boolean, timeoutMs = 2000) =>
+      new Promise<void>((resolve, reject) => {
+        const deadline = Date.now() + timeoutMs;
+        const poll = () => {
+          if (pred()) {
+            resolve();
+          } else if (Date.now() > deadline) {
+            reject(new Error('Timed out waiting for condition'));
+          } else {
+            setTimeout(poll, 15);
+          }
+        };
+        poll();
+      });
+
+    return { runner, sendPacket, readCommands, waitUntil };
+  }
+
+  it('auto-sends /forcestart for StartPosType=0 only after all 2 human players emit PLAYER_JOINED', async () => {
+    const { runner, sendPacket, readCommands, waitUntil } =
+      await setupControlledAutoStartTest({
+        startPosType: 0,
+        autoForceStartDelayMs: 60,
+      });
+
+    await sendPacket(makePlayerJoinedPacket(0, 'Matt'));
+    await new Promise((r) => setTimeout(r, 140));
+    expect(readCommands()).not.toContain('/forcestart');
+
+    await sendPacket(makePlayerJoinedPacket(1, 'Oxy'));
+    await waitUntil(() => readCommands().includes('/forcestart'));
+    expect(runner.getTelemetry().recentLogs).toContain(
+      '[Match] All expected players loaded (Fixed start) — sending /forcestart',
+    );
+    await runner.stop();
+  });
+
+  it('cancels pending auto-/forcestart if a player emits PLAYER_LEFT during the settle delay', async () => {
+    const { runner, sendPacket } = await setupControlledAutoStartTest({
+      startPosType: 0,
+      autoForceStartDelayMs: 180,
+    });
+
+    await sendPacket(makePlayerJoinedPacket(0, 'Matt'));
+    await sendPacket(makePlayerJoinedPacket(1, 'Oxy'));
+    await new Promise((r) => setTimeout(r, 40));
+    await sendPacket(makePlayerLeftPacket(1, 1));
+    await new Promise((r) => setTimeout(r, 250));
+
+    expect(
+      runner
+        .getTelemetry()
+        .recentLogs.some((l) => l.includes('sending /forcestart')),
+    ).toBe(false);
+    await runner.stop();
+  });
+
+  it('waits for both human and AI worker PLAYER_JOINED before auto-sending /forcestart for StartPosType=0', async () => {
+    const { runner, sendPacket, readCommands, waitUntil } =
+      await setupControlledAutoStartTest({
+        startPosType: 0,
+        autoForceStartDelayMs: 60,
+        withAiWorker: true,
+      });
+
+    await sendPacket(makePlayerJoinedPacket(0, 'Matt'));
+    await waitUntil(() => runner.getWorkerCount() === 1);
+    await new Promise((r) => setTimeout(r, 140));
+    expect(readCommands()).not.toContain('/forcestart');
+
+    await sendPacket(makePlayerJoinedPacket(1, 'BAR_Worker_0'));
+    await waitUntil(() => readCommands().includes('/forcestart'));
+    await runner.stop();
+  });
+
+  it('does NOT auto-send /forcestart for StartPosType=2 (ChooseInGame) even after all players join', async () => {
+    const { runner, sendPacket, readCommands } =
+      await setupControlledAutoStartTest({
+        startPosType: 2,
+        autoForceStartDelayMs: 50,
+      });
+
+    await sendPacket(makePlayerJoinedPacket(0, 'Matt'));
+    await sendPacket(makePlayerJoinedPacket(1, 'Oxy'));
+    await new Promise((r) => setTimeout(r, 180));
+
+    expect(readCommands()).not.toContain('/forcestart');
+    await runner.stop();
+  });
+
+  it('cancels pending auto-/forcestart timer cleanly when SERVER_STARTPLAYING arrives first', async () => {
+    const { runner, sendPacket, readCommands, waitUntil } =
+      await setupControlledAutoStartTest({
+        startPosType: 0,
+        autoForceStartDelayMs: 180,
+      });
+
+    await sendPacket(makePlayerJoinedPacket(0, 'Matt'));
+    await sendPacket(makePlayerJoinedPacket(1, 'Oxy'));
+    await new Promise((r) => setTimeout(r, 40));
+    await sendPacket(
+      makeStartPlayingPacket('00112233445566778899aabbccddeeff', 'auto.sdfz'),
+    );
+    await waitUntil(() => runner.getStatus() === 'LIVE');
+    await new Promise((r) => setTimeout(r, 250));
+
+    expect(readCommands()).not.toContain('/forcestart');
+    await runner.stop();
+  });
+
   it('launches a real live headless Custom Lobby (spring-dedicated + human client + sharded BARb AI worker) through LIVE via AutohostInterface', async () => {
     const dedicatedBin =
       process.env.BAR_DEDICATED_BIN ??

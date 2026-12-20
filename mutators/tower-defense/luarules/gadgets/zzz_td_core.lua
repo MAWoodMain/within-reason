@@ -74,6 +74,7 @@ local DEFAULT_DETECTOR_RADIUS = 650
 local EXP_FLOAT_EPSILON = 0.0005
 
 local active = false
+local gameStarted = false
 local playerTeam = 0
 local creepTeam = 1
 local playerAllyTeam = 0
@@ -819,6 +820,7 @@ function gadget:Initialize()
 	end
 
 	active = true
+	gameStarted = ((spGetGameFrame and spGetGameFrame()) or 0) > 0
 	local modOpts = (spGetModOptions and spGetModOptions()) or {}
 	resolveTeams(modOpts)
 
@@ -875,6 +877,7 @@ function gadget:GameStart()
 	if not active then
 		return
 	end
+	gameStarted = true
 	if spSetGlobalLos then
 		pcall(spSetGlobalLos, playerAllyTeam, true)
 	end
@@ -1025,6 +1028,10 @@ function gadget:RecvLuaMsg(msg, playerID)
 		return
 	end
 	if not isAuthorizedPlayer(playerID) then
+		return
+	end
+	local frame = (spGetGameFrame and spGetGameFrame()) or 0
+	if not gameStarted and frame <= 0 then
 		return
 	end
 
