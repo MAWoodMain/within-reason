@@ -190,6 +190,7 @@ function createEmptyDraft(): InterviewDraft {
 export class PostGameInterview {
   private readonly root: HTMLElement;
   private readonly dismissedMatchIds = readDismissedFromSessionStorage();
+  private readonly expiredMatchIds = new Set<string>();
 
   private activeMatchId: string | null = null;
   private currentSummary: LastCompletedMatchSummary | null = null;
@@ -256,6 +257,7 @@ export class PostGameInterview {
     if (
       !summary ||
       !isInterviewWindowOpen(summary) ||
+      this.expiredMatchIds.has(summary.matchId) ||
       this.isDismissed(summary.matchId)
     ) {
       this.activeMatchId = null;
@@ -339,6 +341,9 @@ export class PostGameInterview {
       const res = await fetchMyMatchInterview(roomId, matchId, memberToken);
       if (this.destroyed || this.activeMatchId !== matchId) return;
       if (res.expired) {
+        this.expiredMatchIds.add(matchId);
+        this.activeMatchId = null;
+        this.currentSummary = null;
         clearChildren(this.root);
         this.root.hidden = true;
         return;

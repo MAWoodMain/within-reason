@@ -48,6 +48,11 @@
   gap: 0.75rem;
 }
 
+.interview-body[hidden],
+.interview-reports-section[hidden] {
+  display: none;
+}
+
 .interview-step {
   display: flex;
   flex-direction: column;

@@ -47,6 +47,18 @@ import { RosterBoard } from './components/RosterBoard.js';
 import { TimelinePicker } from './components/TimelinePicker.js';
 
 export { isAdminRoute };
+
+export function buildLobbyUrlFromAdmin(pathname: string, hash: string): string {
+  const normPath = pathname.trim();
+  const normHash = hash.trim();
+  const hadAdminPath =
+    normPath === '/admin' || normPath.startsWith('/admin/');
+  const hadAdminHash =
+    normHash === '#admin' || normHash.startsWith('#admin/');
+  const nextPath = hadAdminPath ? '/' : normPath || '/';
+  const nextHash = hadAdminHash ? '' : normHash;
+  return `${nextPath}${nextHash}`;
+}
 import {
   clearSavedPasscode,
   getSavedPlayerPrefs,
@@ -173,6 +185,7 @@ class LobbyApp {
   private postGameInterview: PostGameInterview | null = null;
   private adminPortal: AdminPortal | null = null;
   private routeListenersBound = false;
+  private routeSeq = 0;
   private chatFloatingEl: HTMLElement | null = null;
   private downloadsUnlocked = false;
   private launcherState: LauncherInstallState = loadLauncherState();
@@ -214,6 +227,7 @@ class LobbyApp {
   }
 
   private async handleRouteChange(): Promise<void> {
+    const seq = ++this.routeSeq;
     if (isAdminRoute(window.location.pathname, window.location.hash)) {
       this.renderAdminView();
       return;
@@ -224,10 +238,17 @@ class LobbyApp {
       this.adminPortal = null;
     }
 
-    await this.initLobbyRoute();
+    await this.initLobbyRoute(seq);
   }
 
-  private async initLobbyRoute(): Promise<void> {
+  private isStaleLobbyRoute(seq: number): boolean {
+    return (
+      seq !== this.routeSeq ||
+      isAdminRoute(window.location.pathname, window.location.hash)
+    );
+  }
+
+  private async initLobbyRoute(seq: number): Promise<void> {
     const inviteRoomId = extractInviteRoomId(window.location.pathname);
     const saved = loadSavedSession();
 
@@ -236,6 +257,7 @@ class LobbyApp {
       role: 'none' as const,
       downloadsUnlocked: false,
     }));
+    if (this.isStaleLobbyRoute(seq)) return;
     this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
 
     const savedCandidate =
@@ -250,9 +272,11 @@ class LobbyApp {
     if (candidate) {
       try {
         const { state } = await fetchRoomState(candidate.roomId, candidate.token);
+        if (this.isStaleLobbyRoute(seq)) return;
         this.enterRoom(candidate, state);
         return;
       } catch {
+        if (this.isStaleLobbyRoute(seq)) return;
         saveSession(null);
       }
     }
@@ -269,6 +293,7 @@ class LobbyApp {
             passcode: prefs.passcode,
             displayName: prefs.displayName,
           });
+          if (this.isStaleLobbyRoute(seq)) return;
           savePlayerPrefs({
             displayName: prefs.displayName,
             passcode: prefs.passcode,
@@ -285,6 +310,7 @@ class LobbyApp {
           );
           return;
         } catch (err) {
+          if (this.isStaleLobbyRoute(seq)) return;
           if (
             err instanceof ApiError &&
             (err.status === 401 || err.code === 'INVALID_PASSCODE')
@@ -303,6 +329,7 @@ class LobbyApp {
       }
     }
 
+    if (this.isStaleLobbyRoute(seq)) return;
     this.renderEntryView(inviteRoomId, authStatus.role === 'host', {
       initialErrorMessage,
       focusPasscodeOnMount,
@@ -484,16 +511,12 @@ class LobbyApp {
   }
 
   private navigateBackFromAdmin(): void {
-    if (
-      window.location.hash === '#admin' ||
-      window.location.hash.startsWith('#admin/')
-    ) {
-      window.history.pushState(null, '', window.location.pathname || '/');
-    } else if (
-      window.location.pathname === '/admin' ||
-      window.location.pathname.startsWith('/admin/')
-    ) {
-      window.history.pushState(null, '', '/');
+    const target = buildLobbyUrlFromAdmin(
+      window.location.pathname,
+      window.location.hash,
+    );
+    if (`${window.location.pathname}${window.location.hash}` !== target) {
+      window.history.pushState(null, '', target);
     }
     void this.handleRouteChange();
   }

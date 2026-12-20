@@ -166,7 +166,8 @@ async function copyToClipboard(text: string): Promise<boolean> {
     const field = document.createElement('textarea');
     field.value = text;
     field.setAttribute('readonly', '');
-    field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+    field.setAttribute('aria-hidden', 'true');
+    field.className = 'visually-hidden';
     document.body.append(field);
     field.select();
     const ok = document.execCommand('copy');
@@ -213,6 +214,15 @@ export class AdminPortal {
   private detailError = '';
   private selectedReportId: string | null = null;
   private copyStatusTimer: number | null = null;
+
+  private dashboardRequestSeq = 0;
+  private detailRequestSeq = 0;
+
+  private draftMatchId: string | null = null;
+  private draftNotes = '';
+  private draftTags = '';
+  private draftNotesDirty = false;
+  private draftNotesStatus = '';
 
   constructor(root: HTMLElement, options: AdminPortalOptions = {}) {
     this.root = root;
@@ -265,12 +275,13 @@ export class AdminPortal {
   }
 
   async refreshDashboard(): Promise<void> {
+    const seq = ++this.dashboardRequestSeq;
     this.listLoading = true;
     this.listError = '';
     this.render();
 
     try {
-      const [storage, matchesRes, analytics] = await Promise.all([
+      const [storage, initialMatchesRes, analytics] = await Promise.all([
         fetchAdminStorage(),
         fetchAdminMatches(this.buildQuery()),
         fetchAdminAnalytics({
@@ -278,7 +289,29 @@ export class AdminPortal {
           days: 14,
         }),
       ]);
-      if (this.destroyed) return;
+      if (this.destroyed || seq !== this.dashboardRequestSeq) return;
+
+      let matchesRes = initialMatchesRes;
+      if (
+        matchesRes.matches.length === 0 &&
+        this.offset > 0 &&
+        matchesRes.total > 0
+      ) {
+        const lastPageOffset = Math.max(
+          0,
+          Math.floor((matchesRes.total - 1) / this.limit) * this.limit,
+        );
+        const nextOffset = Math.min(
+          lastPageOffset,
+          Math.max(0, this.offset - this.limit),
+        );
+        if (nextOffset !== this.offset) {
+          this.offset = nextOffset;
+          matchesRes = await fetchAdminMatches(this.buildQuery());
+          if (this.destroyed || seq !== this.dashboardRequestSeq) return;
+        }
+      }
+
       this.storageStats = storage;
       this.matches = matchesRes.matches;
       this.matchesTotal = matchesRes.total;
@@ -286,7 +319,7 @@ export class AdminPortal {
       this.listLoading = false;
       this.render();
     } catch (err) {
-      if (this.destroyed) return;
+      if (this.destroyed || seq !== this.dashboardRequestSeq) return;
       this.listLoading = false;
       if (err instanceof ApiError && err.status === 401) {
         this.authenticated = false;
@@ -326,11 +359,18 @@ export class AdminPortal {
   }
 
   private async handleLogout(): Promise<void> {
+    this.dashboardRequestSeq += 1;
+    this.detailRequestSeq += 1;
     await adminLogout().catch(() => {});
     if (this.destroyed) return;
     this.authenticated = false;
     this.selectedMatchId = null;
     this.selectedDetail = null;
+    this.draftMatchId = null;
+    this.draftNotes = '';
+    this.draftTags = '';
+    this.draftNotesDirty = false;
+    this.draftNotesStatus = '';
     this.matches = [];
     this.storageStats = null;
     this.analytics = null;
@@ -338,6 +378,15 @@ export class AdminPortal {
   }
 
   private async selectMatch(matchId: string): Promise<void> {
+    const seq = ++this.detailRequestSeq;
+    const isNewMatch = this.draftMatchId !== matchId;
+    if (isNewMatch) {
+      this.draftMatchId = matchId;
+      this.draftNotes = '';
+      this.draftTags = '';
+      this.draftNotesDirty = false;
+      this.draftNotesStatus = '';
+    }
     this.selectedMatchId = matchId;
     this.detailLoading = true;
     this.detailError = '';
@@ -347,13 +396,31 @@ export class AdminPortal {
 
     try {
       const detail = await fetchAdminMatchDetail(matchId);
-      if (this.destroyed || this.selectedMatchId !== matchId) return;
+      if (
+        this.destroyed ||
+        seq !== this.detailRequestSeq ||
+        this.selectedMatchId !== matchId
+      ) {
+        return;
+      }
       this.selectedDetail = detail;
       this.selectedReportId = detail.reports[0]?.reportId ?? null;
+      if (this.draftMatchId !== matchId || !this.draftNotesDirty) {
+        this.draftMatchId = matchId;
+        this.draftNotes = detail.meta.adminNotes ?? '';
+        this.draftTags = (detail.meta.tags ?? []).join(', ');
+        this.draftNotesDirty = false;
+      }
       this.detailLoading = false;
       this.render();
     } catch (err) {
-      if (this.destroyed || this.selectedMatchId !== matchId) return;
+      if (
+        this.destroyed ||
+        seq !== this.detailRequestSeq ||
+        this.selectedMatchId !== matchId
+      ) {
+        return;
+      }
       this.detailLoading = false;
       this.detailError =
         err instanceof Error ? err.message : 'Failed to load match details.';
@@ -814,6 +881,9 @@ export class AdminPortal {
             : 'No matches match the current filters.',
         }),
       );
+      if (this.matchesTotal > this.limit || this.offset > 0) {
+        panel.append(this.buildPaginationBar());
+      }
       return panel;
     }
 
@@ -989,42 +1059,51 @@ export class AdminPortal {
 
     panel.append(el('div', { className: 'admin-table-wrap' }, table));
 
-    if (this.matchesTotal > this.limit) {
-      const prevBtn = el('button', {
-        className: 'btn btn-ghost btn-xs',
-        text: '← Prev',
-        attrs: { type: 'button' },
-      });
-      prevBtn.disabled = this.offset === 0;
-      prevBtn.addEventListener('click', () => {
-        this.offset = Math.max(0, this.offset - this.limit);
-        void this.refreshDashboard();
-      });
-      const nextBtn = el('button', {
-        className: 'btn btn-ghost btn-xs',
-        text: 'Next →',
-        attrs: { type: 'button' },
-      });
-      nextBtn.disabled = this.offset + this.limit >= this.matchesTotal;
-      nextBtn.addEventListener('click', () => {
-        this.offset += this.limit;
-        void this.refreshDashboard();
-      });
-      panel.append(
-        el(
-          'div',
-          { className: 'admin-pagination' },
-          prevBtn,
-          el('span', {
-            className: 'field-hint admin-mono',
-            text: `Showing ${this.offset + 1}–${Math.min(this.offset + this.matches.length, this.matchesTotal)} of ${this.matchesTotal}`,
-          }),
-          nextBtn,
-        ),
-      );
+    if (this.matchesTotal > this.limit || this.offset > 0) {
+      panel.append(this.buildPaginationBar());
     }
 
     return panel;
+  }
+
+  private buildPaginationBar(): HTMLElement {
+    const prevBtn = el('button', {
+      className: 'btn btn-ghost btn-xs admin-prev-page-btn',
+      text: '← Prev',
+      attrs: { type: 'button' },
+    });
+    prevBtn.disabled = this.offset === 0;
+    prevBtn.addEventListener('click', () => {
+      this.offset = Math.max(0, this.offset - this.limit);
+      void this.refreshDashboard();
+    });
+
+    const nextBtn = el('button', {
+      className: 'btn btn-ghost btn-xs admin-next-page-btn',
+      text: 'Next →',
+      attrs: { type: 'button' },
+    });
+    nextBtn.disabled = this.offset + this.limit >= this.matchesTotal;
+    nextBtn.addEventListener('click', () => {
+      this.offset += this.limit;
+      void this.refreshDashboard();
+    });
+
+    const labelText =
+      this.matches.length > 0
+        ? `Showing ${this.offset + 1}–${Math.min(this.offset + this.matches.length, this.matchesTotal)} of ${this.matchesTotal}`
+        : `Page empty (offset ${this.offset}) · ${this.matchesTotal} total`;
+
+    return el(
+      'div',
+      { className: 'admin-pagination' },
+      prevBtn,
+      el('span', {
+        className: 'field-hint admin-mono',
+        text: labelText,
+      }),
+      nextBtn,
+    );
   }
 
   private buildMatchDetailSection(): HTMLElement {
@@ -1709,6 +1788,14 @@ export class AdminPortal {
   }
 
   private buildAdminNotesEditor(meta: MatchArchiveMeta): HTMLElement {
+    if (this.draftMatchId !== meta.matchId) {
+      this.draftMatchId = meta.matchId;
+      this.draftNotes = meta.adminNotes ?? '';
+      this.draftTags = (meta.tags ?? []).join(', ');
+      this.draftNotesDirty = false;
+      this.draftNotesStatus = '';
+    }
+
     const notesTextarea = el('textarea', {
       className: 'input admin-notes-textarea',
       attrs: {
@@ -1717,7 +1804,15 @@ export class AdminPortal {
         'aria-label': 'Admin notes',
       },
     });
-    notesTextarea.value = meta.adminNotes ?? '';
+    notesTextarea.value = this.draftNotesDirty
+      ? this.draftNotes
+      : (meta.adminNotes ?? '');
+    notesTextarea.addEventListener('input', () => {
+      this.draftMatchId = meta.matchId;
+      this.draftNotes = notesTextarea.value;
+      this.draftNotesDirty = true;
+      this.draftNotesStatus = '';
+    });
 
     const tagsInput = el('input', {
       className: 'input admin-tags-input',
@@ -1727,7 +1822,15 @@ export class AdminPortal {
         'aria-label': 'Admin tags',
       },
     });
-    tagsInput.value = (meta.tags ?? []).join(', ');
+    tagsInput.value = this.draftNotesDirty
+      ? this.draftTags
+      : (meta.tags ?? []).join(', ');
+    tagsInput.addEventListener('input', () => {
+      this.draftMatchId = meta.matchId;
+      this.draftTags = tagsInput.value;
+      this.draftNotesDirty = true;
+      this.draftNotesStatus = '';
+    });
 
     const saveBtn = el('button', {
       className: 'btn btn-primary btn-sm admin-save-notes-btn',
@@ -1736,6 +1839,7 @@ export class AdminPortal {
     });
     const statusEl = el('span', {
       className: 'admin-save-status',
+      text: this.draftNotesStatus,
       attrs: { role: 'status' },
     });
 
@@ -1745,6 +1849,7 @@ export class AdminPortal {
         .map((t) => t.trim())
         .filter((t) => t.length > 0);
       saveBtn.disabled = true;
+      this.draftNotesStatus = 'Saving…';
       statusEl.textContent = 'Saving…';
       void patchAdminMatch(meta.matchId, {
         adminNotes: notesTextarea.value,
@@ -1753,6 +1858,11 @@ export class AdminPortal {
         .then((updated) => {
           if (this.destroyed) return;
           saveBtn.disabled = false;
+          this.draftMatchId = updated.matchId;
+          this.draftNotes = updated.adminNotes ?? '';
+          this.draftTags = (updated.tags ?? []).join(', ');
+          this.draftNotesDirty = false;
+          this.draftNotesStatus = 'Saved!';
           statusEl.textContent = 'Saved!';
           this.matches = this.matches.map((m) =>
             m.matchId === updated.matchId ? updated : m,
@@ -1764,8 +1874,9 @@ export class AdminPortal {
         .catch((err) => {
           if (this.destroyed) return;
           saveBtn.disabled = false;
-          statusEl.textContent =
-            err instanceof Error ? err.message : 'Save failed';
+          const msg = err instanceof Error ? err.message : 'Save failed';
+          this.draftNotesStatus = msg;
+          statusEl.textContent = msg;
         });
     });
 

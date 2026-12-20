@@ -39,7 +39,7 @@ import {
   isInterviewWindowOpen,
   PostGameInterview,
 } from '../src/components/PostGameInterview.js';
-import { isAdminRoute } from '../src/main.js';
+import { buildLobbyUrlFromAdmin, isAdminRoute } from '../src/main.js';
 
 interface FakeNode {
   tagName: string;
@@ -289,11 +289,18 @@ function createFakeDom(): {
 const originalFetch = globalThis.fetch;
 const originalDocument = globalThis.document;
 const originalWindow = globalThis.window;
+const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(
+  globalThis,
+  'navigator',
+);
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
   globalThis.document = originalDocument;
   globalThis.window = originalWindow;
+  if (originalNavigatorDescriptor) {
+    Object.defineProperty(globalThis, 'navigator', originalNavigatorDescriptor);
+  }
   vi.restoreAllMocks();
 });
 
@@ -1264,6 +1271,8 @@ describe('AdminPortal helpers and component', () => {
               infologBytes: null,
               scriptBytes: null,
               telemetryBytes: 256,
+              reportsBytes: null,
+              interviewsBytes: null,
             },
           }),
           { status: 200 },
@@ -1292,5 +1301,432 @@ describe('AdminPortal helpers and component', () => {
     expect(stdText).toContain('Team Count: 2');
     expect(stdText).toContain('zzz_siege_walker');
     expect(stdText).toContain('Custom Units Built: 7');
+  });
+
+  it('discards stale refreshDashboard responses so slow earlier filters never overwrite newer results', async () => {
+    const { root } = createFakeDom();
+    let resolveSlowAll!: (res: Response) => void;
+    let matchesCallCount = 0;
+
+    const makeMeta = (matchId: string, mapName: string): MatchArchiveMeta => ({
+      matchId,
+      roomId: 'r1',
+      startedAt: '2026-12-20T10:00:00.000Z',
+      durationSec: 600,
+      roomMode: 'custom',
+      gameMode: 'td',
+      mapName,
+      engineVersion: '2025.04',
+      gameType: 'BAR',
+      players: [],
+      modOptions: {},
+      outcome: { status: 'completed', result: 'victory' },
+      pinned: false,
+      reportCount: 0,
+      clientErrorCount: 0,
+      interviewCount: 0,
+      totalBytes: 100,
+      hasReplay: false,
+      hasInfolog: false,
+      hasScript: false,
+      hasTelemetry: false,
+    });
+
+    globalThis.fetch = vi.fn<typeof fetch>((url) => {
+      const u = String(url);
+      if (u === '/api/admin/auth/status') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ configured: true, authenticated: true }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (u === '/api/admin/storage') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              archiveDir: '/tmp/a',
+              usedBytes: 100,
+              maxBytes: 1024,
+              usageRatio: 0.1,
+              matchCount: 1,
+              pinnedCount: 0,
+              pinnedBytes: 0,
+              pinnedWarning: false,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (u.startsWith('/api/admin/analytics/summary')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              mode: 'all',
+              days: 14,
+              matchCount: 1,
+              completedCount: 1,
+              avgDurationSec: 600,
+              reportCategoryCounts: {},
+              matchesWithErrors: 0,
+              interviewCount: 0,
+              avgFunRating: null,
+              difficultyCounts: { too_easy: 0, just_right: 0, too_hard: 0 },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (u.startsWith('/api/admin/matches?')) {
+        matchesCallCount += 1;
+        if (matchesCallCount === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveSlowAll = resolve;
+          });
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              matches: [makeMeta('fast-match', 'Newer Filter Map')],
+              total: 1,
+              limit: 50,
+              offset: 0,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    });
+
+    const portal = new AdminPortal(root);
+    const initPromise = portal.init();
+    await flushMicrotasks();
+
+    // Trigger a newer filter while initial refreshDashboard() is still in flight
+    const modeSelect = (root as unknown as FakeNode).querySelector(
+      '.admin-filter-mode',
+    );
+    expect(modeSelect).not.toBeNull();
+    if (modeSelect) {
+      modeSelect.value = 'td';
+      modeSelect.dispatch('change');
+    }
+    await flushMicrotasks();
+
+    expect(collectText(root as unknown as FakeNode)).toContain(
+      'Newer Filter Map',
+    );
+
+    // Resolve the slow earlier response after the newer filter already rendered
+    resolveSlowAll(
+      new Response(
+        JSON.stringify({
+          matches: [makeMeta('stale-match', 'Stale Earlier Map')],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        }),
+        { status: 200 },
+      ),
+    );
+    await initPromise;
+    await flushMicrotasks();
+
+    const finalText = collectText(root as unknown as FakeNode);
+    expect(finalText).toContain('Newer Filter Map');
+    expect(finalText).not.toContain('Stale Earlier Map');
+  });
+
+  it('preserves unsaved admin notes and tags across selecting another timeline report pill', async () => {
+    const { root } = createFakeDom();
+    const meta: MatchArchiveMeta = {
+      matchId: 'match-notes-1',
+      roomId: 'room-1',
+      startedAt: '2026-12-20T10:00:00.000Z',
+      durationSec: 600,
+      roomMode: 'custom',
+      gameMode: 'td',
+      mapName: 'Full Metal Plate 1.7',
+      engineVersion: '2025.04',
+      gameType: 'BAR',
+      players: [],
+      modOptions: {},
+      outcome: { status: 'completed', result: 'victory' },
+      pinned: false,
+      adminNotes: 'Saved server note',
+      tags: ['saved-tag'],
+      reportCount: 2,
+      clientErrorCount: 0,
+      interviewCount: 0,
+      totalBytes: 512,
+      hasReplay: false,
+      hasInfolog: false,
+      hasScript: false,
+      hasTelemetry: false,
+    };
+
+    const detail: AdminMatchDetailResponse = {
+      meta,
+      reports: [
+        {
+          reportId: 'rep-1',
+          reportSeq: 1,
+          source: 'ui',
+          category: 'bug',
+          note: 'First report',
+          playerNum: 0,
+          playerName: 'Alice',
+          receivedAt: '2026-12-20T10:02:00.000Z',
+          approxGameSec: 120,
+          gameFrame: 3600,
+        },
+        {
+          reportId: 'rep-2',
+          reportSeq: 2,
+          source: 'chat',
+          category: 'balance',
+          note: 'Second report',
+          playerNum: 1,
+          playerName: 'Bob',
+          receivedAt: '2026-12-20T10:05:00.000Z',
+          approxGameSec: 300,
+          gameFrame: 9000,
+        },
+      ],
+      telemetry: null,
+      interviews: [],
+      files: {
+        replayBytes: null,
+        infologBytes: null,
+        scriptBytes: null,
+        telemetryBytes: null,
+        reportsBytes: 128,
+        interviewsBytes: null,
+      },
+    };
+
+    globalThis.fetch = vi.fn<typeof fetch>(async (url) => {
+      const u = String(url);
+      if (u === '/api/admin/auth/status') {
+        return new Response(
+          JSON.stringify({ configured: true, authenticated: true }),
+          { status: 200 },
+        );
+      }
+      if (u === '/api/admin/storage') {
+        return new Response(
+          JSON.stringify({
+            archiveDir: '/tmp/a',
+            usedBytes: 512,
+            maxBytes: 1024,
+            usageRatio: 0.5,
+            matchCount: 1,
+            pinnedCount: 0,
+            pinnedBytes: 0,
+            pinnedWarning: false,
+          }),
+          { status: 200 },
+        );
+      }
+      if (u.startsWith('/api/admin/matches?')) {
+        return new Response(
+          JSON.stringify({ matches: [meta], total: 1, limit: 50, offset: 0 }),
+          { status: 200 },
+        );
+      }
+      if (u.startsWith('/api/admin/analytics/summary')) {
+        return new Response(
+          JSON.stringify({
+            mode: 'all',
+            days: 14,
+            matchCount: 1,
+            completedCount: 1,
+            avgDurationSec: 600,
+            reportCategoryCounts: { bug: 1, balance: 1 },
+            matchesWithErrors: 0,
+            interviewCount: 0,
+            avgFunRating: null,
+            difficultyCounts: { too_easy: 0, just_right: 0, too_hard: 0 },
+          }),
+          { status: 200 },
+        );
+      }
+      if (u === '/api/admin/matches/match-notes-1') {
+        return new Response(JSON.stringify(detail), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const portal = new AdminPortal(root);
+    await portal.init();
+    const rootNode = root as unknown as FakeNode;
+    rootNode.querySelector('.admin-match-row')?.click();
+    await flushMicrotasks();
+
+    const notesArea = rootNode.querySelector('.admin-notes-textarea');
+    const tagsInput = rootNode.querySelector('.admin-tags-input');
+    expect(notesArea).not.toBeNull();
+    expect(tagsInput).not.toBeNull();
+    if (notesArea) {
+      notesArea.value = 'Unsaved admin triage notes';
+      notesArea.dispatch('input');
+    }
+    if (tagsInput) {
+      tagsInput.value = 'unsaved-tag, priority';
+      tagsInput.dispatch('input');
+    }
+
+    // Click second timeline report pill -> triggers full re-render
+    const secondPill = rootNode.querySelector('[data-report-id="rep-2"]');
+    expect(secondPill).not.toBeNull();
+    secondPill?.click();
+
+    expect(collectText(rootNode)).toContain('Second report');
+    expect(rootNode.querySelector('.admin-notes-textarea')?.value).toBe(
+      'Unsaved admin triage notes',
+    );
+    expect(rootNode.querySelector('.admin-tags-input')?.value).toBe(
+      'unsaved-tag, priority',
+    );
+  });
+
+  it('recovers cleanly from an empty paginated page and strips both /admin and #admin on back navigation', async () => {
+    expect(buildLobbyUrlFromAdmin('/admin', '#admin')).toBe('/');
+    expect(buildLobbyUrlFromAdmin('/admin/matches', '#admin')).toBe('/');
+    expect(buildLobbyUrlFromAdmin('/room/abc', '#admin')).toBe('/room/abc');
+    expect(buildLobbyUrlFromAdmin('/admin', '')).toBe('/');
+
+    const { root } = createFakeDom();
+    const page1Meta: MatchArchiveMeta = {
+      matchId: 'match-p1',
+      roomId: 'room-1',
+      startedAt: '2026-12-20T10:00:00.000Z',
+      durationSec: 300,
+      roomMode: 'custom',
+      gameMode: 'standard',
+      mapName: 'Page 1 Recovered Map',
+      engineVersion: '2025.04',
+      gameType: 'BAR',
+      players: [],
+      modOptions: {},
+      outcome: { status: 'completed', result: 'victory' },
+      pinned: false,
+      reportCount: 0,
+      clientErrorCount: 0,
+      interviewCount: 0,
+      totalBytes: 100,
+      hasReplay: false,
+      hasInfolog: false,
+      hasScript: false,
+      hasTelemetry: false,
+    };
+
+    const matchQueries: string[] = [];
+    globalThis.fetch = vi.fn<typeof fetch>(async (url) => {
+      const u = String(url);
+      if (u === '/api/admin/auth/status') {
+        return new Response(
+          JSON.stringify({ configured: true, authenticated: true }),
+          { status: 200 },
+        );
+      }
+      if (u === '/api/admin/storage') {
+        return new Response(
+          JSON.stringify({
+            archiveDir: '/tmp/a',
+            usedBytes: 100,
+            maxBytes: 1024,
+            usageRatio: 0.1,
+            matchCount: 50,
+            pinnedCount: 0,
+            pinnedBytes: 0,
+            pinnedWarning: false,
+          }),
+          { status: 200 },
+        );
+      }
+      if (u.startsWith('/api/admin/analytics/summary')) {
+        return new Response(
+          JSON.stringify({
+            mode: 'all',
+            days: 14,
+            matchCount: 50,
+            completedCount: 50,
+            avgDurationSec: 300,
+            reportCategoryCounts: {},
+            matchesWithErrors: 0,
+            interviewCount: 0,
+            avgFunRating: null,
+            difficultyCounts: { too_easy: 0, just_right: 0, too_hard: 0 },
+          }),
+          { status: 200 },
+        );
+      }
+      if (u.startsWith('/api/admin/matches?')) {
+        matchQueries.push(u);
+        if (u.includes('offset=50')) {
+          return new Response(
+            JSON.stringify({ matches: [], total: 50, limit: 50, offset: 50 }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            matches: [page1Meta],
+            total: 50,
+            limit: 50,
+            offset: 0,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const portal = new AdminPortal(root);
+    // Simulate being on page 2 (offset=50) right as the last item on page 2 was removed
+    (portal as unknown as { offset: number }).offset = 50;
+    await portal.init();
+    await flushMicrotasks();
+
+    expect(matchQueries.some((q) => q.includes('offset=50'))).toBe(true);
+    expect(matchQueries.some((q) => q.includes('offset=0'))).toBe(true);
+    expect(collectText(root as unknown as FakeNode)).toContain(
+      'Page 1 Recovered Map',
+    );
+  });
+});
+
+describe('PostGameInterview server expiration guard', () => {
+  it('stays hidden across subsequent room_state broadcasts when server reports expired=true', async () => {
+    const { root } = createFakeDom();
+    globalThis.fetch = vi.fn<typeof fetch>(async () => {
+      return new Response(
+        JSON.stringify({
+          interview: null,
+          myReports: [],
+          expiresAt: new Date(Date.now() - 1000).toISOString(),
+          expired: true,
+        }),
+        { status: 200 },
+      );
+    });
+
+    const component = new PostGameInterview(root);
+    // Simulate client clock skew where client thinks window is still open
+    const skewedSummary = makeSummary({ matchId: 'match-server-expired' });
+    component.render(makeRoomState(skewedSummary), 'Alice', 'tok');
+    await flushMicrotasks();
+
+    const rootNode = root as unknown as FakeNode;
+    expect(rootNode.hidden).toBe(true);
+    expect(rootNode.children).toHaveLength(0);
+
+    // Subsequent room_state broadcast for the same matchId must NOT unhide it
+    component.render(makeRoomState(skewedSummary), 'Alice', 'tok');
+    expect(rootNode.hidden).toBe(true);
+    expect(rootNode.children).toHaveLength(0);
   });
 });
