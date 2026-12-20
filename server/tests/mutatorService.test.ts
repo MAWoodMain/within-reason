@@ -3356,5 +3356,46 @@ describe('MutatorService standalone units & validation', () => {
     const towerRep = svc.validateAll(['zzz_td_split_to_tower']);
     expect(towerRep.ok).toBe(false);
     expect(towerRep.diagnostics.some((d) => d.code === 'TD_SPLIT_INVALID_TARGET')).toBe(true);
+
+    // Boundary check on split depth limit: 8 split edges (9 bodies) accepted; 9 split edges (10 bodies) rejected
+    for (let i = 9; i >= 0; i -= 1) {
+      writeTdUnit(`zzz_td_chain_${i}`, 'unit', {
+        role: 'creep',
+        domains: ['standard'],
+        tier: 1,
+        hp: 100,
+        speed: 70,
+        bounty: 5,
+        livesCost: 1,
+        ...(i < 9 ? { splitInto: { unitId: `zzz_td_chain_${i + 1}`, count: 1 } } : {}),
+      });
+    }
+    const chainSvc = new MutatorService({
+      mutatorsDirs: [mutatorsDir],
+      cacheDir,
+      quietDiagnostics: true,
+    });
+
+    // zzz_td_chain_1 -> ... -> zzz_td_chain_9 has exactly 8 split edges (9 bodies): allowed
+    expect(chainSvc.validateUnitIds(['zzz_td_chain_1'], 'td')).toEqual([
+      'zzz_td_chain_1',
+      'zzz_td_chain_2',
+      'zzz_td_chain_3',
+      'zzz_td_chain_4',
+      'zzz_td_chain_5',
+      'zzz_td_chain_6',
+      'zzz_td_chain_7',
+      'zzz_td_chain_8',
+      'zzz_td_chain_9',
+    ]);
+    expect(chainSvc.validateAll(['zzz_td_chain_1']).ok).toBe(true);
+
+    // zzz_td_chain_0 -> ... -> zzz_td_chain_9 has 9 split edges (10 bodies): rejected
+    expect(() => chainSvc.validateUnitIds(['zzz_td_chain_0'], 'td')).toThrow(
+      /maximum depth of 8/i,
+    );
+    const overDepthRep = chainSvc.validateAll(['zzz_td_chain_0']);
+    expect(overDepthRep.ok).toBe(false);
+    expect(overDepthRep.diagnostics.some((d) => d.code === 'TD_SPLIT_MAX_DEPTH')).toBe(true);
   });
 });

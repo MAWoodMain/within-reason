@@ -111,12 +111,14 @@ const VALID_UNIT_CATEGORIES = new Set<CustomUnitCategory>([
 const TD_BUILTIN_CREEP_IDS = new Set<string>(
   TD_BUILTIN_CREEPS.map((c) => c.id),
 );
+const MAX_TD_SPLIT_DEPTH = 8;
 
 interface TdSplitValidationIssue {
   code:
     | 'TD_SPLIT_CYCLE'
     | 'TD_SPLIT_MISSING_TARGET'
-    | 'TD_SPLIT_INVALID_TARGET';
+    | 'TD_SPLIT_INVALID_TARGET'
+    | 'TD_SPLIT_MAX_DEPTH';
   message: string;
 }
 
@@ -129,6 +131,7 @@ function inspectTdSplitChain(
   const inChain = new Set<string>([rootId]);
 
   let curId = rootId;
+  let depth = 0;
   while (true) {
     const curUnit = unitById.get(curId);
     if (!curUnit || curUnit.td?.role !== 'creep' || !curUnit.td.splitInto) {
@@ -143,6 +146,16 @@ function inspectTdSplitChain(
         issue: {
           code: 'TD_SPLIT_CYCLE',
           message: `Cyclic TD splitInto dependency detected: ${cyclePath}`,
+        },
+      };
+    }
+    depth += 1;
+    if (depth > MAX_TD_SPLIT_DEPTH) {
+      return {
+        descendants,
+        issue: {
+          code: 'TD_SPLIT_MAX_DEPTH',
+          message: `TD splitInto chain from "${rootId}" exceeds maximum depth of ${MAX_TD_SPLIT_DEPTH} splits`,
         },
       };
     }

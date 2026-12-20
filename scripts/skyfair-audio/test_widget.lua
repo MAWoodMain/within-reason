@@ -194,4 +194,24 @@ map[102].params.td_stealth_revealed = 1
 widget:GameFrame(6)
 equal(count("sounds/skyfair/lanternhouse.wav"), 1, "mixed roster Lantern contact")
 widget:Shutdown()
+
+-- Mixed creep pack ("all") on an original map with stock towers keeps Skyfair creep audio without pier ambience.
+reset({td_mode = "1", td_layout = "serpentine", td_creep_pack = "all",
+       td_enabled_towers = "zzz_td_twr_llt"})
+widget:Initialize()
+equal(removed, false, "mixed creep pack stays active")
+unit(601, 3, 100, 100)
+widget:UnitCreated(601, 3)
+widget:UnitDestroyed(601, 3, 1, 999)
+widget:Update(.07)
+equal(count(common("pop_1")), 1, "mixed creep pack Pip pop")
+equal(streams, 0, "mixed creep pack has no waterfront ambience outside pier")
+widget:Shutdown()
+
+-- Mixed creep pack ("all") without any Skyfair creeps loaded still removes itself.
+reset({td_mode = "1", td_layout = "serpentine", td_creep_pack = "all",
+       td_enabled_towers = "zzz_td_twr_llt"})
+UnitDefs = { [9] = { name = "armcom" } }
+widget:Initialize()
+equal(removed, true, "mixed creep pack without Skyfair creeps removed")
 print("Skyfair widget checks passed")

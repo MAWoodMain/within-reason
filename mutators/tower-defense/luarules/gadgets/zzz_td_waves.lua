@@ -65,6 +65,7 @@ local GROUND_EXIT_RADIUS = 150
 local AIR_EXIT_RADIUS = 200
 local AUTO_PREP_FRAMES = 3 * SIM_FPS
 local GAME_OVER_DELAY_FRAMES = 150
+local MAX_SPLIT_DEPTH = 8
 
 --------------------------------------------------------------------------------
 -- State
@@ -531,16 +532,18 @@ local function getWaveBlueprint(wave, catalog)
 	end
 end
 
--- Preview a complete family at the same per-body rounding used by UnitDestroyed.
+-- Preview a complete family at the same per-body rounding and depth cap used by UnitDestroyed.
 local function familyPreview(catalog, root, hpMult, bountyMult)
 	local hp, reward, copies = 0, 0, 1
 	local children, seen = {}, {}
 	local def = root
+	local depth = 0
 	while def and not seen[def.id] do
 		seen[def.id] = true
 		hp = hp + copies * mathMax(20, mathFloor(def.baseHp * hpMult + 0.5))
 		reward = reward + copies * mathMax(1, mathFloor(def.baseBounty * bountyMult + 0.5))
-		if not def.splitInto then break end
+		if not def.splitInto or depth >= MAX_SPLIT_DEPTH then break end
+		depth = depth + 1
 		copies = copies * def.splitInto.count
 		def = catalog.creepsByDef[def.splitInto.unitId]
 		if def then children[#children + 1] = copies .. "x " .. def.name end
@@ -1360,7 +1363,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 		-- Support custom pack splitInto (e.g., Skyfair floats, BTD Bloons) deferred by 1 frame
 		local creepDef = meta.creepDef
 		local nextSplitDepth = (meta.splitDepth or 0) + 1
-		if creepDef and creepDef.splitInto and creepDef.splitInto.unitId and nextSplitDepth <= 8 then
+		if creepDef and creepDef.splitInto and creepDef.splitInto.unitId and nextSplitDepth <= MAX_SPLIT_DEPTH then
 			local catalog = td.catalog
 			local childId = creepDef.splitInto.unitId
 			local childCount = mathMax(1, mathFloor(creepDef.splitInto.count or 1))
