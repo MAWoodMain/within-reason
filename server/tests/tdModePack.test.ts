@@ -209,6 +209,12 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(entries['luarules/configs/zzz_td_layouts.lua']).toBeDefined();
     expect(entries['luarules/configs/zzz_td_catalog.lua']).toBeDefined();
     expect(entries['luarules/gadgets/zzz_td_arena.lua']).toBeDefined();
+    expect(entries['luarules/gadgets/zzz_td_core.lua']).toBeDefined();
+    expect(entries['luarules/gadgets/zzz_td_waves.lua']).toBeDefined();
+    expect(entries['luarules/gadgets/zzz_td_abilities.lua']).toBeDefined();
+    expect(
+      entries['luarules/gadgets/zzz_td_silence_bar_audio.lua'],
+    ).toBeDefined();
 
     const wallLua = entries['units/zzz_td_wall.lua'];
     expect(wallLua).toContain('Units/ARMFORT.s3o');
@@ -224,11 +230,84 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(arenaLua).toContain('GG.TD.ValidateBuildPos');
     expect(arenaLua).toContain('td_arena_grid_rle');
     expect(arenaLua).toContain('td_arena_lanes_json');
+
+    const coreLua = entries['luarules/gadgets/zzz_td_core.lua'];
+    expect(coreLua).toContain('td_mode');
+    expect(coreLua).toContain('td_catalog_json');
+    expect(coreLua).toContain('td_build:');
+    expect(coreLua).toContain('td_levelup:');
+    expect(coreLua).toContain('td_sell:');
+    expect(coreLua).toContain('td.BuildTower = buildTower');
+    expect(coreLua).toContain('td.LevelUpTower = levelUpTower');
+    expect(coreLua).toContain('td.SellTower = sellTower');
+    expect(coreLua).toContain('Spring.SetGlobalLos');
+    expect(coreLua).toContain('UnitPreDamaged');
+    expect(coreLua).toContain('td_rank');
+    expect(coreLua).toContain('td_dmg_mult');
+    expect(coreLua).toContain('td_levelup_cost');
+    expect(coreLua).toContain('td_sell_refund');
+    expect(coreLua).toContain('td_damage_dealt');
+    expect(coreLua).toContain('SetUnitCloak');
+    expect(coreLua).toContain('SetUnitStealth');
+
+    const wavesLua = entries['luarules/gadgets/zzz_td_waves.lua'];
+    expect(wavesLua).toContain('td_mode');
+    expect(wavesLua).toContain('td_state');
+    expect(wavesLua).toContain('td_wave');
+    expect(wavesLua).toContain('td_total_waves');
+    expect(wavesLua).toContain('td_lives');
+    expect(wavesLua).toContain('td_max_lives');
+    expect(wavesLua).toContain('td_creeps_alive');
+    expect(wavesLua).toContain('td_prep_mode');
+    expect(wavesLua).toContain('td_prep_remaining_frames');
+    expect(wavesLua).toContain('td_next_wave_json');
+    expect(wavesLua).toContain('td_send_now');
+    expect(wavesLua).toContain('td.SendWaveNow = sendWaveNow');
+    expect(wavesLua).toContain('td.SetPrepMode = setPrepMode');
+    expect(wavesLua).toContain('splitInto');
+    expect(wavesLua).toContain('"VICTORY"');
+    expect(wavesLua).toContain('"DEFEAT"');
+
+    const abilitiesLua = entries['luarules/gadgets/zzz_td_abilities.lua'];
+    expect(abilitiesLua).toContain('td_mode');
+    expect(abilitiesLua).toContain('td_ability:');
+    expect(abilitiesLua).toContain('td.CastAbility = castAbility');
+    expect(abilitiesLua).toContain('td_emp_ready_frame');
+    expect(abilitiesLua).toContain('td_emp_cooldown_frames');
+    expect(abilitiesLua).toContain('td_emp_radius');
+    expect(abilitiesLua).toContain('td_juno_ready_frame');
+    expect(abilitiesLua).toContain('td_juno_cooldown_frames');
+    expect(abilitiesLua).toContain('td_juno_radius');
+    expect(abilitiesLua).toContain('SetGroundMoveTypeData');
+    expect(abilitiesLua).toContain('SetAirMoveTypeData');
+    expect(abilitiesLua).toContain('td_slowed_until');
+    expect(abilitiesLua).toContain('td_revealed_until');
+
+    const audioLua = entries['luarules/gadgets/zzz_td_silence_bar_audio.lua'];
+    expect(audioLua).toContain('td_mode');
+    expect(audioLua).toContain('"Notifications"');
+    expect(audioLua).toContain('"Notifications Broadcaster"');
+    expect(audioLua).toContain('"Music API for Gadgets"');
+    expect(audioLua).toContain('"Battle Volume Controller"');
+
+    // Enforce gadget layer initialization order: arena < core < waves & abilities
+    const readLayer = (src: string): number => {
+      const m = src.match(/layer\s*=\s*(-?\d+)/);
+      expect(m).not.toBeNull();
+      return Number(m![1]);
+    };
+    const arenaLayer = readLayer(arenaLua);
+    const coreLayer = readLayer(coreLua);
+    const wavesLayer = readLayer(wavesLua);
+    const abilitiesLayer = readLayer(abilitiesLua);
+    expect(arenaLayer).toBeLessThan(coreLayer);
+    expect(coreLayer).toBeLessThan(wavesLayer);
+    expect(coreLayer).toBeLessThan(abilitiesLayer);
   });
 
   it('passes Lua syntax validation on all files in mutators/tower-defense/', () => {
     const luaFiles = collectLuaFiles(TD_PACK_DIR);
-    expect(luaFiles).toHaveLength(4);
+    expect(luaFiles).toHaveLength(8);
 
     if (isLuacInstalled()) {
       for (const filePath of luaFiles) {
