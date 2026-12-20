@@ -1,4 +1,13 @@
-import type { RoomState } from '@within-reason/shared';
+import {
+  TD_DIFFICULTIES,
+  TD_LAYOUTS,
+  TD_MAP_NAME,
+  TD_WAVE_PRESETS,
+  type RoomState,
+  type TdDifficultyId,
+  type TdLayoutId,
+  type TdWavePresetId,
+} from '@within-reason/shared';
 
 import {
   type CreateCustomRoomBotInput,
@@ -14,7 +23,7 @@ import {
   getSavedPlayerPrefs,
   savePlayerPrefs,
 } from '../cookies.js';
-import { MOBA_MAP_NAME } from '../customLobbyLogic.js';
+import { getTdDifficultyInfo, MOBA_MAP_NAME } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import { SIMULATION_FPS } from '../rosterLogic.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
@@ -36,7 +45,7 @@ export interface CreateRoomProps {
 }
 
 type EntryMode = 'host' | 'join';
-type HostMode = 'custom' | 'moba' | 'resume';
+type HostMode = 'custom' | 'moba' | 'td' | 'resume';
 type MobaQuickSetup = '1v1_bot' | '3v3' | '5v5' | 'open';
 type MobaCommanderMode = 'standard' | 'hero_only';
 type ReplaySourceMode = 'file' | 'url';
@@ -104,6 +113,10 @@ export class CreateRoomView {
   private mobaTitle = '';
   private mobaSetup: MobaQuickSetup = '1v1_bot';
   private mobaCommanderMode: MobaCommanderMode = 'hero_only';
+  private tdTitle = '';
+  private tdLayout: TdLayoutId = 'serpentine';
+  private tdDifficulty: TdDifficultyId = 'normal';
+  private tdWavePreset: TdWavePresetId = 'standard_30';
   private hostSecret = '';
   private hostPasscode = '';
   private hostName = '';
@@ -179,7 +192,9 @@ export class CreateRoomView {
             ? 'Create Custom Game'
             : this.hostMode === 'moba'
               ? 'Create MOBA Match'
-              : 'Create Resume Room'
+              : this.hostMode === 'td'
+                ? 'Create Tower Defense Match'
+                : 'Create Resume Room'
           : 'Host Sign-In';
 
     const header = el('div', {
@@ -295,6 +310,12 @@ export class CreateRoomView {
           extraClass: 'host-tab-moba',
           badge: '5v5',
         },
+        {
+          mode: 'td',
+          label: 'Tower Defense',
+          extraClass: 'host-tab-td',
+          badge: 'CO-OP',
+        },
         { mode: 'resume', label: 'Resume Replay' },
       ];
 
@@ -355,7 +376,9 @@ export class CreateRoomView {
           ? this.buildCustomHostForm()
           : this.hostMode === 'moba'
             ? this.buildMobaHostForm()
-            : this.buildHostForm();
+            : this.hostMode === 'td'
+              ? this.buildTdHostForm()
+              : this.buildHostForm();
 
       card.append(hostModeTabs, activeHostForm);
       this.root.append(
@@ -900,6 +923,334 @@ export class CreateRoomView {
           err instanceof ApiError || err instanceof Error
             ? err.message
             : 'Failed to create MOBA lobby';
+        this.render();
+      }
+    });
+
+    return form;
+  }
+
+  private buildTdHostForm(): HTMLFormElement {
+    const form = el('form', {
+      className: 'stack-form td-host-form',
+      attrs: { 'aria-labelledby': 'entry-heading', novalidate: '' },
+    });
+
+    const heroCard = el(
+      'article',
+      { className: 'td-hero-card' },
+      el(
+        'header',
+        { className: 'td-hero-header' },
+        el(
+          'div',
+          { className: 'td-hero-title-wrap' },
+          el('h3', {
+            className: 'td-hero-title',
+            text: 'Co-op Tower Defense',
+          }),
+          el('span', {
+            className: 'td-hero-badge',
+            text: `${TD_MAP_NAME} • Co-op`,
+          }),
+        ),
+      ),
+      el('p', {
+        className: 'td-hero-desc',
+        text: '4 Sculpted Arena Layouts • Progressive Waves • Special Domains • Tower Ranks & Abilities',
+      }),
+      el(
+        'div',
+        { className: 'td-spec-strip', attrs: { 'aria-label': 'Match highlights' } },
+        el('span', { className: 'td-spec-chip is-accent', text: 'Shared Co-op Metal' }),
+        el('span', { className: 'td-spec-chip', text: '14 Built-in Towers' }),
+        el('span', { className: 'td-spec-chip', text: 'EMP & Juno Pulse' }),
+        el('span', { className: 'td-spec-chip', text: 'Custom TD Packs' }),
+      ),
+    );
+
+    const titleGroup = el('div', { className: 'field' });
+    titleGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Match Title (optional)',
+        attrs: { for: 'td-room-title' },
+      }),
+    );
+    const titleInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'td-room-title',
+        name: 'title',
+        type: 'text',
+        maxlength: '64',
+        placeholder: 'Co-op Tower Defense',
+      },
+    });
+    titleInput.value = this.tdTitle;
+    titleInput.addEventListener('input', () => {
+      this.tdTitle = titleInput.value;
+    });
+    titleGroup.append(titleInput);
+
+    // Arena Layout selector
+    const layoutFieldset = el(
+      'fieldset',
+      { className: 'fieldset td-fieldset' },
+      el('legend', { className: 'field-label', text: 'Arena Track Layout' }),
+    );
+    const layoutGrid = el('div', { className: 'td-choice-grid' });
+    for (const layout of TD_LAYOUTS) {
+      const radio = el('input', {
+        className: 'td-choice-radio',
+        attrs: {
+          type: 'radio',
+          name: 'tdLayout',
+          value: layout.id,
+          ...(this.tdLayout === layout.id ? { checked: '' } : {}),
+        },
+      });
+      radio.checked = this.tdLayout === layout.id;
+      radio.addEventListener('change', () => {
+        if (radio.checked) {
+          this.tdLayout = layout.id;
+        }
+      });
+      layoutGrid.append(
+        el(
+          'label',
+          { className: 'td-choice-card' },
+          radio,
+          el(
+            'span',
+            { className: 'td-choice-content' },
+            el('strong', { className: 'td-choice-title', text: layout.name }),
+            el('span', { className: 'td-choice-desc', text: layout.description }),
+          ),
+        ),
+      );
+    }
+    layoutFieldset.append(layoutGrid);
+
+    // Wave Preset selector
+    const waveFieldset = el(
+      'fieldset',
+      { className: 'fieldset td-fieldset' },
+      el('legend', { className: 'field-label', text: 'Wave Preset' }),
+    );
+    const waveGrid = el('div', { className: 'td-choice-grid is-three-col' });
+    for (const preset of TD_WAVE_PRESETS) {
+      const radio = el('input', {
+        className: 'td-choice-radio',
+        attrs: {
+          type: 'radio',
+          name: 'tdWavePreset',
+          value: preset.id,
+          ...(this.tdWavePreset === preset.id ? { checked: '' } : {}),
+        },
+      });
+      radio.checked = this.tdWavePreset === preset.id;
+      radio.addEventListener('change', () => {
+        if (radio.checked) {
+          this.tdWavePreset = preset.id;
+        }
+      });
+      waveGrid.append(
+        el(
+          'label',
+          { className: 'td-choice-card' },
+          radio,
+          el(
+            'span',
+            { className: 'td-choice-content' },
+            el('strong', { className: 'td-choice-title', text: preset.name }),
+            el('span', { className: 'td-choice-desc', text: preset.description }),
+          ),
+        ),
+      );
+    }
+    waveFieldset.append(waveGrid);
+
+    // Difficulty selector
+    const diffFieldset = el(
+      'fieldset',
+      { className: 'fieldset td-fieldset' },
+      el('legend', { className: 'field-label', text: 'Difficulty' }),
+    );
+    const diffGrid = el('div', { className: 'td-choice-grid' });
+    for (const diff of TD_DIFFICULTIES) {
+      const radio = el('input', {
+        className: 'td-choice-radio',
+        attrs: {
+          type: 'radio',
+          name: 'tdDifficulty',
+          value: diff.id,
+          ...(this.tdDifficulty === diff.id ? { checked: '' } : {}),
+        },
+      });
+      radio.checked = this.tdDifficulty === diff.id;
+      radio.addEventListener('change', () => {
+        if (radio.checked) {
+          this.tdDifficulty = diff.id;
+        }
+      });
+      diffGrid.append(
+        el(
+          'label',
+          { className: 'td-choice-card' },
+          radio,
+          el(
+            'span',
+            { className: 'td-choice-content' },
+            el('strong', { className: 'td-choice-title', text: diff.name }),
+            el('span', {
+              className: 'td-choice-desc',
+              text: `${diff.startMetal}M • ${diff.lives} Lives • ${Math.round(diff.hpMult * 100)}% Creep HP`,
+            }),
+          ),
+        ),
+      );
+    }
+    diffFieldset.append(diffGrid);
+
+    const row = el('div', { className: 'field-row' });
+
+    const passcodeGroup = el('div', { className: 'field' });
+    passcodeGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Room Passcode',
+        attrs: { for: 'host-passcode-input' },
+      }),
+    );
+    const passcodeInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'host-passcode-input',
+        name: 'passcode',
+        type: 'text',
+        placeholder: 'Passcode',
+        autocomplete: 'off',
+        autocorrect: 'off',
+        autocapitalize: 'none',
+        spellcheck: 'false',
+        required: '',
+      },
+    });
+    passcodeInput.value = this.hostPasscode;
+    passcodeInput.addEventListener('input', () => {
+      this.hostPasscode = passcodeInput.value;
+    });
+    passcodeGroup.append(passcodeInput);
+
+    const nameGroup = el('div', { className: 'field' });
+    nameGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Host Display Name',
+        attrs: { for: 'host-name-input' },
+      }),
+    );
+    const hostNameInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'host-name-input',
+        name: 'hostName',
+        type: 'text',
+        maxlength: '32',
+        placeholder: 'Host',
+        autocomplete: 'nickname',
+      },
+    });
+    hostNameInput.value = this.hostName;
+    hostNameInput.addEventListener('input', () => {
+      this.hostName = hostNameInput.value;
+    });
+    nameGroup.append(hostNameInput);
+    row.append(passcodeGroup, nameGroup);
+
+    const submitBtn = el('button', {
+      className: 'btn btn-primary btn-lg td-submit-btn',
+      text: this.busy ? 'Creating TD Lobby…' : 'Create Tower Defense Lobby',
+      attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
+    });
+
+    form.append(
+      heroCard,
+      titleGroup,
+      layoutFieldset,
+      waveFieldset,
+      diffFieldset,
+      row,
+      submitBtn,
+    );
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (this.busy) return;
+
+      this.tdTitle = titleInput.value;
+      this.hostPasscode = passcodeInput.value;
+      this.hostName = hostNameInput.value;
+
+      const passcode = passcodeInput.value;
+      const hostName = hostNameInput.value.trim();
+
+      if (!passcode.trim()) {
+        this.errorMessage = 'Room passcode must be non-empty.';
+        this.render();
+        document.getElementById('host-passcode-input')?.focus();
+        return;
+      }
+
+      const diffInfo = getTdDifficultyInfo(this.tdDifficulty);
+
+      this.busy = true;
+      this.errorMessage = '';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Creating TD Lobby…';
+
+      try {
+        const created = await createCustomRoom({
+          passcode,
+          hostName: hostName || undefined,
+          title: this.tdTitle.trim() || 'Co-op Tower Defense',
+          mapName: TD_MAP_NAME,
+          gameMode: 'td',
+          modOptions: {
+            td_layout: this.tdLayout,
+            td_difficulty: this.tdDifficulty,
+            td_wave_preset: this.tdWavePreset,
+            td_start_metal: String(diffInfo.startMetal),
+            td_lives: String(diffInfo.lives),
+          },
+        });
+
+        savePlayerPrefs({
+          displayName: hostName || undefined,
+          passcode,
+        });
+        this.busy = false;
+        this.props.onEnterRoom(
+          {
+            roomId: created.roomId,
+            memberId: created.memberId,
+            token: created.hostToken,
+            isHost: true,
+            displayName: hostName || 'Host',
+          },
+          created.state,
+        );
+      } catch (err) {
+        this.busy = false;
+        if (err instanceof ApiError && err.status === 401) {
+          this.dropHostAuth(err.message);
+          return;
+        }
+        this.errorMessage =
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : 'Failed to create Tower Defense lobby';
         this.render();
       }
     });

@@ -1,4 +1,11 @@
 import {
+  parseTdCsvList,
+  TD_BUILTIN_TOWERS,
+  TD_DEFAULT_MOD_OPTIONS,
+  TD_DIFFICULTIES,
+  TD_DOMAINS,
+  TD_LAYOUTS,
+  TD_WAVE_PRESETS,
   TIER_START_CUSTOM_T3_UNITS,
   TIER_START_ECO_SCALE_DEFAULT,
   TIER_START_ECO_SCALE_MAX,
@@ -17,6 +24,10 @@ import {
   type StartBoxPoint,
   type StartBoxRect,
   type StartPosType,
+  type TdDifficultyInfo,
+  type TdDomainId,
+  type TdLayoutInfo,
+  type TdWavePresetInfo,
   type TierStartBranch,
   type TierStartTier,
 } from '@within-reason/shared';
@@ -299,6 +310,136 @@ export const MOBA_MATCH_SETTINGS_SCHEMA: readonly MobaMatchSettingSchema[] = [
 
 export function isMobaRoom(state: RoomState | null | undefined): boolean {
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'moba';
+}
+
+export function isTdRoom(state: RoomState | null | undefined): boolean {
+  return state?.mode === 'custom' && state.customLobby?.gameMode === 'td';
+}
+
+export const TD_BUILTIN_TOWER_IDS: readonly string[] = TD_BUILTIN_TOWERS.map(
+  (t) => t.id,
+);
+
+export const TD_PANEL_SETTING_KEYS: readonly string[] = [
+  'td_wave_preset',
+  'td_difficulty',
+  'td_start_metal',
+  'td_lives',
+  'td_prep_seconds',
+  'td_prep_mode',
+  'td_creep_pack',
+  'td_domains',
+  'td_enabled_towers',
+];
+
+const VALID_TD_DOMAINS = new Set<TdDomainId>(TD_DOMAINS.map((d) => d.id));
+
+export function getTdEnabledTowerIds(
+  modOptions: Record<string, string>,
+): string[] {
+  return parseTdCsvList(modOptions.td_enabled_towers, TD_BUILTIN_TOWER_IDS);
+}
+
+export function getTdEnabledDomainIds(
+  modOptions: Record<string, string>,
+): TdDomainId[] {
+  const parsed = parseTdCsvList(
+    modOptions.td_domains,
+    TD_DOMAINS.map((d) => d.id),
+  ).filter((id): id is TdDomainId => VALID_TD_DOMAINS.has(id as TdDomainId));
+  if (!parsed.includes('standard')) {
+    return ['standard', ...parsed];
+  }
+  return parsed;
+}
+
+export function getTdLayoutInfo(layoutId: string | undefined): TdLayoutInfo {
+  return TD_LAYOUTS.find((l) => l.id === layoutId) ?? TD_LAYOUTS[0];
+}
+
+export function getTdDifficultyInfo(
+  difficultyId: string | undefined,
+): TdDifficultyInfo {
+  return (
+    TD_DIFFICULTIES.find((d) => d.id === difficultyId) ??
+    TD_DIFFICULTIES.find((d) => d.id === 'normal') ??
+    TD_DIFFICULTIES[0]
+  );
+}
+
+export function getTdWavePresetInfo(
+  presetId: string | undefined,
+): TdWavePresetInfo {
+  return (
+    TD_WAVE_PRESETS.find((w) => w.id === presetId) ??
+    TD_WAVE_PRESETS.find((w) => w.id === 'standard_30') ??
+    TD_WAVE_PRESETS[0]
+  );
+}
+
+export interface TdCreepPackOption {
+  id: string;
+  label: string;
+}
+
+export function getTdCreepPackOptions(
+  customUnits: readonly BarMutatorUnitSummary[],
+  currentValue?: string,
+): TdCreepPackOption[] {
+  const options: TdCreepPackOption[] = [
+    { id: 'builtin', label: 'Built-in BAR Creeps' },
+  ];
+  const seen = new Set<string>(['builtin']);
+  let hasCustomCreeps = false;
+
+  for (const unit of customUnits) {
+    if (unit.td?.role !== 'creep') continue;
+    hasCustomCreeps = true;
+    const tag = unit.td.packTag?.trim();
+    if (tag && !seen.has(tag)) {
+      seen.add(tag);
+      options.push({ id: tag, label: `Custom Pack: ${tag}` });
+    }
+  }
+
+  if (hasCustomCreeps && !seen.has('all')) {
+    seen.add('all');
+    options.push({ id: 'all', label: 'All Enabled (Built-in + Custom)' });
+  }
+
+  const trimmedCurrent = currentValue?.trim();
+  if (trimmedCurrent && !seen.has(trimmedCurrent)) {
+    options.push({ id: trimmedCurrent, label: trimmedCurrent });
+  }
+
+  return options;
+}
+
+export function countModifiedTdOptions(
+  modOptions: Record<string, string>,
+): number {
+  let count = 0;
+  for (const key of TD_PANEL_SETTING_KEYS) {
+    const raw = modOptions[key];
+    const def = TD_DEFAULT_MOD_OPTIONS[key];
+    if (raw === undefined || def === undefined) continue;
+    if (key === 'td_domains') {
+      const a = getTdEnabledDomainIds(modOptions).join(',');
+      const b = parseTdCsvList(def, []).join(',');
+      if (a !== b) count += 1;
+      continue;
+    }
+    if (key === 'td_enabled_towers') {
+      const a = getTdEnabledTowerIds(modOptions).join(',');
+      const b = parseTdCsvList(def, []).join(',');
+      if (a !== b) count += 1;
+      continue;
+    }
+    if (raw.trim() !== def) {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 export function filterUnitMutatorPacks(
