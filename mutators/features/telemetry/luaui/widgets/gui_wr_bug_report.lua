@@ -507,12 +507,15 @@ local function captureSelectedUnits()
 				if rMax ~= nil then entry.maxHp = rMax end
 			end
 			if spGetUnitExperience then
-				local xp = roundN(tonumber(spGetUnitExperience(uid)), 2)
+				local rawXp = spGetUnitExperience(uid)
+				local xp = roundN(tonumber(rawXp), 2)
 				if xp ~= nil then entry.xp = xp end
 			end
 			if spGetUnitRulesParam then
-				local tdRank = tonumber(spGetUnitRulesParam(uid, "td_rank"))
-				local tdKills = tonumber(spGetUnitRulesParam(uid, "td_kills"))
+				local rawRank = spGetUnitRulesParam(uid, "td_rank")
+				local rawKills = spGetUnitRulesParam(uid, "td_kills")
+				local tdRank = tonumber(rawRank)
+				local tdKills = tonumber(rawKills)
 				if tdRank ~= nil and isFiniteNumber(tdRank) then
 					entry.tdRank = mathFloor(tdRank)
 				end
@@ -581,7 +584,8 @@ end
 local function buildReportPayload(category, note)
 	local cat = normalizeCategory(category)
 	local rawNote = trimString(tostring(note or ""))
-	local frame = mathMax(0, mathFloor(tonumber(spGetGameFrame and spGetGameFrame()) or 0))
+	local rawFrame = spGetGameFrame and spGetGameFrame()
+	local frame = mathMax(0, mathFloor(tonumber(rawFrame) or 0))
 	local clock = formatClockMMSS(frame)
 	local camera = captureCameraState()
 	local cursorWorld = captureCursorWorld()

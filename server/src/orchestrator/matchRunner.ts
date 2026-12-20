@@ -869,6 +869,7 @@ export class MatchRunner extends EventEmitter {
   private autohostUdp: AutohostUdpServer | null = null;
   private customGameOver = false;
   private customServerQuit = false;
+  private customQuitFallbackTimer: NodeJS.Timeout | null = null;
   private customWaitingEmitted = false;
   private customWorkersSpawned = false;
   private customWorkersSpawning = false;
@@ -2421,6 +2422,10 @@ export class MatchRunner extends EventEmitter {
   }
 
   private resetCustomState(): void {
+    if (this.customQuitFallbackTimer) {
+      clearTimeout(this.customQuitFallbackTimer);
+      this.customQuitFallbackTimer = null;
+    }
     this.customGameOver = false;
     this.customServerQuit = false;
     this.customWaitingEmitted = false;
@@ -2640,8 +2645,26 @@ export class MatchRunner extends EventEmitter {
         this.pushTelemetryLog('[Autohost] Server quit');
         this.emitTelemetry();
         if (this.startupSettled && !this.stopping && isStatusActive(this.status)) {
-          this.stopping = true;
-          void this.finishWithCleanup('STOPPED', 'Match ended cleanly');
+          const hasLiveDedicated = this.children.some(
+            (c) =>
+              c.isDedicated &&
+              c.proc.exitCode === null &&
+              c.proc.signalCode === null,
+          );
+          if (!hasLiveDedicated) {
+            this.stopping = true;
+            void this.finishWithCleanup('STOPPED', 'Match ended cleanly');
+          } else if (!this.customQuitFallbackTimer) {
+            // Allow spring-dedicated a brief window to finish flushing CDemoRecorder (.sdfz)
+            // and exit cleanly on its own before sending SIGTERM.
+            this.customQuitFallbackTimer = setTimeout(() => {
+              this.customQuitFallbackTimer = null;
+              if (!this.stopping && isStatusActive(this.status)) {
+                this.stopping = true;
+                void this.finishWithCleanup('STOPPED', 'Match ended cleanly');
+              }
+            }, 2_500);
+          }
         }
         return;
       }
@@ -2770,6 +2793,10 @@ export class MatchRunner extends EventEmitter {
     finalStatus: MatchStatus,
     detailOrError?: string,
   ): Promise<void> {
+    if (this.customQuitFallbackTimer) {
+      clearTimeout(this.customQuitFallbackTimer);
+      this.customQuitFallbackTimer = null;
+    }
     if (this.autohostUdp) {
       await this.autohostUdp.close();
       this.autohostUdp = null;

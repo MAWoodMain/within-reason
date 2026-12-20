@@ -621,44 +621,72 @@ export async function resolveMatchDemoPath(
   dedicatedDir: string,
   demoName?: string | null,
 ): Promise<string | null> {
-  const demosDir = path.join(dedicatedDir, 'demos');
+  const demoDirs = [
+    path.join(dedicatedDir, 'demos-server'),
+    path.join(dedicatedDir, 'demos'),
+  ];
+
   if (demoName && demoName.trim()) {
-    const safeBase = path.basename(demoName.trim());
-    if (safeBase && safeBase !== '.' && safeBase !== '..') {
-      const candidate = path.join(demosDir, safeBase);
-      try {
-        const st = await fs.promises.stat(candidate);
-        if (st.isFile()) {
-          return candidate;
+    const trimmed = demoName.trim().replace(/\\/g, '/');
+    if (
+      !trimmed.includes('\0') &&
+      !trimmed.startsWith('/') &&
+      !trimmed.split('/').includes('..')
+    ) {
+      const resolvedDed = path.resolve(dedicatedDir);
+      const relCandidate = path.resolve(resolvedDed, trimmed);
+      if (relCandidate.startsWith(resolvedDed + path.sep)) {
+        try {
+          const st = await fs.promises.stat(relCandidate);
+          if (st.isFile()) {
+            return relCandidate;
+          }
+        } catch {
+          // Fall through to demoDirs lookup
         }
-      } catch {
-        // Fall through to newest .sdfz lookup
       }
     }
-  }
 
-  let entries: fs.Dirent[];
-  try {
-    entries = await fs.promises.readdir(demosDir, { withFileTypes: true });
-  } catch {
-    return null;
+    const safeBase = path.basename(trimmed);
+    if (safeBase && safeBase !== '.' && safeBase !== '..') {
+      for (const dir of demoDirs) {
+        const candidate = path.join(dir, safeBase);
+        try {
+          const st = await fs.promises.stat(candidate);
+          if (st.isFile()) {
+            return candidate;
+          }
+        } catch {
+          // Try next dir
+        }
+      }
+    }
   }
 
   let newestPath: string | null = null;
   let newestMtimeMs = -1;
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.sdfz')) {
+  for (const dir of demoDirs) {
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
       continue;
     }
-    const candidate = path.join(demosDir, entry.name);
-    try {
-      const st = await fs.promises.stat(candidate);
-      if (st.isFile() && st.mtimeMs >= newestMtimeMs) {
-        newestMtimeMs = st.mtimeMs;
-        newestPath = candidate;
+
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.sdfz')) {
+        continue;
       }
-    } catch {
-      // Ignore vanished file
+      const candidate = path.join(dir, entry.name);
+      try {
+        const st = await fs.promises.stat(candidate);
+        if (st.isFile() && st.mtimeMs >= newestMtimeMs) {
+          newestMtimeMs = st.mtimeMs;
+          newestPath = candidate;
+        }
+      } catch {
+        // Ignore vanished file
+      }
     }
   }
   return newestPath;

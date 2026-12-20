@@ -415,6 +415,17 @@ describe('MatchReportingSession integration with MatchArchiveService', () => {
     const resolvedDemo = await resolveMatchDemoPath(dedicatedDir, null);
     expect(resolvedDemo).toBe(newer);
 
+    // Also resolves spring-dedicated's native `demos-server/` relative path
+    const dedServerDir = makeTempDir('wr-ded-server-');
+    const demosServerDir = path.join(dedServerDir, 'demos-server');
+    fs.mkdirSync(demosServerDir, { recursive: true });
+    const serverDemoFile = path.join(demosServerDir, '2026-12-20_live.sdfz');
+    fs.writeFileSync(serverDemoFile, 'SERVER-SDFZ');
+    expect(
+      await resolveMatchDemoPath(dedServerDir, 'demos-server/2026-12-20_live.sdfz'),
+    ).toBe(serverDemoFile);
+    expect(await resolveMatchDemoPath(dedServerDir, null)).toBe(serverDemoFile);
+
     const summary = await session.finalize({
       finalStatus: 'STOPPED',
       detailOrError: 'Stopped early',
