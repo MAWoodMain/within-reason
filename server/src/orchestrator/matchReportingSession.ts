@@ -98,7 +98,15 @@ function asTrimmedString(value: unknown, maxLen = 2048): string | undefined {
   return trimmed.slice(0, maxLen);
 }
 
-function cloneSafeRecord(obj: Record<string, unknown>): Record<string, unknown> {
+const MAX_CLONE_DEPTH = 8;
+
+function cloneSafeRecord(
+  obj: Record<string, unknown>,
+  depth = 0,
+): Record<string, unknown> {
+  if (depth >= MAX_CLONE_DEPTH) {
+    return {};
+  }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
     if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
@@ -115,14 +123,48 @@ function cloneSafeRecord(obj: Record<string, unknown>): Record<string, unknown> 
       }
       out[k] = v;
     } else if (Array.isArray(v)) {
-      out[k] = v.slice(0, 64).map((item) =>
-        isPlainObject(item) ? cloneSafeRecord(item) : item,
-      );
+      out[k] =
+        depth + 1 >= MAX_CLONE_DEPTH
+          ? []
+          : v.slice(0, 64).map((item) => {
+              if (isPlainObject(item)) {
+                return cloneSafeRecord(item, depth + 1);
+              }
+              if (
+                item === null ||
+                typeof item === 'string' ||
+                typeof item === 'boolean' ||
+                (typeof item === 'number' && Number.isFinite(item))
+              ) {
+                return item;
+              }
+              return null;
+            });
     } else if (isPlainObject(v)) {
-      out[k] = cloneSafeRecord(v);
+      out[k] = cloneSafeRecord(v, depth + 1);
     }
   }
   return out;
+}
+
+function canonicalizeForHash(value: unknown, depth = 0): unknown {
+  if (depth >= 16) {
+    return null;
+  }
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => canonicalizeForHash(item, depth + 1));
+  }
+  const sorted: Record<string, unknown> = {};
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const [k, v] of entries) {
+    sorted[k] = canonicalizeForHash(v, depth + 1);
+  }
+  return sorted;
 }
 
 export function formatMatchClock(seconds: number): string {
@@ -864,11 +906,18 @@ export class MatchReportingSession {
       if (!snapshot) {
         return { kind: 'telemetry', accepted: false };
       }
+      if (
+        snapshot.gameFrame !== undefined &&
+        this.latestTelemetry?.gameFrame !== undefined &&
+        snapshot.gameFrame < this.latestTelemetry.gameFrame
+      ) {
+        return { kind: 'telemetry', accepted: false };
+      }
 
       const { updatedAt: _omitUpdatedAt, ...dedupBody } = snapshot;
       const payloadHash = crypto
         .createHash('sha256')
-        .update(JSON.stringify(dedupBody))
+        .update(JSON.stringify(canonicalizeForHash(dedupBody)))
         .digest('hex');
       const dedupKey = `${snapshot.gameFrame ?? 'none'}:${payloadHash}`;
       if (dedupKey === this.lastTelemetryDedupKey) {

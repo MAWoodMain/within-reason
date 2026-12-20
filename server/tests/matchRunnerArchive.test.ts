@@ -427,6 +427,133 @@ describe('MatchReportingSession integration with MatchArchiveService', () => {
     expect(detail?.meta.hasReplay).toBe(true);
     expect(detail?.meta.outcome.status).toBe('stopped');
   });
+
+  it('rejects out-of-order lower gameFrame telemetry and deduplicates snapshots with different nested key order', async () => {
+    const archiveDir = makeTempDir('wr-archive-telemetry-order-');
+    const archiveService = new MatchArchiveService({ archiveDir });
+    const originalSaveTelemetry = archiveService.saveTelemetry.bind(archiveService);
+    let saveTelemetryCalls = 0;
+    archiveService.saveTelemetry = async (id: string, snap: MatchTelemetrySnapshot) => {
+      saveTelemetryCalls += 1;
+      return originalSaveTelemetry(id, snap);
+    };
+
+    const session = new MatchReportingSession({
+      archiveService,
+      metadata: {
+        roomId: 'room-order',
+        roomMode: 'custom',
+        gameMode: 'td',
+        mapName: 'Red Comet Remake 1.8',
+        engineVersion: '2026.09.03',
+        gameType: 'BAR',
+        players: [],
+      },
+    });
+
+    const matchId = await session.start();
+    expect(matchId).toBeTruthy();
+
+    // 1. Client 0 sends frame 9000 with nested objects in order A -> B
+    const snap9000Client0 =
+      'WR_TELEMETRY:' +
+      JSON.stringify({
+        gameFrame: 9000,
+        waveReached: 9,
+        livesRemaining: 14,
+        waves: [
+          {
+            wave: 9,
+            leakedByDef: { armflea: 2, armfav: 1 },
+          },
+        ],
+        towers: {
+          zzz_td_pulsar: {
+            built: 3,
+            sold: 0,
+            maxRank: 2,
+            totalKills: 20,
+            totalDamage: 5000,
+            totalMetalInvested: 1200,
+          },
+          zzz_td_llt: {
+            built: 5,
+            sold: 1,
+            maxRank: 1,
+            totalKills: 30,
+            totalDamage: 2000,
+            totalMetalInvested: 500,
+          },
+        },
+        extra: { alpha: 1, beta: { x: 10, y: 20 } },
+      });
+
+    // 2. Client 1 sends equivalent frame 9000 telemetry with reversed nested key order
+    const snap9000Client1 =
+      'WR_TELEMETRY:' +
+      JSON.stringify({
+        extra: { beta: { y: 20, x: 10 }, alpha: 1 },
+        towers: {
+          zzz_td_llt: {
+            totalMetalInvested: 500,
+            totalDamage: 2000,
+            totalKills: 30,
+            maxRank: 1,
+            sold: 1,
+            built: 5,
+          },
+          zzz_td_pulsar: {
+            totalMetalInvested: 1200,
+            totalDamage: 5000,
+            totalKills: 20,
+            maxRank: 2,
+            sold: 0,
+            built: 3,
+          },
+        },
+        waves: [
+          {
+            leakedByDef: { armfav: 1, armflea: 2 },
+            wave: 9,
+          },
+        ],
+        livesRemaining: 14,
+        waveReached: 9,
+        gameFrame: 9000,
+      });
+
+    // 3. Lagging Client 1 sends stale frame 6000
+    const snap6000Stale =
+      'WR_TELEMETRY:' +
+      JSON.stringify({
+        gameFrame: 6000,
+        waveReached: 6,
+        livesRemaining: 19,
+      });
+
+    expect(session.handleLuaMsg(0, snap9000Client0)).toEqual({
+      kind: 'telemetry',
+      accepted: true,
+    });
+    expect(session.handleLuaMsg(1, snap9000Client1)).toEqual({
+      kind: 'telemetry',
+      accepted: false,
+    });
+    expect(session.handleLuaMsg(1, snap6000Stale)).toEqual({
+      kind: 'telemetry',
+      accepted: false,
+    });
+
+    await session.flushPendingWrites();
+    expect(saveTelemetryCalls).toBe(1);
+
+    const detail = await archiveService.getMatchDetail(matchId!);
+    expect(detail?.telemetry?.gameFrame).toBe(9000);
+    expect(detail?.telemetry?.waveReached).toBe(9);
+    expect(detail?.telemetry?.livesRemaining).toBe(14);
+
+    await session.finalize({ finalStatus: 'STOPPED' });
+  });
 });
 
 describe('MatchRunner live autohost reporting, telemetry & demo archiving', () => {

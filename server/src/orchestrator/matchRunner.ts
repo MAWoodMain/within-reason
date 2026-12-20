@@ -1152,6 +1152,9 @@ export class MatchRunner extends EventEmitter {
         metadata,
       });
       await this.reportingSession.start();
+      if (this.stopping) {
+        throw new MatchCancelledError('Match stopped during startup');
+      }
     }
 
     const demoPath = path.join(this.workDir!, 'match.sdfz');
@@ -1346,6 +1349,9 @@ export class MatchRunner extends EventEmitter {
         metadata,
       });
       await this.reportingSession.start(scriptContent);
+      if (this.stopping) {
+        throw new MatchCancelledError('Match stopped during startup');
+      }
     }
 
     this.customPreparedWorkers = this.prepareCustomWorkerDirectories(
