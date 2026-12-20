@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -80,6 +80,26 @@ export interface MatchRunnerOptions {
   autoForceStartDelayMs?: number;
   /** Optional match archive service for recording demos, reports, logs, and telemetry */
   matchArchiveService?: MatchArchiveService;
+  /** Optional callback invoked once after all child processes exit and cleanup finishes */
+  onProcessExit?: () => void;
+}
+
+export interface MatchRuntimeInfo {
+  assignedPort: number;
+  startedAt: number;
+  processCount: number;
+}
+
+export interface MatchRunnerController extends MatchController {
+  forceStartMatch(roomId: string): Promise<void>;
+  addLiveSpectator(
+    roomId: string,
+    name: string,
+    password: string,
+    slotPlayerNum?: number,
+  ): void;
+  getRuntimeInfo(roomId: string): MatchRuntimeInfo | null;
+  stopAllMatches(): Promise<void>;
 }
 
 export interface CustomMatchWorkerSpec {
@@ -127,6 +147,7 @@ export interface MatchStartOptions {
 export interface CustomMatchControllerContextExtension {
   mode?: RoomMode;
   hostPort?: number;
+  attemptId?: string;
   customScriptInput?: Omit<
     GenerateCustomScriptInput,
     'hostPort' | 'autohostPort' | 'autohostIp'
@@ -137,6 +158,7 @@ export interface CustomMatchControllerContextExtension {
   deferCustomWorkersUntilHumanJoins?: boolean;
   archiveMetadata?: MatchArchiveStartMetadata;
   onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
+  onCleanupComplete?: (attemptId?: string) => void;
 }
 
 interface TrackedChild {
@@ -186,6 +208,21 @@ function readDedicatedInfologTail(dedicatedDir: string, maxLines = 20): string {
 
 const WORKER_TEARDOWN_NOISE_RE =
   /\[(?:VFS|~CPoolArchive|~CBufferedArchive|WatchDog::|SpringApp::Kill|LuaSocket)\]/;
+
+const PORT_BIND_ERROR_RE =
+  /\b(?:eaddrinuse|address already in use|only one usage of each socket address)\b|(?:\bbind\b.*(?:already in use|failed|error|cannot|unable|denied))|(?:(?:failed|unable|cannot)\s+(?:to\s+)?bind\b)/i;
+
+function detectOccupiedPortError(
+  hostPort: number,
+  logs: readonly string[],
+  infologTail: string,
+): string | null {
+  const combined = `${logs.join('\n')}\n${infologTail}`;
+  if (!PORT_BIND_ERROR_RE.test(combined)) {
+    return null;
+  }
+  return `UDP port ${hostPort} is already in use by another process. Free port ${hostPort} or adjust BAR_HOST_PORT / WITHIN_REASON_MAX_GAME_SERVERS.`;
+}
 
 function formatWorkerErrorTail(lines: string[]): string {
   if (lines.length === 0) {
@@ -249,7 +286,37 @@ const ENGINE_ASSET_NAMES = [
 ] as const;
 
 const activeRunners = new Set<MatchRunner>();
+const assetDownloadLocks = new Map<string, Promise<void>>();
 let exitHookRegistered = false;
+
+/**
+ * Serializes `pr-downloader` asset downloads targeting the same `assetCacheDir`
+ * so concurrent match starts never run parallel `pr-downloader` processes against
+ * shared cache files.
+ */
+async function withAssetCacheLock<T>(
+  assetCacheDir: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const key = path.resolve(assetCacheDir);
+  const previous = assetDownloadLocks.get(key) ?? Promise.resolve();
+  let releaseLock!: () => void;
+  const current = new Promise<void>((resolve) => {
+    releaseLock = resolve;
+  });
+  const tail = previous.then(() => current);
+  assetDownloadLocks.set(key, tail);
+
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    releaseLock();
+    if (assetDownloadLocks.get(key) === tail) {
+      assetDownloadLocks.delete(key);
+    }
+  }
+}
 
 function ensureProcessExitHook(): void {
   if (exitHookRegistered) {
@@ -879,6 +946,8 @@ export class MatchRunner extends EventEmitter {
   private stopping = false;
   private stopPromise: Promise<void> | null = null;
   private cleanupPromise: Promise<void> | null = null;
+  private cleanupCompleteEmitted = false;
+  private currentHostPort: number = DEFAULT_HOST_PORT;
   private recentLogs: string[] = [];
   private connectedPlayerNums = new Set<number>();
   private playerStates = new Map<number, PlayerLoadState>();
@@ -941,6 +1010,12 @@ export class MatchRunner extends EventEmitter {
 
   getChildPids(): number[] {
     return this.children.map((c) => c.pid);
+  }
+
+  getActiveProcessCount(): number {
+    return this.children.filter(
+      (c) => c.proc.exitCode === null && c.proc.signalCode === null,
+    ).length;
   }
 
   getRecentLogs(): string[] {
@@ -1009,6 +1084,9 @@ export class MatchRunner extends EventEmitter {
     this.stopping = false;
     this.stopPromise = null;
     this.cleanupPromise = null;
+    this.cleanupCompleteEmitted = false;
+    this.currentHostPort =
+      config.hostPort ?? config.resumeConfig?.hostPort ?? DEFAULT_HOST_PORT;
     this.recentLogs = [];
     this.resetTelemetry();
     this.emitTelemetry();
@@ -1017,90 +1095,90 @@ export class MatchRunner extends EventEmitter {
     this.targetFrame = config.targetFrame ?? 0;
     this.startupSettled = false;
 
-    const repoRoot = findRepoRoot();
-    const barDataDir = path.resolve(
-      this.options.barDataDir ?? resolveDefaultBarDataDir(),
-    );
-    const assetCacheDir = path.resolve(
-      this.options.assetCacheDir ?? resolveDefaultAssetCacheDir(),
-    );
-    this.currentAssetCacheDir = assetCacheDir;
-    const engineDir = resolveEngineDir(
-      barDataDir,
-      config.engineVersion,
-      this.options.engineDir,
-    );
-    const dedicatedBin = path.resolve(
-      this.options.dedicatedBin ??
-        process.env.BAR_DEDICATED_BIN ??
-        path.join(repoRoot, 'engine-patch', 'build', 'spring-dedicated'),
-    );
-    const headlessBin = path.resolve(
-      this.options.headlessBin ??
-        process.env.BAR_HEADLESS_BIN ??
-        path.join(engineDir, 'spring-headless'),
-    );
-    const widgetSrc = path.resolve(
-      this.options.aiWorkerWidgetPath ??
-        path.join(
-          repoRoot,
-          'ai-worker',
-          'LuaUI',
-          'Widgets',
-          'within_reason_ai_worker.lua',
-        ),
-    );
+    try {
+      const repoRoot = findRepoRoot();
+      const barDataDir = path.resolve(
+        this.options.barDataDir ?? resolveDefaultBarDataDir(),
+      );
+      const assetCacheDir = path.resolve(
+        this.options.assetCacheDir ?? resolveDefaultAssetCacheDir(),
+      );
+      this.currentAssetCacheDir = assetCacheDir;
+      const engineDir = resolveEngineDir(
+        barDataDir,
+        config.engineVersion,
+        this.options.engineDir,
+      );
+      const dedicatedBin = path.resolve(
+        this.options.dedicatedBin ??
+          process.env.BAR_DEDICATED_BIN ??
+          path.join(repoRoot, 'engine-patch', 'build', 'spring-dedicated'),
+      );
+      const headlessBin = path.resolve(
+        this.options.headlessBin ??
+          process.env.BAR_HEADLESS_BIN ??
+          path.join(engineDir, 'spring-headless'),
+      );
+      const widgetSrc = path.resolve(
+        this.options.aiWorkerWidgetPath ??
+          path.join(
+            repoRoot,
+            'ai-worker',
+            'LuaUI',
+            'Widgets',
+            'within_reason_ai_worker.lua',
+          ),
+      );
 
-    if (!fs.existsSync(dedicatedBin)) {
-      throw new Error(`Patched spring-dedicated binary not found: ${dedicatedBin}`);
-    }
-    if (!fs.existsSync(barDataDir)) {
-      if (path.resolve(barDataDir) === path.resolve(assetCacheDir)) {
-        await fs.promises.mkdir(barDataDir, { recursive: true });
-      } else {
-        throw new Error(`BAR data directory not found: ${barDataDir}`);
+      if (!fs.existsSync(dedicatedBin)) {
+        throw new Error(`Patched spring-dedicated binary not found: ${dedicatedBin}`);
       }
-    }
+      if (!fs.existsSync(barDataDir)) {
+        if (path.resolve(barDataDir) === path.resolve(assetCacheDir)) {
+          await fs.promises.mkdir(barDataDir, { recursive: true });
+        } else {
+          throw new Error(`BAR data directory not found: ${barDataDir}`);
+        }
+      }
 
-    if (mode === 'custom') {
-      if (!config.customScriptInput) {
-        throw new Error('Custom match mode requires customScriptInput');
-      }
-      const customWorkers = config.customWorkers ?? [];
-      if (customWorkers.length > 0 && !fs.existsSync(headlessBin)) {
-        throw new Error(`spring-headless binary not found: ${headlessBin}`);
-      }
-    } else {
-      if (
-        config.targetFrame === undefined ||
-        !config.demoBuffer ||
-        !config.resumeConfig
-      ) {
-        throw new Error(
-          'Resume match mode requires targetFrame, demoBuffer, and resumeConfig',
-        );
-      }
-      const workers = config.resumeConfig.aiWorkers ?? [];
-      if (workers.length > 0) {
-        if (!fs.existsSync(headlessBin)) {
+      if (mode === 'custom') {
+        if (!config.customScriptInput) {
+          throw new Error('Custom match mode requires customScriptInput');
+        }
+        const customWorkers = config.customWorkers ?? [];
+        if (customWorkers.length > 0 && !fs.existsSync(headlessBin)) {
           throw new Error(`spring-headless binary not found: ${headlessBin}`);
         }
-        if (!fs.existsSync(widgetSrc)) {
-          throw new Error(`AI worker LuaUI widget not found: ${widgetSrc}`);
+      } else {
+        if (
+          config.targetFrame === undefined ||
+          !config.demoBuffer ||
+          !config.resumeConfig
+        ) {
+          throw new Error(
+            'Resume match mode requires targetFrame, demoBuffer, and resumeConfig',
+          );
+        }
+        const workers = config.resumeConfig.aiWorkers ?? [];
+        if (workers.length > 0) {
+          if (!fs.existsSync(headlessBin)) {
+            throw new Error(`spring-headless binary not found: ${headlessBin}`);
+          }
+          if (!fs.existsSync(widgetSrc)) {
+            throw new Error(`AI worker LuaUI widget not found: ${widgetSrc}`);
+          }
         }
       }
-    }
 
-    const tempBaseDir = path.resolve(this.options.tempBaseDir ?? os.tmpdir());
-    await fs.promises.mkdir(tempBaseDir, { recursive: true });
-    this.workDir = await fs.promises.mkdtemp(
-      path.join(tempBaseDir, 'within-reason-match-'),
-    );
+      const tempBaseDir = path.resolve(this.options.tempBaseDir ?? os.tmpdir());
+      await fs.promises.mkdir(tempBaseDir, { recursive: true });
+      this.workDir = await fs.promises.mkdtemp(
+        path.join(tempBaseDir, 'within-reason-match-'),
+      );
 
-    ensureProcessExitHook();
-    activeRunners.add(this);
+      ensureProcessExitHook();
+      activeRunners.add(this);
 
-    try {
       if (mode === 'custom') {
         await this.startCustomMatch(
           barDataDir,
@@ -1207,6 +1285,7 @@ export class MatchRunner extends EventEmitter {
     );
 
     const hostPort = config.hostPort ?? resumeConfig.hostPort ?? DEFAULT_HOST_PORT;
+    this.currentHostPort = hostPort;
     const preparedWorkers = this.prepareWorkerDirectories(
       this.workDir!,
       barDataDir,
@@ -1256,6 +1335,7 @@ export class MatchRunner extends EventEmitter {
     const scriptInput = config.customScriptInput!;
     const customWorkers = config.customWorkers ?? [];
     const hostPort = config.hostPort ?? DEFAULT_HOST_PORT;
+    this.currentHostPort = hostPort;
     const mapName = config.mapName ?? scriptInput.mapName;
     const gameType = config.gameType ?? scriptInput.gameType;
     const usePier = mapName === PIER_MAP.name && scriptInput.modOptions?.td_mode === '1';
@@ -1502,9 +1582,16 @@ export class MatchRunner extends EventEmitter {
 
       const startupTimer = setTimeout(() => {
         const infologTail = readDedicatedInfologTail(dedicatedDir);
+        const occupiedPortMsg = detectOccupiedPortError(
+          this.currentHostPort,
+          this.recentLogs,
+          infologTail,
+        );
         this.failStartup(
           new Error(
-            `Timed out after ${startupTimeoutMs}ms waiting for spring-dedicated WAITING_FOR_CLIENTS.\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`,
+            occupiedPortMsg
+              ? `${occupiedPortMsg}\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`
+              : `Timed out after ${startupTimeoutMs}ms waiting for spring-dedicated WAITING_FOR_CLIENTS.\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`,
           ),
         );
       }, startupTimeoutMs);
@@ -1547,9 +1634,16 @@ export class MatchRunner extends EventEmitter {
       dedicatedProc.once('exit', (code, signal) => {
         if (!this.startupSettled) {
           const infologTail = readDedicatedInfologTail(dedicatedDir);
+          const occupiedPortMsg = detectOccupiedPortError(
+            this.currentHostPort,
+            this.recentLogs,
+            infologTail,
+          );
           this.failStartup(
             new Error(
-              `spring-dedicated exited before WAITING_FOR_CLIENTS (code=${String(code)}, signal=${String(signal)}).\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`,
+              occupiedPortMsg
+                ? `${occupiedPortMsg}\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`
+                : `spring-dedicated exited before WAITING_FOR_CLIENTS (code=${String(code)}, signal=${String(signal)}).\nRecent logs:\n${this.recentLogs.join('\n')}${infologTail}`,
             ),
           );
           return;
@@ -1564,8 +1658,15 @@ export class MatchRunner extends EventEmitter {
           this.stopping = true;
           void this.finishWithCleanup('STOPPED', 'Match ended cleanly');
         } else {
+          const infologTail = readDedicatedInfologTail(dedicatedDir);
+          const occupiedPortMsg = detectOccupiedPortError(
+            this.currentHostPort,
+            this.recentLogs,
+            infologTail,
+          );
           void this.handleUnexpectedError(
-            `spring-dedicated exited unexpectedly (code=${String(code)}, signal=${String(signal)})`,
+            occupiedPortMsg ??
+              `spring-dedicated exited unexpectedly (code=${String(code)}, signal=${String(signal)})`,
           );
         }
       });
@@ -1798,116 +1899,122 @@ export class MatchRunner extends EventEmitter {
     engineDir: string,
     config: MatchStartOptions,
   ): Promise<void> {
-    const searchDirs =
-      path.resolve(assetCacheDir) === path.resolve(barDataDir)
-        ? [barDataDir]
-        : [barDataDir, assetCacheDir];
-    const mapName = config.mapName?.trim() ?? '';
-    const gameType = config.gameType?.trim() ?? '';
+    await withAssetCacheLock(assetCacheDir, async () => {
+      if (this.stopping) {
+        throw new MatchCancelledError('Match stopped during startup');
+      }
 
-    const hasMap =
-      !mapName ||
-      searchDirs.some((dir) => hasMapAsset(dir, mapName));
-    const hasGame = !gameType || hasGameAsset(searchDirs, gameType);
-    if (hasMap && hasGame) {
-      return;
-    }
+      const searchDirs =
+        path.resolve(assetCacheDir) === path.resolve(barDataDir)
+          ? [barDataDir]
+          : [barDataDir, assetCacheDir];
+      const mapName = config.mapName?.trim() ?? '';
+      const gameType = config.gameType?.trim() ?? '';
 
-    const prBin = resolvePrDownloaderBin(
-      barDataDir,
-      engineDir,
-      this.options.prDownloaderBin,
-    );
-    if (!prBin || !fs.existsSync(prBin)) {
-      const missing: string[] = [];
-      if (!hasGame) missing.push(`game "${gameType}"`);
-      if (!hasMap) missing.push(`map "${mapName}"`);
-      throw new Error(
-        `Missing required assets (${missing.join(', ')}) and pr-downloader binary was not found at ${prBin ?? '<unknown>'}`,
-      );
-    }
-
-    await fs.promises.mkdir(assetCacheDir, { recursive: true });
-    const args = ['--filesystem-writepath', assetCacheDir];
-    const downloadingParts: string[] = [];
-    if (!hasGame) {
-      args.push('--download-game', gameType);
-      downloadingParts.push(`game ${gameType}`);
-    }
-    if (!hasMap) {
-      args.push('--download-map', mapName);
-      downloadingParts.push(`map ${mapName}`);
-    }
-
-    if (downloadingParts.length > 0) {
-      const detail = `Downloading missing ${downloadingParts.join(' and ')}...`;
-      this.pushTelemetryLog(detail);
-      this.emitState({
-        status: 'WAITING_FOR_CLIENTS',
-        detail,
-        targetFrame: this.targetFrame,
-        telemetry: this.getTelemetry(),
-      });
-      this.emitTelemetry();
-    }
-
-    await new Promise<void>((resolve, reject) => {
-      const proc = spawn(prBin, args, {
-        env: buildPrDownloaderEnv(),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      if (proc.pid === undefined) {
-        reject(new Error(`Failed to spawn pr-downloader: ${prBin}`));
+      const hasMap =
+        !mapName ||
+        searchDirs.some((dir) => hasMapAsset(dir, mapName));
+      const hasGame = !gameType || hasGameAsset(searchDirs, gameType);
+      if (hasMap && hasGame) {
         return;
       }
 
-      const tracked: TrackedChild = {
-        label: 'pr-downloader',
-        isDedicated: false,
-        proc,
-        pid: proc.pid,
-      };
-      this.children.push(tracked);
-
-      const output: string[] = [];
-      const pushOut = (line: string) => {
-        output.push(line);
-        if (output.length > 40) {
-          output.shift();
-        }
-        this.pushLog(`[pr-downloader] ${line}`);
-      };
-      attachLineReader(proc.stdout, pushOut);
-      attachLineReader(proc.stderr, pushOut);
-
-      const removeTracked = () => {
-        const idx = this.children.indexOf(tracked);
-        if (idx !== -1) {
-          this.children.splice(idx, 1);
-        }
-      };
-
-      proc.once('error', (err) => {
-        removeTracked();
-        reject(new Error(`pr-downloader failed to start: ${err.message}`));
-      });
-
-      proc.once('exit', (code, signal) => {
-        removeTracked();
-        if (this.stopping) {
-          reject(new MatchCancelledError('Match stopped during asset download'));
-          return;
-        }
-        if (code === 0) {
-          resolve();
-          return;
-        }
-        const detail = output.length > 0 ? `\n${output.join('\n')}` : '';
-        reject(
-          new Error(
-            `pr-downloader failed (code=${String(code)}, signal=${String(signal)})${detail}`,
-          ),
+      const prBin = resolvePrDownloaderBin(
+        barDataDir,
+        engineDir,
+        this.options.prDownloaderBin,
+      );
+      if (!prBin || !fs.existsSync(prBin)) {
+        const missing: string[] = [];
+        if (!hasGame) missing.push(`game "${gameType}"`);
+        if (!hasMap) missing.push(`map "${mapName}"`);
+        throw new Error(
+          `Missing required assets (${missing.join(', ')}) and pr-downloader binary was not found at ${prBin ?? '<unknown>'}`,
         );
+      }
+
+      await fs.promises.mkdir(assetCacheDir, { recursive: true });
+      const args = ['--filesystem-writepath', assetCacheDir];
+      const downloadingParts: string[] = [];
+      if (!hasGame) {
+        args.push('--download-game', gameType);
+        downloadingParts.push(`game ${gameType}`);
+      }
+      if (!hasMap) {
+        args.push('--download-map', mapName);
+        downloadingParts.push(`map ${mapName}`);
+      }
+
+      if (downloadingParts.length > 0) {
+        const detail = `Downloading missing ${downloadingParts.join(' and ')}...`;
+        this.pushTelemetryLog(detail);
+        this.emitState({
+          status: 'WAITING_FOR_CLIENTS',
+          detail,
+          targetFrame: this.targetFrame,
+          telemetry: this.getTelemetry(),
+        });
+        this.emitTelemetry();
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        const proc = spawn(prBin, args, {
+          env: buildPrDownloaderEnv(),
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        if (proc.pid === undefined) {
+          reject(new Error(`Failed to spawn pr-downloader: ${prBin}`));
+          return;
+        }
+
+        const tracked: TrackedChild = {
+          label: 'pr-downloader',
+          isDedicated: false,
+          proc,
+          pid: proc.pid,
+        };
+        this.children.push(tracked);
+
+        const output: string[] = [];
+        const pushOut = (line: string) => {
+          output.push(line);
+          if (output.length > 40) {
+            output.shift();
+          }
+          this.pushLog(`[pr-downloader] ${line}`);
+        };
+        attachLineReader(proc.stdout, pushOut);
+        attachLineReader(proc.stderr, pushOut);
+
+        const removeTracked = () => {
+          const idx = this.children.indexOf(tracked);
+          if (idx !== -1) {
+            this.children.splice(idx, 1);
+          }
+        };
+
+        proc.once('error', (err) => {
+          removeTracked();
+          reject(new Error(`pr-downloader failed to start: ${err.message}`));
+        });
+
+        proc.once('exit', (code, signal) => {
+          removeTracked();
+          if (this.stopping) {
+            reject(new MatchCancelledError('Match stopped during asset download'));
+            return;
+          }
+          if (code === 0) {
+            resolve();
+            return;
+          }
+          const detail = output.length > 0 ? `\n${output.join('\n')}` : '';
+          reject(
+            new Error(
+              `pr-downloader failed (code=${String(code)}, signal=${String(signal)})${detail}`,
+            ),
+          );
+        });
       });
     });
   }
@@ -1915,10 +2022,8 @@ export class MatchRunner extends EventEmitter {
   private createWorkerCacheSeedContext(
     barDataDir: string,
     assetCacheDir: string,
-  ): { sharedPathsDir: string; seedArchiveCaches: string[] } {
+  ): { seedArchiveCaches: string[] } {
     const sharedCacheDir = path.join(assetCacheDir, 'cache');
-    const sharedPathsDir = path.join(sharedCacheDir, 'paths');
-    fs.mkdirSync(sharedPathsDir, { recursive: true });
 
     let seedArchiveCaches = listArchiveCacheFiles(sharedCacheDir);
     if (
@@ -1927,7 +2032,7 @@ export class MatchRunner extends EventEmitter {
     ) {
       seedArchiveCaches = listArchiveCacheFiles(path.join(barDataDir, 'cache'));
     }
-    return { sharedPathsDir, seedArchiveCaches };
+    return { seedArchiveCaches };
   }
 
   private initializeWorkerBaseDir(
@@ -1939,7 +2044,7 @@ export class MatchRunner extends EventEmitter {
     barDataDir: string,
     assetCacheDir: string,
     engineDir: string,
-    seedCtx: { sharedPathsDir: string; seedArchiveCaches: string[] },
+    seedCtx: { seedArchiveCaches: string[] },
   ): { writeDir: string; scriptPath: string } {
     assertSafeIniToken(workerName, 'worker.name');
     assertSafeIniToken(workerPassword, 'worker.password');
@@ -1948,8 +2053,7 @@ export class MatchRunner extends EventEmitter {
     linkIsolationAssets(writeDir, barDataDir, engineDir, assetCacheDir);
 
     const workerCacheDir = path.join(writeDir, 'cache');
-    fs.mkdirSync(workerCacheDir, { recursive: true });
-    symlinkIfExists(seedCtx.sharedPathsDir, path.join(workerCacheDir, 'paths'));
+    fs.mkdirSync(path.join(workerCacheDir, 'paths'), { recursive: true });
     for (const archiveCacheSrc of seedCtx.seedArchiveCaches) {
       try {
         fs.copyFileSync(
@@ -2166,8 +2270,7 @@ export class MatchRunner extends EventEmitter {
   ): void {
     const seedCtx = this.createWorkerCacheSeedContext(barDataDir, assetCacheDir);
     const targetCacheDir = path.join(targetDir, 'cache');
-    fs.mkdirSync(targetCacheDir, { recursive: true });
-    symlinkIfExists(seedCtx.sharedPathsDir, path.join(targetCacheDir, 'paths'));
+    fs.mkdirSync(path.join(targetCacheDir, 'paths'), { recursive: true });
     for (const archiveCacheSrc of seedCtx.seedArchiveCaches) {
       try {
         fs.copyFileSync(
@@ -2981,12 +3084,13 @@ export class MatchRunner extends EventEmitter {
     }
 
     const graceMs = this.options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
-    const toTerminate = [...this.children];
-
-    await Promise.all(
-      toTerminate.map((child) => terminateChild(child.proc, graceMs)),
-    );
-    this.children = [];
+    while (this.children.length > 0) {
+      const toTerminate = [...this.children];
+      this.children = [];
+      await Promise.all(
+        toTerminate.map((child) => terminateChild(child.proc, graceMs)),
+      );
+    }
     this.workerCount = 0;
 
     if (this.workDir && this.currentAssetCacheDir) {
@@ -3075,6 +3179,12 @@ export class MatchRunner extends EventEmitter {
       });
       this.emitTelemetry();
     }
+
+    if (!this.cleanupCompleteEmitted) {
+      this.cleanupCompleteEmitted = true;
+      this.emit('cleanup_complete');
+      this.options.onProcessExit?.();
+    }
   }
 }
 
@@ -3126,13 +3236,21 @@ async function terminateChild(
   });
 }
 
+interface ActiveRunnerEntry {
+  runner: MatchRunner;
+  attemptId: string;
+  hostPort: number;
+  startedAt: number;
+  cleanupNotified: boolean;
+}
+
 /**
  * Default MatchController implementation backed by MatchRunner.
  */
 export function createMatchRunnerController(
   runnerOptions?: MatchRunnerOptions,
-): MatchController {
-  const runners = new Map<string, MatchRunner>();
+): MatchRunnerController {
+  const runners = new Map<string, ActiveRunnerEntry>();
 
   return {
     async startMatch(
@@ -3140,15 +3258,33 @@ export function createMatchRunnerController(
     ): Promise<void> {
       const existing = runners.get(ctx.roomId);
       if (existing) {
-        await existing.stop();
-        runners.delete(ctx.roomId);
+        await existing.runner.stop();
+        if (runners.get(ctx.roomId)?.attemptId === existing.attemptId) {
+          runners.delete(ctx.roomId);
+        }
       }
 
+      const attemptId = ctx.attemptId ?? randomUUID();
+      const hostPort =
+        ctx.hostPort ?? ctx.resumeConfig?.hostPort ?? DEFAULT_HOST_PORT;
       const runner = new MatchRunner(runnerOptions);
-      runners.set(ctx.roomId, runner);
+      const entry: ActiveRunnerEntry = {
+        runner,
+        attemptId,
+        hostPort,
+        startedAt: Date.now(),
+        cleanupNotified: false,
+      };
+      runners.set(ctx.roomId, entry);
+
+      const isCurrentAttempt = (): boolean =>
+        runners.get(ctx.roomId)?.attemptId === attemptId;
 
       let suppressNextTelemetry = false;
       const onState = (ev: MatchStateEvent) => {
+        if (!isCurrentAttempt()) {
+          return;
+        }
         if (ev.telemetry !== undefined) {
           suppressNextTelemetry = true;
         }
@@ -3162,14 +3298,40 @@ export function createMatchRunnerController(
         );
       };
       const onTelemetry = (telemetry: MatchTelemetry) => {
+        if (!isCurrentAttempt()) {
+          return;
+        }
         if (suppressNextTelemetry) {
           suppressNextTelemetry = false;
           return;
         }
         ctx.emitTelemetry?.(telemetry);
       };
+
+      const finalizeEntry = () => {
+        runner.off('state', onState);
+        runner.off('telemetry', onTelemetry);
+        runner.off('cleanup_complete', finalizeEntry);
+        if (runners.get(ctx.roomId)?.attemptId === attemptId) {
+          runners.delete(ctx.roomId);
+        }
+        if (!entry.cleanupNotified) {
+          entry.cleanupNotified = true;
+          ctx.onCleanupComplete?.(ctx.attemptId);
+        }
+      };
+
       runner.on('state', onState);
       runner.on('telemetry', onTelemetry);
+      runner.once('cleanup_complete', finalizeEntry);
+
+      const guardedOnMatchArchived = ctx.onMatchArchived
+        ? (summary: LastCompletedMatchSummary) => {
+            if (isCurrentAttempt()) {
+              ctx.onMatchArchived?.(summary);
+            }
+          }
+        : undefined;
 
       try {
         const mode: RoomMode = ctx.mode ?? ctx.roomState.mode ?? 'resume';
@@ -3193,8 +3355,7 @@ export function createMatchRunnerController(
             engineVersion,
             mapName,
             gameType,
-            hostPort:
-              ctx.hostPort ?? ctx.resumeConfig?.hostPort ?? DEFAULT_HOST_PORT,
+            hostPort,
             customScriptInput: ctx.customScriptInput,
             customWorkers: ctx.customWorkers,
             customHumanPlayerNums: ctx.customHumanPlayerNums,
@@ -3203,7 +3364,7 @@ export function createMatchRunnerController(
               ctx.deferCustomWorkersUntilHumanJoins,
             matchArchiveService: runnerOptions?.matchArchiveService,
             archiveMetadata: ctx.archiveMetadata,
-            onMatchArchived: ctx.onMatchArchived,
+            onMatchArchived: guardedOnMatchArchived,
           });
         } else {
           if (!ctx.roomState.replay) {
@@ -3219,35 +3380,35 @@ export function createMatchRunnerController(
             demoBuffer: ctx.demoBuffer,
             resumeConfig: ctx.resumeConfig,
             aiWorkerAssignments: ctx.aiWorkerAssignments,
-            hostPort: ctx.hostPort ?? ctx.resumeConfig?.hostPort,
+            hostPort,
             matchArchiveService: runnerOptions?.matchArchiveService,
             archiveMetadata: ctx.archiveMetadata,
-            onMatchArchived: ctx.onMatchArchived,
+            onMatchArchived: guardedOnMatchArchived,
           });
         }
       } catch (err) {
-        runner.off('state', onState);
-        runner.off('telemetry', onTelemetry);
-        runners.delete(ctx.roomId);
+        finalizeEntry();
         throw err;
       }
     },
 
     async stopMatch(roomId: string): Promise<void> {
-      const runner = runners.get(roomId);
-      if (!runner) {
+      const entry = runners.get(roomId);
+      if (!entry) {
         return;
       }
-      runners.delete(roomId);
-      await runner.stop();
+      await entry.runner.stop();
+      if (runners.get(roomId)?.attemptId === entry.attemptId) {
+        runners.delete(roomId);
+      }
     },
 
     async forceStartMatch(roomId: string): Promise<void> {
-      const runner = runners.get(roomId);
-      if (!runner) {
+      const entry = runners.get(roomId);
+      if (!entry) {
         throw new Error('No active match runner found for this room');
       }
-      await runner.forceStart();
+      await entry.runner.forceStart();
     },
 
     addLiveSpectator(
@@ -3256,11 +3417,35 @@ export function createMatchRunnerController(
       password: string,
       slotPlayerNum?: number,
     ): void {
-      const runner = runners.get(roomId);
-      if (!runner) {
+      const entry = runners.get(roomId);
+      if (!entry) {
         return;
       }
-      runner.addLiveSpectator(name, password, slotPlayerNum);
+      entry.runner.addLiveSpectator(name, password, slotPlayerNum);
+    },
+
+    getRuntimeInfo(roomId: string): MatchRuntimeInfo | null {
+      const entry = runners.get(roomId);
+      if (!entry) {
+        return null;
+      }
+      return {
+        assignedPort: entry.hostPort,
+        startedAt: entry.startedAt,
+        processCount: entry.runner.getActiveProcessCount(),
+      };
+    },
+
+    async stopAllMatches(): Promise<void> {
+      const entries = [...runners.entries()];
+      await Promise.all(
+        entries.map(async ([roomId, entry]) => {
+          await entry.runner.stop();
+          if (runners.get(roomId)?.attemptId === entry.attemptId) {
+            runners.delete(roomId);
+          }
+        }),
+      );
     },
   };
 }

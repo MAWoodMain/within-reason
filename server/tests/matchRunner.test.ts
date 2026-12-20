@@ -1753,7 +1753,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
     expect(runner.getStatus()).toBe('STOPPED');
   });
 
-  it('sets 300s timeouts, symlinks cache/paths, pre-seeds and persists ArchiveCache*.lua, and staggers multi-worker spawns', async () => {
+  it('sets 300s timeouts, isolates cache/paths, pre-seeds and persists ArchiveCache*.lua, and staggers multi-worker spawns', async () => {
     const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-worker-cache-'));
     const tempBaseDir = path.join(stubRoot, 'matches');
     const barDir = path.join(stubRoot, 'bar');
@@ -1885,18 +1885,16 @@ describe('MatchRunner & server orchestrator wiring', () => {
       expect(workerCfg).toContain('NetworkTimeout = 300');
       expect(workerCfg).toContain('ReconnectTimeout = 300');
 
-      // 2. cache/paths symlinked to <assetCacheDir>/cache/paths
-      const pathsLink = path.join(wDir, 'cache', 'paths');
-      expect(fs.lstatSync(pathsLink).isSymbolicLink()).toBe(true);
-      expect(fs.readlinkSync(pathsLink)).toBe(path.join(assetCacheDir, 'cache', 'paths'));
+      // 2. cache/paths is an isolated per-process directory (never symlinked to shared cache)
+      const pathsDir = path.join(wDir, 'cache', 'paths');
+      expect(fs.lstatSync(pathsDir).isSymbolicLink()).toBe(false);
+      expect(fs.lstatSync(pathsDir).isDirectory()).toBe(true);
 
       // Pre-seeded ArchiveCache20.lua is a regular copied file (not a symlink)
       const archiveCacheFile = path.join(wDir, 'cache', 'ArchiveCache20.lua');
       expect(fs.lstatSync(archiveCacheFile).isFile()).toBe(true);
       expect(fs.lstatSync(archiveCacheFile).isSymbolicLink()).toBe(false);
     }
-
-    expect(fs.existsSync(path.join(assetCacheDir, 'cache', 'paths'))).toBe(true);
 
     await livePromise;
 

@@ -63,6 +63,7 @@ import {
   readPierMap,
   MatchCancelledError,
   type MatchRunnerOptions,
+  type MatchRuntimeInfo,
   resolveDefaultBarDataDir,
 } from './orchestrator/matchRunner.js';
 import type { MatchArchiveStartMetadata } from './orchestrator/matchReportingSession.js';
@@ -115,10 +116,13 @@ function getModePackIdForGameMode(gameMode: CustomGameMode): string | null {
   return null;
 }
 
+export type { MatchRuntimeInfo };
+
 export interface MatchControllerContext {
   roomId: string;
   mode?: RoomMode;
   hostPort?: number;
+  attemptId?: string;
   targetFrame?: number;
   demoBuffer?: Buffer;
   resumeConfig?: ResumeConfigJson;
@@ -143,6 +147,7 @@ export interface MatchControllerContext {
   emitTelemetry?: (telemetry: MatchTelemetry) => void;
   archiveMetadata?: MatchArchiveStartMetadata;
   onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
+  onCleanupComplete?: (attemptId?: string) => void;
 }
 
 export interface MatchController {
@@ -155,6 +160,8 @@ export interface MatchController {
     password: string,
     slotPlayerNum?: number,
   ): Promise<void> | void;
+  getRuntimeInfo?(roomId: string): MatchRuntimeInfo | null;
+  stopAllMatches?(): Promise<void>;
 }
 
 export interface ServerAppOptions {
