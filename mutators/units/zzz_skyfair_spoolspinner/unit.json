@@ -1,0 +1,27 @@
+{
+  "id": "zzz_skyfair_spoolspinner",
+  "name": "Spool Spinner",
+  "kind": "building",
+  "category": "defense",
+  "group": "Skyfair",
+  "description": "Rapid bursts against tight ground packs.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "splash"
+  ],
+  "td": {
+    "role": "tower",
+    "category": "splash",
+    "cost": 180,
+    "footprint": [
+      2,
+      2
+    ],
+    "sellRefundRatio": 0.75,
+    "packTag": "skyfair"
+  }
+}

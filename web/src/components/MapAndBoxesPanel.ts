@@ -1157,7 +1157,11 @@ export class MapAndBoxesPanel {
     const spawns: Array<{ x: number; y: number }> = [];
     let exit = { x: 256, y: 170 };
 
-    if (layoutId === 'serpentine') {
+    if (layoutId === 'whaletail_pier') {
+      trackPaths.push('M15,160 H80 V100 H40 V40 H120 V160 H160 V40 H240 V100 H200 V160 H265');
+      spawns.push({ x: 15, y: 160 });
+      exit = { x: 265, y: 160 };
+    } else if (layoutId === 'serpentine') {
       trackPaths.push('M22,28 L244,28 L244,76 L36,76 L36,124 L244,124 L244,172 L26,172');
       wallRects.push(
         { x: 10, y: 46, w: 205, h: 12 },

@@ -465,7 +465,7 @@ local function syncTowerUnitParams(unitID, meta)
 	local rank = mathMax(0, mathMin(catalog.maxRank or 10, meta.rank or 0))
 	local dmgMult = 1.0 + 0.10 * rank
 	local exp = meta.exp or 0
-	local levelCost = catalog.getLevelUpCost(meta.defName, rank, exp)
+	local levelCost = meta.defName == "zzz_skyfair_lanternhouse" and 0 or catalog.getLevelUpCost(meta.defName, rank, exp)
 	local sellRefund = catalog.getSellRefund(meta.defName, meta.investedMetal)
 	local dmgRounded = mathFloor((meta.damageDealt or 0) + 0.5)
 
@@ -633,6 +633,7 @@ local function levelUpTower(unitID)
 	end
 
 	local catalog = getCatalog()
+	if meta.defName == "zzz_skyfair_lanternhouse" then return false, "no_weapon" end
 	local maxRank = catalog.maxRank or 10
 	local exp = (spGetUnitExperience and spGetUnitExperience(uid)) or meta.exp or 0
 	local rank = mathMax(meta.rank or 0, computeRankWithEpsilon(catalog, exp))

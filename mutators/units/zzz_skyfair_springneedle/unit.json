@@ -1,0 +1,27 @@
+{
+  "id": "zzz_skyfair_springneedle",
+  "name": "Spring Needle",
+  "kind": "building",
+  "category": "defense",
+  "group": "Skyfair",
+  "description": "Fast single shots against ground runners.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "basic"
+  ],
+  "td": {
+    "role": "tower",
+    "category": "basic",
+    "cost": 90,
+    "footprint": [
+      2,
+      2
+    ],
+    "sellRefundRatio": 0.75,
+    "packTag": "skyfair"
+  }
+}

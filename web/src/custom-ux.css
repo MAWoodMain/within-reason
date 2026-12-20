@@ -2013,6 +2013,16 @@
   gap: 0.42rem;
 }
 
+.td-pack-choice {
+  text-align: left;
+  font: inherit;
+}
+
+.td-pack-choice.is-active {
+  border-color: var(--td-teal);
+  background: rgba(20, 184, 166, 0.14);
+}
+
 .td-layout-presets {
   display: flex;
   flex-wrap: wrap;

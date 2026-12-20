@@ -26,6 +26,7 @@ import {
   TIER_START_ECO_SCALE_MAX,
   TIER_START_ECO_SCALE_MIN,
   TIER_START_REQUIRED_T4_UNITS,
+  tdMapForLayout,
   TD_DEFAULT_MOD_OPTIONS,
   TD_MAP_FILE_NAME,
   TD_MAP_NAME,
@@ -1213,10 +1214,11 @@ export class RoomManager {
         : '';
     const gameType =
       typeof options.gameType === 'string' ? options.gameType.trim() : '';
+    const tdMap = tdMapForLayout(options.modOptions?.td_layout);
     const mapName = isMoba
       ? MOBA_MAP_NAME
       : isTd
-        ? TD_MAP_NAME
+        ? tdMap.name
         : typeof options.mapName === 'string'
           ? options.mapName.trim()
           : '';
@@ -1527,7 +1529,7 @@ export class RoomManager {
     const mapFileName = isMoba
       ? MOBA_MAP_FILE_NAME
       : isTd
-        ? TD_MAP_FILE_NAME
+        ? tdMap.fileName
         : typeof options.mapFileName === 'string' && options.mapFileName.trim()
           ? options.mapFileName.trim()
           : undefined;
@@ -2593,6 +2595,7 @@ export class RoomManager {
     }
 
     if (custom.gameMode === 'td') {
+      const tdMap = tdMapForLayout(custom.modOptions.td_layout);
       if (patch.tierStart !== undefined && patch.tierStart !== null) {
         throw new RoomError(
           'TD_LOCKED',
@@ -2603,23 +2606,21 @@ export class RoomManager {
       if (
         patch.mapName !== undefined &&
         (typeof patch.mapName !== 'string' ||
-          patch.mapName.trim() !== TD_MAP_NAME)
+          patch.mapName.trim() !== tdMap.name)
       ) {
         throw new RoomError(
           'TD_LOCKED',
-          `Tower Defense mode is locked to map ${TD_MAP_NAME}`,
+          `Tower Defense mode is locked to map ${tdMap.name}`,
           400,
         );
       }
       if (
         patch.mapFileName !== undefined &&
-        typeof patch.mapFileName === 'string' &&
-        patch.mapFileName.trim() !== '' &&
-        patch.mapFileName.trim() !== TD_MAP_FILE_NAME
+        (typeof patch.mapFileName !== 'string' || patch.mapFileName.trim() !== tdMap.fileName)
       ) {
         throw new RoomError(
           'TD_LOCKED',
-          `Tower Defense mode is locked to map file ${TD_MAP_FILE_NAME}`,
+          `Tower Defense mode is locked to map file ${tdMap.fileName}`,
           400,
         );
       }
@@ -2953,6 +2954,11 @@ export class RoomManager {
       );
     }
 
+    if (custom.gameMode === 'td') {
+      const map = tdMapForLayout(next.td_layout);
+      custom.mapName = map.name;
+      custom.mapFileName = map.fileName;
+    }
     custom.modOptions = next;
 
     if (presetName !== undefined) {
