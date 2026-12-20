@@ -4062,7 +4062,7 @@ describe('Role Permissions (Host vs Editor vs Player), Capacity Polling & Second
     }
   });
 
-  it('warns before triggering a second within-reason://join launch when an active launch exists and clears when match stops', () => {
+  it('warns before triggering a second within-reason://join launch when an active launch exists, keeps Launch anyway attached synchronously during click, and clears when match stops', async () => {
     const { root } = createFakeDom();
     const storage = createStorageMock();
     storage.setItem('within_reason_sidebar_collapsed', 'false');
@@ -4154,10 +4154,92 @@ describe('Role Permissions (Host vs Editor vs Player), Capacity Polling & Second
     expect(JSON.parse(storage.getItem(ACTIVE_LAUNCH_STORAGE_KEY)!).roomId).toBe(
       'room-B',
     );
+    // Anchor must remain connected synchronously during click so Firefox activates the href
+    expect(launchAnywayLink.parentNode).not.toBeNull();
+    expect(
+      findNodes(root, (n) => n.className.includes('second-launch-confirm-box')),
+    ).toHaveLength(1);
+    // Macrotask defers re-render and dismisses the confirmation box cleanly
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(
+      findNodes(root, (n) => n.className.includes('second-launch-confirm-box')),
+    ).toHaveLength(0);
 
     // Stopping match in Room B clears its active launch record
     panel.render({ ...liveStateB, matchStatus: 'STOPPED' }, 'm-host', 'tok-B', true);
     expect(storage.getItem(ACTIVE_LAUNCH_STORAGE_KEY)).toBeNull();
+
+    panel.destroy();
+  });
+
+  it('requires inline confirmation in LaunchPanel before calling onCloseLobby during an active match', () => {
+    const { root } = createFakeDom();
+    const storage = createStorageMock();
+    storage.setItem('within_reason_sidebar_collapsed', 'false');
+    (globalThis.window as unknown as { localStorage: Storage; location: { origin: string } }).localStorage = storage;
+    (globalThis.window as unknown as { location: { origin: string } }).location = {
+      origin: 'http://localhost:3000',
+    };
+
+    const onCloseLobby = vi.fn();
+    const panel = new LaunchPanel(root, {
+      onSetReady: () => {},
+      onStartMatch: () => {},
+      onForceStart: () => {},
+      onStopMatch: () => {},
+      onCloseLobby,
+    });
+
+    const liveState = makeRoleTestState({ matchStatus: 'LIVE' });
+    panel.render(liveState, 'm-host', 'tok-host', true);
+
+    // First click during LIVE match shows inline confirmation box instead of closing immediately
+    const closeBtn = findNodes(root, (n) =>
+      n.className.includes('launch-close-lobby-btn'),
+    )[0];
+    expect(closeBtn).toBeTruthy();
+    closeBtn.click();
+    expect(onCloseLobby).not.toHaveBeenCalled();
+
+    const confirmBox = findNodes(root, (n) =>
+      n.className.includes('close-lobby-confirm-box'),
+    )[0];
+    expect(confirmBox).toBeTruthy();
+    expect(confirmBox.attrs.role).toBe('alertdialog');
+    expect(
+      'disabled' in
+        findNodes(root, (n) => n.className.includes('launch-close-lobby-btn'))[0]
+          .attrs,
+    ).toBe(true);
+
+    // Cancel dismisses inline confirmation without calling onCloseLobby
+    const cancelBtn = findNodes(
+      confirmBox,
+      (n) => n.tagName === 'BUTTON' && n.textContent === 'Cancel',
+    )[0];
+    cancelBtn.click();
+    expect(onCloseLobby).not.toHaveBeenCalled();
+    expect(
+      findNodes(root, (n) => n.className.includes('close-lobby-confirm-box')),
+    ).toHaveLength(0);
+
+    // Clicking Close lobby -> Yes, Close Lobby invokes onCloseLobby
+    findNodes(root, (n) => n.className.includes('launch-close-lobby-btn'))[0].click();
+    const yesBtn = findNodes(root, (n) =>
+      n.className.includes('launch-close-lobby-confirm-btn'),
+    )[0];
+    expect(yesBtn).toBeTruthy();
+    expect(yesBtn.textContent).toBe('Yes, Close Lobby');
+    yesBtn.click();
+    expect(onCloseLobby).toHaveBeenCalledTimes(1);
+
+    // While IDLE, Close lobby invokes onCloseLobby immediately without confirmation box
+    panel.render(makeRoleTestState({ matchStatus: 'IDLE' }), 'm-host', 'tok-host', true);
+    findNodes(root, (n) => n.className.includes('launch-close-lobby-btn'))[0].click();
+    expect(onCloseLobby).toHaveBeenCalledTimes(2);
+    expect(
+      findNodes(root, (n) => n.className.includes('close-lobby-confirm-box')),
+    ).toHaveLength(0);
 
     panel.destroy();
   });

@@ -1169,7 +1169,7 @@ export class LobbyApp {
         this.socket?.revokeEditAccess(targetMemberId);
       },
       onCloseLobby: () => {
-        void this.handleCloseLobby();
+        void this.handleCloseLobby({ skipConfirm: true });
       },
       fetchCapacity: () => fetchCapacity(),
       onCollapsedChange: (collapsed) => {
@@ -1232,7 +1232,9 @@ export class LobbyApp {
     this.postGameInterview?.render(this.roomState, memberName, token);
   }
 
-  private async handleCloseLobby(): Promise<void> {
+  private async handleCloseLobby(options?: {
+    skipConfirm?: boolean;
+  }): Promise<void> {
     if (
       !this.session ||
       !this.roomState ||
@@ -1242,7 +1244,7 @@ export class LobbyApp {
       return;
     }
     const activeMatch = isMatchStatusActive(this.roomState.matchStatus);
-    if (activeMatch && !this.confirmingCloseLobby) {
+    if (activeMatch && !options?.skipConfirm && !this.confirmingCloseLobby) {
       this.confirmingCloseLobby = true;
       this.headerCloseLobbyBtn.textContent = 'Confirm close?';
       this.headerCloseLobbyBtn.classList.add('is-confirming');

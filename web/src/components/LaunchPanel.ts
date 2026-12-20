@@ -138,6 +138,9 @@ export class LaunchPanel {
   private stopConfirmTimer: ReturnType<typeof setTimeout> | null = null;
   private confirmingForceStart = false;
   private forceStartConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+  private confirmingCloseLobby = false;
+  private closeLobbyConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+  private secondLaunchDismissTimer: ReturnType<typeof setTimeout> | null = null;
   private capacity: ServerCapacityInfo | null = null;
   private capacityPollTimer: ReturnType<typeof setInterval> | null = null;
   private capacityRequestSeq = 0;
@@ -344,6 +347,8 @@ export class LaunchPanel {
     this.stopCapacityPolling();
     this.clearStopConfirm();
     this.clearForceStartConfirm();
+    this.clearCloseLobbyConfirm();
+    this.clearSecondLaunchDismissTimer();
     this.pendingSecondLaunch = null;
     this.closeLaunchChannel();
   }
@@ -395,7 +400,13 @@ export class LaunchPanel {
       this.pendingSecondLaunch = null;
       this.recordActiveLaunch(roomId);
       this.props.onLaunchClicked?.();
-      this.rerenderLatest();
+      this.clearSecondLaunchDismissTimer();
+      this.secondLaunchDismissTimer = setTimeout(() => {
+        this.secondLaunchDismissTimer = null;
+        if (!this.destroyed) {
+          this.rerenderLatest();
+        }
+      }, 0);
     });
 
     return el(
@@ -433,6 +444,21 @@ export class LaunchPanel {
     if (this.forceStartConfirmTimer !== null) {
       clearTimeout(this.forceStartConfirmTimer);
       this.forceStartConfirmTimer = null;
+    }
+  }
+
+  private clearCloseLobbyConfirm(): void {
+    this.confirmingCloseLobby = false;
+    if (this.closeLobbyConfirmTimer !== null) {
+      clearTimeout(this.closeLobbyConfirmTimer);
+      this.closeLobbyConfirmTimer = null;
+    }
+  }
+
+  private clearSecondLaunchDismissTimer(): void {
+    if (this.secondLaunchDismissTimer !== null) {
+      clearTimeout(this.secondLaunchDismissTimer);
+      this.secondLaunchDismissTimer = null;
     }
   }
 
@@ -513,6 +539,7 @@ export class LaunchPanel {
     }
     if (!activeMatch || !isHost) {
       this.clearStopConfirm();
+      this.clearCloseLobbyConfirm();
     }
     if (state.matchStatus !== 'WAITING_FOR_CLIENTS' || !isHost) {
       this.clearForceStartConfirm();
@@ -791,11 +818,14 @@ export class LaunchPanel {
           });
           forceStartBtn.addEventListener('click', () => {
             this.clearStopConfirm();
+            this.clearCloseLobbyConfirm();
             this.clearForceStartConfirm();
             this.confirmingForceStart = true;
             this.forceStartConfirmTimer = setTimeout(() => {
               this.clearForceStartConfirm();
-              this.rerenderLatest();
+              if (!this.destroyed) {
+                this.rerenderLatest();
+              }
             }, 10_000);
             this.rerenderLatest();
           });
@@ -812,11 +842,14 @@ export class LaunchPanel {
         });
         stopBtn.addEventListener('click', () => {
           this.clearForceStartConfirm();
+          this.clearCloseLobbyConfirm();
           this.clearStopConfirm();
           this.confirmingStopMatch = true;
           this.stopConfirmTimer = setTimeout(() => {
             this.clearStopConfirm();
-            this.rerenderLatest();
+            if (!this.destroyed) {
+              this.rerenderLatest();
+            }
           }, 10_000);
           this.rerenderLatest();
         });
@@ -1410,14 +1443,75 @@ export class LaunchPanel {
           type: 'button',
           'aria-label': 'Close lobby',
           title: 'Close lobby for all players',
+          ...(activeMatch && this.confirmingCloseLobby ? { disabled: '' } : {}),
         },
       });
       closeLobbyBtn.addEventListener('click', () => {
-        this.props.onCloseLobby?.();
+        if (!activeMatch) {
+          this.clearCloseLobbyConfirm();
+          this.props.onCloseLobby?.();
+          return;
+        }
+        this.clearStopConfirm();
+        this.clearForceStartConfirm();
+        this.clearCloseLobbyConfirm();
+        this.confirmingCloseLobby = true;
+        this.closeLobbyConfirmTimer = setTimeout(() => {
+          this.clearCloseLobbyConfirm();
+          if (!this.destroyed) {
+            this.rerenderLatest();
+          }
+        }, 10_000);
+        this.rerenderLatest();
       });
       panel.append(
         el('div', { className: 'launch-close-lobby-row' }, closeLobbyBtn),
       );
+
+      if (activeMatch && this.confirmingCloseLobby) {
+        const cancelCloseBtn = el('button', {
+          className: 'btn btn-secondary btn-sm',
+          text: 'Cancel',
+          attrs: { type: 'button' },
+        });
+        cancelCloseBtn.addEventListener('click', () => {
+          this.clearCloseLobbyConfirm();
+          this.rerenderLatest();
+        });
+
+        const confirmCloseBtn = el('button', {
+          className: 'btn btn-danger btn-sm launch-close-lobby-confirm-btn',
+          text: 'Yes, Close Lobby',
+          attrs: { type: 'button' },
+        });
+        confirmCloseBtn.addEventListener('click', () => {
+          this.clearCloseLobbyConfirm();
+          this.props.onCloseLobby?.();
+        });
+
+        panel.append(
+          el(
+            'div',
+            {
+              className: 'close-lobby-confirm-box stop-confirm-box',
+              attrs: {
+                role: 'alertdialog',
+                'aria-label': 'Confirm closing lobby',
+              },
+            },
+            el('p', {
+              className: 'stop-confirm-text',
+              text: 'Are you sure? Closing the lobby will stop the active match and remove all players.',
+            }),
+            el(
+              'div',
+              { className: 'stop-confirm-actions' },
+              cancelCloseBtn,
+              confirmCloseBtn,
+            ),
+          ),
+        );
+      }
     }
 
     this.root.append(panel);
