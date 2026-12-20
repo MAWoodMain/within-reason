@@ -50,6 +50,7 @@ import {
   clampStartBoxRect,
   filterUnitMutatorPacks,
   isMobaRoom,
+  isTdRoom,
 } from './customLobbyLogic.js';
 import { clearChildren, el } from './dom.js';
 import { buildInviteUrl, extractInviteRoomId } from './rosterLogic.js';
@@ -556,6 +557,11 @@ class LobbyApp {
       this.headerModeEl.className = 'header-mode-pill mode-moba';
       return;
     }
+    if (isTdRoom(state)) {
+      this.headerModeEl.textContent = 'TOWER DEFENSE • CO-OP';
+      this.headerModeEl.className = 'header-mode-pill mode-td';
+      return;
+    }
     this.headerModeEl.textContent =
       mode === 'custom' ? 'CUSTOM LOBBY' : 'REPLAY RESUME';
     this.headerModeEl.className = `header-mode-pill mode-${mode}`;
@@ -683,6 +689,12 @@ class LobbyApp {
           this.socket?.send({
             type: 'update_custom_config',
             ...patch,
+          });
+        },
+        onSetModOptions: (params) => {
+          this.socket?.send({
+            type: 'set_mod_options',
+            ...params,
           });
         },
       });

@@ -21,6 +21,7 @@ import {
   findBestStartboxSetIndex,
   isMobaRoom,
   isSeaBranchAllowed,
+  isTdRoom,
   MOBA_LANES,
   MOBA_MAX_PLAYERS_PER_SIDE,
   nextTeamColor,
@@ -561,10 +562,10 @@ export class RosterBoard {
   ): void {
     const custom = state.customLobby!;
     const isMoba = isMobaRoom(state);
-    const isFfa = !isMoba && custom.isFfa === true;
-    const tierStartTier: TierStartTier | null = !isMoba
-      ? (custom.tierStart?.tier ?? null)
-      : null;
+    const isTd = isTdRoom(state);
+    const isFfa = !isMoba && !isTd && custom.isFfa === true;
+    const tierStartTier: TierStartTier | null =
+      !isMoba && !isTd ? (custom.tierStart?.tier ?? null) : null;
     const activeMatch = isMatchStatusActive(state.matchStatus);
     const locked = !isHost || activeMatch;
 
@@ -601,7 +602,14 @@ export class RosterBoard {
     // Header Toolbar
     const toolbar = el('div', { className: 'custom-roster-toolbar' });
 
-    if (isMoba) {
+    if (isTd) {
+      toolbar.append(
+        el('span', {
+          className: 'format-badge is-td',
+          text: 'Co-op • Shared Metal',
+        }),
+      );
+    } else if (isMoba) {
       toolbar.append(
         el('span', {
           className: 'format-badge is-moba',
@@ -765,11 +773,13 @@ export class RosterBoard {
       { className: 'roster-header' },
       el('h2', {
         className: 'panel-title',
-        text: isMoba
-          ? "Summoner's Rift Teams"
-          : isFfa
-            ? 'Free-For-All Roster'
-            : 'Teams & AI Roster',
+        text: isTd
+          ? 'Defenders (Co-op • Shared Metal)'
+          : isMoba
+            ? "Summoner's Rift Teams"
+            : isFfa
+              ? 'Free-For-All Roster'
+              : 'Teams & AI Roster',
         attrs: { id: 'roster-heading' },
       }),
       toolbar,
@@ -870,21 +880,28 @@ export class RosterBoard {
       section.append(ffaPanel);
     } else {
       const grid = el('div', {
-        className: `ally-grid ${isMoba ? 'is-moba-grid' : ''}`.trim(),
+        className: `ally-grid ${isMoba ? 'is-moba-grid' : isTd ? 'is-td-grid' : ''}`.trim(),
       });
 
-      const teamsToRender = isMoba
+      const teamsToRender = isTd
         ? [
             {
               allyTeamId: 0,
-              name: 'Blue Side (SW)',
-            },
-            {
-              allyTeamId: 1,
-              name: 'Red Side (NE)',
+              name: 'Defenders (Co-op • Shared Metal)',
             },
           ]
-        : custom.allyTeams;
+        : isMoba
+          ? [
+              {
+                allyTeamId: 0,
+                name: 'Blue Side (SW)',
+              },
+              {
+                allyTeamId: 1,
+                name: 'Red Side (NE)',
+              },
+            ]
+          : custom.allyTeams;
 
       const sideCounts = new Map<number, number>();
       for (const t of teamsToRender) {
@@ -896,30 +913,36 @@ export class RosterBoard {
 
       for (const allyTeam of teamsToRender) {
         const allyId = allyTeam.allyTeamId;
-        const teamLabel = isMoba
-          ? allyId === 0
-            ? 'Blue Side (SW)'
-            : 'Red Side (NE)'
-          : allyTeam.name || `Team ${allyId + 1}`;
+        const teamLabel = isTd
+          ? 'Defenders (Co-op • Shared Metal)'
+          : isMoba
+            ? allyId === 0
+              ? 'Blue Side (SW)'
+              : 'Red Side (NE)'
+            : allyTeam.name || `Team ${allyId + 1}`;
         const slots = grouped.allyTeams.get(allyId) ?? [];
         const isSideFull = isMoba && slots.length >= MOBA_MAX_PLAYERS_PER_SIDE;
         const remainingSlots = isMoba
           ? Math.max(0, MOBA_MAX_PLAYERS_PER_SIDE - slots.length)
           : undefined;
-        const teamColor = isMoba
-          ? allyId === 0
-            ? '#2b86ff'
-            : '#ef4444'
-          : ALLY_BOX_COLORS[allyId % ALLY_BOX_COLORS.length];
-        const factionClass = isMoba
-          ? allyId === 0
-            ? 'moba-side-blue'
-            : 'moba-side-red'
-          : allyId === 0
-            ? 'faction-armada'
-            : allyId === 1
-              ? 'faction-cortex'
-              : 'faction-other';
+        const teamColor = isTd
+          ? '#10b981'
+          : isMoba
+            ? allyId === 0
+              ? '#2b86ff'
+              : '#ef4444'
+            : ALLY_BOX_COLORS[allyId % ALLY_BOX_COLORS.length];
+        const factionClass = isTd
+          ? 'td-defenders-col'
+          : isMoba
+            ? allyId === 0
+              ? 'moba-side-blue'
+              : 'moba-side-red'
+            : allyId === 0
+              ? 'faction-armada'
+              : allyId === 1
+                ? 'faction-cortex'
+                : 'faction-other';
 
         const col = el('div', {
           className: `ally-column ${factionClass}`,
@@ -931,7 +954,7 @@ export class RosterBoard {
         col.style.borderTopWidth = '2px';
         col.style.borderTopColor = teamColor;
 
-        if (isHost && !activeMatch) {
+        if (isHost && !activeMatch && !isTd) {
           col.addEventListener('dragover', (e) => {
             if (
               isSideFull ||
@@ -986,7 +1009,7 @@ export class RosterBoard {
         if (currentMemberId !== null && !isMyTeam) {
           const joinTeamBtn = el('button', {
             className: 'btn btn-primary btn-xs',
-            text: isSideFull ? 'Full' : 'Join Team',
+            text: isTd ? 'Join Defenders' : isSideFull ? 'Full' : 'Join Team',
             attrs: {
               type: 'button',
               ...(activeMatch || isSideFull
@@ -1009,7 +1032,7 @@ export class RosterBoard {
           colActions.append(joinTeamBtn);
         }
 
-        if (isHost) {
+        if (isHost && !isTd) {
           colActions.append(
             this.renderAddBotControl(
               `team:${allyId}`,
@@ -1040,7 +1063,9 @@ export class RosterBoard {
                   : 'ally-summary',
                 text: isMoba
                   ? `${slots.length} / ${MOBA_MAX_PLAYERS_PER_SIDE}`
-                  : `${slots.length} slot${slots.length === 1 ? '' : 's'}`,
+                  : isTd
+                    ? `${slots.length} defender${slots.length === 1 ? '' : 's'}`
+                    : `${slots.length} slot${slots.length === 1 ? '' : 's'}`,
               }),
             ),
             colActions,
@@ -1051,7 +1076,9 @@ export class RosterBoard {
           col.append(
             el('p', {
               className: 'empty-note',
-              text: 'Empty team — click Join Team or + Add Bot.',
+              text: isTd
+                ? 'No defenders yet — click Join Defenders to join the co-op team.'
+                : 'Empty team — click Join Team or + Add Bot.',
             }),
           );
         } else {
@@ -1073,6 +1100,7 @@ export class RosterBoard {
                 playerStates,
                 sideCounts,
                 tierStartTier,
+                isTd,
               ),
             );
           }
@@ -1592,6 +1620,7 @@ export class RosterBoard {
     playerStates: Record<number, PlayerLoadState> | undefined,
     sideCounts?: Map<number, number>,
     tierStartTier: TierStartTier | null = null,
+    isTd = false,
   ): HTMLLIElement {
     const isSelf =
       currentMemberId !== null && slot.claimedByMemberId === currentMemberId;
@@ -1609,7 +1638,7 @@ export class RosterBoard {
       playerStates,
     );
 
-    const canDrag = isHost && !activeMatch && !isFfa;
+    const canDrag = isHost && !activeMatch && !isFfa && !isTd;
     const isBonusOpen = this.openBonusSlot === slot.playerNum && !hostLocked;
 
     const cardClasses = ['slot-card', 'custom-slot-card'];
@@ -1684,12 +1713,9 @@ export class RosterBoard {
       });
     });
 
-    const bonusControl = this.renderBonusControl(
-      slot,
-      displayName,
-      isHost,
-      hostLocked,
-    );
+    const bonusControl = isTd
+      ? null
+      : this.renderBonusControl(slot, displayName, isHost, hostLocked);
 
     const statusBadge = liveBadge
       ? el('span', {
