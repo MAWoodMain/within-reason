@@ -1,0 +1,66 @@
+# Tower Defense balance patch implementation plan
+
+Proposed for Classic and Skyfair co-op TD, for the next tuning cycle. Baseline commit `c67b299`. All numerical changes below are experiments. Ship the smallest combination that passes the checks.
+
+## Release decisions
+
+1. Start with reproducible late-wave tests and Skyfair targeting diagnostics. A confirmed targeting fix can ship independently.
+2. Prioritise Classic build variety. Test Pit Bull specialisation before reducing wave pressure. Keep Pulsar, Bulwark, AA, economy, XP rules, starting lives and leak costs at baseline for the first round.
+3. Test Skyfair anti-air against actual Manta waves. Defer a new heavy AA building until the existing tower has been evaluated.
+4. Keep bulk construction, new HUD features, Versus and other game modes out of this patch. Track construction throughput during playtests.
+
+## 1. Establish the baseline
+
+Report survival by wave, preset, pack, difficulty, build version and human player count. Exclude stopped games and AI slots. Separate Endless progression from Standard victories.
+
+Use the [diagnostics guide](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) for local comparisons. Keep archive IDs, raw exports, replay commands and match results out of Git. Use synthetic strategy fixtures for committed tests.
+
+| Fixture | Strategy | Question |
+|---|---|---|
+| A | Entrance Bulwarks with dispersed Pulsars and Pit Bulls | Does moving entrance firepower to later turns help at fixed composition? |
+| B | Central Pulsar battery with Pit Bull support | Does a central battery still lead at equal cost and coverage? |
+| S | Skyfair mixed ground towers and Kite Reel coverage | Are towers in range and firing effectively when needed? |
+
+Avoid inferring causality from cumulative damage per metal. A defeated defence stops accumulating damage early. Label any missing commands or assumed placements.
+
+## 2. Add reproducible tests before tuning
+
+Extend [verify-td.mjs](../scripts/verify-td.mjs) with opt-in strategy scenarios alongside the existing balance bot. Keep test overrides inside the isolated verifier archive. Never add lobby options or production cheats for these experiments.
+
+- Reconstruct timed build, sell and ability commands from A, B and S when available. Replay from W1 to retain income, XP and cooldown history. Validate checkpoints against W30 lives, W39 composition and earnings, and terminal leaks. Record divergence. If only the review is available, use labelled approximations and avoid exact replay claims.
+- Build a separate controlled matrix on Full Metal Plate, Serpentine, Normal Endless, 600 metal, 20 lives, timed prep. Compare A and B, A with redistributed Bulwarks, B with dispersed Pulsars, a Pit Bull/Scorpion-heavy build, and a balanced mixed build. Keep AA and detection fixed in controlled comparisons. Use the same spending ceiling per wave, legal cells, sale refunds and ability policy. Record unspent metal and failed orders.
+- Compare identical rosters at different positions, then swap tower types at comparable coverage. Include a late sale of surplus Dragon's Claws at the configured refund rate as a separate transition test. Repeat with a second placement pattern. Repeating identical deterministic inputs checks reproducibility only.
+- Run through W45 or defeat, extending frame limits for long waves. Treat timeouts as inconclusive. Log wave composition, HP, simulated seconds, lives, leaks by type, metal earned/spent, ranks, shots, hits, casts and effective damage per tower type by wave. Cap effective damage at remaining HP for analysis. The existing core records scaled damage before this cap.
+- Verify baseline W38 and W40 enemy counts and HP against generated waves. Investigate discrepancies before comparing variants. Check W35, W39, W41 and W45 for displaced spikes.
+
+## 3. Classic experiments in order
+
+Use [TD gadgets](../mutators/tower-defense/luarules/gadgets/) and [the catalog](../mutators/tower-defense/luarules/configs/zzz_td_catalog.lua). Change one variable per run against baseline. Restrict the initial experiments to built-in Normal Endless after W30. Explicitly review wider applicability before shipping any shared rule.
+
+| Experiment | Implementation | Decision |
+|---|---|---|
+| Pit Bull | In `zzz_td_core.lua` UnitPreDamaged, test 1.15 then 1.20 for non-paralysing hits from `zzz_td_twr_pb` against armored ground creeps. Use catalog domains, including armored bosses. Apply once alongside rank scaling before damage, XP and telemetry accounting. | Compare Tzars and Juggernauts separately. Verify ordinary, air and non-armored boss damage is unchanged. Check XP progression under late construction before altering XP. |
+| W40 pressure | In `zzz_td_waves.lua`, test 12 then 11 final Juggernauts. Apply after count scaling and rounding, before totals and spawn scheduling. Preserve disabled-domain fallbacks, other groups and split packs. | Prefer a local adjustment if only W40 remains problematic. Measure lost bounty and W41 survival. |
+| Sustained pressure | Independently test 1.15 then 1.14 in place of the 1.16 post-W30 HP factor. Preserve the W30 base, horde growth, speed and bounty formulas. | At W40 these reduce individual HP by about 8% and 16%. Use only if long clears persist across multiple waves and builds. |
+| Active defence | In `zzz_td_abilities.lua`, test boss EMP 2.0 → 2.5 seconds, then 3.0 only if needed. Separately test boss Juno speed multiplier 0.80 → 0.75 for six seconds. | Replay equal cast timings, then compare cooldown-aware use inside overlapping coverage. Check recovery, repeated casts and normal enemies. Keep cooldowns fixed. |
+
+Avoid a hidden W31 change to tower or ability behaviour in the release. If a combat change wins, test it across Classic presets and difficulties with a consistent player-facing rule. If earlier progression regresses, retain baseline combat and prefer a wave-specific adjustment. Do not automatically stack HP, count and ability reductions.
+
+## 4. Skyfair experiments
+
+Use Whaletail Pier, Normal, Skyfair-only towers and creeps. Start with `td-skyfair-mortar`, `td-skyfair-press`, `td-skyfair-splits`, `td-skyfair-no-aa`, `td-skyfair-standard30` and `td-skyfair-endless`. Add focused moving-target tests and fixture S. Edit existing weapon definitions under `mutators/units/<id>/units/<id>.lua`.
+
+1. **Confetti Mortar** — instrument firing, travel time, impact distance and splash hits on straights, corners and dense packs. Inspect high trajectory, velocity 450 and radius 166. Compare trajectory and lead separately before changing damage. Require improved moving-pack damage per shot across two layouts without breaking early waves or hitting air.
+2. **Kite Reel** — measure active coverage, missile tracking, overkill and time to kill on W27, W30, W32 and W34. Fix confirmed misses first. Test damage 220 → 264 and 275 separately, keeping applicable damage entries consistent. Compare equal AA spending. Require fewer Manta leaks and continued failure of the no-AA control.
+3. **Spool Spinner and Rivet Press** — measure the Spinner against tight ground packs and the Press against sustained armor on W29–35. Check firing uptime, rank, build timing and effective damage per metal. Hold stats unless repeated role-specific tests show a deficit.
+4. **Conditional heavy AA** — if affordable mixed builds still fail against Mantas, prototype a slow, long-range single-target tower in its own `zzz_skyfair_*` folder following the [unit guide](CUSTOM_UNIT_AGENT_GUIDE.md). Verify discovery, pack filtering, visuals and validation. Require Kite Reel to remain competitive against swarms. Schedule separately.
+
+## 5. Release gates and follow-up
+
+- Save a local baseline versus candidate table per strategy with W30 lives, W38 and W40 duration, boss leaks, W45 survival or defeat wave, and spend. Compare matched clears and report failures separately. A faster defeat is not a faster clear.
+- Target three distinct Classic compositions surviving W40, including a mixed build. Preserve the successful central strategy. Seek shorter sustained stalls without making every strategy clear W45. Check W50 pressure if all candidates clear W45.
+- Assert unchanged Classic W1–30 generated waves and unchanged non-target packs, disabled domains and difficulties. Run Standard and Endless solo and with two human controllers sharing resources. Check mixed packs, Hard and Insane, boss effects, split descendants, refunds, UI and telemetry. Keep Skyfair AA necessary.
+- Add regression assertions to [tdModePack.test.ts](../server/tests/tdModePack.test.ts) and engine scenarios for selected changes. Run `npm run build`, `npm run typecheck`, `npm run validate:units`, `npm test` and `npm run verify:td`. Run Recoil only with isolation and write paths inside `.test-sandbox/`. Record unavailable checks as pending.
+- Keep harness, Classic tuning and Skyfair fixes in separate commits. Prepend a plain-language entry to [CHANGELOG.md](../CHANGELOG.md) for shipped gameplay changes. Record final values and rejected variants before merging.
+- Review the first ten completed runs per affected pack and reassess after two weeks. Split by player count and version. Compare W30 lives, W38–45 survival among entrants, Manta leaks, tower diversity and interviews. Flag repeated-player bias. Revert the affected tuning commit if an unintended pack changes, a targeting regression appears or a previously viable strategy consistently fails in matched checks.
+- Follow up separately on drag-to-build rows with cost preview, multi-sell, wave warnings and tower statistics. Measure placement throughput before attributing unspent metal to excess income.
