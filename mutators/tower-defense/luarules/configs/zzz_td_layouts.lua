@@ -271,6 +271,43 @@ local presets = {
 	},
 }
 
+-- Translate the same switchback into each quadrant. Keeping the orientation
+-- identical also preserves the build grid, firing angles and turning radii.
+local function versusPreset()
+	local quadrant = {
+		"WWWWWWWWWWWWWW",
+		"WSTTTTTTTTTTTW",
+		"WSTTTTTTTTTTTW",
+		"WPPPPPPPPPPTTW",
+		"WTTTTTTTTTTTTW",
+		"WTTTTTTTTTTTTW",
+		"WTTPPPPPPPPPPW",
+		"WTTTTTTTTTTTEW",
+		"WTTTTTTTTTTTEW",
+		"WWWWWWWWWWWWWW",
+	}
+	local rows, lanes = {}, {}
+	for row = 1, ROWS do
+		local strip = quadrant[(row - 1) % #quadrant + 1]
+		rows[row] = strip .. strip
+	end
+	for id = 1, 4 do
+		local x = ((id - 1) % 2) * COLS / 2
+		local z = math.floor((id - 1) / 2) * ROWS / 2
+		local function point(dx, dz)
+			return { gx = x + dx, gz = z + dz }
+		end
+		local path = {
+			point(1.5, 2), point(12, 2), point(12, 5),
+			point(2, 5), point(2, 8), point(12.5, 8),
+		}
+		lanes[id] = { id = id, ownerTeamId = id - 1, spawn = path[1], exit = path[#path], waypoints = path }
+	end
+	return { id = "versus", name = "Versus", gridRows = rows, lanes = lanes }
+end
+
+presets.versus = versusPreset()
+
 local function parseCells(gridRows)
 	local cells = {}
 	local codes = {}

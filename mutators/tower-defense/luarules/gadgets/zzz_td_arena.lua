@@ -39,7 +39,7 @@ if gadgetHandler:IsSyncedCode() then
 	local function encodeLanesJson(lanes)
 		local laneIds = {}
 		for k in pairs(lanes) do
-			laneIds[#laneIds + 1] = tostring(k)
+			laneIds[#laneIds + 1] = k
 		end
 		table.sort(laneIds)
 
@@ -116,7 +116,14 @@ if gadgetHandler:IsSyncedCode() then
 		return col, row
 	end
 
-	local function validateBuildPos(defName, wx, wz, facing)
+	local function laneAt(wx, wz)
+		local col, row = worldToTile(wx, wz)
+		if not col or arena.layoutId ~= "versus" then return nil end
+		local id = 1 + (col > arena.cols / 2 and 1 or 0) + (row > arena.rows / 2 and 2 or 0)
+		return arena.lanes[id] and id or nil
+	end
+
+	local function validateBuildPos(defName, wx, wz, facing, laneId)
 		if not arena then
 			return false, wx, wz, "arena_not_ready"
 		end
@@ -190,6 +197,9 @@ if gadgetHandler:IsSyncedCode() then
 			local col = math.floor((sx - arena.originX) / arena.tileSize) + 1
 			for sz = minZ + 8, maxZ - 8, 16 do
 				local row = math.floor((sz - arena.originZ) / arena.tileSize) + 1
+				if arena.layoutId == "versus" and (not laneId or laneAt(sx, sz) ~= laneId) then
+					return false, snapX, snapZ, "outside_lane"
+				end
 				if getTileCode(col, row) ~= "P" then
 					return false, snapX, snapZ, "not_build_pad"
 				end
@@ -424,7 +434,33 @@ if gadgetHandler:IsSyncedCode() then
 		local padH = baseH + PAD_HEIGHT_OFFSET
 
 		local requestedLayout = tostring(modOpts.td_layout or "serpentine")
+		local versus = modOpts.td_variant == "versus"
+		if versus then
+			requestedLayout = "versus"
+		elseif requestedLayout == "versus" then
+			requestedLayout = "serpentine"
+		end
 		local layoutInst = layoutsMod.buildLayoutInstance(requestedLayout, originX, originZ)
+		if versus then
+			local owners = {}
+			for team, id in tostring(modOpts.td_team_lanes or ""):gmatch("(%d+):(%d+)") do
+				owners[tonumber(id)] = tonumber(team)
+			end
+			for id = 1, 4 do
+				if owners[id] then
+					layoutInst.lanes[id].ownerTeamId = owners[id]
+					local x = originX + ((id - 1) % 2) * arenaW / 2
+					local z = originZ + math.floor((id - 1) / 2) * arenaH / 2
+					local prefix = "td_lane_" .. id .. "_"
+					Spring.SetGameRulesParam(prefix .. "min_x", x, PUBLIC_PARAM)
+					Spring.SetGameRulesParam(prefix .. "min_z", z, PUBLIC_PARAM)
+					Spring.SetGameRulesParam(prefix .. "max_x", x + arenaW / 2, PUBLIC_PARAM)
+					Spring.SetGameRulesParam(prefix .. "max_z", z + arenaH / 2, PUBLIC_PARAM)
+				else
+					layoutInst.lanes[id] = nil
+				end
+			end
+		end
 
 		arena = {
 			originX = originX,
@@ -455,6 +491,7 @@ if gadgetHandler:IsSyncedCode() then
 		GG.TD.GridToWorld = gridToWorld
 		GG.TD.WorldToTile = worldToTile
 		GG.TD.GetTileCode = getTileCode
+		GG.TD.LaneAt = laneAt
 		GG.TD.ValidateBuildPos = validateBuildPos
 
 		if Spring.SetGameRulesParam then
