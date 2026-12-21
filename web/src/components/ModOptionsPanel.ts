@@ -614,7 +614,7 @@ export class ModOptionsPanel {
       versus ? 'versus' : 'coop',
       'coop',
       [{ key: 'coop', label: 'Co-op' }, { key: 'versus', label: 'Versus' }],
-      locked,
+      locked || (!this.latestIsHost && modOptions.td_sabotage === '1'),
       (value) => this.scheduleOptionUpdate('td_variant', value, 0),
     ));
     if (versus) {

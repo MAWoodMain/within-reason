@@ -979,7 +979,10 @@ export class CreateRoomView {
       const sabotage = el('input', { attrs: { type: 'checkbox', name: 'tdSabotage' } });
       sabotage.checked = this.tdSabotage;
       sabotage.addEventListener('change', () => { this.tdSabotage = sabotage.checked; });
-      variantGroup.append(el('label', {}, sabotage, ' Allow sabotage'));
+      variantGroup.append(
+        el('label', {}, sabotage, ' Allow sabotage'),
+        el('p', { className: 'field-hint', text: 'Spend tower metal during prep to send extra creeps to another lane.' }),
+      );
     }
     const mapBadge = el('span', {
       className: 'td-hero-badge',
@@ -1282,7 +1285,7 @@ export class CreateRoomView {
         const created = await createCustomRoom({
           passcode,
           hostName: hostName || undefined,
-          title: this.tdTitle.trim() || (skyfair ? 'Skyfair' : `${modeName} Tower Defense`),
+          title: this.tdTitle.trim() || (skyfair ? 'Skyfair' : undefined),
           mapName: tdMapForLayout(layoutId).name,
           gameMode: 'td',
           ...(skyfair ? { enabledCustomUnits: SKYFAIR_UNITS } : {}),

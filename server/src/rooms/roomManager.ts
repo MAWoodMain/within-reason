@@ -3457,10 +3457,10 @@ export class RoomManager {
         next.td_sabotage = custom.modOptions.td_sabotage ?? '0';
       }
       applyTdRules(next, updates);
+      if (!member.isHost && next.td_sabotage !== (custom.modOptions.td_sabotage ?? '0')) {
+        throw new RoomError('FORBIDDEN', 'Only the host can change sabotage', 403);
+      }
       if (next.td_variant === 'versus') {
-        if (!member.isHost && next.td_sabotage !== (custom.modOptions.td_sabotage ?? '0')) {
-          throw new RoomError('FORBIDDEN', 'Only the host can change sabotage', 403);
-        }
         requireTdVersusBuiltInUnits(custom.enabledCustomUnits);
         validateTdVersusSeats(room.slots);
       }
@@ -4260,6 +4260,9 @@ export class RoomManager {
     const tdVersus = isTdVersus(custom);
     if (tdVersus) {
       validateTdVersusSeats(room.slots, true);
+      if (nonSpecHumanSlots.some((slot) => !room.members.get(slot.claimedByMemberId ?? '')?.connected)) {
+        throw new RoomError('TD_VERSUS_DISCONNECTED', 'All Versus defenders must be connected to start', 400);
+      }
       requireTdVersusBuiltInUnits(custom.enabledCustomUnits);
     }
     if (

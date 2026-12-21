@@ -745,7 +745,10 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
       roomId: string; hostToken: string; state: RoomState;
     };
     expect(state.customLobby).toMatchObject({ mapName: TD_MAP_NAME, mapFileName: TD_MAP_FILE_NAME });
-    roomManager.joinRoom(roomId, '', 'Second defender');
+    const second = roomManager.joinRoom(roomId, '', 'Second defender');
+    const defender = await connectWs(`${wsBaseUrl}/ws?room=${encodeURIComponent(roomId)}&token=${encodeURIComponent(second.joinToken)}`);
+    cleanups.push(() => defender.ws.close());
+    await defender.waitForMessage((message) => message.type === 'room_state');
     const connection = await connectWs(`${wsBaseUrl}/ws?room=${encodeURIComponent(roomId)}&token=${encodeURIComponent(hostToken)}`);
     cleanups.push(() => connection.ws.close());
     await connection.waitForMessage((message) => message.type === 'room_state');
@@ -763,6 +766,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     const rm = new RoomManager();
     cleanups.push(() => rm.dispose());
     const { roomId, state } = createVersusLobby(rm, { td_team_lanes: '1:4' });
+    rm.setMemberConnected(roomId, state.members[0].memberId, true);
     expect(state.customLobby!.modOptions).not.toHaveProperty('td_team_lanes');
     rm.joinRoom(roomId, '', 'Spectator', { asSpectator: true });
     for (let i = 1; i < count; i += 1) {
@@ -810,8 +814,15 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     rm.grantEditAccess(roomId, memberId, editor.memberId);
     expect(() => rm.setModOptions(roomId, editor.memberId, { td_sabotage: '1' })).toThrow('Only the host');
     rm.setModOptions(roomId, memberId, { td_sabotage: '1', td_team_lanes: '0:4,1:3' });
-    rm.joinRoom(roomId, '', 'Third');
+    expect(() => rm.setModOptions(roomId, editor.memberId, { td_variant: 'coop' })).toThrow('Only the host');
+    const third = rm.joinRoom(roomId, '', 'Third');
     const fourth = rm.joinRoom(roomId, '', 'Fourth');
+    for (const id of [memberId, editor.memberId, third.memberId, fourth.memberId]) {
+      rm.setMemberConnected(roomId, id, true);
+    }
+    rm.setMemberConnected(roomId, third.memberId, false);
+    expect(() => rm.buildCustomLaunchPlan(roomId)).toThrow('must be connected');
+    rm.setMemberConnected(roomId, third.memberId, true);
     const fifth = rm.joinRoom(roomId, '', 'Fifth');
     expect(fifth.joinedAsSpectator).toBe(true);
     expect(() => rm.moveToTeam(roomId, fifth.memberId, 0)).toThrow('All four Versus lanes are occupied');

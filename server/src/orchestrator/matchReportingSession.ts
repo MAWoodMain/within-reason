@@ -1093,7 +1093,7 @@ export class MatchReportingSession {
       result = rawTelemetryOutcome;
     } else if (
       this.metadata.gameMode === 'td' &&
-      this.latestTelemetry?.variant !== 'versus' &&
+      !this.isTdVersus() &&
       this.latestTelemetry?.livesRemaining !== undefined &&
       this.latestTelemetry.livesRemaining <= 0
     ) {
@@ -1103,7 +1103,7 @@ export class MatchReportingSession {
         result = 'draw';
       } else if (
         this.metadata.gameMode === 'td' &&
-        this.latestTelemetry?.variant !== 'versus' &&
+        !this.isTdVersus() &&
         effectiveWinningAllyTeams.includes(0)
       ) {
         result = 'victory';
@@ -1129,12 +1129,16 @@ export class MatchReportingSession {
     };
   }
 
+  private isTdVersus(): boolean {
+    return this.metadata.modOptions?.td_variant === 'versus' || this.latestTelemetry?.variant === 'versus';
+  }
+
   private formatOutcomeSummary(
     outcome: MatchArchiveOutcome,
     durationSec: number,
   ): string {
     if (this.metadata.gameMode === 'td') {
-      if (this.latestTelemetry?.variant === 'versus') {
+      if (this.isTdVersus()) {
         const label = outcome.result === 'draw' ? 'Draw'
           : outcome.result === 'victory' && typeof outcome.winner === 'string'
             ? `${outcome.winner} wins` : 'Ended';

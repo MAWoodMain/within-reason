@@ -17,7 +17,7 @@
 </p>
 
 <p>
-  <a href="#-three-ways-to-play">Features</a> &nbsp;•&nbsp;
+  <a href="#-four-ways-to-play">Features</a> &nbsp;•&nbsp;
   <a href="#-summoners-rift-moba-mode">MOBA Mode</a> &nbsp;•&nbsp;
   <a href="#-architecture">Architecture</a> &nbsp;•&nbsp;
   <a href="#-quick-start-docker--host">Quick Start</a> &nbsp;•&nbsp;
@@ -34,11 +34,12 @@
 
 ---
 
-## 🎮 Three Ways to Play
+## 🎮 Four Ways to Play
 
 | Mode | Highlights |
 | :--- | :--- |
 | **⚔️ Custom Multiplayer Lobbies** | Full BAR map catalog browser with official & free-draw startbox polygons, dynamic `ModOptions`, granular custom unit/building mutators, reusable presets, live spectator joins, lobby chat, and sharded `BARb` Skirmish AIs. |
+| **Tower Defense** | Defend together in Co-op or compete in [Versus](#tower-defense-versus) with 2–4 players, independent lanes and optional sabotage. |
 | **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
 | **⏪ Time-Travel Replay Resume** | Upload any `.sdfz` file or paste a `bar-rts.com/replays/<id>` link, scrub to any exact moment `T` with an instant Battle Activity Graph + 2D Tactical Minimap + Chat/Event feed, assign friends or `BARb` AIs to any commander slot, and play out the alternate timeline live. |
 
@@ -61,6 +62,16 @@ Pure-TypeScript `.sdfz` analysis (~38 ms) powers a live **Battle Activity Chart*
 </p>
 
 ---
+
+## Tower Defense Versus
+
+Choose **Tower Defense → Versus** when creating a lobby. Two to four players defend identical lanes on Full Metal Plate 1.7. Each player gets their own lives, metal, towers and ability cooldowns. After a timed preparation period, every lane receives the same wave. The next preparation period starts when all surviving lanes are clear.
+
+At zero lives, you can still watch other lanes using the standings panel. The last survivor wins. If the last defenders fall on the same simulation frame, they draw.
+
+**Allow sabotage** defaults to off. When the host enables it, use **Send Sabotage** during preparation to buy one group of extra creeps for an opponent. The purchase comes out of your tower budget. Each lane can receive two groups per wave. These creeps cause normal leak damage and pay no bounty.
+
+Versus uses endless waves and built-in units. Co-op remains the default and keeps its existing layouts, custom packs and shared economy.
 
 ## 🏆 Summoner's Rift MOBA Mode
 
