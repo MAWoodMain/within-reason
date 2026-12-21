@@ -1312,6 +1312,7 @@ export class MapAndBoxesPanel {
     const mapName = custom.mapName || TD_MAP_NAME;
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     const activeLayout = getTdLayoutInfo(custom.modOptions.td_layout);
+    const versus = custom.modOptions.td_variant === 'versus';
 
     clearChildren(this.root);
 
@@ -1340,9 +1341,15 @@ export class MapAndBoxesPanel {
       ),
       el('span', {
         className: 'td-arena-badge',
-        text: `TD MODE • CO-OP • ${mapName}`,
+        text: `TD MODE • ${versus ? 'VERSUS' : 'CO-OP'} • ${mapName}`,
       }),
     );
+
+    if (versus) {
+      card.append(header, el('p', { className: 'td-layout-desc', text: activeLayout.description }));
+      this.root.append(card);
+      return;
+    }
 
     const previewWrap = el(
       'div',

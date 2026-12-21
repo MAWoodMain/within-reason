@@ -42,7 +42,7 @@ export function formatPublicGameMode(room: PublicRoomSummary): string {
     return 'Resume Replay';
   }
   if (room.gameMode === 'td') {
-    return 'Tower Defense';
+    return room.tdVariant === 'versus' ? 'Tower Defense Versus' : 'Tower Defense';
   }
   if (room.gameMode === 'moba') {
     return 'MOBA';

@@ -629,6 +629,44 @@ describe('MatchReportingSession integration with MatchArchiveService', () => {
     await session.finalize({ finalStatus: 'STOPPED' });
   });
 
+  it.each(['victory', 'draw'])('archives individual TD Versus results on %s', async (outcome) => {
+    const archiveService = new MatchArchiveService({ archiveDir: makeTempDir('wr-versus-') });
+    const session = new MatchReportingSession({
+      archiveService,
+      metadata: {
+        roomId: 'versus', roomMode: 'custom', gameMode: 'td',
+        mapName: 'Full Metal Plate 1.7', engineVersion: 'test', gameType: 'BAR',
+        players: [
+          { name: 'Alice', teamId: 0, allyTeamId: 0, isSpectator: false },
+          { name: 'Bob', teamId: 1, allyTeamId: 0, isSpectator: false },
+        ],
+      },
+    });
+    const id = await session.start();
+    session.markLive();
+    const draw = outcome === 'draw';
+    session.handleLuaMsg(0, 'WR_TELEMETRY:' + JSON.stringify({
+      gameMode: 'td', variant: 'versus', sabotage: true, outcome,
+      waveReached: 9, livesRemaining: draw ? 0 : 2,
+      winnerLane: draw ? 0 : 2, winner: draw ? null : 'Bob',
+      laneResults: [
+        { lane: 1, team: 0, playerName: 'Alice', placement: draw ? 1 : 2, eliminatedFrame: 700, sabotageSpent: 60 },
+        { lane: 2, team: 1, playerName: 'Bob', placement: 1, lives: draw ? 0 : 2 },
+        { lane: 5, team: 4 }, { lane: 1, team: 0 },
+      ],
+    }));
+    session.recordGameOver(draw ? [] : [0]);
+    const summary = await session.finalize({ finalStatus: 'STOPPED' });
+    const detail = await archiveService.getMatchDetail(id!);
+    expect(detail?.meta.outcome.result).toBe(outcome);
+    expect(detail?.telemetry?.laneResults).toHaveLength(2);
+    expect(detail?.telemetry?.laneResults?.[0]).toMatchObject({ eliminatedFrame: 700, sabotageSpent: 60 });
+    expect(summary?.outcomeSummary).toContain(draw ? 'Draw' : 'Bob wins');
+    const analytics = await archiveService.getAnalyticsSummary({ mode: 'td' });
+    expect(analytics.matchCount).toBe(1);
+    expect(analytics.td?.avgWaveReached).toBeNull();
+  });
+
   it('does not misclassify standard match as draw when SERVER_GAMEOVER has empty winningAllyTeams but telemetry.winner is set', async () => {
     const runStandardCase = async (opts: {
       gameMode?: 'standard' | 'moba';

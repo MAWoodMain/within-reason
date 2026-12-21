@@ -1,18 +1,19 @@
 import '../roster.css';
 
-import type {
-  AiKind,
-  BarAiCatalogEntry,
-  BarMapCatalogEntry,
-  FactionChoice,
-  MatchStatus,
-  MobaLaneRole,
-  PlayerLoadState,
-  RoomMember,
-  RoomState,
-  StartBoxRect,
-  TierStartBranch,
-  TierStartTier,
+import {
+  TD_VERSUS_MAX_PLAYERS,
+  type AiKind,
+  type BarAiCatalogEntry,
+  type BarMapCatalogEntry,
+  type FactionChoice,
+  type MatchStatus,
+  type MobaLaneRole,
+  type PlayerLoadState,
+  type RoomMember,
+  type RoomState,
+  type StartBoxRect,
+  type TierStartBranch,
+  type TierStartTier,
 } from '@within-reason/shared';
 
 import {
@@ -704,6 +705,7 @@ export class RosterBoard {
     const custom = state.customLobby!;
     const isMoba = isMobaRoom(state);
     const isTd = isTdRoom(state);
+    const isTdVersus = isTd && custom.modOptions.td_variant === 'versus';
     const isFfa = !isMoba && !isTd && custom.isFfa === true;
     const tierStartTier: TierStartTier | null =
       !isMoba && !isTd ? (custom.tierStart?.tier ?? null) : null;
@@ -747,7 +749,7 @@ export class RosterBoard {
       toolbar.append(
         el('span', {
           className: 'format-badge is-td',
-          text: 'Co-op • Shared Metal',
+          text: isTdVersus ? 'Versus • One Lane per Player' : 'Co-op • Shared Metal',
         }),
       );
     } else if (isMoba) {
@@ -1056,14 +1058,15 @@ export class RosterBoard {
       for (const allyTeam of teamsToRender) {
         const allyId = allyTeam.allyTeamId;
         const teamLabel = isTd
-          ? 'Defenders (Co-op • Shared Metal)'
+          ? isTdVersus ? 'Versus Defenders' : 'Defenders (Co-op • Shared Metal)'
           : isMoba
             ? allyId === 0
               ? 'Blue Side (SW)'
               : 'Red Side (NE)'
             : allyTeam.name || `Team ${allyId + 1}`;
         const slots = grouped.allyTeams.get(allyId) ?? [];
-        const isSideFull = isMoba && slots.length >= MOBA_MAX_PLAYERS_PER_SIDE;
+        const capacity = isMoba ? MOBA_MAX_PLAYERS_PER_SIDE : isTdVersus ? TD_VERSUS_MAX_PLAYERS : undefined;
+        const isSideFull = capacity !== undefined && slots.length >= capacity;
         const remainingSlots = isMoba
           ? Math.max(0, MOBA_MAX_PLAYERS_PER_SIDE - slots.length)
           : undefined;
@@ -1151,7 +1154,7 @@ export class RosterBoard {
         if (currentMemberId !== null && !isMyTeam) {
           const joinTeamBtn = el('button', {
             className: 'btn btn-primary btn-xs',
-            text: isTd ? 'Join Defenders' : isSideFull ? 'Full' : 'Join Team',
+            text: isSideFull ? 'Full' : isTdVersus ? 'Join a Lane' : isTd ? 'Join Defenders' : 'Join Team',
             attrs: {
               type: 'button',
               ...(activeMatch || isSideFull
@@ -1159,7 +1162,7 @@ export class RosterBoard {
                     disabled: '',
                     ...(isSideFull
                       ? {
-                          title: `Team is full (${MOBA_MAX_PLAYERS_PER_SIDE} / ${MOBA_MAX_PLAYERS_PER_SIDE})`,
+                          title: `Team is full (${capacity} / ${capacity})`,
                         }
                       : {}),
                   }
@@ -1205,7 +1208,9 @@ export class RosterBoard {
                   : 'ally-summary',
                 text: isMoba
                   ? `${slots.length} / ${MOBA_MAX_PLAYERS_PER_SIDE}`
-                  : isTd
+                  : isTdVersus
+                    ? `${slots.length} / ${TD_VERSUS_MAX_PLAYERS} lanes occupied`
+                    : isTd
                     ? `${slots.length} defender${slots.length === 1 ? '' : 's'}`
                     : `${slots.length} slot${slots.length === 1 ? '' : 's'}`,
               }),
@@ -1218,7 +1223,9 @@ export class RosterBoard {
           col.append(
             el('p', {
               className: 'empty-note',
-              text: isTd
+              text: isTdVersus
+                ? 'No active players yet. Select Join a Lane to defend.'
+                : isTd
                 ? 'No defenders yet — click Join Defenders to join the co-op team.'
                 : 'Empty team — click Join Team or + Add Bot.',
             }),

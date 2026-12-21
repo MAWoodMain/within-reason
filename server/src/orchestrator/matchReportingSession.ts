@@ -537,6 +537,38 @@ export function parseLuaTelemetryMessage(
   const outcome = asTrimmedString(parsed.outcome, 64);
   if (outcome !== undefined) snapshot.outcome = outcome;
 
+  if (gameMode === 'td' && parsed.variant === 'versus') {
+    snapshot.variant = 'versus';
+    snapshot.sabotage = parsed.sabotage === true;
+    const winnerLane = asNonNegInt(parsed.winnerLane);
+    if (winnerLane !== undefined && winnerLane <= 4) snapshot.winnerLane = winnerLane;
+    if (Array.isArray(parsed.laneResults)) {
+      snapshot.laneResults = [];
+      for (const row of parsed.laneResults.slice(0, 4)) {
+        if (!isPlainObject(row)) continue;
+        const lane = asNonNegInt(row.lane);
+        const team = asNonNegInt(row.team);
+        if (!lane || lane > 4 || team === undefined ||
+            snapshot.laneResults.some((result) => result.lane === lane)) continue;
+        snapshot.laneResults.push({
+          lane,
+          team,
+          playerId: asNonNegInt(row.playerId),
+          playerName: asTrimmedString(row.playerName, 128) ?? `Lane ${lane}`,
+          placement: asNonNegInt(row.placement) ?? 0,
+          eliminatedFrame: asNonNegInt(row.eliminatedFrame),
+          wavesSurvived: asNonNegInt(row.wavesSurvived) ?? 0,
+          lives: asNonNegInt(row.lives) ?? 0,
+          metal: asNonNegInt(row.metal) ?? 0,
+          kills: asNonNegInt(row.kills) ?? 0,
+          leaks: asNonNegInt(row.leaks) ?? 0,
+          sabotageSpent: asNonNegInt(row.sabotageSpent) ?? 0,
+          sabotageSends: asNonNegInt(row.sabotageSends) ?? 0,
+          sabotageLeaks: asNonNegInt(row.sabotageLeaks) ?? 0,
+        });
+      }
+    }
+  }
   const waves = sanitizeTdWaves(parsed.waves);
   if (waves !== undefined) snapshot.waves = waves;
   const towers = sanitizeTdTowers(parsed.towers);
@@ -1061,6 +1093,7 @@ export class MatchReportingSession {
       result = rawTelemetryOutcome;
     } else if (
       this.metadata.gameMode === 'td' &&
+      this.latestTelemetry?.variant !== 'versus' &&
       this.latestTelemetry?.livesRemaining !== undefined &&
       this.latestTelemetry.livesRemaining <= 0
     ) {
@@ -1070,6 +1103,7 @@ export class MatchReportingSession {
         result = 'draw';
       } else if (
         this.metadata.gameMode === 'td' &&
+        this.latestTelemetry?.variant !== 'versus' &&
         effectiveWinningAllyTeams.includes(0)
       ) {
         result = 'victory';
@@ -1100,6 +1134,13 @@ export class MatchReportingSession {
     durationSec: number,
   ): string {
     if (this.metadata.gameMode === 'td') {
+      if (this.latestTelemetry?.variant === 'versus') {
+        const label = outcome.result === 'draw' ? 'Draw'
+          : outcome.result === 'victory' && typeof outcome.winner === 'string'
+            ? `${outcome.winner} wins` : 'Ended';
+        return `TD Versus · ${label} · ${outcome.waveReached !== undefined
+          ? `Wave ${outcome.waveReached}` : formatMatchClock(durationSec)}`;
+      }
       const label =
         outcome.result === 'victory'
           ? 'Victory'

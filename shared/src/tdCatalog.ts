@@ -11,6 +11,8 @@ import type {
 export const TD_MAP_NAME = 'Full Metal Plate 1.7';
 export const TD_MAP_FILE_NAME = 'full_metal_plate_1.7.sd7';
 export const TD_MODE_PACK_ID = 'tower-defense';
+export const TD_VERSUS_MIN_PLAYERS = 2;
+export const TD_VERSUS_MAX_PLAYERS = 4;
 
 export const PIER_MAP = {
   name: 'Whaletail Pier 1.0',
@@ -68,6 +70,12 @@ export const TD_LAYOUTS: readonly TdLayoutInfo[] = [
     description: `Two outer hooks and a central terrace. ${(PIER_MAP.sizeBytes / 1048576).toFixed(1)} MiB download with launcher 0.4.0 or newer.`,
   },
 ];
+
+export const TD_VERSUS_LAYOUT: TdLayoutInfo = {
+  id: 'versus',
+  name: 'Versus Lanes',
+  description: 'Each player defends a separate lane against identical endless waves. The last player standing wins.',
+};
 
 export interface TdDomainInfo {
   readonly id: TdDomainId;
@@ -614,6 +622,8 @@ export const TD_BUILTIN_CREEPS: readonly TdBuiltinCreepDef[] = [
 
 export const TD_DEFAULT_MOD_OPTIONS: Readonly<Record<string, string>> = {
   td_mode: '1',
+  td_variant: 'coop',
+  td_sabotage: '0',
   td_layout: 'serpentine',
   td_difficulty: 'normal',
   td_wave_preset: 'standard_30',
@@ -627,6 +637,13 @@ export const TD_DEFAULT_MOD_OPTIONS: Readonly<Record<string, string>> = {
   deathmode: 'neverend',
   globallos: '1',
 };
+
+export const TD_VERSUS_LOCKED_OPTIONS = {
+  td_layout: 'versus',
+  td_wave_preset: 'endless',
+  td_prep_mode: 'timed',
+  td_creep_pack: 'builtin',
+} as const;
 
 export const SKYFAIR_OPTIONS = {
   ...TD_DEFAULT_MOD_OPTIONS,

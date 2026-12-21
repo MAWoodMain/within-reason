@@ -3,11 +3,13 @@ import {
   TD_LAYOUTS,
   SKYFAIR_OPTIONS,
   SKYFAIR_UNITS,
+  TD_VERSUS_LOCKED_OPTIONS,
   tdMapForLayout,
   TD_WAVE_PRESETS,
   type RoomState,
   type TdDifficultyId,
   type TdLayoutId,
+  type TdVariant,
   type TdWavePresetId,
 } from '@within-reason/shared';
 
@@ -120,6 +122,8 @@ export class CreateRoomView {
   private tdTitle = '';
   private resumeTitle = '';
   private tdSkyfair = false;
+  private tdVariant: TdVariant = 'coop';
+  private tdSabotage = false;
   private tdLayout: TdLayoutId = 'serpentine';
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
@@ -349,7 +353,7 @@ export class CreateRoomView {
           mode: 'td',
           label: 'Tower Defense',
           extraClass: 'host-tab-td',
-          badge: 'CO-OP',
+          badge: 'CO-OP / VERSUS',
         },
         { mode: 'resume', label: 'Resume Replay' },
       ];
@@ -954,9 +958,32 @@ export class CreateRoomView {
       attrs: { 'aria-labelledby': this.headingId, novalidate: '' },
     });
 
+    const versus = this.tdVariant === 'versus';
+    const layoutId = versus ? TD_VERSUS_LOCKED_OPTIONS.td_layout : this.tdLayout;
+    const modeName = versus ? 'Versus' : 'Co-op';
+    const variantPicker = el('select', {
+      className: 'input',
+      attrs: { id: 'td-variant', name: 'tdVariant' },
+    }, el('option', { attrs: { value: 'coop' }, text: 'Co-op' }),
+    el('option', { attrs: { value: 'versus' }, text: 'Versus' }));
+    variantPicker.value = this.tdVariant;
+    variantPicker.addEventListener('change', () => {
+      this.tdVariant = variantPicker.value === 'versus' ? 'versus' : 'coop';
+      this.render();
+    });
+    const variantGroup = el('div', { className: 'field' },
+      el('label', { className: 'field-label', attrs: { for: 'td-variant' }, text: 'Tower Defense Variant' }),
+      variantPicker,
+    );
+    if (versus) {
+      const sabotage = el('input', { attrs: { type: 'checkbox', name: 'tdSabotage' } });
+      sabotage.checked = this.tdSabotage;
+      sabotage.addEventListener('change', () => { this.tdSabotage = sabotage.checked; });
+      variantGroup.append(el('label', {}, sabotage, ' Allow sabotage'));
+    }
     const mapBadge = el('span', {
       className: 'td-hero-badge',
-      text: `${tdMapForLayout(this.tdLayout).name} • Co-op`,
+      text: `${tdMapForLayout(layoutId).name} • ${modeName}`,
     });
     const heroCard = el(
       'article',
@@ -969,22 +996,24 @@ export class CreateRoomView {
           { className: 'td-hero-title-wrap' },
           el('h3', {
             className: 'td-hero-title',
-            text: 'Co-op Tower Defense',
+            text: `${modeName} Tower Defense`,
           }),
           mapBadge,
         ),
       ),
       el('p', {
         className: 'td-hero-desc',
-        text: 'Five layouts • Shared defenses • Tower ranks and abilities',
+        text: versus
+          ? '2–4 players defend their own lanes with separate metal and lives. Survive endless waves to be the last player standing.'
+          : 'Five layouts • Shared defenses • Tower ranks and abilities',
       }),
       el(
         'div',
         { className: 'td-spec-strip', attrs: { 'aria-label': 'Match highlights' } },
-        el('span', { className: 'td-spec-chip is-accent', text: 'Shared Co-op Metal' }),
+        el('span', { className: 'td-spec-chip is-accent', text: versus ? 'Endless • Timed Prep' : 'Shared Co-op Metal' }),
         el('span', { className: 'td-spec-chip', text: '14 Built-in Towers' }),
         el('span', { className: 'td-spec-chip', text: 'EMP & Juno Pulse' }),
-        el('span', { className: 'td-spec-chip', text: 'Custom TD Packs' }),
+        versus ? null : el('span', { className: 'td-spec-chip', text: 'Custom TD Packs' }),
       ),
     );
 
@@ -1003,7 +1032,7 @@ export class CreateRoomView {
         name: 'title',
         type: 'text',
         maxlength: '64',
-        placeholder: 'Co-op Tower Defense',
+        placeholder: `${modeName} Tower Defense`,
       },
     });
     titleInput.value = this.tdTitle;
@@ -1219,10 +1248,12 @@ export class CreateRoomView {
     }
     form.append(
       heroCard,
-      packs,
-      titleGroup,
-      layoutFieldset,
-      waveFieldset,
+      variantGroup,
+    );
+    if (!versus) form.append(packs);
+    form.append(titleGroup);
+    if (!versus) form.append(layoutFieldset, waveFieldset);
+    form.append(
       diffFieldset,
       row,
       submitBtn,
@@ -1240,6 +1271,7 @@ export class CreateRoomView {
       const hostName = hostNameInput.value.trim();
 
       const diffInfo = getTdDifficultyInfo(this.tdDifficulty);
+      const skyfair = !versus && this.tdSkyfair;
 
       this.busy = true;
       this.errorMessage = '';
@@ -1250,17 +1282,22 @@ export class CreateRoomView {
         const created = await createCustomRoom({
           passcode,
           hostName: hostName || undefined,
-          title: this.tdTitle.trim() || (this.tdSkyfair ? 'Skyfair' : 'Co-op Tower Defense'),
-          mapName: tdMapForLayout(this.tdLayout).name,
+          title: this.tdTitle.trim() || (skyfair ? 'Skyfair' : `${modeName} Tower Defense`),
+          mapName: tdMapForLayout(layoutId).name,
           gameMode: 'td',
-          ...(this.tdSkyfair ? { enabledCustomUnits: SKYFAIR_UNITS } : {}),
+          ...(skyfair ? { enabledCustomUnits: SKYFAIR_UNITS } : {}),
           modOptions: {
-            ...(this.tdSkyfair ? SKYFAIR_OPTIONS : {}),
+            ...(skyfair ? SKYFAIR_OPTIONS : {}),
             td_layout: this.tdLayout,
             td_difficulty: this.tdDifficulty,
             td_wave_preset: this.tdWavePreset,
             td_start_metal: String(diffInfo.startMetal),
             td_lives: String(diffInfo.lives),
+            ...(versus ? {
+              ...TD_VERSUS_LOCKED_OPTIONS,
+              td_variant: 'versus',
+              td_sabotage: this.tdSabotage ? '1' : '0',
+            } : {}),
           },
         });
 

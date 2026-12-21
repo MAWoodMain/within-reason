@@ -1,3 +1,8 @@
+import {
+  TD_VERSUS_MIN_PLAYERS,
+  TD_VERSUS_MAX_PLAYERS,
+} from '@within-reason/shared';
+
 import type {
   MatchStatus,
   MatchSyncProgress,
@@ -600,10 +605,14 @@ export function getMatchStartReadiness(
   });
   const readyPlayerCount = seatedPlayerMembers.filter((m) => m.ready).length;
   const aiSlotCount = state.slots.filter((s) => s.mode === 'ai').length;
+  const versus = state.mode === 'custom' && state.customLobby?.gameMode === 'td' &&
+    state.customLobby.modOptions.td_variant === 'versus';
 
   const requiresNonSpecParticipant =
     state.mode === 'custom' && state.customLobby?.gameMode !== 'td';
-  const hasParticipants = requiresNonSpecParticipant
+  const hasParticipants = versus
+    ? seatedPlayerMembers.length >= TD_VERSUS_MIN_PLAYERS && seatedPlayerMembers.length <= TD_VERSUS_MAX_PLAYERS
+    : requiresNonSpecParticipant
     ? seatedPlayerMembers.length > 0 || aiSlotCount > 0
     : claimedMembers.length > 0 || aiSlotCount > 0;
 
@@ -625,7 +634,7 @@ export function getMatchStartReadiness(
   let startDisabledReason = '';
   if (isHost && !activeMatch && !canStart) {
     if (!hasParticipants) {
-      startDisabledReason = 'Claim a slot or assign AI first';
+      startDisabledReason = versus ? 'Tower Defense Versus requires 2–4 active players' : 'Claim a slot or assign AI first';
     } else if (me && meIsSeatedPlayer && !me.ready) {
       startDisabledReason = 'Click Ready first';
     } else {

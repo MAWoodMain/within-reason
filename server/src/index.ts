@@ -1615,7 +1615,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       gameMode === 'moba'
         ? MOBA_MAP_NAME
         : gameMode === 'td'
-          ? tdMapForLayout(req.body?.modOptions?.td_layout).name
+          ? req.body?.modOptions?.td_variant === 'versus'
+            ? req.body?.mapName ?? tdMapForLayout('versus').name
+            : tdMapForLayout(req.body?.modOptions?.td_layout).name
           : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
             ? req.body.mapName.trim()
             : 'Supreme Isthmus v2.1';

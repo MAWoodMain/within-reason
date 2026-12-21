@@ -2,7 +2,8 @@ export type RoomMode = 'custom' | 'resume';
 export type CustomGameMode = 'standard' | 'moba' | 'td';
 export type CustomUnitMode = CustomGameMode | 'internal';
 export type MobaLaneRole = 'top' | 'jungle' | 'mid' | 'bot' | 'support';
-export type TdLayoutId = 'serpentine' | 'spiral' | 'dual_merge' | 'u_bend' | 'whaletail_pier';
+export type TdLayoutId = 'serpentine' | 'spiral' | 'dual_merge' | 'u_bend' | 'whaletail_pier' | 'versus';
+export type TdVariant = 'coop' | 'versus';
 export type TdDomainId =
   | 'standard'
   | 'swarm'
@@ -600,6 +601,7 @@ export interface PublicRoomSummary {
   title: string;
   mode: RoomMode;
   gameMode: CustomGameMode | 'resume';
+  tdVariant?: TdVariant;
   mapName: string;
   hostName: string;
   humanPlayerCount: number;
@@ -716,6 +718,23 @@ export interface MatchBugReport {
   context?: MatchBugReportContext;
 }
 
+export interface MatchTelemetryTdLane {
+  lane: number;
+  team: number;
+  playerId?: number;
+  playerName: string;
+  placement: number;
+  eliminatedFrame?: number;
+  wavesSurvived: number;
+  lives: number;
+  metal: number;
+  kills: number;
+  leaks: number;
+  sabotageSpent: number;
+  sabotageSends: number;
+  sabotageLeaks: number;
+}
+
 export interface MatchTelemetryTdWave {
   wave: number;
   domains?: string[];
@@ -756,6 +775,10 @@ export interface MatchTelemetrySnapshot {
   winner?: string | number | null;
   outcome?: string;
   // TD fields
+  variant?: TdVariant;
+  sabotage?: boolean;
+  winnerLane?: number;
+  laneResults?: MatchTelemetryTdLane[];
   waves?: MatchTelemetryTdWave[];
   towers?: Record<string, MatchTelemetryTdTowerSummary>;
   abilities?: { empCasts?: number; junoCasts?: number };

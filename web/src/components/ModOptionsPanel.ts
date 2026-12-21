@@ -8,6 +8,7 @@ import {
   TD_DOMAINS,
   TD_PREP_MODES,
   TD_TOWER_CATEGORIES,
+  TD_VERSUS_LOCKED_OPTIONS,
   TD_WAVE_PRESETS,
   TIER_START_ECO_SCALE_DEFAULT,
   TIER_START_ECO_SCALE_MAX,
@@ -210,6 +211,7 @@ export class ModOptionsPanel {
 
   private latestState: RoomState | null = null;
   private latestCanEdit = false;
+  private latestIsHost = false;
 
   constructor(root: HTMLElement, props: ModOptionsPanelProps) {
     this.root = root;
@@ -301,9 +303,10 @@ export class ModOptionsPanel {
     this.debounceTimers.set(key, timer);
   }
 
-  render(state: RoomState, canEdit: boolean): void {
+  render(state: RoomState, canEdit: boolean, isHost = this.latestIsHost): void {
     this.latestState = state;
     this.latestCanEdit = canEdit;
+    this.latestIsHost = isHost;
 
     if (state.mode !== 'custom' || !state.customLobby) {
       this.closeCustomUnitsModal();
@@ -529,7 +532,9 @@ export class ModOptionsPanel {
     const custom = state.customLobby!;
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     const modOptions = custom.modOptions;
-    const allCustomUnits = this.getAllCustomUnits('td');
+    const versus = modOptions.td_variant === 'versus';
+    if (versus) this.closeCustomUnitsModal();
+    const allCustomUnits = versus ? [] : this.getAllCustomUnits('td');
     const enabledCustomSet = this.getEnabledCustomUnitSet(custom);
     const modifiedCount = countModifiedTdOptions(modOptions);
 
@@ -571,6 +576,8 @@ export class ModOptionsPanel {
             td_creep_pack: TD_DEFAULT_MOD_OPTIONS.td_creep_pack,
             td_domains: TD_DEFAULT_MOD_OPTIONS.td_domains,
             td_enabled_towers: TD_DEFAULT_MOD_OPTIONS.td_enabled_towers,
+            ...(versus ? TD_VERSUS_LOCKED_OPTIONS : {}),
+            ...(versus && this.latestIsHost ? { td_sabotage: '0' } : {}),
           },
         });
       });
@@ -598,6 +605,32 @@ export class ModOptionsPanel {
 
     // 1. Core Match Settings Grid
     const settingsGrid = el('div', { className: 'td-settings-grid' });
+    settingsGrid.append(this.buildTdSelectCard(
+      'td_variant',
+      'Variant',
+      versus
+        ? '2–4 players defend separate lanes with their own metal and lives. The last player standing wins.'
+        : 'Defend together with shared lives and metal.',
+      versus ? 'versus' : 'coop',
+      'coop',
+      [{ key: 'coop', label: 'Co-op' }, { key: 'versus', label: 'Versus' }],
+      locked,
+      (value) => this.scheduleOptionUpdate('td_variant', value, 0),
+    ));
+    if (versus) {
+      const sabotageLocked = locked || !this.latestIsHost;
+      const sabotage = el('input', {
+        attrs: { type: 'checkbox', id: 'td-opt-td_sabotage', ...(sabotageLocked ? { disabled: '' } : {}) },
+      });
+      sabotage.checked = modOptions.td_sabotage === '1';
+      sabotage.addEventListener('change', () => {
+        if (!sabotageLocked) this.scheduleOptionUpdate('td_sabotage', sabotage.checked ? '1' : '0', 0);
+      });
+      settingsGrid.append(el('article', { className: 'modopt-card td-setting-card' },
+        el('label', { className: 'modopt-name', attrs: { for: 'td-opt-td_sabotage' } }, sabotage, ' Allow sabotage'),
+        el('p', { className: 'field-hint', text: 'Spend metal during prep to send extra creeps into an opponent’s lane.' }),
+      ));
+    }
 
     const wavePresetVal =
       modOptions.td_wave_preset ?? TD_DEFAULT_MOD_OPTIONS.td_wave_preset;
@@ -612,7 +645,7 @@ export class ModOptionsPanel {
           key: w.id,
           label: w.waves > 0 ? `${w.name} (${w.waves} Waves)` : `${w.name} (∞)`,
         })),
-        locked,
+        locked || versus,
         (nextVal) => {
           this.scheduleOptionUpdate('td_wave_preset', nextVal, 0);
         },
@@ -652,7 +685,7 @@ export class ModOptionsPanel {
       this.buildTdNumberCard(
         'td_start_metal',
         'Starting Metal',
-        'Shared starting metal pool granted to Team 0 defenders.',
+        versus ? 'Starting metal for each player.' : 'Shared starting metal pool granted to defenders.',
         startMetalVal,
         TD_DEFAULT_MOD_OPTIONS.td_start_metal,
         200,
@@ -666,8 +699,8 @@ export class ModOptionsPanel {
     settingsGrid.append(
       this.buildTdNumberCard(
         'td_lives',
-        'Shared Lives',
-        'Total lives lost to creep leaks before defeat.',
+        versus ? 'Lives per Player' : 'Shared Lives',
+        versus ? 'Players are eliminated when their lane runs out of lives.' : 'Total lives lost to creep leaks before defeat.',
         livesVal,
         TD_DEFAULT_MOD_OPTIONS.td_lives,
         1,
@@ -706,7 +739,7 @@ export class ModOptionsPanel {
           key: p.id,
           label: p.name,
         })),
-        locked,
+        locked || versus,
         (nextVal) => {
           this.scheduleOptionUpdate('td_prep_mode', nextVal, 0);
         },
@@ -724,7 +757,7 @@ export class ModOptionsPanel {
         creepPackVal,
         TD_DEFAULT_MOD_OPTIONS.td_creep_pack,
         creepPackOptions.map((o) => ({ key: o.id, label: o.label })),
-        locked,
+        locked || versus,
         (nextVal) => {
           this.scheduleOptionUpdate('td_creep_pack', nextVal, 0);
         },
@@ -1053,16 +1086,16 @@ export class ModOptionsPanel {
     panel.append(rosterSection);
 
     // 5. Custom TD Packs (scoped strictly to modes: ['td'])
-    panel.append(
-      this.renderCustomUnitsBar(
+    if (!versus) {
+      panel.append(this.renderCustomUnitsBar(
         custom,
         allCustomUnits,
         canEdit,
         locked,
         false,
         'Custom TD Packs',
-      ),
-    );
+      ));
+    }
 
     this.root.append(panel);
 

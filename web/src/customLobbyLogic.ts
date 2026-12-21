@@ -5,6 +5,7 @@ import {
   TD_DIFFICULTIES,
   TD_DOMAINS,
   TD_LAYOUTS,
+  TD_VERSUS_LAYOUT,
   TD_WAVE_PRESETS,
   TIER_START_CUSTOM_T3_UNITS,
   TIER_START_ECO_SCALE_DEFAULT,
@@ -321,6 +322,8 @@ export const TD_BUILTIN_TOWER_IDS: readonly string[] = TD_BUILTIN_TOWERS.map(
 );
 
 export const TD_PANEL_SETTING_KEYS: readonly string[] = [
+  'td_variant',
+  'td_sabotage',
   'td_layout',
   'td_wave_preset',
   'td_difficulty',
@@ -355,6 +358,7 @@ export function getTdEnabledDomainIds(
 }
 
 export function getTdLayoutInfo(layoutId: string | undefined): TdLayoutInfo {
+  if (layoutId === TD_VERSUS_LAYOUT.id) return TD_VERSUS_LAYOUT;
   return TD_LAYOUTS.find((l) => l.id === layoutId) ?? TD_LAYOUTS[0];
 }
 

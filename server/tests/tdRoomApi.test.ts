@@ -651,6 +651,8 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     if (modOptsMsg.type !== 'room_state') throw new Error('expected room_state');
     expect(modOptsMsg.state.customLobby?.modOptions).toEqual({
       td_layout: 'spiral',
+      td_variant: 'coop',
+      td_sabotage: '0',
       deathmode: 'neverend',
       td_mode: '1',
       globallos: '1',
@@ -708,6 +710,137 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     expect(si.teams).toHaveLength(2);
     expect(si.ais).toHaveLength(1);
     expect(si.ais[0].name).toBe('TD_Creeps');
+  });
+
+  function createVersusLobby(rm: RoomManager, options: Record<string, string> = {}) {
+    return rm.createCustomRoom({
+      passcode: '',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: TD_MAP_NAME,
+      gameMode: 'td',
+      hostName: 'Alice',
+      modOptions: { td_variant: 'versus', ...options },
+    });
+  }
+
+  it('creates and starts a Versus room through REST and WebSocket', async () => {
+    const starts: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl, roomManager } = await startTdTestApp({
+      matchController: {
+        async startMatch(context) { starts.push(context); },
+        async stopMatch() {},
+      },
+    });
+    const response = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-host-secret': HOST_SECRET },
+      body: JSON.stringify({
+        mode: 'custom', gameMode: 'td', passcode: '',
+        modOptions: { td_variant: 'versus', td_sabotage: '1' },
+      }),
+    });
+    expect(response.status).toBe(201);
+    const { roomId, hostToken, state } = await response.json() as {
+      roomId: string; hostToken: string; state: RoomState;
+    };
+    expect(state.customLobby).toMatchObject({ mapName: TD_MAP_NAME, mapFileName: TD_MAP_FILE_NAME });
+    roomManager.joinRoom(roomId, '', 'Second defender');
+    const connection = await connectWs(`${wsBaseUrl}/ws?room=${encodeURIComponent(roomId)}&token=${encodeURIComponent(hostToken)}`);
+    cleanups.push(() => connection.ws.close());
+    await connection.waitForMessage((message) => message.type === 'room_state');
+    const started = connection.waitNextMessage((message) => message.type === 'match_status' && message.status === 'WAITING_FOR_CLIENTS');
+    connection.ws.send(JSON.stringify({ type: 'start_match' }));
+    await started;
+    expect(starts).toHaveLength(1);
+    expect(starts[0].customScriptInput?.modOptions).toMatchObject({
+      td_variant: 'versus', td_sabotage: '1', td_team_lanes: '0:1,1:2',
+    });
+    expect(starts[0].customMutatorArchives).toHaveLength(1);
+  });
+
+  it.each([2, 3, 4])('launches %i Versus defenders in stable seat order with an interleaved spectator', (count) => {
+    const rm = new RoomManager();
+    cleanups.push(() => rm.dispose());
+    const { roomId, state } = createVersusLobby(rm, { td_team_lanes: '1:4' });
+    expect(state.customLobby!.modOptions).not.toHaveProperty('td_team_lanes');
+    rm.joinRoom(roomId, '', 'Spectator', { asSpectator: true });
+    for (let i = 1; i < count; i += 1) {
+      const joined = rm.joinRoom(roomId, '', `Defender ${i}`);
+      rm.setMemberConnected(roomId, joined.memberId, true);
+      rm.setMemberConnected(roomId, joined.memberId, false);
+      rm.setMemberConnected(roomId, joined.memberId, true);
+      expect(joined.joinedAsSpectator).toBe(false);
+    }
+    const plan = rm.buildCustomLaunchPlan(roomId);
+    const input = plan.customScriptInput;
+    const defenders = input.players.filter((player) => !player.spectator);
+    expect(defenders.map((player) => player.playerNum)).toEqual([0, ...Array.from({ length: count - 1 }, (_, i) => i + 2)]);
+    expect(defenders.map((player) => player.teamId)).toEqual(Array.from({ length: count }, (_, i) => i));
+    expect(input.teams.map((team) => team.allyTeamId)).toEqual([...Array(count).fill(0), 1]);
+    expect(input.ais).toEqual([expect.objectContaining({ name: 'TD_Creeps', shortName: 'NullAI', teamId: count })]);
+    expect(input.modOptions).toMatchObject({
+      deathmode: 'neverend',
+      td_layout: 'versus',
+      td_wave_preset: 'endless',
+      td_prep_mode: 'timed',
+      td_creep_team: String(count),
+      td_sabotage: '0',
+      td_team_lanes: Array.from({ length: count }, (_, i) => `${i}:${i + 1}`).join(','),
+    });
+    expect(generateCustomStartScript({ hostPort: plan.hostPort, ...input })).toContain(
+      `td_team_lanes=${input.modOptions.td_team_lanes};`,
+    );
+    expect(rm.listRooms()[0].tdVariant).toBe('versus');
+  });
+
+  it('enforces Versus options, capacity and host-only sabotage across lobby edits and launch', () => {
+    const rm = new RoomManager();
+    cleanups.push(() => rm.dispose());
+    const { roomId, memberId } = createVersusLobby(rm);
+    expect(() => rm.buildCustomLaunchPlan(roomId)).toThrow('requires 2–4 active players');
+    expect(() => rm.setModOptions(roomId, memberId, { td_prep_mode: 'manual' })).toThrow(RoomError);
+    expect(() => rm.setModOptions(roomId, memberId, { td_wave_preset: 'quick_15' })).toThrow(RoomError);
+    expect(() => rm.setModOptions(roomId, memberId, { td_layout: 'whaletail_pier' })).toThrow(RoomError);
+    expect(() => rm.updateCustomConfig(roomId, memberId, { mapName: PIER_MAP.name })).toThrow(RoomError);
+    expect(() => rm.updateSlotSettings(roomId, memberId, { handicap: 10 })).toThrow(RoomError);
+    expect(() => rm.addAiSlot(roomId, memberId, { allyTeamId: 0, aiShortName: 'BARb' })).toThrow(RoomError);
+
+    const editor = rm.joinRoom(roomId, '', 'Editor');
+    rm.grantEditAccess(roomId, memberId, editor.memberId);
+    expect(() => rm.setModOptions(roomId, editor.memberId, { td_sabotage: '1' })).toThrow('Only the host');
+    rm.setModOptions(roomId, memberId, { td_sabotage: '1', td_team_lanes: '0:4,1:3' });
+    rm.joinRoom(roomId, '', 'Third');
+    const fourth = rm.joinRoom(roomId, '', 'Fourth');
+    const fifth = rm.joinRoom(roomId, '', 'Fifth');
+    expect(fifth.joinedAsSpectator).toBe(true);
+    expect(() => rm.moveToTeam(roomId, fifth.memberId, 0)).toThrow('All four Versus lanes are occupied');
+    expect(rm.buildCustomLaunchPlan(roomId).customScriptInput.modOptions).toMatchObject({
+      td_team_lanes: '0:1,1:2,2:3,3:4', td_sabotage: '1',
+    });
+    rm.updateMatchStatus(roomId, 'WAITING_FOR_CLIENTS');
+    expect(() => rm.setModOptions(roomId, memberId, { td_sabotage: '0' })).toThrow(RoomError);
+    expect(() => rm.moveToTeam(roomId, fifth.memberId, 0)).toThrow(RoomError);
+    rm.leaveRoom(roomId, fifth.memberId);
+    rm.kickMember(roomId, memberId, editor.memberId);
+    const late = rm.joinRoom(roomId, '', 'Late viewer');
+    expect(late.joinedAsSpectator).toBe(true);
+    expect(late.liveSpectatorAuth?.playerNum).toBe(5);
+    expect(late.state.members.find((member) => member.memberId === fourth.memberId)?.claimedPlayerNum).toBe(3);
+  });
+
+  it('leaves a five-player Co-op lobby intact when a Versus switch is rejected', () => {
+    const rm = new RoomManager();
+    cleanups.push(() => rm.dispose());
+    const { roomId, memberId } = createVersusLobby(rm, { td_variant: 'coop', td_sabotage: '1' });
+    for (let i = 1; i < 5; i += 1) rm.joinRoom(roomId, '', `Defender ${i}`);
+    const before = rm.getRoomState(roomId);
+    expect(() => rm.setModOptions(roomId, memberId, { td_variant: 'versus' })).toThrow('requires 2–4 active players');
+    expect(rm.getRoomState(roomId)).toEqual(before);
+    const launch = rm.buildCustomLaunchPlan(roomId).customScriptInput;
+    expect(launch.modOptions.td_sabotage).toBe('0');
+    expect(launch.modOptions).not.toHaveProperty('td_team_lanes');
+    expect(launch.players.every((player) => player.teamId === 0)).toBe(true);
   });
 
   it('shares teamId=0 across co-op humans, injects NullAI TD_Creeps on teamId=1, and handles spectator-only fallback worker', () => {

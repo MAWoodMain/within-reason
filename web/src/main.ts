@@ -1219,7 +1219,7 @@ export class LobbyApp {
     if (this.roomState.mode === 'custom') {
       this.mapAndBoxesPanel?.render(this.roomState, token, canEdit);
       this.rosterBoard?.render(this.roomState, memberId, isHost, isEditor);
-      this.modOptionsPanel?.render(this.roomState, canEdit);
+      this.modOptionsPanel?.render(this.roomState, canEdit, isHost);
     } else {
       this.timelinePicker?.render(this.roomState, canEdit, token);
       this.replayPreview?.render(this.roomState, token, canEdit);

@@ -1494,6 +1494,10 @@ export class MatchArchiveService {
           telemetry = null;
         }
 
+        // Competitive matches always produce a winner or tie, and duplicate
+        // each wave per defender. Exclude them from co-op balance metrics.
+        if (telemetry?.variant === 'versus') continue;
+
         const waveReached =
           typeof telemetry?.waveReached === 'number' &&
           Number.isFinite(telemetry.waveReached)

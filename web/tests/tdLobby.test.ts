@@ -9,6 +9,7 @@ import {
   TD_MAP_NAME,
   TD_PREP_MODES,
   TD_TOWER_CATEGORIES,
+  TD_VERSUS_LOCKED_OPTIONS,
   TD_WAVE_PRESETS,
   type BarMutatorCatalogEntry,
   type BarMutatorUnitSummary,
@@ -329,6 +330,68 @@ afterEach(() => {
 });
 
 describe('Tower Defense Web Lobby UI', () => {
+  it.each([false, true])('creates Versus with fixed rules and sabotage set to %s', async (allowSabotage) => {
+    const { root } = createFakeDom();
+    const fetchSpy = mockJsonFetch(201, {
+      roomId: 'td-versus', hostToken: 'tok', memberId: 'mem', state: makeTdState(),
+    });
+    new CreateRoomView(root, {
+      initialInviteRoomId: null,
+      initialHostAuthenticated: true,
+      onEnterRoom: () => {},
+    });
+    findNodes(root, (node) => node.attrs['data-host-mode-tab'] === 'td')[0].click();
+    const variant = findNodes(root, (node) => node.attrs.name === 'tdVariant')[0];
+    variant.value = 'versus';
+    variant.dispatch('change');
+    const sabotage = findNodes(root, (node) => node.attrs.name === 'tdSabotage')[0];
+    expect(sabotage.checked).toBe(false);
+    if (allowSabotage) {
+      sabotage.checked = true;
+      sabotage.dispatch('change');
+    }
+    expect(collectAllText(root)).toContain('last player standing');
+    expect(findNodes(root, (node) => node.attrs.name === 'tdLayout')).toHaveLength(0);
+    findNodes(root, (node) => node.tagName === 'FORM')[0].dispatch('submit');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const [, init] = fetchSpy.mock.calls[0];
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      mapName: TD_MAP_NAME,
+      modOptions: {
+        ...TD_VERSUS_LOCKED_OPTIONS,
+        td_variant: 'versus',
+        td_sabotage: allowSabotage ? '1' : '0',
+      },
+    });
+  });
+
+  it('displays Versus rules and locks sabotage for editors and in-game hosts', () => {
+    const { root } = createFakeDom();
+    const changes: Array<Record<string, string | null>> = [];
+    const panel = new ModOptionsPanel(root, {
+      onSetModOptions: ({ updates }) => changes.push(updates),
+      onUpdateCustomConfig: () => {},
+    });
+    const options = { ...TD_VERSUS_LOCKED_OPTIONS, td_variant: 'versus', td_sabotage: '1' };
+    const state = makeTdState({}, options);
+    const findSabotage = () => findNodes(root, (node) => node.attrs.id === 'td-opt-td_sabotage')[0];
+    panel.render(state, true, false);
+    expect(findSabotage().checked).toBe(true);
+    expect(findSabotage().attrs.disabled).toBe('');
+
+    panel.render(state, true, true);
+    const sabotage = findSabotage();
+    expect(sabotage.attrs.disabled).toBeUndefined();
+    sabotage.checked = false;
+    sabotage.dispatch('change');
+    expect(changes).toEqual([{ td_sabotage: '0' }]);
+    expect(findNodes(root, (node) => node.attrs.id === 'td-opt-td_wave_preset')[0].attrs.disabled).toBe('');
+
+    panel.render(makeTdState({ matchStatus: 'LIVE' }, options), true, true);
+    expect(findSabotage().attrs.disabled).toBe('');
+    panel.destroy();
+  });
+
   it('detects TD rooms accurately via isTdRoom', () => {
     expect(isTdRoom(null)).toBe(false);
     expect(isTdRoom(undefined)).toBe(false);
