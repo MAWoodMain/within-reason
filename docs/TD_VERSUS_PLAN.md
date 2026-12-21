@@ -1,6 +1,6 @@
 # Tower Defense Versus implementation plan
 
-**Goal** — Two to four players each defend their own lane against identical waves. Each player has their own lives and metal. At zero lives they are eliminated and can watch the rest of the match. The last player standing wins.
+**Goal** — Two to four players each defend their own lane against identical base waves. Each player has their own lives and metal. At zero lives they are eliminated and can watch the rest of the match. The last player standing wins.
 
 Keep Versus inside the existing TD pack. Existing rooms and replays default to co-op. The following defaults are proposals for the first release.
 
@@ -39,7 +39,21 @@ In `zzz_td_waves.lua`, replace round-robin distribution for Versus only. Generat
 3. With one survivor, declare the winner immediately. With none, record a draw among the final tied players. Otherwise start the next prep period once all active queues and creeps are empty. Pay one clear bonus per surviving lane.
 4. Publish standings before the existing delayed engine game-over call. Engine victory identifies an ally team, so use the recorded lane winner for individual results. Verify draw handling and prevent the co-op zero-lives defeat rule from overriding Versus results.
 
-## 5. Show and record the result
+## 5. Optional sabotage (default off)
+
+Add a host-controlled **Allow sabotage** toggle to Versus room creation and lobby settings. Show everyone the setting before launch and lock it at match start. Use `td_sabotage=0` by default. Only an explicit `1` in Versus enables it. Missing settings, older rooms and co-op games keep it off. Hide send controls and reject send commands when disabled.
+
+With sabotage enabled, players can spend their own tower metal to send extra creeps down one opponent’s lane. For example, spending 60 of 200 metal on a raid leaves 140 for building and upgrades. Prices are illustrative pending playtests.
+
+### Proposed first-release rules
+
+- During timed prep, choose a surviving opponent and one creep group from a short list. Show its composition, cost, arrival wave and remaining metal before purchase. Offer only groups compatible with the active creep pack, enabled domains and available defenses.
+- Allow one purchase per sender per prep period. Accept at most two groups per target per wave to limit pile-ons. Show remaining slots and notify the defender of incoming groups. Playtest these limits at 2, 3 and 4 players.
+- In synced Lua, validate the setting, phase, sender, target, group, limits and balance together. Resolve prices from the synced catalog. Debit the same balance used for towers exactly once when queuing a valid order. Reject self-targets, spectators, eliminated players and excess orders without charge. Cancel and refund unspawned orders if the target resigns before wave start.
+- Spawn purchased groups at the target’s normal entrance just after the first scheduled spawn. Keep their queue separate from the base wave so they never replace, delay or reroll normal creeps. Count them toward lane clearance. Tag them and their children with target lane and sender for cleanup and reporting. Committed sends persist if the sender falls while the target is still active and the match continues.
+- Apply normal leak damage to the target only. Award no sabotage bounty, extra clear bonus or sender payout. The sender gains pressure at the cost of weaker defenses. Track costs, sends and leaks separately to tune prices.
+
+## 6. Show and record the result
 
 Update `gui_td_builder.lua` and `gui_td_hud.lua` to focus the local lane at start, show its balance, lives, cooldowns and build bounds, and display a compact standings list with names, lives and elimination status. Show one wave preview and timer. On elimination, disable controls and offer camera jumps to surviving lanes. Show final placements, waves survived and the winner or tie.
 
@@ -52,6 +66,8 @@ Extend the shared reporting types, TD telemetry and `server/src/orchestrator/mat
 | Lobby and launch tests | 2, 3 and 4 players launch with unique lanes. Reject 1 or 5 active players. Spectators, seat gaps and reconnects preserve assignments. |
 | Isolated Recoil tests | Compare actual spawn frames, types, HP, speed and rewards across lanes. Identical builds produce equal outcomes. One undefended lane loses lives independently. |
 | Adversarial controls | Cross-lane build, sell, upgrade, targeting, splash, abilities, transfers and spectator commands have no effect. Verify exact balances after each transaction. |
+| Sabotage off | New Versus rooms default to off. Missing options and co-op keep it disabled. Forged send commands cannot spend metal or spawn units. |
+| Sabotage on | Verify shared spending with tower purchases, simultaneous orders at the target cap, invalid targets, insufficient funds, refunds, no bonus income and identical base schedules. Confirm only the selected lane receives extra units and leak damage. |
 | Endgame tests | Cover mid-wave elimination, queued spawns, simultaneous final leaks, resignation and disconnect. Confirm one result in HUD and archive and no stalled wave. |
 | Four-player playtest | Run a busy late wave with four real clients, check responsiveness and simulation speed, and compare replay results. Verify lane readability, camera controls and elimination flow. |
 | Regression | Run npm run build, npm run typecheck, npm test and the existing npm run verify:td suite. Extend scripts/verify-td.mjs with Versus scenarios. Keep all engine writes inside .test-sandbox/. |
