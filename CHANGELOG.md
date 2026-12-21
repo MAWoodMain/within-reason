@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-21 21:59 UTC — Tower Defense Versus
+- Choose Versus in a Tower Defense lobby to compete with 2–4 players. Everyone faces the same waves in their own lane with separate lives and metal.
+- The last player standing wins. If you run out of lives, select a surviving player in the standings to watch their lane.
+- Hosts can enable sabotage to let players spend tower money on extra enemies for a rival during preparation. Sabotage is off by default.
+
 ## 2026-12-20 23:40 UTC — Home Page "What's New" Changelog
 - Added a What's New panel right beside Active Lobbies on the home page so you can see recent features, balance updates, and fixes in plain language.
 - Backfilled historic patch notes with timestamps shown in your local date and time.
