@@ -1,0 +1,120 @@
+-- Test-only observer mounted over the TD archive by verify-td.mjs.
+function gadget:GetInfo()
+	return { name = "TD Versus verifier", layer = 200, enabled = true }
+end
+
+if not gadgetHandler:IsSyncedCode() then
+	function gadget:GameFrame(frame)
+		if frame == 1 then Spring.SendCommands("setminspeed 100", "setmaxspeed 100") end
+	end
+	return
+end
+
+local count = tonumber(Spring.GetModOptions().td_creep_team)
+local rules = Spring.GetGameRulesParam
+local seen, spawns, raids = {}, {}, 0
+local done = false
+local function finish(msg)
+	done = true
+	Spring.Echo("TDV_VERSUS " .. msg)
+	Spring.Echo("TDV_ALL_DONE")
+end
+
+local function setup(td)
+	assert(not td.launchError, td.launchError)
+	assert(#td.lanes == count and #td.arena.lanes == count, "participant mapping")
+	assert(td.arena.width <= Game.mapSizeX and td.arena.height <= Game.mapSizeZ, "map size")
+	assert(not td.PlayerLane(0), "spectator authorization")
+	assert(not td.SendWaveNow() and not td.SetPrepMode("manual"), "manual prep")
+	for i, lane in ipairs(td.lanes) do
+		spawns[i] = {}
+		assert(td.PlayerLane(10 + i) == i and lane.metal == 2000, "lane ownership")
+		local path = td.arena.lanes[i]
+		local length = 0
+		for j, point in ipairs(path.waypoints) do
+			assert(td.LaneAt(point.x, point.z) == i, "path outside lane")
+			local prev = path.waypoints[j - 1]
+			if prev then length = length + math.abs(point.gx-prev.gx) + math.abs(point.gz-prev.gz) end
+		end
+		assert(length == 37, "unequal path")
+	end
+	local x, z = td.GridToWorld(4.5, 3.5)
+	local tower = "zzz_td_twr_llt"
+	assert(not td.BuildTower(tower, x, z, 0, 2), "foreign build")
+	assert(not td.CastAbility("emp", x, z, 2), "foreign ability")
+	local uid = assert(td.BuildTower(tower, x, z, 0, 1))
+	assert(Spring.GetUnitTeam(uid) == 0 and td.lanes[1].metal < 2000, "build debit")
+	assert(not td.SellTower(uid, 2) and not td.LevelUpTower(uid, 2), "foreign tower")
+	assert(td.lanes[2].metal == 2000, "foreign debit")
+	if count == 2 then
+		assert(td.SellTower(uid, 1), "owner sell")
+		assert(not td.SendSabotage(1, 2, "raid"), "default-off sabotage")
+	elseif count == 3 then
+		assert(td.SendSabotage(2, 3, "raid"), "refund setup")
+		td.SetLives(td.lanes[3], 0)
+	else
+		local before = td.lanes[1].metal
+		assert(not td.SendSabotage(1, 1, "raid") and not td.SendSabotage(1, 4, "unknown"), "invalid order")
+		assert(td.SendSabotage(1, 4, "raid") and not td.SendSabotage(1, 3, "raid"), "sender cap")
+		assert(td.SendSabotage(2, 4, "raid") and not td.SendSabotage(3, 4, "raid"), "receiver cap")
+		assert(td.lanes[1].metal == before - 60 and td.lanes[2].metal == 1940 and
+			td.lanes[3].metal == 2000 and td.lanes[4].metal == 2000, "sabotage spending")
+		for col = 5, 10 do
+			local bx, bz = td.GridToWorld(col + 0.5, 3.5)
+			assert(td.BuildTower(tower, bx, bz, 0, 1), "defender setup")
+		end
+	end
+end
+
+local function check(frame)
+	local td = GG.TD
+	if frame == 10 then setup(td) end
+	if frame < 11 then return end
+	if count == 3 and frame == 15 then
+		assert(td.lanes[2].metal == 2000 and not td.PlayerLane(13), "refund or elimination")
+		assert(not td.SendSabotage(2, 3, "raid"), "eliminated target")
+		td.SetLives(td.lanes[2], 0)
+	end
+	for uid, meta in pairs(td.creeps) do
+		if not seen[uid] then
+			seen[uid] = true
+			local id = meta.laneId
+			local sender = Spring.GetUnitRulesParam(uid, "td_sabotage_sender") or 0
+			if sender > 0 then
+				assert(id == 4 and meta.bounty == 0, "raid lane or bounty")
+				raids = raids + 1
+			else
+				local _, maxHp = Spring.GetUnitHealth(uid)
+				local lane = spawns[id]
+				lane[#lane + 1] = table.concat({frame, meta.defName, maxHp, meta.baseSpeed, meta.bounty}, ":")
+			end
+		end
+	end
+	if td.gameOver then
+		if count ~= 3 then
+			assert(#spawns[1] > 1, "empty schedule")
+			for i = 2, count do
+				assert(table.concat(spawns[i], ",") == table.concat(spawns[1], ","), "spawn mismatch " .. i)
+			end
+		end
+		if count == 2 then
+			assert(rules("td_state") == "DRAW" and rules("td_winner_lane") == 0, "same-frame draw")
+			assert(td.lanes[1].eliminatedFrame == td.lanes[2].eliminatedFrame, "travel times")
+		else
+			assert(rules("td_state") == "VICTORY" and rules("td_winner_lane") == 1, "winner")
+			if count == 4 then
+				assert(raids == 6 and td.lanes[4].sabotageLeaks > 0, "raid leaks")
+				assert(td.lanes[1].kills > 0 and td.lanes[2].kills == 0, "kill credit")
+			end
+		end
+		finish("PASS players=" .. count .. " spawns=" .. #spawns[1] .. " raids=" .. raids .. " frame=" .. frame)
+	elseif frame > 6000 then
+		error("match stalled in " .. tostring(rules("td_state")))
+	end
+end
+
+function gadget:GameFrame(frame)
+	if done then return end
+	local ok, err = pcall(check, frame)
+	if not ok then finish("FAIL " .. tostring(err)) end
+end

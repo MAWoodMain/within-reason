@@ -88,10 +88,10 @@ local function isUnitAlive(unitID)
 	return true
 end
 
-local function emitEvent(kind, msg)
+local function emitEvent(kind, msg, lane)
 	local td = getTD()
 	if td.EmitEvent then
-		td.EmitEvent(kind, msg)
+		td.EmitEvent(kind, msg, lane and lane.id)
 	end
 end
 
@@ -167,9 +167,9 @@ end
 --------------------------------------------------------------------------------
 -- Ability Execution
 --------------------------------------------------------------------------------
-local function castEmpStrike(wx, wz, curFrame)
-	if curFrame < empReadyFrame then
-		emitEvent("warn", "EMP Strike is on cooldown")
+local function castEmpStrike(wx, wz, curFrame, lane)
+	if curFrame < (lane and lane.empReadyFrame or empReadyFrame) then
+		emitEvent("warn", "EMP Strike is on cooldown", lane)
 		return false, "on_cooldown"
 	end
 
@@ -178,16 +178,20 @@ local function castEmpStrike(wx, wz, curFrame)
 	local creepsMap = td.creeps or {}
 
 	empCasts = empCasts + 1
-	empReadyFrame = curFrame + EMP_COOLDOWN_FRAMES
-	if spSetGameRulesParam then
-		spSetGameRulesParam("td_emp_ready_frame", empReadyFrame, PUBLIC_PARAM)
+	local ready = curFrame + EMP_COOLDOWN_FRAMES
+	if lane then
+		lane.empReadyFrame = ready
+		td.SetLaneParam(lane, "emp_ready_frame", ready)
+	else
+		empReadyFrame = ready
+		if spSetGameRulesParam then spSetGameRulesParam("td_emp_ready_frame", ready, PUBLIC_PARAM) end
 	end
 
 	local affected = 0
 	local units = (spGetUnitsInCylinder and spGetUnitsInCylinder(wx, wz, EMP_RADIUS, creepTeam)) or {}
 	for i = 1, #units do
 		local u = units[i]
-		if isUnitAlive(u) then
+		if isUnitAlive(u) and (not lane or (creepsMap[u] and creepsMap[u].laneId == lane.id)) then
 			local maxHp = nil
 			if spGetUnitHealth then
 				_, maxHp = spGetUnitHealth(u)
@@ -211,13 +215,13 @@ local function castEmpStrike(wx, wz, curFrame)
 	end
 
 	spawnAbilityCeg("genericshellexplosion-huge-lightning", "commander-spawn", wx, wz)
-	emitEvent("emp", "EMP Strike stunned " .. tostring(affected) .. " creeps!")
+	emitEvent("emp", "EMP Strike stunned " .. tostring(affected) .. " creeps!", lane)
 	return true, affected
 end
 
-local function castJunoPulse(wx, wz, curFrame)
-	if curFrame < junoReadyFrame then
-		emitEvent("warn", "Juno Pulse is on cooldown")
+local function castJunoPulse(wx, wz, curFrame, lane)
+	if curFrame < (lane and lane.junoReadyFrame or junoReadyFrame) then
+		emitEvent("warn", "Juno Pulse is on cooldown", lane)
 		return false, "on_cooldown"
 	end
 
@@ -229,9 +233,13 @@ local function castJunoPulse(wx, wz, curFrame)
 	td.slowedCreeps = td.slowedCreeps or {}
 
 	junoCasts = junoCasts + 1
-	junoReadyFrame = curFrame + JUNO_COOLDOWN_FRAMES
-	if spSetGameRulesParam then
-		spSetGameRulesParam("td_juno_ready_frame", junoReadyFrame, PUBLIC_PARAM)
+	local ready = curFrame + JUNO_COOLDOWN_FRAMES
+	if lane then
+		lane.junoReadyFrame = ready
+		td.SetLaneParam(lane, "juno_ready_frame", ready)
+	else
+		junoReadyFrame = ready
+		if spSetGameRulesParam then spSetGameRulesParam("td_juno_ready_frame", ready, PUBLIC_PARAM) end
 	end
 
 	local revealUntil = curFrame + JUNO_REVEAL_FRAMES
@@ -241,7 +249,7 @@ local function castJunoPulse(wx, wz, curFrame)
 	local units = (spGetUnitsInCylinder and spGetUnitsInCylinder(wx, wz, JUNO_RADIUS, creepTeam)) or {}
 	for i = 1, #units do
 		local u = units[i]
-		if isUnitAlive(u) then
+		if isUnitAlive(u) and (not lane or (creepsMap[u] and creepsMap[u].laneId == lane.id)) then
 			local creepMeta = creepsMap[u]
 			local maxHp = nil
 			if spGetUnitHealth then
@@ -286,9 +294,10 @@ local function castJunoPulse(wx, wz, curFrame)
 			local slowMult = boss and JUNO_SLOW_MULT_BOSS or JUNO_SLOW_MULT_NORMAL
 			local slowedSpeed = mathMax(10, baseSpeed * slowMult)
 
-			setCreepMoveSpeed(u, isAir, slowedSpeed)
+			if not lane then setCreepMoveSpeed(u, isAir, slowedSpeed) end
 			td.slowedCreeps[u] = {
 				untilFrame = slowUntil,
+				speed = slowedSpeed,
 				baseSpeed = baseSpeed,
 				isAir = isAir,
 			}
@@ -301,11 +310,11 @@ local function castJunoPulse(wx, wz, curFrame)
 	end
 
 	spawnAbilityCeg("juno-explo", "commander-spawn", wx, wz)
-	emitEvent("juno", "Juno Pulse revealed & slowed " .. tostring(affected) .. " creeps!")
+	emitEvent("juno", "Juno Pulse revealed & slowed " .. tostring(affected) .. " creeps!", lane)
 	return true, affected
 end
 
-local function castAbility(kind, wx, wz)
+local function castAbility(kind, wx, wz, laneId)
 	local td = getTD()
 	if td.gameOver then
 		return false, "game_over"
@@ -317,11 +326,15 @@ local function castAbility(kind, wx, wz)
 	end
 
 	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
+	local lane = td.lanes and td.lanes[laneId]
+	if td.versus and (not lane or lane.lives <= 0 or not td.LaneAt or td.LaneAt(xNum, zNum) ~= laneId) then
+		return false, "invalid_lane"
+	end
 	local k = stringLower(tostring(kind or ""))
 	if k == "emp" then
-		return castEmpStrike(xNum, zNum, curFrame)
+		return castEmpStrike(xNum, zNum, curFrame, lane)
 	elseif k == "juno" then
-		return castJunoPulse(xNum, zNum, curFrame)
+		return castJunoPulse(xNum, zNum, curFrame, lane)
 	end
 	return false, "unknown_ability"
 end
@@ -382,7 +395,7 @@ function gadget:GameFrame(frame)
 			if not isUnitAlive(unitID) then
 				slowed[unitID] = nil
 			elseif frame >= (entry.untilFrame or 0) then
-				setCreepMoveSpeed(unitID, entry.isAir, entry.baseSpeed)
+				if not td.versus then setCreepMoveSpeed(unitID, entry.isAir, entry.baseSpeed) end
 				if spSetUnitRulesParam then
 					spSetUnitRulesParam(unitID, "td_slowed_until", 0, PUBLIC_PARAM)
 				end
@@ -421,6 +434,6 @@ function gadget:RecvLuaMsg(msg, playerID)
 		if not gameStarted and frame <= 0 then
 			return
 		end
-		castAbility(kind, tonumber(wxStr), tonumber(wzStr))
+		castAbility(kind, tonumber(wxStr), tonumber(wzStr), td.PlayerLane and td.PlayerLane(playerID))
 	end
 end

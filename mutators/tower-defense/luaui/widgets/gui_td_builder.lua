@@ -254,6 +254,7 @@ local DEFAULT_SENSOR_RADIUS = 650
 
 local S = {
 	tdActive = false,
+	versus = nil,
 	startTimer = nil,
 	elapsed = 0,
 	refreshAccum = 0,
@@ -272,6 +273,8 @@ local S = {
 	catalogById = {},
 	heightsSculpted = false,
 	cameraCentered = false,
+	localLane = nil,
+	boundsGeometry = nil,
 
 	-- Precomputed world overlay caches
 	trackTiles = {},
@@ -303,8 +306,64 @@ local function strParam(key, fallback)
 	return tostring(v)
 end
 
+local function isVersus()
+	if S.versus ~= nil then return S.versus end
+	local opts = (spGetModOptions and spGetModOptions()) or {}
+	S.versus = tostring(opts.td_variant or strParam("td_variant", "coop")) == "versus"
+	return S.versus
+end
+
+local function getLaneParam(lane, key, fallback)
+	if not lane then return fallback end
+	return numParam("td_lane_" .. tostring(lane) .. "_" .. key, fallback)
+end
+
+local function getLocalLane()
+	if not isVersus() then return nil end
+	local isSpec = spGetSpectatingState and spGetSpectatingState()
+	if not isSpec and spGetMyTeamID then
+		local team = spGetMyTeamID()
+		if S.localLane and getLaneParam(S.localLane, "team", -1) == team then return S.localLane end
+		for lane = 1, numParam("td_lane_count", 0) do
+			if getLaneParam(lane, "team", -1) == team then
+				S.localLane = lane
+				return lane
+			end
+		end
+	end
+	return S.localLane
+end
+
+local function getLaneBounds(lane)
+	local x1 = getLaneParam(lane, "min_x", nil)
+	local x2 = getLaneParam(lane, "max_x", nil)
+	local z1 = getLaneParam(lane, "min_z", nil)
+	local z2 = getLaneParam(lane, "max_z", nil)
+	if x1 and x2 and z1 and z2 and x2 > x1 and z2 > z1 then
+		return x1, z1, x2, z2
+	end
+end
+
+local function isInLocalLane(x, z)
+	if not isVersus() then return true end
+	local x1, z1, x2, z2 = getLaneBounds(getLocalLane())
+	return x1 ~= nil and x >= x1 and x <= x2 and z >= z1 and z <= z2
+end
+
+local function canControl()
+	if not isVersus() then return true end
+	local lane = getLocalLane()
+	local state = strParam("td_state", "PREP")
+	return lane ~= nil and not (spGetSpectatingState and spGetSpectatingState())
+		and getLaneParam(lane, "eliminated_frame", -1) < 0
+		and getLaneParam(lane, "lives", 0) > 0 and state ~= "VICTORY" and state ~= "DRAW"
+end
+
 local function getPlayerTeamID()
 	local opts = (spGetModOptions and spGetModOptions()) or {}
+	if isVersus() and spGetMyTeamID then
+		return spGetMyTeamID()
+	end
 	local modTeam = tonumber(opts.td_player_team)
 	if modTeam ~= nil then
 		return modTeam
@@ -543,13 +602,11 @@ local function refreshArenaCache(forceGeometry)
 	return true
 end
 
-local function centerCameraOnArena()
-	if not S.arena or not spSetCameraState then
+local function focusCamera(cx, cz, height, cy)
+	if not spSetCameraState then
 		return false
 	end
-	local cx = S.arena.originX + S.arena.width * 0.5
-	local cz = S.arena.originZ + S.arena.height * 0.5
-	local cy = S.arena.baseH or getGroundY(cx, cz, 100)
+	cy = cy or getGroundY(cx, cz, 100)
 
 	local cur = (spGetCameraState and spGetCameraState()) or {}
 	local nextCam = {}
@@ -562,7 +619,7 @@ local function centerCameraOnArena()
 		nextCam.px = cx
 		nextCam.py = cy
 		nextCam.pz = cz
-		nextCam.dist = 4200
+		nextCam.dist = height
 		if type(nextCam.rx) ~= "number" or nextCam.rx < 1.8 then
 			nextCam.rx = 2.677
 		end
@@ -570,7 +627,7 @@ local function centerCameraOnArena()
 		nextCam.px = cx
 		nextCam.py = cy
 		nextCam.pz = cz
-		nextCam.height = 4200
+		nextCam.height = height
 	end
 
 	local ok = pcall(spSetCameraState, nextCam, 0.35)
@@ -578,6 +635,27 @@ local function centerCameraOnArena()
 		S.cameraCentered = true
 	end
 	return ok
+end
+
+local function focusLane(lane)
+	local x1, z1, x2, z2 = getLaneBounds(lane)
+	if not x1 then return false end
+	local cx, cz = (x1 + x2) * 0.5, (z1 + z2) * 0.5
+	local height = mathMax(700, mathMin(4200, mathMax(x2 - x1, z2 - z1) * 1.1))
+	return focusCamera(cx, cz, height)
+end
+
+local function centerCameraOnArena()
+	if isVersus() then
+		local lane = getLocalLane()
+		if lane then return focusLane(lane) end
+		-- Wait for lane ownership before centering a player.
+		if not (spGetSpectatingState and spGetSpectatingState()) then return false end
+	end
+	if not S.arena then return false end
+	local cx = S.arena.originX + S.arena.width * 0.5
+	local cz = S.arena.originZ + S.arena.height * 0.5
+	return focusCamera(cx, cz, 4200, S.arena.baseH)
 end
 
 --------------------------------------------------------------------------------
@@ -654,6 +732,12 @@ local function validateBuildPreview(tower, wx, wz, facing)
 	if minX < arena.originX or maxX > arena.originX + arena.width or minZ < arena.originZ or maxZ > arena.originZ + arena.height then
 		return false, snapX, snapZ, halfX, halfZ, "outside_arena"
 	end
+	if isVersus() then
+		local x1, z1, x2, z2 = getLaneBounds(getLocalLane())
+		if not canControl() or not x1 or minX < x1 or maxX > x2 or minZ < z1 or maxZ > z2 then
+			return false, snapX, snapZ, halfX, halfZ, "outside_lane"
+		end
+	end
 
 	for sx = minX + 8, maxX - 8, 16 do
 		local col = mathFloor((sx - arena.originX) / arena.tileSize) + 1
@@ -693,7 +777,7 @@ local function validateBuildPreview(tower, wx, wz, facing)
 end
 
 local function canAffordTower(tower)
-	if not tower then
+	if not tower or not canControl() then
 		return false
 	end
 	local cost = tonumber(tower.cost) or 0
@@ -701,7 +785,8 @@ local function canAffordTower(tower)
 		return true
 	end
 	local teamID = getPlayerTeamID()
-	local curMetal = (spGetTeamResources and spGetTeamResources(teamID, "metal")) or 0
+	local curMetal = isVersus() and getLaneParam(getLocalLane(), "metal", 0)
+		or ((spGetTeamResources and spGetTeamResources(teamID, "metal")) or 0)
 	return curMetal >= cost
 end
 
@@ -715,6 +800,7 @@ local function cancelMode()
 end
 
 local function startBuild(towerOrDefName)
+	if not canControl() then return false end
 	local stateStr = strParam("td_state", "PREP")
 	if stateStr == "VICTORY" or stateStr == "DEFEAT" then
 		return false
@@ -730,6 +816,7 @@ local function startBuild(towerOrDefName)
 end
 
 local function startAbility(kind)
+	if not canControl() then return false end
 	local stateStr = strParam("td_state", "PREP")
 	if stateStr == "VICTORY" or stateStr == "DEFEAT" then
 		return false
@@ -824,6 +911,37 @@ local function drawCrosshair3D(cx, cz, size, yOff, r, g, b, a)
 	glLineWidth(1.0)
 end
 
+local function drawLocalLaneBounds()
+	if not isVersus() then return end
+	local x1, z1, x2, z2 = getLaneBounds(getLocalLane())
+	if not x1 then return end
+	local key = table.concat({x1, z1, x2, z2}, ":")
+	if not S.boundsGeometry or S.boundsGeometry.key ~= key then
+		local corners = { {x1, z1}, {x2, z1}, {x2, z2}, {x1, z2}, {x1, z1} }
+		local vertices = {}
+		for side = 1, 4 do
+			local a, b = corners[side], corners[side + 1]
+			for step = 0, 15 do
+				local t1, t2 = step / 16, (step + 1) / 16
+				local ax, az = a[1] + (b[1] - a[1]) * t1, a[2] + (b[2] - a[2]) * t1
+				local bx, bz = a[1] + (b[1] - a[1]) * t2, a[2] + (b[2] - a[2]) * t2
+				vertices[#vertices + 1] = {ax, getGroundY(ax, az, 0) + 6, az}
+				vertices[#vertices + 1] = {bx, getGroundY(bx, bz, 0) + 6, bz}
+			end
+		end
+		S.boundsGeometry = { key = key, vertices = vertices }
+	end
+	glColor(0.20, 0.90, 0.64, S.mode == "build" and 0.90 or 0.38)
+	glLineWidth(S.mode == "build" and 3.0 or 1.7)
+	glBeginEnd(GL_LINES, function()
+		for i = 1, #S.boundsGeometry.vertices do
+			local v = S.boundsGeometry.vertices[i]
+			glVertex(v[1], v[2], v[3])
+		end
+	end)
+	glLineWidth(1.0)
+end
+
 --------------------------------------------------------------------------------
 -- Widget Callins
 --------------------------------------------------------------------------------
@@ -861,6 +979,7 @@ function widget:Initialize()
 			return S.facing
 		end,
 		centerCamera = centerCameraOnArena,
+		focusLane = focusLane,
 	}
 end
 
@@ -883,6 +1002,7 @@ function widget:Update(dt)
 	if not S.tdActive then
 		return
 	end
+	if S.mode ~= "idle" and not canControl() then cancelMode() end
 	if S.startTimer and spGetTimer and spDiffTimers then
 		S.elapsed = spDiffTimers(spGetTimer(), S.startTimer)
 	else
@@ -981,20 +1101,26 @@ function widget:DrawWorldPreUnit()
 
 	-- 6. Build-pad subtle grid lines ONLY while in build placement mode
 	if S.mode == "build" and #S.padTiles > 0 then
+		local versus = isVersus()
+		local x1, z1, x2, z2 = getLaneBounds(versus and getLocalLane() or nil)
 		glLineWidth(1.2)
 		glColor(0.20, 0.90, 0.64, 0.26)
 		glBeginEnd(GL_LINES, function()
 			for i = 1, #S.padTiles do
 				local p = S.padTiles[i]
-				local y = p.y
-				glVertex(p.x1, y, p.z1) glVertex(p.x2, y, p.z1)
-				glVertex(p.x2, y, p.z1) glVertex(p.x2, y, p.z2)
-				glVertex(p.x2, y, p.z2) glVertex(p.x1, y, p.z2)
-				glVertex(p.x1, y, p.z2) glVertex(p.x1, y, p.z1)
+				local cx, cz = (p.x1 + p.x2) * 0.5, (p.z1 + p.z2) * 0.5
+				if not versus or (x1 and cx >= x1 and cx <= x2 and cz >= z1 and cz <= z2) then
+					local y = p.y
+					glVertex(p.x1, y, p.z1) glVertex(p.x2, y, p.z1)
+					glVertex(p.x2, y, p.z1) glVertex(p.x2, y, p.z2)
+					glVertex(p.x2, y, p.z2) glVertex(p.x1, y, p.z2)
+					glVertex(p.x1, y, p.z2) glVertex(p.x1, y, p.z1)
+				end
 			end
 		end)
 		glLineWidth(1.0)
 	end
+	drawLocalLaneBounds()
 
 	glColor(1, 1, 1, 1)
 	glPopAttrib()
@@ -1113,7 +1239,9 @@ function widget:DrawWorld()
 				end
 			elseif S.mode == "ability" and S.ability then
 				local pulse = 0.5 + 0.5 * mathSin(S.elapsed * 5.0)
-				if S.ability == "emp" then
+				if not isInLocalLane(wx, wz) then
+					drawGroundCircle(wx, wz, 60, 32, 6.0, 0.98, 0.24, 0.26, 0.92, 2.8, 0.11)
+				elseif S.ability == "emp" then
 					local rad = numParam("td_emp_radius", DEFAULT_EMP_RADIUS)
 					drawGroundCircle(wx, wz, rad, 64, 6.0, 0.16, 0.88, 1.0, 0.92, 2.8, 0.11)
 					drawGroundCircle(wx, wz, rad * (0.45 + 0.45 * pulse), 48, 6.5, 0.55, 0.96, 1.0, 0.65, 1.8, 0)
@@ -1182,7 +1310,7 @@ function widget:MousePress(mx, my, button)
 			end
 			return true
 		elseif S.mode == "ability" and S.ability then
-			if spSendLuaRulesMsg then
+			if canControl() and isInLocalLane(wx, wz) and spSendLuaRulesMsg then
 				spSendLuaRulesMsg(
 					"td_ability:" .. tostring(S.ability)
 					.. ":" .. stringFormat("%.1f", wx)

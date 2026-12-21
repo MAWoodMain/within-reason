@@ -92,6 +92,7 @@ local playerAllyTeam = 0
 local creepAllyTeam = 1
 local startMetal = 600
 
+local projectileOwners = {} -- tower identity at launch, independent of unit ID reuse
 local towers = {}       -- [unitID] = towerMeta
 local sensorTowers = {} -- [unitID] = towerMeta (subset with stealth detection)
 local stealthCreeps = {} -- [unitID] = true
@@ -298,12 +299,13 @@ local function isKnownTdUnitDef(ud)
 	return false
 end
 
-local function emitEvent(kind, msg)
+local function emitEvent(kind, msg, laneId)
 	local frame = (spGetGameFrame and spGetGameFrame()) or 0
 	local cleanKind = stringGsub(tostring(kind or "info"), ":", "_")
 	local cleanMsg = tostring(msg or "")
 	if spSetGameRulesParam then
-		spSetGameRulesParam("td_last_event", tostring(frame) .. ":" .. cleanKind .. ":" .. cleanMsg, PUBLIC_PARAM)
+		local key = laneId and ("td_lane_" .. laneId .. "_last_event") or "td_last_event"
+		spSetGameRulesParam(key, tostring(frame) .. ":" .. cleanKind .. ":" .. cleanMsg, PUBLIC_PARAM)
 	end
 end
 
@@ -352,6 +354,8 @@ local function resolveTeams(modOpts)
 end
 
 local function isAuthorizedPlayer(playerID)
+	local td = getTD()
+	if td.versus then return td.PlayerLane and td.PlayerLane(playerID) ~= nil end
 	if playerID == nil or not spGetPlayerInfo then
 		return false
 	end
@@ -386,6 +390,16 @@ end
 
 local function refreshTeamEconomy(setInitial)
 	if not spSetTeamResource then
+		return
+	end
+	local td = getTD()
+	if td.versus then
+		for _, lane in ipairs(td.lanes or {}) do
+			-- Engine sharing and stock income cannot change the TD ledger.
+			spSetTeamResource(lane.team, "es", RESOURCE_CAP)
+			spSetTeamResource(lane.team, "e", RESOURCE_CAP)
+			spSetTeamResource(lane.team, "m", 0)
+		end
 		return
 	end
 	spSetTeamResource(playerTeam, "ms", RESOURCE_CAP)
@@ -439,6 +453,9 @@ local function sweepStartupUnits()
 	local wallsMap = td.wallUnits or {}
 
 	local teamsToSweep = { playerTeam }
+	for _, lane in ipairs(td.lanes or {}) do
+		if lane.team ~= playerTeam then teamsToSweep[#teamsToSweep + 1] = lane.team end
+	end
 	if creepTeam ~= playerTeam then
 		teamsToSweep[#teamsToSweep + 1] = creepTeam
 	end
@@ -552,53 +569,55 @@ local function checkTowerOrganicXp(unitID, meta, catalog)
 	if rankChanged then
 		local wy = (spGetGroundHeight and spGetGroundHeight(meta.x, meta.z)) or 0
 		spawnSafeCeg("commander-levelup", meta.x, wy + 18, meta.z)
-		emitEvent("rankup", meta.name .. " reached Rank " .. tostring(meta.rank) .. "!")
+		emitEvent("rankup", meta.name .. " reached Rank " .. tostring(meta.rank) .. "!", meta.laneId)
 	end
 end
 
 --------------------------------------------------------------------------------
 -- Synced Tower Actions (Build / LevelUp / Sell)
 --------------------------------------------------------------------------------
-local function buildTower(defName, wx, wz, facing)
+local function buildTower(defName, wx, wz, facing, laneId)
 	local td = getTD()
+	local lane = td.lanes and td.lanes[laneId]
+	if td.versus and (not lane or lane.lives <= 0) then return nil, "invalid_lane" end
 	if td.gameOver then
 		return nil, "game_over"
 	end
 	local catalog = getCatalog()
 	local tower = catalog and catalog.towersByDef and catalog.towersByDef[defName]
 	if not tower then
-		emitEvent("warn", "Tower unavailable: " .. tostring(defName))
+		emitEvent("warn", "Tower unavailable: " .. tostring(defName), laneId)
 		return nil, "invalid_tower"
 	end
 	local ud = UnitDefNames and UnitDefNames[defName]
 	if not ud or not ud.id then
-		emitEvent("warn", "Tower UnitDef missing: " .. tostring(defName))
+		emitEvent("warn", "Tower UnitDef missing: " .. tostring(defName), laneId)
 		return nil, "missing_unitdef"
 	end
 
 	local validateFn = td.ValidateBuildPos
 	local ok, snapX, snapZ, reason
 	if validateFn then
-		ok, snapX, snapZ, reason = validateFn(defName, wx, wz, facing)
+		ok, snapX, snapZ, reason = validateFn(defName, wx, wz, facing, laneId)
 	else
 		ok, snapX, snapZ, reason = false, wx, wz, "arena_not_ready"
 	end
 	if not ok then
-		emitEvent("warn", "Cannot build " .. (tower.name or defName) .. ": " .. tostring(reason))
+		emitEvent("warn", "Cannot build " .. (tower.name or defName) .. ": " .. tostring(reason), laneId)
 		return nil, reason
 	end
 
 	local cost = mathMax(0, mathFloor(tonumber(tower.cost) or 100))
-	local curMetal = (spGetTeamResources and spGetTeamResources(playerTeam, "metal")) or 0
+	local curMetal = lane and lane.metal or (spGetTeamResources and spGetTeamResources(playerTeam, "metal")) or 0
 	if curMetal < cost then
-		emitEvent("warn", "Not enough Metal for " .. (tower.name or defName) .. " (" .. tostring(cost) .. " M required)")
+		emitEvent("warn", "Not enough Metal for " .. (tower.name or defName) .. " (" .. tostring(cost) .. " M required)", laneId)
 		return nil, "insufficient_metal"
 	end
 
-	if cost > 0 and spUseTeamResource then
+	if not lane and cost > 0 and spUseTeamResource then
 		local used = spUseTeamResource(playerTeam, "metal", cost)
 		if used == false then
-			emitEvent("warn", "Not enough Metal for " .. (tower.name or defName))
+			emitEvent("warn", "Not enough Metal for " .. (tower.name or defName), laneId)
 			return nil, "insufficient_metal"
 		end
 	end
@@ -607,13 +626,13 @@ local function buildTower(defName, wx, wz, facing)
 	local wy = (spGetGroundHeight and spGetGroundHeight(snapX, snapZ)) or (arena and arena.padH) or 0
 	local f = mathFloor(tonumber(facing) or 0) % 4
 	td.spawningTdUnit = true
-	local unitID = spCreateUnit(ud.id, snapX, wy, snapZ, f, playerTeam, false)
+	local unitID = spCreateUnit(ud.id, snapX, wy, snapZ, f, lane and lane.team or playerTeam, false)
 	td.spawningTdUnit = false
 	if not unitID then
-		if cost > 0 and spAddTeamResource then
+		if not lane and cost > 0 and spAddTeamResource then
 			spAddTeamResource(playerTeam, "metal", cost)
 		end
-		emitEvent("warn", "Failed to spawn " .. (tower.name or defName))
+		emitEvent("warn", "Failed to spawn " .. (tower.name or defName), laneId)
 		return nil, "create_failed"
 	end
 
@@ -648,6 +667,12 @@ local function buildTower(defName, wx, wz, facing)
 	}
 
 	towers[unitID] = meta
+	if lane then
+		td.ChangeMetal(lane, -cost)
+		meta.laneId = lane.id
+		lane.units[unitID] = true
+		spSetUnitRulesParam(unitID, "td_lane", lane.id, PUBLIC_PARAM)
+	end
 	if isSensor then
 		sensorTowers[unitID] = meta
 		if updateStealthCreeps then
@@ -666,18 +691,20 @@ local function buildTower(defName, wx, wz, facing)
 	end
 
 	spawnSafeCeg("commander-spawn", snapX, wy + 12, snapZ)
-	emitEvent("build", "Built " .. meta.name .. " (-" .. tostring(cost) .. " M)")
+	emitEvent("build", "Built " .. meta.name .. " (-" .. tostring(cost) .. " M)", laneId)
 	return unitID, "ok"
 end
 
-local function levelUpTower(unitID)
+local function levelUpTower(unitID, laneId)
 	local td = getTD()
+	local lane = td.lanes and td.lanes[laneId]
+	if td.versus and (not lane or lane.lives <= 0) then return false, "invalid_lane" end
 	if td.gameOver then
 		return false, "game_over"
 	end
 	local uid = tonumber(unitID)
 	local meta = uid and towers[uid]
-	if not meta or not isUnitAlive(uid) then
+	if not meta or (lane and meta.laneId ~= lane.id) or not isUnitAlive(uid) then
 		return false, "invalid_tower"
 	end
 
@@ -692,18 +719,18 @@ local function levelUpTower(unitID)
 
 	if rank >= maxRank then
 		syncTowerUnitParams(uid, meta)
-		emitEvent("warn", meta.name .. " is already at max Rank " .. tostring(maxRank))
+		emitEvent("warn", meta.name .. " is already at max Rank " .. tostring(maxRank), laneId)
 		return false, "max_rank"
 	end
 
 	local cost = catalog.getLevelUpCost(meta.defName, rank, exp)
-	local curMetal = (spGetTeamResources and spGetTeamResources(playerTeam, "metal")) or 0
+	local curMetal = lane and lane.metal or (spGetTeamResources and spGetTeamResources(playerTeam, "metal")) or 0
 	if curMetal < cost then
-		emitEvent("warn", "Need " .. tostring(cost) .. " M to level up " .. meta.name)
+		emitEvent("warn", "Need " .. tostring(cost) .. " M to level up " .. meta.name, laneId)
 		return false, "insufficient_metal"
 	end
 
-	if cost > 0 and spUseTeamResource then
+	if not lane and cost > 0 and spUseTeamResource then
 		local used = spUseTeamResource(playerTeam, "metal", cost)
 		if used == false then
 			return false, "insufficient_metal"
@@ -717,6 +744,7 @@ local function levelUpTower(unitID)
 		spSetUnitExperience(uid, targetExp)
 	end
 
+	if lane then td.ChangeMetal(lane, -cost) end
 	meta.rank = targetRank
 	meta.exp = targetExp
 	meta.pendingXp = 0
@@ -730,24 +758,29 @@ local function levelUpTower(unitID)
 
 	local wy = (spGetGroundHeight and spGetGroundHeight(meta.x, meta.z)) or 0
 	spawnSafeCeg("commander-levelup", meta.x, wy + 18, meta.z)
-	emitEvent("levelup", meta.name .. " upgraded to Rank " .. tostring(targetRank) .. " (-" .. tostring(cost) .. " M)")
+	emitEvent("levelup", meta.name .. " upgraded to Rank " .. tostring(targetRank) .. " (-" .. tostring(cost) .. " M)", laneId)
 	return true, targetRank, cost
 end
 
-local function sellTower(unitID)
+local function sellTower(unitID, laneId)
 	local td = getTD()
+	local lane = td.lanes and td.lanes[laneId]
+	if td.versus and (not lane or lane.lives <= 0) then return false, "invalid_lane" end
 	if td.gameOver then
 		return false, "game_over"
 	end
 	local uid = tonumber(unitID)
 	local meta = uid and towers[uid]
-	if not meta or not isUnitAlive(uid) then
+	if not meta or (lane and meta.laneId ~= lane.id) or not isUnitAlive(uid) then
 		return false, "invalid_tower"
 	end
 
 	local catalog = getCatalog()
 	local refund = catalog.getSellRefund(meta.defName, meta.investedMetal)
-	if refund > 0 and spAddTeamResource then
+	if lane then
+		td.ChangeMetal(lane, refund)
+		lane.units[uid] = nil
+	elseif refund > 0 and spAddTeamResource then
 		spAddTeamResource(playerTeam, "metal", refund)
 	end
 
@@ -760,7 +793,7 @@ local function sellTower(unitID)
 		spDestroyUnit(uid, false, true)
 	end
 
-	emitEvent("sell", "Sold " .. name .. " (+" .. tostring(refund) .. " M)")
+	emitEvent("sell", "Sold " .. name .. " (+" .. tostring(refund) .. " M)", laneId)
 	return true, refund
 end
 
@@ -769,7 +802,8 @@ local function recordCreepKill(attackerID, creepMeta)
 		return
 	end
 	local meta = towers[attackerID]
-	if not meta or not isUnitAlive(attackerID) then
+	if not meta or not isUnitAlive(attackerID)
+		or (meta.laneId and meta.laneId ~= creepMeta.laneId) then
 		return
 	end
 	meta.kills = (meta.kills or 0) + 1
@@ -790,6 +824,10 @@ local function consumeCreepLastAttacker(creepUnitID)
 	end
 	local attacker = creepLastAttacker[creepUnitID]
 	creepLastAttacker[creepUnitID] = nil
+	if type(attacker) == "table" then
+		if towers[attacker.unitID] == attacker then return attacker.unitID end
+		return nil
+	end
 	return attacker
 end
 
@@ -800,6 +838,8 @@ local function setStealthCreepRevealed(unitID, revealed)
 	if not unitID or not isUnitAlive(unitID) then
 		return
 	end
+	local creep = getTD().creeps[unitID]
+	if creep then creep.revealed = revealed end
 	if revealed then
 		if GG and GG.SetWantedCloaked then
 			GG.SetWantedCloaked(unitID, 0)
@@ -854,10 +894,11 @@ updateStealthCreeps = function(curFrame)
 			if not revealed and spGetUnitPosition then
 				local cx, _, cz = spGetUnitPosition(unitID)
 				if cx and cz then
+					local creep = getTD().creeps[unitID]
 					for sUid, sMeta in pairs(sensorTowers) do
 						if not isUnitAlive(sUid) then
 							sensorTowers[sUid] = nil
-						else
+						elseif not sMeta.laneId or (creep and sMeta.laneId == creep.laneId) then
 							local r = sMeta.detectorRadius or DEFAULT_DETECTOR_RADIUS
 							local dx = cx - sMeta.x
 							local dz = cz - sMeta.z
@@ -929,6 +970,33 @@ function gadget:Initialize()
 		return statsTotalMetalEarned
 	end
 
+	if tostring(modOpts.td_variant) == "versus" then
+		local init = VFS.Include("luarules/configs/zzz_td_versus.lua")
+		init(td, modOpts)
+		if td.launchError then return end
+		statsTotalMetalEarned = startMetal * #td.lanes
+		if gadgetHandler.RegisterAllowCommand then gadgetHandler:RegisterAllowCommand(CMD.ANY) end
+		local watched = {}
+		for _, tower in ipairs(catalog.towerList) do
+			local def = UnitDefNames[tower.id]
+			for _, weapon in ipairs(def and def.weapons or {}) do
+				local id = weapon.weaponDef
+				if id and not watched[id] then
+					watched[id] = true
+					if gadgetHandler.RegisterWeaponTarget then
+						gadgetHandler:RegisterWeaponTarget(id)
+					else
+						Script.SetWatchAllowTarget(id, true)
+					end
+					if gadgetHandler.RegisterProjectile then
+						gadgetHandler:RegisterProjectile(id)
+					else
+						Script.SetWatchProjectile(id, true)
+					end
+				end
+			end
+		end
+	end
 	if spSetGameRulesParam then
 		spSetGameRulesParam("td_stats_kills", 0, PUBLIC_PARAM)
 		spSetGameRulesParam("td_stats_leaks", 0, PUBLIC_PARAM)
@@ -936,6 +1004,19 @@ function gadget:Initialize()
 		spSetGameRulesParam("td_stats_total_metal_earned", statsTotalMetalEarned, PUBLIC_PARAM)
 		spSetGameRulesParam("td_last_event", "0:init:Tower Defense initialized", PUBLIC_PARAM)
 		spSetGameRulesParam("td_catalog_json", encodeCatalogJson(catalog), PUBLIC_PARAM)
+	end
+end
+
+-- A native /resign turns an active player into a spectator. A disconnect
+-- merely clears the active flag and must leave that player's lane untouched.
+function gadget:PlayerChanged(playerID)
+	local td = getTD()
+	if not gameStarted or td.gameOver or not td.lanes then return end
+	local _, connected, spectator = spGetPlayerInfo(playerID, false)
+	if connected and spectator then
+		for _, lane in ipairs(td.lanes) do
+			if lane.playerId == playerID then td.SetLives(lane, 0) end
+		end
 	end
 end
 
@@ -978,7 +1059,7 @@ function gadget:GameFrame(frame)
 		refreshTeamEconomy(not initialMetalSet)
 		-- Re-apply startMetal at frame >= 1 so stock BAR game_team_resources.lua (layer 1 GameStart)
 		-- cannot overwrite td_start_metal with stock startmetal=1000.
-		if frame >= 1 and not frame1MetalApplied and statsTowersBuilt == 0 then
+		if not getTD().versus and frame >= 1 and not frame1MetalApplied and statsTowersBuilt == 0 then
 			frame1MetalApplied = true
 			if spSetTeamResource then
 				spSetTeamResource(playerTeam, "m", startMetal)
@@ -1024,7 +1105,7 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 		return
 	end
 	local frame = (spGetGameFrame and spGetGameFrame()) or 0
-	if frame <= 5 and (unitTeam == playerTeam or unitTeam == creepTeam) then
+	if frame <= 5 and (unitTeam == playerTeam or unitTeam == creepTeam or (td.laneByTeam and td.laneByTeam[unitTeam])) then
 		local creepsMap = td.creeps or {}
 		local wallsMap = td.wallUnits or {}
 		if not towers[unitID] and not creepsMap[unitID] and not wallsMap[unitID] then
@@ -1040,6 +1121,10 @@ function gadget:UnitDestroyed(unitID)
 	if not active then
 		return
 	end
+	local tower = towers[unitID]
+	if tower and tower.laneId then
+		getTD().lanes[tower.laneId].units[unitID] = nil
+	end
 	towers[unitID] = nil
 	sensorTowers[unitID] = nil
 	stealthCreeps[unitID] = nil
@@ -1054,10 +1139,36 @@ function gadget:AllowFeatureCreation()
 	return false
 end
 
+function gadget:AllowUnitTransfer()
+	return not active or not getTD().versus
+end
+
+function gadget:AllowResourceTransfer()
+	return not active or not getTD().versus
+end
+
+function gadget:ProjectileCreated(projectileID, ownerID)
+	if active and getTD().versus then projectileOwners[projectileID] = towers[ownerID] end
+end
+
+function gadget:ProjectileDestroyed(projectileID)
+	projectileOwners[projectileID] = nil
+end
+
+function gadget:AllowWeaponTarget(attackerID, targetID)
+	if not active or not getTD().versus then return true end
+	local td = getTD()
+	local tower, creep = towers[attackerID], td.creeps[targetID]
+	return not td.gameOver and tower ~= nil and creep ~= nil and tower.laneId == creep.laneId
+		and td.lanes[tower.laneId].lives > 0 and (not creep.isStealth or creep.revealed == true)
+end
+
 function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID)
 	if not active then
 		return true
 	end
+	local td = getTD()
+	if td.laneByTeam and td.laneByTeam[unitTeam] then return false end
 	if CMD_SELFD and cmdID == CMD_SELFD and unitTeam == playerTeam and towers[unitID] then
 		return false
 	end
@@ -1075,13 +1186,26 @@ function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, w
 		return 0, 0
 	end
 
-	if attackerID and attackerTeam == playerTeam and unitTeam == creepTeam then
+	if td.versus then
+		-- Bare explosions and orphaned shots must never bypass lane isolation.
+		local tower = towers[attackerID]
+		local owner = projectileOwners[projectileID]
+		local creep = td.creeps[unitID]
+		if td.gameOver or not creep or not tower or (owner and owner ~= tower)
+			or tower.laneId ~= creep.laneId or td.lanes[creep.laneId].lives <= 0
+			or td.lanes[tower.laneId].team ~= attackerTeam
+			or (creep.isStealth and not creep.revealed) then
+			return 0, 0
+		end
+	end
+
+	if attackerID and (td.versus or attackerTeam == playerTeam) and unitTeam == creepTeam then
 		local meta = towers[attackerID]
 		if meta then
 			local mult = 1.0 + 0.10 * (meta.rank or 0)
 			local scaled = (damage or 0) * mult
 			if not paralyzer and scaled > 0 then
-				creepLastAttacker[unitID] = attackerID
+				creepLastAttacker[unitID] = td.versus and meta or attackerID
 				meta.damageDealt = (meta.damageDealt or 0) + scaled
 				local tEntry = ensureTowerTelemetry(meta.defName)
 				tEntry.totalDamage = tEntry.totalDamage + scaled
@@ -1120,26 +1244,32 @@ function gadget:RecvLuaMsg(msg, playerID)
 		return
 	end
 
+	local td = getTD()
+	local laneId = td.PlayerLane and td.PlayerLane(playerID)
+	if laneId and msg == "td_resign" then
+		td.SetLives(td.lanes[laneId], 0)
+		return
+	end
 	local defName, wxStr, wzStr, fStr = stringMatch(msg, "^td_build:([^:]+):([^:]+):([^:]+):?([^:]*)$")
 	if defName then
 		local wx = tonumber(wxStr)
 		local wz = tonumber(wzStr)
 		local facing = tonumber(fStr) or 0
-		if isFiniteNumber(wx) and isFiniteNumber(wz) then
-			buildTower(defName, wx, wz, facing)
+		if isFiniteNumber(wx) and isFiniteNumber(wz) and isFiniteNumber(facing) then
+			buildTower(defName, wx, wz, facing, laneId)
 		end
 		return
 	end
 
 	local lvlUnitStr = stringMatch(msg, "^td_levelup:(%d+)$")
 	if lvlUnitStr then
-		levelUpTower(tonumber(lvlUnitStr))
+		levelUpTower(tonumber(lvlUnitStr), laneId)
 		return
 	end
 
 	local sellUnitStr = stringMatch(msg, "^td_sell:(%d+)$")
 	if sellUnitStr then
-		sellTower(tonumber(sellUnitStr))
+		sellTower(tonumber(sellUnitStr), laneId)
 		return
 	end
 end

@@ -346,6 +346,29 @@ async function runHeadlessTdMatch({
     };
     const modOptLines = Object.entries(mergedModOpts).map(([k, v]) => `        ${k}=${v};`);
 
+    const defenders = Number(mergedModOpts.td_creep_team);
+    const teamSections = [];
+    for (let id = 0; id <= defenders; id++) {
+      const creep = id === defenders;
+      teamSections.push(
+        `    [TEAM${id}]`,
+        '    {',
+        '        TeamLeader=0;',
+        `        AllyTeam=${creep ? 1 : 0};`,
+        `        Side=${creep ? 'Cortex' : 'Armada'};`,
+        `        RGBColor=${creep ? '0.95 0.22 0.24' : '0.2 0.65 1.0'};`,
+        '    }',
+        `    [AI${id}]`,
+        '    {',
+        `        Name=${creep ? 'TD_Creeps' : 'TD_Defenders' + id};`,
+        '        ShortName=NullAI;',
+        `        Version=${nullAiVersion};`,
+        `        Team=${id};`,
+        '        Host=0;',
+        '    }',
+      );
+    }
+
     const scriptTxt = [
       '[GAME]',
       '{',
@@ -366,36 +389,7 @@ async function runHeadlessTdMatch({
       '        Name=TDVerifier;',
       '        Spectator=1;',
       '    }',
-      '    [TEAM0]',
-      '    {',
-      '        TeamLeader=0;',
-      '        AllyTeam=0;',
-      '        Side=Armada;',
-      '        RGBColor=0.2 0.65 1.0;',
-      '    }',
-      '    [TEAM1]',
-      '    {',
-      '        TeamLeader=0;',
-      '        AllyTeam=1;',
-      '        Side=Cortex;',
-      '        RGBColor=0.95 0.22 0.24;',
-      '    }',
-      '    [AI0]',
-      '    {',
-      '        Name=TD_Defenders;',
-      '        ShortName=NullAI;',
-      `        Version=${nullAiVersion};`,
-      '        Team=0;',
-      '        Host=0;',
-      '    }',
-      '    [AI1]',
-      '    {',
-      '        Name=TD_Creeps;',
-      '        ShortName=NullAI;',
-      `        Version=${nullAiVersion};`,
-      '        Team=1;',
-      '        Host=0;',
-      '    }',
+      ...teamSections,
       '    [ALLYTEAM0]',
       '    {',
       '        NumAllies=0;',
@@ -3187,6 +3181,46 @@ function runUiAuditScenario(env) {
 // Main CLI Entrypoint
 // ---------------------------------------------------------------------------
 
+async function runVersusScenario(env, count) {
+  const id = `td-versus-${count}`;
+  // Only substitute player identity lookups in the test overlay. The verifier
+  // remains a real spectator and never gets a production command bypass.
+  const config = 'luarules/configs/zzz_td_versus.lua';
+  const identities = `local Spring = setmetatable({
+    GetPlayerList = function(team) return {11 + team} end,
+    GetPlayerInfo = function(id)
+      if id >= 11 and id < 11 + ${count} then return "Player" .. id, true, false, id - 11 end
+      return Spring.GetPlayerInfo(id, false)
+    end,
+  }, {__index=Spring})
+`;
+  const result = await runHeadlessTdMatch({
+    scenarioId: id,
+    label: `${count} independent defenders, ${count === 2 ? 'default settings' : 'sabotage enabled'}`,
+    observerFileName: 'zzz_verify_td_versus.lua',
+    observerLua: fs.readFileSync(path.join(__dirname, 'verify-td-versus.lua'), 'utf8'),
+    extraZipEntries: [{
+      path: config,
+      data: Buffer.from(identities + fs.readFileSync(path.join(repoRoot, 'mutators/tower-defense', config), 'utf8')),
+    }],
+    modOptions: {
+      td_layout: 'versus', td_variant: 'versus', td_wave_preset: 'endless',
+      td_prep_mode: 'timed', td_prep_seconds: '3', td_lives: '4', td_start_metal: '2000',
+      td_creep_team: String(count),
+      td_team_lanes: Array.from({ length: count }, (_, i) => `${i}:${i + 1}`).join(','),
+      ...(count === 2 ? {} : { td_sabotage: '1' }),
+    },
+    timeoutMs: 60000,
+    env,
+  });
+  const errors = scanInfologErrors(result.infolog);
+  const status = result.infolog.match(/TDV_VERSUS .*/)?.[0];
+  console.log('  ' + (status ?? result.spawnError ?? 'Observer did not finish'));
+  if (errors.length) console.error(errors.slice(0, 5));
+  const ok = !result.timedOut && !errors.length && !!status?.startsWith('TDV_VERSUS PASS');
+  return { id, ok, elapsedSec: result.elapsedSec };
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   let keepSandbox = false;
@@ -3204,6 +3238,7 @@ async function main() {
           'Usage: npm run verify:td -- [scenario ...] [options]',
           '',
           'Scenarios:',
+          '  td-versus          Two to four isolated lanes, elimination and sabotage [alias: versus]',
           '  td-mechanics        Core TD mechanics in real spring-headless [alias: mechanics]',
           '  td-balance-endless  Smart bot endless survival balance playtest [alias: balance, endless]',
           '  td-skyfair         Whaletail Pier and both Skyfair openings [alias: skyfair]',
@@ -3255,6 +3290,7 @@ async function main() {
     'skyfair-standard30': 'td-skyfair-standard30',
     'skyfair-endless': 'td-skyfair-endless',
     'skyfair-all': 'td-skyfair-all',
+    versus: 'td-versus',
     mechanics: 'td-mechanics',
     balance: 'td-balance-endless',
     endless: 'td-balance-endless',
@@ -3268,7 +3304,9 @@ async function main() {
     'td-skyfair-splits',
     'td-skyfair-no-aa',
   ];
+  const versusIds = ['td-versus-2', 'td-versus-3', 'td-versus-4'];
   const groupExpansions = {
+    'td-versus': versusIds,
     'td-skyfair': skyfairCoreIds,
     'td-skyfair-all': [
       ...skyfairCoreIds,
@@ -3277,6 +3315,7 @@ async function main() {
     ],
   };
   const individualIds = new Set([
+    ...versusIds,
     'td-mechanics',
     'td-balance-endless',
     'td-ui-audit',
@@ -3284,7 +3323,7 @@ async function main() {
     'td-skyfair-standard30',
     'td-skyfair-endless',
   ]);
-  const defaultIds = ['td-mechanics', 'td-balance-endless', 'td-ui-audit', ...skyfairCoreIds];
+  const defaultIds = ['td-mechanics', 'td-balance-endless', 'td-ui-audit', ...skyfairCoreIds, ...versusIds];
 
   let selected = defaultIds;
   if (rawFilters.length > 0) {
@@ -3364,7 +3403,9 @@ async function main() {
 
   const results = [];
   for (const id of selected) {
-    if (id === 'td-mechanics') {
+    if (versusIds.includes(id)) {
+      results.push(await runVersusScenario(env, Number(id.at(-1))));
+    } else if (id === 'td-mechanics') {
       results.push(await runMechanicsScenario(env));
     } else if (id === 'td-balance-endless') {
       results.push(await runBalanceEndlessScenario(env, { maxWaves, maxFrames }));

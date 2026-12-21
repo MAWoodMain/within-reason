@@ -89,6 +89,7 @@ local laneIds = {}
 local creeps = {}         -- [unitID] = creepMeta
 local activeCreepCount = 0
 local spawnQueue = {}     -- array of pending creep spawn entries
+local raidQueue = {}      -- extra spawns never alter the base schedule
 local nextWavePlan = nil  -- pre-generated plan for currentWave + 1
 local telemetryWaves = {}
 local activeWaveTelemetry = nil
@@ -190,7 +191,10 @@ local function refreshLaneIds()
 	local arena = getTD().arena
 	if arena and arena.lanes then
 		for lid in pairs(arena.lanes) do
-			laneIds[#laneIds + 1] = lid
+			local td = getTD()
+			if not td.versus or (td.lanes and td.lanes[lid] and td.lanes[lid].lives > 0) then
+				laneIds[#laneIds + 1] = lid
+			end
 		end
 		table.sort(laneIds)
 	end
@@ -198,7 +202,7 @@ end
 
 local function updateCreepsAliveParam()
 	if spSetGameRulesParam then
-		spSetGameRulesParam("td_creeps_alive", activeCreepCount + #spawnQueue, PUBLIC_PARAM)
+		spSetGameRulesParam("td_creeps_alive", activeCreepCount + #spawnQueue + #raidQueue, PUBLIC_PARAM)
 	end
 end
 
@@ -237,7 +241,7 @@ local function emitTdTelemetry(curFrame, outcomeStr)
 	local wavesPayload = (GG.WR_JsonArray and GG.WR_JsonArray(telemetryWaves)) or telemetryWaves
 	local towersPayload = (td.GetTowerTelemetrySummary and td.GetTowerTelemetrySummary()) or {}
 	local abilitiesPayload = (td.GetAbilityTelemetryCounts and td.GetAbilityTelemetryCounts()) or { empCasts = 0, junoCasts = 0 }
-	GG.WR_EmitTelemetry({
+	local payload = {
 		gameMode = "td",
 		gameFrame = f,
 		durationSec = mathFloor(f / SIM_FPS),
@@ -247,7 +251,16 @@ local function emitTdTelemetry(curFrame, outcomeStr)
 		waves = wavesPayload,
 		towers = towersPayload,
 		abilities = abilitiesPayload,
-	})
+	}
+	if td.versus then
+		payload.variant = "versus"
+		payload.sabotage = td.sabotage
+		payload.laneResults = td.Standings(td)
+		payload.winnerLane = td.winnerLane
+		local winner = td.lanes[td.winnerLane]
+		if winner then payload.winner = winner.playerName end
+	end
+	GG.WR_EmitTelemetry(payload)
 end
 
 --------------------------------------------------------------------------------
@@ -814,6 +827,8 @@ local function spawnCreepEntry(entry)
 		return nil
 	end
 
+	local defender = td.lanes and td.lanes[entry.laneId]
+	if defender and defender.lives <= 0 then return nil end
 	local lane = arena.lanes[entry.laneId]
 	if not lane or not lane.waypoints or #lane.waypoints == 0 then
 		return nil
@@ -863,12 +878,15 @@ local function spawnCreepEntry(entry)
 	local nativeBase = readEngineBaseSpeed(unitID, isAir, (entry.creepDef and entry.creepDef.baseSpeed) or ud.speed or 70)
 	local speedMult = entry.speedMult or 1.0
 	local scaledSpeed = nativeBase * speedMult
-	if speedMult > 1.001 then
+	if not defender and speedMult > 1.001 then
 		applyEngineSpeed(unitID, isAir, scaledSpeed)
 	end
 
 	-- Pacifist movement orders
-	if spGiveOrderToUnit then
+	if defender then
+		Spring.MoveCtrl.Enable(unitID)
+		Spring.MoveCtrl.SetNoBlocking(unitID, true)
+	elseif spGiveOrderToUnit then
 		if CMD_MOVE_STATE then
 			spGiveOrderToUnit(unitID, CMD_MOVE_STATE, { 0 }, 0)
 		end
@@ -893,6 +911,7 @@ local function spawnCreepEntry(entry)
 		creepDef = creepDef,
 		domains = domains,
 		laneId = entry.laneId,
+		senderId = entry.senderId,
 		wpIndex = wpIndex,
 		bounty = entry.bounty or (creepDef and creepDef.baseBounty) or 8,
 		livesCost = (creepDef and creepDef.livesCost) or 1,
@@ -911,6 +930,11 @@ local function spawnCreepEntry(entry)
 	}
 
 	creeps[unitID] = meta
+	if defender then
+		defender.units[unitID] = true
+		spSetUnitRulesParam(unitID, "td_lane", defender.id, PUBLIC_PARAM)
+		if entry.senderId then spSetUnitRulesParam(unitID, "td_sabotage_sender", entry.senderId, PUBLIC_PARAM) end
+	end
 	activeCreepCount = activeCreepCount + 1
 
 	if spSetUnitRulesParam then
@@ -992,8 +1016,17 @@ local function handleCreepLeak(unitID, meta, curFrame)
 
 	local td = getTD()
 	local cost = mathMax(1, mathFloor(meta.livesCost or 1))
-	lives = mathMax(0, lives - cost)
-	if activeWaveTelemetry and not activeWaveTelemetry.recorded then
+	local defender = td.lanes and td.lanes[meta.laneId]
+	if defender then
+		lives = lives - mathMin(cost, defender.lives)
+		td.SetLives(defender, defender.lives - cost)
+		defender.leaks = defender.leaks + 1
+		if meta.senderId then defender.sabotageLeaks = defender.sabotageLeaks + 1 end
+		td.SetLaneParam(defender, "leaks", defender.leaks)
+	else
+		lives = mathMax(0, lives - cost)
+	end
+	if not meta.senderId and activeWaveTelemetry and not activeWaveTelemetry.recorded then
 		local defKey = tostring(meta.defName or "unknown")
 		activeWaveTelemetry.leakedByDef[defKey] = (activeWaveTelemetry.leakedByDef[defKey] or 0) + 1
 		activeWaveTelemetry.livesAfter = lives
@@ -1009,11 +1042,43 @@ local function handleCreepLeak(unitID, meta, curFrame)
 		spDestroyUnit(unitID, false, true)
 	end
 
+	if defender then
+		emitEvent("leak", defender.playerName .. " leaked " .. meta.name .. " (" .. defender.lives .. " lives left)")
+		return
+	end
 	emitEvent("leak", meta.name .. " leaked! (-" .. tostring(cost) .. " lives, " .. tostring(lives) .. " left)")
 
 	if lives <= 0 then
 		triggerDefeat(curFrame)
 	end
+end
+
+-- Use the same path distance per tick in every quadrant. Native pathfinding,
+-- unit-ID navigation buckets and collision avoidance would break frame ties.
+local function moveVersusCreep(unitID, meta, frame)
+	local td = getTD()
+	local path = td.arena.lanes[meta.laneId].waypoints
+	local waypoint = path[meta.wpIndex]
+	local dx, dz = waypoint.x - meta.lastX, waypoint.z - meta.lastZ
+	local distance = math.sqrt(dx * dx + dz * dz)
+	local slow = td.slowedCreeps[unitID]
+	local speed = slow and slow.untilFrame > frame and slow.speed or meta.baseSpeed
+	local step = Spring.GetUnitIsStunned(unitID) and 0 or speed / SIM_FPS
+	local y = td.arena.baseH + (meta.isAir and 90 or 1)
+	local ctrl = Spring.MoveCtrl
+	ctrl.SetPosition(unitID, meta.lastX, y, meta.lastZ)
+	if distance <= step then
+		if meta.wpIndex == #path then
+			handleCreepLeak(unitID, meta, frame)
+			return
+		end
+		meta.wpIndex = meta.wpIndex + 1
+	else
+		dx, dz = dx * step / distance, dz * step / distance
+	end
+	if step > 0 then ctrl.SetHeading(unitID, Spring.GetHeadingFromVector(dx, dz)) end
+	ctrl.SetVelocity(unitID, dx, 0, dz)
+	meta.lastX, meta.lastZ = meta.lastX + dx, meta.lastZ + dz
 end
 
 local function updateCreepNavigation(unitID, meta, curFrame)
@@ -1146,6 +1211,7 @@ local function startNextWave(curFrame)
 	prepRemainingFrames = 0
 	waveAllDispatched = false
 
+	local copies = td.versus and #laneIds or 1
 	local waveCreepCount = 0
 	for i = 1, #plan.entries do
 		waveCreepCount = waveCreepCount + (plan.entries[i].count or 0)
@@ -1159,8 +1225,8 @@ local function startNextWave(curFrame)
 	activeWaveTelemetry = {
 		wave = currentWave,
 		domains = domainsCopy,
-		totalHp = plan.totalHp or 0,
-		count = waveCreepCount,
+		totalHp = (plan.totalHp or 0) * copies,
+		count = waveCreepCount * copies,
 		livesBefore = lives,
 		livesAfter = lives,
 		leakedByDef = {},
@@ -1177,15 +1243,14 @@ local function startNextWave(curFrame)
 
 	for i = 1, #plan.entries do
 		local entry = plan.entries[i]
-			local stagger = mathMax(4, mathFloor(entry.stagger or 14))
-			for cIdx = 1, entry.count do
+		local stagger = mathMax(4, mathFloor(entry.stagger or 14))
+		for cIdx = 1, entry.count do
+			-- One rotation per base creep in Versus, one lane per creep in co-op.
+			for copy = 1, copies do
 				laneCursor = laneCursor + 1
 				local lid = laneIds[((laneCursor - 1) % #laneIds) + 1]
 				local spawnFrame = laneNextFrame[lid]
 				laneNextFrame[lid] = spawnFrame + stagger
-
-				-- Small deterministic perpendicular spread so creeps don't stack identically
-				local spread = ((cIdx % 3) - 1) * 14
 				spawnQueue[#spawnQueue + 1] = {
 					frame = spawnFrame,
 					laneId = lid,
@@ -1196,11 +1261,13 @@ local function startNextWave(curFrame)
 					bountyMult = plan.bountyMult,
 					speedMult = plan.speedMult,
 					creepDef = entry.creepDef,
-					jitterX = spread,
+					jitterX = ((cIdx % 3) - 1) * 14,
 					jitterZ = ((cIdx % 2) == 0) and 8 or -8,
 				}
 			end
+		end
 	end
+	if td.versus then td.ScheduleOrders(td, raidQueue, plan, curFrame) end
 
 	if spSetGameRulesParam then
 		spSetGameRulesParam("td_state", state, PUBLIC_PARAM)
@@ -1230,7 +1297,16 @@ local function enterPrepAfterWave(curFrame)
 	end
 	local clearBonus = mathFloor(baseClear * diffBounty + 0.5)
 
-	if clearBonus > 0 and spAddTeamResource then
+	if td.versus then
+		for _, lane in ipairs(td.lanes) do
+			if lane.lives > 0 then
+				lane.wavesSurvived = currentWave
+				td.SetLaneParam(lane, "waves_survived", currentWave)
+				td.ChangeMetal(lane, clearBonus)
+				td.AddMetalEarned(clearBonus)
+			end
+		end
+	elseif clearBonus > 0 and spAddTeamResource then
 		spAddTeamResource(td.playerTeam or 0, "metal", clearBonus)
 		if td.AddMetalEarned then
 			td.AddMetalEarned(clearBonus)
@@ -1266,7 +1342,7 @@ end
 
 local function sendWaveNow()
 	local td = getTD()
-	if td.gameOver or state ~= "PREP" then
+	if td.versus or td.gameOver or state ~= "PREP" then
 		return false, "not_in_prep"
 	end
 
@@ -1290,6 +1366,7 @@ local function sendWaveNow()
 end
 
 local function setPrepMode(newMode)
+	if getTD().versus then return false, "timed_only" end
 	local m = tostring(newMode or "")
 	if m ~= "timed" and m ~= "manual" and m ~= "auto" then
 		return false, "invalid_prep_mode"
@@ -1340,12 +1417,23 @@ function gadget:Initialize()
 		td.catalog = catalog
 	end
 
+	if td.launchError then
+		td.gameOver = true
+		state = "DRAW"
+		spSetGameRulesParam("td_state", state, PUBLIC_PARAM)
+		gameOverAtFrame = GAME_OVER_DELAY_FRAMES
+		return
+	end
 	totalWaves = (catalog.wavePreset and catalog.wavePreset.waves) or 30
 	lives = mathMax(1, mathFloor(tonumber(modOpts.td_lives) or (catalog.difficulty and catalog.difficulty.lives) or 20))
 	maxLives = lives
+	if td.versus then
+		totalWaves = 0
+		lives = lives * #td.lanes
+	end
 	prepSeconds = mathMax(3, mathFloor(tonumber(modOpts.td_prep_seconds) or 20))
 
-	local rawPrepMode = tostring(modOpts.td_prep_mode or "timed")
+	local rawPrepMode = td.versus and "timed" or tostring(modOpts.td_prep_mode or "timed")
 	if rawPrepMode == "timed" or rawPrepMode == "manual" or rawPrepMode == "auto" then
 		prepMode = rawPrepMode
 	else
@@ -1401,6 +1489,89 @@ function gadget:GameStart()
 	publishNextWavePreview(1)
 end
 
+local function dispatch(queue, frame)
+	local i, before = 1, #queue
+	while i <= #queue do
+		local item = queue[i]
+		if item.frame <= frame then
+			spawnCreepEntry(item)
+			queue[i] = queue[#queue]
+			queue[#queue] = nil
+		else
+			i = i + 1
+		end
+	end
+	if before ~= #queue then updateCreepsAliveParam() end
+end
+
+local function clearLane(td, lane)
+	td.CancelOrders(lane)
+	for _, queue in ipairs({ spawnQueue, raidQueue }) do
+		for i = #queue, 1, -1 do
+			if queue[i].laneId == lane.id then
+				queue[i] = queue[#queue]
+				queue[#queue] = nil
+			end
+		end
+	end
+	local units = {}
+	for uid in pairs(lane.units) do units[#units + 1] = uid end
+	for _, uid in ipairs(units) do
+		if isUnitAlive(uid) then spDestroyUnit(uid, false, true) end
+	end
+	updateCreepsAliveParam()
+end
+
+-- Collect the whole frame before assigning ranks. No awards, children or
+-- additional leaks are generated when an eliminated lane is removed.
+local function resolveEliminations(td, frame)
+	local survivors, last, sum = 0, nil, 0
+	for _, lane in ipairs(td.lanes) do
+		if lane.lives > 0 then
+			survivors = survivors + 1
+			last = lane
+			sum = sum + lane.lives
+		end
+	end
+	if lives ~= sum then
+		lives = sum
+		spSetGameRulesParam("td_lives", lives, PUBLIC_PARAM)
+	end
+	for _, lane in ipairs(td.lanes) do
+		if lane.lives == 0 and not lane.eliminatedFrame then
+			lane.placement = survivors + 1
+			lane.eliminatedFrame = frame
+			td.SetLaneParam(lane, "eliminated_frame", frame)
+			td.SetLaneParam(lane, "placement", lane.placement)
+			clearLane(td, lane)
+			emitEvent("eliminated", lane.playerName .. " finished in place " .. lane.placement)
+		end
+	end
+	if survivors > 1 then return false end
+	td.gameOver = true
+	td.winnerLane = last and last.id or 0
+	for uid in pairs(creeps) do
+		if isUnitAlive(uid) then Spring.MoveCtrl.SetVelocity(uid, 0, 0, 0) end
+	end
+	if last then
+		last.placement = 1
+		td.SetLaneParam(last, "placement", 1)
+		gameOverWinnerAllyTeam = td.playerAllyTeam
+	end
+	state = last and "VICTORY" or "DRAW"
+	prepRemainingFrames = 0
+	spawnQueue, raidQueue = {}, {}
+	spSetGameRulesParam("td_winner_lane", td.winnerLane, PUBLIC_PARAM)
+	spSetGameRulesParam("td_state", state, PUBLIC_PARAM)
+	spSetGameRulesParam("td_prep_remaining_frames", 0, PUBLIC_PARAM)
+	updateCreepsAliveParam()
+	emitEvent("result", last and last.playerName .. " wins!" or "Draw! Final defenders tied for first.")
+	finalizeActiveWaveTelemetry(frame)
+	emitTdTelemetry(frame, last and "victory" or "draw")
+	gameOverAtFrame = frame + GAME_OVER_DELAY_FRAMES
+	return true
+end
+
 function gadget:GameFrame(frame)
 	if not active then
 		return
@@ -1410,8 +1581,8 @@ function gadget:GameFrame(frame)
 	if gameOverAtFrame and frame >= gameOverAtFrame then
 		local winner = gameOverWinnerAllyTeam
 		gameOverAtFrame = nil
-		if spGameOver and winner ~= nil then
-			spGameOver({ winner })
+		if spGameOver then
+			spGameOver(winner and { winner } or {})
 		end
 		return
 	end
@@ -1420,34 +1591,18 @@ function gadget:GameFrame(frame)
 		return
 	end
 
-	-- Process scheduled creep spawns (and deferred splitInto spawns)
-	if #spawnQueue > 0 then
-		local i = 1
-		local spawnedAnyNow = false
-		while i <= #spawnQueue do
-			local item = spawnQueue[i]
-			if item.frame <= frame then
-				spawnCreepEntry(item)
-				spawnQueue[i] = spawnQueue[#spawnQueue]
-				spawnQueue[#spawnQueue] = nil
-				spawnedAnyNow = true
-			else
-				i = i + 1
-			end
-		end
-		if spawnedAnyNow then
-			updateCreepsAliveParam()
-		end
-	end
-	if state == "WAVE_ACTIVE" and #spawnQueue == 0 then
-		waveAllDispatched = true
+	local td = getTD()
+	dispatch(spawnQueue, frame)
+	dispatch(raidQueue, frame)
+	if state == "WAVE_ACTIVE" then
+		waveAllDispatched = #spawnQueue == 0 and #raidQueue == 0
 	end
 
 	-- Staggered 15-frame bucketed waypoint navigation & leak checks
 	local bucket = frame % NAV_BUCKET_COUNT
 	local navUnits = {}
 	for unitID in pairs(creeps) do
-		if (unitID % NAV_BUCKET_COUNT) == bucket then
+		if td.versus or (unitID % NAV_BUCKET_COUNT) == bucket then
 			navUnits[#navUnits + 1] = unitID
 		end
 	end
@@ -1457,10 +1612,14 @@ function gadget:GameFrame(frame)
 		end
 		local unitID = navUnits[i]
 		local meta = creeps[unitID]
-		if meta then
+		if meta and td.versus then
+			moveVersusCreep(unitID, meta, frame)
+		elseif meta then
 			updateCreepNavigation(unitID, meta, frame)
 		end
 	end
+
+	if td.versus and resolveEliminations(td, frame) then return end
 
 	-- State machine tick
 	if state == "PREP" then
@@ -1480,7 +1639,7 @@ function gadget:GameFrame(frame)
 			end
 		end
 	elseif state == "WAVE_ACTIVE" then
-		if waveAllDispatched and activeCreepCount <= 0 and #spawnQueue == 0 then
+		if waveAllDispatched and activeCreepCount <= 0 and #spawnQueue == 0 and #raidQueue == 0 then
 			enterPrepAfterWave(frame)
 		end
 	end
@@ -1499,9 +1658,18 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 	activeCreepCount = mathMax(0, activeCreepCount - 1)
 
 	local td = getTD()
-	if not meta.leaked and not td.gameOver then
+	local lane = td.lanes and td.lanes[meta.laneId]
+	if lane then lane.units[unitID] = nil end
+	if not meta.leaked and not td.gameOver and (not lane or lane.lives > 0) then
 		local bounty = mathMax(0, mathFloor(meta.bounty or 0))
-		if bounty > 0 and spAddTeamResource then
+		if lane then
+			lane.kills = lane.kills + 1
+			td.SetLaneParam(lane, "kills", lane.kills)
+			if not meta.senderId then
+				td.ChangeMetal(lane, bounty)
+				td.AddMetalEarned(bounty)
+			end
+		elseif bounty > 0 and spAddTeamResource then
 			spAddTeamResource(td.playerTeam or 0, "metal", bounty)
 			if td.AddMetalEarned then
 				td.AddMetalEarned(bounty)
@@ -1539,13 +1707,15 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 				local childBounty = mathMax(1, mathFloor((childDef.baseBounty or 4) * (meta.bountyMult or 1.0) + 0.5))
 				for cIdx = 1, childCount do
 					local angle = (cIdx / childCount) * math.pi * 2
-					spawnQueue[#spawnQueue + 1] = {
+					local queue = meta.senderId and raidQueue or spawnQueue
+					queue[#queue + 1] = {
 						frame = curFrame + 1,
+						senderId = meta.senderId,
 						laneId = meta.laneId,
 						wpIndex = meta.wpIndex,
 						defName = childDef.id,
 						hp = childHp,
-						bounty = childBounty,
+						bounty = meta.senderId and 0 or childBounty,
 						hpMult = meta.hpMult,
 						bountyMult = meta.bountyMult,
 						speedMult = meta.speedMult,
@@ -1571,6 +1741,12 @@ function gadget:RecvLuaMsg(msg, playerID)
 		return
 	end
 
+	if td.versus then
+		if not gameStarted then return end
+		local target, group = stringMatch(msg, "^td_sabotage:(%d):([%w_]+)$")
+		if target then td.SendSabotage(td.PlayerLane(playerID), tonumber(target), group) end
+		return
+	end
 	if msg == "td_send_now" then
 		local frame = (spGetGameFrame and spGetGameFrame()) or 0
 		if not gameStarted and frame <= 0 then

@@ -315,6 +315,7 @@ end
 --------------------------------------------------------------------------------
 local S = {
 	tdActive = false,
+	versus = nil,
 	vsx = 1920,
 	vsy = 1080,
 	scale = 1.0,
@@ -337,12 +338,21 @@ local S = {
 	lastLives = nil,
 	leakFlashUntil = 0,
 	rawLastEvent = "",
+	rawLaneEvent = "",
 	toastKind = "info",
 	toastMsg = "",
 	toastUntil = 0,
 	modalDismissed = false,
 	quitModalOpen = false,
 	lastGameState = "PREP",
+	localLane = nil,
+	sabotageOpen = false,
+	sabotageTarget = nil,
+	sabotageGroup = nil,
+	rawSabotageJson = "",
+	sabotageGroups = {},
+	lastIncoming = nil,
+	resignModalOpen = false,
 }
 
 -- Computed rects for hit-testing & overlap protection
@@ -370,6 +380,19 @@ local R = {
 	quitResumeBtn = nil,
 	quitSettingsBtn = nil,
 	quitConfirmBtn = nil,
+	resignBtn = nil,
+	resignConfirmBtn = nil,
+	resignCancelBtn = nil,
+	standings = nil,
+	laneBtns = {},
+	sabotageBtn = nil,
+	sabotageClose = nil,
+	sabotagePanel = nil,
+	targetPrev = nil,
+	targetNext = nil,
+	groupBtns = {},
+	purchaseBtn = nil,
+	resultsBtn = nil,
 }
 
 --------------------------------------------------------------------------------
@@ -396,8 +419,65 @@ local function strParam(key, fallback)
 	return tostring(v)
 end
 
+local function isVersus()
+	if S.versus ~= nil then return S.versus end
+	local opts = (spGetModOptions and spGetModOptions()) or {}
+	S.versus = tostring(opts.td_variant or strParam("td_variant", "coop")) == "versus"
+	return S.versus
+end
+
+local function laneParam(lane, key, fallback)
+	if not lane then return fallback end
+	return numParam("td_lane_" .. tostring(lane) .. "_" .. key, fallback)
+end
+
+local function laneName(lane)
+	if not lane then return "Spectator" end
+	return strParam("td_lane_" .. tostring(lane) .. "_name", "Lane " .. tostring(lane))
+end
+
+local function getLocalLane()
+	if not isVersus() then return nil end
+	local isSpec = spGetSpectatingState and spGetSpectatingState()
+	if not isSpec and spGetMyTeamID then
+		local team = spGetMyTeamID()
+		if S.localLane and laneParam(S.localLane, "team", -1) == team then return S.localLane end
+		for lane = 1, numParam("td_lane_count", 0) do
+			if laneParam(lane, "team", -1) == team then
+				S.localLane = lane
+				return lane
+			end
+		end
+	end
+	return S.localLane
+end
+
+local function canControl()
+	if not isVersus() then return true end
+	local lane = getLocalLane()
+	local state = strParam("td_state", "PREP")
+	return lane ~= nil and not (spGetSpectatingState and spGetSpectatingState())
+		and laneParam(lane, "eliminated_frame", -1) < 0 and laneParam(lane, "lives", 0) > 0
+		and state ~= "VICTORY" and state ~= "DRAW"
+end
+
+local function laneCooldown(kind)
+	local key = kind .. "_ready_frame"
+	if isVersus() then return laneParam(getLocalLane(), key, 0) end
+	return numParam("td_" .. key, 0)
+end
+
+local function sabotageGroupById(id)
+	for i = 1, #S.sabotageGroups do
+		if tostring(S.sabotageGroups[i].id) == tostring(id) then return S.sabotageGroups[i] end
+	end
+end
+
 local function getPlayerTeamID()
 	local opts = (spGetModOptions and spGetModOptions()) or {}
+	if isVersus() and spGetMyTeamID then
+		return spGetMyTeamID()
+	end
 	local modTeam = tonumber(opts.td_player_team)
 	if modTeam ~= nil then
 		return modTeam
@@ -410,6 +490,7 @@ local function getPlayerTeamID()
 end
 
 local function getCurrentMetal()
+	if isVersus() then return mathFloor(laneParam(getLocalLane(), "metal", 0) + 0.0001) end
 	local tid = getPlayerTeamID()
 	local m = (spGetTeamResources and spGetTeamResources(tid, "metal")) or 0
 	return mathFloor(m + 0.0001)
@@ -451,7 +532,7 @@ local function isPointInsideHud(mx, my)
 	if spIsGUIHidden and spIsGUIHidden() then
 		return false
 	end
-	if S.quitModalOpen then
+	if S.quitModalOpen or S.resignModalOpen or S.sabotageOpen then
 		return true
 	end
 	if R.gameOverModal and not S.modalDismissed then
@@ -481,7 +562,7 @@ local function getBuilderState()
 end
 
 local function getSelectedTowerUnit()
-	if not spGetSelectedUnits then
+	if not canControl() or not spGetSelectedUnits then
 		return nil
 	end
 	local sel = spGetSelectedUnits()
@@ -585,8 +666,23 @@ local function pollGameRules()
 		end
 	end
 
+	if isVersus() then
+		local rawGroups = strParam("td_sabotage_json", "")
+		if rawGroups ~= S.rawSabotageJson then
+			S.rawSabotageJson = rawGroups
+			local parsed = decodeJson(rawGroups)
+			S.sabotageGroups = type(parsed) == "table" and type(parsed.groups) == "table" and parsed.groups or {}
+		end
+		if not canControl() or strParam("td_state", "PREP") ~= "PREP" or numParam("td_sabotage", 0) ~= 1 then
+			S.sabotageOpen = false
+		end
+		if not canControl() then
+			S.resignModalOpen = false
+		end
+	end
+
 	-- Leak flash detector
-	local lives = numParam("td_lives", 20)
+	local lives = isVersus() and laneParam(getLocalLane(), "lives", 0) or numParam("td_lives", 20)
 	if S.lastLives ~= nil and lives < S.lastLives then
 		S.leakFlashUntil = S.elapsed + 1.6
 	end
@@ -594,8 +690,15 @@ local function pollGameRules()
 
 	-- Toast notifications from td_last_event ("frame:kind:message")
 	local rawEv = strParam("td_last_event", "")
-	if rawEv ~= "" and rawEv ~= S.rawLastEvent then
-		S.rawLastEvent = rawEv
+	local laneId = isVersus() and getLocalLane()
+	local localEv = laneId and strParam("td_lane_" .. laneId .. "_last_event", "") or ""
+	local changed = rawEv ~= S.rawLastEvent
+	S.rawLastEvent = rawEv
+	if localEv ~= S.rawLaneEvent then
+		S.rawLaneEvent = localEv
+		rawEv, changed = localEv, true
+	end
+	if changed and rawEv ~= "" then
 		local _, kind, msg = stringMatch(rawEv, "^([^:]+):([^:]+):(.*)$")
 		if kind and msg and msg ~= "" and kind ~= "init" then
 			S.toastKind = kind
@@ -604,9 +707,26 @@ local function pollGameRules()
 		end
 	end
 
+	if isVersus() then
+		local lane = getLocalLane()
+		local incoming = laneParam(lane, "incoming", 0)
+		if incoming > (S.lastIncoming or 0) then
+			local groups = {}
+			for i = 1, incoming do
+				local group = sabotageGroupById(strParam("td_lane_" .. lane .. "_incoming_" .. i, ""))
+				if group then groups[#groups + 1] = tostring(group.count) .. " x " .. tostring(group.name) end
+			end
+			S.toastKind = "warn"
+			S.toastMsg = #groups > 0 and ("Incoming sabotage: " .. tableConcat(groups, ", "))
+				or ("Sabotage incoming! " .. tostring(incoming) .. " extra group(s) next wave.")
+			S.toastUntil = S.elapsed + 5
+		end
+		S.lastIncoming = incoming
+	end
+
 	-- Reset modal dismiss flag if transitioning freshly into VICTORY/DEFEAT
 	local st = strParam("td_state", "PREP")
-	if (st == "VICTORY" or st == "DEFEAT") and S.lastGameState ~= st then
+	if (st == "VICTORY" or st == "DEFEAT" or st == "DRAW") and S.lastGameState ~= st then
 		S.modalDismissed = false
 	end
 	S.lastGameState = st
@@ -725,7 +845,62 @@ end
 --------------------------------------------------------------------------------
 -- HUD Section Renderers
 --------------------------------------------------------------------------------
+local function drawVersusTopBar(mx, my, s, metal)
+	local w = mathMin(570 * s, S.vsx - 28 * s)
+	local x1, x2 = (S.vsx - w) * 0.5, (S.vsx + w) * 0.5
+	local y2, y1 = S.vsy - 12 * s, S.vsy - 66 * s
+	local cy = (y1 + y2) * 0.5
+	R.topBar = { x1, y1, x2, y2 }
+	R.panels[#R.panels + 1] = R.topBar
+	R.sendBtn, R.prepBtn, R.speedBtn, R.resignBtn = nil, nil, nil, nil
+	drawPanel(x1, y1, x2, y2, 8 * s, C.bg, C.border, 1.4)
+	setCol(C.cyan, 0.45)
+	glRect(x1 + 14 * s, y2 - 2 * s, x2 - 14 * s, y2)
+
+	local lane = getLocalLane()
+	local state = strParam("td_state", "PREP")
+	local wave = numParam("td_wave", 0)
+	setCol(C.text)
+	glText("WAVE " .. tostring(wave) .. "  ·  VERSUS", x1 + 12 * s, cy + 8 * s, 13 * s, "ovB")
+	setCol(canControl() and C.emerald or C.muted)
+	local status = state == "DRAW" and "TIE" or state == "VICTORY" and "MATCH OVER"
+		or not canControl() and (lane and "ELIMINATED" or "SPECTATING") or "YOUR LANE"
+	glText(status, x1 + 12 * s, cy - 11 * s, 10.5 * s, "ovB")
+
+	local lx = x1 + 142 * s
+	drawHeartGlyph(lx + 8 * s, cy, 7 * s, C.red)
+	setCol(C.text)
+	glText(lane and (tostring(laneParam(lane, "lives", 0)) .. " lives") or "—", lx + 20 * s, cy, 12.5 * s, "ovB")
+	local metalX = x1 + 228 * s
+	drawHexGlyph(metalX + 8 * s, cy, 7 * s, C.gold)
+	setCol(C.gold)
+	glText(lane and (formatCompactNum(metal) .. " M") or "—", metalX + 20 * s, cy, 12.5 * s, "ovB")
+	local tx = x1 + 322 * s
+	setCol(state == "PREP" and C.emerald or C.amber)
+	local timer = state == "PREP" and ("PREP " .. tostring(mathMax(0, mathCeil(numParam("td_prep_remaining_frames", 0) / SIM_FPS))) .. "s")
+		or state == "WAVE_ACTIVE" and "IN WAVE" or "ENDED"
+	glText(timer, tx, cy, 12 * s, "ovB")
+
+	local qx2 = x2 - 10 * s
+	R.quitBtn = { qx2 - 48 * s, y1 + 8 * s, qx2, y2 - 8 * s }
+	drawPanel(R.quitBtn[1], R.quitBtn[2], R.quitBtn[3], R.quitBtn[4], 5 * s,
+		inRect(mx, my, R.quitBtn) and C.redHov or C.redBg, C.red, 1.2)
+	setCol(C.text)
+	glText("QUIT", (R.quitBtn[1] + R.quitBtn[3]) * 0.5, cy, 10.5 * s, "ocvB")
+	if canControl() then
+		R.resignBtn = { R.quitBtn[1] - 65 * s, y1 + 8 * s, R.quitBtn[1] - 6 * s, y2 - 8 * s }
+		drawPanel(R.resignBtn[1], R.resignBtn[2], R.resignBtn[3], R.resignBtn[4], 5 * s,
+			inRect(mx, my, R.resignBtn) and C.bgCardHover or C.bgCard, C.borderSoft, 1.0)
+		setCol(C.muted)
+		glText("RESIGN", (R.resignBtn[1] + R.resignBtn[3]) * 0.5, cy, 10 * s, "ocvB")
+	end
+end
+
 local function drawTopBar(mx, my, s, metal)
+	if isVersus() then
+		drawVersusTopBar(mx, my, s, metal)
+		return
+	end
 	local maxSafeW = mathMax(360 * s, S.vsx - 28 * s)
 	local w = mathMin(maxSafeW, 836 * s)
 	local nextWaveLeft = S.vsx - 328 * s
@@ -899,6 +1074,201 @@ local function drawTopBar(mx, my, s, metal)
 	glText("QUIT", (qx1 + qx2) * 0.5, cy, 11.6 * s, "ocvB")
 end
 
+local function fitLabel(value, maxWidth, fontSize)
+	local label = stringGsub(tostring(value or ""), "[%c]", "")
+	local getTextWidth = gl.GetTextWidth
+	if not getTextWidth then
+		return #label > 18 and stringSub(label, 1, 15) .. "..." or label
+	end
+	if getTextWidth(label) * fontSize <= maxWidth then return label end
+	while #label > 0 and getTextWidth(label .. "...") * fontSize > maxWidth do
+		local cut = #label
+		while cut > 1 and stringByte(label, cut) >= 128 and stringByte(label, cut) < 192 do
+			cut = cut - 1
+		end
+		label = stringSub(label, 1, cut - 1)
+	end
+	return label .. "..."
+end
+
+local function drawVersusStandings(mx, my, s)
+	R.standings, R.sabotageBtn, R.resultsBtn, R.laneBtns = nil, nil, nil, {}
+	if not isVersus() then return end
+	local count = numParam("td_lane_count", 0)
+	if count < 1 then return end
+	local localLane = getLocalLane()
+	local sabotage = numParam("td_sabotage", 0) == 1
+	local x1, x2 = 14 * s, 318 * s
+	local top = S.vsy - (S.vsx < 1230 * s and 74 or 12) * s
+	local rowH, headerH = 34 * s, 34 * s
+	local footerH = (sabotage and canControl()) and 60 * s or 26 * s
+	local bottom = top - headerH - count * rowH - footerH
+	R.standings = { x1, bottom, x2, top }
+	R.panels[#R.panels + 1] = R.standings
+	drawPanel(x1, bottom, x2, top, 8 * s, C.bg, C.border, 1.3)
+	setCol(C.cyan)
+	glText("STANDINGS", x1 + 12 * s, top - 17 * s, 12 * s, "ovB")
+	local state = strParam("td_state", "PREP")
+	if state == "VICTORY" or state == "DRAW" then
+		R.resultsBtn = { x2 - 82 * s, top - 30 * s, x2 - 10 * s, top - 4 * s }
+		drawPanel(R.resultsBtn[1], R.resultsBtn[2], R.resultsBtn[3], R.resultsBtn[4], 4 * s,
+			inRect(mx, my, R.resultsBtn) and C.bgCardHover or C.bgCard, C.cyan, 1)
+		setCol(C.text)
+		glText("RESULTS", x2 - 46 * s, top - 17 * s, 10 * s, "ocvB")
+	else
+		setCol(C.muted)
+		glText("VIEW LANE", x2 - 12 * s, top - 17 * s, 10 * s, "orv")
+	end
+
+	local lanes = {}
+	for lane = 1, count do lanes[lane] = lane end
+	tableSort(lanes, function(a, b)
+		local aliveA = laneParam(a, "eliminated_frame", -1) < 0 and laneParam(a, "lives", 0) > 0
+		local aliveB = laneParam(b, "eliminated_frame", -1) < 0 and laneParam(b, "lives", 0) > 0
+		if aliveA ~= aliveB then return aliveA end
+		local pa, pb = laneParam(a, "placement", 0), laneParam(b, "placement", 0)
+		if pa == 0 then pa = 100 end
+		if pb == 0 then pb = 100 end
+		if pa == pb then return a < b end
+		return pa < pb
+	end)
+	for i = 1, #lanes do
+		local lane = lanes[i]
+		local lives = laneParam(lane, "lives", 0)
+		local alive = laneParam(lane, "eliminated_frame", -1) < 0 and lives > 0
+		local placement = laneParam(lane, "placement", 0)
+		local y2 = top - headerH - (i - 1) * rowH
+		local y1 = y2 - rowH + 2 * s
+		local rect = { x1 + 8 * s, y1, x2 - 8 * s, y2 }
+		if alive then R.laneBtns[#R.laneBtns + 1] = { rect[1], rect[2], rect[3], rect[4], lane } end
+		local fill = lane == localLane and C.cyanBg or (alive and inRect(mx, my, rect) and C.bgCardHover or C.bgCard)
+		drawPanel(rect[1], rect[2], rect[3], rect[4], 4 * s, fill, lane == localLane and C.cyan or C.borderSoft, 1)
+		local cy = (y1 + y2) * 0.5
+		setCol(lane == localLane and C.cyan or C.muted)
+		glText(tostring(lane), x1 + 17 * s, cy, 11 * s, "ocvB")
+		setCol(alive and C.text or C.muted)
+		local name = fitLabel(laneName(lane) .. (lane == localLane and " (you)" or ""), 137 * s, 12 * s)
+		glText(name, x1 + 29 * s, cy, 12 * s, "ovB")
+		setCol(alive and C.emerald or C.red)
+		local result = alive and (tostring(lives) .. " lives") or ("OUT" .. (placement > 0 and (" #" .. placement) or ""))
+		glText(result, x2 - 14 * s, cy, 11 * s, "orvB")
+		local incoming = laneParam(lane, "incoming", 0)
+		if incoming > 0 then
+			setCol(C.amber)
+			glText("+" .. tostring(incoming), x2 - 77 * s, cy, 10 * s, "orvB")
+		end
+	end
+
+	if sabotage and canControl() then
+		R.sabotageBtn = { x1 + 10 * s, bottom + 8 * s, x2 - 10 * s, bottom + 36 * s }
+		local ready = strParam("td_state", "PREP") == "PREP" and laneParam(localLane, "sent", 0) == 0
+		drawPanel(R.sabotageBtn[1], R.sabotageBtn[2], R.sabotageBtn[3], R.sabotageBtn[4], 4 * s,
+			ready and (inRect(mx, my, R.sabotageBtn) and C.redHov or C.redBg) or C.bgCardDim,
+			ready and C.red or C.borderSoft, 1)
+		setCol(ready and C.text or C.muted)
+		glText("SEND SABOTAGE", (x1 + x2) * 0.5, bottom + 22 * s, 11 * s, "ocvB")
+	end
+	setCol(C.muted)
+	glText(localLane and not canControl() and strParam("td_state", "PREP") ~= "VICTORY"
+		and "Eliminated · select a live lane to watch" or "Select a live lane to view",
+		x1 + 12 * s, bottom + (sabotage and canControl() and 48 or 13) * s, 10 * s, "ov")
+end
+
+local function getSabotageTargets()
+	local targets, own = {}, getLocalLane()
+	for lane = 1, numParam("td_lane_count", 0) do
+		if lane ~= own and laneParam(lane, "eliminated_frame", -1) < 0 and laneParam(lane, "lives", 0) > 0 then
+			targets[#targets + 1] = lane
+		end
+	end
+	return targets
+end
+
+local function selectSabotageTarget(delta)
+	local targets = getSabotageTargets()
+	if #targets == 0 then S.sabotageTarget = nil return end
+	local index = 1
+	for i = 1, #targets do
+		if targets[i] == S.sabotageTarget then index = i break end
+	end
+	index = ((index - 1 + (delta or 0)) % #targets) + 1
+	S.sabotageTarget = targets[index]
+end
+
+local function selectedSabotageGroup()
+	return sabotageGroupById(S.sabotageGroup)
+end
+
+local function canPurchaseSabotage()
+	local lane, target, group = getLocalLane(), S.sabotageTarget, selectedSabotageGroup()
+	return canControl() and numParam("td_sabotage", 0) == 1
+		and strParam("td_state", "PREP") == "PREP" and laneParam(lane, "sent", 0) == 0
+		and target ~= nil and target ~= lane and laneParam(target, "eliminated_frame", -1) < 0
+		and laneParam(target, "lives", 0) > 0 and laneParam(target, "incoming", 0) < 2
+		and group ~= nil and getCurrentMetal() >= (tonumber(group.cost) or math.huge)
+end
+
+local function drawSabotageModal(mx, my, s)
+	R.targetPrev, R.targetNext, R.groupBtns, R.purchaseBtn = nil, nil, {}, nil
+	R.sabotageClose = nil
+	if not S.sabotageOpen then return end
+	selectSabotageTarget(0)
+	if not selectedSabotageGroup() and S.sabotageGroups[1] then
+		S.sabotageGroup = tostring(S.sabotageGroups[1].id)
+	end
+	setCol(C.scrim)
+	glRect(0, 0, S.vsx, S.vsy)
+	local w = 460 * s
+	local h = (186 + #S.sabotageGroups * 34) * s
+	local x1, x2 = (S.vsx - w) * 0.5, (S.vsx + w) * 0.5
+	local y1, y2 = (S.vsy - h) * 0.5, (S.vsy + h) * 0.5
+	drawPanel(x1, y1, x2, y2, 10 * s, C.bgDark, C.red, 1.8)
+	setCol(C.text)
+	glText("SEND SABOTAGE", x1 + 16 * s, y2 - 19 * s, 16 * s, "ovB")
+	R.sabotageClose = { x2 - 42 * s, y2 - 34 * s, x2 - 12 * s, y2 - 8 * s }
+	drawPanel(R.sabotageClose[1], R.sabotageClose[2], R.sabotageClose[3], R.sabotageClose[4], 4 * s, C.bgCard, C.borderSoft, 1)
+	setCol(C.text)
+	glText("X", x2 - 27 * s, y2 - 21 * s, 12 * s, "ocvB")
+	local targetY = y2 - 62 * s
+	R.targetPrev = { x1 + 14 * s, targetY - 13 * s, x1 + 42 * s, targetY + 13 * s }
+	R.targetNext = { x2 - 42 * s, targetY - 13 * s, x2 - 14 * s, targetY + 13 * s }
+	for i, rect in ipairs({ R.targetPrev, R.targetNext }) do
+		drawPanel(rect[1], rect[2], rect[3], rect[4], 4 * s, C.bgCard, C.borderSoft, 1)
+		setCol(C.text)
+		glText(i == 1 and "<" or ">", (rect[1] + rect[3]) * 0.5, targetY, 13 * s, "ocvB")
+	end
+	local target = S.sabotageTarget
+	local targetLabel = target and (laneName(target) .. " · " .. tostring(mathMax(0, 2 - laneParam(target, "incoming", 0))) .. " slots left") or "No surviving opponent"
+	setCol(C.cyan)
+	glText(fitLabel(targetLabel, w - 100 * s, 13 * s), (x1 + x2) * 0.5, targetY, 13 * s, "ocvB")
+	setCol(C.muted)
+	glText("Choose a group for wave " .. tostring(numParam("td_wave", 0) + 1), x1 + 16 * s, y2 - 89 * s, 11 * s, "ov")
+	for i = 1, #S.sabotageGroups do
+		local group = S.sabotageGroups[i]
+		local gy2 = y2 - (101 + (i - 1) * 34) * s
+		local rect = { x1 + 14 * s, gy2 - 29 * s, x2 - 14 * s, gy2 }
+		R.groupBtns[#R.groupBtns + 1] = { rect[1], rect[2], rect[3], rect[4], tostring(group.id) }
+		local selected = S.sabotageGroup == tostring(group.id)
+		drawPanel(rect[1], rect[2], rect[3], rect[4], 4 * s, selected and C.cyanBg or C.bgCard, selected and C.cyan or C.borderSoft, 1)
+		setCol(C.text)
+		glText(tostring(group.count or 1) .. " x " .. tostring(group.name or group.defName or "Creep"),
+			x1 + 24 * s, (rect[2] + rect[4]) * 0.5, 12 * s, "ovB")
+		setCol(C.gold)
+		glText(tostring(group.cost or 0) .. " M", x2 - 24 * s, (rect[2] + rect[4]) * 0.5, 12 * s, "orvB")
+	end
+	local group = selectedSabotageGroup()
+	local remaining = getCurrentMetal() - (tonumber(group and group.cost) or 0)
+	local sy = y1 + 63 * s
+	setCol(remaining >= 0 and C.gold or C.red)
+	glText("Metal after purchase: " .. tostring(remaining) .. " M", x1 + 16 * s, sy + 16 * s, 12 * s, "ovB")
+	local ready = canPurchaseSabotage()
+	R.purchaseBtn = { x1 + 14 * s, y1 + 12 * s, x2 - 14 * s, y1 + 46 * s }
+	drawPanel(R.purchaseBtn[1], R.purchaseBtn[2], R.purchaseBtn[3], R.purchaseBtn[4], 5 * s,
+		ready and (inRect(mx, my, R.purchaseBtn) and C.redHov or C.redBg) or C.bgCardDim, ready and C.red or C.borderSoft, 1.2)
+	setCol(ready and C.text or C.muted)
+	glText(ready and "PURCHASE AND SEND" or "UNAVAILABLE", (x1 + x2) * 0.5, y1 + 29 * s, 12 * s, "ocvB")
+end
+
 local function drawToastBanner(s)
 	if S.toastMsg == "" or S.elapsed >= S.toastUntil then
 		return
@@ -928,7 +1298,7 @@ local function drawToastBanner(s)
 
 	drawPanel(x1, y1, x2, y2, 6 * s, { C.bgDark[1], C.bgDark[2], C.bgDark[3], 0.90 * alpha }, { accent[1], accent[2], accent[3], 0.92 * alpha }, 1.4)
 	setCol(C.text, alpha)
-	glText(S.toastMsg, (x1 + x2) * 0.5, (y1 + y2) * 0.5, 12.5 * s, "ocvB")
+	glText(fitLabel(S.toastMsg, w - 20 * s, 12.5 * s), (x1 + x2) * 0.5, (y1 + y2) * 0.5, 12.5 * s, "ocvB")
 end
 
 local function drawNextWaveCard(s)
@@ -936,7 +1306,7 @@ local function drawNextWaveCard(s)
 	local w = 304 * s
 	local x2 = S.vsx - 14 * s
 	local x1 = x2 - w
-	local y2 = S.vsy - 12 * s
+	local y2 = S.vsy - (isVersus() and S.vsx < 1230 * s and 74 or 12) * s
 
 	local entries = (nw and type(nw.entries) == "table") and nw.entries or {}
 	local domains = (nw and type(nw.domains) == "table") and nw.domains or {}
@@ -1260,12 +1630,12 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	glText("TACTICAL ABILITIES", x1 + 12 * s, y2 - 12 * s, 9.8 * s, "ovB")
 
 	local frame = (spGetGameFrame and spGetGameFrame()) or 0
-	local empReady = numParam("td_emp_ready_frame", 0)
+	local empReady = laneCooldown("emp")
 	local empCdTotal = mathMax(1, numParam("td_emp_cooldown_frames", 1050))
 	local empRem = mathMax(0, empReady - frame)
 	local empIsReady = (empRem <= 0)
 
-	local junoReady = numParam("td_juno_ready_frame", 0)
+	local junoReady = laneCooldown("juno")
 	local junoCdTotal = mathMax(1, numParam("td_juno_cooldown_frames", 750))
 	local junoRem = mathMax(0, junoReady - frame)
 	local junoIsReady = (junoRem <= 0)
@@ -1458,10 +1828,89 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	glText("+" .. tostring(sellRefund) .. " M", (sx1 + sx2) * 0.5, (actY1 + actY2) * 0.5 - 7 * s, 10.8 * s, "ocvB")
 end
 
+local function drawVersusGameOverModal(mx, my, s)
+	local state = strParam("td_state", "PREP")
+	if (state ~= "VICTORY" and state ~= "DRAW") or S.modalDismissed then return end
+	local count = numParam("td_lane_count", 0)
+	if count < 1 then return end
+	local winner = numParam("td_winner_lane", 0)
+	local own = getLocalLane()
+	local accent = winner == 0 and C.cyan or (winner == own and C.gold or C.text)
+	setCol(C.scrim)
+	glRect(0, 0, S.vsx, S.vsy)
+	local w, h = 510 * s, (150 + 38 * count) * s
+	local x1, x2 = (S.vsx - w) * 0.5, (S.vsx + w) * 0.5
+	local y1, y2 = (S.vsy - h) * 0.5, (S.vsy + h) * 0.5
+	R.gameOverModal = { x1, y1, x2, y2 }
+	R.panels[#R.panels + 1] = R.gameOverModal
+	drawPanel(x1, y1, x2, y2, 12 * s, C.bgDark, accent, 2)
+	setCol(accent)
+	local title = winner == 0 and "TIED FOR FIRST" or (winner == own and "YOU WIN" or "MATCH COMPLETE")
+	glText(title, (x1 + x2) * 0.5, y2 - 24 * s, 20 * s, "ocvB")
+	setCol(C.muted)
+	local subtitle = winner == 0 and "The final lanes fell together." or (laneName(winner) .. " wins")
+	glText(fitLabel(subtitle, w - 40 * s, 13 * s), (x1 + x2) * 0.5, y2 - 47 * s, 13 * s, "ocv")
+	local lanes = {}
+	for lane = 1, count do lanes[lane] = lane end
+	tableSort(lanes, function(a, b)
+		local pa, pb = laneParam(a, "placement", 99), laneParam(b, "placement", 99)
+		if pa == pb then return a < b end
+		return pa < pb
+	end)
+	for i = 1, count do
+		local lane = lanes[i]
+		local cy = y2 - (77 + (i - 1) * 38) * s
+		drawPanel(x1 + 16 * s, cy - 15 * s, x2 - 16 * s, cy + 15 * s, 4 * s,
+			lane == own and C.cyanBg or C.bgCard, lane == winner and C.goldDim or C.borderSoft, 1)
+		setCol(C.gold)
+		glText("#" .. tostring(laneParam(lane, "placement", 0)), x1 + 26 * s, cy, 13 * s, "ovB")
+		setCol(C.text)
+		glText(fitLabel(laneName(lane), 250 * s, 13 * s), x1 + 62 * s, cy, 13 * s, "ovB")
+		setCol(C.muted)
+		glText(tostring(laneParam(lane, "waves_survived", 0)) .. " waves", x2 - 28 * s, cy, 12 * s, "orv")
+	end
+	local mid = (x1 + x2) * 0.5
+	R.dismissBtn = { x1 + 16 * s, y1 + 12 * s, mid - 5 * s, y1 + 44 * s }
+	R.gameOverQuitBtn = { mid + 5 * s, y1 + 12 * s, x2 - 16 * s, y1 + 44 * s }
+	for i, rect in ipairs({ R.dismissBtn, R.gameOverQuitBtn }) do
+		drawPanel(rect[1], rect[2], rect[3], rect[4], 5 * s, inRect(mx, my, rect) and C.bgCardHover or C.bgCard,
+			i == 1 and C.cyan or C.red, 1.2)
+		setCol(C.text)
+		glText(i == 1 and "Inspect Arena" or "Quit Match", (rect[1] + rect[3]) * 0.5, (rect[2] + rect[4]) * 0.5, 12 * s, "ocvB")
+	end
+end
+
+local function drawResignModal(mx, my, s)
+	R.resignConfirmBtn, R.resignCancelBtn = nil, nil
+	if not S.resignModalOpen then return end
+	setCol(C.scrim)
+	glRect(0, 0, S.vsx, S.vsy)
+	local x1, x2 = (S.vsx - 440 * s) * 0.5, (S.vsx + 440 * s) * 0.5
+	local y1, y2 = (S.vsy - 150 * s) * 0.5, (S.vsy + 150 * s) * 0.5
+	drawPanel(x1, y1, x2, y2, 10 * s, C.bgDark, C.red, 1.8)
+	setCol(C.red)
+	glText("RESIGN YOUR LANE?", (x1 + x2) * 0.5, y2 - 26 * s, 16 * s, "ocvB")
+	setCol(C.text)
+	glText("Your lane will be eliminated. You can keep watching.", (x1 + x2) * 0.5, y2 - 55 * s, 12 * s, "ocv")
+	local mid = (x1 + x2) * 0.5
+	R.resignCancelBtn = { x1 + 16 * s, y1 + 12 * s, mid - 5 * s, y1 + 44 * s }
+	R.resignConfirmBtn = { mid + 5 * s, y1 + 12 * s, x2 - 16 * s, y1 + 44 * s }
+	for i, rect in ipairs({ R.resignCancelBtn, R.resignConfirmBtn }) do
+		drawPanel(rect[1], rect[2], rect[3], rect[4], 5 * s,
+			inRect(mx, my, rect) and C.bgCardHover or C.bgCard, i == 1 and C.borderSoft or C.red, 1.2)
+		setCol(C.text)
+		glText(i == 1 and "Cancel" or "Confirm Resignation", (rect[1] + rect[3]) * 0.5, (rect[2] + rect[4]) * 0.5, 12 * s, "ocvB")
+	end
+end
+
 local function drawGameOverModal(mx, my, s)
 	R.gameOverModal = nil
 	R.dismissBtn = nil
 	R.gameOverQuitBtn = nil
+	if isVersus() then
+		drawVersusGameOverModal(mx, my, s)
+		return
+	end
 
 	local st = strParam("td_state", "PREP")
 	if (st ~= "VICTORY" and st ~= "DEFEAT") or S.modalDismissed then
@@ -1675,6 +2124,7 @@ local function toggleQuitModal()
 end
 
 local function triggerSendWave()
+	if isVersus() then return false end
 	if strParam("td_state", "PREP") == "PREP" and spSendLuaRulesMsg then
 		spSendLuaRulesMsg("td_send_now")
 		return true
@@ -1683,6 +2133,7 @@ local function triggerSendWave()
 end
 
 local function cyclePrepMode()
+	if isVersus() then return false end
 	local cur = strParam("td_prep_mode", "timed")
 	local nextMode = "manual"
 	if cur == "manual" then
@@ -1697,8 +2148,9 @@ local function cyclePrepMode()
 end
 
 local function triggerAbility(kind)
+	if not canControl() then return false end
 	local frame = (spGetGameFrame and spGetGameFrame()) or 0
-	local readyFrame = (kind == "emp") and numParam("td_emp_ready_frame", 0) or numParam("td_juno_ready_frame", 0)
+	local readyFrame = laneCooldown(kind)
 	if frame < readyFrame then
 		return false
 	end
@@ -1715,6 +2167,7 @@ local function triggerAbility(kind)
 end
 
 local function triggerBuildByIndex(idx)
+	if not canControl() then return false end
 	local activeTowers = S.towersByCategory[S.activeCategory] or {}
 	local tower = activeTowers[idx]
 	if not tower then
@@ -1836,11 +2289,20 @@ function widget:DrawScreen()
 	local builderState = getBuilderState()
 
 	drawTopBar(mx, my, s, metal)
+	drawVersusStandings(mx, my, s)
 	drawToastBanner(s)
 	drawNextWaveCard(s)
-	drawBuildDock(mx, my, s, metal, builderState)
-	drawTacticalAndInspector(mx, my, s, metal, builderState)
+	if canControl() then
+		drawBuildDock(mx, my, s, metal, builderState)
+		drawTacticalAndInspector(mx, my, s, metal, builderState)
+	else
+		R.buildDock, R.tactical, R.inspector = nil, nil, nil
+		R.tabBtns, R.towerBtns = {}, {}
+		R.empBtn, R.junoBtn, R.levelUpBtn, R.sellBtn = nil, nil, nil, nil
+	end
 	drawGameOverModal(mx, my, s)
+	drawSabotageModal(mx, my, s)
+	drawResignModal(mx, my, s)
 	drawQuitModal(mx, my, s)
 
 	glColor(1, 1, 1, 1)
@@ -1852,6 +2314,40 @@ function widget:MousePress(mx, my, button)
 	end
 	if spIsGUIHidden and spIsGUIHidden() then
 		return false
+	end
+
+	if S.resignModalOpen then
+		if button == 1 and inRect(mx, my, R.resignCancelBtn) then
+			S.resignModalOpen = false
+		elseif button == 1 and inRect(mx, my, R.resignConfirmBtn) then
+			if canControl() and spSendLuaRulesMsg then spSendLuaRulesMsg("td_resign") end
+			S.resignModalOpen = false
+		end
+		return true
+	end
+	if S.sabotageOpen then
+		if button == 1 then
+			if inRect(mx, my, R.sabotageClose) then
+				S.sabotageOpen = false
+			elseif inRect(mx, my, R.targetPrev) then
+				selectSabotageTarget(-1)
+			elseif inRect(mx, my, R.targetNext) then
+				selectSabotageTarget(1)
+			elseif inRect(mx, my, R.purchaseBtn) then
+				if canPurchaseSabotage() and spSendLuaRulesMsg then
+					spSendLuaRulesMsg("td_sabotage:" .. tostring(S.sabotageTarget) .. ":" .. tostring(S.sabotageGroup))
+					S.sabotageOpen = false
+				end
+			else
+				for i = 1, #R.groupBtns do
+					if inRect(mx, my, R.groupBtns[i]) then
+						S.sabotageGroup = R.groupBtns[i][5]
+						break
+					end
+				end
+			end
+		end
+		return true
 	end
 
 	-- Match Menu / Quit confirmation modal captures all input cleanly
@@ -1897,6 +2393,30 @@ function widget:MousePress(mx, my, button)
 	end
 
 	if button == 1 then
+		if inRect(mx, my, R.resultsBtn) then
+			S.modalDismissed = false
+			return true
+		end
+		if inRect(mx, my, R.resignBtn) then
+			if canControl() then S.resignModalOpen = true end
+			return true
+		end
+		if inRect(mx, my, R.sabotageBtn) then
+			if canControl() and numParam("td_sabotage", 0) == 1
+				and strParam("td_state", "PREP") == "PREP" and laneParam(getLocalLane(), "sent", 0) == 0 then
+				if WG and WG.TDBuilder and WG.TDBuilder.cancel then WG.TDBuilder.cancel() end
+				S.sabotageOpen = true
+			end
+			return true
+		end
+		for i = 1, #R.laneBtns do
+			if inRect(mx, my, R.laneBtns[i]) then
+				if WG and WG.TDBuilder and WG.TDBuilder.focusLane then
+					WG.TDBuilder.focusLane(R.laneBtns[i][5])
+				end
+				return true
+			end
+		end
 		if inRect(mx, my, R.sendBtn) then
 			triggerSendWave()
 			return true
@@ -1948,13 +2468,13 @@ function widget:MousePress(mx, my, button)
 		end
 
 		if R.levelUpBtn and inRect(mx, my, R.levelUpBtn) then
-			if R.levelUpBtn[6] and spSendLuaRulesMsg then
+			if canControl() and R.levelUpBtn[6] and spSendLuaRulesMsg then
 				spSendLuaRulesMsg("td_levelup:" .. tostring(R.levelUpBtn[5]))
 			end
 			return true
 		end
 		if R.sellBtn and inRect(mx, my, R.sellBtn) then
-			if spSendLuaRulesMsg then
+			if canControl() and spSendLuaRulesMsg then
 				spSendLuaRulesMsg("td_sell:" .. tostring(R.sellBtn[5]))
 			end
 			return true
@@ -1981,6 +2501,12 @@ function widget:KeyPress(key, mods, isRepeat)
 	if mods and (mods.ctrl or mods.alt or mods.meta) then
 		return false
 	end
+	if S.resignModalOpen or S.sabotageOpen then
+		if key == 27 then
+			S.resignModalOpen, S.sabotageOpen = false, false
+		end
+		return true
+	end
 
 	-- Match Menu / Quit modal intercepts Esc to close and blocks underlying hotkeys
 	if S.quitModalOpen then
@@ -2004,17 +2530,18 @@ function widget:KeyPress(key, mods, isRepeat)
 		return true
 	end
 
-	-- Game speed hotkeys: F cycles (1->2->3->5->1), =/+ steps up, - steps down
-	if key == 102 then -- F
+	-- Game speed hotkeys are available in co-op.
+	if not isVersus() and key == 102 then -- F
 		cycleGameSpeed()
 		return true
-	elseif key == 61 or key == 43 or key == 270 then -- =, +, KP_+
+	elseif not isVersus() and (key == 61 or key == 43 or key == 270) then -- =, +, KP_+
 		stepGameSpeed(1)
 		return true
-	elseif key == 45 or key == 269 then -- -, KP_-
+	elseif not isVersus() and (key == 45 or key == 269) then -- -, KP_-
 		stepGameSpeed(-1)
 		return true
 	end
+	if not canControl() then return false end
 
 	-- Number keys 1..9 select towers in active tab
 	if key >= 49 and key <= 57 then
