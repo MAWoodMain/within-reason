@@ -5,11 +5,9 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 ## 2026-12-22 15:22 UTC — Faster Tower Defense
 - In solo and co-op Tower Defense, click Speed or press F to cycle up to 10x. Click Reset 1x beside Speed to return to normal speed in one click.
 
-## 2026-12-22 15:05 UTC — Stronger Skyfair Air Defence
+## 2026-12-22 15:05 UTC — Skyfair Kite Reel and Confetti Mortar Improvements
 - Kite Reels deal 20% more damage per hit to help stop late waves of Mantas. Their cost, range and firing speed stay the same.
-
-## 2026-12-22 15:00 UTC — Faster Confetti Mortar Hits
-- Skyfair’s Confetti Mortar fires in a lower arc so its shells reach moving packs sooner, especially around corners.
+- Confetti Mortars fire in a lower arc so their shells reach moving packs sooner, especially around corners.
 
 ## 2026-12-22 13:51 UTC — Drag to Build in Tower Defense
 - Click and drag to preview a straight row of towers in any Tower Defense mode. Green spaces show what you can build and the preview shows the total cost and metal left.
