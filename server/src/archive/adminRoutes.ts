@@ -1,3 +1,4 @@
+import { MetricsQueries, validQuery, type Query } from '../metrics/queries.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -68,6 +69,7 @@ const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
 ]);
 
 export interface AdminRoutesDeps {
+  metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
   maintenance: import('express').RequestHandler;
   adminToken: string;
   matchArchiveService: MatchArchiveService;
@@ -877,6 +879,37 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   };
 
   adminRouter.use(requireAdminAuth);
+  const metrics = deps.metrics && new MetricsQueries(deps.metrics);
+  adminRouter.get(
+    [
+      '/metrics/overview',
+      '/metrics/players',
+      '/metrics/players/:key',
+      '/metrics/leaderboards/td',
+    ],
+    (req: Request, res: Response) => {
+      if (!metrics)
+        return res.status(503).json({ message: 'Metrics unavailable' });
+      const query = req.query as Query;
+      if (!validQuery(query))
+        return res
+          .status(400)
+          .json({ error: 'INVALID_QUERY', message: 'Invalid metrics filter' });
+      const key = req.params.key;
+      if (typeof key === 'string') {
+        const detail = metrics.detail(query, key);
+        if (!detail)
+          return res
+            .status(404)
+            .json({ error: 'PLAYER_NOT_FOUND', message: 'Unknown player' });
+        return res.json(detail);
+      }
+      if (req.path.endsWith('/overview'))
+        return res.json(metrics.overview(query));
+      if (req.path.endsWith('/td')) return res.json(metrics.leaderboard(query));
+      return res.json(metrics.players(query));
+    },
+  );
   adminRouter.route('/maintenance').all((req, res, next) => {
     if (!extractBearerHeader(req).present) {
       res.sendStatus(403);
@@ -1362,6 +1395,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
           });
         }
 
+        deps.metrics?.interview(result.submission, sessionSigner.getBrowserSessionId(req));
         res.json({
           ok: true,
           interview: result.submission,

@@ -449,6 +449,21 @@ export function getCatalogMinimapUrl(mapName: string, token?: string): string {
   return token ? `${base}&token=${encodeURIComponent(token)}` : base;
 }
 
+export async function fetchMapTerrain(mapName: string, token?: string, gameType?: string) {
+  const query = new URLSearchParams({ map: mapName });
+  if (gameType) query.set('gameType', gameType);
+  const res = await fetch('/api/catalog/map-terrain?' + query, {
+    credentials: 'same-origin',
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
+  });
+  return parseJsonResponse<MapTerrainMetadata>(res);
+}
+
+export function getCatalogHeightmapUrl(mapName: string, token?: string): string {
+  const base = `/api/catalog/heightmap?map=${encodeURIComponent(mapName)}`;
+  return token ? `${base}&token=${encodeURIComponent(token)}` : base;
+}
+
 export async function fetchModOptionsCatalog(
   gameType?: string,
 ): Promise<BarModOptionsCatalog> {
@@ -1065,17 +1080,35 @@ export function getAdminMatchScriptUrl(matchId: string): string {
   return `/api/admin/matches/${encodeURIComponent(matchId)}/script`;
 }
 
-export async function fetchMapTerrain(mapName: string, token?: string, gameType?: string) {
-  const query = new URLSearchParams({ map: mapName });
-  if (gameType) query.set('gameType', gameType);
-  const res = await fetch('/api/catalog/map-terrain?' + query, {
+async function metricsRequest<T>(
+  endpoint: string,
+  query: URLSearchParams,
+): Promise<T> {
+  const res = await fetch('/api/admin/metrics/' + endpoint + '?' + query, {
     credentials: 'same-origin',
-    headers: token ? { Authorization: 'Bearer ' + token } : {},
   });
-  return parseJsonResponse<MapTerrainMetadata>(res);
+  return parseJsonResponse<T>(res);
 }
-
-export function getCatalogHeightmapUrl(mapName: string, token?: string): string {
-  const base = `/api/catalog/heightmap?map=${encodeURIComponent(mapName)}`;
-  return token ? `${base}&token=${encodeURIComponent(token)}` : base;
-}
+export const fetchAdminMetricsOverview = (days = 30) =>
+  metricsRequest<import('@within-reason/shared').MetricsOverviewResponse>(
+    'overview',
+    new URLSearchParams({ days: String(days) }),
+  );
+export const fetchAdminMetricsPlayers = (q: URLSearchParams) =>
+  metricsRequest<import('@within-reason/shared').MetricsPlayersResponse>(
+    'players',
+    q,
+  );
+export const fetchAdminMetricsPlayerDetail = (
+  name: string,
+  q: URLSearchParams,
+) =>
+  metricsRequest<import('@within-reason/shared').MetricsPlayerDetail>(
+    'players/' + encodeURIComponent(name),
+    q,
+  );
+export const fetchAdminTdLeaderboard = (q: URLSearchParams) =>
+  metricsRequest<import('@within-reason/shared').TdLeaderboardResponse>(
+    'leaderboards/td',
+    q,
+  );

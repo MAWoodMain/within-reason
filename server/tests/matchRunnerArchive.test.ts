@@ -1,3 +1,4 @@
+import { UserMetricsService } from '../src/metrics/userMetricsService.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -924,7 +925,9 @@ describe('MatchRunner live autohost reporting, telemetry & demo archiving', () =
     );
 
     const archiveService = new MatchArchiveService({ archiveDir });
+    const metrics = new UserMetricsService(':memory:', archiveDir);
     const runner = new MatchRunner({
+      metrics,
       barDataDir: barDir,
       assetCacheDir: cacheDir,
       engineDir,
@@ -1024,6 +1027,11 @@ describe('MatchRunner live autohost reporting, telemetry & demo archiving', () =
     expect(summary.roomId).toBe('room-e2e');
     expect(summary.gameMode).toBe('td');
     expect(summary.maxWave).toBe(7);
+    expect(metrics.db.prepare('SELECT * FROM participation').all()).toMatchObject([
+      { match_id: summary.matchId, actually_joined: 1, td_wave_reached: 7, result: 'win' },
+    ]);
+    expect(metrics.db.prepare('SELECT * FROM player_events').all()).toHaveLength(2);
+    metrics.close();
     expect(summary.reports).toHaveLength(2);
 
     const detail = await archiveService.getMatchDetail(summary.matchId);

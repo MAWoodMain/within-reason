@@ -132,3 +132,36 @@ After a fix PR merges to `master`:
 1. Confirm the GitHub Actions workflow **`Build and Push Docker Image to GHCR`** succeeded for the latest `master` commit (`ghcr.io/mawoodmain/within-reason:latest`).
 2. Update the `within-reason` container on the Unraid Docker page (**Docker → Check for Updates → apply update**). See [`docs/UNRAID_DEPLOY.md`](UNRAID_DEPLOY.md) §6 for full steps.
 3. Verify the live instance responds cleanly via `npm run fetch:matches -- --storage`.
+
+## Durable user metrics
+
+The server uses built-in SQLite on Node 26 (local Node 22.22+ also works).
+The default Docker database is `/data/metrics.sqlite`. To relocate it, set
+`WITHIN_REASON_METRICS_DB_PATH` to a persistent, writable file path outside
+the replay archive. Keep the database private. Use a SQLite-aware backup or
+stop the server before copying the database and its WAL files.
+
+At startup the server imports missing completed and stopped matches, launch
+errors, reports and interviews from the archive. Older rosters cannot prove
+who joined, so imported matches count rostered players. New records use
+autohost joins and exclude no-shows. Deleting a replay or archive entry
+does not delete these records. Names are unverified and can be reused.
+Spaces and underscores resolve to the same player. The server retains a
+database-specific HMAC of the browser session ID for future reconciliation.
+
+Use **Players** and **TD Leaderboard** in the authenticated admin portal or
+run the CLI with the credentials described above.
+
+```bash
+npm run fetch:matches -- --players --mode standard --days 30 --sort playtime
+npm run fetch:matches -- --player "Cool Player" --limit 10 --json
+npm run fetch:matches -- --td-leaderboard --pack-version td-v1 --difficulty hard
+npm run fetch:matches -- --td-leaderboard --include-modified --min-humans 2
+```
+
+The admin API exposes GET requests under `/api/admin/metrics/` for
+`overview`, `players`, `players/:playerKey` and `leaderboards/td`. Use
+`limit` (1–200) and `offset` to page through records. TD rankings include
+stopped endless runs with positive wave progress. Modified rules and Versus
+are hidden by default. The portal selects the most recently played known
+pack version. The CLI includes all versions unless given `--pack-version`.

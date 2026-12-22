@@ -30,6 +30,13 @@ export class BrowserSessionStore {
     this.maxAgeMs = options?.maxAgeMs ?? ROOM_ACCESS_MAX_AGE_MS;
   }
 
+  findSession(roomId: string, memberId: string): string | undefined {
+    for (const [id, rooms] of this.sessions) {
+      const membership = rooms.get(roomId);
+      if (membership?.memberId === memberId && membership.expiresAt > this.now()) return id;
+    }
+  }
+
   createSessionId(): string {
     return crypto.randomBytes(32).toString('hex');
   }

@@ -1,3 +1,4 @@
+import type { Settings, UserMetricsService } from '../metrics/userMetricsService.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,6 +44,8 @@ const VALID_REPORT_CATEGORIES = new Set<MatchReportCategory>([
 const VALID_GAME_MODES = new Set<CustomGameMode>(['standard', 'moba', 'td']);
 
 export interface MatchArchiveStartMetadata {
+  settings?: Settings;
+  spectatorHash?: (name:string)=>string|undefined;
   roomId: string;
   roomMode: RoomMode;
   gameMode: CustomGameMode;
@@ -755,6 +758,7 @@ export async function resolveMatchDemoPath(
 }
 
 export interface MatchReportingSessionOptions {
+  metrics?: UserMetricsService;
   archiveService: MatchArchiveService;
   metadata: MatchArchiveStartMetadata;
   nowMs?: () => number;
@@ -769,6 +773,8 @@ export class MatchReportingSession {
   private readonly reports: MatchBugReport[] = [];
   private readonly inFlightWrites = new Set<Promise<unknown>>();
 
+  private metrics?: UserMetricsService;
+  private metricsId = '';
   private matchId: string | null = null;
   private startPromise: Promise<string | null> | null = null;
   private demoName: string | null = null;
@@ -784,6 +790,7 @@ export class MatchReportingSession {
   constructor(options: MatchReportingSessionOptions) {
     this.archiveService = options.archiveService;
     this.metadata = options.metadata;
+    this.metrics = options.metrics;
     this.nowMs = options.nowMs ?? Date.now;
     this.rateLimiter = new PlayerReportRateLimiter({ nowMs: this.nowMs });
 
@@ -809,9 +816,29 @@ export class MatchReportingSession {
     }
   }
 
+  joined(num: number, name: string): void {
+    this.metrics?.join(
+      this.metricsId,
+      num,
+      name,
+      new Date(this.nowMs()).toISOString(),
+      this.metadata.spectatorHash?.(name),
+    );
+  }
+
+  departed(num: number, reason?: number): void {
+    this.metrics?.leave(
+      this.metricsId,
+      num,
+      new Date(this.nowMs()).toISOString(),
+      reason,
+    );
+  }
+
   markLive(demoName?: string): void {
     if (this.liveStartedAtMs === null) {
       this.liveStartedAtMs = this.nowMs();
+      this.metrics?.live(this.metricsId);
     }
     if (demoName && demoName.trim()) {
       this.demoName = demoName.trim();
@@ -836,6 +863,8 @@ export class MatchReportingSession {
       new Date(this.nowMs()),
     );
 
+    this.metricsId = generatedId;
+    this.metrics?.start({ ...this.metadata, matchId: generatedId, startedAt });
     this.startPromise = this.archiveService
       .startMatchSession({
         matchId: generatedId,
@@ -922,6 +951,7 @@ export class MatchReportingSession {
 
     this.reports.push(report);
 
+    this.metrics?.report(this.metricsId, report);
     const writeOp = (this.startPromise ?? Promise.resolve(this.matchId))
       .then((id) => {
         if (!id) return;
@@ -1259,7 +1289,7 @@ export class MatchReportingSession {
 
     await this.flushPendingWrites(FINALIZE_WRITES_TIMEOUT_MS);
 
-    if (this.finalized || !startId) {
+    if (this.finalized) {
       return null;
     }
 
@@ -1270,6 +1300,14 @@ export class MatchReportingSession {
         ? Math.max(0, (endMs - this.liveStartedAtMs) / 1000)
         : (this.latestTelemetry?.durationSec ?? 0);
     const outcome = this.deriveOutcome('LIVE', 'Match ended cleanly');
+    this.metrics?.finish(
+      this.metricsId,
+      endedAt,
+      durationSec,
+      outcome,
+      this.latestTelemetry,
+    );
+    if (!startId) return null;
 
     try {
       await this.archiveService.finalizeMatch(startId, {
@@ -1290,7 +1328,12 @@ export class MatchReportingSession {
       return null;
     }
 
-    return this.buildCompletedMatchSummary(startId, endMs, outcome, durationSec);
+    return this.buildCompletedMatchSummary(
+      startId,
+      endMs,
+      outcome,
+      durationSec,
+    );
   }
 
   async finalize(params: {
@@ -1318,7 +1361,17 @@ export class MatchReportingSession {
         ? Math.max(0, (durationEndMs - this.liveStartedAtMs) / 1000)
         : (this.latestTelemetry?.durationSec ?? 0);
 
-    const outcome = this.deriveOutcome(params.finalStatus, params.detailOrError);
+    const outcome = this.deriveOutcome(
+      params.finalStatus,
+      params.detailOrError,
+    );
+    this.metrics?.finish(
+      this.metricsId,
+      new Date(durationEndMs).toISOString(),
+      durationSec,
+      outcome,
+      this.latestTelemetry,
+    );
 
     if (startId) {
       try {

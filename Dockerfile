@@ -106,7 +106,7 @@ RUN mkdir -p /out \
 # ==============================================================================
 # Stage 4: Build Node/TypeScript shared + server + Vite web UI
 # ==============================================================================
-FROM node:22-bookworm-slim AS node-builder
+FROM node:26-bookworm-slim AS node-builder
 
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json tsconfig.json ./
@@ -130,7 +130,7 @@ RUN npm run build \
     && npm prune --omit=dev
 
 # ==============================================================================
-# Stage 5: Production runtime image (Ubuntu 24.04 + Node 22 + Recoil + Launcher)
+# Stage 5: Production runtime image (Ubuntu 24.04 + Node 26 + Recoil + Launcher)
 # ==============================================================================
 FROM ubuntu:24.04 AS runtime
 
@@ -150,7 +150,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy Node 22 runtime binary from official node:22-bookworm-slim stage
+# Copy Node 26 runtime binary from official node:26-bookworm-slim stage
 COPY --from=node-builder /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /app
