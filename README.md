@@ -337,4 +337,6 @@ cd .. && bash launcher/scripts/build-all.sh
 
 ## Desktop beta
 
-See the [Desktop setup and rollout plan](docs/DESKTOP.md) for Windows and Linux packaging, local skirmishes and optional browser integration.
+We recommend a separate Within Reason engine for advanced features. Desktop can install it directly, detect your existing BAR engines or use a folder you choose. The lightweight browser launcher remains supported.
+
+See the [Desktop setup and rollout plan](docs/DESKTOP.md) for Windows and Linux packaging, offline skirmishes, Tower Defense, LAN duels and replay playback.

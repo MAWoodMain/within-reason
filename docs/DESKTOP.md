@@ -2,16 +2,16 @@
 
 ## Goal
 
-Keep the website usable independently for accounts, invites, lobby setup, administration and replay analysis. Give Windows and Linux x64 players one installed app for joining through either the website or the app. Keep the lightweight launcher working throughout the transition.
+Keep the website usable independently for accounts, invites, lobby setup, administration and replay analysis. Give Windows and Linux x64 players one installed app for joining through either the website or the app. Continue to support the lightweight browser launcher. Desktop changes the browser association only when the player explicitly chooses Use Desktop.
 
 ## Delivery plan and acceptance criteria
 
 1. **Desktop beta with installed BAR.** Package Electron and the existing Go launcher. Reuse the hosted lobby at its canonical origin so browser security rules, cookies, WebSockets and account checks work together. Offer a bundled offline start page. A player must be able to sign up, restart, rejoin, launch, leave a game and log out. Reject wrong-server links. Keep the browser and desktop sessions independent. Validate on Windows 11 and Linux before promoting builds.
-2. **Browser migration.** Offer the desktop download alongside the original launcher. Keep the same join URL format and route subsequent requests to the running app. Make handler takeover explicit and preserve existing data directory choices. Test invites from a cold start and a running app. Reinstall the original handler to roll back. Keep downloads available until both platforms pass the release checklist and users have had a migration window.
+2. **Browser coexistence.** Offer the desktop download alongside the original launcher. Keep the same join URL format and route subsequent requests to the running app. Make handler takeover explicit and preserve existing data directory choices. Test invites from a cold start and a running app. Reinstall the original handler to roll back. Keep both downloads available.
 3. **Standalone installation.** Confirm engine and content distribution rights. Publish a versioned manifest of supported platforms, engine versions, verified downloads, sizes and digests. Stage downloads under app storage, verify before extraction, reject archive traversal, atomically promote and retain the last working version. Handle cancellation, interrupted transfers, disk space, repair and version conflicts. Reuse installed content read-only. Keep independent settings and keybindings. Test with no BAR installation and a disconnected second launch.
 4. **Offline play.** Start with an installed-content skirmish against BARb. Expand to teams, start positions, saved presets, local replay playback, and offline mutator composition using shared server logic. Verify Tower Defense and Tier Start in isolated graphical and headless tests. Keep local profiles separate from account IDs. Never grant online roles from cached data. Account expiry must leave local games running.
 5. **LAN and replay resume.** Implement explicit LAN opt-in, address and firewall controls, peer version checks and disconnect handling. Build and test the patched dedicated engine on Windows and Linux before enabling offline resume. Exercise catch-up, AI handoff and shutdown. Keep ordinary solo games independent of a dedicated process.
-6. **Updates and retirement.** Sign releases and update metadata. Verify updates, defer during games and support rollback. Publish checksums and stable download links. Test upgrade, uninstall and restoration of protocol associations. Review failure reports and support demand before removing the lightweight download. Keep the website and protocol compatible.
+6. **Updates.** Sign releases and update metadata. Verify updates, defer during games and support rollback. Publish checksums and stable download links. Test upgrade, uninstall and restoration of protocol associations. Keep the website and protocol compatible.
 7. **Optional account features.** Scope replay history and presets by permanent player ID. Define privacy, retention, deletion and conflict handling before adding sync, friends or statistics.
 
 ## Trust boundaries
@@ -44,13 +44,28 @@ The package script builds the Go executable, bundles the app icon and creates a 
 
 Open Desktop, enter the HTTPS server origin and choose Open lobby. Loopback HTTP is supported for local development. The lobby uses the normal email code flow. The app remembers the last reachable server and uses a separate persistent browser profile for each server. Use Ctrl+Shift+H to return home or cancel a reconnect. Sign out in Account before leaving a shared machine.
 
-To enable browser launches, first connect to the same server in Desktop, return home, then select Use Desktop and confirm. This updates the current user's protocol association. To roll back, run the original launcher's install-uri command from its permanent location. A browser launch still uses the existing room token, which can be visible in the OS protocol command line. Desktop passes it to the bundled helper over standard input.
+To enable browser launches, first connect to the same server in Desktop, return home, open Installation & settings, then select Use Desktop and confirm. This updates the current user's protocol association. To roll back, run the original launcher's install-uri command from its permanent location. A browser launch still uses the existing room token, which can be visible in the OS protocol command line. Desktop passes it to the bundled helper over standard input.
 
-For offline play, install BAR, a map and stable BARb, then open BAR once to build its archive index. Choose the data folder if detection fails. Desktop selects an installed engine with BARb and the most recently modified indexed game archive. Pick a map and faction and start the skirmish. Offline settings and demos live in the launcher's offline directory per engine version. The data folder choice is shared with the lightweight launcher.
+## Choose an engine
+
+**We recommend a separate Within Reason engine for advanced features.** It keeps a tested Recoil version and the required game files available even when a regular BAR update changes the default engine. It is a separate installation of stock Recoil. It does not include a patched replay server.
+
+- **Separate installation.** In Installation & settings select Install separate engine. Allow at least 4 GiB of free space and internet access. Desktop downloads Recoil, BAR, Supreme Isthmus and Full Metal Plate directly from upstream. It checks the pinned engine archive before extraction, checks both maps and the game package, and runs the game's content validator. A repair uses a second slot under Desktop's user data directory. Cancellation leaves the active slot unchanged. Retry starts a new transfer. Subsequent repairs replace the inactive slot.
+- **Existing BAR.** Desktop checks the launcher preference and the standard Windows, Linux native and Flatpak data locations. Use Rescan after installing an engine. Choose an entry in Existing BAR engines or browse to a BAR root, data folder, engine folder or individual recoil_VERSION directory. Existing installations require indexed content for offline play. Open BAR once with a map and stable BARb installed if the library is empty. Changing the Desktop selection leaves the lightweight launcher's configuration alone.
+- **Version selection.** Offline games use the chosen engine. Online games need the exact version requested by the server in the selected installation. Choosing a folder never overrides the multiplayer version requirement. Desktop stores settings and demos in an offline profile per engine version under the launcher's application data directory.
+
+## Local games and recordings
+
+- Choose Single player to play a skirmish against one to four enemy BARb bots with up to three allied bots. Use a map with enough start positions. Tower Defense uses Full Metal Plate 1.7, NullAI and the bundled TD pack. It creates a local overlay in the offline profile.
+- A LAN duel needs two compatible installations on the same trusted private IPv4 subnet. Choose the host interface, map and faction, then create a private invite. Share only with the other player. Start hosting and have the guest paste the invite and join. Recoil uses UDP 28452. Desktop leaves the firewall alone. Each invite carries the host address, a match password and the required engine, game and map names. The engine performs its own content checks.
+- Replays lists recordings from the current offline profile and selected installation. Watch opens a local recording with the selected engine. The right game version and map must be installed. To take over a replay, use the online lobby. Offline takeover requires the patched dedicated server, frame and player selection, and local AI orchestration.
+- See [Desktop update releases](DESKTOP_UPDATES.md) for configuring opt-in signed updates. Generic builds have no feed. Updates require explicit confirmation to install.
+
+## Build settings
 
 Set DESKTOP_DEFAULT_ORIGIN to a public HTTPS origin without a trailing slash at desktop build time to prefill the server. Leave it unset for a generic build. Set VITE_DESKTOP_DOWNLOAD_URL to a public HTTPS download page at web build time (or as a Docker build argument) to display a Desktop link in the browser. Never put credentials in either value. The hosted lobby must be updated separately to hide the lightweight installer inside Desktop.
 
-The current beta requires an existing installation. Managed installs, automatic updates, offline custom modes, LAN, offline replay resume and account extensions are future phases. Existing server-hosted modes stay available through the online lobby.
+The web lobby retains its existing server-hosted modes. Offline replay takeover, additional local custom modes, saved local presets and cloud account extensions remain future work.
 
 ## Account integration test
 
