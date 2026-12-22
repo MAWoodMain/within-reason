@@ -760,6 +760,57 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     ].join('\n')], { input: [before, hud, after].join('\n') });
   });
 
+  it('checks sale confirmations, mixed threats and the reopenable wave recap', () => {
+    const before = `
+      widget, GL = {}, {}
+      local commands, labels, selected = {}, {}, {8, 4, 2}
+      gl = setmetatable({ GetTextWidth = function(txt) return #txt * 0.5 end, Text = function(txt) labels[tostring(txt)] = true end },
+        { __index = function() return function() end end })
+      local rules = { td_state = "PREP", td_wave = 32, td_recap =
+        '{"seconds":305,"metal":42,"leaks":"Manta x2","leaders":[["test",3,77,3600,900]]}' }
+      Spring = {
+        GetGameRulesParam = function(key) return rules[key] end,
+        GetSelectedUnits = function() return selected end,
+        GetUnitTeam = function(id) return id == 4 and 1 or 0 end,
+        ValidUnitID = function() return true end,
+        GetUnitIsDead = function() return false end,
+        GetUnitRulesParam = function(id,key)
+          if key == "td_tower_id" then return "test" end
+          if key == "td_sell_refund" then return 150 end
+        end,
+        SendLuaRulesMsg = function(msg) commands[#commands+1] = msg end,
+      }
+    `;
+    const after = `
+      S.tdActive, S.versus = true, false
+      S.catalogById.test = {name="Test tower"}
+      assert(triggerSellSelected() and #commands == 0)
+      S.elapsed = 5
+      assert(triggerSellSelected() and #commands == 0)
+      widget:SelectionChanged()
+      assert(triggerSellSelected() and #commands == 0)
+      assert(triggerSellSelected() and commands[1] == "td_sell_many:300:2,8")
+      selected = {2}
+      assert(triggerSellSelected() and commands[2] == "td_sell:2")
+      assert(#waveWarnings({"air","stealth","boss"}) == 3)
+      rules.td_state = "DEFEAT"
+      drawGameOverModal(0,0,1)
+      assert(labels["Test tower"] and labels["5:05"] and labels["Wave 32 leaks    Manta x2"])
+      assert(widget:MousePress(R.dismissBtn[1]+1,R.dismissBtn[2]+1,1))
+      drawGameOverModal(0,0,1)
+      drawTopBar(0,0,1,0)
+      assert(S.modalDismissed and labels["VIEW RESULTS"])
+      assert(widget:MousePress(R.sendBtn[1]+1,R.sendBtn[2]+1,1))
+      assert(not S.modalDismissed)
+    `;
+    const hud = fs.readFileSync(path.join(TD_PACK_DIR, 'luaui/widgets/gui_td_hud.lua'), 'utf8');
+    execFileSync('python3', ['-c', [
+      'import ctypes as C, ctypes.util, sys',
+      'script = sys.stdin.read()',
+      ...runLuaScript,
+    ].join('\n')], { input: [before, hud, after].join('\n') });
+  });
+
   it('keeps the Skyfair mortar on a short arc with unchanged ground splash and no air damage', () => {
     const mortar = fs.readFileSync(path.join(MUTATORS_DIR, 'units/zzz_skyfair_confettimortar/units/zzz_skyfair_confettimortar.lua'), 'utf8');
     for (const field of ['hightrajectory = 0', 'gravityaffected = true', 'weaponvelocity = 450', 'areaofeffect = 166',

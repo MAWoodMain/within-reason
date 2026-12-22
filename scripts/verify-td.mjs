@@ -1213,6 +1213,7 @@ function gadget:GameFrame(frame)
                     "TDV_LEAK_DEFEAT state=%s lives=%d leaks=%d creepsAlive=%d frame=%d",
                     curState, lives, leaks, alive, frame
                 ))
+                Spring.Echo("TDV_RECAP " .. tostring(Spring.GetGameRulesParam("td_recap")))
                 finishRun(frame, "ok")
             end
         elseif frame > stageStartFrame + 14000 then
@@ -1386,6 +1387,14 @@ async function runMechanicsScenario(env) {
   if (res.spawnError) failures.push(`Failed to spawn spring-headless: ${res.spawnError.message}`);
   if (res.timedOut) failures.push('Timed out waiting for TDV_ALL_DONE');
   if (!res.infolog.includes('TDV_ALL_DONE')) failures.push('Did not reach TDV_ALL_DONE');
+  const recapLine = res.infolog.split('\n').find(line => line.includes('TDV_RECAP '));
+  try {
+    const recap = JSON.parse(recapLine.split('TDV_RECAP ')[1]);
+    if (!recap.leaks || !recap.leaders?.length || !(recap.seconds > 0) || !(recap.metal >= 0))
+      failures.push('Missing final leaks, game time, bank or tower damage in recap');
+  } catch {
+    failures.push('Missing or invalid TD recap JSON');
+  }
 
   const errorLines = scanInfologErrors(res.infolog);
   if (errorLines.length > 0) {

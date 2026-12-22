@@ -232,7 +232,39 @@ local function finalizeActiveWaveTelemetry(curFrame)
 	}
 end
 
+-- Freeze the recap before the engine cleans up towers, including sold ones.
+local function publishRecap(td, frame)
+	if td.versus or not spSetGameRulesParam then return end
+	local rows, leaders, leaks = {}, {}, {}
+	for id, entry in pairs(td.GetTowerTelemetrySummary()) do
+		if entry.totalDamage > 0 then
+			entry.id = id
+			rows[#rows+1] = entry
+		end
+	end
+	table.sort(rows, function(a,b)
+		if a.totalDamage == b.totalDamage then return a.id < b.id end
+		return a.totalDamage > b.totalDamage
+	end)
+	for i = 1, mathMin(#rows, 4) do
+		local e = rows[i]
+		leaders[i] = table.concat({ '[', jsonEscape(e.id), ',', jsonNumber(e.built), ',',
+			jsonNumber(e.totalKills), ',', jsonNumber(e.totalDamage), ',', jsonNumber(e.totalMetalInvested), ']' })
+	end
+	local last = telemetryWaves[#telemetryWaves]
+	for id,n in pairs(last and last.leakedByDef or {}) do
+		local def = td.catalog.creepsByDef[id]
+		leaks[#leaks+1] = (def and def.name or id) .. " x" .. n
+	end
+	table.sort(leaks)
+	local metal = Spring.GetTeamResources(td.playerTeam or 0,"metal") or 0
+	spSetGameRulesParam("td_recap", table.concat({ '{"seconds":', jsonNumber(mathFloor(frame/SIM_FPS)),
+		',"metal":', jsonNumber(mathFloor(metal)), ',"leaks":', jsonEscape(table.concat(leaks, "   ")),
+		',"leaders":[', table.concat(leaders, ","), ']}' }), PUBLIC_PARAM)
+end
+
 local function emitTdTelemetry(curFrame, outcomeStr)
+	publishRecap(getTD(), curFrame)
 	if not (GG and GG.WR_EmitTelemetry) then
 		return
 	end

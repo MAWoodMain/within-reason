@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 15:42 UTC — Tower Defense Results and Group Selling
+- Select multiple towers to see the total refund. Click Sell Selection or press X twice within four seconds to confirm.
+- The next wave shows total health and warns about several threats at once. Check how many anti-air towers and detectors you have before you send.
+- Select a tower to see metal invested and damage per metal. Damage totals exclude damage beyond an enemy’s remaining health.
+- Solo and co-op results show final leaks, time, remaining metal and top tower types. Use View Results to reopen the recap after inspecting the arena. Versus standings now include leaks.
+
 ## 2026-12-22 15:39 UTC — Skyfair Heavy Air Defence
 - Build the Sky Lance for 780 metal to fire long-range harpoons at individual air targets. Keep Kite Reels nearby for groups of smaller flyers.
 

@@ -54,15 +54,15 @@ export function experiment(root, options) {
   };
   patch(gadget('waves'), 'activeWaveTelemetry.recorded = true',
     'activeWaveTelemetry.recorded = true\n\tGG.TD.lastTrialWave = activeWaveTelemetry');
-  patch(gadget('core'), 'local effDmg = mathMin(scaled, curHp)',
-    'local effDmg = mathMin(scaled, curHp)\n\t\t\t\t\t\tGG.TrialHit(meta.defName, effDmg, scaled, projectileID)');
+  patch(gadget('core'), 'local effDmg = mathMin(scaled, mathMax(0, curHp or 0))',
+    'local effDmg = mathMin(scaled, mathMax(0, curHp or 0))\n\t\t\t\t\t\tGG.TrialHit(meta.defName, effDmg, scaled, projectileID)');
   const mortar = 'units/zzz_skyfair_confettimortar.lua';
   const kite = 'units/zzz_skyfair_kitereel.lua';
   if (sky) {
     // Explicit references allow comparison after a winning variant ships.
-    if (!['base','flat','fast','lead','264','275','combined','combined264','current'].includes(variant))
+    if (!['base','flat','fast','lead','264','275','combined','combined264','current','lance','paired','press','spinner'].includes(variant))
       throw Error('Unknown Skyfair experiment');
-    if (variant !== 'current') {
+    if (!['current','lance','paired','press','spinner'].includes(variant)) {
       const arc = ['flat','combined','combined264'].includes(variant) ? 0 : 1;
       const power = ['264','combined264'].includes(variant) ? 264 : ['275','combined'].includes(variant) ? 275 : 220;
       patch(mortar, /hightrajectory = [01]/, 'hightrajectory = ' + arc);
@@ -79,6 +79,18 @@ export function experiment(root, options) {
         end
       end
       local scaled = (damage or 0) * mult`);
+  } else if (['horde12','horde13','hordexp','tempo','tempo13'].includes(variant)) {
+    patch(gadget('waves'), '1.16 ^ (w - 30)', (variant.endsWith('13') ? '1.13' : '1.12') + ' ^ (w - 30)');
+    patch(gadget('waves'), 'local entryHpMult = hpMult', `if wave > 30 and not isBossSpec and not hasDomain(creepDef.domains, "air") then
+        local larger = mathMin(maxParentsForCap, mathFloor(count * (1 + mathMin(0.10, (wave-30)*0.01)) + 0.5))
+        bountyMult = computeWaveBountyMult(wave, diff.bountyMult) * count / larger
+        count = larger
+      elseif wave > 30 then
+        bountyMult = computeWaveBountyMult(wave, diff.bountyMult)
+      end
+      local entryHpMult = hpMult`);
+    if (variant.startsWith('tempo')) patch(gadget('waves'), 'local speedMult = computeWaveSpeedMult(wave)', 'if wave >= 20 and wave <= 30 then bountyMult = bountyMult * 0.92 end\n local speedMult = computeWaveSpeedMult(wave)');
+    if (variant === 'hordexp' || variant.startsWith('tempo')) patch(gadget('core'), 'dmgFrac * xpWeight', 'dmgFrac * xpWeight * ((meta.rank or 0) < 3 and 1.25 or 1)');
   } else if (['hp14','hp15'].includes(variant)) {
     patch(gadget('waves'), '1.16 ^ (w - 30)', '1.' + variant.slice(2) + ' ^ (w - 30)');
   } else if (['boss11','boss12'].includes(variant)) {
