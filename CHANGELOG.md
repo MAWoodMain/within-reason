@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 23:05 UTC — Delete your account
+<!-- feature -->
+- Open Account on the lobby list to permanently delete your account and sign out on all devices. You will need a fresh code sent to your email.
+
 ## 2026-12-22 22:43 UTC — Tower Defense targeting
 - Choose Most health with the Target arrows on one or more towers to prioritize the enemy with the most hit points left, regardless of health percentage.
 

@@ -37,7 +37,7 @@ export class Accounts {
   private readonly db;
   // Challenges disappear on restart. The rolling mail budget survives it.
   private readonly challenges = new Map<string, {
-    email: string; digest: Buffer; expires: number; attempts: number;
+    email: string; deletionSession?: string; digest: Buffer; expires: number; attempts: number;
   }>();
 
   constructor(private options: AccountOptions, private now: () => number) {
@@ -46,6 +46,7 @@ export class Accounts {
     if (options.file !== ':memory:') chmodSync(options.file, 0o600);
     this.db.exec(`
       PRAGMA foreign_keys = ON;
+      PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS accounts (
         id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
         can_host INTEGER NOT NULL DEFAULT 0,
@@ -55,13 +56,38 @@ export class Accounts {
         digest TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
         expires INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS account_browsers (
+        account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        session_hash TEXT NOT NULL, PRIMARY KEY(account_id,session_hash)
+      );
+      CREATE TABLE IF NOT EXISTS deletion_reviews (
+        id TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL, matches TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS sends (recipient TEXT, network TEXT, sent INTEGER);
     `);
   }
 
   close() { this.db.close(); }
 
-  async requestCode(raw: unknown, ip: string) {
+  private requireUser(req: Request) {
+    const user = this.current(req);
+    if (!user) throw new AccountError(401, 'Sign in again to delete your account.');
+    return user;
+  }
+
+  requestDeletion(req: Request, ip: string) {
+    const user = this.requireUser(req);
+    if (req.body?.accountId !== user.id) throw new AccountError(409, 'Account changed. Reload first.');
+    return this.requestCode(user.email, ip, this.sessionHash(req));
+  }
+
+  trackBrowser(req: Request, sessionHash?: string) {
+    const user = this.current(req);
+    if (user && sessionHash) this.db.prepare('INSERT OR IGNORE INTO account_browsers VALUES (?,?)')
+      .run(user.id, sessionHash);
+  }
+
+  async requestCode(raw: unknown, ip: string, deletionSession?: string) {
     const email = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
     if (!isMailbox(email)) throw new AccountError(400, 'Enter a valid email address.');
     const now = this.now();
@@ -79,25 +105,31 @@ export class Accounts {
         count(*) FILTER (WHERE recipient = ? AND sent > ?) AS mailbox,
         count(*) FILTER (WHERE network = ? AND sent > ?) AS source FROM sends
     `).get(recipient, recipient, now - 3600000, network, now - 3600000)!;
-    if (Number(counts.total) >= 95 || Number(counts.mailbox) >= 5 ||
-        Number(counts.source) >= 15 || (counts.last != null && Number(counts.last) > now - 60000)) {
+    if (counts.last != null && Number(counts.last) > now - 60000) {
+      throw new AccountError(429, 'Wait one minute after your last email code before requesting another.');
+    }
+    if (Number(counts.total) >= 95 || Number(counts.mailbox) >= 5 || Number(counts.source) >= 15) {
       throw new AccountError(429, 'Too many code requests. Wait a while before trying again.');
     }
     this.db.prepare('INSERT INTO sends VALUES (?,?,?)').run(recipient, network, now);
     const id = token();
     const code = String(randomInt(1_000_000)).padStart(6, '0');
+    // Register before awaiting delivery so deletion also invalidates in-flight sign-ins.
+    const entry = {
+      email, deletionSession, digest: Buffer.from(hash(id + code), 'hex'),
+      expires: now + 600000, attempts: 5,
+    };
+    this.challenges.set(id, entry);
     try {
-      await sendSignupCode(this.options.send, email, code, randomUUID());
+      await sendSignupCode(this.options.send, email, code, randomUUID(), !!deletionSession);
     } catch {
+      this.challenges.delete(id);
       throw new AccountError(503, 'Email delivery failed. Try again later.');
     }
-    for (const [key, entry] of this.challenges) {
-      if (entry.email === email) this.challenges.delete(key);
+    if (!this.challenges.has(id)) throw new AccountError(400, 'Request a new code.');
+    for (const [key, other] of this.challenges) {
+      if (key !== id && other.email === email && other.deletionSession === deletionSession) this.challenges.delete(key);
     }
-    this.challenges.set(id, {
-      email, digest: Buffer.from(hash(id + code), 'hex'),
-      expires: this.now() + 600000, attempts: 5,
-    });
     return id;
   }
 
@@ -148,15 +180,70 @@ export class Accounts {
     res.clearCookie(COOKIE, { httpOnly: true, sameSite: 'lax', secure: isRequestSecure(req) });
   }
 
-  verify(req: Request, res: Response) {
+  private consumeCode(req: Request, deletionSession?: string) {
     const { challenge, code } = req.body ?? {};
     const entry = this.challenges.get(challenge);
     const invalid = new AccountError(400, 'Invalid or expired code. Use the latest email or request a new code.');
-    if (!entry || entry.expires <= this.now()) throw invalid;
+    if (!entry || entry.deletionSession !== deletionSession || entry.expires <= this.now()) throw invalid;
     if (--entry.attempts === 0) this.challenges.delete(challenge);
     if (typeof code !== 'string' || !/^\d{6}$/.test(code) ||
         !timingSafeEqual(entry.digest, Buffer.from(hash(challenge + code), 'hex'))) throw invalid;
     this.challenges.delete(challenge);
+    return entry;
+  }
+
+  deleteAccount(req: Request, res: Response, scrub: (sessions: string[]) => string[],
+    revoke: (room: string, member: string) => void) {
+    const user = this.requireUser(req);
+    const entry = this.consumeCode(req, this.sessionHash(req));
+    if (entry.email !== user.email) throw new AccountError(400, 'Account changed.');
+    const browsers = this.db.prepare(
+      'SELECT session_hash FROM account_browsers WHERE account_id=?',
+    ).all(user.id).map(row => String(row.session_hash));
+    const sessions = new Set(this.db.prepare('SELECT digest FROM sessions WHERE account_id=?')
+      .all(user.id).map(row => String(row.digest)));
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('DELETE FROM sessions WHERE account_id=?').run(user.id);
+      this.db.prepare('DELETE FROM accounts WHERE id=?').run(user.id);
+      const matches = scrub(browsers);
+      if (matches.length) this.db.prepare('INSERT INTO deletion_reviews VALUES (?,?,?)')
+        .run(randomUUID(), this.now(), JSON.stringify(matches));
+      this.db.exec('COMMIT');
+    } catch {
+      this.db.exec('ROLLBACK');
+      throw new AccountError(503, 'Account deletion failed. Request a new code and try again later.');
+    }
+    for (const [id, pending] of this.challenges) {
+      if (pending.email === user.email) this.challenges.delete(id);
+    }
+    for (const [id, pending] of this.registrations) {
+      if (pending.email === user.email) this.registrations.delete(id);
+    }
+    for (const [room, members] of this.owners) {
+      for (const [member, digest] of members) {
+        if (sessions.has(digest)) {
+          members.delete(member);
+          revoke(room, member);
+        }
+      }
+    }
+    this.logout(req, res);
+  }
+
+  reviews() {
+    return this.db.prepare('SELECT * FROM deletion_reviews ORDER BY deleted_at').all().map(row => ({
+      id: row.id, deletedAt: row.deleted_at,
+      matches: JSON.parse(String(row.matches)),
+    }));
+  }
+
+  resolveReview(id: string) {
+    this.db.prepare('DELETE FROM deletion_reviews WHERE id=?').run(id);
+  }
+
+  verify(req: Request, res: Response) {
+    const entry = this.consumeCode(req);
     const row = this.db.prepare('SELECT * FROM accounts WHERE email = ?').get(entry.email);
     if (row) return this.signIn(account(row), req, res);
     // Exchange proof of email ownership for a short-lived single-use registration.

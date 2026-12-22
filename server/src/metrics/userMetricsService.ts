@@ -93,6 +93,33 @@ export class UserMetricsService {
       : undefined;
   }
 
+  // Display names can repeat. Only remove rows linked to an authenticated browser.
+  removeAccountSessions(hashes: string[]): string[] {
+    if (!hashes.length) return [];
+    const sessions = JSON.stringify(hashes);
+    const filter = 'browser_session_hash IN (SELECT value FROM json_each(?))';
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const rows = this.db.prepare(`
+        SELECT player_key, match_id FROM match_participants WHERE ${filter}
+        UNION SELECT player_key, match_id FROM player_events WHERE ${filter}
+      `).all(sessions, sessions);
+      this.db.prepare(`DELETE FROM player_events WHERE ${filter}`).run(sessions);
+      this.db.prepare(`UPDATE match_participants SET player_key=NULL,
+        display_name='Deleted player', browser_session_hash=NULL WHERE ${filter}`).run(sessions);
+      this.db.prepare(`DELETE FROM players WHERE player_key IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS (SELECT 1 FROM player_events WHERE player_key=players.player_key)
+        AND NOT EXISTS (SELECT 1 FROM match_participants WHERE player_key=players.player_key)
+        AND NOT EXISTS (SELECT 1 FROM player_aliases WHERE canonical_player_key=players.player_key)
+      `).run(JSON.stringify(rows.map(row => row.player_key)));
+      this.db.exec('COMMIT');
+      return [...new Set(rows.filter(row => row.match_id).map(row => String(row.match_id)))];
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   // Keep each lifecycle update atomic, including imports. Avoid logging bound values.
   private write(action: string, fn: () => void) {
     try {

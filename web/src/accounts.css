@@ -71,3 +71,19 @@
   .with-desktop .account-panel { width: 100%; }
   .desktop-offer { gap: .9rem; }
 }
+
+.account-delete {
+  margin: auto;
+  width: min(440px, 94vw);
+  padding: 1.5rem;
+  color: var(--text);
+  background: var(--bg-panel);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.account-delete:not([open]) { display: none; }
+.account-delete[open], .account-delete form:not([hidden]) { display: grid; gap: 1rem; }
+.account-delete form[hidden], .account-delete p:empty { display: none; }
+.account-delete h2, .account-delete p { margin: 0; }
+.account-delete::backdrop { background: #050912bf; }
+.delete-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; }

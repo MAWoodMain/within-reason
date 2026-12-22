@@ -13,14 +13,17 @@ export function sendSignupCode(
   recipient: string,
   code: string,
   requestId: string,
+  deleting = false,
 ): Promise<void> {
   if (!/^\d{6}$/.test(code)) throw new Error('Invalid signup code');
   return send({
     recipient,
     requestId,
-    subject: 'Verify your Within Reason email',
+    subject: deleting ? 'Confirm permanent deletion of your Within Reason account' : 'Verify your Within Reason email',
     text: [
-      'Enter this code in Within Reason to verify your email address:',
+      deleting
+        ? 'Only enter this code to permanently delete your Within Reason account. It expires in 10 minutes.'
+        : 'Enter this code in Within Reason to verify your email address:',
       code,
       'Never share this code. If you did not request it, ignore this email.',
     ].join('\n\n'),

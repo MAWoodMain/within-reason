@@ -12,16 +12,18 @@ let base: string;
 let dir: string;
 let clock: number;
 let code: string;
+let subject: string;
 const bootstrap = { authorization: 'Bearer test-bootstrap' };
 async function start() {
   app = createServerApp({
     hostSecret: 'old-shared-password', adminToken: 'test-bootstrap',
-    assetCacheDir: dir, archiveDir: path.join(dir, 'archive'), metricsDbPath: ':memory:',
+    assetCacheDir: dir, archiveDir: path.join(dir, 'archive'), metricsDbPath: path.join(dir, 'metrics.sqlite'),
     now: () => clock,
     accounts: {
       file: path.join(dir, 'accounts.sqlite'),
       send: async message => {
         if (message.recipient === 'fail@example.org') throw new Error('private provider error');
+        subject = message.subject;
         code = message.text.match(/^\d{6}$/m)![0];
       },
     },
@@ -171,4 +173,95 @@ it('limits guesses and resends, expires proofs, and hides provider errors', asyn
   const { registration } = await (await api('account/verify', await challenge(email))).json() as { registration: string };
   clock += 600_001;
   expect((await api('account/register', { registration, name: 'Echo' })).status).toBe(400);
+});
+
+async function deletion(user: { cookie: string; id: string }) {
+  clock += 61_000;
+  const res = await api('account/delete/code', { accountId: user.id }, user.cookie);
+  expect(res.status).toBe(200);
+  expect(subject).toContain('permanent deletion');
+  return { ...await res.json() as { challenge: string }, code };
+}
+
+it('requires a fresh deletion code for the same account and session, invalidates pending logins and revokes every device', async () => {
+  const email = 'delete@example.org';
+  const a = await signup(email);
+  const b = await signup('another@example.org');
+  expect((await api('account/delete/code', {})).status).toBe(401);
+  expect((await api('account/delete/code', { accountId: b.id }, a.cookie)).status).toBe(409);
+  clock += 61_000;
+  const login = await challenge(email);
+  const remove = (proof: object, cookie = a.cookie) => api('account', proof, cookie, {}, 'DELETE');
+  expect((await remove(login)).status).toBe(400);
+  const second = session(await api('account/verify', login));
+  const proof = await deletion(a);
+  expect((await api('account/verify', proof)).status).toBe(400);
+  expect((await remove(proof, second)).status).toBe(400);
+  expect((await remove(proof, b.cookie)).status).toBe(400);
+  expect((await remove(proof, '')).status).toBe(401);
+  expect((await api('account', proof, a.cookie, { 'sec-fetch-site': 'cross-site' }, 'DELETE')).status).toBe(403);
+  clock += 61_000;
+  const pending = await challenge(email);
+  expect((await remove(proof)).status).toBe(200);
+  expect((await remove(proof)).status).toBe(401);
+  expect((await api('account/verify', pending)).status).toBe(400);
+  await app.close();
+  await start();
+  for (const cookie of [a.cookie, second]) {
+    expect(await (await api('auth/status', undefined, cookie)).json()).toMatchObject({ account: null });
+  }
+  const list = await (await api('admin/accounts', undefined, '', bootstrap)).json();
+  expect(list).toMatchObject({ accounts: [{ id: b.id }] });
+  clock += 61_000;
+  expect((await signup(email)).id).not.toBe(a.id);
+});
+
+it('limits, replaces and expires deletion codes without deleting the account', async () => {
+  const a = await signup('expiry@example.org');
+  const first = await deletion(a);
+  expect((await api('account/delete/code', { accountId: a.id }, a.cookie)).status).toBe(429);
+  const second = await deletion(a);
+  const remove = (proof: object) => api('account', proof, a.cookie, {}, 'DELETE');
+  expect((await remove(first)).status).toBe(400);
+  for (let i = 0; i < 5; i++) expect((await remove({ ...second, code: 'bad' })).status).toBe(400);
+  expect((await remove(second)).status).toBe(400);
+  const last = await deletion(a);
+  clock += 600_001;
+  expect((await remove(last)).status).toBe(400);
+  expect(await (await api('auth/status', undefined, a.cookie)).json()).toMatchObject({ account: { id: a.id } });
+});
+
+it('redacts linked statistics, preserves same-name players and queues only match IDs for admin review', async () => {
+  const a = await signup('host@example.org');
+  const b = await signup('other@example.org');
+  for (const user of [a, b]) {
+    await api('admin/accounts/' + user.id, { admin: false, can_host: true }, '', bootstrap, 'PATCH');
+    const room = await api('rooms/custom', { hostName: 'Echo', mapName: 'Supreme Isthmus v2.1' }, user.cookie);
+    expect(room.status).toBe(201);
+  }
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(path.join(dir, 'metrics.sqlite'));
+  try {
+    db.exec(`INSERT INTO matches(match_id,room_id,started_at,backfilled,room_mode,game_mode,map_name)
+      VALUES ('m1','r','today',0,'custom','standard','map');
+      INSERT INTO match_participants(match_id,slot_index,player_key,display_name,is_ai,is_spectator,browser_session_hash)
+      SELECT 'm1',id,player_key,display_name,0,0,browser_session_hash FROM player_events ORDER BY id;`);
+    db.exec(`CREATE TRIGGER fail_scrub BEFORE UPDATE ON match_participants
+      BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;`);
+    expect((await api('account', await deletion(a), a.cookie, {}, 'DELETE')).status).toBe(503);
+    expect(await (await api('auth/status', undefined, a.cookie)).json()).toMatchObject({ account: { id: a.id } });
+    expect(db.prepare('SELECT * FROM player_events').all()).toHaveLength(2);
+    db.exec('DROP TRIGGER fail_scrub');
+    expect((await api('account', await deletion(a), a.cookie, {}, 'DELETE')).status).toBe(200);
+    expect(db.prepare('SELECT display_name,browser_session_hash FROM match_participants ORDER BY slot_index').all())
+      .toEqual([{ display_name: 'Deleted player', browser_session_hash: null }, { display_name: 'Echo', browser_session_hash: expect.any(String) }]);
+    expect(db.prepare('SELECT * FROM player_events').all()).toHaveLength(1);
+    const route = 'admin/account-deletions';
+    expect((await api(route, undefined, b.cookie)).ok).toBe(false);
+    const reviews = async () => (await (await api(route, undefined, '', bootstrap)).json() as { reviews: {id: string}[] }).reviews;
+    const rows = await reviews();
+    expect(rows).toEqual([{ id: expect.any(String), deletedAt: clock, matches: ['m1'] }]);
+    expect((await api(route + '/' + rows[0].id, {}, '', bootstrap, 'DELETE')).ok).toBe(true);
+    expect(await reviews()).toEqual([]);
+  } finally { db.close(); }
 });

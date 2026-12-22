@@ -1113,6 +1113,17 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       resetBrowserAccess(req, res);
       res.json(result);
     });
+    app.post('/api/account/delete/code', async (req, res) => {
+      res.json({ challenge: await accounts.requestDeletion(req, getClientIp(req)) });
+    });
+    app.delete('/api/account', (req, res) => {
+      accounts.deleteAccount(req, res, hashes => {
+        if (hashes.length && !metrics) throw new Error('Statistics unavailable');
+        return metrics?.removeAccountSessions(hashes) ?? [];
+      }, (room, member) => browserSessionStore.revokeMember(room, member));
+      resetBrowserAccess(req, res);
+      res.json({ ok: true });
+    });
     app.post('/api/account/logout', (req, res) => {
       accounts.logout(req, res, req.body?.everywhere === true);
       resetBrowserAccess(req, res);
@@ -2084,6 +2095,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       res,
       browserSessionStore,
     );
+    accounts?.trackBrowser(req, metrics?.hash(sessionId));
     const hostAuth = roomManager.authenticateMember(
       created.roomId,
       created.hostToken,
@@ -2209,6 +2221,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           res,
           browserSessionStore,
         );
+        accounts?.trackBrowser(req, metrics?.hash(sessionId));
         const hostAuth = roomManager.authenticateMember(
           created.roomId,
           created.hostToken,
@@ -2457,6 +2470,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           res,
           browserSessionStore,
         );
+        accounts?.trackBrowser(req, metrics?.hash(sessionId));
         const memberAuth = roomManager.authenticateMember(
           req.params.id,
           result.joinToken,

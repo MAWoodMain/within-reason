@@ -20,7 +20,9 @@ const executablePath = path.join(repo, 'desktop/dist', process.platform === 'win
   : 'linux-unpacked/within-reason-desktop');
 
 let code;
+let clock = Date.now();
 const server = createServerApp({
+  now: () => clock,
   hostSecret: randomUUID(),
   assetCacheDir: root,
   archiveDir: path.join(root, 'archive'),
@@ -86,7 +88,28 @@ try {
   assert.equal(await lobby(auth), true);
   assert.equal(await lobby('fetch("/api/account/logout", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}).then(r => r.ok)'), true);
   assert.equal(await lobby(auth), false);
-  console.log('Desktop sign-up, session restoration and logout passed.');
+  clock += 61_000;
+  await lobby('location.reload()');
+  await waitFor('!!document.querySelector("input[type=email]")');
+  await submit('fixture@example.org');
+  await waitFor('!!document.querySelector(".account-code")');
+  await submit(code);
+  await waitFor(signedIn);
+  clock += 61_000;
+  const openDeletion = 'document.querySelector(".account-details summary").click(); document.querySelector(".account-options .btn-danger").click()';
+  await lobby(openDeletion);
+  await waitFor('!!document.querySelector(".account-delete[open]")');
+  await lobby('document.querySelector(".delete-actions button").click()');
+  await waitFor('!document.querySelector(".account-delete")');
+  assert.equal(await lobby(auth), true);
+  await lobby(openDeletion);
+  await lobby('document.querySelector(".delete-actions button:last-child").click()');
+  await waitFor('!!document.querySelector(".account-delete form:not([hidden])")');
+  await lobby('document.querySelector(".account-delete input").value = ' + JSON.stringify(code) +
+    '; document.querySelector(".account-delete .btn-danger").click()');
+  await waitFor('!!document.querySelector("input[type=email]")');
+  assert.equal(await lobby(auth), false);
+  console.log('Desktop sign-up, session restoration, logout, cancellation and deletion passed.');
 } finally {
   await app?.close();
   await server.close();

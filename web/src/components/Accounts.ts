@@ -1,3 +1,4 @@
+import { PLAYER_NAME_STORAGE_KEY, savePlayerName } from '../cookies.js';
 import { desktopDownloadPanel } from '../desktop.js';
 import type { PlayerAccount } from '@within-reason/shared';
 import { accountRequest } from '../api.js';
@@ -101,6 +102,68 @@ export function renderSignIn(root: HTMLElement, invited: boolean) {
   render();
 }
 
+function confirmDeletion(user: PlayerAccount) {
+  const dialog = el('dialog', { className: 'account-delete panel', attrs: { 'aria-labelledby': 'delete-title' } });
+  const error = el('span', { className: 'account-error', attrs: { role: 'alert' } });
+  const status = el('p', { className: 'field-hint', attrs: { role: 'status' } });
+  const send = el('button', { className: 'btn btn-secondary', text: 'Send deletion code', attrs: { type: 'button' } });
+  const cancel = el('button', { className: 'btn btn-secondary', text: 'Cancel', attrs: { type: 'button' } });
+  const confirm = el('button', { className: 'btn btn-danger', text: 'Permanently delete account' });
+  const input = el('input', { className: 'input account-code', attrs: {
+    inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: '6', required: '', autocomplete: 'off',
+    'aria-label': 'Six-digit deletion code',
+  } });
+  const form = el('form', {}, input, confirm);
+  form.hidden = true;
+  dialog.append(
+    el('h2', { text: 'Delete account?', attrs: { id: 'delete-title' } }),
+    el('strong', { text: user.email }),
+    el('p', { text: 'This permanently removes your account, email address and permissions from the account database and signs you out on every device. You cannot undo this.' }),
+    el('p', { className: 'field-hint', text: 'Match results remain. Older statistics, replays, reports and logs may still identify you. Email delivery records expire separately.' }),
+    status, form, error, el('div', { className: 'delete-actions' }, cancel, send),
+  );
+  let challenge = '';
+  cancel.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  dialog.oncancel = event => { if (cancel.disabled) event.preventDefault(); };
+  send.onclick = async () => {
+    error.textContent = '';
+    send.disabled = confirm.disabled = true;
+    try {
+      const result = await accountRequest<{ challenge: string }>('account/delete/code', { accountId: user.id });
+      challenge = result.challenge;
+      status.textContent = 'Enter the six-digit code we emailed you. It expires in 10 minutes.';
+      send.textContent = 'Resend code';
+      form.hidden = false;
+      input.value = '';
+      input.focus();
+    } catch (err) {
+      error.textContent = message(err);
+    } finally { send.disabled = confirm.disabled = false; }
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!challenge || confirm.disabled) return;
+    send.disabled = confirm.disabled = cancel.disabled = true;
+    error.textContent = '';
+    try {
+      await accountRequest('account', { challenge, code: input.value }, 'DELETE');
+      try {
+        savePlayerName('');
+        window.localStorage.removeItem(PLAYER_NAME_STORAGE_KEY);
+        window.sessionStorage.removeItem('within-reason:room-tokens');
+      } catch { /* Storage disabled */ }
+      window.location.replace('/');
+    } catch (err) {
+      error.textContent = message(err);
+      send.disabled = confirm.disabled = cancel.disabled = false;
+      input.select();
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 export function accountControls(user: PlayerAccount) {
   const panel = el('details', { className: 'account-details' });
   const error = el('span', { className: 'account-error', attrs: { role: 'alert' } });
@@ -126,7 +189,12 @@ export function accountControls(user: PlayerAccount) {
     body.append(button);
   }
   panel.append(el('summary', { className: 'btn btn-secondary btn-xs', text: 'Account' }), body);
-  body.append(error);
+  const remove = el('button', { className: 'btn btn-danger btn-sm', text: 'Delete account…' });
+  remove.onclick = () => {
+    panel.open = false;
+    confirmDeletion(user);
+  };
+  body.append(remove, error);
   return panel;
 }
 
@@ -135,6 +203,8 @@ export class AccountAdmin {
   constructor() { void this.load(); }
 
   private async load() {
+    const reviews = el('div', { className: 'account-list' });
+    void this.loadReviews(reviews);
     const search = el('input', { className: 'input', attrs: {
       type: 'search', placeholder: 'Find by name, email or player ID', 'aria-label': 'Find accounts',
     } });
@@ -144,7 +214,7 @@ export class AccountAdmin {
     this.root.replaceChildren(
       el('h3', { className: 'panel-title', text: 'Account permissions' }),
       el('p', { className: 'field-hint', text: 'Names can repeat. Check the email or player ID before granting access. Hosting and admin access are independent.' }),
-      el('div', { className: 'account-search' }, search, refresh), list,
+      el('div', { className: 'account-search' }, search, refresh), reviews, list,
     );
     try {
       const { accounts } = await accountRequest<{ accounts: PlayerAccount[] }>('admin/accounts');
@@ -158,6 +228,29 @@ export class AccountAdmin {
       search.oninput = update;
       update();
     } catch (err) { list.textContent = message(err); }
+  }
+
+  private async loadReviews(container: HTMLElement) {
+    try {
+      const { reviews } = await accountRequest<{ reviews: { id: string; deletedAt: number; matches: string[] }[] }>('admin/account-deletions');
+      if (!reviews.length) return;
+      container.append(el('h4', { text: 'Deleted accounts · review linked replays, reports and analysis copies' }));
+      for (const review of reviews) {
+        const done = el('button', { className: 'btn btn-secondary btn-sm', text: 'Mark reviewed' });
+        const row = el('div', { className: 'account-row' },
+          el('span', { text: new Date(review.deletedAt).toLocaleString() }),
+          el('code', { text: review.matches.join(', ') }), done);
+        done.onclick = async () => {
+          done.disabled = true;
+          try {
+            await accountRequest('admin/account-deletions/' + review.id, {}, 'DELETE');
+            row.remove();
+            if (container.childElementCount === 1) container.replaceChildren();
+          } catch (err) { done.disabled = false; done.textContent = message(err); }
+        };
+        container.append(row);
+      }
+    } catch (err) { container.textContent = message(err); }
   }
 
   private row(user: PlayerAccount) {

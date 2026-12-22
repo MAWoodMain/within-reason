@@ -900,6 +900,14 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     adminRouter.get('/accounts', (_req, res) => {
       res.json({ accounts: accounts.list() });
     });
+    adminRouter.get('/account-deletions', (_req, res) => {
+      res.json({ reviews: accounts.reviews() });
+    });
+    adminRouter.delete('/account-deletions/:id', (req, res) => {
+      if (!req.is('application/json')) return res.sendStatus(403);
+      accounts.resolveReview(req.params.id);
+      res.json({ ok: true });
+    });
     adminRouter.patch('/accounts/:id', (req, res) => {
       if (!req.is('application/json')) {
         res.status(403).json({ message: 'Use the admin portal to edit permissions.' });
