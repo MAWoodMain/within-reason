@@ -110,8 +110,10 @@ The home page **What's New** panel renders directly from repo-root [`CHANGELOG.m
 - **Required heading format (minute-precision UTC, no seconds):**
   ```markdown
   ## YYYY-MM-DD HH:MM UTC — Short Player-Friendly Title
+  <!-- improvement -->
   - Plain-English summary of a player-visible change or fix.
   ```
+- Choose one category comment under the heading by primary player impact. Use `<!-- feature -->` for new capabilities, `<!-- improvement -->` for refinements, `<!-- balance -->` for tuning or `<!-- fix -->` for bug fixes. The three newest features lead the panel.
 - **Newest-first & verified by tests:** Always insert new entries at the top (above older entries). `npm test` (`web/tests/changelog.test.ts`) validates the heading format, calendar validity, minute-only precision, non-empty bullets, and newest-first order.
 
 ---

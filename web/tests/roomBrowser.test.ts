@@ -6,6 +6,7 @@ import type {
   RoomState,
 } from '@within-reason/shared';
 
+import { parseChangelogMarkdown } from '../src/changelog.js';
 import { buildChangelogPanel } from '../src/components/ChangelogPanel.js';
 import { RoomBrowserView } from '../src/components/RoomBrowser.js';
 import {
@@ -1911,6 +1912,23 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     } finally {
       view.destroy();
     }
+  });
+
+  it('leads with features and keeps every other note in a closed category', () => {
+    createFakeDom();
+    const categories = ['fix', 'balance', 'feature', 'feature', 'feature', 'feature'];
+    const entries = parseChangelogMarkdown(categories.map((category, i) =>
+      `## 2026-12-20 12:0${6 - i} UTC — Update ${i}\n<!-- ${category} -->\n- Note`
+    ).join('\n'));
+    const panel = buildChangelogPanel(entries);
+    const highlights = panel.querySelector('.changelog-highlights');
+    const titles = findNodes(highlights, n => n.tagName === 'H3');
+    expect(titles.map(n => n.textContent)).toEqual(['Update 2', 'Update 3', 'Update 4']);
+    const groups = findNodes(panel, n => n.classList.contains('changelog-group'));
+    expect(groups.map(group => group.querySelector('.changelog-entry-title')?.textContent))
+      .toEqual(['Update 5', 'Update 1', 'Update 0']);
+    expect(groups.every(group => group.getAttribute('open') === null)).toBe(true);
+    expect(findNodes(panel, n => n.getAttribute('open') === '')).toHaveLength(1);
   });
 
   it('renders a calm empty state when buildChangelogPanel receives no entries', () => {

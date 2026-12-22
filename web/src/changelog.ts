@@ -1,6 +1,9 @@
 import bundledChangelogMarkdown from '../../CHANGELOG.md?raw';
 
+export type ChangelogCategory = 'feature' | 'improvement' | 'balance' | 'fix';
+
 export interface ChangelogEntry {
+  category: ChangelogCategory;
   /** ISO 8601 UTC minute string, e.g. "2026-12-20T22:57Z" */
   isoTimestamp: string;
   /** Canonical UTC label, e.g. "2026-12-20 22:57 UTC" */
@@ -78,7 +81,7 @@ export function validateChangelogMarkdown(
   const entries: ChangelogEntry[] = [];
   const errors: string[] = [];
 
-  let current: (ChangelogEntry & { lineNumber: number }) | null = null;
+  let current: (Omit<ChangelogEntry, 'category'> & { lineNumber: number; category?: ChangelogCategory }) | null = null;
   let seenAnyHeading = false;
 
   const finalizeCurrent = () => {
@@ -89,6 +92,8 @@ export function validateChangelogMarkdown(
       );
     }
     entries.push({
+      // Legacy notes without a category should never displace a feature.
+      category: current.category ?? 'improvement',
       isoTimestamp: current.isoTimestamp,
       utcLabel: current.utcLabel,
       epochMs: current.epochMs,
@@ -141,6 +146,12 @@ export function validateChangelogMarkdown(
 
     if (!seenAnyHeading) {
       // Allow optional document title (# ...) and short intro prose above first entry.
+      continue;
+    }
+
+    const category = /^<!--\s*(feature|improvement|balance|fix)\s*-->$/.exec(trimmed);
+    if (category && current && !current.category && current.changes.length === 0) {
+      current.category = category[1] as ChangelogCategory;
       continue;
     }
 

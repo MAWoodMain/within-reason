@@ -5,71 +5,68 @@ import {
 } from '../changelog.js';
 import { el } from '../dom.js';
 
+function buildEntry(entry: ChangelogEntry, expanded = false): HTMLElement {
+  const summary = el(
+    'summary',
+    {},
+    el('h3', { className: 'changelog-entry-title', text: entry.title }),
+    el('time', {
+      className: 'changelog-entry-time',
+      text: formatChangelogTimestamp(entry.isoTimestamp),
+      attrs: { datetime: entry.isoTimestamp, title: entry.utcLabel },
+    }),
+  );
+  const notes = el('ul', { className: 'changelog-bullets' },
+    ...entry.changes.map(text => el('li', { text })),
+  );
+  return el('article', { className: 'changelog-entry' },
+    el('details', { attrs: expanded ? { open: '' } : {} }, summary, notes),
+  );
+}
+
 export function buildChangelogPanel(
   entries: readonly ChangelogEntry[] = getBundledChangelogEntries(),
 ): HTMLElement {
-  const header = el(
-    'div',
-    { className: 'changelog-header' },
-    el('h2', {
-      className: 'panel-title',
-      text: "What's New",
-      attrs: { id: 'changelog-heading' },
-    }),
-    el('span', {
-      className: 'changelog-subtitle',
-      text: 'Patch notes',
-    }),
-  );
-
   const list = el('div', {
     className: 'changelog-list',
     attrs: { id: 'home-changelog-list' },
   });
 
-  if (entries.length === 0) {
-    list.append(
-      el('p', {
-        className: 'changelog-empty',
-        text: 'No updates posted yet.',
-      }),
-    );
-  } else {
-    for (let i = 0; i < entries.length; i += 1) {
-      const entry = entries[i];
-      const bulletList = el('ul', { className: 'changelog-bullets' });
-      for (const change of entry.changes) {
-        bulletList.append(el('li', { text: change }));
-      }
+  if (!entries.length) {
+    list.append(el('p', { className: 'changelog-empty', text: 'No updates posted yet.' }));
+  }
 
-      const article = el(
-        'article',
-        {
-          className:
-            i === 0
-              ? 'changelog-entry is-latest'
-              : 'changelog-entry',
-        },
-        el(
-          'div',
-          { className: 'changelog-entry-header' },
-          el('h3', {
-            className: 'changelog-entry-title',
-            text: entry.title,
-          }),
-          el('time', {
-            className: 'changelog-entry-time',
-            text: formatChangelogTimestamp(entry.isoTimestamp),
-            attrs: {
-              datetime: entry.isoTimestamp,
-              title: entry.utcLabel,
-            },
-          }),
-        ),
-        bulletList,
-      );
-      list.append(article);
-    }
+  const features = entries.filter(entry => entry.category === 'feature');
+  const recent = features.slice(0, 3);
+  if (recent.length) {
+    list.append(el('div', { className: 'changelog-highlights' },
+      el('div', { className: 'changelog-subtitle', text: 'Latest features' }),
+      ...recent.map((entry, index) => buildEntry(entry, index === 0)),
+    ));
+  }
+
+  const groups = [
+    ['Earlier features', features.slice(recent.length)],
+    ['Improvements', entries.filter(entry => entry.category === 'improvement')],
+    ['Balance changes', entries.filter(entry => entry.category === 'balance')],
+    ['Bug fixes', entries.filter(entry => entry.category === 'fix')],
+  ] as const;
+  for (const [label, items] of groups) {
+    if (!items.length) continue;
+    const group = el('details', { className: 'changelog-group' },
+      el('summary', {},
+        el('span', { text: label }),
+        el('span', { className: 'changelog-count', text: String(items.length) }),
+      ),
+      ...items.map(entry => buildEntry(entry)),
+    );
+    // A category can open at the bottom of the scrollable panel.
+    group.addEventListener('toggle', () => {
+      if (group.open) {
+        list.scrollTop += group.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      }
+    });
+    list.append(group);
   }
 
   return el(
@@ -78,7 +75,11 @@ export function buildChangelogPanel(
       className: 'panel changelog-panel',
       attrs: { 'aria-labelledby': 'changelog-heading' },
     },
-    header,
+    el('h2', {
+      className: 'panel-title',
+      text: "What's New",
+      attrs: { id: 'changelog-heading' },
+    }),
     list,
   );
 }
