@@ -18,6 +18,7 @@ async function smoke() {
   assert.match(execFileSync(launcher, ['version'], {encoding:'utf8'}), /within-reason-launcher/);
   fs.mkdirSync(folder, {recursive:true});
   const profile = fs.mkdtempSync(path.join(folder, 'desktop-'));
+  fs.writeFileSync(path.join(profile, 'auto-update'),'disabled');
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
     res.setHeader('Set-Cookie', 'fixture=active; Max-Age=300; HttpOnly');

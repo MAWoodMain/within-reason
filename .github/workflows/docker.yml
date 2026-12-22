@@ -16,15 +16,73 @@ permissions:
 jobs:
   desktop:
     uses: ./.github/workflows/desktop.yml
+    with:
+      release: ${{ github.ref == 'refs/heads/master' }}
     secrets:
       DESKTOP_DEFAULT_ORIGIN: ${{ secrets.DESKTOP_DEFAULT_ORIGIN }}
-  docker:
+  sign:
+    if: github.ref == 'refs/heads/master'
     needs: desktop
+    environment: desktop-release
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: within-reason-desktop-*-x64
+          path: runner-installers
+      - name: Verify native checksums and prepare release paths
+        run: |
+          node desktop/scripts/release-version.cjs
+          for os in Linux Windows; do
+            (cd "runner-installers/within-reason-desktop-$os-x64" && sha256sum --check SHA256SUMS)
+          done
+      - name: Sign update metadata for the tested installers
+        env:
+          RELEASE_KEY: ${{ secrets.DESKTOP_UPDATE_SIGNING_KEY }}
+          PIN: ${{ vars.DESKTOP_UPDATE_KEY }}
+          ORIGIN: ${{ secrets.DESKTOP_DEFAULT_ORIGIN }}
+        run: |
+          set -euo pipefail
+          key="$RELEASE_KEY"
+          unset RELEASE_KEY
+          version=$(node -p "require('./desktop/package.json').version")
+          win="Within-Reason-$version-win-x64.exe"
+          linux="Within-Reason-$version-linux-x86_64.AppImage"
+          sign() { printf '%s' "$key" | base64 --decode | node desktop/scripts/update-sign.cjs "$@"; }
+          [[ "$(sign --public-key)" == "$PIN" ]]
+          sign "$version" \
+            "runner-installers/within-reason-desktop-Windows-x64/$win" "$ORIGIN/desktop/$win" \
+            "runner-installers/within-reason-desktop-Linux-x64/$linux" "$ORIGIN/desktop/$linux" > update.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-desktop-feed
+          path: update.json
+          if-no-files-found: error
+          overwrite: true
+  docker:
+    needs: [desktop, sign]
+    if: >-
+      always() && !cancelled() && needs.desktop.result == 'success' &&
+      (needs.sign.result == 'success' || github.ref != 'refs/heads/master')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set website release version
+        if: github.ref == 'refs/heads/master'
+        run: node desktop/scripts/release-version.cjs
+      - name: Stage signed feed alongside installers
+        if: github.ref == 'refs/heads/master'
+        uses: actions/download-artifact@v4
+        with:
+          name: signed-desktop-feed
+          path: web/public/desktop
       - name: Collect tested desktop installers
         uses: actions/download-artifact@v4
         with:

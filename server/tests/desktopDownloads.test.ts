@@ -11,6 +11,7 @@ it('serves full desktop downloads and byte ranges before sign-in, keeping launch
   const web = path.join(dir, 'web');
   mkdirSync(path.join(web, 'desktop'), {recursive:true});
   writeFileSync(path.join(web, 'index.html'), 'lobby');
+  writeFileSync(path.join(web, 'desktop', 'update.json'), '{"signature":"test"}');
   const files = ['Within-Reason-0.2.0-beta.1-win-x64.exe', 'Within-Reason-0.2.0-beta.1-linux-x86_64.AppImage'];
   for (const file of files) writeFileSync(path.join(web, 'desktop', file), 'installer');
   const app = createServerApp({
@@ -21,6 +22,10 @@ it('serves full desktop downloads and byte ranges before sign-in, keeping launch
     app.server.listen(0,'127.0.0.1');
     await once(app.server,'listening');
     const base = 'http://127.0.0.1:' + (app.server.address() as AddressInfo).port;
+    const feed = await fetch(base+'/desktop/update.json');
+    expect(feed.headers.get('cache-control')).toBe('no-store');
+    expect(feed.headers.get('content-type')).toContain('application/json');
+    expect(await feed.json()).toEqual({signature:'test'});
     for (const file of files) {
       const response = await fetch(base+'/desktop/'+file);
       expect(response.status).toBe(200);

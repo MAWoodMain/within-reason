@@ -21,6 +21,7 @@ async function check() {
   const managed = path.join(profile, 'managed/build-a');
   const existing = path.join(root, 'Existing BAR/data');
   const env = {...process.env, HOME:root, LOCALAPPDATA:root, WITHIN_REASON_BAR_DIR: existing};
+  fixture(profile, 'auto-update','disabled');
   fixture(profile, 'managed/active', 'build-a');
   for (const [base, version] of [[existing,'2026.01.01'], [managed,'2026.09.03']]) {
     const engine = path.join(base, 'engine/recoil_' + version);

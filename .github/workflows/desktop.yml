@@ -2,6 +2,10 @@ name: Desktop builds
 
 on:
   workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
     secrets:
       DESKTOP_DEFAULT_ORIGIN:
         required: false
@@ -62,9 +66,14 @@ jobs:
         run: go test ./... -count=1
       - run: npm ci
       - run: npm test
+      - name: Set website release version
+        if: inputs.release
+        run: node scripts/release-version.cjs
       - name: Package native desktop client
         env:
           DESKTOP_DEFAULT_ORIGIN: ${{ secrets.DESKTOP_DEFAULT_ORIGIN }}
+          DESKTOP_RELEASE: ${{ inputs.release }}
+          DESKTOP_UPDATE_KEY: ${{ inputs.release && vars.DESKTOP_UPDATE_KEY || '' }}
         run: npm run package
       - name: Exercise packaged desktop on Windows
         if: runner.os == 'Windows'

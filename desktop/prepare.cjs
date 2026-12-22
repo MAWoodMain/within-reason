@@ -10,7 +10,11 @@ if (origin && (new URL(origin).origin !== origin || !origin.startsWith('https://
   throw Error('DESKTOP_DEFAULT_ORIGIN must be a canonical HTTPS origin without a trailing slash.');
 }
 const { https, publicKey } = require('./lib/update.cjs');
-const { DESKTOP_UPDATE_URL: updateUrl, DESKTOP_UPDATE_KEY: updateKey } = process.env;
+const updateKey = process.env.DESKTOP_UPDATE_KEY;
+const updateUrl = process.env.DESKTOP_UPDATE_URL || (updateKey && origin ? origin + '/desktop/update.json' : undefined);
+if (process.env.DESKTOP_RELEASE === 'true' && !(origin && updateKey && updateUrl)) {
+  throw Error('Release builds require an origin and a pinned update key.');
+}
 if (updateUrl || updateKey) {
   https(updateUrl);
   publicKey(updateKey);

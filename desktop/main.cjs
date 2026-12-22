@@ -29,6 +29,12 @@ function details() {
     message: installMessage, update: updater.status(), busy };
 }
 function notify() {
+  const update = updater.status();
+  const item = Menu.getApplicationMenu()?.getMenuItemById('update');
+  if (item) {
+    item.visible = update.phase === 'ready';
+    item.enabled = !busy && !transfer;
+  }
   for (const target of [win, settingsWindow]) {
     if (target && !target.isDestroyed()) target.webContents.send('desktop:change', details());
   }
@@ -322,6 +328,7 @@ async function start() {
       { label: 'Desktop Home', accelerator: 'Ctrl+Shift+H', click: () => showHome() },
       { role: 'quit' },
     ] },
+    { id: 'update', label: 'Update ready', visible: false, click: () => openSettings('desktop') },
     { label: 'Settings', submenu: [
       { label: 'Game settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings() },
       { label: 'Installation…', click: () => openSettings('engine') },

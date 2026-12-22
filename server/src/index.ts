@@ -2709,11 +2709,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   const staticDir = options.staticDir ?? resolveDefaultStaticDir();
   if (staticDir && fs.existsSync(staticDir)) {
-    // Only the full desktop installers are public. The lightweight helper
+    // The signed update feed and full desktop installers are public. The lightweight helper
     // remains on its separate authenticated /downloads route.
     app.use('/desktop', express.static(path.join(staticDir, 'desktop'), {
       index: false, redirect: false,
       setHeaders(res, file) {
+        if (path.basename(file) === 'update.json') {
+          res.type('application/json').set('Cache-Control', 'no-store');
+          return;
+        }
         res.attachment(path.basename(file)).type('application/octet-stream');
       },
     }), (_req, res) => { res.sendStatus(404); });

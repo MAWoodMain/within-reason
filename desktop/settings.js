@@ -144,6 +144,7 @@ action('import', () => copySettings($('bar').value));
 action('browse', () => copySettings(null));
 api.onChange(update);
 api.status().then(initial => {
+  $('installed').textContent = 'Installed version · ' + initial.version;
   registration(initial.registered);
   update(initial);
   return api.scope();

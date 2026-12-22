@@ -174,8 +174,13 @@ function createUpdater({ app, config, busy, onChange = () => {}, platform = proc
       key = publicKey(config.updateKey);
     } catch { /* Unsigned development builds have no feed. */ }
   }
+  let enabled = Boolean(key);
+  if (key) {
+    try { enabled = fs.readFileSync(prefs, 'utf8') === 'enabled'; }
+    catch (error) { enabled = error.code === 'ENOENT'; }
+  }
   let state = {
-    available: Boolean(key), enabled: Boolean(key && fs.existsSync(prefs)),
+    available: Boolean(key), enabled,
     phase: 'idle', version: '', message: key ? 'Ready to check for updates.' : 'Updates are unavailable in this build.',
   };
   const status = () => ({ ...state });
@@ -217,11 +222,11 @@ function createUpdater({ app, config, busy, onChange = () => {}, platform = proc
   }
   function enable(value) {
     if (!key || typeof value !== 'boolean' || installing()) return status();
-    if (value) fs.writeFileSync(prefs, 'enabled', { mode: 0o600 });
-    else fs.rmSync(prefs, { force: true });
+    fs.writeFileSync(prefs, value ? 'enabled' : 'disabled', { mode: 0o600 });
     state.enabled = value;
     if (!value) active?.abort();
     if (value && !ready && !active) return check();
+    if (!value && !ready && !active) return change('idle', 'Automatic updates are off.');
     return change(state.phase, state.message, state.version);
   }
   function start() {

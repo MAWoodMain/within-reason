@@ -55,12 +55,46 @@ test('signed manifest selects the correct platform and refuses rollback or untru
   assert.throws(() => readManifest(signed, generateKeyPairSync('ed25519').publicKey, 'win32', '1.0.0'));
 });
 
-test('disabled until opt-in, defers during games, then installs atomically and preserves old image', async t => {
+test('checks on startup by default and respects an explicit opt-out across restarts', async t => {
+  const f = fixture(t);
+  const ready = new Promise(resolve => {
+    const updater = f.make({ onChange: state => {
+      if (state.phase === 'ready' || state.phase === 'error') resolve(state.phase);
+    }});
+    assert.equal(updater.status().enabled, true);
+    updater.start();
+    updater.start();
+  });
+  assert.equal(await ready, 'ready');
+  assert.deepEqual(f.calls, [f.config.updateUrl, 'https://example.org/linux']);
+  await f.make().enable(false);
+  const disabled = f.make();
+  disabled.start();
+  assert.equal(disabled.status().enabled, false);
+  assert.equal(f.calls.length, 2);
+  assert.equal((await disabled.check()).phase, 'ready');
+  assert.equal(f.calls.length, 3);
+});
+
+test('stages the signed Windows installer and refuses a modified copy at handoff', async t => {
+  const f = fixture(t);
+  const updater = f.make({ platform:'win32', fetcher: async url =>
+    new Response(url === f.config.updateUrl ? f.signed : 'windows') });
+  assert.equal((await updater.check()).phase, 'ready');
+  const folder = path.join(f.root, 'desktop-updates');
+  const [file] = fs.readdirSync(folder);
+  assert.ok(file.endsWith('.exe'));
+  fs.writeFileSync(path.join(folder, file), 'changed');
+  assert.equal((await updater.install()).phase, 'error');
+  assert.equal(f.app.exited, undefined);
+});
+
+test('defers during games, then installs atomically and preserves old image', async t => {
   const f = fixture(t);
   const updater = f.make();
+  f.busy(true);
   updater.start();
   assert.equal(f.calls.length, 0);
-  f.busy(true);
   assert.equal((await updater.enable(true)).phase, 'deferred');
   assert.equal(f.calls.length, 0);
   assert.equal(f.make().status().enabled, true);

@@ -65,9 +65,11 @@
         <p class="detail">Keep the lightweight launcher or choose Desktop to handle browser launches.</p>
         <button id="register" disabled>Use Desktop</button>
         <h3>Updates</h3>
+        <p class="detail" id="installed"></p>
         <p id="updateMessage" role="status" class="detail"></p>
         <div id="updates" hidden>
-          <label><input id="auto" type="checkbox"> Download updates automatically</label>
+          <label><input id="auto" type="checkbox"> Check and download automatically</label>
+          <p class="detail">Desktop checks at startup and every six hours. You choose when to install.</p>
           <div class="buttons"><button id="check">Check now</button><button id="upgrade" hidden>Install and quit</button></div>
         </div>
       </article>

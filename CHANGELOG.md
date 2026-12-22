@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 22:26 UTC — Automatic Desktop updates
+<!-- feature -->
+- Install the latest Desktop download once to get automatic updates. Desktop checks at startup and every six hours, then downloads and verifies new versions.
+- Choose Update ready to install when convenient. You can turn off automatic downloads under Settings in Desktop preferences.
+
 ## 2026-12-22 22:14 UTC — Game settings in Desktop
 <!-- feature -->
 - Open Settings from the Desktop menu or press Ctrl+, without leaving your lobby.
