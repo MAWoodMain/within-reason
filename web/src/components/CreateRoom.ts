@@ -574,18 +574,13 @@ export class CreateRoomView {
   }
 
   private appendCustomFields(form: HTMLFormElement): void {
-    const defaultMapHint = el('p', {
-      className: 'field-hint',
-      text: 'Starts on Supreme Isthmus v2.1 — browse and change maps inside the lobby.',
-    });
-
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
       text: this.busy ? 'Creating Lobby…' : 'Create Standard Lobby',
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(defaultMapHint, submitBtn);
+    form.append(submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();

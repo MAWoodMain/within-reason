@@ -1880,7 +1880,7 @@ describe('CreateRoomView Standard Lobby form', () => {
     expect(text).toContain('Standard');
     expect(text).not.toContain('Custom Game');
     expect(text).not.toContain('Starting Map');
-    expect(text).toContain('Supreme Isthmus v2.1');
+    expect(text).not.toContain('Supreme Isthmus');
 
     // Fill title while leaving passcode blank (optional)
     const titleInput = findNodes(
