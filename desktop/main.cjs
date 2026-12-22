@@ -13,6 +13,8 @@ const { install } = require('./lib/install.cjs');
 const { createUpdater } = require('./lib/update.cjs');
 
 const home = pathToFileURL(path.join(__dirname, 'index.html')).href;
+const settingsURL = pathToFileURL(path.join(__dirname, 'settings.html')).href;
+let settingsWindow;
 const binary = binaryPath(app.isPackaged, process.resourcesPath, process.platform);
 const config = path.join(app.getPath('userData'), 'server.json');
 let win, online, busy = false, error = '', origin = '';
@@ -27,14 +29,15 @@ function details() {
     message: installMessage, update: updater.status(), busy };
 }
 function notify() {
-  if (win && !win.isDestroyed()) win.webContents.send('desktop:change', details());
+  for (const target of [win, settingsWindow]) {
+    if (target && !target.isDestroyed()) target.webContents.send('desktop:change', details());
+  }
 }
 function available() {
   if (busy || transfer || updater.installing()) throw Error('Finish the current game or installation first.');
 }
 async function provision() {
   available();
-  closeLobby();
   transfer = new AbortController();
   installMessage = 'Preparing installation…';
   notify();
@@ -176,10 +179,49 @@ async function join(uri) {
   }
 }
 
+async function openSettings(page = 'game') {
+  if (!settingsWindow) {
+    const child = new BrowserWindow({
+      parent: win, width: 690, height: 720, minWidth: 540, minHeight: 480,
+      show: false, backgroundColor: '#101721', icon: path.join(__dirname, 'icon.png'),
+      webPreferences: { ...prefs, preload: path.join(__dirname, 'preload.cjs') },
+    });
+    settingsWindow = child;
+    child.removeMenu();
+    secure(child.webContents);
+    child.once('closed', () => { settingsWindow = undefined; });
+    await child.loadURL(settingsURL);
+  }
+  if (!settingsWindow) return;
+  settingsWindow.webContents.send('desktop:page', page);
+  settingsWindow.show();
+  settingsWindow.focus();
+}
+
+async function importSettings(source, target) {
+  available();
+  if (!['global','standard','td','moba'].includes(target)) throw Error('Invalid profile.');
+  let dir;
+  if (source === null) {
+    const { canceled, filePaths } = await dialog.showOpenDialog(settingsWindow, {
+      title: 'Choose a BAR installation or data folder', properties: ['openDirectory'],
+    });
+    if (canceled) return false;
+    const found = await run(binary, ['local-engines', filePaths[0]]);
+    dir = found[0]?.data;
+  } else if (engines.status().sources.includes(source)) dir = source;
+  if (!dir) throw Error('Choose an installed BAR game or its data folder.');
+  available();
+  await run(binary, ['settings', target, dir]);
+  return true;
+}
+
 function local(channel, handler) {
   ipcMain.handle('desktop:' + channel, (event, ...args) => {
-    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame ||
-        event.senderFrame.url !== home) throw new Error('Unavailable outside Desktop Home.');
+    const url = event.sender === win.webContents ? home :
+      event.sender === settingsWindow?.webContents ? settingsURL : null;
+    if (!url || event.senderFrame !== event.sender.mainFrame || event.senderFrame?.url !== url)
+      throw new Error('Unavailable outside Desktop.');
     return handler(...args);
   });
 }
@@ -187,6 +229,14 @@ function local(channel, handler) {
 function bind() {
   local('status', () => ({ origin, error, registered: registered(app), addresses: lan.addresses(),
     version: app.getVersion(), ...details() }));
+  local('settings', openSettings);
+  local('scope', value => {
+    if (value === undefined) return run(binary, ['settings']);
+    available();
+    if (!['global','mode','off'].includes(value)) throw Error('Invalid settings scope.');
+    return run(binary, ['settings', value]);
+  });
+  local('importSettings', importSettings);
   local('install', provision);
   local('cancel', () => transfer?.abort());
   local('managed', value => {
@@ -224,6 +274,7 @@ function bind() {
     available();
     await engines.scan();
     hostCode = '';
+    notify();
     return {...details(), addresses:lan.addresses()};
   });
   local('play', options => {
@@ -233,7 +284,7 @@ function bind() {
   });
   local('folder', async () => {
     available();
-    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    const { canceled, filePaths } = await dialog.showOpenDialog(settingsWindow || win, {
       title: 'Choose BAR installation or Recoil engine folder', properties: ['openDirectory'],
     });
     if (canceled) return false;
@@ -270,6 +321,11 @@ async function start() {
     { label: 'Within Reason', submenu: [
       { label: 'Desktop Home', accelerator: 'Ctrl+Shift+H', click: () => showHome() },
       { role: 'quit' },
+    ] },
+    { label: 'Settings', submenu: [
+      { label: 'Game settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings() },
+      { label: 'Installation…', click: () => openSettings('engine') },
+      { label: 'Desktop preferences…', click: () => openSettings('desktop') },
     ] },
     { role: 'editMenu' },
     { label: 'View', submenu: [

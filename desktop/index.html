@@ -15,7 +15,7 @@
       <button data-page="playPage" aria-current="page">Play</button>
       <button data-page="lanPage">LAN duel</button>
       <button data-page="replayPage">Replays</button>
-      <button data-page="settingsPage">Installation &amp; settings</button>
+      <button id="settings">Installation &amp; settings</button>
     </nav>
     <aside id="recommend" hidden>
       <div><strong>Recommended for advanced features</strong>
@@ -84,32 +84,6 @@
         <p>Watch recordings from Desktop and your selected BAR installation. Playback requires compatible game content.</p>
         <input id="filter" type="search" placeholder="Find a replay" aria-label="Find a replay">
         <div id="replays"></div>
-      </article>
-    </section>
-    <section id="settingsPage" class="modes" hidden>
-      <article>
-        <small>Recommended for advanced features</small><h2>Within Reason engine</h2>
-        <p class="detail">Keep a separate, tested Recoil version for Within Reason. Updates to your regular BAR installation won’t change this engine.</p>
-        <p class="detail">Includes BAR, Supreme Isthmus and Full Metal Plate. Allow 4 GiB of free space. Repair downloads a fresh copy.</p>
-        <div class="buttons"><button id="install" class="primary">Install separate engine</button><button id="switch" hidden>Use this engine</button></div>
-        <p id="result" role="status"></p>
-        <h3>Existing BAR engines</h3>
-        <p id="source" class="detail"></p>
-        <select id="engines" aria-label="Existing engine"></select>
-        <div class="buttons"><button id="useExisting">Use selected engine</button><button id="folder">Browse folders</button></div>
-        <p class="detail">Choose a BAR installation or an engine version folder. Online matches require the server’s engine version.</p>
-      </article>
-      <article>
-        <small>Preferences</small><h2>Desktop</h2>
-        <h3>Browser links</h3>
-        <p class="detail">Keep the lightweight launcher or choose Desktop to handle browser launches.</p>
-        <button id="register" disabled>Use Desktop</button>
-        <h3>Updates</h3>
-        <p id="updateMessage" role="status" class="detail"></p>
-        <div id="updates" hidden>
-          <label><input id="auto" type="checkbox"> Download updates automatically</label>
-          <div class="buttons"><button id="check">Check now</button><button id="upgrade" hidden>Install and quit</button></div>
-        </div>
       </article>
     </section>
     <footer><div><strong id="summary">Game library</strong><button id="refresh">Rescan</button></div>

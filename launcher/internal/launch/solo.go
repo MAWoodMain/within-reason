@@ -63,7 +63,7 @@ func (c LocalCatalog) findReplays() []LocalReplay {
 func (c LocalCatalog) Watch(ctx context.Context, id string, onStarted func()) error {
 	for _, demo := range c.findReplays() {
 		if demo.ID == id {
-			return c.run(ctx, "", demo.path, onStarted)
+			return c.run(ctx, "", demo.path, "standard", onStarted)
 		}
 	}
 	return errors.New("unknown local replay")
@@ -189,7 +189,7 @@ func (c LocalCatalog) PlayWith(ctx context.Context, level, side string, opts Loc
 	if err != nil {
 		return err
 	}
-	return c.runScript(ctx, script, onStarted)
+	return c.run(ctx, script, "", opts.Mode, onStarted)
 }
 
 func (c LocalCatalog) gameScript(level, side string, opts LocalOptions, extras string) (string, error) {

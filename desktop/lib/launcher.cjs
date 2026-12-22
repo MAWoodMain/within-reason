@@ -9,10 +9,11 @@ function binaryPath(packaged, resources, platform) {
     : path.join(__dirname, '../native', platform, 'within-reason-launcher' + ext);
 }
 
-// Ignore engine output, including URLs and credentials. Only library discovery
+// Ignore engine output, including URLs and credentials. Only settings and library discovery
 // returns data. Do not put the room token in the child process command line.
 function run(binary, args, input = '', started = () => {}, engine) {
   return new Promise((resolve, reject) => {
+    const settings = args[0] === 'settings';
     const library = args[0] === 'local-list';
     const engines = args[0] === 'local-engines';
     const child = spawn(binary, args, {
@@ -42,6 +43,14 @@ function run(binary, args, input = '', started = () => {}, engine) {
       }
     });
     child.once('close', code => {
+      if (settings) {
+        if (code !== 0) return reject(Error(args.length === 3 ?
+          'Could not copy settings. Check that BAR has saved preferences in this installation.' :
+          'Could not read or save your settings preference.'));
+        if (args.length > 1) return resolve();
+        const scope = buffer.trim();
+        return ['global','mode','off'].includes(scope) ? resolve(scope) : reject(Error('Invalid settings preference.'));
+      }
       if (code !== 0) {
         if (args[0].startsWith('lan-')) return reject(new Error('LAN connection failed. Check the local subnet, game content and UDP port 28452.'));
         if (args[0] === 'local-replay') return reject(new Error('Playback failed. Check the replay and its required engine, game and map.'));

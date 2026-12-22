@@ -22,7 +22,7 @@ function action(id, handler) {
 
 function navigate(id) {
   document.querySelectorAll('main > section').forEach(section => { section.hidden = section.id !== id; });
-  document.querySelectorAll('nav button').forEach(button => {
+  document.querySelectorAll('nav [data-page]').forEach(button => {
     if (button.dataset.page === id) button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   });
@@ -30,10 +30,10 @@ function navigate(id) {
   window.scrollTo(0,0);
 }
 
-document.querySelectorAll('nav button').forEach(button => {
+document.querySelectorAll('nav [data-page]').forEach(button => {
   button.onclick = () => navigate(button.dataset.page);
 });
-for (const id of ['setup','engineSetup']) action(id, () => navigate('settingsPage'));
+for (const id of ['setup','engineSetup','settings']) action(id, () => api.settings(id === 'settings' ? 'game' : 'engine'));
 
 function fill(id, items, fallback) {
   const select = $(id);
@@ -50,41 +50,25 @@ function controls() {
   $('connect').disabled = blocked || connecting;
   $('play').disabled = locked || !catalog || !$('map').value || (td && !catalog.tdMap);
   $('play').textContent = state.busy ? 'Game in progress…' : td ? 'Start Tower Defense' : 'Start skirmish';
-  $('folder').disabled = $('refresh').disabled = $('switch').disabled = $('install').disabled = locked;
-  $('useExisting').disabled = locked || !$('engines').value;
+  $('refresh').disabled = locked;
   $('join').disabled = locked || !catalog || !$('guestCode').value.trim();
   $('create').disabled = $('host').disabled = locked || !catalog || !$('address').value;
   $('replays').querySelectorAll('button').forEach(button => { button.disabled = locked; });
-  $('check').disabled = locked || ['checking','downloading'].includes(state.update?.phase);
-  $('upgrade').disabled = locked;
 }
 
 function update(next) {
   const previous = state;
   state = {...state,...next};
-  const { managed, selected, engines, index, addresses, update: release } = state;
+  const { selected, engines, index, addresses } = state;
   $('recommend').hidden = selected || $('playPage').hidden;
   $('engineHint').textContent = (engines.length ? 'Existing BAR engine detected. ' : '') +
     'A separate Within Reason engine keeps your setup independent of BAR updates.';
   $('progress').hidden = !state.downloading;
   $('activity').textContent = state.message || 'Preparing download…';
-  $('result').textContent = state.downloading ? '' : state.message;
-  $('install').textContent = managed ? 'Repair installation' : 'Install separate engine';
-  $('switch').hidden = !managed || selected;
-  if (previous.index !== index || JSON.stringify(previous.engines) !== JSON.stringify(engines) ||
-      previous.selected !== selected || !previous.update) {
-    fill('engines', engines, 'No engines detected');
-    if (index >= 0) $('engines').selectedIndex = index;
-    $('source').textContent = engines.length ?
-      (selected ? 'Within Reason is active. You can switch to a detected engine below.' : 'Active engine · ' + engines[index]) :
-      'No existing engine found. Browse to your installation or install the separate engine above.';
-  }
   if (next.addresses) fill('address', addresses, 'No private network detected');
-  $('updateMessage').textContent = release.message;
-  $('updates').hidden = !release.available;
-  $('auto').checked = release.enabled;
-  $('upgrade').hidden = release.phase !== 'ready';
   controls();
+  if (!scanning && (previous.index !== index || previous.selected !== selected ||
+      previous.downloading && !state.downloading || JSON.stringify(previous.engines) !== JSON.stringify(engines))) void scan();
 }
 
 function mode() {
@@ -102,7 +86,7 @@ function mode() {
 }
 $('mode').onchange = mode;
 $('map').onchange = () => { lastMap = $('map').value; };
-$('guestCode').oninput = $('engines').onchange = controls;
+$('guestCode').oninput = controls;
 
 function recordings() {
   const filter = $('filter').value.trim().toLowerCase();
@@ -169,28 +153,7 @@ async function scan(rescan = false) {
 }
 
 action('refresh', () => scan(true));
-action('folder', async () => {
-  if (await api.folder()) {
-    notice('Using the selected BAR installation in Desktop.');
-    await scan();
-  }
-});
-action('install', async () => {
-  if (!window.confirm('Download a separate engine, game and maps? Allow at least 4 GiB of free space. Existing BAR files will stay untouched.')) return;
-  notice('');
-  await api.install();
-  await scan();
-});
 action('cancel', api.cancel);
-async function select(choice) {
-  await api.managed(choice);
-  await scan();
-}
-action('switch', () => select('managed'));
-action('useExisting', () => select($('engines').selectedIndex));
-action('check', api.check);
-action('upgrade', api.upgrade);
-$('auto').onchange = () => api.updates($('auto').checked).catch(failure);
 
 $('online').onsubmit = async event => {
   event.preventDefault();
@@ -234,25 +197,11 @@ action('host', async () => {
 });
 action('join', () => api.lan($('guestCode').value.trim(), false));
 
-function registration(registered) {
-  $('register').textContent = registered ? 'Desktop enabled' : 'Use Desktop';
-  $('register').disabled = registered;
-}
-
-action('register', async () => {
-  if (!window.confirm('Open Within Reason game links from your browser in Desktop? This replaces your current launcher association.')) return;
-  await api.register();
-  const { registered } = await api.status();
-  registration(registered);
-  notice(registered ? 'Browser links will open in Desktop.' : 'Select Within Reason Desktop as your system handler for within-reason links.');
-});
-
 api.onChange(update);
 api.status().then(initial => {
   $('origin').value = initial.origin;
   $('version').textContent = 'Desktop ' + initial.version;
   notice(initial.error);
-  registration(initial.registered);
   update(initial);
   return scan();
 }).catch(failure);

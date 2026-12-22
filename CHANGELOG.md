@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 22:14 UTC — Game settings in Desktop
+<!-- feature -->
+- Open Settings from the Desktop menu or press Ctrl+, without leaving your lobby.
+- Keep one set of game preferences across matches, save separate settings for Regular, Tower Defense and MOBA, or turn saving off.
+- Copy preferences from an installed Beyond All Reason game into a profile without changing the original installation.
+
 ## 2026-12-22 20:02 UTC — Tower Defense targeting
 <!-- feature -->
 - Select one tower or a group and use the Target arrows to prioritize the lowest health, first or last along the route, or closest or furthest from each tower. Auto keeps the usual targeting.

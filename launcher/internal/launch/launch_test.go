@@ -799,6 +799,8 @@ func TestBuildSpringEnvAndArgsWithCache(t *testing.T) {
 }
 
 func TestRunJoin_UsesPersistentAssetCacheAcrossLaunches(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell mock")
 	}
@@ -840,6 +842,13 @@ printf 'map-bytes' > "$writepath/maps/kings_assault_v1.3.sd7"
 	springBin := filepath.Join(barData, "engine", "recoil_2026.09.03", "spring")
 	writeFile(t, springBin, []byte(`#!/bin/sh
 set -eu
+if [ -f "`+springEnvLog+`" ]; then
+  test "$(cat uikeys.txt)" = "saved binding"
+  grep -q "Fullscreen = 1" springsettings.cfg
+else
+  printf 'saved binding' > uikeys.txt
+  printf 'Fullscreen = 1\n' >> springsettings.cfg
+fi
 printf '%s\n' "$SPRING_DATADIR" >> "`+springEnvLog+`"
 `), 0o755)
 

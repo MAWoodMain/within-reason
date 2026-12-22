@@ -223,11 +223,15 @@ func (c LocalCatalog) Play(ctx context.Context, level, side string, onStarted fu
 }
 
 func (c LocalCatalog) runScript(ctx context.Context, script string, onStarted func()) error {
-	return c.run(ctx, script, "", onStarted)
+	return c.run(ctx, script, "", "standard", onStarted)
 }
 
-func (c LocalCatalog) run(ctx context.Context, script, replay string, onStarted func()) error {
+func (c LocalCatalog) run(ctx context.Context, script, replay, mode string, onStarted func()) error {
 	dir, err := c.prepareProfile()
+	if err != nil {
+		return err
+	}
+	save, err := prepareSettings(c.install, dir, mode, true)
 	if err != nil {
 		return err
 	}
@@ -245,7 +249,13 @@ func (c LocalCatalog) run(ctx context.Context, script, replay string, onStarted 
 		return err
 	}
 	onStarted()
-	return cmd.Wait()
+	if err := cmd.Wait(); err != nil {
+		return err
+	}
+	if save != nil {
+		return save()
+	}
+	return nil
 }
 
 func (c LocalCatalog) prepareProfile() (string, error) {
@@ -277,9 +287,6 @@ func (c LocalCatalog) prepareProfile() (string, error) {
 		if err := os.Rename(tmp, dir); err != nil {
 			return "", err
 		}
-	}
-	if err := seedIsolatedUserSettings(c.install, dir); err != nil {
-		return "", err
 	}
 	return dir, nil
 }

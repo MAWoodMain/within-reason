@@ -24,6 +24,8 @@
       "index.html",
       "home.css",
       "home.js",
+      "settings.html",
+      "settings.js",
       "icon.png",
       "server.json"
     ],

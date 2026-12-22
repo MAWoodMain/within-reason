@@ -58,6 +58,25 @@ func runWithIO(
 	}
 
 	switch cmd {
+	case "settings":
+		switch len(rest) {
+		case 0:
+			scope, err := launch.SettingsScope()
+			if err == nil {
+				fmt.Fprintln(stdout, scope)
+				return 0
+			}
+		case 1:
+			if launch.SetSettingsScope(rest[0]) == nil {
+				return 0
+			}
+		case 2:
+			if launch.ImportSettings(rest[1], rest[0]) == nil {
+				return 0
+			}
+		}
+		fmt.Fprintln(stderr, "Unable to read or save game settings.")
+		return 1
 	case "local-engines":
 		return listEngines(rest, stdout)
 	case "lan-host", "lan-join":
@@ -674,15 +693,17 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  within-reason-launcher <within-reason://join?...> [flags]")
 	fmt.Fprintln(w, "  within-reason-launcher install-uri [--exe <path>]")
 	fmt.Fprintln(w, "  within-reason-launcher set-bar-dir <path>")
+	fmt.Fprintln(w, "  within-reason-launcher settings [global|mode|off]")
+	fmt.Fprintln(w, "  within-reason-launcher settings global|standard|td|moba <BAR data folder>")
 	fmt.Fprintln(w, "  within-reason-launcher local-list | local-play --map <name> --side Armada|Cortex [--mode standard|td] [--allies N --enemies N] | local-replay --id <id>")
 	fmt.Fprintln(w, "  within-reason-launcher check <engineVersion> [--bar-dir <path>]")
 	fmt.Fprintln(w, "  within-reason-launcher version")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Join flags:")
 	fmt.Fprintln(w, "  --bar-dir <path>       Override read-only Beyond All Reason data directory")
-	fmt.Fprintln(w, "  --isolated-dir <path>  Override isolated writable session directory")
+	fmt.Fprintln(w, "  --isolated-dir <path>  Use this session directory and bypass profile saving")
 	fmt.Fprintln(w, "  --engine-bin <path>    Override engine binary (env: WITHIN_REASON_ENGINE_BIN)")
 	fmt.Fprintln(w, "  --log-file <path>      Override diagnostic log path (empty or 'none' to disable)")
 	fmt.Fprintln(w, "  --skip-download        Skip automatic pr-downloader check")
-	fmt.Fprintln(w, "  --wait                 Wait until Recoil exits")
+	fmt.Fprintln(w, "  --wait                 Wait for Recoil even when profile saving is disabled")
 }

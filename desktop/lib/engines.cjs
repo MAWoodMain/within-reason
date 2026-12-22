@@ -26,6 +26,7 @@ function engineLibrary(binary, userData) {
     const current = choice.managed ? null : active();
     return {
       managed: Boolean(managedPath(root)), selected: Boolean(choice.managed),
+      sources: [...new Set(existing.map(e => e.data))],
       engines: existing.map(({data,version}) => path.join(data,'engine','recoil_' + version)),
       index: current ? existing.indexOf(current) : -1
     };

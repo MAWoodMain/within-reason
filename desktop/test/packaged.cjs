@@ -29,7 +29,7 @@ async function smoke() {
     const origin = 'http://127.0.0.1:' + server.address().port;
     app = await _electron.launch({
       executablePath, args:['--user-data-dir=' + profile], chromiumSandbox:true,
-      env:{...process.env, WITHIN_REASON_BAR_DIR:profile}
+      env:{...process.env, HOME:profile, LOCALAPPDATA:profile, WITHIN_REASON_BAR_DIR:profile}
     });
     const page = await app.firstWindow();
     page.setDefaultTimeout(10000);
@@ -48,6 +48,17 @@ async function smoke() {
       );
     });
     assert.deepEqual(state, ['Lobby', 'undefined', 'undefined', true, '']);
+    const opened = app.waitForEvent('window', {timeout:8000});
+    const lobbyID = await app.evaluate(({ BrowserWindow, Menu }) => {
+      const id = BrowserWindow.getAllWindows()[0].contentView.children[0].webContents.id;
+      Menu.getApplicationMenu().items.find(item => item.label === 'Settings').submenu.items[0].click();
+      return id;
+    });
+    const settings = await opened;
+    await settings.waitForSelector('#scope:enabled', {timeout:8000});
+    await settings.close();
+    assert.equal(await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].contentView.children[0].webContents.id), lobbyID);
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items[0].click());
     await page.waitForFunction(value => document.querySelector('#origin').value === value, origin);
     await app.close();
@@ -56,7 +67,7 @@ async function smoke() {
     // Remembering an unreachable server must never block local play.
     app = await _electron.launch({
       executablePath, args:['--user-data-dir=' + profile], chromiumSandbox:true,
-      env:{...process.env, WITHIN_REASON_BAR_DIR:profile}
+      env:{...process.env, HOME:profile, LOCALAPPDATA:profile, WITHIN_REASON_BAR_DIR:profile}
     });
     const offline = await app.firstWindow();
     await offline.waitForSelector('#notice:not([hidden])');

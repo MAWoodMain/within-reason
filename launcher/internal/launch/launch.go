@@ -735,7 +735,13 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 		logger.logf("INFO", "mutators: %s (isolatedGamesDir=%s)", mutStatus, filepath.Join(isolatedDir, "games"))
 	}
 
-	if err := seedIsolatedUserSettings(install, isolatedDir); err != nil {
+	var save func() error
+	if opts.IsolatedDir == "" {
+		save, err = prepareSettings(install, isolatedDir, payload.settingsMode(), false)
+	} else {
+		err = seedIsolatedUserSettings(install, isolatedDir)
+	}
+	if err != nil {
 		logger.logf("ERROR", "launch failed: %v", err)
 		return err
 	}
@@ -777,15 +783,21 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 	if cmd.Process != nil {
 		pid = cmd.Process.Pid
 	}
-	logger.logf("INFO", "spawned spring: pid=%d isolatedDir=%s engineBin=%s wait=%t", pid, isolatedDir, install.EngineBin, opts.Wait)
+	logger.logf("INFO", "spawned spring: pid=%d isolatedDir=%s engineBin=%s wait=%t", pid, isolatedDir, install.EngineBin, opts.Wait || save != nil)
 
-	if opts.Wait {
+	if opts.Wait || save != nil {
 		if err := cmd.Wait(); err != nil {
 			err = fmt.Errorf("spring exited with error: %w", err)
 			logger.logf("ERROR", "launch failed (pid=%d): %v", pid, err)
 			return err
 		}
 		logger.logf("INFO", "spring exited cleanly: pid=%d", pid)
+		if save != nil {
+			if err := save(); err != nil {
+				logger.logf("ERROR", "save game settings: %v", err)
+				return fmt.Errorf("save game settings: %w", err)
+			}
+		}
 	}
 
 	return nil
