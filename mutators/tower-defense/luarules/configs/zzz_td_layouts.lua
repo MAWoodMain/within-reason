@@ -273,9 +273,9 @@ local presets = {
 
 -- Translate the same switchback into each quadrant. Keeping the orientation
 -- identical also preserves the build grid, firing angles and turning radii.
-local function versusPreset(duel)
+local function versusPreset()
 	-- Keep the turns clear and give both long straights perimeter terraces.
-	local rim = duel and "WWPPPPPPPPPPWW" or "WWWWPPPPPWWWWW"
+	local rim = "WWPPPPPPPPPPWW"
 	local quadrant = {
 		rim,
 		"WSTTTTTTTTTTTW",
@@ -331,9 +331,8 @@ local function parseCells(gridRows)
 	return cells, codes, table.concat(flatChars)
 end
 
-local function buildLayoutInstance(layoutId, originX, originZ, duel)
+local function buildLayoutInstance(layoutId, originX, originZ)
 	local preset = presets[layoutId] or presets.serpentine
-	if duel and layoutId == "versus" then preset = versusPreset(true) end
 	local cells, codes, gridString = parseCells(preset.gridRows)
 	local lanes = {}
 

@@ -35,11 +35,23 @@ local function setup(td)
 		spawns[i] = {}
 		assert(td.PlayerLane(10 + i) == i and lane.metal == 2000, "lane ownership")
 		local path = td.arena.lanes[i]
-		for _, row in ipairs({0.5, 9.5}) do
-			local x, z = td.GridToWorld(path.spawn.gx + (count == 2 and 1 or 4), path.spawn.gz - 2 + row)
-			assert(td.ValidateBuildPos("zzz_td_twr_llt", x, z, 0, i), "perimeter pad")
-			assert(not td.ValidateBuildPos("zzz_td_twr_llt", x, z, 0, i % count + 1), "foreign pad")
+		local left, top = (i - 1) % 2 * 14, math.floor((i - 1) / 2) * 10
+		local pads = 0
+		for row = 1, 10 do
+			for col = 1, 14 do
+				local pad = td.arena.codes[top + row][left + col] == "P"
+				if row == 1 or row == 10 then
+					assert(pad == (col >= 3 and col <= 12), "perimeter terrace width")
+				end
+				if pad then
+					pads = pads + 1
+					local x, z = td.GridToWorld(left + col - 0.5, top + row - 0.5)
+					assert(td.ValidateBuildPos("zzz_td_twr_llt", x, z, 0, i), "unusable pad")
+					assert(not td.ValidateBuildPos("zzz_td_twr_llt", x, z, 0, i % count + 1), "foreign pad")
+				end
+			end
 		end
+		assert(pads == 40, "expected 40 buildable tiles per lane")
 		local length = 0
 		for j, point in ipairs(path.waypoints) do
 			assert(td.LaneAt(point.x, point.z) == i, "path outside lane")

@@ -87,7 +87,7 @@ For a first run, try **Serpentine → Quick 15 → Normal**. You start with **60
 
 ### Tower Defense Versus
 
-**2–4 players. Identical waves. Last defender standing wins.** Everyone gets a separate lane on Full Metal Plate 1.7, with their own lives, metal, towers and ability cooldowns. Clear your lane early and you can keep building while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Build along the two inner strips or cover the first and last straights from the outer terraces. Duels have longer terraces. Versus uses the built-in towers and creeps.
+**2–4 players. Identical waves. Last defender standing wins.** Everyone gets a separate lane on Full Metal Plate 1.7, with their own lives, metal, towers and ability cooldowns. Clear your lane early and you can keep building while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Build along the two inner strips or cover the first and last straights from the outer terraces. Each lane has 40 buildable tiles at every player count. Versus uses the built-in towers and creeps.
 
 <p align="center">
   <img src="docs/images/td-versus-settings.png" alt="Versus lobby settings with the optional Allow sabotage checkbox enabled by the host" width="100%" />
