@@ -21,6 +21,7 @@ end
 local rules = Spring.GetGameRulesParam
 local wave, start, nextOrder, failed, done = 0, 0, 1, 0, false
 local stats, shots = {}, {}
+local born, kills, elapsed = {}, {}, {}
 local function stat(id)
 	if not stats[id] then stats[id] = { damage=0, raw=0, hits=0, shots=0, count=0, rank=0, spent=0, landed=0, flight=0, distance=0, tracked=0, samples=0, inRange=0, finished=0 } end
 	return stats[id]
@@ -72,6 +73,22 @@ local function checkBaseline(td)
 	end
 end
 local function watch(td)
+	-- Store snapped pad coordinates as grid units for post-run diagrams.
+	local build, sell = td.BuildTower, td.SellTower
+	td.BuildTower = function(...)
+		local uid, reason = build(...)
+		if uid then
+			local t, a = td.towers[uid], td.arena
+			Spring.Echo(string.format("TRIAL_BUILD w=%d uid=%d id=%s x=%.3f z=%.3f",
+				wave,uid,t.defName,(t.x-a.originX)/a.tileSize,(t.z-a.originZ)/a.tileSize))
+		end
+		return uid, reason
+	end
+	td.SellTower = function(uid,...)
+		local ok, refund = sell(uid,...)
+		if ok then Spring.Echo(string.format("TRIAL_SELL w=%d uid=%d refund=%d",wave,uid,refund)) end
+		return ok, refund
+	end
 	-- Air kills may lack an engine attacker. Use TD's credited kill event.
 	local record = td.RecordCreepKill
 	td.RecordCreepKill = function(attacker, creep)
@@ -93,7 +110,6 @@ local function watch(td)
 	end
 end
 -- Sample in-range opportunities once a second, separately from hits.
-local born, kills, elapsed = {}, {}, {}
 function gadget:UnitCreated(uid, def)
 	local id = UnitDefs[def].name
 	if id == "zzz_skyfair_manta" or id == "zzz_td_crp_tzar" or id == "zzz_td_crp_juggernaut" then
