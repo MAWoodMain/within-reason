@@ -1,3 +1,4 @@
+import { maintenanceGate } from './maintenance.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -819,6 +820,16 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     );
     next();
   });
+
+  const maintenance = maintenanceGate(now, (since) =>
+    clients.size > 0 || serverPool.getCapacity().inUse > 0 ||
+    roomManager.getAdminRoomSnapshots().some((room) =>
+      room.connectedCount > 0 || isMatchStatusActive(room.matchStatus) ||
+      !!matchController.getRuntimeInfo?.(room.roomId) ||
+      !room.idleSince || !(Date.parse(room.idleSince) <= since),
+    ),
+  );
+  app.use(maintenance.middleware);
 
   const defaultJsonParser = express.json({ limit: '1mb' });
   const largePresetJsonParser = express.json({ limit: '10mb' });
@@ -2522,6 +2533,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   ).trim();
 
   registerAdminRoutes(app, {
+    maintenance: maintenance.control,
     adminToken,
     matchArchiveService,
     roomManager,
@@ -2618,6 +2630,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   );
 
   server.on('upgrade', (req, socket, head) => {
+    if (maintenance.locked()) {
+      socket.end('HTTP/1.1 503 Service Unavailable\r\nRetry-After: 10\r\nConnection: close\r\n\r\n');
+      return;
+    }
     let url: URL;
     try {
       url = new URL(req.url ?? '/', 'http://localhost');
@@ -2693,6 +2709,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         roomId,
         memberId: auth.memberId,
       };
+      maintenance.touch();
       clients.add(client);
 
       const connectedState = roomManager.setMemberConnected(
@@ -4146,6 +4163,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       });
 
       ws.on('close', () => {
+        maintenance.touch();
         clients.delete(client);
         const stillConnected = [...clients].some(
           (c) => c.roomId === roomId && c.memberId === auth.memberId,

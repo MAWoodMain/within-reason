@@ -215,6 +215,7 @@ describe('Admin API & Player Interview Endpoints', () => {
   });
 
   async function startTestServer(opts?: {
+    now?: () => number;
     adminToken?: string;
     authLockoutThreshold?: number;
   }): Promise<{
@@ -234,6 +235,7 @@ describe('Admin API & Player Interview Endpoints', () => {
 
     const threshold = opts?.authLockoutThreshold ?? 3;
     const serverApp = createServerApp({
+      now: opts?.now,
       hostSecret: 'test-host-secret-123',
       adminToken: opts?.adminToken,
       archiveDir,
@@ -268,6 +270,27 @@ describe('Admin API & Player Interview Endpoints', () => {
       archiveDir,
     };
   }
+
+  it('requires an idle interval, serializes admission and expires a lost update lease', async () => {
+    let time = Date.now();
+    const { baseUrl } = await startTestServer({ adminToken: 'test-maintenance', now: () => time });
+    const lock = () => fetch(baseUrl + '/api/admin/maintenance', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-maintenance', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idleSeconds: 300 }),
+    });
+    expect((await fetch(baseUrl + '/api/admin/maintenance')).status).toBe(401);
+    expect((await lock()).status).toBe(409);
+    time += 301_000;
+    expect((await lock()).status).toBe(200);
+    expect((await lock()).status).toBe(409);
+    const create = () => fetch(baseUrl + '/api/rooms/custom', { method: 'POST' });
+    expect((await create()).status).toBe(503);
+    expect((await fetch(baseUrl + '/api/health')).status).toBe(200);
+    time += 91_000;
+    expect((await create()).status).not.toBe(503);
+    expect((await lock()).status).toBe(409);
+  });
 
   describe('Fail-closed when adminToken is unset', () => {
     it('returns 503 ADMIN_NOT_CONFIGURED on all /api/admin/* endpoints when adminToken is unset', async () => {

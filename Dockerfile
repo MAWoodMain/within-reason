@@ -198,7 +198,8 @@ EXPOSE 8453/tcp 8452/udp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null || exit 1
 
-LABEL org.opencontainers.image.title="within-reason" \
+LABEL me.mawood.within-reason.maintenance="1" \
+      org.opencontainers.image.title="within-reason" \
       org.opencontainers.image.description="Within Reason — Beyond All Reason Custom Lobby, Mutators & Replay-Resume Server" \
       org.opencontainers.image.source="https://github.com/MAWoodMain/within-reason"
 

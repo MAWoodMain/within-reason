@@ -68,6 +68,7 @@ const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
 ]);
 
 export interface AdminRoutesDeps {
+  maintenance: import('express').RequestHandler;
   adminToken: string;
   matchArchiveService: MatchArchiveService;
   roomManager: RoomManager;
@@ -876,6 +877,13 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   };
 
   adminRouter.use(requireAdminAuth);
+  adminRouter.route('/maintenance').all((req, res, next) => {
+    if (!extractBearerHeader(req).present) {
+      res.sendStatus(403);
+      return;
+    }
+    next();
+  }).get(deps.maintenance).post(deps.maintenance).delete(deps.maintenance);
 
   adminRouter.get(
     '/storage',
