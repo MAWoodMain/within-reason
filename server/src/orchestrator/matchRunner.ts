@@ -19,6 +19,7 @@ import {
   type StartPosType,
 } from '@within-reason/shared';
 
+import { parseServerDesync, redactEngineSecrets } from './engineLog.js';
 import type { MatchArchiveService } from '../archive/matchArchiveService.js';
 import type { MatchController, MatchControllerContext } from '../index.js';
 import {
@@ -248,7 +249,7 @@ const MAX_TELEMETRY_LINE_LEN = 300;
  * exposing server log lines to room members.
  */
 export function sanitizeTelemetryLogLine(raw: string): string {
-  let cleaned = raw
+  let cleaned = redactEngineSecrets(raw)
     .replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\r\n]+/g, ' ')
     .trim();
@@ -2377,7 +2378,7 @@ export class MatchRunner extends EventEmitter {
   }
 
   private pushLog(line: string): void {
-    this.recentLogs.push(line);
+    this.recentLogs.push(redactEngineSecrets(line));
     if (this.recentLogs.length > MAX_RECENT_LOGS) {
       this.recentLogs.shift();
     }
@@ -3045,6 +3046,12 @@ export class MatchRunner extends EventEmitter {
   }
 
   private handleCustomDedicatedLine(line: string): void {
+    // The dedicated process can exit with the last infolog block still buffered.
+    const desync = parseServerDesync(line);
+    if (desync) {
+      this.reportingSession?.recordServerDesync(desync);
+      return;
+    }
     if (line.includes('Downloading missing ')) {
       this.pushTelemetryLog(line);
       this.emitTelemetry();

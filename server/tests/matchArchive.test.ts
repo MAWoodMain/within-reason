@@ -332,7 +332,8 @@ describe('MatchArchiveService lifecycle & files', () => {
     const twoMiB = 2 * 1024 * 1024;
     const largeLog = Buffer.concat([
       Buffer.from('START_OF_LOG\n'),
-      Buffer.alloc(twoMiB + 5000, 'a'),
+      Buffer.alloc(5500, 'a'),
+      Buffer.from('truncated-secret\n' + 'a'.repeat(twoMiB - 400) + '\n[GameServer] added spectator with password "sample-pass" to team 0\n[CDemoRecorder] SetupText="sample-encoded"'),
       Buffer.from('\nEND_OF_INFOLOG\n'),
     ]);
     await fs.promises.writeFile(infologSrc, largeLog);
@@ -362,6 +363,7 @@ describe('MatchArchiveService lifecycle & files', () => {
     expect(savedLog.length).toBeLessThanOrEqual(twoMiB);
     expect(savedLog.toString('utf8')).toContain('[... truncated to last 2 MiB ...]');
     expect(savedLog.toString('utf8')).toContain('END_OF_INFOLOG');
+    expect(savedLog.toString('utf8')).not.toMatch(/truncated-secret|sample-pass|sample-encoded/);
 
     const replayPath = await service.getMatchFilePath(matchId, 'replay');
     expect(replayPath).not.toBeNull();

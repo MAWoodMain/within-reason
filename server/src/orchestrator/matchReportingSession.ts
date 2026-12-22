@@ -7,6 +7,7 @@ import type {
   CustomGameMode,
   LastCompletedMatchReportRef,
   LastCompletedMatchSummary,
+  MatchArchiveMeta,
   MatchArchiveOutcome,
   MatchArchivePlayer,
   MatchBugReport,
@@ -779,6 +780,7 @@ export class MatchReportingSession {
   private startPromise: Promise<string | null> | null = null;
   private demoName: string | null = null;
   private liveStartedAtMs: number | null = null;
+  private serverDesync?: MatchArchiveMeta['serverDesync'];
   private gameOver = false;
   private gameOverAtMs: number | null = null;
   private winningAllyTeams: number[] = [];
@@ -833,6 +835,10 @@ export class MatchReportingSession {
       new Date(this.nowMs()).toISOString(),
       reason,
     );
+  }
+
+  recordServerDesync(event: NonNullable<MatchArchiveMeta['serverDesync']>): void {
+    if (this.serverDesync?.firstFrame === undefined) this.serverDesync = event;
   }
 
   markLive(demoName?: string): void {
@@ -1311,6 +1317,7 @@ export class MatchReportingSession {
 
     try {
       await this.archiveService.finalizeMatch(startId, {
+        serverDesync: this.serverDesync,
         endedAt,
         durationSec,
         outcome,
@@ -1381,6 +1388,7 @@ export class MatchReportingSession {
           outcome,
           demoPath: params.demoPath,
           infologPath: params.infologPath,
+          serverDesync: this.serverDesync,
         });
       } catch (err) {
         console.warn(

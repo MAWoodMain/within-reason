@@ -21,6 +21,7 @@ import type {
   MatchTelemetrySnapshot,
   RoomMode,
 } from '@within-reason/shared';
+import { parseServerDesync, redactEngineSecrets } from '../orchestrator/engineLog.js';
 import { buildDeterministicZip, type ZipEntryInput } from '../mutators/zipBuilder.js';
 
 export const DEFAULT_ARCHIVE_MAX_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB
@@ -89,6 +90,7 @@ export interface FinalizeMatchInput {
   outcome: MatchArchiveOutcome;
   demoPath?: string | null;
   infologPath?: string | null;
+  serverDesync?: MatchArchiveMeta['serverDesync'];
 }
 
 export type MatchArchiveFileKind = 'replay' | 'log' | 'script';
@@ -178,11 +180,9 @@ async function detectServerDesync(file: string): Promise<MatchArchiveMeta['serve
   let detected = false;
   try {
     for await (const line of lines) {
-      const message = /^(?:\[t=[\d:.]+\]\s*)?\[GameServer\] (?:Error: )?(.+)$/.exec(line)?.[1];
-      if (!message) continue;
-      if (message.startsWith('Desync detected.')) detected = true;
-      const mismatch = /^Sync error for .+ in frame (\d+)\b/.exec(message);
-      if (mismatch) return { firstFrame: Number(mismatch[1]) };
+      const event = parseServerDesync(line);
+      if (event?.firstFrame !== undefined) return event;
+      if (event) detected = true;
     }
     return detected ? {} : undefined;
   } finally {
@@ -1021,18 +1021,26 @@ export class MatchArchiveService {
       }
 
       let hasInfolog = existing.hasInfolog;
-      let serverDesync = existing.serverDesync;
+      let serverDesync = input.serverDesync ?? existing.serverDesync;
       if (input.infologPath) {
         const st = await statFileOrNull(input.infologPath);
         if (st) {
-          serverDesync ??= await detectServerDesync(input.infologPath);
+          if (serverDesync?.firstFrame === undefined) {
+            serverDesync = (await detectServerDesync(input.infologPath)) ?? serverDesync;
+          }
           const tailBuf = await readTailCapped(
             input.infologPath,
             DEFAULT_INFOLOG_MAX_BYTES,
           );
+          // A truncated first line can start inside a password or encoded setup.
+          const truncated = st.size > DEFAULT_INFOLOG_MAX_BYTES;
+          const start = truncated ? tailBuf.indexOf(10, TRUNCATION_NOTICE.length) : -1;
+          const log = truncated
+            ? TRUNCATION_NOTICE.toString() + (start < 0 ? '' : tailBuf.toString('utf8', start + 1))
+            : tailBuf.toString('utf8');
           await writeFileAtomic(
             path.join(matchDir, 'dedicated-infolog.txt'),
-            tailBuf,
+            Buffer.from(redactEngineSecrets(log)).subarray(0, DEFAULT_INFOLOG_MAX_BYTES),
           );
           hasInfolog = true;
         }
