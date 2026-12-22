@@ -1,3 +1,5 @@
+import type { MapTerrainMetadata } from '@within-reason/shared';
+
 export const DEFAULT_MAPS_METADATA_URL =
   'https://maps-metadata.beyondallreason.dev/latest/live_maps.validated.json';
 export const DEFAULT_BAR_MAPS_API_BASE = 'https://api.bar-rts.com/maps';
@@ -46,7 +48,13 @@ interface CachedMapIndex {
   byLowerName: Map<string, IndexedMapEntry>;
 }
 
-interface CachedDims {
+type TerrainDetails = Omit<MapTerrainMetadata, 'defaultLava'>;
+interface TerrainLookup {
+  fallbackFileName?: string;
+  findFileName?: (mapName: string) => Promise<string | undefined>;
+}
+
+interface CachedDims extends Omit<TerrainDetails, 'mapName' | 'slug' | 'hasHeightmap'> {
   fetchedAt: number;
   widthElmos: number | null;
   heightElmos: number | null;
@@ -178,6 +186,7 @@ export class MapMetadataResolver {
 
   private indexCache: CachedMapIndex | null = null;
   private dimsCache = new Map<string, CachedDims>();
+  private heightCache = new Map<string, CachedImage>();
   private imageCache = new Map<string, CachedImage>();
 
   constructor(options?: MapMetadataOptions) {
@@ -196,6 +205,7 @@ export class MapMetadataResolver {
     this.indexCache = null;
     this.dimsCache.clear();
     this.imageCache.clear();
+    this.heightCache.clear();
   }
 
   async resolveMap(mapName: string): Promise<ResolvedMapMetadata | null> {
@@ -233,6 +243,54 @@ export class MapMetadataResolver {
       widthElmos,
       heightElmos,
     };
+  }
+
+  private async terrainSource(mapName: string, options?: TerrainLookup) {
+    const resolved = await this.resolveMap(mapName);
+    const slug = sanitizeMapFileName(resolved?.fileName ?? options?.fallbackFileName
+      ?? await options?.findFileName?.(mapName).catch(() => undefined));
+    return { resolved, slug };
+  }
+
+  async getMapTerrainDetails(mapName: string, options?: TerrainLookup): Promise<TerrainDetails> {
+    const { resolved, slug } = await this.terrainSource(mapName, options);
+    const details = slug ? await this.getMapDimensionsBySlug(slug) : null;
+    const minHeight = details?.minHeight ?? null;
+    const maxHeight = details?.maxHeight ?? null;
+    return {
+      mapName, slug, minHeight, maxHeight,
+      widthElmos: details?.widthElmos ?? resolved?.widthElmos ?? null,
+      heightElmos: details?.heightElmos ?? resolved?.heightElmos ?? null,
+      hasHeightmap: minHeight !== null && maxHeight !== null && minHeight <= maxHeight,
+      tidalStrength: details?.tidalStrength ?? null, voidGround: !!details?.voidGround,
+      voidWater: !!details?.voidWater, notDeformable: !!details?.notDeformable,
+    };
+  }
+
+  async getHeightmapImage(mapName: string, options?: TerrainLookup): Promise<Buffer | null> {
+    const { slug } = await this.terrainSource(mapName, options);
+    if (!slug) return null;
+    const cached = this.heightCache.get(slug);
+    if (cached && this.now() - cached.fetchedAt < this.cacheTtlMs) {
+      this.heightCache.delete(slug);
+      this.heightCache.set(slug, cached);
+      return cached.buffer;
+    }
+    try {
+      const res = await this.fetchWithTimeout(this.barMapsApiBase + '/' + encodeURIComponent(slug) + '/height.png');
+      if (!res.ok || res.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'image/png') {
+        await res.body?.cancel();
+        return null;
+      }
+      const buffer = await readResponseBytesWithLimit(res, 8 * 1024 * 1024);
+      if (!buffer?.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return null;
+      this.heightCache.delete(slug);
+      if (this.heightCache.size >= 16) this.heightCache.delete(this.heightCache.keys().next().value!);
+      this.heightCache.set(slug, { fetchedAt: this.now(), buffer });
+      return buffer;
+    } catch {
+      return null;
+    }
   }
 
   async getMinimapImage(mapName: string): Promise<Buffer | null> {
@@ -345,13 +403,10 @@ export class MapMetadataResolver {
 
   private async getMapDimensionsBySlug(
     slug: string,
-  ): Promise<{ widthElmos: number | null; heightElmos: number | null } | null> {
+  ): Promise<CachedDims | null> {
     const cached = this.dimsCache.get(slug);
     if (cached && this.now() - cached.fetchedAt < this.cacheTtlMs) {
-      return {
-        widthElmos: cached.widthElmos,
-        heightElmos: cached.heightElmos,
-      };
+      return cached;
     }
 
     const url = `${this.barMapsApiBase}/${encodeURIComponent(slug)}`;
@@ -360,28 +415,26 @@ export class MapMetadataResolver {
       if (!res.ok) {
         return null;
       }
-      const json = (await res.json()) as { width?: unknown; height?: unknown };
+      const json = (await res.json()) as Record<string, unknown>;
+      const finite = (n: unknown) => typeof n === 'number' && Number.isFinite(n) ? n : null;
       const widthElmos = parseElmoDimension(json?.width);
       const heightElmos = parseElmoDimension(json?.height);
       const entry: CachedDims = {
         fetchedAt: this.now(),
-        widthElmos,
-        heightElmos,
+        widthElmos, heightElmos,
+        minHeight: finite(json.minDepth), maxHeight: finite(json.maxDepth),
+        notDeformable: !!json.notDeformable, voidWater: !!json.voidWater,
+        voidGround: !!json.voidGround, tidalStrength: finite(json.tidalStrength),
       };
       this.dimsCache.set(slug, entry);
-      return { widthElmos, heightElmos };
+      return entry;
     } catch {
       return null;
     }
   }
 
   private async fetchWithTimeout(url: string): Promise<Response> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    try {
-      return await this.fetchImpl(url, { signal: controller.signal });
-    } finally {
-      clearTimeout(timer);
-    }
+    // Keep the timeout active while reading the body, including streamed images.
+    return this.fetchImpl(url, { signal: AbortSignal.timeout(this.timeoutMs) });
   }
 }
