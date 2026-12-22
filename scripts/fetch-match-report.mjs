@@ -277,7 +277,7 @@ COMMANDS:
 OPTIONS:
   --mode <mode>               Filter by mode ('td', 'moba', 'standard')
   --has-reports               Filter matches with submitted player reports
-  --has-errors                Filter matches with client error logs
+  --has-errors                Filter matches with client errors or server desyncs
   --pinned                    Filter pinned matches
   --map <substr>              Filter by map name substring
   --since <iso>               Filter matches since ISO timestamp
@@ -315,6 +315,7 @@ function printMatchesList(data) {
       outcomeParts.join('/'),
       `reports=${m.reportCount ?? 0}`,
       `errors=${m.clientErrorCount ?? 0}`,
+      ...(m.serverDesync ? [`desync=${m.serverDesync.firstFrame ?? 'yes'}`] : []),
       `interviews=${m.interviewCount ?? 0}`,
     ];
     console.log(
@@ -413,7 +414,7 @@ function printMatchInspection(data) {
   }
   console.log(`Outcome: ${outcomeBits.join(' | ')}`);
   console.log(
-    `Pinned: ${m.pinned ? 'Yes' : 'No'} | Reports: ${m.reportCount ?? 0} | Client Errors: ${m.clientErrorCount ?? 0} | Interviews: ${m.interviewCount ?? 0}`,
+    `Pinned: ${m.pinned ? 'Yes' : 'No'} | Reports: ${m.reportCount ?? 0} | Client Errors: ${m.clientErrorCount ?? 0} | Server desync: ${m.serverDesync ? (m.serverDesync.firstFrame ?? 'yes') : 'none recorded'} | Interviews: ${m.interviewCount ?? 0}`,
   );
   if (m.adminNotes) {
     console.log(`Admin Notes: ${m.adminNotes}`);

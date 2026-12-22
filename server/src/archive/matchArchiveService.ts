@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createInterface } from 'node:readline';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -168,6 +169,29 @@ export function sanitizeScriptText(rawScript: string): string {
     SCRIPT_SECRET_LINE_RE,
     '$1$2$3[REDACTED]',
   );
+}
+
+// Scan before truncation. Only accept engine messages, never chat or player reports.
+async function detectServerDesync(file: string): Promise<MatchArchiveMeta['serverDesync']> {
+  const input = fs.createReadStream(file);
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  let detected = false;
+  try {
+    for await (const line of lines) {
+      const message = /^(?:\[t=[\d:.]+\]\s*)?\[GameServer\] (?:Error: )?(.+)$/.exec(line)?.[1];
+      if (!message) continue;
+      if (message.startsWith('Desync detected.')) detected = true;
+      const mismatch = /^Sync error for .+ in frame (\d+)\b/.exec(message);
+      if (mismatch) return { firstFrame: Number(mismatch[1]) };
+    }
+    return detected ? {} : undefined;
+  } finally {
+    input.destroy();
+  }
+}
+
+function hasMatchErrors(meta: MatchArchiveMeta): boolean {
+  return meta.clientErrorCount > 0 || !!meta.serverDesync;
 }
 
 export async function readTailCapped(
@@ -997,9 +1021,11 @@ export class MatchArchiveService {
       }
 
       let hasInfolog = existing.hasInfolog;
+      let serverDesync = existing.serverDesync;
       if (input.infologPath) {
         const st = await statFileOrNull(input.infologPath);
         if (st) {
+          serverDesync ??= await detectServerDesync(input.infologPath);
           const tailBuf = await readTailCapped(
             input.infologPath,
             DEFAULT_INFOLOG_MAX_BYTES,
@@ -1048,6 +1074,7 @@ export class MatchArchiveService {
         outcome: mergedOutcome,
         hasReplay,
         hasInfolog,
+        serverDesync,
       };
 
       const saved = await this.writeMetaAndUpdateIndexInternal(
@@ -1104,7 +1131,7 @@ export class MatchArchiveService {
       }
       if (query.hasErrors !== undefined) {
         items = items.filter((m) =>
-          query.hasErrors ? m.clientErrorCount > 0 : m.clientErrorCount === 0,
+          hasMatchErrors(m) === query.hasErrors,
         );
       }
       if (query.pinned !== undefined) {
@@ -1409,7 +1436,7 @@ export class MatchArchiveService {
         completedCount += 1;
       }
       durationSum += m.durationSec;
-      if (m.clientErrorCount > 0) {
+      if (hasMatchErrors(m)) {
         matchesWithErrors += 1;
       }
       if (m.gameMode === 'td') {

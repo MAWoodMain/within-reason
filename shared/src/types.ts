@@ -940,6 +940,8 @@ export interface MatchArchiveMeta {
   tags?: string[];
   reportCount: number;
   clientErrorCount: number;
+  /** First sync mismatch in the dedicated log. The engine may omit the frame. */
+  serverDesync?: { firstFrame?: number };
   interviewCount: number;
   avgFunRating?: number | null;
   totalBytes: number;

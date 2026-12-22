@@ -1382,7 +1382,7 @@ export class AdminPortal {
       },
     );
     const hasErrorsToggle = makeFilterCheck(
-      'Has Client Errors',
+      'Has Errors',
       this.filterHasErrors,
       'admin-filter-errors',
       (next) => {
@@ -1540,6 +1540,14 @@ export class AdminPortal {
           className: `admin-pill${meta.reportCount > 0 ? ' has-items' : ''}`,
           text: `${meta.reportCount}`,
         }),
+        meta.serverDesync
+          ? el('span', {
+              className: 'admin-error-badge',
+              text: meta.serverDesync.firstFrame === undefined
+                ? 'Desync'
+                : `Desync at frame ${meta.serverDesync.firstFrame}`,
+            })
+          : null,
         meta.clientErrorCount > 0
           ? el('span', {
               className: 'admin-error-badge',
