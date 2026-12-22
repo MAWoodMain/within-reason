@@ -141,7 +141,7 @@ local function sampleCoverage(td)
 	end
 end
 
--- Fixed casts at the first bend or cooldown-aware casts on the lead boss.
+-- Fixed casts at the first bend or cooldown-aware casts in overlapping fire.
 local function defend(td,frame)
 	if wave <= 30 or policy == "none" then return end
 	local x,z
@@ -150,13 +150,24 @@ local function defend(td,frame)
 		if dt < 1800 or (dt-1800)%1800 ~= 0 then return end
 		x,z = td.GridToWorld(23,4)
 	else
-		local best
+		if frame < rules("td_emp_ready_frame") and frame < rules("td_juno_ready_frame") then return end
+		local best, coverage = nil, 1
 		for uid,c in pairs(td.creeps) do
-			if c.isBoss and (not best or uid < best) then best = uid end
+			if c.isBoss then
+				local bx, _, bz = Spring.GetUnitPosition(uid)
+				local n = 0
+				for _,t in pairs(td.towers) do
+					if bx and not t.isSensor and t.defName ~= "zzz_td_twr_flak" and t.defName ~= "zzz_td_twr_mercury" then
+						local r = UnitDefs[t.defID].maxWeaponRange or 0
+						if (bx-t.x)^2 + (bz-t.z)^2 <= r*r then n = n+1 end
+					end
+				end
+				if n > coverage or (n == coverage and best and uid < best) then
+					best, coverage, x, z = uid, n, bx, bz
+				end
+			end
 		end
 		if not best then return end
-		local bx, _, bz = Spring.GetUnitPosition(best)
-		x,z = bx,bz
 	end
 	for _,cast in ipairs({"emp","juno"}) do
 		if frame >= rules("td_"..cast.."_ready_frame") then td.CastAbility(cast,x,z) end
