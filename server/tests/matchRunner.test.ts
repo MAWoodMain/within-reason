@@ -1266,6 +1266,10 @@ describe('MatchRunner & server orchestrator wiring', () => {
 
   it('parses telemetry events (CLIENT_CONNECTED, CLIENT_DISCONNECTED, SYNC_BARRIER, AI_ATTACHED, AI_ALIVE, Downloading missing), suppresses LIVE_SYNC spam, sanitizes secrets, caps ring buffer at 30, and resets on STOPPED/start', async () => {
     // Sanitization unit checks
+    expect(sanitizeTelemetryLogLine('[GameServer] added spectator with password "sample-pass"'))
+      .toBe('[GameServer] added spectator with password [REDACTED]');
+    expect(sanitizeTelemetryLogLine('[CDemoRecorder] SetupText="encoded-script"'))
+      .toBe('[CDemoRecorder] SetupText=[REDACTED]');
     expect(
       sanitizeTelemetryLogLine(
         '\x1b[32m[BarResume] CLIENT_CONNECTED player=0 name=Alice password=supersecret token=tok123\x1b[0m',

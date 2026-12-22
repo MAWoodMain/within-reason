@@ -914,6 +914,9 @@ describe('MatchRunner live autohost reporting, telemetry & demo archiving', () =
         '  sock.send(Buffer.from([0]), autohostPort, "127.0.0.1");',
         '  setTimeout(() => sock.send(makePlayerJoined(0, "Alice"), autohostPort, "127.0.0.1"), 20);',
         '  setTimeout(() => sock.send(makeStartPlaying(demoName), autohostPort, "127.0.0.1"), 40);',
+        '  console.log("[GameServer] Desync detected.");',
+        '  console.log("[GameServer] Sync error for Alice in frame 15618");',
+        '  console.log("[GameServer] Sync error for Alice in frame 16019");',
         '  setTimeout(() => sock.send(makeChat(0, "!bug pathing issue"), autohostPort, "127.0.0.1"), 60);',
         '  setTimeout(() => sock.send(makeLuaMsg(0, \'WR_REPORT:{"category":"balance","note":"boss too fast","gameFrame":1800}\'), autohostPort, "127.0.0.1"), 80);',
         '  setTimeout(() => sock.send(makeLuaMsg(0, \'WR_TELEMETRY:{"gameFrame":1800,"waveReached":7,"livesRemaining":15}\'), autohostPort, "127.0.0.1"), 100);',
@@ -1042,6 +1045,7 @@ describe('MatchRunner live autohost reporting, telemetry & demo archiving', () =
     expect(detail).not.toBeNull();
     expect(detail!.meta.hasReplay).toBe(true);
     expect(detail!.meta.hasInfolog).toBe(true);
+    expect(detail!.meta.serverDesync).toEqual({ firstFrame: 15618 });
     expect(detail!.meta.hasScript).toBe(true);
     expect(detail!.meta.hasTelemetry).toBe(true);
     expect(detail!.meta.outcome.status).toBe('completed');

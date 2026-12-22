@@ -478,6 +478,7 @@ local function findLivingCommander(teamID)
 		return nil
 	end
 	local units = spGetTeamUnits(teamID) or {}
+	tableSort(units)
 	for i = 1, #units do
 		local uid = units[i]
 		if isUnitAlive(uid) and not isEvolvingUnit(uid) and isCommanderUnit(uid) then

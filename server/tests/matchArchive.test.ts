@@ -332,7 +332,8 @@ describe('MatchArchiveService lifecycle & files', () => {
     const twoMiB = 2 * 1024 * 1024;
     const largeLog = Buffer.concat([
       Buffer.from('START_OF_LOG\n'),
-      Buffer.alloc(twoMiB + 5000, 'a'),
+      Buffer.alloc(5500, 'a'),
+      Buffer.from('truncated-secret\n' + 'a'.repeat(twoMiB - 400) + '\n[GameServer] added spectator with password "sample-pass" to team 0\n[CDemoRecorder] SetupText="sample-encoded"'),
       Buffer.from('\nEND_OF_INFOLOG\n'),
     ]);
     await fs.promises.writeFile(infologSrc, largeLog);
@@ -362,6 +363,7 @@ describe('MatchArchiveService lifecycle & files', () => {
     expect(savedLog.length).toBeLessThanOrEqual(twoMiB);
     expect(savedLog.toString('utf8')).toContain('[... truncated to last 2 MiB ...]');
     expect(savedLog.toString('utf8')).toContain('END_OF_INFOLOG');
+    expect(savedLog.toString('utf8')).not.toMatch(/truncated-secret|sample-pass|sample-encoded/);
 
     const replayPath = await service.getMatchFilePath(matchId, 'replay');
     expect(replayPath).not.toBeNull();
@@ -369,6 +371,35 @@ describe('MatchArchiveService lifecycle & files', () => {
 
     // Path traversal rejection on getMatchFilePath
     expect(await service.getMatchFilePath('../evil', 'replay')).toBeNull();
+  });
+
+  it('flags server desyncs before log truncation independently of player reports', async () => {
+    const root = await makeTempDir();
+    const service = new MatchArchiveService({ archiveDir: path.join(root, 'archive') });
+    const infologPath = path.join(root, 'infolog.txt');
+    for (const [i, log] of [
+      '[GameServer] Chat: [GameServer] Desync detected.',
+      '[GameServer] Desync detected. Requesting all clients to collect game state information.',
+      '[t=00:09:13.649328] [GameServer] Desync detected.\n' +
+        '[t=00:09:13.649334] [GameServer] Error: Sync error for Alice in frame 15618 (got a, correct is b)\n' +
+        '[GameServer] Sync error for Bob in frame 16019\n' + 'x'.repeat(2100000),
+    ].entries()) {
+      const matchId = service.generateMatchId('moba');
+      await service.startMatchSession({
+        matchId, roomId: 'room', startedAt: new Date().toISOString(),
+        roomMode: 'custom', gameMode: 'moba', mapName: 'Rift',
+        engineVersion: '2026.09.03', gameType: 'MOBA', players: [],
+      });
+      await fs.promises.writeFile(infologPath, log);
+      const meta = await service.finalizeMatch(matchId, {
+        infologPath, outcome: { status: 'completed' },
+      });
+      expect(meta.clientErrorCount).toBe(0);
+      expect(meta.serverDesync).toEqual([undefined, {}, { firstFrame: 15618 }][i]);
+    }
+    expect((await service.listMatches({ hasErrors: true })).total).toBe(2);
+    expect((await service.listMatches({ hasErrors: false })).total).toBe(1);
+    expect((await service.getAnalyticsSummary({ mode: 'moba', days: 7 })).matchesWithErrors).toBe(2);
   });
 
   it('serializes concurrent appendReport calls cleanly via write queue', async () => {

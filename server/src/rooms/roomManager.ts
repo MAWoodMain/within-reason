@@ -4729,6 +4729,17 @@ export class RoomManager {
       modOptions.quick_start = 'disabled';
     }
 
+    // BAR normally starts each alliance's draft independently. Send the full
+    // playing roster, including players who have not connected to Recoil yet.
+    delete modOptions.zzz_wr_draft_players;
+    if (custom.gameMode === 'standard' && custom.startPosType === 2 &&
+        modOptions.draft_mode !== 'disabled') {
+      const playing = players.filter((player) => !player.spectator);
+      if (playing.length > 1) {
+        modOptions.zzz_wr_draft_players = playing.map((player) => player.playerNum).join(',');
+      }
+    }
+
     const customScriptInput: CustomLaunchPlan['customScriptInput'] = {
       gameType: custom.gameType,
       mapName: custom.mapName,

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createInterface } from 'node:readline';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -20,6 +21,7 @@ import type {
   MatchTelemetrySnapshot,
   RoomMode,
 } from '@within-reason/shared';
+import { parseServerDesync, redactEngineSecrets } from '../orchestrator/engineLog.js';
 import { buildDeterministicZip, type ZipEntryInput } from '../mutators/zipBuilder.js';
 
 export const DEFAULT_ARCHIVE_MAX_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB
@@ -88,6 +90,7 @@ export interface FinalizeMatchInput {
   outcome: MatchArchiveOutcome;
   demoPath?: string | null;
   infologPath?: string | null;
+  serverDesync?: MatchArchiveMeta['serverDesync'];
 }
 
 export type MatchArchiveFileKind = 'replay' | 'log' | 'script';
@@ -168,6 +171,27 @@ export function sanitizeScriptText(rawScript: string): string {
     SCRIPT_SECRET_LINE_RE,
     '$1$2$3[REDACTED]',
   );
+}
+
+// Scan before truncation. Only accept engine messages, never chat or player reports.
+async function detectServerDesync(file: string): Promise<MatchArchiveMeta['serverDesync']> {
+  const input = fs.createReadStream(file);
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  let detected = false;
+  try {
+    for await (const line of lines) {
+      const event = parseServerDesync(line);
+      if (event?.firstFrame !== undefined) return event;
+      if (event) detected = true;
+    }
+    return detected ? {} : undefined;
+  } finally {
+    input.destroy();
+  }
+}
+
+function hasMatchErrors(meta: MatchArchiveMeta): boolean {
+  return meta.clientErrorCount > 0 || !!meta.serverDesync;
 }
 
 export async function readTailCapped(
@@ -997,16 +1021,26 @@ export class MatchArchiveService {
       }
 
       let hasInfolog = existing.hasInfolog;
+      let serverDesync = input.serverDesync ?? existing.serverDesync;
       if (input.infologPath) {
         const st = await statFileOrNull(input.infologPath);
         if (st) {
+          if (serverDesync?.firstFrame === undefined) {
+            serverDesync = (await detectServerDesync(input.infologPath)) ?? serverDesync;
+          }
           const tailBuf = await readTailCapped(
             input.infologPath,
             DEFAULT_INFOLOG_MAX_BYTES,
           );
+          // A truncated first line can start inside a password or encoded setup.
+          const truncated = st.size > DEFAULT_INFOLOG_MAX_BYTES;
+          const start = truncated ? tailBuf.indexOf(10, TRUNCATION_NOTICE.length) : -1;
+          const log = truncated
+            ? TRUNCATION_NOTICE.toString() + (start < 0 ? '' : tailBuf.toString('utf8', start + 1))
+            : tailBuf.toString('utf8');
           await writeFileAtomic(
             path.join(matchDir, 'dedicated-infolog.txt'),
-            tailBuf,
+            Buffer.from(redactEngineSecrets(log)).subarray(0, DEFAULT_INFOLOG_MAX_BYTES),
           );
           hasInfolog = true;
         }
@@ -1048,6 +1082,7 @@ export class MatchArchiveService {
         outcome: mergedOutcome,
         hasReplay,
         hasInfolog,
+        serverDesync,
       };
 
       const saved = await this.writeMetaAndUpdateIndexInternal(
@@ -1104,7 +1139,7 @@ export class MatchArchiveService {
       }
       if (query.hasErrors !== undefined) {
         items = items.filter((m) =>
-          query.hasErrors ? m.clientErrorCount > 0 : m.clientErrorCount === 0,
+          hasMatchErrors(m) === query.hasErrors,
         );
       }
       if (query.pinned !== undefined) {
@@ -1409,7 +1444,7 @@ export class MatchArchiveService {
         completedCount += 1;
       }
       durationSum += m.durationSec;
-      if (m.clientErrorCount > 0) {
+      if (hasMatchErrors(m)) {
         matchesWithErrors += 1;
       }
       if (m.gameMode === 'td') {

@@ -2591,6 +2591,26 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     ).not.toThrow();
   });
 
+  it('waits for both sides of a Standard draft but excludes spectators and AI workers', () => {
+    for (const [startPosType, draft, expected] of [
+      [2, 'random', '0,2'], [2, 'fair', '0,2'], [2, 'disabled', undefined], [0, 'random', undefined],
+    ] as const) {
+      const rm = new RoomManager();
+      const room = rm.createCustomRoom({
+        passcode: 'draft', gameMode: 'standard', startPosType,
+        engineVersion: '2026.09.03', gameType: 'BAR', mapName: 'Comet Catcher',
+        modOptions: { draft_mode: draft },
+      });
+      rm.joinRoom(room.roomId, 'draft', 'Watcher', { asSpectator: true });
+      rm.joinRoom(room.roomId, 'draft', 'Opponent');
+      rm.addAiSlot(room.roomId, room.memberId, {
+        allyTeamId: 0, aiShortName: 'BARb', aiVersion: 'stable',
+      });
+      const plan = rm.buildCustomLaunchPlan(room.roomId);
+      expect(plan.customScriptInput.modOptions.zzz_wr_draft_players).toBe(expected);
+    }
+  });
+
   it('injects MOBA tweakdefs9 for Commander builddistance (380) and zzz_moba_ward without overriding custom tweakdefs9', () => {
     // 1. Standard MOBA mode appends zzz_moba_ward and raises builddistance to 380
     const rmStd = new RoomManager();
@@ -3078,6 +3098,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       ),
     ) as string[];
     expect(vanillaEntries).toEqual([
+      'luarules/gadgets/zzz_wr_draft.lua',
       'luarules/gadgets/zzz_wr_telemetry.lua',
       'luaui/widgets/gui_wr_bug_report.lua',
       'luaui/widgets/gui_wr_custom_unit_shape_fallback.lua',
