@@ -1419,6 +1419,30 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     },
   );
 
+  const terrainLookup = {
+    findFileName: async (name: string) => (await mapCatalogService.findMap(name))?.fileName,
+  };
+  app.get(['/api/catalog/map-terrain', '/api/catalog/heightmap'], async (req, res) => {
+    if (!requireAnyAuthenticatedAccess(req, res)) return;
+    const name = typeof req.query.map === 'string' ? req.query.map.trim() : '';
+    if (!name) {
+      res.status(400).json({ error: 'INVALID_MAP', message: 'Missing map query parameter' });
+      return;
+    }
+    if (/\/heightmap\/?$/i.test(req.path)) {
+      const image = await mapMetadata.getHeightmapImage(name, terrainLookup);
+      if (!image) {
+        res.status(404).json({ error: 'HEIGHTMAP_UNAVAILABLE', message: 'Heightmap unavailable for this map' });
+        return;
+      }
+      res.type('image/png').set('Cache-Control', 'private, max-age=3600').send(image);
+      return;
+    }
+    const gameType = typeof req.query.gameType === 'string' ? req.query.gameType.trim() : undefined;
+    const details = await mapMetadata.getMapTerrainDetails(name, terrainLookup);
+    res.json({ ...details, defaultLava: modOptionsCatalogService.getMapDefaultLavaConfig(name, gameType) });
+  });
+
   app.get(
     '/api/catalog/minimap',
     async (req: Request, res: Response, next: NextFunction) => {
@@ -1435,7 +1459,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           });
           return;
         }
-        const img = await mapMetadata.getMinimapImage(mapName).catch(() => null);
+        const img = await mapMetadata.getMinimapImage(mapName, terrainLookup).catch(() => null);
         if (!img) {
           res.status(404).json({
             error: 'MINIMAP_UNAVAILABLE',

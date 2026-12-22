@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
+import { BAR_WATER_LAVA_DEFAULTS as lavaDefaults, type MapDefaultLavaConfig } from '@within-reason/shared';
 import type {
   BarAiCatalogEntry,
   BarAiProfile,
@@ -1274,6 +1275,10 @@ export function readFileFromSdp(
   if (!match) {
     return null;
   }
+  return readPoolFile(rootDir, match);
+}
+
+function readPoolFile(rootDir: string, match: SdpFileEntry): string | null {
   const poolPath = path.join(
     rootDir,
     'pool',
@@ -1551,6 +1556,69 @@ function detectSkirmishAIs(
   });
 }
 
+export function trimBarMapVersion(mapName: string): string {
+  return mapName.trim().replace(/\s+v*[\d.]+$/i, '');
+}
+
+export function parseLuaLavaConfig(source: string): MapDefaultLavaConfig | null {
+  try {
+    const tokens = tokenizeLua(source);
+    const start = tokens.findIndex((token, i) => token.value === '{' &&
+      (tokens[i - 1]?.value === '=' || tokens[i - 1]?.value === 'return'));
+    if (start < 0) return null;
+    const parser = new LuaTokenParser(tokens);
+    parser.position = start;
+    const table = parser.parseTable();
+    if (tokens[parser.position - 1]?.value !== '}' || Array.isArray(table)) return null;
+    const numeric = (value: unknown, fallback: number) =>
+      typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+    const tideRhythm = [];
+    if (Array.isArray(table.tideRhythm)) {
+      for (const row of table.tideRhythm) {
+        if (!Array.isArray(row) || row.length !== 3 || !row.every(Number.isFinite)) continue;
+        const [targetLevel, speed, dwellSeconds] = row;
+        if (speed > 0 && dwellSeconds >= 0) tideRhythm.push({ targetLevel, speed, dwellSeconds });
+      }
+    }
+    if (!tideRhythm.length) tideRhythm.push({
+      targetLevel: lavaDefaults.DEFAULT_STATIC_LAVA_LEVEL, speed: lavaDefaults.DEFAULT_STATIC_LAVA_SPEED,
+      dwellSeconds: lavaDefaults.DEFAULT_STATIC_LAVA_DWELL,
+    });
+    return {
+      source: 'sdp', initialLevel: numeric(table.level, 1), initialGrow: numeric(table.grow, 7.5),
+      damagePerSecond: numeric(table.damage, 100), tideRhythm,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function waterOptions(): ModOptionSchema[] {
+  function option(key: keyof typeof lavaDefaults, name: string, type: ModOptionType,
+    extra: Partial<ModOptionSchema> = {}): ModOptionSchema {
+    return { key, name, desc: name, section: 'options_extra', type, def: lavaDefaults[key], ...extra };
+  }
+  const levels = { min: 0, max: 10000, step: 1 };
+  const dwell = { min: 1, max: 30000, step: 1 };
+  const item = (key: string, name: string) => ({ key, name, desc: name });
+  return [
+    option('map_waterlevel', 'Water level', 'number', { ...levels, min: -10000 }),
+    option('map_waterislava', 'Water is lava', 'bool'),
+    option('map_lavatiderhythm', 'Lava tides', 'list', {
+      items: [item('default', 'Map default'), item('enabled', 'Custom'), item('disabled', 'Disabled')],
+    }),
+    option('map_lavatidemode', 'Starting tide', 'list', {
+      items: [item('lavastartlow', 'Low'), item('lavastarthigh', 'High')],
+    }),
+    option('map_lavahighlevel', 'High tide level', 'number', levels),
+    option('map_lavahighdwell', 'High tide duration (seconds)', 'number', dwell),
+    option('map_lavalowlevel', 'Low tide level', 'number', levels),
+    option('map_lavalowdwell', 'Low tide duration (seconds)', 'number', dwell),
+    option('map_tweaklava', 'Custom lava schedule', 'string', { hidden: true }),
+    option('disablemapdamage', 'Disable map deformation', 'bool'),
+  ];
+}
+
 function buildFallbackCatalog(
   gameType: string,
   engineVersion: string,
@@ -1772,7 +1840,7 @@ function buildFallbackCatalog(
     engineVersion,
     source: 'fallback',
     sections: sortModOptionSections(sections),
-    options,
+    options: [...options, ...waterOptions()],
     luaAIs: defaultLuaAIs(),
     skirmishAIs,
   };
@@ -1846,6 +1914,31 @@ export class ModOptionsCatalogService {
       engineVersion,
       gameType: rapid?.gameType ?? DEFAULT_GAME_TYPE,
     };
+  }
+
+  // Index once per installed package, never cache arbitrary names from HTTP requests.
+  private lavaPackage = '';
+  private lavaMaps = new Map<string, MapDefaultLavaConfig>();
+
+  getMapDefaultLavaConfig(mapName: string, requestedGameType?: string): MapDefaultLavaConfig | null {
+    const dirs = this.getSearchDirs();
+    const rapid = (requestedGameType && resolveRapidByGameType(dirs, requestedGameType))
+      || resolveLatestBarRapidVersion(dirs);
+    if (!rapid) return null;
+    if (this.lavaPackage !== rapid.md5) {
+      this.lavaMaps.clear();
+      const entries = parseSdpEntries(rapid.rootDir, rapid.md5);
+      if (!entries) return null;
+      for (const entry of entries) {
+        const match = /^common\/configs\/lavamaps\/([^/]+)\.lua$/i.exec(entry.name);
+        if (!match) continue;
+        const config = parseLuaLavaConfig(readPoolFile(rapid.rootDir, entry) ?? '');
+        if (config) this.lavaMaps.set(match[1].toLowerCase(), config);
+      }
+      this.lavaPackage = rapid.md5;
+    }
+    const name = mapName.trim().toLowerCase();
+    return this.lavaMaps.get(name) ?? this.lavaMaps.get(trimBarMapVersion(name)) ?? null;
   }
 
   getCatalog(requestedGameType?: string): BarModOptionsCatalog {
