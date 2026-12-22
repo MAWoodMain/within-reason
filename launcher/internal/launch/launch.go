@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -492,6 +493,9 @@ func BuildSpringEnvAndArgsWithCache(goos string, install detect.BarInstall, isol
 }
 
 func joinPartsForOS(goos string, elem ...string) string {
+	if goos == "linux" && len(elem) > 0 && path.IsAbs(elem[0]) {
+		return path.Join(elem...)
+	}
 	if goos == "windows" && runtime.GOOS != "windows" && len(elem) > 0 && strings.Contains(elem[0], `\`) {
 		cleaned := make([]string, 0, len(elem))
 		for i, part := range elem {
