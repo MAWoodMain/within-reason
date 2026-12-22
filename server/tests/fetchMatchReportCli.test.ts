@@ -341,6 +341,8 @@ describe('fetch-match-report CLI helper', () => {
               totalDamage: 54000,
               totalMetalInvested: 3400,
               damagePerMetal: 15.88,
+              damagePerTowerWave: 900,
+              damagePerMetalWave: 2.25,
             },
           ],
         },
@@ -370,6 +372,8 @@ describe('fetch-match-report CLI helper', () => {
       expect(output).toContain('Victory Rate: 60.0%');
       expect(output).toContain('armflea: 18');
       expect(output).toContain('armllt');
+      expect(output).toContain('damage share=100.0%');
+      expect(output).toContain('dmg/tower/wave=900, dmg/metal/wave=2.25');
     });
 
     it('calls fetch for --storage and formats MatchArchiveStorageStats fields', async () => {

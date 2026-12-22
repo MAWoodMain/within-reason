@@ -219,6 +219,8 @@ describe('matchReportingSession parsers & rate limiter', () => {
               totalKills: 40,
               totalDamage: 12000,
               totalMetalInvested: 1600,
+              towerWaves: 12.5,
+              metalWaves: 4200,
             },
           },
           abilities: { empCasts: 2, junoCasts: 1 },
@@ -229,7 +231,9 @@ describe('matchReportingSession parsers & rate limiter', () => {
     expect(td!.gameMode).toBe('td');
     expect(td!.waveReached).toBe(12);
     expect(td!.livesRemaining).toBe(17);
-    expect(td!.towers?.zzz_td_pulsar.built).toBe(4);
+    expect(td!.towers?.zzz_td_pulsar).toMatchObject({
+      built: 4, towerWaves: 12.5, metalWaves: 4200,
+    });
     expect(td!.abilities).toEqual({ empCasts: 2, junoCasts: 1 });
 
     const moba = parseLuaTelemetryMessage(

@@ -437,7 +437,12 @@ function sanitizeTdTowers(
     ) {
       continue;
     }
+    const towerWaves = asFiniteNumber(val.towerWaves);
+    const metalWaves = asFiniteNumber(val.metalWaves);
     towers[towerId] = {
+      ...(towerWaves != null && towerWaves >= 0 && metalWaves != null && metalWaves >= 0
+        ? { towerWaves, metalWaves }
+        : {}),
       built: asNonNegInt(val.built) ?? 0,
       sold: asNonNegInt(val.sold) ?? 0,
       maxRank: asNonNegInt(val.maxRank) ?? 0,
