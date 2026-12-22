@@ -1,6 +1,8 @@
 package launch
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -48,8 +50,54 @@ func TestOfflineSkirmish(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := json.Marshal(c)
-	if err != nil || string(out) != `{"engine":"2026.09.03","game":"Beyond All Reason test-123","maps":["Some Map"]}` {
+	if err != nil || string(out) != `{"engine":"2026.09.03","game":"Beyond All Reason test-123","maps":["Some Map"],"replays":[],"tdMap":""}` {
 		t.Fatalf("bad catalog %s %v", out, err)
+	}
+	write("demos/game.sdfz", "replay")
+	write("demos/no.txt", "irrelevant")
+	write("demos/empty.sdfz", "")
+	write("demos/nested/other.sdfz", "nested")
+	demos := c.findReplays()
+	if len(demos) != 1 || demos[0].Name != "game.sdfz" || len(demos[0].ID) != 64 {
+		t.Fatalf("unexpected demos: %v", demos)
+	}
+	if c.Watch(context.Background(), "../game.sdfz", func() { t.Fatal("unexpected process") }) == nil {
+		t.Fatal("accepted replay path")
+	}
+	multi, err := c.gameScript("Some Map", "Cortex", LocalOptions{Mode: "standard", Allies: 2, Enemies: 3}, "")
+	if err != nil || strings.Count(multi, "ShortName=BARb;") != 5 || strings.Count(multi, "AllyTeam=0;") != 3 || strings.Count(multi, "AllyTeam=1;") != 3 {
+		t.Fatalf("unexpected teams: %v %s", err, multi)
+	}
+	if _, err = c.gameScript("Some Map", "Cortex", LocalOptions{Mode: "standard", Enemies: 5}, ""); err == nil {
+		t.Fatal("accepted too many bots")
+	}
+	write("within-reason-library.json", `{"game":"Beyond All Reason test-456","maps":["Full Metal Plate 1.7"]}`)
+	managed, err := DiscoverLocal(data)
+	if err != nil || managed.Game != "Beyond All Reason test-456" || managed.Maps[0] != tdLevel {
+		t.Fatal("invalid managed data", err)
+	}
+	td, err := managed.gameScript(tdLevel, "Armada", LocalOptions{Mode: "td", Enemies: 1}, "td_mode=1;")
+	if err != nil || !strings.Contains(td, "ShortName=NullAI;") || !strings.Contains(td, "td_mode=1;") {
+		t.Fatal("invalid TD script", err, td)
+	}
+	write("within-reason-library.json", `{"game":"Beyond All Reason test-456","maps":["map;cheat=1"]}`)
+	if _, err = DiscoverLocal(data); err == nil {
+		t.Fatal("invalid map accepted")
+	}
+	write("tower-defense/pack.json", "{}")
+	write("tower-defense/units/test.lua", "return {}")
+	version, archive, err := tdArchive(data, c.Game)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil || len(reader.File) != 2 || reader.File[1].Name != "modinfo.lua" {
+		t.Fatal("invalid archive", err)
+	}
+	write("tower-defense/units/test.lua", "return {test=true}")
+	changed, _, err := tdArchive(data, c.Game)
+	if err != nil || version == changed {
+		t.Fatal("archive not versioned")
 	}
 	script, err := c.script("Some Map", "Cortex")
 	if err != nil {

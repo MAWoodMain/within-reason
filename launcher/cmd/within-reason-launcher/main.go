@@ -58,7 +58,9 @@ func runWithIO(
 	}
 
 	switch cmd {
-	case "local-list", "local-play":
+	case "lan-host", "lan-join":
+		return runLAN(cmd, rest, stdin, stdout, stderr)
+	case "local-list", "local-play", "local-replay":
 		return runLocal(cmd, rest, stdout, stderr)
 	case "join":
 		return runJoin(rest, stdin, stdout, stderr)
@@ -86,8 +88,15 @@ func runWithIO(
 func runLocal(command string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	var mapName, side string
+	var mapName, side, replay string
+	var options launch.LocalOptions
+	if command == "local-replay" {
+		fs.StringVar(&replay, "id", "", "Local replay identifier")
+	}
 	if command == "local-play" {
+		fs.StringVar(&options.Mode, "mode", "standard", "standard or td")
+		fs.IntVar(&options.Allies, "allies", 0, "Additional allied bots (0-3)")
+		fs.IntVar(&options.Enemies, "enemies", 1, "Enemy bots (1-4)")
 		fs.StringVar(&mapName, "map", "", "Installed map name")
 		fs.StringVar(&side, "side", "Armada", "Player faction")
 	}
@@ -101,7 +110,12 @@ func runLocal(command string, args []string, stdout, stderr io.Writer) int {
 		} else {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			err = catalog.Play(ctx, mapName, side, func() { fmt.Fprintln(stdout, "WR_STARTED") })
+			started := func() { fmt.Fprintln(stdout, "WR_STARTED") }
+			if command == "local-replay" {
+				err = catalog.Watch(ctx, replay, started)
+			} else {
+				err = catalog.PlayWith(ctx, mapName, side, options, started)
+			}
 		}
 	}
 	if err != nil {
@@ -658,7 +672,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  within-reason-launcher <within-reason://join?...> [flags]")
 	fmt.Fprintln(w, "  within-reason-launcher install-uri [--exe <path>]")
 	fmt.Fprintln(w, "  within-reason-launcher set-bar-dir <path>")
-	fmt.Fprintln(w, "  within-reason-launcher local-list | local-play --map <name> --side Armada|Cortex")
+	fmt.Fprintln(w, "  within-reason-launcher local-list | local-play --map <name> --side Armada|Cortex [--mode standard|td] [--allies N --enemies N] | local-replay --id <id>")
 	fmt.Fprintln(w, "  within-reason-launcher check <engineVersion> [--bar-dir <path>]")
 	fmt.Fprintln(w, "  within-reason-launcher version")
 	fmt.Fprintln(w, "")

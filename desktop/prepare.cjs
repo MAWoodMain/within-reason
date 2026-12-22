@@ -9,7 +9,13 @@ const origin = process.env.DESKTOP_DEFAULT_ORIGIN || '';
 if (origin && (new URL(origin).origin !== origin || !origin.startsWith('https://'))) {
   throw Error('DESKTOP_DEFAULT_ORIGIN must be a canonical HTTPS origin without a trailing slash.');
 }
-fs.writeFileSync('server.json', JSON.stringify({origin}));
+const { https, publicKey } = require('./lib/update.cjs');
+const { DESKTOP_UPDATE_URL: updateUrl, DESKTOP_UPDATE_KEY: updateKey } = process.env;
+if (updateUrl || updateKey) {
+  https(updateUrl);
+  publicKey(updateKey);
+}
+fs.writeFileSync('server.json', JSON.stringify({origin, updateUrl, updateKey}));
 fs.copyFileSync('../web/public/icon-512.png','icon.png');
 const target = process.argv[2] || process.platform;
 if (!['linux', 'win32'].includes(target)) throw Error('Unknown build target.');
@@ -20,3 +26,11 @@ execFileSync('go',['build','-buildvcs=false','-trimpath','-o',path.join(native, 
   cwd:'../launcher', stdio:'inherit',
   env:{...process.env, CGO_ENABLED:'0', GOARCH:'amd64', GOOS:target === 'win32' ? 'windows' : 'linux'}
 });
+
+const archiver = target === 'win32' ? 'win/x64/7za.exe' : 'linux/x64/7za';
+const output = path.join(native, path.basename(archiver));
+fs.copyFileSync(path.join('node_modules/7zip-bin',archiver), output);
+fs.chmodSync(output, 0o755);
+fs.copyFileSync('node_modules/7zip-bin/LICENSE.txt', path.join(native,'7zip-bin-LICENSE.txt'));
+fs.copyFileSync('7zip-notice.txt', path.join(native,'7zip-notice.txt'));
+execFileSync(process.execPath, ['../launcher/scripts/prepare-td.cjs', native], {stdio:'inherit'});

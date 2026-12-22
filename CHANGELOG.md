@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 18:32 UTC — Desktop game installs, LAN and offline play
+- Install BAR and two starter maps directly in Desktop, or keep using your existing installation and browser launcher.
+- Play solo Tower Defense, choose allied and enemy bots in skirmishes, or invite a friend on your local network for a duel.
+- Browse and watch installed replays. Desktop builds with an update service can download verified updates in the background.
+
 ## 2026-12-22 18:16 UTC — Within Reason Desktop beta
 - Desktop players can sign in to the same lobbies, launch matches with their installed BAR game and play offline against BARb.
 - Keep using your browser launcher or choose Desktop to open game links.

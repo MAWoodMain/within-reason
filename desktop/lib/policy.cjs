@@ -36,7 +36,18 @@ function localArgs(options) {
       !map.trim() || map.length > 512 || /^-|[\x00-\x1f/\\]/.test(map)) {
     throw new Error('Choose an installed map and faction.');
   }
-  return ['local-play', '--map', map, '--side', side];
+  const args = ['local-play', '--map', map, '--side', side];
+  const { mode = 'standard', allies = 0, enemies = 1 } = options;
+  if (!['standard', 'td'].includes(mode) || !Number.isInteger(allies) || allies < 0 || allies > 3 ||
+      !Number.isInteger(enemies) || enemies < 1 || enemies > 4) throw Error('Invalid game settings.');
+  if (mode === 'td') return [...args, '--mode', 'td'];
+  if (allies || enemies !== 1) args.push('--allies', String(allies), '--enemies', String(enemies));
+  return args;
 }
 
-module.exports = { originOf, isTrustedPage, joinUri, localArgs };
+function replayArgs(id) {
+  if (typeof id !== 'string' || !/^[0-9a-f]{64}$/.test(id)) throw Error('Choose a local replay.');
+  return ['local-replay', '--id', id];
+}
+
+module.exports = { originOf, isTrustedPage, joinUri, localArgs, replayArgs };

@@ -1,0 +1,5 @@
+This distribution includes the standalone 7-Zip command-line executable (7za).
+7-Zip is copyright Igor Pavlov and distributed under the GNU LGPL.
+Source code and license information are available at https://www.7-zip.org/
+Linux p7zip source is available at https://sourceforge.net/projects/p7zip/
+The adjacent MIT notice applies to the 7zip-bin npm wrapper.

@@ -3,8 +3,8 @@ package launch
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -21,9 +21,11 @@ import (
 // LocalCatalog is a snapshot of content present in BAR's own archive index.
 // The installation and executable paths never cross the desktop IPC boundary.
 type LocalCatalog struct {
-	Engine  string   `json:"engine"`
-	Game    string   `json:"game"`
-	Maps    []string `json:"maps"`
+	Engine  string        `json:"engine"`
+	Game    string        `json:"game"`
+	Maps    []string      `json:"maps"`
+	Replays []LocalReplay `json:"replays"`
+	TDMap   string        `json:"tdMap"`
 	install detect.BarInstall
 }
 
@@ -54,9 +56,42 @@ func DiscoverLocal(data string) (LocalCatalog, error) {
 	if c.Engine == "" {
 		return c, errors.New("no installed Recoil engine with stable BARb found")
 	}
+	if err := c.loadContent(dir); err != nil {
+		return c, err
+	}
+	c.Replays = c.findReplays()
+	if slices.Contains(c.Maps, tdLevel) && hasTD(c.install.EngineBin) {
+		c.TDMap = tdLevel
+	}
+	return c, nil
+}
+
+func (c *LocalCatalog) loadContent(dir string) error {
+	file, err := os.Open(filepath.Join(dir, "within-reason-library.json"))
+	if err == nil {
+		defer file.Close()
+		var data struct {
+			Game string
+			Maps []string
+		}
+		if json.NewDecoder(io.LimitReader(file, 1<<20)).Decode(&data) != nil || !safeValue(data.Game) || !strings.HasPrefix(data.Game, "Beyond All Reason ") || len(data.Maps) == 0 {
+			return errors.New("invalid managed library")
+		}
+		for _, name := range data.Maps {
+			if !safeValue(name) {
+				return errors.New("invalid managed map")
+			}
+		}
+		slices.Sort(data.Maps)
+		c.Game, c.Maps = data.Game, slices.Compact(data.Maps)
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return err
+	}
 	entries, err := os.ReadDir(filepath.Join(dir, "cache"))
 	if err != nil {
-		return c, errors.New("open BAR once to index installed games and maps")
+		return errors.New("open BAR once to index installed games and maps")
 	}
 	var newest time.Time
 	var index string
@@ -69,14 +104,16 @@ func DiscoverLocal(data string) (LocalCatalog, error) {
 		}
 	}
 	if index == "" {
-		return c, errors.New("open BAR once to index installed games and maps")
+		return errors.New("open BAR once to index installed games and maps")
 	}
 	f, err := os.Open(filepath.Join(dir, "cache", index))
 	if err != nil {
-		return c, err
+		return err
 	}
 	defer f.Close()
-	return c.readIndex(f)
+	catalog, err := c.readIndex(f)
+	*c = catalog
+	return err
 }
 
 func safeValue(v string) bool {
@@ -140,35 +177,7 @@ func (c LocalCatalog) readIndex(r io.Reader) (LocalCatalog, error) {
 }
 
 func (c LocalCatalog) script(level, side string) (string, error) {
-	if !safeValue(level) || !safeValue(c.Game) || !slices.Contains(c.Maps, level) {
-		return "", errors.New("choose an installed map")
-	}
-	opponent := "Cortex"
-	switch side {
-	case "Armada":
-	case "Cortex":
-		opponent = "Armada"
-	default:
-		return "", errors.New("choose Armada or Cortex")
-	}
-	return fmt.Sprintf(`[GAME]
-{
- GameType=%s;
- MapName=%s;
- StartPosType=0;
- IsHost=1;
- HostIP=127.0.0.1;
- HostPort=0;
- MyPlayerName=Player;
- NoHelperAIs=0;
- [PLAYER0]{Name=Player; Team=0; Spectator=0;}
- [TEAM0]{TeamLeader=0; AllyTeam=0; Side=%s; RGBColor=0.2 0.6 1.0;}
- [TEAM1]{TeamLeader=0; AllyTeam=1; Side=%s; RGBColor=1.0 0.25 0.25;}
- [AI0]{Name=BARb_1; ShortName=BARb; Version=stable; Team=1; Host=0;}
- [ALLYTEAM0]{NumAllies=0;}
- [ALLYTEAM1]{NumAllies=0;}
-}
-`, c.Game, level, side, opponent), nil
+	return c.gameScript(level, side, LocalOptions{Mode: "standard", Enemies: 1}, "")
 }
 
 // BARb writes caches relative to its AI folder. Give it a private copy
@@ -207,45 +216,24 @@ func copyEngineContent(src, dst string) error {
 }
 
 func (c LocalCatalog) Play(ctx context.Context, level, side string, onStarted func()) error {
-	script, err := c.script(level, side)
+	return c.PlayWith(ctx, level, side, LocalOptions{Mode: "standard", Enemies: 1}, onStarted)
+}
+
+func (c LocalCatalog) runScript(ctx context.Context, script string, onStarted func()) error {
+	return c.run(ctx, script, "", onStarted)
+}
+
+func (c LocalCatalog) run(ctx context.Context, script, replay string, onStarted func()) error {
+	dir, err := c.prepareProfile()
 	if err != nil {
 		return err
 	}
-	root := defaultWithinReasonDir(runtime.GOOS)
-	if root == "" {
-		return errors.New("cannot locate player settings directory")
-	}
-	engine := filepath.Dir(c.install.EngineBin)
-	profiles := filepath.Join(root, "offline")
-	dir := filepath.Join(profiles, filepath.Base(engine))
-	if err := os.MkdirAll(profiles, 0700); err != nil {
-		return err
-	}
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		tmp, err := os.MkdirTemp(profiles, "install-")
-		if err != nil {
+	path := replay
+	if path == "" {
+		path = filepath.Join(dir, "skirmish.txt")
+		if err := os.WriteFile(path, []byte(script), 0600); err != nil {
 			return err
 		}
-		defer os.RemoveAll(tmp)
-		for _, item := range []string{"AI", "base", "fonts", "luaui.lua", "cmdcolors.txt", "ctrlpanel.txt"} {
-			src := filepath.Join(engine, item)
-			if _, err := os.Stat(src); os.IsNotExist(err) && item != "AI" && item != "base" {
-				continue
-			}
-			if err := copyEngineContent(src, filepath.Join(tmp, item)); err != nil {
-				return err
-			}
-		}
-		if err := os.Rename(tmp, dir); err != nil {
-			return err
-		}
-	}
-	if err := seedIsolatedUserSettings(c.install, dir); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "skirmish.txt")
-	if err := os.WriteFile(path, []byte(script), 0600); err != nil {
-		return err
 	}
 	env, args := BuildSpringEnvAndArgs(runtime.GOOS, c.install, dir, path)
 	cmd := exec.CommandContext(ctx, c.install.EngineBin, args...)
@@ -255,4 +243,40 @@ func (c LocalCatalog) Play(ctx context.Context, level, side string, onStarted fu
 	}
 	onStarted()
 	return cmd.Wait()
+}
+
+func (c LocalCatalog) prepareProfile() (string, error) {
+	root := defaultWithinReasonDir(runtime.GOOS)
+	if root == "" {
+		return "", errors.New("cannot locate player settings directory")
+	}
+	engine := filepath.Dir(c.install.EngineBin)
+	profiles := filepath.Join(root, "offline")
+	dir := filepath.Join(profiles, filepath.Base(engine))
+	if err := os.MkdirAll(profiles, 0700); err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		tmp, err := os.MkdirTemp(profiles, "install-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(tmp)
+		for _, item := range []string{"AI", "base", "fonts", "luaui.lua", "cmdcolors.txt", "ctrlpanel.txt"} {
+			src := filepath.Join(engine, item)
+			if _, err := os.Stat(src); os.IsNotExist(err) && item != "AI" && item != "base" {
+				continue
+			}
+			if err := copyEngineContent(src, filepath.Join(tmp, item)); err != nil {
+				return "", err
+			}
+		}
+		if err := os.Rename(tmp, dir); err != nil {
+			return "", err
+		}
+	}
+	if err := seedIsolatedUserSettings(c.install, dir); err != nil {
+		return "", err
+	}
+	return dir, nil
 }

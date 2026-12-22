@@ -1,0 +1,36 @@
+# Desktop update releases
+
+Desktop supports opt-in checks and automatic downloads. Installation always requires the player's confirmation. The update client runs only in packaged Windows builds and Linux AppImages launched from their executable path. It uses a public HTTPS feed and a pinned Ed25519 public key embedded at build time. Neither the selected lobby nor the lightweight launcher can change these settings. Generic builds without both settings cannot update themselves.
+
+## Configure the build
+
+1. Keep the Ed25519 release signing key in restricted storage outside the repository, app and build environment. The signing utility accepts an unencrypted PEM stream on standard input, so use an isolated signing environment and a secure key source. It never needs the lobby's credentials.
+2. On the signing host, derive the public key with the command below. Only its single output line belongs in the build variable DESKTOP_UPDATE_KEY.
+
+```sh
+node desktop/scripts/update-sign.cjs --public-key < "$PRIVATE_KEY_FILE"
+```
+
+3. Set DESKTOP_UPDATE_URL to the permanent public HTTPS URL of the channel's JSON feed. Provide both values to the desktop packaging command for each platform. Use different feeds for beta and stable builds. An unsigned development package does not join an update channel automatically.
+4. Set the desktop package version to X.Y.Z or X.Y.Z-beta.N where N starts at 1. Use a new version for every release. Complete native Windows and Linux smoke tests before signing. Apply Windows code signing to the finished installer before hashing it. Feed verification is separate from OS publisher checks.
+
+## Sign and publish
+
+Place the final Windows installer and Linux AppImage on the signing host. Verify build provenance and version on both. Use immutable public HTTPS download locations for the two files. The installer maximum is 512 MiB per platform.
+
+```sh
+node desktop/scripts/update-sign.cjs "$VERSION" \
+  "$WINDOWS_EXE" "$WINDOWS_PUBLIC_URL" \
+  "$LINUX_APPIMAGE" "$LINUX_PUBLIC_URL" \
+  < "$PRIVATE_KEY_FILE" > candidate.json
+```
+
+The tool signs the exact metadata bytes, including the intended application, version, expiry, platform, URLs, sizes and SHA-256 installer digests. Publish the two unchanged installers first. Verify downloads and perform an upgrade from the previous build on a staging channel. Publish the JSON feed atomically last. Allow only HTTPS redirects and avoid authenticated assets, expiring download links and long-lived caching of the feed. Re-sign metadata before its 90-day expiry even if the version remains current. If changing signing keys, distribute a bridge release containing the replacement public key and feed URL through the existing signed channel before retiring that channel.
+
+## Player experience and recovery
+
+By default no update requests are made. An explicit check downloads a newer release. With automatic downloads enabled, Desktop also checks on startup and every six hours while running. Scheduled checks wait for gameplay to end. A download that has already begun can finish during play. Installation is blocked while launching or playing. Desktop verifies the downloaded size and digest before staging and again at installation. Altered, expired or non-newer releases cannot replace the running version. Loss of connectivity leaves the current app playable.
+
+Windows starts the interactive installer and closes Desktop. Keep the last known good Windows installer available for manual recovery. Linux writes a verified replacement next to the running AppImage, preserves the old version as a hard link with a unique .previous- suffix and atomically replaces the original path. The directory must be writable and support hard links. Reopen the same AppImage path after Desktop exits. If startup fails, close Desktop and move the previous copy back into place. Remove previous copies once satisfied. For a fleet-wide rollback, rebuild the known-good code with a higher version and sign it as a new release.
+
+Run the desktop tests with npm test from the desktop directory. Test fixtures use ephemeral keys, temporary directories and simulated downloads. No production feed, signing material or installed game is needed.
