@@ -1,3 +1,4 @@
+import { isDesktopClient } from '../desktop.js';
 import {
   TD_DIFFICULTIES,
   TD_LAYOUTS,
@@ -421,7 +422,7 @@ export class CreateRoomView {
               : this.buildHostForm();
 
       card.append(hostModeTabs, activeHostForm);
-      if (isModal) {
+      if (isModal || isDesktopClient()) {
         this.root.append(card);
       } else {
         this.root.append(

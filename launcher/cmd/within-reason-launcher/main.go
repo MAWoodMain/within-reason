@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -53,12 +54,14 @@ func runWithIO(
 
 	// Support direct OS protocol handler invocation: within-reason-launcher "within-reason://join?..."
 	if hasWithinReasonScheme(cmd) {
-		return runJoin(args, stdout, stderr)
+		return runJoin(args, stdin, stdout, stderr)
 	}
 
 	switch cmd {
+	case "local-list", "local-play":
+		return runLocal(cmd, rest, stdout, stderr)
 	case "join":
-		return runJoin(rest, stdout, stderr)
+		return runJoin(rest, stdin, stdout, stderr)
 	case "install", "setup":
 		return runSelfInstall(stdin, stdout, stderr, interactive, pickFolder)
 	case "install-uri":
@@ -80,7 +83,35 @@ func runWithIO(
 	}
 }
 
-func runJoin(args []string, stdout, stderr io.Writer) int {
+func runLocal(command string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var mapName, side string
+	if command == "local-play" {
+		fs.StringVar(&mapName, "map", "", "Installed map name")
+		fs.StringVar(&side, "side", "Armada", "Player faction")
+	}
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return 2
+	}
+	catalog, err := launch.DiscoverLocal(envWithFallback("WITHIN_REASON_BAR_DIR", "BAR_RESUME_BAR_DIR"))
+	if err == nil {
+		if command == "local-list" {
+			err = json.NewEncoder(stdout).Encode(catalog)
+		} else {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			err = catalog.Play(ctx, mapName, side, func() { fmt.Fprintln(stdout, "WR_STARTED") })
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	return 0
+}
+
+func runJoin(args []string, stdin *bufio.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("join", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
@@ -89,6 +120,7 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 	engineBin := fs.String("engine-bin", envWithFallback("WITHIN_REASON_ENGINE_BIN", "BAR_RESUME_ENGINE_BIN"), "Override Recoil engine binary path (defaults to detected spring)")
 	configPath := fs.String("config", detect.DefaultConfigPath(runtime.GOOS), "Path to within-reason launcher config.json")
 	logFile := fs.String("log-file", resolveDefaultLogFile(runtime.GOOS), "Path to diagnostic log file (empty or 'none' to disable)")
+	fromStdin := fs.Bool("stdin", false, "Read the launch URI from stdin and report process startup")
 	wait := fs.Bool("wait", false, "Wait for the launched Recoil process to exit")
 	skipDownload := fs.Bool("skip-download", false, "Skip pr-downloader asset check/download")
 
@@ -110,6 +142,19 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 	}
 
 	pos := fs.Args()
+	if *fromStdin {
+		if len(pos) != 0 || stdin == nil {
+			fmt.Fprintln(stderr, "--stdin requires only a URI on standard input")
+			return 2
+		}
+		const maxURI = 16384
+		data, err := io.ReadAll(io.LimitReader(stdin, maxURI+1))
+		if err != nil || len(data) > maxURI || len(data) == 0 {
+			fmt.Fprintln(stderr, "invalid launch input")
+			return 2
+		}
+		pos = []string{strings.TrimSpace(string(data))}
+	}
 	if len(pos) != 1 {
 		fmt.Fprintln(stderr, "usage: within-reason-launcher join <within-reason://join?...> [flags]")
 		if resolvedLogFile != "" {
@@ -137,6 +182,11 @@ func runJoin(args []string, stdout, stderr io.Writer) int {
 		Stderr:            stderr,
 	}
 
+	if *fromStdin {
+		opts.Stdout = nil
+		opts.Stderr = nil
+		opts.OnStarted = func() { fmt.Fprintln(stdout, "WR_STARTED") }
+	}
 	if err := launch.RunJoin(ctx, opts); err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		if resolvedLogFile != "" {
@@ -608,6 +658,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  within-reason-launcher <within-reason://join?...> [flags]")
 	fmt.Fprintln(w, "  within-reason-launcher install-uri [--exe <path>]")
 	fmt.Fprintln(w, "  within-reason-launcher set-bar-dir <path>")
+	fmt.Fprintln(w, "  within-reason-launcher local-list | local-play --map <name> --side Armada|Cortex")
 	fmt.Fprintln(w, "  within-reason-launcher check <engineVersion> [--bar-dir <path>]")
 	fmt.Fprintln(w, "  within-reason-launcher version")
 	fmt.Fprintln(w, "")

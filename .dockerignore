@@ -23,3 +23,6 @@ docker-compose.yml
 
 # Player accounts and SQLite sidecars
 **/accounts.sqlite*
+
+# Desktop is built independently from the server image
+desktop

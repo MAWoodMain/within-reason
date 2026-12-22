@@ -1,3 +1,4 @@
+import { isDesktopClient } from './desktop.js';
 import './accounts.css';
 import { renderSignIn } from './components/Accounts.js';
 import './admin-interview.css';
@@ -542,7 +543,7 @@ export class LobbyApp {
         this.headerModeEl,
         headerRoomGroup,
         this.headerStatusEl,
-        headerLauncherGroup,
+        !isDesktopClient() && headerLauncherGroup,
         this.headerCloseLobbyBtn,
         this.headerLeaveBtn,
       ),
@@ -784,7 +785,9 @@ export class LobbyApp {
         this.updateHeaderLauncherButton();
         if (msg.outdated) {
           this.showToastWarning(
-            'Your Within Reason Launcher is outdated — click Update Launcher in the top bar for full custom-unit support.',
+            isDesktopClient()
+              ? 'Update Within Reason Desktop for full custom unit support.'
+              : 'Your Within Reason Launcher is outdated — click Update Launcher in the top bar for full custom-unit support.',
           );
         }
       },
@@ -1385,7 +1388,7 @@ export class LobbyApp {
       btn.setAttribute('title', tip);
       btn.setAttribute('aria-label', tip);
     } else if (this.launcherState.status === 'unknown') {
-      const tip = 'Download Within Reason Launcher (required to join matches)';
+      const tip = 'Download the lightweight launcher for browser play';
       btn.textContent = '⬇ Launcher';
       btn.classList.add('is-first-visit');
       btn.setAttribute('title', tip);
@@ -1418,6 +1421,8 @@ export class LobbyApp {
 
   private startLaunchWatchdog(): void {
     this.clearLaunchWatchdog();
+    // Desktop handles launches directly, without a browser focus change.
+    if (isDesktopClient()) return;
     let sawFocusLoss = false;
 
     const onBlur = () => {
@@ -1444,7 +1449,7 @@ export class LobbyApp {
         this.openLauncherHelpModal({
           notice: {
             tone: 'warning',
-            text: "Didn't see BAR open? Your browser didn't detect the Within Reason Launcher — download and run it once below, then click Launch BAR again.",
+            text: "Didn't see BAR open? Check that your browser allows launch links. If you haven't installed a launcher yet, choose one below and try again.",
           },
         });
       }

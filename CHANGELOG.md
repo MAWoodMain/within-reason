@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 18:16 UTC — Within Reason Desktop beta
+- Desktop players can sign in to the same lobbies, launch matches with their installed BAR game and play offline against BARb.
+- Keep using your browser launcher or choose Desktop to open game links.
+
 ## 2026-12-22 17:54 UTC — Player accounts and email sign-in
 - Sign in with an email code to play. Choose a player name on your first visit. Names can repeat.
 - Ask an admin for hosting access. Admins can now grant hosting and admin access separately in the Accounts tab.

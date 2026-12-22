@@ -1,0 +1,82 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const { originOf, isTrustedPage, joinUri, localArgs } = require('../lib/policy.cjs');
+const { desktopEntry } = require('../lib/protocol.cjs');
+const { binaryPath, run } = require('../lib/launcher.cjs');
+
+const server = 'https://example.org';
+const uri = 'within-reason://join?server=https%3A%2F%2Fexample.org&room=1234abcd5678&token=' + 'a'.repeat(48);
+
+test('a server selection is a canonical HTTPS origin or local development server', () => {
+  assert.equal(originOf('https://Example.ORG:443/'), server);
+  assert.equal(originOf('http://127.0.0.1:5100'), 'http://127.0.0.1:5100');
+  for (const invalid of [null, 'http://example.org', 'file:///tmp', server + '/a/..', server + '?',
+    'https://joe@example.org', 'https://example.org\\@other.invalid']) {
+    assert.throws(() => originOf(invalid));
+  }
+  assert.ok(isTrustedPage(server + '/room/1234', server));
+  for (const page of ['blob:' + server + '/x', server + '.other', server + ':8080', '', 'file:///']) {
+    assert.equal(isTrustedPage(page, server), false);
+  }
+});
+
+test('deep links require the selected origin and exact room and token fields', () => {
+  assert.equal(joinUri(uri, server), uri);
+  assert.equal(joinUri(uri, 'https://elsewhere.example'), null);
+  for (const invalid of [undefined, 'join', uri + '#x', uri + '&token=x', uri + '&engine-bin=x',
+    uri.replace('join?', 'other?'), uri.replace('1234', '../'), uri.slice(0, -1)]) {
+    assert.equal(joinUri(invalid, server), null);
+  }
+});
+
+test('isolated online preload forwards only trusted, uncancelled lobby launch clicks', () => {
+  let listener;
+  const sent = [];
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../lib/online.cjs'), 'utf8'), {
+    require: () => ({ ipcRenderer: { send: (...args) => sent.push(args) } }),
+    window: { addEventListener: (_, fn) => { listener = fn; } },
+  });
+  const event = {
+    target: { closest: () => ({ protocol: 'within-reason:', href: uri }) },
+    isTrusted: true,
+    preventDefault() { this.defaultPrevented = true; },
+  };
+  listener({ ...event, defaultPrevented: true });
+  listener({ ...event, isTrusted: false });
+  listener(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.deepEqual(sent, [['desktop:join', uri]]);
+});
+
+test('native launches preserve argument boundaries and support both packaged platforms', () => {
+  const map = 'Supreme Isthmus v1.0';
+  assert.deepEqual(localArgs({ map, side: 'Armada' }), ['local-play','--map',map,'--side','Armada']);
+  for (const input of [{ map, side: 'invalid' }, { map: '--help', side: 'Cortex' }, { map: '../x', side: 'Cortex' }]) {
+    assert.throws(() => localArgs(input));
+  }
+  const name = path.join('resources', 'launcher', 'within-reason-launcher');
+  assert.equal(binaryPath(true, 'resources', 'win32'), name + '.exe');
+  assert.equal(binaryPath(true, 'resources', 'linux'), name);
+});
+
+test('Linux protocol entry quotes spaces and cannot inject desktop fields', () => {
+  const target = '/opt/Within Reason.AppImage';
+  assert.ok(desktopEntry(target).includes('Exec="' + target + '" %u\n'));
+  for (const suffix of ['%U', '"', '\nExec=test']) assert.throws(() => desktopEntry(target + suffix));
+});
+
+test('launch protocol uses stdin, drains output and reports startup once', async () => {
+  let count = 0;
+  await run(process.execPath, ['-e', `
+    if (process.argv.length > 1 || require('node:fs').readFileSync(0, 'utf8') !== 'private') process.exit(1);
+    process.stdout.write('WR_STA');
+    setTimeout(() => console.log('RTED\\nWR_STARTED'), 10);
+  `], 'private', () => count++);
+  assert.equal(count, 1);
+  await assert.rejects(run(process.execPath, ['-e', 'console.error("private"); process.exit(1)']),
+    err => !err.message.includes('private'));
+});

@@ -27,3 +27,26 @@ The hosted lobby owns online sign-in and authorization. Hosting and administrati
 - Play a real mixed Windows/Linux match, then a disconnected solo game on each platform. Verify installation files are unchanged. Record versions, results and regressions before promotion.
 - Keep builds as internal artifacts until signing, release review and platform tests are complete. Never publish deployment credentials.
 
+## Build and run the beta
+
+From a native x64 Linux or Windows checkout, install Go 1.22 or newer, Node 22.12 or newer and npm. The desktop package has its own lockfile to keep Electron out of the server build.
+
+```sh
+cd desktop
+npm ci
+npm test
+npm start
+npm run package
+```
+
+The package script builds the Go executable, bundles the app icon and creates a Windows user installer or a Linux AppImage in desktop/dist. Build on the target OS. Keep the AppImage at a stable location and mark it executable. Linux browser link registration requires xdg-mime. Builds are unsigned by default.
+
+Open Desktop, enter the HTTPS server origin and choose Open lobby. Loopback HTTP is supported for local development. The lobby uses the normal email code flow. The app remembers the last reachable server and uses a separate persistent browser profile for each server. Use Ctrl+Shift+H to return home or cancel a reconnect. Sign out in Account before leaving a shared machine.
+
+To enable browser launches, first connect to the same server in Desktop, return home, then select Use Desktop and confirm. This updates the current user's protocol association. To roll back, run the original launcher's install-uri command from its permanent location. A browser launch still uses the existing room token, which can be visible in the OS protocol command line. Desktop passes it to the bundled helper over standard input.
+
+For offline play, install BAR, a map and stable BARb, then open BAR once to build its archive index. Choose the data folder if detection fails. Desktop selects an installed engine with BARb and the most recently modified indexed game archive. Pick a map and faction and start the skirmish. Offline settings and demos live in the launcher's offline directory per engine version. The data folder choice is shared with the lightweight launcher.
+
+Set DESKTOP_DEFAULT_ORIGIN to a public HTTPS origin without a trailing slash at desktop build time to prefill the server. Leave it unset for a generic build. Set VITE_DESKTOP_DOWNLOAD_URL to a public HTTPS download page at web build time (or as a Docker build argument) to display a Desktop link in the browser. Never put credentials in either value. The hosted lobby must be updated separately to hide the lightweight installer inside Desktop.
+
+The current beta requires an existing installation. Managed installs, automatic updates, offline custom modes, LAN, offline replay resume and account extensions are future phases. Existing server-hosted modes stay available through the online lobby.

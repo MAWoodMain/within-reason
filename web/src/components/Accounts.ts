@@ -1,3 +1,4 @@
+import { desktopDownloadLink } from '../desktop.js';
 import type { PlayerAccount } from '@within-reason/shared';
 import { accountRequest } from '../api.js';
 import { el } from '../dom.js';
@@ -45,6 +46,7 @@ export function renderSignIn(root: HTMLElement, invited: boolean) {
       el('p', { className: 'field-hint', text: hint, attrs: { id: 'account-help' } }),
       el('div', { className: 'field' }, el('label', { className: 'field-label', text: label, attrs: { for: input.id } }), input),
       error, submit,
+      !challenge && desktopDownloadLink(),
     );
     if (challenge) {
       const back = el('button', { className: 'btn btn-ghost btn-sm', text: 'Start over', attrs: { type: 'button' } });

@@ -139,6 +139,15 @@ func TestJoin_SubcommandAndDirectURI_WithTrailingFlags(t *testing.T) {
 		t.Errorf("missing script.txt fields:\n%s", text)
 	}
 
+	// The desktop app sends credentials only over stdin. Its stdout is a
+	// machine-readable stream that must not include engine output.
+	stdout.Reset()
+	stderr.Reset()
+	code = runWithIO([]string{"join", "--wait", "--stdin", "--bar-dir", barDir, "--engine-bin", fakeEngine, "--isolated-dir", filepath.Join(tmp, "desktop"), "--skip-download"}, bufio.NewReader(strings.NewReader(joinURI+"\n")), &stdout, &stderr, false, nil)
+	if code != 0 || stdout.String() != "WR_STARTED\n" || stderr.Len() != 0 {
+		t.Fatalf("unexpected desktop launcher result: code=%d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
 	// 2. Direct URI invocation `within-reason-launcher <uri> <flags...>`
 	isolated2 := filepath.Join(tmp, "iso2")
 	stdout.Reset()

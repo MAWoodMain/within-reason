@@ -334,3 +334,7 @@ cd .. && bash launcher/scripts/build-all.sh
 | **[docs/SOURCES.md](docs/SOURCES.md)** | Upstream RecoilEngine, `.sdfz` format, and BAR protocol references |
 | **[docs/DEV_NOTEBOOK.md](docs/DEV_NOTEBOOK.md)** | Chronological engineering log and milestone history |
 | **[HANDOFF.md](HANDOFF.md)** | Current project status and contributor/agent operating conventions |
+
+## Desktop beta
+
+See the [Desktop setup and rollout plan](docs/DESKTOP.md) for Windows and Linux packaging, local skirmishes and optional browser integration.

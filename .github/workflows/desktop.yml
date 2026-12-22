@@ -1,0 +1,73 @@
+name: Desktop builds
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'launcher/**'
+      - 'web/public/icon-512.png'
+      - '.github/workflows/desktop.yml'
+  push:
+    branches: [master, main]
+    paths:
+      - 'desktop/**'
+      - 'launcher/**'
+      - 'web/public/icon-512.png'
+      - '.github/workflows/desktop.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            extension: AppImage
+          - os: windows-latest
+            extension: exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Test native launcher
+        working-directory: launcher
+        run: go test ./... -count=1
+      - run: npm ci
+      - run: npm test
+      - name: Package native desktop client
+        run: npm run package
+      - name: Check installer and generate checksum
+        shell: bash
+        working-directory: desktop/dist
+        run: |
+          shopt -s nullglob
+          installers=(Within-Reason-*.${{ matrix.extension }})
+          [[ ${#installers[@]} == 1 && -s "${installers[0]}" ]]
+          sha256sum "${installers[0]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: within-reason-desktop-${{ runner.os }}-x64
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            desktop/dist/Within-Reason-*.${{ matrix.extension }}
+            desktop/dist/SHA256SUMS

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Within Reason Desktop</title>
+  <link rel="stylesheet" href="home.css">
+  <script defer src="home.js"></script>
+</head>
+<body>
+  <main>
+    <header><img src="icon.png" alt="" width="52" height="52"><h1>Within Reason</h1><span>Desktop beta</span></header>
+    <div id="notice" role="status" hidden></div>
+    <div class="modes">
+      <form id="online">
+        <small>Online</small>
+        <h2>Multiplayer</h2>
+        <p>Sign in with your email to join friends, spectate or manage your lobbies.</p>
+        <label for="origin">Within Reason server</label>
+        <input id="origin" type="url" placeholder="https://your-server.example" required autocomplete="off" spellcheck="false">
+        <p class="detail">Use the address from your invite, up to the first slash after the domain. Only connect to a server you trust.</p>
+        <button id="connect" class="primary">Open lobby</button>
+      </form>
+      <form id="solo">
+        <small>Offline</small>
+        <h2>Skirmish</h2>
+        <p>Play one-on-one against BARb using installed maps. No sign-in required.</p>
+        <div id="choices" hidden>
+          <label for="map">Map</label>
+          <select id="map" required></select>
+          <label for="side">Faction</label>
+          <select id="side"><option>Armada</option><option>Cortex</option></select>
+        </div>
+        <p id="library" class="detail" role="status">Looking for installed maps…</p>
+        <button id="play" disabled>Start skirmish</button>
+      </form>
+    </div>
+    <footer>
+      <div><strong>BAR installation</strong><button id="folder">Choose data folder</button><button id="refresh">Rescan</button></div>
+      <div><strong>Browser launch links</strong><button id="register" disabled>Use Desktop</button></div>
+    </footer>
+    <p class="hint">Return here from the lobby with <kbd>Ctrl + Shift + H</kbd> or the Within Reason menu.</p>
+  </main>
+</body>
+</html>

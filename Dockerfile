@@ -124,6 +124,7 @@ COPY web/public ./web/public
 COPY web/src ./web/src
 
 ARG GIT_SHA=master
+ARG VITE_DESKTOP_DOWNLOAD_URL=
 ENV VITE_GIT_SHA=${GIT_SHA}
 
 RUN npm run build \

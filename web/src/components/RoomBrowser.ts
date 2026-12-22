@@ -1,3 +1,4 @@
+import { isDesktopClient } from '../desktop.js';
 import { accountControls } from './Accounts.js';
 import type {
   BrowserRoomMembershipSummary,
@@ -327,6 +328,8 @@ export class RoomBrowserView {
       this.noticeRegionEl,
       this.capacityRegionEl,
       mainGrid,
+    );
+    if (!isDesktopClient()) container.append(
       buildLauncherDownloadBox({ variant: 'details', open: false }),
     );
     this.root.append(container);

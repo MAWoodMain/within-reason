@@ -1,3 +1,4 @@
+import { desktopDownloadLink } from '../desktop.js';
 import { el, makeCopyButton } from '../dom.js';
 
 export const LAUNCHER_WINDOWS_DOWNLOAD_PATH =
@@ -127,7 +128,7 @@ function buildLauncherGuide(): HTMLDivElement {
       { className: 'launcher-guide-section' },
       el('h3', {
         className: 'launcher-guide-heading',
-        text: 'What it is & why you need it',
+        text: 'How the lightweight launcher works',
       }),
       el('p', {
         className: 'launcher-guide-text',
@@ -194,6 +195,14 @@ function buildLauncherDownloadBody(
         },
       }),
     );
+  }
+
+  const desktopLink = desktopDownloadLink();
+  if (desktopLink) {
+    body.append(desktopLink, el('p', {
+      className: 'launcher-guide-text',
+      text: 'Desktop handles browser launches too. For browser-only play, install the lightweight launcher below.',
+    }));
   }
 
   if (locked) {

@@ -1,0 +1,222 @@
+'use strict';
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, dialog } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { createHash } = require('node:crypto');
+const { originOf, isTrustedPage, joinUri, localArgs } = require('./lib/policy.cjs');
+const { binaryPath, run } = require('./lib/launcher.cjs');
+const { register, registered } = require('./lib/protocol.cjs');
+
+const home = pathToFileURL(path.join(__dirname, 'index.html')).href;
+const binary = binaryPath(app.isPackaged, process.resourcesPath, process.platform);
+const config = path.join(app.getPath('userData'), 'server.json');
+let win, online, busy = false, error = '', origin = '';
+let homeGeneration = 0;
+const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true };
+
+function secure(contents, server) {
+  const ses = contents.session;
+  // Allow lobby copy buttons, never clipboard reads or external protocol opens.
+  const mayWrite = (sender, permission) => permission === 'clipboard-sanitized-write' &&
+    sender === contents && contents.isFocused() && isTrustedPage(contents.getURL(), server);
+  ses.setPermissionRequestHandler((sender, permission, callback) => callback(mayWrite(sender, permission)));
+  ses.setPermissionCheckHandler(mayWrite);
+  contents.setWindowOpenHandler(({ url }) => {
+    // The archive opens diagnostic text files in a separate tab in a browser.
+    if (server && isTrustedPage(url, server) &&
+        /^\/api\/admin\/matches\/[^/]+\/(log|script)$/.test(new URL(url).pathname)) {
+      contents.downloadURL(url);
+    }
+    return { action: 'deny' };
+  });
+  contents.on('will-attach-webview', event => event.preventDefault());
+  for (const event of ['will-frame-navigate', 'will-redirect']) {
+    contents.on(event, details => {
+      if (!server || !details.isMainFrame || !isTrustedPage(details.url, server)) details.preventDefault();
+    });
+  }
+}
+
+function closeLobby() {
+  if (online) {
+    const previous = online;
+    online = null;
+    if (win.contentView.children.includes(previous)) win.contentView.removeChildView(previous);
+    previous.webContents.close();
+  }
+}
+
+function showHome(message = '') {
+  error = message;
+  closeLobby();
+  win.webContents.reload();
+  win.webContents.focus();
+}
+
+function resize() {
+  const [width, height] = win.getContentSize();
+  online?.setBounds({ x: 0, y: 0, width, height });
+}
+
+async function connect(input) {
+  const server = originOf(input);
+  if (online) {
+    if (win.contentView.children.includes(online)) throw new Error('The lobby is already open.');
+    closeLobby(); // An explicit choice supersedes an automatic reconnect.
+  }
+  // Keep each server's cookies, storage and service workers in its own profile.
+  const partition = 'persist:wr-' + createHash('sha256').update(server).digest('hex');
+  const view = new WebContentsView({ webPreferences: {
+    ...prefs, partition, preload: path.join(__dirname, 'lib/online.cjs'),
+  } });
+  online = view;
+  const contents = view.webContents;
+  secure(contents, server);
+  contents.setUserAgent(contents.getUserAgent() + ' WithinReasonDesktop/1');
+  const failure = () => {
+    if (online === view) showHome('Could not reach the lobby. Check your server address or play offline.');
+  };
+  contents.on('render-process-gone', failure);
+  contents.on('did-fail-load', (_event, code, _description, _url, main) => {
+    if (main && code !== -3) failure();
+  });
+  const timeout = setTimeout(failure, 20000);
+  try {
+    let response = 0;
+    contents.once('did-navigate', (_event, _url, code) => { response = code; });
+    await contents.loadURL(server);
+    if (response >= 400) return failure();
+    if (online !== view) return;
+    if (!isTrustedPage(contents.getURL(), server)) return failure();
+    fs.writeFileSync(config, JSON.stringify({ origin: server }), { mode: 0o600 });
+    origin = server;
+    error = '';
+    win.contentView.addChildView(view);
+    resize();
+    contents.focus();
+  } catch { failure(); }
+  finally { clearTimeout(timeout); }
+}
+
+async function play(args, input) {
+  if (busy) throw new Error('A game is already running or starting.');
+  busy = true;
+  const generation = homeGeneration;
+  try {
+    win.setProgressBar(2);
+    await run(binary, args, input, () => {
+      if (!win.isDestroyed()) {
+        win.setProgressBar(-1);
+        win.minimize();
+      }
+    });
+  } finally {
+    busy = false;
+    if (!win.isDestroyed()) {
+      win.setProgressBar(-1);
+      win.restore();
+      win.focus();
+      if (!online && (input || generation !== homeGeneration)) showHome();
+    }
+  }
+}
+
+async function join(uri) {
+  const input = joinUri(uri, origin);
+  try {
+    if (!input) throw new Error('Connect to the matching server in Desktop before using this link.');
+    await play(['join', '--wait', '--stdin'], input);
+  } catch (err) {
+    if (!win.isDestroyed()) dialog.showErrorBox('Within Reason', err.message);
+  }
+}
+
+function local(channel, handler) {
+  ipcMain.handle('desktop:' + channel, (event, ...args) => {
+    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame ||
+        event.senderFrame.url !== home) throw new Error('Unavailable outside Desktop Home.');
+    return handler(...args);
+  });
+}
+
+function bind() {
+  local('status', () => ({ origin, busy, error, registered: registered(app) }));
+  local('connect', connect);
+  local('register', () => register(app));
+  local('library', () => run(binary, ['local-list']));
+  local('play', options => {
+    const args = localArgs(options);
+    closeLobby(); // Cancel an automatic reconnect when the user chooses offline play.
+    return play(args);
+  });
+  local('folder', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+      title: 'Choose BAR data folder', properties: ['openDirectory'],
+    });
+    if (canceled) return false;
+    await run(binary, ['set-bar-dir', filePaths[0]]);
+    return true;
+  });
+  ipcMain.on('desktop:join', (event, uri) => {
+    if (online && win.contentView.children.includes(online) && event.sender === online.webContents && event.senderFrame === event.sender.mainFrame &&
+        isTrustedPage(event.senderFrame.url, origin)) void join(uri);
+  });
+}
+
+function fromArgs(args) {
+  return args.find(arg => arg.startsWith('within-reason:'));
+}
+
+async function start() {
+  win = new BrowserWindow({
+    width: 1360, height: 880, minWidth: 840, minHeight: 600,
+    backgroundColor: '#101721', icon: path.join(__dirname, 'icon.png'),
+    webPreferences: { ...prefs, preload: path.join(__dirname, 'preload.cjs') },
+  });
+  secure(win.webContents);
+  win.webContents.on('did-finish-load', () => homeGeneration++);
+  bind();
+  win.on('resize', resize);
+  win.on('close', closeLobby);
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'Within Reason', submenu: [
+      { label: 'Desktop Home', accelerator: 'Ctrl+Shift+H', click: () => showHome() },
+      { role: 'quit' },
+    ] },
+    { role: 'editMenu' },
+    { label: 'View', submenu: [
+      { role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' },
+    ] },
+  ]));
+  let returning = false;
+  try {
+    origin = originOf(JSON.parse(fs.readFileSync(config, 'utf8')).origin);
+    returning = true;
+  } catch {
+    const bundled = require('./server.json').origin;
+    if (bundled) origin = originOf(bundled);
+  }
+  await win.loadURL(home);
+  if (returning) void connect(origin);
+  if (pending) void join(pending);
+  pending = null;
+}
+
+let pending = fromArgs(process.argv);
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', (_event, args) => {
+    const uri = fromArgs(args);
+    if (!win) { pending = uri || pending; return; }
+    if (win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+    if (uri) void join(uri);
+  });
+  app.on('window-all-closed', () => app.quit());
+  app.whenReady().then(start).catch(() => {
+    dialog.showErrorBox('Within Reason', 'Desktop could not start. Check your installation.');
+    app.quit();
+  });
+}

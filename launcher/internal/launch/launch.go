@@ -71,6 +71,7 @@ type LaunchPayload struct {
 
 // JoinOptions configures RunJoin for CLI execution or headless integration tests.
 type JoinOptions struct {
+	OnStarted         func()
 	URI               string
 	BarDirOverride    string
 	ConfigPath        string
@@ -765,6 +766,9 @@ func RunJoin(ctx context.Context, opts JoinOptions) error {
 		return err
 	}
 
+	if opts.OnStarted != nil {
+		opts.OnStarted()
+	}
 	pid := 0
 	if cmd.Process != nil {
 		pid = cmd.Process.Pid

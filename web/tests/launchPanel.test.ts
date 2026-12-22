@@ -759,3 +759,28 @@ describe('LaunchPanel spectator start-match behavior', () => {
     expect('disabled' in specOnlyTdStartBtn!.attrs).toBe(false);
   });
 });
+
+describe('browser and desktop launches', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['Mozilla/5.0 Chrome/134', true],
+    ['Mozilla/5.0 Electron/37 WithinReasonDesktop/1', false],
+  ] as const)('retains the room launch link in %s', (userAgent, hasCli) => {
+    vi.stubGlobal('navigator', { userAgent });
+    const { root } = createFakeDom();
+    const panel = new LaunchPanel(root, {
+      onSetReady: vi.fn(),
+      onStartMatch: vi.fn(),
+      onForceStart: vi.fn(),
+      onStopMatch: vi.fn(),
+    });
+    panel.render(makeCustomRoomState({ matchStatus: 'LIVE' }), 'm-host', 'tok-host', true);
+    const launches = findNodes(root, node => node.attrs?.href?.startsWith('within-reason://'));
+    expect(launches.length).toBeGreaterThan(0);
+    expect(launches[0].attrs.href).toBe(
+      'within-reason://join?server=http%3A%2F%2Flocalhost%3A3000&room=room-spec-test&token=tok-host',
+    );
+    expect(collectText(root).includes('CLI fallback')).toBe(hasCli);
+  });
+});
