@@ -41,6 +41,8 @@ import {
   InvalidReplayError,
   parseSdfzBuffer,
 } from './analyzer/sdfzParser.js';
+import { UserMetricsService } from './metrics/userMetricsService.js';
+import { normalizePlayerKey } from '@within-reason/shared';
 import { registerAdminRoutes } from './archive/adminRoutes.js';
 import {
   MatchArchiveService,
@@ -207,6 +209,7 @@ export interface ServerAppOptions {
   mutatorService?: MutatorService;
   matchController?: MatchController;
   matchRunnerOptions?: MatchRunnerOptions;
+  metricsDbPath?: string;
   archiveDir?: string;
   archiveMaxBytes?: number;
   matchArchiveService?: MatchArchiveService;
@@ -360,10 +363,20 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         maxBytes: options.archiveMaxBytes,
       }),
     );
+  let metrics: UserMetricsService | undefined;
+  try {
+    const file = options.metricsDbPath ?? process.env.WITHIN_REASON_METRICS_DB_PATH ??
+      (process.env.VITEST ? ':memory:' : path.join(archiveDataDir ?? path.dirname(matchArchiveService.archiveDir), 'metrics.sqlite'));
+    metrics = new UserMetricsService(file, matchArchiveService.archiveDir);
+    metrics.backfillFromArchive();
+  } catch {
+    console.warn('[Metrics] Database initialization or archive import failed');
+  }
   const matchController =
     options.matchController ??
     createMatchRunnerController({
       ...options.matchRunnerOptions,
+      metrics,
       matchArchiveService,
     });
 
@@ -1956,6 +1969,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       created.hostToken,
       hostAuth?.expiresAt,
     );
+    if (metrics) {
+      const { members, customLobby, replay } = created.state;
+      const host = members.find(m=>m.memberId===created.memberId);
+      if(host) metrics.lobby(host.displayName, created.roomId, customLobby ? customLobby.gameMode ?? 'standard' : 'resume',customLobby?.mapName ?? replay?.mapName ?? '', sessionId);
+    }
     res.status(201).json(created);
   };
 
@@ -2079,7 +2097,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           created.hostToken,
           hostAuth?.expiresAt,
         );
-        res.status(201).json(created);
+        if (metrics) {
+      const { members, customLobby, replay } = created.state;
+      const host = members.find(m=>m.memberId===created.memberId);
+      if(host) metrics.lobby(host.displayName, created.roomId, customLobby ? customLobby.gameMode ?? 'standard' : 'resume',customLobby?.mapName ?? replay?.mapName ?? '', sessionId);
+    }
+    res.status(201).json(created);
       } catch (err) {
         next(err);
       }
@@ -2533,6 +2556,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   ).trim();
 
   registerAdminRoutes(app, {
+    metrics,
     maintenance: maintenance.control,
     adminToken,
     matchArchiveService,
@@ -3682,6 +3706,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 recentLogs: [],
               };
 
+              const sessionHash = (memberId?:string|null) => memberId ? metrics?.hash(browserSessionStore.findSession(roomId,memberId)) : undefined;
+              const spectatorHash = (name:string) => {
+                try {
+                  const member = roomManager.getRoomState(roomId).members.find(m=>normalizePlayerKey(m.displayName)===normalizePlayerKey(name));
+                  return sessionHash(member?.memberId);
+                } catch { return undefined; }
+              };
               const onMatchArchived = (summary: LastCompletedMatchSummary) => {
                 if (!isCurrentAttempt()) {
                   return;
@@ -3843,7 +3874,26 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                       };
                     }),
                   ];
+                  const lobby = currentState.customLobby;
+                  const humanSlots = currentState.slots.filter(s=>s.mode==='human'||s.mode==='spectator');
+                  const aiPlayers = plan.customScriptInput.ais;
+                  const humanPlayers = plan.customScriptInput.players.filter(p=>!p.name.startsWith('BAR_AI_Worker_'));
                   customArchiveMetadata = {
+                    spectatorHash,
+                    settings: {
+                      modePackId: startModePackId ?? undefined,
+                      modePackVersion: startModePackId ? mutatorService.listCatalog().find(p=>p.id===startModePackId)?.version : undefined,
+                      presetName:lobby?.presetName, isFfa:lobby?.isFfa, tierStart:lobby?.tierStart,
+                      enabledCustomUnits:lobby?.enabledCustomUnits, startPosType:plan.customScriptInput.startPosType,
+                      mapOptions:plan.customScriptInput.mapOptions,
+                      players:archivePlayers.map((p,i)=>{
+                        const slot=humanSlots[i];
+                        const ai=aiPlayers[i-humanPlayers.length];
+                        return {...p, playerNum:humanPlayers[i]?.playerNum, lobbyName:slot?.claimedByName??undefined,
+                          browserSessionHash:sessionHash(slot?.claimedByMemberId),aiVersion:ai?.version,aiOptions:ai?.options,
+                          lane:slot?.lane,startBranch:slot?.startBranch,handicap:slot?.handicap??(p.teamId!==undefined?teamById.get(p.teamId)?.handicap:undefined)};
+                      })
+                    },
                     roomId,
                     roomMode: 'custom',
                     gameMode: startGameMode,
@@ -3997,7 +4047,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                       ...(s.aiShortName ? { aiShortName: s.aiShortName } : {}),
                       ...(s.faction ? { faction: s.faction } : {}),
                     }));
+                const resumeSlots = currentState.slots.filter(s=>s.mode!=='unclaimed');
                 resumeArchiveMetadata = {
+                  spectatorHash,
+                  settings:{players:resumeArchivePlayers.map((p,i)=>{
+                    const s=resumeSlots[i];
+                    return {...p, playerNum:s.playerNum, browserSessionHash:sessionHash(s.claimedByMemberId),
+                      aiVersion:s.aiVersion,aiOptions:s.aiOptions,handicap:s.handicap};
+                  })},
                   roomId,
                   roomMode: 'resume',
                   gameMode: 'standard',
@@ -4202,6 +4259,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       serverPool.release(res.attemptId);
       roomManager.clearMatchAttempt(res.roomId, res.attemptId);
     }
+    metrics?.close();
     roomManager.dispose();
 
     for (const client of clients) {

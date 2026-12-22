@@ -68,6 +68,7 @@ const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
 ]);
 
 export interface AdminRoutesDeps {
+  metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
   maintenance: import('express').RequestHandler;
   adminToken: string;
   matchArchiveService: MatchArchiveService;
@@ -1362,6 +1363,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
           });
         }
 
+        deps.metrics?.interview(result.submission, sessionSigner.getBrowserSessionId(req));
         res.json({
           ok: true,
           interview: result.submission,

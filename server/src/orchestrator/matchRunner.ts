@@ -54,6 +54,7 @@ export interface MatchStateEvent {
 }
 
 export interface MatchRunnerOptions {
+  metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
   /** Directory containing BAR read-only assets (maps, packages, pool, rapid) and engine/recoil_<version>/ */
   barDataDir?: string;
   /** Persistent writable cache for auto-downloaded maps/games (defaults to WITHIN_REASON_CACHE_DIR, BAR_RESUME_CACHE_DIR, or ~/.within-reason/data) */
@@ -1285,6 +1286,7 @@ export class MatchRunner extends EventEmitter {
       };
       this.reportingSession = new MatchReportingSession({
         archiveService,
+        metrics: this.options.metrics,
         metadata,
       });
       await this.reportingSession.start();
@@ -1505,6 +1507,7 @@ export class MatchRunner extends EventEmitter {
       };
       this.reportingSession = new MatchReportingSession({
         archiveService,
+        metrics: this.options.metrics,
         metadata,
       });
       await this.reportingSession.start(scriptContent);
@@ -2805,6 +2808,7 @@ export class MatchRunner extends EventEmitter {
         this.customJoinedPlayerNums.add(ev.playerNum);
         this.customPlayerNameToNum.set(ev.name, trackedPlayerNum);
         this.customPlayerNameToNum.set(sanitizedJoinName, trackedPlayerNum);
+        this.reportingSession?.joined(ev.playerNum, ev.name);
         this.reportingSession?.setPlayerName(ev.playerNum, ev.name);
         if (trackedPlayerNum !== ev.playerNum) {
           this.reportingSession?.setPlayerName(trackedPlayerNum, ev.name);
@@ -2885,6 +2889,7 @@ export class MatchRunner extends EventEmitter {
       }
 
       case 'PLAYER_LEFT': {
+        this.reportingSession?.departed(ev.playerNum, ev.reason);
         const trackedPlayerNum =
           this.enginePlayerNumToSlotNum.get(ev.playerNum) ?? ev.playerNum;
         this.connectedPlayerNums.delete(trackedPlayerNum);
@@ -3000,6 +3005,7 @@ export class MatchRunner extends EventEmitter {
       }
 
       case 'PLAYER_DEFEATED': {
+        this.reportingSession?.departed(ev.playerNum);
         this.pushTelemetryLog(`[Autohost] Player #${ev.playerNum} defeated`);
         this.emitTelemetry();
         return;
