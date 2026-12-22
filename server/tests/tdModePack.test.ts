@@ -23,6 +23,26 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 const MUTATORS_DIR = path.join(REPO_ROOT, 'mutators');
 const TD_PACK_DIR = path.join(MUTATORS_DIR, TD_MODE_PACK_ID);
 
+// Python bridge for running fixture code with the installed Lua library.
+const runLuaScript = [
+  'libname = ctypes.util.find_library("lua5.4") or ctypes.util.find_library("lua5.3") or ctypes.util.find_library("lua")',
+  'assert libname, "liblua not found"',
+  'lua = C.CDLL(libname)',
+  'lua.luaL_newstate.restype = C.c_void_p',
+  'lua.luaL_openlibs.argtypes = [C.c_void_p]',
+  'lua.luaL_loadstring.argtypes = [C.c_void_p, C.c_char_p]',
+  'lua.lua_pcallk.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_ssize_t, C.c_void_p]',
+  'lua.lua_tolstring.argtypes = [C.c_void_p, C.c_int, C.POINTER(C.c_size_t)]',
+  'lua.lua_tolstring.restype = C.c_char_p',
+  'lua.lua_close.argtypes = [C.c_void_p]',
+  'st = lua.luaL_newstate()',
+  'lua.luaL_openlibs(st)',
+  'rc = lua.luaL_loadstring(st, script.encode()) or lua.lua_pcallk(st, 0, 0, 0, 0, None)',
+  'err = lua.lua_tolstring(st, -1, None).decode() if rc else ""',
+  'lua.lua_close(st)',
+  'assert rc == 0, err',
+];
+
 function isLuacInstalled(): boolean {
   try {
     execFileSync('luac', ['-v'], { stdio: 'ignore' });
@@ -691,28 +711,53 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
           'm_fn = re.search(r"local function familyPreview\\([\\s\\S]*?\\nend", src)',
           'assert m_const and m_fn, "Missing MAX_SPLIT_DEPTH or familyPreview"',
           'script = f"""local mathMax, mathFloor = math.max, math.floor\\n{m_const.group(0)}\\n{m_fn.group(0)}\\nlocal byDef = {{}}\\nfor i = 0, 9 do\\n  byDef["c" .. i] = {{ id = "c" .. i, name = "C" .. i, baseHp = 100, baseBounty = 5, splitInto = i < 9 and {{ unitId = "c" .. (i + 1), count = 1 }} or nil }}\\nend\\nlocal cat = {{ creepsByDef = byDef }}\\nlocal hp8, b8 = familyPreview(cat, byDef.c1, 1.0, 1.0)\\nlocal hp9, b9 = familyPreview(cat, byDef.c0, 1.0, 1.0)\\nassert(hp8 == 900 and b8 == 45, "8-edge mismatch: " .. hp8 .. "/" .. b8)\\nassert(hp9 == 900 and b9 == 45, "9-edge cap mismatch: " .. hp9 .. "/" .. b9)\\n"""',
-          'libname = ctypes.util.find_library("lua5.4") or ctypes.util.find_library("lua5.3") or ctypes.util.find_library("lua")',
-          'assert libname, "liblua not found"',
-          'lua = C.CDLL(libname)',
-          'lua.luaL_newstate.restype = C.c_void_p',
-          'lua.luaL_openlibs.argtypes = [C.c_void_p]',
-          'lua.luaL_loadstring.argtypes = [C.c_void_p, C.c_char_p]',
-          'lua.lua_pcallk.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_ssize_t, C.c_void_p]',
-          'lua.lua_tolstring.argtypes = [C.c_void_p, C.c_int, C.POINTER(C.c_size_t)]',
-          'lua.lua_tolstring.restype = C.c_char_p',
-          'lua.lua_close.argtypes = [C.c_void_p]',
-          'st = lua.luaL_newstate()',
-          'lua.luaL_openlibs(st)',
-          'rc = lua.luaL_loadstring(st, script.encode()) or lua.lua_pcallk(st, 0, 0, 0, 0, None)',
-          'err = lua.lua_tolstring(st, -1, None).decode() if rc else ""',
-          'lua.lua_close(st)',
-          'assert rc == 0, err',
+          ...runLuaScript,
         ].join('\n'),
         path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
       ],
       { encoding: 'utf8' },
     );
     expect(pyCheck).toBe('');
+  });
+
+  it('cycles through 10x and resets directly from the co-op HUD without exposing speed in Versus', () => {
+    const before = `
+      widget, GL = {}, {}
+      gl = setmetatable({}, { __index = function() return function() end end })
+      local speed = 1
+      Spring = {
+        GetGameRulesParam = function() return nil end,
+        GetGameSpeed = function() return speed, speed, false end,
+        SendCommands = function(cmd) speed = assert(tonumber(cmd:match("^setspeed (%d+)$"))) end,
+      }
+    `;
+    const after = `
+      S.tdActive, S.versus, S.vsy = true, false, 1080
+      local function click(r, button)
+        assert(widget:MousePress((r[1]+r[3])/2, (r[2]+r[4])/2, button or 1))
+      end
+      for _,width in ipairs({1024, 1280, 1920}) do
+        S.vsx = width
+        drawTopBar(0,0,1,600)
+        assert(R.sendBtn[1] < R.sendBtn[3] and R.prepBtn[3] < R.resetSpeedBtn[1])
+        assert(R.resetSpeedBtn[3] < R.speedBtn[1] and R.speedBtn[3] < R.quitBtn[1])
+        for _,target in ipairs({2,3,5,10,1}) do click(R.speedBtn) assert(speed == target) end
+        speed = 5
+        assert(widget:KeyPress(102, {}, false) and speed == 10)
+        click(R.speedBtn,3)
+        assert(speed == 5)
+        for _,n in ipairs({2,3,5,10}) do speed = n click(R.resetSpeedBtn) assert(speed == 1) end
+      end
+      S.versus = true
+      drawTopBar(0,0,1,600)
+      assert(not R.speedBtn and not R.resetSpeedBtn)
+    `;
+    const hud = fs.readFileSync(path.join(TD_PACK_DIR, 'luaui/widgets/gui_td_hud.lua'), 'utf8');
+    execFileSync('python3', ['-c', [
+      'import ctypes as C, ctypes.util, sys',
+      'script = sys.stdin.read()',
+      ...runLuaScript,
+    ].join('\n')], { input: [before, hud, after].join('\n') });
   });
 
   it('keeps the Skyfair mortar on a short arc with unchanged ground splash and no air damage', () => {
@@ -904,22 +949,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
           'assert(hpByWave[30] >= 13500000 and hpByWave[30] <= 19000000, "W30 HP out of range: " .. hpByWave[30])',
           'assert(hpByWave[42] < hpByWave[41] * 2.0, "W42 air cliff too steep vs W41: " .. hpByWave[42] .. " vs " .. hpByWave[41])',
           '"""',
-          'libname = ctypes.util.find_library("lua5.4") or ctypes.util.find_library("lua5.3") or ctypes.util.find_library("lua")',
-          'assert libname, "liblua not found"',
-          'lua = C.CDLL(libname)',
-          'lua.luaL_newstate.restype = C.c_void_p',
-          'lua.luaL_openlibs.argtypes = [C.c_void_p]',
-          'lua.luaL_loadstring.argtypes = [C.c_void_p, C.c_char_p]',
-          'lua.lua_pcallk.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_ssize_t, C.c_void_p]',
-          'lua.lua_tolstring.argtypes = [C.c_void_p, C.c_int, C.POINTER(C.c_size_t)]',
-          'lua.lua_tolstring.restype = C.c_char_p',
-          'lua.lua_close.argtypes = [C.c_void_p]',
-          'st = lua.luaL_newstate()',
-          'lua.luaL_openlibs(st)',
-          'rc = lua.luaL_loadstring(st, script.encode()) or lua.lua_pcallk(st, 0, 0, 0, 0, None)',
-          'err = lua.lua_tolstring(st, -1, None).decode() if rc else ""',
-          'lua.lua_close(st)',
-          'assert rc == 0, err',
+          ...runLuaScript,
         ].join('\n'),
         path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
         path.join(TD_PACK_DIR, 'luarules/configs/zzz_td_catalog.lua'),

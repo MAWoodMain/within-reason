@@ -69,7 +69,7 @@ local tableConcat = table.concat
 -- Constants & Palette
 --------------------------------------------------------------------------------
 local SIM_FPS = 30
-local SPEED_STEPS = { 1, 2, 3, 5 }
+local SPEED_STEPS = { 1, 2, 3, 5, 10 }
 local MAX_RANK = 10
 local RANK_THRESHOLDS = {
 	[0] = 0.0,
@@ -362,6 +362,7 @@ local R = {
 	sendBtn = nil,
 	prepBtn = nil,
 	speedBtn = nil,
+	resetSpeedBtn = nil,
 	quitBtn = nil,
 	nextWave = nil,
 	buildDock = nil,
@@ -852,7 +853,7 @@ local function drawVersusTopBar(mx, my, s, metal)
 	local cy = (y1 + y2) * 0.5
 	R.topBar = { x1, y1, x2, y2 }
 	R.panels[#R.panels + 1] = R.topBar
-	R.sendBtn, R.prepBtn, R.speedBtn, R.resignBtn = nil, nil, nil, nil
+	R.sendBtn, R.prepBtn, R.speedBtn, R.resetSpeedBtn, R.resignBtn = nil, nil, nil, nil, nil
 	drawPanel(x1, y1, x2, y2, 8 * s, C.bg, C.border, 1.4)
 	setCol(C.cyan, 0.45)
 	glRect(x1 + 14 * s, y2 - 2 * s, x2 - 14 * s, y2)
@@ -902,7 +903,8 @@ local function drawTopBar(mx, my, s, metal)
 		return
 	end
 	local maxSafeW = mathMax(360 * s, S.vsx - 28 * s)
-	local w = mathMin(maxSafeW, 836 * s)
+	local fullWidth = 890
+	local w = mathMin(maxSafeW, fullWidth * s)
 	local nextWaveLeft = S.vsx - 328 * s
 	local x1 = mathFloor((S.vsx - w) * 0.5)
 	if x1 + w > nextWaveLeft then
@@ -911,6 +913,8 @@ local function drawTopBar(mx, my, s, metal)
 			w = mathMax(mathMin(680 * s, maxSafeW), nextWaveLeft - x1)
 		end
 	end
+	-- Keep the Send button and speed controls separate on narrow displays.
+	s = mathMin(s, w / fullWidth)
 	local h = 54 * s
 	local x2 = x1 + w
 	local y2 = S.vsy - 12 * s
@@ -987,7 +991,7 @@ local function drawTopBar(mx, my, s, metal)
 	local metalLabel = (metal >= 100000 and formatCompactNum(metal) or tostring(metal)) .. " M"
 	glText(metalLabel, mx1 + 30 * s, cy, 13.5 * s, "ovB")
 
-	-- Right-anchored controls: [Send Wave Now] [Prep Mode] [Speed] [Quit]
+	-- Right-anchored controls: [Send Wave Now] [Prep Mode] [1x] [Speed] [Quit]
 	local quitW = 58 * s
 	local speedW = 64 * s
 	local prepModeW = 96 * s
@@ -995,7 +999,9 @@ local function drawTopBar(mx, my, s, metal)
 	local qx1 = qx2 - quitW
 	local spx2 = qx1 - 6 * s
 	local spx1 = spx2 - speedW
-	local px2 = spx1 - 6 * s
+	local rx2 = spx1 - 6 * s
+	local rx1 = rx2 - 48 * s
+	local px2 = rx1 - 6 * s
 	local px1 = px2 - prepModeW
 	local sx2 = px1 - 6 * s
 	local sx1 = mx2 + 10 * s
@@ -1045,7 +1051,14 @@ local function drawTopBar(mx, my, s, metal)
 	setCol(modeCol)
 	glText(modeLabel, (px1 + px2) * 0.5, cy - 7 * s, 11.8 * s, "ocvB")
 
-	-- 6. Game Speed Control Button (1x / 2x / 3x / 5x)
+	-- 6. Return to normal speed without cycling or changing pause state.
+	R.resetSpeedBtn = { rx1, ly1, rx2, ly2 }
+	local resetHover = inRect(mx, my, R.resetSpeedBtn)
+	drawPanel(rx1, ly1, rx2, ly2, 5 * s, resetHover and C.bgCardHover or C.bgCard, C.borderSoft, 1.1)
+	setCol(C.muted)
+	glText("RESET", (rx1 + rx2) * 0.5, cy + 8 * s, 8.5 * s, "ocv")
+	setCol(C.text)
+	glText("1x", (rx1 + rx2) * 0.5, cy - 7 * s, 12.2 * s, "ocvB")
 	R.speedBtn = { spx1, ly1, spx2, ly2 }
 	local speedHover = inRect(mx, my, R.speedBtn)
 	local userSpeed, _, isPaused = getLiveGameSpeed()
@@ -2426,6 +2439,10 @@ function widget:MousePress(mx, my, button)
 		end
 		if inRect(mx, my, R.prepBtn) then
 			cyclePrepMode()
+			return true
+		end
+		if inRect(mx, my, R.resetSpeedBtn) then
+			applyGameSpeed(1)
 			return true
 		end
 		if inRect(mx, my, R.speedBtn) then
