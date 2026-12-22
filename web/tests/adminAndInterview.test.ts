@@ -961,13 +961,24 @@ describe('AdminPortal helpers and component', () => {
             metalTotal: 420,
           },
         ],
+        variant: 'versus',
         towers: {
+          zzz_td_twr_doom: {
+            built: 1,
+            sold: 0,
+            maxRank: 2,
+            totalKills: 12,
+            totalDamage: 6000,
+            totalMetalInvested: 200,
+          },
           zzz_td_twr_llt: {
             built: 8,
             sold: 1,
             maxRank: 3,
             totalKills: 45,
             totalDamage: 18000,
+            towerWaves: 4.5,
+            metalWaves: 800,
             totalMetalInvested: 1000,
           },
         },
@@ -1099,7 +1110,12 @@ describe('AdminPortal helpers and component', () => {
     const detailText = collectText(rootNode);
     expect(detailText).toContain('[LuaUI::Error] nil index in td_hud.lua:42');
     expect(detailText).toContain('Light Laser');
-    expect(detailText).toContain('18.00'); // 18000 / 1000 Dmg/Metal
+    expect(detailText).toContain('all lanes combined');
+    expect(detailText).toContain('Damage share');
+    expect(detailText).toContain('75.0%');
+    expect(detailText).toContain('4000');
+    expect(detailText).toContain('22.50');
+    expect(detailText).toContain('25.0%');
     expect(detailText).toContain('Wave 19 armored spike was rough');
 
     const copyBtn = rootNode.querySelector('.admin-copy-resume-btn');

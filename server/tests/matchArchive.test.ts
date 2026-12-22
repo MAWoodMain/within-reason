@@ -836,6 +836,8 @@ describe('upsertInterview, reportAnnotations, listMatches, zip, rebuildIndex, an
           totalKills: 50,
           totalDamage: 10000,
           totalMetalInvested: 1000,
+          towerWaves: 12.5,
+          metalWaves: 2500,
         },
         zzz_tower_flak: {
           built: 2,
@@ -945,6 +947,8 @@ describe('upsertInterview, reportAnnotations, listMatches, zip, rebuildIndex, an
       totalDamage: 15000,
       totalMetalInvested: 1500,
       damagePerMetal: 10,
+      damagePerTowerWave: 800,
+      damagePerMetalWave: 4,
     });
     expect(summary.td!.towerStats[1]).toEqual({
       towerId: 'zzz_tower_flak',

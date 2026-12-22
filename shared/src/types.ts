@@ -837,6 +837,10 @@ export interface MatchTelemetryTdTowerSummary {
   totalKills: number;
   totalDamage: number;
   totalMetalInvested: number;
+  /** Sum of fractions of active waves each tower was present. */
+  towerWaves?: number;
+  /** Same fractions weighted by metal invested at that time. */
+  metalWaves?: number;
 }
 
 export interface MatchTelemetryMobaChampion {
@@ -1021,7 +1025,10 @@ export interface AdminAnalyticsSummary {
       totalKills: number;
       totalDamage: number;
       totalMetalInvested: number;
+      /** Legacy cumulative ratio, retained for existing API clients. */
       damagePerMetal: number;
+      damagePerTowerWave?: number;
+      damagePerMetalWave?: number;
     }>;
   };
 }

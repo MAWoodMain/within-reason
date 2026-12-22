@@ -42,7 +42,7 @@ npm run fetch:matches -- --list --mode moba --since 2026-12-01T00:00:00Z --json
 npm run fetch:matches -- --inspect <matchId>
 npm run fetch:matches -- --inspect <matchId> --json
 
-# 4. Pull multi-match balance analytics rollup (TD waves, top leaked creeps, tower dmg/metal, ratings)
+# 4. Pull multi-match balance analytics rollup (TD waves, top leaked creeps, tower damage share, ratings)
 npm run fetch:matches -- --summary --mode td --days 14
 npm run fetch:matches -- --summary --mode moba --days 14 --json
 
@@ -91,6 +91,10 @@ Downloading `--download <matchId> --out .test-sandbox/diag` yields `<matchId>-bu
 | `script-sanitized.txt` | Exact Recoil `script.txt` used to launch the match (`Password=` / `HostPassword=` redacted). Check `StartPosType`, `[player*]`, `[team*]`, `[ai*]`, and `[modoptions]`. |
 | `match.sdfz` | Gzip-compressed Recoil demo file containing the full `script.txt` and every network packet (`STARTPLAYING`, `CHAT`, `LUAMSG`, `STARTPOS`, etc.). |
 
+For wave-normalized rates, divide total damage by `towerWaves` (sum of each tower’s fraction of each wave in play) or `metalWaves` (the same fractions weighted by invested metal, including upgrades from purchase onward). Prep does not count. Idle towers still count. Summary rates pool damage and denominators only from matches with timing data.
+
+Damage share measures contribution. It depends on build timing, target availability and wave progression. Versus tower totals pool all lanes. Avoid inferring individual performance or cost efficiency from these totals or the legacy API ratio `damagePerMetal`.
+
 ### Error Triage Checklist
 
 1. **Client-side Lua / COB / Widget errors:**
@@ -100,7 +104,7 @@ Downloading `--download <matchId> --out .test-sandbox/diag` yields `<matchId>-bu
    - Download `bundle.zip`, inspect `script-sanitized.txt` (`StartPosType`, `NumPlayers`, `TeamLeader`, `[ai*]`) and `dedicated-infolog.txt`.
    - Check `meta.durationSec === 0` or reports stuck at `gameFrame: 0` / `00:00`: gunzip `match.sdfz` to verify whether `NETMSG_STARTPLAYING` (opcode `4`) ever fired and inspect `NETMSG_LUAMSG` (opcode `50`) / `NETMSG_CHAT` (opcode `7`) packets.
 3. **Balance & pacing issues (TD / MOBA / Custom Units):**
-   - Run `--summary --mode td --days 14` to check `avgWaveReached`, `victoryRate`, `topLeakedCreeps`, and `towerStats` (`damagePerMetal`), then inspect individual high-wave or annotated matches (`--inspect <matchId>`).
+   - Run `--summary --mode td --days 14` to check `avgWaveReached`, `victoryRate`, `topLeakedCreeps`, and `towerStats` (damage share across all lanes and matches), then inspect individual high-wave or annotated matches (`--inspect <matchId>`).
 4. **Local client logs (when debugging a playtest on the same machine):**
    - Check `~/.within-reason/launcher.log` (read-only) to find the exact launch timestamp, server URL, room ID, mutator `.sdz`, and `isolatedDir=/tmp/within-reason-launch-<id>`.
    - Inspect `/tmp/within-reason-launch-<id>/infolog.txt` and `/tmp/within-reason-launch-<id>/demos/*.sdfz` (strictly read-only — never modify `/tmp/within-reason-launch-*` or local BAR data directories).
