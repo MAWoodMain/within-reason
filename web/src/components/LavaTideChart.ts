@@ -80,7 +80,7 @@ export class LavaTideChart {
     for (const f of keyframes) {
       if (f.rate || seen.has(f.level)) continue;
       seen.add(f.level);
-      const label = f.level === this.low ? 'Low' : f.level === this.high ? 'High' : 'Stage ' + (f.stageIndex + 1);
+      const label = f.timeSec === 0 ? 'Start' : f.level === this.low ? 'Low' : f.level === this.high ? 'High' : 'Stage ' + (f.stageIndex + 1);
       this.jumps.append(plannerButton(label + ' (' + f.level + ')', () => this.seek(f.timeSec)));
     }
     if (!this.graph.parentNode) this.root.append(this.graph, this.range, this.jumps);

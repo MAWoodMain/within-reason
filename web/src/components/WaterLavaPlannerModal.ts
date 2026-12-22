@@ -22,6 +22,7 @@ export interface WaterLavaPlannerModalProps {
   modOptions: Record<string, string>;
   terrain: MapTerrainMetadata | null;
   terrainLoading: boolean;
+  heightmapLoading?: boolean;
   minimapImage: HTMLImageElement | null;
   heightmapImage: HTMLImageElement | null;
   sampleGrid: HeightmapSampleGrid | null;
@@ -68,6 +69,7 @@ export class WaterLavaPlannerModal {
     this.reset(props.modOptions);
     const dialog = this.dialog = el('dialog', { className: 'wl-modal',
       attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Water / Lava Planner' } });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); this.close(); });
     dialog.addEventListener('click', event => {
       if (event.target !== dialog) return;
       const r = dialog.getBoundingClientRect();
@@ -115,7 +117,8 @@ export class WaterLavaPlannerModal {
         if (next.terrain?.voidWater) this.draft.lava = false;
         if (isNativeLavaMap(next.terrain)) this.draft.lava = true;
       } else if (next.canEdit === old.canEdit && next.sampleGrid === old.sampleGrid &&
-        next.terrainLoading === old.terrainLoading && next.minimapImage === old.minimapImage &&
+        next.terrainLoading === old.terrainLoading && next.heightmapLoading === old.heightmapLoading &&
+        next.minimapImage === old.minimapImage &&
         next.mapWidth === old.mapWidth && next.mapHeight === old.mapHeight &&
         next.isFfa === old.isFfa && JSON.stringify(next.allyTeams) === JSON.stringify(old.allyTeams)) return;
     }
@@ -175,8 +178,8 @@ export class WaterLavaPlannerModal {
     this.overlay.addEventListener('pointerleave', () => { this.cursor = undefined; this.drawOverlay(); });
     const left = el('section', { className: 'wl-preview' }, stage,
       row(this.readout, el('label', {}, boxes, ' Start boxes')), this.stats);
-    if (p.terrainLoading) left.append(caption('Loading terrain…'));
-    else if (!p.sampleGrid) left.append(caption('Terrain heightmap unavailable for this map. You can still adjust settings.'));
+    if (p.terrainLoading || p.heightmapLoading) left.append(caption('Loading terrain…'));
+    else if (!p.sampleGrid && !p.terrain?.voidWater) left.append(caption('Terrain heightmap unavailable for this map. You can still adjust settings.'));
     const reset = button('Reset to Map Default', () => {
       this.reset({});
       this.clearTweakLava = !!p.modOptions.map_tweaklava;
@@ -293,6 +296,8 @@ export class WaterLavaPlannerModal {
       this.min, this.max, p.allyTeams, level, this.lava ? this.peak : null, p.isFfa) : [];
     const options = this.enableMapDeform ? { ...p.modOptions, disablemapdamage: '0' } : p.modOptions;
     this.warning.replaceChildren();
+    if (this.lava && !this.timeline.isStatic && this.timeline.durationSec >= 3600)
+      this.warning.append(caption('Timeline shows the first hour. Peak warnings cover the full schedule.'));
     for (const warning of detectWaterLavaWarnings(this.draft, options, p.terrain, boxes)) {
       const prefix = this.lava && warning.code === 'flood' ? 'Peak tide · ' : '';
       const notice = el('div', { className: 'wl-' + warning.severity, text: prefix + warning.message });

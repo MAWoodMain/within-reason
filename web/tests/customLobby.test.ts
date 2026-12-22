@@ -3347,6 +3347,55 @@ describe('Role Permissions (Host vs Editor vs Player), Capacity Polling & Second
     };
   }
 
+  it('keeps planner previews local, ignores stale terrain and closes on mode changes', async () => {
+    const { root, body } = createFakeDom();
+    window.requestAnimationFrame = () => 0;
+    vi.stubGlobal('Image', class {});
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const requests: Array<(response: Response) => void> = [];
+    globalThis.fetch = () => new Promise(resolve => requests.push(resolve));
+    const onSetModOptions = vi.fn();
+    const panel = new MapAndBoxesPanel(root, { onUpdateCustomConfig() {}, onSetModOptions });
+    try {
+      const state = makeRoleTestState();
+      const config = state.customLobby!;
+      config.modOptions = { map_waterlevel: '45' };
+      panel.render(state, 'token', false);
+      expect(collectAllText(root)).toContain('Water +45');
+      root.querySelector<HTMLButtonElement>('.map-wl-btn')!.click();
+      expect(collectAllText(body)).toContain('Read-only');
+      config.mapName = 'Second';
+      panel.render(state, 'token', true);
+      const terrain = (minHeight: number, maxHeight: number) => Response.json({
+        minHeight, maxHeight, hasHeightmap: true, defaultLava: null,
+      });
+      requests[1](terrain(100, 800));
+      await vi.waitFor(() => expect(collectAllText(body)).toContain('100 to 800'));
+      requests[0](terrain(-148, 655));
+      await new Promise(resolve => setTimeout(resolve, 5));
+      expect(collectAllText(body)).toContain('100 to 800');
+      const level = findNodes(body, n => n.attrs['aria-label'] === 'Water level')[0];
+      level.value = '99';
+      level.dispatch('input');
+      expect(onSetModOptions).not.toHaveBeenCalled();
+      findNodes(body, n => n.textContent === 'Apply to Lobby')[0].click();
+      expect(onSetModOptions).toHaveBeenCalledWith({ updates: { map_waterlevel: '99' } });
+      findNodes(root, n => n.textContent === 'Hide water overlay')[0].click();
+      expect(collectAllText(root)).toContain('Show water overlay');
+      root.querySelector<HTMLButtonElement>('.map-wl-btn')!.click();
+      config.gameMode = 'td';
+      panel.render(state, 'token', true);
+      expect(collectAllText(body)).not.toContain('Planner');
+      expect(root.querySelector('.map-wl-btn')).toBeNull();
+      config.gameMode = 'moba';
+      panel.render(state, 'token', true);
+      expect(root.querySelector('.map-wl-btn')).toBeNull();
+    } finally {
+      panel.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('allows Editor to manage roster/bots/teams/bonuses while forbidding Kick and Grant/Revoke edit access, and shows EDITOR badges + host Grant/Revoke across seated, spectator, and unseated members', () => {
     const { root } = createFakeDom();
     const granted: string[] = [];

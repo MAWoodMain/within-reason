@@ -106,7 +106,9 @@ void main() {
     float z = d + lava;
     if (z > 0.0) {
       tint = mix(c_coast, c_molten, min(1.0, z / 30.0));
-      tint.g += 0.055 * sin(uv.x * 115.0 + sin(uv.y * 98.0) + seconds * 2.0);
+      vec2 flow = uv * 48.0;
+      float wave = sin(flow.x + 2.0 * sin(flow.y + seconds)) * sin(flow.y - seconds * 0.7);
+      tint.g += 0.04 * wave + 0.025 * sin(3.7 * (flow.x + flow.y) + wave * 5.0);
     }
   } else if (unit != 0) {
     bool blocked = (unit == 1 && d > ${limits.MAX_SHALLOW}.0) || (unit == 2 && d > ${limits.TICK}.0)
@@ -220,14 +222,14 @@ export class WaterLavaCanvasRenderer {
     this.base = base;
     this.heights = heights;
     this.grid = grid ?? (heights && extractHeightmapSampleGrid(heights));
-    if (this.gpu && base && heights) {
-      try { this.gpu.upload([base, heights]); } catch { this.fallback(); }
+    if (this.gpu && heights) {
+      try { this.gpu.upload([base ?? heights, heights]); } catch { this.fallback(); }
     }
   }
 
   render(width: number, height: number, params: WaterLavaRenderParams) {
     if (!this.grid && !this.heights) return null;
-    if (this.gpu && (!this.base || !this.heights)) this.fallback();
+    if (this.gpu && !this.heights) this.fallback();
     const canvas = this.canvas;
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
@@ -239,7 +241,8 @@ export class WaterLavaCanvasRenderer {
     const tint = this.tint.getContext('2d');
     if (!ctx || !tint || !this.grid) return null;
     ctx.clearRect(0, 0, width, height);
-    if (this.base) ctx.drawImage(this.base, 0, 0, width, height);
+    const base = this.base ?? this.heights;
+    if (base) ctx.drawImage(base, 0, 0, width, height);
     const grid = this.grid;
     this.tint.width = grid.width;
     this.tint.height = grid.height;

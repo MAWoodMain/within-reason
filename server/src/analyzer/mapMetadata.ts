@@ -293,13 +293,8 @@ export class MapMetadataResolver {
     }
   }
 
-  async getMinimapImage(mapName: string): Promise<Buffer | null> {
-    const resolved = await this.resolveMap(mapName);
-    if (!resolved) {
-      return null;
-    }
-
-    const slug = sanitizeMapFileName(resolved.fileName);
+  async getMinimapImage(mapName: string, options?: TerrainLookup): Promise<Buffer | null> {
+    const { slug } = await this.terrainSource(mapName, options);
     if (!slug) {
       return null;
     }

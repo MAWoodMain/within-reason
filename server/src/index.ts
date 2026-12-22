@@ -1422,7 +1422,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           });
           return;
         }
-        const img = await mapMetadata.getMinimapImage(mapName).catch(() => null);
+        const img = await mapMetadata.getMinimapImage(mapName, terrainLookup).catch(() => null);
         if (!img) {
           res.status(404).json({
             error: 'MINIMAP_UNAVAILABLE',

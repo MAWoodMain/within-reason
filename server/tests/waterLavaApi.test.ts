@@ -65,3 +65,15 @@ it('rejects invalid PNG content, oversized bodies and unsafe fallback slugs', as
     expect(await resolver.getHeightmapImage('Local', { fallbackFileName: '../test' })).toBeNull();
   }
 });
+
+it('uses the same catalog fallback for texture and height when the metadata index omits a map', async () => {
+  const resolver = new MapMetadataResolver({ fetchImpl: async url => {
+    if (String(url).endsWith('.json')) return Response.json([]);
+    if (String(url).endsWith('/hotstepper_5/height.png')) return image();
+    if (String(url).endsWith('/hotstepper_5/texture-mq.jpg')) return image('image/jpeg');
+    return new Response(null, { status: 404 });
+  } });
+  const lookup = { findFileName: async () => 'hotstepper_5.sd7' };
+  expect(await resolver.getMinimapImage('Hotstepper 5', lookup)).toEqual(png);
+  expect(await resolver.getHeightmapImage('Hotstepper 5', lookup)).toEqual(png);
+});

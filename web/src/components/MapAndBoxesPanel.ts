@@ -1,4 +1,6 @@
 import {
+  formatWaterLavaBadgeLabel, hasActiveWaterLavaOverlay, parseWaterLavaDraftFromModOptions,
+  resolveLavaTideSchedule, type MapTerrainMetadata,
   TD_LAYOUTS,
   TD_MAP_NAME,
   type BarMapCatalogEntry,
@@ -10,7 +12,9 @@ import {
 } from '@within-reason/shared';
 
 import '../custom-ux.css';
-import { getCatalogMinimapUrl } from '../api.js';
+import { fetchMapTerrain, getCatalogHeightmapUrl, getCatalogMinimapUrl } from '../api.js';
+import { WaterLavaPlannerModal, type WaterLavaPlannerModalProps } from './WaterLavaPlannerModal.js';
+import { WaterLavaCanvasRenderer, extractHeightmapSampleGrid, type HeightmapSampleGrid } from './WaterLavaCanvasRenderer.js';
 import {
   ALLY_BOX_COLORS,
   buildSyntheticStartBoxes,
@@ -88,6 +92,19 @@ export class MapAndBoxesPanel {
 
   private minimapCanvas: HTMLCanvasElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
+
+  private planner = new WaterLavaPlannerModal();
+  private plannerButton?: HTMLButtonElement;
+  private overlayBar?: HTMLElement;
+  private overlayRenderer?: WaterLavaCanvasRenderer;
+  private hideOverlay = false;
+  private terrainKey = '';
+  private terrainLoadSeq = 0;
+  private terrainLoading = false;
+  private terrain: MapTerrainMetadata | null = null;
+  private heightStatus: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  private heightmap: HTMLImageElement | null = null;
+  private grid: HeightmapSampleGrid | null = null;
 
   private loadedMapKey = '';
   private minimapImage: HTMLImageElement | null = null;
@@ -168,6 +185,10 @@ export class MapAndBoxesPanel {
   }
 
   destroy(): void {
+    this.planner.close();
+    this.resetTerrain();
+    this.loadedMapKey = '';
+    this.minimapCanvas = null;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
@@ -255,12 +276,141 @@ export class MapAndBoxesPanel {
     );
   }
 
+  private resetTerrain() {
+    this.terrainLoadSeq++;
+    this.terrainKey = '';
+    this.terrain = null;
+    this.heightmap = null;
+    this.grid = null;
+    this.heightStatus = 'idle';
+    this.overlayRenderer?.destroy();
+    this.overlayRenderer = undefined;
+  }
+
+  private ensureTerrain(mapName: string, token: string, gameType: string) {
+    const key = JSON.stringify([mapName, token, gameType]);
+    if (this.terrainKey === key) return;
+    this.resetTerrain();
+    this.terrainKey = key;
+    this.terrainLoading = !!mapName;
+    if (!mapName) return;
+    const seq = this.terrainLoadSeq;
+    fetchMapTerrain(mapName, token, gameType).catch(() => null).then(terrain => {
+      if (seq !== this.terrainLoadSeq) return;
+      this.terrain = terrain;
+      this.terrainLoading = false;
+      this.updatePlanner();
+      this.drawCanvas();
+    });
+  }
+
+  private loadHeightmap() {
+    if (this.heightStatus !== 'idle' || !this.terrain?.hasHeightmap || this.terrain.voidWater) return;
+    this.heightStatus = 'loading';
+    const seq = this.terrainLoadSeq;
+    const image = new Image();
+    image.onload = () => {
+      if (seq !== this.terrainLoadSeq) return;
+      this.grid = extractHeightmapSampleGrid(image);
+      this.heightmap = image;
+      this.heightStatus = this.grid ? 'ready' : 'failed';
+      this.updatePlanner();
+      this.drawCanvas();
+    };
+    image.onerror = () => {
+      if (seq !== this.terrainLoadSeq) return;
+      this.heightStatus = 'failed';
+      this.updatePlanner();
+    };
+    image.src = getCatalogHeightmapUrl(this.latestState!.customLobby!.mapName, this.latestToken);
+  }
+
+  private plannerContext(): WaterLavaPlannerModalProps {
+    const custom = this.latestState!.customLobby!;
+    const dims = this.getMapDims();
+    const entry = this.findCatalogEntry(custom.mapName);
+    const preset = custom.startBoxPresetIndex === null ? null : entry?.startboxesSets[custom.startBoxPresetIndex];
+    const allyTeams = custom.allyTeams.map((team, i) => {
+      const poly = team.startPoly && team.startPoly.length >= 3 ? team.startPoly : preset?.startboxes[i]?.poly;
+      return poly?.length ? { ...team, startPoly: normalizePolyPoints(poly) } : team;
+    });
+    return {
+      mapName: custom.mapName,
+      mapDisplayName: entry?.displayName || custom.mapName,
+      mapWidth: this.terrain?.widthElmos ?? dims.w, mapHeight: this.terrain?.heightElmos ?? dims.h,
+      allyTeams, isFfa: !!custom.isFfa, modOptions: custom.modOptions,
+      terrain: this.terrain, terrainLoading: this.terrainLoading, heightmapLoading: this.heightStatus === 'loading',
+      minimapImage: this.minimapImageReady ? this.minimapImage : null,
+      heightmapImage: this.heightmap, sampleGrid: this.grid,
+      canEdit: !this.latestLocked && !!this.props.onSetModOptions,
+      onApply: updates => {
+        if (!this.latestLocked) this.props.onSetModOptions?.({ updates });
+      },
+      onClose: () => this.plannerButton?.focus(),
+    };
+  }
+
+  private updatePlanner() {
+    const custom = this.latestState?.customLobby;
+    const button = this.plannerButton, bar = this.overlayBar;
+    if (!custom || !button || !bar || !this.terrainKey) return;
+    const label = formatWaterLavaBadgeLabel(custom.modOptions, this.terrain);
+    button.replaceChildren(document.createTextNode('Water / Lava'));
+    bar.hidden = !label;
+    bar.replaceChildren();
+    if (label) {
+      this.loadHeightmap();
+      button.append(el('span', { text: label }));
+      const draft = parseWaterLavaDraftFromModOptions(custom.modOptions, this.terrain);
+      button.classList.toggle('is-lava', draft.lava);
+      const toggle = el('button', { text: (this.hideOverlay ? 'Show' : 'Hide') +
+        (draft.lava ? ' lava overlay' : ' water overlay'), attrs: { type: 'button' } });
+      toggle.addEventListener('click', () => {
+        this.hideOverlay = !this.hideOverlay;
+        this.updatePlanner();
+        this.drawCanvas();
+      });
+      if (this.heightStatus === 'failed' || (this.terrain && !this.terrain.hasHeightmap)) {
+        bar.append(el('span', { text: 'Terrain overlay unavailable' }));
+      } else {
+        bar.append(toggle);
+      }
+      if (draft.lava) {
+        const schedule = resolveLavaTideSchedule(draft, this.terrain);
+        if (!schedule.isStatic) {
+          const levels = schedule.stages.map(stage => stage.targetLevel);
+          bar.append(el('span', { text: 'Lava Tides · ' + Math.min(...levels) + '–' + Math.max(...levels)
+            + ' elmos · Open Planner to scrub' }));
+        }
+      }
+    }
+    if (this.planner.isOpen()) {
+      this.loadHeightmap();
+      this.planner.updateContext(this.plannerContext());
+    }
+  }
+
+  private waterBackdrop(width: number, height: number) {
+    const opts = this.latestState?.customLobby?.modOptions;
+    const t = this.terrain;
+    if (!opts || this.hideOverlay || !this.grid || !this.heightmap || !t?.hasHeightmap ||
+      !hasActiveWaterLavaOverlay(opts, t)) return null;
+    const draft = parseWaterLavaDraftFromModOptions(opts, t);
+    const renderer = this.overlayRenderer ??= new WaterLavaCanvasRenderer();
+    renderer.setTextures(this.minimapImageReady ? this.minimapImage : null, this.heightmap, this.grid);
+    return renderer.render(Math.round(width), Math.round(height), {
+      minHeight: t.minHeight!, maxHeight: t.maxHeight!, waterLevel: draft.waterLevel,
+      lavaActive: draft.lava, lavaLevel: resolveLavaTideSchedule(draft, t).initialLevel,
+      overlayOpacity: 0.62, unitFilter: 'all', timeSec: 0,
+    });
+  }
+
   private ensureMinimapImage(
     mapName: string,
     _catalogEntry: BarMapCatalogEntry | undefined,
     token: string,
   ): void {
-    const key = mapName;
+    const key = JSON.stringify([mapName, token]);
     if (this.loadedMapKey === key) return;
 
     this.loadedMapKey = key;
@@ -272,13 +422,14 @@ export class MapAndBoxesPanel {
 
     const img = new Image();
     img.onload = () => {
-      if (this.loadedMapKey !== key) return;
+      if (this.loadedMapKey !== key || this.minimapImage !== img) return;
       this.minimapImageReady = true;
+      this.updatePlanner();
       this.minimapImageFailed = false;
       this.drawCanvas();
     };
     img.onerror = () => {
-      if (this.loadedMapKey !== key) return;
+      if (this.loadedMapKey !== key || this.minimapImage !== img) return;
       this.minimapImageReady = false;
       this.minimapImageFailed = true;
       this.drawCanvas();
@@ -292,6 +443,11 @@ export class MapAndBoxesPanel {
     this.latestState = state;
     this.latestToken = token;
     this.latestCanEdit = canEdit;
+    if (state.mode !== 'custom' || !state.customLobby || isMobaRoom(state) || isTdRoom(state)) {
+      this.planner.close();
+      this.resetTerrain();
+      this.loadedMapKey = '';
+    }
 
     if (state.mode !== 'custom' || !state.customLobby) {
       clearChildren(this.root);
@@ -342,6 +498,14 @@ export class MapAndBoxesPanel {
     }
 
     this.ensureMinimapImage(custom.mapName, catalogEntry, token);
+    this.ensureTerrain(custom.mapName, token, custom.gameType);
+    this.plannerButton = el('button', { className: 'map-wl-btn', attrs: { type: 'button', 'aria-haspopup': 'dialog' } });
+    this.plannerButton.addEventListener('click', () => {
+      this.loadHeightmap();
+      this.planner.open(this.plannerContext());
+    });
+    this.overlayBar = el('div', { className: 'map-wl-overlay-bar' });
+    this.updatePlanner();
 
     clearChildren(this.root);
     this.resizeObserver?.disconnect();
@@ -506,6 +670,7 @@ export class MapAndBoxesPanel {
           el('span', { className: 'field-label-inline', text: 'Start Pos' }),
           startPosSelect,
         ),
+        this.plannerButton,
         canEdit ? browseBtn : null,
       ),
     );
@@ -527,7 +692,7 @@ export class MapAndBoxesPanel {
     this.minimapCanvas = canvas;
     this.attachCanvasHandlers(canvas, locked);
     canvasWrap.append(canvas);
-    canvasCol.append(canvasWrap);
+    canvasCol.append(canvasWrap, this.overlayBar);
     if (!locked) {
       canvasCol.append(
         el(
@@ -1713,9 +1878,11 @@ export class MapAndBoxesPanel {
     const dims = this.getMapDims();
     const vp = computeMinimapViewport(dims.w, dims.h, cssWidth, cssHeight);
 
-    if (this.minimapImageReady && this.minimapImage) {
+    const backdrop = this.waterBackdrop(vp.drawW * dpr, vp.drawH * dpr)
+      ?? (this.minimapImageReady ? this.minimapImage : null);
+    if (backdrop) {
       ctx.drawImage(
-        this.minimapImage,
+        backdrop,
         vp.offsetX,
         vp.offsetY,
         vp.drawW,

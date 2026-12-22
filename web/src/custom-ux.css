@@ -2601,7 +2601,8 @@
 .wl-axis { display: flex; flex-direction: column; justify-content: space-between; padding: 2px 6px; font-size: 11px; }
 .wl-graph svg { flex: 1; min-width: 0; touch-action: none; cursor: ew-resize; }
 .wl-playhead { stroke: white; stroke-width: 2; }
-.wl-warning, .wl-critical { margin-top: 8px; font-size: 13px; padding: 7px 11px; border-radius: 5px; color: #ffdc93; background: #46331e; }
+.wl-warnings { display: flex; flex-wrap: wrap; column-gap: 8px; }
+.wl-warning, .wl-critical { flex: 1 1 360px; margin-top: 8px; font-size: 13px; padding: 7px 11px; border-radius: 5px; color: #ffdc93; background: #46331e; }
 .wl-critical { color: #ffb7ad; background: #482227; }
 .wl-warning button { margin-left: 10px; }
 .map-wl-overlay-bar button { font-size: 11px; padding: 3px 6px; }
