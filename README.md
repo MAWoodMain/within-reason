@@ -7,6 +7,10 @@
 **Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
+  <a href="#license">Code license · GPL-2.0-or-later</a>
+</p>
+
+<p>
   <a href="https://github.com/MAWoodMain/within-reason/actions/workflows/docker.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/MAWoodMain/within-reason/docker.yml?branch=master&style=for-the-badge&logo=githubactions&logoColor=white&label=GHCR%20Build" alt="GHCR Build" />
   </a>
@@ -340,3 +344,13 @@ cd .. && bash launcher/scripts/build-all.sh
 We recommend a separate Within Reason engine for advanced features. Desktop can install it directly, detect your existing BAR engines or use a folder you choose. The lightweight browser launcher remains supported.
 
 See the [Desktop setup and rollout plan](docs/DESKTOP.md) for Windows and Linux packaging, offline skirmishes, Tower Defense, LAN duels and replay playback.
+
+## License
+
+Within Reason is an independent project. Its original source code is free software under the [GNU General Public License](LICENSE), version 2 or, at your option, any later version (SPDX `GPL-2.0-or-later`). You may use, modify and redistribute that code under those terms. It comes without any warranty, including the implied warranties of merchantability or fitness for a particular purpose.
+
+This grant covers the project's own code in the desktop client, launcher, web app, server, shared libraries, game modes, tools, build scripts and tests. It also covers the project's original changes to upstream code, subject to the applicable upstream terms.
+
+- **Third-party code** retains its copyright and license notices. Follow any specific file or directory notices. See [upstream sources](docs/SOURCES.md), [Beyond All Reason licensing](https://github.com/beyond-all-reason/Beyond-All-Reason/blob/master/LICENSE.md) and the [7-Zip notice](desktop/7zip-notice.txt).
+- **Assets** such as artwork, models, textures, audio, maps and recordings are outside this code grant. Check the license or permission for each asset before reuse. The source code of a generator and the media it produces are distinct.
+- **Branding** is outside this grant. It grants no trademark rights or permission to imply endorsement by Within Reason, Beyond All Reason or their contributors.
