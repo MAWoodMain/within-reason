@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { desktopDownloadUrl, isDesktopClient } from '../src/desktop.js';
+import { desktopDownloadUrl, isDesktopClient, orderedInstallers } from '../src/desktop.js';
 
 describe('desktop presentation', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -19,5 +19,21 @@ describe('desktop presentation', () => {
     expect(desktopDownloadUrl(link)).toBe(link);
     vi.stubGlobal('navigator', { userAgent: 'WithinReasonDesktop/1' });
     expect(desktopDownloadUrl(link)).toBeNull();
+  });
+});
+
+describe('desktop installer order', () => {
+  const windows = { name: 'Within-Reason-0.2.0-beta.1-win-x64.exe', bytes: 123 };
+  const linux = { name: 'Within-Reason-0.2.0-beta.1-linux-x86_64.AppImage', bytes: 127 };
+  it('puts the matching OS first and retains the other download', () => {
+    const files = [windows, linux];
+    expect(orderedInstallers(files, 'X11; Linux x86_64')).toEqual([linux, windows]);
+    expect(orderedInstallers([linux,windows], 'Windows NT 10.0')).toEqual(files);
+    expect(orderedInstallers(files, 'Linux; Android 14')).toEqual([windows,linux]);
+    expect(files[0]).toBe(windows);
+  });
+  it('never invents a missing download', () => {
+    expect(orderedInstallers([linux], 'Windows')).toEqual([linux]);
+    expect(orderedInstallers([], 'Linux')).toEqual([]);
   });
 });

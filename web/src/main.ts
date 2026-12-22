@@ -1,4 +1,4 @@
-import { isDesktopClient } from './desktop.js';
+import { hasDesktopDownloads, isDesktopClient } from './desktop.js';
 import './accounts.css';
 import { renderSignIn } from './components/Accounts.js';
 import './admin-interview.css';
@@ -1388,8 +1388,8 @@ export class LobbyApp {
       btn.setAttribute('title', tip);
       btn.setAttribute('aria-label', tip);
     } else if (this.launcherState.status === 'unknown') {
-      const tip = 'Download the lightweight launcher for browser play';
-      btn.textContent = '⬇ Launcher';
+      const tip = hasDesktopDownloads() ? 'Download Desktop or the lightweight launcher' : 'Download the lightweight launcher for browser play';
+      btn.textContent = hasDesktopDownloads() ? '⬇ Downloads' : '⬇ Launcher';
       btn.classList.add('is-first-visit');
       btn.setAttribute('title', tip);
       btn.setAttribute('aria-label', tip);
@@ -1460,7 +1460,7 @@ export class LobbyApp {
     if (!this.session) {
       await this.refreshEntryDownloadStatus();
     }
-    if (!this.downloadsUnlocked) {
+    if (!this.downloadsUnlocked || (hasDesktopDownloads() && this.launcherState.status === 'unknown')) {
       this.openLauncherHelpModal(
         this.launcherState.outdated
           ? {
@@ -1546,7 +1546,7 @@ export class LobbyApp {
         { className: 'launcher-help-modal-header' },
         el('h2', {
           className: 'panel-title',
-          text: 'Within Reason Launcher',
+          text: hasDesktopDownloads() ? 'Downloads & setup' : 'Within Reason Launcher',
           attrs: { id: 'launcher-help-modal-title' },
         }),
         closeBtn,

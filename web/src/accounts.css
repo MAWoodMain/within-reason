@@ -34,3 +34,40 @@
 .account-row input { width: 18px; height: 18px; accent-color: var(--accent); }
 .account-identity { flex: 1 1 300px; min-width: 0; }
 .account-row [role=status] { color: var(--accent); font-size: .9rem; }
+
+.account-page.with-desktop {
+  width: min(100%, 1030px);
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  gap: clamp(1rem, 3vw, 2rem);
+  align-content: center;
+}
+.with-desktop .account-panel { border-top: 1px solid var(--border); }
+.desktop-offer {
+  display: grid;
+  width: 100%;
+  gap: 1.25rem;
+  border-top: 3px solid var(--accent);
+  padding: clamp(1.35rem, 3vw, 2.25rem);
+  background: linear-gradient(135deg, #1b283b, #101721 85%);
+}
+.desktop-offer h2 {
+  font: 700 clamp(1.9rem, 3vw, 2.65rem)/1.05 var(--font-display);
+  margin: .5rem 0 .75rem;
+  color: var(--text);
+}
+.desktop-offer p { color: var(--text-muted); line-height: 1.55; margin: 0; }
+.desktop-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.desktop-actions .btn { flex: 1 1 auto; flex-direction: column; gap: .22rem; min-height: 58px; padding: .7rem 1rem; }
+.desktop-file-size { font: 500 .77rem/1.2 var(--font-mono); text-transform: none; letter-spacing: 0; }
+.desktop-note { font-size: .84rem; }
+.desktop-compact { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 1rem 1.2rem; }
+.desktop-compact h2 { font-size: 1.45rem; margin: .2rem 0; }
+.desktop-compact p { font-size: .9rem; }
+.launcher-help-modal .desktop-compact { grid-template-columns: 1fr; }
+@media (max-width: 850px) {
+  .account-page.with-desktop, .desktop-compact { grid-template-columns: minmax(0, 1fr); }
+  .account-page.with-desktop { width: min(100%, 580px); padding-top: .25rem; }
+  .with-desktop .account-panel { width: 100%; }
+  .desktop-offer { gap: .9rem; }
+}

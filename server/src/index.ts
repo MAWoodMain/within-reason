@@ -2709,6 +2709,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   const staticDir = options.staticDir ?? resolveDefaultStaticDir();
   if (staticDir && fs.existsSync(staticDir)) {
+    // Only the full desktop installers are public. The lightweight helper
+    // remains on its separate authenticated /downloads route.
+    app.use('/desktop', express.static(path.join(staticDir, 'desktop'), {
+      index: false, redirect: false,
+      setHeaders(res, file) {
+        res.attachment(path.basename(file)).type('application/octet-stream');
+      },
+    }), (_req, res) => { res.sendStatus(404); });
     app.use(express.static(staticDir));
     app.get('/{*splat}', (req: Request, res: Response, next: NextFunction) => {
       if (

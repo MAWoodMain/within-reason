@@ -63,7 +63,13 @@ To enable browser launches, first connect to the same server in Desktop, return 
 
 ## Build settings
 
-Set DESKTOP_DEFAULT_ORIGIN to a public HTTPS origin without a trailing slash at desktop build time to prefill the server. Leave it unset for a generic build. Set VITE_DESKTOP_DOWNLOAD_URL to a public HTTPS download page at web build time (or as a Docker build argument) to display a Desktop link in the browser. Never put credentials in either value. The hosted lobby must be updated separately to hide the lightweight installer inside Desktop.
+Set DESKTOP_DEFAULT_ORIGIN to a public HTTPS origin without a trailing slash at desktop build time. The website build workflow passes this setting from the repository Actions secret. The address is readable in the distributed app, so it must never contain credentials. Leave it unset for a generic build. Players can change the address. The last successful connection takes precedence on startup.
+
+### Website downloads
+
+The Docker publishing workflow runs the desktop workflow for the same commit. It checks both native artifacts against their SHA256SUMS files and copies the two installers into web/public/desktop before building the image. Only the signed-out welcome screen, browser lobby and download help show the recommendations. The desktop app hides them. Public downloads under /desktop/ work without a GitHub or player account. The lightweight launcher's /downloads/ routes still require sign-in.
+
+For local development, build Desktop before starting Vite or running npm run build. The web build discovers installers under desktop/dist matching the version in desktop/package.json. For a manual Docker build, stage the tested installers in web/public/desktop before building. The directory is public, so keep only intended downloads there. When neither installer exists the site can link to a public HTTPS download page using VITE_DESKTOP_DOWNLOAD_URL. If that is also unset, browser play stays available without broken links.
 
 The web lobby retains its existing server-hosted modes. Offline replay takeover, additional local custom modes, saved local presets and cloud account extensions remain future work.
 

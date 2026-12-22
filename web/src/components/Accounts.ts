@@ -1,4 +1,4 @@
-import { desktopDownloadLink } from '../desktop.js';
+import { desktopDownloadPanel } from '../desktop.js';
 import type { PlayerAccount } from '@within-reason/shared';
 import { accountRequest } from '../api.js';
 import { el } from '../dom.js';
@@ -12,11 +12,17 @@ export function renderSignIn(root: HTMLElement, invited: boolean) {
   let challenge = '';
   let registration = '';
   const panel = el('section', { className: 'panel account-panel' });
-  root.replaceChildren(el('div', { className: 'account-page' }, panel));
+  const desktop = desktopDownloadPanel('welcome');
+  const wrapper = el('div', { className: 'account-page' }, panel);
+  root.replaceChildren(wrapper);
 
   function render() {
     const enteringName = !!registration;
     const enteringCode = !!challenge && !registration;
+    const offer = desktop && !challenge;
+    wrapper.className = offer ? 'account-page with-desktop' : 'account-page';
+    if (offer) wrapper.replaceChildren(desktop, panel);
+    else wrapper.replaceChildren(panel);
     const title = enteringName ? 'Choose your player name' : enteringCode ? 'Check your email' : 'Sign in or sign up';
     const hint = enteringName
       ? 'Your name is visible to other players. It can be the same as someone else’s.'
@@ -35,18 +41,17 @@ export function renderSignIn(root: HTMLElement, invited: boolean) {
     });
     if (!challenge) input.value = email;
     const submit = el('button', {
-      className: 'btn btn-primary',
+      className: offer ? 'btn btn-secondary' : 'btn btn-primary',
       text: enteringName ? 'Create account' : enteringCode ? 'Verify code' : 'Send code',
       attrs: { type: 'submit' },
     });
     const error = el('div', { className: 'account-error', attrs: { role: 'alert' } });
     const form = el('form', { className: 'stack-form' },
-      el('span', { className: 'account-eyebrow', text: invited ? 'Lobby invitation' : 'Player account' }),
+      el('span', { className: 'account-eyebrow', text: invited ? 'Lobby invitation' : offer ? 'Continue in browser' : 'Player account' }),
       el('h1', { text: title }),
       el('p', { className: 'field-hint', text: hint, attrs: { id: 'account-help' } }),
       el('div', { className: 'field' }, el('label', { className: 'field-label', text: label, attrs: { for: input.id } }), input),
       error, submit,
-      !challenge && desktopDownloadLink(),
     );
     if (challenge) {
       const back = el('button', { className: 'btn btn-ghost btn-sm', text: 'Start over', attrs: { type: 'button' } });
@@ -91,7 +96,7 @@ export function renderSignIn(root: HTMLElement, invited: boolean) {
     }
     form.onsubmit = event => { event.preventDefault(); void run(false); };
     panel.replaceChildren(form);
-    input.focus();
+    if (!offer || invited) input.focus({ preventScroll: true });
   }
   render();
 }

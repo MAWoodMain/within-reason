@@ -1,4 +1,4 @@
-import { desktopDownloadLink } from '../desktop.js';
+import { desktopDownloadPanel } from '../desktop.js';
 import { el, makeCopyButton } from '../dom.js';
 
 export const LAUNCHER_WINDOWS_DOWNLOAD_PATH =
@@ -197,11 +197,11 @@ function buildLauncherDownloadBody(
     );
   }
 
-  const desktopLink = desktopDownloadLink();
+  const desktopLink = desktopDownloadPanel('compact');
   if (desktopLink) {
     body.append(desktopLink, el('p', {
       className: 'launcher-guide-text',
-      text: 'Desktop handles browser launches too. For browser-only play, install the lightweight launcher below.',
+      text: 'Prefer the browser? Keep your lightweight launcher or install it below. Desktop can also open game links from Installation & settings.',
     }));
   }
 

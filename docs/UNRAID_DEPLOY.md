@@ -120,7 +120,7 @@ If using **Nginx Proxy Manager**:
 
 ## 4. Security Features Built In
 
-- **Pre-Auth Gate:** Unauthenticated visitors only see the email sign-in screen. No upload forms, URL inputs, or launcher downloads are exposed until authenticated.
+- **Pre-Auth Gate:** Visitors can download the full Desktop installers under `/desktop/` before signing in. The lightweight launcher, uploads and online play stay behind the account gate. See [Desktop downloads](DESKTOP.md#website-downloads).
 - **Pre-Upload Enforcement:** Unauthenticated multipart uploads to `POST /api/rooms` are rejected with `401` before `multer` parses or buffers any bytes.
 - **Instance-Wide Brute-Force Rate Limiting:** Failed room passcodes or tokens are tracked across the entire instance (as well as per IP via `X-Forwarded-For`), with progressive instance-wide lockouts (`30s` → `2m` → `10m` → `30m`) and artificial failure delays.
 - **Authenticated Launcher Downloads:** `/downloads/within-reason-launcher-{windows-amd64.exe,linux-amd64}` requires a signed-in player account.

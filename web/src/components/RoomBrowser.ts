@@ -1,4 +1,4 @@
-import { isDesktopClient } from '../desktop.js';
+import { desktopDownloadPanel, isDesktopClient } from '../desktop.js';
 import { accountControls } from './Accounts.js';
 import type {
   BrowserRoomMembershipSummary,
@@ -323,6 +323,8 @@ export class RoomBrowserView {
       buildChangelogPanel(),
     );
 
+    const desktop = desktopDownloadPanel('compact');
+    if (desktop) container.append(desktop);
     container.append(
       topControls,
       this.noticeRegionEl,

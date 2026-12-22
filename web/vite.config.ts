@@ -1,9 +1,21 @@
 import { execSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 const webDir = path.dirname(fileURLToPath(import.meta.url));
+
+// CI stages verified native installers in the public tree. For local builds
+// also pick up this checkout's matching desktop packages, never unpacked apps.
+const version = JSON.parse(fs.readFileSync(path.join(webDir, '../desktop/package.json'), 'utf8')).version;
+const installers = (['win-x64.exe', 'linux-x86_64.AppImage'] as const).flatMap(suffix => {
+  const name = 'Within-Reason-' + version + '-' + suffix;
+  const staged = path.join(webDir, 'public/desktop', name);
+  const source = fs.existsSync(staged) ? staged : path.join(webDir, '../desktop/dist', name);
+  const stat = fs.lstatSync(source, { throwIfNoEntry: false });
+  return stat?.isFile() && stat.size > 0 ? [{ name, source, bytes: stat.size, staged: source === staged }] : [];
+});
 
 function resolveGitSha(): string {
   const fromEnv = process.env.VITE_GIT_SHA?.trim();
@@ -24,7 +36,29 @@ function resolveGitSha(): string {
 
 export default defineConfig({
   root: webDir,
+  plugins: [{
+    name: 'within-reason-desktop',
+    writeBundle() {
+      for (const {name, source, staged} of installers) {
+        if (staged) continue;
+        const out = path.join(webDir, 'dist/desktop');
+        fs.mkdirSync(out, {recursive: true});
+        fs.copyFileSync(source, path.join(out, name));
+      }
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const match = installers.find(item => req.url === '/desktop/' + item.name);
+        if (!match || req.method !== 'GET') return next();
+        res.setHeader('Content-Disposition', 'attachment; filename="' + match.name + '"');
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Length', match.bytes);
+        fs.createReadStream(match.source).on('error', next).pipe(res);
+      });
+    },
+  }],
   define: {
+    __DESKTOP_INSTALLERS__: JSON.stringify(installers.map(({name, bytes}) => ({name, bytes}))),
     __WITHIN_REASON_GIT_SHA__: JSON.stringify(resolveGitSha()),
   },
   resolve: {
