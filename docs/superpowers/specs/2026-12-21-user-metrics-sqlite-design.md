@@ -1,7 +1,9 @@
 # User Metrics & Versioned Mode Records (SQLite) — Design Specification
 
-**Date:** 2026-12-21  
-**Status:** Draft (Pending Review & Approval)  
+**Date:** 2026-12-21
+
+**Status:** Implemented on `codex/user-metrics-collection` for review
+
 **Branch / Scope:** `user_metrics_collection`
 
 ---

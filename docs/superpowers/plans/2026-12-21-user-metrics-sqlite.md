@@ -12,6 +12,16 @@
 
 ---
 
+## Implementation record
+
+The implementation on `codex/user-metrics-collection` uses the SQLite types
+already supplied by the locked Node typings. A single admin component handles
+both metrics tabs. The runner integration test uses a simulated autohost.
+On Node 22.22.1 and 26.15.1 the build succeeded and Vitest reported 412
+passing tests with two local replay tests skipped. The original checklist
+below describes the proposed sequence, including the suggested test-first
+steps. For operational instructions see the [telemetry guide](../../MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#durable-user-metrics).
+
 ## Global Constraints
 
 - **Node runtime:** Upgrade `Dockerfile` Stage 4 to `node:26-bookworm-slim` (Bookworm glibc 2.36 for `ubuntu:24.04` runtime compatibility) and `.github/workflows/ci.yml` to `node-version: "26"`; use `DatabaseSync` from `node:sqlite` so local Node 22.22+ works identically.
