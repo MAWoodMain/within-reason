@@ -6,7 +6,7 @@ function binaryPath(packaged, resources, platform) {
   const ext = platform === 'win32' ? '.exe' : '';
   return packaged
     ? path.join(resources, 'launcher', 'within-reason-launcher' + ext)
-    : path.join(__dirname, '../native', 'within-reason-launcher' + ext);
+    : path.join(__dirname, '../native', platform, 'within-reason-launcher' + ext);
 }
 
 // Ignore engine output, including URLs and credentials. Only library discovery

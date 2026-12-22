@@ -37,9 +37,10 @@ npm ci
 npm test
 npm start
 npm run package
+npm run smoke
 ```
 
-The package script builds the Go executable, bundles the app icon and creates a Windows user installer or a Linux AppImage in desktop/dist. Build on the target OS. Keep the AppImage at a stable location and mark it executable. Linux browser link registration requires xdg-mime. Builds are unsigned by default.
+The package script builds the Go executable, bundles the app icon and creates a Windows user installer or a Linux AppImage in desktop/dist. Build on the target OS for release testing. Linux developers with Wine can also run npm run package:windows to cross-build an installer. The smoke test needs a graphical session and exercises the unpacked client against a loopback fixture, including restarting offline. Keep the AppImage at a stable location and mark it executable. Linux browser link registration requires xdg-mime. Builds are unsigned by default.
 
 Open Desktop, enter the HTTPS server origin and choose Open lobby. Loopback HTTP is supported for local development. The lobby uses the normal email code flow. The app remembers the last reachable server and uses a separate persistent browser profile for each server. Use Ctrl+Shift+H to return home or cancel a reconnect. Sign out in Account before leaving a shared machine.
 

@@ -1,0 +1,71 @@
+// Exercise the built native app with a private profile and a loopback lobby.
+// No real account, protocol registration or game process is needed.
+const { _electron } = require('playwright-core');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const path = require('node:path');
+const fs = require('node:fs');
+const { once } = require('node:events');
+const { execFileSync } = require('node:child_process');
+
+const windows = process.platform === 'win32';
+const folder = path.resolve(__dirname, '../../.test-sandbox');
+const unpacked = path.resolve(__dirname, '../dist', windows ? 'win-unpacked' : 'linux-unpacked');
+const executablePath = path.join(unpacked, windows ? 'Within Reason Desktop.exe' : 'within-reason-desktop');
+const launcher = path.join(unpacked, 'resources/launcher', 'within-reason-launcher' + (windows ? '.exe' : ''));
+
+async function smoke() {
+  assert.match(execFileSync(launcher, ['version'], {encoding:'utf8'}), /within-reason-launcher/);
+  fs.mkdirSync(folder, {recursive:true});
+  const profile = fs.mkdtempSync(path.join(folder, 'desktop-'));
+  const server = http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html');
+    res.setHeader('Set-Cookie', 'fixture=active; Max-Age=300; HttpOnly');
+    res.end('<title>Lobby</title><b>Sign in</b>');
+  }).listen(0, '127.0.0.1');
+  let app;
+  try {
+    await once(server, 'listening');
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    app = await _electron.launch({
+      executablePath, args:['--user-data-dir=' + profile], chromiumSandbox:true,
+      env:{...process.env, WITHIN_REASON_BAR_DIR:profile}
+    });
+    const page = await app.firstWindow();
+    page.setDefaultTimeout(10000);
+    await page.waitForFunction(() => !document.querySelector('#refresh').disabled &&
+      !document.querySelector('#library').textContent.includes('Looking'));
+    await page.fill('#origin', 'http://bad.example');
+    await page.click('#connect');
+    await page.waitForSelector('#notice:not([hidden])');
+    await page.fill('#origin', origin);
+    await page.click('#connect');
+    await page.waitForFunction(() => document.querySelector('#connect').disabled === false);
+    const state = await app.evaluate(async ({ BrowserWindow }) => {
+      const view = BrowserWindow.getAllWindows()[0].contentView.children[0];
+      return view.webContents.executeJavaScript(
+        '[document.title, typeof window.desktop, typeof window.require, navigator.userAgent.includes("WithinReasonDesktop/1"), document.cookie]'
+      );
+    });
+    assert.deepEqual(state, ['Lobby', 'undefined', 'undefined', true, '']);
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items[0].click());
+    await page.waitForFunction(value => document.querySelector('#origin').value === value, origin);
+    await app.close();
+    app = null;
+    await new Promise(resolve => server.close(resolve));
+    // Remembering an unreachable server must never block local play.
+    app = await _electron.launch({
+      executablePath, args:['--user-data-dir=' + profile], chromiumSandbox:true,
+      env:{...process.env, WITHIN_REASON_BAR_DIR:profile}
+    });
+    const offline = await app.firstWindow();
+    await offline.waitForSelector('#notice:not([hidden])');
+    assert.match(await offline.innerText('#notice'), /play offline/);
+    console.log('Packaged launcher, local controls, isolated lobby and offline recovery passed.');
+  } finally {
+    server.close();
+    if (app) await app.close();
+    fs.rmSync(profile, {recursive:true, force:true, maxRetries:3});
+  }
+}
+smoke().catch(error => { console.error(error); process.exitCode = 1; });

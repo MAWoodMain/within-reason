@@ -1,27 +1,65 @@
 {
-  "name":"within-reason-desktop",
-  "productName":"Within Reason Desktop",
-  "description":"Multiplayer lobbies and offline skirmishes for Within Reason",
-  "author":"Within Reason",
-  "version":"0.1.0-beta.1",
-  "private":true,
-  "main":"main.cjs",
-  "scripts":{
-    "prepare:app":"node prepare.cjs",
-    "start":"npm run prepare:app && electron .",
-    "test":"node --test test/*.test.cjs",
-    "package":"npm run prepare:app && electron-builder --x64 --publish never",
-    "unpacked":"npm run package -- --dir"
+  "name": "within-reason-desktop",
+  "productName": "Within Reason Desktop",
+  "description": "Multiplayer lobbies and offline skirmishes for Within Reason",
+  "author": "Within Reason",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "prepare:app": "node prepare.cjs",
+    "start": "npm run prepare:app && electron .",
+    "test": "node --test test/*.test.cjs",
+    "package": "npm run prepare:app && electron-builder --x64 --publish never",
+    "unpacked": "npm run package -- --dir",
+    "package:windows": "node prepare.cjs win32 && electron-builder --win --x64 --publish never",
+    "smoke": "node test/packaged.cjs"
   },
-  "build":{
-    "appId":"org.withinreason.desktop",
-    "files":["main.cjs","preload.cjs","lib/**/*","index.html","home.css","home.js","icon.png","server.json"],
-    "extraResources":[{"from":"native","to":"launcher"}],
-    "artifactName":"Within-Reason-${version}-${os}-${arch}.${ext}",
-    "icon":"icon.png",
-    "win":{"target":"nsis"},
-    "nsis":{"oneClick":false,"perMachine":false,"allowElevation":false},
-    "linux":{"target":"AppImage","category":"Game","executableName":"within-reason-desktop"}
+  "build": {
+    "appId": "org.withinreason.desktop",
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "lib/**/*",
+      "index.html",
+      "home.css",
+      "home.js",
+      "icon.png",
+      "server.json"
+    ],
+    "artifactName": "Within-Reason-${version}-${os}-${arch}.${ext}",
+    "icon": "icon.png",
+    "win": {
+      "target": "nsis",
+      "extraResources": [
+        {
+          "from": "native/win32",
+          "to": "launcher"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Game",
+      "executableName": "within-reason-desktop",
+      "syncDesktopName": true,
+      "extraResources": [
+        {
+          "from": "native/linux",
+          "to": "launcher"
+        }
+      ]
+    }
   },
-  "devDependencies":{"electron":"45.8.2","electron-builder":"26.18.0"}
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  },
+  "desktopName": "within-reason-desktop.desktop"
 }

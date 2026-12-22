@@ -11,9 +11,12 @@ if (origin && (new URL(origin).origin !== origin || !origin.startsWith('https://
 }
 fs.writeFileSync('server.json', JSON.stringify({origin}));
 fs.copyFileSync('../web/public/icon-512.png','icon.png');
-const binary = 'within-reason-launcher' + (process.platform === 'win32' ? '.exe' : '');
-fs.mkdirSync('native', {recursive:true});
-const output = path.resolve('native',binary);
-execFileSync('go',['build','-buildvcs=false','-trimpath','-o',output,'./cmd/within-reason-launcher'],{
-  cwd:'../launcher', stdio:'inherit', env:{...process.env, CGO_ENABLED:'0'}
+const target = process.argv[2] || process.platform;
+if (!['linux', 'win32'].includes(target)) throw Error('Unknown build target.');
+const binary = 'within-reason-launcher' + (target === 'win32' ? '.exe' : '');
+const native = path.resolve('native', target);
+fs.mkdirSync(native, {recursive:true});
+execFileSync('go',['build','-buildvcs=false','-trimpath','-o',path.join(native, binary),'./cmd/within-reason-launcher'],{
+  cwd:'../launcher', stdio:'inherit',
+  env:{...process.env, CGO_ENABLED:'0', GOARCH:'amd64', GOOS:target === 'win32' ? 'windows' : 'linux'}
 });
