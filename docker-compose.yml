@@ -11,6 +11,8 @@ services:
       TRUST_PROXY: "1"
       WITHIN_REASON_HOST_SECRET: "${WITHIN_REASON_HOST_SECRET:?Set WITHIN_REASON_HOST_SECRET before starting}"
       WITHIN_REASON_ADMIN_TOKEN: "${WITHIN_REASON_ADMIN_TOKEN:-}"
+      RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      WITHIN_REASON_EMAIL_FROM: "${WITHIN_REASON_EMAIL_FROM:-}"
       WITHIN_REASON_ARCHIVE_MAX_GB: "${WITHIN_REASON_ARCHIVE_MAX_GB:-10}"
       # Multi-lobby server pool & lifecycle (uses network_mode: host):
       # Default is 1 (uses UDP BAR_HOST_PORT, i.e. 8452).

@@ -46,6 +46,17 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 | `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies automatically close |
 | `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Seconds before host privileges migrate to another connected player after an unexpected disconnect |
 
+### Optional signup email delivery
+
+The email check runs separately from the lobby. Guest access works with both email settings unset. This check tests delivery only. It does not create accounts or enable sign-in.
+
+1. Verify a dedicated sending subdomain such as `auth.example.com` in Resend. Publish only the sending records shown for that domain and leave tracking disabled.
+2. Create a sending-only key scoped to that subdomain. Set `RESEND_API_KEY` and the bare sender address `WITHIN_REASON_EMAIL_FROM` (for example, `signup@auth.example.com`) in a private environment. Keep the key out of frontend settings, command arguments and Git.
+3. With the variables exported, run `npm run verify:email` from a development checkout. With a private environment file, build first and run `node --env-file=/path/to/private.env server/dist/src/email/verify.js`. Inside a built container with both settings configured, use `node /app/server/dist/src/email/verify.js`.
+4. Check the delivery event for `delivered@resend.dev` in Resend. The command sends a dummy code to the simulator and uses one email from the quota. A successful API request confirms acceptance. The simulator cannot verify inbox placement.
+
+Before exposing signup to players, implement expiring single-use challenges, limits on sends and verification attempts, and account storage. Use a fresh random request ID per challenge and reuse it only when retrying the same message.
+
 ## 2. Router Port Forwarding
 
 Forward **only** the UDP game port(s) on your router:
