@@ -43,7 +43,7 @@ function gadget:GameFrame(frame)
 		local wave = Spring.GetGameRulesParam("td_wave")
 		local metal = Spring.GetTeamResources(0,"metal")
 		Spring.SetGameRulesParam("td_test_result","built="..built.." wave="..wave.." metal="..math.floor(metal)..";",{public=true})
-		elseif frame == 185 then
+	elseif frame == 185 then
 		Spring.GameOver({0})
 	end
 end

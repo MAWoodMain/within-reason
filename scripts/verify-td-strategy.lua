@@ -70,6 +70,9 @@ local function checkBaseline(td)
 	if variant == "base" then
 		check(38,71,66017476)
 		check(40,75,131236944)
+	elseif variant == "current" and opts.td_wave_preset == "endless" then
+		check(38,76,53108156)
+		check(40,80,96473040)
 	end
 end
 local function watch(td)
