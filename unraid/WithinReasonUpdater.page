@@ -1,0 +1,69 @@
+Menu="Utilities"
+Tag="refresh"
+Title="Within Reason Updater"
+Icon="refresh"
+---
+<?php
+$wrDir = '/boot/config/plugins/within-reason-updater';
+$wr = @parse_ini_file("$wrDir/within-reason-updater.cfg", false, INI_SCANNER_RAW) ?: [];
+$wrRoot = '/var/run/within-reason-updater';
+$wrRows = @file("$wrRoot/inventory", FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+$wrEscape = static fn($value) => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$wrScan = @filemtime("$wrRoot/inventory");
+?>
+<h3>Discovered containers (<?=count($wrRows)?>)</h3>
+<p><?= $wrScan ? 'Last scan ' . date('Y-m-d H:i:s', $wrScan) : 'Waiting for the first scan' ?>.
+Scans local Docker containers every minute. Refresh to see changes.</p>
+<p>Review the image and match reasons before enabling a fork. Monitor downloads images without restarting.
+Automatic updates use the displayed repository and tag after the quiet period.</p>
+<form method="POST" action="/update.php" target="progressFrame">
+<input type="hidden" name="#file" value="within-reason-updater/within-reason-updater.cfg">
+<?php foreach ($wrRows as $wrRow):
+  [$wrKey, $wrName, $wrImage, $wrRun, $wrWhy] = explode("\t", $wrRow);
+  if (!preg_match('/^[a-f0-9]{64}$/D', $wrKey)) continue;
+  $wrOriginal = $wrName === 'within-reason' && in_array($wrImage, ['ghcr.io/mawoodmain/within-reason', 'ghcr.io/mawoodmain/within-reason:latest'], true);
+  $wrSuffix = $wrOriginal ? '' : '_' . $wrKey;
+  $wrState = "$wrRoot/$wrKey";
+  $wrStatus = @file("$wrState/status", FILE_IGNORE_NEW_LINES) ?: [];
+  $wrMode = $wr['MODE'.$wrSuffix] ?? 'paused';
+  $wrIdle = (int)($wr['IDLE'.$wrSuffix] ?? 300);
+  $wrHistory = @file("$wrState/history") ?: [];
+?>
+<hr>
+<h3><?= $wrEscape($wrName) ?></h3>
+<p><code><?= $wrEscape($wrImage) ?></code> &nbsp; · &nbsp; Matched by <?= $wrEscape($wrWhy) ?></p>
+<?php if ($wrRun === 'compose'): ?>
+<p>Managed by Docker Compose. Update this service through its project.</p>
+<?php elseif ($wrRun === 'pinned'): ?>
+<p>Image pinned by digest or ID. Choose a repository tag in Docker to enable updates.</p>
+<?php else: ?>
+<p><label>Update policy &nbsp;
+<select name="MODE<?=$wrSuffix?>" aria-label="Update policy for <?=$wrEscape($wrName)?>">
+<?php foreach (['paused'=>'Disabled', 'monitor'=>'Monitor only', 'auto'=>'Automatically update when idle'] as $key=>$label): ?>
+<option value="<?=$key?>" <?=$wrMode === $key ? 'selected' : ''?>><?=$label?></option>
+<?php endforeach; ?>
+</select></label> &nbsp; &nbsp;
+<label>Quiet period &nbsp;
+<select name="IDLE<?=$wrSuffix?>" aria-label="Quiet period for <?=$wrEscape($wrName)?>">
+<?php foreach ([300,600,900,1800] as $seconds): ?>
+<option value="<?=$seconds?>" <?=$wrIdle === $seconds ? 'selected' : ''?>><?=$seconds/60?> minutes</option>
+<?php endforeach; ?>
+</select></label></p>
+<?php if ($wrRun !== 'running'): ?>
+<p>Container inactive. The updater will leave it stopped.</p>
+<?php elseif ($wrMode !== 'paused'): ?>
+<p><strong><?= $wrEscape($wrStatus[1] ?? 'Waiting for a check') ?></strong> &nbsp; <?= $wrEscape($wrStatus[0] ?? '') ?></p>
+<p><?= $wrEscape($wrStatus[2] ?? '') ?></p>
+<?php endif; ?>
+<?php if ($wrHistory): ?>
+<details><summary>Recent deployments since boot</summary><pre><?= $wrEscape(implode('', array_slice($wrHistory, -10))) ?></pre></details>
+<?php endif; ?>
+<?php endif; ?>
+<?php endforeach; ?>
+<?php if (!$wrRows): ?>
+<p>No candidates yet. For a renamed fork, add the Docker label me.mawood.within-reason.discover=true and refresh after one minute.</p>
+<?php else: ?>
+<input type="submit" value="Apply">
+<?php endif; ?>
+<input type="button" value="Refresh" onclick="location.reload()">
+</form>

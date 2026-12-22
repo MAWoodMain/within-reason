@@ -1,0 +1,103 @@
+#!/bin/bash
+# Simulate Unraid and Docker, including an actual generated container request.
+set -eu
+cd "$(dirname "$0")"
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+export root
+export PATH="$root:$PATH"
+cp probe.js create.jq discover.jq "$root"
+for file in worker instance; do
+sed -e 's|/var/run/|./|g;s|/boot/config/plugins/|./|g;s|/var/local/emhttp/var.ini|./array|g;s|/usr/local/emhttp/webGui/scripts/notify|echo|g' "$file" > "$root/$file"
+done
+cd "$root"
+echo 'mdState="STARTED"' > array
+mkdir within-reason-updater
+cfg=within-reason-updater/within-reason-updater.cfg
+echo 'MODE="auto"' > "$cfg"
+digest=$(printf '%064d' 1)
+export digest
+cat > docker <<'MOCK'
+#!/bin/bash
+echo "$*" >> actions
+case "$*" in
+  'container ls -aq --no-trunc') echo fixtures;;
+  'container inspect fixtures') cat fixtures;;
+  'container inspect '*-previous) exit 1;;
+  'container inspect original'|'container inspect fork') echo '[{"Id":"original","HostConfig":{"NetworkMode":"br0","Binds":["/mnt/storage:/data"]},"Mounts":[{"Type":"bind","Destination":"/data","RW":true}],"Config":{"Labels":{},"Env":["GIT_SHA=abc","PORT=8453","EXTRA=abc"]},"NetworkSettings":{"Networks":{"br0":{"IPAMConfig":{"IPv4Address":"192.168.50.30"},"IPAddress":"192.168.50.30"}}}}]';;
+  'image inspect -f {{index'*) echo "${next-1}";;
+  'image inspect -f'*) echo "sha256:$digest";;
+  'image inspect old') echo '[{"Config":{"Env":["PORT=8453"]}}]';;
+  'image inspect sha256:'*) echo '[{"Config":{"Labels":{"me.mawood.within-reason.maintenance":"1"}}}]';;
+  'container inspect -f {{.Id}} {{.Image}}'*)
+    if [[ $5 == staging ]]; then echo "fork old registry.local:5000/dev/bar:next 1"
+    else echo "original old ghcr.io/mawoodmain/within-reason:latest ${protocol-1}"; fi;;
+  'container inspect -f {{.Id}} staging') echo fork;;
+  'inspect -f {{.State.Health.Status}}'*) echo healthy;;
+  'container inspect -f {{.Id}}'*) echo original;;
+  'inspect -f {{.Name}}'*) echo /within-reason-previous;;
+  'inspect -f {{.Image}}'*) echo "sha256:$digest";;
+  'exec -i '*status*) echo "${info-0 0 0 0}";;
+  'exec -i '*lock*) exit "${refuse-0}";;
+  'start original') exit 0;;
+  'start '*) exit "${fail-0}";;
+esac
+MOCK
+cat > curl <<'MOCK'
+#!/bin/bash
+cat > payload
+echo "{\"Id\":\"$digest\"}"
+MOCK
+echo 'exit 0' > sleep
+chmod +x curl docker sleep
+cat > fixtures <<'JSON'
+[
+  {"Name":"/within-reason","Config":{"Image":"ghcr.io/mawoodmain/within-reason:latest"},"State":{"Status":"running"}},
+  {"Name":"/staging","Config":{"Image":"registry.local:5000/dev/bar:next","Env":["WITHIN_REASON_HOST_SECRET=sentinel"]},"State":{"Status":"running"}},
+  {"Name":"/other","Config":{"Image":"postgres:17"},"State":{"Status":"running"}},
+  {"Name":"/Within_ReasonDemo","Config":{"Image":"local/demo:v1"},"State":{"Status":"exited"}},
+  {"Name":"/custom","Config":{"Image":"my/fork:v2","Labels":{"org.opencontainers.image.title":"Within Reason"}},"State":{"Status":"running"}},
+  {"Name":"/manual","Config":{"Image":"my/server","Labels":{"me.mawood.within-reason.discover":"true"}},"State":{"Status":"running"}},
+  {"Name":"/within-reason-previous","Config":{"Image":"my/within-reason"},"State":{"Status":"exited"}},
+  {"Name":"/frozen","Config":{"Image":"my/within-reason@sha256:abc"},"State":{"Status":"running"}}
+]
+JSON
+info="1 2 0 1" bash worker
+inventory=within-reason-updater/inventory
+[[ $(wc -l < "$inventory") == 6 ]]
+if grep -Eq 'sentinel|other|previous' "$inventory"; then exit 1; fi
+grep 'frozen.*pinned' "$inventory"
+grep 'Within_ReasonDemo.*stopped' "$inventory"
+key=$(awk '$2=="within-reason" {print $1}' "$inventory")
+forkKey=$(awk '$2=="staging" {print $1}' "$inventory")
+[[ -n $key && -n $forkKey && $forkKey != "$key" ]]
+if grep -E 'staging|registry.local|custom|manual|frozen' actions; then exit 1; fi
+protocol=0 bash worker
+refuse=2 bash worker
+echo 'MODE="monitor"' > "$cfg"
+bash worker
+if grep -q '^stop' actions; then exit 1; fi
+echo 'MODE="auto"' > "$cfg"
+bash worker
+jq -e '.NetworkingConfig.EndpointsConfig.br0.IPAMConfig.IPv4Address=="192.168.50.30" and .HostConfig.Binds==["/mnt/storage:/data"] and .Env[0]=="EXTRA=abc" and (.Env|length)==2' payload
+grep '^rm original' actions
+echo "original $(($(date +%s)-360)) $(date +%s)" > "within-reason-updater/$key/empty"
+protocol=0 next=0 bash worker
+grep 'original node - bootstrap' actions
+if fail=1 bash worker; then exit 1; fi
+grep '^start original' actions
+bash worker
+grep 'quarantined' "within-reason-updater/$key/status"
+echo "MODE_$forkKey=monitor" >> "$cfg"
+bash worker
+grep 'pull registry.local:5000/dev/bar:next' actions
+grep 'Monitoring only' "within-reason-updater/$forkKey/status"
+if grep 'stop -t 30 fork' actions; then exit 1; fi
+echo "MODE_$forkKey=auto" > "$cfg"
+bash worker
+grep 'rename fork staging-previous' actions
+jq -e '.Image=="registry.local:5000/dev/bar:next"' payload
+: > actions
+sed -i 's|registry.local:5000/dev/bar:next|registry.local:5000/another/bar:next|' fixtures
+bash worker
+if grep -E 'pull|exec|stop' actions; then exit 1; fi

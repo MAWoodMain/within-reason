@@ -1,0 +1,29 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+root=/var/run/within-reason-updater
+mkdir -p "$root"
+exec 8>"$root/discovery.lock"
+flock -n 8 || exit 0
+[[ $(grep -c '^mdState="STARTED"' /var/local/emhttp/var.ini) == 1 ]] || exit 0
+# Read metadata only. Do not execute anything in a newly discovered container.
+docker container ls -aq --no-trunc | xargs -r docker container inspect |
+  jq -r -f discover.jq > "$root/candidates"
+while IFS=$'\t' read -r name source status why; do
+  key=$(printf '%s\n%s' "$name" "$source" | sha256sum | cut -d' ' -f1)
+  printf '%s\t%s\t%s\t%s\t%s\n' "$key" "$name" "$source" "$status" "$why"
+done < "$root/candidates" > "$root/inventory.new"
+mv "$root/inventory.new" "$root/inventory"
+# Independent locks let a long download in one instance overlap another check.
+jobs_to_wait=()
+while IFS=$'\t' read -r key name source status why; do
+  if [[ $status == running ]]; then
+    /bin/bash instance "$key" "$name" "$source" 8>&- &
+    jobs_to_wait+=("$!")
+  fi
+done < "$root/inventory"
+flock -u 8
+result=0
+for pid in "${jobs_to_wait[@]}"; do wait "$pid" || result=1; done
+exit "$result"
