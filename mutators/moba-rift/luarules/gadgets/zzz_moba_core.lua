@@ -1132,6 +1132,7 @@ if gadgetHandler:IsSyncedCode() then
 			for i = 1, #visibleTeams do
 				local tid = visibleTeams[i]
 				local units = (Spring.GetTeamUnits and Spring.GetTeamUnits(tid)) or {}
+				table.sort(units)
 				for j = 1, #units do
 					local uid = units[j]
 					if isUnitAlive(uid) and moba.IsCommander(uid) then

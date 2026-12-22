@@ -575,6 +575,7 @@ describe('MutatorService', () => {
     expect(zipNames).toEqual([
       'language/en/zzz_within_reason_custom_units.json',
       'luarules/gadgets/zzz_mutator_buildoptions.lua',
+      'luarules/gadgets/zzz_wr_draft.lua',
       'luarules/gadgets/zzz_wr_telemetry.lua',
       'luaui/widgets/gui_wr_bug_report.lua',
       'luaui/widgets/gui_wr_custom_unit_shape_fallback.lua',
@@ -2457,6 +2458,7 @@ describe('MutatorService standalone units & validation', () => {
     expect([...featOnlyZip.names].sort()).toEqual([
       'luarules/configs/zzz_tier_start_config.lua',
       'luarules/gadgets/zzz_tier_start.lua',
+      'luarules/gadgets/zzz_wr_draft.lua',
       'luarules/gadgets/zzz_wr_telemetry.lua',
       'luaui/widgets/gui_wr_bug_report.lua',
       'luaui/widgets/gui_wr_custom_unit_shape_fallback.lua',
@@ -3461,6 +3463,7 @@ describe('MutatorService standalone units & validation', () => {
     expect(vanillaStd.spec.id).toMatch(/^custom-std-[0-9a-f]{12}$/);
     expect(vanillaStd.buffer.byteLength).toBeLessThan(32 * 1024);
     expect(listZipEntries(vanillaStd.archivePath)).toEqual([
+      'luarules/gadgets/zzz_wr_draft.lua',
       'luarules/gadgets/zzz_wr_telemetry.lua',
       'luaui/widgets/gui_wr_bug_report.lua',
       'luaui/widgets/gui_wr_custom_unit_shape_fallback.lua',

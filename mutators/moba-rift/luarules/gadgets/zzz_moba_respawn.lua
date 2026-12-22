@@ -174,6 +174,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 		initialScanDone = true
 		local allUnits = Spring.GetAllUnits() or {}
+		table.sort(allUnits)
 		for i = 1, #allUnits do
 			local uid = allUnits[i]
 			if isUnitAlive(uid) then

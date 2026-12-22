@@ -7,6 +7,14 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Select a tower to see its damage this wave alongside its lifetime total. During prep, you can review the wave that just ended.
 - The co-op recap shows damage share and average damage per wave for each leading tower type, both per tower and per metal spent. Towers built or sold during a wave count only for the part they played.
 
+## 2026-12-22 20:31 UTC — MOBA match consistency
+<!-- fix -->
+- MOBA now uses the same order on every computer when selecting champions and applying jungle buffs. This reduces one possible source of games falling out of sync.
+
+## 2026-12-22 20:28 UTC — Fairer commander placement
+<!-- fix -->
+- In Standard games with a placement draft, both sides now wait for all players to load before anyone picks a start spot. Spectators and bots do not hold up the draft.
+
 ## 2026-12-22 20:02 UTC — Tower Defense targeting
 <!-- feature -->
 - Select one tower or a group and use the Target arrows to prioritize the lowest health, first or last along the route, or closest or furthest from each tower. Auto keeps the usual targeting.

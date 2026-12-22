@@ -570,6 +570,7 @@ local function applyTeamBuffsToSide(side)
 	for i = 1, #teams do
 		local units = spGetTeamUnits(teams[i])
 		if units then
+			tableSort(units)
 			for j = 1, #units do
 				applyTeamBuffsToUnit(units[j], side)
 			end
@@ -1720,6 +1721,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 			end
 			local teamUnits = spGetTeamUnits(killerTeam)
 			if teamUnits then
+				tableSort(teamUnits)
 				for i = 1, #teamUnits do
 					local u = teamUnits[i]
 					if isCommander(u) then
@@ -1740,6 +1742,7 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 			end
 			local teamUnits = spGetTeamUnits(killerTeam)
 			if teamUnits then
+				tableSort(teamUnits)
 				for i = 1, #teamUnits do
 					local u = teamUnits[i]
 					if isCommander(u) then
