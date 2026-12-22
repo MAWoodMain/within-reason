@@ -39,7 +39,7 @@ TOWERS = (
     Tower("Spool Spinner", "Rapid bursts against tight ground packs.",
           "splash", 180, 2, 285, 92, 0.56, 106, 980),
     Tower("Confetti Mortar", "Long arcing shots scatter wide bursts of confetti.",
-          "splash", 300, 3, 720, 320, 1.65, 166, 450),
+          "splash", 300, 3, 720, 440, 1.35, 166, 450),
     Tower("Rivet Press", "Heavy single hits punch through armored floats.",
           "heavy", 420, 3, 820, 880, 1.9, 12, 1800),
     Tower("Kite Reel", "Tracking cable hooks target airborne kites.",
@@ -150,7 +150,7 @@ def tower_weapon(unit):
                       flighttime=2, smoketrail=False, cylinderTargeting=1,
                       castshadow=False, model="zzz_skyfair_kitehook.s3o")
     elif mortar:
-        fields.update(hightrajectory=1, gravityaffected=True, size=4, rgbcolor="0.95 0.47 0.23")
+        fields.update(hightrajectory=0, gravityaffected=True, size=4, rgbcolor="0.95 0.47 0.23")
     else:
         fields.update(thickness=2.6 if spinner else 1.8, corethickness=0.68,
                       beamtime=0.08, beamttl=3, beamdecay=0.7, minintensity=1,

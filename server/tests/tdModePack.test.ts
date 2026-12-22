@@ -715,6 +715,14 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(pyCheck).toBe('');
   });
 
+  it('keeps the Skyfair mortar on a short arc with unchanged ground splash and no air damage', () => {
+    const mortar = fs.readFileSync(path.join(MUTATORS_DIR, 'units/zzz_skyfair_confettimortar/units/zzz_skyfair_confettimortar.lua'), 'utf8');
+    for (const field of ['hightrajectory = 0', 'gravityaffected = true', 'weaponvelocity = 450', 'areaofeffect = 166',
+      'default = 440', 'vtol = 0', 'onlytargetcategory = "SURFACE"']) {
+      expect(mortar).toContain(field);
+    }
+  });
+
   it('expands verify-td scenario groups to unique individual scenarios without duplicates', () => {
     const runList = (args: string[]) =>
       execFileSync(

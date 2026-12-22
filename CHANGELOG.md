@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 15:00 UTC — Faster Confetti Mortar Hits
+- Skyfair’s Confetti Mortar fires in a lower arc so its shells reach moving packs sooner, especially around corners.
+
 ## 2026-12-22 13:51 UTC — Drag to Build in Tower Defense
 - Click and drag to preview a straight row of towers in any Tower Defense mode. Green spaces show what you can build and the preview shows the total cost and metal left.
 - Release to build from the starting end, skipping blocked spaces and stopping when you run out of metal. Hold Shift to place another row or press Esc to cancel.

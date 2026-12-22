@@ -69,7 +69,7 @@ return {
           vtol = 0,
         },
         explosiongenerator = "custom:zzz_skyfair_confettimortar_impact",
-        hightrajectory = 1,
+        hightrajectory = 0,
         gravityaffected = true,
         size = 4,
         rgbcolor = "0.95 0.47 0.23",
