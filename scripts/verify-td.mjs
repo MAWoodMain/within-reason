@@ -233,6 +233,7 @@ async function runHeadlessTdMatch({
   observerFileName,
   observerLua,
   extraZipEntries = [],
+  fixedSeed,
   modOptions,
   timeoutMs,
   env,
@@ -375,6 +376,7 @@ async function runHeadlessTdMatch({
       `    GameType=${obsGameType};`,
       `    Mapname=${mapName};`,
       '    StartPosType=0;',
+      ...(fixedSeed ? [`    FixedRNGSeed=${fixedSeed};`] : []),
       '    IsHost=1;',
       '    HostIP=127.0.0.1;',
       '    HostPort=0;',
@@ -3224,6 +3226,33 @@ async function runVersusScenario(env, count) {
   return { id, ok, elapsedSec: result.elapsedSec };
 }
 
+async function runStrategy(env, opts) {
+  const { experiment } = await import('./td-experiment.mjs');
+  const sky = opts.strategy.startsWith('sky');
+  if (!['standard_30','endless'].includes(opts.preset) || !['normal','hard','insane'].includes(opts.difficulty))
+    throw Error('Invalid trial preset or difficulty');
+  if (!sky && (opts.preset !== 'endless' || opts.difficulty !== 'normal') && !['base','current'].includes(opts.variant))
+    throw Error('Classic tuning trials require Normal Endless');
+  const id = 'td-strategy-' + opts.strategy + '-' + opts.variant;
+  const result = await runHeadlessTdMatch({
+    scenarioId: id, label: id, observerFileName: 'zzz_verify_td_strategy.lua',
+    ...experiment(repoRoot, opts),
+    modOptions: {
+      ...(sky ? SKYFAIR_OPTIONS : { td_layout: 'serpentine', td_creep_pack: 'builtin' }),
+      td_wave_preset: opts.preset, td_difficulty: opts.difficulty, td_start_metal: '600',
+      ...(opts.allPacks ? {td_creep_pack: 'all'} : {}),
+      td_lives: '20', td_prep_mode: 'timed', td_prep_seconds: '20',
+    },
+    timeoutMs: 1200000, env: { ...env, mapName: sky ? PIER_MAP.name : env.mapName },
+  });
+  const errors = scanInfologErrors(result.infolog);
+  for (const line of result.infolog.split('\n')) if (line.includes('TRIAL_')) console.log(line);
+  if (errors.length) console.error(errors.slice(0, 5));
+  if (result.timedOut) console.error('Inconclusive: timeout');
+  const ok = !result.timedOut && !errors.length && result.infolog.includes('TRIAL_DONE ');
+  return { id, ok, elapsedSec: result.elapsedSec };
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   let keepSandbox = false;
@@ -3231,6 +3260,7 @@ async function main() {
   let listScenarios = false;
   let maxWaves = 50;
   let maxFrames = 95_000;
+  const trial = { strategy: 'mixed', variant: 'base', limit: 45, policy: 'none', preset: 'endless', difficulty: 'normal' };
   const rawFilters = [];
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -3241,6 +3271,7 @@ async function main() {
           'Usage: npm run verify:td -- [scenario ...] [options]',
           '',
           'Scenarios:',
+          '  td-strategy        Opt-in controlled trial (see docs/TD_BALANCE_PLAN.md)',
           '  td-versus          Two to four isolated lanes, elimination and sabotage [alias: versus]',
           '  td-mechanics        Core TD mechanics in real spring-headless [alias: mechanics]',
           '  td-balance-endless  Smart bot endless survival balance playtest [alias: balance, endless]',
@@ -3248,6 +3279,13 @@ async function main() {
           '  td-ui-audit         Exhaustive real BYAR .sdp widget & audio audit [alias: ui, audit]',
           '',
           'Options:',
+          '  --strategy <name>   entrance, late, central, spread, heavy, mixed, sale or sky',
+          '  --variant <name>    Isolated strategy experiment (default: base)',
+          '  --preset <name>     endless (default) or standard_30 for td-strategy',
+          '  --difficulty <name> normal (default), hard or insane for td-strategy',
+          '  --all-packs         Include Classic creeps in a Skyfair strategy trial',
+          '  --policy <name>     Ability policy for Classic trials (none, fixed, ready)',
+          '  --replay <path>     Approximate TD orders from a local Recoil v5 demo',
           '  --max-waves <N>     Safety wave cap for endless balance run (default: 50)',
           '  --max-frames <N>    Safety frame cap for endless balance run (default: 60000)',
           '  --keep-sandbox      Keep .test-sandbox/td-verify/<run> dirs after run',
@@ -3268,7 +3306,17 @@ async function main() {
       listScenarios = true;
       continue;
     }
+    if (arg === '--all-packs') {
+      trial.allPacks = true;
+      continue;
+    }
+    if (['--strategy', '--variant', '--replay', '--policy', '--preset', '--difficulty'].includes(arg)) {
+      if (!argv[i+1] || argv[i+1].startsWith('-')) throw Error('Missing value for ' + arg);
+      trial[arg.slice(2)] = argv[++i];
+      continue;
+    }
     if (arg === '--max-waves') {
+      trial.limit = Number(argv[i + 1]);
       const n = Number(argv[++i]);
       if (Number.isFinite(n) && n >= 10) maxWaves = Math.floor(n);
       continue;
@@ -3318,6 +3366,7 @@ async function main() {
     ],
   };
   const individualIds = new Set([
+    'td-strategy',
     ...versusIds,
     'td-mechanics',
     'td-balance-endless',
@@ -3346,6 +3395,7 @@ async function main() {
     }
   }
 
+  if (trial.allPacks && !trial.strategy.startsWith('sky')) throw Error('--all-packs requires a Skyfair strategy');
   if (listScenarios) {
     for (const id of selected) {
       console.log(id);
@@ -3372,7 +3422,8 @@ async function main() {
     process.exit(0);
   }
 
-  const skyfairOnly = selected.every((id) => id.startsWith('td-skyfair'));
+  const skyfairOnly = selected.every((id) => id.startsWith('td-skyfair') ||
+    (id === 'td-strategy' && trial.strategy.startsWith('sky')));
   const mapName = skyfairOnly
     ? PIER_MAP.name
     : findMapInstalled(barDataDir, assetCacheDir);
@@ -3406,7 +3457,9 @@ async function main() {
 
   const results = [];
   for (const id of selected) {
-    if (versusIds.includes(id)) {
+    if (id === 'td-strategy') {
+      results.push(await runStrategy(env, trial));
+    } else if (versusIds.includes(id)) {
       results.push(await runVersusScenario(env, Number(id.at(-1))));
     } else if (id === 'td-mechanics') {
       results.push(await runMechanicsScenario(env));

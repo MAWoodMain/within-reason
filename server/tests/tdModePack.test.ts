@@ -726,6 +726,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
         .split(/\r?\n/)
         .filter(Boolean);
 
+    expect(runList(['td-strategy', '--strategy', 'mixed', '--variant', 'pb15'])).toEqual(['td-strategy']);
     const skyfairAll = runList(['skyfair-all']);
     expect(skyfairAll).toEqual([
       'td-skyfair-mortar',
@@ -798,6 +799,15 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
           'assert(computeWaveBountyMult(10, 1.0) >= 1.40 and computeWaveBountyMult(10, 1.0) <= 1.50, "W10 bountyMult")',
           'assert(computeWaveBountyMult(20, 1.0) >= 1.70 and computeWaveBountyMult(20, 1.0) <= 1.90, "W20 bountyMult")',
           'assert(computeWaveBountyMult(30, 1.0) >= 1.95 and computeWaveBountyMult(30, 1.0) <= 2.25, "W30 bountyMult")',
+          // Standalone Lua uses doubles. Recoil uses single precision, checked by the strategy observer.
+          'local function checkWave(w, bodies, hp)',
+          '  local p, n = buildWavePlan(w), 0',
+          '  for _, entry in ipairs(p.entries) do n = n + entry.count end',
+          '  assert(n == bodies and p.totalHp == hp, "W" .. w .. " baseline changed " .. n .. "/" .. p.totalHp)',
+          'end',
+          'checkWave(30, 48, 16687110)',
+          'checkWave(38, 71, 66017483)',
+          'checkWave(40, 75, 131237062)',
           'local diffBounty = catalog.difficulty.bountyMult',
           'local cumMetal = catalog.difficulty.startMetal',
           'local hpByWave, metalByWave = {{}}, {{}}',
