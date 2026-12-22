@@ -74,7 +74,7 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
     } else if (local && ['modoptions','mapoptions','restrict'].includes(parent)) {
       // These may include player-controlled scripts or encoded metadata.
       // Only for trusted, restricted local diagnosis with original asset access.
-      if (/password|accountid|token|hostip|countrycode|playername|server_match_id|^date_/i.test(key)) continue;
+      if (/password|accountid|token|hostip|countrycode|playername|server_match_id/i.test(key)) continue;
     } else if (parent === 'modoptions') {
       // No arbitrary metadata, embedded scripts or free-text options.
       if (!/^(draft_mode|deathmode|teamcolors_anonymous_mode|quick_start|comrespawn|nowasting|transportenemy|allowpausegameplay|coop|evocom|startmetal|startenergy)$/.test(key)) continue;

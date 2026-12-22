@@ -6,7 +6,7 @@ function fixture(extra: Buffer[] = []) {
   const script = Buffer.from([
     '[game]', '{', 'hostip=secret;', 'server_match_id=secret;', '[player0]', '{',
     'name=Zephyr;', 'accountid=secret;', 'team=0;', '}', '[modoptions]', '{',
-    'tweakdefs=secret;', 'draft_mode=secret;', 'secret=1;', '}', '}',
+    'tweakdefs=secret;', 'date_year=2026;', 'draft_mode=secret;', 'secret=1;', '}', '}',
   ].join('\n'));
   const compressed = deflateSync(script);
   const setup = Buffer.concat([Buffer.from([52,0,0,0,0]),compressed,Buffer.alloc(132)]);
@@ -70,7 +70,7 @@ it('keeps rules and unnamed Lua only in the private local playback mode', async 
       expect(data.includes(privateValue)).toBe(false);
     }
   }
-  for (const marker of ['mock-game-rule','tweakdefs=secret;']) {
+  for (const marker of ['mock-game-rule','tweakdefs=secret;', 'date_year=2026;']) {
     expect(strict.includes(marker)).toBe(false);
     expect(local.includes(marker)).toBe(true);
   }

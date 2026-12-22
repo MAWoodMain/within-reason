@@ -43,7 +43,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       await redactReplay(...process.argv.slice(2));
       console.log('Private derivative created. Keep it local. The original is unchanged.');
       if (process.argv[2] === '--local-playback') {
-        console.warn('Treat this file as personal data. Lua and game settings may contain identifying details.');
+        console.warn('Treat this file as personal data. Game dates, Lua and settings may contain identifying details.');
       } else if (process.argv[2] === '--experimental-demo') {
         console.warn('Experimental only. Removing game messages can change simulation outcomes.');
       }
