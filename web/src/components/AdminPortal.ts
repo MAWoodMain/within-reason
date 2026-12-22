@@ -850,7 +850,9 @@ export class AdminPortal {
         el('h3', { className: 'admin-section-heading', text: 'Admin Sign In' }),
         el('p', {
           className: 'field-hint',
-          text: 'Authenticate with WITHIN_REASON_ADMIN_TOKEN to view archived matches and bug reports.',
+          text: this.accountsEnabled
+            ? 'Sign in from the lobby with an admin account. For initial setup or recovery, enter the server admin token here.'
+            : 'Authenticate with WITHIN_REASON_ADMIN_TOKEN to view archived matches and bug reports.',
         }),
         form,
       );

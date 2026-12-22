@@ -84,6 +84,9 @@ it('requires a verified account, enforces independent permissions and demotes a 
   expect((await api(adminPath, adminOnly, a.cookie, {}, 'PATCH')).ok).toBe(false);
   expect((await api(adminPath, adminOnly, '', bootstrap, 'PATCH')).ok).toBe(true);
   expect((await api('rooms/custom', body, a.cookie)).status).toBe(403);
+  expect(await (await api('admin/auth/status', undefined, a.cookie)).json()).toMatchObject({
+    accountsEnabled: true, authenticated: true, authMethod: 'account',
+  });
   const list = await (await api('admin/accounts', undefined, a.cookie)).json() as { accounts: PlayerAccount[] };
   expect(list.accounts).toHaveLength(2);
   const target = 'admin/accounts/' + b.id;
@@ -99,8 +102,9 @@ it('requires a verified account, enforces independent permissions and demotes a 
   expect((await api(room + '/join', {})).status).toBe(401);
   const bearer = { authorization: 'Bearer ' + hostToken };
   expect((await api(room, undefined, a.cookie, bearer)).status).toBe(401);
+  expect((await api(room + '/join', {}, a.cookie, { 'sec-fetch-site': 'same-site' })).status).toBe(403);
   const joined = await (await api(room + '/join', { displayName: 'Spoof' }, a.cookie)).json() as { state: RoomState; memberId: string; joinToken: string };
-  expect(joined.state.members[1].displayName).not.toBe('Spoof');
+  expect(joined.state.members[1].displayName).toBe('Echo_2');
   const ws = new WebSocket(base.replace('http', 'ws') + '/ws?room=' + roomId + '&token=' + joined.joinToken,
     { headers: { cookie: a.cookie } });
   await once(ws, 'open');
@@ -112,9 +116,12 @@ it('requires a verified account, enforces independent permissions and demotes a 
     await api(adminPath, { admin: false, can_host: true }, a.cookie, {}, 'PATCH');
     expect(app.roomManager.getMemberRole(roomId, joined.memberId)?.isHost).toBe(true);
     expect((await api('admin/accounts', undefined, a.cookie)).ok).toBe(false);
+    const launch = room + '/launch?token=' + joined.joinToken;
+    expect((await api(launch)).status).not.toBe(401);
     const closed = once(ws, 'close');
     await api('account/logout', {}, a.cookie);
-    expect((await closed)[0]).toBe(4003);
+    expect((await closed)[0]).toBe(4001);
+    expect((await api(launch)).status).toBe(401);
   } finally { ws.terminate(); }
 });
 
@@ -136,7 +143,9 @@ it('persists identity and sessions, signs back in without naming again and revok
   expect(await status(second)).toBeNull();
   clock += 61_000;
   const third = session(await api('account/verify', await challenge('user@example.org')));
-  clock += 31 * 86400000;
+  clock += 30 * 86400000 - 1;
+  expect((await status(third))?.id).toBe(a.id);
+  clock += 1;
   expect(await status(third)).toBeNull();
 });
 

@@ -789,6 +789,11 @@ export class LobbyApp {
         }
       },
       onError: (code, message) => {
+        if (code === 'SESSION_EXPIRED') {
+          if (this.session) removeSavedRoomToken(this.session.roomId);
+          window.location.reload();
+          return;
+        }
         if (code === 'ROOM_CLOSED' || code === 'KICKED') {
           const closedRoomId = this.session?.roomId;
           if (

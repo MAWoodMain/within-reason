@@ -874,6 +874,16 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       !room.idleSince || !(Date.parse(room.idleSince) <= since),
     ),
   );
+  if (accounts) {
+    app.use('/api', (req, res, next) => {
+      const site = req.headers['sec-fetch-site'];
+      if (site && site !== 'same-origin' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        res.status(403).json({ message: 'Use this site to make changes.' });
+        return;
+      }
+      next();
+    });
+  }
   app.use(maintenance.middleware);
 
   const defaultJsonParser = express.json({ limit: '1mb' });
@@ -889,18 +899,21 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     defaultJsonParser(req, res, next);
   });
 
+  // Recheck after asynchronous map lookups, replay downloads or parsing.
+  function verifiedHostName(req: Request, legacyName?: string) {
+    if (!accounts) return legacyName;
+    const user = accounts.current(req);
+    if (!user?.can_host) throw new AccountError(user ? 403 : 401, 'Hosting permission required.');
+    return user.name;
+  }
+
   const requireHostAuthPreUpload = async (
     req: Request,
     res: Response,
     next: NextFunction,
   ): Promise<void> => {
     if (accounts) {
-      const user = accounts.current(req);
-      if (!user?.can_host) {
-        res.status(user ? 403 : 401).json({ message: 'Hosting permission required.' });
-        return;
-      }
-      res.locals.hostName = user.name;
+      verifiedHostName(req);
       next();
       return;
     }
@@ -1075,7 +1088,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   if (accounts) {
     app.use('/api/account', (req, res, next) => {
       res.set('Cache-Control', 'no-store');
-      if (!req.is('application/json') || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
+      if (!req.is('application/json')) {
         res.status(403).json({ message: 'Use this site to sign in.' });
         return;
       }
@@ -1195,7 +1208,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (!hasAnyAuthenticatedDownloadAccess(req)) {
           sendUnauthorized(
             res,
-            'Sign in as host or join a room to download the launcher',
+            accounts ? 'Sign in to download the launcher' : 'Sign in as host or join a room to download the launcher',
           );
           return;
         }
@@ -1946,7 +1959,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
     const created = roomManager.createCustomRoom({
       passcode,
-      hostName: res.locals.hostName ?? hostName,
+      hostName: verifiedHostName(req, hostName),
       hostPort,
       maxAIsPerWorker,
       title: typeof req.body?.title === 'string' ? req.body.title : undefined,
@@ -2183,7 +2196,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           passcode,
           title,
           targetFrame,
-          hostName: res.locals.hostName ?? hostName,
+          hostName: verifiedHostName(req, hostName),
           hostPort,
           maxAIsPerWorker,
         });
@@ -2285,6 +2298,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           maxDecompressedBytes,
         );
 
+        if (accounts && !resolveRoomMemberAuth(req, roomId)) {
+          throw new AccountError(401, 'Sign in to edit the lobby.');
+        }
         const state = roomManager.replaceReplay(roomId, {
           parsedReplay,
           demoBuffer,
@@ -2855,7 +2871,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     for (const client of clients) {
       const user = accounts.owner(client.roomId, client.memberId);
       if (!user || (!user.can_host && roomManager.getMemberRole(client.roomId, client.memberId)?.isHost)) {
-        client.ws.close(4003, 'Sign-in expired or hosting access removed');
+        client.ws.close(4001, 'Sign in again to play.');
       }
     }
   }
@@ -2895,7 +2911,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           if (accounts) {
             const user = accounts.owner(roomId, auth.memberId, _req);
             if (!user || (!user.can_host && roomManager.getMemberRole(roomId, auth.memberId)?.isHost)) {
-              ws.close(4003, 'Sign-in expired or hosting access removed');
+              ws.close(4001, 'Sign in again to play.');
               return;
             }
           }

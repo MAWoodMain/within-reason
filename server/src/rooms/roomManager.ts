@@ -2313,7 +2313,7 @@ export class RoomManager {
 
     room.members.set(memberId, {
       memberId,
-      displayName: cleanName,
+      displayName: this.ensureUniqueSanitizedName(room, cleanName),
       isHost: false,
       isEditor: false,
       ready: false,

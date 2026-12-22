@@ -20,3 +20,6 @@ docker-compose.yml
 # Private deployment configuration
 **/.env
 **/.env.*
+
+# Player accounts and SQLite sidecars
+**/accounts.sqlite*

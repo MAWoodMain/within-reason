@@ -708,7 +708,6 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   // Fail closed on ALL /api/admin/* endpoints when adminToken is unset
   adminRouter.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (deps.accounts) res.setHeader('X-Account-Management', 'enabled');
     if (!adminToken || !adminCookieSigner) {
       res.status(503).json({
         error: 'ADMIN_NOT_CONFIGURED',
@@ -726,6 +725,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         res.setHeader('Cache-Control', 'no-store');
+        const config = deps.accounts ? { configured: true, accountsEnabled: true } : { configured: true };
         const bearer = extractBearerHeader(req);
         if (bearer.present) {
           const ip = getClientIp(req);
@@ -740,7 +740,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
           ) {
             authRateLimiter.recordHostSuccess(ip);
             res.json({
-              configured: true,
+              ...config,
               authenticated: true,
               authMethod: 'bearer',
             });
@@ -757,13 +757,13 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
         }
 
         if (deps.accounts?.current(req)?.admin) {
-          res.json({ configured: true, authenticated: true, authMethod: 'account' });
+          res.json({ ...config, authenticated: true, authMethod: 'account' });
           return;
         }
         const cookieCheck = adminCookieSigner!.verifyRequestCookie(req);
         if (cookieCheck.valid) {
           res.json({
-            configured: true,
+            ...config,
             authenticated: true,
             authMethod: 'cookie',
           });
@@ -775,7 +775,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
         }
 
         res.json({
-          configured: true,
+          ...config,
           authenticated: false,
         });
       } catch (err) {
@@ -901,7 +901,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       res.json({ accounts: accounts.list() });
     });
     adminRouter.patch('/accounts/:id', (req, res) => {
-      if (!req.is('application/json') || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
+      if (!req.is('application/json')) {
         res.status(403).json({ message: 'Use the admin portal to edit permissions.' });
         return;
       }

@@ -200,7 +200,7 @@ function buildLauncherDownloadBody(
     body.append(
       el('p', {
         className: 'launcher-unlock-notice',
-        text: 'Sign in as host or join a room to unlock direct launcher downloads.',
+        text: 'Sign in to unlock direct launcher downloads.',
       }),
     );
   }
@@ -216,7 +216,7 @@ function buildLauncherDownloadBody(
           ? {
               'aria-disabled': 'true',
               tabindex: '-1',
-              title: 'Sign in as host or join a room to unlock direct downloads',
+              title: 'Sign in to unlock direct downloads',
             }
           : {}),
       },

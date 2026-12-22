@@ -23,3 +23,6 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# Player accounts and SQLite sidecars
+**/accounts.sqlite*

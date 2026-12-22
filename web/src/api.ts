@@ -794,6 +794,12 @@ export class RoomSocketClient {
         this.handlers.onConnectionChange('closed');
         return;
       }
+      if (event.code === 4001) {
+        this.closedByUser = true;
+        this.handlers.onConnectionChange('closed');
+        this.handlers.onError('SESSION_EXPIRED', event.reason);
+        return;
+      }
       // 4003 (kicked by host) or 1000 normal close from server shouldn't spin forever
       if (event.code === 4003) {
         this.closedByUser = true;
@@ -905,9 +911,7 @@ export async function fetchAdminAuthStatus(): Promise<AdminAuthStatusResponse> {
     credentials: 'same-origin',
   });
   try {
-    const status = await parseJsonResponse<AdminAuthStatusResponse>(res);
-    if (res.headers?.get?.('X-Account-Management') === 'enabled') status.accountsEnabled = true;
-    return status;
+    return await parseJsonResponse<AdminAuthStatusResponse>(res);
   } catch (err) {
     if (
       err instanceof ApiError &&
