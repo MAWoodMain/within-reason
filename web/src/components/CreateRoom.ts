@@ -1,7 +1,7 @@
 import { isDesktopClient } from '../desktop.js';
 import {
   TD_DIFFICULTIES,
-  TD_LAYOUTS,
+  TD_DEFAULT_MOD_OPTIONS,
   SKYFAIR_OPTIONS,
   SKYFAIR_UNITS,
   TD_VERSUS_LOCKED_OPTIONS,
@@ -9,7 +9,6 @@ import {
   TD_WAVE_PRESETS,
   type RoomState,
   type TdDifficultyId,
-  type TdLayoutId,
   type TdVariant,
   type TdWavePresetId,
 } from '@within-reason/shared';
@@ -125,7 +124,6 @@ export class CreateRoomView {
   private tdSkyfair = false;
   private tdVariant: TdVariant = 'coop';
   private tdSabotage = false;
-  private tdLayout: TdLayoutId = 'serpentine';
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
   private hostSecret = '';
@@ -875,7 +873,10 @@ export class CreateRoomView {
     });
 
     const versus = this.tdVariant === 'versus';
-    const layoutId = versus ? TD_VERSUS_LOCKED_OPTIONS.td_layout : this.tdLayout;
+    const skyfair = !versus && this.tdSkyfair;
+    const layoutId = versus
+      ? TD_VERSUS_LOCKED_OPTIONS.td_layout
+      : skyfair ? SKYFAIR_OPTIONS.td_layout : TD_DEFAULT_MOD_OPTIONS.td_layout;
     const modeName = versus ? 'Versus' : 'Co-op';
     const variantGroup = el('div', {
       className: 'segmented-tabs',
@@ -921,7 +922,7 @@ export class CreateRoomView {
         className: 'td-hero-desc',
         text: versus
           ? '2–4 players defend their own lanes with separate metal and lives. Survive endless waves to be the last player standing.'
-          : 'Five layouts • Shared defenses • Tower ranks and abilities',
+          : 'Build defenses together. You can change the map in the lobby.',
       }),
       el(
         'div',
@@ -956,46 +957,6 @@ export class CreateRoomView {
       this.tdTitle = titleInput.value;
     });
     titleGroup.append(titleInput);
-
-    // Arena Layout selector
-    const layoutFieldset = el(
-      'fieldset',
-      { className: 'fieldset td-fieldset' },
-      el('legend', { className: 'field-label', text: 'Arena Track Layout' }),
-    );
-    const layoutGrid = el('div', { className: 'td-choice-grid' });
-    for (const layout of TD_LAYOUTS) {
-      const radio = el('input', {
-        className: 'td-choice-radio',
-        attrs: {
-          type: 'radio',
-          name: 'tdLayout',
-          value: layout.id,
-          ...(this.tdLayout === layout.id ? { checked: '' } : {}),
-        },
-      });
-      radio.checked = this.tdLayout === layout.id;
-      radio.addEventListener('change', () => {
-        if (radio.checked) {
-          this.tdLayout = layout.id;
-          mapBadge.textContent = `${tdMapForLayout(layout.id).name} • Co-op`;
-        }
-      });
-      layoutGrid.append(
-        el(
-          'label',
-          { className: 'td-choice-card' },
-          radio,
-          el(
-            'span',
-            { className: 'td-choice-content' },
-            el('strong', { className: 'td-choice-title', text: layout.name }),
-            el('span', { className: 'td-choice-desc', text: layout.description }),
-          ),
-        ),
-      );
-    }
-    layoutFieldset.append(layoutGrid);
 
     // Wave Preset selector
     const waveFieldset = el(
@@ -1102,7 +1063,6 @@ export class CreateRoomView {
       );
       button.addEventListener('click', () => {
         this.tdSkyfair = skyfair;
-        this.tdLayout = skyfair ? 'whaletail_pier' : 'serpentine';
         this.tdWavePreset = skyfair ? 'quick_15' : 'standard_30';
         this.tdDifficulty = 'normal';
         this.render();
@@ -1122,7 +1082,7 @@ export class CreateRoomView {
       form.append(packs);
     }
     form.append(row);
-    if (!versus) form.append(layoutFieldset, waveFieldset);
+    if (!versus) form.append(waveFieldset);
     form.append(diffFieldset, submitBtn);
 
     form.addEventListener('submit', async (e) => {
@@ -1135,7 +1095,6 @@ export class CreateRoomView {
       const passcode = passcodeInput.value;
 
       const diffInfo = getTdDifficultyInfo(this.tdDifficulty);
-      const skyfair = !versus && this.tdSkyfair;
 
       this.busy = true;
       this.errorMessage = '';
@@ -1152,7 +1111,7 @@ export class CreateRoomView {
           ...(skyfair ? { enabledCustomUnits: SKYFAIR_UNITS } : {}),
           modOptions: {
             ...(skyfair ? SKYFAIR_OPTIONS : {}),
-            td_layout: this.tdLayout,
+            td_layout: layoutId,
             td_difficulty: this.tdDifficulty,
             td_wave_preset: this.tdWavePreset,
             td_start_metal: String(diffInfo.startMetal),

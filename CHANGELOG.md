@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 19:21 UTC — Faster Co-op Tower Defense setup
+- Co-op starts on the default map for your chosen pack. You can change the map in the lobby.
+
 ## 2026-12-22 19:16 UTC — Simpler game hosting
 - Host Game uses your account name automatically and groups the lobby title and optional passcode together.
 - Choose Co-op or Versus directly at the top of Tower Defense setup.

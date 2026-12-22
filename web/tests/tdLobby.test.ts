@@ -7,6 +7,7 @@ import {
   TD_DOMAINS,
   TD_LAYOUTS,
   TD_MAP_NAME,
+  tdMapForLayout,
   TD_PREP_MODES,
   TD_TOWER_CATEGORIES,
   TD_VERSUS_LOCKED_OPTIONS,
@@ -414,6 +415,28 @@ describe('Tower Defense Web Lobby UI', () => {
     expect(isTdRoom(makeTdState())).toBe(true);
   });
 
+  it('starts Skyfair on Whaletail Pier without a map picker', async () => {
+    const { root } = createFakeDom();
+    const fetchSpy = mockJsonFetch(201, {
+      roomId: 'skyfair', hostToken: 'tok', memberId: 'mem', state: makeTdState(),
+    });
+    new CreateRoomView(root, {
+      initialInviteRoomId: null,
+      initialHostAuthenticated: true,
+      onEnterRoom: () => {},
+    });
+    findNodes(root, (n) => n.attrs['data-host-mode-tab'] === 'td')[0].click();
+    findNodes(root, (n) => n.tagName === 'BUTTON' && collectAllText(n).includes('Play Skyfair'))[0].click();
+    expect(findNodes(root, (n) => n.attrs.name === 'tdLayout')).toHaveLength(0);
+    findNodes(root, (n) => n.tagName === 'FORM')[0].dispatch('submit');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const [, init] = fetchSpy.mock.calls[0];
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      mapName: tdMapForLayout('whaletail_pier').name,
+      modOptions: { td_layout: 'whaletail_pier', td_creep_pack: 'skyfair' },
+    });
+  });
+
   it('renders Tower Defense host tab in CreateRoomView and submits TD room config', async () => {
     const { root } = createFakeDom();
     const fetchSpy = mockJsonFetch(201, {
@@ -448,24 +471,13 @@ describe('Tower Defense Web Lobby UI', () => {
 
     const text = collectAllText(root);
     expect(text).toContain(TD_MAP_NAME);
-    for (const layout of TD_LAYOUTS) {
-      expect(text).toContain(layout.name);
-    }
+    expect(findNodes(root, (n) => n.attrs.name === 'tdLayout')).toHaveLength(0);
     for (const preset of TD_WAVE_PRESETS) {
       expect(text).toContain(preset.name);
     }
     for (const diff of TD_DIFFICULTIES) {
       expect(text).toContain(diff.name);
     }
-
-    // Select Spiral layout, Hard difficulty, Quick 15 waves
-    const spiralRadio = findNodes(
-      root,
-      (n) => n.attrs.name === 'tdLayout' && n.attrs.value === 'spiral',
-    )[0];
-    expect(spiralRadio).toBeTruthy();
-    spiralRadio.checked = true;
-    spiralRadio.dispatch('change');
 
     const hardRadio = findNodes(
       root,
@@ -497,7 +509,7 @@ describe('Tower Defense Web Lobby UI', () => {
     passcodeInput.value = 'friends';
     passcodeInput.dispatch('input');
 
-    // Switching back should retain the room details and all three Co-op settings.
+    // Switching back should retain the room details and the Co-op wave and difficulty settings.
     findNodes(root, (n) => n.attrs['data-td-variant'] === 'versus')[0].click();
     findNodes(root, (n) => n.attrs['data-td-variant'] === 'coop')[0].click();
     expect(findNodes(root, (n) => n.attrs.name === 'tdSabotage')).toHaveLength(0);
@@ -517,7 +529,7 @@ describe('Tower Defense Web Lobby UI', () => {
       mapName: TD_MAP_NAME,
       gameMode: 'td',
       modOptions: {
-        td_layout: 'spiral',
+        td_layout: 'serpentine',
         td_difficulty: 'hard',
         td_wave_preset: 'quick_15',
         td_start_metal: '525',
