@@ -4,7 +4,7 @@ This guide covers deploying `ghcr.io/mawoodmain/within-reason:latest` on Unraid 
 
 The addresses in this guide are examples. Replace `play.example.com` with the lobby hostname, `game.example.com` with the hostname players use for UDP, and `192.168.50.30` with the container’s LAN address. Both names can point to the same public IP. The game hostname must resolve directly to the game endpoint.
 
-Keep real addresses and credentials in the Unraid container settings. For Docker Compose, set `BAR_HOST_IP` and `WITHIN_REASON_HOST_SECRET` in the shell or a private `.env` next to the Compose file. Without `BAR_HOST_IP`, Compose advertises loopback for local testing. For the match report CLI, set `WITHIN_REASON_URL` to the HTTPS lobby URL in the shell or a private `.env.local`.
+Keep real addresses and credentials in the Unraid container settings. For Docker Compose, set `BAR_HOST_IP`, `WITHIN_REASON_HOST_SECRET`, `WITHIN_REASON_ADMIN_TOKEN`, `RESEND_API_KEY` and `WITHIN_REASON_EMAIL_FROM` in the shell or a private `.env` next to the Compose file. Without `BAR_HOST_IP`, Compose advertises loopback for local testing. For the match report CLI, set `WITHIN_REASON_URL` to the HTTPS lobby URL in the shell or a private `.env.local`.
 
 ## Ports & Network Architecture
 
@@ -39,23 +39,28 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 | `BAR_HOST_PORT` | `8452` | First UDP port for `spring-dedicated` (multi-lobby pool allocates consecutive ports starting here) |
 | `BAR_HOST_IP` | `game.example.com` | Public hostname sent to players' BAR launchers for UDP connect |
 | `TRUST_PROXY` | `1` | Trust Nginx `X-Forwarded-For` / `X-Forwarded-Proto` for rate limiting & `Secure` cookies |
-| `WITHIN_REASON_HOST_SECRET` | `<strong-random-passphrase>` | Required secret to unlock room creation and upload replays (legacy `BAR_RESUME_HOST_SECRET` also accepted as fallback) |
+| `WITHIN_REASON_HOST_SECRET` | `<strong-random-passphrase>` | Private cookie signing key. Rotate the old shared password before upgrading. |
 | `WITHIN_REASON_ADMIN_TOKEN` | `<admin-bearer-token>` | Required secret token securing both the `/admin` Web Portal (Live Lobbies & Match Archive) and the Bearer-authenticated Machine API (`npm run fetch:matches`) |
 | `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Maximum rolling size (in GB) for the match archive stored at `/data/match-archive` inside `/data` (auto-prunes oldest unpinned matches when exceeded) |
 | `WITHIN_REASON_MAX_GAME_SERVERS` | `1` *(example: `5`)* | Maximum concurrent game servers. Defaults to `1` (`8452/UDP`). Example: `5` uses UDP `8452–8456` (router forwarding `8452–8460` leaves headroom) |
 | `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies automatically close |
 | `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Seconds before host privileges migrate to another connected player after an unexpected disconnect |
 
-### Optional signup email delivery
+### Player accounts and email sign-in
 
-The email check runs separately from the lobby. Guest access works with both email settings unset. This check tests delivery only. It does not create accounts or enable sign-in.
+Plan the upgrade between matches. The server requires email and admin configuration at startup and disables guest play and shared-password hosting. Keep the existing admin token private for initial setup, recovery and automation. Use HTTPS and forward the original Host and protocol from the trusted proxy.
 
 1. Verify a dedicated sending subdomain such as `auth.example.com` in Resend. Publish only the sending records shown for that domain and leave tracking disabled.
 2. Create a sending-only key scoped to that subdomain. Set `RESEND_API_KEY` and the bare sender address `WITHIN_REASON_EMAIL_FROM` (for example, `signup@auth.example.com`) in a private environment. Keep the key out of frontend settings, command arguments and Git.
 3. With the variables exported, run `npm run verify:email` from a development checkout. With a private environment file, build first and run `node --env-file=/path/to/private.env server/dist/src/email/verify.js`. Inside a built container with both settings configured, use `node /app/server/dist/src/email/verify.js`.
 4. Check the delivery event for `delivered@resend.dev` in Resend. The command sends a dummy code to the simulator and uses one email from the quota. A successful API request confirms acceptance. The simulator cannot verify inbox placement.
 
-Before exposing signup to players, implement expiring single-use challenges, limits on sends and verification attempts, and account storage. Use a fresh random request ID per challenge and reuse it only when retrying the same message.
+5. Start the server and verify your own address on the home page. Choose a name, then visit `/#admin` and enter the admin token. In Accounts, find your verified email or player ID. Select Admin and Can host as needed and save. Sign out of the portal and sign in again to check account access.
+6. Grant permissions the same way for other players. All accounts start with both permissions off. Only Can host allows room creation or automatic host transfer. Admin grants the portal and permission management. Changing either takes effect on the server immediately. A room with no eligible host waits for one.
+
+Keep `/data/accounts.sqlite` on persistent storage and include it in private backups. It contains emails, player IDs, permissions, session digests and recent delivery limits. Use `WITHIN_REASON_ACCOUNTS_DB` to override the path. A local server without a configured cache directory uses `.test-sandbox/accounts.sqlite`. Codes and registration proofs expire after ten minutes or a restart. Each code allows five attempts. Sessions last 30 days. Players can sign out on one device or everywhere from Account.
+
+The server allows one code per minute and five per hour per address, 15 per hour per source IP, and 95 in a rolling day across the server. Failed delivery attempts count. Ensure the proxy supplies the client IP. Players sharing a network share its hourly limit.
 
 ## 2. Router Port Forwarding
 
@@ -115,15 +120,15 @@ If using **Nginx Proxy Manager**:
 
 ## 4. Security Features Built In
 
-- **Pre-Auth Gate:** Unauthenticated visitors only see the Host Sign-In / Room Join gate. No upload forms, URL inputs, or launcher downloads are exposed until authenticated.
+- **Pre-Auth Gate:** Unauthenticated visitors only see the email sign-in screen. No upload forms, URL inputs, or launcher downloads are exposed until authenticated.
 - **Pre-Upload Enforcement:** Unauthenticated multipart uploads to `POST /api/rooms` are rejected with `401` before `multer` parses or buffers any bytes.
-- **Instance-Wide Brute-Force Rate Limiting:** Failed host secrets, room passcodes, or tokens are tracked across the entire instance (as well as per IP via `X-Forwarded-For`), with progressive instance-wide lockouts (`30s` → `2m` → `10m` → `30m`) and artificial failure delays.
-- **Authenticated Launcher Downloads:** `/downloads/within-reason-launcher-{windows-amd64.exe,linux-amd64}` requires either a signed `HttpOnly` host session cookie or a valid room member cookie/token.
+- **Instance-Wide Brute-Force Rate Limiting:** Failed room passcodes or tokens are tracked across the entire instance (as well as per IP via `X-Forwarded-For`), with progressive instance-wide lockouts (`30s` → `2m` → `10m` → `30m`) and artificial failure delays.
+- **Authenticated Launcher Downloads:** `/downloads/within-reason-launcher-{windows-amd64.exe,linux-amd64}` requires a signed-in player account.
 
 ## 5. First-Time Player Setup
 
-1. Host unlocks `https://play.example.com` with `WITHIN_REASON_HOST_SECRET`, creates a **Standard**, **MOBA (Rift)**, **Tower Defense**, or **Resume Replay** room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + optional room passcode.
-2. Friends open the invite URL, enter the room passcode if required (as a player or spectator), and immediately see the **Launcher** button (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
+1. A player with Can host signs in at `https://play.example.com`, creates a **Standard**, **MOBA (Rift)**, **Tower Defense**, or **Resume Replay** room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + optional room passcode.
+2. Friends open the invite URL, sign in, enter the room passcode if required (as a player or spectator), and immediately see the **Launcher** button (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
 3. Once `install-uri` is run once, clicking **Launch BAR** automatically downloads any missing map or `.sdz` mutator into an isolated cache and opens their stock BAR client directly into the match over `game.example.com` (on the match's assigned UDP port, starting at `8452`).
 
 ## 6. Updating the Container & Verifying Admin Telemetry

@@ -1043,6 +1043,7 @@ export function isMatchStatusActive(status: MatchStatus): boolean {
 }
 
 export interface RoomManagerOptions {
+  canHost?: (roomId: string, memberId: string) => boolean;
   now?: () => number;
   hostDisconnectGraceMs?: number;
   lobbyIdleTimeoutMs?: number;
@@ -1228,7 +1229,10 @@ export class RoomManager {
   private readonly onRoomStateChanged?: (roomId: string, state: RoomState) => void;
   private readonly onRoomExpired?: (roomId: string, reason: string) => void;
 
+  private readonly canHost: RoomManagerOptions['canHost'];
+
   constructor(options: RoomManagerOptions = {}) {
+    this.canHost = options.canHost;
     this.now = options.now ?? (() => Date.now());
     this.hostDisconnectGraceMs =
       options.hostDisconnectGraceMs ?? DEFAULT_HOST_DISCONNECT_GRACE_MS;
@@ -2398,7 +2402,8 @@ export class RoomManager {
       }
       if (member.isHost) {
         this.clearHostGraceTimer(room);
-      } else if (room.awaitingHost && this.now() < member.expiresAt) {
+      } else if (room.awaitingHost && this.now() < member.expiresAt &&
+          this.canHost?.(roomId, memberId) !== false) {
         member.isHost = true;
         member.isEditor = false;
         room.awaitingHost = false;
@@ -5177,6 +5182,25 @@ export class RoomManager {
     return 2;
   }
 
+  reconcileHosting(): void {
+    if (!this.canHost) return;
+    for (const room of this.rooms.values()) {
+      const host = Array.from(room.members.values()).find(member => member.isHost);
+      if (host && this.canHost(room.roomId, host.memberId)) continue;
+      if (!host && !room.awaitingHost) continue;
+      const next = this.pickNextHostCandidate(room);
+      if (!host && !next) continue;
+      this.clearHostGraceTimer(room);
+      if (host) host.isHost = host.isEditor = false;
+      if (next) {
+        next.isHost = true;
+        next.isEditor = false;
+      }
+      room.awaitingHost = !next;
+      this.onRoomStateChanged?.(room.roomId, this.toRoomState(room));
+    }
+  }
+
   private pickNextHostCandidate(
     room: InternalRoom,
     excludeMemberId?: string,
@@ -5190,6 +5214,7 @@ export class RoomManager {
       if (!m.connected || nowMs >= m.expiresAt) {
         continue;
       }
+      if (this.canHost?.(room.roomId, m.memberId) === false) continue;
       candidates.push(m);
     }
     if (candidates.length === 0) {

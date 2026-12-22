@@ -1,7 +1,7 @@
 import type { SendEmail } from './signup.js';
 
 // Accept a single bare mailbox, never a display name or a list of recipients.
-function isMailbox(address: string): boolean {
+export function isMailbox(address: string): boolean {
   return address.length <= 254 &&
     /^[a-z0-9.!#$%&'*+/?^_\x60{|}~=-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(address);
 }

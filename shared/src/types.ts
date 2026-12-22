@@ -704,6 +704,7 @@ export interface BrowserRoomMembershipSummary {
 }
 
 export interface PublicRoomsListResponse {
+  access?: Pick<PlayerAccount, 'id' | 'can_host' | 'admin'> | null;
   capacity: ServerCapacityInfo;
   rooms: PublicRoomSummary[];
   memberships: Record<string, BrowserRoomMembershipSummary>;
@@ -1213,3 +1214,12 @@ export type ServerWsMessage =
       outdated: boolean;
     }
   | { type: 'error'; code: string; message: string };
+
+/** Private account data. Never include in room state, player stats or launch scripts. */
+export interface PlayerAccount {
+  id: string;
+  email: string;
+  name: string;
+  can_host: boolean;
+  admin: boolean;
+}

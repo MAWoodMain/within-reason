@@ -43,7 +43,9 @@ import {
 } from './analyzer/sdfzParser.js';
 import { UserMetricsService } from './metrics/userMetricsService.js';
 import { normalizePlayerKey } from '@within-reason/shared';
-import { registerAdminRoutes } from './archive/adminRoutes.js';
+import { Accounts, AccountError, type AccountOptions } from './security/accounts.js';
+import { createResendSender } from './email/resend.js';
+import { ADMIN_SESSION_COOKIE, registerAdminRoutes } from './archive/adminRoutes.js';
 import {
   MatchArchiveService,
   resolveArchiveConfig,
@@ -184,6 +186,7 @@ export interface MatchController {
 export interface ServerAppOptions {
   hostSecret: string;
   adminToken?: string;
+  accounts?: AccountOptions;
   hostPort?: number;
   maxGameServers?: number;
   lobbyIdleTimeoutMinutes?: number;
@@ -461,7 +464,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
   };
 
+  const accounts = options.accounts && new Accounts(options.accounts, now);
   const roomManager = new RoomManager({
+    canHost: accounts ? (room, member) => !!accounts.owner(room, member)?.can_host : undefined,
     now,
     hostDisconnectGraceMs: poolConfig.hostDisconnectGraceSeconds * 1000,
     lobbyIdleTimeoutMs: poolConfig.lobbyIdleTimeoutMinutes * 60_000,
@@ -472,6 +477,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     onRoomExpired: (roomId, _reason) => {
       previewCache.delete(roomId);
       latestAttemptByRoom.delete(roomId);
+      accounts?.unbind(roomId);
       browserSessionStore.revokeRoom(roomId);
       closeRoomSockets(roomId, 'Lobby expired due to inactivity');
     },
@@ -654,6 +660,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const stored = browserSessionStore.listMemberships(sessionId);
     const result: Record<string, BrowserRoomMembershipSummary> = {};
     for (const entry of stored) {
+      if (accounts && !accounts.owner(entry.roomId, entry.memberId, req)) continue;
       const auth = roomManager.authenticateMember(entry.roomId, entry.token);
       if (!auth) {
         browserSessionStore.removeMembership(sessionId, entry.roomId);
@@ -686,7 +693,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const explicitToken = extractToken(req);
     if (explicitToken.length > 0) {
       const auth = roomManager.authenticateMember(roomId, explicitToken);
-      if (!auth) {
+      const launcher = req.method === 'GET' &&
+        /^\/api\/rooms\/[^/]+\/(?:launch$|maps\/|mutators\/)/.test(req.path);
+      if (!auth || (accounts && !accounts.owner(roomId, auth.memberId, launcher ? undefined : req))) {
         return null;
       }
       return {
@@ -700,7 +709,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return null;
     }
     const membership = browserSessionStore.getMembership(sessionId, roomId);
-    if (!membership) {
+    if (!membership || (accounts && !accounts.owner(roomId, membership.memberId, req))) {
       return null;
     }
     const auth = roomManager.authenticateMember(roomId, membership.token);
@@ -724,6 +733,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   };
 
   const hasAnyAuthenticatedDownloadAccess = (req: Request): boolean => {
+    if (accounts) return !!accounts.current(req);
     if (hasHostAuthHeaderOrCookie(req)) {
       return true;
     }
@@ -811,6 +821,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       }
       previewCache.delete(roomId);
       latestAttemptByRoom.delete(roomId);
+      accounts?.unbind(roomId);
       browserSessionStore.revokeRoom(roomId);
       closeRoomSockets(roomId, reason);
       roomManager.deleteRoom(roomId);
@@ -883,6 +894,16 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     res: Response,
     next: NextFunction,
   ): Promise<void> => {
+    if (accounts) {
+      const user = accounts.current(req);
+      if (!user?.can_host) {
+        res.status(user ? 403 : 401).json({ message: 'Hosting permission required.' });
+        return;
+      }
+      res.locals.hostName = user.name;
+      next();
+      return;
+    }
     const ip = getClientIp(req);
     const isMultipart = Boolean(req.is('multipart/form-data'));
     const rateCheck = authRateLimiter.check(ip);
@@ -1031,9 +1052,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   app.get('/api/rooms', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     clearLegacyRoomCookieIfPresent(req, res);
-    sessionSigner.renewHostCookieIfValid(req, res);
+    if (!accounts) sessionSigner.renewHostCookieIfValid(req, res);
     const capacity = serverPool.getCapacity();
-    const rooms = roomManager.listRooms().map((summary) => ({
+    const user = accounts?.current(req);
+    const rooms = accounts && !user ? [] : roomManager.listRooms().map((summary) => ({
       ...summary,
       status:
         summary.status === 'waiting' && capacity.available === 0
@@ -1042,6 +1064,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }));
     const memberships = getValidBrowserMemberships(req);
     const payload: PublicRoomsListResponse = {
+      ...(accounts ? { access: user ? { id: user.id, can_host: user.can_host, admin: user.admin } : null } : {}),
       capacity,
       rooms,
       memberships,
@@ -1049,17 +1072,54 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     res.json(payload);
   });
 
+  if (accounts) {
+    app.use('/api/account', (req, res, next) => {
+      res.set('Cache-Control', 'no-store');
+      if (!req.is('application/json') || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
+        res.status(403).json({ message: 'Use this site to sign in.' });
+        return;
+      }
+      next();
+    });
+    app.post('/api/account/code', async (req, res) => {
+      res.json({ challenge: await accounts.requestCode(req.body?.email, getClientIp(req)) });
+    });
+    function resetBrowserAccess(req: Request, res: Response) {
+      sessionSigner.clearHostCookie(req, res);
+      res.clearCookie(ADMIN_SESSION_COOKIE, { path: '/api/admin' });
+      res.clearCookie(BROWSER_SESSION_COOKIE);
+      closeInvalidSessions();
+    }
+    app.post('/api/account/verify', (req, res) => {
+      const result = accounts.verify(req, res);
+      if ('account' in result) resetBrowserAccess(req, res);
+      res.json(result);
+    });
+    app.post('/api/account/register', (req, res) => {
+      const result = accounts.register(req, res);
+      resetBrowserAccess(req, res);
+      res.json(result);
+    });
+    app.post('/api/account/logout', (req, res) => {
+      accounts.logout(req, res, req.body?.everywhere === true);
+      resetBrowserAccess(req, res);
+      res.json({ ok: true });
+    });
+  }
+
   app.get('/api/auth/status', (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     clearLegacyRoomCookieIfPresent(req, res);
-    const isHost = sessionSigner.renewHostCookieIfValid(req, res);
+    const user = accounts?.current(req);
+    const isHost = accounts ? !!user?.can_host : sessionSigner.renewHostCookieIfValid(req, res);
     const roomMemberships = getValidBrowserMemberships(req);
     const hasMemberships = Object.keys(roomMemberships).length > 0;
 
     res.json({
-      authenticated: isHost || hasMemberships,
+      ...(accounts ? { accountsEnabled: true, account: user } : {}),
+      authenticated: !!user || isHost || hasMemberships,
       role: isHost ? 'host' : 'none',
-      downloadsUnlocked: isHost || hasMemberships,
+      downloadsUnlocked: !!user || isHost || hasMemberships,
       roomMemberships,
     });
   });
@@ -1073,6 +1133,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   app.post(
     '/api/auth/host',
     async (req: Request, res: Response, next: NextFunction) => {
+      if (accounts) {
+        res.status(403).json({ message: 'Ask an administrator for hosting permission.' });
+        return;
+      }
       try {
         const ip = getClientIp(req);
         const rateCheck = authRateLimiter.check(ip);
@@ -1882,7 +1946,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
     const created = roomManager.createCustomRoom({
       passcode,
-      hostName,
+      hostName: res.locals.hostName ?? hostName,
       hostPort,
       maxAIsPerWorker,
       title: typeof req.body?.title === 'string' ? req.body.title : undefined,
@@ -1999,7 +2063,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       );
     }
 
-    sessionSigner.setHostCookie(req, res);
+    if (!accounts) sessionSigner.setHostCookie(req, res);
+    accounts?.bind(req, created.roomId, created.memberId);
     clearLegacyRoomCookieIfPresent(req, res);
     const sessionId = sessionSigner.ensureBrowserSessionId(
       req,
@@ -2118,12 +2183,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           passcode,
           title,
           targetFrame,
-          hostName,
+          hostName: res.locals.hostName ?? hostName,
           hostPort,
           maxAIsPerWorker,
         });
 
-        sessionSigner.setHostCookie(req, res);
+        if (!accounts) sessionSigner.setHostCookie(req, res);
+        accounts?.bind(req, created.roomId, created.memberId);
         clearLegacyRoomCookieIfPresent(req, res);
         const sessionId = sessionSigner.ensureBrowserSessionId(
           req,
@@ -2262,6 +2328,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           return;
         }
         const left = roomManager.leaveRoom(roomId, memberAuth.memberId);
+        accounts?.unbind(roomId, memberAuth.memberId);
         browserSessionStore.revokeMember(roomId, memberAuth.memberId);
         for (const c of [...clients]) {
           if (c.roomId === roomId && c.memberId === memberAuth.memberId) {
@@ -2316,6 +2383,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     '/api/rooms/:id/join',
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
+        const user = accounts?.current(req);
+        if (accounts && !user) {
+          sendUnauthorized(res, 'Sign in to join a lobby.');
+          return;
+        }
         const ip = getClientIp(req);
         const rateCheck = authRateLimiter.check(ip);
         if (!rateCheck.allowed) {
@@ -2336,7 +2408,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           result = roomManager.joinRoom(
             req.params.id,
             req.body?.passcode,
-            req.body?.displayName,
+            user?.name ?? req.body?.displayName,
             {
               asSpectator: req.body?.asSpectator === true,
             },
@@ -2352,6 +2424,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           throw err;
         }
 
+        accounts?.bind(req, req.params.id, result.memberId);
         if (result.liveSpectatorAuth && matchController.addLiveSpectator) {
           await matchController.addLiveSpectator(
             req.params.id,
@@ -2599,6 +2672,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     metrics,
     maintenance: maintenance.control,
     adminToken,
+    accounts,
+    closeInvalidSessions,
     matchArchiveService,
     roomManager,
     authRateLimiter,
@@ -2640,6 +2715,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   app.use(
     (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if (err instanceof AccountError) {
+        res.status(err.status).json({ message: err.message });
+        return;
+      }
       if (err instanceof MulterError) {
         const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
         res.status(status).json({ error: err.code, message: err.message });
@@ -2711,6 +2790,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return;
     }
 
+    if (accounts && req.headers.origin) {
+      let allowed = false;
+      try { allowed = new URL(req.headers.origin).host === req.headers.host; } catch { /* invalid origin */ }
+      if (!allowed) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        return;
+      }
+    }
     const ip = getUpgradeClientIp(req);
     const rateCheck = authRateLimiter.check(ip);
     if (!rateCheck.allowed) {
@@ -2744,7 +2831,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
     const auth = roomManager.authenticateMember(roomId, resolvedToken);
 
-    if (!auth) {
+    if (!auth || (accounts && !accounts.owner(roomId, auth.memberId, req))) {
       if (cookieSessionId && roomId) {
         browserSessionStore.removeMembership(cookieSessionId, roomId);
       }
@@ -2759,6 +2846,19 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       wss.emit('connection', ws, req, roomId, { memberId: auth.memberId });
     });
   });
+
+  const sessionSweep = accounts && setInterval(closeInvalidSessions, 30_000).unref();
+
+  function closeInvalidSessions() {
+    if (!accounts) return;
+    roomManager.reconcileHosting();
+    for (const client of clients) {
+      const user = accounts.owner(client.roomId, client.memberId);
+      if (!user || (!user.can_host && roomManager.getMemberRole(client.roomId, client.memberId)?.isHost)) {
+        client.ws.close(4003, 'Sign-in expired or hosting access removed');
+      }
+    }
+  }
 
   wss.on(
     'connection',
@@ -2792,6 +2892,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
       ws.on('message', async (raw) => {
         try {
+          if (accounts) {
+            const user = accounts.owner(roomId, auth.memberId, _req);
+            if (!user || (!user.can_host && roomManager.getMemberRole(roomId, auth.memberId)?.isHost)) {
+              ws.close(4003, 'Sign-in expired or hosting access removed');
+              return;
+            }
+          }
           let parsed: unknown;
           try {
             parsed = JSON.parse(raw.toString('utf8'));
@@ -3525,6 +3632,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 auth.memberId,
                 msg.memberId,
               );
+              accounts?.unbind(roomId, msg.memberId);
               browserSessionStore.revokeMember(roomId, msg.memberId);
               for (const c of [...clients]) {
                 if (c.roomId === roomId && c.memberId === msg.memberId) {
@@ -3600,6 +3708,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
             case 'leave_room': {
               const left = roomManager.leaveRoom(roomId, auth.memberId);
+              accounts?.unbind(roomId, auth.memberId);
               browserSessionStore.revokeMember(roomId, auth.memberId);
               for (const c of [...clients]) {
                 if (c.roomId === roomId && c.memberId === auth.memberId) {
@@ -4348,6 +4457,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       roomManager.clearMatchAttempt(res.roomId, res.attemptId);
     }
     metrics?.close();
+    if (sessionSweep) clearInterval(sessionSweep);
+    accounts?.close();
     roomManager.dispose();
 
     for (const client of clients) {
@@ -4404,11 +4515,17 @@ if (isMainEntrypoint()) {
     configuredHostSecret ||
     crypto.randomBytes(16).toString('hex');
 
-  if (!configuredHostSecret) {
-    console.log(`[within-reason] Generated host secret: ${hostSecret}`);
+  if (!process.env.WITHIN_REASON_ADMIN_TOKEN?.trim()) {
+    throw new Error('Set WITHIN_REASON_ADMIN_TOKEN to bootstrap account permissions');
   }
-
   const serverApp = createServerApp({
+    accounts: {
+      file: process.env.WITHIN_REASON_ACCOUNTS_DB || path.join(
+        process.env.WITHIN_REASON_CACHE_DIR ? path.dirname(process.env.WITHIN_REASON_CACHE_DIR) : '.test-sandbox',
+        'accounts.sqlite',
+      ),
+      send: createResendSender(),
+    },
     hostSecret,
     hostPort: poolConfig.basePort,
     maxGameServers: poolConfig.maxGameServers,

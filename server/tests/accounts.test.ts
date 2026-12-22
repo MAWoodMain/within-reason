@@ -1,0 +1,165 @@
+import type { PlayerAccount, RoomState } from '@within-reason/shared';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { createServerApp, type ServerApp } from '../src/index.js';
+
+let app: ServerApp;
+let base: string;
+let dir: string;
+let clock: number;
+let code: string;
+const bootstrap = { authorization: 'Bearer test-bootstrap' };
+async function start() {
+  app = createServerApp({
+    hostSecret: 'old-shared-password', adminToken: 'test-bootstrap',
+    assetCacheDir: dir, archiveDir: path.join(dir, 'archive'), metricsDbPath: ':memory:',
+    now: () => clock,
+    accounts: {
+      file: path.join(dir, 'accounts.sqlite'),
+      send: async message => {
+        if (message.recipient === 'fail@example.org') throw new Error('private provider error');
+        code = message.text.match(/^\d{6}$/m)![0];
+      },
+    },
+  });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  base = 'http://127.0.0.1:' + (app.server.address() as AddressInfo).port;
+}
+beforeEach(async () => {
+  clock = Date.now();
+  const root = path.resolve('.test-sandbox');
+  mkdirSync(root, { recursive: true });
+  dir = mkdtempSync(path.join(root, 'accounts-'));
+  await start();
+});
+afterEach(async () => {
+  await app.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function api(route: string, body?: object, cookie = '', headers = {}, method = body ? 'POST' : 'GET') {
+  return fetch(base + '/api/' + route, {
+    method, headers: { cookie, 'content-type': 'application/json', ...headers },
+    body: body && JSON.stringify(body),
+  });
+}
+function session(res: Response) {
+  const raw = res.headers.getSetCookie().find(c => c.startsWith('within_reason_account='))!;
+  expect(raw).toMatch(/HttpOnly/);
+  return raw.split(';')[0]!;
+}
+async function challenge(email: string) {
+  const res = await api('account/code', { email });
+  expect(res.status).toBe(200);
+  const data = await res.json() as { challenge: string };
+  expect(Object.keys(data)).toEqual(['challenge']);
+  return { ...data, code };
+}
+async function signup(email: string) {
+  const { registration } = await (await api('account/verify', await challenge(email))).json() as { registration: string };
+  expect(registration).toBeTruthy();
+  expect((await api('account/register', { registration, name: ' ' })).status).toBe(400);
+  const res = await api('account/register', { registration, name: 'Echo', admin: true, can_host: true });
+  const { account } = await res.json() as { account: PlayerAccount };
+  expect(account).toMatchObject({ name: 'Echo', admin: false, can_host: false });
+  expect((await api('account/register', { registration, name: 'Again' })).status).toBe(400);
+  return { cookie: session(res), id: account.id };
+}
+
+it('requires a verified account, enforces independent permissions and demotes a live host', async () => {
+  const a = await signup('first@example.org');
+  const b = await signup('second@example.org');
+  expect(a.id).not.toBe(b.id);
+  const body = { hostName: 'Spoof', mapName: 'Supreme Isthmus v2.1', hostSecret: 'old-shared-password' };
+  expect((await api('auth/host', body)).status).toBe(403);
+  expect((await api('rooms/custom', body, '', { 'x-host-secret': body.hostSecret })).status).toBe(401);
+  expect((await api('admin/accounts', undefined, a.cookie)).ok).toBe(false);
+  const adminPath = 'admin/accounts/' + a.id;
+  const adminOnly = { admin: true, can_host: false };
+  expect((await api(adminPath, adminOnly, a.cookie, {}, 'PATCH')).ok).toBe(false);
+  expect((await api(adminPath, adminOnly, '', bootstrap, 'PATCH')).ok).toBe(true);
+  expect((await api('rooms/custom', body, a.cookie)).status).toBe(403);
+  const list = await (await api('admin/accounts', undefined, a.cookie)).json() as { accounts: PlayerAccount[] };
+  expect(list.accounts).toHaveLength(2);
+  const target = 'admin/accounts/' + b.id;
+  expect((await api(target, { admin: true }, a.cookie, {}, 'PATCH')).status).toBe(400);
+  expect((await api(target, { admin: false, can_host: true }, a.cookie, {}, 'PATCH')).ok).toBe(true);
+  expect((await api('admin/accounts', undefined, b.cookie)).ok).toBe(false);
+  const res = await api('rooms/custom', body, b.cookie);
+  expect(res.status).toBe(201);
+  const { roomId, memberId, hostToken, state } = await res.json() as { roomId: string; memberId: string; hostToken: string; state: RoomState };
+  expect(state.members[0].displayName).toBe('Echo');
+  expect(JSON.stringify(state)).not.toContain('@example.org');
+  const room = 'rooms/' + roomId;
+  expect((await api(room + '/join', {})).status).toBe(401);
+  const bearer = { authorization: 'Bearer ' + hostToken };
+  expect((await api(room, undefined, a.cookie, bearer)).status).toBe(401);
+  const joined = await (await api(room + '/join', { displayName: 'Spoof' }, a.cookie)).json() as { state: RoomState; memberId: string; joinToken: string };
+  expect(joined.state.members[1].displayName).not.toBe('Spoof');
+  const ws = new WebSocket(base.replace('http', 'ws') + '/ws?room=' + roomId + '&token=' + joined.joinToken,
+    { headers: { cookie: a.cookie } });
+  await once(ws, 'open');
+  try {
+    expect((await api(target, { admin: false, can_host: false }, a.cookie, {}, 'PATCH')).ok).toBe(true);
+    expect(app.roomManager.getMemberRole(roomId, memberId)?.isHost).toBe(false);
+    expect(app.roomManager.getMemberRole(roomId, joined.memberId)?.isHost).toBe(false);
+    expect((await api(room, undefined, b.cookie, bearer, 'DELETE')).status).toBe(403);
+    await api(adminPath, { admin: false, can_host: true }, a.cookie, {}, 'PATCH');
+    expect(app.roomManager.getMemberRole(roomId, joined.memberId)?.isHost).toBe(true);
+    expect((await api('admin/accounts', undefined, a.cookie)).ok).toBe(false);
+    const closed = once(ws, 'close');
+    await api('account/logout', {}, a.cookie);
+    expect((await closed)[0]).toBe(4003);
+  } finally { ws.terminate(); }
+});
+
+it('persists identity and sessions, signs back in without naming again and revokes all devices', async () => {
+  const a = await signup('user@example.org');
+  await app.close();
+  await start();
+  const status = async (cookie: string) => (await (await api('auth/status', undefined, cookie)).json() as { account: PlayerAccount | null }).account;
+  expect((await status(a.cookie))?.id).toBe(a.id);
+  expect((await api('account/code', { email: 'USER@example.org' })).status).toBe(429);
+  clock += 61_000;
+  const proof = await challenge('USER@example.org');
+  const login = await api('account/verify', proof);
+  expect((await login.json() as { account: PlayerAccount }).account.id).toBe(a.id);
+  expect((await api('account/verify', proof)).status).toBe(400);
+  const second = session(login);
+  await api('account/logout', { everywhere: true }, second);
+  expect(await status(a.cookie)).toBeNull();
+  expect(await status(second)).toBeNull();
+  clock += 61_000;
+  const third = session(await api('account/verify', await challenge('user@example.org')));
+  clock += 31 * 86400000;
+  expect(await status(third)).toBeNull();
+});
+
+it('limits guesses and resends, expires proofs, and hides provider errors', async () => {
+  const email = 'player@example.org';
+  expect((await api('account/code', { email }, '', { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+  expect((await api('account/code', { email: 'bad' })).status).toBe(400);
+  const failure = await api('account/code', { email: 'fail@example.org' });
+  expect(failure.status).toBe(503);
+  expect(await failure.text()).not.toContain('private');
+  const proof = await challenge(email);
+  for (let i = 0; i < 5; i++) {
+    expect((await api('account/verify', { ...proof, code: code === '000000' ? '111111' : '000000' })).status).toBe(400);
+  }
+  expect((await api('account/verify', proof)).status).toBe(400);
+  clock += 61_000;
+  const old = await challenge(email);
+  clock += 61_000;
+  const latest = await challenge(email);
+  expect((await api('account/verify', old)).status).toBe(400);
+  clock += 600_001;
+  expect((await api('account/verify', latest)).status).toBe(400);
+  const { registration } = await (await api('account/verify', await challenge(email))).json() as { registration: string };
+  clock += 600_001;
+  expect((await api('account/register', { registration, name: 'Echo' })).status).toBe(400);
+});

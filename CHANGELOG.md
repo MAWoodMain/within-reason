@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 17:54 UTC — Player accounts and email sign-in
+- Sign in with an email code to play. Choose a player name on your first visit. Names can repeat.
+- Ask an admin for hosting access. Admins can now grant hosting and admin access separately in the Accounts tab.
+
 ## 2026-12-22 16:37 UTC — Water and Lava Planner for Standard Lobbies
 - Open Water / Lava beside the map to preview flooding and see where bots, tanks, scouts, ships and submarines can travel.
 - Scrub through lava tides, including built-in map schedules, and check which start areas flood at high tide.

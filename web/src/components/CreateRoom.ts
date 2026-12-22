@@ -45,6 +45,7 @@ export interface CreateRoomProps {
   focusPasscodeOnMount?: boolean;
   modalMode?: boolean;
   playerName?: string;
+  fixedName?: boolean;
   onClose?: () => void;
   onHostAuthChanged?: (authenticated: boolean) => void;
   onEnterRoom: (session: AuthSession, initialState: RoomState) => void;
@@ -599,6 +600,7 @@ export class CreateRoomView {
         enterkeyhint: 'done',
       },
     });
+    hostNameInput.readOnly = !!this.props.fixedName;
     hostNameInput.value = this.hostName;
     hostNameInput.addEventListener('input', () => {
       this.hostName = hostNameInput.value;
@@ -876,6 +878,7 @@ export class CreateRoomView {
         autocomplete: 'nickname',
       },
     });
+    hostNameInput.readOnly = !!this.props.fixedName;
     hostNameInput.value = this.hostName;
     hostNameInput.addEventListener('input', () => {
       this.hostName = hostNameInput.value;
@@ -1213,6 +1216,7 @@ export class CreateRoomView {
         autocomplete: 'nickname',
       },
     });
+    hostNameInput.readOnly = !!this.props.fixedName;
     hostNameInput.value = this.hostName;
     hostNameInput.addEventListener('input', () => {
       this.hostName = hostNameInput.value;
@@ -1552,6 +1556,7 @@ export class CreateRoomView {
         autocomplete: 'nickname',
       },
     });
+    hostNameInput.readOnly = !!this.props.fixedName;
     hostNameInput.value = this.hostName;
     hostNameInput.addEventListener('input', () => {
       this.hostName = hostNameInput.value;

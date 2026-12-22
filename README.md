@@ -210,6 +210,8 @@ flowchart LR
 
 ## 🚀 Quick Start (Docker & Host)
 
+Players sign in by email and choose a display name at signup. Names can repeat. The server assigns a permanent player ID. Sign up first, then use the admin token at `/#admin` → Accounts to grant yourself permissions. Each permission starts off. See [email setup and migration](docs/UNRAID_DEPLOY.md#player-accounts-and-email-sign-in) before upgrading.
+
 ### Option A — Docker / GHCR (Recommended for Servers & Unraid)
 
 Prebuilt images with the patched `spring-dedicated`, Recoil runtime, Node server, Web UI, and Windows/Linux launchers are published automatically to GitHub Container Registry:
@@ -222,7 +224,7 @@ docker run -d \
   -p 8452:8452/udp \
   -v /path/to/within-reason-data:/data \
   -e BAR_HOST_IP="<your-public-ip-or-domain>" \
-  -e WITHIN_REASON_HOST_SECRET="<strong-random-secret>" \
+  --env-file /path/to/private.env \
   ghcr.io/mawoodmain/within-reason:latest
 ```
 
@@ -238,7 +240,8 @@ npm install
 npm run build
 bash launcher/scripts/build-all.sh
 
-# 2. Start the lobby server (pass your public IP/DDNS for friends, or 127.0.0.1 for local testing)
+# 2. Export the required variables below from your private environment.
+# 3. Start the lobby server (pass your public IP/DDNS for friends, or 127.0.0.1 for local testing)
 bash scripts/start-host.sh --host-ip "<your-public-ip-or-ddns>"
 ```
 
@@ -252,8 +255,11 @@ bash scripts/start-host.sh --host-ip "<your-public-ip-or-ddns>"
 | `PORT` | `8453` (Docker) / `3000` (local) | HTTP + WebSocket server port |
 | `BAR_HOST_PORT` | `8452` | First UDP port for `spring-dedicated` (`8452`..`8452 + maxServers - 1`) |
 | `BAR_HOST_IP` | `127.0.0.1` | Public IP/hostname sent to players' launchers for UDP connect |
-| `WITHIN_REASON_HOST_SECRET` | *(required)* | Secret passphrase to unlock the Host Console and room creation |
-| `WITHIN_REASON_ADMIN_TOKEN` | *(optional)* | Bearer token enabling the `/admin` portal (Live Lobbies & Match Archive) |
+| `WITHIN_REASON_HOST_SECRET` | *(required)* | Private cookie signing key. Rotate any previously shared value. |
+| `WITHIN_REASON_ADMIN_TOKEN` | *(required)* | Bootstrap and recovery access to the admin portal and machine API |
+| `RESEND_API_KEY` | *(required)* | Sending-only key for login codes |
+| `WITHIN_REASON_EMAIL_FROM` | *(required)* | Sender address on a verified domain |
+| `WITHIN_REASON_ACCOUNTS_DB` | `/data/accounts.sqlite` (Docker) | Persistent account and session database |
 | `WITHIN_REASON_MAX_GAME_SERVERS` | `1` | Max concurrent `spring-dedicated` matches. Example: `5` uses UDP `8452–8456` (forwarding `8452–8460` leaves headroom) |
 | `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies expire automatically |
 | `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Grace period before host control transfers after an unexpected disconnect |

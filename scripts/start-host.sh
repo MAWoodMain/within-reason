@@ -19,7 +19,7 @@ Options:
                            (defaults to detected LAN IP; use 127.0.0.1 for local-only testing)
   --port <port>            HTTP/WebSocket lobby port (default: 3000)
   --udp-port <port>        Recoil spring-dedicated UDP port (default: 8452)
-  --secret <secret>        Host secret for creating rooms (default: persisted in ~/.within-reason/host-secret)
+  --secret <secret>        Private server-side cookie signing key (default: persisted in ~/.within-reason/host-secret)
   --bar-dir <path>         Read-only BAR data dir override (auto-detected if omitted)
   -h, --help               Show this help message
 EOF
@@ -87,7 +87,6 @@ echo "  Within Reason Host"
 echo "================================================================"
 echo "  Lobby URL (local):   http://localhost:${HTTP_PORT}"
 echo "  Lobby URL (friends): http://${HOST_IP}:${HTTP_PORT}"
-echo "  Host Secret:         ${HOST_SECRET}"
 echo "  Game UDP Target:     ${HOST_IP}:${UDP_PORT}"
 echo "  BAR Data (read-only): ${BAR_DATA:-<auto-detect>}"
 echo "  Router Port-Forward: TCP ${HTTP_PORT} + UDP ${UDP_PORT}"

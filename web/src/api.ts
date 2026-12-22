@@ -48,6 +48,8 @@ export interface AuthRoomSession {
 }
 
 export interface AuthStatusResponse {
+  accountsEnabled?: boolean;
+  account?: import('@within-reason/shared').PlayerAccount | null;
   authenticated: boolean;
   role: 'host' | 'none';
   downloadsUnlocked: boolean;
@@ -843,7 +845,8 @@ export interface SubmitMatchInterviewPayload {
 export interface AdminAuthStatusResponse {
   configured: boolean;
   authenticated: boolean;
-  authMethod?: 'bearer' | 'cookie';
+  authMethod?: 'bearer' | 'cookie' | 'account';
+  accountsEnabled?: boolean;
 }
 
 export async function fetchMyMatchInterview(
@@ -902,7 +905,9 @@ export async function fetchAdminAuthStatus(): Promise<AdminAuthStatusResponse> {
     credentials: 'same-origin',
   });
   try {
-    return await parseJsonResponse<AdminAuthStatusResponse>(res);
+    const status = await parseJsonResponse<AdminAuthStatusResponse>(res);
+    if (res.headers?.get?.('X-Account-Management') === 'enabled') status.accountsEnabled = true;
+    return status;
   } catch (err) {
     if (
       err instanceof ApiError &&
@@ -1112,3 +1117,14 @@ export const fetchAdminTdLeaderboard = (q: URLSearchParams) =>
     'leaderboards/td',
     q,
   );
+
+export async function accountRequest<T>(
+  path: string, body?: object, method = body ? 'POST' : 'GET',
+): Promise<T> {
+  const response = await fetch('/api/' + path, {
+    method, credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return parseJsonResponse<T>(response);
+}

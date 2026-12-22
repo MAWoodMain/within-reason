@@ -1,3 +1,4 @@
+import { accountControls } from './Accounts.js';
 import type {
   BrowserRoomMembershipSummary,
   PublicRoomStatus,
@@ -28,6 +29,7 @@ import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 export const ROOM_BROWSER_POLL_INTERVAL_MS = 10_000;
 
 export interface RoomBrowserProps {
+  account?: import('@within-reason/shared').PlayerAccount | null;
   initialHostAuthenticated?: boolean;
   initialNotice?: string;
   initialDeepLinkRoomId?: string | null;
@@ -118,7 +120,7 @@ export class RoomBrowserView {
     this.root = root;
     this.props = props;
     clearLegacyPasscodeCookie();
-    this.playerName = getSavedPlayerName();
+    this.playerName = props.account?.name ?? getSavedPlayerName();
     this.hostAuthenticated = Boolean(props.initialHostAuthenticated);
     this.noticeMessage = props.initialNotice ?? '';
     this.pendingDeepLinkRoomId = props.initialDeepLinkRoomId ?? null;
@@ -160,6 +162,11 @@ export class RoomBrowserView {
     try {
       const data = await fetchPublicRooms();
       if (this.destroyed || seq !== this.fetchSeq) return;
+      const user = this.props.account;
+      if (user && (data.access?.id !== user.id || data.access.can_host !== user.can_host || data.access.admin !== user.admin)) {
+        window.location.reload();
+        return;
+      }
       this.capacity = data.capacity;
       this.rooms = Array.isArray(data.rooms) ? data.rooms : [];
       this.memberships = data.memberships ?? {};
@@ -232,7 +239,7 @@ export class RoomBrowserView {
       { className: 'room-browser-identity' },
       el('span', { className: 'room-browser-identity-label', text: 'Playing as' }),
       this.playerNameDisplayEl,
-      this.changeNameBtn,
+      this.props.account ? null : this.changeNameBtn,
     );
 
     this.hostAuthBtn = el('button', {
@@ -257,7 +264,10 @@ export class RoomBrowserView {
       'div',
       { className: 'room-browser-topbar' },
       identityGroup,
-      el('div', { className: 'room-browser-host-controls' }, this.hostAuthBtn),
+      el('div', { className: 'room-browser-host-controls' },
+        this.props.account?.admin && el('a', { className: 'btn btn-secondary btn-xs', text: 'Admin portal', attrs: { href: '/#admin' } }),
+        this.props.account ? accountControls(this.props.account) : this.hostAuthBtn,
+      ),
     );
 
     this.noticeRegionEl = el('div', {
@@ -469,7 +479,8 @@ export class RoomBrowserView {
     if (this.rooms.length === 0) {
       const hint = this.hostAuthenticated
         ? 'Click Create lobby above to start a new game.'
-        : 'Unlock room creation in the top bar to host a new lobby.';
+        : this.props.account ? 'A player with hosting access can create a lobby.'
+          : 'Unlock room creation in the top bar to host a new lobby.';
       this.listRegionEl.append(
         el(
           'div',
@@ -1373,6 +1384,7 @@ export class RoomBrowserView {
 
     new CreateRoomView(hostEl, {
       modalMode: true,
+      fixedName: !!this.props.account,
       initialInviteRoomId: null,
       initialHostAuthenticated: this.hostAuthenticated,
       playerName: this.playerName,

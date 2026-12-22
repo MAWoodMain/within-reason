@@ -1,3 +1,4 @@
+import type { Accounts } from '../security/accounts.js';
 import { MetricsQueries, validQuery, type Query } from '../metrics/queries.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -72,6 +73,8 @@ export interface AdminRoutesDeps {
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
   maintenance: import('express').RequestHandler;
   adminToken: string;
+  accounts?: Accounts;
+  closeInvalidSessions?: () => void;
   matchArchiveService: MatchArchiveService;
   roomManager: RoomManager;
   authRateLimiter: AuthRateLimiter;
@@ -705,6 +708,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   // Fail closed on ALL /api/admin/* endpoints when adminToken is unset
   adminRouter.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
+    if (deps.accounts) res.setHeader('X-Account-Management', 'enabled');
     if (!adminToken || !adminCookieSigner) {
       res.status(503).json({
         error: 'ADMIN_NOT_CONFIGURED',
@@ -752,6 +756,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
           return;
         }
 
+        if (deps.accounts?.current(req)?.admin) {
+          res.json({ configured: true, authenticated: true, authMethod: 'account' });
+          return;
+        }
         const cookieCheck = adminCookieSigner!.verifyRequestCookie(req);
         if (cookieCheck.valid) {
           res.json({
@@ -815,6 +823,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
 
   adminRouter.post('/auth/logout', (req: Request, res: Response) => {
     adminCookieSigner!.clearCookie(req, res);
+    if (deps.accounts?.current(req)?.admin) {
+      deps.accounts.logout(req, res);
+      deps.closeInvalidSessions?.();
+    }
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true });
   });
@@ -852,6 +864,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
         return;
       }
 
+      if (deps.accounts?.current(req)?.admin) {
+        next();
+        return;
+      }
       const cookieCheck = adminCookieSigner!.verifyRequestCookie(req);
       if (cookieCheck.present) {
         if (cookieCheck.valid) {
@@ -879,6 +895,21 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   };
 
   adminRouter.use(requireAdminAuth);
+  const accounts = deps.accounts;
+  if (accounts) {
+    adminRouter.get('/accounts', (_req, res) => {
+      res.json({ accounts: accounts.list() });
+    });
+    adminRouter.patch('/accounts/:id', (req, res) => {
+      if (!req.is('application/json') || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
+        res.status(403).json({ message: 'Use the admin portal to edit permissions.' });
+        return;
+      }
+      const updated = accounts.setPermissions(req.params.id, req.body);
+      deps.closeInvalidSessions?.();
+      res.json({ account: updated });
+    });
+  }
   const metrics = deps.metrics && new MetricsQueries(deps.metrics);
   adminRouter.get(
     [
@@ -1270,7 +1301,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     const token = extractRoomToken(req);
     if (token) {
       const auth = roomManager.authenticateMember(roomId, token);
-      if (!auth) {
+      if (!auth || (accounts && !accounts.owner(roomId, auth.memberId, req))) {
         res.status(401).json({
           error: 'UNAUTHORIZED',
           message: 'Valid room join token required',
@@ -1285,7 +1316,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       const membership = browserSessionStore.getMembership(sessionId, roomId);
       if (membership) {
         const auth = roomManager.authenticateMember(roomId, membership.token);
-        if (auth) {
+        if (auth && (!accounts || accounts.owner(roomId, auth.memberId, req))) {
           return { playerName: auth.displayName };
         }
         browserSessionStore.removeMembership(sessionId, roomId);

@@ -1,3 +1,5 @@
+import './accounts.css';
+import { renderSignIn } from './components/Accounts.js';
 import './admin-interview.css';
 
 import type {
@@ -210,6 +212,7 @@ export class LobbyApp {
   private roomState: RoomState | null = null;
   private liveIsHost = false;
   private liveIsEditor = false;
+  private account: AuthStatusResponse['account'];
   private hostAuthenticated = false;
   private workspaceMode: RoomMode | null = null;
   private socket: RoomSocketClient | null = null;
@@ -332,13 +335,28 @@ export class LobbyApp {
   private async initLobbyRoute(seq: number): Promise<void> {
     const inviteRoomId = extractInviteRoomId(window.location.pathname);
 
-    const authStatus: AuthStatusResponse = await fetchAuthStatus().catch(() => ({
-      authenticated: false,
-      role: 'none' as const,
-      downloadsUnlocked: false,
-      roomMemberships: {},
-    }));
+    const authStatus = await fetchAuthStatus().catch(() => null);
     if (this.isStaleLobbyRoute(seq)) return;
+    this.account = authStatus?.account;
+    if (!authStatus || (authStatus.accountsEnabled && !this.account)) {
+      this.teardownSocket();
+      this.teardownPanels();
+      this.session = null;
+      this.roomState = null;
+      this.hostAuthenticated = this.downloadsUnlocked = false;
+      this.headerRoomEl.textContent = 'Player account';
+      this.headerStatusEl.textContent = 'Signed out';
+      this.headerModeEl.hidden = this.headerCopyLinkBtn.hidden = true;
+      this.headerLeaveBtn.hidden = this.headerCloseLobbyBtn.hidden = true;
+      if (!authStatus) {
+        const retry = el('button', { className: 'btn btn-secondary', text: 'Retry sign-in check' });
+        retry.onclick = () => void this.handleRouteChange();
+        this.mainEl.replaceChildren(retry);
+      } else {
+        renderSignIn(this.mainEl, !!inviteRoomId);
+      }
+      return;
+    }
 
     this.hostAuthenticated = authStatus.role === 'host';
     this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
@@ -652,6 +670,7 @@ export class LobbyApp {
     this.mainEl.append(browserHost);
 
     this.roomBrowser = new RoomBrowserView(browserHost, {
+      account: this.account,
       initialHostAuthenticated: this.hostAuthenticated,
       initialNotice: options?.initialNotice,
       initialDeepLinkRoomId: deepLinkRoomId,
@@ -1269,6 +1288,10 @@ export class LobbyApp {
       }
       this.toastMessage = '';
       this.renderToast();
+      if (this.account) {
+        await this.handleRouteChange();
+        return;
+      }
       const authStatus = await fetchAuthStatus().catch(() => ({
         authenticated: false,
         role: 'none' as const,
@@ -1315,6 +1338,10 @@ export class LobbyApp {
         await leaveRoom(leavingRoomId, leavingToken).catch(() => {});
       }
       if (this.destroyed) return;
+      if (this.account) {
+        await this.handleRouteChange();
+        return;
+      }
       const authStatus = await fetchAuthStatus().catch(() => ({
         authenticated: false,
         role: 'none' as const,

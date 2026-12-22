@@ -1,3 +1,4 @@
+import { AccountAdmin } from './Accounts.js';
 import { AdminMetrics } from './AdminMetrics.js';
 import {
   type AdminAnalyticsSummary,
@@ -294,13 +295,17 @@ export class AdminPortal {
   private selectedReportId: string | null = null;
   private copyStatusTimer: number | null = null;
 
-  private metricsView?: AdminMetrics;
+  private accountsEnabled = false;
+  private metricsView?: AdminMetrics | AccountAdmin;
   private tab = 'matches';
 
   private switchTab(tab: string, player?: string): void {
     this.tab = tab;
     this.metricsView = undefined;
-    if (tab !== 'matches') {
+    if (tab === 'accounts') {
+      this.clearLiveRoomsTimer();
+      this.metricsView = new AccountAdmin();
+    } else if (tab !== 'matches') {
       this.clearLiveRoomsTimer();
       this.metricsView = new AdminMetrics(
         tab === 'td',
@@ -384,6 +389,7 @@ export class AdminPortal {
     try {
       const status = await fetchAdminAuthStatus();
       if (this.destroyed) return;
+      this.accountsEnabled = !!status.accountsEnabled;
       this.configured = status.configured;
       this.authenticated = status.authenticated;
       this.authLoading = false;
@@ -870,6 +876,7 @@ export class AdminPortal {
       ['matches', 'Matches & Telemetry'],
       ['players', 'Players'],
       ['td', 'TD Leaderboard'],
+      ...(this.accountsEnabled ? [['accounts', 'Accounts']] : []),
     ]) {
       const tab = el('button', {
         className: `btn btn-sm btn-${this.tab === id ? 'primary' : 'secondary'} admin-tab-${id}`,
