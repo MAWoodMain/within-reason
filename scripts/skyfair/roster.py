@@ -43,7 +43,7 @@ TOWERS = (
     Tower("Rivet Press", "Heavy single hits punch through armored floats.",
           "heavy", 420, 3, 820, 880, 1.9, 12, 1800),
     Tower("Kite Reel", "Tracking cable hooks target airborne kites.",
-          "anti_air", 260, 2, 760, 180, 0.55, 16, 840),
+          "anti_air", 260, 2, 820, 264, 0.48, 68, 840),
     Tower("Lantern House", "Reveals Mistbells within 650 elmos.",
           "support", 120, 2, 650),
 )
@@ -125,7 +125,7 @@ def tower_weapon(unit):
         "reloadtime": unit.reload,
         "weaponvelocity": unit.velocity,
         "areaofeffect": unit.splash,
-        "edgeeffectiveness": 0.62 if spinner or mortar else 0.15,
+        "edgeeffectiveness": 0.45 if anti_air else (0.62 if spinner or mortar else 0.15),
         "avoidfriendly": False,
         "avoidfeature": False,
         "avoidground": False,

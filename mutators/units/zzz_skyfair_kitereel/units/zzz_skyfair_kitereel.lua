@@ -65,8 +65,8 @@ return {
         impulseboost = 0,
         energypershot = 0,
         damage = {
-          default = 220,
-          vtol = 220,
+          default = 264,
+          vtol = 264,
         },
         explosiongenerator = "custom:zzz_skyfair_kitereel_impact",
         tracks = true,

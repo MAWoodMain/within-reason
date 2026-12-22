@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 15:05 UTC — Stronger Skyfair Air Defence
+- Kite Reels deal 20% more damage per hit to help stop late waves of Mantas. Their cost, range and firing speed stay the same.
+
 ## 2026-12-22 15:00 UTC — Faster Confetti Mortar Hits
 - Skyfair’s Confetti Mortar fires in a lower arc so its shells reach moving packs sooner, especially around corners.
 

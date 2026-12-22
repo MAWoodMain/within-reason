@@ -723,6 +723,75 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     }
   });
 
+  it('uses the same Kite Reel damage for both damage entries and keeps air-only targeting', () => {
+    const kite = fs.readFileSync(path.join(MUTATORS_DIR, 'units/zzz_skyfair_kitereel/units/zzz_skyfair_kitereel.lua'), 'utf8');
+    expect(kite).toMatch(/default = 264,\s+vtol = 264,/);
+    expect(kite).toContain('onlytargetcategory = "VTOL"');
+  });
+
+  it('isolates tuning experiments, guards inputs and retains timed TD orders only', () => {
+    const script = `
+      import assert from 'node:assert/strict';
+      import fs from 'node:fs';
+      import zlib from 'node:zlib';
+      import { experiment } from './scripts/td-experiment.mjs';
+      const run = (strategy, variant, extra = {}) =>
+        experiment('.', { strategy, variant, policy: 'none', limit: 45, ...extra });
+      const overlay = (trial, name) => trial.extraZipEntries
+        .find(e => e.path.endsWith(name + '.lua'))?.data.toString();
+      const ref = run('mixed', 'base');
+      assert.equal(ref.fixedSeed, 1729);
+      assert.throws(() => run('mixed', 'emp25'));
+      assert.throws(() => run('mixed', 'flat'));
+      assert.throws(() => run('../mixed', 'base'));
+      assert.throws(() => run('sky', 'base', { limit: NaN }));
+      for (const variant of ['pb15','pb20']) {
+        const trial = run('heavy', variant);
+        assert.equal(overlay(ref,'zzz_td_waves'),overlay(trial,'zzz_td_waves'));
+        assert.ok(overlay(trial,'zzz_td_core').includes('mult * 1.' + variant.slice(2)));
+      }
+      for (const variant of ['hp14','hp15','boss11','boss12']) {
+        const trial = run('central', variant);
+        assert.equal(overlay(ref,'zzz_td_core'),overlay(trial,'zzz_td_core'));
+        assert.notEqual(overlay(ref,'zzz_td_waves'),overlay(trial,'zzz_td_waves'));
+      }
+      for (const variant of ['juno','emp25','emp30']) {
+        const trial = run('mixed', variant, {policy:'fixed'});
+        assert.ok(overlay(trial,'zzz_td_abilities').includes('> 30 and '));
+      }
+      const flat = run('sky', 'flat');
+      const high = run('sky', 'base');
+      assert.equal(overlay(flat,'zzz_skyfair_kitereel'),overlay(high,'zzz_skyfair_kitereel'));
+      assert.equal(overlay(flat,'zzz_skyfair_confettimortar'),
+        overlay(high,'zzz_skyfair_confettimortar').replace('hightrajectory = 1','hightrajectory = 0'));
+      const chunk = (...bytes) => {
+        const header = Buffer.alloc(8);
+        header.writeUInt32LE(bytes.length,4);
+        return Buffer.concat([header,Buffer.from(bytes)]);
+      };
+      const lua = msg => chunk(50,0,0,0,0,0,0,...Buffer.from(msg));
+      const stream = Buffer.concat([chunk(8,42,0,0,0),chunk(2),chunk(1,2,0,0,0),
+        lua('td_build:zzz_td_twr_pb:150.0:250.0:0'),lua('unrelated_text')]);
+      const header = Buffer.alloc(352);
+      header.write('spring demofile');
+      header.writeUInt32LE(5,16);
+      header.writeUInt32LE(352,20);
+      header.writeUInt32LE(stream.length,308);
+      const replay = process.argv[1];
+      fs.writeFileSync(replay,zlib.gzipSync(Buffer.concat([header,stream])));
+      const trial = run('mixed','base',{replay});
+      assert.equal(trial.fixedSeed,42);
+      assert.ok(trial.observerLua.includes('{2,"td_build:zzz_td_twr_pb:150.0:250.0:0"}'));
+      assert.ok(!trial.observerLua.includes('unrelated_text'));
+    `;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-trial-'));
+    try {
+      execFileSync('node', ['--input-type=module', '-e', script, path.join(dir, 'fixture.sdfz')], { cwd: REPO_ROOT });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('expands verify-td scenario groups to unique individual scenarios without duplicates', () => {
     const runList = (args: string[]) =>
       execFileSync(
