@@ -140,6 +140,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    libatomic1 \
     libcurl4t64 \
     libgcc-s1 \
     libjsoncpp25 \
