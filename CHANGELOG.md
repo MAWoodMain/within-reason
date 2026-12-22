@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 15:39 UTC — Skyfair Heavy Air Defence
+- Build the Sky Lance for 780 metal to fire long-range harpoons at individual air targets. Keep Kite Reels nearby for groups of smaller flyers.
+
 ## 2026-12-22 15:22 UTC — Faster Tower Defense
 - In solo and co-op Tower Defense, click Speed or press F to cycle up to 10x. Click Reset 1x beside Speed to return to normal speed in one click.
 
