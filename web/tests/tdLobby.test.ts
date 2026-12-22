@@ -465,7 +465,6 @@ describe('Tower Defense Web Lobby UI', () => {
     )[0];
     expect(tdTab).toBeTruthy();
     expect(collectAllText(tdTab)).toContain('Tower Defense');
-    expect(collectAllText(tdTab)).toContain('CO-OP');
 
     tdTab.click();
 
@@ -497,7 +496,7 @@ describe('Tower Defense Web Lobby UI', () => {
 
     const titleInput = findNodes(
       root,
-      (n) => n.attrs.id === 'td-room-title',
+      (n) => n.attrs.id === 'host-room-title',
     )[0];
     const passcodeInput = findNodes(
       root,

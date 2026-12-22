@@ -808,7 +808,7 @@ describe('RoomBrowserView', () => {
 
     const titleInput = findNodes(
       dom.body,
-      (n) => n.attrs.id === 'custom-room-title',
+      (n) => n.attrs.id === 'host-room-title',
     )[0];
     expect(titleInput).toBeTruthy();
     expect(dom.getActiveElement()).toBe(titleInput);
@@ -942,22 +942,24 @@ describe('RoomBrowserView', () => {
     const passInput = findNodes(modal, (n) => n.attrs.id === 'host-passcode-input')[0];
     expect(passInput.value).toBe('');
 
-    // Check Resume Replay tab also has an optional title input
-    const resumeTab = findNodes(
-      modal,
-      (n) => n.attrs['data-host-mode-tab'] === 'resume',
-    )[0];
-    resumeTab.click();
-    expect(
-      findNodes(modal, (n) => n.attrs.id === 'resume-room-title'),
-    ).toHaveLength(1);
+    const title = findNodes(modal, (n) => n.attrs.id === 'host-room-title')[0];
+    title.value = 'Friday games';
+    title.dispatch('input');
+    passInput.value = 'friends';
+    passInput.dispatch('input');
 
-    // Switch back to Standard and submit with blank passcode
-    const stdTab = findNodes(
-      modal,
-      (n) => n.attrs['data-host-mode-tab'] === 'custom',
-    )[0];
-    stdTab.click();
+    for (const mode of ['moba', 'td', 'resume', 'custom']) {
+      findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0].click();
+      const controls = findNodes(modal, (n) =>
+        n.attrs.id === 'host-room-title' || n.attrs.id === 'host-passcode-input' ||
+        n.attrs['aria-label'] === 'Host game type',
+      );
+      expect(controls.map((n) => n.attrs.id ?? n.attrs['aria-label'])).toEqual([
+        'host-room-title', 'host-passcode-input', 'Host game type',
+      ]);
+      expect(controls[0].value).toBe('Friday games');
+      expect(controls[1].value).toBe('friends');
+    }
     const stdForm = findNodes(modal, (n) => n.tagName === 'FORM')[0];
     stdForm.dispatch('submit');
     await flushMicrotasks();
@@ -965,7 +967,8 @@ describe('RoomBrowserView', () => {
     expect(createdBodies).toEqual([
       {
         mode: 'custom',
-        passcode: '',
+        title: 'Friday games',
+        passcode: 'friends',
         hostName: 'Commander Nova',
       },
     ]);

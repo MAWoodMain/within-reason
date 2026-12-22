@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 19:23 UTC — Shared lobby details
+- Enter your lobby name and optional passcode above the game modes. Both stay filled in when you switch modes.
+- The Tower Defense tab now has more room for its name. Co-op and Versus are shown below it.
+
 ## 2026-12-22 19:21 UTC — Faster Co-op Tower Defense setup
 - Co-op starts on the default map for your chosen pack. You can change the map in the lobby.
 

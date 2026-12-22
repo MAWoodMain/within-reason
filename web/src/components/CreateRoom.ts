@@ -115,12 +115,9 @@ export class CreateRoomView {
   private sourceMode: ReplaySourceMode = 'file';
   private selectedFile: File | null = null;
   private replayUrl = '';
-  private customTitle = '';
-  private mobaTitle = '';
+  private hostTitle = '';
   private mobaSetup: MobaQuickSetup = '1v1_bot';
   private mobaCommanderMode: MobaCommanderMode = 'hero_only';
-  private tdTitle = '';
-  private resumeTitle = '';
   private tdSkyfair = false;
   private tdVariant: TdVariant = 'coop';
   private tdSabotage = false;
@@ -352,7 +349,6 @@ export class CreateRoomView {
           mode: 'td',
           label: 'Tower Defense',
           extraClass: 'host-tab-td',
-          badge: 'CO-OP / VERSUS',
         },
         { mode: 'resume', label: 'Resume Replay' },
       ];
@@ -409,16 +405,18 @@ export class CreateRoomView {
         hostModeTabs.append(btn);
       });
 
-      const activeHostForm =
-        this.hostMode === 'custom'
-          ? this.buildCustomHostForm()
-          : this.hostMode === 'moba'
-            ? this.buildMobaHostForm()
-            : this.hostMode === 'td'
-              ? this.buildTdHostForm()
-              : this.buildHostForm();
-
-      card.append(hostModeTabs, activeHostForm);
+      const form = el('form', {
+        className: 'stack-form',
+        attrs: { 'aria-labelledby': this.headingId, novalidate: '' },
+      });
+      form.append(this.buildLobbyDetails(), hostModeTabs);
+      switch (this.hostMode) {
+        case 'custom': this.appendCustomFields(form); break;
+        case 'moba': this.appendMobaFields(form); break;
+        case 'td': this.appendTdFields(form); break;
+        case 'resume': this.appendReplayFields(form); break;
+      }
+      card.append(form);
       if (isModal || isDesktopClient()) {
         this.root.append(card);
       } else {
@@ -516,8 +514,33 @@ export class CreateRoomView {
     return form;
   }
 
-  private buildLobbyDetails(titleGroup: HTMLElement) {
+  private buildLobbyDetails(): HTMLElement {
     const row = el('div', { className: 'field-row' });
+
+    const titleGroup = el('div', { className: 'field' });
+    titleGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Lobby Name (optional)',
+        attrs: { for: 'host-room-title' },
+      }),
+    );
+    const titleInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'host-room-title',
+        name: 'title',
+        type: 'text',
+        maxlength: '64',
+        placeholder: 'Thursday Night BAR',
+        enterkeyhint: 'next',
+      },
+    });
+    titleInput.value = this.hostTitle;
+    titleInput.addEventListener('input', () => {
+      this.hostTitle = titleInput.value;
+    });
+    titleGroup.append(titleInput);
 
     const passcodeGroup = el('div', { className: 'field' });
     passcodeGroup.append(
@@ -547,42 +570,10 @@ export class CreateRoomView {
     passcodeGroup.append(passcodeInput);
 
     row.append(titleGroup, passcodeGroup);
-    return { row, passcodeInput };
+    return row;
   }
 
-  private buildCustomHostForm(): HTMLFormElement {
-    const form = el('form', {
-      className: 'stack-form',
-      attrs: { 'aria-labelledby': this.headingId, novalidate: '' },
-    });
-
-    const titleGroup = el('div', { className: 'field' });
-    titleGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Room Title (optional)',
-        attrs: { for: 'custom-room-title' },
-      }),
-    );
-    const titleInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'custom-room-title',
-        name: 'title',
-        type: 'text',
-        maxlength: '64',
-        placeholder: 'Thursday Night BAR',
-        enterkeyhint: 'next',
-      },
-    });
-    titleInput.value = this.customTitle;
-    titleInput.addEventListener('input', () => {
-      this.customTitle = titleInput.value;
-    });
-    titleGroup.append(titleInput);
-
-    const { row, passcodeInput } = this.buildLobbyDetails(titleGroup);
-
+  private appendCustomFields(form: HTMLFormElement): void {
     const defaultMapHint = el('p', {
       className: 'field-hint',
       text: 'Starts on Supreme Isthmus v2.1 — browse and change maps inside the lobby.',
@@ -594,16 +585,11 @@ export class CreateRoomView {
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(row, defaultMapHint, submitBtn);
+    form.append(defaultMapHint, submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (this.busy) return;
-
-      this.customTitle = titleInput.value;
-      this.hostPasscode = passcodeInput.value;
-
-      const passcode = passcodeInput.value;
 
       this.busy = true;
       this.errorMessage = '';
@@ -612,9 +598,9 @@ export class CreateRoomView {
 
       try {
         const created = await createCustomRoom({
-          passcode,
+          passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
-          title: this.customTitle.trim() || undefined,
+          title: this.hostTitle.trim() || undefined,
         });
 
         this.busy = false;
@@ -640,16 +626,9 @@ export class CreateRoomView {
         this.render();
       }
     });
-
-    return form;
   }
 
-  private buildMobaHostForm(): HTMLFormElement {
-    const form = el('form', {
-      className: 'stack-form moba-host-form',
-      attrs: { 'aria-labelledby': this.headingId, novalidate: '' },
-    });
-
+  private appendMobaFields(form: HTMLFormElement): void {
     const heroCard = el(
       'article',
       { className: 'moba-hero-card' },
@@ -682,30 +661,6 @@ export class CreateRoomView {
         el('span', { className: 'moba-spec-chip', text: 'Destroy Enemy Nexus' }),
       ),
     );
-
-    const titleGroup = el('div', { className: 'field' });
-    titleGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Match Title (optional)',
-        attrs: { for: 'moba-room-title' },
-      }),
-    );
-    const titleInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'moba-room-title',
-        name: 'title',
-        type: 'text',
-        maxlength: '64',
-        placeholder: "Summoner's Rift MOBA",
-      },
-    });
-    titleInput.value = this.mobaTitle;
-    titleInput.addEventListener('input', () => {
-      this.mobaTitle = titleInput.value;
-    });
-    titleGroup.append(titleInput);
 
     // Quick Match Setup choice cards
     const setupFieldset = el(
@@ -800,24 +755,17 @@ export class CreateRoomView {
     }
     cmdFieldset.append(cmdGrid);
 
-    const { row, passcodeInput } = this.buildLobbyDetails(titleGroup);
-
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg moba-submit-btn',
       text: this.busy ? 'Creating MOBA Lobby…' : 'Create MOBA Lobby',
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(heroCard, row, setupFieldset, cmdFieldset, submitBtn);
+    form.append(heroCard, setupFieldset, cmdFieldset, submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (this.busy) return;
-
-      this.mobaTitle = titleInput.value;
-      this.hostPasscode = passcodeInput.value;
-
-      const passcode = passcodeInput.value;
 
       const bots = buildMobaQuickBots(this.mobaSetup);
 
@@ -828,9 +776,9 @@ export class CreateRoomView {
 
       try {
         const created = await createCustomRoom({
-          passcode,
+          passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
-          title: this.mobaTitle.trim() || "Summoner's Rift MOBA",
+          title: this.hostTitle.trim() || "Summoner's Rift MOBA",
           mapName: MOBA_MAP_NAME,
           gameMode: 'moba',
           modOptions: {
@@ -862,16 +810,9 @@ export class CreateRoomView {
         this.render();
       }
     });
-
-    return form;
   }
 
-  private buildTdHostForm(): HTMLFormElement {
-    const form = el('form', {
-      className: 'stack-form td-host-form',
-      attrs: { 'aria-labelledby': this.headingId, novalidate: '' },
-    });
-
+  private appendTdFields(form: HTMLFormElement): void {
     const versus = this.tdVariant === 'versus';
     const skyfair = !versus && this.tdSkyfair;
     const layoutId = versus
@@ -933,30 +874,6 @@ export class CreateRoomView {
         versus ? null : el('span', { className: 'td-spec-chip', text: 'Custom TD Packs' }),
       ),
     );
-
-    const titleGroup = el('div', { className: 'field' });
-    titleGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Match Title (optional)',
-        attrs: { for: 'td-room-title' },
-      }),
-    );
-    const titleInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'td-room-title',
-        name: 'title',
-        type: 'text',
-        maxlength: '64',
-        placeholder: `${modeName} Tower Defense`,
-      },
-    });
-    titleInput.value = this.tdTitle;
-    titleInput.addEventListener('input', () => {
-      this.tdTitle = titleInput.value;
-    });
-    titleGroup.append(titleInput);
 
     // Wave Preset selector
     const waveFieldset = el(
@@ -1039,8 +956,6 @@ export class CreateRoomView {
     }
     diffFieldset.append(diffGrid);
 
-    const { row, passcodeInput } = this.buildLobbyDetails(titleGroup);
-
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg td-submit-btn',
       text: this.busy ? 'Creating TD Lobby…' : 'Create Tower Defense Lobby',
@@ -1081,18 +996,12 @@ export class CreateRoomView {
     } else {
       form.append(packs);
     }
-    form.append(row);
     if (!versus) form.append(waveFieldset);
     form.append(diffFieldset, submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (this.busy) return;
-
-      this.tdTitle = titleInput.value;
-      this.hostPasscode = passcodeInput.value;
-
-      const passcode = passcodeInput.value;
 
       const diffInfo = getTdDifficultyInfo(this.tdDifficulty);
 
@@ -1103,9 +1012,9 @@ export class CreateRoomView {
 
       try {
         const created = await createCustomRoom({
-          passcode,
+          passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
-          title: this.tdTitle.trim() || (skyfair ? 'Skyfair' : undefined),
+          title: this.hostTitle.trim() || (skyfair ? 'Skyfair' : undefined),
           mapName: tdMapForLayout(layoutId).name,
           gameMode: 'td',
           ...(skyfair ? { enabledCustomUnits: SKYFAIR_UNITS } : {}),
@@ -1147,40 +1056,9 @@ export class CreateRoomView {
         this.render();
       }
     });
-
-    return form;
   }
 
-  private buildHostForm(): HTMLFormElement {
-    const form = el('form', {
-      className: 'stack-form',
-      attrs: { 'aria-labelledby': this.headingId, novalidate: '' },
-    });
-
-    const titleGroup = el('div', { className: 'field' });
-    titleGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Room Title (optional)',
-        attrs: { for: 'resume-room-title' },
-      }),
-    );
-    const titleInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'resume-room-title',
-        name: 'title',
-        type: 'text',
-        maxlength: '64',
-        placeholder: 'Replay Resume Match',
-      },
-    });
-    titleInput.value = this.resumeTitle;
-    titleInput.addEventListener('input', () => {
-      this.resumeTitle = titleInput.value;
-    });
-    titleGroup.append(titleInput);
-
+  private appendReplayFields(form: HTMLFormElement): void {
     // Source toggle fieldset
     const sourceFieldset = el('fieldset', { className: 'fieldset' },
       el('legend', { className: 'field-label', text: 'Replay Source' }),
@@ -1321,8 +1199,6 @@ export class CreateRoomView {
     }
 
     // Two-column grid for Passcode & Host Display Name
-    const { row, passcodeInput } = this.buildLobbyDetails(titleGroup);
-
     // Optional initial target minutes
     const startTimeGroup = el('div', { className: 'field' });
     startTimeGroup.append(
@@ -1355,20 +1231,17 @@ export class CreateRoomView {
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(row, sourceFieldset, startTimeGroup, submitBtn);
+    form.append(sourceFieldset, startTimeGroup, submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (this.busy) return;
 
-      this.resumeTitle = titleInput.value;
-      this.hostPasscode = passcodeInput.value;
       this.initialMinute = initialMinInput.value;
       if (urlInput) {
         this.replayUrl = urlInput.value;
       }
 
-      const passcode = passcodeInput.value;
       const rawMin = initialMinInput.value.trim();
       let targetFrame: number | undefined;
 
@@ -1402,15 +1275,15 @@ export class CreateRoomView {
           this.sourceMode === 'file'
             ? await createRoom({
                 file: this.selectedFile!,
-                passcode,
-                title: this.resumeTitle.trim() || undefined,
+                passcode: this.hostPasscode,
+                title: this.hostTitle.trim() || undefined,
                 hostName: this.hostName || undefined,
                 targetFrame,
               })
             : await createRoom({
                 replayUrl: urlInput!.value.trim(),
-                passcode,
-                title: this.resumeTitle.trim() || undefined,
+                passcode: this.hostPasscode,
+                title: this.hostTitle.trim() || undefined,
                 hostName: this.hostName || undefined,
                 targetFrame,
               });
@@ -1438,8 +1311,6 @@ export class CreateRoomView {
         this.render();
       }
     });
-
-    return form;
   }
 
   private buildJoinForm(): HTMLFormElement {

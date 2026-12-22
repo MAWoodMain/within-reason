@@ -1885,7 +1885,7 @@ describe('CreateRoomView Standard Lobby form', () => {
     // Fill title while leaving passcode blank (optional)
     const titleInput = findNodes(
       root,
-      (n) => n.attrs.id === 'custom-room-title',
+      (n) => n.attrs.id === 'host-room-title',
     )[0];
     const passcodeInput = findNodes(
       root,

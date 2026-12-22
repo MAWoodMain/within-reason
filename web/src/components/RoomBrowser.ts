@@ -1418,7 +1418,7 @@ export class RoomBrowserView {
     });
 
     const initialFocus =
-      dialog.querySelector<HTMLElement>('#custom-room-title') ??
+      dialog.querySelector<HTMLElement>('#host-room-title') ??
       dialog.querySelector<HTMLElement>('[data-host-mode-tab="custom"]') ??
       dialog.querySelector<HTMLElement>('.modal-close-btn');
     initialFocus?.focus();
