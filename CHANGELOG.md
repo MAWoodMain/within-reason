@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 22:43 UTC — Tower Defense targeting
+- Choose Most health with the Target arrows on one or more towers to prioritize the enemy with the most hit points left, regardless of health percentage.
+
 ## 2026-12-22 22:26 UTC — Automatic Desktop updates
 <!-- feature -->
 - Install the latest Desktop download once to get automatic updates. Desktop checks at startup and every six hours, then downloads and verifies new versions.

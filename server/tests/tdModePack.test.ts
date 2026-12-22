@@ -795,7 +795,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
         ValidUnitID = function() return true end,
         SetUnitRulesParam = function() end,
         GetUnitPosition = function(id) return id == 1 and 10 or 90, 0, 0 end,
-        GetUnitHealth = function(id) return id == 1 and 30 or 5, 100 end,
+        GetUnitHealth = function(id) return id == 1 and 30 or 5, id == 1 and 100 or 5 end,
       }
     `;
     const after = `
@@ -804,7 +804,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       td.arena = { lanes = {{ waypoints = {{x=0,z=0},{x=100,z=0},{x=100,z=100}} }} }
       td.creeps = {{laneId=1,wpIndex=2},{laneId=1,wpIndex=2}}
       towers[3], towers[4] = {x=0,z=0,laneId=1}, {x=0,z=0,laneId=2}
-      for mode, winner in pairs({health=2, first=2, last=1, closest=1, furthest=2}) do
+      for mode, winner in pairs({health=2, mosthealth=1, first=2, last=1, closest=1, furthest=2}) do
         gadget:RecvLuaMsg("td_target:" .. mode .. ":3,4", 0)
         assert(towers[4].targetMode == mode)
         local ok, a = gadget:AllowWeaponTarget(3,1)
@@ -875,6 +875,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
         GetUnitRulesParam = function(id,key)
           if key == "td_tower_id" then return "test" end
           if key == "td_sell_refund" then return 150 end
+          if key == "td_target_mode" then return rules.td_target_mode end
         end,
         SendLuaRulesMsg = function(msg) commands[#commands+1] = msg end,
       }
@@ -892,8 +893,15 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       assert(labels["Target: Auto"])
       assert(widget:MousePress(R.targetBtn[3]-1,R.targetBtn[2]+1,1))
       assert(commands[2] == "td_target:health:2,8")
+      rules.td_target_mode = "health"
+      drawTacticalAndInspector(0,0,S.scale,0,{})
+      assert(widget:MousePress(R.targetBtn[3]-1,R.targetBtn[2]+1,1))
+      assert(commands[3] == "td_target:mosthealth:2,8")
+      rules.td_target_mode = "mosthealth"
+      drawTacticalAndInspector(0,0,S.scale,0,{})
+      assert(labels["Target: Most health"])
       selected = {2}
-      assert(triggerSellSelected() and commands[3] == "td_sell:2")
+      assert(triggerSellSelected() and commands[4] == "td_sell:2")
       assert(#waveWarnings({"air","stealth","boss"}) == 3)
       rules.td_state = "DEFEAT"
       drawGameOverModal(0,0,1)

@@ -1691,8 +1691,8 @@ local function drawBuildDock(mx, my, s, metal, builderState)
 	end
 end
 
-local targetModes = { "auto", "health", "first", "last", "closest", "furthest" }
-local targetLabels = { auto="Auto", health="Lowest health", first="First", last="Last", closest="Closest", furthest="Furthest" }
+local targetModes = { "auto", "health", "mosthealth", "first", "last", "closest", "furthest" }
+local targetLabels = { auto="Auto", health="Lowest health", mosthealth="Most health", first="First", last="Last", closest="Closest", furthest="Furthest" }
 
 local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	local w = 304 * s

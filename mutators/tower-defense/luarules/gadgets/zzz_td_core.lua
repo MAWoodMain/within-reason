@@ -1255,7 +1255,11 @@ function gadget:AllowWeaponTarget(attackerID, targetID)
 	end
 	local mode = tower and tower.targetMode
 	if not mode or mode == "auto" or not creep then return true end
-	if mode == "health" then return true, (spGetUnitHealth(targetID)) end
+	if mode == "health" or mode == "mosthealth" then
+		local hp = spGetUnitHealth(targetID)
+		if not hp then return true end
+		return true, mode == "health" and hp or 1 / (1 + hp)
+	end
 	local x, _, z = spGetUnitPosition(targetID)
 	if not x then return true end
 	if mode == "closest" or mode == "furthest" then
@@ -1379,7 +1383,7 @@ function gadget:RecvLuaMsg(msg, playerID)
 	if #msg <= 4096 then
 		local mode, list = stringMatch(msg, "^td_target:([a-z]+):([%d,]+)$")
 		if list then
-			if mode ~= "auto" and mode ~= "health" and mode ~= "first" and mode ~= "last"
+			if mode ~= "auto" and mode ~= "health" and mode ~= "mosthealth" and mode ~= "first" and mode ~= "last"
 				and mode ~= "closest" and mode ~= "furthest" then return end
 			for _, uid in ipairs(validateSelection(list, laneId) or {}) do
 				towers[uid].targetMode = mode
