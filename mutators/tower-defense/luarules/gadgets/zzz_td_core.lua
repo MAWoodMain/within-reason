@@ -1236,7 +1236,12 @@ function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, w
 						local dmgFrac = mathMin(1.0, effDmg / maxHp)
 						local creepMeta = td.creeps and td.creeps[unitID]
 						local xpWeight = computeCreepXpWeight(creepMeta, unitDefID)
-						meta.pendingXp = (meta.pendingXp or 0) + dmgFrac * xpWeight
+						local balance = td.catalog.classicBalance
+						local damageXp = dmgFrac * xpWeight
+						if balance and (meta.rank or 0) < 3 then
+							damageXp = damageXp * balance.earlyXp
+						end
+						meta.pendingXp = (meta.pendingXp or 0) + damageXp
 					end
 				end
 				local rounded = mathFloor(meta.damageDealt + 0.5)

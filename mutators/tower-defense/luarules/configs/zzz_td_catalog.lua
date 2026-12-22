@@ -748,6 +748,16 @@ local function buildCatalog(modOptions)
 	local presetId = trim(opts.td_wave_preset or "standard_30")
 	local wavePreset = WAVE_PRESETS[presetId] or WAVE_PRESETS.standard_30
 
+	-- Restrict the tested curve to the full Classic roster on Normal Endless.
+	local classicBalance = difficulty.id == "normal" and wavePreset.id == "endless"
+		and creepPack == "builtin" and opts.td_variant ~= "versus" and #towerList == #BUILTIN_TOWERS
+	for _, tower in ipairs(BUILTIN_TOWERS) do
+		if not towersByDef[tower.id] then classicBalance = false end
+	end
+	for _, domain in ipairs(ALL_DOMAINS) do
+		if not enabledDomainSet[domain] then classicBalance = false end
+	end
+
 	local function getLevelUpCost(defName, currentRank, currentExp)
 		local rank = math.max(0, math.floor(tonumber(currentRank) or 0))
 		if rank >= MAX_RANK then
@@ -779,6 +789,7 @@ local function buildCatalog(modOptions)
 	end
 
 	return {
+		classicBalance = classicBalance and { lateGrowth = 1.12, midBounty = 0.92, earlyXp = 1.25 } or nil,
 		towersByDef = towersByDef,
 		towerList = towerList,
 		allTowersByDef = allTowerMap,

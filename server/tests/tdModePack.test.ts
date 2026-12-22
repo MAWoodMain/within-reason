@@ -825,6 +825,13 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(kite).toContain('onlytargetcategory = "VTOL"');
   });
 
+  it('keeps Sky Lance a long-range single-target anti-air option', () => {
+    const lance = fs.readFileSync(path.join(MUTATORS_DIR, 'units/zzz_skyfair_skylance/units/zzz_skyfair_skylance.lua'), 'utf8');
+    expect(lance).toContain('onlytargetcategory = "VTOL"');
+    expect(lance).toContain('range = 1240');
+    expect(lance).toMatch(/default = 3300,\s+vtol = 3300,/);
+  });
+
   it('isolates tuning experiments, guards inputs and retains timed TD orders only', () => {
     const script = `
       import assert from 'node:assert/strict';
@@ -837,6 +844,10 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
         .find(e => e.path.endsWith(name + '.lua'))?.data.toString();
       const ref = run('mixed', 'base');
       assert.equal(ref.fixedSeed, 1729);
+      assert.ok(overlay(ref,'zzz_td_catalog').includes('classicBalance = nil,'));
+      assert.equal(overlay(run('mixed','current'),'zzz_td_catalog'), undefined);
+      assert.ok(overlay(run('mixed','horde13'),'zzz_td_catalog').includes('lateGrowth = 1.13, midBounty = 1, earlyXp = 1'));
+      assert.ok(overlay(run('sky','reach'),'zzz_skyfair_spoolspinner').includes('range = 350'));
       assert.throws(() => run('mixed', 'emp25'));
       assert.throws(() => run('mixed', 'flat'));
       assert.throws(() => run('../mixed', 'base'));
@@ -981,6 +992,23 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
           'checkWave(30, 48, 16687110)',
           'checkWave(38, 71, 66017483)',
           'checkWave(40, 75, 131237062)',
+          'local standard = catalog',
+          'assert(not standard.classicBalance)',
+          'local old40 = buildWavePlan(40)',
+          'local old19, old20, old30 = buildWavePlan(19), buildWavePlan(20), buildWavePlan(30)',
+          'for _, opts in ipairs({{{{td_variant="versus"}}, {{td_difficulty="hard"}}, {{td_difficulty="insane"}}, {{td_creep_pack="all"}}, {{td_domains="standard"}}, {{td_enabled_towers="zzz_td_twr_llt"}}}}) do',
+          '  opts.td_wave_preset = "endless"',
+          '  assert(not catMod.build(opts).classicBalance)',
+          'end',
+          'catalog = catMod.build({{td_wave_preset="endless"}})',
+          'assert(catalog.classicBalance.earlyXp == 1.25)',
+          'assert(buildWavePlan(19).bountyTotal == old19.bountyTotal)',
+          'assert(buildWavePlan(20).bountyTotal < old20.bountyTotal and buildWavePlan(30).bountyTotal < old30.bountyTotal)',
+          'checkWave(30, 48, 16687110)',
+          'local new40 = buildWavePlan(40)',
+          'assert(new40.totalHp < old40.totalHp and math.abs(new40.bountyTotal / old40.bountyTotal - 1) < 0.01)',
+          'assert(new40.entries[1].count == 14 and new40.entries[2].count == 8 and new40.entries[3].count == 58)',
+          'catalog = standard',
           'local diffBounty = catalog.difficulty.bountyMult',
           'local cumMetal = catalog.difficulty.startMetal',
           'local hpByWave, metalByWave = {{}}, {{}}',

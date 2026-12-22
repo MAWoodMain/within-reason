@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 15:47 UTC — Classic Endless Wave Balance
+- On Normal with all Classic towers and enemy types enabled, towers earn 25% more damage XP until rank 3. Enemies pay about 8% less metal on waves 20 through 30.
+- After wave 30, enemy health grows by 12% per wave instead of 16%. Regular ground groups gradually grow by up to 10%, with the bounty shared across the larger group.
+
 ## 2026-12-22 15:42 UTC — Tower Defense Results and Group Selling
 - Select multiple towers to see the total refund. Click Sell Selection or press X twice within four seconds to confirm.
 - The next wave shows total health and warns about several threats at once. Check how many anti-air towers and detectors you have before you send.

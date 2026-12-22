@@ -311,10 +311,8 @@ local function skyBuild(td)
 	local batteries = strategy == "sky2" and {{14,12},{14,7}} or {{6,12},{6,7}}
 	if not fill("confettimortar", 1+math.floor(budget/4000), batteries) then return end
 	-- Compare a 4,500 metal block of nine Presses or 25 Spinners.
-	if budget >= 30000 and (variant == "press" or variant == "spinner") then
-		if variant == "spinner" then
-			if not fill("spoolspinner", 33, {{6,14},{14,10},{22,14}}) then return end
-		end
+	if budget >= 30000 and (variant == "spinner" or variant == "reach") then
+		if not fill("spoolspinner", 33, {{6,14},{14,10},{22,14}}) then return end
 	end
 	fill("rivetpress", 250, {{6,13},{14,9},{22,12},{6,7},{14,13},{22,7}})
 end
