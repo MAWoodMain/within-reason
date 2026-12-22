@@ -5,6 +5,10 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 ## 2026-12-22 19:30 UTC — Simpler Standard lobby setup
 - Removed the starting map note from the Standard lobby form.
 
+## 2026-12-22 19:29 UTC — TD Versus vehicles stay upright
+- Creeps now move and react to knockback as they do in co-op. Gremlins and other tanks no longer tip sideways or do wheelies on turns.
+- If the last defender falls within one second of the previous elimination during a wave, the finalists share first place.
+
 ## 2026-12-22 19:23 UTC — Shared lobby details
 - Enter your lobby name and optional passcode above the game modes. Both stay filled in when you switch modes.
 - The Tower Defense tab now has more room for its name. Co-op and Versus are shown below it.
