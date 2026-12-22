@@ -26,3 +26,6 @@ __pycache__/
 
 # Player accounts and SQLite sidecars
 **/accounts.sqlite*
+
+# Staged native website downloads
+/web/public/desktop/

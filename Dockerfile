@@ -120,6 +120,7 @@ COPY CHANGELOG.md ./CHANGELOG.md
 COPY shared/src ./shared/src
 COPY server/src ./server/src
 COPY web/index.html ./web/index.html
+COPY desktop/package.json ./desktop/package.json
 COPY web/public ./web/public
 COPY web/src ./web/src
 

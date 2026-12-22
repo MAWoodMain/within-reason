@@ -25,4 +25,7 @@ docker-compose.yml
 **/accounts.sqlite*
 
 # Desktop is built independently from the server image
-desktop
+desktop/**
+!desktop/package.json
+
+runner-installers

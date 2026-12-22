@@ -14,11 +14,34 @@ permissions:
   packages: write
 
 jobs:
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+    secrets:
+      DESKTOP_DEFAULT_ORIGIN: ${{ secrets.DESKTOP_DEFAULT_ORIGIN }}
   docker:
+    needs: desktop
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Collect tested desktop installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: within-reason-desktop-*-x64
+          path: runner-installers
+      - name: Stage verified downloads for the website
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p web/public/desktop
+          version=$(node -p "require('./desktop/package.json').version")
+          for target in Windows:win-x64.exe Linux:linux-x86_64.AppImage; do
+            dir="runner-installers/within-reason-desktop-${target%:*}-x64"
+            file="Within-Reason-$version-${target#*:}"
+            (cd "$dir" && sha256sum --check SHA256SUMS && test -s "$file")
+            cp "$dir/$file" web/public/desktop/
+          done
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
