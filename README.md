@@ -7,8 +7,8 @@
 **Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
-  <a href="https://github.com/MAWoodMain/within-reason/actions/workflows/docker-publish.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/MAWoodMain/within-reason/docker-publish.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=GHCR%20Build" alt="GHCR Build" />
+  <a href="https://github.com/MAWoodMain/within-reason/actions/workflows/docker.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/MAWoodMain/within-reason/docker.yml?branch=master&style=for-the-badge&logo=githubactions&logoColor=white&label=GHCR%20Build" alt="GHCR Build" />
   </a>
   <img src="https://img.shields.io/badge/Container-GHCR%20Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker GHCR" />
   <img src="https://img.shields.io/badge/Stack-TypeScript%20%2B%20Go%20%2B%20Lua-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript, Go, Lua" />
