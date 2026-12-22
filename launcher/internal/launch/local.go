@@ -43,6 +43,9 @@ func DiscoverLocal(data string) (LocalCatalog, error) {
 		return c, errors.New("install BAR and start it once to prepare offline play")
 	}
 	for i := len(versions) - 1; i >= 0; i-- {
+		if selected := os.Getenv("WITHIN_REASON_LOCAL_ENGINE"); selected != "" && selected != versions[i] {
+			continue
+		}
 		install, err := detect.FindBarInstall(runtime.GOOS, versions[i], dir, nil)
 		if err != nil {
 			continue

@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 18:36 UTC — Choose your game engine
+- Desktop recommends a separate Within Reason engine for advanced features. You can also use a detected BAR engine or browse to its folder without changing your browser launcher.
+
 ## 2026-12-22 18:32 UTC — Desktop game installs, LAN and offline play
 - Install BAR and two starter maps directly in Desktop, or keep using your existing installation and browser launcher.
 - Play solo Tower Defense, choose allied and enemy bots in skirmishes, or invite a friend on your local network for a duel.

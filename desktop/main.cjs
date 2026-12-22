@@ -4,15 +4,56 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createHash } = require('node:crypto');
-const { originOf, isTrustedPage, joinUri, localArgs } = require('./lib/policy.cjs');
+const { originOf, isTrustedPage, joinUri, localArgs, replayArgs } = require('./lib/policy.cjs');
 const { binaryPath, run } = require('./lib/launcher.cjs');
 const { register, registered } = require('./lib/protocol.cjs');
+
+const lan = require('./lib/lan.cjs');
+const { install } = require('./lib/install.cjs');
+const { createUpdater } = require('./lib/update.cjs');
 
 const home = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const binary = binaryPath(app.isPackaged, process.resourcesPath, process.platform);
 const config = path.join(app.getPath('userData'), 'server.json');
 let win, online, busy = false, error = '', origin = '';
 let homeGeneration = 0;
+const engines = require('./lib/engines.cjs').engineLibrary(binary, app.getPath('userData'));
+let updater, transfer, installMessage = '', hostCode = '';
+function library() {
+  return run(binary, ['local-list'], '', undefined, engines.active());
+}
+function details() {
+  return { ...engines.status(), downloading: Boolean(transfer),
+    message: installMessage, update: updater.status(), busy };
+}
+function notify() {
+  if (win && !win.isDestroyed()) win.webContents.send('desktop:change', details());
+}
+function available() {
+  if (busy || transfer || updater.installing()) throw Error('Finish the current game or installation first.');
+}
+async function provision() {
+  available();
+  closeLobby();
+  transfer = new AbortController();
+  installMessage = 'Preparing installation…';
+  notify();
+  const sevenZip = path.join(path.dirname(binary), process.platform === 'win32' ? '7za.exe' : '7za');
+  try {
+    await install({root:engines.root, sevenZip, signal:transfer.signal, progress: message => {
+      installMessage = message;
+      notify();
+    }});
+    installMessage = 'Game and starter maps installed.';
+    engines.select('managed');
+    hostCode = '';
+  } catch (err) {
+    installMessage = transfer.signal.aborted ? 'Download cancelled.' : 'Install failed. ' + err.message;
+  } finally {
+    transfer = null;
+    notify();
+  }
+}
 const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true };
 
 function secure(contents, server) {
@@ -60,6 +101,7 @@ function resize() {
 }
 
 async function connect(input) {
+  available();
   const server = originOf(input);
   if (online) {
     if (win.contentView.children.includes(online)) throw new Error('The lobby is already open.');
@@ -100,8 +142,9 @@ async function connect(input) {
 }
 
 async function play(args, input) {
-  if (busy) throw new Error('A game is already running or starting.');
+  available();
   busy = true;
+  notify();
   const generation = homeGeneration;
   try {
     win.setProgressBar(2);
@@ -110,14 +153,15 @@ async function play(args, input) {
         win.setProgressBar(-1);
         win.minimize();
       }
-    });
+    }, engines.active());
   } finally {
     busy = false;
+    notify();
     if (!win.isDestroyed()) {
       win.setProgressBar(-1);
       win.restore();
       win.focus();
-      if (!online && (input || generation !== homeGeneration)) showHome();
+      if (!online && (args[0] === 'join' || generation !== homeGeneration)) showHome();
     }
   }
 }
@@ -141,21 +185,62 @@ function local(channel, handler) {
 }
 
 function bind() {
-  local('status', () => ({ origin, busy, error, registered: registered(app) }));
+  local('status', () => ({ origin, error, registered: registered(app), addresses: lan.addresses(),
+    version: app.getVersion(), ...details() }));
+  local('install', provision);
+  local('cancel', () => transfer?.abort());
+  local('managed', value => {
+    available();
+    engines.select(value);
+    hostCode = '';
+    installMessage = '';
+    notify();
+  });
+  local('updates', enabled => updater.enable(enabled));
+  local('check', () => updater.check());
+  local('upgrade', () => updater.install());
+  local('invite', async options => {
+    available();
+    hostCode = lan.invite(options, await library());
+    return hostCode;
+  });
+  local('lan', async (code, host) => {
+    available();
+    const invite = lan.parseInvite(code, await library());
+    if (host && code !== hostCode) throw Error('Create a new invite for this game.');
+    if (host) hostCode = '';
+    closeLobby();
+    return play([host ? 'lan-host' : 'lan-join'], JSON.stringify(invite));
+  });
+  local('replay', id => {
+    const args = replayArgs(id);
+    closeLobby();
+    return play(args);
+  });
   local('connect', connect);
   local('register', () => register(app));
-  local('library', () => run(binary, ['local-list']));
+  local('library', library);
+  local('scan', async () => {
+    available();
+    await engines.scan();
+    hostCode = '';
+    return {...details(), addresses:lan.addresses()};
+  });
   local('play', options => {
     const args = localArgs(options);
     closeLobby(); // Cancel an automatic reconnect when the user chooses offline play.
     return play(args);
   });
   local('folder', async () => {
+    available();
     const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-      title: 'Choose BAR data folder', properties: ['openDirectory'],
+      title: 'Choose BAR installation or Recoil engine folder', properties: ['openDirectory'],
     });
     if (canceled) return false;
-    await run(binary, ['set-bar-dir', filePaths[0]]);
+    available();
+    await engines.scan(filePaths[0]);
+    hostCode = '';
+    notify();
     return true;
   });
   ipcMain.on('desktop:join', (event, uri) => {
@@ -176,7 +261,9 @@ async function start() {
   });
   secure(win.webContents);
   win.webContents.on('did-finish-load', () => homeGeneration++);
+  updater = createUpdater({app, config: require('./server.json'), busy: () => busy || Boolean(transfer), onChange: notify});
   bind();
+  app.once('before-quit', () => transfer?.abort());
   win.on('resize', resize);
   win.on('close', closeLobby);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -197,8 +284,10 @@ async function start() {
     const bundled = require('./server.json').origin;
     if (bundled) origin = originOf(bundled);
   }
+  await engines.scan().catch(() => { error = 'Engine detection failed. Try Rescan.'; });
   await win.loadURL(home);
-  if (returning) void connect(origin);
+  updater.start();
+  if (returning && !pending) void connect(origin);
   if (pending) void join(pending);
   pending = null;
 }

@@ -10,37 +10,111 @@
 </head>
 <body>
   <main>
-    <header><img src="icon.png" alt="" width="52" height="52"><h1>Within Reason</h1><span>Desktop beta</span></header>
+    <header><img src="icon.png" alt="" width="52" height="52"><h1>Within Reason</h1><span id="version">Desktop beta</span></header>
+    <nav aria-label="Desktop">
+      <button data-page="playPage" aria-current="page">Play</button>
+      <button data-page="lanPage">LAN duel</button>
+      <button data-page="replayPage">Replays</button>
+      <button data-page="settingsPage">Installation &amp; settings</button>
+    </nav>
+    <aside id="recommend" hidden>
+      <div><strong>Recommended for advanced features</strong>
+        <div id="engineHint">Keep a separate Within Reason engine so BAR updates won’t change your setup.</div>
+      </div>
+      <button id="engineSetup">Engine setup</button>
+    </aside>
     <div id="notice" role="status" hidden></div>
-    <div class="modes">
+    <div id="progress" role="status" hidden><span id="activity"></span><button id="cancel">Cancel</button></div>
+    <section id="playPage" class="modes">
       <form id="online">
         <small>Online</small>
         <h2>Multiplayer</h2>
         <p>Sign in with your email to join friends, spectate or manage your lobbies.</p>
         <label for="origin">Within Reason server</label>
         <input id="origin" type="url" placeholder="https://your-server.example" required autocomplete="off" spellcheck="false">
-        <p class="detail">Use the address from your invite, up to the first slash after the domain. Only connect to a server you trust.</p>
+        <p class="detail">Enter the server address without the room path. Only connect to a server you trust.</p>
         <button id="connect" class="primary">Open lobby</button>
       </form>
       <form id="solo">
         <small>Offline</small>
-        <h2>Skirmish</h2>
-        <p>Play one-on-one against BARb using installed maps. No sign-in required.</p>
+        <h2>Single player</h2>
         <div id="choices" hidden>
+          <div class="pair"><label>Mode<select id="mode"><option value="standard">Skirmish</option><option value="td">Tower Defense</option></select></label>
+          <label>Faction<select id="side"><option>Armada</option><option>Cortex</option></select></label></div>
           <label for="map">Map</label>
           <select id="map" required></select>
-          <label for="side">Faction</label>
-          <select id="side"><option>Armada</option><option>Cortex</option></select>
+          <div class="pair" id="teams">
+            <label>Allied bots<select id="allies"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
+            <label>Enemy bots<select id="enemies"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+          </div>
+          <p id="tdHint" class="detail" hidden></p>
         </div>
         <p id="library" class="detail" role="status">Looking for installed maps…</p>
+        <button type="button" id="setup" hidden>Set up the game</button>
         <button id="play" disabled>Start skirmish</button>
       </form>
-    </div>
-    <footer>
-      <div><strong>BAR installation</strong><button id="folder">Choose data folder</button><button id="refresh">Rescan</button></div>
-      <div><strong>Browser launch links</strong><button id="register" disabled>Use Desktop</button></div>
+    </section>
+    <section id="lanPage" class="modes" hidden>
+      <article>
+        <small>Local network</small><h2>Host a duel</h2>
+        <p>Choose a private network and share the invite with one friend. Start hosting before they join.</p>
+        <label for="address">Your LAN address</label><select id="address"></select>
+        <label for="lanMap">Map</label><select id="lanMap"></select>
+        <label for="lanSide">Your faction</label><select id="lanSide"><option>Armada</option><option>Cortex</option></select>
+        <button id="create">Create invite</button>
+        <div id="share" hidden>
+          <label for="code">Private invite</label>
+          <input id="code" readonly>
+          <div class="pair"><button id="copy">Copy invite</button><button id="host" class="primary">Start hosting</button></div>
+        </div>
+      </article>
+      <article>
+        <small>Player two</small><h2>Join a duel</h2>
+        <p>Connect to the same local network and use the same game version and map as the host.</p>
+        <label for="guestCode">Invite from host</label>
+        <input id="guestCode" maxlength="4100" autocomplete="off" spellcheck="false" placeholder="WR1-…">
+        <button id="join">Join match</button>
+        <p class="detail">Use a trusted network. Games use UDP port 28452. Allow private network access if prompted. You can return to Desktop when the match ends.</p>
+        <p id="lanStatus" role="status"></p>
+      </article>
+    </section>
+    <section id="replayPage" hidden>
+      <article>
+        <small>Local library</small><h2>Replays</h2>
+        <p>Watch recordings from Desktop and your selected BAR installation. Playback requires compatible game content.</p>
+        <input id="filter" type="search" placeholder="Find a replay" aria-label="Find a replay">
+        <div id="replays"></div>
+      </article>
+    </section>
+    <section id="settingsPage" class="modes" hidden>
+      <article>
+        <small>Recommended for advanced features</small><h2>Within Reason engine</h2>
+        <p class="detail">Keep a separate, tested Recoil version for Within Reason. Updates to your regular BAR installation won’t change this engine.</p>
+        <p class="detail">Includes BAR, Supreme Isthmus and Full Metal Plate. Allow 4 GiB of free space. Repair downloads a fresh copy.</p>
+        <div class="buttons"><button id="install" class="primary">Install separate engine</button><button id="switch" hidden>Use this engine</button></div>
+        <p id="result" role="status"></p>
+        <h3>Existing BAR engines</h3>
+        <p id="source" class="detail"></p>
+        <select id="engines" aria-label="Existing engine"></select>
+        <div class="buttons"><button id="useExisting">Use selected engine</button><button id="folder">Browse folders</button></div>
+        <p class="detail">Choose a BAR installation or an engine version folder. Online matches require the server’s engine version.</p>
+      </article>
+      <article>
+        <small>Preferences</small><h2>Desktop</h2>
+        <h3>Browser links</h3>
+        <p class="detail">Keep the lightweight launcher or choose Desktop to handle browser launches.</p>
+        <button id="register" disabled>Use Desktop</button>
+        <h3>Updates</h3>
+        <p id="updateMessage" role="status" class="detail"></p>
+        <div id="updates" hidden>
+          <label><input id="auto" type="checkbox"> Download updates automatically</label>
+          <div class="buttons"><button id="check">Check now</button><button id="upgrade" hidden>Install and quit</button></div>
+        </div>
+      </article>
+    </section>
+    <footer><div><strong id="summary">Game library</strong><button id="refresh">Rescan</button></div>
+      <span>Return from the lobby with <kbd>Ctrl + Shift + H</kbd></span>
     </footer>
-    <p class="hint">Return here from the lobby with <kbd>Ctrl + Shift + H</kbd> or the Within Reason menu.</p>
   </main>
 </body>
 </html>

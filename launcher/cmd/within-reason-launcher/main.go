@@ -58,6 +58,8 @@ func runWithIO(
 	}
 
 	switch cmd {
+	case "local-engines":
+		return listEngines(rest, stdout)
 	case "lan-host", "lan-join":
 		return runLAN(cmd, rest, stdin, stdout, stderr)
 	case "local-list", "local-play", "local-replay":

@@ -11,11 +11,13 @@ function binaryPath(packaged, resources, platform) {
 
 // Ignore engine output, including URLs and credentials. Only library discovery
 // returns data. Do not put the room token in the child process command line.
-function run(binary, args, input = '', started = () => {}, dataDir) {
+function run(binary, args, input = '', started = () => {}, engine) {
   return new Promise((resolve, reject) => {
     const library = args[0] === 'local-list';
+    const engines = args[0] === 'local-engines';
     const child = spawn(binary, args, {
-      env: dataDir ? { ...process.env, WITHIN_REASON_BAR_DIR: dataDir } : process.env,
+      env: engine ? { ...process.env, WITHIN_REASON_BAR_DIR: engine.data,
+        WITHIN_REASON_LOCAL_ENGINE: engine.version || '', WITHIN_REASON_ENGINE_BIN: '', BAR_RESUME_ENGINE_BIN: '' } : process.env,
       windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], cwd: path.dirname(binary),
     });
     child.once('error', () => reject(new Error('Cannot start the bundled launcher. Check your installation.')));
@@ -27,7 +29,7 @@ function run(binary, args, input = '', started = () => {}, dataDir) {
     child.stdout.on('data', chunk => {
       if (ready) return;
       buffer += chunk;
-      if (library) {
+      if (library || engines) {
         if (buffer.length > 8 * 1024 * 1024) {
           child.kill();
           reject(new Error('Map list too large.'));
@@ -46,6 +48,13 @@ function run(binary, args, input = '', started = () => {}, dataDir) {
         reject(new Error(args[0] === 'join'
           ? 'Could not complete the match. Check the BAR installation and match status, then try again. See launcher.log for details.'
           : 'Check your BAR data folder and installed game, engine and maps.'));
+      } else if (engines) {
+        try {
+          const list = JSON.parse(buffer);
+          if (!Array.isArray(list) || list.some(item => !path.isAbsolute(item.data) ||
+              typeof item.version !== 'string' || !item.version)) throw Error();
+          resolve(list);
+        } catch { reject(Error('Unable to read installed engines.')); }
       } else if (library) {
         try {
           const { engine, game, maps, replays, tdMap } = JSON.parse(buffer);

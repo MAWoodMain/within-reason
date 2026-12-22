@@ -13,7 +13,7 @@
     "package": "npm run prepare:app && electron-builder --x64 --publish never",
     "unpacked": "npm run package -- --dir",
     "package:windows": "node prepare.cjs win32 && electron-builder --win --x64 --publish never",
-    "smoke": "node test/packaged.cjs"
+    "smoke": "node test/packaged.cjs && node test/engines.cjs"
   },
   "build": {
     "appId": "org.withinreason.desktop",

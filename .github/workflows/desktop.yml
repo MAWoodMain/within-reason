@@ -6,6 +6,9 @@ on:
     paths:
       - 'desktop/**'
       - 'launcher/**'
+      - 'mutators/tower-defense/**'
+      - 'server/src/rooms/tdTweakDefs.ts'
+      - 'shared/src/tdCatalog.ts'
       - 'web/public/icon-512.png'
       - '.github/workflows/desktop.yml'
   push:
@@ -13,6 +16,9 @@ on:
     paths:
       - 'desktop/**'
       - 'launcher/**'
+      - 'mutators/tower-defense/**'
+      - 'server/src/rooms/tdTweakDefs.ts'
+      - 'shared/src/tdCatalog.ts'
       - 'web/public/icon-512.png'
       - '.github/workflows/desktop.yml'
 
