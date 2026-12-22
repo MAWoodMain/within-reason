@@ -977,6 +977,7 @@ local function spawnCreepEntry(entry)
 	creeps[unitID] = meta
 	if defender then
 		defender.units[unitID] = true
+		defender.activeCreeps = defender.activeCreeps + 1
 		spSetUnitRulesParam(unitID, "td_lane", defender.id, PUBLIC_PARAM)
 		if entry.senderId then spSetUnitRulesParam(unitID, "td_sabotage_sender", entry.senderId, PUBLIC_PARAM) end
 	end
@@ -1300,8 +1301,7 @@ local function startNextWave(curFrame)
 	return true
 end
 
-local function enterPrepAfterWave(curFrame)
-	local td = getTD()
+local function waveClearBonus(td)
 	local catalog = td.catalog
 	local diffBounty = (catalog and catalog.difficulty and catalog.difficulty.bountyMult) or 1.0
 	local baseClear
@@ -1313,17 +1313,34 @@ local function enterPrepAfterWave(curFrame)
 		baseClear = mathMin(650, 350 + (currentWave - 20) * 12)
 	end
 	local clearBonus = mathFloor(baseClear * diffBounty + 0.5)
+	return clearBonus
+end
 
-	if td.versus then
-		for _, lane in ipairs(td.lanes) do
-			if lane.lives > 0 then
-				lane.wavesSurvived = currentWave
-				td.SetLaneParam(lane, "waves_survived", currentWave)
-				td.ChangeMetal(lane, clearBonus)
-				td.AddMetalEarned(clearBonus)
-			end
+local function hasPendingSpawn(queue, laneId)
+	for i = 1, #queue do
+		if queue[i].laneId == laneId then return true end
+	end
+	return false
+end
+
+local function rewardClearedLanes(td)
+	for _, lane in ipairs(td.lanes) do
+		-- An empty lane between staggered spawns or split children isn't clear yet.
+		if lane.lives > 0 and lane.wavesSurvived < currentWave and lane.activeCreeps == 0
+			and not hasPendingSpawn(spawnQueue, lane.id) and not hasPendingSpawn(raidQueue, lane.id) then
+			local bonus = waveClearBonus(td)
+			lane.wavesSurvived = currentWave
+			td.SetLaneParam(lane, "waves_survived", currentWave)
+			td.ChangeMetal(lane, bonus)
+			td.AddMetalEarned(bonus)
 		end
-	elseif clearBonus > 0 and spAddTeamResource then
+	end
+end
+
+local function enterPrepAfterWave(curFrame)
+	local td = getTD()
+	local clearBonus = waveClearBonus(td)
+	if not td.versus and clearBonus > 0 and spAddTeamResource then
 		spAddTeamResource(td.playerTeam or 0, "metal", clearBonus)
 		if td.AddMetalEarned then
 			td.AddMetalEarned(clearBonus)
@@ -1354,7 +1371,8 @@ local function enterPrepAfterWave(curFrame)
 	end
 
 	publishNextWavePreview(currentWave + 1)
-	emitEvent("wave_clear", "Wave " .. tostring(currentWave) .. " cleared! (+" .. tostring(clearBonus) .. " M)")
+	local reward = td.versus and "" or (" (+" .. tostring(clearBonus) .. " M)")
+	emitEvent("wave_clear", "Wave " .. tostring(currentWave) .. " cleared!" .. reward)
 end
 
 local function sendWaveNow()
@@ -1448,7 +1466,7 @@ function gadget:Initialize()
 		totalWaves = 0
 		lives = lives * #td.lanes
 	end
-	prepSeconds = mathMax(3, mathFloor(tonumber(modOpts.td_prep_seconds) or 20))
+	prepSeconds = mathMax(3, mathFloor(tonumber(modOpts.td_prep_seconds) or (td.versus and 8 or 20)))
 
 	local rawPrepMode = td.versus and "timed" or tostring(modOpts.td_prep_mode or "timed")
 	if rawPrepMode == "timed" or rawPrepMode == "manual" or rawPrepMode == "auto" then
@@ -1462,7 +1480,7 @@ function gadget:Initialize()
 	elseif prepMode == "auto" then
 		prepRemainingFrames = AUTO_PREP_FRAMES
 	else
-		prepRemainingFrames = prepSeconds * SIM_FPS
+		prepRemainingFrames = (td.versus and 20 or prepSeconds) * SIM_FPS
 	end
 
 	state = "PREP"
@@ -1646,7 +1664,10 @@ function gadget:GameFrame(frame)
 		end
 	end
 
-	if td.versus and resolveEliminations(td, frame) then return end
+	if td.versus then
+		if state == "WAVE_ACTIVE" then rewardClearedLanes(td) end
+		if resolveEliminations(td, frame) then return end
+	end
 
 	-- State machine tick
 	if state == "PREP" then
@@ -1686,7 +1707,10 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 
 	local td = getTD()
 	local lane = td.lanes and td.lanes[meta.laneId]
-	if lane then lane.units[unitID] = nil end
+	if lane then
+		lane.units[unitID] = nil
+		lane.activeCreeps = lane.activeCreeps - 1
+	end
 	if not meta.leaked and not td.gameOver and (not lane or lane.lives > 0) then
 		local bounty = mathMax(0, mathFloor(meta.bounty or 0))
 		if lane then

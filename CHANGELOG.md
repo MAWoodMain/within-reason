@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 19:43 UTC — Less waiting in TD Versus
+- You now get your wave bonus as soon as your lane clears, so you can spend it while other players are still fighting.
+- The default break between waves is now 8 seconds. You still have 20 seconds to set up before the first wave.
+
 ## 2026-12-22 19:30 UTC — Simpler Standard lobby setup
 - Removed the starting map note from the Standard lobby form.
 

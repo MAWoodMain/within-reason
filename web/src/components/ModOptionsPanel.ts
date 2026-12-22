@@ -4,6 +4,7 @@ import {
   SKYFAIR_UNITS,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
+  tdPrepSecondsDefault,
   TD_DIFFICULTIES,
   TD_DOMAINS,
   TD_PREP_MODES,
@@ -533,6 +534,7 @@ export class ModOptionsPanel {
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     const modOptions = custom.modOptions;
     const versus = modOptions.td_variant === 'versus';
+    const prepDefault = tdPrepSecondsDefault(modOptions.td_variant);
     if (versus) this.closeCustomUnitsModal();
     const allCustomUnits = versus ? [] : this.getAllCustomUnits('td');
     const enabledCustomSet = this.getEnabledCustomUnitSet(custom);
@@ -571,7 +573,7 @@ export class ModOptionsPanel {
             td_difficulty: TD_DEFAULT_MOD_OPTIONS.td_difficulty,
             td_start_metal: TD_DEFAULT_MOD_OPTIONS.td_start_metal,
             td_lives: TD_DEFAULT_MOD_OPTIONS.td_lives,
-            td_prep_seconds: TD_DEFAULT_MOD_OPTIONS.td_prep_seconds,
+            td_prep_seconds: prepDefault,
             td_prep_mode: TD_DEFAULT_MOD_OPTIONS.td_prep_mode,
             td_creep_pack: TD_DEFAULT_MOD_OPTIONS.td_creep_pack,
             td_domains: TD_DEFAULT_MOD_OPTIONS.td_domains,
@@ -711,17 +713,17 @@ export class ModOptionsPanel {
     );
 
     const prepSecVal =
-      modOptions.td_prep_seconds ?? TD_DEFAULT_MOD_OPTIONS.td_prep_seconds;
+      modOptions.td_prep_seconds ?? prepDefault;
     settingsGrid.append(
       this.buildTdNumberCard(
         'td_prep_seconds',
         'Prep Timer (Seconds)',
-        'Countdown between waves in Timed prep mode.',
+        versus ? 'Seconds between waves. The opening setup lasts 20 seconds.' : 'Countdown between waves in Timed prep mode.',
         prepSecVal,
-        TD_DEFAULT_MOD_OPTIONS.td_prep_seconds,
+        prepDefault,
         5,
         60,
-        5,
+        versus ? 1 : 5,
         locked,
       ),
     );

@@ -3219,7 +3219,7 @@ async function runVersusScenario(env, count) {
     }],
     modOptions: {
       td_layout: 'versus', td_variant: 'versus', td_wave_preset: 'endless',
-      td_prep_mode: 'timed', td_prep_seconds: '3', td_lives: '4', td_start_metal: '2000',
+      td_prep_mode: 'timed', td_lives: '4', td_start_metal: '2000',
       td_creep_team: String(count),
       td_team_lanes: Array.from({ length: count }, (_, i) => `${i}:${i + 1}`).join(','),
       ...(count === 2 ? {} : { td_sabotage: '1' }),

@@ -32,6 +32,7 @@ import {
   tdMapForLayout,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
+  tdPrepSecondsDefault,
   TD_MAP_FILE_NAME,
   TD_MAP_NAME,
   TD_MODE_PACK_ID,
@@ -1648,7 +1649,10 @@ export class RoomManager {
       : isTd
         ? { ...TD_DEFAULT_MOD_OPTIONS, ...rawModOptions }
         : rawModOptions;
-    if (isTd) applyTdRules(modOptions, rawModOptions);
+    if (isTd) {
+      modOptions.td_prep_seconds = rawModOptions.td_prep_seconds ?? tdPrepSecondsDefault(modOptions.td_variant);
+      applyTdRules(modOptions, rawModOptions);
+    }
     const tdMap = tdMapForLayout(modOptions.td_layout);
     if (isTd && modOptions.td_variant === 'versus' && (
       options.mapName !== tdMap.name ||
@@ -3460,6 +3464,9 @@ export class RoomManager {
       }
       if (!Object.hasOwn(updates, 'td_sabotage')) {
         next.td_sabotage = custom.modOptions.td_sabotage ?? '0';
+      }
+      if (updates.td_prep_seconds == null && next.td_variant !== custom.modOptions.td_variant) {
+        next.td_prep_seconds = tdPrepSecondsDefault(next.td_variant);
       }
       applyTdRules(next, updates);
       if (!member.isHost && next.td_sabotage !== (custom.modOptions.td_sabotage ?? '0')) {

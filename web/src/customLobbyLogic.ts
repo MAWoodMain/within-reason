@@ -2,6 +2,7 @@ import {
   parseTdCsvList,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
+  tdPrepSecondsDefault,
   TD_DIFFICULTIES,
   TD_DOMAINS,
   TD_LAYOUTS,
@@ -426,7 +427,7 @@ export function countModifiedTdOptions(
   let count = 0;
   for (const key of TD_PANEL_SETTING_KEYS) {
     const raw = modOptions[key];
-    const def = TD_DEFAULT_MOD_OPTIONS[key];
+    const def = key === 'td_prep_seconds' ? tdPrepSecondsDefault(modOptions.td_variant) : TD_DEFAULT_MOD_OPTIONS[key];
     if (raw === undefined || def === undefined) continue;
     if (key === 'td_domains') {
       const a = getTdEnabledDomainIds(modOptions).join(',');

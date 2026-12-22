@@ -122,14 +122,46 @@ local function checkWalk(uid, frame)
 	end
 end
 
+local paidMetal, prepFrame, expectedMetal
 local pushed, startZ, pushFrame
 local function check(frame)
 	local td = GG.TD
-	if frame == 10 then setup(td) end
+	if frame == 10 then
+		setup(td)
+		assert(rules("td_prep_remaining_frames") == 591, "20 second opening")
+	end
 	if frame < 11 then return end
 	if count == 3 and frame == 15 then
 		assert(td.lanes[2].metal == 2000 and not td.PlayerLane(13), "refund or elimination")
 		assert(not td.SendSabotage(2, 3, "raid"), "eliminated target")
+	end
+	if count == 3 and rules("td_wave") == 1 then
+		local first, second = td.lanes[1], td.lanes[2]
+		if first.wavesSurvived == 1 then
+			if not paidMetal then
+				assert(td.GetState() == "WAVE_ACTIVE" and second.activeCreeps > 0, "expected independent clear")
+				assert(first.metal == expectedMetal + 68, "missing wave bonus")
+				paidMetal = first.metal
+			end
+			assert(first.metal == paidMetal, "duplicate clear reward")
+			if td.GetState() == "PREP" and not prepFrame then
+				prepFrame = frame
+				assert(rules("td_prep_remaining_frames") == 240, "8 second intermission")
+				assert(second.wavesSurvived == 1 and td.lanes[3].wavesSurvived == 0, "survivor rewards")
+			end
+		end
+		local target = paidMetal and second or first
+		for uid, meta in pairs(td.creeps) do
+			if meta.laneId == target.id then
+				expectedMetal = target.metal + meta.bounty
+				Spring.DestroyUnit(uid, false, true)
+				break
+			end
+		end
+		return
+	end
+	if count == 3 and rules("td_wave") == 2 then
+		assert(prepFrame and frame >= prepFrame + 240, "short prep")
 	end
 	if count == 3 and pushed then
 		if frame == pushFrame + 5 then
