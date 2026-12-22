@@ -1,0 +1,34 @@
+Menu="Settings"
+Title="Within Reason Updater"
+Icon="refresh"
+---
+<?php
+$wrDir = '/boot/config/plugins/within-reason-updater';
+$wr = @parse_ini_file("$wrDir/within-reason-updater.cfg", false, INI_SCANNER_RAW) ?: [];
+$wrState = '/var/run/within-reason-updater';
+$wrStatus = @file("$wrState/status", FILE_IGNORE_NEW_LINES) ?: [];
+$wrEscape = static fn($value) => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+?>
+<h3>within-reason &nbsp; · &nbsp; ghcr.io/mawoodmain/within-reason:latest</h3>
+<p><strong><?= $wrEscape($wrStatus[1] ?? 'Waiting for the first scheduled check') ?></strong></p>
+<p><?= $wrEscape($wrStatus[2] ?? '') ?></p>
+<p>Last check <?= $wrEscape($wrStatus[0] ?? 'pending') ?>. Reload this page for the latest status.</p>
+<form method="POST" action="/update.htm" target="progressFrame">
+<input type="hidden" name="#file" value="within-reason-updater/within-reason-updater.cfg">
+<p><label>Update policy &nbsp;
+<select name="MODE">
+<?php foreach (['monitor'=>'Monitor only', 'auto'=>'Automatically update when idle', 'paused'=>'Paused'] as $key=>$label): ?>
+<option value="<?=$key?>" <?=($wr['MODE'] ?? 'monitor') === $key ? 'selected' : ''?>><?=$label?></option>
+<?php endforeach; ?>
+</select></label></p>
+<p><label>Quiet period &nbsp;
+<select name="IDLE">
+<?php foreach ([300,600,900,1800] as $seconds): ?>
+<option value="<?=$seconds?>" <?=(int)($wr['IDLE'] ?? 300) === $seconds ? 'selected' : ''?>><?=$seconds/60?> minutes</option>
+<?php endforeach; ?>
+</select></label></p>
+<p>Checks lobbies every minute and pulls the latest image every five minutes. Monitoring downloads images without restarting the server. Pausing affects future checks.</p>
+<input type="submit" value="Apply"> <input type="button" value="Refresh" onclick="location.reload()">
+</form>
+<h3>Recent deployments since boot</h3>
+<pre><?= $wrEscape(implode('', array_slice(@file("$wrState/history") ?: [], -10)) ?: 'No deployments recorded.') ?></pre>
