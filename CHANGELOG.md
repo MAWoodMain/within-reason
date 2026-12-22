@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 16:37 UTC — Water and Lava Planner for Standard Lobbies
+- Open Water / Lava beside the map to preview flooding and see where bots, tanks, scouts, ships and submarines can travel.
+- Scrub through lava tides, including built-in map schedules, and check which start areas flood at high tide.
+- Everyone can explore settings privately. Hosts and editors can apply them to the lobby, where the map shows the starting water or lava level.
+
 ## 2026-12-22 16:29 UTC — Clearer replay upload errors
 - If you try to replace a replay without permission, the lobby can now show the reason instead of a connection error for small uploads.
 

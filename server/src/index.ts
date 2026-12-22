@@ -1429,7 +1429,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       res.status(400).json({ error: 'INVALID_MAP', message: 'Missing map query parameter' });
       return;
     }
-    if (req.path.endsWith('/heightmap')) {
+    if (/\/heightmap\/?$/i.test(req.path)) {
       const image = await mapMetadata.getHeightmapImage(name, terrainLookup);
       if (!image) {
         res.status(404).json({ error: 'HEIGHTMAP_UNAVAILABLE', message: 'Heightmap unavailable for this map' });

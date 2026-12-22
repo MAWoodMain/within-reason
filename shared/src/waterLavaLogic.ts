@@ -293,24 +293,34 @@ export function computeStartboxFloodSummaries(
   grid: Uint8Array, width: number, height: number, min: number, max: number,
   teams: CustomAllyTeamConfig[], waterLevel: number, lavaLevel: number | null, isFfa = false,
 ): StartboxFloodSummary[] {
-  const surface = waterLevel + (lavaLevel ?? 0);
-  return teams.map(({ allyTeamId, name, startBox, startPoly }, index) => {
+  return prepareStartboxFloodSummaries(grid, width, height, min, max, teams, isFfa)(waterLevel, lavaLevel);
+}
+
+/** Rasterize each start area once. Slider changes then only scan 256 bins per team. */
+export function prepareStartboxFloodSummaries(
+  grid: Uint8Array, width: number, height: number, min: number, max: number,
+  teams: CustomAllyTeamConfig[], isFfa = false,
+) {
+  const areas = teams.map(({ allyTeamId, name, startBox, startPoly }, index) => {
     const { left, right, top, bottom } = startBox;
     const poly = startPoly && startPoly.length >= 3 ? startPoly : null;
-    let count = 0, flooded = 0;
+    const histogram = new Uint32Array(256);
     for (let row = 0; row < height; row++) {
       const y = (row + 0.5) / height;
       if (!poly && (y < top || y > bottom)) continue;
       for (let col = 0; col < width; col++) {
         const x = (col + 0.5) / width;
         if (poly ? !insidePolygon(x, y, poly) : x < left || x > right) continue;
-        count++;
-        if (normalizedHeightToElmos(grid[row * width + col] / 255, min, max) < surface) flooded++;
+        histogram[grid[row * width + col]]++;
       }
     }
     const label = isFfa ? 'P' + (index + 1) : name || 'Team ' + (index + 1);
-    return { allyTeamId, label, submergedPct: count ? flooded * 100 / count : 0 };
+    return { allyTeamId, label, histogram };
   });
+  return (water: number, lava: number | null): StartboxFloodSummary[] =>
+    areas.map(({ allyTeamId, label, histogram }) => ({
+      allyTeamId, label, submergedPct: computeAreaStatsFromHistogram(histogram, min, max, water, lava).submergedPct,
+    }));
 }
 
 export function detectWaterLavaWarnings(

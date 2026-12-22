@@ -56,8 +56,6 @@ interface TerrainLookup {
 
 interface CachedDims extends Omit<TerrainDetails, 'mapName' | 'slug' | 'hasHeightmap'> {
   fetchedAt: number;
-  widthElmos: number | null;
-  heightElmos: number | null;
 }
 
 interface CachedImage {
@@ -140,6 +138,7 @@ async function readResponseBytesWithLimit(
   if (contentLenHeader) {
     const declared = Number.parseInt(contentLenHeader, 10);
     if (Number.isFinite(declared) && declared > maxBytes) {
+      await res.body?.cancel().catch(() => {});
       return null;
     }
   }

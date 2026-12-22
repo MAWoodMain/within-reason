@@ -77,3 +77,27 @@ it('shows void water warnings and clears existing custom rhythms only on request
   button('Apply to Lobby').click();
   expect(onApply).toHaveBeenCalledWith({ map_tweaklava: null });
 });
+
+it('retains the local water draft while loading a heightmap and computes peak risk inside the polygon', () => {
+  const { modal, body, button, input, onApply } = setup();
+  input('Water level', '10');
+  const histogram = new Uint32Array(256);
+  histogram[0] = 1;
+  histogram[255] = 3;
+  modal.updateContext({
+    terrain: { ...terrain, hasHeightmap: true },
+    sampleGrid: { pixels: Uint8Array.of(0, 255, 255, 255), histogram, width: 2, height: 2 },
+    allyTeams: [{ allyTeamId: 1, startBox: { left: 0, top: 0, right: 1, bottom: 1 },
+      startPoly: [{ x: 0, y: 0 }, { x: 0.6, y: 0 }, { x: 0, y: 0.6 }] }],
+  });
+  expect(collectAllText(body)).toContain('75% dry');
+  expect(collectAllText(body)).toContain('100% of the start area');
+  button('Lava').click();
+  button('Custom').click();
+  input('High level', '100');
+  expect(collectAllText(body)).toContain('0% safe at peak');
+  button('High (100)').click();
+  expect(collectAllText(body)).toContain('Holding high');
+  button('Apply to Lobby').click();
+  expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ map_waterlevel: '10' }));
+});

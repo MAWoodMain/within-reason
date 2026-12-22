@@ -1,5 +1,5 @@
 import {
-  buildWaterLavaModOptionUpdates, computeAreaStatsFromHistogram, computeStartboxFloodSummaries,
+  buildWaterLavaModOptionUpdates, computeAreaStatsFromHistogram, prepareStartboxFloodSummaries,
   computeWaterLevelForFloodFraction, detectWaterLavaWarnings, evaluateLavaLevelAtTime,
   isLavaEffectivelyActive, isNativeLavaMap, isUnitClassPassableAtDepth,
   parseWaterLavaDraftFromModOptions, resolveLavaTideSchedule, simulateLavaTideTimeline,
@@ -56,6 +56,7 @@ export class WaterLavaPlannerModal {
   private filter: WaterUnitFilterId = 'all';
   private time = 0;
   private peak = 0;
+  private floodAt?: ReturnType<typeof prepareStartboxFloodSummaries>;
   private clearTweakLava = false;
   private enableMapDeform = false;
   private cursor?: { x: number; y: number };
@@ -191,6 +192,9 @@ export class WaterLavaPlannerModal {
       button('Cancel', () => this.close()), apply);
     this.dialog!.replaceChildren(heading, el('div', { className: 'wl-body' },
       el('div', { className: 'wl-grid' }, left, this.controls), this.chart.root, this.warning), footer);
+    const grid = this.grid;
+    this.floodAt = grid ? prepareStartboxFloodSummaries(grid.pixels, grid.width, grid.height,
+      this.min, this.max, p.allyTeams, p.isFfa) : undefined;
     this.buildControls();
     if (typeof ResizeObserver !== 'undefined') {
       this.observer = new ResizeObserver(() => this.paint());
@@ -287,13 +291,11 @@ export class WaterLavaPlannerModal {
   private refresh() {
     this.syncInputs.forEach(sync => sync());
     const p = this.props;
-    const grid = this.grid;
     const schedule = resolveLavaTideSchedule(this.draft, p.terrain);
     this.timeline = simulateLavaTideTimeline(schedule);
     this.peak = Math.max(schedule.initialLevel, ...schedule.stages.map(stage => stage.targetLevel));
     const level = this.draft.waterLevel;
-    const boxes = grid ? computeStartboxFloodSummaries(grid.pixels, grid.width, grid.height,
-      this.min, this.max, p.allyTeams, level, this.lava ? this.peak : null, p.isFfa) : [];
+    const boxes = this.floodAt?.(level, this.lava ? this.peak : null) ?? [];
     const options = this.enableMapDeform ? { ...p.modOptions, disablemapdamage: '0' } : p.modOptions;
     this.warning.replaceChildren();
     if (this.lava && !this.timeline.isStatic && this.timeline.durationSec >= 3600)

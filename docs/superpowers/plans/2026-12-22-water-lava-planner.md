@@ -153,7 +153,7 @@ git commit -m "feat(shared): add water/lava planner types and BAR physics/tide e
   - `parseLuaLavaConfig(luaSource: string): MapDefaultLavaConfig | null`
   - `ModOptionsCatalogService.getMapDefaultLavaConfig(mapName: string, requestedGameType?: string): MapDefaultLavaConfig | null`
 
-- [ ] **Step 1: Write failing tests in `server/tests/catalog.test.ts`**
+- [x] **Step 1: Write failing tests in `server/tests/catalog.test.ts`**
 
 Add a `describe('BAR lava map config parsing', ...)` block testing:
 - `trimBarMapVersion('AcidicQuarry 5.17') === 'AcidicQuarry'`, `trimBarMapVersion('All That Glitters v2.2.3') === 'All That Glitters'`, `trimBarMapVersion('Forge') === 'Forge'`.
@@ -168,21 +168,21 @@ Add a `describe('BAR lava map config parsing', ...)` block testing:
   - `'Supreme Isthmus v2.1'` returns `null`.
 - Fallback catalog (`buildFallbackCatalog` when no SDP is present) includes `map_waterlevel`, `map_waterislava`, `map_lavatiderhythm`, `map_lavatidemode`, `map_lavahighlevel`, `map_lavahighdwell`, `map_lavalowlevel`, `map_lavalowdwell`, `map_tweaklava`, and `disablemapdamage` with BAR's exact defaults.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run server/tests/catalog.test.ts`
 Expected: FAIL (missing `trimBarMapVersion`, `parseLuaLavaConfig`, `getMapDefaultLavaConfig`).
 
-- [ ] **Step 3: Implement SDP lava config helpers and fallback modoptions in `server/src/catalog/modOptionsParser.ts` and export from `server/src/catalog/index.ts`**
+- [x] **Step 3: Implement SDP lava config helpers and fallback modoptions in `server/src/catalog/modOptionsParser.ts` and export from `server/src/catalog/index.ts`**
 
 Use `LuaTokenParser` to locate the first assigned table (`local <ident> = { ... }` or `return { ... }`), parse numeric `level`/`grow`/`damage` and 3-tuple `tideRhythm` arrays (reusing the parser's built-in arithmetic evaluation for `5 * 60` and `5 * 6000`). Cache parsed results per `(gameType, mapNameLower)` on `ModOptionsCatalogService`.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `npx vitest run server/tests/catalog.test.ts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add server/src/catalog/modOptionsParser.ts server/src/catalog/index.ts server/tests/catalog.test.ts
@@ -206,7 +206,7 @@ git commit -m "feat(server): parse BAR SDP built-in lava configs and add fallbac
   - HTTP `GET /api/catalog/map-terrain?map=<name>[&gameType=<gt>]` → `200 MapTerrainMetadata` (or `400 INVALID_MAP` / `401`)
   - HTTP `GET /api/catalog/heightmap?map=<name>` → `200 image/png` with `Cache-Control: private, max-age=3600` (or `400 INVALID_MAP` / `401` / `404 HEIGHTMAP_UNAVAILABLE`)
 
-- [ ] **Step 1: Write failing tests in `server/tests/waterLavaApi.test.ts`**
+- [x] **Step 1: Write failing tests in `server/tests/waterLavaApi.test.ts`**
 
 Using a mock `fetchImpl` and `createServerApp` (following `server/tests/customRoomApi.test.ts` auth setup):
 - Unauthenticated `GET /api/catalog/map-terrain?map=Supreme%20Isthmus%20v2.1` and `GET /api/catalog/heightmap?map=Supreme%20Isthmus%20v2.1` return `401`.
@@ -216,12 +216,12 @@ Using a mock `fetchImpl` and `createServerApp` (following `server/tests/customRo
 - Unknown local-only map returns `200` with `hasHeightmap: false`, `minHeight: null`, `maxHeight: null`, `slug: null` (never `404`).
 - Authenticated `GET /api/catalog/heightmap?map=Supreme%20Isthmus%20v2.1` proxies PNG bytes with `content-type: image/png` and caches them; rejects non-PNG content-type or oversized (> 8 MB) payload with `404 HEIGHTMAP_UNAVAILABLE`; returns `404 HEIGHTMAP_UNAVAILABLE` when map slug is unknown.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run server/tests/waterLavaApi.test.ts`
 Expected: FAIL (endpoints return 404 / methods undefined).
 
-- [ ] **Step 3: Extend `MapMetadataResolver` and add routes in `server/src/index.ts`**
+- [x] **Step 3: Extend `MapMetadataResolver` and add routes in `server/src/index.ts`**
 
 In `MapMetadataResolver`:
 - Keep `DEFAULT_MAX_HEIGHTMAP_BYTES = 8 * 1024 * 1024` and `MAX_CACHED_HEIGHTMAPS = 16` (LRU eviction).
@@ -229,12 +229,12 @@ In `MapMetadataResolver`:
 - In `getHeightmapImage`, validate `contentType` starts with `image/png` or `application/octet-stream` AND verify PNG magic bytes (`89 50 4E 47 0D 0A 1A 0A`).
 - In `server/src/index.ts`, resolve optional `fallbackFileName` via `mapCatalogService.findMap(mapName)` when `mapMetadata.resolveMap` misses, and attach `defaultLava = modOptionsCatalogService.getMapDefaultLavaConfig(mapName, gameType)`.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `npx vitest run server/tests/waterLavaApi.test.ts server/tests/analyzer.test.ts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add server/src/analyzer/mapMetadata.ts server/src/index.ts server/tests/waterLavaApi.test.ts
@@ -268,7 +268,7 @@ git commit -m "feat(server): add authenticated /api/catalog/map-terrain and /api
       - `render(targetWidth: number, targetHeight: number, params: WaterLavaRenderParams): HTMLCanvasElement | null`
       - `destroy(): void`
 
-- [ ] **Step 1: Write failing tests in `web/tests/waterLavaRenderer.test.ts`**
+- [x] **Step 1: Write failing tests in `web/tests/waterLavaRenderer.test.ts`**
 
 Test:
 - `getCatalogHeightmapUrl('Supreme Isthmus v2.1', 'tok123') === '/api/catalog/heightmap?map=Supreme%20Isthmus%20v2.1&token=tok123'`.
@@ -280,12 +280,12 @@ Test:
   - **Review Focus (flat heightmap):** `minHeight === maxHeight` produces finite RGBA bytes with no `NaN`.
 - `WaterLavaCanvasRenderer` automatically falls back to `'canvas2d'` when `canvas.getContext('webgl')` returns `null` (Node/headless environment) and renders valid RGBA pixels via `buildWaterLavaLut` without throwing; also handles simulated `webglcontextlost` by falling back cleanly.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run web/tests/waterLavaRenderer.test.ts`
 Expected: FAIL (module not found).
 
-- [ ] **Step 3: Implement API helpers in `web/src/api.ts` and `WaterLavaCanvasRenderer.ts`**
+- [x] **Step 3: Implement API helpers in `web/src/api.ts` and `WaterLavaCanvasRenderer.ts`**
 
 Key WebGL1 & API implementation details (from Spec §5.3):
 - `fetchMapTerrain(mapName, token?, gameType?)` uses `credentials: 'same-origin'` and sets `Authorization: Bearer ${token}` when `token` is provided; `getCatalogHeightmapUrl(mapName, token?)` mirrors `getCatalogMinimapUrl`.
@@ -294,12 +294,12 @@ Key WebGL1 & API implementation details (from Spec §5.3):
 - Fallback Canvas 2D path draws `minimap` (if present) then composites a `Uint8ClampedArray` `ImageData` built via `buildWaterLavaLut(params)` onto the offscreen canvas.
 - Release WebGL textures/buffers/program in `destroy()`.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `npx vitest run web/tests/waterLavaRenderer.test.ts web/tests/api.test.ts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/src/api.ts web/src/components/WaterLavaCanvasRenderer.ts web/tests/waterLavaRenderer.test.ts
@@ -349,7 +349,7 @@ git commit -m "feat(web): add terrain API helpers and WebGL/Canvas2D water-lava 
     - `isOpen(): boolean`
     - `close(): void`
 
-- [ ] **Step 1: Write failing tests in `web/tests/waterLavaPlannerModal.test.ts`**
+- [x] **Step 1: Write failing tests in `web/tests/waterLavaPlannerModal.test.ts`**
 
 Using the lightweight fake `document`/`window` pattern from `web/tests/customLobby.test.ts`:
 - Opens dialog (`role="dialog"`, `aria-modal="true"`) showing map title, elevation range badge, Water/Lava mode toggle, Water Level slider + numeric input, unit-class filter pills (`All`, `Bots / Tanks`, `Ticks`, `Ships`, `Subs`, `Amphib / Hover`), and area breakdown.
@@ -367,24 +367,24 @@ Using the lightweight fake `document`/`window` pattern from `web/tests/customLob
   - When `terrain.hasHeightmap === false`, renders an inline "Terrain heightmap unavailable for this map" fallback notice while keeping controls and the lava tide elevation chart fully functional.
 - **Deform warning fix button:** when `modOptions.disablemapdamage === '1'` and `waterLevel !== 0`, renders the warning + "Enable Map Deformation" button (for editors) that clears `disablemapdamage: null` on Apply.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run web/tests/waterLavaPlannerModal.test.ts`
 Expected: FAIL (module not found).
 
-- [ ] **Step 3: Implement `WaterLavaPlannerModal.ts` and add CSS to `web/src/custom-ux.css`**
+- [x] **Step 3: Implement `WaterLavaPlannerModal.ts` and add CSS to `web/src/custom-ux.css`**
 
 Follow the modal layout in Spec §5.4B:
 - Two-column upper body (preview canvas + cursor readout + unit pills + color legend on the left; Mode, Water Level + 25%/50%/75% Flood quick buttons, and Lava Tide controls on the right), full-width Lava Tide Timeline panel below when tides are active, warnings + footer actions (`Reset to Map Default`, `Cancel`, `Apply to Lobby`) at bottom.
 - Use `requestAnimationFrame` ONLY while lava playback is actively playing (or brief lava shimmer while modal is open and lava is active, cleanly cancelled in `close()`).
 - Draw start boxes onto a crisp transparent overlay `<canvas>` on top of the preview canvas, plus hover crosshair + cursor elevation/depth/passability readout bar using `sampleHeightAtNormalized`.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `npx vitest run web/tests/waterLavaPlannerModal.test.ts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/src/components/WaterLavaPlannerModal.ts web/src/custom-ux.css web/tests/waterLavaPlannerModal.test.ts
@@ -408,7 +408,7 @@ git commit -m "feat(web): implement Water/Lava Planner modal with interactive ti
 - Produces:
   - No breaking changes to `MapAndBoxesPanel` constructor or public methods (`render`, `setMapCatalog`, `destroy`).
 
-- [ ] **Step 1: Write failing tests in `web/tests/customLobby.test.ts`**
+- [x] **Step 1: Write failing tests in `web/tests/customLobby.test.ts`**
 
 Add a `describe('MapAndBoxesPanel Water / Lava Planner integration', ...)` block testing:
 - In a standard custom lobby, renders the **Water / Lava** button next to **Browse Maps** for editors AND renders it for non-editors (`canEdit: false`) so all lobby members can inspect.
@@ -419,24 +419,24 @@ Add a `describe('MapAndBoxesPanel Water / Lava Planner integration', ...)` block
 - **Review Focus (rapid map switching race):** start rendering Map A (leaving its `fetchMapTerrain` promise pending), switch to Map B and resolve Map B's terrain (`minHeight: 100, maxHeight: 800`), then resolve Map A's stale promise (`minHeight: -148, maxHeight: 655`) — verify the panel keeps Map B's terrain metadata and ignores Map A's late response.
 - Calling `destroy()` closes the planner modal and destroys the shared renderer cleanly.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run web/tests/customLobby.test.ts`
 Expected: FAIL (Water/Lava button and modal wiring missing).
 
-- [ ] **Step 3: Wire terrain loading, subtle live overlay, and modal into `web/src/components/MapAndBoxesPanel.ts`**
+- [x] **Step 3: Wire terrain loading, subtle live overlay, and modal into `web/src/components/MapAndBoxesPanel.ts`**
 
 Key details:
 - Track `terrainLoadSeq` and `loadedTerrainMapKey`; increment `terrainLoadSeq` whenever `custom.mapName` changes, and bail on stale `fetchMapTerrain` or `heightmapImage.onload` callbacks.
 - In `drawCanvas()` (around lines 1716–1755), when `!this.hideWaterOverlay && hasActiveWaterLavaOverlay(custom.modOptions, this.terrainMeta) && this.terrainMeta?.hasHeightmap && this.heightmapImageReady`, render the static water or initial lava surface (`timeSec: 0`, `overlayOpacity: 0.62`, `unitFilter: 'all'`) via the shared `WaterLavaCanvasRenderer` and draw the resulting canvas into `ctx` at `(vp.offsetX, vp.offsetY, vp.drawW, vp.drawH)` right before the start boxes are drawn. (No animation loop on the main lobby map.)
 - Pass `this.props.onSetModOptions` into `WaterLavaPlannerModal`'s `onApply`.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `npx vitest run web/tests/customLobby.test.ts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add web/src/components/MapAndBoxesPanel.ts web/tests/customLobby.test.ts
@@ -450,7 +450,7 @@ git commit -m "feat(web): integrate Water/Lava Planner and live map overlay into
 **Files:**
 - Modify: `CHANGELOG.md:1-15` (prepend minute-precision UTC entry in plain English without Markdown formatting inside bullets)
 
-- [ ] **Step 1: Prepend player-facing entry to `CHANGELOG.md`**
+- [x] **Step 1: Prepend player-facing entry to `CHANGELOG.md`**
 
 Use `date -u '+%Y-%m-%d %H:%M UTC'` for the heading timestamp:
 ```markdown
@@ -460,12 +460,12 @@ Use `date -u '+%Y-%m-%d %H:%M UTC'` for the heading timestamp:
 - Added a live water and lava overlay on the main lobby map alongside start boxes, plus warnings for flooded start boxes and disabled map deformation.
 ```
 
-- [ ] **Step 2: Run full build, typecheck, and Vitest test suite**
+- [x] **Step 2: Run full build, typecheck, and Vitest test suite**
 
 Run: `npm run build && npm run typecheck && npm test`
 Expected: All builds, typechecks, and Vitest suites (including `web/tests/changelog.test.ts`, `server/tests/waterLavaApi.test.ts`, `server/tests/catalog.test.ts`, `web/tests/waterLavaLogic.test.ts`, `web/tests/waterLavaRenderer.test.ts`, `web/tests/waterLavaPlannerModal.test.ts`, and `web/tests/customLobby.test.ts`) PASS with zero errors.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add CHANGELOG.md
