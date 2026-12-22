@@ -757,7 +757,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     await started;
     expect(starts).toHaveLength(1);
     expect(starts[0].customScriptInput?.modOptions).toMatchObject({
-      td_variant: 'versus', td_sabotage: '1', td_team_lanes: '0:1,1:2',
+      td_variant: 'versus', td_sabotage: '1', td_prep_seconds: '8', td_team_lanes: '0:1,1:2',
     });
     expect(starts[0].customMutatorArchives).toHaveLength(1);
   });

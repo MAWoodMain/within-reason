@@ -31,7 +31,7 @@ local function participants(td, opts)
 		if ally ~= td.playerAllyTeam then return nil, "Invalid defender team " .. team end
 		local lane = {
 			id = id, team = team, metal = td.startMetal, placement = 0, wavesSurvived = 0,
-			empReadyFrame = 0, junoReadyFrame = 0, kills = 0, leaks = 0, units = {},
+			empReadyFrame = 0, junoReadyFrame = 0, kills = 0, leaks = 0, activeCreeps = 0, units = {},
 			sabotageSpent = 0, sabotageSends = 0, sabotageLeaks = 0, incoming = {},
 		}
 		for _, pid in ipairs(Spring.GetPlayerList(team) or {}) do

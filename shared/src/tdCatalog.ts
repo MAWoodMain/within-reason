@@ -638,6 +638,10 @@ export const TD_DEFAULT_MOD_OPTIONS: Readonly<Record<string, string>> = {
   globallos: '1',
 };
 
+export function tdPrepSecondsDefault(variant?: string): string {
+  return variant === 'versus' ? '8' : TD_DEFAULT_MOD_OPTIONS.td_prep_seconds;
+}
+
 export const TD_VERSUS_LOCKED_OPTIONS = {
   td_layout: 'versus',
   td_wave_preset: 'endless',

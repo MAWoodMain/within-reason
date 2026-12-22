@@ -760,6 +760,52 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     ].join('\n')], { input: [before, hud, after].join('\n') });
   });
 
+  it('shows Versus lane progress and focuses only surviving players', () => {
+    const before = `
+      widget, GL = {}, {}
+      local labels, focused = {}, nil
+      WG = { TDBuilder = { focusLane = function(id) focused = id end } }
+      gl = setmetatable({
+        GetTextWidth = function(txt) return #txt * 0.6 end,
+        Text = function(txt) labels[tostring(txt)] = true end,
+        BeginEnd = function(_, fn, ...) fn(...) end,
+      }, { __index = function() return function() end end })
+      local rules = {
+        td_state="WAVE_ACTIVE", td_wave=3, td_max_lives=15, td_lane_count=4, td_sabotage=1,
+        td_lane_1_lives=15, td_lane_1_name="Matt", td_lane_1_waves_survived=3,
+        td_lane_2_lives=1, td_lane_2_enemies=1, td_lane_3_lives=6, td_lane_3_enemies=12,
+        td_lane_4_lives=0, td_lane_4_placement=4,
+      }
+      Spring = { GetGameRulesParam = function(key) return rules[key] end }
+    `;
+    const after = `
+      S.tdActive, S.versus, S.localLane = true, true, 1
+      for _, size in ipairs({{800,600}, {1920,1080}, {2560,1440}}) do
+        widget:ViewResize(size[1], size[2])
+        R.panels, labels, focused = {}, {}, nil
+        drawVersusTopBar(0,0,S.scale,600)
+        drawVersusStandings(0,0,S.scale)
+        assert(R.standings[3] < R.topBar[1] or R.standings[4] < R.topBar[2])
+        assert(labels["PLAYER LANES"] and labels["3 remaining"] and labels["Matt (You)"])
+        assert(labels.Clear and labels["1 enemy"] and labels["12 enemies"] and labels["Out · #4"])
+        assert(lifeColor(1) == C.red and lifeColor(6) == C.amber and lifeColor(15) == C.emerald)
+        assert(#R.laneBtns == 3 and R.laneBtns[3][5] == 3)
+        local row = R.laneBtns[2]
+        widget:MousePress((row[1]+row[3])/2, (row[2]+row[4])/2, 1)
+        assert(focused == 2)
+      end
+      labels, rules.td_state, rules.td_lane_2_incoming = {}, "PREP", 2
+      drawVersusStandings(0,0,S.scale)
+      assert(labels.Prep and labels["+2 incoming"] and not labels.Clear and R.sabotageBtn)
+    `;
+    const hud = fs.readFileSync(path.join(TD_PACK_DIR, 'luaui/widgets/gui_td_hud.lua'), 'utf8');
+    execFileSync('python3', ['-c', [
+      'import ctypes as C, ctypes.util, sys',
+      'script = sys.stdin.read()',
+      ...runLuaScript,
+    ].join('\n')], { input: [before, hud, after].join('\n') });
+  });
+
   it('checks sale confirmations, mixed threats and the reopenable wave recap', () => {
     const before = `
       widget, GL = {}, {}
