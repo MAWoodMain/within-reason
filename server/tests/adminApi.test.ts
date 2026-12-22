@@ -273,7 +273,7 @@ describe('Admin API & Player Interview Endpoints', () => {
 
   it('requires an idle interval, serializes admission and expires a lost update lease', async () => {
     let time = Date.now();
-    const { baseUrl } = await startTestServer({ adminToken: 'test-maintenance', now: () => time });
+    const { baseUrl, wsBaseUrl } = await startTestServer({ adminToken: 'test-maintenance', now: () => time });
     const lock = () => fetch(baseUrl + '/api/admin/maintenance', {
       method: 'POST',
       headers: { Authorization: 'Bearer test-maintenance', 'Content-Type': 'application/json' },
@@ -284,12 +284,41 @@ describe('Admin API & Player Interview Endpoints', () => {
     time += 301_000;
     expect((await lock()).status).toBe(200);
     expect((await lock()).status).toBe(409);
+    await expect(connectRoomWs(wsBaseUrl + '/ws')).rejects.toThrow('503');
     const create = () => fetch(baseUrl + '/api/rooms/custom', { method: 'POST' });
     expect((await create()).status).toBe(503);
     expect((await fetch(baseUrl + '/api/health')).status).toBe(200);
     time += 91_000;
     expect((await create()).status).not.toBe(503);
     expect((await lock()).status).toBe(409);
+  });
+
+  it('protects a connected lobby even after five minutes without requests', async () => {
+    let time = Date.now();
+    const { baseUrl, wsBaseUrl } = await startTestServer({
+      adminToken: 'test-maintenance', now: () => time,
+    });
+    const room = await fetch(baseUrl + '/api/rooms/custom', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-host-secret': 'test-host-secret-123' },
+      body: JSON.stringify({ hostName: 'Alice', gameMode: 'td', passcode: 'room-pass-1' }),
+    });
+    expect(room.status).toBe(201);
+    const { roomId, hostToken } = await room.json() as { roomId: string; hostToken: string };
+    const { ws } = await connectRoomWs(
+      wsBaseUrl + '/ws?room=' + roomId + '&token=' + encodeURIComponent(hostToken),
+    );
+    try {
+      time += 301_000;
+      const attempt = await fetch(baseUrl + '/api/admin/maintenance', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer test-maintenance', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idleSeconds: 300 }),
+      });
+      expect(attempt.status).toBe(409);
+    } finally {
+      ws.close();
+    }
   });
 
   describe('Fail-closed when adminToken is unset', () => {
