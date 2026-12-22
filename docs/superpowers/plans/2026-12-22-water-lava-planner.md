@@ -94,7 +94,7 @@
     - `hasActiveWaterLavaOverlay(modOptions: Record<string, string>, terrain: MapTerrainMetadata | null): boolean`
     - `formatWaterLavaBadgeLabel(modOptions: Record<string, string>, terrain: MapTerrainMetadata | null): string | null`
 
-- [ ] **Step 1: Write failing unit tests in `web/tests/waterLavaLogic.test.ts`**
+- [x] **Step 1: Write failing unit tests in `web/tests/waterLavaLogic.test.ts`**
 
 Create `web/tests/waterLavaLogic.test.ts` asserting:
 - Depth band boundaries: `classifyWaterDepthBand(0) === 'dry'`, `(0.1) === 'tick_shallow'`, `(5) === 'tick_shallow'`, `(5.1) === 'land_fordable'`, `(7.9) === 'land_fordable'`, `(8) === 'ford_and_ship'`, `(15) === 'ford_and_ship'`, `(15.1) === 'ford_and_sub'`, `(20) === 'ford_and_sub'`, `(20.1) === 'deep'`.
@@ -116,21 +116,21 @@ Create `web/tests/waterLavaLogic.test.ts` asserting:
 - **Review Focus (flat heightmap):** `normalizedHeightToElmos(0.5, 100, 100) === 100`, `computeWaterLevelForFloodFraction(hist, 100, 100, 0.5) === 100`, `computeAreaStatsFromHistogram` produces valid percentages summing to `100` with no `NaN`.
 - Startbox flood summary & warnings: polygon and rectangle startboxes compute accurate `submergedPct`; `disablemapdamage='1'` or `notDeformable=true` with `waterLevel !== 0` produces deform warning; `voidWater=true` disables lava (`isLavaEffectivelyActive === false`) and produces void-water warning; `submergedPct > 50` emits warning and `> 90` emits critical.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npx vitest run web/tests/waterLavaLogic.test.ts`
 Expected: FAIL (missing exports from `@within-reason/shared`).
 
-- [ ] **Step 3: Add types to `shared/src/types.ts`, implement `shared/src/waterLavaLogic.ts`, and re-export from `shared/src/index.ts`**
+- [x] **Step 3: Add types to `shared/src/types.ts`, implement `shared/src/waterLavaLogic.ts`, and re-export from `shared/src/index.ts`**
 
 Follow the exact types and formulas in Spec §5.1 & §5.2. For `simulateLavaTideTimeline`, implement the exact two-branch `map_lava.lua` transition algorithm analytically with a hard event cap (e.g., 200 events) and `maxDurationSec` cap (default `3600`s) so degenerate zero-delta or zero-dwell loops always terminate cleanly. For `computeStartboxFloodSummaries`, test each grid sample `(u, v)` against `team.startPoly` (point-in-polygon ray cast on normalized `[0, 1]` coords) when `startPoly.length >= 3`, otherwise `team.startBox` rect bounds.
 
-- [ ] **Step 4: Run tests and verify they pass**
+- [x] **Step 4: Run tests and verify they pass**
 
 Run: `npx vitest run web/tests/waterLavaLogic.test.ts`
 Expected: PASS (all tests green).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add shared/src/types.ts shared/src/waterLavaLogic.ts shared/src/index.ts web/tests/waterLavaLogic.test.ts
