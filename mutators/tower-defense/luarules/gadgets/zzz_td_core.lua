@@ -798,11 +798,11 @@ local function sellTower(unitID, laneId, quiet)
 end
 
 -- Validate the whole selection before touching the shared team balance.
-local function sellSelection(list, expected, laneId)
+local function validateSelection(list, laneId)
 	local td = getTD()
 	local lane = td.lanes and td.lanes[laneId]
 	if td.gameOver or (td.versus and (not lane or lane.lives <= 0)) then return end
-	local ids, seen, total = {}, {}, 0
+	local ids, seen = {}, {}
 	for token in string.gmatch(list, "[^,]+") do
 		local uid = tonumber(token)
 		local meta = uid and towers[uid]
@@ -810,6 +810,16 @@ local function sellSelection(list, expected, laneId)
 			or (lane and meta.laneId ~= laneId) then return end
 		seen[uid] = true
 		ids[#ids+1] = uid
+	end
+	return ids
+end
+
+local function sellSelection(list, expected, laneId)
+	local ids = validateSelection(list, laneId)
+	if not ids then return end
+	local td, total = getTD(), 0
+	for _, uid in ipairs(ids) do
+		local meta = towers[uid]
 		total = total + td.catalog.getSellRefund(meta.defName, meta.investedMetal)
 	end
 	if #ids < 2 or total ~= expected then return end
@@ -996,6 +1006,8 @@ function gadget:Initialize()
 		if td.launchError then return end
 		statsTotalMetalEarned = startMetal * #td.lanes
 		if gadgetHandler.RegisterAllowCommand then gadgetHandler:RegisterAllowCommand(CMD.ANY) end
+	end
+	do
 		local watched = {}
 		for _, tower in ipairs(catalog.towerList) do
 			local def = UnitDefNames[tower.id]
@@ -1008,9 +1020,9 @@ function gadget:Initialize()
 					else
 						Script.SetWatchAllowTarget(id, true)
 					end
-					if gadgetHandler.RegisterProjectile then
+					if td.versus and gadgetHandler.RegisterProjectile then
 						gadgetHandler:RegisterProjectile(id)
-					else
+					elseif td.versus then
 						Script.SetWatchProjectile(id, true)
 					end
 				end
@@ -1175,12 +1187,42 @@ function gadget:ProjectileDestroyed(projectileID)
 	projectileOwners[projectileID] = nil
 end
 
+-- Recoil sorts candidate targets by ascending priority. Leave weapon eligibility
+-- to the engine and compare route distance across bends and different lanes.
+local function distanceToExit(lane, index, x, z)
+	local points = lane.waypoints
+	if not lane.remaining then
+		local remaining = { [#points] = 0 }
+		for i = #points - 1, 1, -1 do
+			local a, b = points[i], points[i+1]
+			remaining[i] = remaining[i+1] + math.sqrt((a.x-b.x)^2 + (a.z-b.z)^2)
+		end
+		lane.remaining = remaining
+	end
+	local wp = points[index]
+	return lane.remaining[index] + math.sqrt((wp.x-x)^2 + (wp.z-z)^2)
+end
+
 function gadget:AllowWeaponTarget(attackerID, targetID)
-	if not active or not getTD().versus then return true end
+	if not active then return true end
 	local td = getTD()
 	local tower, creep = towers[attackerID], td.creeps[targetID]
-	return not td.gameOver and tower ~= nil and creep ~= nil and tower.laneId == creep.laneId
-		and td.lanes[tower.laneId].lives > 0 and (not creep.isStealth or creep.revealed == true)
+	if td.versus and (td.gameOver or not tower or not creep or tower.laneId ~= creep.laneId
+		or td.lanes[tower.laneId].lives <= 0 or (creep.isStealth and not creep.revealed)) then
+		return false
+	end
+	local mode = tower and tower.targetMode
+	if not mode or mode == "auto" or not creep then return true end
+	if mode == "health" then return true, (spGetUnitHealth(targetID)) end
+	local x, _, z = spGetUnitPosition(targetID)
+	if not x then return true end
+	if mode == "closest" or mode == "furthest" then
+		local d2 = (tower.x-x)^2 + (tower.z-z)^2
+		return true, mode == "closest" and d2 or 1 / (1 + d2)
+	end
+	local lane = td.arena.lanes[creep.laneId]
+	local distance = distanceToExit(lane, creep.wpIndex, x, z)
+	return true, mode == "first" and distance or 1 / (1 + distance)
 end
 
 function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID)
@@ -1293,6 +1335,16 @@ function gadget:RecvLuaMsg(msg, playerID)
 	end
 
 	if #msg <= 4096 then
+		local mode, list = stringMatch(msg, "^td_target:([a-z]+):([%d,]+)$")
+		if list then
+			if mode ~= "auto" and mode ~= "health" and mode ~= "first" and mode ~= "last"
+				and mode ~= "closest" and mode ~= "furthest" then return end
+			for _, uid in ipairs(validateSelection(list, laneId) or {}) do
+				towers[uid].targetMode = mode
+				spSetUnitRulesParam(uid, "td_target_mode", mode, PUBLIC_PARAM)
+			end
+			return
+		end
 		local quote, ids = stringMatch(msg, "^td_sell_many:(%d+):([%d,]+)$")
 		if ids then
 			sellSelection(ids, tonumber(quote), laneId)

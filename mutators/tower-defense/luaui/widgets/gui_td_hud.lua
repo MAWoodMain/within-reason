@@ -1691,6 +1691,9 @@ local function drawBuildDock(mx, my, s, metal, builderState)
 	end
 end
 
+local targetModes = { "auto", "health", "first", "last", "closest", "furthest" }
+local targetLabels = { auto="Auto", health="Lowest health", first="First", last="Last", closest="Closest", furthest="Furthest" }
+
 local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	local w = 304 * s
 	local x2 = S.vsx - 14 * s
@@ -1778,6 +1781,7 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 
 	-- Selected Tower Inspector Panel (stacked directly above Tactical Abilities)
 	R.inspector = nil
+	R.targetBtn = nil
 	R.levelUpBtn = nil
 	R.sellBtn = nil
 
@@ -1803,7 +1807,17 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	local dmgDealt = tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_damage_dealt")) or 0
 	local exp = (spGetUnitExperience and spGetUnitExperience(uid)) or 0
 
-	local ih = (#ids > 1 and 112 or 206) * s
+	local armedIds, mode = {}, nil
+	for _, id in ipairs(ids) do
+		local entry = S.catalogById[spGetUnitRulesParam(id, "td_tower_id")]
+		if not (entry and entry.isSensor) then
+			armedIds[#armedIds+1] = id
+			local current = spGetUnitRulesParam(id, "td_target_mode") or "auto"
+			mode = mode and mode ~= current and "mixed" or current
+		end
+	end
+	local targetHeight = mode and #ids <= 512 and 34*s or 0
+	local ih = (#ids > 1 and 112 or 206) * s + targetHeight
 	local iy1 = y2 + 8 * s
 	local iy2 = iy1 + ih
 
@@ -1811,6 +1825,18 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	R.panels[#R.panels + 1] = R.inspector
 
 	drawPanel(x1, iy1, x2, iy2, 8 * s, C.bg, C.goldDim, 1.4)
+
+	if targetHeight > 0 then
+		local b = { x1+12*s, iy1+9*s, x2-12*s, iy1+37*s, mode, tableConcat(armedIds, ",") }
+		R.targetBtn = b
+		drawPanel(b[1], b[2], b[3], b[4], 5*s, C.track, inRect(mx,my,b) and C.gold or C.border, 1.2)
+		setCol(C.gold)
+		glText("<", b[1]+16*s, iy1+23*s, 14*s, "ocvB")
+		glText(">", b[3]-16*s, iy1+23*s, 14*s, "ocvB")
+		setCol(C.text)
+		glText("Target: " .. (targetLabels[mode] or "Mixed"), (x1+x2)/2, iy1+23*s, 12*s, "ocvB")
+		iy1 = iy1 + targetHeight
+	end
 
 	if #ids > 1 then
 		local key = saleKey(ids, refund)
@@ -2438,7 +2464,7 @@ function widget:DrawScreen()
 		drawBuildDock(mx, my, s, metal, builderState)
 		drawTacticalAndInspector(mx, my, s, metal, builderState)
 	else
-		R.buildDock, R.tactical, R.inspector = nil, nil, nil
+		R.buildDock, R.tactical, R.inspector, R.targetBtn = nil, nil, nil, nil
 		R.tabBtns, R.towerBtns = {}, {}
 		R.empBtn, R.junoBtn, R.levelUpBtn, R.sellBtn = nil, nil, nil, nil
 	end
@@ -2618,6 +2644,17 @@ function widget:MousePress(mx, my, button)
 			return true
 		end
 
+		if R.targetBtn and inRect(mx, my, R.targetBtn) then
+			local b, nextMode = R.targetBtn, "auto"
+			local step = mx < b[1]+34*S.scale and -1 or 1
+			for i, mode in ipairs(targetModes) do
+				if mode == b[5] then nextMode = targetModes[(i-1+step) % #targetModes + 1] end
+			end
+			if canControl() and spSendLuaRulesMsg then
+				spSendLuaRulesMsg("td_target:" .. nextMode .. ":" .. b[6])
+			end
+			return true
+		end
 		if R.levelUpBtn and inRect(mx, my, R.levelUpBtn) then
 			if canControl() and R.levelUpBtn[6] and spSendLuaRulesMsg then
 				spSendLuaRulesMsg("td_levelup:" .. tostring(R.levelUpBtn[5]))

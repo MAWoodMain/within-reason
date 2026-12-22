@@ -806,6 +806,48 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     ].join('\n')], { input: [before, hud, after].join('\n') });
   });
 
+  it('prioritizes eligible creeps by HP, route progress or tower distance and protects versus lanes', () => {
+    const before = `
+      gadget, gadgetHandler, GG = {}, { IsSyncedCode = function() return true end }, {}
+      Spring = {
+        GetPlayerInfo = function() return "player", true, false, 0 end,
+        ValidUnitID = function() return true end,
+        SetUnitRulesParam = function() end,
+        GetUnitPosition = function(id) return id == 1 and 10 or 90, 0, 0 end,
+        GetUnitHealth = function(id) return id == 1 and 30 or 5, 100 end,
+      }
+    `;
+    const after = `
+      active, gameStarted = true, true
+      local td = getTD()
+      td.arena = { lanes = {{ waypoints = {{x=0,z=0},{x=100,z=0},{x=100,z=100}} }} }
+      td.creeps = {{laneId=1,wpIndex=2},{laneId=1,wpIndex=2}}
+      towers[3], towers[4] = {x=0,z=0,laneId=1}, {x=0,z=0,laneId=2}
+      for mode, winner in pairs({health=2, first=2, last=1, closest=1, furthest=2}) do
+        gadget:RecvLuaMsg("td_target:" .. mode .. ":3,4", 0)
+        assert(towers[4].targetMode == mode)
+        local ok, a = gadget:AllowWeaponTarget(3,1)
+        local allowed, b = gadget:AllowWeaponTarget(3,2)
+        assert(ok and allowed and (winner == 1 and a < b or winner == 2 and b < a), mode)
+      end
+      gadget:RecvLuaMsg("td_target:auto:3", 0)
+      local ok, priority = gadget:AllowWeaponTarget(3,1)
+      assert(ok and priority == nil)
+      td.versus, td.PlayerLane, td.lanes = true, function() return 1 end, {{lives=1},{lives=1}}
+      gadget:RecvLuaMsg("td_target:first:3,4", 0)
+      gadget:RecvLuaMsg("td_target:invalid:3", 0)
+      assert(towers[3].targetMode == "auto" and not gadget:AllowWeaponTarget(4,1))
+      td.creeps[1].isStealth = true
+      assert(not gadget:AllowWeaponTarget(3,1))
+    `;
+    const core = fs.readFileSync(path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_core.lua'), 'utf8');
+    execFileSync('python3', ['-c', [
+      'import ctypes as C, ctypes.util, sys',
+      'script = sys.stdin.read()',
+      ...runLuaScript,
+    ].join('\n')], { input: [before, core, after].join('\n') });
+  });
+
   it('checks sale confirmations, mixed threats and the reopenable wave recap', () => {
     const before = `
       widget, GL = {}, {}
@@ -836,8 +878,12 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       widget:SelectionChanged()
       assert(triggerSellSelected() and #commands == 0)
       assert(triggerSellSelected() and commands[1] == "td_sell_many:300:2,8")
+      drawTacticalAndInspector(0,0,S.scale,0,{})
+      assert(labels["Target: Auto"])
+      assert(widget:MousePress(R.targetBtn[3]-1,R.targetBtn[2]+1,1))
+      assert(commands[2] == "td_target:health:2,8")
       selected = {2}
-      assert(triggerSellSelected() and commands[2] == "td_sell:2")
+      assert(triggerSellSelected() and commands[3] == "td_sell:2")
       assert(#waveWarnings({"air","stealth","boss"}) == 3)
       rules.td_state = "DEFEAT"
       drawGameOverModal(0,0,1)

@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 20:02 UTC — Tower Defense targeting
+- Select one tower or a group and use the Target arrows to prioritize the lowest health, first or last along the route, or closest or furthest from each tower. Auto keeps the usual targeting.
+
 ## 2026-12-22 19:56 UTC — Mercury AA placement in Tower Defense
 - Dragging a row of Mercury AA towers now leaves enough room for every tower to fit.
 
