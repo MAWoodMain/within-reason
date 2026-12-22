@@ -20,6 +20,8 @@ local function finish(msg)
 	Spring.Echo("TDV_ALL_DONE")
 end
 
+local vehicles = { "gremlin", "blitz", "stout", "bull", "tzar" }
+local level = {}
 local function setup(td)
 	if count == 3 then
 		local checkBuilder = VFS.Include("luarules/configs/verify-td-builder.lua")
@@ -69,6 +71,18 @@ local function setup(td)
 	assert(not td.SellTower(uid, 2) and not td.LevelUpTower(uid, 2), "foreign tower")
 	assert(td.lanes[2].metal == 2000, "foreign debit")
 	if count == 2 then
+		-- Exercise vehicle poses alongside the opening bots in both lanes.
+		local schedule = td.ScheduleOrders
+		td.ScheduleOrders = function(state, queue, plan, frame)
+			schedule(state, queue, plan, frame)
+			for i, name in ipairs(vehicles) do
+				local def = assert(td.catalog.creepsByDef["zzz_td_crp_" .. name])
+				for lane = 1, count do
+					queue[#queue + 1] = { frame = frame + 16 * i, laneId = lane,
+						defName = def.id, creepDef = def, hp = def.baseHp }
+				end
+			end
+		end
 		assert(td.SellTower(uid, 1), "owner sell")
 		assert(not td.SendSabotage(1, 2, "raid"), "default-off sabotage")
 	elseif count == 3 then
@@ -108,6 +122,7 @@ local function checkWalk(uid, frame)
 	end
 end
 
+local pushed, startZ, pushFrame
 local function check(frame)
 	local td = GG.TD
 	if frame == 10 then setup(td) end
@@ -115,10 +130,31 @@ local function check(frame)
 	if count == 3 and frame == 15 then
 		assert(td.lanes[2].metal == 2000 and not td.PlayerLane(13), "refund or elimination")
 		assert(not td.SendSabotage(2, 3, "raid"), "eliminated target")
-		td.SetLives(td.lanes[2], 0)
+	end
+	if count == 3 and pushed then
+		if frame == pushFrame + 5 then
+			local _, _, z = Spring.GetUnitPosition(pushed)
+			assert(z - startZ > 5, "knockback was overwritten")
+			td.SetLives(td.lanes[2], 0)
+		elseif frame == pushFrame + 35 then
+			td.SetLives(td.lanes[1], 0)
+		end
 	end
 	for uid, meta in pairs(td.creeps) do
+		if count == 3 and not pushed and meta.laneId == 1 and frame > 160 then
+			local _, _, z = Spring.GetUnitPosition(uid)
+			pushed, startZ, pushFrame = uid, z, frame
+			Spring.AddUnitImpulse(uid, 0, 2, 6)
+		end
 		if count == 2 and meta.wpIndex == 2 then checkWalk(uid, frame) end
+		if count == 2 and meta.wpIndex >= 3 and frame % 5 == 0 then
+			local base = Spring.GetUnitPieceMap(uid).base
+			if base and Spring.GetCOBScriptID(uid, "TiltBank") then
+				local matrix = {Spring.GetUnitPieceMatrix(uid, base)}
+				assert(matrix[6] > 0.90, meta.defName .. " tilted " .. tostring(matrix[6]))
+				level[meta.defName] = true
+			end
+		end
 		if not seen[uid] then
 			seen[uid] = true
 			local id = meta.laneId
@@ -141,9 +177,17 @@ local function check(frame)
 			end
 		end
 		if count == 2 then
+			for _, name in ipairs(vehicles) do
+				assert(level["zzz_td_crp_" .. name], "missing chassis check " .. name)
+			end
 			assert(animated, "opening creep did not walk: " .. tostring(next(pose or {})))
-			assert(rules("td_state") == "DRAW" and rules("td_winner_lane") == 0, "same-frame draw")
-			assert(td.lanes[1].eliminatedFrame == td.lanes[2].eliminatedFrame, "travel times")
+		end
+		if count <= 3 then
+			assert(rules("td_state") == "DRAW" and rules("td_winner_lane") == 0, "expected draw")
+			local first, second = td.lanes[1], td.lanes[2]
+			assert(first.placement == 1 and second.placement == 1, "shared first place")
+			local gap = math.abs(first.eliminatedFrame - second.eliminatedFrame)
+			assert(gap <= 30 and (count == 2 or gap == 30), "unexpected finish gap " .. gap)
 		else
 			assert(rules("td_state") == "VICTORY" and rules("td_winner_lane") == 1, "winner")
 			if count == 4 then

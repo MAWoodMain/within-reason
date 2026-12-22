@@ -294,7 +294,7 @@ local function castJunoPulse(wx, wz, curFrame, lane)
 			local slowMult = boss and JUNO_SLOW_MULT_BOSS or JUNO_SLOW_MULT_NORMAL
 			local slowedSpeed = mathMax(10, baseSpeed * slowMult)
 
-			if not lane then setCreepMoveSpeed(u, isAir, slowedSpeed) end
+			setCreepMoveSpeed(u, isAir, slowedSpeed)
 			td.slowedCreeps[u] = {
 				untilFrame = slowUntil,
 				speed = slowedSpeed,
@@ -395,7 +395,7 @@ function gadget:GameFrame(frame)
 			if not isUnitAlive(unitID) then
 				slowed[unitID] = nil
 			elseif frame >= (entry.untilFrame or 0) then
-				if not td.versus then setCreepMoveSpeed(unitID, entry.isAir, entry.baseSpeed) end
+				setCreepMoveSpeed(unitID, entry.isAir, entry.baseSpeed)
 				if spSetUnitRulesParam then
 					spSetUnitRulesParam(unitID, "td_slowed_until", 0, PUBLIC_PARAM)
 				end

@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 19:29 UTC — TD Versus vehicles stay upright
+- Creeps now move and react to knockback as they do in co-op. Gremlins and other tanks no longer tip sideways or do wheelies on turns.
+- If the last defender falls within one second of the previous elimination during a wave, the finalists share first place.
+
 ## 2026-12-22 18:45 UTC — Get the full Desktop client
 - Download Within Reason Desktop for Windows or Linux before signing in. The server address is filled in for you, and you can change it.
 - You can still play from the website with the lightweight launcher.

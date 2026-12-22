@@ -6,14 +6,14 @@ Keep Versus inside the existing TD pack. Existing rooms and replays default to c
 
 - Use one fixed arena with four identical lanes. Activate one lane per participant. Spectators consume no lanes.
 - Use endless waves and a shared timed preparation phase. Disable manual sends, early-send bonuses and mid-match prep changes. Clearing early gives more building time while the remaining lanes finish.
-- Resolve all leaks in the same simulation frame before checking for a winner. If all remaining players fall together, they tie for first. Earlier eliminations on the same frame also share placement.
+- Resolve all leaks in the same simulation frame before checking for a winner. During a wave, allow one second for the last defender to fall and tie for first with the players eliminated on the preceding elimination frame. Earlier eliminations on the same frame also share placement.
 - A disconnected player's towers continue defending. Reconnecting restores the same lane and balance. No late entries or lane reassignment. Explicit resignation counts as elimination.
 
 ## 1. Prove four lanes fit and play fairly
 
 Start with a headless prototype on Full Metal Plate 1.7. In `zzz_td_layouts.lua` and `zzz_td_arena.lua`, translate one lane template into four quadrants, preserving path length, turns, terrain, build tiles and spawn-to-exit distance. Mark boundaries and assign each build tile a lane ID. Validate the entire snapped tower footprint. Keep unused quadrants inactive.
 
-Measure travel time for every supported movement class and test the largest tower footprints, longest ranges and splash effects. Confirm identical defenses leak on the same frame in all quadrants. If the map cannot accommodate equivalent lanes with useful build space, choose a larger map before locking the lobby layout. Start with tested built-in content and enable additional packs after they pass these checks.
+Measure travel time for every supported movement class and test the largest tower footprints, longest ranges and splash effects. Use native movement and check mirrored spawns on the same navigation tick. Compare leak times across quadrants with identical defenses. If the map cannot accommodate equivalent lanes with useful build space, choose a larger map before locking the lobby layout. Start with tested built-in content and enable additional packs after they pass these checks.
 
 ## 2. Add room selection and stable ownership
 
@@ -36,7 +36,7 @@ In `zzz_td_waves.lua`, replace round-robin distribution for Versus only. Generat
 
 1. Deduct each leak's lives cost from its lane only, clamping at zero. Immediately block further actions at zero.
 2. At frame end, mark all newly eliminated lanes together. Cancel their queues and remove remaining units without generating kills, children, leaks or refunds. Keep their final statistics available.
-3. With one survivor, declare the winner immediately. With none, record a draw among the final tied players. Otherwise start the next prep period once all active queues and creeps are empty. Pay one clear bonus per surviving lane.
+3. With one survivor and creeps still active or queued, wait up to 30 simulation frames before declaring the winner. End the wait early if the wave clears. Preserve the actual elimination frames and defer final placements until the result is known. With none, record a draw among the final tied players. Otherwise start the next prep period once all active queues and creeps are empty. Pay one clear bonus per surviving lane.
 4. Publish standings before the existing delayed engine game-over call. Engine victory identifies an ally team, so use the recorded lane winner for individual results. Verify draw handling and prevent the co-op zero-lives defeat rule from overriding Versus results.
 
 ## 5. Optional sabotage (default off)

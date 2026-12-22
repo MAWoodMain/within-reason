@@ -924,15 +924,12 @@ local function spawnCreepEntry(entry)
 	local nativeBase = readEngineBaseSpeed(unitID, isAir, (entry.creepDef and entry.creepDef.baseSpeed) or ud.speed or 70)
 	local speedMult = entry.speedMult or 1.0
 	local scaledSpeed = nativeBase * speedMult
-	if not defender and speedMult > 1.001 then
+	if speedMult > 1.001 then
 		applyEngineSpeed(unitID, isAir, scaledSpeed)
 	end
 
 	-- Pacifist movement orders
-	if defender then
-		Spring.MoveCtrl.Enable(unitID)
-		Spring.MoveCtrl.SetNoBlocking(unitID, true)
-	elseif spGiveOrderToUnit then
+	if spGiveOrderToUnit then
 		if CMD_MOVE_STATE then
 			spGiveOrderToUnit(unitID, CMD_MOVE_STATE, { 0 }, 0)
 		end
@@ -972,6 +969,8 @@ local function spawnCreepEntry(entry)
 		splitDepth = entry.splitDepth or 0,
 		lastX = sx,
 		lastZ = sz,
+		-- Check mirrored spawns together, independent of engine unit IDs.
+		navBucket = (defender and entry.frame or unitID) % NAV_BUCKET_COUNT,
 		stallTicks = 0,
 	}
 
@@ -1097,55 +1096,6 @@ local function handleCreepLeak(unitID, meta, curFrame)
 	if lives <= 0 then
 		triggerDefeat(curFrame)
 	end
-end
-
--- MoveCtrl bypasses native movement call-ins. Start the unit's own walk
--- cycle once per transition, including stops and restarts during EMP.
-local function setVersusWalking(uid, meta, moving)
-	if meta.isAir or meta.walking == moving then return end
-	meta.walking = moving
-	local name = moving and "StartMoving" or "StopMoving"
-	local id = Spring.GetCOBScriptID(uid, name)
-	if id then
-		if moving then
-			Spring.CallCOBScript(uid, id, 0, 0)
-		else
-			Spring.CallCOBScript(uid, id, 0)
-		end
-	else
-		local env = Spring.UnitScript.GetScriptEnv(uid)
-		local fn = env and env.script and env.script[name]
-		if fn then Spring.UnitScript.CallAsUnit(uid, fn, false) end
-	end
-end
-
--- Use the same path distance per tick in every quadrant. Native pathfinding,
--- unit-ID navigation buckets and collision avoidance would break frame ties.
-local function moveVersusCreep(unitID, meta, frame)
-	local td = getTD()
-	local path = td.arena.lanes[meta.laneId].waypoints
-	local waypoint = path[meta.wpIndex]
-	local dx, dz = waypoint.x - meta.lastX, waypoint.z - meta.lastZ
-	local distance = math.sqrt(dx * dx + dz * dz)
-	local slow = td.slowedCreeps[unitID]
-	local speed = slow and slow.untilFrame > frame and slow.speed or meta.baseSpeed
-	local step = Spring.GetUnitIsStunned(unitID) and 0 or speed / SIM_FPS
-	local y = td.arena.baseH + (meta.isAir and 90 or 1)
-	local ctrl = Spring.MoveCtrl
-	ctrl.SetPosition(unitID, meta.lastX, y, meta.lastZ)
-	if distance <= step then
-		if meta.wpIndex == #path then
-			handleCreepLeak(unitID, meta, frame)
-			return
-		end
-		meta.wpIndex = meta.wpIndex + 1
-	else
-		dx, dz = dx * step / distance, dz * step / distance
-	end
-	if step > 0 then ctrl.SetHeading(unitID, Spring.GetHeadingFromVector(dx, dz)) end
-	ctrl.SetVelocity(unitID, dx, 0, dz)
-	setVersusWalking(unitID, meta, step > 0)
-	meta.lastX, meta.lastZ = meta.lastX + dx, meta.lastZ + dz
 end
 
 local function updateCreepNavigation(unitID, meta, curFrame)
@@ -1591,6 +1541,7 @@ end
 
 -- Collect the whole frame before assigning ranks. No awards, children or
 -- additional leaks are generated when an eliminated lane is removed.
+local drawDeadline
 local function resolveEliminations(td, frame)
 	local survivors, last, sum = 0, nil, 0
 	for _, lane in ipairs(td.lanes) do
@@ -1606,22 +1557,30 @@ local function resolveEliminations(td, frame)
 	end
 	for _, lane in ipairs(td.lanes) do
 		if lane.lives == 0 and not lane.eliminatedFrame then
-			lane.placement = survivors + 1
 			lane.eliminatedFrame = frame
 			td.SetLaneParam(lane, "eliminated_frame", frame)
-			td.SetLaneParam(lane, "placement", lane.placement)
 			clearLane(td, lane)
+		end
+	end
+
+	-- Native pathing and collisions can shift mirrored leaks by a few ticks.
+	-- Remove defeated lanes immediately, but defer final places for one second.
+	if survivors == 1 and state == "WAVE_ACTIVE" and activeCreepCount + #spawnQueue + #raidQueue > 0 then
+		drawDeadline = drawDeadline or frame + SIM_FPS
+		if frame < drawDeadline then return false end
+	end
+	for _, lane in ipairs(td.lanes) do
+		if lane.eliminatedFrame and lane.placement == 0 then
+			lane.placement = survivors + 1
+			td.SetLaneParam(lane, "placement", lane.placement)
 			emitEvent("eliminated", lane.playerName .. " finished in place " .. lane.placement)
 		end
 	end
 	if survivors > 1 then return false end
 	td.gameOver = true
 	td.winnerLane = last and last.id or 0
-	for uid, meta in pairs(creeps) do
-		if isUnitAlive(uid) then
-			Spring.MoveCtrl.SetVelocity(uid, 0, 0, 0)
-			setVersusWalking(uid, meta, false)
-		end
+	for uid in pairs(creeps) do
+		if isUnitAlive(uid) then spGiveOrderToUnit(uid, CMD.STOP, {}, 0) end
 	end
 	if last then
 		last.placement = 1
@@ -1671,8 +1630,8 @@ function gadget:GameFrame(frame)
 	-- Staggered 15-frame bucketed waypoint navigation & leak checks
 	local bucket = frame % NAV_BUCKET_COUNT
 	local navUnits = {}
-	for unitID in pairs(creeps) do
-		if td.versus or (unitID % NAV_BUCKET_COUNT) == bucket then
+	for unitID, meta in pairs(creeps) do
+		if meta.navBucket == bucket then
 			navUnits[#navUnits + 1] = unitID
 		end
 	end
@@ -1682,9 +1641,7 @@ function gadget:GameFrame(frame)
 		end
 		local unitID = navUnits[i]
 		local meta = creeps[unitID]
-		if meta and td.versus then
-			moveVersusCreep(unitID, meta, frame)
-		elseif meta then
+		if meta then
 			updateCreepNavigation(unitID, meta, frame)
 		end
 	end
