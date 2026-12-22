@@ -60,7 +60,7 @@ details+=" · Available ${target:7:12}"
 [[ $(cat "$flash/quarantine" 2>/dev/null || :) != "$target" ]] || finish 'Failed image quarantined'
 (( !busy )) || finish 'Waiting for players or games'
 if [[ $protocol != 1 ]] && (( rooms || now-since < idle )); then
-  finish 'First upgrade requires consecutive empty lobby checks'
+  finish 'Waiting for consecutive empty lobby checks'
 fi
 
 # Stream the configuration to Docker over stdin. It contains secrets.
@@ -68,7 +68,16 @@ create_body() {
   { docker container inspect "$id" && docker image inspect "$old" && docker image inspect "$target"; } |
     jq -sce --arg image "$repo:latest" --arg until "$(( ($(date +%s)+240)*1000 ))" -f create.jq
 }
-body=$(create_body) || finish 'Waiting for a maintenance-capable release or compatible configuration'
+body=$(create_body) || finish 'Unsupported container configuration or protocol downgrade'
+nextProtocol=$(docker image inspect -f '{{index .Config.Labels "me.mawood.within-reason.maintenance"}}' "$target")
+verify() {
+  healthy "$candidate" || return 1
+  if [[ $nextProtocol == 1 ]]; then
+    probe "$candidate" verify
+  else
+    probe "$candidate" status >/dev/null
+  fi
+}
 [[ $(setting MODE) == auto ]] || finish 'Automatic updates disabled'
 [[ $(docker inspect -f '{{.Id}}' "$name") == "$id" ]] || finish 'Container changed'
 [[ $(docker image inspect -f '{{.Id}}' "$repo:latest") == "$target" ]] || finish 'Image changed'
@@ -76,7 +85,7 @@ status 'Checking final idle state'
 if [[ $protocol == 1 ]]; then
   probe "$id" lock || finish 'Waiting for server quiet period or maintenance permission'
 else
-  probe "$id" bootstrap || finish 'First upgrade deferred'
+  probe "$id" bootstrap || finish 'Legacy upgrade deferred'
 fi
 
 candidate=''
@@ -85,6 +94,14 @@ rollback() {
   set +e
   echo "$target" > "$flash/quarantine"
   if [[ $candidate =~ ^[a-f0-9]{64}$ ]]; then
+    # A pre-protocol build can accept players as soon as it starts. Never
+    # force-remove it if there is a lobby or we cannot establish inactivity.
+    if [[ $nextProtocol != 1 && $(docker inspect -f '{{.State.Running}}' "$candidate") != false ]] &&
+       ! probe "$candidate" bootstrap; then
+      status 'Unconfirmed legacy replacement. Preserved both containers for review.'
+      notify alert 'Within Reason needs review. Cannot prove replacement idle.'
+      exit 1
+    fi
     docker rm -f "$candidate" >/dev/null || { notify alert 'Rollback blocked. Check replacement container.'; exit 1; }
   fi
   if [[ $(docker inspect -f '{{.Name}}' "$id") == "/$name-previous" ]]; then
@@ -117,12 +134,14 @@ docker start "$candidate" >/dev/null
 status 'Validating replacement'
 deadline=$((SECONDS + 120))
 while (( SECONDS < deadline )); do
-  if healthy "$candidate" && probe "$candidate" verify; then
+  if verify; then
     sleep 5
-    healthy "$candidate" && probe "$candidate" verify || exit 1
+    verify || exit 1
     trap - EXIT TERM INT
     # Never roll back after reopening admission, even if a response gets lost.
-    probe "$candidate" release || notify warning 'Maintenance will expire automatically'
+    if [[ $nextProtocol == 1 ]]; then
+      probe "$candidate" release || notify warning 'Maintenance will expire automatically'
+    fi
     docker rm "$id" >/dev/null || notify warning 'Remove stopped within-reason-previous after review'
     status 'Update verified'
     notify normal "Within Reason updated to ${target:7:12}"

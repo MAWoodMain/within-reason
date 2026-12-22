@@ -1,4 +1,5 @@
-Menu="Settings"
+Menu="Utilities"
+Tag="refresh"
 Title="Within Reason Updater"
 Icon="refresh"
 ---
@@ -13,7 +14,7 @@ $wrEscape = static fn($value) => htmlspecialchars($value, ENT_QUOTES | ENT_SUBST
 <p><strong><?= $wrEscape($wrStatus[1] ?? 'Waiting for the first scheduled check') ?></strong></p>
 <p><?= $wrEscape($wrStatus[2] ?? '') ?></p>
 <p>Last check <?= $wrEscape($wrStatus[0] ?? 'pending') ?>. Reload this page for the latest status.</p>
-<form method="POST" action="/update.htm" target="progressFrame">
+<form method="POST" action="/update.php" target="progressFrame">
 <input type="hidden" name="#file" value="within-reason-updater/within-reason-updater.cfg">
 <p><label>Update policy &nbsp;
 <select name="MODE">

@@ -1,9 +1,9 @@
 <?xml version="1.0" standalone="yes"?>
-<PLUGIN name="within-reason-updater" author="MAWoodMain" version="2026.12.22" min="7.2.0"
+<PLUGIN name="within-reason-updater" author="MAWoodMain" version="2026.12.22.1" min="7.2.0"
  launch="Settings/WithinReasonUpdater" icon="refresh" pluginURL="https://raw.githubusercontent.com/MAWoodMain/within-reason/master/unraid/within-reason-updater.plg">
 <CHANGES>
 ## Within Reason Updater
-### 2026.12.22
+### 2026.12.22.1
 - Monitor and deploy idle Within Reason releases with health checks and rollback.
 </CHANGES>
 <FILE Run="/bin/bash"><INLINE><![CDATA[
@@ -76,7 +76,7 @@ details+=" · Available ${target:7:12}"
 [[ $(cat "$flash/quarantine" 2>/dev/null || :) != "$target" ]] || finish 'Failed image quarantined'
 (( !busy )) || finish 'Waiting for players or games'
 if [[ $protocol != 1 ]] && (( rooms || now-since < idle )); then
-  finish 'First upgrade requires consecutive empty lobby checks'
+  finish 'Waiting for consecutive empty lobby checks'
 fi
 
 # Stream the configuration to Docker over stdin. It contains secrets.
@@ -84,7 +84,16 @@ create_body() {
   { docker container inspect "$id" && docker image inspect "$old" && docker image inspect "$target"; } |
     jq -sce --arg image "$repo:latest" --arg until "$(( ($(date +%s)+240)*1000 ))" -f create.jq
 }
-body=$(create_body) || finish 'Waiting for a maintenance-capable release or compatible configuration'
+body=$(create_body) || finish 'Unsupported container configuration or protocol downgrade'
+nextProtocol=$(docker image inspect -f '{{index .Config.Labels "me.mawood.within-reason.maintenance"}}' "$target")
+verify() {
+  healthy "$candidate" || return 1
+  if [[ $nextProtocol == 1 ]]; then
+    probe "$candidate" verify
+  else
+    probe "$candidate" status >/dev/null
+  fi
+}
 [[ $(setting MODE) == auto ]] || finish 'Automatic updates disabled'
 [[ $(docker inspect -f '{{.Id}}' "$name") == "$id" ]] || finish 'Container changed'
 [[ $(docker image inspect -f '{{.Id}}' "$repo:latest") == "$target" ]] || finish 'Image changed'
@@ -92,7 +101,7 @@ status 'Checking final idle state'
 if [[ $protocol == 1 ]]; then
   probe "$id" lock || finish 'Waiting for server quiet period or maintenance permission'
 else
-  probe "$id" bootstrap || finish 'First upgrade deferred'
+  probe "$id" bootstrap || finish 'Legacy upgrade deferred'
 fi
 
 candidate=''
@@ -101,6 +110,14 @@ rollback() {
   set +e
   echo "$target" > "$flash/quarantine"
   if [[ $candidate =~ ^[a-f0-9]{64}$ ]]; then
+    # A pre-protocol build can accept players as soon as it starts. Never
+    # force-remove it if there is a lobby or we cannot establish inactivity.
+    if [[ $nextProtocol != 1 && $(docker inspect -f '{{.State.Running}}' "$candidate") != false ]] &&
+       ! probe "$candidate" bootstrap; then
+      status 'Unconfirmed legacy replacement. Preserved both containers for review.'
+      notify alert 'Within Reason needs review. Cannot prove replacement idle.'
+      exit 1
+    fi
     docker rm -f "$candidate" >/dev/null || { notify alert 'Rollback blocked. Check replacement container.'; exit 1; }
   fi
   if [[ $(docker inspect -f '{{.Name}}' "$id") == "/$name-previous" ]]; then
@@ -133,12 +150,14 @@ docker start "$candidate" >/dev/null
 status 'Validating replacement'
 deadline=$((SECONDS + 120))
 while (( SECONDS < deadline )); do
-  if healthy "$candidate" && probe "$candidate" verify; then
+  if verify; then
     sleep 5
-    healthy "$candidate" && probe "$candidate" verify || exit 1
+    verify || exit 1
     trap - EXIT TERM INT
     # Never roll back after reopening admission, even if a response gets lost.
-    probe "$candidate" release || notify warning 'Maintenance will expire automatically'
+    if [[ $nextProtocol == 1 ]]; then
+      probe "$candidate" release || notify warning 'Maintenance will expire automatically'
+    fi
     docker rm "$id" >/dev/null || notify warning 'Remove stopped within-reason-previous after review'
     status 'Update verified'
     notify normal "Within Reason updated to ${target:7:12}"
@@ -199,7 +218,9 @@ select($net == "host" or ($ep.IPAMConfig.IPv4Address == $ep.IPAddress and ($ep.I
 select($c.Mounts | any(.Destination == "/data" and .Type == "bind" and .RW)) |
 select($c.Mounts | all(.Type == "bind")) |
 select($c.Config.Cmd == $old.Cmd and $c.Config.Entrypoint == $old.Entrypoint) |
-select($new.Labels["me.mawood.within-reason.maintenance"] == "1") |
+select($new.Labels["me.mawood.within-reason.maintenance"] == "1" or
+  ($old.Labels["me.mawood.within-reason.maintenance"] == null and
+   $new.Labels["me.mawood.within-reason.maintenance"] == null)) |
 $c.Config |
 del(.Cmd,.Entrypoint,.Healthcheck,.WorkingDir,.Volumes,.MacAddress) |
 if .Hostname == $c.Id[:12] then .Hostname = "" else . end |
@@ -213,7 +234,8 @@ if $net == "br0" then
 else . end
 END_WR_FILE
 cat > "$ui/WithinReasonUpdater.page" <<'END_WR_FILE'
-Menu="Settings"
+Menu="Utilities"
+Tag="refresh"
 Title="Within Reason Updater"
 Icon="refresh"
 ---
@@ -228,7 +250,7 @@ $wrEscape = static fn($value) => htmlspecialchars($value, ENT_QUOTES | ENT_SUBST
 <p><strong><?= $wrEscape($wrStatus[1] ?? 'Waiting for the first scheduled check') ?></strong></p>
 <p><?= $wrEscape($wrStatus[2] ?? '') ?></p>
 <p>Last check <?= $wrEscape($wrStatus[0] ?? 'pending') ?>. Reload this page for the latest status.</p>
-<form method="POST" action="/update.htm" target="progressFrame">
+<form method="POST" action="/update.php" target="progressFrame">
 <input type="hidden" name="#file" value="within-reason-updater/within-reason-updater.cfg">
 <p><label>Update policy &nbsp;
 <select name="MODE">
@@ -252,7 +274,12 @@ if [ ! -f "$flash/within-reason-updater.cfg" ]; then
   printf 'MODE="monitor"\nIDLE="300"\n' > "$flash/within-reason-updater.cfg"
 fi
 echo '* * * * * /bin/bash /usr/local/lib/within-reason-updater/worker >/dev/null 2>&1' > "$flash/within-reason-updater.cron"
-update_cron
+# Unraid registers the plugin symlink after the install script exits.
+( for i in {1..30}; do
+    if [ -L /var/log/plugins/within-reason-updater.plg ]; then update_cron; exit; fi
+    sleep 1
+  done
+) </dev/null >/dev/null 2>&1 &
 echo 'Within Reason Updater installed. Open Settings to choose the update policy.'
 ]]></INLINE></FILE>
 <FILE Run="/bin/bash" Method="remove"><INLINE><![CDATA[

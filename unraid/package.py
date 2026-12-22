@@ -4,7 +4,7 @@ from xml.etree import ElementTree
 
 root = Path(__file__).resolve().parent
 name = "within-reason-updater"
-version = "2026.12.22"
+version = "2026.12.22.1"
 url = f"https://raw.githubusercontent.com/MAWoodMain/within-reason/master/unraid/{name}.plg"
 page = "WithinReasonUpdater.page"
 install = f"""#!/bin/bash
@@ -22,7 +22,12 @@ install += f"""if [ ! -f "$flash/{name}.cfg" ]; then
   printf 'MODE="monitor"\\nIDLE="300"\\n' > "$flash/{name}.cfg"
 fi
 echo '* * * * * /bin/bash /usr/local/lib/{name}/worker >/dev/null 2>&1' > "$flash/{name}.cron"
-update_cron
+# Unraid registers the plugin symlink after the install script exits.
+( for i in {{1..30}}; do
+    if [ -L /var/log/plugins/{name}.plg ]; then update_cron; exit; fi
+    sleep 1
+  done
+) </dev/null >/dev/null 2>&1 &
 echo 'Within Reason Updater installed. Open Settings to choose the update policy.'
 """
 xml = f"""<?xml version="1.0" standalone="yes"?>

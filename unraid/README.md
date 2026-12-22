@@ -17,16 +17,17 @@ Settings and quarantine survive uninstall.
 Every minute the worker checks the local server using docker exec. No NAS
 network route to br0 or extra credential file is required. Every five minutes
 it pulls latest, comparing the local image ID with the running container.
-A newer tag can download during games. No server change is deployed until
-the target image advertises maintenance protocol 1. This requires merging
-the server changes and publishing the image through normal CI.
+A newer tag can download during games. A server with protocol 1 never automatically downgrades to a legacy build.
+The lock becomes available when the server changes reach the normal CI image.
 
-Before that first upgrade the old server cannot lock admission. The plugin
+Before protocol 1 the old server cannot lock admission. The plugin
 requires zero rooms and zero reservations at successive one-minute samples
 for the quiet period, then checks again immediately before stopping. A join
 in that final gap is still possible. For zero tolerance, keep Monitor enabled
 until the first maintenance-capable release is installed manually.
-Later upgrades use a 90-second atomic admission lease. Replacement servers
+Legacy releases verify Docker health and the admin rooms API. If rollback
+is needed but an active replacement cannot be confirmed empty, both containers
+are retained for manual review. Protocol 1 upgrades use a 90-second atomic admission lease. Replacement servers
 start with a bounded maintenance deadline until health and admin checks pass.
 
 The worker uses Docker Engine locally to preserve the running container's

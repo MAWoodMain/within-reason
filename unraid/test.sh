@@ -21,6 +21,7 @@ echo "$*" >> actions
 case "$*" in
   'container inspect within-reason-previous') exit 1;;
   'container inspect original') echo '[{"Id":"original","HostConfig":{"NetworkMode":"br0","Binds":["/mnt/storage:/data"]},"Mounts":[{"Type":"bind","Destination":"/data","RW":true}],"Config":{"Labels":{},"Env":["GIT_SHA=abc","PORT=8453","EXTRA=abc"]},"NetworkSettings":{"Networks":{"br0":{"IPAMConfig":{"IPv4Address":"192.168.50.30"},"IPAddress":"192.168.50.30"}}}}]';;
+  'image inspect -f {{index'*) echo "${next-1}";;
   'image inspect -f'*) echo "sha256:$digest";;
   'image inspect old') echo '[{"Config":{"Env":["PORT=8453"]}}]';;
   'image inspect sha256:'*) echo '[{"Config":{"Labels":{"me.mawood.within-reason.maintenance":"1"}}}]';;
@@ -52,6 +53,9 @@ echo 'MODE="auto"' > "$cfg"
 bash worker
 jq -e '.NetworkingConfig.EndpointsConfig.br0.IPAMConfig.IPv4Address=="192.168.50.30" and .HostConfig.Binds==["/mnt/storage:/data"] and .Env[0]=="EXTRA=abc" and (.Env|length)==2' payload
 grep '^rm original' actions
+echo "original $(($(date +%s)-360)) $(date +%s)" > within-reason-updater/empty
+protocol=0 next=0 bash worker
+grep 'original node - bootstrap' actions
 if fail=1 bash worker; then exit 1; fi
 grep '^start original' actions
 bash worker

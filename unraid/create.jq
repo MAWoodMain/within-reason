@@ -9,7 +9,9 @@ select($net == "host" or ($ep.IPAMConfig.IPv4Address == $ep.IPAddress and ($ep.I
 select($c.Mounts | any(.Destination == "/data" and .Type == "bind" and .RW)) |
 select($c.Mounts | all(.Type == "bind")) |
 select($c.Config.Cmd == $old.Cmd and $c.Config.Entrypoint == $old.Entrypoint) |
-select($new.Labels["me.mawood.within-reason.maintenance"] == "1") |
+select($new.Labels["me.mawood.within-reason.maintenance"] == "1" or
+  ($old.Labels["me.mawood.within-reason.maintenance"] == null and
+   $new.Labels["me.mawood.within-reason.maintenance"] == null)) |
 $c.Config |
 del(.Cmd,.Entrypoint,.Healthcheck,.WorkingDir,.Volumes,.MacAddress) |
 if .Hostname == $c.Id[:12] then .Hostname = "" else . end |
