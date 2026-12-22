@@ -4,6 +4,26 @@ Welcome to `within-reason`, a self-hosted Beyond All Reason (BAR) multiplayer hu
 
 ---
 
+## Working Across Multiple Chats
+
+Manage Git worktrees yourself so the user can start independent chats in the same project folder.
+
+1. **Check first.** Run `git status --short --branch` and `git worktree list`. Treat the original checkout as shared even when clean. Read-only investigations can use it. Never switch branches, stash, reset, clean, or commit another chat's work there.
+2. **Isolate each implementation task.** Reuse a worktree already dedicated to this chat for follow-ups. Otherwise, fetch the latest default branch and create a unique branch and worktree outside the shared checkout. For example, replace `task-name` with a unique task slug and run these commands from the repository root.
+
+   ```bash
+   git fetch origin master
+   git worktree add --no-track -b codex/task-name ../within-reason-task-name origin/master
+   cd ../within-reason-task-name
+   git pull --ff-only origin master
+   ```
+
+   If the sibling directory is unavailable, use a unique writable directory outside the repository. If setup fails, resolve the blocker before editing. Keep all edits, dependency installs, builds, tests, and commits in the task worktree. Verify the working directory and branch before staging specific files.
+3. **Avoid shared resource conflicts.** Choose unused development ports, keep engine runs in the worktree's own `.test-sandbox/`, and stagger heavy BAR tests when resources are busy. Coordinate shared deployments and stop only processes you started.
+4. **Publish and clean up.** Push task commits frequently unless the user says otherwise. Check for upstream changes before integration and preserve concurrent edits, especially other entries in `CHANGELOG.md`. Report the branch and worktree path at handoff. After integration, remove only a clean worktree you created once you know it is no longer in use. Never force removal.
+
+---
+
 ## Investigating Match Bugs, Logs & Balance Telemetry?
 
 > **Read [`docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) first.**
