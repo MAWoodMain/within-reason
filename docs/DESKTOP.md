@@ -44,7 +44,7 @@ The package script builds the Go executable, bundles the app icon and creates a 
 
 Open Desktop, enter the HTTPS server origin and choose Open lobby. Loopback HTTP is supported for local development. The lobby uses the normal email code flow. The app remembers the last reachable server and uses a separate persistent browser profile for each server. Use Ctrl+Shift+H to return home or cancel a reconnect. Sign out in Account before leaving a shared machine.
 
-To enable browser launches, first connect to the same server in Desktop, return home, open Installation & settings, then select Use Desktop and confirm. This updates the current user's protocol association. To roll back, run the original launcher's install-uri command from its permanent location. A browser launch still uses the existing room token, which can be visible in the OS protocol command line. Desktop passes it to the bundled helper over standard input.
+To enable browser launches, first connect to the same server in Desktop, open Settings → Desktop preferences, then select Use Desktop and confirm. This updates the current user's protocol association. To roll back, run the original launcher's install-uri command from its permanent location. A browser launch still uses the existing room token, which can be visible in the OS protocol command line. Desktop passes it to the bundled helper over standard input.
 
 ## Choose an engine
 
@@ -52,14 +52,14 @@ To enable browser launches, first connect to the same server in Desktop, return 
 
 - **Separate installation.** In Installation & settings select Install separate engine. Allow at least 4 GiB of free space and internet access. Desktop downloads Recoil, BAR, Supreme Isthmus and Full Metal Plate directly from upstream. It checks the pinned engine archive before extraction, checks both maps and the game package, and runs the game's content validator. A repair uses a second slot under Desktop's user data directory. Cancellation leaves the active slot unchanged. Retry starts a new transfer. Subsequent repairs replace the inactive slot.
 - **Existing BAR.** Desktop checks the launcher preference and the standard Windows, Linux native and Flatpak data locations. Use Rescan after installing an engine. Choose an entry in Existing BAR engines or browse to a BAR root, data folder, engine folder or individual recoil_VERSION directory. Existing installations require indexed content for offline play. Open BAR once with a map and stable BARb installed if the library is empty. Changing the Desktop selection leaves the lightweight launcher's configuration alone.
-- **Version selection.** Offline games use the chosen engine. Online games need the exact version requested by the server in the selected installation. Choosing a folder never overrides the multiplayer version requirement. Desktop stores settings and demos in an offline profile per engine version under the launcher's application data directory.
+- **Version selection.** Offline games use the chosen engine. Online games need the exact version requested by the server in the selected installation. Choosing a folder never overrides the multiplayer version requirement. Desktop keeps offline demos per engine version. Open Settings → Game settings or press Ctrl+, to use a global profile, separate Regular, Tower Defense and MOBA profiles, or disable saving. Online and offline matches share the chosen profiles. Copy settings from BAR imports a snapshot into one profile and leaves the source unchanged.
 
 ## Local games and recordings
 
 - Choose Single player to play a skirmish against one to four enemy BARb bots with up to three allied bots. Use a map with enough start positions. Tower Defense uses Full Metal Plate 1.7, NullAI and the bundled TD pack. It creates a local overlay in the offline profile.
 - A LAN duel needs two compatible installations on the same trusted private IPv4 subnet. Choose the host interface, map and faction, then create a private invite. Share only with the other player. Start hosting and have the guest paste the invite and join. Recoil uses UDP 28452. Desktop leaves the firewall alone. Each invite carries the host address, a match password and the required engine, game and map names. The engine performs its own content checks.
 - Replays lists recordings from the current offline profile and selected installation. Watch opens a local recording with the selected engine. The right game version and map must be installed. To take over a replay, use the online lobby. Offline takeover requires the patched dedicated server, frame and player selection, and local AI orchestration.
-- See [Desktop update releases](DESKTOP_UPDATES.md) for configuring opt-in signed updates. Generic builds have no feed. Updates require explicit confirmation to install.
+- See [Desktop update releases](DESKTOP_UPDATES.md) for how signed updates work. Website builds check automatically and ask before installation. Disable automatic downloads in Settings → Desktop preferences. Generic builds have no feed.
 
 ## Build settings
 

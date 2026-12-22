@@ -1,8 +1,16 @@
 # Desktop update releases
 
-Desktop supports opt-in checks and automatic downloads. Installation always requires the player's confirmation. The update client runs only in packaged Windows builds and Linux AppImages launched from their executable path. It uses a public HTTPS feed and a pinned Ed25519 public key embedded at build time. Neither the selected lobby nor the lightweight launcher can change these settings. Generic builds without both settings cannot update themselves.
+Website releases check for updates and download them automatically. Installation always requires the player's confirmation. The update client runs only in packaged Windows builds and Linux AppImages launched from their executable path. It uses a public HTTPS feed and a pinned Ed25519 public key embedded at build time. Neither the selected lobby nor the lightweight launcher can change these settings. Generic builds without both settings cannot update themselves.
 
-## Configure the build
+## Website release channel
+
+The Docker workflow on master builds both installers with the public Actions variable DESKTOP_UPDATE_KEY and the HTTPS feed at /desktop/update.json on DESKTOP_DEFAULT_ORIGIN. The workflow replaces the beta number with the Docker run number plus one. Retry a failed job within the same run. Use a new run for a new release.
+
+The desktop-release environment must allow only the master branch. Its DESKTOP_UPDATE_SIGNING_KEY secret holds the base64 encoding of the private PEM. Only the separate signing step uses it, after both native smoke tests and checksum checks pass. The step checks that the public key matches the pin. The image contains the signed manifest and both installers together. PR builds and ordinary local builds have no update channel. Keep the private backup outside the repository and build context.
+
+Older Desktop builds without a pinned key require a one-time manual install from the website. The feed becomes available when the new image is running. During a rollout a download from an older manifest can fail. Check again to fetch the current manifest.
+
+## Configure a separate build
 
 1. Keep the Ed25519 release signing key in restricted storage outside the repository, app and build environment. The signing utility accepts an unencrypted PEM stream on standard input, so use an isolated signing environment and a secure key source. It never needs the lobby's credentials.
 2. On the signing host, derive the public key with the command below. Only its single output line belongs in the build variable DESKTOP_UPDATE_KEY.
@@ -12,7 +20,7 @@ node desktop/scripts/update-sign.cjs --public-key < "$PRIVATE_KEY_FILE"
 ```
 
 3. Set DESKTOP_UPDATE_URL to the permanent public HTTPS URL of the channel's JSON feed. Provide both values to the desktop packaging command for each platform. Use different feeds for beta and stable builds. An unsigned development package does not join an update channel automatically.
-4. Set the desktop package version to X.Y.Z or X.Y.Z-beta.N where N starts at 1. Use a new version for every release. Complete native Windows and Linux smoke tests before signing. Apply Windows code signing to the finished installer before hashing it. Feed verification is separate from OS publisher checks.
+4. Set the desktop package version to X.Y.Z or X.Y.Z-beta.N where N starts at 1. Use a new version for every release. Complete native Windows and Linux smoke tests before signing. If using Windows code signing, apply it before hashing the installer. Feed verification is separate from OS publisher checks.
 
 ## Sign and publish
 
@@ -29,8 +37,8 @@ The tool signs the exact metadata bytes, including the intended application, ver
 
 ## Player experience and recovery
 
-By default no update requests are made. An explicit check downloads a newer release. With automatic downloads enabled, Desktop also checks on startup and every six hours while running. Scheduled checks wait for gameplay to end. A download that has already begun can finish during play. Installation is blocked while launching or playing. Desktop verifies the downloaded size and digest before staging and again at installation. Altered, expired or non-newer releases cannot replace the running version. Loss of connectivity leaves the current app playable.
+Automatic downloads are enabled by default for configured releases. Desktop checks at startup and every six hours. Settings → Desktop preferences lets players disable future automatic checks or check manually. Update ready opens the installation controls. Scheduled checks wait for gameplay to end. A download that has already begun can finish during play. Installation is blocked while launching or playing. Desktop verifies the downloaded size and digest before staging and again at installation. Altered, expired or non-newer releases cannot replace the running version. Loss of connectivity leaves the current app playable.
 
 Windows starts the interactive installer and closes Desktop. Keep the last known good Windows installer available for manual recovery. Linux writes a verified replacement next to the running AppImage, preserves the old version as a hard link with a unique .previous- suffix and atomically replaces the original path. The directory must be writable and support hard links. Reopen the same AppImage path after Desktop exits. If startup fails, close Desktop and move the previous copy back into place. Remove previous copies once satisfied. For a fleet-wide rollback, rebuild the known-good code with a higher version and sign it as a new release.
 
-Run the desktop tests with npm test from the desktop directory. Test fixtures use ephemeral keys, temporary directories and simulated downloads. No production feed, signing material or installed game is needed.
+Run the desktop tests with npm test from the desktop directory. Test fixtures use ephemeral keys, temporary directories and simulated downloads. On Linux, npm run test:upgrade builds two temporary AppImages, downloads a signed update over loopback HTTPS, installs it, checks the backup and reopens the upgraded build. It needs a graphical session and OpenSSL. No production feed, release signing material or installed game is needed.
