@@ -4,6 +4,8 @@ export {
   ModOptionsCatalogService,
   type ModOptionsCatalogServiceOptions,
   parseLuaAiList,
+  parseLuaLavaConfig,
+  trimBarMapVersion,
   parseLuaModOptions,
   readFileFromSdp,
   resolveLatestBarRapidVersion,

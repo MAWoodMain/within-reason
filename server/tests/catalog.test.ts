@@ -13,6 +13,7 @@ import {
   MapStatsStore,
   ModOptionsCatalogService,
   parseLuaAiList,
+  parseLuaLavaConfig, trimBarMapVersion,
   parseLuaModOptions,
   PresetStore,
   readFileFromSdp,
@@ -846,5 +847,36 @@ describe('MapStatsStore', () => {
     fs.writeFileSync(corruptPath, '{not valid json', 'utf8');
     const corruptStore = new MapStatsStore(corruptPath);
     expect(corruptStore.getAll()).toEqual({});
+  });
+});
+
+describe('BAR lava map configs', () => {
+  it('parses literal tables with arithmetic, defaults and explicit zero growth', () => {
+    expect(trimBarMapVersion('All That Glitters v2.2.3')).toBe('All That Glitters');
+    expect(trimBarMapVersion('Forge')).toBe('Forge');
+    expect(parseLuaLavaConfig('local conf = {level=100, damage=130, tideRhythm={{90,7.5,5*60},{215,3,5}}} return conf'))
+      .toEqual({ source: 'sdp', initialLevel: 100, initialGrow: 7.5, damagePerSecond: 130,
+        tideRhythm: [{ targetLevel: 90, speed: 7.5, dwellSeconds: 300 },
+          { targetLevel: 215, speed: 3, dwellSeconds: 5 }] });
+    expect(parseLuaLavaConfig('return {grow=0}')).toMatchObject({ initialGrow: 0, initialLevel: 1, damagePerSecond: 100 });
+    expect(parseLuaLavaConfig('invalid')).toBeNull();
+  });
+
+  it('prefers exact map versions before trying unversioned paths', () => {
+    const root = buildSyntheticSdpEnv({ gameType: 'Beyond All Reason test-99999-abc1234',
+      md5: '0123456789abcdef0123456789abcdef', files: {
+        'common/configs/lavamaps/Hotstepper 5.lua': 'return {level=100}',
+        'common/configs/lavamaps/hotstepper.lua': 'return {level=80}',
+        'common/configs/lavamaps/acidicquarry.lua': 'return {level=42}',
+      } });
+    const svc = new ModOptionsCatalogService({ barDataDir: root, assetCacheDir: root });
+    expect(svc.getMapDefaultLavaConfig('Hotstepper 5')?.initialLevel).toBe(100);
+    expect(svc.getMapDefaultLavaConfig('AcidicQuarry 5.17')?.initialLevel).toBe(42);
+    expect(svc.getMapDefaultLavaConfig('Forge')).toBeNull();
+    expect(Object.fromEntries(svc.getCatalog().options.map(o => [o.key, o.def]))).toMatchObject({
+      map_waterlevel: 0, map_waterislava: false, map_lavatiderhythm: 'default', map_lavatidemode: 'lavastartlow',
+      map_lavahighlevel: 0, map_lavahighdwell: 60, map_lavalowlevel: 0, map_lavalowdwell: 300,
+      map_tweaklava: '', disablemapdamage: false,
+    });
   });
 });
