@@ -3200,6 +3200,9 @@ async function runVersusScenario(env, count) {
     observerFileName: 'zzz_verify_td_versus.lua',
     observerLua: fs.readFileSync(path.join(__dirname, 'verify-td-versus.lua'), 'utf8'),
     extraZipEntries: [{
+      path: 'luarules/configs/verify-td-builder.lua',
+      data: fs.readFileSync(path.join(__dirname, 'verify-td-builder.lua')),
+    }, {
       path: config,
       data: Buffer.from(identities + fs.readFileSync(path.join(repoRoot, 'mutators/tower-defense', config), 'utf8')),
     }],

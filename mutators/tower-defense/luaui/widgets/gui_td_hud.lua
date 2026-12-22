@@ -1603,7 +1603,10 @@ local function drawBuildDock(mx, my, s, metal, builderState)
 	if not hoveredTower then
 		if builderState.mode == "build" and builderState.tower then
 			setCol(C.emerald)
-			glText("Placing: " .. tostring(builderState.tower.name) .. "  [LMB Build • Shift Multi • RMB/Esc Cancel]", (x1 + x2) * 0.5, y2 + 12 * s, 11.5 * s, "ocvB")
+			local row = builderState.row
+			local hint = row and string.format("Build %d • %d M • %d M left", row.count, row.cost, math.floor(row.remaining))
+				or "Click or drag a row • Shift repeat • RMB/Esc cancel"
+			glText(tostring(builderState.tower.name) .. "  |  " .. hint, (x1 + x2) * 0.5, y2 + 12 * s, 11.5 * s, "ocvB")
 		elseif builderState.mode == "ability" and builderState.ability then
 			local abName = (builderState.ability == "emp") and "EMP Strike" or "Juno Pulse"
 			setCol(C.cyan)

@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 13:51 UTC — Drag to Build in Tower Defense
+- Click and drag to preview a straight row of towers in any Tower Defense mode. Green spaces show what you can build and the preview shows the total cost and metal left.
+- Release to build from the starting end, skipping blocked spaces and stopping when you run out of metal. Hold Shift to place another row or press Esc to cancel.
+
 ## 2026-12-22 13:50 UTC — More Room to Build in Versus
 - Build on new terraces along both outer edges of your lane. Three and four-player games get 50% more build space, and duels get twice as much.
 - Walking enemies now move their legs as they follow the Versus route.

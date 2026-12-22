@@ -21,6 +21,11 @@ local function finish(msg)
 end
 
 local function setup(td)
+	if count == 3 then
+		local checkBuilder = VFS.Include("luarules/configs/verify-td-builder.lua")
+		checkBuilder("coop")
+		checkBuilder("versus")
+	end
 	assert(not td.launchError, td.launchError)
 	assert(#td.lanes == count and #td.arena.lanes == count, "participant mapping")
 	assert(td.arena.width <= Game.mapSizeX and td.arena.height <= Game.mapSizeZ, "map size")

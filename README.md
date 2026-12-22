@@ -74,6 +74,8 @@ Choose **Tower Defense** when creating a lobby. Start with **Co-op** to share me
   <img src="docs/images/td-routes.svg" alt="Five Co-op routes, including Dual Merge with two entrances and a shared exit, alongside the four identical switchbacks in Versus" width="100%" />
 </p>
 
+**Building in any TD mode.** Select a tower and click to place one, or drag horizontally or vertically to preview a row. Green spaces are ready to build. Red spaces are blocked or over budget. Check the cost above the tower bar, then release to build from the starting end. Hold **Shift** to keep the tower selected or press **Esc** to cancel.
+
 ### Co-op · Make every shot count
 
 For a first run, try **Serpentine → Quick 15 → Normal**. You start with **600 metal and 20 shared lives**. Put a Light Laser between two stretches of track so it can fire on the same enemies twice. Towers earn XP from kills, and you can spend metal to rank them up sooner.
@@ -85,7 +87,7 @@ For a first run, try **Serpentine → Quick 15 → Normal**. You start with **60
 
 ### Tower Defense Versus
 
-**2–4 players. Identical waves. Last defender standing wins.** Everyone gets a separate lane on Full Metal Plate 1.7, with their own lives, metal, towers and ability cooldowns. Clear your lane early and you can keep building while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Versus uses the built-in towers and creeps on Full Metal Plate 1.7.
+**2–4 players. Identical waves. Last defender standing wins.** Everyone gets a separate lane on Full Metal Plate 1.7, with their own lives, metal, towers and ability cooldowns. Clear your lane early and you can keep building while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Build along the two inner strips or cover the first and last straights from the outer terraces. Duels have longer terraces. Versus uses the built-in towers and creeps.
 
 <p align="center">
   <img src="docs/images/td-versus-settings.png" alt="Versus lobby settings with the optional Allow sabotage checkbox enabled by the host" width="100%" />

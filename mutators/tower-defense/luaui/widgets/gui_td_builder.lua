@@ -776,24 +776,49 @@ local function validateBuildPreview(tower, wx, wz, facing)
 	return true, snapX, snapZ, halfX, halfZ, "ok"
 end
 
-local function canAffordTower(tower)
-	if not tower or not canControl() then
-		return false
-	end
+-- Use the same snapped row for the preview and release. The synced build
+-- handler still checks ownership, occupancy and funds for every tower.
+local function planRow(wx, wz)
+	local tower = S.tower
 	local cost = tonumber(tower.cost) or 0
-	if cost <= 0 then
-		return true
+	local metal = isVersus() and getLaneParam(getLocalLane(), "metal", 0)
+		or ((spGetTeamResources and spGetTeamResources(getPlayerTeamID(), "metal")) or 0)
+	local anchor = S.drag
+	local valid, x, z, hx, hz = validateBuildPreview(tower, anchor and anchor.x or wx, anchor and anchor.z or wz, S.facing)
+	local dx, dz = wx - x, wz - z
+	local alongX = mathAbs(dx) >= mathAbs(dz)
+	local delta = alongX and dx or dz
+	local spacing = 2 * (alongX and hx or hz)
+	local step = delta < 0 and -spacing or spacing
+	local length = alongX and S.arena.width or S.arena.height
+	local steps = anchor and mathFloor(mathMin(mathAbs(delta), length) / spacing + 0.5) or 0
+	local row = { count = 0, cost = 0, remaining = metal }
+	for i = 0, steps do
+		local sx, sz = x, z
+		if i > 0 then
+			local offset = i * step
+			valid, sx, sz = validateBuildPreview(tower, x + (alongX and offset or 0), z + (alongX and 0 or offset), S.facing)
+		end
+		local ok = valid and row.remaining >= cost
+		row[i + 1] = { x = sx, z = sz, ok = ok }
+		if ok then
+			row.count = row.count + 1
+			row.cost = row.cost + cost
+			row.remaining = row.remaining - cost
+		end
 	end
-	local teamID = getPlayerTeamID()
-	local curMetal = isVersus() and getLaneParam(getLocalLane(), "metal", 0)
-		or ((spGetTeamResources and spGetTeamResources(teamID, "metal")) or 0)
-	return curMetal >= cost
+	return row, hx, hz
+end
+
+local function overHud(mx, my)
+	return WG and WG.TDHud and WG.TDHud.isPointInside and WG.TDHud.isPointInside(mx, my)
 end
 
 --------------------------------------------------------------------------------
 -- Exported WG.TDBuilder API
 --------------------------------------------------------------------------------
 local function cancelMode()
+	S.drag = nil
 	S.mode = "idle"
 	S.tower = nil
 	S.ability = nil
@@ -809,6 +834,7 @@ local function startBuild(towerOrDefName)
 	if not entry then
 		return false
 	end
+	S.drag = nil
 	S.mode = "build"
 	S.tower = entry
 	S.ability = nil
@@ -825,6 +851,7 @@ local function startAbility(kind)
 	if k ~= "emp" and k ~= "juno" then
 		return false
 	end
+	S.drag = nil
 	S.mode = "ability"
 	S.ability = k
 	S.tower = nil
@@ -837,6 +864,7 @@ local function getBuilderState()
 		tower = S.tower,
 		ability = S.ability,
 		facing = S.facing,
+		row = S.drag and S.drag.row,
 	}
 end
 
@@ -1178,63 +1206,68 @@ function widget:DrawWorld()
 
 	if S.mode ~= "idle" and spGetMouseState and spTraceScreenRay then
 		local mx, my = spGetMouseState()
+		if S.drag then S.drag.row = nil end
 		local hitType, coords = spTraceScreenRay(mx, my, true)
-		if hitType == "ground" and type(coords) == "table" and coords[1] and coords[3] then
+		if not overHud(mx, my) and hitType == "ground" and type(coords) == "table" and coords[1] and coords[3] then
 			local wx, wz = coords[1], coords[3]
 
 			if S.mode == "build" and S.tower then
-				local valid, snapX, snapZ, halfX, halfZ = validateBuildPreview(S.tower, wx, wz, S.facing)
-				local affordable = canAffordTower(S.tower)
-				local ok = valid and affordable
-
-				local r, g, b = 0.14, 0.95, 0.56
-				if not ok then
-					r, g, b = 0.98, 0.24, 0.26
-				end
-
-				local minX = snapX - halfX
-				local maxX = snapX + halfX
-				local minZ = snapZ - halfZ
-				local maxZ = snapZ + halfZ
-				local gy = getGroundY(snapX, snapZ, S.arena.padH) + 3.8
-
-				-- Footprint fill
-				glColor(r, g, b, 0.34)
-				glBeginEnd(GL_QUADS, function()
-					glVertex(minX, gy, minZ)
-					glVertex(maxX, gy, minZ)
-					glVertex(maxX, gy, maxZ)
-					glVertex(minX, gy, maxZ)
-				end)
-
-				-- Footprint bright border
-				glLineWidth(2.8)
-				glColor(r, g, b, 0.95)
-				glBeginEnd(GL_LINE_LOOP, function()
-					glVertex(minX, gy + 0.4, minZ)
-					glVertex(maxX, gy + 0.4, minZ)
-					glVertex(maxX, gy + 0.4, maxZ)
-					glVertex(minX, gy + 0.4, maxZ)
-				end)
-				glLineWidth(1.0)
-
-				-- Attack range ring
-				local atkRange = tonumber(S.tower.range) or 0
-				if atkRange > 0 and not (S.tower.isSensor or S.tower.id == "zzz_td_twr_sensor") then
-					drawGroundCircle(snapX, snapZ, atkRange, 64, 5.5, r, g, b, 0.78, 2.0, 0.05)
-				end
-
-				-- True-sight detector ring for Sensor Beacon
-				local isSensor = (S.tower.isSensor == true) or (S.tower.id == "zzz_td_twr_sensor") or ((tonumber(S.tower.detectorRadius) or 0) > 0)
-				if isSensor then
-					local detRadius = tonumber(S.tower.detectorRadius) or DEFAULT_SENSOR_RADIUS
-					if detRadius <= 0 then
-						detRadius = DEFAULT_SENSOR_RADIUS
+				local row, halfX, halfZ = planRow(wx, wz)
+				if S.drag then S.drag.row = row end
+				for i, site in ipairs(row) do
+					local snapX, snapZ, ok = site.x, site.z, site.ok
+					local r, g, b = 0.14, 0.95, 0.56
+					if not ok then
+						r, g, b = 0.98, 0.24, 0.26
 					end
-					if ok then
-						drawGroundCircle(snapX, snapZ, detRadius, 64, 6.0, 0.18, 0.92, 1.0, 0.88, 2.4, 0.08)
-					else
-						drawGroundCircle(snapX, snapZ, detRadius, 64, 6.0, 0.98, 0.30, 0.32, 0.75, 2.2, 0.05)
+
+					local minX = snapX - halfX
+					local maxX = snapX + halfX
+					local minZ = snapZ - halfZ
+					local maxZ = snapZ + halfZ
+					local gy = getGroundY(snapX, snapZ, S.arena.padH) + 3.8
+
+					-- Footprint fill
+					glColor(r, g, b, 0.34)
+					glBeginEnd(GL_QUADS, function()
+						glVertex(minX, gy, minZ)
+						glVertex(maxX, gy, minZ)
+						glVertex(maxX, gy, maxZ)
+						glVertex(minX, gy, maxZ)
+					end)
+
+					-- Footprint bright border
+					glLineWidth(2.8)
+					glColor(r, g, b, 0.95)
+					glBeginEnd(GL_LINE_LOOP, function()
+						glVertex(minX, gy + 0.4, minZ)
+						glVertex(maxX, gy + 0.4, minZ)
+						glVertex(maxX, gy + 0.4, maxZ)
+						glVertex(minX, gy + 0.4, maxZ)
+					end)
+					glLineWidth(1.0)
+
+					-- Only the endpoint needs a range ring.
+					if i == #row then
+						-- Attack range ring
+						local atkRange = tonumber(S.tower.range) or 0
+						if atkRange > 0 and not (S.tower.isSensor or S.tower.id == "zzz_td_twr_sensor") then
+							drawGroundCircle(snapX, snapZ, atkRange, 64, 5.5, r, g, b, 0.78, 2.0, 0.05)
+						end
+
+						-- True-sight detector ring for Sensor Beacon
+						local isSensor = (S.tower.isSensor == true) or (S.tower.id == "zzz_td_twr_sensor") or ((tonumber(S.tower.detectorRadius) or 0) > 0)
+						if isSensor then
+							local detRadius = tonumber(S.tower.detectorRadius) or DEFAULT_SENSOR_RADIUS
+							if detRadius <= 0 then
+								detRadius = DEFAULT_SENSOR_RADIUS
+							end
+							if ok then
+								drawGroundCircle(snapX, snapZ, detRadius, 64, 6.0, 0.18, 0.92, 1.0, 0.88, 2.4, 0.08)
+							else
+								drawGroundCircle(snapX, snapZ, detRadius, 64, 6.0, 0.98, 0.30, 0.32, 0.75, 2.2, 0.05)
+							end
+						end
 					end
 				end
 			elseif S.mode == "ability" and S.ability then
@@ -1269,7 +1302,7 @@ function widget:MousePress(mx, my, button)
 	end
 
 	-- Never intercept clicks inside the HUD panels
-	if WG and WG.TDHud and WG.TDHud.isPointInside and WG.TDHud.isPointInside(mx, my) then
+	if overHud(mx, my) then
 		return false
 	end
 
@@ -1290,24 +1323,7 @@ function widget:MousePress(mx, my, button)
 		local wx, wz = coords[1], coords[3]
 
 		if S.mode == "build" and S.tower then
-			local valid, snapX, snapZ = validateBuildPreview(S.tower, wx, wz, S.facing)
-			local affordable = canAffordTower(S.tower)
-			if valid and affordable and spSendLuaRulesMsg then
-				spSendLuaRulesMsg(
-					"td_build:" .. tostring(S.tower.id)
-					.. ":" .. stringFormat("%.1f", snapX)
-					.. ":" .. stringFormat("%.1f", snapZ)
-					.. ":" .. tostring(S.facing)
-				)
-				local shift = false
-				if spGetModKeyState then
-					local _, _, _, sh = spGetModKeyState()
-					shift = sh == true
-				end
-				if not shift then
-					cancelMode()
-				end
-			end
+			if S.arena and canControl() then S.drag = { x = wx, z = wz } end
 			return true
 		elseif S.mode == "ability" and S.ability then
 			if canControl() and isInLocalLane(wx, wz) and spSendLuaRulesMsg then
@@ -1323,6 +1339,26 @@ function widget:MousePress(mx, my, button)
 	end
 
 	return false
+end
+
+function widget:MouseRelease(mx, my, button)
+	if button ~= 1 or not S.drag then return end
+	local hit, coords = spTraceScreenRay(mx, my, true)
+	if hit ~= "ground" or not coords or overHud(mx, my) or not canControl()
+		or (spIsGUIHidden and spIsGUIHidden()) then
+		S.drag = nil
+		return
+	end
+	local row = planRow(coords[1], coords[3])
+	S.drag = nil
+	if row.count == 0 then return end
+	for _, site in ipairs(row) do
+		if site.ok then
+			spSendLuaRulesMsg(stringFormat("td_build:%s:%.1f:%.1f:%d", S.tower.id, site.x, site.z, S.facing))
+		end
+	end
+	local _, _, _, shift = spGetModKeyState()
+	if not shift then cancelMode() end
 end
 
 function widget:KeyPress(key, mods, isRepeat)
