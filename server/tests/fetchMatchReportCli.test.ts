@@ -1,5 +1,5 @@
 /**
- * Unit Tests for Agent CLI Fetch Helper (`scripts/fetch-match-report.mjs`)
+ * Unit Tests for Agent CLI Fetch Helper (`scripts/fetch-admin-report.mjs`)
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -22,9 +22,9 @@ import {
   redactToken,
   runCli,
 // @ts-expect-error Pure ESM JS CLI script has no declaration file
-} from '../../scripts/fetch-match-report.mjs';
+} from '../../scripts/fetch-admin-report.mjs';
 
-describe('fetch-match-report CLI helper', () => {
+describe('fetch-admin-report CLI helper', () => {
   let tempDir: string;
 
   beforeEach(() => {

@@ -1,3 +1,4 @@
+import { diagnosticsRouter } from './diagnostics.js';
 import type { Accounts } from '../security/accounts.js';
 import { MetricsQueries, validQuery, type Query } from '../metrics/queries.js';
 import crypto from 'node:crypto';
@@ -73,6 +74,8 @@ export interface AdminRoutesDeps {
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
   maintenance: import('express').RequestHandler;
   adminToken: string;
+  diagnosticsToken?: string;
+  diagnosticsDetailToken?: string;
   accounts?: Accounts;
   closeInvalidSessions?: () => void;
   matchArchiveService: MatchArchiveService;
@@ -699,6 +702,25 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     }
     res.status(statusCode).json({ error: errorCode, message });
   };
+
+  // No cookie/admin fallback. A valid diagnostics request must never reset
+  // failed admin login attempts, so keep its limiter separate.
+  const limiter = new AuthRateLimiter();
+  app.use('/api/diagnostics', async (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const expected = req.path === '/summary' ? deps.diagnosticsToken : deps.diagnosticsDetailToken;
+    if (!expected) return res.sendStatus(503);
+    const ip = getClientIp(req);
+    const check = limiter.check(ip);
+    if (!check.allowed) return sendRateLimited(res, check.retryAfterSeconds);
+    if (!timingSafeEqualToken(expected, extractBearerHeader(req).token)) {
+      limiter.recordFailure(ip);
+      await limiter.delayFailure();
+      return res.sendStatus(401);
+    }
+    if (req.method !== 'GET') return res.sendStatus(405);
+    next();
+  }, diagnosticsRouter(matchArchiveService, !!deps.diagnosticsDetailToken));
 
   const adminRouter = express.Router();
   const adminCookieSigner = adminToken

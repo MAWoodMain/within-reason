@@ -260,6 +260,8 @@ bash scripts/start-host.sh --host-ip "<your-public-ip-or-ddns>"
 | `BAR_HOST_PORT` | `8452` | First UDP port for `spring-dedicated` (`8452`..`8452 + maxServers - 1`) |
 | `BAR_HOST_IP` | `127.0.0.1` | Public IP/hostname sent to players' launchers for UDP connect |
 | `WITHIN_REASON_HOST_SECRET` | *(required)* | Private cookie signing key. Rotate any previously shared value. |
+| `WITHIN_REASON_DIAGNOSTICS_TOKEN` | *(disabled)* | Independent random bearer secret for read-only diagnostic summaries (at least 32 characters) |
+| `WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN` | *(disabled)* | Separate secret only for trusted per-match investigations. These records may be identifiable. |
 | `WITHIN_REASON_ADMIN_TOKEN` | *(required)* | Bootstrap and recovery access to the admin portal and machine API |
 | `RESEND_API_KEY` | *(required)* | Sending-only key for login codes |
 | `WITHIN_REASON_EMAIL_FROM` | *(required)* | Sender address on a verified domain |
