@@ -14,6 +14,7 @@ import {
   TD_WAVE_PRESETS,
 } from '@within-reason/shared';
 
+import { runLuaScript } from './luaFixture.js';
 import { MutatorService } from '../src/mutators/index.js';
 import { buildTdTweakDefs } from '../src/rooms/tdTweakDefs.js';
 
@@ -22,26 +23,6 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const MUTATORS_DIR = path.join(REPO_ROOT, 'mutators');
 const TD_PACK_DIR = path.join(MUTATORS_DIR, TD_MODE_PACK_ID);
-
-// Python bridge for running fixture code with the installed Lua library.
-const runLuaScript = [
-  'libname = ctypes.util.find_library("lua5.4") or ctypes.util.find_library("lua5.3") or ctypes.util.find_library("lua")',
-  'assert libname, "liblua not found"',
-  'lua = C.CDLL(libname)',
-  'lua.luaL_newstate.restype = C.c_void_p',
-  'lua.luaL_openlibs.argtypes = [C.c_void_p]',
-  'lua.luaL_loadstring.argtypes = [C.c_void_p, C.c_char_p]',
-  'lua.lua_pcallk.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_ssize_t, C.c_void_p]',
-  'lua.lua_tolstring.argtypes = [C.c_void_p, C.c_int, C.POINTER(C.c_size_t)]',
-  'lua.lua_tolstring.restype = C.c_char_p',
-  'lua.lua_close.argtypes = [C.c_void_p]',
-  'st = lua.luaL_newstate()',
-  'lua.luaL_openlibs(st)',
-  'rc = lua.luaL_loadstring(st, script.encode()) or lua.lua_pcallk(st, 0, 0, 0, 0, None)',
-  'err = lua.lua_tolstring(st, -1, None).decode() if rc else ""',
-  'lua.lua_close(st)',
-  'assert rc == 0, err',
-];
 
 function isLuacInstalled(): boolean {
   try {
