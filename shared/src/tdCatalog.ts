@@ -410,7 +410,7 @@ export const TD_BUILTIN_TOWERS: readonly TdBuiltinTowerDef[] = [
     name: 'Mercury AA',
     category: 'anti_air',
     cost: 950,
-    footprint: [3, 3],
+    footprint: [4, 4],
     counters: ['air', 'boss'],
     rangeOverride: 1600,
     levelCostMult: 0.7,

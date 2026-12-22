@@ -2857,6 +2857,7 @@ describe('MutatorService standalone units & validation', () => {
     }
     const mercury = TD_BUILTIN_TOWERS.find((t) => t.id === 'zzz_td_twr_mercury');
     expect(mercury?.rangeOverride).toBe(1600);
+    expect(mercury?.footprint).toEqual([4, 4]);
     const sensor = TD_BUILTIN_TOWERS.find((t) => t.id === 'zzz_td_twr_sensor');
     expect(sensor?.counters).toContain('stealth');
 

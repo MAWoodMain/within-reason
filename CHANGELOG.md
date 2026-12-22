@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 19:56 UTC — Mercury AA placement in Tower Defense
+- Dragging a row of Mercury AA towers now leaves enough room for every tower to fit.
+
 ## 2026-12-22 19:47 UTC — Follow each lane in TD Versus
 - Player Lanes shows who has cleared the wave, how many enemies each player has left and who is low on lives. Click a player to watch their lane.
 

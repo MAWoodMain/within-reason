@@ -3,6 +3,7 @@
 return function(variant)
 	local mx, my, shift, hud = 0, 0, false, false
 	local sent = {}
+	local metal = 250
 	local params = {
 		td_arena_grid = string.rep("P", 28 * 20),
 		td_lane_count = 2, td_lane_1_team = 0, td_lane_1_lives = 10,
@@ -13,7 +14,7 @@ return function(variant)
 		GetModOptions = function() return { td_mode = "1", td_variant = variant } end,
 		GetGameRulesParam = function(key) return params[key] end,
 		GetMyTeamID = function() return 0 end,
-		GetTeamResources = function() return 250 end,
+		GetTeamResources = function() return metal end,
 		GetUnitsInRectangle = function() return {1} end,
 		GetUnitPosition = function() return 64, 0, 32 end,
 		GetMouseState = function() return mx, my end,
@@ -58,4 +59,17 @@ return function(variant)
 	w:MousePress(32, 32, 1)
 	w:MouseRelease(32, 32, 1)
 	assert(#sent == n + 3 and not builder.isActive(), "single click")
+
+	local mercury = VFS.Include("luarules/configs/zzz_td_catalog.lua").towersByDef.zzz_td_twr_mercury
+	local ud = UnitDefNames[mercury.id]
+	metal = 2 * mercury.cost
+	params.td_lane_1_metal = metal
+	assert(builder.startBuild(mercury))
+	w:MousePress(32, 112, 1)
+	mx, my = 96, 112
+	w:DrawWorld()
+	row = builder.getState().row
+	assert(row.count == 2 and row[2].x - row[1].x == ud.xsize * 8, "Mercury row spacing")
+	w:MouseRelease(mx, my, 1)
+	assert(#sent == n + 5 and sent[n + 5] == "td_build:zzz_td_twr_mercury:96.0:112.0:0", "Mercury row release")
 end
