@@ -1861,6 +1861,7 @@ describe('CreateRoomView Standard Lobby form', () => {
     new CreateRoomView(root, {
       initialInviteRoomId: null,
       initialHostAuthenticated: true,
+      playerName: 'Alex',
       onEnterRoom: (session, state) => {
         entered.push({
           roomId: session.roomId,
@@ -1881,7 +1882,7 @@ describe('CreateRoomView Standard Lobby form', () => {
     expect(text).not.toContain('Starting Map');
     expect(text).toContain('Supreme Isthmus v2.1');
 
-    // Fill title and player name while leaving passcode blank (optional)
+    // Fill title while leaving passcode blank (optional)
     const titleInput = findNodes(
       root,
       (n) => n.attrs.id === 'custom-room-title',
@@ -1890,18 +1891,13 @@ describe('CreateRoomView Standard Lobby form', () => {
       root,
       (n) => n.attrs.id === 'host-passcode-input',
     )[0];
-    const nameInput = findNodes(
-      root,
-      (n) => n.attrs.id === 'host-name-input',
-    )[0];
+    expect(findNodes(root, (n) => n.attrs.name === 'hostName')).toHaveLength(0);
     const form = findNodes(root, (n) => n.tagName === 'FORM')[0];
 
     titleInput.value = 'Thursday Night BAR';
     titleInput.dispatch('input');
     passcodeInput.value = '';
     passcodeInput.dispatch('input');
-    nameInput.value = 'Alex';
-    nameInput.dispatch('input');
 
     form.dispatch('submit');
     await new Promise((resolve) => setTimeout(resolve, 0));

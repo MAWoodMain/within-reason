@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 19:16 UTC — Simpler game hosting
+- Host Game uses your account name automatically and groups the lobby title and optional passcode together.
+- Choose Co-op or Versus directly at the top of Tower Defense setup.
+
 ## 2026-12-22 18:45 UTC — Get the full Desktop client
 - Download Within Reason Desktop for Windows or Linux before signing in. The server address is filled in for you, and you can change it.
 - You can still play from the website with the lightweight launcher.

@@ -341,9 +341,13 @@ describe('Tower Defense Web Lobby UI', () => {
       onEnterRoom: () => {},
     });
     findNodes(root, (node) => node.attrs['data-host-mode-tab'] === 'td')[0].click();
-    const variant = findNodes(root, (node) => node.attrs.name === 'tdVariant')[0];
-    variant.value = 'versus';
-    variant.dispatch('change');
+    const variant = (mode: string) =>
+      findNodes(root, (node) => node.attrs['data-td-variant'] === mode)[0];
+    expect(variant('coop').attrs['aria-pressed']).toBe('true');
+    expect(variant('versus').attrs.type).toBe('button');
+    variant('versus').click();
+    expect(variant('versus').attrs['aria-pressed']).toBe('true');
+    expect(variant('coop').attrs['aria-pressed']).toBe('false');
     const sabotage = findNodes(root, (node) => node.attrs.name === 'tdSabotage')[0];
     expect(sabotage.checked).toBe(false);
     if (allowSabotage) {
@@ -423,6 +427,7 @@ describe('Tower Defense Web Lobby UI', () => {
     new CreateRoomView(root, {
       initialInviteRoomId: null,
       initialHostAuthenticated: true,
+      playerName: 'BuilderOne',
       onEnterRoom: (session, state) => {
         entered.push({
           roomId: session.roomId,
@@ -486,18 +491,17 @@ describe('Tower Defense Web Lobby UI', () => {
       root,
       (n) => n.attrs.id === 'host-passcode-input',
     )[0];
-    const nameInput = findNodes(
-      root,
-      (n) => n.attrs.id === 'host-name-input',
-    )[0];
-    const form = findNodes(root, (n) => n.tagName === 'FORM')[0];
-
+    expect(findNodes(root, (n) => n.attrs.name === 'hostName')).toHaveLength(0);
     titleInput.value = 'Thursday Co-op TD';
     titleInput.dispatch('input');
-    passcodeInput.value = '';
+    passcodeInput.value = 'friends';
     passcodeInput.dispatch('input');
-    nameInput.value = 'BuilderOne';
-    nameInput.dispatch('input');
+
+    // Switching back should retain the room details and all three Co-op settings.
+    findNodes(root, (n) => n.attrs['data-td-variant'] === 'versus')[0].click();
+    findNodes(root, (n) => n.attrs['data-td-variant'] === 'coop')[0].click();
+    expect(findNodes(root, (n) => n.attrs.name === 'tdSabotage')).toHaveLength(0);
+    const form = findNodes(root, (n) => n.tagName === 'FORM')[0];
 
     form.dispatch('submit');
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -507,7 +511,7 @@ describe('Tower Defense Web Lobby UI', () => {
     const body = JSON.parse(String(init?.body));
     expect(body).toEqual({
       mode: 'custom',
-      passcode: '',
+      passcode: 'friends',
       hostName: 'BuilderOne',
       title: 'Thursday Co-op TD',
       mapName: TD_MAP_NAME,

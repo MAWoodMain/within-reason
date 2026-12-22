@@ -831,7 +831,7 @@ describe('RoomBrowserView', () => {
     view.destroy();
   });
 
-  it('supports host unlock/lock flow and Create Lobby modal with all 4 modes, Standard naming, auto-filled name, and blank-by-default passcode', async () => {
+  it('supports host unlock/lock flow and Create Lobby modal with all 4 modes, Standard naming, automatic host identity, and blank-by-default passcode', async () => {
     const dom = createFakeDom();
     savePlayerName('Commander Nova');
 
@@ -938,10 +938,8 @@ describe('RoomBrowserView', () => {
     expect(modalText).not.toContain('New Custom Game');
     expect(modalText).not.toContain('Create Custom Lobby');
 
-    // Auto-filled saved player name & blank-by-default passcode
-    const nameInput = findNodes(modal, (n) => n.attrs.id === 'host-name-input')[0];
+    expect(findNodes(modal, (n) => n.attrs.name === 'hostName')).toHaveLength(0);
     const passInput = findNodes(modal, (n) => n.attrs.id === 'host-passcode-input')[0];
-    expect(nameInput.value).toBe('Commander Nova');
     expect(passInput.value).toBe('');
 
     // Check Resume Replay tab also has an optional title input

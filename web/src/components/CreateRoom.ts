@@ -46,7 +46,6 @@ export interface CreateRoomProps {
   focusPasscodeOnMount?: boolean;
   modalMode?: boolean;
   playerName?: string;
-  fixedName?: boolean;
   onClose?: () => void;
   onHostAuthChanged?: (authenticated: boolean) => void;
   onEnterRoom: (session: AuthSession, initialState: RoomState) => void;
@@ -131,7 +130,7 @@ export class CreateRoomView {
   private tdWavePreset: TdWavePresetId = 'standard_30';
   private hostSecret = '';
   private hostPasscode = '';
-  private hostName = '';
+  private readonly hostName: string;
   private initialMinute = '';
   private joinRoomId = '';
   private joinPasscode = '';
@@ -153,7 +152,7 @@ export class CreateRoomView {
     this.joinRoomId = props.initialInviteRoomId ?? '';
     const savedName = props.playerName ?? getSavedPlayerName();
     this.displayName = savedName;
-    this.hostName = savedName;
+    this.hostName = savedName.trim();
     this.joinPasscode = '';
     this.hostPasscode = '';
     this.errorMessage = props.initialErrorMessage ?? '';
@@ -519,6 +518,40 @@ export class CreateRoomView {
     return form;
   }
 
+  private buildLobbyDetails(titleGroup: HTMLElement) {
+    const row = el('div', { className: 'field-row' });
+
+    const passcodeGroup = el('div', { className: 'field' });
+    passcodeGroup.append(
+      el('label', {
+        className: 'field-label',
+        text: 'Room Passcode (optional)',
+        attrs: { for: 'host-passcode-input' },
+      }),
+    );
+    const passcodeInput = el('input', {
+      className: 'input',
+      attrs: {
+        id: 'host-passcode-input',
+        name: 'passcode',
+        type: 'text',
+        placeholder: 'Leave blank for open lobby',
+        autocomplete: 'off',
+        autocorrect: 'off',
+        autocapitalize: 'none',
+        spellcheck: 'false',
+      },
+    });
+    passcodeInput.value = this.hostPasscode;
+    passcodeInput.addEventListener('input', () => {
+      this.hostPasscode = passcodeInput.value;
+    });
+    passcodeGroup.append(passcodeInput);
+
+    row.append(titleGroup, passcodeGroup);
+    return { row, passcodeInput };
+  }
+
   private buildCustomHostForm(): HTMLFormElement {
     const form = el('form', {
       className: 'stack-form',
@@ -550,64 +583,7 @@ export class CreateRoomView {
     });
     titleGroup.append(titleInput);
 
-    const row = el('div', { className: 'field-row' });
-
-    const passcodeGroup = el('div', { className: 'field' });
-    passcodeGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Room Passcode (optional)',
-        attrs: { for: 'host-passcode-input' },
-      }),
-    );
-    const passcodeInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'host-passcode-input',
-        name: 'passcode',
-        type: 'text',
-        placeholder: 'Leave blank for open lobby',
-        autocomplete: 'off',
-        autocorrect: 'off',
-        autocapitalize: 'none',
-        spellcheck: 'false',
-        enterkeyhint: 'next',
-      },
-    });
-    passcodeInput.value = this.hostPasscode;
-    passcodeInput.addEventListener('input', () => {
-      this.hostPasscode = passcodeInput.value;
-      passcodeInput.removeAttribute('aria-invalid');
-    });
-    passcodeGroup.append(passcodeInput);
-
-    const nameGroup = el('div', { className: 'field' });
-    nameGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Player Name',
-        attrs: { for: 'host-name-input' },
-      }),
-    );
-    const hostNameInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'host-name-input',
-        name: 'hostName',
-        type: 'text',
-        maxlength: '32',
-        placeholder: 'Host',
-        autocomplete: 'nickname',
-        enterkeyhint: 'done',
-      },
-    });
-    hostNameInput.readOnly = !!this.props.fixedName;
-    hostNameInput.value = this.hostName;
-    hostNameInput.addEventListener('input', () => {
-      this.hostName = hostNameInput.value;
-    });
-    nameGroup.append(hostNameInput);
-    row.append(passcodeGroup, nameGroup);
+    const { row, passcodeInput } = this.buildLobbyDetails(titleGroup);
 
     const defaultMapHint = el('p', {
       className: 'field-hint',
@@ -620,7 +596,7 @@ export class CreateRoomView {
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(titleGroup, row, defaultMapHint, submitBtn);
+    form.append(row, defaultMapHint, submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -628,10 +604,8 @@ export class CreateRoomView {
 
       this.customTitle = titleInput.value;
       this.hostPasscode = passcodeInput.value;
-      this.hostName = hostNameInput.value;
 
       const passcode = passcodeInput.value;
-      const hostName = hostNameInput.value.trim();
 
       this.busy = true;
       this.errorMessage = '';
@@ -641,20 +615,17 @@ export class CreateRoomView {
       try {
         const created = await createCustomRoom({
           passcode,
-          hostName: hostName || undefined,
+          hostName: this.hostName || undefined,
           title: this.customTitle.trim() || undefined,
         });
 
-        if (hostName) {
-          savePlayerName(hostName);
-        }
         this.busy = false;
         this.props.onEnterRoom(
           {
             roomId: created.roomId,
             memberId: created.memberId,
             token: created.hostToken,
-            displayName: hostName || 'Host',
+            displayName: this.hostName || 'Host',
           },
           created.state,
         );
@@ -831,61 +802,7 @@ export class CreateRoomView {
     }
     cmdFieldset.append(cmdGrid);
 
-    const row = el('div', { className: 'field-row' });
-
-    const passcodeGroup = el('div', { className: 'field' });
-    passcodeGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Room Passcode (optional)',
-        attrs: { for: 'host-passcode-input' },
-      }),
-    );
-    const passcodeInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'host-passcode-input',
-        name: 'passcode',
-        type: 'text',
-        placeholder: 'Leave blank for open lobby',
-        autocomplete: 'off',
-        autocorrect: 'off',
-        autocapitalize: 'none',
-        spellcheck: 'false',
-      },
-    });
-    passcodeInput.value = this.hostPasscode;
-    passcodeInput.addEventListener('input', () => {
-      this.hostPasscode = passcodeInput.value;
-    });
-    passcodeGroup.append(passcodeInput);
-
-    const nameGroup = el('div', { className: 'field' });
-    nameGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Host Display Name',
-        attrs: { for: 'host-name-input' },
-      }),
-    );
-    const hostNameInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'host-name-input',
-        name: 'hostName',
-        type: 'text',
-        maxlength: '32',
-        placeholder: 'Host',
-        autocomplete: 'nickname',
-      },
-    });
-    hostNameInput.readOnly = !!this.props.fixedName;
-    hostNameInput.value = this.hostName;
-    hostNameInput.addEventListener('input', () => {
-      this.hostName = hostNameInput.value;
-    });
-    nameGroup.append(hostNameInput);
-    row.append(passcodeGroup, nameGroup);
+    const { row, passcodeInput } = this.buildLobbyDetails(titleGroup);
 
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg moba-submit-btn',
@@ -893,7 +810,7 @@ export class CreateRoomView {
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(heroCard, titleGroup, setupFieldset, cmdFieldset, row, submitBtn);
+    form.append(heroCard, row, setupFieldset, cmdFieldset, submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -901,10 +818,8 @@ export class CreateRoomView {
 
       this.mobaTitle = titleInput.value;
       this.hostPasscode = passcodeInput.value;
-      this.hostName = hostNameInput.value;
 
       const passcode = passcodeInput.value;
-      const hostName = hostNameInput.value.trim();
 
       const bots = buildMobaQuickBots(this.mobaSetup);
 
@@ -916,7 +831,7 @@ export class CreateRoomView {
       try {
         const created = await createCustomRoom({
           passcode,
-          hostName: hostName || undefined,
+          hostName: this.hostName || undefined,
           title: this.mobaTitle.trim() || "Summoner's Rift MOBA",
           mapName: MOBA_MAP_NAME,
           gameMode: 'moba',
@@ -926,16 +841,13 @@ export class CreateRoomView {
           ...(bots.length > 0 ? { bots } : {}),
         });
 
-        if (hostName) {
-          savePlayerName(hostName);
-        }
         this.busy = false;
         this.props.onEnterRoom(
           {
             roomId: created.roomId,
             memberId: created.memberId,
             token: created.hostToken,
-            displayName: hostName || 'Host',
+            displayName: this.hostName || 'Host',
           },
           created.state,
         );
@@ -965,28 +877,25 @@ export class CreateRoomView {
     const versus = this.tdVariant === 'versus';
     const layoutId = versus ? TD_VERSUS_LOCKED_OPTIONS.td_layout : this.tdLayout;
     const modeName = versus ? 'Versus' : 'Co-op';
-    const variantPicker = el('select', {
-      className: 'input',
-      attrs: { id: 'td-variant', name: 'tdVariant' },
-    }, el('option', { attrs: { value: 'coop' }, text: 'Co-op' }),
-    el('option', { attrs: { value: 'versus' }, text: 'Versus' }));
-    variantPicker.value = this.tdVariant;
-    variantPicker.addEventListener('change', () => {
-      this.tdVariant = variantPicker.value === 'versus' ? 'versus' : 'coop';
-      this.render();
+    const variantGroup = el('div', {
+      className: 'segmented-tabs',
+      attrs: { role: 'group', 'aria-label': 'Tower Defense mode' },
     });
-    const variantGroup = el('div', { className: 'field' },
-      el('label', { className: 'field-label', attrs: { for: 'td-variant' }, text: 'Tower Defense Variant' }),
-      variantPicker,
-    );
-    if (versus) {
-      const sabotage = el('input', { attrs: { type: 'checkbox', name: 'tdSabotage' } });
-      sabotage.checked = this.tdSabotage;
-      sabotage.addEventListener('change', () => { this.tdSabotage = sabotage.checked; });
-      variantGroup.append(
-        el('label', {}, sabotage, ' Allow sabotage'),
-        el('p', { className: 'field-hint', text: 'Spend tower metal during prep to send extra creeps to another lane.' }),
-      );
+    for (const variant of ['coop', 'versus'] as const) {
+      const selected = this.tdVariant === variant;
+      const button = el('button', {
+        className: `segmented-tab${selected ? ' is-active' : ''}`,
+        text: variant === 'coop' ? 'Co-op' : 'Versus',
+        attrs: { type: 'button', 'data-td-variant': variant, 'aria-pressed': String(selected) },
+      });
+      button.addEventListener('click', () => {
+        if (this.busy || selected) return;
+        this.tdVariant = variant;
+        this.errorMessage = '';
+        this.render();
+        this.root.querySelector<HTMLButtonElement>(`[data-td-variant="${variant}"]`)?.focus();
+      });
+      variantGroup.append(button);
     }
     const mapBadge = el('span', {
       className: 'td-hero-badge',
@@ -1169,61 +1078,7 @@ export class CreateRoomView {
     }
     diffFieldset.append(diffGrid);
 
-    const row = el('div', { className: 'field-row' });
-
-    const passcodeGroup = el('div', { className: 'field' });
-    passcodeGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Room Passcode (optional)',
-        attrs: { for: 'host-passcode-input' },
-      }),
-    );
-    const passcodeInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'host-passcode-input',
-        name: 'passcode',
-        type: 'text',
-        placeholder: 'Leave blank for open lobby',
-        autocomplete: 'off',
-        autocorrect: 'off',
-        autocapitalize: 'none',
-        spellcheck: 'false',
-      },
-    });
-    passcodeInput.value = this.hostPasscode;
-    passcodeInput.addEventListener('input', () => {
-      this.hostPasscode = passcodeInput.value;
-    });
-    passcodeGroup.append(passcodeInput);
-
-    const nameGroup = el('div', { className: 'field' });
-    nameGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Host Display Name',
-        attrs: { for: 'host-name-input' },
-      }),
-    );
-    const hostNameInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'host-name-input',
-        name: 'hostName',
-        type: 'text',
-        maxlength: '32',
-        placeholder: 'Host',
-        autocomplete: 'nickname',
-      },
-    });
-    hostNameInput.readOnly = !!this.props.fixedName;
-    hostNameInput.value = this.hostName;
-    hostNameInput.addEventListener('input', () => {
-      this.hostName = hostNameInput.value;
-    });
-    nameGroup.append(hostNameInput);
-    row.append(passcodeGroup, nameGroup);
+    const { row, passcodeInput } = this.buildLobbyDetails(titleGroup);
 
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg td-submit-btn',
@@ -1254,18 +1109,21 @@ export class CreateRoomView {
       });
       packs.append(button);
     }
-    form.append(
-      heroCard,
-      variantGroup,
-    );
-    if (!versus) form.append(packs);
-    form.append(titleGroup);
+    form.append(variantGroup, heroCard);
+    if (versus) {
+      const sabotage = el('input', { attrs: { type: 'checkbox', name: 'tdSabotage' } });
+      sabotage.checked = this.tdSabotage;
+      sabotage.addEventListener('change', () => { this.tdSabotage = sabotage.checked; });
+      form.append(el('div', { className: 'field' },
+        el('label', {}, sabotage, ' Allow sabotage'),
+        el('p', { className: 'field-hint', text: 'Spend tower metal during prep to send extra creeps to another lane.' }),
+      ));
+    } else {
+      form.append(packs);
+    }
+    form.append(row);
     if (!versus) form.append(layoutFieldset, waveFieldset);
-    form.append(
-      diffFieldset,
-      row,
-      submitBtn,
-    );
+    form.append(diffFieldset, submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1273,10 +1131,8 @@ export class CreateRoomView {
 
       this.tdTitle = titleInput.value;
       this.hostPasscode = passcodeInput.value;
-      this.hostName = hostNameInput.value;
 
       const passcode = passcodeInput.value;
-      const hostName = hostNameInput.value.trim();
 
       const diffInfo = getTdDifficultyInfo(this.tdDifficulty);
       const skyfair = !versus && this.tdSkyfair;
@@ -1289,7 +1145,7 @@ export class CreateRoomView {
       try {
         const created = await createCustomRoom({
           passcode,
-          hostName: hostName || undefined,
+          hostName: this.hostName || undefined,
           title: this.tdTitle.trim() || (skyfair ? 'Skyfair' : undefined),
           mapName: tdMapForLayout(layoutId).name,
           gameMode: 'td',
@@ -1309,16 +1165,13 @@ export class CreateRoomView {
           },
         });
 
-        if (hostName) {
-          savePlayerName(hostName);
-        }
         this.busy = false;
         this.props.onEnterRoom(
           {
             roomId: created.roomId,
             memberId: created.memberId,
             token: created.hostToken,
-            displayName: hostName || 'Host',
+            displayName: this.hostName || 'Host',
           },
           created.state,
         );
@@ -1509,61 +1362,7 @@ export class CreateRoomView {
     }
 
     // Two-column grid for Passcode & Host Display Name
-    const row = el('div', { className: 'field-row' });
-
-    const passcodeGroup = el('div', { className: 'field' });
-    passcodeGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Room Passcode (optional)',
-        attrs: { for: 'host-passcode-input' },
-      }),
-    );
-    const passcodeInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'host-passcode-input',
-        name: 'passcode',
-        type: 'text',
-        placeholder: 'Leave blank for open lobby',
-        autocomplete: 'off',
-        autocorrect: 'off',
-        autocapitalize: 'none',
-        spellcheck: 'false',
-      },
-    });
-    passcodeInput.value = this.hostPasscode;
-    passcodeInput.addEventListener('input', () => {
-      this.hostPasscode = passcodeInput.value;
-    });
-    passcodeGroup.append(passcodeInput);
-
-    const nameGroup = el('div', { className: 'field' });
-    nameGroup.append(
-      el('label', {
-        className: 'field-label',
-        text: 'Player Name',
-        attrs: { for: 'host-name-input' },
-      }),
-    );
-    const hostNameInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'host-name-input',
-        name: 'hostName',
-        type: 'text',
-        maxlength: '32',
-        placeholder: 'Host',
-        autocomplete: 'nickname',
-      },
-    });
-    hostNameInput.readOnly = !!this.props.fixedName;
-    hostNameInput.value = this.hostName;
-    hostNameInput.addEventListener('input', () => {
-      this.hostName = hostNameInput.value;
-    });
-    nameGroup.append(hostNameInput);
-    row.append(passcodeGroup, nameGroup);
+    const { row, passcodeInput } = this.buildLobbyDetails(titleGroup);
 
     // Optional initial target minutes
     const startTimeGroup = el('div', { className: 'field' });
@@ -1597,7 +1396,7 @@ export class CreateRoomView {
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(titleGroup, sourceFieldset, row, startTimeGroup, submitBtn);
+    form.append(row, sourceFieldset, startTimeGroup, submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1605,14 +1404,12 @@ export class CreateRoomView {
 
       this.resumeTitle = titleInput.value;
       this.hostPasscode = passcodeInput.value;
-      this.hostName = hostNameInput.value;
       this.initialMinute = initialMinInput.value;
       if (urlInput) {
         this.replayUrl = urlInput.value;
       }
 
       const passcode = passcodeInput.value;
-      const hostName = hostNameInput.value.trim();
       const rawMin = initialMinInput.value.trim();
       let targetFrame: number | undefined;
 
@@ -1648,27 +1445,24 @@ export class CreateRoomView {
                 file: this.selectedFile!,
                 passcode,
                 title: this.resumeTitle.trim() || undefined,
-                hostName: hostName || undefined,
+                hostName: this.hostName || undefined,
                 targetFrame,
               })
             : await createRoom({
                 replayUrl: urlInput!.value.trim(),
                 passcode,
                 title: this.resumeTitle.trim() || undefined,
-                hostName: hostName || undefined,
+                hostName: this.hostName || undefined,
                 targetFrame,
               });
 
-        if (hostName) {
-          savePlayerName(hostName);
-        }
         this.busy = false;
         this.props.onEnterRoom(
           {
             roomId: created.roomId,
             memberId: created.memberId,
             token: created.hostToken,
-            displayName: hostName || 'Host',
+            displayName: this.hostName || 'Host',
           },
           created.state,
         );

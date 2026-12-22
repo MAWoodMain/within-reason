@@ -1389,7 +1389,6 @@ export class RoomBrowserView {
 
     new CreateRoomView(hostEl, {
       modalMode: true,
-      fixedName: !!this.props.account,
       initialInviteRoomId: null,
       initialHostAuthenticated: this.hostAuthenticated,
       playerName: this.playerName,
