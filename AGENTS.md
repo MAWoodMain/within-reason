@@ -20,7 +20,17 @@ Manage Git worktrees yourself so the user can start independent chats in the sam
 
    If the sibling directory is unavailable, use a unique writable directory outside the repository. If setup fails, resolve the blocker before editing. Keep all edits, dependency installs, builds, tests, and commits in the task worktree. Verify the working directory and branch before staging specific files.
 3. **Avoid shared resource conflicts.** Choose unused development ports, keep engine runs in the worktree's own `.test-sandbox/`, and stagger heavy BAR tests when resources are busy. Coordinate shared deployments and stop only processes you started.
-4. **Publish and clean up.** Push task commits frequently unless the user says otherwise. Check for upstream changes before integration and preserve concurrent edits, especially other entries in `CHANGELOG.md`. Report the branch and worktree path at handoff. After integration, remove only a clean worktree you created once you know it is no longer in use. Never force removal.
+4. **Publish and verify.** Push task commits frequently unless the user says otherwise. Check for upstream changes before integration and preserve concurrent edits, especially other entries in `CHANGELOG.md`. While work remains unmerged, report the branch and worktree path at handoff. Cleanup instructions do not authorize a merge.
+
+### Required cleanup after every integration
+
+The agent that completes or observes a confirmed merge must finish cleanup before handoff, including when the merge happens in a later chat. Cover all local and remote branches created for the task, including temporary integration branches and differently named upstream branches. Honor explicit user requests to retain branches.
+
+1. **Verify the merge on the remote.** Run `git fetch --prune origin`, `git worktree list`, and `git branch -vv`. Confirm the intended change is on the remote default branch. For each candidate, verify its exact tip with `git merge-base --is-ancestor <tip> origin/master`. Check local and remote tips independently. Preserve unmerged commits, ambiguous squash or rebase results, active work, and default or protected branches. Never bulk-delete the merged branch list.
+2. **Release task worktrees.** Stop only processes you started. Check `git status --short --branch` in each task worktree, preserve deliverables and inspect ignored files that might contain user data. From outside the worktree, run `git worktree remove <path>` only for clean, idle worktrees you created for the task. Never force removal or switch another chat's checkout.
+3. **Delete merged task branches locally and remotely.** From a checkout containing the merged commits, use `git branch -d <local-branch>`. For each verified remote branch, use `git push --force-with-lease=refs/heads/<remote-branch>:<verified-tip> origin --delete <remote-branch>` so a concurrent push blocks deletion. Use the full verified commit ID. Skip already absent branches. Never use `git branch -D` or an unconditional force push. If a tip changed, fetch again and reassess.
+4. **Verify and report.** Run `git fetch --prune origin`, `git branch -a`, `git worktree list`, and `git ls-remote --heads origin`. Report the integrated commit, cleanup completed, and any retained task branches or worktrees with the specific reason. If cleanup is blocked, preserve the work and report what remains.
+
 
 ---
 
