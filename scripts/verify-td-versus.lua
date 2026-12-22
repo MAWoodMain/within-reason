@@ -30,6 +30,11 @@ local function setup(td)
 		spawns[i] = {}
 		assert(td.PlayerLane(10 + i) == i and lane.metal == 2000, "lane ownership")
 		local path = td.arena.lanes[i]
+		for _, row in ipairs({0.5, 9.5}) do
+			local x, z = td.GridToWorld(path.spawn.gx + (count == 2 and 1 or 4), path.spawn.gz - 2 + row)
+			assert(td.ValidateBuildPos("zzz_td_twr_llt", x, z, 0, i), "perimeter pad")
+			assert(not td.ValidateBuildPos("zzz_td_twr_llt", x, z, 0, i % count + 1), "foreign pad")
+		end
 		local length = 0
 		for j, point in ipairs(path.waypoints) do
 			assert(td.LaneAt(point.x, point.z) == i, "path outside lane")
@@ -66,6 +71,26 @@ local function setup(td)
 	end
 end
 
+-- Sample model-space transforms on the opening straight, independent of
+-- the unit's world position and heading.
+local walker, pose, animated
+local function checkWalk(uid, frame)
+	if animated or (walker and walker ~= uid) then return end
+	if not walker then
+		walker = uid
+		pose = {}
+	end
+	if frame % 3 ~= 0 then return end
+	for index, name in ipairs(Spring.GetUnitPieceList(uid)) do
+		name = name:lower()
+		if name:find("leg") or name:find("thigh") or name:find("foot") or name:find("shin") then
+			local matrix = table.concat({Spring.GetUnitPieceMatrix(uid, index)}, ",")
+			if pose[index] and pose[index] ~= matrix then animated = true end
+			pose[index] = matrix
+		end
+	end
+end
+
 local function check(frame)
 	local td = GG.TD
 	if frame == 10 then setup(td) end
@@ -76,6 +101,7 @@ local function check(frame)
 		td.SetLives(td.lanes[2], 0)
 	end
 	for uid, meta in pairs(td.creeps) do
+		if count == 2 and meta.wpIndex == 2 then checkWalk(uid, frame) end
 		if not seen[uid] then
 			seen[uid] = true
 			local id = meta.laneId
@@ -98,6 +124,7 @@ local function check(frame)
 			end
 		end
 		if count == 2 then
+			assert(animated, "opening creep did not walk: " .. tostring(next(pose or {})))
 			assert(rules("td_state") == "DRAW" and rules("td_winner_lane") == 0, "same-frame draw")
 			assert(td.lanes[1].eliminatedFrame == td.lanes[2].eliminatedFrame, "travel times")
 		else

@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 13:50 UTC — More Room to Build in Versus
+- Build on new terraces along both outer edges of your lane. Three and four-player games get 50% more build space, and duels get twice as much.
+- Walking enemies now move their legs as they follow the Versus route.
+
 ## 2026-12-21 21:59 UTC — Tower Defense Versus
 - Choose Versus in a Tower Defense lobby to compete with 2–4 players. Everyone faces the same waves in their own lane with separate lives and metal.
 - The last player standing wins. If you run out of lives, select a surviving player in the standings to watch their lane.

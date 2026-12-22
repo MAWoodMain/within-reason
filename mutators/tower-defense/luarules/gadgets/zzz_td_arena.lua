@@ -440,12 +440,14 @@ if gadgetHandler:IsSyncedCode() then
 		elseif requestedLayout == "versus" then
 			requestedLayout = "serpentine"
 		end
-		local layoutInst = layoutsMod.buildLayoutInstance(requestedLayout, originX, originZ)
+		local owners = {}
 		if versus then
-			local owners = {}
 			for team, id in tostring(modOpts.td_team_lanes or ""):gmatch("(%d+):(%d+)") do
 				owners[tonumber(id)] = tonumber(team)
 			end
+		end
+		local layoutInst = layoutsMod.buildLayoutInstance(requestedLayout, originX, originZ, #owners == 2)
+		if versus then
 			for id = 1, 4 do
 				if owners[id] then
 					layoutInst.lanes[id].ownerTeamId = owners[id]

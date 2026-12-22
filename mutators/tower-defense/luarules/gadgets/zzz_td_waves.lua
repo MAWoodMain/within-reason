@@ -1053,6 +1053,26 @@ local function handleCreepLeak(unitID, meta, curFrame)
 	end
 end
 
+-- MoveCtrl bypasses native movement call-ins. Start the unit's own walk
+-- cycle once per transition, including stops and restarts during EMP.
+local function setVersusWalking(uid, meta, moving)
+	if meta.isAir or meta.walking == moving then return end
+	meta.walking = moving
+	local name = moving and "StartMoving" or "StopMoving"
+	local id = Spring.GetCOBScriptID(uid, name)
+	if id then
+		if moving then
+			Spring.CallCOBScript(uid, id, 0, 0)
+		else
+			Spring.CallCOBScript(uid, id, 0)
+		end
+	else
+		local env = Spring.UnitScript.GetScriptEnv(uid)
+		local fn = env and env.script and env.script[name]
+		if fn then Spring.UnitScript.CallAsUnit(uid, fn, false) end
+	end
+end
+
 -- Use the same path distance per tick in every quadrant. Native pathfinding,
 -- unit-ID navigation buckets and collision avoidance would break frame ties.
 local function moveVersusCreep(unitID, meta, frame)
@@ -1078,6 +1098,7 @@ local function moveVersusCreep(unitID, meta, frame)
 	end
 	if step > 0 then ctrl.SetHeading(unitID, Spring.GetHeadingFromVector(dx, dz)) end
 	ctrl.SetVelocity(unitID, dx, 0, dz)
+	setVersusWalking(unitID, meta, step > 0)
 	meta.lastX, meta.lastZ = meta.lastX + dx, meta.lastZ + dz
 end
 
@@ -1550,8 +1571,11 @@ local function resolveEliminations(td, frame)
 	if survivors > 1 then return false end
 	td.gameOver = true
 	td.winnerLane = last and last.id or 0
-	for uid in pairs(creeps) do
-		if isUnitAlive(uid) then Spring.MoveCtrl.SetVelocity(uid, 0, 0, 0) end
+	for uid, meta in pairs(creeps) do
+		if isUnitAlive(uid) then
+			Spring.MoveCtrl.SetVelocity(uid, 0, 0, 0)
+			setVersusWalking(uid, meta, false)
+		end
 	end
 	if last then
 		last.placement = 1
