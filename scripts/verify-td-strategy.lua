@@ -23,7 +23,7 @@ local wave, start, nextOrder, failed, done = 0, 0, 1, 0, false
 local stats, shots = {}, {}
 local born, kills, elapsed = {}, {}, {}
 local function stat(id)
-	if not stats[id] then stats[id] = { damage=0, raw=0, hits=0, shots=0, count=0, rank=0, spent=0, landed=0, flight=0, distance=0, tracked=0, samples=0, inRange=0, finished=0 } end
+	if not stats[id] then stats[id] = { damage=0, raw=0, hits=0, shots=0, count=0, ranked=0, rank=0, spent=0, landed=0, flight=0, distance=0, tracked=0, samples=0, inRange=0, finished=0 } end
 	return stats[id]
 end
 function GG.TrialHit(id, effective, raw, pid)
@@ -70,6 +70,9 @@ local function checkBaseline(td)
 	if variant == "base" then
 		check(38,71,66017476)
 		check(40,75,131236944)
+	elseif variant == "current" and opts.td_wave_preset == "endless" then
+		check(38,76,53108156)
+		check(40,80,96473040)
 	end
 end
 local function watch(td)
@@ -129,7 +132,7 @@ local function sampleCoverage(td)
 		if t.defName:find("zzz_skyfair_") and not t.isSensor then
 			local s = stat(t.defName)
 			s.samples = s.samples + 1
-			local air = t.defName == "zzz_skyfair_kitereel"
+			local air = t.defName == "zzz_skyfair_kitereel" or t.defName == "zzz_skyfair_skylance"
 			local range = UnitDefs[t.defID].maxWeaponRange or 0
 			for _,pos in ipairs(targets) do
 				if air == pos.air and (pos.x-t.x)^2 + (pos.z-t.z)^2 <= range^2 then
@@ -184,11 +187,12 @@ local function report(td, frame, state)
 	for _, e in ipairs(td.GetWavePlan(wave).entries) do composition[#composition+1] = e.defName .. ":" .. e.count end
 	for _, t in pairs(td.towers) do
 		local s = stat(t.defName)
+		if t.rank > 0 then s.ranked = s.ranked + 1 end
 		s.count, s.rank, s.spent = s.count+1, math.max(s.rank, t.rank), s.spent+t.investedMetal
 	end
 	for name, s in pairs(stats) do
-		Spring.Echo(string.format("TRIAL_TOWER w=%d id=%s n=%d rank=%d invested=%d damage=%.0f raw=%.0f hits=%d shots=%d landed=%d flight=%.1f miss=%.1f tracked=%d inRange=%d samples=%d",
-			wave,name,s.count,s.rank,s.spent,s.damage,s.raw,s.hits,s.shots,s.landed,s.flight/math.max(1,s.finished),s.distance/math.max(1,s.tracked),s.tracked,s.inRange,s.samples))
+		Spring.Echo(string.format("TRIAL_TOWER w=%d id=%s n=%d rank=%d invested=%d damage=%.0f raw=%.0f hits=%d shots=%d landed=%d flight=%.1f miss=%.1f tracked=%d inRange=%d samples=%d ranked=%d",
+			wave,name,s.count,s.rank,s.spent,s.damage,s.raw,s.hits,s.shots,s.landed,s.flight/math.max(1,s.finished),s.distance/math.max(1,s.tracked),s.tracked,s.inRange,s.samples,s.ranked))
 	end
 	stats = {}
 	local a = td.GetAbilityTelemetryCounts()
@@ -210,7 +214,7 @@ local cursor, bought, claws = {}, 0, {}
 local function place(td, id, zone)
 	local def = "zzz_td_twr_" .. id
 	if Spring.GetTeamResources(0,"metal") < td.catalog.towersByDef[def].cost then return false end
-	local capacity = ({centre=48,front=54,rear=54,claw=8,support=51,flak=48,sam=17,field=315})[zone]
+	local capacity = ({centre=48,front=54,rear=54,claw=8,support=51,flak=48,sam=17,field=315+28*20*4})[zone]
 	for j = cursor[zone] or 0, capacity-1 do
 		local x, z = 5.5 + (j * 11 % 35) / 2, 5.5 + (j % 3) * 4 + math.floor(j/105) / 2
 		if zone == "centre" then x,z = 6 + (j % 16)/2, 9.3 + math.floor(j/16)*0.5 end
@@ -220,6 +224,10 @@ local function place(td, id, zone)
 		if zone == "support" then x,z = 6 + (j * 5 % 17), 6.7 + (j % 3)*4 end
 		if zone == "flak" then x,z = 6 + (j*7 % 16), 6.2 + (j%3)*4 end
 		if zone == "sam" then x,z = 6 + (j*3 % 17), 9.3 end
+		-- Fall back to a full half-tile scan once the patterned pads fill.
+		if zone == "field" and j >= 315 then
+			x,z = ((j-315)%56)*0.5, math.floor((j-315)/56)*0.5
+		end
 		if strategy:sub(-1) == "2" and zone == "field" then x = 28 - x end
 		local wx,wz = td.GridToWorld(x,z)
 		if td.ValidateBuildPos(def,wx,wz,0) then
@@ -231,7 +239,7 @@ local function place(td, id, zone)
 		end
 	end
 	if zone ~= "field" then return place(td,id,"field") end
-	error("placement exhausted " .. zone)
+	return false -- Full board. Leave the metal in the bank.
 end
 
 local name = strategy:gsub("2$","")
@@ -292,10 +300,23 @@ local function skyBuild(td)
 	if not fill("springneedle", 4, {{6,14}}) then return end
 	if not fill("confettimortar", 1, {{6,12}}) then return end
 	if not fill("lanternhouse", math.min(4,1+math.floor(budget/5000)), {{6,13},{14,11},{22,13},{14,6}}) then return end
-	if not fill("kitereel", math.floor(budget/1000), {{14,8},{6,8},{22,8},{14,13},{6,13},{22,13}}) then return end
+	local airPads = {{14,8},{6,8},{22,8},{14,13},{6,13},{22,13}}
+	-- Swap three 260-metal Reels for each 780-metal Lance after the opening.
+	local reels = math.floor(budget/1000)
+	if variant == "paired" or variant == "lance" then
+		local groups = math.max(0, math.floor((reels-6)/3))
+		if not fill("kitereel", math.min(6,reels), airPads) then return end
+		if variant == "lance" then
+			if not fill("skylance", groups, airPads) then return end
+		elseif reels >= 6 and not fill("kitereel", 6 + groups*3, airPads) then return end
+	elseif not fill("kitereel", reels, airPads) then return end
 	if not fill("spoolspinner", math.min(8,1+math.floor(budget/6000)), {{6,14},{14,10}}) then return end
 	local batteries = strategy == "sky2" and {{14,12},{14,7}} or {{6,12},{6,7}}
 	if not fill("confettimortar", 1+math.floor(budget/4000), batteries) then return end
+	-- Compare a 4,500 metal block of nine Presses or 25 Spinners.
+	if budget >= 30000 and (variant == "spinner" or variant == "reach") then
+		if not fill("spoolspinner", 33, {{6,14},{14,10},{22,14}}) then return end
+	end
 	fill("rivetpress", 250, {{6,13},{14,9},{22,12},{6,7},{14,13},{22,7}})
 end
 

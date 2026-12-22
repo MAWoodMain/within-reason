@@ -5,6 +5,22 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 ## 2026-12-22 15:53 UTC — Idle server updates
 - During automatic updates, the server briefly pauses lobby creation and joins after everyone has left.
 
+## 2026-12-22 15:49 UTC — Skyfair Spool Spinner Range
+- Spool Spinners can hit ground packs from 350 range, up from 285. Their cost and damage per shot stay the same.
+
+## 2026-12-22 15:47 UTC — Classic Endless Wave Balance
+- On Normal with all Classic towers and enemy types enabled, towers earn 25% more damage XP until rank 3. Enemies pay about 8% less metal on waves 20 through 30.
+- After wave 30, enemy health grows by 12% per wave instead of 16%. Regular ground groups gradually grow by up to 10%, with the bounty shared across the larger group.
+
+## 2026-12-22 15:42 UTC — Tower Defense Results and Group Selling
+- Select multiple towers to see the total refund. Click Sell Selection or press X twice within four seconds to confirm.
+- The next wave shows total health and warns about several threats at once. Check how many anti-air towers and detectors you have before you send.
+- Select a tower to see metal invested and damage per metal. Damage totals exclude damage beyond an enemy’s remaining health.
+- Solo and co-op results show final leaks, time, remaining metal and top tower types. Use View Results to reopen the recap after inspecting the arena. Versus standings now include leaks.
+
+## 2026-12-22 15:39 UTC — Skyfair Heavy Air Defence
+- Build the Sky Lance for 780 metal to fire long-range harpoons at individual air targets. Keep Kite Reels nearby for groups of smaller flyers.
+
 ## 2026-12-22 15:22 UTC — Faster Tower Defense
 - In solo and co-op Tower Defense, click Speed or press F to cycle up to 10x. Click Reset 1x beside Speed to return to normal speed in one click.
 

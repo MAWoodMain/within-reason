@@ -562,27 +562,31 @@ local function getBuilderState()
 	return { mode = "idle" }
 end
 
-local function getSelectedTowerUnit()
-	if not canControl() or not spGetSelectedUnits then
-		return nil
-	end
-	local sel = spGetSelectedUnits()
-	if not sel or #sel == 0 then
-		return nil
-	end
-	local playerTeam = getPlayerTeamID()
-	for i = 1, #sel do
-		local uid = sel[i]
-		if spValidUnitID and spValidUnitID(uid) and not (spGetUnitIsDead and spGetUnitIsDead(uid)) then
-			local uTeam = spGetUnitTeam and spGetUnitTeam(uid)
-			local towerId = spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_tower_id")
-			local rankParam = spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_rank")
-			if (towerId ~= nil or rankParam ~= nil) and (uTeam == nil or uTeam == playerTeam) then
-				return uid
-			end
+local function selectedTowers()
+	local ids, refund = {}, 0
+	if not canControl() or not spGetSelectedUnits then return ids, refund end
+	local team = getPlayerTeamID()
+	for _,uid in ipairs(spGetSelectedUnits() or {}) do
+		if spValidUnitID(uid) and not spGetUnitIsDead(uid) and spGetUnitTeam(uid) == team
+			and spGetUnitRulesParam(uid, "td_tower_id") then
+			ids[#ids+1] = uid
+			refund = refund + (spGetUnitRulesParam(uid,"td_sell_refund") or 0)
 		end
 	end
-	return nil
+	tableSort(ids)
+	return ids, refund
+end
+
+local function saleKey(ids, refund)
+	return tostring(refund) .. ":" .. tableConcat(ids, ",")
+end
+
+local function armed(key)
+	return key == S.saleKey and S.elapsed < S.saleUntil
+end
+
+function widget:SelectionChanged()
+	S.saleKey = nil
 end
 
 --------------------------------------------------------------------------------
@@ -641,6 +645,18 @@ local function rebuildCatalogIndex(list)
 end
 
 local function pollGameRules()
+	if S.catalog and Spring.GetTeamUnits and S.elapsed >= (S.nextCounterCheck or 0) then
+		S.nextCounterCheck = S.elapsed + .5
+		local counters = {aa=0,sensors=0}
+		for _,uid in ipairs(Spring.GetTeamUnits(getPlayerTeamID()) or {}) do
+			local tower = S.catalogById[spGetUnitRulesParam(uid,"td_tower_id")]
+			if tower then
+				if tower.category == "anti_air" then counters.aa = counters.aa + 1 end
+				if tower.isSensor then counters.sensors = counters.sensors + 1 end
+			end
+		end
+		S.counters = counters
+	end
 	-- Catalog JSON
 	local rawCat = strParam("td_catalog_json", "")
 	if rawCat ~= "" and rawCat ~= S.rawCatalogJson then
@@ -1031,6 +1047,10 @@ local function drawTopBar(mx, my, s, metal)
 		sendLabel = state
 	end
 	setCol(canSend and C.text or C.muted)
+	if (state == "VICTORY" or state == "DEFEAT") and S.modalDismissed then
+		sendLabel = "VIEW RESULTS"
+		setCol(C.gold)
+	end
 	glText(sendLabel, (sx1 + sx2) * 0.5, cy, 12.0 * s, "ocvB")
 
 	-- 5. Prep Mode Cycle Button (Timed | Manual | Auto)
@@ -1314,6 +1334,23 @@ local function drawToastBanner(s)
 	glText(fitLabel(S.toastMsg, w - 20 * s, 12.5 * s), (x1 + x2) * 0.5, (y1 + y2) * 0.5, 12.5 * s, "ocvB")
 end
 
+-- Count actual counters on this team, including custom pack towers.
+local function waveWarnings(domains)
+	local counters = S.counters or {}
+	local lines = {}
+	for _,d in ipairs(domains) do
+		local hint
+		if d == "air" then
+			hint = (counters.aa or 0) == 0 and "No anti-air built" or counters.aa .. " anti-air towers"
+		elseif d == "stealth" then
+			hint = (counters.sensors or 0) == 0 and "No detector - build one or use Juno" or counters.sensors .. " detectors"
+		elseif d == "boss" then hint = "Boss - focus heavy fire"
+		elseif d == "armored" then hint = "Armour - use heavy towers" end
+		if hint then lines[#lines+1] = hint end
+	end
+	return lines
+end
+
 local function drawNextWaveCard(s)
 	local nw = S.nextWave
 	local w = 304 * s
@@ -1324,21 +1361,10 @@ local function drawNextWaveCard(s)
 	local entries = (nw and type(nw.entries) == "table") and nw.entries or {}
 	local domains = (nw and type(nw.domains) == "table") and nw.domains or {}
 
-	local warnHint = nil
+	local warnings = waveWarnings(domains)
 	local warnCol = C.amber
-	for i = 1, #domains do
-		local d = stringLower(tostring(domains[i]))
-		if d == "boss" then
-			warnHint = "BOSS WAVE: Build Heavy single-target DPS!"
-			warnCol = C.red
-			break
-		elseif d == "stealth" then
-			warnHint = "Stealth • Use a detector or Juno Pulse"
-			warnCol = DOMAIN_STYLE.stealth.col
-		elseif d == "air" and not warnHint then
-			warnHint = "Air wave • Build an anti-air tower"
-			warnCol = DOMAIN_STYLE.air.col
-		end
+	for _,line in ipairs(warnings) do
+		if stringSub(line,1,3) == "No " or stringSub(line,1,4) == "Boss" then warnCol = C.red end
 	end
 
 	local headerH = 54 * s
@@ -1348,20 +1374,20 @@ local function drawNextWaveCard(s)
 		if entries[i].children and entries[i].children ~= "" then rowH = 46 * s end
 	end
 	local rowsH = mathMax(1, #entries) * rowH
-	local hintH = warnHint and (24 * s) or 0
+	local hintH = #warnings > 0 and (8 + 15*#warnings) * s or 0
 	local h = headerH + pillsH + rowsH + hintH + 12 * s
 	local y1 = y2 - h
 
 	R.nextWave = { x1, y1, x2, y2 }
 	R.panels[#R.panels + 1] = R.nextWave
 
-	local cardBorder = (warnHint and warnCol == C.red) and C.red or C.border
+	local cardBorder = (warnCol == C.red) and C.red or C.border
 	drawPanel(x1, y1, x2, y2, 8 * s, C.bg, cardBorder, 1.3)
 
 	-- Header
 	local curY = y2 - 14 * s
 	setCol(C.muted)
-	glText("NEXT WAVE", x1 + 12 * s, curY, 10.2 * s, "ovB")
+	glText("NEXT WAVE" .. (nw and nw.totalHp and ("   " .. formatCompactNum(nw.totalHp) .. " HP") or ""), x1 + 12 * s, curY, 10.2 * s, "ovB")
 
 	if nw and nw.bountyTotal then
 		setCol(C.gold)
@@ -1433,12 +1459,14 @@ local function drawNextWaveCard(s)
 	end
 
 	-- Tactical Counter Hint
-	if warnHint then
+	if #warnings > 0 then
 		local hy2 = curY - 2 * s
 		local hy1 = y1 + 8 * s
 		drawPanel(x1 + 10 * s, hy1, x2 - 10 * s, hy2, 4 * s, { warnCol[1] * 0.25, warnCol[2] * 0.25, warnCol[3] * 0.25, 0.90 }, warnCol, 1.0)
 		setCol(warnCol)
-		glText(warnHint, (x1 + x2) * 0.5, (hy1 + hy2) * 0.5, 10.5 * s, "ocvB")
+		for i,line in ipairs(warnings) do
+			glText(line, (x1+x2)*.5, (hy1+hy2)*.5 + ((#warnings+1)*.5-i)*15*s, 10.5*s, "ocvB")
+		end
 	end
 end
 
@@ -1720,7 +1748,8 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	R.levelUpBtn = nil
 	R.sellBtn = nil
 
-	local uid = getSelectedTowerUnit()
+	local ids, refund = selectedTowers()
+	local uid = ids[1]
 	if not uid then
 		return
 	end
@@ -1741,7 +1770,7 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	local dmgDealt = tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_damage_dealt")) or 0
 	local exp = (spGetUnitExperience and spGetUnitExperience(uid)) or 0
 
-	local ih = 186 * s
+	local ih = (#ids > 1 and 112 or 206) * s
 	local iy1 = y2 + 8 * s
 	local iy2 = iy1 + ih
 
@@ -1749,6 +1778,22 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	R.panels[#R.panels + 1] = R.inspector
 
 	drawPanel(x1, iy1, x2, iy2, 8 * s, C.bg, C.goldDim, 1.4)
+
+	if #ids > 1 then
+		local key = saleKey(ids, refund)
+		local tooMany = #ids > 512
+		setCol(C.text)
+		glText(#ids .. " towers selected", x1 + 12*s, iy2 - 18*s, 14*s, "ovB")
+		setCol(C.gold)
+		glText("Refund   +" .. refund .. " M", x1 + 12*s, iy2 - 40*s, 12*s, "ovB")
+		local b = { x1+12*s, iy1+10*s, x2-12*s, iy1+50*s, key }
+		if not tooMany then R.sellBtn = b end
+		drawPanel(b[1], b[2], b[3], b[4], 5*s, armed(key) and C.redHov or C.redBg, C.red, 1.3)
+		setCol(C.text)
+		local label = tooMany and "Select up to 512 towers" or (armed(key) and "CONFIRM SALE [X]" or "SELL SELECTION [X]")
+		glText(label, (x1+x2)/2, iy1+30*s, 12*s, "ocvB")
+		return
+	end
 
 	-- Header: Unitpic + Name + Role
 	local picS = 40 * s
@@ -1806,6 +1851,12 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	setCol(C.text)
 	glText(formatCompactNum(dmgDealt), x2 - 12 * s, statY, 11.8 * s, "orvB")
 
+	local invested = spGetUnitRulesParam(uid, "td_invested_metal") or 0
+	setCol(C.muted)
+	glText("Invested  " .. invested .. " M", x1+12*s, statY-19*s, 10.8*s, "ov")
+	glText("Dmg / M  " .. (invested > 0 and formatCompactNum(dmgDealt/invested) or "-"),
+		x2-12*s, statY-19*s, 10.8*s, "orv")
+
 	-- Action Buttons: Force Level Up [U] and Sell [X]
 	local actY1 = iy1 + 10 * s
 	local actY2 = actY1 + 36 * s
@@ -1835,7 +1886,7 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 
 	local sx1 = lx2 + 8 * s
 	local sx2 = sx1 + sellW
-	R.sellBtn = { sx1, actY1, sx2, actY2, uid }
+	R.sellBtn = { sx1, actY1, sx2, actY2, saleKey(ids, refund) }
 	local sellHover = inRect(mx, my, R.sellBtn)
 	drawPanel(sx1, actY1, sx2, actY2, 5 * s, sellHover and C.redHov or C.redBg, C.red, 1.3)
 	setCol(C.text)
@@ -1881,8 +1932,9 @@ local function drawVersusGameOverModal(mx, my, s)
 		setCol(C.gold)
 		glText("#" .. tostring(laneParam(lane, "placement", 0)), x1 + 26 * s, cy, 13 * s, "ovB")
 		setCol(C.text)
-		glText(fitLabel(laneName(lane), 250 * s, 13 * s), x1 + 62 * s, cy, 13 * s, "ovB")
+		glText(fitLabel(laneName(lane), 165 * s, 13 * s), x1 + 62 * s, cy, 13 * s, "ovB")
 		setCol(C.muted)
+		glText(laneParam(lane, "leaks", 0) .. " leaks", x2-125*s,cy,11*s,"orv")
 		glText(tostring(laneParam(lane, "waves_survived", 0)) .. " waves", x2 - 28 * s, cy, 12 * s, "orv")
 	end
 	local mid = (x1 + x2) * 0.5
@@ -1937,8 +1989,9 @@ local function drawGameOverModal(mx, my, s)
 	setCol(C.scrim)
 	glRect(0, 0, S.vsx, S.vsy)
 
-	local w = 460 * s
-	local h = 336 * s
+	s = mathMin(s, (S.vsx-24)/610, (S.vsy-24)/474)
+	local w = 610 * s
+	local h = 474 * s
 	local x1 = mathFloor((S.vsx - w) * 0.5)
 	local x2 = x1 + w
 	local y1 = mathFloor((S.vsy - h) * 0.5)
@@ -1968,25 +2021,58 @@ local function drawGameOverModal(mx, my, s)
 	setCol(accent, 0.45)
 	glRect(x1 + 28 * s, y2 - 84 * s, x2 - 28 * s, y2 - 82 * s)
 
-	-- Stats Rows
-	local stats = {
-		{ "Rounds Survived", tostring(survived), C.cyan },
-		{ "Total Kills", tostring(numParam("td_stats_kills", 0)), C.emerald },
-		{ "Creeps Leaked", tostring(numParam("td_stats_leaks", 0)), C.red },
-		{ "Towers Built", tostring(numParam("td_stats_towers_built", 0)), C.text },
-		{ "Total Metal Earned", tostring(numParam("td_stats_total_metal_earned", 0)) .. " M", C.gold },
-	}
-
-	local rowY = y2 - 110 * s
-	for i = 1, #stats do
-		local item = stats[i]
-		drawPanel(x1 + 28 * s, rowY - 14 * s, x2 - 28 * s, rowY + 14 * s, 4 * s, C.bgCard, C.borderSoft, 1.0)
-		setCol(C.muted)
-		glText(item[1], x1 + 42 * s, rowY, 13.0 * s, "ov")
-		setCol(item[3])
-		glText(item[2], x2 - 42 * s, rowY, 14.0 * s, "orvB")
-		rowY = rowY - 34 * s
+	local raw = strParam("td_recap","")
+	if raw ~= S.recapRaw then
+		S.recapRaw = raw
+		S.recap = raw ~= "" and decodeJson(raw) or nil
 	end
+	local recap = S.recap or {}
+	local secs = recap.seconds or 0
+	local stats = {
+		{"WAVES CLEARED",survived,C.cyan},
+		{"KILLS",numParam("td_stats_kills",0),C.emerald},
+		{"LEAKS",numParam("td_stats_leaks",0),C.red},
+		{"LIVES LEFT",numParam("td_lives",0),C.text},
+		{"GAME TIME",stringFormat("%d:%02d",mathFloor(secs/60),secs%60),C.gold},
+	}
+	for i,item in ipairs(stats) do
+		local x = x1+(84+(i-1)*110)*s
+		setCol(C.muted)
+		glText(item[1],x,y2-105*s,10*s,"ocvB")
+		setCol(item[3])
+		glText(tostring(item[2]),x,y2-128*s,19*s,"ocvB")
+	end
+	local left, right = x1+28*s, x2-28*s
+	local leaks = recap.leaks or ""
+	drawPanel(left,y2-184*s,right,y2-148*s,5*s,C.bgCard,C.borderSoft,1)
+	setCol(leaks == "" and C.emerald or C.amber)
+	local breach = leaks == "" and "No leaks on the final wave" or ("Wave " .. curWave .. " leaks    " .. leaks)
+	glText(fitLabel(breach,w-80*s,12*s),left+12*s,y2-166*s,12*s,"ovB")
+	setCol(C.text)
+	glText("Top tower types by damage",left,y2-207*s,14*s,"ovB")
+	setCol(C.muted)
+	glText("Includes sold towers",right,y2-207*s,11*s,"orv")
+	for i,label in ipairs({"TOWER","BUILT","KILLS","DAMAGE","DMG / METAL"}) do
+		glText(label,left+({10,225,310,423,544})[i]*s,y2-229*s,10*s,i==1 and "ovB" or "orvB")
+	end
+	local rows = recap.leaders or {}
+	if #rows == 0 then glText("No tower damage recorded",left+10*s,y2-260*s,12*s,"ov") end
+	for i,row in ipairs(rows) do
+		local y = y2-(253+(i-1)*29)*s
+		local tower = S.catalogById[row[1]]
+		drawPanel(left,y-13*s,right,y+13*s,3*s,C.bgCard,C.borderSoft,1)
+		setCol(C.cyan,.25)
+		glRect(left,y-13*s,left+(right-left)*row[4]/rows[1][4],y-10*s)
+		setCol(C.text)
+		glText(fitLabel(tower and tower.name or row[1],156*s,12*s),left+10*s,y,12*s,"ovB")
+		for k,value in ipairs({row[2],row[3],formatCompactNum(row[4]),stringFormat("%.1f",row[4]/mathMax(1,row[5]))}) do
+			glText(tostring(value),left+({225,310,423,544})[k]*s,y,12*s,"orv")
+		end
+	end
+	setCol(C.gold)
+	glText(stringFormat("%d towers built     /     %d metal earned     /     %d left",
+		numParam("td_stats_towers_built",0),numParam("td_stats_total_metal_earned",0),recap.metal or 0),
+		(x1+x2)*.5,y2-388*s,13*s,"ocvB")
 
 	-- Bottom Action Row: Inspect Arena + Quit Match
 	local btnGap = 12 * s
@@ -2202,7 +2288,8 @@ local function triggerBuildByIndex(idx)
 end
 
 local function triggerLevelUpSelected()
-	local uid = getSelectedTowerUnit()
+	local ids = selectedTowers()
+	local uid = #ids == 1 and ids[1]
 	if not uid or not spSendLuaRulesMsg then
 		return false
 	end
@@ -2214,12 +2301,18 @@ local function triggerLevelUpSelected()
 	return true
 end
 
-local function triggerSellSelected()
-	local uid = getSelectedTowerUnit()
-	if not uid or not spSendLuaRulesMsg then
-		return false
+local function triggerSellSelected(displayed)
+	local ids, refund = selectedTowers()
+	local key = saleKey(ids, refund)
+	if #ids == 0 or #ids > 512 or not spSendLuaRulesMsg or (displayed and displayed ~= key) then return false end
+	if #ids == 1 then
+		spSendLuaRulesMsg("td_sell:" .. tostring(ids[1]))
+	elseif armed(key) then
+		spSendLuaRulesMsg("td_sell_many:" .. key)
+		S.saleKey = nil
+	else
+		S.saleKey, S.saleUntil = key, S.elapsed + 4
 	end
-	spSendLuaRulesMsg("td_sell:" .. tostring(uid))
 	return true
 end
 
@@ -2434,6 +2527,11 @@ function widget:MousePress(mx, my, button)
 			end
 		end
 		if inRect(mx, my, R.sendBtn) then
+			local state = strParam("td_state","PREP")
+			if state == "VICTORY" or state == "DEFEAT" then
+				S.modalDismissed = false
+				return true
+			end
 			triggerSendWave()
 			return true
 		end
@@ -2495,7 +2593,7 @@ function widget:MousePress(mx, my, button)
 		end
 		if R.sellBtn and inRect(mx, my, R.sellBtn) then
 			if canControl() and spSendLuaRulesMsg then
-				spSendLuaRulesMsg("td_sell:" .. tostring(R.sellBtn[5]))
+				triggerSellSelected(R.sellBtn[5])
 			end
 			return true
 		end

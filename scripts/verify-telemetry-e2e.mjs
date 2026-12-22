@@ -342,13 +342,15 @@ function assert(cond, msg) {
 
 async function main() {
   const argv = process.argv.slice(2);
+  const coop = argv.includes('--td-coop');
+  const preset = argv.includes('--endless') ? 'endless' : 'standard_30';
   let keepSandbox = false;
   let requireEngine = false;
   for (const arg of argv) {
     if (arg === '--keep-sandbox') keepSandbox = true;
     else if (arg === '--require-engine') requireEngine = true;
     else if (arg === '--help' || arg === '-h') {
-      console.log('Usage: npm run verify:telemetry -- [--keep-sandbox] [--require-engine]');
+      console.log('Usage: npm run verify:telemetry -- [--td-coop [--endless]] [--keep-sandbox] [--require-engine]');
       process.exit(0);
     }
   }
@@ -452,7 +454,9 @@ async function main() {
       cacheDir: mutatorCacheDir,
       quietDiagnostics: true,
     });
-    const baseTelemetryMutator = mutatorSvc.buildStandardMutatorForGameType({
+    const baseTelemetryMutator = coop
+      ? mutatorSvc.buildModeArchiveForGameType('tower-defense', gameType, 'e2e-td', [], 'td')
+      : mutatorSvc.buildStandardMutatorForGameType({
       featureIds: [TELEMETRY_FEATURE_ID],
       baseGameType: gameType,
       roomId: 'e2e-telemetry',
@@ -480,13 +484,13 @@ async function main() {
 
     const driverZip = buildDeterministicZip([
       { path: 'modinfo.lua', data: Buffer.from(driverModInfo, 'utf8') },
-      {
+      ...(coop ? [] : [{
         path: 'luaui/widgets/gui_wr_e2e_driver.lua',
         data: Buffer.from(buildDriverWidgetLua(), 'utf8'),
-      },
+      }]),
       {
         path: 'luarules/gadgets/zzz_wr_e2e_driver.lua',
-        data: Buffer.from(buildDriverGadgetLua(), 'utf8'),
+        data: coop ? fs.readFileSync(path.join(__dirname, 'verify-td-coop.lua')) : Buffer.from(buildDriverGadgetLua(), 'utf8'),
       },
     ]);
     const driverArchivePath = path.join(sandboxDir, 'zzz_e2e_telemetry_driver.sdz');
@@ -537,6 +541,13 @@ async function main() {
     });
     matchFinished.catch(() => {});
 
+    const second = {playerNum: 1, name: 'E2E_Partner', password: crypto.randomBytes(12).toString('hex')};
+    const modOptions = coop ? {
+      deathmode: 'neverend', globallos: '1', td_mode: '1', td_variant: 'coop',
+      td_layout: 'serpentine', td_player_team: '0', td_creep_team: '1',
+      td_start_metal: '600', td_prep_mode: 'manual', td_wave_preset: preset,
+      tweakdefs9: Buffer.from((await import(pathToFileURL(path.join(serverDistRoot, 'rooms/tdTweakDefs.js')).href)).buildTdTweakDefs()).toString('base64'),
+    } : {deathmode: 'com'};
     await runner.start({
       roomId: 'e2e-telemetry-room',
       mode: 'custom',
@@ -544,7 +555,7 @@ async function main() {
       mapName,
       gameType,
       hostPort,
-      customHumanPlayerNums: [0],
+      customHumanPlayerNums: coop ? [0, 1] : [0],
       deferCustomWorkersUntilHumanJoins: false,
       customMutatorArchives: [
         {
@@ -559,6 +570,7 @@ async function main() {
         },
       ],
       customWorkers: [
+        ...(coop ? [{workerIndex: 1, ...second}] : []),
         {
           workerIndex: 0,
           playerNum: 0,
@@ -571,6 +583,7 @@ async function main() {
         gameType,
         startPosType: 0,
         players: [
+          ...(coop ? [{...second, spectator:false, teamId:0}] : []),
           {
             playerNum: 0,
             name: 'E2E_Player',
@@ -617,24 +630,23 @@ async function main() {
             teamId: 1,
           },
         ],
-        modOptions: {
-          deathmode: 'com',
-        },
+        modOptions,
       },
       archiveMetadata: {
         roomId: 'e2e-telemetry-room',
         roomMode: 'custom',
-        gameMode: 'standard',
+        gameMode: coop ? 'td' : 'standard',
         mapName,
         engineVersion,
         gameType: driverGameType,
         mutatorArchiveId: baseTelemetryMutator.spec.id,
         mutatorSha256: baseTelemetryMutator.spec.sha256,
         players: [
+          ...(coop ? [{name:second.name,teamId:0,allyTeamId:0,isSpectator:false,isAi:false,faction:'Armada'}] : []),
           { name: 'E2E_Player', teamId: 0, allyTeamId: 0, isSpectator: false, isAi: false, faction: 'Armada' },
           { name: 'E2E_Bot', teamId: 1, allyTeamId: 1, isSpectator: false, isAi: true, aiShortName: 'NullAI', faction: 'Cortex' },
         ],
-        modOptions: { deathmode: 'com' },
+        modOptions,
       },
       onMatchArchived: (summary) => {
         archivedSummary = summary;
@@ -656,6 +668,20 @@ async function main() {
     assert(Array.isArray(listBody.matches) && listBody.matches.length >= 1, 'Expected >= 1 archived match');
 
     const meta = listBody.matches[0];
+    if (coop) {
+      const replay = await fetch(baseUrl + '/api/admin/matches/' + encodeURIComponent(meta.matchId) + '/replay', {headers:authHeaders});
+      assert(replay.ok, 'Two-client replay unavailable');
+      const text = zlib.gunzipSync(Buffer.from(await replay.arrayBuffer())).toString('latin1');
+      assert(stateHistory.includes('LIVE'), 'Two clients did not reach LIVE');
+      for (const id of [0, 1]) {
+        for (const metal of [160, 490]) {
+          const marker = 'TD_COOP_CHECK ' + id + ' built=2 wave=1 metal=' + metal + ';';
+          assert(text.includes(marker), 'Shared team check failed: ' + text.match(/TD_COOP_CHECK [^;]{0,50};/g));
+        }
+      }
+      console.log('PASS [TD two-client ' + preset + ']');
+      return;
+    }
     assert(meta.reportCount >= 2, `Expected reportCount >= 2, got ${meta.reportCount}`);
     assert(meta.hasReplay === true, `Expected hasReplay === true, got ${meta.hasReplay}`);
     assert(meta.hasTelemetry === true, `Expected hasTelemetry === true, got ${meta.hasTelemetry}`);

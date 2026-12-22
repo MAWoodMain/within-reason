@@ -1,0 +1,30 @@
+{
+  "id": "zzz_skyfair_skylance",
+  "name": "Sky Lance",
+  "kind": "building",
+  "category": "defense",
+  "group": "Skyfair",
+  "description": "Slow, long-range harpoons hit a single heavy air target.",
+  "author": "Within Reason",
+  "modes": [
+    "td"
+  ],
+  "tags": [
+    "skyfair",
+    "anti_air"
+  ],
+  "td": {
+    "role": "tower",
+    "category": "anti_air",
+    "cost": 780,
+    "footprint": [
+      3,
+      3
+    ],
+    "sellRefundRatio": 0.75,
+    "counters": [
+      "air"
+    ],
+    "packTag": "skyfair"
+  }
+}

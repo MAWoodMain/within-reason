@@ -29,7 +29,7 @@ export function tdMapForLayout(layout?: string) {
 }
 
 export const SKYFAIR_TOWERS = [
-  'springneedle', 'spoolspinner', 'confettimortar', 'rivetpress', 'kitereel', 'lanternhouse',
+  'springneedle', 'spoolspinner', 'confettimortar', 'rivetpress', 'kitereel', 'skylance', 'lanternhouse',
 ].map(name => 'zzz_skyfair_' + name);
 export const SKYFAIR_CREEPS = [
   'pip', 'twinpod', 'concertina', 'carousel', 'button', 'whistler',

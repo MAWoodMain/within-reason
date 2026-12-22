@@ -760,6 +760,57 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     ].join('\n')], { input: [before, hud, after].join('\n') });
   });
 
+  it('checks sale confirmations, mixed threats and the reopenable wave recap', () => {
+    const before = `
+      widget, GL = {}, {}
+      local commands, labels, selected = {}, {}, {8, 4, 2}
+      gl = setmetatable({ GetTextWidth = function(txt) return #txt * 0.5 end, Text = function(txt) labels[tostring(txt)] = true end },
+        { __index = function() return function() end end })
+      local rules = { td_state = "PREP", td_wave = 32, td_recap =
+        '{"seconds":305,"metal":42,"leaks":"Manta x2","leaders":[["test",3,77,3600,900]]}' }
+      Spring = {
+        GetGameRulesParam = function(key) return rules[key] end,
+        GetSelectedUnits = function() return selected end,
+        GetUnitTeam = function(id) return id == 4 and 1 or 0 end,
+        ValidUnitID = function() return true end,
+        GetUnitIsDead = function() return false end,
+        GetUnitRulesParam = function(id,key)
+          if key == "td_tower_id" then return "test" end
+          if key == "td_sell_refund" then return 150 end
+        end,
+        SendLuaRulesMsg = function(msg) commands[#commands+1] = msg end,
+      }
+    `;
+    const after = `
+      S.tdActive, S.versus = true, false
+      S.catalogById.test = {name="Test tower"}
+      assert(triggerSellSelected() and #commands == 0)
+      S.elapsed = 5
+      assert(triggerSellSelected() and #commands == 0)
+      widget:SelectionChanged()
+      assert(triggerSellSelected() and #commands == 0)
+      assert(triggerSellSelected() and commands[1] == "td_sell_many:300:2,8")
+      selected = {2}
+      assert(triggerSellSelected() and commands[2] == "td_sell:2")
+      assert(#waveWarnings({"air","stealth","boss"}) == 3)
+      rules.td_state = "DEFEAT"
+      drawGameOverModal(0,0,1)
+      assert(labels["Test tower"] and labels["5:05"] and labels["Wave 32 leaks    Manta x2"])
+      assert(widget:MousePress(R.dismissBtn[1]+1,R.dismissBtn[2]+1,1))
+      drawGameOverModal(0,0,1)
+      drawTopBar(0,0,1,0)
+      assert(S.modalDismissed and labels["VIEW RESULTS"])
+      assert(widget:MousePress(R.sendBtn[1]+1,R.sendBtn[2]+1,1))
+      assert(not S.modalDismissed)
+    `;
+    const hud = fs.readFileSync(path.join(TD_PACK_DIR, 'luaui/widgets/gui_td_hud.lua'), 'utf8');
+    execFileSync('python3', ['-c', [
+      'import ctypes as C, ctypes.util, sys',
+      'script = sys.stdin.read()',
+      ...runLuaScript,
+    ].join('\n')], { input: [before, hud, after].join('\n') });
+  });
+
   it('keeps the Skyfair mortar on a short arc with unchanged ground splash and no air damage', () => {
     const mortar = fs.readFileSync(path.join(MUTATORS_DIR, 'units/zzz_skyfair_confettimortar/units/zzz_skyfair_confettimortar.lua'), 'utf8');
     for (const field of ['hightrajectory = 0', 'gravityaffected = true', 'weaponvelocity = 450', 'areaofeffect = 166',
@@ -774,6 +825,13 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(kite).toContain('onlytargetcategory = "VTOL"');
   });
 
+  it('keeps Sky Lance a long-range single-target anti-air option', () => {
+    const lance = fs.readFileSync(path.join(MUTATORS_DIR, 'units/zzz_skyfair_skylance/units/zzz_skyfair_skylance.lua'), 'utf8');
+    expect(lance).toContain('onlytargetcategory = "VTOL"');
+    expect(lance).toContain('range = 1240');
+    expect(lance).toMatch(/default = 3300,\s+vtol = 3300,/);
+  });
+
   it('isolates tuning experiments, guards inputs and retains timed TD orders only', () => {
     const script = `
       import assert from 'node:assert/strict';
@@ -786,6 +844,11 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
         .find(e => e.path.endsWith(name + '.lua'))?.data.toString();
       const ref = run('mixed', 'base');
       assert.equal(ref.fixedSeed, 1729);
+      assert.ok(overlay(ref,'zzz_td_catalog').includes('classicBalance = nil,'));
+      assert.equal(overlay(run('mixed','current'),'zzz_td_catalog'), undefined);
+      assert.ok(overlay(run('mixed','horde13'),'zzz_td_catalog').includes('lateGrowth = 1.13, midBounty = 1, earlyXp = 1'));
+      assert.ok(overlay(run('sky','spinner'),'zzz_skyfair_spoolspinner').includes('range = 285'));
+      assert.ok(overlay(run('sky','reach'),'zzz_skyfair_spoolspinner').includes('range = 350'));
       assert.throws(() => run('mixed', 'emp25'));
       assert.throws(() => run('mixed', 'flat'));
       assert.throws(() => run('../mixed', 'base'));
@@ -930,6 +993,23 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
           'checkWave(30, 48, 16687110)',
           'checkWave(38, 71, 66017483)',
           'checkWave(40, 75, 131237062)',
+          'local standard = catalog',
+          'assert(not standard.classicBalance)',
+          'local old40 = buildWavePlan(40)',
+          'local old19, old20, old30 = buildWavePlan(19), buildWavePlan(20), buildWavePlan(30)',
+          'for _, opts in ipairs({{{{td_variant="versus"}}, {{td_difficulty="hard"}}, {{td_difficulty="insane"}}, {{td_creep_pack="all"}}, {{td_domains="standard"}}, {{td_enabled_towers="zzz_td_twr_llt"}}}}) do',
+          '  opts.td_wave_preset = "endless"',
+          '  assert(not catMod.build(opts).classicBalance)',
+          'end',
+          'catalog = catMod.build({{td_wave_preset="endless"}})',
+          'assert(catalog.classicBalance.earlyXp == 1.25)',
+          'assert(buildWavePlan(19).bountyTotal == old19.bountyTotal)',
+          'assert(buildWavePlan(20).bountyTotal < old20.bountyTotal and buildWavePlan(30).bountyTotal < old30.bountyTotal)',
+          'checkWave(30, 48, 16687110)',
+          'local new40 = buildWavePlan(40)',
+          'assert(new40.totalHp < old40.totalHp and math.abs(new40.bountyTotal / old40.bountyTotal - 1) < 0.01)',
+          'assert(new40.entries[1].count == 14 and new40.entries[2].count == 8 and new40.entries[3].count == 58)',
+          'catalog = standard',
           'local diffBounty = catalog.difficulty.bountyMult',
           'local cumMetal = catalog.difficulty.startMetal',
           'local hpByWave, metalByWave = {{}}, {{}}',

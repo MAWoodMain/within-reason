@@ -232,7 +232,39 @@ local function finalizeActiveWaveTelemetry(curFrame)
 	}
 end
 
+-- Freeze the recap before the engine cleans up towers, including sold ones.
+local function publishRecap(td, frame)
+	if td.versus or not spSetGameRulesParam then return end
+	local rows, leaders, leaks = {}, {}, {}
+	for id, entry in pairs(td.GetTowerTelemetrySummary()) do
+		if entry.totalDamage > 0 then
+			entry.id = id
+			rows[#rows+1] = entry
+		end
+	end
+	table.sort(rows, function(a,b)
+		if a.totalDamage == b.totalDamage then return a.id < b.id end
+		return a.totalDamage > b.totalDamage
+	end)
+	for i = 1, mathMin(#rows, 4) do
+		local e = rows[i]
+		leaders[i] = table.concat({ '[', jsonEscape(e.id), ',', jsonNumber(e.built), ',',
+			jsonNumber(e.totalKills), ',', jsonNumber(e.totalDamage), ',', jsonNumber(e.totalMetalInvested), ']' })
+	end
+	local last = telemetryWaves[#telemetryWaves]
+	for id,n in pairs(last and last.leakedByDef or {}) do
+		local def = td.catalog.creepsByDef[id]
+		leaks[#leaks+1] = (def and def.name or id) .. " x" .. n
+	end
+	table.sort(leaks)
+	local metal = Spring.GetTeamResources(td.playerTeam or 0,"metal") or 0
+	spSetGameRulesParam("td_recap", table.concat({ '{"seconds":', jsonNumber(mathFloor(frame/SIM_FPS)),
+		',"metal":', jsonNumber(mathFloor(metal)), ',"leaks":', jsonEscape(table.concat(leaks, "   ")),
+		',"leaders":[', table.concat(leaders, ","), ']}' }), PUBLIC_PARAM)
+end
+
 local function emitTdTelemetry(curFrame, outcomeStr)
+	publishRecap(getTD(), curFrame)
 	if not (GG and GG.WR_EmitTelemetry) then
 		return
 	end
@@ -266,7 +298,7 @@ end
 --------------------------------------------------------------------------------
 -- Wave Generator & Escalating Survival Balance
 --------------------------------------------------------------------------------
-local function computeWaveHpMult(wave, diffHpMult)
+local function computeWaveHpMult(wave, diffHpMult, lateGrowth)
 	local w = mathMax(1, mathFloor(wave))
 	local mult
 	if w <= 5 then
@@ -281,7 +313,7 @@ local function computeWaveHpMult(wave, diffHpMult)
 		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.185 ^ 10) * (1.09 ^ (w - 25))
 	else
 		-- Endless waves (31+): steady HP ramp combined with dense hordes eventually overwhelms fixed arenas
-		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.185 ^ 10) * (1.09 ^ 5) * (1.16 ^ (w - 30))
+		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.185 ^ 10) * (1.09 ^ 5) * ((lateGrowth or 1.16) ^ (w - 30))
 	end
 	return mult * (diffHpMult or 1.0)
 end
@@ -652,9 +684,13 @@ local function buildWavePlan(wave)
 	end
 
 	local diff = catalog.difficulty or { hpMult = 1.0, bountyMult = 1.0 }
-	local hpMult = computeWaveHpMult(wave, diff.hpMult)
+	local balance = catalog.classicBalance
+	local hpMult = computeWaveHpMult(wave, diff.hpMult, balance and balance.lateGrowth)
 	local countMult = computeWaveCountMult(wave)
 	local bountyMult = computeWaveBountyMult(wave, diff.bountyMult)
+	if balance and wave >= 20 and wave <= 30 then
+		bountyMult = bountyMult * balance.midBounty
+	end
 	local speedMult = computeWaveSpeedMult(wave)
 
 	local title, specs = getWaveBlueprint(wave, catalog)
@@ -683,6 +719,15 @@ local function buildWavePlan(wave)
 			local maxParentsForCap = mathMax(baseCount, mathFloor(maxBodiesCap / familyBodies))
 			local count = mathMin(maxParentsForCap, mathMax(1, mathFloor(baseCount * effCountMult + 0.5)))
 
+			-- Gradually trade health for ground units without multiplying the group's reward.
+			local entryBountyMult = bountyMult
+			if balance and wave > 30 and not isBossSpec and not hasDomain(creepDef.domains, "air") then
+				local growth = mathMin(0.10, (wave - 30) * 0.01)
+				local larger = mathMin(maxParentsForCap, mathFloor(count * (1 + growth) + 0.5))
+				entryBountyMult = bountyMult * count / larger
+				count = larger
+			end
+
 			-- Compensate damped splitting packs with a modest HP boost so total wave pressure stays consistent
 			local entryHpMult = hpMult
 			if familyBodies > 1 and effCountMult < countMult and countMult > 1.0 then
@@ -691,9 +736,9 @@ local function buildWavePlan(wave)
 			end
 
 			local hp = mathMax(20, mathFloor((creepDef.baseHp or 100) * entryHpMult + 0.5))
-			local bounty = mathMax(1, mathFloor((creepDef.baseBounty or 8) * bountyMult + 0.5))
+			local bounty = mathMax(1, mathFloor((creepDef.baseBounty or 8) * entryBountyMult + 0.5))
 			local domains = creepDef.domains or { "standard" }
-			local familyHp, familyBounty, children = familyPreview(catalog, creepDef, entryHpMult, bountyMult)
+			local familyHp, familyBounty, children = familyPreview(catalog, creepDef, entryHpMult, entryBountyMult)
 			if i == 1 and catalog.creepPack == "skyfair" then
 				title = creepDef.name .. (spec.domain == "boss" and " Parade" or " Run")
 			end
@@ -707,6 +752,7 @@ local function buildWavePlan(wave)
 				count = count,
 				hp = hp,
 				hpMult = entryHpMult,
+				bountyMult = entryBountyMult,
 				bounty = bounty,
 				domains = domains,
 				children = children,
@@ -1279,7 +1325,7 @@ local function startNextWave(curFrame)
 					hp = entry.hp,
 					bounty = entry.bounty,
 					hpMult = entry.hpMult or plan.hpMult,
-					bountyMult = plan.bountyMult,
+					bountyMult = entry.bountyMult or plan.bountyMult,
 					speedMult = plan.speedMult,
 					creepDef = entry.creepDef,
 					jitterX = ((cIdx % 3) - 1) * 14,

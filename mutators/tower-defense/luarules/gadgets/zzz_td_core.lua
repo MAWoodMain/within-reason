@@ -762,7 +762,7 @@ local function levelUpTower(unitID, laneId)
 	return true, targetRank, cost
 end
 
-local function sellTower(unitID, laneId)
+local function sellTower(unitID, laneId, quiet)
 	local td = getTD()
 	local lane = td.lanes and td.lanes[laneId]
 	if td.versus and (not lane or lane.lives <= 0) then return false, "invalid_lane" end
@@ -793,8 +793,28 @@ local function sellTower(unitID, laneId)
 		spDestroyUnit(uid, false, true)
 	end
 
-	emitEvent("sell", "Sold " .. name .. " (+" .. tostring(refund) .. " M)", laneId)
+	if not quiet then emitEvent("sell", "Sold " .. name .. " (+" .. tostring(refund) .. " M)", laneId) end
 	return true, refund
+end
+
+-- Validate the whole selection before touching the shared team balance.
+local function sellSelection(list, expected, laneId)
+	local td = getTD()
+	local lane = td.lanes and td.lanes[laneId]
+	if td.gameOver or (td.versus and (not lane or lane.lives <= 0)) then return end
+	local ids, seen, total = {}, {}, 0
+	for token in string.gmatch(list, "[^,]+") do
+		local uid = tonumber(token)
+		local meta = uid and towers[uid]
+		if #ids >= 512 or not meta or seen[uid] or not isUnitAlive(uid)
+			or (lane and meta.laneId ~= laneId) then return end
+		seen[uid] = true
+		ids[#ids+1] = uid
+		total = total + td.catalog.getSellRefund(meta.defName, meta.investedMetal)
+	end
+	if #ids < 2 or total ~= expected then return end
+	for _, uid in ipairs(ids) do sellTower(uid, laneId, true) end
+	emitEvent("sell", "Sold " .. #ids .. " towers (+" .. total .. " M)", laneId)
 end
 
 local function recordCreepKill(attackerID, creepMeta)
@@ -1206,17 +1226,22 @@ function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, w
 			local scaled = (damage or 0) * mult
 			if not paralyzer and scaled > 0 then
 				creepLastAttacker[unitID] = td.versus and meta or attackerID
-				meta.damageDealt = (meta.damageDealt or 0) + scaled
+				local curHp, maxHp = spGetUnitHealth(unitID)
+				local effDmg = mathMin(scaled, mathMax(0, curHp or 0))
+				meta.damageDealt = (meta.damageDealt or 0) + effDmg
 				local tEntry = ensureTowerTelemetry(meta.defName)
-				tEntry.totalDamage = tEntry.totalDamage + scaled
-				if spGetUnitHealth and meta.defName ~= "zzz_skyfair_lanternhouse" and not meta.isSensor then
-					local curHp, maxHp = spGetUnitHealth(unitID)
+				tEntry.totalDamage = tEntry.totalDamage + effDmg
+				if meta.defName ~= "zzz_skyfair_lanternhouse" and not meta.isSensor then
 					if maxHp and maxHp > 0 and curHp and curHp > 0 then
-						local effDmg = mathMin(scaled, curHp)
 						local dmgFrac = mathMin(1.0, effDmg / maxHp)
 						local creepMeta = td.creeps and td.creeps[unitID]
 						local xpWeight = computeCreepXpWeight(creepMeta, unitDefID)
-						meta.pendingXp = (meta.pendingXp or 0) + dmgFrac * xpWeight
+						local balance = td.catalog.classicBalance
+						local damageXp = dmgFrac * xpWeight
+						if balance and (meta.rank or 0) < 3 then
+							damageXp = damageXp * balance.earlyXp
+						end
+						meta.pendingXp = (meta.pendingXp or 0) + damageXp
 					end
 				end
 				local rounded = mathFloor(meta.damageDealt + 0.5)
@@ -1267,6 +1292,13 @@ function gadget:RecvLuaMsg(msg, playerID)
 		return
 	end
 
+	if #msg <= 4096 then
+		local quote, ids = stringMatch(msg, "^td_sell_many:(%d+):([%d,]+)$")
+		if ids then
+			sellSelection(ids, tonumber(quote), laneId)
+			return
+		end
+	end
 	local sellUnitStr = stringMatch(msg, "^td_sell:(%d+)$")
 	if sellUnitStr then
 		sellTower(tonumber(sellUnitStr), laneId)
