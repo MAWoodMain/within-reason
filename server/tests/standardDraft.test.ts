@@ -1,7 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
 import { it } from 'vitest';
-import { runLuaScript } from './luaFixture.js';
+import { runLuaFixture } from './luaFixture.js';
 
 it('holds BAR draft messages across alliances and releases every player once in roster order', () => {
   const script = `
@@ -34,9 +32,5 @@ it('holds BAR draft messages across alliances and releases every player once in 
     assert(not gadget:RecvLuaMsg("send_me_the_info_again", 2))
     assert(not gadget:RecvLuaMsg(message, 2))
   `;
-  execFileSync('python3', ['-c', [
-    'import ctypes as C, ctypes.util, sys',
-    'script = sys.stdin.read()',
-    ...runLuaScript,
-  ].join('\n')], { cwd: path.resolve(import.meta.dirname, '../..'), input: script });
+  runLuaFixture(script);
 });

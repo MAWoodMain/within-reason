@@ -150,7 +150,9 @@ function collectMobaErrorLines(text: string): string[] {
     }
     // Also capture immediate context line when Lua logs a generic error header
     // followed by a moba file path on the next 1-3 lines.
-    if (errorTokenRe.test(line)) {
+    // Asset warnings are single-line messages. A subsequent MOBA checkpoint
+    // or kill banner is unrelated to the sound loader.
+    if (errorTokenRe.test(line) && !line.includes('[LoadSoundFile]')) {
       const lookahead = lines.slice(i + 1, i + 4).join(' ');
       if (mobaTargetRe.test(lookahead)) {
         matches.push(`${line} || ${lookahead.trim()}`);
@@ -324,6 +326,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
 
   it('runs a real live headless BAR MOBA match on Rifted_V2 with zero MOBA Lua errors', async () => {
     const repoRoot = findRepoRoot();
+    const longRun = process.env.WR_MOBA_SYNC_TEST === '1';
     const dedicatedBin =
       process.env.BAR_DEDICATED_BIN ??
       path.join(repoRoot, 'engine-patch/build/spring-dedicated');
@@ -339,11 +342,14 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       !fs.existsSync(headlessBin) ||
       gameType === 'byar:test'
     ) {
+      if (longRun) throw new Error('MOBA sync test requires BAR assets and a dedicated and headless engine');
       // Skip gracefully when running in a minimal CI environment without Recoil/BAR assets
       return;
     }
 
-    const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-moba-live-e2e-'));
+    const sandbox = path.join(repoRoot, '.test-sandbox');
+    fs.mkdirSync(sandbox, { recursive: true });
+    const tmpBase = fs.mkdtempSync(path.join(sandbox, 'bar-moba-live-e2e-'));
     cleanups.push(() => {
       fs.rmSync(tmpBase, { recursive: true, force: true });
     });
@@ -382,6 +388,14 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       aiKind: 'lua',
       lane: 'mid',
     });
+
+    if (longRun) {
+      for (const allyTeamId of [0, 0, 0, 1, 1, 1, 1]) {
+        rm.addAiSlot(created.roomId, created.memberId, {
+          allyTeamId, aiShortName: 'NullAI', aiKind: 'lua',
+        });
+      }
+    }
 
     const built = mutatorSvc.buildModeArchiveForGameType(
       MOBA_MODE_PACK_ID,
@@ -631,6 +645,9 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '  Spring.Echo(string.format("[MOBA_E2E_PROBE] vfs_checks_ok=%d/%d unitdefs=%d com_build_dist=%d dgun_rebalanced=%d audio_ok=%d/%d", compiledCount, #checkLua, #allUnits, math.floor(comBuildDist), dgunOk, audioOk, #audioChecks))',
         'end',
         'function widget:GameFrame(f)',
+        ...(longRun ? [
+          '  if f % 1000 == 0 then Spring.Echo("[MOBA_SYNC] frame=" .. f) end',
+        ] : []),
         '  if f == 20 then',
         '    Spring.SendLuaRulesMsg("moba_pick_class:marksman")',
         '  elseif f == 40 then',
@@ -736,6 +753,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         const t = line.trim();
         if (t) {
           humanLogs.push(t);
+          if (longRun && t.includes('[MOBA_SYNC]')) console.log(t);
         }
       }
     };
@@ -750,9 +768,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     // Dump full logs helper so failures/timeouts always preserve infolog.txt
     const dumpDiagLogs = () => {
       const workDir = runner.getWorkDir();
-      const diagDir = path.join(os.tmpdir(), 'moba-e2e-last-logs');
-      fs.rmSync(diagDir, { recursive: true, force: true });
-      fs.mkdirSync(diagDir, { recursive: true });
+      const diagDir = fs.mkdtempSync(path.join(sandbox, 'moba-e2e-logs-'));
       fs.writeFileSync(
         path.join(diagDir, 'server_infolog.txt'),
         workDir ? readOptionalFile(path.join(workDir, 'server', 'infolog.txt')) : '',
@@ -802,17 +818,28 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       check();
     });
 
-    // Wait until the headless client simulates past frame 150 (5s game time)
+    // Both archived desyncs began between frames 15,600 and 16,400.
+    const goal = longRun ? /\[MOBA_SYNC\] frame=18000\b/ : /\[MOBA_E2E_PROBE\] frame=210\b/;
     await new Promise<void>((resolve, reject) => {
+      let accelerated = false;
+      let poll: NodeJS.Timeout;
       const deadline = setTimeout(() => {
-        resolve(); // Continue to inspect full logs and assert frame 150 below
-      }, 30_000);
+        clearTimeout(poll);
+        dumpDiagLogs();
+        reject(new Error(`MOBA probe did not reach ${longRun ? 18000 : 210} frames`));
+      }, longRun ? 720_000 : 30_000);
       const check = () => {
         const combined =
           humanLogs.join('\n') +
           '\n' +
           readOptionalFile(path.join(humanDir, 'infolog.txt'));
-        if (/\[MOBA_E2E_PROBE\] frame=210\b/.test(combined)) {
+        if (longRun && !accelerated && /\[MOBA_E2E_PROBE\] frame=210\b/.test(combined)) {
+          // Only the autohost can change speed on a dedicated server.
+          runner['autohostUdp']?.sendCommand('/setmaxspeed 20');
+          runner['autohostUdp']?.sendCommand('/setminspeed 20');
+          accelerated = true;
+        }
+        if (goal.test(combined)) {
           clearTimeout(deadline);
           resolve();
           return;
@@ -826,7 +853,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
           );
           return;
         }
-        setTimeout(check, 200);
+        poll = setTimeout(check, 200);
       };
       check();
     });
@@ -842,6 +869,10 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     const allServerLogs = runner.getRecentLogs().join('\n');
     const allHumanLogs = humanLogs.join('\n');
 
+    const mismatches = [allServerLogs, allHumanLogs, serverInfolog, workerInfolog, humanInfolog]
+      .flatMap((log) => log.match(/Desync detected|Sync error for [^\n]*? in frame \d+/gi) ?? []);
+    if (mismatches.length) dumpDiagLogs();
+    expect(mismatches).toEqual([]);
     const mobaErrorsServer = collectMobaErrorLines(
       `${allServerLogs}\n${serverInfolog}`,
     );
@@ -909,14 +940,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         `${allHumanLogs}\n${humanInfolog}`,
       )
     ) {
-      const diagDir = path.join(os.tmpdir(), 'moba-e2e-last-logs');
-      fs.rmSync(diagDir, { recursive: true, force: true });
-      fs.mkdirSync(diagDir, { recursive: true });
-      fs.writeFileSync(path.join(diagDir, 'server_infolog.txt'), serverInfolog);
-      fs.writeFileSync(path.join(diagDir, 'worker_infolog.txt'), workerInfolog);
-      fs.writeFileSync(path.join(diagDir, 'human_infolog.txt'), humanInfolog);
-      fs.writeFileSync(path.join(diagDir, 'server_stdout.txt'), allServerLogs);
-      fs.writeFileSync(path.join(diagDir, 'human_stdout.txt'), allHumanLogs);
+      dumpDiagLogs();
     }
 
     expect(runner.getStatus()).toBe('LIVE');
@@ -972,5 +996,5 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
 
     await runner.stop();
     expect(runner.getStatus()).toBe('STOPPED');
-  }, 120_000);
+  }, process.env.WR_MOBA_SYNC_TEST === '1' ? 810_000 : 120_000);
 });

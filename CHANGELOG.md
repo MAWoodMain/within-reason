@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 20:31 UTC — MOBA match consistency
+<!-- fix -->
+- MOBA now uses the same order on every computer when selecting champions and applying jungle buffs. This reduces one possible source of games falling out of sync.
+
 ## 2026-12-22 20:28 UTC — Fairer commander placement
 <!-- fix -->
 - In Standard games with a placement draft, both sides now wait for all players to load before anyone picks a start spot. Spectators and bots do not hold up the draft.

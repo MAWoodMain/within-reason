@@ -94,6 +94,7 @@ Downloading `--download <matchId> --out .test-sandbox/diag` yields `<matchId>-bu
 ### Error Triage Checklist
 
 1. **Client-side Lua / COB / Widget errors:**
+   - The error filter includes server-detected desyncs even when no client filed a report. Check `meta.serverDesync.firstFrame` for the first mismatch. An empty object means the engine reported a desync without a frame. Older archives may need manual inspection of the dedicated log. Treat old logs as sensitive because they may contain spectator passwords or encoded setup data.
    - Start with `--list --has-errors` → `--inspect <matchId>` and read `context.recentErrors` on each report.
    - Note that BAR's stock startup emits benign `Failed to load: tf_*.lua (no GetInfo() call)` lines; prioritize `Error in ...`, `COBThread`, `stack traceback`, `attempt to`, `Invalid model`, and `Removed widget:` lines.
 2. **Pregame stalls / match not starting / sync issues:**
@@ -119,6 +120,9 @@ Always follow the Standing Safety Rules in [`AGENTS.md`](../AGENTS.md):
 npm run build && npm run typecheck && npm run validate:units && npm test
 
 # Isolated live Recoil verifiers (inside .test-sandbox/)
+# MOBA 5v5, two headless clients through frame 18000. Set BAR_DEDICATED_BIN
+# if the dedicated server is outside engine-patch/build.
+WR_MOBA_SYNC_TEST=1 npm test -- server/tests/mobaE2e.test.ts
 npm run verify:td           # TD mechanics, clean-mode 330-widget audit, endless balance, bug widget & telemetry
 npm run verify:telemetry    # Live spring-dedicated + spring-headless E2E: !bug + WR_REPORT + WR_TELEMETRY -> bundle.zip
 npm run verify:tier-start   # Tier Start + BARb verification

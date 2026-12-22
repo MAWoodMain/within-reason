@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+
 // Python bridge for running fixture code with the installed Lua library.
 export const runLuaScript = [
   'libname = ctypes.util.find_library("lua5.4") or ctypes.util.find_library("lua5.3") or ctypes.util.find_library("lua")',
@@ -17,3 +20,11 @@ export const runLuaScript = [
   'lua.lua_close(st)',
   'assert rc == 0, err',
 ];
+
+export function runLuaFixture(script: string): void {
+  execFileSync('python3', ['-c', [
+    'import ctypes as C, ctypes.util, sys',
+    'script = sys.stdin.read()',
+    ...runLuaScript,
+  ].join('\n')], { cwd: path.resolve(import.meta.dirname, '../..'), input: script });
+}
