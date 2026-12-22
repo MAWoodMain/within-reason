@@ -51,3 +51,7 @@ For offline play, install BAR, a map and stable BARb, then open BAR once to buil
 Set DESKTOP_DEFAULT_ORIGIN to a public HTTPS origin without a trailing slash at desktop build time to prefill the server. Leave it unset for a generic build. Set VITE_DESKTOP_DOWNLOAD_URL to a public HTTPS download page at web build time (or as a Docker build argument) to display a Desktop link in the browser. Never put credentials in either value. The hosted lobby must be updated separately to hide the lightweight installer inside Desktop.
 
 The current beta requires an existing installation. Managed installs, automatic updates, offline custom modes, LAN, offline replay resume and account extensions are future phases. Existing server-hosted modes stay available through the online lobby.
+
+## Account integration test
+
+After building the app and running npm ci and npm run build in the repository root, run node scripts/verify-desktop-accounts.mjs there. This starts the real local server with an in-memory email delivery callback and a temporary database. It tests registration, restart, session restoration and server logout without contacting an email provider.
