@@ -4,6 +4,10 @@ Welcome to `within-reason`, a self-hosted Beyond All Reason (BAR) multiplayer hu
 
 ---
 
+## Deployment privacy
+
+Keep real deployment URLs, IP addresses, LAN hostnames, and private configuration out of tracked files, screenshots, and commit messages. Use `play.example.com` for the lobby and `game.example.com` for gameplay in examples. Read operator settings from the environment or ignored local files.
+
 ## Working Across Multiple Chats
 
 Manage Git worktrees yourself so the user can start independent chats in the same project folder.

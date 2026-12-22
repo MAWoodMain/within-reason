@@ -2,6 +2,10 @@
 
 This guide covers deploying `ghcr.io/mawoodmain/within-reason:latest` on Unraid with **Custom : br0** fixed-IP networking (`192.168.50.30`, or **Host** networking) behind an Nginx reverse proxy (`https://play.example.com`) and UDP port forwarding for game connections.
 
+The addresses in this guide are examples. Replace `play.example.com` with the lobby hostname, `game.example.com` with the hostname players use for UDP, and `192.168.50.30` with the container’s LAN address. Both names can point to the same public IP. The game hostname must resolve directly to the game endpoint.
+
+Keep real addresses and credentials in the Unraid container settings. For Docker Compose, set `BAR_HOST_IP` and `WITHIN_REASON_HOST_SECRET` in the shell or a private `.env` next to the Compose file. Without `BAR_HOST_IP`, Compose advertises loopback for local testing. For the match report CLI, set `WITHIN_REASON_URL` to the HTTPS lobby URL in the shell or a private `.env.local`.
+
 ## Ports & Network Architecture
 
 | Traffic | Port / Protocol | Exposure | Purpose |

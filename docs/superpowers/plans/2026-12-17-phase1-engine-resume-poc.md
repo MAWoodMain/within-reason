@@ -114,7 +114,7 @@ git commit -m "chore(phase1): add isolated sandbox helper and Recoil 2026.09.03 
 
 - [ ] **Step 3: Run inspection on the user's local replay (read-only) and update `docs/SOURCES.md`**
 
-Run: `python3 tests/phase1/inspect_fixture.py "$HOME/.var/app/info.beyondallreason.bar/data/demos/2026-12-17_21-32-57-555_Kings Assault v1.3_2026.09.03.sdfz"`  
+Run: `python3 tests/phase1/inspect_fixture.py "$HOME/.var/app/info.beyondallreason.bar/data/demos/2026-12-17_21-32-57-555_Kings Assault v1.3_2026.09.03.sdfz"`
 Expected: Prints exact frame count, opcode histogram, `maxPlayerNum`, and `NETMSG_GAMEDATA` breakdown without modifying source file.
 
 - [ ] **Step 4: Commit**

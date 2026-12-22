@@ -16,3 +16,7 @@ scripts
 README.md
 HANDOFF.md
 docker-compose.yml
+
+# Private deployment configuration
+**/.env
+**/.env.*

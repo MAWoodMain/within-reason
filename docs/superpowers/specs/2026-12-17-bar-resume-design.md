@@ -1,7 +1,7 @@
 # BAR Resume — Design Document
 
 **Date:** 2026-12-17  
-**Project Directory:** `~/code/bar-resume` (standalone local Git repository, no remote)  
+**Project Directory:** `~/code/bar-resume` (standalone local Git repository, no remote)
 **Status:** Approved (2026-12-17)
 
 ---

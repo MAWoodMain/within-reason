@@ -1,7 +1,7 @@
 # Tier Start (Skip-Start Mode) — Design Document
 
 **Date:** 2026-12-19  
-**Project Directory:** `~/code/within-reason`  
+**Project Directory:** `~/code/within-reason`
 **Status:** Approved (2026-12-19)
 
 ---

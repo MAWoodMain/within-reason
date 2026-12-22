@@ -18,4 +18,8 @@ __pycache__/
 
 # Superpowers & local state
 .superpowers/
-.env.local
+
+# Private deployment configuration
+.env
+.env.*
+!.env.example
