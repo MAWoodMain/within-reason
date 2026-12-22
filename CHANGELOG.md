@@ -3,171 +3,218 @@
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
 ## 2026-12-22 20:02 UTC — Tower Defense targeting
+<!-- feature -->
 - Select one tower or a group and use the Target arrows to prioritize the lowest health, first or last along the route, or closest or furthest from each tower. Auto keeps the usual targeting.
 
 ## 2026-12-22 19:56 UTC — Mercury AA placement in Tower Defense
+<!-- fix -->
 - Dragging a row of Mercury AA towers now leaves enough room for every tower to fit.
 
+## 2026-12-22 19:54 UTC — Easier browsing in What's New
+<!-- improvement -->
+- See the newest features first. Open any category to read older features, improvements, balance changes or bug fixes.
+
 ## 2026-12-22 19:47 UTC — Follow each lane in TD Versus
+<!-- feature -->
 - Player Lanes shows who has cleared the wave, how many enemies each player has left and who is low on lives. Click a player to watch their lane.
 
 ## 2026-12-22 19:43 UTC — Less waiting in TD Versus
+<!-- balance -->
 - You now get your wave bonus as soon as your lane clears, so you can spend it while other players are still fighting.
 - The default break between waves is now 8 seconds. You still have 20 seconds to set up before the first wave.
 
 ## 2026-12-22 19:30 UTC — Simpler Standard lobby setup
+<!-- improvement -->
 - Removed the starting map note from the Standard lobby form.
 
 ## 2026-12-22 19:29 UTC — TD Versus vehicles stay upright
+<!-- fix -->
 - Creeps now move and react to knockback as they do in co-op. Gremlins and other tanks no longer tip sideways or do wheelies on turns.
 - If the last defender falls within one second of the previous elimination during a wave, the finalists share first place.
 
 ## 2026-12-22 19:23 UTC — Shared lobby details
+<!-- improvement -->
 - Enter your lobby name and optional passcode above the game modes. Both stay filled in when you switch modes.
 - The Tower Defense tab now has more room for its name. Co-op and Versus are shown below it.
 
 ## 2026-12-22 19:21 UTC — Faster Co-op Tower Defense setup
+<!-- improvement -->
 - Co-op starts on the default map for your chosen pack. You can change the map in the lobby.
 
 ## 2026-12-22 19:16 UTC — Simpler game hosting
+<!-- improvement -->
 - Host Game uses your account name automatically and groups the lobby title and optional passcode together.
 - Choose Co-op or Versus directly at the top of Tower Defense setup.
 
 ## 2026-12-22 18:45 UTC — Get the full Desktop client
+<!-- improvement -->
 - Download Within Reason Desktop for Windows or Linux before signing in. The server address is filled in for you, and you can change it.
 - You can still play from the website with the lightweight launcher.
 
 ## 2026-12-22 18:36 UTC — Choose your game engine
+<!-- feature -->
 - Desktop recommends a separate Within Reason engine for advanced features. You can also use a detected BAR engine or browse to its folder without changing your browser launcher.
 
 ## 2026-12-22 18:32 UTC — Desktop game installs, LAN and offline play
+<!-- feature -->
 - Install BAR and two starter maps directly in Desktop, or keep using your existing installation and browser launcher.
 - Play solo Tower Defense, choose allied and enemy bots in skirmishes, or invite a friend on your local network for a duel.
 - Browse and watch installed replays. Desktop builds with an update service can download verified updates in the background.
 
 ## 2026-12-22 18:16 UTC — Within Reason Desktop beta
+<!-- feature -->
 - Desktop players can sign in to the same lobbies, launch matches with their installed BAR game and play offline against BARb.
 - Keep using your browser launcher or choose Desktop to open game links.
 
 ## 2026-12-22 17:54 UTC — Player accounts and email sign-in
+<!-- feature -->
 - Sign in with an email code to play. Choose a player name on your first visit. Names can repeat.
 - Ask an admin for hosting access. Admins can now grant hosting and admin access separately in the Accounts tab.
 
 ## 2026-12-22 16:37 UTC — Water and Lava Planner for Standard Lobbies
+<!-- feature -->
 - Open Water / Lava beside the map to preview flooding and see where bots, tanks, scouts, ships and submarines can travel.
 - Scrub through lava tides, including built-in map schedules, and check which start areas flood at high tide.
 - Everyone can explore settings privately. Hosts and editors can apply them to the lobby, where the map shows the starting water or lava level.
 
 ## 2026-12-22 16:29 UTC — Clearer replay upload errors
+<!-- fix -->
 - If you try to replace a replay without permission, the lobby can now show the reason instead of a connection error for small uploads.
 
 ## 2026-12-22 16:09 UTC — Separate updates for each Unraid server
+<!-- improvement -->
 - Hosts can choose which Within Reason servers and forks update automatically and how long each must sit idle.
 
 ## 2026-12-22 15:53 UTC — Idle server updates
+<!-- improvement -->
 - During automatic updates, the server briefly pauses lobby creation and joins after everyone has left.
 
 ## 2026-12-22 15:49 UTC — Skyfair Spool Spinner Range
+<!-- balance -->
 - Spool Spinners can hit ground packs from 350 range, up from 285. Their cost and damage per shot stay the same.
 
 ## 2026-12-22 15:47 UTC — Classic Endless Wave Balance
+<!-- balance -->
 - On Normal with all Classic towers and enemy types enabled, towers earn 25% more damage XP until rank 3. Enemies pay about 8% less metal on waves 20 through 30.
 - After wave 30, enemy health grows by 12% per wave instead of 16%. Regular ground groups gradually grow by up to 10%, with the bounty shared across the larger group.
 
 ## 2026-12-22 15:42 UTC — Tower Defense Results and Group Selling
+<!-- feature -->
 - Select multiple towers to see the total refund. Click Sell Selection or press X twice within four seconds to confirm.
 - The next wave shows total health and warns about several threats at once. Check how many anti-air towers and detectors you have before you send.
 - Select a tower to see metal invested and damage per metal. Damage totals exclude damage beyond an enemy’s remaining health.
 - Solo and co-op results show final leaks, time, remaining metal and top tower types. Use View Results to reopen the recap after inspecting the arena. Versus standings now include leaks.
 
 ## 2026-12-22 15:39 UTC — Skyfair Heavy Air Defence
+<!-- feature -->
 - Build the Sky Lance for 780 metal to fire long-range harpoons at individual air targets. Keep Kite Reels nearby for groups of smaller flyers.
 
 ## 2026-12-22 15:22 UTC — Faster Tower Defense
+<!-- feature -->
 - In solo and co-op Tower Defense, click Speed or press F to cycle up to 10x. Click Reset 1x beside Speed to return to normal speed in one click.
 
 ## 2026-12-22 15:05 UTC — Skyfair Kite Reel and Confetti Mortar Improvements
+<!-- balance -->
 - Kite Reels deal 20% more damage per hit to help stop late waves of Mantas. Their cost, range and firing speed stay the same.
 - Confetti Mortars fire in a lower arc so their shells reach moving packs sooner, especially around corners.
 
 ## 2026-12-22 13:51 UTC — Drag to Build in Tower Defense
+<!-- feature -->
 - Click and drag to preview a straight row of towers in any Tower Defense mode. Green spaces show what you can build and the preview shows the total cost and metal left.
 - Release to build from the starting end, skipping blocked spaces and stopping when you run out of metal. Hold Shift to place another row or press Esc to cancel.
 
 ## 2026-12-22 13:50 UTC — More Room to Build in Versus
+<!-- improvement -->
 - Build on new terraces along both outer edges of your lane. Three and four-player games get 50% more build space, and duels get twice as much.
 - Walking enemies now move their legs as they follow the Versus route.
 
 ## 2026-12-21 21:59 UTC — Tower Defense Versus
+<!-- feature -->
 - Choose Versus in a Tower Defense lobby to compete with 2–4 players. Everyone faces the same waves in their own lane with separate lives and metal.
 - The last player standing wins. If you run out of lives, select a surviving player in the standings to watch their lane.
 - Hosts can enable sabotage to let players spend tower money on extra enemies for a rival during preparation. Sabotage is off by default.
 
 ## 2026-12-20 23:40 UTC — Home Page "What's New" Changelog
+<!-- feature -->
 - Added a What's New panel right beside Active Lobbies on the home page so you can see recent features, balance updates, and fixes in plain language.
 - Backfilled historic patch notes with timestamps shown in your local date and time.
 
 ## 2026-12-20 23:33 UTC — Spectators No Longer Block Match Start
+<!-- fix -->
 - Spectators in a lobby are no longer required to ready up before the host can start the match.
 - Fixed the spectator status label in lobbies so players watching a game are clearly marked as Spectating.
 
 ## 2026-12-20 22:57 UTC — Multi-Lobby Browser & Concurrent Matches
+<!-- feature -->
 - Replaced the single-room landing screen with a live Lobby Browser showing all open games, modes, player counts, and server availability.
 - Added support for running multiple lobbies and simultaneous matches at once when extra game servers are available.
 - Added a quick player name prompt on first visit (changeable anytime from the top bar) and Editor permissions so hosts can let trusted players help configure a lobby.
 - Added safer lobby close confirmations and cleaner reconnect handling if you refresh or rejoin an open room.
 
 ## 2026-12-20 20:42 UTC — Tower Defense, MOBA & Dust Column Balance Update
+<!-- balance -->
 - Tower Defense: Rebalanced waves 16–30 health, experience gain, wave bounties, and endless air waves, and tuned Bulwark, Gauntlet, Agitator, HLT, Pit Bull, Chainsaw, and Mercury turrets (plus buffs to Skyfair's Kite Reel, Confetti Mortar, and Rivet Press).
 - MOBA: Improved bot turret-aggro and jungle retreat behavior, fixed a shop gold refund issue while dead, and made matches more consistent across players.
 - Dust Column: Greatly reduced friendly-fire splash from allied Toxin Tractors and SCUD Storms, and tuned Rebel range along with Technical cost and damage.
 - Custom Units & Reporting: Added fallback build-ghost shapes for custom units on all graphics setups and cleaned up noisy startup warnings in bug reports.
 
 ## 2026-12-20 19:03 UTC — Instant Post-Game Feedback
+<!-- improvement -->
 - Post-game lobby feedback now appears immediately as soon as a match finishes instead of waiting for everyone to disconnect.
 
 ## 2026-12-20 18:17 UTC — Late-Game Tower Defense Tuning & Minimap Fix
+<!-- balance -->
 - Rebalanced late-game Tower Defense wave scaling, tower XP progression, and shared metal income.
 - Fixed anti-air kill credit and restored clean minimap behavior in Tower Defense.
 
 ## 2026-12-20 15:48 UTC — Faster Auto-Start for Co-op & Team Matches
+<!-- improvement -->
 - Tower Defense co-op and fixed-start multiplayer matches now begin automatically once all players and bots finish loading — no waiting around on the pregame screen.
 
 ## 2026-12-20 15:08 UTC — In-Game Bug Reporter & Post-Game Survey
+<!-- feature -->
 - Added an in-game feedback panel (press F9 or type !bug, !balance, !ui, or !lag in chat) so you can report issues mid-match without leaving the game.
 - Added an optional, dismissible post-game feedback card in the lobby after matches end to help guide balance and fixes.
 
 ## 2026-12-20 12:47 UTC — Skyfair Tower Defense Pack & Whaletail Pier Map
+<!-- feature -->
 - Added the Skyfair Tower Defense pack with custom festive towers, multi-stage splitting balloon floats, and custom sound effects.
 - Added the Whaletail Pier map for Tower Defense lobbies, automatically downloaded and mounted by the launcher.
 - Preserved your camera angle when centering on the Tower Defense arena instead of resetting your pitch.
 
 ## 2026-12-20 01:55 UTC — Co-op Tower Defense Mode
+<!-- feature -->
 - Launched a brand-new Co-op Tower Defense game mode where defenders share metal to hold back escalating waves of swarm, fast, armored, stealth, air, and boss creeps.
 - Added four sculpted arena layouts (Serpentine, Spiral, Dual Merge, and U-Bend), tower rank-ups and force leveling, 75% sell refunds, and active EMP Strike and Juno Pulse abilities.
 - Built a streamlined Tower Defense HUD with tower range previews, wave warnings, and customizable prep timers.
 
 ## 2026-12-19 22:51 UTC — Dust Column Pack, New Voices & Aegis-J Battery
+<!-- feature -->
 - Added the Dust Column custom unit pack (16 ground units and defenses) with original voice performances and cycling radio responses.
 - Added the Tier 2 Aegis-J Counter-Pulse Battery to help protect bases against Juno strikes.
 - Added quick Custom Unit Group toggles (T3 Eco, T4 Eco, Dust Column, and Classics) so hosts can enable or filter entire packs with one click.
 
 ## 2026-12-19 19:08 UTC — Tier 3 & Tier 4 Economy Expansion
+<!-- feature -->
 - Added 10 new late-game economy and build-turret structures (Tier 2–4 Nano build turrets, Tier 3 Fusion, Converter, Extractor, and Vault, plus Tier 4 Singularity Reactor, Matter Synthesizer, and Quantum Vault).
 - Added the Apex Construction Mech (Tier 3 gantry constructor) and enabled upgrading Tier 2 metal extractors directly into Tier 3 extractors in place.
 
 ## 2026-12-19 14:27 UTC — Tier Start (Skip-Start Mode)
+<!-- feature -->
 - Added Tier Start options in Standard lobbies so players can jump straight into Tier 2, Tier 3, or Tier 4 action with pre-built factories, constructors, and starting economy.
 - Hosts can pick a shared starting tier or customize each player's starting factory type right in the lobby.
 
 ## 2026-12-19 04:55 UTC — 5v5 Summoner's Rift MOBA Mode
+<!-- feature -->
 - Launched a full 5v5 MOBA game mode with custom three-lane terrain, evolving Level 1–10 Champions across four classes, Q/W/E/R abilities, Recall, Stealth Wards, Fountain Shop, and Jungle/Drake/Baron objectives.
 - Added custom announcer voiceovers, Hextech sound effects, role-aware MOBA bots for 1v1, 3v3, or 5v5 matches, and a 5-round balance pass.
 
 ## 2026-12-18 23:41 UTC — Custom Lobbies, Start Boxes & Lobby Chat
+<!-- feature -->
 - Added full Custom Multiplayer Lobbies with a visual map browser, searchable game options, custom unit toggles, FFA support, and saved lobby presets.
 - Added interactive Start Box drawing (including Shift-lasso custom shapes), live spectator joining, floating lobby chat, and automatic launcher version checks.
 
 ## 2026-12-18 01:44 UTC — Replay Resume & One-Click Launcher
+<!-- feature -->
 - Launched Within Reason with BAR Replay Resume so groups can pick any timestamp from a past match, claim player slots (with BARb AI filling unclaimed spots), and jump back into live play.
 - Released the Windows and Linux Within Reason Launcher for one-click game launches and automatic map downloads without touching your regular BAR install.

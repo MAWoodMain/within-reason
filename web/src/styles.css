@@ -4069,21 +4069,13 @@ body {
   min-inline-size: 0;
 }
 
-.changelog-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
 .changelog-subtitle {
   font-family: var(--font-display);
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--accent);
 }
 
 .changelog-list {
@@ -4091,8 +4083,7 @@ body {
   --changelog-scrollbar-track: var(--scrollbar-track);
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
-  max-block-size: min(640px, 68dvh);
+  max-block-size: min(640px, 76dvh);
   overflow-y: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
@@ -4120,25 +4111,95 @@ body {
   }
 }
 
-.changelog-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.7rem 0.8rem;
+.changelog-list > * {
+  flex: none;
+}
+
+.changelog-highlights {
+  padding: 0.8rem 0.85rem 0.1rem;
+  margin-bottom: 0.5rem;
+  border-radius: var(--radius);
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-inline-start: 3px solid var(--border-control);
+}
+
+.changelog-group + .changelog-group,
+.changelog-entry + .changelog-entry {
+  border-top: 1px solid var(--border);
+}
+
+.changelog-list summary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.25rem 0.8rem;
+  padding: 0.7rem 0.25rem;
+  cursor: pointer;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.changelog-list summary::-webkit-details-marker {
+  display: none;
+}
+
+.changelog-list summary::after {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid var(--text-muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  margin-right: 0.2rem;
+  grid-row: 1 / -1;
+  grid-column: -2;
+}
+
+.changelog-list details[open] > summary::after {
+  transform: rotate(45deg);
+  border-color: var(--accent);
+}
+
+.changelog-list summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.changelog-list summary:hover,
+.changelog-list summary:hover h3 {
+  color: var(--accent-hover);
+}
+
+.changelog-group > summary {
+  grid-template-columns: 1fr auto auto;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.changelog-count {
+  font: 0.76rem var(--font-mono);
+  color: var(--text-muted);
+  text-align: center;
+  min-width: 1.8rem;
+  padding: 0.15rem 0.35rem;
+  background: var(--bg-card);
   border-radius: var(--radius);
 }
 
-.changelog-entry.is-latest {
-  border-inline-start-color: var(--accent);
+.changelog-group[open] > summary {
+  color: var(--accent);
 }
 
-.changelog-entry-header {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
+.changelog-group .changelog-entry {
+  margin-inline-start: 0.75rem;
+}
+
+.changelog-entry summary {
+  grid-template-rows: auto auto;
+}
+
+.changelog-entry details[open] {
+  padding-bottom: 0.8rem;
 }
 
 .changelog-entry-title {
@@ -4420,10 +4481,6 @@ body {
 @media (max-width: 980px) {
   .room-browser-main-grid {
     grid-template-columns: 1fr;
-  }
-
-  .changelog-list {
-    max-block-size: min(440px, 60dvh);
   }
 }
 

@@ -20,6 +20,7 @@ describe('changelog parser, validator, and formatter', () => {
       '- Run multiple matches at once when extra servers are available.',
       '',
       '## 2026-12-20 20:42 UTC — Balance Update',
+      '<!-- balance -->',
       '- Rebalanced late-game Tower Defense waves and turret damage.',
       '',
     ].join('\r\n');
@@ -35,6 +36,7 @@ describe('changelog parser, validator, and formatter', () => {
         isoTimestamp: '2026-12-20T22:57Z',
         utcLabel: '2026-12-20 22:57 UTC',
         epochMs: Date.UTC(2026, 11, 20, 22, 57),
+        category: 'improvement',
         title: 'Multi-Lobby Browser',
         changes: [
           'Browse and join live lobbies directly from the home page.',
@@ -45,12 +47,24 @@ describe('changelog parser, validator, and formatter', () => {
         isoTimestamp: '2026-12-20T20:42Z',
         utcLabel: '2026-12-20 20:42 UTC',
         epochMs: Date.UTC(2026, 11, 20, 20, 42),
+        category: 'balance',
         title: 'Balance Update',
         changes: [
           'Rebalanced late-game Tower Defense waves and turret damage.',
         ],
       },
     ]);
+  });
+
+  it('rejects unknown, duplicate and misplaced categories', () => {
+    for (const body of [
+      ['<!-- typo -->', '- Note'],
+      ['<!-- fix -->', '<!-- feature -->', '- Note'],
+      ['- Note', '<!-- balance -->'],
+    ]) {
+      const raw = ['## 2026-12-20 22:57 UTC — Update', ...body].join('\n');
+      expect(validateChangelogMarkdown(raw).valid).toBe(false);
+    }
   });
 
   it('rejects timestamps with seconds, missing UTC, or impossible calendar dates', () => {
