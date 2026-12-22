@@ -37,7 +37,7 @@ TOWERS = (
     Tower("Spring Needle", "Fast single shots against ground runners.",
           "basic", 90, 2, 435, 55, 0.36, 8, 1650),
     Tower("Spool Spinner", "Rapid bursts against tight ground packs.",
-          "splash", 180, 2, 285, 92, 0.56, 106, 980),
+          "splash", 180, 2, 350, 92, 0.56, 106, 980),
     Tower("Confetti Mortar", "Long arcing shots scatter wide bursts of confetti.",
           "splash", 300, 3, 720, 440, 1.35, 166, 450),
     Tower("Rivet Press", "Heavy single hits punch through armored floats.",

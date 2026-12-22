@@ -67,7 +67,9 @@ export function experiment(root, options) {
       horde ? `classicBalance and { lateGrowth = ${growth}, midBounty = ${bounty}, earlyXp = ${xp} } or nil` : 'nil');
   }
   if (sky) {
-    if (variant === 'reach') patch('units/zzz_skyfair_spoolspinner.lua', 'range = 285', 'range = 350');
+    if (variant !== 'current') {
+      patch('units/zzz_skyfair_spoolspinner.lua', /range = [0-9]+/, variant === 'reach' ? 'range = 350' : 'range = 285');
+    }
     // Explicit references allow comparison after a winning variant ships.
     if (!['base','flat','fast','lead','264','275','combined','combined264','current','lance','paired','press','spinner','reach'].includes(variant))
       throw Error('Unknown Skyfair experiment');

@@ -43,7 +43,7 @@ return {
       launcher = {
         name = "Spool Spinner",
         weapontype = "BeamLaser",
-        range = 285,
+        range = 350,
         reloadtime = 0.56,
         weaponvelocity = 980,
         areaofeffect = 106,

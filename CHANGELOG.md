@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 15:49 UTC — Skyfair Spool Spinner Range
+- Spool Spinners can hit ground packs from 350 range, up from 285. Their cost and damage per shot stay the same.
+
 ## 2026-12-22 15:47 UTC — Classic Endless Wave Balance
 - On Normal with all Classic towers and enemy types enabled, towers earn 25% more damage XP until rank 3. Enemies pay about 8% less metal on waves 20 through 30.
 - After wave 30, enemy health grows by 12% per wave instead of 16%. Regular ground groups gradually grow by up to 10%, with the bounty shared across the larger group.

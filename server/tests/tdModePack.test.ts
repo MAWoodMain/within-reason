@@ -847,6 +847,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       assert.ok(overlay(ref,'zzz_td_catalog').includes('classicBalance = nil,'));
       assert.equal(overlay(run('mixed','current'),'zzz_td_catalog'), undefined);
       assert.ok(overlay(run('mixed','horde13'),'zzz_td_catalog').includes('lateGrowth = 1.13, midBounty = 1, earlyXp = 1'));
+      assert.ok(overlay(run('sky','spinner'),'zzz_skyfair_spoolspinner').includes('range = 285'));
       assert.ok(overlay(run('sky','reach'),'zzz_skyfair_spoolspinner').includes('range = 350'));
       assert.throws(() => run('mixed', 'emp25'));
       assert.throws(() => run('mixed', 'flat'));
