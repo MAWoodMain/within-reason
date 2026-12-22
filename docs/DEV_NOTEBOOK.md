@@ -388,3 +388,10 @@ A concise, high-level blow-by-blow log of how `bar-resume` was designed and buil
   - Placed a scrollable **What's New** `<aside>` panel alongside **Active Lobbies** in `.room-browser-main-grid` (`minmax(0, 1fr) 360px`, stacking cleanly below `980px`) with accessible `<article>` / `<time datetime>` markup, `scrollbar-gutter: stable`, `overscroll-behavior: contain`, high-contrast scrollbar overrides, and `forced-colors` support.
 - **Agent Docs & Verification (`AGENTS.md`, `HANDOFF.md`, `web/tests/changelog.test.ts`, `web/tests/roomBrowser.test.ts`):**
   - Updated `AGENTS.md` and `HANDOFF.md` to require future player-visible changes to prepend a timestamped, player-understandable entry to `CHANGELOG.md` (format- and order-checked by `npm test`).
+
+## 2026-12-22 — Durable user metrics
+
+Added SQLite match records, event capture and startup archive import.
+The admin portal and reporting CLI provide player history and versioned TD
+rankings. Docker and CI now use Node 26. The telemetry guide covers storage,
+identity limitations, authentication and filters.

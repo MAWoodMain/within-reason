@@ -801,3 +801,46 @@
   background: var(--red-bg);
   color: #fecdd3;
 }
+
+.admin-metrics {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 1rem;
+  min-width: 0;
+}
+
+.admin-metrics .admin-filter-bar {
+  align-items: end;
+}
+
+.admin-metrics label:not(.admin-filter-toggle) {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+}
+
+.admin-metrics .input {
+  width: auto;
+  max-width: 100%;
+  min-height: 36px;
+}
+
+.metrics-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0.8rem;
+  font-size: 0.85rem;
+}
+
+.metrics-kpis strong {
+  display: block;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics-modified {
+  color: #f7c474;
+  cursor: help;
+  font-size: 0.8rem;
+}

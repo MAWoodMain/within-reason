@@ -1063,3 +1063,36 @@ export function getAdminMatchLogUrl(matchId: string): string {
 export function getAdminMatchScriptUrl(matchId: string): string {
   return `/api/admin/matches/${encodeURIComponent(matchId)}/script`;
 }
+
+async function metricsRequest<T>(
+  endpoint: string,
+  query: URLSearchParams,
+): Promise<T> {
+  const res = await fetch('/api/admin/metrics/' + endpoint + '?' + query, {
+    credentials: 'same-origin',
+  });
+  return parseJsonResponse<T>(res);
+}
+export const fetchAdminMetricsOverview = (days = 30) =>
+  metricsRequest<import('@within-reason/shared').MetricsOverviewResponse>(
+    'overview',
+    new URLSearchParams({ days: String(days) }),
+  );
+export const fetchAdminMetricsPlayers = (q: URLSearchParams) =>
+  metricsRequest<import('@within-reason/shared').MetricsPlayersResponse>(
+    'players',
+    q,
+  );
+export const fetchAdminMetricsPlayerDetail = (
+  name: string,
+  q: URLSearchParams,
+) =>
+  metricsRequest<import('@within-reason/shared').MetricsPlayerDetail>(
+    'players/' + encodeURIComponent(name),
+    q,
+  );
+export const fetchAdminTdLeaderboard = (q: URLSearchParams) =>
+  metricsRequest<import('@within-reason/shared').TdLeaderboardResponse>(
+    'leaderboards/td',
+    q,
+  );

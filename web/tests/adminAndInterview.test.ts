@@ -2483,3 +2483,81 @@ describe('PostGameInterview server expiration guard', () => {
     expect(rootNode.children).toHaveLength(0);
   });
 });
+
+it('opens player history from a versioned TD squad and follows the archive link', async () => {
+  const { root } = createFakeDom();
+  const view = root as unknown as FakeNode;
+  const player = {
+    displayName: 'Cool Player',
+    playerKey: 'cool_player',
+    matchesPlayed: 1,
+    modeBreakdown: { td: 1 },
+  };
+  const match = {
+    matchId: 'game',
+    startedAt: new Date().toISOString(),
+    hasArchive: true,
+    teammates: [],
+    opponents: [],
+    players: ['Cool Player'],
+    tdStandardRules: true,
+  };
+  const calls: string[] = [];
+  globalThis.fetch = vi.fn<typeof fetch>(async (url) => {
+    const path = String(url);
+    calls.push(path);
+    if (path.endsWith('/auth/status'))
+      return Response.json({ configured: true, authenticated: true });
+    if (path.includes('/leaderboards/td'))
+      return Response.json({ packVersions: ['td-v2', 'td-v1'], runs: [match] });
+    if (path.includes('/metrics/overview'))
+      return Response.json({ modes: [], totalPlayers: 1 });
+    if (path.includes('/metrics/players/'))
+      return Response.json({
+        player,
+        matches: [match],
+        modes: [],
+        events: [],
+        maps: [],
+        teammates: [],
+        opponents: [],
+      });
+    if (path.includes('/metrics/players?'))
+      return Response.json({ players: [player], total: 1 });
+    if (path.includes('/matches?'))
+      return Response.json({ matches: [], total: 0 });
+    if (path.endsWith('/storage'))
+      return Response.json({ usedBytes: 0, maxBytes: 100 });
+    if (path.includes('/analytics/'))
+      return Response.json({
+        avgFunRating: null,
+        reportCategoryCounts: {},
+        difficultyCounts: {},
+      });
+    return Response.json({ message: 'Expired' }, { status: 404 });
+  });
+  const portal = new AdminPortal(root);
+  try {
+    await portal.init();
+    view.querySelector('.admin-tab-players')?.click();
+    await flushMicrotasks();
+    expect(collectText(view)).toContain('Cool Player');
+    view.querySelector('.admin-tab-td')?.click();
+    await flushMicrotasks();
+    expect(
+      calls.some(
+        (u) =>
+          u.includes('packVersion=td-v2') &&
+          u.includes('standardRulesOnly=true'),
+      ),
+    ).toBe(true);
+    view.querySelector('.metric-player')?.click();
+    await flushMicrotasks();
+    expect(collectText(view)).toContain('Recent matches');
+    findNodes(view, (n) => n.textContent === 'Open match')[0].click();
+    await flushMicrotasks();
+    expect(calls).toContain('/api/admin/matches/game');
+  } finally {
+    portal.destroy();
+  }
+});

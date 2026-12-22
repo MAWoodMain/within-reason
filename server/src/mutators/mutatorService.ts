@@ -32,6 +32,7 @@ import {
 import { buildDeterministicZip, type ZipEntryInput } from './zipBuilder.js';
 
 export interface BuiltMutatorArchive {
+  version?: string;
   spec: MutatorArchiveSpec;
   archivePath: string;
   buffer: Buffer;
@@ -72,6 +73,7 @@ interface ResolvedUnitEntry {
 }
 
 interface CachedBuildEntry {
+  version?: string;
   id: string;
   name: string;
   fileName: string;
@@ -1548,6 +1550,7 @@ function buildArchiveResult(
       downloadUrl: `/api/rooms/${encodeURIComponent(roomId)}/mutators/${encodeURIComponent(cached.id)}.sdz`,
       gameType: cached.gameType,
     },
+    version: cached.version,
     archivePath: cached.archivePath,
     buffer: cached.buffer,
   };
@@ -2397,6 +2400,7 @@ export class MutatorService {
       name: meta.name,
       fileName: `${meta.filePrefix}_${shortHash}.sdz`,
       sha256,
+      version: meta.version,
       gameType: `${meta.name} ${meta.version}`,
       archivePath,
       buffer,

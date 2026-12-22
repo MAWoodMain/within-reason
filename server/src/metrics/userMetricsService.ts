@@ -37,6 +37,7 @@ export interface Settings extends Partial<
     | 'tierStart'
   >
 > {
+  baseGameType?: string;
   modePackId?: string;
   modePackVersion?: string;
   players: Slot[];
@@ -84,7 +85,7 @@ export class UserMetricsService {
     );
   }
   close() {
-    this.db.close();
+    if (this.db.isOpen) this.db.close();
   }
   hash(session?: string | null) {
     return session
@@ -278,13 +279,17 @@ export class UserMetricsService {
       game_mode: m.gameMode,
       map_name: m.mapName,
       engine_version: m.engineVersion,
-      game_type: m.gameType,
+      game_type: s.baseGameType ?? m.gameType,
       mode_pack_id:
         s.modePackId ??
         (td ? 'tower-defense' : m.gameMode === 'moba' ? 'moba-rift' : null),
       mode_pack_version:
         s.modePackVersion ??
-        (m.gameMode === 'standard' ? null : 'legacy-unknown'),
+        (m.gameMode === 'standard'
+          ? null
+          : (m.gameType?.match(
+              td ? /\b(td-v[\w.-]+)$/ : /\b(moba-v[\w.-]+)$/,
+            )?.[1] ?? 'legacy-unknown')),
       git_sha: m.gitSha,
       mutator_archive_id: m.mutatorArchiveId,
       mutator_sha256: m.mutatorSha256,
@@ -311,8 +316,27 @@ export class UserMetricsService {
       td_rule_modifiers_json: modifiers ? JSON.stringify(modifiers) : null,
       moba_commander_mode: opts.moba_commander_mode,
     });
+    const teamOptions = (value?: string) =>
+      new Map(
+        value?.split(',').map((pair) => {
+          const [team, option] = pair.split(':');
+          return [Number(team), option];
+        }),
+      );
+    const lanes = teamOptions(opts.moba_team_lanes ?? opts.td_team_lanes);
+    const branches = teamOptions(opts.zzz_tier_start_team_branches);
     s.players.forEach((p, i) =>
-      this.slot(m.matchId, p, i, m.startedAt, legacy),
+      this.slot(
+        m.matchId,
+        {
+          ...p,
+          lane: p.lane ?? lanes.get(p.teamId ?? -1),
+          startBranch: p.startBranch ?? branches.get(p.teamId ?? -1),
+        },
+        i,
+        m.startedAt,
+        legacy,
+      ),
     );
   }
   start(m: Start) {

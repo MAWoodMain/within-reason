@@ -817,12 +817,22 @@ export class MatchReportingSession {
   }
 
   joined(num: number, name: string): void {
-    this.metrics?.join(this.metricsId, num, name, new Date(this.nowMs()).toISOString(),
-      this.metadata.spectatorHash?.(name));
+    this.metrics?.join(
+      this.metricsId,
+      num,
+      name,
+      new Date(this.nowMs()).toISOString(),
+      this.metadata.spectatorHash?.(name),
+    );
   }
 
   departed(num: number, reason?: number): void {
-    this.metrics?.leave(this.metricsId, num, new Date(this.nowMs()).toISOString(), reason);
+    this.metrics?.leave(
+      this.metricsId,
+      num,
+      new Date(this.nowMs()).toISOString(),
+      reason,
+    );
   }
 
   markLive(demoName?: string): void {
@@ -854,7 +864,7 @@ export class MatchReportingSession {
     );
 
     this.metricsId = generatedId;
-    this.metrics?.start({...this.metadata, matchId: generatedId, startedAt});
+    this.metrics?.start({ ...this.metadata, matchId: generatedId, startedAt });
     this.startPromise = this.archiveService
       .startMatchSession({
         matchId: generatedId,
@@ -1290,7 +1300,13 @@ export class MatchReportingSession {
         ? Math.max(0, (endMs - this.liveStartedAtMs) / 1000)
         : (this.latestTelemetry?.durationSec ?? 0);
     const outcome = this.deriveOutcome('LIVE', 'Match ended cleanly');
-    this.metrics?.finish(this.metricsId, endedAt, durationSec, outcome, this.latestTelemetry);
+    this.metrics?.finish(
+      this.metricsId,
+      endedAt,
+      durationSec,
+      outcome,
+      this.latestTelemetry,
+    );
     if (!startId) return null;
 
     try {
@@ -1312,7 +1328,12 @@ export class MatchReportingSession {
       return null;
     }
 
-    return this.buildCompletedMatchSummary(startId, endMs, outcome, durationSec);
+    return this.buildCompletedMatchSummary(
+      startId,
+      endMs,
+      outcome,
+      durationSec,
+    );
   }
 
   async finalize(params: {
@@ -1340,8 +1361,17 @@ export class MatchReportingSession {
         ? Math.max(0, (durationEndMs - this.liveStartedAtMs) / 1000)
         : (this.latestTelemetry?.durationSec ?? 0);
 
-    const outcome = this.deriveOutcome(params.finalStatus, params.detailOrError);
-    this.metrics?.finish(this.metricsId, new Date(durationEndMs).toISOString(), durationSec, outcome, this.latestTelemetry);
+    const outcome = this.deriveOutcome(
+      params.finalStatus,
+      params.detailOrError,
+    );
+    this.metrics?.finish(
+      this.metricsId,
+      new Date(durationEndMs).toISOString(),
+      durationSec,
+      outcome,
+      this.latestTelemetry,
+    );
 
     if (startId) {
       try {

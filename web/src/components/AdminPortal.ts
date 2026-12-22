@@ -1,3 +1,4 @@
+import { AdminMetrics } from './AdminMetrics.js';
 import {
   type AdminAnalyticsSummary,
   type AdminLiveRoomSummary,
@@ -293,6 +294,30 @@ export class AdminPortal {
   private selectedReportId: string | null = null;
   private copyStatusTimer: number | null = null;
 
+  private metricsView?: AdminMetrics;
+  private tab = 'matches';
+
+  private switchTab(tab: string, player?: string): void {
+    this.tab = tab;
+    this.metricsView = undefined;
+    if (tab !== 'matches') {
+      this.clearLiveRoomsTimer();
+      this.metricsView = new AdminMetrics(
+        tab === 'td',
+        async id => {
+          this.switchTab('matches');
+          await this.selectMatch(id);
+          this.root.querySelector('.admin-detail-panel')?.scrollIntoView?.();
+        },
+        name => this.switchTab('players', name),
+        player,
+      );
+    } else {
+      this.scheduleLiveRoomsRefresh();
+    }
+    this.render();
+  }
+
   private dashboardRequestSeq = 0;
   private detailRequestSeq = 0;
 
@@ -330,6 +355,7 @@ export class AdminPortal {
     if (
       this.destroyed ||
       !this.authenticated ||
+      this.metricsView ||
       !this.liveRoomsAutoRefresh ||
       typeof window === 'undefined'
     ) {
@@ -538,6 +564,8 @@ export class AdminPortal {
   }
 
   private async handleLogout(): Promise<void> {
+    this.metricsView = undefined;
+    this.tab = 'matches';
     this.dashboardRequestSeq += 1;
     this.detailRequestSeq += 1;
     this.liveRoomsRequestSeq += 1;
@@ -830,6 +858,30 @@ export class AdminPortal {
         );
       }
       container.append(authPanel);
+      this.root.append(container);
+      return;
+    }
+
+    const tabs = el('nav', {
+      className: 'admin-filter-bar',
+      attrs: { 'aria-label': 'Admin views' },
+    });
+    for (const [id, text] of [
+      ['matches', 'Matches & Telemetry'],
+      ['players', 'Players'],
+      ['td', 'TD Leaderboard'],
+    ]) {
+      const tab = el('button', {
+        className: `btn btn-sm btn-${this.tab === id ? 'primary' : 'secondary'} admin-tab-${id}`,
+        text,
+        attrs: { type: 'button', 'aria-pressed': String(this.tab === id) },
+      });
+      tab.addEventListener('click', () => this.switchTab(id));
+      tabs.append(tab);
+    }
+    container.append(tabs);
+    if (this.metricsView) {
+      container.append(this.metricsView.root);
       this.root.append(container);
       return;
     }

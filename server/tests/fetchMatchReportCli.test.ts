@@ -596,3 +596,43 @@ describe('fetch-match-report CLI helper', () => {
     });
   });
 });
+
+it('encodes player names and uses standard TD rules unless explicitly overridden', async () => {
+  const fetcher = vi.fn(async (_url: string) => Response.json({ runs: [] }));
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    for (const args of [
+      ['--player', 'Cool Player'],
+      ['--td-leaderboard'],
+      ['--td-leaderboard', '--pack-version', 'td-v1', '--include-modified'],
+    ]) {
+      expect(
+        await runCli(
+          [...args, '--json'],
+          { WITHIN_REASON_ADMIN_TOKEN: 'test' },
+          process.cwd(),
+          fetcher,
+        ),
+      ).toBe(0);
+    }
+    const urls = fetcher.mock.calls.map(([url]) => new URL(url));
+    expect(urls[0].pathname).toBe('/api/admin/metrics/players/Cool%20Player');
+    expect(urls[1].searchParams.get('standardRulesOnly')).toBe('true');
+    expect(urls[2].searchParams.get('standardRulesOnly')).toBe('false');
+    expect(urls[2].searchParams.get('packVersion')).toBe('td-v1');
+    expect(
+      parseCliArgs([
+        '--players',
+        '--mode',
+        'standard',
+        '--sort',
+        'playtime',
+        '--days',
+        '30',
+      ]).options.sort,
+    ).toBe('playtime');
+    expect(() => parseCliArgs(['--players', '--list'])).toThrow();
+  } finally {
+    log.mockRestore();
+  }
+});

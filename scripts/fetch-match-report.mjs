@@ -180,6 +180,17 @@ export function parseCliArgs(args) {
     if (arg === '--help' || arg === '-h') {
       command = 'help';
       options.help = true;
+    } else if (arg === '--players' || arg === '--td-leaderboard') {
+      setCommand(arg.slice(2));
+    } else if (arg === '--player') {
+      setCommand('player');
+      options.player = readValue(arg, i++);
+    } else if (arg === '--include-modified') {
+      options.includeModified = true;
+    } else if (['--pack-version', '--difficulty', '--layout', '--wave-preset',
+                '--creep-pack', '--sort', '--search', '--min-humans', '--max-humans', '--offset'].includes(arg)) {
+      const key = arg.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      options[key] = readValue(arg, i++);
     } else if (arg === '--list') {
       setCommand('list');
     } else if (arg === '--summary') {
@@ -250,6 +261,12 @@ USAGE:
   node scripts/fetch-match-report.mjs <COMMAND> [options]
 
 COMMANDS:
+  --players                   Player totals [--search name] [--sort matches|lastSeen|playtime|wins]
+  --player <name>             Player stats and recent matches
+  --td-leaderboard            Rank TD runs [--pack-version v] [--difficulty d] [--layout l]
+                              [--wave-preset p] [--creep-pack p] [--include-modified]
+                              [--min-humans n] [--max-humans n]
+  --offset <N>                Skip the first N metrics results
   --list                      List archived matches
   --summary                   Show telemetry & interview summary analytics
   --inspect <matchId>         Inspect detailed match report, telemetry & interviews
@@ -509,6 +526,46 @@ export async function runCli(
   };
 
   try {
+    if (['players', 'player', 'td-leaderboard'].includes(command)) {
+      const { mode, days, sort, search, limit, offset, packVersion, difficulty,
+        layout, wavePreset, creepPack, minHumans, maxHumans } = options;
+      const leaderboard = command === 'td-leaderboard';
+      const endpoint = leaderboard ? 'leaderboards/td' : command === 'player'
+        ? 'players/' + encodeURIComponent(options.player) : 'players';
+      const query = leaderboard
+        ? { packVersion, difficulty, layout, wavePreset, creepPack, minHumans, maxHumans,
+            standardRulesOnly: !options.includeModified, limit, offset }
+        : { mode, days, sort, search, limit, offset };
+      const endpointUrl = buildApiUrl(url, '/api/admin/metrics/' + endpoint, query);
+      const res = await fetchImpl(endpointUrl, { headers: jsonHeaders });
+      if (!res.ok) {
+        console.error(`Error: HTTP ${res.status} - ${formatErrorBody(await res.text(), token)}`);
+        return 1;
+      }
+      const data = await res.json();
+      if (options.json) {
+        console.log(JSON.stringify(data, null, 2));
+      } else if (leaderboard) {
+        console.table(data.runs.map((r, i) => ({
+          rank: Number(offset ?? 0) + i + 1, squad: r.players.join(', '), wave: r.waveReached,
+          lives: r.livesRemaining, outcome: r.outcomeResult || r.outcomeStatus,
+          seconds: r.durationSec, version: r.modePackVersion, difficulty: r.tdDifficulty,
+          layout: r.tdLayout, preset: r.tdWavePreset, rules: r.tdRuleModifiers.join(', ') || 'standard',
+          match: r.matchId,
+        })));
+      } else {
+        console.table((data.players ?? [data.player]).map(p => ({
+          player: p.displayName, played: p.matchesPlayed, watched: p.matchesSpectated,
+          wins: p.wins, losses: p.losses, draws: p.draws, hours: (p.totalDurationSec / 3600).toFixed(1),
+          mode: p.favoriteMode, map: p.favoriteMap, lastSeen: p.lastSeenAt,
+        })));
+        if (data.matches) console.table(data.matches.map(m => ({
+          date: m.startedAt, mode: m.mode, map: m.mapName, result: m.result,
+          seconds: m.durationSec, settings: m.settings, match: m.matchId,
+        })));
+      }
+      return 0;
+    }
     if (command === 'list') {
       const query = {
         mode: options.mode,
