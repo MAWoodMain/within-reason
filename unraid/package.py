@@ -4,7 +4,7 @@ from xml.etree import ElementTree
 
 root = Path(__file__).resolve().parent
 name = "within-reason-updater"
-version = "2026.12.22.1"
+version = "2026.12.22.2"
 url = f"https://raw.githubusercontent.com/MAWoodMain/within-reason/master/unraid/{name}.plg"
 page = "WithinReasonUpdater.page"
 install = f"""#!/bin/bash
@@ -14,12 +14,12 @@ ui=/usr/local/emhttp/plugins/{name}
 flash=/boot/config/plugins/{name}
 mkdir -p "$base" "$ui" "$flash"
 """
-for file in ["worker", "probe.js", "create.jq", page]:
+for file in ["worker", "instance", "discover.jq", "probe.js", "create.jq", page]:
     directory = "ui" if file == page else "base"
     install += f'cat > "${directory}/{file}" <<\'END_WR_FILE\'\n'
     install += (root / file).read_text() + "END_WR_FILE\n"
 install += f"""if [ ! -f "$flash/{name}.cfg" ]; then
-  printf 'MODE="monitor"\\nIDLE="300"\\n' > "$flash/{name}.cfg"
+  printf 'MODE="paused"\\nIDLE="300"\\n' > "$flash/{name}.cfg"
 fi
 echo '* * * * * /bin/bash /usr/local/lib/{name}/worker >/dev/null 2>&1' > "$flash/{name}.cron"
 # Unraid registers the plugin symlink after the install script exits.
@@ -36,14 +36,14 @@ xml = f"""<?xml version="1.0" standalone="yes"?>
 <CHANGES>
 ## Within Reason Updater
 ### {version}
-- Monitor and deploy idle Within Reason releases with health checks and rollback.
+- Discover local Within Reason containers and opt in separately per image and container.
 </CHANGES>
 <FILE Run="/bin/bash"><INLINE><![CDATA[
 {install}]]></INLINE></FILE>
 <FILE Run="/bin/bash" Method="remove"><INLINE><![CDATA[
 rm -f /boot/config/plugins/{name}/{name}.cron
 update_cron
-rm -f /usr/local/lib/{name}/{{worker,probe.js,create.jq}}
+rm -f /usr/local/lib/{name}/{{worker,instance,discover.jq,probe.js,create.jq}}
 rm -f /usr/local/emhttp/plugins/{name}/{page}
 rmdir /usr/local/lib/{name} /usr/local/emhttp/plugins/{name} || true
 ]]></INLINE></FILE>

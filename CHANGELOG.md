@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 16:09 UTC — Separate updates for each Unraid server
+- Hosts can choose which Within Reason servers and forks update automatically and how long each must sit idle.
+
 ## 2026-12-22 15:53 UTC — Idle server updates
 - During automatic updates, the server briefly pauses lobby creation and joins after everyone has left.
 

@@ -2,151 +2,28 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
-name=within-reason
-repo=ghcr.io/mawoodmain/within-reason
-plugin=within-reason-updater
-state=/var/run/$plugin
-flash=/boot/config/plugins/$plugin
-mkdir -p "$state"
-exec 9>"$state/lock"
-flock -n 9 || exit 0
-now=$(date +%s)
-details=''
-status() {
-  printf '%s\n%s\n%s\n' "$(date '+%F %T')" "$1" "$details" > "$state/next"
-  mv "$state/next" "$state/status"
-}
-finish() { status "$1"; exit 0; }
-notify() {
-  printf '%s  %s\n' "$(date '+%F %T')" "$2" >> "$state/history"
-  /usr/local/emhttp/webGui/scripts/notify -e 'Within Reason' -s "$2" -i "$1" || :
-}
-setting() { sed -n "s/^${1}=\"*\\([a-z0-9]*\\)\"*$/\\1/p" "$flash/$plugin.cfg" 2>/dev/null || :; }
-mode=$(setting MODE)
-idle=$(setting IDLE)
-case "$idle" in 300|600|900|1800) ;; *) idle=300;; esac
-[[ $mode != paused ]] || finish Paused
-[[ $(grep -c '^mdState="STARTED"' /var/local/emhttp/var.ini) == 1 ]] || finish 'Waiting for array'
-command -v jq >/dev/null || finish 'Missing jq'
-probe() { timeout 15 docker exec -i "$1" node - "$2" "$idle" < probe.js; }
-healthy() { [[ $(docker inspect -f '{{.State.Health.Status}}' "$1") == healthy ]]; }
-trap 'status "Check failed. No update confirmed."' ERR
-if docker container inspect "$name-previous" &>/dev/null; then
-  finish 'Interrupted deployment. Inspect within-reason-previous before continuing.'
-fi
-read -r id old source protocol < <(docker inspect -f '{{.Id}} {{.Image}} {{.Config.Image}} {{index .Config.Labels "me.mawood.within-reason.maintenance"}}' "$name") || finish 'Container unavailable'
-[[ $source == "$repo" || $source == "$repo:latest" ]] || finish 'Unexpected image repository or pinned tag'
-healthy "$id" || finish 'Waiting for healthy container'
-info=$(probe "$id" status) || finish 'Cannot read lobby status. Check server admin configuration.'
-[[ $info =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [01]$ ]] || finish 'Invalid lobby status'
-read -r rooms players games busy <<< "$info"
-details="Rooms $rooms · Connected $players · Reserved $games · Running ${old:7:12}"
-# Record consecutive empty samples for the one-time upgrade from a pre-lock server.
-read -r seen since last 2>/dev/null < "$state/empty" || { seen=-; since=0; last=0; }
-if (( rooms || games || busy || now-last > 100 || last > now )) || [[ $id != "$seen" ]]; then since=$now; fi
-echo "$id $since $now" > "$state/empty"
-checked=$(cat "$state/checked" 2>/dev/null || echo 0)
-if (( now-checked >= 300 || now < checked )); then
-  status 'Checking GHCR and downloading changes'
-  timeout 900 docker pull "$repo:latest" >/dev/null || finish 'GHCR pull failed. Will retry.'
-  date +%s > "$state/checked"
-  (( $(date +%s)-now <= 60 )) || finish 'Download completed. Rechecking activity next minute.'
-fi
-target=$(docker image inspect -f '{{.Id}}' "$repo:latest")
-[[ $target =~ ^sha256:[a-f0-9]{64}$ ]] || finish 'Invalid image ID'
-[[ $old != "$target" ]] || finish 'Up to date'
-details+=" · Available ${target:7:12}"
-[[ $mode == auto ]] || finish 'Monitoring only. New image available.'
-[[ $(cat "$flash/quarantine" 2>/dev/null || :) != "$target" ]] || finish 'Failed image quarantined'
-(( !busy )) || finish 'Waiting for players or games'
-if [[ $protocol != 1 ]] && (( rooms || now-since < idle )); then
-  finish 'Waiting for consecutive empty lobby checks'
-fi
-
-# Stream the configuration to Docker over stdin. It contains secrets.
-create_body() {
-  { docker container inspect "$id" && docker image inspect "$old" && docker image inspect "$target"; } |
-    jq -sce --arg image "$repo:latest" --arg until "$(( ($(date +%s)+240)*1000 ))" -f create.jq
-}
-body=$(create_body) || finish 'Unsupported container configuration or protocol downgrade'
-nextProtocol=$(docker image inspect -f '{{index .Config.Labels "me.mawood.within-reason.maintenance"}}' "$target")
-verify() {
-  healthy "$candidate" || return 1
-  if [[ $nextProtocol == 1 ]]; then
-    probe "$candidate" verify
-  else
-    probe "$candidate" status >/dev/null
+root=/var/run/within-reason-updater
+mkdir -p "$root"
+exec 8>"$root/discovery.lock"
+flock -n 8 || exit 0
+[[ $(grep -c '^mdState="STARTED"' /var/local/emhttp/var.ini) == 1 ]] || exit 0
+# Read metadata only. Do not execute anything in a newly discovered container.
+docker container ls -aq --no-trunc | xargs -r docker container inspect |
+  jq -r -f discover.jq > "$root/candidates"
+while IFS=$'\t' read -r name source status why; do
+  key=$(printf '%s\n%s' "$name" "$source" | sha256sum | cut -d' ' -f1)
+  printf '%s\t%s\t%s\t%s\t%s\n' "$key" "$name" "$source" "$status" "$why"
+done < "$root/candidates" > "$root/inventory.new"
+mv "$root/inventory.new" "$root/inventory"
+# Independent locks let a long download in one instance overlap another check.
+jobs_to_wait=()
+while IFS=$'\t' read -r key name source status why; do
+  if [[ $status == running ]]; then
+    /bin/bash instance "$key" "$name" "$source" 8>&- &
+    jobs_to_wait+=("$!")
   fi
-}
-[[ $(setting MODE) == auto ]] || finish 'Automatic updates disabled'
-[[ $(docker inspect -f '{{.Id}}' "$name") == "$id" ]] || finish 'Container changed'
-[[ $(docker image inspect -f '{{.Id}}' "$repo:latest") == "$target" ]] || finish 'Image changed'
-status 'Checking final idle state'
-if [[ $protocol == 1 ]]; then
-  probe "$id" lock || finish 'Waiting for server quiet period or maintenance permission'
-else
-  probe "$id" bootstrap || finish 'Legacy upgrade deferred'
-fi
-
-candidate=''
-rollback() {
-  trap - EXIT
-  set +e
-  echo "$target" > "$flash/quarantine"
-  if [[ $candidate =~ ^[a-f0-9]{64}$ ]]; then
-    # A pre-protocol build can accept players as soon as it starts. Never
-    # force-remove it if there is a lobby or we cannot establish inactivity.
-    if [[ $nextProtocol != 1 && $(docker inspect -f '{{.State.Running}}' "$candidate") != false ]] &&
-       ! probe "$candidate" bootstrap; then
-      status 'Unconfirmed legacy replacement. Preserved both containers for review.'
-      notify alert 'Within Reason needs review. Cannot prove replacement idle.'
-      exit 1
-    fi
-    docker rm -f "$candidate" >/dev/null || { notify alert 'Rollback blocked. Check replacement container.'; exit 1; }
-  fi
-  if [[ $(docker inspect -f '{{.Name}}' "$id") == "/$name-previous" ]]; then
-    docker rename "$id" "$name"
-  fi
-  docker start "$id" >/dev/null
-  for ((i=0;i<30;i++)); do
-    if healthy "$id" && probe "$id" status >/dev/null; then
-      status 'Rolled back. Failed image quarantined.'
-      notify warning "Within Reason restored after failed update ${target:7:12}"
-      exit 1
-    fi
-    sleep 4
-  done
-  status 'Rollback needs attention'
-  notify alert 'Within Reason rollback needs attention'
-  exit 1
-}
-trap - ERR
-trap rollback EXIT
-trap 'exit 1' TERM INT
-docker stop -t 30 "$id" >/dev/null
-docker rename "$id" "$name-previous"
-candidate=$(printf '%s' "$body" | curl --max-time 20 -fsS --unix-socket /var/run/docker.sock \
-  -H 'Content-Type: application/json' --data-binary @- "http://localhost/containers/create?name=$name" |
-  jq -er '.Id | select(test("^[a-f0-9]{64}$"))')
-unset body
-[[ $(docker inspect -f '{{.Image}}' "$candidate") == "$target" ]]
-docker start "$candidate" >/dev/null
-status 'Validating replacement'
-deadline=$((SECONDS + 120))
-while (( SECONDS < deadline )); do
-  if verify; then
-    sleep 5
-    verify || exit 1
-    trap - EXIT TERM INT
-    # Never roll back after reopening admission, even if a response gets lost.
-    if [[ $nextProtocol == 1 ]]; then
-      probe "$candidate" release || notify warning 'Maintenance will expire automatically'
-    fi
-    docker rm "$id" >/dev/null || notify warning 'Remove stopped within-reason-previous after review'
-    status 'Update verified'
-    notify normal "Within Reason updated to ${target:7:12}"
-    exit 0
-  fi
-  sleep 4
-done
-exit 1
+done < "$root/inventory"
+flock -u 8
+result=0
+for pid in "${jobs_to_wait[@]}"; do wait "$pid" || result=1; done
+exit "$result"
