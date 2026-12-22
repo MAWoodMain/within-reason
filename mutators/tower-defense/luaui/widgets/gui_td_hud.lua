@@ -862,6 +862,13 @@ end
 --------------------------------------------------------------------------------
 -- HUD Section Renderers
 --------------------------------------------------------------------------------
+local function lifeColor(lives)
+	local maximum = numParam("td_max_lives", 20)
+	if lives <= 1 or lives <= maximum * 0.2 then return C.red end
+	if lives <= maximum * 0.5 then return C.amber end
+	return C.emerald
+end
+
 local function drawVersusTopBar(mx, my, s, metal)
 	local w = mathMin(570 * s, S.vsx - 28 * s)
 	local x1, x2 = (S.vsx - w) * 0.5, (S.vsx + w) * 0.5
@@ -885,9 +892,10 @@ local function drawVersusTopBar(mx, my, s, metal)
 	glText(status, x1 + 12 * s, cy - 11 * s, 10.5 * s, "ovB")
 
 	local lx = x1 + 142 * s
-	drawHeartGlyph(lx + 8 * s, cy, 7 * s, C.red)
+	local lives = laneParam(lane, "lives", 0)
+	drawHeartGlyph(lx + 8 * s, cy, 7 * s, lifeColor(lives))
 	setCol(C.text)
-	glText(lane and (tostring(laneParam(lane, "lives", 0)) .. " lives") or "—", lx + 20 * s, cy, 12.5 * s, "ovB")
+	glText(lane and (tostring(lives) .. (lives == 1 and " life" or " lives")) or "—", lx + 20 * s, cy, 12.5 * s, "ovB")
 	local metalX = x1 + 228 * s
 	drawHexGlyph(metalX + 8 * s, cy, 7 * s, C.gold)
 	setCol(C.gold)
@@ -1140,7 +1148,7 @@ local function drawVersusStandings(mx, my, s)
 	R.panels[#R.panels + 1] = R.standings
 	drawPanel(x1, bottom, x2, top, 8 * s, C.bg, C.border, 1.3)
 	setCol(C.cyan)
-	glText("STANDINGS", x1 + 12 * s, top - 17 * s, 12 * s, "ovB")
+	glText("PLAYER LANES", x1 + 12 * s, top - 17 * s, 12 * s, "ovB")
 	local state = strParam("td_state", "PREP")
 	if state == "VICTORY" or state == "DRAW" then
 		R.resultsBtn = { x2 - 82 * s, top - 30 * s, x2 - 10 * s, top - 4 * s }
@@ -1150,7 +1158,11 @@ local function drawVersusStandings(mx, my, s)
 		glText("RESULTS", x2 - 46 * s, top - 17 * s, 10 * s, "ocvB")
 	else
 		setCol(C.muted)
-		glText("VIEW LANE", x2 - 12 * s, top - 17 * s, 10 * s, "orv")
+		local remaining = 0
+		for lane = 1, count do
+			if laneParam(lane, "lives", 0) > 0 then remaining = remaining + 1 end
+		end
+		glText(remaining .. " remaining", x2 - 12 * s, top - 17 * s, 10 * s, "orv")
 	end
 
 	local lanes = {}
@@ -1174,21 +1186,43 @@ local function drawVersusStandings(mx, my, s)
 		local y1 = y2 - rowH + 2 * s
 		local rect = { x1 + 8 * s, y1, x2 - 8 * s, y2 }
 		if alive then R.laneBtns[#R.laneBtns + 1] = { rect[1], rect[2], rect[3], rect[4], lane } end
-		local fill = lane == localLane and C.cyanBg or (alive and inRect(mx, my, rect) and C.bgCardHover or C.bgCard)
-		drawPanel(rect[1], rect[2], rect[3], rect[4], 4 * s, fill, lane == localLane and C.cyan or C.borderSoft, 1)
+		local own = alive and lane == localLane
+		local fill = own and C.cyanBg or (alive and inRect(mx, my, rect) and C.bgCardHover or C.bgCard)
+		drawPanel(rect[1], rect[2], rect[3], rect[4], 4 * s, fill, own and C.cyan or C.borderSoft, 1)
 		local cy = (y1 + y2) * 0.5
-		setCol(lane == localLane and C.cyan or C.muted)
-		glText(tostring(lane), x1 + 17 * s, cy, 11 * s, "ocvB")
-		setCol(alive and C.text or C.muted)
-		local name = fitLabel(laneName(lane) .. (lane == localLane and " (you)" or ""), 137 * s, 12 * s)
-		glText(name, x1 + 29 * s, cy, 12 * s, "ovB")
-		setCol(alive and C.emerald or C.red)
-		local result = alive and (tostring(lives) .. " lives") or ("OUT" .. (placement > 0 and (" #" .. placement) or ""))
-		glText(result, x2 - 14 * s, cy, 11 * s, "orvB")
-		local incoming = laneParam(lane, "incoming", 0)
-		if incoming > 0 then
-			setCol(C.amber)
-			glText("+" .. tostring(incoming), x2 - 77 * s, cy, 10 * s, "orvB")
+		setCol(own and C.cyan or (alive and C.text or C.muted))
+		local suffix = lane == localLane and " (You)" or ""
+		local name = fitLabel(laneName(lane), (lane == localLane and 101 or 139) * s, 12 * s)
+		glText(name .. suffix, x1 + 17 * s, cy, 12 * s, "ovB")
+		if not alive then
+			glText(placement > 0 and ("Out · #" .. placement) or "Out", x2 - 16 * s, cy, 11 * s, "orvB")
+		else
+			local sx = x2 - 62 * s
+			local incoming = laneParam(lane, "incoming", 0)
+			if state == "WAVE_ACTIVE" then
+				local enemies = laneParam(lane, "enemies", 0)
+				if laneParam(lane, "waves_survived", 0) == numParam("td_wave", 0) then
+					setCol(C.emerald)
+					glLineWidth(2 * s)
+					glBeginEnd(GL.LINE_STRIP, function()
+						glVertex(sx - 42 * s, cy)
+						glVertex(sx - 39 * s, cy - 3 * s)
+						glVertex(sx - 33 * s, cy + 4 * s)
+					end)
+					glLineWidth(1)
+					glText("Clear", sx, cy, 11 * s, "orvB")
+				else
+					setCol(C.text)
+					glText(enemies .. (enemies == 1 and " enemy" or " enemies"), sx, cy, 11 * s, "orv")
+				end
+			elseif state == "PREP" then
+				setCol(incoming > 0 and C.amber or C.muted)
+				glText(incoming > 0 and ("+" .. incoming .. " incoming") or "Prep", sx, cy, 11 * s, "orv")
+			end
+			local color = lifeColor(lives)
+			drawHeartGlyph(x2 - 43 * s, cy, 6 * s, color)
+			setCol(color)
+			glText(tostring(lives), x2 - 15 * s, cy, 11 * s, "orvB")
 		end
 	end
 
@@ -1202,8 +1236,7 @@ local function drawVersusStandings(mx, my, s)
 		glText("SEND SABOTAGE", (x1 + x2) * 0.5, bottom + 22 * s, 11 * s, "ocvB")
 	end
 	setCol(C.muted)
-	glText(localLane and not canControl() and strParam("td_state", "PREP") ~= "VICTORY"
-		and "Eliminated · select a live lane to watch" or "Select a live lane to view",
+	glText((state == "VICTORY" or state == "DRAW") and "Match over" or "Click a player to watch their lane",
 		x1 + 12 * s, bottom + (sabotage and canControl() and 48 or 13) * s, 10 * s, "ov")
 end
 

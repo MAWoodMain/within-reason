@@ -200,7 +200,9 @@ local function refreshLaneIds()
 	end
 end
 
+local laneCountsDirty = false
 local function updateCreepsAliveParam()
+	laneCountsDirty = true
 	if spSetGameRulesParam then
 		spSetGameRulesParam("td_creeps_alive", activeCreepCount + #spawnQueue + #raidQueue, PUBLIC_PARAM)
 	end
@@ -1200,6 +1202,26 @@ end
 --------------------------------------------------------------------------------
 -- Wave Lifecycle & Prep State Machine
 --------------------------------------------------------------------------------
+-- Count scheduled enemies too, so a pause between spawns cannot look like a clear.
+-- Recount at most once per frame even when several enemies die together.
+local function updateLaneCounts(td)
+	if not laneCountsDirty then return end
+	laneCountsDirty = false
+	for _, lane in ipairs(td.lanes) do lane.remaining = lane.activeCreeps end
+	for _, queue in ipairs({spawnQueue, raidQueue}) do
+		for i = 1, #queue do
+			local lane = td.lanes[queue[i].laneId]
+			lane.remaining = lane.remaining + 1
+		end
+	end
+	for _, lane in ipairs(td.lanes) do
+		if lane.remaining ~= lane.publishedRemaining then
+			td.SetLaneParam(lane, "enemies", lane.remaining)
+			lane.publishedRemaining = lane.remaining
+		end
+	end
+end
+
 local function startNextWave(curFrame)
 	local td = getTD()
 	if td.gameOver then
@@ -1294,6 +1316,8 @@ local function startNextWave(curFrame)
 	end
 	updateCreepsAliveParam()
 
+	if td.versus then updateLaneCounts(td) end
+
 	-- Immediately publish preview for the FOLLOWING wave so players can prepare counters
 	publishNextWavePreview(currentWave + 1)
 
@@ -1316,18 +1340,9 @@ local function waveClearBonus(td)
 	return clearBonus
 end
 
-local function hasPendingSpawn(queue, laneId)
-	for i = 1, #queue do
-		if queue[i].laneId == laneId then return true end
-	end
-	return false
-end
-
 local function rewardClearedLanes(td)
 	for _, lane in ipairs(td.lanes) do
-		-- An empty lane between staggered spawns or split children isn't clear yet.
-		if lane.lives > 0 and lane.wavesSurvived < currentWave and lane.activeCreeps == 0
-			and not hasPendingSpawn(spawnQueue, lane.id) and not hasPendingSpawn(raidQueue, lane.id) then
+		if lane.lives > 0 and lane.wavesSurvived < currentWave and lane.remaining == 0 then
 			local bonus = waveClearBonus(td)
 			lane.wavesSurvived = currentWave
 			td.SetLaneParam(lane, "waves_survived", currentWave)
@@ -1665,7 +1680,10 @@ function gadget:GameFrame(frame)
 	end
 
 	if td.versus then
-		if state == "WAVE_ACTIVE" then rewardClearedLanes(td) end
+		if state == "WAVE_ACTIVE" then
+			updateLaneCounts(td)
+			rewardClearedLanes(td)
+		end
 		if resolveEliminations(td, frame) then return end
 	end
 

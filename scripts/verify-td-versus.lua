@@ -135,11 +135,15 @@ local function check(frame)
 		assert(td.lanes[2].metal == 2000 and not td.PlayerLane(13), "refund or elimination")
 		assert(not td.SendSabotage(2, 3, "raid"), "eliminated target")
 	end
+	if rules("td_state") == "WAVE_ACTIVE" and rules("td_wave") == 1 and #spawns[1] == 0 and count == 4 then
+		assert(rules("td_lane_4_enemies") == rules("td_lane_1_enemies") + 6, "queued raid count")
+	end
 	if count == 3 and rules("td_wave") == 1 then
 		local first, second = td.lanes[1], td.lanes[2]
 		if first.wavesSurvived == 1 then
 			if not paidMetal then
 				assert(td.GetState() == "WAVE_ACTIVE" and second.activeCreeps > 0, "expected independent clear")
+				assert(rules("td_lane_1_enemies") == 0 and rules("td_lane_2_enemies") > 0, "lane counts")
 				assert(first.metal == expectedMetal + 68, "missing wave bonus")
 				paidMetal = first.metal
 			end
