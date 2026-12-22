@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="710" viewBox="0 0 1200 710" role="img" aria-labelledby="title desc">
+  <title id="title">Tower Defense arena routes</title>
+  <desc id="desc">Five co-op layouts and the four separate Versus lanes. Follow the arrows from each green circle to the red diamond.</desc>
+  <defs>
+    <pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse">
+      <rect width="12" height="12" fill="#112b39"/>
+      <path d="M0 12V0H12" stroke="#21404e" fill="none"/>
+    </pattern>
+    <g id="board">
+      <rect width="336" height="240" rx="9" fill="url(#grid)" stroke="#375363" stroke-width="2"/>
+      <path d="M0 22V8Q0 0 8 0H22 M314 0H328Q336 0 336 8V22 M0 218V232Q0 240 8 240H22 M314 240H328Q336 240 336 232V218" stroke="#7497a6" stroke-width="3" fill="none"/>
+    </g>
+    <circle id="start" r="9" fill="#60fac1" stroke="#06232b" stroke-width="3"/>
+    <path id="end" d="M0 -12L12 0L0 12L-12 0Z" fill="#ff7978" stroke="#271b28" stroke-width="3"/>
+    <path id="arrow" d="M-5 -6L3 0L-5 6" fill="none" stroke="#082132" stroke-width="4"/>
+    <!-- Waypoints from zzz_td_layouts.lua at 12 pixels per tile. -->
+    <path id="serpentine" d="M18 48H288V96H48V144H288V192H18"/>
+    <path id="spiral" d="M18 24H312V216H24V72H264V168H72V120H168"/>
+    <path id="merge" d="M18 48H288V192H18 M288 120H18"/>
+    <path id="bend" d="M18 48H288V192H18"/>
+    <path id="pier" d="M18 192H96V120H48V48H144V192H192V48H240V120H288V192H318"/>
+    <path id="lane" d="M18 24H144V60H24V96H150"/>
+    <g id="versus">
+      <use xlink:href="#lane" stroke="#392e24" stroke-width="22"/>
+      <use xlink:href="#lane" stroke="#ffbe62" stroke-width="12"/>
+      <use xlink:href="#start" x="18" y="24"/><use xlink:href="#end" x="150" y="96"/>
+      <use xlink:href="#arrow" transform="translate(84 60) rotate(180) scale(.7)"/>
+    </g>
+  </defs>
+  <rect width="1200" height="710" rx="16" fill="#081824"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#f3fafc">
+    <text x="48" y="50" font-size="26" font-weight="bold" letter-spacing="3">ARENA ROUTES</text>
+    <g font-size="20">
+      <use xlink:href="#start" x="738" y="42"/><text x="758" y="49">Spawn</text>
+      <path d="M870 42H914" stroke="#65d8ee" stroke-width="15"/><use xlink:href="#arrow" x="894" y="42"/>
+      <text x="928" y="49">Path</text>
+      <use xlink:href="#end" x="1048" y="42"/><text x="1069" y="49">Exit</text>
+    </g>
+    <g stroke-linejoin="round" fill="none" stroke="#65d8ee" stroke-width="17">
+      <g transform="translate(48 82)">
+        <use xlink:href="#board" stroke="none"/>
+        <use xlink:href="#serpentine" stroke="#051621" stroke-width="27"/><use xlink:href="#serpentine"/>
+        <g stroke="none"><use xlink:href="#start" x="18" y="48"/><use xlink:href="#end" x="18" y="192"/>
+          <use xlink:href="#arrow" x="158" y="48"/><use xlink:href="#arrow" transform="translate(168 96) rotate(180)"/>
+          <use xlink:href="#arrow" x="168" y="144"/><use xlink:href="#arrow" transform="translate(158 192) rotate(180)"/>
+        </g>
+      </g>
+      <g transform="translate(432 82)">
+        <use xlink:href="#board" stroke="none"/>
+        <use xlink:href="#spiral" stroke="#051621" stroke-width="27"/><use xlink:href="#spiral"/>
+        <use xlink:href="#start" x="18" y="24"/><use xlink:href="#end" x="168" y="120"/>
+        <use xlink:href="#arrow" x="168" y="24"/><use xlink:href="#arrow" transform="translate(168 216) rotate(180)"/>
+        <use xlink:href="#arrow" x="144" y="72"/><use xlink:href="#arrow" transform="translate(168 168) rotate(180)"/>
+      </g>
+      <g transform="translate(816 82)">
+        <use xlink:href="#board" stroke="none"/>
+        <use xlink:href="#merge" stroke="#051621" stroke-width="27"/><use xlink:href="#merge"/>
+        <use xlink:href="#start" x="18" y="48"/><use xlink:href="#start" x="18" y="192"/><use xlink:href="#end" x="18" y="120"/>
+        <use xlink:href="#arrow" x="158" y="48"/><use xlink:href="#arrow" x="158" y="192"/><use xlink:href="#arrow" transform="translate(158 120) rotate(180)"/>
+      </g>
+      <g transform="translate(48 390)">
+        <use xlink:href="#board" stroke="none"/>
+        <use xlink:href="#bend" stroke="#051621" stroke-width="27"/><use xlink:href="#bend"/>
+        <use xlink:href="#start" x="18" y="48"/><use xlink:href="#end" x="18" y="192"/>
+        <use xlink:href="#arrow" x="158" y="48"/><use xlink:href="#arrow" transform="translate(288 120) rotate(90)"/><use xlink:href="#arrow" transform="translate(158 192) rotate(180)"/>
+      </g>
+      <g transform="translate(432 390)">
+        <use xlink:href="#board" stroke="none"/>
+        <use xlink:href="#pier" stroke="#051621" stroke-width="27"/><use xlink:href="#pier"/>
+        <use xlink:href="#start" x="18" y="192"/><use xlink:href="#end" x="318" y="192"/>
+        <use xlink:href="#arrow" x="90" y="48"/><use xlink:href="#arrow" transform="translate(144 120) rotate(90)"/>
+        <use xlink:href="#arrow" transform="translate(192 120) rotate(-90)"/><use xlink:href="#arrow" x="264" y="120"/>
+      </g>
+      <g transform="translate(816 390)">
+        <use xlink:href="#board" stroke="none"/>
+        <path d="M168 0V240M0 120H336" stroke="#8c724c" stroke-width="2" stroke-dasharray="4 5"/>
+        <use xlink:href="#versus"/><use xlink:href="#versus" x="168"/><use xlink:href="#versus" y="120"/><use xlink:href="#versus" x="168" y="120"/>
+      </g>
+    </g>
+    <g font-size="24" text-anchor="middle" font-weight="bold">
+      <text x="216" y="358">Serpentine</text><text x="600" y="358">Spiral</text><text x="984" y="358">Dual Merge</text>
+      <text x="216" y="666">U-Bend Gauntlet</text><text x="600" y="666">Whaletail Pier</text><text x="984" y="666" fill="#ffbe62">Versus · 4 players</text>
+    </g>
+  </g>
+</svg>

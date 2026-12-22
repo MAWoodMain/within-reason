@@ -4,7 +4,7 @@
 
 # WITHIN REASON
 
-**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
+**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
   <a href="https://github.com/MAWoodMain/within-reason/actions/workflows/docker.yml">
@@ -18,6 +18,7 @@
 
 <p>
   <a href="#-four-ways-to-play">Features</a> &nbsp;•&nbsp;
+  <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
   <a href="#-summoners-rift-moba-mode">MOBA Mode</a> &nbsp;•&nbsp;
   <a href="#-architecture">Architecture</a> &nbsp;•&nbsp;
   <a href="#-quick-start-docker--host">Quick Start</a> &nbsp;•&nbsp;
@@ -39,7 +40,7 @@
 | Mode | Highlights |
 | :--- | :--- |
 | **⚔️ Custom Multiplayer Lobbies** | Full BAR map catalog browser with official & free-draw startbox polygons, dynamic `ModOptions`, granular custom unit/building mutators, reusable presets, live spectator joins, lobby chat, and sharded `BARb` Skirmish AIs. |
-| **Tower Defense** | Defend together in Co-op or compete in [Versus](#tower-defense-versus) with 2–4 players, independent lanes and optional sabotage. |
+| **🛡️ [Tower Defense](#-tower-defense)** | Hold the line together across five Co-op layouts, take on the clockwork floats of Skyfair, or outlast your friends in 2–4 player Versus with optional sabotage. |
 | **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
 | **⏪ Time-Travel Replay Resume** | Upload any `.sdfz` file or paste a `bar-rts.com/replays/<id>` link, scrub to any exact moment `T` with an instant Battle Activity Graph + 2D Tactical Minimap + Chat/Event feed, assign friends or `BARb` AIs to any commander slot, and play out the alternate timeline live. |
 
@@ -63,15 +64,61 @@ Pure-TypeScript `.sdfz` analysis (~38 ms) powers a live **Battle Activity Chart*
 
 ---
 
-## Tower Defense Versus
+## 🛡️ Tower Defense
 
-Choose **Tower Defense → Versus** when creating a lobby. Two to four players defend identical lanes on Full Metal Plate 1.7. Each player gets their own lives, metal, towers and ability cooldowns. After a timed preparation period, every lane receives the same wave. The next preparation period starts when all surviving lanes are clear.
+A swarm is rounding the last bend. Your lasers are busy, the next wave is airborne, and you have just enough metal for one more tower. **Do you buy flak now and trust your EMP to stop the swarm?**
 
-At zero lives, you can still watch other lanes using the standings panel. The last survivor wins. If the last defenders fall on the same simulation frame, they draw.
+Choose **Tower Defense** when creating a lobby. Start with **Co-op** to share metal and lives, or switch to **Versus** to see who can hold a lane the longest.
 
-**Allow sabotage** defaults to off. When the host enables it, use **Send Sabotage** during preparation to buy one group of extra creeps for an opponent. The purchase comes out of your tower budget. Each lane can receive two groups per wave. These creeps cause normal leak damage and pay no bounty.
+<p align="center">
+  <img src="docs/images/td-routes.svg" alt="Five Co-op routes, including Dual Merge with two entrances and a shared exit, alongside the four identical switchbacks in Versus" width="100%" />
+</p>
 
-Versus uses endless waves and built-in units. Co-op remains the default and keeps its existing layouts, custom packs and shared economy.
+### Co-op · Make every shot count
+
+For a first run, try **Serpentine → Quick 15 → Normal**. You start with **600 metal and 20 shared lives**. Put a Light Laser between two stretches of track so it can fire on the same enemies twice. Towers earn XP from kills, and you can spend metal to rank them up sooner.
+
+- **Build for the bend.** On Dual Merge, two streams of enemies join on the middle straight. A Gauntlet Plasma there can hit both groups with the same salvo.
+- **Read the next wave.** Pick from 14 built-in towers. Save a spot for anti-air, and cover blind spots with a Sensor Beacon before cloaked enemies arrive.
+- **Rescue a bad wave.** EMP Strike stuns a crowd. Juno Pulse reveals cloaked enemies and slows them down. A well-timed cast can save the five lives a single boss would cost you.
+- **Set the pace.** Use Manual prep to plan together, or race the timer for an early-send bonus. Once you’ve beaten Quick 15, try Standard 30 or find out where your build breaks in Endless.
+
+### Tower Defense Versus
+
+**2–4 players. Identical waves. Last defender standing wins.** Everyone gets a separate lane on Full Metal Plate 1.7, with their own lives, metal, towers and ability cooldowns. Clear your lane early and you can keep building while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Versus uses the built-in towers and creeps on Full Metal Plate 1.7.
+
+<p align="center">
+  <img src="docs/images/td-versus-settings.png" alt="Versus lobby settings with the optional Allow sabotage checkbox enabled by the host" width="100%" />
+</p>
+
+**Sabotage is off by default.** If the host enables it, use **Send Sabotage** during prep to send extra enemies down a rival’s lane. With 100 metal left, you could buy an 85-metal Light Laser or send three Pawns for 60. You can’t afford both.
+
+Each player can send one group per wave, and each lane can receive up to two. Extra enemies cost lives if they slip through and pay no bounty if killed. At zero lives, click a survivor in the standings to watch their lane. If the last defenders fall on the same frame, they draw.
+
+### 🎪 Skyfair · The parade fights back
+
+Choose **Co-op → Play Skyfair** for a Quick 15 run on **Whaletail Pier**. Six carnival towers face twelve clockwork floats. The catch? Some floats split when destroyed. Pop the Grand Whale on wave 15 and out roll two Clamps. Each Clamp then splits into two Pips.
+
+<p align="center">
+  <img src="docs/images/skyfair-roster.png" alt="Skyfair’s six tower models and twelve enemy floats, from the tiny red Pip to the wheeled Grand Whale" width="100%" />
+</p>
+
+Put a **Confetti Mortar** near the first hook so the smaller floats have a long way to go. Get a **Kite Reel** ready before the first flyers arrive on wave 8.
+
+<details>
+<summary><b>Explore Whaletail Pier and the original Skyfair concept art</b></summary>
+<br />
+
+<p align="center">
+  <img src="docs/images/skyfair-pier.svg" alt="Whaletail Pier tactical map showing the entry hook, central firing terrace and final stretch to the exit" width="85%" />
+</p>
+<p align="center">
+  <img src="docs/images/skyfair-concept.png" alt="Early Skyfair concept art for the Spring Needle, Confetti Mortar, Lantern House and three fabric floats" width="100%" />
+</p>
+
+</details>
+
+---
 
 ## 🏆 Summoner's Rift MOBA Mode
 
