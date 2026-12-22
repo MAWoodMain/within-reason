@@ -368,12 +368,15 @@ function printAnalyticsSummary(data) {
       }
     }
     if (Array.isArray(data.td.towerStats) && data.td.towerStats.length > 0) {
-      console.log('  Tower Stats:');
+      console.log('  Tower Stats (all matches and lanes combined):');
+      const totalDamage = data.td.towerStats.reduce((sum, t) => sum + (t.totalDamage ?? 0), 0);
       for (const t of data.td.towerStats) {
         const dmg = typeof t.totalDamage === 'number' ? Math.round(t.totalDamage) : 0;
-        const dpm = typeof t.damagePerMetal === 'number' ? t.damagePerMetal.toFixed(2) : '0.00';
+        const share = totalDamage > 0 ? `${((100 * dmg) / totalDamage).toFixed(1)}%` : 'N/A';
+        const perTower = t.damagePerTowerWave?.toFixed(0) ?? 'N/A';
+        const perMetal = t.damagePerMetalWave?.toFixed(2) ?? 'N/A';
         console.log(
-          `    - ${t.towerId}: built=${t.totalBuilt} (matches=${t.matchesBuilt}), kills=${t.totalKills}, dmg=${dmg}, dmg/metal=${dpm}`,
+          `    - ${t.towerId}: built=${t.totalBuilt} (matches=${t.matchesBuilt}), kills=${t.totalKills}, dmg=${dmg}, damage share=${share}, dmg/tower/wave=${perTower}, dmg/metal/wave=${perMetal}`,
         );
       }
     }

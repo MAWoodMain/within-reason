@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-22 22:07 UTC — Tower Defense damage breakdown
+<!-- improvement -->
+- Select a tower to see its damage this wave alongside its lifetime total. During prep, you can review the wave that just ended.
+- The co-op recap shows damage share and average damage per wave for each leading tower type, both per tower and per metal spent. Towers built or sold during a wave count only for the part they played.
+
 ## 2026-12-22 20:02 UTC — Tower Defense targeting
 <!-- feature -->
 - Select one tower or a group and use the Target arrows to prioritize the lowest health, first or last along the route, or closest or furthest from each tower. Auto keeps the usual targeting.

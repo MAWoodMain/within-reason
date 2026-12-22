@@ -848,6 +848,35 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     ].join('\n')], { input: [before, core, after].join('\n') });
   });
 
+  it('weights tower time and upgrade costs by the active fraction of each wave', () => {
+    const core = fs.readFileSync(path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_core.lua'), 'utf8');
+    const before = `
+      gadget, gadgetHandler = {}, { IsSyncedCode = function() return true end }
+      Spring = { SetUnitRulesParam = function() end }
+    `;
+    const after = `
+      towers[1] = {defName="a", investedMetal=100, accountedFrame=10}
+      beginTowerWave(100)
+      accrueTowerFrames(towers[1],150)
+      towers[1].investedMetal = 200
+      towers[2] = {defName="a", investedMetal=100, accountedFrame=125}
+      accrueTowerFrames(towers[2],175)
+      towers[2] = nil
+      finishTowerWave(200)
+      local stats = getTowerTelemetrySummary().a
+      assert(stats.towerWaves == 1.5 and stats.metalWaves == 200)
+      beginTowerWave(500)
+      finishTowerWave(520)
+      stats = getTowerTelemetrySummary().a
+      assert(stats.towerWaves == 2.5 and stats.metalWaves == 400)
+    `;
+    execFileSync('python3', ['-c', [
+      'import ctypes as C, ctypes.util, sys',
+      'script = sys.stdin.read()',
+      ...runLuaScript,
+    ].join('\n')], { input: [before, core, after].join('\n') });
+  });
+
   it('checks sale confirmations, mixed threats and the reopenable wave recap', () => {
     const before = `
       widget, GL = {}, {}
@@ -855,7 +884,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       gl = setmetatable({ GetTextWidth = function(txt) return #txt * 0.5 end, Text = function(txt) labels[tostring(txt)] = true end },
         { __index = function() return function() end end })
       local rules = { td_state = "PREP", td_wave = 32, td_recap =
-        '{"seconds":305,"metal":42,"leaks":"Manta x2","leaders":[["test",3,77,3600,900]]}' }
+        '{"seconds":305,"metal":42,"leaks":"Manta x2","totalDamage":9000,"leaders":[["test",3,77,3600,4.5,1800]]}' }
       Spring = {
         GetGameRulesParam = function(key) return rules[key] end,
         GetSelectedUnits = function() return selected end,
@@ -887,6 +916,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       assert(#waveWarnings({"air","stealth","boss"}) == 3)
       rules.td_state = "DEFEAT"
       drawGameOverModal(0,0,1)
+      assert(labels["SHARE"] and labels["40.0%"] and labels["800"] and labels["2.00"])
       assert(labels["Test tower"] and labels["5:05"] and labels["Wave 32 leaks    Manta x2"])
       assert(widget:MousePress(R.dismissBtn[1]+1,R.dismissBtn[2]+1,1))
       drawGameOverModal(0,0,1)

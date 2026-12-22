@@ -2130,13 +2130,16 @@ export class AdminPortal {
         );
       }
 
-      const towerEntries = Object.entries(telemetry.towers ?? {});
+      const towerEntries = Object.entries(telemetry.towers ?? {}).sort(
+        ([, a], [, b]) => b.totalDamage - a.totalDamage,
+      );
+      const totalDamage = towerEntries.reduce((sum, [, t]) => sum + t.totalDamage, 0);
       if (towerEntries.length > 0) {
         const tbody = el('tbody');
         for (const [towerId, stats] of towerEntries) {
-          const dmgPerMetal =
-            stats.totalMetalInvested > 0
-              ? (stats.totalDamage / stats.totalMetalInvested).toFixed(2)
+          const damageShare =
+            totalDamage > 0
+              ? `${((100 * stats.totalDamage) / totalDamage).toFixed(1)}%`
               : '—';
           tbody.append(
             el(
@@ -2158,12 +2161,26 @@ export class AdminPortal {
                 className: 'admin-mono',
                 text: String(stats.totalMetalInvested),
               }),
-              el('td', { className: 'admin-mono', text: dmgPerMetal }),
+              el('td', { className: 'admin-mono', text: damageShare }),
+              el('td', {
+                className: 'admin-mono',
+                text: stats.towerWaves ? (stats.totalDamage / stats.towerWaves).toFixed(0) : '—',
+              }),
+              el('td', {
+                className: 'admin-mono',
+                text: stats.metalWaves ? (stats.totalDamage / stats.metalWaves).toFixed(2) : '—',
+              }),
             ),
           );
         }
         wrap.append(
-          el('h5', { className: 'admin-table-caption', text: 'TD Towers' }),
+          el('h5', {
+            className: 'admin-table-caption',
+            text: telemetry.variant === 'versus' ? 'TD Towers (all lanes combined)' : 'TD Towers',
+          }),
+          el('p', {
+            text: 'Wave averages count the fraction of each wave a tower was in play. Metal includes upgrades from purchase onward. Older matches lack timing data.',
+          }),
           el(
             'div',
             { className: 'admin-table-wrap' },
@@ -2183,7 +2200,9 @@ export class AdminPortal {
                   el('th', { text: 'Kills' }),
                   el('th', { text: 'Damage' }),
                   el('th', { text: 'Metal' }),
-                  el('th', { text: 'Dmg/Metal' }),
+                  el('th', { text: 'Damage share' }),
+                  el('th', { text: 'Dmg / tower / wave' }),
+                  el('th', { text: 'Dmg / metal / wave' }),
                 ),
               ),
               tbody,

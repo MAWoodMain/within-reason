@@ -108,7 +108,8 @@ local statsTowersBuilt = 0
 local statsTotalMetalEarned = 0
 local initialMetalSet = false
 local frame1MetalApplied = false
-local towerTelemetryStats = {} -- [defName] = { built, sold, maxRank, totalKills, totalDamage, totalMetalInvested }
+local towerTelemetryStats = {}
+local waveStartFrame
 
 local function ensureTowerTelemetry(defName)
 	local key = tostring(defName or "unknown")
@@ -121,10 +122,42 @@ local function ensureTowerTelemetry(defName)
 			totalKills = 0,
 			totalDamage = 0,
 			totalMetalInvested = 0,
+			towerWaves = 0, metalWaves = 0,
+			towerFrames = 0, metalFrames = 0,
 		}
 		towerTelemetryStats[key] = entry
 	end
 	return entry
+end
+
+-- Integrate each tower's time and investment between changes. Only the
+-- actual end of the wave tells us how many frames constitute one wave.
+local function accrueTowerFrames(meta, frame)
+	if not waveStartFrame then return end
+	local elapsed = frame - mathMax(waveStartFrame, meta.accountedFrame or 0)
+	local entry = ensureTowerTelemetry(meta.defName)
+	entry.towerFrames = entry.towerFrames + elapsed
+	entry.metalFrames = entry.metalFrames + elapsed * meta.investedMetal
+	meta.accountedFrame = frame
+end
+
+local function beginTowerWave(frame)
+	waveStartFrame = frame
+	for uid, meta in pairs(towers) do
+		spSetUnitRulesParam(uid, "td_wave_start_damage", meta.lastReportedDmg, PUBLIC_PARAM)
+	end
+end
+
+local function finishTowerWave(frame)
+	if not waveStartFrame then return end
+	for _, meta in pairs(towers) do accrueTowerFrames(meta, frame) end
+	local duration = mathMax(1, frame - waveStartFrame)
+	for _, entry in pairs(towerTelemetryStats) do
+		entry.towerWaves = entry.towerWaves + entry.towerFrames / duration
+		entry.metalWaves = entry.metalWaves + entry.metalFrames / duration
+		entry.towerFrames, entry.metalFrames = 0, 0
+	end
+	waveStartFrame = nil
 end
 
 local function getTowerTelemetrySummary()
@@ -132,6 +165,8 @@ local function getTowerTelemetrySummary()
 	for towerId, entry in pairs(towerTelemetryStats) do
 		out[towerId] = {
 			built = entry.built or 0,
+			towerWaves = entry.towerWaves,
+			metalWaves = entry.metalWaves,
 			sold = entry.sold or 0,
 			maxRank = entry.maxRank or 0,
 			totalKills = entry.totalKills or 0,
@@ -653,6 +688,7 @@ local function buildTower(defName, wx, wz, facing, laneId)
 		category = tower.category or "basic",
 		cost = cost,
 		investedMetal = cost,
+		accountedFrame = spGetGameFrame(),
 		rank = 0,
 		exp = 0,
 		pendingXp = 0,
@@ -748,6 +784,7 @@ local function levelUpTower(unitID, laneId)
 	meta.rank = targetRank
 	meta.exp = targetExp
 	meta.pendingXp = 0
+	accrueTowerFrames(meta, spGetGameFrame())
 	meta.investedMetal = (meta.investedMetal or meta.cost or 0) + cost
 	local tEntry = ensureTowerTelemetry(meta.defName)
 	tEntry.totalMetalInvested = tEntry.totalMetalInvested + cost
@@ -786,6 +823,7 @@ local function sellTower(unitID, laneId, quiet)
 
 	local name = meta.name
 	local tEntry = ensureTowerTelemetry(meta.defName)
+	accrueTowerFrames(meta, spGetGameFrame())
 	tEntry.sold = tEntry.sold + 1
 	towers[uid] = nil
 	sensorTowers[uid] = nil
@@ -995,6 +1033,8 @@ function gadget:Initialize()
 	td.JsonEscape = jsonEscape
 	td.JsonNumber = jsonNumber
 	td.JsonStringArray = jsonStringArray
+	td.BeginTowerWave = beginTowerWave
+	td.FinishTowerWave = finishTowerWave
 	td.GetTowerTelemetrySummary = getTowerTelemetrySummary
 	td.GetTotalMetalEarned = function()
 		return statsTotalMetalEarned
@@ -1111,6 +1151,7 @@ function gadget:GameFrame(frame)
 		local catalog = getCatalog()
 		for uid, meta in pairs(towers) do
 			if not isUnitAlive(uid) then
+				accrueTowerFrames(meta, frame)
 				towers[uid] = nil
 				sensorTowers[uid] = nil
 			else
@@ -1154,6 +1195,7 @@ function gadget:UnitDestroyed(unitID)
 		return
 	end
 	local tower = towers[unitID]
+	if tower then accrueTowerFrames(tower, spGetGameFrame()) end
 	if tower and tower.laneId then
 		getTD().lanes[tower.laneId].units[unitID] = nil
 	end

@@ -1913,7 +1913,8 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	local invested = spGetUnitRulesParam(uid, "td_invested_metal") or 0
 	setCol(C.muted)
 	glText("Invested  " .. invested .. " M", x1+12*s, statY-19*s, 10.8*s, "ov")
-	glText("Dmg / M  " .. (invested > 0 and formatCompactNum(dmgDealt/invested) or "-"),
+	local baseline = spGetUnitRulesParam(uid, "td_wave_start_damage") or 0
+	glText("W" .. numParam("td_wave", 0) .. " damage  " .. formatCompactNum(mathMax(0, dmgDealt - baseline)),
 		x2-12*s, statY-19*s, 10.8*s, "orv")
 
 	-- Action Buttons: Force Level Up [U] and Sell [X]
@@ -2111,8 +2112,9 @@ local function drawGameOverModal(mx, my, s)
 	glText("Top tower types by damage",left,y2-207*s,14*s,"ovB")
 	setCol(C.muted)
 	glText("Includes sold towers",right,y2-207*s,11*s,"orv")
-	for i,label in ipairs({"TOWER","BUILT","KILLS","DAMAGE","DMG / METAL"}) do
-		glText(label,left+({10,225,310,423,544})[i]*s,y2-229*s,10*s,i==1 and "ovB" or "orvB")
+	local columns = {10,158,202,272,326,430,544}
+	for i,label in ipairs({"TOWER","BUILT","KILLS","DAMAGE","SHARE","DMG/TOWER/WAVE","DMG/METAL/WAVE"}) do
+		glText(label,left+columns[i]*s,y2-229*s,9*s,i==1 and "ovB" or "orvB")
 	end
 	local rows = recap.leaders or {}
 	if #rows == 0 then glText("No tower damage recorded",left+10*s,y2-260*s,12*s,"ov") end
@@ -2121,11 +2123,14 @@ local function drawGameOverModal(mx, my, s)
 		local tower = S.catalogById[row[1]]
 		drawPanel(left,y-13*s,right,y+13*s,3*s,C.bgCard,C.borderSoft,1)
 		setCol(C.cyan,.25)
-		glRect(left,y-13*s,left+(right-left)*row[4]/rows[1][4],y-10*s)
+		glRect(left,y-13*s,left+(right-left)*row[4]/recap.totalDamage,y-10*s)
 		setCol(C.text)
-		glText(fitLabel(tower and tower.name or row[1],156*s,12*s),left+10*s,y,12*s,"ovB")
-		for k,value in ipairs({row[2],row[3],formatCompactNum(row[4]),stringFormat("%.1f",row[4]/mathMax(1,row[5]))}) do
-			glText(tostring(value),left+({225,310,423,544})[k]*s,y,12*s,"orv")
+		glText(fitLabel(tower and tower.name or row[1],105*s,12*s),left+10*s,y,12*s,"ovB")
+		local perTower = row[5] > 0 and formatCompactNum(row[4]/row[5]) or "-"
+		local perMetal = row[6] > 0 and stringFormat("%.2f",row[4]/row[6]) or "-"
+		local share = stringFormat("%.1f%%",100*row[4]/recap.totalDamage)
+		for k,value in ipairs({row[2],row[3],formatCompactNum(row[4]),share,perTower,perMetal}) do
+			glText(tostring(value),left+columns[k+1]*s,y,12*s,"orv")
 		end
 	end
 	setCol(C.gold)

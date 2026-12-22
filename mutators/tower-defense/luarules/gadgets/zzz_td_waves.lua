@@ -214,6 +214,7 @@ local function finalizeActiveWaveTelemetry(curFrame)
 	end
 	activeWaveTelemetry.recorded = true
 	local td = getTD()
+	td.FinishTowerWave(curFrame)
 	local startF = activeWaveTelemetry.startFrame or curFrame or 0
 	local durSec = mathMax(0, mathFloor((((curFrame - startF) / SIM_FPS) * 10) + 0.5) / 10)
 	local metalTotal = (td.GetTotalMetalEarned and td.GetTotalMetalEarned()) or 0
@@ -238,8 +239,10 @@ end
 local function publishRecap(td, frame)
 	if td.versus or not spSetGameRulesParam then return end
 	local rows, leaders, leaks = {}, {}, {}
+	local totalDamage = 0
 	for id, entry in pairs(td.GetTowerTelemetrySummary()) do
 		if entry.totalDamage > 0 then
+			totalDamage = totalDamage + entry.totalDamage
 			entry.id = id
 			rows[#rows+1] = entry
 		end
@@ -251,7 +254,8 @@ local function publishRecap(td, frame)
 	for i = 1, mathMin(#rows, 4) do
 		local e = rows[i]
 		leaders[i] = table.concat({ '[', jsonEscape(e.id), ',', jsonNumber(e.built), ',',
-			jsonNumber(e.totalKills), ',', jsonNumber(e.totalDamage), ',', jsonNumber(e.totalMetalInvested), ']' })
+			jsonNumber(e.totalKills), ',', jsonNumber(e.totalDamage), ',',
+			jsonNumber(e.towerWaves), ',', jsonNumber(e.metalWaves), ']' })
 	end
 	local last = telemetryWaves[#telemetryWaves]
 	for id,n in pairs(last and last.leakedByDef or {}) do
@@ -262,6 +266,7 @@ local function publishRecap(td, frame)
 	local metal = Spring.GetTeamResources(td.playerTeam or 0,"metal") or 0
 	spSetGameRulesParam("td_recap", table.concat({ '{"seconds":', jsonNumber(mathFloor(frame/SIM_FPS)),
 		',"metal":', jsonNumber(mathFloor(metal)), ',"leaks":', jsonEscape(table.concat(leaks, "   ")),
+		',"totalDamage":', jsonNumber(totalDamage),
 		',"leaders":[', table.concat(leaders, ","), ']}' }), PUBLIC_PARAM)
 end
 
@@ -1246,6 +1251,7 @@ local function startNextWave(curFrame)
 		return false
 	end
 
+	td.BeginTowerWave(curFrame)
 	currentWave = nextNum
 	state = "WAVE_ACTIVE"
 	prepRemainingFrames = 0

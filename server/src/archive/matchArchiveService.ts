@@ -1478,6 +1478,9 @@ export class MatchArchiveService {
           totalKills: number;
           totalDamage: number;
           totalMetalInvested: number;
+          measuredDamage: number;
+          towerWaves: number;
+          metalWaves: number;
         }
       >();
 
@@ -1546,6 +1549,9 @@ export class MatchArchiveService {
               totalKills: 0,
               totalDamage: 0,
               totalMetalInvested: 0,
+              measuredDamage: 0,
+              towerWaves: 0,
+              metalWaves: 0,
             };
             const built = Number.isFinite(stats.built) ? stats.built : 0;
             if (built > 0) {
@@ -1561,6 +1567,12 @@ export class MatchArchiveService {
             entry.totalMetalInvested += Number.isFinite(stats.totalMetalInvested)
               ? stats.totalMetalInvested
               : 0;
+            // Older archives have no timing. Exclude their damage from both rates.
+            if (stats.towerWaves && stats.towerWaves > 0 && stats.metalWaves && stats.metalWaves > 0) {
+              entry.measuredDamage += stats.totalDamage;
+              entry.towerWaves += stats.towerWaves;
+              entry.metalWaves += stats.metalWaves;
+            }
             towerAgg.set(towerId, entry);
           }
         }
@@ -1582,6 +1594,10 @@ export class MatchArchiveService {
           totalKills: agg.totalKills,
           totalDamage: agg.totalDamage,
           totalMetalInvested: agg.totalMetalInvested,
+          ...(agg.towerWaves > 0 && agg.metalWaves > 0 ? {
+            damagePerTowerWave: agg.measuredDamage / agg.towerWaves,
+            damagePerMetalWave: agg.measuredDamage / agg.metalWaves,
+          } : {}),
           damagePerMetal:
             agg.totalMetalInvested > 0
               ? agg.totalDamage / agg.totalMetalInvested
