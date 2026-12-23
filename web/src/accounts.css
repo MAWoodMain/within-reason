@@ -87,3 +87,41 @@
 .account-delete h2, .account-delete p { margin: 0; }
 .account-delete::backdrop { background: #050912bf; }
 .delete-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; }
+
+.privacy-page, dialog.privacy-dialog {
+  width: min(92vw, 780px);
+  margin: 4vh auto;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-control);
+  border-top: 3px solid var(--accent);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+dialog.privacy-dialog {
+  margin: auto;
+  max-height: 90vh;
+  overflow: auto;
+  box-shadow: 0 24px 80px #000a;
+}
+dialog.privacy-dialog::backdrop { background: #030711d9; }
+.privacy-dialog > .btn-secondary { float: right; position: sticky; top: 0; }
+.privacy-dialog .account-details { margin-top: 1rem; }
+.privacy-dialog .account-options { position: static; margin-top: .75rem; }
+.privacy-link, .privacy-document a { color: var(--armada); text-decoration: underline; }
+.privacy-document { max-width: 72ch; line-height: 1.65; overflow-wrap: anywhere; }
+.privacy-document h2, .privacy-document h3 { margin: 1.25em 0 .5em; line-height: 1.25; }
+.privacy-document p, .privacy-document ul { margin: .75em 0; }
+.privacy-document ul { padding-left: 1.5em; }
+.privacy-meta { display: grid; gap: .3rem; margin-block: .75rem; }
+.privacy-meta strong { color: var(--accent); }
+.privacy-meta span { color: var(--text-muted); font-size: .88rem; }
+.privacy-meta p { white-space: pre-wrap; }
+.account-directory textarea.input { display: block; width: 100%; height: auto; margin-top: .5rem; resize: vertical; }
+.account-directory .privacy-document { max-height: 48vh; overflow: auto; padding: 1rem; background: var(--bg-card); }
+.account-directory .privacy-document:empty { display: none; }
+.privacy-header:empty { display: none; }
+.privacy-header { font-size: .86rem; }
+.privacy-age { display: block; margin: 1rem 0; }
+.privacy-header a + a { margin-left: .8rem; }

@@ -1,14 +1,15 @@
+import { privacyLink } from './Privacy.js';
 import { PLAYER_NAME_STORAGE_KEY, savePlayerName } from '../cookies.js';
 import { desktopDownloadPanel } from '../desktop.js';
-import type { PlayerAccount } from '@within-reason/shared';
-import { accountRequest } from '../api.js';
+import type { PlayerAccount, PrivacyStatus } from '@within-reason/shared';
+import { accountRequest, ApiError } from '../api.js';
 import { el } from '../dom.js';
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 }
 
-export function renderSignIn(root: HTMLElement, invited: boolean) {
+export function renderSignIn(root: HTMLElement, invited: boolean, privacy?: PrivacyStatus) {
   let email = '';
   let challenge = '';
   let registration = '';
@@ -54,6 +55,29 @@ export function renderSignIn(root: HTMLElement, invited: boolean) {
       el('div', { className: 'field' }, el('label', { className: 'field-label', text: label, attrs: { for: input.id } }), input),
       error, submit,
     );
+    const current = privacy?.current;
+    const adult = el('input', { attrs: { type: 'checkbox', required: '' } });
+    const acknowledge = el('input', { attrs: { type: 'checkbox', required: '' } });
+    if (current) {
+      if (current.adultsOnly) {
+        form.insertBefore(el('strong', { text: 'This service is for players aged 18 and over.' }), error);
+      }
+      form.insertBefore(privacyLink(current), error);
+      if (enteringName) {
+        form.insertBefore(el('label', {}, acknowledge,
+          ' I acknowledge that I have been provided with the Privacy & Data Policy (version ' + current.version + ').'), error);
+        submit.disabled = true;
+        if (current.adultsOnly) {
+          form.insertBefore(el('label', {}, adult, ' I confirm I am 18 or older'), error);
+        }
+        acknowledge.onchange = adult.onchange = () => {
+          submit.disabled = !acknowledge.checked || (!!current.adultsOnly && !adult.checked);
+        };
+      }
+    }
+    if (privacy?.upcoming) {
+      form.insertBefore(privacyLink(privacy.upcoming, 'Upcoming policy · ' + new Date(privacy.upcoming.effectiveAt).toLocaleDateString()), error);
+    }
     if (challenge) {
       const back = el('button', { className: 'btn btn-ghost btn-sm', text: 'Start over', attrs: { type: 'button' } });
       back.onclick = () => { challenge = registration = ''; render(); };
@@ -82,14 +106,29 @@ export function renderSignIn(root: HTMLElement, invited: boolean) {
           const result = await accountRequest<{ registration?: string }>('account/verify', { challenge, code: value });
           if (result.registration) {
             registration = result.registration;
+            privacy = await accountRequest<PrivacyStatus>('privacy').catch(() => privacy);
             render();
             return;
           }
         } else {
-          await accountRequest('account/register', { registration, name: value });
+          await accountRequest('account/register', {
+            registration, name: value,
+            privacy: current && acknowledge.checked ? {
+              version: current.version, digest: current.digest,
+              ...(current.adultsOnly && adult.checked ? { adultConfirmed: true } : {}),
+            } : undefined,
+          });
         }
         window.location.reload();
       } catch (err) {
+        if (enteringName && err instanceof ApiError && err.status === 409) {
+          const latest = await accountRequest<PrivacyStatus>('privacy').catch(() => null);
+          if (latest && latest.current?.version !== current?.version) {
+            privacy = latest;
+            render();
+            return;
+          }
+        }
         error.textContent = message(err);
         controls.forEach(c => c.removeAttribute('disabled'));
         input.focus();
@@ -164,7 +203,7 @@ function confirmDeletion(user: PlayerAccount) {
   dialog.showModal();
 }
 
-export function accountControls(user: PlayerAccount) {
+export function accountControls(user: PlayerAccount, manage = false) {
   const panel = el('details', { className: 'account-details' });
   const error = el('span', { className: 'account-error', attrs: { role: 'alert' } });
   const body = el('div', { className: 'account-options' },
@@ -188,7 +227,7 @@ export function accountControls(user: PlayerAccount) {
     };
     body.append(button);
   }
-  panel.append(el('summary', { className: 'btn btn-secondary btn-xs', text: 'Account' }), body);
+  panel.append(el('summary', { className: 'btn btn-secondary btn-xs', text: manage ? 'Manage account or sign out' : 'Account' }), body);
   const remove = el('button', { className: 'btn btn-danger btn-sm', text: 'Delete account…' });
   remove.onclick = () => {
     panel.open = false;

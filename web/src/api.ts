@@ -49,6 +49,7 @@ export interface AuthRoomSession {
 }
 
 export interface AuthStatusResponse {
+  privacy?: import('@within-reason/shared').PrivacyStatus;
   accountsEnabled?: boolean;
   account?: import('@within-reason/shared').PlayerAccount | null;
   authenticated: boolean;

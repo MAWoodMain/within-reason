@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 01:02 UTC — Server privacy policies
+<!-- feature -->
+- Servers can publish a privacy policy. When one is available, you can read it before signing in and acknowledge it when creating an account or returning after an update.
+- Servers for adults can ask you to confirm you are 18 or older without collecting your date of birth. You can still manage your account or sign out without acknowledging a change.
+
 ## 2026-12-23 00:39 UTC — Inactive lobbies close automatically
 <!-- improvement -->
 - Occupied lobbies close after 30 minutes without activity between games. Using lobby controls or chatting restarts the timer for everyone.
