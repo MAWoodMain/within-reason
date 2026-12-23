@@ -232,7 +232,7 @@ export class AccountAdmin {
 
   private async loadReviews(container: HTMLElement) {
     try {
-      const { reviews } = await accountRequest<{ reviews: { id: string; deletedAt: number; matches: string[] }[] }>('admin/account-deletions');
+      const { reviews } = await accountRequest<{ reviews: { id: string; deletedAt: number; matches: string[]; blocked?: string[]; pending?: string[] }[] }>('admin/account-deletions');
       if (!reviews.length) return;
       container.append(el('h4', { text: 'Deleted accounts · review linked replays, reports and analysis copies' }));
       for (const review of reviews) {
@@ -240,6 +240,13 @@ export class AccountAdmin {
         const row = el('div', { className: 'account-row' },
           el('span', { text: new Date(review.deletedAt).toLocaleString() }),
           el('code', { text: review.matches.join(', ') }), done);
+        if (review.pending?.length || review.blocked?.length) {
+          done.disabled = true;
+          if (review.pending?.length) row.append(el('span', { text: 'Awaiting match completion or replay masking. Refresh to check progress.' }));
+          if (review.blocked?.length) row.append(el('span', { className: 'account-error',
+            text: 'Replay masking failed. Downloads are blocked until the operator checks ' + review.blocked.join(', ') + ' and restarts the server.',
+          }));
+        }
         done.onclick = async () => {
           done.disabled = true;
           try {

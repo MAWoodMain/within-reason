@@ -366,6 +366,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         maxBytes: options.archiveMaxBytes,
       }),
     );
+  const accounts = options.accounts && new Accounts(options.accounts, now);
+  const pendingMasks = matchArchiveService.recoverAccountMasks(
+    accounts?.reviews().flatMap(review => review.matches) ?? [],
+  );
   let metrics: UserMetricsService | undefined;
   try {
     const file =
@@ -378,7 +382,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             'metrics.sqlite',
           ));
     metrics = new UserMetricsService(file, matchArchiveService.archiveDir);
-    metrics.backfillFromArchive();
+    metrics.backfillFromArchive(pendingMasks);
   } catch {
     console.warn('[Metrics] Database initialization or archive import failed');
   }
@@ -464,7 +468,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
   };
 
-  const accounts = options.accounts && new Accounts(options.accounts, now);
   const roomManager = new RoomManager({
     canHost: accounts ? (room, member) => !!accounts.owner(room, member)?.can_host : undefined,
     now,
@@ -1120,10 +1123,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       res.json({ challenge: await accounts.requestDeletion(req, getClientIp(req)) });
     });
     app.delete('/api/account', (req, res) => {
-      accounts.deleteAccount(req, res, hashes => {
+      const matches = accounts.deleteAccount(req, res, hashes => {
         if (hashes.length && !metrics) throw new Error('Statistics unavailable');
         return metrics?.removeAccountSessions(hashes) ?? [];
       }, (room, member) => browserSessionStore.revokeMember(room, member));
+      if (matches.length) void matchArchiveService.queueAccountMasks(matches);
       resetBrowserAccess(req, res);
       res.json({ ok: true });
     });
@@ -4507,6 +4511,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
     metrics?.close();
     if (sessionSweep) clearInterval(sessionSweep);
+    await matchArchiveService.waitForArchiveWrites();
     accounts?.close();
     roomManager.dispose();
 

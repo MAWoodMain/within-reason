@@ -202,11 +202,12 @@ export class Accounts {
     ).all(user.id).map(row => String(row.session_hash));
     const sessions = new Set(this.db.prepare('SELECT digest FROM sessions WHERE account_id=?')
       .all(user.id).map(row => String(row.digest)));
+    let matches: string[];
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.db.prepare('DELETE FROM sessions WHERE account_id=?').run(user.id);
       this.db.prepare('DELETE FROM accounts WHERE id=?').run(user.id);
-      const matches = scrub(browsers);
+      matches = scrub(browsers);
       if (matches.length) this.db.prepare('INSERT INTO deletion_reviews VALUES (?,?,?)')
         .run(randomUUID(), this.now(), JSON.stringify(matches));
       this.db.exec('COMMIT');
@@ -229,12 +230,13 @@ export class Accounts {
       }
     }
     this.logout(req, res);
+    return matches;
   }
 
   reviews() {
     return this.db.prepare('SELECT * FROM deletion_reviews ORDER BY deleted_at').all().map(row => ({
       id: row.id, deletedAt: row.deleted_at,
-      matches: JSON.parse(String(row.matches)),
+      matches: JSON.parse(String(row.matches)) as string[],
     }));
   }
 

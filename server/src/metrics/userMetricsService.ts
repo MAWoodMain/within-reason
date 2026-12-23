@@ -529,11 +529,11 @@ export class UserMetricsService {
       this.complete(id, at, duration, outcome, telemetry),
     );
   }
-  backfillFromArchive() {
+  backfillFromArchive(skip = new Set<string>()) {
     if (!existsSync(this.archiveDir)) return;
     for (const entry of readdirSync(this.archiveDir, { withFileTypes: true })) {
       if (
-        !entry.isDirectory() ||
+        !entry.isDirectory() || skip.has(entry.name) ||
         this.db
           .prepare('SELECT 1 FROM matches WHERE match_id=?')
           .get(entry.name)
@@ -545,7 +545,7 @@ export class UserMetricsService {
           readFileSync(join(dir, 'meta.json'), 'utf8'),
         );
         if (
-          m.matchId !== entry.name ||
+          m.identitiesMasked || m.matchId !== entry.name ||
           !m.outcome ||
           m.outcome.status === 'in_progress' ||
           !Array.isArray(m.players)

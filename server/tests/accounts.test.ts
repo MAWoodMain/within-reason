@@ -259,9 +259,36 @@ it('redacts linked statistics, preserves same-name players and queues only match
     const route = 'admin/account-deletions';
     expect((await api(route, undefined, b.cookie)).ok).toBe(false);
     const reviews = async () => (await (await api(route, undefined, '', bootstrap)).json() as { reviews: {id: string}[] }).reviews;
+    await app.matchArchiveService.waitForArchiveWrites();
     const rows = await reviews();
     expect(rows).toEqual([{ id: expect.any(String), deletedAt: clock, matches: ['m1'] }]);
     expect((await api(route + '/' + rows[0].id, {}, '', bootstrap, 'DELETE')).ok).toBe(true);
     expect(await reviews()).toEqual([]);
   } finally { db.close(); }
+});
+
+it('reopens existing deletion reviews before serving archived files and prevents dismissing failed redactions', async () => {
+  const matchId = 'test-replay';
+  await app.matchArchiveService.startMatchSession({
+    matchId, roomId: 'r', roomMode: 'custom', gameMode: 'td', mapName: 'SpeedMetal',
+    engineVersion: '2026.09.03', gameType: 'Tower Defense td-v1',
+    players: [{ name: 'Echo', isSpectator: false }],
+  });
+  const demoPath = path.join(dir,'unknown.sdfz');
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(demoPath, 'unsupported');
+  await app.matchArchiveService.finalizeMatch(matchId, { outcome: { status: 'completed' }, demoPath });
+  await app.close();
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(path.join(dir, 'accounts.sqlite'));
+  db.prepare('INSERT INTO deletion_reviews VALUES (?,?,?)').run('queued', clock, JSON.stringify([matchId]));
+  db.close();
+  await start();
+  await app.matchArchiveService.waitForArchiveWrites();
+  const route = 'admin/account-deletions';
+  expect(await (await api(route, undefined, '', bootstrap)).json()).toMatchObject({
+    reviews: [{ id: 'queued', blocked: [matchId] }],
+  });
+  expect((await api(route + '/queued', {}, '', bootstrap, 'DELETE')).status).toBe(409);
+  expect((await api('admin/matches/' + matchId + '/replay', undefined, '', bootstrap)).status).toBe(404);
 });
