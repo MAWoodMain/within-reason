@@ -31,6 +31,9 @@ execFileSync('go',['build','-buildvcs=false','-trimpath','-o',path.join(native, 
   env:{...process.env, CGO_ENABLED:'0', GOARCH:'amd64', GOOS:target === 'win32' ? 'windows' : 'linux'}
 });
 
+fs.copyFileSync('../LICENSE', path.join(native, 'Within-Reason-GPL-2.txt'));
+fs.cpSync('notices', path.join(native, 'notices'), {recursive:true});
+fs.copyFileSync('node_modules/electron-builder/LICENSE', path.join(native, 'notices', 'electron-builder.txt'));
 const archiver = target === 'win32' ? 'win/x64/7za.exe' : 'linux/x64/7za';
 const output = path.join(native, path.basename(archiver));
 fs.copyFileSync(path.join('node_modules/7zip-bin',archiver), output);
