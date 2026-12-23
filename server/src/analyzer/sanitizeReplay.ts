@@ -37,10 +37,11 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
     const section = /^\[(\w+)\]$/.exec(line);
     if (section) {
       pending = section[1].toLowerCase();
-      check(!sections.has(pending));
-      sections.add(pending);
-      check(path.length === 0 ? pending === 'game' : path.length === 1 &&
-        /^(?:(?:player|team|allyteam)\d+|modoptions|mapoptions|restrict|hostoptions)$/.test(pending));
+      const sectionId = [...path, pending].join('/');
+      check(!sections.has(sectionId));
+      sections.add(sectionId);
+      check(path.length === 0 ? pending === 'game' : (path.length === 2 && /^ai\d+$/.test(path[1]) && pending === 'options') || path.length === 1 &&
+        /^(?:(?:ai|player|team|allyteam)\d+|modoptions|mapoptions|restrict|hostoptions)$/.test(pending));
       const slot = /^player(\d+)$/.exec(pending);
       if (slot) alias(Number(slot[1]));
       continue;
@@ -59,8 +60,16 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
       }
       continue;
     }
-    if (parent === 'game') {
-      if (key === 'gametype') check(/^Beyond All Reason test-\d{1,8}-[a-f0-9]{7,40}$/.test(value));
+    if (/^ai\d+$/.test(parent)) {
+      if (key === 'name') {
+        out.push('name=AI_' + Number(parent.slice(2)) + ';');
+        continue;
+      }
+      if (key === 'team' || key === 'host') check(/^\d{1,3}$/.test(value));
+      else if (key === 'shortname' || key === 'version') check(/^[\w. -]{1,64}$/.test(value));
+      else continue;
+    } else if (parent === 'game') {
+      if (key === 'gametype') check(/^(?:Beyond All Reason test-\d{1,8}-[a-f0-9]{7,40}|Within Reason (?:Standard|Custom Units) \([a-f0-9]+\) custom-v\d+|(?:Tower Defense|Summoners Rift MOBA)(?: \+ Custom \([a-f0-9]+\))? (?:td|moba)-v\d+|Within Reason TD Verify [\w-]+ verify-v\d+)$/.test(value));
       else if (key === 'mapname') check(/^[a-zA-Z0-9][a-zA-Z0-9 ._()+-]{0,90}$/.test(value));
       else if (/^(numallyteams|numteams|numplayers|numrestrictions|startpostype)$/.test(key)) check(/^\d{1,4}$/.test(value));
       else continue;
@@ -71,7 +80,7 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
       if (key === 'side') check(/^(Armada|Cortex|Random|Legion)$/i.test(value));
       else if (/^(allyteam|handicap|rgbcolor|teamleader|startposx|startposz)$/.test(key)) check(/^[0-9. -]{1,48}$/.test(value));
       else continue;
-    } else if (local && ['modoptions','mapoptions','restrict'].includes(parent)) {
+    } else if (local && ['modoptions','mapoptions','restrict','options'].includes(parent)) {
       // These may include player-controlled scripts or encoded metadata.
       // Only for trusted, restricted local diagnosis with original asset access.
       if (/password|accountid|token|hostip|countrycode|playername|server_match_id/i.test(key)) continue;
@@ -87,7 +96,7 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
 }
 
 const lengths = new Map([[1,5],[2,1],[4,5],[5,2],[8,5],[10,6],[13,3],[26,12],
-  [27,11],[29,22],[33,10],[36,16],[39,3],[51,5],[77,5]]);
+  [19,6],[20,5],[71,4],[27,11],[29,22],[33,10],[36,16],[39,3],[51,5],[77,5]]);
 // Local inspection only. Untrusted script options and replay behaviour remain
 // potentially identifying. Never expose this file via the diagnostic API.
 export async function sanitizeReplay(input: Buffer): Promise<Buffer> {
@@ -142,9 +151,11 @@ async function rewrite(input: Buffer, local: boolean): Promise<Buffer> {
   let records = 0;
   for (let i = 0; i < teams; i++) records += tail.readUInt32LE(teamStart + i * 4);
   check(teamStart + teams * 4 + records * 80 === tail.length);
-  const stream = Buffer.allocUnsafe(raw.length);
+  const stream = Buffer.allocUnsafe(raw.length + 64 * 1024);
   let n = 0;
+  let chunkCount = 0;
   while (pos < end) {
+    if (++chunkCount % 8192 === 0) await new Promise<void>(resolve => setImmediate(resolve));
     check(pos + 8 < end);
     const l = raw.readUInt32LE(pos + 4);
     check(l && pos + 8 + l <= end);

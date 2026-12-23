@@ -939,10 +939,20 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       res.json({ accounts: accounts.list() });
     });
     adminRouter.get('/account-deletions', (_req, res) => {
-      res.json({ reviews: accounts.reviews() });
+      const reviews = accounts.reviews().map(review => {
+        const blocked = review.matches.filter(id => matchArchiveService.maskStatus(id) === 'blocked');
+        const pending = review.matches.filter(id => matchArchiveService.maskStatus(id) === 'pending');
+        return { ...review, ...(blocked.length && { blocked }), ...(pending.length && { pending }) };
+      });
+      res.json({ reviews });
     });
     adminRouter.delete('/account-deletions/:id', (req, res) => {
       if (!req.is('application/json')) return res.sendStatus(403);
+      const review = accounts.reviews().find(item => item.id === req.params.id);
+      if (review?.matches.some(id => matchArchiveService.maskStatus(id))) {
+        res.status(409).json({ message: 'Wait for masking or repair blocked recordings before closing this review.' });
+        return;
+      }
       accounts.resolveReview(req.params.id);
       res.json({ ok: true });
     });

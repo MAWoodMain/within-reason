@@ -1,3 +1,4 @@
+import { maskArchive } from './maskArchive.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -279,7 +280,7 @@ async function writeFileAtomic(
     `.${path.basename(filePath)}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`,
   );
   try {
-    await fs.promises.writeFile(tmpPath, content);
+    await fs.promises.writeFile(tmpPath, content, { mode: 0o600, flag: 'wx' });
     await fs.promises.rename(tmpPath, filePath);
   } catch (err) {
     await fs.promises.rm(tmpPath, { force: true }).catch(() => undefined);
@@ -296,6 +297,7 @@ async function copyFileAtomic(srcPath: string, destPath: string): Promise<void> 
   );
   try {
     await fs.promises.copyFile(srcPath, tmpPath);
+    await fs.promises.chmod(tmpPath, 0o600);
     await fs.promises.rename(tmpPath, destPath);
   } catch (err) {
     await fs.promises.rm(tmpPath, { force: true }).catch(() => undefined);
@@ -516,6 +518,8 @@ export class MatchArchiveService {
   readonly archiveDir: string;
   readonly maxBytes: number;
   private index: MatchArchiveIndexFile | null = null;
+  private readonly pendingMasks = new Set<string>();
+  private readonly failedMasks = new Set<string>();
   private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(config: { archiveDir: string; maxBytes?: number }) {
@@ -669,7 +673,7 @@ export class MatchArchiveService {
 
     const targetBytes = Math.floor(this.maxBytes * RETENTION_HYSTERESIS_RATIO);
     const candidates = Object.values(index.matches)
-      .filter((m) => m.pinned === false)
+      .filter((m) => m.pinned === false && !this.pendingMasks.has(m.matchId))
       .sort((a, b) => {
         const aInProgress = a.outcome.status === 'in_progress' ? 1 : 0;
         const bInProgress = b.outcome.status === 'in_progress' ? 1 : 0;
@@ -690,6 +694,7 @@ export class MatchArchiveService {
         this.archiveDir,
         path.join(this.archiveDir, candidate.matchId),
       );
+      if (this.pendingMasks.has(candidate.matchId)) continue;
       await fs.promises.rm(matchDir, { recursive: true, force: true });
       delete index.matches[candidate.matchId];
       usedBytes -= candidate.totalBytes;
@@ -862,7 +867,7 @@ export class MatchArchiveService {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
       const existing = getMatchEntry(index.matches, safeId);
-      if (!existing) {
+      if (!existing || existing.identitiesMasked || this.failedMasks.has(safeId)) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
 
@@ -892,7 +897,7 @@ export class MatchArchiveService {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
       const existing = getMatchEntry(index.matches, safeId);
-      if (!existing) {
+      if (!existing || existing.identitiesMasked || this.failedMasks.has(safeId)) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
 
@@ -936,7 +941,7 @@ export class MatchArchiveService {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
       const existingMeta = getMatchEntry(index.matches, safeId);
-      if (!existingMeta) {
+      if (!existingMeta || existingMeta.identitiesMasked || this.failedMasks.has(safeId)) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
 
@@ -1042,7 +1047,7 @@ export class MatchArchiveService {
   ): Promise<MatchInterviewSubmission | null> {
     return this.runSerialized(async () => {
       const safeId = sanitizeMatchId(matchId);
-      if (!safeId) {
+      if (!safeId || this.pendingMasks.has(safeId)) {
         return null;
       }
       const key = playerName.trim().toLowerCase();
@@ -1073,7 +1078,7 @@ export class MatchArchiveService {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
       const existing = getMatchEntry(index.matches, safeId);
-      if (!existing) {
+      if (!existing || existing.identitiesMasked || this.failedMasks.has(safeId)) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
 
@@ -1159,6 +1164,7 @@ export class MatchArchiveService {
         updated,
         index,
       );
+      if (this.pendingMasks.has(safeId)) await this.applyMask(safeId);
       await this.enforceRetentionBudgetInternal(index);
       return saved;
     });
@@ -1196,7 +1202,7 @@ export class MatchArchiveService {
   ): Promise<AdminMatchesListResponse> {
     return this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
-      let items = Object.values(index.matches);
+      let items = Object.values(index.matches).filter(m => !this.pendingMasks.has(m.matchId));
 
       if (query.mode) {
         items = items.filter((m) => m.gameMode === query.mode);
@@ -1261,7 +1267,7 @@ export class MatchArchiveService {
   ): Promise<AdminMatchDetailResponse | null> {
     return this.runSerialized(async () => {
       const safeId = sanitizeMatchId(matchId);
-      if (!safeId) {
+      if (!safeId || this.pendingMasks.has(safeId)) {
         return null;
       }
       const index = await this.ensureLoadedInternal();
@@ -1306,6 +1312,7 @@ export class MatchArchiveService {
         statFileOrNull(path.join(matchDir, 'interviews.jsonl')),
       ]);
 
+      if (this.pendingMasks.has(safeId)) return null;
       return {
         meta: structuredClone(meta),
         reports,
@@ -1327,8 +1334,9 @@ export class MatchArchiveService {
     matchId: string,
     kind: MatchArchiveFileKind,
   ): Promise<string | null> {
+    await this.writeQueue;
     const safeId = sanitizeMatchId(matchId);
-    if (!safeId) {
+    if (!safeId || this.pendingMasks.has(safeId)) {
       return null;
     }
     const filename =
@@ -1343,12 +1351,12 @@ export class MatchArchiveService {
     );
     const targetPath = assertPathInside(matchDir, path.join(matchDir, filename));
     const st = await statFileOrNull(targetPath);
-    return st ? targetPath : null;
+    return st && !this.pendingMasks.has(safeId) ? targetPath : null;
   }
 
   async buildMatchBundleZip(matchId: string): Promise<Buffer | null> {
     const safeId = sanitizeMatchId(matchId);
-    if (!safeId) {
+    if (!safeId || this.pendingMasks.has(safeId)) {
       return null;
     }
 
@@ -1386,7 +1394,7 @@ export class MatchArchiveService {
       }
     }
 
-    if (entries.length === 0) {
+    if (this.pendingMasks.has(safeId) || entries.length === 0) {
       return null;
     }
     return buildDeterministicZip(entries);
@@ -1398,7 +1406,7 @@ export class MatchArchiveService {
   ): Promise<MatchArchiveMeta | null> {
     return this.runSerialized(async () => {
       const safeId = sanitizeMatchId(matchId);
-      if (!safeId) {
+      if (!safeId || this.pendingMasks.has(safeId)) {
         return null;
       }
       const index = await this.ensureLoadedInternal();
@@ -1440,7 +1448,7 @@ export class MatchArchiveService {
   async deleteMatch(matchId: string): Promise<boolean> {
     return this.runSerialized(async () => {
       const safeId = sanitizeMatchId(matchId);
-      if (!safeId) {
+      if (!safeId || this.pendingMasks.has(safeId)) {
         return false;
       }
       const index = await this.ensureLoadedInternal();
@@ -1469,6 +1477,69 @@ export class MatchArchiveService {
     });
   }
 
+  // A second marker outside the archive payload protects blocked files if
+  // the accounts DB is disabled or restored from an earlier backup.
+  recoverAccountMasks(queued: string[]) {
+    const ids = new Set(queued);
+    if (fs.existsSync(this.archiveDir)) {
+      for (const file of fs.readdirSync(this.archiveDir)) {
+        if (!file.startsWith('.mask-pending-')) continue;
+        const id = sanitizeMatchId(file.slice('.mask-pending-'.length));
+        if (id) ids.add(id);
+      }
+    }
+    if (ids.size) void this.queueAccountMasks([...ids]);
+    return ids;
+  }
+
+  // The accounts database is the durable queue. Reserve every match before
+  // yielding so reads and eviction cannot race a pending deletion.
+  queueAccountMasks(ids: string[]) {
+    const fresh = [...new Set(ids)].filter(id => !this.pendingMasks.has(id));
+    for (const id of fresh) this.pendingMasks.add(id);
+    return this.runSerialized(async () => {
+      for (const id of fresh) await this.applyMask(id);
+    });
+  }
+
+  waitForArchiveWrites() {
+    return this.writeQueue;
+  }
+
+  maskStatus(matchId: string) {
+    if (!this.pendingMasks.has(matchId)) return undefined;
+    return this.failedMasks.has(matchId) ? 'blocked' : 'pending';
+  }
+
+  private async applyMask(id: string) {
+    try {
+      const index = await this.ensureLoadedInternal();
+      const { dir } = this.getMatchDir(id);
+      const marker = path.join(this.archiveDir, '.mask-pending-' + id);
+      await writeFileAtomic(marker, '');
+      const meta = getMatchEntry(index.matches, id);
+      if (!meta) {
+        // Already evicted archives need no rewriting. An unindexed directory
+        // can still contain private files and must be reviewed instead.
+        const stat = await fs.promises.lstat(dir).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        });
+        if (stat) throw new Error('Archive missing from index');
+      } else {
+        if (meta.outcome.status === 'in_progress') return;
+        const masked = await maskArchive(dir, meta, writeFileAtomic);
+        await this.writeMetaAndUpdateIndexInternal(dir, masked, index);
+      }
+      await fs.promises.rm(marker, { force: true });
+      this.pendingMasks.delete(id);
+      this.failedMasks.delete(id);
+    } catch {
+      this.failedMasks.add(id);
+      console.warn('[Archive] An account deletion needs manual replay review.');
+    }
+  }
+
   async getAnalyticsSummary(
     options: { mode?: CustomGameMode | 'all'; days?: number } = {},
   ): Promise<AdminAnalyticsSummary> {
@@ -1483,6 +1554,7 @@ export class MatchArchiveService {
       const index = await this.ensureLoadedInternal();
       return Object.values(index.matches)
         .filter((m) => {
+          if (this.pendingMasks.has(m.matchId)) return false;
           if (mode !== 'all' && m.gameMode !== mode) {
             return false;
           }

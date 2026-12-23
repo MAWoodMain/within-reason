@@ -959,6 +959,7 @@ export interface MatchArchiveMeta {
   hasInfolog: boolean;
   hasScript: boolean;
   hasTelemetry: boolean;
+  identitiesMasked?: boolean;
 }
 
 export interface MatchArchiveStorageStats {
