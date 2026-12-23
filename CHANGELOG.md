@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 03:04 UTC — Clearer privacy and download information
+- Find the privacy and code signing policies beside sign-in and Desktop downloads, with matching layouts and easier navigation on smaller screens.
+
 ## 2026-12-23 02:33 UTC — Choose your Desktop server
 <!-- improvement -->
 - In the next Desktop release, choose Use official server to get started or open Advanced to enter another server address.

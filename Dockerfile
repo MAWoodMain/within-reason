@@ -119,7 +119,7 @@ RUN npm ci
 COPY CHANGELOG.md ./CHANGELOG.md
 COPY shared/src ./shared/src
 COPY server/src ./server/src
-COPY web/index.html ./web/index.html
+COPY web/index.html web/code-signing.html ./web/
 COPY desktop/package.json ./desktop/package.json
 COPY web/public ./web/public
 COPY web/src ./web/src

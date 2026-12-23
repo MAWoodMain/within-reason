@@ -60,10 +60,9 @@ export function renderSignIn(root: HTMLElement, invited: boolean, privacy?: Priv
     const adult = el('input', { attrs: { type: 'checkbox', required: '' } });
     const acknowledge = el('input', { attrs: { type: 'checkbox', required: '' } });
     if (current) {
-      if (current.adultsOnly) {
-        form.insertBefore(el('strong', { text: 'This service is for players aged 18 and over.' }), error);
-      }
-      form.insertBefore(privacyLink(current), error);
+      form.insertBefore(el('div', { className: 'account-policy' },
+        current.adultsOnly && el('strong', { text: 'This service is for players aged 18 and over.' }),
+        privacyLink(current)), error);
       if (enteringName) {
         form.insertBefore(el('label', {}, acknowledge,
           ' I acknowledge that I have been provided with the Privacy & Data Policy (version ' + current.version + ').'), error);

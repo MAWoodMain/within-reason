@@ -12,7 +12,7 @@ function button(text: string, primary = false) {
 // The editor and player views share this intentionally small Markdown subset.
 // All untrusted content becomes text nodes. No HTML, scripts, images or embeds.
 export function renderMarkdown(markdown: string) {
-  const article = el('article', { className: 'privacy-document' });
+  const article = el('article', { className: 'privacy-document policy-content' });
   let list: HTMLUListElement | undefined;
   for (const line of markdown.split(/\r?\n/)) {
     const heading = /^(#{1,3}) /.exec(line);
@@ -39,7 +39,7 @@ export function renderMarkdown(markdown: string) {
 }
 
 function metadata(policy: PrivacyVersion) {
-  return el('div', { className: 'privacy-meta' },
+  return el('div', { className: 'privacy-meta policy-status' },
     el('strong', { text: 'Version ' + policy.version + (policy.material ? ' · Material change' : '') }),
     el('span', { text: 'Effective ' + date(policy.effectiveAt) }),
     policy.adultsOnly && el('strong', { text: 'This service is for players aged 18 and over.' }),
@@ -66,7 +66,8 @@ export function privacyLink(policy: PrivacyVersion, label = 'Privacy & Data Poli
     const body = el('div');
     const close = button('Close');
     const dialog = el('dialog', { className: 'panel privacy-dialog', attrs: { 'aria-label': label } },
-      close, metadata(policy), body);
+      el('div', { className: 'policy-toolbar' },
+        el('strong', { text: label }), close), metadata(policy), body);
     close.onclick = () => dialog.close();
     dialog.onclose = () => dialog.remove();
     document.body.append(dialog);
@@ -78,8 +79,14 @@ export function privacyLink(policy: PrivacyVersion, label = 'Privacy & Data Poli
 
 export async function publicPrivacy(root: HTMLElement) {
   document.title = 'Privacy & Data Policy';
-  const panel = el('main', { className: 'panel privacy-page' },
-    el('a', { className: 'privacy-link', text: '← Back to the service', attrs: { href: '/' } }),
+  const panel = el('main', { className: 'panel policy-page' },
+    el('header', { className: 'policy-head' },
+      el('a', { className: 'policy-home', attrs: { href: '/' } },
+        el('img', { attrs: { src: '/icon-192.png', width: '34', height: '34', alt: '' } }),
+        el('span', {}, 'Within ', el('span', { className: 'brand-title-accent', text: 'Reason' }))),
+      el('nav', { attrs: { 'aria-label': 'Policies' } },
+        el('a', { text: 'Privacy & data', attrs: { href: '/privacy', 'aria-current': 'page' } }),
+        el('a', { text: 'Code signing', attrs: { href: '/code-signing.html' } }))),
     el('h1', { text: document.title }));
   root.replaceChildren(panel);
   try {

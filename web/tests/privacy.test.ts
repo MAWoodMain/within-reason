@@ -1,6 +1,7 @@
 import type { PrivacyStatus } from '@within-reason/shared';
 import { afterEach, expect, it, vi } from 'vitest';
-import { renderMarkdown, watchPrivacy } from '../src/components/Privacy.js';
+import signingPage from '../code-signing.html?raw';
+import { publicPrivacy, renderMarkdown, watchPrivacy } from '../src/components/Privacy.js';
 import { collectAllText, createFakeDom, findNodes } from './fakeDom.js';
 
 const original = { document: globalThis.document, window: globalThis.window };
@@ -62,4 +63,20 @@ it('defers a returning account prompt until the player leaves a match and gates 
   expect(collectAllText(body)).not.toContain('Updated policy');
   expect(collectAllText(root)).toContain('Privacy');
   stop();
+});
+
+it('connects both public policy pages even before a privacy notice is published', async () => {
+  const { root } = createFakeDom();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    current: null, upcoming: null, required: false,
+  }))));
+  await publicPrivacy(root);
+  const links = findNodes(root, n => n.tagName === 'A');
+  expect(links.map(link => link.attrs.href)).toEqual(['/', '/privacy', '/code-signing.html']);
+  expect(links.find(link => link.attrs['aria-current'] === 'page')?.attrs.href).toBe('/privacy');
+  expect(collectAllText(root)).toContain('No policy has been published.');
+  expect(signingPage).toContain('href="/privacy"');
+  expect(signingPage).toContain('rel="stylesheet"');
+  // The server only permits same-origin stylesheets.
+  expect(signingPage).not.toMatch(/<style\b|\sstyle=/i);
 });

@@ -67,6 +67,12 @@ export default defineConfig({
     },
   },
   build: {
+    rollupOptions: {
+      input: {
+        app: path.resolve(webDir, 'index.html'),
+        signing: path.resolve(webDir, 'code-signing.html'),
+      },
+    },
     outDir: path.resolve(webDir, 'dist'),
     emptyOutDir: true,
     target: 'es2022',
