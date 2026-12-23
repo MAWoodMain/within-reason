@@ -151,7 +151,7 @@ export function watchPrivacy(
         if (dialog === modal) dialog = undefined;
       } catch (err) {
         error.textContent = message(err);
-        accept.disabled = false;
+        accept.disabled = !!needAdult && !adult.checked;
         void refresh();
       }
     };
@@ -279,7 +279,7 @@ export class PrivacyAdmin {
         policy.version === history.upcoming?.version ? 'Scheduled' : 'Superseded';
       this.root.append(el('div', { className: 'account-row' },
         metadata(policy),
-        el('span', { text: state + ' · Published ' + date(policy.publishedAt) + ' · ' + policy.receipts + ' acknowledgements' }),
+        el('span', { text: state + ' · Published ' + date(policy.publishedAt) + ' · ' + policy.receipts + (policy.receipts === 1 ? ' acknowledgement' : ' acknowledgements') }),
         privacyLink(policy, 'Read version ' + policy.version), restore));
     }
   }

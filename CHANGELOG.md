@@ -1,11 +1,12 @@
 # Within Reason — Player Changelog
 
-Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
-
-## 2026-12-23 01:02 UTC — Server privacy policies
+Every entry uses UTC date and time to the minute (`## 2026-12-23 01:16 UTC — Privacy, account controls and replay protection
 <!-- feature -->
-- Servers can publish a privacy policy. When one is available, you can read it before signing in and acknowledge it when creating an account or returning after an update.
-- Servers for adults can ask you to confirm you are 18 or older without collecting your date of birth. You can still manage your account or sign out without acknowledging a change.
+- Servers can publish a privacy policy. Read it before signing in or from the lobby. When it changes, you’ll see what changed and can acknowledge it across devices without interrupting a game.
+- Adult-only servers can ask you to confirm you’re 18 or older without collecting a birth date. You can still manage or delete your account and sign out before acknowledging a change.
+- When you delete your account, linked recordings are checked for player names and chat. Supported replays keep the gameplay with names replaced and chat removed. Recordings that need manual review are held back.
+- The server clears archived match logs, bug reports and survey feedback after 90 days. This cleanup keeps gameplay statistics and replays.
+- Restricted diagnostic reports leave out player names and messages. Lobby fonts now load directly from your server.
 
 ## 2026-12-23 00:39 UTC — Inactive lobbies close automatically
 <!-- improvement -->

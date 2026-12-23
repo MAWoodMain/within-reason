@@ -18,7 +18,7 @@ export function renderSignIn(root: HTMLElement, invited: boolean, privacy?: Priv
   const wrapper = el('div', { className: 'account-page' }, panel);
   root.replaceChildren(wrapper);
 
-  function render() {
+  function render(savedName = '') {
     const enteringName = !!registration;
     const enteringCode = !!challenge && !registration;
     const offer = desktop && !challenge;
@@ -42,6 +42,7 @@ export function renderSignIn(root: HTMLElement, invited: boolean, privacy?: Priv
       },
     });
     if (!challenge) input.value = email;
+    if (enteringName) input.value = savedName;
     const submit = el('button', {
       className: offer ? 'btn btn-secondary' : 'btn btn-primary',
       text: enteringName ? 'Create account' : enteringCode ? 'Verify code' : 'Send code',
@@ -125,7 +126,7 @@ export function renderSignIn(root: HTMLElement, invited: boolean, privacy?: Priv
           const latest = await accountRequest<PrivacyStatus>('privacy').catch(() => null);
           if (latest && latest.current?.version !== current?.version) {
             privacy = latest;
-            render();
+            render(value);
             return;
           }
         }
