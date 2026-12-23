@@ -23,8 +23,11 @@ for (const platform of ['linux', 'win32']) {
         return active ? 'within-reason-desktop-handler.desktop' : '';
       },
     };
+    // Only the temporary profile uses host paths. The simulated executable
+    // must follow the target platform's syntax even on a Windows runner.
+    const execPath = platform === 'linux' ? '/opt/Within Reason/Desktop' : 'C:\\Within Reason\\Desktop.exe';
     const context = {
-      module: {}, process: { platform, env: { XDG_DATA_HOME: home }, execPath: path.join(home, 'Desktop') },
+      module: {}, process: { platform, env: { XDG_DATA_HOME: home }, execPath },
       require: name => name === 'node:child_process' ? child : require(name),
     };
     vm.runInNewContext(fs.readFileSync(require.resolve('../lib/protocol.cjs'), 'utf8'), context);
