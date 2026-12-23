@@ -61,6 +61,7 @@ export function desktopDownloadPanel(variant: 'welcome' | 'compact'): HTMLElemen
         : 'Play online and offline with one app. No separate launcher required.' }),
     ),
     links,
+    el('a', { className: 'privacy-link', text: 'Code signing policy', attrs: { href: '/code-signing.html' } }),
     welcome && !!files.length && el('p', { className: 'desktop-note',
       text: 'Unsigned beta installers. On Linux, mark the AppImage as executable before opening it.' }),
   );

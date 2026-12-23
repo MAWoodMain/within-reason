@@ -8,20 +8,44 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      approve_desktop_sha:
+        description: 'Approve signing and publishing Desktop for this full master SHA. Leave empty for server only.'
+        required: false
+        type: string
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
+  approval:
+    if: github.event_name == 'workflow_dispatch' && inputs.approve_desktop_sha != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require an explicit owner decision for this exact revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED: ${{ inputs.approve_desktop_sha }}
+          INITIATOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == MAWoodMain/within-reason ]]
+          [[ "$GITHUB_REF" == refs/heads/master && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_ACTOR" == MAWoodMain && "$INITIATOR" == MAWoodMain ]]
+          [[ "$APPROVED" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)" == "$GITHUB_SHA" ]]
   desktop:
+    needs: approval
     uses: ./.github/workflows/desktop.yml
     with:
       release: ${{ github.ref == 'refs/heads/master' }}
     secrets:
       DESKTOP_DEFAULT_ORIGIN: ${{ secrets.DESKTOP_DEFAULT_ORIGIN }}
   sign:
-    if: github.ref == 'refs/heads/master'
+    if: >-
+      github.ref == 'refs/heads/master' && github.run_attempt == '1' &&
+      github.actor == 'MAWoodMain' && github.triggering_actor == 'MAWoodMain' &&
+      inputs.approve_desktop_sha == github.sha
     needs: desktop
     environment: desktop-release
     permissions:
@@ -58,48 +82,66 @@ jobs:
           sign "$version" \
             "runner-installers/within-reason-desktop-Windows-x64/$win" "$ORIGIN/desktop/$win" \
             "runner-installers/within-reason-desktop-Linux-x64/$linux" "$ORIGIN/desktop/$linux" > update.json
+      - name: Preserve the approved bundle for independent server builds
+        run: |
+          mkdir approved
+          cp update.json runner-installers/*/*.exe runner-installers/*/*.AppImage approved/
       - uses: actions/upload-artifact@v4
         with:
-          name: signed-desktop-feed
-          path: update.json
+          name: approved-desktop
+          path: approved/
           if-no-files-found: error
-          overwrite: true
-  docker:
-    needs: [desktop, sign]
-    if: >-
-      always() && !cancelled() && needs.desktop.result == 'success' &&
-      (needs.sign.result == 'success' || github.ref != 'refs/heads/master')
+  publish:
+    needs: sign
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set website release version
-        if: github.ref == 'refs/heads/master'
-        run: node desktop/scripts/release-version.cjs
-      - name: Stage signed feed alongside installers
-        if: github.ref == 'refs/heads/master'
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: signed-desktop-feed
-          path: web/public/desktop
-      - name: Collect tested desktop installers
-        uses: actions/download-artifact@v4
-        with:
-          pattern: within-reason-desktop-*-x64
-          path: runner-installers
-      - name: Stage verified downloads for the website
-        shell: bash
+          name: approved-desktop
+          path: approved
+      - name: Archive the reviewed build as a versioned Desktop prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          mkdir -p web/public/desktop
-          version=$(node -p "require('./desktop/package.json').version")
-          for target in Windows:win-x64.exe Linux:linux-x86_64.AppImage; do
-            dir="runner-installers/within-reason-desktop-${target%:*}-x64"
-            file="Within-Reason-$version-${target#*:}"
-            (cd "$dir" && sha256sum --check SHA256SUMS && test -s "$file")
-            cp "$dir/$file" web/public/desktop/
-          done
+          [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$(gh api "repos/$GH_REPO/commits/master" --jq .sha)" == "$GITHUB_SHA" ]]
+          version="0.2.0-beta.$((GITHUB_RUN_NUMBER + 1))"
+          test -s "approved/Within-Reason-$version-win-x64.exe"
+          test -s "approved/Within-Reason-$version-linux-x86_64.AppImage"
+          gh release create "desktop-$version" approved/* --target "$GITHUB_SHA" --prerelease \
+            --title "Within Reason Desktop $version" \
+            --notes "Multiplayer lobbies, offline Tower Defense and LAN play. [Code signing policy]($GITHUB_SERVER_URL/$GH_REPO/tree/$GITHUB_SHA#code-signing-policy) · [Source and build instructions]($GITHUB_SERVER_URL/$GH_REPO/tree/$GITHUB_SHA)"
+  docker:
+    # A Desktop job waiting for human approval must not block server pushes.
+    concurrency:
+      group: publish-within-reason-${{ github.ref }}
+      cancel-in-progress: false
+    needs: publish
+    if: >-
+      always() && !cancelled() &&
+      (needs.publish.result == 'success' || inputs.approve_desktop_sha == '')
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reject a stale master build before replacing the live image
+        if: github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api repos/{owner}/{repo}/commits/master --jq .sha)" = "$GITHUB_SHA"
+      - name: Restore and verify the last approved Desktop without using the signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PIN: ${{ vars.DESKTOP_UPDATE_KEY }}
+          ORIGIN: ${{ secrets.DESKTOP_DEFAULT_ORIGIN }}
+        run: node desktop/scripts/stage-approved.cjs
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

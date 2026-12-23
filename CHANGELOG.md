@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 01:53 UTC — Fewer Desktop updates
+<!-- improvement -->
+- Server updates can now go live without making you download Desktop again. Each new Desktop release needs manual approval before it reaches players.
+- Look for Code signing policy alongside the downloads to see how the client verifies updates.
+
 ## 2026-12-23 01:36 UTC — Desktop updates when you quit
 <!-- improvement -->
 - Once you have this version, Desktop installs verified updates when you quit after playing. Turn off installation on exit in Settings → Desktop preferences if you prefer to install them yourself.

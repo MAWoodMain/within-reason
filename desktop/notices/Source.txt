@@ -1,0 +1,17 @@
+Within Reason Desktop and the Within Reason launcher
+GPL-2.0-or-later. Distributed without warranty. See Within-Reason-GPL-2.txt.
+Source, build instructions and corresponding releases
+https://github.com/MAWoodMain/within-reason
+https://github.com/MAWoodMain/within-reason/releases
+
+For release builds, select the desktop- tag matching the installed version.
+The source archive includes the launcher, Tower Defense source, asset
+generator and build scripts. See docs/DESKTOP_COMPONENTS.md for the
+component inventory and upstream links.
+
+The Electron and Chromium notices are included at the application root.
+The Go runtime notice is in Go.txt. See the adjacent 7zip-notice.txt for
+the separate extraction tool. Windows packaging uses electron-builder
+and NSIS, including third-party plug-ins with their own terms.
+https://github.com/electron-userland/electron-builder
+https://nsis.sourceforge.io/License

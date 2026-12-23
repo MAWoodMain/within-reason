@@ -1,0 +1,31 @@
+Within Reason Desktop media
+
+To the extent of the rights held by the project, the files listed below
+are licensed under the GNU General Public License, version 2 or any later
+version (GPL-2.0-or-later). The licence accompanies this distribution in
+Within-Reason-GPL-2.txt. No exclusive rights are claimed in AI output.
+This permission does not grant trademark rights or imply endorsement.
+
+The maintainer reports using Codex without third-party media inputs.
+The Desktop icon is distributed as icon.png and embedded in app icons.
+The audio is synthesised by scripts/skyfair-audio/generate.py.
+
+web/public/icon-512.png
+mutators/tower-defense/sounds/skyfair/armor_1.wav
+mutators/tower-defense/sounds/skyfair/armor_2.wav
+mutators/tower-defense/sounds/skyfair/boss_drum.wav
+mutators/tower-defense/sounds/skyfair/boss_whale.wav
+mutators/tower-defense/sounds/skyfair/build.wav
+mutators/tower-defense/sounds/skyfair/defeat.wav
+mutators/tower-defense/sounds/skyfair/leak.wav
+mutators/tower-defense/sounds/skyfair/pop_1.wav
+mutators/tower-defense/sounds/skyfair/pop_2.wav
+mutators/tower-defense/sounds/skyfair/pop_3.wav
+mutators/tower-defense/sounds/skyfair/pop_4.wav
+mutators/tower-defense/sounds/skyfair/rank.wav
+mutators/tower-defense/sounds/skyfair/seam_1.wav
+mutators/tower-defense/sounds/skyfair/seam_2.wav
+mutators/tower-defense/sounds/skyfair/sell.wav
+mutators/tower-defense/sounds/skyfair/victory.wav
+mutators/tower-defense/sounds/skyfair/waterfront.ogg
+mutators/tower-defense/sounds/skyfair/wave_start.wav

@@ -44,7 +44,8 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowElevation": false
+      "allowElevation": false,
+      "packElevateHelper": false
     },
     "linux": {
       "target": "AppImage",

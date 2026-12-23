@@ -7,7 +7,7 @@
 **Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
-  <a href="#license">Code license · GPL-2.0-or-later</a>
+  <a href="#license">Code license · GPL-2.0-or-later</a> · <a href="#code-signing-policy">Code signing policy</a>
 </p>
 
 <p>
@@ -402,6 +402,12 @@ We recommend a separate Within Reason engine for advanced features. Desktop can 
 
 See the [Desktop setup and rollout plan](docs/DESKTOP.md) for Windows and Linux packaging, offline skirmishes, Tower Defense, LAN duels and replay playback.
 
+## Code signing policy
+
+[MAWoodMain](https://github.com/MAWoodMain) is the sole maintainer, committer, reviewer and release approver. Outside contributions require review. Each new Desktop release requires manual approval of the exact master revision. Routine server builds reuse approved downloads. GitHub Actions builds and tests the Windows installer and Linux AppImage. Desktop verifies the project’s Ed25519 signature on update metadata and checks each installer against its signed digest.
+
+Windows publisher signing is pending. No SignPath certificate has been issued for Within Reason. We do not sign third-party binaries on behalf of upstream projects. The download page links to the signing policy and the server’s privacy notice status at /privacy. See [Desktop components](docs/DESKTOP_COMPONENTS.md) and [release instructions](docs/DESKTOP_UPDATES.md).
+
 ## License
 
 Within Reason is an independent project. Its original source code is free software under the [GNU General Public License](LICENSE), version 2 or, at your option, any later version (SPDX `GPL-2.0-or-later`). You may use, modify and redistribute that code under those terms. It comes without any warranty, including the implied warranties of merchantability or fitness for a particular purpose.
@@ -409,5 +415,6 @@ Within Reason is an independent project. Its original source code is free softwa
 This grant covers the project's own code in the desktop client, launcher, web app, server, shared libraries, game modes, tools, build scripts and tests. It also covers the project's original changes to upstream code, subject to the applicable upstream terms.
 
 - **Third-party code** retains its copyright and license notices. Follow any specific file or directory notices. See [upstream sources](docs/SOURCES.md), [Beyond All Reason licensing](https://github.com/beyond-all-reason/Beyond-All-Reason/blob/master/LICENSE.md) and the [7-Zip notice](desktop/7zip-notice.txt).
-- **Assets** such as artwork, models, textures, audio, maps and recordings are outside this code grant. Check the license or permission for each asset before reuse. The source code of a generator and the media it produces are distinct.
+- **Bundled Desktop media** listed in [the asset grant](desktop/notices/Assets.txt) are also available under GPL-2.0-or-later to the extent of the project’s rights.
+- **Other assets** such as artwork, models, textures, audio, maps and recordings are outside this code grant. Check the license or permission for each asset before reuse. The source code of a generator and the media it produces are distinct.
 - **Branding** is outside this grant. It grants no trademark rights or permission to imply endorsement by Within Reason, Beyond All Reason or their contributors.
