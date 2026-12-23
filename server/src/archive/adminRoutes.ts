@@ -909,6 +909,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       if (!req.is('application/json')) return res.sendStatus(403);
       res.status(201).json(accounts.privacy.publish(req.body));
     });
+    adminRouter.post('/privacy/adult-confirmations', (req, res) => {
+      if (!req.is('application/json')) return res.sendStatus(403);
+      res.json(accounts.privacy.confirmAdults(req.body?.accountIds));
+    });
     adminRouter.get('/accounts', (_req, res) => {
       res.json({ accounts: accounts.list() });
     });

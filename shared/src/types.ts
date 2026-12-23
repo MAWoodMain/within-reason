@@ -1242,6 +1242,7 @@ export interface PlayerAccount {
 }
 
 export interface PrivacyVersion {
+  adultsOnly?: boolean;
   version: number;
   digest: string;
   summary: string;
@@ -1255,6 +1256,7 @@ export interface PrivacyDocument extends PrivacyVersion {
 }
 
 export interface PrivacyStatus {
+  adultConfirmed?: boolean;
   current: PrivacyVersion | null;
   upcoming: PrivacyVersion | null;
   required: boolean;
