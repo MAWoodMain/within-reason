@@ -1,5 +1,7 @@
 # Tower Defense balance patch implementation plan
 
+This document records experiments. See the [player changelog](../CHANGELOG.md) for shipped changes, including Classic Endless tuning and the Sky Lance.
+
 The original Classic and Skyfair proposal used `c67b299`. The implementation starts from `0891e8f`, which includes drag placement and separate Versus lanes. All numerical changes below are experiments. Ship the smallest combination that passes the checks.
 
 ## Release decisions

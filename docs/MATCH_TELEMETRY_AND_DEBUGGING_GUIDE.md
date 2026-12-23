@@ -6,14 +6,15 @@ Use this guide whenever investigating a live match bug, player report, Lua/COB e
 
 ## 1. Quick Start: Collecting Data via `npm run fetch:matches`
 
-Use the read-only diagnostic API. Give the client a dedicated environment with only `WITHIN_REASON_URL` (HTTPS origin or local loopback) and `WITHIN_REASON_DIAGNOSTICS_TOKEN` (independent random secret, at least 32 characters). Keep admin credentials, archives and raw logs outside that environment. Do not print secrets. The client rejects redirects and never falls back to admin access. Without a configured token the server disables this API.
+Use the read-only diagnostic API. Give the client a dedicated environment with only `WITHIN_REASON_URL` (HTTPS origin or local loopback) and `WITHIN_REASON_DIAGNOSTICS_TOKEN` (independent random secret, at least 32 characters). Keep admin credentials, archives and raw logs outside that environment. Do not print secrets. The client rejects redirects and never falls back to admin access. Each scope requires its own configured token. The CLI reads process environment variables only and defaults to `http://localhost:8453`. For the Linux host script’s default port, set `WITHIN_REASON_URL=http://localhost:3000`.
 
 ```bash
 npm run fetch:matches -- --summary --mode td
 # Internal operator only, requires the independent detail credential
 npm run fetch:matches -- --list --mode standard
-npm run fetch:matches -- --inspect <reference>
-npm run fetch:matches -- --tactics <reference>
+# Set REFERENCE to a temporary reference from the list
+npm run fetch:matches -- --inspect "$REFERENCE"
+npm run fetch:matches -- --tactics "$REFERENCE"
 ```
 
 - GET /api/diagnostics/summary?mode=td uses a fixed rolling 30 days, cached for one hour per mode (td, standard, moba). Groups below five matches are suppressed. Counts of reports, interviews and tower usage have separate thresholds. This does not guarantee distinct people or anonymity.
@@ -29,6 +30,10 @@ The server sweeps on startup and hourly, including after downtime. On the first 
 
 Monitor server warnings for incomplete cleanup and failed metrics transactions. The next sweep retries failed cleanup. Check filesystem permissions, storage and database health. Inspect damaged or unindexed match directories separately and rebuild the archive index after repairing metadata. This is logical deletion from managed storage. Set independent retention for reverse proxy, host, container and mail logs, crash leftovers, player devices, diagnostic exports, external services and backups.
 
+### Operator access
+
+The rest of the archive inspection instructions are for human operators in a separate trusted environment. Use `node scripts/fetch-admin-report.mjs` with `WITHIN_REASON_URL` and `WITHIN_REASON_ADMIN_TOKEN` in that environment or a private `.env.local`. The examples using match IDs, filters, downloads, storage and metrics all use this operator CLI. Keep raw files and administrative credentials outside agent environments.
+
 ### Offline replay derivatives for operators
 
 Build with `npm run build`. Use a private directory outside the source archive for output. Each command requires a new destination, creates it with owner-only permissions on Unix and leaves its input untouched.
@@ -41,15 +46,13 @@ node scripts/redact-replay.mjs --experimental-demo input.sdfz output.redacted.sd
 
 Use tactics for numerical inspection. Both binary modes target a limited subset of Recoil 2026.09.03 recordings. They rewrite both start scripts, assign local player aliases, and drop chat, map drawings and system text. Unsupported inputs can be rejected. Local playback retains game date options, gameplay settings and selected Lua packets which may carry arbitrary data. Removing date options changed the simulated game in testing. Experimental mode removes Lua and limits settings, which can change gameplay. Check simulation checksums against the original before using a copy to diagnose an event. Keep all derivatives restricted. Do not distribute them as anonymous, replace original recordings or count this as account erasure.
 
-The following raw administrative interfaces are for human operators in a separate trusted environment. The operator CLI is `node scripts/fetch-admin-report.mjs`. It retains the original admin commands and reads the admin credential from the environment or .env.local.
-
 ## 2. Direct Machine API Reference (`/api/admin/*`)
 
 All endpoints accept `Authorization: Bearer <WITHIN_REASON_ADMIN_TOKEN>` with zero cookies or CSRF tokens (implemented in [`server/src/archive/adminRoutes.ts`](../server/src/archive/adminRoutes.ts)):
 
 | Method & Path | Purpose |
 | :--- | :--- |
-| `GET /api/admin/auth/status` | Auth/config status (`503` if `WITHIN_REASON_ADMIN_TOKEN` unset) |
+| `GET /api/admin/auth/status` | Authentication and configuration status. The standalone server requires an admin token at startup. |
 | `GET /api/admin/storage` | Disk usage vs. budget, match count, pinned count, `pinnedWarning` (>80% pinned) |
 | `GET /api/admin/matches` | Filterable match list (`mode`, `hasReports=1`, `hasErrors=1`, `pinned=1`, `map`, `since`, `limit`, `offset`) |
 | `GET /api/admin/matches/:matchId` | Full JSON: `meta`, `reports[]`, `telemetry`, `interviews[]`, per-file byte sizes |
@@ -67,7 +70,7 @@ Browser users can inspect the same data visually at `<WITHIN_REASON_URL>/admin` 
 
 ## 3. What's Inside a Match Bundle & How to Triage Errors
 
-Downloading `--download <matchId> --out .test-sandbox/diag` yields `<matchId>-bundle.zip` containing:
+Run `node scripts/fetch-admin-report.mjs --download "$MATCH_ID" --out .test-sandbox/diag` with an archive ID from the operator list. The resulting `<matchId>-bundle.zip` includes available files. Retention, [account deletion](REPLAY_ACCOUNT_DELETION.md) and interrupted matches can leave files missing or masked. Pending reviews can hide the match entirely.
 
 | File | What to look for |
 | :--- | :--- |
@@ -141,8 +144,9 @@ At startup the server imports missing completed and stopped matches, launch
 errors, reports and interviews from the archive. Older rosters cannot prove
 who joined, so imported matches count rostered players. New records use
 autohost joins and exclude no-shows. Deleting a replay or archive entry
-does not delete these records. Names are unverified and can be reused.
-Spaces and underscores resolve to the same player. The server retains a
+does not delete these records. Metrics group normalized display names. Separate accounts can share a name,
+and spaces and underscores resolve to the same key. A metrics row can therefore
+combine several people. The server retains a
 database-specific HMAC of the browser session ID for future reconciliation.
 
 Use **Players** and **TD Leaderboard** in the authenticated admin portal or

@@ -2,7 +2,7 @@
 
 Enable any subset in **Standard → Manage Custom Units → Ground or Defense**. All three factions use bot labs for infantry and vehicle plants for vehicles. Sharpshooter, Marauder, Rocket Buggy and SCUD Launcher default to T2. Other units default to T1.
 
-The Worker builds a basic Armada base for any faction. Angry Mob has seven animated fighters sharing health and orders. Toxin spray has a secondary shot which leaves a damaging patch for six seconds. The tractor resists its own residue. Its spray and residue and the Storm�s fallout deal double damage to Dust infantry and light ground bots. The two demolition units use engine proximity self-destruction.
+The Worker builds a basic Armada base for any faction. Angry Mob has seven animated fighters sharing health and orders. Toxin spray has a secondary shot which leaves a damaging patch for six seconds. The tractor resists its own residue. Its spray and residue and the Storm’s fallout deal double damage to Dust infantry and light ground bots. The two demolition units use engine proximity self-destruction.
 
 ## Field structures
 

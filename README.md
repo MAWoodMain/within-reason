@@ -46,7 +46,7 @@
 | **⚔️ Custom Multiplayer Lobbies** | Full BAR map catalog browser with official & free-draw startbox polygons, dynamic `ModOptions`, granular custom unit/building mutators, reusable presets, live spectator joins, lobby chat, and sharded `BARb` Skirmish AIs. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Hold the line together across five Co-op layouts, take on the clockwork floats of Skyfair, or outlast your friends in 2–4 player Versus with optional sabotage. |
 | **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
-| **⏪ Time-Travel Replay Resume** | Upload any `.sdfz` file or paste a `bar-rts.com/replays/<id>` link, scrub to any exact moment `T` with an instant Battle Activity Graph + 2D Tactical Minimap + Chat/Event feed, assign friends or `BARb` AIs to any commander slot, and play out the alternate timeline live. |
+| **⏪ Time-Travel Replay Resume** | Upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link, scrub to any exact moment `T` with an instant Battle Activity Graph + 2D Tactical Minimap + Chat/Event feed, assign friends or `BARb` AIs to any commander slot, and play out the alternate timeline live. |
 
 ---
 
@@ -60,7 +60,7 @@ Create a lobby in one click (starts on a default map — browse and switch maps 
 </p>
 
 ### Time-Travel Replay Resume
-Pure-TypeScript `.sdfz` analysis (~38 ms) powers a live **Battle Activity Chart**, **2D Tactical Minimap** with build/combat/ping trails, and **Synchronized Chat & Event Feed** with one-click `Jump -15s` buttons so your group can pick the exact turning point of any match.
+Pure-TypeScript `.sdfz` analysis powers a live **Battle Activity Chart**, **2D Tactical Minimap** with build/combat/ping trails, and **Synchronized Chat & Event Feed** with one-click `Jump -15s` buttons so your group can pick the exact turning point of any match.
 
 <p align="center">
   <img src="docs/images/webui-replay-resume.png" alt="Within Reason Replay Resume Lobby with activity graph, 2D tactical minimap, and synchronized events" width="100%" />
@@ -82,7 +82,7 @@ Choose **Tower Defense** when creating a lobby. Start with **Co-op** to share me
 
 ### Co-op · Make every shot count
 
-For a first run, try **Serpentine → Quick 15 → Normal**. You start with **600 metal and 20 shared lives**. Put a Light Laser between two stretches of track so it can fire on the same enemies twice. Towers earn XP from kills, and you can spend metal to rank them up sooner.
+For a first run, try **Serpentine → Quick 15 → Normal**. You start with **600 metal and 20 shared lives**. Put a Light Laser between two stretches of track so it can fire on the same enemies twice. Towers earn XP by dealing damage, and you can spend metal to rank them up sooner.
 
 - **Build for the bend.** On Dual Merge, two streams of enemies join on the middle straight. A Gauntlet Plasma there can hit both groups with the same salvo.
 - **Read the next wave.** Pick from 14 built-in towers. Save a spot for anti-air, and cover blind spots with a Sensor Beacon before cloaked enemies arrive.
@@ -91,7 +91,7 @@ For a first run, try **Serpentine → Quick 15 → Normal**. You start with **60
 
 ### Tower Defense Versus
 
-**2–4 players. Identical waves. Last defender standing wins.** Everyone gets a separate lane on Full Metal Plate 1.7, with their own lives, metal, towers and ability cooldowns. Clear your lane early and you can keep building while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Build along the two inner strips or cover the first and last straights from the outer terraces. Each lane has 40 buildable tiles at every player count. Versus uses the built-in towers and creeps.
+**2–4 players. Identical waves. Last defender standing wins.** Everyone gets a separate lane on Full Metal Plate 1.7, with their own lives, metal, towers and ability cooldowns. Clear your lane early and you can spend your wave bonus while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Build along the two inner strips or cover the first and last straights from the outer terraces. Each lane has 40 buildable tiles at every player count. Versus uses the built-in towers and creeps.
 
 <p align="center">
   <img src="docs/images/td-versus-settings.png" alt="Versus lobby settings with the optional Allow sabotage checkbox enabled by the host" width="100%" />
@@ -99,17 +99,17 @@ For a first run, try **Serpentine → Quick 15 → Normal**. You start with **60
 
 **Sabotage is off by default.** If the host enables it, use **Send Sabotage** during prep to send extra enemies down a rival’s lane. With 100 metal left, you could buy an 85-metal Light Laser or send three Pawns for 60. You can’t afford both.
 
-Each player can send one group per wave, and each lane can receive up to two. Extra enemies cost lives if they slip through and pay no bounty if killed. At zero lives, click a survivor in the standings to watch their lane. If the last defenders fall on the same frame, they draw.
+Each player can send one group per wave, and each lane can receive up to two. Extra enemies cost lives if they slip through and pay no bounty if killed. At zero lives, click a survivor in the standings to watch their lane. If the last defenders fall together, they draw. While enemies remain in an active wave, the last defender must survive up to one more second to win.
 
 ### 🎪 Skyfair · The parade fights back
 
-Choose **Co-op → Play Skyfair** for a Quick 15 run on **Whaletail Pier**. Six carnival towers face twelve clockwork floats. The catch? Some floats split when destroyed. Pop the Grand Whale on wave 15 and out roll two Clamps. Each Clamp then splits into two Pips.
+Choose **Co-op → Play Skyfair** for a Quick 15 run on **Whaletail Pier**. Seven carnival towers face twelve clockwork floats. The catch? Some floats split when destroyed. Pop the Grand Whale on wave 15 and out roll two Clamps. Each Clamp then splits into two Pips.
 
 <p align="center">
-  <img src="docs/images/skyfair-roster.png" alt="Skyfair’s six tower models and twelve enemy floats, from the tiny red Pip to the wheeled Grand Whale" width="100%" />
+  <img src="docs/images/skyfair-roster.png" alt="Six of Skyfair’s seven tower models and twelve enemy floats, from the tiny red Pip to the wheeled Grand Whale" width="100%" />
 </p>
 
-Put a **Confetti Mortar** near the first hook so the smaller floats have a long way to go. Get a **Kite Reel** ready before the first flyers arrive on wave 8.
+Put a **Confetti Mortar** near the first hook so the smaller floats have a long way to go. Get a **Kite Reel** ready before the first flyers arrive on wave 8. Save 780 metal for a Sky Lance to hit tougher flyers at long range.
 
 <details>
 <summary><b>Explore Whaletail Pier and the original Skyfair concept art</b></summary>
@@ -191,8 +191,8 @@ flowchart LR
         AI["Sharded spring-headless Pool\nBARb Skirmish & Lua AI Workers"]
     end
 
-    Browser <-->|"HTTPS + WebSocket (8453/TCP)"| WebAPI
-    Browser -->|"within-reason://launch"| Launcher
+    Browser <-->|"HTTPS + WSS via proxy to HTTP/WS on 8453"| WebAPI
+    Browser -->|"within-reason://join"| Launcher
     Launcher -->|"Fetch payload & .sdz"| WebAPI
     Launcher -->|"Launch isolated"| StockBAR
     StockBAR <-->|"Game traffic (8452+/UDP)"| Dedicated
@@ -206,17 +206,22 @@ flowchart LR
 | [`web/`](web/) | Zero-framework TypeScript + Vite SPA for hosting/joining rooms, map & startbox polygon editing, ModOptions/custom-unit configuration, replay scrubbing, and live match telemetry. |
 | [`shared/`](shared/) | Shared TypeScript protocol contracts for REST, WebSockets, room state, and launcher payloads. |
 | [`engine-patch/`](engine-patch/) | Minimal C++ patch to `spring-dedicated` (`recoil_2026.09.03`) for frame-exact `.sdfz` packet-cache seeding, `SyncBarrier` handoff, dynamic player/spectator names, and mid-game reconnects. |
+| [`desktop/`](desktop/) | Electron app with the Go launcher, engine installation, local games, LAN duels and replay playback. |
 | [`launcher/`](launcher/) | Zero-dependency Go binary (`windows/amd64` + `linux/amd64`) implementing `within-reason://` URI registration, read-only BAR detection, isolated `pr-downloader` caching, and `.sdz` syncing. |
-| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus the full `moba-rift/` 5v5 MOBA mode. |
+| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus Tower Defense, MOBA, Tier Start and telemetry. |
 | [`ai-worker/`](ai-worker/) | Headless LuaUI worker widget for sharded `BARb` AI takeover and mid-match coordination. |
 
 ---
 
 ## 🚀 Quick Start (Docker & Host)
 
-Players sign in by email and choose a display name at signup. Names can repeat. The server assigns a permanent player ID. Sign up first, then use the admin token at `/#admin` → Accounts to grant yourself permissions. Each permission starts off. Choose an [email provider](#account-email-delivery) before starting. See [account setup and migration](docs/UNRAID_DEPLOY.md#player-accounts-and-email-sign-in) before upgrading.
+Players sign in by email and choose a display name at signup. Names can repeat. The server assigns a permanent player ID. Sign up first, then use the admin token at `/#admin` → Accounts to grant yourself permissions. Enable **Can host** to create rooms. **Admin** grants portal access separately. Both start off. Choose an [email provider](#account-email-delivery) before starting. See [account setup and migration](docs/UNRAID_DEPLOY.md#player-accounts-and-email-sign-in) before upgrading.
+
+Occupied waiting lobbies warn after 25 minutes of inactivity and close after 30. Empty waiting lobbies have a separate timeout, 15 minutes by default.
 
 ### Option A — Docker / GHCR (Recommended for Servers & Unraid)
+
+Create a private environment file with `WITHIN_REASON_HOST_SECRET`, `WITHIN_REASON_ADMIN_TOKEN`, `WITHIN_REASON_EMAIL_FROM` and the [email provider settings](#account-email-delivery). Use separate random secrets.
 
 Prebuilt images with the patched `spring-dedicated`, Recoil runtime, Node server, Web UI, and Windows/Linux launchers are published automatically to GitHub Container Registry:
 
@@ -238,18 +243,24 @@ docker run -d \
 
 ### Option B — Run Directly on a Linux Host
 
+Use Node 26 (also tested with 22.22), npm, Go 1.22+ and a BAR installation with the matching Recoil engine and game content. See the [Dockerfile engine builder](Dockerfile) for native build dependencies. Run these commands from the repository root.
+
 ```bash
-# 1. Install dependencies & build Web UI, Server, and Go Launchers
-npm install
+# Build the patched dedicated server, or export BAR_DEDICATED_BIN to an existing build
+bash engine-patch/scripts/setup-recoil.sh
+bash engine-patch/scripts/build-dedicated.sh
+
+# Install dependencies and build the web UI, server and launchers
+npm ci
 npm run build
 bash launcher/scripts/build-all.sh
 
-# 2. Export the required variables below from your private environment.
-# 3. Start the lobby server (pass your public IP/DDNS for friends, or 127.0.0.1 for local testing)
+# Export WITHIN_REASON_ADMIN_TOKEN, WITHIN_REASON_EMAIL_FROM and your email provider settings.
+# Start the lobby server (pass your public IP/DDNS for friends, or 127.0.0.1 for local testing)
 bash scripts/start-host.sh --host-ip "<your-public-ip-or-ddns>"
 ```
 
-`start-host.sh` persists a host secret in `~/.within-reason/host-secret`, auto-detects your read-only BAR directory, and prints invite and launcher download links.
+Unless you supply a host secret, `start-host.sh` generates one and reuses it from `~/.within-reason/host-secret`. It checks standard Linux BAR locations or accepts `--bar-dir`. For public access, put the printed HTTP endpoint behind an HTTPS proxy with WebSocket support. Share the HTTPS room link.
 
 ### Optional privacy notices
 
@@ -292,8 +303,8 @@ SMTP sends a dummy code to the specified inbox. Resend always uses its simulator
 | :--- | :--- | :--- |
 | `PORT` | `8453` (Docker) / `3000` (local) | HTTP + WebSocket server port |
 | `BAR_HOST_PORT` | `8452` | First UDP port for `spring-dedicated` (`8452`..`8452 + maxServers - 1`) |
-| `BAR_HOST_IP` | `127.0.0.1` | Public IP/hostname sent to players' launchers for UDP connect |
-| `WITHIN_REASON_HOST_SECRET` | *(required)* | Private cookie signing key. Rotate any previously shared value. |
+| `BAR_HOST_IP` | Loopback in Compose, detected LAN address in `start-host.sh`, request hostname otherwise | Public IP/hostname sent to players' launchers for UDP connect |
+| `WITHIN_REASON_HOST_SECRET` | Required by Compose, generated by the host script if unset | Private cookie signing key. Rotate any previously shared value. |
 | `WITHIN_REASON_DIAGNOSTICS_TOKEN` | *(disabled)* | Independent random bearer secret for read-only diagnostic summaries (at least 32 characters) |
 | `WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN` | *(disabled)* | Separate secret only for trusted per-match investigations. These records may be identifiable. |
 | `WITHIN_REASON_ADMIN_TOKEN` | *(required)* | Bootstrap and recovery access to the admin portal and machine API |
@@ -305,9 +316,11 @@ SMTP sends a dummy code to the specified inbox. Resend always uses its simulator
 | `WITHIN_REASON_EMAIL_TEST_TO` | Required for SMTP checks only | Test inbox passed to the verification command |
 | `WITHIN_REASON_EMAIL_FROM` | *(required)* | Sender address on a verified domain |
 | `WITHIN_REASON_ACCOUNTS_DB` | `/data/accounts.sqlite` (Docker) | Persistent account and session database |
+| `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Rolling match archive budget in GiB. See [retention and pinning](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#diagnostic-and-feedback-retention). |
+| `WITHIN_REASON_METRICS_DB_PATH` | `/data/metrics.sqlite` (Docker) | Persistent gameplay metrics independent of archive size eviction |
 | `WITHIN_REASON_MAX_GAME_SERVERS` | `1` | Max concurrent `spring-dedicated` matches. Example: `5` uses UDP `8452–8456` (forwarding `8452–8460` leaves headroom) |
 | `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies expire automatically |
-| `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Grace period before host control transfers after an unexpected disconnect |
+| `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Grace period before host control transfers to an eligible connected player after an unexpected disconnect |
 | `TRUST_PROXY` | `1` (Docker) | Trust reverse-proxy `X-Forwarded-*` headers for rate limiting & `Secure` cookies |
 | `BAR_DATA_DIR` | `/data/cache` (Docker) | Base BAR data directory (read-only on local desktop installs) |
 | `WITHIN_REASON_CACHE_DIR` | `/data/cache` (Docker) | Persistent cache for `pr-downloader` maps, engines, and composed mutators |
@@ -318,32 +331,30 @@ SMTP sends a dummy code to the specified inbox. Resend always uses its simulator
 
 ## 💻 Player Setup (Windows & Linux)
 
-Players only need to register the launcher **once** — after that, clicking **Launch BAR** in any lobby opens their stock BAR client straight into the game.
+Open the room invite, sign in by email and enter the room passcode if prompted. Choose [Desktop](docs/DESKTOP.md) or use the lightweight launcher with an existing BAR installation. For the launcher, open **Launcher** in the lobby and follow the steps for your platform once.
 
 ### Windows
-1. Open the host's invite link (`https://<host>/room/<roomId>`), enter the room passcode, and click **Launcher → Download Windows (.exe)** (save it somewhere permanent, e.g. `C:\Tools\within-reason-launcher.exe`).
-2. Register the `within-reason://` handler (no Admin privileges required):
-   ```powershell
-   .\within-reason-launcher.exe install-uri
-   ```
-3. *(Optional)* Verify BAR installation detection:
-   ```powershell
-   .\within-reason-launcher.exe check 2026.09.03
-   # If installed in a custom path:
-   .\within-reason-launcher.exe set-bar-dir "D:\Games\Beyond-All-Reason\data"
-   ```
-4. Pick your team/slot (or join as a Spectator), click **Mark Ready**, and click **Launch BAR** once the match starts. If you ever disconnect mid-game, click **Launch / Rejoin BAR** to jump right back in.
+
+Download `within-reason-launcher-windows-amd64.exe` and double-click it to install and register the link handler for your account. To check a custom BAR path from the download folder, use PowerShell.
+
+```powershell
+.\within-reason-launcher-windows-amd64.exe set-bar-dir "D:\Games\Beyond-All-Reason\data"
+.\within-reason-launcher-windows-amd64.exe check 2026.09.03
+```
 
 ### Linux
-1. Download `within-reason-launcher-linux-amd64` from the lobby, place it at `~/.local/bin/within-reason-launcher`, and mark executable (`chmod +x`).
-2. Register the `x-scheme-handler/within-reason` desktop entry:
-   ```bash
-   ~/.local/bin/within-reason-launcher install-uri
-   ```
-3. *(Optional)* Verify BAR detection:
-   ```bash
-   ~/.local/bin/within-reason-launcher check 2026.09.03
-   ```
+
+Download `within-reason-launcher-linux-amd64`. In the download directory, run the installer and optionally check engine detection.
+
+```bash
+chmod +x within-reason-launcher-linux-amd64
+./within-reason-launcher-linux-amd64
+~/.local/bin/within-reason-launcher check 2026.09.03
+```
+
+### Join a match
+
+Claim a player slot and click **Mark Ready**, or join as a spectator. When the host starts the match, click **Launch BAR** and allow the browser to open the registered handler. Use **Launch / Rejoin BAR** to reconnect.
 
 > [!TIP]
 > Diagnostics are logged automatically (with auth tokens redacted) to `%LOCALAPPDATA%\within-reason\launcher.log` on Windows and `~/.within-reason/launcher.log` on Linux.
@@ -353,15 +364,16 @@ Players only need to register the launcher **once** — after that, clicking **L
 ## 🧪 Automated Tests
 
 ```bash
-# TypeScript build + full Vitest suite (analyzer, lobby API, Web UI, MatchRunner, live headless MOBA E2E)
+# TypeScript build + Vitest suite (live engine checks depend on local prerequisites)
 npm run build && npm test
 
 # Go launcher unit tests, Linux + Windows vet, and cross-compile
 cd launcher && go test ./... -count=1 -v && go vet ./... && GOOS=windows GOARCH=amd64 go vet ./...
 cd .. && bash launcher/scripts/build-all.sh
 
-# Full-stack headless Recoil & BARb AI E2E suite (isolated .test-sandbox)
-.venv/bin/pytest tests/phase3/test_launcher_e2e.py -v
+# Optional live Recoil checks after building, with matching local BAR content
+npm run verify:multi-lobby -- --require-engine
+npm run verify:telemetry
 ```
 
 ---
@@ -370,8 +382,12 @@ cd .. && bash launcher/scripts/build-all.sh
 
 | Guide | Description |
 | :--- | :--- |
-| **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Planned player and host flows, game server allocation, deployment and acceptance tests |
+| **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
 | **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |
+| **[Match diagnostics](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md)** | Restricted reports, archive retention and player metrics |
+| **[Replay masking](docs/REPLAY_ACCOUNT_DELETION.md)** | Account deletion and operator review |
+| **[Tier Start](docs/TIER_START_GUIDE.md)** | Starting bases, configuration and verification |
+| **[Desktop updates](docs/DESKTOP_UPDATES.md)** | Release signing and update behavior |
 | **[AGENTS.md](AGENTS.md)** | Quick repo orientation, safety rules, and validation commands for AI coding agents |
 | **[docs/UNRAID_DEPLOY.md](docs/UNRAID_DEPLOY.md)** | Deploying `ghcr.io/mawoodmain/within-reason:latest` on Unraid NAS behind Nginx / Nginx Proxy Manager |
 | **[docs/CUSTOM_UNITS_NOTES.md](docs/CUSTOM_UNITS_NOTES.md)** | Architecture notes for custom `.sdz` unit & mode mutators and replay catch-up compatibility |
