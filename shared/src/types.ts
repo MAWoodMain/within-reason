@@ -1315,7 +1315,14 @@ export interface HistoryPlayer {
 export interface MatchSummary extends HistoryMatch {
   players: HistoryPlayer[];
   waves: { wave: number; lives: number | null; enemies: number | null }[];
-  towers: { type: string; built: number; kills: number; damage: number }[];
+  towers: {
+    type: string;
+    built: number;
+    kills: number;
+    damage: number;
+    damagePerTowerWave: number | null;
+    damagePerMetalWave: number | null;
+  }[];
   lanes: { lane: number; kills: number; leaks: number; place: number }[];
   units: { team: number; finished: number; lost: number; kills: number }[];
   customUnits: number | null;

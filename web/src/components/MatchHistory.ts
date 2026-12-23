@@ -81,6 +81,8 @@ function summary(m: MatchSummary) {
   const charts = el('div', { className: 'history-charts' });
   const team = (id: number) => active.filter(p => p.team === id).map(p => p.name).join(' + ') || 'Team ' + (id + 1);
   const tower = (type: string) => type.replace(/^zzz_(td_)?/, '').replaceAll('_', ' ');
+  const perTower = (n: number) => Math.round(n).toLocaleString();
+  const perMetal = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const elapsed = (at: string) => Math.max(0, (Date.parse(at) - Date.parse(m.started)) / 1000);
   const plots = [
     bars('Enemy units destroyed', m.units.map(u => [team(u.team), u.kills])),
@@ -88,6 +90,8 @@ function summary(m: MatchSummary) {
     bars('Units lost', m.units.map(u => [team(u.team), u.lost])),
     bars('Tower damage', m.towers.map(t => [tower(t.type), t.damage])),
     bars('Tower kills', m.towers.map(t => [tower(t.type), t.kills])),
+    bars('DMG / Tower / Wave', m.towers.map(t => [tower(t.type), t.damagePerTowerWave]), perTower),
+    bars('DMG / Metal / Wave', m.towers.map(t => [tower(t.type), t.damagePerMetalWave]), perMetal),
     bars('Kills by lane', m.lanes.map(l => ['Lane ' + l.lane, l.kills])),
     bars('Champion kills', active.map(p => [p.name, p.kills])),
     bars('Champion gold', active.map(p => [p.name, p.gold])),
@@ -123,7 +127,11 @@ function summary(m: MatchSummary) {
           [p.defeated && clock(elapsed(p.defeated)), p.left && clock(elapsed(p.left))])])),
     watched.length > 0 && el('p', { text: 'Spectators · ' + watched.map(p => p.name + (p.mine ? ' (you)' : '')).join(', ') }),
     table('Lane results', ['Lane','Place','Kills','Leaks'], m.lanes.map(l => [l.lane,l.place,l.kills,l.leaks])),
-    table('Tower breakdown', ['Tower','Built','Kills','Damage'], m.towers.map(t => [tower(t.type),t.built,t.kills,t.damage])),
+    table('Tower breakdown', ['Tower', 'Built', 'Kills', 'Damage', 'DMG / Tower / Wave', 'DMG / Metal / Wave'],
+      m.towers.map(t => [tower(t.type), t.built, t.kills, t.damage,
+        t.damagePerTowerWave == null ? null : perTower(t.damagePerTowerWave),
+        t.damagePerMetalWave == null ? null : perMetal(t.damagePerMetalWave)])),
+    m.towers.length > 0 && el('p', { text: 'Rates count only the part of each wave a tower was active. Metal includes upgrades. A dash means the rate was unavailable.' }),
     m.waves.length > 0 && el('details', {}, el('summary', { text: 'View wave details' }),
       table('Waves', ['Wave','Enemies','Lives left'], m.waves.map(w => [w.wave,w.enemies,w.lives]))));
 }

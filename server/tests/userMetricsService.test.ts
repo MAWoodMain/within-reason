@@ -320,3 +320,20 @@ it('projects only gameplay numbers from telemetry and drops malformed counters',
     towers: { laser: { built: 2, sold: 1, maxRank: 1, totalKills: 4, totalDamage: 810, totalMetalInvested: 200 } },
   })).toMatchObject({ waves: [{ wave: 1, enemies: 4, lives: 0 }], towers: [{ type: 'laser', damage: 810, kills: 4, built: 2 }] });
 });
+
+it('weights tower efficiency by active wave fractions and invested metal', async () => {
+  const { charts } = await import('../src/metrics/history.js');
+  const tower = { built: 2, sold: 1, maxRank: 2, totalKills: 4, totalDamage: 810, totalMetalInvested: 200 };
+  const { towers } = charts({ gameMode: 'td', updatedAt: at, towers: {
+    laser: { ...tower, towerWaves: 1.5, metalWaves: 180 },
+    old: tower,
+    idle: { ...tower, towerWaves: 0, metalWaves: 0 },
+    missed: { ...tower, totalDamage: 0, towerWaves: 1, metalWaves: 100 },
+  } });
+  expect(towers).toMatchObject([
+    { type: 'laser', damagePerTowerWave: 540, damagePerMetalWave: 4.5 },
+    { type: 'old', damagePerTowerWave: null, damagePerMetalWave: null },
+    { type: 'idle', damagePerTowerWave: null, damagePerMetalWave: null },
+    { type: 'missed', damagePerTowerWave: 0, damagePerMetalWave: 0 },
+  ]);
+});

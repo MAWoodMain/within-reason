@@ -36,6 +36,11 @@ function number(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+function damageRate(damage: number, exposure?: number) {
+  return exposure != null && Number.isFinite(exposure) && exposure > 0
+    ? number(damage / exposure) : null;
+}
+
 // Telemetry originates on clients. Project individual gameplay fields only.
 export function charts(t: MatchTelemetrySnapshot | null): Pick<MatchSummary,'waves'|'towers'|'lanes'|'units'|'customUnits'> {
   const units = t?.extra?.units;
@@ -51,7 +56,11 @@ export function charts(t: MatchTelemetrySnapshot | null): Pick<MatchSummary,'wav
       .map(l => ({ lane: l.lane, kills: l.kills, leaks: l.leaks, place: l.placement })) : [],
     towers: Object.entries(t?.towers ?? {}).filter(([, v]) =>
       [v?.built, v?.totalKills, v?.totalDamage].every(Number.isFinite))
-      .map(([type,v]) => ({ type, built: v.built, kills: v.totalKills, damage: Math.round(v.totalDamage) }))
+      .map(([type, v]) => ({
+        type, built: v.built, kills: v.totalKills, damage: Math.round(v.totalDamage),
+        damagePerTowerWave: damageRate(v.totalDamage, v.towerWaves),
+        damagePerMetalWave: damageRate(v.totalDamage, v.metalWaves),
+      }))
       .sort((a,b) => b.damage - a.damage),
   };
 }

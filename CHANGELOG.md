@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 10:11 UTC — Compare tower efficiency
+- Tower Defense match summaries now show damage per tower and per metal for each wave, weighted by how long each tower was active.
+
 ## 2026-12-23 10:07 UTC — Match history
 - Open Match history in the lobby browser to revisit games you played or watched while signed in. Filter by mode and select a match to see the scoreboard and available charts.
 - New standard games can show units finished, lost and destroyed by each team.

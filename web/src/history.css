@@ -53,6 +53,7 @@
 .history small, .history footer, .history p { display: block; font-weight: 400; font-size: .82rem; color: var(--text-muted); }
 .history time, .history-chart b { font: 500 .84rem var(--font-mono); text-align: right; }
 .history-charts { grid-template-columns: repeat(auto-fit,minmax(min(300px,100%),1fr)); }
+.history-charts:has(> :nth-child(4)) { grid-template-columns: repeat(auto-fit,minmax(min(420px,100%),1fr)); }
 .history-chart > div:not(.history-series) { display: grid; grid-template-columns: 30% 1fr auto; align-items: center; gap: .75rem; margin-top: .7rem; font-size: .85rem; }
 .history-chart > div > div { background: var(--border); border-radius: 2px; }
 .history-chart i { display: block; height: .6rem; border-radius: 2px; background: var(--armada); }
