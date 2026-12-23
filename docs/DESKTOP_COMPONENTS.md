@@ -15,6 +15,17 @@ Reviewed on 23 December 2026 against the published 0.2.0-beta.96 x64 NSIS instal
 | 7za.exe 21.07 | Byte-identical to x64/7za.exe in [7-Zip Extra 21.07](https://github.com/ip7z/7zip/releases/tag/21.07), SHA-256 `b0cfdeaf429f5cc53f85123dd8f5a5feb92c19d31aa34df257edf9a26be05f95`. Its binary notice says LGPL-2.1-or-later. The [7zip-bin 5.2.0](https://www.npmjs.com/package/7zip-bin/v/5.2.0) wrapper has a separate MIT notice. | Retain both notices and the LGPL text. Use upstream 7z2107-src.7z for the matching sources. The launcher invokes the standalone tool. No separate 7z.dll was present. |
 | Installer | [electron-builder 26.18.0](https://github.com/electron-userland/electron-builder) (MIT), [NSIS 3](https://nsis.sourceforge.io/License) Unicode installer and uninstaller. Outer archive contains System, UAC, StdUtils, nsDialogs, nsExec, nsis7z and WinShell plug-ins and modern-wizard.bmp. | Keep builder notices. NSIS plug-ins can have individual terms. Do not request separate signatures for these components. The unnecessary elevate.exe in beta.96 is disabled for future packages. |
 
+## Installer plug-ins
+
+All seven DLLs from the outer installer matched the x86 Unicode files in the two electron-builder tool archives byte for byte. Both archives matched the SHA-256 pins in app-builder-lib 26.18.0. This identifies the binaries independently of the licence review.
+
+| Archive | Matched plug-ins | Evidence and outstanding checks |
+|---|---|---|
+| nsis-3.0.4.1 | System, nsExec, nsDialogs | Standard components of the [NSIS distribution](https://nsis.sourceforge.io/License). |
+| nsis-resources-3.4.1 | UAC, StdUtils, nsis7z, WinShell | The [UAC listing](https://nsis.sourceforge.io/UAC_plug-in) identifies zlib terms. The supplied StdUtils header identifies LGPL-2.1-or-later. Match the [nsis7z source](https://nsis.sourceforge.io/Nsis7z_plug-in) to the precise binary before relying on its source offer. |
+
+**WinShell needs particular attention.** The [upstream listing](https://nsis.sourceforge.io/WinShell_plug-in) describes it as freeware. That label alone does not establish OSI-approved terms. The installer uses it to assign the shortcut application ID and clean up shortcuts during uninstall. Obtain the applicable open-source grant or replace those calls and test installation, upgrade and removal before representing the installer as entirely open source.
+
 ## Before requesting a Foundation signature
 
 1. Disclose the Electron runtime and NSIS packaging to [SignPath](https://signpath.org/terms). In particular, d3dcompiler_47.dll identifies itself as a Microsoft Windows operating system component. Its distribution with Electron establishes provenance, but does not decide eligibility for the Foundation’s System Libraries exception. Confirm treatment or remove the bundled copy after testing supported Windows versions. Verify the specific NSIS plug-in licences and corresponding source distribution obligations for the chosen build. This inventory is not a legal clearance.
