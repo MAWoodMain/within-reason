@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import type { Request, Response } from 'express';
 import type { PlayerAccount } from '@within-reason/shared';
 import { sendSignupCode, type SendEmail } from '../email/signup.js';
-import { isMailbox } from '../email/resend.js';
+import { isMailbox } from '../email/validation.js';
 import { isRequestSecure, parseCookies } from './sessionCookie.js';
 
 // Vitest 2 strips the mandatory node: prefix on SQLite imports.

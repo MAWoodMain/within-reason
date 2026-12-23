@@ -44,7 +44,7 @@ import {
 import { UserMetricsService } from './metrics/userMetricsService.js';
 import { normalizePlayerKey } from '@within-reason/shared';
 import { Accounts, AccountError, type AccountOptions } from './security/accounts.js';
-import { createResendSender } from './email/resend.js';
+import { createEmailProvider } from './email/provider.js';
 import { ADMIN_SESSION_COOKIE, registerAdminRoutes } from './archive/adminRoutes.js';
 import {
   MatchArchiveService,
@@ -4566,7 +4566,7 @@ if (isMainEntrypoint()) {
         process.env.WITHIN_REASON_CACHE_DIR ? path.dirname(process.env.WITHIN_REASON_CACHE_DIR) : '.test-sandbox',
         'accounts.sqlite',
       ),
-      send: createResendSender(),
+      send: createEmailProvider().send,
     },
     hostSecret,
     hostPort: poolConfig.basePort,

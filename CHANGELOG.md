@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 00:17 UTC — Account email delivery
+<!-- improvement -->
+- Server hosts can now use SMTP to send sign-in and account deletion codes.
+
 ## 2026-12-22 23:05 UTC — Delete your account
 <!-- feature -->
 - Open Account on the lobby list to permanently delete your account and sign out on all devices. You will need a fresh code sent to your email.
