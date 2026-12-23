@@ -14,11 +14,6 @@ on:
         required: false
         type: string
 
-# Keep an older server build from replacing a newly published Desktop.
-concurrency:
-  group: publish-within-reason-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
@@ -120,6 +115,10 @@ jobs:
             --title "Within Reason Desktop $version" \
             --notes "Multiplayer lobbies, offline Tower Defense and LAN play. [Code signing policy]($GITHUB_SERVER_URL/$GH_REPO/tree/$GITHUB_SHA#code-signing-policy) · [Source and build instructions]($GITHUB_SERVER_URL/$GH_REPO/tree/$GITHUB_SHA)"
   docker:
+    # A Desktop job waiting for human approval must not block server pushes.
+    concurrency:
+      group: publish-within-reason-${{ github.ref }}
+      cancel-in-progress: false
     needs: publish
     if: >-
       always() && !cancelled() &&
@@ -132,6 +131,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Reject a stale master build before replacing the live image
+        if: github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api repos/{owner}/{repo}/commits/master --jq .sha)" = "$GITHUB_SHA"
       - name: Restore and verify the last approved Desktop without using the signing key
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Code signing policy · Within Reason</title>
+<style>
+:root{color-scheme:dark;background:#101721;color:#e7eef5;font:1rem/1.65 system-ui,sans-serif}
+main{max-width:42rem;margin:5vh auto;padding:1.5rem}
+a{color:#80d8ff;text-underline-offset:.2em}
+h1,h2{line-height:1.2}h2{font-size:1.25rem;margin-top:2rem}
+strong{color:#ffc55c}nav{border-top:1px solid #425365;padding-top:1rem;margin-top:2rem}
+</style>
+</head>
+<body><main>
+<a href="/">← Within Reason</a>
+<h1>Code signing policy</h1>
+<p>Within Reason Desktop is an independent client for multiplayer lobbies, offline Tower Defense and LAN play. This policy covers the official Windows installer and Linux AppImage.</p>
+<p><strong>Windows publisher signing is pending.</strong> Windows may show an unknown publisher warning. The project has no SignPath certificate. Download Desktop from the official project or a server operator you trust.</p>
+<h2>Who approves releases?</h2>
+<p><a href="https://github.com/MAWoodMain">MAWoodMain</a> is the sole maintainer, committer, reviewer and release approver. The maintainer reviews outside contributions and approves an exact source revision for each new Desktop release. Routine server updates reuse the last approved Desktop downloads.</p>
+<h2>How updates are verified</h2>
+<p>GitHub Actions builds and tests both packages. The project signs the update manifest with its own Ed25519 key. Desktop checks the signature, expiry, version, file size and SHA-256 digest before installation. These checks protect updates. They do not establish a Windows publisher identity for the initial download.</p>
+<p>Updates can install when you quit. Change automatic downloads and installation in Settings → Desktop preferences. You can uninstall through Windows Installed apps or remove the Linux AppImage.</p>
+<h2>Scope and privacy</h2>
+<p>Beyond All Reason, Recoil and other upstream projects retain their own identities and licences. Within Reason does not sign on their behalf. See the <a href="/privacy">server privacy policy</a> for its current publication status. Desktop may check the official update service even when you play on a different server.</p>
+<nav><a href="https://github.com/MAWoodMain/within-reason">Source code</a> · <a href="https://github.com/MAWoodMain/within-reason/blob/master/docs/DESKTOP_COMPONENTS.md">Bundled software and licences</a></nav>
+</main></body></html>

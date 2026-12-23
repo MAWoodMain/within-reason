@@ -5,7 +5,7 @@ Linux p7zip source is available at https://sourceforge.net/projects/p7zip/
 The adjacent MIT notice applies to the 7zip-bin npm wrapper.
 
 Windows uses 7za.exe 21.07 from 7zip-bin 5.2.0. The corresponding upstream
-source tree is https://github.com/ip7z/7zip/tree/21.07
-See notices/7-Zip-21.07.txt for the source distribution's file-specific
+source tree is https://github.com/ip7z/7zip/releases/tag/21.07
+See notices/7-Zip-21.07.txt for the 7-Zip Extra binary
 terms and notices/LGPL-2.1.txt for the LGPL text. This package uses the
 standalone executable for 7z archives, without the separate 7z.dll.
