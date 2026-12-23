@@ -26,7 +26,9 @@ if (!['linux', 'win32'].includes(target)) throw Error('Unknown build target.');
 const binary = 'within-reason-launcher' + (target === 'win32' ? '.exe' : '');
 const native = path.resolve('native', target);
 fs.mkdirSync(native, {recursive:true});
-execFileSync('go',['build','-buildvcs=false','-trimpath','-o',path.join(native, binary),'./cmd/within-reason-launcher'],{
+// The Windows resource writer requires a PE without a COFF symbol table.
+const linkerFlags = target === 'win32' ? ['-ldflags=-s -w'] : [];
+execFileSync('go',['build','-buildvcs=false','-trimpath',...linkerFlags,'-o',path.join(native, binary),'./cmd/within-reason-launcher'],{
   cwd:'../launcher', stdio:'inherit',
   env:{...process.env, CGO_ENABLED:'0', GOARCH:'amd64', GOOS:target === 'win32' ? 'windows' : 'linux'}
 });
