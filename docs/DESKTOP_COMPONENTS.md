@@ -2,7 +2,7 @@
 
 Reviewed on 23 December 2026 against the published 0.2.0-beta.96 x64 NSIS installer from [0e2d01d](https://github.com/MAWoodMain/within-reason/tree/0e2d01d0fb969d112ea647f8b9cd6fbeae927c4c). The update manifest passed the client’s pinned Ed25519 verification. The installer was 129,316,733 bytes with SHA-256 `859cea50d791f4e0276a7c563dd85510cfd3b0e396873f9f3ba8e57d97ba5fd3`. The manifest signature authenticates the download. Windows Authenticode is pending.
 
-## What ships
+## Contents of beta.96
 
 | Component | Evidence and licensing | Handling |
 |---|---|---|
@@ -24,12 +24,19 @@ All seven DLLs from the outer installer matched the x86 Unicode files in the two
 | nsis-3.0.4.1 | System, nsExec, nsDialogs | Standard components of the [NSIS distribution](https://nsis.sourceforge.io/License). |
 | nsis-resources-3.4.1 | UAC, StdUtils, nsis7z, WinShell | The [UAC listing](https://nsis.sourceforge.io/UAC_plug-in) identifies zlib terms. The supplied StdUtils header identifies LGPL-2.1-or-later. Match the [nsis7z source](https://nsis.sourceforge.io/Nsis7z_plug-in) to the precise binary before relying on its source offer. |
 
-**WinShell needs particular attention.** The [upstream listing](https://nsis.sourceforge.io/WinShell_plug-in) describes it as freeware. That label alone does not establish OSI-approved terms. The installer uses it to assign the shortcut application ID and clean up shortcuts during uninstall. Obtain the applicable open-source grant or replace those calls and test installation, upgrade and removal before representing the installer as entirely open source.
+## Changes after beta.96
+
+The [Windows packaging hook](../desktop/scripts/windows-package.cjs) applies to the next approved Desktop build. It does not change existing installers.
+
+- **WinShell** was listed as [freeware](https://nsis.sourceforge.io/WinShell_plug-in). Both installer and uninstaller now use a temporary copy of electron-builder’s NSIS templates without this plug-in. Native NSIS commands create, preserve and delete shortcuts. The installer no longer explicitly sets shortcut AppUserModelIDs, unpins taskbar items or clears Windows Jump Lists. Review any template changes when upgrading electron-builder.
+- **Direct3D** uses the system copy of d3dcompiler_47.dll. The installer no longer redistributes the Microsoft DLL. Electron’s separate dxcompiler.dll remains in the package.
+- **Version information** matches across the NSIS installer, uninstaller, Desktop app and bundled Go launcher. The Windows product name is Within Reason Desktop. File and product versions use the same four numeric components in both text and fixed fields. For example, 0.2.0-beta.103 maps to 0.2.0.103. The application and update manifest retain the original release version. Components above 65535 fail the Windows build.
+- **Verification** includes [native Windows checks](../desktop/test/windows-install.ps1) of the final executables, installer plug-ins, Start menu shortcut, silent replacement of an older application directory and uninstall. A separate smoke test starts the unpacked client and launcher. The shortcut and installer checks are intended only for disposable CI profiles.
 
 ## Before requesting a Foundation signature
 
-1. Disclose the Electron runtime and NSIS packaging to [SignPath](https://signpath.org/terms). In particular, d3dcompiler_47.dll identifies itself as a Microsoft Windows operating system component. Its distribution with Electron establishes provenance, but does not decide eligibility for the Foundation’s System Libraries exception. Confirm treatment or remove the bundled copy after testing supported Windows versions. Verify the specific NSIS plug-in licences and corresponding source distribution obligations for the chosen build. This inventory is not a legal clearance.
-2. Configure artifact rules for the chosen signing scope. The beta.96 Electron host reports product name Within Reason Desktop, numeric file version 0.2.0.96 and product version 0.2.0.0. The Go binary did not report product metadata. If signing inner executables, align their product names and versions and verify the final installer’s metadata before enabling signing. Never submit upstream components individually.
+1. Disclose the Electron runtime and NSIS packaging to [SignPath](https://signpath.org/terms). Check the applicable NSIS plug-in licences and corresponding source distribution obligations for the chosen build. This inventory is not a legal clearance.
+2. Configure artifact rules for the chosen signing scope using the product name and four-part version above. Verify the final installer’s metadata before enabling signing. Never submit upstream components individually.
 3. Maintain MFA for GitHub and SignPath, review the installation-time data controls and publish the privacy notice. Add provider attribution only once approved. Apply any Windows signatures before computing update digests.
 4. Repeat the review when changing runtime, builder, media or bundled tools. The public beta.96 installer is unchanged. New notices and packaging changes first ship on the next manually approved release.
 

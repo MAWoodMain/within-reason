@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 02:15 UTC — Windows Desktop installer
+<!-- improvement -->
+- Starting with the next Desktop release, the Windows installer, app and bundled launcher will show the same version in file properties. The installer also uses fewer bundled Windows components.
+
 ## 2026-12-23 01:53 UTC — Fewer Desktop updates
 <!-- improvement -->
 - Server updates can now go live without making you download Desktop again. Each new Desktop release needs manual approval before it reaches players.
