@@ -505,6 +505,24 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       closeRoomSockets(roomId, 'Lobby expired due to inactivity');
     },
   });
+  // Run after metrics backfill and queue archive expiry before serving reads.
+  // A failed cleanup should be visible and retryable without blocking startup.
+  const expireDiagnostics = () => {
+    const cutoff = now() - 90 * 86_400_000;
+    metrics?.expireFeedback(cutoff);
+    roomManager.expireCompletedReports(cutoff);
+    // Test servers that did not specify archive storage must not sweep the user's default directory.
+    if (process.env.VITEST && !options.matchArchiveService && !options.matchRunnerOptions?.matchArchiveService &&
+        !options.archiveDir && !archiveDataDir) return Promise.resolve();
+    return matchArchiveService.expireDiagnostics(cutoff).catch(() => {
+      console.warn('[MatchArchive] Diagnostic expiry incomplete. Retrying on the next sweep.');
+    });
+  };
+  let expiry = expireDiagnostics();
+  const expiryTimer = setInterval(() => {
+    expiry = expireDiagnostics();
+  }, 60 * 60_000).unref();
+
   const mapMetadata = new MapMetadataResolver(options.mapMetadataOptions);
   const mapCatalogService =
     options.mapCatalogService ??
@@ -4554,6 +4572,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       serverPool.release(res.attemptId);
       roomManager.clearMatchAttempt(res.roomId, res.attemptId);
     }
+    clearInterval(expiryTimer);
+    await expiry;
     metrics?.close();
     if (sessionSweep) clearInterval(sessionSweep);
     accounts?.close();

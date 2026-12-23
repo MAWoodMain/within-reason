@@ -21,6 +21,14 @@ npm run fetch:matches -- --tactics <reference>
 - GET /api/diagnostics/matches/<reference> returns selected gameplay numbers and issue categories, excluding text, names, logs and arbitrary metadata. Add /tactics for a numerical replay with no original packets. Starts contain local slot and grid x/z. Orders contain relative seconds, local slot, kind (0 move, 1 combat, 2 build) and grid x/z. Positions are rounded to 64 elmos. At most 18,000 positional orders are sampled. Activity counts commands per 15 seconds. Departures contain seconds, slot and resignation flag. Limits are 16 MiB compressed and 64 MiB decompressed. Unsupported files stay local.
 - Treat individual traces as restricted. If detailed access is unavailable, use synthetic fixtures or ask the operator for a reviewed extract.
 
+### Diagnostic and feedback retention
+
+The server sweeps on startup and hourly, including after downtime. On the first sweep at least 90 days after the server-recorded match start, it removes the archived dedicated log, sanitised setup script, reports with client errors and follow-up notes, and all interview revisions. It clears corresponding counts, ratings, desync and outcome details in metadata and clears expired report summaries in open rooms. Report and interview events in the metrics database expire on this schedule or 90 days after the event itself, whichever occurs first. This also covers events for evicted archives.
+
+**Before upgrading**, expect this cleanup on existing data even when no privacy notice is published. A pin protects the recording from size eviction only. The sweep also processes interrupted matches. It preserves replay binaries, gameplay telemetry, participants, results, match history and manually curated administrator tags and notes. Normal storage limits and account deletion handling still apply. Avoid copying feedback into notes, tags or gameplay telemetry. Chat or report messages embedded in a replay follow the replay policy.
+
+Monitor server warnings for incomplete cleanup and failed metrics transactions. The next sweep retries failed cleanup. Check filesystem permissions, storage and database health. Inspect damaged or unindexed match directories separately and rebuild the archive index after repairing metadata. This is logical deletion from managed storage. Set independent retention for reverse proxy, host, container and mail logs, crash leftovers, player devices, diagnostic exports, external services and backups.
+
 ### Offline replay derivatives for operators
 
 Build with `npm run build`. Use a private directory outside the source archive for output. Each command requires a new destination, creates it with owner-only permissions on Unix and leaves its input untouched.

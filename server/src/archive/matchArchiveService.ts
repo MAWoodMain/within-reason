@@ -26,6 +26,9 @@ import { buildDeterministicZip, type ZipEntryInput } from '../mutators/zipBuilde
 
 export const DEFAULT_ARCHIVE_MAX_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB
 export const DEFAULT_INFOLOG_MAX_BYTES = 2 * 1024 * 1024; // 2 MiB
+const DIAGNOSTIC_FILES = new Set([
+  'dedicated-infolog.txt', 'script-sanitized.txt', 'reports.jsonl', 'interviews.jsonl',
+]);
 const RETENTION_HYSTERESIS_RATIO = 0.95;
 const PINNED_WARNING_RATIO = 0.8;
 const TRUNCATION_NOTICE = Buffer.from(
@@ -634,6 +637,7 @@ export class MatchArchiveService {
     matchDir: string,
     meta: MatchArchiveMeta,
     index: MatchArchiveIndexFile,
+    persistIndex = true,
   ): Promise<MatchArchiveMeta> {
     const metaPath = path.join(matchDir, 'meta.json');
     await writeFileAtomic(metaPath, JSON.stringify(meta, null, 2));
@@ -648,7 +652,7 @@ export class MatchArchiveService {
       }
     }
     index.matches[meta.matchId] = meta;
-    await this.persistIndexInternal(index);
+    if (persistIndex) await this.persistIndexInternal(index);
     return structuredClone(meta);
   }
 
@@ -706,6 +710,71 @@ export class MatchArchiveService {
     const ss = String(now.getUTCSeconds()).padStart(2, '0');
     const hex = crypto.randomBytes(3).toString('hex');
     return `${yyyy}${mm}${dd}-${hh}${mi}${ss}-${gameMode}-${hex}`;
+  }
+
+  // Pinning protects the recording from the size budget only. Age from match
+  // start, so editing a survey or appending another report never renews the bundle.
+  async expireDiagnostics(cutoff: number): Promise<void> {
+    return this.runSerialized(async () => {
+      if (!fs.existsSync(this.archiveDir)) return;
+      const index = await this.ensureLoadedInternal();
+      let changed = false;
+      let failures = 0;
+      for (const meta of Object.values(index.matches)) {
+        const started = Date.parse(meta.startedAt);
+        if (!Number.isFinite(started)) {
+          failures++;
+          continue;
+        }
+        if (started > cutoff) continue;
+        const { dir } = this.getMatchDir(meta.matchId);
+        try {
+          // Never traverse a directory symlink, remove the entire match, or
+          // touch unknown files such as replay review markers.
+          if (!(await fs.promises.lstat(dir)).isDirectory()) {
+            failures++;
+            continue;
+          }
+          const files = await fs.promises.readdir(dir);
+          let removed = false;
+          const before = failures;
+          for (const name of files) {
+            const temp = /^\.(.+)\.tmp\.\d+\.[a-f0-9]{12}$/.exec(name);
+            if (!DIAGNOSTIC_FILES.has(temp?.[1] ?? name) && temp?.[1] !== 'meta.json') continue;
+            try {
+              await fs.promises.unlink(path.join(dir, name));
+              removed = true;
+            } catch {
+              failures++;
+            }
+          }
+          if (before !== failures) continue;
+          if (!removed && !meta.hasInfolog && !meta.hasScript && !meta.reportCount &&
+              !meta.clientErrorCount && !meta.interviewCount && meta.avgFunRating == null &&
+              !meta.serverDesync && meta.outcome.detail === undefined) continue;
+
+          const updated: MatchArchiveMeta = {
+            ...meta, hasInfolog: false, hasScript: false, reportCount: 0, clientErrorCount: 0,
+            interviewCount: 0, avgFunRating: null, outcome: { ...meta.outcome },
+          };
+          delete updated.serverDesync;
+          delete updated.outcome.detail;
+          await this.writeMetaAndUpdateIndexInternal(dir, updated, index, false);
+          changed = true;
+        } catch {
+          failures++;
+        }
+      }
+      if (changed) {
+        try {
+          await this.persistIndexInternal(index);
+        } catch (error) {
+          this.index = null; // Reload stale metadata and retry persistence next sweep.
+          throw error;
+        }
+      }
+      if (failures) throw new Error('Incomplete diagnostic expiry');
+    });
   }
 
   async init(): Promise<void> {
