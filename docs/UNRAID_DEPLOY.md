@@ -4,14 +4,14 @@ This guide covers deploying `ghcr.io/mawoodmain/within-reason:latest` on Unraid 
 
 The addresses in this guide are examples. Replace `play.example.com` with the lobby hostname, `game.example.com` with the hostname players use for UDP, and `192.168.50.30` with the container’s LAN address. Both names can point to the same public IP. The game hostname must resolve directly to the game endpoint.
 
-Keep real addresses and credentials in the Unraid container settings. For Docker Compose, set `BAR_HOST_IP`, `WITHIN_REASON_HOST_SECRET`, `WITHIN_REASON_ADMIN_TOKEN`, `WITHIN_REASON_EMAIL_FROM` and the [selected email provider settings](#player-accounts-and-email-sign-in) in the shell or a private `.env` next to the Compose file. Without `BAR_HOST_IP`, Compose advertises loopback for local testing. For the match report CLI, set `WITHIN_REASON_URL` to the HTTPS lobby URL in the shell or a private `.env.local`.
+Keep real addresses and credentials in the Unraid container settings. For Docker Compose, set `BAR_HOST_IP`, `WITHIN_REASON_HOST_SECRET`, `WITHIN_REASON_ADMIN_TOKEN`, `WITHIN_REASON_EMAIL_FROM` and the [selected email provider settings](#player-accounts-and-email-sign-in) in the shell or a private `.env` next to the Compose file. Without `BAR_HOST_IP`, Compose advertises loopback for local testing. The operator CLI can read `.env.local`. The restricted diagnostics CLI reads only its environment. Set `WITHIN_REASON_URL` there to the HTTPS lobby origin.
 
 ## Ports & Network Architecture
 
 | Traffic | Port / Protocol | Exposure | Purpose |
 |---|---|---|---|
 | Web UI & WebSockets | `8453/TCP` | **LAN / Nginx Reverse Proxy only** | Lobby web UI, authenticated API, `/ws`, `/downloads/*` |
-| BAR Game Server(s) | `8452/UDP` (default `1` server) or `8452–8456/UDP` (example `5` servers; `8452–8460/UDP` headroom) | **Port-forward on Router -> Unraid IP** | Stock BAR client UDP gameplay connections (`spring-dedicated`) |
+| BAR Game Server(s) | `8452/UDP` (default `1` server) or `8452–8456/UDP` (example `5` servers; `8452–8460/UDP` headroom) | **Forward to the container IP on br0 or the Unraid IP in Host mode** | Stock BAR client UDP gameplay connections (`spring-dedicated`) |
 
 ## 1. Unraid Docker Container Configuration
 
@@ -29,7 +29,7 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 
 | Container Path | Host Path | Access Mode | Purpose |
 |---|---|---|---|
-| `/data` | `/mnt/user/appdata/within-reason` | Read/Write | Persistent BAR map/game cache (`pr-downloader`), lobby presets, server-composed `.sdz` mutators, and the `/data/match-archive` 10 GiB rolling match archive |
+| `/data` | `/mnt/user/appdata/within-reason` | Read/Write | Accounts, metrics, BAR cache, presets and the rolling match archive |
 
 ### Environment Variables
 
@@ -43,10 +43,12 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 | `WITHIN_REASON_ADMIN_TOKEN` | `<admin-bearer-token>` | Required secret token securing both the `/admin` Web Portal (Live Lobbies & Match Archive) and the operator API (`node scripts/fetch-admin-report.mjs`) |
 | `WITHIN_REASON_DIAGNOSTICS_TOKEN` | Disabled by default | Separate random secret for 30-day read-only summaries. Use at least 32 characters and enable Password Mask. |
 | `WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN` | Disabled by default | Independent secret for trusted internal match investigations. Keep it out of external tools. |
-| `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Maximum rolling size (in GB) for the match archive stored at `/data/match-archive` inside `/data` (auto-prunes oldest unpinned matches when exceeded) |
+| `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Rolling budget (in GiB) for the match archive stored at `/data/match-archive` inside `/data` (evicts oldest eligible unpinned matches first) |
 | `WITHIN_REASON_MAX_GAME_SERVERS` | `1` *(example: `5`)* | Maximum concurrent game servers. Defaults to `1` (`8452/UDP`). Example: `5` uses UDP `8452–8456` (router forwarding `8452–8460` leaves headroom) |
 | `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies automatically close |
-| `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Seconds before host privileges migrate to another connected player after an unexpected disconnect |
+| `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Seconds before host privileges migrate to a connected player with Can host after an unexpected disconnect |
+
+The empty-lobby timer is separate from the inactivity warning for occupied lobbies. Occupied lobbies outside gameplay warn after 25 idle minutes and close after 30.
 
 ### Player accounts and email sign-in
 
@@ -89,23 +91,27 @@ Keep `/data/accounts.sqlite` on persistent storage and include it in private bac
 
 The server allows one code per minute and five per hour per address, 15 per hour per source IP, and 95 in a rolling day across the server. Failed delivery attempts count. Ensure the proxy supplies the client IP. Players sharing a network share its hourly limit.
 
+### Archive and privacy changes on upgrade
+
+Back up the persistent data before upgrading. The [90-day cleanup](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#diagnostic-and-feedback-retention) runs at startup and hourly, including on pinned matches. It removes expired logs, scripts and feedback even when no [privacy notice](PRIVACY_NOTICES.md) is published. [Account deletion](REPLAY_ACCOUNT_DELETION.md) can also hide linked recordings pending masking or manual review. Keep `/data/metrics.sqlite` alongside the accounts database in backups.
+
 ## 2. Router Port Forwarding
 
-Forward **only** the UDP game port(s) on your router:
+For gameplay, forward UDP to the container’s fixed IP on br0 or the Unraid LAN IP in Host mode. Use that same address as the HTTP upstream for a proxy on another machine.
 
 - **Single server (`WITHIN_REASON_MAX_GAME_SERVERS=1`, default):**
   - **External Port:** `8452` (UDP)
-  - **Internal IP:** `<Unraid LAN IP>`
+  - **Internal IP:** `<service LAN IP>`
   - **Internal Port:** `8452` (UDP)
 - **Multi-lobby (`WITHIN_REASON_MAX_GAME_SERVERS=5` example):**
-  - Forward the contiguous UDP range **`8452–8456`** (1:1 external → internal `<Unraid LAN IP>`).
+  - Forward the contiguous UDP range **`8452–8456`** (1:1 external → internal `<service LAN IP>`).
   - Forwarding **`8452–8460`** (UDP) provides headroom for up to 9 concurrent servers without needing to edit router rules when tuning `WITHIN_REASON_MAX_GAME_SERVERS`.
 
 Do **not** port-forward TCP `8453` directly; expose the web UI exclusively through HTTPS on your Nginx reverse proxy.
 
 ## 3. Nginx Reverse Proxy Configuration (`play.example.com`)
 
-Point `https://play.example.com` to `http://<Unraid LAN IP>:8453` with WebSockets enabled and a 60 MB upload ceiling:
+Point `https://play.example.com` to `http://<service LAN IP>:8453` with WebSockets enabled and a 60 MB upload ceiling:
 
 ```nginx
 server {
@@ -117,7 +123,7 @@ server {
     client_max_body_size 60m;
 
     location / {
-        proxy_pass http://127.0.0.1:8453; # or http://<UNRAID_IP>:8453
+        proxy_pass http://192.168.50.30:8453; # replace with the service LAN IP
         proxy_http_version 1.1;
 
         # WebSocket support (/ws)
@@ -137,7 +143,7 @@ server {
 ```
 
 If using **Nginx Proxy Manager**:
-- **Scheme:** `http`, **Forward Hostname / IP:** `<Unraid LAN IP>`, **Forward Port:** `8453`
+- **Scheme:** `http`, **Forward Hostname / IP:** `<service LAN IP>`, **Forward Port:** `8453`
 - Enable **Websockets Support**, **Force SSL**, **HTTP/2 Support**
 - Under **Advanced** → Custom Nginx Configuration, add:
   ```nginx
@@ -155,8 +161,8 @@ If using **Nginx Proxy Manager**:
 ## 5. First-Time Player Setup
 
 1. A player with Can host signs in at `https://play.example.com`, creates a **Standard**, **MOBA (Rift)**, **Tower Defense**, or **Resume Replay** room, and shares the invite URL (`https://play.example.com/room/<roomId>`) + optional room passcode.
-2. Friends open the invite URL, sign in, enter the room passcode if required (as a player or spectator), and immediately see the **Launcher** button (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
-3. Once `install-uri` is run once, clicking **Launch BAR** automatically downloads any missing map or `.sdz` mutator into an isolated cache and opens their stock BAR client directly into the match over `game.example.com` (on the match's assigned UDP port, starting at `8452`).
+2. Friends open the invite URL, sign in, enter the room passcode if required (as a player or spectator), and follow the [Desktop or lightweight launcher setup](../README.md#-player-setup-windows--linux).
+3. With a registered launcher, clicking **Launch BAR** automatically downloads any missing map or `.sdz` mutator into an isolated cache and opens their stock BAR client directly into the match over `game.example.com` (on the match's assigned UDP port, starting at `8452`).
 
 For restricted reporting, use a separate environment containing only the service URL and the diagnostics summary credential. Check with `npm run fetch:matches -- --summary --mode td`. A suppressed result means there are too few matches to report. Check any export for identifiability before sharing it. Granting access to the operator token, archives or raw logs defeats this separation.
 

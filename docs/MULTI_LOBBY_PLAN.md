@@ -1,6 +1,6 @@
 # Multi-lobby support and room browser
 
-**Status** — Agreed product direction, implementation pending. The settings and API additions below are proposed. They have no effect on the current release.
+**Historical design.** The room browser and server pool have shipped. The original proposals below predate email sign-in. Accounts now store display names, and Can host controls room creation and host transfer. See [current access and server settings](UNRAID_DEPLOY.md) and [the multi-lobby verifier](../scripts/verify-multi-lobby.mjs).
 
 Run one Within Reason deployment with one website and a configurable pool of dedicated game servers. People can create and prepare lobbies even when every game server is busy. Only starting a match consumes a server.
 
