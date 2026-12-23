@@ -1,3 +1,4 @@
+import { PrivacyError } from './security/privacy.js';
 import { maintenanceGate } from './maintenance.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -902,11 +903,24 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     defaultJsonParser(req, res, next);
   });
 
+  if (accounts) {
+    app.use(['/api/rooms', '/api/presets'], (req, _res, next) => {
+      if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) ||
+          /^\/api\/rooms\/[^/]+\/leave\/?$/i.test(req.originalUrl.split('?')[0]!)) return next();
+      const user = accounts.current(req);
+      if (user && accounts.privacy.required(user.id)) {
+        return next(new AccountError(428, 'Please acknowledge the updated privacy policy.'));
+      }
+      next();
+    });
+  }
+
   // Recheck after asynchronous map lookups, replay downloads or parsing.
   function verifiedHostName(req: Request, legacyName?: string) {
     if (!accounts) return legacyName;
     const user = accounts.current(req);
     if (!user?.can_host) throw new AccountError(user ? 403 : 401, 'Hosting permission required.');
+    if (accounts.privacy.required(user.id)) throw new AccountError(428, 'Please acknowledge the updated privacy policy.');
     return user.name;
   }
 
@@ -1097,6 +1111,19 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       }
       next();
     });
+    app.get('/api/privacy', (req, res) => {
+      res.set('Cache-Control', 'no-store').json(accounts.privacy.status(accounts.current(req)?.id));
+    });
+    app.get('/api/privacy/:version', (req, res) => {
+      res.json(accounts.privacy.document(Number(req.params.version)));
+    });
+    app.post('/api/account/privacy', (req, res) => {
+      const user = accounts.current(req);
+      if (!user) throw new AccountError(401, 'Please sign in again.');
+      if (req.body?.accountId !== user.id) throw new AccountError(409, 'Account changed. Reload first.');
+      accounts.privacy.acknowledge(user.id, req.body);
+      res.json({ ok: true });
+    });
     app.post('/api/account/code', async (req, res) => {
       res.json({ challenge: await accounts.requestCode(req.body?.email, getClientIp(req)) });
     });
@@ -1143,7 +1170,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const hasMemberships = Object.keys(roomMemberships).length > 0;
 
     res.json({
-      ...(accounts ? { accountsEnabled: true, account: user } : {}),
+      ...(accounts ? { accountsEnabled: true, account: user, privacy: accounts.privacy.status(user?.id) } : {}),
       authenticated: !!user || isHost || hasMemberships,
       role: isHost ? 'host' : 'none',
       downloadsUnlocked: !!user || isHost || hasMemberships,
@@ -2760,7 +2787,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   app.use(
     (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-      if (err instanceof AccountError) {
+      if (err instanceof AccountError || err instanceof PrivacyError) {
         res.status(err.status).json({ message: err.message });
         return;
       }
@@ -2968,6 +2995,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           }
 
           const msg = parsed as ClientWsMessage;
+          if (accounts && !['leave_room', 'lobby_activity'].includes(msg.type)) {
+            const owner = accounts.owner(roomId, auth.memberId, _req);
+            if (owner && accounts.privacy.required(owner.id) &&
+                !isMatchStatusActive(roomManager.getRoomState(roomId).matchStatus)) {
+              throw new RoomError('PRIVACY_REQUIRED', 'Please acknowledge the updated privacy policy.', 428);
+            }
+          }
           const liveRole = roomManager.getMemberRole(roomId, auth.memberId);
           if (!liveRole) {
             throw new RoomError(

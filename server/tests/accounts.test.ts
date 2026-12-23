@@ -265,3 +265,74 @@ it('redacts linked statistics, preserves same-name players and queues only match
     expect(await reviews()).toEqual([]);
   } finally { db.close(); }
 });
+
+const firstNotice = { markdown: '# Example\nPublic text', summary: 'First notice', latest: 0, material: false };
+const policies = 'admin/privacy';
+
+it('gates registration atomically, keeps earlier versions and re-prompts on the effective date', async () => {
+  expect(await (await api('privacy')).json()).toEqual({ current: null, upcoming: null, required: false });
+  const existing = await signup('legacy@example.org');
+  expect((await api(policies, firstNotice, existing.cookie)).ok).toBe(false);
+  expect((await api(policies, firstNotice, '', { ...bootstrap, 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+  for (const bad of [{ markdown: '' }, { markdown: '🍕'.repeat(33000) }, { material: 'no' }, { summary: '' }, { effectiveAt: -1 }]) {
+    expect((await api(policies, { ...firstNotice, ...bad }, '', bootstrap)).status).toBe(400);
+  }
+  const first = await api(policies, firstNotice, '', bootstrap);
+  expect(first.status).toBe(201);
+  const v1 = await first.json() as {version: number; digest: string};
+  expect(v1.version).toBe(1);
+  expect(v1.digest).toMatch(/^[0-9a-f]{64}$/);
+  expect((await api(policies, firstNotice, '', bootstrap)).status).toBe(409);
+  expect(await (await api('privacy/1')).json()).toEqual(v1);
+  expect((await api('privacy/2')).status).toBe(404);
+  const proof = await (await api('account/verify', await challenge('new@example.org'))).json() as object;
+  const reg = { ...proof, name: 'Player' };
+  expect((await api('account/register', reg)).status).toBe(409);
+  expect((await api('account/register', { ...reg, privacy: {version: 1, digest: 'wrong'} })).status).toBe(409);
+  const registered = session(await api('account/register', { ...reg, privacy: v1 }));
+  const status = async (cookie: string) => (await api('privacy', undefined, cookie)).json();
+  expect(await status(registered)).toMatchObject({ required: false });
+  expect(await status(existing.cookie)).toMatchObject({ required: true });
+  expect((await api('rooms/custom', {}, existing.cookie)).status).toBe(428);
+  const acknowledge = (cookie: string, accountId: string) => api('account/privacy', { ...v1, accountId }, cookie);
+  expect((await acknowledge('', existing.id)).status).toBe(401);
+  expect((await acknowledge(existing.cookie, 'wrong')).status).toBe(409);
+  expect((await acknowledge(existing.cookie, existing.id)).ok).toBe(true);
+  expect((await acknowledge(existing.cookie, existing.id)).ok).toBe(true);
+  clock += 61_000;
+  const secondDevice = session(await api('account/verify', await challenge('legacy@example.org')));
+  expect(await status(secondDevice)).toMatchObject({ required: false });
+  const scheduled = { ...firstNotice, latest: 1, material: true, effectiveAt: clock + 61000 };
+  expect((await api(policies, scheduled, '', bootstrap)).status).toBe(201);
+  expect(await status(secondDevice)).toMatchObject({ current: { version: 1 }, upcoming: { version: 2 }, required: false });
+  await app.close();
+  await start();
+  clock = scheduled.effectiveAt;
+  expect(await status(secondDevice)).toMatchObject({ current: { version: 2 }, upcoming: null, required: true });
+  expect((await acknowledge(existing.cookie, existing.id)).status).toBe(409);
+  const history = async () => (await api(policies, undefined, '', bootstrap)).json();
+  expect(await history()).toMatchObject({ accounts: 2, versions: [{ receipts: 0 }, { receipts: 2 }] });
+  expect((await api('account', await deletion(existing), existing.cookie, {}, 'DELETE')).status).toBe(200);
+  expect(await history()).toMatchObject({ accounts: 1, versions: [{ receipts: 0 }, { receipts: 1 }] });
+  expect((await api('account/logout', {}, registered)).ok).toBe(true);
+});
+
+it('blocks live lobby edits on publication without disconnecting the player', async () => {
+  const host = await signup('host@example.org');
+  await api('admin/accounts/' + host.id, { admin: true, can_host: true }, '', bootstrap, 'PATCH');
+  const created = await api('rooms/custom', { mapName: 'Supreme Isthmus v2.1' }, host.cookie);
+  const { roomId, hostToken } = await created.json() as { roomId: string; hostToken: string };
+  const socket = new WebSocket(base.replace('http', 'ws') + '/ws?room=' + roomId + '&token=' + hostToken,
+    { headers: { cookie: host.cookie } });
+  await once(socket, 'open');
+  try {
+    const result = await api(policies, firstNotice, host.cookie);
+    expect(result.status).toBe(201);
+    const blocked = once(socket, 'message');
+    socket.send(JSON.stringify({ type: 'send_chat', message: 'blocked' }));
+    expect(JSON.parse(String((await blocked)[0]))).toMatchObject({ code: 'PRIVACY_REQUIRED' });
+    const policy = await result.json() as object;
+    expect((await api('account/privacy', { accountId: host.id, ...policy }, host.cookie)).ok).toBe(true);
+    expect((await api('rooms/' + roomId + '/leave', {}, host.cookie)).status).not.toBe(428);
+  } finally { socket.terminate(); }
+});

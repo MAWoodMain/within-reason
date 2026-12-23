@@ -902,6 +902,13 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   });
   const accounts = deps.accounts;
   if (accounts) {
+    adminRouter.get('/privacy', (_req, res) => {
+      res.set('Cache-Control', 'no-store').json(accounts.privacy.history());
+    });
+    adminRouter.post('/privacy', (req, res) => {
+      if (!req.is('application/json')) return res.sendStatus(403);
+      res.status(201).json(accounts.privacy.publish(req.body));
+    });
     adminRouter.get('/accounts', (_req, res) => {
       res.json({ accounts: accounts.list() });
     });

@@ -1240,3 +1240,23 @@ export interface PlayerAccount {
   can_host: boolean;
   admin: boolean;
 }
+
+export interface PrivacyVersion {
+  version: number;
+  digest: string;
+  summary: string;
+  material: boolean;
+  publishedAt: number;
+  effectiveAt: number;
+}
+
+export interface PrivacyDocument extends PrivacyVersion {
+  markdown: string;
+}
+
+export interface PrivacyStatus {
+  current: PrivacyVersion | null;
+  upcoming: PrivacyVersion | null;
+  required: boolean;
+  accountId?: string;
+}

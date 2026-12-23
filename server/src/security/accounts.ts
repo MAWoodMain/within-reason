@@ -1,3 +1,4 @@
+import { PrivacyNotices } from './privacy.js';
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -35,6 +36,7 @@ function account(row: Record<string, unknown>): PlayerAccount {
 
 export class Accounts {
   private readonly db;
+  readonly privacy: PrivacyNotices;
   // Challenges disappear on restart. The rolling mail budget survives it.
   private readonly challenges = new Map<string, {
     email: string; deletionSession?: string; digest: Buffer; expires: number; attempts: number;
@@ -65,6 +67,7 @@ export class Accounts {
       );
       CREATE TABLE IF NOT EXISTS sends (recipient TEXT, network TEXT, sent INTEGER);
     `);
+    this.privacy = new PrivacyNotices(this.db, now);
   }
 
   close() { this.db.close(); }
@@ -263,9 +266,17 @@ export class Accounts {
       throw new AccountError(400, 'Use 1–32 letters, numbers, spaces, dots, dashes or underscores.');
     }
     const id = randomUUID();
-    const result = this.db.prepare(`INSERT OR IGNORE INTO accounts
-      (id,email,name) VALUES (?,?,?)`).run(id, entry.email, clean);
-    if (!result.changes) throw new AccountError(409, 'Already registered. Sign in again.');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = this.db.prepare(`INSERT OR IGNORE INTO accounts
+        (id,email,name) VALUES (?,?,?)`).run(id, entry.email, clean);
+      if (!result.changes) throw new AccountError(409, 'Already registered. Sign in again.');
+      this.privacy.acknowledge(id, req.body?.privacy);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
     for (const [key, pending] of this.registrations) {
       if (pending.email === entry.email) this.registrations.delete(key);
     }
