@@ -334,6 +334,7 @@ describe('Admin API & Player Interview Endpoints', () => {
       const { baseUrl } = await startTestServer({ adminToken: '' });
 
       for (const [method, url] of [
+        ['GET', `${baseUrl}/api/admin/version`],
         ['GET', `${baseUrl}/api/admin/storage`],
         ['GET', `${baseUrl}/api/admin/matches`],
         ['GET', `${baseUrl}/api/admin/auth/status`],

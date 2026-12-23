@@ -738,6 +738,12 @@ export interface AdminSystemStats {
   replayBufferBytes: number;
 }
 
+export interface AdminDeploymentVersion {
+  deployed: string | null;
+  master: string | null;
+  checkedAt: number;
+}
+
 export interface AdminLiveRoomsResponse {
   capacity: ServerCapacityInfo;
   system: AdminSystemStats;

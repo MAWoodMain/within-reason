@@ -1,5 +1,6 @@
 import type {
   AdminAnalyticsSummary,
+  AdminDeploymentVersion,
   AdminLiveRoomsResponse,
   AdminMatchDetailResponse,
   AdminMatchesListResponse,
@@ -941,6 +942,11 @@ export async function adminLogout(): Promise<{ ok: boolean }> {
     credentials: 'same-origin',
   });
   return parseJsonResponse<{ ok: boolean }>(res);
+}
+
+export async function fetchAdminVersion(): Promise<AdminDeploymentVersion> {
+  const res = await fetch('/api/admin/version', { credentials: 'same-origin' });
+  return parseJsonResponse<AdminDeploymentVersion>(res);
 }
 
 export async function fetchAdminStorage(): Promise<MatchArchiveStorageStats> {

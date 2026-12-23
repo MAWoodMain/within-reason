@@ -1,3 +1,4 @@
+import { createVersionCheck } from './deploymentVersion.js';
 import type { Accounts } from '../security/accounts.js';
 import { MetricsQueries, validQuery, type Query } from '../metrics/queries.js';
 import crypto from 'node:crypto';
@@ -895,6 +896,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   };
 
   adminRouter.use(requireAdminAuth);
+  const checkVersion = createVersionCheck();
+  adminRouter.get('/version', async (_req, res) => {
+    res.set('Cache-Control', 'no-store').json(await checkVersion());
+  });
   const accounts = deps.accounts;
   if (accounts) {
     adminRouter.get('/accounts', (_req, res) => {

@@ -222,6 +222,23 @@
   gap: 0.75rem;
 }
 
+.admin-version {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.admin-version .version-current {
+  color: var(--green);
+}
+
+.admin-version .version-different {
+  color: var(--accent);
+}
+
 .admin-title-group {
   display: flex;
   flex-direction: column;

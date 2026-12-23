@@ -1024,6 +1024,9 @@ describe('AdminPortal helpers and component', () => {
         authed = true;
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
+      if (u === '/api/admin/version') {
+        return Response.json({ deployed: 'a'.repeat(40), master: 'b'.repeat(40), checkedAt: Date.now() });
+      }
       if (u === '/api/admin/storage') {
         return new Response(JSON.stringify(sampleStorage), { status: 200 });
       }
@@ -1082,6 +1085,9 @@ describe('AdminPortal helpers and component', () => {
     expect(dashboardText).toContain('8.5 GB / 10.0 GB used (42 matches, 4 pinned)');
     expect(dashboardText).toContain('Pinned matches exceed 80% of the archive budget');
     expect(dashboardText).toContain('TD Avg Wave');
+    expect(dashboardText).toContain('Differs from master');
+    expect(dashboardText).toContain('Deployed aaaaaaaaaa');
+    expect(dashboardText).toContain('master bbbbbbbbbb');
     expect(dashboardText).toContain('Wave 19 DEFEAT');
     expect(dashboardText).toContain('2 err');
 

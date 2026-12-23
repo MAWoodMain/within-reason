@@ -30,6 +30,7 @@ import {
   fetchAdminMatchDetail,
   fetchAdminMatches,
   fetchAdminStorage,
+  fetchAdminVersion,
   getAdminMatchBundleUrl,
   getAdminMatchLogUrl,
   getAdminMatchReplayUrl,
@@ -38,6 +39,44 @@ import {
 } from '../api.js';
 import { clearChildren, el } from '../dom.js';
 import { formatDurationShort } from './PostGameInterview.js';
+
+function deploymentPanel(): HTMLElement {
+  const status = el('strong', { attrs: { role: 'status' } });
+  const details = el('span', { className: 'field-hint' });
+  const button = el('button', {
+    className: 'btn btn-secondary btn-sm admin-version-check',
+    text: 'Check version',
+    attrs: { type: 'button', title: 'Results are cached for 65 seconds' },
+  });
+  async function check(): Promise<void> {
+    button.disabled = true;
+    status.className = '';
+    status.textContent = 'Checking deployment…';
+    details.textContent = '';
+    try {
+      const { deployed, master, checkedAt } = await fetchAdminVersion();
+      if (!deployed || !master) {
+        status.textContent = 'Version unknown';
+      } else {
+        const current = deployed === master;
+        status.textContent = current ? 'Up to date' : 'Differs from master';
+        status.className = current ? 'version-current' : 'version-different';
+      }
+      details.textContent = [
+        'Deployed ' + (deployed?.slice(0, 10) ?? 'unknown'),
+        'master ' + (master?.slice(0, 10) ?? 'unavailable'),
+        'Checked ' + new Date(checkedAt).toLocaleString(),
+      ].join(' · ');
+    } catch {
+      status.textContent = 'Version check unavailable';
+    } finally {
+      button.disabled = false;
+    }
+  }
+  button.addEventListener('click', () => void check());
+  void check();
+  return el('div', { className: 'admin-version' }, status, details, button);
+}
 
 const TD_TOWER_NAME_BY_ID = new Map<string, string>(
   TD_BUILTIN_TOWERS.map((t) => [t.id, t.name]),
@@ -295,6 +334,7 @@ export class AdminPortal {
   private selectedReportId: string | null = null;
   private copyStatusTimer: number | null = null;
 
+  private versionPanel?: HTMLElement;
   private accountsEnabled = false;
   private metricsView?: AdminMetrics | AccountAdmin;
   private tab = 'matches';
@@ -780,6 +820,12 @@ export class AdminPortal {
       ),
       headerActions,
     );
+    if (this.configured && this.authenticated) {
+      this.versionPanel ??= deploymentPanel();
+      header.append(this.versionPanel);
+    } else {
+      this.versionPanel = undefined;
+    }
     container.append(header);
 
     if (this.authLoading) {

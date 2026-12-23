@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 00:34 UTC — Admin version check
+<!-- feature -->
+- Admins can now see whether the running server matches the latest code on the master branch.
+
 ## 2026-12-23 00:17 UTC — Account email delivery
 <!-- improvement -->
 - Server hosts can now use SMTP to send sign-in and account deletion codes.
