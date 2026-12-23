@@ -44,21 +44,11 @@ The agent that completes or observes a confirmed merge must finish cleanup befor
 
 Every played match is archived on the server (`/data/match-archive/<matchId>/`, 10 GiB rolling FIFO + pins) with `.sdfz` replays, sanitized scripts, server logs, mid-game `!bug`/`!balance`/`!ui`/`!lag` & `F9` widget reports (including client console errors), passive balance telemetry, and post-game player interviews.
 
-- Fetch and inspect live match data via the Bearer-authenticated Machine API CLI (`scripts/fetch-match-report.mjs`):
+- Use only the read-only diagnostics CLI for routine machine analysis. Supply WITHIN_REASON_URL and WITHIN_REASON_DIAGNOSTICS_TOKEN through an isolated environment. Keep admin credentials, original recordings, local player files and raw logs outside agent access. Never print tokens or fall back to the operator API.
   ```bash
-  # Note: non-interactive shells don't source ~/.bashrc automatically; load WITHIN_REASON_* without printing secrets:
-  bash -c '
-    eval "$(grep -E "^[[:space:]]*export[[:space:]]+WITHIN_REASON_(ADMIN_TOKEN|URL)=" ~/.bashrc 2>/dev/null || true)"
-    node scripts/fetch-match-report.mjs --list --limit 10
-  '
-  # Or when WITHIN_REASON_URL & WITHIN_REASON_ADMIN_TOKEN are set in env or git-ignored .env.local:
-  npm run fetch:matches -- --list --mode td --has-reports --limit 10
-  npm run fetch:matches -- --inspect <matchId>
-  npm run fetch:matches -- --summary --mode td --days 14
-  npm run fetch:matches -- --download <matchId> --out .test-sandbox/diag
+  npm run fetch:matches -- --summary --mode td
   ```
-- **Local client diagnostics (read-only):** Check `~/.within-reason/launcher.log` for recent launch sessions (`isolatedDir=/tmp/within-reason-launch-*`) and inspect `/tmp/within-reason-launch-*/infolog.txt` and `demos/*.sdfz`.
-- **Never print or log `WITHIN_REASON_ADMIN_TOKEN`** (or `WITHIN_REASON_HOST_SECRET`) in chat, stdout, or commits.
+- **Never print or log `WITHIN_REASON_ADMIN_TOKEN`, `WITHIN_REASON_HOST_SECRET` or either diagnostic credential.**
 
 ---
 
@@ -137,7 +127,7 @@ The home page **What's New** panel renders directly from repo-root [`CHANGELOG.m
 | `web/src/components/ModOptionsPanel.ts` | Custom Units Manager modal, Tier Start controls, mode filtering, per-unit options drawer |
 | `web/src/components/AdminPortal.ts` | `/admin` (`#admin`) Match Archive & Telemetry Portal UI |
 | `web/src/components/PostGameInterview.ts` | Optional, dismissible post-game lobby feedback card |
-| `scripts/fetch-match-report.mjs` | Zero-popup Bearer-token CLI for querying/inspecting/downloading archived matches (`npm run fetch:matches`) |
+| `scripts/fetch-match-report.mjs` | Zero-popup Bearer-token CLI for restricted diagnostics (`npm run fetch:matches`) |
 | `scripts/validate-custom-units.mjs` | Zero-BAR-required static + `.sdz` validator (`npm run validate:units`) |
 | `scripts/verify-unit-engine.mjs` | Isolated headless Recoil smoke verifier (`npm run verify:unit -- <id>`) |
 | `scripts/verify-tier-start.mjs` | Isolated headless Recoil + `BARb` Tier Start verifier (`npm run verify:tier-start`) |
@@ -156,7 +146,7 @@ npm run build                            # Build shared, server, and web UI
 npm run typecheck                        # Full TypeScript typecheck
 npm run validate:units                   # Validate all custom units & buildings
 npm run validate:units -- <unit_id>      # Validate a single custom unit/building
-npm run fetch:matches -- --list          # Query archived matches/reports/telemetry from server
+npm run fetch:matches -- --summary --mode td  # Restricted diagnostics
 npm run verify:unit -- <unit_id>         # Optional local headless Recoil engine smoke test
 npm run verify:tier-start                # Optional local headless Recoil + BARb Tier Start verifier
 npm run verify:td                        # Optional local headless Recoil TD mechanics/UI/balance/telemetry verifier

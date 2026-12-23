@@ -1,0 +1,207 @@
+import { gzip, gunzip, deflateSync } from 'node:zlib';
+import { promisify } from 'node:util';
+
+const decompress = promisify(gunzip);
+const compress = promisify(gzip);
+const LIMIT = 256 * 1024 * 1024;
+function check(ok: unknown): asserts ok {
+  if (!ok) throw new Error('Unsupported replay or unsafe recording');
+}
+function alias(id: number) {
+  check(Number.isInteger(id) && id >= 0 && id < 255);
+  return 'Pilot_' + id;
+}
+
+function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
+  const lines = new TextDecoder('utf-8', { fatal: true }).decode(input).split(/\r?\n/);
+  const path: string[] = [];
+  const out: string[] = [];
+  const sections = new Set<string>();
+  let pending = '';
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (pending) {
+      check(line === '{');
+      path.push(pending);
+      if (pending === 'game') out.push('[game]', '{', 'ishost=1;');
+      else out.push('[' + pending + ']', '{');
+      pending = '';
+      continue;
+    }
+    if (line === '}') {
+      check(path.length);
+      path.pop(); out.push('}');
+      continue;
+    }
+    const section = /^\[(\w+)\]$/.exec(line);
+    if (section) {
+      pending = section[1].toLowerCase();
+      check(!sections.has(pending));
+      sections.add(pending);
+      check(path.length === 0 ? pending === 'game' : path.length === 1 &&
+        /^(?:(?:player|team|allyteam)\d+|modoptions|mapoptions|restrict|hostoptions)$/.test(pending));
+      const slot = /^player(\d+)$/.exec(pending);
+      if (slot) alias(Number(slot[1]));
+      continue;
+    }
+    const field = /^(\w+)\s*=\s*([^;\x00-\x1f]*);$/.exec(line);
+    check(field && path.length);
+    const key = field[1].toLowerCase(), value = field[2].trim(), parent = path[path.length - 1];
+    const slot = /^player(\d+)$/.exec(parent);
+    if (slot) {
+      if (key === 'name') {
+        if (value) secrets.add(value);
+        out.push('name=' + alias(Number(slot[1])) + ';');
+      } else if (/^(team|spectator|boss)$/.test(key)) {
+        check(/^\d+$/.test(value));
+        out.push(key + '=' + value + ';');
+      }
+      continue;
+    }
+    if (parent === 'game') {
+      if (key === 'gametype') check(/^Beyond All Reason test-\d{1,8}-[a-f0-9]{7,40}$/.test(value));
+      else if (key === 'mapname') check(/^[a-zA-Z0-9][a-zA-Z0-9 ._()+-]{0,90}$/.test(value));
+      else if (/^(numallyteams|numteams|numplayers|numrestrictions|startpostype)$/.test(key)) check(/^\d{1,4}$/.test(value));
+      else continue;
+    } else if (/^allyteam/.test(parent)) {
+      if (!/^(numallies|ally\d+|startrect(?:top|bottom|left|right))$/.test(key)) continue;
+      check(/^[0-9.]{1,16}$/.test(value));
+    } else if (/^team/.test(parent)) {
+      if (key === 'side') check(/^(Armada|Cortex|Random|Legion)$/i.test(value));
+      else if (/^(allyteam|handicap|rgbcolor|teamleader|startposx|startposz)$/.test(key)) check(/^[0-9. -]{1,48}$/.test(value));
+      else continue;
+    } else if (local && ['modoptions','mapoptions','restrict'].includes(parent)) {
+      // These may include player-controlled scripts or encoded metadata.
+      // Only for trusted, restricted local diagnosis with original asset access.
+      if (/password|accountid|token|hostip|countrycode|playername|server_match_id/i.test(key)) continue;
+    } else if (parent === 'modoptions') {
+      // No arbitrary metadata, embedded scripts or free-text options.
+      if (!/^(draft_mode|deathmode|teamcolors_anonymous_mode|quick_start|comrespawn|nowasting|transportenemy|allowpausegameplay|coop|evocom|startmetal|startenergy)$/.test(key)) continue;
+      if (!/^(?:[0-9]{1,6}|enabled|disabled|com|default|normal|notcoms|own_com|random|fair|factory_discount|scav_only)$/.test(value)) continue;
+    } else continue;
+    out.push(key + '=' + value + ';');
+  }
+  check(!pending && !path.length && sections.has('game') && secrets.size);
+  return Buffer.from(out.join('\n') + '\n');
+}
+
+const lengths = new Map([[1,5],[2,1],[4,5],[5,2],[8,5],[10,6],[13,3],[26,12],
+  [27,11],[29,22],[33,10],[36,16],[39,3],[51,5],[77,5]]);
+// Local inspection only. Untrusted script options and replay behaviour remain
+// potentially identifying. Never expose this file via the diagnostic API.
+export async function sanitizeReplay(input: Buffer): Promise<Buffer> {
+  return rewrite(input, false);
+}
+
+/**
+ * PRIVATE ONLY. Result still contains arbitrary mod settings and opaque Lua.
+ * Keep it under the same access restrictions as the original. Never return
+ * this data to diagnostic APIs, or rely on it to fulfil erasure requests.
+ */
+export async function maskReplayForLocalPlayback(input: Buffer): Promise<Buffer> {
+  return rewrite(input, true);
+}
+
+async function rewrite(input: Buffer, local: boolean): Promise<Buffer> {
+  const raw = await decompress(input, { maxOutputLength: LIMIT });
+  check(raw.length >= 352 && raw.subarray(0,16).equals(Buffer.from('spring demofile\0')) &&
+    raw.readUInt32LE(16) === 5 && raw.readUInt32LE(20) === 352);
+  const header = Buffer.from(raw.subarray(0,352));
+  check(header.subarray(24,35).equals(Buffer.from('2026.09.03\0')));
+  header.fill(0,35,304);
+  let pos = 352 + raw.readUInt32LE(304);
+  const end = pos + raw.readUInt32LE(308);
+  check(pos > 352 && end > pos && end <= raw.length);
+  const names = new Set<string>();
+  const script = redactScript(raw.subarray(352,pos), names, local);
+  // Gather future joins before processing messages that may name those slots.
+  if (local) {
+    for (let cursor = pos; cursor < end;) {
+      check(cursor + 8 < end);
+      const len = raw.readUInt32LE(cursor + 4);
+      cursor += 8;
+      check(len > 0 && cursor + len <= end);
+      const code = raw[cursor];
+      if (code === 6 || code === 75) {
+        const name = raw.toString('utf8',cursor + (code === 6 ? 3 : 6),cursor + len - 1);
+        if (name) names.add(name);
+      }
+      cursor += len;
+    }
+    check(names.size <= 255);
+  }
+  const patterns = [...names].map(name => Buffer.from(name));
+  const tail = raw.subarray(end);
+  check(tail.length === header.readUInt32LE(324) + header.readUInt32LE(336) + header.readUInt32LE(348));
+  const players = header.readUInt32LE(320), teams = header.readUInt32LE(332), winners = header.readUInt32LE(348);
+  check(players <= 255 && teams > 0 && teams <= 255 && winners <= teams);
+  check(header.readUInt32LE(328) === 20 && header.readUInt32LE(340) === 80 && header.readUInt32LE(324) === players * 20);
+  const teamStart = winners + players * 20;
+  check(teamStart + teams * 4 <= tail.length && tail.subarray(0,winners).every(id => id < teams));
+  let records = 0;
+  for (let i = 0; i < teams; i++) records += tail.readUInt32LE(teamStart + i * 4);
+  check(teamStart + teams * 4 + records * 80 === tail.length);
+  const stream = Buffer.allocUnsafe(raw.length);
+  let n = 0;
+  while (pos < end) {
+    check(pos + 8 < end);
+    const l = raw.readUInt32LE(pos + 4);
+    check(l && pos + 8 + l <= end);
+    let p = raw.subarray(pos + 8, pos + 8 + l);
+    const start = pos;
+    pos += 8 + l;
+    const op = p[0];
+    check((start === 352 + raw.readUInt32LE(304)) === (op === 52));
+    switch (op) {
+      case 3: case 7: case 32: case 35: case 38: case 49: case 54: case 61:
+        continue;
+      case 50:
+        if (!local) continue;
+        check(l >= 7 && p.readUInt16LE(1) === l);
+        if (p.includes('WR_REPORT') || p.includes('WR_TELEMETRY') ||
+            patterns.some(name => p.includes(name))) continue;
+        break;
+      case 52: {
+        check(n === 0 && l >= 137 && p.readUInt16LE(1) === l && p.readUInt16LE(3) === l - 137);
+        const data = deflateSync(script);
+        check(data.length + 137 <= 65535);
+        p = Buffer.concat([p.subarray(0,5), data, p.subarray(-132)]);
+        p.writeUInt16LE(p.length,1);
+        p.writeUInt16LE(data.length,3);
+        break;
+      }
+      case 9:
+        check(l === 17);
+        p = Buffer.alloc(17); p[0] = 9;
+        break;
+      case 6: case 75: {
+        const prefix = op === 6 ? 3 : 6;
+        check(l > prefix && (op === 6 ? p[1] : p.readUInt16LE(1)) === l && p[l - 1] === 0);
+        const old = p.subarray(prefix,l - 1).toString('utf8');
+        if (old) names.add(old);
+        p = Buffer.concat([p.subarray(0,prefix), Buffer.from(alias(p[op === 6 ? 2 : 3]) + '\0')]);
+        if (op === 6) p[1] = p.length;
+        else p.writeUInt16LE(p.length,1);
+        break;
+      }
+      case 30:
+        // GAMEOVER: byte count, source slot, then one byte per winning ally-team.
+        check(l >= 3 && p[1] === l && l <= teams + 3 && p.subarray(3).every(id => id < teams));
+        break;
+      case 11: case 12: case 14: case 15:
+        check(l >= 4 && p.readUInt16LE(1) === l);
+        break;
+      default: check(lengths.get(op) === l);
+    }
+    check(n + p.length + 8 <= stream.length);
+    raw.copy(stream,n,start,start+4);
+    stream.writeUInt32LE(p.length,n+4);
+    n += 8 + p.copy(stream,n+8);
+  }
+  header.writeUInt32LE(script.length,304);
+  header.writeUInt32LE(n,308);
+  const result = Buffer.concat([header,script,stream.subarray(0,n),tail]);
+  for (const name of names) if (name.length >= 4) check(!result.includes(name));
+  return compress(result);
+}

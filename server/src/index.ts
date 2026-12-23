@@ -187,6 +187,8 @@ export interface MatchController {
 export interface ServerAppOptions {
   hostSecret: string;
   adminToken?: string;
+  diagnosticsToken?: string;
+  diagnosticsDetailToken?: string;
   accounts?: AccountOptions;
   hostPort?: number;
   maxGameServers?: number;
@@ -318,6 +320,23 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     throw new Error('ServerAppOptions.hostSecret must be non-empty');
   }
 
+  const adminToken = (
+    options.adminToken !== undefined
+      ? options.adminToken
+      : (process.env.WITHIN_REASON_ADMIN_TOKEN ?? '')
+  ).trim();
+
+  const diagnosticsToken = (options.diagnosticsToken ?? process.env.WITHIN_REASON_DIAGNOSTICS_TOKEN ?? '').trim();
+  const diagnosticsDetailToken = (options.diagnosticsDetailToken ??
+    process.env.WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN ?? '').trim();
+  const reserved = new Set([adminToken, options.hostSecret.trim()]);
+  for (const key of [diagnosticsToken, diagnosticsDetailToken]) {
+    if (!key) continue;
+    if (key.length < 32 || /\s/.test(key) || reserved.has(key)) {
+      throw new Error('Use a separate random diagnostics token of at least 32 characters for each scope');
+    }
+    reserved.add(key);
+  }
   const maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_REPLAY_BYTES;
   const maxDecompressedBytes =
     options.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES;
@@ -2722,16 +2741,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     },
   );
 
-  const adminToken = (
-    options.adminToken !== undefined
-      ? options.adminToken
-      : (process.env.WITHIN_REASON_ADMIN_TOKEN ?? '')
-  ).trim();
-
   registerAdminRoutes(app, {
     metrics,
     maintenance: maintenance.control,
     adminToken,
+    diagnosticsToken,
+    diagnosticsDetailToken,
     accounts,
     closeInvalidSessions,
     matchArchiveService,

@@ -6,54 +6,34 @@ Use this guide whenever investigating a live match bug, player report, Lua/COB e
 
 ## 1. Quick Start: Collecting Data via `npm run fetch:matches`
 
-Every match played on `within-reason` is automatically archived under `/data/match-archive/<matchId>/` (10 GiB rolling FIFO retention with pin protection) and exposed through the Bearer-authenticated Machine API (`/api/admin/*`) and CLI helper [`scripts/fetch-match-report.mjs`](../scripts/fetch-match-report.mjs).
-
-### Loading Credentials Safely (Important for Non-Interactive Agent Shells!)
-
-`scripts/fetch-match-report.mjs` reads `WITHIN_REASON_URL` (default `http://localhost:8453`) and `WITHIN_REASON_ADMIN_TOKEN` from:
-1. `process.env` (highest priority)
-2. `.env.local` in the current working directory (git-ignored)
-
-**Gotcha for coding agents:** Non-interactive `bash -c` tool shells often do **not** source `~/.bashrc`. If the user stored `export WITHIN_REASON_URL=...` and `export WITHIN_REASON_ADMIN_TOKEN=...` in `~/.bashrc` (or `~/.profile`), load them inside the command **without ever printing the token**:
+Use the read-only diagnostic API. Give the client a dedicated environment with only `WITHIN_REASON_URL` (HTTPS origin or local loopback) and `WITHIN_REASON_DIAGNOSTICS_TOKEN` (independent random secret, at least 32 characters). Keep admin credentials, archives and raw logs outside that environment. Do not print secrets. The client rejects redirects and never falls back to admin access. Without a configured token the server disables this API.
 
 ```bash
-bash -c '
-set -e
-eval "$(grep -E "^[[:space:]]*export[[:space:]]+WITHIN_REASON_(ADMIN_TOKEN|URL)=" ~/.bashrc 2>/dev/null || true)"
-node scripts/fetch-match-report.mjs --list --limit 10
-'
+npm run fetch:matches -- --summary --mode td
+# Internal operator only, requires the independent detail credential
+npm run fetch:matches -- --list --mode standard
+npm run fetch:matches -- --inspect <reference>
+npm run fetch:matches -- --tactics <reference>
 ```
 
-> **Security Rule:** NEVER `echo`, print, log, or paste `WITHIN_REASON_ADMIN_TOKEN` into chat, commit messages, or tool output. To verify it is present, only check `[ -n "$WITHIN_REASON_ADMIN_TOKEN" ] && echo SET`.
+- GET /api/diagnostics/summary?mode=td uses a fixed rolling 30 days, cached for one hour per mode (td, standard, moba). Groups below five matches are suppressed. Counts of reports, interviews and tower usage have separate thresholds. This does not guarantee distinct people or anonymity.
+- For trusted internal investigations only, configure a separate `WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN` on the server and the investigative client. Keep this credential out of external AI environments. All holders of this token then have access to potentially identifying per-match patterns. GET /api/diagnostics/matches?mode=td lists finished games among the latest 50. References last at most 15 minutes, expire on restart or eviction, and work only with the detail credential.
+- GET /api/diagnostics/matches/<reference> returns selected gameplay numbers and issue categories, excluding text, names, logs and arbitrary metadata. Add /tactics for a numerical replay with no original packets. Starts contain local slot and grid x/z. Orders contain relative seconds, local slot, kind (0 move, 1 combat, 2 build) and grid x/z. Positions are rounded to 64 elmos. At most 18,000 positional orders are sampled. Activity counts commands per 15 seconds. Departures contain seconds, slot and resignation flag. Limits are 16 MiB compressed and 64 MiB decompressed. Unsupported files stay local.
+- Treat individual traces as restricted. If detailed access is unavailable, use synthetic fixtures or ask the operator for a reviewed extract.
 
-### Common Investigation Commands
+### Offline replay derivatives for operators
+
+Build with `npm run build`. Use a private directory outside the source archive for output. Each command requires a new destination, creates it with owner-only permissions on Unix and leaves its input untouched.
 
 ```bash
-# 1. Check archive storage usage and pinned-match warnings
-npm run fetch:matches -- --storage
-
-# 2. List recent matches (filter by mode, reports, client errors, map, or date)
-npm run fetch:matches -- --list --limit 20
-npm run fetch:matches -- --list --mode td --has-reports --limit 10
-npm run fetch:matches -- --list --has-errors --limit 10
-npm run fetch:matches -- --list --mode moba --since 2026-12-01T00:00:00Z --json
-
-# 3. Inspect a specific match (metadata, bug reports + client console errors, telemetry, interviews)
-npm run fetch:matches -- --inspect <matchId>
-npm run fetch:matches -- --inspect <matchId> --json
-
-# 4. Pull multi-match balance analytics rollup (TD waves, top leaked creeps, tower damage share, ratings)
-npm run fetch:matches -- --summary --mode td --days 14
-npm run fetch:matches -- --summary --mode moba --days 14 --json
-
-# 5. Download full diagnostic bundle (.zip) or just the .sdfz replay into .test-sandbox/
-npm run fetch:matches -- --download <matchId> --out .test-sandbox/diag
-npm run fetch:matches -- --download <matchId> --replay-only --out .test-sandbox/diag
+node scripts/redact-replay.mjs --tactics input.sdfz output.tactics.json
+node scripts/redact-replay.mjs --local-playback input.sdfz output.private.sdfz
+node scripts/redact-replay.mjs --experimental-demo input.sdfz output.redacted.sdfz
 ```
 
-If `--storage` or `--list` returns **`503 Admin API not configured`**, the server is failing closed because `WITHIN_REASON_ADMIN_TOKEN` is not yet configured in the server's environment variables (see [`docs/UNRAID_DEPLOY.md`](UNRAID_DEPLOY.md)).
+Use tactics for numerical inspection. Both binary modes target a limited subset of Recoil 2026.09.03 recordings. They rewrite both start scripts, assign local player aliases, and drop chat, map drawings and system text. Unsupported inputs can be rejected. Local playback retains game date options, gameplay settings and selected Lua packets which may carry arbitrary data. Removing date options changed the simulated game in testing. Experimental mode removes Lua and limits settings, which can change gameplay. Check simulation checksums against the original before using a copy to diagnose an event. Keep all derivatives restricted. Do not distribute them as anonymous, replace original recordings or count this as account erasure.
 
----
+The following raw administrative interfaces are for human operators in a separate trusted environment. The operator CLI is `node scripts/fetch-admin-report.mjs`. It retains the original admin commands and reads the admin credential from the environment or .env.local.
 
 ## 2. Direct Machine API Reference (`/api/admin/*`)
 
@@ -139,7 +119,7 @@ npm run verify:tier-start   # Tier Start + BARb verification
 After a fix PR merges to `master`:
 1. Confirm the GitHub Actions workflow **`Build and Push Docker Image to GHCR`** succeeded for the latest `master` commit (`ghcr.io/mawoodmain/within-reason:latest`).
 2. Update the `within-reason` container on the Unraid Docker page (**Docker → Check for Updates → apply update**). See [`docs/UNRAID_DEPLOY.md`](UNRAID_DEPLOY.md) §6 for full steps.
-3. Verify the live instance responds cleanly via `npm run fetch:matches -- --storage`.
+3. Verify the live instance responds cleanly via `node scripts/fetch-admin-report.mjs --storage`.
 
 ## Durable user metrics
 
@@ -161,10 +141,10 @@ Use **Players** and **TD Leaderboard** in the authenticated admin portal or
 run the CLI with the credentials described above.
 
 ```bash
-npm run fetch:matches -- --players --mode standard --days 30 --sort playtime
-npm run fetch:matches -- --player "Cool Player" --limit 10 --json
-npm run fetch:matches -- --td-leaderboard --pack-version td-v1 --difficulty hard
-npm run fetch:matches -- --td-leaderboard --include-modified --min-humans 2
+node scripts/fetch-admin-report.mjs --players --mode standard --days 30 --sort playtime
+node scripts/fetch-admin-report.mjs --player "Cool Player" --limit 10 --json
+node scripts/fetch-admin-report.mjs --td-leaderboard --pack-version td-v1 --difficulty hard
+node scripts/fetch-admin-report.mjs --td-leaderboard --include-modified --min-humans 2
 ```
 
 The admin API exposes GET requests under `/api/admin/metrics/` for
