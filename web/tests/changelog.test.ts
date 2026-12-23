@@ -9,6 +9,13 @@ import {
 } from '../src/changelog.js';
 
 describe('changelog parser, validator, and formatter', () => {
+  it('shows every dated heading in the bundled changelog, including the first', () => {
+    const headings = [...rawChangelog.matchAll(/## \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC — (.+)/g)];
+    expect(getBundledChangelogEntries().map(entry => entry.title)).toEqual(
+      headings.map(match => match[1].trim()),
+    );
+  });
+
   it('parses valid entries with CRLF line endings and optional document intro', () => {
     const raw = [
       '# Within Reason Changelog',
