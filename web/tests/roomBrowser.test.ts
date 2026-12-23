@@ -2041,3 +2041,31 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     expect(collectAllText(panel)).toContain('No updates posted yet.');
   });
 });
+
+it('sorts the tower breakdown by raw efficiency in both directions with missing data last', async () => {
+  const dom = createFakeDom();
+  document.createDocumentFragment = () => document.createElement('div') as unknown as DocumentFragment;
+  const { renderHistory } = await import('../src/components/MatchHistory.js');
+  globalThis.fetch = vi.fn<typeof fetch>(async () => Response.json({
+    map: 'Field', mode: 'td', game: 'td', started: '2026-12-01T00:00:00Z',
+    players: [], lanes: [], units: [], waves: [],
+    towers: [
+      { type: 'Flak', damagePerMetalWave: null },
+      { type: 'Laser', damagePerMetalWave: 2.001 },
+      { type: 'Plasma', damagePerMetalWave: 2.004 },
+      { type: 'Beam', damagePerMetalWave: 10 },
+    ],
+  }));
+  await renderHistory(dom.root, '#history/game');
+  const button = (title: string) => findNodes(dom.root, n => n.tagName === 'BUTTON' && n.textContent === title)[0];
+  const order = () => findNodes(dom.root, n => n.tagName === 'TBODY')[0].children.map(row => row.children[0].textContent);
+  const rate = button('DMG / Metal / Wave');
+  rate.click();
+  expect(order()).toEqual(['Beam', 'Plasma', 'Laser', 'Flak']);
+  expect(rate.parentNode?.getAttribute('aria-sort')).toBe('descending');
+  rate.click();
+  expect(order()).toEqual(['Laser', 'Plasma', 'Beam', 'Flak']);
+  button('Tower').click();
+  expect(order()).toEqual(['Beam', 'Flak', 'Laser', 'Plasma']);
+  expect(rate.parentNode?.getAttribute('aria-sort')).toBeNull();
+});

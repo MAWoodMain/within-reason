@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 10:12 UTC — Sort match statistics
+- Select any column heading in a match summary to sort the table. Select it again to reverse the order.
+
 ## 2026-12-23 10:11 UTC — Compare tower efficiency
 - Tower Defense match summaries now show damage per tower and per metal for each wave, weighted by how long each tower was active.
 

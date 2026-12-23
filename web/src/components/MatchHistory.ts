@@ -61,13 +61,50 @@ function bars(title: string, rows: Bar[], format: (n: number) => string = value)
     }));
 }
 
-function table(title: string, headers: string[], rows: (string | number | null)[][]) {
+type Column = string | { title: string; format: (n: number) => string };
+type Cell = string | number | null;
+const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+function table(title: string, headers: Column[], rows: Cell[][]) {
   if (!rows.length) return null;
+  const body = el('tbody');
+  const entries = rows.map(row => ({
+    row,
+    node: el('tr', {}, ...row.map((v, i) => {
+      const header = headers[i];
+      const text = typeof v === 'string' ? v :
+        v != null && typeof header !== 'string' ? header.format(v) : value(v);
+      return el('td', { text });
+    })),
+  }));
+  body.append(...entries.map(entry => entry.node));
+  let active: HTMLTableCellElement | undefined;
+  const columns = headers.map((header, i) => {
+    const button = el('button', {
+      text: typeof header === 'string' ? header : header.title,
+      attrs: { type: 'button' },
+    }, el('span', { attrs: { 'aria-hidden': 'true' } }));
+    const th = el('th', { attrs: { scope: 'col' } }, button);
+    button.addEventListener('click', () => {
+      const descending = active === th
+        ? th.getAttribute('aria-sort') === 'ascending'
+        : rows.some(row => typeof row[i] === 'number');
+      active?.removeAttribute('aria-sort');
+      active = th;
+      th.setAttribute('aria-sort', descending ? 'descending' : 'ascending');
+      entries.sort((a, b) => {
+        const x = a.row[i], y = b.row[i];
+        if (x == null || y == null) return Number(x == null) - Number(y == null);
+        const diff = typeof x === 'number' && typeof y === 'number'
+          ? x - y : names.compare(String(x), String(y));
+        return descending ? -diff : diff;
+      });
+      body.replaceChildren(...entries.map(entry => entry.node));
+    });
+    return th;
+  });
   return el('div', { className: 'history-table' }, el('table', {},
-    el('caption', { text: title }),
-    el('thead', {}, el('tr', {}, ...headers.map(text => el('th', { text })))),
-    el('tbody', {}, ...rows.map(row => el('tr', {}, ...row.map(v =>
-      el('td', { text: typeof v === 'string' ? v : value(v) })))))));
+    el('caption', { text: title }), el('thead', {}, el('tr', {}, ...columns)), body));
 }
 
 function summary(m: MatchSummary) {
@@ -120,17 +157,16 @@ function summary(m: MatchSummary) {
   if (charts.childElementCount) visuals.append(charts);
   const moba = m.game === 'moba';
   return el('div', {}, label(modeName(m) + '  /  ' + date(m)), el('h1', { text: m.map }), stats(facts), visuals,
-    table('Scoreboard', ['Player', 'Alliance', 'Result', 'Faction', ...(moba ? ['Champion','Lane','Level','K / D / A','Gold'] : ['Defeated', 'Left'])],
+    table('Scoreboard', ['Player', 'Alliance', 'Result', 'Faction', ...(moba ? ['Champion','Lane','Level','Kills','Deaths','Assists','Gold'] : [{ title: 'Defeated', format: clock }, { title: 'Left', format: clock }])],
       active.map(p => [p.name + (p.mine ? ' (you)' : p.ai ? ' (AI)' : ''), p.side == null ? null : p.side + 1,
-        outcomes[p.result] ?? '—', p.faction, ...(moba ? [p.champion, p.lane, p.level,
-          [p.kills,p.deaths,p.assists].map(value).join(' / '), p.gold] :
-          [p.defeated && clock(elapsed(p.defeated)), p.left && clock(elapsed(p.left))])])),
+        outcomes[p.result] ?? null, p.faction, ...(moba ? [p.champion, p.lane, p.level,
+          p.kills, p.deaths, p.assists, p.gold] :
+          [p.defeated ? elapsed(p.defeated) : null, p.left ? elapsed(p.left) : null])])),
     watched.length > 0 && el('p', { text: 'Spectators · ' + watched.map(p => p.name + (p.mine ? ' (you)' : '')).join(', ') }),
     table('Lane results', ['Lane','Place','Kills','Leaks'], m.lanes.map(l => [l.lane,l.place,l.kills,l.leaks])),
-    table('Tower breakdown', ['Tower', 'Built', 'Kills', 'Damage', 'DMG / Tower / Wave', 'DMG / Metal / Wave'],
-      m.towers.map(t => [tower(t.type), t.built, t.kills, t.damage,
-        t.damagePerTowerWave == null ? null : perTower(t.damagePerTowerWave),
-        t.damagePerMetalWave == null ? null : perMetal(t.damagePerMetalWave)])),
+    table('Tower breakdown', ['Tower', 'Built', 'Kills', 'Damage',
+      { title: 'DMG / Tower / Wave', format: perTower }, { title: 'DMG / Metal / Wave', format: perMetal }],
+      m.towers.map(t => [tower(t.type), t.built, t.kills, t.damage, t.damagePerTowerWave, t.damagePerMetalWave])),
     m.towers.length > 0 && el('p', { text: 'Rates count only the part of each wave a tower was active. Metal includes upgrades. A dash means the rate was unavailable.' }),
     m.waves.length > 0 && el('details', {}, el('summary', { text: 'View wave details' }),
       table('Waves', ['Wave','Enemies','Lives left'], m.waves.map(w => [w.wave,w.enemies,w.lives]))));

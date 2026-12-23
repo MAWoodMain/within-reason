@@ -77,3 +77,21 @@
   .history-stats > div { padding: .75rem; }
   .history-stats strong { font-size: 1.45rem; }
 }
+.history th { padding: 0; }
+.history th button {
+  width: 100%;
+  padding: .7rem;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.history th button:hover, .history th button:focus-visible, .history th[aria-sort] {
+  color: var(--accent);
+  background: var(--bg-input);
+}
+.history th button span::after { content: '↕'; margin-left: .4rem; }
+.history th[aria-sort="ascending"] span::after { content: '↑'; }
+.history th[aria-sort="descending"] span::after { content: '↓'; }
