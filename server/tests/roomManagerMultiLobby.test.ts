@@ -705,6 +705,30 @@ describe('RoomManager multi-lobby support', () => {
     });
   });
 
+  it('cancels the AFK warning on launch and gives a stopped lobby a fresh 30 minutes', () => {
+    vi.useFakeTimers();
+    const onAfkWarning = vi.fn();
+    const rm = track(new RoomManager({ onAfkWarning }));
+    const { roomId, memberId } = rm.createCustomRoom(makeCustomRoomOptions());
+    rm.setMemberConnected(roomId, memberId, true);
+    vi.advanceTimersByTime(25 * 60_000);
+    expect(onAfkWarning).toHaveBeenCalledWith(roomId, 300_000);
+    rm.beginMatchAttempt(roomId, 8452, 'attempt');
+    expect(onAfkWarning).toHaveBeenLastCalledWith(roomId, null);
+    vi.advanceTimersByTime(31 * 60_000);
+    rm.updateMatchStatus(roomId, 'LIVE');
+    vi.advanceTimersByTime(31 * 60_000);
+    expect(onAfkWarning).toHaveBeenCalledTimes(2);
+    rm.clearMatchAttempt(roomId, 'attempt');
+    rm.updateMatchStatus(roomId, 'STOPPED');
+    vi.advanceTimersByTime(24 * 60_000);
+    rm.updateMatchStatus(roomId, 'STOPPED');
+    vi.advanceTimersByTime(60_000);
+    expect(onAfkWarning).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(rm.hasRoom(roomId)).toBe(false);
+  });
+
   describe('5. Empty inactive room idle cleanup (15m)', () => {
     it('expires empty IDLE/STOPPED room after 15m, cancels on reconnect, and never expires while active', () => {
       vi.useFakeTimers();

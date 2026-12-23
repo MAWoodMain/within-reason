@@ -4627,3 +4627,16 @@ body {
     border: 1px solid ButtonText;
   }
 }
+
+.afk-warning {
+  width: min(26rem, 90vw);
+  padding: 1.5rem;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  color: var(--text);
+}
+.afk-warning::backdrop { background: rgb(0 0 0 / 70%); }
+.afk-warning h2 { margin: 0; font-family: var(--font-display); }
+.afk-warning p { line-height: 1.5; color: var(--text-muted); }
+.afk-warning strong { color: var(--accent); font-variant-numeric: tabular-nums; }

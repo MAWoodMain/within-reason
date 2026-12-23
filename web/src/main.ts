@@ -733,6 +733,7 @@ export class LobbyApp {
       hydratedSession.roomId,
       hydratedSession.token,
       {
+      onAfkWarning: (remainingMs) => this.showAfkWarning(remainingMs),
       onState: (nextState) => {
         const modeChanged = this.workspaceMode !== nextState.mode;
         this.roomState = nextState;
@@ -822,6 +823,10 @@ export class LobbyApp {
         this.updateWsPill(connState);
       },
     });
+    // Capture local edits too, including controls in dialogs mounted on body.
+    for (const type of ['click', 'input', 'change']) {
+      document.addEventListener(type, this.onLobbyInteraction, true);
+    }
     this.socket.connect();
   }
 
@@ -1593,7 +1598,57 @@ export class LobbyApp {
     }
   }
 
+  private dismissAfkWarning?: () => void;
+
+  private readonly onLobbyInteraction = (event: Event): void => {
+    if (event.isTrusted && this.wsState === 'connected' && !this.dismissAfkWarning) {
+      this.socket?.send({ type: 'lobby_activity' });
+    }
+  };
+
+  private showAfkWarning(remainingMs: number | null): void {
+    this.dismissAfkWarning?.();
+    if (remainingMs === null) return;
+
+    const deadline = Date.now() + remainingMs;
+    const countdown = el('strong', { attrs: { role: 'timer' } });
+    const stay = el('button', { className: 'btn btn-primary', text: 'I’m still here' });
+    const dialog = el('dialog', {
+      className: 'afk-warning',
+      attrs: { 'aria-labelledby': 'afk-title', 'aria-describedby': 'afk-detail' },
+    },
+      el('h2', { text: 'Are you still there?', attrs: { id: 'afk-title' } }),
+      el('p', { attrs: { id: 'afk-detail' } },
+        'This lobby will close in ', countdown, ' due to inactivity. Anyone can keep it open for another 30 minutes.'),
+      stay,
+    );
+    const confirm = () => this.socket?.send({ type: 'lobby_activity' });
+    stay.addEventListener('click', confirm);
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      confirm();
+    });
+    const update = () => {
+      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      countdown.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    };
+    update();
+    document.body.append(dialog);
+    dialog.showModal();
+    const timer = window.setInterval(update, 1000);
+    this.dismissAfkWarning = () => {
+      window.clearInterval(timer);
+      dialog.close();
+      dialog.remove();
+      this.dismissAfkWarning = undefined;
+    };
+  }
+
   private teardownSocket(): void {
+    for (const type of ['click', 'input', 'change']) {
+      document.removeEventListener(type, this.onLobbyInteraction, true);
+    }
+    this.dismissAfkWarning?.();
     if (this.socket) {
       this.socket.close();
       this.socket = null;
@@ -1601,6 +1656,7 @@ export class LobbyApp {
   }
 
   private updateWsPill(state: WsConnectionState): void {
+    if (state !== 'connected') this.dismissAfkWarning?.();
     this.wsState = state;
     if (!this.session) {
       this.headerStatusEl.className = 'header-ws-pill tone-idle';

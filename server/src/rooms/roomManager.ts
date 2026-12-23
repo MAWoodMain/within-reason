@@ -60,6 +60,8 @@ import { buildTdTweakDefs } from './tdTweakDefs.js';
 export const DEFAULT_HOST_PORT = 8452;
 export const DEFAULT_MAX_AIS_PER_WORKER = 24;
 export const DEFAULT_HOST_DISCONNECT_GRACE_MS = 60_000;
+const AFK_TIMEOUT_MS = 30 * 60_000;
+const AFK_WARNING_MS = 5 * 60_000;
 export const DEFAULT_LOBBY_IDLE_TIMEOUT_MS = 15 * 60_000;
 export const DEFAULT_ROOM_ACCESS_MAX_AGE_MS = 24 * 60 * 60_000;
 export const MOBA_MAP_NAME = 'Rifted_V2';
@@ -1050,6 +1052,7 @@ export interface RoomManagerOptions {
   lobbyIdleTimeoutMs?: number;
   roomAccessMaxAgeMs?: number;
   onRoomStateChanged?: (roomId: string, state: RoomState) => void;
+  onAfkWarning?: (roomId: string, remainingMs: number | null) => void;
   onRoomExpired?: (roomId: string, reason: string) => void;
 }
 
@@ -1176,6 +1179,8 @@ interface InternalRoom {
   lastCompletedMatch?: LastCompletedMatchSummary | null;
   awaitingHost: boolean;
   hostGraceTimer: ReturnType<typeof setTimeout> | null;
+  afkTimer?: ReturnType<typeof setTimeout>;
+  afkWarning?: boolean;
   idleTimer: ReturnType<typeof setTimeout> | null;
   idleSince: number | null;
 }
@@ -1228,6 +1233,7 @@ export class RoomManager {
   private readonly lobbyIdleTimeoutMs: number;
   private readonly roomAccessMaxAgeMs: number;
   private readonly onRoomStateChanged?: (roomId: string, state: RoomState) => void;
+  private readonly onAfkWarning?: RoomManagerOptions['onAfkWarning'];
   private readonly onRoomExpired?: (roomId: string, reason: string) => void;
 
   private readonly canHost: RoomManagerOptions['canHost'];
@@ -1242,6 +1248,7 @@ export class RoomManager {
     this.roomAccessMaxAgeMs =
       options.roomAccessMaxAgeMs ?? DEFAULT_ROOM_ACCESS_MAX_AGE_MS;
     this.onRoomStateChanged = options.onRoomStateChanged;
+    this.onAfkWarning = options.onAfkWarning;
     this.onRoomExpired = options.onRoomExpired;
   }
 
@@ -1324,6 +1331,7 @@ export class RoomManager {
     }
     this.clearHostGraceTimer(room);
     this.clearIdleTimer(room);
+    clearTimeout(room.afkTimer);
     this.rooms.delete(roomId);
   }
 
@@ -1331,6 +1339,7 @@ export class RoomManager {
     for (const room of this.rooms.values()) {
       this.clearHostGraceTimer(room);
       this.clearIdleTimer(room);
+      clearTimeout(room.afkTimer);
     }
   }
 
@@ -1490,6 +1499,7 @@ export class RoomManager {
     }
     room.activeHostPort = hostPort;
     room.activeMatchAttemptId = attemptId;
+    this.syncIdleTimer(room);
     return this.toRoomState(room);
   }
 
@@ -1503,6 +1513,7 @@ export class RoomManager {
     }
     room.activeHostPort = null;
     room.activeMatchAttemptId = null;
+    this.syncIdleTimer(room);
   }
 
   createRoom(options: CreateRoomOptions): {
@@ -2128,7 +2139,7 @@ export class RoomManager {
       claimedByName: null,
     }));
 
-    this.syncIdleTimer(room);
+    this.recordLobbyActivity(roomId);
     return this.toRoomState(room);
   }
 
@@ -2420,7 +2431,7 @@ export class RoomManager {
       }
     }
 
-    this.syncIdleTimer(room);
+    this.syncIdleTimer(room, connected);
     return this.toRoomState(room);
   }
 
@@ -5299,12 +5310,41 @@ export class RoomManager {
     }
   }
 
-  private syncIdleTimer(room: InternalRoom): void {
-    const shouldBeIdle =
-      this.countConnectedMembers(room) === 0 &&
-      !isMatchStatusActive(room.matchStatus);
+  recordLobbyActivity(roomId: string): void {
+    const room = this.rooms.get(roomId);
+    if (room) this.syncIdleTimer(room, true);
+  }
 
-    if (!shouldBeIdle) {
+  private syncIdleTimer(room: InternalRoom, activity = false): void {
+    const playing = isMatchStatusActive(room.matchStatus) || room.activeMatchAttemptId !== null;
+    const occupied = this.countConnectedMembers(room) > 0;
+
+    // Empty rooms use the deployment's idle timeout. Only occupied waiting
+    // rooms get a presence check, and status broadcasts never renew it.
+    if (playing || !occupied || activity) {
+      clearTimeout(room.afkTimer);
+      room.afkTimer = undefined;
+      if (room.afkWarning) {
+        room.afkWarning = false;
+        this.onAfkWarning?.(room.roomId, null);
+      }
+    }
+    if (!playing && occupied && !room.afkTimer) {
+      const deadline = this.now() + AFK_TIMEOUT_MS;
+      room.afkTimer = setTimeout(() => {
+        const remaining = Math.max(0, deadline - this.now());
+        room.afkWarning = true;
+        room.afkTimer = setTimeout(() => {
+          this.deleteRoom(room.roomId);
+          this.onRoomExpired?.(room.roomId, 'afk_timeout');
+        }, remaining);
+        unrefTimer(room.afkTimer);
+        this.onAfkWarning?.(room.roomId, remaining);
+      }, AFK_TIMEOUT_MS - AFK_WARNING_MS);
+      unrefTimer(room.afkTimer);
+    }
+
+    if (playing || occupied) {
       this.clearIdleTimer(room);
       room.idleSince = null;
       return;

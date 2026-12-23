@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import type {
@@ -357,6 +357,51 @@ describe('Multi-Lobby HTTP/WS Server Integration', () => {
       workDir,
     };
   }
+
+  it('warns the whole lobby, accepts a guest response and option edits, then closes AFK sockets', async () => {
+    const { app, wsBaseUrl } = await startMultiLobbyApp();
+    const minute = 60_000;
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      const { roomId, hostToken } = app.roomManager.createCustomRoom({
+        hostName: 'Alice', mapName: 'Red Comet Remake 1.8',
+        engineVersion: '2026.09.03', gameType: 'Beyond All Reason test',
+      });
+      const { joinToken } = app.roomManager.joinRoom(roomId, '', 'Bob');
+      const sockets = await Promise.all([hostToken, joinToken].map(async token => {
+        const client = await connectWs(wsBaseUrl + '/ws?room=' + roomId + '&token=' + token);
+        cleanups.push(async () => client.ws.close());
+        await client.waitForMessage(m => m.type === 'room_state');
+        return client;
+      }));
+      for (const [actor, action] of [
+        [sockets[1], { type: 'lobby_activity' }],
+        [sockets[0], { type: 'update_custom_config', isFfa: true }],
+      ] as const) {
+        vi.advanceTimersByTime(25 * minute - 1);
+        const warnings = sockets.map(c => waitNextMessage(c.ws, m => m.type === 'afk_warning'));
+        vi.advanceTimersByTime(1);
+        for (const warning of await Promise.all(warnings)) {
+          expect(warning).toEqual({ type: 'afk_warning', remainingMs: 5 * minute });
+        }
+        vi.advanceTimersByTime(5 * minute - 1);
+        const cleared = sockets.map(c => waitNextMessage(c.ws, m => m.type === 'afk_warning'));
+        actor.ws.send(JSON.stringify(action));
+        for (const notice of await Promise.all(cleared)) {
+          expect(notice).toEqual({ type: 'afk_warning', remainingMs: null });
+        }
+      }
+      vi.advanceTimersByTime(30 * minute - 1);
+      expect(app.roomManager.hasRoom(roomId)).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(app.roomManager.hasRoom(roomId)).toBe(false);
+      for (const client of sockets) {
+        expect(await client.waitForClose()).toMatchObject({ code: 1000, reason: 'Lobby expired due to inactivity' });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('1. hosts concurrent Room A and Room B without affecting A sockets, downloads, active match, or reports when B is created, updated, or closed', async () => {
     const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-dl-'));

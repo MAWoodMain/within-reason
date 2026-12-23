@@ -652,6 +652,7 @@ export async function createCustomRoom(
 export type WsConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'closed';
 
 export interface RoomSocketHandlers {
+  onAfkWarning?: (remainingMs: number | null) => void;
   onState: (state: RoomState) => void;
   onChatMessage?: (message: LobbyChatMessage) => void;
   onMatchStatus: (msg: {
@@ -766,6 +767,8 @@ export class RoomSocketClient {
 
       if (msg.type === 'room_state') {
         this.handlers.onState(msg.state);
+      } else if (msg.type === 'afk_warning') {
+        this.handlers.onAfkWarning?.(msg.remainingMs);
       } else if (msg.type === 'chat_message') {
         this.handlers.onChatMessage?.(msg.message);
       } else if (msg.type === 'match_status') {

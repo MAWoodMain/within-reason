@@ -474,6 +474,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     onRoomStateChanged: (roomId, state) => {
       broadcastToRoom(roomId, { type: 'room_state', state });
     },
+    onAfkWarning: (roomId, remainingMs) => {
+      broadcastToRoom(roomId, { type: 'afk_warning', remainingMs });
+    },
     onRoomExpired: (roomId, _reason) => {
       previewCache.delete(roomId);
       latestAttemptByRoom.delete(roomId);
@@ -2975,6 +2978,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           }
 
           switch (msg.type) {
+            case 'lobby_activity':
+              break;
             case 'set_timestamp': {
               if (!Number.isFinite(msg.targetFrame)) {
                 throw new RoomError(
@@ -4439,6 +4444,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               );
             }
           }
+          // Only accepted member actions count, never polling or socket pings.
+          roomManager.recordLobbyActivity(roomId);
         } catch (err) {
           if (err instanceof RoomError || err instanceof InvalidReplayError) {
             sendWs(ws, {

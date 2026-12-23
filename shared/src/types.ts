@@ -1124,6 +1124,7 @@ export interface LaunchPayload {
 }
 
 export type ClientWsMessage =
+  | { type: 'lobby_activity' }
   | { type: 'set_timestamp'; targetFrame: number }
   | { type: 'claim_slot'; playerNum: number }
   | { type: 'claim_spectator' }
@@ -1212,6 +1213,7 @@ export type ClientWsMessage =
   | { type: 'close_room' };
 
 export type ServerWsMessage =
+  | { type: 'afk_warning'; remainingMs: number | null }
   | { type: 'room_state'; state: RoomState }
   | { type: 'chat_message'; message: LobbyChatMessage }
   | {

@@ -399,6 +399,9 @@ function createFakeDom(options?: { pathname?: string; hash?: string }) {
     sessionStorage: sessionStorageMock,
     location: locationState,
     getActiveElement: () => activeEl,
+    dispatchInput: (isTrusted: boolean) => {
+      for (const cb of docListeners.input ?? []) cb({ isTrusted });
+    },
     dispatchDocumentKey: (key: string) => {
       for (const cb of [...(docListeners.keydown ?? [])]) {
         cb({ key, preventDefault() {} });
@@ -995,6 +998,57 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     send() {}
     close() {}
   }
+
+  it('reports unsaved user input and keeps the warning open until the server confirms activity', async () => {
+    const dom = createFakeDom({ pathname: '/room/room-1' });
+    const create = document.createElement;
+    document.createElement = (tag: string) => {
+      const node = create(tag);
+      if (tag === 'dialog') Object.assign(node, { showModal() {}, close() {} });
+      return node;
+    };
+    const sent: unknown[] = [];
+    const handlers: Record<string, (event: unknown) => void> = {};
+    globalThis.WebSocket = class {
+      static OPEN = 1;
+      readyState = 1;
+      addEventListener(type: string, cb: (event: unknown) => void) { handlers[type] = cb; }
+      send(data: string) { sent.push(JSON.parse(data)); }
+      close() {}
+    } as unknown as typeof WebSocket;
+    globalThis.fetch = vi.fn<typeof fetch>(async (input) => {
+      if (String(input) === '/api/auth/status') return Response.json({
+        authenticated: true, role: 'none', downloadsUnlocked: true,
+        roomMemberships: { 'room-1': {
+          roomId: 'room-1', memberId: 'mem-1', displayName: 'Alice',
+          isHost: true, isEditor: false, expiresAt: '2030-01-01T00:00:00Z',
+        } },
+      });
+      if (String(input) === '/api/rooms/room-1') return Response.json({ state: makeRoomState() });
+      return Response.json({ maps: [], options: [], sections: [], luaAIs: [], skirmishAIs: [], presets: [], mutators: [], units: [] });
+    });
+    const app = new LobbyApp(dom.root);
+    try {
+      await app.init();
+      handlers.open({});
+      dom.dispatchInput(false);
+      expect(sent).toEqual([]);
+      dom.dispatchInput(true);
+      expect(sent).toEqual([{ type: 'lobby_activity' }]);
+      const warning = (remainingMs: number | null) =>
+        handlers.message({ data: JSON.stringify({ type: 'afk_warning', remainingMs }) });
+      warning(300_000);
+      const dialog = dom.body.querySelector('.afk-warning')!;
+      expect(collectAllText(dialog)).toContain('5:00');
+      dialog.querySelector('.btn-primary')!.click();
+      expect(sent).toEqual([{ type: 'lobby_activity' }, { type: 'lobby_activity' }]);
+      expect(dom.body.querySelector('.afk-warning')).toBe(dialog);
+      warning(null);
+      expect(dom.body.querySelector('.afk-warning')).toBeNull();
+    } finally {
+      app.destroy();
+    }
+  });
 
   it('always lands in RoomBrowserView on / even when browser has an active room membership', async () => {
     const dom = createFakeDom({ pathname: '/' });

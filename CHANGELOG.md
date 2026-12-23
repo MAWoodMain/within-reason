@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 00:39 UTC — Inactive lobbies close automatically
+<!-- improvement -->
+- Occupied lobbies close after 30 minutes without activity between games. Using lobby controls or chatting restarts the timer for everyone.
+- With five minutes left, anyone can select “I’m still here” to keep the lobby open. Matches are never interrupted.
+
 ## 2026-12-23 00:34 UTC — Admin version check
 <!-- feature -->
 - Admins can now see whether the running server matches the latest code on the master branch.
