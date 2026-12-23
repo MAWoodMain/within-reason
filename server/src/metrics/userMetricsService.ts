@@ -93,20 +93,27 @@ export class UserMetricsService {
       : undefined;
   }
 
-  // Display names can repeat. Only remove rows linked to an authenticated browser.
-  removeAccountSessions(hashes: string[]): string[] {
-    if (!hashes.length) return [];
+  historyOwner(accountId: string) {
+    return this.hash('history-account:' + accountId)!;
+  }
+
+  // A reviewed link applies to one participant only, never a whole name or browser.
+  removeAccountSessions(hashes: string[], accountId?: string): string[] {
+    const owner = accountId ? this.historyOwner(accountId) : null;
+    if (!hashes.length && !owner) return [];
     const sessions = JSON.stringify(hashes);
     const filter = 'browser_session_hash IN (SELECT value FROM json_each(?))';
+    const participants = `${filter} OR id IN (SELECT participant FROM history_links WHERE owner=?)`;
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const rows = this.db.prepare(`
-        SELECT player_key, match_id FROM match_participants WHERE ${filter}
+        SELECT player_key, match_id FROM match_participants WHERE ${participants}
         UNION SELECT player_key, match_id FROM player_events WHERE ${filter}
-      `).all(sessions, sessions);
+      `).all(sessions, owner, sessions);
       this.db.prepare(`DELETE FROM player_events WHERE ${filter}`).run(sessions);
       this.db.prepare(`UPDATE match_participants SET player_key=NULL,
-        display_name='Deleted player', browser_session_hash=NULL WHERE ${filter}`).run(sessions);
+        display_name='Deleted player', browser_session_hash=NULL WHERE ${participants}`).run(sessions, owner);
+      this.db.prepare('DELETE FROM history_links WHERE owner=?').run(owner);
       this.removeOrphanPlayers(rows.map(row => row.player_key));
       this.db.exec('COMMIT');
       return [...new Set(rows.filter(row => row.match_id).map(row => String(row.match_id)))];

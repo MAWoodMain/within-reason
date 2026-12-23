@@ -399,3 +399,89 @@ it('limits match summaries to verified participants across sessions, even with i
   expect((await api('history/game', undefined, a.cookie)).status).toBe(404);
   service.close();
 });
+
+it('keeps a recorded game across a fresh login using the browser linked when hosting', async () => {
+  const host = await signup('history@example.org');
+  await api('admin/accounts/' + host.id, { admin: false, can_host: true }, '', bootstrap, 'PATCH');
+  const response = await api('rooms/custom', { mapName: 'Supreme Isthmus v2.1' }, host.cookie);
+  expect(response.status).toBe(201);
+  const { roomId, memberId } = await response.json() as { roomId: string; memberId: string };
+  const { UserMetricsService } = await import('../src/metrics/userMetricsService.js');
+  const { MatchReportingSession } = await import('../src/orchestrator/matchReportingSession.js');
+  const metrics = new UserMetricsService(path.join(dir, 'metrics.sqlite'), '');
+  try {
+    const player = { name: 'Echo', isSpectator: false, allyTeamId: 0 };
+    const browserSessionHash = metrics.hash(app.browserSessionStore.findSession(roomId, memberId));
+    const report = new MatchReportingSession({
+      archiveService: app.matchArchiveService, metrics, nowMs: () => clock,
+      metadata: { roomId, roomMode: 'custom', gameMode: 'standard', mapName: 'Supreme Isthmus v2.1',
+        engineVersion: 'e', gameType: 'g', modOptions: {}, players: [player],
+        settings: { players: [{ ...player, browserSessionHash }] } },
+    });
+    await report.start();
+    report.joined(0, player.name);
+    report.markLive();
+    clock += 90_000;
+    report.recordGameOver([0]);
+    await report.publishGameOverSummary();
+    const cookie = session(await api('account/verify', await challenge('history@example.org')));
+    expect(await (await api('history', undefined, cookie)).json()).toMatchObject({
+      total: 1, wins: 1, matches: [{ id: report.getMatchId(), seconds: 90 }],
+    });
+  } finally {
+    metrics.close();
+  }
+});
+
+it('reviews legacy slots independently for multiple players, including undo and account deletion', async () => {
+  const a = await signup('first@example.org');
+  const b = await signup('second@example.org');
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const accounts = new DatabaseSync(path.join(dir, 'accounts.sqlite'));
+  const third = await signup('third@example.org');
+  accounts.prepare('INSERT INTO account_browsers VALUES (?,?)').run(third.id, 'protected');
+  accounts.close();
+  const db = new DatabaseSync(path.join(dir, 'metrics.sqlite'));
+  try {
+    db.exec(`INSERT INTO matches(match_id,room_id,started_at,ended_at,backfilled,room_mode,game_mode,map_name,outcome_status)
+      VALUES ('past','r','2026-12-20','2026-12-20',1,'custom','standard','map','completed');
+      INSERT INTO players(player_key,display_name,first_seen_at,last_seen_at)
+      VALUES ('echo','Echo','x','x'),('other','Other','x','x');
+      INSERT INTO match_participants(match_id,slot_index,player_key,display_name,is_ai,is_spectator,browser_session_hash,actually_joined)
+      VALUES ('past',0,'echo','Echo',0,0,NULL,NULL),('past',1,'other','Other',0,0,'orphan',1),
+        ('past',2,'echo','Echo',0,0,'protected',1),('past',3,'echo','Echo',0,0,NULL,0);`);
+    const route = (id: string) => 'admin/accounts/' + id + '/history';
+    const search = { name: 'Echo', linked: false, page: 0 };
+    expect((await api(route(a.id), search, a.cookie)).ok).toBe(false);
+    const read = (cookie: string) => api('history/past', undefined, cookie);
+    expect((await read(a.cookie)).status).toBe(404);
+    await api('admin/accounts/' + a.id, { admin: true, can_host: false }, '', bootstrap, 'PATCH');
+    const review = (id: string, options: object) => api(route(id), { ...search, ...options }, a.cookie);
+    const candidates = await (await review(a.id, {})).json() as { rows: { participant: number; match: string }[] };
+    expect(candidates.rows).toEqual([expect.objectContaining({ name: 'Echo', imported: 1, match: 'past' })]);
+    const selected = candidates.rows;
+    const protectedSlot = { match: 'past', participant: selected[0].participant + 2 };
+    expect((await review(a.id, { selected: [...selected, protectedSlot] })).status).toBe(409);
+    expect((await read(a.cookie)).status).toBe(404);
+    expect((await review(a.id, { selected })).ok).toBe(true);
+    expect((await review(b.id, { selected })).status).toBe(409);
+    expect((await read(b.cookie)).status).toBe(404);
+    expect(await (await api('history', undefined, a.cookie)).json()).toMatchObject({ total: 1, matches: [{ id: 'past' }] });
+    const other = await (await review(b.id, { name: 'Other' })).json() as typeof candidates;
+    expect((await review(b.id, { name: 'Other', selected: other.rows })).ok).toBe(true);
+    expect(await (await read(a.cookie)).json()).toMatchObject({ players: [{ mine: 1 }, { mine: 0 }, { mine: 0 }] });
+    expect(await (await read(b.cookie)).json()).toMatchObject({ players: [{ mine: 0 }, { mine: 1 }, { mine: 0 }] });
+    expect((await review(a.id, { linked: true, selected })).ok).toBe(true);
+    expect((await read(a.cookie)).status).toBe(404);
+    expect((await read(b.cookie)).status).toBe(200);
+    expect((await review(a.id, { selected })).ok).toBe(true);
+    expect((await api('account', await deletion(a), a.cookie, {}, 'DELETE')).status).toBe(200);
+    expect(await (await read(b.cookie)).json()).toMatchObject({ players: [
+      { name: 'Deleted player' }, { name: 'Other', mine: 1 }, { name: 'Echo', mine: 0 },
+    ] });
+    expect(await (await read(third.cookie)).json()).toMatchObject({ players: [{ mine: 0 }, { mine: 0 }, { mine: 1 }] });
+    expect(db.prepare('SELECT count(*) n FROM history_links').get()?.n).toBe(1);
+  } finally {
+    db.close();
+  }
+});

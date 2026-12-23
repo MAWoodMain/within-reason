@@ -1190,9 +1190,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       res.json({ challenge: await accounts.requestDeletion(req, getClientIp(req)) });
     });
     app.delete('/api/account', (req, res) => {
-      const matches = accounts.deleteAccount(req, res, hashes => {
-        if (hashes.length && !metrics) throw new Error('Statistics unavailable');
-        return metrics?.removeAccountSessions(hashes) ?? [];
+      const matches = accounts.deleteAccount(req, res, (hashes, id) => {
+        if (!metrics) throw new Error('Statistics unavailable');
+        return metrics.removeAccountSessions(hashes, id);
       }, (room, member) => browserSessionStore.revokeMember(room, member));
       if (matches.length) void matchArchiveService.queueAccountMasks(matches);
       resetBrowserAccess(req, res);

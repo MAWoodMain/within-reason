@@ -8,8 +8,9 @@ import type { UserMetricsService } from './userMetricsService.js';
 // Never infer ownership from a display name, including on archive imports.
 const mine = `WITH mine AS (
   SELECT match_id, coalesce(min(id) FILTER (WHERE is_spectator=0), min(id)) slot FROM match_participants
-  WHERE browser_session_hash IN (SELECT value FROM json_each(?))
-    AND is_ai=0 AND actually_joined=1
+  WHERE ((browser_session_hash IN (SELECT value FROM json_each(?)) AND actually_joined=1)
+    OR id IN (SELECT participant FROM history_links WHERE owner=?))
+    AND is_ai=0 AND actually_joined IS NOT 0
   GROUP BY match_id
 )`;
 const columns = `m.match_id id, started_at started, duration_sec seconds, mode, game_mode game,
@@ -19,9 +20,9 @@ const columns = `m.match_id id, started_at started, duration_sec seconds, mode, 
 const from = `FROM mine JOIN matches m USING(match_id) JOIN match_participants p ON p.id=mine.slot
   WHERE ended_at IS NOT NULL AND outcome_status!='in_progress'`;
 
-export function historyPage(metrics: UserMetricsService, hashes: string[], mode: string, page: number): MatchHistory {
+export function historyPage(metrics: UserMetricsService, hashes: string[], mode: string, page: number, owner: string | null = null): MatchHistory {
   const pageSize = 20;
-  const args = [JSON.stringify(hashes), mode, mode];
+  const args = [JSON.stringify(hashes), owner, mode, mode];
   const filter = from + " AND (?='' OR m.mode=?)";
   const totals = metrics.db.prepare(`${mine} SELECT count(*) total, total(1-is_spectator) played,
     total(result='win') wins, total(result='loss') losses,
@@ -73,26 +74,29 @@ export function historyHandler(accounts: Accounts, metrics: UserMetricsService |
     if (!metrics) return res.sendStatus(503);
     const id = String(req.params.id ?? "");
     const hashes = accounts.browserHashes(user.id);
+    const owner = metrics.historyOwner(user.id);
     if (!id) {
       const page = Number(req.query.page ?? 0);
       const mode = String(req.query.mode ?? '');
       if (!Number.isSafeInteger(page) || page < 0 || page > 1e8 ||
           !['', 'td', 'moba', 'standard', 'resume'].includes(mode)) return res.sendStatus(400);
-      return res.json(historyPage(metrics, hashes, mode, page));
+      return res.json(historyPage(metrics, hashes, mode, page, owner));
     }
     const sessions = JSON.stringify(hashes);
     const match = metrics.db.prepare(`${mine} SELECT ${columns} ${from} AND m.match_id=?`)
-      .get(sessions, id) as unknown as HistoryMatch | undefined;
+      .get(sessions, owner, id) as unknown as HistoryMatch | undefined;
     if (!match) return res.sendStatus(404);
     const telemetry = await archive.historyTelemetry(id);
     if (accounts.current(req)?.id !== user.id) return res.sendStatus(401);
     const players = metrics.db.prepare(`SELECT display_name name, is_ai ai, is_spectator spectator,
-      coalesce(browser_session_hash IN (SELECT value FROM json_each(?)),0) mine,
+      (coalesce(browser_session_hash IN (SELECT value FROM json_each(?)),0)
+       OR id IN (SELECT participant FROM history_links WHERE owner=?)) mine,
       team_id team, ally_team_id side, faction, result, defeated_at defeated, left_at AS "left",
       lane, moba_champion champion, moba_level level, moba_kills kills, moba_deaths deaths,
       moba_assists assists, moba_gold gold FROM match_participants
-      WHERE match_id=? AND (actually_joined=1 OR is_ai=1)
-      ORDER BY is_spectator,ally_team_id,team_id,slot_index`).all(sessions, id) as unknown as HistoryPlayer[];
+      WHERE match_id=? AND (actually_joined IS NOT 0 OR is_ai=1)
+      ORDER BY is_spectator,ally_team_id,team_id,slot_index`).all(sessions, owner, id) as unknown as HistoryPlayer[];
+    if (!players.some(p => p.mine)) return res.sendStatus(404);
     return res.json({ ...match, players, ...charts(telemetry) } satisfies MatchSummary);
   };
 }

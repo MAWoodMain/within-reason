@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 10:30 UTC — Recover older match history
+- If older games are missing, an admin can verify your player slot and link it to your account. Each player in a match keeps their own history.
+
 ## 2026-12-23 10:12 UTC — Sort match statistics
 - Select any column heading in a match summary to sort the table. Select it again to reverse the order.
 

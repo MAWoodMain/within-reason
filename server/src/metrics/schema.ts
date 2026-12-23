@@ -67,6 +67,11 @@ export function openDatabase(file: string) {
  BEGIN IMMEDIATE;`);
     if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=1').get())
       db.exec(migration);
+    db.exec(`CREATE TABLE IF NOT EXISTS history_links (
+      participant INTEGER PRIMARY KEY REFERENCES match_participants(id) ON DELETE CASCADE,
+      owner TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS history_owner ON history_links(owner);`);
     db.exec('COMMIT');
     db.exec('CREATE INDEX IF NOT EXISTS participants_browser ON match_participants(browser_session_hash,match_id) WHERE browser_session_hash IS NOT NULL');
     return db;

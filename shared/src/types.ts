@@ -1327,3 +1327,16 @@ export interface MatchSummary extends HistoryMatch {
   units: { team: number; finished: number; lost: number; kills: number }[];
   customUnits: number | null;
 }
+
+export interface HistoryReviewRow {
+  participant: number;
+  slot: number;
+  match: string;
+  name: string;
+  map: string;
+  mode: string;
+  started: string;
+  seconds: number;
+  spectator: number;
+  imported: number;
+}

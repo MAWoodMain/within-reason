@@ -2069,3 +2069,38 @@ it('sorts the tower breakdown by raw efficiency in both directions with missing 
   expect(order()).toEqual(['Beam', 'Flak', 'Laser', 'Plasma']);
   expect(rate.parentNode?.getAttribute('aria-sort')).toBeNull();
 });
+
+it('requires explicit selection and confirmation before linking a historical player slot', async () => {
+  createFakeDom();
+  const { historyReview } = await import('../src/components/HistoryReview.js');
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  window.confirm = confirm;
+  const writes: unknown[] = [];
+  globalThis.fetch = vi.fn<typeof fetch>(async (path, init) => {
+    expect(path).toBe('/api/admin/accounts/target/history');
+    const body = JSON.parse(String(init?.body));
+    if (body.selected) {
+      writes.push(body.selected);
+      return Response.json({ changed: 1 });
+    }
+    return Response.json({ rows: [1, 2].map(slot => ({
+      participant: slot, slot, match: 'past', name: 'Echo', map: 'Field',
+      started: '2026-12-20', seconds: 100, mode: 'td', imported: 1,
+    })), more: false });
+  });
+  const panel = historyReview({ name: 'Echo', id: 'target', email: 'test@example.org', can_host: false, admin: false });
+  const button = (label: string) => findNodes(panel, n => n.tagName === 'BUTTON' && n.textContent.startsWith(label))[0] as unknown as HTMLButtonElement;
+  button('Find past games').onclick!(new Event('click') as PointerEvent);
+  await flushMicrotasks();
+  const apply = button('Link selected');
+  expect(apply.disabled).toBe(true);
+  const slot = findNodes(panel, n => n.attrs.type === 'checkbox')[1] as unknown as HTMLInputElement;
+  slot.checked = true;
+  slot.onchange!(new Event('change'));
+  expect(apply.disabled).toBe(false);
+  await apply.onclick!(new Event('click') as PointerEvent);
+  expect(writes).toEqual([]);
+  await apply.onclick!(new Event('click') as PointerEvent);
+  expect(writes).toEqual([[{ participant: 2, match: 'past' }]]);
+  expect(collectAllText(panel)).toContain('Linked 1');
+});

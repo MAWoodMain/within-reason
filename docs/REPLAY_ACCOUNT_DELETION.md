@@ -1,6 +1,12 @@
 # Managing replay masking after account deletion
 
-The account database records the match IDs associated with verified browser sessions. The archive processes these reviews on startup and immediately after account deletion. It never selects records by display name. Older recordings without a trustworthy account link require manual identification.
+On deletion the account database records match IDs associated with verified browser sessions and manually reviewed player slots. The archive processes these reviews on startup and immediately after account deletion. It never selects records by display name. Older recordings without a trustworthy account link require manual identification.
+
+## Review older games before linking
+
+In Admin → Accounts, verify the target account by email or player ID. Open Review match history and search for the historical name. Confirm the date, map and player slot against independent evidence of participation. Names can repeat and imported rosters may include players who never joined. Leave uncertain slots unchecked.
+
+Linking a slot gives that account access to the match summary and includes the match in deletion reviews. Each participant has a separate link. To reverse a mistake, use Review manual links on the same account and unlink the affected slots. This cannot change automatic links.
 
 ## What happens to linked matches
 

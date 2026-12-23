@@ -117,3 +117,10 @@ dialog.privacy-dialog::backdrop { background: #030711d9; }
 .privacy-header { font-size: .86rem; }
 .privacy-age { display: block; margin: 1rem 0; }
 .privacy-header a + a { margin-left: .8rem; }
+.history-review { flex: 1 0 100%; min-width: 0; }
+.history-review summary { cursor: pointer; color: var(--accent); }
+.history-review .account-search { flex-wrap: wrap; gap: .5rem; }
+.history-review input.input { width: min(18rem, 100%); height: auto; }
+.history-review label { padding: .6rem; background: var(--bg-panel); }
+.history-review label:has(:checked) { box-shadow: inset 3px 0 var(--accent); }
+.history-review input[type=checkbox] { flex: none; }

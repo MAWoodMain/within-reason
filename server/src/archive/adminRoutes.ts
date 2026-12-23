@@ -1,3 +1,4 @@
+import { historyReview } from '../metrics/historyReview.js';
 import { diagnosticsRouter } from './diagnostics.js';
 import { createVersionCheck } from './deploymentVersion.js';
 import type { Accounts } from '../security/accounts.js';
@@ -935,6 +936,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       if (!req.is('application/json')) return res.sendStatus(403);
       res.json(accounts.privacy.confirmAdults(req.body?.accountIds));
     });
+    adminRouter.post('/accounts/:id/history', historyReview(accounts, deps.metrics, matchArchiveService));
     adminRouter.get('/accounts', (_req, res) => {
       res.json({ accounts: accounts.list() });
     });

@@ -84,6 +84,14 @@ export class Accounts {
     return this.requestCode(user.email, ip, this.sessionHash(req));
   }
 
+  hasAccount(id: string) {
+    return !!this.db.prepare('SELECT 1 FROM accounts WHERE id=?').get(id);
+  }
+
+  linkedBrowsers() {
+    return this.db.prepare('SELECT DISTINCT session_hash FROM account_browsers').all().map(row => String(row.session_hash));
+  }
+
   browserHashes(accountId: string) {
     return this.db.prepare(
       'SELECT session_hash FROM account_browsers WHERE account_id=?',
@@ -201,7 +209,7 @@ export class Accounts {
     return entry;
   }
 
-  deleteAccount(req: Request, res: Response, scrub: (sessions: string[]) => string[],
+  deleteAccount(req: Request, res: Response, scrub: (sessions: string[], id: string) => string[],
     revoke: (room: string, member: string) => void) {
     const user = this.requireUser(req);
     const entry = this.consumeCode(req, this.sessionHash(req));
@@ -214,7 +222,7 @@ export class Accounts {
     try {
       this.db.prepare('DELETE FROM sessions WHERE account_id=?').run(user.id);
       this.db.prepare('DELETE FROM accounts WHERE id=?').run(user.id);
-      matches = scrub(browsers);
+      matches = scrub(browsers, user.id);
       if (matches.length) this.db.prepare('INSERT INTO deletion_reviews VALUES (?,?,?)')
         .run(randomUUID(), this.now(), JSON.stringify(matches));
       this.db.exec('COMMIT');

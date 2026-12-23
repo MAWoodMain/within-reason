@@ -42,7 +42,7 @@ function list(data: MatchHistory, mode: string, page: number, query: string) {
     stats([['Played', data.played], ['Victories', data.wins], ['Defeats', data.losses],
       ['Watched', data.total - data.played], ['Time played', clock(data.seconds)]]),
     el('h2', { text: data.total === 1 ? '1 match' : data.total.toLocaleString() + ' matches' }),
-    ...rows, !rows.length && el('p', { text: 'No matches here yet. Games you join while signed in appear after they end.' }),
+    ...rows, !rows.length && el('p', { text: 'No matches here yet. Games you join while signed in appear after they end. An admin can help verify and link older games.' }),
     el('nav', { className: 'history-pages' }, page > 0 && link('← Newer', url(page - 1)),
       data.total > data.pageSize && 'Page ' + (page + 1) + ' of ' + Math.ceil(data.total / data.pageSize),
       (page + 1) * data.pageSize < data.total && link('Older →', url(page + 1))));

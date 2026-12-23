@@ -1,3 +1,4 @@
+import { historyReview } from './HistoryReview.js';
 import { privacyLink } from './Privacy.js';
 import { PLAYER_NAME_STORAGE_KEY, savePlayerName } from '../cookies.js';
 import { desktopDownloadPanel } from '../desktop.js';
@@ -334,7 +335,7 @@ export class AccountAdmin {
         status.textContent = message(err);
       } finally { host.disabled = admin.disabled = false; }
     };
-    row.append(save, status);
+    row.append(save, status, historyReview(user));
     return row;
   }
 }
