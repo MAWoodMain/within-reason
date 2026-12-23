@@ -1,4 +1,3 @@
-import { isDesktopClient } from '../desktop.js';
 import type {
   LaunchPayload,
   RoomState,
@@ -28,6 +27,7 @@ import {
 } from '../rosterLogic.js';
 
 export interface LaunchPanelProps {
+  showLightweightLauncher?: boolean;
   onSetReady: (ready: boolean) => void;
   onStartMatch: () => void;
   onForceStart: () => void;
@@ -737,9 +737,9 @@ export class LaunchPanel {
                 { className: 'launch-mutator-notice' },
                 el('span', {
                   className: 'launch-mutator-badge',
-                  text: `Custom Pack: ${packNames} (auto-downloaded by launcher)`,
+                  text: `Custom Pack: ${packNames} (downloaded automatically)`,
                 }),
-                !isDesktopClient() && el('span', {
+                this.props.showLightweightLauncher && el('span', {
                   className: 'launch-mutator-hint',
                   text: "Update your Within Reason launcher if you haven't grabbed the latest build with mutator support.",
                 }),
@@ -1357,7 +1357,7 @@ export class LaunchPanel {
       if (secondLaunchBox) {
         launchBlock.append(secondLaunchBox);
       }
-      if (!isDesktopClient()) launchBlock.append(cliLabel, cliRow);
+      if (this.props.showLightweightLauncher) launchBlock.append(cliLabel, cliRow);
       launchBlock.append(inspectBtn);
 
       if (this.launchPreviewError) {

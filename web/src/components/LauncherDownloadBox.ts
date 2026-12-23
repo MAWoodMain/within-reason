@@ -178,6 +178,7 @@ export interface LauncherHelpNotice {
 function buildLauncherDownloadBody(
   className: string,
   options?: {
+    showLightweightLauncher?: boolean;
     downloadsUnlocked?: boolean;
     notice?: LauncherHelpNotice;
   },
@@ -198,8 +199,11 @@ function buildLauncherDownloadBody(
   }
 
   const desktopLink = desktopDownloadPanel('compact');
+  if (desktopLink) body.append(desktopLink);
+  if (!options?.showLightweightLauncher) return body;
+
   if (desktopLink) {
-    body.append(desktopLink, el('p', {
+    body.append(el('p', {
       className: 'launcher-guide-text',
       text: 'Desktop handles browser launches by default and removes the standard lightweight launcher on first run. Only install the launcher below if you play without Desktop.',
     }));
@@ -295,6 +299,7 @@ function buildLauncherDownloadBody(
 }
 
 export function buildLauncherHelpModalBody(options?: {
+  showLightweightLauncher?: boolean;
   downloadsUnlocked?: boolean;
   notice?: LauncherHelpNotice;
 }): HTMLElement {
@@ -324,7 +329,7 @@ export function buildLauncherDownloadBox(
         text: 'Windows / Linux',
       }),
     );
-    section.append(header, buildLauncherDownloadBody('launcher-download-panel-body'));
+    section.append(header, buildLauncherDownloadBody('launcher-download-panel-body', { showLightweightLauncher: true }));
     return section;
   }
 
@@ -344,6 +349,6 @@ export function buildLauncherDownloadBox(
     text: 'Launcher Download & Setup Guide (Windows / Linux)',
   });
 
-  details.append(summary, buildLauncherDownloadBody('launcher-download-body'));
+  details.append(summary, buildLauncherDownloadBody('launcher-download-body', { showLightweightLauncher: true }));
   return details;
 }

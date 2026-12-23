@@ -236,6 +236,7 @@ describe('Public-facing security hardening', () => {
     expect(await status0.json()).toEqual({
       authenticated: false,
       role: 'none',
+      showLightweightLauncher: false,
       downloadsUnlocked: false,
       roomMemberships: {},
     });
@@ -269,6 +270,7 @@ describe('Public-facing security hardening', () => {
     expect(await statusHost.json()).toEqual({
       authenticated: true,
       role: 'host',
+      showLightweightLauncher: false,
       downloadsUnlocked: true,
       roomMemberships: {},
     });

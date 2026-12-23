@@ -6,6 +6,10 @@ export function isDesktopClient(userAgent = globalThis.navigator?.userAgent ?? '
   return /(?:^|\s)WithinReasonDesktop\/\d+(?:\.\d+)*(?:\s|$)/.test(userAgent);
 }
 
+export function shouldShowLightweightLauncher(enabled?: boolean): boolean {
+  return enabled === true && !isDesktopClient();
+}
+
 export function desktopDownloadUrl(configured?: string): string | null {
   if (!configured || isDesktopClient()) return null;
   try {
@@ -56,9 +60,10 @@ export function desktopDownloadPanel(variant: 'welcome' | 'compact'): HTMLElemen
     el('div', { className: 'desktop-intro' },
       el('span', { className: 'account-eyebrow', text: 'Recommended · Desktop beta' }),
       el('h2', { text: 'Within Reason Desktop' }),
-      el('p', { text: welcome
-        ? 'Join online matches, play Tower Defense offline or host a LAN duel. Desktop installs the game for you or finds your existing BAR engine.'
-        : 'Play online and offline with one app. No separate launcher required.' }),
+      el('p', { text: (welcome
+        ? 'Play online, try Tower Defense offline or host a LAN duel. Desktop installs BAR or finds your existing engine.'
+        : 'Play online and offline in one app.') +
+        ' Desktop also serves as your launcher for invite links and browser lobbies. Open it once after installation to enable game links.' }),
     ),
     links,
     el('div', { className: 'desktop-trust' },

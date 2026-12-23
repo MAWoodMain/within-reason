@@ -1269,6 +1269,9 @@ describe('LauncherDownloadBox state persistence & contextual notice', () => {
     createFakeDom();
 
     const plainBody = buildLauncherHelpModalBody({ downloadsUnlocked: true });
+    const legacyBody = buildLauncherHelpModalBody({ downloadsUnlocked: true, showLightweightLauncher: true });
+    expect(findNodes(plainBody, n => n.className.includes('launcher-download-links'))).toHaveLength(0);
+    expect(findNodes(legacyBody, n => n.className.includes('launcher-download-links'))).toHaveLength(1);
     expect(findNodes(plainBody, (n) => n.className.includes('launcher-help-notice'))).toHaveLength(0);
 
     const warnBody = buildLauncherHelpModalBody({

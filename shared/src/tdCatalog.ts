@@ -67,7 +67,7 @@ export const TD_LAYOUTS: readonly TdLayoutInfo[] = [
   {
     id: 'whaletail_pier',
     name: 'Whaletail Pier',
-    description: `Two outer hooks and a central terrace. ${(PIER_MAP.sizeBytes / 1048576).toFixed(1)} MiB download with launcher 0.4.0 or newer.`,
+    description: `Two outer hooks and a central terrace. ${(PIER_MAP.sizeBytes / 1048576).toFixed(1)} MiB automatic download.`,
   },
 ];
 

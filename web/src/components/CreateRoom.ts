@@ -1,4 +1,3 @@
-import { isDesktopClient } from '../desktop.js';
 import {
   TD_DIFFICULTIES,
   TD_DEFAULT_MOD_OPTIONS,
@@ -39,6 +38,7 @@ export interface AuthSession {
 }
 
 export interface CreateRoomProps {
+  showLightweightLauncher?: boolean;
   initialInviteRoomId: string | null;
   initialHostAuthenticated?: boolean;
   initialErrorMessage?: string;
@@ -417,7 +417,7 @@ export class CreateRoomView {
         case 'resume': this.appendReplayFields(form); break;
       }
       card.append(form);
-      if (isModal || isDesktopClient()) {
+      if (isModal || !this.props.showLightweightLauncher) {
         this.root.append(card);
       } else {
         this.root.append(

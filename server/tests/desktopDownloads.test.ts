@@ -2,10 +2,13 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createServerApp } from '../src/index.js';
 
-it('serves full desktop downloads and byte ranges before sign-in, keeping launcher and account gates', async () => {
+afterEach(() => { vi.unstubAllEnvs(); });
+
+it.each([undefined, 'true'])('serves full desktop downloads and byte ranges before sign-in, keeping launcher and account gates (launcher visibility %s)', async setting => {
+  vi.stubEnv('WITHIN_REASON_SHOW_LIGHTWEIGHT_LAUNCHER', setting);
   mkdirSync('.test-sandbox', {recursive:true});
   const dir = mkdtempSync(path.resolve('.test-sandbox', 'downloads-'));
   const web = path.join(dir, 'web');
@@ -37,7 +40,7 @@ it('serves full desktop downloads and byte ranges before sign-in, keeping launch
     }
     expect((await fetch(base+'/desktop/missing.exe')).status).toBe(404);
     expect((await fetch(base+'/downloads/within-reason-launcher-linux-amd64')).status).toBe(401);
-    expect(await (await fetch(base+'/api/auth/status')).json()).toMatchObject({authenticated:false,downloadsUnlocked:false});
+    expect(await (await fetch(base+'/api/auth/status')).json()).toMatchObject({authenticated:false,downloadsUnlocked:false,showLightweightLauncher:setting === 'true'});
   } finally {
     await app.close();
     rmSync(dir, {recursive:true,force:true});

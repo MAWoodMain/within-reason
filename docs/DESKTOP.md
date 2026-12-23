@@ -69,6 +69,8 @@ Set DESKTOP_DEFAULT_ORIGIN to a public HTTPS origin without a trailing slash at 
 
 The Docker publishing workflow reuses the most recent manually approved Desktop. See [approval and publication](DESKTOP_UPDATES.md) for the owner-only release procedure. Only the signed-out welcome screen, browser lobby and download help show the recommendations. The desktop app hides them. Public downloads under /desktop/ work without a GitHub or player account. The lightweight launcher's /downloads/ routes still require sign-in.
 
+The website hides the lightweight launcher by default. Set `WITHIN_REASON_SHOW_LIGHTWEIGHT_LAUNCHER=true` in the server environment and restart the server (recreate the container for Compose) to show its header controls, setup guide and browser launch fallback. This setting only changes the website. Existing authenticated downloads and launch links keep working. Publish a Desktop release with browser link support before retiring the separate download.
+
 For local development, build Desktop before starting Vite or running npm run build. The web build discovers installers under desktop/dist matching the version in desktop/package.json. For a manual Docker build, stage the tested installers in web/public/desktop before building. The directory is public, so keep only intended downloads there. When neither installer exists the site can link to a public HTTPS download page using VITE_DESKTOP_DOWNLOAD_URL. If that is also unset, browser play stays available without broken links.
 
 The web lobby retains its existing server-hosted modes. Offline replay takeover, additional local custom modes, saved local presets and cloud account extensions remain future work.

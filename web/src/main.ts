@@ -1,5 +1,5 @@
 import { publicPrivacy, watchPrivacy } from './components/Privacy.js';
-import { hasDesktopDownloads, isDesktopClient } from './desktop.js';
+import { hasDesktopDownloads, isDesktopClient, shouldShowLightweightLauncher } from './desktop.js';
 import './accounts.css';
 import { renderSignIn, accountControls } from './components/Accounts.js';
 import './admin-interview.css';
@@ -229,6 +229,8 @@ export class LobbyApp {
   private headerStatusEl!: HTMLElement;
   private headerRoomEl!: HTMLElement;
   private headerCopyLinkBtn!: HTMLButtonElement;
+  private showLightweightLauncher = false;
+  private headerLauncherGroup!: HTMLDivElement;
   private headerLauncherDlBtn!: HTMLButtonElement;
   private headerCloseLobbyBtn!: HTMLButtonElement;
   private headerLeaveBtn!: HTMLButtonElement;
@@ -354,6 +356,8 @@ export class LobbyApp {
 
     const authStatus = await fetchAuthStatus().catch(() => null);
     if (this.isStaleLobbyRoute(seq)) return;
+    this.showLightweightLauncher = shouldShowLightweightLauncher(authStatus?.showLightweightLauncher);
+    this.headerLauncherGroup.hidden = !this.showLightweightLauncher;
     this.account = authStatus?.account;
     if (!authStatus || (authStatus.accountsEnabled && !this.account)) {
       this.teardownSocket();
@@ -499,13 +503,14 @@ export class LobbyApp {
       void this.handleHeaderLauncherHelp();
     });
 
-    const headerLauncherGroup = el(
+    this.headerLauncherGroup = el(
       'div',
       { className: 'header-launcher-group' },
       this.headerLauncherDlBtn,
       headerLauncherHelpBtn,
     );
 
+    this.headerLauncherGroup.hidden = true;
     this.headerCloseLobbyBtn = el('button', {
       className: 'btn btn-danger btn-xs header-close-lobby-btn',
       text: 'Close lobby',
@@ -563,7 +568,7 @@ export class LobbyApp {
         headerRoomGroup,
         this.headerStatusEl,
         this.privacyHeader,
-        !isDesktopClient() && headerLauncherGroup,
+        this.headerLauncherGroup,
         this.headerCloseLobbyBtn,
         this.headerLeaveBtn,
       ),
@@ -691,6 +696,7 @@ export class LobbyApp {
     this.mainEl.append(browserHost);
 
     this.roomBrowser = new RoomBrowserView(browserHost, {
+      showLightweightLauncher: this.showLightweightLauncher,
       account: this.account,
       initialHostAuthenticated: this.hostAuthenticated,
       initialNotice: options?.initialNotice,
@@ -806,7 +812,7 @@ export class LobbyApp {
         this.updateHeaderLauncherButton();
         if (msg.outdated) {
           this.showToastWarning(
-            isDesktopClient()
+            !this.showLightweightLauncher
               ? 'Update Within Reason Desktop for full custom unit support.'
               : 'Your Within Reason Launcher is outdated — click Update Launcher in the top bar for full custom-unit support.',
           );
@@ -1196,6 +1202,7 @@ export class LobbyApp {
     });
 
     this.launchPanel = new LaunchPanel(launchSlot, {
+      showLightweightLauncher: this.showLightweightLauncher,
       onSetReady: (ready) => {
         this.socket?.send({ type: 'set_ready', ready });
       },
@@ -1474,7 +1481,9 @@ export class LobbyApp {
         this.openLauncherHelpModal({
           notice: {
             tone: 'warning',
-            text: "Didn't see BAR open? Check that your browser allows launch links. If you haven't installed a launcher yet, choose one below and try again.",
+            text: !this.showLightweightLauncher
+              ? "Didn't see BAR open? Install Within Reason Desktop, open it once, then try again and allow your browser to open the link."
+              : "Didn't see BAR open? Check that your browser allows launch links. If you haven't installed a launcher yet, choose one below and try again.",
           },
         });
       }
@@ -1548,7 +1557,7 @@ export class LobbyApp {
       text: '×',
       attrs: {
         type: 'button',
-        'aria-label': 'Close launcher instructions',
+        'aria-label': 'Close setup instructions',
         title: 'Close',
       },
     });
@@ -1571,12 +1580,14 @@ export class LobbyApp {
         { className: 'launcher-help-modal-header' },
         el('h2', {
           className: 'panel-title',
-          text: hasDesktopDownloads() ? 'Downloads & setup' : 'Within Reason Launcher',
+          text: !this.showLightweightLauncher ? 'Opening a game from your browser'
+            : hasDesktopDownloads() ? 'Downloads & setup' : 'Within Reason Launcher',
           attrs: { id: 'launcher-help-modal-title' },
         }),
         closeBtn,
       ),
       buildLauncherHelpModalBody({
+        showLightweightLauncher: this.showLightweightLauncher,
         downloadsUnlocked: this.downloadsUnlocked,
         notice: options?.notice,
       }),

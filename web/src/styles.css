@@ -333,6 +333,7 @@ body {
 .header-close-lobby-btn[hidden],
 .header-leave-btn[hidden],
 .header-copy-link-btn[hidden],
+.header-launcher-group[hidden],
 .header-mode-pill[hidden] {
   display: none;
 }

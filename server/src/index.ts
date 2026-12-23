@@ -320,6 +320,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     throw new Error('ServerAppOptions.hostSecret must be non-empty');
   }
 
+  const showLightweightLauncher = process.env.WITHIN_REASON_SHOW_LIGHTWEIGHT_LAUNCHER === 'true';
   const adminToken = (
     options.adminToken !== undefined
       ? options.adminToken
@@ -1214,6 +1215,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       ...(accounts ? { accountsEnabled: true, account: user, privacy: accounts.privacy.status(user?.id) } : {}),
       authenticated: !!user || isHost || hasMemberships,
       role: isHost ? 'host' : 'none',
+      showLightweightLauncher,
       downloadsUnlocked: !!user || isHost || hasMemberships,
       roomMemberships,
     });
@@ -2668,7 +2670,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             if (needsPier && outdated) {
               res.status(426).json({
                 error: 'LAUNCHER_UPDATE_REQUIRED',
-                message: 'Install Within Reason launcher 0.4.0 or newer for Whaletail Pier.',
+                message: showLightweightLauncher
+                  ? 'Install Within Reason launcher 0.4.0 or newer for Whaletail Pier.'
+                  : 'Update Within Reason Desktop to play Whaletail Pier.',
               });
               return;
             }

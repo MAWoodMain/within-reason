@@ -1,4 +1,4 @@
-import { desktopDownloadPanel, isDesktopClient } from '../desktop.js';
+import { desktopDownloadPanel } from '../desktop.js';
 import { accountControls } from './Accounts.js';
 import type {
   BrowserRoomMembershipSummary,
@@ -30,6 +30,7 @@ import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 export const ROOM_BROWSER_POLL_INTERVAL_MS = 10_000;
 
 export interface RoomBrowserProps {
+  showLightweightLauncher?: boolean;
   account?: import('@within-reason/shared').PlayerAccount | null;
   initialHostAuthenticated?: boolean;
   initialNotice?: string;
@@ -320,7 +321,7 @@ export class RoomBrowserView {
       'div',
       { className: 'room-browser-main-grid' },
       listPanel,
-      buildChangelogPanel(),
+      buildChangelogPanel(undefined, this.props.showLightweightLauncher),
     );
 
     const desktop = desktopDownloadPanel('compact');
@@ -331,7 +332,7 @@ export class RoomBrowserView {
       this.capacityRegionEl,
       mainGrid,
     );
-    if (!isDesktopClient()) container.append(
+    if (this.props.showLightweightLauncher) container.append(
       buildLauncherDownloadBox({ variant: 'details', open: false }),
     );
     this.root.append(container);
@@ -1388,6 +1389,7 @@ export class RoomBrowserView {
     const hostEl = el('div', { className: 'create-lobby-modal-host' });
 
     new CreateRoomView(hostEl, {
+      showLightweightLauncher: this.props.showLightweightLauncher,
       modalMode: true,
       initialInviteRoomId: null,
       initialHostAuthenticated: this.hostAuthenticated,

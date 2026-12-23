@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 03:26 UTC — One app for Desktop and browser play
+- Within Reason Desktop also launches games from invite links and browser lobbies. Open it once after installation, then allow your browser to open game links.
+
 ## 2026-12-23 03:21 UTC — Desktop opens games from your browser
 - Open Desktop once after installing or updating it to launch matches from the website. Once browser links work, Desktop removes the standard lightweight launcher and keeps your settings and game files.
 

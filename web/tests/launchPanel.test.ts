@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RoomState } from '@within-reason/shared';
 
+import { shouldShowLightweightLauncher } from '../src/desktop.js';
 import { LaunchPanel } from '../src/components/LaunchPanel.js';
 
 interface FakeNode {
@@ -764,12 +765,14 @@ describe('browser and desktop launches', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it.each([
-    ['Mozilla/5.0 Chrome/134', true],
-    ['Mozilla/5.0 Electron/37 WithinReasonDesktop/1', false],
-  ] as const)('retains the room launch link in %s', (userAgent, hasCli) => {
+    ['Mozilla/5.0 Chrome/134', false, false],
+    ['Mozilla/5.0 Chrome/134', true, true],
+    ['Mozilla/5.0 Electron/37 WithinReasonDesktop/1', true, false],
+  ] as const)('retains the room launch link in %s with launcher visibility %s', (userAgent, enabled, hasCli) => {
     vi.stubGlobal('navigator', { userAgent });
     const { root } = createFakeDom();
     const panel = new LaunchPanel(root, {
+      showLightweightLauncher: shouldShowLightweightLauncher(enabled),
       onSetReady: vi.fn(),
       onStartMatch: vi.fn(),
       onForceStart: vi.fn(),

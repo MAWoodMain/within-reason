@@ -1050,6 +1050,29 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     }
   });
 
+  it.each([undefined, false, true])('shows the lightweight launcher only when enabled (%s)', async enabled => {
+    const dom = createFakeDom({ pathname: '/' });
+    vi.stubEnv('VITE_DESKTOP_DOWNLOAD_URL', 'https://example.org/desktop');
+    globalThis.fetch = vi.fn<typeof fetch>(async input => {
+      if (String(input) === '/api/auth/status') return Response.json({
+        authenticated: false, role: 'none', downloadsUnlocked: false, showLightweightLauncher: enabled,
+      });
+      return Response.json({ rooms: [], memberships: {}, capacity: { total: 1, inUse: 0, available: 1 } });
+    });
+    const app = new LobbyApp(dom.root);
+    try {
+      await app.init();
+      expect(dom.rootNode.querySelector('.header-launcher-group')?.hidden).toBe(!enabled);
+      expect(!!dom.rootNode.querySelector('.launcher-download-box')).toBe(!!enabled);
+      expect(!!dom.rootNode.querySelector('.launcher-download-links')).toBe(!!enabled);
+      expect(collectAllText(dom.rootNode).includes('lightweight launcher')).toBe(!!enabled);
+      expect(collectAllText(dom.rootNode)).toContain('launcher for invite links and browser lobbies');
+    } finally {
+      app.destroy();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('always lands in RoomBrowserView on / even when browser has an active room membership', async () => {
     const dom = createFakeDom({ pathname: '/' });
     savePlayerName('Alice');

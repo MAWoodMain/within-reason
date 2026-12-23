@@ -26,7 +26,17 @@ function buildEntry(entry: ChangelogEntry, expanded = false): HTMLElement {
 
 export function buildChangelogPanel(
   entries: readonly ChangelogEntry[] = getBundledChangelogEntries(),
+  showLightweightLauncher = false,
 ): HTMLElement {
+  // Older release notes still recommend the standalone download.
+  if (!showLightweightLauncher) {
+    const standalone = /\b(?:lightweight|standalone|browser|Within Reason|one-click) launcher\b/i;
+    entries = entries.flatMap(entry => {
+      if (standalone.test(entry.title)) return [];
+      const changes = entry.changes.filter(change => !standalone.test(change));
+      return changes.length ? [{ ...entry, changes }] : [];
+    });
+  }
   const list = el('div', {
     className: 'changelog-list',
     attrs: { id: 'home-changelog-list' },

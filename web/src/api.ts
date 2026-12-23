@@ -54,6 +54,7 @@ export interface AuthStatusResponse {
   account?: import('@within-reason/shared').PlayerAccount | null;
   authenticated: boolean;
   role: 'host' | 'none';
+  showLightweightLauncher?: boolean;
   downloadsUnlocked: boolean;
   roomMemberships?: Record<string, BrowserRoomMembershipSummary>;
   roomSession?: AuthRoomSession;

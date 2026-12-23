@@ -37,6 +37,7 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 |---|---|---|
 | `PORT` | `8453` | HTTP/WebSocket listen port (Host mode) |
 | `BAR_HOST_PORT` | `8452` | First UDP port for `spring-dedicated` (multi-lobby pool allocates consecutive ports starting here) |
+| `WITHIN_REASON_SHOW_LIGHTWEIGHT_LAUNCHER` | `false` | Set to `true` to show the separate launcher downloads and setup guide in browsers. Desktop handles invite links and browser lobbies by default. |
 | `BAR_HOST_IP` | `game.example.com` | Public hostname sent to players' BAR launchers for UDP connect |
 | `TRUST_PROXY` | `1` | Trust Nginx `X-Forwarded-For` / `X-Forwarded-Proto` for rate limiting & `Secure` cookies |
 | `WITHIN_REASON_HOST_SECRET` | `<strong-random-passphrase>` | Private cookie signing key. Rotate the old shared password before upgrading. |
