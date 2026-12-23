@@ -36,6 +36,14 @@ async function smoke() {
     page.setDefaultTimeout(10000);
     await page.waitForFunction(() => !document.querySelector('#refresh').disabled &&
       !document.querySelector('#library').textContent.includes('Looking'));
+    assert.equal(await page.isVisible('#origin'), false);
+    const defaults = await page.evaluate(() => window.desktop.status().then(
+      ({defaultOrigin,official}) => ({configured:!!defaultOrigin,official})));
+    assert.equal(await page.isVisible('#selectedServer'), defaults.configured);
+    if (defaults.configured) {
+      assert.equal(await page.innerText('#selectedServer'), defaults.official ? 'Use official server' : 'Use default server');
+    }
+    await page.click('#advancedServer summary');
     await page.fill('#origin', 'http://bad.example');
     await page.click('#connect');
     await page.waitForSelector('#notice:not([hidden])');
@@ -61,7 +69,20 @@ async function smoke() {
     assert.equal(await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].contentView.children[0].webContents.id), lobbyID);
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items[0].click());
-    await page.waitForFunction(value => document.querySelector('#origin').value === value, origin);
+    await page.waitForFunction(value => document.querySelector('#serverHost').textContent === value, new URL(origin).host);
+    assert.equal(await page.innerText('#selectedServer'), 'Connect to selected server');
+    assert.equal(await page.isVisible('#origin'), false);
+    assert.equal(await page.isVisible('#restoreServer'), false);
+    await page.click('#advancedServer summary');
+    assert.equal(await page.isVisible('#restoreServer'), defaults.configured);
+    assert.equal(await page.inputValue('#origin'), origin);
+    // An unsaved edit must not redirect the primary button.
+    await page.fill('#origin', 'https://unused.example');
+    await page.click('#advancedServer summary');
+    await page.click('#selectedServer');
+    await page.waitForFunction(() => !document.querySelector('#selectedServer').disabled);
+    assert.equal(await app.evaluate(({ BrowserWindow }) =>
+      new URL(BrowserWindow.getAllWindows()[0].contentView.children[0].webContents.getURL()).origin), origin);
     await app.close();
     app = null;
     await new Promise(resolve => server.close(resolve));
@@ -72,6 +93,9 @@ async function smoke() {
     });
     const offline = await app.firstWindow();
     await offline.waitForSelector('#notice:not([hidden])');
+    assert.equal(await offline.innerText('#selectedServer'), 'Connect to selected server');
+    assert.equal(await offline.innerText('#serverHost'), new URL(origin).host);
+    assert.equal(await offline.isVisible('#origin'), false);
     assert.match(await offline.innerText('#notice'), /play offline/);
     console.log('Packaged launcher, local controls, isolated lobby and offline recovery passed.');
   } finally {

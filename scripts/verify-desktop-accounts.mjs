@@ -70,6 +70,7 @@ try {
   await once(server.server, 'listening');
   app = await launch();
   const home = await app.firstWindow();
+  await home.click('#advancedServer summary');
   await home.fill('#origin', 'http://127.0.0.1:' + server.server.address().port);
   await home.click('#connect');
   await waitFor('!!document.querySelector("input[type=email]")');
@@ -89,7 +90,14 @@ try {
   assert.equal(await lobby('fetch("/api/account/logout", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}).then(r => r.ok)'), true);
   assert.equal(await lobby(auth), false);
   clock += 61_000;
-  await lobby('location.reload()');
+  // Signing out must survive restart without changing the chosen instance.
+  await app.close();
+  app = await launch();
+  const signedOutHome = await app.firstWindow();
+  await signedOutHome.waitForSelector('#selectedServer:visible');
+  assert.equal(await signedOutHome.innerText('#selectedServer'), 'Connect to selected server');
+  assert.equal(await signedOutHome.innerText('#serverHost'), '127.0.0.1:' + server.server.address().port);
+  assert.equal(await signedOutHome.isVisible('#restoreServer'), false);
   await waitFor('!!document.querySelector("input[type=email]")');
   await submit('fixture@example.org');
   await waitFor('!!document.querySelector(".account-code")');

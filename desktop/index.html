@@ -26,15 +26,26 @@
     <div id="notice" role="status" hidden></div>
     <div id="progress" role="status" hidden><span id="activity"></span><button id="cancel">Cancel</button></div>
     <section id="playPage" class="modes">
-      <form id="online">
+      <article id="online">
         <small>Online</small>
         <h2>Multiplayer</h2>
         <p>Sign in with your email to join friends, spectate or manage your lobbies.</p>
-        <label for="origin">Within Reason server</label>
-        <input id="origin" type="url" placeholder="https://your-server.example" required autocomplete="off" spellcheck="false">
-        <p class="detail">Enter the server address without the room path. Only connect to a server you trust.</p>
-        <button id="connect" class="primary">Open lobby</button>
-      </form>
+        <div id="destination" hidden>
+          <strong id="serverHost" dir="ltr"></strong>
+          <button id="selectedServer" type="button" class="primary"></button>
+        </div>
+        <details id="advancedServer">
+          <summary>Advanced · Change server</summary>
+          <p class="detail" id="serverHint">Only connect to a server you trust. Independent operators set their own privacy and data retention policies. Desktop remembers the last server you connected to, even after you sign out.</p>
+          <form id="customServer">
+            <label for="origin">Server address</label>
+            <input id="origin" type="url" placeholder="https://play.example.com" required maxlength="2048" autocomplete="off" spellcheck="false" aria-describedby="serverHint addressHint">
+            <p id="addressHint" class="detail">Enter the HTTPS address without a room or invite path.</p>
+            <button id="connect">Connect to this server</button>
+          </form>
+          <button id="restoreServer" type="button" hidden></button>
+        </details>
+      </article>
       <form id="solo">
         <small>Offline</small>
         <h2>Single player</h2>

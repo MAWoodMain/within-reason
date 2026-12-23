@@ -19,7 +19,7 @@ if (updateUrl || updateKey) {
   https(updateUrl);
   publicKey(updateKey);
 }
-fs.writeFileSync('server.json', JSON.stringify({origin, updateUrl, updateKey}));
+fs.writeFileSync('server.json', JSON.stringify({origin, official: process.env.DESKTOP_RELEASE === 'true', updateUrl, updateKey}));
 fs.copyFileSync('../web/public/icon-512.png','icon.png');
 const target = process.argv[2] || process.platform;
 if (!['linux', 'win32'].includes(target)) throw Error('Unknown build target.');

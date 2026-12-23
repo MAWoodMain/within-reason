@@ -16,6 +16,8 @@ const home = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const settingsURL = pathToFileURL(path.join(__dirname, 'settings.html')).href;
 let settingsWindow;
 const binary = binaryPath(app.isPackaged, process.resourcesPath, process.platform);
+const bundled = require('./server.json');
+const defaultOrigin = bundled.origin ? originOf(bundled.origin) : '';
 const config = path.join(app.getPath('userData'), 'server.json');
 let win, online, busy = false, error = '', origin = '';
 let homeGeneration = 0;
@@ -233,7 +235,7 @@ function local(channel, handler) {
 }
 
 function bind() {
-  local('status', () => ({ origin, error, registered: registered(app), addresses: lan.addresses(),
+  local('status', () => ({ origin, defaultOrigin, official: bundled.official, error, registered: registered(app), addresses: lan.addresses(),
     version: app.getVersion(), ...details() }));
   local('settings', openSettings);
   local('scope', value => {
@@ -319,7 +321,7 @@ async function start() {
   });
   secure(win.webContents);
   win.webContents.on('did-finish-load', () => homeGeneration++);
-  updater = createUpdater({app, config: require('./server.json'), busy: () => busy || Boolean(transfer), onChange: notify});
+  updater = createUpdater({app, config: bundled, busy: () => busy || Boolean(transfer), onChange: notify});
   bind();
   app.once('before-quit', () => transfer?.abort());
   win.on('resize', resize);
@@ -345,8 +347,7 @@ async function start() {
     origin = originOf(JSON.parse(fs.readFileSync(config, 'utf8')).origin);
     returning = true;
   } catch {
-    const bundled = require('./server.json').origin;
-    if (bundled) origin = originOf(bundled);
+    origin = defaultOrigin;
   }
   await engines.scan().catch(() => { error = 'Engine detection failed. Try Rescan.'; });
   await win.loadURL(home);

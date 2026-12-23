@@ -120,3 +120,14 @@ footer { color: var(--muted); font-size: 14px }
 #importPanel { margin-top: 20px; border-top: 1px solid var(--line) }
 #saved { color: #8fdfba }
 #saved:empty { display: none }
+
+#destination { margin-top: auto }
+#serverHost { display: block; overflow-wrap: anywhere; color: var(--muted); margin-bottom: 10px }
+#online button { width: 100% }
+#advancedServer { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px }
+#advancedServer summary { cursor: pointer; font-size: 14px; color: var(--muted) }
+#advancedServer summary:hover, #advancedServer[open] summary { color: var(--gold) }
+#advancedServer p { margin: 10px 0 14px }
+#customServer { padding: 0; border: 0; background: none }
+#addressHint { margin-top: 0 }
+#restoreServer { margin-top: 10px; background: transparent }

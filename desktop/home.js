@@ -47,7 +47,9 @@ function controls() {
   const blocked = state.busy || state.downloading || state.update?.phase === 'installing';
   const locked = blocked || scanning;
   const td = $('mode').value === 'td';
-  $('connect').disabled = blocked || connecting;
+  for (const id of ['selectedServer','connect','restoreServer','origin']) {
+    $(id).disabled = blocked || connecting;
+  }
   $('play').disabled = locked || !catalog || !$('map').value || (td && !catalog.tdMap);
   $('play').textContent = state.busy ? 'Game in progress…' : td ? 'Start Tower Defense' : 'Start skirmish';
   $('refresh').disabled = locked;
@@ -155,19 +157,39 @@ async function scan(rescan = false) {
 action('refresh', () => scan(true));
 action('cancel', api.cancel);
 
-$('online').onsubmit = async event => {
-  event.preventDefault();
+async function connect(button, server) {
+  if (button.disabled || connecting) return;
   connecting = true;
+  const label = button.textContent;
+  button.textContent = 'Connecting…';
   controls();
-  $('connect').textContent = 'Connecting…';
   notice('');
-  try { await api.connect($('origin').value.trim()); }
+  try { await api.connect(server); }
   catch (error) { failure(error); }
   finally {
     connecting = false;
-    $('connect').textContent = 'Open lobby';
+    button.textContent = label;
     controls();
   }
+}
+
+function configureServers({ origin, defaultOrigin, official }) {
+  const custom = origin && origin !== defaultOrigin;
+  const defaultLabel = official ? 'Use official server' : 'Use default server';
+  $('destination').hidden = !origin;
+  $('serverHost').textContent = origin ? new URL(origin).host : '';
+  $('selectedServer').textContent = custom ? 'Connect to selected server' : defaultLabel;
+  $('selectedServer').onclick = () => connect($('selectedServer'), origin);
+  $('restoreServer').hidden = !custom || !defaultOrigin;
+  $('restoreServer').textContent = defaultLabel;
+  $('restoreServer').onclick = () => connect($('restoreServer'), defaultOrigin);
+  $('origin').value = custom ? origin : '';
+  if (!origin) $('advancedServer').querySelector('summary').textContent = 'Advanced · Choose a server';
+}
+
+$('customServer').onsubmit = event => {
+  event.preventDefault();
+  void connect($('connect'), $('origin').value.trim());
 };
 
 $('solo').onsubmit = async event => {
@@ -199,7 +221,7 @@ action('join', () => api.lan($('guestCode').value.trim(), false));
 
 api.onChange(update);
 api.status().then(initial => {
-  $('origin').value = initial.origin;
+  configureServers(initial);
   $('version').textContent = 'Desktop ' + initial.version;
   notice(initial.error);
   update(initial);

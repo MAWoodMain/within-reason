@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 02:33 UTC — Choose your Desktop server
+<!-- improvement -->
+- In the next Desktop release, choose Use official server to get started or open Advanced to enter another server address.
+- Desktop remembers the last server you connected to, even after you sign out. Use Connect to selected server to return to the host shown on the Play tab.
+
 ## 2026-12-23 02:15 UTC — Windows Desktop installer
 <!-- improvement -->
 - Starting with the next Desktop release, the Windows installer, app and bundled launcher will show the same version in file properties. The installer also uses fewer bundled Windows components.

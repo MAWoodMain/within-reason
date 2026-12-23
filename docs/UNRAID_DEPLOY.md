@@ -164,6 +164,29 @@ If using **Nginx Proxy Manager**:
 2. Friends open the invite URL, sign in, enter the room passcode if required (as a player or spectator), and follow the [Desktop or lightweight launcher setup](../README.md#-player-setup-windows--linux).
 3. With a registered launcher, clicking **Launch BAR** automatically downloads any missing map or `.sdz` mutator into an isolated cache and opens their stock BAR client directly into the match over `game.example.com` (on the match's assigned UDP port, starting at `8452`).
 
+### Connecting Desktop to your own server
+
+Give players the public **HTTPS lobby address**, for example `https://play.example.com`. Include the HTTPS port if you use a nonstandard one. Leave out room paths, invite codes and the UDP game address. The Desktop download in the standard container uses the official build. Hosting that download on your domain does not change the server selected inside the app.
+
+**Instructions to share with players**
+
+1. Open **Desktop Home → Play**. From a lobby, press **Ctrl+Shift+H** to return home.
+2. In **Multiplayer**, expand **Advanced · Change server**. Enter `https://play.example.com` using the address your host supplied, then choose **Connect to this server**. On older versions with the address field already visible, enter the same address and choose **Open lobby**.
+3. Check the hostname and sign in on that server. Accounts and sessions are separate for each server. The operator sets its own privacy and retention policies.
+4. Desktop reopens the last server it reached, even after you sign out. On Desktop Home, **Connect to selected server** returns to the hostname shown above it. If the server is unavailable, retry or play offline. To switch back in the official client, expand **Advanced** and choose **Use official server**.
+
+**For hosts building their own client**
+
+Set `DESKTOP_DEFAULT_ORIGIN` when [building Desktop](DESKTOP.md#build-settings) to offer **Use default server** on first launch. For example, run the following in Bash from the repository root on the target operating system.
+
+```bash
+cd desktop
+npm ci
+DESKTOP_DEFAULT_ORIGIN=https://play.example.com npm run package
+```
+
+Existing profiles keep their last successful selection. A build without a default address offers **Advanced · Choose a server**. Changing the lobby does not change the update feed. The official client can still contact its update service unless players disable automatic checks under **Settings → Desktop preferences**. Independent builds need their own [signed update channel](DESKTOP_UPDATES.md).
+
 For restricted reporting, use a separate environment containing only the service URL and the diagnostics summary credential. Check with `npm run fetch:matches -- --summary --mode td`. A suppressed result means there are too few matches to report. Check any export for identifiability before sharing it. Granting access to the operator token, archives or raw logs defeats this separation.
 
 ## 6. Updating the Container & Verifying Admin Telemetry

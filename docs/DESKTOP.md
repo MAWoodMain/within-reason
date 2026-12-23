@@ -42,7 +42,7 @@ npm run smoke
 
 The package script builds the Go executable, bundles the app icon and creates a Windows user installer or a Linux AppImage in desktop/dist. Build on the target OS for release testing. Linux developers with Wine can also run npm run package:windows to cross-build an installer. The smoke test needs a graphical session and exercises the unpacked client against a loopback fixture, including restarting offline. Keep the AppImage at a stable location and mark it executable. Linux browser link registration requires xdg-mime. Builds are unsigned by default.
 
-Open Desktop, enter the HTTPS server origin and choose Open lobby. Loopback HTTP is supported for local development. The lobby uses the normal email code flow. The app remembers the last reachable server and uses a separate persistent browser profile for each server. Use Ctrl+Shift+H to return home or cancel a reconnect. Sign out in Account before leaving a shared machine.
+On the Play tab choose **Use official server**, or open **Advanced · Change server** to enter another HTTPS lobby address and choose **Connect to this server**. After a successful switch, **Connect to selected server** opens the displayed host. Signing out keeps your server choice. To return to the official service, look under Advanced. See [instructions for self-hosted servers](UNRAID_DEPLOY.md#connecting-desktop-to-your-own-server). Loopback HTTP is supported for local development. The lobby uses the normal email code flow. The app remembers the last reachable server and uses a separate persistent browser profile for each server. Use Ctrl+Shift+H to return home or cancel a reconnect. Sign out in Account before leaving a shared machine.
 
 To enable browser launches, first connect to the same server in Desktop, open Settings → Desktop preferences, then select Use Desktop and confirm. This updates the current user's protocol association. To roll back, run the original launcher's install-uri command from its permanent location. A browser launch still uses the existing room token, which can be visible in the OS protocol command line. Desktop passes it to the bundled helper over standard input.
 
@@ -63,7 +63,7 @@ To enable browser launches, first connect to the same server in Desktop, open Se
 
 ## Build settings
 
-Set DESKTOP_DEFAULT_ORIGIN to a public HTTPS origin without a trailing slash at desktop build time. The website build workflow passes this setting from the repository Actions secret. The address is readable in the distributed app, so it must never contain credentials. Leave it unset for a generic build. Players can change the address. The last successful connection takes precedence on startup.
+Set DESKTOP_DEFAULT_ORIGIN to a public HTTPS origin without a trailing slash at desktop build time. The website build workflow passes this setting from the repository Actions secret. The address is readable in the distributed app, so it must never contain credentials. Self-hosted builds with this setting show **Use default server**. Leave it unset for a generic build and choose the address under Advanced. The last successful connection takes precedence on startup.
 
 ### Website downloads
 
