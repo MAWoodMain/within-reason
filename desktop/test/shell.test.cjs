@@ -65,8 +65,9 @@ test('native launches preserve argument boundaries and support both packaged pla
 
 test('Linux protocol entry quotes spaces and cannot inject desktop fields', () => {
   const target = '/opt/Within Reason.AppImage';
-  assert.ok(desktopEntry(target).includes('Exec="' + target + '" %u\n'));
-  for (const suffix of ['%U', '"', '\nExec=test']) assert.throws(() => desktopEntry(target + suffix));
+  assert.ok(desktopEntry(target).includes('Exec=/usr/bin/env "' + target + '" %u\n'));
+  assert.ok(desktopEntry(target, true).includes('" --appimage-extract-and-run %u\n'));
+  for (const suffix of ['=', '%U', '"', '\nExec=test']) assert.throws(() => desktopEntry(target + suffix));
 });
 
 test('launch protocol uses stdin, drains output and reports startup once', async () => {

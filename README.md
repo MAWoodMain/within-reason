@@ -331,7 +331,7 @@ SMTP sends a dummy code to the specified inbox. Resend always uses its simulator
 
 ## 💻 Player Setup (Windows & Linux)
 
-Open the room invite, sign in by email and enter the room passcode if prompted. Choose [Desktop](docs/DESKTOP.md) or use the lightweight launcher with an existing BAR installation. For the launcher, open **Launcher** in the lobby and follow the steps for your platform once.
+Open the room invite, sign in by email and enter the room passcode if prompted. Choose [Desktop](docs/DESKTOP.md) or use the lightweight launcher with an existing BAR installation. Start Desktop once to enable browser launches automatically and remove the standard lightweight launcher. For browser play without Desktop, open **Launcher** in the lobby and follow the steps for your platform once.
 
 ### Windows
 

@@ -57,7 +57,7 @@ async function testUpgrade() {
     const before = digest(image);
     async function open() {
       client = await _electron.launch({executablePath:image, chromiumSandbox:true, timeout:30000,
-        args:['--user-data-dir='+profile], env:{...process.env, HOME:root, TMPDIR:root,
+        args:['--skip-browser-registration', '--user-data-dir='+profile], env:{...process.env, HOME:root, TMPDIR:root,
           APPIMAGE_EXTRACT_AND_RUN:'1', NODE_EXTRA_CA_CERTS:cert, WITHIN_REASON_BAR_DIR:root}});
       const home = await client.firstWindow();
       await home.waitForSelector('#selectedServer:visible');

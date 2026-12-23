@@ -201,7 +201,7 @@ function buildLauncherDownloadBody(
   if (desktopLink) {
     body.append(desktopLink, el('p', {
       className: 'launcher-guide-text',
-      text: 'Prefer the browser? Keep your lightweight launcher or install it below. Desktop can also open game links from Installation & settings.',
+      text: 'Desktop handles browser launches by default and removes the standard lightweight launcher on first run. Only install the launcher below if you play without Desktop.',
     }));
   }
 

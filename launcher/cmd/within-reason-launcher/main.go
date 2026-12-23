@@ -87,6 +87,11 @@ func runWithIO(
 		return runJoin(rest, stdin, stdout, stderr)
 	case "install", "setup":
 		return runSelfInstall(stdin, stdout, stderr, interactive, pickFolder)
+	case "desktop-cleanup":
+		if removeStandalone() != nil {
+			return 1
+		}
+		return 0
 	case "install-uri":
 		return runInstallURI(rest, stdout, stderr)
 	case "set-bar-dir":

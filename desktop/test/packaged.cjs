@@ -29,7 +29,7 @@ async function smoke() {
     await once(server, 'listening');
     const origin = 'http://127.0.0.1:' + server.address().port;
     app = await _electron.launch({
-      executablePath, args:['--user-data-dir=' + profile], chromiumSandbox:true,
+      executablePath, args:['--skip-browser-registration', '--user-data-dir=' + profile], chromiumSandbox:true,
       env:{...process.env, HOME:profile, LOCALAPPDATA:profile, WITHIN_REASON_BAR_DIR:profile}
     });
     const page = await app.firstWindow();
@@ -88,7 +88,7 @@ async function smoke() {
     await new Promise(resolve => server.close(resolve));
     // Remembering an unreachable server must never block local play.
     app = await _electron.launch({
-      executablePath, args:['--user-data-dir=' + profile], chromiumSandbox:true,
+      executablePath, args:['--skip-browser-registration', '--user-data-dir=' + profile], chromiumSandbox:true,
       env:{...process.env, HOME:profile, LOCALAPPDATA:profile, WITHIN_REASON_BAR_DIR:profile}
     });
     const offline = await app.firstWindow();

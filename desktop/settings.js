@@ -54,7 +54,7 @@ function registration(registered) {
 }
 
 action('register', async () => {
-  if (!window.confirm('Open Within Reason game links from your browser in Desktop? This replaces your current launcher association.')) return;
+  if (!window.confirm('Open Within Reason game links from your browser in Desktop? This replaces your current association and removes the standard lightweight launcher.')) return;
   await api.register();
   const { registered } = await api.status();
   registration(registered);

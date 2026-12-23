@@ -44,7 +44,7 @@ async function check() {
     return child;
   }
   async function open() {
-    app = await _electron.launch({executablePath, args:['--user-data-dir=' + profile], env, chromiumSandbox:true});
+    app = await _electron.launch({executablePath, args:['--skip-browser-registration', '--user-data-dir=' + profile], env, chromiumSandbox:true});
     const page = await app.firstWindow();
     page.setDefaultTimeout(8000);
     await page.waitForSelector('#play:enabled');

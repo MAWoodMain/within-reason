@@ -6,7 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { createHash } = require('node:crypto');
 const { originOf, isTrustedPage, joinUri, localArgs, replayArgs } = require('./lib/policy.cjs');
 const { binaryPath, run } = require('./lib/launcher.cjs');
-const { register, registered } = require('./lib/protocol.cjs');
+const { enableBrowserLinks, registered } = require('./lib/protocol.cjs');
 
 const lan = require('./lib/lan.cjs');
 const { install } = require('./lib/install.cjs');
@@ -277,7 +277,7 @@ function bind() {
     return play(args);
   });
   local('connect', connect);
-  local('register', () => register(app));
+  local('register', () => setupBrowserLinks(true));
   local('library', library);
   local('scan', async () => {
     available();
@@ -311,6 +311,10 @@ function bind() {
 
 function fromArgs(args) {
   return args.find(arg => arg.startsWith('within-reason:'));
+}
+
+function setupBrowserLinks(manual = false) {
+  return enableBrowserLinks(app, () => run(binary, ['desktop-cleanup']), manual);
 }
 
 async function start() {
@@ -348,6 +352,12 @@ async function start() {
     returning = true;
   } catch {
     origin = defaultOrigin;
+  }
+  if (!app.commandLine.hasSwitch('skip-browser-registration')) {
+    await setupBrowserLinks().catch(() => {
+      error = registered(app) ? 'Browser links enabled. Desktop will retry launcher cleanup on restart.' :
+        'To enable browser links, choose Use Desktop in Desktop preferences.';
+    });
   }
   await engines.scan().catch(() => { error = 'Engine detection failed. Try Rescan.'; });
   await win.loadURL(home);

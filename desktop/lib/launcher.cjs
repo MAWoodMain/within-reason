@@ -52,6 +52,7 @@ function run(binary, args, input = '', started = () => {}, engine) {
         return ['global','mode','off'].includes(scope) ? resolve(scope) : reject(Error('Invalid settings preference.'));
       }
       if (code !== 0) {
+        if (args[0] === 'desktop-cleanup') return reject(new Error('Desktop could not remove the lightweight launcher. Close it and restart Desktop.'));
         if (args[0].startsWith('lan-')) return reject(new Error('LAN connection failed. Check the local subnet, game content and UDP port 28452.'));
         if (args[0] === 'local-replay') return reject(new Error('Playback failed. Check the replay and its required engine, game and map.'));
         reject(new Error(args[0] === 'join'
