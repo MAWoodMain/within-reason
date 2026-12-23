@@ -68,6 +68,7 @@ export function openDatabase(file: string) {
     if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=1').get())
       db.exec(migration);
     db.exec('COMMIT');
+    db.exec('CREATE INDEX IF NOT EXISTS participants_browser ON match_participants(browser_session_hash,match_id) WHERE browser_session_hash IS NOT NULL');
     return db;
   } catch (error) {
     db.close();

@@ -84,6 +84,12 @@ export class Accounts {
     return this.requestCode(user.email, ip, this.sessionHash(req));
   }
 
+  browserHashes(accountId: string) {
+    return this.db.prepare(
+      'SELECT session_hash FROM account_browsers WHERE account_id=?',
+    ).all(accountId).map(row => String(row.session_hash));
+  }
+
   trackBrowser(req: Request, sessionHash?: string) {
     const user = this.current(req);
     if (user && sessionHash) this.db.prepare('INSERT OR IGNORE INTO account_browsers VALUES (?,?)')
@@ -200,9 +206,7 @@ export class Accounts {
     const user = this.requireUser(req);
     const entry = this.consumeCode(req, this.sessionHash(req));
     if (entry.email !== user.email) throw new AccountError(400, 'Account changed.');
-    const browsers = this.db.prepare(
-      'SELECT session_hash FROM account_browsers WHERE account_id=?',
-    ).all(user.id).map(row => String(row.session_hash));
+    const browsers = this.browserHashes(user.id);
     const sessions = new Set(this.db.prepare('SELECT digest FROM sessions WHERE account_id=?')
       .all(user.id).map(row => String(row.digest)));
     let matches: string[];

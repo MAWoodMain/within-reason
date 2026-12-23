@@ -190,19 +190,18 @@ if gadgetHandler:IsSyncedCode() then
 		return list
 	end
 
-	local function countNonGaiaTeams()
+	local units = {}
+	local function initTeamStats()
 		if not spGetTeamList then
 			return 0
 		end
 		local gaia = spGetGaiaTeamID and spGetGaiaTeamID() or -1
 		local teams = spGetTeamList() or {}
-		local count = 0
 		for i = 1, #teams do
 			if teams[i] ~= gaia then
-				count = count + 1
+				units[teams[i]] = { team = teams[i], finished = 0, lost = 0, kills = 0 }
 			end
 		end
-		return count
 	end
 
 	function gadget:Initialize()
@@ -211,6 +210,7 @@ if gadgetHandler:IsSyncedCode() then
 		local isMoba = tostring(modOpts.moba_mode or "") == "1"
 		isStandardMode = (not isTd) and (not isMoba)
 
+		if isStandardMode then initTeamStats() end
 		customUnitsEnabled = collectCustomUnitsEnabled()
 		customUnitsBuiltCount = 0
 
@@ -244,6 +244,21 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	function gadget:UnitFinished(_, _, team)
+		local stats = units[team]
+		if stats then stats.finished = stats.finished + 1 end
+	end
+
+	function gadget:UnitDestroyed(_, _, team, _, _, attackerTeam)
+		local stats = units[team]
+		if not stats then return end
+		stats.lost = stats.lost + 1
+		local attacker = units[attackerTeam]
+		if attacker and not Spring.AreTeamsAllied(team, attackerTeam) then
+			attacker.kills = attacker.kills + 1
+		end
+	end
+
 	function gadget:GameOver(winningAllyTeams)
 		if not isStandardMode then
 			return
@@ -253,12 +268,16 @@ if gadgetHandler:IsSyncedCode() then
 		if type(winningAllyTeams) == "table" and winningAllyTeams[1] ~= nil then
 			winner = winningAllyTeams[1]
 		end
+		local totals = {}
+		for _, stats in pairs(units) do totals[#totals + 1] = stats end
+		tableSort(totals, function(a, b) return a.team < b.team end)
 		emitTelemetry({
 			gameMode = "standard",
 			gameFrame = frame,
 			durationSec = mathFloor(frame / 30),
 			winner = winner,
-			teamCount = countNonGaiaTeams(),
+			teamCount = #totals,
+			extra = { units = markArray(totals) },
 			customUnitsEnabled = markArray(customUnitsEnabled),
 			customUnitsBuiltCount = customUnitsBuiltCount,
 		})

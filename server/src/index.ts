@@ -43,6 +43,7 @@ import {
   parseSdfzBuffer,
 } from './analyzer/sdfzParser.js';
 import { UserMetricsService } from './metrics/userMetricsService.js';
+import { historyHandler } from './metrics/history.js';
 import { normalizePlayerKey } from '@within-reason/shared';
 import { Accounts, AccountError, type AccountOptions } from './security/accounts.js';
 import { createEmailProvider } from './email/provider.js';
@@ -1144,6 +1145,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   });
 
   if (accounts) {
+    app.get(['/api/history', '/api/history/:id'], historyHandler(accounts, metrics, matchArchiveService));
     app.use('/api/account', (req, res, next) => {
       res.set('Cache-Control', 'no-store');
       if (!req.is('application/json')) {

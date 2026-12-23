@@ -363,3 +363,39 @@ it('reopens existing deletion reviews before serving archived files and prevents
   expect((await api(route + '/queued', {}, '', bootstrap, 'DELETE')).status).toBe(409);
   expect((await api('admin/matches/' + matchId + '/replay', undefined, '', bootstrap)).status).toBe(404);
 });
+
+it('limits match summaries to verified participants across sessions, even with identical names', async () => {
+  const a = await signup('player@example.org');
+  const b = await signup('other@example.org');
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(path.join(dir, 'accounts.sqlite'));
+  db.prepare('INSERT INTO account_browsers VALUES (?,?)').run(a.id, 'old-session');
+  db.prepare('INSERT INTO account_browsers VALUES (?,?)').run(a.id, 'new-session');
+  db.close();
+  const { UserMetricsService } = await import('../src/metrics/userMetricsService.js');
+  const service = new UserMetricsService(path.join(dir, 'metrics.sqlite'), '');
+  const at = new Date(clock).toISOString();
+  for (const [id, hash] of [['game','old-session'],['watched','new-session'],['missed','new-session'],['unlinked','']]) {
+    const players = [{ name: 'Echo', isSpectator: id === 'watched', allyTeamId: 0, browserSessionHash: hash }];
+    service.start({ matchId: id, startedAt: at, roomId: 'private-room', roomMode: 'custom',
+      gameMode: 'td', engineVersion: 'e', gameType: 'g', mapName: 'Field', players,
+      settings: { players }, modOptions: { password: 'hidden' } });
+    if (id !== 'missed') service.join(id, 0, 'Echo', at);
+    service.finish(id, at, 80, { status: 'completed', result: 'victory', waveReached: 30 });
+  }
+  expect((await api('history')).status).toBe(401);
+  expect((await api('history/game', undefined, b.cookie)).status).toBe(404);
+  expect(await (await api('history', undefined, b.cookie)).json()).toMatchObject({ total: 0 });
+  const list = await api('history?mode=td', undefined, a.cookie);
+  expect(list.headers.get('cache-control')).toContain('no-store');
+  expect(await list.json()).toMatchObject({ total: 2, played: 1, wins: 1, seconds: 80 });
+  expect(await (await api('history?mode=moba', undefined, a.cookie)).json()).toMatchObject({ total: 0 });
+  expect((await api('history?page=-1', undefined, a.cookie)).status).toBe(400);
+  expect((await api('history/missed', undefined, a.cookie)).status).toBe(404);
+  const detail = await (await api('history/game', undefined, a.cookie)).json();
+  expect(detail).toMatchObject({ wave: 30, players: [{ mine: 1, result: 'win' }], waves: [] });
+  expect(JSON.stringify(detail)).not.toMatch(/old-session|private-room|hidden/);
+  service.removeAccountSessions(['old-session']);
+  expect((await api('history/game', undefined, a.cookie)).status).toBe(404);
+  service.close();
+});

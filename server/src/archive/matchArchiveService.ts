@@ -1262,6 +1262,17 @@ export class MatchArchiveService {
     });
   }
 
+  async historyTelemetry(id: string): Promise<MatchTelemetrySnapshot | null> {
+    await this.writeQueue;
+    if (!id || sanitizeMatchId(id) !== id || this.pendingMasks.has(id)) return null;
+    try {
+      const raw = await fs.promises.readFile(path.join(this.getMatchDir(id).dir, 'telemetry.json'), 'utf8');
+      return this.pendingMasks.has(id) ? null : JSON.parse(raw);
+    } catch {
+      return null; // Metrics outlive the rolling archive.
+    }
+  }
+
   async getMatchDetail(
     matchId: string,
   ): Promise<AdminMatchDetailResponse | null> {

@@ -1263,3 +1263,60 @@ export interface PrivacyStatus {
   required: boolean;
   accountId?: string;
 }
+
+export interface HistoryMatch {
+  id: string;
+  started: string;
+  seconds: number;
+  mode: CustomGameMode | 'resume';
+  game: CustomGameMode;
+  map: string;
+  status: string;
+  result: string;
+  humans: number;
+  bots: number;
+  difficulty: string | null;
+  wave: number | null;
+  lives: number | null;
+  blue: number | null;
+  red: number | null;
+}
+
+export interface MatchHistory {
+  total: number;
+  played: number;
+  wins: number;
+  losses: number;
+  seconds: number;
+  matches: HistoryMatch[];
+  pageSize: number;
+}
+
+export interface HistoryPlayer {
+  name: string;
+  mine: number;
+  ai: number;
+  spectator: number;
+  team: number | null;
+  side: number | null;
+  faction: string | null;
+  result: string;
+  defeated: string | null;
+  left: string | null;
+  lane: string | null;
+  champion: string | null;
+  level: number | null;
+  kills: number | null;
+  deaths: number | null;
+  assists: number | null;
+  gold: number | null;
+}
+
+export interface MatchSummary extends HistoryMatch {
+  players: HistoryPlayer[];
+  waves: { wave: number; lives: number | null; enemies: number | null }[];
+  towers: { type: string; built: number; kills: number; damage: number }[];
+  lanes: { lane: number; kills: number; leaks: number; place: number }[];
+  units: { team: number; finished: number; lost: number; kills: number }[];
+  customUnits: number | null;
+}
