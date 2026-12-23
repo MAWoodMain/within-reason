@@ -5063,6 +5063,16 @@ export class RoomManager {
     return this.toRoomState(room);
   }
 
+  expireCompletedReports(cutoff: number) {
+    for (const room of this.rooms.values()) {
+      const last = room.lastCompletedMatch;
+      if (last?.reports.length && Date.parse(last.endedAt) - last.durationSec * 1000 <= cutoff) {
+        last.reports = [];
+        this.onRoomStateChanged?.(room.roomId, this.toRoomState(room));
+      }
+    }
+  }
+
   updateCompletedMatchReportNote(
     roomId: string,
     matchId: string,

@@ -107,17 +107,35 @@ export class UserMetricsService {
       this.db.prepare(`DELETE FROM player_events WHERE ${filter}`).run(sessions);
       this.db.prepare(`UPDATE match_participants SET player_key=NULL,
         display_name='Deleted player', browser_session_hash=NULL WHERE ${filter}`).run(sessions);
-      this.db.prepare(`DELETE FROM players WHERE player_key IN (SELECT value FROM json_each(?))
-        AND NOT EXISTS (SELECT 1 FROM player_events WHERE player_key=players.player_key)
-        AND NOT EXISTS (SELECT 1 FROM match_participants WHERE player_key=players.player_key)
-        AND NOT EXISTS (SELECT 1 FROM player_aliases WHERE canonical_player_key=players.player_key)
-      `).run(JSON.stringify(rows.map(row => row.player_key)));
+      this.removeOrphanPlayers(rows.map(row => row.player_key));
       this.db.exec('COMMIT');
       return [...new Set(rows.filter(row => row.match_id).map(row => String(row.match_id)))];
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  private removeOrphanPlayers(keys: unknown[]) {
+    if (!keys.length) return;
+    this.db.prepare(`DELETE FROM players WHERE player_key IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS (SELECT 1 FROM player_events WHERE player_key=players.player_key)
+        AND NOT EXISTS (SELECT 1 FROM match_participants WHERE player_key=players.player_key)
+        AND NOT EXISTS (SELECT 1 FROM player_aliases WHERE canonical_player_key=players.player_key)
+      `).run(JSON.stringify(keys));
+  }
+
+  // Also covers backfilled events and matches whose files were already evicted.
+  expireFeedback(cutoff: number) {
+    const iso = new Date(cutoff).toISOString();
+    this.write('expire feedback', () => {
+      const expired = this.db.prepare(`DELETE FROM player_events
+        WHERE event_type IN ('bug_report', 'interview_submitted')
+        AND (created_at <= ? OR match_id IN (SELECT match_id FROM matches WHERE started_at <= ?))
+        RETURNING player_key`).all(iso, iso);
+      this.removeOrphanPlayers(expired.map(row => row.player_key));
+      this.db.prepare('UPDATE matches SET outcome_detail=NULL WHERE started_at <= ? AND outcome_detail IS NOT NULL').run(iso);
+    });
   }
 
   // Keep each lifecycle update atomic, including imports. Avoid logging bound values.

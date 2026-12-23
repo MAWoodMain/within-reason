@@ -8,6 +8,14 @@ Use this guide whenever investigating a live match bug, player report, Lua/COB e
 
 Every match played on `within-reason` is automatically archived under `/data/match-archive/<matchId>/` (10 GiB rolling FIFO retention with pin protection) and exposed through the Bearer-authenticated Machine API (`/api/admin/*`) and CLI helper [`scripts/fetch-match-report.mjs`](../scripts/fetch-match-report.mjs).
 
+### Diagnostic and feedback retention
+
+The server sweeps on startup and hourly, including after downtime. On the first sweep at least 90 days after the server-recorded match start, it removes the archived dedicated log, sanitised setup script, reports with client errors and follow-up notes, and all interview revisions. It clears corresponding counts, ratings, desync and outcome details in metadata and clears expired report summaries in open rooms. Report and interview events in the metrics database expire on this schedule or 90 days after the event itself, whichever occurs first. This also covers events for evicted archives.
+
+**Before upgrading**, expect this cleanup on existing data even when no privacy notice is published. A pin protects the recording from size eviction only. The sweep also processes interrupted matches. It preserves replay binaries, gameplay telemetry, participants, results, match history and manually curated administrator tags and notes. Normal storage limits and account deletion handling still apply. Avoid copying feedback into notes, tags or gameplay telemetry. Chat or report messages embedded in a replay follow the replay policy.
+
+Monitor server warnings for incomplete cleanup and failed metrics transactions. The next sweep retries failed cleanup. Check filesystem permissions, storage and database health. Inspect damaged or unindexed match directories separately and rebuild the archive index after repairing metadata. This is logical deletion from managed storage. Set independent retention for reverse proxy, host, container and mail logs, crash leftovers, player devices, diagnostic exports, external services and backups.
+
 ### Loading Credentials Safely (Important for Non-Interactive Agent Shells!)
 
 `scripts/fetch-match-report.mjs` reads `WITHIN_REASON_URL` (default `http://localhost:8453`) and `WITHIN_REASON_ADMIN_TOKEN` from:
