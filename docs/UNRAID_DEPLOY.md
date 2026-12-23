@@ -40,7 +40,9 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 | `BAR_HOST_IP` | `game.example.com` | Public hostname sent to players' BAR launchers for UDP connect |
 | `TRUST_PROXY` | `1` | Trust Nginx `X-Forwarded-For` / `X-Forwarded-Proto` for rate limiting & `Secure` cookies |
 | `WITHIN_REASON_HOST_SECRET` | `<strong-random-passphrase>` | Private cookie signing key. Rotate the old shared password before upgrading. |
-| `WITHIN_REASON_ADMIN_TOKEN` | `<admin-bearer-token>` | Required secret token securing both the `/admin` Web Portal (Live Lobbies & Match Archive) and the Bearer-authenticated Machine API (`npm run fetch:matches`) |
+| `WITHIN_REASON_ADMIN_TOKEN` | `<admin-bearer-token>` | Required secret token securing both the `/admin` Web Portal (Live Lobbies & Match Archive) and the operator API (`node scripts/fetch-admin-report.mjs`) |
+| `WITHIN_REASON_DIAGNOSTICS_TOKEN` | Disabled by default | Separate random secret for 30-day read-only summaries. Use at least 32 characters and enable Password Mask. |
+| `WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN` | Disabled by default | Independent secret for trusted internal match investigations. Keep it out of external tools. |
 | `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Maximum rolling size (in GB) for the match archive stored at `/data/match-archive` inside `/data` (auto-prunes oldest unpinned matches when exceeded) |
 | `WITHIN_REASON_MAX_GAME_SERVERS` | `1` *(example: `5`)* | Maximum concurrent game servers. Defaults to `1` (`8452/UDP`). Example: `5` uses UDP `8452–8456` (router forwarding `8452–8460` leaves headroom) |
 | `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies automatically close |
@@ -156,6 +158,8 @@ If using **Nginx Proxy Manager**:
 2. Friends open the invite URL, sign in, enter the room passcode if required (as a player or spectator), and immediately see the **Launcher** button (Windows `.exe` / Linux `amd64`) and one-line `install-uri` setup command inside the room.
 3. Once `install-uri` is run once, clicking **Launch BAR** automatically downloads any missing map or `.sdz` mutator into an isolated cache and opens their stock BAR client directly into the match over `game.example.com` (on the match's assigned UDP port, starting at `8452`).
 
+For restricted reporting, use a separate environment containing only the service URL and the diagnostics summary credential. Check with `npm run fetch:matches -- --summary --mode td`. A suppressed result means there are too few matches to report. Check any export for identifiability before sharing it. Granting access to the operator token, archives or raw logs defeats this separation.
+
 ## 6. Updating the Container & Verifying Admin Telemetry
 
 1. After merging changes to `master`, wait for the GitHub Actions workflow **`Build and Push Docker Image to GHCR`** to finish pushing `ghcr.io/mawoodmain/within-reason:latest`.
@@ -165,7 +169,7 @@ If using **Nginx Proxy Manager**:
 3. To add or rotate `WITHIN_REASON_ADMIN_TOKEN`, `WITHIN_REASON_ARCHIVE_MAX_GB`, or multi-lobby settings (`WITHIN_REASON_MAX_GAME_SERVERS`, `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES`, `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS`), click `within-reason` → **Edit**, update the variable, click **Apply**, and wait for recreation.
 4. Open `https://play.example.com/#admin` to monitor **Live Lobbies** (server pool capacity, system CPU/RAM/RSS/replay buffer, waiting & active rooms, and emergency **Stop Match** / **Close Lobby** controls) as well as archived match telemetry, or verify the live Admin API from your workstation (after setting `WITHIN_REASON_URL` and `WITHIN_REASON_ADMIN_TOKEN` in your shell env or git-ignored `.env.local`):
    ```bash
-   npm run fetch:matches -- --storage
-   npm run fetch:matches -- --list --limit 10
+   node scripts/fetch-admin-report.mjs --storage
+   node scripts/fetch-admin-report.mjs --list --limit 10
    ```
    See [`docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) for full telemetry inspection and error triage commands.
