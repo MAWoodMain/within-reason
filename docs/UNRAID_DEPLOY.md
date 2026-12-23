@@ -4,7 +4,7 @@ This guide covers deploying `ghcr.io/mawoodmain/within-reason:latest` on Unraid 
 
 The addresses in this guide are examples. Replace `play.example.com` with the lobby hostname, `game.example.com` with the hostname players use for UDP, and `192.168.50.30` with the container’s LAN address. Both names can point to the same public IP. The game hostname must resolve directly to the game endpoint.
 
-Keep real addresses and credentials in the Unraid container settings. For Docker Compose, set `BAR_HOST_IP`, `WITHIN_REASON_HOST_SECRET`, `WITHIN_REASON_ADMIN_TOKEN`, `RESEND_API_KEY` and `WITHIN_REASON_EMAIL_FROM` in the shell or a private `.env` next to the Compose file. Without `BAR_HOST_IP`, Compose advertises loopback for local testing. For the match report CLI, set `WITHIN_REASON_URL` to the HTTPS lobby URL in the shell or a private `.env.local`.
+Keep real addresses and credentials in the Unraid container settings. For Docker Compose, set `BAR_HOST_IP`, `WITHIN_REASON_HOST_SECRET`, `WITHIN_REASON_ADMIN_TOKEN`, `WITHIN_REASON_EMAIL_FROM` and the [selected email provider settings](#player-accounts-and-email-sign-in) in the shell or a private `.env` next to the Compose file. Without `BAR_HOST_IP`, Compose advertises loopback for local testing. For the match report CLI, set `WITHIN_REASON_URL` to the HTTPS lobby URL in the shell or a private `.env.local`.
 
 ## Ports & Network Architecture
 
@@ -50,13 +50,38 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 
 Plan the upgrade between matches. The server requires email and admin configuration at startup and disables guest play and shared-password hosting. Keep the existing admin token private for initial setup, recovery and automation. Use HTTPS and forward the original Host and protocol from the trusted proxy.
 
-1. Verify a dedicated sending subdomain such as `auth.example.com` in Resend. Publish only the sending records shown for that domain and leave tracking disabled.
-2. Create a sending-only key scoped to that subdomain. Set `RESEND_API_KEY` and the bare sender address `WITHIN_REASON_EMAIL_FROM` (for example, `signup@auth.example.com`) in a private environment. Keep the key out of frontend settings, command arguments and Git.
-3. With the variables exported, run `npm run verify:email` from a development checkout. With a private environment file, build first and run `node --env-file=/path/to/private.env server/dist/src/email/verify.js`. Inside a built container with both settings configured, use `node /app/server/dist/src/email/verify.js`.
-4. Check the delivery event for `delivered@resend.dev` in Resend. The command sends a dummy code to the simulator and uses one email from the quota. A successful API request confirms acceptance. The simulator cannot verify inbox placement.
+In **Docker → Within Reason → Edit**, add each setting as a **Variable** using the exact key below. Set `WITHIN_REASON_EMAIL_FROM` to a bare address authorized for sending, such as `signup@auth.example.com`. Choose one provider for both sign-in and account deletion codes.
 
-5. Start the server and verify your own address on the home page. Choose a name, then visit `/#admin` and enter the admin token. In Accounts, find your verified email or player ID. Select Admin and Can host as needed and save. Sign out of the portal and sign in again to check account access.
-6. Grant permissions the same way for other players. All accounts start with both permissions off. Only Can host allows room creation or automatic host transfer. Admin grants the portal and permission management. Changing either takes effect on the server immediately. A room with no eligible host waits for one.
+**Resend (default)** — Verify a dedicated sending subdomain in Resend, publish its sending records and leave tracking disabled. Set `RESEND_API_KEY` to a sending-only key scoped to the subdomain. Leave `WITHIN_REASON_EMAIL_PROVIDER` unset or set it to `resend`.
+
+**SMTP** — Set the following variables. You can remove `RESEND_API_KEY` when switching to SMTP.
+
+| Key | Example | What to enter |
+|---|---|---|
+| `WITHIN_REASON_EMAIL_PROVIDER` | `smtp` | Selects your relay |
+| `SMTP_HOST` | `smtp.example.com` | DNS name matching the relay certificate |
+| `SMTP_PORT` | `587` | Use 465 for implicit TLS or 587 for STARTTLS. All ports except 465 require STARTTLS. |
+| `SMTP_USER` | `signup@auth.example.com` | Relay login, which may differ from the sender |
+| `SMTP_PASSWORD` | *(private)* | Relay password or app password. Mask this variable in the template. |
+
+Omit both login fields only if your relay restricts access by source address. Allow the source IP the relay actually sees, which can differ between br0 and Host networking. Allow outbound TCP from the container to the submission port. No inbound mail port or reverse proxy entry is needed. Follow the relay's sender verification and SPF/DKIM instructions. Keep credentials out of frontend settings, command arguments, screenshots and Git.
+
+Click **Apply** to recreate the container. In its **Console**, run the check for your provider. Replace the SMTP test address with your own inbox.
+
+```bash
+# SMTP
+WITHIN_REASON_EMAIL_TEST_TO=you@example.com node /app/server/dist/src/email/verify.js
+
+# Resend
+node /app/server/dist/src/email/verify.js
+```
+
+The check uses one message and issues no valid login code. Confirm the dummy message in your inbox for SMTP or the `delivered@resend.dev` event in Resend. Relay acceptance alone cannot confirm inbox delivery.
+
+For SMTP failures, check container DNS and outbound connectivity, certificate hostname and port, then relay authentication and sender restrictions. For accepted messages, inspect the relay queue, bounces, quota and spam folder. When rotating credentials or changing providers, edit the template between matches, apply it and repeat the check and a real sign-in before retiring the previous credentials. To roll back, restore the previous variables and apply again. There is no automatic fallback. For Compose or Linux hosts, see [account email delivery](../README.md#account-email-delivery).
+
+1. Start the server and verify your own address on the home page. Choose a name, then visit `/#admin` and enter the admin token. In Accounts, find your verified email or player ID. Select Admin and Can host as needed and save. Sign out of the portal and sign in again to check account access.
+2. Grant permissions the same way for other players. All accounts start with both permissions off. Only Can host allows room creation or automatic host transfer. Admin grants the portal and permission management. Changing either takes effect on the server immediately. A room with no eligible host waits for one.
 
 Keep `/data/accounts.sqlite` on persistent storage and include it in private backups. It contains emails, player IDs, permissions, session digests and recent delivery limits. Use `WITHIN_REASON_ACCOUNTS_DB` to override the path. A local server without a configured cache directory uses `.test-sandbox/accounts.sqlite`. Codes and registration proofs expire after ten minutes or a restart. Each code allows five attempts. Sessions last 30 days. Players can sign out on one device or everywhere from Account.
 

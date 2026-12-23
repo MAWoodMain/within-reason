@@ -214,7 +214,7 @@ flowchart LR
 
 ## 🚀 Quick Start (Docker & Host)
 
-Players sign in by email and choose a display name at signup. Names can repeat. The server assigns a permanent player ID. Sign up first, then use the admin token at `/#admin` → Accounts to grant yourself permissions. Each permission starts off. See [email setup and migration](docs/UNRAID_DEPLOY.md#player-accounts-and-email-sign-in) before upgrading.
+Players sign in by email and choose a display name at signup. Names can repeat. The server assigns a permanent player ID. Sign up first, then use the admin token at `/#admin` → Accounts to grant yourself permissions. Each permission starts off. Choose an [email provider](#account-email-delivery) before starting. See [account setup and migration](docs/UNRAID_DEPLOY.md#player-accounts-and-email-sign-in) before upgrading.
 
 ### Option A — Docker / GHCR (Recommended for Servers & Unraid)
 
@@ -251,6 +251,36 @@ bash scripts/start-host.sh --host-ip "<your-public-ip-or-ddns>"
 
 `start-host.sh` persists a host secret in `~/.within-reason/host-secret`, auto-detects your read-only BAR directory, and prints invite and launcher download links.
 
+### Account email delivery
+
+The server sends sign-in and account deletion codes through one provider. **Resend is the default**. Existing installations can keep their sending-only `RESEND_API_KEY` and `WITHIN_REASON_EMAIL_FROM` on a verified domain.
+
+For **SMTP**, add these settings to the private environment file used by Docker, the Compose project's private `.env`, or the environment exported to the Linux server. Replace the examples with your relay's submission settings. SMTP needs no Resend key.
+
+```dotenv
+WITHIN_REASON_EMAIL_PROVIDER=smtp
+WITHIN_REASON_EMAIL_FROM=signup@auth.example.com
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=signup@auth.example.com
+SMTP_PASSWORD=replace-with-relay-password
+```
+
+Use a bare sender address authorized by the relay. Follow its instructions for domain verification and SPF/DKIM. Use a sending-only account or app password where available. Keep the file private and out of Git. Omit both credentials only for a relay that authorizes the host by network address. Restrict that relay to trusted clients.
+
+Allow outbound TCP to the relay. Port 465 uses implicit TLS. Every other port, including the default 587, requires STARTTLS. Use a hostname matching the relay certificate. Plaintext delivery is unsupported.
+
+**Test before opening sign-in.** With the server variables exported, run the following from the checkout. For Compose, use the second command instead after starting the service.
+
+```bash
+WITHIN_REASON_EMAIL_TEST_TO=you@example.com npm run verify:email
+docker compose exec -e WITHIN_REASON_EMAIL_TEST_TO=you@example.com within-reason node /app/server/dist/src/email/verify.js
+```
+
+SMTP sends a dummy code to the specified inbox. Resend always uses its simulator at `delivered@resend.dev`. Neither creates a login challenge. Check the inbox or simulator event, then sign in through the lobby. If delivery fails, check DNS, outbound access, TLS mode, credentials and sender permissions. If the relay accepted the message, check its queue, bounces, quota and the recipient's spam folder.
+
+**Switch providers or rotate credentials** between matches. Update the private settings, restart the Linux service with the new environment or recreate the container (`docker compose up -d --force-recreate within-reason` for Compose), and repeat the check before revoking old credentials. Restarting invalidates pending codes. The server never switches providers automatically. To roll back, restore the previous provider and credentials and repeat the restart and check.
+
 <details>
 <summary><b>⚙️ Environment Variables Reference</b></summary>
 
@@ -261,7 +291,12 @@ bash scripts/start-host.sh --host-ip "<your-public-ip-or-ddns>"
 | `BAR_HOST_IP` | `127.0.0.1` | Public IP/hostname sent to players' launchers for UDP connect |
 | `WITHIN_REASON_HOST_SECRET` | *(required)* | Private cookie signing key. Rotate any previously shared value. |
 | `WITHIN_REASON_ADMIN_TOKEN` | *(required)* | Bootstrap and recovery access to the admin portal and machine API |
-| `RESEND_API_KEY` | *(required)* | Sending-only key for login codes |
+| `WITHIN_REASON_EMAIL_PROVIDER` | `resend` | Choose `resend` or `smtp` |
+| `RESEND_API_KEY` | Required for Resend | Sending-only key for account email |
+| `SMTP_HOST` | Required for SMTP | Relay hostname without a URL scheme or port |
+| `SMTP_PORT` | `587` | TLS on 465, required STARTTLS otherwise |
+| `SMTP_USER`, `SMTP_PASSWORD` | Unset | Supply both for authenticated submission |
+| `WITHIN_REASON_EMAIL_TEST_TO` | Required for SMTP checks only | Test inbox passed to the verification command |
 | `WITHIN_REASON_EMAIL_FROM` | *(required)* | Sender address on a verified domain |
 | `WITHIN_REASON_ACCOUNTS_DB` | `/data/accounts.sqlite` (Docker) | Persistent account and session database |
 | `WITHIN_REASON_MAX_GAME_SERVERS` | `1` | Max concurrent `spring-dedicated` matches. Example: `5` uses UDP `8452–8456` (forwarding `8452–8460` leaves headroom) |
