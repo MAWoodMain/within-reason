@@ -22,7 +22,9 @@ All seven DLLs from the outer installer matched the x86 Unicode files in the two
 | Archive | Matched plug-ins | Evidence and outstanding checks |
 |---|---|---|
 | nsis-3.0.4.1 | System, nsExec, nsDialogs | Standard components of the [NSIS distribution](https://nsis.sourceforge.io/License). |
-| nsis-resources-3.4.1 | UAC, StdUtils, nsis7z, WinShell | The [UAC listing](https://nsis.sourceforge.io/UAC_plug-in) identifies zlib terms. The supplied StdUtils header identifies LGPL-2.1-or-later. Match the [nsis7z source](https://nsis.sourceforge.io/Nsis7z_plug-in) to the precise binary before relying on its source offer. |
+| nsis-resources-3.4.1 | UAC, StdUtils, nsis7z, WinShell | The [UAC listing](https://nsis.sourceforge.io/UAC_plug-in) identifies zlib terms. The supplied StdUtils header identifies LGPL-2.1-or-later. The nsis7z binary matches the version 19.00 distribution below. |
+
+The x86 Unicode nsis7z.dll extracted from the new installer matches both the previous installer and Plugins/x86-unicode/nsis7z.dll in the [upstream 19.00 archive](https://nsis.sourceforge.io/mediawiki/images/6/69/Nsis7z_19.00.7z). The DLL SHA-256 is `b393f05e8ff919ef071181050e1873c9a776e1a0ae8329aefff7007d0cadf592`. The archive contains the plug-in sources under Contrib/nsis7z and build instructions in DOC/nsis7z.txt. The author discusses LGPL distribution for the [plug-in](https://nsis.sourceforge.io/Nsis7z_plug-in). The separate public-domain notice covers the LZMA SDK. A binary match establishes provenance, not a reproducible build.
 
 ## Changes after beta.96
 
