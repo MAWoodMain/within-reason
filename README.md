@@ -251,6 +251,10 @@ bash scripts/start-host.sh --host-ip "<your-public-ip-or-ddns>"
 
 `start-host.sh` persists a host secret in `~/.within-reason/host-secret`, auto-detects your read-only BAR directory, and prints invite and launcher download links.
 
+### Optional privacy notices
+
+Account-enabled servers can publish their own versioned policy at `/privacy` through the admin portal or API. Players are prompted only after publication takes effect. See [privacy notices and optional adult declarations](docs/PRIVACY_NOTICES.md).
+
 ### Account email delivery
 
 The server sends sign-in and account deletion codes through one provider. **Resend is the default**. Existing installations can keep their sending-only `RESEND_API_KEY` and `WITHIN_REASON_EMAIL_FROM` on a verified domain.

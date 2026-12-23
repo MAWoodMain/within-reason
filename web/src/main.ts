@@ -1,6 +1,7 @@
+import { publicPrivacy, watchPrivacy } from './components/Privacy.js';
 import { hasDesktopDownloads, isDesktopClient } from './desktop.js';
 import './accounts.css';
-import { renderSignIn } from './components/Accounts.js';
+import { renderSignIn, accountControls } from './components/Accounts.js';
 import './admin-interview.css';
 
 import type {
@@ -213,6 +214,8 @@ export class LobbyApp {
   private roomState: RoomState | null = null;
   private liveIsHost = false;
   private liveIsEditor = false;
+  private stopPrivacy?: () => void;
+  private privacyHeader = el('span', { className: 'privacy-header' });
   private account: AuthStatusResponse['account'];
   private hostAuthenticated = false;
   private workspaceMode: RoomMode | null = null;
@@ -294,6 +297,7 @@ export class LobbyApp {
   }
 
   destroy(): void {
+    this.stopPrivacy?.();
     this.destroyed = true;
     if (this.routeListenersBound) {
       window.removeEventListener('hashchange', this.boundRouteChangeHandler);
@@ -312,8 +316,12 @@ export class LobbyApp {
   private async handleRouteChange(): Promise<void> {
     if (this.destroyed) return;
     const seq = ++this.routeSeq;
+    this.stopPrivacy?.();
+    this.stopPrivacy = undefined;
     if (isAdminRoute(window.location.pathname, window.location.hash)) {
       this.renderAdminView();
+      const status = await fetchAuthStatus().catch(() => null);
+      if (!this.destroyed && seq === this.routeSeq && status) this.startPrivacy(status);
       return;
     }
 
@@ -331,6 +339,14 @@ export class LobbyApp {
       seq !== this.routeSeq ||
       isAdminRoute(window.location.pathname, window.location.hash)
     );
+  }
+
+  private startPrivacy(status: AuthStatusResponse) {
+    const user = status.account;
+    if (status.privacy && user) {
+      this.stopPrivacy = watchPrivacy(status.privacy, () => accountControls(user, true),
+        () => !!this.roomState && isMatchStatusActive(this.roomState.matchStatus), this.privacyHeader);
+    }
   }
 
   private async initLobbyRoute(seq: number): Promise<void> {
@@ -354,7 +370,7 @@ export class LobbyApp {
         retry.onclick = () => void this.handleRouteChange();
         this.mainEl.replaceChildren(retry);
       } else {
-        renderSignIn(this.mainEl, !!inviteRoomId);
+        renderSignIn(this.mainEl, !!inviteRoomId, authStatus.privacy);
       }
       return;
     }
@@ -365,6 +381,7 @@ export class LobbyApp {
     // Returning visit to / ALWAYS lands in RoomBrowserView (never auto-redirects to a prior room)
     if (!inviteRoomId) {
       this.renderRoomBrowserView(null);
+      this.startPrivacy(authStatus);
       return;
     }
 
@@ -403,6 +420,7 @@ export class LobbyApp {
           },
           restoredState,
         );
+        this.startPrivacy(authStatus);
         return;
       }
     }
@@ -410,6 +428,7 @@ export class LobbyApp {
     // Deep link to /room/<id> without existing membership:
     // RoomBrowserView collects missing player name first, then enters open room or prompts passcode
     this.renderRoomBrowserView(inviteRoomId);
+    this.startPrivacy(authStatus);
   }
 
   private buildShell(): void {
@@ -543,6 +562,7 @@ export class LobbyApp {
         this.headerModeEl,
         headerRoomGroup,
         this.headerStatusEl,
+        this.privacyHeader,
         !isDesktopClient() && headerLauncherGroup,
         this.headerCloseLobbyBtn,
         this.headerLeaveBtn,
@@ -1791,7 +1811,9 @@ export class LobbyApp {
 
 if (typeof document !== 'undefined') {
   const mount = document.getElementById('app');
-  if (mount) {
+  if (mount && /^\/privacy\/?$/.test(location.pathname)) {
+    void publicPrivacy(mount);
+  } else if (mount) {
     const app = new LobbyApp(mount);
     void app.init();
   }

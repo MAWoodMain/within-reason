@@ -1,3 +1,4 @@
+import { PrivacyAdmin } from './Privacy.js';
 import { AccountAdmin } from './Accounts.js';
 import { AdminMetrics } from './AdminMetrics.js';
 import {
@@ -336,15 +337,15 @@ export class AdminPortal {
 
   private versionPanel?: HTMLElement;
   private accountsEnabled = false;
-  private metricsView?: AdminMetrics | AccountAdmin;
+  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin;
   private tab = 'matches';
 
   private switchTab(tab: string, player?: string): void {
     this.tab = tab;
     this.metricsView = undefined;
-    if (tab === 'accounts') {
+    if (tab === 'accounts' || tab === 'privacy') {
       this.clearLiveRoomsTimer();
-      this.metricsView = new AccountAdmin();
+      this.metricsView = tab === 'accounts' ? new AccountAdmin() : new PrivacyAdmin();
     } else if (tab !== 'matches') {
       this.clearLiveRoomsTimer();
       this.metricsView = new AdminMetrics(
@@ -924,7 +925,7 @@ export class AdminPortal {
       ['matches', 'Matches & Telemetry'],
       ['players', 'Players'],
       ['td', 'TD Leaderboard'],
-      ...(this.accountsEnabled ? [['accounts', 'Accounts']] : []),
+      ...(this.accountsEnabled ? [['accounts', 'Accounts'], ['privacy', 'Privacy & Data Policy']] : []),
     ]) {
       const tab = el('button', {
         className: `btn btn-sm btn-${this.tab === id ? 'primary' : 'secondary'} admin-tab-${id}`,
