@@ -331,6 +331,7 @@ function createFakeDom(options?: { pathname?: string; hash?: string }) {
   };
 
   const fakeWindow = {
+    scrollTo: vi.fn(),
     location: locationState,
     localStorage: localStorageMock,
     sessionStorage: sessionStorageMock,
@@ -998,6 +999,31 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     send() {}
     close() {}
   }
+
+  it('opens a signed-in history page with the selected mode and page', async () => {
+    const dom = createFakeDom({ hash: '#history?mode=td&page=1' });
+    globalThis.fetch = vi.fn<typeof fetch>(async input => {
+      if (String(input) === '/api/auth/status') return Response.json({
+        accountsEnabled: true, account: { name: 'Ash' }, role: 'none',
+      });
+      if (String(input) === '/api/history?mode=td&page=1') return Response.json({
+        total: 21, pageSize: 20, played: 21, wins: 10, losses: 11, seconds: 1800,
+        matches: [{ id: 'mygame', mode: 'td', map: 'Test Field', result: 'win', wave: 19,
+          seconds: 72, humans: 1, bots: 0, started: '2026-12-01T00:00:00Z' }],
+      });
+      throw new Error('Unexpected request');
+    });
+    const app = new LobbyApp(dom.root);
+    try {
+      await app.init();
+      await flushMicrotasks();
+      expect(collectAllText(dom.root)).toContain('Test Field');
+      expect(collectAllText(dom.root)).toContain('Page 2 of 2');
+      expect(dom.root.querySelector('.history-row')?.getAttribute('href')).toBe('#history/mygame?mode=td&page=1');
+    } finally {
+      app.destroy();
+    }
+  });
 
   it('reports unsaved user input and keeps the warning open until the server confirms activity', async () => {
     const dom = createFakeDom({ pathname: '/room/room-1' });

@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 10:07 UTC — Match history
+- Open Match history in the lobby browser to revisit games you played or watched while signed in. Filter by mode and select a match to see the scoreboard and available charts.
+- New standard games can show units finished, lost and destroyed by each team.
+
 ## 2026-12-23 03:26 UTC — One app for Desktop and browser play
 - Within Reason Desktop also launches games from invite links and browser lobbies. Open it once after installation, then allow your browser to open game links.
 

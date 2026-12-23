@@ -1,0 +1,155 @@
+import type { HistoryMatch, MatchHistory, MatchSummary } from '@within-reason/shared';
+import { el } from '../dom.js';
+import { formatDurationShort as clock } from './PostGameInterview.js';
+import '../history.css';
+
+const modes = { '': 'All games', standard: 'Standard', td: 'Tower Defense', moba: 'MOBA', resume: 'Resumed' };
+const outcomes: Record<string,string> = {
+  win: 'Victory', loss: 'Defeat', draw: 'Draw', spectator: 'Watched', abandoned: 'Left early',
+};
+const date = (m: HistoryMatch) => new Date(m.started).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const link = (text: string, href: string, className = '') => el('a', { text, className, attrs: { href } });
+const label = (text: string) => el('span', { className: 'history-label', text });
+const value = (n: number | null) => n == null ? '—' : n.toLocaleString();
+const result = (m: HistoryMatch) => outcomes[m.result] ??
+  (m.status === 'stopped' ? 'Stopped' : m.status === 'error' ? 'Interrupted' : 'Finished');
+const modeName = (m: HistoryMatch) => [modes[m.mode], m.difficulty].filter(Boolean).join(' · ');
+const count = (m: HistoryMatch) => [m.humans + (m.humans === 1 ? ' player' : ' players'), m.bots && m.bots + ' AI'].filter(Boolean).join(' + ');
+
+function stats(rows: [string, string | number][]) {
+  return el('div', { className: 'history-stats' }, ...rows.map(([name,n]) =>
+    el('div', {}, label(name), el('strong', { text: n.toLocaleString() }))));
+}
+
+function list(data: MatchHistory, mode: string, page: number, query: string) {
+  const url = (p: number) => `#history?mode=${mode}&page=${p}`;
+  const tabs = el('nav', { className: 'history-tabs', attrs: { 'aria-label': 'Filter by game mode' } });
+  for (const [key,title] of Object.entries(modes)) {
+    const tab = link(title, '#history?mode=' + key);
+    if (key === mode) tab.setAttribute('aria-current', 'page');
+    tabs.append(tab);
+  }
+  const rows = data.matches.map(m => {
+    const row = link('', '#history/' + encodeURIComponent(m.id) + query, 'history-row ' + m.result);
+    row.append(el('strong', { text: result(m) }),
+      el('div', {}, el('b', { text: m.map }), el('small', { text: date(m) })),
+      el('div', {}, modeName(m), el('small', { text: count(m) })),
+      el('span', { text: m.wave != null ? 'Wave ' + m.wave : m.blue != null && m.red != null ? m.blue + ' – ' + m.red : '' }),
+      el('time', { text: clock(m.seconds) }), el('b', { text: '›' }));
+    return row;
+  });
+  return el('div', {}, el('h1', { text: 'Match history' }), tabs,
+    stats([['Played', data.played], ['Victories', data.wins], ['Defeats', data.losses],
+      ['Watched', data.total - data.played], ['Time played', clock(data.seconds)]]),
+    el('h2', { text: data.total === 1 ? '1 match' : data.total.toLocaleString() + ' matches' }),
+    ...rows, !rows.length && el('p', { text: 'No matches here yet. Games you join while signed in appear after they end.' }),
+    el('nav', { className: 'history-pages' }, page > 0 && link('← Newer', url(page - 1)),
+      data.total > data.pageSize && 'Page ' + (page + 1) + ' of ' + Math.ceil(data.total / data.pageSize),
+      (page + 1) * data.pageSize < data.total && link('Older →', url(page + 1))));
+}
+
+type Bar = [string, number | null];
+function bars(title: string, rows: Bar[], format: (n: number) => string = value) {
+  const entries = rows.filter((r): r is [string, number] => r[1] != null);
+  if (!entries.length) return null;
+  const max = Math.max(1, ...entries.map(r => r[1]));
+  return el('section', { className: 'history-chart' }, el('h2', { text: title }),
+    ...entries.map(([name,n]) => {
+      const bar = el('i');
+      bar.style.width = Math.max(0, n / max * 100) + '%';
+      return el('div', {}, el('span', { text: name }), el('div', {}, bar), el('b', { text: format(n) }));
+    }));
+}
+
+function table(title: string, headers: string[], rows: (string | number | null)[][]) {
+  if (!rows.length) return null;
+  return el('div', { className: 'history-table' }, el('table', {},
+    el('caption', { text: title }),
+    el('thead', {}, el('tr', {}, ...headers.map(text => el('th', { text })))),
+    el('tbody', {}, ...rows.map(row => el('tr', {}, ...row.map(v =>
+      el('td', { text: typeof v === 'string' ? v : value(v) })))))));
+}
+
+function summary(m: MatchSummary) {
+  const active = m.players.filter(p => !p.spectator);
+  const watched = m.players.filter(p => p.spectator);
+  const facts: [string,string | number][] = [['Result', result(m)], ['Duration', clock(m.seconds)], ['Roster', count(m)]];
+  if (m.wave != null) facts.push(['Wave', m.wave]);
+  if (m.lives != null) facts.push(['Lives left', m.lives]);
+  if (m.blue != null && m.red != null) facts.push(['Blue vs red kills', m.blue + ' – ' + m.red]);
+  if (m.customUnits != null) facts.push(['Custom units started', m.customUnits]);
+  const charts = el('div', { className: 'history-charts' });
+  const team = (id: number) => active.filter(p => p.team === id).map(p => p.name).join(' + ') || 'Team ' + (id + 1);
+  const tower = (type: string) => type.replace(/^zzz_(td_)?/, '').replaceAll('_', ' ');
+  const elapsed = (at: string) => Math.max(0, (Date.parse(at) - Date.parse(m.started)) / 1000);
+  const plots = [
+    bars('Enemy units destroyed', m.units.map(u => [team(u.team), u.kills])),
+    bars('Units finished', m.units.map(u => [team(u.team), u.finished])),
+    bars('Units lost', m.units.map(u => [team(u.team), u.lost])),
+    bars('Tower damage', m.towers.map(t => [tower(t.type), t.damage])),
+    bars('Tower kills', m.towers.map(t => [tower(t.type), t.kills])),
+    bars('Kills by lane', m.lanes.map(l => ['Lane ' + l.lane, l.kills])),
+    bars('Champion kills', active.map(p => [p.name, p.kills])),
+    bars('Champion gold', active.map(p => [p.name, p.gold])),
+  ];
+  if (m.game === 'standard' && !m.units.length) {
+    const sides = [...new Set(active.map(p => p.side).filter(id => id != null))];
+    plots.push(bars('Players and AI by alliance', sides.map(id => ['Alliance ' + (id + 1), active.filter(p => p.side === id).length])),
+      bars('Time to defeat', active.map(p => [p.name, p.defeated ? elapsed(p.defeated) : null]), clock));
+  }
+  const visuals = document.createDocumentFragment();
+  if (m.waves.length) {
+    const series = el('div', { className: 'history-series' });
+    const lives = m.waves.some(w => w.lives != null);
+    const max = Math.max(1, ...m.waves.map(w => (lives ? w.lives : w.enemies) ?? 0));
+    for (const w of m.waves) {
+      const n = lives ? w.lives : w.enemies;
+      const bar = el('div', { attrs: { title: 'Wave ' + w.wave + ' · ' + value(w.lives) + ' lives · ' + value(w.enemies) + ' enemies' } });
+      bar.style.height = Math.max(0, (n ?? 0) / max * 100) + '%';
+      series.append(bar);
+    }
+    visuals.append(el('section', { className: 'history-chart' },
+      el('h2', { text: lives ? 'Lives after each wave' : 'Enemies per wave' }), series,
+      el('footer', {}, 'Wave ' + m.waves[0].wave, el('span', { text: 'Peak ' + max }), 'Wave ' + m.waves.at(-1)!.wave)));
+  }
+  for (const plot of plots) if (plot) charts.append(plot);
+  if (charts.childElementCount) visuals.append(charts);
+  const moba = m.game === 'moba';
+  return el('div', {}, label(modeName(m) + '  /  ' + date(m)), el('h1', { text: m.map }), stats(facts), visuals,
+    table('Scoreboard', ['Player', 'Alliance', 'Result', 'Faction', ...(moba ? ['Champion','Lane','Level','K / D / A','Gold'] : ['Defeated', 'Left'])],
+      active.map(p => [p.name + (p.mine ? ' (you)' : p.ai ? ' (AI)' : ''), p.side == null ? null : p.side + 1,
+        outcomes[p.result] ?? '—', p.faction, ...(moba ? [p.champion, p.lane, p.level,
+          [p.kills,p.deaths,p.assists].map(value).join(' / '), p.gold] :
+          [p.defeated && clock(elapsed(p.defeated)), p.left && clock(elapsed(p.left))])])),
+    watched.length > 0 && el('p', { text: 'Spectators · ' + watched.map(p => p.name + (p.mine ? ' (you)' : '')).join(', ') }),
+    table('Lane results', ['Lane','Place','Kills','Leaks'], m.lanes.map(l => [l.lane,l.place,l.kills,l.leaks])),
+    table('Tower breakdown', ['Tower','Built','Kills','Damage'], m.towers.map(t => [tower(t.type),t.built,t.kills,t.damage])),
+    m.waves.length > 0 && el('details', {}, el('summary', { text: 'View wave details' }),
+      table('Waves', ['Wave','Enemies','Lives left'], m.waves.map(w => [w.wave,w.enemies,w.lives]))));
+}
+
+export async function renderHistory(host: HTMLElement, hash: string) {
+  const [path, raw = ''] = hash.split('?');
+  const id = path.slice('#history/'.length);
+  const params = new URLSearchParams(raw);
+  const mode = params.get('mode') ?? '';
+  const page = Number(params.get('page') ?? 0);
+  const query = '?' + new URLSearchParams({ mode, page: String(page) });
+  const body = el('div', { text: 'Loading match history…', attrs: { 'aria-live': 'polite' } });
+  host.replaceChildren(id ? link('← Match history', '#history' + query) : link('← Lobby browser', '/'), body);
+  window.scrollTo(0, 0);
+  try {
+    const response = await fetch('/api/history' + (id ? '/' + encodeURIComponent(decodeURIComponent(id)) : query));
+    if (response.status === 404) {
+      body.textContent = 'This match is unavailable for your account.';
+      return;
+    }
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    body.replaceChildren(id ? summary(data) : list(data, mode, page, query));
+  } catch {
+    const retry = el('button', { className: 'btn btn-secondary', text: 'Retry' });
+    retry.onclick = () => window.location.reload();
+    body.replaceChildren(el('p', { text: 'Could not load match history. Check your connection or sign in again.' }), retry);
+  }
+}

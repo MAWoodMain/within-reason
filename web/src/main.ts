@@ -1,3 +1,4 @@
+import { renderHistory } from './components/MatchHistory.js';
 import { publicPrivacy, watchPrivacy } from './components/Privacy.js';
 import { hasDesktopDownloads, isDesktopClient, shouldShowLightweightLauncher } from './desktop.js';
 import './accounts.css';
@@ -384,7 +385,15 @@ export class LobbyApp {
 
     // Returning visit to / ALWAYS lands in RoomBrowserView (never auto-redirects to a prior room)
     if (!inviteRoomId) {
-      this.renderRoomBrowserView(null);
+      if (this.account && /^#history(?:[/?]|$)/.test(window.location.hash)) {
+        this.prepareBrowser(null);
+        this.headerRoomEl.textContent = 'Match history';
+        const host = el('section', { className: 'history' });
+        this.mainEl.append(host);
+        void renderHistory(host, window.location.hash);
+      } else {
+        this.renderRoomBrowserView(null);
+      }
       this.startPrivacy(authStatus);
       return;
     }
@@ -668,12 +677,7 @@ export class LobbyApp {
     void this.handleRouteChange();
   }
 
-  private renderRoomBrowserView(
-    deepLinkRoomId: string | null,
-    options?: {
-      initialNotice?: string;
-    },
-  ): void {
+  private prepareBrowser(deepLinkRoomId: string | null) {
     this.teardownSocket();
     this.teardownPanels();
     this.session = null;
@@ -692,6 +696,15 @@ export class LobbyApp {
     this.updateWsPill('closed');
 
     clearChildren(this.mainEl);
+  }
+
+  private renderRoomBrowserView(
+    deepLinkRoomId: string | null,
+    options?: {
+      initialNotice?: string;
+    },
+  ): void {
+    this.prepareBrowser(deepLinkRoomId);
     const browserHost = el('div', { className: 'room-browser-container' });
     this.mainEl.append(browserHost);
 

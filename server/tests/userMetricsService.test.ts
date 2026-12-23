@@ -285,3 +285,38 @@ it('keeps MOBA team, AI, session and interview facts without exposing private fi
   s.close();
   expect(() => s.start(match())).not.toThrow();
 });
+
+it('paginates account history without counting reconnects twice', async () => {
+  const { historyPage } = await import('../src/metrics/history.js');
+  const service = new UserMetricsService(':memory:', '');
+  const hash = 'session';
+  const players = [{ ...start.players[0], browserSessionHash: hash }];
+  for (let i = 10; i <= 30; i++) {
+    const id = 'match' + i;
+    service.start({ ...match(), matchId: id, players, settings: { players } });
+    service.join(id, 0, players[0].name, at);
+    service.join(id, 1, 'Observer', at, hash);
+    service.finish(id, at, 60, { status: 'completed', result: 'victory' });
+  }
+  const first = historyPage(service, [hash], '', 0);
+  expect(first).toMatchObject({ total: 21, played: 21, wins: 21, seconds: 1260 });
+  expect(first.matches).toHaveLength(20);
+  expect(historyPage(service, [hash], 'td', 1).matches.map(m => m.id)).toEqual(['match10']);
+  service.close();
+});
+
+it('projects only gameplay numbers from telemetry and drops malformed counters', async () => {
+  const { charts } = await import('../src/metrics/history.js');
+  const { parseLuaTelemetryMessage } = await import('../src/orchestrator/matchReportingSession.js');
+  const telemetry = parseLuaTelemetryMessage('WR_TELEMETRY:' + JSON.stringify({
+    gameMode: 'standard',
+    extra: { private: 'hidden', units: [
+      { team: 1, lost: 3, kills: 4, finished: 10, private: 'hidden' },
+      { team: 2, kills: 'hidden' },
+    ] },
+  }), 'standard');
+  expect(charts(telemetry).units).toEqual([{ team: 1, lost: 3, kills: 4, finished: 10 }]);
+  expect(charts({ gameMode: 'td', updatedAt: at, waves: [{ wave: 1, count: 4, livesAfter: 0 }],
+    towers: { laser: { built: 2, sold: 1, maxRank: 1, totalKills: 4, totalDamage: 810, totalMetalInvested: 200 } },
+  })).toMatchObject({ waves: [{ wave: 1, enemies: 4, lives: 0 }], towers: [{ type: 'laser', damage: 810, kills: 4, built: 2 }] });
+});
