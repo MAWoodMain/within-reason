@@ -6,15 +6,12 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 ## Current State
 
-- **Active Phase:** Within Reason — Production Live Telemetry, Match Archive, Co-op Tower Defense (incl. Skyfair pack), & Admin Portal (`master`, `2026-12-20`).
-- **Last Completed Milestones:**
-  - **User metrics** — Admin player activity and versioned TD rankings use persistent SQLite records independent of replay retention. See the durable user metrics section in `docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`. Docker and CI use Node 26.
-  - **Tower Defense + Skyfair Pack (PR #6):** Full co-op Tower Defense mode (`mutators/tower-defense/`, `scripts/verify-td.mjs`), Skyfair custom creep pack (`modes: ["td"]` + `splitInto`), and Whaletail Pier map support.
-  - **Match Archive, Universal In-Game Bug Reporting, Passive Telemetry, Post-Game Interviews & Admin Portal (PR #7):** 10 GiB rolling `/data/match-archive` (`MatchArchiveService`), Recoil `GAME_LUAMSG` decoding, `!bug`/`!balance`/`!ui`/`!lag` chat + `gui_wr_bug_report.lua` (`F9` + 30-line client console error ring buffer) + `zzz_wr_telemetry.lua` auto-injected into all custom matches, optional dismissible `PostGameInterview` lobby card, fail-closed `/admin` Web Portal & Bearer Machine API (`/api/admin/*`), zero-popup CLI (`npm run fetch:matches`), and live Recoil E2E verification (`npm run verify:telemetry`).
-  - **2+ Player Fixed-Start Auto-Launch Fix (PR #8):** `MatchRunner` automatically sends `/forcestart` for `StartPosType = 0` matches (TD co-op & multiplayer MOBA) once all expected players/AI workers finish loading (`PLAYER_JOINED`), and TD gadgets guard gameplay `RecvLuaMsg` calls until `GameStart()`.
-  - **Multi-Lobby Browser & Home Page Player Changelog (`2026-12-20`):** Multi-room registry, concurrent game server pool, Lobby Browser home page (`RoomBrowserView`), and side-by-side **What's New** panel backed by repo-root `CHANGELOG.md` with minute-precision UTC timestamps rendered in local time.
-- **Git Repo:** `~/code/within-reason` → `https://github.com/MAWoodMain/within-reason` (GHCR package `ghcr.io/mawoodmain/within-reason:latest`).
-- **Quickstart, Telemetry & Unraid Deployment:** See `README.md`, `docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`, and `docs/UNRAID_DEPLOY.md`.
+- The [web lobby](README.md) supports Standard, Co-op and Versus Tower Defense, MOBA and replay resume. Preparing rooms share a configurable pool of dedicated servers. Occupied lobbies warn after 25 idle minutes and close after 30 outside gameplay.
+- Online players sign in by email. **Can host** and **Admin** are independent grants. See [account setup](docs/UNRAID_DEPLOY.md#player-accounts-and-email-sign-in) and [privacy notices](docs/PRIVACY_NOTICES.md).
+- Players can use the lightweight launcher or [Desktop](docs/DESKTOP.md) on Windows and Linux. Desktop also supports offline skirmishes, Tower Defense, LAN duels and local replay playback. Website releases support [signed updates](docs/DESKTOP_UPDATES.md).
+- The archive defaults to a 10 GiB rolling budget. Logs, scripts and feedback expire after 90 days even on pinned matches. [Account deletion](docs/REPLAY_ACCOUNT_DELETION.md) can mask or quarantine linked recordings. SQLite gameplay metrics survive ordinary archive eviction.
+- Use the [restricted diagnostic summary](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) for machine analysis. Keep raw archives, player logs and admin credentials in the human operator environment.
+- See [AGENTS.md](AGENTS.md) for shared checkout rules, isolated worktrees, verification and cleanup. Dated plans and the milestone checklist below record earlier work.
 
 ---
 
@@ -38,7 +35,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 1. **NEVER modify the user's BAR installation:**
    - `~/.var/app/info.beyondallreason.bar/data` and `~/.local/state/Beyond All Reason` are **strictly read-only**.
-   - Always copy `.sdfz` test fixtures into `~/code/within-reason/.test-sandbox/` and run Recoil binaries with `--isolation-dir` / `--write-dir` + `--config` pointing inside `.test-sandbox/`.
+   - Always copy `.sdfz` test fixtures into the active worktree’s `.test-sandbox/` and run Recoil binaries with `--isolation-dir` / `--write-dir` + `--config` pointing inside `.test-sandbox/`.
 2. **Model Delegation Policy (Token Optimization):**
    - **Strong model (orchestrator / `inherit`):** Architecture, C++ `RecoilEngine` netcode patches, complex debugging, spec/code review, integration decisions.
    - **Lighter subagents (`flash` / `flash_lite`):** Bounded codebase/log reading, `.sdfz` fixture inspection, unit/integration test runs, UI/boilerplate implementation once interfaces are specified.
@@ -50,7 +47,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 ---
 
-## Milestone Checklist
+## Original milestone checklist
 
 - [x] Phase 0: Feasibility, local recon, design spec approved, plans & sources prepared
 - [x] Phase 1: Patched `spring-dedicated` (`recoil_2026.09.03`) + automated headless multi-client & `BARb` AI takeover PoC

@@ -1,6 +1,6 @@
 # Upstream Sources & Technical Reference
 
-Curated references for `bar-resume` development. Keep this file updated whenever upstream tags or local paths change.
+Curated references for Within Reason development. Keep this file updated whenever upstream tags or local paths change.
 
 ---
 
@@ -25,7 +25,7 @@ Curated references for `bar-resume` development. Keep this file updated whenever
   - Assets: `maps/`, `packages/`, `pool/`, `rapid/`
 - **Windows default BAR data dir (client launcher target, READ-ONLY):**
   - `%LOCALAPPDATA%\Programs\Beyond-All-Reason\data\` (`engine\`, `maps\`, `packages\`, `pool\`, `rapid\`, `pr-downloader.exe`)
-- **Rule:** Never write to any user's BAR install directory. Always copy test `.sdfz` files into `~/code/bar-resume/.test-sandbox/` and pass `--write-dir` / `--isolation-dir` when launching `spring`, `spring-headless`, or `spring-dedicated`.
+- **Rule:** Never write to any user's BAR install directory. Always copy test `.sdfz` files into the active worktree’s `.test-sandbox/` and pass `--write-dir` / `--isolation-dir` when launching `spring`, `spring-headless`, or `spring-dedicated`.
 
 ---
 

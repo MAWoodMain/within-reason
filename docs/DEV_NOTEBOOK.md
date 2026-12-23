@@ -1,6 +1,6 @@
-# BAR Resume — Development Notebook
+# Within Reason — Development Notebook
 
-A concise, high-level blow-by-blow log of how `bar-resume` was designed and built: major milestones, surprises, problems hit, and why key decisions were made. Every entry includes a UTC timestamp (`YYYY-MM-DD HH:MM UTC`) for context. Keep entries short and educational.
+A concise, high-level blow-by-blow log of how Within Reason (originally `bar-resume`) was designed and built, including major milestones, surprises, problems hit, and why key decisions were made. Every entry includes a UTC timestamp (`YYYY-MM-DD HH:MM UTC`) for context. Keep entries short and educational.
 
 ---
 

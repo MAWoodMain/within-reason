@@ -1,6 +1,6 @@
 # Within Reason — Coding Agent Guide
 
-Welcome to `within-reason`, a self-hosted Beyond All Reason (BAR) multiplayer hub for custom lobbies, Co-op Tower Defense, 5v5 Summoner's Rift MOBA mode, and `.sdfz` replay resume.
+Welcome to `within-reason`, a self-hosted Beyond All Reason (BAR) multiplayer hub for custom lobbies, Co-op and Versus Tower Defense, 5v5 Summoner's Rift MOBA mode, and `.sdfz` replay resume.
 
 ---
 
@@ -42,7 +42,7 @@ The agent that completes or observes a confirmed merge must finish cleanup befor
 
 > **Read [`docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) first.**
 
-Every played match is archived on the server (`/data/match-archive/<matchId>/`, 10 GiB rolling FIFO + pins) with `.sdfz` replays, sanitized scripts, server logs, mid-game `!bug`/`!balance`/`!ui`/`!lag` & `F9` widget reports (including client console errors), passive balance telemetry, and post-game player interviews.
+The server archives available match files (`/data/match-archive/<matchId>/`, 10 GiB default rolling budget plus pins) with `.sdfz` replays, sanitized scripts, server logs, mid-game `!bug`/`!balance`/`!ui`/`!lag` & `F9` widget reports (including client console errors), passive balance telemetry, and post-game player interviews. The server expires separate diagnostic logs, scripts and feedback after 90 days, even for pinned matches. See [account deletion and replay masking](docs/REPLAY_ACCOUNT_DELETION.md) for additional restrictions.
 
 - Use only the read-only diagnostics CLI for routine machine analysis. Supply WITHIN_REASON_URL and WITHIN_REASON_DIAGNOSTICS_TOKEN through an isolated environment. Keep admin credentials, original recordings, local player files and raw logs outside agent access. Never print tokens or fall back to the operator API.
   ```bash
@@ -58,7 +58,7 @@ Every played match is archived on the server (`/data/match-archive/<matchId>/`, 
 
 Contributing a new custom unit or building is designed to be **zero-conflict**:
 - Add **one self-contained folder** under `mutators/units/<unit_id>/` (with `unit.json` and standard BAR VFS subfolders).
-- **Modify zero existing files** — `MutatorService`, the Custom Units Manager UI, tests, Docker builds, and CI auto-discover everything under `mutators/units/`.
+- **Prepend the required player changelog entry.** Standalone units need no manual registration. `MutatorService`, the Custom Units Manager UI, tests, Docker builds, and CI auto-discover everything under `mutators/units/`.
 - Validate before opening a merge request:
   ```bash
   npm run validate:units -- <unit_id>
@@ -112,10 +112,11 @@ The home page **What's New** panel renders directly from repo-root [`CHANGELOG.m
 
 | Path | Responsibility |
 | :--- | :--- |
+| `desktop/` | Electron app, engine installation, offline play and signed update client. See [Desktop](docs/DESKTOP.md). |
 | `mutators/units/<unit_id>/` | Drop-in standalone custom units & buildings (auto-discovered via `unit.json`) |
 | `mutators/features/tier-start/` | Tier Start (T2/T3/T4 skip-start) feature pack (`zzz_tier_start_config.lua` + `zzz_tier_start.lua`) |
 | `mutators/features/telemetry/` | Universal in-game bug reporter widget (`gui_wr_bug_report.lua`) & passive telemetry gadget (`zzz_wr_telemetry.lua`), auto-injected into all custom matches |
-| `mutators/tower-defense/` | Co-op Tower Defense game mode (`pack.json`, sculpted arena, wave/tower/ability gadgets, clean-mode HUD) |
+| `mutators/tower-defense/` | Co-op and Versus Tower Defense game mode (`pack.json`, sculpted arena, wave/tower/ability gadgets, clean-mode HUD) |
 | `mutators/moba-rift/` | Full 5v5 MOBA game mode (`pack.json` with `kind: "mode"`) |
 | `shared/src/types.ts` | Shared REST, WebSocket, room state, Tier Start, custom unit, archive, telemetry, and Admin API contracts |
 | `server/src/archive/` | `MatchArchiveService` (10 GiB rolling archive, redaction, `.zip` bundles, analytics) & `/api/admin/*` + interview routes (`adminRoutes.ts`) |

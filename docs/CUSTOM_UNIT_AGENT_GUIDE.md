@@ -10,14 +10,14 @@ It is written for both **human contributors** and **AI coding agents** preparing
 
 Every custom unit or building is a **single self-contained folder** under `mutators/units/<unit_id>/`:
 
-- **Add files only under `mutators/units/<unit_id>/`.**
-- **Do NOT edit any existing files** (`pack.json`, TypeScript source, tests, `Dockerfile`, etc.).
+- Keep the standalone unit implementation under `mutators/units/<unit_id>/`.
+- Prepend a player-facing entry to [CHANGELOG.md](../CHANGELOG.md) as described in [AGENTS.md](../AGENTS.md). Standalone units need no central registration.
 - Within Reason automatically discovers every `mutators/units/*/unit.json`, collects its BAR VFS assets, wires `GG.DynamicBuildOptions`, wraps `units/<id>.lua` with `Spring.GetModOptions()` balance hooks, merges English translations, exposes the unit in the Custom Units Manager UI, and tests it in Vitest + PR CI.
 
 ### Naming Rules (Mandatory)
 - `<unit_id>` **must** match `/^zzz_[a-z0-9_]{1,60}$/` (lowercase ASCII letters, digits, underscores, starting with `zzz_`).
 - The folder name under `mutators/units/` **must** match `unit.json`'s `"id"` **and** the top-level Lua table key in `units/<unit_id>.lua`.
-- Prefixing with `zzz_<yourname_or_theme>_<unitname>` (for example, `zzz_alex_ion_mortar` or `zzz_frost_cryo_tower`) prevents collisions with other contributors' MRs and guarantees custom units sort strictly after stock BAR `UnitDefID`s (preserving bit-exact `0..T` replay catch-up).
+- Prefixing with `zzz_<yourname_or_theme>_<unitname>` (for example, `zzz_alex_ion_mortar` or `zzz_frost_cryo_tower`) reduces naming collisions and keeps new definitions after stock BAR definitions in sorted order. [Replay compatibility](CUSTOM_UNITS_NOTES.md) also depends on matching game content and synced behavior.
 
 ---
 
@@ -163,7 +163,7 @@ Use the existing units and buildings under `mutators/units/` as live templates:
 | `group` | Optional | `string` | Optional collection/pack label (max 64 chars, no control chars), e.g. `"T3 Eco"`, `"T4 Eco"`, or `"Dust Column"`. When 2+ units share a `group` in the active mode, Within Reason automatically renders quick toggle & filter pills in the lobby bar and Custom Units Manager so hosts can toggle the whole group and still tweak individual units. |
 | `description` | Yes | `string` | Short summary shown on the unit card and used as fallback in-game tooltip description. |
 | `author` | Optional | `string` | Contributor credit (max 64 chars, no control chars). Displayed as `· by <author>` on the card and searchable in the modal. |
-| `modes` | Optional | `CustomUnitMode[]` | Game modes where this unit is offered and accepted: `"standard"`, `"moba"`, `"internal"`. **Defaults to `["standard"]`**. |
+| `modes` | Optional | `CustomUnitMode[]` | Game modes where this unit is offered and accepted: `"standard"`, `"moba"`, `"td"`, `"internal"`. **Defaults to `["standard"]`**. |
 | `tags` | Optional | `string[]` | Extra searchable keywords (max 32 chars each), e.g. `["laser", "anti-air", "t2"]`. |
 | `builders` | Optional | `Record<string, string[]>` | Named groups of BAR builder UnitDef IDs that receive this unit via `GG.DynamicBuildOptions.Add`. |
 | `options` | Optional | `BarMutatorUnitOption[]` | Per-unit controls rendered in the Custom Units Manager `Options ▾` drawer and passed via `ModOptions` key `barcu_<unitId>_<optKey>`. |
@@ -177,10 +177,19 @@ Use `modes` to control which lobbies offer your unit or building:
 | Omitted or `["standard"]` | Shown & allowed | Hidden & rejected | Normal RTS custom units & buildings (default) |
 | `["standard", "moba"]` | Shown & allowed | Shown & allowed | Units/buildings balanced and functional in both RTS and MOBA |
 | `["moba"]` | Hidden & rejected | Shown & allowed | Optional MOBA-specific add-ons that would break or feel out of place in normal RTS |
+| `["td"]` | Hidden & rejected | Hidden & rejected | Co-op Tower Defense towers and creeps |
 | `["internal"]` (or `[]`) | Hidden & rejected | Hidden & rejected | Helper/spawned/morph-target units or WIP units kept out of lobby pickers |
 
 > [!NOTE]
 > Full game modes (like `mutators/moba-rift/` with `pack.json` `kind: "mode"`) automatically keep their mode-internal structures, minions, jungle camps, and champions out of the selectable custom units catalog so they never clutter standard lobbies.
+
+### Tower Defense units
+
+Set `"modes": ["td"]` and add a top-level `td` object matching [TdUnitManifestConfig](../shared/src/types.ts). Versus uses the built-in roster.
+
+- A [tower](../mutators/units/zzz_skyfair_skylance/unit.json) sets `role` to `tower` and specifies a TD category and cost. The TD category describes the tower’s combat role and is separate from the manifest’s top-level catalog category.
+- A [creep](../mutators/units/zzz_skyfair_grandwhale/unit.json) sets `role` to `creep` and supplies `domains`, `tier`, `hp`, `speed` and `bounty`. Optional `splitInto` names a TD creep by `unitId` and specifies a `count`. The server includes descendants and rejects missing targets, non-creeps and cycles.
+- Adding a standalone unit makes it discoverable. Inclusion in the named Skyfair preset also depends on the [explicit roster](../shared/src/tdCatalog.ts). Test TD gameplay with `npm run verify:td` after building.
 
 ### Option Types & Effects (`options[]`)
 
@@ -380,15 +389,15 @@ When designing new custom models—especially multi-unit sets or new building ti
 
 When the Within Reason server starts (or handles catalog requests):
 1. `MutatorService` scans `mutators/units/*/unit.json` (plus any custom directory in `BAR_MUTATORS_DIR`).
-2. `GET /api/catalog/mutators` returns `{ units, mutators }` and `GET /api/catalog/custom-units?mode=standard|moba` returns mode-filtered `{ units }`.
+2. Authenticated requests to `GET /api/catalog/mutators` return `{ units, mutators }`. Use `GET /api/catalog/custom-units?mode=td` for just `{ units }`. Both endpoints accept `standard`, `moba` or `td` as the optional mode filter for units.
 3. In the Web Lobby (`ModOptionsPanel.ts`), clicking **Manage Custom Units** opens the Custom Units Manager modal:
-   - Filters automatically by the room's active `gameMode` (`standard` vs `moba`).
+   - Filters automatically by the room's active `gameMode` (`standard`, `moba` or `td`).
    - Organizes units into functional category tabs (`Economy & Energy`, `Defense & Fortifications`, `Ground Combat`, `Air & Gunships`, `Naval & Amphibious`, `Experimentals & Superweapons`, `Support & Utility`).
    - Displays `Unit` / `Building` badges, descriptions, and `by <author>` attribution.
    - Searches across `name`, `description`, `kind`, `category`, `author`, and `tags`.
    - Renders each unit's `Options ▾` drawer (`bool` toggle, `number` slider, `list` dropdown) emitting `barcu_<unitId>_<key>` ModOptions.
    - Persists enabled unit selections and `barcu_*` tuning inside **Server Presets** (stripping mode-incompatible units automatically when applying a preset to a different mode).
-4. On match start, `MutatorService.buildComposedUnitsForGameType()` zips **only** the enabled units into a deterministic `.sdz` (cached by SHA-256), stamps `modinfo.lua` with the room's exact BAR `gameType`, generates `luarules/gadgets/zzz_mutator_buildoptions.lua`, and serves the `.sdz` automatically to every player's `within-reason` launcher and headless AI worker.
+4. On match start, `MutatorService` combines enabled units, required dependencies and applicable mode or feature files into a deterministic `.sdz`, stamps `modinfo.lua` with the room's exact BAR `gameType`, generates `luarules/gadgets/zzz_mutator_buildoptions.lua`, and serves the `.sdz` automatically to every player's `within-reason` launcher and headless AI worker.
 
 ---
 
@@ -441,7 +450,7 @@ Before finishing your MR (whenever BAR is installed locally), run a short automa
 - **Report your playtest findings:** Summarize the measured metrics (build times, payback curves, DPS/metal ratios, or match progression timestamps) and any balance adjustments you made in your PR description or final response.
 
 ### Step 5 — Manual Custom Units Manager Sanity Check (Optional but Recommended)
-Start the local lobby server (`bash scripts/start-host.sh --host-ip 127.0.0.1`), create a Custom Game room, open **Manage Custom Units**, and confirm:
+Follow the [Linux host setup](../README.md#option-b--run-directly-on-a-linux-host) with `--host-ip 127.0.0.1`, sign in with Can host, create a room in the intended mode, open **Manage Custom Units**, and confirm:
 1. Your unit/building appears under the expected category tab (and **does not** appear in a MOBA lobby unless `"moba"` is in `modes`).
 2. Toggling it on enables the `Options ▾` drawer and every control updates cleanly.
 3. Launching a solo test match lets your commander/factory build it with the right icon, 3D model, teamcolors, textures, weapon fire, and death animation.
@@ -450,4 +459,4 @@ Start the local lobby server (`bash scripts/start-host.sh --host-ip 127.0.0.1`),
 ```bash
 git status
 ```
-Confirm that **only files inside `mutators/units/zzz_your_unit_id/`** are added/modified (and nothing under `.test-sandbox/` or unrelated files was touched).
+For a standalone unit, expect its folder and the player changelog. Exclude sandbox artifacts and unrelated changes.
