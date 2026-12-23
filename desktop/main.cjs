@@ -253,6 +253,7 @@ function bind() {
     notify();
   });
   local('updates', enabled => updater.enable(enabled));
+  local('installOnExit', enabled => updater.setInstallOnExit(enabled));
   local('check', () => updater.check());
   local('upgrade', () => updater.install());
   local('invite', async options => {

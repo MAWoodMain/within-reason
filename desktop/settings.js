@@ -46,6 +46,8 @@ action('check', api.check);
 action('upgrade', api.upgrade);
 $('auto').onchange = () => api.updates($('auto').checked).catch(failure);
 
+$('onExit').onchange = () => api.installOnExit($('onExit').checked).catch(failure);
+
 function registration(registered) {
   $('register').textContent = registered ? 'Desktop enabled' : 'Use Desktop';
   $('register').disabled = registered;
@@ -107,6 +109,11 @@ function update(next) {
   $('updateMessage').textContent = release.message;
   $('updates').hidden = !release.available;
   $('auto').checked = release.enabled;
+  $('onExit').disabled = !release.enabled;
+  $('onExit').checked = release.enabled && release.installOnExit;
+  if (release.phase === 'ready' && release.enabled && release.installOnExit) {
+    $('updateMessage').textContent = 'Desktop ' + release.version + ' is ready. It will install when you quit after playing.';
+  }
   $('upgrade').hidden = release.phase !== 'ready';
   controls();
 }

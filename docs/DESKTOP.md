@@ -59,7 +59,7 @@ To enable browser launches, first connect to the same server in Desktop, open Se
 - Choose Single player to play a skirmish against one to four enemy BARb bots with up to three allied bots. Use a map with enough start positions. Tower Defense uses Full Metal Plate 1.7, NullAI and the bundled TD pack. It creates a local overlay in the offline profile.
 - A LAN duel needs two compatible installations on the same trusted private IPv4 subnet. Choose the host interface, map and faction, then create a private invite. Share only with the other player. Start hosting and have the guest paste the invite and join. Recoil uses UDP 28452. Desktop leaves the firewall alone. Each invite carries the host address, a match password and the required engine, game and map names. The engine performs its own content checks.
 - Replays lists recordings from the current offline profile and selected installation. Watch opens a local recording with the selected engine. The right game version and map must be installed. To take over a replay, use the online lobby. Offline takeover requires the patched dedicated server, frame and player selection, and local AI orchestration.
-- See [Desktop update releases](DESKTOP_UPDATES.md) for how signed updates work. Website builds check automatically and ask before installation. Disable automatic downloads in Settings → Desktop preferences. Generic builds have no feed.
+- See [Desktop update releases](DESKTOP_UPDATES.md) for how signed updates work. Website builds check automatically and install verified updates on normal exit. Disable installation on exit or automatic downloads in Settings → Desktop preferences. Generic builds have no feed.
 
 ## Build settings
 

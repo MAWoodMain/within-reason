@@ -73,7 +73,8 @@ async function testUpgrade() {
     assert.equal(await client.evaluate(({Menu}) => Menu.getApplicationMenu().getMenuItemById('update').visible),true);
     assert.equal(digest(image),before);
     const exit = client.waitForEvent('close',{timeout:30000});
-    await settings.click('#upgrade');
+    assert.equal(await settings.isChecked('#onExit'), true);
+    await client.evaluate(({ app }) => { setImmediate(() => app.quit()); });
     await exit;
     client = null;
     assert.equal(digest(image),digest(candidate));
@@ -83,7 +84,7 @@ async function testUpgrade() {
     assert.match(await settings.innerText('#installed'),/beta.3/);
     assert.match(await settings.innerText('#updateMessage'),/up to date/);
     assert.deepEqual(requests,['/desktop/update.json','/linux','/desktop/update.json']);
-    console.log('Signed AppImage automatic download, confirmed upgrade, backup and restart passed.');
+    console.log('Signed AppImage automatic download, upgrade on normal exit, backup and restart passed.');
   } finally {
     if (client) await client.close();
     server.close();

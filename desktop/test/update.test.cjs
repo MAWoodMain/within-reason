@@ -140,3 +140,65 @@ test('rejects a download redirect to HTTP and avoids duplicate automatic checks'
   assert.equal(resumed.status().enabled, false);
   assert.equal(f.calls.length, 2);
 });
+
+async function readyForExit(f, options = {}) {
+  let resolve;
+  const finished = new Promise(done => { resolve = done; });
+  const updater = f.make({ ...options, onChange: s => {
+    if (['ready','error'].includes(s.phase)) resolve(s.phase);
+  } });
+  updater.start();
+  assert.equal(await finished, 'ready');
+  return updater;
+}
+
+function requestExit(app) {
+  let prevented = false;
+  app.emit('before-quit');
+  app.emit('will-quit', { preventDefault() { prevented = true; } });
+  return prevented;
+}
+
+test('automatic exit hands the verified Windows update to NSIS silently without forcing a restart', async t => {
+  const f = fixture(t);
+  const launches = [];
+  const done = new Promise(resolve => { f.app.quit = resolve; });
+  await readyForExit(f, { platform:'win32', fetcher: async url =>
+    new Response(url === f.config.updateUrl ? f.signed : 'windows'),
+    launch(file, args, settings) {
+      launches.push({ bytes:fs.readFileSync(file,'utf8'), args, detached:settings.detached });
+      const child = Object.assign(new EventEmitter(), { unref() {} });
+      process.nextTick(() => child.emit('spawn'));
+      return child;
+    },
+  });
+  assert.equal(requestExit(f.app), true);
+  await done;
+  assert.deepEqual(launches, [{ bytes:'windows', args:['/S','--updated'], detached:true }]);
+  assert.equal(requestExit(f.app), false);
+});
+
+for (const reason of ['busy', 'disabled', 'manual preference']) {
+  test('skips installing at exit when ' + reason, async t => {
+    const f = fixture(t);
+    if (reason === 'manual preference') f.make().setInstallOnExit(false);
+    const updater = await readyForExit(f);
+    if (reason === 'busy') f.busy(true);
+    if (reason === 'disabled') updater.enable(false);
+    assert.equal(updater.status().installOnExit, reason !== 'manual preference');
+    assert.equal(requestExit(f.app), false);
+    assert.equal(fs.readFileSync(f.image, 'utf8'), 'old');
+  });
+}
+
+test('a changed download cannot replace the app or prevent exit', async t => {
+  const f = fixture(t);
+  const updater = await readyForExit(f);
+  const folder = path.join(f.root, 'desktop-updates');
+  fs.writeFileSync(path.join(folder, fs.readdirSync(folder)[0]), 'bad');
+  const done = new Promise(resolve => { f.app.quit = resolve; });
+  assert.equal(requestExit(f.app), true);
+  await done;
+  assert.equal(updater.status().phase, 'error');
+  assert.equal(fs.readFileSync(f.image, 'utf8'), 'old');
+});

@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-23 01:36 UTC — Desktop updates when you quit
+<!-- improvement -->
+- Once you have this version, Desktop installs verified updates when you quit after playing. Turn off installation on exit in Settings → Desktop preferences if you prefer to install them yourself.
+- If you see Update ready, choose Install and quit once to get this version. If updates are unavailable, download Desktop again from the website.
+
 ## 2026-12-23 01:16 UTC — Privacy, account controls and replay protection
 <!-- feature -->
 - Servers can publish a privacy policy. Read it before signing in or from the lobby. When it changes, you’ll see what changed and can acknowledge it across devices without interrupting a game.

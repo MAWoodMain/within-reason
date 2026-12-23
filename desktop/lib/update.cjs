@@ -136,11 +136,11 @@ async function discard(stream) {
   for await (const _ of stream) { /* hash only */ }
 }
 
-async function handoff(app, platform, image, file) {
+async function handoff(app, platform, image, file, automatic, launch) {
   if (file.expires <= Date.now()) throw Error('Expired metadata');
   if (platform === 'win32') {
     await pipeline(fs.createReadStream(file.dest), source => verified(source, file), discard);
-    const child = spawn(file.dest, [], { stdio: 'ignore', detached: true });
+    const child = launch(file.dest, automatic ? ['/S', '--updated'] : [], { stdio: 'ignore', detached: true });
     await once(child, 'spawn');
     child.unref();
   } else {
@@ -153,16 +153,33 @@ async function handoff(app, platform, image, file) {
       await pipeline(fs.createReadStream(file.dest), source => verified(source, file),
         fs.createWriteStream(temp, { flags: 'wx', mode: 0o755 }));
       fs.linkSync(image, backup);
-      fs.renameSync(temp, image);
+      try {
+        fs.renameSync(temp, image);
+      } catch (error) {
+        fs.unlinkSync(backup);
+        throw error;
+      }
+      if (automatic) {
+        // Only rotate our own last automatic backup. Leave manual backups alone.
+        const record = path.join(app.getPath('userData'), 'previous-appimage');
+        try {
+          const last = fs.existsSync(record) ? fs.readFileSync(record, 'utf8') : '';
+          fs.writeFileSync(record, backup, { mode: 0o600 });
+          const prefix = image + '.previous-';
+          if (last !== backup && last.startsWith(prefix) && /^[a-f0-9-]{36}$/.test(last.slice(prefix.length))) {
+            fs.unlinkSync(last);
+          }
+        } catch { /* Backup housekeeping must not invalidate a successful upgrade. */ }
+      }
     } finally {
       fs.rmSync(temp, { force: true });
     }
   }
-  app.quit();
+
 }
 
 function createUpdater({ app, config, busy, onChange = () => {}, platform = process.platform,
-  image = process.env.APPIMAGE, fetcher = fetch }) {
+  image = process.env.APPIMAGE, fetcher = fetch, launch = spawn }) {
   const root = app.getPath('userData');
   const prefs = path.join(root, 'auto-update');
   const directory = path.join(root, 'desktop-updates');
@@ -179,7 +196,14 @@ function createUpdater({ app, config, busy, onChange = () => {}, platform = proc
     try { enabled = fs.readFileSync(prefs, 'utf8') === 'enabled'; }
     catch (error) { enabled = error.code === 'ENOENT'; }
   }
+  const onExitPref = path.join(root, 'install-on-exit');
+  let installOnExit = Boolean(key);
+  if (key) {
+    try { installOnExit = fs.readFileSync(onExitPref, 'utf8') === 'enabled'; }
+    catch (error) { installOnExit = error.code === 'ENOENT'; }
+  }
   let state = {
+    installOnExit,
     available: Boolean(key), enabled,
     phase: 'idle', version: '', message: key ? 'Ready to check for updates.' : 'Updates are unavailable in this build.',
   };
@@ -208,12 +232,19 @@ function createUpdater({ app, config, busy, onChange = () => {}, platform = proc
         change('error', 'Could not download or verify the update. Please try again later.');
     } finally { active = null; }
   }
-  async function install() {
+  function setInstallOnExit(value) {
+    if (!key || typeof value !== 'boolean' || installing()) return status();
+    fs.writeFileSync(onExitPref, value ? 'enabled' : 'disabled', { mode: 0o600 });
+    state.installOnExit = value;
+    return change(state.phase, state.message, state.version);
+  }
+  async function install(automatic = false) {
     if (!ready || state.phase !== 'ready') return status();
     if (busy()) return change('ready', 'Finish the game before installing.', ready.version);
     change('installing', 'Installing Desktop…', ready.version);
     try {
-      await handoff(app, platform, image, ready);
+      await handoff(app, platform, image, ready, automatic, launch);
+      if (!automatic) app.quit();
       return status();
     } catch {
       ready = null;
@@ -241,9 +272,16 @@ function createUpdater({ app, config, busy, onChange = () => {}, platform = proc
     timer = setInterval(tick, 60000);
     timer.unref();
     app.once('before-quit', () => { clearInterval(timer); active?.abort(); });
+    // Wait until windows have closed, so a cancelled quit cannot install anything.
+    app.once('will-quit', event => {
+      if (!state.enabled || !state.installOnExit || state.phase !== 'ready' || busy()) return;
+      event.preventDefault();
+      // Always finish the requested quit, including on verification or filesystem errors.
+      void install(true).finally(() => app.quit());
+    });
     tick();
   }
-  return { start, status, check, enable, install, installing };
+  return { start, status, check, enable, setInstallOnExit, install: () => install(false), installing };
 }
 
 module.exports = { createUpdater, readManifest, publicKey, https, releaseVersion, MAX_INSTALLER, FORMAT };
