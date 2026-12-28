@@ -22,6 +22,7 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 local config = VFS.Include("luarules/configs/zzz_verify_campaign.lua")
+local firstWave = (config.late and 660 or 570) * fps
 local sides = {
     {commander="zzz_votive_commander", mex="zzz_votive_mex", solar="zzz_votive_solar",
         plant="zzz_votive_spire", builder="zzz_votive_acolyte", advanced="zzz_votive_aerie",
@@ -156,7 +157,7 @@ local function advance(s, f)
         s.last = pos(x,z)
     end
     local objective = s.last or pos(Game.mapSizeX-s.x,s.z)
-    local wave = f >= 570*fps and (f-570*fps)%(150*fps)==0
+    local wave = f >= firstWave and (f-firstWave)%(150*fps)==0
     for id,u in pairs(s.army) do
         if wave then u.sent = true end
         if u.sent then

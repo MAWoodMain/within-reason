@@ -2,7 +2,7 @@
 // The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster|--psions,
 // --both [--picker], or --balance.
 // Comparative trials: --matchups, --openings, --dogfights, --raids or --broadsides.
-// Air trials: --interceptors or --escort. Full matches: --campaign [--reverse] [--ajax] or --barb.
+// Air trials: --interceptors or --escort. Full matches: --campaign [--reverse] [--ajax] [--late] or --barb.
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,7 +35,7 @@ const votive = !!trial || both || balance || process.argv.includes('--votive');
 const sea = trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet';
 const campaign = trial === 'campaign';
 const match = campaign || trial === 'barb';
-const flags = campaign ? ['--campaign', '--reverse', '--ajax']
+const flags = campaign ? ['--campaign', '--reverse', '--ajax', '--late']
   : trial ? ['--' + trial]
   : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
 if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length ||
@@ -98,7 +98,7 @@ const observer = buildDeterministicZip([
     path: 'luarules/configs/zzz_verify_interceptors.lua', data: Buffer.from('return true'),
   }] : []),
   ...(campaign ? [{
-    path: 'luarules/configs/zzz_verify_campaign.lua', data: Buffer.from(`return {ajax=${args.includes('--ajax')}}`),
+    path: 'luarules/configs/zzz_verify_campaign.lua', data: Buffer.from(`return {ajax=${args.includes('--ajax')},late=${args.includes('--late')}}`),
   }] : []),
   ...(multiple || (both && picker) ? [{
     path: 'luarules/configs/zzz_verify_picker.lua',

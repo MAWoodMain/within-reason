@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 23:08 UTC — Seraph missiles punish tight fighter formations
+<!-- balance -->
+- The Order’s Seraph can now damage nearby aircraft when its missile explodes. Spread out your fighters to limit the blast.
+- Seraphs take about three seconds longer to build at an unassisted Aerie. Their missiles have slightly shorter range and deal less damage on a direct hit.
+
 ## 2026-12-28 22:46 UTC — The Order sharpens its anti-tank beams and interceptors
 <!-- balance -->
 - Lancers spot tanks sooner and keep their beam damage at long range. They also reload faster and have more armor.
