@@ -6,6 +6,7 @@ local lthigh, lshin, lfoot = piece("lthigh"), piece("lshin"), piece("lfoot")
 local rthigh, rshin, rfoot = piece("rthigh"), piece("rshin"), piece("rfoot")
 local name = UnitDefs[unitDefID].name
 local commander = name == "zzz_votive_commander"
+local bell = commander and piece("bell")
 local deacon = name == "zzz_votive_deacon"
 local builder = commander or deacon
 local SIG_WALK, SIG_AIM, SIG_RECOIL = 1, 2, 4
@@ -43,6 +44,7 @@ local function Walk()
         Leg(rthigh, rshin, rfoot, -swing, -lift)
         Move(base, y_axis, legLength * (math.cos(swing) - 1), 24)
         Turn(torso, z_axis, 0.05 * lift, 1)
+        if bell then Turn(bell, x_axis, 0.28 * lift, 2.5) end
         Sleep(66)
     end
 end
@@ -58,6 +60,7 @@ function script.StopMoving()
     Leg(rthigh, rshin, rfoot, 0, 0)
     Move(base, y_axis, 0, 16)
     Turn(torso, z_axis, 0, 1)
+    if bell then Turn(bell, x_axis, 0, 1.5) end
 end
 
 -- Combat owns the waist while tracking a target. The construction arm

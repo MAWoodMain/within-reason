@@ -26,3 +26,26 @@ After a fight, send the Deacon to repair surviving suits and reclaim the wreckag
 ## Development
 
 The [build plans](gamedata/zzz_votive_plans.lua) list each constructor and factory menu. The [source folder](source/) contains the model generators and multi-angle previews. See the [faction guide](../../../docs/CUSTOM_FACTION_AGENT_GUIDE.md) for integration and isolated engine checks.
+
+### Artwork
+
+[Concept sheet](source/concept.png) · [Command](source/command.jpg) · [Infantry](source/infantry.jpg) · [Heavy infantry](source/elite.jpg) · [Aircraft](source/air.jpg) · [Navy](source/navy.jpg) · [Factories](source/factories.jpg) · [Infrastructure](source/base.jpg)
+
+Run each Python model generator in source/ with NumPy and Pillow installed. The shared votive.py module sets the color palette, writes the texture atlas and renders the icons and contact sheets. Run it directly to refresh an existing atlas after a palette change.
+
+### Isolated matches
+
+From the repository root with local BAR data installed, run these after building the workspace.
+
+```sh
+npm run verify:factions -- --votive
+npm run verify:factions -- --votive --picker
+npm run verify:factions -- --votive --sea
+npm run verify:factions -- --both
+npm run verify:factions -- --both --picker
+npm run verify:factions -- --balance
+```
+
+The production checks supply resources to exercise factories and weapons. The two-player runs connect separate headless clients on loopback. The picker checks send the selection message directly. In BAR's pregame picker, look for the High Cantor portrait under Custom. The stock widget uses a shared three-letter key for all custom commanders.
+
+The balance run uses normal starting resources on Full Metal Plate 1.7. It measures an opening through the first Toller, then spawns separate combat trials. The AA and artillery tests use spotted targets with return fire disabled. These results depend on the map and game version.
