@@ -1,0 +1,87 @@
+.header-mode-pill.mode-scav,
+.format-badge.is-scav {
+  border-color: #a876f47a;
+  color: #d8c2ff;
+  background: #8855d126;
+}
+
+.ally-grid.is-scav-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.scav-settings-panel #modoptions-heading {
+  scroll-margin-block-start: 2rem;
+}
+
+.scav-briefing {
+  container-type: inline-size;
+  border: 1px solid #5b4877;
+  margin-block-end: 1rem;
+  background: #0d101c url('/scavenger-siege.webp') 75% 38% / cover;
+}
+
+.scav-briefing-content {
+  background: linear-gradient(95deg, #080b14f7 0%, #090b17ca 40%, transparent 73%);
+  padding: 1.15rem 1.3rem;
+}
+
+.scav-briefing-kicker {
+  color: #d4b6ff;
+  font: 700 0.86rem/1 var(--font-display);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.scav-briefing h2 {
+  margin: 0.25rem 0;
+  font: 700 clamp(1.7rem, 5cqi, 2.7rem)/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+}
+
+.scav-briefing-goal {
+  margin: 0;
+  font-size: 0.86rem;
+  max-inline-size: 48ch;
+  text-wrap: balance;
+}
+
+.scav-briefing-row,
+.scav-briefing dl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem clamp(0.85rem, 2.5cqi, 1.7rem);
+  margin: 0;
+}
+
+.scav-briefing-row {
+  margin-block-start: 1rem;
+}
+
+.scav-briefing dt {
+  color: #d4b6ff;
+  font: 700 0.8rem/1 var(--font-display);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.scav-briefing dd {
+  margin: 0.2rem 0 0;
+  font: 600 0.91rem/1.25 var(--font-sans);
+}
+
+@container (max-width: 48rem) {
+  .scav-briefing-content {
+    background: linear-gradient(90deg, #080b14f7, #090b17bf 57%, transparent),
+                linear-gradient(0deg, #080b14bf, transparent 60%);
+  }
+}
+
+@container (max-width: 33rem) {
+  .scav-briefing-content {
+    padding: 5.5rem 1rem 1rem;
+    background: linear-gradient(0deg, #080b14 10%, #090b17e8 54%, transparent 96%);
+  }
+}

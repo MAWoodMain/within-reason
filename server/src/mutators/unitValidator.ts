@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { CUSTOM_GAME_MODES } from '@within-reason/shared';
 import type {
   BarMutatorUnitSummary,
   CustomUnitMode,
@@ -14,12 +15,8 @@ import type {
 } from '@within-reason/shared';
 
 export const STANDALONE_UNIT_ID_RE = /^zzz_[a-z0-9_]{1,60}$/;
-export const VALID_UNIT_MODES = new Set<CustomUnitMode>([
-  'standard',
-  'moba',
-  'td',
-  'internal',
-]);
+export const VALID_UNIT_MODES = new Set<CustomUnitMode>([...CUSTOM_GAME_MODES, 'internal']);
+export const UNIT_MODE_CHOICES = [...VALID_UNIT_MODES].map(mode => `"${mode}"`).join(', ');
 const VALID_TD_TOWER_CATEGORIES = new Set<TdTowerCategory>([
   'basic',
   'splash',
@@ -884,7 +881,7 @@ export function validateStandaloneUnitDir(
           unitId: parsedUnit.id,
           severity: 'error',
           code: 'INVALID_UNIT_MODE',
-          message: '"modes" must be an array of "standard", "moba", "td", or "internal"',
+          message: `"modes" must be an array of values from ${UNIT_MODE_CHOICES}`,
         });
       } else {
         for (const m of parsedUnit.modes) {
@@ -894,7 +891,7 @@ export function validateStandaloneUnitDir(
               unitId: parsedUnit.id,
               severity: 'error',
               code: 'INVALID_UNIT_MODE',
-              message: `Unknown mode ${JSON.stringify(m)} in "modes" (expected "standard", "moba", "td", or "internal")`,
+              message: `Unknown mode ${JSON.stringify(m)} in "modes" (expected one of ${UNIT_MODE_CHOICES})`,
             });
           }
         }

@@ -2,13 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { parseSdfzBuffer } from '../analyzer/sdfzParser.js';
 import express from 'express';
-import { SKYFAIR_TOWERS, TD_BUILTIN_TOWERS, type AdminAnalyticsSummary, type AdminMatchDetailResponse,
+import { CUSTOM_GAME_MODES as modes, SKYFAIR_TOWERS, TD_BUILTIN_TOWERS, type AdminAnalyticsSummary, type AdminMatchDetailResponse,
   type CustomGameMode, type MatchArchiveMeta } from '@within-reason/shared';
 import type { MatchArchiveService } from './matchArchiveService.js';
 
 // Output is rebuilt from known scalars. Archived reports, extras, dictionary keys
 // and even fields declared numeric in TypeScript may contain arbitrary JSON.
-const modes = ['standard', 'td', 'moba'] as const;
 const categories = ['bug', 'balance', 'ui', 'pathing', 'crash', 'lag', 'note'];
 const towers = new Set<string>([...SKYFAIR_TOWERS, ...TD_BUILTIN_TOWERS.map(t => t.id)]);
 const minimum = 5;
@@ -101,7 +100,7 @@ export function diagnosticsRouter(archive: MatchArchiveService, allowDetail: boo
   router.get('/summary', async (req, res) => {
     const mode = modes.find(m => req.query.mode === m);
     if (!mode || Object.keys(req.query).length !== 1) {
-      res.status(400).json({ error: 'Specify only mode=standard, td or moba' });
+      res.status(400).json({ error: `Specify only mode, one of ${modes.join(', ')}` });
       return;
     }
     // Fixed window, no custom filters or small-group lookups. Suppression is

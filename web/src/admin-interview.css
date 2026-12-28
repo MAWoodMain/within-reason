@@ -391,7 +391,7 @@
 }
 
 .admin-filter-mode {
-  max-width: 150px;
+  max-width: 180px;
 }
 
 .admin-filter-map {
@@ -482,6 +482,11 @@
 .admin-mode-badge.mode-moba {
   border-color: var(--armada);
   color: var(--armada);
+}
+
+.admin-mode-badge.mode-scav {
+  color: #daafff;
+  border-color: currentColor;
 }
 
 .admin-pill {

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  CUSTOM_GAME_MODES,
   normalizePlayerKey,
   type MetricsPlayersResponse,
   type MetricsPlayerDetail,
@@ -28,7 +29,7 @@ export function validQuery(q: Query) {
   if (q.sort !== undefined && !Object.hasOwn(order, q.sort)) return false;
   if (
     q.mode !== undefined &&
-    !['standard', 'td', 'moba', 'resume'].includes(q.mode)
+    ![...CUSTOM_GAME_MODES, 'resume'].includes(q.mode)
   )
     return false;
   if (
@@ -176,7 +177,9 @@ export class MetricsQueries {
     >(
       mine +
         `SELECT ${fields},mode,result,backfilled,
- trim(concat_ws(' · ',preset_name,tier_start_tier,td_layout,td_difficulty,td_wave_preset,td_creep_pack,moba_commander_mode,CASE WHEN td_wave_reached IS NOT NULL THEN 'Wave '||td_wave_reached END)) settings,
+ trim(concat_ws(' · ',preset_name,tier_start_tier,td_layout,td_difficulty,td_wave_preset,td_creep_pack,moba_commander_mode,
+ CASE WHEN game_mode='scav' THEN json_extract(mod_options_json,'$.scav_difficulty') END,
+ CASE WHEN td_wave_reached IS NOT NULL THEN 'Wave '||td_wave_reached END)) settings,
  ${team('=')} friends,${team('!=')} enemies FROM mine m ORDER BY started_at DESC,match_id LIMIT ? OFFSET ?`,
       ...args,
       Number(q.limit ?? 50),

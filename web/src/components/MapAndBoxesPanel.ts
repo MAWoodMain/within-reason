@@ -14,6 +14,7 @@ import {
 import '../custom-ux.css';
 import { fetchMapTerrain, getCatalogHeightmapUrl, getCatalogMinimapUrl } from '../api.js';
 import { WaterLavaPlannerModal, type WaterLavaPlannerModalProps } from './WaterLavaPlannerModal.js';
+import { scavBriefing } from './ScavBriefing.js';
 import { WaterLavaCanvasRenderer, extractHeightmapSampleGrid, type HeightmapSampleGrid } from './WaterLavaCanvasRenderer.js';
 import {
   ALLY_BOX_COLORS,
@@ -25,6 +26,7 @@ import {
   formatRelativePlayedTime,
   getTdLayoutInfo,
   isMobaRoom,
+  isScavRoom,
   isTdRoom,
   type MapFilterCategory,
   type MapSortMode,
@@ -33,6 +35,7 @@ import {
   normalizeStartBoxFromDrag,
   polygonBoundingRect,
   polygonCentroid,
+  scavStartLayout,
   simplifyStartPolygon,
   sortMapCatalog,
   startboxesSetToAllyTeams,
@@ -480,7 +483,9 @@ export class MapAndBoxesPanel {
     const custom = state.customLobby;
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     this.latestLocked = locked;
+    if (locked && this.modalOpen) this.closeModal();
     const catalogEntry = this.findCatalogEntry(custom.mapName);
+    const isScav = isScavRoom(state);
     const isFfa = Boolean(custom.isFfa);
     const getTeamLabel = (idx: number, team?: CustomAllyTeamConfig): string =>
       isFfa ? `P${idx + 1}` : team?.name || `Team ${idx + 1}`;
@@ -498,17 +503,20 @@ export class MapAndBoxesPanel {
     }
 
     this.ensureMinimapImage(custom.mapName, catalogEntry, token);
-    this.ensureTerrain(custom.mapName, token, custom.gameType);
-    this.plannerButton = el('button', { className: 'map-wl-btn', attrs: { type: 'button', 'aria-haspopup': 'dialog' } });
-    this.plannerButton.addEventListener('click', () => {
-      this.loadHeightmap();
-      this.planner.open(this.plannerContext());
-    });
-    this.overlayBar = el('div', { className: 'map-wl-overlay-bar' });
-    this.updatePlanner();
+    if (!isScav) {
+      this.ensureTerrain(custom.mapName, token, custom.gameType);
+      this.plannerButton = el('button', { className: 'map-wl-btn', attrs: { type: 'button', 'aria-haspopup': 'dialog' } });
+      this.plannerButton.addEventListener('click', () => {
+        this.loadHeightmap();
+        this.planner.open(this.plannerContext());
+      });
+      this.overlayBar = el('div', { className: 'map-wl-overlay-bar' });
+      this.updatePlanner();
+    }
 
     clearChildren(this.root);
     this.resizeObserver?.disconnect();
+    if (isScav) this.root.append(scavBriefing(custom.modOptions, locked));
 
     const panel = el('section', {
       className: 'panel custom-map-panel',
@@ -666,11 +674,13 @@ export class MapAndBoxesPanel {
         metaLine,
       ),
       el('div', { className: 'custom-map-actions' },
-        el('label', { className: 'startpos-field' },
-          el('span', { className: 'field-label-inline', text: 'Start Pos' }),
-          startPosSelect,
-        ),
-        this.plannerButton,
+        isScav
+          ? el('span', { className: 'field-label-inline', text: 'Choose starts in game' })
+          : el('label', { className: 'startpos-field' },
+              el('span', { className: 'field-label-inline', text: 'Start Pos' }),
+              startPosSelect,
+            ),
+        !isScav && this.plannerButton,
         canEdit ? browseBtn : null,
       ),
     );
@@ -692,7 +702,8 @@ export class MapAndBoxesPanel {
     this.minimapCanvas = canvas;
     this.attachCanvasHandlers(canvas, locked);
     canvasWrap.append(canvas);
-    canvasCol.append(canvasWrap, this.overlayBar);
+    canvasCol.append(canvasWrap);
+    if (!isScav && this.overlayBar) canvasCol.append(this.overlayBar);
     if (!locked) {
       canvasCol.append(
         el(
@@ -757,6 +768,15 @@ export class MapAndBoxesPanel {
     });
     teamSelectorBlock.append(teamPills);
 
+    if (isScav) {
+      teamSelectorBlock.append(el('p', {
+        className: 'hint-note',
+        text: custom.modOptions.scav_scavstart === 'avoid'
+          ? 'Scavenger beacons can appear anywhere away from your units.'
+          : 'Scavenger beacons start in the enemy box and spread across the map over time.',
+      }));
+    }
+
     if (!locked) {
       teamSelectorBlock.append(
         el('p', {
@@ -778,6 +798,7 @@ export class MapAndBoxesPanel {
         );
         const strip = el('div', { className: 'startbox-preset-strip' });
         catalogEntry.startboxesSets.forEach((set, idx) => {
+          if (isScav && set.startboxes.length !== 2) return;
           const isActive = custom.startBoxPresetIndex === idx;
           const label = set.maxPlayersPerStartbox
             ? `${set.startboxes.length}-Team (${set.maxPlayersPerStartbox}/box)`
@@ -788,6 +809,10 @@ export class MapAndBoxesPanel {
             attrs: { type: 'button' },
           });
           btn.addEventListener('click', () => {
+            if (isScav) {
+              this.props.onUpdateCustomConfig(scavStartLayout(catalogEntry, idx));
+              return;
+            }
             const allyTeams = startboxesSetToAllyTeams(
               catalogEntry,
               idx,
@@ -803,7 +828,7 @@ export class MapAndBoxesPanel {
           strip.append(btn);
         });
         officialBlock.append(strip);
-        controlsCol.append(officialBlock);
+        if (strip.children.length) controlsCol.append(officialBlock);
       }
 
       // Synthetic Quick Presets
@@ -818,6 +843,7 @@ export class MapAndBoxesPanel {
         { id: '4_corners', label: '4 Corners' },
       ];
       for (const preset of synthButtons) {
+        if (isScav && preset.id === '4_corners') continue;
         const btn = el('button', {
           className: 'btn btn-secondary btn-xs',
           text: preset.label,
@@ -2205,6 +2231,15 @@ export class MapAndBoxesPanel {
   }
 
   private selectMapEntry(entry: BarMapCatalogEntry): void {
+    if (isScavRoom(this.latestState)) {
+      this.props.onUpdateCustomConfig({
+        mapName: entry.springName,
+        mapFileName: entry.fileName || undefined,
+        ...scavStartLayout(entry),
+      });
+      this.closeModal();
+      return;
+    }
     const count = this.latestState?.customLobby?.allyTeams.length ?? 2;
     const presetIdx = findBestStartboxSetIndex(entry, count);
     const allyTeams =
@@ -2469,8 +2504,9 @@ export class MapAndBoxesPanel {
       this.props.onUpdateCustomConfig({
         mapName: val,
         mapFileName: undefined,
-        startBoxPresetIndex: null,
-        startBoxesSetEncoded: null,
+        ...(isScavRoom(this.latestState)
+          ? scavStartLayout()
+          : { startBoxPresetIndex: null, startBoxesSetEncoded: null }),
       });
       this.closeModal();
     });

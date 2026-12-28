@@ -78,6 +78,7 @@ import {
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
+import { ScavConfigurator } from './ScavConfigurator.js';
 
 const factionCommanders = new Set<string>(CUSTOM_FACTIONS.map(f => f.commander));
 
@@ -216,6 +217,7 @@ export class ModOptionsPanel {
   private latestState: RoomState | null = null;
   private latestCanEdit = false;
   private latestIsHost = false;
+  private readonly scavConfigurator = new ScavConfigurator();
 
   constructor(root: HTMLElement, props: ModOptionsPanelProps) {
     this.root = root;
@@ -330,6 +332,27 @@ export class ModOptionsPanel {
 
     const custom = state.customLobby;
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+    if (custom.gameMode === 'scav') {
+      const focusedId = document.activeElement?.id;
+      const panel = this.scavConfigurator.render(custom.modOptions, locked, (updates) => {
+        this.props.onSetModOptions({ updates, presetName: null });
+      });
+      const units = this.getAllCustomUnits().filter(u => !factionCommanders.has(u.id));
+      if (units.length || custom.enabledCustomUnits?.length) {
+        panel.append(this.renderCustomUnitsBar(custom, units, canEdit, locked));
+      }
+      panel.append(this.renderTierStartBar(custom, locked, canEdit));
+      this.root.replaceChildren(panel);
+      // The server echoes settings after each change, including keyboard slider steps.
+      if (focusedId?.startsWith('scav-')) {
+        document.getElementById(focusedId)?.focus({ preventScroll: true });
+      }
+      if (this.customUnitsModalOpen && this.customUnitsModalEl) {
+        this.renderCustomUnitsModal();
+      }
+      return;
+    }
+
     const options = this.catalog?.options ?? [];
     const modifiedCount = countModifiedModOptions(options, custom.modOptions);
     const prevScrollTop =
@@ -2983,7 +3006,8 @@ export class ModOptionsPanel {
   ): HTMLElement {
     const isBuilding = unit.kind === 'building';
     const isUnitEnabled = enabledSet.has(unit.id);
-    const unitOptions = unit.options ?? [];
+    // Siege supports custom rosters but only accepts settings in its rules catalog.
+    const unitOptions = custom.gameMode === 'scav' ? [] : unit.options ?? [];
     const modifiedOptCount = this.countModifiedUnitOptions(
       unit.id,
       unitOptions,

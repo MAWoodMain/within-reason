@@ -75,6 +75,7 @@ import {
   clampStartBoxRect,
   filterUnitMutatorPacks,
   isMobaRoom,
+  isScavRoom,
   isTdRoom,
 } from './customLobbyLogic.js';
 import { clearChildren, el } from './dom.js';
@@ -872,6 +873,11 @@ export class LobbyApp {
   private updateModeBranding(mode: RoomMode, state?: RoomState | null): void {
     this.brandAccentEl.textContent = 'REASON';
     this.headerModeEl.hidden = false;
+    if (isScavRoom(state)) {
+      this.headerModeEl.textContent = 'Scavenger Siege';
+      this.headerModeEl.className = 'header-mode-pill mode-scav';
+      return;
+    }
     if (isMobaRoom(state)) {
       this.headerModeEl.textContent = 'MOBA • RIFTED';
       this.headerModeEl.className = 'header-mode-pill mode-moba';

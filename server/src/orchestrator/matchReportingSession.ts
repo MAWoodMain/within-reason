@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { CUSTOM_GAME_MODES } from '@within-reason/shared';
 import type {
   CustomGameMode,
   LastCompletedMatchReportRef,
@@ -42,7 +43,7 @@ const VALID_REPORT_CATEGORIES = new Set<MatchReportCategory>([
   'lag',
   'note',
 ]);
-const VALID_GAME_MODES = new Set<CustomGameMode>(['standard', 'moba', 'td']);
+const VALID_GAME_MODES = new Set<CustomGameMode>(CUSTOM_GAME_MODES);
 
 export interface MatchArchiveStartMetadata {
   settings?: Settings;
@@ -1126,7 +1127,10 @@ export class MatchReportingSession {
 
     let result: MatchArchiveOutcome['result'];
     const rawTelemetryOutcome = this.latestTelemetry?.outcome?.toLowerCase();
-    if (
+    if (this.metadata.gameMode === 'scav' && this.gameOver && effectiveWinningAllyTeams.length) {
+      // Scavenger Siege always puts the defenders on alliance zero.
+      result = effectiveWinningAllyTeams.includes(0) ? 'victory' : 'defeat';
+    } else if (
       rawTelemetryOutcome === 'victory' ||
       rawTelemetryOutcome === 'defeat' ||
       rawTelemetryOutcome === 'draw'
@@ -1178,6 +1182,20 @@ export class MatchReportingSession {
     outcome: MatchArchiveOutcome,
     durationSec: number,
   ): string {
+    if (this.metadata.gameMode === 'scav') {
+      const label = outcome.result === 'victory' ? 'Victory'
+        : outcome.result === 'defeat' ? 'Defeat'
+        : outcome.result === 'draw' ? 'Draw' : 'Ended';
+      const { strikes, supplies, repairs } = this.latestTelemetry?.extra ?? {};
+      const details = [
+        [asNonNegInt(strikes), 'strike'],
+        [asNonNegInt(supplies), 'supply drop'],
+        [asNonNegInt(repairs), 'repair'],
+      ] as const;
+      return ['Scavenger Siege', label, formatMatchClock(durationSec),
+        ...details.flatMap(([count, name]) => count ? [`${count} ${name}${count === 1 ? '' : 's'}`] : []),
+      ].join(' · ');
+    }
     if (this.metadata.gameMode === 'td') {
       if (this.isTdVersus()) {
         const label = outcome.result === 'draw' ? 'Draw'

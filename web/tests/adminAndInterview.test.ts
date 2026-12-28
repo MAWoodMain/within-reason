@@ -30,6 +30,7 @@ import {
   buildResumeFrameCommand,
   computeReportTimelinePercent,
   formatBytes,
+  formatLiveRoomMode,
   formatMatchOutcome,
   isAdminRoute as isAdminRouteFromPortal,
 } from '../src/components/AdminPortal.js';
@@ -561,7 +562,7 @@ describe('PostGameInterview helpers and component', () => {
     expect(formatDurationShort(3661)).toBe('1:01:01');
   });
 
-  it('builds mode-specific feedback chips for TD builtTowers, TD fallback, MOBA, and Standard', () => {
+  it('builds mode-specific feedback chips', () => {
     const tdBuilt = getModeFeedbackChips({
       gameMode: 'td',
       builtTowers: ['zzz_td_twr_llt', 'custom_td_x'],
@@ -581,6 +582,10 @@ describe('PostGameInterview helpers and component', () => {
 
     const moba = getModeFeedbackChips({ gameMode: 'moba' });
     expect(moba.tags).toEqual(['Lane/Champion balance', 'Bot AI', 'Pacing']);
+
+    const scav = getModeFeedbackChips({ gameMode: 'scav' });
+    expect(scav.tags).toContain('Boss difficulty');
+    expect(scav.weakStrongChoices).toEqual([]);
 
     const standard = getModeFeedbackChips({ gameMode: 'standard' });
     expect(standard.tags).toEqual([
@@ -1085,6 +1090,8 @@ describe('AdminPortal helpers and component', () => {
     expect(dashboardText).toContain('8.5 GB / 10.0 GB used (42 matches, 4 pinned)');
     expect(dashboardText).toContain('Pinned matches exceed 80% of the archive budget');
     expect(dashboardText).toContain('TD Avg Wave');
+    expect(dashboardText).toContain('Scavenger Siege');
+    expect(formatLiveRoomMode({ mode: 'custom', gameMode: 'scav' })).toBe('Scavenger Siege');
     expect(dashboardText).toContain('Differs from master');
     expect(dashboardText).toContain('Deployed aaaaaaaaaa');
     expect(dashboardText).toContain('master bbbbbbbbbb');

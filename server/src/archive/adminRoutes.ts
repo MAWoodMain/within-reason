@@ -13,6 +13,7 @@ import express, {
   type Response,
 } from 'express';
 
+import { CUSTOM_GAME_MODES } from '@within-reason/shared';
 import type {
   AdminLiveRoomSummary,
   AdminLiveRoomsResponse,
@@ -65,7 +66,7 @@ const DEFAULT_LIST_LIMIT = 50;
 const DEFAULT_ANALYTICS_DAYS = 14;
 const MAX_ANALYTICS_DAYS = 365;
 
-const VALID_GAME_MODES = new Set<CustomGameMode>(['standard', 'moba', 'td']);
+const VALID_GAME_MODES = new Set<CustomGameMode>(CUSTOM_GAME_MODES);
 const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
   'too_easy',
   'just_right',
@@ -304,7 +305,7 @@ function parseMatchesQuery(req: Request): AdminMatchesQuery {
     if (!VALID_GAME_MODES.has(modeStr as CustomGameMode)) {
       throw new ValidationError(
         'INVALID_QUERY',
-        `Invalid mode '${modeStr}'; expected standard, moba, or td`,
+        `Invalid mode '${modeStr}'; expected one of ${CUSTOM_GAME_MODES.join(', ')}`,
       );
     }
     mode = modeStr as CustomGameMode;
@@ -1206,7 +1207,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
           ) {
             throw new ValidationError(
               'INVALID_QUERY',
-              `Invalid mode '${modeStr}'; expected all, standard, moba, or td`,
+              `Invalid mode '${modeStr}'; expected all or one of ${CUSTOM_GAME_MODES.join(', ')}`,
             );
           }
           mode = modeStr as CustomGameMode | 'all';

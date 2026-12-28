@@ -177,6 +177,7 @@ export function buildResumeFrameCommand(
 function formatModeBadge(mode: CustomGameMode): string {
   if (mode === 'td') return 'TD';
   if (mode === 'moba') return 'MOBA';
+  if (mode === 'scav') return 'Scavenger Siege';
   return 'STD';
 }
 
@@ -199,9 +200,7 @@ export function formatLiveRoomMode(
   room: Pick<AdminLiveRoomSummary, 'mode' | 'gameMode'>,
 ): string {
   if (room.mode === 'resume' || room.gameMode === 'resume') return 'Resume';
-  if (room.gameMode === 'moba') return 'MOBA';
-  if (room.gameMode === 'td') return 'TD';
-  return 'Standard';
+  return room.gameMode === 'standard' ? 'Standard' : formatModeBadge(room.gameMode);
 }
 
 export function formatLiveRoomStatus(status: MatchStatus): string {
@@ -1392,6 +1391,7 @@ export class AdminPortal {
       el('option', { text: 'All Modes', attrs: { value: '' } }),
       el('option', { text: 'TD', attrs: { value: 'td' } }),
       el('option', { text: 'MOBA', attrs: { value: 'moba' } }),
+      el('option', { text: 'Scavenger Siege', attrs: { value: 'scav' } }),
       el('option', { text: 'Standard', attrs: { value: 'standard' } }),
     );
     modeSelect.value = this.filterMode;
@@ -2350,7 +2350,7 @@ export class AdminPortal {
       return wrap;
     }
 
-    // Standard mode
+    // Standard and Scavenger Siege share unit telemetry.
     const enabledList = (telemetry.customUnitsEnabled ?? []).join(', ') || 'None';
     wrap.append(
       el(

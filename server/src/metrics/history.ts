@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { CUSTOM_GAME_MODES } from '@within-reason/shared';
 import type { HistoryMatch, HistoryPlayer, MatchHistory, MatchSummary, MatchTelemetrySnapshot } from '@within-reason/shared';
 import type { Accounts } from '../security/accounts.js';
 import type { MatchArchiveService } from '../archive/matchArchiveService.js';
@@ -15,7 +16,8 @@ const mine = `WITH mine AS (
 )`;
 const columns = `m.match_id id, started_at started, duration_sec seconds, mode, game_mode game,
   map_name map, outcome_status status, p.result, human_player_count humans, ai_player_count bots,
-  td_difficulty difficulty, td_wave_reached wave, td_lives_remaining lives,
+  CASE WHEN game_mode='scav' THEN json_extract(mod_options_json,'$.scav_difficulty') ELSE td_difficulty END difficulty,
+  td_wave_reached wave, td_lives_remaining lives,
   moba_blue_kills blue, moba_red_kills red`;
 const from = `FROM mine JOIN matches m USING(match_id) JOIN match_participants p ON p.id=mine.slot
   WHERE ended_at IS NOT NULL AND outcome_status!='in_progress'`;
@@ -79,7 +81,7 @@ export function historyHandler(accounts: Accounts, metrics: UserMetricsService |
       const page = Number(req.query.page ?? 0);
       const mode = String(req.query.mode ?? '');
       if (!Number.isSafeInteger(page) || page < 0 || page > 1e8 ||
-          !['', 'td', 'moba', 'standard', 'resume'].includes(mode)) return res.sendStatus(400);
+          !['', ...CUSTOM_GAME_MODES, 'resume'].includes(mode)) return res.sendStatus(400);
       return res.json(historyPage(metrics, hashes, mode, page, owner));
     }
     const sessions = JSON.stringify(hashes);

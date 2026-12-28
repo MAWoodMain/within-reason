@@ -13,7 +13,13 @@ import express, {
 import multer, { MulterError } from 'multer';
 import WebSocket, { WebSocketServer } from 'ws';
 
-import { PIER_MAP, SKYFAIR_CREEPS, SKYFAIR_TOWERS, tdMapForLayout } from '@within-reason/shared';
+import {
+  CUSTOM_GAME_MODES,
+  PIER_MAP,
+  SKYFAIR_CREEPS,
+  SKYFAIR_TOWERS,
+  tdMapForLayout,
+} from '@within-reason/shared';
 import type {
   BrowserRoomMembershipSummary,
   ClientWsMessage,
@@ -64,6 +70,7 @@ import {
   TELEMETRY_FEATURE_ID,
   TIER_START_FEATURE_ID,
 } from './mutators/index.js';
+import { MODE_PACK_IDS } from './mutators/modePacks.js';
 import {
   createMatchRunnerController,
   type CustomMatchWorkerSpec,
@@ -86,7 +93,6 @@ import {
   DEFAULT_MAX_AIS_PER_WORKER,
   isMatchStatusActive,
   MOBA_MAP_NAME,
-  MOBA_MODE_PACK_ID,
   resolveNextTierStartConfig,
   RoomError,
   RoomManager,
@@ -127,14 +133,8 @@ function withSkyfairUnits(ids: string[], options: Record<string, string | null>)
   return [...selected];
 }
 
-function getModePackIdForGameMode(gameMode: CustomGameMode): string | null {
-  if (gameMode === 'moba') {
-    return MOBA_MODE_PACK_ID;
-  }
-  if (gameMode === 'td') {
-    return TD_MODE_PACK_ID;
-  }
-  return null;
+function isCustomGameMode(value: unknown): value is CustomGameMode {
+  return CUSTOM_GAME_MODES.some((mode) => mode === value);
 }
 
 export type { MatchRuntimeInfo };
@@ -1405,7 +1405,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     if (!normalized) {
       return undefined;
     }
-    if (normalized === 'standard' || normalized === 'moba' || normalized === 'td') {
+    if (isCustomGameMode(normalized)) {
       return normalized;
     }
     return 'invalid';
@@ -1422,7 +1422,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (mode === 'invalid') {
           res.status(400).json({
             error: 'INVALID_GAME_MODE',
-            message: 'mode query parameter must be "standard", "moba", or "td"',
+            message: `mode query parameter must be one of ${CUSTOM_GAME_MODES.join(', ')}`,
           });
           return;
         }
@@ -1447,7 +1447,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (mode === 'invalid') {
           res.status(400).json({
             error: 'INVALID_GAME_MODE',
-            message: 'mode query parameter must be "standard", "moba", or "td"',
+            message: `mode query parameter must be one of ${CUSTOM_GAME_MODES.join(', ')}`,
           });
           return;
         }
@@ -1524,7 +1524,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         }
 
         const roomGameMode: CustomGameMode = custom.gameMode ?? 'standard';
-        const modePackId = getModePackIdForGameMode(roomGameMode);
+        const modePackId = MODE_PACK_IDS[roomGameMode];
         const built =
           modePackId &&
           mutatorService.hasModePack(modePackId) &&
@@ -1818,23 +1818,26 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
     let gameMode: CustomGameMode = 'standard';
     if (req.body?.gameMode !== undefined) {
-      if (
-        req.body.gameMode !== 'standard' &&
-        req.body.gameMode !== 'moba' &&
-        req.body.gameMode !== 'td'
-      ) {
+      if (!isCustomGameMode(req.body.gameMode)) {
         throw new RoomError(
           'INVALID_CUSTOM_CONFIG',
-          "gameMode must be 'standard', 'moba', or 'td'",
+          `gameMode must be one of ${CUSTOM_GAME_MODES.join(', ')}`,
           400,
         );
       }
       gameMode = req.body.gameMode;
     }
     const isStandardMode = gameMode === 'standard';
-    const modePackId = getModePackIdForGameMode(gameMode);
+    const modePackId = MODE_PACK_IDS[gameMode];
     const hasModePack =
       modePackId !== null && mutatorService.hasModePack(modePackId);
+    if (gameMode === 'scav' && !hasModePack) {
+      throw new RoomError(
+        'INVALID_MUTATOR',
+        'Scavenger Siege is unavailable on this server',
+        503,
+      );
+    }
 
     const defaults = modOptionsCatalogService.resolveDefaultGameAndEngine();
     const engineVersion =
@@ -2604,7 +2607,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         const roomStateForLaunch = roomManager.getRoomState(roomId);
         const launchGameMode: CustomGameMode =
           roomStateForLaunch.customLobby?.gameMode ?? 'standard';
-        const launchModePackId = getModePackIdForGameMode(launchGameMode);
+        const launchModePackId = MODE_PACK_IDS[launchGameMode];
         if (
           roomStateForLaunch.mode === 'custom' &&
           launchModePackId &&
@@ -2821,7 +2824,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       }
       const indexFile = path.join(staticDir, 'index.html');
       if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
+        // Keep hidden parent directories of a worktree outside the URL path.
+        res.sendFile('index.html', { root: staticDir });
         return;
       }
       next();
@@ -3231,8 +3235,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               }
               const roomMode: CustomGameMode =
                 prevState.customLobby.gameMode ?? 'standard';
-              const isLockedMode = roomMode !== 'standard';
-              const modePackId = getModePackIdForGameMode(roomMode);
+              const isLockedMode = roomMode === 'moba' || roomMode === 'td';
+              const modePackId = MODE_PACK_IDS[roomMode];
               const hasModePack =
                 modePackId !== null && mutatorService.hasModePack(modePackId);
               const effectiveGameType =
@@ -4040,7 +4044,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   let mutatorSha256: string | undefined;
                   const startGameMode: CustomGameMode =
                     currentState.customLobby?.gameMode ?? 'standard';
-                  const startModePackId = getModePackIdForGameMode(startGameMode);
+                  const startModePackId = MODE_PACK_IDS[startGameMode];
                   if (
                     currentState.customLobby &&
                     startModePackId &&

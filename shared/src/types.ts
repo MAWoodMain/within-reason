@@ -1,5 +1,6 @@
 export type RoomMode = 'custom' | 'resume';
-export type CustomGameMode = 'standard' | 'moba' | 'td';
+export const CUSTOM_GAME_MODES = ['standard', 'moba', 'td', 'scav'] as const;
+export type CustomGameMode = typeof CUSTOM_GAME_MODES[number];
 export type CustomUnitMode = CustomGameMode | 'internal';
 export type MobaLaneRole = 'top' | 'jungle' | 'mid' | 'bot' | 'support';
 export type TdLayoutId = 'serpentine' | 'spiral' | 'dual_merge' | 'u_bend' | 'whaletail_pier' | 'versus';

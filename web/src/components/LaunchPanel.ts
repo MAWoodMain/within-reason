@@ -5,6 +5,7 @@ import type {
 } from '@within-reason/shared';
 
 import { ApiError, fetchLaunchPayload } from '../api.js';
+import { isScavRoom } from '../customLobbyLogic.js';
 import {
   clearChildren,
   el,
@@ -1029,7 +1030,7 @@ export class LaunchPanel {
       );
     }
 
-    if (aiSlotCount > 0) {
+    if (aiSlotCount > 0 && !isScavRoom(state)) {
       const skirmishTeamsByAlly = new Map<number, Set<number>>();
       let luaAiCount = 0;
       for (const s of state.slots) {
@@ -1104,9 +1105,11 @@ export class LaunchPanel {
             ? 'Spectating'
             : `Spectating (${slot.originalName})`
           : state.mode === 'custom'
-            ? state.customLobby?.isFfa
-              ? `FFA P${(slot.allyTeamId ?? 0) + 1}`
-              : `Team ${(slot.allyTeamId ?? 0) + 1}`
+            ? isScavRoom(state)
+              ? 'Defender'
+              : state.customLobby?.isFfa
+                ? `FFA P${(slot.allyTeamId ?? 0) + 1}`
+                : `Team ${(slot.allyTeamId ?? 0) + 1}`
             : `Seat: ${slot.originalName} (T${slot.teamId})`
         : 'Unseated';
 

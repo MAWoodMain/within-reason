@@ -887,16 +887,18 @@
   color: #ccfbf1;
 }
 
-/* Host Mode 4-Tab Strip (single row, non-color underline on aria-selected) */
+/* Host modes, with a non-color underline on aria-selected. */
 .segmented-tabs.host-mode-tabs {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  overflow-x: auto;
-  scrollbar-width: none;
+  grid-template-columns: .8fr 1.15fr 1fr 1.15fr 1fr;
 }
 
-@media (max-width: 580px) {
+@media (max-width: 695px) {
   .segmented-tabs.host-mode-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .host-mode-tabs [data-host-mode-tab='resume'] {
+    grid-column: 1 / -1;
   }
 }
 
@@ -906,8 +908,8 @@
   align-items: center;
   justify-content: center;
   gap: 0.38rem;
-  white-space: nowrap;
-  padding-inline: 0.5rem;
+  min-width: 0;
+  padding-inline: 0.25rem;
   font-size: 0.88rem;
 }
 
@@ -934,8 +936,8 @@
 
 .host-tab-label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .host-tab-badge {

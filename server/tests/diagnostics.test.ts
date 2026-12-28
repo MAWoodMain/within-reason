@@ -131,6 +131,8 @@ it('projects only selected fields, including the tactical replay, without changi
   expect(await query('--summary', '--mode', 'td')).toMatchObject({
     matches: 5, reports: [{ category: 'bug', count: 5 }], td: { towers: [{ id: 'zzz_td_twr_llt' }] },
   });
+  expect(await query('--summary', '--mode', 'scav')).toEqual({ mode: 'scav', days: 30, suppressed: true });
+  expect(await query('--list', '--mode', 'scav')).toEqual({ matches: [] });
   const { matches } = await query('--list', '--mode', 'td');
   const ref = matches[0].ref;
   expect(ref).toMatch(/^[0-9a-f]{32}$/);

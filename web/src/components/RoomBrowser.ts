@@ -51,6 +51,9 @@ export function formatPublicGameMode(room: PublicRoomSummary): string {
   if (room.gameMode === 'moba') {
     return 'MOBA';
   }
+  if (room.gameMode === 'scav') {
+    return 'Scavenger Siege';
+  }
   return 'Standard';
 }
 
@@ -568,19 +571,12 @@ export class RoomBrowserView {
       ),
     );
 
-    const modeBadgeClass =
-      room.gameMode === 'moba'
-        ? 'room-mode-badge mode-moba'
-        : room.gameMode === 'td'
-          ? 'room-mode-badge mode-td'
-          : room.mode === 'resume' || room.gameMode === 'resume'
-            ? 'room-mode-badge mode-resume'
-            : 'room-mode-badge mode-standard';
+    const mode = room.mode === 'resume' ? 'resume' : room.gameMode;
 
     const modeCell = el(
       'td',
       { className: 'room-cell-mode', attrs: { 'data-label': 'Mode' } },
-      el('span', { className: modeBadgeClass, text: modeLabel }),
+      el('span', { className: `room-mode-badge mode-${mode}`, text: modeLabel }),
     );
 
     const mapCell = el('td', {
