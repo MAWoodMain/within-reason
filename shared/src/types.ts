@@ -1,5 +1,10 @@
 export type RoomMode = 'custom' | 'resume';
-export type CustomGameMode = 'standard' | 'moba' | 'td';
+const CUSTOM_GAME_MODES = ['standard', 'moba', 'td', 'siege'] as const;
+export type CustomGameMode = (typeof CUSTOM_GAME_MODES)[number];
+export function isCustomGameMode(value: unknown): value is CustomGameMode {
+  return CUSTOM_GAME_MODES.some(mode => mode === value);
+}
+
 export type CustomUnitMode = CustomGameMode | 'internal';
 export type MobaLaneRole = 'top' | 'jungle' | 'mid' | 'bot' | 'support';
 export type TdLayoutId = 'serpentine' | 'spiral' | 'dual_merge' | 'u_bend' | 'whaletail_pier' | 'versus';

@@ -11,6 +11,7 @@ import (
 
 func TestSettingsModes(t *testing.T) {
 	for id, want := range map[string]string{
+		"raptor-siege": "siege", "raptor-siege-plus-123": "siege",
 		"tower-defense": "td", "tower-defense-plus-123": "td", "moba-rift": "moba", "moba-rift-plus-abc": "moba",
 		"tower-defense-invalid": "standard", "custom-units": "standard", "../../": "standard",
 	} {
@@ -89,6 +90,14 @@ func TestGameSettingsLifecycle(t *testing.T) {
 	start(td, "td")
 	check(td, widgetFile("td", false), "TD HUD")
 	check(td, "uikeys.txt", "TD keys")
+	siege := t.TempDir()
+	finish = start(siege, "siege")
+	check(siege, "uikeys.txt", "bar")
+	write(siege, widgetConfig, "siege HUD")
+	finish()
+	next := t.TempDir()
+	start(next, "siege")
+	check(next, widgetFile("siege", false), "siege HUD")
 	start(offline, "standard")
 	check(offline, "uikeys.txt", "regular")
 	set("off")
