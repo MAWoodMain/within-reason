@@ -325,6 +325,51 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const wsBaseUrl = `ws://127.0.0.1:${addr.port}`;
     return { ...appObj, baseUrl, wsBaseUrl, tmpDir };
   }
+  it('launches a solo Hell Raptors match with the last lobby changes and the advertised pack', async () => {
+    const starts: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      matchController: {
+        async startMatch(ctx) {
+          starts.push(ctx);
+          ctx.emitStatus('WAITING_FOR_CLIENTS', 'Ready');
+        },
+        async stopMatch() {},
+      },
+    });
+    const response = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-host-secret': HOST_SECRET },
+      body: JSON.stringify({ mode: 'custom', gameMode: 'siege', passcode: 'siege' }),
+    });
+    expect(response.status).toBe(201);
+    const { roomId, hostToken, state } = await response.json() as {
+      roomId: string; hostToken: string; state: RoomState;
+    };
+    expect(state.customLobby?.mapName).toBe('Full Metal Plate 1.7');
+    const host = await connectWs(`${wsBaseUrl}/ws?room=${roomId}&token=${encodeURIComponent(hostToken)}`);
+    cleanups.push(() => host.ws.close());
+    await host.waitForMessage(m => m.type === 'room_state');
+    const changed = host.waitNextMessage(m =>
+      m.type === 'room_state' && m.state.customLobby?.modOptions.siege_queens === '7');
+    host.ws.send(JSON.stringify({
+      type: 'set_mod_options',
+      updates: { siege_preset: 'easy', siege_queens: '7', siege_waves: 'air', tweakdefs: 'ignored' },
+    }));
+    await changed;
+    const waiting = host.waitNextMessage(m => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS');
+    host.ws.send(JSON.stringify({ type: 'start_match' }));
+    await waiting;
+    expect(starts).toHaveLength(1);
+    const { customMutatorArchives, customScriptInput } = starts[0];
+    expect(customMutatorArchives).toHaveLength(1);
+    expect(customMutatorArchives![0].gameType).toBe(state.customLobby!.mutators![0].gameType);
+    expect(customScriptInput!.ais).toMatchObject([{ shortName: 'RaptorsAI' }]);
+    expect(customScriptInput!.modOptions).toMatchObject({
+      raptor_difficulty: 'normal', raptor_queen_count: '7', siege_waves: 'air',
+    });
+    expect(customScriptInput!.modOptions).not.toHaveProperty('tweakdefs');
+  });
+
 
   it('creates custom room, auto-seats joining player on Team 2, enforces unique sanitized names, and serves launch/minimap/guards', async () => {
     const { baseUrl, roomManager } = await startCustomTestApp();

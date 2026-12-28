@@ -96,6 +96,7 @@ export function siegeModOptions(input: Options): Options {
     ...options,
     raptor_difficulty: easy ? 'normal' : 'epic',
     raptor_raptorstart: 'initialbox',
+    draft_mode: 'disabled',
     raptor_endless: '0',
     raptor_queen_count: options.siege_queens,
     raptor_queentimemult: '1.3',

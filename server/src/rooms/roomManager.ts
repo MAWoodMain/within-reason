@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 
 import {
   enabledFactions,
+  isCustomGameMode,
   type AiKind,
   type CustomAllyTeamConfig,
   type CustomGameMode,
@@ -26,7 +27,10 @@ import {
   type StartBoxPoint,
   type StartBoxRect,
   type StartPosType,
+  normalizeSiegeOptions,
   parseTdCsvList,
+  siegeModOptions,
+  SIEGE_MODE_PACK_ID,
   TIER_START_ECO_SCALE_MAX,
   TIER_START_ECO_SCALE_MIN,
   TIER_START_REQUIRED_T4_UNITS,
@@ -98,7 +102,32 @@ const MOBA_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
     startBox: { left: 0.75, top: 0, right: 1, bottom: 0.25 },
   },
 ];
-export { TD_DEFAULT_MOD_OPTIONS, TD_MAP_FILE_NAME, TD_MAP_NAME, TD_MODE_PACK_ID };
+export { SIEGE_MODE_PACK_ID, TD_DEFAULT_MOD_OPTIONS, TD_MAP_FILE_NAME, TD_MAP_NAME, TD_MODE_PACK_ID };
+const SIEGE_BOT_ERROR = 'Hell Raptors adds the Raptor opponent automatically and does not allow other bots';
+
+function validateSiegeSetup(config: {
+  isFfa?: boolean;
+  startPosType?: StartPosType;
+  allyTeams?: CustomAllyTeamConfig[];
+  startBoxPresetIndex?: number | null;
+  startBoxesSetEncoded?: string | null;
+  tierStart?: TierStartConfig | null;
+  enabledCustomUnits?: string[] | null;
+}): void {
+  if (
+    config.isFfa ||
+    config.allyTeams !== undefined ||
+    config.startBoxPresetIndex != null ||
+    config.startBoxesSetEncoded != null ||
+    (config.startPosType !== undefined && config.startPosType !== 2)
+  ) {
+    throw new RoomError('SIEGE_LOCKED', 'All Hell Raptors players start together in the west', 400);
+  }
+  if (config.tierStart != null || config.enabledCustomUnits?.length) {
+    throw new RoomError('SIEGE_LOCKED', 'Disable Tier Start and custom units to play Hell Raptors', 400);
+  }
+}
+
 const TD_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
   {
     allyTeamId: 0,
@@ -405,12 +434,12 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
 }
 
 function validateGameMode(raw: unknown): CustomGameMode {
-  if (raw === 'standard' || raw === 'moba' || raw === 'td') {
+  if (isCustomGameMode(raw)) {
     return raw;
   }
   throw new RoomError(
     'INVALID_CUSTOM_CONFIG',
-    "gameMode must be 'standard', 'moba', or 'td'",
+    "gameMode must be 'standard', 'moba', 'td', or 'siege'",
     400,
   );
 }
@@ -1664,6 +1693,8 @@ export class RoomManager {
         : 'standard';
     const isMoba = gameMode === 'moba';
     const isTd = gameMode === 'td';
+    const isSiege = gameMode === 'siege';
+    if (isSiege) validateSiegeSetup(options);
 
     const engineVersion =
       typeof options.engineVersion === 'string'
@@ -1683,7 +1714,9 @@ export class RoomManager {
         }
       : isTd
         ? { ...TD_DEFAULT_MOD_OPTIONS, ...rawModOptions }
-        : rawModOptions;
+        : isSiege
+          ? normalizeSiegeOptions(rawModOptions)
+          : rawModOptions;
     if (isTd) {
       modOptions.td_prep_seconds = rawModOptions.td_prep_seconds ?? tdPrepSecondsDefault(modOptions.td_variant);
       applyTdRules(modOptions, rawModOptions);
@@ -1738,7 +1771,9 @@ export class RoomManager {
       ? cloneMobaLockedAllyTeams()
       : isTd
         ? cloneTdLockedAllyTeams(modOptions.td_variant === 'versus')
-        : this.normalizeAllyTeamsInput(options.allyTeams);
+        : isSiege
+          ? [{ allyTeamId: 0, name: 'Defenders', startBox: generateDefaultStartBox(0, 2) }]
+          : this.normalizeAllyTeamsInput(options.allyTeams);
     const mapOptions = options.mapOptions
       ? validateOptionMap(options.mapOptions, 'mapOptions')
       : {};
@@ -1795,6 +1830,9 @@ export class RoomManager {
           'Tower Defense does not support player-side AI bots',
           400,
         );
+      }
+      if (isSiege && options.initialBots.length > 0) {
+        throw new RoomError('SIEGE_LOCKED', SIEGE_BOT_ERROR, 400);
       }
       if (1 + options.initialBots.length > MAX_VALID_PLAYER_NUM) {
         throw new RoomError(
@@ -1950,7 +1988,9 @@ export class RoomManager {
           ? "Summoner's Rift MOBA"
           : isTd
             ? `Tower Defense (${modOptions.td_variant === 'versus' ? 'Versus' : 'Co-op'})`
-            : `${hostDisplayName}'s Custom Lobby`;
+            : isSiege
+              ? 'Hell Raptors'
+              : `${hostDisplayName}'s Custom Lobby`;
 
     const roomId = crypto.randomBytes(6).toString('hex');
     const hostMemberId = crypto.randomBytes(8).toString('hex');
@@ -2011,8 +2051,9 @@ export class RoomManager {
       startPosType,
       isFfa,
       allyTeams,
-      startBoxPresetIndex:
-        options.startBoxPresetIndex !== undefined
+      startBoxPresetIndex: isSiege
+        ? null
+        : options.startBoxPresetIndex !== undefined
           ? options.startBoxPresetIndex
           : 0,
       ...(startBoxesSetEncoded ? { startBoxesSetEncoded } : {}),
@@ -3094,6 +3135,8 @@ export class RoomManager {
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'siege') validateSiegeSetup(patch);
+
     if (custom.gameMode === 'moba') {
       if (patch.tierStart !== undefined && patch.tierStart !== null) {
         throw new RoomError(
@@ -3207,7 +3250,7 @@ export class RoomManager {
     if (isTdVersus(custom)) requireTdVersusBuiltInUnits(nextEnabledUnits);
 
     const nextTierStart =
-      custom.gameMode === 'moba' || custom.gameMode === 'td'
+      custom.gameMode === 'moba' || custom.gameMode === 'td' || custom.gameMode === 'siege'
         ? undefined
         : resolveNextTierStartConfig(
             custom.tierStart,
@@ -3245,6 +3288,9 @@ export class RoomManager {
       const mapChanged = nextMapName !== custom.mapName;
       custom.mapName = nextMapName;
       if (mapChanged) {
+        if (custom.gameMode === 'siege' && patch.mapFileName === undefined) {
+          delete custom.mapFileName;
+        }
         if (patch.startBoxPresetIndex === undefined) {
           custom.startBoxPresetIndex = null;
         }
@@ -3446,7 +3492,9 @@ export class RoomManager {
       );
     }
 
-    const next: Record<string, string> = replaceAll
+    const changedSiegePreset = custom.gameMode === 'siege' &&
+      updates.siege_preset !== undefined && updates.siege_preset !== custom.modOptions.siege_preset;
+    const next: Record<string, string> = replaceAll || changedSiegePreset
       ? {}
       : { ...custom.modOptions };
 
@@ -3534,7 +3582,7 @@ export class RoomManager {
         }
       }
     }
-    custom.modOptions = next;
+    custom.modOptions = custom.gameMode === 'siege' ? normalizeSiegeOptions(next) : next;
     reconcileHumanFactions(custom, room.slots);
 
     if (presetName !== undefined) {
@@ -3562,6 +3610,9 @@ export class RoomManager {
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'siege') {
+      throw new RoomError('SIEGE_LOCKED', 'Hell Raptors uses one allied team for defenders', 400);
+    }
     if (custom.gameMode === 'moba') {
       throw new RoomError(
         'MOBA_LOCKED',
@@ -3679,6 +3730,9 @@ export class RoomManager {
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'siege') {
+      throw new RoomError('SIEGE_LOCKED', SIEGE_BOT_ERROR, 400);
+    }
     if (custom.gameMode === 'td') {
       throw new RoomError(
         'TD_LOCKED',
@@ -3871,6 +3925,8 @@ export class RoomManager {
           400,
         );
       }
+    } else if (custom.gameMode === 'siege' && allyTeamId !== 0) {
+      throw new RoomError('SIEGE_LOCKED', 'Hell Raptors only allows players on the defender team', 400);
     } else if (custom.gameMode === 'td') {
       if (allyTeamId !== 0) {
         throw new RoomError(
@@ -4584,7 +4640,9 @@ export class RoomManager {
       }
     }
 
-    const modOptions: Record<string, string> = { ...custom.modOptions };
+    const modOptions = custom.gameMode === 'siege'
+      ? siegeModOptions(custom.modOptions)
+      : { ...custom.modOptions };
 
     if (custom.gameMode === 'moba') {
       modOptions.deathmode = 'neverend';
@@ -4759,6 +4817,25 @@ export class RoomManager {
       modOptions.td_player_team = '0';
       modOptions.td_creep_team = String(creepTeamId);
       if (tdVersus) room.nextTdVersusSpectatorNum = nextPlayerNum;
+    } else if (custom.gameMode === 'siege') {
+      // Each defender keeps a separate commander. The first defender hosts the
+      // native Lua opponent, which never needs a skirmish worker or lobby slot.
+      const hostPlayerNum = teams[0].teamLeader;
+      teams.push({
+        teamId: nextTeamId,
+        allyTeamId: 1,
+        teamLeader: hostPlayerNum,
+        rgbColor: [0.95, 0.22, 0.24],
+        side: 'Cortex',
+        handicap: 0,
+      });
+      ais.push({
+        aiIndex,
+        name: 'Hell Raptors',
+        shortName: 'RaptorsAI',
+        hostPlayerNum,
+        teamId: nextTeamId,
+      });
     } else if (custom.tierStart) {
       modOptions.zzz_tier_start_tier = custom.tierStart.tier;
       modOptions.zzz_tier_start_eco_scale = String(custom.tierStart.ecoScale);
@@ -4822,6 +4899,9 @@ export class RoomManager {
         ? { startBoxesSetEncoded: custom.startBoxesSetEncoded }
         : {}),
     };
+    if (custom.gameMode === 'siege') {
+      customScriptInput.allyTeams.push({ allyTeamId: 1, startBox: generateDefaultStartBox(1, 2) });
+    }
 
     return {
       hostPort: room.activeHostPort ?? room.hostPort,
@@ -5229,6 +5309,7 @@ export class RoomManager {
       if (room.customLobby.gameMode === 'td') {
         return `Tower Defense (${isTdVersus(room.customLobby) ? 'Versus' : 'Co-op'})`;
       }
+      if (room.customLobby.gameMode === 'siege') return 'Hell Raptors';
       if (room.customLobby.mapName.trim().length > 0) {
         return room.customLobby.mapName.trim();
       }

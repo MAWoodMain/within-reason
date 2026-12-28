@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import {
   CUSTOM_FACTIONS,
+  SIEGE_MODE_PACK_ID,
   TD_BUILTIN_CREEPS,
   type BarMutatorCatalogEntry,
   type BarMutatorUnitOption,
@@ -1800,6 +1801,7 @@ export class MutatorService {
   }
 
   listUnits(gameMode?: CustomGameMode): BarMutatorUnitSummary[] {
+    if (gameMode === 'siege') return [];
     const unitIndex = this.buildUnitIndex(this.discoverPacks());
     const out: BarMutatorUnitSummary[] = [];
     for (const entry of unitIndex.values()) {
@@ -2213,6 +2215,9 @@ export class MutatorService {
     if (!Array.isArray(unitIds)) {
       throw new Error('unitIds must be an array');
     }
+    if (gameMode === 'siege' && unitIds.length > 0) {
+      throw new Error('Hell Raptors does not support custom units');
+    }
     const unitIndex = this.buildUnitIndex(this.discoverPacks());
     const seen = new Set<string>();
     for (const rawId of unitIds) {
@@ -2552,6 +2557,14 @@ export class MutatorService {
       throw new Error(
         `Mutator pack "${modePackId}" is not a mode pack (kind="${modePack.kind}")`,
       );
+    }
+
+    // The siege gadgets require a RaptorsAI opponent and a stock unit roster.
+    if (modePackId === SIEGE_MODE_PACK_ID) {
+      if (gameMode !== undefined && gameMode !== 'siege') {
+        throw new Error('The Hell Raptors pack requires Hell Raptors mode');
+      }
+      gameMode = 'siege';
     }
 
     const sortedExtraUnitIds =

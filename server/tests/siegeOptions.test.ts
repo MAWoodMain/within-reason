@@ -51,7 +51,7 @@ describe('Hell Raptors settings', () => {
       startmetal: '0', tweakdefs: 'untrusted',
     });
     expect(engine).toMatchObject({
-      raptor_difficulty: 'epic', raptor_queen_count: '20', raptor_graceperiodmult: '3',
+      draft_mode: 'disabled', raptor_difficulty: 'epic', raptor_queen_count: '20', raptor_graceperiodmult: '3',
       raptor_queentimemult: '1.3', raptor_spawncountmult: '2', raptor_endless: '0',
       startmetal: '10000', startenergy: '10000', commanderbuildersenabled: 'enabled',
       multiplier_resourceincome: '1.8', multiplier_buildpower: '2.5', multiplier_builddistance: '3',

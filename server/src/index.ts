@@ -13,7 +13,7 @@ import express, {
 import multer, { MulterError } from 'multer';
 import WebSocket, { WebSocketServer } from 'ws';
 
-import { PIER_MAP, SKYFAIR_CREEPS, SKYFAIR_TOWERS, tdMapForLayout } from '@within-reason/shared';
+import { isCustomGameMode, PIER_MAP, SKYFAIR_CREEPS, SKYFAIR_TOWERS, tdMapForLayout } from '@within-reason/shared';
 import type {
   BrowserRoomMembershipSummary,
   ClientWsMessage,
@@ -90,6 +90,7 @@ import {
   resolveNextTierStartConfig,
   RoomError,
   RoomManager,
+  SIEGE_MODE_PACK_ID,
   TD_MODE_PACK_ID,
   timingSafeEqualStrings,
   validateAiSlotInputs,
@@ -133,6 +134,9 @@ function getModePackIdForGameMode(gameMode: CustomGameMode): string | null {
   }
   if (gameMode === 'td') {
     return TD_MODE_PACK_ID;
+  }
+  if (gameMode === 'siege') {
+    return SIEGE_MODE_PACK_ID;
   }
   return null;
 }
@@ -1405,10 +1409,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     if (!normalized) {
       return undefined;
     }
-    if (normalized === 'standard' || normalized === 'moba' || normalized === 'td') {
-      return normalized;
-    }
-    return 'invalid';
+    return isCustomGameMode(normalized) ? normalized : 'invalid';
   };
 
   app.get(
@@ -1422,7 +1423,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (mode === 'invalid') {
           res.status(400).json({
             error: 'INVALID_GAME_MODE',
-            message: 'mode query parameter must be "standard", "moba", or "td"',
+            message: 'mode query parameter must be "standard", "moba", "td", or "siege"',
           });
           return;
         }
@@ -1447,7 +1448,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (mode === 'invalid') {
           res.status(400).json({
             error: 'INVALID_GAME_MODE',
-            message: 'mode query parameter must be "standard", "moba", or "td"',
+            message: 'mode query parameter must be "standard", "moba", "td", or "siege"',
           });
           return;
         }
@@ -1818,14 +1819,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
     let gameMode: CustomGameMode = 'standard';
     if (req.body?.gameMode !== undefined) {
-      if (
-        req.body.gameMode !== 'standard' &&
-        req.body.gameMode !== 'moba' &&
-        req.body.gameMode !== 'td'
-      ) {
+      if (!isCustomGameMode(req.body.gameMode)) {
         throw new RoomError(
           'INVALID_CUSTOM_CONFIG',
-          "gameMode must be 'standard', 'moba', or 'td'",
+          "gameMode must be 'standard', 'moba', 'td', or 'siege'",
           400,
         );
       }
@@ -1835,6 +1832,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const modePackId = getModePackIdForGameMode(gameMode);
     const hasModePack =
       modePackId !== null && mutatorService.hasModePack(modePackId);
+    if (gameMode === 'siege' && !hasModePack) {
+      throw new RoomError('INVALID_MUTATOR', 'Hell Raptors mode pack is unavailable', 400);
+    }
 
     const defaults = modOptionsCatalogService.resolveDefaultGameAndEngine();
     const engineVersion =
@@ -1855,7 +1855,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             : tdMapForLayout(req.body?.modOptions?.td_layout).name
           : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
             ? req.body.mapName.trim()
-            : 'Supreme Isthmus v2.1';
+            : gameMode === 'siege' ? 'Full Metal Plate 1.7' : 'Supreme Isthmus v2.1';
 
     let pendingEnabledUnits: string[] | undefined;
     let pendingPackIds: string[] | undefined;
@@ -2068,7 +2068,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         typeof req.body?.presetName === 'string'
           ? req.body.presetName
           : undefined,
-      mutators: Array.isArray(req.body?.mutators)
+      mutators: gameMode !== 'siege' && Array.isArray(req.body?.mutators)
         ? req.body.mutators
         : undefined,
       ...(pendingEnabledUnits !== undefined
@@ -3246,10 +3246,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 msg.tierStart !== null
               ) {
                 throw new RoomError(
-                  roomMode === 'td' ? 'TD_LOCKED' : 'MOBA_LOCKED',
-                  roomMode === 'td'
-                    ? 'Tier Start is not supported in Tower Defense mode'
-                    : 'Tier Start is not supported in MOBA mode',
+                  `${roomMode.toUpperCase()}_LOCKED`,
+                  `Tier Start is not supported in ${roomMode === 'td' ? 'Tower Defense' : roomMode === 'siege' ? 'Hell Raptors' : 'MOBA'} mode`,
                   400,
                 );
               }
