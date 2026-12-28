@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   normalizePlayerKey,
   evaluateTdStandardRules,
+  SIEGE_MODE_PACK_ID,
   TD_DEFAULT_MOD_OPTIONS,
   type MatchArchiveMeta,
   type MatchArchivePlayer,
@@ -314,6 +315,13 @@ export class UserMetricsService {
     const units = s.enabledCustomUnits ?? [];
     const opts = clean(m.modOptions);
     const td = m.gameMode === 'td';
+    // Imported archives may only identify the pack through the engine game type.
+    const pack = {
+      td: { id: 'tower-defense', version: /\b(td-v[\w.-]+)$/ },
+      moba: { id: 'moba-rift', version: /\b(moba-v[\w.-]+)$/ },
+      siege: { id: SIEGE_MODE_PACK_ID, version: /\b(siege-v[\w.-]+)$/ },
+      standard: null,
+    }[m.gameMode];
     const defaults = { ...TD_DEFAULT_MOD_OPTIONS, ...opts };
     const modifiers = td
       ? evaluateTdStandardRules(
@@ -332,20 +340,14 @@ export class UserMetricsService {
       map_name: m.mapName,
       engine_version: m.engineVersion,
       game_type: s.baseGameType ?? m.gameType,
-      mode_pack_id:
-        s.modePackId ??
-        (td ? 'tower-defense' : m.gameMode === 'moba' ? 'moba-rift' : null),
+      mode_pack_id: s.modePackId ?? pack?.id,
       mode_pack_version:
         s.modePackVersion ??
-        (m.gameMode === 'standard'
-          ? null
-          : (m.gameType?.match(
-              td ? /\b(td-v[\w.-]+)$/ : /\b(moba-v[\w.-]+)$/,
-            )?.[1] ?? 'legacy-unknown')),
+        (pack ? (m.gameType?.match(pack.version)?.[1] ?? 'legacy-unknown') : null),
       git_sha: m.gitSha,
       mutator_archive_id: m.mutatorArchiveId,
       mutator_sha256: m.mutatorSha256,
-      preset_name: s.presetName,
+      preset_name: m.gameMode === 'siege' ? opts.siege_preset : s.presetName,
       is_ffa: Number(!!s.isFfa),
       start_pos_type: s.startPosType,
       tier_start_tier: s.tierStart?.tier,

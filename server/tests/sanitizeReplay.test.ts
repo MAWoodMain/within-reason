@@ -2,9 +2,9 @@ import { deflateSync, gzipSync, gunzipSync, inflateSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { sanitizeReplay, maskReplayForLocalPlayback } from '../src/analyzer/sanitizeReplay.js';
 
-function fixture(extra: Buffer[] = []) {
+function fixture(extra: Buffer[] = [], gameType = 'Hell Raptors siege-v1') {
   const script = Buffer.from([
-    '[game]', '{', 'hostip=secret;', 'server_match_id=secret;', '[player0]', '{',
+    '[game]', '{', `gametype=${gameType};`, 'hostip=secret;', 'server_match_id=secret;', '[player0]', '{',
     'name=Zephyr;', 'accountid=secret;', 'password=private-password;', 'skill=private-rating;',
     'countrycode=private-region;', 'team=0;', '}', '[modoptions]', '{',
     'tweakdefs=secret;', 'date_year=2026;', 'draft_mode=secret;', 'secret=1;', '}', '}',
@@ -40,6 +40,7 @@ it('rewrites both scripts, aliases late joins, removes opaque messages and prese
   const compressed = raw.subarray(offset + 5,offset + 5 + raw.readUInt16LE(offset+3));
   expect(inflateSync(compressed)).toEqual(script);
   expect(script.toString()).toContain('name=Pilot_0;');
+  expect(script.toString()).toContain('gametype=Hell Raptors siege-v1;');
   expect(raw.includes('Pilot_1')).toBe(true);
   for (const value of ['secret','Zephyr','Breeze']) expect(raw.includes(value)).toBe(false);
   let pos = offset - 8;
@@ -52,6 +53,7 @@ it('rewrites both scripts, aliases late joins, removes opaque messages and prese
 });
 
 it('rejects unknown packets, malformed game-over teams and unknown trailer content', async () => {
+  await expect(sanitizeReplay(fixture([], 'Hell Raptors siege-v1 secret'))).rejects.toThrow();
   await expect(sanitizeReplay(fixture([Buffer.from([245])]))).rejects.toThrow();
   await expect(sanitizeReplay(fixture([Buffer.from([30,4,0,6])]))).rejects.toThrow();
   await expect(sanitizeReplay(gzipSync(Buffer.concat([gunzipSync(fixture()),Buffer.from('leak')])))).rejects.toThrow();

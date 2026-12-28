@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { isCustomGameMode } from '@within-reason/shared';
 import type {
   CustomGameMode,
   LastCompletedMatchReportRef,
@@ -42,7 +43,6 @@ const VALID_REPORT_CATEGORIES = new Set<MatchReportCategory>([
   'lag',
   'note',
 ]);
-const VALID_GAME_MODES = new Set<CustomGameMode>(['standard', 'moba', 'td']);
 
 export interface MatchArchiveStartMetadata {
   settings?: Settings;
@@ -512,12 +512,9 @@ export function parseLuaTelemetryMessage(
 
   const rawGameMode =
     typeof parsed.gameMode === 'string'
-      ? (parsed.gameMode.trim().toLowerCase() as CustomGameMode)
+      ? parsed.gameMode.trim().toLowerCase()
       : undefined;
-  const gameMode: CustomGameMode =
-    rawGameMode && VALID_GAME_MODES.has(rawGameMode)
-      ? rawGameMode
-      : defaultGameMode;
+  const gameMode = isCustomGameMode(rawGameMode) ? rawGameMode : defaultGameMode;
 
   const updatedAt =
     typeof parsed.updatedAt === 'string' &&
@@ -1126,7 +1123,10 @@ export class MatchReportingSession {
 
     let result: MatchArchiveOutcome['result'];
     const rawTelemetryOutcome = this.latestTelemetry?.outcome?.toLowerCase();
-    if (
+    if (this.metadata.gameMode === 'siege' && this.gameOver && effectiveWinningAllyTeams.length) {
+      // Hell Raptors always puts all human players on ally team zero.
+      result = effectiveWinningAllyTeams.includes(0) ? 'victory' : 'defeat';
+    } else if (
       rawTelemetryOutcome === 'victory' ||
       rawTelemetryOutcome === 'defeat' ||
       rawTelemetryOutcome === 'draw'
@@ -1201,6 +1201,9 @@ export class MatchReportingSession {
     }
 
     if (this.gameOver) {
+      if (this.metadata.gameMode === 'siege' && (outcome.result === 'victory' || outcome.result === 'defeat')) {
+        return `${outcome.result === 'victory' ? 'Victory' : 'Defeat'} (${formatMatchClock(durationSec)})`;
+      }
       if (outcome.result === 'draw') {
         return `Draw (${formatMatchClock(durationSec)})`;
       }

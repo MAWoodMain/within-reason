@@ -1,7 +1,7 @@
 function gadget:GetInfo()
 	return {
 		name = "Within Reason Passive Telemetry",
-		desc = "Collects passive balance telemetry (Standard, TD, MOBA) and dispatches deterministic WR_TELEMETRY payloads.",
+		desc = "Collects passive balance telemetry and dispatches deterministic WR_TELEMETRY payloads.",
 		author = "Within Reason",
 		date = "2026",
 		license = "GNU GPL, v2 or later",
@@ -154,7 +154,7 @@ if gadgetHandler:IsSyncedCode() then
 	--------------------------------------------------------------------------------
 	-- Telemetry State & Emission
 	--------------------------------------------------------------------------------
-	local isStandardMode = false
+	local unitStatsMode
 	local customUnitsEnabled = {}
 	local customUnitsBuiltCount = 0
 
@@ -208,9 +208,12 @@ if gadgetHandler:IsSyncedCode() then
 		local modOpts = (spGetModOptions and spGetModOptions()) or {}
 		local isTd = tostring(modOpts.td_mode or "") == "1"
 		local isMoba = tostring(modOpts.moba_mode or "") == "1"
-		isStandardMode = (not isTd) and (not isMoba)
-
-		if isStandardMode then initTeamStats() end
+		-- TD and MOBA emit their own snapshots. Hell Raptors uses the same
+		-- per-team unit counters as standard games, plus its siege objectives.
+		if not isTd and not isMoba then
+			unitStatsMode = modOpts.siege_preset and "siege" or "standard"
+			initTeamStats()
+		end
 		customUnitsEnabled = collectCustomUnitsEnabled()
 		customUnitsBuiltCount = 0
 
@@ -235,7 +238,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:UnitCreated(unitID, unitDefID, unitTeam)
-		if not isStandardMode then
+		if unitStatsMode ~= "standard" then
 			return
 		end
 		local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
@@ -260,7 +263,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:GameOver(winningAllyTeams)
-		if not isStandardMode then
+		if not unitStatsMode then
 			return
 		end
 		local frame = mathMax(0, mathFloor(tonumber(spGetGameFrame and spGetGameFrame()) or 0))
@@ -271,13 +274,22 @@ if gadgetHandler:IsSyncedCode() then
 		local totals = {}
 		for _, stats in pairs(units) do totals[#totals + 1] = stats end
 		tableSort(totals, function(a, b) return a.team < b.team end)
+		local extra = { units = markArray(totals) }
+		if unitStatsMode == "siege" then
+			extra.siege = {
+				anger = Spring.GetGameRulesParam("siege_anger"),
+				waves = Spring.GetGameRulesParam("siege_wave_count"),
+				queensKilled = Spring.GetGameRulesParam("siege_queens_killed"),
+				bonus = Spring.GetGameRulesParam("siege_bonus"),
+			}
+		end
 		emitTelemetry({
-			gameMode = "standard",
+			gameMode = unitStatsMode,
 			gameFrame = frame,
 			durationSec = mathFloor(frame / 30),
 			winner = winner,
 			teamCount = #totals,
-			extra = { units = markArray(totals) },
+			extra = extra,
 			customUnitsEnabled = markArray(customUnitsEnabled),
 			customUnitsBuiltCount = customUnitsBuiltCount,
 		})

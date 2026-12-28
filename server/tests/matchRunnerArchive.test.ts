@@ -672,6 +672,33 @@ describe('MatchReportingSession integration with MatchArchiveService', () => {
     expect(analytics.td?.avgWaveReached).toBeNull();
   });
 
+  it.each([
+    { teams: [0], winner: 0, result: 'victory', label: 'Victory' },
+    { teams: [1], winner: 1, result: 'defeat', label: 'Defeat' },
+    { teams: [], winner: 0, result: 'victory', label: 'Victory' },
+    { teams: [], winner: null, result: 'draw', label: 'Draw' },
+  ])('reports Hell Raptors from the allied side for $teams and winner $winner', async ({ teams, winner, result, label }) => {
+    const archiveService = new MatchArchiveService({ archiveDir: makeTempDir('wr-archive-siege-') });
+    const session = new MatchReportingSession({
+      archiveService,
+      metadata: {
+        roomId: 'siege', roomMode: 'custom', gameMode: 'siege',
+        mapName: 'Field', engineVersion: '2026.09.03', gameType: 'Hell Raptors siege-v1',
+        players: [{ name: 'Alice', teamId: 0, allyTeamId: 0, isSpectator: false }],
+      },
+    });
+    const id = await session.start();
+    session.markLive();
+    const extra = { siege: { waves: 7, anger: 100, queensKilled: 2, bonus: 25 } };
+    session.handleLuaMsg(0, 'WR_TELEMETRY:' + JSON.stringify({ gameMode: 'siege', winner, extra }));
+    session.recordGameOver(teams);
+    const summary = await session.finalize({ finalStatus: 'STOPPED' });
+    const detail = await archiveService.getMatchDetail(id!);
+    expect(detail?.meta.outcome.result).toBe(result);
+    expect(detail?.telemetry).toMatchObject({ gameMode: 'siege', extra });
+    expect(summary?.outcomeSummary).toMatch(new RegExp('^' + label));
+  });
+
   it('does not misclassify standard match as draw when SERVER_GAMEOVER has empty winningAllyTeams but telemetry.winner is set', async () => {
     const runStandardCase = async (opts: {
       gameMode?: 'standard' | 'moba';

@@ -275,7 +275,7 @@ COMMANDS:
   --help, -h                  Show this help message
 
 OPTIONS:
-  --mode <mode>               Filter by mode ('td', 'moba', 'standard')
+  --mode <mode>               Filter by mode ('td', 'moba', 'siege', 'standard')
   --has-reports               Filter matches with submitted player reports
   --has-errors                Filter matches with client errors or server desyncs
   --pinned                    Filter pinned matches

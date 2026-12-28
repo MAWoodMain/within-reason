@@ -13,6 +13,7 @@ import express, {
   type Response,
 } from 'express';
 
+import { isCustomGameMode } from '@within-reason/shared';
 import type {
   AdminLiveRoomSummary,
   AdminLiveRoomsResponse,
@@ -65,7 +66,6 @@ const DEFAULT_LIST_LIMIT = 50;
 const DEFAULT_ANALYTICS_DAYS = 14;
 const MAX_ANALYTICS_DAYS = 365;
 
-const VALID_GAME_MODES = new Set<CustomGameMode>(['standard', 'moba', 'td']);
 const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
   'too_easy',
   'just_right',
@@ -301,13 +301,13 @@ function parseMatchesQuery(req: Request): AdminMatchesQuery {
   const modeStr = parseOptionalQueryString(req.query.mode, 'mode');
   let mode: CustomGameMode | undefined;
   if (modeStr !== undefined) {
-    if (!VALID_GAME_MODES.has(modeStr as CustomGameMode)) {
+    if (!isCustomGameMode(modeStr)) {
       throw new ValidationError(
         'INVALID_QUERY',
-        `Invalid mode '${modeStr}'; expected standard, moba, or td`,
+        `Invalid mode '${modeStr}'; expected standard, moba, siege, or td`,
       );
     }
-    mode = modeStr as CustomGameMode;
+    mode = modeStr;
   }
 
   const since = parseOptionalQueryString(req.query.since, 'since');
@@ -1200,16 +1200,13 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
         const modeStr = parseOptionalQueryString(req.query.mode, 'mode');
         let mode: CustomGameMode | 'all' = 'all';
         if (modeStr !== undefined) {
-          if (
-            modeStr !== 'all' &&
-            !VALID_GAME_MODES.has(modeStr as CustomGameMode)
-          ) {
+          if (modeStr !== 'all' && !isCustomGameMode(modeStr)) {
             throw new ValidationError(
               'INVALID_QUERY',
-              `Invalid mode '${modeStr}'; expected all, standard, moba, or td`,
+              `Invalid mode '${modeStr}'; expected all, standard, moba, siege, or td`,
             );
           }
-          mode = modeStr as CustomGameMode | 'all';
+          mode = modeStr;
         }
         const days = parseOptionalIntQuery(
           req.query.days,

@@ -123,7 +123,8 @@ it('imports once, skips damaged metadata and persists independently of archives'
   }
 });
 
-import { MetricsQueries } from '../src/metrics/queries.js';
+import { MetricsQueries, validQuery } from '../src/metrics/queries.js';
+import { historyPage } from '../src/metrics/history.js';
 import { createServerApp } from '../src/index.js';
 
 it('filters scores and player aggregates by participation, mode and rule set', () => {
@@ -202,6 +203,37 @@ it('enforces admin auth, validates filters and handles encoded names', async () 
   }
 });
 
+it('filters Hell Raptors participants and records the pack, preset and allied result', () => {
+  const s = new UserMetricsService(':memory:', '');
+  const q = new MetricsQueries(s);
+  const hash = s.hash('test-session')!;
+  s.start({
+    ...match(),
+    gameMode: 'siege',
+    gameType: 'Hell Raptors siege-v1',
+    settings: {
+      players: [
+        { ...start.players[0], browserSessionHash: hash },
+        { name: 'Raptors', allyTeamId: 1, isAi: true, isSpectator: false },
+      ],
+    },
+    modOptions: { siege_preset: 'hard' },
+  });
+  s.join('game', 0, 'Cool_Player', at);
+  s.finish('game', at, 300, { status: 'completed', winningAllyTeams: [1] });
+  expect(validQuery({ mode: 'siege' })).toBe(true);
+  expect(s.db.prepare('SELECT * FROM matches').get()).toMatchObject({
+    mode_pack_id: 'raptor-siege', mode_pack_version: 'siege-v1', preset_name: 'hard',
+  });
+  expect(q.detail({ mode: 'siege' }, 'Cool Player')?.modes).toMatchObject([
+    { mode: 'siege', losses: 1, vsAi: 1 },
+  ]);
+  expect(historyPage(s, [hash], 'siege', 0).matches).toMatchObject([
+    { mode: 'siege', difficulty: 'hard', result: 'loss', bots: 1 },
+  ]);
+  expect(q.leaderboard({}).runs).toHaveLength(0);
+  s.close();
+});
 it('keeps MOBA team, AI, session and interview facts without exposing private fields', () => {
   const s = new UserMetricsService(':memory:', '');
   const hash = s.hash('private-id');

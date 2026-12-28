@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  isCustomGameMode,
   normalizePlayerKey,
   type MetricsPlayersResponse,
   type MetricsPlayerDetail,
@@ -26,10 +27,7 @@ export function validQuery(q: Query) {
   if (Object.values(q).some((v) => typeof v !== 'string' || v.length > 200))
     return false;
   if (q.sort !== undefined && !Object.hasOwn(order, q.sort)) return false;
-  if (
-    q.mode !== undefined &&
-    !['standard', 'td', 'moba', 'resume'].includes(q.mode)
-  )
+  if (q.mode !== undefined && q.mode !== 'resume' && !isCustomGameMode(q.mode))
     return false;
   if (
     q.standardRulesOnly !== undefined &&
