@@ -7,16 +7,23 @@ end
 
 local fps = Game.gameSpeed
 local cutoff = 300 * fps
+local deadline = cutoff + (scenario == "pushes" and 4 * 80 * fps or 0)
 if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(frame)
         if frame == 1 and Spring.GetMyPlayerID() == 0 then
             Spring.SendCommands("setminspeed 20", "setmaxspeed 20")
         end
-        if frame >= cutoff + fps or Spring.GetGameRulesParam("wr_openings_done") then
+        if frame >= deadline + fps or Spring.GetGameRulesParam("wr_openings_done") then
             Spring.SendCommands("quitforce")
         end
     end
     return
+end
+
+-- With --pushes, replay the forces completed at minutes 2 through 5.
+local pushes = scenario == "pushes" and VFS.Include("luarules/configs/zzz_verify_pushes.lua")
+if pushes then
+    function gadget:UnitDamaged(...) pushes.damaged(...) end
 end
 
 local function log(format, ...)
@@ -129,6 +136,13 @@ local function sample(side, frame, metal, tanks)
     local stats = Spring.GetTeamStatsHistory(side.team, latest, latest)[1]
     log("opening %s t=%ds income=%.2fm/s %.2fe/s grossMetal=%.1f stored=%.1f standingMetal=%d tanks=%d",
         side.name, frame / fps, income, energy, stats.metalProduced, stored, metal, tanks)
+    if pushes and frame >= 120 * fps then
+        pushes.capture(side, frame / fps, metal, tanks)
+        if frame == cutoff then
+            Spring.GiveOrderToUnit(side.builder, CMD.STOP, {}, {})
+            Spring.GiveOrderToUnit(side.plant, CMD.STOP, {}, {})
+        end
+    end
     if frame == cutoff then
         assert(side.assistTime, side.name .. " stalled at site " .. side.step)
         assert(side.scoutTime and side.tankTime and tanks > 0, side.name .. " vehicle production stalled")
@@ -140,6 +154,11 @@ local function sample(side, frame, metal, tanks)
 end
 
 local function run(frame)
+    if frame > cutoff then
+        local finished = pushes.tick(frame - cutoff)
+        if frame == deadline then assert(finished, "incomplete push trials") end
+        return
+    end
     for i, side in ipairs(teams) do
         if frame == 5 * fps then setup(side, i-1) end
         develop(side, frame)
@@ -152,7 +171,7 @@ local done
 function gadget:GameFrame(frame)
     if done or frame < 5 * fps or frame % 5 ~= 0 then return end
     local ok, err = pcall(run, frame)
-    if not ok or frame == cutoff then
+    if not ok or frame == deadline then
         done = true
         Spring.Echo(ok and "WR_FACTIONS PASS five vehicle openings" or ("WR_FACTIONS FAIL " .. tostring(err)))
         Spring.SetGameRulesParam("wr_openings_done", 1)

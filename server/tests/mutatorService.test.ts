@@ -95,6 +95,9 @@ it.each([
   expect(paths.includes('luarules/gadgets/zzz_wr_factions.lua')).toBe(dust || votive);
   expect(paths.includes('gamedata/sidedata.lua')).toBe(dust || votive);
   expect(paths.includes('luaui/widgets/gui_factionpicker.lua')).toBe(dust && votive);
+  expect(paths.includes('luaui/widgets/zzz_wr_buildmenu.lua')).toBe(dust || votive);
+  expect(paths.includes('gamedata/zzz_column_buildmenu.lua')).toBe(dust);
+  expect(paths.includes('gamedata/zzz_votive_buildmenu.lua')).toBe(votive);
   expect(paths.includes('language/en/zzz_faction_picker.json')).toBe(dust !== votive);
   if (dust !== votive) {
     const picker = JSON.parse(read('language/en/zzz_faction_picker.json'));

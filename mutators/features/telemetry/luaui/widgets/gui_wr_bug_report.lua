@@ -81,7 +81,6 @@ local MAX_PAYLOAD_BYTES = 3800 -- safe margin below 4096-byte server cap
 local TOAST_DURATION_SEC = 1.5
 
 local ERROR_PATTERNS = {
-	"error",
 	"cobthread",
 	"stack traceback",
 	"attempt to",
@@ -338,6 +337,11 @@ local function isErrorConsoleLine(line)
 	local low = stringLower(line)
 	if isBenignConsoleLine(low) then
 		return false
+	end
+	-- A normal unit or widget name (for example zzz_dust_terrorist)
+	-- can contain "error". Keep real messages about that unit reportable.
+	if stringFind(low, "%f[%a]error") or stringFind(low, "luaerror", 1, true) or stringFind(low, "glerror", 1, true) then
+		return true
 	end
 	for i = 1, #ERROR_PATTERNS do
 		if stringFind(low, ERROR_PATTERNS[i], 1, true) then

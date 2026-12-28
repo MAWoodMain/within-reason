@@ -2,6 +2,14 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 23:49 UTC — Familiar building order for extra factions
+<!-- fix -->
+- The classic build menu now puts Dust Column and Order buildings in the same relative order as their vanilla equivalents. The categorized grid keeps its existing layout.
+
+## 2026-12-28 23:46 UTC — Dust Column ground hits
+<!-- fix -->
+- Shells aimed at Dust Column troops, vehicles and missile sites can now hit them directly at ground level. Some shots previously passed under the target and dealt only splash damage.
+
 ## 2026-12-28 23:31 UTC — A gentler first Hell Raptors match
 <!-- improvement -->
 - New Hell Raptors lobbies start on Easy with three queens and extra income and build power. Pick Normal or higher for Epic Raptors, or load your saved setup.
@@ -62,6 +70,10 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Choose from 89 units and buildings across eight factories. Start with infantry at the Chapel, tanks at the Arsenal, aircraft at the Spire or ships at the Dock.
 - Train a Prelate at the Forge or an Archon at the Aerie to raise a Basilica. Send in Sexton assault walkers, Requiem beam tanks and four-gun Carillons.
 - Ferry troops in Ark dropships, build an offshore base with a Warden and launch Cathedral battleships from the Harbor. Protect your base with the Pall shield and Aegis missile defense.
+
+## 2026-12-28 22:16 UTC — Fewer false bug alerts
+<!-- fix -->
+- The F9 badge no longer counts the name of a Dust Column infantry unit as an error when a match loads.
 
 ## 2026-12-28 22:08 UTC — The Order of the Last Toll arrives
 <!-- feature -->

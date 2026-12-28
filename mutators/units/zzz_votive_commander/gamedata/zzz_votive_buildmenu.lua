@@ -1,0 +1,45 @@
+-- Match the classic build menu's Armada role order, including its offshore section.
+return {
+    -- Economy and construction
+    zzz_votive_mex = "armmex",
+    zzz_votive_moho = "armmoho",
+    zzz_votive_mill = "armmakr",
+    zzz_votive_mint = "armmmkr",
+    zzz_votive_vault = "armmstor",
+    zzz_votive_wind = "armwin",
+    zzz_votive_solar = "armsolar",
+    zzz_votive_reactor = "armfus",
+    zzz_votive_scribe = "armnanotc",
+    zzz_votive_chapel = "armlab",
+    zzz_votive_arsenal = "armvp",
+    zzz_votive_spire = "armap",
+    zzz_votive_forge = "armalab",
+    zzz_votive_aerie = "armaap",
+    zzz_votive_basilica = "armshltx",
+
+    -- Intelligence, defenses and strategic weapons
+    zzz_votive_radar = "armrad",
+    zzz_votive_beacon = "armarad",
+    zzz_votive_veil = "armjamt",
+    zzz_votive_pall = "armgate",
+    zzz_votive_wall = "armdrag",
+    zzz_votive_tower = "armllt",
+    zzz_votive_rampart = "armamb",
+    zzz_votive_matins = "armbrtha",
+    zzz_votive_belfry = "armrl",
+    zzz_votive_choir = "armflak",
+    zzz_votive_aegis = "armamd",
+    zzz_votive_relic = "armsilo",
+
+    -- Offshore
+    zzz_votive_font = "armuwms",
+    zzz_votive_tide = "armtide",
+    zzz_votive_current = "armuwfus",
+    zzz_votive_anchor = "armnanotcplat",
+    zzz_votive_dock = "armsy",
+    zzz_votive_harbor = "armasy",
+    zzz_votive_buoy = "armfrad",
+    zzz_votive_breakwater = "armnavaldefturret",
+    zzz_votive_halo = "armfflak",
+    zzz_votive_reef = "armtl",
+}

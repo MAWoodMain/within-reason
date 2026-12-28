@@ -196,6 +196,7 @@ function script.Killed() return 0 end
 
 
 def site(k, uid, template):
+    # Collision offsets are relative to the S3O midpoint. Keep the base on the ground.
     large = k == 15
     size = 6 if large else 4
     c, hp, sight = (9000, 5900, 620) if large else (390, 2000, 730)
@@ -242,7 +243,7 @@ def site(k, uid, template):
     metalcost={c}, energycost={c*14}, buildtime={c*20}, health={hp},
     footprintx={size}, footprintz={size}, yardmap="{' '.join(['o'*size]*size)}",
     maxslope=14, maxwaterdepth=0, sightdistance={sight}, firestate={0 if large else 2},
-    collisionvolumetype="CylY", collisionvolumeoffsets="0 {15 if large else 10} 0",
+    collisionvolumetype="CylY", collisionvolumeoffsets="0 {-7 if large else -2} 0",
     collisionvolumescales="{'90 30 90' if large else '54 20 54'}",
     explodeas="mediumBuildingExplosionGeneric", selfdestructas="mediumBuildingExplosionGenericSelfd",
     customparams={{techlevel={2 if large else 1}, unitgroup="weapon",model_author="Dust Column"}},

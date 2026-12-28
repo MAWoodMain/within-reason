@@ -13,7 +13,7 @@ Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUI
    ```
 
    Use a string for group only when importing a pre-existing catalog group. Dust Column imports its standalone Dust Column group. The composer automatically bundles Standard members without granting their build buttons to stock factories. A player explicitly enabling an individual unit still shares it. An empty named group fails composition. Never use the commander manifest group as the import group.
-4. Start with a commander, energy and metal production, a factory, a builder and an armed unit. Declare private units in the commander folder's units/ files. Each Lua file returns a table keyed by UnitDef name. Use a named build plan like [Dust Column's](../mutators/units/zzz_column_marshal/gamedata/zzz_column_plans.lua). Check every VFS.Include path in a match with only your faction enabled. Keep authoring scripts and contact sheets in source/.
+4. Start with a commander, energy and metal production, a factory, a builder and an armed unit. Declare private units in the commander folder's units/ files. Each Lua file returns a table keyed by UnitDef name. Use a named build plan like [Dust Column's](../mutators/units/zzz_column_marshal/gamedata/zzz_column_plans.lua). Check every VFS.Include path in a match with only your faction enabled. Keep authoring scripts and contact sheets in source/. [Map the buildings for both menus](#keep-basic-buildings-easy-to-find-in-both-menus) as you add them.
 5. Preserve commander semantics. See [the Marshal](../mutators/units/zzz_column_marshal/units/zzz_column_marshal.lua) for inheriting a fresh stock UnitDef. Set customparams.wr_faction to the exact side name, keep iscommander and commander armor, replace buildoptions and match the script's pieces to the model. Give private variants their own keys so stock and shared builders stay unchanged. Supply the names and descriptions of secondary UnitDefs in a distinct file under mutators/features/factions/language/en. Do not overwrite another pack's translations.
 6. Enable the new button under Extra factions in a Standard lobby with Tier Start off. Select the side on a human player slot. Enable Legion and Dust Column too. Test your faction alone and with both custom commanders and all three stock factions in the same game. Keep the optional shared unit groups off for the isolation test.
 
@@ -24,6 +24,41 @@ Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUI
 - MutatorService.appendResolvedUnitEntries composes one deterministic archive, preserving Armada, Cortex, Random and Legion in that order before appending enabled sides in registry order. Never rely on a fixed custom side index. Identical asset paths with different contents are an error.
 - [The synced gadget](../mutators/features/factions/luarules/gadgets/zzz_wr_factions.lua) restores lobby choices after BAR initializes, adds commanders to validStartUnits and handles human changeStartUnit messages until GameStart. Keep the stock spawn process. Spawning a second commander breaks game-end and commander tracking.
 - With one extra faction, the composer supplies the native BAR picker's three-letter zzz translation using the first word of the faction name (skipping a leading The) and the commander's catalog description. With multiple extras the composer ships [a paginated picker](../mutators/features/factions/luaui/widgets/gui_factionpicker.lua) instead. It reads full names from wr_faction and uses the same start-unit messages as BAR. Keep zzz translations out of individual packs. Check every faction has a distinct commander icon.
+
+## Keep basic buildings easy to find in both menus
+
+BAR has two build menus with different ordering rules. Check both when adding a faction or a building.
+
+- **Grid menu** uses categories. Keep the commander's and constructors' `buildoptions` dense. Put basic economy and factories early within their categories so they appear on the home grid.
+- **Build menu** is the classic flat grid. BAR looks up stock buildings in `luaui/configs/buildmenu_sorting.lua`. Unknown buildings otherwise fall back to internal IDs, so rearranging `buildoptions` alone leaves this menu out of order.
+
+Create `gamedata/zzz_<slug>_buildmenu.lua` inside the commander pack. Return one table mapping each buildable structure to its closest vanilla counterpart. Use the same stock faction throughout for consistent ordering. Include advanced, air, naval, defensive and imported structures, even if only one constructor can build them. Here is a minimal example.
+
+```lua
+return {
+    zzz_example_mex = "armmex",
+    zzz_example_wind = "armwin",
+    zzz_example_solar = "armsolar",
+    zzz_example_barracks = "armlab",
+    zzz_example_motor_pool = "armvp",
+    zzz_example_airstrip = "armap",
+}
+```
+
+See [Dust Column](../mutators/units/zzz_column_marshal/gamedata/zzz_column_buildmenu.lua) and [the Order](../mutators/units/zzz_votive_commander/gamedata/zzz_votive_buildmenu.lua) for complete examples. The [shared widget](../mutators/features/factions/luaui/widgets/zzz_wr_buildmenu.lua) discovers these files in the selected packs. It uses the running game's stock order and rearranges only mapped building slots in the classic menu. Use unit names instead of numeric positions. Factions with different rosters will have different absolute slots. Leave stock files and the shared widget alone when adding a faction.
+
+After building, run both rendered checks in a graphical session.
+
+```sh
+npm run verify:factions -- --classic
+npm run verify:factions -- --grid
+```
+
+The classic run loads all registered factions, checks their mappings against BAR and walks each commander's build tree for missing buildings. Both runs select the Dust Column Marshal and Worker, train a unit and start a Motor Pool. Inspect the screenshots under the printed isolated profile. Also select your own commander and land, air and naval constructors. Check their first page against the vanilla equivalent, switch builders and place a factory. Verify that stock menus have no extra buttons.
+
+## Check hitboxes before tuning damage
+
+Recoil adds collision offsets to the S3O midpoint. For a ground unit whose collision box should begin at ground level, set its vertical offset to half the collision height minus the model midpoint Y. A 33-unit box centered at 16.5 needs zero offset. Adding another 16 units can let a level shot pass under a tank and deal only splash damage. Check the world-space bottom in Recoil, then compare direct hits against a stationary stock target at short and long range. See [the Dust Column observer](../scripts/verify-column-ballistics.lua) for a raised control and inherited variants.
 
 ## Acceptance checks
 
