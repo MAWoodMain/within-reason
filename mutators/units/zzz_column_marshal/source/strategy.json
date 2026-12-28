@@ -1,0 +1,16 @@
+{
+  "units": {
+    "names": {
+      "zzz_column_strat_still": "Scrap Still",
+      "zzz_column_strat_bazaar": "Foundry Bazaar",
+      "zzz_column_strat_umbrella": "Umbrella",
+      "zzz_column_strat_shield": "Mirage"
+    },
+    "descriptions": {
+      "zzz_column_strat_still": "Converts up to 70 surplus energy per second into 1 metal.",
+      "zzz_column_strat_bazaar": "Converts up to 600 surplus energy per second into 10.3 metal.",
+      "zzz_column_strat_umbrella": "Stockpiles interceptors to defend against nuclear strikes and SCUD barrages.",
+      "zzz_column_strat_shield": "Absorbs incoming plasma shells. Recharging draws energy."
+    }
+  }
+}

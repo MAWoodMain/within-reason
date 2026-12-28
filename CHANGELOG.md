@@ -2,10 +2,15 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 21:56 UTC — Dust Column takes to the air and sea
+- Build an Airstrip to scout, ferry troops and attack from the air. Start a fleet at the Wharf and upgrade to a Drydock for capital ships.
+- Equip your base with metal converters, a plasma shield and interceptor missiles. A Siege Engineer can build the Foundry for the Iron Caravan, Kiln and Skywarden.
+- Dust Column now has 85 units and buildings across eight factories and their construction crews. Choose it on a human slot with Tier Start off.
+
 ## 2026-12-28 21:37 UTC — Play as Dust Column
 - Standard lobbies can enable Dust Column under Extra factions. With Legion enabled, all four factions can fight in one match. Choose your faction on your player slot or before spawning.
 - Build a Barracks or Motor Pool and train a Field Worker to unlock the Arsenal and its Siege Engineers. Leave the separate Dust Column unit group off to keep those troops exclusive.
-- This land-focused playtest is for human players with Tier Start off.
+- Human players can choose Dust Column with Tier Start off.
 
 ## 2026-12-23 10:30 UTC — Recover older match history
 - If older games are missing, an admin can verify your player slot and link it to your account. Each player in a match keeps their own history.

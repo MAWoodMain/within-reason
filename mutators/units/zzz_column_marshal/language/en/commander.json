@@ -1,6 +1,6 @@
 {
   "units": {
     "names": { "zzz_column_marshal": "Column Marshal" },
-    "descriptions": { "zzz_column_marshal": "Dust Column commander. Builds Barracks and Motor Pools." }
+    "descriptions": { "zzz_column_marshal": "Dust Column commander. Builds Barracks, Motor Pools, Airstrips and Wharves." }
   }
 }

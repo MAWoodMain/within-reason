@@ -1,0 +1,14 @@
+{
+  "units": {
+    "names": {
+      "zzz_column_heavy_convoy": "Iron Caravan",
+      "zzz_column_heavy_siege": "Kiln",
+      "zzz_column_heavy_bulwark": "Skywarden"
+    },
+    "descriptions": {
+      "zzz_column_heavy_convoy": "Assault crawler with paired heavy guns and a separate close-defense turret. Needs air cover.",
+      "zzz_column_heavy_siege": "Slow mobile siege howitzer. Spot targets with radar and keep raiders away.",
+      "zzz_column_heavy_bulwark": "Radar truck with long-range anti-air missiles and a rapid-fire ground cannon."
+    }
+  }
+}

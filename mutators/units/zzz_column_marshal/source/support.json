@@ -1,0 +1,16 @@
+{
+  "units": {
+    "names": {
+      "zzz_column_support_salvager": "Magpie",
+      "zzz_column_support_relay": "Long Ear",
+      "zzz_column_support_scrambler": "Dust Devil",
+      "zzz_column_support_bridge": "Mudskipper"
+    },
+    "descriptions": {
+      "zzz_column_support_salvager": "Fast recovery truck. Repairs vehicles and reclaims wreckage but cannot construct buildings.",
+      "zzz_column_support_relay": "Light mobile radar. Scans ahead of advancing columns.",
+      "zzz_column_support_scrambler": "Tracked jammer. Hides nearby allies from enemy radar while powered.",
+      "zzz_column_support_bridge": "Amphibious construction crawler. Crosses the seabed to build a beachhead."
+    }
+  }
+}

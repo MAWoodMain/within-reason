@@ -1,0 +1,32 @@
+{
+  "units": {
+    "names": {
+      "zzz_column_sea_welder": "Welder",
+      "zzz_column_sea_skipjack": "Skipjack",
+      "zzz_column_sea_jackal": "Jackal",
+      "zzz_column_sea_needle": "Needle",
+      "zzz_column_sea_kite": "Kite",
+      "zzz_column_sea_dredger": "Dredger",
+      "zzz_column_sea_salvager": "Salvager",
+      "zzz_column_sea_stingray": "Stingray",
+      "zzz_column_sea_tempest": "Tempest",
+      "zzz_column_sea_monitor": "Monitor",
+      "zzz_column_sea_flare": "Flare",
+      "zzz_column_sea_fortress": "Fortress"
+    },
+    "descriptions": {
+      "zzz_column_sea_welder": "Construction tug. Builds offshore industry, defenses and advanced shipyards.",
+      "zzz_column_sea_skipjack": "Fast scout launch. Raids exposed coastal installations with a burst cannon.",
+      "zzz_column_sea_jackal": "Twin-gun patrol boat. Screens light vessels from surface raiders.",
+      "zzz_column_sea_needle": "Ambush submarine. Fires paired torpedoes at ships and submerged targets.",
+      "zzz_column_sea_kite": "Air defense catamaran. Protects convoys with tracking missiles.",
+      "zzz_column_sea_dredger": "Submarine hunter with long-range sonar, depth charges and a deck gun.",
+      "zzz_column_sea_salvager": "Advanced construction barge. Reclaims wrecks and repairs ships at long range.",
+      "zzz_column_sea_stingray": "Fast attack submarine. Hunts enemy subs and heavy ships at close range.",
+      "zzz_column_sea_tempest": "Radar picket. Screens fleets with flak and guided anti-air missiles.",
+      "zzz_column_sea_monitor": "Shallow-draft siege barge. Bombards shore positions with a heavy mortar.",
+      "zzz_column_sea_flare": "Rocket cruiser. Saturates surface targets with six-rocket salvos.",
+      "zzz_column_sea_fortress": "Floating citadel. Heavy broadside guns, anti-air missiles and anti-submarine torpedoes."
+    }
+  }
+}

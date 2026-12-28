@@ -1,0 +1,32 @@
+{
+  "units": {
+    "names": {
+      "zzz_column_air_rigger": "Rigger",
+      "zzz_column_air_moth": "Moth",
+      "zzz_column_air_thorn": "Thorn",
+      "zzz_column_air_shrike": "Shrike",
+      "zzz_column_air_kettle": "Kettle",
+      "zzz_column_air_lifter": "Lifter",
+      "zzz_column_air_forge": "Forge",
+      "zzz_column_air_needle": "Sidewinder",
+      "zzz_column_air_hornet": "Hornet",
+      "zzz_column_air_gull": "Gull",
+      "zzz_column_air_squall": "Squall",
+      "zzz_column_air_lantern": "Lantern"
+    },
+    "descriptions": {
+      "zzz_column_air_rigger": "Flying workshop. Builds outposts and factories, repairs and reclaims.",
+      "zzz_column_air_moth": "Cheap wire-braced scout with a survey camera and short-range radar.",
+      "zzz_column_air_thorn": "Light fighter. Two small missiles per pass, air targets only.",
+      "zzz_column_air_shrike": "Fast raiding helicopter. A chin gun cuts down exposed infantry and workers.",
+      "zzz_column_air_kettle": "Biplane bomber. Drops a string of four light bombs on surface targets.",
+      "zzz_column_air_lifter": "Tandem-rotor transport. Carries one infantry unit or light vehicle.",
+      "zzz_column_air_forge": "Heavy flying crane. Builds advanced infrastructure and repairs behind the lines.",
+      "zzz_column_air_needle": "Twin-jet interceptor. Fast pursuit and long-range anti-air missiles.",
+      "zzz_column_air_hornet": "Armored helicopter firing salvos of six rockets at ground and surface targets.",
+      "zzz_column_air_gull": "Maritime patrol plane. Sonar and paired homing torpedoes for ships and submarines.",
+      "zzz_column_air_squall": "Four-engine heavy bomber. Concentrated salvo of three large bombs.",
+      "zzz_column_air_lantern": "Slow patrol airship. Long-range radar and a local jammer mask friendly movements."
+    }
+  }
+}

@@ -4,7 +4,7 @@
   "kind": "unit",
   "category": "experimental",
   "group": "Factions",
-  "description": "Adds Dust Column to human faction choices in Standard games. Includes infantry, vehicles, field defenses and SCUD artillery. Leave the separate Dust Column unit group off for exclusive production.",
+  "description": "Adds Dust Column to human faction choices in Standard games. Build a raiding force, improvised air wing, salvage fleet and heavy siege column. Leave the separate Dust Column unit group off for exclusive production.",
   "author": "Within Reason",
   "modes": ["standard"],
   "tags": ["faction", "commander", "dust"]

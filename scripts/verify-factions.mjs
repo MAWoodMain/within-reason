@@ -1,4 +1,4 @@
-// npm run verify:factions [-- --picker]
+// npm run verify:factions [-- --picker|--roster|--sea|--air|--combat|--strategy]
 // Run one human and the three stock BARb opponents in a private Recoil profile.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,9 +18,11 @@ const barDataDir = resolveDefaultBarDataDir();
 const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir }).resolveDefaultGameAndEngine();
 const engine = resolveEngineDir(barDataDir, engineVersion);
 const picker = process.argv.includes('--picker');
-console.log(engineVersion, gameType, dir, picker ? 'pregame picker' : 'lobby selection');
+const scenario = ['roster', 'sea', 'air', 'combat', 'strategy'].find(name => process.argv.includes('--' + name));
+const observerFile = scenario ? 'verify-column-' + scenario + '.lua' : 'verify-factions.lua';
+console.log(engineVersion, gameType, dir, scenario ?? (picker ? 'pregame picker' : 'lobby selection'));
 
-const archive = 'full_metal_plate_1.7.sd7';
+const archive = scenario === 'sea' ? 'supreme_isthmus_v2.1.sd7' : 'full_metal_plate_1.7.sd7';
 fs.mkdirSync(path.join(dir, 'maps'));
 fs.copyFileSync(path.join(barDataDir, 'maps', archive), path.join(dir, 'maps', archive));
 for (const name of ['packages', 'pool']) {
@@ -49,22 +51,23 @@ const observer = buildDeterministicZip([
   },
   {
     path: 'luarules/gadgets/zzz_verify_factions.lua',
-    data: fs.readFileSync(new URL('verify-factions.lua', import.meta.url)),
+    data: fs.readFileSync(new URL(observerFile, import.meta.url)),
   },
 ]);
 fs.writeFileSync(path.join(games, 'test.sdz'), observer);
 
-const sides = [picker ? 'Cortex' : 'Dust Column', 'Armada', 'Cortex', 'Legion'];
+const bot = scenario ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
+const sides = scenario ? ['Dust Column', 'Cortex'] : [picker ? 'Cortex' : 'Dust Column', 'Armada', 'Cortex', 'Legion'];
 const teams = sides.map((side, i) => {
-  const ai = i ? `[AI${i - 1}]{Name=Bot${i}; ShortName=BARb; Version=stable; Team=${i}; Host=0;}` : '';
+  const ai = i ? `[AI${i - 1}]{Name=Bot${i}; ${bot} Team=${i}; Host=0;}` : '';
   return `
-  [TEAM${i}]{TeamLeader=0; AllyTeam=${i}; Side=${side}; StartPosX=${i % 2 ? 3600 : 512}; StartPosZ=${i >= 2 ? 3600 : 512};}
+  [TEAM${i}]{TeamLeader=0; AllyTeam=${i}; Side=${side}; StartPosX=${!scenario && i % 2 ? 3600 : 512}; StartPosZ=${i >= 2 || (scenario && i) ? 3600 : 512};}
   [ALLYTEAM${i}]{NumAllies=0;}
   ${ai}`;
 });
 const script = `[GAME]{
   GameType=WR Factions Test 1;
-  MapName=Full Metal Plate 1.7;
+  MapName=${scenario === 'sea' ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=3;
   IsHost=1;
   HostIP=127.0.0.1;
