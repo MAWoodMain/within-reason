@@ -17,6 +17,7 @@
     "verify:unit": "tsc -b shared server && node scripts/verify-unit-engine.mjs",
     "verify:factions": "tsc -b shared server && node scripts/verify-factions.mjs",
     "verify:tier-start": "node scripts/verify-tier-start.mjs",
+    "verify:glasswake": "tsc -b shared server && node scripts/verify-glasswake.mjs",
     "verify:td": "node scripts/verify-td.mjs",
     "verify:telemetry": "tsc -b shared server && node scripts/verify-telemetry-e2e.mjs",
     "verify:multi-lobby": "node scripts/verify-multi-lobby.mjs",

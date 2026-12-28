@@ -4,7 +4,7 @@
 
 # WITHIN REASON
 
-**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
+**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Glasswake PvE, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
   <a href="#license">Code license · GPL-2.0-or-later</a> · <a href="#code-signing-policy">Code signing policy</a>
@@ -22,6 +22,7 @@
 
 <p>
   <a href="#-four-ways-to-play">Features</a> &nbsp;•&nbsp;
+  <a href="#glasswake">Glasswake PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
   <a href="#-summoners-rift-moba-mode">MOBA Mode</a> &nbsp;•&nbsp;
   <a href="#-architecture">Architecture</a> &nbsp;•&nbsp;
@@ -44,6 +45,7 @@
 | Mode | Highlights |
 | :--- | :--- |
 | **⚔️ Custom Multiplayer Lobbies** | Full BAR map catalog browser with official & free-draw startbox polygons, dynamic `ModOptions`, granular custom unit/building mutators, reusable presets, live spectator joins, lobby chat, and sharded `BARb` Skirmish AIs. |
+| **[Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown before the last commander falls. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Hold the line together across five Co-op layouts, take on the clockwork floats of Skyfair, or outlast your friends in 2–4 player Versus with optional sabotage. |
 | **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
 | **⏪ Time-Travel Replay Resume** | Upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link, scrub to any exact moment `T` with an instant Battle Activity Graph + 2D Tactical Minimap + Chat/Event feed, assign friends or `BARb` AIs to any commander slot, and play out the alternate timeline live. |
@@ -65,6 +67,20 @@ Pure-TypeScript `.sdfz` analysis powers a live **Battle Activity Chart**, **2D T
 <p align="center">
   <img src="docs/images/webui-replay-resume.png" alt="Within Reason Replay Resume Lobby with activity graph, 2D tactical minimap, and synchronized events" width="100%" />
 </p>
+
+---
+
+## Glasswake
+
+![The living reef approaches](web/public/glasswake.webp)
+
+Choose **Glasswake** when creating a lobby. Play solo or with up to seven allies. Each player starts with their own commander and economy. Pick an open land map such as the default, Comet Catcher Remake 1.8. Deploy together in the central zone and spend the first three minutes building a base.
+
+- **Read the forecast.** Click the incoming wave to see where it will appear. Waves arrive every 90 seconds, even if enemies remain. Use splash damage against Skips, concentrate fire on shielded Bulwarks, flank long-range Bells and build anti-air against Kites.
+- **Vote for support.** In the 30 seconds before each wave after the first, choose supplies or repairs. Supplies give each living team 300 metal and 3,000 energy up to storage limits. Repairs restore up to 35% of maximum health to finished units and buildings. Ties grant supplies.
+- **Hunt the Crown.** The final wave arrives at 10:30, 16:30 or 22:30 for 6, 10 or 14 waves respectively. Click the boss panel to locate the Crown. When its resonance attack marks a commander, move out of the red circle within five seconds. Destroy the Crown while at least one allied commander survives.
+
+The server packages [the mode](mutators/glasswake/) automatically. The optional `npm run verify:glasswake` harness needs a local BAR installation with Comet Catcher Remake 1.8 and runs headless scenarios in `.test-sandbox/`. To regenerate the five models and their portraits, run `python3 scripts/glasswake/build.py` with NumPy and Pillow installed.
 
 ---
 
@@ -208,7 +224,7 @@ flowchart LR
 | [`engine-patch/`](engine-patch/) | Minimal C++ patch to `spring-dedicated` (`recoil_2026.09.03`) for frame-exact `.sdfz` packet-cache seeding, `SyncBarrier` handoff, dynamic player/spectator names, and mid-game reconnects. |
 | [`desktop/`](desktop/) | Electron app with the Go launcher, engine installation, local games, LAN duels and replay playback. |
 | [`launcher/`](launcher/) | Zero-dependency Go binary (`windows/amd64` + `linux/amd64`) implementing `within-reason://` URI registration, read-only BAR detection, isolated `pr-downloader` caching, and `.sdz` syncing. |
-| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus Tower Defense, MOBA, Tier Start and telemetry. |
+| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus Glasswake, Tower Defense, MOBA, Tier Start and telemetry. |
 | [`ai-worker/`](ai-worker/) | Headless LuaUI worker widget for sharded `BARb` AI takeover and mid-match coordination. |
 
 ---
