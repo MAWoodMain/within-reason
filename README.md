@@ -4,7 +4,7 @@
 
 # WITHIN REASON
 
-**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Hell Raptors, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
+**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Hell Raptors, Glasswake PvE, Scavenger Siege, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
   <a href="#license">Code license · GPL-2.0-or-later</a> · <a href="#code-signing-policy">Code signing policy</a>
@@ -21,7 +21,10 @@
 </p>
 
 <p>
-  <a href="#-five-ways-to-play">Features</a> &nbsp;•&nbsp;
+  <a href="#-seven-ways-to-play">Features</a> &nbsp;•&nbsp;
+  <a href="docs/HELL_RAPTORS.md">Hell Raptors</a> &nbsp;•&nbsp;
+  <a href="#scavenger-siege">Scavenger Siege</a> &nbsp;•&nbsp;
+  <a href="#glasswake">Glasswake PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
   <a href="#-summoners-rift-moba-mode">MOBA Mode</a> &nbsp;•&nbsp;
   <a href="#-architecture">Architecture</a> &nbsp;•&nbsp;
@@ -39,11 +42,13 @@
 
 ---
 
-## 🎮 Five Ways to Play
+## 🎮 Seven Ways to Play
 
 | Mode | Highlights |
 | :--- | :--- |
+| **[Scavenger Siege](#scavenger-siege)** | Defend a BAR base alone or together against Scavenger waves and bosses. Customize the invasion, intercept special strikes and vote on team rewards. |
 | **⚔️ Custom Multiplayer Lobbies** | Full BAR map catalog browser with official & free-draw startbox polygons, dynamic `ModOptions`, granular custom unit/building mutators, reusable presets, live spectator joins, lobby chat, and sharded `BARb` Skirmish AIs. |
+| **[Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown before the last commander falls. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Hold the line together across five Co-op layouts, take on the clockwork floats of Skyfair, or outlast your friends in 2–4 player Versus with optional sabotage. |
 | **🔥 [Hell Raptors](docs/HELL_RAPTORS.md)** | Fortify the west alone or with friends. Pick a preset, tune queen health and wave size, then call in supplies or repairs as the swarm approaches. |
 | **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
@@ -66,6 +71,46 @@ Pure-TypeScript `.sdfz` analysis powers a live **Battle Activity Chart**, **2D T
 <p align="center">
   <img src="docs/images/webui-replay-resume.png" alt="Within Reason Replay Resume Lobby with activity graph, 2D tactical minimap, and synchronized events" width="100%" />
 </p>
+
+---
+
+## Glasswake
+
+![The living reef approaches](web/public/glasswake.webp)
+
+Choose **Glasswake** when creating a lobby. Play solo or with up to seven allies. Each player starts with their own commander and economy. Pick an open land map such as the default, Comet Catcher Remake 1.8. Deploy together in the central zone and spend the first three minutes building a base.
+
+- **Read the forecast.** Click the incoming wave to see where it will appear. Waves arrive every 90 seconds, even if enemies remain. Use splash damage against Skips, concentrate fire on shielded Bulwarks, flank long-range Bells and build anti-air against Kites.
+- **Vote for support.** In the 30 seconds before each wave after the first, choose supplies or repairs. Supplies give each living team 300 metal and 3,000 energy up to storage limits. Repairs restore up to 35% of maximum health to finished units and buildings. Ties grant supplies.
+- **Hunt the Crown.** The final wave arrives at 10:30, 16:30 or 22:30 for 6, 10 or 14 waves respectively. Click the boss panel to locate the Crown. When its resonance attack marks a commander, move out of the red circle within five seconds. Destroy the Crown while at least one allied commander survives.
+
+The server packages [the mode](mutators/glasswake/) automatically. The optional `npm run verify:glasswake` harness needs a local BAR installation with Comet Catcher Remake 1.8 and runs headless scenarios in `.test-sandbox/`. To regenerate the five models and their portraits, run `python3 scripts/glasswake/build.py` with NumPy and Pillow installed.
+
+---
+
+## Scavenger Siege
+
+![Scavenger Siege banner showing a purple siege walker and its escort](web/public/scavenger-siege.webp)
+
+Choose **Create Lobby → Scavenger Siege**, pick a map with room for two start zones, then select a preset. The server gives everyone a spot on the defending side and sets up the Scavengers. You can ready up and start alone. In co-op, plan your defenses together before launching.
+
+| Preset | What to expect |
+| --- | --- |
+| Outpost | Six minutes to build, boosted income and lighter enemies. A good first solo run. |
+| Siege | Normal difficulty, all four special strikes and one boss. |
+| Onslaught | Double waves, faster building and two armored bosses. |
+| Foundry | 10,000 metal and energy, construction help and Scavenger tech against three bosses. Nukes are disabled. |
+| Endless | Each boss victory brings a harder invasion. See how long your team lasts. |
+
+Use **Edit settings** to change the grace period, waves, boss count and health, economy, weapons and defenses. The lobby estimates boss arrival based on your settings. Destroying beacons can bring the fight forward. **Share Siege rules** saves a JSON file you can load in another Siege lobby. Maps, start positions, Tier Start and custom units stay with the room.
+
+**Watch the anger meter.** Extra strikes can arrive at 15% (raiders), 35% (gunships), 55% (artillery) and 80% (heavy walkers). Each enabled strike gives 30 seconds of warning. Click **Focus** to see the approach, drag the panel by its title, or collapse it to leave just the timers. Disabling all extra strikes leaves BAR's regular waves active.
+
+**Spend salvage together.** Defender kills fill a shared meter. Each active defender gets one changeable vote during a 20-second window. Supply gives each surviving team up to 300 metal and 3,000 energy, limited by storage. Repairs restore up to a quarter of maximum health to each finished unit and building. Ties go to Supply. You can earn the next reward during the one-minute cooldown.
+
+The setup takes inspiration from the [NuttyB CE configurator](https://nuttyb-community.github.io/nuttyb/configurator). Within Reason validates the settings and distributes the mode and HUD with the match. No lobby commands or separate widget installation are needed.
+
+For a local mechanics check with BAR and Full Metal Plate 1.7 installed, run `npm run verify:scav`. The isolated scenario accelerates the game, protects the defender and scripts the first kills to test the vote, strike orders and boss health.
 
 ---
 
@@ -209,7 +254,7 @@ flowchart LR
 | [`engine-patch/`](engine-patch/) | Minimal C++ patch to `spring-dedicated` (`recoil_2026.09.03`) for frame-exact `.sdfz` packet-cache seeding, `SyncBarrier` handoff, dynamic player/spectator names, and mid-game reconnects. |
 | [`desktop/`](desktop/) | Electron app with the Go launcher, engine installation, local games, LAN duels and replay playback. |
 | [`launcher/`](launcher/) | Zero-dependency Go binary (`windows/amd64` + `linux/amd64`) implementing `within-reason://` URI registration, read-only BAR detection, isolated `pr-downloader` caching, and `.sdz` syncing. |
-| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus Tower Defense, MOBA, Tier Start and telemetry. |
+| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus Glasswake, Tower Defense, MOBA, Tier Start and telemetry. |
 | [`ai-worker/`](ai-worker/) | Headless LuaUI worker widget for sharded `BARb` AI takeover and mid-match coordination. |
 
 ---

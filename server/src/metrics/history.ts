@@ -16,8 +16,10 @@ const mine = `WITH mine AS (
 )`;
 const columns = `m.match_id id, started_at started, duration_sec seconds, mode, game_mode game,
   map_name map, outcome_status status, p.result, human_player_count humans, ai_player_count bots,
-  CASE WHEN game_mode='siege' THEN preset_name ELSE td_difficulty END difficulty,
-  td_wave_reached wave, td_lives_remaining lives,
+  CASE WHEN game_mode='glasswake' THEN json_extract(mod_options_json,'$.gw_difficulty')
+    WHEN game_mode='siege' THEN preset_name
+    WHEN game_mode='scav' THEN json_extract(mod_options_json,'$.scav_difficulty')
+    ELSE td_difficulty END difficulty, td_wave_reached wave, td_lives_remaining lives,
   moba_blue_kills blue, moba_red_kills red`;
 const from = `FROM mine JOIN matches m USING(match_id) JOIN match_participants p ON p.id=mine.slot
   WHERE ended_at IS NOT NULL AND outcome_status!='in_progress'`;
@@ -45,9 +47,19 @@ function damageRate(damage: number, exposure?: number) {
 }
 
 // Telemetry originates on clients. Project individual gameplay fields only.
-export function charts(t: MatchTelemetrySnapshot | null): Pick<MatchSummary,'waves'|'towers'|'lanes'|'units'|'customUnits'> {
+export function charts(t: MatchTelemetrySnapshot | null): Pick<MatchSummary,'waves'|'towers'|'lanes'|'units'|'customUnits'|'glasswake'> {
   const units = t?.extra?.units;
+  const g = t?.gameMode === 'glasswake' ? t.glasswake : undefined;
+  const glasswake = g && [g.commanders, g.swarmKills, g.supplies, g.repairs]
+    .every(n => Number.isSafeInteger(n) && n >= 0)
+    ? {
+        commanders: g.commanders, swarmKills: g.swarmKills,
+        supplies: g.supplies, repairs: g.repairs,
+        crownHealthPercent: number(g.crownHealthPercent) ?? undefined,
+      }
+    : undefined;
   return {
+    glasswake,
     customUnits: number(t?.customUnitsBuiltCount),
     units: Array.isArray(units) ? units.flatMap(row =>
       [row?.team, row?.finished, row?.lost, row?.kills].every(Number.isSafeInteger)

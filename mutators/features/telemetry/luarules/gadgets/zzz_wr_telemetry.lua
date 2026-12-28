@@ -208,10 +208,11 @@ if gadgetHandler:IsSyncedCode() then
 		local modOpts = (spGetModOptions and spGetModOptions()) or {}
 		local isTd = tostring(modOpts.td_mode or "") == "1"
 		local isMoba = tostring(modOpts.moba_mode or "") == "1"
-		-- TD and MOBA emit their own snapshots. Hell Raptors uses the same
-		-- per-team unit counters as standard games, plus its siege objectives.
-		if not isTd and not isMoba then
-			unitStatsMode = modOpts.siege_preset and "siege" or "standard"
+		local isGlasswake = tostring(modOpts.gw_enabled or "") == "1"
+		-- TD, MOBA and Glasswake send their own mode-specific snapshots.
+		if not isTd and not isMoba and not isGlasswake then
+			unitStatsMode = tostring(modOpts.scav_siege or "") == "1" and "scav"
+				or modOpts.siege_preset and "siege" or "standard"
 			initTeamStats()
 		end
 		customUnitsEnabled = collectCustomUnitsEnabled()
@@ -238,7 +239,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:UnitCreated(unitID, unitDefID, unitTeam)
-		if unitStatsMode ~= "standard" then
+		if not unitStatsMode or unitStatsMode == "siege" then
 			return
 		end
 		local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
@@ -282,6 +283,10 @@ if gadgetHandler:IsSyncedCode() then
 				queensKilled = Spring.GetGameRulesParam("siege_queens_killed"),
 				bonus = Spring.GetGameRulesParam("siege_bonus"),
 			}
+		elseif unitStatsMode == "scav" then
+			extra.strikes = Spring.GetGameRulesParam("siege_strikes") or 0
+			extra.supplies = Spring.GetGameRulesParam("siege_supplies") or 0
+			extra.repairs = Spring.GetGameRulesParam("siege_repairs") or 0
 		end
 		emitTelemetry({
 			gameMode = unitStatsMode,

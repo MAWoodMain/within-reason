@@ -84,6 +84,8 @@ func (p LaunchPayload) settingsMode() string {
 			return "td"
 		case "raptor-siege":
 			return "siege"
+		case "glasswake":
+			return "glasswake"
 		case "moba-rift":
 			return "moba"
 		}
@@ -125,7 +127,7 @@ func (files gameSettings) save(profile string) error {
 
 func ImportSettings(dir, profile string) error {
 	switch profile {
-	case "global", "standard", "td", "moba", "siege":
+	case "global", "standard", "td", "moba", "siege", "glasswake":
 	default:
 		return errors.New("invalid destination profile")
 	}
@@ -233,7 +235,7 @@ func prepareSettings(install detect.BarInstall, dir, mode string, offline bool) 
 	profile := scope
 	if scope == "mode" {
 		profile = "standard"
-		if mode == "td" || mode == "moba" || mode == "siege" {
+		if mode == "td" || mode == "moba" || mode == "siege" || mode == "glasswake" {
 			profile = mode
 		}
 	}

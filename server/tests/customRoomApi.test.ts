@@ -16,6 +16,7 @@ import {
   type LobbyPreset,
   type RoomState,
   type ServerWsMessage,
+  SCAV_MODE_PACK_ID,
   TIER_START_RECOMMENDED_T4_UNITS,
   TIER_START_REQUIRED_T4_UNITS,
 } from '@within-reason/shared';
@@ -2117,6 +2118,102 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
 
     hostWs.ws.close();
     otherWs.ws.close();
+  });
+
+  it('rejects a Siege room when the server lacks the mode pack', async () => {
+    const { baseUrl } = await startCustomTestApp({
+      mutatorService: new MutatorService({ mutatorsDirs: [] }),
+    });
+    const response = await fetch(`${baseUrl}/api/rooms/custom`, {
+      method: 'POST',
+      headers: { 'x-host-secret': HOST_SECRET, 'content-type': 'application/json' },
+      body: JSON.stringify({ gameMode: 'scav', passcode: 'siege-pass' }),
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: 'INVALID_MUTATOR' });
+  });
+
+  it('launches solo Scavenger Siege with the same custom archive for the host and server', async () => {
+    const started: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      matchController: {
+        async startMatch(ctx) { started.push(ctx); },
+        async stopMatch() {},
+      },
+    });
+    const headers = { 'x-host-secret': HOST_SECRET, 'content-type': 'application/json' };
+    const unit = 'zzz_test_prism_tank';
+    for (const endpoint of ['mutators', 'custom-units']) {
+      const catalog = await fetch(`${baseUrl}/api/catalog/${endpoint}?mode=scav`, { headers });
+      expect(catalog.status).toBe(200);
+      const { units } = await catalog.json() as { units: Array<{ id: string }> };
+      expect(units).toContainEqual(expect.objectContaining({ id: unit }));
+    }
+
+    const res = await fetch(`${baseUrl}/api/rooms/custom`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        gameMode: 'scav',
+        hostName: 'Defender',
+        passcode: 'siege-pass',
+        mapName: 'Supreme Isthmus v2.1',
+        modOptions: { scav_difficulty: 'hard' },
+      }),
+    });
+    expect(res.status, res.ok ? undefined : await res.text()).toBe(201);
+    const created = await res.json() as {
+      roomId: string;
+      hostToken: string;
+      state: RoomState;
+    };
+    expect(created.state.customLobby).toMatchObject({
+      gameMode: 'scav',
+      mutators: [{ id: SCAV_MODE_PACK_ID }],
+    });
+    const token = encodeURIComponent(created.hostToken);
+    const host = await connectWs(`${wsBaseUrl}/ws?room=${created.roomId}&token=${token}`);
+    cleanups.push(() => host.ws.close());
+    await host.waitForMessage(m => m.type === 'room_state');
+    const mapName = 'All That Glitters v2.2';
+    const updated = host.waitNextMessage(m =>
+      m.type === 'error' || (m.type === 'room_state' && m.state.customLobby?.mapName === mapName),
+    );
+    host.ws.send(JSON.stringify({
+      type: 'update_custom_config',
+      mapName,
+      mapFileName: 'all_that_glitters_v2.2.sd7',
+      tierStart: { tier: 't2', ecoScale: 1 },
+      enabledCustomUnits: [unit],
+    }));
+    const update = await updated;
+    if (update.type !== 'room_state') throw new Error(JSON.stringify(update));
+    const spec = update.state.customLobby!.mutators![0];
+    expect(spec.id.startsWith(`${SCAV_MODE_PACK_ID}-plus-`)).toBe(true);
+    const archive = await fetch(`${baseUrl}${spec.downloadUrl}?token=${token}`);
+    expect(archive.status).toBe(200);
+    const { createHash } = await import('node:crypto');
+    expect(createHash('sha256').update(new Uint8Array(await archive.arrayBuffer())).digest('hex')).toBe(spec.sha256);
+
+    const waiting = host.waitNextMessage(m =>
+      m.type === 'error' || (m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS'),
+    );
+    host.ws.send(JSON.stringify({ type: 'start_match' }));
+    expect(await waiting).toMatchObject({ type: 'match_status', status: 'WAITING_FOR_CLIENTS' });
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({
+      customMutatorArchives: [{ gameType: spec.gameType, fileName: spec.fileName }],
+      archiveMetadata: { gameMode: 'scav', mutatorSha256: spec.sha256, settings: { modePackId: SCAV_MODE_PACK_ID } },
+      customWorkers: [],
+      customScriptInput: {
+        mapName,
+        ais: [{ shortName: 'ScavengersAI', hostPlayerNum: 0 }],
+        modOptions: { scav_difficulty: 'hard', zzz_tier_start_tier: 't2' },
+      },
+    });
+    const launch = await fetch(`${baseUrl}/api/rooms/${created.roomId}/launch?token=${token}`);
+    expect(launch.status).toBe(200);
+    expect(await launch.json()).toMatchObject({ mapName, mutators: [spec] });
   });
 
   it('creates MOBA room via POST /api/rooms/custom with locked map/teams/options, mounts moba-rift mode pack, enforces 5v5/lane rules, and injects NullAI lane teams', async () => {

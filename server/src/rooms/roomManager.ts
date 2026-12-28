@@ -1,7 +1,11 @@
 import crypto from 'node:crypto';
 
 import {
+  CUSTOM_GAME_MODES,
   enabledFactions,
+  GLASSWAKE_DIFFICULTIES,
+  GLASSWAKE_MAX_PLAYERS,
+  GLASSWAKE_WAVES,
   isCustomGameMode,
   type AiKind,
   type CustomAllyTeamConfig,
@@ -27,6 +31,7 @@ import {
   type StartBoxPoint,
   type StartBoxRect,
   type StartPosType,
+  normalizeScavOptions,
   normalizeSiegeOptions,
   parseTdCsvList,
   siegeModOptions,
@@ -69,6 +74,7 @@ const AFK_TIMEOUT_MS = 30 * 60_000;
 const AFK_WARNING_MS = 5 * 60_000;
 export const DEFAULT_LOBBY_IDLE_TIMEOUT_MS = 15 * 60_000;
 export const DEFAULT_ROOM_ACCESS_MAX_AGE_MS = 24 * 60 * 60_000;
+export const GLASSWAKE_MAP_NAME = 'Comet Catcher Remake 1.8';
 export const MOBA_MAP_NAME = 'Rifted_V2';
 export const MOBA_MAP_FILE_NAME = 'rifted_v2.sd7';
 export const MOBA_MODE_PACK_ID = 'moba-rift';
@@ -103,6 +109,8 @@ const MOBA_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
   },
 ];
 export { SIEGE_MODE_PACK_ID, TD_DEFAULT_MOD_OPTIONS, TD_MAP_FILE_NAME, TD_MAP_NAME, TD_MODE_PACK_ID };
+export { SCAV_DEFAULT_MOD_OPTIONS, SCAV_MODE_PACK_ID } from '@within-reason/shared';
+
 const SIEGE_BOT_ERROR = 'Hell Raptors adds the Raptor opponent automatically and does not allow other bots';
 
 function validateSiegeSetup(config: {
@@ -128,6 +136,41 @@ function validateSiegeSetup(config: {
   }
 }
 
+const SCAV_AI_NAME = 'ScavengersAI';
+
+function validateScavOptions(options: Record<string, string>): Record<string, string> {
+  try {
+    return normalizeScavOptions(options);
+  } catch (err) {
+    throw new RoomError('SCAV_LOCKED', err instanceof Error ? err.message : 'Invalid Scavenger Siege settings');
+  }
+}
+
+function validateScavLayout(layout: {
+  isFfa?: boolean;
+  startPosType?: StartPosType;
+  startBoxPresetIndex?: number | null;
+  allyTeams?: CustomAllyTeamConfig[];
+}): void {
+  if (
+    layout.isFfa ||
+    (layout.startPosType !== undefined && layout.startPosType !== 2) ||
+    (layout.allyTeams !== undefined && (!Array.isArray(layout.allyTeams) || layout.allyTeams.length !== 2))
+  ) {
+    throw new RoomError('SCAV_LOCKED', 'Scavenger Siege requires two start boxes for Defenders and Scavengers');
+  }
+  const index = layout.startBoxPresetIndex;
+  if (index != null && (!Number.isInteger(index) || index < 0)) {
+    throw new RoomError('INVALID_CUSTOM_CONFIG', 'startBoxPresetIndex must be null or a non-negative integer');
+  }
+}
+
+function requireEditableSlot(custom: CustomLobbyConfig, slot: SlotAssignment): void {
+  if (custom.gameMode === 'scav' && slot.mode === 'ai') {
+    throw new RoomError('SCAV_LOCKED', 'Scavenger Siege controls the Scavengers AI slot');
+  }
+}
+
 const TD_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
   {
     allyTeamId: 0,
@@ -135,6 +178,59 @@ const TD_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
     startBox: { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 },
   },
 ];
+
+const GLASSWAKE_LOCKED_OPTIONS = {
+  gw_enabled: '1',
+  deathmode: 'neverend', // Only the synced director decides victory or defeat.
+  draft_mode: 'disabled',
+  quick_start: 'disabled',
+};
+
+function applyGlasswakeRules(options: Record<string, string>): void {
+  for (const key of Object.keys(options)) {
+    if (key !== 'gw_waves' && key !== 'gw_difficulty' && !Object.hasOwn(GLASSWAKE_LOCKED_OPTIONS, key)) {
+      throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake only supports wave count and difficulty settings');
+    }
+  }
+  options.gw_waves ??= '10';
+  options.gw_difficulty ??= 'surge';
+  if (!GLASSWAKE_WAVES.some((count) => count === options.gw_waves)) {
+    throw new RoomError('GLASSWAKE_LOCKED', `Choose a Glasswake wave count of ${GLASSWAKE_WAVES.join(', ')}`);
+  }
+  if (!GLASSWAKE_DIFFICULTIES.some((level) => level === options.gw_difficulty)) {
+    throw new RoomError('GLASSWAKE_LOCKED', `Choose a Glasswake difficulty of ${GLASSWAKE_DIFFICULTIES.join(', ')}`);
+  }
+  Object.assign(options, GLASSWAKE_LOCKED_OPTIONS);
+}
+
+function validateGlasswakeConfig(config: {
+  isFfa?: boolean;
+  tierStart?: TierStartConfig | null;
+  enabledCustomUnits?: string[] | null;
+  allyTeams?: CustomAllyTeamConfig[];
+  startPosType?: StartPosType;
+  startBoxesSetEncoded?: string | null;
+  startBoxPresetIndex?: number | null;
+}): void {
+  if (config.tierStart != null || config.enabledCustomUnits?.length) {
+    throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support Tier Start or extra units');
+  }
+  if (
+    config.isFfa ||
+    config.allyTeams !== undefined ||
+    config.startBoxesSetEncoded ||
+    config.startBoxPresetIndex != null ||
+    (config.startPosType !== undefined && config.startPosType !== 2)
+  ) {
+    throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake defenders choose starting positions together in the central zone');
+  }
+}
+
+function requireGlasswakeSeat(custom: CustomLobbyConfig, slots: SlotAssignment[]): void {
+  if (custom.gameMode === 'glasswake' && countNonSpectatorSlotsOnTeam(slots, 0) >= GLASSWAKE_MAX_PLAYERS) {
+    throw new RoomError('TEAM_FULL', 'All Glasswake defender slots are occupied');
+  }
+}
 
 function isTdVersus(lobby: CustomLobbyConfig): boolean {
   return lobby.gameMode === 'td' && lobby.modOptions.td_variant === 'versus';
@@ -439,7 +535,7 @@ function validateGameMode(raw: unknown): CustomGameMode {
   }
   throw new RoomError(
     'INVALID_CUSTOM_CONFIG',
-    "gameMode must be 'standard', 'moba', 'td', or 'siege'",
+    `gameMode must be one of ${CUSTOM_GAME_MODES.join(', ')}`,
     400,
   );
 }
@@ -1694,6 +1790,9 @@ export class RoomManager {
     const isMoba = gameMode === 'moba';
     const isTd = gameMode === 'td';
     const isSiege = gameMode === 'siege';
+    const isGlasswake = gameMode === 'glasswake';
+    const isScav = gameMode === 'scav';
+    if (isScav) validateScavLayout(options);
     if (isSiege) validateSiegeSetup(options);
 
     const engineVersion =
@@ -1714,10 +1813,15 @@ export class RoomManager {
         }
       : isTd
         ? { ...TD_DEFAULT_MOD_OPTIONS, ...rawModOptions }
-        : isSiege
-          ? normalizeSiegeOptions(rawModOptions)
-          : rawModOptions;
-    if (isTd) {
+        : isScav
+          ? validateScavOptions(rawModOptions)
+          : isSiege
+            ? normalizeSiegeOptions(rawModOptions)
+            : rawModOptions;
+    if (isGlasswake) {
+      validateGlasswakeConfig(options);
+      applyGlasswakeRules(modOptions);
+    } else if (isTd) {
       modOptions.td_prep_seconds = rawModOptions.td_prep_seconds ?? tdPrepSecondsDefault(modOptions.td_variant);
       applyTdRules(modOptions, rawModOptions);
     }
@@ -1771,9 +1875,11 @@ export class RoomManager {
       ? cloneMobaLockedAllyTeams()
       : isTd
         ? cloneTdLockedAllyTeams(modOptions.td_variant === 'versus')
-        : isSiege
-          ? [{ allyTeamId: 0, name: 'Defenders', startBox: generateDefaultStartBox(0, 2) }]
-          : this.normalizeAllyTeamsInput(options.allyTeams);
+        : isGlasswake
+          ? [{ allyTeamId: 0, name: 'Defenders', startBox: { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 } }]
+          : isSiege
+            ? [{ allyTeamId: 0, name: 'Defenders', startBox: generateDefaultStartBox(0, 2) }]
+            : this.normalizeAllyTeamsInput(options.allyTeams, gameMode);
     const mapOptions = options.mapOptions
       ? validateOptionMap(options.mapOptions, 'mapOptions')
       : {};
@@ -1824,6 +1930,9 @@ export class RoomManager {
           400,
         );
       }
+      if (isGlasswake && options.initialBots.length > 0) {
+        throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support player-side AI bots');
+      }
       if (isTd && options.initialBots.length > 0) {
         throw new RoomError(
           'TD_LOCKED',
@@ -1833,6 +1942,9 @@ export class RoomManager {
       }
       if (isSiege && options.initialBots.length > 0) {
         throw new RoomError('SIEGE_LOCKED', SIEGE_BOT_ERROR, 400);
+      }
+      if (isScav && options.initialBots.length > 0) {
+        throw new RoomError('SCAV_LOCKED', 'Scavenger Siege provides its own AI opponent');
       }
       if (1 + options.initialBots.length > MAX_VALID_PLAYER_NUM) {
         throw new RoomError(
@@ -1956,8 +2068,20 @@ export class RoomManager {
       }
     }
 
+    if (isScav) {
+      validatedInitialBots.push({
+        allyTeamId: 1,
+        aiShortName: SCAV_AI_NAME,
+        aiKind: 'lua',
+        faction: 'Armada',
+        handicap: 0,
+      });
+    }
+
     let startBoxesSetEncoded: string | undefined;
-    if (!isMoba && !isTd && options.startBoxesSetEncoded !== undefined) {
+    // Siege sends the selected pair of boxes directly. A catalog's encoded
+    // collection can also contain layouts for a different number of teams.
+    if (gameMode === 'standard' && options.startBoxesSetEncoded !== undefined) {
       if (
         typeof options.startBoxesSetEncoded !== 'string' ||
         TDF_VALUE_FORBIDDEN_RE.test(options.startBoxesSetEncoded)
@@ -1988,9 +2112,11 @@ export class RoomManager {
           ? "Summoner's Rift MOBA"
           : isTd
             ? `Tower Defense (${modOptions.td_variant === 'versus' ? 'Versus' : 'Co-op'})`
-            : isSiege
-              ? 'Hell Raptors'
-              : `${hostDisplayName}'s Custom Lobby`;
+            : isScav
+              ? 'Scavenger Siege'
+              : isSiege
+                ? 'Hell Raptors'
+                : isGlasswake ? 'Glasswake (Co-op)' : `${hostDisplayName}'s Custom Lobby`;
 
     const roomId = crypto.randomBytes(6).toString('hex');
     const hostMemberId = crypto.randomBytes(8).toString('hex');
@@ -2051,11 +2177,9 @@ export class RoomManager {
       startPosType,
       isFfa,
       allyTeams,
-      startBoxPresetIndex: isSiege
-        ? null
-        : options.startBoxPresetIndex !== undefined
-          ? options.startBoxPresetIndex
-          : 0,
+      startBoxPresetIndex: options.startBoxPresetIndex !== undefined
+        ? options.startBoxPresetIndex
+        : isGlasswake || isScav || isSiege ? null : 0,
       ...(startBoxesSetEncoded ? { startBoxesSetEncoded } : {}),
       modOptions,
       mapOptions,
@@ -2275,8 +2399,9 @@ export class RoomManager {
       const allMobaTeamsFull =
         custom.gameMode === 'moba' && bestCount >= MOBA_MAX_PLAYERS_PER_SIDE;
       const allVersusLanesFull = isTdVersus(custom) && bestCount >= TD_VERSUS_MAX_PLAYERS;
+      const allGlasswakeSeatsFull = custom.gameMode === 'glasswake' && bestCount >= GLASSWAKE_MAX_PLAYERS;
       const seatAsSpectator =
-        requestedSpectator || matchActive || allMobaTeamsFull || allVersusLanesFull;
+        requestedSpectator || matchActive || allMobaTeamsFull || allVersusLanesFull || allGlasswakeSeatsFull;
 
       if (seatAsSpectator) {
         const nextPlayerNum = matchActive
@@ -2350,7 +2475,7 @@ export class RoomManager {
         playerNum: tempPlayerNum,
         originalName: uniqueName,
         teamId: tempPlayerNum,
-        allyTeamId: bestAllyTeamId,
+        allyTeamId: custom.gameMode === 'scav' ? 0 : bestAllyTeamId,
         originalStatus: 'active',
         lastCommandFrame: null,
         mode: 'human',
@@ -3136,6 +3261,10 @@ export class RoomManager {
     this.requireMutableLobby(room);
 
     if (custom.gameMode === 'siege') validateSiegeSetup(patch);
+    if (custom.gameMode === 'glasswake') {
+      validateGlasswakeConfig(patch);
+    }
+    if (custom.gameMode === 'scav') validateScavLayout(patch);
 
     if (custom.gameMode === 'moba') {
       if (patch.tierStart !== undefined && patch.tierStart !== null) {
@@ -3236,6 +3365,14 @@ export class RoomManager {
       }
     }
 
+    const nextAllyTeams = patch.allyTeams === undefined
+      ? undefined
+      : custom.gameMode === 'moba'
+        ? cloneMobaLockedAllyTeams()
+        : custom.gameMode === 'td'
+          ? cloneTdLockedAllyTeams(isTdVersus(custom))
+          : this.normalizeAllyTeamsInput(patch.allyTeams, custom.gameMode);
+
     const nextEnabledUnits: string[] | undefined =
       patch.enabledCustomUnits !== undefined
         ? patch.enabledCustomUnits === null
@@ -3250,7 +3387,7 @@ export class RoomManager {
     if (isTdVersus(custom)) requireTdVersusBuiltInUnits(nextEnabledUnits);
 
     const nextTierStart =
-      custom.gameMode === 'moba' || custom.gameMode === 'td' || custom.gameMode === 'siege'
+      custom.gameMode === 'moba' || custom.gameMode === 'td' || custom.gameMode === 'glasswake' || custom.gameMode === 'siege'
         ? undefined
         : resolveNextTierStartConfig(
             custom.tierStart,
@@ -3288,7 +3425,10 @@ export class RoomManager {
       const mapChanged = nextMapName !== custom.mapName;
       custom.mapName = nextMapName;
       if (mapChanged) {
-        if (custom.gameMode === 'siege' && patch.mapFileName === undefined) {
+        if (custom.gameMode === 'scav' && !nextAllyTeams) {
+          custom.allyTeams = this.normalizeAllyTeamsInput(undefined, 'scav');
+        }
+        if ((custom.gameMode === 'siege' || custom.gameMode === 'scav') && patch.mapFileName === undefined) {
           delete custom.mapFileName;
         }
         if (patch.startBoxPresetIndex === undefined) {
@@ -3348,7 +3488,7 @@ export class RoomManager {
       }
     }
 
-    if (patch.startBoxesSetEncoded !== undefined) {
+    if (custom.gameMode !== 'scav' && patch.startBoxesSetEncoded !== undefined) {
       if (
         patch.startBoxesSetEncoded === null ||
         patch.startBoxesSetEncoded.trim() === ''
@@ -3368,14 +3508,8 @@ export class RoomManager {
       }
     }
 
-    if (patch.allyTeams !== undefined) {
-      if (custom.gameMode === 'moba') {
-        custom.allyTeams = cloneMobaLockedAllyTeams();
-      } else if (custom.gameMode === 'td') {
-        custom.allyTeams = cloneTdLockedAllyTeams(isTdVersus(custom));
-      } else {
-        custom.allyTeams = this.normalizeAllyTeamsInput(patch.allyTeams);
-      }
+    if (nextAllyTeams) {
+      custom.allyTeams = nextAllyTeams;
       for (const slot of room.slots) {
         if (
           slot.mode !== 'spectator' &&
@@ -3494,7 +3628,7 @@ export class RoomManager {
 
     const changedSiegePreset = custom.gameMode === 'siege' &&
       updates.siege_preset !== undefined && updates.siege_preset !== custom.modOptions.siege_preset;
-    const next: Record<string, string> = replaceAll || changedSiegePreset
+    let next: Record<string, string> = replaceAll || changedSiegePreset
       ? {}
       : { ...custom.modOptions };
 
@@ -3540,7 +3674,9 @@ export class RoomManager {
       }
     }
 
-    if (custom.gameMode === 'moba') {
+    if (custom.gameMode === 'glasswake') {
+      applyGlasswakeRules(next);
+    } else if (custom.gameMode === 'moba') {
       next.deathmode = 'neverend';
       next.moba_mode = '1';
     } else if (custom.gameMode === 'td') {
@@ -3561,6 +3697,8 @@ export class RoomManager {
         requireTdVersusBuiltInUnits(custom.enabledCustomUnits);
         validateTdVersusSeats(room.slots);
       }
+    } else if (custom.gameMode === 'scav') {
+      next = validateScavOptions(next);
     }
 
     if (Object.keys(next).length > MAX_MOD_OPTIONS_COUNT) {
@@ -3613,6 +3751,9 @@ export class RoomManager {
     if (custom.gameMode === 'siege') {
       throw new RoomError('SIEGE_LOCKED', 'Hell Raptors uses one allied team for defenders', 400);
     }
+    if (custom.gameMode === 'glasswake') {
+      throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake uses one ally team for defenders');
+    }
     if (custom.gameMode === 'moba') {
       throw new RoomError(
         'MOBA_LOCKED',
@@ -3626,6 +3767,10 @@ export class RoomManager {
         'Tower Defense mode uses one ally team for defenders',
         400,
       );
+    }
+
+    if (custom.gameMode === 'scav') {
+      throw new RoomError('SCAV_LOCKED', 'Scavenger Siege requires Defenders and Scavengers');
     }
 
     if (!Number.isInteger(count) || count < 2 || count > 16) {
@@ -3732,6 +3877,12 @@ export class RoomManager {
 
     if (custom.gameMode === 'siege') {
       throw new RoomError('SIEGE_LOCKED', SIEGE_BOT_ERROR, 400);
+    }
+    if (custom.gameMode === 'glasswake') {
+      throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support player-side AI bots');
+    }
+    if (custom.gameMode === 'scav') {
+      throw new RoomError('SCAV_LOCKED', 'Scavenger Siege provides its own AI opponent');
     }
     if (custom.gameMode === 'td') {
       throw new RoomError(
@@ -3874,7 +4025,7 @@ export class RoomManager {
 
   removeSlot(roomId: string, memberId: string, playerNum: number): RoomState {
     const room = this.requireRoom(roomId);
-    this.requireCustomRoom(room);
+    const custom = this.requireCustomRoom(room);
     const member = this.requireMember(room, memberId);
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
@@ -3889,6 +4040,7 @@ export class RoomManager {
     }
 
     const slot = room.slots[idx];
+    requireEditableSlot(custom, slot);
     if (slot.claimedByMemberId !== null || slot.mode === 'human') {
       throw new RoomError(
         'CANNOT_REMOVE_CLAIMED_SLOT',
@@ -3935,6 +4087,10 @@ export class RoomManager {
           400,
         );
       }
+    } else if (custom.gameMode === 'scav') {
+      if (allyTeamId !== 0) {
+        throw new RoomError('SCAV_LOCKED', 'Players can only join the Defenders in Scavenger Siege');
+      }
     } else if (
       !Number.isInteger(allyTeamId) ||
       allyTeamId < 0 ||
@@ -3967,6 +4123,7 @@ export class RoomManager {
           : room.slots.find((s) => s.claimedByMemberId === memberId);
 
       if (!targetSlot) {
+        requireGlasswakeSeat(custom, room.slots);
         if (isTdVersus(custom) && countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
           throw new RoomError('TEAM_FULL', 'All four Versus lanes are occupied', 400);
         }
@@ -4010,6 +4167,7 @@ export class RoomManager {
       }
     }
 
+    requireEditableSlot(custom, targetSlot);
     if (
       custom.gameMode === 'moba' &&
       countNonSpectatorSlotsOnTeam(room.slots, allyTeamId, targetSlot) >=
@@ -4023,6 +4181,7 @@ export class RoomManager {
     }
 
     if (targetSlot.mode === 'spectator') {
+      requireGlasswakeSeat(custom, room.slots);
       if (isTdVersus(custom)) {
         if (countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
           throw new RoomError('TEAM_FULL', 'All four Versus lanes are occupied', 400);
@@ -4097,6 +4256,7 @@ export class RoomManager {
     if (!isOwnSlot) {
       this.requireHostOrEditor(member);
     }
+    requireEditableSlot(custom, slot);
 
     const hasHostOnlyFields =
       patch.handicap !== undefined ||
@@ -4232,6 +4392,9 @@ export class RoomManager {
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'scav') {
+      throw new RoomError('SCAV_LOCKED', 'All players defend together in Scavenger Siege');
+    }
     if (custom.isFfa) {
       this.syncFfaAllyTeams(room);
       return this.toRoomState(room);
@@ -4373,6 +4536,18 @@ export class RoomManager {
       (s) => s.mode === 'human',
     );
     const tdVersus = isTdVersus(custom);
+    if (custom.gameMode === 'scav') {
+      if (nonSpecHumanSlots.length === 0) {
+        throw new RoomError('NO_PARTICIPANTS', 'Scavenger Siege needs at least one defender');
+      }
+      if (
+        nonSpecHumanSlots.some((slot) => slot.allyTeamId !== 0) ||
+        aiSlots.length !== 1 || aiSlots[0].allyTeamId !== 1 ||
+        aiSlots[0].aiShortName !== SCAV_AI_NAME || aiSlots[0].aiKind !== 'lua'
+      ) {
+        throw new RoomError('SCAV_LOCKED', 'Scavenger Siege requires defenders against one Scavengers AI');
+      }
+    }
     if (tdVersus) validateTdVersusSeats(room.slots, true);
     if (
       (tdVersus || custom.gameMode === 'siege') &&
@@ -4627,7 +4802,7 @@ export class RoomManager {
           handicap: slot.handicap ?? 0,
         });
         recordMobaTeamLane(teamId, slot.lane);
-        recordStandardTeamBranch(teamId, slot.startBranch);
+        if (custom.gameMode !== 'scav') recordStandardTeamBranch(teamId, slot.startBranch);
 
         const shortName = slot.aiShortName ?? 'RaptorsAI';
         const aiName = sanitizeTdfValue(
@@ -4649,11 +4824,43 @@ export class RoomManager {
       }
     }
 
-    const modOptions = custom.gameMode === 'siege'
-      ? siegeModOptions(custom.modOptions)
-      : { ...custom.modOptions };
+    // A Lua AI gives the synced wave director a hostile team without an AI
+    // worker. Only include it in the script, never in the playable roster.
+    const addWaveTeam = (name: string, hostPlayerNum: number, shortName = 'NullAI'): number => {
+      const teamId = nextTeamId++;
+      teams.push({
+        teamId,
+        allyTeamId: 1,
+        teamLeader: hostPlayerNum,
+        rgbColor: [0.95, 0.22, 0.24],
+        side: 'Cortex',
+        handicap: 0,
+      });
+      ais.push({
+        aiIndex: aiIndex++,
+        name,
+        shortName,
+        hostPlayerNum,
+        teamId,
+      });
+      return teamId;
+    };
 
-    if (custom.gameMode === 'moba') {
+    const modOptions: Record<string, string> = custom.gameMode === 'scav'
+      ? validateScavOptions(custom.modOptions)
+      : custom.gameMode === 'siege'
+        ? siegeModOptions(custom.modOptions)
+        : { ...custom.modOptions };
+    if (custom.gameMode !== 'glasswake') {
+      for (const key of Object.keys(modOptions)) {
+        if (/^gw_/i.test(key)) delete modOptions[key];
+      }
+    }
+
+    if (custom.gameMode === 'glasswake') {
+      applyGlasswakeRules(modOptions);
+      modOptions.gw_enemy_team = String(addWaveTeam('Glasswake', teams[0].teamLeader));
+    } else if (custom.gameMode === 'moba') {
       modOptions.deathmode = 'neverend';
       modOptions.moba_mode = '1';
       if (!modOptions.tweakdefs9) {
@@ -4804,47 +5011,11 @@ export class RoomManager {
         nextTeamId = 1;
       }
 
-      const creepTeamId = nextTeamId;
-      nextTeamId += 1;
-      teams.push({
-        teamId: creepTeamId,
-        allyTeamId: 1,
-        teamLeader: tdHostPlayerNum,
-        rgbColor: [0.95, 0.22, 0.24],
-        side: 'Cortex',
-        handicap: 0,
-      });
-      ais.push({
-        aiIndex,
-        name: 'TD_Creeps',
-        shortName: 'NullAI',
-        hostPlayerNum: tdHostPlayerNum,
-        teamId: creepTeamId,
-      });
-      aiIndex += 1;
-
       modOptions.td_player_team = '0';
-      modOptions.td_creep_team = String(creepTeamId);
+      modOptions.td_creep_team = String(addWaveTeam('TD_Creeps', tdHostPlayerNum));
       if (tdVersus) room.nextTdVersusSpectatorNum = nextPlayerNum;
     } else if (custom.gameMode === 'siege') {
-      // Each defender keeps a separate commander. The first defender hosts the
-      // native Lua opponent, which never needs a skirmish worker or lobby slot.
-      const hostPlayerNum = teams[0].teamLeader;
-      teams.push({
-        teamId: nextTeamId,
-        allyTeamId: 1,
-        teamLeader: hostPlayerNum,
-        rgbColor: [0.95, 0.22, 0.24],
-        side: 'Cortex',
-        handicap: 0,
-      });
-      ais.push({
-        aiIndex,
-        name: 'Hell Raptors',
-        shortName: 'RaptorsAI',
-        hostPlayerNum,
-        teamId: nextTeamId,
-      });
+      addWaveTeam('Hell Raptors', teams[0].teamLeader, 'RaptorsAI');
     } else if (custom.tierStart) {
       modOptions.zzz_tier_start_tier = custom.tierStart.tier;
       modOptions.zzz_tier_start_eco_scale = String(custom.tierStart.ecoScale);
@@ -4879,7 +5050,7 @@ export class RoomManager {
       players,
       teams,
       allyTeams:
-        custom.gameMode === 'td'
+        custom.gameMode === 'td' || custom.gameMode === 'glasswake'
           ? [
               {
                 allyTeamId: 0,
@@ -5319,6 +5490,10 @@ export class RoomManager {
         return `Tower Defense (${isTdVersus(room.customLobby) ? 'Versus' : 'Co-op'})`;
       }
       if (room.customLobby.gameMode === 'siege') return 'Hell Raptors';
+      if (room.customLobby.gameMode === 'glasswake') {
+        return 'Glasswake (Co-op)';
+      }
+      if (room.customLobby.gameMode === 'scav') return 'Scavenger Siege';
       if (room.customLobby.mapName.trim().length > 0) {
         return room.customLobby.mapName.trim();
       }
@@ -5532,11 +5707,10 @@ export class RoomManager {
   }
 
   private normalizeAllyTeamsInput(
-    raw?: CustomAllyTeamConfig[],
+    raw: CustomAllyTeamConfig[] | undefined,
+    gameMode: CustomGameMode = 'standard',
   ): CustomAllyTeamConfig[] {
-    if (raw === undefined) {
-      return generateDefaultAllyTeams(2);
-    }
+    if (raw === undefined) raw = generateDefaultAllyTeams(2);
     if (!Array.isArray(raw) || raw.length < 2 || raw.length > 16) {
       throw new RoomError(
         'INVALID_ALLY_TEAM_COUNT',
@@ -5574,7 +5748,7 @@ export class RoomManager {
       }
       return {
         allyTeamId: idx,
-        name,
+        name: gameMode === 'scav' ? (idx === 0 ? 'Defenders' : 'Scavengers') : name,
         startBox,
         ...(startPoly ? { startPoly } : {}),
       };

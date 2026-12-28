@@ -8,6 +8,23 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - The lobby waits for disconnected defenders and keeps income settings fair. Editing one setting preserves other players’ changes to different settings.
 - The siege panel shows your preset alongside the Raptor difficulty in its tooltip. The report button stays above the queen panel.
 
+## 2026-12-28 22:51 UTC — Scavenger Siege arrives
+<!-- feature -->
+- Choose Scavenger Siege to defend a base alone or with friends. Pick one of five presets, from a gentler Outpost start to endless invasions.
+- Tune the economy, construction, waves and bosses in the lobby. Switch on extra raids, air strikes, artillery or heavy walkers and save your rules to share.
+- Watch for 30-second attack warnings and click Focus to see where the threat is coming from. Earn salvage together and vote for supplies or repairs.
+- Reloading a room now works when your host runs the lobby from a hidden folder.
+
+## 2026-12-28 22:51 UTC — More accurate match results
+<!-- fix -->
+- Fixed a case where a win could appear as a draw when the fourth player reported the match result.
+
+## 2026-12-28 22:49 UTC — Hold back the Glasswake swarm
+<!-- feature -->
+- Play solo or with up to seven friends. Build a base, keep at least one commander alive and destroy the Crown in the final wave.
+- Choose a difficulty and 6, 10 or 14 waves. Check the forecast for incoming creatures, jump to their approach and vote for supplies or repairs between attacks.
+- Watch for a red circle when the Crown gets close. You have five seconds to move before it strikes.
+
 ## 2026-12-28 22:48 UTC — Hell Raptors arrives
 <!-- feature -->
 - Defend the west solo or with friends. Choose a map, build a base and defeat every Raptor queen before your last commander falls.

@@ -1,0 +1,72 @@
+.gw-mission {
+  border-inline-start: 2px solid #50c7c4;
+  padding-inline-start: 1rem;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.gw-mission .block-title,
+.gw-threats strong {
+  color: #86e5df;
+}
+
+.gw-mission > :last-child .block-title,
+.gw-threats li:last-child strong {
+  color: #ffca68;
+}
+
+.gw-mission p,
+.gw-threats p {
+  margin: 0.25rem 0 0;
+  line-height: 1.45;
+  font-size: 0.82rem;
+  color: #becddd;
+}
+
+.gw-settings-header {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-block-end: 0.8rem;
+  margin-block-end: 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.gw-settings-header h2 {
+  margin-inline-end: auto;
+}
+
+.gw-settings-header .input {
+  width: auto;
+}
+
+.gw-threats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 1rem;
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+
+.gw-threats li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.gw-threats img {
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+
+.ally-grid.is-gw-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.is-gw-grid .slot-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 0.6rem;
+}

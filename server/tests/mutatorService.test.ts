@@ -25,6 +25,7 @@ import {
 import {
   detectTdDomainCoverageWarnings,
   parseTdCsvList,
+  SCAV_MODE_PACK_ID,
   TD_BUILTIN_CREEPS,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
@@ -1865,7 +1866,7 @@ describe('MutatorService standalone units & validation', () => {
     expect(langObj.units.descriptions.zzz_friend_mech).toBe('Localized description');
   });
 
-  it('filters selectable units by modes (standard, moba, internal) and rejects mismatched gameMode on validateUnitIds', () => {
+  it('filters selectable units by mode and lets Scavenger Siege use standard units', () => {
     const { mutatorsDir, cacheDir } = createEnv();
 
     const makeMinimalFiles = (id: string) => ({
@@ -1896,6 +1897,19 @@ describe('MutatorService standalone units & validation', () => {
         modes: ['moba'],
       },
       makeMinimalFiles('zzz_moba_only'),
+    );
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_scav_only',
+      {
+        id: 'zzz_scav_only',
+        name: 'Siege Tank',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Only offered in Siege lobbies',
+        modes: ['scav'],
+      },
+      makeMinimalFiles('zzz_scav_only'),
     );
     writeStandaloneUnit(
       mutatorsDir,
@@ -1938,6 +1952,17 @@ describe('MutatorService standalone units & validation', () => {
       'zzz_both_modes',
       'zzz_moba_only',
     ]);
+    expect(svc.listUnits('scav').map((u) => u.id)).toEqual([
+      'zzz_both_modes',
+      'zzz_scav_only',
+      'zzz_std_default',
+    ]);
+    expect(svc.validateUnitIds(['zzz_std_default', 'zzz_scav_only'], 'scav')).toEqual([
+      'zzz_scav_only',
+      'zzz_std_default',
+    ]);
+    expect(() => svc.validateUnitIds(['zzz_scav_only'], 'standard')).toThrow(/not enabled/);
+    expect(() => svc.validateUnitIds(['zzz_moba_only'], 'scav')).toThrow(/not enabled/);
 
     expect(svc.validateUnitIds(['zzz_std_default', 'zzz_both_modes'], 'standard')).toEqual([
       'zzz_both_modes',
@@ -3491,6 +3516,56 @@ describe('MutatorService standalone units & validation', () => {
     const overDepthRep = chainSvc.validateAll(['zzz_td_chain_0']);
     expect(overDepthRep.ok).toBe(false);
     expect(overDepthRep.diagnostics.some((d) => d.code === 'TD_SPLIT_MAX_DEPTH')).toBe(true);
+  });
+
+  it('packages Scavenger Siege with Tier Start and telemetry, isolated from other modes', () => {
+    const { cacheDir } = createEnv();
+    const options = { cacheDir, mutatorsDirs: [path.join(findRepoRoot(), 'mutators')] };
+    const svc = new MutatorService(options);
+    const base = 'Beyond All Reason test-1';
+    expect(svc.hasModePack(SCAV_MODE_PACK_ID)).toBe(true);
+    expect(svc.listUnitCatalog().some(p => p.id === SCAV_MODE_PACK_ID)).toBe(false);
+    expect(() => svc.resolveUnitIdsForPacks([SCAV_MODE_PACK_ID])).toThrow(/unit pack/);
+    expect(() => svc.buildPackForGameType(SCAV_MODE_PACK_ID, base, 'room', 'standard'))
+      .toThrow(/not enabled/);
+    expect(() => svc.buildPackForGameType(TD_MODE_PACK_ID, base, 'room', 'scav'))
+      .toThrow(/not enabled/);
+    expect(() => svc.buildModeArchiveForGameType(
+      SCAV_MODE_PACK_ID, base, 'room', ['zzz_skyfair_grandwhale'],
+    )).toThrow(/not enabled for game mode "scav"/);
+
+    const built = svc.buildModeArchiveForGameType(SCAV_MODE_PACK_ID, base, 'room', [], 'scav');
+    expect(built.spec).toMatchObject({ id: SCAV_MODE_PACK_ID, name: 'Scavenger Siege' });
+    const list = (archivePath: string) =>
+      execFileSync('unzip', ['-Z1', archivePath], { encoding: 'utf8' }).trim().split('\n');
+    const entries = list(built.archivePath);
+    expect(entries).toEqual(expect.arrayContaining([
+      'luarules/gadgets/zzz_siege_health.lua',
+      'luarules/gadgets/zzz_siege_waves.lua',
+      'luarules/gadgets/zzz_siege_salvage.lua',
+      'luaui/widgets/gui_siege.lua',
+      'luarules/gadgets/zzz_tier_start.lua',
+      'luarules/configs/zzz_tier_start_config.lua',
+      'luarules/gadgets/zzz_wr_telemetry.lua',
+      'luaui/widgets/gui_wr_bug_report.lua',
+    ]));
+    expect(entries.some(p => p.startsWith('units/') || /zzz_(td|moba)_/.test(p))).toBe(false);
+    const modinfo = execFileSync('unzip', ['-p', built.archivePath, 'modinfo.lua'], { encoding: 'utf8' });
+    expect(modinfo).toContain('shortName = "BYAR"');
+    expect(modinfo).toContain(base);
+
+    const ids = ['zzz_test_prism_tank', 'zzz_eco_t3_constructor'];
+    const custom = svc.buildModeArchiveForGameType(SCAV_MODE_PACK_ID, base, 'room', ids, 'scav');
+    const repeated = new MutatorService(options).buildModeArchiveForGameType(
+      SCAV_MODE_PACK_ID, base, 'other', [ids[1], ids[0], ids[1]], 'scav',
+    );
+    expect(custom.spec.id).toMatch(/^scavenger-siege-plus-[0-9a-f]{12}$/);
+    expect(custom.spec.sha256).toBe(repeated.spec.sha256);
+    expect(list(custom.archivePath)).toEqual(expect.arrayContaining([
+      ...entries,
+      ...ids.map(id => `units/${id}.lua`),
+      'luarules/gadgets/zzz_mutator_buildoptions.lua',
+    ]));
   });
 
   it('auto-injects telemetry feature across vanilla Standard, custom-unit, tier-start, TD, and MOBA archives under 32 KB', () => {

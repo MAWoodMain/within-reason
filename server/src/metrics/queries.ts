@@ -174,7 +174,10 @@ export class MetricsQueries {
     >(
       mine +
         `SELECT ${fields},mode,result,backfilled,
- trim(concat_ws(' · ',preset_name,tier_start_tier,td_layout,td_difficulty,td_wave_preset,td_creep_pack,moba_commander_mode,CASE WHEN td_wave_reached IS NOT NULL THEN 'Wave '||td_wave_reached END)) settings,
+ trim(concat_ws(' · ',preset_name,tier_start_tier,td_layout,td_difficulty,td_wave_preset,td_creep_pack,moba_commander_mode,
+ CASE WHEN game_mode='glasswake' THEN json_extract(mod_options_json,'$.gw_difficulty') END,
+ CASE WHEN game_mode='scav' THEN json_extract(mod_options_json,'$.scav_difficulty') END,
+ CASE WHEN td_wave_reached IS NOT NULL THEN 'Wave '||td_wave_reached END)) settings,
  ${team('=')} friends,${team('!=')} enemies FROM mine m ORDER BY started_at DESC,match_id LIMIT ? OFFSET ?`,
       ...args,
       Number(q.limit ?? 50),

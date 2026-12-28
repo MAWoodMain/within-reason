@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { parseSdfzBuffer } from '../analyzer/sdfzParser.js';
 import express from 'express';
-import { isCustomGameMode, SKYFAIR_TOWERS, TD_BUILTIN_TOWERS, type AdminAnalyticsSummary, type AdminMatchDetailResponse,
+import { CUSTOM_GAME_MODES as modes, isCustomGameMode, SKYFAIR_TOWERS, TD_BUILTIN_TOWERS, type AdminAnalyticsSummary, type AdminMatchDetailResponse,
   type CustomGameMode, type MatchArchiveMeta } from '@within-reason/shared';
 import type { MatchArchiveService } from './matchArchiveService.js';
 
@@ -29,6 +29,10 @@ function summary(s: AdminAnalyticsSummary) {
       return n >= minimum ? [{ category, count: n }] : [];
     }),
     interviews: count(s.interviewCount) >= minimum ? count(s.interviewCount) : null,
+    glasswake: s.glasswake && count(s.glasswake.decidedMatches) >= minimum ? {
+      averageWave: count(s.glasswake.matchesWithWave) >= minimum ? rounded(s.glasswake.avgWaveReached) : null,
+      victoryRate: rounded(s.glasswake.victoryRate),
+    } : undefined,
     td: s.td && {
       averageWave: rounded(s.td.avgWaveReached), victoryRate: rounded(s.td.victoryRate),
       towers: s.td.towerStats.filter(row => towers.has(row.towerId) && count(row.matchesBuilt) >= minimum)
@@ -64,6 +68,13 @@ function detail({ meta, reports, telemetry: t }: AdminMatchDetailResponse) {
       wave: count(w.wave), count: count(w.count), livesBefore: count(w.livesBefore),
       livesAfter: count(w.livesAfter), duration: rounded(w.durationSec),
     })),
+    glasswake: meta.gameMode === 'glasswake' && t?.glasswake ? {
+      swarmKills: count(t.glasswake.swarmKills),
+      commanders: count(t.glasswake.commanders),
+      supplies: count(t.glasswake.supplies),
+      repairs: count(t.glasswake.repairs),
+      crownHealthPercent: rounded(t.glasswake.crownHealthPercent),
+    } : undefined,
     towers: Object.entries(t?.towers ?? {}).filter(([id]) => towers.has(id)).map(([id, row]) => ({
       id, built: count(row.built), kills: count(row.totalKills), damage: rounded(row.totalDamage),
       invested: rounded(row.totalMetalInvested),
@@ -100,7 +111,7 @@ export function diagnosticsRouter(archive: MatchArchiveService, allowDetail: boo
   router.get('/summary', async (req, res) => {
     const mode = req.query.mode;
     if (!isCustomGameMode(mode) || Object.keys(req.query).length !== 1) {
-      res.status(400).json({ error: 'Specify only mode=standard, td, siege or moba' });
+      res.status(400).json({ error: `Specify only one mode from ${modes.join(', ')}` });
       return;
     }
     // Fixed window, no custom filters or small-group lookups. Suppression is

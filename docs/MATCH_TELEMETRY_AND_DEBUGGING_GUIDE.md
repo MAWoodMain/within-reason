@@ -10,6 +10,8 @@ Use the read-only diagnostic API. Give the client a dedicated environment with o
 
 ```bash
 npm run fetch:matches -- --summary --mode td
+npm run fetch:matches -- --summary --mode scav
+npm run fetch:matches -- --summary --mode glasswake
 # Internal operator only, requires the independent detail credential
 npm run fetch:matches -- --list --mode standard
 # Set REFERENCE to a temporary reference from the list
@@ -17,7 +19,7 @@ npm run fetch:matches -- --inspect "$REFERENCE"
 npm run fetch:matches -- --tactics "$REFERENCE"
 ```
 
-- GET /api/diagnostics/summary?mode=td uses a fixed rolling 30 days, cached for one hour per mode (td, standard, moba, siege for Hell Raptors). Groups below five matches are suppressed. Counts of reports, interviews and tower usage have separate thresholds. This does not guarantee distinct people or anonymity.
+- GET /api/diagnostics/summary?mode=td uses a fixed rolling 30 days, cached for one hour per mode (td, standard, moba, scav, glasswake, siege for Hell Raptors). Groups below five matches are suppressed. Counts of reports, interviews and tower usage have separate thresholds. This does not guarantee distinct people or anonymity.
 - For trusted internal investigations only, configure a separate `WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN` on the server and the investigative client. Keep this credential out of external AI environments. All holders of this token then have access to potentially identifying per-match patterns. GET /api/diagnostics/matches?mode=td lists finished games among the latest 50. References last at most 15 minutes, expire on restart or eviction, and work only with the detail credential.
 - GET /api/diagnostics/matches/<reference> returns selected gameplay numbers and issue categories, excluding text, names, logs and arbitrary metadata. Add /tactics for a numerical replay with no original packets. Starts contain local slot and grid x/z. Orders contain relative seconds, local slot, kind (0 move, 1 combat, 2 build) and grid x/z. Positions are rounded to 64 elmos. At most 18,000 positional orders are sampled. Activity counts commands per 15 seconds. Departures contain seconds, slot and resignation flag. Limits are 16 MiB compressed and 64 MiB decompressed. Unsupported files stay local.
 - Treat individual traces as restricted. If detailed access is unavailable, use synthetic fixtures or ask the operator for a reviewed extract.
@@ -62,7 +64,7 @@ All endpoints accept `Authorization: Bearer <WITHIN_REASON_ADMIN_TOKEN>` with ze
 | `GET /api/admin/matches/:matchId/bundle.zip` | One-shot `.zip` containing all archived files for the match |
 | `PATCH /api/admin/matches/:matchId` | Update `{ pinned?, adminNotes?, tags? }` (pins protect against 10 GiB FIFO eviction) |
 | `DELETE /api/admin/matches/:matchId` | Permanently delete an archived match |
-| `GET /api/admin/analytics/summary` | Aggregate balance rollup (`?mode=td\|moba\|siege\|standard&days=14`) |
+| `GET /api/admin/analytics/summary` | Aggregate balance rollup (`?mode=td\|moba\|standard\|scav\|glasswake\|siege&days=14`) |
 
 Browser users can inspect the same data visually at `<WITHIN_REASON_URL>/admin` (or `#admin`).
 
@@ -76,11 +78,15 @@ Run `node scripts/fetch-admin-report.mjs --download "$MATCH_ID" --out .test-sand
 | :--- | :--- |
 | `meta.json` | `gameMode`, `mapName`, `durationSec`, `outcome` (`completed`/`stopped`/`error`, `waveReached`, `livesRemaining`), `players` (no passwords/IPs), `modOptions`, `reportCount`, `clientErrorCount`, `interviewCount`, `gitSha`, `mutatorSha256`. |
 | `reports.jsonl` | Crash-resilient newline-delimited JSON of every in-game `!bug`/`!balance`/`!ui`/`!lag` chat report AND every `F9` / 1-click `gui_wr_bug_report.lua` UI report. Each UI report includes `gameFrame`, `clock`, `note`, `postGameNote`, `camera`, `cursorWorld`, up to 5 `selectedUnits`, `modeState` (`td_state`, `td_wave`, `td_lives`, `metal`, etc.), and **`context.recentErrors`** (top 8 deduplicated client console errors matching `Error`, `COBThread`, `stack traceback`, `attempt to`, `Failed to load`, `Could not load`, `Invalid model`, `LUA_ERR`). |
-| `telemetry.json` | Structured balance snapshot emitted by `zzz_wr_telemetry.lua` / TD / MOBA gadgets: TD per-wave `waves[]` (`totalHp`, `count`, `livesBefore`/`livesAfter`, `leakedByDef`, `durationSec`, `metalTotal`), `towers` (`built`, `sold`, `maxRank`, `totalKills`, `totalDamage`, `totalMetalInvested`), `abilities` (`empCasts`, `junoCasts`); Hell Raptors `extra.siege` (anger, bonus waves, queens killed, economy bonus), MOBA `blueKills`/`redKills`, `turretFallTimes[]`, `champions[]`. |
+| `telemetry.json` | Structured balance snapshot emitted by `zzz_wr_telemetry.lua` / TD / MOBA gadgets: TD per-wave `waves[]` (`totalHp`, `count`, `livesBefore`/`livesAfter`, `leakedByDef`, `durationSec`, `metalTotal`), `towers` (`built`, `sold`, `maxRank`, `totalKills`, `totalDamage`, `totalMetalInvested`), `abilities` (`empCasts`, `junoCasts`); Hell Raptors `extra.siege` (anger, bonus waves, queens killed, economy bonus). Glasswake per-wave `count`, `glasswake.swarmKills`, `glasswake.commanders` and optional `glasswake.crownHealthPercent`. MOBA `blueKills`/`redKills`, `turretFallTimes[]`, `champions[]`. |
 | `interviews.jsonl` | Post-game player feedback (`funRating` 1–5, `difficulty`, `weakPicks`, `strongPicks`, `unfairWave`, `tags`, `reportAnnotations`, `freeText`). |
 | `dedicated-infolog.txt` | `spring-dedicated` server log (connections, checksums, autohost events, disconnects, crashes). |
 | `script-sanitized.txt` | Exact Recoil `script.txt` used to launch the match (`Password=` / `HostPassword=` redacted). Check `StartPosType`, `[player*]`, `[team*]`, `[ai*]`, and `[modoptions]`. |
 | `match.sdfz` | Gzip-compressed Recoil demo file containing the full `script.txt` and every network packet (`STARTPLAYING`, `CHAT`, `LUAMSG`, `STARTPOS`, etc.). |
+
+Scavenger Siege uses mode `scav`. Victory and defeat refer to the defenders on alliance zero. Like Standard, its final telemetry includes per-team unit completions, losses and kills in `extra.units` when available. The difficulty comes from `modOptions.scav_difficulty`.
+
+Glasswake uses mode `glasswake`. Win rate counts completed games with an engine-confirmed victory or defeat. Average wave uses only those games that recorded a wave. The diagnostics summary requires at least five qualifying matches for each figure. The support counters `glasswake.supplies` and `glasswake.repairs` count team choices.
 
 For wave-normalized rates, divide total damage by `towerWaves` (sum of each tower’s fraction of each wave in play) or `metalWaves` (the same fractions weighted by invested metal, including upgrades from purchase onward). Prep does not count. Idle towers still count. Summary rates pool damage and denominators only from matches with timing data.
 

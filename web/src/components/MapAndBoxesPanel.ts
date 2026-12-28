@@ -14,6 +14,7 @@ import {
 import '../custom-ux.css';
 import { fetchMapTerrain, getCatalogHeightmapUrl, getCatalogMinimapUrl } from '../api.js';
 import { WaterLavaPlannerModal, type WaterLavaPlannerModalProps } from './WaterLavaPlannerModal.js';
+import { scavBriefing } from './ScavBriefing.js';
 import { WaterLavaCanvasRenderer, extractHeightmapSampleGrid, type HeightmapSampleGrid } from './WaterLavaCanvasRenderer.js';
 import {
   ALLY_BOX_COLORS,
@@ -24,8 +25,10 @@ import {
   findBestStartboxSetIndex,
   formatRelativePlayedTime,
   getTdLayoutInfo,
+  isGlasswakeRoom,
   isMobaRoom,
   isSiegeRoom,
+  isScavRoom,
   isTdRoom,
   type MapFilterCategory,
   type MapSortMode,
@@ -34,6 +37,7 @@ import {
   normalizeStartBoxFromDrag,
   polygonBoundingRect,
   polygonCentroid,
+  scavStartLayout,
   simplifyStartPolygon,
   sortMapCatalog,
   startboxesSetToAllyTeams,
@@ -42,6 +46,7 @@ import {
 import { clearChildren, el } from '../dom.js';
 import { computeMinimapViewport } from '../previewLogic.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
+import { glasswakeBriefing } from './GlasswakePanel.js';
 
 export interface MapConfigUpdatePayload {
   title?: string;
@@ -480,11 +485,15 @@ export class MapAndBoxesPanel {
 
     const custom = state.customLobby;
     const isSiege = isSiegeRoom(state);
+    const glasswake = isGlasswakeRoom(state);
     const mapLocked = !canEdit || isMatchStatusActive(state.matchStatus);
-    const locked = mapLocked || isSiege;
+    // Glasswake and Hell Raptors hosts can pick a map but can't move the start boxes.
+    const locked = mapLocked || glasswake || isSiege;
     this.latestLocked = locked;
-    if (mapLocked) this.closeModal();
+    if (mapLocked && this.modalOpen) this.closeModal();
     const catalogEntry = this.findCatalogEntry(custom.mapName);
+    const isScav = isScavRoom(state);
+    const fixedStartMode = isScav || glasswake || isSiege;
     const playedCount = catalogEntry?.playCount ?? 0;
     const playedRel = formatRelativePlayedTime(catalogEntry?.lastPlayedAt);
     const playedLabel =
@@ -499,17 +508,23 @@ export class MapAndBoxesPanel {
     }
 
     this.ensureMinimapImage(custom.mapName, catalogEntry, token);
-    if (!isSiege) this.ensureTerrain(custom.mapName, token, custom.gameType);
-    this.plannerButton = el('button', { className: 'map-wl-btn', attrs: { type: 'button', 'aria-haspopup': 'dialog' } });
-    this.plannerButton.addEventListener('click', () => {
-      this.loadHeightmap();
-      this.planner.open(this.plannerContext());
-    });
-    this.overlayBar = el('div', { className: 'map-wl-overlay-bar' });
-    this.updatePlanner();
+    if (fixedStartMode) {
+      this.planner.close();
+      this.resetTerrain();
+    } else {
+      this.ensureTerrain(custom.mapName, token, custom.gameType);
+      this.plannerButton = el('button', { className: 'map-wl-btn', attrs: { type: 'button', 'aria-haspopup': 'dialog' } });
+      this.plannerButton.addEventListener('click', () => {
+        this.loadHeightmap();
+        this.planner.open(this.plannerContext());
+      });
+      this.overlayBar = el('div', { className: 'map-wl-overlay-bar' });
+      this.updatePlanner();
+    }
 
     clearChildren(this.root);
     this.resizeObserver?.disconnect();
+    if (isScav) this.root.append(scavBriefing(custom.modOptions, locked));
 
     const panel = el('section', {
       className: 'panel custom-map-panel',
@@ -667,11 +682,13 @@ export class MapAndBoxesPanel {
         metaLine,
       ),
       el('div', { className: 'custom-map-actions' },
-        isSiege ? null : el('label', { className: 'startpos-field' },
-          el('span', { className: 'field-label-inline', text: 'Start Pos' }),
-          startPosSelect,
-        ),
-        isSiege ? null : this.plannerButton,
+        fixedStartMode
+          ? el('span', { className: 'field-label-inline', text: 'Choose starts in game' })
+          : el('label', { className: 'startpos-field' },
+              el('span', { className: 'field-label-inline', text: 'Start Pos' }),
+              startPosSelect,
+            ),
+        !fixedStartMode && this.plannerButton,
         canEdit ? browseBtn : null,
       ),
     );
@@ -694,7 +711,7 @@ export class MapAndBoxesPanel {
     this.attachCanvasHandlers(canvas, locked);
     canvasWrap.append(canvas);
     canvasCol.append(canvasWrap);
-    if (!isSiege) canvasCol.append(this.overlayBar);
+    if (!fixedStartMode && this.overlayBar) canvasCol.append(this.overlayBar);
     if (!locked) {
       canvasCol.append(
         el(
@@ -748,6 +765,7 @@ export class MapAndBoxesPanel {
     catalogEntry: BarMapCatalogEntry | undefined,
   ): void {
     const custom = state.customLobby!;
+    const isScav = isScavRoom(state);
     const isFfa = Boolean(custom.isFfa);
     const getTeamLabel = (idx: number, team?: CustomAllyTeamConfig): string =>
       isFfa ? `P${idx + 1}` : team?.name || `Team ${idx + 1}`;
@@ -795,6 +813,15 @@ export class MapAndBoxesPanel {
     });
     teamSelectorBlock.append(teamPills);
 
+    if (isScav) {
+      teamSelectorBlock.append(el('p', {
+        className: 'hint-note',
+        text: custom.modOptions.scav_scavstart === 'avoid'
+          ? 'Scavenger beacons can appear anywhere away from your units.'
+          : 'Scavenger beacons start in the enemy box and spread across the map over time.',
+      }));
+    }
+
     if (!locked) {
       teamSelectorBlock.append(
         el('p', {
@@ -803,7 +830,7 @@ export class MapAndBoxesPanel {
         }),
       );
     }
-    controlsCol.append(teamSelectorBlock);
+    controlsCol.append(isGlasswakeRoom(state) ? glasswakeBriefing() : teamSelectorBlock);
 
     if (!locked) {
       // Official Map Startbox Presets
@@ -816,6 +843,7 @@ export class MapAndBoxesPanel {
         );
         const strip = el('div', { className: 'startbox-preset-strip' });
         catalogEntry.startboxesSets.forEach((set, idx) => {
+          if (isScav && set.startboxes.length !== 2) return;
           const isActive = custom.startBoxPresetIndex === idx;
           const label = set.maxPlayersPerStartbox
             ? `${set.startboxes.length}-Team (${set.maxPlayersPerStartbox}/box)`
@@ -826,6 +854,10 @@ export class MapAndBoxesPanel {
             attrs: { type: 'button' },
           });
           btn.addEventListener('click', () => {
+            if (isScav) {
+              this.props.onUpdateCustomConfig(scavStartLayout(catalogEntry, idx));
+              return;
+            }
             const allyTeams = startboxesSetToAllyTeams(
               catalogEntry,
               idx,
@@ -841,7 +873,7 @@ export class MapAndBoxesPanel {
           strip.append(btn);
         });
         officialBlock.append(strip);
-        controlsCol.append(officialBlock);
+        if (strip.children.length) controlsCol.append(officialBlock);
       }
 
       // Synthetic Quick Presets
@@ -856,6 +888,7 @@ export class MapAndBoxesPanel {
         { id: '4_corners', label: '4 Corners' },
       ];
       for (const preset of synthButtons) {
+        if (isScav && preset.id === '4_corners') continue;
         const btn = el('button', {
           className: 'btn btn-secondary btn-xs',
           text: preset.label,
@@ -2242,10 +2275,12 @@ export class MapAndBoxesPanel {
   }
 
   private selectMapEntry(entry: BarMapCatalogEntry): void {
-    if (isSiegeRoom(this.latestState)) {
+    const scav = isScavRoom(this.latestState);
+    if (scav || isGlasswakeRoom(this.latestState) || isSiegeRoom(this.latestState)) {
       this.props.onUpdateCustomConfig({
         mapName: entry.springName,
         mapFileName: entry.fileName || undefined,
+        ...(scav ? scavStartLayout(entry) : {}),
       });
       this.closeModal();
       return;
@@ -2514,10 +2549,11 @@ export class MapAndBoxesPanel {
       this.props.onUpdateCustomConfig({
         mapName: val,
         mapFileName: undefined,
-        ...(isSiegeRoom(this.latestState) ? {} : {
-          startBoxPresetIndex: null,
-          startBoxesSetEncoded: null,
-        }),
+        ...(isScavRoom(this.latestState)
+          ? scavStartLayout()
+          : isGlasswakeRoom(this.latestState) || isSiegeRoom(this.latestState)
+            ? {}
+            : { startBoxPresetIndex: null, startBoxesSetEncoded: null }),
       });
       this.closeModal();
     });
@@ -2526,7 +2562,7 @@ export class MapAndBoxesPanel {
       el('div', { className: 'map-picker-header' },
         el('h2', {
           className: 'panel-title',
-          text: 'Select Map',
+          text: isGlasswakeRoom(this.latestState) ? 'Choose a land map with an open center' : 'Select Map',
           attrs: { id: 'map-picker-modal-title' },
         }),
         countLabel,

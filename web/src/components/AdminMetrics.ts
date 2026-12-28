@@ -1,4 +1,5 @@
 import {
+  CUSTOM_GAME_MODES,
   TD_DIFFICULTIES,
   TD_LAYOUTS,
   TD_WAVE_PRESETS,
@@ -12,7 +13,7 @@ import {
   fetchAdminTdLeaderboard,
 } from '../api.js';
 import { el } from '../dom.js';
-import { gameModeNames, shortModeName } from '../gameModes.js';
+import { shortModeName } from '../gameModes.js';
 import { formatDurationShort as duration } from './PostGameInterview.js';
 
 type Cell = string | number | HTMLElement | null;
@@ -177,7 +178,7 @@ export class AdminMetrics {
       this.select(
         'Mode',
         'mode',
-        [...Object.keys(gameModeNames), 'resume'].map((id) => ({
+        [...CUSTOM_GAME_MODES, 'resume'].map((id) => ({
           id,
           name: shortModeName(id),
         })),
@@ -290,6 +291,8 @@ export class AdminMetrics {
               (m.bestWave ?? '—') +
               ' · ' +
               summary(d.difficulties)
+            : m.mode === 'glasswake'
+              ? 'Best wave ' + (m.bestWave ?? '—')
             : m.mode === 'moba'
               ? 'Avg K/D/A ' +
                 [m.kills, m.deaths, m.assists].map((n) => n ?? '—').join('/') +
@@ -299,7 +302,7 @@ export class AdminMetrics {
                 summary(d.lanes)
               : m.mode === 'standard'
                 ? m.pvp + ' PvP · ' + m.vsAi + ' vs AI'
-                : '—',
+                : m.mode === 'scav' ? m.vsAi + ' vs AI' : '—',
         ]),
       ),
       ...[

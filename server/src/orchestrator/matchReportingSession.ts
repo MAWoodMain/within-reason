@@ -2,8 +2,8 @@ import type { Settings, UserMetricsService } from '../metrics/userMetricsService
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { GLASSWAKE_WAVES, isCustomGameMode } from '@within-reason/shared';
 
-import { isCustomGameMode } from '@within-reason/shared';
 import type {
   CustomGameMode,
   LastCompletedMatchReportRef,
@@ -43,6 +43,7 @@ const VALID_REPORT_CATEGORIES = new Set<MatchReportCategory>([
   'lag',
   'note',
 ]);
+const MAX_GLASSWAKE_WAVE = Math.max(...GLASSWAKE_WAVES.map(Number));
 
 export interface MatchArchiveStartMetadata {
   settings?: Settings;
@@ -485,6 +486,48 @@ function sanitizeMobaChampions(
   return champs;
 }
 
+// The payload is sent by a player client. Accept only bounded counters and
+// leave the match result to the engine's SERVER_GAMEOVER event.
+function parseGlasswakeReport(
+  data: Record<string, unknown>,
+  updatedAt: string,
+): MatchTelemetrySnapshot | null {
+  const summary = data.glasswake;
+  const waveReached = asNonNegInt(data.waveReached);
+  const gameFrame = asNonNegInt(data.gameFrame);
+  if (!isPlainObject(summary) || gameFrame === undefined || gameFrame > 0x7fffffff ||
+      waveReached === undefined || waveReached > MAX_GLASSWAKE_WAVE ||
+      !Array.isArray(data.waves) || data.waves.length !== waveReached) return null;
+  const waves: MatchTelemetryTdWave[] = [];
+  for (const row of data.waves) {
+    if (!isPlainObject(row) || row.wave !== waves.length + 1) return null;
+    const count = asNonNegInt(row.count);
+    if (count === undefined || count > 65535) return null;
+    waves.push({ wave: row.wave, count });
+  }
+  const swarmKills = asNonNegInt(summary.swarmKills);
+  const commanders = asNonNegInt(summary.commanders);
+  const supplies = asNonNegInt(summary.supplies);
+  const repairs = asNonNegInt(summary.repairs);
+  const crownHealthPercent = asNonNegInt(summary.crownHealthPercent);
+  if (swarmKills === undefined || swarmKills > 65535 * waveReached ||
+      commanders === undefined || commanders > 65535 ||
+      supplies === undefined || repairs === undefined ||
+      supplies + repairs > Math.max(0, waveReached - 1)) return null;
+  return {
+    gameMode: 'glasswake',
+    updatedAt,
+    gameFrame,
+    durationSec: Math.floor(gameFrame / 30),
+    waveReached,
+    waves,
+    glasswake: {
+      swarmKills, commanders, supplies, repairs,
+      ...(crownHealthPercent !== undefined && crownHealthPercent <= 100 ? { crownHealthPercent } : {}),
+    },
+  };
+}
+
 export function parseLuaTelemetryMessage(
   data: string,
   defaultGameMode: CustomGameMode,
@@ -515,6 +558,11 @@ export function parseLuaTelemetryMessage(
       ? parsed.gameMode.trim().toLowerCase()
       : undefined;
   const gameMode = isCustomGameMode(rawGameMode) ? rawGameMode : defaultGameMode;
+  if (gameMode === 'glasswake' || defaultGameMode === 'glasswake') {
+    return gameMode === defaultGameMode
+      ? parseGlasswakeReport(parsed, nowIso ?? new Date().toISOString())
+      : null;
+  }
 
   const updatedAt =
     typeof parsed.updatedAt === 'string' &&
@@ -1123,8 +1171,12 @@ export class MatchReportingSession {
 
     let result: MatchArchiveOutcome['result'];
     const rawTelemetryOutcome = this.latestTelemetry?.outcome?.toLowerCase();
-    if (this.metadata.gameMode === 'siege' && this.gameOver && effectiveWinningAllyTeams.length) {
-      // Hell Raptors always puts all human players on ally team zero.
+    if (
+      (this.metadata.gameMode === 'siege' || this.metadata.gameMode === 'scav' ||
+        this.metadata.gameMode === 'glasswake') &&
+      this.gameOver && effectiveWinningAllyTeams.length
+    ) {
+      // These survival modes put the defenders on alliance zero.
       result = effectiveWinningAllyTeams.includes(0) ? 'victory' : 'defeat';
     } else if (
       rawTelemetryOutcome === 'victory' ||
@@ -1182,6 +1234,28 @@ export class MatchReportingSession {
     outcome: MatchArchiveOutcome,
     durationSec: number,
   ): string {
+    if (this.metadata.gameMode === 'glasswake') {
+      const label = outcome.result === 'victory' ? 'Victory' :
+        outcome.result === 'defeat' ? 'Defeat' : outcome.result === 'draw' ? 'Draw' : 'Ended';
+      const total = this.metadata.modOptions?.gw_waves;
+      const wave = outcome.waveReached === undefined ? '' : outcome.waveReached === 0
+        ? ' · Preparation' : ` · Wave ${outcome.waveReached}${total ? '/' + total : ''}`;
+      return `Glasswake · ${label}${wave}`;
+    }
+    if (this.metadata.gameMode === 'scav') {
+      const label = outcome.result === 'victory' ? 'Victory'
+        : outcome.result === 'defeat' ? 'Defeat'
+        : outcome.result === 'draw' ? 'Draw' : 'Ended';
+      const { strikes, supplies, repairs } = this.latestTelemetry?.extra ?? {};
+      const details = [
+        [asNonNegInt(strikes), 'strike'],
+        [asNonNegInt(supplies), 'supply drop'],
+        [asNonNegInt(repairs), 'repair'],
+      ] as const;
+      return ['Scavenger Siege', label, formatMatchClock(durationSec),
+        ...details.flatMap(([count, name]) => count ? [`${count} ${name}${count === 1 ? '' : 's'}`] : []),
+      ].join(' · ');
+    }
     if (this.metadata.gameMode === 'td') {
       if (this.isTdVersus()) {
         const label = outcome.result === 'draw' ? 'Draw'
@@ -1283,6 +1357,7 @@ export class MatchReportingSession {
       endedAt,
       interviewExpiresAt: new Date(endMs + INTERVIEW_WINDOW_MS).toISOString(),
       outcomeSummary: this.formatOutcomeSummary(outcome, durationSec),
+      ...(this.latestTelemetry?.glasswake ? { glasswake: this.latestTelemetry.glasswake } : {}),
       ...(builtTowers && builtTowers.length > 0 ? { builtTowers } : {}),
       ...(this.latestTelemetry?.waveReached !== undefined
         ? { maxWave: this.latestTelemetry.waveReached }

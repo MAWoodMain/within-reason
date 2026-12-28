@@ -42,6 +42,25 @@
   gap: 0.35rem;
 }
 
+.interview-glasswake {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.25rem;
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.interview-glasswake:empty {
+  display: none;
+}
+
+.interview-glasswake dd {
+  margin: 0.15rem 0 0;
+  font: 600 1rem var(--font-mono);
+  color: var(--accent);
+}
+
 .interview-body {
   display: flex;
   flex-direction: column;
@@ -391,7 +410,7 @@
 }
 
 .admin-filter-mode {
-  max-width: 150px;
+  max-width: 180px;
 }
 
 .admin-filter-map {
@@ -482,6 +501,16 @@
 .admin-mode-badge.mode-moba {
   border-color: var(--armada);
   color: var(--armada);
+}
+
+.admin-mode-badge.mode-glasswake {
+  border-color: currentColor;
+  color: #ffc675;
+}
+
+.admin-mode-badge.mode-scav {
+  color: #daafff;
+  border-color: currentColor;
 }
 
 .admin-pill {

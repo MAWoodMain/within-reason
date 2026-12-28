@@ -586,6 +586,11 @@ describe('RoomBrowserView', () => {
           humanPlayerCount: 2,
         }),
         makeRoomSummary({
+          roomId: 'scav-open',
+          title: 'Last Stand',
+          gameMode: 'scav',
+        }),
+        makeRoomSummary({
           roomId: 'moba-live',
           title: 'Live Rift',
           gameMode: 'moba',
@@ -606,6 +611,12 @@ describe('RoomBrowserView', () => {
           status: 'in_game',
           matchStatus: 'LIVE',
           canSpectate: false,
+        }),
+        makeRoomSummary({
+          roomId: 'glasswake-open',
+          title: 'Hold the line',
+          gameMode: 'glasswake',
+          status: 'waiting',
         }),
         makeRoomSummary({
           roomId: 'my-room',
@@ -703,6 +714,8 @@ describe('RoomBrowserView', () => {
     const listText = collectAllText(listRegion);
     expect(listText).toContain('Standard');
     expect(listText).toContain('Tower Defense');
+    expect(listText).toContain('Glasswake');
+    expect(listRegion.querySelector('.mode-scav')?.textContent).toBe('Scavenger Siege');
     expect(listText).toContain('MOBA');
     expect(listRegion.querySelector('.mode-siege')?.textContent).toBe('Hell Raptors');
     expect(listText).toContain('Resume Replay');
@@ -851,6 +864,7 @@ describe('RoomBrowserView', () => {
     const createdBodies: unknown[] = [];
     globalThis.fetch = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
+      if (url === '/api/catalog/maps') return Response.json({ maps: [], fetchedAt: 0, source: 'local' });
       if (url === '/api/rooms' && (!init?.method || init.method === 'GET')) {
         return new Response(
           JSON.stringify({
@@ -948,6 +962,8 @@ describe('RoomBrowserView', () => {
     expect(modalText).toContain('MOBA (Rift)');
     expect(modalText).toContain('Tower Defense');
     expect(modalText).toContain('Hell Raptors');
+    expect(modalText).toContain('Glasswake');
+    expect(modalText).toContain('Scavenger Siege');
     expect(modalText).toContain('Resume Replay');
     expect(modalText).not.toContain('New Custom Game');
     expect(modalText).not.toContain('Create Custom Lobby');
@@ -962,7 +978,7 @@ describe('RoomBrowserView', () => {
     passInput.value = 'friends';
     passInput.dispatch('input');
 
-    for (const mode of ['moba', 'td', 'siege', 'resume', 'custom']) {
+    for (const mode of ['moba', 'td', 'siege', 'glasswake', 'scav', 'resume', 'custom']) {
       findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0].click();
       const controls = findNodes(modal, (n) =>
         n.attrs.id === 'host-room-title' || n.attrs.id === 'host-passcode-input' ||

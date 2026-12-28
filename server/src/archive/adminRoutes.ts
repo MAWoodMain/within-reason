@@ -13,7 +13,7 @@ import express, {
   type Response,
 } from 'express';
 
-import { isCustomGameMode } from '@within-reason/shared';
+import { CUSTOM_GAME_MODES, isCustomGameMode } from '@within-reason/shared';
 import type {
   AdminLiveRoomSummary,
   AdminLiveRoomsResponse,
@@ -304,7 +304,7 @@ function parseMatchesQuery(req: Request): AdminMatchesQuery {
     if (!isCustomGameMode(modeStr)) {
       throw new ValidationError(
         'INVALID_QUERY',
-        `Invalid mode '${modeStr}'; expected standard, moba, siege, or td`,
+        `Invalid mode '${modeStr}'; expected one of ${CUSTOM_GAME_MODES.join(', ')}`,
       );
     }
     mode = modeStr;
@@ -1200,10 +1200,13 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
         const modeStr = parseOptionalQueryString(req.query.mode, 'mode');
         let mode: CustomGameMode | 'all' = 'all';
         if (modeStr !== undefined) {
-          if (modeStr !== 'all' && !isCustomGameMode(modeStr)) {
+          if (
+            modeStr !== 'all' &&
+            !isCustomGameMode(modeStr)
+          ) {
             throw new ValidationError(
               'INVALID_QUERY',
-              `Invalid mode '${modeStr}'; expected all, standard, moba, siege, or td`,
+              `Invalid mode '${modeStr}'; expected all or one of ${CUSTOM_GAME_MODES.join(', ')}`,
             );
           }
           mode = modeStr;

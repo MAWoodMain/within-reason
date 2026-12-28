@@ -1,4 +1,5 @@
 import {
+  isUnitEnabledForMode,
   parseTdCsvList,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
@@ -322,6 +323,14 @@ export function isTdRoom(state: RoomState | null | undefined): boolean {
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'td';
 }
 
+export function isGlasswakeRoom(state: Pick<RoomState, 'mode' | 'customLobby'> | null | undefined): boolean {
+  return state?.mode === 'custom' && state.customLobby?.gameMode === 'glasswake';
+}
+
+export function isScavRoom(state: RoomState | null | undefined): boolean {
+  return state?.mode === 'custom' && state.customLobby?.gameMode === 'scav';
+}
+
 export const TD_BUILTIN_TOWER_IDS: readonly string[] = TD_BUILTIN_TOWERS.map(
   (t) => t.id,
 );
@@ -462,10 +471,7 @@ export function filterCustomUnitsForMode(
   units: BarMutatorUnitSummary[],
   gameMode: CustomGameMode = 'standard',
 ): BarMutatorUnitSummary[] {
-  return units.filter((unit) => {
-    const allowedModes = unit.modes ?? ['standard'];
-    return allowedModes.includes(gameMode);
-  });
+  return units.filter((unit) => isUnitEnabledForMode(unit, gameMode));
 }
 
 export type MapFilterCategory = 'all' | 'certified' | '1v1' | 'team' | 'ffa';
@@ -1137,6 +1143,26 @@ export function startboxesSetToAllyTeams(
     name: `Team ${idx + 1}`,
     startBox: clampStartBoxRect(box.rect),
   }));
+}
+
+// The siege always needs exactly two sides. Carry the chosen polygons explicitly
+// so a map's encoded collection of other layouts cannot change the team count.
+export function scavStartLayout(entry?: BarMapCatalogEntry, presetIdx?: number) {
+  const index = presetIdx ?? entry?.startboxesSets.findIndex(set => set.startboxes.length === 2) ?? -1;
+  const boxes = entry?.startboxesSets[index]?.startboxes;
+  const useMapLayout = boxes?.length === 2;
+  const defaults = buildSyntheticStartBoxes('e_vs_w', 2);
+  const allyTeams: CustomAllyTeamConfig[] = ['Defenders', 'Scavengers'].map((name, allyTeamId) => {
+    const box = useMapLayout ? boxes[allyTeamId] : undefined;
+    const poly = box?.poly?.length ? simplifyStartPolygon(normalizePolyPoints(box.poly)) : [];
+    return {
+      name,
+      allyTeamId,
+      startBox: box ? clampStartBoxRect(box.rect) : defaults[allyTeamId],
+      ...(poly.length >= 3 ? { startPoly: poly } : {}),
+    };
+  });
+  return { startBoxPresetIndex: useMapLayout ? index : null, startBoxesSetEncoded: null, allyTeams };
 }
 
 export function formatStartPosTypeLabel(startPosType: StartPosType): string {

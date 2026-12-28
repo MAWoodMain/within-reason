@@ -70,7 +70,12 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
       else if (key === 'shortname' || key === 'version') check(/^[\w. -]{1,64}$/.test(value));
       else continue;
     } else if (parent === 'game') {
-      if (key === 'gametype') check(/^(?:Beyond All Reason test-\d{1,8}-[a-f0-9]{7,40}|Within Reason (?:Standard|Custom Units) \([a-f0-9]+\) custom-v\d+|(?:Tower Defense|Summoners Rift MOBA)(?: \+ Custom \([a-f0-9]+\))? (?:td|moba)-v\d+|Hell Raptors siege-v\d+|Within Reason TD Verify [\w-]+ verify-v\d+)$/.test(value));
+      if (key === 'gametype') check(
+        /^Hell Raptors siege-v\d+$/.test(value) ||
+        /^Glasswake glasswake-v\d+$/.test(value) ||
+        /^Scavenger Siege(?: \+ Custom \([a-f0-9]{12}\))? scav-v\d+$/.test(value) ||
+        /^(?:Beyond All Reason test-\d{1,8}-[a-f0-9]{7,40}|Within Reason (?:Standard|Custom Units) \([a-f0-9]+\) custom-v\d+|(?:Tower Defense|Summoners Rift MOBA)(?: \+ Custom \([a-f0-9]+\))? (?:td|moba)-v\d+|Within Reason TD Verify [\w-]+ verify-v\d+)$/.test(value),
+      );
       else if (key === 'mapname') check(/^[a-zA-Z0-9][a-zA-Z0-9 ._()+-]{0,90}$/.test(value));
       else if (/^(numallyteams|numteams|numplayers|numrestrictions|startpostype)$/.test(key)) check(/^\d{1,4}$/.test(value));
       else continue;

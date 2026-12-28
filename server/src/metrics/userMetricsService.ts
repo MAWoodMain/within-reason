@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import {
   normalizePlayerKey,
   evaluateTdStandardRules,
-  SIEGE_MODE_PACK_ID,
   TD_DEFAULT_MOD_OPTIONS,
   type MatchArchiveMeta,
   type MatchArchivePlayer,
@@ -15,6 +14,7 @@ import {
   type CustomLobbyConfig,
 } from '@within-reason/shared';
 import type { MatchArchiveStartMetadata } from '../orchestrator/matchReportingSession.js';
+import { MODE_PACK_IDS } from '../mutators/modePacks.js';
 import { openDatabase } from './schema.js';
 
 export type Slot = MatchArchivePlayer & {
@@ -315,13 +315,7 @@ export class UserMetricsService {
     const units = s.enabledCustomUnits ?? [];
     const opts = clean(m.modOptions);
     const td = m.gameMode === 'td';
-    // Imported archives may only identify the pack through the engine game type.
-    const pack = {
-      td: { id: 'tower-defense', version: /\b(td-v[\w.-]+)$/ },
-      moba: { id: 'moba-rift', version: /\b(moba-v[\w.-]+)$/ },
-      siege: { id: SIEGE_MODE_PACK_ID, version: /\b(siege-v[\w.-]+)$/ },
-      standard: null,
-    }[m.gameMode];
+    const packVersion = m.gameType?.match(/\b((td|moba|scav|glasswake|siege)-v[\w.-]+)$/);
     const defaults = { ...TD_DEFAULT_MOD_OPTIONS, ...opts };
     const modifiers = td
       ? evaluateTdStandardRules(
@@ -340,10 +334,12 @@ export class UserMetricsService {
       map_name: m.mapName,
       engine_version: m.engineVersion,
       game_type: s.baseGameType ?? m.gameType,
-      mode_pack_id: s.modePackId ?? pack?.id,
+      mode_pack_id: s.modePackId ?? MODE_PACK_IDS[m.gameMode],
       mode_pack_version:
         s.modePackVersion ??
-        (pack ? (m.gameType?.match(pack.version)?.[1] ?? 'legacy-unknown') : null),
+        (m.gameMode === 'standard'
+          ? null
+          : packVersion?.[2] === m.gameMode ? packVersion[1] : 'legacy-unknown'),
       git_sha: m.gitSha,
       mutator_archive_id: m.mutatorArchiveId,
       mutator_sha256: m.mutatorSha256,
@@ -523,6 +519,8 @@ export class UserMetricsService {
                 : 'unknown';
       } else if (teams.length && p.ally_team_id != null)
         outcome = teams.includes(Number(p.ally_team_id)) ? 'win' : 'loss';
+      else if (match.game_mode === 'scav' && p.ally_team_id === 0)
+        outcome = result === 'victory' ? 'win' : result === 'defeat' ? 'loss' : 'unknown';
       this.db
         .prepare(
           `UPDATE match_participants SET result=?,moba_champion=?,lane=coalesce(lane,?),moba_level=?,moba_kills=?,moba_deaths=?,moba_assists=?,moba_gold=? WHERE id=?`,

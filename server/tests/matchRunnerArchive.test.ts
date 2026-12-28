@@ -1,4 +1,6 @@
 import { UserMetricsService } from '../src/metrics/userMetricsService.js';
+import { historyPage } from '../src/metrics/history.js';
+import { MetricsQueries } from '../src/metrics/queries.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -301,6 +303,52 @@ describe('matchReportingSession parsers & rate limiter', () => {
 });
 
 describe('MatchReportingSession integration with MatchArchiveService', () => {
+  it.each([
+    [0, 'Victory', 'win'],
+    [1, 'Defeat', 'loss'],
+  ] as const)('records Scavenger Siege alliance %i wins from the defenders’ perspective', async (winner, label, result) => {
+    const archiveDir = makeTempDir('wr-archive-siege-');
+    const archiveService = new MatchArchiveService({ archiveDir });
+    const metrics = new UserMetricsService(':memory:', archiveDir);
+    const players = [
+      { name: 'Alice', teamId: 0, allyTeamId: 0, isSpectator: false },
+      { name: 'Scavengers', teamId: 1, allyTeamId: 1, isAi: true, isSpectator: false },
+    ];
+    try {
+      const session = new MatchReportingSession({
+        archiveService, metrics,
+        metadata: {
+          roomId: 'siege', roomMode: 'custom', gameMode: 'scav',
+          mapName: 'Field', engineVersion: 'test', gameType: 'Scavenger Siege scav-v1',
+          modOptions: { scav_difficulty: 'hard' }, players,
+          settings: { players: [{ ...players[0], browserSessionHash: 'session' }, players[1]] },
+        },
+      });
+      const id = await session.start();
+      session.joined(0, 'Alice');
+      session.markLive();
+      session.handleLuaMsg(0, 'WR_TELEMETRY:{"gameMode":"scav","teamCount":2,"extra":{"strikes":4,"supplies":1,"repairs":2}}');
+      session.recordGameOver([winner]);
+      const summary = await session.finalize({ finalStatus: 'STOPPED' });
+      expect(summary?.outcomeSummary).toContain('Scavenger Siege · ' + label);
+      expect(summary?.outcomeSummary).toContain('4 strikes · 1 supply drop · 2 repairs');
+      expect(await archiveService.getMatchDetail(id!)).toMatchObject({
+        meta: { gameMode: 'scav', outcome: { result: label.toLowerCase() } },
+        telemetry: { gameMode: 'scav', teamCount: 2 },
+      });
+      expect(historyPage(metrics, ['session'], 'scav', 0)).toMatchObject({
+        played: 1, matches: [{ mode: 'scav', result, difficulty: 'hard', humans: 1, bots: 1 }],
+      });
+      const queries = new MetricsQueries(metrics);
+      expect(queries.detail({ mode: 'scav' }, 'Alice')?.matches).toMatchObject([
+        { settings: 'hard', modePackVersion: 'scav-v1', opponents: ['Scavengers'], result },
+      ]);
+      expect(queries.players({ mode: 'standard' }).total).toBe(0);
+    } finally {
+      metrics.close();
+    }
+  });
+
   it('persists reports immediately, deduplicates telemetry, archives demo/infolog, and emits summary only on gameover or >= 60s', async () => {
     const archiveDir = makeTempDir('wr-archive-');
     const archiveService = new MatchArchiveService({ archiveDir });

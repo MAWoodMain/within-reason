@@ -18,7 +18,11 @@
     "verify:factions": "tsc -b shared server && node scripts/verify-factions.mjs",
     "verify:tier-start": "node scripts/verify-tier-start.mjs",
     "verify:siege": "tsc -b shared server && node scripts/verify-siege.mjs",
+    "verify:siege:balance": "tsc -b shared server && node scripts/verify-siege-balance.mjs",
+    "verify:siege:graphics": "tsc -b shared server && node scripts/verify-siege-graphics.mjs",
+    "verify:glasswake": "tsc -b shared server && node scripts/verify-glasswake.mjs",
     "verify:td": "node scripts/verify-td.mjs",
+    "verify:scav": "tsc -b shared server && node scripts/verify-scav.mjs",
     "verify:telemetry": "tsc -b shared server && node scripts/verify-telemetry-e2e.mjs",
     "verify:multi-lobby": "node scripts/verify-multi-lobby.mjs",
     "fetch:matches": "node scripts/fetch-match-report.mjs"

@@ -1,0 +1,10 @@
+{
+  "id": "scavenger-siege",
+  "kind": "mode",
+  "name": "Scavenger Siege",
+  "shortName": "BYAR",
+  "version": "scav-v1",
+  "mutator": "WithinReasonScavengerSiege",
+  "description": "Defend your base against the Scavengers, earn salvage and survive the boss assault. Customize waves and enemy strength for solo or co-op play.",
+  "units": []
+}

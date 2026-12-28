@@ -52,6 +52,15 @@ it('rewrites both scripts, aliases late joins, removes opaque messages and prese
   expect(codes).toEqual([52,6,75,2,30]);
 });
 
+it('masks Scavenger Siege recordings with and without custom units and rejects arbitrary labels', async () => {
+  for (const game of ['Scavenger Siege scav-v1', 'Scavenger Siege + Custom (012345abcdef) scav-v1']) {
+    const masked = gunzipSync(await maskReplayForLocalPlayback(fixture([], game)));
+    expect(masked.includes(`gametype=${game};`)).toBe(true);
+    expect(masked.includes('Zephyr')).toBe(false);
+  }
+  await expect(sanitizeReplay(fixture([], 'Scavenger Siege + Custom (Zephyr) scav-v1'))).rejects.toThrow();
+});
+
 it('rejects unknown packets, malformed game-over teams and unknown trailer content', async () => {
   await expect(sanitizeReplay(fixture([], 'Hell Raptors siege-v1 secret'))).rejects.toThrow();
   await expect(sanitizeReplay(fixture([Buffer.from([245])]))).rejects.toThrow();

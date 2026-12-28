@@ -5,6 +5,8 @@ export const gameModeNames: Record<CustomGameMode, string> = {
   td: 'Tower Defense',
   moba: 'MOBA',
   siege: 'Hell Raptors',
+  scav: 'Scavenger Siege',
+  glasswake: 'Glasswake',
 };
 
 // Metrics can also contain replay and historical mode IDs.

@@ -49,7 +49,7 @@ export function formatPublicGameMode(room: PublicRoomSummary): string {
   if (room.gameMode === 'td' && room.tdVariant === 'versus') {
     return 'Tower Defense Versus';
   }
-  return gameModeNames[room.gameMode];
+  return gameModeNames[room.gameMode] ?? gameModeNames.standard;
 }
 
 export function formatPublicRoomStatus(status: PublicRoomStatus): string {
@@ -566,12 +566,12 @@ export class RoomBrowserView {
       ),
     );
 
-    const modeBadgeClass = `room-mode-badge mode-${room.mode === 'resume' ? 'resume' : room.gameMode}`;
+    const mode = room.mode === 'resume' ? 'resume' : room.gameMode ?? 'standard';
 
     const modeCell = el(
       'td',
       { className: 'room-cell-mode', attrs: { 'data-label': 'Mode' } },
-      el('span', { className: modeBadgeClass, text: modeLabel }),
+      el('span', { className: `room-mode-badge mode-${mode}`, text: modeLabel }),
     );
 
     const mapCell = el('td', {

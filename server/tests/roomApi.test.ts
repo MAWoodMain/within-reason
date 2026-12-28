@@ -893,7 +893,7 @@ describe('RoomManager & HTTP/WS API', () => {
     expect(assetRes.status).toBe(200);
     expect(await assetRes.text()).toContain('console.log("within-reason")');
 
-    const spaRes = await fetch(`${baseUrl}/rooms/some-room-id`);
+    const spaRes = await fetch(`${baseUrl}/room/some-room-id`);
     expect(spaRes.status).toBe(200);
     expect(await spaRes.text()).toContain('Within Reason UI');
 
