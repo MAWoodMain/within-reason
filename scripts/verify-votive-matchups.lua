@@ -1,0 +1,192 @@
+-- npm run verify:factions -- --matchups
+-- Order, Dust, Armada, Cortex, Legion. Numbers are whole units. Recheck
+-- budgets against the engine's live definitions before scoring each fight.
+function gadget:GetInfo()
+    return {name = "Order field trials", layer = 500, enabled = true}
+end
+
+local fps = Game.gameSpeed
+local deadline = 1600 * fps
+if not gadgetHandler:IsSyncedCode() then
+    function gadget:GameFrame(frame)
+        if frame == 1 then Spring.SendCommands("setminspeed 20", "setmaxspeed 20") end
+        if frame >= deadline or Spring.GetGameRulesParam("wr_matchups_done") then
+            Spring.SendCommands("quitforce")
+        end
+    end
+    return
+end
+
+local opponents = {"Dust", "Armada", "Cortex", "Legion"}
+local groups = {
+    {
+        {"wheel", {"courier", 9}, {"zzz_dust_technical", 3}, {"armfav", 11}, {"corfav", 14}, {"legscout", 15}},
+        {"foot", {"runner", 5}, {"zzz_dust_rebel", 4}, {"armflea", 9}, {"corfav", 7}, {"legscout", 8}},
+        {"line", {"cantor", 3}, {"zzz_dust_rebel", 10}, {"armpw", 8}, {"corak", 10}, {"leggob", 15}},
+        {"brawler", {"cantor", 9}, {"zzz_dust_angry_mob", 5}, {"armwar", 5}, {"corthud", 10}, {"legkark", 4, "legcen", 1}},
+    },
+    {
+        {"husher", {"cantor", 4, "husher", 1}, {"zzz_dust_angry_mob", 2, "zzz_dust_rpg_trooper", 2}, {"armpw", 6, "armham", 3}, {"corak", 7, "corthud", 3}, {"legcen", 3, "legbal", 2}},
+        {"flame", {"thurifer", 3, "cantor", 2}, {"zzz_dust_rebel", 10, "zzz_dust_rpg_trooper", 2}, {"armpw", 7, "armham", 2}, {"corak", 9, "corthud", 2}, {"legcen", 3, "leggob", 8}},
+        {"escort", {"cantor", 3, "lancet", 4}, {"zzz_dust_scorpion", 3, "zzz_dust_rebel", 7}, {"armstump", 3, "armpw", 4}, {"corraid", 3, "corak", 4}, {"leggat", 2, "leggob", 9}},
+        {"armor", {"pilgrim", 10}, {"zzz_dust_scorpion", 13}, {"armstump", 11}, {"corraid", 10}, {"leggat", 8}},
+    },
+    {
+        {"armor_mix", {"pilgrim", 4, "lancer", 3}, {"zzz_dust_scorpion", 7, "zzz_dust_rpg_trooper", 6}, {"armstump", 6, "armjanus", 2}, {"corraid", 5, "corlevlr", 3}, {"leggat", 3, "legrail", 4}},
+        {"shock", {"toller", 8}, {"zzz_dust_marauder", 11}, {"armzeus", 13}, {"corcan", 8}, {"legshot", 10}},
+        {"augur", {"toller", 2, "augur", 2}, {"zzz_dust_marauder", 2, "zzz_dust_rocket_buggy", 4}, {"armzeus", 5, "armsptk", 1}, {"corcan", 3, "cormort", 1}, {"legshot", 3, "legsrail", 1}},
+        {"platoon", {"toller", 3, "augur", 1, "organ", 2}, {"zzz_dust_marauder", 4, "zzz_dust_rocket_buggy", 4}, {"armzeus", 6, "armfido", 3}, {"corcan", 4, "cormort", 2}, {"legshot", 4, "legbart", 2}},
+    },
+    {
+        {"assault", {"sexton", 5}, {"zzz_column_heavy_convoy", 4, "zzz_column_heavy_siege", 1}, {"armraz", 10}, {"cordemon", 5}, {"legkeres", 12}},
+        {"lance", {"requiem", 9}, {"zzz_column_heavy_siege", 9}, {"armvang", 10}, {"corkarg", 13}, {"legerailtank", 5}},
+    },
+}
+
+local waves = {}
+for g, group in ipairs(groups) do
+    for _, distance in ipairs(g == 4 and {450, 1450} or {230, 850}) do
+        for _, sign in ipairs({1, -1}) do
+            waves[#waves+1] = {group=group, gap=distance, sign=sign, heavy=g==4}
+        end
+    end
+end
+
+local members, lanes, terrain = {}, {}, {}
+local wave, scored, nextWave, begin, crossHit = 0, 0, 5 * fps
+local function deploy(lane, team, list, direction, gap, spacing)
+    local side = {lane=lane, cost=0, units={}}
+    local rank = 0
+    for i=1,#list,2 do
+        local name = (team == 0 and "zzz_votive_" or "") .. list[i]
+        local def = assert(UnitDefNames[name], name)
+        local left = list[i+1]
+        while left > 0 do
+            local count = math.min(left, 7)
+            local x = lane.x - direction * (gap / 2 + rank * spacing)
+            for j=1,count do
+                local z = lane.z + (j - (count+1)/2) * spacing
+                local id = assert(Spring.CreateUnit(def.id, x, Spring.GetGroundHeight(x,z), z, direction == 1 and 1 or 3, team), name)
+                Spring.GiveOrderToUnit(id, CMD.FIRE_STATE, {0}, {})
+                Spring.GiveOrderToUnit(id, CMD.MOVE_STATE, {1}, {})
+                members[id] = side
+                side.cost = side.cost + def.metalCost
+                side.units[#side.units+1] = {id=id, cost=def.metalCost, x=lane.x+direction*gap/2, z=z}
+            end
+            left, rank = left-count, rank+1
+        end
+    end
+    return side
+end
+
+function gadget:UnitDamaged(id, _, _, damage, emp, weapon, _, attacker)
+    local a,b = members[attacker],members[id]
+    if a and b and a ~= b and weapon and weapon >= 0 and damage > 0 then
+        if a.lane ~= b.lane then crossHit = a.lane.label .. " to " .. b.lane.label end
+        if not emp then a.first = a.first or Spring.GetGameFrame() end
+    end
+end
+
+local function value(side)
+    local metal = 0
+    for _,u in ipairs(side.units) do
+        local hp, max = Spring.GetUnitHealth(u.id)
+        if hp and hp > 0 then metal = metal + u.cost * math.min(1, hp/max) end
+    end
+    return 100 * metal / side.cost
+end
+
+local function setup(frame)
+    -- Fresh terrain between waves. Keep the original map features.
+    for _,id in ipairs(Spring.GetAllFeatures()) do
+        if not terrain[id] then Spring.DestroyFeature(id) end
+    end
+    wave, begin, lanes = wave+1, frame + fps, {}
+    local w = waves[wave]
+    for row, list in ipairs(w.group) do
+        for i, opponent in ipairs(opponents) do
+            local lane = {label=list[1].." "..opponent,
+                x=Game.mapSizeX * (row-0.5) / #w.group, z=Game.mapSizeZ * (i-0.5) / 4}
+            local step = w.heavy and 116 or 64
+            lane.a = deploy(lane, 0, list[2], w.sign, w.gap, step)
+            lane.b = deploy(lane, 1, list[2+i], -w.sign, w.gap, step)
+            assert(math.abs(lane.a.cost / lane.b.cost - 1) <= 0.065, lane.label.." budget "..lane.a.cost.."/"..lane.b.cost)
+            lanes[#lanes+1] = lane
+        end
+    end
+end
+
+local function engage(lane)
+    for _,side in ipairs({lane.a,lane.b}) do
+        for _,u in ipairs(side.units) do
+            Spring.GiveOrderToUnit(u.id, CMD.FIRE_STATE, {2}, {})
+            Spring.GiveOrderToUnit(u.id, CMD.FIGHT, {u.x,Spring.GetGroundHeight(u.x,u.z),u.z}, {})
+        end
+    end
+end
+
+local function record(lane, frame)
+    local a,b,w = lane.a,lane.b,waves[wave]
+    local va,vb = value(a),value(b)
+    if not lane.stop and (va==0 or vb==0 or frame-begin >= (w.heavy and 75 or 50)*fps) then
+        lane.stop = frame
+        for _,side in ipairs({a,b}) do
+            for _,u in ipairs(side.units) do
+                if Spring.ValidUnitID(u.id) then
+                    Spring.GiveOrderToUnit(u.id, CMD.FIRE_STATE, {0}, {})
+                    Spring.GiveOrderToUnit(u.id, CMD.STOP, {}, {})
+                end
+            end
+        end
+    end
+    if not lane.stop or frame < lane.stop + 3*fps then return end
+    assert(a.first or b.first, "no hits "..lane.label)
+    Spring.Echo(string.format("WR_FACTIONS ground %s gap=%d dir=%d metal=%d/%d left=%.1f/%.1f margin=%+.1f time=%.1f",
+        lane.label,w.gap,w.sign,a.cost,b.cost,va,vb,va-vb,(lane.stop-begin)/fps))
+    lane.done, scored = true, scored+1
+    for _,side in ipairs({a,b}) do
+        for _,u in ipairs(side.units) do
+            if Spring.ValidUnitID(u.id) then Spring.DestroyUnit(u.id, false, true) end
+        end
+    end
+end
+
+local function run(frame)
+    assert(not crossHit, "lanes crossed "..tostring(crossHit))
+    assert(frame < deadline - fps, "ground timeout")
+    for team=0,1 do
+        if wave==0 then Spring.SetTeamResource(team, "es", 100000) end
+        if frame % fps == 0 then Spring.AddTeamResource(team, "e", 100000) end
+    end
+    if frame < nextWave then return end
+    if frame == nextWave then
+        if wave == 0 then for _,id in ipairs(Spring.GetAllFeatures()) do terrain[id]=true end end
+        members = {}
+        setup(frame)
+    elseif frame == begin then
+        for _,lane in ipairs(lanes) do engage(lane) end
+    elseif frame > begin then
+        local done = true
+        for _,lane in ipairs(lanes) do
+            if not lane.done then record(lane, frame) end
+            if not lane.done then done = false end
+        end
+        if done then
+            if wave == #waves then
+                assert(scored == 224, "missing trials")
+                return true
+            end
+            nextWave = frame + 5 * fps
+        end
+    end
+end
+
+function gadget:GameFrame(frame)
+    if frame % 5 ~= 0 or frame < 5*fps then return end
+    local ok, result = pcall(run, frame)
+    if not ok or result then
+        Spring.Echo(ok and "WR_FACTIONS PASS ground" or "WR_FACTIONS FAIL "..tostring(result))
+        Spring.SetGameRulesParam("wr_matchups_done", 1)
+        gadgetHandler:RemoveGadget(self)
+    end
+end

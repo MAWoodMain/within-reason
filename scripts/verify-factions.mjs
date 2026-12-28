@@ -1,4 +1,7 @@
 // npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy]
+// The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster|--psions,
+// --both [--picker], or --balance.
+// Comparative trials: --matchups, --openings, --dogfights, --raids or --broadsides.
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,14 +25,29 @@ const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir })
 const engine = resolveEngineDir(barDataDir, engineVersion);
 const multiple = process.argv.includes('--multiple');
 const picker = process.argv.includes('--picker');
-const scenario = ['roster', 'sea', 'air', 'combat', 'strategy'].find(name => process.argv.includes('--' + name));
-if (process.argv.length > 3 || (process.argv.length === 3 && !scenario && !picker && !multiple)) {
-  throw new Error('Choose one scenario: --picker, --multiple, --roster, --air, --sea, --combat or --strategy');
+const scenario = ['roster', 'sea', 'air', 'combat', 'strategy', 'fleet', 'psions'].find(name => process.argv.includes('--' + name));
+const args = process.argv.slice(2);
+const trial = ['matchups', 'openings', 'dogfights', 'raids', 'broadsides'].find(name => args.includes('--' + name));
+const both = process.argv.includes('--both') || trial === 'openings';
+const balance = process.argv.includes('--balance');
+const votive = !!trial || both || balance || process.argv.includes('--votive');
+const sea = trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet';
+const flags = trial ? ['--' + trial] : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
+if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length ||
+    (multiple && args.length !== 1) || ((both || balance) && args.includes('--votive')) ||
+    (scenario && (both || balance)) || (balance && (both || picker)) || (!votive && ['fleet', 'psions'].includes(scenario)) ||
+    (picker && scenario && !(votive && scenario === 'sea'))) {
+  throw new Error('Select one faction test scenario. See usage in scripts/verify-factions.mjs');
 }
-const observerFile = scenario ? 'verify-column-' + scenario + '.lua' : 'verify-factions.lua';
-console.log(engineVersion, gameType, dir, scenario ?? (multiple ? 'two extra factions' : picker ? 'pregame picker' : 'lobby selection'));
+const observerFile = trial ? `verify-votive-${trial}.lua`
+  : balance ? 'verify-votive-balance.lua'
+  : votive && scenario && scenario !== 'sea' ? 'verify-votive-' + scenario + '.lua'
+  : votive ? 'verify-votive.lua'
+  : scenario ? 'verify-column-' + scenario + '.lua'
+  : 'verify-factions.lua';
+console.log(engineVersion, gameType, dir, observerFile, process.argv.slice(2).join(' '));
 
-const archive = scenario === 'sea' ? 'supreme_isthmus_v2.1.sd7' : 'full_metal_plate_1.7.sd7';
+const archive = sea ? 'supreme_isthmus_v2.1.sd7' : 'full_metal_plate_1.7.sd7';
 fs.mkdirSync(path.join(dir, 'maps'));
 fs.copyFileSync(path.join(barDataDir, 'maps', archive), path.join(dir, 'maps', archive));
 for (const name of ['packages', 'pool']) {
@@ -42,7 +60,8 @@ for (const name of ['AI', 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpa
 }
 
 const mutatorsDirs = [path.join(root, 'mutators')];
-const unitIds = ['zzz_column_marshal'];
+const unitIds = votive ? ['zzz_votive_commander'] : [];
+if (!votive || both || trial) unitIds.push('zzz_column_marshal');
 if (multiple) {
   // Exercise two registrations in this process only. The fixture never enters the real catalog.
   const commander = 'zzz_fixture_commander';
@@ -69,7 +88,7 @@ const games = path.join(dir, 'games');
 fs.mkdirSync(games);
 fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);
 const observer = buildDeterministicZip([
-  ...(multiple ? [{
+  ...(multiple || (both && picker) ? [{
     path: 'luarules/configs/zzz_verify_picker.lua',
     data: fs.readFileSync(new URL('verify-faction-picker.lua', import.meta.url)),
   }] : []),
@@ -87,20 +106,23 @@ const observer = buildDeterministicZip([
 ]);
 fs.writeFileSync(path.join(games, 'test.sdz'), observer);
 
-const bot = scenario ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
-const sides = scenario ? ['Dust Column', 'Cortex'] : [picker || multiple ? 'Cortex' : 'Dust Column', 'Armada', 'Cortex', 'Legion'];
+const bot = scenario || votive ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
+const first = picker || multiple ? 'Cortex' : votive ? 'The Order of the Last Toll' : 'Dust Column';
+const sides = scenario || balance || (trial && !both) ? [first, 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
+if (both) sides.push('Dust Column');
+const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
 if (multiple) sides.push('Fixture');
+const twoPlayers = multiple || both;
 const teams = sides.map((side, i) => {
-  const x = i === 4 ? 2048 : !scenario && i % 2 ? 3600 : 512;
-  const z = i === 4 ? 2048 : (i >= 2 || (scenario && i)) ? 3600 : 512;
-  const ai = i && side !== 'Fixture' ? `[AI${i - 1}]{Name=Bot${i}; ${bot} Team=${i}; Host=0;}` : '';
+  const [x, z] = starts[sides.length === 2 && i ? 2 : i];
+  const ai = i && i !== 4 ? `[AI${i - 1}]{Name=Bot${i}; ${bot} Team=${i}; Host=0;}` : '';
   return `
   [TEAM${i}]{TeamLeader=${i === 4 ? 1 : 0}; AllyTeam=${i}; Side=${side}; StartPosX=${x}; StartPosZ=${z};}
   [ALLYTEAM${i}]{NumAllies=0;}
   ${ai}`;
 });
 let port = 0;
-if (multiple) {
+if (twoPlayers) {
   const socket = createSocket('udp4');
   socket.bind(0, '127.0.0.1');
   await once(socket, 'listening');
@@ -110,15 +132,15 @@ if (multiple) {
 }
 const script = `[GAME]{
   GameType=WR Factions Test 1;
-  MapName=${scenario === 'sea' ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
+  MapName=${sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=3;
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=${port};
   MyPlayerName=Player;
   [PLAYER0]{Name=Player; Team=0; Spectator=0;}
-  ${multiple ? '[PLAYER1]{Name=Second; Team=4; Spectator=0;}' : ''}
-  [MODOPTIONS]{experimentallegionfaction=1;}
+  ${twoPlayers ? '[PLAYER1]{Name=Second; Team=4; Spectator=0;}' : ''}
+  [MODOPTIONS]{experimentallegionfaction=1;${both ? 'wr_verify_both=1;' : ''}}
   ${teams.join('\n')}
 }`;
 async function run(profile, game) {
@@ -128,24 +150,29 @@ async function run(profile, game) {
   fs.writeFileSync(config, 'LogFlush = 1\nSound = 0\n');
   const child = spawn(path.join(engine, 'spring-headless'), [
     '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
-  ], { cwd: profile, stdio: 'ignore', timeout: 90000 });
+  ], { cwd: profile, stdio: 'ignore', timeout: trial ? 240000 : balance ? 145000 : 90000 });
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');
-  const errors = /(?:\bError\b.*(?:zzz_(?:wr_factions|column|verify_factions|dust_)|gui_factionpicker)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for)/i;
+  const errors = /(?:\bError\b.*(?:zzz_(?:wr_factions|column|verify_factions|dust_|votive)|gui_factionpicker)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for|(?:missing|failed to load|could not load|not found).*zzz_votive_|zzz_votive_.*(?:missing|not found))/i;
   for (const line of output.split('\n')) {
     if (line.includes('WR_FACTIONS ') || errors.test(line)) console.log(line);
   }
+  const click = multiple ? (profile === dir ? 'Dust Column' : 'Fixture')
+    : both && picker ? (profile === dir ? 'The Order of the Last Toll' : 'Dust Column') : null;
+  if (balance && (output.match(/WR_FACTIONS .*dps\/100m=/g) ?? []).length !== 7) {
+    throw new Error(`Missing combat results. See ${log}`);
+  }
   if (status !== 0 || errors.test(output) || !output.includes('WR_FACTIONS PASS') ||
       (multiple && !output.includes('WR_FACTIONS spawn fixture zzz_fixture_commander')) ||
-      (multiple && !output.includes('WR_FACTIONS clicked ' + (profile === dir ? 'Dust Column' : 'Fixture'))) ||
-      (picker && !output.includes('WR_FACTIONS select Marshal'))) {
+      (click && !output.includes('WR_FACTIONS clicked ' + click)) ||
+      (picker && !both && !output.includes('WR_FACTIONS select ' + (votive ? 'Votive' : 'Marshal')))) {
     throw new Error(`Faction verification failed. See ${log}`);
   }
 }
 
 const profiles = [[dir, script]];
-if (multiple) {
+if (twoPlayers) {
   const guest = fs.mkdtempSync(path.join(sandbox, 'second-'));
   console.log('Second client', guest);
   for (const name of ['packages', 'pool', 'maps', 'games']) {

@@ -419,7 +419,7 @@ export class ModOptionsPanel {
           choices,
           el('span', { className: 'field-hint', text: custom.tierStart
             ? 'Turn off Tier Start to play extra factions.'
-            : 'Choose on your player slot. Extra factions turn off Quick Start. Enable a separate unit group to share its units.' }),
+            : 'Choose a faction on your player slot. Extra factions turn off Quick Start. Only separately enabled units are shared.' }),
         ),
       ));
     }

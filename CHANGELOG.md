@@ -2,6 +2,30 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:40 UTC — The Order gets cheaper defenses and a fairer tech race
+<!-- balance -->
+- Watchtowers now cost 90 metal instead of 120. Each has a little less armor, but the same budget buys four towers instead of three.
+- Deep Tithes and Votive Reactors cost less and now require advanced builders. Train a Prelate or Archon for both, or a Bishop for offshore mines.
+- Couriers are tougher, Lancers reload faster and Requiems see farther. Cantors, Tollers and Sextons hit less hard in a frontal charge.
+- Swifts can fire from farther away. Seraphs are cheaper and fire stronger missiles. Cathedral battleships reload more slowly and Dirge missiles do less damage.
+
+## 2026-12-28 22:27 UTC — The Psionic Choir joins the Order
+<!-- feature -->
+- Train a Husher at the Chapel to stun raiders while your Cantors finish them off.
+- The Forge now trains two more psions. March a Mantle alongside your troops to shield them from plasma shells, or send an Augur to strike enemy armor with lightning.
+
+## 2026-12-28 22:20 UTC — The Order of the Last Toll fields a full army
+<!-- feature -->
+- Choose from 89 units and buildings across eight factories. Start with infantry at the Chapel, tanks at the Arsenal, aircraft at the Spire or ships at the Dock.
+- Train a Prelate at the Forge or an Archon at the Aerie to raise a Basilica. Send in Sexton assault walkers, Requiem beam tanks and four-gun Carillons.
+- Ferry troops in Ark dropships, build an offshore base with a Warden and launch Cathedral battleships from the Harbor. Protect your base with the Pall shield and Aegis missile defense.
+
+## 2026-12-28 22:08 UTC — The Order of the Last Toll arrives
+<!-- feature -->
+- Turn off Tier Start in a Standard lobby and enable The Order of the Last Toll under Extra factions. Choose the Order on your player slot to lead 22 new units and buildings.
+- Train armored infantry at the Chapel. Send a Deacon to raise a Forge for heavy Tollers and long-range Organ artillery, or build a Spire for air support.
+- Listen for the shift bell when the High Cantor arrives or a new factory is ready.
+
 ## 2026-12-28 22:01 UTC — Extra factions before battle
 - Games with extra factions use normal starting resources and skip Quick Start. Your saved Quick Start setting returns when you turn extra factions off.
 - When several extra factions are enabled together, the pregame picker shows each full name and commander icon. Use the arrows to browse longer lists.
