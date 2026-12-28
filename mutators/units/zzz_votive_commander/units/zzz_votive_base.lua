@@ -1,5 +1,3 @@
--- The Order has no dedicated storage buildings. Its drills and generators
--- include buffers that grow with the economy.
 local defs = {}
 local prefix = "zzz_votive_"
 

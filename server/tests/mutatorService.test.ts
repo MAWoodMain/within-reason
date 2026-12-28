@@ -124,7 +124,14 @@ it.each([
     expect(roster.names.zzz_votive_deacon).toBe('Deacon');
     expect(paths).toContain('sounds/zzz_votive_bell.wav');
     expect(paths).toContain('luaui/widgets/zzz_votive_bell.lua');
-    for (const id of ['zzz_votive_commander', ...Object.keys(roster.names)]) {
+    const names = Object.keys(roster.names).sort();
+    expect(names).toHaveLength(88);
+    expect(Object.keys(roster.descriptions).sort()).toEqual(names);
+    expect(new Set(Object.values(roster.names)).size).toBe(names.length);
+    for (const id of names) {
+      expect(roster.descriptions[id].trim(), id).not.toBe('');
+    }
+    for (const id of ['zzz_votive_commander', ...names]) {
       expect(paths).toContain(`objects3d/${id}.s3o`);
       expect(paths).toContain(`unitpics/${id}.png`);
     }

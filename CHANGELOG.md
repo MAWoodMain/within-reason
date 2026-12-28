@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:20 UTC — The Order of the Last Toll fields a full army
+<!-- feature -->
+- Choose from 89 units and buildings across eight factories. Start with infantry at the Chapel, tanks at the Arsenal, aircraft at the Spire or ships at the Dock.
+- Train a Prelate at the Forge or an Archon at the Aerie to raise a Basilica. Send in Sexton assault walkers, Requiem beam tanks and four-gun Carillons.
+- Ferry troops in Ark dropships, build an offshore base with a Warden and launch Cathedral battleships from the Harbor. Protect your base with the Pall shield and Aegis missile defense.
+
 ## 2026-12-28 22:08 UTC — The Order of the Last Toll arrives
 <!-- feature -->
 - Turn off Tier Start in a Standard lobby and enable The Order of the Last Toll under Extra factions. Choose the Order on your player slot to lead 22 new units and buildings.

@@ -15,13 +15,25 @@ In a Standard lobby, turn Tier Start, Commander Drones and Evolving Commanders o
 
 After a fight, send the Deacon to repair surviving suits and reclaim the wreckage. The Order takes attendance by weight.
 
-## Beyond the front line
+## Choose a production route
 
-| Goal | Orders |
-| --- | --- |
-| Fund a second production line | Use a Deacon to upgrade a Tithe to a Deep Tithe. Reserve a full Solar Shrine's output for each upgraded mine. A Votive Reactor supplies power for larger bases. |
-| Protect the advance from aircraft | Have a Deacon build a Spire and send Swift interceptors ahead of Vesper gunships. |
-| Contest a coastline | Build a Dock in deep water. Use Cutters to shell the shore and Divers to hunt submarines. Tide Mills supply power on maps with strong tides. |
+The Order fields 89 units and buildings, including the High Cantor. Listen for the shift bell when a factory finishes construction. Your first factory determines which builder you can send out first.
+
+| First factory | Builder | Next orders |
+| --- | --- | --- |
+| Chapel | Deacon | Build a Forge for heavy infantry. Train a Prelate there to build the Basilica and strategic defenses. |
+| Arsenal | Tinker | Escort Pilgrim tanks with a Confessor radar rover and Reliquary air defense. Use the Tinker to add a Forge or an Aerie. |
+| Spire | Acolyte | Scout with a Mote while the Acolyte builds an Aerie. An Archon from the Aerie can fly out to build a Basilica. |
+| Dock | Warden | Protect your Warden with an Abbot and a Psalm while it builds a Harbor in deep water. Launch a Bishop there to expand offshore. |
+
+An Arsenal also produces the **Ferryman** and **Crusader**. Both can cross the seabed. Escort a Ferryman to the far shore to build a Harbor behind the enemy fleet.
+
+## Sustain a siege
+
+- Reserve a full Solar Shrine's output for each **Deep Tithe**. Add a Votive Reactor when you can afford it. An Alms Mill or Mint converts surplus energy into metal. Keep a Vault near the base for storage.
+- Send Swift or Seraph interceptors ahead of bombers. Park **Exarch** flak walkers near your artillery and use an Oracle to watch for incoming raids.
+- The **Basilica** builds three siege units. Send Sextons into close combat, pick off heavy targets with Requiem beam tanks and bombard fortifications with Carillons from behind the line.
+- A **Pall** repels plasma shells. Stockpile **Aegis** interceptors to stop nuclear missiles. If the enemy has missile defenses, use the Matins plasma cannon to shell them before launching a Relic warhead.
 
 ## Development
 
@@ -29,18 +41,28 @@ The [build plans](gamedata/zzz_votive_plans.lua) list each constructor and facto
 
 ### Artwork
 
-[Concept sheet](source/concept.png) · [Command](source/command.jpg) · [Infantry](source/infantry.jpg) · [Heavy infantry](source/elite.jpg) · [Aircraft](source/air.jpg) · [Navy](source/navy.jpg) · [Factories](source/factories.jpg) · [Infrastructure](source/base.jpg)
+| Branch | Model previews |
+| --- | --- |
+| Command | [Concept sheet](source/concept.png) · [High Cantor and Deacon](source/command.jpg) |
+| Infantry | [Line infantry](source/infantry.jpg) · [Specialists](source/brothers.jpg) · [Heavy infantry](source/elite.jpg) |
+| Armor | [Vehicles](source/armor.jpg) · [Support](source/support.jpg) · [Heavy walkers and tanks](source/titans.jpg) · [Basilica concept](source/basilica.png) |
+| Aviation | [Fighter and gunship](source/air.jpg) · [Light aircraft](source/flight.jpg) · [Advanced aircraft](source/wing.jpg) |
+| Fleet | [Cutter and Diver](source/navy.jpg) · [Escorts and support](source/flotilla.jpg) · [Advanced warships](source/fleet.jpg) |
+| Production | [Factories](source/factories.jpg) · [Additional halls](source/halls.jpg) · [Infrastructure](source/base.jpg) · [Industry](source/industry.jpg) |
+| Defenses | [Fortifications](source/defenses.jpg) · [Coastal structures](source/coast.jpg) · [Strategic weapons and defenses](source/strategy.jpg) |
 
-Run each Python model generator in source/ with NumPy and Pillow installed. The shared votive.py module sets the color palette, writes the texture atlas and renders the icons and contact sheets. Run it directly to refresh an existing atlas after a palette change.
+Each contact sheet has a matching Python generator in `source/`. Run it with NumPy and Pillow installed. The shared `votive.py` module sets the color palette, writes the texture atlas and renders the icons and contact sheets. Run it directly to refresh an existing atlas after a palette change.
 
 ### Isolated matches
 
-From the repository root with local BAR data installed, run these after building the workspace.
+After building the workspace, run the checks from the repository root. The sea and fleet checks use Supreme Isthmus v2.1. The others use Full Metal Plate 1.7. Install both maps alongside BAR, Recoil and stable BARb.
 
 ```sh
 npm run verify:factions -- --votive
-npm run verify:factions -- --votive --picker
-npm run verify:factions -- --votive --sea
+for scenario in picker roster combat air sea fleet strategy
+do
+  npm run verify:factions -- --votive "--$scenario" || exit 1
+done
 npm run verify:factions -- --both
 npm run verify:factions -- --both --picker
 npm run verify:factions -- --balance

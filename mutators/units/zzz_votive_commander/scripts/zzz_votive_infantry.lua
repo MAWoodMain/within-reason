@@ -7,8 +7,8 @@ local rthigh, rshin, rfoot = piece("rthigh"), piece("rshin"), piece("rfoot")
 local name = UnitDefs[unitDefID].name
 local commander = name == "zzz_votive_commander"
 local bell = commander and piece("bell")
-local deacon = name == "zzz_votive_deacon"
-local builder = commander or deacon
+local unarmed = name == "zzz_votive_deacon" or name == "zzz_votive_curate" or name == "zzz_votive_prelate"
+local builder = commander or unarmed
 local SIG_WALK, SIG_AIM, SIG_RECOIL = 1, 2, 4
 local legLength
 
@@ -128,7 +128,7 @@ local function Kick(distance)
     StartThread(Recoil, distance)
 end
 
-if not deacon then
+if not unarmed then
     function script.AimFromWeapon1() return gun end
     function script.QueryWeapon1() return flare end
     function script.AimWeapon1(heading, pitch)

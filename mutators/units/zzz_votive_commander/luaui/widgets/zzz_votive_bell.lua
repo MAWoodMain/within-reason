@@ -8,9 +8,9 @@ end
 
 local bells, lastToll = {}, nil
 function widget:Initialize()
-    for _, name in ipairs({"commander", "chapel", "forge", "spire", "dock"}) do
-        local def = UnitDefNames["zzz_votive_" .. name]
-        bells[def.id] = true
+    bells[UnitDefNames.zzz_votive_commander.id] = true
+    for id, def in pairs(UnitDefs) do
+        if def.isFactory and def.name:match("^zzz_votive_") then bells[id] = true end
     end
 end
 
