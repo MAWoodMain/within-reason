@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 23:31 UTC — A gentler first Hell Raptors match
+<!-- improvement -->
+- New Hell Raptors lobbies start on Easy with three queens and extra income and build power. Pick Normal or higher for Epic Raptors, or load your saved setup.
+
 ## 2026-12-28 23:05 UTC — Faster updates between games
 <!-- improvement -->
 - Empty servers can now update on the next check without waiting five extra minutes. Active rooms and games still prevent restarts.

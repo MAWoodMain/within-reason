@@ -6,7 +6,7 @@ Choose **Create lobby → Hell Raptors**. Play solo or invite friends to defend 
 
 ## First match
 
-1. Start with **Easy** for a solo game. Keep Full Metal Plate or choose another map in the lobby. Pick one with space to build in the west and land for hives in the east.
+1. The lobby creator starts on **Easy**. Try it first, including in co-op. Keep Full Metal Plate or choose another map in the lobby. Pick one with space to build in the west and land for hives in the east.
 2. Mark ready, start the match and choose a position in the western zone. Each defender starts with 10,000 metal and 10,000 energy. Build your economy and a defensive line before the grace timer expires. Leave room for anti-air.
 3. Watch queen anger and the next bonus wave on the Hell Raptors panel. Drag its title to move it, collapse it with the minus button, or hover for the rules. Destroying hives can bring the queens out early.
 4. Kill every queen to win. Protect your commanders. Losing the last allied commander ends the defense.

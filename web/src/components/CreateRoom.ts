@@ -146,7 +146,7 @@ export class CreateRoomView {
   private tdSabotage = false;
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
-  private siegeOptions = normalizeSiegeOptions({});
+  private siegeOptions = normalizeSiegeOptions({ siege_preset: 'easy' });
   private readonly glasswake = { gw_difficulty: 'surge', gw_waves: '10' };
   private scavOptions = { ...SCAV_DEFAULT_MOD_OPTIONS };
   private scavMaps?: Promise<BarMapCatalogEntry[]>;
