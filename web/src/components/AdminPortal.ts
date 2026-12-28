@@ -106,7 +106,7 @@ export function formatMatchOutcome(
   meta: Pick<MatchArchiveMeta, 'gameMode' | 'outcome'>,
 ): string {
   const { outcome, gameMode } = meta;
-  if (gameMode === 'td' && outcome.waveReached !== undefined) {
+  if ((gameMode === 'td' || gameMode === 'glasswake') && outcome.waveReached !== undefined) {
     if (outcome.result === 'victory') {
       return `Wave ${outcome.waveReached} VICTORY`;
     }
@@ -175,6 +175,7 @@ export function buildResumeFrameCommand(
 }
 
 function formatModeBadge(mode: CustomGameMode): string {
+  if (mode === 'glasswake') return 'Glasswake';
   if (mode === 'td') return 'TD';
   if (mode === 'moba') return 'MOBA';
   return 'STD';
@@ -199,6 +200,7 @@ export function formatLiveRoomMode(
   room: Pick<AdminLiveRoomSummary, 'mode' | 'gameMode'>,
 ): string {
   if (room.mode === 'resume' || room.gameMode === 'resume') return 'Resume';
+  if (room.gameMode === 'glasswake') return 'Glasswake';
   if (room.gameMode === 'moba') return 'MOBA';
   if (room.gameMode === 'td') return 'TD';
   return 'Standard';
@@ -1333,6 +1335,14 @@ export class AdminPortal {
       ),
     ];
 
+    if (analytics.glasswake) {
+      const { avgWaveReached, victoryRate } = analytics.glasswake;
+      cards.push(
+        this.buildStatCard('Glasswake Avg Wave', avgWaveReached?.toFixed(1) ?? '—'),
+        this.buildStatCard('Glasswake Win Rate', Math.round(victoryRate * 100) + '%'),
+      );
+    }
+
     if (analytics.td) {
       cards.push(
         this.buildStatCard(
@@ -1392,6 +1402,7 @@ export class AdminPortal {
       el('option', { text: 'All Modes', attrs: { value: '' } }),
       el('option', { text: 'TD', attrs: { value: 'td' } }),
       el('option', { text: 'MOBA', attrs: { value: 'moba' } }),
+      el('option', { text: 'Glasswake', attrs: { value: 'glasswake' } }),
       el('option', { text: 'Standard', attrs: { value: 'standard' } }),
     );
     modeSelect.value = this.filterMode;
@@ -2113,6 +2124,27 @@ export class AdminPortal {
           text: 'No structured telemetry recorded for this match.',
         }),
       );
+      return wrap;
+    }
+
+    if (telemetry.gameMode === 'glasswake') {
+      const stats = telemetry.glasswake;
+      wrap.append(
+        el('p', { text: [
+          'Wave ' + (telemetry.waveReached ?? '—'),
+          'Swarm kills ' + (stats?.swarmKills ?? '—'),
+          'Commanders left ' + (stats?.commanders ?? '—'),
+          'Supplies ' + (stats?.supplies ?? '—'),
+          'Repairs ' + (stats?.repairs ?? '—'),
+          stats?.crownHealthPercent != null && 'Crown health ' + stats.crownHealthPercent + '%',
+        ].filter(Boolean).join(' · ') }),
+      );
+      if (telemetry.waves?.length) {
+        wrap.append(el('table', { className: 'admin-telemetry-table' },
+          el('thead', {}, el('tr', {}, el('th', { text: 'Wave' }), el('th', { text: 'Enemies' }))),
+          el('tbody', {}, ...telemetry.waves.map(w => el('tr', {},
+            el('td', { text: String(w.wave) }), el('td', { text: String(w.count ?? '—') }))))));
+      }
       return wrap;
     }
 

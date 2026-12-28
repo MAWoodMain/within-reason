@@ -576,6 +576,15 @@ local function captureModeState()
 			td_prep_mode = strGameParam("td_prep_mode", "timed"),
 			metal = metal,
 		}
+	elseif tostring(modOpts.gw_enabled or "") == "1" then
+		return {
+			gw_state = numGameParam("gw_state", 0),
+			gw_wave = numGameParam("gw_wave", 0),
+			gw_commanders = numGameParam("gw_commanders", 0),
+			gw_alive = numGameParam("gw_alive", 0),
+			gw_boss_hp = numGameParam("gw_boss_hp", 0),
+			gw_vote_end = numGameParam("gw_vote_end", 0),
+		}
 	elseif tostring(modOpts.moba_mode or "") == "1" then
 		local waveNum = numGameParam("moba_wave_number", 0)
 		return {

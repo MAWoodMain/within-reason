@@ -1,7 +1,7 @@
 function gadget:GetInfo()
 	return {
 		name = "Within Reason Passive Telemetry",
-		desc = "Collects passive balance telemetry (Standard, TD, MOBA) and dispatches deterministic WR_TELEMETRY payloads.",
+		desc = "Collects passive balance telemetry and dispatches deterministic WR_TELEMETRY payloads.",
 		author = "Within Reason",
 		date = "2026",
 		license = "GNU GPL, v2 or later",
@@ -208,7 +208,8 @@ if gadgetHandler:IsSyncedCode() then
 		local modOpts = (spGetModOptions and spGetModOptions()) or {}
 		local isTd = tostring(modOpts.td_mode or "") == "1"
 		local isMoba = tostring(modOpts.moba_mode or "") == "1"
-		isStandardMode = (not isTd) and (not isMoba)
+		local isGlasswake = tostring(modOpts.gw_enabled or "") == "1"
+		isStandardMode = not isTd and not isMoba and not isGlasswake
 
 		if isStandardMode then initTeamStats() end
 		customUnitsEnabled = collectCustomUnitsEnabled()

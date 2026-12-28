@@ -889,6 +889,8 @@ export interface MatchTelemetryMobaChampion {
 export interface GlasswakeSummary {
   swarmKills: number;
   commanders: number;
+  supplies: number;
+  repairs: number;
   /** Omitted until the Crown arrives. */
   crownHealthPercent?: number;
 }
@@ -1057,6 +1059,12 @@ export interface AdminAnalyticsSummary {
   interviewCount: number;
   avgFunRating: number | null;
   difficultyCounts: Record<MatchInterviewDifficulty, number>;
+  glasswake?: {
+    decidedMatches: number;
+    matchesWithWave: number;
+    avgWaveReached: number | null;
+    victoryRate: number;
+  };
   td?: {
     avgWaveReached: number | null;
     victoryRate: number | null;

@@ -1,4 +1,5 @@
 import {
+  CUSTOM_GAME_MODES,
   TD_DIFFICULTIES,
   TD_LAYOUTS,
   TD_WAVE_PRESETS,
@@ -176,7 +177,7 @@ export class AdminMetrics {
       this.select(
         'Mode',
         'mode',
-        ['standard', 'resume', 'td', 'moba'].map((id) => ({
+        [...CUSTOM_GAME_MODES, 'resume'].map((id) => ({
           id,
           name: id.toUpperCase(),
         })),
@@ -289,6 +290,8 @@ export class AdminMetrics {
               (m.bestWave ?? '—') +
               ' · ' +
               summary(d.difficulties)
+            : m.mode === 'glasswake'
+              ? 'Best wave ' + (m.bestWave ?? '—')
             : m.mode === 'moba'
               ? 'Avg K/D/A ' +
                 [m.kills, m.deaths, m.assists].map((n) => n ?? '—').join('/') +

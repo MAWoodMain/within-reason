@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  GLASSWAKE_MODE_PACK_ID,
   normalizePlayerKey,
   evaluateTdStandardRules,
   TD_DEFAULT_MOD_OPTIONS,
@@ -44,6 +45,13 @@ export interface Settings extends Partial<
 }
 type Start = MatchArchiveStartMetadata & { matchId: string; startedAt: string };
 type Value = string | number | null | undefined;
+
+// Older archived metadata has the engine game type but no explicit pack fields.
+const archivedPacks = {
+  td: { id: 'tower-defense', version: /\b(td-v[\w.-]+)$/ },
+  moba: { id: 'moba-rift', version: /\b(moba-v[\w.-]+)$/ },
+  glasswake: { id: GLASSWAKE_MODE_PACK_ID, version: /\b(glasswake-v\d+)$/ },
+};
 
 function clean(options: Record<string, string> = {}) {
   return Object.fromEntries(
@@ -314,6 +322,7 @@ export class UserMetricsService {
     const units = s.enabledCustomUnits ?? [];
     const opts = clean(m.modOptions);
     const td = m.gameMode === 'td';
+    const pack = m.gameMode === 'standard' ? undefined : archivedPacks[m.gameMode];
     const defaults = { ...TD_DEFAULT_MOD_OPTIONS, ...opts };
     const modifiers = td
       ? evaluateTdStandardRules(
@@ -332,16 +341,10 @@ export class UserMetricsService {
       map_name: m.mapName,
       engine_version: m.engineVersion,
       game_type: s.baseGameType ?? m.gameType,
-      mode_pack_id:
-        s.modePackId ??
-        (td ? 'tower-defense' : m.gameMode === 'moba' ? 'moba-rift' : null),
+      mode_pack_id: s.modePackId ?? pack?.id ?? null,
       mode_pack_version:
         s.modePackVersion ??
-        (m.gameMode === 'standard'
-          ? null
-          : (m.gameType?.match(
-              td ? /\b(td-v[\w.-]+)$/ : /\b(moba-v[\w.-]+)$/,
-            )?.[1] ?? 'legacy-unknown')),
+        (pack ? m.gameType?.match(pack.version)?.[1] ?? 'legacy-unknown' : null),
       git_sha: m.gitSha,
       mutator_archive_id: m.mutatorArchiveId,
       mutator_sha256: m.mutatorSha256,

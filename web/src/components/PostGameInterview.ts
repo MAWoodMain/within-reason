@@ -76,6 +76,14 @@ export function getModeFeedbackChips(
     };
   }
 
+  if (mode === 'glasswake') {
+    return {
+      weakStrongChoices: [],
+      weakStrongFromBuilt: false,
+      tags: ['Wave pacing', 'Swarm balance', 'Relief votes', 'Crown fight'],
+    };
+  }
+
   if (mode === 'moba') {
     return {
       weakStrongChoices: [],
@@ -207,6 +215,7 @@ export class PostGameInterview {
   private bodyEl: HTMLElement | null = null;
   private collapseBtn: HTMLButtonElement | null = null;
   private summaryMetaEl: HTMLElement | null = null;
+  private glasswakeStats: HTMLElement | null = null;
   private funButtons: Array<{ rating: number; btn: HTMLButtonElement }> = [];
   private difficultyButtons: Array<{
     value: MatchInterviewDifficulty;
@@ -314,6 +323,7 @@ export class PostGameInterview {
     if (this.summaryMetaEl) {
       this.summaryMetaEl.textContent = this.formatSummarySubtitle(summary);
     }
+    this.updateGlasswakeStats(summary);
     const myReports = filterPlayerReports(summary.reports, currentPlayerName);
     const nextReportKey = myReports.map((r) => r.reportId).join(',');
     if (nextReportKey !== this.renderedReportIdsKey) {
@@ -344,6 +354,24 @@ export class PostGameInterview {
 
   private formatSummarySubtitle(summary: LastCompletedMatchSummary): string {
     return `${summary.mapName} · ${summary.outcomeSummary} · ${formatDurationShort(summary.durationSec)}`;
+  }
+
+  private updateGlasswakeStats(summary: LastCompletedMatchSummary): void {
+    const row = this.glasswakeStats;
+    const stats = summary.glasswake;
+    if (!row || !stats) return;
+    const values = [
+      ['Swarm kills', stats.swarmKills],
+      ['Commanders left', stats.commanders],
+      ['Supply drops', stats.supplies],
+      ['Repairs', stats.repairs],
+    ];
+    if (stats.crownHealthPercent !== undefined) {
+      values.push(['Crown health', `${stats.crownHealthPercent}%`]);
+    }
+    row.replaceChildren(...values.map(([label, value]) =>
+      el('div', {}, el('dt', { text: String(label) }), el('dd', { text: String(value) })),
+    ));
   }
 
   private async loadExistingInterview(
@@ -420,6 +448,10 @@ export class PostGameInterview {
       className: 'interview-summary-meta',
       text: this.formatSummarySubtitle(summary),
     });
+    this.glasswakeStats = summary.gameMode === 'glasswake'
+      ? el('dl', { className: 'interview-glasswake' })
+      : null;
+    this.updateGlasswakeStats(summary);
 
     this.collapseBtn = el('button', {
       className: 'btn btn-ghost btn-xs interview-collapse-btn',
@@ -469,6 +501,7 @@ export class PostGameInterview {
           text: 'Quick Match Feedback (Optional)',
         }),
         this.summaryMetaEl,
+        this.glasswakeStats,
       ),
       el(
         'div',
@@ -625,6 +658,10 @@ export class PostGameInterview {
       }
       strongRow.append(strongGroup);
 
+      step1.append(weakRow, strongRow);
+    }
+
+    if (summary.gameMode === 'td' || (summary.gameMode === 'glasswake' && summary.maxWave)) {
       const waveMax = summary.maxWave ?? 100;
       const waveInput = el('input', {
         className: 'input input-compact input-mono interview-wave-input',
@@ -652,8 +689,9 @@ export class PostGameInterview {
         waveInput,
       );
 
-      step1.append(weakRow, strongRow, waveRow);
-    } else if (modeChips.tags.length > 0) {
+      step1.append(waveRow);
+    }
+    if (modeChips.tags.length > 0) {
       const tagsRow = el('div', { className: 'interview-control-row' });
       tagsRow.append(
         el('span', { className: 'field-label interview-label', text: 'Focus Areas' }),
@@ -904,7 +942,7 @@ export class PostGameInterview {
     if (this.draft.strongPicks.size > 0) {
       payload.strongPicks = Array.from(this.draft.strongPicks);
     }
-    if (summary.gameMode === 'td') {
+    if (summary.gameMode === 'td' || summary.gameMode === 'glasswake') {
       const rawWave = this.draft.unfairWave.trim();
       if (rawWave.length > 0) {
         const parsedWave = Number(rawWave);

@@ -123,7 +123,45 @@ it('imports once, skips damaged metadata and persists independently of archives'
   }
 });
 
-import { MetricsQueries } from '../src/metrics/queries.js';
+import { MetricsQueries, validQuery } from '../src/metrics/queries.js';
+
+it('records Glasswake defenders, difficulty and waves separately from TD', async () => {
+  const { charts, historyPage } = await import('../src/metrics/history.js');
+  const service = new UserMetricsService(':memory:', '');
+  try {
+    const players = [
+      { ...start.players[0], browserSessionHash: 'defender' },
+      { name: 'Swarm', isAi: true, allyTeamId: 1, isSpectator: false },
+    ];
+    for (const winner of [0, 1]) {
+      const matchId = 'run-' + winner;
+      service.start({ ...match(), matchId, gameMode: 'glasswake', gameType: 'Glasswake glasswake-v1',
+        modOptions: { gw_difficulty: 'tempest', gw_waves: '6' }, players, settings: { players } });
+      service.join(matchId, 0, players[0].name, at);
+      service.finish(matchId, at, 600, { status: 'completed', winningAllyTeams: [winner], waveReached: 6 });
+    }
+    expect(historyPage(service, ['defender'], 'glasswake', 0)).toMatchObject({
+      played: 2, wins: 1, losses: 1,
+      matches: [{ difficulty: 'tempest', wave: 6, lives: null }, { difficulty: 'tempest', wave: 6 }],
+    });
+    const metrics = new MetricsQueries(service);
+    expect(validQuery({ mode: 'glasswake' })).toBe(true);
+    expect(metrics.detail({ mode: 'glasswake' }, 'Cool Player')).toMatchObject({
+      modes: [{ mode: 'glasswake', bestWave: 6, wins: 1, losses: 1 }],
+      matches: [
+        { settings: 'tempest · Wave 6', modePackVersion: 'glasswake-v1' },
+        { settings: 'tempest · Wave 6', modePackVersion: 'glasswake-v1' },
+      ],
+    });
+    expect(metrics.leaderboard({ standardRulesOnly: 'false' }).runs).toEqual([]);
+    const stats = { swarmKills: 75, commanders: 1, supplies: 2, repairs: 3, crownHealthPercent: 0 };
+    const glasswake = { ...stats, extra: 'hidden' };
+    expect(charts({ gameMode: 'glasswake', updatedAt: at, glasswake }).glasswake).toEqual(stats);
+    expect(charts({ gameMode: 'glasswake', updatedAt: at, glasswake: { ...stats, supplies: -1 } }).glasswake).toBeUndefined();
+  } finally {
+    service.close();
+  }
+});
 import { createServerApp } from '../src/index.js';
 
 it('filters scores and player aggregates by participation, mode and rule set', () => {

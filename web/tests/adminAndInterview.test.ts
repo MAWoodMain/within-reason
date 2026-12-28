@@ -30,6 +30,7 @@ import {
   buildResumeFrameCommand,
   computeReportTimelinePercent,
   formatBytes,
+  formatLiveRoomMode,
   formatMatchOutcome,
   isAdminRoute as isAdminRouteFromPortal,
 } from '../src/components/AdminPortal.js';
@@ -545,6 +546,29 @@ describe('admin and interview API client helpers', () => {
 });
 
 describe('PostGameInterview helpers and component', () => {
+  it('adds the Glasswake debrief when telemetry arrives, preserving feedback drafts', () => {
+    const { root } = createFakeDom();
+    globalThis.fetch = vi.fn(async () => Response.json({ interview: null, myReports: [] }));
+    const component = new PostGameInterview(root);
+    const node = root as unknown as FakeNode;
+    const summary = makeSummary({
+      gameMode: 'glasswake', matchId: 'gw', maxWave: 6,
+      outcomeSummary: 'Glasswake · Defeat · Wave 6/6',
+    });
+    component.render(makeRoomState(summary), 'Alice', 'tok');
+    const wave = node.querySelector('.interview-wave-input')!;
+    wave.value = '4';
+    wave.dispatch('input');
+    summary.glasswake = { swarmKills: 145, commanders: 0, supplies: 2, repairs: 3, crownHealthPercent: 8 };
+    component.render(makeRoomState(summary), 'Alice', 'tok');
+    const stats = collectText(node.querySelector('.interview-glasswake')!);
+    expect(stats).toContain('145');
+    expect(stats).toContain('8%');
+    expect(collectText(node)).toContain('Relief votes');
+    expect(node.querySelector('.interview-wave-input')?.value).toBe('4');
+    component.destroy();
+  });
+
   it('filters player reports case-insensitively and checks interview window', () => {
     const reports = makeSummary().reports;
     expect(filterPlayerReports(reports, '  alice ')).toHaveLength(1);
@@ -817,6 +841,11 @@ describe('AdminPortal helpers and component', () => {
         outcome: { status: 'completed', waveReached: 19, result: 'defeat' },
       }),
     ).toBe('Wave 19 DEFEAT');
+    expect(formatLiveRoomMode({ mode: 'custom', gameMode: 'glasswake' })).toBe('Glasswake');
+    expect(formatMatchOutcome({
+      gameMode: 'glasswake',
+      outcome: { status: 'completed', waveReached: 10, result: 'victory' },
+    })).toBe('Wave 10 VICTORY');
     expect(
       formatMatchOutcome({
         gameMode: 'moba',

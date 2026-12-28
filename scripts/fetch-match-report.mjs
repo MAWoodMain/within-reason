@@ -2,14 +2,14 @@
 // Diagnostics-only client. Do not load admin secrets or follow redirects.
 import { pathToFileURL } from 'node:url';
 
-const usage = 'Use --summary --mode td, --list --mode moba, --tactics <diagnostic reference>, or --inspect <diagnostic reference>. Modes: td, moba, standard.';
+const usage = 'Use --summary --mode td, --list --mode moba, --tactics <diagnostic reference>, or --inspect <diagnostic reference>. Modes: td, moba, standard, glasswake.';
 export async function fetchDiagnostics(args, env = process.env, request = fetch) {
   const [action, key, mode] = args;
   let path;
   if (['--inspect', '--tactics'].includes(action) && args.length === 2 && /^[a-f0-9]{32}$/.test(key)) {
     path = 'matches/' + key + (action === '--tactics' ? '/tactics' : '');
   } else if (['--summary', '--list'].includes(action) && args.length === 3 &&
-      key === '--mode' && ['td', 'moba', 'standard'].includes(mode)) {
+      key === '--mode' && ['td', 'moba', 'standard', 'glasswake'].includes(mode)) {
     path = (action === '--summary' ? 'summary' : 'matches') + '?mode=' + mode;
   } else throw Error(usage);
 
