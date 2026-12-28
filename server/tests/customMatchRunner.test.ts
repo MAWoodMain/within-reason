@@ -767,6 +767,14 @@ describe('scriptGenerator', () => {
 });
 
 describe('AutohostUdpServer', () => {
+  it('keeps the winning ally team when player 3 sends a Recoil game-over packet', () => {
+    // Size 4, player 3. Reading the fields in reverse would truncate the result to a draw.
+    const gameOver = { type: 'SERVER_GAMEOVER', playerNum: 3, winningAllyTeams: [1] };
+    expect(parseAutohostPacket(Buffer.from([AUTOHOST_EVENT_OPCODES.SERVER_GAMEOVER, 4, 3, 1])))
+      .toEqual(gameOver);
+    expect(parseAutohostPacket(makeGameOverPacket(3, [1]))).toEqual(gameOver);
+  });
+
   it('parses all Recoil AutohostInterface binary events and round-trips commands', async () => {
     const server = new AutohostUdpServer();
     const port = await server.start();

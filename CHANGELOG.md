@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:51 UTC — More accurate match results
+<!-- fix -->
+- Fixed a case where a win could appear as a draw when the fourth player reported the match result.
+
 ## 2026-12-28 22:49 UTC — Hold back the Glasswake swarm
 <!-- feature -->
 - Play solo or with up to seven friends. Build a base, keep at least one commander alive and destroy the Crown in the final wave.

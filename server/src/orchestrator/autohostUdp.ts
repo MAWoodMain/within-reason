@@ -85,8 +85,11 @@ export function parseAutohostPacket(msg: Buffer): AutohostEvent | null {
           winningAllyTeams: [],
         };
       }
-      const playerNum = msg.readUInt8(1);
-      const msgSize = msg.readUInt8(2);
+      // Recoil's AutohostInterface::SendGameOver writes size before player.
+      // Also accept the older player-first layout used by local tooling.
+      const sizeFirst = msg.readUInt8(1) === msg.length;
+      const playerNum = msg.readUInt8(sizeFirst ? 2 : 1);
+      const msgSize = msg.readUInt8(sizeFirst ? 1 : 2);
       const end = msgSize >= 3 ? Math.min(msg.length, msgSize) : msg.length;
       const winningAllyTeams: number[] = [];
       for (let i = 3; i < end; i++) {
