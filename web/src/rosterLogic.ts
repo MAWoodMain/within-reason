@@ -1,7 +1,9 @@
 import {
+  GLASSWAKE_MAX_PLAYERS,
   TD_VERSUS_MIN_PLAYERS,
   TD_VERSUS_MAX_PLAYERS,
 } from '@within-reason/shared';
+import { isGlasswakeRoom } from './customLobbyLogic.js';
 
 import type {
   MatchStatus,
@@ -607,10 +609,13 @@ export function getMatchStartReadiness(
   const aiSlotCount = state.slots.filter((s) => s.mode === 'ai').length;
   const versus = state.mode === 'custom' && state.customLobby?.gameMode === 'td' &&
     state.customLobby.modOptions.td_variant === 'versus';
+  const glasswake = isGlasswakeRoom(state);
 
   const requiresNonSpecParticipant =
     state.mode === 'custom' && state.customLobby?.gameMode !== 'td';
-  const hasParticipants = versus
+  const hasParticipants = glasswake
+    ? seatedPlayerMembers.length > 0 && seatedPlayerMembers.length <= GLASSWAKE_MAX_PLAYERS
+    : versus
     ? seatedPlayerMembers.length >= TD_VERSUS_MIN_PLAYERS && seatedPlayerMembers.length <= TD_VERSUS_MAX_PLAYERS
     : requiresNonSpecParticipant
     ? seatedPlayerMembers.length > 0 || aiSlotCount > 0
@@ -635,7 +640,9 @@ export function getMatchStartReadiness(
   let startDisabledReason = '';
   if (isHost && !activeMatch && !canStart) {
     if (!hasParticipants) {
-      startDisabledReason = versus ? 'Tower Defense Versus requires 2–4 active players' : 'Claim a slot or assign AI first';
+      startDisabledReason = glasswake
+        ? `Glasswake requires 1–${GLASSWAKE_MAX_PLAYERS} defenders`
+        : versus ? 'Tower Defense Versus requires 2–4 active players' : 'Claim a slot or assign AI first';
     } else if (disconnectedDefender) {
       startDisabledReason = 'All Versus defenders must be connected to start';
     } else if (me && meIsSeatedPlayer && !me.ready) {

@@ -318,6 +318,10 @@ export function isTdRoom(state: RoomState | null | undefined): boolean {
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'td';
 }
 
+export function isGlasswakeRoom(state: Pick<RoomState, 'mode' | 'customLobby'> | null | undefined): boolean {
+  return state?.mode === 'custom' && state.customLobby?.gameMode === 'glasswake';
+}
+
 export const TD_BUILTIN_TOWER_IDS: readonly string[] = TD_BUILTIN_TOWERS.map(
   (t) => t.id,
 );

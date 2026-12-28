@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:49 UTC — Hold back the Glasswake swarm
+<!-- feature -->
+- Play solo or with up to seven friends. Build a base, keep at least one commander alive and destroy the Crown in the final wave.
+- Choose a difficulty and 6, 10 or 14 waves. Check the forecast for incoming creatures, jump to their approach and vote for supplies or repairs between attacks.
+- Watch for a red circle when the Crown gets close. You have five seconds to move before it strikes.
+
 ## 2026-12-28 22:40 UTC — The Order gets cheaper defenses and a fairer tech race
 <!-- balance -->
 - Watchtowers now cost 90 metal instead of 120. Each has a little less armor, but the same budget buys four towers instead of three.

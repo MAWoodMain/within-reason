@@ -601,6 +601,12 @@ describe('RoomBrowserView', () => {
           canSpectate: false,
         }),
         makeRoomSummary({
+          roomId: 'glasswake-open',
+          title: 'Hold the line',
+          gameMode: 'glasswake',
+          status: 'waiting',
+        }),
+        makeRoomSummary({
           roomId: 'my-room',
           title: 'My Rejoinable Lobby',
           gameMode: 'standard',
@@ -696,6 +702,7 @@ describe('RoomBrowserView', () => {
     const listText = collectAllText(listRegion);
     expect(listText).toContain('Standard');
     expect(listText).toContain('Tower Defense');
+    expect(listText).toContain('Glasswake');
     expect(listText).toContain('MOBA');
     expect(listText).toContain('Resume Replay');
     expect(listText).not.toContain('Custom Game');
@@ -939,6 +946,7 @@ describe('RoomBrowserView', () => {
     expect(modalText).toContain('Standard');
     expect(modalText).toContain('MOBA (Rift)');
     expect(modalText).toContain('Tower Defense');
+    expect(modalText).toContain('Glasswake');
     expect(modalText).toContain('Resume Replay');
     expect(modalText).not.toContain('New Custom Game');
     expect(modalText).not.toContain('Create Custom Lobby');
@@ -953,7 +961,7 @@ describe('RoomBrowserView', () => {
     passInput.value = 'friends';
     passInput.dispatch('input');
 
-    for (const mode of ['moba', 'td', 'resume', 'custom']) {
+    for (const mode of ['moba', 'td', 'glasswake', 'resume', 'custom']) {
       findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0].click();
       const controls = findNodes(modal, (n) =>
         n.attrs.id === 'host-room-title' || n.attrs.id === 'host-passcode-input' ||

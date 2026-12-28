@@ -1,4 +1,7 @@
 import {
+  GLASSWAKE_DIFFICULTIES,
+  GLASSWAKE_MAX_PLAYERS,
+  GLASSWAKE_WAVES,
   TD_DIFFICULTIES,
   TD_DEFAULT_MOD_OPTIONS,
   SKYFAIR_OPTIONS,
@@ -29,6 +32,7 @@ import { getTdDifficultyInfo, MOBA_MAP_NAME } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import { SIMULATION_FPS } from '../rosterLogic.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
+import '../glasswake-create.css';
 
 export interface AuthSession {
   roomId: string;
@@ -51,7 +55,14 @@ export interface CreateRoomProps {
 }
 
 type EntryMode = 'host' | 'join';
-type HostMode = 'custom' | 'moba' | 'td' | 'resume';
+const HOST_TITLES = {
+  custom: 'Create Standard Lobby',
+  moba: 'Create MOBA Match',
+  td: 'Create Tower Defense Match',
+  glasswake: 'Create Glasswake Lobby',
+  resume: 'Create Resume Room',
+};
+type HostMode = keyof typeof HOST_TITLES;
 type MobaQuickSetup = '1v1_bot' | '3v3' | '5v5' | 'open';
 type MobaCommanderMode = 'standard' | 'hero_only';
 type ReplaySourceMode = 'file' | 'url';
@@ -123,6 +134,7 @@ export class CreateRoomView {
   private tdSabotage = false;
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
+  private readonly glasswake = { gw_difficulty: 'surge', gw_waves: '10' };
   private hostSecret = '';
   private hostPasscode = '';
   private readonly hostName: string;
@@ -204,13 +216,7 @@ export class CreateRoomView {
       this.entryMode === 'join'
         ? 'Join Lobby Room'
         : isHostConsole
-          ? this.hostMode === 'custom'
-            ? 'Create Standard Lobby'
-            : this.hostMode === 'moba'
-              ? 'Create MOBA Match'
-              : this.hostMode === 'td'
-                ? 'Create Tower Defense Match'
-                : 'Create Resume Room'
+          ? HOST_TITLES[this.hostMode]
           : 'Unlock Room Creation';
 
     const header = el('div', {
@@ -350,6 +356,7 @@ export class CreateRoomView {
           label: 'Tower Defense',
           extraClass: 'host-tab-td',
         },
+        { mode: 'glasswake', label: 'Glasswake', extraClass: 'host-tab-glasswake', badge: 'PvE' },
         { mode: 'resume', label: 'Resume Replay' },
       ];
 
@@ -411,7 +418,11 @@ export class CreateRoomView {
       });
       form.append(this.buildLobbyDetails(), hostModeTabs);
       switch (this.hostMode) {
-        case 'custom': this.appendCustomFields(form); break;
+        case 'custom':
+        case 'glasswake':
+          if (this.hostMode === 'glasswake') this.appendGlasswakeFields(form);
+          this.appendCustomSubmit(form, this.hostMode);
+          break;
         case 'moba': this.appendMobaFields(form); break;
         case 'td': this.appendTdFields(form); break;
         case 'resume': this.appendReplayFields(form); break;
@@ -573,10 +584,55 @@ export class CreateRoomView {
     return row;
   }
 
-  private appendCustomFields(form: HTMLFormElement): void {
+  private appendGlasswakeFields(form: HTMLFormElement): void {
+    form.append(
+      el('article', { className: 'gw-briefing' },
+        el('div', { className: 'gw-briefing-copy' },
+          el('span', {
+            text: `Co-op survival  /  1–${GLASSWAKE_MAX_PLAYERS} players`,
+          }),
+          el('h3', { text: 'Glasswake' }),
+          el('p', {
+            text: 'Keep at least one commander alive and kill the Crown in the final wave.',
+          }),
+        ),
+      ),
+      el('p', {
+        className: 'gw-setup-hint',
+        text: 'Build together on open land before the swarm arrives in three minutes. Vote for supplies or repairs between waves.',
+      }),
+    );
+
+    const choices = (
+      key: keyof typeof this.glasswake,
+      legend: string,
+      values: readonly string[],
+    ) => {
+      const field = el('fieldset', { className: 'gw-choices' },
+        el('legend', { className: 'field-label', text: legend }),
+      );
+      for (const value of values) {
+        const radio = el('input', {
+          attrs: { type: 'radio', name: key, value },
+        });
+        radio.checked = this.glasswake[key] === value;
+        radio.addEventListener('change', () => {
+          if (radio.checked) this.glasswake[key] = value;
+        });
+        field.append(el('label', {}, radio, value[0].toUpperCase() + value.slice(1)));
+      }
+      return field;
+    };
+    form.append(el('div', { className: 'gw-setup-options' },
+      choices('gw_difficulty', 'Difficulty', GLASSWAKE_DIFFICULTIES),
+      choices('gw_waves', 'Waves', GLASSWAKE_WAVES),
+    ));
+  }
+
+  private appendCustomSubmit(form: HTMLFormElement, mode: 'custom' | 'glasswake'): void {
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
-      text: this.busy ? 'Creating Lobby…' : 'Create Standard Lobby',
+      text: this.busy ? 'Creating Lobby…' : HOST_TITLES[mode],
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
@@ -595,7 +651,11 @@ export class CreateRoomView {
         const created = await createCustomRoom({
           passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
-          title: this.hostTitle.trim() || undefined,
+          title: this.hostTitle.trim() || (mode === 'glasswake' ? 'Glasswake' : undefined),
+          ...(mode === 'glasswake' ? {
+            gameMode: mode,
+            modOptions: { ...this.glasswake },
+          } : {}),
         });
 
         this.busy = false;
@@ -617,7 +677,7 @@ export class CreateRoomView {
         this.errorMessage =
           err instanceof ApiError || err instanceof Error
             ? err.message
-            : 'Failed to create standard lobby';
+            : 'Failed to create lobby';
         this.render();
       }
     });

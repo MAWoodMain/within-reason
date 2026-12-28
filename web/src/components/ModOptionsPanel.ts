@@ -65,6 +65,7 @@ import {
   getTierStartReadiness,
   getTweakSlots,
   isCustomUnitModOptionKey,
+  isGlasswakeRoom,
   isModOptionBoolTrue,
   isModOptionModified,
   isMobaRoom,
@@ -78,6 +79,7 @@ import {
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
+import { glasswakeSettings } from './GlasswakePanel.js';
 
 const factionCommanders = new Set<string>(CUSTOM_FACTIONS.map(f => f.commander));
 
@@ -325,6 +327,16 @@ export class ModOptionsPanel {
 
     if (isTdRoom(state)) {
       this.renderTdPanel(state, canEdit);
+      return;
+    }
+
+    if (isGlasswakeRoom(state)) {
+      this.closeCustomUnitsModal();
+      this.root.replaceChildren(glasswakeSettings(
+        state.customLobby.modOptions,
+        !canEdit || isMatchStatusActive(state.matchStatus),
+        (key, value) => this.scheduleOptionUpdate(key, value, 0),
+      ));
       return;
     }
 

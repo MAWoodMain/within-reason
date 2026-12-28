@@ -24,6 +24,7 @@ import {
   findBestStartboxSetIndex,
   formatRelativePlayedTime,
   getTdLayoutInfo,
+  isGlasswakeRoom,
   isMobaRoom,
   isTdRoom,
   type MapFilterCategory,
@@ -41,6 +42,7 @@ import {
 import { clearChildren, el } from '../dom.js';
 import { computeMinimapViewport } from '../previewLogic.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
+import { glasswakeBriefing } from './GlasswakePanel.js';
 
 export interface MapConfigUpdatePayload {
   title?: string;
@@ -478,7 +480,10 @@ export class MapAndBoxesPanel {
     }
 
     const custom = state.customLobby;
-    const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+    const glasswake = isGlasswakeRoom(state);
+    const mapLocked = !canEdit || isMatchStatusActive(state.matchStatus);
+    // Glasswake hosts can pick a map, but the deployment area is fixed.
+    const locked = mapLocked || glasswake;
     this.latestLocked = locked;
     const catalogEntry = this.findCatalogEntry(custom.mapName);
     const isFfa = Boolean(custom.isFfa);
@@ -498,14 +503,19 @@ export class MapAndBoxesPanel {
     }
 
     this.ensureMinimapImage(custom.mapName, catalogEntry, token);
-    this.ensureTerrain(custom.mapName, token, custom.gameType);
-    this.plannerButton = el('button', { className: 'map-wl-btn', attrs: { type: 'button', 'aria-haspopup': 'dialog' } });
-    this.plannerButton.addEventListener('click', () => {
-      this.loadHeightmap();
-      this.planner.open(this.plannerContext());
-    });
-    this.overlayBar = el('div', { className: 'map-wl-overlay-bar' });
-    this.updatePlanner();
+    if (glasswake) {
+      this.planner.close();
+      this.resetTerrain();
+    } else {
+      this.ensureTerrain(custom.mapName, token, custom.gameType);
+      this.plannerButton = el('button', { className: 'map-wl-btn', attrs: { type: 'button', 'aria-haspopup': 'dialog' } });
+      this.plannerButton.addEventListener('click', () => {
+        this.loadHeightmap();
+        this.planner.open(this.plannerContext());
+      });
+      this.overlayBar = el('div', { className: 'map-wl-overlay-bar' });
+      this.updatePlanner();
+    }
 
     clearChildren(this.root);
     this.resizeObserver?.disconnect();
@@ -521,7 +531,7 @@ export class MapAndBoxesPanel {
       text: 'Browse Maps',
       attrs: {
         type: 'button',
-        ...(locked
+        ...(mapLocked
           ? {
               disabled: '',
               title: canEdit
@@ -532,7 +542,7 @@ export class MapAndBoxesPanel {
       },
     });
     browseBtn.addEventListener('click', () => {
-      if (!locked) {
+      if (!mapLocked) {
         this.openModal();
       }
     });
@@ -666,11 +676,11 @@ export class MapAndBoxesPanel {
         metaLine,
       ),
       el('div', { className: 'custom-map-actions' },
-        el('label', { className: 'startpos-field' },
+        glasswake ? null : el('label', { className: 'startpos-field' },
           el('span', { className: 'field-label-inline', text: 'Start Pos' }),
           startPosSelect,
         ),
-        this.plannerButton,
+        glasswake ? null : this.plannerButton,
         canEdit ? browseBtn : null,
       ),
     );
@@ -692,7 +702,8 @@ export class MapAndBoxesPanel {
     this.minimapCanvas = canvas;
     this.attachCanvasHandlers(canvas, locked);
     canvasWrap.append(canvas);
-    canvasCol.append(canvasWrap, this.overlayBar);
+    canvasCol.append(canvasWrap);
+    if (!glasswake && this.overlayBar) canvasCol.append(this.overlayBar);
     if (!locked) {
       canvasCol.append(
         el(
@@ -765,7 +776,7 @@ export class MapAndBoxesPanel {
         }),
       );
     }
-    controlsCol.append(teamSelectorBlock);
+    controlsCol.append(glasswake ? glasswakeBriefing() : teamSelectorBlock);
 
     if (!locked) {
       // Official Map Startbox Presets
@@ -2205,6 +2216,14 @@ export class MapAndBoxesPanel {
   }
 
   private selectMapEntry(entry: BarMapCatalogEntry): void {
+    if (isGlasswakeRoom(this.latestState)) {
+      this.props.onUpdateCustomConfig({
+        mapName: entry.springName,
+        mapFileName: entry.fileName || undefined,
+      });
+      this.closeModal();
+      return;
+    }
     const count = this.latestState?.customLobby?.allyTeams.length ?? 2;
     const presetIdx = findBestStartboxSetIndex(entry, count);
     const allyTeams =
@@ -2469,8 +2488,10 @@ export class MapAndBoxesPanel {
       this.props.onUpdateCustomConfig({
         mapName: val,
         mapFileName: undefined,
-        startBoxPresetIndex: null,
-        startBoxesSetEncoded: null,
+        ...(isGlasswakeRoom(this.latestState) ? {} : {
+          startBoxPresetIndex: null,
+          startBoxesSetEncoded: null,
+        }),
       });
       this.closeModal();
     });
@@ -2479,7 +2500,7 @@ export class MapAndBoxesPanel {
       el('div', { className: 'map-picker-header' },
         el('h2', {
           className: 'panel-title',
-          text: 'Select Map',
+          text: isGlasswakeRoom(this.latestState) ? 'Choose a land map with an open center' : 'Select Map',
           attrs: { id: 'map-picker-modal-title' },
         }),
         countLabel,
