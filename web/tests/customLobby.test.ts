@@ -659,6 +659,49 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     ).toBe('utility');
   });
 
+  it('enables the faction independently of shared units and offers it to the seated player', () => {
+    const { root, body } = createFakeDom();
+    const update = vi.fn();
+    const panel = new ModOptionsPanel(root, {
+      onSetModOptions: () => {}, onUpdateCustomConfig: update,
+    });
+    panel.setCustomUnitsCatalog([
+      { id: 'zzz_column_marshal', name: 'Dust Column faction', kind: 'unit', description: 'Faction' },
+      { id: 'zzz_dust_rebel', name: 'Rebel', kind: 'unit', description: 'Infantry' },
+    ]);
+    const state = makeCustomRoomState([], [], { experimentallegionfaction: '1' });
+    panel.render(state, true);
+    findNodes(root, n => n.tagName === 'BUTTON' && collectAllText(n) === 'Dust Column')[0].click();
+    expect(update).toHaveBeenCalledWith({ enabledCustomUnits: ['zzz_column_marshal'] });
+    panel.render(makeCustomRoomState([], ['zzz_column_marshal', 'zzz_dust_rebel']), true);
+    findNodes(root, n => n.className.includes('cu-manage-btn'))[0].click();
+    findNodes(body, n => n.className.includes('cu-clear-all-btn'))[0].click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: ['zzz_column_marshal'] });
+    findNodes(body, n => n.className.includes('cu-modal-done-btn'))[0].click();
+    const choose = vi.fn();
+    const board = new RosterBoard(root, {
+      onClaimSlot: () => {}, onJoinSpectator: () => {}, onUnclaimSlot: () => {},
+      onSetSlotMode: () => {}, onSetAllUnclaimedMode: () => {}, onUpdateSlotSettings: choose,
+    });
+    state.customLobby!.enabledCustomUnits = ['zzz_column_marshal'];
+    state.customLobby!.allyTeams = [{ allyTeamId: 0, name: 'Blue', startBox: { left: 0, top: 0, right: 1, bottom: 1 } }];
+    state.slots = [{
+      playerNum: 0, originalName: 'Guest', teamId: 0, allyTeamId: 0, originalStatus: 'active',
+      lastCommandFrame: null, mode: 'human', claimedByMemberId: 'guest', claimedByName: 'Guest',
+    }];
+    board.render(state, 'guest', false);
+    const pickers = () => findNodes(root, n => n.className.includes('faction-select'));
+    const picker = pickers()[0];
+    expect(picker.children.map(n => n.attrs.value)).toEqual(['Armada', 'Cortex', 'Legion', 'Dust Column', 'Random']);
+    picker.value = 'Dust Column';
+    picker.dispatch('change');
+    expect(choose).toHaveBeenCalledWith({ playerNum: 0, faction: 'Dust Column' });
+    board.render(state, 'visitor', false);
+    expect(pickers()).toHaveLength(0);
+    board.render({ ...state, matchStatus: 'LIVE' }, 'guest', true);
+    expect(pickers()).toHaveLength(0);
+  });
+
   it('renders compact Custom Units bar without pack metadata and opens functional modal on click', () => {
     const { root, body, dispatchDocumentKey } = createFakeDom();
     const updates: Array<{ mutatorIds?: string[]; enabledCustomUnits?: string[] }> = [];

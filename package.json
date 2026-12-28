@@ -15,6 +15,7 @@
     "validate:units": "tsc -b shared server && node scripts/validate-custom-units.mjs",
     "verify:email": "tsc -b shared server && node server/dist/src/email/verify.js",
     "verify:unit": "tsc -b shared server && node scripts/verify-unit-engine.mjs",
+    "verify:factions": "tsc -b shared server && node scripts/verify-factions.mjs",
     "verify:tier-start": "node scripts/verify-tier-start.mjs",
     "verify:td": "node scripts/verify-td.mjs",
     "verify:telemetry": "tsc -b shared server && node scripts/verify-telemetry-e2e.mjs",

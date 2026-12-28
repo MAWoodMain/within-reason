@@ -66,6 +66,31 @@ function pickFreeUdpPort(): Promise<number> {
   });
 }
 
+it('bundles faction dependencies privately and preserves explicit shared build options', () => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-factions-'));
+  cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+  const service = new MutatorService({ cacheDir, mutatorsDirs: [path.join(findRepoRoot(), 'mutators')] });
+  const build = (unitIds: string[]) => service.buildStandardMutatorForGameType({
+    roomId: 'factions', unitIds, baseGameType: 'Beyond All Reason test-1', gameMode: 'standard',
+  }).archivePath;
+  const privatePath = build(['zzz_column_marshal']);
+  const paths = execFileSync('unzip', ['-Z1', privatePath], { encoding: 'utf8' }).split('\n');
+  expect(paths).toContain('luarules/gadgets/zzz_wr_factions.lua');
+  expect(paths).not.toContain('luarules/gadgets/zzz_mutator_buildoptions.lua');
+  for (const unit of service.listUnits('standard').filter(u => u.group === 'Dust Column')) {
+    expect(paths).toContain(`units/${unit.id}.lua`);
+  }
+  const read = (archive: string, file: string) =>
+    execFileSync('unzip', ['-p', archive, file], { encoding: 'utf8' });
+  expect(read(privatePath, 'gamedata/sidedata.lua')).toContain('startunit = "zzz_column_marshal"');
+  const sharedPath = build(['zzz_column_marshal', 'zzz_dust_rebel']);
+  const options = read(sharedPath, 'luarules/gadgets/zzz_mutator_buildoptions.lua');
+  expect(options).toContain('zzz_dust_rebel');
+  expect(options).not.toContain('zzz_dust_scorpion');
+  expect(execFileSync('unzip', ['-Z1', build(['zzz_dust_rebel'])], { encoding: 'utf8' }))
+    .not.toContain('gamedata/sidedata.lua');
+});
+
 describe('buildDeterministicZip', () => {
   it('produces a valid ZIP readable by Python zipfile and unzip with fixed timestamps and UTF-8 flags', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-zip-test-'));

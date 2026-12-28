@@ -3603,6 +3603,41 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(savedNullBody.preset.tierStart).toBeNull();
   });
 
+  it('launches Dust Column with three stock opponents and clears unavailable choices', () => {
+    const rm = new RoomManager();
+    const { roomId, memberId } = rm.createCustomRoom({
+      passcode: 'four-factions',
+      hostName: 'Host',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: 'Full Metal Plate 1.7',
+      modOptions: { experimentallegionfaction: '1' },
+      initialBots: [
+        { allyTeamId: 1, aiShortName: 'BARb', faction: 'Armada' },
+        { allyTeamId: 1, aiShortName: 'BARb', faction: 'Cortex' },
+        { allyTeamId: 1, aiShortName: 'BARb', faction: 'Legion' },
+      ],
+    });
+    const choose = (playerNum = 0) =>
+      rm.updateSlotSettings(roomId, memberId, { playerNum, faction: 'Dust Column' });
+    expect(() => choose()).toThrow(RoomError);
+    rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: ['zzz_column_marshal'] });
+    expect(() => choose(1)).toThrow(RoomError);
+    choose();
+    const plan = rm.buildCustomLaunchPlan(roomId);
+    const script = generateCustomStartScript({ ...plan.customScriptInput, hostPort: plan.hostPort });
+    for (const side of ['Dust Column', 'Armada', 'Cortex', 'Legion']) {
+      expect(script).toContain(`Side=${side};`);
+    }
+    const off = rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: [] });
+    expect(off.slots[0].faction).toBe('Armada');
+    expect(off.slots[3].faction).toBe('Legion');
+    rm.updateCustomConfig(roomId, memberId, {
+      enabledCustomUnits: ['zzz_column_marshal'], tierStart: { tier: 't2', ecoScale: 1 },
+    });
+    expect(() => choose()).toThrow(RoomError);
+  });
+
   it('serializes Tier Start modOptions, disables quick_start non-destructively, and rejects Tier Start in MOBA mode', async () => {
     const rm = new RoomManager();
     const created = rm.createCustomRoom({

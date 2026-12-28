@@ -79,6 +79,8 @@ import {
 import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
 
+const factionCommanders = new Set<string>(CUSTOM_FACTIONS.map(f => f.commander));
+
 export interface ModOptionsConfigUpdatePayload {
   mapName?: string;
   startPosType?: StartPosType;
@@ -395,7 +397,9 @@ export class ModOptionsPanel {
           },
         });
         button.addEventListener('click', () => {
-          this.emitCustomUnitsUpdate(toggleCustomUnitGroup(active, [faction.commander]));
+          this.props.onUpdateCustomConfig?.({
+            enabledCustomUnits: toggleCustomUnitGroup(active, [faction.commander]),
+          });
         });
         choices.append(button);
       }
@@ -415,7 +419,9 @@ export class ModOptionsPanel {
       (custom.mutators?.length ?? 0) > 0
     ) {
       body.append(
-        this.renderCustomUnitsBar(custom, allCustomUnits, canEdit, locked),
+        this.renderCustomUnitsBar(
+          custom, allCustomUnits.filter(u => !factionCommanders.has(u.id)), canEdit, locked,
+        ),
       );
     }
 
@@ -2070,8 +2076,12 @@ export class ModOptionsPanel {
         });
       }
     }
+    // Bulk actions in Manage Custom Units must leave the faction toggles alone.
+    const commanders = this.latestState?.customLobby?.enabledCustomUnits?.filter(
+      id => factionCommanders.has(id),
+    ) ?? [];
     this.props.onUpdateCustomConfig?.({
-      enabledCustomUnits: nextIds,
+      enabledCustomUnits: [...commanders, ...nextIds],
     });
   }
 
@@ -2084,6 +2094,7 @@ export class ModOptionsPanel {
     titleOverride?: string,
   ): HTMLElement {
     const enabledSet = this.getEnabledCustomUnitSet(custom);
+    for (const commander of factionCommanders) enabledSet.delete(commander);
     const byId = new Map(allUnits.map((u) => [u.id, u]));
     const enabledUnits: BarMutatorUnitSummary[] = [];
     for (const id of enabledSet) {
@@ -2533,8 +2544,9 @@ export class ModOptionsPanel {
     const custom = this.latestState.customLobby;
     const canEdit = this.latestCanEdit;
     const locked = !canEdit || isMatchStatusActive(this.latestState.matchStatus);
-    const allUnits = this.getAllCustomUnits();
+    const allUnits = this.getAllCustomUnits().filter(u => !factionCommanders.has(u.id));
     const enabledSet = this.getEnabledCustomUnitSet(custom);
+    for (const commander of factionCommanders) enabledSet.delete(commander);
 
     const prevBody = overlay.querySelector?.<HTMLElement>(
       '.custom-units-modal-body',

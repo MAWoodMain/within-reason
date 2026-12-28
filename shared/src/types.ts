@@ -62,7 +62,7 @@ export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random'
   | (typeof CUSTOM_FACTIONS)[number]['name'];
 
 export function enabledFactions(lobby: CustomLobbyConfig) {
-  return lobby.gameMode === 'standard' && !lobby.tierStart
+  return (lobby.gameMode ?? 'standard') === 'standard' && !lobby.tierStart
     ? CUSTOM_FACTIONS.filter(f => lobby.enabledCustomUnits?.includes(f.commander))
     : [];
 }
