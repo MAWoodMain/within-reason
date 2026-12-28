@@ -75,7 +75,7 @@ target=$(docker image inspect -f '{{.Id}}' "$image")
 details+=" · Available ${target:7:12}"
 [[ $mode == auto ]] || finish 'Monitoring only. New image available.'
 [[ $(cat "$flash/$quarantine" 2>/dev/null || :) != "$target" ]] || finish 'Failed image quarantined'
-(( !busy )) || finish 'Waiting for players or games'
+(( !busy && !players && !games )) || finish 'Waiting for players or games'
 if [[ $protocol != 1 ]] && (( rooms || now-since < idle )); then
   finish 'Waiting for consecutive empty lobby checks'
 fi
@@ -86,9 +86,21 @@ create_body() {
     jq -sce --arg image "$image" --arg until "$(( ($(date +%s)+240)*1000 ))" -f create.jq
 }
 body=$(create_body) || finish 'Unsupported container configuration or protocol downgrade'
+# Compare the live endpoint after Docker has allocated it. Do not keep the
+# full create request (including secrets) around for the health check.
+network=$(printf '%s' "$body" | jq -c '{net:.HostConfig.NetworkMode, hosts:.HostConfig.ExtraHosts,
+  ep:.NetworkingConfig.EndpointsConfig[.HostConfig.NetworkMode]}')
 nextProtocol=$(docker image inspect -f '{{index .Config.Labels "me.mawood.within-reason.maintenance"}}' "$target")
 verify() {
   healthy "$candidate" || return 1
+  docker container inspect "$candidate" | jq -e --argjson expected "$network" '
+    .[0] as $c | $c.NetworkSettings.Networks[$expected.net] as $ep |
+    $c.HostConfig.NetworkMode == $expected.net and
+    $c.HostConfig.ExtraHosts == $expected.hosts and
+    ($expected.ep == null or (
+      $ep.IPAddress == $expected.ep.IPAMConfig.IPv4Address and
+      ($expected.ep.MacAddress == null or $ep.MacAddress == $expected.ep.MacAddress)
+    ))' >/dev/null || return 1
   if [[ $nextProtocol == 1 ]]; then
     probe "$candidate" verify
   else
