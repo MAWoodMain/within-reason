@@ -6,6 +6,7 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 <!-- feature -->
 - Turn off Tier Start in a Standard lobby and enable The Order of the Last Toll under Extra factions. Choose the Order on your player slot to lead 22 new units and buildings.
 - Train armored infantry at the Chapel. Send a Deacon to raise a Forge for heavy Tollers and long-range Organ artillery, or build a Spire for air support.
+- Listen for the shift bell when the High Cantor arrives or a new factory is ready.
 
 ## 2026-12-28 22:01 UTC — Extra factions before battle
 - Games with extra factions use normal starting resources and skip Quick Start. Your saved Quick Start setting returns when you turn extra factions off.

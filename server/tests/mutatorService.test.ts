@@ -122,6 +122,8 @@ it.each([
     expect(catalog.names.zzz_votive_commander).toBe('High Cantor');
     const roster = JSON.parse(read('language/en/zzz_votive.json')).units;
     expect(roster.names.zzz_votive_deacon).toBe('Deacon');
+    expect(paths).toContain('sounds/zzz_votive_bell.wav');
+    expect(paths).toContain('luaui/widgets/zzz_votive_bell.lua');
     for (const id of ['zzz_votive_commander', ...Object.keys(roster.names)]) {
       expect(paths).toContain(`objects3d/${id}.s3o`);
       expect(paths).toContain(`unitpics/${id}.png`);
