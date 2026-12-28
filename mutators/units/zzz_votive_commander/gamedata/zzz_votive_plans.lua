@@ -11,7 +11,7 @@ local function menu(...)
 end
 
 local opening = {"mex", "solar", "wind", "chapel", "arsenal", "spire", "tower", "belfry", "radar", "wall"}
-local industry = {"vault", "mill", "scribe", "veil", "forge", "aerie", "moho", "reactor"}
+local industry = {"vault", "mill", "scribe", "veil", "forge", "aerie"}
 local advanced = {
     "moho", "reactor", "mint", "vault", "scribe", "basilica", "forge", "aerie",
     "rampart", "choir", "beacon", "veil", "pall", "aegis", "matins", "relic",

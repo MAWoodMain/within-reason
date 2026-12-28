@@ -25,7 +25,7 @@ mex.yardmap = "h cbbbbbbc bsossbsb bbsbbsob bsbbbbsb bsbbbbsb bosbbsbb bsbssosb 
 mex.extractsmetal, mex.energyupkeep, mex.metalstorage = 0.001, 3, 75
 mex.customparams.metal_extractor = 1
 
-local moho = site("moho", "metal", 2, 4, "56 56 56", 700, 9600, 16000, 2550)
+local moho = site("moho", "metal", 2, 4, "56 56 56", 670, 9100, 15500, 2550)
 moho.yardmap = "h cbbbbbbc bssssssb bsssossb bsobbssb bssbbosb bssosssb bssssssb cbbbbbbc"
 moho.extractsmetal, moho.energyupkeep, moho.metalstorage = 0.004, 20, 600
 moho.customparams.metal_extractor = 4
@@ -51,7 +51,7 @@ tide.yardmap = "www www www"
 tide.tidalgenerator, tide.energystorage = 1, 100
 tide.customparams.rotorrate = 1.4
 
-local reactor = site("reactor", "energy", 2, 6, "82 52 82", 3000, 17500, 45000, 3400)
+local reactor = site("reactor", "energy", 2, 6, "82 52 82", 2700, 15000, 45000, 3400)
 reactor.energymake, reactor.energystorage = 600, 3000
 reactor.explodeas, reactor.selfdestructas = "fusionExplosion", "fusionExplosion"
 reactor.customparams.rotorrate = 2.6
@@ -60,7 +60,7 @@ local radar = site("radar", "util", 1, 2, "22 50 22", 60, 630, 1140, 185)
 radar.radardistance, radar.sightdistance = 2100, 650
 radar.customparams.rotorrate = 1.6
 
-local tower = site("tower", "weapon", 1, 2, "26 38 26", 120, 1000, 2800, 740)
+local tower = site("tower", "weapon", 1, 2, "26 38 26", 90, 1000, 2600, 680)
 tower.script = prefix .. "tower.lua"
 tower.sightdistance = 490
 tower.weapondefs = {

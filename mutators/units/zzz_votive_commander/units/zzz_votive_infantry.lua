@@ -25,16 +25,16 @@ arm(runner, {
 }, "SURFACE")
 
 local cantor = infantry("cantor", 1, "weapon", {
-    metalcost = 150, energycost = 1550, buildtime = 2600, health = 1140,
+    metalcost = 150, energycost = 1550, buildtime = 2600, health = 1020,
     speed = 52, turnrate = 1120, sightdistance = 395,
     collisionvolumescales = "19 23 14", sightemitheight = 21,
 })
 arm(cantor, {
     name = "Triplet plasma rifle", weapontype = "Cannon", range = 300, reloadtime = 1.6,
-    weaponvelocity = 980, burst = 3, burstrate = 0.1, gravityaffected = true,
+    weaponvelocity = 620, sprayangle = 460, burst = 3, burstrate = 0.1, gravityaffected = true,
     areaofeffect = 18, edgeeffectiveness = 0.2, impulsefactor = 0.1,
     explosiongenerator = "custom:plasmahit-small", soundstart = "flashemg",
-    damage = { default = 52, vtol = 0, subs = 0 },
+    damage = { default = 48, vtol = 0, subs = 0 },
 }, "SURFACE")
 
 local chime = infantry("chime", 1, "aa", {
@@ -62,7 +62,7 @@ arm(toller, {
     weaponvelocity = 800, burst = 2, burstrate = 0.3, gravityaffected = true,
     areaofeffect = 48, edgeeffectiveness = 0.25, impulsefactor = 0.25,
     explosiongenerator = "custom:genericshellexplosion-medium", soundstart = "cannhvy1",
-    damage = { default = 285, vtol = 0, subs = 0 },
+    damage = { default = 270, vtol = 0, subs = 0 },
 }, "SURFACE")
 
 local organ = infantry("organ", 2, "weapon", {

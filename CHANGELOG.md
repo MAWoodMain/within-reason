@@ -2,6 +2,13 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:40 UTC — The Order gets cheaper defenses and a fairer tech race
+<!-- balance -->
+- Watchtowers now cost 90 metal instead of 120. Each has a little less armor, but the same budget buys four towers instead of three.
+- Deep Tithes and Votive Reactors cost less and now require advanced builders. Train a Prelate or Archon for both, or a Bishop for offshore mines.
+- Couriers are tougher, Lancers reload faster and Requiems see farther. Cantors, Tollers and Sextons hit less hard in a frontal charge.
+- Swifts can fire from farther away. Seraphs are cheaper and fire stronger missiles. Cathedral battleships reload more slowly and Dirge missiles do less damage.
+
 ## 2026-12-28 22:27 UTC — The Psionic Choir joins the Order
 <!-- feature -->
 - Train a Husher at the Chapel to stun raiders while your Cantors finish them off.

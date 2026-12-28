@@ -52,7 +52,7 @@ battery("carillon", {
 }, 4, 1.15, 6)
 
 battery("sexton", {
-    metalcost = 6100, energycost = 125000, buildtime = 185000, health = 34000,
+    metalcost = 6100, energycost = 125000, buildtime = 185000, health = 30200,
     speed = 47, turnrate = 390, sightdistance = 540, sightemitheight = 61,
     collisionvolumescales = "60 69 39", collisionvolumeoffsets = "0 -11 0",
 }, {
@@ -60,16 +60,16 @@ battery("sexton", {
     burst = 6, burstrate = 0.22, weaponvelocity = 910, gravityaffected = true,
     areaofeffect = 72, edgeeffectiveness = 0.33, impulsefactor = 0.26,
     explosiongenerator = "custom:genericshellexplosion-large", soundstart = "cannhvy1",
-    damage = { default = 525, commanders = 340, vtol = 0, subs = 0 },
+    damage = { default = 460, commanders = 340, vtol = 0, subs = 0 },
 }, 2, 2.8, 4)
 
 battery("requiem", {
     metalcost = 3550, energycost = 74000, buildtime = 108000, health = 9600,
-    speed = 40, turnrate = 275, sightdistance = 520, sightemitheight = 34,
+    speed = 40, turnrate = 275, sightdistance = 595, sightemitheight = 34,
     collisionvolumescales = "56 36 65", collisionvolumeoffsets = "0 -5 0",
     leavetracks = true, tracktype = "armacv_tracks", trackstrength = 3, trackwidth = 53,
 }, {
-    name = "Forked lance", weapontype = "BeamLaser", range = 880, reloadtime = 4.3,
+    name = "Forked lance", weapontype = "BeamLaser", range = 880, reloadtime = 4.0,
     weaponvelocity = 1200, beamtime = 0.3, thickness = 5, corethickness = 0.44,
     areaofeffect = 16, impactonly = true, tolerance = 5000, energypershot = 475,
     rgbcolor = "0.1 0.87 1", explosiongenerator = "custom:laserhit-medium-blue", soundstart = "lasrfir1",

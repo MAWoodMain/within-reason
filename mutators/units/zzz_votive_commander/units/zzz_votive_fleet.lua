@@ -63,7 +63,7 @@ local cathedral = vessel("cathedral", "weapon", 6, {
 })
 arm(cathedral, {
     name = "Processional battery", weapontype = "Cannon", range = 1000,
-    burst = 3, burstrate = 0.16, reloadtime = 3.25, weaponvelocity = 510,
+    burst = 3, burstrate = 0.16, reloadtime = 3.8, weaponvelocity = 510,
     areaofeffect = 110, accuracy = 250, avoidfeature = false,
     soundstart = "cannhvy1", damage = { default = 345, vtol = 5, subs = 0 },
 }, "SURFACE", "VTOL", true)
@@ -80,7 +80,7 @@ arm(dirge, {
     smoketime = 12, smokesize = 4, trajectoryheight = 0.53, tolerance = 11000,
     flighttime = 7, startvelocity = 230, weaponvelocity = 460, weaponacceleration = 120,
     burst = 6, burstrate = 0.23, reloadtime = 8.2, areaofeffect = 84,
-    soundstart = "rocklit1", sprayangle = 820, damage = { default = 215, subs = 0 },
+    soundstart = "rocklit1", sprayangle = 820, damage = { default = 185, subs = 0 },
 }, "SURFACE", "VTOL")
 
 local knell = vessel("knell", "sub", 4, {

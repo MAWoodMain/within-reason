@@ -50,11 +50,11 @@ vehicle("tinker", "builder", {
 })
 
 local courier = vehicle("courier", "weapon", {
-    metalcost = 39, energycost = 480, buildtime = 1220, health = 145,
+    metalcost = 39, energycost = 480, buildtime = 1220, health = 165,
     speed = 153, turnrate = 1080, sightdistance = 610, collisionvolumescales = "21 14 25",
 })
 arm(courier, {
-    name = "Dispatch laser", weapontype = "BeamLaser", range = 182, reloadtime = 0.9,
+    name = "Dispatch laser", weapontype = "BeamLaser", range = 205, reloadtime = 0.9,
     beamtime = 0.1, thickness = 1, rgbcolor = "0.2 0.9 1", weaponvelocity = 960,
     areaofeffect = 8, impactonly = true, tolerance = 10000,
     explosiongenerator = "custom:laserhit-small-blue", soundstart = "lasrfir1",
@@ -101,11 +101,11 @@ arm(reliquary, {
 }, "VTOL")
 
 local lancer = vehicle("lancer", "weapon", {
-    metalcost = 285, energycost = 3250, buildtime = 4530, health = 1120,
+    metalcost = 285, energycost = 3250, buildtime = 4530, health = 1250,
     speed = 52, turnrate = 490, sightdistance = 420, collisionvolumescales = "32 18 32",
 })
 arm(lancer, {
-    name = "Fork lance", weapontype = "BeamLaser", range = 455, reloadtime = 5.2,
+    name = "Fork lance", weapontype = "BeamLaser", range = 455, reloadtime = 4.6,
     beamtime = 0.23, thickness = 3.4, rgbcolor = "0.15 0.85 1", weaponvelocity = 1200,
     areaofeffect = 10, impactonly = true, tolerance = 4200,
     explosiongenerator = "custom:laserhit-medium-blue", soundstart = "lasrfir1",

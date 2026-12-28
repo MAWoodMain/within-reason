@@ -38,7 +38,7 @@ The Choir can hear the shift bell in a vacuum. The Order pays them a noise allow
 
 ## Sustain a siege
 
-- Reserve a full Solar Shrine's output for each **Deep Tithe**. Add a Votive Reactor when you can afford it. An Alms Mill or Mint converts surplus energy into metal. Keep a Vault near the base for storage.
+- Train a **Prelate** or **Archon** for Deep Tithes and Votive Reactors. A **Bishop** can also upgrade offshore mines. Reserve a full Solar Shrine's output for each Deep Tithe. An Alms Mill or Mint converts surplus energy into metal. Keep a Vault near the base for storage.
 - Send Swift or Seraph interceptors ahead of bombers. Park **Exarch** flak walkers near your artillery and use an Oracle to watch for incoming raids.
 - The **Basilica** builds three siege units. Send Sextons into close combat, pick off heavy targets with Requiem beam tanks and bombard fortifications with Carillons from behind the line.
 - A **Pall** absorbs plasma shells. Stockpile **Aegis** interceptors to stop nuclear missiles. If the enemy has missile defenses, use the Matins plasma cannon to shell them before launching a Relic warhead.
@@ -64,7 +64,7 @@ Each contact sheet has a matching Python generator in `source/`. Run it with Num
 
 ### Isolated matches
 
-After building the workspace, run the checks from the repository root. The sea and fleet checks use Supreme Isthmus v2.1. The others use Full Metal Plate 1.7. Install both maps alongside BAR, Recoil and stable BARb.
+After building the workspace, run the checks from the repository root. The sea, fleet and broadsides checks use Supreme Isthmus v2.1. The others use Full Metal Plate 1.7. Install both maps alongside BAR, Recoil and stable BARb.
 
 ```sh
 npm run verify:factions -- --votive
@@ -75,10 +75,27 @@ done
 npm run verify:factions -- --both
 npm run verify:factions -- --both --picker
 npm run verify:factions -- --balance
+for trial in openings matchups raids dogfights broadsides
+do
+  npm run verify:factions -- "--$trial" || exit 1
+done
 ```
 
 The production checks supply resources to exercise factories and weapons. The two-player runs connect separate headless clients on loopback. The solo picker check sends the selection message directly. The two-player picker check simulates drawing and clicks inside the packaged widget. Look for Order in the stock pregame picker and the full faction name when several extra factions are enabled.
 
-The balance run uses normal starting resources on Full Metal Plate 1.7. In an uncontested opening, the first Toller rolled out at 6:40. The Prelate added a reactor, four Deep Tithes and a Vault with help from the High Cantor and Deacon. The Basilica finished at 14:33 and its first Carillon at 17:11. Timings depend on the map, build order and game version.
+The balance run uses normal starting resources on Full Metal Plate 1.7. In an uncontested opening, the first Toller rolled out at 6:42. The Prelate added a reactor, four Deep Tithes and a Vault with help from the High Cantor and Deacon. The Basilica finished at 14:10 and its first Carillon at 16:48. Timings depend on the map, build order and game version.
 
 Seven separate combat trials follow the opening. The AA and artillery tests use spotted targets with return fire disabled.
+
+### Comparing the five factions
+
+The openings trial issues the same vehicle build order to all five commanders. It compares completed army costs at five minutes without extra resources. The combat trials spawn squads and use scripted orders. Reported margins compare the share of each side's metal left on the field, weighting each survivor by its remaining health. A positive margin favors the Order. A small lead at the time limit can reflect a single shot.
+
+| Trial | What it compares |
+| --- | --- |
+| matchups | 14 ground formations against each rival at two distances, swapping sides. Metal costs differ by at most 6.5%. Extra energy keeps weapons supplied. |
+| raids | Five tower lines budgeted at 350 metal each, rounded to whole towers. Two mirrored waves each of Grunts and Flashes. |
+| dogfights | Tight and wide formations of fighters, mirrored in pairs. Each sortie lasts 16 seconds. Legion fields two different advanced fighters. |
+| broadsides | Mixed T1 fleets and spotted T2 batteries on Supreme Isthmus v2.1. As in the air trials, whole-unit costs match within 1%. |
+
+These trials isolate production and combat. They cannot predict player win rates, scouting, kiting or the effects of terrain in a full match.

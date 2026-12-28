@@ -95,6 +95,16 @@ local function verifyTree()
         for _, id in ipairs(def.buildOptions) do visit(UnitDefs[id]) end
     end
     visit(definition("commander"))
+    -- Basic engineers must still build an advanced factory before a mine
+    -- upgrade or a reactor. The Bishop retains offshore extraction.
+    for _, builder in ipairs({"commander", "deacon", "tinker", "acolyte", "ferryman", "warden",
+                              "prelate", "archon", "bishop"}) do
+        local menu = {}
+        for _,id in ipairs(definition(builder).buildOptions) do menu[UnitDefs[id].name] = true end
+        local advanced = builder == "prelate" or builder == "archon"
+        assert((menu[prefix .. "moho"] or false) == (advanced or builder == "bishop"), builder .. " mine tier")
+        assert((menu[prefix .. "reactor"] or false) == advanced, builder .. " power tier")
+    end
     for id, def in pairs(UnitDefs) do
         if not reached[id] then
             assert(def.name:sub(1, #prefix) ~= prefix, "unreachable " .. def.name)
