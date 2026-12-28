@@ -1,6 +1,7 @@
 // npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy]
 // The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster|--psions,
 // --both [--picker], or --balance.
+// Comparative trials: --matchups, --openings, --dogfights, --raids or --broadsides.
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,19 +26,21 @@ const engine = resolveEngineDir(barDataDir, engineVersion);
 const multiple = process.argv.includes('--multiple');
 const picker = process.argv.includes('--picker');
 const scenario = ['roster', 'sea', 'air', 'combat', 'strategy', 'fleet', 'psions'].find(name => process.argv.includes('--' + name));
-const both = process.argv.includes('--both');
-const balance = process.argv.includes('--balance');
-const votive = both || balance || process.argv.includes('--votive');
-const sea = scenario === 'sea' || scenario === 'fleet';
 const args = process.argv.slice(2);
-const flags = ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
+const trial = ['matchups', 'openings', 'dogfights', 'raids', 'broadsides'].find(name => args.includes('--' + name));
+const both = process.argv.includes('--both') || trial === 'openings';
+const balance = process.argv.includes('--balance');
+const votive = !!trial || both || balance || process.argv.includes('--votive');
+const sea = trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet';
+const flags = trial ? ['--' + trial] : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
 if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length ||
     (multiple && args.length !== 1) || ((both || balance) && args.includes('--votive')) ||
     (scenario && (both || balance)) || (balance && (both || picker)) || (!votive && ['fleet', 'psions'].includes(scenario)) ||
     (picker && scenario && !(votive && scenario === 'sea'))) {
   throw new Error('Select one faction test scenario. See usage in scripts/verify-factions.mjs');
 }
-const observerFile = balance ? 'verify-votive-balance.lua'
+const observerFile = trial ? `verify-votive-${trial}.lua`
+  : balance ? 'verify-votive-balance.lua'
   : votive && scenario && scenario !== 'sea' ? 'verify-votive-' + scenario + '.lua'
   : votive ? 'verify-votive.lua'
   : scenario ? 'verify-column-' + scenario + '.lua'
@@ -58,7 +61,7 @@ for (const name of ['AI', 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpa
 
 const mutatorsDirs = [path.join(root, 'mutators')];
 const unitIds = votive ? ['zzz_votive_commander'] : [];
-if (!votive || both) unitIds.push('zzz_column_marshal');
+if (!votive || both || trial) unitIds.push('zzz_column_marshal');
 if (multiple) {
   // Exercise two registrations in this process only. The fixture never enters the real catalog.
   const commander = 'zzz_fixture_commander';
@@ -105,7 +108,7 @@ fs.writeFileSync(path.join(games, 'test.sdz'), observer);
 
 const bot = scenario || votive ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
 const first = picker || multiple ? 'Cortex' : votive ? 'The Order of the Last Toll' : 'Dust Column';
-const sides = scenario || balance ? [first, 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
+const sides = scenario || balance || (trial && !both) ? [first, 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
 if (both) sides.push('Dust Column');
 const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
 if (multiple) sides.push('Fixture');
@@ -147,7 +150,7 @@ async function run(profile, game) {
   fs.writeFileSync(config, 'LogFlush = 1\nSound = 0\n');
   const child = spawn(path.join(engine, 'spring-headless'), [
     '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
-  ], { cwd: profile, stdio: 'ignore', timeout: balance ? 145000 : 90000 });
+  ], { cwd: profile, stdio: 'ignore', timeout: trial ? 240000 : balance ? 145000 : 90000 });
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');
