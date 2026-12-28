@@ -3,11 +3,11 @@
   const [, , operation, idle] = process.argv;
   const token = process.env.WITHIN_REASON_ADMIN_TOKEN?.trim();
   if (!token) throw Error();
-  const request = async (path, method = 'GET') => {
+  const request = async (path, method = 'GET', onlyIfEmpty = false) => {
     const res = await fetch('http://127.0.0.1:' + (process.env.PORT || 8453) + '/api/' + path, {
       method, redirect: 'error', signal: AbortSignal.timeout(3500),
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: method === 'POST' ? JSON.stringify({ idleSeconds: Number(idle) }) : undefined,
+      body: method === 'POST' ? JSON.stringify({ idleSeconds: Number(idle), onlyIfEmpty }) : undefined,
     });
     if (res.status === 409 && method === 'POST') process.exit(2);
     if (!res.ok) throw Error();
@@ -29,7 +29,7 @@
   } else if (operation === 'bootstrap') {
     if (rooms.length || busy) process.exit(2);
   } else if (operation === 'lock') {
-    if (busy || (await request('admin/maintenance', 'POST')).locked !== true) process.exit(2);
+    if (busy || (await request('admin/maintenance', 'POST', rooms.length === 0)).locked !== true) process.exit(2);
   } else if (operation === 'verify') {
     if (busy || (await request('health')).ok !== true ||
         (await request('admin/maintenance')).locked !== true) throw Error();

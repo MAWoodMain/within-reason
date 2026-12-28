@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 23:05 UTC — Faster updates between games
+<!-- improvement -->
+- Empty servers can now update on the next check without waiting five extra minutes. Active rooms and games still prevent restarts.
+
 ## 2026-12-28 23:01 UTC — Hell Raptors co-op fixes
 <!-- fix -->
 - Flak now hits Air Raid gunships for full anti-air damage. Bonus waves try another hive when one is blocked and leave room for regular attacks.

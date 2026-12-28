@@ -293,6 +293,29 @@ describe('Admin API & Player Interview Endpoints', () => {
     expect((await lock()).status).toBe(409);
   });
 
+  it('locks an empty server immediately but rejects a stale empty probe', async () => {
+    let time = Date.now();
+    const { baseUrl, wsBaseUrl } = await startTestServer({
+      adminToken: 'test-maintenance', now: () => time,
+    });
+    const lock = () => fetch(baseUrl + '/api/admin/maintenance', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-maintenance', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idleSeconds: 300, onlyIfEmpty: true }),
+    });
+    expect((await lock()).status).toBe(200);
+    expect((await lock()).status).toBe(409);
+    await expect(connectRoomWs(wsBaseUrl + '/ws')).rejects.toThrow('503');
+    time += 91_000;
+    const room = await fetch(baseUrl + '/api/rooms/custom', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-host-secret': 'test-host-secret-123' },
+      body: JSON.stringify({ hostName: 'Alice', gameMode: 'td', passcode: 'room-pass-1' }),
+    });
+    expect(room.status).toBe(201);
+    expect((await lock()).status).toBe(409);
+  });
+
   it('protects a connected lobby even after five minutes without requests', async () => {
     let time = Date.now();
     const { baseUrl, wsBaseUrl } = await startTestServer({

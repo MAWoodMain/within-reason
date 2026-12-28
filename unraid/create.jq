@@ -4,10 +4,16 @@
 .[0][0] as $c | .[1][0].Config as $old | .[2][0].Config as $new |
 $c.HostConfig.NetworkMode as $net |
 $c.NetworkSettings.Networks[$net] as $ep |
-select(($net == "br0" or $net == "host" or $net == "bridge" or $net == "default")
-  and ($c.NetworkSettings.Networks | length == 1)) |
+select(($c.NetworkSettings.Networks | length) == 1) |
+($net != "host" and $net != "bridge" and $net != "default") as $custom |
+# Require an explicit, currently allocated address on a single named network.
+# A container namespace, dynamic lease or mismatched endpoint cannot be replayed.
+select(($custom | not) or (
+  ($net | test("^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")) and $net != "none" and
+  ($ep.IPAddress | length) > 0 and $ep.IPAMConfig.IPv4Address == $ep.IPAddress and
+  ($net == "br0" or (($ep.MacAddress // "") | test("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")))
+)) |
 select($c.Config.Labels["com.docker.compose.project"] == null) |
-select($net != "br0" or ($ep.IPAMConfig.IPv4Address == $ep.IPAddress and ($ep.IPAddress | length > 0))) |
 select($c.Mounts | any(.Destination == "/data" and .Type == "bind" and .RW)) |
 select($c.Mounts | all(.Type == "bind")) |
 select($c.Config.Cmd == $old.Cmd and $c.Config.Entrypoint == $old.Entrypoint) |
@@ -23,6 +29,6 @@ if .Hostname == $c.Id[:12] then .Hostname = "" else . end |
 .Labels |= with_entries(select(.key | startswith("org.opencontainers.image.") | not)) |
 .Image = $image |
 .HostConfig = $c.HostConfig |
-if $net == "br0" then
-  .NetworkingConfig.EndpointsConfig.br0 = ($ep | {IPAMConfig,Aliases,DriverOpts})
+if $custom then
+  .NetworkingConfig.EndpointsConfig[$net] = ($ep | {IPAMConfig,Aliases,DriverOpts,MacAddress} | with_entries(select(.value != null)))
 else . end
