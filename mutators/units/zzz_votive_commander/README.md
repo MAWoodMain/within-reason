@@ -93,9 +93,32 @@ The openings trial issues the same vehicle build order to all five commanders. I
 
 | Trial | What it compares |
 | --- | --- |
-| matchups | 14 ground formations against each rival at two distances, swapping sides. Metal costs differ by at most 6.5%. Extra energy keeps weapons supplied. |
+| matchups | 16 ground formations against each rival at two distances, swapping sides. Metal costs differ by at most 6.5%. Extra energy keeps weapons supplied. |
 | raids | Five tower lines budgeted at 350 metal each, rounded to whole towers. Two mirrored waves each of Grunts and Flashes. |
 | dogfights | Tight and wide formations of fighters, mirrored in pairs. Each sortie lasts 16 seconds. Legion fields two different advanced fighters. |
 | broadsides | Mixed T1 fleets and spotted T2 batteries on Supreme Isthmus v2.1. As in the air trials, whole-unit costs match within 1%. |
 
 These trials isolate production and combat. They cannot predict player win rates, scouting, kiting or the effects of terrain in a full match.
+
+### Balance observations
+
+Recoil 2026.09.03 with BAR test-32317-cc6cdd6, December 2026. Each comparison uses the same scenario before and after tuning. Target selection and missile hits can vary between runs.
+
+| First pass | Before | After |
+| --- | --- | --- |
+| Ground margin across the original 224 engagements | +4.0 points | +1.6 points |
+| Order tower value left after four raids, averaged at 360 metal | 13% | 53% |
+| Advanced fleet margin across 16 engagements | +32.5 points | +9.8 points |
+| Unopposed first Carillon | 17:11 | 16:48 |
+
+At five minutes the Order fielded a Courier and nine Pilgrims worth 2,244 metal. Dust Column fielded 2,340, Armada 2,281, Cortex 2,141 and Legion 2,123. All five reached the same resource income at three minutes. The early vehicle economy stayed intact. The upgrade to advanced mines and reactors now goes through a second-tier constructor.
+
+The second pass added tank destroyers fighting unsupported and Requiems screened by Sextons. For this expanded set, the first pass averaged −3.5 points in one run. The tuned army averaged +3.0 in two runs. The table gives mean differences in percentage points. Each opponent contributes 128 ground fights, eight Swift sorties and eight Seraph sorties, with eight additional Seraph sorties against Legion's second fighter.
+
+| Second pass | Dust Column | Armada | Cortex | Legion |
+| --- | ---: | ---: | ---: | ---: |
+| Ground | −2.4 | +10.5 | −0.5 | +4.3 |
+| Swift | +8.5 | −4.8 | −2.9 | +1.4 |
+| Seraph | +24.5 | +2.5 | −13.2 | −19.2 |
+
+The Lancers lost all 16 initial trials. With longer reach and stronger beams, they won 12 of 16 long starts and none of 16 close starts. Keep them behind Pilgrims. The Seraph's single heavy missile improved its average margin against stock aircraft from −22.1 to −12.3 points, but Legion's Venator still won all eight of its sorties. Pair interceptors with ground-based anti-air when facing that matchup.

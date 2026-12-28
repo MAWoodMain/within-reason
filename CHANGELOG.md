@@ -9,6 +9,12 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Watch for 30-second attack warnings and click Focus to see where the threat is coming from. Earn salvage together and vote for supplies or repairs.
 - Reloading a room now works when your host runs the lobby from a hidden folder.
 
+## 2026-12-28 22:46 UTC — The Order sharpens its anti-tank beams and interceptors
+<!-- balance -->
+- Lancers spot tanks sooner and keep their beam damage at long range. They also reload faster and have more armor.
+- Requiems can fire from farther away. Their beams lose less power over distance and have a little more spread.
+- Swifts fire stronger missile pairs in quicker succession. Seraphs trade armor for a single heavy missile that turns faster.
+
 ## 2026-12-28 22:40 UTC — The Order gets cheaper defenses and a fairer tech race
 <!-- balance -->
 - Watchtowers now cost 90 metal instead of 120. Each has a little less armor, but the same budget buys four towers instead of three.

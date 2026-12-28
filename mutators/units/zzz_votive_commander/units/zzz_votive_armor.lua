@@ -101,15 +101,15 @@ arm(reliquary, {
 }, "VTOL")
 
 local lancer = vehicle("lancer", "weapon", {
-    metalcost = 285, energycost = 3250, buildtime = 4530, health = 1250,
-    speed = 52, turnrate = 490, sightdistance = 420, collisionvolumescales = "32 18 32",
+    metalcost = 285, energycost = 3250, buildtime = 4530, health = 1400,
+    speed = 52, turnrate = 490, sightdistance = 490, collisionvolumescales = "32 18 32",
 })
 arm(lancer, {
-    name = "Fork lance", weapontype = "BeamLaser", range = 455, reloadtime = 4.6,
-    beamtime = 0.23, thickness = 3.4, rgbcolor = "0.15 0.85 1", weaponvelocity = 1200,
+    name = "Fork lance", weapontype = "BeamLaser", range = 480, reloadtime = 4.3,
+    minintensity = 1, beamtime = 0.23, thickness = 3.4, rgbcolor = "0.15 0.85 1", weaponvelocity = 1200,
     areaofeffect = 10, impactonly = true, tolerance = 4200,
     explosiongenerator = "custom:laserhit-medium-blue", soundstart = "lasrfir1",
-    damage = { default = 408, vtol = 0, subs = 0 },
+    damage = { default = 510, vtol = 0, subs = 0 },
 }, "SURFACE")
 
 return defs
