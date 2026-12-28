@@ -4,7 +4,7 @@
 
 # WITHIN REASON
 
-**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
+**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Hell Raptors, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
   <a href="#license">Code license · GPL-2.0-or-later</a> · <a href="#code-signing-policy">Code signing policy</a>
@@ -21,7 +21,7 @@
 </p>
 
 <p>
-  <a href="#-four-ways-to-play">Features</a> &nbsp;•&nbsp;
+  <a href="#-five-ways-to-play">Features</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
   <a href="#-summoners-rift-moba-mode">MOBA Mode</a> &nbsp;•&nbsp;
   <a href="#-architecture">Architecture</a> &nbsp;•&nbsp;
@@ -39,12 +39,13 @@
 
 ---
 
-## 🎮 Four Ways to Play
+## 🎮 Five Ways to Play
 
 | Mode | Highlights |
 | :--- | :--- |
 | **⚔️ Custom Multiplayer Lobbies** | Full BAR map catalog browser with official & free-draw startbox polygons, dynamic `ModOptions`, granular custom unit/building mutators, reusable presets, live spectator joins, lobby chat, and sharded `BARb` Skirmish AIs. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Hold the line together across five Co-op layouts, take on the clockwork floats of Skyfair, or outlast your friends in 2–4 player Versus with optional sabotage. |
+| **🔥 [Hell Raptors](docs/HELL_RAPTORS.md)** | Fortify the west alone or with friends. Pick a preset, tune queen health and wave size, then call in supplies or repairs as the swarm approaches. |
 | **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
 | **⏪ Time-Travel Replay Resume** | Upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link, scrub to any exact moment `T` with an instant Battle Activity Graph + 2D Tactical Minimap + Chat/Event feed, assign friends or `BARb` AIs to any commander slot, and play out the alternate timeline live. |
 

@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:48 UTC — Hell Raptors arrives
+<!-- feature -->
+- Defend the west solo or with friends. Choose a map, build a base and defeat every Raptor queen before your last commander falls.
+- Pick one of five presets or tune the grace period, queen count, health, economy and six bonus waves. Save up to three setups on this device.
+- Track queen anger and incoming waves in a movable panel. Spend a full support charge on emergency repairs or a supply drop.
+
 ## 2026-12-28 22:40 UTC — The Order gets cheaper defenses and a fairer tech race
 <!-- balance -->
 - Watchtowers now cost 90 metal instead of 120. Each has a little less armor, but the same budget buys four towers instead of three.
