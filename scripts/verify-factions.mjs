@@ -1,5 +1,5 @@
 // npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy]
-// The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster,
+// The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster|--psions,
 // --both [--picker], or --balance.
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
@@ -24,7 +24,7 @@ const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir })
 const engine = resolveEngineDir(barDataDir, engineVersion);
 const multiple = process.argv.includes('--multiple');
 const picker = process.argv.includes('--picker');
-const scenario = ['roster', 'sea', 'air', 'combat', 'strategy', 'fleet'].find(name => process.argv.includes('--' + name));
+const scenario = ['roster', 'sea', 'air', 'combat', 'strategy', 'fleet', 'psions'].find(name => process.argv.includes('--' + name));
 const both = process.argv.includes('--both');
 const balance = process.argv.includes('--balance');
 const votive = both || balance || process.argv.includes('--votive');
@@ -33,7 +33,7 @@ const args = process.argv.slice(2);
 const flags = ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
 if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length ||
     (multiple && args.length !== 1) || ((both || balance) && args.includes('--votive')) ||
-    (scenario && (both || balance)) || (balance && (both || picker)) || (scenario === 'fleet' && !votive) ||
+    (scenario && (both || balance)) || (balance && (both || picker)) || (!votive && ['fleet', 'psions'].includes(scenario)) ||
     (picker && scenario && !(votive && scenario === 'sea'))) {
   throw new Error('Select one faction test scenario. See usage in scripts/verify-factions.mjs');
 }

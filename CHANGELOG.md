@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:27 UTC — The Psionic Choir joins the Order
+<!-- feature -->
+- Train a Husher at the Chapel to stun raiders while your Cantors finish them off.
+- The Forge now trains two more psions. March a Mantle alongside your troops to shield them from plasma shells, or send an Augur to strike enemy armor with lightning.
+
 ## 2026-12-28 22:20 UTC — The Order of the Last Toll fields a full army
 <!-- feature -->
 - Choose from 89 units and buildings across eight factories. Start with infantry at the Chapel, tanks at the Arsenal, aircraft at the Spire or ships at the Dock.

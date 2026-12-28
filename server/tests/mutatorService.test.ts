@@ -125,7 +125,7 @@ it.each([
     expect(paths).toContain('sounds/zzz_votive_bell.wav');
     expect(paths).toContain('luaui/widgets/zzz_votive_bell.lua');
     const names = Object.keys(roster.names).sort();
-    expect(names).toHaveLength(88);
+    expect(names).toHaveLength(91);
     expect(Object.keys(roster.descriptions).sort()).toEqual(names);
     expect(new Set(Object.values(roster.names)).size).toBe(names.length);
     for (const id of names) {

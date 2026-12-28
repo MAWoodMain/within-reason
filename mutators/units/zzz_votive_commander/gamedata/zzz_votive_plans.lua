@@ -31,10 +31,10 @@ return {
     warden = menu(shore, offshore, {"mex", "solar", "spire"}),
     bishop = menu(deep, shore, offshore, {"mex", "aerie", "beacon", "pall", "aegis"}),
 
-    chapel = menu({"deacon", "runner", "cantor", "chime", "thurifer", "lancet", "curate"}),
+    chapel = menu({"deacon", "runner", "cantor", "chime", "thurifer", "lancet", "curate", "husher"}),
     arsenal = menu({"tinker", "courier", "pilgrim", "censer", "reliquary", "lancer",
                     "confessor", "shroud", "ferryman", "crusader"}),
-    forge = menu({"prelate", "toller", "organ", "penitent", "exarch", "martyr"}),
+    forge = menu({"prelate", "toller", "organ", "penitent", "exarch", "martyr", "mantle", "augur"}),
     basilica = menu({"sexton", "requiem", "carillon"}),
     spire = menu({"acolyte", "mote", "swift", "vesper", "incense", "ark", "petrel"}),
     aerie = menu({"archon", "seraph", "eclipse", "judgement", "oracle", "herald"}),

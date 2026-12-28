@@ -16,13 +16,18 @@ from models import *
 for index, color in {
     sand: '474778', olive: '282849', tan: 'ffbf55', brass: 'bc7a2e',
     cream: 'ffefd7', rust: 'fc6217', lamp: '45f5ff', glass: '147792',
-    iron: '414253', steel: '9397ab',
+    iron: '414253', steel: '9397ab', hair: 'ff48e6',
 }.items():
     tile = tex[:, 128 * index:128 * (index + 1), :3]
     old = np.array(list(bytes.fromhex(palette[index])))
     new = np.array(list(bytes.fromhex(color)))
+    # The spare hair tile in the infantry atlas becomes a self-lit psionic lens.
     factor = 1 if index == lamp else 0.67
-    tile[:] = np.clip(tile + (new - old) * factor, 0, 255)
+    if index == hair:
+        spec[:, 128 * index:128 * (index + 1), 0] = 150
+        tile[:] = np.clip(tile / factor + new - old, 0, 255)
+    else:
+        tile[:] = np.clip(tile + (new - old) * factor, 0, 255)
     palette[index] = color
     if index in (tan, brass):
         spec[:, 128 * index:128 * (index + 1), 1] = 90

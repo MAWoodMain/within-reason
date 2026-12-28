@@ -17,7 +17,7 @@ After a fight, send the Deacon to repair surviving suits and reclaim the wreckag
 
 ## Choose a production route
 
-The Order fields 89 units and buildings, including the High Cantor. Listen for the shift bell when a factory finishes construction. Your first factory determines which builder you can send out first.
+The Order fields 92 units and buildings, including the High Cantor. Listen for the shift bell when a factory finishes construction. Your first factory determines which builder you can send out first.
 
 | First factory | Builder | Next orders |
 | --- | --- | --- |
@@ -28,12 +28,20 @@ The Order fields 89 units and buildings, including the High Cantor. Listen for t
 
 An Arsenal also produces the **Ferryman** and **Crusader**. Both can cross the seabed. Escort a Ferryman to the far shore to build a Harbor behind the enemy fleet.
 
+## Field the Psionic Choir
+
+The Choir can hear the shift bell in a vacuum. The Order pays them a noise allowance.
+
+- Train a **Husher** at the Chapel to stop a light raider in its tracks. Pair it with a Cantor to finish the job while the raider is stunned.
+- Train a **Mantle** at the Forge and order it to guard a slow column. Keep the infantry inside its shield to absorb plasma fire. The shield needs energy to recharge.
+- Train an **Augur** at the Forge to strike ground targets with lightning. Keep it behind your front line and focus on the toughest vehicle in range.
+
 ## Sustain a siege
 
 - Reserve a full Solar Shrine's output for each **Deep Tithe**. Add a Votive Reactor when you can afford it. An Alms Mill or Mint converts surplus energy into metal. Keep a Vault near the base for storage.
 - Send Swift or Seraph interceptors ahead of bombers. Park **Exarch** flak walkers near your artillery and use an Oracle to watch for incoming raids.
 - The **Basilica** builds three siege units. Send Sextons into close combat, pick off heavy targets with Requiem beam tanks and bombard fortifications with Carillons from behind the line.
-- A **Pall** repels plasma shells. Stockpile **Aegis** interceptors to stop nuclear missiles. If the enemy has missile defenses, use the Matins plasma cannon to shell them before launching a Relic warhead.
+- A **Pall** absorbs plasma shells. Stockpile **Aegis** interceptors to stop nuclear missiles. If the enemy has missile defenses, use the Matins plasma cannon to shell them before launching a Relic warhead.
 
 ## Development
 
@@ -45,6 +53,7 @@ The [build plans](gamedata/zzz_votive_plans.lua) list each constructor and facto
 | --- | --- |
 | Command | [Concept sheet](source/concept.png) · [High Cantor and Deacon](source/command.jpg) |
 | Infantry | [Line infantry](source/infantry.jpg) · [Specialists](source/brothers.jpg) · [Heavy infantry](source/elite.jpg) |
+| Psionic Choir | [Concept art](source/psions.png) · [Husher, Mantle and Augur](source/psions.jpg) |
 | Armor | [Vehicles](source/armor.jpg) · [Support](source/support.jpg) · [Heavy walkers and tanks](source/titans.jpg) · [Basilica concept](source/basilica.png) |
 | Aviation | [Fighter and gunship](source/air.jpg) · [Light aircraft](source/flight.jpg) · [Advanced aircraft](source/wing.jpg) |
 | Fleet | [Cutter and Diver](source/navy.jpg) · [Escorts and support](source/flotilla.jpg) · [Advanced warships](source/fleet.jpg) |
@@ -59,7 +68,7 @@ After building the workspace, run the checks from the repository root. The sea a
 
 ```sh
 npm run verify:factions -- --votive
-for scenario in picker roster combat air sea fleet strategy
+for scenario in picker roster combat psions air sea fleet strategy
 do
   npm run verify:factions -- --votive "--$scenario" || exit 1
 done

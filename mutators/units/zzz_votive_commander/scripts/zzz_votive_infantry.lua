@@ -7,6 +7,8 @@ local rthigh, rshin, rfoot = piece("rthigh"), piece("rshin"), piece("rfoot")
 local name = UnitDefs[unitDefID].name
 local commander = name == "zzz_votive_commander"
 local bell = commander and piece("bell")
+local halo = name == "zzz_votive_mantle" and piece("halo")
+local bells = name == "zzz_votive_augur" and piece("bells")
 local unarmed = name == "zzz_votive_deacon" or name == "zzz_votive_curate" or name == "zzz_votive_prelate"
 local builder = commander or unarmed
 local SIG_WALK, SIG_AIM, SIG_RECOIL = 1, 2, 4
@@ -17,6 +19,7 @@ function script.Create()
     local _, ankle = Spring.GetUnitPiecePosDir(unitID, lfoot)
     legLength = math.max(1, hip - ankle)
     if builder then Spring.SetUnitNanoPieces(unitID, {nano}) end
+    if bells then Spin(bells, y_axis, 1.35, 0.8) end
 end
 
 local function Leg(thigh, shin, foot, angle, lift)
@@ -109,6 +112,8 @@ local function Aim(heading, pitch, manual)
     manualFire = manual
     aimHeading = heading
     FaceTarget()
+    -- The Augur's bolt leaves the tip of an upright staff.
+    if bells then pitch = math.max(-0.17, math.min(0.17, pitch)) end
     Turn(gun, x_axis, -pitch, 7)
     WaitForTurn(torso, y_axis)
     WaitForTurn(gun, x_axis)
@@ -128,7 +133,16 @@ local function Kick(distance)
     StartThread(Recoil, distance)
 end
 
-if not unarmed then
+if halo then
+    function script.Activate() Spin(halo, z_axis, 0.85, 0.7) end
+    function script.Deactivate() StopSpin(halo, z_axis, 1.4) end
+    function script.AimFromWeapon1() return torso end
+    function script.QueryWeapon1() return torso end
+    function script.AimShield1()
+        -- Respect the same BAR overload lockout as the stationary Pall.
+        return Spring.GetUnitIsActive(unitID) and Spring.GetUnitRulesParam(unitID, 531313) ~= 0
+    end
+elseif not unarmed then
     function script.AimFromWeapon1() return gun end
     function script.QueryWeapon1() return flare end
     function script.AimWeapon1(heading, pitch)

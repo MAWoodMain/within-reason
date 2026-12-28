@@ -106,7 +106,7 @@ local function verifyTree()
     for _, path in ipairs(VFS.DirList("objects3d", "zzz_votive_*.s3o")) do
         assert(UnitDefNames[path:match("(zzz_votive_[%w_]+)%.s3o$")], "orphaned model " .. path)
     end
-    assert(count == 89, "expected 89 Order units, found " .. count)
+    assert(count == 92, "expected 92 Order units, found " .. count)
     Spring.Echo("WR_FACTIONS reachable", count)
 end
 
