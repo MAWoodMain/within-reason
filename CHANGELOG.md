@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:01 UTC — The Order of the Last Toll arrives
+<!-- feature -->
+- Turn off Tier Start in a Standard lobby and enable The Order of the Last Toll under Extra factions. Choose the Order on your player slot to lead 22 new units and buildings.
+- Train armored infantry at the Chapel. Send a Deacon to raise a Forge for heavy Tollers and long-range Organ artillery, or build a Spire for air support.
+
 ## 2026-12-28 21:56 UTC — Dust Column takes to the air and sea
 - Build an Airstrip to scout, ferry troops and attack from the air. Start a fleet at the Wharf and upgrade to a Drydock for capital ships.
 - Equip your base with metal converters, a plasma shield and interceptor missiles. A Siege Engineer can build the Foundry for the Iron Caravan, Kiln and Skywarden.

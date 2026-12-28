@@ -66,29 +66,71 @@ function pickFreeUdpPort(): Promise<number> {
   });
 }
 
-it('bundles faction dependencies privately and preserves explicit shared build options', () => {
+it.each([
+  { selection: 'no extra factions', unitIds: [] },
+  { selection: 'a standalone Rebel', unitIds: ['zzz_dust_rebel'] },
+  { selection: 'Dust Column', unitIds: ['zzz_column_marshal'] },
+  { selection: 'The Order of the Last Toll', unitIds: ['zzz_votive_commander'] },
+  { selection: 'both factions', unitIds: ['zzz_votive_commander', 'zzz_column_marshal'] },
+  {
+    selection: 'both factions with a shared Rebel',
+    unitIds: ['zzz_column_marshal', 'zzz_votive_commander', 'zzz_dust_rebel'],
+  },
+])('composes $selection without exposing private build options', ({ unitIds }) => {
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-factions-'));
   cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
   const service = new MutatorService({ cacheDir, mutatorsDirs: [path.join(findRepoRoot(), 'mutators')] });
-  const build = (unitIds: string[]) => service.buildStandardMutatorForGameType({
+  const { archivePath } = service.buildStandardMutatorForGameType({
     roomId: 'factions', unitIds, baseGameType: 'Beyond All Reason test-1', gameMode: 'standard',
-  }).archivePath;
-  const privatePath = build(['zzz_column_marshal']);
-  const paths = execFileSync('unzip', ['-Z1', privatePath], { encoding: 'utf8' }).split('\n');
-  expect(paths).toContain('luarules/gadgets/zzz_wr_factions.lua');
-  expect(paths).not.toContain('luarules/gadgets/zzz_mutator_buildoptions.lua');
-  for (const unit of service.listUnits('standard').filter(u => u.group === 'Dust Column')) {
-    expect(paths).toContain(`units/${unit.id}.lua`);
+    featureIds: unitIds.length ? [] : [TELEMETRY_FEATURE_ID],
+  });
+  const paths = execFileSync('unzip', ['-Z1', archivePath], { encoding: 'utf8' }).split('\n');
+  const read = (file: string) => execFileSync('unzip', ['-p', archivePath, file], { encoding: 'utf8' });
+  const dust = unitIds.includes('zzz_column_marshal');
+  const votive = unitIds.includes('zzz_votive_commander');
+  const shared = unitIds.includes('zzz_dust_rebel');
+  const standard = service.listUnits('standard');
+
+  expect(paths.includes('luarules/gadgets/zzz_wr_factions.lua')).toBe(dust || votive);
+  expect(paths.includes('gamedata/sidedata.lua')).toBe(dust || votive);
+  if (dust || votive) {
+    const rows = read('gamedata/sidedata.lua').matchAll(/name\s*=\s*"([^"]+)",\s*startunit\s*=\s*"([^"]+)"/g);
+    expect(Array.from(rows, ([, name, start]) => [name, start])).toEqual([
+      ['Armada', 'armcom'], ['Cortex', 'corcom'], ['Random', 'dummycom'], ['Legion', 'legcom'],
+      ...(dust ? [['Dust Column', 'zzz_column_marshal']] : []),
+      ...(votive ? [['The Order of the Last Toll', 'zzz_votive_commander']] : []),
+    ]);
   }
-  const read = (archive: string, file: string) =>
-    execFileSync('unzip', ['-p', archive, file], { encoding: 'utf8' });
-  expect(read(privatePath, 'gamedata/sidedata.lua')).toContain('startunit = "zzz_column_marshal"');
-  const sharedPath = build(['zzz_column_marshal', 'zzz_dust_rebel']);
-  const options = read(sharedPath, 'luarules/gadgets/zzz_mutator_buildoptions.lua');
-  expect(options).toContain('zzz_dust_rebel');
-  expect(options).not.toContain('zzz_dust_scorpion');
-  expect(execFileSync('unzip', ['-Z1', build(['zzz_dust_rebel'])], { encoding: 'utf8' }))
-    .not.toContain('gamedata/sidedata.lua');
+
+  expect(paths.includes('units/zzz_column_marshal.lua')).toBe(dust);
+  for (const unit of standard.filter(u => u.group === 'Dust Column')) {
+    expect(paths.includes(`units/${unit.id}.lua`), unit.id).toBe(dust || unitIds.includes(unit.id));
+  }
+  expect(paths.includes('units/zzz_votive_commander.lua')).toBe(votive);
+  expect(paths.includes('gamedata/zzz_votive_plans.lua')).toBe(votive);
+  if (votive) {
+    expect(standard.filter(u => u.id.startsWith('zzz_votive_'))).toEqual([
+      expect.objectContaining({ id: 'zzz_votive_commander', group: 'Factions', modes: ['standard'] }),
+    ]);
+    const catalog = JSON.parse(read('language/en/zzz_within_reason_custom_units.json')).units;
+    expect(catalog.names.zzz_votive_commander).toBe('High Cantor');
+    const roster = JSON.parse(read('language/en/zzz_votive.json')).units;
+    expect(roster.names.zzz_votive_deacon).toBe('Deacon');
+    for (const id of ['zzz_votive_commander', ...Object.keys(roster.names)]) {
+      expect(paths).toContain(`objects3d/${id}.s3o`);
+      expect(paths).toContain(`unitpics/${id}.png`);
+    }
+  }
+
+  const buildOptions = 'luarules/gadgets/zzz_mutator_buildoptions.lua';
+  expect(paths.includes(buildOptions)).toBe(shared);
+  if (shared) {
+    const options = read(buildOptions);
+    expect(options).toContain('zzz_dust_rebel');
+    expect(options).not.toContain('zzz_dust_scorpion');
+    expect(options).not.toContain('zzz_column_');
+    expect(options).not.toContain('zzz_votive_');
+  }
 });
 
 describe('buildDeterministicZip', () => {

@@ -1,0 +1,11 @@
+{
+  "id": "zzz_votive_commander",
+  "name": "The Order of the Last Toll faction",
+  "kind": "unit",
+  "category": "experimental",
+  "group": "Factions",
+  "description": "Choose the High Cantor in a Standard lobby with Tier Start off. March armored infantry out of the Chapel, send Deacons to raise a Forge and bring up siege guns under air cover.",
+  "author": "Within Reason",
+  "modes": ["standard"],
+  "tags": ["faction", "commander", "votive"]
+}

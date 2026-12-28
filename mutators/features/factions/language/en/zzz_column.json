@@ -1,8 +1,5 @@
 {
   "units": {
-    "factions": {
-      "zzz": "Dust"
-    },
     "names": {
       "zzz_column_worker": "Field Worker",
       "zzz_column_engineer": "Siege Engineer",
@@ -144,13 +141,6 @@
       "zzz_column_support_relay": "Light mobile radar. Scans ahead of advancing columns.",
       "zzz_column_support_scrambler": "Tracked jammer. Hides nearby allies from enemy radar while powered.",
       "zzz_column_support_bridge": "Amphibious construction crawler. Crosses the seabed to build a beachhead."
-    }
-  },
-  "ui": {
-    "factionPicker": {
-      "factions": {
-        "zzz": "Dust Column combines fast raiders, improvised aircraft, salvage fleets and long-range siege weapons."
-      }
     }
   }
 }

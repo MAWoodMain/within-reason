@@ -57,6 +57,7 @@ export type MutatorPackKind = 'units' | 'mode';
 // stays private unless those units are explicitly enabled for stock builders.
 export const CUSTOM_FACTIONS = [
   { name: 'Dust Column', commander: 'zzz_column_marshal', group: 'Dust Column' },
+  { name: 'The Order of the Last Toll', commander: 'zzz_votive_commander', group: null },
 ] as const;
 
 export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random'

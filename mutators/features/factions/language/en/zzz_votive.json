@@ -1,0 +1,50 @@
+{
+  "units": {
+    "names": {
+      "zzz_votive_deacon": "Deacon",
+      "zzz_votive_runner": "Runner",
+      "zzz_votive_cantor": "Cantor",
+      "zzz_votive_chime": "Chime",
+      "zzz_votive_toller": "Toller",
+      "zzz_votive_organ": "Organ",
+      "zzz_votive_swift": "Swift",
+      "zzz_votive_vesper": "Vesper",
+      "zzz_votive_cutter": "Cutter",
+      "zzz_votive_diver": "Diver",
+      "zzz_votive_chapel": "Chapel",
+      "zzz_votive_forge": "Forge",
+      "zzz_votive_spire": "Spire",
+      "zzz_votive_dock": "Dock",
+      "zzz_votive_solar": "Solar Shrine",
+      "zzz_votive_tide": "Tide Mill",
+      "zzz_votive_mex": "Tithe",
+      "zzz_votive_moho": "Deep Tithe",
+      "zzz_votive_reactor": "Votive Reactor",
+      "zzz_votive_tower": "Watchtower",
+      "zzz_votive_radar": "Vigil"
+    },
+    "descriptions": {
+      "zzz_votive_deacon": "Unarmed engineer. Builds the Forge, Spire and advanced economy. Repairs and reclaims.",
+      "zzz_votive_runner": "Fast scout with a short-range laser carbine. Spots targets for the Organ.",
+      "zzz_votive_cantor": "Armored infantry. Fires three plasma shots per burst at surface targets.",
+      "zzz_votive_chime": "Mobile air defense. Fires four missiles per salvo at aircraft only.",
+      "zzz_votive_toller": "Slow, heavily armored assault infantry with a double-pulse cannon.",
+      "zzz_votive_organ": "Long-range artillery. Send a scout ahead to spot targets for its five-shell barrage.",
+      "zzz_votive_swift": "Interceptor. Fires pairs of guided missiles at aircraft only.",
+      "zzz_votive_vesper": "Armored gunship. Hovers over surface targets and fires eight-shot bursts.",
+      "zzz_votive_cutter": "Armored catamaran. Twin cannons fire on ships and coastal targets.",
+      "zzz_votive_diver": "Hunter submarine. Tracks ships and submarines with sonar and fires homing torpedoes.",
+      "zzz_votive_chapel": "Trains Deacons, Runners, Cantors and Chimes.",
+      "zzz_votive_forge": "Equips Tollers for heavy assaults and Organs for long-range sieges.",
+      "zzz_votive_spire": "Builds Swift interceptors and Vesper gunships.",
+      "zzz_votive_dock": "Launches Cutter patrol boats and Diver submarines.",
+      "zzz_votive_solar": "Produces 20 energy per second on land.",
+      "zzz_votive_tide": "Floating generator. Energy output depends on local tides.",
+      "zzz_votive_mex": "Extracts metal on land or underwater for 3 energy per second.",
+      "zzz_votive_moho": "Replaces a Tithe to extract four times the metal for 20 energy per second.",
+      "zzz_votive_reactor": "Produces 600 energy per second and stores 3,000 energy.",
+      "zzz_votive_tower": "Laser tower. Fires three-shot bursts at surface targets.",
+      "zzz_votive_radar": "Radar station. Detects approaching forces within a radius of 2,100."
+    }
+  }
+}

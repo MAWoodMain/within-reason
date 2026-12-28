@@ -2023,6 +2023,8 @@ export class MutatorService {
         }
         for (const [relPath, data] of unitEntriesMap.entries()) {
           if (
+            // The composer generates one side list from the enabled commanders.
+            (relPath === 'gamedata/sidedata.lua' && CUSTOM_FACTIONS.some(f => f.commander === entry.unit.id)) ||
             relPath === 'language/en/zzz_within_reason_custom_units.json' ||
             relPath === 'luarules/gadgets/zzz_mutator_buildoptions.lua'
           ) {
