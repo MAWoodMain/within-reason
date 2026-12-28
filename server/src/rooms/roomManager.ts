@@ -2,6 +2,10 @@ import crypto from 'node:crypto';
 
 import {
   enabledFactions,
+  GLASSWAKE_DIFFICULTIES,
+  GLASSWAKE_MAX_PLAYERS,
+  GLASSWAKE_WAVES,
+  isCustomGameMode,
   type AiKind,
   type CustomAllyTeamConfig,
   type CustomGameMode,
@@ -65,6 +69,7 @@ const AFK_TIMEOUT_MS = 30 * 60_000;
 const AFK_WARNING_MS = 5 * 60_000;
 export const DEFAULT_LOBBY_IDLE_TIMEOUT_MS = 15 * 60_000;
 export const DEFAULT_ROOM_ACCESS_MAX_AGE_MS = 24 * 60 * 60_000;
+export const GLASSWAKE_MAP_NAME = 'Comet Catcher Remake 1.8';
 export const MOBA_MAP_NAME = 'Rifted_V2';
 export const MOBA_MAP_FILE_NAME = 'rifted_v2.sd7';
 export const MOBA_MODE_PACK_ID = 'moba-rift';
@@ -106,6 +111,59 @@ const TD_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
     startBox: { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 },
   },
 ];
+
+const GLASSWAKE_LOCKED_OPTIONS = {
+  gw_enabled: '1',
+  deathmode: 'neverend', // Only the synced director decides victory or defeat.
+  draft_mode: 'disabled',
+  quick_start: 'disabled',
+};
+
+function applyGlasswakeRules(options: Record<string, string>): void {
+  for (const key of Object.keys(options)) {
+    if (key !== 'gw_waves' && key !== 'gw_difficulty' && !Object.hasOwn(GLASSWAKE_LOCKED_OPTIONS, key)) {
+      throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake only supports wave count and difficulty settings');
+    }
+  }
+  options.gw_waves ??= '10';
+  options.gw_difficulty ??= 'surge';
+  if (!GLASSWAKE_WAVES.some((count) => count === options.gw_waves)) {
+    throw new RoomError('GLASSWAKE_LOCKED', `Choose a Glasswake wave count of ${GLASSWAKE_WAVES.join(', ')}`);
+  }
+  if (!GLASSWAKE_DIFFICULTIES.some((level) => level === options.gw_difficulty)) {
+    throw new RoomError('GLASSWAKE_LOCKED', `Choose a Glasswake difficulty of ${GLASSWAKE_DIFFICULTIES.join(', ')}`);
+  }
+  Object.assign(options, GLASSWAKE_LOCKED_OPTIONS);
+}
+
+function validateGlasswakeConfig(config: {
+  isFfa?: boolean;
+  tierStart?: TierStartConfig | null;
+  enabledCustomUnits?: string[] | null;
+  allyTeams?: CustomAllyTeamConfig[];
+  startPosType?: StartPosType;
+  startBoxesSetEncoded?: string | null;
+  startBoxPresetIndex?: number | null;
+}): void {
+  if (config.tierStart != null || config.enabledCustomUnits?.length) {
+    throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support Tier Start or extra units');
+  }
+  if (
+    config.isFfa ||
+    config.allyTeams !== undefined ||
+    config.startBoxesSetEncoded ||
+    config.startBoxPresetIndex != null ||
+    (config.startPosType !== undefined && config.startPosType !== 2)
+  ) {
+    throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake defenders choose starting positions together in the central zone');
+  }
+}
+
+function requireGlasswakeSeat(custom: CustomLobbyConfig, slots: SlotAssignment[]): void {
+  if (custom.gameMode === 'glasswake' && countNonSpectatorSlotsOnTeam(slots, 0) >= GLASSWAKE_MAX_PLAYERS) {
+    throw new RoomError('TEAM_FULL', 'All Glasswake defender slots are occupied');
+  }
+}
 
 function isTdVersus(lobby: CustomLobbyConfig): boolean {
   return lobby.gameMode === 'td' && lobby.modOptions.td_variant === 'versus';
@@ -405,12 +463,12 @@ function buildMobaCommanderTweakDefs(isHeroOnly: boolean): string {
 }
 
 function validateGameMode(raw: unknown): CustomGameMode {
-  if (raw === 'standard' || raw === 'moba' || raw === 'td') {
+  if (isCustomGameMode(raw)) {
     return raw;
   }
   throw new RoomError(
     'INVALID_CUSTOM_CONFIG',
-    "gameMode must be 'standard', 'moba', or 'td'",
+    "gameMode must be 'standard', 'moba', 'td', or 'glasswake'",
     400,
   );
 }
@@ -1664,6 +1722,7 @@ export class RoomManager {
         : 'standard';
     const isMoba = gameMode === 'moba';
     const isTd = gameMode === 'td';
+    const isGlasswake = gameMode === 'glasswake';
 
     const engineVersion =
       typeof options.engineVersion === 'string'
@@ -1684,7 +1743,10 @@ export class RoomManager {
       : isTd
         ? { ...TD_DEFAULT_MOD_OPTIONS, ...rawModOptions }
         : rawModOptions;
-    if (isTd) {
+    if (isGlasswake) {
+      validateGlasswakeConfig(options);
+      applyGlasswakeRules(modOptions);
+    } else if (isTd) {
       modOptions.td_prep_seconds = rawModOptions.td_prep_seconds ?? tdPrepSecondsDefault(modOptions.td_variant);
       applyTdRules(modOptions, rawModOptions);
     }
@@ -1738,7 +1800,9 @@ export class RoomManager {
       ? cloneMobaLockedAllyTeams()
       : isTd
         ? cloneTdLockedAllyTeams(modOptions.td_variant === 'versus')
-        : this.normalizeAllyTeamsInput(options.allyTeams);
+        : isGlasswake
+          ? [{ allyTeamId: 0, name: 'Defenders', startBox: { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 } }]
+          : this.normalizeAllyTeamsInput(options.allyTeams);
     const mapOptions = options.mapOptions
       ? validateOptionMap(options.mapOptions, 'mapOptions')
       : {};
@@ -1788,6 +1852,9 @@ export class RoomManager {
           'bots must be an array of bot slot specs',
           400,
         );
+      }
+      if (isGlasswake && options.initialBots.length > 0) {
+        throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support player-side AI bots');
       }
       if (isTd && options.initialBots.length > 0) {
         throw new RoomError(
@@ -1950,7 +2017,7 @@ export class RoomManager {
           ? "Summoner's Rift MOBA"
           : isTd
             ? `Tower Defense (${modOptions.td_variant === 'versus' ? 'Versus' : 'Co-op'})`
-            : `${hostDisplayName}'s Custom Lobby`;
+            : isGlasswake ? 'Glasswake (Co-op)' : `${hostDisplayName}'s Custom Lobby`;
 
     const roomId = crypto.randomBytes(6).toString('hex');
     const hostMemberId = crypto.randomBytes(8).toString('hex');
@@ -2014,7 +2081,7 @@ export class RoomManager {
       startBoxPresetIndex:
         options.startBoxPresetIndex !== undefined
           ? options.startBoxPresetIndex
-          : 0,
+          : isGlasswake ? null : 0,
       ...(startBoxesSetEncoded ? { startBoxesSetEncoded } : {}),
       modOptions,
       mapOptions,
@@ -2234,8 +2301,9 @@ export class RoomManager {
       const allMobaTeamsFull =
         custom.gameMode === 'moba' && bestCount >= MOBA_MAX_PLAYERS_PER_SIDE;
       const allVersusLanesFull = isTdVersus(custom) && bestCount >= TD_VERSUS_MAX_PLAYERS;
+      const allGlasswakeSeatsFull = custom.gameMode === 'glasswake' && bestCount >= GLASSWAKE_MAX_PLAYERS;
       const seatAsSpectator =
-        requestedSpectator || matchActive || allMobaTeamsFull || allVersusLanesFull;
+        requestedSpectator || matchActive || allMobaTeamsFull || allVersusLanesFull || allGlasswakeSeatsFull;
 
       if (seatAsSpectator) {
         const nextPlayerNum = matchActive
@@ -3094,6 +3162,10 @@ export class RoomManager {
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'glasswake') {
+      validateGlasswakeConfig(patch);
+    }
+
     if (custom.gameMode === 'moba') {
       if (patch.tierStart !== undefined && patch.tierStart !== null) {
         throw new RoomError(
@@ -3207,7 +3279,7 @@ export class RoomManager {
     if (isTdVersus(custom)) requireTdVersusBuiltInUnits(nextEnabledUnits);
 
     const nextTierStart =
-      custom.gameMode === 'moba' || custom.gameMode === 'td'
+      (custom.gameMode ?? 'standard') !== 'standard'
         ? undefined
         : resolveNextTierStartConfig(
             custom.tierStart,
@@ -3492,7 +3564,9 @@ export class RoomManager {
       }
     }
 
-    if (custom.gameMode === 'moba') {
+    if (custom.gameMode === 'glasswake') {
+      applyGlasswakeRules(next);
+    } else if (custom.gameMode === 'moba') {
       next.deathmode = 'neverend';
       next.moba_mode = '1';
     } else if (custom.gameMode === 'td') {
@@ -3562,6 +3636,9 @@ export class RoomManager {
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'glasswake') {
+      throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake uses one ally team for defenders');
+    }
     if (custom.gameMode === 'moba') {
       throw new RoomError(
         'MOBA_LOCKED',
@@ -3679,6 +3756,9 @@ export class RoomManager {
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'glasswake') {
+      throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support player-side AI bots');
+    }
     if (custom.gameMode === 'td') {
       throw new RoomError(
         'TD_LOCKED',
@@ -3911,6 +3991,7 @@ export class RoomManager {
           : room.slots.find((s) => s.claimedByMemberId === memberId);
 
       if (!targetSlot) {
+        requireGlasswakeSeat(custom, room.slots);
         if (isTdVersus(custom) && countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
           throw new RoomError('TEAM_FULL', 'All four Versus lanes are occupied', 400);
         }
@@ -3967,6 +4048,7 @@ export class RoomManager {
     }
 
     if (targetSlot.mode === 'spectator') {
+      requireGlasswakeSeat(custom, room.slots);
       if (isTdVersus(custom)) {
         if (countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
           throw new RoomError('TEAM_FULL', 'All four Versus lanes are occupied', 400);
@@ -4584,9 +4666,39 @@ export class RoomManager {
       }
     }
 
-    const modOptions: Record<string, string> = { ...custom.modOptions };
+    // A Lua AI gives the synced wave director a hostile team without an AI
+    // worker. Only include it in the script, never in the playable roster.
+    const addWaveTeam = (name: string, hostPlayerNum: number): number => {
+      const teamId = nextTeamId++;
+      teams.push({
+        teamId,
+        allyTeamId: 1,
+        teamLeader: hostPlayerNum,
+        rgbColor: [0.95, 0.22, 0.24],
+        side: 'Cortex',
+        handicap: 0,
+      });
+      ais.push({
+        aiIndex: aiIndex++,
+        name,
+        shortName: 'NullAI',
+        hostPlayerNum,
+        teamId,
+      });
+      return teamId;
+    };
 
-    if (custom.gameMode === 'moba') {
+    const modOptions: Record<string, string> = { ...custom.modOptions };
+    if (custom.gameMode !== 'glasswake') {
+      for (const key of Object.keys(modOptions)) {
+        if (/^gw_/i.test(key)) delete modOptions[key];
+      }
+    }
+
+    if (custom.gameMode === 'glasswake') {
+      applyGlasswakeRules(modOptions);
+      modOptions.gw_enemy_team = String(addWaveTeam('Glasswake', teams[0].teamLeader));
+    } else if (custom.gameMode === 'moba') {
       modOptions.deathmode = 'neverend';
       modOptions.moba_mode = '1';
       if (!modOptions.tweakdefs9) {
@@ -4737,27 +4849,8 @@ export class RoomManager {
         nextTeamId = 1;
       }
 
-      const creepTeamId = nextTeamId;
-      nextTeamId += 1;
-      teams.push({
-        teamId: creepTeamId,
-        allyTeamId: 1,
-        teamLeader: tdHostPlayerNum,
-        rgbColor: [0.95, 0.22, 0.24],
-        side: 'Cortex',
-        handicap: 0,
-      });
-      ais.push({
-        aiIndex,
-        name: 'TD_Creeps',
-        shortName: 'NullAI',
-        hostPlayerNum: tdHostPlayerNum,
-        teamId: creepTeamId,
-      });
-      aiIndex += 1;
-
       modOptions.td_player_team = '0';
-      modOptions.td_creep_team = String(creepTeamId);
+      modOptions.td_creep_team = String(addWaveTeam('TD_Creeps', tdHostPlayerNum));
       if (tdVersus) room.nextTdVersusSpectatorNum = nextPlayerNum;
     } else if (custom.tierStart) {
       modOptions.zzz_tier_start_tier = custom.tierStart.tier;
@@ -4793,7 +4886,7 @@ export class RoomManager {
       players,
       teams,
       allyTeams:
-        custom.gameMode === 'td'
+        custom.gameMode === 'td' || custom.gameMode === 'glasswake'
           ? [
               {
                 allyTeamId: 0,
@@ -5228,6 +5321,9 @@ export class RoomManager {
       }
       if (room.customLobby.gameMode === 'td') {
         return `Tower Defense (${isTdVersus(room.customLobby) ? 'Versus' : 'Co-op'})`;
+      }
+      if (room.customLobby.gameMode === 'glasswake') {
+        return 'Glasswake (Co-op)';
       }
       if (room.customLobby.mapName.trim().length > 0) {
         return room.customLobby.mapName.trim();

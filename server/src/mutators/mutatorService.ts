@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import {
   CUSTOM_FACTIONS,
+  GLASSWAKE_MODE_PACK_ID,
   TD_BUILTIN_CREEPS,
   type BarMutatorCatalogEntry,
   type BarMutatorUnitOption,
@@ -116,6 +117,25 @@ const TD_BUILTIN_CREEP_IDS = new Set<string>(
   TD_BUILTIN_CREEPS.map((c) => c.id),
 );
 const MAX_TD_SPLIT_DEPTH = 8;
+
+// Glasswake has a fixed roster. Validate before cache lookups, including
+// callers rebuilding a pack by ID without an explicit game mode.
+function checkGlasswakeSelection(
+  gameMode?: CustomGameMode,
+  modePackId?: string,
+  extraCustomUnitIds?: string[],
+): void {
+  if (modePackId === GLASSWAKE_MODE_PACK_ID) {
+    if (gameMode !== undefined && gameMode !== 'glasswake') {
+      throw new Error('The Glasswake pack requires Glasswake game mode');
+    }
+    if (extraCustomUnitIds?.length) {
+      throw new Error('Glasswake does not support extra custom units');
+    }
+  } else if (gameMode === 'glasswake') {
+    throw new Error('Glasswake requires the Glasswake mode pack');
+  }
+}
 
 interface TdSplitValidationIssue {
   code:
@@ -2202,6 +2222,9 @@ export class MutatorService {
       if (!pack) {
         throw new Error(`Mutator pack not found: ${packId}`);
       }
+      if (pack.id === GLASSWAKE_MODE_PACK_ID) {
+        throw new Error('Glasswake creatures cannot be selected as custom units');
+      }
       for (const unit of pack.units) {
         if (!seen.has(unit.id)) {
           seen.add(unit.id);
@@ -2557,6 +2580,8 @@ export class MutatorService {
       );
     }
 
+    checkGlasswakeSelection(gameMode, modePackId, extraCustomUnitIds);
+
     const sortedExtraUnitIds =
       extraCustomUnitIds !== undefined &&
       (!Array.isArray(extraCustomUnitIds) || extraCustomUnitIds.length > 0)
@@ -2649,6 +2674,7 @@ export class MutatorService {
     roomId: string,
     gameMode?: CustomGameMode,
   ): BuiltMutatorArchive {
+    checkGlasswakeSelection(gameMode);
     if (!baseGameType.trim() || CONTROL_CHAR_RE.test(baseGameType)) {
       throw new Error(
         `Invalid baseGameType for mutator pack: ${JSON.stringify(baseGameType)}`,
@@ -2703,6 +2729,7 @@ export class MutatorService {
     gameMode?: CustomGameMode;
   }): BuiltMutatorArchive {
     const { baseGameType, roomId, gameMode } = options;
+    checkGlasswakeSelection(gameMode);
     if (!baseGameType.trim() || CONTROL_CHAR_RE.test(baseGameType)) {
       throw new Error(
         `Invalid baseGameType for mutator pack: ${JSON.stringify(baseGameType)}`,
@@ -2884,6 +2911,8 @@ export class MutatorService {
         gameMode,
       );
     }
+
+    checkGlasswakeSelection(gameMode);
 
     if (gameMode !== undefined) {
       for (const unit of pack.units) {

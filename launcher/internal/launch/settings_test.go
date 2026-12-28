@@ -11,6 +11,7 @@ import (
 
 func TestSettingsModes(t *testing.T) {
 	for id, want := range map[string]string{
+		"glasswake": "glasswake", "glasswake-invalid": "standard",
 		"tower-defense": "td", "tower-defense-plus-123": "td", "moba-rift": "moba", "moba-rift-plus-abc": "moba",
 		"tower-defense-invalid": "standard", "custom-units": "standard", "../../": "standard",
 	} {

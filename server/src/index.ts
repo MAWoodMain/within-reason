@@ -13,7 +13,7 @@ import express, {
 import multer, { MulterError } from 'multer';
 import WebSocket, { WebSocketServer } from 'ws';
 
-import { PIER_MAP, SKYFAIR_CREEPS, SKYFAIR_TOWERS, tdMapForLayout } from '@within-reason/shared';
+import { GLASSWAKE_MODE_PACK_ID, isCustomGameMode, PIER_MAP, SKYFAIR_CREEPS, SKYFAIR_TOWERS, tdMapForLayout } from '@within-reason/shared';
 import type {
   BrowserRoomMembershipSummary,
   ClientWsMessage,
@@ -85,6 +85,7 @@ import {
   type AIWorkerTeamAssignment,
   DEFAULT_MAX_AIS_PER_WORKER,
   isMatchStatusActive,
+  GLASSWAKE_MAP_NAME,
   MOBA_MAP_NAME,
   MOBA_MODE_PACK_ID,
   resolveNextTierStartConfig,
@@ -128,6 +129,7 @@ function withSkyfairUnits(ids: string[], options: Record<string, string | null>)
 }
 
 function getModePackIdForGameMode(gameMode: CustomGameMode): string | null {
+  if (gameMode === 'glasswake') return GLASSWAKE_MODE_PACK_ID;
   if (gameMode === 'moba') {
     return MOBA_MODE_PACK_ID;
   }
@@ -1405,7 +1407,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     if (!normalized) {
       return undefined;
     }
-    if (normalized === 'standard' || normalized === 'moba' || normalized === 'td') {
+    if (isCustomGameMode(normalized)) {
       return normalized;
     }
     return 'invalid';
@@ -1422,7 +1424,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (mode === 'invalid') {
           res.status(400).json({
             error: 'INVALID_GAME_MODE',
-            message: 'mode query parameter must be "standard", "moba", or "td"',
+            message: 'mode query parameter must be "standard", "moba", "td", or "glasswake"',
           });
           return;
         }
@@ -1447,7 +1449,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (mode === 'invalid') {
           res.status(400).json({
             error: 'INVALID_GAME_MODE',
-            message: 'mode query parameter must be "standard", "moba", or "td"',
+            message: 'mode query parameter must be "standard", "moba", "td", or "glasswake"',
           });
           return;
         }
@@ -1818,14 +1820,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
     let gameMode: CustomGameMode = 'standard';
     if (req.body?.gameMode !== undefined) {
-      if (
-        req.body.gameMode !== 'standard' &&
-        req.body.gameMode !== 'moba' &&
-        req.body.gameMode !== 'td'
-      ) {
+      if (!isCustomGameMode(req.body.gameMode)) {
         throw new RoomError(
           'INVALID_CUSTOM_CONFIG',
-          "gameMode must be 'standard', 'moba', or 'td'",
+          "gameMode must be 'standard', 'moba', 'td', or 'glasswake'",
           400,
         );
       }
@@ -1835,6 +1833,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const modePackId = getModePackIdForGameMode(gameMode);
     const hasModePack =
       modePackId !== null && mutatorService.hasModePack(modePackId);
+
+    if (gameMode === 'glasswake') {
+      if (!hasModePack) {
+        throw new RoomError('INVALID_MUTATOR', 'The Glasswake pack is unavailable', 400);
+      }
+      if (req.body.mutators !== undefined && !(Array.isArray(req.body.mutators) && !req.body.mutators.length)) {
+        throw new RoomError('INVALID_MUTATOR', 'Glasswake uses a fixed roster', 400);
+      }
+    }
 
     const defaults = modOptionsCatalogService.resolveDefaultGameAndEngine();
     const engineVersion =
@@ -1855,7 +1862,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             : tdMapForLayout(req.body?.modOptions?.td_layout).name
           : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
             ? req.body.mapName.trim()
-            : 'Supreme Isthmus v2.1';
+            : gameMode === 'glasswake' ? GLASSWAKE_MAP_NAME : 'Supreme Isthmus v2.1';
 
     let pendingEnabledUnits: string[] | undefined;
     let pendingPackIds: string[] | undefined;
@@ -3246,10 +3253,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 msg.tierStart !== null
               ) {
                 throw new RoomError(
-                  roomMode === 'td' ? 'TD_LOCKED' : 'MOBA_LOCKED',
-                  roomMode === 'td'
-                    ? 'Tier Start is not supported in Tower Defense mode'
-                    : 'Tier Start is not supported in MOBA mode',
+                  `${roomMode.toUpperCase()}_LOCKED`,
+                  `Tier Start is not supported in ${roomMode === 'td' ? 'Tower Defense' : roomMode === 'glasswake' ? 'Glasswake' : 'MOBA'} mode`,
                   400,
                 );
               }
