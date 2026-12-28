@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 23:49 UTC — Familiar building order for extra factions
+<!-- fix -->
+- The classic build menu now puts Dust Column and Order buildings in the same relative order as their vanilla equivalents. The categorized grid keeps its existing layout.
+
 ## 2026-12-28 23:46 UTC — Dust Column ground hits
 <!-- fix -->
 - Shells aimed at Dust Column troops, vehicles and missile sites can now hit them directly at ground level. Some shots previously passed under the target and dealt only splash damage.

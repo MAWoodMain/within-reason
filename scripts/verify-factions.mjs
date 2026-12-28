@@ -1,4 +1,4 @@
-// npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy|--duels|--focus|--opening|--solar|--grid|--ballistics|--mixed|--coast]
+// npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy|--duels|--focus|--opening|--solar|--grid|--classic|--ballistics|--mixed|--coast]
 // The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster|--psions,
 // --both [--picker], or --balance.
 // Comparative trials: --matchups, --openings, --dogfights, --raids or --broadsides.
@@ -25,7 +25,7 @@ const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir })
 const engine = resolveEngineDir(barDataDir, engineVersion);
 const multiple = process.argv.includes('--multiple');
 const picker = process.argv.includes('--picker');
-const columnOnly = ['duels', 'focus', 'opening', 'solar', 'grid', 'ballistics', 'mixed', 'coast'];
+const columnOnly = ['duels', 'focus', 'opening', 'solar', 'grid', 'classic', 'ballistics', 'mixed', 'coast'];
 const scenario = [...columnOnly, 'roster', 'sea', 'air', 'combat', 'strategy', 'fleet', 'psions'].find(name => process.argv.includes('--' + name));
 const args = process.argv.slice(2);
 const trial = ['matchups', 'openings', 'dogfights', 'raids', 'broadsides'].find(name => args.includes('--' + name));
@@ -40,8 +40,9 @@ if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length
     (picker && scenario && !(votive && scenario === 'sea'))) {
   throw new Error('Select one faction test scenario. See usage in scripts/verify-factions.mjs');
 }
-const graphical = scenario === 'grid';
-const observer = { focus: 'duels', solar: 'opening' }[scenario] ?? scenario;
+const classic = scenario === 'classic';
+const graphical = scenario === 'grid' || classic;
+const observer = { focus: 'duels', solar: 'opening', classic: 'grid' }[scenario] ?? scenario;
 const observerFile = trial ? `verify-votive-${trial}.lua`
   : balance ? 'verify-votive-balance.lua'
   : votive && scenario && scenario !== 'sea' ? 'verify-votive-' + scenario + '.lua'
@@ -63,8 +64,8 @@ for (const name of ['AI', 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpa
 }
 
 const mutatorsDirs = [path.join(root, 'mutators')];
-const unitIds = votive ? ['zzz_votive_commander'] : [];
-if (!votive || both || trial) unitIds.push('zzz_column_marshal');
+const unitIds = classic ? CUSTOM_FACTIONS.map(f => f.commander) : votive ? ['zzz_votive_commander'] : [];
+if (!classic && (!votive || both || trial)) unitIds.push('zzz_column_marshal');
 if (multiple) {
   // Exercise two registrations in this process only. The fixture never enters the real catalog.
   const commander = 'zzz_fixture_commander';
@@ -153,6 +154,12 @@ async function run(profile, game) {
   const config = path.join(profile, 'springsettings.cfg');
   fs.writeFileSync(scriptPath, game);
   fs.writeFileSync(config, 'LogFlush = 1\nSound = 0\n');
+  if (classic) {
+    const ui = path.join(profile, 'LuaUI', 'Config');
+    fs.mkdirSync(ui, { recursive: true });
+    fs.writeFileSync(path.join(ui, 'BYAR.lua'),
+      'return { data = {}, order = { ["Grid menu"] = 0, ["Build menu"] = 127 }, replaced = {} }');
+  }
   if (graphical) fs.appendFileSync(config, [
     'Fullscreen = 0', 'WindowBorderless = 0', 'WindowState = 0',
     'XResolutionWindowed = 1600', 'YResolutionWindowed = 900', '',
@@ -163,7 +170,7 @@ async function run(profile, game) {
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');
-  const errors = /(?:\bError\b.*(?:zzz_(?:wr_factions|column|verify_grid|verify_factions|dust_|votive)|gui_factionpicker)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for|(?:missing|failed to load|could not load|not found).*zzz_votive_|zzz_votive_.*(?:missing|not found))/i;
+  const errors = /(?:\bError\b.*(?:zzz_(?:wr_factions|wr_buildmenu|column|verify_grid|verify_factions|dust_|votive)|gui_factionpicker)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for|(?:missing|failed to load|could not load|not found).*zzz_votive_|zzz_votive_.*(?:missing|not found))/i;
   for (const line of output.split('\n')) {
     if (line.includes('WR_FACTIONS ') || errors.test(line)) console.log(line);
   }

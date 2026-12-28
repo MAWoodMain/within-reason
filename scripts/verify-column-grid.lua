@@ -27,7 +27,75 @@ local function selectComplete(name)
     end
 end
 
+local function checkClassic(expected)
+    local menu = assert(WG.buildmenu, "build menu missing")
+    assert(menu.getDynamicIconsize and not WG.gridmenu, "classic menu inactive")
+    assert(menu.getIsShowing(), "classic menu hidden")
+    assert(Spring.GetSelectedUnits()[1] == selected, "unit selection changed")
+    local order, visible, found = menu.getOrder(), {}, {}
+    for _, id in ipairs(order) do
+        if Spring.GetCmdDescIndex(-id) then
+            local name = UnitDefs[id].name
+            visible[#visible + 1], found[name] = name, id
+        end
+    end
+    Spring.Echo("WR_FACTIONS classic " .. stage .. " " .. table.concat(visible, " "))
+    for _, name in ipairs(expected) do assert(found[name], "missing command " .. name) end
+    if stage == 2 or stage == 6 then
+        local first = {"base_mex", "strat_still", "base_depot", "base_wind", "base_solar"}
+        for i, name in ipairs(first) do
+            assert(visible[i] == "zzz_column_" .. name, "wrong economy slot " .. i)
+        end
+    end
+    if stage == 2 then
+        local position = {}
+        for i, id in ipairs(order) do
+            assert(not position[id], "duplicate unit in classic order")
+            position[id] = i
+        end
+        local mapped = {}
+        for _, file in ipairs(VFS.DirList("gamedata/", "zzz_*_buildmenu.lua", VFS.ZIP)) do
+            local roles = VFS.Include(file, nil, VFS.ZIP)
+            local previous, count = 0, 0
+            for name, role in pairs(roles) do
+                assert(UnitDefNames[name], "unknown custom structure " .. name)
+                assert(UnitDefNames[role], "unknown stock building " .. role)
+                mapped[name] = role
+            end
+            for _, id in ipairs(order) do
+                local role = roles[UnitDefs[id].name]
+                if role then
+                    local slot = position[UnitDefNames[role].id]
+                    assert(slot >= previous, "classic order mismatch at " .. role)
+                    previous, count = slot, count + 1
+                end
+            end
+            Spring.Echo("WR_FACTIONS classic buildings " .. file .. " " .. count)
+        end
+        local seen = {}
+        local function visit(builder)
+            if seen[builder.id] then return end
+            seen[builder.id] = true
+            for _, id in ipairs(builder.buildOptions) do
+                local def = UnitDefs[id]
+                if def.name:sub(1, 4) == "zzz_" then
+                    if def.isBuilding or def.isFactory then
+                        assert(mapped[def.name], "missing classic build order for " .. def.name)
+                        assert(position[id], "missing classic slot for " .. def.name)
+                    end
+                    visit(def)
+                end
+            end
+        end
+        for _, def in pairs(UnitDefs) do
+            if def.customParams.wr_faction then visit(def) end
+        end
+    end
+    return found[expected[1]]
+end
+
 local function checkGrid(expected)
+    if scenario == "classic" then return checkClassic(expected) end
     local grid = assert(WG.gridmenu, "grid menu missing")
     assert(WG.buildmenu.getIsShowing(), "grid hidden")
     assert(Spring.GetSelectedUnits()[1] == selected, "unit selection changed")
@@ -81,7 +149,16 @@ local function update()
         Spring.SendCommands("screenshot png")
         step(7, 30)
     elseif stage == 7 then
+        if scenario == "classic" then
+            selectComplete("zzz_column_marshal")
+            step(11, 30)
+            return
+        end
         WG.gridmenu.setCurrentCategory(BAR.I18N("ui.buildMenu.category_production"))
+        step(8, 30)
+    elseif stage == 11 then
+        checkGrid(opening)
+        selectComplete("zzz_column_worker")
         step(8, 30)
     elseif stage == 8 then
         placed = checkGrid({"zzz_column_motor_pool", "zzz_column_barracks", "zzz_column_airstrip",
