@@ -39,7 +39,7 @@ The Choir can hear the shift bell in a vacuum. The Order pays them a noise allow
 ## Sustain a siege
 
 - Train a **Prelate** or **Archon** for Deep Tithes and Votive Reactors. A **Bishop** can also upgrade offshore mines. Reserve a full Solar Shrine's output for each Deep Tithe. An Alms Mill or Mint converts surplus energy into metal. Keep a Vault near the base for storage.
-- Send Swift or Seraph interceptors ahead of bombers. Park **Exarch** flak walkers near your artillery and use an Oracle to watch for incoming raids.
+- Send Swift or Seraph interceptors ahead of bombers. Seraph missiles catch nearby aircraft in the blast. Against spread-out fighters, fight over friendly flak. Park **Exarch** flak walkers near your artillery and use an Oracle to watch for incoming raids.
 - The **Basilica** builds three siege units. Send Sextons into close combat, pick off heavy targets with Requiem beam tanks and bombard fortifications with Carillons from behind the line.
 - A **Pall** absorbs plasma shells. Stockpile **Aegis** interceptors to stop nuclear missiles. If the enemy has missile defenses, use the Matins plasma cannon to shell them before launching a Relic warhead.
 
@@ -112,7 +112,7 @@ These trials isolate production and combat. They cannot predict player win rates
 Both modes use Full Metal Plate 1.7, normal starting resources and commander death victory. The test issues orders without spawning reinforcements or granting resources. A pass requires the engine to declare a winner and the losing commander to die. A loss by the Order is a valid result. The time limit is 35 game minutes.
 
 - `--barb` puts the Order's scripted ground opening up against the installed stable Legion BARb. The opponent must produce a factory and armed mobile units.
-- `--campaign` runs two scripted commanders. Each builds an air plant, construction aircraft, advanced air plant, fighters and bombers. They attack at 9:30 and every 150 seconds thereafter, adding ground forces from 11:30. Each side must complete fighters and bombers. The log gives production and loss counts in fighter, bomber, tank order. Use `--ajax` to replace Venators with Ajax fighters and `--reverse` to swap starting positions.
+- `--campaign` runs two scripted commanders. Each builds an air plant, construction aircraft, advanced air plant, fighters and bombers. They attack at 9:30 and every 150 seconds thereafter, adding ground forces from 11:30. Each side must complete fighters and bombers. The log gives production and loss counts in fighter, bomber, tank order. Use `--ajax` to replace Venators with Ajax fighters and `--reverse` to swap starting positions. Add `--late` to hold the first attack until 11:00, allowing more aircraft to finish.
 
 ### Balance observations
 
@@ -136,3 +136,36 @@ The second pass added tank destroyers fighting unsupported and Requiems screened
 | Seraph | +24.5 | +2.5 | −13.2 | −19.2 |
 
 The Lancers lost all 16 initial trials. With longer reach and stronger beams, they won 12 of 16 long starts and none of 16 close starts. Keep them behind Pilgrims. The Seraph's single heavy missile improved its average margin against stock aircraft from −22.1 to −12.3 points, but Legion's Venator still won all eight of its sorties. Pair interceptors with ground-based anti-air when facing that matchup.
+
+### Third pass against Legion aircraft
+
+A Seraph now deals splash damage within 55 elmos of a missile explosion. Direct anti-air damage fell from 390 to 375 and range from 795 to 780. The production change from 11,000 to 13,000 build work adds about 3.3 seconds at a single unassisted Aerie. Price, flight speed and armor are unchanged.
+
+On BAR test-32317-cc6cdd6, the interceptor test ran once before tuning and twice afterward, with 44 sorties per run. Both revised runs count equally. Margins are percentage points of health-weighted metal remaining at 16 seconds.
+
+| Opponent | Before | After | Order wins / draws / losses after |
+| --- | ---: | ---: | ---: |
+| Legion Venator | −26.7 | +0.1 | 11 / 5 / 16 |
+| Legion Ajax | −6.5 | +13.4 | 17 / 0 / 15 |
+| Dust Needle | +25.9 | +26.6 | 8 / 0 / 0 |
+| Armada Hawk | −12.0 | +13.9 | 4 / 0 / 4 |
+| Cortex Vamp | +2.5 | +2.5 | 3 / 0 / 5 |
+
+Formation mattered more than the averages suggest. In the tighter lines the Seraph won 27 and drew five against Legion. It lost 31 of 32 wide engagements. Both sides change spacing together in this test. The small non-Legion samples are useful checks for large shifts, especially against Dust where the Order still has an advantage.
+
+In the escort test, seven of twelve Eclipse bombers reached the last 512 elmos against Venator patrols, up from zero. Both sides destroyed two of four target factories in this matchup after tuning. In the Ajax matchups, both sides stopped every raid. The patrol spends its entire metal budget on fighters while the attacking force also pays for bombers.
+
+The table gives the winner and engine end time for each full air match. Both controllers launched all available aircraft together. Each row swaps ends of the map. Only games where both factions completed advanced fighters and bombers count.
+
+| Seraph | First wave | Legion fighter | Order starts west | Order starts east |
+| --- | --- | --- | --- | --- |
+| Previous | 9:30 | Venator | Order 12:49 | Legion 13:16 |
+| Previous | 9:30 | Ajax | Order 10:40 | Legion 13:04 |
+| Revised | 9:30 | Venator | Order 10:20 | Order 10:20 |
+| Revised | 9:30 | Ajax | Order 10:21 | Order 10:21 |
+| Revised | 11:00 | Venator | Legion 11:53 | Legion 12:02 |
+| Revised | 11:00 | Ajax | Order 12:00 | Order 11:59 |
+
+The earlier attack favors the Order. Its advanced plant finished about 40 seconds sooner and it sent three Eclipse bombers against one Phoenix. At 11:00 Legion sent two Phoenix bombers and won both games with Venator escorts. Ajax lost all four revised matches, although dedicated Ajax patrols stopped bombers in the escort test. Every air campaign ended with a bomber killing the enemy commander. These results cover one build order on a flat, metal-rich map.
+
+In three separate games against Legion BARb, the ground opening won at 10:39, 7:57 and 6:05. Pilgrims killed all three Legion commanders. Only the last game used the revised Seraph settings. These games check the ground opening and provide no evidence about advanced air combat.
