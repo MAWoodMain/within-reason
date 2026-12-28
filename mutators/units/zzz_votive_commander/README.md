@@ -75,10 +75,15 @@ done
 npm run verify:factions -- --both
 npm run verify:factions -- --both --picker
 npm run verify:factions -- --balance
-for trial in openings matchups raids dogfights broadsides
+for trial in openings matchups raids dogfights broadsides interceptors escort
 do
   npm run verify:factions -- "--$trial" || exit 1
 done
+npm run verify:factions -- --barb
+npm run verify:factions -- --campaign
+npm run verify:factions -- --campaign --reverse
+npm run verify:factions -- --campaign --ajax
+npm run verify:factions -- --campaign --ajax --reverse
 ```
 
 The production checks supply resources to exercise factories and weapons. The two-player runs connect separate headless clients on loopback. The solo picker check sends the selection message directly. The two-player picker check simulates drawing and clicks inside the packaged widget. Look for Order in the stock pregame picker and the full faction name when several extra factions are enabled.
@@ -96,9 +101,18 @@ The openings trial issues the same vehicle build order to all five commanders. I
 | matchups | 16 ground formations against each rival at two distances, swapping sides. Metal costs differ by at most 6.5%. Extra energy keeps weapons supplied. |
 | raids | Five tower lines budgeted at 350 metal each, rounded to whole towers. Two mirrored waves each of Grunts and Flashes. |
 | dogfights | Tight and wide formations of fighters, mirrored in pairs. Each sortie lasts 16 seconds. Legion fields two different advanced fighters. |
-| broadsides | Mixed T1 fleets and spotted T2 batteries on Supreme Isthmus v2.1. As in the air trials, whole-unit costs match within 1%. |
+| broadsides | Mixed T1 fleets and spotted T2 batteries on Supreme Isthmus v2.1. As in the dogfights, whole-unit costs match within 1%. |
+| interceptors | 16 Seraph sorties each against Ajax and Venator at four starting distances, in two formations and two directions. Four more each against Needle, Hawk and Vamp. |
+| escort | 16 raids with fighter escorts and defending patrols plus four unopposed controls. Both sides attack a known factory. Attack and defense aircraft budgets match within 5% by metal. Energy is supplied and costs are logged separately. |
 
 These trials isolate production and combat. They cannot predict player win rates, scouting, kiting or the effects of terrain in a full match.
+
+### Full matches against Legion
+
+Both modes use Full Metal Plate 1.7, normal starting resources and commander death victory. The test issues orders without spawning reinforcements or granting resources. A pass requires the engine to declare a winner and the losing commander to die. A loss by the Order is a valid result. The time limit is 35 game minutes.
+
+- `--barb` puts the Order's scripted ground opening up against the installed stable Legion BARb. The opponent must produce a factory and armed mobile units.
+- `--campaign` runs two scripted commanders. Each builds an air plant, construction aircraft, advanced air plant, fighters and bombers. They attack at 9:30 and every 150 seconds thereafter, adding ground forces from 11:30. Each side must complete fighters and bombers. The log gives production and loss counts in fighter, bomber, tank order. Use `--ajax` to replace Venators with Ajax fighters and `--reverse` to swap starting positions.
 
 ### Balance observations
 
