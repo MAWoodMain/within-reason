@@ -27,6 +27,7 @@ import {
   getTdLayoutInfo,
   isGlasswakeRoom,
   isMobaRoom,
+  isSiegeRoom,
   isScavRoom,
   isTdRoom,
   type MapFilterCategory,
@@ -483,18 +484,16 @@ export class MapAndBoxesPanel {
     }
 
     const custom = state.customLobby;
+    const isSiege = isSiegeRoom(state);
     const glasswake = isGlasswakeRoom(state);
     const mapLocked = !canEdit || isMatchStatusActive(state.matchStatus);
-    // Glasswake hosts can pick a map, but the deployment area is fixed.
-    const locked = mapLocked || glasswake;
+    // Glasswake and Hell Raptors hosts can pick a map but can't move the start boxes.
+    const locked = mapLocked || glasswake || isSiege;
     this.latestLocked = locked;
     if (mapLocked && this.modalOpen) this.closeModal();
     const catalogEntry = this.findCatalogEntry(custom.mapName);
     const isScav = isScavRoom(state);
-    const fixedStartMode = isScav || glasswake;
-    const isFfa = Boolean(custom.isFfa);
-    const getTeamLabel = (idx: number, team?: CustomAllyTeamConfig): string =>
-      isFfa ? `P${idx + 1}` : team?.name || `Team ${idx + 1}`;
+    const fixedStartMode = isScav || glasswake || isSiege;
     const playedCount = catalogEntry?.playCount ?? 0;
     const playedRel = formatRelativePlayedTime(catalogEntry?.lastPlayedAt);
     const playedLabel =
@@ -733,6 +732,43 @@ export class MapAndBoxesPanel {
     // Right-side Start Box Controls
     const controlsCol = el('div', { className: 'startbox-controls-col' });
 
+    if (isSiege) {
+      controlsCol.append(
+        el('div', { className: 'startbox-section' },
+          el('h3', { className: 'block-title', text: 'Defenders · West' }),
+          el('p', { className: 'hint-note', text: 'Choose your starting position in the blue zone when the match begins.' }),
+        ),
+        el('div', { className: 'startbox-section' },
+          el('h3', { className: 'block-title', text: 'Raptors · East' }),
+          el('p', { className: 'hint-note', text: 'Choose a map with open land in the east for hives. Defeat every queen to win.' }),
+        ),
+      );
+    } else {
+      this.appendStartBoxControls(controlsCol, state, token, canEdit, locked, catalogEntry);
+    }
+
+    body.append(canvasCol, controlsCol);
+    panel.append(body);
+    this.root.append(panel);
+
+    window.requestAnimationFrame(() => {
+      this.drawCanvas();
+    });
+  }
+
+  private appendStartBoxControls(
+    controlsCol: HTMLElement,
+    state: RoomState,
+    token: string,
+    canEdit: boolean,
+    locked: boolean,
+    catalogEntry: BarMapCatalogEntry | undefined,
+  ): void {
+    const custom = state.customLobby!;
+    const isScav = isScavRoom(state);
+    const isFfa = Boolean(custom.isFfa);
+    const getTeamLabel = (idx: number, team?: CustomAllyTeamConfig): string =>
+      isFfa ? `P${idx + 1}` : team?.name || `Team ${idx + 1}`;
     const teamSelectorBlock = el('div', { className: 'startbox-section' },
       el('h3', {
         className: 'block-title',
@@ -794,7 +830,7 @@ export class MapAndBoxesPanel {
         }),
       );
     }
-    controlsCol.append(glasswake ? glasswakeBriefing() : teamSelectorBlock);
+    controlsCol.append(isGlasswakeRoom(state) ? glasswakeBriefing() : teamSelectorBlock);
 
     if (!locked) {
       // Official Map Startbox Presets
@@ -883,14 +919,6 @@ export class MapAndBoxesPanel {
       synthBlock.append(synthStrip);
       controlsCol.append(synthBlock);
     }
-
-    body.append(canvasCol, controlsCol);
-    panel.append(body);
-    this.root.append(panel);
-
-    window.requestAnimationFrame(() => {
-      this.drawCanvas();
-    });
   }
 
   private createSvgEl<K extends keyof SVGElementTagNameMap>(
@@ -1969,7 +1997,14 @@ export class MapAndBoxesPanel {
     const isFfa = Boolean(custom.isFfa);
     const ffaBadge = isFfa ? 'FFA' : undefined;
 
-    custom.allyTeams.forEach((team, idx) => {
+    // The Raptor opponent is added at launch and has no player slots.
+    const previewTeams: CustomAllyTeamConfig[] = isSiegeRoom(state)
+      ? [...custom.allyTeams, {
+          allyTeamId: 1, name: 'Raptors',
+          startBox: { left: 0.75, top: 0, right: 1, bottom: 1 },
+        }]
+      : custom.allyTeams;
+    previewTeams.forEach((team, idx) => {
       const color = ALLY_BOX_COLORS[idx % ALLY_BOX_COLORS.length];
       const boxLabel = isFfa ? `P${idx + 1}` : team.name || `Team ${idx + 1}`;
       const isLassoingThis =
@@ -2241,7 +2276,7 @@ export class MapAndBoxesPanel {
 
   private selectMapEntry(entry: BarMapCatalogEntry): void {
     const scav = isScavRoom(this.latestState);
-    if (scav || isGlasswakeRoom(this.latestState)) {
+    if (scav || isGlasswakeRoom(this.latestState) || isSiegeRoom(this.latestState)) {
       this.props.onUpdateCustomConfig({
         mapName: entry.springName,
         mapFileName: entry.fileName || undefined,
@@ -2516,7 +2551,9 @@ export class MapAndBoxesPanel {
         mapFileName: undefined,
         ...(isScavRoom(this.latestState)
           ? scavStartLayout()
-          : isGlasswakeRoom(this.latestState) ? {} : { startBoxPresetIndex: null, startBoxesSetEncoded: null }),
+          : isGlasswakeRoom(this.latestState) || isSiegeRoom(this.latestState)
+            ? {}
+            : { startBoxPresetIndex: null, startBoxesSetEncoded: null }),
       });
       this.closeModal();
     });

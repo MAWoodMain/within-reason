@@ -32,7 +32,10 @@ import {
   type StartBoxRect,
   type StartPosType,
   normalizeScavOptions,
+  normalizeSiegeOptions,
   parseTdCsvList,
+  siegeModOptions,
+  SIEGE_MODE_PACK_ID,
   TIER_START_ECO_SCALE_MAX,
   TIER_START_ECO_SCALE_MIN,
   TIER_START_REQUIRED_T4_UNITS,
@@ -105,8 +108,33 @@ const MOBA_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
     startBox: { left: 0.75, top: 0, right: 1, bottom: 0.25 },
   },
 ];
-export { TD_DEFAULT_MOD_OPTIONS, TD_MAP_FILE_NAME, TD_MAP_NAME, TD_MODE_PACK_ID };
+export { SIEGE_MODE_PACK_ID, TD_DEFAULT_MOD_OPTIONS, TD_MAP_FILE_NAME, TD_MAP_NAME, TD_MODE_PACK_ID };
 export { SCAV_DEFAULT_MOD_OPTIONS, SCAV_MODE_PACK_ID } from '@within-reason/shared';
+
+const SIEGE_BOT_ERROR = 'Hell Raptors adds the Raptor opponent automatically and does not allow other bots';
+
+function validateSiegeSetup(config: {
+  isFfa?: boolean;
+  startPosType?: StartPosType;
+  allyTeams?: CustomAllyTeamConfig[];
+  startBoxPresetIndex?: number | null;
+  startBoxesSetEncoded?: string | null;
+  tierStart?: TierStartConfig | null;
+  enabledCustomUnits?: string[] | null;
+}): void {
+  if (
+    config.isFfa ||
+    config.allyTeams !== undefined ||
+    config.startBoxPresetIndex != null ||
+    config.startBoxesSetEncoded != null ||
+    (config.startPosType !== undefined && config.startPosType !== 2)
+  ) {
+    throw new RoomError('SIEGE_LOCKED', 'All Hell Raptors players start together in the west', 400);
+  }
+  if (config.tierStart != null || config.enabledCustomUnits?.length) {
+    throw new RoomError('SIEGE_LOCKED', 'Disable Tier Start and custom units to play Hell Raptors', 400);
+  }
+}
 
 const SCAV_AI_NAME = 'ScavengersAI';
 
@@ -1761,9 +1789,11 @@ export class RoomManager {
         : 'standard';
     const isMoba = gameMode === 'moba';
     const isTd = gameMode === 'td';
+    const isSiege = gameMode === 'siege';
     const isGlasswake = gameMode === 'glasswake';
     const isScav = gameMode === 'scav';
     if (isScav) validateScavLayout(options);
+    if (isSiege) validateSiegeSetup(options);
 
     const engineVersion =
       typeof options.engineVersion === 'string'
@@ -1785,7 +1815,9 @@ export class RoomManager {
         ? { ...TD_DEFAULT_MOD_OPTIONS, ...rawModOptions }
         : isScav
           ? validateScavOptions(rawModOptions)
-          : rawModOptions;
+          : isSiege
+            ? normalizeSiegeOptions(rawModOptions)
+            : rawModOptions;
     if (isGlasswake) {
       validateGlasswakeConfig(options);
       applyGlasswakeRules(modOptions);
@@ -1845,7 +1877,9 @@ export class RoomManager {
         ? cloneTdLockedAllyTeams(modOptions.td_variant === 'versus')
         : isGlasswake
           ? [{ allyTeamId: 0, name: 'Defenders', startBox: { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 } }]
-          : this.normalizeAllyTeamsInput(options.allyTeams, gameMode);
+          : isSiege
+            ? [{ allyTeamId: 0, name: 'Defenders', startBox: generateDefaultStartBox(0, 2) }]
+            : this.normalizeAllyTeamsInput(options.allyTeams, gameMode);
     const mapOptions = options.mapOptions
       ? validateOptionMap(options.mapOptions, 'mapOptions')
       : {};
@@ -1905,6 +1939,9 @@ export class RoomManager {
           'Tower Defense does not support player-side AI bots',
           400,
         );
+      }
+      if (isSiege && options.initialBots.length > 0) {
+        throw new RoomError('SIEGE_LOCKED', SIEGE_BOT_ERROR, 400);
       }
       if (isScav && options.initialBots.length > 0) {
         throw new RoomError('SCAV_LOCKED', 'Scavenger Siege provides its own AI opponent');
@@ -2077,7 +2114,9 @@ export class RoomManager {
             ? `Tower Defense (${modOptions.td_variant === 'versus' ? 'Versus' : 'Co-op'})`
             : isScav
               ? 'Scavenger Siege'
-              : isGlasswake ? 'Glasswake (Co-op)' : `${hostDisplayName}'s Custom Lobby`;
+              : isSiege
+                ? 'Hell Raptors'
+                : isGlasswake ? 'Glasswake (Co-op)' : `${hostDisplayName}'s Custom Lobby`;
 
     const roomId = crypto.randomBytes(6).toString('hex');
     const hostMemberId = crypto.randomBytes(8).toString('hex');
@@ -2138,10 +2177,9 @@ export class RoomManager {
       startPosType,
       isFfa,
       allyTeams,
-      startBoxPresetIndex:
-        options.startBoxPresetIndex !== undefined
-          ? options.startBoxPresetIndex
-          : isGlasswake || isScav ? null : 0,
+      startBoxPresetIndex: options.startBoxPresetIndex !== undefined
+        ? options.startBoxPresetIndex
+        : isGlasswake || isScav || isSiege ? null : 0,
       ...(startBoxesSetEncoded ? { startBoxesSetEncoded } : {}),
       modOptions,
       mapOptions,
@@ -3222,6 +3260,7 @@ export class RoomManager {
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'siege') validateSiegeSetup(patch);
     if (custom.gameMode === 'glasswake') {
       validateGlasswakeConfig(patch);
     }
@@ -3348,7 +3387,7 @@ export class RoomManager {
     if (isTdVersus(custom)) requireTdVersusBuiltInUnits(nextEnabledUnits);
 
     const nextTierStart =
-      custom.gameMode === 'moba' || custom.gameMode === 'td' || custom.gameMode === 'glasswake'
+      custom.gameMode === 'moba' || custom.gameMode === 'td' || custom.gameMode === 'glasswake' || custom.gameMode === 'siege'
         ? undefined
         : resolveNextTierStartConfig(
             custom.tierStart,
@@ -3386,9 +3425,11 @@ export class RoomManager {
       const mapChanged = nextMapName !== custom.mapName;
       custom.mapName = nextMapName;
       if (mapChanged) {
-        if (custom.gameMode === 'scav') {
-          if (!nextAllyTeams) custom.allyTeams = this.normalizeAllyTeamsInput(undefined, 'scav');
-          if (patch.mapFileName === undefined) delete custom.mapFileName;
+        if (custom.gameMode === 'scav' && !nextAllyTeams) {
+          custom.allyTeams = this.normalizeAllyTeamsInput(undefined, 'scav');
+        }
+        if ((custom.gameMode === 'siege' || custom.gameMode === 'scav') && patch.mapFileName === undefined) {
+          delete custom.mapFileName;
         }
         if (patch.startBoxPresetIndex === undefined) {
           custom.startBoxPresetIndex = null;
@@ -3585,7 +3626,9 @@ export class RoomManager {
       );
     }
 
-    let next: Record<string, string> = replaceAll
+    const changedSiegePreset = custom.gameMode === 'siege' &&
+      updates.siege_preset !== undefined && updates.siege_preset !== custom.modOptions.siege_preset;
+    let next: Record<string, string> = replaceAll || changedSiegePreset
       ? {}
       : { ...custom.modOptions };
 
@@ -3677,7 +3720,7 @@ export class RoomManager {
         }
       }
     }
-    custom.modOptions = next;
+    custom.modOptions = custom.gameMode === 'siege' ? normalizeSiegeOptions(next) : next;
     reconcileHumanFactions(custom, room.slots);
 
     if (presetName !== undefined) {
@@ -3705,6 +3748,9 @@ export class RoomManager {
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'siege') {
+      throw new RoomError('SIEGE_LOCKED', 'Hell Raptors uses one allied team for defenders', 400);
+    }
     if (custom.gameMode === 'glasswake') {
       throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake uses one ally team for defenders');
     }
@@ -3829,6 +3875,9 @@ export class RoomManager {
     this.requireHostOrEditor(member);
     this.requireMutableLobby(room);
 
+    if (custom.gameMode === 'siege') {
+      throw new RoomError('SIEGE_LOCKED', SIEGE_BOT_ERROR, 400);
+    }
     if (custom.gameMode === 'glasswake') {
       throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support player-side AI bots');
     }
@@ -4028,6 +4077,8 @@ export class RoomManager {
           400,
         );
       }
+    } else if (custom.gameMode === 'siege' && allyTeamId !== 0) {
+      throw new RoomError('SIEGE_LOCKED', 'Hell Raptors only allows players on the defender team', 400);
     } else if (custom.gameMode === 'td') {
       if (allyTeamId !== 0) {
         throw new RoomError(
@@ -4222,8 +4273,13 @@ export class RoomManager {
       );
     }
 
-    if (isTdVersus(custom) && patch.handicap !== undefined && patch.handicap !== 0) {
-      throw new RoomError('TD_LOCKED', 'Tower Defense Versus requires zero resource bonus', 400);
+    if (patch.handicap !== undefined && patch.handicap !== 0) {
+      if (custom.gameMode === 'siege') {
+        throw new RoomError('SIEGE_LOCKED', 'Hell Raptors uses the same income settings for all defenders', 400);
+      }
+      if (isTdVersus(custom)) {
+        throw new RoomError('TD_LOCKED', 'Tower Defense Versus requires zero resource bonus', 400);
+      }
     }
 
     if (patch.faction !== undefined) {
@@ -4492,13 +4548,17 @@ export class RoomManager {
         throw new RoomError('SCAV_LOCKED', 'Scavenger Siege requires defenders against one Scavengers AI');
       }
     }
-    if (tdVersus) {
-      validateTdVersusSeats(room.slots, true);
-      if (nonSpecHumanSlots.some((slot) => !room.members.get(slot.claimedByMemberId ?? '')?.connected)) {
-        throw new RoomError('TD_VERSUS_DISCONNECTED', 'All Versus defenders must be connected to start', 400);
+    if (tdVersus) validateTdVersusSeats(room.slots, true);
+    if (
+      (tdVersus || custom.gameMode === 'siege') &&
+      nonSpecHumanSlots.some((slot) => !room.members.get(slot.claimedByMemberId ?? '')?.connected)
+    ) {
+      if (custom.gameMode === 'siege') {
+        throw new RoomError('SIEGE_DISCONNECTED', 'All Hell Raptors defenders must be connected to start', 400);
       }
-      requireTdVersusBuiltInUnits(custom.enabledCustomUnits);
+      throw new RoomError('TD_VERSUS_DISCONNECTED', 'All Versus defenders must be connected to start', 400);
     }
+    if (tdVersus) requireTdVersusBuiltInUnits(custom.enabledCustomUnits);
     if (
       custom.gameMode !== 'td' &&
       nonSpecHumanSlots.length === 0 &&
@@ -4766,7 +4826,7 @@ export class RoomManager {
 
     // A Lua AI gives the synced wave director a hostile team without an AI
     // worker. Only include it in the script, never in the playable roster.
-    const addWaveTeam = (name: string, hostPlayerNum: number): number => {
+    const addWaveTeam = (name: string, hostPlayerNum: number, shortName = 'NullAI'): number => {
       const teamId = nextTeamId++;
       teams.push({
         teamId,
@@ -4779,7 +4839,7 @@ export class RoomManager {
       ais.push({
         aiIndex: aiIndex++,
         name,
-        shortName: 'NullAI',
+        shortName,
         hostPlayerNum,
         teamId,
       });
@@ -4788,7 +4848,9 @@ export class RoomManager {
 
     const modOptions: Record<string, string> = custom.gameMode === 'scav'
       ? validateScavOptions(custom.modOptions)
-      : { ...custom.modOptions };
+      : custom.gameMode === 'siege'
+        ? siegeModOptions(custom.modOptions)
+        : { ...custom.modOptions };
     if (custom.gameMode !== 'glasswake') {
       for (const key of Object.keys(modOptions)) {
         if (/^gw_/i.test(key)) delete modOptions[key];
@@ -4952,6 +5014,8 @@ export class RoomManager {
       modOptions.td_player_team = '0';
       modOptions.td_creep_team = String(addWaveTeam('TD_Creeps', tdHostPlayerNum));
       if (tdVersus) room.nextTdVersusSpectatorNum = nextPlayerNum;
+    } else if (custom.gameMode === 'siege') {
+      addWaveTeam('Hell Raptors', teams[0].teamLeader, 'RaptorsAI');
     } else if (custom.tierStart) {
       modOptions.zzz_tier_start_tier = custom.tierStart.tier;
       modOptions.zzz_tier_start_eco_scale = String(custom.tierStart.ecoScale);
@@ -5015,6 +5079,9 @@ export class RoomManager {
         ? { startBoxesSetEncoded: custom.startBoxesSetEncoded }
         : {}),
     };
+    if (custom.gameMode === 'siege') {
+      customScriptInput.allyTeams.push({ allyTeamId: 1, startBox: generateDefaultStartBox(1, 2) });
+    }
 
     return {
       hostPort: room.activeHostPort ?? room.hostPort,
@@ -5422,6 +5489,7 @@ export class RoomManager {
       if (room.customLobby.gameMode === 'td') {
         return `Tower Defense (${isTdVersus(room.customLobby) ? 'Versus' : 'Co-op'})`;
       }
+      if (room.customLobby.gameMode === 'siege') return 'Hell Raptors';
       if (room.customLobby.gameMode === 'glasswake') {
         return 'Glasswake (Co-op)';
       }

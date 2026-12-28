@@ -211,7 +211,8 @@ if gadgetHandler:IsSyncedCode() then
 		local isGlasswake = tostring(modOpts.gw_enabled or "") == "1"
 		-- TD, MOBA and Glasswake send their own mode-specific snapshots.
 		if not isTd and not isMoba and not isGlasswake then
-			unitStatsMode = tostring(modOpts.scav_siege or "") == "1" and "scav" or "standard"
+			unitStatsMode = tostring(modOpts.scav_siege or "") == "1" and "scav"
+				or modOpts.siege_preset and "siege" or "standard"
 			initTeamStats()
 		end
 		customUnitsEnabled = collectCustomUnitsEnabled()
@@ -238,7 +239,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:UnitCreated(unitID, unitDefID, unitTeam)
-		if not unitStatsMode then
+		if not unitStatsMode or unitStatsMode == "siege" then
 			return
 		end
 		local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
@@ -275,7 +276,14 @@ if gadgetHandler:IsSyncedCode() then
 		for _, stats in pairs(units) do totals[#totals + 1] = stats end
 		tableSort(totals, function(a, b) return a.team < b.team end)
 		local extra = { units = markArray(totals) }
-		if unitStatsMode == "scav" then
+		if unitStatsMode == "siege" then
+			extra.siege = {
+				anger = Spring.GetGameRulesParam("siege_anger"),
+				waves = Spring.GetGameRulesParam("siege_wave_count"),
+				queensKilled = Spring.GetGameRulesParam("siege_queens_killed"),
+				bonus = Spring.GetGameRulesParam("siege_bonus"),
+			}
+		elseif unitStatsMode == "scav" then
 			extra.strikes = Spring.GetGameRulesParam("siege_strikes") or 0
 			extra.supplies = Spring.GetGameRulesParam("siege_supplies") or 0
 			extra.repairs = Spring.GetGameRulesParam("siege_repairs") or 0

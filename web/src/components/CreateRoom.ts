@@ -1,4 +1,5 @@
 import {
+  normalizeSiegeOptions,
   GLASSWAKE_DIFFICULTIES,
   GLASSWAKE_MAX_PLAYERS,
   GLASSWAKE_WAVES,
@@ -34,8 +35,10 @@ import {
 } from '../cookies.js';
 import { getTdDifficultyInfo, MOBA_MAP_NAME, scavStartLayout } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
+import { gameModeNames } from '../gameModes.js';
 import { SIMULATION_FPS } from '../rosterLogic.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
+import { renderSiegeOptions } from './SiegeOptions.js';
 import '../glasswake-create.css';
 import { renderScavPresets } from './ScavConfigurator.js';
 import '../scav-creation.css';
@@ -67,11 +70,12 @@ type MobaCommanderMode = 'standard' | 'hero_only';
 type ReplaySourceMode = 'file' | 'url';
 
 const HOST_HEADINGS = {
-  custom: 'Create Standard Lobby',
-  moba: 'Create MOBA Match',
-  td: 'Create Tower Defense Match',
-  glasswake: 'Create Glasswake Lobby',
-  scav: 'Create Scavenger Siege Lobby',
+  custom: `Create ${gameModeNames.standard} Lobby`,
+  moba: `Create ${gameModeNames.moba} Match`,
+  td: `Create ${gameModeNames.td} Match`,
+  siege: `Create ${gameModeNames.siege} Lobby`,
+  glasswake: `Create ${gameModeNames.glasswake} Lobby`,
+  scav: `Create ${gameModeNames.scav} Lobby`,
   resume: 'Create Resume Room',
 };
 
@@ -142,6 +146,7 @@ export class CreateRoomView {
   private tdSabotage = false;
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
+  private siegeOptions = normalizeSiegeOptions({ siege_preset: 'easy' });
   private readonly glasswake = { gw_difficulty: 'surge', gw_waves: '10' };
   private scavOptions = { ...SCAV_DEFAULT_MOD_OPTIONS };
   private scavMaps?: Promise<BarMapCatalogEntry[]>;
@@ -355,22 +360,23 @@ export class CreateRoomView {
         extraClass?: string;
         badge?: string;
       }> = [
-        { mode: 'custom', label: 'Standard' },
+        { mode: 'custom', label: gameModeNames.standard },
         {
           mode: 'moba',
-          label: 'MOBA (Rift)',
+          label: `${gameModeNames.moba} (Rift)`,
           extraClass: 'host-tab-moba',
           badge: '5v5',
         },
         {
           mode: 'td',
-          label: 'Tower Defense',
+          label: gameModeNames.td,
           extraClass: 'host-tab-td',
         },
-        { mode: 'glasswake', label: 'Glasswake', extraClass: 'host-tab-glasswake', badge: 'PvE' },
+        { mode: 'siege', label: gameModeNames.siege, extraClass: 'host-tab-siege' },
+        { mode: 'glasswake', label: gameModeNames.glasswake, extraClass: 'host-tab-glasswake', badge: 'PvE' },
         {
           mode: 'scav',
-          label: 'Scavenger Siege',
+          label: gameModeNames.scav,
           extraClass: 'host-tab-scav',
         },
         { mode: 'resume', label: 'Resume Replay' },
@@ -435,6 +441,7 @@ export class CreateRoomView {
       form.append(this.buildLobbyDetails(), hostModeTabs);
       switch (this.hostMode) {
         case 'custom':
+        case 'siege':
         case 'glasswake':
         case 'scav': this.appendCustomFields(form); break;
         case 'moba': this.appendMobaFields(form); break;
@@ -728,7 +735,8 @@ export class CreateRoomView {
   }
 
   private appendCustomFields(form: HTMLFormElement): void {
-    const siege = this.hostMode === 'scav';
+    const scav = this.hostMode === 'scav';
+    const siege = this.hostMode === 'siege';
     const glasswake = this.hostMode === 'glasswake';
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
@@ -736,15 +744,29 @@ export class CreateRoomView {
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    if (siege) this.appendScavFields(form, submitBtn);
+    if (siege) {
+      form.append(
+        el('article', { className: 'siege-hero-card' },
+          el('h3', { text: 'Solo or co-op' }),
+          el('p', {
+            text: 'Fortify the west with 10,000 metal and 10,000 energy. Defeat every queen before the last commander falls. Change maps in the lobby.',
+          }),
+        ),
+        renderSiegeOptions(this.siegeOptions, (options) => {
+          this.siegeOptions = options;
+        }),
+      );
+    }
+
+    if (scav) this.appendScavFields(form, submitBtn);
     if (glasswake) this.appendGlasswakeFields(form);
     form.append(submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (this.busy || submitBtn.disabled) return;
-      const map = siege ? this.scavMap : undefined;
-      if (siege && !map) return;
+      const map = scav ? this.scavMap : undefined;
+      if (scav && !map) return;
       const layout = map && scavStartLayout(map);
 
       this.busy = true;
@@ -756,7 +778,8 @@ export class CreateRoomView {
         const created = await createCustomRoom({
           passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
-          title: this.hostTitle.trim() || (siege ? 'Scavenger Siege' : glasswake ? 'Glasswake' : undefined),
+          title: this.hostTitle.trim() || (scav ? gameModeNames.scav : glasswake ? gameModeNames.glasswake : undefined),
+          ...(siege && { gameMode: 'siege', modOptions: this.siegeOptions }),
           ...(glasswake && { gameMode: 'glasswake', modOptions: { ...this.glasswake } }),
           ...(map && layout && {
             gameMode: 'scav',

@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type {
-  PublicRoomsListResponse,
-  PublicRoomSummary,
-  RoomState,
+import {
+  normalizeSiegeOptions,
+  type PublicRoomsListResponse,
+  type PublicRoomSummary,
+  type RoomState,
 } from '@within-reason/shared';
 
 import { parseChangelogMarkdown } from '../src/changelog.js';
 import { buildChangelogPanel } from '../src/components/ChangelogPanel.js';
+import { CreateRoomView } from '../src/components/CreateRoom.js';
 import { RoomBrowserView } from '../src/components/RoomBrowser.js';
 import {
   PLAYER_NAME_STORAGE_KEY,
@@ -597,6 +599,11 @@ describe('RoomBrowserView', () => {
           canSpectate: true,
         }),
         makeRoomSummary({
+          roomId: 'siege-open',
+          title: 'Defend the coast',
+          gameMode: 'siege',
+        }),
+        makeRoomSummary({
           roomId: 'resume-live-nospec',
           title: 'Resume Replay Match',
           mode: 'resume',
@@ -710,6 +717,7 @@ describe('RoomBrowserView', () => {
     expect(listText).toContain('Glasswake');
     expect(listRegion.querySelector('.mode-scav')?.textContent).toBe('Scavenger Siege');
     expect(listText).toContain('MOBA');
+    expect(listRegion.querySelector('.mode-siege')?.textContent).toBe('Hell Raptors');
     expect(listText).toContain('Resume Replay');
     expect(listText).not.toContain('Custom Game');
     expect(listText).toContain('🔒');
@@ -953,6 +961,7 @@ describe('RoomBrowserView', () => {
     expect(modalText).toContain('Standard');
     expect(modalText).toContain('MOBA (Rift)');
     expect(modalText).toContain('Tower Defense');
+    expect(modalText).toContain('Hell Raptors');
     expect(modalText).toContain('Glasswake');
     expect(modalText).toContain('Scavenger Siege');
     expect(modalText).toContain('Resume Replay');
@@ -969,7 +978,7 @@ describe('RoomBrowserView', () => {
     passInput.value = 'friends';
     passInput.dispatch('input');
 
-    for (const mode of ['moba', 'td', 'glasswake', 'scav', 'resume', 'custom']) {
+    for (const mode of ['moba', 'td', 'siege', 'glasswake', 'scav', 'resume', 'custom']) {
       findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0].click();
       const controls = findNodes(modal, (n) =>
         n.attrs.id === 'host-room-title' || n.attrs.id === 'host-passcode-input' ||
@@ -1004,6 +1013,46 @@ describe('RoomBrowserView', () => {
     expect(dom.rootNode.querySelector('#room-browser-create-lobby-btn')).toBeNull();
 
     view.destroy();
+  });
+
+  it('preserves Hell Raptors settings across tabs and submits only the chosen rules', async () => {
+    const { root, rootNode } = createFakeDom();
+    const modOptions = normalizeSiegeOptions({ siege_preset: 'hard', siege_queens: '17' });
+    const state = makeRoomState();
+    state.customLobby = { ...state.customLobby!, gameMode: 'siege', modOptions };
+    const create = vi.fn<typeof fetch>(async () => new Response(
+      JSON.stringify({ roomId: state.roomId, memberId: 'mem-1', hostToken: 'tok', state }),
+      { status: 201, headers: { 'Content-Type': 'application/json' } },
+    ));
+    globalThis.fetch = create;
+    const onEnterRoom = vi.fn();
+    new CreateRoomView(root, {
+      initialInviteRoomId: null,
+      initialHostAuthenticated: true,
+      playerName: 'Alice',
+      onEnterRoom,
+    });
+
+    const siegeTab = () => rootNode.querySelector('[data-host-mode-tab="siege"]')!;
+    siegeTab().click();
+    expect(siegeTab().attrs['aria-selected']).toBe('true');
+    expect(rootNode.querySelector('[data-siege-preset="easy"]')!.attrs['aria-pressed']).toBe('true');
+    expect(rootNode.querySelector('[data-siege-option="siege_queens"]')!.value).toBe('3');
+    rootNode.querySelector('[data-siege-preset="hard"]')!.click();
+    const queens = rootNode.querySelector('[data-siege-option="siege_queens"]')!;
+    queens.value = '17';
+    queens.dispatch('change');
+    rootNode.querySelector('[data-host-mode-tab="custom"]')!.click();
+    siegeTab().click();
+    expect(rootNode.querySelector('[data-siege-option="siege_queens"]')!.value).toBe('17');
+
+    findNodes(root, n => n.tagName === 'FORM')[0].dispatch('submit');
+    await flushMicrotasks();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(create.mock.calls[0][1]?.body))).toEqual({
+      mode: 'custom', gameMode: 'siege', hostName: 'Alice', passcode: '', modOptions,
+    });
+    expect(onEnterRoom).toHaveBeenCalledWith(expect.objectContaining({ roomId: state.roomId }), state);
   });
 });
 
@@ -2056,6 +2105,25 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     expect(panel.tagName).toBe('ASIDE');
     expect(collectAllText(panel)).toContain('No updates posted yet.');
   });
+});
+
+it('filters match history by Hell Raptors and keeps the mode in match links', async () => {
+  const dom = createFakeDom();
+  const { renderHistory } = await import('../src/components/MatchHistory.js');
+  globalThis.fetch = vi.fn<typeof fetch>(async () => Response.json({
+    total: 1, played: 1, wins: 1, losses: 0, seconds: 3000, pageSize: 25,
+    matches: [{
+      id: 'siege-1', map: 'Field', mode: 'siege', game: 'siege', started: '2026-12-01T00:00:00Z',
+      result: 'win', seconds: 3000, humans: 1, bots: 1, difficulty: 'evolving',
+    }],
+  }));
+  await renderHistory(dom.root, '#history?mode=siege');
+  expect(globalThis.fetch).toHaveBeenCalledWith('/api/history?mode=siege&page=0');
+  const tab = findNodes(dom.root, n => n.attrs.href === '#history?mode=siege')[0];
+  expect(tab.textContent).toBe('Hell Raptors');
+  expect(tab.attrs['aria-current']).toBe('page');
+  const row = findNodes(dom.root, n => n.attrs.href === '#history/siege-1?mode=siege&page=0')[0];
+  expect(collectAllText(row)).toContain('Hell Raptors · Evolving');
 });
 
 it('sorts the tower breakdown by raw efficiency in both directions with missing data last', async () => {

@@ -76,6 +76,7 @@ import {
   filterUnitMutatorPacks,
   isGlasswakeRoom,
   isMobaRoom,
+  isSiegeRoom,
   isScavRoom,
   isTdRoom,
 } from './customLobbyLogic.js';
@@ -889,6 +890,11 @@ export class LobbyApp {
       this.headerModeEl.className = 'header-mode-pill mode-moba';
       return;
     }
+    if (isSiegeRoom(state)) {
+      this.headerModeEl.textContent = 'HELL RAPTORS • CO-OP';
+      this.headerModeEl.className = 'header-mode-pill mode-siege';
+      return;
+    }
     if (isTdRoom(state)) {
       this.headerModeEl.textContent = 'TOWER DEFENSE • CO-OP';
       this.headerModeEl.className = 'header-mode-pill mode-td';
@@ -924,8 +930,8 @@ export class LobbyApp {
         });
     }
 
-    // Glasswake only uses the map catalog and its built-in settings.
-    if (isGlasswakeRoom(this.roomState)) return;
+    // Both modes use the map catalog and built-in settings.
+    if (isSiegeRoom(this.roomState) || isGlasswakeRoom(this.roomState)) return;
 
     // 2. ModOptions
     const gt = gameType ?? '';

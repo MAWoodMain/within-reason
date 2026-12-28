@@ -1,4 +1,4 @@
-import { type CustomGameMode, GLASSWAKE_MODE_PACK_ID, SCAV_MODE_PACK_ID, TD_MODE_PACK_ID } from '@within-reason/shared';
+import { type CustomGameMode, GLASSWAKE_MODE_PACK_ID, SCAV_MODE_PACK_ID, SIEGE_MODE_PACK_ID, TD_MODE_PACK_ID } from '@within-reason/shared';
 import { MOBA_MODE_PACK_ID } from '../rooms/roomManager.js';
 
 export const MODE_PACK_IDS: Record<CustomGameMode, string | null> = {
@@ -6,5 +6,6 @@ export const MODE_PACK_IDS: Record<CustomGameMode, string | null> = {
   moba: MOBA_MODE_PACK_ID,
   td: TD_MODE_PACK_ID,
   scav: SCAV_MODE_PACK_ID,
+  siege: SIEGE_MODE_PACK_ID,
   glasswake: GLASSWAKE_MODE_PACK_ID,
 };

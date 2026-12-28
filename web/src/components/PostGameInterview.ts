@@ -92,6 +92,14 @@ export function getModeFeedbackChips(
     };
   }
 
+  if (mode === 'siege') {
+    return {
+      weakStrongChoices: [],
+      weakStrongFromBuilt: false,
+      tags: ['Raptor waves', 'Queen difficulty', 'Economy', 'Team support'],
+    };
+  }
+
   if (mode === 'scav') {
     return {
       weakStrongChoices: [],

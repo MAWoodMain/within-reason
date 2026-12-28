@@ -608,6 +608,17 @@ local function captureModeState()
 			gold = metal,
 			metal = metal,
 		}
+	elseif modOpts.siege_preset then
+		return {
+			siege_anger = numGameParam("siege_anger", 0),
+			siege_wave_count = numGameParam("siege_wave_count", 0),
+			siege_next_wave = strGameParam("siege_next_wave", "none"),
+			siege_queens_killed = numGameParam("siege_queens_killed", 0),
+			siege_bonus = numGameParam("siege_bonus", 0),
+			siege_charge = numTeamParam(tid, "siege_charge", 0),
+			metal = metal,
+			energy = energy,
+		}
 	end
 
 	return {
@@ -792,7 +803,8 @@ local function getPillAnchor(s)
 
 	-- Standard BAR: top-right just below BAR top bar buttons
 	local x2 = S.vsx - 14 * s
-	local y2 = S.vsy - 66 * s
+	-- In Hell Raptors the stock queen panel starts about 96 px below the top.
+	local y2 = S.vsy - (modOpts.siege_preset and 35 or 66) * s
 	return x2 - pillW, y2 - pillH, x2, y2, "top_right"
 end
 

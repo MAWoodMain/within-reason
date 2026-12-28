@@ -150,6 +150,31 @@ it('isolates diagnostics from admin credentials, writes, filters and raw files',
   expect((await get('admin/matches', admin)).status).toBe(200);
 });
 
+it('filters Hell Raptors archives and diagnostics separately from other modes', async () => {
+  const archive = await start(true);
+  await seed(1);
+  const id = archive.generateMatchId('siege');
+  await archive.startMatchSession({
+    matchId: id, roomId: marker, gameMode: 'siege', roomMode: 'custom', mapName: marker,
+    engineVersion: marker, gameType: 'Hell Raptors siege-v1', players: [],
+  });
+  await archive.finalizeMatch(id, { durationSec: 120, outcome: { status: 'completed' } });
+  const env = { WITHIN_REASON_URL: base, WITHIN_REASON_DIAGNOSTICS_TOKEN: token,
+    WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN: detailKey };
+  expect(await fetchDiagnostics(['--summary', '--mode', 'siege'], env)).toMatchObject({
+    mode: 'siege', suppressed: true,
+  });
+  const { matches } = await fetchDiagnostics(['--list', '--mode', 'siege'], env);
+  expect(matches).toMatchObject([{ mode: 'siege', minutes: 2 }]);
+  expect(JSON.stringify(matches)).not.toContain(marker);
+  expect(await (await get('admin/matches?mode=siege', admin)).json()).toMatchObject({
+    matches: [{ matchId: id }],
+  });
+  expect(await (await get('admin/analytics/summary?mode=siege', admin)).json()).toMatchObject({
+    mode: 'siege', matchCount: 1,
+  });
+});
+
 it('projects only selected fields, including the tactical replay, without changing the archive', async () => {
   const archive = await start(true);
   for (let i = 0; i < 5; i++) await seed(i);

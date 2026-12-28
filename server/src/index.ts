@@ -1829,6 +1829,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const modePackId = MODE_PACK_IDS[gameMode];
     const hasModePack =
       modePackId !== null && mutatorService.hasModePack(modePackId);
+    if (gameMode === 'siege' && !hasModePack) {
+      throw new RoomError('INVALID_MUTATOR', 'Hell Raptors mode pack is unavailable', 400);
+    }
     if (gameMode === 'scav' && !hasModePack) {
       throw new RoomError(
         'INVALID_MUTATOR',
@@ -1865,6 +1868,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             : tdMapForLayout(req.body?.modOptions?.td_layout).name
           : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
             ? req.body.mapName.trim()
+            : gameMode === 'siege' ? 'Full Metal Plate 1.7'
             : gameMode === 'glasswake' ? GLASSWAKE_MAP_NAME : 'Supreme Isthmus v2.1';
 
     let pendingEnabledUnits: string[] | undefined;
@@ -2078,7 +2082,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         typeof req.body?.presetName === 'string'
           ? req.body.presetName
           : undefined,
-      mutators: Array.isArray(req.body?.mutators)
+      mutators: gameMode !== 'siege' && Array.isArray(req.body?.mutators)
         ? req.body.mutators
         : undefined,
       ...(pendingEnabledUnits !== undefined
@@ -3242,7 +3246,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               }
               const roomMode: CustomGameMode =
                 prevState.customLobby.gameMode ?? 'standard';
-              const isLockedMode = roomMode === 'moba' || roomMode === 'td' || roomMode === 'glasswake';
+              const isLockedMode = roomMode === 'moba' || roomMode === 'td' || roomMode === 'glasswake' || roomMode === 'siege';
               const modePackId = MODE_PACK_IDS[roomMode];
               const hasModePack =
                 modePackId !== null && mutatorService.hasModePack(modePackId);
@@ -3258,7 +3262,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               ) {
                 throw new RoomError(
                   `${roomMode.toUpperCase()}_LOCKED`,
-                  `Tier Start is not supported in ${roomMode === 'td' ? 'Tower Defense' : roomMode === 'glasswake' ? 'Glasswake' : 'MOBA'} mode`,
+                  `Tier Start is not supported in ${roomMode === 'td' ? 'Tower Defense' : roomMode === 'glasswake' ? 'Glasswake' : roomMode === 'siege' ? 'Hell Raptors' : 'MOBA'} mode`,
                   400,
                 );
               }

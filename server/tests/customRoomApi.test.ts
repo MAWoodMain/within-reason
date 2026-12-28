@@ -10,6 +10,7 @@ import WebSocket from 'ws';
 import {
   type BarMapCatalogEntry,
   type BarModOptionsCatalog,
+  type ClientWsMessage,
   type LaunchPayload,
   type LobbyChatMessage,
   type LobbyPreset,
@@ -326,6 +327,147 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const wsBaseUrl = `ws://127.0.0.1:${addr.port}`;
     return { ...appObj, baseUrl, wsBaseUrl, tmpDir };
   }
+
+  async function startSiegeLobby() {
+    const starts: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      matchController: {
+        async startMatch(ctx) {
+          starts.push(ctx);
+          ctx.emitStatus('WAITING_FOR_CLIENTS', 'Ready');
+        },
+        async stopMatch() {},
+      },
+    });
+    const response = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-host-secret': HOST_SECRET },
+      body: JSON.stringify({ mode: 'custom', gameMode: 'siege', passcode: 'siege', hostName: 'Alpha' }),
+    });
+    expect(response.status).toBe(201);
+    const { roomId, hostToken, state } = await response.json() as {
+      roomId: string; hostToken: string; state: RoomState;
+    };
+    expect(state.customLobby?.mapName).toBe('Full Metal Plate 1.7');
+    async function connect(token: string) {
+      const client = await connectWs(`${wsBaseUrl}/ws?room=${roomId}&token=${encodeURIComponent(token)}`);
+      cleanups.push(() => client.ws.close());
+      await client.waitForMessage(m => m.type === 'room_state');
+      return client;
+    }
+    const host = await connect(hostToken);
+    return { roomUrl: `${baseUrl}/api/rooms/${roomId}`, connect, host, state, starts };
+  }
+
+  it('launches a solo Hell Raptors match with the last lobby changes and the advertised pack', async () => {
+    const { host, state, starts } = await startSiegeLobby();
+    const changed = host.waitNextMessage(m =>
+      m.type === 'room_state' && m.state.customLobby?.modOptions.siege_queens === '7');
+    host.ws.send(JSON.stringify({
+      type: 'set_mod_options',
+      updates: { siege_preset: 'easy', siege_queens: '7', siege_waves: 'air', tweakdefs: 'ignored' },
+    }));
+    await changed;
+    const waiting = host.waitNextMessage(m => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS');
+    host.ws.send(JSON.stringify({ type: 'start_match' }));
+    await waiting;
+    expect(starts).toHaveLength(1);
+    const { customMutatorArchives, customScriptInput } = starts[0];
+    expect(customMutatorArchives).toHaveLength(1);
+    expect(customMutatorArchives![0].gameType).toBe(state.customLobby!.mutators![0].gameType);
+    expect(customScriptInput!.ais).toMatchObject([{ shortName: 'RaptorsAI' }]);
+    expect(customScriptInput!.modOptions).toMatchObject({
+      raptor_difficulty: 'normal', raptor_queen_count: '7', siege_waves: 'air',
+    });
+    expect(customScriptInput!.modOptions).not.toHaveProperty('tweakdefs');
+  });
+
+  it('keeps two Hell Raptors defenders and a spectator in sync through ready-up and launch', async () => {
+    const { roomUrl, connect, host, state, starts } = await startSiegeLobby();
+    async function join(displayName: string, asSpectator: boolean) {
+      const response = await fetch(`${roomUrl}/join`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: 'siege', displayName, asSpectator }),
+      });
+      expect(response.status).toBe(200);
+      const { joinToken, joinedAsSpectator } = await response.json() as {
+        joinToken: string; joinedAsSpectator: boolean;
+      };
+      expect(joinedAsSpectator).toBe(asSpectator);
+      return { client: await connect(joinToken), joinToken, displayName };
+    }
+    // Interleave the watcher so player numbers differ from commander team IDs.
+    const watcher = await join('Watcher', true);
+    const beta = await join('Beta', false);
+    const clients = [host, watcher.client, beta.client];
+    async function expectRejected(client: WsHelper, action: ClientWsMessage, code: string) {
+      const error = client.waitNextMessage(m => m.type === 'error');
+      client.ws.send(JSON.stringify(action));
+      expect(await error).toMatchObject({ code });
+    }
+    await expectRejected(watcher.client, { type: 'start_match' }, 'FORBIDDEN');
+    await expectRejected(beta.client, { type: 'set_mod_options', updates: { siege_queens: '1' } }, 'FORBIDDEN');
+    await expectRejected(beta.client, { type: 'move_to_team', allyTeamId: 1 }, 'SIEGE_LOCKED');
+    await expectRejected(host, { type: 'add_ai_slot', allyTeamId: 0, aiShortName: 'BARb' }, 'SIEGE_LOCKED');
+
+    const ready = clients.map(client => client.waitNextMessage(m =>
+      m.type === 'room_state' && m.state.members.filter(member => member.ready).length === 2));
+    host.ws.send(JSON.stringify({ type: 'set_ready', ready: true }));
+    beta.client.ws.send(JSON.stringify({ type: 'set_ready', ready: true }));
+    for (const message of await Promise.all(ready)) {
+      if (message.type !== 'room_state') throw new Error('expected room_state');
+      const readyNames = message.state.members.filter(member => member.ready).map(member => member.displayName);
+      expect(readyNames.sort()).toEqual(['Alpha', 'Beta']);
+      expect(message.state.slots).toMatchObject([
+        { mode: 'human', allyTeamId: 0 },
+        { mode: 'spectator', allyTeamId: null },
+        { mode: 'human', allyTeamId: 0 },
+      ]);
+    }
+
+    const changed = clients.map(client => client.waitNextMessage(m =>
+      m.type === 'room_state' && m.state.customLobby?.modOptions.siege_preset === 'hard'));
+    host.ws.send(JSON.stringify({
+      type: 'set_mod_options', updates: { siege_preset: 'hard', siege_waves: 'air,swarm' },
+    }));
+    for (const message of await Promise.all(changed)) {
+      if (message.type !== 'room_state') throw new Error('expected room_state');
+      expect(message.state.customLobby?.modOptions).toMatchObject({
+        siege_queens: '20', siege_spawn: '2', siege_waves: 'swarm,air',
+      });
+    }
+
+    const waiting = clients.map(client => client.waitNextMessage(m =>
+      m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS'));
+    host.ws.send(JSON.stringify({ type: 'start_match' }));
+    await Promise.all(waiting);
+    expect(starts).toHaveLength(1);
+    expect(starts[0].customWorkers).toEqual([]);
+    const input = starts[0].customScriptInput!;
+    expect(input.players).toMatchObject([
+      { playerNum: 0, name: 'Alpha', spectator: false, teamId: 0 },
+      { playerNum: 1, name: 'Watcher', spectator: true },
+      { playerNum: 2, name: 'Beta', spectator: false, teamId: 1 },
+    ]);
+    expect(input.players[1]).not.toHaveProperty('teamId');
+    expect(input.teams).toMatchObject([
+      { teamId: 0, allyTeamId: 0, teamLeader: 0 },
+      { teamId: 1, allyTeamId: 0, teamLeader: 2 },
+      { teamId: 2, allyTeamId: 1, teamLeader: 0 },
+    ]);
+    expect(input.ais).toMatchObject([{ shortName: 'RaptorsAI', hostPlayerNum: 0, teamId: 2 }]);
+    expect(input.modOptions).toMatchObject({
+      raptor_queen_count: '20', raptor_spawncountmult: '2', siege_waves: 'swarm,air',
+    });
+    for (const { joinToken, displayName } of [watcher, beta]) {
+      const response = await fetch(`${roomUrl}/launch?token=${encodeURIComponent(joinToken)}`);
+      expect(response.status).toBe(200);
+      const launch = await response.json() as LaunchPayload;
+      expect(launch.myPlayerName).toBe(displayName);
+      expect(launch.mutators).toEqual(state.customLobby!.mutators);
+    }
+  });
 
   it('creates custom room, auto-seats joining player on Team 2, enforces unique sanitized names, and serves launch/minimap/guards', async () => {
     const { baseUrl, roomManager } = await startCustomTestApp();

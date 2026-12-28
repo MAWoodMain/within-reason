@@ -315,7 +315,7 @@ export class UserMetricsService {
     const units = s.enabledCustomUnits ?? [];
     const opts = clean(m.modOptions);
     const td = m.gameMode === 'td';
-    const packVersion = m.gameType?.match(/\b((td|moba|scav|glasswake)-v[\w.-]+)$/);
+    const packVersion = m.gameType?.match(/\b((td|moba|scav|glasswake|siege)-v[\w.-]+)$/);
     const defaults = { ...TD_DEFAULT_MOD_OPTIONS, ...opts };
     const modifiers = td
       ? evaluateTdStandardRules(
@@ -343,7 +343,7 @@ export class UserMetricsService {
       git_sha: m.gitSha,
       mutator_archive_id: m.mutatorArchiveId,
       mutator_sha256: m.mutatorSha256,
-      preset_name: s.presetName,
+      preset_name: m.gameMode === 'siege' ? opts.siege_preset : s.presetName,
       is_ffa: Number(!!s.isFfa),
       start_pos_type: s.startPosType,
       tier_start_tier: s.tierStart?.tier,

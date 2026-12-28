@@ -26,6 +26,7 @@ import {
   isMobaRoom,
   isScavRoom,
   isSeaBranchAllowed,
+  isSiegeRoom,
   isTdRoom,
   MOBA_LANES,
   MOBA_MAX_PLAYERS_PER_SIDE,
@@ -711,8 +712,9 @@ export class RosterBoard {
     const isTd = isTdRoom(state);
     const isGlasswake = isGlasswakeRoom(state);
     const isScav = isScavRoom(state);
-    const defendersOnly = isTd || isScav || isGlasswake;
-    const extras = enabledFactions(custom);
+    const isSiege = isSiegeRoom(state);
+    const defendersOnly = isTd || isScav || isGlasswake || isSiege;
+    const extras = isSiege ? [] : enabledFactions(custom);
     const factions: FactionChoice[] = [];
     if (isGlasswake) {
       factions.push('Armada', 'Cortex', 'Random');
@@ -724,7 +726,7 @@ export class RosterBoard {
     const isTdVersus = isTd && custom.modOptions.td_variant === 'versus';
     const isFfa = !isMoba && !defendersOnly && custom.isFfa === true;
     const tierStartTier: TierStartTier | null =
-      !isMoba && !isTd && !isGlasswake ? (custom.tierStart?.tier ?? null) : null;
+      !isMoba && !isTd && !isGlasswake && !isSiege ? (custom.tierStart?.tier ?? null) : null;
     const activeMatch = isMatchStatusActive(state.matchStatus);
     const locked = !canEdit || activeMatch;
 
@@ -761,7 +763,12 @@ export class RosterBoard {
     // Header Toolbar
     const toolbar = el('div', { className: 'custom-roster-toolbar' });
 
-    if (isGlasswake) {
+    if (isSiege) {
+      toolbar.append(el('span', {
+        className: 'format-badge is-siege',
+        text: 'Solo or co-op',
+      }));
+    } else if (isGlasswake) {
       toolbar.append(el('span', {
         className: 'format-badge',
         text: 'Co-op • Individual armies',
@@ -943,7 +950,7 @@ export class RosterBoard {
       { className: 'roster-header' },
       el('h2', {
         className: 'panel-title',
-        text: isGlasswake ? 'Glasswake' : isScav
+        text: isSiege ? 'Defender roster' : isGlasswake ? 'Glasswake' : isScav
           ? 'Siege roster'
           : isTd
             ? 'Defenders (Co-op • Shared Metal)'
@@ -1055,14 +1062,14 @@ export class RosterBoard {
       section.append(ffaPanel);
     } else {
       const grid = el('div', {
-        className: `ally-grid ${isMoba ? 'is-moba-grid' : isTd ? 'is-td-grid' : isGlasswake ? 'is-gw-grid' : isScav ? 'is-scav-grid' : ''}`.trim(),
+        className: `ally-grid ${isMoba ? 'is-moba-grid' : isTd || isSiege ? 'is-defenders-grid' : isGlasswake ? 'is-gw-grid' : isScav ? 'is-scav-grid' : ''}`.trim(),
       });
 
       const teamsToRender = defendersOnly
         ? [
             {
               allyTeamId: 0,
-              name: 'Defenders',
+              name: !isTd ? 'Defenders' : isTdVersus ? 'Versus Defenders' : 'Defenders (Co-op • Shared Metal)',
             },
           ]
         : isMoba
@@ -1088,13 +1095,7 @@ export class RosterBoard {
 
       for (const allyTeam of teamsToRender) {
         const allyId = allyTeam.allyTeamId;
-        const teamLabel = isTd
-          ? isTdVersus ? 'Versus Defenders' : 'Defenders (Co-op • Shared Metal)'
-          : isMoba
-            ? allyId === 0
-              ? 'Blue Side (SW)'
-              : 'Red Side (NE)'
-            : allyTeam.name || `Team ${allyId + 1}`;
+        const teamLabel = allyTeam.name || `Team ${allyId + 1}`;
         const slots = grouped.allyTeams.get(allyId) ?? [];
         const capacity = isMoba ? MOBA_MAX_PLAYERS_PER_SIDE
           : isTdVersus ? TD_VERSUS_MAX_PLAYERS
@@ -1283,7 +1284,7 @@ export class RosterBoard {
                 playerStates,
                 sideCounts,
                 tierStartTier,
-                isTd,
+                isTd || isSiege,
                 factions,
               ),
             );
@@ -1822,7 +1823,7 @@ export class RosterBoard {
     playerStates: Record<number, PlayerLoadState> | undefined,
     sideCounts?: Map<number, number>,
     tierStartTier: TierStartTier | null = null,
-    isTd = false,
+    hideBonus = false,
     factions: readonly FactionChoice[] = [],
   ): HTMLLIElement {
     const isSelf =
@@ -1916,7 +1917,7 @@ export class RosterBoard {
       });
     });
 
-    const bonusControl = isTd
+    const bonusControl = hideBonus
       ? null
       : this.renderBonusControl(slot, displayName, canEdit, editLocked);
 

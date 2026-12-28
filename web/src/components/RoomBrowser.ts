@@ -23,6 +23,7 @@ import {
   savePlayerName,
 } from '../cookies.js';
 import { clearChildren, el } from '../dom.js';
+import { gameModeNames } from '../gameModes.js';
 import { buildChangelogPanel } from './ChangelogPanel.js';
 import { type AuthSession, CreateRoomView } from './CreateRoom.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
@@ -45,19 +46,10 @@ export function formatPublicGameMode(room: PublicRoomSummary): string {
   if (room.mode === 'resume' || room.gameMode === 'resume') {
     return 'Resume Replay';
   }
-  if (room.gameMode === 'td') {
-    return room.tdVariant === 'versus' ? 'Tower Defense Versus' : 'Tower Defense';
+  if (room.gameMode === 'td' && room.tdVariant === 'versus') {
+    return 'Tower Defense Versus';
   }
-  if (room.gameMode === 'moba') {
-    return 'MOBA';
-  }
-  if (room.gameMode === 'glasswake') {
-    return 'Glasswake';
-  }
-  if (room.gameMode === 'scav') {
-    return 'Scavenger Siege';
-  }
-  return 'Standard';
+  return gameModeNames[room.gameMode] ?? gameModeNames.standard;
 }
 
 export function formatPublicRoomStatus(status: PublicRoomStatus): string {

@@ -585,7 +585,7 @@ describe('PostGameInterview helpers and component', () => {
     expect(formatDurationShort(3661)).toBe('1:01:01');
   });
 
-  it('builds mode-specific feedback chips', () => {
+  it('builds mode-specific feedback chips, including TD built towers and fallback', () => {
     const tdBuilt = getModeFeedbackChips({
       gameMode: 'td',
       builtTowers: ['zzz_td_twr_llt', 'custom_td_x'],
@@ -605,6 +605,9 @@ describe('PostGameInterview helpers and component', () => {
 
     const moba = getModeFeedbackChips({ gameMode: 'moba' });
     expect(moba.tags).toEqual(['Lane/Champion balance', 'Bot AI', 'Pacing']);
+
+    const siege = getModeFeedbackChips({ gameMode: 'siege' });
+    expect(siege.tags).toEqual(['Raptor waves', 'Queen difficulty', 'Economy', 'Team support']);
 
     const scav = getModeFeedbackChips({ gameMode: 'scav' });
     expect(scav.tags).toContain('Boss difficulty');
@@ -1195,7 +1198,7 @@ describe('AdminPortal helpers and component', () => {
     ).toBe(true);
   });
 
-  it('renders MOBA and Standard telemetry tables in detail inspector', async () => {
+  it('renders MOBA, Standard and Hell Raptors telemetry in the detail inspector', async () => {
     const { root } = createFakeDom();
     const mobaMeta: MatchArchiveMeta = {
       matchId: 'match-moba-1',
@@ -1226,6 +1229,11 @@ describe('AdminPortal helpers and component', () => {
       matchId: 'match-std-1',
       gameMode: 'standard',
       mapName: 'Red Comet',
+    };
+    const siegeMeta: MatchArchiveMeta = {
+      ...stdMeta,
+      matchId: 'match-siege-1',
+      gameMode: 'siege',
     };
 
     let currentDetail: AdminMatchDetailResponse = {
@@ -1287,8 +1295,8 @@ describe('AdminPortal helpers and component', () => {
       if (u.startsWith('/api/admin/matches?')) {
         return new Response(
           JSON.stringify({
-            matches: [mobaMeta, stdMeta],
-            total: 2,
+            matches: [mobaMeta, stdMeta, siegeMeta],
+            total: 3,
             limit: 50,
             offset: 0,
           }),
@@ -1314,6 +1322,16 @@ describe('AdminPortal helpers and component', () => {
       }
       if (u === '/api/admin/matches/match-moba-1') {
         return new Response(JSON.stringify(currentDetail), { status: 200 });
+      }
+      if (u === '/api/admin/matches/match-siege-1') {
+        return Response.json({
+          ...currentDetail,
+          meta: siegeMeta,
+          telemetry: {
+            gameMode: 'siege', updatedAt: '2026-12-20T11:20:00.000Z',
+            extra: { siege: { anger: 100, waves: 6, queensKilled: 3, bonus: 0 } },
+          },
+        });
       }
       if (u === '/api/admin/matches/match-std-1') {
         return new Response(
@@ -1347,7 +1365,10 @@ describe('AdminPortal helpers and component', () => {
     await portal.init();
     const rootNode = root as unknown as FakeNode;
     const rows = rootNode.querySelectorAll('.admin-match-row');
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
+    expect(formatLiveRoomMode({ mode: 'custom', gameMode: 'siege' })).toBe('Hell Raptors');
+    expect(collectText(rows[2])).toContain('Hell Raptors');
+    expect(collectText(rootNode.querySelector('.admin-filter-mode')!)).toContain('Hell Raptors');
 
     rows[0]?.click();
     await flushMicrotasks();
@@ -1363,6 +1384,15 @@ describe('AdminPortal helpers and component', () => {
     expect(stdText).toContain('Team Count: 2');
     expect(stdText).toContain('zzz_siege_walker');
     expect(stdText).toContain('Custom Units Built: 7');
+
+    rootNode.querySelectorAll('.admin-match-row')[2].click();
+    await flushMicrotasks();
+    const siegeText = collectText(rootNode);
+    expect(siegeText).toContain('Raptor anger: 100%');
+    expect(siegeText).toContain('Bonus waves: 6');
+    expect(siegeText).toContain('Queens killed: 3');
+    expect(siegeText).toContain('Income bonus: 0%');
+    expect(siegeText).not.toContain('Custom Units Built');
   });
 
   it('discards stale refreshDashboard responses so slow earlier filters never overwrite newer results', async () => {

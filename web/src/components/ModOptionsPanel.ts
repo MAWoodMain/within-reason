@@ -1,6 +1,7 @@
 import {
   CUSTOM_FACTIONS,
   detectTdDomainCoverageWarnings,
+  normalizeSiegeOptions,
   SKYFAIR_OPTIONS,
   SKYFAIR_UNITS,
   TD_BUILTIN_TOWERS,
@@ -69,6 +70,7 @@ import {
   isModOptionBoolTrue,
   isModOptionModified,
   isMobaRoom,
+  isSiegeRoom,
   isTdRoom,
   mergeUnitsForTierEnable,
   MOBA_MATCH_SETTINGS_SCHEMA,
@@ -79,6 +81,7 @@ import {
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
+import { renderSiegeOptions } from './SiegeOptions.js';
 import { glasswakeSettings } from './GlasswakePanel.js';
 import { ScavConfigurator } from './ScavConfigurator.js';
 
@@ -219,6 +222,7 @@ export class ModOptionsPanel {
   private latestState: RoomState | null = null;
   private latestCanEdit = false;
   private latestIsHost = false;
+  private siegePanelKey = '';
   private readonly scavConfigurator = new ScavConfigurator();
 
   constructor(root: HTMLElement, props: ModOptionsPanelProps) {
@@ -315,6 +319,12 @@ export class ModOptionsPanel {
     this.latestState = state;
     this.latestCanEdit = canEdit;
     this.latestIsHost = isHost;
+
+    if (isSiegeRoom(state)) {
+      this.renderSiegePanel(state, canEdit);
+      return;
+    }
+    this.siegePanelKey = '';
 
     if (state.mode !== 'custom' || !state.customLobby) {
       this.closeCustomUnitsModal();
@@ -599,6 +609,38 @@ export class ModOptionsPanel {
     if (this.customUnitsModalOpen && this.customUnitsModalEl) {
       this.renderCustomUnitsModal();
     }
+  }
+
+  private renderSiegePanel(state: RoomState, canEdit: boolean): void {
+    const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+    const options = normalizeSiegeOptions(state.customLobby!.modOptions);
+    // Preserve focus and expanded sections across room updates and local edits.
+    const key = JSON.stringify([locked, options]);
+    if (this.siegePanelKey === key) return;
+    this.siegePanelKey = key;
+    this.closeCustomUnitsModal();
+
+    let previous = options;
+    const controls = renderSiegeOptions(options, locked ? null : (values) => {
+      this.siegePanelKey = JSON.stringify([locked, values]);
+      // Avoid overwriting concurrent edits to unrelated fields. A new preset replaces all rules.
+      const updates = values.siege_preset === previous.siege_preset
+        ? Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== previous[key]))
+        : values;
+      previous = values;
+      if (Object.keys(updates).length) this.props.onSetModOptions({ updates });
+    });
+    this.root.replaceChildren(el('section', {
+      className: 'panel modoptions-panel siege-settings-panel',
+      attrs: { 'aria-labelledby': 'modoptions-heading' },
+    },
+      el('h2', {
+        className: 'panel-title',
+        text: 'Hell Raptors',
+        attrs: { id: 'modoptions-heading' },
+      }),
+      controls,
+    ));
   }
 
   private renderTdPanel(state: RoomState, canEdit: boolean): void {

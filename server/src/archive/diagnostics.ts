@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { parseSdfzBuffer } from '../analyzer/sdfzParser.js';
 import express from 'express';
-import { CUSTOM_GAME_MODES as modes, SKYFAIR_TOWERS, TD_BUILTIN_TOWERS, type AdminAnalyticsSummary, type AdminMatchDetailResponse,
+import { CUSTOM_GAME_MODES as modes, isCustomGameMode, SKYFAIR_TOWERS, TD_BUILTIN_TOWERS, type AdminAnalyticsSummary, type AdminMatchDetailResponse,
   type CustomGameMode, type MatchArchiveMeta } from '@within-reason/shared';
 import type { MatchArchiveService } from './matchArchiveService.js';
 
@@ -47,7 +47,7 @@ function summary(s: AdminAnalyticsSummary) {
 
 function overview(meta: MatchArchiveMeta) {
   return {
-    mode: modes.find(mode => mode === meta.gameMode),
+    mode: isCustomGameMode(meta.gameMode) ? meta.gameMode : undefined,
     status: ['completed', 'error', 'stopped'].find(status => status === meta.outcome.status),
     minutes: Math.round(count(meta.durationSec) / 60),
     reports: count(meta.reportCount), errors: count(meta.clientErrorCount),
@@ -109,8 +109,8 @@ export function diagnosticsRouter(archive: MatchArchiveService, allowDetail: boo
   const router = express.Router();
   const cache = new Map<CustomGameMode, { expires: number; data: Promise<ReturnType<typeof summary>> }>();
   router.get('/summary', async (req, res) => {
-    const mode = modes.find(m => req.query.mode === m);
-    if (!mode || Object.keys(req.query).length !== 1) {
+    const mode = req.query.mode;
+    if (!isCustomGameMode(mode) || Object.keys(req.query).length !== 1) {
       res.status(400).json({ error: `Specify only one mode from ${modes.join(', ')}` });
       return;
     }
@@ -136,8 +136,8 @@ export function diagnosticsRouter(archive: MatchArchiveService, allowDetail: boo
       return undefined;
     }
     router.get('/matches', async (req, res) => {
-      const mode = modes.find(m => req.query.mode === m);
-      if (!mode || Object.keys(req.query).length !== 1) return res.sendStatus(400);
+      const mode = req.query.mode;
+      if (!isCustomGameMode(mode) || Object.keys(req.query).length !== 1) return res.sendStatus(400);
       const { matches } = await archive.listMatches({ mode, limit: 50 });
       const now = Date.now();
       const rows = matches.filter(m => m.endedAt && m.outcome.status !== 'in_progress').map(m => {

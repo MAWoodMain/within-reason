@@ -699,7 +699,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  within-reason-launcher install-uri [--exe <path>]")
 	fmt.Fprintln(w, "  within-reason-launcher set-bar-dir <path>")
 	fmt.Fprintln(w, "  within-reason-launcher settings [global|mode|off]")
-	fmt.Fprintln(w, "  within-reason-launcher settings global|standard|td|moba|glasswake <BAR data folder>")
+	fmt.Fprintln(w, "  within-reason-launcher settings global|standard|td|moba|siege|glasswake <BAR data folder>")
 	fmt.Fprintln(w, "  within-reason-launcher local-list | local-play --map <name> --side Armada|Cortex [--mode standard|td] [--allies N --enemies N] | local-replay --id <id>")
 	fmt.Fprintln(w, "  within-reason-launcher check <engineVersion> [--bar-dir <path>]")
 	fmt.Fprintln(w, "  within-reason-launcher version")

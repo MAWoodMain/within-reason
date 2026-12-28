@@ -2,9 +2,19 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 23:31 UTC — A gentler first Hell Raptors match
+<!-- improvement -->
+- New Hell Raptors lobbies start on Easy with three queens and extra income and build power. Pick Normal or higher for Epic Raptors, or load your saved setup.
+
 ## 2026-12-28 23:05 UTC — Faster updates between games
 <!-- improvement -->
 - Empty servers can now update on the next check without waiting five extra minutes. Active rooms and games still prevent restarts.
+
+## 2026-12-28 23:01 UTC — Hell Raptors co-op fixes
+<!-- fix -->
+- Flak now hits Air Raid gunships for full anti-air damage. Bonus waves try another hive when one is blocked and leave room for regular attacks.
+- The lobby waits for disconnected defenders and keeps income settings fair. Editing one setting preserves other players’ changes to different settings.
+- The siege panel shows your preset alongside the Raptor difficulty in its tooltip. The report button stays above the queen panel.
 
 ## 2026-12-28 22:51 UTC — Scavenger Siege arrives
 <!-- feature -->
@@ -22,6 +32,12 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Play solo or with up to seven friends. Build a base, keep at least one commander alive and destroy the Crown in the final wave.
 - Choose a difficulty and 6, 10 or 14 waves. Check the forecast for incoming creatures, jump to their approach and vote for supplies or repairs between attacks.
 - Watch for a red circle when the Crown gets close. You have five seconds to move before it strikes.
+
+## 2026-12-28 22:48 UTC — Hell Raptors arrives
+<!-- feature -->
+- Defend the west solo or with friends. Choose a map, build a base and defeat every Raptor queen before your last commander falls.
+- Pick one of five presets or tune the grace period, queen count, health, economy and six bonus waves. Save up to three setups on this device.
+- Track queen anger and incoming waves in a movable panel. Spend a full support charge on emergency repairs or a supply drop.
 
 ## 2026-12-28 22:46 UTC — The Order sharpens its anti-tank beams and interceptors
 <!-- balance -->

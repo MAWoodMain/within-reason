@@ -315,6 +315,10 @@ export function isMobaRoom(state: RoomState | null | undefined): boolean {
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'moba';
 }
 
+export function isSiegeRoom(state: RoomState | null | undefined): boolean {
+  return state?.mode === 'custom' && state.customLobby?.gameMode === 'siege';
+}
+
 export function isTdRoom(state: RoomState | null | undefined): boolean {
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'td';
 }

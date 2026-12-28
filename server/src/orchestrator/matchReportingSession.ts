@@ -555,7 +555,7 @@ export function parseLuaTelemetryMessage(
 
   const rawGameMode =
     typeof parsed.gameMode === 'string'
-      ? (parsed.gameMode.trim().toLowerCase() as CustomGameMode)
+      ? parsed.gameMode.trim().toLowerCase()
       : undefined;
   const gameMode = isCustomGameMode(rawGameMode) ? rawGameMode : defaultGameMode;
   if (gameMode === 'glasswake' || defaultGameMode === 'glasswake') {
@@ -1172,10 +1172,11 @@ export class MatchReportingSession {
     let result: MatchArchiveOutcome['result'];
     const rawTelemetryOutcome = this.latestTelemetry?.outcome?.toLowerCase();
     if (
-      (this.metadata.gameMode === 'scav' || this.metadata.gameMode === 'glasswake') &&
+      (this.metadata.gameMode === 'siege' || this.metadata.gameMode === 'scav' ||
+        this.metadata.gameMode === 'glasswake') &&
       this.gameOver && effectiveWinningAllyTeams.length
     ) {
-      // Both survival modes put the defenders on alliance zero.
+      // These survival modes put the defenders on alliance zero.
       result = effectiveWinningAllyTeams.includes(0) ? 'victory' : 'defeat';
     } else if (
       rawTelemetryOutcome === 'victory' ||
@@ -1204,9 +1205,13 @@ export class MatchReportingSession {
       }
     }
 
+    // Keep the archived winner and metrics consistent with the engine's siege result.
+    const winner = this.metadata.gameMode === 'siege' && effectiveWinningAllyTeams.length === 1
+      ? effectiveWinningAllyTeams[0]
+      : telemetryWinner;
     return {
       status,
-      ...(telemetryWinner !== undefined ? { winner: telemetryWinner } : {}),
+      ...(winner !== undefined ? { winner } : {}),
       ...(effectiveWinningAllyTeams.length > 0
         ? { winningAllyTeams: effectiveWinningAllyTeams }
         : {}),
@@ -1274,6 +1279,9 @@ export class MatchReportingSession {
     }
 
     if (this.gameOver) {
+      if (this.metadata.gameMode === 'siege' && (outcome.result === 'victory' || outcome.result === 'defeat')) {
+        return `${outcome.result === 'victory' ? 'Victory' : 'Defeat'} (${formatMatchClock(durationSec)})`;
+      }
       if (outcome.result === 'draw') {
         return `Draw (${formatMatchClock(durationSec)})`;
       }
