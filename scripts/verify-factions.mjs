@@ -2,6 +2,7 @@
 // The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster|--psions,
 // --both [--picker], or --balance.
 // Comparative trials: --matchups, --openings, --pushes, --dogfights, --raids or --broadsides.
+// Air trials: --interceptors or --escort. Full matches: --campaign [--reverse] [--ajax] [--late] or --barb.
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,13 +29,17 @@ const picker = process.argv.includes('--picker');
 const columnOnly = ['duels', 'focus', 'opening', 'solar', 'grid', 'classic', 'ballistics', 'mixed', 'coast'];
 const scenario = [...columnOnly, 'roster', 'sea', 'air', 'combat', 'strategy', 'fleet', 'psions'].find(name => process.argv.includes('--' + name));
 const args = process.argv.slice(2);
-const trial = ['matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides'].find(name => args.includes('--' + name));
+const trial = ['matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));
 const pushes = trial === 'pushes';
 const both = process.argv.includes('--both') || trial === 'openings' || pushes;
 const balance = process.argv.includes('--balance');
 const votive = !!trial || both || balance || process.argv.includes('--votive');
 const sea = trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
-const flags = trial ? ['--' + trial] : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
+const campaign = trial === 'campaign';
+const match = campaign || trial === 'barb';
+const flags = campaign ? ['--campaign', '--reverse', '--ajax', '--late']
+  : trial ? ['--' + trial]
+  : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
 if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length ||
     (votive && columnOnly.includes(scenario)) || (multiple && args.length !== 1) || ((both || balance) && args.includes('--votive')) ||
     (scenario && (both || balance)) || (balance && (both || picker)) || (!votive && ['fleet', 'psions'].includes(scenario)) ||
@@ -45,6 +50,7 @@ const classic = scenario === 'classic';
 const graphical = scenario === 'grid' || classic;
 const observer = { focus: 'duels', solar: 'opening', classic: 'grid' }[scenario] ?? scenario;
 const observerFile = pushes ? 'verify-votive-openings.lua'
+  : trial === 'interceptors' ? 'verify-votive-dogfights.lua'
   : trial ? `verify-votive-${trial}.lua`
   : balance ? 'verify-votive-balance.lua'
   : votive && scenario && scenario !== 'sea' ? 'verify-votive-' + scenario + '.lua'
@@ -67,7 +73,7 @@ for (const name of ['AI', 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpa
 
 const mutatorsDirs = [path.join(root, 'mutators')];
 const unitIds = classic ? CUSTOM_FACTIONS.map(f => f.commander) : votive ? ['zzz_votive_commander'] : [];
-if (!classic && (!votive || both || trial)) unitIds.push('zzz_column_marshal');
+if (!classic && (!votive || both || (trial && !match))) unitIds.push('zzz_column_marshal');
 if (multiple) {
   // Exercise two registrations in this process only. The fixture never enters the real catalog.
   const commander = 'zzz_fixture_commander';
@@ -98,6 +104,12 @@ const testArchive = buildDeterministicZip([
     path: 'luarules/configs/zzz_verify_pushes.lua',
     data: fs.readFileSync(new URL('verify-column-pushes.lua', import.meta.url)),
   }] : []),
+  ...(trial === 'interceptors' ? [{
+    path: 'luarules/configs/zzz_verify_interceptors.lua', data: Buffer.from('return true'),
+  }] : []),
+  ...(campaign ? [{
+    path: 'luarules/configs/zzz_verify_campaign.lua', data: Buffer.from(`return {ajax=${args.includes('--ajax')},late=${args.includes('--late')}}`),
+  }] : []),
   ...(multiple || (both && picker) ? [{
     path: 'luarules/configs/zzz_verify_picker.lua',
     data: fs.readFileSync(new URL('verify-faction-picker.lua', import.meta.url)),
@@ -117,15 +129,17 @@ const testArchive = buildDeterministicZip([
 ]);
 fs.writeFileSync(path.join(games, 'test.sdz'), testArchive);
 
-const bot = scenario || votive ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
+const bot = (scenario || votive) && trial !== 'barb' ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
 const first = picker || multiple ? 'Cortex' : votive ? 'The Order of the Last Toll' : 'Dust Column';
-const sides = scenario || balance || (trial && !both) ? [first, 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
+const sides = scenario || balance || (trial && !both) ? [first, match ? 'Legion' : 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
 if (both) sides.push('Dust Column');
 const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
 if (multiple) sides.push('Fixture');
 const twoPlayers = multiple || both;
+const matchStarts = [[2048, 6144], [10240, 6144]];
+if (args.includes('--reverse')) matchStarts.reverse();
 const teams = sides.map((side, i) => {
-  const [x, z] = starts[sides.length === 2 && i ? 2 : i];
+  const [x, z] = match ? matchStarts[i] : starts[sides.length === 2 && i ? 2 : i];
   const ai = i && i !== 4 ? `[AI${i - 1}]{Name=Bot${i}; ${bot} Team=${i}; Host=0;}` : '';
   return `
   [TEAM${i}]{TeamLeader=${i === 4 ? 1 : 0}; AllyTeam=${i}; Side=${side}; StartPosX=${x}; StartPosZ=${z};}
@@ -152,7 +166,7 @@ const script = `[GAME]{
   MyPlayerName=Player;
   [PLAYER0]{Name=Player; Team=0; Spectator=0;}
   ${twoPlayers ? '[PLAYER1]{Name=Second; Team=4; Spectator=0;}' : ''}
-  [MODOPTIONS]{experimentallegionfaction=1;${both ? 'wr_verify_both=1;' : ''}}
+  [MODOPTIONS]{experimentallegionfaction=1;${match ? 'deathmode=com;fixedallies=1;' : ''}${both ? 'wr_verify_both=1;' : ''}}
   ${teams.join('\n')}
 }`;
 async function run(profile, game) {
@@ -172,7 +186,7 @@ async function run(profile, game) {
   ].join('\n'));
   const child = spawn(path.join(engine, graphical ? 'spring' : 'spring-headless'), [
     '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
-  ], { cwd: profile, stdio: 'ignore', timeout: graphical || trial || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
+  ], { cwd: profile, stdio: 'ignore', timeout: match ? 360000 : graphical || trial || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');

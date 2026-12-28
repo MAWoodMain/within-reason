@@ -14,6 +14,11 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 <!-- improvement -->
 - New Hell Raptors lobbies start on Easy with three queens and extra income and build power. Pick Normal or higher for Epic Raptors, or load your saved setup.
 
+## 2026-12-28 23:08 UTC — Seraph missiles punish tight fighter formations
+<!-- balance -->
+- The Order’s Seraph can now damage nearby aircraft when its missile explodes. Spread out your fighters to limit the blast.
+- Seraphs take about three seconds longer to build at an unassisted Aerie. Their missiles have slightly shorter range and deal less damage on a direct hit.
+
 ## 2026-12-28 23:05 UTC — Faster updates between games
 <!-- improvement -->
 - Empty servers can now update on the next check without waiting five extra minutes. Active rooms and games still prevent restarts.

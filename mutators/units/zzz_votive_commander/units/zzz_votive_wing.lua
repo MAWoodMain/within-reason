@@ -47,17 +47,17 @@ local oracle = airframe("oracle", "util", false, "42 13 39", 280, 9500, 14900, 7
 oracle.radardistance, oracle.airsightdistance = 2450, 1300
 oracle.activatewhenbuilt = true
 
-local seraph = airframe("seraph", "aa", false, "26 9 37", 155, 6000, 11000, 315, 378, 159, 470)
+local seraph = airframe("seraph", "aa", false, "26 9 37", 155, 6000, 13000, 315, 378, 159, 470)
 seraph.airsightdistance, seraph.maxacc = 1170, 0.24
 seraph.customparams.fighter, seraph.customparams.attacksafetydistance = 1, 310
 weapon(seraph, "VTOL", {
     name = "Catena intercept missiles", weapontype = "MissileLauncher", canattackground = false,
-    range = 795, reloadtime = 1.15, impactonly = true, avoidfriendly = false, areaofeffect = 12,
+    range = 780, reloadtime = 1.15, edgeeffectiveness = 0.56, avoidfriendly = false, areaofeffect = 110,
     model = "cormissilefighter.s3o", cegtag = "missiletrailfighter", soundstart = "Rocklit3",
     explosiongenerator = "custom:genericshellexplosion-tiny-air",
     tracks = true, turnrate = 35000, startvelocity = 585, flighttime = 1.5,
     burnblow = true, tolerance = 12000, weaponacceleration = 450, weaponvelocity = 1100,
-    damage = {default = 12, commanders = 4, vtol = 390},
+    damage = {default = 12, commanders = 4, vtol = 375},
 })
 
 local eclipse = airframe("eclipse", "weapon", false, "46 10 32", 310, 14900, 26200, 1090, 249, 210, 485)
