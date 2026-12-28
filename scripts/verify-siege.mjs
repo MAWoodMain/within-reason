@@ -1,44 +1,15 @@
-// npm run verify:siege — solo Hell Raptors against the locally installed BAR game.
+// npm run verify:siege [-- --multiplayer] — local BAR solo or two clients vs RaptorsAI.
 import { spawn } from 'node:child_process';
+import dgram from 'node:dgram';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { siegeModOptions } from '@within-reason/shared';
+import { siegeSandbox, startBoxes } from './siege-sandbox.mjs';
 
-import { SIEGE_MODE_PACK_ID, siegeModOptions } from '@within-reason/shared';
-import { ModOptionsCatalogService } from '../server/dist/src/catalog/modOptionsParser.js';
-import { MutatorService } from '../server/dist/src/mutators/mutatorService.js';
-import { buildDeterministicZip } from '../server/dist/src/mutators/zipBuilder.js';
-import { resolveDefaultBarDataDir, resolveEngineDir } from '../server/dist/src/orchestrator/matchRunner.js';
-
-const root = fileURLToPath(new URL('../', import.meta.url));
-const barDataDir = resolveDefaultBarDataDir();
-const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir }).resolveDefaultGameAndEngine();
-const engine = resolveEngineDir(barDataDir, engineVersion);
-const sandbox = path.join(root, '.test-sandbox');
-fs.mkdirSync(sandbox, { recursive: true });
-const dir = fs.mkdtempSync(path.join(sandbox, 'siege-'));
-console.log(engineVersion, gameType, dir);
-
-const map = 'full_metal_plate_1.7.sd7';
-fs.mkdirSync(path.join(dir, 'maps'));
-fs.copyFileSync(path.join(barDataDir, 'maps', map), path.join(dir, 'maps', map));
-for (const name of ['packages', 'pool']) {
-  fs.symlinkSync(path.join(barDataDir, name), path.join(dir, name), 'dir');
-}
-for (const name of ['base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpanel.txt']) {
-  const src = path.join(engine, name);
-  if (fs.existsSync(src)) fs.cpSync(src, path.join(dir, name), { recursive: true, dereference: true });
-}
-
-const service = new MutatorService({ cacheDir: dir, mutatorsDirs: [path.join(root, 'mutators')] });
-const built = service.buildModeArchiveForGameType(SIEGE_MODE_PACK_ID, gameType, 'verify-siege', [], 'siege');
-const games = path.join(dir, 'games');
-fs.mkdirSync(games);
-fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);
-
+const coop = process.argv.includes('--multiplayer');
 // The observer lives in its own disposable archive above the actual mode pack.
-const observer = `
+const observer = coop ? fs.readFileSync(new URL('verify-siege-coop.lua', import.meta.url), 'utf8') : `
 function gadget:GetInfo()
     return {name = "Siege verifier", layer = 10000, enabled = true}
 end
@@ -76,6 +47,11 @@ function gadget:GameFrame(frame)
             and Spring.GetTeamResources(0, "energy") >= 10000, "starting resources")
         check(math.abs(get("raptorGracePeriod") - 60) < 1, "native one-minute grace")
         check(get("siege_next_wave") == "swarm", "swarm scheduled")
+        local flak = WeaponDefs[UnitDefNames.armflak.weapons[1].weaponDef]
+        local gunship = UnitDefNames.raptor_air_gunship_basic_t2_v1
+        local bomber = UnitDefNames.raptor_air_bomber_acid_t2_v1
+        check(flak.damages[gunship.armorType] > 1
+            and flak.damages[gunship.armorType] == flak.damages[bomber.armorType], "flak vs both air waves")
     elseif frame == 3000 then
         local hives = Spring.GetTeamUnitsByDefs(1, UnitDefNames.raptor_hive.id)
         check(#hives > 0 and Spring.GetUnitPosition(hives[1]) > Game.mapSizeX / 2, "native hives in the east")
@@ -125,21 +101,26 @@ function gadget:GameFrame(frame)
     end
 end
 `;
-fs.writeFileSync(path.join(games, 'observer.sdz'), buildDeterministicZip([
-  {
-    path: 'modinfo.lua',
-    data: Buffer.from(`return {
-      name="WR Siege Test", version="1", shortName="BYAR", game="Beyond All Reason",
-      shortGame="BYAR", modtype=1, depend={"${built.spec.gameType}"}
-    }`),
-  },
-  { path: 'luarules/gadgets/zzz_verify_siege.lua', data: Buffer.from(observer) },
-]));
+const { dir, engine } = siegeSandbox({ observer });
 
 const options = siegeModOptions({
   siege_grace: '1', siege_hp: '2', siege_economy: 'evolving', siege_waves: 'swarm', siege_support: '1',
   siege_queens: '2', siege_queen_hp: '1.5',
 });
+// BAR ignores the script rectangles when starting at fixed positions. Match the lobby's override.
+options.mapmetadata_startbox_override = startBoxes;
+let port = 0;
+if (coop) {
+  // Only the server can set the speed range in a dedicated match.
+  options.minspeed = '10';
+  options.maxspeed = '10';
+  const socket = dgram.createSocket('udp4');
+  socket.bind(0, '127.0.0.1');
+  await once(socket, 'listening');
+  port = socket.address().port;
+  socket.close();
+}
+const enemy = coop ? 2 : 1;
 // Pin the start positions so headless never waits for a mouse click.
 const script = `[GAME]{
   GameType=WR Siege Test 1;
@@ -148,30 +129,59 @@ const script = `[GAME]{
   FixedRNGSeed=4703;
   IsHost=1;
   HostIP=127.0.0.1;
-  HostPort=0;
-  MyPlayerName=Player;
+  HostPort=${port};
+  ${coop ? `[PLAYER1]{Name=Partner; Team=1; Spectator=0;}
+  [TEAM1]{TeamLeader=1; AllyTeam=0; Side=Cortex; StartPosX=1536; StartPosZ=8192;}` : 'MyPlayerName=Player;'}
   [PLAYER0]{Name=Player; Team=0; Spectator=0;}
-  [TEAM0]{TeamLeader=0; AllyTeam=0; Side=Armada; StartPosX=512; StartPosZ=2048;}
-  [TEAM1]{TeamLeader=0; AllyTeam=1; Side=Cortex; StartPosX=3584; StartPosZ=2048;}
+  [TEAM0]{TeamLeader=0; AllyTeam=0; Side=Armada; StartPosX=1536; StartPosZ=${coop ? 4096 : 6144};}
+  [TEAM${enemy}]{TeamLeader=0; AllyTeam=1; Side=Cortex; StartPosX=10752; StartPosZ=6144;}
   [ALLYTEAM0]{NumAllies=0; StartRectLeft=0; StartRectRight=0.25; StartRectTop=0; StartRectBottom=1;}
   [ALLYTEAM1]{NumAllies=0; StartRectLeft=0.75; StartRectRight=1; StartRectTop=0; StartRectBottom=1;}
-  [AI0]{Name=Hell Raptors; ShortName=RaptorsAI; Team=1; Host=0;}
+  [AI0]{Name=Hell Raptors; ShortName=RaptorsAI; Team=${enemy}; Host=0;}
   [MODOPTIONS]{${Object.entries(options).map(([key, value]) => `${key}=${value};`).join('\n')}}
 }`;
-const scriptPath = path.join(dir, 'script.txt');
-const config = path.join(dir, 'springsettings.cfg');
-fs.writeFileSync(scriptPath, script);
-fs.writeFileSync(config, 'LogFlush = 1\nSound = 0\n');
-const child = spawn(path.join(engine, 'spring-headless'), [
-  '--isolation-dir', dir, '--write-dir', dir, '--config', config, scriptPath,
-], { cwd: dir, stdio: 'ignore', timeout: 90000 });
-const [status] = await once(child, 'close');
-const log = path.join(dir, 'infolog.txt');
-const output = fs.readFileSync(log, 'utf8');
-const errors = /WR_SIEGE FAIL|LuaRules.*Error in|\bError\b.*(?:siege|raptor)|stack traceback|Fatal:/i;
-for (const line of output.split('\n')) {
-  if (line.includes('WR_SIEGE ') || errors.test(line)) console.log(line);
+const match = new AbortController();
+async function run(cwd, startScript, dedicated = false) {
+  const scriptPath = path.join(cwd, 'script.txt');
+  const config = path.join(cwd, 'springsettings.cfg');
+  fs.writeFileSync(scriptPath, startScript);
+  fs.writeFileSync(config, 'LogFlushLevel = 0\nInitialNetworkTimeout = 90\nSound = 0\n');
+  // Dedicated only accepts --isolation-dir and uses it as the write directory.
+  const child = spawn(path.join(engine, dedicated ? 'spring-dedicated' : 'spring-headless'), [
+    '--isolation-dir', cwd, ...(dedicated ? [] : ['--write-dir', cwd]), '--config', config, scriptPath,
+  ], { cwd, stdio: 'ignore', timeout: coop ? 240000 : 90000, signal: match.signal });
+  const [status, signal] = await once(child, 'close');
+  const log = path.join(cwd, 'infolog.txt');
+  const output = fs.readFileSync(log, 'utf8');
+  const errors = /WR_SIEGE FAIL|LuaRules.*Error in|\bError\b.*(?:siege|raptor)|stack traceback|Fatal:|sync error|desync detected|DESYNC WARNING.*does not match/i;
+  for (const line of output.split('\n')) {
+    if (line.includes('WR_SIEGE ') || errors.test(line)) console.log(line);
+  }
+  if (status !== 0 || errors.test(output) || (!dedicated && !output.includes('WR_SIEGE PASS'))) {
+    throw new Error(`Hell Raptors verification failed (${signal ?? 'exit ' + status}). See ${log}`);
+  }
+  return output;
 }
-if (status !== 0 || errors.test(output) || !output.includes('WR_SIEGE PASS')) {
-  throw new Error(`Hell Raptors verification failed. See ${log}`);
+
+if (!coop) {
+  await run(dir, script);
+} else {
+  const clients = ['Player', 'Partner'].map(name => {
+    const cwd = path.join(dir, name);
+    fs.mkdirSync(cwd);
+    for (const item of ['games', 'maps', 'base', 'fonts', 'packages', 'pool', 'luaui.lua', 'cmdcolors.txt', 'ctrlpanel.txt']) {
+      const src = path.join(dir, item);
+      if (fs.existsSync(src)) fs.symlinkSync(src, path.join(cwd, item));
+    }
+    return { cwd, script: `[GAME]{IsHost=0; HostIP=127.0.0.1; HostPort=${port}; MyPlayerName=${name};}` };
+  });
+  const [, left, right] = await Promise.all([
+    run(dir, script, true),
+    ...clients.map(client => run(client.cwd, client.script)),
+  ]).finally(() => match.abort());
+  if (!left.includes('WR_SIEGE local=0 team=0') || !right.includes('WR_SIEGE local=1 team=1')
+      || left.match(/WR_SIEGE PASS.*/)[0] !== right.match(/WR_SIEGE PASS.*/)[0]) {
+    throw new Error(`Client state mismatch. See ${dir}`);
+  }
+  console.log('PASS [Hell Raptors two-client co-op] Both clients agreed on the swarm and defender state.');
 }

@@ -11,6 +11,12 @@ Choose **Create lobby → Hell Raptors**. Play solo or invite friends to defend 
 3. Watch queen anger and the next bonus wave on the Hell Raptors panel. Drag its title to move it, collapse it with the minus button, or hover for the rules. Destroying hives can bring the queens out early.
 4. Kill every queen to win. Protect your commanders. Losing the last allied commander ends the defense.
 
+### A first defense on Full Metal Plate
+
+Spend the starting stockpile on power, metal extractors and construction capacity. An Armada Bot Lab can lead into advanced constructors, stronger extractors and fusion. Cover the approaches with radar, overlapping ground defenses and anti-air. Both gunships and bombers are vulnerable to flak. Coordinate with allies to cover the gaps between bases.
+
+Keep commanders behind the line. Their D-guns do little damage against queens. Mix weapon types as queens build resistance, and save a Repair charge for when several structures are damaged.
+
 ## Choosing a challenge
 
 | Preset | BAR difficulty | Queens | Starting modifiers |
@@ -31,4 +37,15 @@ The [NuttyB CE configurator](https://nuttyb-community.github.io/nuttyb/configura
 
 ## Verification
 
-Run `npm run verify:siege` with BAR and Full Metal Plate 1.7 installed. The isolated headless scenario uses fixed starts, a short grace period and early hive destruction to exercise the basic wave, both support powers and the two-queen victory condition. Use a full match for balance testing.
+Install BAR and Full Metal Plate 1.7. Run one scenario at a time. The scripts build the production mode pack, then layer test observers on top in isolated directories under `.test-sandbox/`. The observer code never ships with a match.
+
+| Command | Checks |
+| --- | --- |
+| `npm run verify:siege` | Shortened grace, flak damage, hives, swarm orders, health, both support powers and a forced two-queen victory |
+| `npm run verify:siege -- --multiplayer` | Dedicated server and two local headless clients, Armada and Cortex, with separate support actions and matching results |
+| `npm run verify:siege:graphics -- 1920` | 1080p Recoil window with a scripted ally, screenshots and input checks on the shipped widget. Use 1280 for 720p. |
+| `npm run verify:siege:balance -- normal 2 4703 standard` | Play to a natural result on the selected preset with a 120-minute game-time cutoff. A timeout is a failed run. |
+
+For balance runs, choose `easy`, `normal`, `hard`, `insane` or `evolving`, then 2 or 4 teams, a numeric seed and a `standard` or `advanced` defense. The test uses a single engine with separate allied Armada economies. Units cost their normal resources and use 80% of pooled construction capacity. Completed units fight normally. The simulation omits builder travel, unfinished structures, reclaim, repairs and human control. Treat results as comparisons between build orders and presets. A single run cannot establish a player win rate.
+
+The test records one sample per game minute and the final result in `summary.txt` under the printed run directory. The spawn count includes all Raptor units, including hives. Bonus kills count losses directly attributed to bonus-wave units.
