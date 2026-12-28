@@ -56,6 +56,10 @@ npm run verify:factions -- --grid
 
 The classic run loads all registered factions, checks their mappings against BAR and walks each commander's build tree for missing buildings. Both runs select the Dust Column Marshal and Worker, train a unit and start a Motor Pool. Inspect the screenshots under the printed isolated profile. Also select your own commander and land, air and naval constructors. Check their first page against the vanilla equivalent, switch builders and place a factory. Verify that stock menus have no extra buttons.
 
+## Check hitboxes before tuning damage
+
+Recoil adds collision offsets to the S3O midpoint. For a ground unit whose collision box should begin at ground level, set its vertical offset to half the collision height minus the model midpoint Y. A 33-unit box centered at 16.5 needs zero offset. Adding another 16 units can let a level shot pass under a tank and deal only splash damage. Check the world-space bottom in Recoil, then compare direct hits against a stationary stock target at short and long range. See [the Dust Column observer](../scripts/verify-column-ballistics.lua) for a raised control and inherited variants.
+
 ## Acceptance checks
 
 Run from the new worktree. Install workspace dependencies first. Use only isolated engine write directories inside .test-sandbox. Never edit a BAR installation.

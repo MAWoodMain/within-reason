@@ -41,13 +41,18 @@ The first two runs check all four spawns, then issue real factory orders. The pi
 
 ## Playtest baseline
 
-Use these scenarios individually. Only the last one opens a window. Leave the game in control until it exits.
+Use these scenarios individually. The last two open a window. Leave the game in control until it exits.
 
 ```sh
 npm run verify:factions -- --opening
 npm run verify:factions -- --solar
 npm run verify:factions -- --duels
 npm run verify:factions -- --focus
+npm run verify:factions -- --ballistics
+npm run verify:factions -- --mixed
+npm run verify:factions -- --coast
+npm run verify:factions -- --pushes
+npm run verify:factions -- --classic
 npm run verify:factions -- --grid
 ```
 
@@ -60,18 +65,44 @@ Measured on Full Metal Plate 1.7 with Recoil 2026.09.03 and BAR test-32317-cc6cd
 
 The extra panels delay the Arsenal but get the Marauder out 23 seconds sooner. Energy pressure samples low reserves and unsatisfied demand every five frames. Production orders are mostly serial, with no injected income or instant construction. Metal spot yields will differ on other maps.
 
-Each combat scenario mirrors seven formations. Teams have metal budgets within 4%, clear sight and no outside assistance. The first test targets the nearest enemy. The second focuses one enemy at a time. The ranges below cover the winning side's remaining health as a share of the entire formation's starting health across all four trials.
+### Collision and combat
 
-| Matchup | Winner in all four trials | Remaining health |
-| --- | --- | ---: |
-| 5 Technicals vs 5 corgator | corgator | 35–58% |
-| 5 Scorpions vs 4 corraid | Scorpions | 51–64% |
-| 8 Marauders vs 5 correap | Marauders | 70–75% |
-| 3 Iron Caravans vs 8 corkarg | corkarg | 56–62% |
-| 8 Kilns vs 9 armvang | armvang | 10–34% |
-| 4 Quad Cannons vs 3 armbrawl | Quad Cannons | 15–52% |
-| 2 corsent vs 3 armbrawl | corsent | 77–85% |
+The original pack added half a unit's height to an already elevated S3O midpoint. This left the bottoms of the Scorpion and Marauder collision boxes 16 units above ground. The ballistics test runs 48 shooting lanes and checks the bottom of all 16 legacy models plus the Worker and Engineer. At 310 range, corraid scored 58/58 full hits on a stationary Scorpion. At 365 range, correap scored 87/87 on a stationary Marauder. The raised controls scored zero full hits at these distances, dealing only 37% and 32% of nominal damage. The correction changes collision offsets only.
 
-These results flag the Marauder's strength and Iron Caravan's vulnerability for mixed-army testing. The Technical's speed, different factory investments, terrain, repair, scouting and raiding are outside this comparison. No combat values were changed in this pass.
+The duels and focus tests mirror seven formations with metal budgets within 4%, clear sight and no outside assistance. Each cell reports two trials after the collision correction. Percentages are the winner's remaining health divided by its starting formation health.
 
-The graphical test selects the Marshal, Barracks and Worker in LuaUI, reads their visible grid cells, issues orders using those IDs and checks actual construction progress. It also checks the F9 reporter for faction errors and saves four PNG captures under the isolated profile's screenshots directory. It exercises the engine's selection and order APIs without physical mouse input.
+| Matchup | Nearest enemy | Focus fire |
+| --- | --- | --- |
+| 5 Technicals vs 5 corgator | corgator 35–36% | corgator 56–60% |
+| 5 Scorpions vs 4 corraid | corraid 34–35% | corraid 33–39% |
+| 8 Marauders vs 5 correap | Marauders 24–26% | correap 7% once, one timeout |
+| 3 Iron Caravans vs 8 corkarg | corkarg 57% | corkarg 60% |
+| 8 Kilns vs 9 armvang | armvang 10% | armvang 34% |
+| 4 Quad Cannons vs 3 armbrawl | Quad Cannons 35–36% | Quad Cannons 22–45% |
+| 2 corsent vs 3 armbrawl | corsent 71–84% | corsent 76–84% |
+
+Before the correction the Scorpions and Marauders won all four trials each with 51–64% and 70–75% health left. In the new focus-fire timeout, both sides had one vehicle left at 100 seconds, with 1% vs 5.8% formation health.
+
+### Mixed forces and naval strikes
+
+The mixed test uses normal vision and fight orders. Each composition starts 320 and 1,120 units apart, with sides swapped for each distance. Against the same Cortex formation at each tier, the Dust armor formations won 0/4 at T1, 4/4 at T2 and 0/4 at T3. The three mixed variants lost all twelve trials. At T2, replacing three Marauders with four Rocket Buggies dropped the average surviving metal margin from +26 to −35 percentage points at close range and +25 to −53 at long range. Survivors count in proportion to remaining health. These frontal attacks do not measure kiting, flanking or repairs.
+
+The coast test runs four 40-second attacks on stationary Cortex battleships on Supreme Isthmus v2.1. Without an escort, the Gull and Titan dealt 41.25 and 29.68 damage per second per 100 metal. With a corarch escort, the Gull died before landing a hit and the Titan scored one hit before dying. Test larger bombing groups and moving targets before adjusting the Gull.
+
+### Five-faction vehicle openings
+
+The pushes test starts five normal economies with two local clients. Each commander builds four extractors, six solar generators and a vehicle factory. The factory queues a scout followed by tanks. At minutes 2, 3, 4 and 5 the test records completed vehicles. It then recreates those forces in isolated, mirrored lanes and gives fight orders with normal vision. Each snapshot produces eight fights, one from each side against each of four opponents. The scripted force mix is fixed and reflects differences in production cost. The two clients report the same simulation.
+
+| Faction | First tank | Tanks at minutes 2 / 3 / 4 / 5 | Completed vehicle metal at 5 minutes |
+| --- | ---: | --- | ---: |
+| Armada | 103.33 s | 1 / 4 / 7 / 10 | 2,281 |
+| Cortex | 106.17 s | 1 / 3 / 6 / 9 | 2,141 |
+| Legion | 119.17 s | 1 / 3 / 5 / 7 | 2,123 |
+| Order | 122.00 s | 0 / 3 / 6 / 9 | 2,244 |
+| Dust Column | 123.67 s | 0 / 4 / 8 / 12 | 2,340 |
+
+Dust won two of 32 fights, both against the Order at two minutes when its 120-metal Technical faced a 39-metal Courier. It lost all 24 fights with tanks present. Even the largest five-minute army by metal struggled in direct engagements. Compare a tank-first opening without the Technical and test flanking before adjusting Scorpion cost or firepower. The mirrored results describe this one opening on open ground. They are not estimates of multiplayer win rates.
+
+### Rendered menus
+
+The classic and grid tests select the Marshal, Barracks and Worker in LuaUI, issue build orders and check construction progress. Each checks the F9 reporter for faction errors and saves four PNG captures under the isolated profile's screenshots directory. These tests use engine selection and order APIs without physical mouse input. See the [faction guide](../../../docs/CUSTOM_FACTION_AGENT_GUIDE.md#keep-basic-buildings-easy-to-find-in-both-menus) for the two menu configurations.

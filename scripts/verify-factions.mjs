@@ -1,7 +1,7 @@
 // npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy|--duels|--focus|--opening|--solar|--grid|--classic|--ballistics|--mixed|--coast]
 // The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster|--psions,
 // --both [--picker], or --balance.
-// Comparative trials: --matchups, --openings, --dogfights, --raids or --broadsides.
+// Comparative trials: --matchups, --openings, --pushes, --dogfights, --raids or --broadsides.
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,8 +28,9 @@ const picker = process.argv.includes('--picker');
 const columnOnly = ['duels', 'focus', 'opening', 'solar', 'grid', 'classic', 'ballistics', 'mixed', 'coast'];
 const scenario = [...columnOnly, 'roster', 'sea', 'air', 'combat', 'strategy', 'fleet', 'psions'].find(name => process.argv.includes('--' + name));
 const args = process.argv.slice(2);
-const trial = ['matchups', 'openings', 'dogfights', 'raids', 'broadsides'].find(name => args.includes('--' + name));
-const both = process.argv.includes('--both') || trial === 'openings';
+const trial = ['matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides'].find(name => args.includes('--' + name));
+const pushes = trial === 'pushes';
+const both = process.argv.includes('--both') || trial === 'openings' || pushes;
 const balance = process.argv.includes('--balance');
 const votive = !!trial || both || balance || process.argv.includes('--votive');
 const sea = trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
@@ -43,7 +44,8 @@ if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length
 const classic = scenario === 'classic';
 const graphical = scenario === 'grid' || classic;
 const observer = { focus: 'duels', solar: 'opening', classic: 'grid' }[scenario] ?? scenario;
-const observerFile = trial ? `verify-votive-${trial}.lua`
+const observerFile = pushes ? 'verify-votive-openings.lua'
+  : trial ? `verify-votive-${trial}.lua`
   : balance ? 'verify-votive-balance.lua'
   : votive && scenario && scenario !== 'sea' ? 'verify-votive-' + scenario + '.lua'
   : votive ? 'verify-votive.lua'
@@ -92,6 +94,10 @@ const games = path.join(dir, 'games');
 fs.mkdirSync(games);
 fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);
 const testArchive = buildDeterministicZip([
+  ...(pushes ? [{
+    path: 'luarules/configs/zzz_verify_pushes.lua',
+    data: fs.readFileSync(new URL('verify-column-pushes.lua', import.meta.url)),
+  }] : []),
   ...(multiple || (both && picker) ? [{
     path: 'luarules/configs/zzz_verify_picker.lua',
     data: fs.readFileSync(new URL('verify-faction-picker.lua', import.meta.url)),
@@ -105,7 +111,7 @@ const testArchive = buildDeterministicZip([
   },
   {
     path: graphical ? 'luaui/widgets/zzz_verify_grid.lua' : 'luarules/gadgets/zzz_verify_factions.lua',
-    data: Buffer.from(`local scenario = "${scenario ?? 'start'}"\n` +
+    data: Buffer.from(`local scenario = "${scenario ?? trial ?? 'start'}"\n` +
       fs.readFileSync(new URL(observerFile, import.meta.url), 'utf8')),
   },
 ]);
@@ -139,7 +145,7 @@ const script = `[GAME]{
   GameType=WR Factions Test 1;
   MapName=${sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=3;
-  ${['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
+  ${pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=${port};
