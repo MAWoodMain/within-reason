@@ -865,7 +865,7 @@ describe('RoomManager & HTTP/WS API', () => {
   });
 
   it('serves static files and SPA fallback when staticDir exists without crashing Express 5', async () => {
-    const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-static-'));
+    const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), '.within-reason-static-'));
     cleanups.push(async () => {
       fs.rmSync(tmpStatic, { recursive: true, force: true });
     });

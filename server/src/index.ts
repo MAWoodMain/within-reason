@@ -2821,7 +2821,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       }
       const indexFile = path.join(staticDir, 'index.html');
       if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
+        res.sendFile('index.html', { root: staticDir });
         return;
       }
       next();
