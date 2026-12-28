@@ -5,7 +5,7 @@ return {
     canmove=true, canpatrol=true, speed=85, turnrate=495,
     footprintx=3, footprintz=3, movementclass="TANK3",
     maxacc=0.095, maxdec=0.22, maxslope=14, maxwaterdepth=10,
-    collisionvolumetype="Box", collisionvolumeoffsets="0 16 0",
+    collisionvolumetype="Box", collisionvolumeoffsets="0 0 0",
     collisionvolumescales="32 33 41",
     sightdistance=370,
     explodeas="mediumExplosionGeneric",

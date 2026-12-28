@@ -4,7 +4,7 @@ return {
     metalcost=390, energycost=5460, buildtime=7800, health=2000,
     footprintx=4, footprintz=4, yardmap="oooo oooo oooo oooo",
     maxslope=14, maxwaterdepth=0, sightdistance=730, firestate=2,
-    collisionvolumetype="CylY", collisionvolumeoffsets="0 10 0",
+    collisionvolumetype="CylY", collisionvolumeoffsets="0 -2 0",
     collisionvolumescales="54 20 54",
     explodeas="mediumBuildingExplosionGeneric", selfdestructas="mediumBuildingExplosionGenericSelfd",
     customparams={techlevel=1, unitgroup="weapon",model_author="Dust Column"},

@@ -72,6 +72,7 @@ font = lib._load_font(19, True)
 
 
 def create(k, row):
+    # Collision offsets are relative to the S3O midpoint. Keep the base on the ground.
     name, c, hp, speed, r, d, n, reload, splash = row
     uid = "zzz_dust_" + name.lower().replace(" ", "_")
     folder = units / uid
@@ -229,7 +230,7 @@ def create(k, row):
     canmove=true, canpatrol=true, speed={speed}, turnrate={1400 if foot else 495},
     footprintx={size}, footprintz={size}, movementclass="{'BOT' if foot else 'TANK'}{size}",
     maxacc={.3 if foot else .095}, maxdec=0.22, maxslope={30 if foot else 14}, maxwaterdepth=10,
-    collisionvolumetype="Box", collisionvolumeoffsets="0 {height//2} 0",
+    collisionvolumetype="Box", collisionvolumeoffsets="0 0 0",
     collisionvolumescales="{width} {height} {width if foot else 41}",
     sightdistance={520 if k in (5,7) else 370},
     explodeas="{'smallExplosionGeneric' if foot else 'mediumExplosionGeneric'}",

@@ -1,4 +1,4 @@
-// npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy|--duels|--focus|--opening|--solar|--grid]
+// npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy|--duels|--focus|--opening|--solar|--grid|--ballistics|--mixed|--coast]
 // The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster|--psions,
 // --both [--picker], or --balance.
 // Comparative trials: --matchups, --openings, --dogfights, --raids or --broadsides.
@@ -25,14 +25,14 @@ const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir })
 const engine = resolveEngineDir(barDataDir, engineVersion);
 const multiple = process.argv.includes('--multiple');
 const picker = process.argv.includes('--picker');
-const columnOnly = ['duels', 'focus', 'opening', 'solar', 'grid'];
+const columnOnly = ['duels', 'focus', 'opening', 'solar', 'grid', 'ballistics', 'mixed', 'coast'];
 const scenario = [...columnOnly, 'roster', 'sea', 'air', 'combat', 'strategy', 'fleet', 'psions'].find(name => process.argv.includes('--' + name));
 const args = process.argv.slice(2);
 const trial = ['matchups', 'openings', 'dogfights', 'raids', 'broadsides'].find(name => args.includes('--' + name));
 const both = process.argv.includes('--both') || trial === 'openings';
 const balance = process.argv.includes('--balance');
 const votive = !!trial || both || balance || process.argv.includes('--votive');
-const sea = trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet';
+const sea = trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
 const flags = trial ? ['--' + trial] : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
 if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length ||
     (votive && columnOnly.includes(scenario)) || (multiple && args.length !== 1) || ((both || balance) && args.includes('--votive')) ||
@@ -138,7 +138,7 @@ const script = `[GAME]{
   GameType=WR Factions Test 1;
   MapName=${sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=3;
-  ${observer === 'duels' ? 'FixedRNGSeed=1;' : ''}
+  ${['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=${port};
@@ -159,7 +159,7 @@ async function run(profile, game) {
   ].join('\n'));
   const child = spawn(path.join(engine, graphical ? 'spring' : 'spring-headless'), [
     '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
-  ], { cwd: profile, stdio: 'ignore', timeout: graphical || trial ? 240000 : balance ? 145000 : 90000 });
+  ], { cwd: profile, stdio: 'ignore', timeout: graphical || trial || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');
