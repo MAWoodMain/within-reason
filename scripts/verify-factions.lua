@@ -6,6 +6,12 @@ if not gadgetHandler:IsSyncedCode() then
     local sent
     function gadget:Update()
         if sent or Spring.GetGameFrame() > 0 then return end
+        if UnitDefNames.zzz_fixture_commander then
+            sent = true
+            local ok, err = pcall(VFS.Include("luarules/configs/zzz_verify_picker.lua"))
+            if not ok then Spring.Echo("WR_FACTIONS FAIL picker", err) end
+            return
+        end
         local side = select(5, Spring.GetTeamInfo(0, false))
         if side:lower() == "cortex" then
             sent = true
@@ -35,7 +41,10 @@ local function canBuild(builder, name)
 end
 
 local function verifyStarts()
-    for i, name in ipairs({"zzz_column_marshal", "armcom", "corcom", "legcom"}) do
+    local commanders = {"zzz_column_marshal", "armcom", "corcom", "legcom"}
+    local fixture = UnitDefNames.zzz_fixture_commander
+    if fixture then commanders[5] = fixture.name end
+    for i, name in ipairs(commanders) do
         local team = i - 1
         local side = select(5, Spring.GetTeamInfo(team, false))
         local units = Spring.GetTeamUnitsByDefs(team, UnitDefNames[name].id)
@@ -49,6 +58,9 @@ local function verifyStarts()
     check(UnitDefNames.zzz_column_marshal.customParams.iscommander, "commander death rules")
     local valid = "|" .. Spring.GetTeamRulesParam(0, "validStartUnits") .. "|"
     check(valid:find("|" .. UnitDefNames.zzz_column_marshal.id .. "|", 1, true), "missing picker entry")
+    if fixture then
+        check(valid:find("|" .. fixture.id .. "|", 1, true), "missing second picker entry")
+    end
     for _, name in ipairs({"armlab", "corlab", "leglab"}) do
         check(not canBuild(name,"zzz_dust_rebel"), name .. " gained infantry")
     end

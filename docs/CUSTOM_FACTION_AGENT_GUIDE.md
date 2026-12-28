@@ -1,6 +1,6 @@
 # Adding a playable faction
 
-Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUIDE.md) first. Use a separate worktree for each faction. While the framework is awaiting integration, fetch both origin/master and origin/codex/faction-test-7c9e. Start your new branch from the latter and merge the latest origin/master into your own worktree. After the framework lands, start from master. Never work directly on another faction's branch.
+Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUIDE.md) first. Use a separate worktree for each faction. Start from the latest origin/master and keep each faction on its own branch. Never work directly on another faction's branch.
 
 ## First playable milestone
 
@@ -20,10 +20,10 @@ Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUI
 ## Shared integration points
 
 - The commander ID in enabledCustomUnits is the opt-in and persists in presets. enabledFactions and FactionChoice derive from the registry. The Standard web and desktop lobby use ModOptionsPanel and RosterBoard. Avoid adding hard-coded side buttons or a maximum side count.
-- RoomManager validates human choices and reconciles disabled sides. Replay sanitization recognizes registered names. Bots and Random retain stock behavior. This path does not add AI strategies, Tier Start blueprints or independent offline/LAN support.
+- RoomManager validates human choices and reconciles disabled sides. Replay sanitization recognizes registered names. Bots and Random retain stock behavior. When extra factions are enabled, the launch plan disables Quick Start because BAR only has stock opening blueprints. The stored lobby preference survives. Test with Commander Drones and Evolving Commanders off. Those optional rules rely on stock IDs and require separate integration. This path does not add AI strategies, Tier Start blueprints or independent offline/LAN support.
 - MutatorService.appendResolvedUnitEntries composes one deterministic archive, preserving Armada, Cortex, Random and Legion in that order before appending enabled sides in registry order. Never rely on a fixed custom side index. Identical asset paths with different contents are an error.
 - [The synced gadget](../mutators/features/factions/luarules/gadgets/zzz_wr_factions.lua) restores lobby choices after BAR initializes, adds commanders to validStartUnits and handles human changeStartUnit messages until GameStart. Keep the stock spawn process. Spawning a second commander breaks game-end and commander tracking.
-- BAR's stock pregame widget derives its label and tooltip from the first three letters of a commander ID. All custom IDs begin with zzz. The lobby uses full names. Check the in-game icons and labels together before shipping a second faction. Do not redefine the shared zzz translation in another pack.
+- With one extra faction, the composer supplies the native BAR picker's three-letter zzz translation using the first word of the faction name (skipping a leading The) and the commander's catalog description. With multiple extras the composer ships [a paginated picker](../mutators/features/factions/luaui/widgets/gui_factionpicker.lua) instead. It reads full names from wr_faction and uses the same start-unit messages as BAR. Keep zzz translations out of individual packs. Check every faction has a distinct commander icon.
 
 ## Acceptance checks
 
@@ -36,8 +36,11 @@ npm run validate:units
 npm test
 npm run verify:factions
 npm run verify:factions -- --picker
+npm run verify:factions -- --multiple
 ```
 
-The last two are Dust Column regressions on Full Metal Plate 1.7 with local BAR, Recoil and stable BARb. The picker test sends the selection message. It does not click a rendered button. For your new side, extend [the harness](../scripts/verify-factions.mjs) and its observer with the new commander ID, side, commands and expected spawns. Keep existing scenarios passing. For two custom humans, use distinct player/team records and confirm each team receives its own commander. Use actual production orders and check a builder can leave the factory. Verify menu reachability, income, weapon hits, naval placement and at least one advanced production route. Inspect infolog.txt for missing assets and Lua errors.
+The last three are Dust Column regressions on Full Metal Plate 1.7 with local BAR, Recoil and stable BARb. The picker test sends the selection message. The multiple test launches two isolated clients over loopback, adds a temporary self-contained commander to the process registry and runs a five-side game with three stock opponents. It checks both labels and sends picker clicks through the real widget using simulated drawing calls. Inspect the rendered client separately for spacing. The temporary faction never enters player matches.
+
+For your new side, extend [the harness](../scripts/verify-factions.mjs) and its observer with the new commander ID, side, commands and expected spawns. Keep existing scenarios passing. For two custom humans, use distinct player/team records and confirm each team receives its own commander. Use actual production orders and check a builder can leave the factory. Verify menu reachability, income, weapon hits, naval placement and at least one advanced production route. Inspect infolog.txt for missing assets and Lua errors.
 
 Extend server/tests/mutatorService.test.ts for private versus shared content, server/tests/customRoomApi.test.ts for selection, disabled-side fallback and launch, and web/tests/customLobby.test.ts for simultaneous toggles and slot choices. Test no extras, each alone and both together. Check stock build menus stay clean. Add a player-facing CHANGELOG.md entry and share early multi-angle previews for feedback. Keep balance claims separate from smoke tests with boosted resources.

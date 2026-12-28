@@ -11,7 +11,14 @@ local timeout = 10500
 if not gadgetHandler:IsSyncedCode() then
     local sent
     function gadget:Update()
-        if sent or Spring.GetGameFrame() > 0 or Spring.GetMyPlayerID() ~= 0 then return end
+        if sent or Spring.GetGameFrame() > 0 then return end
+        if VFS.FileExists("luarules/configs/zzz_verify_picker.lua") then
+            sent = true
+            local check = VFS.Include("luarules/configs/zzz_verify_picker.lua")
+            local ok, err = pcall(check, "The Order of the Last Toll", "Dust Column", UnitDefNames[commander])
+            if not ok then Spring.Echo("WR_FACTIONS FAIL picker", err) end
+            return
+        end
         local side = select(5, Spring.GetTeamInfo(0, false))
         if side:lower() == "cortex" then
             sent = true

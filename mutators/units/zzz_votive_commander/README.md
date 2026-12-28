@@ -6,7 +6,7 @@ Each suit of powered armor carries a tuning fork cut from the hull of that first
 
 ## Take command
 
-In a Standard lobby, turn Tier Start off, enable **The Order of the Last Toll** under **Extra factions** and choose it on your player slot. The Order has its own production tree. Bots and Random still use the stock factions.
+In a Standard lobby, turn Tier Start, Commander Drones and Evolving Commanders off, enable **The Order of the Last Toll** under **Extra factions** and choose it on your player slot. The Order has its own production tree. Bots and Random still use the stock factions.
 
 1. Send the **High Cantor** to build a **Tithe** on a metal spot and a **Solar Shrine** for power. Add more as you expand.
 2. Build a **Chapel** with room in front for troops to march out. Train a **Deacon** to build advanced facilities, then send a **Runner** to find the enemy.
@@ -46,6 +46,6 @@ npm run verify:factions -- --both --picker
 npm run verify:factions -- --balance
 ```
 
-The production checks supply resources to exercise factories and weapons. The two-player runs connect separate headless clients on loopback. The picker checks send the selection message directly. In BAR's pregame picker, look for the High Cantor portrait under Custom. The stock widget uses a shared three-letter key for all custom commanders.
+The production checks supply resources to exercise factories and weapons. The two-player runs connect separate headless clients on loopback. The solo picker check sends the selection message directly. The two-player picker check simulates drawing and clicks inside the packaged widget. Look for Order in the stock pregame picker and the full faction name when several extra factions are enabled.
 
 The balance run uses normal starting resources on Full Metal Plate 1.7. It measures an opening through the first Toller, then spawns separate combat trials. The AA and artillery tests use spotted targets with return fire disabled. These results depend on the map and game version.

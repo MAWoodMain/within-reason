@@ -16,7 +16,7 @@ yards = {
     'wharf': ('Wharf', 'Builds patrol boats, construction tugs and submarines'),
     'drydock': ('Drydock', 'Builds capital ships, advanced submarines and construction barges'),
 }
-units = {'factions': {'zzz': 'Dust'}, 'names': {}, 'descriptions': {}}
+units = {'names': {}, 'descriptions': {}}
 for suffix, (name, description) in yards.items():
     units['names']['zzz_column_' + suffix] = name
     units['descriptions']['zzz_column_' + suffix] = description
@@ -26,6 +26,4 @@ for file in ['air', 'base', 'heavy', 'navy', 'strategy', 'support']:
     for key in ('names', 'descriptions'):
         assert not units[key].keys() & data[key].keys()
         units[key].update(data[key])
-tooltip = 'Dust Column combines fast raiders, improvised aircraft, salvage fleets and long-range siege weapons.'
-target.write_text(json.dumps({'units': units, 'ui': {'factionPicker': {'factions': {'zzz': tooltip}}}},
-                             indent=2, ensure_ascii=False) + '\n')
+target.write_text(json.dumps({'units': units}, indent=2, ensure_ascii=False) + '\n')

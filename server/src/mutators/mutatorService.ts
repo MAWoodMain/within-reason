@@ -2023,8 +2023,9 @@ export class MutatorService {
         }
         for (const [relPath, data] of unitEntriesMap.entries()) {
           if (
-            // The composer generates one side list from the enabled commanders.
-            (relPath === 'gamedata/sidedata.lua' && CUSTOM_FACTIONS.some(f => f.commander === entry.unit.id)) ||
+            // The composer generates side lists and picker labels from the enabled commanders.
+            (['gamedata/sidedata.lua', 'language/en/zzz_faction_picker.json'].includes(relPath) &&
+              CUSTOM_FACTIONS.some(f => f.commander === entry.unit.id)) ||
             relPath === 'language/en/zzz_within_reason_custom_units.json' ||
             relPath === 'luarules/gadgets/zzz_mutator_buildoptions.lua'
           ) {
@@ -2307,7 +2308,18 @@ export class MutatorService {
       const dir = this.resolveFeatureDir('factions');
       if (!dir) throw new Error('Missing factions feature pack');
       for (const file of collectSafeFeatureFiles(dir, 'factions')) {
+        // BAR keys labels on the first three letters of a commander ID.
+        // Keep its native picker unless several sides would share a label.
+        if (factions.length === 1 && file.path === 'luaui/widgets/gui_factionpicker.lua') continue;
         setEntryChecked(file.path, file.data);
+      }
+      if (factions.length === 1) {
+        const faction = factions[0];
+        const commander = resolvedUnits.find(({ unit }) => unit.id === faction.commander)!;
+        setEntryChecked('language/en/zzz_faction_picker.json', Buffer.from(JSON.stringify({
+          units: { factions: { zzz: faction.name.replace(/^The +/i, '').split(' ')[0] } },
+          ui: { factionPicker: { factions: { zzz: commander.unit.description } } },
+        })));
       }
       // BARb and the engine rely on the original four side indices.
       const sides = [

@@ -4769,6 +4769,10 @@ export class RoomManager {
           .join(','),
       );
       modOptions.quick_start = 'disabled';
+    } else if (enabledFactions(custom).length) {
+      // BAR deducts the pregame budget from everyone, but only has blueprints
+      // for stock commanders. Leave the host's stored preference untouched.
+      modOptions.quick_start = 'disabled';
     }
 
     // BAR normally starts each alliance's draft independently. Send the full

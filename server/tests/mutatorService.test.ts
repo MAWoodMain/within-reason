@@ -93,6 +93,12 @@ it.each([
 
   expect(paths.includes('luarules/gadgets/zzz_wr_factions.lua')).toBe(dust || votive);
   expect(paths.includes('gamedata/sidedata.lua')).toBe(dust || votive);
+  expect(paths.includes('luaui/widgets/gui_factionpicker.lua')).toBe(dust && votive);
+  expect(paths.includes('language/en/zzz_faction_picker.json')).toBe(dust !== votive);
+  if (dust !== votive) {
+    const picker = JSON.parse(read('language/en/zzz_faction_picker.json'));
+    expect(picker.units.factions.zzz).toBe(dust ? 'Dust' : 'Order');
+  }
   if (dust || votive) {
     const rows = read('gamedata/sidedata.lua').matchAll(/name\s*=\s*"([^"]+)",\s*startunit\s*=\s*"([^"]+)"/g);
     expect(Array.from(rows, ([, name, start]) => [name, start])).toEqual([

@@ -1,6 +1,6 @@
-// npm run verify:factions [-- --picker|--roster|--sea|--air|--combat|--strategy]
+// npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy]
 // The Order of the Last Toll: --votive [--picker] [--sea], --both [--picker], or --balance.
-// --both connects a second headless player in a separate private Recoil profile.
+// Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -8,6 +8,7 @@ import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
+import { CUSTOM_FACTIONS } from '@within-reason/shared';
 import { MutatorService } from '../server/dist/src/mutators/mutatorService.js';
 import { buildDeterministicZip } from '../server/dist/src/mutators/zipBuilder.js';
 import { ModOptionsCatalogService } from '../server/dist/src/catalog/modOptionsParser.js';
@@ -20,13 +21,18 @@ const dir = fs.mkdtempSync(path.join(sandbox, 'factions-'));
 const barDataDir = resolveDefaultBarDataDir();
 const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir }).resolveDefaultGameAndEngine();
 const engine = resolveEngineDir(barDataDir, engineVersion);
+const multiple = process.argv.includes('--multiple');
 const picker = process.argv.includes('--picker');
 const scenario = ['roster', 'sea', 'air', 'combat', 'strategy'].find(name => process.argv.includes('--' + name));
 const both = process.argv.includes('--both');
 const balance = process.argv.includes('--balance');
 const votive = both || balance || process.argv.includes('--votive');
 const sea = scenario === 'sea';
-if ((votive && scenario && (!sea || both || balance)) || (balance && (both || picker)) || (!votive && picker && scenario)) {
+const args = process.argv.slice(2);
+const flags = ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
+if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length ||
+    (multiple && args.length !== 1) || ((both || balance) && args.includes('--votive')) ||
+    (votive && scenario && (!sea || both || balance)) || (balance && (both || picker)) || (!votive && picker && scenario)) {
   throw new Error('Select one faction test scenario. See usage in scripts/verify-factions.mjs');
 }
 const observerFile = balance ? 'verify-votive-balance.lua'
@@ -47,18 +53,39 @@ for (const name of ['AI', 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpa
   if (fs.existsSync(src)) fs.cpSync(src, path.join(dir, name), { recursive: true, dereference: true });
 }
 
-const service = new MutatorService({ cacheDir: dir, mutatorsDirs: [path.join(root, 'mutators')] });
+const mutatorsDirs = [path.join(root, 'mutators')];
+const unitIds = votive ? ['zzz_votive_commander'] : [];
+if (!votive || both) unitIds.push('zzz_column_marshal');
+if (multiple) {
+  // Exercise two registrations in this process only. The fixture never enters the real catalog.
+  const commander = 'zzz_fixture_commander';
+  const fixture = path.join(dir, 'fixture');
+  const pack = path.join(fixture, 'units', commander);
+  fs.mkdirSync(path.join(pack, 'units'), { recursive: true });
+  fs.writeFileSync(path.join(pack, 'unit.json'), JSON.stringify({
+    id: commander, name: 'Test faction', description: 'Temporary commander for the multi-side test',
+    kind: 'unit', category: 'experimental', group: 'Factions', modes: ['standard'],
+  }));
+  fs.writeFileSync(path.join(pack, 'units', commander + '.lua'), `local unit = VFS.Include("units/corcom.lua").corcom
+unit.customparams.wr_faction = "Fixture"
+return { zzz_fixture_commander = unit }
+`);
+  CUSTOM_FACTIONS.push({ name: 'Fixture', commander, group: null });
+  unitIds.unshift(commander);
+  mutatorsDirs.push(fixture);
+}
+const service = new MutatorService({ cacheDir: dir, mutatorsDirs });
 const built = service.buildStandardMutatorForGameType({
-  unitIds: [
-    ...(!votive || both ? ['zzz_column_marshal'] : []),
-    ...(votive ? ['zzz_votive_commander'] : []),
-  ],
-  baseGameType: gameType, roomId: 'factions', gameMode: 'standard',
+  unitIds, baseGameType: gameType, roomId: 'factions', gameMode: 'standard',
 });
 const games = path.join(dir, 'games');
 fs.mkdirSync(games);
 fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);
 const observer = buildDeterministicZip([
+  ...(multiple || (both && picker) ? [{
+    path: 'luarules/configs/zzz_verify_picker.lua',
+    data: fs.readFileSync(new URL('verify-faction-picker.lua', import.meta.url)),
+  }] : []),
   {
     path: 'modinfo.lua',
     data: Buffer.from(`return {
@@ -74,22 +101,22 @@ const observer = buildDeterministicZip([
 fs.writeFileSync(path.join(games, 'test.sdz'), observer);
 
 const bot = scenario || votive ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
-const first = picker ? 'Cortex' : votive ? 'The Order of the Last Toll' : 'Dust Column';
+const first = picker || multiple ? 'Cortex' : votive ? 'The Order of the Last Toll' : 'Dust Column';
 const sides = scenario || balance ? [first, 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
 if (both) sides.push('Dust Column');
 const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
+if (multiple) sides.push('Fixture');
+const twoPlayers = multiple || both;
 const teams = sides.map((side, i) => {
-  const guest = both && i === sides.length - 1;
-  const player = guest ? `[PLAYER1]{Name=Guest; Team=${i}; Spectator=0;}`
-    : i ? `[AI${i - 1}]{Name=Bot${i}; ${bot} Team=${i}; Host=0;}` : '';
   const [x, z] = starts[sides.length === 2 && i ? 2 : i];
+  const ai = i && i !== 4 ? `[AI${i - 1}]{Name=Bot${i}; ${bot} Team=${i}; Host=0;}` : '';
   return `
-  [TEAM${i}]{TeamLeader=${guest ? 1 : 0}; AllyTeam=${i}; Side=${side}; StartPosX=${x}; StartPosZ=${z};}
+  [TEAM${i}]{TeamLeader=${i === 4 ? 1 : 0}; AllyTeam=${i}; Side=${side}; StartPosX=${x}; StartPosZ=${z};}
   [ALLYTEAM${i}]{NumAllies=0;}
-  ${player}`;
+  ${ai}`;
 });
 let port = 0;
-if (both) {
+if (twoPlayers) {
   const socket = createSocket('udp4');
   socket.bind(0, '127.0.0.1');
   await once(socket, 'listening');
@@ -99,51 +126,57 @@ if (both) {
 }
 const script = `[GAME]{
   GameType=WR Factions Test 1;
-  MapName=${sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
+  MapName=${scenario === 'sea' ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=3;
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=${port};
   MyPlayerName=Player;
   [PLAYER0]{Name=Player; Team=0; Spectator=0;}
+  ${twoPlayers ? '[PLAYER1]{Name=Second; Team=4; Spectator=0;}' : ''}
   [MODOPTIONS]{experimentallegionfaction=1;${both ? 'wr_verify_both=1;' : ''}}
   ${teams.join('\n')}
 }`;
-const scriptPath = path.join(dir, 'script.txt');
-fs.writeFileSync(scriptPath, script);
-const config = path.join(dir, 'springsettings.cfg');
-fs.writeFileSync(config, 'LogFlush = 1\nSound = 0\n');
-const profiles = [dir];
-if (both) {
-  const guest = fs.mkdtempSync(path.join(sandbox, 'factions-guest-'));
-  fs.cpSync(dir, guest, { recursive: true, verbatimSymlinks: true });
-  fs.writeFileSync(path.join(guest, 'script.txt'), `[GAME]{
-    HostIP=127.0.0.1; HostPort=${port}; IsHost=0; MyPlayerName=Guest;
-  }`);
-  profiles.push(guest);
-  console.log('Guest profile', guest);
+async function run(profile, game) {
+  const scriptPath = path.join(profile, 'script.txt');
+  const config = path.join(profile, 'springsettings.cfg');
+  fs.writeFileSync(scriptPath, game);
+  fs.writeFileSync(config, 'LogFlush = 1\nSound = 0\n');
+  const child = spawn(path.join(engine, 'spring-headless'), [
+    '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
+  ], { cwd: profile, stdio: 'ignore', timeout: 90000 });
+  const [status] = await once(child, 'close');
+  const log = path.join(profile, 'infolog.txt');
+  const output = fs.readFileSync(log, 'utf8');
+  const errors = /(?:\bError\b.*(?:zzz_(?:wr_factions|column|verify_factions|dust_|votive)|gui_factionpicker)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for|(?:missing|failed to load|could not load|not found).*zzz_votive_|zzz_votive_.*(?:missing|not found))/i;
+  for (const line of output.split('\n')) {
+    if (line.includes('WR_FACTIONS ') || errors.test(line)) console.log(line);
+  }
+  const click = multiple ? (profile === dir ? 'Dust Column' : 'Fixture')
+    : both && picker ? (profile === dir ? 'The Order of the Last Toll' : 'Dust Column') : null;
+  if (balance && (output.match(/WR_FACTIONS .*dps\/100m=/g) ?? []).length !== 7) {
+    throw new Error(`Missing combat results. See ${log}`);
+  }
+  if (status !== 0 || errors.test(output) || !output.includes('WR_FACTIONS PASS') ||
+      (multiple && !output.includes('WR_FACTIONS spawn fixture zzz_fixture_commander')) ||
+      (click && !output.includes('WR_FACTIONS clicked ' + click)) ||
+      (picker && !both && !output.includes('WR_FACTIONS select ' + (votive ? 'Votive' : 'Marshal')))) {
+    throw new Error(`Faction verification failed. See ${log}`);
+  }
 }
-const clients = profiles.map(cwd => spawn(path.join(engine, 'spring-headless'), [
-  '--isolation-dir', cwd, '--write-dir', cwd, '--config', path.join(cwd, 'springsettings.cfg'), path.join(cwd, 'script.txt'),
-], { cwd, stdio: 'ignore', timeout: 90000 }));
-const errors = /(?:\bError\b.*zzz_(?:wr_factions|column|verify_factions|dust_|votive)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for|(?:missing|failed to load|could not load|not found).*zzz_votive_|zzz_votive_.*(?:missing|not found))/i;
-try {
-  await Promise.all(clients.map(async (client, index) => {
-    const [status] = await once(client, 'close');
-    const log = path.join(profiles[index], 'infolog.txt');
-    const output = fs.readFileSync(log, 'utf8');
-    for (const line of output.split('\n')) {
-      if ((!index && line.includes('WR_FACTIONS ')) || errors.test(line)) console.log(line);
-    }
-    if (balance && (output.match(/WR_FACTIONS .*dps\/100m=/g) ?? []).length !== 7) {
-      throw new Error(`Missing combat results. See ${log}`);
-    }
-    const selection = votive ? 'Votive' : 'Marshal';
-    if (status !== 0 || errors.test(output) || !output.includes('WR_FACTIONS PASS') ||
-        (!index && picker && !output.includes('WR_FACTIONS select ' + selection))) {
-      throw new Error(`Faction verification failed. See ${log}`);
-    }
-  }));
-} finally {
-  for (const client of clients) if (client.exitCode === null && !client.signalCode) client.kill();
+
+const profiles = [[dir, script]];
+if (twoPlayers) {
+  const guest = fs.mkdtempSync(path.join(sandbox, 'second-'));
+  console.log('Second client', guest);
+  for (const name of ['packages', 'pool', 'maps', 'games']) {
+    fs.symlinkSync(path.join(dir, name), path.join(guest, name), 'dir');
+  }
+  for (const name of ['AI', 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpanel.txt']) {
+    const src = path.join(dir, name);
+    if (fs.existsSync(src)) fs.cpSync(src, path.join(guest, name), { recursive: true });
+  }
+  profiles.push([guest, `[GAME]{HostIP=127.0.0.1; HostPort=${port}; IsHost=0; MyPlayerName=Second;}`]);
 }
+const runs = await Promise.allSettled(profiles.map(args => run(...args)));
+for (const response of runs) if (response.status === 'rejected') throw response.reason;
