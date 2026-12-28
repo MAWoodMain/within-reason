@@ -1,4 +1,4 @@
-// npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy]
+// npm run verify:factions [-- --scenario]  (see the Dust Column README)
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,11 +22,14 @@ const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir })
 const engine = resolveEngineDir(barDataDir, engineVersion);
 const multiple = process.argv.includes('--multiple');
 const picker = process.argv.includes('--picker');
-const scenario = ['roster', 'sea', 'air', 'combat', 'strategy'].find(name => process.argv.includes('--' + name));
+const scenarios = ['roster', 'sea', 'air', 'combat', 'strategy', 'duels', 'focus', 'opening', 'solar', 'grid'];
+const scenario = scenarios.find(name => process.argv[2] === '--' + name);
 if (process.argv.length > 3 || (process.argv.length === 3 && !scenario && !picker && !multiple)) {
-  throw new Error('Choose one scenario: --picker, --multiple, --roster, --air, --sea, --combat or --strategy');
+  throw new Error('Choose one scenario: --picker, --multiple, --' + scenarios.join(', --'));
 }
-const observerFile = scenario ? 'verify-column-' + scenario + '.lua' : 'verify-factions.lua';
+const graphical = scenario === 'grid';
+const observer = { focus: 'duels', solar: 'opening' }[scenario] ?? scenario;
+const observerFile = observer ? 'verify-column-' + observer + '.lua' : 'verify-factions.lua';
 console.log(engineVersion, gameType, dir, scenario ?? (multiple ? 'two extra factions' : picker ? 'pregame picker' : 'lobby selection'));
 
 const archive = scenario === 'sea' ? 'supreme_isthmus_v2.1.sd7' : 'full_metal_plate_1.7.sd7';
@@ -68,7 +71,7 @@ const built = service.buildStandardMutatorForGameType({
 const games = path.join(dir, 'games');
 fs.mkdirSync(games);
 fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);
-const observer = buildDeterministicZip([
+const testArchive = buildDeterministicZip([
   ...(multiple ? [{
     path: 'luarules/configs/zzz_verify_picker.lua',
     data: fs.readFileSync(new URL('verify-faction-picker.lua', import.meta.url)),
@@ -81,11 +84,12 @@ const observer = buildDeterministicZip([
     }`),
   },
   {
-    path: 'luarules/gadgets/zzz_verify_factions.lua',
-    data: fs.readFileSync(new URL(observerFile, import.meta.url)),
+    path: graphical ? 'luaui/widgets/zzz_verify_grid.lua' : 'luarules/gadgets/zzz_verify_factions.lua',
+    data: Buffer.from(`local scenario = "${scenario ?? 'start'}"\n` +
+      fs.readFileSync(new URL(observerFile, import.meta.url), 'utf8')),
   },
 ]);
-fs.writeFileSync(path.join(games, 'test.sdz'), observer);
+fs.writeFileSync(path.join(games, 'test.sdz'), testArchive);
 
 const bot = scenario ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
 const sides = scenario ? ['Dust Column', 'Cortex'] : [picker || multiple ? 'Cortex' : 'Dust Column', 'Armada', 'Cortex', 'Legion'];
@@ -112,6 +116,7 @@ const script = `[GAME]{
   GameType=WR Factions Test 1;
   MapName=${scenario === 'sea' ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=3;
+  ${observer === 'duels' ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=${port};
@@ -126,15 +131,26 @@ async function run(profile, game) {
   const config = path.join(profile, 'springsettings.cfg');
   fs.writeFileSync(scriptPath, game);
   fs.writeFileSync(config, 'LogFlush = 1\nSound = 0\n');
-  const child = spawn(path.join(engine, 'spring-headless'), [
+  if (graphical) fs.appendFileSync(config, [
+    'Fullscreen = 0', 'WindowBorderless = 0', 'WindowState = 0',
+    'XResolutionWindowed = 1600', 'YResolutionWindowed = 900', '',
+  ].join('\n'));
+  const child = spawn(path.join(engine, graphical ? 'spring' : 'spring-headless'), [
     '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
-  ], { cwd: profile, stdio: 'ignore', timeout: 90000 });
+  ], { cwd: profile, stdio: 'ignore', timeout: graphical ? 180000 : 90000 });
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');
-  const errors = /(?:\bError\b.*(?:zzz_(?:wr_factions|column|verify_factions|dust_)|gui_factionpicker)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for)/i;
+  const errors = /(?:\bError\b.*(?:zzz_(?:wr_factions|column|verify_grid|verify_factions|dust_)|gui_factionpicker)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for)/i;
   for (const line of output.split('\n')) {
     if (line.includes('WR_FACTIONS ') || errors.test(line)) console.log(line);
+  }
+  if (graphical) {
+    const shots = path.join(profile, 'screenshots');
+    const files = fs.existsSync(shots) ? fs.readdirSync(shots).filter(file =>
+      /\.png$/i.test(file) && fs.statSync(path.join(shots, file)).size > 0) : [];
+    console.log('Screenshots', files.map(file => path.join(shots, file)));
+    if (files.length < 4) throw new Error('Missing grid screenshots. See ' + log);
   }
   if (status !== 0 || errors.test(output) || !output.includes('WR_FACTIONS PASS') ||
       (multiple && !output.includes('WR_FACTIONS spawn fixture zzz_fixture_commander')) ||

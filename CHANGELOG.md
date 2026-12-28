@@ -2,6 +2,9 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:16 UTC — Fewer false bug alerts
+- The F9 badge no longer counts the name of a Dust Column infantry unit as an error when a match loads.
+
 ## 2026-12-28 22:01 UTC — Extra factions before battle
 - Games with extra factions use normal starting resources and skip Quick Start. Your saved Quick Start setting returns when you turn extra factions off.
 - When several extra factions are enabled together, the pregame picker shows each full name and commander icon. Use the arrows to browse longer lists.
