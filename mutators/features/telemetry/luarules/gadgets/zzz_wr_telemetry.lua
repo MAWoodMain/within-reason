@@ -154,7 +154,7 @@ if gadgetHandler:IsSyncedCode() then
 	--------------------------------------------------------------------------------
 	-- Telemetry State & Emission
 	--------------------------------------------------------------------------------
-	local isStandardMode = false
+	local unitStatsMode
 	local customUnitsEnabled = {}
 	local customUnitsBuiltCount = 0
 
@@ -209,9 +209,11 @@ if gadgetHandler:IsSyncedCode() then
 		local isTd = tostring(modOpts.td_mode or "") == "1"
 		local isMoba = tostring(modOpts.moba_mode or "") == "1"
 		local isGlasswake = tostring(modOpts.gw_enabled or "") == "1"
-		isStandardMode = not isTd and not isMoba and not isGlasswake
-
-		if isStandardMode then initTeamStats() end
+		-- TD, MOBA and Glasswake send their own mode-specific snapshots.
+		if not isTd and not isMoba and not isGlasswake then
+			unitStatsMode = tostring(modOpts.scav_siege or "") == "1" and "scav" or "standard"
+			initTeamStats()
+		end
 		customUnitsEnabled = collectCustomUnitsEnabled()
 		customUnitsBuiltCount = 0
 
@@ -236,7 +238,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:UnitCreated(unitID, unitDefID, unitTeam)
-		if not isStandardMode then
+		if not unitStatsMode then
 			return
 		end
 		local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
@@ -261,7 +263,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:GameOver(winningAllyTeams)
-		if not isStandardMode then
+		if not unitStatsMode then
 			return
 		end
 		local frame = mathMax(0, mathFloor(tonumber(spGetGameFrame and spGetGameFrame()) or 0))
@@ -272,13 +274,19 @@ if gadgetHandler:IsSyncedCode() then
 		local totals = {}
 		for _, stats in pairs(units) do totals[#totals + 1] = stats end
 		tableSort(totals, function(a, b) return a.team < b.team end)
+		local extra = { units = markArray(totals) }
+		if unitStatsMode == "scav" then
+			extra.strikes = Spring.GetGameRulesParam("siege_strikes") or 0
+			extra.supplies = Spring.GetGameRulesParam("siege_supplies") or 0
+			extra.repairs = Spring.GetGameRulesParam("siege_repairs") or 0
+		end
 		emitTelemetry({
-			gameMode = "standard",
+			gameMode = unitStatsMode,
 			gameFrame = frame,
 			durationSec = mathFloor(frame / 30),
 			winner = winner,
 			teamCount = #totals,
-			extra = { units = markArray(totals) },
+			extra = extra,
 			customUnitsEnabled = markArray(customUnitsEnabled),
 			customUnitsBuiltCount = customUnitsBuiltCount,
 		})

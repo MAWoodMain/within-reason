@@ -304,7 +304,7 @@ function parseMatchesQuery(req: Request): AdminMatchesQuery {
     if (!isCustomGameMode(modeStr)) {
       throw new ValidationError(
         'INVALID_QUERY',
-        `Invalid mode '${modeStr}'; expected ${CUSTOM_GAME_MODES.join(', ')}`,
+        `Invalid mode '${modeStr}'; expected one of ${CUSTOM_GAME_MODES.join(', ')}`,
       );
     }
     mode = modeStr;
@@ -1206,7 +1206,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
           ) {
             throw new ValidationError(
               'INVALID_QUERY',
-              `Invalid mode '${modeStr}'; expected all, ${CUSTOM_GAME_MODES.join(', ')}`,
+              `Invalid mode '${modeStr}'; expected all or one of ${CUSTOM_GAME_MODES.join(', ')}`,
             );
           }
           mode = modeStr;

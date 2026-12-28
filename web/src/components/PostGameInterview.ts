@@ -92,6 +92,14 @@ export function getModeFeedbackChips(
     };
   }
 
+  if (mode === 'scav') {
+    return {
+      weakStrongChoices: [],
+      weakStrongFromBuilt: false,
+      tags: ['Wave pacing', 'Special strikes', 'Boss difficulty', 'Performance'],
+    };
+  }
+
   return {
     weakStrongChoices: [],
     weakStrongFromBuilt: false,

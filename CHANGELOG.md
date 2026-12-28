@@ -2,6 +2,13 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:51 UTC — Scavenger Siege arrives
+<!-- feature -->
+- Choose Scavenger Siege to defend a base alone or with friends. Pick one of five presets, from a gentler Outpost start to endless invasions.
+- Tune the economy, construction, waves and bosses in the lobby. Switch on extra raids, air strikes, artillery or heavy walkers and save your rules to share.
+- Watch for 30-second attack warnings and click Focus to see where the threat is coming from. Earn salvage together and vote for supplies or repairs.
+- Reloading a room now works when your host runs the lobby from a hidden folder.
+
 ## 2026-12-28 22:51 UTC — More accurate match results
 <!-- fix -->
 - Fixed a case where a win could appear as a draw when the fourth player reported the match result.

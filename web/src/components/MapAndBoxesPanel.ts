@@ -14,6 +14,7 @@ import {
 import '../custom-ux.css';
 import { fetchMapTerrain, getCatalogHeightmapUrl, getCatalogMinimapUrl } from '../api.js';
 import { WaterLavaPlannerModal, type WaterLavaPlannerModalProps } from './WaterLavaPlannerModal.js';
+import { scavBriefing } from './ScavBriefing.js';
 import { WaterLavaCanvasRenderer, extractHeightmapSampleGrid, type HeightmapSampleGrid } from './WaterLavaCanvasRenderer.js';
 import {
   ALLY_BOX_COLORS,
@@ -26,6 +27,7 @@ import {
   getTdLayoutInfo,
   isGlasswakeRoom,
   isMobaRoom,
+  isScavRoom,
   isTdRoom,
   type MapFilterCategory,
   type MapSortMode,
@@ -34,6 +36,7 @@ import {
   normalizeStartBoxFromDrag,
   polygonBoundingRect,
   polygonCentroid,
+  scavStartLayout,
   simplifyStartPolygon,
   sortMapCatalog,
   startboxesSetToAllyTeams,
@@ -485,7 +488,10 @@ export class MapAndBoxesPanel {
     // Glasswake hosts can pick a map, but the deployment area is fixed.
     const locked = mapLocked || glasswake;
     this.latestLocked = locked;
+    if (mapLocked && this.modalOpen) this.closeModal();
     const catalogEntry = this.findCatalogEntry(custom.mapName);
+    const isScav = isScavRoom(state);
+    const fixedStartMode = isScav || glasswake;
     const isFfa = Boolean(custom.isFfa);
     const getTeamLabel = (idx: number, team?: CustomAllyTeamConfig): string =>
       isFfa ? `P${idx + 1}` : team?.name || `Team ${idx + 1}`;
@@ -503,7 +509,7 @@ export class MapAndBoxesPanel {
     }
 
     this.ensureMinimapImage(custom.mapName, catalogEntry, token);
-    if (glasswake) {
+    if (fixedStartMode) {
       this.planner.close();
       this.resetTerrain();
     } else {
@@ -519,6 +525,7 @@ export class MapAndBoxesPanel {
 
     clearChildren(this.root);
     this.resizeObserver?.disconnect();
+    if (isScav) this.root.append(scavBriefing(custom.modOptions, locked));
 
     const panel = el('section', {
       className: 'panel custom-map-panel',
@@ -676,11 +683,13 @@ export class MapAndBoxesPanel {
         metaLine,
       ),
       el('div', { className: 'custom-map-actions' },
-        glasswake ? null : el('label', { className: 'startpos-field' },
-          el('span', { className: 'field-label-inline', text: 'Start Pos' }),
-          startPosSelect,
-        ),
-        glasswake ? null : this.plannerButton,
+        fixedStartMode
+          ? el('span', { className: 'field-label-inline', text: 'Choose starts in game' })
+          : el('label', { className: 'startpos-field' },
+              el('span', { className: 'field-label-inline', text: 'Start Pos' }),
+              startPosSelect,
+            ),
+        !fixedStartMode && this.plannerButton,
         canEdit ? browseBtn : null,
       ),
     );
@@ -703,7 +712,7 @@ export class MapAndBoxesPanel {
     this.attachCanvasHandlers(canvas, locked);
     canvasWrap.append(canvas);
     canvasCol.append(canvasWrap);
-    if (!glasswake && this.overlayBar) canvasCol.append(this.overlayBar);
+    if (!fixedStartMode && this.overlayBar) canvasCol.append(this.overlayBar);
     if (!locked) {
       canvasCol.append(
         el(
@@ -768,6 +777,15 @@ export class MapAndBoxesPanel {
     });
     teamSelectorBlock.append(teamPills);
 
+    if (isScav) {
+      teamSelectorBlock.append(el('p', {
+        className: 'hint-note',
+        text: custom.modOptions.scav_scavstart === 'avoid'
+          ? 'Scavenger beacons can appear anywhere away from your units.'
+          : 'Scavenger beacons start in the enemy box and spread across the map over time.',
+      }));
+    }
+
     if (!locked) {
       teamSelectorBlock.append(
         el('p', {
@@ -789,6 +807,7 @@ export class MapAndBoxesPanel {
         );
         const strip = el('div', { className: 'startbox-preset-strip' });
         catalogEntry.startboxesSets.forEach((set, idx) => {
+          if (isScav && set.startboxes.length !== 2) return;
           const isActive = custom.startBoxPresetIndex === idx;
           const label = set.maxPlayersPerStartbox
             ? `${set.startboxes.length}-Team (${set.maxPlayersPerStartbox}/box)`
@@ -799,6 +818,10 @@ export class MapAndBoxesPanel {
             attrs: { type: 'button' },
           });
           btn.addEventListener('click', () => {
+            if (isScav) {
+              this.props.onUpdateCustomConfig(scavStartLayout(catalogEntry, idx));
+              return;
+            }
             const allyTeams = startboxesSetToAllyTeams(
               catalogEntry,
               idx,
@@ -814,7 +837,7 @@ export class MapAndBoxesPanel {
           strip.append(btn);
         });
         officialBlock.append(strip);
-        controlsCol.append(officialBlock);
+        if (strip.children.length) controlsCol.append(officialBlock);
       }
 
       // Synthetic Quick Presets
@@ -829,6 +852,7 @@ export class MapAndBoxesPanel {
         { id: '4_corners', label: '4 Corners' },
       ];
       for (const preset of synthButtons) {
+        if (isScav && preset.id === '4_corners') continue;
         const btn = el('button', {
           className: 'btn btn-secondary btn-xs',
           text: preset.label,
@@ -2216,10 +2240,12 @@ export class MapAndBoxesPanel {
   }
 
   private selectMapEntry(entry: BarMapCatalogEntry): void {
-    if (isGlasswakeRoom(this.latestState)) {
+    const scav = isScavRoom(this.latestState);
+    if (scav || isGlasswakeRoom(this.latestState)) {
       this.props.onUpdateCustomConfig({
         mapName: entry.springName,
         mapFileName: entry.fileName || undefined,
+        ...(scav ? scavStartLayout(entry) : {}),
       });
       this.closeModal();
       return;
@@ -2488,10 +2514,9 @@ export class MapAndBoxesPanel {
       this.props.onUpdateCustomConfig({
         mapName: val,
         mapFileName: undefined,
-        ...(isGlasswakeRoom(this.latestState) ? {} : {
-          startBoxPresetIndex: null,
-          startBoxesSetEncoded: null,
-        }),
+        ...(isScavRoom(this.latestState)
+          ? scavStartLayout()
+          : isGlasswakeRoom(this.latestState) ? {} : { startBoxPresetIndex: null, startBoxesSetEncoded: null }),
       });
       this.closeModal();
     });

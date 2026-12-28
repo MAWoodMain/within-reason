@@ -7,6 +7,8 @@ import path from 'node:path';
 import {
   CUSTOM_FACTIONS,
   GLASSWAKE_MODE_PACK_ID,
+  isUnitEnabledForMode,
+  SCAV_MODE_PACK_ID,
   TD_BUILTIN_CREEPS,
   type BarMutatorCatalogEntry,
   type BarMutatorUnitOption,
@@ -27,6 +29,7 @@ import {
   collectSafeUnitFiles,
   parseTdManifestConfig,
   STANDALONE_UNIT_ID_RE,
+  UNIT_MODE_CHOICES,
   VALID_UNIT_MODES,
   validateBuilderGroupReferences,
   validateStandaloneUnitDir,
@@ -821,7 +824,7 @@ function parseUnitManifestFile(
           (m) => typeof m !== 'string' || !VALID_UNIT_MODES.has(m as CustomUnitMode),
         )
       ) {
-        problems.push('"modes" must be an array of "standard", "moba", "td", or "internal"');
+        problems.push(`"modes" must be an array of values from ${UNIT_MODE_CHOICES}`);
       }
     }
     if (parsed.tags !== undefined) {
@@ -1823,8 +1826,7 @@ export class MutatorService {
     const unitIndex = this.buildUnitIndex(this.discoverPacks());
     const out: BarMutatorUnitSummary[] = [];
     for (const entry of unitIndex.values()) {
-      const modes = entry.unit.modes ?? ['standard'];
-      if (gameMode !== undefined && !modes.includes(gameMode)) {
+      if (gameMode !== undefined && !isUnitEnabledForMode(entry.unit, gameMode)) {
         continue;
       }
       out.push(cloneUnitSummary(entry.unit));
@@ -2222,8 +2224,8 @@ export class MutatorService {
       if (!pack) {
         throw new Error(`Mutator pack not found: ${packId}`);
       }
-      if (pack.id === GLASSWAKE_MODE_PACK_ID) {
-        throw new Error('Glasswake creatures cannot be selected as custom units');
+      if (pack.kind === 'mode') {
+        throw new Error(`Mode pack "${packId}" cannot be added as a unit pack`);
       }
       for (const unit of pack.units) {
         if (!seen.has(unit.id)) {
@@ -2249,13 +2251,10 @@ export class MutatorService {
       if (!entry) {
         throw new Error(`Unknown custom unit id: ${rawId}`);
       }
-      if (gameMode !== undefined) {
-        const allowedModes = entry.unit.modes ?? ['standard'];
-        if (!allowedModes.includes(gameMode)) {
-          throw new Error(
-            `Custom unit "${rawId}" is not enabled for game mode "${gameMode}"`,
-          );
-        }
+      if (gameMode !== undefined && !isUnitEnabledForMode(entry.unit, gameMode)) {
+        throw new Error(
+          `Custom unit "${rawId}" is not enabled for game mode "${gameMode}"`,
+        );
       }
       seen.add(rawId);
     }
@@ -2490,28 +2489,26 @@ export class MutatorService {
     return buildArchiveResult(cached, roomId);
   }
 
-  private appendTelemetryFeature(
+  private appendFeatureIfAvailable(
     entriesMap: Map<string, Buffer>,
+    featureId: string,
     contextLabel: string,
   ): void {
-    const featureDir = this.resolveFeatureDir(TELEMETRY_FEATURE_ID);
+    const featureDir = this.resolveFeatureDir(featureId);
     if (!featureDir) {
       return;
     }
-    const telemetryFiles = collectSafeFeatureFiles(
-      featureDir,
-      TELEMETRY_FEATURE_ID,
-    );
+    const files = collectSafeFeatureFiles(featureDir, featureId);
     const lowerPathOwner = new Map<string, string>();
     for (const existingPath of entriesMap.keys()) {
       lowerPathOwner.set(existingPath.toLowerCase(), existingPath);
     }
-    for (const entry of telemetryFiles) {
+    for (const entry of files) {
       const lower = entry.path.toLowerCase();
       const prevPath = lowerPathOwner.get(lower);
       if (prevPath !== undefined) {
         throw new Error(
-          `Conflicting asset path "${entry.path}" (collides with "${prevPath}") while adding feature pack "${TELEMETRY_FEATURE_ID}" to ${contextLabel}`,
+          `Conflicting asset path "${entry.path}" (collides with "${prevPath}") while adding feature pack "${featureId}" to ${contextLabel}`,
         );
       }
       lowerPathOwner.set(lower, entry.path);
@@ -2533,7 +2530,7 @@ export class MutatorService {
 
     const entriesMap = new Map<string, Buffer>();
     this.appendResolvedUnitEntries(entriesMap, resolvedUnits, 'custom units');
-    this.appendTelemetryFeature(entriesMap, 'custom units');
+    this.appendFeatureIfAvailable(entriesMap, TELEMETRY_FEATURE_ID, 'custom units');
 
     const entries: ZipEntryInput[] = [];
     for (const [relPath, data] of entriesMap.entries()) {
@@ -2579,6 +2576,11 @@ export class MutatorService {
         `Mutator pack "${modePackId}" is not a mode pack (kind="${modePack.kind}")`,
       );
     }
+    const isScav = modePackId === SCAV_MODE_PACK_ID;
+    if (gameMode !== undefined && isScav !== (gameMode === 'scav')) {
+      throw new Error(`Mode pack "${modePackId}" is not enabled for game mode "${gameMode}"`);
+    }
+    if (isScav) gameMode = 'scav';
 
     checkGlasswakeSelection(gameMode, modePackId, extraCustomUnitIds);
 
@@ -2640,7 +2642,12 @@ export class MutatorService {
       }
     }
 
-    this.appendTelemetryFeature(entriesMap, `mode pack "${modePack.id}"`);
+    const context = `mode pack "${modePack.id}"`;
+    if (isScav) {
+      // The gadget only activates when the launch plan sets zzz_tier_start_tier.
+      this.appendFeatureIfAvailable(entriesMap, TIER_START_FEATURE_ID, context);
+    }
+    this.appendFeatureIfAvailable(entriesMap, TELEMETRY_FEATURE_ID, context);
 
     const entries: ZipEntryInput[] = [];
     for (const [relPath, data] of entriesMap.entries()) {
@@ -2916,8 +2923,7 @@ export class MutatorService {
 
     if (gameMode !== undefined) {
       for (const unit of pack.units) {
-        const allowedModes = unit.modes ?? ['standard'];
-        if (!allowedModes.includes(gameMode)) {
+        if (!isUnitEnabledForMode(unit, gameMode)) {
           throw new Error(
             `Custom unit "${unit.id}" in pack "${pack.id}" is not enabled for game mode "${gameMode}"`,
           );
@@ -2968,7 +2974,7 @@ export class MutatorService {
     for (const entry of packFiles) {
       entriesMap.set(entry.path, entry.data);
     }
-    this.appendTelemetryFeature(entriesMap, `pack "${pack.id}"`);
+    this.appendFeatureIfAvailable(entriesMap, TELEMETRY_FEATURE_ID, `pack "${pack.id}"`);
     const entries: ZipEntryInput[] = [];
     for (const [relPath, data] of entriesMap.entries()) {
       entries.push({ path: relPath, data });

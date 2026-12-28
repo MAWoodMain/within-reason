@@ -54,6 +54,9 @@ export function formatPublicGameMode(room: PublicRoomSummary): string {
   if (room.gameMode === 'glasswake') {
     return 'Glasswake';
   }
+  if (room.gameMode === 'scav') {
+    return 'Scavenger Siege';
+  }
   return 'Standard';
 }
 

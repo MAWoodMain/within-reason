@@ -607,19 +607,21 @@ export function getMatchStartReadiness(
   });
   const readyPlayerCount = seatedPlayerMembers.filter((m) => m.ready).length;
   const aiSlotCount = state.slots.filter((s) => s.mode === 'ai').length;
+  const scav = state.mode === 'custom' && state.customLobby?.gameMode === 'scav';
   const versus = state.mode === 'custom' && state.customLobby?.gameMode === 'td' &&
     state.customLobby.modOptions.td_variant === 'versus';
   const glasswake = isGlasswakeRoom(state);
 
   const requiresNonSpecParticipant =
     state.mode === 'custom' && state.customLobby?.gameMode !== 'td';
+  // The automatic Scavengers AI never counts as a defending player.
   const hasParticipants = glasswake
     ? seatedPlayerMembers.length > 0 && seatedPlayerMembers.length <= GLASSWAKE_MAX_PLAYERS
     : versus
     ? seatedPlayerMembers.length >= TD_VERSUS_MIN_PLAYERS && seatedPlayerMembers.length <= TD_VERSUS_MAX_PLAYERS
     : requiresNonSpecParticipant
-    ? seatedPlayerMembers.length > 0 || aiSlotCount > 0
-    : claimedMembers.length > 0 || aiSlotCount > 0;
+      ? seatedPlayerMembers.length > 0 || (!scav && aiSlotCount > 0)
+      : claimedMembers.length > 0 || aiSlotCount > 0;
 
   const disconnectedDefender = versus && seatedPlayerMembers.some((member) => !member.connected);
   const allPlayersReady = !disconnectedDefender && readyPlayerCount === seatedPlayerMembers.length;
@@ -642,6 +644,8 @@ export function getMatchStartReadiness(
     if (!hasParticipants) {
       startDisabledReason = glasswake
         ? `Glasswake requires 1–${GLASSWAKE_MAX_PLAYERS} defenders`
+        : scav
+        ? 'Scavenger Siege needs at least one defender'
         : versus ? 'Tower Defense Versus requires 2–4 active players' : 'Claim a slot or assign AI first';
     } else if (disconnectedDefender) {
       startDisabledReason = 'All Versus defenders must be connected to start';

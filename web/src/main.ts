@@ -76,6 +76,7 @@ import {
   filterUnitMutatorPacks,
   isGlasswakeRoom,
   isMobaRoom,
+  isScavRoom,
   isTdRoom,
 } from './customLobbyLogic.js';
 import { clearChildren, el } from './dom.js';
@@ -876,6 +877,11 @@ export class LobbyApp {
     if (isGlasswakeRoom(state)) {
       this.headerModeEl.textContent = 'GLASSWAKE • CO-OP';
       this.headerModeEl.className = 'header-mode-pill mode-glasswake';
+      return;
+    }
+    if (isScavRoom(state)) {
+      this.headerModeEl.textContent = 'Scavenger Siege';
+      this.headerModeEl.className = 'header-mode-pill mode-scav';
       return;
     }
     if (isMobaRoom(state)) {

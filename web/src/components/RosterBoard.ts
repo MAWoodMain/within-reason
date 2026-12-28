@@ -24,6 +24,7 @@ import {
   findBestStartboxSetIndex,
   isGlasswakeRoom,
   isMobaRoom,
+  isScavRoom,
   isSeaBranchAllowed,
   isTdRoom,
   MOBA_LANES,
@@ -709,7 +710,8 @@ export class RosterBoard {
     const isMoba = isMobaRoom(state);
     const isTd = isTdRoom(state);
     const isGlasswake = isGlasswakeRoom(state);
-    const defendersOnly = isTd || isGlasswake;
+    const isScav = isScavRoom(state);
+    const defendersOnly = isTd || isScav || isGlasswake;
     const extras = enabledFactions(custom);
     const factions: FactionChoice[] = [];
     if (isGlasswake) {
@@ -722,7 +724,7 @@ export class RosterBoard {
     const isTdVersus = isTd && custom.modOptions.td_variant === 'versus';
     const isFfa = !isMoba && !defendersOnly && custom.isFfa === true;
     const tierStartTier: TierStartTier | null =
-      !isMoba && !defendersOnly ? (custom.tierStart?.tier ?? null) : null;
+      !isMoba && !isTd && !isGlasswake ? (custom.tierStart?.tier ?? null) : null;
     const activeMatch = isMatchStatusActive(state.matchStatus);
     const locked = !canEdit || activeMatch;
 
@@ -763,6 +765,12 @@ export class RosterBoard {
       toolbar.append(el('span', {
         className: 'format-badge',
         text: 'Co-op • Individual armies',
+      }));
+    } else if (isScav) {
+      toolbar.append(el('span', {
+        className: 'format-badge is-scav',
+        text: 'vs Scavengers AI',
+        attrs: { title: 'The opposing team is assigned automatically' },
       }));
     } else if (isTd) {
       toolbar.append(
@@ -935,15 +943,15 @@ export class RosterBoard {
       { className: 'roster-header' },
       el('h2', {
         className: 'panel-title',
-        text: isGlasswake
-          ? 'Glasswake'
+        text: isGlasswake ? 'Glasswake' : isScav
+          ? 'Siege roster'
           : isTd
-          ? 'Defenders (Co-op • Shared Metal)'
-          : isMoba
-            ? "Summoner's Rift Teams"
-            : isFfa
-              ? 'Free-For-All Roster'
-              : 'Teams & AI Roster',
+            ? 'Defenders (Co-op • Shared Metal)'
+            : isMoba
+              ? "Summoner's Rift Teams"
+              : isFfa
+                ? 'Free-For-All Roster'
+                : 'Teams & AI Roster',
         attrs: { id: 'roster-heading' },
       }),
       toolbar,
@@ -1047,14 +1055,14 @@ export class RosterBoard {
       section.append(ffaPanel);
     } else {
       const grid = el('div', {
-        className: `ally-grid ${isMoba ? 'is-moba-grid' : isTd ? 'is-td-grid' : isGlasswake ? 'is-gw-grid' : ''}`.trim(),
+        className: `ally-grid ${isMoba ? 'is-moba-grid' : isTd ? 'is-td-grid' : isGlasswake ? 'is-gw-grid' : isScav ? 'is-scav-grid' : ''}`.trim(),
       });
 
-      const teamsToRender = isTd
+      const teamsToRender = defendersOnly
         ? [
             {
               allyTeamId: 0,
-              name: 'Defenders (Co-op • Shared Metal)',
+              name: 'Defenders',
             },
           ]
         : isMoba
@@ -1235,7 +1243,7 @@ export class RosterBoard {
                   ? `${slots.length} / ${capacity}`
                   : isTdVersus
                     ? `${slots.length} / ${TD_VERSUS_MAX_PLAYERS} lanes occupied`
-                    : isTd
+                    : defendersOnly
                     ? `${slots.length} defender${slots.length === 1 ? '' : 's'}`
                     : `${slots.length} slot${slots.length === 1 ? '' : 's'}`,
               }),
@@ -1833,7 +1841,7 @@ export class RosterBoard {
       playerStates,
     );
 
-    const canDrag = canEdit && !activeMatch && !isFfa && !isTd && allyTeamCount > 1;
+    const canDrag = canEdit && !activeMatch && !isFfa && allyTeamCount > 1;
     const isBonusOpen = this.openBonusSlot === slot.playerNum && !editLocked;
 
     const cardClasses = ['slot-card', 'custom-slot-card'];

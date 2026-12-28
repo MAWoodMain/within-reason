@@ -17,6 +17,7 @@ import { formatDurationShort as duration } from './PostGameInterview.js';
 
 type Cell = string | number | HTMLElement | null;
 type Choice = { id: string; name: string };
+const modeName = (mode: string) => mode === 'scav' ? 'Scavenger Siege' : mode;
 function button(
   text: string,
   fn: () => void,
@@ -179,7 +180,7 @@ export class AdminMetrics {
         'mode',
         [...CUSTOM_GAME_MODES, 'resume'].map((id) => ({
           id,
-          name: id.toUpperCase(),
+          name: modeName(id).toUpperCase(),
         })),
       ),
       this.select(
@@ -219,7 +220,7 @@ export class AdminMetrics {
         text:
           'Matches in the last 30 days · ' +
           (o.modes
-            .map((m) => m.mode.toUpperCase() + ' ' + m.matches)
+            .map((m) => modeName(m.mode).toUpperCase() + ' ' + m.matches)
             .join(' · ') || 'None'),
       }),
       filters,
@@ -249,7 +250,7 @@ export class AdminMetrics {
           [p.wins, p.losses, p.draws].join(' / '),
           duration(p.totalDurationSec),
           Object.entries(p.modeBreakdown)
-            .map(([k, v]) => k + ' ' + v)
+            .map(([k, v]) => modeName(k) + ' ' + v)
             .join(', '),
           p.favoriteMap,
           date(p.lastSeenAt),
@@ -281,7 +282,7 @@ export class AdminMetrics {
       table(
         ['Mode', 'Played', 'Wins', 'Losses', 'Mode stats'],
         d.modes.map((m) => [
-          m.mode,
+          modeName(m.mode),
           m.played,
           m.wins,
           m.losses,
@@ -301,7 +302,7 @@ export class AdminMetrics {
                 summary(d.lanes)
               : m.mode === 'standard'
                 ? m.pvp + ' PvP · ' + m.vsAi + ' vs AI'
-                : '—',
+                : m.mode === 'scav' ? m.vsAi + ' vs AI' : '—',
         ]),
       ),
       ...[
@@ -329,7 +330,7 @@ export class AdminMetrics {
         ],
         d.matches.map((m) => [
           date(m.startedAt),
-          [m.mode, m.modePackVersion, m.backfilled ? 'Imported' : '']
+          [modeName(m.mode), m.modePackVersion, m.backfilled ? 'Imported' : '']
             .filter(Boolean)
             .join(' · '),
           [m.mapName, m.settings].filter(Boolean).join(' · '),

@@ -2,9 +2,10 @@ import { deflateSync, gzipSync, gunzipSync, inflateSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { sanitizeReplay, maskReplayForLocalPlayback } from '../src/analyzer/sanitizeReplay.js';
 
-function fixture(extra: Buffer[] = []) {
+function fixture(extra: Buffer[] = [], gameType?: string) {
   const script = Buffer.from([
-    '[game]', '{', 'hostip=secret;', 'server_match_id=secret;', '[player0]', '{',
+    '[game]', '{', ...(gameType ? [`gametype=${gameType};`] : []),
+    'hostip=secret;', 'server_match_id=secret;', '[player0]', '{',
     'name=Zephyr;', 'accountid=secret;', 'password=private-password;', 'skill=private-rating;',
     'countrycode=private-region;', 'team=0;', '}', '[modoptions]', '{',
     'tweakdefs=secret;', 'date_year=2026;', 'draft_mode=secret;', 'secret=1;', '}', '}',
@@ -49,6 +50,15 @@ it('rewrites both scripts, aliases late joins, removes opaque messages and prese
     pos += raw.readUInt32LE(pos+4)+8;
   }
   expect(codes).toEqual([52,6,75,2,30]);
+});
+
+it('masks Scavenger Siege recordings with and without custom units and rejects arbitrary labels', async () => {
+  for (const game of ['Scavenger Siege scav-v1', 'Scavenger Siege + Custom (012345abcdef) scav-v1']) {
+    const masked = gunzipSync(await maskReplayForLocalPlayback(fixture([], game)));
+    expect(masked.includes(`gametype=${game};`)).toBe(true);
+    expect(masked.includes('Zephyr')).toBe(false);
+  }
+  await expect(sanitizeReplay(fixture([], 'Scavenger Siege + Custom (Zephyr) scav-v1'))).rejects.toThrow();
 });
 
 it('rejects unknown packets, malformed game-over teams and unknown trailer content', async () => {

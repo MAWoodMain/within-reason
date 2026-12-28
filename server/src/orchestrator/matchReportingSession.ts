@@ -1172,6 +1172,12 @@ export class MatchReportingSession {
     let result: MatchArchiveOutcome['result'];
     const rawTelemetryOutcome = this.latestTelemetry?.outcome?.toLowerCase();
     if (
+      (this.metadata.gameMode === 'scav' || this.metadata.gameMode === 'glasswake') &&
+      this.gameOver && effectiveWinningAllyTeams.length
+    ) {
+      // Both survival modes put the defenders on alliance zero.
+      result = effectiveWinningAllyTeams.includes(0) ? 'victory' : 'defeat';
+    } else if (
       rawTelemetryOutcome === 'victory' ||
       rawTelemetryOutcome === 'defeat' ||
       rawTelemetryOutcome === 'draw'
@@ -1187,8 +1193,6 @@ export class MatchReportingSession {
     } else if (this.gameOver) {
       if (effectiveWinningAllyTeams.length === 0 && !hasTelemetryWinner) {
         result = 'draw';
-      } else if (this.metadata.gameMode === 'glasswake') {
-        result = effectiveWinningAllyTeams.includes(0) ? 'victory' : 'defeat';
       } else if (
         this.metadata.gameMode === 'td' &&
         !this.isTdVersus() &&
@@ -1232,6 +1236,20 @@ export class MatchReportingSession {
       const wave = outcome.waveReached === undefined ? '' : outcome.waveReached === 0
         ? ' · Preparation' : ` · Wave ${outcome.waveReached}${total ? '/' + total : ''}`;
       return `Glasswake · ${label}${wave}`;
+    }
+    if (this.metadata.gameMode === 'scav') {
+      const label = outcome.result === 'victory' ? 'Victory'
+        : outcome.result === 'defeat' ? 'Defeat'
+        : outcome.result === 'draw' ? 'Draw' : 'Ended';
+      const { strikes, supplies, repairs } = this.latestTelemetry?.extra ?? {};
+      const details = [
+        [asNonNegInt(strikes), 'strike'],
+        [asNonNegInt(supplies), 'supply drop'],
+        [asNonNegInt(repairs), 'repair'],
+      ] as const;
+      return ['Scavenger Siege', label, formatMatchClock(durationSec),
+        ...details.flatMap(([count, name]) => count ? [`${count} ${name}${count === 1 ? '' : 's'}`] : []),
+      ].join(' · ');
     }
     if (this.metadata.gameMode === 'td') {
       if (this.isTdVersus()) {

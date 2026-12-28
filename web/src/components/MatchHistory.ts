@@ -3,7 +3,10 @@ import { el } from '../dom.js';
 import { formatDurationShort as clock } from './PostGameInterview.js';
 import '../history.css';
 
-const modes = { '': 'All games', standard: 'Standard', td: 'Tower Defense', moba: 'MOBA', glasswake: 'Glasswake', resume: 'Resumed' };
+const modes = {
+  '': 'All games', standard: 'Standard', td: 'Tower Defense', moba: 'MOBA',
+  scav: 'Scavenger Siege', glasswake: 'Glasswake', resume: 'Resumed',
+};
 const outcomes: Record<string,string> = {
   win: 'Victory', loss: 'Defeat', draw: 'Draw', spectator: 'Watched', abandoned: 'Left early',
 };
@@ -142,7 +145,7 @@ function summary(m: MatchSummary) {
     bars('Champion kills', active.map(p => [p.name, p.kills])),
     bars('Champion gold', active.map(p => [p.name, p.gold])),
   ];
-  if (m.game === 'standard' && !m.units.length) {
+  if ((m.game === 'standard' || m.game === 'scav') && !m.units.length) {
     const sides = [...new Set(active.map(p => p.side).filter(id => id != null))];
     plots.push(bars('Players and AI by alliance', sides.map(id => ['Alliance ' + (id + 1), active.filter(p => p.side === id).length])),
       bars('Time to defeat', active.map(p => [p.name, p.defeated ? elapsed(p.defeated) : null]), clock));

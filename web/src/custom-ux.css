@@ -887,20 +887,14 @@
   color: #ccfbf1;
 }
 
-/* Host mode strip */
+/* Host modes, with a non-color underline on aria-selected. */
 .segmented-tabs.host-mode-tabs {
-  grid-template-columns: 0.78fr 1.1fr 1fr 1.1fr 1fr;
-  overflow-x: auto;
-  scrollbar-width: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-@media (max-width: 740px) {
+@media (max-width: 550px) {
   .segmented-tabs.host-mode-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .host-mode-tabs [role='tab']:last-child {
-    grid-column: 1 / -1;
   }
 }
 
@@ -910,8 +904,8 @@
   align-items: center;
   justify-content: center;
   gap: 0.38rem;
-  white-space: nowrap;
-  padding-inline: 0.5rem;
+  min-width: 0;
+  padding-inline: 0.25rem;
   font-size: 0.88rem;
 }
 
@@ -938,6 +932,8 @@
 
 .host-tab-label {
   min-width: 0;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
   white-space: normal;
 }
 
