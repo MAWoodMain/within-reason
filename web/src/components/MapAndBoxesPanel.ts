@@ -25,6 +25,7 @@ import {
   formatRelativePlayedTime,
   getTdLayoutInfo,
   isMobaRoom,
+  isSiegeRoom,
   isTdRoom,
   type MapFilterCategory,
   type MapSortMode,
@@ -478,12 +479,12 @@ export class MapAndBoxesPanel {
     }
 
     const custom = state.customLobby;
-    const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+    const isSiege = isSiegeRoom(state);
+    const mapLocked = !canEdit || isMatchStatusActive(state.matchStatus);
+    const locked = mapLocked || isSiege;
     this.latestLocked = locked;
+    if (mapLocked) this.closeModal();
     const catalogEntry = this.findCatalogEntry(custom.mapName);
-    const isFfa = Boolean(custom.isFfa);
-    const getTeamLabel = (idx: number, team?: CustomAllyTeamConfig): string =>
-      isFfa ? `P${idx + 1}` : team?.name || `Team ${idx + 1}`;
     const playedCount = catalogEntry?.playCount ?? 0;
     const playedRel = formatRelativePlayedTime(catalogEntry?.lastPlayedAt);
     const playedLabel =
@@ -498,7 +499,7 @@ export class MapAndBoxesPanel {
     }
 
     this.ensureMinimapImage(custom.mapName, catalogEntry, token);
-    this.ensureTerrain(custom.mapName, token, custom.gameType);
+    if (!isSiege) this.ensureTerrain(custom.mapName, token, custom.gameType);
     this.plannerButton = el('button', { className: 'map-wl-btn', attrs: { type: 'button', 'aria-haspopup': 'dialog' } });
     this.plannerButton.addEventListener('click', () => {
       this.loadHeightmap();
@@ -521,7 +522,7 @@ export class MapAndBoxesPanel {
       text: 'Browse Maps',
       attrs: {
         type: 'button',
-        ...(locked
+        ...(mapLocked
           ? {
               disabled: '',
               title: canEdit
@@ -532,7 +533,7 @@ export class MapAndBoxesPanel {
       },
     });
     browseBtn.addEventListener('click', () => {
-      if (!locked) {
+      if (!mapLocked) {
         this.openModal();
       }
     });
@@ -666,11 +667,11 @@ export class MapAndBoxesPanel {
         metaLine,
       ),
       el('div', { className: 'custom-map-actions' },
-        el('label', { className: 'startpos-field' },
+        isSiege ? null : el('label', { className: 'startpos-field' },
           el('span', { className: 'field-label-inline', text: 'Start Pos' }),
           startPosSelect,
         ),
-        this.plannerButton,
+        isSiege ? null : this.plannerButton,
         canEdit ? browseBtn : null,
       ),
     );
@@ -692,7 +693,8 @@ export class MapAndBoxesPanel {
     this.minimapCanvas = canvas;
     this.attachCanvasHandlers(canvas, locked);
     canvasWrap.append(canvas);
-    canvasCol.append(canvasWrap, this.overlayBar);
+    canvasCol.append(canvasWrap);
+    if (!isSiege) canvasCol.append(this.overlayBar);
     if (!locked) {
       canvasCol.append(
         el(
@@ -713,6 +715,42 @@ export class MapAndBoxesPanel {
     // Right-side Start Box Controls
     const controlsCol = el('div', { className: 'startbox-controls-col' });
 
+    if (isSiege) {
+      controlsCol.append(
+        el('div', { className: 'startbox-section' },
+          el('h3', { className: 'block-title', text: 'Defenders · West' }),
+          el('p', { className: 'hint-note', text: 'Choose your starting position in the blue zone when the match begins.' }),
+        ),
+        el('div', { className: 'startbox-section' },
+          el('h3', { className: 'block-title', text: 'Raptors · East' }),
+          el('p', { className: 'hint-note', text: 'Raptors spawn automatically. Hold the line and defeat all the queens to win.' }),
+        ),
+      );
+    } else {
+      this.appendStartBoxControls(controlsCol, state, token, canEdit, locked, catalogEntry);
+    }
+
+    body.append(canvasCol, controlsCol);
+    panel.append(body);
+    this.root.append(panel);
+
+    window.requestAnimationFrame(() => {
+      this.drawCanvas();
+    });
+  }
+
+  private appendStartBoxControls(
+    controlsCol: HTMLElement,
+    state: RoomState,
+    token: string,
+    canEdit: boolean,
+    locked: boolean,
+    catalogEntry: BarMapCatalogEntry | undefined,
+  ): void {
+    const custom = state.customLobby!;
+    const isFfa = Boolean(custom.isFfa);
+    const getTeamLabel = (idx: number, team?: CustomAllyTeamConfig): string =>
+      isFfa ? `P${idx + 1}` : team?.name || `Team ${idx + 1}`;
     const teamSelectorBlock = el('div', { className: 'startbox-section' },
       el('h3', {
         className: 'block-title',
@@ -848,14 +886,6 @@ export class MapAndBoxesPanel {
       synthBlock.append(synthStrip);
       controlsCol.append(synthBlock);
     }
-
-    body.append(canvasCol, controlsCol);
-    panel.append(body);
-    this.root.append(panel);
-
-    window.requestAnimationFrame(() => {
-      this.drawCanvas();
-    });
   }
 
   private createSvgEl<K extends keyof SVGElementTagNameMap>(
@@ -1934,7 +1964,14 @@ export class MapAndBoxesPanel {
     const isFfa = Boolean(custom.isFfa);
     const ffaBadge = isFfa ? 'FFA' : undefined;
 
-    custom.allyTeams.forEach((team, idx) => {
+    // The Raptor opponent is added at launch and has no player slots.
+    const previewTeams: CustomAllyTeamConfig[] = isSiegeRoom(state)
+      ? [...custom.allyTeams, {
+          allyTeamId: 1, name: 'Raptors',
+          startBox: { left: 0.75, top: 0, right: 1, bottom: 1 },
+        }]
+      : custom.allyTeams;
+    previewTeams.forEach((team, idx) => {
       const color = ALLY_BOX_COLORS[idx % ALLY_BOX_COLORS.length];
       const boxLabel = isFfa ? `P${idx + 1}` : team.name || `Team ${idx + 1}`;
       const isLassoingThis =
@@ -2205,6 +2242,14 @@ export class MapAndBoxesPanel {
   }
 
   private selectMapEntry(entry: BarMapCatalogEntry): void {
+    if (isSiegeRoom(this.latestState)) {
+      this.props.onUpdateCustomConfig({
+        mapName: entry.springName,
+        mapFileName: entry.fileName || undefined,
+      });
+      this.closeModal();
+      return;
+    }
     const count = this.latestState?.customLobby?.allyTeams.length ?? 2;
     const presetIdx = findBestStartboxSetIndex(entry, count);
     const allyTeams =
@@ -2469,8 +2514,10 @@ export class MapAndBoxesPanel {
       this.props.onUpdateCustomConfig({
         mapName: val,
         mapFileName: undefined,
-        startBoxPresetIndex: null,
-        startBoxesSetEncoded: null,
+        ...(isSiegeRoom(this.latestState) ? {} : {
+          startBoxPresetIndex: null,
+          startBoxesSetEncoded: null,
+        }),
       });
       this.closeModal();
     });

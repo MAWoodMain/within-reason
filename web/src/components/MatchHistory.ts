@@ -1,9 +1,10 @@
-import type { HistoryMatch, MatchHistory, MatchSummary } from '@within-reason/shared';
+import { SIEGE_PRESETS, type HistoryMatch, type MatchHistory, type MatchSummary } from '@within-reason/shared';
 import { el } from '../dom.js';
+import { gameModeNames } from '../gameModes.js';
 import { formatDurationShort as clock } from './PostGameInterview.js';
 import '../history.css';
 
-const modes = { '': 'All games', standard: 'Standard', td: 'Tower Defense', moba: 'MOBA', resume: 'Resumed' };
+const modes = { '': 'All games', ...gameModeNames, resume: 'Resumed' };
 const outcomes: Record<string,string> = {
   win: 'Victory', loss: 'Defeat', draw: 'Draw', spectator: 'Watched', abandoned: 'Left early',
 };
@@ -13,7 +14,12 @@ const label = (text: string) => el('span', { className: 'history-label', text })
 const value = (n: number | null) => n == null ? '—' : n.toLocaleString();
 const result = (m: HistoryMatch) => outcomes[m.result] ??
   (m.status === 'stopped' ? 'Stopped' : m.status === 'error' ? 'Interrupted' : 'Finished');
-const modeName = (m: HistoryMatch) => [modes[m.mode], m.difficulty].filter(Boolean).join(' · ');
+function modeName(m: HistoryMatch) {
+  const difficulty = m.game === 'siege'
+    ? SIEGE_PRESETS.find(preset => preset.id === m.difficulty)?.name ?? m.difficulty
+    : m.difficulty;
+  return [modes[m.mode], difficulty].filter(Boolean).join(' · ');
+}
 const count = (m: HistoryMatch) => [m.humans + (m.humans === 1 ? ' player' : ' players'), m.bots && m.bots + ' AI'].filter(Boolean).join(' + ');
 
 function stats(rows: [string, string | number][]) {
@@ -114,7 +120,7 @@ function summary(m: MatchSummary) {
   if (m.wave != null) facts.push(['Wave', m.wave]);
   if (m.lives != null) facts.push(['Lives left', m.lives]);
   if (m.blue != null && m.red != null) facts.push(['Blue vs red kills', m.blue + ' – ' + m.red]);
-  if (m.customUnits != null) facts.push(['Custom units started', m.customUnits]);
+  if (m.game !== 'siege' && m.customUnits != null) facts.push(['Custom units started', m.customUnits]);
   const charts = el('div', { className: 'history-charts' });
   const team = (id: number) => active.filter(p => p.team === id).map(p => p.name).join(' + ') || 'Team ' + (id + 1);
   const tower = (type: string) => type.replace(/^zzz_(td_)?/, '').replaceAll('_', ' ');
@@ -133,7 +139,7 @@ function summary(m: MatchSummary) {
     bars('Champion kills', active.map(p => [p.name, p.kills])),
     bars('Champion gold', active.map(p => [p.name, p.gold])),
   ];
-  if (m.game === 'standard' && !m.units.length) {
+  if ((m.game === 'standard' || m.game === 'siege') && !m.units.length) {
     const sides = [...new Set(active.map(p => p.side).filter(id => id != null))];
     plots.push(bars('Players and AI by alliance', sides.map(id => ['Alliance ' + (id + 1), active.filter(p => p.side === id).length])),
       bars('Time to defeat', active.map(p => [p.name, p.defeated ? elapsed(p.defeated) : null]), clock));

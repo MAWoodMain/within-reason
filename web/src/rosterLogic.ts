@@ -608,10 +608,13 @@ export function getMatchStartReadiness(
   const versus = state.mode === 'custom' && state.customLobby?.gameMode === 'td' &&
     state.customLobby.modOptions.td_variant === 'versus';
 
+  const siege = state.mode === 'custom' && state.customLobby?.gameMode === 'siege';
   const requiresNonSpecParticipant =
     state.mode === 'custom' && state.customLobby?.gameMode !== 'td';
   const hasParticipants = versus
     ? seatedPlayerMembers.length >= TD_VERSUS_MIN_PLAYERS && seatedPlayerMembers.length <= TD_VERSUS_MAX_PLAYERS
+    : siege
+    ? seatedPlayerMembers.length > 0
     : requiresNonSpecParticipant
     ? seatedPlayerMembers.length > 0 || aiSlotCount > 0
     : claimedMembers.length > 0 || aiSlotCount > 0;
@@ -635,7 +638,9 @@ export function getMatchStartReadiness(
   let startDisabledReason = '';
   if (isHost && !activeMatch && !canStart) {
     if (!hasParticipants) {
-      startDisabledReason = versus ? 'Tower Defense Versus requires 2–4 active players' : 'Claim a slot or assign AI first';
+      startDisabledReason = versus
+        ? 'Tower Defense Versus requires 2–4 active players'
+        : siege ? 'Hell Raptors requires at least one defender' : 'Claim a slot or assign AI first';
     } else if (disconnectedDefender) {
       startDisabledReason = 'All Versus defenders must be connected to start';
     } else if (me && meIsSeatedPlayer && !me.ready) {

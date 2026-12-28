@@ -4391,6 +4391,12 @@ body {
   color: #bbf7d0;
 }
 
+.room-mode-badge.mode-siege,
+.admin-mode-badge.mode-siege {
+  border-color: rgba(251, 113, 85, 0.6);
+  color: #ffb49f;
+}
+
 .room-mode-badge.mode-resume {
   border-color: rgba(242, 169, 0, 0.5);
   color: #fde68a;

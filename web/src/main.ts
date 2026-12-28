@@ -75,6 +75,7 @@ import {
   clampStartBoxRect,
   filterUnitMutatorPacks,
   isMobaRoom,
+  isSiegeRoom,
   isTdRoom,
 } from './customLobbyLogic.js';
 import { clearChildren, el } from './dom.js';
@@ -877,6 +878,11 @@ export class LobbyApp {
       this.headerModeEl.className = 'header-mode-pill mode-moba';
       return;
     }
+    if (isSiegeRoom(state)) {
+      this.headerModeEl.textContent = 'HELL RAPTORS • CO-OP';
+      this.headerModeEl.className = 'header-mode-pill mode-siege';
+      return;
+    }
     if (isTdRoom(state)) {
       this.headerModeEl.textContent = 'TOWER DEFENSE • CO-OP';
       this.headerModeEl.className = 'header-mode-pill mode-td';
@@ -911,6 +917,9 @@ export class LobbyApp {
           this.mapAndBoxesPanel?.setMapCatalog([], { error: msg });
         });
     }
+
+    // Hell Raptors has its own settings and a fixed opponent.
+    if (isSiegeRoom(this.roomState)) return;
 
     // 2. ModOptions
     const gt = gameType ?? '';

@@ -12,6 +12,7 @@ import {
   fetchAdminTdLeaderboard,
 } from '../api.js';
 import { el } from '../dom.js';
+import { gameModeNames, shortModeName } from '../gameModes.js';
 import { formatDurationShort as duration } from './PostGameInterview.js';
 
 type Cell = string | number | HTMLElement | null;
@@ -176,9 +177,9 @@ export class AdminMetrics {
       this.select(
         'Mode',
         'mode',
-        ['standard', 'resume', 'td', 'moba'].map((id) => ({
+        [...Object.keys(gameModeNames), 'resume'].map((id) => ({
           id,
-          name: id.toUpperCase(),
+          name: shortModeName(id),
         })),
       ),
       this.select(
@@ -218,7 +219,7 @@ export class AdminMetrics {
         text:
           'Matches in the last 30 days · ' +
           (o.modes
-            .map((m) => m.mode.toUpperCase() + ' ' + m.matches)
+            .map((m) => shortModeName(m.mode) + ' ' + m.matches)
             .join(' · ') || 'None'),
       }),
       filters,
@@ -248,7 +249,7 @@ export class AdminMetrics {
           [p.wins, p.losses, p.draws].join(' / '),
           duration(p.totalDurationSec),
           Object.entries(p.modeBreakdown)
-            .map(([k, v]) => k + ' ' + v)
+            .map(([k, v]) => shortModeName(k) + ' ' + v)
             .join(', '),
           p.favoriteMap,
           date(p.lastSeenAt),
@@ -280,7 +281,7 @@ export class AdminMetrics {
       table(
         ['Mode', 'Played', 'Wins', 'Losses', 'Mode stats'],
         d.modes.map((m) => [
-          m.mode,
+          shortModeName(m.mode),
           m.played,
           m.wins,
           m.losses,
@@ -326,7 +327,7 @@ export class AdminMetrics {
         ],
         d.matches.map((m) => [
           date(m.startedAt),
-          [m.mode, m.modePackVersion, m.backfilled ? 'Imported' : '']
+          [shortModeName(m.mode), m.modePackVersion, m.backfilled ? 'Imported' : '']
             .filter(Boolean)
             .join(' · '),
           [m.mapName, m.settings].filter(Boolean).join(' · '),

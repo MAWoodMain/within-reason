@@ -39,6 +39,7 @@ import {
   patchAdminMatch,
 } from '../api.js';
 import { clearChildren, el } from '../dom.js';
+import { gameModeNames, shortModeName } from '../gameModes.js';
 import { formatDurationShort } from './PostGameInterview.js';
 
 function deploymentPanel(): HTMLElement {
@@ -175,9 +176,7 @@ export function buildResumeFrameCommand(
 }
 
 function formatModeBadge(mode: CustomGameMode): string {
-  if (mode === 'td') return 'TD';
-  if (mode === 'moba') return 'MOBA';
-  return 'STD';
+  return mode === 'standard' ? 'STD' : shortModeName(mode);
 }
 
 const LIVE_ROOMS_REFRESH_INTERVAL_MS = 10_000;
@@ -199,9 +198,7 @@ export function formatLiveRoomMode(
   room: Pick<AdminLiveRoomSummary, 'mode' | 'gameMode'>,
 ): string {
   if (room.mode === 'resume' || room.gameMode === 'resume') return 'Resume';
-  if (room.gameMode === 'moba') return 'MOBA';
-  if (room.gameMode === 'td') return 'TD';
-  return 'Standard';
+  return shortModeName(room.gameMode);
 }
 
 export function formatLiveRoomStatus(status: MatchStatus): string {
@@ -1390,9 +1387,9 @@ export class AdminPortal {
         attrs: { 'aria-label': 'Filter by mode' },
       },
       el('option', { text: 'All Modes', attrs: { value: '' } }),
-      el('option', { text: 'TD', attrs: { value: 'td' } }),
-      el('option', { text: 'MOBA', attrs: { value: 'moba' } }),
-      el('option', { text: 'Standard', attrs: { value: 'standard' } }),
+      ...Object.keys(gameModeNames).map((value) =>
+        el('option', { text: shortModeName(value), attrs: { value } }),
+      ),
     );
     modeSelect.value = this.filterMode;
     modeSelect.addEventListener('change', () => {
@@ -2347,6 +2344,23 @@ export class AdminPortal {
           ),
         );
       }
+      return wrap;
+    }
+
+    if (telemetry.gameMode === 'siege') {
+      const siege = telemetry.extra?.siege;
+      const stat = (key: string, suffix = '') => {
+        const n = siege && typeof siege === 'object' ? (siege as Record<string, unknown>)[key] : null;
+        return typeof n === 'number' && Number.isFinite(n) ? n + suffix : '—';
+      };
+      wrap.append(
+        el('div', { className: 'admin-siege-summary admin-mono' },
+          el('div', { text: `Raptor anger: ${stat('anger', '%')}` }),
+          el('div', { text: `Bonus waves: ${stat('waves')}` }),
+          el('div', { text: `Queens killed: ${stat('queensKilled')}` }),
+          el('div', { text: `Income bonus: ${stat('bonus', '%')}` }),
+        ),
+      );
       return wrap;
     }
 

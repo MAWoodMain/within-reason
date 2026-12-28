@@ -23,6 +23,7 @@ import {
   savePlayerName,
 } from '../cookies.js';
 import { clearChildren, el } from '../dom.js';
+import { gameModeNames } from '../gameModes.js';
 import { buildChangelogPanel } from './ChangelogPanel.js';
 import { type AuthSession, CreateRoomView } from './CreateRoom.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
@@ -45,13 +46,10 @@ export function formatPublicGameMode(room: PublicRoomSummary): string {
   if (room.mode === 'resume' || room.gameMode === 'resume') {
     return 'Resume Replay';
   }
-  if (room.gameMode === 'td') {
-    return room.tdVariant === 'versus' ? 'Tower Defense Versus' : 'Tower Defense';
+  if (room.gameMode === 'td' && room.tdVariant === 'versus') {
+    return 'Tower Defense Versus';
   }
-  if (room.gameMode === 'moba') {
-    return 'MOBA';
-  }
-  return 'Standard';
+  return gameModeNames[room.gameMode];
 }
 
 export function formatPublicRoomStatus(status: PublicRoomStatus): string {
@@ -568,14 +566,7 @@ export class RoomBrowserView {
       ),
     );
 
-    const modeBadgeClass =
-      room.gameMode === 'moba'
-        ? 'room-mode-badge mode-moba'
-        : room.gameMode === 'td'
-          ? 'room-mode-badge mode-td'
-          : room.mode === 'resume' || room.gameMode === 'resume'
-            ? 'room-mode-badge mode-resume'
-            : 'room-mode-badge mode-standard';
+    const modeBadgeClass = `room-mode-badge mode-${room.mode === 'resume' ? 'resume' : room.gameMode}`;
 
     const modeCell = el(
       'td',

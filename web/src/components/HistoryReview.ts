@@ -1,6 +1,7 @@
 import type { HistoryReviewRow, PlayerAccount } from '@within-reason/shared';
 import { accountRequest } from '../api.js';
 import { el } from '../dom.js';
+import { shortModeName } from '../gameModes.js';
 import { formatDurationShort } from './PostGameInterview.js';
 
 export function historyReview(user: PlayerAccount) {
@@ -58,7 +59,7 @@ export function historyReview(user: PlayerAccount) {
         };
         results.append(el('label', {}, check, el('div', {},
           el('strong', { text: row.name + (row.spectator ? ' · Spectator' : ' · Player') }),
-          ' · Slot ' + row.slot + ' · ' + row.map + ' · ' + row.mode.toUpperCase() + ' · ' + formatDurationShort(row.seconds),
+          ' · Slot ' + row.slot + ' · ' + row.map + ' · ' + shortModeName(row.mode) + ' · ' + formatDurationShort(row.seconds),
           el('div', { className: 'field-hint', text: new Date(row.started).toLocaleString() +
             ' · ' + row.match + (row.imported ? ' · Archived roster only, attendance unconfirmed' : ' · Joined') }))));
       }

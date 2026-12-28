@@ -1,6 +1,7 @@
 import {
   CUSTOM_FACTIONS,
   detectTdDomainCoverageWarnings,
+  normalizeSiegeOptions,
   SKYFAIR_OPTIONS,
   SKYFAIR_UNITS,
   TD_BUILTIN_TOWERS,
@@ -68,6 +69,7 @@ import {
   isModOptionBoolTrue,
   isModOptionModified,
   isMobaRoom,
+  isSiegeRoom,
   isTdRoom,
   mergeUnitsForTierEnable,
   MOBA_MATCH_SETTINGS_SCHEMA,
@@ -78,6 +80,7 @@ import {
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
+import { renderSiegeOptions } from './SiegeOptions.js';
 
 const factionCommanders = new Set<string>(CUSTOM_FACTIONS.map(f => f.commander));
 
@@ -216,6 +219,7 @@ export class ModOptionsPanel {
   private latestState: RoomState | null = null;
   private latestCanEdit = false;
   private latestIsHost = false;
+  private siegePanelKey = '';
 
   constructor(root: HTMLElement, props: ModOptionsPanelProps) {
     this.root = root;
@@ -311,6 +315,12 @@ export class ModOptionsPanel {
     this.latestState = state;
     this.latestCanEdit = canEdit;
     this.latestIsHost = isHost;
+
+    if (isSiegeRoom(state)) {
+      this.renderSiegePanel(state, canEdit);
+      return;
+    }
+    this.siegePanelKey = '';
 
     if (state.mode !== 'custom' || !state.customLobby) {
       this.closeCustomUnitsModal();
@@ -564,6 +574,32 @@ export class ModOptionsPanel {
     if (this.customUnitsModalOpen && this.customUnitsModalEl) {
       this.renderCustomUnitsModal();
     }
+  }
+
+  private renderSiegePanel(state: RoomState, canEdit: boolean): void {
+    const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+    const options = normalizeSiegeOptions(state.customLobby!.modOptions);
+    // Preserve focus and expanded sections across room updates and local edits.
+    const key = JSON.stringify([locked, options]);
+    if (this.siegePanelKey === key) return;
+    this.siegePanelKey = key;
+    this.closeCustomUnitsModal();
+
+    const controls = renderSiegeOptions(options, locked ? null : (updates) => {
+      this.siegePanelKey = JSON.stringify([locked, updates]);
+      this.props.onSetModOptions({ updates });
+    });
+    this.root.replaceChildren(el('section', {
+      className: 'panel modoptions-panel siege-settings-panel',
+      attrs: { 'aria-labelledby': 'modoptions-heading' },
+    },
+      el('h2', {
+        className: 'panel-title',
+        text: 'Hell Raptors',
+        attrs: { id: 'modoptions-heading' },
+      }),
+      controls,
+    ));
   }
 
   private renderTdPanel(state: RoomState, canEdit: boolean): void {

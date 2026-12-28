@@ -1,4 +1,5 @@
 import {
+  normalizeSiegeOptions,
   TD_DIFFICULTIES,
   TD_DEFAULT_MOD_OPTIONS,
   SKYFAIR_OPTIONS,
@@ -27,8 +28,10 @@ import {
 } from '../cookies.js';
 import { getTdDifficultyInfo, MOBA_MAP_NAME } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
+import { gameModeNames } from '../gameModes.js';
 import { SIMULATION_FPS } from '../rosterLogic.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
+import { renderSiegeOptions } from './SiegeOptions.js';
 
 export interface AuthSession {
   roomId: string;
@@ -51,7 +54,14 @@ export interface CreateRoomProps {
 }
 
 type EntryMode = 'host' | 'join';
-type HostMode = 'custom' | 'moba' | 'td' | 'resume';
+const HOST_HEADINGS = {
+  custom: `Create ${gameModeNames.standard} Lobby`,
+  moba: `Create ${gameModeNames.moba} Match`,
+  td: `Create ${gameModeNames.td} Match`,
+  siege: `Create ${gameModeNames.siege} Lobby`,
+  resume: 'Create Resume Room',
+};
+type HostMode = keyof typeof HOST_HEADINGS;
 type MobaQuickSetup = '1v1_bot' | '3v3' | '5v5' | 'open';
 type MobaCommanderMode = 'standard' | 'hero_only';
 type ReplaySourceMode = 'file' | 'url';
@@ -123,6 +133,7 @@ export class CreateRoomView {
   private tdSabotage = false;
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
+  private siegeOptions = normalizeSiegeOptions({});
   private hostSecret = '';
   private hostPasscode = '';
   private readonly hostName: string;
@@ -204,13 +215,7 @@ export class CreateRoomView {
       this.entryMode === 'join'
         ? 'Join Lobby Room'
         : isHostConsole
-          ? this.hostMode === 'custom'
-            ? 'Create Standard Lobby'
-            : this.hostMode === 'moba'
-              ? 'Create MOBA Match'
-              : this.hostMode === 'td'
-                ? 'Create Tower Defense Match'
-                : 'Create Resume Room'
+          ? HOST_HEADINGS[this.hostMode]
           : 'Unlock Room Creation';
 
     const header = el('div', {
@@ -338,18 +343,19 @@ export class CreateRoomView {
         extraClass?: string;
         badge?: string;
       }> = [
-        { mode: 'custom', label: 'Standard' },
+        { mode: 'custom', label: gameModeNames.standard },
         {
           mode: 'moba',
-          label: 'MOBA (Rift)',
+          label: `${gameModeNames.moba} (Rift)`,
           extraClass: 'host-tab-moba',
           badge: '5v5',
         },
         {
           mode: 'td',
-          label: 'Tower Defense',
+          label: gameModeNames.td,
           extraClass: 'host-tab-td',
         },
+        { mode: 'siege', label: gameModeNames.siege, extraClass: 'host-tab-siege' },
         { mode: 'resume', label: 'Resume Replay' },
       ];
 
@@ -411,7 +417,8 @@ export class CreateRoomView {
       });
       form.append(this.buildLobbyDetails(), hostModeTabs);
       switch (this.hostMode) {
-        case 'custom': this.appendCustomFields(form); break;
+        case 'custom':
+        case 'siege': this.appendCustomFields(form, this.hostMode); break;
         case 'moba': this.appendMobaFields(form); break;
         case 'td': this.appendTdFields(form); break;
         case 'resume': this.appendReplayFields(form); break;
@@ -573,10 +580,24 @@ export class CreateRoomView {
     return row;
   }
 
-  private appendCustomFields(form: HTMLFormElement): void {
+  private appendCustomFields(form: HTMLFormElement, mode: 'custom' | 'siege'): void {
+    if (mode === 'siege') {
+      form.append(
+        el('article', { className: 'siege-hero-card' },
+          el('h3', { text: 'Solo or co-op' }),
+          el('p', {
+            text: 'Fortify the west with 10,000 metal and 10,000 energy. Defeat every queen before the last commander falls. Change maps in the lobby.',
+          }),
+        ),
+        renderSiegeOptions(this.siegeOptions, (options) => {
+          this.siegeOptions = options;
+        }),
+      );
+    }
+
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
-      text: this.busy ? 'Creating Lobby…' : 'Create Standard Lobby',
+      text: this.busy ? 'Creating Lobby…' : HOST_HEADINGS[mode],
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
@@ -596,6 +617,7 @@ export class CreateRoomView {
           passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
           title: this.hostTitle.trim() || undefined,
+          ...(mode === 'siege' ? { gameMode: mode, modOptions: this.siegeOptions } : {}),
         });
 
         this.busy = false;
@@ -617,7 +639,7 @@ export class CreateRoomView {
         this.errorMessage =
           err instanceof ApiError || err instanceof Error
             ? err.message
-            : 'Failed to create standard lobby';
+            : 'Failed to create lobby';
         this.render();
       }
     });
