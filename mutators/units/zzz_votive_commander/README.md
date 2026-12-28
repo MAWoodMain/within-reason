@@ -112,3 +112,13 @@ Recoil 2026.09.03 with BAR test-32317-cc6cdd6, December 2026. Each comparison us
 | Unopposed first Carillon | 17:11 | 16:48 |
 
 At five minutes the Order fielded a Courier and nine Pilgrims worth 2,244 metal. Dust Column fielded 2,340, Armada 2,281, Cortex 2,141 and Legion 2,123. All five reached the same resource income at three minutes. The early vehicle economy stayed intact. The upgrade to advanced mines and reactors now goes through a second-tier constructor.
+
+The second pass added tank destroyers fighting unsupported and Requiems screened by Sextons. For this expanded set, the first pass averaged −3.5 points in one run. The tuned army averaged +3.0 in two runs. The table gives mean differences in percentage points. Each opponent contributes 128 ground fights, eight Swift sorties and eight Seraph sorties, with eight additional Seraph sorties against Legion's second fighter.
+
+| Second pass | Dust Column | Armada | Cortex | Legion |
+| --- | ---: | ---: | ---: | ---: |
+| Ground | −2.4 | +10.5 | −0.5 | +4.3 |
+| Swift | +8.5 | −4.8 | −2.9 | +1.4 |
+| Seraph | +24.5 | +2.5 | −13.2 | −19.2 |
+
+The Lancers lost all 16 initial trials. With longer reach and stronger beams, they won 12 of 16 long starts and none of 16 close starts. Keep them behind Pilgrims. The Seraph's single heavy missile improved its average margin against stock aircraft from −22.1 to −12.3 points, but Legion's Venator still won all eight of its sorties. Pair interceptors with ground-based anti-air when facing that matchup.
