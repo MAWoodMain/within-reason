@@ -52,6 +52,10 @@ The server archives available match files (`/data/match-archive/<matchId>/`, 10 
 
 ---
 
+## Adding a playable faction?
+
+Read [the faction integration guide](docs/CUSTOM_FACTION_AGENT_GUIDE.md) before editing the registry, lobby or build tree. It covers private rosters, multi-faction matches and engine tests.
+
 ## Adding Custom Units or Buildings?
 
 > **Read [`docs/CUSTOM_UNIT_AGENT_GUIDE.md`](docs/CUSTOM_UNIT_AGENT_GUIDE.md) first.**

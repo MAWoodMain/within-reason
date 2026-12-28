@@ -2271,7 +2271,10 @@ export class MutatorService {
     if (factions.length) {
       const index = this.buildUnitIndex(this.discoverPacks());
       for (const faction of factions) {
-        const units = [...index.values()].filter(({ unit }) => unit.group === faction.group);
+        // A self-contained commander pack has no standalone units to import.
+        if (faction.group === null) continue;
+        const units = [...index.values()].filter(({ unit }) =>
+          unit.group === faction.group && (unit.modes ?? ['standard']).includes('standard'));
         if (!units.length) throw new Error(`Missing roster for ${faction.name}`);
         for (const entry of units) {
           if (selected.has(entry.unit.id)) continue;

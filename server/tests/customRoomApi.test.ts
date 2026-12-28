@@ -3603,6 +3603,35 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(savedNullBody.preset.tierStart).toBeNull();
   });
 
+  it('keeps Legion in sync with the extra faction picker only for human players', () => {
+    const rm = new RoomManager();
+    const { roomId, memberId } = rm.createCustomRoom({
+      passcode: 'legion-toggle',
+      hostName: 'Host',
+      engineVersion: '2026.09.03',
+      gameType: 'Beyond All Reason test-1',
+      mapName: 'Full Metal Plate 1.7',
+      initialBots: [{ allyTeamId: 1, aiShortName: 'BARb', faction: 'Legion' }],
+    });
+    const chooseLegion = () => rm.updateSlotSettings(roomId, memberId, { faction: 'Legion' });
+    // Existing stock-only rooms still accept Legion, even before the option is enabled.
+    expect(chooseLegion().slots[0].faction).toBe('Legion');
+    const enabled = rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: ['zzz_column_marshal'] });
+    expect(enabled.slots[0].faction).toBe('Armada');
+    expect(() => chooseLegion()).toThrow(RoomError);
+
+    rm.setModOptions(roomId, memberId, { experimentallegionfaction: 'true' });
+    expect(chooseLegion().slots[0].faction).toBe('Legion');
+    const disabled = rm.setModOptions(roomId, memberId, { experimentallegionfaction: '0' });
+    expect(disabled.slots.map(s => s.faction)).toEqual(['Armada', 'Legion']);
+    expect(() => chooseLegion()).toThrow(RoomError);
+    expect(rm.buildCustomLaunchPlan(roomId).customScriptInput.teams[0].side).toBe('Armada');
+
+    rm.setModOptions(roomId, memberId, { experimentallegionfaction: '1' });
+    chooseLegion();
+    expect(rm.setModOptions(roomId, memberId, {}, true).slots[0].faction).toBe('Armada');
+  });
+
   it('launches Dust Column with three stock opponents and clears unavailable choices', () => {
     const rm = new RoomManager();
     const { roomId, memberId } = rm.createCustomRoom({

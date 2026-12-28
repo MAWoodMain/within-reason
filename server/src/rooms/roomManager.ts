@@ -791,13 +791,36 @@ function validateStartPosType(raw: unknown): StartPosType {
   );
 }
 
-function validateFaction(raw: unknown): FactionChoice {
-  if (typeof raw === 'string' && VALID_FACTIONS.has(raw as FactionChoice)) {
+function humanFactions(custom: CustomLobbyConfig): ReadonlySet<FactionChoice> {
+  const extras = enabledFactions(custom);
+  if (!extras.length) return VALID_FACTIONS;
+  const choices = new Set(VALID_FACTIONS);
+  if (!['1', 'true'].includes(custom.modOptions.experimentallegionfaction)) {
+    choices.delete('Legion');
+  }
+  for (const faction of extras) choices.add(faction.name);
+  return choices;
+}
+
+function reconcileHumanFactions(custom: CustomLobbyConfig, slots: readonly SlotAssignment[]): void {
+  const choices = humanFactions(custom);
+  for (const slot of slots) {
+    if (slot.mode === 'human' && slot.faction && !choices.has(slot.faction)) {
+      slot.faction = 'Armada';
+    }
+  }
+}
+
+function validateFaction(
+  raw: unknown,
+  choices: ReadonlySet<FactionChoice> = VALID_FACTIONS,
+): FactionChoice {
+  if (typeof raw === 'string' && choices.has(raw as FactionChoice)) {
     return raw as FactionChoice;
   }
   throw new RoomError(
     'INVALID_MESSAGE',
-    'faction must be one of Armada, Cortex, Legion, Random',
+    `faction must be one of ${[...choices].join(', ')}`,
     400,
   );
 }
@@ -3386,13 +3409,7 @@ export class RoomManager {
       }
     }
 
-    const available = enabledFactions(custom);
-    for (const slot of room.slots) {
-      if (slot.faction && !VALID_FACTIONS.has(slot.faction) &&
-          !available.some(f => f.name === slot.faction)) {
-        slot.faction = 'Armada';
-      }
-    }
+    reconcileHumanFactions(custom, room.slots);
 
     if (
       custom.tierStart &&
@@ -3518,6 +3535,7 @@ export class RoomManager {
       }
     }
     custom.modOptions = next;
+    reconcileHumanFactions(custom, room.slots);
 
     if (presetName !== undefined) {
       if (presetName === null || presetName.trim() === '') {
@@ -3960,6 +3978,7 @@ export class RoomManager {
       targetSlot.mode = 'human';
       targetSlot.originalStatus = 'active';
       targetSlot.faction = targetSlot.faction ?? 'Armada';
+      reconcileHumanFactions(custom, [targetSlot]);
       targetSlot.rgbColor =
         targetSlot.rgbColor ?? pickUnusedPaletteColor(room.slots);
       targetSlot.handicap = targetSlot.handicap ?? 0;
@@ -4043,8 +4062,10 @@ export class RoomManager {
     }
 
     if (patch.faction !== undefined) {
-      const extra = enabledFactions(custom).find(f => f.name === patch.faction);
-      slot.faction = slot.mode === 'human' && extra ? extra.name : validateFaction(patch.faction);
+      slot.faction = validateFaction(
+        patch.faction,
+        slot.mode === 'human' ? humanFactions(custom) : VALID_FACTIONS,
+      );
     }
 
     if (patch.rgbColor !== undefined) {

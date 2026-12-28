@@ -53,7 +53,8 @@ export interface TdCreepManifestConfig {
 export type TdUnitManifestConfig = TdTowerManifestConfig | TdCreepManifestConfig;
 export type MutatorPackKind = 'units' | 'mode';
 // A commander doubles as an opt-in for the standard mutator composer.
-// Roster dependencies stay private unless explicitly enabled as shared units.
+// Set group to null for self-contained factions. Otherwise the named group
+// stays private unless those units are explicitly enabled for stock builders.
 export const CUSTOM_FACTIONS = [
   { name: 'Dust Column', commander: 'zzz_column_marshal', group: 'Dust Column' },
 ] as const;
