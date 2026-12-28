@@ -69,8 +69,10 @@ battery("requiem", {
     collisionvolumescales = "56 36 65", collisionvolumeoffsets = "0 -5 0",
     leavetracks = true, tracktype = "armacv_tracks", trackstrength = 3, trackwidth = 53,
 }, {
-    name = "Forked lance", weapontype = "BeamLaser", range = 880, reloadtime = 4.0,
-    weaponvelocity = 1200, beamtime = 0.3, thickness = 5, corethickness = 0.44,
+    name = "Forked lance", weapontype = "BeamLaser", range = 940, reloadtime = 4.0,
+    -- A little dispersion keeps successive beams from tracing the same gap
+    -- between collision pieces on multipart vehicles like Daedalus.
+    minintensity = 0.85, accuracy = 160, weaponvelocity = 1200, beamtime = 0.3, thickness = 5, corethickness = 0.44,
     areaofeffect = 16, impactonly = true, tolerance = 5000, energypershot = 475,
     rgbcolor = "0.1 0.87 1", explosiongenerator = "custom:laserhit-medium-blue", soundstart = "lasrfir1",
     damage = { default = 1670, commanders = 1070, vtol = 0, subs = 0 },

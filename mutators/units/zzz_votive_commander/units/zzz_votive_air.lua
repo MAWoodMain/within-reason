@@ -24,13 +24,13 @@ swift.nochasecategory = "NOTAIR"
 swift.weapondefs = {
     antiphon = {
         name = "Antiphon pursuit missile", weapontype = "MissileLauncher", canattackground = false,
-        range = 670, reloadtime = 1.8, burst = 2, burstrate = 0.15, areaofeffect = 12,
+        range = 670, reloadtime = 1.8, burst = 2, burstrate = 0.08, areaofeffect = 12,
         model = "cormissilefighter.s3o", cegtag = "missiletrailfighter", soundstart = "Rocklit3",
         explosiongenerator = "custom:genericshellexplosion-tiny-air",
         tracks = true, turnrate = 22000, startvelocity = 455, flighttime = 1.35,
         burnblow = true, tolerance = 12000, weaponacceleration = 440, weaponvelocity = 910,
         noselfdamage = true, collidefriendly = false, cratermult = 0, craterboost = 0,
-        damage = {default = 10, commanders = 4, vtol = 114},
+        damage = {default = 10, commanders = 4, vtol = 125},
     },
 }
 swift.weapons = {{def = "ANTIPHON", onlytargetcategory = "VTOL"}}
