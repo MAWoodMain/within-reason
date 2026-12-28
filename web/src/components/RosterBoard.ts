@@ -1,6 +1,7 @@
 import '../roster.css';
 
 import {
+  enabledFactions,
   TD_VERSUS_MAX_PLAYERS,
   type AiKind,
   type BarAiCatalogEntry,
@@ -705,6 +706,13 @@ export class RosterBoard {
     const custom = state.customLobby!;
     const isMoba = isMobaRoom(state);
     const isTd = isTdRoom(state);
+    const extras = enabledFactions(custom);
+    const factions: FactionChoice[] = [];
+    if (extras.length) {
+      factions.push('Armada', 'Cortex');
+      if (['1', 'true'].includes(custom.modOptions.experimentallegionfaction)) factions.push('Legion');
+      factions.push(...extras.map(f => f.name), 'Random');
+    }
     const isTdVersus = isTd && custom.modOptions.td_variant === 'versus';
     const isFfa = !isMoba && !isTd && custom.isFfa === true;
     const tierStartTier: TierStartTier | null =
@@ -1015,6 +1023,8 @@ export class RosterBoard {
               playerStates,
               undefined,
               tierStartTier,
+              false,
+              factions,
             ),
           );
         }
@@ -1251,6 +1261,7 @@ export class RosterBoard {
                 sideCounts,
                 tierStartTier,
                 isTd,
+                factions,
               ),
             );
           }
@@ -1789,6 +1800,7 @@ export class RosterBoard {
     sideCounts?: Map<number, number>,
     tierStartTier: TierStartTier | null = null,
     isTd = false,
+    factions: readonly FactionChoice[] = [],
   ): HTMLLIElement {
     const isSelf =
       currentMemberId !== null && slot.claimedByMemberId === currentMemberId;
@@ -1978,6 +1990,29 @@ export class RosterBoard {
             },
           }),
         );
+      }
+    }
+
+    if (isHuman && factions.length) {
+      const current = slot.faction ?? 'Armada';
+      if (canEditAppearance) {
+        const picker = el('select', {
+          className: 'input input-xs faction-select',
+          attrs: { 'aria-label': `Starting faction for ${displayName}` },
+        });
+        for (const name of factions) {
+          const option = el('option', { text: name, attrs: { value: name } });
+          option.selected = name === current;
+          picker.append(option);
+        }
+        picker.addEventListener('change', () => {
+          this.props.onUpdateSlotSettings?.({
+            playerNum: slot.playerNum, faction: picker.value as FactionChoice,
+          });
+        });
+        controlsRow.append(picker);
+      } else {
+        controlsRow.append(el('span', { className: 'meta-chip', text: current }));
       }
     }
 

@@ -1,0 +1,11 @@
+{
+  "id": "zzz_column_marshal",
+  "name": "Dust Column faction",
+  "kind": "unit",
+  "category": "experimental",
+  "group": "Factions",
+  "description": "Adds Dust Column to human faction choices in Standard games. Includes infantry, vehicles, field defenses and SCUD artillery. Leave the separate Dust Column unit group off for exclusive production.",
+  "author": "Within Reason",
+  "modes": ["standard"],
+  "tags": ["faction", "commander", "dust"]
+}

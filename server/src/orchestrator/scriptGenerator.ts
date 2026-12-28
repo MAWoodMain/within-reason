@@ -20,7 +20,7 @@ export interface CustomScriptTeamSpec {
   allyTeamId: number;
   teamLeader: number; // playerNum of human owner or AI worker
   rgbColor: [number, number, number];
-  side: FactionChoice; // 'Armada' | 'Cortex' | 'Legion' | 'Random'
+  side: FactionChoice;
   handicap: number; // 0..100
 }
 

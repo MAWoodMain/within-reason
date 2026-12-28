@@ -657,6 +657,7 @@ button.bonus-pill:hover {
   border-radius: var(--radius-sm);
 }
 
+.faction-select,
 .tier-start-branch-select {
   min-block-size: 24px;
   padding: 0.08rem 0.42rem;

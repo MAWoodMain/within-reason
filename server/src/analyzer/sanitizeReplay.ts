@@ -1,3 +1,4 @@
+import { CUSTOM_FACTIONS } from '@within-reason/shared';
 import { gzip, gunzip, deflateSync } from 'node:zlib';
 import { promisify } from 'node:util';
 
@@ -77,7 +78,8 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
       if (!/^(numallies|ally\d+|startrect(?:top|bottom|left|right))$/.test(key)) continue;
       check(/^[0-9.]{1,16}$/.test(value));
     } else if (/^team/.test(parent)) {
-      if (key === 'side') check(/^(Armada|Cortex|Random|Legion)$/i.test(value));
+      if (key === 'side') check(/^(Armada|Cortex|Random|Legion)$/i.test(value) ||
+        CUSTOM_FACTIONS.some(f => f.name.toLowerCase() === value.toLowerCase()));
       else if (/^(allyteam|handicap|rgbcolor|teamleader|startposx|startposz)$/.test(key)) check(/^[0-9. -]{1,48}$/.test(value));
       else continue;
     } else if (local && ['modoptions','mapoptions','restrict','options'].includes(parent)) {

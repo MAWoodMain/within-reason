@@ -1,0 +1,20 @@
+{
+  "units": {
+    "factions": { "zzz": "Dust Column" },
+    "names": {
+      "zzz_column_worker": "Field Worker",
+      "zzz_column_engineer": "Siege Engineer",
+      "zzz_column_barracks": "Barracks",
+      "zzz_column_motor_pool": "Motor Pool",
+      "zzz_column_arsenal": "Arsenal"
+    },
+    "descriptions": {
+      "zzz_column_worker": "Builds Dust Column bases, defenses and the Arsenal",
+      "zzz_column_engineer": "Builds advanced economy, defenses and SCUD Storm",
+      "zzz_column_barracks": "Trains Field Workers and infantry",
+      "zzz_column_motor_pool": "Produces Field Workers and light vehicles",
+      "zzz_column_arsenal": "Produces Siege Engineers, elite infantry, heavy armor and artillery"
+    }
+  },
+  "ui": { "factionPicker": { "factions": { "zzz": "Dust Column fields infantry, fast vehicles and long-range missiles." } } }
+}

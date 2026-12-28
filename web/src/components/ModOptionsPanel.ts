@@ -1,4 +1,5 @@
 import {
+  CUSTOM_FACTIONS,
   detectTdDomainCoverageWarnings,
   SKYFAIR_OPTIONS,
   SKYFAIR_UNITS,
@@ -378,6 +379,36 @@ export class ModOptionsPanel {
 
     // 0. Custom Units Bar
     const allCustomUnits = this.getAllCustomUnits();
+    const factions = CUSTOM_FACTIONS.filter(f => allCustomUnits.some(u => u.id === f.commander));
+    if (factions.length) {
+      const active = this.getEnabledCustomUnitSet(custom);
+      const choices = el('div', { className: 'cu-bar-groups' });
+      for (const faction of factions) {
+        const selected = active.has(faction.commander);
+        const button = el('button', {
+          className: 'cu-bar-group-btn',
+          text: faction.name,
+          attrs: {
+            type: 'button',
+            'aria-pressed': String(selected),
+            ...(locked || (custom.tierStart && !selected) ? { disabled: '' } : {}),
+          },
+        });
+        button.addEventListener('click', () => {
+          this.emitCustomUnitsUpdate(toggleCustomUnitGroup(active, [faction.commander]));
+        });
+        choices.append(button);
+      }
+      body.append(el('div', { className: 'custom-units-bar' },
+        el('div', { className: 'cu-bar-left' },
+          el('span', { className: 'cu-bar-title', text: 'Extra factions' }),
+          choices,
+          el('span', { className: 'field-hint', text: custom.tierStart
+            ? 'Turn off Tier Start to play extra factions.'
+            : 'Choose on your player slot. Enable the separate unit group only to share units with other factions.' }),
+        ),
+      ));
+    }
     if (
       allCustomUnits.length > 0 ||
       (custom.enabledCustomUnits?.length ?? 0) > 0 ||

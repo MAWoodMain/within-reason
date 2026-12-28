@@ -1,0 +1,55 @@
+function gadget:GetInfo()
+    return {
+        name = "Within Reason factions",
+        desc = "Register extra human starting units after BAR initializes its stock choices",
+        layer = 100, enabled = true,
+    }
+end
+
+if not gadgetHandler:IsSyncedCode() then return end
+
+local choices = {}
+local function selectCommander(team, id)
+    Spring.SetTeamRulesParam(team, "startUnit", id, { allied = true, public = false })
+end
+
+function gadget:Initialize()
+    if Spring.GetGameFrame() > 0 or Spring.GetModOptions().zzz_tier_start_tier then return end
+    local added = {}
+    for _, side in ipairs(Spring.GetSideData()) do
+        local def = UnitDefNames[side.startUnit]
+        if def and def.customParams.wr_faction then
+            choices[def.id] = true
+            added[#added + 1] = def.id
+        end
+    end
+    for _, team in ipairs(Spring.GetTeamList()) do
+        local _, _, _, ai, side = Spring.GetTeamInfo(team, false)
+        if not ai and team ~= Spring.GetGaiaTeamID() then
+            local def = UnitDefNames[Spring.GetSideData(side)]
+            -- BAR replaces unrecognized commanders with a random stock one
+            -- during Initialize. Restore the lobby choice before GameStart.
+            if def and choices[def.id] then selectCommander(team, def.id) end
+            local valid = Spring.GetTeamRulesParam(team, "validStartUnits")
+                or Spring.GetGameRulesParam("validStartUnits")
+            if valid and #added > 0 then
+                Spring.SetTeamRulesParam(team, "validStartUnits", valid .. "|" .. table.concat(added, "|"))
+            end
+        end
+    end
+end
+
+function gadget:RecvLuaMsg(message, player)
+    local id = tonumber(message:match("^changeStartUnit(%d+)$"))
+    if not choices[id] then return end
+    local _, active, spectator, team = Spring.GetPlayerInfo(player, false)
+    if active and not spectator then
+        selectCommander(team, id)
+        GG.playerStartingUnits[player] = id
+        return true
+    end
+end
+
+function gadget:GameStart()
+    gadgetHandler:RemoveGadget(self)
+end

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
+  CUSTOM_FACTIONS,
   TD_BUILTIN_CREEPS,
   type BarMutatorCatalogEntry,
   type BarMutatorUnitOption,
@@ -2264,7 +2265,23 @@ export class MutatorService {
     const langNames: Record<string, string> = {};
     const langDescriptions: Record<string, string> = {};
 
-    const sortedResolved = [...resolvedUnits].sort((a, b) =>
+    const selected = new Set(resolvedUnits.map(({ unit }) => unit.id));
+    const factions = CUSTOM_FACTIONS.filter(f => selected.has(f.commander));
+    const roster = [...resolvedUnits];
+    if (factions.length) {
+      const index = this.buildUnitIndex(this.discoverPacks());
+      for (const faction of factions) {
+        const units = [...index.values()].filter(({ unit }) => unit.group === faction.group);
+        if (!units.length) throw new Error(`Missing roster for ${faction.name}`);
+        for (const entry of units) {
+          if (selected.has(entry.unit.id)) continue;
+          selected.add(entry.unit.id);
+          // An implicit dependency must not add build commands to stock units.
+          roster.push({ ...entry, unit: { ...entry.unit, builders: undefined } });
+        }
+      }
+    }
+    const sortedResolved = roster.sort((a, b) =>
       a.unit.id < b.unit.id ? -1 : a.unit.id > b.unit.id ? 1 : 0,
     );
 
@@ -2280,6 +2297,25 @@ export class MutatorService {
         entriesMap.set(relPath, fileData);
       }
     };
+
+    if (factions.length) {
+      const dir = this.resolveFeatureDir('factions');
+      if (!dir) throw new Error('Missing factions feature pack');
+      for (const file of collectSafeFeatureFiles(dir, 'factions')) {
+        setEntryChecked(file.path, file.data);
+      }
+      // BARb and the engine rely on the original four side indices.
+      const sides = [
+        { name: 'Armada', startunit: 'armcom' },
+        { name: 'Cortex', startunit: 'corcom' },
+        { name: 'Random', startunit: 'dummycom' },
+        { name: 'Legion', startunit: 'legcom' },
+        ...factions.map(f => ({ name: f.name, startunit: f.commander })),
+      ];
+      const rows = sides.map(s =>
+        `  { name = "${escapeLuaString(s.name)}", startunit = "${escapeLuaString(s.startunit)}" },`);
+      setEntryChecked('gamedata/sidedata.lua', Buffer.from(['return {', ...rows, '}', ''].join('\n')));
+    }
 
     for (const { sourceDir, sourceLabel, unit } of sortedResolved) {
       const unitFiles = unit.files ?? [];

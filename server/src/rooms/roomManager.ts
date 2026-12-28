@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
 import {
+  enabledFactions,
   type AiKind,
   type CustomAllyTeamConfig,
   type CustomGameMode,
@@ -3385,6 +3386,14 @@ export class RoomManager {
       }
     }
 
+    const available = enabledFactions(custom);
+    for (const slot of room.slots) {
+      if (slot.faction && !VALID_FACTIONS.has(slot.faction) &&
+          !available.some(f => f.name === slot.faction)) {
+        slot.faction = 'Armada';
+      }
+    }
+
     if (
       custom.tierStart &&
       (custom.tierStart.tier === 't3' || custom.tierStart.tier === 't4')
@@ -4034,7 +4043,8 @@ export class RoomManager {
     }
 
     if (patch.faction !== undefined) {
-      slot.faction = validateFaction(patch.faction);
+      const extra = enabledFactions(custom).find(f => f.name === patch.faction);
+      slot.faction = slot.mode === 'human' && extra ? extra.name : validateFaction(patch.faction);
     }
 
     if (patch.rgbColor !== undefined) {

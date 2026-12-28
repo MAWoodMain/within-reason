@@ -52,7 +52,20 @@ export interface TdCreepManifestConfig {
 
 export type TdUnitManifestConfig = TdTowerManifestConfig | TdCreepManifestConfig;
 export type MutatorPackKind = 'units' | 'mode';
-export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random';
+// A commander doubles as an opt-in for the standard mutator composer.
+// Roster dependencies stay private unless explicitly enabled as shared units.
+export const CUSTOM_FACTIONS = [
+  { name: 'Dust Column', commander: 'zzz_column_marshal', group: 'Dust Column' },
+] as const;
+
+export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random'
+  | (typeof CUSTOM_FACTIONS)[number]['name'];
+
+export function enabledFactions(lobby: CustomLobbyConfig) {
+  return lobby.gameMode === 'standard' && !lobby.tierStart
+    ? CUSTOM_FACTIONS.filter(f => lobby.enabledCustomUnits?.includes(f.commander))
+    : [];
+}
 export type AiKind = 'skirmish' | 'lua';
 export type StartPosType = 0 | 1 | 2 | 3;
 
