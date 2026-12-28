@@ -4,7 +4,7 @@
 
 # WITHIN REASON
 
-**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
+**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Scavenger Siege, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
   <a href="#license">Code license · GPL-2.0-or-later</a> · <a href="#code-signing-policy">Code signing policy</a>
@@ -21,7 +21,8 @@
 </p>
 
 <p>
-  <a href="#-four-ways-to-play">Features</a> &nbsp;•&nbsp;
+  <a href="#-five-ways-to-play">Features</a> &nbsp;•&nbsp;
+  <a href="#scavenger-siege">Scavenger Siege</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
   <a href="#-summoners-rift-moba-mode">MOBA Mode</a> &nbsp;•&nbsp;
   <a href="#-architecture">Architecture</a> &nbsp;•&nbsp;
@@ -39,10 +40,11 @@
 
 ---
 
-## 🎮 Four Ways to Play
+## 🎮 Five Ways to Play
 
 | Mode | Highlights |
 | :--- | :--- |
+| **[Scavenger Siege](#scavenger-siege)** | Defend a BAR base alone or together against Scavenger waves and bosses. Customize the invasion, intercept special strikes and vote on team rewards. |
 | **⚔️ Custom Multiplayer Lobbies** | Full BAR map catalog browser with official & free-draw startbox polygons, dynamic `ModOptions`, granular custom unit/building mutators, reusable presets, live spectator joins, lobby chat, and sharded `BARb` Skirmish AIs. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Hold the line together across five Co-op layouts, take on the clockwork floats of Skyfair, or outlast your friends in 2–4 player Versus with optional sabotage. |
 | **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
@@ -65,6 +67,32 @@ Pure-TypeScript `.sdfz` analysis powers a live **Battle Activity Chart**, **2D T
 <p align="center">
   <img src="docs/images/webui-replay-resume.png" alt="Within Reason Replay Resume Lobby with activity graph, 2D tactical minimap, and synchronized events" width="100%" />
 </p>
+
+---
+
+## Scavenger Siege
+
+![Scavenger Siege banner showing a purple siege walker and its escort](web/public/scavenger-siege.webp)
+
+Choose **Create Lobby → Scavenger Siege**, pick a map with room for two start zones, then select a preset. The server gives everyone a spot on the defending side and sets up the Scavengers. You can ready up and start alone. In co-op, plan your defenses together before launching.
+
+| Preset | What to expect |
+| --- | --- |
+| Outpost | Six minutes to build, boosted income and lighter enemies. A good first solo run. |
+| Siege | Normal difficulty, all four special strikes and one boss. |
+| Onslaught | Double waves, faster building and two armored bosses. |
+| Foundry | 10,000 metal and energy, construction help and Scavenger tech against three bosses. Nukes are disabled. |
+| Endless | Each boss victory brings a harder invasion. See how long your team lasts. |
+
+Use **Edit settings** to change the grace period, waves, boss count and health, economy, weapons and defenses. The lobby estimates boss arrival based on your settings. Destroying beacons can bring the fight forward. **Share Siege rules** saves a JSON file you can load in another Siege lobby. Maps, start positions, Tier Start and custom units stay with the room.
+
+**Watch the anger meter.** Extra strikes can arrive at 15% (raiders), 35% (gunships), 55% (artillery) and 80% (heavy walkers). Each enabled strike gives 30 seconds of warning. Click **Focus** to see the approach, drag the panel by its title, or collapse it to leave just the timers. Disabling all extra strikes leaves BAR's regular waves active.
+
+**Spend salvage together.** Defender kills fill a shared meter. Each active defender gets one changeable vote during a 20-second window. Supply gives each surviving team up to 300 metal and 3,000 energy, limited by storage. Repairs restore up to a quarter of maximum health to each finished unit and building. Ties go to Supply. You can earn the next reward during the one-minute cooldown.
+
+The setup takes inspiration from the [NuttyB CE configurator](https://nuttyb-community.github.io/nuttyb/configurator). Within Reason validates the settings and distributes the mode and HUD with the match. No lobby commands or separate widget installation are needed.
+
+For a local mechanics check with BAR and Full Metal Plate 1.7 installed, run `npm run verify:scav`. The isolated scenario accelerates the game, protects the defender and scripts the first kills to test the vote, strike orders and boss health.
 
 ---
 
