@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 23:01 UTC — Hell Raptors co-op fixes
+<!-- fix -->
+- Flak now hits Air Raid gunships for full anti-air damage. Bonus waves try another hive when one is blocked and leave room for regular attacks.
+- The lobby waits for disconnected defenders and keeps income settings fair. Editing one setting preserves other players’ changes to different settings.
+- The siege panel shows your preset alongside the Raptor difficulty in its tooltip. The report button stays above the queen panel.
+
 ## 2026-12-28 22:48 UTC — Hell Raptors arrives
 <!-- feature -->
 - Defend the west solo or with friends. Choose a map, build a base and defeat every Raptor queen before your last commander falls.

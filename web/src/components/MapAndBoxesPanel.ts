@@ -723,7 +723,7 @@ export class MapAndBoxesPanel {
         ),
         el('div', { className: 'startbox-section' },
           el('h3', { className: 'block-title', text: 'Raptors · East' }),
-          el('p', { className: 'hint-note', text: 'Raptors spawn automatically. Hold the line and defeat all the queens to win.' }),
+          el('p', { className: 'hint-note', text: 'Choose a map with open land in the east for hives. Defeat every queen to win.' }),
         ),
       );
     } else {

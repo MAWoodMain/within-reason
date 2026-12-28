@@ -96,6 +96,9 @@ export function siegeModOptions(input: Options): Options {
     ...options,
     raptor_difficulty: easy ? 'normal' : 'epic',
     raptor_raptorstart: 'initialbox',
+    // BAR's T2 gunship currently has default armor, reducing flak hits to 1 damage.
+    // The server always supplies this exact table, independent of lobby input.
+    tweakunits: btoa('{raptor_air_gunship_basic_t2_v1={customparams={armordef="vtol"}}}').replace(/=/g, '_'),
     draft_mode: 'disabled',
     raptor_endless: '0',
     raptor_queen_count: options.siege_queens,

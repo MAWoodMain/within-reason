@@ -29,6 +29,7 @@ end
 
 local team, graceEnd, scale
 local count, cursor, nextFrame = 0, 0, 0
+local hiveCursor = 0
 local upcoming
 local read = Spring.GetGameRulesParam
 local public = { public = true }
@@ -78,12 +79,15 @@ local function spawn(name, cx, cz)
 end
 
 local function launch(wave)
-	-- Respect the native spawner's 80% cap, leaving room for queens and minions.
-	local room = math.floor(Game.maxUnits * 0.8) - Spring.GetTeamUnitCount(team)
+	-- BAR can redistribute team limits. Leave 20% of the smaller cap for native spawns.
+	local teamMax = Spring.GetTeamMaxUnits and Spring.GetTeamMaxUnits(team) or Game.maxUnits
+	local room = math.floor(math.min(Game.maxUnits, teamMax) * 0.8) - Spring.GetTeamUnitCount(team)
 	if room <= 0 then return false end
 	local hives = Spring.GetTeamUnitsByDefs(team, UnitDefNames.raptor_hive.id)
 	if #hives == 0 then return false end
-	local x, _, z = Spring.GetUnitPosition(hives[count % #hives + 1])
+	-- Advance even on failure so a blocked hive cannot stall the whole rotation.
+	local x, _, z = Spring.GetUnitPosition(hives[hiveCursor % #hives + 1])
+	hiveCursor = hiveCursor + 1
 	if not x or not spawn(wave.unit, x, z) then return false end
 	local size = math.min(room, 96, math.ceil(wave.size * scale))
 	for i = 2, size do
@@ -108,11 +112,16 @@ function gadget:Initialize()
 	schedule(nil, 0)
 end
 
-function gadget:GameFrame(frame)
-	if frame % fps ~= 0 then return end
+local function publishProgress()
 	local anger = read("raptorQueenAnger") or 0
 	publish("siege_anger", anger)
 	publish("siege_queens_killed", read("raptorQueensKilled") or 0)
+	return anger
+end
+
+function gadget:GameFrame(frame)
+	if frame % fps ~= 0 then return end
+	local anger = publishProgress()
 	if not upcoming then
 		local wave = selectWave(anger)
 		if wave then schedule(wave, math.max(frame, graceEnd) + 45 * fps) end
@@ -128,9 +137,16 @@ function gadget:GameFrame(frame)
 	end
 end
 
-function gadget:TeamDied(teamID)
-	if teamID ~= team then return end
-	publish("siege_queens_killed", read("raptorQueensKilled") or 0)
+local function stop()
+	publishProgress()
 	schedule(nil, 0)
-	gadgetHandler:RemoveGadget(self)
+	gadgetHandler:RemoveGadget(gadget)
+end
+
+function gadget:TeamDied(teamID)
+	if teamID == team then stop() end
+end
+
+function gadget:GameOver()
+	stop()
 end

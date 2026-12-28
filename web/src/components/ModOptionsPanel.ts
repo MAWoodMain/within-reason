@@ -585,9 +585,15 @@ export class ModOptionsPanel {
     this.siegePanelKey = key;
     this.closeCustomUnitsModal();
 
-    const controls = renderSiegeOptions(options, locked ? null : (updates) => {
-      this.siegePanelKey = JSON.stringify([locked, updates]);
-      this.props.onSetModOptions({ updates });
+    let previous = options;
+    const controls = renderSiegeOptions(options, locked ? null : (values) => {
+      this.siegePanelKey = JSON.stringify([locked, values]);
+      // Avoid overwriting concurrent edits to unrelated fields. A new preset replaces all rules.
+      const updates = values.siege_preset === previous.siege_preset
+        ? Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== previous[key]))
+        : values;
+      previous = values;
+      if (Object.keys(updates).length) this.props.onSetModOptions({ updates });
     });
     this.root.replaceChildren(el('section', {
       className: 'panel modoptions-panel siege-settings-panel',

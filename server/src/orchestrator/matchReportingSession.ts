@@ -1153,9 +1153,13 @@ export class MatchReportingSession {
       }
     }
 
+    // Keep the archived winner and metrics consistent with the engine's siege result.
+    const winner = this.metadata.gameMode === 'siege' && effectiveWinningAllyTeams.length === 1
+      ? effectiveWinningAllyTeams[0]
+      : telemetryWinner;
     return {
       status,
-      ...(telemetryWinner !== undefined ? { winner: telemetryWinner } : {}),
+      ...(winner !== undefined ? { winner } : {}),
       ...(effectiveWinningAllyTeams.length > 0
         ? { winningAllyTeams: effectiveWinningAllyTeams }
         : {}),

@@ -165,6 +165,7 @@ export function renderSiegeOptions(
       number('siege_hp', 'Raptor health'),
       number('siege_spawn', 'Wave size'),
     ),
+    el('div', { className: 'siege-note', text: 'Large waves and high queen counts can slow the game for everyone.' }),
     el('strong', { className: 'siege-title', text: 'Allied team' }),
     el('div', { className: 'siege-grid' },
       number('siege_grace', 'Grace period', 'min'),

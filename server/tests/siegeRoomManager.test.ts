@@ -20,8 +20,20 @@ describe('Hell Raptors rooms', () => {
   beforeEach(() => { rooms = new RoomManager(); });
   afterEach(() => rooms.dispose());
 
+  function createLobby(options: Partial<CreateCustomRoomOptions> = {}) {
+    const room = rooms.createCustomRoom({ ...roomOptions, ...options });
+    rooms.setMemberConnected(room.roomId, room.memberId, true);
+    return room;
+  }
+
+  function joinDefender(roomId: string, name: string) {
+    const guest = rooms.joinRoom(roomId, '', name);
+    rooms.setMemberConnected(roomId, guest.memberId, true);
+    return guest;
+  }
+
   it('keeps the chosen map editable and exposes only one allied side before launch', () => {
-    const { roomId, memberId, state } = rooms.createCustomRoom(roomOptions);
+    const { roomId, memberId, state } = createLobby();
     const lobby = state.customLobby!;
     expect(lobby).toMatchObject({
       gameMode: 'siege', mapName: roomOptions.mapName, mapFileName: roomOptions.mapFileName,
@@ -56,7 +68,7 @@ describe('Hell Raptors rooms', () => {
     }
     expect(rooms.listRooms()).toHaveLength(0);
 
-    const { roomId, memberId } = rooms.createCustomRoom(roomOptions);
+    const { roomId, memberId } = createLobby();
     const before = rooms.getRoomState(roomId);
     for (const patch of incompatible) {
       expect(() => rooms.updateCustomConfig(roomId, memberId, { mapName: 'Changed', ...patch })).toThrow(locked);
@@ -65,16 +77,28 @@ describe('Hell Raptors rooms', () => {
     expect(() => rooms.setAllyTeamCount(roomId, memberId, 2)).toThrow(locked);
     expect(() => rooms.moveToTeam(roomId, memberId, 1)).toThrow(locked);
     expect(() => rooms.updateSlotSettings(roomId, memberId, { faction: 'Dust Column' })).toThrow(RoomError);
+    expect(() => rooms.updateSlotSettings(roomId, memberId, { faction: 'Cortex', handicap: 50 })).toThrow(locked);
     expect(rooms.getRoomState(roomId)).toEqual(before);
   });
 
+  it('blocks launch while a ready defender is offline and ignores disconnected spectators', () => {
+    const { roomId, memberId } = createLobby();
+    const guest = joinDefender(roomId, 'Bob');
+    rooms.joinRoom(roomId, '', 'Watcher', { asSpectator: true });
+    rooms.setReady(roomId, memberId, true);
+    rooms.setReady(roomId, guest.memberId, true);
+    rooms.setMemberConnected(roomId, guest.memberId, false);
+    expect(() => rooms.buildCustomLaunchPlan(roomId)).toThrow(expect.objectContaining({ code: 'SIEGE_DISCONNECTED' }));
+    rooms.setMemberConnected(roomId, guest.memberId, true);
+    expect(rooms.buildCustomLaunchPlan(roomId).customScriptInput.teams.map(t => t.handicap)).toEqual([0, 0, 0]);
+  });
+
   it('normalizes only siege options and resets old overrides when changing presets', () => {
-    const { roomId, memberId, state } = rooms.createCustomRoom({
-      ...roomOptions,
+    const { roomId, memberId, state } = createLobby({
       modOptions: { siege_queens: '42', siege_hp: '3', tweakdefs9: 'unsafe', raptor_difficulty: 'easy' },
     });
     expect(state.customLobby!.modOptions).toEqual(normalizeSiegeOptions({ siege_queens: '42', siege_hp: '3' }));
-    const guest = rooms.joinRoom(roomId, '', 'Bob');
+    const guest = joinDefender(roomId, 'Bob');
     const patch = { siege_preset: 'hard', siege_grace: '4' };
     expect(() => rooms.setModOptions(roomId, guest.memberId, patch)).toThrow(expect.objectContaining({ code: 'FORBIDDEN' }));
     const hard = rooms.setModOptions(roomId, memberId, patch);
@@ -97,8 +121,7 @@ describe('Hell Raptors rooms', () => {
 
   it('starts solo against one native RaptorsAI and serializes only trusted engine settings', () => {
     const options = { siege_queens: '9', siege_grace: '5', siege_waves: 'air,artillery' };
-    const { roomId } = rooms.createCustomRoom({
-      ...roomOptions,
+    const { roomId } = createLobby({
       modOptions: {
         ...options, raptor_difficulty: 'easy', raptor_queen_count: '100',
         tweakdefs9: 'unsafe', mapmetadata_startbox_override: 'override',
@@ -127,12 +150,12 @@ describe('Hell Raptors rooms', () => {
   });
 
   it('requires a defender and assigns the AI to the first active player even when the host watches', () => {
-    const { roomId, memberId } = rooms.createCustomRoom(roomOptions);
+    const { roomId, memberId } = createLobby();
     rooms.claimSpectator(roomId, memberId);
     expect(() => rooms.buildCustomLaunchPlan(roomId)).toThrow(expect.objectContaining({ code: 'NO_PARTICIPANTS' }));
-    const first = rooms.joinRoom(roomId, '', 'Bob');
+    const first = joinDefender(roomId, 'Bob');
     rooms.joinRoom(roomId, '', 'Viewer', { asSpectator: true });
-    const second = rooms.joinRoom(roomId, '', 'Carol');
+    const second = joinDefender(roomId, 'Carol');
     rooms.updateSlotSettings(roomId, first.memberId, { faction: 'Armada' });
     rooms.updateSlotSettings(roomId, second.memberId, { faction: 'Cortex' });
 

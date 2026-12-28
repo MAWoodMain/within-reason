@@ -154,6 +154,9 @@ describe('Hell Raptors lobby', () => {
     const queens = control(root, 'siege_queens');
     panel.render(siegeRoom({ siege_preset: 'hard' }), true, false);
     expect(control(root, 'siege_queens')).toBe(queens);
+    queens.value = '14';
+    queens.dispatch('change');
+    expect(onSetModOptions).toHaveBeenLastCalledWith({ updates: { siege_queens: '14' } });
     panel.render(siegeRoom({ siege_queens: '14' }), true, false);
     expect(control(root, 'siege_queens').value).toBe('14');
     for (const canEdit of [false, true]) {
@@ -197,6 +200,20 @@ describe('Hell Raptors lobby', () => {
     expect(readiness().canStart).toBe(false);
     room.slots[0].mode = 'spectator';
     expect(readiness()).toMatchObject({ canStart: false, hasParticipants: false });
+  });
+
+  it('waits for a ready defender to reconnect but allows an offline spectator', () => {
+    const room = siegeRoom();
+    room.members[1].connected = false;
+    expect(getMatchStartReadiness(room, 'host', true).canStart).toBe(true);
+    room.slots[1] = { ...room.slots[1], mode: 'human', originalStatus: 'active', allyTeamId: 0 };
+    room.members[1].ready = true;
+    expect(getMatchStartReadiness(room, 'host', true)).toMatchObject({
+      canStart: false, allPlayersReady: false,
+      startDisabledReason: 'All Hell Raptors defenders must be connected to start',
+    });
+    room.members[1].connected = true;
+    expect(getMatchStartReadiness(room, 'host', true).canStart).toBe(true);
   });
 
   it('changes maps without importing start boxes or enabling standard setup tools', () => {

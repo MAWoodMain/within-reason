@@ -675,12 +675,17 @@ describe('MatchReportingSession integration with MatchArchiveService', () => {
   it.each([
     { teams: [0], winner: 0, result: 'victory', label: 'Victory' },
     { teams: [1], winner: 1, result: 'defeat', label: 'Defeat' },
+    { teams: [0], winner: undefined, result: 'victory', label: 'Victory' },
+    { teams: [1], winner: 0, result: 'defeat', label: 'Defeat' },
     { teams: [], winner: 0, result: 'victory', label: 'Victory' },
     { teams: [], winner: null, result: 'draw', label: 'Draw' },
   ])('reports Hell Raptors from the allied side for $teams and winner $winner', async ({ teams, winner, result, label }) => {
-    const archiveService = new MatchArchiveService({ archiveDir: makeTempDir('wr-archive-siege-') });
+    const archiveDir = makeTempDir('wr-archive-siege-');
+    const archiveService = new MatchArchiveService({ archiveDir });
+    const metrics = new UserMetricsService(':memory:', archiveDir);
     const session = new MatchReportingSession({
       archiveService,
+      metrics,
       metadata: {
         roomId: 'siege', roomMode: 'custom', gameMode: 'siege',
         mapName: 'Field', engineVersion: '2026.09.03', gameType: 'Hell Raptors siege-v1',
@@ -690,12 +695,20 @@ describe('MatchReportingSession integration with MatchArchiveService', () => {
     const id = await session.start();
     session.markLive();
     const extra = { siege: { waves: 7, anger: 100, queensKilled: 2, bonus: 25 } };
-    session.handleLuaMsg(0, 'WR_TELEMETRY:' + JSON.stringify({ gameMode: 'siege', winner, extra }));
+    if (winner !== undefined) {
+      session.handleLuaMsg(0, 'WR_TELEMETRY:' + JSON.stringify({ gameMode: 'siege', winner, extra }));
+    }
     session.recordGameOver(teams);
     const summary = await session.finalize({ finalStatus: 'STOPPED' });
     const detail = await archiveService.getMatchDetail(id!);
-    expect(detail?.meta.outcome.result).toBe(result);
-    expect(detail?.telemetry).toMatchObject({ gameMode: 'siege', extra });
+    const row = metrics.db.prepare('SELECT CAST(winner AS INTEGER) AS winner, outcome_result AS result FROM matches').get();
+    metrics.close();
+    const expected = { result, winner: teams[0] ?? winner };
+    expect(detail?.meta.outcome).toMatchObject(expected);
+    expect(row).toMatchObject(expected);
+    if (winner !== undefined) {
+      expect(detail?.telemetry).toMatchObject({ gameMode: 'siege', winner, extra });
+    }
     expect(summary?.outcomeSummary).toMatch(new RegExp('^' + label));
   });
 

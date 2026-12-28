@@ -48,7 +48,7 @@ describe('Hell Raptors settings', () => {
     const engine = siegeModOptions({
       siege_preset: 'hard', siege_income: '1.8', siege_build: '2.5', siege_range: '3',
       raptor_difficulty: 'easy', raptor_queen_count: '1', unit_restrictions_nonukes: '0',
-      startmetal: '0', tweakdefs: 'untrusted',
+      startmetal: '0', tweakdefs: 'untrusted', tweakunits: 'untrusted',
     });
     expect(engine).toMatchObject({
       draft_mode: 'disabled', raptor_difficulty: 'epic', raptor_queen_count: '20', raptor_graceperiodmult: '3',
@@ -58,6 +58,9 @@ describe('Hell Raptors settings', () => {
       unit_restrictions_nonukes: '1',
     });
     expect(engine).not.toHaveProperty('tweakdefs');
+    expect(atob(engine.tweakunits.replace(/_/g, '='))).toBe(
+      '{raptor_air_gunship_basic_t2_v1={customparams={armordef="vtol"}}}',
+    );
     expect(siegeModOptions({ siege_preset: 'easy', siege_nukes: '1' })).toMatchObject({
       raptor_difficulty: 'normal', raptor_queen_count: '3', unit_restrictions_nonukes: '0',
     });

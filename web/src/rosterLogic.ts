@@ -619,7 +619,7 @@ export function getMatchStartReadiness(
     ? seatedPlayerMembers.length > 0 || aiSlotCount > 0
     : claimedMembers.length > 0 || aiSlotCount > 0;
 
-  const disconnectedDefender = versus && seatedPlayerMembers.some((member) => !member.connected);
+  const disconnectedDefender = (versus || siege) && seatedPlayerMembers.some((member) => !member.connected);
   const allPlayersReady = !disconnectedDefender && readyPlayerCount === seatedPlayerMembers.length;
   const activeMatch = isMatchStatusActive(state.matchStatus);
   const canStart = isHost && !activeMatch && hasParticipants && allPlayersReady;
@@ -642,7 +642,9 @@ export function getMatchStartReadiness(
         ? 'Tower Defense Versus requires 2–4 active players'
         : siege ? 'Hell Raptors requires at least one defender' : 'Claim a slot or assign AI first';
     } else if (disconnectedDefender) {
-      startDisabledReason = 'All Versus defenders must be connected to start';
+      startDisabledReason = siege
+        ? 'All Hell Raptors defenders must be connected to start'
+        : 'All Versus defenders must be connected to start';
     } else if (me && meIsSeatedPlayer && !me.ready) {
       startDisabledReason = 'Click Ready first';
     } else {

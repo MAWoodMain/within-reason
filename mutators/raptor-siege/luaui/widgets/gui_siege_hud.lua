@@ -13,6 +13,8 @@ local opts = Spring.GetModOptions()
 if not opts.siege_preset then return false end
 local support = tonumber(opts.siege_support) ~= 0
 local evolving = opts.siege_economy == "evolving"
+local preset = "Preset: " .. opts.siege_preset:gsub("^%l", string.upper)
+local difficulty = opts.raptor_difficulty == "normal" and "Normal" or "Epic"
 local names = {
 	swarm = "Swarm", air = "Air Raid", assault = "Assault",
 	artillery = "Artillery", matriarch = "Matriarch", bombers = "Bombers",
@@ -22,6 +24,7 @@ for id in (opts.siege_waves or ""):gmatch("[^,]+") do
 	if names[id] then waves[#waves + 1] = names[id] end
 end
 local overview = table.concat({
+	preset .. "    Raptor AI difficulty: " .. difficulty,
 	opts.siege_queens == "1" and "Defeat the queen." or "Defeat all " .. opts.siege_queens .. " queens.",
 	"Raptor HP x" .. opts.siege_hp .. "    Queen HP x" .. opts.siege_queen_hp,
 	"Spawn x" .. opts.siege_spawn .. "    Grace " .. opts.siege_grace .. " min",
@@ -46,6 +49,10 @@ local width, titleHeight = 264, 30
 local fullHeight = support and 174 or 109
 local left, top, scale, height = 0, 0, 1, 0
 local collapsed, moved, dragging = false, false, false
+local function position(panel)
+	return panel and panel.GetPosition and panel.GetPosition()
+end
+
 local function layout()
 	local w, h = Spring.GetViewGeometry()
 	height = collapsed and titleHeight or fullHeight
@@ -54,8 +61,12 @@ local function layout()
 		-- Leave the stock Raptor Stats Panel above us and the player list below.
 		left = w - (width + 14) * scale
 		top = h - math.max(310, h * 0.25)
-		local list = WG.advplayerlist_api and WG.advplayerlist_api.GetPosition()
-		if list and top - fullHeight * scale < list[1] then
+		-- BAR stacks optional controls above the player list. Each returns
+		-- {top, left, bottom, right, scale} for its own strip.
+		local list = (Spring.GetSpectatingState() and position(WG.playertv))
+			or position(WG.displayinfo) or position(WG.unittotals)
+			or position(WG.music) or position(WG.advplayerlist_api)
+		if list and top - (fullHeight + 8) * scale < list[1] then
 			left = math.min(list[2], w - 330) - (width + 8) * scale
 			top = h - 90 * scale
 		end
@@ -130,8 +141,8 @@ function widget:DrawScreen()
 	end
 	rect(0, 0, width, titleHeight, header)
 	rect(0, 0, 3, titleHeight, ember)
-	label("HELL RAPTORS", 11, 15, ember, nil, 15)
-	label(opts.siege_preset:upper(), 225, 15, dim, "r", 12)
+	label("HELL RAPTORS", 11, 15, ember, nil, 14)
+	label(preset, 228, 15, dim, "r", 12)
 	rect(234, 0, width, titleHeight, target == "toggle" and track or header)
 	label(collapsed and "+" or "-", 249, 15, white, "c", 20)
 	if collapsed then

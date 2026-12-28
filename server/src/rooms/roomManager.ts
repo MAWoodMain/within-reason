@@ -4113,8 +4113,13 @@ export class RoomManager {
       );
     }
 
-    if (isTdVersus(custom) && patch.handicap !== undefined && patch.handicap !== 0) {
-      throw new RoomError('TD_LOCKED', 'Tower Defense Versus requires zero resource bonus', 400);
+    if (patch.handicap !== undefined && patch.handicap !== 0) {
+      if (custom.gameMode === 'siege') {
+        throw new RoomError('SIEGE_LOCKED', 'Hell Raptors uses the same income settings for all defenders', 400);
+      }
+      if (isTdVersus(custom)) {
+        throw new RoomError('TD_LOCKED', 'Tower Defense Versus requires zero resource bonus', 400);
+      }
     }
 
     if (patch.faction !== undefined) {
@@ -4368,13 +4373,17 @@ export class RoomManager {
       (s) => s.mode === 'human',
     );
     const tdVersus = isTdVersus(custom);
-    if (tdVersus) {
-      validateTdVersusSeats(room.slots, true);
-      if (nonSpecHumanSlots.some((slot) => !room.members.get(slot.claimedByMemberId ?? '')?.connected)) {
-        throw new RoomError('TD_VERSUS_DISCONNECTED', 'All Versus defenders must be connected to start', 400);
+    if (tdVersus) validateTdVersusSeats(room.slots, true);
+    if (
+      (tdVersus || custom.gameMode === 'siege') &&
+      nonSpecHumanSlots.some((slot) => !room.members.get(slot.claimedByMemberId ?? '')?.connected)
+    ) {
+      if (custom.gameMode === 'siege') {
+        throw new RoomError('SIEGE_DISCONNECTED', 'All Hell Raptors defenders must be connected to start', 400);
       }
-      requireTdVersusBuiltInUnits(custom.enabledCustomUnits);
+      throw new RoomError('TD_VERSUS_DISCONNECTED', 'All Versus defenders must be connected to start', 400);
     }
+    if (tdVersus) requireTdVersusBuiltInUnits(custom.enabledCustomUnits);
     if (
       custom.gameMode !== 'td' &&
       nonSpecHumanSlots.length === 0 &&
