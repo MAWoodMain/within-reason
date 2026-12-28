@@ -910,10 +910,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     next();
   });
 
-  const maintenance = maintenanceGate(now, (since) =>
+  const maintenance = maintenanceGate(now, (since, requireEmpty) =>
     clients.size > 0 || serverPool.getCapacity().inUse > 0 ||
     roomManager.getAdminRoomSnapshots().some((room) =>
-      room.connectedCount > 0 || isMatchStatusActive(room.matchStatus) ||
+      requireEmpty || room.connectedCount > 0 || isMatchStatusActive(room.matchStatus) ||
       !!matchController.getRuntimeInfo?.(room.roomId) ||
       !room.idleSince || !(Date.parse(room.idleSince) <= since),
     ),

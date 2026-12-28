@@ -4,7 +4,7 @@ from xml.etree import ElementTree
 
 root = Path(__file__).resolve().parent
 name = "within-reason-updater"
-version = "2026.12.22.2"
+version = "2026.12.28.1"
 url = f"https://raw.githubusercontent.com/MAWoodMain/within-reason/master/unraid/{name}.plg"
 page = "WithinReasonUpdater.page"
 install = f"""#!/bin/bash
@@ -36,7 +36,7 @@ xml = f"""<?xml version="1.0" standalone="yes"?>
 <CHANGES>
 ## Within Reason Updater
 ### {version}
-- Discover local Within Reason containers and opt in separately per image and container.
+- Preserve and verify static Docker network assignments. Request immediate maintenance only on empty servers.
 </CHANGES>
 <FILE Run="/bin/bash"><INLINE><![CDATA[
 {install}]]></INLINE></FILE>
