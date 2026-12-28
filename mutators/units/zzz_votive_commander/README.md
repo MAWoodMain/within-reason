@@ -93,9 +93,22 @@ The openings trial issues the same vehicle build order to all five commanders. I
 
 | Trial | What it compares |
 | --- | --- |
-| matchups | 14 ground formations against each rival at two distances, swapping sides. Metal costs differ by at most 6.5%. Extra energy keeps weapons supplied. |
+| matchups | 16 ground formations against each rival at two distances, swapping sides. Metal costs differ by at most 6.5%. Extra energy keeps weapons supplied. |
 | raids | Five tower lines budgeted at 350 metal each, rounded to whole towers. Two mirrored waves each of Grunts and Flashes. |
 | dogfights | Tight and wide formations of fighters, mirrored in pairs. Each sortie lasts 16 seconds. Legion fields two different advanced fighters. |
 | broadsides | Mixed T1 fleets and spotted T2 batteries on Supreme Isthmus v2.1. As in the air trials, whole-unit costs match within 1%. |
 
 These trials isolate production and combat. They cannot predict player win rates, scouting, kiting or the effects of terrain in a full match.
+
+### Balance observations
+
+Recoil 2026.09.03 with BAR test-32317-cc6cdd6, December 2026. Each comparison uses the same scenario before and after tuning. Target selection and missile hits can vary between runs.
+
+| First pass | Before | After |
+| --- | --- | --- |
+| Ground margin across the original 224 engagements | +4.0 points | +1.6 points |
+| Order tower value left after four raids, averaged at 360 metal | 13% | 53% |
+| Advanced fleet margin across 16 engagements | +32.5 points | +9.8 points |
+| Unopposed first Carillon | 17:11 | 16:48 |
+
+At five minutes the Order fielded a Courier and nine Pilgrims worth 2,244 metal. Dust Column fielded 2,340, Armada 2,281, Cortex 2,141 and Legion 2,123. All five reached the same resource income at three minutes. The early vehicle economy stayed intact. The upgrade to advanced mines and reactors now goes through a second-tier constructor.

@@ -6,7 +6,7 @@ function gadget:GetInfo()
 end
 
 local fps = Game.gameSpeed
-local deadline = 1600 * fps
+local deadline = 1850 * fps
 if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(frame)
         if frame == 1 then Spring.SendCommands("setminspeed 20", "setmaxspeed 20") end
@@ -41,18 +41,23 @@ local groups = {
         {"assault", {"sexton", 5}, {"zzz_column_heavy_convoy", 4, "zzz_column_heavy_siege", 1}, {"armraz", 10}, {"cordemon", 5}, {"legkeres", 12}},
         {"lance", {"requiem", 9}, {"zzz_column_heavy_siege", 9}, {"armvang", 10}, {"corkarg", 13}, {"legerailtank", 5}},
     },
+    {
+        {"tank_hunter", {"lancer", 4}, {"zzz_dust_scorpion", 6}, {"armstump", 5}, {"corraid", 5}, {"leggat", 4}},
+        {"heavy_mix", {"sexton", 2, "requiem", 6}, {"zzz_column_heavy_convoy", 3, "zzz_column_heavy_siege", 4}, {"armraz", 5, "armvang", 6}, {"cordemon", 2, "corkarg", 9}, {"legkeres", 3, "legerailtank", 4}},
+    },
 }
 
 local waves = {}
-for g, group in ipairs(groups) do
-    for _, distance in ipairs(g == 4 and {450, 1450} or {230, 850}) do
+for _, group in ipairs(groups) do
+    for _, long in ipairs({false, true}) do
         for _, sign in ipairs({1, -1}) do
-            waves[#waves+1] = {group=group, gap=distance, sign=sign, heavy=g==4}
+            waves[#waves+1] = {group=group, long=long, sign=sign}
         end
     end
 end
 
 local members, lanes, terrain = {}, {}, {}
+local margins = {}
 local wave, scored, nextWave, begin, crossHit = 0, 0, 5 * fps
 local function deploy(lane, team, list, direction, gap, spacing)
     local side = {lane=lane, cost=0, units={}}
@@ -83,7 +88,13 @@ function gadget:UnitDamaged(id, _, _, damage, emp, weapon, _, attacker)
     local a,b = members[attacker],members[id]
     if a and b and a ~= b and weapon and weapon >= 0 and damage > 0 then
         if a.lane ~= b.lane then crossHit = a.lane.label .. " to " .. b.lane.label end
-        if not emp then a.first = a.first or Spring.GetGameFrame() end
+        if not emp then
+            a.first = a.first or Spring.GetGameFrame()
+            local source = Spring.GetUnitDefID(attacker)
+            if source == UnitDefNames.zzz_votive_lancer.id or source == UnitDefNames.zzz_votive_requiem.id then
+                a.beamHits = (a.beamHits or 0) + 1
+            end
+        end
     end
 end
 
@@ -104,12 +115,14 @@ local function setup(frame)
     wave, begin, lanes = wave+1, frame + fps, {}
     local w = waves[wave]
     for row, list in ipairs(w.group) do
+        local heavy = tonumber(UnitDefNames["zzz_votive_" .. list[2][1]].customParams.techlevel) == 3
+        local gap = heavy and (w.long and 1450 or 450) or (w.long and 850 or 230)
         for i, opponent in ipairs(opponents) do
-            local lane = {label=list[1].." "..opponent,
+            local lane = {gap=gap, heavy=heavy, formation=list[1], opponent=i, label=list[1].." "..opponent,
                 x=Game.mapSizeX * (row-0.5) / #w.group, z=Game.mapSizeZ * (i-0.5) / 4}
-            local step = w.heavy and 116 or 64
-            lane.a = deploy(lane, 0, list[2], w.sign, w.gap, step)
-            lane.b = deploy(lane, 1, list[2+i], -w.sign, w.gap, step)
+            local step = heavy and 116 or 64
+            lane.a = deploy(lane, 0, list[2], w.sign, gap, step)
+            lane.b = deploy(lane, 1, list[2+i], -w.sign, gap, step)
             assert(math.abs(lane.a.cost / lane.b.cost - 1) <= 0.065, lane.label.." budget "..lane.a.cost.."/"..lane.b.cost)
             lanes[#lanes+1] = lane
         end
@@ -128,7 +141,7 @@ end
 local function record(lane, frame)
     local a,b,w = lane.a,lane.b,waves[wave]
     local va,vb = value(a),value(b)
-    if not lane.stop and (va==0 or vb==0 or frame-begin >= (w.heavy and 75 or 50)*fps) then
+    if not lane.stop and (va==0 or vb==0 or frame-begin >= (lane.heavy and 75 or 50)*fps) then
         lane.stop = frame
         for _,side in ipairs({a,b}) do
             for _,u in ipairs(side.units) do
@@ -141,8 +154,11 @@ local function record(lane, frame)
     end
     if not lane.stop or frame < lane.stop + 3*fps then return end
     assert(a.first or b.first, "no hits "..lane.label)
-    Spring.Echo(string.format("WR_FACTIONS ground %s gap=%d dir=%d metal=%d/%d left=%.1f/%.1f margin=%+.1f time=%.1f",
-        lane.label,w.gap,w.sign,a.cost,b.cost,va,vb,va-vb,(lane.stop-begin)/fps))
+    Spring.Echo(string.format("WR_FACTIONS ground %s gap=%d dir=%d metal=%d/%d left=%.1f/%.1f margin=%+.1f time=%.1f beamTicks=%d",
+        lane.label,lane.gap,w.sign,a.cost,b.cost,va,vb,va-vb,(lane.stop-begin)/fps,a.beamHits or 0))
+    local row = margins[lane.formation] or {}
+    row[lane.opponent] = (row[lane.opponent] or 0) + (va - vb) / 4
+    margins[lane.formation] = row
     lane.done, scored = true, scored+1
     for _,side in ipairs({a,b}) do
         for _,u in ipairs(side.units) do
@@ -173,7 +189,14 @@ local function run(frame)
         end
         if done then
             if wave == #waves then
-                assert(scored == 224, "missing trials")
+                assert(scored == 256, "missing trials")
+                for _,group in ipairs(groups) do
+                    for _,list in ipairs(group) do
+                        local row = margins[list[1]]
+                        Spring.Echo(string.format("WR_FACTIONS mean %s Dust=%+.1f Armada=%+.1f Cortex=%+.1f Legion=%+.1f",
+                            list[1], unpack(row)))
+                    end
+                end
                 return true
             end
             nextWave = frame + 5 * fps
