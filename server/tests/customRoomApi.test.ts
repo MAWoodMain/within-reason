@@ -3640,7 +3640,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       engineVersion: '2026.09.03',
       gameType: 'Beyond All Reason test-1',
       mapName: 'Full Metal Plate 1.7',
-      modOptions: { experimentallegionfaction: '1' },
+      modOptions: { experimentallegionfaction: '1', quick_start: 'enabled' },
       initialBots: [
         { allyTeamId: 1, aiShortName: 'BARb', faction: 'Armada' },
         { allyTeamId: 1, aiShortName: 'BARb', faction: 'Cortex' },
@@ -3654,12 +3654,15 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(() => choose(1)).toThrow(RoomError);
     choose();
     const plan = rm.buildCustomLaunchPlan(roomId);
+    expect(plan.customScriptInput.modOptions.quick_start).toBe('disabled');
+    expect(rm.getRoomState(roomId).customLobby?.modOptions.quick_start).toBe('enabled');
     const script = generateCustomStartScript({ ...plan.customScriptInput, hostPort: plan.hostPort });
     for (const side of ['Dust Column', 'Armada', 'Cortex', 'Legion']) {
       expect(script).toContain(`Side=${side};`);
     }
     const off = rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: [] });
     expect(off.slots[0].faction).toBe('Armada');
+    expect(rm.buildCustomLaunchPlan(roomId).customScriptInput.modOptions.quick_start).toBe('enabled');
     expect(off.slots[3].faction).toBe('Legion');
     rm.updateCustomConfig(roomId, memberId, {
       enabledCustomUnits: ['zzz_column_marshal'], tierStart: { tier: 't2', ecoScale: 1 },

@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 22:01 UTC — Extra factions before battle
+- Games with extra factions use normal starting resources and skip Quick Start. Your saved Quick Start setting returns when you turn extra factions off.
+- When several extra factions are enabled together, the pregame picker shows each full name and commander icon. Use the arrows to browse longer lists.
+
 ## 2026-12-28 21:56 UTC — Dust Column takes to the air and sea
 - Build an Airstrip to scout, ferry troops and attack from the air. Start a fleet at the Wharf and upgrade to a Drydock for capital ships.
 - Equip your base with metal converters, a plasma shield and interceptor missiles. A Siege Engineer can build the Foundry for the Iron Caravan, Kiln and Skywarden.

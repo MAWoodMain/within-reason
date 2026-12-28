@@ -76,6 +76,8 @@ it('bundles faction dependencies privately and preserves explicit shared build o
   const privatePath = build(['zzz_column_marshal']);
   const paths = execFileSync('unzip', ['-Z1', privatePath], { encoding: 'utf8' }).split('\n');
   expect(paths).toContain('luarules/gadgets/zzz_wr_factions.lua');
+  expect(paths).not.toContain('luaui/widgets/gui_factionpicker.lua');
+  expect(paths).toContain('language/en/zzz_faction_picker.json');
   expect(paths).not.toContain('luarules/gadgets/zzz_mutator_buildoptions.lua');
   for (const unit of service.listUnits('standard').filter(u => u.group === 'Dust Column')) {
     expect(paths).toContain(`units/${unit.id}.lua`);
