@@ -1590,6 +1590,7 @@ export class MatchArchiveService {
     };
 
     const tdMatches: MatchArchiveMeta[] = [];
+    let decided = 0, won = 0, wavesRecorded = 0, waveTotal = 0;
 
     for (const m of matches) {
       if (m.outcome.status === 'completed') {
@@ -1601,6 +1602,16 @@ export class MatchArchiveService {
       }
       if (m.gameMode === 'td') {
         tdMatches.push(m);
+      } else if (m.gameMode === 'glasswake' && m.outcome.status === 'completed') {
+        const { result, waveReached } = m.outcome;
+        if (result === 'victory' || result === 'defeat') {
+          decided++;
+          if (result === 'victory') won++;
+          if (waveReached != null && Number.isSafeInteger(waveReached) && waveReached >= 0) {
+            wavesRecorded++;
+            waveTotal += waveReached;
+          }
+        }
       }
 
       const { dir: matchDir } = this.getMatchDir(m.matchId);
@@ -1650,6 +1661,15 @@ export class MatchArchiveService {
       avgFunRating: funRatingCount > 0 ? funRatingSum / funRatingCount : null,
       difficultyCounts,
     };
+
+    if (decided) {
+      summary.glasswake = {
+        decidedMatches: decided,
+        matchesWithWave: wavesRecorded,
+        avgWaveReached: wavesRecorded ? waveTotal / wavesRecorded : null,
+        victoryRate: won / decided,
+      };
+    }
 
     if (mode === 'td' || (mode === 'all' && tdMatches.length > 0)) {
       let waveSum = 0;

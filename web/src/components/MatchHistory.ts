@@ -1,9 +1,10 @@
-import type { HistoryMatch, MatchHistory, MatchSummary } from '@within-reason/shared';
+import { SIEGE_PRESETS, type HistoryMatch, type MatchHistory, type MatchSummary } from '@within-reason/shared';
 import { el } from '../dom.js';
+import { gameModeNames } from '../gameModes.js';
 import { formatDurationShort as clock } from './PostGameInterview.js';
 import '../history.css';
 
-const modes = { '': 'All games', standard: 'Standard', td: 'Tower Defense', moba: 'MOBA', resume: 'Resumed' };
+const modes = { '': 'All games', ...gameModeNames, resume: 'Resumed' };
 const outcomes: Record<string,string> = {
   win: 'Victory', loss: 'Defeat', draw: 'Draw', spectator: 'Watched', abandoned: 'Left early',
 };
@@ -13,8 +14,16 @@ const label = (text: string) => el('span', { className: 'history-label', text })
 const value = (n: number | null) => n == null ? '—' : n.toLocaleString();
 const result = (m: HistoryMatch) => outcomes[m.result] ??
   (m.status === 'stopped' ? 'Stopped' : m.status === 'error' ? 'Interrupted' : 'Finished');
-const modeName = (m: HistoryMatch) => [modes[m.mode], m.difficulty].filter(Boolean).join(' · ');
-const count = (m: HistoryMatch) => [m.humans + (m.humans === 1 ? ' player' : ' players'), m.bots && m.bots + ' AI'].filter(Boolean).join(' + ');
+function modeName(m: HistoryMatch) {
+  const difficulty = m.game === 'siege'
+    ? SIEGE_PRESETS.find(preset => preset.id === m.difficulty)?.name ?? m.difficulty
+    : m.difficulty;
+  return [modes[m.mode], difficulty].filter(Boolean).join(' · ');
+}
+const count = (m: HistoryMatch) => [
+  m.humans + (m.humans === 1 ? ' player' : ' players'),
+  m.game === 'glasswake' ? null : m.bots && m.bots + ' AI',
+].filter(Boolean).join(' + ');
 
 function stats(rows: [string, string | number][]) {
   return el('div', { className: 'history-stats' }, ...rows.map(([name,n]) =>
@@ -112,9 +121,14 @@ function summary(m: MatchSummary) {
   const watched = m.players.filter(p => p.spectator);
   const facts: [string,string | number][] = [['Result', result(m)], ['Duration', clock(m.seconds)], ['Roster', count(m)]];
   if (m.wave != null) facts.push(['Wave', m.wave]);
+  if (m.glasswake) {
+    const { swarmKills, commanders, crownHealthPercent } = m.glasswake;
+    facts.push(['Swarm kills', swarmKills], ['Commanders left', commanders]);
+    if (crownHealthPercent != null) facts.push(['Crown health', crownHealthPercent + '%']);
+  }
   if (m.lives != null) facts.push(['Lives left', m.lives]);
   if (m.blue != null && m.red != null) facts.push(['Blue vs red kills', m.blue + ' – ' + m.red]);
-  if (m.customUnits != null) facts.push(['Custom units started', m.customUnits]);
+  if (m.game !== 'siege' && m.customUnits != null) facts.push(['Custom units started', m.customUnits]);
   const charts = el('div', { className: 'history-charts' });
   const team = (id: number) => active.filter(p => p.team === id).map(p => p.name).join(' + ') || 'Team ' + (id + 1);
   const tower = (type: string) => type.replace(/^zzz_(td_)?/, '').replaceAll('_', ' ');
@@ -122,6 +136,7 @@ function summary(m: MatchSummary) {
   const perMetal = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const elapsed = (at: string) => Math.max(0, (Date.parse(at) - Date.parse(m.started)) / 1000);
   const plots = [
+    m.glasswake && bars('Team support choices', [['Supplies', m.glasswake.supplies], ['Repairs', m.glasswake.repairs]]),
     bars('Enemy units destroyed', m.units.map(u => [team(u.team), u.kills])),
     bars('Units finished', m.units.map(u => [team(u.team), u.finished])),
     bars('Units lost', m.units.map(u => [team(u.team), u.lost])),
@@ -133,7 +148,7 @@ function summary(m: MatchSummary) {
     bars('Champion kills', active.map(p => [p.name, p.kills])),
     bars('Champion gold', active.map(p => [p.name, p.gold])),
   ];
-  if (m.game === 'standard' && !m.units.length) {
+  if ((m.game === 'standard' || m.game === 'siege' || m.game === 'scav') && !m.units.length) {
     const sides = [...new Set(active.map(p => p.side).filter(id => id != null))];
     plots.push(bars('Players and AI by alliance', sides.map(id => ['Alliance ' + (id + 1), active.filter(p => p.side === id).length])),
       bars('Time to defeat', active.map(p => [p.name, p.defeated ? elapsed(p.defeated) : null]), clock));
@@ -145,7 +160,8 @@ function summary(m: MatchSummary) {
     const max = Math.max(1, ...m.waves.map(w => (lives ? w.lives : w.enemies) ?? 0));
     for (const w of m.waves) {
       const n = lives ? w.lives : w.enemies;
-      const bar = el('div', { attrs: { title: 'Wave ' + w.wave + ' · ' + value(w.lives) + ' lives · ' + value(w.enemies) + ' enemies' } });
+      const title = ['Wave ' + w.wave, lives && value(w.lives) + ' lives', value(w.enemies) + ' enemies'].filter(Boolean).join(' · ');
+      const bar = el('div', { attrs: { title } });
       bar.style.height = Math.max(0, (n ?? 0) / max * 100) + '%';
       series.append(bar);
     }
@@ -159,7 +175,7 @@ function summary(m: MatchSummary) {
   return el('div', {}, label(modeName(m) + '  /  ' + date(m)), el('h1', { text: m.map }), stats(facts), visuals,
     table('Scoreboard', ['Player', 'Alliance', 'Result', 'Faction', ...(moba ? ['Champion','Lane','Level','Kills','Deaths','Assists','Gold'] : [{ title: 'Defeated', format: clock }, { title: 'Left', format: clock }])],
       active.map(p => [p.name + (p.mine ? ' (you)' : p.ai ? ' (AI)' : ''), p.side == null ? null : p.side + 1,
-        outcomes[p.result] ?? null, p.faction, ...(moba ? [p.champion, p.lane, p.level,
+        outcomes[p.result] ?? null, m.game === 'glasswake' && p.ai ? 'Swarm' : p.faction, ...(moba ? [p.champion, p.lane, p.level,
           p.kills, p.deaths, p.assists, p.gold] :
           [p.defeated ? elapsed(p.defeated) : null, p.left ? elapsed(p.left) : null])])),
     watched.length > 0 && el('p', { text: 'Spectators · ' + watched.map(p => p.name + (p.mine ? ' (you)' : '')).join(', ') }),
@@ -169,7 +185,9 @@ function summary(m: MatchSummary) {
       m.towers.map(t => [tower(t.type), t.built, t.kills, t.damage, t.damagePerTowerWave, t.damagePerMetalWave])),
     m.towers.length > 0 && el('p', { text: 'Rates count only the part of each wave a tower was active. Metal includes upgrades. A dash means the rate was unavailable.' }),
     m.waves.length > 0 && el('details', {}, el('summary', { text: 'View wave details' }),
-      table('Waves', ['Wave','Enemies','Lives left'], m.waves.map(w => [w.wave,w.enemies,w.lives]))));
+      m.game === 'glasswake'
+        ? table('Waves', ['Wave','Enemies'], m.waves.map(w => [w.wave,w.enemies]))
+        : table('Waves', ['Wave','Enemies','Lives left'], m.waves.map(w => [w.wave,w.enemies,w.lives]))));
 }
 
 export async function renderHistory(host: HTMLElement, hash: string) {

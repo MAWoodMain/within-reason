@@ -87,6 +87,40 @@ async function seed(n: number) {
 }
 
 const summary = 'diagnostics/summary?mode=td';
+it('filters Glasswake decisions and projects only numerical swarm data', async () => {
+  const archive = await start(true);
+  const env = { WITHIN_REASON_URL: base, WITHIN_REASON_DIAGNOSTICS_TOKEN: token,
+    WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN: detailKey };
+  const stats = { swarmKills: 16, commanders: 0, supplies: 1, repairs: 0, crownHealthPercent: 45 };
+  for (let i = 0; i < 6; i++) {
+    const id = 'glasswake-' + i;
+    await archive.startMatchSession({
+      matchId: id, roomId: marker, gameMode: 'glasswake', roomMode: 'custom', mapName: marker,
+      engineVersion: marker, gameType: marker, players: [{ name: marker, isSpectator: false }],
+      modOptions: {}, rawScript: marker,
+    });
+    const glasswake = { ...stats, private: marker };
+    await archive.saveTelemetry(id, {
+      gameMode: 'glasswake', updatedAt: new Date().toISOString(), glasswake, waveReached: 2,
+    });
+    await archive.finalizeMatch(id, { durationSec: 600,
+      outcome: i === 0 ? { status: 'stopped' } : { status: 'completed', result: i > 2 ? 'victory' : 'defeat' } });
+    if (i === 4) {
+      const aggregate = await archive.getAnalyticsSummary({ mode: 'glasswake' });
+      expect(aggregate.glasswake).toMatchObject({ decidedMatches: 4, victoryRate: 0.5 });
+    }
+  }
+  expect(await fetchDiagnostics(['--summary', '--mode', 'glasswake'], env)).toMatchObject({
+    matches: 6, completed: 5, glasswake: { averageWave: 2, victoryRate: 0.6 },
+  });
+  const { matches } = await fetchDiagnostics(['--list', '--mode', 'glasswake'], env);
+  const detail = await fetchDiagnostics(['--inspect', matches[0].ref], env);
+  expect(detail.glasswake).toEqual(stats);
+  expect(JSON.stringify(detail)).not.toContain(marker);
+  expect((await get('admin/matches?mode=glasswake', admin)).status).toBe(200);
+  expect((await get('admin/analytics/summary?mode=glasswake', admin)).status).toBe(200);
+});
+
 it('fails closed without a token and rejects reused or weak secrets', async () => {
   for (const key of ['weak', admin, token]) {
     expect(() => createServerApp({ adminToken: admin, hostSecret: token, diagnosticsToken: key })).toThrow(/separate/);
@@ -116,6 +150,31 @@ it('isolates diagnostics from admin credentials, writes, filters and raw files',
   expect((await get('admin/matches', admin)).status).toBe(200);
 });
 
+it('filters Hell Raptors archives and diagnostics separately from other modes', async () => {
+  const archive = await start(true);
+  await seed(1);
+  const id = archive.generateMatchId('siege');
+  await archive.startMatchSession({
+    matchId: id, roomId: marker, gameMode: 'siege', roomMode: 'custom', mapName: marker,
+    engineVersion: marker, gameType: 'Hell Raptors siege-v1', players: [],
+  });
+  await archive.finalizeMatch(id, { durationSec: 120, outcome: { status: 'completed' } });
+  const env = { WITHIN_REASON_URL: base, WITHIN_REASON_DIAGNOSTICS_TOKEN: token,
+    WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN: detailKey };
+  expect(await fetchDiagnostics(['--summary', '--mode', 'siege'], env)).toMatchObject({
+    mode: 'siege', suppressed: true,
+  });
+  const { matches } = await fetchDiagnostics(['--list', '--mode', 'siege'], env);
+  expect(matches).toMatchObject([{ mode: 'siege', minutes: 2 }]);
+  expect(JSON.stringify(matches)).not.toContain(marker);
+  expect(await (await get('admin/matches?mode=siege', admin)).json()).toMatchObject({
+    matches: [{ matchId: id }],
+  });
+  expect(await (await get('admin/analytics/summary?mode=siege', admin)).json()).toMatchObject({
+    mode: 'siege', matchCount: 1,
+  });
+});
+
 it('projects only selected fields, including the tactical replay, without changing the archive', async () => {
   const archive = await start(true);
   for (let i = 0; i < 5; i++) await seed(i);
@@ -131,6 +190,8 @@ it('projects only selected fields, including the tactical replay, without changi
   expect(await query('--summary', '--mode', 'td')).toMatchObject({
     matches: 5, reports: [{ category: 'bug', count: 5 }], td: { towers: [{ id: 'zzz_td_twr_llt' }] },
   });
+  expect(await query('--summary', '--mode', 'scav')).toEqual({ mode: 'scav', days: 30, suppressed: true });
+  expect(await query('--list', '--mode', 'scav')).toEqual({ matches: [] });
   const { matches } = await query('--list', '--mode', 'td');
   const ref = matches[0].ref;
   expect(ref).toMatch(/^[0-9a-f]{32}$/);

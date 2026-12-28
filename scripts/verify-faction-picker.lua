@@ -1,6 +1,8 @@
 -- Exercise the packaged widget in headless Recoil. Capture text in place of
 -- GPU draws. The selected row still sends a real pregame message to the host.
-return function()
+return function(first, second, paged)
+    first, second = first or "Dust Column", second or "Fixture"
+    paged = paged or UnitDefNames.zzz_fixture_commander
     local labels = {}
     local function noop() end
     local api = setmetatable({
@@ -22,11 +24,11 @@ return function()
     VFS.Include("luaui/widgets/gui_factionpicker.lua", env)
     menu:Initialize()
     menu:DrawScreen()
-    for _, name in ipairs({"Dust Column", "Fixture"}) do
+    for _, name in ipairs({first, second}) do
         assert(labels[name], "missing picker label " .. name)
     end
     local team = Spring.GetLocalTeamID()
-    local name = team == 0 and "Dust Column" or "Fixture"
+    local name = team == 0 and first or second
     local x, y = unpack(labels[name])
     assert(menu:MousePress(x, y, 1), "missed " .. name)
     Spring.Echo("WR_FACTIONS clicked " .. name)
@@ -44,19 +46,19 @@ return function()
         if key == "startUnit" then return UnitDefNames.armcom.id end
         if key == "validStartUnits" then
             local stock = UnitDefNames.armcom.id
-            return string.rep(stock .. "|", 6) .. UnitDefNames.zzz_fixture_commander.id
+            return string.rep(stock .. "|", 6) .. paged.id
         end
     end
     env.widget = {}
     VFS.Include("luaui/widgets/gui_factionpicker.lua", env)
     env.widget:Initialize()
     local hx, hy = drawPage()
-    assert(not labels.Fixture, "last entry on first page")
+    assert(not labels[paged.customParams.wr_faction], "last entry on first page")
     env.widget:MousePress(hx + 16, hy, 1)
     drawPage()
-    assert(labels.Fixture, "missing second page")
+    assert(labels[paged.customParams.wr_faction], "missing second page")
     env.widget:MousePress(hx - 16, hy, 1)
     drawPage()
-    assert(not labels.Fixture, "failed to return to first page")
+    assert(not labels[paged.customParams.wr_faction], "failed to return to first page")
     Spring.Echo("WR_FACTIONS picker pagination passed")
 end

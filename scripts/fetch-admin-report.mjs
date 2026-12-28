@@ -275,7 +275,7 @@ COMMANDS:
   --help, -h                  Show this help message
 
 OPTIONS:
-  --mode <mode>               Filter by mode ('td', 'moba', 'standard')
+  --mode <mode>               Filter by mode ('td', 'moba', 'standard', 'scav', 'glasswake', 'siege')
   --has-reports               Filter matches with submitted player reports
   --has-errors                Filter matches with client errors or server desyncs
   --pinned                    Filter pinned matches
@@ -351,6 +351,10 @@ function printAnalyticsSummary(data) {
     console.log('Report Categories: none');
   }
 
+  if (data.glasswake) {
+    const { decidedMatches, avgWaveReached, victoryRate } = data.glasswake;
+    console.log(`Glasswake · ${decidedMatches} decided · average wave ${avgWaveReached?.toFixed(1) ?? '—'} · ${Math.round(victoryRate * 100)}% victories`);
+  }
   if (data.td) {
     console.log('\nTD Analytics:');
     const avgWave =
@@ -457,6 +461,10 @@ function printMatchInspection(data) {
       const towerTypes = tel.towers ? Object.keys(tel.towers).length : 0;
       console.log(
         `  Wave Reached: ${tel.waveReached ?? 'N/A'} | Lives Remaining: ${tel.livesRemaining ?? 'N/A'} | Waves Recorded: ${waveCount} | Tower Types: ${towerTypes}`,
+      );
+    } else if (tel.gameMode === 'glasswake') {
+      console.log(
+        `  Wave ${tel.waveReached ?? '—'} | Swarm kills ${tel.glasswake?.swarmKills ?? '—'} | Commanders left ${tel.glasswake?.commanders ?? '—'}`,
       );
     } else if (tel.gameMode === 'moba') {
       const champCount = Array.isArray(tel.champions) ? tel.champions.length : 0;

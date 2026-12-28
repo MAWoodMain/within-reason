@@ -580,6 +580,26 @@ local function captureModeState()
 			td_prep_mode = strGameParam("td_prep_mode", "timed"),
 			metal = metal,
 		}
+	elseif tostring(modOpts.gw_enabled or "") == "1" then
+		return {
+			gw_state = numGameParam("gw_state", 0),
+			gw_wave = numGameParam("gw_wave", 0),
+			gw_commanders = numGameParam("gw_commanders", 0),
+			gw_alive = numGameParam("gw_alive", 0),
+			gw_boss_hp = numGameParam("gw_boss_hp", 0),
+			gw_vote_end = numGameParam("gw_vote_end", 0),
+		}
+	elseif tostring(modOpts.scav_siege or "") == "1" then
+		return {
+			anger = numGameParam("scavBossAnger", 0),
+			bossHealth = numGameParam("scavBossHealth", 0),
+			strike = numGameParam("siege_wave", 0),
+			strikeMask = numGameParam("siege_wave_mask", 0),
+			salvage = numGameParam("siege_salvage_points", 0),
+			voteEnd = numGameParam("siege_vote_end", 0),
+			metal = metal,
+			energy = energy,
+		}
 	elseif tostring(modOpts.moba_mode or "") == "1" then
 		local waveNum = numGameParam("moba_wave_number", 0)
 		return {
@@ -591,6 +611,17 @@ local function captureModeState()
 			deaths = numTeamParam(tid, "moba_deaths", 0),
 			gold = metal,
 			metal = metal,
+		}
+	elseif modOpts.siege_preset then
+		return {
+			siege_anger = numGameParam("siege_anger", 0),
+			siege_wave_count = numGameParam("siege_wave_count", 0),
+			siege_next_wave = strGameParam("siege_next_wave", "none"),
+			siege_queens_killed = numGameParam("siege_queens_killed", 0),
+			siege_bonus = numGameParam("siege_bonus", 0),
+			siege_charge = numTeamParam(tid, "siege_charge", 0),
+			metal = metal,
+			energy = energy,
 		}
 	end
 
@@ -776,7 +807,8 @@ local function getPillAnchor(s)
 
 	-- Standard BAR: top-right just below BAR top bar buttons
 	local x2 = S.vsx - 14 * s
-	local y2 = S.vsy - 66 * s
+	-- In Hell Raptors the stock queen panel starts about 96 px below the top.
+	local y2 = S.vsy - (modOpts.siege_preset and 35 or 66) * s
 	return x2 - pillW, y2 - pillH, x2, y2, "top_right"
 end
 

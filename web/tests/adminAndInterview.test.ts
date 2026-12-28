@@ -30,6 +30,7 @@ import {
   buildResumeFrameCommand,
   computeReportTimelinePercent,
   formatBytes,
+  formatLiveRoomMode,
   formatMatchOutcome,
   isAdminRoute as isAdminRouteFromPortal,
 } from '../src/components/AdminPortal.js';
@@ -545,6 +546,29 @@ describe('admin and interview API client helpers', () => {
 });
 
 describe('PostGameInterview helpers and component', () => {
+  it('adds the Glasswake debrief when telemetry arrives, preserving feedback drafts', () => {
+    const { root } = createFakeDom();
+    globalThis.fetch = vi.fn(async () => Response.json({ interview: null, myReports: [] }));
+    const component = new PostGameInterview(root);
+    const node = root as unknown as FakeNode;
+    const summary = makeSummary({
+      gameMode: 'glasswake', matchId: 'gw', maxWave: 6,
+      outcomeSummary: 'Glasswake · Defeat · Wave 6/6',
+    });
+    component.render(makeRoomState(summary), 'Alice', 'tok');
+    const wave = node.querySelector('.interview-wave-input')!;
+    wave.value = '4';
+    wave.dispatch('input');
+    summary.glasswake = { swarmKills: 145, commanders: 0, supplies: 2, repairs: 3, crownHealthPercent: 8 };
+    component.render(makeRoomState(summary), 'Alice', 'tok');
+    const stats = collectText(node.querySelector('.interview-glasswake')!);
+    expect(stats).toContain('145');
+    expect(stats).toContain('8%');
+    expect(collectText(node)).toContain('Relief votes');
+    expect(node.querySelector('.interview-wave-input')?.value).toBe('4');
+    component.destroy();
+  });
+
   it('filters player reports case-insensitively and checks interview window', () => {
     const reports = makeSummary().reports;
     expect(filterPlayerReports(reports, '  alice ')).toHaveLength(1);
@@ -561,7 +585,7 @@ describe('PostGameInterview helpers and component', () => {
     expect(formatDurationShort(3661)).toBe('1:01:01');
   });
 
-  it('builds mode-specific feedback chips for TD builtTowers, TD fallback, MOBA, and Standard', () => {
+  it('builds mode-specific feedback chips, including TD built towers and fallback', () => {
     const tdBuilt = getModeFeedbackChips({
       gameMode: 'td',
       builtTowers: ['zzz_td_twr_llt', 'custom_td_x'],
@@ -581,6 +605,13 @@ describe('PostGameInterview helpers and component', () => {
 
     const moba = getModeFeedbackChips({ gameMode: 'moba' });
     expect(moba.tags).toEqual(['Lane/Champion balance', 'Bot AI', 'Pacing']);
+
+    const siege = getModeFeedbackChips({ gameMode: 'siege' });
+    expect(siege.tags).toEqual(['Raptor waves', 'Queen difficulty', 'Economy', 'Team support']);
+
+    const scav = getModeFeedbackChips({ gameMode: 'scav' });
+    expect(scav.tags).toContain('Boss difficulty');
+    expect(scav.weakStrongChoices).toEqual([]);
 
     const standard = getModeFeedbackChips({ gameMode: 'standard' });
     expect(standard.tags).toEqual([
@@ -817,6 +848,11 @@ describe('AdminPortal helpers and component', () => {
         outcome: { status: 'completed', waveReached: 19, result: 'defeat' },
       }),
     ).toBe('Wave 19 DEFEAT');
+    expect(formatLiveRoomMode({ mode: 'custom', gameMode: 'glasswake' })).toBe('Glasswake');
+    expect(formatMatchOutcome({
+      gameMode: 'glasswake',
+      outcome: { status: 'completed', waveReached: 10, result: 'victory' },
+    })).toBe('Wave 10 VICTORY');
     expect(
       formatMatchOutcome({
         gameMode: 'moba',
@@ -1085,6 +1121,8 @@ describe('AdminPortal helpers and component', () => {
     expect(dashboardText).toContain('8.5 GB / 10.0 GB used (42 matches, 4 pinned)');
     expect(dashboardText).toContain('Pinned matches exceed 80% of the archive budget');
     expect(dashboardText).toContain('TD Avg Wave');
+    expect(dashboardText).toContain('Scavenger Siege');
+    expect(formatLiveRoomMode({ mode: 'custom', gameMode: 'scav' })).toBe('Scavenger Siege');
     expect(dashboardText).toContain('Differs from master');
     expect(dashboardText).toContain('Deployed aaaaaaaaaa');
     expect(dashboardText).toContain('master bbbbbbbbbb');
@@ -1160,7 +1198,7 @@ describe('AdminPortal helpers and component', () => {
     ).toBe(true);
   });
 
-  it('renders MOBA and Standard telemetry tables in detail inspector', async () => {
+  it('renders MOBA, Standard and Hell Raptors telemetry in the detail inspector', async () => {
     const { root } = createFakeDom();
     const mobaMeta: MatchArchiveMeta = {
       matchId: 'match-moba-1',
@@ -1191,6 +1229,11 @@ describe('AdminPortal helpers and component', () => {
       matchId: 'match-std-1',
       gameMode: 'standard',
       mapName: 'Red Comet',
+    };
+    const siegeMeta: MatchArchiveMeta = {
+      ...stdMeta,
+      matchId: 'match-siege-1',
+      gameMode: 'siege',
     };
 
     let currentDetail: AdminMatchDetailResponse = {
@@ -1252,8 +1295,8 @@ describe('AdminPortal helpers and component', () => {
       if (u.startsWith('/api/admin/matches?')) {
         return new Response(
           JSON.stringify({
-            matches: [mobaMeta, stdMeta],
-            total: 2,
+            matches: [mobaMeta, stdMeta, siegeMeta],
+            total: 3,
             limit: 50,
             offset: 0,
           }),
@@ -1279,6 +1322,16 @@ describe('AdminPortal helpers and component', () => {
       }
       if (u === '/api/admin/matches/match-moba-1') {
         return new Response(JSON.stringify(currentDetail), { status: 200 });
+      }
+      if (u === '/api/admin/matches/match-siege-1') {
+        return Response.json({
+          ...currentDetail,
+          meta: siegeMeta,
+          telemetry: {
+            gameMode: 'siege', updatedAt: '2026-12-20T11:20:00.000Z',
+            extra: { siege: { anger: 100, waves: 6, queensKilled: 3, bonus: 0 } },
+          },
+        });
       }
       if (u === '/api/admin/matches/match-std-1') {
         return new Response(
@@ -1312,7 +1365,10 @@ describe('AdminPortal helpers and component', () => {
     await portal.init();
     const rootNode = root as unknown as FakeNode;
     const rows = rootNode.querySelectorAll('.admin-match-row');
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
+    expect(formatLiveRoomMode({ mode: 'custom', gameMode: 'siege' })).toBe('Hell Raptors');
+    expect(collectText(rows[2])).toContain('Hell Raptors');
+    expect(collectText(rootNode.querySelector('.admin-filter-mode')!)).toContain('Hell Raptors');
 
     rows[0]?.click();
     await flushMicrotasks();
@@ -1328,6 +1384,15 @@ describe('AdminPortal helpers and component', () => {
     expect(stdText).toContain('Team Count: 2');
     expect(stdText).toContain('zzz_siege_walker');
     expect(stdText).toContain('Custom Units Built: 7');
+
+    rootNode.querySelectorAll('.admin-match-row')[2].click();
+    await flushMicrotasks();
+    const siegeText = collectText(rootNode);
+    expect(siegeText).toContain('Raptor anger: 100%');
+    expect(siegeText).toContain('Bonus waves: 6');
+    expect(siegeText).toContain('Queens killed: 3');
+    expect(siegeText).toContain('Income bonus: 0%');
+    expect(siegeText).not.toContain('Custom Units Built');
   });
 
   it('discards stale refreshDashboard responses so slow earlier filters never overwrite newer results', async () => {

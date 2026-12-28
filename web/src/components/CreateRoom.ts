@@ -1,4 +1,9 @@
 import {
+  normalizeSiegeOptions,
+  GLASSWAKE_DIFFICULTIES,
+  GLASSWAKE_MAX_PLAYERS,
+  GLASSWAKE_WAVES,
+  SCAV_DEFAULT_MOD_OPTIONS,
   TD_DIFFICULTIES,
   TD_DEFAULT_MOD_OPTIONS,
   SKYFAIR_OPTIONS,
@@ -6,6 +11,7 @@ import {
   TD_VERSUS_LOCKED_OPTIONS,
   tdMapForLayout,
   TD_WAVE_PRESETS,
+  type BarMapCatalogEntry,
   type RoomState,
   type TdDifficultyId,
   type TdVariant,
@@ -17,6 +23,8 @@ import {
   ApiError,
   createCustomRoom,
   createRoom,
+  fetchMapCatalog,
+  getCatalogMinimapUrl,
   joinRoom,
   loginHost,
   logoutAuth,
@@ -25,10 +33,15 @@ import {
   getSavedPlayerName,
   savePlayerName,
 } from '../cookies.js';
-import { getTdDifficultyInfo, MOBA_MAP_NAME } from '../customLobbyLogic.js';
+import { getTdDifficultyInfo, MOBA_MAP_NAME, scavStartLayout } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
+import { gameModeNames } from '../gameModes.js';
 import { SIMULATION_FPS } from '../rosterLogic.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
+import { renderSiegeOptions } from './SiegeOptions.js';
+import '../glasswake-create.css';
+import { renderScavPresets } from './ScavConfigurator.js';
+import '../scav-creation.css';
 
 export interface AuthSession {
   roomId: string;
@@ -51,10 +64,20 @@ export interface CreateRoomProps {
 }
 
 type EntryMode = 'host' | 'join';
-type HostMode = 'custom' | 'moba' | 'td' | 'resume';
+type HostMode = keyof typeof HOST_HEADINGS;
 type MobaQuickSetup = '1v1_bot' | '3v3' | '5v5' | 'open';
 type MobaCommanderMode = 'standard' | 'hero_only';
 type ReplaySourceMode = 'file' | 'url';
+
+const HOST_HEADINGS = {
+  custom: `Create ${gameModeNames.standard} Lobby`,
+  moba: `Create ${gameModeNames.moba} Match`,
+  td: `Create ${gameModeNames.td} Match`,
+  siege: `Create ${gameModeNames.siege} Lobby`,
+  glasswake: `Create ${gameModeNames.glasswake} Lobby`,
+  scav: `Create ${gameModeNames.scav} Lobby`,
+  resume: 'Create Resume Room',
+};
 
 const MOBA_QUICK_SETUPS: ReadonlyArray<{
   key: MobaQuickSetup;
@@ -123,6 +146,11 @@ export class CreateRoomView {
   private tdSabotage = false;
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
+  private siegeOptions = normalizeSiegeOptions({ siege_preset: 'easy' });
+  private readonly glasswake = { gw_difficulty: 'surge', gw_waves: '10' };
+  private scavOptions = { ...SCAV_DEFAULT_MOD_OPTIONS };
+  private scavMaps?: Promise<BarMapCatalogEntry[]>;
+  private scavMap?: BarMapCatalogEntry;
   private hostSecret = '';
   private hostPasscode = '';
   private readonly hostName: string;
@@ -204,13 +232,7 @@ export class CreateRoomView {
       this.entryMode === 'join'
         ? 'Join Lobby Room'
         : isHostConsole
-          ? this.hostMode === 'custom'
-            ? 'Create Standard Lobby'
-            : this.hostMode === 'moba'
-              ? 'Create MOBA Match'
-              : this.hostMode === 'td'
-                ? 'Create Tower Defense Match'
-                : 'Create Resume Room'
+          ? HOST_HEADINGS[this.hostMode]
           : 'Unlock Room Creation';
 
     const header = el('div', {
@@ -338,17 +360,24 @@ export class CreateRoomView {
         extraClass?: string;
         badge?: string;
       }> = [
-        { mode: 'custom', label: 'Standard' },
+        { mode: 'custom', label: gameModeNames.standard },
         {
           mode: 'moba',
-          label: 'MOBA (Rift)',
+          label: `${gameModeNames.moba} (Rift)`,
           extraClass: 'host-tab-moba',
           badge: '5v5',
         },
         {
           mode: 'td',
-          label: 'Tower Defense',
+          label: gameModeNames.td,
           extraClass: 'host-tab-td',
+        },
+        { mode: 'siege', label: gameModeNames.siege, extraClass: 'host-tab-siege' },
+        { mode: 'glasswake', label: gameModeNames.glasswake, extraClass: 'host-tab-glasswake', badge: 'PvE' },
+        {
+          mode: 'scav',
+          label: gameModeNames.scav,
+          extraClass: 'host-tab-scav',
         },
         { mode: 'resume', label: 'Resume Replay' },
       ];
@@ -411,7 +440,10 @@ export class CreateRoomView {
       });
       form.append(this.buildLobbyDetails(), hostModeTabs);
       switch (this.hostMode) {
-        case 'custom': this.appendCustomFields(form); break;
+        case 'custom':
+        case 'siege':
+        case 'glasswake':
+        case 'scav': this.appendCustomFields(form); break;
         case 'moba': this.appendMobaFields(form); break;
         case 'td': this.appendTdFields(form); break;
         case 'resume': this.appendReplayFields(form); break;
@@ -573,18 +605,169 @@ export class CreateRoomView {
     return row;
   }
 
+  private appendGlasswakeFields(form: HTMLFormElement): void {
+    form.append(
+      el('article', { className: 'gw-briefing' },
+        el('div', { className: 'gw-briefing-copy' },
+          el('span', {
+            text: `Co-op survival  /  1–${GLASSWAKE_MAX_PLAYERS} players`,
+          }),
+          el('h3', { text: 'Glasswake' }),
+          el('p', {
+            text: 'Keep at least one commander alive and kill the Crown in the final wave.',
+          }),
+        ),
+      ),
+      el('p', {
+        className: 'gw-setup-hint',
+        text: 'Build together on open land before the swarm arrives in three minutes. Vote for supplies or repairs between waves.',
+      }),
+    );
+
+    const choices = (
+      key: keyof typeof this.glasswake,
+      legend: string,
+      values: readonly string[],
+    ) => {
+      const field = el('fieldset', { className: 'gw-choices' },
+        el('legend', { className: 'field-label', text: legend }),
+      );
+      for (const value of values) {
+        const radio = el('input', {
+          attrs: { type: 'radio', name: key, value },
+        });
+        radio.checked = this.glasswake[key] === value;
+        radio.addEventListener('change', () => {
+          if (radio.checked) this.glasswake[key] = value;
+        });
+        field.append(el('label', {}, radio, value[0].toUpperCase() + value.slice(1)));
+      }
+      return field;
+    };
+    form.append(el('div', { className: 'gw-setup-options' },
+      choices('gw_difficulty', 'Difficulty', GLASSWAKE_DIFFICULTIES),
+      choices('gw_waves', 'Waves', GLASSWAKE_WAVES),
+    ));
+  }
+
+  private appendScavFields(form: HTMLFormElement, submit: HTMLButtonElement): void {
+    const banner = el('div', { className: 'scav-banner' },
+      el('span', { className: 'scav-banner-kicker', text: 'Survival  /  Solo or co-op' }),
+      el('h3', { text: 'Scavenger Siege' }),
+      el('p', { text: 'Hold off waves of Scavengers and destroy their bosses. Start alone or invite friends to defend together.' }),
+    );
+    const mapSelect = el('select', {
+      className: 'input',
+      attrs: { id: 'scav-map', name: 'mapName', 'aria-describedby': 'scav-map-hint' },
+    });
+    const minimap = el('img', { attrs: { alt: '', width: '72', height: '72' } });
+    minimap.hidden = true;
+    minimap.addEventListener('load', () => { minimap.hidden = false; });
+    minimap.addEventListener('error', () => { minimap.hidden = true; });
+    const hint = el('span', {
+      className: 'field-hint',
+      attrs: { id: 'scav-map-hint', role: 'status' },
+    });
+    const retry = el('button', {
+      className: 'btn btn-secondary btn-sm',
+      text: 'Retry',
+      attrs: { type: 'button' },
+    });
+    const mapField = el('div', { className: 'scav-map-field' },
+      minimap,
+      el('div', { className: 'field' },
+        el('label', { className: 'field-label', text: 'Map', attrs: { for: 'scav-map' } }),
+        mapSelect,
+        hint,
+      ),
+      retry,
+    );
+    const presets = renderScavPresets(this.scavOptions, this.busy, (updates) => {
+      this.scavOptions = { ...this.scavOptions, ...updates };
+    });
+    form.append(banner, mapField, el('div', { className: 'field' },
+      el('span', { className: 'field-label', text: 'Siege preset' }), presets,
+    ));
+
+    const loadMaps = async () => {
+      submit.disabled = mapSelect.disabled = retry.hidden = true;
+      mapSelect.replaceChildren(el('option', { text: 'Loading maps…' }));
+      hint.textContent = '';
+      try {
+        this.scavMaps ??= fetchMapCatalog().then(({ maps }) => {
+          const names = new Intl.Collator(undefined, { numeric: true });
+          return maps.sort((a, b) => names.compare(a.springName, b.springName));
+        });
+        const maps = await this.scavMaps;
+        if (!maps.length) throw new Error('No maps are available.');
+        if (form.isConnected === false) return;
+        mapSelect.replaceChildren(...maps.map((map) =>
+          el('option', { text: map.springName, attrs: { value: map.springName } }),
+        ));
+        const choose = (map: BarMapCatalogEntry) => {
+          this.scavMap = map;
+          mapSelect.value = map.springName;
+          minimap.src = getCatalogMinimapUrl(map.springName);
+          const size = map.width && map.height ? `${map.width} × ${map.height} · ` : '';
+          hint.textContent = `${size}You can adjust the map and siege settings in the lobby.`;
+        };
+        mapSelect.addEventListener('change', () => {
+          const map = maps.find((entry) => entry.springName === mapSelect.value);
+          if (map) choose(map);
+        });
+        const preferred = maps.filter((entry) => /^All That Glitters\b/i.test(entry.springName));
+        choose(this.scavMap ?? preferred.at(-1) ?? maps[0]);
+        submit.disabled = mapSelect.disabled = false;
+      } catch (err) {
+        this.scavMaps = undefined;
+        if (form.isConnected === false) return;
+        if (err instanceof ApiError && err.status === 401) {
+          this.dropHostAuth(err.message);
+          return;
+        }
+        mapSelect.replaceChildren(el('option', { text: 'Maps unavailable' }));
+        hint.textContent = err instanceof Error ? err.message : 'Could not load the map catalog.';
+        retry.hidden = false;
+      }
+    };
+    retry.addEventListener('click', loadMaps);
+    void loadMaps();
+  }
+
   private appendCustomFields(form: HTMLFormElement): void {
+    const scav = this.hostMode === 'scav';
+    const siege = this.hostMode === 'siege';
+    const glasswake = this.hostMode === 'glasswake';
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
-      text: this.busy ? 'Creating Lobby…' : 'Create Standard Lobby',
+      text: this.busy ? 'Creating Lobby…' : HOST_HEADINGS[this.hostMode],
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
+    if (siege) {
+      form.append(
+        el('article', { className: 'siege-hero-card' },
+          el('h3', { text: 'Solo or co-op' }),
+          el('p', {
+            text: 'Fortify the west with 10,000 metal and 10,000 energy. Defeat every queen before the last commander falls. Change maps in the lobby.',
+          }),
+        ),
+        renderSiegeOptions(this.siegeOptions, (options) => {
+          this.siegeOptions = options;
+        }),
+      );
+    }
+
+    if (scav) this.appendScavFields(form, submitBtn);
+    if (glasswake) this.appendGlasswakeFields(form);
     form.append(submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (this.busy) return;
+      if (this.busy || submitBtn.disabled) return;
+      const map = scav ? this.scavMap : undefined;
+      if (scav && !map) return;
+      const layout = map && scavStartLayout(map);
 
       this.busy = true;
       this.errorMessage = '';
@@ -595,7 +778,18 @@ export class CreateRoomView {
         const created = await createCustomRoom({
           passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
-          title: this.hostTitle.trim() || undefined,
+          title: this.hostTitle.trim() || (scav ? gameModeNames.scav : glasswake ? gameModeNames.glasswake : undefined),
+          ...(siege && { gameMode: 'siege', modOptions: this.siegeOptions }),
+          ...(glasswake && { gameMode: 'glasswake', modOptions: { ...this.glasswake } }),
+          ...(map && layout && {
+            gameMode: 'scav',
+            mapName: map.springName,
+            mapFileName: map.fileName,
+            startPosType: 2,
+            modOptions: this.scavOptions,
+            startBoxPresetIndex: layout.startBoxPresetIndex,
+            allyTeams: layout.allyTeams,
+          }),
         });
 
         this.busy = false;
@@ -617,7 +811,7 @@ export class CreateRoomView {
         this.errorMessage =
           err instanceof ApiError || err instanceof Error
             ? err.message
-            : 'Failed to create standard lobby';
+            : 'Failed to create lobby';
         this.render();
       }
     });

@@ -1,6 +1,7 @@
 import {
   CUSTOM_FACTIONS,
   detectTdDomainCoverageWarnings,
+  normalizeSiegeOptions,
   SKYFAIR_OPTIONS,
   SKYFAIR_UNITS,
   TD_BUILTIN_TOWERS,
@@ -65,9 +66,11 @@ import {
   getTierStartReadiness,
   getTweakSlots,
   isCustomUnitModOptionKey,
+  isGlasswakeRoom,
   isModOptionBoolTrue,
   isModOptionModified,
   isMobaRoom,
+  isSiegeRoom,
   isTdRoom,
   mergeUnitsForTierEnable,
   MOBA_MATCH_SETTINGS_SCHEMA,
@@ -78,6 +81,9 @@ import {
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
+import { renderSiegeOptions } from './SiegeOptions.js';
+import { glasswakeSettings } from './GlasswakePanel.js';
+import { ScavConfigurator } from './ScavConfigurator.js';
 
 const factionCommanders = new Set<string>(CUSTOM_FACTIONS.map(f => f.commander));
 
@@ -216,6 +222,8 @@ export class ModOptionsPanel {
   private latestState: RoomState | null = null;
   private latestCanEdit = false;
   private latestIsHost = false;
+  private siegePanelKey = '';
+  private readonly scavConfigurator = new ScavConfigurator();
 
   constructor(root: HTMLElement, props: ModOptionsPanelProps) {
     this.root = root;
@@ -312,6 +320,12 @@ export class ModOptionsPanel {
     this.latestCanEdit = canEdit;
     this.latestIsHost = isHost;
 
+    if (isSiegeRoom(state)) {
+      this.renderSiegePanel(state, canEdit);
+      return;
+    }
+    this.siegePanelKey = '';
+
     if (state.mode !== 'custom' || !state.customLobby) {
       this.closeCustomUnitsModal();
       clearChildren(this.root);
@@ -328,8 +342,39 @@ export class ModOptionsPanel {
       return;
     }
 
+    if (isGlasswakeRoom(state)) {
+      this.closeCustomUnitsModal();
+      this.root.replaceChildren(glasswakeSettings(
+        state.customLobby.modOptions,
+        !canEdit || isMatchStatusActive(state.matchStatus),
+        (key, value) => this.scheduleOptionUpdate(key, value, 0),
+      ));
+      return;
+    }
+
     const custom = state.customLobby;
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+    if (custom.gameMode === 'scav') {
+      const focusedId = document.activeElement?.id;
+      const panel = this.scavConfigurator.render(custom.modOptions, locked, (updates) => {
+        this.props.onSetModOptions({ updates, presetName: null });
+      });
+      const units = this.getAllCustomUnits().filter(u => !factionCommanders.has(u.id));
+      if (units.length || custom.enabledCustomUnits?.length) {
+        panel.append(this.renderCustomUnitsBar(custom, units, canEdit, locked));
+      }
+      panel.append(this.renderTierStartBar(custom, locked, canEdit));
+      this.root.replaceChildren(panel);
+      // The server echoes settings after each change, including keyboard slider steps.
+      if (focusedId?.startsWith('scav-')) {
+        document.getElementById(focusedId)?.focus({ preventScroll: true });
+      }
+      if (this.customUnitsModalOpen && this.customUnitsModalEl) {
+        this.renderCustomUnitsModal();
+      }
+      return;
+    }
+
     const options = this.catalog?.options ?? [];
     const modifiedCount = countModifiedModOptions(options, custom.modOptions);
     const prevScrollTop =
@@ -409,7 +454,7 @@ export class ModOptionsPanel {
           choices,
           el('span', { className: 'field-hint', text: custom.tierStart
             ? 'Turn off Tier Start to play extra factions.'
-            : 'Choose on your player slot. Extra factions turn off Quick Start. Enable a separate unit group to share its units.' }),
+            : 'Choose a faction on your player slot. Extra factions turn off Quick Start. Only separately enabled units are shared.' }),
         ),
       ));
     }
@@ -564,6 +609,38 @@ export class ModOptionsPanel {
     if (this.customUnitsModalOpen && this.customUnitsModalEl) {
       this.renderCustomUnitsModal();
     }
+  }
+
+  private renderSiegePanel(state: RoomState, canEdit: boolean): void {
+    const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+    const options = normalizeSiegeOptions(state.customLobby!.modOptions);
+    // Preserve focus and expanded sections across room updates and local edits.
+    const key = JSON.stringify([locked, options]);
+    if (this.siegePanelKey === key) return;
+    this.siegePanelKey = key;
+    this.closeCustomUnitsModal();
+
+    let previous = options;
+    const controls = renderSiegeOptions(options, locked ? null : (values) => {
+      this.siegePanelKey = JSON.stringify([locked, values]);
+      // Avoid overwriting concurrent edits to unrelated fields. A new preset replaces all rules.
+      const updates = values.siege_preset === previous.siege_preset
+        ? Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== previous[key]))
+        : values;
+      previous = values;
+      if (Object.keys(updates).length) this.props.onSetModOptions({ updates });
+    });
+    this.root.replaceChildren(el('section', {
+      className: 'panel modoptions-panel siege-settings-panel',
+      attrs: { 'aria-labelledby': 'modoptions-heading' },
+    },
+      el('h2', {
+        className: 'panel-title',
+        text: 'Hell Raptors',
+        attrs: { id: 'modoptions-heading' },
+      }),
+      controls,
+    ));
   }
 
   private renderTdPanel(state: RoomState, canEdit: boolean): void {
@@ -2983,7 +3060,8 @@ export class ModOptionsPanel {
   ): HTMLElement {
     const isBuilding = unit.kind === 'building';
     const isUnitEnabled = enabledSet.has(unit.id);
-    const unitOptions = unit.options ?? [];
+    // Siege supports custom rosters but only accepts settings in its rules catalog.
+    const unitOptions = custom.gameMode === 'scav' ? [] : unit.options ?? [];
     const modifiedOptCount = this.countModifiedUnitOptions(
       unit.id,
       unitOptions,

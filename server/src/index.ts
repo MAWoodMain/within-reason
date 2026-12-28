@@ -13,7 +13,14 @@ import express, {
 import multer, { MulterError } from 'multer';
 import WebSocket, { WebSocketServer } from 'ws';
 
-import { PIER_MAP, SKYFAIR_CREEPS, SKYFAIR_TOWERS, tdMapForLayout } from '@within-reason/shared';
+import {
+  CUSTOM_GAME_MODES,
+  isCustomGameMode,
+  PIER_MAP,
+  SKYFAIR_CREEPS,
+  SKYFAIR_TOWERS,
+  tdMapForLayout,
+} from '@within-reason/shared';
 import type {
   BrowserRoomMembershipSummary,
   ClientWsMessage,
@@ -64,6 +71,7 @@ import {
   TELEMETRY_FEATURE_ID,
   TIER_START_FEATURE_ID,
 } from './mutators/index.js';
+import { MODE_PACK_IDS } from './mutators/modePacks.js';
 import {
   createMatchRunnerController,
   type CustomMatchWorkerSpec,
@@ -85,8 +93,8 @@ import {
   type AIWorkerTeamAssignment,
   DEFAULT_MAX_AIS_PER_WORKER,
   isMatchStatusActive,
+  GLASSWAKE_MAP_NAME,
   MOBA_MAP_NAME,
-  MOBA_MODE_PACK_ID,
   resolveNextTierStartConfig,
   RoomError,
   RoomManager,
@@ -125,16 +133,6 @@ function withSkyfairUnits(ids: string[], options: Record<string, string | null>)
     ? options.td_enabled_towers.split(',').map(id => id.trim()) : []);
   for (const id of SKYFAIR_TOWERS) if (towers.has(id)) selected.add(id);
   return [...selected];
-}
-
-function getModePackIdForGameMode(gameMode: CustomGameMode): string | null {
-  if (gameMode === 'moba') {
-    return MOBA_MODE_PACK_ID;
-  }
-  if (gameMode === 'td') {
-    return TD_MODE_PACK_ID;
-  }
-  return null;
 }
 
 export type { MatchRuntimeInfo };
@@ -912,10 +910,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     next();
   });
 
-  const maintenance = maintenanceGate(now, (since) =>
+  const maintenance = maintenanceGate(now, (since, requireEmpty) =>
     clients.size > 0 || serverPool.getCapacity().inUse > 0 ||
     roomManager.getAdminRoomSnapshots().some((room) =>
-      room.connectedCount > 0 || isMatchStatusActive(room.matchStatus) ||
+      requireEmpty || room.connectedCount > 0 || isMatchStatusActive(room.matchStatus) ||
       !!matchController.getRuntimeInfo?.(room.roomId) ||
       !room.idleSince || !(Date.parse(room.idleSince) <= since),
     ),
@@ -1405,7 +1403,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     if (!normalized) {
       return undefined;
     }
-    if (normalized === 'standard' || normalized === 'moba' || normalized === 'td') {
+    if (isCustomGameMode(normalized)) {
       return normalized;
     }
     return 'invalid';
@@ -1422,7 +1420,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (mode === 'invalid') {
           res.status(400).json({
             error: 'INVALID_GAME_MODE',
-            message: 'mode query parameter must be "standard", "moba", or "td"',
+            message: `mode query parameter must be one of ${CUSTOM_GAME_MODES.join(', ')}`,
           });
           return;
         }
@@ -1447,7 +1445,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         if (mode === 'invalid') {
           res.status(400).json({
             error: 'INVALID_GAME_MODE',
-            message: 'mode query parameter must be "standard", "moba", or "td"',
+            message: `mode query parameter must be one of ${CUSTOM_GAME_MODES.join(', ')}`,
           });
           return;
         }
@@ -1524,7 +1522,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         }
 
         const roomGameMode: CustomGameMode = custom.gameMode ?? 'standard';
-        const modePackId = getModePackIdForGameMode(roomGameMode);
+        const modePackId = MODE_PACK_IDS[roomGameMode];
         const built =
           modePackId &&
           mutatorService.hasModePack(modePackId) &&
@@ -1818,23 +1816,38 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
     let gameMode: CustomGameMode = 'standard';
     if (req.body?.gameMode !== undefined) {
-      if (
-        req.body.gameMode !== 'standard' &&
-        req.body.gameMode !== 'moba' &&
-        req.body.gameMode !== 'td'
-      ) {
+      if (!isCustomGameMode(req.body.gameMode)) {
         throw new RoomError(
           'INVALID_CUSTOM_CONFIG',
-          "gameMode must be 'standard', 'moba', or 'td'",
+          `gameMode must be one of ${CUSTOM_GAME_MODES.join(', ')}`,
           400,
         );
       }
       gameMode = req.body.gameMode;
     }
     const isStandardMode = gameMode === 'standard';
-    const modePackId = getModePackIdForGameMode(gameMode);
+    const modePackId = MODE_PACK_IDS[gameMode];
     const hasModePack =
       modePackId !== null && mutatorService.hasModePack(modePackId);
+    if (gameMode === 'siege' && !hasModePack) {
+      throw new RoomError('INVALID_MUTATOR', 'Hell Raptors mode pack is unavailable', 400);
+    }
+    if (gameMode === 'scav' && !hasModePack) {
+      throw new RoomError(
+        'INVALID_MUTATOR',
+        'Scavenger Siege is unavailable on this server',
+        503,
+      );
+    }
+
+    if (gameMode === 'glasswake') {
+      if (!hasModePack) {
+        throw new RoomError('INVALID_MUTATOR', 'The Glasswake pack is unavailable', 400);
+      }
+      if (req.body.mutators !== undefined && !(Array.isArray(req.body.mutators) && !req.body.mutators.length)) {
+        throw new RoomError('INVALID_MUTATOR', 'Glasswake uses a fixed roster', 400);
+      }
+    }
 
     const defaults = modOptionsCatalogService.resolveDefaultGameAndEngine();
     const engineVersion =
@@ -1855,7 +1868,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             : tdMapForLayout(req.body?.modOptions?.td_layout).name
           : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
             ? req.body.mapName.trim()
-            : 'Supreme Isthmus v2.1';
+            : gameMode === 'siege' ? 'Full Metal Plate 1.7'
+            : gameMode === 'glasswake' ? GLASSWAKE_MAP_NAME : 'Supreme Isthmus v2.1';
 
     let pendingEnabledUnits: string[] | undefined;
     let pendingPackIds: string[] | undefined;
@@ -2068,7 +2082,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         typeof req.body?.presetName === 'string'
           ? req.body.presetName
           : undefined,
-      mutators: Array.isArray(req.body?.mutators)
+      mutators: gameMode !== 'siege' && Array.isArray(req.body?.mutators)
         ? req.body.mutators
         : undefined,
       ...(pendingEnabledUnits !== undefined
@@ -2604,7 +2618,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         const roomStateForLaunch = roomManager.getRoomState(roomId);
         const launchGameMode: CustomGameMode =
           roomStateForLaunch.customLobby?.gameMode ?? 'standard';
-        const launchModePackId = getModePackIdForGameMode(launchGameMode);
+        const launchModePackId = MODE_PACK_IDS[launchGameMode];
         if (
           roomStateForLaunch.mode === 'custom' &&
           launchModePackId &&
@@ -2821,7 +2835,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       }
       const indexFile = path.join(staticDir, 'index.html');
       if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
+        // Keep hidden parent directories of a worktree outside the URL path.
+        res.sendFile('index.html', { root: staticDir });
         return;
       }
       next();
@@ -3231,8 +3246,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               }
               const roomMode: CustomGameMode =
                 prevState.customLobby.gameMode ?? 'standard';
-              const isLockedMode = roomMode !== 'standard';
-              const modePackId = getModePackIdForGameMode(roomMode);
+              const isLockedMode = roomMode === 'moba' || roomMode === 'td' || roomMode === 'glasswake' || roomMode === 'siege';
+              const modePackId = MODE_PACK_IDS[roomMode];
               const hasModePack =
                 modePackId !== null && mutatorService.hasModePack(modePackId);
               const effectiveGameType =
@@ -3246,10 +3261,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 msg.tierStart !== null
               ) {
                 throw new RoomError(
-                  roomMode === 'td' ? 'TD_LOCKED' : 'MOBA_LOCKED',
-                  roomMode === 'td'
-                    ? 'Tier Start is not supported in Tower Defense mode'
-                    : 'Tier Start is not supported in MOBA mode',
+                  `${roomMode.toUpperCase()}_LOCKED`,
+                  `Tier Start is not supported in ${roomMode === 'td' ? 'Tower Defense' : roomMode === 'glasswake' ? 'Glasswake' : roomMode === 'siege' ? 'Hell Raptors' : 'MOBA'} mode`,
                   400,
                 );
               }
@@ -4040,7 +4053,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   let mutatorSha256: string | undefined;
                   const startGameMode: CustomGameMode =
                     currentState.customLobby?.gameMode ?? 'standard';
-                  const startModePackId = getModePackIdForGameMode(startGameMode);
+                  const startModePackId = MODE_PACK_IDS[startGameMode];
                   if (
                     currentState.customLobby &&
                     startModePackId &&

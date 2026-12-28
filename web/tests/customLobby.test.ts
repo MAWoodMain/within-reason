@@ -659,7 +659,7 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     ).toBe('utility');
   });
 
-  it('enables the faction independently of shared units and offers it to the seated player', () => {
+  it('toggles Dust Column and The Order of the Last Toll independently of each other and shared units', () => {
     const { root, body } = createFakeDom();
     const update = vi.fn();
     const panel = new ModOptionsPanel(root, {
@@ -667,37 +667,82 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     });
     panel.setCustomUnitsCatalog([
       { id: 'zzz_column_marshal', name: 'Dust Column faction', kind: 'unit', description: 'Faction' },
+      { id: 'zzz_votive_commander', name: 'The Order of the Last Toll faction', kind: 'unit', description: 'Faction' },
       { id: 'zzz_dust_rebel', name: 'Rebel', kind: 'unit', description: 'Infantry' },
     ]);
-    const state = makeCustomRoomState([], [], { experimentallegionfaction: '1' });
+    const state = makeCustomRoomState([], []);
+    const button = (name: string) =>
+      findNodes(root, n => n.tagName === 'BUTTON' && collectAllText(n) === name)[0];
+    const both = ['zzz_column_marshal', 'zzz_votive_commander'];
     panel.render(state, true);
-    findNodes(root, n => n.tagName === 'BUTTON' && collectAllText(n) === 'Dust Column')[0].click();
-    expect(update).toHaveBeenCalledWith({ enabledCustomUnits: ['zzz_column_marshal'] });
-    panel.render(makeCustomRoomState([], ['zzz_column_marshal', 'zzz_dust_rebel']), true);
-    findNodes(root, n => n.className.includes('cu-manage-btn'))[0].click();
-    findNodes(body, n => n.className.includes('cu-clear-all-btn'))[0].click();
+    button('Dust Column').click();
     expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: ['zzz_column_marshal'] });
+    panel.render(makeCustomRoomState([], ['zzz_column_marshal']), true);
+    button('The Order of the Last Toll').click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: both });
+    panel.render(makeCustomRoomState([], both), true);
+    expect(button('Dust Column').getAttribute('aria-pressed')).toBe('true');
+    expect(button('The Order of the Last Toll').getAttribute('aria-pressed')).toBe('true');
+    button('Dust Column').click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: ['zzz_votive_commander'] });
+    panel.render(makeCustomRoomState([], ['zzz_votive_commander']), true);
+    button('The Order of the Last Toll').click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [] });
+
+    panel.render(makeCustomRoomState([], [...both, 'zzz_dust_rebel']), true);
+    findNodes(root, n => n.className.includes('cu-manage-btn'))[0].click();
+    expect(collectAllText(body)).not.toContain('The Order of the Last Toll faction');
+    findNodes(body, n => n.className.includes('cu-clear-all-btn'))[0].click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: both });
     findNodes(body, n => n.className.includes('cu-modal-done-btn'))[0].click();
+
+    state.customLobby!.tierStart = { tier: 't2', ecoScale: 1 };
+    panel.render(state, true);
+    expect(button('The Order of the Last Toll').getAttribute('disabled')).toBe('');
+    expect(button('Dust Column').getAttribute('disabled')).toBe('');
+  });
+
+  it.each([
+    { enabled: [], extras: [] },
+    { enabled: ['zzz_column_marshal'], extras: ['Dust Column'] },
+    { enabled: ['zzz_votive_commander'], extras: ['The Order of the Last Toll'] },
+    { enabled: ['zzz_votive_commander', 'zzz_column_marshal'], extras: ['Dust Column', 'The Order of the Last Toll'] },
+  ])('offers only enabled factions to the seated player with $enabled', ({ enabled, extras }) => {
+    const { root } = createFakeDom();
+    const state = makeCustomRoomState([], enabled, { experimentallegionfaction: '1' });
     const choose = vi.fn();
     const board = new RosterBoard(root, {
       onClaimSlot: () => {}, onJoinSpectator: () => {}, onUnclaimSlot: () => {},
       onSetSlotMode: () => {}, onSetAllUnclaimedMode: () => {}, onUpdateSlotSettings: choose,
     });
-    state.customLobby!.enabledCustomUnits = ['zzz_column_marshal'];
     state.customLobby!.allyTeams = [{ allyTeamId: 0, name: 'Blue', startBox: { left: 0, top: 0, right: 1, bottom: 1 } }];
     state.slots = [{
       playerNum: 0, originalName: 'Guest', teamId: 0, allyTeamId: 0, originalStatus: 'active',
       lastCommandFrame: null, mode: 'human', claimedByMemberId: 'guest', claimedByName: 'Guest',
     }];
+    if (extras.length === 2) {
+      state.slots[0].faction = 'The Order of the Last Toll';
+      state.slots.push({
+        playerNum: 1, originalName: 'Ally', teamId: 1, allyTeamId: 0, originalStatus: 'active',
+        lastCommandFrame: null, mode: 'human', claimedByMemberId: 'ally', claimedByName: 'Ally',
+        faction: 'Dust Column',
+      });
+    }
     board.render(state, 'guest', false);
     const pickers = () => findNodes(root, n => n.className.includes('faction-select'));
+    expect(pickers()).toHaveLength(extras.length ? 1 : 0);
+    if (!extras.length) return;
     const picker = pickers()[0];
-    expect(picker.children.map(n => n.attrs.value)).toEqual(['Armada', 'Cortex', 'Legion', 'Dust Column', 'Random']);
-    picker.value = 'Dust Column';
-    picker.dispatch('change');
-    expect(choose).toHaveBeenCalledWith({ playerNum: 0, faction: 'Dust Column' });
+    expect(picker.children.map(n => n.attrs.value)).toEqual(['Armada', 'Cortex', 'Legion', ...extras, 'Random']);
+    expect(picker.children.find(n => n.selected)?.value).toBe(state.slots[0].faction ?? 'Armada');
+    for (const faction of extras) {
+      picker.value = faction;
+      picker.dispatch('change');
+      expect(choose).toHaveBeenLastCalledWith({ playerNum: 0, faction });
+    }
     board.render(state, 'visitor', false);
     expect(pickers()).toHaveLength(0);
+    for (const slot of state.slots) expect(collectAllText(root)).toContain(slot.faction ?? 'Armada');
     board.render({ ...state, matchStatus: 'LIVE' }, 'guest', true);
     expect(pickers()).toHaveLength(0);
   });

@@ -1,4 +1,5 @@
 import {
+  CUSTOM_GAME_MODES,
   TD_DIFFICULTIES,
   TD_LAYOUTS,
   TD_WAVE_PRESETS,
@@ -12,6 +13,7 @@ import {
   fetchAdminTdLeaderboard,
 } from '../api.js';
 import { el } from '../dom.js';
+import { shortModeName } from '../gameModes.js';
 import { formatDurationShort as duration } from './PostGameInterview.js';
 
 type Cell = string | number | HTMLElement | null;
@@ -176,9 +178,9 @@ export class AdminMetrics {
       this.select(
         'Mode',
         'mode',
-        ['standard', 'resume', 'td', 'moba'].map((id) => ({
+        [...CUSTOM_GAME_MODES, 'resume'].map((id) => ({
           id,
-          name: id.toUpperCase(),
+          name: shortModeName(id),
         })),
       ),
       this.select(
@@ -218,7 +220,7 @@ export class AdminMetrics {
         text:
           'Matches in the last 30 days · ' +
           (o.modes
-            .map((m) => m.mode.toUpperCase() + ' ' + m.matches)
+            .map((m) => shortModeName(m.mode) + ' ' + m.matches)
             .join(' · ') || 'None'),
       }),
       filters,
@@ -248,7 +250,7 @@ export class AdminMetrics {
           [p.wins, p.losses, p.draws].join(' / '),
           duration(p.totalDurationSec),
           Object.entries(p.modeBreakdown)
-            .map(([k, v]) => k + ' ' + v)
+            .map(([k, v]) => shortModeName(k) + ' ' + v)
             .join(', '),
           p.favoriteMap,
           date(p.lastSeenAt),
@@ -280,7 +282,7 @@ export class AdminMetrics {
       table(
         ['Mode', 'Played', 'Wins', 'Losses', 'Mode stats'],
         d.modes.map((m) => [
-          m.mode,
+          shortModeName(m.mode),
           m.played,
           m.wins,
           m.losses,
@@ -289,6 +291,8 @@ export class AdminMetrics {
               (m.bestWave ?? '—') +
               ' · ' +
               summary(d.difficulties)
+            : m.mode === 'glasswake'
+              ? 'Best wave ' + (m.bestWave ?? '—')
             : m.mode === 'moba'
               ? 'Avg K/D/A ' +
                 [m.kills, m.deaths, m.assists].map((n) => n ?? '—').join('/') +
@@ -298,7 +302,7 @@ export class AdminMetrics {
                 summary(d.lanes)
               : m.mode === 'standard'
                 ? m.pvp + ' PvP · ' + m.vsAi + ' vs AI'
-                : '—',
+                : m.mode === 'scav' ? m.vsAi + ' vs AI' : '—',
         ]),
       ),
       ...[
@@ -326,7 +330,7 @@ export class AdminMetrics {
         ],
         d.matches.map((m) => [
           date(m.startedAt),
-          [m.mode, m.modePackVersion, m.backfilled ? 'Imported' : '']
+          [shortModeName(m.mode), m.modePackVersion, m.backfilled ? 'Imported' : '']
             .filter(Boolean)
             .join(' · '),
           [m.mapName, m.settings].filter(Boolean).join(' · '),

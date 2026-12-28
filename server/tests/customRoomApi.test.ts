@@ -10,11 +10,13 @@ import WebSocket from 'ws';
 import {
   type BarMapCatalogEntry,
   type BarModOptionsCatalog,
+  type ClientWsMessage,
   type LaunchPayload,
   type LobbyChatMessage,
   type LobbyPreset,
   type RoomState,
   type ServerWsMessage,
+  SCAV_MODE_PACK_ID,
   TIER_START_RECOMMENDED_T4_UNITS,
   TIER_START_REQUIRED_T4_UNITS,
 } from '@within-reason/shared';
@@ -325,6 +327,147 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const wsBaseUrl = `ws://127.0.0.1:${addr.port}`;
     return { ...appObj, baseUrl, wsBaseUrl, tmpDir };
   }
+
+  async function startSiegeLobby() {
+    const starts: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      matchController: {
+        async startMatch(ctx) {
+          starts.push(ctx);
+          ctx.emitStatus('WAITING_FOR_CLIENTS', 'Ready');
+        },
+        async stopMatch() {},
+      },
+    });
+    const response = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-host-secret': HOST_SECRET },
+      body: JSON.stringify({ mode: 'custom', gameMode: 'siege', passcode: 'siege', hostName: 'Alpha' }),
+    });
+    expect(response.status).toBe(201);
+    const { roomId, hostToken, state } = await response.json() as {
+      roomId: string; hostToken: string; state: RoomState;
+    };
+    expect(state.customLobby?.mapName).toBe('Full Metal Plate 1.7');
+    async function connect(token: string) {
+      const client = await connectWs(`${wsBaseUrl}/ws?room=${roomId}&token=${encodeURIComponent(token)}`);
+      cleanups.push(() => client.ws.close());
+      await client.waitForMessage(m => m.type === 'room_state');
+      return client;
+    }
+    const host = await connect(hostToken);
+    return { roomUrl: `${baseUrl}/api/rooms/${roomId}`, connect, host, state, starts };
+  }
+
+  it('launches a solo Hell Raptors match with the last lobby changes and the advertised pack', async () => {
+    const { host, state, starts } = await startSiegeLobby();
+    const changed = host.waitNextMessage(m =>
+      m.type === 'room_state' && m.state.customLobby?.modOptions.siege_queens === '7');
+    host.ws.send(JSON.stringify({
+      type: 'set_mod_options',
+      updates: { siege_preset: 'easy', siege_queens: '7', siege_waves: 'air', tweakdefs: 'ignored' },
+    }));
+    await changed;
+    const waiting = host.waitNextMessage(m => m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS');
+    host.ws.send(JSON.stringify({ type: 'start_match' }));
+    await waiting;
+    expect(starts).toHaveLength(1);
+    const { customMutatorArchives, customScriptInput } = starts[0];
+    expect(customMutatorArchives).toHaveLength(1);
+    expect(customMutatorArchives![0].gameType).toBe(state.customLobby!.mutators![0].gameType);
+    expect(customScriptInput!.ais).toMatchObject([{ shortName: 'RaptorsAI' }]);
+    expect(customScriptInput!.modOptions).toMatchObject({
+      raptor_difficulty: 'normal', raptor_queen_count: '7', siege_waves: 'air',
+    });
+    expect(customScriptInput!.modOptions).not.toHaveProperty('tweakdefs');
+  });
+
+  it('keeps two Hell Raptors defenders and a spectator in sync through ready-up and launch', async () => {
+    const { roomUrl, connect, host, state, starts } = await startSiegeLobby();
+    async function join(displayName: string, asSpectator: boolean) {
+      const response = await fetch(`${roomUrl}/join`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: 'siege', displayName, asSpectator }),
+      });
+      expect(response.status).toBe(200);
+      const { joinToken, joinedAsSpectator } = await response.json() as {
+        joinToken: string; joinedAsSpectator: boolean;
+      };
+      expect(joinedAsSpectator).toBe(asSpectator);
+      return { client: await connect(joinToken), joinToken, displayName };
+    }
+    // Interleave the watcher so player numbers differ from commander team IDs.
+    const watcher = await join('Watcher', true);
+    const beta = await join('Beta', false);
+    const clients = [host, watcher.client, beta.client];
+    async function expectRejected(client: WsHelper, action: ClientWsMessage, code: string) {
+      const error = client.waitNextMessage(m => m.type === 'error');
+      client.ws.send(JSON.stringify(action));
+      expect(await error).toMatchObject({ code });
+    }
+    await expectRejected(watcher.client, { type: 'start_match' }, 'FORBIDDEN');
+    await expectRejected(beta.client, { type: 'set_mod_options', updates: { siege_queens: '1' } }, 'FORBIDDEN');
+    await expectRejected(beta.client, { type: 'move_to_team', allyTeamId: 1 }, 'SIEGE_LOCKED');
+    await expectRejected(host, { type: 'add_ai_slot', allyTeamId: 0, aiShortName: 'BARb' }, 'SIEGE_LOCKED');
+
+    const ready = clients.map(client => client.waitNextMessage(m =>
+      m.type === 'room_state' && m.state.members.filter(member => member.ready).length === 2));
+    host.ws.send(JSON.stringify({ type: 'set_ready', ready: true }));
+    beta.client.ws.send(JSON.stringify({ type: 'set_ready', ready: true }));
+    for (const message of await Promise.all(ready)) {
+      if (message.type !== 'room_state') throw new Error('expected room_state');
+      const readyNames = message.state.members.filter(member => member.ready).map(member => member.displayName);
+      expect(readyNames.sort()).toEqual(['Alpha', 'Beta']);
+      expect(message.state.slots).toMatchObject([
+        { mode: 'human', allyTeamId: 0 },
+        { mode: 'spectator', allyTeamId: null },
+        { mode: 'human', allyTeamId: 0 },
+      ]);
+    }
+
+    const changed = clients.map(client => client.waitNextMessage(m =>
+      m.type === 'room_state' && m.state.customLobby?.modOptions.siege_preset === 'hard'));
+    host.ws.send(JSON.stringify({
+      type: 'set_mod_options', updates: { siege_preset: 'hard', siege_waves: 'air,swarm' },
+    }));
+    for (const message of await Promise.all(changed)) {
+      if (message.type !== 'room_state') throw new Error('expected room_state');
+      expect(message.state.customLobby?.modOptions).toMatchObject({
+        siege_queens: '20', siege_spawn: '2', siege_waves: 'swarm,air',
+      });
+    }
+
+    const waiting = clients.map(client => client.waitNextMessage(m =>
+      m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS'));
+    host.ws.send(JSON.stringify({ type: 'start_match' }));
+    await Promise.all(waiting);
+    expect(starts).toHaveLength(1);
+    expect(starts[0].customWorkers).toEqual([]);
+    const input = starts[0].customScriptInput!;
+    expect(input.players).toMatchObject([
+      { playerNum: 0, name: 'Alpha', spectator: false, teamId: 0 },
+      { playerNum: 1, name: 'Watcher', spectator: true },
+      { playerNum: 2, name: 'Beta', spectator: false, teamId: 1 },
+    ]);
+    expect(input.players[1]).not.toHaveProperty('teamId');
+    expect(input.teams).toMatchObject([
+      { teamId: 0, allyTeamId: 0, teamLeader: 0 },
+      { teamId: 1, allyTeamId: 0, teamLeader: 2 },
+      { teamId: 2, allyTeamId: 1, teamLeader: 0 },
+    ]);
+    expect(input.ais).toMatchObject([{ shortName: 'RaptorsAI', hostPlayerNum: 0, teamId: 2 }]);
+    expect(input.modOptions).toMatchObject({
+      raptor_queen_count: '20', raptor_spawncountmult: '2', siege_waves: 'swarm,air',
+    });
+    for (const { joinToken, displayName } of [watcher, beta]) {
+      const response = await fetch(`${roomUrl}/launch?token=${encodeURIComponent(joinToken)}`);
+      expect(response.status).toBe(200);
+      const launch = await response.json() as LaunchPayload;
+      expect(launch.myPlayerName).toBe(displayName);
+      expect(launch.mutators).toEqual(state.customLobby!.mutators);
+    }
+  });
 
   it('creates custom room, auto-seats joining player on Team 2, enforces unique sanitized names, and serves launch/minimap/guards', async () => {
     const { baseUrl, roomManager } = await startCustomTestApp();
@@ -1975,6 +2118,102 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
 
     hostWs.ws.close();
     otherWs.ws.close();
+  });
+
+  it('rejects a Siege room when the server lacks the mode pack', async () => {
+    const { baseUrl } = await startCustomTestApp({
+      mutatorService: new MutatorService({ mutatorsDirs: [] }),
+    });
+    const response = await fetch(`${baseUrl}/api/rooms/custom`, {
+      method: 'POST',
+      headers: { 'x-host-secret': HOST_SECRET, 'content-type': 'application/json' },
+      body: JSON.stringify({ gameMode: 'scav', passcode: 'siege-pass' }),
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: 'INVALID_MUTATOR' });
+  });
+
+  it('launches solo Scavenger Siege with the same custom archive for the host and server', async () => {
+    const started: MatchControllerContext[] = [];
+    const { baseUrl, wsBaseUrl } = await startCustomTestApp({
+      matchController: {
+        async startMatch(ctx) { started.push(ctx); },
+        async stopMatch() {},
+      },
+    });
+    const headers = { 'x-host-secret': HOST_SECRET, 'content-type': 'application/json' };
+    const unit = 'zzz_test_prism_tank';
+    for (const endpoint of ['mutators', 'custom-units']) {
+      const catalog = await fetch(`${baseUrl}/api/catalog/${endpoint}?mode=scav`, { headers });
+      expect(catalog.status).toBe(200);
+      const { units } = await catalog.json() as { units: Array<{ id: string }> };
+      expect(units).toContainEqual(expect.objectContaining({ id: unit }));
+    }
+
+    const res = await fetch(`${baseUrl}/api/rooms/custom`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        gameMode: 'scav',
+        hostName: 'Defender',
+        passcode: 'siege-pass',
+        mapName: 'Supreme Isthmus v2.1',
+        modOptions: { scav_difficulty: 'hard' },
+      }),
+    });
+    expect(res.status, res.ok ? undefined : await res.text()).toBe(201);
+    const created = await res.json() as {
+      roomId: string;
+      hostToken: string;
+      state: RoomState;
+    };
+    expect(created.state.customLobby).toMatchObject({
+      gameMode: 'scav',
+      mutators: [{ id: SCAV_MODE_PACK_ID }],
+    });
+    const token = encodeURIComponent(created.hostToken);
+    const host = await connectWs(`${wsBaseUrl}/ws?room=${created.roomId}&token=${token}`);
+    cleanups.push(() => host.ws.close());
+    await host.waitForMessage(m => m.type === 'room_state');
+    const mapName = 'All That Glitters v2.2';
+    const updated = host.waitNextMessage(m =>
+      m.type === 'error' || (m.type === 'room_state' && m.state.customLobby?.mapName === mapName),
+    );
+    host.ws.send(JSON.stringify({
+      type: 'update_custom_config',
+      mapName,
+      mapFileName: 'all_that_glitters_v2.2.sd7',
+      tierStart: { tier: 't2', ecoScale: 1 },
+      enabledCustomUnits: [unit],
+    }));
+    const update = await updated;
+    if (update.type !== 'room_state') throw new Error(JSON.stringify(update));
+    const spec = update.state.customLobby!.mutators![0];
+    expect(spec.id.startsWith(`${SCAV_MODE_PACK_ID}-plus-`)).toBe(true);
+    const archive = await fetch(`${baseUrl}${spec.downloadUrl}?token=${token}`);
+    expect(archive.status).toBe(200);
+    const { createHash } = await import('node:crypto');
+    expect(createHash('sha256').update(new Uint8Array(await archive.arrayBuffer())).digest('hex')).toBe(spec.sha256);
+
+    const waiting = host.waitNextMessage(m =>
+      m.type === 'error' || (m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS'),
+    );
+    host.ws.send(JSON.stringify({ type: 'start_match' }));
+    expect(await waiting).toMatchObject({ type: 'match_status', status: 'WAITING_FOR_CLIENTS' });
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({
+      customMutatorArchives: [{ gameType: spec.gameType, fileName: spec.fileName }],
+      archiveMetadata: { gameMode: 'scav', mutatorSha256: spec.sha256, settings: { modePackId: SCAV_MODE_PACK_ID } },
+      customWorkers: [],
+      customScriptInput: {
+        mapName,
+        ais: [{ shortName: 'ScavengersAI', hostPlayerNum: 0 }],
+        modOptions: { scav_difficulty: 'hard', zzz_tier_start_tier: 't2' },
+      },
+    });
+    const launch = await fetch(`${baseUrl}/api/rooms/${created.roomId}/launch?token=${token}`);
+    expect(launch.status).toBe(200);
+    expect(await launch.json()).toMatchObject({ mapName, mutators: [spec] });
   });
 
   it('creates MOBA room via POST /api/rooms/custom with locked map/teams/options, mounts moba-rift mode pack, enforces 5v5/lane rules, and injects NullAI lane teams', async () => {
@@ -3632,10 +3871,10 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(rm.setModOptions(roomId, memberId, {}, true).slots[0].faction).toBe('Armada');
   });
 
-  it('launches Dust Column with three stock opponents and clears unavailable choices', () => {
+  function createFactionRoom() {
     const rm = new RoomManager();
     const { roomId, memberId } = rm.createCustomRoom({
-      passcode: 'four-factions',
+      passcode: 'factions',
       hostName: 'Host',
       engineVersion: '2026.09.03',
       gameType: 'Beyond All Reason test-1',
@@ -3647,17 +3886,25 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
         { allyTeamId: 1, aiShortName: 'BARb', faction: 'Legion' },
       ],
     });
+    return { rm, roomId, memberId };
+  }
+
+  it.each([
+    { faction: 'Dust Column', commander: 'zzz_column_marshal' },
+    { faction: 'The Order of the Last Toll', commander: 'zzz_votive_commander' },
+  ] as const)('launches $faction with three stock opponents and clears unavailable choices', ({ faction, commander }) => {
+    const { rm, roomId, memberId } = createFactionRoom();
     const choose = (playerNum = 0) =>
-      rm.updateSlotSettings(roomId, memberId, { playerNum, faction: 'Dust Column' });
+      rm.updateSlotSettings(roomId, memberId, { playerNum, faction });
     expect(() => choose()).toThrow(RoomError);
-    rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: ['zzz_column_marshal'] });
+    rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: [commander] });
     expect(() => choose(1)).toThrow(RoomError);
     choose();
     const plan = rm.buildCustomLaunchPlan(roomId);
     expect(plan.customScriptInput.modOptions.quick_start).toBe('disabled');
     expect(rm.getRoomState(roomId).customLobby?.modOptions.quick_start).toBe('enabled');
     const script = generateCustomStartScript({ ...plan.customScriptInput, hostPort: plan.hostPort });
-    for (const side of ['Dust Column', 'Armada', 'Cortex', 'Legion']) {
+    for (const side of [faction, 'Armada', 'Cortex', 'Legion']) {
       expect(script).toContain(`Side=${side};`);
     }
     const off = rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: [] });
@@ -3665,9 +3912,36 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     expect(rm.buildCustomLaunchPlan(roomId).customScriptInput.modOptions.quick_start).toBe('enabled');
     expect(off.slots[3].faction).toBe('Legion');
     rm.updateCustomConfig(roomId, memberId, {
-      enabledCustomUnits: ['zzz_column_marshal'], tierStart: { tier: 't2', ecoScale: 1 },
+      enabledCustomUnits: [commander], tierStart: { tier: 't2', ecoScale: 1 },
     });
     expect(() => choose()).toThrow(RoomError);
+  });
+
+  it('launches The Order of the Last Toll and Dust Column on separate human teams and only resets the disabled side', () => {
+    const { rm, roomId, memberId } = createFactionRoom();
+    const guest = rm.joinRoom(roomId, 'factions', 'Guest');
+    rm.updateCustomConfig(roomId, memberId, {
+      enabledCustomUnits: ['zzz_votive_commander', 'zzz_column_marshal'],
+    });
+    rm.updateSlotSettings(roomId, memberId, { faction: 'Dust Column' });
+    const chooseVotive = () => rm.updateSlotSettings(roomId, guest.memberId, { faction: 'The Order of the Last Toll' });
+    chooseVotive();
+
+    const plan = rm.buildCustomLaunchPlan(roomId);
+    expect(plan.customScriptInput.teams.slice(0, 2)).toMatchObject([
+      { teamId: 0, teamLeader: 0, side: 'Dust Column' },
+      { teamId: 1, teamLeader: 1, side: 'The Order of the Last Toll' },
+    ]);
+    const script = generateCustomStartScript({ ...plan.customScriptInput, hostPort: plan.hostPort });
+    for (const side of ['Dust Column', 'The Order of the Last Toll', 'Armada', 'Cortex', 'Legion']) {
+      expect(script).toContain(`Side=${side};`);
+    }
+
+    rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: ['zzz_column_marshal'] });
+    expect(() => chooseVotive()).toThrow(RoomError);
+    expect(rm.buildCustomLaunchPlan(roomId).customScriptInput.teams.map(t => t.side)).toEqual([
+      'Dust Column', 'Armada', 'Armada', 'Cortex', 'Legion',
+    ]);
   });
 
   it('serializes Tier Start modOptions, disables quick_start non-destructively, and rejects Tier Start in MOBA mode', async () => {

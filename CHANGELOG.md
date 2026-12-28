@@ -2,8 +2,76 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-28 23:31 UTC — A gentler first Hell Raptors match
+<!-- improvement -->
+- New Hell Raptors lobbies start on Easy with three queens and extra income and build power. Pick Normal or higher for Epic Raptors, or load your saved setup.
+
+## 2026-12-28 23:05 UTC — Faster updates between games
+<!-- improvement -->
+- Empty servers can now update on the next check without waiting five extra minutes. Active rooms and games still prevent restarts.
+
+## 2026-12-28 23:01 UTC — Hell Raptors co-op fixes
+<!-- fix -->
+- Flak now hits Air Raid gunships for full anti-air damage. Bonus waves try another hive when one is blocked and leave room for regular attacks.
+- The lobby waits for disconnected defenders and keeps income settings fair. Editing one setting preserves other players’ changes to different settings.
+- The siege panel shows your preset alongside the Raptor difficulty in its tooltip. The report button stays above the queen panel.
+
+## 2026-12-28 22:51 UTC — Scavenger Siege arrives
+<!-- feature -->
+- Choose Scavenger Siege to defend a base alone or with friends. Pick one of five presets, from a gentler Outpost start to endless invasions.
+- Tune the economy, construction, waves and bosses in the lobby. Switch on extra raids, air strikes, artillery or heavy walkers and save your rules to share.
+- Watch for 30-second attack warnings and click Focus to see where the threat is coming from. Earn salvage together and vote for supplies or repairs.
+- Reloading a room now works when your host runs the lobby from a hidden folder.
+
+## 2026-12-28 22:51 UTC — More accurate match results
+<!-- fix -->
+- Fixed a case where a win could appear as a draw when the fourth player reported the match result.
+
+## 2026-12-28 22:49 UTC — Hold back the Glasswake swarm
+<!-- feature -->
+- Play solo or with up to seven friends. Build a base, keep at least one commander alive and destroy the Crown in the final wave.
+- Choose a difficulty and 6, 10 or 14 waves. Check the forecast for incoming creatures, jump to their approach and vote for supplies or repairs between attacks.
+- Watch for a red circle when the Crown gets close. You have five seconds to move before it strikes.
+
+## 2026-12-28 22:48 UTC — Hell Raptors arrives
+<!-- feature -->
+- Defend the west solo or with friends. Choose a map, build a base and defeat every Raptor queen before your last commander falls.
+- Pick one of five presets or tune the grace period, queen count, health, economy and six bonus waves. Save up to three setups on this device.
+- Track queen anger and incoming waves in a movable panel. Spend a full support charge on emergency repairs or a supply drop.
+
+## 2026-12-28 22:46 UTC — The Order sharpens its anti-tank beams and interceptors
+<!-- balance -->
+- Lancers spot tanks sooner and keep their beam damage at long range. They also reload faster and have more armor.
+- Requiems can fire from farther away. Their beams lose less power over distance and have a little more spread.
+- Swifts fire stronger missile pairs in quicker succession. Seraphs trade armor for a single heavy missile that turns faster.
+
+## 2026-12-28 22:40 UTC — The Order gets cheaper defenses and a fairer tech race
+<!-- balance -->
+- Watchtowers now cost 90 metal instead of 120. Each has a little less armor, but the same budget buys four towers instead of three.
+- Deep Tithes and Votive Reactors cost less and now require advanced builders. Train a Prelate or Archon for both, or a Bishop for offshore mines.
+- Couriers are tougher, Lancers reload faster and Requiems see farther. Cantors, Tollers and Sextons hit less hard in a frontal charge.
+- Swifts can fire from farther away. Seraphs are cheaper and fire stronger missiles. Cathedral battleships reload more slowly and Dirge missiles do less damage.
+
+## 2026-12-28 22:27 UTC — The Psionic Choir joins the Order
+<!-- feature -->
+- Train a Husher at the Chapel to stun raiders while your Cantors finish them off.
+- The Forge now trains two more psions. March a Mantle alongside your troops to shield them from plasma shells, or send an Augur to strike enemy armor with lightning.
+
+## 2026-12-28 22:20 UTC — The Order of the Last Toll fields a full army
+<!-- feature -->
+- Choose from 89 units and buildings across eight factories. Start with infantry at the Chapel, tanks at the Arsenal, aircraft at the Spire or ships at the Dock.
+- Train a Prelate at the Forge or an Archon at the Aerie to raise a Basilica. Send in Sexton assault walkers, Requiem beam tanks and four-gun Carillons.
+- Ferry troops in Ark dropships, build an offshore base with a Warden and launch Cathedral battleships from the Harbor. Protect your base with the Pall shield and Aegis missile defense.
+
 ## 2026-12-28 22:16 UTC — Fewer false bug alerts
+<!-- fix -->
 - The F9 badge no longer counts the name of a Dust Column infantry unit as an error when a match loads.
+
+## 2026-12-28 22:08 UTC — The Order of the Last Toll arrives
+<!-- feature -->
+- Turn off Tier Start in a Standard lobby and enable The Order of the Last Toll under Extra factions. Choose the Order on your player slot to lead 22 new units and buildings.
+- Train armored infantry at the Chapel. Send a Deacon to raise a Forge for heavy Tollers and long-range Organ artillery, or build a Spire for air support.
+- Listen for the shift bell when the High Cantor arrives or a new factory is ready.
 
 ## 2026-12-28 22:01 UTC — Extra factions before battle
 - Games with extra factions use normal starting resources and skip Quick Start. Your saved Quick Start setting returns when you turn extra factions off.

@@ -208,7 +208,7 @@ async function openSettings(page = 'game') {
 
 async function importSettings(source, target) {
   available();
-  if (!['global','standard','td','moba'].includes(target)) throw Error('Invalid profile.');
+  if (!['global','standard','td','moba','siege','glasswake'].includes(target)) throw Error('Invalid profile.');
   let dir;
   if (source === null) {
     const { canceled, filePaths } = await dialog.showOpenDialog(settingsWindow, {

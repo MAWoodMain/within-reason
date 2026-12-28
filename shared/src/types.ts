@@ -1,5 +1,16 @@
 export type RoomMode = 'custom' | 'resume';
-export type CustomGameMode = 'standard' | 'moba' | 'td';
+export const CUSTOM_GAME_MODES = ['standard', 'moba', 'td', 'scav', 'glasswake', 'siege'] as const;
+export type CustomGameMode = (typeof CUSTOM_GAME_MODES)[number];
+
+export function isCustomGameMode(value: unknown): value is CustomGameMode {
+  return CUSTOM_GAME_MODES.some(mode => mode === value);
+}
+
+export const GLASSWAKE_MODE_PACK_ID = 'glasswake';
+export const GLASSWAKE_DIFFICULTIES = ['calm', 'surge', 'tempest'] as const;
+export const GLASSWAKE_WAVES = ['6', '10', '14'] as const;
+export const GLASSWAKE_MAX_PLAYERS = 8;
+
 export type CustomUnitMode = CustomGameMode | 'internal';
 export type MobaLaneRole = 'top' | 'jungle' | 'mid' | 'bot' | 'support';
 export type TdLayoutId = 'serpentine' | 'spiral' | 'dual_merge' | 'u_bend' | 'whaletail_pier' | 'versus';
@@ -57,6 +68,7 @@ export type MutatorPackKind = 'units' | 'mode';
 // stays private unless those units are explicitly enabled for stock builders.
 export const CUSTOM_FACTIONS = [
   { name: 'Dust Column', commander: 'zzz_column_marshal', group: 'Dust Column' },
+  { name: 'The Order of the Last Toll', commander: 'zzz_votive_commander', group: null },
 ] as const;
 
 export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random'
@@ -874,6 +886,15 @@ export interface MatchTelemetryMobaChampion {
   gold?: number;
 }
 
+export interface GlasswakeSummary {
+  swarmKills: number;
+  commanders: number;
+  supplies: number;
+  repairs: number;
+  /** Omitted until the Crown arrives. */
+  crownHealthPercent?: number;
+}
+
 export interface MatchTelemetrySnapshot {
   gameMode: CustomGameMode;
   updatedAt: string;
@@ -881,6 +902,7 @@ export interface MatchTelemetrySnapshot {
   durationSec?: number;
   winner?: string | number | null;
   outcome?: string;
+  glasswake?: GlasswakeSummary;
   // TD fields
   variant?: TdVariant;
   sabotage?: boolean;
@@ -1037,6 +1059,12 @@ export interface AdminAnalyticsSummary {
   interviewCount: number;
   avgFunRating: number | null;
   difficultyCounts: Record<MatchInterviewDifficulty, number>;
+  glasswake?: {
+    decidedMatches: number;
+    matchesWithWave: number;
+    avgWaveReached: number | null;
+    victoryRate: number;
+  };
   td?: {
     avgWaveReached: number | null;
     victoryRate: number | null;
@@ -1068,6 +1096,7 @@ export interface LastCompletedMatchReportRef {
 }
 
 export interface LastCompletedMatchSummary {
+  glasswake?: GlasswakeSummary;
   matchId: string;
   roomId: string;
   gameMode: CustomGameMode;
@@ -1327,6 +1356,7 @@ export interface HistoryPlayer {
 }
 
 export interface MatchSummary extends HistoryMatch {
+  glasswake?: GlasswakeSummary;
   players: HistoryPlayer[];
   waves: { wave: number; lives: number | null; enemies: number | null }[];
   towers: {

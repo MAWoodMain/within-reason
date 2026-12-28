@@ -1,0 +1,124 @@
+# The Order of the Last Toll
+
+The first shift bell rang aboard an orbital foundry six centuries ago. The second bell was supposed to send everyone home. While the priesthood investigates the delay, the Order continues to report for duty.
+
+Each suit of powered armor carries a tuning fork cut from the hull of that first foundry. Before a drop, the High Cantor strikes the bell and listens for a perfect chord. Anyone out of tune goes down first.
+
+## Take command
+
+In a Standard lobby, turn Tier Start, Commander Drones and Evolving Commanders off, enable **The Order of the Last Toll** under **Extra factions** and choose it on your player slot. The Order has its own production tree. Bots and Random still use the stock factions.
+
+1. Send the **High Cantor** to build a **Tithe** on a metal spot and a **Solar Shrine** for power. Add more as you expand.
+2. Build a **Chapel** with room in front for troops to march out. Train a **Deacon** to build advanced facilities, then send a **Runner** to find the enemy.
+3. Hold ground with **Cantors** and put a **Watchtower** near exposed metal spots. Bring **Chimes** if you see aircraft. Their missiles only track air targets.
+4. Use the Deacon to set up **Vigil** radar. Once your economy can support a **Forge**, train **Tollers** to lead the assault. Keep the **Organs** behind them and send the Runner ahead to spot for the barrage.
+
+After a fight, send the Deacon to repair surviving suits and reclaim the wreckage. The Order takes attendance by weight.
+
+## Choose a production route
+
+The Order fields 92 units and buildings, including the High Cantor. Listen for the shift bell when a factory finishes construction. Your first factory determines which builder you can send out first.
+
+| First factory | Builder | Next orders |
+| --- | --- | --- |
+| Chapel | Deacon | Build a Forge for heavy infantry. Train a Prelate there to build the Basilica and strategic defenses. |
+| Arsenal | Tinker | Escort Pilgrim tanks with a Confessor radar rover and Reliquary air defense. Use the Tinker to add a Forge or an Aerie. |
+| Spire | Acolyte | Scout with a Mote while the Acolyte builds an Aerie. An Archon from the Aerie can fly out to build a Basilica. |
+| Dock | Warden | Protect your Warden with an Abbot and a Psalm while it builds a Harbor in deep water. Launch a Bishop there to expand offshore. |
+
+An Arsenal also produces the **Ferryman** and **Crusader**. Both can cross the seabed. Escort a Ferryman to the far shore to build a Harbor behind the enemy fleet.
+
+## Field the Psionic Choir
+
+The Choir can hear the shift bell in a vacuum. The Order pays them a noise allowance.
+
+- Train a **Husher** at the Chapel to stop a light raider in its tracks. Pair it with a Cantor to finish the job while the raider is stunned.
+- Train a **Mantle** at the Forge and order it to guard a slow column. Keep the infantry inside its shield to absorb plasma fire. The shield needs energy to recharge.
+- Train an **Augur** at the Forge to strike ground targets with lightning. Keep it behind your front line and focus on the toughest vehicle in range.
+
+## Sustain a siege
+
+- Train a **Prelate** or **Archon** for Deep Tithes and Votive Reactors. A **Bishop** can also upgrade offshore mines. Reserve a full Solar Shrine's output for each Deep Tithe. An Alms Mill or Mint converts surplus energy into metal. Keep a Vault near the base for storage.
+- Send Swift or Seraph interceptors ahead of bombers. Park **Exarch** flak walkers near your artillery and use an Oracle to watch for incoming raids.
+- The **Basilica** builds three siege units. Send Sextons into close combat, pick off heavy targets with Requiem beam tanks and bombard fortifications with Carillons from behind the line.
+- A **Pall** absorbs plasma shells. Stockpile **Aegis** interceptors to stop nuclear missiles. If the enemy has missile defenses, use the Matins plasma cannon to shell them before launching a Relic warhead.
+
+## Development
+
+The [build plans](gamedata/zzz_votive_plans.lua) list each constructor and factory menu. The [source folder](source/) contains the model generators and multi-angle previews. See the [faction guide](../../../docs/CUSTOM_FACTION_AGENT_GUIDE.md) for integration and isolated engine checks.
+
+### Artwork
+
+| Branch | Model previews |
+| --- | --- |
+| Command | [Concept sheet](source/concept.png) · [High Cantor and Deacon](source/command.jpg) |
+| Infantry | [Line infantry](source/infantry.jpg) · [Specialists](source/brothers.jpg) · [Heavy infantry](source/elite.jpg) |
+| Psionic Choir | [Concept art](source/psions.png) · [Husher, Mantle and Augur](source/psions.jpg) |
+| Armor | [Vehicles](source/armor.jpg) · [Support](source/support.jpg) · [Heavy walkers and tanks](source/titans.jpg) · [Basilica concept](source/basilica.png) |
+| Aviation | [Fighter and gunship](source/air.jpg) · [Light aircraft](source/flight.jpg) · [Advanced aircraft](source/wing.jpg) |
+| Fleet | [Cutter and Diver](source/navy.jpg) · [Escorts and support](source/flotilla.jpg) · [Advanced warships](source/fleet.jpg) |
+| Production | [Factories](source/factories.jpg) · [Additional halls](source/halls.jpg) · [Infrastructure](source/base.jpg) · [Industry](source/industry.jpg) |
+| Defenses | [Fortifications](source/defenses.jpg) · [Coastal structures](source/coast.jpg) · [Strategic weapons and defenses](source/strategy.jpg) |
+
+Each contact sheet has a matching Python generator in `source/`. Run it with NumPy and Pillow installed. The shared `votive.py` module sets the color palette, writes the texture atlas and renders the icons and contact sheets. Run it directly to refresh an existing atlas after a palette change.
+
+### Isolated matches
+
+After building the workspace, run the checks from the repository root. The sea, fleet and broadsides checks use Supreme Isthmus v2.1. The others use Full Metal Plate 1.7. Install both maps alongside BAR, Recoil and stable BARb.
+
+```sh
+npm run verify:factions -- --votive
+for scenario in picker roster combat psions air sea fleet strategy
+do
+  npm run verify:factions -- --votive "--$scenario" || exit 1
+done
+npm run verify:factions -- --both
+npm run verify:factions -- --both --picker
+npm run verify:factions -- --balance
+for trial in openings matchups raids dogfights broadsides
+do
+  npm run verify:factions -- "--$trial" || exit 1
+done
+```
+
+The production checks supply resources to exercise factories and weapons. The two-player runs connect separate headless clients on loopback. The solo picker check sends the selection message directly. The two-player picker check simulates drawing and clicks inside the packaged widget. Look for Order in the stock pregame picker and the full faction name when several extra factions are enabled.
+
+The balance run uses normal starting resources on Full Metal Plate 1.7. In an uncontested opening, the first Toller rolled out at 6:42. The Prelate added a reactor, four Deep Tithes and a Vault with help from the High Cantor and Deacon. The Basilica finished at 14:10 and its first Carillon at 16:48. Timings depend on the map, build order and game version.
+
+Seven separate combat trials follow the opening. The AA and artillery tests use spotted targets with return fire disabled.
+
+### Comparing the five factions
+
+The openings trial issues the same vehicle build order to all five commanders. It compares completed army costs at five minutes without extra resources. The combat trials spawn squads and use scripted orders. Reported margins compare the share of each side's metal left on the field, weighting each survivor by its remaining health. A positive margin favors the Order. A small lead at the time limit can reflect a single shot.
+
+| Trial | What it compares |
+| --- | --- |
+| matchups | 16 ground formations against each rival at two distances, swapping sides. Metal costs differ by at most 6.5%. Extra energy keeps weapons supplied. |
+| raids | Five tower lines budgeted at 350 metal each, rounded to whole towers. Two mirrored waves each of Grunts and Flashes. |
+| dogfights | Tight and wide formations of fighters, mirrored in pairs. Each sortie lasts 16 seconds. Legion fields two different advanced fighters. |
+| broadsides | Mixed T1 fleets and spotted T2 batteries on Supreme Isthmus v2.1. As in the air trials, whole-unit costs match within 1%. |
+
+These trials isolate production and combat. They cannot predict player win rates, scouting, kiting or the effects of terrain in a full match.
+
+### Balance observations
+
+Recoil 2026.09.03 with BAR test-32317-cc6cdd6, December 2026. Each comparison uses the same scenario before and after tuning. Target selection and missile hits can vary between runs.
+
+| First pass | Before | After |
+| --- | --- | --- |
+| Ground margin across the original 224 engagements | +4.0 points | +1.6 points |
+| Order tower value left after four raids, averaged at 360 metal | 13% | 53% |
+| Advanced fleet margin across 16 engagements | +32.5 points | +9.8 points |
+| Unopposed first Carillon | 17:11 | 16:48 |
+
+At five minutes the Order fielded a Courier and nine Pilgrims worth 2,244 metal. Dust Column fielded 2,340, Armada 2,281, Cortex 2,141 and Legion 2,123. All five reached the same resource income at three minutes. The early vehicle economy stayed intact. The upgrade to advanced mines and reactors now goes through a second-tier constructor.
+
+The second pass added tank destroyers fighting unsupported and Requiems screened by Sextons. For this expanded set, the first pass averaged −3.5 points in one run. The tuned army averaged +3.0 in two runs. The table gives mean differences in percentage points. Each opponent contributes 128 ground fights, eight Swift sorties and eight Seraph sorties, with eight additional Seraph sorties against Legion's second fighter.
+
+| Second pass | Dust Column | Armada | Cortex | Legion |
+| --- | ---: | ---: | ---: | ---: |
+| Ground | −2.4 | +10.5 | −0.5 | +4.3 |
+| Swift | +8.5 | −4.8 | −2.9 | +1.4 |
+| Seraph | +24.5 | +2.5 | −13.2 | −19.2 |
+
+The Lancers lost all 16 initial trials. With longer reach and stronger beams, they won 12 of 16 long starts and none of 16 close starts. Keep them behind Pilgrims. The Seraph's single heavy missile improved its average margin against stock aircraft from −22.1 to −12.3 points, but Legion's Venator still won all eight of its sorties. Pair interceptors with ground-based anti-air when facing that matchup.

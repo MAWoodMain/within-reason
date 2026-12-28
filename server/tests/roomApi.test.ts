@@ -865,7 +865,7 @@ describe('RoomManager & HTTP/WS API', () => {
   });
 
   it('serves static files and SPA fallback when staticDir exists without crashing Express 5', async () => {
-    const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), 'within-reason-static-'));
+    const tmpStatic = fs.mkdtempSync(path.join(os.tmpdir(), '.within-reason-static-'));
     cleanups.push(async () => {
       fs.rmSync(tmpStatic, { recursive: true, force: true });
     });
@@ -893,7 +893,7 @@ describe('RoomManager & HTTP/WS API', () => {
     expect(assetRes.status).toBe(200);
     expect(await assetRes.text()).toContain('console.log("within-reason")');
 
-    const spaRes = await fetch(`${baseUrl}/rooms/some-room-id`);
+    const spaRes = await fetch(`${baseUrl}/room/some-room-id`);
     expect(spaRes.status).toBe(200);
     expect(await spaRes.text()).toContain('Within Reason UI');
 

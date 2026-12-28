@@ -25,6 +25,7 @@ import {
 import {
   detectTdDomainCoverageWarnings,
   parseTdCsvList,
+  SCAV_MODE_PACK_ID,
   TD_BUILTIN_CREEPS,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
@@ -66,31 +67,86 @@ function pickFreeUdpPort(): Promise<number> {
   });
 }
 
-it('bundles faction dependencies privately and preserves explicit shared build options', () => {
+it.each([
+  { selection: 'no extra factions', unitIds: [] },
+  { selection: 'a standalone Rebel', unitIds: ['zzz_dust_rebel'] },
+  { selection: 'Dust Column', unitIds: ['zzz_column_marshal'] },
+  { selection: 'The Order of the Last Toll', unitIds: ['zzz_votive_commander'] },
+  { selection: 'both factions', unitIds: ['zzz_votive_commander', 'zzz_column_marshal'] },
+  {
+    selection: 'both factions with a shared Rebel',
+    unitIds: ['zzz_column_marshal', 'zzz_votive_commander', 'zzz_dust_rebel'],
+  },
+])('composes $selection without exposing private build options', ({ unitIds }) => {
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-factions-'));
   cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
   const service = new MutatorService({ cacheDir, mutatorsDirs: [path.join(findRepoRoot(), 'mutators')] });
-  const build = (unitIds: string[]) => service.buildStandardMutatorForGameType({
+  const { archivePath } = service.buildStandardMutatorForGameType({
     roomId: 'factions', unitIds, baseGameType: 'Beyond All Reason test-1', gameMode: 'standard',
-  }).archivePath;
-  const privatePath = build(['zzz_column_marshal']);
-  const paths = execFileSync('unzip', ['-Z1', privatePath], { encoding: 'utf8' }).split('\n');
-  expect(paths).toContain('luarules/gadgets/zzz_wr_factions.lua');
-  expect(paths).not.toContain('luaui/widgets/gui_factionpicker.lua');
-  expect(paths).toContain('language/en/zzz_faction_picker.json');
-  expect(paths).not.toContain('luarules/gadgets/zzz_mutator_buildoptions.lua');
-  for (const unit of service.listUnits('standard').filter(u => u.group === 'Dust Column')) {
-    expect(paths).toContain(`units/${unit.id}.lua`);
+    featureIds: unitIds.length ? [] : [TELEMETRY_FEATURE_ID],
+  });
+  const paths = execFileSync('unzip', ['-Z1', archivePath], { encoding: 'utf8' }).split('\n');
+  const read = (file: string) => execFileSync('unzip', ['-p', archivePath, file], { encoding: 'utf8' });
+  const dust = unitIds.includes('zzz_column_marshal');
+  const votive = unitIds.includes('zzz_votive_commander');
+  const shared = unitIds.includes('zzz_dust_rebel');
+  const standard = service.listUnits('standard');
+
+  expect(paths.includes('luarules/gadgets/zzz_wr_factions.lua')).toBe(dust || votive);
+  expect(paths.includes('gamedata/sidedata.lua')).toBe(dust || votive);
+  expect(paths.includes('luaui/widgets/gui_factionpicker.lua')).toBe(dust && votive);
+  expect(paths.includes('language/en/zzz_faction_picker.json')).toBe(dust !== votive);
+  if (dust !== votive) {
+    const picker = JSON.parse(read('language/en/zzz_faction_picker.json'));
+    expect(picker.units.factions.zzz).toBe(dust ? 'Dust' : 'Order');
   }
-  const read = (archive: string, file: string) =>
-    execFileSync('unzip', ['-p', archive, file], { encoding: 'utf8' });
-  expect(read(privatePath, 'gamedata/sidedata.lua')).toContain('startunit = "zzz_column_marshal"');
-  const sharedPath = build(['zzz_column_marshal', 'zzz_dust_rebel']);
-  const options = read(sharedPath, 'luarules/gadgets/zzz_mutator_buildoptions.lua');
-  expect(options).toContain('zzz_dust_rebel');
-  expect(options).not.toContain('zzz_dust_scorpion');
-  expect(execFileSync('unzip', ['-Z1', build(['zzz_dust_rebel'])], { encoding: 'utf8' }))
-    .not.toContain('gamedata/sidedata.lua');
+  if (dust || votive) {
+    const rows = read('gamedata/sidedata.lua').matchAll(/name\s*=\s*"([^"]+)",\s*startunit\s*=\s*"([^"]+)"/g);
+    expect(Array.from(rows, ([, name, start]) => [name, start])).toEqual([
+      ['Armada', 'armcom'], ['Cortex', 'corcom'], ['Random', 'dummycom'], ['Legion', 'legcom'],
+      ...(dust ? [['Dust Column', 'zzz_column_marshal']] : []),
+      ...(votive ? [['The Order of the Last Toll', 'zzz_votive_commander']] : []),
+    ]);
+  }
+
+  expect(paths.includes('units/zzz_column_marshal.lua')).toBe(dust);
+  for (const unit of standard.filter(u => u.group === 'Dust Column')) {
+    expect(paths.includes(`units/${unit.id}.lua`), unit.id).toBe(dust || unitIds.includes(unit.id));
+  }
+  expect(paths.includes('units/zzz_votive_commander.lua')).toBe(votive);
+  expect(paths.includes('gamedata/zzz_votive_plans.lua')).toBe(votive);
+  if (votive) {
+    expect(standard.filter(u => u.id.startsWith('zzz_votive_'))).toEqual([
+      expect.objectContaining({ id: 'zzz_votive_commander', group: 'Factions', modes: ['standard'] }),
+    ]);
+    const catalog = JSON.parse(read('language/en/zzz_within_reason_custom_units.json')).units;
+    expect(catalog.names.zzz_votive_commander).toBe('High Cantor');
+    const roster = JSON.parse(read('language/en/zzz_votive.json')).units;
+    expect(roster.names.zzz_votive_deacon).toBe('Deacon');
+    expect(paths).toContain('sounds/zzz_votive_bell.wav');
+    expect(paths).toContain('luaui/widgets/zzz_votive_bell.lua');
+    const names = Object.keys(roster.names).sort();
+    expect(names).toHaveLength(91);
+    expect(Object.keys(roster.descriptions).sort()).toEqual(names);
+    expect(new Set(Object.values(roster.names)).size).toBe(names.length);
+    for (const id of names) {
+      expect(roster.descriptions[id].trim(), id).not.toBe('');
+    }
+    for (const id of ['zzz_votive_commander', ...names]) {
+      expect(paths).toContain(`objects3d/${id}.s3o`);
+      expect(paths).toContain(`unitpics/${id}.png`);
+    }
+  }
+
+  const buildOptions = 'luarules/gadgets/zzz_mutator_buildoptions.lua';
+  expect(paths.includes(buildOptions)).toBe(shared);
+  if (shared) {
+    const options = read(buildOptions);
+    expect(options).toContain('zzz_dust_rebel');
+    expect(options).not.toContain('zzz_dust_scorpion');
+    expect(options).not.toContain('zzz_column_');
+    expect(options).not.toContain('zzz_votive_');
+  }
 });
 
 describe('buildDeterministicZip', () => {
@@ -1810,7 +1866,7 @@ describe('MutatorService standalone units & validation', () => {
     expect(langObj.units.descriptions.zzz_friend_mech).toBe('Localized description');
   });
 
-  it('filters selectable units by modes (standard, moba, internal) and rejects mismatched gameMode on validateUnitIds', () => {
+  it('filters selectable units by mode and lets Scavenger Siege use standard units', () => {
     const { mutatorsDir, cacheDir } = createEnv();
 
     const makeMinimalFiles = (id: string) => ({
@@ -1841,6 +1897,19 @@ describe('MutatorService standalone units & validation', () => {
         modes: ['moba'],
       },
       makeMinimalFiles('zzz_moba_only'),
+    );
+    writeStandaloneUnit(
+      mutatorsDir,
+      'zzz_scav_only',
+      {
+        id: 'zzz_scav_only',
+        name: 'Siege Tank',
+        kind: 'unit',
+        category: 'ground',
+        description: 'Only offered in Siege lobbies',
+        modes: ['scav'],
+      },
+      makeMinimalFiles('zzz_scav_only'),
     );
     writeStandaloneUnit(
       mutatorsDir,
@@ -1883,6 +1952,17 @@ describe('MutatorService standalone units & validation', () => {
       'zzz_both_modes',
       'zzz_moba_only',
     ]);
+    expect(svc.listUnits('scav').map((u) => u.id)).toEqual([
+      'zzz_both_modes',
+      'zzz_scav_only',
+      'zzz_std_default',
+    ]);
+    expect(svc.validateUnitIds(['zzz_std_default', 'zzz_scav_only'], 'scav')).toEqual([
+      'zzz_scav_only',
+      'zzz_std_default',
+    ]);
+    expect(() => svc.validateUnitIds(['zzz_scav_only'], 'standard')).toThrow(/not enabled/);
+    expect(() => svc.validateUnitIds(['zzz_moba_only'], 'scav')).toThrow(/not enabled/);
 
     expect(svc.validateUnitIds(['zzz_std_default', 'zzz_both_modes'], 'standard')).toEqual([
       'zzz_both_modes',
@@ -3436,6 +3516,56 @@ describe('MutatorService standalone units & validation', () => {
     const overDepthRep = chainSvc.validateAll(['zzz_td_chain_0']);
     expect(overDepthRep.ok).toBe(false);
     expect(overDepthRep.diagnostics.some((d) => d.code === 'TD_SPLIT_MAX_DEPTH')).toBe(true);
+  });
+
+  it('packages Scavenger Siege with Tier Start and telemetry, isolated from other modes', () => {
+    const { cacheDir } = createEnv();
+    const options = { cacheDir, mutatorsDirs: [path.join(findRepoRoot(), 'mutators')] };
+    const svc = new MutatorService(options);
+    const base = 'Beyond All Reason test-1';
+    expect(svc.hasModePack(SCAV_MODE_PACK_ID)).toBe(true);
+    expect(svc.listUnitCatalog().some(p => p.id === SCAV_MODE_PACK_ID)).toBe(false);
+    expect(() => svc.resolveUnitIdsForPacks([SCAV_MODE_PACK_ID])).toThrow(/unit pack/);
+    expect(() => svc.buildPackForGameType(SCAV_MODE_PACK_ID, base, 'room', 'standard'))
+      .toThrow(/not enabled/);
+    expect(() => svc.buildPackForGameType(TD_MODE_PACK_ID, base, 'room', 'scav'))
+      .toThrow(/not enabled/);
+    expect(() => svc.buildModeArchiveForGameType(
+      SCAV_MODE_PACK_ID, base, 'room', ['zzz_skyfair_grandwhale'],
+    )).toThrow(/not enabled for game mode "scav"/);
+
+    const built = svc.buildModeArchiveForGameType(SCAV_MODE_PACK_ID, base, 'room', [], 'scav');
+    expect(built.spec).toMatchObject({ id: SCAV_MODE_PACK_ID, name: 'Scavenger Siege' });
+    const list = (archivePath: string) =>
+      execFileSync('unzip', ['-Z1', archivePath], { encoding: 'utf8' }).trim().split('\n');
+    const entries = list(built.archivePath);
+    expect(entries).toEqual(expect.arrayContaining([
+      'luarules/gadgets/zzz_siege_health.lua',
+      'luarules/gadgets/zzz_siege_waves.lua',
+      'luarules/gadgets/zzz_siege_salvage.lua',
+      'luaui/widgets/gui_siege.lua',
+      'luarules/gadgets/zzz_tier_start.lua',
+      'luarules/configs/zzz_tier_start_config.lua',
+      'luarules/gadgets/zzz_wr_telemetry.lua',
+      'luaui/widgets/gui_wr_bug_report.lua',
+    ]));
+    expect(entries.some(p => p.startsWith('units/') || /zzz_(td|moba)_/.test(p))).toBe(false);
+    const modinfo = execFileSync('unzip', ['-p', built.archivePath, 'modinfo.lua'], { encoding: 'utf8' });
+    expect(modinfo).toContain('shortName = "BYAR"');
+    expect(modinfo).toContain(base);
+
+    const ids = ['zzz_test_prism_tank', 'zzz_eco_t3_constructor'];
+    const custom = svc.buildModeArchiveForGameType(SCAV_MODE_PACK_ID, base, 'room', ids, 'scav');
+    const repeated = new MutatorService(options).buildModeArchiveForGameType(
+      SCAV_MODE_PACK_ID, base, 'other', [ids[1], ids[0], ids[1]], 'scav',
+    );
+    expect(custom.spec.id).toMatch(/^scavenger-siege-plus-[0-9a-f]{12}$/);
+    expect(custom.spec.sha256).toBe(repeated.spec.sha256);
+    expect(list(custom.archivePath)).toEqual(expect.arrayContaining([
+      ...entries,
+      ...ids.map(id => `units/${id}.lua`),
+      'luarules/gadgets/zzz_mutator_buildoptions.lua',
+    ]));
   });
 
   it('auto-injects telemetry feature across vanilla Standard, custom-unit, tier-start, TD, and MOBA archives under 32 KB', () => {

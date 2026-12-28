@@ -74,7 +74,10 @@ import {
 import {
   clampStartBoxRect,
   filterUnitMutatorPacks,
+  isGlasswakeRoom,
   isMobaRoom,
+  isSiegeRoom,
+  isScavRoom,
   isTdRoom,
 } from './customLobbyLogic.js';
 import { clearChildren, el } from './dom.js';
@@ -872,9 +875,24 @@ export class LobbyApp {
   private updateModeBranding(mode: RoomMode, state?: RoomState | null): void {
     this.brandAccentEl.textContent = 'REASON';
     this.headerModeEl.hidden = false;
+    if (isGlasswakeRoom(state)) {
+      this.headerModeEl.textContent = 'GLASSWAKE • CO-OP';
+      this.headerModeEl.className = 'header-mode-pill mode-glasswake';
+      return;
+    }
+    if (isScavRoom(state)) {
+      this.headerModeEl.textContent = 'Scavenger Siege';
+      this.headerModeEl.className = 'header-mode-pill mode-scav';
+      return;
+    }
     if (isMobaRoom(state)) {
       this.headerModeEl.textContent = 'MOBA • RIFTED';
       this.headerModeEl.className = 'header-mode-pill mode-moba';
+      return;
+    }
+    if (isSiegeRoom(state)) {
+      this.headerModeEl.textContent = 'HELL RAPTORS • CO-OP';
+      this.headerModeEl.className = 'header-mode-pill mode-siege';
       return;
     }
     if (isTdRoom(state)) {
@@ -911,6 +929,9 @@ export class LobbyApp {
           this.mapAndBoxesPanel?.setMapCatalog([], { error: msg });
         });
     }
+
+    // Both modes use the map catalog and built-in settings.
+    if (isSiegeRoom(this.roomState) || isGlasswakeRoom(this.roomState)) return;
 
     // 2. ModOptions
     const gt = gameType ?? '';

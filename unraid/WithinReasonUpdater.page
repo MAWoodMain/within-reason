@@ -15,7 +15,7 @@ $wrScan = @filemtime("$wrRoot/inventory");
 <p><?= $wrScan ? 'Last scan ' . date('Y-m-d H:i:s', $wrScan) : 'Waiting for the first scan' ?>.
 Scans local Docker containers every minute. Refresh to see changes.</p>
 <p>Review the image and match reasons before enabling a fork. Monitor downloads images without restarting.
-Automatic updates use the displayed repository and tag after the quiet period.</p>
+An empty server can update on the next scan. The quiet period still applies to idle rooms and older servers. Registry checks run every five minutes.</p>
 <form method="POST" action="/update.php" target="progressFrame">
 <input type="hidden" name="#file" value="within-reason-updater/within-reason-updater.cfg">
 <?php foreach ($wrRows as $wrRow):

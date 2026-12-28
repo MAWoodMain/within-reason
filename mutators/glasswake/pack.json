@@ -1,0 +1,86 @@
+{
+  "id": "glasswake",
+  "kind": "mode",
+  "name": "Glasswake",
+  "shortName": "BYAR",
+  "version": "glasswake-v1",
+  "mutator": "WithinReasonGlasswake",
+  "description": "Defend your commanders against a living reef. Vote on support between waves and hunt down the Crown in this co-op survival mode for 1–8 players.",
+  "units": [
+    {
+      "id": "zzz_gw_skip",
+      "name": "Skip",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Fast skirmisher that swarms exposed defenses.",
+      "files": [
+        "units/zzz_gw_skip.lua",
+        "objects3d/zzz_gw_skip.s3o",
+        "unittextures/zzz_gw_skip_1.png",
+        "unittextures/zzz_gw_skip_2.png",
+        "unitpics/zzz_gw_skip.png",
+        "scripts/zzz_gw_skip.lua"
+      ]
+    },
+    {
+      "id": "zzz_gw_bulwark",
+      "name": "Bulwark",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Armored crab that draws fire for the swarm.",
+      "files": [
+        "units/zzz_gw_bulwark.lua",
+        "objects3d/zzz_gw_bulwark.s3o",
+        "unittextures/zzz_gw_bulwark_1.png",
+        "unittextures/zzz_gw_bulwark_2.png",
+        "unitpics/zzz_gw_bulwark.png",
+        "scripts/zzz_gw_bulwark.lua"
+      ]
+    },
+    {
+      "id": "zzz_gw_bell",
+      "name": "Bell",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Long-range siege walker with a shell cannon.",
+      "files": [
+        "units/zzz_gw_bell.lua",
+        "objects3d/zzz_gw_bell.s3o",
+        "unittextures/zzz_gw_bell_1.png",
+        "unittextures/zzz_gw_bell_2.png",
+        "unitpics/zzz_gw_bell.png",
+        "scripts/zzz_gw_bell.lua"
+      ]
+    },
+    {
+      "id": "zzz_gw_kite",
+      "name": "Kite",
+      "kind": "unit",
+      "category": "air",
+      "description": "Flying ray that slips over ground defenses.",
+      "files": [
+        "units/zzz_gw_kite.lua",
+        "objects3d/zzz_gw_kite.s3o",
+        "unittextures/zzz_gw_kite_1.png",
+        "unittextures/zzz_gw_kite_2.png",
+        "unitpics/zzz_gw_kite.png",
+        "scripts/zzz_gw_kite.lua"
+      ]
+    },
+    {
+      "id": "zzz_gw_crown",
+      "name": "Crown",
+      "kind": "unit",
+      "category": "experimental",
+      "description": "Colossal reef creature. Destroy it to win.",
+      "files": [
+        "units/zzz_gw_crown.lua",
+        "objects3d/zzz_gw_crown.s3o",
+        "unittextures/zzz_gw_crown_1.png",
+        "unittextures/zzz_gw_crown_2.png",
+        "unitpics/zzz_gw_crown.png",
+        "scripts/zzz_gw_crown.lua"
+      ]
+    }
+  ]
+}

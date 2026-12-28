@@ -1,0 +1,18 @@
+{
+  "units": {
+    "names": {
+      "zzz_gw_bell": "Bell",
+      "zzz_gw_bulwark": "Bulwark",
+      "zzz_gw_crown": "Crown",
+      "zzz_gw_kite": "Kite",
+      "zzz_gw_skip": "Skip"
+    },
+    "descriptions": {
+      "zzz_gw_bell": "Lobs amber shells over defenses. Flank it with fast raiders.",
+      "zzz_gw_bulwark": "Armored crab that shields nearby attackers. Focus fire to break its shell.",
+      "zzz_gw_crown": "Swarm leader. Immune to paralysis. Destroy the Crown to win.",
+      "zzz_gw_kite": "Flying ray that strikes behind the front line. Deploy anti-air.",
+      "zzz_gw_skip": "Fast swarmer with a short piercing bite. Use splash damage."
+    }
+  }
+}

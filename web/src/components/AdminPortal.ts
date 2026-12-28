@@ -15,6 +15,8 @@ import {
   type MatchInterviewSubmission,
   type MatchStatus,
   type MatchTelemetrySnapshot,
+  CUSTOM_GAME_MODES,
+  isCustomGameMode,
   TD_BUILTIN_TOWERS,
 } from '@within-reason/shared';
 
@@ -39,6 +41,7 @@ import {
   patchAdminMatch,
 } from '../api.js';
 import { clearChildren, el } from '../dom.js';
+import { shortModeName } from '../gameModes.js';
 import { formatDurationShort } from './PostGameInterview.js';
 
 function deploymentPanel(): HTMLElement {
@@ -106,7 +109,7 @@ export function formatMatchOutcome(
   meta: Pick<MatchArchiveMeta, 'gameMode' | 'outcome'>,
 ): string {
   const { outcome, gameMode } = meta;
-  if (gameMode === 'td' && outcome.waveReached !== undefined) {
+  if ((gameMode === 'td' || gameMode === 'glasswake') && outcome.waveReached !== undefined) {
     if (outcome.result === 'victory') {
       return `Wave ${outcome.waveReached} VICTORY`;
     }
@@ -175,9 +178,7 @@ export function buildResumeFrameCommand(
 }
 
 function formatModeBadge(mode: CustomGameMode): string {
-  if (mode === 'td') return 'TD';
-  if (mode === 'moba') return 'MOBA';
-  return 'STD';
+  return mode === 'standard' ? 'STD' : shortModeName(mode);
 }
 
 const LIVE_ROOMS_REFRESH_INTERVAL_MS = 10_000;
@@ -199,9 +200,7 @@ export function formatLiveRoomMode(
   room: Pick<AdminLiveRoomSummary, 'mode' | 'gameMode'>,
 ): string {
   if (room.mode === 'resume' || room.gameMode === 'resume') return 'Resume';
-  if (room.gameMode === 'moba') return 'MOBA';
-  if (room.gameMode === 'td') return 'TD';
-  return 'Standard';
+  return shortModeName(room.gameMode);
 }
 
 export function formatLiveRoomStatus(status: MatchStatus): string {
@@ -1333,6 +1332,14 @@ export class AdminPortal {
       ),
     ];
 
+    if (analytics.glasswake) {
+      const { avgWaveReached, victoryRate } = analytics.glasswake;
+      cards.push(
+        this.buildStatCard('Glasswake Avg Wave', avgWaveReached?.toFixed(1) ?? '—'),
+        this.buildStatCard('Glasswake Win Rate', Math.round(victoryRate * 100) + '%'),
+      );
+    }
+
     if (analytics.td) {
       cards.push(
         this.buildStatCard(
@@ -1390,13 +1397,13 @@ export class AdminPortal {
         attrs: { 'aria-label': 'Filter by mode' },
       },
       el('option', { text: 'All Modes', attrs: { value: '' } }),
-      el('option', { text: 'TD', attrs: { value: 'td' } }),
-      el('option', { text: 'MOBA', attrs: { value: 'moba' } }),
-      el('option', { text: 'Standard', attrs: { value: 'standard' } }),
+      ...CUSTOM_GAME_MODES.map((value) =>
+        el('option', { text: shortModeName(value), attrs: { value } }),
+      ),
     );
     modeSelect.value = this.filterMode;
     modeSelect.addEventListener('change', () => {
-      this.filterMode = modeSelect.value as '' | CustomGameMode;
+      this.filterMode = isCustomGameMode(modeSelect.value) ? modeSelect.value : '';
       this.offset = 0;
       void this.refreshDashboard();
     });
@@ -2116,6 +2123,27 @@ export class AdminPortal {
       return wrap;
     }
 
+    if (telemetry.gameMode === 'glasswake') {
+      const stats = telemetry.glasswake;
+      wrap.append(
+        el('p', { text: [
+          'Wave ' + (telemetry.waveReached ?? '—'),
+          'Swarm kills ' + (stats?.swarmKills ?? '—'),
+          'Commanders left ' + (stats?.commanders ?? '—'),
+          'Supplies ' + (stats?.supplies ?? '—'),
+          'Repairs ' + (stats?.repairs ?? '—'),
+          stats?.crownHealthPercent != null && 'Crown health ' + stats.crownHealthPercent + '%',
+        ].filter(Boolean).join(' · ') }),
+      );
+      if (telemetry.waves?.length) {
+        wrap.append(el('table', { className: 'admin-telemetry-table' },
+          el('thead', {}, el('tr', {}, el('th', { text: 'Wave' }), el('th', { text: 'Enemies' }))),
+          el('tbody', {}, ...telemetry.waves.map(w => el('tr', {},
+            el('td', { text: String(w.wave) }), el('td', { text: String(w.count ?? '—') }))))));
+      }
+      return wrap;
+    }
+
     if (telemetry.gameMode === 'td') {
       if (telemetry.waves && telemetry.waves.length > 0) {
         const tbody = el('tbody');
@@ -2350,7 +2378,24 @@ export class AdminPortal {
       return wrap;
     }
 
-    // Standard mode
+    if (telemetry.gameMode === 'siege') {
+      const siege = telemetry.extra?.siege;
+      const stat = (key: string, suffix = '') => {
+        const n = siege && typeof siege === 'object' ? (siege as Record<string, unknown>)[key] : null;
+        return typeof n === 'number' && Number.isFinite(n) ? n + suffix : '—';
+      };
+      wrap.append(
+        el('div', { className: 'admin-siege-summary admin-mono' },
+          el('div', { text: `Raptor anger: ${stat('anger', '%')}` }),
+          el('div', { text: `Bonus waves: ${stat('waves')}` }),
+          el('div', { text: `Queens killed: ${stat('queensKilled')}` }),
+          el('div', { text: `Income bonus: ${stat('bonus', '%')}` }),
+        ),
+      );
+      return wrap;
+    }
+
+    // Standard and Scavenger Siege share unit telemetry.
     const enabledList = (telemetry.customUnitsEnabled ?? []).join(', ') || 'None';
     wrap.append(
       el(

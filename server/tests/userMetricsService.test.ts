@@ -123,7 +123,46 @@ it('imports once, skips damaged metadata and persists independently of archives'
   }
 });
 
-import { MetricsQueries } from '../src/metrics/queries.js';
+import { MetricsQueries, validQuery } from '../src/metrics/queries.js';
+import { historyPage } from '../src/metrics/history.js';
+
+it('records Glasswake defenders, difficulty and waves separately from TD', async () => {
+  const { charts } = await import('../src/metrics/history.js');
+  const service = new UserMetricsService(':memory:', '');
+  try {
+    const players = [
+      { ...start.players[0], browserSessionHash: 'defender' },
+      { name: 'Swarm', isAi: true, allyTeamId: 1, isSpectator: false },
+    ];
+    for (const winner of [0, 1]) {
+      const matchId = 'run-' + winner;
+      service.start({ ...match(), matchId, gameMode: 'glasswake', gameType: 'Glasswake glasswake-v1',
+        modOptions: { gw_difficulty: 'tempest', gw_waves: '6' }, players, settings: { players } });
+      service.join(matchId, 0, players[0].name, at);
+      service.finish(matchId, at, 600, { status: 'completed', winningAllyTeams: [winner], waveReached: 6 });
+    }
+    expect(historyPage(service, ['defender'], 'glasswake', 0)).toMatchObject({
+      played: 2, wins: 1, losses: 1,
+      matches: [{ difficulty: 'tempest', wave: 6, lives: null }, { difficulty: 'tempest', wave: 6 }],
+    });
+    const metrics = new MetricsQueries(service);
+    expect(validQuery({ mode: 'glasswake' })).toBe(true);
+    expect(metrics.detail({ mode: 'glasswake' }, 'Cool Player')).toMatchObject({
+      modes: [{ mode: 'glasswake', bestWave: 6, wins: 1, losses: 1 }],
+      matches: [
+        { settings: 'tempest · Wave 6', modePackVersion: 'glasswake-v1' },
+        { settings: 'tempest · Wave 6', modePackVersion: 'glasswake-v1' },
+      ],
+    });
+    expect(metrics.leaderboard({ standardRulesOnly: 'false' }).runs).toEqual([]);
+    const stats = { swarmKills: 75, commanders: 1, supplies: 2, repairs: 3, crownHealthPercent: 0 };
+    const glasswake = { ...stats, extra: 'hidden' };
+    expect(charts({ gameMode: 'glasswake', updatedAt: at, glasswake }).glasswake).toEqual(stats);
+    expect(charts({ gameMode: 'glasswake', updatedAt: at, glasswake: { ...stats, supplies: -1 } }).glasswake).toBeUndefined();
+  } finally {
+    service.close();
+  }
+});
 import { createServerApp } from '../src/index.js';
 
 it('filters scores and player aggregates by participation, mode and rule set', () => {
@@ -202,6 +241,37 @@ it('enforces admin auth, validates filters and handles encoded names', async () 
   }
 });
 
+it('filters Hell Raptors participants and records the pack, preset and allied result', () => {
+  const s = new UserMetricsService(':memory:', '');
+  const q = new MetricsQueries(s);
+  const hash = s.hash('test-session')!;
+  s.start({
+    ...match(),
+    gameMode: 'siege',
+    gameType: 'Hell Raptors siege-v1',
+    settings: {
+      players: [
+        { ...start.players[0], browserSessionHash: hash },
+        { name: 'Raptors', allyTeamId: 1, isAi: true, isSpectator: false },
+      ],
+    },
+    modOptions: { siege_preset: 'hard' },
+  });
+  s.join('game', 0, 'Cool_Player', at);
+  s.finish('game', at, 300, { status: 'completed', winningAllyTeams: [1] });
+  expect(validQuery({ mode: 'siege' })).toBe(true);
+  expect(s.db.prepare('SELECT * FROM matches').get()).toMatchObject({
+    mode_pack_id: 'raptor-siege', mode_pack_version: 'siege-v1', preset_name: 'hard',
+  });
+  expect(q.detail({ mode: 'siege' }, 'Cool Player')?.modes).toMatchObject([
+    { mode: 'siege', losses: 1, vsAi: 1 },
+  ]);
+  expect(historyPage(s, [hash], 'siege', 0).matches).toMatchObject([
+    { mode: 'siege', difficulty: 'hard', result: 'loss', bots: 1 },
+  ]);
+  expect(q.leaderboard({}).runs).toHaveLength(0);
+  s.close();
+});
 it('keeps MOBA team, AI, session and interview facts without exposing private fields', () => {
   const s = new UserMetricsService(':memory:', '');
   const hash = s.hash('private-id');

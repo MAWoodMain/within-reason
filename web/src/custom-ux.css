@@ -887,17 +887,19 @@
   color: #ccfbf1;
 }
 
-/* Host Mode 4-Tab Strip (single row, non-color underline on aria-selected) */
+/* Host modes, with a non-color underline on aria-selected. */
 .segmented-tabs.host-mode-tabs {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  overflow-x: auto;
-  scrollbar-width: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-@media (max-width: 580px) {
+@media (max-width: 550px) {
   .segmented-tabs.host-mode-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.host-mode-tabs [data-host-mode-tab='resume'] {
+  grid-column: 1 / -1;
 }
 
 .host-mode-tabs [role='tab'] {
@@ -906,8 +908,8 @@
   align-items: center;
   justify-content: center;
   gap: 0.38rem;
-  white-space: nowrap;
-  padding-inline: 0.5rem;
+  min-width: 0;
+  padding-inline: 0.25rem;
   font-size: 0.88rem;
 }
 
@@ -932,10 +934,92 @@
   border-block-end-color: var(--moba-blue);
 }
 
+.host-mode-tabs .host-tab-siege[aria-selected='true'] {
+  color: #ffb18b;
+  border-color: rgba(255, 152, 101, 0.55);
+  background: linear-gradient(rgba(255, 128, 72, 0.16), var(--bg-card));
+}
+
+.host-mode-tabs .host-tab-siege[aria-selected='true']::after {
+  border-block-end-color: #ff9865;
+}
+
+.siege-hero-card,
+.siege-settings-panel .panel-title {
+  background:
+    linear-gradient(90deg, #070d15e6 0%, #070d15aa 40%, transparent 68%),
+    url('/hell-raptors.webp') right center / cover no-repeat var(--bg-card);
+  border: 1px solid #ff986559;
+  border-radius: var(--radius-sm);
+  display: flex;
+  justify-content: center;
+  flex-direction: column;
+  padding: 1rem;
+  text-shadow: 0 1px 4px #070a0f;
+}
+
+.siege-hero-card {
+  min-height: clamp(9rem, 20vw, 12rem);
+}
+
+.siege-hero-card h3 {
+  margin: 0 0 0.3rem;
+  color: #ffb18b;
+  font: 700 1.15rem var(--font-display);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.siege-hero-card p {
+  margin: 0;
+  max-width: 52%;
+  font-size: 0.87rem;
+  line-height: 1.45;
+}
+
+.siege-settings-panel .panel-title {
+  min-height: 6rem;
+  margin-bottom: 0.7rem;
+  background:
+    linear-gradient(to left, transparent min(33%, 12rem), #0b111a min(90%, 30rem)),
+    url('/hell-raptors.webp') right 32% / min(100%, 30rem) auto no-repeat #0b111a;
+}
+
+@media (max-width: 560px) {
+  .create-lobby-modal-host .entry-header-row {
+    flex-wrap: nowrap;
+  }
+
+  .siege-hero-card {
+    padding-top: 26vw;
+    background:
+      linear-gradient(transparent 0%, var(--bg-card) 29vw),
+      url('/hell-raptors.webp') center top / 100% auto no-repeat var(--bg-card);
+  }
+
+  .siege-hero-card p {
+    max-width: none;
+  }
+}
+
 .host-tab-label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+@media (max-width: 395px) {
+  .host-mode-tabs [role='tab'] {
+    flex-wrap: wrap;
+    padding-inline: 0.15rem;
+    font-size: 0.81rem;
+    letter-spacing: 0.04em;
+  }
+
+  .create-lobby-modal-body .entry-header-row {
+    flex-wrap: nowrap;
+  }
 }
 
 .host-tab-badge {
@@ -2155,7 +2239,14 @@
   color: #99f6e4;
 }
 
-.ally-grid.is-td-grid {
+.header-mode-pill.mode-siege,
+.format-badge.is-siege {
+  border-color: rgba(251, 146, 60, 0.45);
+  background: rgba(234, 88, 12, 0.15);
+  color: #fed7aa;
+}
+
+.ally-grid.is-defenders-grid {
   display: grid;
   grid-template-columns: 1fr;
 }

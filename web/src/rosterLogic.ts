@@ -1,7 +1,9 @@
 import {
+  GLASSWAKE_MAX_PLAYERS,
   TD_VERSUS_MIN_PLAYERS,
   TD_VERSUS_MAX_PLAYERS,
 } from '@within-reason/shared';
+import { isGlasswakeRoom } from './customLobbyLogic.js';
 
 import type {
   MatchStatus,
@@ -605,18 +607,23 @@ export function getMatchStartReadiness(
   });
   const readyPlayerCount = seatedPlayerMembers.filter((m) => m.ready).length;
   const aiSlotCount = state.slots.filter((s) => s.mode === 'ai').length;
+  const scav = state.mode === 'custom' && state.customLobby?.gameMode === 'scav';
   const versus = state.mode === 'custom' && state.customLobby?.gameMode === 'td' &&
     state.customLobby.modOptions.td_variant === 'versus';
-
+  const glasswake = isGlasswakeRoom(state);
+  const siege = state.mode === 'custom' && state.customLobby?.gameMode === 'siege';
   const requiresNonSpecParticipant =
     state.mode === 'custom' && state.customLobby?.gameMode !== 'td';
-  const hasParticipants = versus
-    ? seatedPlayerMembers.length >= TD_VERSUS_MIN_PLAYERS && seatedPlayerMembers.length <= TD_VERSUS_MAX_PLAYERS
-    : requiresNonSpecParticipant
-    ? seatedPlayerMembers.length > 0 || aiSlotCount > 0
-    : claimedMembers.length > 0 || aiSlotCount > 0;
+  // Automatic opponents never count as defenders.
+  const hasParticipants = glasswake
+    ? seatedPlayerMembers.length > 0 && seatedPlayerMembers.length <= GLASSWAKE_MAX_PLAYERS
+    : versus
+      ? seatedPlayerMembers.length >= TD_VERSUS_MIN_PLAYERS && seatedPlayerMembers.length <= TD_VERSUS_MAX_PLAYERS
+      : requiresNonSpecParticipant
+        ? seatedPlayerMembers.length > 0 || (!scav && !siege && aiSlotCount > 0)
+        : claimedMembers.length > 0 || aiSlotCount > 0;
 
-  const disconnectedDefender = versus && seatedPlayerMembers.some((member) => !member.connected);
+  const disconnectedDefender = (versus || siege) && seatedPlayerMembers.some((member) => !member.connected);
   const allPlayersReady = !disconnectedDefender && readyPlayerCount === seatedPlayerMembers.length;
   const activeMatch = isMatchStatusActive(state.matchStatus);
   const canStart = isHost && !activeMatch && hasParticipants && allPlayersReady;
@@ -635,9 +642,15 @@ export function getMatchStartReadiness(
   let startDisabledReason = '';
   if (isHost && !activeMatch && !canStart) {
     if (!hasParticipants) {
-      startDisabledReason = versus ? 'Tower Defense Versus requires 2–4 active players' : 'Claim a slot or assign AI first';
+      if (glasswake) startDisabledReason = `Glasswake requires 1–${GLASSWAKE_MAX_PLAYERS} defenders`;
+      else if (scav) startDisabledReason = 'Scavenger Siege needs at least one defender';
+      else if (siege) startDisabledReason = 'Hell Raptors requires at least one defender';
+      else if (versus) startDisabledReason = 'Tower Defense Versus requires 2–4 active players';
+      else startDisabledReason = 'Claim a slot or assign AI first';
     } else if (disconnectedDefender) {
-      startDisabledReason = 'All Versus defenders must be connected to start';
+      startDisabledReason = siege
+        ? 'All Hell Raptors defenders must be connected to start'
+        : 'All Versus defenders must be connected to start';
     } else if (me && meIsSeatedPlayer && !me.ready) {
       startDisabledReason = 'Click Ready first';
     } else {

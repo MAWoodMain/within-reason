@@ -25,6 +25,9 @@ case "$*" in
   'container inspect fixtures') cat fixtures;;
   'container inspect '*-previous) exit 1;;
   'container inspect original'|'container inspect fork') echo '[{"Id":"original","HostConfig":{"NetworkMode":"br0","Binds":["/mnt/storage:/data"]},"Mounts":[{"Type":"bind","Destination":"/data","RW":true}],"Config":{"Labels":{},"Env":["GIT_SHA=abc","PORT=8453","EXTRA=abc"]},"NetworkSettings":{"Networks":{"br0":{"IPAMConfig":{"IPv4Address":"192.168.50.30"},"IPAddress":"192.168.50.30"}}}}]';;
+  "container inspect $digest")
+    jq '[{HostConfig,NetworkSettings:{Networks:(.NetworkingConfig.EndpointsConfig |
+      map_values(.IPAddress=.IPAMConfig.IPv4Address))}}]' payload;;
   'image inspect -f {{index'*) echo "${next-1}";;
   'image inspect -f'*) echo "sha256:$digest";;
   'image inspect old') echo '[{"Config":{"Env":["PORT=8453"]}}]';;
@@ -101,3 +104,25 @@ jq -e '.Image=="registry.local:5000/dev/bar:next"' payload
 sed -i 's|registry.local:5000/dev/bar:next|registry.local:5000/another/bar:next|' fixtures
 bash worker
 if grep -E 'pull|exec|stop' actions; then exit 1; fi
+
+# A named static network must preserve L2 identity, aliases and mail routing.
+docker container inspect original | jq '
+  .[0].HostConfig |= (.NetworkMode="game-net" | .ExtraHosts=["mail.example.com:192.0.2.15"]) |
+  .[0].NetworkSettings.Networks |= {"game-net":(.br0 + {
+    MacAddress:"02:00:00:00:00:25", Aliases:["lobby"], NetworkID:"runtime-only"
+  })}' > static
+render() {
+  { jq "$1" static; docker image inspect old; docker image inspect "sha256:$digest"; } |
+    jq -sce --arg image test --arg until 0 -f create.jq
+}
+render '.' | jq -e '
+  .HostConfig.NetworkMode=="game-net" and .HostConfig.ExtraHosts==["mail.example.com:192.0.2.15"] and
+  (.NetworkingConfig.EndpointsConfig["game-net"] |
+    .IPAMConfig.IPv4Address=="192.168.50.30" and .MacAddress=="02:00:00:00:00:25"
+    and .Aliases==["lobby"] and .NetworkID==null)'
+for change in 'del(.[0].NetworkSettings.Networks["game-net"].IPAMConfig)' \
+  '.[0].NetworkSettings.Networks["game-net"].IPAddress="192.0.2.22"' \
+  '.[0].NetworkSettings.Networks.extra={}' \
+  '.[0].NetworkSettings.Networks["game-net"].MacAddress=""'; do
+  if render "$change" >/dev/null; then exit 1; fi
+done

@@ -56,7 +56,7 @@ stay in Monitor only until a maintenance-capable server is installed.
 | --- | --- |
 | Disabled | The local scan still lists the container. No lobby checks, image pulls or restarts for this instance. |
 | Monitor only | Checks lobbies and downloads new images. Leaves the running container alone. |
-| Automatically update when idle | Downloads updates, waits for 5, 10, 15 or 30 quiet minutes, then deploys and verifies the replacement. |
+| Automatically update when idle | Updates empty servers on the next scan after download. Idle rooms and older servers still use the configured quiet period. |
 
 The page shows a snapshot. Click **Refresh** to see the last check, connected
 members, reserved game servers and image IDs. Expand **Recent deployments
@@ -103,7 +103,7 @@ without enabling updates.
 ## Compatibility
 
 The automatic replacement path supports standalone Docker containers with
-one network (host, standard bridge or a fixed IPv4 address on br0), bind
+one network (host, standard bridge or a fixed IPv4 address on a named Docker network such as br0), bind
 mounts only, a writable bind at `/data`, and the image's default command and
 entrypoint. The server needs Node with built-in fetch, a Docker health check,
 `/api/health` and the authenticated `/api/admin/rooms` response used by Within
@@ -123,12 +123,17 @@ Names ending in `-previous` are reserved for rollback and excluded from scans.
    game processes or reserved ports defer the update. Protocol 1 servers use
    an authenticated 90-second maintenance lock to block new writes and
    WebSocket joins while the swap begins.
+   If the final probe finds zero rooms, the plugin requests an immediate
+   lock. The server checks again for rooms, clients, reserved capacity and
+   writes before closing admission. A new room cancels the fast path.
+   Older servers ignore the extra request field and retain the quiet period.
 3. The worker saves the running configuration in memory, stops the old
    container and renames it to `<name>-previous`. It uses the Docker Engine
    socket to create the replacement with the original settings. The saved
    Unraid XML template is unchanged. Overrides equal to an old image default
    cannot be distinguished from inherited defaults.
-4. The worker checks the expected image, Docker health and server API for up
+4. The worker verifies the network name, static IP, MAC and extra hosts
+   before release. It checks the expected image, Docker health and server API for up
    to two minutes, then repeats verification after five seconds. A protocol 1
    replacement starts in maintenance mode with a bounded expiry. On success
    the worker reopens the server and removes the stopped backup container.
