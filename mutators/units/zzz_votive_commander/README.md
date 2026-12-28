@@ -70,4 +70,6 @@ npm run verify:factions -- --balance
 
 The production checks supply resources to exercise factories and weapons. The two-player runs connect separate headless clients on loopback. The solo picker check sends the selection message directly. The two-player picker check simulates drawing and clicks inside the packaged widget. Look for Order in the stock pregame picker and the full faction name when several extra factions are enabled.
 
-The balance run uses normal starting resources on Full Metal Plate 1.7. It measures an opening through the first Toller, then spawns separate combat trials. The AA and artillery tests use spotted targets with return fire disabled. These results depend on the map and game version.
+The balance run uses normal starting resources on Full Metal Plate 1.7. In an uncontested opening, the first Toller rolled out at 6:40. The Prelate added a reactor, four Deep Tithes and a Vault with help from the High Cantor and Deacon. The Basilica finished at 14:33 and its first Carillon at 17:11. Timings depend on the map, build order and game version.
+
+Seven separate combat trials follow the opening. The AA and artillery tests use spotted targets with return fire disabled.

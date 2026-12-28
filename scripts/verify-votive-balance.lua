@@ -6,7 +6,7 @@ function gadget:GetInfo()
 end
 
 local fps = Game.gameSpeed
-local deadline = 1000 * fps
+local deadline = 1900 * fps
 if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(frame)
         if frame == 1 then Spring.SendCommands("setminspeed 20", "setmaxspeed 20") end
@@ -39,6 +39,17 @@ local opening = {
     {"commander", "solar", 288, 624},
     {"deacon", "forge", 912, 784},
     {"forge", "toller"},
+    {"forge", "prelate"},
+    -- Send both builders to assist the Prelate, with fresh metal fields
+    -- down the east edge of the base. Keep the Basilica's exit clear.
+    {"prelate", "reactor", 1184, 928},
+    {"prelate", "moho", 1312, 928},
+    {"prelate", "moho", 1456, 928},
+    {"prelate", "moho", 1600, 928},
+    {"prelate", "moho", 1744, 928},
+    {"prelate", "vault", 1744, 1056},
+    {"prelate", "basilica", 1488, 1248},
+    {"basilica", "carillon"},
 }
 local built, index, started = {}, 1, nil
 local function advance(frame)
@@ -53,7 +64,10 @@ local function advance(frame)
             assert(Spring.TestBuildOrder(def.id, unpack(params)) > 0, "placement " .. target)
         end
         Spring.GiveOrderToUnit(builder, -def.id, params, {})
-        if target == "forge" then
+        if target == "reactor" then
+            Spring.GiveOrderToUnit(built.commander, CMD.GUARD, {builder}, {})
+            Spring.GiveOrderToUnit(built.deacon, CMD.GUARD, {builder}, {})
+        elseif target == "forge" then
             Spring.GiveOrderToUnit(built.commander, CMD.GUARD, {builder}, {})
         end
         started = frame
@@ -65,7 +79,9 @@ local function advance(frame)
             local _, _, _, energy = Spring.GetTeamResources(0, "energy")
             log("opening t=%.1fs %s took %.1fs income=%.1fm/s %.1fe/s",
                 frame / fps, target, (frame - started) / fps, metal, energy)
-            if target == "chapel" then
+            if target == "toller" then
+                Spring.GiveOrderToUnit(id, CMD.MOVE, {768, 0, 1328}, {})
+            elseif target == "chapel" then
                 local income = Spring.GetUnitResources(built.mex)
                 local _, _, power = Spring.GetUnitResources(built.solar)
                 assert(income > 0 and power > 0, "opening production")

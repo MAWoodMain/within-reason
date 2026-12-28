@@ -1,5 +1,6 @@
 // npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy]
-// The Order of the Last Toll: --votive [--picker] [--sea], --both [--picker], or --balance.
+// The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster,
+// --both [--picker], or --balance.
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,19 +24,21 @@ const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir })
 const engine = resolveEngineDir(barDataDir, engineVersion);
 const multiple = process.argv.includes('--multiple');
 const picker = process.argv.includes('--picker');
-const scenario = ['roster', 'sea', 'air', 'combat', 'strategy'].find(name => process.argv.includes('--' + name));
+const scenario = ['roster', 'sea', 'air', 'combat', 'strategy', 'fleet'].find(name => process.argv.includes('--' + name));
 const both = process.argv.includes('--both');
 const balance = process.argv.includes('--balance');
 const votive = both || balance || process.argv.includes('--votive');
-const sea = scenario === 'sea';
+const sea = scenario === 'sea' || scenario === 'fleet';
 const args = process.argv.slice(2);
 const flags = ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
 if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length ||
     (multiple && args.length !== 1) || ((both || balance) && args.includes('--votive')) ||
-    (votive && scenario && (!sea || both || balance)) || (balance && (both || picker)) || (!votive && picker && scenario)) {
+    (scenario && (both || balance)) || (balance && (both || picker)) || (scenario === 'fleet' && !votive) ||
+    (picker && scenario && !(votive && scenario === 'sea'))) {
   throw new Error('Select one faction test scenario. See usage in scripts/verify-factions.mjs');
 }
 const observerFile = balance ? 'verify-votive-balance.lua'
+  : votive && scenario && scenario !== 'sea' ? 'verify-votive-' + scenario + '.lua'
   : votive ? 'verify-votive.lua'
   : scenario ? 'verify-column-' + scenario + '.lua'
   : 'verify-factions.lua';
@@ -126,7 +129,7 @@ if (twoPlayers) {
 }
 const script = `[GAME]{
   GameType=WR Factions Test 1;
-  MapName=${scenario === 'sea' ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
+  MapName=${sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=3;
   IsHost=1;
   HostIP=127.0.0.1;
@@ -144,7 +147,7 @@ async function run(profile, game) {
   fs.writeFileSync(config, 'LogFlush = 1\nSound = 0\n');
   const child = spawn(path.join(engine, 'spring-headless'), [
     '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
-  ], { cwd: profile, stdio: 'ignore', timeout: 90000 });
+  ], { cwd: profile, stdio: 'ignore', timeout: balance ? 145000 : 90000 });
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');
