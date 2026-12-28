@@ -1,6 +1,6 @@
 # Adding a playable faction
 
-Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUIDE.md) first. Use a separate worktree for each faction. While the framework is awaiting integration, fetch both origin/master and origin/codex/faction-test-7c9e. Start your new branch from the latter and merge the latest origin/master into your own worktree. After the framework lands, start from master. Never work directly on another faction's branch.
+Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUIDE.md) first. Use a separate worktree for each faction. Start from the latest origin/master and keep each faction on its own branch. Never work directly on another faction's branch.
 
 ## First playable milestone
 
