@@ -10,7 +10,8 @@ function gadget:GetInfo()
 end
 
 local discountOnly = scenario == "quick-discount"
-local timeout = discountOnly and 1500 or 210
+-- The second Slipway can briefly stall on commander income alone.
+local timeout = discountOnly and (pelagic and 2700 or 1500) or 210
 if not gadgetHandler:IsSyncedCode() then
     local sent
     function gadget:Update()

@@ -57,7 +57,8 @@ local function update()
 end
 
 function widget:Update(dt)
-    time = time + dt
+    -- The first delta may include the entire map load on a cold profile.
+    if team then time = time + dt end
     local ok, err = pcall(update)
     if not ok then
         Spring.Echo("WR_FACTIONS FAIL preview " .. stage .. " " .. tostring(err))
