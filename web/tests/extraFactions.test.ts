@@ -5,6 +5,7 @@ import { collectAllText, createFakeDom, findNodes } from './fakeDom.js';
 
 const dust = 'zzz_column_marshal';
 const order = 'zzz_votive_commander';
+const pelagic = 'zzz_pelagic_commander';
 const shared = 'zzz_dust_rebel';
 const originalWindow = globalThis.window;
 const originalDocument = globalThis.document;
@@ -22,7 +23,7 @@ function setup(gameMode: 'standard' | 'siege' | 'glasswake' | 'scav' = 'standard
   const panel = new ModOptionsPanel(root, {
     onSetModOptions: () => {}, onUpdateCustomConfig: update,
   });
-  panel.setCustomUnitsCatalog([dust, order, shared].map(id => ({
+  panel.setCustomUnitsCatalog([dust, order, pelagic, shared].map(id => ({
     id, name: id, kind: 'unit', description: id, modes: ['standard', 'siege', 'glasswake', 'scav'],
   })));
   function render(enabledCustomUnits: string[], canEdit = true, roomId = 'room') {
@@ -50,10 +51,13 @@ describe('Extra faction switches', () => {
     render([]);
     button(dust).click();
     button(order).click();
-    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [dust, order] });
+    button(pelagic).click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [dust, order, pelagic] });
     render([dust]);
     expect(button(order).getAttribute('aria-pressed')).toBe('true');
+    expect(button(pelagic).getAttribute('aria-pressed')).toBe('true');
     panel.rollbackPendingUnits();
+    expect(button(pelagic).getAttribute('aria-pressed')).toBe('false');
     expect(button(order).getAttribute('aria-pressed')).toBe('false');
     expect(button(dust).getAttribute('aria-pressed')).toBe('true');
     if (!withTier) expect(findNodes(root, n => n.className.includes('cu-manage-btn'))).toHaveLength(0);
@@ -91,11 +95,11 @@ describe('Extra faction switches', () => {
   it('keeps a rapid reversal across a catalog refresh and both room echoes', () => {
     const { panel, root, render, button } = setup();
     render([]);
-    button(order).click();
-    button(order).click();
+    button(pelagic).click();
+    button(pelagic).click();
     panel.setPresets([]);
-    render([order]);
-    expect(button(order).getAttribute('data-state')).toBe('Off');
+    render([pelagic]);
+    expect(button(pelagic).getAttribute('data-state')).toBe('Off');
     expect(collectAllText(root)).toContain('Saving…');
     render([]);
     expect(collectAllText(root)).not.toContain('Saving…');

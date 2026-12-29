@@ -35,3 +35,33 @@ The Harbourmaster took the brass key off its hook. By sunrise the first battlesh
 5. Build a **Leviathan Gantry** with the Architect. Leave open water in front for the carrier. Use a **Dreadnought** to shell the beach before walking inland.
 
 On open dry maps, the long march between deposits costs you time. Build a second Slipway near the front, cover it with Barnacles and use air power to chase raiders. An inland Gantry can still build a Dreadnought.
+
+## Crossing the waterline
+
+The Assembly changes weapons and propulsion automatically. Give a single move or attack order across the coast. Watch the Mudskipper’s pontoons or the Dreadnought’s legs to see the switch. Hulls with amphibious drives get a 35% speed bonus in water. Slopes, seabed terrain and turns still affect travel time.
+
+| Unit | Ashore | At sea |
+| --- | --- | --- |
+| The Harbourmaster | Builds, repairs and carries a manual disintegrator | Walks down to deposits and works underwater |
+| Sandcrab | Scouts with a cutting beam | Hunts with short-range torpedoes |
+| Mudskipper | Light tank with a rivet gun | Floats, launches torpedoes and keeps its gun for shore targets and hovercraft |
+| Barnacle | Anchors to cover a road with gunfire | Anchors on the bottom to ambush ships |
+| Hammerhead | Leads a push with its compression gun | Crosses the seabed under heavy armour |
+| Dreadnought | Walks on six legs and fires a close barrage | Folds its legs and fires long-range broadsides |
+
+**Barnacle.** Use the Anchor switch to brace the drone. It can move or fire at any given time. Release the anchor before ordering a retreat.
+
+**Angler.** Place the Pressure Dock in water at least 34 units deep to unlock this stealth submarine. Aim the bow toward the enemy and press **Decoy**. The False Light runs ahead and accepts orders for 20 seconds. The launcher recharges in 30 seconds.
+
+**The Continental Shelf.** Launch this carrier from a Leviathan Gantry in water at least 34 units deep. Choose a unit from its build menu and place the order in open water nearby. The carrier also launches up to four Shrimp fighters, one every eight seconds at 300 energy each. They guard the carrier automatically and go down with it.
+
+**The Abyssal Cannon.** The Architect can sink this gun into the seabed or anchor it on land. Give it a spotter and reserve 12,000 energy per shot. A single Hadal Core can replenish that in twelve seconds if its full output is available. Shield your industry with a Stormbreak and remember to stockpile interceptors.
+
+## The rest of the fleet
+
+- Escort columns with **Skiffs**. Use **Cuttlefish** to hit the far side of a wall. Both travel with the landing force.
+- Train **Lobsters** to raid the enemy economy and **Krakens** to fire over your front line. Both trade land weapons for torpedoes offshore.
+- Build a **Kite Deck** for Rays and Petrels. Upgrade your air force with Ospreys and Albatrosses from a **Flight Station**.
+- An **Echo Mast** watches the air and listens underwater. Combine **Harpoons** with **Flak Buoys** to defend the base while the fleet is away.
+
+Open the [Field guide](FIELD_GUIDE.md) and select **Pelagic** to rotate each model, listen to its sounds and compare build costs.

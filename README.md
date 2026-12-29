@@ -48,7 +48,7 @@
 
 | Mode | Highlights |
 | :--- | :--- |
-| **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column or The Order of the Last Toll. Choose a map, draw start zones and fill open slots with `BARb` bots. |
+| **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column, The Order of the Last Toll or The Pelagic Assembly. Choose a map, draw start zones and fill open slots with `BARb` bots. |
 | **🔥 [Hell Raptors](#hell-raptors)** | Choose a [faction](#custom-factions), fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
 | **🌊 [Glasswake PvE](#glasswake)** | Build a base with your [faction](#custom-factions) and up to seven friends, vote on relief and destroy the Crown in the final wave. |
 | **🤖 [Scavenger Siege](#scavenger-siege)** | Choose a [faction](#custom-factions) and [starting tier](#tier-start), intercept strikes and defeat bosses. |
@@ -65,7 +65,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | Feature | What Within Reason adds |
 | :--- | :--- |
 | **📖 [Field guide](docs/FIELD_GUIDE.md)** | Inspect models in 3D, play sounds, read faction stories and compare up to four units or buildings from the lobby browser. |
-| **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md) and [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) alongside stock armies in Standard, Hell Raptors, Glasswake and Scavenger Siege. |
+| **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md), [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) and [The Pelagic Assembly](docs/PELAGIC_ASSEMBLY.md) alongside stock armies in Standard, Hell Raptors, Glasswake and Scavenger Siege. |
 | **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
 | **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
 | **✏️ [Start zone editor](#start-zone-editor)** | Draw a deployment area around a ridge or coastline with a freehand lasso. |
@@ -85,9 +85,9 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 ## Custom Factions
 
-Bring **Dust Column** and **The Order of the Last Toll** into the same match alongside Armada and Cortex. In Standard, you can also enable Legion. Each has its own commander, factories and build tree.
+Bring **Dust Column**, **The Order of the Last Toll** and **The Pelagic Assembly** into the same match alongside Armada and Cortex. In Standard, you can also enable Legion. Each has its own commander, factories and build tree.
 
-Open the [Field guide](docs/FIELD_GUIDE.md) beside your name after signing in or beside **Copy Link** in a room to explore both armies and follow their factory build menus. In Desktop, drag the guide window to a second monitor to keep it visible during a match.
+Open the [Field guide](docs/FIELD_GUIDE.md) beside your name after signing in or beside **Copy Link** in a room to explore each army and follow their factory build menus. In Desktop, drag the guide window to a second monitor to keep it visible during a match.
 
 ### Illustrated faction guides
 
@@ -95,12 +95,13 @@ Open the [Field guide](docs/FIELD_GUIDE.md) beside your name after signing in or
 | :---: | :--- | :--- |
 | <img src="mutators/units/zzz_column_marshal/unitpics/zzz_column_marshal.png" width="80" alt="" /><br>Column Marshal | **[Dust Column](docs/DUST_COLUMN.md)**<br>Follow the first convoy across Kharif and meet the recovery crews who kept it moving for 43 years. | Open with a **Motor Pool** for fast raids. Train a Field Worker to build an Arsenal, then a Siege Engineer to raise a Foundry.<br>[Your first match](docs/DUST_COLUMN.md#your-first-match) · [Compare openings](mutators/units/zzz_column_marshal/README.md#opening-routes) |
 | <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **[The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md)**<br>Hear the bells of Saint Vesper and discover why its workers are still on duty after six centuries. | Open with a **Chapel** and pair Hushers with Cantors to stop raiders. Train a Deacon to build a Forge, then a Prelate to raise a Basilica.<br>[Your first match](docs/ORDER_OF_THE_LAST_TOLL.md#your-first-match) · [Compare openings](mutators/units/zzz_votive_commander/README.md#choose-a-production-route) |
+| <img src="mutators/units/zzz_pelagic_commander/unitpics/zzz_pelagic_commander.png" width="80" alt="" /><br>The Harbourmaster | **⚓ [The Pelagic Assembly](docs/PELAGIC_ASSEMBLY.md)**<br>Follow a city of mining platforms ashore to settle a very old debt. | Start with a **Slipway**. Launch Mudskippers, use a Tender to build a Pressure Dock, then send an Architect to raise a Leviathan Gantry.<br>[Your first match](docs/PELAGIC_ASSEMBLY.md#your-first-match) |
 
 ### Enable custom factions
 
 1. Create a **Standard**, **Hell Raptors**, **Glasswake** or **Scavenger Siege** lobby. As host or editor, open the lobby settings.
-2. Under **Extra factions**, turn on one or both factions. In Standard, both factions support Quick Start and its first factory discount.
-3. After launch, choose your faction in the pregame picker before pressing **Ready**. A single extra faction appears as **Dust** or **Order**. With both enabled, the picker shows their full names. Bots and **Random** use only stock factions.
+2. Under **Extra factions**, enable any combination of factions. In Standard, all three support Quick Start and its first factory discount.
+3. After launch, choose your faction in the pregame picker before pressing **Ready**. A single extra faction appears as **Dust**, **Order** or **Pelagic**. With multiple extras enabled, the picker shows their full names. Bots and **Random** use only stock factions.
 
 Hell Raptors and Glasswake keep their usual opening rules and only allow complete factions. In Standard and Scavenger Siege, use [Tier Start](#tier-start) to begin with an advanced base. To keep Dust Column troops exclusive in those modes, leave the separate **Dust Column** group off under **Custom Units**. Enabling individual units there also lets stock builders produce them.
 
@@ -126,7 +127,7 @@ In a Standard lobby, open **Game Rules & ModOptions → Manage Custom Units**. E
 
 In a Standard or Scavenger Siege lobby, open **Tier Start**, choose **T2**, **T3** or **T4** and set **Economy Scale** from 0.5× to 3×. Selecting T4 enables its required economy buildings. Choose **Bots**, **Vehicles** or **Air** on your player slot, or leave it on **Auto**. **Sea** is available at T2 only. Quick Start pauses while Tier Start is on.
 
-Your branch determines the first factory. [Custom factions](#custom-factions) get their own builders and production lines. Dust Column’s ground branches share the Arsenal at T2 and add the Foundry at T3. The Order’s ground branches share the Forge and add the Basilica. Air starts get their own air factories and the same T3 heavy factory. T4 adds the shared economy upgrades.
+Your branch determines the first factory. [Custom factions](#custom-factions) get their own builders and production lines. Dust Column’s ground branches share the Arsenal at T2 and add the Foundry at T3. The Order’s ground branches share the Forge and add the Basilica. The Assembly shares its Slipway and Pressure Dock between ground and sea, then adds a Leviathan Gantry on land. Air starts get their own air factories and the same T3 heavy factory. T4 adds the shared economy upgrades.
 
 ### Start zone editor
 

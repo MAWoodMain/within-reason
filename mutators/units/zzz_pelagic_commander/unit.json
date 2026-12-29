@@ -1,0 +1,11 @@
+{
+  "id": "zzz_pelagic_commander",
+  "name": "The Pelagic Assembly faction",
+  "kind": "unit",
+  "category": "experimental",
+  "group": "Factions",
+  "description": "Choose The Harbourmaster in the pregame picker. Build on the seabed, send torpedo boats ashore as tanks and walk a battleship straight into an enemy base.",
+  "author": "Within Reason",
+  "modes": ["standard", "siege", "glasswake", "scav"],
+  "tags": ["faction", "commander", "pelagic", "amphibious"]
+}

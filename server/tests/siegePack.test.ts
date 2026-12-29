@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SIEGE_MODE_PACK_ID, type LaunchPayload, type RoomState } from '@within-reason/shared';
+import { CUSTOM_FACTIONS, SIEGE_MODE_PACK_ID, type LaunchPayload, type RoomState } from '@within-reason/shared';
 
 import { createServerApp } from '../src/index.js';
 import { MutatorService } from '../src/mutators/index.js';
@@ -67,7 +67,7 @@ describe('Hell Raptors mode pack', () => {
       const headers = { 'content-type': 'application/json', 'x-host-secret': hostSecret };
       const catalog = await fetch(`${base}/api/catalog/custom-units?mode=siege`, { headers });
       const { units } = await catalog.json() as { units: { id: string }[] };
-      expect(units.map(u => u.id)).toEqual(['zzz_column_marshal', 'zzz_votive_commander']);
+      expect(units.map(u => u.id)).toEqual(CUSTOM_FACTIONS.map(f => f.commander).sort());
       const create = (enabledCustomUnits?: string[]) => fetch(`${base}/api/rooms/custom`, {
         method: 'POST', headers,
         body: JSON.stringify({

@@ -18,6 +18,13 @@ export const factions = [
     mark: 'M0 15 7 4l3 5-4 6zm7 0L16 1l8 14h-5l-3-6-4 6zM1 17h22l-3 3H4zm5 5h12l-6 2z',
   },
   {
+    name: 'The Pelagic Assembly',
+    label: 'Pelagic',
+    color: '#52e6ea',
+    lead: 'zzz_pelagic_commander',
+    mark: 'M12 0a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM5 9h14l-2 3h-3v7l5-4-2-2h7l-2 7-1-2-9 6-9-6-1 2-2-7h7l-2 2 5 4v-7H7z',
+  },
+  {
     name: 'Armada',
     label: 'Armada',
     color: '#68ceff',

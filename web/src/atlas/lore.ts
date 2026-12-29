@@ -1,7 +1,6 @@
 import type { AtlasUnit } from './types';
 
-// Original field notes. The two local factions follow the histories in
-// docs/DUST_COLUMN.md and docs/ORDER_OF_THE_LAST_TOLL.md.
+// Original field notes. See the illustrated faction histories under docs/.
 export const factionLore: Record<string, { motto: string; story: string }> = {
   'Dust Column': {
     motto: 'We have the roads',
@@ -10,6 +9,10 @@ export const factionLore: Record<string, { motto: string; story: string }> = {
   'The Order of the Last Toll': {
     motto: 'Until the second bell rings',
     story: 'On Saint Vesper one bell called the foundry crews to work and another sent them home. The Keeper of the Second Bell died in the siege. Six centuries later his colleagues are still on shift. Their descendants wear battleship plate over furnace suits and carry a sliver of the station’s hull against every heart.',
+  },
+  'The Pelagic Assembly': {
+    motto: 'The surface was always intended to be temporary.',
+    story: 'When the surface burned, the deep mines kept working. Over thousands of years the platforms built cities along the ocean floor and learnt to settle their differences by a vote of lights. Then a cable stirred in the silt. The last port on the coast had sent a bill for overdue berth fees. By dawn the vote was unanimous. The Harbourmaster would go ashore to settle the account.',
   },
   Armada: {
     motto: 'Find the open flank',
@@ -220,6 +223,49 @@ const dust: Record<string, string> = {
   worker: 'This travelling mechanic picked up a set of Armada plans at a roadside depot. The drawings have since acquired careful notes on the parts that can be salvaged locally.',
 };
 
+const pelagic: Record<string, string> = {
+  commander: 'One arm can lift a foundry gate. The other can turn the little brass key to the harbour office. For the long walk up the beach the Harbourmaster kept that hand closed.',
+  sandcrab: 'The first scout to reach dry sand reported a seabed fault. Water was draining through it faster than the entire ocean could fill it.',
+  mudskipper: 'A smear of grease on the tide gauge let a Mudskipper loose in the harbour with its land gun ready. The clock above the fish market still reads low tide.',
+  barnacle: 'Once a Barnacle takes hold, the Assembly grants it a vote on local affairs. A disputed stretch of beach can acquire quite a large electorate overnight.',
+  angler: 'At the mouth of the trench an Angler cuts its lights and sends a little imitation of itself ahead. The windows of the city go dark one street at a time as it passes.',
+  decoy: 'Each little scout gets a fresh copy of the ocean chart and just enough time to correct one thing on it. The old maps are a patchwork of tiny signatures.',
+  hammerhead: 'A Hammerhead learnt to walk in the crushing mill, where every foot had to come down between two moving plates. The measured tread carries for miles through bedrock.',
+  dreadnought: 'The coastal forts kept careful tables of how close a battleship could come at high water. The first footprint on the sea wall made the tables a collector’s item.',
+  shelf: 'From the air the deck looks like a piece of coastline. A young survey plane charted its bays on three successive mornings and discovered a whole province making good speed to the east.',
+  shrimp: 'The little aircraft know their way home by the pattern of lights on the flight deck. When the last one comes in, a single blue lamp stays on until morning.',
+  tender: 'Two taps on a pressure hull mean a Tender has arrived. A third means the machinery inside can let go of whatever it has been holding together.',
+  architect: 'Architects draw the next extension to a city in thin lines of blue light across the silt. The locals spend the evening walking streets that will exist by morning.',
+  ray: 'The first flight trials took place in a strong current above the mines. On reaching air the Ray nearly flew out of sight before it learnt how little resistance to expect.',
+  petrel: 'An old ore chute made an excellent bomb rack. The scales still send a receipt to the refinery after every run.',
+  osprey: 'Its patrol begins where the brightest city lights vanish beneath the waves. At that height even a storm casts a shadow on the water.',
+  albatross: 'The long flight home gives an Albatross time to count the islands below. The count on the outward journey occasionally differs by one.',
+  skiff: 'At sea the Skiff watches for shadows passing over the convoy. Ashore it had to learn about trees.',
+  cuttlefish: 'The gunners found a way to drop a shell down the far side of a breakwater. Their first customer was a mining platform with a jammed ore chute and very little patience.',
+  lobster: 'The raiders once followed a buried power cable all the way to a coastal fort. By the time the searchlights swung round, the Lobsters had the other end unplugged.',
+  kraken: 'A Kraken takes its range from the echo off a fortress wall. As the siege wears on it has to listen harder.',
+  mex: 'The first scoop from a new claim goes into a glass jar. Down in the oldest mine there is a shelf of jars that hold the last traces of the surface cities.',
+  moho: 'The deep drill cuts a cylinder of stone as wide as a lift shaft. When the ore runs out, the housing office takes over.',
+  wind: 'For centuries the Assembly knew the wind by the patterns it made on the underside of the sea. The first instrument to touch it came back bent double.',
+  solar: 'The mines once spent a fortune trying to power these panels with floodlights. The discovery of a free lamp overhead made the climb worthwhile.',
+  tidal: 'Every six hours the machinery pauses and the whole district can hear the small sounds of the reef. The oldest platforms set their clocks by the hush.',
+  converter: 'The first bead of metal to come out of the machine rolled through a grating. A small expedition recovered it and discovered a promising seam of copper.',
+  refinery: 'Warm water flowing from the works attracts a cloud of silver fish. Their sudden arrival tells the yards that a large order of metal is on its way.',
+  storage: 'A reserve of power and metal once kept a severed colony alive for nine years. When the cable was repaired, the colony asked for a second storehouse.',
+  fusion: 'When the reactor came online the blue lamps of the capital lit up together. For a moment a sailor far above could read the names of the streets.',
+  nano: 'The repair crane learnt its trade picking grit out of valve seats. At the end of a busy shift it can still thread a needle in a running pump.',
+  radar: 'The watch keeps two charts of the same stretch of coast. A contact that slips off one and appears on the other earns a visit from the Harbourmaster.',
+  turret: 'The oldest guns guarded the mine gates against falling rock. They still follow a loose stone all the way down a slope.',
+  aa: 'On a clear day the battery can pick out a single aircraft against the sun. It took a second set of trials to teach it to spare the gulls.',
+  yard: 'Every yard starts with a single length of rail from its parent platform. The first machine down the line brings back enough steel to lay the next one.',
+  advanced: 'A test chamber at the end of the line can bring the weight of an ocean down on a single rivet. The inspectors collect the ones that sing.',
+  air: 'The first hangar had a perfectly good door in the floor. A little experience with gravity led to a change in the plans.',
+  air2: 'An aircraft returning from above the clouds once brought back a skin of ice. The hangar keeps a piece in cold storage under the label Upper Ocean.',
+  gantry: 'Two neighbours came to settle a boundary dispute and found the yard building a ship across both claims. They agreed to wait until it walked away.',
+  stormbreak: 'A successful interception makes a second sunrise over the water. The first time it happened, every Tide Mill on the coast reset its clock.',
+  abyssal: 'The mines used to send ore to the surface in iron capsules driven by water pressure. One day a capsule overshot the wharf and went clean through the headland. The Assembly ordered a longer tube.',
+};
+
 const skyfair: Record<string, string> = {
   button: 'The first Button rolled off a drum major’s coat and won the downhill race. By morning every tailor on the pier had entered a team.',
   carousel: 'The striped roof spins just fast enough to distract the judges. Under the canopy two Twinpods wait for their second turn at the race.',
@@ -261,7 +307,7 @@ const independent: Record<string, string> = {
   test_sky_striker: 'The mechanics tune the two turbines by ear. From the ground the sound of a clean pass is a single note followed by a sharp crack of plasma.',
 };
 
-const chapters: Record<string, Record<string, string>> = { column, dust, skyfair, votive: order };
+const chapters: Record<string, Record<string, string>> = { column, dust, pelagic, skyfair, votive: order };
 
 export function unitLore(unit: AtlasUnit): string {
   const key = unit.id.replace(/^zzz_/, '');
