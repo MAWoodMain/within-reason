@@ -1,6 +1,6 @@
 {
   "units": {
     "names": { "zzz_pelagic_commander": "The Harbourmaster" },
-    "descriptions": { "zzz_pelagic_commander": "Amphibious commander of The Pelagic Assembly. Build a Slipway on land or on the seabed to launch your first patrol." }
+    "descriptions": { "zzz_pelagic_commander": "Amphibious commander and builder." }
   }
 }

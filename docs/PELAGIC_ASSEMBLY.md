@@ -28,7 +28,7 @@ The Harbourmaster took the brass key off its hook. By sunrise the first battlesh
 
 ## Your first match
 
-1. In **Extra factions**, enable **The Pelagic Assembly**. Choose **Pelagic** in the pregame picker, or the full name when several extra factions are enabled. Choose a coast with a deep inlet for your first game.
+1. In **Extra factions**, enable **The Pelagic Assembly**. Choose **Pelagic** in the pregame picker, or the full name when several extra factions are enabled. If the list fills up, click the right arrow beside **Factions** to turn the page. Start on a coast with a deep inlet.
 2. Set **The Harbourmaster** to work on a **Borehead** over metal. Add **Sun Dishes** on land or **Tide Mills** at sea. Check the map’s tidal strength first.
 3. Build a **Slipway**. Send a **Sandcrab** down the coast and a **Tender** to claim the deposits it finds. Keep **Mudskippers** near the water where they can escape a bad engagement.
 4. Have the Tender place a **Pressure Dock** in deep water. Train an **Architect** for advanced industry and an **Angler** to scout the enemy harbour.
