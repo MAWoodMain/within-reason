@@ -1,5 +1,6 @@
 import './create-room.css';
 import {
+  isHostableGameMode,
   LAST_TOLL_CAMPAIGN,
   normalizeSiegeOptions,
   GLASSWAKE_DIFFICULTIES,
@@ -403,7 +404,7 @@ export class CreateRoomView {
         attrs: { role: 'tablist', 'aria-label': 'Host game type' },
       });
 
-      const tabSpecs: Array<{ mode: HostMode; label: string; badge: string }> = [
+      const allTabs: Array<{ mode: HostMode; label: string; badge: string }> = [
         { mode: 'custom', label: gameModeNames.standard, badge: 'RTS' },
         { mode: 'moba', label: `${gameModeNames.moba} (Rift)`, badge: '5v5' },
         { mode: 'td', label: gameModeNames.td, badge: 'Co-op / VS' },
@@ -414,6 +415,10 @@ export class CreateRoomView {
         { mode: 'lasttoll', label: gameModeNames.lasttoll, badge: 'Campaign' },
         { mode: 'resume', label: 'Resume Replay', badge: '.sdfz' },
       ];
+
+      const tabSpecs = allTabs.filter(({ mode }) =>
+        mode === 'resume' || isHostableGameMode(mode === 'custom' ? 'standard' : mode),
+      );
 
       const activateHostMode = (mode: HostMode) => {
         if (this.busy) return;

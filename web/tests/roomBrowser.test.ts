@@ -527,7 +527,6 @@ describe('RoomBrowserView', () => {
       'Standard RTS',
       'MOBA (Rift) 5v5',
       'Tower Defense Co-op / VS',
-      'Reverse Tower Defense Co-op / VS',
       'Hell Raptors PvE',
       'Glasswake PvE',
       'Scavenger Siege PvE',
@@ -551,7 +550,7 @@ describe('RoomBrowserView', () => {
     passInput.value = 'friends';
     passInput.dispatch('input');
 
-    for (const mode of ['moba', 'td', 'rtd', 'siege', 'glasswake', 'scav', 'lasttoll', 'resume', 'custom']) {
+    for (const mode of ['moba', 'td', 'siege', 'glasswake', 'scav', 'lasttoll', 'resume', 'custom']) {
       findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0].click();
       expect(dom.getActiveElement()).toBe(
         findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0],

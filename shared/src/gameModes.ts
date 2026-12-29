@@ -11,6 +11,13 @@ export function isCustomGameMode(value: unknown): value is CustomGameMode {
   return CUSTOM_GAME_MODES.some(mode => mode === value);
 }
 
+// Keep retired modes in the registry for history, diagnostics and development tools.
+export const HOSTABLE_GAME_MODES = CUSTOM_GAME_MODES.filter(mode => mode !== 'rtd');
+
+export function isHostableGameMode(value: unknown): value is (typeof HOSTABLE_GAME_MODES)[number] {
+  return HOSTABLE_GAME_MODES.some(mode => mode === value);
+}
+
 export const LAST_TOLL_MODE_PACK_ID = 'lasttoll';
 export const LAST_TOLL_COMMANDER_ID = 'zzz_votive_commander';
 export const LAST_TOLL_MAX_PLAYERS = 2;

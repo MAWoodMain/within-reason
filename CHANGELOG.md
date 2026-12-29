@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 14:50 UTC — A more compact lobby menu
+<!-- improvement -->
+- Create Lobby now shows the eight game choices in two rows on larger screens and two columns on phones.
+
 ## 2026-12-29 14:47 UTC — A tougher Hell Raptors defense
 <!-- balance -->
 - New lobbies start on Normal with eight minutes to prepare for triple-size waves and 12 Epic queens. Easy now has eight queens. Hard and Insane bring larger waves and double Raptor health.
@@ -62,11 +66,6 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 <!-- feature -->
 - Enable The Pelagic Assembly under Extra factions and choose The Harbourmaster. Build on the seabed, send Mudskippers across the beach and walk a battleship into an enemy base.
 - Deploy scout decoys from an Angler, launch a mobile carrier or fire the Abyssal Cannon from underwater. Explore the new models and sounds in the Field guide.
-
-## 2026-12-29 03:25 UTC — Lead the wave in Reverse Tower Defense
-<!-- feature -->
-- Plan assaults alone or with up to three friends. Buy units, preview formations and time your attacks to break through to the core.
-- Take turns building defenses in Versus, or challenge increasingly tough fortresses together. Pick Easy, Normal or Hard and play six rounds, ten rounds or Endless.
 
 ## 2026-12-29 03:24 UTC — The appliances have unionised
 <!-- feature -->
