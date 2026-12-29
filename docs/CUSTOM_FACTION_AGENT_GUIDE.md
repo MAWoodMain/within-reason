@@ -6,7 +6,7 @@ Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUI
 ## First playable milestone
 
 1. Pick a stable, unique English side name and a short namespace. Use letters and spaces for the name. Use the prefix zzz_ followed by your namespace for every new unit ID, script, gadget, texture, model, build picture and configuration file. Unit names and VFS paths are global across the whole match. Give the commander a distinctive build picture.
-2. Create a Standard-only commander pack under `mutators/units/zzz_<slug>_commander/`. Follow [Dust Column's manifest](../mutators/units/zzz_column_marshal/unit.json). The manifest ID and primary UnitDef key must match the folder. Keep the manifest group as `Factions` and omit stock builders. Add a commander translation in language/en. Never include modinfo.lua, sidedata.lua or a copy of the faction gadget.
+2. Create a commander pack under `mutators/units/zzz_<slug>_commander/`. Follow [Dust Column's manifest](../mutators/units/zzz_column_marshal/unit.json). The manifest ID and primary UnitDef key must match the folder. Keep the manifest group as `Factions` and omit stock builders. Add a commander translation in language/en. Never include modinfo.lua, sidedata.lua or a copy of the faction gadget.
 3. Append one record to CUSTOM_FACTIONS in [shared/src/types.ts](../shared/src/types.ts). For a new, self-contained faction the registration looks like this.
 
    ```ts
@@ -16,15 +16,51 @@ Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUI
    Use a string for group only when importing a pre-existing catalog group. Dust Column imports its standalone Dust Column group. The composer automatically bundles Standard members without granting their build buttons to stock factories. A player explicitly enabling an individual unit still shares it. An empty named group fails composition. Never use the commander manifest group as the import group.
 4. Start with a commander, energy and metal production, a factory, a builder and an armed unit. Declare private units in the commander folder's units/ files. Each Lua file returns a table keyed by UnitDef name. Use a named build plan like [Dust Column's](../mutators/units/zzz_column_marshal/gamedata/zzz_column_plans.lua). Check every VFS.Include path in a match with only your faction enabled. Keep authoring scripts and contact sheets in source/. [Map the buildings for both menus](#keep-basic-buildings-easy-to-find-in-both-menus) as you add them.
 5. Preserve commander semantics. See [the Marshal](../mutators/units/zzz_column_marshal/units/zzz_column_marshal.lua) for inheriting a fresh stock UnitDef. Set customparams.wr_faction to the exact side name, keep iscommander and commander armor, replace buildoptions and match the script's pieces to the model. Give private variants their own keys so stock and shared builders stay unchanged. Supply the names and descriptions of secondary UnitDefs in a distinct file under mutators/features/factions/language/en. Do not overwrite another pack's translations.
-6. Enable the new button under Extra factions in a Standard lobby with Tier Start off. Select the new side in the pregame picker after launch. Enable Legion and Dust Column too. Test your faction alone and with both custom commanders and all three stock factions in the same game. Keep the optional shared unit groups off for the isolation test.
+6. [Register the PvE modes and Tier Start base](#pve-and-tier-start). Start with a normal Standard opening and enable the new button under Extra factions. Select the new side in the pregame picker after launch. Enable Legion and Dust Column too. Test your faction alone and with both custom commanders and all three stock factions in the same game. Keep the optional shared unit groups off for the isolation test.
 
 ## Shared integration points
 
-- The commander ID in enabledCustomUnits is the opt-in and persists in presets. enabledFactions and FactionChoice derive from the registry. The Standard web and desktop lobby shows an On/Off button per registered commander in ModOptionsPanel. Keep player selection in the pregame picker.
-- RoomManager accepts stock lobby sides and clears stale custom selections before launch. Replay sanitization recognizes registered names. Bots and Random retain stock behavior. Supply the Quick Start mapping below for every faction. Test with Commander Drones and Evolving Commanders off. Those optional rules rely on stock IDs and require separate integration. This path does not add AI strategies, Tier Start blueprints or independent offline/LAN support.
+- The commander ID in enabledCustomUnits is the opt-in and persists in presets. enabledFactions and FactionChoice derive from the registry. The web and desktop lobby shows an On/Off button per registered commander in ModOptionsPanel. Keep player selection in the pregame picker.
+- RoomManager accepts stock lobby sides and clears stale custom selections before launch. Replay sanitization recognizes registered names. Bots and Random retain stock behavior. Supply the Quick Start mapping below for every faction. Test with Commander Drones and Evolving Commanders off. Those optional rules rely on stock IDs and require separate integration. This path does not add AI strategies or independent offline/LAN support.
 - MutatorService.appendResolvedUnitEntries composes one deterministic archive, preserving Armada, Cortex, Random and Legion in that order before appending enabled sides in registry order. Never rely on a fixed custom side index. Identical asset paths with different contents are an error.
 - [The synced gadget](../mutators/features/factions/luarules/gadgets/zzz_wr_factions.lua) supports existing start scripts, adds commanders to validStartUnits and handles human changeStartUnit messages until GameStart. Keep the stock spawn process. Spawning a second commander breaks game-end and commander tracking.
 - With one extra faction, the composer supplies the native BAR picker's three-letter zzz translation using the first word of the faction name (skipping a leading The) and the commander's catalog description. With multiple extras the composer ships [a paginated picker](../mutators/features/factions/luaui/widgets/gui_factionpicker.lua) instead. It reads full names from wr_faction and uses the same start-unit messages as BAR. Keep zzz translations out of individual packs. Check every faction has a distinct commander icon.
+
+## PvE and Tier Start
+
+| Lobby | Commander manifest mode | Other unit packs | Starting base |
+| --- | --- | --- | --- |
+| Standard | `standard` | Host can share individual units | Normal, Quick Start or Tier Start |
+| Hell Raptors | `siege` | Only registered factions | Western defense with the mode’s starting resources |
+| Glasswake | `glasswake` | Only registered factions | Central defender zone |
+| Scavenger Siege | `scav` | Also accepts Standard units | Normal or Tier Start |
+
+Set `"modes": ["standard", "siege", "glasswake", "scav"]` on the commander manifest. Keep the commander ID in [CUSTOM_FACTIONS](../shared/src/types.ts) and keep the rest of the private roster inside the pack or its imported Standard group. The [mode filter](../shared/src/scavCatalog.ts) checks registration as well as the manifest for Hell Raptors and Glasswake. Do not expose individual troops in those modes. Tower Defense and MOBA use separate rosters.
+
+Use the lobby’s Extra factions switches to enable a pack, then choose the commander in game. BAR can keep the original stock side in the start script after the player changes factions. Read the live commander UnitDef for faction-specific behavior. Keep `customparams.iscommander` intact so Glasswake counts each defender, and check the appropriate RaptorsAI, ScavengersAI or Glasswake enemy team still starts. Leave each mode’s map, opponent and victory rules intact.
+
+### Register a Tier Start base
+
+Add one `registerFaction` call in [zzz_tier_start_config.lua](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua). Copy the Column or Order example. Update the registration whenever a builder, factory or economy building changes.
+
+1. Supply a unique key and the exact lower-case commander ID. The key indexes the factory and constructor tables. Missing registrations otherwise fall through to Armada. Never use a common `zzz_` prefix to identify a faction.
+2. For each of `bots`, `vehicles` and `air`, list T1, T2 and T3 factories in order and set `builder` to the advanced constructor. Shared T2 ground factories are fine. The T3 factory also starts at T4. For `sea`, list the T1 and T2 shipyards and an underwater or naval builder. Test actual production and exit lanes. Auto and landlocked Sea fallback use these same branches.
+3. The [Apex constructor](../mutators/units/zzz_eco_t3_constructor/luarules/gadgets/zzz_eco_t3_constructor_buildopts.lua) copies the faction’s T2 Bots builder menu when Tier Start is bundled. Make sure that builder can reach the T3 factory. Tier Start also keeps the branch’s T2 builder when Apex is enabled. Check the Apex menu after switching away from a stock side.
+4. Supply both land and water tables with `mex`, `power`, `converter`, `nano` and combined `storage` UnitDef names. Match `energyMake` and `metalStorage` to the actual reactor output and depot capacity. The helper uses these numbers to size the base before economy scaling. For water, set `converters` to the desired count at 1×. The gadget caps total converter draw at 80% of actual power and starting resources at 90% of storage. Verify metal and energy income, stockpiles and placement on a metal map and a map with individual deposits.
+5. Test coastal and submerged starts. Shore bases use land economy with floating nanos. Dust Column borrows the Armada floating nano because it lacks its own. Document any intentional substitutions. Shared T3 and T4 economy upgrades take priority when enabled. Follow the [Tier Start guide](TIER_START_GUIDE.md) for new tiers or different storage and production layouts.
+
+### Verify deployment
+
+After building, run the stock verifier and the two-client checks with a local BAR installation. The faction checks use Full Metal Plate 1.7 and Supreme Isthmus v2.1 and keep engine writes inside `.test-sandbox/`.
+
+```sh
+npm run verify:tier-start -- --require-engine
+for scenario in siege glasswake scav t2 t3 t4 sea; do
+  npm run verify:factions -- --starts="$scenario" || exit 1
+done
+```
+
+The two clients start on stock sides and select the Order and Dust Column using the packaged picker. The Scavenger Siege check includes T3. Standard covers T2 ground, T3 air, T4 ground with Apex and T2 sea. Extend [the harness](../scripts/verify-factions.mjs) and [deployment observer](../scripts/verify-faction-starts.lua) with a pairing that selects your new commander and checks the actual starting units. Run the new faction alone as well, since a single extra uses BAR’s native picker. Test enabling both factions rapidly, changing tier, disabling a faction and clearing shared units. Verify the mode archive still contains the mode gadgets and only the requested commanders. Recheck balance separately from these short deployment tests.
 
 ## Quick Start and switching factions
 

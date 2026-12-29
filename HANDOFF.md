@@ -6,6 +6,8 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 ## Current State
 
+- [Extra factions](docs/CUSTOM_FACTION_AGENT_GUIDE.md#pve-and-tier-start) work in Standard and all three base-building PvE modes. Standard and Scavenger Siege support faction-specific Tier Start. Hell Raptors and Glasswake accept registered commanders and keep their normal opening rules. Use the two-client deployment checks in the guide when adding a faction or changing a roster.
+
 - The illustrated guides for [Dust Column](docs/DUST_COLUMN.md) and [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) include faction histories and first-match instructions. The Order’s [art and audio guide](mutators/units/zzz_votive_commander/README.md#artwork) covers the 92 models, the Blender scene builder and the 30 sound effects. Regenerate the game assets from the faction’s Python sources. The studio scenes and contact sheets stay outside match downloads.
 - The [web lobby](README.md#-seven-ways-to-play) supports Standard, Hell Raptors, Glasswake, Scavenger Siege, Co-op and Versus Tower Defense, MOBA and replay resume. The [special features table](README.md#special-features) links to player instructions for custom factions, Tier Start, map planning and other tools. Preparing rooms share a configurable pool of dedicated servers. Occupied lobbies warn after 25 idle minutes and close after 30 outside gameplay.
 - Tower Defense has [stronger ranks and 21 tower evolutions](docs/TD_EVOLUTIONS.md). The lobby enables evolutions by default. Turning them off leaves the rank bonuses in place. Each built-in evolution swaps to an articulated model. See the [Blender workflow](scripts/td_evolutions/README.md) for the assets and portraits.

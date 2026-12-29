@@ -12,7 +12,7 @@ The [command bell](sounds/zzz_votive_bell.wav) marks the High Cantor’s arrival
 
 ## Take command
 
-In a **Standard** lobby, turn **Tier Start** off and enable **The Order of the Last Toll** under **Extra factions**. Choose **Order** in the pregame picker, or **The Order of the Last Toll** if both extra factions are enabled. Quick Start is supported. Bots and **Random** use stock factions.
+In Standard, Hell Raptors, Glasswake or Scavenger Siege, enable **The Order of the Last Toll** under **Extra factions**. Choose **Order** in the pregame picker, or **The Order of the Last Toll** if both extra factions are enabled. Standard supports Quick Start. Standard and Scavenger Siege support [Tier Start](../../../README.md#tier-start). Bots and **Random** use stock factions.
 
 For compatibility, leave **Commander Drones** and **Evolving Commanders** off.
 

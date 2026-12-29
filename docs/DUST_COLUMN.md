@@ -106,8 +106,8 @@ On Kharif, the southern highway is open again. Every eight seconds, a little tra
 
 ### Take command
 
-1. Create a **Standard** lobby. As host or editor, open **Game Rules & ModOptions**, set **Tier Start** to **Off** and switch on **Dust Column** under **Extra factions**. You can leave **Quick Start** on for the first factory discount.
-2. Leave the separate **Dust Column** group under **Custom Units** off if you want the Column to keep its troops exclusive. Enabling individual units there lets stock armies build them too.
+1. Create a **Standard**, **Hell Raptors**, **Glasswake** or **Scavenger Siege** lobby. As host or editor, switch on **Dust Column** under **Extra factions**. In Standard, Quick Start can discount your first factory. Standard and Scavenger Siege also offer [Tier Start](../README.md#tier-start) for an advanced base.
+2. In Standard and Scavenger Siege, leave the separate **Dust Column** group under **Custom Units** off if you want the Column to keep its troops exclusive. Enabling individual units there lets stock armies build them too.
 3. Launch the game. Choose **Dust** in the pregame picker before pressing **Ready**. If the Order is also enabled, look for **Dust Column**. Bots and **Random** draw from the stock factions.
 
 ### Run your first convoy

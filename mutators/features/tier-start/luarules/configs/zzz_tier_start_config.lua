@@ -781,7 +781,9 @@ local function registerFaction(key, commander, branches, land, water)
 		-- separate stock metal and energy stores.
 		table.insert(blueprint.storage, {
 			units = { { [key] = eco.storage } }, role = "storage", water = sea,
-			baseCount = blueprint.metalStorage[1].baseCount, minCount = 1,
+			-- Size smaller depots for the same opening metal, even away from mex spots.
+			baseCount = math.ceil(blueprint.stockpile.metal / Config.PLACEMENT.STOCKPILE_STORAGE_CLAMP_RATIO / eco.metalStorage),
+			minCount = 1,
 		})
 	end
 end
@@ -793,10 +795,10 @@ registerFaction("column", "zzz_column_marshal", {
 	sea = { "zzz_column_wharf", "zzz_column_drydock", builder = "zzz_column_sea_salvager" },
 }, {
 	mex = "zzz_column_base_moho", power = "zzz_column_base_reactor", energyMake = 750,
-	converter = "zzz_column_strat_bazaar", nano = "zzz_column_base_nano", storage = "zzz_column_base_depot",
+	converter = "zzz_column_strat_bazaar", nano = "zzz_column_base_nano", storage = "zzz_column_base_depot", metalStorage = 1500,
 }, {
 	mex = "zzz_column_base_moho", power = "zzz_column_base_turbine", energyMake = 1000,
-	converter = "zzz_column_strat_still", converters = 8, storage = "zzz_column_base_depot",
+	converter = "zzz_column_strat_still", converters = 8, storage = "zzz_column_base_depot", metalStorage = 1500,
 	nano = "armnanotcplat", -- The Column has no floating construction turret.
 })
 
@@ -807,10 +809,10 @@ registerFaction("votive", "zzz_votive_commander", {
 	sea = { "zzz_votive_dock", "zzz_votive_harbor", builder = "zzz_votive_bishop" },
 }, {
 	mex = "zzz_votive_moho", power = "zzz_votive_reactor", energyMake = 600,
-	converter = "zzz_votive_mint", nano = "zzz_votive_scribe", storage = "zzz_votive_vault",
+	converter = "zzz_votive_mint", nano = "zzz_votive_scribe", storage = "zzz_votive_vault", metalStorage = 1500,
 }, {
 	mex = "zzz_votive_moho", power = "zzz_votive_current", energyMake = 700,
-	converter = "zzz_votive_mill", converters = 8, nano = "zzz_votive_anchor", storage = "zzz_votive_font",
+	converter = "zzz_votive_mill", converters = 8, nano = "zzz_votive_anchor", storage = "zzz_votive_font", metalStorage = 1500,
 })
 
 local function extractDefID(ud)

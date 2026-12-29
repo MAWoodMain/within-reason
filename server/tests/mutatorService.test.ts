@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { runLuaFixture } from './luaFixture.js';
 import { PresetStore } from '../src/catalog/presetStore.js';
 import {
   buildDeterministicZip,
@@ -23,6 +24,7 @@ import {
   MatchRunner,
 } from '../src/orchestrator/matchRunner.js';
 import {
+  CUSTOM_FACTIONS,
   detectTdDomainCoverageWarnings,
   parseTdCsvList,
   SCAV_MODE_PACK_ID,
@@ -196,6 +198,43 @@ it.each([
     expect(options).not.toContain('zzz_column_');
     expect(options).not.toContain('zzz_votive_');
   }
+});
+
+it('registers every playable commander for PvE and each Tier Start branch', () => {
+  const service = new MutatorService({ mutatorsDirs: [path.join(findRepoRoot(), 'mutators')] });
+  const ids = CUSTOM_FACTIONS.map(f => f.commander).sort();
+  for (const mode of ['standard', 'siege', 'glasswake', 'scav'] as const) {
+    expect(service.validateUnitIds(ids, mode)).toEqual(ids);
+  }
+  for (const mode of ['td', 'moba'] as const) {
+    for (const id of ids) expect(() => service.validateUnitIds([id], mode)).toThrow(/not enabled/);
+  }
+  runLuaFixture(`
+    local config = dofile("mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua")
+    local seen = {}
+    for _, id in ipairs({${ids.map(id => JSON.stringify(id)).join(',')}}) do
+      local key = assert(config.CUSTOM_COMMANDERS[id], "No Tier Start registration for " .. id)
+      assert(config.detectFaction(id) == key and not seen[key], id)
+      seen[key] = true
+      for _, branch in ipairs({"bots", "vehicles", "air", "sea"}) do
+        local factories = config.FACTORIES[key][branch]
+        for _, tier in ipairs(config.getFactoryTierLadder(branch == "sea" and "t2" or "t3")) do
+          assert(factories[tier][1], id .. " lacks a " .. branch .. " " .. tier .. " factory")
+        end
+        assert(config.CONSTRUCTORS[key][branch].t2[1], id .. " lacks a " .. branch .. " builder")
+      end
+      for name, blueprint in pairs(config.ECONOMY) do
+        for _, role in ipairs({"mex", "power", "converter", "nano", "storage"}) do
+          local found
+          for _, entry in ipairs(blueprint[role]) do
+            local choices = entry.units[1]
+            if type(choices) == "table" and choices[key] then found = true end
+          end
+          assert(found, id .. " lacks " .. name .. " " .. role)
+        end
+      end
+    end
+  `);
 });
 
 it.each([

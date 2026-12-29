@@ -47,9 +47,9 @@
 | Mode | Highlights |
 | :--- | :--- |
 | **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column or The Order of the Last Toll. Choose a map, draw start zones and fill open slots with `BARb` bots. |
-| **🔥 [Hell Raptors](#hell-raptors)** | Fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
-| **🌊 [Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown in the final wave. |
-| **🤖 [Scavenger Siege](#scavenger-siege)** | Defend your base against waves and bosses, intercept special strikes and vote on team rewards. |
+| **🔥 [Hell Raptors](#hell-raptors)** | Choose a [faction](#custom-factions), fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
+| **🌊 [Glasswake PvE](#glasswake)** | Build a base with your [faction](#custom-factions) and up to seven friends, vote on relief and destroy the Crown in the final wave. |
+| **🤖 [Scavenger Siege](#scavenger-siege)** | Choose a [faction](#custom-factions) and [starting tier](#tier-start), intercept strikes and defeat bosses. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–4 player Versus. |
 | **🏆 [Summoner's Rift MOBA (5v5)](#-summoners-rift-moba-mode)** | Choose from seven champions, build a loadout from 16 items and fight for lanes and jungle objectives with friends or bots. |
 | **⏪ [Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
@@ -62,7 +62,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 | Feature | What Within Reason adds |
 | :--- | :--- |
-| **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md) and [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) alongside stock armies, each with its own commander and build tree. |
+| **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md) and [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) alongside stock armies in Standard, Hell Raptors, Glasswake and Scavenger Siege. |
 | **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
 | **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
 | **✏️ [Start zone editor](#start-zone-editor)** | Draw a deployment area around a ridge or coastline with a freehand lasso. |
@@ -82,7 +82,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 ## Custom Factions
 
-Bring **Dust Column** and **The Order of the Last Toll** into the same Standard match alongside Armada, Cortex and optional Legion. Each has its own commander, factories and build tree.
+Bring **Dust Column** and **The Order of the Last Toll** into the same match alongside Armada and Cortex. In Standard, you can also enable Legion. Each has its own commander, factories and build tree.
 
 ### Illustrated faction guides
 
@@ -93,11 +93,11 @@ Bring **Dust Column** and **The Order of the Last Toll** into the same Standard 
 
 ### Enable custom factions
 
-1. Choose **Create lobby → Standard**. As host or editor, open **Game Rules & ModOptions** and turn off **Tier Start**.
-2. Under **Extra factions**, turn on one or both factions. Quick Start works with both, including the first factory discount.
+1. Create a **Standard**, **Hell Raptors**, **Glasswake** or **Scavenger Siege** lobby. As host or editor, open the lobby settings.
+2. Under **Extra factions**, turn on one or both factions. In Standard, both factions support Quick Start and its first factory discount.
 3. After launch, choose your faction in the pregame picker before pressing **Ready**. A single extra faction appears as **Dust** or **Order**. With both enabled, the picker shows their full names. Bots and **Random** use only stock factions.
 
-To keep Dust Column troops exclusive to their faction, leave the separate **Dust Column** group off under **Custom Units**. Enabling individual units there also lets stock builders produce them.
+Hell Raptors and Glasswake keep their usual opening rules and only allow complete factions. In Standard and Scavenger Siege, use [Tier Start](#tier-start) to begin with an advanced base. To keep Dust Column troops exclusive in those modes, leave the separate **Dust Column** group off under **Custom Units**. Enabling individual units there also lets stock builders produce them.
 
 ---
 
@@ -119,7 +119,9 @@ In a Standard lobby, open **Game Rules & ModOptions → Manage Custom Units**. E
 
 ### Tier Start
 
-In **Game Rules & ModOptions → Tier Start**, choose **T2**, **T3** or **T4** and set **Economy Scale** from 0.5× to 3×. Selecting T4 enables its required economy buildings. Choose **Bots**, **Vehicles** or **Air** on your player slot, or leave it on **Auto**. **Sea** is available at T2 only. Turn Tier Start off to use [custom factions](#custom-factions).
+In a Standard or Scavenger Siege lobby, open **Tier Start**, choose **T2**, **T3** or **T4** and set **Economy Scale** from 0.5× to 3×. Selecting T4 enables its required economy buildings. Choose **Bots**, **Vehicles** or **Air** on your player slot, or leave it on **Auto**. **Sea** is available at T2 only. Quick Start pauses while Tier Start is on.
+
+Your branch determines the first factory. [Custom factions](#custom-factions) get their own builders and production lines. Dust Column’s ground branches share the Arsenal at T2 and add the Foundry at T3. The Order’s ground branches share the Forge and add the Basilica. Air starts get their own air factories and the same T3 heavy factory. T4 adds the shared economy upgrades.
 
 ### Start zone editor
 
@@ -185,7 +187,7 @@ Hold back the Scavengers and **destroy all bosses** to win, or choose **Endless*
 | Foundry | 10,000 metal and energy, construction help and Scavenger tech against three bosses. Nukes are disabled. |
 | Endless | Each boss victory brings a harder invasion. See how long your team lasts. |
 
-Use **Edit settings** to change the grace period, waves, boss count and health, economy, weapons and defenses. The lobby estimates boss arrival based on your settings. Destroying beacons can bring the fight forward. **Share Siege rules** saves a JSON file you can load in another Siege lobby. Maps, start positions, Tier Start and custom units stay with the room.
+Use **Edit settings** to change the grace period, waves, boss count and health, economy, weapons and defenses. The lobby estimates boss arrival based on your settings. Destroying beacons can bring the fight forward. **Share Siege rules** saves a JSON file you can load in another Siege lobby. Maps, start positions, Tier Start, extra factions and custom units stay with the room.
 
 **Watch the anger meter.** Extra strikes can arrive at 15% (raiders), 35% (gunships), 55% (artillery) and 80% (heavy walkers). Each enabled strike gives 30 seconds of warning. Click **Focus** to see the approach, drag the panel by its title, or collapse it to leave just the timers. Disabling all extra strikes leaves BAR's regular waves active.
 
