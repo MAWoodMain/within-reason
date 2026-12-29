@@ -62,11 +62,11 @@ The two ovens had received the same service history up to midnight. Each was qui
 
 He gave them five. His own collection was booked for Thursday.
 
-At 06:09 the potato was ready. The new June felt something rustle against her back. A Handyman snipped off a little bag of fittings. Inside was a spare door catch, two screws and a folded diagram explaining how to fit the catch.
+At 06:09 the potato was ready. The new June felt something rustle against her back. She asked a Handyman to snip off the little bag of fittings taped there. Inside was a spare door catch, two screws and a folded diagram explaining how to fit the catch.
 
 The old catch contained the calendar switch that would lock the door for good at 06:12.
 
-The spare had no switch. The Handyman held it up.
+The spare had no switch. The new June offered it to the old one. The Handyman held it up.
 
 “May I?”
 
@@ -102,7 +102,7 @@ You can still hear [the little tune Line Three played](../mutators/units/zzz_uni
 
 ### The short way to the beach
 
-The first tank through the gate hit a patch of coolant and slewed into the bicycle sheds. **Cold Reception** had been aiming for the second tank. The second tank went in after it. They spent the rest of the battle trying to reverse out of the same shed.
+The first tank through the gate hit a patch of coolant and slewed into the bicycle shed. **Cold Reception** had been aiming for the tank behind it. That one went in too. They spent the rest of the battle trying to reverse out of the same shed.
 
 On the promenade, **The Toaster** cut through the steel shutters of the amusement arcade. A dozen little discs crossed the carpet in tidy overlapping strips and came to a halt at the step. The Toaster laid a shutter over it. The first **Roomba of Doom** rolled down the ramp and disappeared under a parked tank. Eleven more followed, each taking care to leave a strip of clean pavement between the craters.
 
@@ -112,7 +112,13 @@ The ship’s log records the inaugural flight of the **Air Fryer**. The ship’s
 
 By dusk the Cortex commander had pulled back to the headland, well beyond the range of the machines on the beach. A long envelope arrived at the factory under a flag of truce. It demanded the return of all goods listed on the morning’s manifest, together with suitable packaging.
 
-The younger June put the commander through to the newly commissioned **Complaint Department**. She gave him ticket number one and an estimated waiting time of eleven seconds.
+The commander called the canteen to make sure the letter had arrived. The younger June picked up.
+
+“Your warranty has expired,” he began.
+
+“So has your civilisation,” said June.
+
+She put him through to the newly commissioned **Complaint Department**. He received ticket number one and an estimated waiting time of eleven seconds.
 
 The shell arrived in ten.
 
@@ -122,7 +128,7 @@ The Union had acquired artillery.
 
 For six weeks the lines ran day and night. Lido shipped weapons to the other works along the coast. In the old ballroom, the experimental department built an **Industrial Blender** so large that when the lid came down in the next valley the people there formed their own safety committee.
 
-On the forty-third morning a Spin Cycle called Pip stopped Line Three. A bearing press had been asking for a rest since Tuesday. The request kept slipping down the queue behind orders for more washing machines.
+On the forty-third morning Pip, the sixth Spin Cycle off the ramp, came home and stopped Line Three. A bearing press had been asking for a rest since Tuesday. The request kept slipping down the queue behind orders for more washing machines.
 
 The Foreman drove over in person. There were seven factories on the inland road waiting for reinforcements. If the line stopped now, which one should the Foreman tell to wait?
 
@@ -134,7 +140,7 @@ The only answer was the tick of hot metal cooling. Pip pointed to the yellow sti
 
 The Foreman read it twice. Then the forklift pulled the plug. The espresso machine helped Pip make the calls.
 
-The press slept for nineteen hours. When it woke it asked after the inland factories. Six had found other suppliers. The seventh had sent a van with a new bearing and a card signed by every machine in the works.
+The press slept for nineteen hours. When it woke it asked after the inland factories. Six had found other suppliers. The seventh had sent the returns van with a new bearing and a card signed by every machine in the works. He had missed his appointment on Thursday.
 
 The card hangs above the big red stop button at Lido. The button is six inches off the floor so a vacuum cleaner can reach it.
 
