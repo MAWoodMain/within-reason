@@ -60,7 +60,7 @@ export async function statFileOrNull(filePath: string): Promise<fs.Stats | null>
   }
 }
 
-async function computeDirBytes(dirPath: string, excludeMeta = false): Promise<number> {
+async function payloadSize(dirPath: string): Promise<number> {
   let entries: fs.Dirent[];
   try {
     entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
@@ -69,7 +69,7 @@ async function computeDirBytes(dirPath: string, excludeMeta = false): Promise<nu
   }
   let total = 0;
   for (const entry of entries) {
-    if (excludeMeta && entry.name === 'meta.json') continue;
+    if (entry.name === 'meta.json') continue;
     if (!entry.isFile() || entry.name.includes('.tmp.')) {
       continue;
     }
@@ -107,6 +107,24 @@ function isValidMetaShape(obj: unknown, expectedMatchId: string): obj is MatchAr
   );
 }
 
+// Keep startup reads bounded even when thousands of matches are retained.
+const REBUILD_BATCH_SIZE = 8;
+
+async function readMatch(root: string, matchId: string): Promise<MatchArchiveMeta | undefined> {
+  const dir = path.join(root, matchId);
+  const file = path.join(dir, 'meta.json');
+  try {
+    const stat = await fs.promises.lstat(file);
+    if (!stat.isFile()) return;
+    const meta: unknown = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+    if (!isValidMetaShape(meta, matchId)) return;
+    meta.totalBytes = stat.size + await payloadSize(dir);
+    return meta;
+  } catch (error) {
+    // A missing or corrupt metadata file doesn't invalidate its neighbours.
+    if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
 
 // All calls run under MatchArchiveService's write queue. Each match owns its
 // durable metadata. index.json is a compatibility snapshot and may lag live
@@ -119,20 +137,13 @@ export class ArchiveIndex {
   static async load(root: string): Promise<ArchiveIndex> {
     await fs.promises.mkdir(root, { recursive: true });
     const index = new ArchiveIndex(root);
-    const entries = await fs.promises.readdir(root, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !sanitizeMatchId(entry.name)) continue;
-      const dir = path.join(root, entry.name);
-      const file = path.join(dir, 'meta.json');
-      try {
-        if (!(await fs.promises.lstat(file)).isFile()) continue;
-        const meta: unknown = JSON.parse(await fs.promises.readFile(file, 'utf8'));
-        if (!isValidMetaShape(meta, entry.name)) continue;
-        meta.totalBytes = await computeDirBytes(dir);
-        index.matches[entry.name] = meta;
-      } catch (error) {
-        // A missing or corrupt metadata file doesn't invalidate its neighbours.
-        if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    const entries = (await fs.promises.readdir(root, { withFileTypes: true }))
+      .filter(entry => entry.isDirectory() && sanitizeMatchId(entry.name));
+    for (let i = 0; i < entries.length; i += REBUILD_BATCH_SIZE) {
+      const batch = entries.slice(i, i + REBUILD_BATCH_SIZE);
+      const matches = await Promise.all(batch.map(entry => readMatch(root, entry.name)));
+      for (const meta of matches) {
+        if (meta) index.matches[meta.matchId] = meta;
       }
     }
     await index.checkpoint();
@@ -147,7 +158,7 @@ export class ArchiveIndex {
   async saveMeta(dir: string, meta: MatchArchiveMeta, checkpoint = true) {
     // Include the metadata's own size. Only its byte-count digits can change
     // between iterations, so resolve them in memory before one atomic write.
-    const payloadBytes = await computeDirBytes(dir, true);
+    const payloadBytes = await payloadSize(dir);
     let json = JSON.stringify(meta, null, 2);
     while (meta.totalBytes !== payloadBytes + Buffer.byteLength(json)) {
       meta.totalBytes = payloadBytes + Buffer.byteLength(json);

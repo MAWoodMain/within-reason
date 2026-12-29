@@ -581,7 +581,9 @@ export class MatchArchiveService {
         throw new Error(`Match archive already exists: ${safeId}`);
       }
 
-      await fs.promises.mkdir(matchDir, { recursive: true });
+      // A folder skipped during recovery may contain an incomplete recording.
+      // Never adopt it as a new session, even if the requested ID is unique in memory.
+      await fs.promises.mkdir(matchDir);
 
       const hasScript =
         typeof input.rawScript === 'string' && input.rawScript.length > 0;
@@ -1303,7 +1305,9 @@ export class MatchArchiveService {
         });
         if (stat) throw new Error('Archive missing from index');
       } else {
-        if (this.recording.has(id) || meta.outcome.status === 'in_progress') return;
+        // A previous process can leave in_progress metadata behind forever.
+        // Only a live writer can finish later. maskArchive blocks partial copies.
+        if (this.recording.has(id)) return;
         const masked = await maskArchive(dir, meta, writeFileAtomic);
         await index.saveMeta(dir, masked);
       }
