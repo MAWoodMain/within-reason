@@ -5,6 +5,7 @@ Use the root npm commands from [package.json](../package.json). The verification
 | Location | What belongs here |
 | --- | --- |
 | `scripts/verify-*.mjs` | Existing command entry points, including mode-specific observers and assertions |
+| [verify-arms-race.mjs](verify-arms-race.mjs) | Run `npm run verify:arms-race` with Comet Catcher Remake 1.8 installed. The [observer](verify-arms-race.lua) checks two synchronized clients through 25 minutes of PvP and 15 minutes against BARb. |
 | [verify/assets.mjs](verify/assets.mjs) | Asset cache lookup, engine AI discovery and helpers for sharing immutable assets with isolated runs |
 | [verify/td/scenarios.mjs](verify/td/scenarios.mjs) | Tower Defense CLI arguments, aliases, defaults and group expansion |
 | [verify/harness.test.mjs](verify/harness.test.mjs) | Engine-free tests of shared helpers and TD scenario selection |

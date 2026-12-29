@@ -182,7 +182,9 @@ local function drawSchedule(era)
 end
 
 local function drawBallot(hover)
-    text("ERA " .. ballot .. "   /   " .. eras[ballot].name, 12, 103, 14, amber, 332)
+    local title = ballot == drawnEra and eras[ballot].description
+        or ("ERA " .. ballot .. "   /   " .. eras[ballot].name)
+    text(title, 12, 103, 14, amber, 332)
     for i, bonus in ipairs(bonuses[ballot]) do
         local y = 112 + (i - 1) * 66
         local active = selected == i
@@ -202,7 +204,7 @@ local function drawBallot(hover)
         box(10, 314, width - 20, 32, hover == "confirm" and white or amber)
         text("Confirm " .. bonuses[ballot][selected].name, width / 2, 336, 16, ink, 310, "c")
     else
-        text("Select a permanent team bonus", width / 2, 336, 15, sky, 310, "c")
+        text("Choose your permanent bonus", width / 2, 336, 15, sky, 310, "c")
     end
 end
 

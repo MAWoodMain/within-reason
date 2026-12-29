@@ -19,6 +19,20 @@ local effects = makeEffects(requiredEra, choices)
 local public = { public = true }
 local allies = { allied = true }
 
+-- BAR's grid menu reads team-wide block reasons instead of command
+-- descriptors. Register only buildable products and leave terrain blocks intact.
+local gridLocks = {}
+local function updateGrid()
+    local api = GG.BuildBlocking
+    if not api then return end
+    local change = era == 1 and api.AddBlockedUnit or api.RemoveBlockedUnit
+    for product, unlock in pairs(gridLocks) do
+        if era == 1 or unlock == era then
+            for team in pairs(choices) do change(product, team, "armsrace") end
+        end
+    end
+end
+
 -- Only restore commands we disabled. Other BAR restrictions still apply.
 local function lockBuildMenu(id, defID)
     if era == #config.eras or not UnitDefs[defID].isBuilder then return end
@@ -67,6 +81,13 @@ function gadget:Initialize()
     for _, team in ipairs(Spring.GetTeamList()) do
         if team ~= Spring.GetGaiaTeamID() then choices[team] = {} end
     end
+    for _, ud in pairs(UnitDefs) do
+        for _, product in ipairs(ud.buildOptions) do
+            local unlock = requiredEra[product]
+            if unlock and unlock > 1 then gridLocks[product] = unlock end
+        end
+    end
+    updateGrid()
     gadgetHandler:RegisterAllowCommand(CMD.BUILD)
     Spring.SetGameRulesParam("wr_ar_era", era, public)
 end
@@ -99,6 +120,7 @@ function gadget:GameFrame(frame)
     if era < #config.eras and frame >= era * config.framesPerEra then
         era = era + 1
         Spring.SetGameRulesParam("wr_ar_era", era, public)
+        updateGrid()
         unlockBuildMenus()
         for team in pairs(choices) do
             local _, _, dead, ai = Spring.GetTeamInfo(team, false)

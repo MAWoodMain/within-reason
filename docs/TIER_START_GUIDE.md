@@ -6,7 +6,7 @@ This guide explains how **Tier Start** (T2 / T3 / T4 skip-start bases) is wired 
 
 ## 1. End-to-End Architecture & File Map
 
-Standard and Scavenger Siege support Tier Start. Scavenger Siege bundles the feature with its mode pack and activates it only when the host chooses a tier. Hell Raptors and Glasswake keep their own openings.
+Standard and Scavenger Siege support Tier Start. Scavenger Siege bundles the feature with its mode pack and activates it only when the host chooses a tier. Hell Raptors and Glasswake keep their own openings. [Arms Race](../README.md#arms-race) locks the opening to T1 so every side follows the same five-minute unlock schedule.
 
 Tier Start is implemented as a **feature pack** under [`mutators/features/tier-start/`](../mutators/features/tier-start/)—completely separate from selectable custom units under [`mutators/units/`](../mutators/units/)—and composed dynamically into the lobby's `custom-std-<hash>.sdz` archive whenever `customLobby.tierStart` is active.
 

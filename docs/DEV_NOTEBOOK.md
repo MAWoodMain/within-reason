@@ -399,3 +399,7 @@ identity limitations, authentication and filters.
 ## 2026-12-29 11:14 UTC — Lobby, launch and content organization
 
 The [architecture guide](ARCHITECTURE.md) traces a change from the shared mode registry to the lobby, launch plan and engine. Server routes, room validation, process management and archive indexing now have separate modules. The launcher and Desktop share a profile list. The Field guide exporter uses portraits for custom models the viewer cannot read. [Focused checks](../scripts/README.md) cover the smaller suites.
+
+## 2026-12-29 14:53 UTC — Arms Race
+
+[Arms Race](../README.md#arms-race) brings five timed unlocks to stock BAR matches. A shared clock controls what every side can build, while each commander picks permanent bonuses independently. The [Recoil verifier](../scripts/verify-arms-race.mjs) covers PvP and co-op against BARb.

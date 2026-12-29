@@ -24,6 +24,7 @@
     "verify:siege:balance": "npm run build:server && node scripts/verify-siege-balance.mjs",
     "verify:siege:graphics": "npm run build:server && node scripts/verify-siege-graphics.mjs",
     "verify:last-toll": "npm run build:server && node scripts/verify-last-toll.mjs",
+    "verify:arms-race": "npm run build:server && node scripts/verify-arms-race.mjs",
     "verify:glasswake": "npm run build:server && node scripts/verify-glasswake.mjs",
     "verify:moba": "npm run build:server && node scripts/verify-moba.mjs",
     "verify:td": "npm run build:server && node scripts/verify-td.mjs",

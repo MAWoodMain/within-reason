@@ -37,7 +37,7 @@ Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUI
 | Glasswake | `glasswake` | Only registered factions | Central defender zone |
 | Scavenger Siege | `scav` | Also accepts Standard units | Normal or Tier Start |
 
-Set `"modes": ["standard", "siege", "glasswake", "scav"]` on the commander manifest. Keep the commander ID in [CUSTOM_FACTIONS](../shared/src/gameModes.ts) and keep the rest of the private roster inside the pack or its imported Standard group. The [mode filter](../shared/src/gameModes.ts) checks registration as well as the manifest for Hell Raptors and Glasswake. Do not expose individual troops in those modes. Tower Defense and MOBA use separate rosters.
+Set `"modes": ["standard", "siege", "glasswake", "scav"]` on the commander manifest. Keep the commander ID in [CUSTOM_FACTIONS](../shared/src/gameModes.ts) and keep the rest of the private roster inside the pack or its imported Standard group. The [mode filter](../shared/src/gameModes.ts) checks registration as well as the manifest for Hell Raptors and Glasswake. Do not expose individual troops in those modes. Tower Defense and MOBA use separate rosters. [Arms Race](../README.md#arms-race) uses stock factions only.
 
 Use the lobby’s Extra factions switches to enable a pack, then choose the commander in game. BAR can keep the original stock side in the start script after the player changes factions. Read the live commander UnitDef for faction-specific behavior. Keep `customparams.iscommander` intact so Glasswake counts each defender, and check the appropriate RaptorsAI, ScavengersAI or Glasswake enemy team still starts. Leave each mode’s map, opponent and victory rules intact.
 

@@ -60,7 +60,7 @@ Start the packaged app once and use the same server in Desktop and your browser.
 
 Open **Settings → Game settings** or press Ctrl+, to use a global profile, save separately by mode or disable saving. Online and offline matches share the chosen profiles. **Copy settings from BAR** imports a snapshot into the selected profile and leaves the source unchanged.
 
-The [profile list](../launcher/internal/launch/settings-profiles.json) includes Regular, Tower Defense, Reverse Tower Defense, MOBA, Hell Raptors, Glasswake, Scavenger Siege and The Forty-First Answer (Last Toll). With separate profiles enabled, Scavenger Siege and Last Toll each start with your Regular settings unless you imported settings for that mode. After a clean exit each saves separately.
+The [profile list](../launcher/internal/launch/settings-profiles.json) includes Regular, Tower Defense, Reverse Tower Defense, MOBA, Hell Raptors, Glasswake, Scavenger Siege and The Forty-First Answer (Last Toll). With separate profiles enabled, Scavenger Siege and Last Toll each start with your Regular settings unless you imported settings for that mode. After a clean exit each saves separately. [Arms Race](../README.md#arms-race) shares the Regular profile.
 
 When Desktop connects or reconnects, the lobby lists features missing from its bundled launcher. Older builds use Regular settings for Scavenger Siege and Last Toll. Whaletail Pier requires launcher 0.4.0 or later and Last Toll maps require 0.5.0 or later. Dismiss the notice to continue using supported modes. Browsers use the last verified launcher version for an early warning and recheck when the launcher connects. A new browser cannot identify its registered launcher until the first launch.
 

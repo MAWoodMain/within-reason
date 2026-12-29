@@ -11,6 +11,7 @@ Use the read-only diagnostic API. Give the client a dedicated environment with o
 ```bash
 npm run fetch:matches -- --summary --mode td
 npm run fetch:matches -- --summary --mode rtd
+npm run fetch:matches -- --summary --mode armsrace
 npm run fetch:matches -- --summary --mode scav
 npm run fetch:matches -- --summary --mode glasswake
 npm run fetch:matches -- --summary --mode lasttoll
@@ -21,7 +22,7 @@ npm run fetch:matches -- --inspect "$REFERENCE"
 npm run fetch:matches -- --tactics "$REFERENCE"
 ```
 
-- GET /api/diagnostics/summary?mode=td uses a fixed rolling 30 days, cached for one hour per mode (td, rtd, standard, moba, scav, glasswake, lasttoll, siege for Hell Raptors). Groups below five matches are suppressed. Counts of reports, interviews and tower usage have separate thresholds. This does not guarantee distinct people or anonymity.
+- GET /api/diagnostics/summary?mode=td uses a fixed rolling 30 days, cached for one hour per mode (td, rtd, standard, armsrace, moba, scav, glasswake, lasttoll, siege for Hell Raptors). Groups below five matches are suppressed. Counts of reports, interviews and tower usage have separate thresholds. This does not guarantee distinct people or anonymity.
 - For trusted internal investigations only, configure a separate `WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN` on the server and the investigative client. Keep this credential out of external AI environments. All holders of this token then have access to potentially identifying per-match patterns. GET /api/diagnostics/matches?mode=td lists finished games among the latest 50. References last at most 15 minutes, expire on restart or eviction, and work only with the detail credential.
 - GET /api/diagnostics/matches/<reference> returns selected gameplay numbers and issue categories, excluding text, names, logs and arbitrary metadata. Add /tactics for a numerical replay with no original packets. Starts contain local slot and grid x/z. Orders contain relative seconds, local slot, kind (0 move, 1 combat, 2 build) and grid x/z. Positions are rounded to 64 elmos. At most 18,000 positional orders are sampled. Activity counts commands per 15 seconds. Departures contain seconds, slot and resignation flag. Limits are 16 MiB compressed and 64 MiB decompressed. Unsupported files stay local.
 - Treat individual traces as restricted. If detailed access is unavailable, use synthetic fixtures or ask the operator for a reviewed extract.
@@ -76,7 +77,7 @@ All endpoints accept `Authorization: Bearer <WITHIN_REASON_ADMIN_TOKEN>` with ze
 | `GET /api/admin/matches/:matchId/bundle.zip` | One-shot `.zip` containing all archived files for the match |
 | `PATCH /api/admin/matches/:matchId` | Update `{ pinned?, adminNotes?, tags? }` (pins protect against 10 GiB FIFO eviction) |
 | `DELETE /api/admin/matches/:matchId` | Permanently delete an archived match |
-| `GET /api/admin/analytics/summary` | Aggregate balance rollup (`?mode=td\|rtd\|moba\|standard\|scav\|glasswake\|siege\|lasttoll&days=14`) |
+| `GET /api/admin/analytics/summary` | Aggregate balance rollup (`?mode=td\|rtd\|moba\|standard\|armsrace\|scav\|glasswake\|siege\|lasttoll&days=14`) |
 
 Browser users can inspect the same data visually at `<WITHIN_REASON_URL>/admin` (or `#admin`).
 
@@ -97,6 +98,8 @@ Run `node scripts/fetch-admin-report.mjs --download "$MATCH_ID" --out .test-sand
 | `match.sdfz` | Gzip-compressed Recoil demo file containing the full `script.txt` and every network packet (`STARTPLAYING`, `CHAT`, `LUAMSG`, `STARTPOS`, etc.). |
 
 Reverse Tower Defense uses mode `rtd`. Check `rtd_style`, `rtd_difficulty` and `rtd_length` in the match options. Co-op players share alliance zero. In Versus, the engine reports the winning player’s alliance or a draw. The fortress placeholder does not count as a bot in Versus player metrics. The game simulates its own combat, so stock unit totals and Tower Defense statistics do not apply.
+
+[Arms Race](../README.md#arms-race) uses mode `armsrace`. The engine reports the winning alliance. The final snapshot can include `armsRaceEra` (1–6) and per-team unit completions, losses and kills in `extra.units`. F9 reports capture the current `era` and the reporting team’s bonus choices (`pick_2` through `pick_6`) in `modeState`.
 
 Scavenger Siege uses mode `scav`. Victory and defeat refer to the defenders on alliance zero. Like Standard, its final telemetry includes per-team unit completions, losses and kills in `extra.units` when available. The difficulty comes from `modOptions.scav_difficulty`.
 
