@@ -313,3 +313,20 @@ it('masks completed and active archives once and protects unsupported originals 
     expect(gunzipSync(await fs.readFile(failed)).includes('Zephyr')).toBe(false);
   } finally { await fs.rm(root,{recursive:true,force:true}); }
 });
+
+it('normalises only known dedicated version suffixes without changing private playback', async () => {
+  const raw = gunzipSync(recording(campaign, []));
+  for (const label of ['2026.09.03-11-g123abc4 HEAD', '2026.09.03-12-gabc23456 HEAD']) {
+    raw.fill(0, 24, 280).write(label, 24);
+    const data = gzipSync(raw);
+    const clean = gunzipSync(await censorCampaignReplay(data, 2));
+    expect(clean.toString('latin1', 24, 35)).toBe('2026.09.03\0');
+    expect(clean.subarray(35,304).every(byte => byte === 0)).toBe(true);
+    await expect(maskReplayForLocalPlayback(data)).rejects.toThrow();
+  }
+  for (const label of ['2026.09.03-12-g1234567 private', '2026.09.03-999-g1234567 HEAD', '2026.09.04']) {
+    raw.fill(0,24,280).write(label,24);
+    await expect(censorCampaignReplay(gzipSync(raw), 2)).rejects.toMatchObject({phase:'version'});
+  }
+  await expect(censorCampaignReplay(Buffer.alloc(0), 2)).rejects.toMatchObject({phase:'empty'});
+});

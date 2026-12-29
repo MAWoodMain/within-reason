@@ -1,3 +1,4 @@
+import { supportedCampaignEngine } from './campaignHeader.js';
 import { CUSTOM_FACTIONS, LAST_TOLL_MAPS } from '@within-reason/shared';
 import { gzip, gunzip, deflateSync, inflateSync } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -214,7 +215,7 @@ export async function censorCampaignReplay(input: Buffer, mission: number): Prom
   }
 }
 
-type ReplayCheck = { phase: 'header' | 'script' | 'statistics' | 'stream' | 'privacy' | 'size' | `packet-${number}` };
+type ReplayCheck = { phase: 'empty' | 'compression' | 'version' | 'layout' | 'header' | 'script' | 'statistics' | 'stream' | 'privacy' | 'size' | `packet-${number}` };
 export class CampaignReplayError extends Error {
   constructor(readonly phase: ReplayCheck['phase']) {
     super('Unsupported replay or unsafe recording');
@@ -280,12 +281,25 @@ function checkOrder(p: Buffer) {
 
 async function rewrite(input: Buffer, local: boolean, mission?: number, state?: ReplayCheck): Promise<Buffer> {
   const maxOutputLength = mission ? 4 * CAMPAIGN_LIMIT : LIMIT;
+  if (state) state.phase = 'empty';
+  check(input.length > 0);
+  if (state) state.phase = 'compression';
   const raw = await decompress(input, { maxOutputLength });
+  if (state) state.phase = 'header';
   check(raw.length >= 352 && raw.subarray(0,16).equals(Buffer.from('spring demofile\0')) &&
     raw.readUInt32LE(16) === 5 && raw.readUInt32LE(20) === 352);
   const header = Buffer.from(raw.subarray(0,352));
-  check(header.subarray(24,35).equals(Buffer.from('2026.09.03\0')));
-  header.fill(0,35,304);
+  if (state) {
+    state.phase = 'version';
+    check(supportedCampaignEngine(header));
+    // Never forward any part of a local build label to diagnostic clients.
+    header.fill(0,24,304);
+    header.write('2026.09.03',24,'ascii');
+    state.phase = 'layout';
+  } else {
+    check(header.subarray(24,35).equals(Buffer.from('2026.09.03\0')));
+    header.fill(0,35,304);
+  }
   let pos = 352 + raw.readUInt32LE(304);
   const end = pos + raw.readUInt32LE(308);
   check(pos > 352 && end > pos && end <= raw.length);

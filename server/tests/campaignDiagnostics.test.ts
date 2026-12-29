@@ -55,7 +55,7 @@ async function projection(path: string) {
 
 // Synthetic Recoil v5 demo. Both copies of the setup, chat and join packets
 // carry private markers. A redacted replay should still contain a game frame.
-function recording() {
+function recording(version = '2026.09.03') {
   const script = Buffer.from([
     '[game]', '{', `gametype=${gameType};`, `mapname=${mapName};`, `hostip=${marker};`,
     '[player0]', '{', `name=${marker};`, `accountid=${marker};`, 'team=0;', '}',
@@ -80,7 +80,7 @@ function recording() {
   }));
   const header = Buffer.alloc(352);
   header.write('spring demofile\0');
-  header.write('2026.09.03', 24);
+  header.write(version, 24);
   header.write(marker, 280);
   for (const [offset, value] of [[16, 5], [20, 352], [304, script.length], [308, stream.length],
     [328, 20], [332, 1], [336, 4], [340, 80], [348, 1]]) header.writeUInt32LE(value, offset);
@@ -165,7 +165,7 @@ it('keeps the campaign bearer independent even on mixed-case paths and rejects t
 
 it('exposes only selected campaign fields and a separately censored recording, leaving originals intact', async () => {
   await startServer();
-  const source = recording();
+  const source = recording('2026.09.03-12-gac51d0f HEAD');
   const id = await seed(source);
   const path = await reference();
   expect(await projection(path)).toEqual({
@@ -186,6 +186,8 @@ it('exposes only selected campaign fields and a separately censored recording, l
   expect(JSON.stringify([...res.headers])).not.toContain(marker);
   const bytes = gunzipSync(Buffer.from(await res.arrayBuffer()));
   expect(bytes.includes(marker)).toBe(false);
+  expect(bytes.includes('ac51d0f')).toBe(false);
+  expect(bytes.toString('latin1', 24, 35)).toEqual('2026.09.03\0');
   expect(bytes.includes('Pilot_1')).toBe(true);
   const start = 352 + bytes.readUInt32LE(304);
   const script = bytes.subarray(352, start);
@@ -238,7 +240,7 @@ it('keeps the review usable without leaking an unsupported replay or expired fee
   const path = await reference();
   const res = await get(path + '/replay');
   expect(res.status).toBe(422);
-  expect(res.headers.get('x-wr-replay-check')).toBe('header');
+  expect(res.headers.get('x-wr-replay-check')).toBe('compression');
   expect(res.headers.has('x-wr-replay')).toBe(false);
   expect(await res.text()).not.toContain(marker);
   vi.useFakeTimers({ toFake: ['Date'] });

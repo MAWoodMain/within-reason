@@ -1,3 +1,4 @@
+import { supportedCampaignEngine } from '../analyzer/campaignHeader.js';
 import { LAST_TOLL_MAPS } from '@within-reason/shared';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
@@ -41,7 +42,7 @@ export async function campaignOrders(input: Buffer, mission: number) {
   const raw = await decompress(input, { maxOutputLength: 4 * limit });
   check(raw.length >= 352 && raw.toString('latin1', 0, 16) === 'spring demofile\0' &&
     raw.readUInt32LE(16) === 5 && raw.readUInt32LE(20) === 352 &&
-    raw.toString('latin1', 24, 35) === '2026.09.03\0');
+    supportedCampaignEngine(raw));
   let pos = 352 + raw.readUInt32LE(304);
   const end = pos + raw.readUInt32LE(308);
   check(pos <= 352 + 256 * 1024 && pos < end && end <= raw.length);

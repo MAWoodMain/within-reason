@@ -65,7 +65,7 @@ export async function fetchCampaignReview(args, env = process.env, request = fet
     });
     if (response.status === 422) {
       const phase = response.headers.get('x-wr-replay-check');
-      const check = /^(?:header|script|statistics|stream|privacy|size|packet-\d{1,3})$/.test(phase) ? ' (' + phase + ')' : '';
+      const check = /^(?:empty|compression|version|layout|header|script|statistics|stream|privacy|size|packet-\d{1,3})$/.test(phase) ? ' (' + phase + ')' : '';
       reason = 'Campaign diagnostics unavailable. Unsupported recording' + check + '.';
     }
     if (response.status === 413) reason = 'Campaign diagnostics unavailable. Recording exceeds size limit.';

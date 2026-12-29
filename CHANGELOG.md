@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 15:22 UTC — Review hosted Last Toll games
+<!-- fix -->
+- Campaign reviews now recognise the replay format written by the patched game server and remove its build label from review copies.
+
 ## 2026-12-29 15:13 UTC — Campaign replay compatibility
 <!-- fix -->
 - Reviewers can inspect factory orders separately and open more dedicated server recordings, including solo defeats.
