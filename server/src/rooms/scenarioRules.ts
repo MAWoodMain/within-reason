@@ -9,6 +9,7 @@ import {
   RTD_MAX_PLAYERS,
   TD_DEFAULT_MOD_OPTIONS,
   TD_MAP_FILE_NAME,
+  TD_MAP_NAME,
   normalizeSiegeOptions,
   siegeModOptions,
   tdMapForLayout,
@@ -19,7 +20,7 @@ import {
   type StartPosType,
 } from '@within-reason/shared';
 import { RoomError, type CustomConfigPatch } from './roomModel.js';
-import { applyGlasswakeRules, validateGlasswakeConfig } from './glasswakeRules.js';
+import { GLASSWAKE_MAP_NAME, applyGlasswakeRules, validateGlasswakeConfig } from './glasswakeRules.js';
 import { ORDER_SIDE, LAST_TOLL_TITLE, applyLastTollRules, lastTollMap, validateLastTollConfig } from './lastTollRules.js';
 import { cloneMobaLockedAllyTeams, validateMobaPatch } from './mobaRules.js';
 import { applyRtdRules, rtdTitle, validateRtdConfig } from './rtdRules.js';
@@ -36,6 +37,7 @@ export type ModePhase = 'create' | 'edit' | 'launch';
 interface RoomRules {
   title?: (options: Options) => string;
   defaults?: Readonly<Options>;
+  defaultMap?: string;
   normalize?: (options: Options, explicit: Record<string, string | null>, phase: ModePhase) => Options;
   validate?: (config: CustomConfigPatch, options: Options, phase: ModePhase) => void;
   fixedTeams?: (options: Options) => CustomAllyTeamConfig[];
@@ -72,6 +74,7 @@ const rules: Record<CustomGameMode, RoomRules> = {
     teamCountLock: 'Tower Defense mode uses one ally team for defenders',
   },
   siege: {
+    defaultMap: TD_MAP_NAME,
     normalize: (options, _, phase) => phase === 'launch' ? siegeModOptions(options) : normalizeSiegeOptions(options),
     validate: validateSiegeSetup,
     fixedTeams: () => [{ allyTeamId: 0, name: 'Defenders', startBox: generateDefaultStartBox(0, 2) }],
@@ -83,6 +86,7 @@ const rules: Record<CustomGameMode, RoomRules> = {
     teamCountLock: 'Scavenger Siege requires Defenders and Scavengers',
   },
   glasswake: {
+    defaultMap: GLASSWAKE_MAP_NAME,
     title: () => 'Glasswake (Co-op)',
     normalize: applyGlasswakeRules,
     validate: validateGlasswakeConfig,
@@ -114,6 +118,21 @@ const rules: Record<CustomGameMode, RoomRules> = {
 
 export function roomRules(mode: CustomGameMode = 'standard'): RoomRules {
   return rules[mode];
+}
+
+// Keep explicit requests for locked maps visible to validation. The MOBA
+// and co-op TD tabs historically override the browser's previous selection.
+export function initialRoomMap(mode: CustomGameMode, requested: unknown, options: Options = {}): string {
+  const rule = roomRules(mode);
+  if (mode === 'moba') return MOBA_MAP_NAME;
+  if (mode === 'td') {
+    if (options.td_variant !== 'versus') return tdMapForLayout(options.td_layout).name;
+    if (requested == null) return tdMapForLayout('versus').name;
+    if (typeof requested !== 'string') throw new RoomError('TD_LOCKED', 'Invalid Versus map', 400);
+    return requested;
+  }
+  if (typeof requested === 'string' && requested.trim()) return requested.trim();
+  return rule.fixedMap?.(options)?.name ?? rule.defaultMap ?? 'Supreme Isthmus v2.1';
 }
 
 export function defaultRoomTitle(mode: CustomGameMode, options: Options, standard: string): string {

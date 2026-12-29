@@ -26,6 +26,7 @@ import {
   type CustomLaunchPlan,
   type InternalRoom,
 } from './roomModel.js';
+import { lastTollIndex } from './lastTollRules.js';
 import { SCAV_AI_NAME } from './scavRules.js';
 import { normalizeModeOptions, preservesPlayerNumbers } from './scenarioRules.js';
 import { buildMobaCommanderTweakDefs } from './mobaTweakDefs.js';
@@ -353,7 +354,7 @@ export function buildCustomLaunchPlan(room: InternalRoom, custom: CustomLobbyCon
     modOptions.lt_enemy_team = String(addWaveTeam('The Assessor', teams[0].teamLeader));
     // Fixed chapter positions are indexed by human team, not player number.
     // The last coordinate is always Cortex, including in a solo game.
-    const starts = LAST_TOLL_STARTS[Number(modOptions.lt_mission) - 1];
+    const starts = LAST_TOLL_STARTS[lastTollIndex(modOptions.lt_mission)];
     for (const team of teams) {
       team.startPos = { ...starts[team.allyTeamId === 1 ? LAST_TOLL_MAX_PLAYERS : team.teamId] };
     }

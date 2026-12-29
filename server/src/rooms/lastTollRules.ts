@@ -1,8 +1,8 @@
-import { LAST_TOLL_MAPS, LAST_TOLL_COMMANDER_ID, LAST_TOLL_MISSIONS } from '@within-reason/shared';
+import { LAST_TOLL_MAPS, LAST_TOLL_COMMANDER_ID, LAST_TOLL_CAMPAIGN } from '@within-reason/shared';
 import { type CustomConfigPatch, RoomError } from './roomModel.js';
 
 export const ORDER_SIDE = 'The Order of the Last Toll';
-export const LAST_TOLL_TITLE = 'The Forty-First Answer';
+export const LAST_TOLL_TITLE = LAST_TOLL_CAMPAIGN.title;
 const LAST_TOLL_LOCKED_OPTIONS = {
   lt_enabled: '1',
   deathmode: 'neverend',
@@ -10,20 +10,24 @@ const LAST_TOLL_LOCKED_OPTIONS = {
   quick_start: 'disabled',
 };
 
-export function lastTollMap(mission: unknown = '1') {
-  const index = LAST_TOLL_MISSIONS.findIndex(id => id === mission);
-  if (index < 0) throw new RoomError('LASTTOLL_LOCKED', 'Choose a campaign mission from 1 to 9');
-  return LAST_TOLL_MAPS[index];
+export function lastTollIndex(mission: unknown = LAST_TOLL_CAMPAIGN.missions[0]) {
+  const index = LAST_TOLL_CAMPAIGN.missions.findIndex(id => id === mission);
+  if (index < 0) throw new RoomError('LASTTOLL_LOCKED', `Choose a campaign mission from 1 to ${LAST_TOLL_CAMPAIGN.missions.length}`);
+  return index;
+}
+
+export function lastTollMap(mission?: unknown) {
+  return LAST_TOLL_MAPS[lastTollIndex(mission)];
 }
 
 export function applyLastTollRules(options: Record<string, string>): Record<string, string> {
   for (const key of Object.keys(options)) {
-    if (key !== 'lt_mission' && !Object.hasOwn(LAST_TOLL_LOCKED_OPTIONS, key)) {
+    if (key !== LAST_TOLL_CAMPAIGN.missionOption && !Object.hasOwn(LAST_TOLL_LOCKED_OPTIONS, key)) {
       throw new RoomError('LASTTOLL_LOCKED', 'Campaign rules are set by the selected mission');
     }
   }
-  options.lt_mission ??= '1';
-  lastTollMap(options.lt_mission);
+  const mission = options[LAST_TOLL_CAMPAIGN.missionOption] ??= LAST_TOLL_CAMPAIGN.missions[0];
+  lastTollIndex(mission);
   return Object.assign(options, LAST_TOLL_LOCKED_OPTIONS);
 }
 

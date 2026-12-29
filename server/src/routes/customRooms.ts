@@ -2,6 +2,7 @@ import {
   resolveStandardCustomMutators,
   resolveUnitSelection,
   buildForRoom,
+  withSkyfairUnits,
 } from '../mutators/roomArchives.js';
 import express, { type NextFunction, type Request, type Response } from 'express';
 
@@ -10,8 +11,6 @@ import {
   campaignForMode,
   CUSTOM_GAME_MODES,
   isCustomGameMode,
-  RTD_MAP_NAME,
-  tdMapForLayout,
 } from '@within-reason/shared';
 import type { CustomGameMode, RoomState } from '@within-reason/shared';
 
@@ -21,16 +20,13 @@ import { MapCatalogService, ModOptionsCatalogService } from '../catalog/index.js
 import { MutatorService } from '../mutators/index.js';
 import { MODE_PACK_IDS } from '../mutators/modePacks.js';
 import {
-  GLASSWAKE_MAP_NAME,
-  lastTollMap,
-  MOBA_MAP_NAME,
   RoomError,
   RoomManager,
 } from '../rooms/roomManager.js';
 import { BrowserSessionStore } from '../security/browserSessionStore.js';
 import { SessionCookieSigner } from '../security/sessionCookie.js';
 
-import { withSkyfairUnits } from '../mutators/roomArchives.js';
+import { initialRoomMap } from '../rooms/scenarioRules.js';
 
 export function registerCustomRoomRoutes({
   accounts,
@@ -137,24 +133,7 @@ export function registerCustomRoomRoutes({
       typeof req.body?.gameType === 'string' && req.body.gameType.trim()
         ? req.body.gameType.trim()
         : defaults.gameType;
-    const mapName =
-      gameMode === 'moba'
-        ? MOBA_MAP_NAME
-        : gameMode === 'td'
-          ? req.body?.modOptions?.td_variant === 'versus'
-            ? (req.body?.mapName ?? tdMapForLayout('versus').name)
-            : tdMapForLayout(req.body?.modOptions?.td_layout).name
-          : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
-            ? req.body.mapName.trim()
-            : gameMode === 'rtd'
-              ? RTD_MAP_NAME
-              : gameMode === 'lasttoll'
-                ? lastTollMap(req.body?.modOptions?.lt_mission).name
-                : gameMode === 'siege'
-                  ? 'Full Metal Plate 1.7'
-                  : gameMode === 'glasswake'
-                    ? GLASSWAKE_MAP_NAME
-                    : 'Supreme Isthmus v2.1';
+    const mapName = initialRoomMap(gameMode, req.body?.mapName, req.body?.modOptions ?? {});
 
     const selection = resolveUnitSelection(
       mutatorService,
