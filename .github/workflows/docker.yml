@@ -155,6 +155,11 @@ jobs:
           PIN: ${{ vars.DESKTOP_UPDATE_KEY }}
           ORIGIN: ${{ secrets.DESKTOP_DEFAULT_ORIGIN }}
         run: node desktop/scripts/stage-approved.cjs
+      - name: Check both embedded launchers in the verified Desktop installers
+        if: steps.revision.outputs.build == 'true'
+        # Older signed releases can still serve updates. New approvals must
+        # satisfy every requirement before being distributed with the image.
+        run: node desktop/scripts/check-helper.cjs ${{ needs.publish.result == 'success' && '--approved' || '--reuse' }}
 
       - name: Set up Docker Buildx
         if: steps.revision.outputs.build == 'true'
