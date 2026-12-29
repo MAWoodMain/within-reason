@@ -85,7 +85,7 @@ UNIT_DISPLAY_METADATA: Dict[str, Tuple[str, str, str, str]] = {
     "zzz_moba_turret_t2": ("Inner Turret", "building", "defense", "Tier 2 Inner Lane Turret — invulnerable while Outer Turret stands."),
     "zzz_moba_turret_t3": ("Inhibitor Turret", "building", "defense", "Tier 3 Inhibitor Turret guarding the base entrance."),
     "zzz_moba_turret_nexus": ("Nexus Turret", "building", "defense", "Twin Guardian Turret protecting the Nexus."),
-    "zzz_moba_ward": ("Stealth Ward", "building", "utility", "Perimeter camera ward — grants 720 sight & 780 radar over walls for 2:30 (max 3 active)."),
+    "zzz_moba_ward": ("Stealth Ward", "building", "utility", "Cloaked ward with 720 sight and 780 radar for 150s. Limit 3, or 4 for Vanguard Support."),
     # Lane Minions & Siege Ram
     "zzz_moba_minion_melee": ("Melee Minion", "unit", "ground", "Frontline armored lane brawler (3 per wave)."),
     "zzz_moba_minion_caster": ("Caster Minion", "unit", "ground", "Ranged arcane backline lane minion (3 per wave)."),

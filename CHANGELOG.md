@@ -2,6 +2,15 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 00:17 UTC — Three new MOBA champions
+<!-- feature -->
+- Finish wounded enemies with Reaper, blink into battle with Tempest or rally your team with Marshal. All three can level up to 10 and play alongside bots.
+- Hover over any of the seven portraits to compare abilities and mana costs. Circles on the ground show which areas spells hit and when Icefall will land.
+- Auto-attacks no longer interrupt D-Gun aiming. Arcane Reactor now reduces its cooldown, and combat experience no longer wipes out bonus health.
+- Leveling up now preserves buffs, slows, assists and weapon cooldowns. Respawns retry if blocked, and dying no longer resets the D-Gun.
+- Stealth Wards hide from enemy sight and radar. Cancelling a new ward no longer removes your oldest one.
+- Fixed clicks on hidden controls, shop feedback and bots getting stuck recalling for items they could not afford.
+
 ## 2026-12-28 23:49 UTC — Familiar building order for extra factions
 <!-- fix -->
 - The classic build menu now puts Dust Column and Order buildings in the same relative order as their vanilla equivalents. The categorized grid keeps its existing layout.

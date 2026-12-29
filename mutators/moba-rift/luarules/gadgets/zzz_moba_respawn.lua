@@ -33,6 +33,7 @@ if gadgetHandler:IsSyncedCode() then
 	local FOUNTAIN_HEAL_FRACTION = 0.08
 	local FOUNTAIN_ENERGY_TICK = 40
 	local FOUNTAIN_LASER_DAMAGE = 600
+	local CLASS_DGUN_SLOT = 2 -- Common to every MOBA class and level
 
 	local SIDE_LABELS = {
 		[0] = "Blue",
@@ -63,6 +64,11 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	local function getPendingDgunReload(teamID)
+		local entry = pendingRespawns[teamID]
+		return entry and entry.dgunReload
+	end
+
 	local function getMoba()
 		if not moba then
 			moba = GG.Moba
@@ -70,6 +76,7 @@ if gadgetHandler:IsSyncedCode() then
 		if moba and moba.active then
 			if moba.AdjustPendingRespawnGold ~= adjustPendingRespawnGold then
 				moba.AdjustPendingRespawnGold = adjustPendingRespawnGold
+				moba.GetPendingDgunReload = getPendingDgunReload
 			end
 			return moba
 		end
@@ -348,6 +355,10 @@ if gadgetHandler:IsSyncedCode() then
 			return
 		end
 		if m.IsEvolvingUnit and m.IsEvolvingUnit(unitID) then
+			local target = m.GetEvolutionTarget and m.GetEvolutionTarget(unitID)
+			if target then
+				recentDamagers[target] = damagers
+			end
 			return
 		end
 		if not isVisibleTeam(m, unitTeam) then
@@ -435,6 +446,8 @@ if gadgetHandler:IsSyncedCode() then
 			defName = defName,
 			side = vicSide or 0,
 			savedGold = savedGold,
+			dgunReload = cp.moba_class_commander and Spring.GetUnitWeaponState
+				and Spring.GetUnitWeaponState(unitID, CLASS_DGUN_SLOT, "reloadFrame"),
 		}
 		Spring.SetTeamRulesParam(unitTeam, "moba_respawn_frame", respawnFrame, PUBLIC_PARAM)
 
@@ -490,8 +503,6 @@ if gadgetHandler:IsSyncedCode() then
 			for i = 1, #readyTeams do
 				local teamID = readyTeams[i]
 				local entry = pendingRespawns[teamID]
-				pendingRespawns[teamID] = nil
-				Spring.SetTeamRulesParam(teamID, "moba_respawn_frame", 0, PUBLIC_PARAM)
 
 				if Spring.SetTeamResource then
 					Spring.SetTeamResource(teamID, "ms", 25000)
@@ -514,6 +525,8 @@ if gadgetHandler:IsSyncedCode() then
 						local facing = (side == 0) and 2 or 0
 						local newUnitID = Spring.CreateUnit(defName, sx, sy, sz, facing, teamID)
 						if newUnitID then
+							pendingRespawns[teamID] = nil
+							Spring.SetTeamRulesParam(teamID, "moba_respawn_frame", 0, PUBLIC_PARAM)
 							if type(m.ApplyCommanderBaseline) == "function" then
 								pcall(m.ApplyCommanderBaseline, newUnitID)
 							end
@@ -526,6 +539,9 @@ if gadgetHandler:IsSyncedCode() then
 							if type(m.ApplyChampionAndItemsToUnit) == "function" then
 								pcall(m.ApplyChampionAndItemsToUnit, newUnitID, teamID)
 							end
+							if entry.dgunReload and m.RestoreCommanderReload then
+								m.RestoreCommanderReload(newUnitID, CLASS_DGUN_SLOT, entry.dgunReload)
+							end
 							if SendToUnsynced then
 								SendToUnsynced("MobaCenterCamera", teamID, newUnitID, sx, sy, sz)
 							end
@@ -533,6 +549,11 @@ if gadgetHandler:IsSyncedCode() then
 					end
 				else
 					Spring.Echo("[MOBA Respawn] Missing Commander UnitDef '" .. tostring(defName) .. "' for team " .. tostring(teamID))
+				end
+				-- A blocked spawn or temporary unit limit must not strand a player.
+				if pendingRespawns[teamID] then
+					entry.frame = frame + 30
+					Spring.SetTeamRulesParam(teamID, "moba_respawn_frame", entry.frame, PUBLIC_PARAM)
 				end
 			end
 		end

@@ -1122,7 +1122,7 @@
       "name": "Stealth Ward",
       "kind": "building",
       "category": "utility",
-      "description": "Perimeter camera ward \u2014 grants 720 sight & 780 radar over walls for 2:30 (max 3 active).",
+      "description": "Cloaked ward with 720 sight and 780 radar for 150s. Limit 3, or 4 for Vanguard Support.",
       "files": [
         "objects3d/zzz_moba_ward.s3o",
         "unittextures/zzz_moba_ward_1.png",

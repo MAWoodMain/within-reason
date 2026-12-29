@@ -204,7 +204,7 @@
       "zzz_moba_turret_t1": "Tier 1 Outer Lane Turret with early-game Turret Plating.",
       "zzz_moba_turret_t2": "Tier 2 Inner Lane Turret \u2014 invulnerable while Outer Turret stands.",
       "zzz_moba_turret_t3": "Tier 3 Inhibitor Turret guarding the base entrance.",
-      "zzz_moba_ward": "Perimeter camera ward \u2014 grants 720 sight & 780 radar over walls for 2:30 (max 3 active).",
+      "zzz_moba_ward": "Cloaked ward with 720 sight and 780 radar for 150s. Limit 3, or 4 for Vanguard Support.",
       "zzz_moba_wolf_big": "Two-headed shadow alpha wolf leading the Murk Wolf camp.",
       "zzz_moba_wolf_small": "Fast shadow pack wolf."
     }

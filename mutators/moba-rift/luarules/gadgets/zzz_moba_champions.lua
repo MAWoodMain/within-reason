@@ -5,7 +5,7 @@ function gadget:GetInfo()
 		author = "Within Reason",
 		date = "2026",
 		license = "GNU GPL, v2 or later",
-		layer = 20,
+		layer = 0, -- after MOBA core (-50), before BAR applies attributes (+1)
 		enabled = true,
 	}
 end
@@ -20,162 +20,6 @@ if gadgetHandler:IsSyncedCode() then
 	local PUBLIC_PARAM = { public = true }
 
 	local SRC_CLASS = "moba_class"
-	local SRC_ABILITY_Q = "moba_ability_q"
-	local SRC_ABILITY_W = "moba_ability_w"
-	local SRC_SLOW = "moba_slow"
-
-	local FALLBACK_CONFIG = {
-		dgunUnlockLevel = 4,
-		dgunLevelScalePerLevel = 0.14,
-		dgunMitigation = {
-			structure = 0.15,
-			epic = 0.40,
-			minion = 0.75,
-			commander = 1.0,
-		},
-		recallChannelSeconds = 6.0,
-		shopFountainBonusRadius = 80,
-		commandIds = {
-			q = 34501,
-			w = 34502,
-			recall = 34503,
-		},
-		classOrder = {
-			"marksman",
-			"juggernaut",
-			"mage",
-			"support",
-		},
-		classes = {
-			marksman = {
-				id = "marksman",
-				name = "Marksman",
-				stats = {
-					rangeMult = 1.18,
-					damageMult = 1.15,
-					speedMult = 1.08,
-					healthMult = 0.85,
-				},
-				abilities = {
-					q = {
-						id = "overclock",
-						name = "Overclock",
-						cooldown = 10.0,
-						manaCost = 140,
-						duration = 4.0,
-						reloadMult = 0.65,
-					},
-					w = {
-						id = "tactical_dash",
-						name = "Tactical Dash",
-						cooldown = 14.0,
-						manaCost = 180,
-						duration = 2.2,
-						speedMult = 1.85,
-						maxAccMult = 2.0,
-						turnRateMult = 1.6,
-					},
-				},
-			},
-			juggernaut = {
-				id = "juggernaut",
-				name = "Juggernaut",
-				stats = {
-					healthMult = 1.35,
-					hpRegenFlat = 25,
-					rangeMult = 0.95,
-					speedMult = 0.95,
-				},
-				abilities = {
-					q = {
-						id = "seismic_slam",
-						name = "Seismic Slam",
-						cooldown = 10.0,
-						manaCost = 150,
-						damage = 260,
-						levelScale = 0.12,
-						radius = 220,
-						slowMult = 0.65,
-						slowDuration = 2.5,
-					},
-					w = {
-						id = "iron_bastion",
-						name = "Iron Bastion",
-						cooldown = 16.0,
-						manaCost = 200,
-						duration = 3.5,
-						damageReduction = 0.45,
-						speedMult = 1.20,
-					},
-				},
-			},
-			mage = {
-				id = "mage",
-				name = "Battle Mage",
-				stats = {
-					manaStorageFlat = 450,
-					manaRegenFlat = 18,
-					reloadMult = 0.82,
-					healthMult = 0.88,
-				},
-				abilities = {
-					q = {
-						id = "arcane_nova",
-						name = "Arcane Nova",
-						cooldown = 9.0,
-						manaCost = 180,
-						damage = 320,
-						levelScale = 0.13,
-						radius = 280,
-					},
-					w = {
-						id = "phase_blink",
-						name = "Phase Blink",
-						cooldown = 15.0,
-						manaCost = 220,
-						distance = 260,
-					},
-				},
-			},
-			support = {
-				id = "support",
-				name = "Vanguard Support",
-				stats = {
-					healthMult = 1.15,
-					manaRegenFlat = 15,
-					extraMaxWards = 1,
-					damageMult = 0.90,
-				},
-				abilities = {
-					q = {
-						id = "nano_mend_pulse",
-						name = "Nano-Mend Pulse",
-						cooldown = 11.0,
-						manaCost = 160,
-						healMaxHpPct = 0.18,
-						radius = 420,
-					},
-					w = {
-						id = "aegis_barrier",
-						name = "Aegis Barrier",
-						cooldown = 16.0,
-						manaCost = 200,
-						duration = 3.5,
-						radius = 420,
-						damageReduction = 0.35,
-						speedMult = 1.25,
-					},
-				},
-			},
-		},
-		items = {
-			mana_reactor = {
-				stats = {
-					manaStorageFlat = 600,
-				},
-			},
-		},
-	}
 
 	local S = {
 		active = false,
@@ -184,7 +28,7 @@ if gadgetHandler:IsSyncedCode() then
 		gaiaTeamID = -1,
 		moba = nil,
 		hookedMoba = nil,
-		cfg = FALLBACK_CONFIG,
+		cfg = nil,
 		cmdQ = 34501,
 		cmdW = 34502,
 		cmdRecall = 34503,
@@ -204,12 +48,13 @@ if gadgetHandler:IsSyncedCode() then
 		cdWEndFrame = {},
 		recallCancelCdEnd = {},
 		activeRecalls = {},
+		pendingXpReset = {},
 		tempAttrBuffs = {}, -- [unitID] = { [source] = { expireFrame, unitAttrs, weaponAttrs } }
-		damageReductionBuffs = {}, -- [unitID] = { frac, expireFrame }
+		storms = {}, -- [teamID] = { frame, unitID, x, y, z, ability, level }
 		lastNotifyFrame = {}, -- [teamID .. ":" .. key] = frame
 		teamBaseEnergyStorage = {},
 		lastAppliedManaBonus = {},
-		aiPickIdxBySide = { [0] = 0, [1] = 0 },
+		aiPickIdxBySide = nil,
 	}
 
 	local function sortedKeys(tbl)
@@ -225,15 +70,10 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function loadConfig()
-		local ok, loaded = pcall(VFS.Include, "luarules/configs/moba_champions_and_items.lua")
-		if ok and type(loaded) == "table" and type(loaded.classes) == "table" then
-			S.cfg = loaded
-		else
-			S.cfg = FALLBACK_CONFIG
-		end
-
+		-- Use the same packaged roster and ability values as the HUD.
+		S.cfg = VFS.Include("luarules/configs/moba_champions_and_items.lua")
 		local modOpts = (Spring.GetModOptions and Spring.GetModOptions()) or {}
-		local cmdIds = (type(S.cfg.commandIds) == "table") and S.cfg.commandIds or FALLBACK_CONFIG.commandIds
+		local cmdIds = S.cfg.commandIds
 		S.cmdQ = tonumber(cmdIds.q) or 34501
 		S.cmdW = tonumber(cmdIds.w) or 34502
 		S.cmdRecall = tonumber(cmdIds.recall) or 34503
@@ -354,15 +194,7 @@ if gadgetHandler:IsSyncedCode() then
 		if type(classId) ~= "string" then
 			return nil
 		end
-		local classes = S.cfg.classes or FALLBACK_CONFIG.classes
-		return classes[classId] or FALLBACK_CONFIG.classes[classId]
-	end
-
-	local function getClassOrder()
-		if type(S.cfg.classOrder) == "table" and #S.cfg.classOrder > 0 then
-			return S.cfg.classOrder
-		end
-		return FALLBACK_CONFIG.classOrder
+		return S.cfg.classes[classId]
 	end
 
 	local function notifyTeamThrottled(teamID, key, message, throttleFrames)
@@ -536,7 +368,7 @@ if gadgetHandler:IsSyncedCode() then
 		if Spring.GetTeamRulesParam then
 			local itemsStr = Spring.GetTeamRulesParam(teamID, "moba_items")
 			if type(itemsStr) == "string" and itemsStr ~= "" then
-				local itemsCfg = S.cfg.items or FALLBACK_CONFIG.items
+				local itemsCfg = S.cfg.items
 				local total = 0
 				for itemId in string.gmatch(itemsStr, "[^,]+") do
 					local def = itemsCfg and itemsCfg[itemId]
@@ -736,7 +568,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local function applyTempAttrBuff(unitID, source, durationFrames, unitAttrs, weaponAttrs)
+	local function applyTempAttrBuff(unitID, source, durationFrames, unitAttrs, weaponAttrs, damageReduction)
 		if not isUnitAlive(unitID) then
 			return
 		end
@@ -790,23 +622,7 @@ if gadgetHandler:IsSyncedCode() then
 			expireFrame = expireFrame,
 			unitAttrs = unitAttrs,
 			weaponAttrs = weaponAttrs,
-		}
-	end
-
-	local function applyDamageReduction(unitID, frac, durationFrames)
-		if not isUnitAlive(unitID) then
-			return
-		end
-		local curFrame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
-		local expireFrame = curFrame + math.max(1, math.floor(durationFrames + 0.5))
-		local existing = S.damageReductionBuffs[unitID]
-		if existing and existing.expireFrame > curFrame and (existing.frac or 0) > frac then
-			existing.expireFrame = math.max(existing.expireFrame, expireFrame)
-			return
-		end
-		S.damageReductionBuffs[unitID] = {
-			frac = frac,
-			expireFrame = expireFrame,
+			damageReduction = damageReduction,
 		}
 	end
 
@@ -961,6 +777,12 @@ if gadgetHandler:IsSyncedCode() then
 		if isMobaStructure(m, uid) then
 			return false
 		end
+		local udid = Spring.GetUnitDefID and Spring.GetUnitDefID(uid)
+		local ud = udid and UnitDefs and UnitDefs[udid]
+		local cp = ud and ud.customParams
+		if cp and (tostring(cp.moba_structure) == "1" or cp.moba_role == "scuttle_shrine") then
+			return false
+		end
 		local uTeam = Spring.GetUnitTeam and Spring.GetUnitTeam(uid)
 		if uTeam == nil or uTeam == casterTeam then
 			return false
@@ -971,201 +793,173 @@ if gadgetHandler:IsSyncedCode() then
 		return true
 	end
 
-	local function executeClassAbility(teamID, comID, classId, slot, ab)
-		local m = S.moba
-		local cx, cy, cz = getUnitPos(comID)
-		if not cx or not cz then
-			return false
+	local function healCommander(uid, fraction)
+		if not isUnitAlive(uid) then
+			return
 		end
-		cy = cy or ((Spring.GetGroundHeight and Spring.GetGroundHeight(cx, cz)) or 0)
-
-		if classId == "marksman" and slot == "q" then
-			local durFrames = math.floor((tonumber(ab.duration) or 4.0) * SIM_FPS + 0.5)
-			local reloadMult = tonumber(ab.reloadMult) or 0.65
-			applyTempAttrBuff(comID, SRC_ABILITY_Q, durFrames, nil, { reloadTime = reloadMult })
-			spawnFx("commander-levelup", cx, cy + 16, cz)
-			spawnFx("energyshards1", cx, cy + 16, cz)
-			setCastFeedback(teamID, "Overclock Active!")
-			return true
+		local hp, maxHp = Spring.GetUnitHealth(uid)
+		if hp and hp > 0 and maxHp then
+			Spring.SetUnitHealth(uid, math.min(maxHp, hp + maxHp * fraction))
+			local x, y, z = getUnitPos(uid)
+			spawnFx("heal", x, (y or 0) + 16, z)
+			spawnFx("sparklegreen", x, (y or 0) + 16, z)
 		end
+	end
 
-		if classId == "marksman" and slot == "w" then
-			local durFrames = math.floor((tonumber(ab.duration) or 2.2) * SIM_FPS + 0.5)
-			applyTempAttrBuff(comID, SRC_ABILITY_W, durFrames, {
-				speed = tonumber(ab.speedMult) or 1.85,
-				maxAcc = tonumber(ab.maxAccMult) or 2.0,
-				turnRate = tonumber(ab.turnRateMult) or 1.6,
-			}, nil)
-			spawnFx("commander-levelup", cx, cy + 12, cz)
-			spawnFx("energyshards1", cx, cy + 12, cz)
-			setCastFeedback(teamID, "Tactical Dash!")
-			return true
-		end
-
-		if classId == "juggernaut" and slot == "q" then
-			local comLevel = getTeamLevel(teamID)
-			local baseDmg = tonumber(ab.damage) or 260
-			local lvlScale = tonumber(ab.levelScale) or 0.12
-			local dmg = baseDmg * (1.0 + math.max(0, comLevel - 1) * lvlScale)
-			local radius = tonumber(ab.radius) or 220
-			local slowMult = tonumber(ab.slowMult) or 0.65
-			local slowFrames = math.floor((tonumber(ab.slowDuration) or 2.5) * SIM_FPS + 0.5)
-
-			if Spring.GetUnitsInCylinder then
-				local nearby = Spring.GetUnitsInCylinder(cx, cz, radius) or {}
-				table.sort(nearby)
-				for i = 1, #nearby do
-					local uid = nearby[i]
-					if isEnemyNonStructureTarget(m, teamID, comID, uid) then
-						if Spring.AddUnitDamage then
-							pcall(Spring.AddUnitDamage, uid, dmg, 0, comID)
-						end
-						if isUnitAlive(uid) then
-							applyTempAttrBuff(uid, SRC_SLOW, slowFrames, { speed = slowMult }, nil)
-						end
-					end
-				end
-			end
-			spawnFx("shockwaveceg", cx, cy + 12, cz)
-			spawnFx("juno-explo", cx, cy + 12, cz)
-			setCastFeedback(teamID, "Seismic Slam!")
-			return true
-		end
-
-		if classId == "juggernaut" and slot == "w" then
-			local durFrames = math.floor((tonumber(ab.duration) or 3.5) * SIM_FPS + 0.5)
-			local dr = tonumber(ab.damageReduction) or 0.45
-			local spd = tonumber(ab.speedMult) or 1.20
-			applyDamageReduction(comID, dr, durFrames)
-			applyTempAttrBuff(comID, SRC_ABILITY_W, durFrames, { speed = spd }, nil)
-			spawnFx("commander-levelup", cx, cy + 16, cz)
-			spawnFx("energyshards1", cx, cy + 16, cz)
-			setCastFeedback(teamID, "Iron Bastion!")
-			return true
-		end
-
-		if classId == "mage" and slot == "q" then
-			local comLevel = getTeamLevel(teamID)
-			local baseDmg = tonumber(ab.damage) or 320
-			local lvlScale = tonumber(ab.levelScale) or 0.13
-			local dmg = baseDmg * (1.0 + math.max(0, comLevel - 1) * lvlScale)
-			local radius = tonumber(ab.radius) or 280
-
-			if Spring.GetUnitsInCylinder then
-				local nearby = Spring.GetUnitsInCylinder(cx, cz, radius) or {}
-				table.sort(nearby)
-				for i = 1, #nearby do
-					local uid = nearby[i]
-					if isEnemyNonStructureTarget(m, teamID, comID, uid) then
-						if Spring.AddUnitDamage then
-							pcall(Spring.AddUnitDamage, uid, dmg, 0, comID)
-						end
-					end
-				end
-			end
-			spawnFx("juno-explo", cx, cy + 16, cz)
-			spawnFx("energyshards1", cx, cy + 16, cz)
-			local ringR = radius * 0.55
-			spawnFx("energyshards1", cx + ringR, cy + 14, cz)
-			spawnFx("energyshards1", cx - ringR, cy + 14, cz)
-			spawnFx("energyshards1", cx, cy + 14, cz + ringR)
-			spawnFx("energyshards1", cx, cy + 14, cz - ringR)
-			setCastFeedback(teamID, "Arcane Nova!")
-			return true
-		end
-
-		if classId == "mage" and slot == "w" then
-			local dist = tonumber(ab.distance) or 260
-			local dx, dz = 0, 0
-			if Spring.GetUnitDirection then
-				local vx, _, vz = Spring.GetUnitDirection(comID)
-				if vx and vz then
-					local len = math.sqrt(vx * vx + vz * vz)
-					if len > 0.001 then
-						dx, dz = vx / len, vz / len
-					end
-				end
-			end
-			if dx == 0 and dz == 0 and Spring.GetUnitHeading then
-				local h = Spring.GetUnitHeading(comID)
-				if h then
-					local rad = h * (math.pi / 32768)
-					dx = math.sin(rad)
-					dz = math.cos(rad)
-				end
-			end
-			if dx == 0 and dz == 0 then
-				local side = m and m.GetSideForTeam and m.GetSideForTeam(teamID) or 0
-				dx = (side == 0) and 0.70710678 or -0.70710678
-				dz = (side == 0) and -0.70710678 or 0.70710678
-			end
-
-			local mapW = (Game and Game.mapSizeX) or 8192
-			local mapH = (Game and Game.mapSizeZ) or 8192
-			local nx = math.max(128, math.min(mapW - 128, cx + dx * dist))
-			local nz = math.max(128, math.min(mapH - 128, cz + dz * dist))
-			local ny = (Spring.GetGroundHeight and Spring.GetGroundHeight(nx, nz)) or cy
-
-			spawnFx("commander-spawn", cx, cy + 14, cz)
-			spawnFx("energyshards1", cx, cy + 14, cz)
-			if Spring.SetUnitPosition then
-				pcall(Spring.SetUnitPosition, comID, nx, nz)
-			end
-			if Spring.SetUnitVelocity then
-				pcall(Spring.SetUnitVelocity, comID, 0, 0, 0)
-			end
-			if Spring.GiveOrderToUnit and CMD and CMD.STOP then
-				pcall(Spring.GiveOrderToUnit, comID, CMD.STOP, {}, 0)
-			end
-			spawnFx("commander-spawn", nx, ny + 14, nz)
-			spawnFx("energyshards1", nx, ny + 14, nz)
-			setCastFeedback(teamID, "Phase Blink!")
-			return true
-		end
-
-		if classId == "support" and slot == "q" then
-			local radius = tonumber(ab.radius) or 420
-			local healFrac = tonumber(ab.healMaxHpPct) or 0.18
-			local allies = getAlliedCommandersInRadius(teamID, comID, cx, cz, radius)
-			for i = 1, #allies do
-				local uid = allies[i]
-				if Spring.GetUnitHealth and Spring.SetUnitHealth then
+	local function applyAreaDamage(teamID, comID, ab, level, x, y, z)
+		local nearby = Spring.GetUnitsInCylinder(x, z, ab.radius) or {}
+		table.sort(nearby)
+		local base = ab.damage * (1 + (level - 1) * ab.levelScale)
+		local hits = 0
+		for i = 1, #nearby do
+			local uid = nearby[i]
+			if isEnemyNonStructureTarget(S.moba, teamID, comID, uid) then
+				local damage = base
+				if ab.missingHpBonus then
 					local hp, maxHp = Spring.GetUnitHealth(uid)
 					if hp and maxHp and maxHp > 0 then
-						Spring.SetUnitHealth(uid, math.min(maxHp, hp + maxHp * healFrac))
+						local missing = 1 - math.max(0, math.min(1, hp / maxHp))
+						damage = damage * (1 + missing * ab.missingHpBonus)
 					end
 				end
-				local ax, ay, az = getUnitPos(uid)
-				if ax and az then
-					spawnFx("heal", ax, (ay or 0) + 16, az)
-					spawnFx("sparklegreen", ax, (ay or 0) + 16, az)
+				Spring.AddUnitDamage(uid, damage, 0, comID)
+				hits = hits + 1
+				if ab.slowMult and isUnitAlive(uid) then
+					applyTempAttrBuff(uid, "moba_" .. ab.id, ab.slowDuration * SIM_FPS, { speed = ab.slowMult })
+				end
+				-- A kill can award XP and replace the caster during this very loop.
+				if not isUnitAlive(comID) then
+					comID = findLivingCommanderForTeam(teamID)
+					if not comID then
+						break
+					end
 				end
 			end
-			setCastFeedback(teamID, "Nano-Mend Pulse!")
-			return true
 		end
+		if ab.maxHealTargets and hits > 0 then
+			healCommander(comID, math.min(ab.maxHealTargets, hits) * ab.healMaxHpPct)
+		end
+		spawnFx("shockwaveceg", x, y + 12, z)
+		if ab.id == "seismic_slam" or ab.id == "arcane_nova" then
+			spawnFx("juno-explo", x, y + 16, z)
+		end
+		if ab.id == "arcane_nova" or ab.id == "icefall" then
+			local r = ab.radius * 0.55
+			spawnFx("energyshards1", x, y + 16, z)
+			spawnFx("energyshards1", x + r, y + 14, z)
+			spawnFx("energyshards1", x - r, y + 14, z)
+			spawnFx("energyshards1", x, y + 14, z + r)
+			spawnFx("energyshards1", x, y + 14, z - r)
+		end
+	end
 
-		if classId == "support" and slot == "w" then
-			local radius = tonumber(ab.radius) or 420
-			local durFrames = math.floor((tonumber(ab.duration) or 3.5) * SIM_FPS + 0.5)
-			local dr = tonumber(ab.damageReduction) or 0.35
-			local spd = tonumber(ab.speedMult) or 1.25
-			local allies = getAlliedCommandersInRadius(teamID, comID, cx, cz, radius)
-			for i = 1, #allies do
-				local uid = allies[i]
-				applyDamageReduction(uid, dr, durFrames)
-				applyTempAttrBuff(uid, SRC_ABILITY_W, durFrames, { speed = spd }, nil)
-				local ax, ay, az = getUnitPos(uid)
-				if ax and az then
-					spawnFx("commander-levelup", ax, (ay or 0) + 14, az)
-					spawnFx("energyshards1", ax, (ay or 0) + 14, az)
+	local function tickStorms(frame)
+		if not next(S.storms) then
+			return
+		end
+		for _, teamID in ipairs(sortedKeys(S.storms)) do
+			local storm = S.storms[teamID]
+			if storm and frame >= storm.frame then
+				S.storms[teamID] = nil
+				if isUnitAlive(storm.unitID) then
+					applyAreaDamage(teamID, storm.unitID, storm.ability, storm.level, storm.x, storm.y, storm.z)
 				end
 			end
-			setCastFeedback(teamID, "Aegis Barrier!")
-			return true
+		end
+	end
+
+	local function forwardPoint(comID, x, z, distance)
+		local dx, dz
+		if Spring.GetUnitDirection then
+			local vx, _, vz = Spring.GetUnitDirection(comID)
+			local len = vx and vz and math.sqrt(vx * vx + vz * vz)
+			if len and len > 0.001 then
+				dx, dz = vx / len, vz / len
+			end
+		end
+		if not dx then
+			local heading = Spring.GetUnitHeading and Spring.GetUnitHeading(comID) or 0
+			local angle = heading * (math.pi / 32768)
+			dx, dz = math.sin(angle), math.cos(angle)
+		end
+		local nx = math.max(16, math.min(Game.mapSizeX - 16, x + dx * distance))
+		local nz = math.max(16, math.min(Game.mapSizeZ - 16, z + dz * distance))
+		return nx, Spring.GetGroundHeight(nx, nz), nz
+	end
+
+	local function blink(comID, x, y, z, nx, ny, nz)
+		-- Test only the landing site so blinks still cross walls.
+		if (nx - x)^2 + (nz - z)^2 < 1 then
+			return false
+		end
+		if Spring.TestMoveOrder and not Spring.TestMoveOrder(Spring.GetUnitDefID(comID), nx, ny, nz) then
+			return false
+		end
+		if Spring.SetUnitPosition(comID, nx, nz) == false then
+			return false
+		end
+		if Spring.SetUnitVelocity then
+			Spring.SetUnitVelocity(comID, 0, 0, 0)
+		end
+		if Spring.GiveOrderToUnit and CMD and CMD.STOP then
+			-- AllowCommand may reject a nested order; the blink itself already succeeded.
+			pcall(Spring.GiveOrderToUnit, comID, CMD.STOP, {}, 0)
+		end
+		spawnFx("commander-spawn", x, y + 14, z)
+		spawnFx("energyshards1", x, y + 14, z)
+		spawnFx("commander-spawn", nx, ny + 14, nz)
+		spawnFx("energyshards1", nx, ny + 14, nz)
+		return true
+	end
+
+	local function executeClassAbility(teamID, comID, classId, slot, ab)
+		local x, y, z = getUnitPos(comID)
+		if not x or not z then
+			return false
+		end
+		if ab.distance then
+			local nx, ny, nz = forwardPoint(comID, x, z, ab.distance)
+			if ab.kind == "blink" and not blink(comID, x, y, z, nx, ny, nz) then
+				setCastFeedback(teamID, "Blink destination blocked!")
+				return false
+			end
+			x, y, z = nx, ny, nz
 		end
 
-		return false
+		if ab.radius and SendToUnsynced then
+			SendToUnsynced("moba_cast_ring", teamID, classId, slot, x, z)
+		end
+		if ab.delay then
+			-- Snapshot the aim and level. Targets can move in or out until impact.
+			S.storms[teamID] = {
+				frame = Spring.GetGameFrame() + math.floor(ab.delay * SIM_FPS + 0.5),
+				unitID = comID, level = getTeamLevel(teamID), ability = ab,
+				x = x, y = y, z = z,
+			}
+			spawnFx("energyshards1", x, y + 14, z)
+		elseif ab.damage then
+			applyAreaDamage(teamID, comID, ab, getTeamLevel(teamID), x, y, z)
+		elseif ab.kind == "ally_heal" then
+			for _, uid in ipairs(getAlliedCommandersInRadius(teamID, comID, x, z, ab.radius)) do
+				healCommander(uid, ab.healMaxHpPct)
+			end
+		elseif ab.kind == "buff" or ab.kind == "ally_buff" then
+			local targets = ab.kind == "ally_buff" and getAlliedCommandersInRadius(teamID, comID, x, z, ab.radius) or { comID }
+			-- Key by ability, not slot. A teammate's Rally must not replace Overclock.
+			local source = "moba_" .. ab.id
+			local attrs = { speed = ab.speedMult, maxAcc = ab.maxAccMult, turnRate = ab.turnRateMult }
+			local weapons = { reloadTime = ab.reloadMult }
+			for _, uid in ipairs(targets) do
+				applyTempAttrBuff(uid, source, ab.duration * SIM_FPS, attrs, weapons, ab.damageReduction)
+				local ax, ay, az = getUnitPos(uid)
+				spawnFx("commander-levelup", ax, (ay or 0) + 14, az)
+				spawnFx("energyshards1", ax, (ay or 0) + 14, az)
+			end
+		elseif ab.kind ~= "blink" then
+			return false
+		end
+		setCastFeedback(teamID, ab.name .. "!")
+		return true
 	end
 
 	local function castClassAbility(teamID, slot)
@@ -1212,13 +1006,11 @@ if gadgetHandler:IsSyncedCode() then
 			end
 		end
 
+		if not executeClassAbility(teamID, comID, classId, slot, ab) then
+			return false
+		end
 		if S.activeRecalls[teamID] then
 			cancelRecall(teamID, "cast")
-		end
-
-		local okCast = executeClassAbility(teamID, comID, classId, slot, ab)
-		if not okCast then
-			return false
 		end
 
 		if manaCost > 0 and Spring.UseTeamResource then
@@ -1240,8 +1032,9 @@ if gadgetHandler:IsSyncedCode() then
 		cdMap[teamID] = endFrame
 
 		if Spring.SetTeamRulesParam then
-			local paramKey = (slot == "q") and "moba_cd_q_frame" or "moba_cd_w_frame"
-			Spring.SetTeamRulesParam(teamID, paramKey, endFrame, PUBLIC_PARAM)
+			local param = "moba_cd_" .. slot
+			Spring.SetTeamRulesParam(teamID, param .. "_frame", endFrame, PUBLIC_PARAM)
+			Spring.SetTeamRulesParam(teamID, param .. "_duration", cdFrames, PUBLIC_PARAM)
 		end
 		return true
 	end
@@ -1290,7 +1083,13 @@ if gadgetHandler:IsSyncedCode() then
 
 	local function autoPickAiClasses()
 		local m = S.moba
-		local order = getClassOrder()
+		local order = S.cfg.classOrder
+		if not S.aiPickIdxBySide then
+			-- Synced RNG runs once per match. Offset the two sides so a five-slot
+			-- team limit never permanently excludes the last two classes.
+			local start = math.random(#order) - 1
+			S.aiPickIdxBySide = { [0] = start, [1] = start + math.floor(#order / 2) }
+		end
 		local teams = getAllVisibleTeams()
 		for i = 1, #teams do
 			local tid = teams[i]
@@ -1382,39 +1181,15 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function tickBuffExpirations(frame)
-		if next(S.tempAttrBuffs) then
-			local unitIds = sortedKeys(S.tempAttrBuffs)
-			for u = 1, #unitIds do
-				local uid = unitIds[u]
-				local bySource = S.tempAttrBuffs[uid]
-				if bySource then
-					local alive = isUnitAlive(uid)
-					local expiredSources = {}
-					local sources = sortedKeys(bySource)
-					for s = 1, #sources do
-						local src = sources[s]
-						local entry = bySource[src]
-						if (not alive) or (entry and frame >= entry.expireFrame) then
-							expiredSources[#expiredSources + 1] = src
-						end
-					end
-					for i = 1, #expiredSources do
-						clearTempAttrBuff(uid, expiredSources[i])
-					end
-					if not S.tempAttrBuffs[uid] or not next(S.tempAttrBuffs[uid]) then
-						S.tempAttrBuffs[uid] = nil
-					end
-				end
-			end
+		if not next(S.tempAttrBuffs) then
+			return
 		end
-
-		if next(S.damageReductionBuffs) then
-			local drIds = sortedKeys(S.damageReductionBuffs)
-			for i = 1, #drIds do
-				local uid = drIds[i]
-				local entry = S.damageReductionBuffs[uid]
-				if (not isUnitAlive(uid)) or (entry and frame >= entry.expireFrame) then
-					S.damageReductionBuffs[uid] = nil
+		for _, uid in ipairs(sortedKeys(S.tempAttrBuffs)) do
+			local buffs = S.tempAttrBuffs[uid]
+			local alive = isUnitAlive(uid)
+			for _, source in ipairs(sortedKeys(buffs)) do
+				if not alive or frame >= buffs[source].expireFrame then
+					clearTempAttrBuff(uid, source)
 				end
 			end
 		end
@@ -1470,16 +1245,6 @@ if gadgetHandler:IsSyncedCode() then
 		for i = 1, #teams do
 			local tid = teams[i]
 			local comID = findLivingCommanderForTeam(tid)
-			if comID then
-				-- Keep BAR's native veterancy XP at 0; api_unit_attributes hooks UnitExperience
-				-- and recomposes exact maxHealth cleanly on the next GameFrame without thrashing.
-				if Spring.GetUnitExperience and Spring.SetUnitExperience then
-					local xp = tonumber(Spring.GetUnitExperience(comID) or 0) or 0
-					if xp > 0.0001 then
-						Spring.SetUnitExperience(comID, 0)
-					end
-				end
-			end
 			local cls = getClassDef(S.teamClass[tid])
 			local st = cls and cls.stats
 			if st then
@@ -1510,7 +1275,8 @@ if gadgetHandler:IsSyncedCode() then
 			Spring.SetTeamRulesParam(tid, "moba_cd_q_frame", (qEnd > frame) and qEnd or 0, PUBLIC_PARAM)
 			Spring.SetTeamRulesParam(tid, "moba_cd_w_frame", (wEnd > frame) and wEnd or 0, PUBLIC_PARAM)
 
-			local rEnd = 0
+			local pending = S.moba.GetPendingDgunReload and S.moba.GetPendingDgunReload(tid) or 0
+			local rEnd = pending > frame and pending or 0
 			local comID = findLivingCommanderForTeam(tid)
 			if comID and Spring.GetUnitDefID and Spring.GetUnitWeaponState then
 				local udid = Spring.GetUnitDefID(comID)
@@ -1559,7 +1325,8 @@ if gadgetHandler:IsSyncedCode() then
 				CMD and CMD.RAW_BUILD,
 			}
 			local regSeen = {}
-			for i = 1, #regCmds do
+			-- Command constants differ across engines, so the list can contain holes.
+			for _, i in ipairs(sortedKeys(regCmds)) do
 				local cid = regCmds[i]
 				if cid ~= nil and not regSeen[cid] then
 					regSeen[cid] = true
@@ -1577,6 +1344,12 @@ if gadgetHandler:IsSyncedCode() then
 	function gadget:GameStart()
 		if not S.active then
 			return
+		end
+		-- Recoil recomputes max HP from the unit definition on every XP change.
+		-- BAR's default 0.01 grade misses small hits, so its attributes gadget
+		-- never learns to restore class and item HP. Notify it even for chip damage.
+		if Spring.SetExperienceGrade then
+			Spring.SetExperienceGrade(0.000001)
 		end
 		if refreshMobaRefs() then
 			scanExistingCommanders()
@@ -1602,19 +1375,54 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
+	-- Reset native veterancy before BAR reapplies health modifiers. Never call
+	-- SetUnitExperience inside UnitExperience: Recoil is still rescaling HP.
+	function gadget:UnitExperience(unitID, unitDefID, unitTeam, experience)
+		if experience > 0 and S.commanderByTeam[unitTeam] == unitID then
+			S.pendingXpReset[unitID] = true
+		end
+	end
+
 	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
 		if not S.active then
 			return
 		end
-		S.damageReductionBuffs[unitID] = nil
+		local m = S.moba
+		S.pendingXpReset[unitID] = nil
+		-- During a level-up the new unit exists before the old unit is destroyed.
+		-- Restore effects for their remaining time only, never on respawn.
+		local replacement = m and m.GetEvolutionTarget and m.GetEvolutionTarget(unitID)
+		local buffs = S.tempAttrBuffs[unitID]
 		S.tempAttrBuffs[unitID] = nil
+		if replacement and buffs then
+			local frame = Spring.GetGameFrame()
+			for _, source in ipairs(sortedKeys(buffs)) do
+				local buff = buffs[source]
+				if buff.expireFrame > frame then
+					applyTempAttrBuff(replacement, source, buff.expireFrame - frame,
+						buff.unitAttrs, buff.weaponAttrs, buff.damageReduction)
+				end
+			end
+		end
 
 		if unitTeam ~= nil then
+			local storm = S.storms[unitTeam]
+			if storm and storm.unitID == unitID then
+				if replacement then
+					storm.unitID = replacement
+				else
+					S.storms[unitTeam] = nil
+				end
+			end
 			if S.commanderByTeam[unitTeam] == unitID then
-				S.commanderByTeam[unitTeam] = nil
+				S.commanderByTeam[unitTeam] = replacement
 			end
 			local rec = S.activeRecalls[unitTeam]
 			if rec and rec.unitID == unitID then
+				if replacement then
+					rec.unitID = replacement
+					return
+				end
 				S.activeRecalls[unitTeam] = nil
 				if Spring.SetTeamRulesParam then
 					Spring.SetTeamRulesParam(unitTeam, "moba_recall_end_frame", 0, PUBLIC_PARAM)
@@ -1684,7 +1492,7 @@ if gadgetHandler:IsSyncedCode() then
 		if weaponDefID and S.dgunWeaponDefIDs[weaponDefID] and attackerTeam ~= nil and isVisibleTeam(attackerTeam) then
 			local comLevel = getTeamLevel(attackerTeam)
 			local levelMult = 1.0 + math.max(0, comLevel - 1) * S.dgunLevelScale
-			local mitTbl = S.cfg.dgunMitigation or FALLBACK_CONFIG.dgunMitigation
+			local mitTbl = S.cfg.dgunMitigation
 			local mit = tonumber(mitTbl.commander) or 1.0
 
 			if isMobaStructure(m, unitID) then
@@ -1712,15 +1520,16 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		-- B. Damage Reduction buffs (Iron Bastion / Aegis Barrier)
-		local drEntry = S.damageReductionBuffs[unitID]
-		if drEntry then
-			local curFrame = (Spring.GetGameFrame and Spring.GetGameFrame()) or 0
-			if curFrame < drEntry.expireFrame then
-				local dr = math.max(0, math.min(0.85, tonumber(drEntry.frac) or 0))
-				outDamage = outDamage * (1.0 - dr)
-			else
-				S.damageReductionBuffs[unitID] = nil
+		local buffs = S.tempAttrBuffs[unitID]
+		if buffs then
+			local frame = Spring.GetGameFrame()
+			local reduction = 0
+			for _, buff in pairs(buffs) do
+				if frame < buff.expireFrame and buff.damageReduction then
+					reduction = math.max(reduction, buff.damageReduction)
+				end
 			end
+			outDamage = outDamage * (1.0 - math.min(0.85, reduction))
 		end
 
 		-- C. Recall interrupt on enemy damage
@@ -1794,9 +1603,16 @@ if gadgetHandler:IsSyncedCode() then
 			autoPickAiClasses()
 		end
 
-		if frame > 0 and (frame % 5 == 0) then
-			tickRecalls(frame)
-			tickBuffExpirations(frame)
+		tickBuffExpirations(frame)
+		tickStorms(frame)
+		tickRecalls(frame)
+		if next(S.pendingXpReset) then
+			for _, uid in ipairs(sortedKeys(S.pendingXpReset)) do
+				S.pendingXpReset[uid] = nil
+				if isUnitAlive(uid) then
+					Spring.SetUnitExperience(uid, 0)
+				end
+			end
 		end
 
 		if frame > 0 and (frame % 15 == 0) then
@@ -1835,10 +1651,66 @@ if gadgetHandler:IsSyncedCode() then
 		S.hookedMoba = nil
 	end
 else
+	local rings = {}
+	local classes
+	local function onCastRing(_, teamID, classId, slot, x, z)
+		local class = classes[classId]
+		local ability = class and class.abilities[slot]
+		if not (ability and ability.radius) then return end
+		local frame = Spring.GetGameFrame()
+		local delay = math.floor((ability.delay or 0) * Game.gameSpeed + 0.5)
+		rings[#rings + 1] = {
+			teamID = teamID, x = x, z = z, y = Spring.GetGroundHeight(x, z),
+			radius = ability.radius, color = class.color,
+			start = frame, impact = frame + delay,
+		}
+	end
+
 	function gadget:Initialize()
 		if not isMobaModeEnabled() then
 			gadgetHandler:RemoveGadget(self)
 			return
+		end
+		classes = VFS.Include("luarules/configs/moba_champions_and_items.lua").classes
+		gadgetHandler:AddSyncAction("moba_cast_ring", onCastRing)
+	end
+
+	function gadget:Shutdown()
+		gadgetHandler:RemoveSyncAction("moba_cast_ring")
+	end
+
+	function gadget:GameFrame(frame)
+		for i = #rings, 1, -1 do
+			if frame >= rings[i].impact + 12 or frame < rings[i].start then
+				table.remove(rings, i)
+			end
+		end
+	end
+
+	-- Keep the hit boundary fixed. A second ring closes as Icefall counts
+	-- down, then expands and fades like other instantaneous area effects.
+	function gadget:DrawWorld()
+		if #rings == 0 or Spring.IsGUIHidden() then return end
+		local frame = Spring.GetGameFrame()
+		local _, fullView = Spring.GetSpectatingState()
+		for i = 1, #rings do
+			local ring = rings[i]
+			local elapsed = frame - ring.impact
+			local allied = Spring.AreTeamsAllied(Spring.GetMyTeamID(), ring.teamID)
+			if allied or fullView or Spring.IsPosInLos(ring.x, ring.y, ring.z) then
+				local color = ring.color
+				local r, g, b = color[1], color[2], color[3]
+				if not allied and not fullView then r, g, b = 1, 0.24, 0.12 end
+				local fade = 1 - math.max(0, elapsed) / 12
+				local wave = elapsed < 0 and -elapsed / (ring.impact - ring.start) or 1 - fade
+				gl.LineWidth(2)
+				gl.Color(r, g, b, 0.9 * fade)
+				gl.DrawGroundCircle(ring.x, ring.y, ring.z, ring.radius, 64)
+				gl.Color(r, g, b, 0.55 * fade)
+				gl.DrawGroundCircle(ring.x, ring.y, ring.z, math.max(1, ring.radius * wave), 64)
+				gl.LineWidth(1)
+				gl.Color(1, 1, 1, 1)
+			end
 		end
 	end
 end

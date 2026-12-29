@@ -51,7 +51,7 @@
 | **[Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown before the last commander falls. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Hold the line together across five Co-op layouts, take on the clockwork floats of Skyfair, or outlast your friends in 2–4 player Versus with optional sabotage. |
 | **🔥 [Hell Raptors](docs/HELL_RAPTORS.md)** | Fortify the west alone or with friends. Pick a preset, tune queen health and wave size, then call in supplies or repairs as the swarm approaches. |
-| **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
+| **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 7 evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
 | **⏪ Time-Travel Replay Resume** | Upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link, scrub to any exact moment `T` with an instant Battle Activity Graph + 2D Tactical Minimap + Chat/Event feed, assign friends or `BARb` AIs to any commander slot, and play out the alternate timeline live. |
 
 ---
@@ -181,14 +181,24 @@ A full-featured 5v5 MOBA mutator (`mutators/moba-rift/`) built natively for Beyo
 </p>
 
 ### Key Gameplay Systems
-- **4 Bespoke Class Champions (40 Evolving UnitDefs, Lv 1–10):** **Marksman** (*Valkyrie Rail-Sniper*), **Juggernaut** (*Colossus Siege-Titan*), **Battle Mage** (*Arcanist Spell-Archon*), and **Vanguard Support** (*Seraphim Aegis-Warden*) — each with custom 3D models, articulated Lua scripts, passive stats, `Q`/`W` active abilities, `E` Stealth Wards, `R` D-Gun Ultimate (unlocked at Lv 4), and `B` Fountain Recall.
+- **Seven champions** evolve from level 1 to 10. Each has its own model, passive stats, and two active abilities. All champions can place stealth wards with `E`, recall to the fountain with `B`, and fire the D-Gun with `R` from level 4.
 - **Clean MOBA Combat:** Commander death explosions and craters are disabled (`explodeas = ""`) and corpse reclaim gold is stripped so teamfights play cleanly without accidental map-wiping blasts.
 - **Gold = Metal, Mana = Energy:** Last-hit bounties, turret plating, shutdown streaks, and a 6-slot **Fountain Item Shop** (`[P]` in Fountain) with Boots, Infinity Core, Rapid-Fire Coil, Titan Plating, Arcane Reactor, Sniper Optics, Nano-Siphon, Phantom Cloak, and Oracle Sweeper.
 - **Full Objective & Jungle Loop:** 3 lanes with Melee/Caster/Cannon/Super minion waves, Early Fortification on Outer Turrets, Respawning Inhibitors, 12 mirrored Jungle Camps (Blue/Red Buffs, Gromp, Wolves, Raptors, Krugs), Scuttle Crab Vision Shrines, Rift Herald, Elemental Drakes, and Baron Nashor.
 - **Role-Aware Bot AI:** Bots autonomously pick classes, clear Top/Jungle/Mid/Bot/Support roles, buy items in Fountain, dodge turret aggro, contest Drake & Baron, and push lanes — supporting 1v1, 3v3, 5v5, or mixed human + bot games.
 
+| Champion | Q | W |
+| --- | --- | --- |
+| Marksman | Overclock shortens reloads. | Tactical Dash boosts movement speed. |
+| Juggernaut | Seismic Slam damages and slows nearby enemies. | Iron Bastion cuts incoming damage and boosts speed. |
+| Battle Mage | Arcane Nova damages enemies around you. | Phase Blink moves you forward across walls. |
+| Vanguard Support | Nano-Mend Pulse heals nearby allied commanders and yourself. | Aegis Barrier protects and speeds up the group. |
+| Reaper | Cull hits harder as enemies lose health. | Blood Rush boosts movement and shortens reloads. |
+| Tempest | Icefall strikes ahead after 0.8 seconds, damaging and slowing enemies. Face your target before casting. | Frost Step blinks forward and damages enemies where you land. |
+| Marshal | Rally shortens reloads for you and nearby allied commanders. | Reprisal damages nearby enemies and heals you for each hit, up to 16% of your maximum health. |
+
 <p align="center">
-  <img src="docs/images/moba-champions.png" alt="4 bespoke BAR MOBA Class Champion Commanders in Blue and Red variants" width="100%" />
+  <img src="docs/images/moba-champions.png" alt="7 BAR MOBA Class Champion Commanders in Blue and Red variants" width="100%" />
 </p>
 
 <details open>
@@ -210,7 +220,9 @@ A full-featured 5v5 MOBA mutator (`mutators/moba-rift/`) built natively for Beyo
 <br />
 
 <p align="center">
-  <img src="docs/images/moba-hud-shop.png" alt="MOBA in-game HUD with Champion Class Picker, Action Bar, and Fountain Item Shop" width="100%" />
+  <img src="docs/images/moba-picker.png" alt="Seven-class champion picker with Tempest selected for preview" width="100%" />
+  <img src="docs/images/moba-hud-shop.png" alt="Fountain shop and Reaper action bar" width="100%" />
+  <em>Widget previews rendered with simulated match data.</em>
 </p>
 
 <p align="center">

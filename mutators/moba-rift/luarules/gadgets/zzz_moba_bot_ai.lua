@@ -61,6 +61,7 @@ local tableRemove = table.remove
 --------------------------------------------------------------------------------
 -- Constants
 --------------------------------------------------------------------------------
+local champions = VFS.Include("luarules/configs/moba_champions_and_items.lua").classes
 local CONST = {
 	SIM_FPS = 30,
 	TICK_MOD = 15, -- 0.5s staggered AI tick per bot
@@ -91,7 +92,13 @@ local CONST = {
 	TURRET_TARGET_EXCLUDE_RADIUS = 640,
 	TURRET_AGGRO_BACKOFF_FRAMES = 105, -- 3.5s immediate backoff if turret locks onto bot
 
-	MAGE_BLINK_DIST = 260,
+	MAGE_BLINK_DIST = champions.mage.abilities.w.distance,
+	REAPER_Q_RADIUS = champions.reaper.abilities.q.radius,
+	MARSHAL_W_RADIUS = champions.marshal.abilities.w.radius,
+	TEMPEST_Q_DIST = champions.tempest.abilities.q.distance,
+	TEMPEST_Q_RADIUS = champions.tempest.abilities.q.radius,
+	TEMPEST_W_DIST = champions.tempest.abilities.w.distance,
+	TEMPEST_W_RADIUS = champions.tempest.abilities.w.radius,
 	MAGE_OFFENSIVE_BLINK_MIN_HP = 0.55,
 
 	COMBAT_SCAN_RADIUS = 780,
@@ -162,11 +169,8 @@ local CONST = {
 	UNSTICK_ARRIVE_DIST = 140,
 	UNSTICK_INTERRUPT_ENEMY_DIST = 300,
 
-	SHOP_MAX_ITEMS = 6,
 	SHOP_RECALL_MIN_FOUNTAIN_DIST = 1400,
 	SHOP_RECALL_MIN_HP_FRAC = 0.30,
-	SHOP_RECALL_FIRST_ITEM_GOLD = 700,
-	SHOP_RECALL_NEXT_ITEM_GOLD = 1650,
 	SHOP_RECALL_SAFE_ENEMY_DIST = 750,
 	SHOP_RECALL_SAFE_NEUTRAL_DIST = 450,
 	SHOP_RECALL_MIN_ENEMY_NEXUS_DIST = 1100,
@@ -262,7 +266,7 @@ local function sortedKeys(tbl)
 end
 
 local function isSquishyClass(classId)
-	return classId == "mage" or classId == "marksman"
+	return classId == "mage" or classId == "marksman" or classId == "tempest"
 end
 
 local function isMobaModeEnabled()
@@ -288,8 +292,8 @@ local function isUnitAlive(unitID)
 	return true
 end
 
-local function clampToMap(x, z)
-	local pad = CONST.MAP_PAD
+local function clampToMap(x, z, pad)
+	pad = pad or CONST.MAP_PAD
 	if x < pad then
 		x = pad
 	elseif x > S.mapSizeX - pad then
@@ -955,7 +959,7 @@ local function isPointNearAnyEnemyTurret(m, side, x, z, radius)
 	return false
 end
 
-local function isSafeMageBlink(m, side, comID, cx, cz, desiredX, desiredZ, enemyFountain)
+local function getFacing(comID)
 	local dx, dz = 0, 0
 	if spGetUnitDirection then
 		local vx, _, vz = spGetUnitDirection(comID)
@@ -974,6 +978,20 @@ local function isSafeMageBlink(m, side, comID, cx, cz, desiredX, desiredZ, enemy
 			dz = math.cos(rad)
 		end
 	end
+	return dx, dz
+end
+
+local function icefallCovers(comID, cx, cz, x, z)
+	local dx, dz = getFacing(comID)
+	if dx == 0 and dz == 0 then
+		return false
+	end
+	local nx, nz = clampToMap(cx + dx * CONST.TEMPEST_Q_DIST, cz + dz * CONST.TEMPEST_Q_DIST, 16)
+	return dist2D(nx, nz, x, z) <= CONST.TEMPEST_Q_RADIUS
+end
+
+local function isSafeBlink(m, side, comID, cx, cz, desiredX, desiredZ, enemyFountain, distance, hitRadius)
+	local dx, dz = getFacing(comID)
 	if dx == 0 and dz == 0 then
 		return false
 	end
@@ -988,7 +1006,10 @@ local function isSafeMageBlink(m, side, comID, cx, cz, desiredX, desiredZ, enemy
 			end
 		end
 	end
-	local nx, nz = clampToMap(cx + dx * CONST.MAGE_BLINK_DIST, cz + dz * CONST.MAGE_BLINK_DIST)
+	local nx, nz = clampToMap(cx + dx * distance, cz + dz * distance, 16)
+	if hitRadius and dist2D(nx, nz, desiredX, desiredZ) > hitRadius then
+		return false
+	end
 	if enemyFountain and dist2D(nx, nz, enemyFountain.x, enemyFountain.z) <= CONST.ENEMY_FOUNTAIN_AVOID_RADIUS then
 		return false
 	end
@@ -1094,18 +1115,13 @@ end
 --------------------------------------------------------------------------------
 -- Combat Scan & Ability Execution
 --------------------------------------------------------------------------------
-local function isTargetVisibleToTeam(uid, allyTeamID, dist)
-	if spGetUnitIsCloaked and spGetUnitIsCloaked(uid) and dist > 130 then
-		if spGetUnitLosState and allyTeamID ~= nil then
-			local los = spGetUnitLosState(uid, allyTeamID)
-			if type(los) == "table" and not los.los then
-				return false
-			end
-		else
-			return false
-		end
+local function isTargetVisibleToTeam(uid, allyTeamID)
+	if not spGetUnitIsCloaked or not spGetUnitIsCloaked(uid) then
+		return true
 	end
-	return true
+	-- A ward can remain cloaked even at point-blank range.
+	local los = spGetUnitLosState and allyTeamID ~= nil and spGetUnitLosState(uid, allyTeamID)
+	return type(los) == "table" and los.los == true
 end
 
 local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearbyTurrets, tankedMap)
@@ -1117,6 +1133,7 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 		bestTargetZ = nil,
 		bestScore = -math.huge,
 		closestEnemyDist = math.huge,
+		closestFighterDist = math.huge,
 		closestEnemyCom = nil,
 		dgunTarget = nil,
 		dgunTargetHpFrac = 2.0,
@@ -1166,7 +1183,7 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 						end
 					elseif uSide ~= nil and uSide ~= side then
 						-- Hostile enemy-side unit
-						if not isStructureInvulnerable(m, uid) and isTargetVisibleToTeam(uid, allyTeamID, d) then
+						if not isStructureInvulnerable(m, uid) and isTargetVisibleToTeam(uid, allyTeamID) then
 							if d < info.closestEnemyDist then
 								info.closestEnemyDist = d
 							end
@@ -1182,7 +1199,11 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 							local isInhib = m.inhibMeta and m.inhibMeta[uid] ~= nil
 							local isNexus = m.nexusMeta and m.nexusMeta[uid] ~= nil
 							local isWard = (S.wardDefID ~= nil and udid == S.wardDefID)
-							local isNonStruct = not (isTurret or isInhib or isNexus)
+							local isNonStruct = not (isTurret or isInhib or isNexus or isWard)
+
+							if isCom or isMinion then
+								info.closestFighterDist = mathMin(info.closestFighterDist, d)
+							end
 
 							if isNonStruct then
 								if d <= CONST.MAGE_Q_RANGE then
@@ -1303,13 +1324,13 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 	return info
 end
 
-local function tryCastCombatAbilities(m, teamID, side, comID, classId, role, hpFrac, cx, cz, enemyFountain, curFrame, combat, nearbyTurrets)
+local function tryCastCombatAbilities(m, teamID, side, comID, classId, hpFrac, cx, cz, enemyFountain, curFrame, combat)
 	local enemyCom = combat.closestEnemyCom
 	local hasEnemyCom = enemyCom ~= nil
 	local enemyComDist = hasEnemyCom and enemyCom.dist or math.huge
 
 	-- Support Q (Nano-Mend Pulse) & W (Aegis Barrier)
-	if classId == "support" or role == "support" then
+	if classId == "support" then
 		local hurtAlly = combat.hurtAllyCom
 		local allyNeedsHeal = hurtAlly ~= nil
 			and hurtAlly.dist <= CONST.SUPPORT_CAST_RADIUS
@@ -1362,10 +1383,36 @@ local function tryCastCombatAbilities(m, teamID, side, comID, classId, role, hpF
 		-- W: Phase Blink (260-elmo forward blink only when healthy & landing outside ALL enemy turrets/fountain)
 		if hasEnemyCom and hpFrac >= CONST.MAGE_OFFENSIVE_BLINK_MIN_HP and enemyCom.hpFrac < CONST.LOW_HP_EXEC_FRAC and enemyComDist >= 260 and enemyComDist <= 520 then
 			if not isPointNearAnyEnemyTurret(m, side, enemyCom.x, enemyCom.z, CONST.TURRET_DANGER_RADIUS)
-				and isSafeMageBlink(m, side, comID, cx, cz, enemyCom.x, enemyCom.z, enemyFountain)
+				and isSafeBlink(m, side, comID, cx, cz, enemyCom.x, enemyCom.z, enemyFountain, CONST.MAGE_BLINK_DIST)
 			then
 				tryCastAbility(m, teamID, comID, "w", curFrame)
 			end
+		end
+	elseif classId == "reaper" then
+		if combat.closestFighterDist <= CONST.REAPER_Q_RADIUS then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+		if enemyComDist <= 380 or (hasEnemyCom and enemyCom.hpFrac < CONST.LOW_HP_EXEC_FRAC and enemyComDist <= 520)
+			or combat.enemyMinionsIn235 >= 2 then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
+		end
+	elseif classId == "marshal" then
+		if combat.closestFighterDist <= CONST.MARSHAL_W_RADIUS then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
+		end
+		if enemyComDist <= 380 or combat.enemyMinionsIn285 >= 2
+			or (combat.bestTargetKind == "structure" and combat.bestTargetDist <= 300) then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+	elseif classId == "tempest" then
+		-- Both spells project along the chassis heading, not the turret aim.
+		if (enemyCom and icefallCovers(comID, cx, cz, enemyCom.x, enemyCom.z))
+			or (combat.bestTargetKind == "minion" and icefallCovers(comID, cx, cz, combat.bestTargetX, combat.bestTargetZ)) then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+		if enemyCom and hpFrac >= CONST.MAGE_OFFENSIVE_BLINK_MIN_HP and enemyCom.hpFrac < CONST.LOW_HP_EXEC_FRAC
+			and isSafeBlink(m, side, comID, cx, cz, enemyCom.x, enemyCom.z, enemyFountain, CONST.TEMPEST_W_DIST, CONST.TEMPEST_W_RADIUS) then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
 		end
 	else
 		-- Generic fallback if class is not yet locked or custom
@@ -1379,7 +1426,8 @@ local function tryCastCombatAbilities(m, teamID, side, comID, classId, role, hpF
 end
 
 local function tryCastDgunUltimate(teamID, comID, comLevel, curEnergy, curFrame, combat)
-	if not (CMD and CMD.DGUN) then
+	local manualFire = CMD and (CMD.MANUALFIRE or CMD.DGUN)
+	if not manualFire then
 		return false
 	end
 	if comLevel < S.dgunUnlockLevel or curEnergy < CONST.DGUN_MIN_ENERGY then
@@ -1398,7 +1446,7 @@ local function tryCastDgunUltimate(teamID, comID, comLevel, curEnergy, curFrame,
 		return false
 	end
 
-	if issueOrder(comID, CMD.DGUN, { target.x, target.y, target.z }, 0) then
+	if issueOrder(comID, manualFire, { target.x, target.y, target.z }, 0) then
 		S.lastDgunFrame[teamID] = curFrame
 		return true
 	end
@@ -1427,7 +1475,6 @@ local function getNavState(teamID)
 			lastMobId = nil,
 			lastMobHp = nil,
 			fountainShopHoldUntil = 0,
-			fountainShopStartItems = 0,
 			fountainShopCooldownUntil = 0,
 		}
 		S.navState[teamID] = nav
@@ -1458,28 +1505,6 @@ local function resetNavTracking(teamID, clearBlacklist)
 	if clearBlacklist then
 		nav.campBlacklist = {}
 	end
-end
-
-local function getTeamItemCount(m, teamID)
-	if m and type(m.GetTeamItems) == "function" then
-		local ok, items = pcall(m.GetTeamItems, teamID)
-		if ok and type(items) == "table" then
-			return #items
-		end
-	end
-	if spGetTeamRulesParam then
-		local raw = spGetTeamRulesParam(teamID, "moba_items")
-		if type(raw) == "string" and raw ~= "" then
-			local count = 0
-			for tok in stringGmatch(raw, "[^,]+") do
-				if tok ~= "" then
-					count = count + 1
-				end
-			end
-			return count
-		end
-	end
-	return 0
 end
 
 local function findClosestLivingNeutral(cx, cz, radius)
@@ -1786,8 +1811,8 @@ local function findCampNeutralTarget(campX, campZ, cx, cz, scanRadius)
 	return bestID, mobCount, closestMobDist, bestX, bestZ, bestHp
 end
 
-local function tryCastJungleAbilities(m, teamID, comID, classId, role, hpFrac, manaFrac, curFrame, combat, mobCount, closestMobDist, isEpic)
-	if classId == "support" or role == "support" then
+local function tryCastJungleAbilities(m, teamID, comID, classId, hpFrac, manaFrac, curFrame, combat, mobCount, closestMobDist, isEpic, cx, cz, mobX, mobZ)
+	if classId == "support" then
 		local hurtAlly = combat.hurtAllyCom
 		local allyNeedsHeal = hurtAlly ~= nil
 			and hurtAlly.dist <= CONST.SUPPORT_CAST_RADIUS
@@ -1811,6 +1836,24 @@ local function tryCastJungleAbilities(m, teamID, comID, classId, role, hpFrac, m
 		end
 	elseif classId == "mage" then
 		if closestMobDist <= CONST.MAGE_Q_RANGE then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+	elseif classId == "reaper" then
+		if closestMobDist <= CONST.REAPER_Q_RADIUS then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+		if closestMobDist <= 290 then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
+		end
+	elseif classId == "tempest" then
+		if icefallCovers(comID, cx, cz, mobX, mobZ) then
+			tryCastAbility(m, teamID, comID, "q", curFrame)
+		end
+	elseif classId == "marshal" then
+		if closestMobDist <= CONST.MARSHAL_W_RADIUS then
+			tryCastAbility(m, teamID, comID, "w", curFrame)
+		end
+		if closestMobDist <= 310 then
 			tryCastAbility(m, teamID, comID, "q", curFrame)
 		end
 	elseif classId == "marksman" then
@@ -1877,7 +1920,7 @@ local function shouldContestDrake(m, side, teamID, nav, classId, comLevel, hpFra
 end
 
 -- Returns: "acted", "empty", or "blacklisted"
-local function engageJungleTarget(m, teamID, allyTeamID, side, comID, nav, target, isEpic, classId, role, hpFrac, manaFrac, cx, cz, distToFountain, curMetal, curFrame, combat, ownNexus, nearbyTurrets)
+local function engageJungleTarget(m, teamID, allyTeamID, side, comID, nav, target, isEpic, classId, hpFrac, manaFrac, cx, cz, distToFountain, curMetal, curFrame, combat, ownNexus, nearbyTurrets)
 	local targetId = target.id
 	if nav.campApproachId ~= targetId then
 		nav.campApproachId = targetId
@@ -1897,7 +1940,7 @@ local function engageJungleTarget(m, teamID, allyTeamID, side, comID, nav, targe
 			and nav.campMobHp ~= nil
 			and mobHp ~= nil
 			and mobHp < (nav.campMobHp - 1)
-		local mobVisible = mobID ~= nil and isTargetVisibleToTeam(mobID, allyTeamID, closestMobDist)
+		local mobVisible = mobID ~= nil and isTargetVisibleToTeam(mobID, allyTeamID)
 		nav.campMobId = mobID
 		nav.campMobHp = mobHp
 
@@ -1931,8 +1974,8 @@ local function engageJungleTarget(m, teamID, allyTeamID, side, comID, nav, targe
 			-- Only issue CMD.ATTACK once the neutral monster is actually visible and within engagement range;
 			-- Spring silently drops CMD.ATTACK on fogged Gaia units, which otherwise stalls approach!
 			if mobVisible and closestMobDist <= CONST.JUNGLE_ATTACK_MAX_DIST then
-				tryCastJungleAbilities(m, teamID, comID, classId, role, hpFrac, manaFrac, curFrame, combat, mobCount, closestMobDist, isEpic)
-				-- Squishy ranged junglers (Mage / Marksman) step back if melee monsters close in while below 72% HP
+				tryCastJungleAbilities(m, teamID, comID, classId, hpFrac, manaFrac, curFrame, combat, mobCount, closestMobDist, isEpic, cx, cz, mobX, mobZ)
+				-- Squishy ranged junglers step back if melee monsters close in while below 72% HP
 				if isSquishyClass(classId) and hpFrac < 0.72 and closestMobDist < CONST.JUNGLE_KITE_TRIGGER_DIST and mobX and mobZ then
 					local awayX, awayZ = cx - mobX, cz - mobZ
 					local awayLen = mathSqrt(awayX * awayX + awayZ * awayZ)
@@ -2061,7 +2104,7 @@ local function tickBotTeam(m, teamID, curFrame)
 	local role = S.teamRole[teamID] or "mid"
 	local laneKey = S.teamLane[teamID] or "mid"
 	local allyTeamID = m.allyTeamBySide and m.allyTeamBySide[side] or nil
-	local itemCount = getTeamItemCount(m, teamID)
+	local canShop = m.GetAffordableBotItem and m.GetAffordableBotItem(teamID, curMetal)
 
 	local ownFountain = S.fountainPos[side]
 	local ownNexus = S.nexusPos[side] or ownFountain
@@ -2079,16 +2122,11 @@ local function tickBotTeam(m, teamID, curFrame)
 		nav.unstickUntilFrame = 0
 
 		local wantsShopHold = false
-		if itemCount < CONST.SHOP_MAX_ITEMS then
+		if canShop then
 			if nav.fountainShopHoldUntil > curFrame then
-				if curMetal < 650 or (itemCount > (nav.fountainShopStartItems or 0) and curMetal < 1500) then
-					nav.fountainShopHoldUntil = 0
-				else
-					wantsShopHold = true
-				end
-			elseif curFrame >= (nav.fountainShopCooldownUntil or 0) and (curMetal >= 1500 or (itemCount == 0 and curMetal >= 650)) then
+				wantsShopHold = true
+			elseif curFrame >= (nav.fountainShopCooldownUntil or 0) then
 				nav.fountainShopHoldUntil = curFrame + CONST.FOUNTAIN_SHOP_HOLD_FRAMES
-				nav.fountainShopStartItems = itemCount
 				nav.fountainShopCooldownUntil = curFrame + CONST.FOUNTAIN_SHOP_COOLDOWN_FRAMES
 				wantsShopHold = true
 			end
@@ -2126,7 +2164,7 @@ local function tickBotTeam(m, teamID, curFrame)
 		scanNearbyEnemyTurrets(m, side, cx, cz, teamID, curFrame)
 	local combat = scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearbyTurrets, tankedMap)
 
-	-- Class-aware retreat hysteresis latch (squishy Mage/Marksman retreat earlier)
+	-- Class-aware retreat hysteresis latch (squishy ranged casters and marksmen retreat earlier)
 	local retreatStartHp = isSquishyClass(classId) and CONST.SQUISHY_RETREAT_START_HP or CONST.RETREAT_START_HP
 	local retreatClearHp = isSquishyClass(classId) and CONST.SQUISHY_RETREAT_CLEAR_HP or CONST.RETREAT_CLEAR_HP
 	if hpFrac < retreatStartHp then
@@ -2179,9 +2217,14 @@ local function tickBotTeam(m, teamID, curFrame)
 		end
 		issueMoveTo(comID, destX, destZ, false)
 
-		-- Cast defensive/escape W if an enemy is chasing within 420 elmos (guard Mage Phase Blink direction & landing!)
+		-- Directional escapes must already face safety. Reprisal only heals on a hit.
 		if combat.closestEnemyDist < CONST.CHASE_DEFENSIVE_W_RADIUS then
-			if classId ~= "mage" or isSafeMageBlink(m, side, comID, cx, cz, destX, destZ, enemyFountain) then
+			local distance = (classId == "mage" and CONST.MAGE_BLINK_DIST) or (classId == "tempest" and CONST.TEMPEST_W_DIST)
+			if classId == "marshal" then
+				if combat.closestFighterDist <= CONST.MARSHAL_W_RADIUS then
+					tryCastAbility(m, teamID, comID, "w", curFrame)
+				end
+			elseif not distance or isSafeBlink(m, side, comID, cx, cz, destX, destZ, enemyFountain, distance) then
 				tryCastAbility(m, teamID, comID, "w", curFrame)
 			end
 		end
@@ -2189,24 +2232,18 @@ local function tickBotTeam(m, teamID, curFrame)
 	end
 
 	-- 4b. Smart Shopping Recall (B): safely recall out of combat when holding enough Gold to buy items
-	if itemCount < CONST.SHOP_MAX_ITEMS
+	if canShop
 		and distToFountain > CONST.SHOP_RECALL_MIN_FOUNTAIN_DIST
 		and hpFrac >= CONST.SHOP_RECALL_MIN_HP_FRAC
 		and combat.closestEnemyDist > CONST.SHOP_RECALL_SAFE_ENEMY_DIST
 	then
-		local shopGoldThreshold = (itemCount == 0) and CONST.SHOP_RECALL_FIRST_ITEM_GOLD or CONST.SHOP_RECALL_NEXT_ITEM_GOLD
-		if curMetal >= shopGoldThreshold then
-			local distToEnemyNexus = enemyNexus and dist2D(cx, cz, enemyNexus.x, enemyNexus.z) or 99999
-			if distToEnemyNexus > CONST.SHOP_RECALL_MIN_ENEMY_NEXUS_DIST then
-				local nearNeutralId = findClosestLivingNeutral(cx, cz, CONST.SHOP_RECALL_SAFE_NEUTRAL_DIST)
-				if nearNeutralId == nil then
-					if tryCastRecall(m, teamID, comID, curFrame) then
-						nav.lastCheckFrame = nil
-						nav.unstickUntilFrame = 0
-						return
-					end
-				end
-			end
+		local distToEnemyNexus = enemyNexus and dist2D(cx, cz, enemyNexus.x, enemyNexus.z) or 99999
+		if distToEnemyNexus > CONST.SHOP_RECALL_MIN_ENEMY_NEXUS_DIST
+			and not findClosestLivingNeutral(cx, cz, CONST.SHOP_RECALL_SAFE_NEUTRAL_DIST)
+			and tryCastRecall(m, teamID, comID, curFrame) then
+			nav.lastCheckFrame = nil
+			nav.unstickUntilFrame = 0
+			return
 		end
 	end
 
@@ -2221,7 +2258,7 @@ local function tickBotTeam(m, teamID, curFrame)
 	end
 
 	-- 6. Support Healing/Shielding Priority (self or allied Commander within 440 elmos < 78% HP)
-	if classId == "support" or role == "support" then
+	if classId == "support" then
 		if combat.hurtAllyCom then
 			if combat.hurtAllyCom.dist <= CONST.SUPPORT_CAST_RADIUS then
 				tryCastAbility(m, teamID, comID, "q", curFrame)
@@ -2244,8 +2281,8 @@ local function tickBotTeam(m, teamID, curFrame)
 	if role == "jungle" and curFrame >= S.firstJungleFrame then
 		-- If an enemy Champion is right here, fight them!
 		if combat.closestEnemyCom and combat.bestTarget then
-			tryCastCombatAbilities(m, teamID, side, comID, classId, role, hpFrac, cx, cz, enemyFountain, curFrame, combat, nearbyTurrets)
-			if (classId == "marksman" or classId == "mage") and combat.closestEnemyCom.dist < CONST.KITE_TRIGGER_DIST then
+			tryCastCombatAbilities(m, teamID, side, comID, classId, hpFrac, cx, cz, enemyFountain, curFrame, combat)
+			if isSquishyClass(classId) and combat.closestEnemyCom.dist < CONST.KITE_TRIGGER_DIST then
 				local dx = cx - combat.closestEnemyCom.x
 				local dz = cz - combat.closestEnemyCom.z
 				local len = mathSqrt(dx * dx + dz * dz)
@@ -2289,7 +2326,7 @@ local function tickBotTeam(m, teamID, curFrame)
 			end
 			local drakeStatus = engageJungleTarget(
 				m, teamID, allyTeamID, side, comID, nav, S.drakePos, true,
-				classId, role, hpFrac, manaFrac, cx, cz, distToFountain, curMetal, curFrame, combat, ownNexus, nearbyTurrets
+				classId, hpFrac, manaFrac, cx, cz, distToFountain, curMetal, curFrame, combat, ownNexus, nearbyTurrets
 			)
 			if drakeStatus == "acted" or drakeStatus == "blacklisted" then
 				return
@@ -2317,7 +2354,7 @@ local function tickBotTeam(m, teamID, curFrame)
 		if camp then
 			local campStatus = engageJungleTarget(
 				m, teamID, allyTeamID, side, comID, nav, camp, false,
-				classId, role, hpFrac, manaFrac, cx, cz, distToFountain, curMetal, curFrame, combat, ownNexus, nearbyTurrets
+				classId, hpFrac, manaFrac, cx, cz, distToFountain, curMetal, curFrame, combat, ownNexus, nearbyTurrets
 			)
 			if campStatus == "acted" or campStatus == "blacklisted" then
 				return
@@ -2344,10 +2381,10 @@ local function tickBotTeam(m, teamID, curFrame)
 
 	-- 9. Lane Combat & Class-Aware Engagement
 	if combat.bestTarget then
-		tryCastCombatAbilities(m, teamID, side, comID, classId, role, hpFrac, cx, cz, enemyFountain, curFrame, combat, nearbyTurrets)
+		tryCastCombatAbilities(m, teamID, side, comID, classId, hpFrac, cx, cz, enemyFountain, curFrame, combat)
 
-		-- Marksman / Mage kite backward 140 elmos if an enemy Commander gets closer than 180 elmos
-		if (classId == "marksman" or classId == "mage") and combat.closestEnemyCom and combat.closestEnemyCom.dist < CONST.KITE_TRIGGER_DIST then
+		-- Squishy ranged classes kite backward 140 elmos if an enemy Commander gets closer than 180 elmos
+		if isSquishyClass(classId) and combat.closestEnemyCom and combat.closestEnemyCom.dist < CONST.KITE_TRIGGER_DIST then
 			local awayX = cx - combat.closestEnemyCom.x
 			local awayZ = cz - combat.closestEnemyCom.z
 			local awayLen = mathSqrt(awayX * awayX + awayZ * awayZ)

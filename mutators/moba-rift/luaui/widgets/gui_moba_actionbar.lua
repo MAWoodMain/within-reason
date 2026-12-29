@@ -67,7 +67,6 @@ local stringFormat = string.format
 local stringUpper = string.upper
 local stringLower = string.lower
 local stringFind = string.find
-local stringSub = string.sub
 local stringGmatch = string.gmatch
 local tableConcat = table.concat
 
@@ -126,87 +125,7 @@ local ITEM_MONOGRAMS = {
 	oracle_sweeper = "OS",
 }
 
-local CLASS_ACCENTS = {
-	marksman = { 0.961, 0.620, 0.043, 1.0 },   -- Amber
-	juggernaut = { 0.937, 0.267, 0.267, 1.0 }, -- Crimson/Steel
-	mage = { 0.659, 0.333, 0.969, 1.0 },       -- Violet
-	support = { 0.063, 0.725, 0.506, 1.0 },    -- Emerald
-}
-
---------------------------------------------------------------------------------
--- Shared Config Loader with Safe Inline Fallback
---------------------------------------------------------------------------------
-local FALLBACK_CFG = {
-	dgunUnlockLevel = 4,
-	dgunCooldown = 22.0,
-	dgunManaCost = 400,
-	wardCost = 40,
-	recallChannelSeconds = 6.0,
-	shopMaxSlots = 6,
-	shopSellRefundRatio = 0.70,
-	classOrder = { "marksman", "juggernaut", "mage", "support" },
-	classes = {
-		marksman = {
-			id = "marksman",
-			name = "Marksman",
-			role = "Ranged Carry",
-			statSummary = "+18% Rng, +15% Dmg, +8% Spd, -15% HP",
-			abilities = {
-				q = { name = "Overclock", shortLabel = "Overclock", cooldown = 10, manaCost = 140, description = "Overcharge weapons for -38% reload time for 4.5s." },
-				w = { name = "Tactical Dash", shortLabel = "Dash", cooldown = 14, manaCost = 180, description = "Surge forward with +85% move speed for 2.2s." },
-			},
-		},
-		juggernaut = {
-			id = "juggernaut",
-			name = "Juggernaut",
-			role = "Frontline Bruiser",
-			statSummary = "+35% HP, +25 HP/s, -5% Rng, -5% Spd",
-			abilities = {
-				q = { name = "Seismic Slam", shortLabel = "Slam", cooldown = 10, manaCost = 150, description = "Smash ground for 440 (+14%/lvl) AoE damage & 35% slow (240r)." },
-				w = { name = "Iron Bastion", shortLabel = "Bastion", cooldown = 16, manaCost = 200, description = "Gain 45% damage reduction & +20% speed for 3.5s." },
-			},
-		},
-		mage = {
-			id = "mage",
-			name = "Battle Mage",
-			role = "Arcane Caster",
-			statSummary = "+450 Mana, +18 MP/s, -18% CD, -12% HP",
-			abilities = {
-				q = { name = "Arcane Nova", shortLabel = "Nova", cooldown = 9, manaCost = 180, description = "Unleash a 500 (+15%/lvl) AoE plasma burst (290r)." },
-				w = { name = "Phase Blink", shortLabel = "Blink", cooldown = 15, manaCost = 220, description = "Blink 260 elmos forward along facing, crossing walls." },
-			},
-		},
-		support = {
-			id = "support",
-			name = "Vanguard Support",
-			role = "Tactical Enchanter",
-			statSummary = "+15% HP, +15 MP/s, +1 Ward, -10% Dmg",
-			abilities = {
-				q = { name = "Nano-Mend Pulse", shortLabel = "Mend", cooldown = 11, manaCost = 160, description = "Heal self & allied Commanders within 450r for +20% HP." },
-				w = { name = "Aegis Barrier", shortLabel = "Barrier", cooldown = 16, manaCost = 200, description = "Grant self & nearby allies 35% DR & +25% speed (3.5s)." },
-			},
-		},
-	},
-	itemOrder = {
-		"boots_swift", "infinity_core", "rapid_coil",
-		"titan_plate", "mana_reactor", "siege_optics",
-		"vampiric_siphon", "aegis_cloak", "oracle_sweeper",
-	},
-	items = {
-		boots_swift     = { id = "boots_swift",     name = "Strider Boots",   cost = 350,  unique = true,  consumable = false, color = { 0.32, 0.78, 0.96 }, summary = "+22% Move Speed, +25% Turn Rate" },
-		infinity_core   = { id = "infinity_core",   name = "Infinity Core",   cost = 1050, unique = false, consumable = false, color = { 0.96, 0.36, 0.24 }, summary = "+28% Weapon Damage" },
-		rapid_coil      = { id = "rapid_coil",      name = "Rapid-Fire Coil", cost = 950,  unique = false, consumable = false, color = { 0.98, 0.76, 0.20 }, summary = "-20% Weapon Reload Time" },
-		titan_plate     = { id = "titan_plate",     name = "Titan Plating",   cost = 950,  unique = false, consumable = false, color = { 0.34, 0.82, 0.44 }, summary = "+35% Max HP, +18 HP/s Regen" },
-		mana_reactor    = { id = "mana_reactor",    name = "Arcane Reactor",  cost = 800,  unique = false, consumable = false, color = { 0.38, 0.56, 0.98 }, summary = "+600 Max Mana, +25 Mana/s, -18% Q/W/R CD" },
-		siege_optics    = { id = "siege_optics",    name = "Sniper Optics",   cost = 1100, unique = true,  consumable = false, color = { 0.94, 0.52, 0.82 }, summary = "+20% Weapon Range, +150 Sight Radius" },
-		vampiric_siphon = { id = "vampiric_siphon", name = "Nano-Siphon",     cost = 1000, unique = true,  consumable = false, color = { 0.86, 0.18, 0.38 }, summary = "+12% Weapon Damage, 15% Lifesteal" },
-		aegis_cloak     = { id = "aegis_cloak",     name = "Phantom Cloak",   cost = 850,  unique = true,  consumable = false, color = { 0.62, 0.44, 0.94 }, summary = "+15% Speed, Tactical Cloak (20 Mana/s)" },
-		oracle_sweeper  = { id = "oracle_sweeper",  name = "Oracle Sweeper",  cost = 100,  unique = false, consumable = true,  color = { 0.96, 0.86, 0.34 }, summary = "10s Pulse: Reveals & Destroys Enemy Wards (+30g)" },
-	},
-}
-
 local SHORT_ABILITY_LABELS = {
-	overclock = "Overclock",
 	tactical_dash = "Dash",
 	seismic_slam = "Slam",
 	iron_bastion = "Bastion",
@@ -214,132 +133,18 @@ local SHORT_ABILITY_LABELS = {
 	phase_blink = "Blink",
 	nano_mend_pulse = "Mend",
 	aegis_barrier = "Barrier",
+	blood_rush = "Rush",
+	frost_step = "Step",
 }
 
-local CFG = FALLBACK_CFG
+local CFG
 
 local function loadSharedConfig()
-	local loaded
-	if VFS and VFS.Include then
-		local ok, res = pcall(VFS.Include, "luarules/configs/moba_champions_and_items.lua")
-		if ok and type(res) == "table" then
-			loaded = res
-		end
-	end
-	if not loaded then
-		CFG = FALLBACK_CFG
-		return
-	end
-
-	local merged = {
-		dgunUnlockLevel = tonumber(loaded.dgunUnlockLevel) or FALLBACK_CFG.dgunUnlockLevel,
-		dgunCooldown = tonumber(loaded.dgunCooldown) or FALLBACK_CFG.dgunCooldown,
-		dgunManaCost = tonumber(loaded.dgunManaCost) or FALLBACK_CFG.dgunManaCost,
-		wardCost = tonumber(loaded.wardCost) or FALLBACK_CFG.wardCost,
-		recallChannelSeconds = tonumber(loaded.recallChannelSeconds) or FALLBACK_CFG.recallChannelSeconds,
-		shopMaxSlots = tonumber(loaded.shopMaxSlots) or FALLBACK_CFG.shopMaxSlots,
-		shopSellRefundRatio = tonumber(loaded.shopSellRefundRatio) or FALLBACK_CFG.shopSellRefundRatio,
-		classOrder = (type(loaded.classOrder) == "table" and #loaded.classOrder > 0) and loaded.classOrder or FALLBACK_CFG.classOrder,
-		itemOrder = (type(loaded.itemOrder) == "table" and #loaded.itemOrder > 0) and loaded.itemOrder or FALLBACK_CFG.itemOrder,
-		classes = {},
-		items = {},
-	}
-
+	-- Use the same roster, descriptions, and balance values as synced gameplay.
+	CFG = VFS.Include("luarules/configs/moba_champions_and_items.lua")
 	local opts = spGetModOptions and spGetModOptions() or {}
-	if opts.moba_dgun_unlock_level then
-		local ov = tonumber(opts.moba_dgun_unlock_level)
-		if ov and ov >= 1 then
-			merged.dgunUnlockLevel = mathFloor(ov)
-		end
-	end
-
-	for id, fb in pairs(FALLBACK_CFG.classes) do
-		local src = loaded.classes and loaded.classes[id]
-		if type(src) == "table" then
-			local qSrc = (src.abilities and src.abilities.q) or fb.abilities.q
-			local wSrc = (src.abilities and src.abilities.w) or fb.abilities.w
-			merged.classes[id] = {
-				id = id,
-				name = src.name or fb.name,
-				role = src.role or fb.role,
-				color = CLASS_ACCENTS[id] or src.color or { 0.85, 0.70, 0.35, 1.0 },
-				statSummary = src.statSummary or fb.statSummary,
-				abilities = {
-					q = {
-						id = qSrc.id,
-						name = qSrc.name or fb.abilities.q.name,
-						shortLabel = SHORT_ABILITY_LABELS[qSrc.id] or fb.abilities.q.shortLabel or qSrc.name,
-						cooldown = tonumber(qSrc.cooldown) or fb.abilities.q.cooldown,
-						manaCost = tonumber(qSrc.manaCost) or fb.abilities.q.manaCost,
-						description = qSrc.description or fb.abilities.q.description,
-					},
-					w = {
-						id = wSrc.id,
-						name = wSrc.name or fb.abilities.w.name,
-						shortLabel = SHORT_ABILITY_LABELS[wSrc.id] or fb.abilities.w.shortLabel or wSrc.name,
-						cooldown = tonumber(wSrc.cooldown) or fb.abilities.w.cooldown,
-						manaCost = tonumber(wSrc.manaCost) or fb.abilities.w.manaCost,
-						description = wSrc.description or fb.abilities.w.description,
-					},
-				},
-			}
-		else
-			local copy = {
-				id = id,
-				name = fb.name,
-				role = fb.role,
-				color = CLASS_ACCENTS[id] or { 0.85, 0.70, 0.35, 1.0 },
-				statSummary = fb.statSummary,
-				abilities = fb.abilities,
-			}
-			merged.classes[id] = copy
-		end
-	end
-
-	for id, fb in pairs(FALLBACK_CFG.items) do
-		local src = loaded.items and loaded.items[id]
-		if type(src) == "table" then
-			merged.items[id] = {
-				id = id,
-				name = src.name or fb.name,
-				monogram = ITEM_MONOGRAMS[id] or src.shortName or stringUpper(stringSub(id, 1, 2)),
-				cost = tonumber(src.cost) or fb.cost,
-				unique = src.unique == true,
-				consumable = src.consumable == true,
-				color = src.color or fb.color,
-				summary = src.summary or fb.summary,
-			}
-		else
-			merged.items[id] = {
-				id = id,
-				name = fb.name,
-				monogram = ITEM_MONOGRAMS[id] or stringUpper(stringSub(id, 1, 2)),
-				cost = fb.cost,
-				unique = fb.unique,
-				consumable = fb.consumable,
-				color = fb.color,
-				summary = fb.summary,
-			}
-		end
-	end
-	if type(loaded.items) == "table" then
-		for id, src in pairs(loaded.items) do
-			if not merged.items[id] and type(src) == "table" then
-				merged.items[id] = {
-					id = id,
-					name = src.name or id,
-					monogram = ITEM_MONOGRAMS[id] or src.shortName or stringUpper(stringSub(id, 1, 2)),
-					cost = tonumber(src.cost) or 0,
-					unique = src.unique == true,
-					consumable = src.consumable == true,
-					color = src.color or { 0.55, 0.72, 0.90 },
-					summary = src.summary or "",
-				}
-			end
-		end
-	end
-
-	CFG = merged
+	local unlock = tonumber(opts.moba_dgun_unlock_level) or CFG.dgunUnlockLevel
+	CFG.dgunUnlockLevel = mathMax(1, mathMin(10, mathFloor(unlock + 0.5)))
 end
 
 --------------------------------------------------------------------------------
@@ -358,7 +163,8 @@ local S = {
 	cachedComTeam = -1,
 	lastMaxHp = 3000,
 	pickerCollapsed = false,
-	optimisticClass = nil,
+	pendingPick = nil,
+	previewClass = nil,
 	lockFlashUntil = 0,
 	pendingCmd = nil,
 	tileFlash = {},
@@ -678,21 +484,14 @@ local function triggerAbility(slotKey)
 
 	flashTile(slotKey)
 
-	if slotKey == "Q" then
+	if slotKey == "Q" or slotKey == "W" then
 		if S.classId == "" then
+			if S.pendingPick then return true end
 			S.pickerCollapsed = false
 			showLocalToast("Pick a Champion Class first!", 2.2, C.goldBright)
 			return true
 		end
-		spSendLuaRulesMsg("moba_cast_q")
-		return true
-	elseif slotKey == "W" then
-		if S.classId == "" then
-			S.pickerCollapsed = false
-			showLocalToast("Pick a Champion Class first!", 2.2, C.goldBright)
-			return true
-		end
-		spSendLuaRulesMsg("moba_cast_w")
+		spSendLuaRulesMsg(slotKey == "Q" and "moba_cast_q" or "moba_cast_w")
 		return true
 	elseif slotKey == "B" then
 		spSendLuaRulesMsg("moba_cast_recall")
@@ -906,6 +705,44 @@ function UI.drawClassEmblem(cx, cy, r, classId, col)
 		glRect(cx - r * 0.22, cy - r * 0.65, cx + r * 0.22, cy + r * 0.65)
 		glRect(cx - r * 0.65, cy - r * 0.22, cx + r * 0.65, cy + r * 0.22)
 		UI.diamond(cx, cy, r * 0.20, C.text, nil)
+	elseif classId == "reaper" then
+		-- Curved blade and haft
+		UI.setCol(col)
+		glBeginEnd(GL_TRIANGLES, function()
+			glVertex(cx - r * 0.94, cy - r * 0.18)
+			glVertex(cx - r * 0.32, cy + r * 0.76)
+			glVertex(cx, cy + r * 0.46)
+			glVertex(cx - r * 0.32, cy + r * 0.76)
+			glVertex(cx, cy + r * 0.46)
+			glVertex(cx + r * 0.78, cy + r * 0.76)
+		end)
+		glLineWidth(2)
+		glBeginEnd(GL_LINES, function()
+			glVertex(cx + r * 0.34, cy + r * 0.88)
+			glVertex(cx + r * 0.78, cy - r * 0.92)
+		end)
+		glLineWidth(1)
+	elseif classId == "tempest" then
+		-- Forked lightning bolt
+		UI.setCol(col)
+		glBeginEnd(GL_TRIANGLES, function()
+			glVertex(cx + r * 0.42, cy + r)
+			glVertex(cx - r * 0.64, cy - r * 0.16)
+			glVertex(cx + r * 0.08, cy - r * 0.16)
+			glVertex(cx - r * 0.42, cy - r)
+			glVertex(cx + r * 0.64, cy + r * 0.16)
+			glVertex(cx - r * 0.08, cy + r * 0.16)
+		end)
+	elseif classId == "marshal" then
+		-- Field standard
+		UI.setCol(col)
+		glRect(cx - r * 0.56, cy - r * 0.85, cx - r * 0.43, cy + r * 0.82)
+		glBeginEnd(GL_TRIANGLES, function()
+			glVertex(cx - r * 0.43, cy + r * 0.72)
+			glVertex(cx + r * 0.88, cy + r * 0.24)
+			glVertex(cx - r * 0.43, cy - r * 0.22)
+		end)
+		UI.diamond(cx - r * 0.49, cy + r * 0.8, r * 0.15, C.text, nil)
 	else
 		UI.setCol(C.goldBright)
 		glText("?", cx, cy, r * 1.45, "cvo")
@@ -939,14 +776,13 @@ function UI.drawAbilityIcon(key, cx, cy, r, classId, accentCol)
 			-- Arcane Nova: starburst + core
 			UI.circle(cx, cy, r * 0.64, 16, { accentCol[1], accentCol[2], accentCol[3], 0.26 }, accentCol, 1.5)
 			UI.drawClassEmblem(cx, cy, r * 0.92, "mage", accentCol)
-		elseif classId == "support" then
-			-- Nano-Mend Pulse: heal cross + outer ring
-			UI.drawClassEmblem(cx, cy, r * 0.90, "support", accentCol)
+		elseif classId ~= "" then
+			UI.drawClassEmblem(cx, cy, r * 0.90, classId, accentCol)
 		else
 			UI.diamond(cx, cy, r * 0.58, { 0.35, 0.45, 0.60, 0.35 }, C.slateBorder, 1.6)
 		end
 	elseif key == "W" then
-		if classId == "marksman" then
+		if classId == "marksman" or classId == "reaper" then
 			-- Tactical Dash: forward speed arrow + slipstreams
 			UI.setCol(accentCol)
 			glBeginEnd(GL_TRIANGLES, function()
@@ -963,7 +799,7 @@ function UI.drawAbilityIcon(key, cx, cy, r, classId, accentCol)
 			glLineWidth(1)
 		elseif classId == "juggernaut" then
 			UI.drawClassEmblem(cx, cy, r * 0.92, "juggernaut", accentCol)
-		elseif classId == "mage" then
+		elseif classId == "mage" or classId == "tempest" then
 			-- Phase Blink: ghost diamond + solid diamond + warp line
 			UI.diamond(cx - r * 0.42, cy - r * 0.20, r * 0.34, { accentCol[1], accentCol[2], accentCol[3], 0.25 }, { accentCol[1], accentCol[2], accentCol[3], 0.65 }, 1.2)
 			UI.setCol(C.manaBright)
@@ -974,6 +810,9 @@ function UI.drawAbilityIcon(key, cx, cy, r, classId, accentCol)
 			end)
 			glLineWidth(1)
 			UI.diamond(cx + r * 0.38, cy + r * 0.22, r * 0.44, accentCol, C.text, 1.4)
+		elseif classId == "marshal" then
+			UI.circle(cx, cy, r * 0.87, 18, nil, accentCol, 1.7)
+			UI.drawClassEmblem(cx, cy, r * 0.66, "support", accentCol)
 		elseif classId == "support" then
 			-- Aegis Barrier: protective dome + chevron
 			UI.hex(cx, cy, r * 0.78, { accentCol[1], accentCol[2], accentCol[3], 0.24 }, accentCol, 1.8)
@@ -1059,6 +898,15 @@ end
 --------------------------------------------------------------------------------
 -- Tooltip Renderer
 --------------------------------------------------------------------------------
+local function textWidth(str, size)
+	return ((gl.GetTextWidth and gl.GetTextWidth(str)) or (#str * 0.58)) * size
+end
+
+local function fittedText(str, x, y, size, width, flags)
+	local w = textWidth(str, size)
+	glText(str, x, y, w > width and (size * width / w) or size, flags)
+end
+
 local function drawTooltipCard(anchorX, anchorY, title, badge, costStr, costCol, lines, footer, footerCol, s)
 	local tipW = 286 * s
 	local lineH = 13.5 * s
@@ -1078,7 +926,7 @@ local function drawTooltipCard(anchorX, anchorY, title, badge, costStr, costCol,
 	glText(title, x1 + 10 * s, y2 - 13 * s, 10.5 * s, "vo")
 	if badge and badge ~= "" then
 		UI.setCol(C.goldBright)
-		glText(badge, x1 + 10 * s + #title * 5.6 * s + 10 * s, y2 - 13 * s, 8.2 * s, "vo")
+		glText(badge, x1 + 20 * s + textWidth(title, 10.5 * s), y2 - 13 * s, 8.2 * s, "vo")
 	end
 	if costStr and costStr ~= "" then
 		UI.setCol(costCol or C.manaBright)
@@ -1099,7 +947,7 @@ local function drawTooltipCard(anchorX, anchorY, title, badge, costStr, costCol,
 	end
 end
 
-local function wrapText(str, maxChars)
+local function wrapText(str, width, fontSize)
 	local out = {}
 	if not str or str == "" then
 		return out
@@ -1108,7 +956,7 @@ local function wrapText(str, maxChars)
 	for word in stringGmatch(str, "%S+") do
 		if cur == "" then
 			cur = word
-		elseif #cur + 1 + #word <= maxChars then
+		elseif textWidth(cur .. " " .. word, fontSize) <= width then
 			cur = cur .. " " .. word
 		else
 			out[#out + 1] = cur
@@ -1130,7 +978,7 @@ local function updateGeometry()
 		S.s = 1.0
 		return
 	end
-	S.s = mathMax(0.75, mathMin(1.45, S.vsy / 720))
+	S.s = mathMin(1.8, S.vsy / 720, S.vsx / 790)
 end
 
 local MOBA_KEYBIND_SPECS = {
@@ -1201,6 +1049,10 @@ local function unregisterMobaActions(selfWidget)
 		end
 	end
 	S.actionsRegistered = false
+end
+
+local function shopIsOpen()
+	return WG and WG.MobaShop and WG.MobaShop.isOpen and WG.MobaShop.isOpen() == true
 end
 
 local function applyMobaKeybinds()
@@ -1290,6 +1142,22 @@ function widget:Update(dt)
 	local step = dt or 0
 	S.elapsed = S.elapsed + step
 	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
+	local pick = S.pendingPick
+	if pick then
+		local myTeamID = spGetMyTeamID()
+		local classId = teamStrParam(myTeamID, "moba_class")
+		local isSpec = spGetSpectatingState()
+		if classId ~= "" or isSpec or pick.team ~= myTeamID then
+			S.pendingPick = nil
+		elseif not pick.sentFrame and curFrame > 0 then
+			-- The synced gadget may not be ready to receive messages pregame.
+			spSendLuaRulesMsg("moba_pick_class:" .. pick.id)
+			pick.sentFrame = curFrame
+		elseif pick.sentFrame and curFrame - pick.sentFrame >= 3 * SIM_FPS then
+			S.pendingPick = nil
+			showLocalToast("Class not confirmed. Please choose again.", 2.2, C.red)
+		end
+	end
 	if S.elapsed <= 12.5 or curFrame <= 0 then
 		S.gridCheckAccum = S.gridCheckAccum + step
 		if S.gridCheckAccum >= 0.5 then
@@ -1328,7 +1196,7 @@ function UI.drawVitalsSection(ctx)
 
 	local classLabel = cls and stringUpper(cls.name) or (ctx.isSpec and "SPECTATING" or "PICK CLASS")
 	UI.setCol(cls and classCol or C.goldBright, cls and 0.96 or (0.72 + 0.28 * ctx.pulse))
-	glText(classLabel, bx1, dockY2 - 14 * s, 8.8 * s, "vo")
+	fittedText(classLabel, bx1, dockY2 - 14 * s, 8.8 * s, bw - (ctx.inFountain and 44 * s or 0), "vo")
 	if ctx.inFountain then
 		UI.setCol(C.emerald)
 		glText("FOUNTAIN", bx2, dockY2 - 14 * s, 7.2 * s, "rvo")
@@ -1349,7 +1217,9 @@ function UI.drawVitalsSection(ctx)
 		glRect(bx1 + 1.5 * s, hpY1 + 1.5 * s, bx2 - 1.5 * s, hpY2 - 1.5 * s)
 	end
 	UI.setCol(C.text)
-	glText(ctx.isAlive and (tostring(ctx.hp) .. " / " .. tostring(ctx.maxHp)) or "RESPAWNING", (bx1 + bx2) * 0.5, (hpY1 + hpY2) * 0.5, 8.4 * s, "cvo")
+	local hpText = ctx.isAlive and (tostring(ctx.hp) .. " / " .. tostring(ctx.maxHp))
+		or (ctx.curFrame <= 0 and "PREPARING" or "RESPAWNING")
+	glText(hpText, (bx1 + bx2) * 0.5, (hpY1 + hpY2) * 0.5, 8.4 * s, "cvo")
 
 	-- Sapphire Mana Bar
 	local mpY2 = hpY1 - 4.5 * s
@@ -1392,7 +1262,7 @@ function UI.drawAbilitiesSection(ctx)
 		{
 			key = "Q",
 			title = (qInfo and qInfo.name) or "Signature Q",
-			shortLabel = (qInfo and qInfo.shortLabel) or "Class Q",
+			shortLabel = (qInfo and (SHORT_ABILITY_LABELS[qInfo.id] or qInfo.name)) or "Class Q",
 			desc = (qInfo and qInfo.description) or "Pick a Champion Class to unlock your signature Q ability.",
 			cdTotal = (qInfo and qInfo.cooldown) or 10,
 			cdRem = mathMax(0, (ctx.cdQFrame - ctx.curFrame) / SIM_FPS),
@@ -1406,7 +1276,7 @@ function UI.drawAbilitiesSection(ctx)
 		{
 			key = "W",
 			title = (wInfo and wInfo.name) or "Signature W",
-			shortLabel = (wInfo and wInfo.shortLabel) or "Class W",
+			shortLabel = (wInfo and (SHORT_ABILITY_LABELS[wInfo.id] or wInfo.name)) or "Class W",
 			desc = (wInfo and wInfo.description) or "Pick a Champion Class to unlock your signature W ability.",
 			cdTotal = (wInfo and wInfo.cooldown) or 14,
 			cdRem = mathMax(0, (ctx.cdWFrame - ctx.curFrame) / SIM_FPS),
@@ -1421,7 +1291,8 @@ function UI.drawAbilitiesSection(ctx)
 			key = "E",
 			title = "Stealth Ward",
 			shortLabel = "Ward",
-			desc = "Place an invisible vision ward (380 range, crosses walls). Grants fog-of-war sight.",
+			desc = stringFormat("Place a cloaked ward within 380 range for 150s. At the limit of %d, a new ward replaces the oldest.",
+				3 + (cls and cls.stats.extraMaxWards or 0)),
 			cdTotal = 1,
 			cdRem = 0,
 			cost = CFG.wardCost or 40,
@@ -1434,7 +1305,7 @@ function UI.drawAbilitiesSection(ctx)
 			key = "R",
 			title = "D-Gun Ultimate",
 			shortLabel = "D-GUN",
-			desc = "Fire an impact-detonating disintegrator plasma orb (68 AoE, scales with Commander level).",
+			desc = "Fire an impact-detonating disintegrator plasma orb (72 AoE, scales with Commander level).",
 			cdTotal = CFG.dgunCooldown or 22,
 			cdRem = mathMax(0, (ctx.cdRFrame - ctx.curFrame) / SIM_FPS),
 			cost = CFG.dgunManaCost or 400,
@@ -1510,7 +1381,8 @@ function UI.drawAbilitiesSection(ctx)
 			UI.setCol(C.goldBright, 0.92)
 			glText(ab.lockText or "LOCKED", (tx1 + tx2) * 0.5, tileY1 + 12 * s, 7.6 * s, "cvo")
 		elseif ab.cdRem > 0.05 then
-			local frac = mathMax(0.06, mathMin(1.0, ab.cdRem / mathMax(1, ab.cdTotal)))
+			local duration = (ab.key == "Q" and ctx.cdQDuration) or (ab.key == "W" and ctx.cdWDuration) or 0
+			local frac = mathMax(0.06, mathMin(1.0, ab.cdRem / (duration > 0 and duration / SIM_FPS or ab.cdTotal)))
 			local sweepY2 = tileY1 + 1 + (tileSize - 2) * frac
 			UI.setCol(C.cdOverlay, 0.50)
 			glRect(tx1 + 1, tileY1 + 1, tx2 - 1, tileY2 - 1)
@@ -1559,7 +1431,7 @@ function UI.drawAbilitiesSection(ctx)
 		if isHover then
 			local costHdr, costColHdr
 			if ab.costKind == "mana" then
-				costHdr, costColHdr = tostring(ab.cost) .. " Mana  |  " .. tostring(ab.cdTotal) .. "s CD", C.manaBright
+				costHdr, costColHdr = tostring(ab.cost) .. " Mana  |  " .. tostring(ab.cdTotal) .. "s base", C.manaBright
 			elseif ab.costKind == "gold" then
 				costHdr, costColHdr = tostring(ab.cost) .. "g Gold", C.goldBright
 			else
@@ -1582,7 +1454,7 @@ function UI.drawAbilitiesSection(ctx)
 				badge = "[" .. ab.key .. "]",
 				costStr = costHdr,
 				costCol = costColHdr,
-				lines = wrapText(ab.desc, 40),
+				lines = wrapText(ab.desc, 266 * s, 8.6 * s),
 				footer = footer,
 				footerCol = footerCol,
 			}
@@ -1618,7 +1490,7 @@ function UI.drawItemsAndShopSection(ctx)
 			UI.setCol({ ic[1], ic[2], ic[3], 0.45 })
 			glRect(sx1 + 2 * s, sy2 - 3.5 * s, sx2 - 2 * s, sy2 - 1.5 * s)
 			UI.setCol(C.text)
-			glText(item.monogram or "IT", (sx1 + sx2) * 0.5, (sy1 + sy2) * 0.5, 10.2 * s, "cvo")
+			glText(ITEM_MONOGRAMS[itemId] or item.shortName or "IT", (sx1 + sx2) * 0.5, (sy1 + sy2) * 0.5, 10.2 * s, "cvo")
 
 			if isHover then
 				local sellRefund = mathFloor((item.cost or 0) * (CFG.shopSellRefundRatio or 0.70) + 0.5)
@@ -1629,7 +1501,7 @@ function UI.drawItemsAndShopSection(ctx)
 					badge = tag,
 					costStr = formatGold(item.cost or 0),
 					costCol = C.goldBright,
-					lines = wrapText(item.summary or "", 40),
+					lines = wrapText(item.summary, 266 * s, 8.6 * s),
 					footer = ctx.inFountain and ("Right-click to sell for +" .. tostring(sellRefund) .. "g (70%)") or ("Return to Fountain to sell (+" .. tostring(sellRefund) .. "g)"),
 					footerCol = ctx.inFountain and C.emerald or C.muted,
 				}
@@ -1680,7 +1552,7 @@ function UI.drawStatusBars(ctx, startY)
 		local remFrames = mathMax(0, ctx.recallEndFrame - ctx.curFrame)
 		local frac = mathMax(0, mathMin(1, 1.0 - (remFrames / totalFrames)))
 		local rw, rh = 316 * s, 24 * s
-		local rx1 = S.vsx * 0.5 - rw * 0.5
+		local rx1 = ctx.centerX - rw * 0.5
 		local rx2, ry2 = rx1 + rw, y + rh
 		UI.chamferBox(rx1, y, rx2, ry2, 5 * s, 5 * s, 5 * s, 5 * s, C.bgDark, { C.recallBlue[1], C.recallBlue[2], C.recallBlue[3], 0.75 + 0.25 * ctx.pulse }, 1.5)
 		local pad = 2.5 * s
@@ -1688,13 +1560,13 @@ function UI.drawStatusBars(ctx, startY)
 			UI.gradH(rx1 + pad, y + pad, rx1 + pad + (rw - 2 * pad) * frac, ry2 - pad, C.manaDeep, C.goldBright)
 		end
 		UI.setCol(C.text)
-		glText(stringFormat("RECALLING TO FOUNTAIN...  %.1fs", remFrames / SIM_FPS), S.vsx * 0.5, (y + ry2) * 0.5, 9.2 * s, "cvo")
+		glText(stringFormat("RECALLING TO FOUNTAIN...  %.1fs", remFrames / SIM_FPS), ctx.centerX, (y + ry2) * 0.5, 9.2 * s, "cvo")
 		y = ry2 + 8 * s
 	end
 
 	if ctx.sweeperEndFrame > ctx.curFrame then
 		local swW, swH = 214 * s, 20 * s
-		local swX1 = S.vsx * 0.5 - swW * 0.5
+		local swX1 = ctx.centerX - swW * 0.5
 		UI.chamferBox(swX1, y, swX1 + swW, y + swH, 4 * s, 4 * s, 4 * s, 4 * s, { 0.03, 0.14, 0.14, 0.92 }, C.sweeperTeal, 1.2)
 		UI.diamond(swX1 + 12 * s, y + swH * 0.5, 3.5 * s, C.sweeperTeal, nil)
 		UI.setCol(C.text)
@@ -1746,7 +1618,7 @@ function UI.drawCastToast(ctx, startY)
 
 	local pw = mathMax(176 * s, mathMin(420 * s, (#toastText * 6.4 + 44) * s))
 	local ph = 24 * s
-	local px1 = mathFloor(S.vsx * 0.5 - pw * 0.5)
+	local px1 = mathFloor(ctx.centerX - pw * 0.5)
 	local py1 = startY
 	local px2, py2 = px1 + pw, py1 + ph
 
@@ -1759,7 +1631,7 @@ function UI.drawCastToast(ctx, startY)
 	)
 	UI.diamond(px1 + 13 * s, (py1 + py2) * 0.5, 3.6 * s, { accent[1], accent[2], accent[3], alpha }, nil)
 	UI.setCol(C.text, alpha)
-	glText(toastText, S.vsx * 0.5 + 5 * s, (py1 + py2) * 0.5, 9.2 * s, "cvo")
+	glText(toastText, ctx.centerX + 5 * s, (py1 + py2) * 0.5, 9.2 * s, "cvo")
 	return py2 + 8 * s
 end
 
@@ -1811,14 +1683,15 @@ function UI.drawPregameBanner(ctx)
 	else
 		statusText = "All players loaded — launching" .. dots
 		statusCol = C.emerald
-		if ctx.classId == "" and not ctx.isSpec then
+		if ctx.classId == "" and not S.pendingPick and not ctx.isSpec then
 			subText = stringFormat("Ready: %d / %d  —  Choose your Champion Class below!", loadedCount, mathMax(1, totalCount))
 		else
 			subText = stringFormat("Ready: %d / %d  —  Synchronizing Rift start frame...", loadedCount, mathMax(1, totalCount))
 		end
 	end
 
-	local bw = 472 * s
+	-- Keep clear of the left chat panel at narrow aspect ratios.
+	local bw = mathMin(472 * s, S.vsx * 0.48)
 	local bh = 74 * s
 	local bx1 = mathFloor(S.vsx * 0.5 - bw * 0.5)
 	local by1 = mathFloor(S.vsy * 0.62)
@@ -1831,13 +1704,13 @@ function UI.drawPregameBanner(ctx)
 	UI.diamond(bx1 + 18 * s, by2 - 17 * s, 4.0 * s, { C.goldBright[1], C.goldBright[2], C.goldBright[3], 0.70 + 0.30 * ctx.pulse }, nil)
 	UI.diamond(bx2 - 18 * s, by2 - 17 * s, 4.0 * s, { C.goldBright[1], C.goldBright[2], C.goldBright[3], 0.70 + 0.30 * ctx.pulse }, nil)
 	UI.setCol(C.goldBright)
-	glText("SUMMONER'S RIFT — PREPARING MATCH", S.vsx * 0.5, by2 - 17 * s, 10.6 * s, "cvo")
+	fittedText("SUMMONER'S RIFT — PREPARING MATCH", S.vsx * 0.5, by2 - 17 * s, 10.6 * s, bw - 56 * s, "cvo")
 
 	UI.setCol(statusCol)
-	glText(statusText, S.vsx * 0.5, by2 - 39 * s, 9.2 * s, "cvo")
+	fittedText(statusText, S.vsx * 0.5, by2 - 39 * s, 9.2 * s, bw - 32 * s, "cvo")
 
 	UI.setCol(C.muted)
-	glText(subText, S.vsx * 0.5, by1 + 17 * s, 8.0 * s, "cvo")
+	fittedText(subText, S.vsx * 0.5, by1 + 17 * s, 8.0 * s, bw - 32 * s, "cvo")
 
 	local barX1, barX2 = bx1 + 16 * s, bx2 - 16 * s
 	local barY1, barY2 = by1 + 5 * s, by1 + 9 * s
@@ -1845,6 +1718,64 @@ function UI.drawPregameBanner(ctx)
 	UI.setCol(C.bgDark)
 	glRect(barX1, barY1, barX2, barY2)
 	UI.gradH(barX1, barY1, barX1 + (barX2 - barX1) * frac, barY2, C.manaDeep, statusCol)
+end
+
+local function drawClassDetails(cls, x1, y1, x2, y2, s)
+	local col = cls.color or C.gold
+	UI.chamferBox(x1, y1, x2, y2, 5 * s, 5 * s, 5 * s, 5 * s, C.bgDark, C.slateDim, 1)
+	local left, right = x1 + 12 * s, x2 - 12 * s
+	UI.drawClassEmblem(left + 8 * s, y2 - 17 * s, 9 * s, cls.id, col)
+	UI.setCol(col)
+	glText(stringUpper(cls.name), left + 24 * s, y2 - 17 * s, 12 * s, "vo")
+
+	local function paragraph(text, y, size, color)
+		local lines = wrapText(text, right - left, size)
+		UI.setCol(color)
+		for i = 1, #lines do
+			glText(lines[i], left, y - (i - 1) * 12 * s, size, "vo")
+		end
+	end
+	paragraph(cls.statSummary, y2 - 37 * s, 9.4 * s, C.text)
+
+	local function skill(key, ab, y)
+		UI.setCol(C.slateDim)
+		glRect(left, y + 15 * s, right, y + 16 * s)
+		UI.chamferBox(left, y - 8 * s, left + 17 * s, y + 8 * s, 2 * s, 2 * s, 2 * s, 2 * s, C.bgTile, col, 1)
+		UI.setCol(col)
+		glText(key, left + 8.5 * s, y, 9.6 * s, "cvo")
+		UI.setCol(C.text)
+		glText(ab.name, left + 24 * s, y, 10.4 * s, "vo")
+		UI.setCol(C.manaBright)
+		glText(stringFormat("%d Mana  |  %gs CD", ab.manaCost, ab.cooldown), right, y, 8.8 * s, "rvo")
+		paragraph(ab.description, y - 19 * s, 9.2 * s, C.muted)
+	end
+	skill("Q", cls.abilities.q, y2 - 79 * s)
+	skill("W", cls.abilities.w, y2 - 151 * s)
+end
+
+local function drawClassCard(cls, rect, hovered, s)
+	local x1, y1, x2, y2 = rect[1], rect[2], rect[3], rect[4]
+	local cx = (x1 + x2) * 0.5
+	local col = cls.color or C.gold
+	UI.chamferBox(x1, y1, x2, y2, 4 * s, 4 * s, 6 * s, 6 * s,
+		hovered and C.bgCardHover or C.bgCard, hovered and C.goldBright or C.slateBorder, hovered and 2 or 1)
+	UI.gradV(x1 + 2 * s, y1 + 34 * s, x2 - 2 * s, y2 - 5 * s,
+		{ col[1], col[2], col[3], 0.04 }, { col[1], col[2], col[3], hovered and 0.46 or 0.22 })
+	UI.setCol(col)
+	glRect(x1 + 6 * s, y2 - 2 * s, x2 - 6 * s, y2)
+
+	local ud = UnitDefNames and UnitDefNames["zzz_moba_com_" .. cls.id]
+	glColor(1, 1, 1, 1)
+	if ud and ud.id and gl.Texture and gl.TexRect and gl.Texture("#" .. tostring(ud.id)) then
+		gl.TexRect(cx - 31 * s, y2 - 68 * s, cx + 31 * s, y2 - 6 * s)
+		gl.Texture(false)
+	else
+		UI.drawClassEmblem(cx, y2 - 37 * s, 24 * s, cls.id, col)
+	end
+	UI.setCol(hovered and C.goldBright or C.text)
+	fittedText(cls.name, cx, y1 + 23 * s, 10.4 * s, x2 - x1 - 9 * s, "cvo")
+	UI.setCol(col)
+	fittedText(cls.role or "", cx, y1 + 10 * s, 8.8 * s, x2 - x1 - 9 * s, "cvo")
 end
 
 function UI.drawClassPicker(ctx, startY)
@@ -1857,19 +1788,30 @@ function UI.drawClassPicker(ctx, startY)
 		return startY
 	end
 
+	if S.pendingPick then
+		UI.setCol(C.goldBright)
+		local label = S.pendingPick.sentFrame and "Locking in " or "Queued for match start  |  "
+		glText(label .. CFG.classes[S.pendingPick.id].name, ctx.centerX, startY + 12 * s, 10 * s, "cvo")
+		return startY + 32 * s
+	end
+
 	if S.pickerCollapsed then
 		local tw, th = 196 * s, 24 * s
-		local tx1 = S.vsx * 0.5 - tw * 0.5
+		local tx1 = ctx.centerX - tw * 0.5
 		S.pickerToggleBtn = { tx1, startY, tx1 + tw, startY + th }
 		local hov = pointInRect(ctx.mx, ctx.my, S.pickerToggleBtn)
 		UI.chamferBox(tx1, startY, tx1 + tw, startY + th, 5 * s, 5 * s, 5 * s, 5 * s, hov and C.goldBgHover or C.goldBg, C.goldBright, 1.4)
 		UI.setCol(C.goldBright)
-		glText("CHOOSE CHAMPION CLASS  [+]", S.vsx * 0.5, startY + th * 0.5, 8.8 * s, "cvo")
+		glText("CHOOSE CHAMPION CLASS  [+]", ctx.centerX, startY + th * 0.5, 8.8 * s, "cvo")
 		return startY + th + 8 * s
 	end
 
-	local pw, ph = 688 * s, 154 * s
-	local px1 = mathFloor(S.vsx * 0.5 - pw * 0.5)
+	local columns = mathMin(4, #CFG.classOrder)
+	local rows = mathCeil(#CFG.classOrder / columns)
+	local size, gap = 104 * s, 6 * s
+	local gridW = columns * (size + gap) - gap
+	local pw, ph = gridW + 322 * s, 44 * s + mathMax(2, rows) * (size + gap) - gap
+	local px1 = mathFloor(ctx.centerX - pw * 0.5)
 	local py1 = startY
 	local px2, py2 = px1 + pw, py1 + ph
 	S.pickerBox = { px1, py1, px2, py2 }
@@ -1882,7 +1824,7 @@ function UI.drawClassPicker(ctx, startY)
 	UI.setCol(C.goldBright)
 	glText("CHOOSE YOUR CHAMPION CLASS", px1 + 26 * s, py2 - 16 * s, 10.5 * s, "vo")
 	UI.setCol(C.muted)
-	glText("Permanent role stats + signature Q & W abilities", px2 - 36 * s, py2 - 16 * s, 8.2 * s, "rvo")
+	glText("Hover to preview  |  Click to lock in for the match", px2 - 36 * s, py2 - 16 * s, 8.2 * s, "rvo")
 
 	local minX2 = px2 - 8 * s
 	local minX1 = minX2 - 20 * s
@@ -1894,58 +1836,28 @@ function UI.drawClassPicker(ctx, startY)
 	UI.setCol(C.text)
 	glText("-", (minX1 + minX2) * 0.5, (minY1 + minY2) * 0.5, 11 * s, "cvo")
 
-	local cardGap = 8 * s
-	local cardW = (pw - 20 * s - 3 * cardGap) / 4
-	local cardH = 114 * s
-	local cardY1 = py1 + 10 * s
-	local cardY2 = cardY1 + cardH
-
-	for idx = 1, #CFG.classOrder do
-		local cid = CFG.classOrder[idx]
-		local cdef = CFG.classes[cid]
-		if cdef then
-			local cx1 = px1 + 10 * s + (idx - 1) * (cardW + cardGap)
-			local cx2 = cx1 + cardW
-			local crect = { cx1, cardY1, cx2, cardY2 }
-			S.pickerCards[#S.pickerCards + 1] = { classId = cid, rect = crect }
-
-			local hov = pointInRect(ctx.mx, ctx.my, crect)
-			local acol = cdef.color or CLASS_ACCENTS[cid] or C.gold
-			UI.chamferBox(cx1, cardY1, cx2, cardY2, 4 * s, 4 * s, 6 * s, 6 * s, hov and C.bgCardHover or C.bgCard, hov and C.goldBright or { acol[1], acol[2], acol[3], 0.72 }, hov and 1.8 or 1.2)
-			UI.setCol(acol)
-			glRect(cx1 + 5 * s, cardY2 - 3.0 * s, cx2 - 5 * s, cardY2)
-
-			UI.hex(cx1 + 19 * s, cardY2 - 21 * s, 11 * s, { acol[1] * 0.24, acol[2] * 0.24, acol[3] * 0.24, 0.95 }, acol, 1.2)
-			UI.drawClassEmblem(cx1 + 19 * s, cardY2 - 21 * s, 6.2 * s, cid, acol)
-			UI.setCol(C.text)
-			glText(cdef.name, cx1 + 35 * s, cardY2 - 16 * s, 9.6 * s, "vo")
-			UI.setCol(acol)
-			glText(cdef.role or "", cx1 + 35 * s, cardY2 - 27.5 * s, 7.4 * s, "vo")
-
-			local statLines = wrapText(cdef.statSummary or "", 26)
-			UI.setCol(C.muted)
-			for li = 1, mathMin(2, #statLines) do
-				glText(statLines[li], cx1 + 8 * s, cardY2 - 44 * s - (li - 1) * 11.5 * s, 7.4 * s, "vo")
+	local gridTop = py2 - 34 * s
+	for idx, cid in ipairs(CFG.classOrder) do
+		local cls = CFG.classes[cid]
+		if cls then
+			local row = mathFloor((idx - 1) / columns)
+			local col = (idx - 1) % columns
+			local count = mathMin(columns, #CFG.classOrder - row * columns)
+			local x = px1 + 10 * s + (col + (columns - count) * 0.5) * (size + gap)
+			local y = gridTop - row * (size + gap)
+			local rect = { x, y - size, x + size, y }
+			S.pickerCards[#S.pickerCards + 1] = { classId = cid, rect = rect }
+			local hovered = pointInRect(ctx.mx, ctx.my, rect)
+			if hovered or not S.previewClass then
+				S.previewClass = cid
 			end
-
-			local qName = (cdef.abilities and cdef.abilities.q and cdef.abilities.q.name) or "Q"
-			local wName = (cdef.abilities and cdef.abilities.w and cdef.abilities.w.name) or "W"
-			UI.setCol(C.bgDark, 0.78)
-			glRect(cx1 + 6 * s, cardY1 + 19 * s, cx2 - 6 * s, cardY1 + 44 * s)
-			UI.setCol(C.goldBright)
-			glText("Q:", cx1 + 10 * s, cardY1 + 37 * s, 7.6 * s, "vo")
-			UI.setCol(C.text)
-			glText(qName, cx1 + 24 * s, cardY1 + 37 * s, 7.6 * s, "vo")
-			UI.setCol(C.goldBright)
-			glText("W:", cx1 + 10 * s, cardY1 + 25.5 * s, 7.6 * s, "vo")
-			UI.setCol(C.text)
-			glText(wName, cx1 + 24 * s, cardY1 + 25.5 * s, 7.6 * s, "vo")
-
-			UI.setCol(hov and C.goldBright or acol, hov and 1.0 or 0.80)
-			glText(hov and "CLICK TO LOCK IN" or "SELECT CLASS", (cx1 + cx2) * 0.5, cardY1 + 9.5 * s, 7.6 * s, "cvo")
+			drawClassCard(cls, rect, hovered, s)
 		end
 	end
-
+	local preview = CFG.classes[S.previewClass]
+	if preview then
+		drawClassDetails(preview, px1 + gridW + 18 * s, py1 + 10 * s, px2 - 10 * s, gridTop, s)
+	end
 	return py2 + 10 * s
 end
 
@@ -1969,15 +1881,11 @@ function widget:DrawScreen()
 	S.isSpec = isSpec
 	S.myTeamID = myTeamID
 
-	local syncedClass = teamStrParam(myTeamID, "moba_class")
-	if syncedClass ~= "" then
-		S.optimisticClass = nil
-	end
-	local classId = (syncedClass ~= "" and syncedClass) or S.optimisticClass or ""
+	local classId = teamStrParam(myTeamID, "moba_class")
 	S.classId = classId
 
 	local cls = CFG.classes[classId]
-	local classCol = (cls and cls.color) or CLASS_ACCENTS[classId] or C.slateBorder
+	local classCol = (cls and cls.color) or C.slateBorder
 	local level = mathMax(1, mathMin(10, mathFloor(teamNumParam(myTeamID, "moba_com_level", 1) + 0.5)))
 	local inFountain = teamNumParam(myTeamID, "moba_in_fountain", 0) == 1
 	local ownedItems = parseItemsList(teamStrParam(myTeamID, "moba_items"))
@@ -2023,8 +1931,20 @@ function widget:DrawScreen()
 		end
 	end
 
+	-- Some players dock the minimap in a lower corner. Leave that edge
+	-- free without shrinking the entire HUD on normal widescreen layouts.
+	local centerX = S.vsx * 0.5
+	if Spring.GetMiniMapGeometry then
+		local x, y, w, _, minimized, maximized = Spring.GetMiniMapGeometry()
+		if x and y and w and not minimized and not maximized and y < 380 * s and w > 0 and w < centerX and (x <= 0.1 * S.vsx or x + w >= 0.9 * S.vsx) then
+			local left = x < centerX and (x + w) or 0
+			local right = x < centerX and S.vsx or x
+			s = mathMin(s, (right - left) / 780)
+			centerX = mathMax(left + 390 * s, mathMin(right - 390 * s, centerX))
+		end
+	end
 	local dockW, dockH = 708 * s, 88 * s
-	local dockX1 = mathFloor(S.vsx * 0.5 - dockW * 0.5)
+	local dockX1 = mathFloor(centerX - dockW * 0.5)
 	local dockY1 = mathFloor(14 * s)
 	local dockX2, dockY2 = dockX1 + dockW, dockY1 + dockH
 	S.dock = { dockX1, dockY1, dockX2, dockY2 }
@@ -2043,6 +1963,7 @@ function widget:DrawScreen()
 
 	local ctx = {
 		s = s,
+		centerX = centerX,
 		curFrame = curFrame,
 		nowSec = nowSec,
 		pulse = 0.5 + 0.5 * mathSin(nowSec * 4.2),
@@ -2059,6 +1980,8 @@ function widget:DrawScreen()
 		cdQFrame = teamNumParam(myTeamID, "moba_cd_q_frame", 0),
 		cdWFrame = teamNumParam(myTeamID, "moba_cd_w_frame", 0),
 		cdRFrame = teamNumParam(myTeamID, "moba_cd_r_frame", 0),
+		cdQDuration = teamNumParam(myTeamID, "moba_cd_q_duration", 0),
+		cdWDuration = teamNumParam(myTeamID, "moba_cd_w_duration", 0),
 		recallEndFrame = recallEndFrame,
 		sweeperEndFrame = teamNumParam(myTeamID, "moba_sweeper_end_frame", 0),
 		recalling = recallEndFrame > curFrame,
@@ -2075,7 +1998,7 @@ function widget:DrawScreen()
 			or activeCmdID == 105
 			or (activeCmdName == "manualfire")
 			or (activeCmdName == "dgun"),
-		shopOpen = WG and WG.MobaShop and WG.MobaShop.isOpen and WG.MobaShop.isOpen() == true,
+		shopOpen = shopIsOpen(),
 		dockX1 = dockX1,
 		dockY1 = dockY1,
 		dockX2 = dockX2,
@@ -2090,11 +2013,12 @@ function widget:DrawScreen()
 	UI.drawItemsAndShopSection(ctx)
 
 	local aboveDockY = UI.drawStatusBars(ctx, dockY2 + 10 * s)
-	aboveDockY = UI.drawCastToast(ctx, aboveDockY)
+	-- Toast messages must not move the cards under the pointer.
 	aboveDockY = UI.drawClassPicker(ctx, aboveDockY)
+	aboveDockY = UI.drawCastToast(ctx, aboveDockY)
 	UI.drawPregameBanner(ctx)
 
-	if ctx.hoveredTooltip and not ctx.shopOpen then
+	if ctx.hoveredTooltip and not ctx.shopOpen and (curFrame > 0 or not S.pickerBox) then
 		drawTooltipCard(
 			ctx.hoveredTooltip.ax,
 			aboveDockY,
@@ -2114,7 +2038,7 @@ end
 -- Input Handling (Mouse & Keyboard Hotkeys)
 --------------------------------------------------------------------------------
 function widget:IsAbove(mx, my)
-	if not S.mobaEnabled then
+	if not S.mobaEnabled or (spIsGUIHidden and spIsGUIHidden()) or shopIsOpen() then
 		return false
 	end
 	if pointInRect(mx, my, S.dock) then
@@ -2134,7 +2058,7 @@ function widget:GetTooltip(mx, my)
 end
 
 function widget:MousePress(mx, my, button)
-	if not S.mobaEnabled then
+	if not S.mobaEnabled or (spIsGUIHidden and spIsGUIHidden()) or shopIsOpen() then
 		return false
 	end
 
@@ -2150,8 +2074,14 @@ function widget:MousePress(mx, my, button)
 			for i = 1, #S.pickerCards do
 				local card = S.pickerCards[i]
 				if pointInRect(mx, my, card.rect) then
-					S.optimisticClass = card.classId
-					spSendLuaRulesMsg("moba_pick_class:" .. card.classId)
+					if not S.pendingPick then
+						S.pendingPick = { id = card.classId, team = S.myTeamID }
+						local frame = spGetGameFrame() or 0
+						if frame > 0 then
+							spSendLuaRulesMsg("moba_pick_class:" .. card.classId)
+							S.pendingPick.sentFrame = frame
+						end
+					end
 					return true
 				end
 			end
@@ -2219,7 +2149,7 @@ function widget:KeyPress(key, mods, isRepeat)
 		if S.pendingCmd then
 			S.pendingCmd = nil
 		end
-		if WG and WG.MobaShop and WG.MobaShop.isOpen and WG.MobaShop.isOpen() then
+		if shopIsOpen() then
 			WG.MobaShop.close()
 			return true
 		end

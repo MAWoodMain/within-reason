@@ -698,9 +698,9 @@ local function setUnitAttr(unitID, attr, mult)
 	return false
 end
 
-local function setWeaponAttr(unitID, attr, mult)
+local function setWeaponAttr(unitID, attr, mult, slot)
 	if GG and GG.UnitAttributes and GG.UnitAttributes.SetUnitWeaponModifier and GG.UnitAttributes.WEAPON_ALL ~= nil then
-		pcall(GG.UnitAttributes.SetUnitWeaponModifier, unitID, GG.UnitAttributes.WEAPON_ALL, attr, mult, CONST.SRC_ITEMS)
+		pcall(GG.UnitAttributes.SetUnitWeaponModifier, unitID, slot or GG.UnitAttributes.WEAPON_ALL, attr, mult, CONST.SRC_ITEMS)
 		return true
 	end
 	return false
@@ -853,6 +853,17 @@ local function applyShopItemsToUnit(unitID, teamID)
 	setWeaponAttr(unitID, "damage", (agg.damageMult ~= 1.0) and agg.damageMult or nil)
 	setWeaponAttr(unitID, "reloadTime", (agg.reloadMult ~= 1.0) and agg.reloadMult or nil)
 	setWeaponAttr(unitID, "maxWeaponRange", (agg.rangeMult ~= 1.0) and agg.rangeMult or nil)
+
+	-- Q/W use the ability timer. R uses a real engine weapon and needs
+	-- its own modifier alongside any reload bonuses shared by all weapons.
+	local defID = spGetUnitDefID and spGetUnitDefID(unitID)
+	local def = defID and UnitDefs[defID]
+	for slot, weapon in ipairs(def and def.weapons or {}) do
+		local wd = WeaponDefs[weapon.weaponDef]
+		if wd and (wd.type == "DGun" or wd.manualFire) then
+			setWeaponAttr(unitID, "reloadTime", (agg.cdrMult ~= 1.0) and agg.cdrMult or nil, slot)
+		end
+	end
 
 	-- Update Phantom Cloak stealth/cloak & Arcane Reactor energy storage
 	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
@@ -1112,75 +1123,49 @@ end
 --------------------------------------------------------------------------------
 -- AI Bot Auto-Buying
 --------------------------------------------------------------------------------
-local function tryAiAutoBuy(teamID)
-	if not isAiTeam(teamID) then
-		return false
-	end
-	if not inFountainOrDead(teamID) then
-		return false
-	end
+-- The bot uses the same check before recalling and at the fountain. A fixed
+-- gold threshold can otherwise strand it in a recall loop late in its build.
+local function getAffordableBotItem(teamID, gold)
 	local inv = ensureTeamInventory(teamID)
-	local maxSlots = state.cfg.shopMaxSlots or 6
-	if #inv >= maxSlots then
-		return false
+	if gold < CONST.AI_MIN_GOLD or #inv >= state.cfg.shopMaxSlots then
+		return nil
 	end
-
-	local curGold = (spGetTeamResources and spGetTeamResources(teamID, "metal")) or 0
-	if curGold < CONST.AI_MIN_GOLD then
-		return false
+	local cls = spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_class")
+	local path = state.botBuildPaths[cls] or state.botBuildPaths.default
+	local owned = {}
+	for i = 1, #inv do
+		local id = inv[i]
+		owned[id] = (owned[id] or 0) + 1
 	end
-
-	local cls = spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_class") or nil
-	local buildPath = (type(cls) == "string" and state.botBuildPaths[cls]) or state.botBuildPaths.default or DEFAULT_CFG.botBuildPaths.default
-	if type(buildPath) ~= "table" or #buildPath == 0 then
-		return false
-	end
-
-	local boughtAny = false
-	for _ = 1, maxSlots do
-		if #inv >= maxSlots then
-			break
-		end
-		curGold = (spGetTeamResources and spGetTeamResources(teamID, "metal")) or 0
-		if curGold < CONST.AI_MIN_GOLD then
-			break
-		end
-
-		-- Count owned copies so duplicate stackable items in buildPath are bought in order
-		local ownedCounts = {}
-		for i = 1, #inv do
-			local id = inv[i]
-			ownedCounts[id] = (ownedCounts[id] or 0) + 1
-		end
-
-		local pathSeen = {}
-		local chosenId = nil
-		for i = 1, #buildPath do
-			local candidateId = buildPath[i]
-			local item = state.itemsById[candidateId]
-			if item and not item.consumable then
-				pathSeen[candidateId] = (pathSeen[candidateId] or 0) + 1
-				local owned = ownedCounts[candidateId] or 0
-				if pathSeen[candidateId] > owned then
-					local uniqueBlocked = item.unique and (owned > 0)
-					if (not uniqueBlocked) and curGold >= item.cost then
-						chosenId = candidateId
-						break
-					end
+	for i = 1, #path do
+		local id = path[i]
+		local item = state.itemsById[id]
+		if item and not item.consumable then
+			-- Consume one planned copy per stackable item already owned.
+			if (owned[id] or 0) > 0 then
+				if not item.unique then
+					owned[id] = owned[id] - 1
 				end
+			elseif gold >= item.cost then
+				return id
 			end
 		end
-
-		if not chosenId then
-			break
-		end
-		if purchaseItemForTeam(teamID, chosenId, true) then
-			boughtAny = true
-		else
-			break
-		end
 	end
+end
 
+local function tryAiAutoBuy(teamID)
+	if not isAiTeam(teamID) or not inFountainOrDead(teamID) then
+		return false
+	end
+	local boughtAny = false
+	for _ = 1, state.cfg.shopMaxSlots do
+		local gold = (spGetTeamResources and spGetTeamResources(teamID, "metal")) or 0
+		local id = getAffordableBotItem(teamID, gold)
+		if not id or not purchaseItemForTeam(teamID, id, true) then
+			break
+		end
+		boughtAny = true
+	end
 	return boughtAny
 end
 
@@ -1195,6 +1180,7 @@ local function refreshMobaRefs()
 			state.hookedMoba = m
 			m.ApplyShopItemsToUnit = applyShopItemsToUnit
 			m.GetTeamItems = getTeamItems
+			m.GetAffordableBotItem = getAffordableBotItem
 			m.GetTeamAbilityHasteMult = getTeamAbilityHasteMult
 			m.GetTeamShopBonusManaStorage = getTeamShopBonusManaStorage
 		end
@@ -1457,7 +1443,7 @@ function gadget:GameFrame(frame)
 					spAddTeamResource(tid, "energy", agg.manaRegen * dt)
 				end
 
-				-- Phantom Cloak tactical stealth & 20 Mana/s upkeep while cloaked
+				-- Phantom Cloak tactical stealth & 15 Mana/s upkeep while cloaked
 				if agg.hasCloak then
 					local tickCost = (agg.cloakCost or 20) * dt
 					local isCloaked = spGetUnitIsCloaked and spGetUnitIsCloaked(comID)
@@ -1490,7 +1476,7 @@ function gadget:GameFrame(frame)
 		end
 	end
 
-	-- AI bot auto-buying every 45 seconds (1350 frames)
+	-- AI bot auto-buying at the fountain or while waiting to respawn
 	if frame > 0 and (frame % CONST.AI_BUY_INTERVAL == 0) then
 		local teams = getAllVisibleTeams()
 		for i = 1, #teams do
@@ -1504,6 +1490,9 @@ function gadget:Shutdown()
 	if hm and GG and GG.Moba == hm then
 		if hm.ApplyShopItemsToUnit == applyShopItemsToUnit then
 			hm.ApplyShopItemsToUnit = nil
+		end
+		if hm.GetAffordableBotItem == getAffordableBotItem then
+			hm.GetAffordableBotItem = nil
 		end
 		if hm.GetTeamItems == getTeamItems then
 			hm.GetTeamItems = nil

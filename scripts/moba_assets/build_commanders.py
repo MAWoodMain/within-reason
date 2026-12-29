@@ -1949,6 +1949,7 @@ local SIG_DGUN = 32
 
 local isAiming = false
 local isBuilding = false
+local dgunAimUntil = 0
 
 local function safeTurn(p, axis, target, speed)
 \tif p then Turn(p, axis, target, speed) end
@@ -2047,7 +2048,17 @@ function script.QueryWeapon(num)
 end
 
 function script.AimWeapon(num, heading, pitch)
+\t-- Both weapons turn the torso. Manual fire must be able to finish a
+\t-- half-turn without the next automatic shot cancelling its aim thread.
+\t-- Release on firing, or after a half-turn plus two frames if cancelled.
+\tlocal frame = Spring.GetGameFrame()
+\tif num == 2 then
+\t\tdgunAimUntil = frame + math.ceil(Game.gameSpeed / 2) + 2
+\telseif frame < dgunAimUntil then
+\t\treturn false
+\tend
 \tSignal(SIG_AIM)
+\tSignal(SIG_RESTORE)
 \tSetSignalMask(SIG_AIM)
 \tisAiming = true
 \tsafeTurn(torso, y_axis, heading or 0, math.rad(360))
@@ -2063,6 +2074,7 @@ end
 
 function script.FireWeapon(num)
 \tif num == 2 then
+\t\tdgunAimUntil = 0
 \t\tStartThread(DGunRecoil)
 \telse
 \t\tStartThread(PrimaryRecoil)

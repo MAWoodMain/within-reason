@@ -1564,6 +1564,9 @@ def _make_structure_unitdef(
         extra_lines += f'\t\tlevelground = {"true" if levelground else "false"},\n'
     if radardistance is not None:
         extra_lines += f"\t\tradardistance = {radardistance},\n"
+    if customparams.get("moba_role") == "ward":
+        extra_lines += "\t\tcancloak = true,\n\t\tinitcloaked = true,\n\t\tstealth = true,\n"
+        extra_lines += "\t\tmincloakdistance = 0,\n\t\tcloakcost = 0,\n"
     nochase = '\t\tnochasecategory = "VTOL",\n' if ("moba_tier" in customparams) else ""
     return f"""return {{
 \t{unit_id} = {{
@@ -2244,7 +2247,7 @@ def _get_structure_specs() -> List[Dict[str, Any]]:
             "id": "zzz_moba_ward",
             "name": "Stealth Ward",
             "category": "utility",
-            "description": "Perimeter camera ward — grants 720 sight & 780 radar over walls for 2:30 (max 3 active).",
+            "description": "Cloaked ward with 720 sight and 780 radar for 150s. Limit 3, or 4 for Vanguard Support.",
             "badge": "WARD",
             "builder": build_ward,
             "yaw_deg": -32.0,

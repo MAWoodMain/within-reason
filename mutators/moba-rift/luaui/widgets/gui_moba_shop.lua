@@ -110,7 +110,7 @@ local FALLBACK_CFG = {
 		siege_optics    = { id = "siege_optics",    name = "Sniper Optics",   cost = 1100, unique = true,  consumable = false, category = "offense",  color = { 0.94, 0.52, 0.82 }, summary = "+20% Weapon Range, +150 Sight Radius" },
 		vampiric_siphon = { id = "vampiric_siphon", name = "Nano-Siphon",     cost = 1000, unique = true,  consumable = false, category = "offense",  color = { 0.86, 0.18, 0.38 }, summary = "+12% Weapon Damage, 15% Lifesteal" },
 		aegis_cloak     = { id = "aegis_cloak",     name = "Phantom Cloak",   cost = 850,  unique = true,  consumable = false, category = "defense",  color = { 0.62, 0.44, 0.94 }, summary = "+15% Speed, Unlocks Tactical Cloak (20 MP/s)" },
-		oracle_sweeper  = { id = "oracle_sweeper",  name = "Oracle Sweeper",  cost = 100,  unique = false, consumable = true,  category = "utility",  color = { 0.96, 0.86, 0.34 }, summary = "10s Pulse: Reveals & Destroys Enemy Wards (+30g)" },
+		oracle_sweeper  = { id = "oracle_sweeper",  name = "Oracle Sweeper",  cost = 100,  unique = false, consumable = true,  category = "utility",  color = { 0.96, 0.86, 0.34 }, summary = "45s pulse destroys enemy wards in 600 range (+30g)" },
 	},
 }
 
@@ -370,7 +370,7 @@ local function updateGeometry()
 		S.s = 1.0
 		return
 	end
-	S.s = mathMax(0.75, mathMin(1.45, S.vsy / 720))
+	S.s = mathMin(1.45, S.vsy / 720, S.vsx / 780)
 end
 
 function widget:Initialize()
@@ -461,7 +461,7 @@ function widget:DrawScreen()
 	local gold = 0
 	if spGetTeamResources and myTeamID >= 0 then
 		local m = spGetTeamResources(myTeamID, "metal")
-		gold = mathMax(0, mathFloor((tonumber(m) or 0) + 0.5))
+		gold = mathMax(0, mathFloor(tonumber(m) or 0))
 	end
 
 	S.isSpec = isSpec
@@ -738,7 +738,7 @@ end
 -- Input Handling (Consumes Clicks Inside Modal & Closes on Backdrop/Esc/P)
 --------------------------------------------------------------------------------
 function widget:IsAbove(mx, my)
-	if not S.mobaEnabled or not S.isOpen then
+	if not S.mobaEnabled or not S.isOpen or (spIsGUIHidden and spIsGUIHidden()) then
 		return false
 	end
 	return true
@@ -752,7 +752,7 @@ function widget:GetTooltip(mx, my)
 end
 
 function widget:MousePress(mx, my, button)
-	if not S.mobaEnabled or not S.isOpen then
+	if not S.mobaEnabled or not S.isOpen or (spIsGUIHidden and spIsGUIHidden()) then
 		return false
 	end
 
@@ -777,37 +777,27 @@ function widget:MousePress(mx, my, button)
 			if pointInRect(mx, my, c.rect) then
 				if c.canBuy then
 					spSendLuaRulesMsg("moba_shop_buy:" .. c.item.id)
-					setFeedback("Purchased " .. c.item.name .. "!", C.emerald)
+					setFeedback("Buying " .. c.item.name .. "...", C.goldBright)
 				elseif c.blockReason then
 					setFeedback(c.blockReason, C.amber)
 				end
 				return true
 			end
 		end
+	end
 
-		-- Bottom Inventory Strip (Left or Right click sells when in Fountain)
+	-- Both mouse buttons sell from inventory. Only synced messages confirm a sale.
+	if button == 1 or button == 3 then
 		for i = 1, #S.invSlots do
 			local sl = S.invSlots[i]
 			if sl.item and pointInRect(mx, my, sl.rect) then
-				if S.inFountain and not S.isSpec then
-					local refund = mathFloor((sl.item.cost or 0) * (CFG.shopSellRefundRatio or 0.70) + 0.5)
+				if S.isSpec then
+					setFeedback("Spectator view", C.amber)
+				elseif S.inFountain then
 					spSendLuaRulesMsg("moba_shop_sell:" .. tostring(sl.slotIndex))
-					setFeedback("Sold " .. sl.item.name .. " (+" .. tostring(refund) .. "g)", C.goldBright)
+					setFeedback("Selling " .. sl.item.name .. "...", C.goldBright)
 				else
 					setFeedback("Return to Fountain to sell items", C.amber)
-				end
-				return true
-			end
-		end
-	elseif button == 3 then
-		-- Also allow right-click on inventory slot to sell in Fountain
-		for i = 1, #S.invSlots do
-			local sl = S.invSlots[i]
-			if sl.item and pointInRect(mx, my, sl.rect) then
-				if S.inFountain and not S.isSpec then
-					local refund = mathFloor((sl.item.cost or 0) * (CFG.shopSellRefundRatio or 0.70) + 0.5)
-					spSendLuaRulesMsg("moba_shop_sell:" .. tostring(sl.slotIndex))
-					setFeedback("Sold " .. sl.item.name .. " (+" .. tostring(refund) .. "g)", C.goldBright)
 				end
 				return true
 			end
@@ -819,7 +809,10 @@ function widget:MousePress(mx, my, button)
 end
 
 function widget:KeyPress(key, mods, isRepeat)
-	if not S.mobaEnabled or not S.isOpen or isRepeat then
+	if not S.mobaEnabled or not S.isOpen or isRepeat or (Spring.IsUserWriting and Spring.IsUserWriting()) then
+		return false
+	end
+	if WG and WG.chat and WG.chat.isInputActive and WG.chat.isInputActive() then
 		return false
 	end
 	if mods and (mods.ctrl or mods.alt or mods.meta) then

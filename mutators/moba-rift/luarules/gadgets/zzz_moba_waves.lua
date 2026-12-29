@@ -1164,12 +1164,22 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	turretLock[unitID] = nil
 	turretLockUntil[unitID] = nil
 
+	local target = moba and moba.GetEvolutionTarget and moba.GetEvolutionTarget(unitID)
+	if target then
+		for _, minion in pairs(minions) do
+			if minion.aggroTarget == unitID then minion.aggroTarget = target end
+		end
+	end
 	local lockedTurrets = sortedKeys(turretLock)
 	for i = 1, #lockedTurrets do
 		local turretID = lockedTurrets[i]
 		if turretLock[turretID] == unitID then
-			turretLock[turretID] = nil
-			turretLockUntil[turretID] = nil
+			turretLock[turretID] = target
+			if target and isUnitAlive(turretID) then
+				spSetUnitTarget(turretID, target, false, true)
+			else
+				turretLockUntil[turretID] = nil
+			end
 		end
 	end
 end

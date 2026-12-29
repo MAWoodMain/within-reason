@@ -685,7 +685,7 @@ local function pollPersonalSfx(teamID, curFrame)
 	-- 4. Q Ability Cast (class-specific SFX)
 	local curCdQ = numTeamParam(teamID, "moba_cd_q_frame", 0)
 	if curCdQ > curFrame and curCdQ > S.myCdQ then
-		if curClass == "juggernaut" or curClass == "mage" then
+		if curClass == "juggernaut" or curClass == "mage" or curClass == "reaper" then
 			playSfx("sfx_ability_slam", 0.85)
 		elseif curClass == "support" then
 			playSfx("sfx_ability_heal", 0.85)
@@ -698,8 +698,10 @@ local function pollPersonalSfx(teamID, curFrame)
 	-- 5. W Ability Cast (class-specific SFX)
 	local curCdW = numTeamParam(teamID, "moba_cd_w_frame", 0)
 	if curCdW > curFrame and curCdW > S.myCdW then
-		if curClass == "mage" then
+		if curClass == "mage" or curClass == "tempest" then
 			playSfx("sfx_ability_blink", 0.85)
+		elseif curClass == "marshal" then
+			playSfx("sfx_ability_slam", 0.85)
 		else
 			playSfx("sfx_ability_w", 0.82)
 		end

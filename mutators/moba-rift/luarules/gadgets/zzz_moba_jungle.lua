@@ -1683,16 +1683,41 @@ end
 function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam)
 	local curFrame = spGetGameFrame() or 0
 	local defName = unitDefID and nameByDefID[unitDefID] or nil
+	local target = moba and moba.GetEvolutionTarget and moba.GetEvolutionTarget(unitID)
+	if target then
+		-- The same champion is still fighting. Keep burn ticks, credit and
+		-- aggro so a level-up cannot cleanse damage or reset a jungle fight.
+		activeBurns[target] = activeBurns[unitID]
+		for _, burn in pairs(activeBurns) do
+			if burn.attackerID == unitID then burn.attackerID = target end
+		end
+		for _, hit in pairs(lastDamager) do
+			if hit.attackerID == unitID then hit.attackerID = target end
+		end
+		for _, id in ipairs(campOrder) do
+			local camp = camps[id]
+			if camp.aggroTarget == unitID then wakeCamp(camp, target) end
+		end
+		for _, epic in ipairs({drakeState, heraldState, baronState}) do
+			if epic.aggroTarget == unitID then wakeEpic(epic, target) end
+		end
+	end
 
 	-- Clean personal/team buff tracking on any dead unit
 	local hadRed = redBuffUnits[unitID]
 	if hadRed then
 		clearRedBuffFromUnit(unitID)
+		if target and hadRed.expireFrame > curFrame then
+			applyRedBuffToUnit(target, hadRed.teamID, hadRed.expireFrame)
+		end
 		syncTeamTimedBuffParam(hadRed.teamID, redBuffUnits, "moba_buff_red_until")
 	end
 	local hadBlue = blueBuffUnits[unitID]
 	if hadBlue then
 		clearBlueBuffFromUnit(unitID)
+		if target and hadBlue.expireFrame > curFrame then
+			applyBlueBuffToUnit(target, hadBlue.teamID, hadBlue.expireFrame)
+		end
 		syncTeamTimedBuffParam(hadBlue.teamID, blueBuffUnits, "moba_buff_blue_until")
 	end
 	drakeAppliedStacks[unitID] = nil
