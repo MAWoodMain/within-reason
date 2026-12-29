@@ -1,6 +1,7 @@
 -- Two humans launching as Armada and three stock NullAIs. BAR generates the
 -- opening buildings and reconciles unused budget without any extra income.
 local offshore = scenario == "quick-sea"
+local first = union and "zzz_union_foreman" or "zzz_votive_commander"
 function gadget:GetInfo()
     return { name = "Faction Quick Start verifier", layer = 500, enabled = true }
 end
@@ -13,7 +14,8 @@ if not gadgetHandler:IsSyncedCode() then
         if sent or Spring.GetGameFrame() > 0 then return end
         sent = true
         local click = VFS.Include("luarules/configs/zzz_verify_picker.lua")
-        local ok, err = pcall(click, "The Order of the Last Toll", "Dust Column", UnitDefNames.zzz_votive_commander)
+        local commander = UnitDefNames[first]
+        local ok, err = pcall(click, commander.customParams.wr_faction, "Dust Column", commander)
         if not ok then Spring.Echo("WR_FACTIONS FAIL picker", err) end
     end
     function gadget:GameFrame(frame)
@@ -27,7 +29,8 @@ end
 
 local quickStart = require("common/quick_start_shared")
 local teams = {
-    {commander = "zzz_votive_commander", prefix = "zzz_votive_", factory = "zzz_votive_chapel"},
+    {commander = first, prefix = union and "zzz_union_" or "zzz_votive_",
+        factory = union and "zzz_union_lab" or "zzz_votive_chapel"},
     {commander = "armcom", prefix = "arm"},
     {commander = "corcom", prefix = "cor"},
     {commander = "legcom", prefix = "leg"},
@@ -199,10 +202,10 @@ local function verifyDiscount(frame)
     assert(Spring.GetModOptions().quick_start == "factory_discount_only", "expected discount-only mode")
     local discount = Spring.GetGameRulesParam("quickStartFactoryDiscountAmount")
     assert(discount and discount > 0, "missing factory discount")
-    local order = buildPair(frame, 0, teams[1], discount)
+    local host = buildPair(frame, 0, teams[1], discount)
     local column = buildPair(frame, 4, teams[5], discount)
     assert(frame < timeout - 30, "factory discount timeout")
-    return order and column
+    return host and column
 end
 
 -- Put each human commander in a separate open-water site on Supreme

@@ -10,12 +10,14 @@ it('rewards completed runs per factory and resets on a different chassis, even w
       {isFactory = false, customParams = {}},
     }
     local factories = {[11] = 1, [12] = 1, [13] = 2, [14] = 3}
-    local bonus, factor = {}, {}
+    local bonus, factor, model = {}, {}, {}
     Spring = {
       GetUnitDefID = function(id) return factories[id] end,
       SetUnitRulesParam = function(id, key, n, access)
-        assert(key == "union_line_bonus" and access.allied)
-        bonus[id] = n
+        assert(access.allied)
+        if key == "union_line_model" then model[id] = n
+        elseif key == "union_line_bonus" then bonus[id] = n
+        else error(key) end
       end,
     }
     GG = {UnitAttributes = {SetUnitModifier = function(id, attribute, value, source)
@@ -39,7 +41,7 @@ it('rewards completed runs per factory and resets on a different chassis, even w
     product(11, 5, true)
     assert(bonus[11] == 15)
     product(11, 6, true)
-    assert(bonus[11] == 0 and not factor[11])
+    assert(bonus[11] == 0 and not factor[11] and model[11] == 6 and model[12] == 5)
     product(11, 5)
     assert(bonus[11] == 3)
     gadget:UnitDestroyed(11)
@@ -76,5 +78,40 @@ it('restores a truncated commander side only if its prefix is unique', () => {
     assert(load() == 4)
     sides[2] = {startUnit = "other"}
     assert(not load())
+  `);
+});
+
+it('shows the retained model on an idle allied line and hides it on deselection', () => {
+  runLuaFixture(`
+    widget = {}
+    local drawn, allied = {}, true
+    UnitDefs = {
+      {customParams = {union_line = "1"}},
+      {translatedHumanName = "Spin Cycle", customParams = {}},
+    }
+    Spring = {
+      GetUnitDefID = function(id) return id end,
+      IsGUIHidden = function() return false end,
+      IsUnitInView = function() return true end,
+      IsUnitAllied = function() return allied end,
+      GetUnitViewPosition = function() return 11, 12, 13 end,
+      GetUnitHeight = function() return 25 end,
+      WorldToScreenCoords = function() return 400, 400 end,
+      GetUnitRulesParam = function(id, key)
+        assert(id == 1)
+        if key == "union_line_model" then return 2 end
+        if key == "union_line_bonus" then return 15 end
+      end,
+    }
+    gl = {Color = function() end, Text = function(text) drawn[#drawn + 1] = text end}
+    dofile("mutators/units/zzz_union_foreman/luaui/widgets/zzz_union_lines.lua")
+    widget:SelectionChanged({1,2})
+    widget:DrawScreen()
+    allied = false
+    widget:DrawScreen()
+    allied = true
+    widget:SelectionChanged({})
+    widget:DrawScreen()
+    assert(#drawn == 1 and drawn[1] == "Spin Cycle +15%")
   `);
 });

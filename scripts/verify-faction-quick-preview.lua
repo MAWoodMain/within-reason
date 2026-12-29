@@ -3,8 +3,8 @@ function widget:GetInfo()
     return { name = "WR Quick Start preview verifier", layer = 100, enabled = true }
 end
 
-local choices = {"armcom", "zzz_column_marshal", "zzz_votive_commander", "corcom"}
-local factories = {"armlab", "zzz_column_barracks", "zzz_votive_chapel", "corlab"}
+local choices = {"armcom", "zzz_column_marshal", "zzz_votive_commander", "zzz_union_foreman", "corcom"}
+local factories = {"armlab", "zzz_column_barracks", "zzz_votive_chapel", "zzz_union_lab", "corlab"}
 local team, stage, time, nextCheck = nil, 1, 0, 0
 local function update()
     if time > 30 then error("timed out waiting for pregame UI") end

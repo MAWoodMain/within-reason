@@ -27,6 +27,7 @@ function gadget:UnitCreated(id, def, team, builder)
     if not line or line.model ~= def then
         line = {model = def, bonus = 0}
         lines[builder] = line
+        Spring.SetUnitRulesParam(builder, "union_line_model", def, {allied = true})
         apply(builder, 0)
     end
     products[id] = builder

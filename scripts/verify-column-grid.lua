@@ -41,7 +41,7 @@ local function checkClassic(expected)
     end
     Spring.Echo("WR_FACTIONS classic " .. stage .. " " .. table.concat(visible, " "))
     for _, name in ipairs(expected) do assert(found[name], "missing command " .. name) end
-    if stage == 2 or stage == 6 then
+    if not union and (stage == 2 or stage == 6) then
         local first = {"base_mex", "strat_still", "base_depot", "base_wind", "base_solar"}
         for i, name in ipairs(first) do
             assert(visible[i] == "zzz_column_" .. name, "wrong economy slot " .. i)
@@ -117,7 +117,11 @@ local function checkGrid(expected)
     return found[expected[1]]
 end
 
-local opening = {"zzz_column_barracks", "zzz_column_motor_pool", "zzz_column_airstrip",
+local commander = union and "zzz_union_foreman" or "zzz_column_marshal"
+local factory = union and "zzz_union_vp" or "zzz_column_barracks"
+local builder = union and "zzz_union_cv" or "zzz_column_worker"
+local opening = union and {"zzz_union_vp", "zzz_union_lab", "zzz_union_ap", "zzz_union_mex", "zzz_union_solar"}
+                or {"zzz_column_barracks", "zzz_column_motor_pool", "zzz_column_airstrip",
                  "zzz_column_base_mex", "zzz_column_base_solar"}
 local function update()
     local frame = Spring.GetGameFrame()
@@ -126,7 +130,8 @@ local function update()
     if frame < math.max(ready, 60) or ticks < 4 then return end
     if stage == 1 then
         team = Spring.GetMyTeamID()
-        selectComplete("zzz_column_marshal")
+        if union then Spring.SendCommands("setmaxspeed 5", "setminspeed 5") end
+        selectComplete(commander)
     elseif stage == 2 then
         local def = checkGrid(opening)
         Spring.SendCommands("screenshot png")
@@ -136,21 +141,22 @@ local function update()
         Spring.GiveOrder(-def, pos, {})
         step(3, 15)
     elseif stage == 3 then
-        selectComplete("zzz_column_barracks")
+        selectComplete(factory)
     elseif stage == 4 then
         Spring.SendCommands("screenshot png")
-        local def = checkGrid({"zzz_column_worker", "zzz_dust_rebel", "zzz_dust_rpg_trooper"})
+        local def = checkGrid(union and {builder, "zzz_union_toaster", "zzz_union_spin"}
+                              or {builder, "zzz_dust_rebel", "zzz_dust_rpg_trooper"})
         Spring.GiveOrder(-def, {}, {})
         step(5, 15)
     elseif stage == 5 then
-        selectComplete("zzz_column_worker")
+        selectComplete(builder)
     elseif stage == 6 then
         checkGrid(opening)
         Spring.SendCommands("screenshot png")
         step(7, 30)
     elseif stage == 7 then
         if scenario == "classic" then
-            selectComplete("zzz_column_marshal")
+            selectComplete(commander)
             step(11, 30)
             return
         end
@@ -158,10 +164,11 @@ local function update()
         step(8, 30)
     elseif stage == 11 then
         checkGrid(opening)
-        selectComplete("zzz_column_worker")
+        selectComplete(builder)
         step(8, 30)
     elseif stage == 8 then
-        placed = checkGrid({"zzz_column_motor_pool", "zzz_column_barracks", "zzz_column_airstrip",
+        placed = checkGrid(union and {"zzz_union_lab", factory, "zzz_union_ap", "zzz_union_avp"}
+                                 or {"zzz_column_motor_pool", "zzz_column_barracks", "zzz_column_airstrip",
                             "zzz_column_arsenal", "zzz_column_aerodrome"})
         Spring.SendCommands("screenshot png")
         step(9, 30)
@@ -181,8 +188,8 @@ local function update()
             if (select(5, Spring.GetUnitHealth(id)) or 0) > 0 then
                 local reports = assert(WG.WR_BugReport, "missing F9 reporter").getRecentErrors()
                 for _, msg in ipairs(reports) do
-                    assert(not msg:find("zzz_dust_", 1, true) and not msg:find("zzz_column_", 1, true),
-                        "Dust Column reported an error: " .. msg)
+                    assert(not msg:find("zzz_union_", 1, true) and not msg:find("zzz_dust_", 1, true) and not msg:find("zzz_column_", 1, true),
+                        "Faction reported an error: " .. msg)
                 end
                 Spring.Echo("WR_FACTIONS F9 notifications " .. #reports)
                 Spring.Echo("WR_FACTIONS PASS")

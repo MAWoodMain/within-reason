@@ -35,7 +35,7 @@ Each Union factory starts with about 6% less build power than its Armada counter
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Bonus | 0% | 3% | 6% | 9% | 12% | 15% |
 
-Select a factory to see its bonus. A timer chimes when the line reaches full speed. Idling or editing future orders preserves the streak. Starting a different model clears it, even if you cancel that build. Cancelling a repeat earns no extra speed. Each factory keeps its own streak.
+Select a factory to see which model keeps its bonus, even when the queue is empty. The label turns gold and a timer chimes at full speed. Idling or editing future orders preserves the streak. Starting a different model clears it, even if you cancel that build. Cancelling a repeat earns no extra speed. Each factory keeps its own streak.
 
 A faster line still consumes the same total metal and energy per unit. Watch income as you ramp up. Assistants contribute their usual build power. In a supplied, unassisted White Goods test, the first Spin Cycle took 24.1 seconds to assemble. The sixth took 21.0 seconds, excluding time to clear the pad.
 

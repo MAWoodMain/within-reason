@@ -1,4 +1,5 @@
 -- npm run verify:factions -- --matchups
+-- node scripts/verify-factions.mjs --normal-arena --union --seed=4
 -- Order, Dust, Armada, Cortex, Legion. Numbers are whole units. Recheck
 -- budgets against the engine's live definitions before scoring each fight.
 function gadget:GetInfo()
@@ -55,8 +56,31 @@ local groups = {
 local names = {"order", "dust", "armada", "cortex", "legion"}
 local batches = {{{1,2},{1,3},{1,4},{1,5}}}
 if arenaSeed then
-    batches[2] = {{2,3},{2,4},{2,5}}
-    batches[3] = {{3,4},{3,5},{4,5}}
+    if union then
+        assert(UnitDefNames.zzz_union_foreman, "missing Union commander")
+        -- Keep the same opponents and metal brackets as the control run.
+        -- Scout and line are inherited Armada units, serving as mirror checks.
+        local roster = {
+            wheel = {"fav", 11}, foot = {"roomba", 3},
+            line = {"pw", 8}, brawler = {"toaster", 12},
+            husher = {"spin", 2, "roomba", 4}, flame = {"toaster", 6},
+            escort = {"spin", 3, "toaster", 2}, armor = {"spin", 11},
+            armor_mix = {"spin", 6, "janus", 2}, shock = {"fridge", 4, "zeus", 2},
+            augur = {"fridge", 2}, platoon = {"fridge", 2, "fido", 3},
+            assault = {"blender", 10}, lance = {"blender", 5, "vang", 5},
+            tank_hunter = {"spin", 5}, heavy_mix = {"blender", 4, "vang", 6},
+        }
+        names[6] = "union"
+        batches = {{{6,1},{6,2},{6,3},{6,4},{6,5}}}
+        for _,group in ipairs(groups) do
+            for _,list in ipairs(group) do
+                list[7] = assert(roster[list[1]], list[1])
+            end
+        end
+    else
+        batches[2] = {{2,3},{2,4},{2,5}}
+        batches[3] = {{3,4},{3,5},{4,5}}
+    end
     -- A stray long-range shot can cross the entire map into another
     -- formation along the firing axis. Give the last two groups the
     -- full map width. Still reject any damage between adjacent lanes.
@@ -82,7 +106,7 @@ local function deploy(lane, team, faction, list, direction, gap, spacing)
     local side = {lane=lane, cost=0, units={}}
     local rank = 0
     for i=1,#list,2 do
-        local name = (faction == 1 and "zzz_votive_" or "") .. list[i]
+        local name = (faction == 1 and "zzz_votive_" or faction == 6 and "zzz_union_" or "") .. list[i]
         local def = assert(UnitDefNames[name], name)
         local left = list[i+1]
         while left > 0 do
@@ -143,14 +167,14 @@ local function setup(frame)
         end
         for i, pair in ipairs(w.batch) do
             local a,b = unpack(pair)
-            local lane = {gap=gap, heavy=heavy, formation=list[1], opponent=i, label=list[1].." "..opponents[b-1],
+            local lane = {gap=gap, heavy=heavy, formation=list[1], opponent=i, label=list[1].." "..(union and names[b] or opponents[b-1]),
                 x=Game.mapSizeX * (row-0.5) / #w.group, z=Game.mapSizeZ * (i-0.5) / #w.batch}
             lane.a = deploy(lane, 0, a, list[1+a], w.sign, gap, step)
             lane.b = deploy(lane, 1, b, list[1+b], -w.sign, gap, step)
             local ratio = lane.a.cost / lane.b.cost
             -- Each original cost is within 6.5% of Order. Comparing two
             -- rounded armies directly may compound those differences.
-            assert(math.abs(ratio - 1) <= (arenaSeed and 0.14 or 0.065),
+            assert(math.abs(ratio - 1) <= (union and 0.09 or arenaSeed and 0.14 or 0.065),
                 lane.label.." budget "..lane.a.cost.."/"..lane.b.cost)
             lanes[#lanes+1] = lane
         end
@@ -225,7 +249,7 @@ local function run(frame)
         if done then
             if wave == #waves then
                 if arenaSeed then
-                    assert(scored == 640, "missing arena trials")
+                    assert(scored == (union and 320 or 640), "missing arena trials")
                     return true
                 end
                 assert(scored == 256, "missing trials")

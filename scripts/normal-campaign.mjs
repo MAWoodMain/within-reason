@@ -15,11 +15,14 @@ const { values: { home, away, seed, comet, flank, late } } = parseArgs({
   },
 });
 const stock = ['armada', 'cortex', 'legion'];
-const pairs = ['dust', 'order', ...stock].flatMap(left => stock
-  .filter((right, index) => index > stock.indexOf(left) && (!home || home === left) && (!away || away === right))
-  .map(right => [left, right]));
+// Retain the original stock comparison matrix by default. Request --home=union
+// for a mirrored series against all five previous factions.
+const original = ['dust', 'order', ...stock];
+const matrix = home === 'union' ? original.map(right => ['union', right])
+  : original.flatMap(left => stock.slice(stock.indexOf(left) + 1).map(right => [left, right]));
+const pairs = matrix.filter(([left, right]) => (!home || home === left) && (!away || away === right));
 if (!pairs.length || !/^[1-9]\d{0,8}$/.test(seed)) {
-  throw new Error('Select an ordered pair from dust, order, armada, cortex, legion against a later stock faction and a positive seed of up to nine digits.');
+  throw new Error('Choose union against any original faction, or dust, order, armada or cortex against a later stock faction. Use a positive seed of up to nine digits.');
 }
 
 const harness = fileURLToPath(new URL('verify-factions.mjs', import.meta.url));
@@ -31,9 +34,11 @@ for (const [left, right] of pairs) {
       ...(comet ? ['--comet'] : []), ...(reverse ? ['--reverse'] : []), ...(late ? ['--late'] : []), ...(flank ? ['--flank'] : []),
     ], { encoding: 'utf8' });
     const pack = /^Campaign pack (\S+)/m.exec(output)?.[1];
+    const tanks = [...output.matchAll(/WR_FACTIONS ground tank team=(\d) n=(\d) t=([\d.]+)/g)];
     const teams = [...output.matchAll(/WR_FACTIONS ground team=(\d) side=(\w+) x=(\d+) factory=([\d.]+) built=(\d+) metal=(\d+) losses=(\d+)/g)]
       .map(([, team, side, x, factory, built, metal, losses]) =>
-        ({ team: +team, side, x: +x, factory: +factory, built: +built, metal: +metal, losses: +losses }));
+        ({ team: +team, side, x: +x, factory: +factory, built: +built, metal: +metal, losses: +losses,
+          firstFiveTanks: tanks.filter(t => t[1] === team).map(t => +t[3]) }));
     const [, time, contact, result] = /WR_FACTIONS ground t=([\d.]+) contact=([\d.]+) result=(\w+)/.exec(output) ?? [];
     if (!pack || teams.length !== 2 || teams[0].side !== left || teams[1].side !== right ||
         (teams[0].x > teams[1].x) !== reverse || ![left, right, 'draw', 'timeout'].includes(result)) {

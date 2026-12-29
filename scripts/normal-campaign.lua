@@ -19,6 +19,7 @@ end
 
 local config = VFS.Include("luarules/configs/zzz_normal_campaign.lua")
 local roster = {
+    union = {"zzz_union_foreman", "zzz_union_mex", "zzz_union_solar", "zzz_union_vp", "zzz_union_fav", "zzz_union_spin"},
     dust = {"zzz_column_marshal", "zzz_column_base_mex", "zzz_column_base_solar", "zzz_column_motor_pool", "zzz_dust_technical", "zzz_dust_scorpion"},
     order = {"zzz_votive_commander", "zzz_votive_mex", "zzz_votive_solar", "zzz_votive_arsenal", "zzz_votive_courier", "zzz_votive_pilgrim"},
     armada = {"armcom", "armmex", "armsolar", "armvp", "armfav", "armstump"},
@@ -35,10 +36,26 @@ local function position(x,z)
     return {x, Spring.GetGroundHeight(x,z), z}
 end
 
+function gadget:Initialize()
+    -- The faction picker only assigns human teams. For a NullAI opponent
+    -- select its private commander here and let BAR perform the normal spawn.
+    local enemy = roster[config.away][1]
+    if UnitDefNames[enemy].customParams.wr_faction then
+        Spring.SetTeamRulesParam(1, "startUnit", UnitDefNames[enemy].id, {allied = true})
+    end
+    for team=0,1 do
+        local _,_,_,_,side = Spring.GetTeamInfo(team, false)
+        log("start team=%d side=%s choice=%s", team, tostring(side), tostring(Spring.GetTeamRulesParam(team,"startUnit")))
+    end
+end
+
 local function start(team, name)
     local commander, mex, solar, plant, scout, tank = unpack(roster[name])
-    local com = assert(Spring.GetTeamUnitsByDefs(team, UnitDefNames[commander].id)[1], commander)
-    assert(#Spring.GetTeamUnits(team) == 1, "unexpected starting units")
+    local units = Spring.GetTeamUnits(team)
+    assert(#units == 1, "unexpected starting units")
+    local com = units[1]
+    local actual = UnitDefs[Spring.GetUnitDefID(com)].name
+    assert(actual == commander, "expected " .. commander .. ", got " .. actual)
     local x, _, z = Spring.GetUnitPosition(com)
     local dir = x < Game.mapSizeX / 2 and 1 or -1
     local s = {name=name, team=team, com=com, x=x, z=z, dir=dir, army={}, count=0, losses=0,
@@ -110,6 +127,12 @@ function gadget:UnitFinished(id, defID, team)
         s.count = s.count+1
         s.metal = s.metal + def.metalCost
         s.army[id] = {lane=(s.count-1)%7-3}
+        if def.name == s.tank then
+            s.tanks = (s.tanks or 0) + 1
+            if s.tanks <= 5 then
+                log("tank team=%d n=%d t=%.1f", team, s.tanks, Spring.GetGameFrame()/fps)
+            end
+        end
     end
 end
 

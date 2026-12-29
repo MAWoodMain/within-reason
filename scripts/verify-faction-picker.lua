@@ -17,31 +17,36 @@ return function(first, second, paged)
         gl = {
             Color = noop, Rect = noop, Texture = noop, TexRect = noop,
             GetTextWidth = function(text) return #text / 2 end,
-            Text = function(text, x, y) labels[text] = {x, y} end,
+            Text = function(text, x, y, size) labels[text] = {x, y, size} end,
         },
         math = math, tonumber = tonumber, ipairs = ipairs,
     }
     VFS.Include("luaui/widgets/gui_factionpicker.lua", env)
     menu:Initialize()
-    menu:DrawScreen()
-    for _, name in ipairs({first, second}) do
-        assert(labels[name], "missing picker label " .. name)
-    end
-    local team = Spring.GetLocalTeamID()
-    local name = team == 0 and first or second
-    local x, y = unpack(labels[name])
-    assert(menu:MousePress(x, y, 1), "missed " .. name)
-    Spring.Echo("WR_FACTIONS clicked " .. name)
-
-    -- Exercise paging with seven entries without registering a third faction.
     local function drawPage()
         labels = {}
         env.widget:DrawScreen()
         for caption, pos in pairs(labels) do
-            if caption:find("Factions", 1, true) then return pos[1], pos[2] end
+            if caption:find("Factions", 1, true) then return pos[1], pos[2], caption end
         end
-        error("missing page control")
     end
+    -- The Union can be on a later page with all registered factions enabled.
+    -- Each client checks the label it will actually click.
+    local name = Spring.GetLocalTeamID() == 0 and first or second
+    local seen = {}
+    local hx, hy, page = drawPage()
+    while not labels[name] do
+        assert(page and not seen[page], "missing picker label " .. name)
+        seen[page] = true
+        assert(menu:MousePress(hx + 16, hy, 1), "missed next page")
+        hx, hy, page = drawPage()
+    end
+    local x, y, size = unpack(labels[name])
+    assert(size >= 14, "undersized picker label " .. name)
+    assert(menu:MousePress(x, y, 1), "missed " .. name)
+    Spring.Echo("WR_FACTIONS clicked " .. name)
+
+    -- Exercise forward and backward paging even in smaller lobbies.
     api.GetTeamRulesParam = function(_, key)
         if key == "startUnit" then return UnitDefNames.armcom.id end
         if key == "validStartUnits" then
@@ -52,7 +57,8 @@ return function(first, second, paged)
     env.widget = {}
     VFS.Include("luaui/widgets/gui_factionpicker.lua", env)
     env.widget:Initialize()
-    local hx, hy = drawPage()
+    hx, hy = drawPage()
+    assert(hx, "missing page control")
     assert(not labels[paged.customParams.wr_faction], "last entry on first page")
     env.widget:MousePress(hx + 16, hy, 1)
     drawPage()

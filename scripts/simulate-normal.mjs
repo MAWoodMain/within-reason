@@ -35,7 +35,7 @@ export function readArena(log) {
       if (!row[key] || !Number.isFinite(Number(row[key]))) throw Error('Invalid arena field ' + key);
       row[key] = Number(row[key]);
     }
-    if (!factions.includes(a) || !factions.includes(b) || a === b || !compositions.includes(comp) ||
+    if (!(a === 'union' || factions.includes(a)) || !factions.includes(b) || a === b || !compositions.includes(comp) ||
         !Number.isSafeInteger(row.seed) || ![1, -1].includes(row.dir) || row.gap <= 0 ||
         row.time <= 0 || row.costA <= 0 || row.costB <= 0 ||
         row.budget <= 0 || Math.abs(row.budget - (row.costA + row.costB) / 2) > 0.51 ||
@@ -53,9 +53,16 @@ export function readArena(log) {
     mirror[row.dir] = row;
   }
   if (!pairs.size) throw Error('Missing arena measurements');
-  for (const [i, a] of factions.entries()) {
-    for (const b of factions.slice(i + 1)) {
-      if (pairs.has(a + '/' + b) === pairs.has(b + '/' + a)) throw Error('Expected one pair for ' + a + '/' + b);
+  // The Union observer runs just the five new pairings in its own pack.
+  if ([...pairs.keys()].some(key => key.startsWith('union/'))) {
+    if (pairs.size !== factions.length || factions.some(b => !pairs.has('union/' + b))) {
+      throw Error('Expected only the five Union pairs');
+    }
+  } else {
+    for (const [i, a] of factions.entries()) {
+      for (const b of factions.slice(i + 1)) {
+        if (pairs.has(a + '/' + b) === pairs.has(b + '/' + a)) throw Error('Expected one pair for ' + a + '/' + b);
+      }
     }
   }
   const sortedSeeds = [...seeds].sort((a, b) => a - b);

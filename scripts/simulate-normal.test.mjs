@@ -5,10 +5,10 @@ import { readArena, simulate } from './simulate-normal.mjs';
 
 const names = ['order', 'dust', 'armada', 'cortex', 'legion'];
 const formations = 'wheel foot line brawler husher flame escort armor armor_mix shock augur platoon assault lance tank_hunter heavy_mix';
-function fixture(leftA, leftB) {
+function fixture(leftA, leftB, sides = names) {
   const lines = [];
-  for (const [i, a] of names.entries()) {
-    for (const b of names.slice(i + 1)) {
+  for (const [i, a] of sides.entries()) {
+    for (const b of sides.slice(i + 1)) {
       for (const comp of formations.split(' ')) {
         for (const dir of [1, -1]) {
           lines.push('[time] WR_FACTIONS arena ' +
@@ -77,4 +77,15 @@ test('a positional advantage cancels out, and unfinished pushes never claim vict
   assert.equal(timeout.timeouts, timeout.games);
   assert.equal(timeout.meanWaves, 0);
   assert.equal(timeout.scorePctA, 50);
+});
+
+test('Union-only runs require both directions of every matchup and exclude stock controls', () => {
+  const all = fixture(0.5, 0.5, ['union', ...names]);
+  const lines = all.filter(line => line.includes('a=union '));
+  const report = simulate(readArena(lines.join('\n')), 10000, 123);
+  assert.equal(report.engineLanes, 320);
+  for (const name of names) assert.equal(report.pairs['union/' + name].games, 2000);
+  assert.throws(() => readArena(all.join('\n')), /five Union pairs/);
+  assert.throws(() => readArena(lines.filter(line => !line.includes('b=order')).join('\n')), /five Union pairs/);
+  assert.throws(() => readArena(lines.slice(1).join('\n')), /mirror/);
 });
