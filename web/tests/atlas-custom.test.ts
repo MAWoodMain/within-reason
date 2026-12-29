@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { CUSTOM_FACTIONS } from '@within-reason/shared';
 import { describe, expect, it } from 'vitest';
 import custom from '../src/atlas/custom.json';
+import stock from '../src/atlas/stock.json';
 import { byId } from '../src/atlas/catalog.js';
 
 const mutators = new URL('../../mutators/', import.meta.url);
@@ -31,12 +32,19 @@ describe('Custom field guide snapshot', () => {
     }
   });
 
-  it('references local models, textures, portraits and playable clips', () => {
+  it('references local media or stock previews from the BAR catalog', () => {
     const assets = new Set<string>();
+    const inherited = new Set(stock.flatMap(u => [u.image, ...Object.values(u.model)]));
     for (const unit of custom) {
-      expect(unit.model.url).toMatch(/^\/atlas-media\/.+\.s3o$/);
+      if (unit.model.url.startsWith('/api/atlas/')) {
+        expect(unit.id).toMatch(/^zzz_union_/);
+        expect(stock.find(u => u.model.url === unit.model.url)?.model).toEqual(unit.model);
+      } else {
+        expect(unit.model.url).toMatch(/^\/atlas-media\/.+\.s3o$/);
+      }
       expect(unit.sounds.some(clip => clip.url.endsWith('.wav')), unit.id).toBe(true);
       for (const url of [unit.image, ...Object.values(unit.model), ...unit.sounds.map(s => s.url)]) {
+        if (inherited.has(url)) continue;
         if (!url.startsWith('/api/atlas/sounds/')) assets.add(url);
       }
     }
@@ -45,6 +53,20 @@ describe('Custom field guide snapshot', () => {
       const path = url.slice('/atlas-media/'.length);
       const local = path.startsWith('tower-defense/') ? path : 'units/' + path;
       expect(existsSync(new URL(local, mutators)), local).toBe(true);
+    }
+  });
+
+  it('links the private Union tree from the Foreman with original portraits and audio for every signature appliance', () => {
+    const reached = new Set(['zzz_union_foreman']);
+    for (const id of reached) {
+      for (const child of byId.get(id)!.builds ?? []) reached.add(child);
+    }
+    expect([...reached].sort()).toEqual(custom.map(u => u.id).filter(id => id.startsWith('zzz_union_')).sort());
+    for (const name of ['foreman', 'roomba', 'toaster', 'spin', 'fridge', 'fryer', 'dishwasher', 'blender']) {
+      const unit = byId.get('zzz_union_' + name)!;
+      expect(unit.image).toContain('/atlas-media/zzz_union_foreman/unitpics/');
+      expect(unit.model?.url).toContain('/atlas-media/zzz_union_foreman/objects3d/');
+      expect(unit.sounds?.some(s => s.name === 'Select' && s.url.endsWith('/' + unit.id + '.wav'))).toBe(true);
     }
   });
 

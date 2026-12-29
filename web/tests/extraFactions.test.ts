@@ -5,6 +5,7 @@ import { collectAllText, createFakeDom, findNodes } from './fakeDom.js';
 
 const dust = 'zzz_column_marshal';
 const order = 'zzz_votive_commander';
+const union = 'zzz_union_foreman';
 const shared = 'zzz_dust_rebel';
 const originalWindow = globalThis.window;
 const originalDocument = globalThis.document;
@@ -22,7 +23,7 @@ function setup(gameMode: 'standard' | 'siege' | 'glasswake' | 'scav' = 'standard
   const panel = new ModOptionsPanel(root, {
     onSetModOptions: () => {}, onUpdateCustomConfig: update,
   });
-  panel.setCustomUnitsCatalog([dust, order, shared].map(id => ({
+  panel.setCustomUnitsCatalog([dust, order, union, shared].map(id => ({
     id, name: id, kind: 'unit', description: id, modes: ['standard', 'siege', 'glasswake', 'scav'],
   })));
   function render(enabledCustomUnits: string[], canEdit = true, roomId = 'room') {
@@ -50,11 +51,14 @@ describe('Extra faction switches', () => {
     render([]);
     button(dust).click();
     button(order).click();
-    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [dust, order] });
+    button(union).click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [dust, order, union] });
     render([dust]);
     expect(button(order).getAttribute('aria-pressed')).toBe('true');
+    expect(button(union).getAttribute('aria-pressed')).toBe('true');
     panel.rollbackPendingUnits();
     expect(button(order).getAttribute('aria-pressed')).toBe('false');
+    expect(button(union).getAttribute('aria-pressed')).toBe('false');
     expect(button(dust).getAttribute('aria-pressed')).toBe('true');
     if (!withTier) expect(findNodes(root, n => n.className.includes('cu-manage-btn'))).toHaveLength(0);
     render([dust], false);
@@ -71,17 +75,19 @@ describe('Extra faction switches', () => {
     expect(button(dust).getAttribute('data-state')).toBe('On');
     expect(collectAllText(root)).toContain('Saving…');
     button(order).click();
+    button(union).click();
     button(dust).click();
     expect(update.mock.calls.map(([patch]) => patch.enabledCustomUnits)).toEqual([
-      [shared, dust], [shared, dust, order], [shared, order],
+      [shared, dust], [shared, dust, order], [shared, dust, order, union], [shared, order, union],
     ]);
-    for (const ids of [[shared], [dust, shared], [order, shared, dust]]) {
+    for (const ids of [[shared], [dust, shared], [order, shared, dust], [dust, shared, union, order]]) {
       render(ids);
       expect(button(dust).getAttribute('aria-pressed')).toBe('false');
       expect(button(order).getAttribute('aria-pressed')).toBe('true');
+      expect(button(union).getAttribute('aria-pressed')).toBe('true');
       expect(collectAllText(root)).toContain('Saving…');
     }
-    render([shared, order]);
+    render([shared, union, order]);
     expect(collectAllText(root)).not.toContain('Saving…');
     expect(vi.getTimerCount()).toBe(0);
     render([]);

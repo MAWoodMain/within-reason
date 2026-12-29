@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { GLASSWAKE_MODE_PACK_ID as packId } from '@within-reason/shared';
+import { CUSTOM_FACTIONS, GLASSWAKE_MODE_PACK_ID as packId } from '@within-reason/shared';
 import { hasValidImageMagic, MutatorService, parseS3oHeader } from '../src/mutators/index.js';
 import { runLuaFixture } from './luaFixture.js';
 
@@ -24,7 +24,7 @@ describe('Glasswake mode archive', () => {
     const pack = service.listCatalog().find(p => p.id === packId);
     expect(pack?.kind).toBe('mode');
     expect(pack?.units.map(u => u.id).sort()).toEqual(creatures);
-    expect(service.listUnits('glasswake').map(u => u.id)).toEqual(['zzz_column_marshal', 'zzz_votive_commander']);
+    expect(service.listUnits('glasswake').map(u => u.id)).toEqual(CUSTOM_FACTIONS.map(f => f.commander).sort());
     expect(service.listUnits().filter(u => creatures.includes(u.id))).toEqual([]);
     expect(() => service.resolveUnitIdsForPacks([packId])).toThrow(/glasswake/i);
     expect(() => service.validateUnitIds(['zzz_gw_crown'], 'standard')).toThrow(/unknown custom unit/i);

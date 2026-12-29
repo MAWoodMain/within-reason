@@ -16,6 +16,7 @@ import {
   type LobbyPreset,
   type RoomState,
   type ServerWsMessage,
+  CUSTOM_FACTIONS,
   SCAV_MODE_PACK_ID,
   TIER_START_RECOMMENDED_T4_UNITS,
   TIER_START_REQUIRED_T4_UNITS,
@@ -3894,10 +3895,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     return { rm, roomId, memberId };
   }
 
-  it.each([
-    { faction: 'Dust Column', commander: 'zzz_column_marshal' },
-    { faction: 'The Order of the Last Toll', commander: 'zzz_votive_commander' },
-  ] as const)('reserves $faction for in-game selection and keeps stock lobby sides', ({ faction, commander }) => {
+  it.each(CUSTOM_FACTIONS)('reserves $name for in-game selection and keeps stock lobby sides', ({ name: faction, commander }) => {
     const { rm, roomId, memberId } = createFactionRoom();
     const choose = (playerNum = 0) =>
       rm.updateSlotSettings(roomId, memberId, { playerNum, faction });
@@ -3932,10 +3930,10 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     { quick_start: 'factory_discount_only', quick_start_amount: 'default' },
     { quick_start: 'default', quick_start_amount: 'default' },
     { quick_start: 'disabled', quick_start_amount: 'default' },
-  ])('preserves Quick Start $quick_start and budget $quick_start_amount with both extra factions', options => {
+  ])('preserves Quick Start $quick_start and budget $quick_start_amount with all extra factions', options => {
     const { rm, roomId, memberId } = createFactionRoom();
     rm.updateCustomConfig(roomId, memberId, {
-      enabledCustomUnits: ['zzz_votive_commander', 'zzz_column_marshal'],
+      enabledCustomUnits: CUSTOM_FACTIONS.map(f => f.commander),
     });
     rm.setModOptions(roomId, memberId, options);
     const plan = rm.buildCustomLaunchPlan(roomId);
@@ -3949,7 +3947,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const { rm, roomId, memberId } = createFactionRoom();
     const guest = rm.joinRoom(roomId, 'factions', 'Guest');
     rm.updateCustomConfig(roomId, memberId, {
-      enabledCustomUnits: ['zzz_votive_commander', 'zzz_column_marshal'],
+      enabledCustomUnits: CUSTOM_FACTIONS.map(f => f.commander),
     });
     rm.updateSlotSettings(roomId, guest.memberId, { faction: 'Random' });
     // Simulate a slot saved by the former lobby picker, now rejected by updateSlotSettings.

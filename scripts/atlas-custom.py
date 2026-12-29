@@ -52,12 +52,11 @@ def run_lua(program):
 
 
 def definitions(stock):
-    # Read only the dependencies used by the inherited commanders and structures.
+    # The Union also inherits mobile units. Include Armada's definitions
+    # here, evaluating only files requested through VFS.Include.
     sources = {}
     for name, path in stock.items():
-        if name.startswith("units/") and Path(name).stem in {
-            "armcom", "armmakr", "armmmkr", "armgate", "armamd", "armsilo", "armbrtha"
-        }:
+        if name.startswith("units/arm") and name.endswith(".lua"):
             with gzip.open(path, "rt") as f:
                 sources[name] = f.read()
     with gzip.open(stock["weapons/unit_explosions.lua"], "rt") as f:
@@ -120,6 +119,18 @@ def sounds_for(key, unit, audio, banks):
             add("Build", "zzz_votive_build")
         if unit.get("weapons"):
             add("Attack", "zzz_votive_attack")
+    if key.startswith("zzz_union_"):
+        line = unit["customparams"].get("union_line")
+        cue = "zzz_union_line" if line else "zzz_union_power"
+        add("Select", key if key in audio else cue)
+        if line:
+            add("Line at full speed", "zzz_union_ready")
+        if unit.get("speed"):
+            add("Move", "zzz_union_move")
+        if unit.get("builder"):
+            add("Build", "zzz_union_build")
+        if unit.get("weapons") or unit.get("kamikaze"):
+            add("Attack", "zzz_union_attack")
     if key.startswith("zzz_skyfair_"):
         _, _, creeps, bosses = banks
         name = key.removeprefix("zzz_skyfair_")
@@ -141,8 +152,8 @@ def sounds_for(key, unit, audio, banks):
     if key == "zzz_aegis_juno_battery":
         add("Target lock", "zzz_aegis_juno_lock")
     for order in ("select", "ok", "activate", "deactivate", "build", "repair", "working"):
-        if key.startswith("zzz_votive_") and order in {"select", "ok"}:
-            continue  # The Order widget replaces inherited stock replies.
+        if key.startswith(("zzz_votive_", "zzz_union_")) and order in {"select", "ok"}:
+            continue  # Faction widgets replace inherited stock replies.
         add("Order" if order == "ok" else order.title(), unit.get("sounds", {}).get(order))
     for _, weapon in sorted(unit.get("weapondefs", {}).items()):
         add("Fire", weapon.get("soundstart"))
@@ -166,6 +177,10 @@ def model_for(path, assets):
 def catalog(stock):
     units = definitions(stock)
     banks = sound_banks(units)
+    # Inherited media stay in Rapid. Use only URLs already validated by atlas-stock.mjs.
+    stock_catalog = json.loads((ROOT / "web/src/atlas/stock.json").read_text())
+    pictures = {u["image"].removeprefix("/api/atlas/"): u["image"] for u in stock_catalog}
+    models = {u["model"]["url"].removeprefix("/api/atlas/"): u["model"] for u in stock_catalog}
     names, descriptions = {}, {}
     for folder in [ROOT / "mutators/features/factions", *sorted(UNITS.iterdir())]:
         for path in sorted(folder.glob("language/en/*.json")):
@@ -175,8 +190,10 @@ def catalog(stock):
     manifests = {p.parent.name: json.loads(p.read_text()) for p in UNITS.glob("*/unit.json")}
     assets = {p.relative_to(pack).as_posix().lower(): p for pack in sorted(UNITS.iterdir())
               for p in sorted(pack.rglob("*")) if p.is_file()}
+    # Underwater impacts and footstep clips fall outside the server media allowlist.
     audio = {Path(path).stem: "/api/atlas/" + path for path in stock
-             if path.startswith("sounds/") and path.endswith((".wav", ".ogg"))}
+             if path.startswith("sounds/") and path.endswith(".wav")
+             and not path.startswith(("sounds/uw/", "sounds/unit/"))}
     audio.update({p.stem: local_url(p) for p in (TD / "sounds/skyfair").glob("*.wav")})
     audio.update({p.stem: local_url(p) for key, p in assets.items() if key.startswith("sounds/")})
     for key, unit in sorted(units.items()):
@@ -185,7 +202,10 @@ def catalog(stock):
         td = manifest.get("td", {})
         faction = ("Dust Column" if key.startswith(("zzz_column_", "zzz_dust_"))
                    else "The Order of the Last Toll" if key.startswith("zzz_votive_")
+                   else "The Union of Independent Appliances" if key.startswith("zzz_union_")
                    else "Skyfair" if key.startswith("zzz_skyfair_") else "Independent")
+        image = "unitpics/" + unit["buildpic"].lower()
+        model = "objects3d/" + unit["objectname"].lower()
         entry = {
             "id": key, "name": names.get(key) or manifest["name"],
             "description": descriptions.get(key) or manifest["description"],
@@ -199,12 +219,14 @@ def catalog(stock):
             "metalStorage": unit.get("metalstorage") or None,
             # Negative upkeep is generation. Exclude variable wind and tidal output.
             "energyProduction": unit.get("energymake", 0) - min(0, unit.get("energyupkeep", 0)) or None,
-            "range": max((w.get("range", 0) for w in unit.get("weapondefs", {}).values()
+            # A local detonation WeaponDef describes a blast, not firing range.
+            "range": max((unit.get("kamikazedistance") or w.get("range", 0)
+                          for w in unit.get("weapondefs", {}).values()
                           if w.get("weapontype") != "Shield"), default=0) or None,
             # The T3 constructor replaces its static seed with a team-specific menu.
             "builds": None if key == "zzz_eco_t3_constructor" else unit.get("buildoptions") or None,
-            "image": local_url(assets["unitpics/" + unit["buildpic"].lower()]),
-            "model": model_for(assets["objects3d/" + unit["objectname"].lower()], assets),
+            "image": local_url(assets[image]) if image in assets else pictures[image],
+            "model": model_for(assets[model], assets) if model in assets else models[model],
             "sounds": sounds_for(key, unit, audio, banks),
         }
         if td:

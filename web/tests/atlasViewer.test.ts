@@ -32,7 +32,7 @@ function model() {
 }
 
 it('renders the actual custom commander meshes as indexed geometry with finite bounds', () => {
-  for (const id of ['zzz_column_marshal', 'zzz_votive_commander']) {
+  for (const id of ['zzz_column_marshal', 'zzz_votive_commander', 'zzz_union_foreman']) {
     const path = new URL(`../../mutators/units/${id}/objects3d/${id}.s3o`, import.meta.url)
     const mesh = readS3O(new Uint8Array(readFileSync(path)).buffer)
     mesh.computeBoundingSphere()

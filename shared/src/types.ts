@@ -69,6 +69,7 @@ export type MutatorPackKind = 'units' | 'mode';
 export const CUSTOM_FACTIONS = [
   { name: 'Dust Column', commander: 'zzz_column_marshal', group: 'Dust Column' },
   { name: 'The Order of the Last Toll', commander: 'zzz_votive_commander', group: null },
+  { name: 'The Union of Independent Appliances', commander: 'zzz_union_foreman', group: null },
 ] as const;
 
 export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random'

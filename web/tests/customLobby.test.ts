@@ -659,7 +659,7 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     ).toBe('utility');
   });
 
-  it('toggles Dust Column and The Order of the Last Toll independently of each other and shared units', () => {
+  it('toggles the three extra factions independently of each other and shared units', () => {
     const { root, body } = createFakeDom();
     const update = vi.fn();
     const panel = new ModOptionsPanel(root, {
@@ -668,6 +668,7 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     panel.setCustomUnitsCatalog([
       { id: 'zzz_column_marshal', name: 'Dust Column faction', kind: 'unit', description: 'Faction' },
       { id: 'zzz_votive_commander', name: 'The Order of the Last Toll faction', kind: 'unit', description: 'Faction' },
+      { id: 'zzz_union_foreman', name: 'Union faction', kind: 'unit', description: 'Faction' },
       { id: 'zzz_dust_rebel', name: 'Rebel', kind: 'unit', description: 'Infantry' },
     ]);
     const state = makeCustomRoomState([], []);
@@ -689,17 +690,27 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     button('The Order of the Last Toll').click();
     expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [] });
 
+    const union = 'The Union of Independent Appliances';
+    const all = [...both, 'zzz_union_foreman'];
     panel.render(makeCustomRoomState([], [...both, 'zzz_dust_rebel']), true);
+    button(union).click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [...both, 'zzz_dust_rebel', 'zzz_union_foreman'] });
+    panel.render(makeCustomRoomState([], [...all, 'zzz_dust_rebel']), true);
+    expect(button(union).getAttribute('aria-pressed')).toBe('true');
     findNodes(root, n => n.className.includes('cu-manage-btn'))[0].click();
     expect(collectAllText(body)).not.toContain('The Order of the Last Toll faction');
+    expect(collectAllText(body)).not.toContain('Union faction');
     findNodes(body, n => n.className.includes('cu-clear-all-btn'))[0].click();
-    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: both });
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: all });
     findNodes(body, n => n.className.includes('cu-modal-done-btn'))[0].click();
 
     state.customLobby!.tierStart = { tier: 't2', ecoScale: 1 };
     panel.render(state, true);
+    button(union).click();
     button('The Order of the Last Toll').click();
     button('Dust Column').click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [...all].reverse() });
+    button(union).click();
     expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [...both].reverse() });
   });
 
@@ -729,7 +740,9 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     { enabled: [] },
     { enabled: ['zzz_column_marshal'] },
     { enabled: ['zzz_votive_commander'] },
+    { enabled: ['zzz_union_foreman'] },
     { enabled: ['zzz_votive_commander', 'zzz_column_marshal'] },
+    { enabled: ['zzz_union_foreman', 'zzz_votive_commander', 'zzz_column_marshal'] },
   ])('leaves standard faction selection to the game with $enabled', ({ enabled }) => {
     const { root, state, board, pickers } = makeFactionRoster(enabled);
     for (const isFfa of [false, true]) {

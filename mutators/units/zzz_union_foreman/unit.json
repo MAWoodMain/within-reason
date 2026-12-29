@@ -1,0 +1,11 @@
+{
+  "id": "zzz_union_foreman",
+  "name": "The Union of Independent Appliances faction",
+  "kind": "unit",
+  "category": "experimental",
+  "group": "Factions",
+  "description": "Choose the Foreman in the pregame faction picker. Run dedicated production lines to turn out explosive vacuums, incendiary gunships and the Industrial Blender. Switching models resets a factory’s speed bonus.",
+  "author": "Within Reason",
+  "modes": ["standard", "siege", "glasswake", "scav"],
+  "tags": ["faction", "commander", "appliances", "production"]
+}

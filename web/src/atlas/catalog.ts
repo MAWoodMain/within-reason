@@ -18,6 +18,13 @@ export const factions = [
     mark: 'M0 15 7 4l3 5-4 6zm7 0L16 1l8 14h-5l-3-6-4 6zM1 17h22l-3 3H4zm5 5h12l-6 2z',
   },
   {
+    name: 'The Union of Independent Appliances',
+    label: 'Union',
+    color: '#5de3dc',
+    lead: 'zzz_union_foreman',
+    mark: 'M10 0h4v12h-4zM7 2a11 11 0 1 0 10 0v5a7 7 0 1 1-10 0z',
+  },
+  {
     name: 'Armada',
     label: 'Armada',
     color: '#68ceff',
