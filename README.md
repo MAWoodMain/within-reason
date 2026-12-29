@@ -23,10 +23,12 @@
 <p>
   <a href="#-seven-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
   <a href="#special-features">Special Features</a> &nbsp;•&nbsp;
+  <a href="docs/FIELD_GUIDE.md">Field Guide</a> &nbsp;•&nbsp;
   <a href="#custom-factions">Custom Factions</a> &nbsp;•&nbsp;
   <a href="#solo-and-co-op-pve">Solo &amp; Co-op PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
   <a href="#-summoners-rift-moba-mode">MOBA Mode</a> &nbsp;•&nbsp;
+  <a href="docs/posters/">Posters</a> &nbsp;•&nbsp;
   <a href="#-architecture">Architecture</a> &nbsp;•&nbsp;
   <a href="#-quick-start-docker--host">Quick Start</a> &nbsp;•&nbsp;
   <a href="#-player-setup-windows--linux">Player Setup</a> &nbsp;•&nbsp;
@@ -62,6 +64,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 | Feature | What Within Reason adds |
 | :--- | :--- |
+| **📖 [Field guide](docs/FIELD_GUIDE.md)** | Inspect models in 3D, play sounds, read faction stories and compare up to four units or buildings from the lobby browser. |
 | **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md) and [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) alongside stock armies in Standard, Hell Raptors, Glasswake and Scavenger Siege. |
 | **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
 | **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
@@ -83,6 +86,8 @@ These features work with stock BAR clients. Select a feature to see how to use i
 ## Custom Factions
 
 Bring **Dust Column** and **The Order of the Last Toll** into the same match alongside Armada and Cortex. In Standard, you can also enable Legion. Each has its own commander, factories and build tree.
+
+Open the [Field guide](docs/FIELD_GUIDE.md) beside your name after signing in or beside **Copy Link** in a room to explore both armies and follow their factory build menus.
 
 ### Illustrated faction guides
 

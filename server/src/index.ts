@@ -1,3 +1,4 @@
+import { atlasMedia } from './catalog/atlasMedia.js';
 import { PrivacyError } from './security/privacy.js';
 import { maintenanceGate } from './maintenance.js';
 import crypto from 'node:crypto';
@@ -1364,6 +1365,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
     return true;
   };
+
+  const serveAtlasMedia = atlasMedia(modOptionsCatalogService);
+  app.get('/api/atlas/*asset', async (req, res) => {
+    if (!requireAnyAuthenticatedAccess(req, res)) return;
+    await serveAtlasMedia(req, res, req.params.asset.join('/'));
+  });
 
   app.get(
     '/api/catalog/maps',

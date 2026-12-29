@@ -123,6 +123,8 @@ COPY web/index.html web/code-signing.html ./web/
 COPY desktop/package.json ./desktop/package.json
 COPY web/public ./web/public
 COPY web/src ./web/src
+COPY mutators/units ./mutators/units
+COPY mutators/tower-defense/sounds/skyfair ./mutators/tower-defense/sounds/skyfair
 COPY mutators/glasswake/unitpics ./mutators/glasswake/unitpics
 COPY mutators/glasswake/language/en ./mutators/glasswake/language/en
 
