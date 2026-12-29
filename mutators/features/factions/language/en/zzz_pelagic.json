@@ -53,7 +53,7 @@
       "zzz_pelagic_sandcrab": "Fast amphibious scout. Trades its cutting beam for torpedoes underwater.",
       "zzz_pelagic_mudskipper": "Light tank on land. Unfolds into a faster torpedo boat offshore.",
       "zzz_pelagic_barnacle": "Defensive drone. Anchor to open fire, then release to move again.",
-      "zzz_pelagic_angler": "Stealth submarine. Send out a short-lived reconnaissance decoy. Build in water at least 34 deep.",
+      "zzz_pelagic_angler": "Stealth submarine with a reconnaissance decoy. Firing reveals it to sonar for 5 seconds. Needs water at least 34 deep.",
       "zzz_pelagic_hammerhead": "Heavy assault walker. Trades its compression gun for torpedoes on the seabed.",
       "zzz_pelagic_dreadnought": "Long-range battleship. Deploys legs and switches to a shorter-range barrage on land.",
       "zzz_pelagic_shelf": "Mobile naval factory and drone carrier. Build in water at least 34 deep.",

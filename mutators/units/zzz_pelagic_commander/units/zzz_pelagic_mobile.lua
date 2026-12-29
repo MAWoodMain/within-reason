@@ -77,7 +77,7 @@ local function gun(unit, name, range, reload, velocity, radius, damage, wet)
     })
 end
 
-local function torpedo(unit, range, reload, damage)
+local function torpedo(unit, range, reload, damage, subDamage)
     return mount(unit, "torpedo", "NOTHOVER", {
         name = "Cavitating torpedo", weapontype = "TorpedoLauncher",
         range = range, reloadtime = reload, areaofeffect = 32,
@@ -87,7 +87,7 @@ local function torpedo(unit, range, reload, damage)
         avoidfriendly = false, collidefriendly = false, soundstart = "zzz_pelagic_torpedo",
         model = "torpedo.s3o", cegtag = "torpedotrail-small",
         explosiongenerator = "custom:genericshellexplosion-small-uw",
-        damage = { default = damage, subs = math.floor(damage * 1.18), vtol = 0 },
+        damage = { default = damage, subs = subDamage or math.floor(damage * 1.18), vtol = 0 },
     })
 end
 
@@ -122,8 +122,10 @@ torpedo(scout, 230, 1.8, 53)
 
 -- Surface skimmers cross the shoreline without a ship-only pathing restriction.
 local tank = crawler("mudskipper", 1, "weapon", "HOVER3", "30 22 34", 220, 2360, 3780, 1630, 59, 545, 425)
-gun(tank, "Rivet thrower", 345, 1.63, 605, 40, 125)
-torpedo(tank, 410, 2.5, 170)
+local rivets = gun(tank, "Rivet thrower", 345, 1.63, 605, 40, 125)
+rivets.damage.lboats, rivets.damage.hvyboats = 82, 43
+local lightTube = torpedo(tank, 410, 2.5, 120, 36)
+lightTube.damage.hvyboats = 70
 
 local sentry = crawler("barnacle", 1, "weapon", "ABOT3", "22 18 22", 130, 1560, 2850, 1040, 51, 690, 455)
 gun(sentry, "Anchor gun", 450, 1.2, 760, 28, 115)
@@ -150,13 +152,13 @@ torpedo(siege, 685, 6.5, 491)
 
 local heavy = crawler("hammerhead", 2, "weapon", "HABOT5", "48 46 48", 1050, 14700, 19400, 6880, 46, 475, 485)
 gun(heavy, "Compression ram", 450, 2.0, 650, 79, 725)
-torpedo(heavy, 505, 2.8, 510)
+torpedo(heavy, 505, 2.8, 350, 185)
 
 local dread = crawler("dreadnought", 3, "weapon", "HOVER7", "74 60 100", 4900, 94500, 127000, 19300, 31, 245, 565)
 dread.customparams.armordef = "hvyboats"
 local land = gun(dread, "Beachhead battery", 740, 4.2, 695, 100, 865)
 land.burst, land.burstrate = 3, 0.42
-local sea = gun(dread, "Pelagic broadside", 1160, 5.2, 565, 125, 1070, true)
+local sea = gun(dread, "Pelagic broadside", 1160, 5.2, 565, 125, 950, true)
 sea.burst, sea.burstrate = 3, 0.38
 
 local function submarine(name, dimensions, metal, energy, time, hp, speed, sight)
@@ -173,7 +175,7 @@ end
 
 local angler = submarine("angler", "28 22 64", 650, 9700, 12400, 1220, 71, 455)
 angler.stealth, angler.sonarstealth = true, true
-torpedo(angler, 485, 2.6, 241)
+torpedo(angler, 485, 2.6, 260)
 angler.nochasecategory = "VTOL HOVER"
 
 local decoy = submarine("decoy", "14 12 16", 1, 1, 100, 60, 91, 515)

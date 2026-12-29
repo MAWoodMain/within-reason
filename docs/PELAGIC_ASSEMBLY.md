@@ -38,24 +38,28 @@ On open dry maps, the long march between deposits costs you time. Build a second
 
 ## Crossing the waterline
 
-The Assembly changes weapons and propulsion automatically. Give a single move or attack order across the coast. Watch the Mudskipper’s pontoons or the Dreadnought’s legs to see the switch. Hulls with amphibious drives get a 35% speed bonus in water. Slopes, seabed terrain and turns still affect travel time.
+Listen for the [ballast valves](../mutators/units/zzz_pelagic_commander/sounds/zzz_pelagic_dive.wav) as the Assembly changes weapons and propulsion automatically. Give a single move or attack order across the coast. Watch the Mudskipper’s pontoons or the Dreadnought’s legs to see the switch. Hulls with amphibious drives get a 35% speed bonus in water. Slopes, seabed terrain and turns still affect travel time.
 
 | Unit | Ashore | At sea |
 | --- | --- | --- |
 | The Harbourmaster | Builds, repairs and carries a manual disintegrator | Walks down to deposits and works underwater |
 | Sandcrab | Scouts with a cutting beam | Hunts with short-range torpedoes |
-| Mudskipper | Light tank with a rivet gun | Floats, launches torpedoes and keeps its gun for shore targets and hovercraft |
+| Mudskipper | Light tank with a rivet gun | Floats, launches torpedoes and keeps its gun for shore targets, hovercraft and shallow hulls |
 | Barnacle | Anchors to cover a road with gunfire | Anchors on the bottom to ambush ships |
 | Hammerhead | Leads a push with its compression gun | Crosses the seabed under heavy armour |
 | Dreadnought | Walks on six legs and fires a close barrage | Folds its legs and fires long-range broadsides |
 
+![Two views each of the Sandcrab, Hammerhead, Barnacle and Mudskipper](../mutators/units/zzz_pelagic_commander/source/shore.jpg)
+
 **Barnacle.** Use the Anchor switch to brace the drone. It can move or fire at any given time. Release the anchor before ordering a retreat.
 
-**Angler.** Place the Pressure Dock in water at least 34 units deep to unlock this stealth submarine. Aim the bow toward the enemy and press **Decoy**. The False Light runs ahead and accepts orders for 20 seconds. The launcher recharges in 30 seconds.
+**Angler.** Place the Pressure Dock in water at least 34 units deep to unlock this stealth submarine. Firing torpedoes gives enemy sonar a five-second window to detect you. Aim the bow toward the enemy and press **Decoy**. A [sonar ping](../mutators/units/zzz_pelagic_commander/sounds/zzz_pelagic_sonar.wav) marks the launch. The False Light runs ahead and accepts orders for 20 seconds. The launcher recharges in 30 seconds.
 
 **The Continental Shelf.** Launch this carrier from a Leviathan Gantry in water at least 34 units deep. Choose a unit from its build menu and place the order in open water nearby. The carrier also launches up to four Shrimp fighters, one every eight seconds at 300 energy each. They guard the carrier automatically and go down with it.
 
 **The Abyssal Cannon.** The Architect can sink this gun into the seabed or anchor it on land. Give it a spotter and reserve 12,000 energy per shot. A single Hadal Core can replenish that in twelve seconds if its full output is available. Shield your industry with a Stormbreak and remember to stockpile interceptors.
+
+![The Angler, False Light, Dreadnought, Continental Shelf and Abyssal Cannon](../mutators/units/zzz_pelagic_commander/source/ocean.jpg)
 
 ## The rest of the fleet
 
@@ -65,3 +69,5 @@ The Assembly changes weapons and propulsion automatically. Give a single move or
 - An **Echo Mast** watches the air and listens underwater. Combine **Harpoons** with **Flak Buoys** to defend the base while the fleet is away.
 
 Open the [Field guide](FIELD_GUIDE.md) and select **Pelagic** to rotate each model, listen to its sounds and compare build costs.
+
+[See the two-angle previews and Blender instructions](../mutators/units/zzz_pelagic_commander/README.md) · [Ground trials](PELAGIC_BALANCE.md) · [Sea and air trials](PELAGIC_NAVAL.md) · [Commander games](PELAGIC_CAMPAIGN.md)

@@ -5,7 +5,7 @@ local kind = def.name:match("^zzz_pelagic_(.+)$")
 local p = Spring.GetUnitPieceMap(unitID)
 local nano = p.nano or (kind == "nano" and p.flare)
 local wet, deployed, moving = false, false, false
-local WALK, AIM, RECOIL = 1, 2, 4
+local WALK, AIM, RECOIL, SONAR = 1, 2, 4, 8
 
 -- Left and right legs alternate along the hull. The two tripods never
 -- lift together. Each hip drives the stride and the knee clears the ground.
@@ -241,7 +241,18 @@ local kick = ({
     kraken = 2.5, abyssal = 8, cuttlefish = 1.7,
 })[kind] or 0.85
 
+local function revealWake()
+    SetSignalMask(SONAR)
+    Spring.SetUnitSonarStealth(unitID, false)
+    Sleep(5000)
+    Spring.SetUnitSonarStealth(unitID, true)
+end
+
 function script.Shot(num)
+    if kind == "angler" then
+        Signal(SONAR)
+        StartThread(revealWake)
+    end
     if num == 3 then manual = false end
     if not p.barrel or (p.tube and num == 2) then return end
     Signal(RECOIL)

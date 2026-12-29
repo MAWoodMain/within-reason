@@ -259,7 +259,7 @@ const script = deployment ? deploymentScript() : `[GAME]{
   GameType=WR Factions Test 1;
   MapName=${comet ? 'Comet Catcher Remake 1.8' : sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=${preview ? 2 : 3};
-  ${normal || arena || naval ? 'FixedRNGSeed=' + seed + ';' : airTrial || quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
+  ${normal || arena || naval ? 'FixedRNGSeed=' + seed + ';' : mechanics || airTrial || quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=${port};

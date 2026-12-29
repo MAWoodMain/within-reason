@@ -49,7 +49,14 @@ end
 local function deckTarget(target)
     local def = UnitDefs[Spring.GetUnitDefID(target)]
     if not def then return false end
-    return (def.moveDef and def.moveDef.smClass == Game.speedModClasses.Hover) or not atSea(target)
+    if (def.moveDef and def.moveDef.smClass == Game.speedModClasses.Hover) or not atSea(target) then
+        return true
+    end
+    -- Some ships' collision boxes sit entirely above the waterline.
+    -- A torpedo will pass harmlessly underneath those hulls.
+    local _, _, _, _, middle = Spring.GetUnitPosition(target, true)
+    local _, height, _, _, offset = Spring.GetUnitCollisionVolumeData(target)
+    return middle and height and middle + offset >= height * 0.5
 end
 
 local function transform(id, wet, anchored)
