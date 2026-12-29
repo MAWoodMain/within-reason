@@ -23,6 +23,8 @@ function fixture(leftA, leftB) {
 
 test('incomplete, duplicate and malformed measurements abort instead of skewing the sample', () => {
   const lines = fixture(0, 0);
+  assert.throws(() => readArena(['Arena pack v1', 'Arena pack v2', ...lines].join('\n')), /Mixed arena packs/);
+  assert.throws(() => readArena(['WR_FACTIONS FAIL ground', ...lines].join('\n')), /Failed engine/);
   assert.throws(() => readArena(lines.slice(1).join('\n')), /mirror/);
   assert.throws(() => readArena(lines.slice(2).join('\n')), /composition/);
   assert.throws(() => readArena(lines.filter(line => !line.includes('a=order b=dust')).join('\n')), /pair/);

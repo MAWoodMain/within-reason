@@ -119,6 +119,7 @@ const built = service.buildStandardMutatorForGameType({
   unitIds, baseGameType: gameType, roomId: 'factions', gameMode: 'standard',
 });
 if (normal) console.log('Campaign pack', built.spec.fileName);
+if (arena) console.log('Arena pack', built.spec.fileName);
 const games = path.join(dir, 'games');
 fs.mkdirSync(games);
 fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);
@@ -159,8 +160,8 @@ end`),
   },
   {
     path: graphical ? 'luaui/widgets/zzz_verify_grid.lua' : 'luarules/gadgets/zzz_verify_factions.lua',
-    data: Buffer.from(`local scenario = "${scenario ?? trial ?? 'start'}"
-local arenaSeed = ${arena ? seed : 'nil'}\n` +
+    data: Buffer.from(`local scenario = "${scenario ?? trial ?? 'start'}"\n` +
+      (trial === 'matchups' || arena ? `local arenaSeed = ${arena ? seed : 'nil'}\n` : '') +
       fs.readFileSync(new URL(observerFile, import.meta.url), 'utf8')),
   },
 ]);
@@ -225,7 +226,7 @@ async function run(profile, game) {
   ].join('\n'));
   const child = spawn(path.join(engine, graphical ? 'spring' : 'spring-headless'), [
     '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
-  ], { cwd: profile, stdio: 'ignore', timeout: arena ? 600000 : match ? 360000 : graphical || trial || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
+  ], { cwd: profile, stdio: 'ignore', timeout: arena ? 900000 : match ? 360000 : graphical || trial || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');

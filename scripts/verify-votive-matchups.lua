@@ -6,7 +6,7 @@ function gadget:GetInfo()
 end
 
 local fps = Game.gameSpeed
-local deadline = (arenaSeed and 5550 or 1850) * fps
+local deadline = (arenaSeed and 8000 or 1850) * fps
 if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(frame)
         if frame == 1 then
@@ -57,6 +57,12 @@ local batches = {{{1,2},{1,3},{1,4},{1,5}}}
 if arenaSeed then
     batches[2] = {{2,3},{2,4},{2,5}}
     batches[3] = {{3,4},{3,5},{4,5}}
+    -- A stray long-range shot can cross the entire map into another
+    -- formation along the firing axis. Give the last two groups the
+    -- full map width. Still reject any damage between adjacent lanes.
+    for i = #groups, 4, -1 do
+        table.insert(groups, i+1, {table.remove(groups[i])})
+    end
 end
 local waves = {}
 for _, group in ipairs(groups) do

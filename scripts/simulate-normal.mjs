@@ -21,6 +21,8 @@ const scenarios = {
 };
 
 export function readArena(log) {
+  const packs = new Set([...log.matchAll(/^Arena pack (\S+)/gm)].map(match => match[1]));
+  if (packs.size > 1) throw Error('Mixed arena packs. Run each revision separately.');
   const pairs = new Map();
   const seeds = new Set();
   for (const line of log.split('\n')) {
@@ -88,7 +90,7 @@ export function readArena(log) {
     }
     data[key] = pool;
   }
-  return { data, seeds: sortedSeeds };
+  return { data, seeds: sortedSeeds, pack: [...packs][0] };
 }
 
 function randomStream(seed) {
@@ -185,7 +187,7 @@ function summarize(total) {
   return { games, winsA, winsB, timeouts, scorePctA: 100 * (winsA + timeouts / 2) / games, meanWaves: waves / games };
 }
 
-export function simulate({ data, seeds }, games, seed) {
+export function simulate({ data, seeds, pack }, games, seed) {
   const pairs = Object.entries(data);
   if (!Number.isSafeInteger(games) || games <= 0 || games % (2 * pairs.length) ||
       !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
@@ -193,7 +195,7 @@ export function simulate({ data, seeds }, games, seed) {
   }
   const report = {
     model: 'Resampled ground pushes only. Timeouts count half. Model scores are not player win rates.',
-    games, seed, arenaSeeds: seeds, engineLanes: 0, pairs: {},
+    games, seed, pack, arenaSeeds: seeds, engineLanes: 0, pairs: {},
   };
   for (const [key, pool] of pairs) {
     const raw = Object.fromEntries(compositions.map(comp => [comp, observed(pool[comp])]));
