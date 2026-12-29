@@ -18,6 +18,7 @@ import {
   CUSTOM_GAME_MODES,
   isCustomGameMode,
   PIER_MAP,
+  RTD_MAP_NAME,
   SKYFAIR_CREEPS,
   SKYFAIR_TOWERS,
   tdMapForLayout,
@@ -95,6 +96,7 @@ import {
   DEFAULT_MAX_AIS_PER_WORKER,
   isMatchStatusActive,
   GLASSWAKE_MAP_NAME,
+  TIER_START_LOCKED_MODES,
   MOBA_MAP_NAME,
   resolveNextTierStartConfig,
   RoomError,
@@ -1848,12 +1850,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       );
     }
 
-    if (gameMode === 'glasswake') {
+    if (gameMode === 'rtd' || gameMode === 'glasswake') {
+      const label = gameMode === 'rtd' ? 'Reverse Tower Defense' : 'Glasswake';
       if (!hasModePack) {
-        throw new RoomError('INVALID_MUTATOR', 'The Glasswake pack is unavailable', 400);
+        throw new RoomError('INVALID_MUTATOR', `The ${label} pack is unavailable`, 400);
       }
       if (req.body.mutators !== undefined && !(Array.isArray(req.body.mutators) && !req.body.mutators.length)) {
-        throw new RoomError('INVALID_MUTATOR', 'Glasswake uses a fixed roster', 400);
+        throw new RoomError('INVALID_MUTATOR', `${label} uses a fixed roster`, 400);
       }
     }
 
@@ -1876,6 +1879,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
             : tdMapForLayout(req.body?.modOptions?.td_layout).name
           : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
             ? req.body.mapName.trim()
+            : gameMode === 'rtd' ? RTD_MAP_NAME
             : gameMode === 'siege' ? 'Full Metal Plate 1.7'
             : gameMode === 'glasswake' ? GLASSWAKE_MAP_NAME : 'Supreme Isthmus v2.1';
 
@@ -3254,7 +3258,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               }
               const roomMode: CustomGameMode =
                 prevState.customLobby.gameMode ?? 'standard';
-              const isLockedMode = roomMode === 'moba' || roomMode === 'td' || roomMode === 'glasswake' || roomMode === 'siege';
+              const lockedModeName = TIER_START_LOCKED_MODES[roomMode];
+              const isLockedMode = lockedModeName !== undefined;
               const modePackId = MODE_PACK_IDS[roomMode];
               const hasModePack =
                 modePackId !== null && mutatorService.hasModePack(modePackId);
@@ -3270,7 +3275,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               ) {
                 throw new RoomError(
                   `${roomMode.toUpperCase()}_LOCKED`,
-                  `Tier Start is not supported in ${roomMode === 'td' ? 'Tower Defense' : roomMode === 'glasswake' ? 'Glasswake' : roomMode === 'siege' ? 'Hell Raptors' : 'MOBA'} mode`,
+                  `Tier Start is not supported in ${lockedModeName} mode`,
                   400,
                 );
               }

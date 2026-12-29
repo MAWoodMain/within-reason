@@ -76,6 +76,7 @@ import {
   clampStartBoxRect,
   filterUnitMutatorPacks,
   isGlasswakeRoom,
+  isRtdRoom,
   isMobaRoom,
   isSiegeRoom,
   isScavRoom,
@@ -908,6 +909,12 @@ export class LobbyApp {
   private updateModeBranding(mode: RoomMode, state?: RoomState | null): void {
     this.brandAccentEl.textContent = 'REASON';
     this.headerModeEl.hidden = false;
+    if (isRtdRoom(state)) {
+      const versus = state?.customLobby?.modOptions.rtd_style === 'versus';
+      this.headerModeEl.textContent = versus ? 'REVERSE TD • VERSUS' : 'REVERSE TD • CO-OP';
+      this.headerModeEl.className = 'header-mode-pill mode-rtd';
+      return;
+    }
     if (isGlasswakeRoom(state)) {
       this.headerModeEl.textContent = 'GLASSWAKE • CO-OP';
       this.headerModeEl.className = 'header-mode-pill mode-glasswake';
@@ -939,6 +946,8 @@ export class LobbyApp {
   }
 
   private async ensureCustomCatalogsLoaded(gameType?: string): Promise<void> {
+    if (isRtdRoom(this.roomState)) return;
+
     // 1. Maps
     if (this.mapCatalogCache) {
       this.mapAndBoxesPanel?.setMapCatalog(this.mapCatalogCache);

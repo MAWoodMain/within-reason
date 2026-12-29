@@ -41,6 +41,7 @@ import { gameModeNames } from '../gameModes.js';
 import { SIMULATION_FPS } from '../rosterLogic.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 import { renderSiegeOptions } from './SiegeOptions.js';
+import { rtdBriefing, rtdDefaults, rtdObjective, rtdSettings } from './ReverseTdPanel.js';
 import '../glasswake-create.css';
 import { renderScavPresets } from './ScavConfigurator.js';
 import '../scav-creation.css';
@@ -75,6 +76,7 @@ const HOST_HEADINGS = {
   custom: `Create ${gameModeNames.standard} Lobby`,
   moba: `Create ${gameModeNames.moba} Match`,
   td: `Create ${gameModeNames.td} Match`,
+  rtd: `Create ${gameModeNames.rtd} Lobby`,
   siege: `Create ${gameModeNames.siege} Lobby`,
   glasswake: `Create ${gameModeNames.glasswake} Lobby`,
   scav: `Create ${gameModeNames.scav} Lobby`,
@@ -150,6 +152,7 @@ export class CreateRoomView {
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
   private siegeOptions = normalizeSiegeOptions({ siege_preset: 'easy' });
+  private readonly rtd = { ...rtdDefaults };
   private readonly glasswake = { gw_difficulty: 'surge', gw_waves: '10' };
   private scavOptions = { ...SCAV_DEFAULT_MOD_OPTIONS };
   private scavMaps?: Promise<BarMapCatalogEntry[]>;
@@ -361,6 +364,7 @@ export class CreateRoomView {
         { mode: 'custom', label: gameModeNames.standard, badge: 'RTS' },
         { mode: 'moba', label: `${gameModeNames.moba} (Rift)`, badge: '5v5' },
         { mode: 'td', label: gameModeNames.td, badge: 'Co-op / VS' },
+        { mode: 'rtd', label: gameModeNames.rtd, badge: 'Co-op / VS' },
         { mode: 'siege', label: gameModeNames.siege, badge: 'PvE' },
         { mode: 'glasswake', label: gameModeNames.glasswake, badge: 'PvE' },
         { mode: 'scav', label: gameModeNames.scav, badge: 'PvE' },
@@ -425,6 +429,7 @@ export class CreateRoomView {
       switch (this.hostMode) {
         case 'custom':
         case 'siege':
+        case 'rtd':
         case 'glasswake':
         case 'scav': this.appendCustomFields(form); break;
         case 'moba': this.appendMobaFields(form); break;
@@ -720,6 +725,7 @@ export class CreateRoomView {
   private appendCustomFields(form: HTMLFormElement): void {
     const scav = this.hostMode === 'scav';
     const siege = this.hostMode === 'siege';
+    const rtd = this.hostMode === 'rtd';
     const glasswake = this.hostMode === 'glasswake';
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
@@ -741,6 +747,13 @@ export class CreateRoomView {
       );
     }
 
+    if (rtd) {
+      const briefing = rtdBriefing(this.rtd);
+      form.append(briefing, rtdSettings(this.rtd, false, (key, value) => {
+        this.rtd[key] = value;
+        briefing.querySelector('.rtd-objective')!.textContent = rtdObjective(this.rtd);
+      }));
+    }
     if (scav) this.appendScavFields(form, submitBtn);
     if (glasswake) this.appendGlasswakeFields(form);
     form.append(submitBtn);
@@ -762,6 +775,7 @@ export class CreateRoomView {
           passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
           title: this.hostTitle.trim() || (scav ? gameModeNames.scav : glasswake ? gameModeNames.glasswake : undefined),
+          ...(rtd && { gameMode: 'rtd', modOptions: { ...this.rtd } }),
           ...(siege && { gameMode: 'siege', modOptions: this.siegeOptions }),
           ...(glasswake && { gameMode: 'glasswake', modOptions: { ...this.glasswake } }),
           ...(map && layout && {

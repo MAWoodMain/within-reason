@@ -1,0 +1,138 @@
+.header-mode-pill.mode-rtd,
+.room-mode-badge.mode-rtd,
+.admin-mode-badge.mode-rtd,
+.host-mode-tabs .host-tab-rtd[aria-selected='true'] {
+  border-color: #cc7249;
+  color: #ffba91;
+  background: #331e19;
+}
+
+.host-mode-tabs .host-tab-rtd[aria-selected='true']::after {
+  border-block-end-color: #ff9862;
+}
+
+.rtd-briefing {
+  display: flow-root;
+  border: 1px solid #855039;
+  border-radius: var(--radius);
+  background: linear-gradient(105deg, #3e2419, #191c24 85%);
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.rtd-briefing img {
+  float: left;
+  margin-inline-end: 1.2rem;
+  width: min(28%, 8.5rem);
+  aspect-ratio: 2 / 3;
+}
+
+.rtd-briefing div {
+  padding: 1rem;
+}
+
+.rtd-briefing span {
+  font: 600 0.75rem var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #ffd5b7;
+}
+
+.rtd-briefing h3 {
+  margin: 0.35rem 0;
+  font: 700 clamp(1.55rem, 6cqi, 2.6rem) / 1 var(--font-display);
+  text-transform: uppercase;
+  color: #ff9f71;
+}
+
+.rtd-briefing p {
+  margin: 0.5rem 0 0;
+  color: #d4dcec;
+  font-size: 0.91rem;
+  line-height: 1.45;
+}
+
+.rtd-briefing .rtd-objective {
+  color: #fff;
+}
+
+@container (max-width: 25rem) {
+  .rtd-briefing img {
+    margin: 0.9rem 0.9rem 0.6rem;
+    width: 21%;
+  }
+
+  .rtd-briefing p {
+    clear: both;
+  }
+}
+
+.rtd-settings {
+  display: grid;
+  gap: 0.75rem;
+  container-type: inline-size;
+}
+
+@container (min-width: 39rem) {
+  .rtd-settings fieldset:first-child {
+    grid-column: span 2;
+  }
+}
+
+.rtd-settings fieldset {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 0.4rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rtd-settings legend {
+  margin-block-end: 0.35rem;
+  padding: 0;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font: 700 0.9rem var(--font-display);
+  letter-spacing: 0.05em;
+}
+
+.rtd-settings label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.6rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  color: #c6d4e4;
+  font-size: 0.85rem;
+}
+
+.rtd-settings input {
+  margin: 0;
+  accent-color: #ff9f71;
+}
+
+.rtd-settings label:has(:enabled) {
+  cursor: pointer;
+}
+
+.rtd-settings label:hover:has(:enabled),
+.rtd-settings label:has(:checked) {
+  border-color: #ea885c;
+  background: #331e19;
+  color: #ffba91;
+}
+
+.rtd-settings label:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.rtd-lobby .rtd-settings {
+  margin-block-start: 0.8rem;
+}

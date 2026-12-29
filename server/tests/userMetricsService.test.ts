@@ -128,6 +128,39 @@ it('imports once, skips damaged metadata and persists independently of archives'
 import { MetricsQueries, validQuery } from '../src/metrics/queries.js';
 import { historyPage } from '../src/metrics/history.js';
 
+it('classifies Reverse TD runs by style, ignoring the placeholder fortress in competitive matches', () => {
+  const service = new UserMetricsService(':memory:', '');
+  try {
+    for (const style of ['coop', 'versus']) {
+      const players = [
+        { ...start.players[0], browserSessionHash: 'attacker' },
+        { ...start.players[1], allyTeamId: style === 'coop' ? 0 : 1 },
+        { name: 'Fortress', isAi: true, aiShortName: 'NullAI', isSpectator: false, allyTeamId: style === 'coop' ? 1 : 2 },
+      ];
+      service.start({ ...match(), matchId: style, gameMode: 'rtd', gameType: 'Reverse Tower Defense rtd-v1',
+        modOptions: { rtd_style: style, rtd_difficulty: 'hard', rtd_length: '6' }, players, settings: { players } });
+      players.slice(0, 2).forEach((player, index) => service.join(style, index, player.name, at));
+      service.finish(style, at, 600, { status: 'completed', winningAllyTeams: [style === 'coop' ? 0 : 1] });
+    }
+    expect(historyPage(service, ['attacker'], 'rtd', 0)).toMatchObject({
+      played: 2, wins: 1, losses: 1,
+      matches: [
+        { difficulty: 'hard', result: 'loss', bots: 0 },
+        { difficulty: 'hard', result: 'win', bots: 1 },
+      ],
+    });
+    expect(new MetricsQueries(service).detail({ mode: 'rtd' }, 'Cool Player')).toMatchObject({
+      modes: [{ mode: 'rtd', wins: 1, losses: 1, pvp: 1, vsAi: 1 }],
+      matches: [
+        { settings: 'coop · hard · 6', modePackVersion: 'rtd-v1' },
+        { settings: 'versus · hard · 6', modePackVersion: 'rtd-v1' },
+      ],
+    });
+  } finally {
+    service.close();
+  }
+});
+
 it('records Glasswake defenders, difficulty and waves separately from TD', async () => {
   const { charts } = await import('../src/metrics/history.js');
   const service = new UserMetricsService(':memory:', '');

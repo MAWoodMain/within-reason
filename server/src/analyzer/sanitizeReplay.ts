@@ -73,6 +73,7 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
       if (key === 'gametype') check(
         /^Hell Raptors siege-v\d+$/.test(value) ||
         /^Glasswake glasswake-v\d+$/.test(value) ||
+        /^Reverse Tower Defense rtd-v\d+$/.test(value) ||
         /^Scavenger Siege(?: \+ Custom \([a-f0-9]{12}\))? scav-v\d+$/.test(value) ||
         /^(?:Beyond All Reason test-\d{1,8}-[a-f0-9]{7,40}|Within Reason (?:Standard|Custom Units) \([a-f0-9]+\) custom-v\d+|(?:Tower Defense|Summoners Rift MOBA)(?: \+ Custom \([a-f0-9]+\))? (?:td|moba)-v\d+|Within Reason TD Verify [\w-]+ verify-v\d+)$/.test(value),
       );

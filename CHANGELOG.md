@@ -7,6 +7,11 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Enable The Pelagic Assembly under Extra factions and choose The Harbourmaster. Build on the seabed, send Mudskippers across the beach and walk a battleship into an enemy base.
 - Deploy scout decoys from an Angler, launch a mobile carrier or fire the Abyssal Cannon from underwater. Explore the new models and sounds in the Field guide.
 
+## 2026-12-29 03:25 UTC — Lead the wave in Reverse Tower Defense
+<!-- feature -->
+- Plan assaults alone or with up to three friends. Buy units, preview formations and time your attacks to break through to the core.
+- Take turns building defenses in Versus, or challenge increasingly tough fortresses together. Pick Easy, Normal or Hard and play six rounds, ten rounds or Endless.
+
 ## 2026-12-29 02:00 UTC — Keep the Field guide on a second screen
 <!-- improvement -->
 - Open the Field guide from the lobby or your room in the updated Desktop app. Drag its window to another monitor and it stays open when your match starts.

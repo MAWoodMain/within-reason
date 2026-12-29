@@ -1,5 +1,5 @@
 export type RoomMode = 'custom' | 'resume';
-export const CUSTOM_GAME_MODES = ['standard', 'moba', 'td', 'scav', 'glasswake', 'siege'] as const;
+export const CUSTOM_GAME_MODES = ['standard', 'moba', 'td', 'scav', 'glasswake', 'siege', 'rtd'] as const;
 export type CustomGameMode = (typeof CUSTOM_GAME_MODES)[number];
 
 export function isCustomGameMode(value: unknown): value is CustomGameMode {

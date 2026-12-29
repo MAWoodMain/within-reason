@@ -61,6 +61,16 @@ it('masks Scavenger Siege recordings with and without custom units and rejects a
   await expect(sanitizeReplay(fixture([], 'Scavenger Siege + Custom (Zephyr) scav-v1'))).rejects.toThrow();
 });
 
+it('accepts only versioned Reverse Tower Defense pack labels when masking replays', async () => {
+  const game = 'Reverse Tower Defense rtd-v1';
+  for (const mask of [sanitizeReplay, maskReplayForLocalPlayback]) {
+    const masked = gunzipSync(await mask(fixture([], game)));
+    expect(masked.includes(`gametype=${game};`)).toBe(true);
+    expect(masked.includes('Zephyr')).toBe(false);
+    await expect(mask(fixture([], game + ' Zephyr'))).rejects.toThrow();
+  }
+});
+
 it('rejects unknown packets, malformed game-over teams and unknown trailer content', async () => {
   await expect(sanitizeReplay(fixture([], 'Hell Raptors siege-v1 secret'))).rejects.toThrow();
   await expect(sanitizeReplay(fixture([Buffer.from([245])]))).rejects.toThrow();

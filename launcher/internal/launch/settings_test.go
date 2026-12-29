@@ -12,6 +12,7 @@ import (
 func TestSettingsModes(t *testing.T) {
 	for id, want := range map[string]string{
 		"raptor-siege": "siege", "raptor-siege-plus-123": "siege",
+		"reverse-td": "rtd", "reverse-td-invalid": "standard",
 		"glasswake": "glasswake", "glasswake-invalid": "standard",
 		"tower-defense": "td", "tower-defense-plus-123": "td", "moba-rift": "moba", "moba-rift-plus-abc": "moba",
 		"tower-defense-invalid": "standard", "custom-units": "standard", "../../": "standard",
@@ -91,6 +92,19 @@ func TestGameSettingsLifecycle(t *testing.T) {
 	start(td, "td")
 	check(td, widgetFile("td", false), "TD HUD")
 	check(td, "uikeys.txt", "TD keys")
+	rtd := t.TempDir()
+	finish = start(rtd, "rtd")
+	check(rtd, "uikeys.txt", "bar")
+	write(rtd, widgetConfig, "RTD HUD")
+	finish()
+	otherRtd := t.TempDir()
+	start(otherRtd, "rtd")
+	check(otherRtd, widgetFile("rtd", false), "RTD HUD")
+	if err := ImportSettings(bar, "rtd"); err != nil {
+		t.Fatal(err)
+	}
+	start(otherRtd, "rtd")
+	check(otherRtd, widgetConfig, "original HUD")
 	siege := t.TempDir()
 	finish = start(siege, "siege")
 	check(siege, "uikeys.txt", "bar")

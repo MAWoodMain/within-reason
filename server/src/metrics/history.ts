@@ -17,6 +17,7 @@ const mine = `WITH mine AS (
 const columns = `m.match_id id, started_at started, duration_sec seconds, mode, game_mode game,
   map_name map, outcome_status status, p.result, human_player_count humans, ai_player_count bots,
   CASE WHEN game_mode='glasswake' THEN json_extract(mod_options_json,'$.gw_difficulty')
+    WHEN game_mode='rtd' THEN json_extract(mod_options_json,'$.rtd_difficulty')
     WHEN game_mode='siege' THEN preset_name
     WHEN game_mode='scav' THEN json_extract(mod_options_json,'$.scav_difficulty')
     ELSE td_difficulty END difficulty, td_wave_reached wave, td_lives_remaining lives,

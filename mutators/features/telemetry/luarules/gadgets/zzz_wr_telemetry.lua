@@ -209,8 +209,10 @@ if gadgetHandler:IsSyncedCode() then
 		local isTd = tostring(modOpts.td_mode or "") == "1"
 		local isMoba = tostring(modOpts.moba_mode or "") == "1"
 		local isGlasswake = tostring(modOpts.gw_enabled or "") == "1"
+		local isReverseTd = tostring(modOpts.rtd_mode or "") == "1"
 		-- TD, MOBA and Glasswake send their own mode-specific snapshots.
-		if not isTd and not isMoba and not isGlasswake then
+		-- Reverse TD simulates combat separately, so engine unit counts are unrelated.
+		if not isTd and not isMoba and not isGlasswake and not isReverseTd then
 			unitStatsMode = tostring(modOpts.scav_siege or "") == "1" and "scav"
 				or modOpts.siege_preset and "siege" or "standard"
 			initTeamStats()
