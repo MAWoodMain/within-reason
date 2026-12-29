@@ -8,6 +8,8 @@ import zlib from 'node:zlib';
 
 import {
   PIER_MAP,
+  campaignForMode,
+  type CustomGameMode,
   type LastCompletedMatchSummary,
   type MatchArchivePlayer,
   type MatchStatus,
@@ -25,6 +27,7 @@ import type { MatchController, MatchControllerContext } from '../index.js';
 import {
   type AIWorkerTeamAssignment,
   DEFAULT_HOST_PORT,
+  lastTollMap,
 } from '../rooms/roomManager.js';
 import { type AutohostEvent, AutohostUdpServer } from './autohostUdp.js';
 import {
@@ -120,6 +123,7 @@ export interface CustomMutatorMountSpec {
 export interface MatchStartOptions {
   roomId?: string;
   mode?: RoomMode;
+  gameMode?: CustomGameMode;
   engineVersion: string;
   mapName?: string;
   gameType?: string;
@@ -144,6 +148,7 @@ export interface MatchStartOptions {
   matchArchiveService?: MatchArchiveService;
   archiveMetadata?: MatchArchiveStartMetadata;
   onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
+  onCampaignVictory?: (playerNums: number[]) => void;
 }
 
 export interface CustomMatchControllerContextExtension {
@@ -160,6 +165,7 @@ export interface CustomMatchControllerContextExtension {
   deferCustomWorkersUntilHumanJoins?: boolean;
   archiveMetadata?: MatchArchiveStartMetadata;
   onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
+  onCampaignVictory?: MatchStartOptions['onCampaignVictory'];
   onCleanupComplete?: (attemptId?: string) => void;
 }
 
@@ -795,22 +801,39 @@ function linkIsolationAssets(
   }
 }
 
-export function readPierMap(): Buffer {
-  const data = fs.readFileSync(path.join(findRepoRoot(), 'maps', 'whaletail-pier', PIER_MAP.fileName));
-  if (data.length !== PIER_MAP.sizeBytes || createHash('sha256').update(data).digest('hex') !== PIER_MAP.sha256) {
-    throw new Error('Whaletail Pier archive is corrupt. Restore the packaged map before starting.');
+type ManagedMap = typeof PIER_MAP | ReturnType<typeof lastTollMap>;
+
+// Client downloads and the dedicated process must select the same immutable
+// archive. Never accept an archive name or filesystem path from room settings.
+export function managedMapForMatch(
+  mode: CustomGameMode | undefined,
+  mapName: string,
+  mission?: string,
+): ManagedMap | undefined {
+  if (mode === 'td' && mapName === PIER_MAP.name) return PIER_MAP;
+  if (mode === 'lasttoll' && mission) {
+    const selected = lastTollMap(mission);
+    if (selected.name === mapName) return selected;
+  }
+}
+
+export function readManagedMap(map: ManagedMap): Buffer {
+  const directory = map.fileName === PIER_MAP.fileName ? 'whaletail-pier' : 'last-toll';
+  const data = fs.readFileSync(path.join(findRepoRoot(), 'maps', directory, map.fileName));
+  if (data.length !== map.sizeBytes || createHash('sha256').update(data).digest('hex') !== map.sha256) {
+    throw new Error(`${map.name} archive is corrupt. Restore the packaged map before starting.`);
   }
   return data;
 }
 
 // Only ever replace a link in the per-process isolation directory, never its target.
-export function mountPierMap(writeDir: string): void {
+export function mountManagedMap(writeDir: string, map: ManagedMap): void {
   const maps = path.join(writeDir, 'maps');
   fs.mkdirSync(maps, { recursive: true });
   if (fs.lstatSync(maps).isSymbolicLink()) throw new Error('Expected isolated maps directory');
-  const target = path.join(maps, PIER_MAP.fileName);
+  const target = path.join(maps, map.fileName);
   if (pathExistsNoFollow(target)) fs.unlinkSync(target);
-  fs.writeFileSync(target, readPierMap(), { flag: 'wx' });
+  fs.writeFileSync(target, readManagedMap(map), { flag: 'wx' });
 }
 
 export function mountCustomMutators(
@@ -996,6 +1019,7 @@ export class MatchRunner extends EventEmitter {
   private enginePlayerNumToSlotNum = new Map<number, number>();
   private dedicatedDir: string | null = null;
   private reportingSession: MatchReportingSession | null = null;
+  private creditCampaignVictory: (() => void) | null = null;
   private onMatchArchived: ((summary: LastCompletedMatchSummary) => void) | null =
     null;
 
@@ -1366,7 +1390,29 @@ export class MatchRunner extends EventEmitter {
     this.currentHostPort = hostPort;
     const mapName = config.mapName ?? scriptInput.mapName;
     const gameType = config.gameType ?? scriptInput.gameType;
-    const usePier = mapName === PIER_MAP.name && scriptInput.modOptions?.td_mode === '1';
+    const options = scriptInput.modOptions;
+    const gameMode = config.gameMode ??
+      (options?.lt_enabled === '1' ? 'lasttoll' : options?.td_mode === '1' ? 'td' : undefined);
+    const map = managedMapForMatch(gameMode, mapName, options?.lt_mission);
+    if (gameMode === 'lasttoll' && (!map || options.lt_enabled !== '1' || scriptInput.mapName !== map.name)) {
+      throw new Error('Last Toll requires the selected mission’s map.');
+    }
+    const notifyVictory = config.onCampaignVictory;
+    if (notifyVictory && campaignForMode(gameMode)) {
+      // The lobby's human list also includes spectators. Only the initial
+      // script identifies defenders, and player numbers can differ from teams.
+      const defenders = scriptInput.players
+        .filter(p => !p.spectator && scriptInput.teams.some(
+          t => t.teamId === p.teamId && t.allyTeamId === 0,
+        ))
+        .map(p => p.playerNum);
+      this.creditCampaignVictory = () => {
+        const present = defenders.filter(num =>
+          this.customJoinedPlayerNums.has(num) && !this.enginePlayerNumToSlotNum.has(num),
+        );
+        if (present.length) notifyVictory(present);
+      };
+    }
 
     this.customHeadlessBin = headlessBin;
     this.customExpectedClients = scriptInput.players.length;
@@ -1396,7 +1442,7 @@ export class MatchRunner extends EventEmitter {
     if (mapName || gameType) {
       await this.ensureAssets(barDataDir, assetCacheDir, engineDir, {
         ...config,
-        mapName: usePier ? undefined : mapName,
+        mapName: map ? undefined : mapName,
         gameType,
       });
       if (this.stopping) {
@@ -1426,7 +1472,7 @@ export class MatchRunner extends EventEmitter {
     this.dedicatedDir = dedicatedDir;
     linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
     this.seedArchiveCacheIntoDir(dedicatedDir, barDataDir, assetCacheDir);
-    if (usePier) mountPierMap(dedicatedDir);
+    if (map) mountManagedMap(dedicatedDir, map);
     const customMutators = config.customMutatorArchives ?? [];
     if (customMutators.length > 0) {
       mountCustomMutators(
@@ -1499,7 +1545,7 @@ export class MatchRunner extends EventEmitter {
       const metadata: MatchArchiveStartMetadata = config.archiveMetadata ?? {
         roomId: config.roomId ?? 'unknown',
         roomMode: 'custom',
-        gameMode: 'standard',
+        gameMode: gameMode ?? 'standard',
         mapName: mapName ?? '',
         engineVersion: config.engineVersion,
         gameType: scriptGameType,
@@ -1525,7 +1571,7 @@ export class MatchRunner extends EventEmitter {
       hostPort,
       customWorkers,
       customMutators,
-      usePier,
+      map,
     );
 
     const startupTimeoutMs =
@@ -2170,7 +2216,7 @@ export class MatchRunner extends EventEmitter {
     hostPort: number,
     workers: CustomMatchWorkerSpec[],
     customMutators: CustomMutatorMountSpec[] = [],
-    usePier = false,
+    map?: ManagedMap,
   ): Array<{ workerIndex: number; writeDir: string; scriptPath: string }> {
     if (workers.length === 0) {
       return [];
@@ -2194,7 +2240,7 @@ export class MatchRunner extends EventEmitter {
         engineDir,
         seedCtx,
       );
-      if (usePier) mountPierMap(writeDir);
+      if (map) mountManagedMap(writeDir, map);
       if (customMutators.length > 0) {
         mountCustomMutators(writeDir, barDataDir, assetCacheDir, customMutators);
       }
@@ -2640,6 +2686,7 @@ export class MatchRunner extends EventEmitter {
       this.customQuitFallbackTimer = null;
     }
     this.customGameOver = false;
+    this.creditCampaignVictory = null;
     this.customServerQuit = false;
     this.customWaitingEmitted = false;
     this.customWorkersSpawned = false;
@@ -2854,6 +2901,7 @@ export class MatchRunner extends EventEmitter {
           );
           this.emitTelemetry();
         } else if (ev.state === 3) {
+          if (this.creditCampaignVictory) this.customJoinedPlayerNums.delete(ev.playerNum);
           this.pushTelemetryLog(
             `[Autohost] Player #${trackedPlayerNum} failed to load`,
           );
@@ -2919,8 +2967,19 @@ export class MatchRunner extends EventEmitter {
       }
 
       case 'SERVER_GAMEOVER': {
+        const firstResult = !this.customGameOver;
         this.customGameOver = true;
         this.reportingSession?.recordGameOver(ev.winningAllyTeams);
+        // Record progress before any room refresh. A late archive update or
+        // client telemetry packet must never decide who completed a mission.
+        if (firstResult && this.status === 'LIVE' && ev.winningAllyTeams.length === 1 &&
+            ev.winningAllyTeams[0] === 0 && this.creditCampaignVictory) {
+          try {
+            this.creditCampaignVictory();
+          } catch (err) {
+            console.warn('[Campaign] Failed to record victory', err);
+          }
+        }
         this.pushTelemetryLog('[Match] Game Over');
         this.emitTelemetry();
         this.publishEarlyGameOverSummary();
@@ -3409,6 +3468,7 @@ export function createMatchRunnerController(
           await runner.start({
             roomId: ctx.roomId,
             mode: 'custom',
+            gameMode: customLobby?.gameMode ?? 'standard',
             engineVersion,
             mapName,
             gameType,
@@ -3422,6 +3482,9 @@ export function createMatchRunnerController(
             matchArchiveService: runnerOptions?.matchArchiveService,
             archiveMetadata: ctx.archiveMetadata,
             onMatchArchived: guardedOnMatchArchived,
+            onCampaignVictory: ctx.onCampaignVictory && (playerNums => {
+              if (isCurrentAttempt()) ctx.onCampaignVictory?.(playerNums);
+            }),
           });
         } else {
           if (!ctx.roomState.replay) {

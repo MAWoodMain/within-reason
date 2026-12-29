@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+  width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title desc">
+  <title id="title">Below the line • Proposed co-op objective display at Copper Weir</title>
+  <desc id="desc">Stage two of three. A completed west cable, the selected Copper Jack, an east connection marker and an approaching raid appear on the battlefield and minimap. The pinned panel shows the goal, its consequence for the mill, progress and a way to locate it.</desc>
+  <defs>
+    <pattern id="plate" width="92" height="66" patternUnits="userSpaceOnUse">
+      <rect width="92" height="66" fill="#283331"/>
+      <path d="M0 66V0H92" stroke="#3c4740" stroke-width="3" fill="none"/>
+      <path d="M6 7H10M82 7H86M6 59H10M82 59H86" stroke="#1c2627" stroke-width="3"/>
+    </pattern>
+    <pattern id="ripples" width="110" height="51" patternUnits="userSpaceOnUse">
+      <rect width="110" height="51" fill="#164349"/>
+      <path d="M0 14H24M31 24H82M15 42H36M53 7H96M73 38H110" stroke="#24555a" stroke-width="2"/>
+    </pattern>
+    <pattern id="stripe" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+      <rect width="14" height="14" fill="#2e332e"/>
+      <path d="M0 0V14" stroke="#9b8051" stroke-width="11"/>
+    </pattern>
+    <g id="transformer" stroke="#131e1f" stroke-width="3">
+      <path fill="#505044" d="M-77-43H77L94 0 78 45H-78L-94 0Z"/>
+      <path fill="#292d2c" d="M-58-32H58V35H-58Z"/>
+      <path stroke="url(#stripe)" stroke-width="12" d="M-64 36H64M-64-34H64"/>
+      <path fill="#454339" d="M-45-62H45V10H-45Z"/>
+      <path fill="#806545" d="M-45-62L-30-75H30L45-62Z"/>
+      <path stroke="#a68453" stroke-width="6" d="M-29-54V2M-15-54V2M0-54V2M15-54V2M29-54V2"/>
+      <path fill="#8c7351" d="M-67-50H-50V16H-67ZM50-50H67V16H50Z"/>
+      <path stroke="#b6af93" d="M-70-42H-47M-70-36H-47M-70-30H-47M47-42H70M47-36H70M47-30H70"/>
+    </g>
+    <g id="tank" stroke="#172024" stroke-width="2.5">
+      <path fill="#535e56" d="M-22-11H23V11H-22Z"/>
+      <path fill="#727a69" d="M-20-18H18V-10H-20ZM-20 10H18V18H-20Z"/>
+      <path fill="#a59261" d="M-9-8H8L16 0 8 8H-9Z"/>
+      <path d="M5 0H31" stroke="#d2ccaa" stroke-width="5"/>
+      <path d="M-15-8V8" stroke="#7cdcc6" stroke-width="5"/>
+    </g>
+    <g id="done">
+      <circle r="19" fill="#112223" stroke="#96c7b9" stroke-width="3"/>
+      <path d="M-10-1L-3 7 11-8" fill="none" stroke="#96c7b9" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
+    </g>
+    <g id="target">
+      <path d="M0-32L32 0 0 32 -32 0Z" fill="#142021" stroke="#0d1417" stroke-width="9"/>
+      <path d="M0-32L32 0 0 32 -32 0Z" fill="#142021" stroke="#ffd275" stroke-width="4"/>
+      <text text-anchor="middle" y="10" style="fill:#ffd275;font-size:29px;font-weight:bold">2</text>
+    </g>
+    <g id="jack">
+      <rect x="-20" y="-20" width="40" height="40" rx="8" fill="#0e2022" stroke="#84e3d1" stroke-width="3"/>
+      <path fill="#84e3d1" d="M-8-6V-14H-4V-6H4V-14H8V-6H12V-1L7 6H2V14H-2V6H-7L-12-1V-6Z"/>
+    </g>
+    <g id="raid" fill="#ff8367" stroke="#241d19" stroke-width="2">
+      <path d="M0 0L33-22V-9H74V9H33V22Z"/>
+    </g>
+    <style>
+      text {font-family:"DejaVu Sans",sans-serif;fill:#f5f1df;font-size:20px}
+      .box {fill:#101b1e;stroke:#5e726c;stroke-width:2}
+      .muted {fill:#baccc4;font-size:18px}
+      .gold {fill:#ffd275;font-weight:bold}
+      .mint {fill:#84e3d1;font-weight:bold}
+      .small {font-size:17px}
+      .major {font-size:26px;font-weight:bold}
+    </style>
+  </defs>
+
+  <!-- Terrain, access roads and spillway -->
+  <rect width="1280" height="720" fill="url(#plate)"/>
+  <path d="M-10 191H323L406 116H644L755 192H1280M238 198V474L387 565H661L798 464V190M525 566V725"
+    fill="none" stroke="#434b43" stroke-width="89"/>
+  <path d="M-10 191H323L406 116H644L755 192H1280M238 198V474L387 565H661L798 464V190M525 566V725"
+    fill="none" stroke="#777660" stroke-width="3" stroke-dasharray="24 21"/>
+  <path d="M324-12L440 170V370L524 449 606 370V170L723-12Z" fill="url(#ripples)" stroke="#101d21" stroke-width="32"/>
+  <path d="M324-12L440 170V370L524 449 606 370V170L723-12Z" fill="none" stroke="#567875" stroke-width="6"/>
+  <path d="M368 75H677V137H368Z" stroke="#172223" fill="#51574d" stroke-width="6"/>
+  <path d="M373 125H672" stroke="url(#stripe)" stroke-width="11"/>
+  <path d="M410 109H633M410 100H633" stroke="#222e2c" stroke-width="5"/>
+  <path d="M238 338H350V204L449 107H501" fill="none" stroke="#13262a" stroke-width="13"/>
+  <path d="M238 338H350V204L449 107H501" fill="none" stroke="#73b7a8" stroke-width="4"/>
+  <use xlink:href="#transformer" transform="translate(524 81) scale(.8)"/>
+  <rect x="439" y="126" width="171" height="37" rx="4" class="box"/>
+  <text x="524" y="151" text-anchor="middle" class="muted">Pump offline</text>
+  <use xlink:href="#transformer" x="238" y="338"/>
+  <use xlink:href="#transformer" x="798" y="338"/>
+  <use xlink:href="#tank" transform="translate(173 462) rotate(-61)"/>
+  <use xlink:href="#tank" transform="translate(123 435) rotate(-61)"/>
+  <use xlink:href="#tank" transform="translate(846 489) rotate(16)"/>
+  <use xlink:href="#tank" transform="translate(897 442) rotate(16)"/>
+  <use xlink:href="#tank" transform="translate(769 516) rotate(16)"/>
+
+  <!-- Completed cable and current connection ring -->
+  <g opacity=".85">
+    <use xlink:href="#done" x="238" y="241"/>
+    <rect class="box" x="147" y="390" width="182" height="38" rx="4"/>
+    <text x="238" y="416" text-anchor="middle" class="muted">West connected</text>
+  </g>
+  <ellipse cx="798" cy="338" rx="112" ry="67" fill="none" stroke="#b29c67" stroke-width="2"/>
+  <ellipse cx="798" cy="338" rx="119" ry="73" fill="none" stroke="#ffd275" stroke-dasharray="13 6" stroke-width="5"/>
+  <path d="M798 251V309" stroke="#ffd275" stroke-width="3" stroke-dasharray="5 6"/>
+  <use xlink:href="#target" x="798" y="223"/>
+  <rect class="box" x="684" y="143" width="228" height="42" rx="4"/>
+  <text x="798" y="171" text-anchor="middle" class="gold">East transformer</text>
+
+  <!-- Copper Jack cable tractor, its team marker and the projected approach -->
+  <path d="M640 492Q738 470 772 404" fill="none" stroke="#f4d395" stroke-dasharray="9 9" stroke-width="4"/>
+  <ellipse cx="601" cy="507" rx="68" ry="42" fill="none" stroke="#7fe7c8" stroke-width="3"/>
+  <g transform="translate(601 502) rotate(-24)" stroke="#122220" stroke-width="3">
+    <rect x="-50" y="-28" width="100" height="56" rx="9" fill="#475244"/>
+    <path d="M-43-32H44V-20H-43ZM-43 20H44V32H-43Z" fill="#828576"/>
+    <path d="M8-22H40L50-12V12L40 22H8Z" fill="#ad8558"/>
+    <path d="M27-14H37V14H27Z" fill="#8ecfba"/>
+    <circle cx="-18" r="24" fill="#b5854e"/>
+    <circle cx="-18" r="17" fill="#56462d"/>
+    <circle cx="-18" r="7" fill="#d1b17b"/>
+    <path d="M-41-15V14" stroke="#7ee8cc" stroke-width="6"/>
+  </g>
+  <rect class="box" x="491" y="556" width="222" height="44" rx="6"/>
+  <use xlink:href="#jack" transform="translate(515 578) scale(.8)"/>
+  <text x="543" y="585" class="mint">Copper Jack</text>
+  <use xlink:href="#raid" transform="translate(966 390) rotate(24)"/>
+  <rect class="box" x="1017" y="446" width="177" height="42" rx="4"/>
+  <text x="1105" y="474" text-anchor="middle" style="fill:#ff987e;font-weight:bold">Raid in 18s</text>
+
+  <!-- Minimap -->
+  <g transform="translate(24 24)">
+    <rect width="244" height="190" rx="6" class="box"/>
+    <rect x="9" y="9" width="226" height="172" fill="#34413d"/>
+    <path d="M75 9L103 53V99L122 122 141 99V53L170 9Z" fill="#17565c" stroke="#479893" stroke-width="2"/>
+    <path d="M122 153L54 130V53L91 28H153L190 53V130Z" fill="none" stroke="#929a80" stroke-width="4"/>
+    <rect x="106" y="20" width="32" height="15" fill="#707e72"/>
+    <path d="M54 78H77V50L107 28" fill="none" stroke="#86caba" stroke-width="3"/>
+    <use xlink:href="#done" transform="translate(54 78) scale(.64)"/>
+    <use xlink:href="#target" transform="translate(190 78) scale(.55)"/>
+    <use xlink:href="#jack" transform="translate(137 130) scale(.6)"/>
+    <use xlink:href="#raid" transform="translate(206 92) rotate(27) scale(.4)"/>
+    <path d="M113 170L122 151 131 170 122 166Z" fill="#f4efdb"/>
+  </g>
+  <!-- Pinned objective panel -->
+  <g transform="translate(935 24)">
+    <rect class="box" width="321" height="345" rx="7"/>
+    <path d="M1 6V76" stroke="#f6c26e" stroke-width="5"/>
+    <text x="20" y="31" class="small gold">03  /  STAGE 2 OF 3</text>
+    <text x="20" y="65" class="major">Below the line</text>
+    <path d="M279 22H298L294 27V37L300 43H277L283 37V27ZM289 44V55" stroke="#cdd3bf" stroke-width="2" fill="none"/>
+    <path d="M1 80H320M18 282H303" stroke="#455452" stroke-width="2"/>
+    <use xlink:href="#done" transform="translate(31 107) scale(.55)"/>
+    <text x="55" y="113" class="muted">Secure both pads</text>
+    <use xlink:href="#target" transform="translate(38 160) scale(.65)"/>
+    <text x="72" y="154" class="gold">Connect the east</text>
+    <text x="72" y="179" class="gold">transformer</text>
+    <text x="20" y="211" class="muted">Move Copper Jack into</text>
+    <text x="20" y="234" class="muted">the east ring.</text>
+    <text x="20" y="267" style="font-weight:bold">Cables 1/2</text>
+    <rect x="205" y="241" width="96" height="34" rx="4" fill="#26332f" stroke="#c2b082" stroke-width="1.5"/>
+    <text x="253" y="264" text-anchor="middle" class="small gold">Locate</text>
+    <path d="M23 298H39L30 311H39L21 334 25 317H17Z" fill="#ff987e"/>
+    <text x="51" y="307" class="small">Mill bonus after</text>
+    <text x="51" y="329" class="small">connection</text>
+    <text x="301" y="325" text-anchor="end" style="font-size:26px;font-weight:bold;fill:#ff987e">0</text>
+  </g>
+  <!-- Dialogue stays separate from objective state -->
+  <g transform="translate(247 624)">
+    <rect class="box" width="786" height="68" rx="6"/>
+    <text x="29" y="42" class="gold">MARA</text>
+    <path d="M114 16V52" stroke="#6f7b67" stroke-width="2"/>
+    <text x="139" y="42" style="font-size:22px">Last cable. The mill gives up the rest.</text>
+  </g>
+</svg>

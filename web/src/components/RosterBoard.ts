@@ -1,7 +1,10 @@
 import '../roster.css';
+import { missionLock } from '../campaign.js';
 
 import {
+  campaignForMode,
   GLASSWAKE_MAX_PLAYERS,
+  LAST_TOLL_MAX_PLAYERS,
   RTD_MAX_PLAYERS,
   TD_VERSUS_MAX_PLAYERS,
   type AiKind,
@@ -23,6 +26,7 @@ import {
   buildSyntheticStartBoxes,
   findBestStartboxSetIndex,
   isGlasswakeRoom,
+  isLastTollRoom,
   isRtdRoom,
   isMobaRoom,
   isScavRoom,
@@ -715,13 +719,16 @@ export class RosterBoard {
     const isScav = isScavRoom(state);
     const isSiege = isSiegeRoom(state);
     const isRtd = isRtdRoom(state);
-    const singleRoster = isTd || isScav || isGlasswake || isSiege || isRtd;
+    const isLastToll = isLastTollRoom(state);
+    const campaign = campaignForMode(custom.gameMode);
+    const lock = campaign && missionLock(campaign, custom.modOptions[campaign.missionOption], state.campaignCompleted);
+    const singleRoster = isLastToll || isTd || isScav || isGlasswake || isSiege || isRtd;
     // Standard matches use the in-game faction picker during deployment.
     const factions: FactionChoice[] = isGlasswake ? ['Armada', 'Cortex', 'Random'] : [];
     const isTdVersus = isTd && custom.modOptions.td_variant === 'versus';
     const isFfa = !isMoba && !singleRoster && custom.isFfa === true;
     const tierStartTier: TierStartTier | null =
-      !isMoba && !isTd && !isRtd && !isGlasswake && !isSiege ? (custom.tierStart?.tier ?? null) : null;
+      !isMoba && !isTd && !isRtd && !isLastToll && !isGlasswake && !isSiege ? (custom.tierStart?.tier ?? null) : null;
     const activeMatch = isMatchStatusActive(state.matchStatus);
     const locked = !canEdit || activeMatch;
 
@@ -767,6 +774,11 @@ export class RosterBoard {
       toolbar.append(el('span', {
         className: 'format-badge is-siege',
         text: 'Solo or co-op',
+      }));
+    } else if (isLastToll) {
+      toolbar.append(el('span', {
+        className: 'format-badge',
+        text: 'Solo or co-op • Shared objectives',
       }));
     } else if (isGlasswake) {
       toolbar.append(el('span', {
@@ -950,7 +962,7 @@ export class RosterBoard {
       { className: 'roster-header' },
       el('h2', {
         className: 'panel-title',
-        text: isRtd ? 'Assault roster' : isSiege ? 'Defender roster' : isGlasswake ? 'Glasswake' : isScav
+        text: isLastToll ? 'Campaign roster' : isRtd ? 'Assault roster' : isSiege ? 'Defender roster' : isGlasswake ? 'Glasswake' : isScav
           ? 'Siege roster'
           : isTd
             ? 'Defenders (Co-op • Shared Metal)'
@@ -964,6 +976,9 @@ export class RosterBoard {
       toolbar,
     );
     section.append(header);
+    if (lock) section.append(el('p', {
+      className: 'campaign-lock-note', text: lock + ' Spectating does not advance your campaign.',
+    }));
 
     if (isFfa) {
       const combatSlots = state.slots
@@ -1062,14 +1077,14 @@ export class RosterBoard {
       section.append(ffaPanel);
     } else {
       const grid = el('div', {
-        className: `ally-grid ${isMoba ? 'is-moba-grid' : isTd || isSiege || isRtd ? 'is-defenders-grid' : isGlasswake ? 'is-gw-grid' : isScav ? 'is-scav-grid' : ''}`.trim(),
+        className: `ally-grid ${isMoba ? 'is-moba-grid' : isTd || isSiege || isRtd || isLastToll ? 'is-defenders-grid' : isGlasswake ? 'is-gw-grid' : isScav ? 'is-scav-grid' : ''}`.trim(),
       });
 
       const teamsToRender = singleRoster
         ? [
             {
               allyTeamId: 0,
-              name: isRtd ? 'Players' : !isTd ? 'Defenders' : isTdVersus ? 'Versus Defenders' : 'Defenders (Co-op • Shared Metal)',
+              name: isLastToll ? 'The Order of the Last Toll' : isRtd ? 'Players' : !isTd ? 'Defenders' : isTdVersus ? 'Versus Defenders' : 'Defenders (Co-op • Shared Metal)',
             },
           ]
         : isMoba
@@ -1099,6 +1114,7 @@ export class RosterBoard {
         const slots = grouped.allyTeams.get(allyId) ?? [];
         const capacity = isMoba ? MOBA_MAX_PLAYERS_PER_SIDE
           : isTdVersus ? TD_VERSUS_MAX_PLAYERS
+          : isLastToll ? LAST_TOLL_MAX_PLAYERS
           : isRtd ? RTD_MAX_PLAYERS
           : isGlasswake ? GLASSWAKE_MAX_PLAYERS : undefined;
         const isSideFull = capacity !== undefined && slots.length >= capacity;
@@ -1189,10 +1205,10 @@ export class RosterBoard {
         if (currentMemberId !== null && !isMyTeam) {
           const joinTeamBtn = el('button', {
             className: 'btn btn-primary btn-xs',
-            text: isSideFull ? 'Full' : isRtd ? 'Join Assault' : isTdVersus ? 'Join a Lane' : singleRoster ? 'Join Defenders' : 'Join Team',
+            text: lock ? 'Mission locked' : isSideFull ? 'Full' : isLastToll ? 'Join the Order' : isRtd ? 'Join Assault' : isTdVersus ? 'Join a Lane' : singleRoster ? 'Join Defenders' : 'Join Team',
             attrs: {
               type: 'button',
-              ...(activeMatch || isSideFull
+              ...(activeMatch || isSideFull || lock
                 ? {
                     disabled: '',
                     ...(isSideFull
@@ -1205,7 +1221,7 @@ export class RosterBoard {
             },
           });
           joinTeamBtn.addEventListener('click', () => {
-            if (!isSideFull) {
+            if (!activeMatch && !isSideFull && !lock) {
               this.props.onMoveToTeam?.(allyId);
             }
           });
@@ -1241,7 +1257,7 @@ export class RosterBoard {
                 className: isMoba
                   ? `ally-summary moba-capacity-badge ${isSideFull ? 'is-full' : ''}`
                   : 'ally-summary',
-                text: isMoba || isGlasswake || isRtd
+                text: isMoba || isGlasswake || isRtd || isLastToll
                   ? `${slots.length} / ${capacity}`
                   : isTdVersus
                     ? `${slots.length} / ${TD_VERSUS_MAX_PLAYERS} lanes occupied`
@@ -1258,7 +1274,7 @@ export class RosterBoard {
           col.append(
             el('p', {
               className: 'empty-note',
-              text: isRtd
+              text: isLastToll ? 'Choose Join the Order to take command.' : isRtd
                 ? 'Choose Join Assault to take a seat.'
                 : isTdVersus
                 ? 'No active players yet. Select Join a Lane to defend.'
@@ -1287,7 +1303,7 @@ export class RosterBoard {
                 playerStates,
                 sideCounts,
                 tierStartTier,
-                isTd || isSiege || isRtd,
+                isTd || isSiege || isRtd || isLastToll,
                 factions,
               ),
             );

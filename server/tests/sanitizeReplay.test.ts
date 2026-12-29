@@ -2,11 +2,11 @@ import { deflateSync, gzipSync, gunzipSync, inflateSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { sanitizeReplay, maskReplayForLocalPlayback } from '../src/analyzer/sanitizeReplay.js';
 
-function fixture(extra: Buffer[] = [], gameType = 'Hell Raptors siege-v1') {
+function fixture(extra: Buffer[] = [], gameType = 'Hell Raptors siege-v1', options: string[] = []) {
   const script = Buffer.from([
     '[game]', '{', `gametype=${gameType};`, 'hostip=secret;', 'server_match_id=secret;', '[player0]', '{',
     'name=Zephyr;', 'accountid=secret;', 'password=private-password;', 'skill=private-rating;',
-    'countrycode=private-region;', 'team=0;', '}', '[modoptions]', '{',
+    'countrycode=private-region;', 'team=0;', '}', '[modoptions]', '{', ...options,
     'tweakdefs=secret;', 'date_year=2026;', 'draft_mode=secret;', 'secret=1;', '}', '}',
   ].join('\n'));
   const compressed = deflateSync(script);
@@ -69,6 +69,20 @@ it('accepts only versioned Reverse Tower Defense pack labels when masking replay
     expect(masked.includes('Zephyr')).toBe(false);
     await expect(mask(fixture([], game + ' Zephyr'))).rejects.toThrow();
   }
+});
+
+it('keeps the fixed campaign label and only supported mission settings in redacted recordings', async () => {
+  const game = 'The Forty-First Answer lasttoll-v1';
+  const options = ['lt_enabled=1;', 'lt_mission=7;', 'lt_enemy_team=2;'];
+  for (const mask of [sanitizeReplay, maskReplayForLocalPlayback]) {
+    const masked = gunzipSync(await mask(fixture([], game, options)));
+    expect(masked.includes(`gametype=${game};`)).toBe(true);
+    for (const option of options) expect(masked.includes(option)).toBe(true);
+    await expect(mask(fixture([], game + ' Zephyr'))).rejects.toThrow();
+  }
+  const invalid = gunzipSync(await sanitizeReplay(fixture([], game, ['lt_mission=Zephyr;', 'lt_enemy_team=19;'])));
+  expect(invalid.includes('lt_mission=')).toBe(false);
+  expect(invalid.includes('lt_enemy_team=')).toBe(false);
 });
 
 it('rejects unknown packets, malformed game-over teams and unknown trailer content', async () => {

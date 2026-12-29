@@ -26,6 +26,7 @@ import {
   formatRelativePlayedTime,
   getTdLayoutInfo,
   isGlasswakeRoom,
+  isLastTollRoom,
   isRtdRoom,
   isMobaRoom,
   isSiegeRoom,
@@ -48,6 +49,7 @@ import { clearChildren, el } from '../dom.js';
 import { computeMinimapViewport } from '../previewLogic.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
 import { rtdBriefing } from './ReverseTdPanel.js';
+import { lastTollBriefing } from './LastTollPanel.js';
 import { glasswakeBriefing } from './GlasswakePanel.js';
 
 export interface MapConfigUpdatePayload {
@@ -451,7 +453,7 @@ export class MapAndBoxesPanel {
     this.latestState = state;
     this.latestToken = token;
     this.latestCanEdit = canEdit;
-    if (state.mode !== 'custom' || !state.customLobby || isMobaRoom(state) || isTdRoom(state) || isRtdRoom(state)) {
+    if (state.mode !== 'custom' || !state.customLobby || isMobaRoom(state) || isTdRoom(state) || isRtdRoom(state) || isLastTollRoom(state)) {
       this.planner.close();
       this.resetTerrain();
       this.loadedMapKey = '';
@@ -476,12 +478,14 @@ export class MapAndBoxesPanel {
       return;
     }
 
-    if (isTdRoom(state) || isRtdRoom(state)) {
+    if (isTdRoom(state) || isRtdRoom(state) || isLastTollRoom(state)) {
       this.closeModal();
       this.setInfoOpen(false);
       this.resizeObserver?.disconnect();
       this.minimapCanvas = null;
-      if (isRtdRoom(state)) {
+      if (isLastTollRoom(state)) {
+        this.root.replaceChildren(lastTollBriefing(state.customLobby.modOptions.lt_mission));
+      } else if (isRtdRoom(state)) {
         this.root.replaceChildren(rtdBriefing(state.customLobby.modOptions));
       } else {
         this.renderTdArenaCard(state, canEdit);

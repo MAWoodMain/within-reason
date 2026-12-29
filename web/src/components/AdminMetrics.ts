@@ -1,8 +1,10 @@
 import {
+  CAMPAIGNS,
   CUSTOM_GAME_MODES,
   TD_DIFFICULTIES,
   TD_LAYOUTS,
   TD_WAVE_PRESETS,
+  type CampaignMetrics,
   type MetricCount,
   type MetricMatch,
 } from '@within-reason/shared';
@@ -61,6 +63,88 @@ const summary = (items: MetricCount[]) =>
   items.map((i) => i.name + ' (' + i.count + ')').join(', ') || '—';
 const pageSize = 25;
 
+function rate(value: number | null) {
+  if (value == null) return null;
+  const label = Number((100 * value).toFixed(1)) + '%';
+  return el(
+    'div',
+    { className: 'metrics-rate' },
+    el('progress', { attrs: { value: String(value), max: '1', 'aria-hidden': 'true' } }),
+    label,
+  );
+}
+
+export function campaignMissionOrder(missions: readonly string[]) {
+  const order = new Map(missions.map((id, index) => [id, index]));
+  return (a: CampaignMetrics, b: CampaignMetrics) =>
+    (order.get(a.mission) ?? order.size) - (order.get(b.mission) ?? order.size)
+    || a.mission.localeCompare(b.mission, undefined, { numeric: true })
+    || a.players - b.players;
+}
+
+function campaignBalance(rows: CampaignMetrics[]) {
+  const { campaignId, mode } = rows[0];
+  const definition = CAMPAIGNS.find(story => story.id === campaignId);
+  rows.sort(campaignMissionOrder(definition?.missions ?? []));
+  const title = definition?.title ?? (campaignId === mode
+    ? shortModeName(mode)
+    : shortModeName(mode) + ' · ' + campaignId);
+  const missionName = (row: CampaignMetrics) => {
+    const index = definition?.missions.indexOf(row.mission) ?? -1;
+    const label = definition?.missionTitles[index];
+    return label ? row.mission + ' · ' + label : row.mission;
+  };
+  const crew = (r: CampaignMetrics) =>
+    r.players === 1 ? 'Solo' : 'Co-op · ' + r.players;
+  const time = (seconds: number | null) => seconds == null ? null : duration(seconds);
+  const stages = rows.filter(r => r.stageSamples > 0).flatMap(r => r.stages.map(stage => [
+    missionName(r), crew(r), stage.stage, stage.reached, stage.completed,
+    rate(stage.reached ? stage.completed / stage.reached : null),
+    time(stage.medianSeconds),
+  ]));
+  return el(
+    'section',
+    { className: 'metrics-campaign' },
+    el('h3', { text: title }),
+    table(
+      ['Mission', 'Crew', 'Runs', 'Wins', 'Defeats', 'Unfinished', 'Win rate', 'Median time'],
+      rows.map(r => [
+        missionName(r), crew(r), r.plays, r.victories, r.defeats, r.unfinished,
+        rate(r.winRate), time(r.medianDurationSec),
+      ]),
+    ),
+    el(
+      'details',
+      {},
+      el('summary', { text: 'Stage completion and timing' }),
+      el('p', {
+        className: 'field-hint',
+        text: 'Completion uses runs that reached the stage. Median time uses completed stages only. Missing telemetry can reduce either count.',
+      }),
+      stages.length
+        ? table(['Mission', 'Crew', 'Stage', 'Reached', 'Completed', 'Completion', 'Median time'], stages)
+        : el('p', { text: 'No stage telemetry for this period.' }),
+    ),
+    el(
+      'details',
+      {},
+      el('summary', { text: 'Defeat reasons, unit totals and telemetry coverage' }),
+      el('p', {
+        className: 'field-hint',
+        text: 'Clients report reasons for confirmed defeats. Team unit totals include scripted units. Coverage counts show how many runs supplied each kind of telemetry.',
+      }),
+      table(
+        ['Mission', 'Crew', 'Defeats by commander loss', 'Resignations', 'Built', 'Units lost', 'Unit coverage', 'Stage coverage'],
+        rows.map(r => [
+          missionName(r), crew(r), r.commandersLost, r.resigned,
+          r.unitSamples ? r.builds : null, r.unitSamples ? r.losses : null,
+          r.unitSamples + ' / ' + r.plays, r.stageSamples + ' / ' + r.plays,
+        ]),
+      ),
+    ),
+  );
+}
+
 export class AdminMetrics {
   readonly root = el('section', { className: 'panel admin-metrics' });
   private seq = 0;
@@ -70,12 +154,13 @@ export class AdminMetrics {
   private historyOffset = 0;
   private versionChosen = false;
   constructor(
-    private td: boolean,
+    private view: 'players' | 'td' | 'campaigns',
     private openArchive: (id: string) => void,
     private openPlayer: (name: string) => void,
     name = '',
   ) {
     this.player = name;
+    if (view === 'campaigns') this.q.set('days', '30');
     void this.refresh();
   }
   private select(
@@ -133,9 +218,11 @@ export class AdminMetrics {
     try {
       const content = this.player
         ? await this.detail()
-        : this.td
-          ? await this.board()
-          : await this.list();
+        : this.view === 'campaigns'
+          ? await this.campaigns()
+          : this.view === 'td'
+            ? await this.board()
+            : await this.list();
       if (seq === this.seq) this.root.replaceChildren(...content);
     } catch (e) {
       if (seq === this.seq)
@@ -146,6 +233,38 @@ export class AdminMetrics {
           button('Retry', () => void this.refresh()),
         );
     }
+  }
+  private async campaigns() {
+    const selected = this.q.get('packVersion');
+    const overview = await fetchAdminMetricsOverview(Number(this.q.get('days')), selected);
+    const versions = new Set((overview.versions ?? [])
+      .filter(pack => CAMPAIGNS.some(story => story.mode === pack.mode))
+      .map(pack => pack.version));
+    if (selected) versions.add(selected);
+    const choices = [...versions]
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+      .map(id => ({ id, name: id }));
+    const groups = new Map<string, CampaignMetrics[]>();
+    for (const row of overview.campaigns ?? []) {
+      const group = groups.get(row.campaignId) ?? [];
+      group.push(row);
+      groups.set(row.campaignId, group);
+    }
+    const periods = [7, 30, 90, 365].map(n => ({ id: String(n), name: n + ' days' }));
+    return [
+      el('div', { className: 'admin-filter-bar' },
+        el('h2', { text: 'Campaign balance' }),
+        this.select('Period', 'days', periods, ''),
+        this.select('Pack version', 'packVersion', choices, 'All versions'),
+      ),
+      el('p', {
+        className: 'field-hint',
+        text: 'Each mission attempt counts once. Win rate and median time use only confirmed wins and defeats. A dash means no measurement.',
+      }),
+      ...(groups.size
+        ? Array.from(groups.values(), campaignBalance)
+        : [el('p', { text: 'No campaign runs for this period.' })]),
+    ];
   }
   private async list() {
     this.q.set('offset', String(this.offset));

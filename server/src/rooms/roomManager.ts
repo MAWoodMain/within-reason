@@ -1,12 +1,21 @@
 import crypto from 'node:crypto';
 
 import {
+  campaignAllows,
+  campaignForMode,
+  campaignUnlocked,
+  type CampaignDefinition,
   CUSTOM_GAME_MODES,
   enabledFactions,
   isFactionCommander,
   GLASSWAKE_DIFFICULTIES,
   GLASSWAKE_MAX_PLAYERS,
   GLASSWAKE_WAVES,
+  LAST_TOLL_COMMANDER_ID,
+  LAST_TOLL_MAPS,
+  LAST_TOLL_MAX_PLAYERS,
+  LAST_TOLL_MISSIONS,
+  LAST_TOLL_STARTS,
   RTD_DIFFICULTIES,
   RTD_LENGTHS,
   RTD_MAP_NAME,
@@ -87,6 +96,7 @@ export const TIER_START_LOCKED_MODES: Partial<Record<CustomGameMode, string>> = 
   td: 'Tower Defense',
   rtd: 'Reverse Tower Defense',
   glasswake: 'Glasswake',
+  lasttoll: 'The Forty-First Answer',
   siege: 'Hell Raptors',
 };
 export const MOBA_MAP_NAME = 'Rifted_V2';
@@ -294,7 +304,63 @@ function validateGlasswakeConfig(config: {
   }
 }
 
+const ORDER_SIDE = 'The Order of the Last Toll';
+const LAST_TOLL_TITLE = 'The Forty-First Answer';
+const LAST_TOLL_LOCKED_OPTIONS = {
+  lt_enabled: '1',
+  deathmode: 'neverend',
+  draft_mode: 'disabled',
+  quick_start: 'disabled',
+};
+
+export function lastTollMap(mission: unknown = '1') {
+  const index = LAST_TOLL_MISSIONS.findIndex(id => id === mission);
+  if (index < 0) throw new RoomError('LASTTOLL_LOCKED', 'Choose a campaign mission from 1 to 9');
+  return LAST_TOLL_MAPS[index];
+}
+
+function applyLastTollRules(options: Record<string, string>): void {
+  for (const key of Object.keys(options)) {
+    if (key !== 'lt_mission' && !Object.hasOwn(LAST_TOLL_LOCKED_OPTIONS, key)) {
+      throw new RoomError('LASTTOLL_LOCKED', 'Campaign rules are set by the selected mission');
+    }
+  }
+  options.lt_mission ??= '1';
+  lastTollMap(options.lt_mission);
+  Object.assign(options, LAST_TOLL_LOCKED_OPTIONS);
+}
+
+function validateLastTollConfig(config: {
+  isFfa?: boolean;
+  tierStart?: TierStartConfig | null;
+  enabledCustomUnits?: string[] | null;
+  mapName?: string;
+  mapFileName?: string;
+  mapOptions?: Record<string, string>;
+  allyTeams?: CustomAllyTeamConfig[];
+  startPosType?: StartPosType;
+  startBoxesSetEncoded?: string | null;
+  startBoxPresetIndex?: number | null;
+}, mission: string): void {
+  const map = lastTollMap(mission);
+  if (
+    config.isFfa || config.tierStart != null || config.allyTeams !== undefined ||
+    config.startBoxesSetEncoded || config.startBoxPresetIndex != null ||
+    (config.startPosType !== undefined && config.startPosType !== 3) ||
+    (config.mapName !== undefined && config.mapName !== map.name) ||
+    (config.mapFileName !== undefined && config.mapFileName !== map.fileName) ||
+    (config.mapOptions && Object.keys(config.mapOptions).length) ||
+    (config.enabledCustomUnits != null && (!Array.isArray(config.enabledCustomUnits) ||
+      config.enabledCustomUnits.some(id => id !== LAST_TOLL_COMMANDER_ID)))
+  ) {
+    throw new RoomError('LASTTOLL_LOCKED', `This mission requires the Order on ${map.name} with fixed starting positions`);
+  }
+}
+
 function requireScenarioSeat(custom: CustomLobbyConfig, slots: SlotAssignment[]): void {
+  if (custom.gameMode === 'lasttoll' && countNonSpectatorSlotsOnTeam(slots, 0) >= LAST_TOLL_MAX_PLAYERS) {
+    throw new RoomError('TEAM_FULL', 'Both campaign commander slots are occupied');
+  }
   if (custom.gameMode === 'rtd' && countNonSpectatorSlotsOnTeam(slots, 0) >= RTD_MAX_PLAYERS) {
     throw new RoomError('TEAM_FULL', 'All Reverse Tower Defense slots are occupied');
   }
@@ -308,7 +374,7 @@ function isTdVersus(lobby: CustomLobbyConfig): boolean {
 }
 
 function preservesPlayerNumbers(lobby: CustomLobbyConfig): boolean {
-  return isTdVersus(lobby) || lobby.gameMode === 'rtd';
+  return isTdVersus(lobby) || lobby.gameMode === 'rtd' || lobby.gameMode === 'lasttoll';
 }
 
 function applyTdRules(
@@ -995,6 +1061,7 @@ function validateStartPosType(raw: unknown): StartPosType {
 }
 
 function humanFactions(custom: CustomLobbyConfig): ReadonlySet<FactionChoice> {
+  if (custom.gameMode === 'lasttoll') return new Set([ORDER_SIDE]);
   // Extra factions are selected in-game. The lobby still accepts stock sides
   // and keeps Legion in sync with the expanded in-game picker.
   if (!enabledFactions(custom).length ||
@@ -1010,7 +1077,7 @@ function reconcileHumanFactions(custom: CustomLobbyConfig, slots: readonly SlotA
   const choices = humanFactions(custom);
   for (const slot of slots) {
     if (slot.mode === 'human' && slot.faction && !choices.has(slot.faction)) {
-      slot.faction = 'Armada';
+      slot.faction = custom.gameMode === 'lasttoll' ? ORDER_SIDE : 'Armada';
     }
   }
 }
@@ -1275,6 +1342,8 @@ export function isMatchStatusActive(status: MatchStatus): boolean {
 
 export interface RoomManagerOptions {
   canHost?: (roomId: string, memberId: string) => boolean;
+  /** Omit for account-free rooms. Return -1 for an unbound or deleted account. */
+  campaignCompleted?: (roomId: string, memberId: string, campaign: CampaignDefinition) => number;
   now?: () => number;
   hostDisconnectGraceMs?: number;
   lobbyIdleTimeoutMs?: number;
@@ -1356,6 +1425,8 @@ export interface CustomLaunchPlan {
   >;
   customWorkers: CustomMatchWorkerSpec[];
   customHumanPlayerNums: number[];
+  /** Launch-time engine player numbers and room member IDs, excluding spectators. */
+  campaignCommanders?: Map<number, string>;
 }
 
 export interface AIWorkerTeamAssignment {
@@ -1465,9 +1536,11 @@ export class RoomManager {
   private readonly onRoomExpired?: (roomId: string, reason: string) => void;
 
   private readonly canHost: RoomManagerOptions['canHost'];
+  private readonly campaignCompleted: RoomManagerOptions['campaignCompleted'];
 
   constructor(options: RoomManagerOptions = {}) {
     this.canHost = options.canHost;
+    this.campaignCompleted = options.campaignCompleted;
     this.now = options.now ?? (() => Date.now());
     this.hostDisconnectGraceMs =
       options.hostDisconnectGraceMs ?? DEFAULT_HOST_DISCONNECT_GRACE_MS;
@@ -1499,12 +1572,16 @@ export class RoomManager {
   listRooms(): PublicRoomSummary[] {
     const summaries: PublicRoomSummary[] = [];
     for (const room of this.rooms.values()) {
+      const campaign = campaignForMode(room.customLobby?.gameMode);
       summaries.push({
         roomId: room.roomId,
         title: this.resolveRoomTitle(room),
         mode: room.mode,
         gameMode: this.resolveGameMode(room),
         ...(room.customLobby && isTdVersus(room.customLobby) ? { tdVariant: 'versus' as const } : {}),
+        ...(campaign && room.customLobby
+          ? { campaignMission: campaign.missions.indexOf(room.customLobby.modOptions[campaign.missionOption]) + 1 }
+          : {}),
         mapName: this.resolveMapName(room),
         hostName: this.resolveHostName(room),
         humanPlayerCount: this.countHumanPlayers(room),
@@ -1871,6 +1948,7 @@ export class RoomManager {
     const isRtd = gameMode === 'rtd';
     const isSiege = gameMode === 'siege';
     const isGlasswake = gameMode === 'glasswake';
+    const isLastToll = gameMode === 'lasttoll';
     const isScav = gameMode === 'scav';
     if (isScav) validateScavLayout(options);
     if (isSiege) validateSiegeSetup(options);
@@ -1901,6 +1979,9 @@ export class RoomManager {
     if (isRtd) {
       validateRtdConfig(options);
       applyRtdRules(modOptions);
+    } else if (isLastToll) {
+      applyLastTollRules(modOptions);
+      validateLastTollConfig(options, modOptions.lt_mission);
     } else if (isGlasswake) {
       validateGlasswakeConfig(options);
       applyGlasswakeRules(modOptions);
@@ -1939,7 +2020,7 @@ export class RoomManager {
     }
 
     const startPosType: StartPosType =
-      isMoba || isTd || isRtd
+      isLastToll ? 3 : isMoba || isTd || isRtd
         ? 0
         : options.startPosType !== undefined
           ? validateStartPosType(options.startPosType)
@@ -1958,6 +2039,8 @@ export class RoomManager {
       ? cloneMobaLockedAllyTeams()
       : isTd
         ? cloneTdLockedAllyTeams(modOptions.td_variant === 'versus')
+        : isLastToll
+          ? [{ allyTeamId: 0, name: ORDER_SIDE, startBox: { left: 0, top: 0, right: 1, bottom: 1 } }]
         : isGlasswake || isRtd
           ? [{ allyTeamId: 0, name: isRtd ? 'Attackers' : 'Defenders', startBox: { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 } }]
           : isSiege
@@ -1966,8 +2049,8 @@ export class RoomManager {
     const mapOptions = options.mapOptions
       ? validateOptionMap(options.mapOptions, 'mapOptions')
       : {};
-    const enabledCustomUnits =
-      options.enabledCustomUnits !== undefined
+    const enabledCustomUnits = isLastToll ? [LAST_TOLL_COMMANDER_ID]
+      : options.enabledCustomUnits !== undefined
         ? sanitizeEnabledCustomUnits(options.enabledCustomUnits)
         : undefined;
     if (isTd && modOptions.td_variant === 'versus') requireTdVersusBuiltInUnits(enabledCustomUnits);
@@ -2018,6 +2101,9 @@ export class RoomManager {
       }
       if (isGlasswake && options.initialBots.length > 0) {
         throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support player-side AI bots');
+      }
+      if (isLastToll && options.initialBots.length > 0) {
+        throw new RoomError('LASTTOLL_LOCKED', 'Campaign missions supply their own enemies');
       }
       if (isTd && options.initialBots.length > 0) {
         throw new RoomError(
@@ -2202,6 +2288,7 @@ export class RoomManager {
               ? 'Scavenger Siege'
               : isSiege
                 ? 'Hell Raptors'
+                : isLastToll ? LAST_TOLL_TITLE
                 : isRtd ? rtdTitle(modOptions)
                 : isGlasswake ? 'Glasswake (Co-op)' : `${hostDisplayName}'s Custom Lobby`;
 
@@ -2239,7 +2326,7 @@ export class RoomManager {
       mode: 'human',
       claimedByMemberId: hostMemberId,
       claimedByName: hostDisplayName,
-      faction: 'Armada',
+      faction: isLastToll ? ORDER_SIDE : 'Armada',
       rgbColor: isMoba
         ? [...MOBA_BLUE_HOST_COLOR]
         : [...BAR_COLOR_PALETTE[0]],
@@ -2249,6 +2336,7 @@ export class RoomManager {
     const mapFileName = isMoba
       ? MOBA_MAP_FILE_NAME
       : isRtd ? TD_MAP_FILE_NAME
+      : isLastToll ? lastTollMap(modOptions.lt_mission).fileName
       : isTd
         ? tdMap.fileName
         : typeof options.mapFileName === 'string' && options.mapFileName.trim()
@@ -2267,7 +2355,7 @@ export class RoomManager {
       allyTeams,
       startBoxPresetIndex: options.startBoxPresetIndex !== undefined
         ? options.startBoxPresetIndex
-        : isGlasswake || isScav || isSiege || isRtd ? null : 0,
+        : isGlasswake || isScav || isSiege || isRtd || isLastToll ? null : 0,
       ...(startBoxesSetEncoded ? { startBoxesSetEncoded } : {}),
       modOptions,
       mapOptions,
@@ -2424,7 +2512,11 @@ export class RoomManager {
     roomId: string,
     passcode: unknown,
     displayName: unknown,
-    options?: { asSpectator?: boolean },
+    options?: {
+      asSpectator?: boolean;
+      /** Trusted account progress, before this new member is bound to the account. */
+      campaignCompleted?: number;
+    },
   ): {
     memberId: string;
     joinToken: string;
@@ -2488,9 +2580,14 @@ export class RoomManager {
         custom.gameMode === 'moba' && bestCount >= MOBA_MAX_PLAYERS_PER_SIDE;
       const allVersusLanesFull = isTdVersus(custom) && bestCount >= TD_VERSUS_MAX_PLAYERS;
       const allGlasswakeSeatsFull = custom.gameMode === 'glasswake' && bestCount >= GLASSWAKE_MAX_PLAYERS;
+      const allCampaignSeatsFull = custom.gameMode === 'lasttoll' && bestCount >= LAST_TOLL_MAX_PLAYERS;
+      const campaign = campaignForMode(custom.gameMode);
+      const chapterLocked = campaign && this.campaignCompleted &&
+        !campaignAllows(campaign, options?.campaignCompleted ?? -1, custom.modOptions[campaign.missionOption]);
       const allRtdSeatsFull = custom.gameMode === 'rtd' && bestCount >= RTD_MAX_PLAYERS;
       const seatAsSpectator =
-        requestedSpectator || matchActive || allMobaTeamsFull || allVersusLanesFull || allGlasswakeSeatsFull || allRtdSeatsFull;
+        requestedSpectator || matchActive || allMobaTeamsFull || allVersusLanesFull ||
+        allGlasswakeSeatsFull || allRtdSeatsFull || allCampaignSeatsFull || chapterLocked;
 
       if (seatAsSpectator) {
         const nextPlayerNum = matchActive
@@ -2570,7 +2667,7 @@ export class RoomManager {
         mode: 'human',
         claimedByMemberId: memberId,
         claimedByName: uniqueName,
-        faction: 'Armada',
+        faction: custom.gameMode === 'lasttoll' ? ORDER_SIDE : 'Armada',
         rgbColor: pickUnusedPaletteColor(room.slots),
         handicap: 0,
       };
@@ -3351,6 +3448,7 @@ export class RoomManager {
 
     if (custom.gameMode === 'siege') validateSiegeSetup(patch);
     if (custom.gameMode === 'rtd') validateRtdConfig(patch);
+    if (custom.gameMode === 'lasttoll') validateLastTollConfig(patch, custom.modOptions.lt_mission);
     if (custom.gameMode === 'glasswake') {
       validateGlasswakeConfig(patch);
     }
@@ -3463,8 +3561,8 @@ export class RoomManager {
           ? cloneTdLockedAllyTeams(isTdVersus(custom))
           : this.normalizeAllyTeamsInput(patch.allyTeams, custom.gameMode);
 
-    const nextEnabledUnits: string[] | undefined =
-      patch.enabledCustomUnits !== undefined
+    const nextEnabledUnits: string[] | undefined = custom.gameMode === 'lasttoll' ? [LAST_TOLL_COMMANDER_ID]
+      : patch.enabledCustomUnits !== undefined
         ? patch.enabledCustomUnits === null
           ? undefined
           : (() => {
@@ -3769,6 +3867,8 @@ export class RoomManager {
       if (!room.hasCustomTitle) custom.title = rtdTitle(next);
     } else if (custom.gameMode === 'glasswake') {
       applyGlasswakeRules(next);
+    } else if (custom.gameMode === 'lasttoll') {
+      applyLastTollRules(next);
     } else if (custom.gameMode === 'moba') {
       next.deathmode = 'neverend';
       next.moba_mode = '1';
@@ -3802,7 +3902,15 @@ export class RoomManager {
       );
     }
 
-    if (custom.gameMode === 'td') {
+    this.requireCampaignMission(room, next, memberId);
+    if (custom.gameMode === 'lasttoll') {
+      const map = lastTollMap(next.lt_mission);
+      if (custom.mapName !== map.name) {
+        for (const player of room.members.values()) player.ready = false;
+        custom.mapName = map.name;
+        custom.mapFileName = map.fileName;
+      }
+    } else if (custom.gameMode === 'td') {
       const map = tdMapForLayout(next.td_layout);
       custom.mapName = map.name;
       custom.mapFileName = map.fileName;
@@ -3849,6 +3957,9 @@ export class RoomManager {
     }
     if (custom.gameMode === 'glasswake') {
       throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake uses one ally team for defenders');
+    }
+    if (custom.gameMode === 'lasttoll') {
+      throw new RoomError('LASTTOLL_LOCKED', 'Campaign commanders fight on the same side');
     }
     if (custom.gameMode === 'moba') {
       throw new RoomError(
@@ -3979,6 +4090,9 @@ export class RoomManager {
     }
     if (custom.gameMode === 'glasswake') {
       throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support player-side AI bots');
+    }
+    if (custom.gameMode === 'lasttoll') {
+      throw new RoomError('LASTTOLL_LOCKED', 'Campaign missions supply their own enemies');
     }
     if (custom.gameMode === 'scav') {
       throw new RoomError('SCAV_LOCKED', 'Scavenger Siege provides its own AI opponent');
@@ -4223,6 +4337,7 @@ export class RoomManager {
 
       if (!targetSlot) {
         requireScenarioSeat(custom, room.slots);
+        this.requireCampaignMission(room, custom.modOptions, memberId);
         if (isTdVersus(custom) && countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
           throw new RoomError('TEAM_FULL', `All ${TD_VERSUS_MAX_PLAYERS} Versus lanes are occupied`, 400);
         }
@@ -4248,7 +4363,7 @@ export class RoomManager {
           mode: 'human',
           claimedByMemberId: member.memberId,
           claimedByName: member.displayName,
-          faction: 'Armada',
+          faction: custom.gameMode === 'lasttoll' ? ORDER_SIDE : 'Armada',
           rgbColor: pickUnusedPaletteColor(room.slots),
           handicap: 0,
         };
@@ -4267,6 +4382,7 @@ export class RoomManager {
     }
 
     requireEditableSlot(custom, targetSlot);
+    this.requireCampaignMission(room, custom.modOptions, targetSlot.claimedByMemberId ?? '');
     if (
       custom.gameMode === 'moba' &&
       countNonSpectatorSlotsOnTeam(room.slots, allyTeamId, targetSlot) >=
@@ -4359,6 +4475,11 @@ export class RoomManager {
 
     if (custom.gameMode === 'rtd') {
       throw new RoomError('RTD_LOCKED', 'Reverse Tower Defense assigns player settings automatically');
+    }
+    if (custom.gameMode === 'lasttoll' && (
+      (patch.handicap ?? 0) !== 0 || patch.startBranch != null || patch.lane != null
+    )) {
+      throw new RoomError('LASTTOLL_LOCKED', 'Campaign missions set starting resources and roles');
     }
 
     const hasHostOnlyFields =
@@ -4641,6 +4762,13 @@ export class RoomManager {
     );
     const tdVersus = isTdVersus(custom);
     const rtdVersus = custom.gameMode === 'rtd' && custom.modOptions.rtd_style === 'versus';
+    if (custom.gameMode === 'lasttoll' && (
+      nonSpecHumanSlots.length > LAST_TOLL_MAX_PLAYERS || aiSlots.length ||
+      nonSpecHumanSlots.some(slot => slot.allyTeamId !== 0)
+    )) {
+      throw new RoomError('LASTTOLL_LOCKED', 'Campaign missions require one or two allied commanders');
+    }
+    this.requireCampaignMission(room, custom.modOptions);
     if (custom.gameMode === 'rtd') {
       const minimum = rtdVersus ? 2 : 1;
       if (nonSpecHumanSlots.length < minimum || nonSpecHumanSlots.length > RTD_MAX_PLAYERS || aiSlots.length) {
@@ -4665,9 +4793,12 @@ export class RoomManager {
     }
     if (tdVersus) validateTdVersusSeats(room.slots, true);
     if (
-      (tdVersus || custom.gameMode === 'siege') &&
+      (tdVersus || custom.gameMode === 'siege' || custom.gameMode === 'lasttoll') &&
       nonSpecHumanSlots.some((slot) => !room.members.get(slot.claimedByMemberId ?? '')?.connected)
     ) {
+      if (custom.gameMode === 'lasttoll') {
+        throw new RoomError('LASTTOLL_DISCONNECTED', 'All Last Toll players must be connected to start', 400);
+      }
       if (custom.gameMode === 'siege') {
         throw new RoomError('SIEGE_DISCONNECTED', 'All Hell Raptors defenders must be connected to start', 400);
       }
@@ -4689,6 +4820,7 @@ export class RoomManager {
     const players: CustomScriptPlayerSpec[] = [];
     const teams: CustomScriptTeamSpec[] = [];
     const customHumanPlayerNums: number[] = [];
+    const campaignCommanders = campaignForMode(custom.gameMode) ? new Map<number, string>() : undefined;
     const mobaTeamLanes: Array<{ teamId: number; lane: MobaLaneRole }> = [];
     const standardTeamBranches: Array<{
       teamId: number;
@@ -4739,6 +4871,9 @@ export class RoomManager {
       const rawName = slot.claimedByName ?? slot.originalName;
       const name = sanitizeScriptPlayerName(rawName);
       customHumanPlayerNums.push(playerNum);
+      if (slot.mode === 'human' && slot.claimedByMemberId) {
+        campaignCommanders?.set(playerNum, slot.claimedByMemberId);
+      }
 
       if (slot.mode === 'spectator') {
         players.push({
@@ -4968,6 +5103,7 @@ export class RoomManager {
         : { ...custom.modOptions };
     for (const key of Object.keys(modOptions)) {
       if (custom.gameMode !== 'glasswake' && /^gw_/i.test(key)) delete modOptions[key];
+      if (custom.gameMode !== 'lasttoll' && /^lt_/i.test(key)) delete modOptions[key];
       if (custom.gameMode !== 'rtd' && /^rtd_/i.test(key)) delete modOptions[key];
     }
 
@@ -4977,6 +5113,15 @@ export class RoomManager {
     } else if (custom.gameMode === 'glasswake') {
       applyGlasswakeRules(modOptions);
       modOptions.gw_enemy_team = String(addWaveTeam('Glasswake', teams[0].teamLeader));
+    } else if (custom.gameMode === 'lasttoll') {
+      applyLastTollRules(modOptions);
+      modOptions.lt_enemy_team = String(addWaveTeam('The Assessor', teams[0].teamLeader));
+      // Fixed chapter positions are indexed by human team, not player number.
+      // The last coordinate is always Cortex, including in a solo game.
+      const starts = LAST_TOLL_STARTS[Number(modOptions.lt_mission) - 1];
+      for (const team of teams) {
+        team.startPos = { ...starts[team.allyTeamId === 1 ? LAST_TOLL_MAX_PLAYERS : team.teamId] };
+      }
     } else if (custom.gameMode === 'moba') {
       modOptions.deathmode = 'neverend';
       modOptions.moba_mode = '1';
@@ -5206,12 +5351,16 @@ export class RoomManager {
     if (custom.gameMode === 'siege') {
       customScriptInput.allyTeams.push({ allyTeamId: 1, startBox: generateDefaultStartBox(1, 2) });
     }
+    if (custom.gameMode === 'lasttoll') {
+      customScriptInput.allyTeams.push({ allyTeamId: 1, startBox: { left: 0, top: 0, right: 1, bottom: 1 } });
+    }
 
     return {
       hostPort: room.activeHostPort ?? room.hostPort,
       customScriptInput,
       customWorkers,
       customHumanPlayerNums,
+      ...(campaignCommanders ? { campaignCommanders } : {}),
     };
   }
 
@@ -6013,6 +6162,38 @@ export class RoomManager {
     }
   }
 
+  /** Report only the party limit. Recheck current accounts on every privileged operation. */
+  private campaignPartyLimit(room: InternalRoom, campaign: CampaignDefinition, extraMemberId?: string): number {
+    let limit = campaign.missions.length;
+    if (!this.campaignCompleted) return limit;
+    const required = new Set<string>();
+    for (const member of room.members.values()) {
+      if (member.isHost) required.add(member.memberId);
+    }
+    for (const slot of room.slots) {
+      if (slot.mode === 'human') required.add(slot.claimedByMemberId ?? '');
+    }
+    if (extraMemberId !== undefined) required.add(extraMemberId);
+    for (const id of required) {
+      if (!id) return 0;
+      limit = Math.min(limit, campaignUnlocked(campaign, this.campaignCompleted(room.roomId, id, campaign)));
+    }
+    return limit;
+  }
+
+  private requireCampaignMission(room: InternalRoom, options: Record<string, string>, extraMemberId?: string): void {
+    const campaign = campaignForMode(room.customLobby?.gameMode);
+    if (!campaign || !this.campaignCompleted) return;
+    const index = campaign.missions.indexOf(options[campaign.missionOption]);
+    if (index < 0 || index >= this.campaignPartyLimit(room, campaign, extraMemberId)) {
+      throw new RoomError(
+        'CAMPAIGN_MISSION_LOCKED',
+        'Everyone playing, hosting or selecting this mission must have unlocked it.',
+        403,
+      );
+    }
+  }
+
   private toRoomState(room: InternalRoom): RoomState {
     const members: RoomMember[] = [...room.members.values()].map((m) => ({
       memberId: m.memberId,
@@ -6026,6 +6207,11 @@ export class RoomManager {
 
     const title = this.resolveRoomTitle(room);
     const hasPasscode = room.passcode.length > 0;
+    const customLobby = room.customLobby && cloneCustomLobby(room.customLobby);
+    const campaign = campaignForMode(customLobby?.gameMode);
+    if (campaign && customLobby && this.campaignCompleted) {
+      customLobby.campaignUnlocked = this.campaignPartyLimit(room, campaign);
+    }
 
     return {
       roomId: room.roomId,
@@ -6035,9 +6221,7 @@ export class RoomManager {
       hasPasscode,
       activeHostPort: room.activeHostPort,
       replay: room.parsedReplay ? room.parsedReplay.summary : null,
-      ...(room.customLobby
-        ? { customLobby: cloneCustomLobby(room.customLobby) }
-        : {}),
+      ...(customLobby ? { customLobby } : {}),
       targetFrame: room.targetFrame,
       maxAIsPerWorker: room.maxAIsPerWorker,
       slots: room.slots.map((s) => ({

@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Request, Response } from 'express';
-import type { PlayerAccount } from '@within-reason/shared';
+import type { CampaignDefinition, PlayerAccount } from '@within-reason/shared';
 import { sendSignupCode, type SendEmail } from '../email/signup.js';
 import { isMailbox } from '../email/validation.js';
 import { isRequestSecure, parseCookies } from './sessionCookie.js';
@@ -62,6 +62,12 @@ export class Accounts {
         account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
         session_hash TEXT NOT NULL, PRIMARY KEY(account_id,session_hash)
       );
+      CREATE TABLE IF NOT EXISTS campaign_progress (
+        account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        campaign_id TEXT NOT NULL,
+        completed INTEGER NOT NULL CHECK(completed > 0),
+        PRIMARY KEY(account_id, campaign_id)
+      );
       CREATE TABLE IF NOT EXISTS deletion_reviews (
         id TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL, matches TEXT NOT NULL
       );
@@ -86,6 +92,26 @@ export class Accounts {
 
   hasAccount(id: string) {
     return !!this.db.prepare('SELECT 1 FROM accounts WHERE id=?').get(id);
+  }
+
+  campaignCompleted(accountId: string, campaign: CampaignDefinition): number {
+    const row = this.db.prepare('SELECT completed FROM campaign_progress WHERE account_id=? AND campaign_id=?')
+      .get(accountId, campaign.id);
+    return Math.min(Number(row?.completed ?? 0), campaign.missions.length);
+  }
+
+  completeCampaignMission(accountIds: readonly string[], campaign: CampaignDefinition, mission: string): void {
+    const previous = campaign.missions.indexOf(mission);
+    if (previous < 0 || !accountIds.length) return;
+    // Only advance surviving accounts whose next mission was the one just won.
+    // One statement handles both players and duplicate game-over notifications.
+    this.db.prepare(`
+      INSERT INTO campaign_progress (account_id, campaign_id, completed)
+      SELECT a.id, $campaign, $previous + 1 FROM accounts a
+      LEFT JOIN campaign_progress p ON p.account_id = a.id AND p.campaign_id = $campaign
+      WHERE a.id IN (SELECT value FROM json_each($crew)) AND coalesce(p.completed, 0) = $previous
+      ON CONFLICT(account_id, campaign_id) DO UPDATE SET completed = excluded.completed
+    `).run({ $campaign: campaign.id, $previous: previous, $crew: JSON.stringify(accountIds) });
   }
 
   linkedBrowsers() {

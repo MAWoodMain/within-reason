@@ -88,6 +88,7 @@ import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
 import { renderSiegeOptions } from './SiegeOptions.js';
 import { rtdSettings } from './ReverseTdPanel.js';
+import { lastTollSettings } from './LastTollPanel.js';
 import { glasswakeSettings } from './GlasswakePanel.js';
 import { ScavConfigurator } from './ScavConfigurator.js';
 
@@ -374,6 +375,21 @@ export class ModOptionsPanel {
       if (focusedId?.startsWith('rtd_')) {
         document.getElementById(focusedId)?.focus({ preventScroll: true });
       }
+      return;
+    }
+
+    if (state.customLobby.gameMode === 'lasttoll') {
+      this.closeCustomUnitsModal();
+      const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+      this.root.replaceChildren(lastTollSettings(
+        state.customLobby.modOptions.lt_mission,
+        locked,
+        id => this.scheduleOptionUpdate('lt_mission', id, 0),
+        state.lastCompletedMatch?.mapName,
+        state.campaignCompleted,
+        state.customLobby.campaignUnlocked,
+      ));
+      if (focusedId === 'lt_mission') document.getElementById(focusedId)?.focus({ preventScroll: true });
       return;
     }
 

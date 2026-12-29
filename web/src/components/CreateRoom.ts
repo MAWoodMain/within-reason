@@ -1,4 +1,5 @@
 import {
+  LAST_TOLL_CAMPAIGN,
   normalizeSiegeOptions,
   GLASSWAKE_DIFFICULTIES,
   GLASSWAKE_MAX_PLAYERS,
@@ -47,6 +48,8 @@ import { lobbyCover } from './LobbyCover.js';
 import { renderSiegeOptions } from './SiegeOptions.js';
 import { rtdDefaults, rtdObjective, rtdSettings } from './ReverseTdPanel.js';
 import '../glasswake-create.css';
+import { completedMissions, missionLimit, missionLock } from '../campaign.js';
+import { lastTollSetup } from './LastTollPanel.js';
 import { renderScavPresets } from './ScavConfigurator.js';
 import '../scav-creation.css';
 
@@ -65,6 +68,7 @@ export interface CreateRoomProps {
   focusPasscodeOnMount?: boolean;
   modalMode?: boolean;
   playerName?: string;
+  campaignProgress?: Record<string, number>;
   onClose?: () => void;
   onHostAuthChanged?: (authenticated: boolean) => void;
   onEnterRoom: (session: AuthSession, initialState: RoomState) => void;
@@ -84,6 +88,7 @@ const HOST_HEADINGS = {
   siege: `Create ${gameModeNames.siege} Lobby`,
   glasswake: `Create ${gameModeNames.glasswake} Lobby`,
   scav: `Create ${gameModeNames.scav} Lobby`,
+  lasttoll: `Create ${gameModeNames.lasttoll} Lobby`,
   resume: 'Create Resume Room',
 };
 
@@ -158,6 +163,9 @@ export class CreateRoomView {
   private siegeOptions = normalizeSiegeOptions({ siege_preset: 'easy' });
   private readonly rtd = { ...rtdDefaults };
   private readonly glasswake = { gw_difficulty: 'surge', gw_waves: '10' };
+  private mission: string;
+  private campaignProgress?: Record<string, number>;
+
   private scavOptions = { ...SCAV_DEFAULT_MOD_OPTIONS };
   private scavMaps?: Promise<BarMapCatalogEntry[]>;
   private scavMap?: BarMapCatalogEntry;
@@ -176,6 +184,8 @@ export class CreateRoomView {
   constructor(root: HTMLElement, props: CreateRoomProps) {
     this.root = root;
     this.props = props;
+    this.campaignProgress = props.campaignProgress;
+    this.mission = this.suggestedMission;
     this.entryMode = props.modalMode
       ? 'host'
       : props.initialInviteRoomId
@@ -191,6 +201,34 @@ export class CreateRoomView {
     this.errorMessage = props.initialErrorMessage ?? '';
     this.shouldFocusPasscodeOnMount = Boolean(props.focusPasscodeOnMount);
     this.render();
+  }
+
+  private get campaignCompleted(): number | undefined {
+    return completedMissions(LAST_TOLL_CAMPAIGN, this.campaignProgress);
+  }
+
+  private get suggestedMission(): string {
+    const completed = this.campaignCompleted;
+    const limit = completed === undefined ? 1 : missionLimit(LAST_TOLL_CAMPAIGN, completed);
+    return LAST_TOLL_CAMPAIGN.missions[Math.max(0, limit - 1)];
+  }
+
+  updateCampaignProgress(progress: Record<string, number>): void {
+    const previous = this.campaignCompleted;
+    const followLatest = this.mission === this.suggestedMission;
+    this.campaignProgress = progress;
+    if (previous === this.campaignCompleted) return;
+    if (followLatest || missionLock(LAST_TOLL_CAMPAIGN, this.mission, this.campaignCompleted)) {
+      this.mission = this.suggestedMission;
+    }
+    const panel = this.root.querySelector('.lt-setup');
+    if (!panel) return;
+    const focused = document.activeElement?.id === 'lt_mission';
+    const setup = lastTollSetup(this.mission, id => { this.mission = id; }, this.campaignCompleted);
+    panel.replaceChildren(...Array.from(setup.children));
+    const submit = this.root.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (submit) submit.disabled = this.busy || missionLimit(LAST_TOLL_CAMPAIGN, this.campaignCompleted) <= 0;
+    if (focused) this.root.querySelector<HTMLSelectElement>('#lt_mission')?.focus({ preventScroll: true });
   }
 
   private get headingId(): string {
@@ -372,6 +410,7 @@ export class CreateRoomView {
         { mode: 'siege', label: gameModeNames.siege, badge: 'PvE' },
         { mode: 'glasswake', label: gameModeNames.glasswake, badge: 'PvE' },
         { mode: 'scav', label: gameModeNames.scav, badge: 'PvE' },
+        { mode: 'lasttoll', label: gameModeNames.lasttoll, badge: 'Campaign' },
         { mode: 'resume', label: 'Resume Replay', badge: '.sdfz' },
       ];
 
@@ -434,6 +473,7 @@ export class CreateRoomView {
         case 'custom':
         case 'siege':
         case 'rtd':
+        case 'lasttoll':
         case 'glasswake':
         case 'scav': this.appendCustomFields(form); break;
         case 'moba': this.appendMobaFields(form); break;
@@ -726,6 +766,7 @@ export class CreateRoomView {
     const scav = this.hostMode === 'scav';
     const siege = this.hostMode === 'siege';
     const rtd = this.hostMode === 'rtd';
+    const lastToll = this.hostMode === 'lasttoll';
     const glasswake = this.hostMode === 'glasswake';
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
@@ -778,6 +819,18 @@ export class CreateRoomView {
     }
     if (scav) this.appendScavFields(form, submitBtn);
     if (glasswake) this.appendGlasswakeFields(form);
+    if (lastToll) {
+      if (missionLimit(LAST_TOLL_CAMPAIGN, this.campaignCompleted) <= 0) submitBtn.disabled = true;
+      form.append(
+        lobbyCover({
+          art: 'last-toll',
+          kicker: 'The Order of the Last Toll · 1–2 players',
+          title: 'The Forty-First Answer',
+          description: 'Lead a foundry crew into Mercy Basin. Build a base and fight through nine story missions solo or with a second commander.',
+        }),
+        lastTollSetup(this.mission, id => { this.mission = id; }, this.campaignCompleted),
+      );
+    }
     form.append(submitBtn);
 
     form.addEventListener('submit', async (e) => {
@@ -796,9 +849,10 @@ export class CreateRoomView {
         const created = await createCustomRoom({
           passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
-          title: this.hostTitle.trim() || (scav ? gameModeNames.scav : glasswake ? gameModeNames.glasswake : undefined),
+          title: this.hostTitle.trim() || (scav ? gameModeNames.scav : glasswake ? gameModeNames.glasswake : lastToll ? 'The Forty-First Answer' : undefined),
           ...(rtd && { gameMode: 'rtd', modOptions: { ...this.rtd } }),
           ...(siege && { gameMode: 'siege', modOptions: this.siegeOptions }),
+          ...(lastToll && { gameMode: LAST_TOLL_CAMPAIGN.mode, modOptions: { [LAST_TOLL_CAMPAIGN.missionOption]: this.mission } }),
           ...(glasswake && { gameMode: 'glasswake', modOptions: { ...this.glasswake } }),
           ...(map && layout && {
             gameMode: 'scav',

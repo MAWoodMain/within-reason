@@ -5,7 +5,7 @@ import type {
 } from '@within-reason/shared';
 
 import { ApiError, fetchLaunchPayload } from '../api.js';
-import { isScavRoom } from '../customLobbyLogic.js';
+import { isLastTollRoom, isScavRoom } from '../customLobbyLogic.js';
 import {
   clearChildren,
   el,
@@ -715,8 +715,8 @@ export class LaunchPanel {
     if (!this.collapsed && state.mode === 'custom' && state.customLobby) {
       const mutators = state.customLobby.mutators ?? [];
       const enabledUnits = state.customLobby.enabledCustomUnits ?? [];
-      const packNames =
-        enabledUnits.length > 0
+      const packNames = isLastTollRoom(state) ? 'The Order of the Last Toll'
+        : enabledUnits.length > 0
           ? `${enabledUnits.length} custom unit${enabledUnits.length === 1 ? '' : 's'} enabled`
           : mutators.map((m) => m.name).join(', ');
       panel.append(
@@ -1105,7 +1105,7 @@ export class LaunchPanel {
             ? 'Spectating'
             : `Spectating (${slot.originalName})`
           : state.mode === 'custom'
-            ? isScavRoom(state)
+            ? isLastTollRoom(state) ? 'High Cantor' : isScavRoom(state)
               ? 'Defender'
               : state.customLobby?.isFfa
                 ? `FFA P${(slot.allyTeamId ?? 0) + 1}`

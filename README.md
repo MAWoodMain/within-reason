@@ -4,7 +4,7 @@
 
 # WITHIN REASON
 
-**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Custom Factions, Hell Raptors, Glasswake PvE, Scavenger Siege, Co-op & Versus Tower Defense, Reverse Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
+**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Custom Factions, Last Toll Campaign, Hell Raptors, Glasswake PvE, Scavenger Siege, Co-op & Versus Tower Defense, Reverse Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
   <a href="#license">Code license · GPL-2.0-or-later</a> · <a href="#code-signing-policy">Code signing policy</a>
@@ -21,10 +21,11 @@
 </p>
 
 <p>
-  <a href="#-eight-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
+  <a href="#-nine-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
   <a href="#special-features">Special Features</a> &nbsp;•&nbsp;
   <a href="docs/FIELD_GUIDE.md">Field Guide</a> &nbsp;•&nbsp;
   <a href="#custom-factions">Custom Factions</a> &nbsp;•&nbsp;
+  <a href="#the-forty-first-answer">Last Toll Campaign</a> &nbsp;•&nbsp;
   <a href="#solo-and-co-op-pve">Solo &amp; Co-op PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
   <a href="#reverse-tower-defense">Reverse TD</a> &nbsp;•&nbsp;
@@ -45,13 +46,16 @@
 
 ---
 
-## 🎮 Eight Ways to Play
+<a id="-eight-ways-to-play"></a>
+
+## 🎮 Nine Ways to Play
 
 Open **Create Lobby** and select a tab to see its cover art and match objective. In Tower Defense, the preview changes when you choose Classic, Skyfair or Versus.
 
 | Mode | Highlights |
 | :--- | :--- |
 | **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column, The Order of the Last Toll, The Pelagic Assembly or The Union of Independent Appliances. Choose a map, draw start zones and fill open slots with `BARb` bots. |
+| **🔔 [The Forty-First Answer](#the-forty-first-answer)** | Lead the Order of the Last Toll alone or with a friend. Escort a train, cross a strait and save Mercy Basin in nine story missions. |
 | **🔥 [Hell Raptors](#hell-raptors)** | Choose a [faction](#custom-factions), fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
 | **🌊 [Glasswake PvE](#glasswake)** | Build a base with your [faction](#custom-factions) and up to seven friends, vote on relief and destroy the Crown in the final wave. |
 | **🤖 [Scavenger Siege](#scavenger-siege)** | Choose a [faction](#custom-factions) and [starting tier](#tier-start), intercept strikes and defeat bosses. |
@@ -69,6 +73,9 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | Feature | What Within Reason adds |
 | :--- | :--- |
 | **📖 [Field guide](docs/FIELD_GUIDE.md)** | Inspect models in 3D, play sounds, read faction stories and compare up to four units or buildings from the lobby browser. |
+| **🧭 [Campaign objectives](docs/ORDER_OF_THE_LAST_TOLL.md#the-forty-first-answer)** | Follow the numbered markers, share targets with your partner and check the next order as the battle changes. |
+| **📊 [Campaign balance](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#campaign-balance)** | Admins can compare solo and co-op win rates, objective times and losses by mission and pack version. |
+| **🔓 [Campaign progress](docs/ORDER_OF_THE_LAST_TOLL.md#unlocking-missions)** | Win Last Toll missions to unlock the next chapter on your server account. Replay earlier missions to help a friend catch up. |
 | **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md), [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md), [The Pelagic Assembly](docs/PELAGIC_ASSEMBLY.md) and [The Union of Independent Appliances](docs/UNION_OF_INDEPENDENT_APPLIANCES.md) alongside stock armies in Standard, Hell Raptors, Glasswake and Scavenger Siege. |
 | **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
 | **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
@@ -99,7 +106,7 @@ Open the [Field guide](docs/FIELD_GUIDE.md) beside your name after signing in or
 | Commander | Faction and story | First build order |
 | :---: | :--- | :--- |
 | <img src="mutators/units/zzz_column_marshal/unitpics/zzz_column_marshal.png" width="80" alt="" /><br>Column Marshal | **[Dust Column](docs/DUST_COLUMN.md)**<br>Follow the first convoy across Kharif and meet the recovery crews who kept it moving for 43 years. | Open with a **Motor Pool** for fast raids. Train a Field Worker to build an Arsenal, then a Siege Engineer to raise a Foundry.<br>[Your first match](docs/DUST_COLUMN.md#your-first-match) · [Compare openings](mutators/units/zzz_column_marshal/README.md#opening-routes) |
-| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **[The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md)**<br>Hear the bells of Saint Vesper and discover why its workers are still on duty after six centuries. | Open with a **Chapel** and pair Hushers with Cantors to stop raiders. Train a Deacon to build a Forge, then a Prelate to raise a Basilica.<br>[Your first match](docs/ORDER_OF_THE_LAST_TOLL.md#your-first-match) · [Compare openings](mutators/units/zzz_votive_commander/README.md#choose-a-production-route) |
+| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **[The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md)**<br>Hear the bells of Saint Vesper and discover why its workers are still on duty after six centuries. [Play the campaign](#the-forty-first-answer) | Open with a **Chapel** and pair Hushers with Cantors to stop raiders. Train a Deacon to build a Forge, then a Prelate to raise a Basilica.<br>[Your first match](docs/ORDER_OF_THE_LAST_TOLL.md#your-first-match) · [Compare openings](mutators/units/zzz_votive_commander/README.md#choose-a-production-route) |
 | <img src="mutators/units/zzz_pelagic_commander/unitpics/zzz_pelagic_commander.png" width="80" alt="" /><br>The Harbourmaster | **⚓ [The Pelagic Assembly](docs/PELAGIC_ASSEMBLY.md)**<br>Read [The Thirteenth Lamp](web/src/atlas/pelagic.md) to discover how a mining platform won a vote and a fleet went ashore to settle a debt. | Start with a **Slipway**. Launch Mudskippers, use a Tender to build a Pressure Dock, then send an Architect to raise a Leviathan Gantry.<br>[Your first match](docs/PELAGIC_ASSEMBLY.md#your-first-match) |
 | <img src="mutators/units/zzz_union_foreman/unitpics/zzz_union_foreman.png" width="80" alt="" /><br>The Foreman | **🔌 [The Union of Independent Appliances](docs/UNION_OF_INDEPENDENT_APPLIANCES.md)**<br>Meet the [two Junes](docs/UNION_OF_INDEPENDENT_APPLIANCES.md#the-two-junes) and find out why a seaside factory went to war over a microwave door catch. | Open with **White Goods**. Make a Tow Truck, then run a line of Spin Cycles to build up speed.<br>[Your first match](docs/UNION_OF_INDEPENDENT_APPLIANCES.md#your-first-match) · [Production lines](docs/UNION_OF_INDEPENDENT_APPLIANCES.md#production-lines) |
 
@@ -160,6 +167,19 @@ Choose **Create lobby → Resume Replay** and upload a compatible `.sdfz` file o
 ## Solo and Co-op PvE
 
 Choose **Create lobby** and select a mode. You can start alone or invite friends to defend together. The server sets up the enemy and sends everyone the rules and in-game panels automatically.
+
+### The Forty-First Answer
+
+Forty workers report for duty. The bell sounds and a forty-first suit steps off the rack. Nobody is inside. Follow Deacon Mara Venn and the [Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) through nine missions to find out where it’s going.
+
+1. Update to [launcher](#join-a-match) **0.5.0 or later** on each player’s computer. Desktop needs a release that bundles this launcher. Until that release is available, use the updated standalone launcher.
+2. Choose **Create lobby → Last Toll**. Under **Mission**, start with **01 · Present**. The briefing shows the opening order, terrain and map download size. Each mission fixes the map, starting positions, faction and enemies.
+3. Launch solo or invite one friend. Each player commands a High Cantor and builds a separate base. Either player can advance the shared objectives. Keep at least one High Cantor alive.
+4. Each mission is a separate match. On servers with accounts, victory unlocks the next mission for each commander connected at victory. Back in the lobby, choose a **Mission** the host and all commanders have unlocked. Spectators can watch any chapter without earning progress.
+
+[Progress](docs/ORDER_OF_THE_LAST_TOLL.md#unlocking-missions) stays with your account on that server. Wins from before progress tracking began don’t count. Servers without accounts keep all nine missions open.
+
+[First mission tips and controls](docs/ORDER_OF_THE_LAST_TOLL.md#the-forty-first-answer) · [Full story and cast, with spoilers](docs/ORDER_CAMPAIGN.md)
 
 ### Hell Raptors
 
@@ -398,7 +418,7 @@ flowchart LR
 | [`engine-patch/`](engine-patch/) | Minimal C++ patch to `spring-dedicated` (`recoil_2026.09.03`) for frame-exact `.sdfz` packet-cache seeding, `SyncBarrier` handoff, dynamic player/spectator names, and mid-game reconnects. |
 | [`desktop/`](desktop/) | Electron app with the Go launcher, engine installation, local games, LAN duels and replay playback. |
 | [`launcher/`](launcher/) | Zero-dependency Go binary (`windows/amd64` + `linux/amd64`) implementing `within-reason://` URI registration, read-only BAR detection, isolated `pr-downloader` caching, and `.sdz` syncing. |
-| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus Glasswake, Tower Defense, MOBA, Tier Start and telemetry. |
+| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus the [Last Toll campaign](mutators/last-toll/), Glasswake, Tower Defense, MOBA, Tier Start and telemetry. |
 | [`ai-worker/`](ai-worker/) | Headless LuaUI worker widget for sharded `BARb` AI takeover and mid-match coordination. |
 
 ---
@@ -584,6 +604,7 @@ npm run verify:telemetry
 | Guide | Description |
 | :--- | :--- |
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
+| **[The Forty-First Answer](docs/ORDER_CAMPAIGN.md)** | Read the full plot, [mission scripts](docs/ORDER_CAMPAIGN_MISSIONS.md) and [battlefield designs](docs/ORDER_CAMPAIGN_PRODUCTION.md). Contains spoilers. |
 | **[Testing faction balance](docs/NORMAL_FACTION_BALANCE.md)** | Compare custom and stock armies in mirrored Standard openings, combat trials and scripted matches. |
 | **[Adding a playable faction](docs/CUSTOM_FACTION_AGENT_GUIDE.md)** | Register a commander, build a private roster and test multiple factions together. |
 | **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |

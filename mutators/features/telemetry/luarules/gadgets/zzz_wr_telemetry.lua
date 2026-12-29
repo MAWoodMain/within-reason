@@ -155,6 +155,7 @@ if gadgetHandler:IsSyncedCode() then
 	-- Telemetry State & Emission
 	--------------------------------------------------------------------------------
 	local unitStatsMode
+	local emitCampaign, campaign
 	local customUnitsEnabled = {}
 	local customUnitsBuiltCount = 0
 
@@ -213,7 +214,8 @@ if gadgetHandler:IsSyncedCode() then
 		-- TD, MOBA and Glasswake send their own mode-specific snapshots.
 		-- Reverse TD simulates combat separately, so engine unit counts are unrelated.
 		if not isTd and not isMoba and not isGlasswake and not isReverseTd then
-			unitStatsMode = tostring(modOpts.scav_siege or "") == "1" and "scav"
+			unitStatsMode = tostring(modOpts.lt_enabled or "") == "1" and "lasttoll"
+				or tostring(modOpts.scav_siege or "") == "1" and "scav"
 				or modOpts.siege_preset and "siege" or "standard"
 			initTeamStats()
 		end
@@ -224,6 +226,7 @@ if gadgetHandler:IsSyncedCode() then
 		GG.WR_EmitTelemetry = emitTelemetry
 		GG.WR_JsonEncode = encodeJson
 		GG.WR_JsonArray = markArray
+		if unitStatsMode == "lasttoll" then GG.WR_EmitCampaign = emitCampaign end
 	end
 
 	function gadget:Shutdown()
@@ -237,6 +240,7 @@ if gadgetHandler:IsSyncedCode() then
 			if GG.WR_JsonArray == markArray then
 				GG.WR_JsonArray = nil
 			end
+			if GG.WR_EmitCampaign == emitCampaign then GG.WR_EmitCampaign = nil end
 		end
 	end
 
@@ -265,10 +269,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	function gadget:GameOver(winningAllyTeams)
-		if not unitStatsMode then
-			return
-		end
+	local function reportUnits(winningAllyTeams)
 		local frame = mathMax(0, mathFloor(tonumber(spGetGameFrame and spGetGameFrame()) or 0))
 		local winner = nil
 		if type(winningAllyTeams) == "table" and winningAllyTeams[1] ~= nil then
@@ -278,7 +279,9 @@ if gadgetHandler:IsSyncedCode() then
 		for _, stats in pairs(units) do totals[#totals + 1] = stats end
 		tableSort(totals, function(a, b) return a.team < b.team end)
 		local extra = { units = markArray(totals) }
-		if unitStatsMode == "siege" then
+		if unitStatsMode == "lasttoll" then
+			extra.campaign = campaign
+		elseif unitStatsMode == "siege" then
 			extra.siege = {
 				anger = Spring.GetGameRulesParam("siege_anger"),
 				waves = Spring.GetGameRulesParam("siege_wave_count"),
@@ -300,6 +303,23 @@ if gadgetHandler:IsSyncedCode() then
 			customUnitsEnabled = markArray(customUnitsEnabled),
 			customUnitsBuiltCount = customUnitsBuiltCount,
 		})
+	end
+
+	emitCampaign = function(stageSeconds, completedStages, failure)
+		campaign = {
+			stageSeconds = markArray(stageSeconds),
+			completedStages = completedStages,
+			failure = failure,
+		}
+		reportUnits()
+	end
+
+	function gadget:GameOver(winningAllyTeams)
+		if not unitStatsMode then return end
+		-- The director already sent the terminal snapshot before the closing
+		-- film. Do not count its duration or engine cleanup as gameplay.
+		if campaign and (campaign.completedStages == #campaign.stageSeconds or campaign.failure) then return end
+		reportUnits(winningAllyTeams)
 	end
 else
 	--------------------------------------------------------------------------------

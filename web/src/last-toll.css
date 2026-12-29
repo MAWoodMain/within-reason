@@ -1,0 +1,142 @@
+.header-mode-pill.mode-lasttoll,
+.room-mode-badge.mode-lasttoll,
+.admin-mode-badge.mode-lasttoll,
+.host-mode-tabs .host-tab-lasttoll[aria-selected='true'] {
+  border-color: #c89756;
+  color: #ffcd87;
+  background: #35281b;
+}
+
+.host-mode-tabs .host-tab-lasttoll[aria-selected='true']::after {
+  border-block-end-color: #ffc682;
+}
+
+.lt-setup,
+.lt-settings {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+
+.lt-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+
+.lt-selector label {
+  color: #f6c982;
+  font: 700 1rem var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.lt-selector select {
+  min-width: 0;
+  flex: 1 1 15rem;
+}
+
+.lt-kicker {
+  font: 600 0.74rem/1.5 var(--font-mono);
+  color: #9cddd0;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.lt-orders h3 {
+  font: 700 clamp(1.5rem, 5cqi, 2rem)/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: #ffce84;
+  margin: 0.2rem 0 0;
+}
+
+.lt-briefing {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  background: linear-gradient(120deg, #142821, #121921 72%);
+  border: 1px solid #526053;
+  border-radius: var(--radius);
+}
+
+.lt-briefing figure {
+  flex: 1 1 13rem;
+  margin: 0;
+  position: relative;
+}
+
+.lt-briefing img {
+  display: block;
+  width: 100%;
+  max-height: 18rem;
+  object-fit: contain;
+}
+
+.lt-briefing figcaption {
+  position: absolute;
+  inset: 0 auto auto 0;
+  padding: 0.4rem 0.6rem;
+  color: #ffdfae;
+  background: #070e13e6;
+  font: 600 0.75rem var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.lt-orders {
+  flex: 2 1 19rem;
+  padding: 1rem;
+}
+
+.lt-orders p,
+.lt-settings p {
+  margin: 0.6rem 0 0;
+  color: #d0d9e7;
+  font-size: 0.91rem;
+  line-height: 1.45;
+}
+
+.lt-settings p {
+  margin: 0;
+}
+
+.lt-orders .lt-task {
+  padding-left: 0.75rem;
+  border-left: 2px solid #dba459;
+  color: white;
+}
+
+.lt-orders small {
+  display: block;
+  margin-top: 0.75rem;
+  color: #acbacb;
+}
+
+.lt-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.85rem;
+  padding: 0.65rem 0.85rem;
+  border-left: 2px solid #63bbab;
+  background: #132427;
+  color: #d0d9e7;
+  font-size: 0.87rem;
+  line-height: 1.4;
+}
+
+.lt-progress strong {
+  color: #9cddd0;
+}
+
+.campaign-lock-note {
+  display: block;
+  color: #ffcd87;
+  font-size: 0.83rem;
+  line-height: 1.4;
+  white-space: normal;
+}

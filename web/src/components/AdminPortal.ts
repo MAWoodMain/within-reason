@@ -348,7 +348,7 @@ export class AdminPortal {
     } else if (tab !== 'matches') {
       this.clearLiveRoomsTimer();
       this.metricsView = new AdminMetrics(
-        tab === 'td',
+        tab === 'td' || tab === 'campaigns' ? tab : 'players',
         async id => {
           this.switchTab('matches');
           await this.selectMatch(id);
@@ -923,6 +923,7 @@ export class AdminPortal {
     for (const [id, text] of [
       ['matches', 'Matches & Telemetry'],
       ['players', 'Players'],
+      ['campaigns', 'Campaign balance'],
       ['td', 'TD Leaderboard'],
       ...(this.accountsEnabled ? [['accounts', 'Accounts'], ['privacy', 'Privacy & Data Policy']] : []),
     ]) {

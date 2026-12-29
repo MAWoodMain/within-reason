@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  campaignForMode,
   normalizePlayerKey,
   evaluateTdStandardRules,
   TD_DEFAULT_MOD_OPTIONS,
@@ -16,6 +17,7 @@ import {
 import type { MatchArchiveStartMetadata } from '../orchestrator/matchReportingSession.js';
 import { MODE_PACK_IDS } from '../mutators/modePacks.js';
 import { openDatabase } from './schema.js';
+import { saveCampaignSnapshot } from './campaignMetrics.js';
 
 export type Slot = MatchArchivePlayer & {
   playerNum?: number;
@@ -320,7 +322,8 @@ export class UserMetricsService {
     const humans = players.filter((p) => !p.isAi);
     const units = s.enabledCustomUnits ?? [];
     const td = m.gameMode === 'td';
-    const packVersion = m.gameType?.match(/\b((td|rtd|moba|scav|glasswake|siege)-v[\w.-]+)$/);
+    // Only accept the recovered version below when its prefix is the recorded mode.
+    const packVersion = m.gameType?.match(/\b(([a-z][a-z0-9_-]*)-v[\w.-]+)$/);
     const defaults = { ...TD_DEFAULT_MOD_OPTIONS, ...opts };
     const modifiers = td
       ? evaluateTdStandardRules(
@@ -371,6 +374,14 @@ export class UserMetricsService {
       td_rule_modifiers_json: modifiers ? JSON.stringify(modifiers) : null,
       moba_commander_mode: opts.moba_commander_mode,
     });
+    const campaign = campaignForMode(m.gameMode);
+    if (m.roomMode === 'custom' && campaign && campaign.missions.includes(opts[campaign.missionOption])) {
+      this.insert('campaign_runs', {
+        match_id: m.matchId,
+        campaign_id: campaign.id,
+        mission: opts[campaign.missionOption],
+      });
+    }
     const teamOptions = (value?: string) =>
       new Map(
         value?.split(',').map((pair) => {
@@ -462,9 +473,14 @@ export class UserMetricsService {
     o: MatchArchiveOutcome,
     t?: MatchTelemetrySnapshot | null,
   ) {
-    const winner = o.winner ?? t?.winner;
-    const result = o.result ?? t?.outcome ?? 'unknown';
+    const campaign = this.db.prepare('SELECT 1 FROM campaign_runs WHERE match_id=?').get(id);
     const won = o.winningAllyTeams ?? [];
+    // Only the engine decides a campaign result. Client snapshots and
+    // historical telemetry can contribute timings, never a victory.
+    const winner = o.winner ?? (campaign ? undefined : t?.winner);
+    const result = campaign
+      ? won.length === 1 ? (won[0] === 0 ? 'victory' : 'defeat') : o.result ?? 'unknown'
+      : o.result ?? t?.outcome ?? 'unknown';
     const live = Number(duration > 0 || o.status === 'completed');
     this.db
       .prepare(
@@ -495,6 +511,7 @@ export class UserMetricsService {
       .prepare('SELECT * FROM matches WHERE match_id=?')
       .get(id);
     if (!match || match.outcome_status !== o.status) return;
+    if (campaign) saveCampaignSnapshot(this.db, id, String(match.mode), t);
     const side = String(winner).toLowerCase();
     const teams = won.length
       ? won
@@ -524,7 +541,7 @@ export class UserMetricsService {
                 : 'unknown';
       } else if (teams.length && p.ally_team_id != null)
         outcome = teams.includes(Number(p.ally_team_id)) ? 'win' : 'loss';
-      else if (match.game_mode === 'scav' && p.ally_team_id === 0)
+      else if ((match.game_mode === 'scav' || campaignForMode(String(match.game_mode))) && p.ally_team_id === 0)
         outcome = result === 'victory' ? 'win' : result === 'defeat' ? 'loss' : 'unknown';
       this.db
         .prepare(
@@ -562,13 +579,10 @@ export class UserMetricsService {
   backfillFromArchive(skip = new Set<string>()) {
     if (!existsSync(this.archiveDir)) return;
     for (const entry of readdirSync(this.archiveDir, { withFileTypes: true })) {
-      if (
-        !entry.isDirectory() || skip.has(entry.name) ||
-        this.db
-          .prepare('SELECT 1 FROM matches WHERE match_id=?')
-          .get(entry.name)
-      )
-        continue;
+      if (!entry.isDirectory() || skip.has(entry.name)) continue;
+      const existing = this.db.prepare(`SELECT mode,needs_snapshot FROM matches
+        LEFT JOIN campaign_runs USING(match_id) WHERE match_id=?`).get(entry.name);
+      if (existing && !existing.needs_snapshot) continue;
       const dir = join(this.archiveDir, entry.name);
       this.write('import archive', () => {
         const m: MatchArchiveMeta = JSON.parse(
@@ -586,6 +600,12 @@ export class UserMetricsService {
           t = JSON.parse(readFileSync(join(dir, 'telemetry.json'), 'utf8'));
         } catch {
           /* Optional snapshot */
+        }
+        // On migration, recover only aggregate counters for the old row.
+        // Do not change its original joins, identities, events or outcome.
+        if (existing) {
+          saveCampaignSnapshot(this.db, m.matchId, String(existing.mode), t);
+          return;
         }
         this.addMatch(m, true);
         this.complete(

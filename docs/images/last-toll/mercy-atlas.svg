@@ -1,0 +1,228 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 1200 1118" width="1200" height="1118" role="img" aria-labelledby="title description">
+  <title id="title">The Order of the Last Toll • Mercy Basin campaign atlas</title>
+  <desc id="description">Nine proposed battlefield layouts, north up. White circles mark the players' deployment area, brass diamonds mark objectives, pale lines show approach routes and red arrows show threats. Blue-green water divides the coast and striped ground marks steep slopes.</desc>
+  <defs>
+    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M0 30V0H30" fill="none" stroke="#46504a" stroke-width="1"/>
+    </pattern>
+    <pattern id="rock" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+      <rect width="8" height="8" fill="#343630"/>
+      <path d="M0 0V8" stroke="#635942" stroke-width="3"/>
+    </pattern>
+    <marker id="tip" markerWidth="4" markerHeight="4" refX="3.5" refY="2" orient="auto">
+      <path fill="#ff8069" d="M0 0L4 2 0 4 1 2Z"/>
+    </marker>
+    <clipPath id="field"><rect width="360" height="246"/></clipPath>
+    <g id="plate">
+      <rect y="-54" width="360" height="300" fill="#1c282a" stroke="#53605b" stroke-width="1.5"/>
+      <rect width="360" height="246" fill="url(#grid)"/>
+      <path stroke="#53605b" d="M0 0H360M62-54V0"/>
+    </g>
+    <g id="start">
+      <circle r="13" fill="#121b1e" stroke="#f5f5df" stroke-width="2"/>
+      <path fill="#f5f5df" d="M0-9L8 6 0 3 -8 6Z"/>
+    </g>
+    <g id="goal">
+      <path d="M0-13L13 0 0 13 -13 0Z" fill="#f2bd66" stroke="#171e1f" stroke-width="2"/>
+      <path d="M0-5L5 0 0 5 -5 0Z" fill="#412f18"/>
+    </g>
+    <g id="yard" fill="#394943" stroke="#6e7867" stroke-width="1.5">
+      <path d="M-27-19H17L27-9V19H-27Z"/>
+      <path d="M-22-14H-17V14H-22ZM17-5H22V14H17Z" fill="#1c282a"/>
+    </g>
+    <g id="bridge">
+      <rect x="-28" y="-10" width="56" height="20" fill="#343b38"/>
+      <path d="M-28-9H28M-28 9H28" stroke="#d8c59f" stroke-width="3"/>
+    </g>
+    <style>
+      text {font-family: "DejaVu Sans",sans-serif; fill:#f4efde}
+      .key {font-size:17px}
+      .index {font-size:22px; fill:#f2bd66; font-family:"DejaVu Sans Mono",monospace}
+      .name {font-size:23px; font-weight:bold}
+      .label {font-size:17px; font-weight:bold; text-anchor:middle; stroke-linejoin:round}
+      .shadow {stroke:#152124; stroke-width:5px}
+      .water {fill:#17565c; stroke:#479893; stroke-width:2}
+      .ridge {fill:url(#rock); stroke:#98805b; stroke-width:1.5}
+      .route {fill:none; stroke:#b9c2a8; stroke-width:4; stroke-linejoin:round; stroke-linecap:round}
+      .threat {fill:none; stroke:#ff8069; stroke-width:5; marker-end:url(#tip)}
+    </style>
+  </defs>
+
+  <rect width="1200" height="1118" fill="#111b1d"/>
+  <g transform="translate(66 62)" fill="none" stroke="#f2bd66" stroke-width="3">
+    <path d="M-26-25V12L0 28 26 12V-25M-14 10Q-10 4-10-6A10 10 0 0 1 10-6Q10 4 14 10ZM0-16V-23"/>
+    <circle cy="13" r="2" fill="#f2bd66"/>
+  </g>
+  <text x="114" y="48" style="font-size:16px;letter-spacing:3px;fill:#f2bd66">ORDER OF THE LAST TOLL</text>
+  <text x="112" y="87" style="font-size:34px;font-weight:bold">Mercy Basin atlas</text>
+  <g class="key" transform="translate(487 44)">
+    <use xlink:href="#start"/><text x="24" y="6">Deployment</text>
+    <use xlink:href="#goal" x="224"/><text x="247" y="6">Objective</text>
+    <path class="threat" d="M434 0H473"/><text x="486" y="6">Enemy attack</text>
+    <path class="route" d="M-12 38H12"/><text x="24" y="44">Route</text>
+    <rect class="water" x="212" y="30" width="24" height="16"/><text x="247" y="44">Water</text>
+    <rect class="ridge" x="442" y="30" width="24" height="16"/><text x="486" y="44">Steep ground</text>
+  </g>
+
+  <!-- Row 1 • Foundry roads -->
+  <g transform="translate(36 174)">
+    <use xlink:href="#plate"/>
+    <text class="index" x="17" y="-19">01</text><text class="name" x="80" y="-19">Muster Yard</text>
+    <g clip-path="url(#field)">
+      <path fill="#35433e" stroke="#55655a" stroke-width="2" d="M0 0H93V61H0ZM267 0H360V61H267ZM0 172H100V246H0ZM260 172H360V246H260ZM124 89H236V150H124Z"/>
+      <path class="route" d="M180 213V177H58V59H180V28M180 177H302V59H180"/>
+      <use xlink:href="#yard" x="58" y="111"/><use xlink:href="#yard" x="302" y="111"/>
+      <use xlink:href="#yard" x="180" y="29"/>
+      <path class="threat" d="M117 5V35Q117 52 94 69"/>
+      <path class="threat" d="M243 5V35Q243 52 266 69"/>
+      <use xlink:href="#goal" x="180" y="29"/>
+      <use xlink:href="#goal" x="58" y="111"/><use xlink:href="#goal" x="302" y="111"/>
+      <use xlink:href="#start" x="180" y="213"/>
+      <use class="shadow" xlink:href="#labels1"/>
+      <g class="label" id="labels1"><text x="180" y="77">Lift</text><text x="58" y="151">Lamps</text><text x="302" y="151">Lamps</text></g>
+    </g>
+  </g>
+
+  <g transform="translate(420 174)">
+    <use xlink:href="#plate"/>
+    <text class="index" x="17" y="-19">02</text><text class="name" x="80" y="-19">The Switchback</text>
+    <g clip-path="url(#field)">
+      <path class="water" d="M130-4L146 38 142 112 181 145 189 209 157 254H194L210 210 199 138 163 101 168 31 153-4Z"/>
+      <path class="ridge" d="M0 0H85L113 48 87 68 41 53 0 96ZM360 246H271L239 210 285 179 324 188 360 154ZM194 90L243 77 254 106 215 121Z"/>
+      <use xlink:href="#bridge" x="155" y="57"/><use xlink:href="#bridge" x="192" y="176"/>
+      <path class="route" d="M43 210L76 181 32 144 63 113 105 115 113 57H222L262 31H310M76 181L117 149 142 176H229L305 121 279 82 310 31"/>
+      <path class="threat" d="M28 35L70 92"/><path class="threat" d="M327 225L273 162"/>
+      <use xlink:href="#yard" x="310" y="31"/><use xlink:href="#goal" x="310" y="31"/>
+      <use xlink:href="#goal" x="155" y="57"/><use xlink:href="#goal" x="192" y="176"/>
+      <use xlink:href="#start" x="43" y="210"/>
+      <use class="shadow" xlink:href="#labels2"/>
+      <g class="label" id="labels2"><text x="302" y="72">Depot</text><text x="155" y="91">Bridge</text><text x="192" y="212">Bridge</text></g>
+    </g>
+  </g>
+
+  <g transform="translate(804 174)">
+    <use xlink:href="#plate"/>
+    <text class="index" x="17" y="-19">03</text><text class="name" x="80" y="-19">Copper Weir</text>
+    <g clip-path="url(#field)">
+      <path class="water" d="M110-4H250L205 67V157L180 185 155 157V67Z"/>
+      <path fill="#293836" stroke="#657260" stroke-width="2" d="M125 15H235V54H125ZM133 80H147V165H133ZM213 80H227V165H213Z"/>
+      <path class="route" d="M180 214L83 184V77L137 34H223L277 77V184Z"/>
+      <path class="threat" d="M6 67L53 102"/><path class="threat" d="M354 67L307 102"/>
+      <use xlink:href="#yard" x="83" y="115"/><use xlink:href="#yard" x="277" y="115"/>
+      <use xlink:href="#goal" x="83" y="115"/><use xlink:href="#goal" x="277" y="115"/>
+      <use xlink:href="#goal" x="180" y="34"/><use xlink:href="#start" x="180" y="214"/>
+      <use class="shadow" xlink:href="#labels3"/>
+      <g class="label" id="labels3"><text x="180" y="75">Pump</text><text x="82" y="158">Transformer</text><text x="278" y="158">Transformer</text></g>
+    </g>
+  </g>
+
+  <!-- Row 2 • Coast and uplands -->
+  <g transform="translate(36 494)">
+    <use xlink:href="#plate"/>
+    <text class="index" x="17" y="-19">04</text><text class="name" x="80" y="-19">Needle Strait</text>
+    <g clip-path="url(#field)">
+      <path class="water" d="M52-4L96 35 52 69 84 104 68 150 105 208 97 251H235L215 199 263 174 300 136 263 85 219 78 236 47 206-4Z"/>
+      <path fill="#293934" stroke="#479893" stroke-width="2" d="M115 24L157 9 183 37 155 63 122 55Z"/>
+      <path class="route" d="M41 119Q93 109 120 69L149 36M41 119Q122 157 214 129"/>
+      <path class="route" stroke-dasharray="4 8" d="M41 119Q42 223 151 205T269 193"/>
+      <path class="threat" d="M277 50L219 99"/><path class="threat" d="M269 193L229 151"/>
+      <use xlink:href="#goal" x="149" y="36"/><use xlink:href="#goal" x="214" y="129"/>
+      <use xlink:href="#goal" x="277" y="50"/><use xlink:href="#goal" x="269" y="193"/>
+      <use xlink:href="#start" x="41" y="119"/>
+      <use class="shadow" xlink:href="#labels4"/>
+      <g class="label" id="labels4"><text x="149" y="84">Spotter</text><text x="180" y="166">Harbor</text><text x="315" y="82">Gun</text><text x="308" y="223">Gun</text><text x="145" y="234">Seabed</text></g>
+    </g>
+  </g>
+
+  <g transform="translate(420 494)">
+    <use xlink:href="#plate"/>
+    <text class="index" x="17" y="-19">05</text><text class="name" x="80" y="-19">The Hush</text>
+    <g clip-path="url(#field)">
+      <path class="ridge" d="M70 36L97 8 197 10 249 30 269 69 234 84 165 67 126 81 95 67ZM70 210L97 238 197 236 249 216 269 177 234 162 165 179 126 165 95 179Z"/>
+      <g fill="none" stroke="#667564" stroke-width="2">
+        <ellipse cx="175" cy="123" rx="64" ry="38"/><ellipse cx="175" cy="123" rx="51" ry="29"/>
+      </g>
+      <path class="route" d="M34 123L76 82 134 42H175V204H134L76 164ZM34 123H175"/>
+      <path class="threat" d="M350 24Q310 95 254 110"/><path class="threat" d="M350 222Q310 151 254 136"/>
+      <use xlink:href="#goal" x="175" y="42"/><use xlink:href="#goal" x="175" y="204"/>
+      <use xlink:href="#goal" x="175" y="123"/><use xlink:href="#start" x="34" y="123"/>
+      <use class="shadow" xlink:href="#labels5"/>
+      <g class="label" id="labels5"><text x="123" y="48">Ridge</text><text x="123" y="210">Ridge</text><text x="175" y="158">Listening pit</text></g>
+    </g>
+  </g>
+
+  <g transform="translate(804 494)">
+    <use xlink:href="#plate"/>
+    <text class="index" x="17" y="-19">06</text><text class="name" x="80" y="-19">Kite Steps</text>
+    <g clip-path="url(#field)">
+      <path fill="#10191d" d="M0 10H360V175L277 185 238 144 187 157 145 133 67 177 0 143Z"/>
+      <path class="ridge" d="M0 0H60L106 54 90 73 125 116 48 169 0 144ZM360 0H311L247 76 237 119 291 150 360 124ZM108 0H252L215 58 167 67 133 47Z"/>
+      <path class="route" d="M180 216L47 190 62 108M180 216L311 165 290 100"/>
+      <path class="route" stroke-dasharray="5 9" d="M180 216V33"/>
+      <path class="threat" d="M62 108L150 135"/><path class="threat" d="M290 100L210 124"/>
+      <use xlink:href="#yard" x="180" y="33"/>
+      <use xlink:href="#goal" x="180" y="33"/><use xlink:href="#start" x="180" y="216"/>
+      <use xlink:href="#goal" x="62" y="108"/><use xlink:href="#goal" x="290" y="100"/>
+      <use class="shadow" xlink:href="#labels6"/>
+      <g class="label" id="labels6"><text x="180" y="82">School pad</text><text x="62" y="88">Flak</text><text x="290" y="80">Flak</text></g>
+    </g>
+  </g>
+
+  <!-- Row 3 • The inner basin -->
+  <g transform="translate(36 814)">
+    <use xlink:href="#plate"/>
+    <text class="index" x="17" y="-19">07</text><text class="name" x="80" y="-19">The Carbon Vault</text>
+    <g clip-path="url(#field)">
+      <path class="ridge" d="M0 17L91 24 152 69 136 93 77 78 0 76ZM0 229L91 222 152 177 136 153 77 168 0 170Z"/>
+      <path d="M50 123L172 61V-5" fill="none" stroke="#c2b694" stroke-width="15" stroke-dasharray="4 6"/>
+      <path d="M50 123L172 61V-5" fill="none" stroke="#c2b694" stroke-width="6"/>
+      <path class="route" d="M321 123L237 76 202 76 153 123H50M321 123L224 191H106"/>
+      <path class="threat" d="M106 56L196 98"/><path class="threat" d="M106 190L196 148"/>
+      <use xlink:href="#yard" x="50" y="123"/>
+      <use xlink:href="#goal" x="50" y="123"/><use xlink:href="#goal" x="172" y="27"/>
+      <use xlink:href="#goal" x="106" y="56"/><use xlink:href="#goal" x="106" y="190"/>
+      <use xlink:href="#start" x="321" y="123"/>
+      <use class="shadow" xlink:href="#labels7"/>
+      <g class="label" id="labels7"><text x="52" y="161">Archive</text><text x="233" y="34">Rail exit</text><text x="64" y="62">Gun</text><text x="64" y="196">Gun</text></g>
+    </g>
+  </g>
+
+  <g transform="translate(420 814)">
+    <use xlink:href="#plate"/>
+    <text class="index" x="17" y="-19">08</text><text class="name" x="80" y="-19">The Long Pour</text>
+    <g clip-path="url(#field)">
+      <path class="water" d="M44-5H374V208L300 212 227 180 187 147 144 107 124 40Z"/>
+      <path fill="#414842" stroke="#939a79" stroke-width="2" d="M94 188L155 126 142 27 171 19 193 105 319 142 310 170 175 147 117 207Z"/>
+      <path class="route" d="M42 212L112 193 175 125 158 32M175 125L310 155"/>
+      <path class="threat" d="M307 42L196 44"/><path class="threat" d="M307 42L307 121"/>
+      <use xlink:href="#yard" x="175" y="125"/>
+      <path fill="#563a35" stroke="#ff8069" stroke-width="3" d="M280 19H334V60H280ZM272 29H279V51H272ZM335 29H342V51H335Z"/>
+      <use xlink:href="#goal" x="175" y="125"/><use xlink:href="#goal" x="307" y="42"/>
+      <use xlink:href="#goal" x="158" y="32"/><use xlink:href="#goal" x="310" y="155"/>
+      <use xlink:href="#start" x="42" y="212"/>
+      <use class="shadow" xlink:href="#labels8"/>
+      <g class="label" id="labels8"><text x="106" y="39">Levee</text><text x="309" y="190">Levee</text><text x="176" y="165">Mill</text><text x="249" y="88">Dredger</text></g>
+    </g>
+  </g>
+
+  <g transform="translate(804 814)">
+    <use xlink:href="#plate"/>
+    <text class="index" x="17" y="-19">09</text><text class="name" x="80" y="-19">Mercy Basin</text>
+    <g clip-path="url(#field)">
+      <ellipse class="water" cx="180" cy="124" rx="154" ry="107"/>
+      <ellipse cx="180" cy="124" rx="128" ry="86" fill="#1c282a" stroke="#479893" stroke-width="2"/>
+      <path class="route" d="M180 216V35L54 124 180 216 306 124 180 35M54 124H306"/>
+      <path class="threat" d="M23 15L58 77"/><path class="threat" d="M337 15L302 77"/>
+      <path class="threat" d="M25 229L58 171"/><path class="threat" d="M335 229L302 171"/>
+      <use xlink:href="#yard" x="180" y="124"/>
+      <use xlink:href="#goal" x="180" y="35"/><use xlink:href="#goal" x="54" y="124"/>
+      <use xlink:href="#goal" x="306" y="124"/><use xlink:href="#goal" x="180" y="124"/>
+      <use xlink:href="#start" x="180" y="216"/>
+      <use class="shadow" xlink:href="#labels9"/>
+      <g class="label" id="labels9"><text x="180" y="76">Pump</text><text x="55" y="104">Pump</text><text x="305" y="104">Pump</text><text x="180" y="166">School gate</text></g>
+    </g>
+  </g>
+  <text x="36" y="1096" style="font-size:16px;letter-spacing:2px;fill:#c8c4ae">CAMPAIGN PROPOSAL   /   SCHEMATIC ROUTES   /   NOT TO SCALE</text>
+  <text x="1164" y="1096" text-anchor="end" style="font-size:16px;letter-spacing:2px;fill:#c8c4ae">NORTH ↑</text>
+</svg>

@@ -54,6 +54,10 @@
   text-wrap: balance;
 }
 
+.cover-last-toll h3 {
+  text-wrap: wrap;
+}
+
 .cover-glasswake h3 {
   color: var(--cover-accent);
   font-size: clamp(2rem, 7cqi, 3.1rem);

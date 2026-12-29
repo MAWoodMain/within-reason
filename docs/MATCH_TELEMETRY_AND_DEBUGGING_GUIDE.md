@@ -13,6 +13,7 @@ npm run fetch:matches -- --summary --mode td
 npm run fetch:matches -- --summary --mode rtd
 npm run fetch:matches -- --summary --mode scav
 npm run fetch:matches -- --summary --mode glasswake
+npm run fetch:matches -- --summary --mode lasttoll
 # Internal operator only, requires the independent detail credential
 npm run fetch:matches -- --list --mode standard
 # Set REFERENCE to a temporary reference from the list
@@ -20,10 +21,20 @@ npm run fetch:matches -- --inspect "$REFERENCE"
 npm run fetch:matches -- --tactics "$REFERENCE"
 ```
 
-- GET /api/diagnostics/summary?mode=td uses a fixed rolling 30 days, cached for one hour per mode (td, rtd, standard, moba, scav, glasswake, siege for Hell Raptors). Groups below five matches are suppressed. Counts of reports, interviews and tower usage have separate thresholds. This does not guarantee distinct people or anonymity.
+- GET /api/diagnostics/summary?mode=td uses a fixed rolling 30 days, cached for one hour per mode (td, rtd, standard, moba, scav, glasswake, lasttoll, siege for Hell Raptors). Groups below five matches are suppressed. Counts of reports, interviews and tower usage have separate thresholds. This does not guarantee distinct people or anonymity.
 - For trusted internal investigations only, configure a separate `WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN` on the server and the investigative client. Keep this credential out of external AI environments. All holders of this token then have access to potentially identifying per-match patterns. GET /api/diagnostics/matches?mode=td lists finished games among the latest 50. References last at most 15 minutes, expire on restart or eviction, and work only with the detail credential.
 - GET /api/diagnostics/matches/<reference> returns selected gameplay numbers and issue categories, excluding text, names, logs and arbitrary metadata. Add /tactics for a numerical replay with no original packets. Starts contain local slot and grid x/z. Orders contain relative seconds, local slot, kind (0 move, 1 combat, 2 build) and grid x/z. Positions are rounded to 64 elmos. At most 18,000 positional orders are sampled. Activity counts commands per 15 seconds. Departures contain seconds, slot and resignation flag. Limits are 16 MiB compressed and 64 MiB decompressed. Unsupported files stay local.
 - Treat individual traces as restricted. If detailed access is unavailable, use synthetic fixtures or ask the operator for a reviewed extract.
+
+### Campaign balance
+
+Open **Admin → Campaign balance** and select a period and pack version. The [example dashboard](images/last-toll/campaign-balance.webp) uses synthetic data. The same groups appear in the `campaigns` field of the authenticated admin metrics overview. Filters include `days`, `mode`, `campaignId`, `mission`, `minHumans`, `maxHumans` and `packVersion`.
+
+- **Mission results** count each run once, grouped by campaign, mission and participating crew size. Replays count as new attempts. Crew size uses joined humans where available and falls back to the roster for older archives. Unfinished includes stopped live games and runs without a decisive result. Win rate is wins divided by wins plus defeats. Median match time uses this same set.
+- **Stage completion and timing** uses a simulation clock that excludes opening and closing films. Compare completions with the runs that reached each stage. Only completed stages contribute to median stage time. A slow stage with a high completion rate suggests a pacing issue. A low completion rate calls for reviewing enemy pressure and whether the next order is clear.
+- **Telemetry coverage** shows which runs supplied each measurement. Missing observations stay missing. The director reports when play begins, at stage changes, every 30 simulation seconds and before the closing film. Interrupted runs can end before their next report. Client reports supply defeat reasons and allied unit totals, including scripted units. Only the engine can award a win. A failed metrics import cannot erase an unlock.
+
+The metrics database can recover historical match counts and any surviving valid snapshots. It cannot reconstruct missing stage times. Campaign rows in the admin overview contain no player names, account IDs or match IDs. The account store separately records the number of completed missions for each campaign. Deleting the account clears those unlocks. See [campaign implementation](ORDER_CAMPAIGN_PRODUCTION.md#adding-another-story).
 
 ### Diagnostic and feedback retention
 
@@ -65,7 +76,7 @@ All endpoints accept `Authorization: Bearer <WITHIN_REASON_ADMIN_TOKEN>` with ze
 | `GET /api/admin/matches/:matchId/bundle.zip` | One-shot `.zip` containing all archived files for the match |
 | `PATCH /api/admin/matches/:matchId` | Update `{ pinned?, adminNotes?, tags? }` (pins protect against 10 GiB FIFO eviction) |
 | `DELETE /api/admin/matches/:matchId` | Permanently delete an archived match |
-| `GET /api/admin/analytics/summary` | Aggregate balance rollup (`?mode=td\|rtd\|moba\|standard\|scav\|glasswake\|siege&days=14`) |
+| `GET /api/admin/analytics/summary` | Aggregate balance rollup (`?mode=td\|rtd\|moba\|standard\|scav\|glasswake\|siege\|lasttoll&days=14`) |
 
 Browser users can inspect the same data visually at `<WITHIN_REASON_URL>/admin` (or `#admin`).
 
@@ -88,6 +99,8 @@ Run `node scripts/fetch-admin-report.mjs --download "$MATCH_ID" --out .test-sand
 Reverse Tower Defense uses mode `rtd`. Check `rtd_style`, `rtd_difficulty` and `rtd_length` in the match options. Co-op players share alliance zero. In Versus, the engine reports the winning player’s alliance or a draw. The fortress placeholder does not count as a bot in Versus player metrics. The game simulates its own combat, so stock unit totals and Tower Defense statistics do not apply.
 
 Scavenger Siege uses mode `scav`. Victory and defeat refer to the defenders on alliance zero. Like Standard, its final telemetry includes per-team unit completions, losses and kills in `extra.units` when available. The difficulty comes from `modOptions.scav_difficulty`.
+
+The Forty-First Answer uses mode `lasttoll` for all nine missions. In the archive, `modOptions.lt_mission` identifies the chapter (1–9). Both solo and co-op crews play on alliance zero. The engine decides victory or defeat. The final client snapshot can supply per-team completions, losses and kills in `extra.units`. Scripted units also contribute to these totals.
 
 Glasswake uses mode `glasswake`. Win rate counts completed games with an engine-confirmed victory or defeat. Average wave uses only those games that recorded a wave. The diagnostics summary requires at least five qualifying matches for each figure. The support counters `glasswake.supplies` and `glasswake.repairs` count team choices.
 

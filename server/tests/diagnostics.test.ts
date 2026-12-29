@@ -153,6 +153,7 @@ it('isolates diagnostics from admin credentials, writes, filters and raw files',
 it.each([
   { mode: 'siege', gameType: 'Hell Raptors siege-v1' },
   { mode: 'rtd', gameType: 'Reverse Tower Defense rtd-v1' },
+  { mode: 'lasttoll', gameType: 'The Forty-First Answer lasttoll-v1' },
 ] as const)('filters $gameType archives and diagnostics separately from other modes', async ({ mode, gameType }) => {
   const archive = await start(true);
   await seed(1);

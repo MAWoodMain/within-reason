@@ -176,7 +176,7 @@ it.each([
   if (!votive) expect(sounds).toEqual([]);
   if (votive) {
     expect(standard.filter(u => u.id.startsWith('zzz_votive_'))).toEqual([
-      expect.objectContaining({ id: 'zzz_votive_commander', group: 'Factions', modes: ['standard', 'siege', 'glasswake', 'scav'] }),
+      expect.objectContaining({ id: 'zzz_votive_commander', group: 'Factions', modes: ['standard', 'siege', 'glasswake', 'scav', 'lasttoll'] }),
     ]);
     const catalog = JSON.parse(read('language/en/zzz_within_reason_custom_units.json')).units;
     expect(catalog.names.zzz_votive_commander).toBe('High Cantor');

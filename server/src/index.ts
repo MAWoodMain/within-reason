@@ -15,9 +15,11 @@ import multer, { MulterError } from 'multer';
 import WebSocket, { WebSocketServer } from 'ws';
 
 import {
+  CAMPAIGNS,
+  campaignAllows,
+  campaignForMode,
   CUSTOM_GAME_MODES,
   isCustomGameMode,
-  PIER_MAP,
   RTD_MAP_NAME,
   SKYFAIR_CREEPS,
   SKYFAIR_TOWERS,
@@ -25,6 +27,7 @@ import {
 } from '@within-reason/shared';
 import type {
   BrowserRoomMembershipSummary,
+  CampaignDefinition,
   ClientWsMessage,
   CustomGameMode,
   LastCompletedMatchSummary,
@@ -79,7 +82,8 @@ import {
   type CustomMatchWorkerSpec,
   type CustomMutatorMountSpec,
   findRepoRoot,
-  readPierMap,
+  managedMapForMatch,
+  readManagedMap,
   MatchCancelledError,
   type MatchRunnerOptions,
   type MatchRuntimeInfo,
@@ -96,6 +100,7 @@ import {
   DEFAULT_MAX_AIS_PER_WORKER,
   isMatchStatusActive,
   GLASSWAKE_MAP_NAME,
+  lastTollMap,
   TIER_START_LOCKED_MODES,
   MOBA_MAP_NAME,
   resolveNextTierStartConfig,
@@ -169,6 +174,8 @@ export interface MatchControllerContext {
   emitTelemetry?: (telemetry: MatchTelemetry) => void;
   archiveMetadata?: MatchArchiveStartMetadata;
   onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
+  /** Connected defending player numbers, reported by the engine at victory. */
+  onCampaignVictory?: (playerNums: number[]) => void;
   onCleanupComplete?: (attemptId?: string) => void;
 }
 
@@ -471,6 +478,24 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     previewCache.set(roomId, preview);
   };
 
+  function campaignProgress(accountId: string) {
+    if (!accounts) return undefined;
+    return Object.fromEntries(CAMPAIGNS.map(c => [c.id, accounts.campaignCompleted(accountId, c)]));
+  }
+
+  function memberProgress(roomId: string, memberId: string, campaign: CampaignDefinition) {
+    const owner = accounts?.owner(roomId, memberId);
+    return accounts && owner ? accounts.campaignCompleted(owner.id, campaign) : -1;
+  }
+
+  // Personal progress belongs only on the receiving member's copy, never in
+  // the common room state, match metadata, or another member's response.
+  function stateForMember(state: RoomState, memberId: string): RoomState {
+    const campaign = campaignForMode(state.customLobby?.gameMode);
+    if (!accounts || !campaign) return state;
+    return { ...state, campaignCompleted: memberProgress(state.roomId, memberId, campaign) };
+  }
+
   const broadcastToRoom = (
     roomId: string,
     msg: ServerWsMessage,
@@ -478,7 +503,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   ): void => {
     for (const client of clients) {
       if (client.roomId === roomId && client.ws !== excludeWs) {
-        sendWs(client.ws, msg);
+        sendWs(client.ws, msg.type === 'room_state'
+          ? { ...msg, state: stateForMember(msg.state, client.memberId) }
+          : msg);
       }
     }
   };
@@ -492,6 +519,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   };
 
   const roomManager = new RoomManager({
+    campaignCompleted: accounts ? memberProgress : undefined,
     canHost: accounts ? (room, member) => !!accounts.owner(room, member)?.can_host : undefined,
     now,
     hostDisconnectGraceMs: poolConfig.hostDisconnectGraceSeconds * 1000,
@@ -1138,7 +1166,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }));
     const memberships = getValidBrowserMemberships(req);
     const payload: PublicRoomsListResponse = {
-      ...(accounts ? { access: user ? { id: user.id, can_host: user.can_host, admin: user.admin } : null } : {}),
+      ...(accounts ? { access: user ? {
+        id: user.id, can_host: user.can_host, admin: user.admin, campaignProgress: campaignProgress(user.id),
+      } : null } : {}),
       capacity,
       rooms,
       memberships,
@@ -1180,11 +1210,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
     app.post('/api/account/verify', (req, res) => {
       const result = accounts.verify(req, res);
-      if ('account' in result) resetBrowserAccess(req, res);
+      if ('account' in result) {
+        resetBrowserAccess(req, res);
+        result.account.campaignProgress = campaignProgress(result.account.id);
+      }
       res.json(result);
     });
     app.post('/api/account/register', (req, res) => {
       const result = accounts.register(req, res);
+      result.account.campaignProgress = campaignProgress(result.account.id);
       resetBrowserAccess(req, res);
       res.json(result);
     });
@@ -1216,7 +1250,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const hasMemberships = Object.keys(roomMemberships).length > 0;
 
     res.json({
-      ...(accounts ? { accountsEnabled: true, account: user, privacy: accounts.privacy.status(user?.id) } : {}),
+      ...(accounts ? { accountsEnabled: true,
+        account: user && { ...user, campaignProgress: campaignProgress(user.id) },
+        privacy: accounts.privacy.status(user?.id) } : {}),
       authenticated: !!user || isHost || hasMemberships,
       role: isHost ? 'host' : 'none',
       showLightweightLauncher,
@@ -1468,27 +1504,22 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     },
   );
 
-  function managedMap(roomId: string) {
-    return {
-      ...PIER_MAP,
-      downloadUrl: `/api/rooms/${encodeURIComponent(roomId)}/maps/${PIER_MAP.fileName}`,
-    };
-  }
-
   app.get('/api/rooms/:id/maps/:file', (req, res) => {
     const { id, file } = req.params;
     if (!resolveRoomMemberAuth(req, id)) {
       sendUnauthorized(res, 'Valid room token required to download map');
       return;
     }
-    const room = roomManager.getRoomState(id);
-    if (file !== PIER_MAP.fileName || room.customLobby?.gameMode !== 'td' ||
-        room.customLobby.mapName !== PIER_MAP.name) {
+    const lobby = roomManager.getRoomState(id).customLobby;
+    const map = lobby && managedMapForMatch(
+      lobby.gameMode, lobby.mapName, lobby.modOptions.lt_mission,
+    );
+    if (!map || file !== map.fileName) {
       res.status(404).json({ error: 'MAP_NOT_FOUND', message: 'Map is not active in this room' });
       return;
     }
     res.set('Cache-Control', 'private, no-store');
-    res.type('application/octet-stream').send(readPierMap());
+    res.type('application/octet-stream').send(readManagedMap(map));
   });
 
   app.get(
@@ -1835,6 +1866,15 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       }
       gameMode = req.body.gameMode;
     }
+    const campaign = campaignForMode(gameMode);
+    if (accounts && campaign) {
+      const owner = accounts.current(req);
+      if (!owner) throw new AccountError(401, 'Sign in to host a campaign.');
+      const mission = req.body?.modOptions?.[campaign.missionOption] ?? campaign.missions[0];
+      if (!campaignAllows(campaign, accounts.campaignCompleted(owner.id, campaign), mission)) {
+        throw new RoomError('CAMPAIGN_MISSION_LOCKED', 'Complete the previous mission to unlock this one.', 403);
+      }
+    }
     const isStandardMode = gameMode === 'standard';
     const modePackId = MODE_PACK_IDS[gameMode];
     const hasModePack =
@@ -1850,8 +1890,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       );
     }
 
-    if (gameMode === 'rtd' || gameMode === 'glasswake') {
-      const label = gameMode === 'rtd' ? 'Reverse Tower Defense' : 'Glasswake';
+    if (gameMode === 'rtd' || gameMode === 'glasswake' || gameMode === 'lasttoll') {
+      const label = gameMode === 'lasttoll' ? 'Last Toll'
+        : gameMode === 'rtd' ? 'Reverse Tower Defense' : 'Glasswake';
       if (!hasModePack) {
         throw new RoomError('INVALID_MUTATOR', `The ${label} pack is unavailable`, 400);
       }
@@ -1880,6 +1921,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
             ? req.body.mapName.trim()
             : gameMode === 'rtd' ? RTD_MAP_NAME
+            : gameMode === 'lasttoll' ? lastTollMap(req.body?.modOptions?.lt_mission).name
             : gameMode === 'siege' ? 'Full Metal Plate 1.7'
             : gameMode === 'glasswake' ? GLASSWAKE_MAP_NAME : 'Supreme Isthmus v2.1';
 
@@ -2190,6 +2232,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
     if (!accounts) sessionSigner.setHostCookie(req, res);
     accounts?.bind(req, created.roomId, created.memberId);
+    if (accounts && campaign) {
+      created.state = stateForMember(roomManager.getRoomState(created.roomId), created.memberId);
+    }
     clearLegacyRoomCookieIfPresent(req, res);
     const sessionId = sessionSigner.ensureBrowserSessionId(
       req,
@@ -2436,11 +2481,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     async (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
       try {
         const roomId = req.params.id;
-        if (!resolveRoomMemberAuth(req, roomId)) {
+        const member = resolveRoomMemberAuth(req, roomId);
+        if (!member) {
           sendUnauthorized(res, 'Valid join token required');
           return;
         }
-        res.json({ state: roomManager.getRoomState(roomId) });
+        res.set('Cache-Control', 'no-store').json({
+          state: stateForMember(roomManager.getRoomState(roomId), member.memberId),
+        });
       } catch (err) {
         next(err);
       }
@@ -2535,12 +2583,16 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
         let result;
         try {
+          const campaign = accounts && roomManager.hasRoom(req.params.id)
+            ? campaignForMode(roomManager.getRoomState(req.params.id).customLobby?.gameMode)
+            : undefined;
           result = roomManager.joinRoom(
             req.params.id,
             req.body?.passcode,
             user?.name ?? req.body?.displayName,
             {
               asSpectator: req.body?.asSpectator === true,
+              campaignCompleted: campaign && user ? accounts?.campaignCompleted(user.id, campaign) : undefined,
             },
           );
         } catch (err) {
@@ -2555,6 +2607,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         }
 
         accounts?.bind(req, req.params.id, result.memberId);
+        if (accounts && campaignForMode(result.state.customLobby?.gameMode)) {
+          result.state = roomManager.getRoomState(req.params.id);
+        }
         if (result.liveSpectatorAuth && matchController.addLiveSpectator) {
           await matchController.addLiveSpectator(
             req.params.id,
@@ -2590,7 +2645,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         res.json({
           memberId: result.memberId,
           joinToken: result.joinToken,
-          state: result.state,
+          state: stateForMember(result.state, result.memberId),
           joinedAsSpectator: result.joinedAsSpectator,
         });
       } catch (err) {
@@ -2645,8 +2700,20 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           );
           payload = { ...payload, mutators: [built.spec] };
         }
-        const needsPier = launchGameMode === 'td' && payload.mapName === PIER_MAP.name;
-        if (needsPier) payload = { ...payload, managedMap: managedMap(roomId) };
+        const map = managedMapForMatch(
+          launchGameMode,
+          payload.mapName,
+          roomStateForLaunch.customLobby?.modOptions.lt_mission,
+        );
+        if (map) {
+          payload = {
+            ...payload,
+            managedMap: {
+              ...map,
+              downloadUrl: `/api/rooms/${encodeURIComponent(roomId)}/maps/${map.fileName}`,
+            },
+          };
+        }
         const auth = memberAuth;
         const clientHint =
           (
@@ -2677,7 +2744,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               );
             const launcherVersion =
               rawVer.length > 0 ? rawVer : uaMatch ? uaMatch[1] : null;
-            const minimum = needsPier ? '0.4.0' : MIN_RECOMMENDED_LAUNCHER_VERSION;
+            const minimum = map
+              ? launchGameMode === 'lasttoll' ? '0.5.0' : '0.4.0'
+              : MIN_RECOMMENDED_LAUNCHER_VERSION;
             const outdated =
               isLegacyClient ||
               isLauncherVersionOutdated(
@@ -2695,12 +2764,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 sendWs(c.ws, handshakeMsg);
               }
             }
-            if (needsPier && outdated) {
+            if (map && outdated) {
               res.status(426).json({
                 error: 'LAUNCHER_UPDATE_REQUIRED',
                 message: showLightweightLauncher
-                  ? 'Install Within Reason launcher 0.4.0 or newer for Whaletail Pier.'
-                  : 'Update Within Reason Desktop to play Whaletail Pier.',
+                  ? `Install Within Reason launcher ${minimum} or newer for ${map.name}.`
+                  : `Update Within Reason Desktop to play ${map.name}.`,
               });
               return;
             }
@@ -3024,12 +3093,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         true,
       );
       if (connectedState) {
-        sendWs(ws, { type: 'room_state', state: connectedState });
-        broadcastToRoom(
-          roomId,
-          { type: 'room_state', state: connectedState },
-          ws,
-        );
+        broadcastToRoom(roomId, { type: 'room_state', state: connectedState });
       }
 
       ws.on('message', async (raw) => {
@@ -4055,6 +4119,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 let waitingState: RoomState | null = null;
                 let customMutatorArchives: CustomMutatorMountSpec[] | undefined;
                 let customArchiveMetadata: MatchArchiveStartMetadata;
+                let onCampaignVictory: MatchControllerContext['onCampaignVictory'];
 
                 try {
                   roomManager.beginMatchAttempt(roomId, assignedPort, attemptId);
@@ -4066,6 +4131,23 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                   let mutatorSha256: string | undefined;
                   const startGameMode: CustomGameMode =
                     currentState.customLobby?.gameMode ?? 'standard';
+                  const campaign = campaignForMode(startGameMode);
+                  if (accounts && campaign && plan.campaignCommanders) {
+                    // Freeze identities and mission at launch. Room membership and
+                    // display names may change before the dedicated server finishes.
+                    const mission = plan.customScriptInput.modOptions[campaign.missionOption];
+                    const owners = new Map<number, string>();
+                    for (const [num, member] of plan.campaignCommanders) {
+                      const owner = accounts.owner(roomId, member);
+                      if (owner) owners.set(num, owner.id);
+                    }
+                    onCampaignVictory = playerNums => {
+                      if (!isCurrentAttempt() || serverPool.getReservation(roomId)?.attemptId !== attemptId) return;
+                      const ids = playerNums.flatMap(num => owners.get(num) ?? []);
+                      accounts.completeCampaignMission(ids, campaign, mission);
+                      broadcastToRoom(roomId, { type: 'room_state', state: roomManager.getRoomState(roomId) });
+                    };
+                  }
                   const startModePackId = MODE_PACK_IDS[startGameMode];
                   if (
                     currentState.customLobby &&
@@ -4304,6 +4386,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                     emitStatus,
                     emitTelemetry,
                     archiveMetadata: customArchiveMetadata,
+                    onCampaignVictory,
                     onMatchArchived,
                     onCleanupComplete,
                   });
@@ -4618,11 +4701,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
     clearInterval(expiryTimer);
     await expiry;
-    metrics?.close();
     if (sessionSweep) clearInterval(sessionSweep);
     await matchArchiveService.waitForArchiveWrites();
-    accounts?.close();
-    roomManager.dispose();
 
     for (const client of clients) {
       client.ws.close(1001, 'Server shutting down');
@@ -4639,6 +4719,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         server.close(() => resolve());
       });
     }
+    // Closing a socket recomputes campaign access and can schedule host timers.
+    // Drain these callbacks before disposing rooms and their backing stores.
+    roomManager.dispose();
+    accounts?.close();
+    metrics?.close();
   };
 
   return {

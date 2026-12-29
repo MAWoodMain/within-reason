@@ -2,6 +2,23 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 10:56 UTC — Compare campaign difficulty
+<!-- improvement -->
+- Admins can compare solo and co-op results across campaign versions, see where crews get stuck and check how long each objective takes.
+- Mission timers exclude opening and closing films. Unfinished games are listed separately from defeats.
+
+## 2026-12-29 10:48 UTC — Save your Last Toll campaign progress
+<!-- feature -->
+- Start with Present and win each mission to unlock the next on your account. Replay earlier chapters to help a friend catch up without losing your place.
+- The host and both commanders need to have the mission unlocked for co-op. Spectators can watch any chapter without earning progress.
+- Wins from before this update don’t unlock missions. Servers without accounts still offer all nine chapters from the start.
+
+## 2026-12-29 10:36 UTC — Play The Forty-First Answer
+<!-- feature -->
+- Choose Last Toll when creating a lobby to lead the Order alone or with a friend. Start with Present or pick any of the nine story missions to replay.
+- Follow the numbered markers to repair an empty suit, escort a locomotive and rescue two classrooms under fire. Either player can complete the shared objectives.
+- Each mission has its own map. Both players need launcher 0.5.0 or later.
+
 ## 2026-12-29 10:21 UTC — Cover art for every lobby mode
 <!-- improvement -->
 - Each tab in Create Lobby now shows a wide illustration and a short guide to the match. Switch between Classic, Skyfair and Versus in Tower Defense to see each battlefield.

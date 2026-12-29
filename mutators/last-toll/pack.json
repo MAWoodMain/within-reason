@@ -1,0 +1,281 @@
+{
+  "id": "lasttoll",
+  "kind": "mode",
+  "name": "The Forty-First Answer",
+  "shortName": "BYAR",
+  "version": "lasttoll-v2",
+  "mutator": "WithinReasonLastToll",
+  "description": "Lead the Order of the Last Toll through nine solo or co-op missions in Mercy Basin.",
+  "units": [
+    {
+      "id": "zzz_lt_suit",
+      "name": "Forty-One",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Repair the empty training suit to reveal the tram route.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_suit.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_suit.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_lift",
+      "name": "Freight Lift",
+      "kind": "building",
+      "category": "utility",
+      "description": "Light the two yards and secure the loading deck.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_lift.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_lift.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_train",
+      "name": "Turnspit",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Rack locomotive. Open a route across the gorge.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_train.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_train.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_fare",
+      "name": "Fare House",
+      "kind": "building",
+      "category": "utility",
+      "description": "Tram depot. Bring Turnspit to the ticket counter.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_fare.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_fare.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_jack",
+      "name": "Copper Jack",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Feed cable to both transformer pads.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_jack.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_jack.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_switch",
+      "name": "Weigh Switch",
+      "kind": "building",
+      "category": "utility",
+      "description": "Divert mill power to the pump starter.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_switch.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_switch.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_plumb",
+      "name": "Plumb",
+      "kind": "unit",
+      "category": "naval",
+      "description": "Survey submarine. Follow the island cable.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_plumb.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_plumb.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_eye",
+      "name": "Needle Eye",
+      "kind": "building",
+      "category": "defense",
+      "description": "Hostile rangefinder. Sever its cable or destroy the tower.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_eye.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_eye.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_sister",
+      "name": "Still Sister",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Park the listening rig by the well.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_sister.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_sister.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_well",
+      "name": "Listening Well",
+      "kind": "building",
+      "category": "utility",
+      "description": "Silence the hammers to hear the taps.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_well.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_well.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_kite",
+      "name": "Kite",
+      "kind": "unit",
+      "category": "air",
+      "description": "Twin-boom rescue plane. Keep the corridor clear.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_kite.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_kite.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_school",
+      "name": "Windlass School",
+      "kind": "building",
+      "category": "utility",
+      "description": "Cliffside classrooms with a folding rescue dock.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_school.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_school.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_clerk",
+      "name": "The Clerk",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Carry the archive copy to the rail exit.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_clerk.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_clerk.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_vault",
+      "name": "Carbon Vault",
+      "kind": "building",
+      "category": "utility",
+      "description": "Personnel archive. Repair the shutters to recover the carbon.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_vault.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_vault.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_assessor",
+      "name": "The Assessor",
+      "kind": "unit",
+      "category": "experimental",
+      "description": "Cortex bucket dredger. Trap its tracks in molten iron.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_assessor.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_assessor.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_hall",
+      "name": "Casting Hall",
+      "kind": "building",
+      "category": "utility",
+      "description": "Turn the ladle to pour across a spill channel.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_hall.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_hall.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_car",
+      "name": "Night Car",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Deliver the new watch and bring the old crew home.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_car.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_car.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    },
+    {
+      "id": "zzz_lt_pump",
+      "name": "Heart Pump",
+      "kind": "building",
+      "category": "utility",
+      "description": "Refit the service yard and relieve the watch.",
+      "files": [
+        "units/zzz_lt_assets.lua",
+        "objects3d/zzz_lt_pump.s3o",
+        "unittextures/zzz_lt_1.png",
+        "unittextures/zzz_lt_2.png",
+        "unitpics/zzz_lt_pump.png",
+        "scripts/zzz_lt_assets.lua"
+      ]
+    }
+  ]
+}

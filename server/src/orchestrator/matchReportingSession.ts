@@ -2,7 +2,9 @@ import type { Settings, UserMetricsService } from '../metrics/userMetricsService
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GLASSWAKE_WAVES, TD_VERSUS_MAX_PLAYERS, isCustomGameMode } from '@within-reason/shared';
+import {
+  GLASSWAKE_WAVES, TD_VERSUS_MAX_PLAYERS, isCustomGameMode, campaignForMode, type CampaignDefinition,
+} from '@within-reason/shared';
 
 import type {
   CustomGameMode,
@@ -24,6 +26,7 @@ import type {
   RoomMode,
 } from '@within-reason/shared';
 import type { MatchArchiveService } from '../archive/matchArchiveService.js';
+import { parseCampaignProgress } from './campaignProgress.js';
 
 export const MAX_REPORT_PAYLOAD_BYTES = 4096;
 export const MAX_TELEMETRY_PAYLOAD_BYTES = 64 * 1024;
@@ -528,6 +531,34 @@ function parseGlasswakeReport(
   };
 }
 
+// The campaign shares the unit counters with Standard. Discard any claimed
+// result, even the winner from the final snapshot. Only GAME_OVER ends a mission.
+function parseCampaignReport(
+  definition: CampaignDefinition, data: Record<string, unknown>, updatedAt: string,
+): MatchTelemetrySnapshot | null {
+  const counter = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0x7fffffff;
+  const { gameFrame, customUnitsBuiltCount } = data;
+  if (!isPlainObject(data.extra)) return null;
+  const rows = data.extra.units;
+  if (!counter(gameFrame) || !Array.isArray(rows) ||
+      rows.length < 2 || rows.length > definition.maxTeams) return null;
+  const units: { team: number; finished: number; lost: number; kills: number }[] = [];
+  for (const row of rows) {
+    if (!isPlainObject(row)) return null;
+    const { team, finished, lost, kills } = row;
+    if (!counter(team) || team >= rows.length || units.some(u => u.team === team) ||
+        !counter(finished) || !counter(lost) || !counter(kills)) return null;
+    units.push({ team, finished, lost, kills });
+  }
+  const campaign = parseCampaignProgress(data.extra.campaign, gameFrame, definition.stagesPerMission);
+  return {
+    gameMode: definition.mode, updatedAt, gameFrame, durationSec: Math.floor(gameFrame / 30),
+    teamCount: units.length, extra: { units, ...(campaign ? { campaign } : {}) },
+    ...(counter(customUnitsBuiltCount) ? { customUnitsBuiltCount } : {}),
+  };
+}
+
 export function parseLuaTelemetryMessage(
   data: string,
   defaultGameMode: CustomGameMode,
@@ -560,6 +591,12 @@ export function parseLuaTelemetryMessage(
   const gameMode = isCustomGameMode(rawGameMode) ? rawGameMode : defaultGameMode;
   // Reverse TD has no client snapshot. Only the engine decides the winner.
   if (gameMode === 'rtd' || defaultGameMode === 'rtd') return null;
+  const campaign = campaignForMode(defaultGameMode);
+  if (campaign || campaignForMode(gameMode)) {
+    return campaign && rawGameMode === campaign.mode
+      ? parseCampaignReport(campaign, parsed, nowIso ?? new Date().toISOString())
+      : null;
+  }
   if (gameMode === 'glasswake' || defaultGameMode === 'glasswake') {
     return gameMode === defaultGameMode
       ? parseGlasswakeReport(parsed, nowIso ?? new Date().toISOString())
@@ -1097,6 +1134,12 @@ export class MatchReportingSession {
         return { kind: 'telemetry', accepted: false };
       }
 
+      // A late unit-only GameOver packet must not erase stage timing data.
+      // Merge before deduplication so an equivalent retransmit is ignored.
+      if (campaignForMode(snapshot.gameMode) && snapshot.extra && !snapshot.extra.campaign &&
+          this.latestTelemetry?.extra?.campaign) {
+        snapshot.extra.campaign = this.latestTelemetry.extra.campaign;
+      }
       const { updatedAt: _omitUpdatedAt, ...dedupBody } = snapshot;
       const payloadHash = crypto
         .createHash('sha256')
@@ -1177,12 +1220,15 @@ export class MatchReportingSession {
       const versus = this.metadata.modOptions?.rtd_style === 'versus';
       result = !effectiveWinningAllyTeams.length ? 'draw'
         : versus || effectiveWinningAllyTeams.includes(0) ? 'victory' : 'defeat';
+    } else if (campaignForMode(this.metadata.gameMode) && this.gameOver) {
+      result = effectiveWinningAllyTeams.length !== 1 ? 'draw'
+        : effectiveWinningAllyTeams[0] === 0 ? 'victory' : 'defeat';
     } else if (
       (this.metadata.gameMode === 'siege' || this.metadata.gameMode === 'scav' ||
         this.metadata.gameMode === 'glasswake') &&
       this.gameOver && effectiveWinningAllyTeams.length
     ) {
-      // These survival modes put the defenders on alliance zero.
+      // Co-op players are always on alliance zero.
       result = effectiveWinningAllyTeams.includes(0) ? 'victory' : 'defeat';
     } else if (
       rawTelemetryOutcome === 'victory' ||
@@ -1212,7 +1258,8 @@ export class MatchReportingSession {
     }
 
     // Keep the archived winner and metrics consistent with the engine result.
-    const winner = (this.metadata.gameMode === 'siege' || this.metadata.gameMode === 'rtd') &&
+    const winner = (this.metadata.gameMode === 'siege' || this.metadata.gameMode === 'rtd' ||
+        campaignForMode(this.metadata.gameMode)) &&
         effectiveWinningAllyTeams.length === 1
       ? effectiveWinningAllyTeams[0]
       : telemetryWinner;
@@ -1241,6 +1288,15 @@ export class MatchReportingSession {
     outcome: MatchArchiveOutcome,
     durationSec: number,
   ): string {
+    const campaign = campaignForMode(this.metadata.gameMode);
+    if (campaign) {
+      const index = campaign.missions.findIndex(id => id === this.metadata.modOptions?.[campaign.missionOption]);
+      const mission = index < 0 ? campaign.title
+        : `Mission ${index + 1} · ${campaign.missionTitles[index]}`;
+      const label = outcome.result === 'victory' ? 'Victory'
+        : outcome.result === 'defeat' ? 'Defeat' : outcome.result === 'draw' ? 'Draw' : 'Ended';
+      return `${mission} · ${label} · ${formatMatchClock(durationSec)}`;
+    }
     if (this.metadata.gameMode === 'rtd') {
       const versus = this.metadata.modOptions?.rtd_style === 'versus';
       const label = outcome.result === 'victory'

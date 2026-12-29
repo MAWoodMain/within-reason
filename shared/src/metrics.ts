@@ -48,6 +48,33 @@ export function evaluateTdStandardRules(
   return modifiers;
 }
 
+/** One row per mission and joined crew size. Unit totals exclude enemies.
+ * Rates and match times use decided games only. Missing samples stay missing. */
+export interface CampaignMetrics {
+  campaignId: string;
+  mode: string;
+  mission: string;
+  players: number;
+  plays: number;
+  victories: number;
+  defeats: number;
+  unfinished: number;
+  winRate: number | null;
+  medianDurationSec: number | null;
+  commandersLost: number;
+  resigned: number;
+  stageSamples: number;
+  stages: {
+    stage: number;
+    reached: number;
+    completed: number;
+    medianSeconds: number | null;
+  }[];
+  unitSamples: number;
+  builds: number;
+  losses: number;
+}
+
 export interface MetricsOverviewResponse {
   totalPlayers: number;
   active7: number;
@@ -56,6 +83,7 @@ export interface MetricsOverviewResponse {
   modes: { mode: string; matches: number }[];
   maps: MetricCount[];
   versions: { mode: string; version: string }[];
+  campaigns: CampaignMetrics[];
 }
 export interface MetricCount {
   name: string;

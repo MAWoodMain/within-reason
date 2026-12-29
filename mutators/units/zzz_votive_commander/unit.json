@@ -6,6 +6,6 @@
   "group": "Factions",
   "description": "Choose the High Cantor in the pregame faction picker. Lead 92 units and buildings, including armored infantry, the Psionic Choir, cathedral ships and the giant walkers of the Basilica.",
   "author": "Within Reason",
-  "modes": ["standard", "siege", "glasswake", "scav"],
+  "modes": ["standard", "siege", "glasswake", "scav", "lasttoll"],
   "tags": ["faction", "commander", "votive"]
 }

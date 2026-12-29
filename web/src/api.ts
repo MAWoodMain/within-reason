@@ -1109,10 +1109,10 @@ async function metricsRequest<T>(
   });
   return parseJsonResponse<T>(res);
 }
-export const fetchAdminMetricsOverview = (days = 30) =>
+export const fetchAdminMetricsOverview = (days = 30, packVersion?: string | null) =>
   metricsRequest<import('@within-reason/shared').MetricsOverviewResponse>(
     'overview',
-    new URLSearchParams({ days: String(days) }),
+    new URLSearchParams({ days: String(days), ...(packVersion ? { packVersion } : {}) }),
   );
 export const fetchAdminMetricsPlayers = (q: URLSearchParams) =>
   metricsRequest<import('@within-reason/shared').MetricsPlayersResponse>(

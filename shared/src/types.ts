@@ -1,11 +1,19 @@
 export type RoomMode = 'custom' | 'resume';
-export const CUSTOM_GAME_MODES = ['standard', 'moba', 'td', 'scav', 'glasswake', 'siege', 'rtd'] as const;
+export const CUSTOM_GAME_MODES = ['standard', 'moba', 'td', 'scav', 'glasswake', 'siege', 'rtd', 'lasttoll'] as const;
 export type CustomGameMode = (typeof CUSTOM_GAME_MODES)[number];
 
 export function isCustomGameMode(value: unknown): value is CustomGameMode {
   return CUSTOM_GAME_MODES.some(mode => mode === value);
 }
 
+export const LAST_TOLL_MODE_PACK_ID = 'lasttoll';
+export const LAST_TOLL_COMMANDER_ID = 'zzz_votive_commander';
+export const LAST_TOLL_MAX_PLAYERS = 2;
+export const LAST_TOLL_MISSIONS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+export const LAST_TOLL_TITLES = [
+  'Present', 'Return fares', 'Below the line', 'Draught marks', 'Twenty seconds of quiet',
+  'The school run', 'Please acknowledge receipt', 'The last pour', 'Someone to take nights',
+] as const;
 export const GLASSWAKE_MODE_PACK_ID = 'glasswake';
 export const GLASSWAKE_DIFFICULTIES = ['calm', 'surge', 'tempest'] as const;
 export const GLASSWAKE_WAVES = ['6', '10', '14'] as const;
@@ -81,7 +89,7 @@ export function isFactionCommander(id: string): boolean {
 }
 
 export function supportsExtraFactions(mode: CustomGameMode = 'standard'): boolean {
-  return mode === 'standard' || mode === 'scav' || mode === 'siege' || mode === 'glasswake';
+  return mode === 'standard' || mode === 'scav' || mode === 'siege' || mode === 'glasswake' || mode === 'lasttoll';
 }
 
 export function enabledFactions(lobby: CustomLobbyConfig) {
@@ -257,6 +265,8 @@ export interface MutatorCatalogResponse {
 }
 
 export interface CustomLobbyConfig {
+  /** Party limit, expressed as the number of playable missions. */
+  campaignUnlocked?: number;
   title: string;
   engineVersion: string;
   gameType: string;
@@ -677,6 +687,8 @@ export interface MatchTelemetry {
 }
 
 export interface RoomState {
+  /** Private to the receiving member. Never persist in the shared lobby. */
+  campaignCompleted?: number;
   roomId: string;
   title: string;
   mode: RoomMode;
@@ -715,6 +727,8 @@ export type PublicRoomStatus =
   | 'error';
 
 export interface PublicRoomSummary {
+  /** One-based mission position in the campaign. */
+  campaignMission?: number;
   roomId: string;
   title: string;
   mode: RoomMode;
@@ -740,7 +754,7 @@ export interface BrowserRoomMembershipSummary {
 }
 
 export interface PublicRoomsListResponse {
-  access?: Pick<PlayerAccount, 'id' | 'can_host' | 'admin'> | null;
+  access?: Pick<PlayerAccount, 'id' | 'can_host' | 'admin' | 'campaignProgress'> | null;
   capacity: ServerCapacityInfo;
   rooms: PublicRoomSummary[];
   memberships: Record<string, BrowserRoomMembershipSummary>;
@@ -1288,6 +1302,8 @@ export type ServerWsMessage =
 
 /** Private account data. Never include in room state, player stats or launch scripts. */
 export interface PlayerAccount {
+  /** Number of completed missions from the start of each story, keyed by campaign ID. */
+  campaignProgress?: Record<string, number>;
   id: string;
   email: string;
   name: string;

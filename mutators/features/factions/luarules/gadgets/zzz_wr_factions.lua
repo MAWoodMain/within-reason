@@ -36,7 +36,13 @@ function gadget:Initialize()
     end
     for _, team in ipairs(Spring.GetTeamList()) do
         local _, _, _, ai, side = Spring.GetTeamInfo(team, false)
-        if not ai and team ~= Spring.GetGaiaTeamID() then
+        local forced = GG and GG.wrForcedStartUnits and GG.wrForcedStartUnits[team]
+        if forced then
+            -- The mission owns this choice, including allied NullAI seats.
+            -- BAR still spawns exactly one commander through its normal path.
+            selectCommander(team, forced)
+            Spring.SetTeamRulesParam(team, "validStartUnits", tostring(forced))
+        elseif not ai and team ~= Spring.GetGaiaTeamID() then
             local def = UnitDefNames[Spring.GetSideData(side)] or shortened[side:lower()]
             -- BAR replaces unrecognized commanders with a random stock one
             -- during Initialize. Restore the lobby choice before GameStart.

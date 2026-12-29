@@ -123,6 +123,7 @@ COPY web/index.html web/code-signing.html ./web/
 COPY desktop/package.json ./desktop/package.json
 COPY web/public ./web/public
 COPY web/src ./web/src
+COPY maps/last-toll/*.webp ./maps/last-toll/
 COPY mutators/units ./mutators/units
 COPY mutators/tower-defense/sounds/skyfair ./mutators/tower-defense/sounds/skyfair
 COPY mutators/glasswake/unitpics ./mutators/glasswake/unitpics
@@ -173,6 +174,7 @@ COPY --from=node-builder /app/web/dist ./web/dist
 COPY ai-worker/LuaUI/Widgets/within_reason_ai_worker.lua ./ai-worker/LuaUI/Widgets/within_reason_ai_worker.lua
 COPY mutators ./mutators
 COPY maps/whaletail-pier/*.sd7 ./maps/whaletail-pier/
+COPY maps/last-toll/*.sd7 ./maps/last-toll/
 COPY --from=engine-builder /build/spring-dedicated ./engine-patch/build/spring-dedicated
 COPY --from=launcher-builder /out/ ./launcher/dist/
 COPY --from=recoil-stock /opt/bar-engine /opt/bar-engine

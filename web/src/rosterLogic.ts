@@ -1,10 +1,12 @@
 import {
+  campaignForMode,
   GLASSWAKE_MAX_PLAYERS,
+  LAST_TOLL_MAX_PLAYERS,
   RTD_MAX_PLAYERS,
   TD_VERSUS_MIN_PLAYERS,
   TD_VERSUS_MAX_PLAYERS,
 } from '@within-reason/shared';
-import { isGlasswakeRoom, isRtdRoom } from './customLobbyLogic.js';
+import { isGlasswakeRoom, isLastTollRoom, isRtdRoom } from './customLobbyLogic.js';
 
 import type {
   MatchStatus,
@@ -612,6 +614,7 @@ export function getMatchStartReadiness(
   const versus = state.mode === 'custom' && state.customLobby?.gameMode === 'td' &&
     state.customLobby.modOptions.td_variant === 'versus';
   const glasswake = isGlasswakeRoom(state);
+  const lastToll = isLastTollRoom(state);
   const rtd = isRtdRoom(state);
   const rtdMin = state.customLobby?.modOptions.rtd_style === 'versus' ? 2 : 1;
   const siege = state.mode === 'custom' && state.customLobby?.gameMode === 'siege';
@@ -622,6 +625,8 @@ export function getMatchStartReadiness(
   let hasParticipants: boolean;
   if (rtd) {
     hasParticipants = !aiSlotCount && players >= rtdMin && players <= RTD_MAX_PLAYERS;
+  } else if (lastToll) {
+    hasParticipants = players > 0 && players <= LAST_TOLL_MAX_PLAYERS;
   } else if (glasswake) {
     hasParticipants = players > 0 && players <= GLASSWAKE_MAX_PLAYERS;
   } else if (versus) {
@@ -632,11 +637,15 @@ export function getMatchStartReadiness(
     hasParticipants = claimedMembers.length > 0 || aiSlotCount > 0;
   }
 
-  const disconnectedPlayer = (versus || siege || (rtd && players > 1)) &&
+  const disconnectedPlayer = (versus || siege || lastToll || (rtd && players > 1)) &&
     seatedPlayerMembers.some((member) => !member.connected);
   const allPlayersReady = !disconnectedPlayer && readyPlayerCount === players;
   const activeMatch = isMatchStatusActive(state.matchStatus);
-  const canStart = isHost && !activeMatch && hasParticipants && allPlayersReady;
+  const custom = state.customLobby;
+  const campaign = campaignForMode(custom?.gameMode);
+  const partyLocked = campaign && custom?.campaignUnlocked !== undefined &&
+    !campaign.missions.slice(0, custom.campaignUnlocked).includes(custom.modOptions[campaign.missionOption]);
+  const canStart = isHost && !activeMatch && !partyLocked && hasParticipants && allPlayersReady;
 
   const me =
     currentMemberId !== null
@@ -651,8 +660,11 @@ export function getMatchStartReadiness(
 
   let startDisabledReason = '';
   if (isHost && !activeMatch && !canStart) {
-    if (!hasParticipants) {
+    if (partyLocked) {
+      startDisabledReason = 'Choose a mission unlocked by the host and every commander';
+    } else if (!hasParticipants) {
       if (rtd) startDisabledReason = `Reverse Tower Defense requires ${rtdMin}–${RTD_MAX_PLAYERS} players`;
+      else if (lastToll) startDisabledReason = `Last Toll requires 1–${LAST_TOLL_MAX_PLAYERS} players`;
       else if (glasswake) startDisabledReason = `Glasswake requires 1–${GLASSWAKE_MAX_PLAYERS} defenders`;
       else if (scav) startDisabledReason = 'Scavenger Siege needs at least one defender';
       else if (siege) startDisabledReason = 'Hell Raptors requires at least one defender';
@@ -660,6 +672,7 @@ export function getMatchStartReadiness(
       else startDisabledReason = 'Claim a slot or assign AI first';
     } else if (disconnectedPlayer) {
       startDisabledReason = rtd ? 'All Reverse Tower Defense players must be connected to start'
+        : lastToll ? 'All Last Toll players must be connected to start'
         : siege ? 'All Hell Raptors defenders must be connected to start'
         : 'All Versus defenders must be connected to start';
     } else if (me && meIsSeatedPlayer && !me.ready) {

@@ -22,6 +22,7 @@ export interface CustomScriptTeamSpec {
   rgbColor: [number, number, number];
   side: FactionChoice;
   handicap: number; // 0..100
+  startPos?: { x: number; z: number }; // Fixed campaign coordinates in elmos.
 }
 
 export interface CustomScriptAiSpec {
@@ -230,6 +231,10 @@ export function generateCustomStartScript(
   const teamIds = new Set<number>();
   for (const team of input.teams) {
     assertNonNegInt(team.teamId, 'teamId');
+    if (team.startPos) {
+      assertNonNegInt(team.startPos.x, 'StartPosX');
+      assertNonNegInt(team.startPos.z, 'StartPosZ');
+    }
     if (teamIds.has(team.teamId)) {
       throw new Error(`Duplicate teamId: ${team.teamId}`);
     }
@@ -400,6 +405,10 @@ export function generateCustomStartScript(
     lines.push(`        RGBColor=${formatRgbColor(team.rgbColor)};`);
     lines.push(`        Side=${sanitizeTdfValue(team.side)};`);
     lines.push(`        Handicap=${formatHandicap(team.handicap)};`);
+    if (team.startPos) {
+      lines.push(`        StartPosX=${team.startPos.x};`);
+      lines.push(`        StartPosZ=${team.startPos.z};`);
+    }
     lines.push('    }');
   }
 

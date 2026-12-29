@@ -12,7 +12,7 @@ Six hundred years ago, only the first bell rang.
 
 **The Order of the Last Toll** is a playable faction in [Within Reason](../README.md#custom-factions). Take command of the descendants of a foundry crew who survived a siege and are still waiting for permission to clock out. Their 92 units and buildings include armored furnace workers, a choir that can call down lightning and a battleship with a cathedral on its back.
 
-[Origins](#the-first-bell) · [The Psionic Choir](#the-children-of-the-bell) · [The Sacred Armor](#the-sacred-armor) · [Your first match](#your-first-match) · [Recruitment poster](posters/order-of-the-last-toll-poster.png)
+[Origins](#the-first-bell) · [The Psionic Choir](#the-children-of-the-bell) · [The Sacred Armor](#the-sacred-armor) · [🔔 Play the campaign](#the-forty-first-answer) · [Your first match](#your-first-match) · [Recruitment poster](posters/order-of-the-last-toll-poster.png)
 
 <p align="center">
   <a href="posters/order-of-the-last-toll-poster.png"><img src="posters/order-of-the-last-toll-poster.png" width="440" alt="The High Cantor marches beneath the command bell with an Augur and the workers of Saint Vesper. We serve until the last bell calls."></a>
@@ -173,6 +173,42 @@ The notification has never been opened. To do so requires the password of Forema
 > ***WE SERVE UNTIL THE LAST BELL CALLS.***
 
 ---
+
+## The Forty-First Answer
+
+When Deacon Mara Venn takes roll call at Muster Yard, forty workers answer. Then a spare suit picks up a wrench and walks out of the bay.
+
+Follow the suit across Mercy Basin in **nine missions for one or two players**. Each mission has its own map, a unit and a building unique to that chapter. You’ll have to get a locomotive across a gorge, bring a harbor online under fire and fly a rescue plane into a school cut off by enemy guns.
+
+### Start the campaign
+
+Each player needs [launcher 0.5.0 or later](../README.md#join-a-match). Choose **Create lobby → Last Toll** and pick **01 · Present** under **Mission**. Start alone or invite a friend. If you’re watching from the lobby and have the mission unlocked, choose **Join the Order** to take an open seat.
+
+The mission sets the map, starting positions and enemies. Both players start as the Order, each with a High Cantor and a separate base. Either player can complete the shared orders. Keep at least one High Cantor alive.
+
+[Preview the mission selector](images/last-toll/mission-selector.png) · [See the opening scene](images/last-toll/muster-yard-opening.webp) · [See the maps](../maps/last-toll/README.md) · [Meet the campaign units](images/last-toll/campaign-cast.jpg)
+
+### Unlocking missions
+
+On servers with accounts, everyone starts with **01 · Present**. Win it to unlock **02 · Return fares**. Every victory on a new chapter unlocks the next one for each commander still connected to the game at victory. If you disconnect, rejoin before the match ends. You can retry a defeat or replay an earlier mission without losing progress.
+
+Check **Your progress** for your completion count. The **Mission** list marks completed chapters with a check and tells you which victory opens each locked chapter. Between matches, the host or an editor can use **Next mission →** when available or select an earlier chapter. Changing missions resets **Ready** for the group.
+
+The host and every commander must have the selected mission unlocked. If you’ve reached mission five and your friend has reached mission three, play mission three together. A win opens mission four for your friend and leaves mission five open for you. Spectators can watch locked missions but earn no credit for watching.
+
+Sign in to the same account on the same server to continue. Earlier wins from before the server started tracking progress don’t unlock missions. Servers without accounts keep all nine missions available from the start.
+
+### Getting through Muster Yard
+
+![The west yard is lit. The gold diamond marks where to build next, and the orange warning shows a raid approaching from the northwest.](images/last-toll/muster-yard-gameplay.webp)
+
+1. **Get the suit moving.** Build a Tithe on a metal spot, a Solar Shrine and a Chapel. Use your High Cantor or train a Deacon to repair Forty-One.
+2. **Light both yards.** Follow the numbered diamonds on the battlefield and minimap. Select a site in the orders panel and use **Locate** to center the camera. **Ping** highlights it for your partner. Build a Solar Shrine inside each marked ring.
+3. **Hold the Freight Lift.** Send ground troops to the platform and clear the enemy out of the ring. If the count stops, check for raiders. In co-op, one player can guard the lift while the other intercepts the next wave.
+
+Drag the orders panel by its heading to move it. When a raid warning appears, select it to see the approach. If you missed a line during combat, open the dialogue log.
+
+[Full story and cast](ORDER_CAMPAIGN.md) · [Mission scripts](ORDER_CAMPAIGN_MISSIONS.md) · [Battlefields and special units](ORDER_CAMPAIGN_PRODUCTION.md) · **All three contain spoilers.**
 
 ## Your first match
 
