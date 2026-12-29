@@ -57,7 +57,7 @@ Listen for the [ballast valves](../mutators/units/zzz_pelagic_commander/sounds/z
 
 **The Continental Shelf.** Launch this carrier from a Leviathan Gantry in water at least 34 units deep. Choose a unit from its build menu and place the order in open water nearby. The carrier also launches up to four Shrimp fighters, one every eight seconds at 300 energy each. They guard the carrier automatically and go down with it.
 
-**The Abyssal Cannon.** The Architect can sink this gun into the seabed or anchor it on land. Give it a spotter and reserve 12,000 energy per shot. A single Hadal Core can replenish that in twelve seconds if its full output is available. Shield your industry with a Stormbreak and remember to stockpile interceptors.
+**[The Abyssal Cannon](../mutators/units/zzz_pelagic_commander/sounds/weapons/zzz_pelagic_abyssal.wav).** The Architect can sink this gun into the seabed or anchor it on land. Give it a spotter and reserve 12,000 energy per shot. A single Hadal Core can replenish that in twelve seconds if its full output is available. Shield your industry with a Stormbreak and remember to stockpile interceptors.
 
 ![The Angler, False Light, Dreadnought, Continental Shelf and Abyssal Cannon](../mutators/units/zzz_pelagic_commander/source/ocean.jpg)
 

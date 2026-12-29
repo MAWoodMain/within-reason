@@ -203,6 +203,7 @@ it.each([
     'scripts/zzz_pelagic.lua', 'scripts/zzz_pelagic_converter.cob',
     'sounds/zzz_pelagic_select.wav', 'sounds/zzz_pelagic_dive.wav',
     'sounds/weapons/zzz_pelagic_torpedo.wav', 'sounds/weapons/zzz_pelagic_heavy.wav',
+    'sounds/weapons/zzz_pelagic_abyssal.wav',
   ]) {
     expect(paths.includes(file), file).toBe(pelagic);
   }

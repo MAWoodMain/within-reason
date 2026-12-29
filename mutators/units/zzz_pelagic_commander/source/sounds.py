@@ -171,6 +171,23 @@ def weapons():
         cue.jet(.094*size, 570, 4300, .089*size, .21)
         cue.save(weapon=True, echo=.08*size)
 
+    # The Abyssal Cannon opens two valves before the main reservoir empties.
+    # A steel ring and a delayed bubble collapse carry beyond the first blast.
+    cue = Cue('abyssal', 2.38)
+    cue.piston(0, 164, .72)
+    cue.piston(.039, 109, .67)
+    cue.jet(.011, 900, 6200, .084, .32, .039)
+    cue.jet(.072, 420, 8100, .047, .71)
+    cue.jet(.076, 97, 1560, .16, .63)
+    cue.jet(.081, 34, 152, .42, .56)
+    cue.pulse(.073, 46, .32, .96, 338, .036)
+    for pitch, level in [(154, .31), (391, .18), (915, .074)]:
+        cue.pulse(.078, pitch, .37, level, pitch * .21, .11)
+    cue.jet(.46, 280, 2800, .23, .14, .053)
+    cue.pulse(.51, 59, .19, .52, 112, .045)
+    cue.bubbles(.51, .95, 74)
+    cue.save(weapon=True, echo=.206, rms=.075)
+
     cue = Cue('impact', 1.03)
     cue.jet(0, 420, 7000, .042, .51)
     cue.jet(.01, 53, 630, .166, .62)
@@ -180,7 +197,7 @@ def weapons():
         delay = cue.random.uniform(.04, .58)
         cue.jet(delay, 340, 5170, .017, .09 * (1-delay))
     # Recoil resolves impact sounds directly under sounds/ in headless mode.
-    cue.save(echo=.112)
+    cue.save(echo=.112, rms=.057)
 
 
 if __name__ == '__main__':

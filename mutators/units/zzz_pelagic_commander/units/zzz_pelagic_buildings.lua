@@ -166,7 +166,7 @@ shell.name, shell.range, shell.reloadtime = "Abyssal pressure shell", 6500, 19
 shell.waterweapon, shell.firesubmersed = true, true
 shell.energypershot, shell.areaofeffect, shell.accuracy = 12000, 240, 340
 shell.weaponvelocity, shell.size, shell.rgbcolor = 1080, 7, "0.3 0.85 1"
-shell.soundstart, shell.soundhit = prefix .. "heavy", prefix .. "impact"
+shell.soundstart, shell.soundhit = prefix .. "abyssal", prefix .. "impact"
 shell.damage = { default = 4800, shields = 2400, subs = 1500, vtol = 0 }
 
 return defs
