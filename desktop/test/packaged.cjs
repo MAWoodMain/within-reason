@@ -72,7 +72,7 @@ async function smoke() {
     const state = await app.evaluate(async ({ BrowserWindow }) => {
       const view = BrowserWindow.getAllWindows()[0].contentView.children[0];
       return view.webContents.executeJavaScript(
-        '[document.title, typeof window.desktop, typeof window.require, navigator.userAgent.includes("WithinReasonDesktop/1"), document.cookie]'
+        '[document.title, typeof window.desktop, typeof window.require, navigator.userAgent.includes("WithinReasonDesktop/1 WithinReasonFeatures/mode-profiles-v2 WithinReasonFeatures/lasttoll-maps"), document.cookie]'
       );
     });
     assert.deepEqual(state, ['Lobby', 'undefined', 'undefined', true, '']);

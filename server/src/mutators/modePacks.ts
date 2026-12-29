@@ -1,13 +1,10 @@
-import { type CustomGameMode, GLASSWAKE_MODE_PACK_ID, LAST_TOLL_MODE_PACK_ID, RTD_MODE_PACK_ID, SCAV_MODE_PACK_ID, SIEGE_MODE_PACK_ID, TD_MODE_PACK_ID } from '@within-reason/shared';
-import { MOBA_MODE_PACK_ID } from '../rooms/roomManager.js';
+import { CUSTOM_GAME_MODES, GAME_MODES, type CustomGameMode } from '@within-reason/shared';
 
-export const MODE_PACK_IDS: Record<CustomGameMode, string | null> = {
-  standard: null,
-  moba: MOBA_MODE_PACK_ID,
-  td: TD_MODE_PACK_ID,
-  rtd: RTD_MODE_PACK_ID,
-  scav: SCAV_MODE_PACK_ID,
-  siege: SIEGE_MODE_PACK_ID,
-  glasswake: GLASSWAKE_MODE_PACK_ID,
-  lasttoll: LAST_TOLL_MODE_PACK_ID,
-};
+export const MODE_PACK_IDS = Object.fromEntries(
+  CUSTOM_GAME_MODES.map(mode => [mode, GAME_MODES[mode].packId]),
+) as Record<CustomGameMode, string | null>;
+
+/** Unregistered packs have no implicit game mode. */
+export function modeForPack(packId?: string): CustomGameMode | undefined {
+  return CUSTOM_GAME_MODES.find(mode => MODE_PACK_IDS[mode] === packId);
+}

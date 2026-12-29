@@ -1,21 +1,6 @@
-import { isFactionCommander, LAST_TOLL_COMMANDER_ID } from './types.js';
-import type { BarMutatorUnitSummary, CustomGameMode, ModOptionSchema, ModOptionSection } from './types.js';
+import type { ModOptionSchema, ModOptionSection } from './contracts/catalog.js';
 
 export const SCAV_MODE_PACK_ID = 'scavenger-siege';
-
-export function isUnitEnabledForMode(
-  unit: Pick<BarMutatorUnitSummary, 'modes'> & { id?: string },
-  gameMode: CustomGameMode,
-): boolean {
-  if (gameMode === 'rtd') return false;
-  const modes = unit.modes ?? ['standard'];
-  if (gameMode === 'lasttoll') return unit.id === LAST_TOLL_COMMANDER_ID && modes.includes(gameMode);
-  // These modes allow complete factions only, never standalone unit additions.
-  if (gameMode === 'siege' || gameMode === 'glasswake') {
-    return !!unit.id && isFactionCommander(unit.id) && modes.includes(gameMode);
-  }
-  return modes.includes(gameMode) || (gameMode === 'scav' && modes.includes('standard'));
-}
 
 export const SCAV_SECTIONS: readonly ModOptionSection[] = [
   { key: 'waves', name: 'Invasion', desc: 'Set the pace and size of regular Scavenger waves.' },

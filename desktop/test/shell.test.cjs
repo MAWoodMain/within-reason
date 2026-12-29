@@ -11,6 +11,20 @@ const { binaryPath, run } = require('../lib/launcher.cjs');
 const server = 'https://example.org';
 const uri = 'within-reason://join?server=https%3A%2F%2Fexample.org&room=1234abcd5678&token=' + 'a'.repeat(48);
 
+test('Desktop settings cover every shipped mode pack and keep distinct profile files', () => {
+  const profiles = require('../../launcher/internal/launch/settings-profiles.json');
+  const root = path.resolve(__dirname, '../../mutators');
+  const modes = fs.readdirSync(root)
+    .map(dir => path.join(root, dir, 'pack.json')).filter(file => fs.existsSync(file))
+    .map(file => JSON.parse(fs.readFileSync(file, 'utf8'))).filter(pack => pack.kind === 'mode');
+  assert.deepEqual(profiles.map(profile => profile.pack || '').sort(), ['', ...modes.map(pack => pack.id)].sort());
+  assert.equal(new Set(profiles.map(profile => profile.id)).size, profiles.length);
+  for (const {id, label} of profiles) {
+    assert.match(id, /^[a-z0-9]+$/);
+    assert.ok(label.trim());
+  }
+});
+
 test('a server selection is a canonical HTTPS origin or local development server', () => {
   assert.equal(originOf('https://Example.ORG:443/'), server);
   assert.equal(originOf('http://127.0.0.1:5100'), 'http://127.0.0.1:5100');

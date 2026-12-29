@@ -1,5 +1,7 @@
 import {
   campaignForMode,
+  GAME_MODES,
+  isMatchStatusActive,
   GLASSWAKE_MAX_PLAYERS,
   LAST_TOLL_MAX_PLAYERS,
   RTD_MAX_PLAYERS,
@@ -312,14 +314,7 @@ export function buildInviteUrl(origin: string, roomId: string): string {
   return `${normalized}/room/${encodeURIComponent(roomId)}`;
 }
 
-export function isMatchStatusActive(status: MatchStatus): boolean {
-  return (
-    status === 'WAITING_FOR_CLIENTS' ||
-    status === 'REPLAYING_DEMO' ||
-    status === 'SYNC_BARRIER' ||
-    status === 'LIVE'
-  );
-}
+export { isMatchStatusActive };
 
 export function isServerDownloadingAssets(
   matchStatus: MatchStatus,
@@ -632,7 +627,8 @@ export function getMatchStartReadiness(
   } else if (versus) {
     hasParticipants = players >= TD_VERSUS_MIN_PLAYERS && players <= TD_VERSUS_MAX_PLAYERS;
   } else if (requiresNonSpecParticipant) {
-    hasParticipants = players > 0 || (!scav && !siege && aiSlotCount > 0);
+    const mode = state.customLobby?.gameMode ?? 'standard';
+    hasParticipants = players > 0 || (GAME_MODES[mode].allowsAi && aiSlotCount > 0);
   } else {
     hasParticipants = claimedMembers.length > 0 || aiSlotCount > 0;
   }

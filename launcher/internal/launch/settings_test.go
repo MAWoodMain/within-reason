@@ -14,6 +14,7 @@ func TestSettingsModes(t *testing.T) {
 		"raptor-siege": "siege", "raptor-siege-plus-123": "siege",
 		"reverse-td": "rtd", "reverse-td-invalid": "standard",
 		"glasswake": "glasswake", "glasswake-invalid": "standard",
+		"scavenger-siege": "scav", "scavenger-siege-plus-abc": "scav", "lasttoll": "lasttoll",
 		"tower-defense": "td", "tower-defense-plus-123": "td", "moba-rift": "moba", "moba-rift-plus-abc": "moba",
 		"tower-defense-invalid": "standard", "custom-units": "standard", "../../": "standard",
 	} {
@@ -113,6 +114,23 @@ func TestGameSettingsLifecycle(t *testing.T) {
 	next := t.TempDir()
 	start(next, "siege")
 	check(next, widgetFile("siege", false), "siege HUD")
+	for _, mode := range []string{"scav", "lasttoll"} {
+		dir := t.TempDir()
+		finish = start(dir, mode)
+		check(dir, "uikeys.txt", "regular")
+		write(dir, "uikeys.txt", mode+" keys")
+		finish()
+	}
+	for _, mode := range []string{"scav", "lasttoll"} {
+		dir := t.TempDir()
+		start(dir, mode)
+		check(dir, "uikeys.txt", mode+" keys")
+		if err := ImportSettings(bar, mode); err != nil {
+			t.Fatal(err)
+		}
+		start(dir, mode)
+		check(dir, "uikeys.txt", "bar")
+	}
 	start(offline, "standard")
 	check(offline, "uikeys.txt", "regular")
 	set("off")

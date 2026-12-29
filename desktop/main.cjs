@@ -162,7 +162,7 @@ async function connect(input) {
   online = view;
   const contents = view.webContents;
   secure(contents, server);
-  contents.setUserAgent(contents.getUserAgent() + ' WithinReasonDesktop/1');
+  contents.setUserAgent(contents.getUserAgent() + ' WithinReasonDesktop/1 WithinReasonFeatures/mode-profiles-v2 WithinReasonFeatures/lasttoll-maps');
   const failure = () => {
     if (online === view) showHome('Could not reach the lobby. Check your server address or play offline.');
   };
@@ -248,7 +248,7 @@ async function openSettings(page = 'game') {
 
 async function importSettings(source, target) {
   available();
-  if (!['global','standard','td','rtd','moba','siege','glasswake'].includes(target)) throw Error('Invalid profile.');
+  if (target !== 'global' && !bundled.profiles.some(profile => profile.id === target)) throw Error('Invalid profile.');
   let dir;
   if (source === null) {
     const { canceled, filePaths } = await dialog.showOpenDialog(settingsWindow, {
@@ -276,7 +276,7 @@ function local(channel, handler) {
 
 function bind() {
   local('status', () => ({ origin, defaultOrigin, official: bundled.official, error, registered: registered(app), addresses: lan.addresses(),
-    version: app.getVersion(), ...details() }));
+    version: app.getVersion(), profiles: bundled.profiles, ...details() }));
   local('settings', openSettings);
   local('scope', value => {
     if (value === undefined) return run(binary, ['settings']);

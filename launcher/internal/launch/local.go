@@ -1,7 +1,6 @@
 package launch
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -123,49 +122,34 @@ func safeValue(v string) bool {
 	return v != "" && len(v) <= 255 && !strings.ContainsAny(v, ";{}[]\"/\\") && strings.IndexFunc(v, unicode.IsControl) < 0
 }
 
-// Parse only known fields in Recoil's tab-indented archive cache. Never
-// execute the Lua or accept absolute paths from archive metadata.
+// Offline discovery only considers archives inside the selected installation.
 func (c LocalCatalog) readIndex(r io.Reader) (LocalCatalog, error) {
-	var archive, name, kind string
 	var latest time.Time
-	scan := bufio.NewScanner(r)
-	scan.Buffer(nil, 1024*1024)
-	for scan.Scan() {
-		line := strings.TrimSuffix(scan.Text(), "\r")
-		key, value, _ := strings.Cut(line, " = ")
-		value = strings.Trim(strings.TrimSuffix(value, ","), "\"")
-		switch key {
-		case "\t\t\tname":
-			archive, name, kind = value, "", ""
-		case "\t\t\t\tname":
-			name = value
-		case "\t\t\t\tmodtype":
-			kind = value
-		case "\t\t},":
-			if !safeValue(archive) || !safeValue(name) || !filepath.IsLocal(archive) || filepath.Base(archive) != archive {
-				continue
-			}
-			folder := "maps"
-			if kind == "1" && strings.HasPrefix(name, "Beyond All Reason ") {
-				folder = "games"
-				if strings.EqualFold(filepath.Ext(archive), ".sdp") {
-					folder = "packages"
-				}
-			} else if kind != "3" {
-				continue
-			}
-			stat, err := os.Stat(filepath.Join(c.install.DataDir, folder, archive))
-			if err != nil || !stat.Mode().IsRegular() {
-				continue
-			}
-			if kind == "3" {
-				c.Maps = append(c.Maps, name)
-			} else if stat.ModTime().After(latest) {
-				latest, c.Game = stat.ModTime(), name
-			}
+	err := scanArchiveCache(r, func(entry archiveEntry) bool {
+		if !safeValue(entry.name) || !safeValue(entry.file) || !filepath.IsLocal(entry.file) || filepath.Base(entry.file) != entry.file {
+			return false
 		}
-	}
-	if err := scan.Err(); err != nil {
+		folder := "maps"
+		if entry.kind == "1" && strings.HasPrefix(entry.name, "Beyond All Reason ") {
+			folder = "games"
+			if strings.EqualFold(filepath.Ext(entry.file), ".sdp") {
+				folder = "packages"
+			}
+		} else if entry.kind != "3" {
+			return false
+		}
+		stat, err := os.Stat(filepath.Join(c.install.DataDir, folder, entry.file))
+		if err != nil || !stat.Mode().IsRegular() {
+			return false
+		}
+		if entry.kind == "3" {
+			c.Maps = append(c.Maps, entry.name)
+		} else if stat.ModTime().After(latest) {
+			latest, c.Game = stat.ModTime(), entry.name
+		}
+		return false
+	})
+	if err != nil {
 		return c, err
 	}
 	if c.Game == "" {

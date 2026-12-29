@@ -6,7 +6,7 @@ import type {
   TdPrepMode,
   TdTowerCategory,
   TdWavePresetId,
-} from './types.js';
+} from './contracts/units.js';
 
 export const TD_MAP_NAME = 'Full Metal Plate 1.7';
 export const TD_MAP_FILE_NAME = 'full_metal_plate_1.7.sd7';
