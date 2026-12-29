@@ -22,6 +22,9 @@ end
 
 local converter = "zzz_column_strat_converter.cob"
 structure("still", "landeconomy", "armmakr", converter, "43 33 43", 1)
+-- The Still also serves as the starting converter on the seabed.
+local still = defs.zzz_column_strat_still
+still.category, still.maxwaterdepth = "CANBEUW", 10000
 structure("bazaar", "landeconomy", "armmmkr", converter, "60 46 60", 2)
 -- The hatch rig exposes the same pieces to the stock anti-nuke COB, including
 -- SetStockpile's two status lamps. A Lua script cannot receive this COB call.

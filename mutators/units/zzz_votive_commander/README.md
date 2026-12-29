@@ -6,7 +6,7 @@ Each suit of powered armor carries a tuning fork cut from the hull of that first
 
 ## Take command
 
-In a Standard lobby, turn Tier Start, Commander Drones and Evolving Commanders off, enable **The Order of the Last Toll** under **Extra factions** and choose it on your player slot. The Order has its own production tree. Bots and Random still use the stock factions.
+In a Standard lobby, turn Tier Start, Commander Drones and Evolving Commanders off, enable **The Order of the Last Toll** under **Extra factions** and choose it in the pregame picker. Quick Start is supported. The Order has its own production tree. Bots and Random still use the stock factions.
 
 1. Send the **High Cantor** to build a **Tithe** on a metal spot and a **Solar Shrine** for power. Add more as you expand.
 2. Build a **Chapel** with room in front for troops to march out. Train a **Deacon** to build advanced facilities, then send a **Runner** to find the enemy.

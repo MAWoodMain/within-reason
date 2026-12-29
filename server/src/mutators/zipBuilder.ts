@@ -20,26 +20,6 @@ const METHOD_DEFLATE = 8;
 const FIXED_DOS_MOD_TIME = 0x0000;
 const FIXED_DOS_MOD_DATE = 0x5421;
 
-const CRC32_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let bit = 0; bit < 8; bit++) {
-      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[i] = c >>> 0;
-  }
-  return table;
-})();
-
-function computeCrc32(data: Buffer): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < data.length; i++) {
-    crc = CRC32_TABLE[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
 function normalizeZipPath(rawPath: string): string {
   if (rawPath.includes('\0')) {
     throw new Error(`Invalid ZIP entry path (NUL byte): ${JSON.stringify(rawPath)}`);
@@ -99,7 +79,7 @@ export function buildDeterministicZip(entries: ZipEntryInput[]): Buffer {
       throw new Error(`ZIP entry exceeds 4 GiB limit: ${entry.path}`);
     }
 
-    const crc = computeCrc32(entry.data);
+    const crc = zlib.crc32(entry.data);
     let method = METHOD_STORE;
     let payload = entry.data;
 

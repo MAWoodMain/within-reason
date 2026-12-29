@@ -67,6 +67,28 @@ function pickFreeUdpPort(): Promise<number> {
   });
 }
 
+it('retries a missing Quick Start package and reuses the completed faction archive across rooms', () => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-quick-start-'));
+  cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+  let reads = 0;
+  const service = new MutatorService({
+    cacheDir, mutatorsDirs: [path.join(findRepoRoot(), 'mutators')],
+    catalog: { readQuickStartConfig: () => ++reads === 1 ? null : 'return { commanderNonLabOptions = {} }' },
+  });
+  const build = (roomId: string) => service.buildStandardMutatorForGameType({
+    baseGameType: 'Beyond All Reason test-1', roomId, unitIds: ['zzz_votive_commander'], gameMode: 'standard',
+  });
+  const pending = build('first');
+  expect(pending.missingQuickStartConfig).toBe(true);
+  const ready = build('first');
+  expect(ready.missingQuickStartConfig).toBe(false);
+  expect(ready.spec.sha256).not.toBe(pending.spec.sha256);
+  const hit = build('second');
+  expect(hit.spec.sha256).toBe(ready.spec.sha256);
+  expect(hit.spec.downloadUrl).toContain('/rooms/second/');
+  expect(reads).toBe(2);
+});
+
 it.each([
   { selection: 'no extra factions', unitIds: [] },
   { selection: 'a standalone Rebel', unitIds: ['zzz_dust_rebel'] },
@@ -80,7 +102,13 @@ it.each([
 ])('composes $selection without exposing private build options', ({ unitIds }) => {
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-factions-'));
   cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
-  const service = new MutatorService({ cacheDir, mutatorsDirs: [path.join(findRepoRoot(), 'mutators')] });
+  const service = new MutatorService({
+    cacheDir, mutatorsDirs: [path.join(findRepoRoot(), 'mutators')],
+    catalog: { readQuickStartConfig(game) {
+      expect(game).toBe('Beyond All Reason test-1');
+      return 'return { commanderNonLabOptions = { armcom = {} }, stockBudget = 1234 }';
+    } },
+  });
   const { archivePath } = service.buildStandardMutatorForGameType({
     roomId: 'factions', unitIds, baseGameType: 'Beyond All Reason test-1', gameMode: 'standard',
     featureIds: unitIds.length ? [] : [TELEMETRY_FEATURE_ID],
@@ -96,6 +124,14 @@ it.each([
   expect(paths.includes('gamedata/sidedata.lua')).toBe(dust || votive);
   expect(paths.includes('luaui/widgets/gui_factionpicker.lua')).toBe(dust && votive);
   expect(paths.includes('luaui/widgets/zzz_wr_buildmenu.lua')).toBe(dust || votive);
+  const quickStart = 'luarules/configs/quick_start_build_defs.lua';
+  expect(paths.includes(quickStart)).toBe(dust || votive);
+  expect(paths.includes('gamedata/zzz_column_quick_start.lua')).toBe(dust);
+  expect(paths.includes('gamedata/zzz_votive_quick_start.lua')).toBe(votive);
+  if (dust || votive) {
+    expect(read(quickStart)).toContain('stockBudget = 1234');
+    expect(read(quickStart)).toContain('zzz_*_quick_start.lua');
+  }
   expect(paths.includes('gamedata/zzz_column_buildmenu.lua')).toBe(dust);
   expect(paths.includes('gamedata/zzz_votive_buildmenu.lua')).toBe(votive);
   expect(paths.includes('language/en/zzz_faction_picker.json')).toBe(dust !== votive);

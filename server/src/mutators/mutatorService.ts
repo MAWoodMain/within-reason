@@ -25,6 +25,7 @@ import {
   type TdUnitManifestConfig,
 } from '@within-reason/shared';
 
+import { ModOptionsCatalogService } from '../catalog/modOptionsParser.js';
 import { findRepoRoot } from '../orchestrator/matchRunner.js';
 import {
   collectSafeUnitFiles,
@@ -38,6 +39,7 @@ import {
 import { buildDeterministicZip, type ZipEntryInput } from './zipBuilder.js';
 
 export interface BuiltMutatorArchive {
+  missingQuickStartConfig?: boolean;
   version?: string;
   spec: MutatorArchiveSpec;
   archivePath: string;
@@ -45,6 +47,7 @@ export interface BuiltMutatorArchive {
 }
 
 export interface MutatorServiceOptions {
+  catalog?: Pick<ModOptionsCatalogService, 'readQuickStartConfig'>;
   mutatorsDirs?: string[];
   cacheDir?: string;
   quietDiagnostics?: boolean;
@@ -79,6 +82,7 @@ interface ResolvedUnitEntry {
 }
 
 interface CachedBuildEntry {
+  missingQuickStartConfig?: boolean;
   version?: string;
   id: string;
   name: string;
@@ -1575,6 +1579,7 @@ function buildArchiveResult(
       downloadUrl: `/api/rooms/${encodeURIComponent(roomId)}/mutators/${encodeURIComponent(cached.id)}.sdz`,
       gameType: cached.gameType,
     },
+    missingQuickStartConfig: cached.missingQuickStartConfig,
     version: cached.version,
     archivePath: cached.archivePath,
     buffer: cached.buffer,
@@ -1584,6 +1589,7 @@ function buildArchiveResult(
 export class MutatorService {
   private readonly mutatorsDirs: string[];
   private readonly cacheDir: string;
+  private readonly catalog: Pick<ModOptionsCatalogService, 'readQuickStartConfig'>;
   private readonly quietDiagnostics: boolean;
   private readonly warnedDiagnosticKeys = new Set<string>();
   private lastDiscoveryDiagnostics: MutatorDiagnostic[] = [];
@@ -1598,6 +1604,8 @@ export class MutatorService {
         ? options.cacheDir.trim()
         : resolveDefaultAssetCacheDir(),
     );
+
+    this.catalog = options?.catalog ?? new ModOptionsCatalogService({ assetCacheDir: this.cacheDir });
 
     const candidateDirs =
       options?.mutatorsDirs ??
@@ -2240,13 +2248,20 @@ export class MutatorService {
   }
 
   validateUnitIds(unitIds: string[], gameMode?: CustomGameMode): string[] {
+    return this.validateIndexedUnits(unitIds, gameMode, this.buildUnitIndex(this.discoverPacks()));
+  }
+
+  private validateIndexedUnits(
+    unitIds: string[],
+    gameMode: CustomGameMode | undefined,
+    unitIndex: ReadonlyMap<string, ResolvedUnitEntry>,
+  ): string[] {
     if (!Array.isArray(unitIds)) {
       throw new Error('unitIds must be an array');
     }
     if (gameMode === 'siege' && unitIds.length > 0) {
       throw new Error('Hell Raptors does not support custom units');
     }
-    const unitIndex = this.buildUnitIndex(this.discoverPacks());
     const seen = new Set<string>();
     for (const rawId of unitIds) {
       if (typeof rawId !== 'string' || !UNIT_ID_RE.test(rawId)) {
@@ -2287,6 +2302,7 @@ export class MutatorService {
     entriesMap: Map<string, Buffer>,
     resolvedUnits: ResolvedUnitEntry[],
     contextLabel: string,
+    unitIndex?: ReadonlyMap<string, ResolvedUnitEntry>,
   ): void {
     const packTranslationCache = new Map<
       string,
@@ -2299,7 +2315,7 @@ export class MutatorService {
     const factions = CUSTOM_FACTIONS.filter(f => selected.has(f.commander));
     const roster = [...resolvedUnits];
     if (factions.length) {
-      const index = this.buildUnitIndex(this.discoverPacks());
+      const index = unitIndex ?? this.buildUnitIndex(this.discoverPacks());
       for (const faction of factions) {
         // A self-contained commander pack has no standalone units to import.
         if (faction.group === null) continue;
@@ -2464,6 +2480,29 @@ export class MutatorService {
       },
     ];
 
+    // Both the RmlUI preview and synced game require this module in their
+    // own Lua contexts. Extend the exact dependency once for both consumers.
+    let missingQuickStartConfig = false;
+    if (entries.some(entry => entry.path === 'luarules/gadgets/zzz_wr_factions.lua')) {
+      const source = this.catalog.readQuickStartConfig(baseGameType);
+      if (source?.includes('commanderNonLabOptions')) {
+        allEntries.push({
+          path: 'luarules/configs/quick_start_build_defs.lua',
+          data: Buffer.from(`local config = (function()
+${source}
+end)()
+for _, file in ipairs(VFS.DirList("gamedata/", "zzz_*_quick_start.lua", VFS.ZIP)) do
+    for name, options in pairs(VFS.Include(file, nil, VFS.ZIP)) do
+        if name:sub(1, 4) == "zzz_" then config.commanderNonLabOptions[name] = options end
+    end
+end
+return config
+`),
+        });
+      } else {
+        missingQuickStartConfig = true;
+      }
+    }
     const buffer = buildDeterministicZip(allEntries);
     const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
     const shortHash = sha256.slice(0, 12);
@@ -2476,6 +2515,7 @@ export class MutatorService {
     writeFileAtomic(archivePath, buffer);
 
     const cached: CachedBuildEntry = {
+      missingQuickStartConfig,
       id: meta.id,
       name: meta.name,
       fileName: `${meta.filePrefix}_${shortHash}.sdz`,
@@ -2485,7 +2525,8 @@ export class MutatorService {
       archivePath,
       buffer,
     };
-    this.builtCache.set(cacheKey, cached);
+    // The game package may finish downloading while the room is open.
+    if (!missingQuickStartConfig) this.builtCache.set(cacheKey, cached);
     if (registerComposedById) {
       this.composedByIdAndGame.set(`${meta.id}::${baseGameType}`, cached);
     }
@@ -2527,6 +2568,7 @@ export class MutatorService {
     baseGameType: string,
     roomId: string,
     cacheKey: string,
+    unitIndex?: ReadonlyMap<string, ResolvedUnitEntry>,
   ): BuiltMutatorArchive {
     const existing = this.builtCache.get(cacheKey);
     if (existing && fs.existsSync(existing.archivePath)) {
@@ -2534,7 +2576,7 @@ export class MutatorService {
     }
 
     const entriesMap = new Map<string, Buffer>();
-    this.appendResolvedUnitEntries(entriesMap, resolvedUnits, 'custom units');
+    this.appendResolvedUnitEntries(entriesMap, resolvedUnits, 'custom units', unitIndex);
     this.appendFeatureIfAvailable(entriesMap, TELEMETRY_FEATURE_ID, 'custom units');
 
     const entries: ZipEntryInput[] = [];
@@ -2704,13 +2746,13 @@ export class MutatorService {
       throw new Error('roomId is required to build mutator archive spec');
     }
 
-    const sortedUnitIds = this.validateUnitIds(unitIds, gameMode);
+    // Validate, resolve and expand private rosters against the same snapshot.
+    const unitIndex = this.buildUnitIndex(this.discoverPacks());
+    const sortedUnitIds = this.validateIndexedUnits(unitIds, gameMode, unitIndex);
     if (sortedUnitIds.length === 0) {
       throw new Error('At least one custom unit id is required');
     }
 
-    const packs = this.discoverPacks();
-    const unitIndex = this.buildUnitIndex(packs);
     const resolvedUnits = sortedUnitIds.map((id) => unitIndex.get(id)!);
 
     const unitSetHash = crypto
@@ -2738,6 +2780,7 @@ export class MutatorService {
       baseGameType,
       roomId,
       cacheKey,
+      unitIndex,
     );
   }
 
@@ -2765,6 +2808,9 @@ export class MutatorService {
       throw new Error('featureIds must be an array');
     }
 
+    if (!options.featureIds?.length && options.unitIds?.length) {
+      return this.buildComposedUnitsForGameType(options.unitIds, baseGameType, roomId, gameMode);
+    }
     const sortedUnitIds =
       options.unitIds && options.unitIds.length > 0
         ? this.validateUnitIds(options.unitIds, gameMode)
@@ -2787,15 +2833,6 @@ export class MutatorService {
     if (sortedUnitIds.length === 0 && sortedFeatureIds.length === 0) {
       throw new Error(
         'At least one custom unit id or feature pack id is required',
-      );
-    }
-
-    if (sortedFeatureIds.length === 0) {
-      return this.buildComposedUnitsForGameType(
-        sortedUnitIds,
-        baseGameType,
-        roomId,
-        gameMode,
       );
     }
 
