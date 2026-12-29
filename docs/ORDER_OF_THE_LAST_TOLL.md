@@ -12,10 +12,10 @@ Six hundred years ago, only the first bell rang.
 
 **The Order of the Last Toll** is a playable faction in [Within Reason](../README.md#custom-factions). Take command of the descendants of a foundry crew who survived a siege and are still waiting for permission to clock out. Their 92 units and buildings include armored furnace workers, a choir that can call down lightning and a battleship with a cathedral on its back.
 
-[Origins](#the-first-bell) · [The Psionic Choir](#the-children-of-the-bell) · [The Sacred Armor](#the-sacred-armor) · [Your first match](#your-first-match) · [Recruitment poster](images/last-toll/recruitment.png)
+[Origins](#the-first-bell) · [The Psionic Choir](#the-children-of-the-bell) · [The Sacred Armor](#the-sacred-armor) · [Your first match](#your-first-match) · [Recruitment poster](posters/order-of-the-last-toll-poster.png)
 
 <p align="center">
-  <a href="images/last-toll/recruitment.png"><img src="images/last-toll/recruitment.png" width="440" alt="The High Cantor marches beneath the command bell with an Augur and the workers of Saint Vesper. We serve until the last bell calls."></a>
+  <a href="posters/order-of-the-last-toll-poster.png"><img src="posters/order-of-the-last-toll-poster.png" width="440" alt="The High Cantor marches beneath the command bell with an Augur and the workers of Saint Vesper. We serve until the last bell calls."></a>
 </p>
 
 ## The First Bell

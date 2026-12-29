@@ -28,6 +28,7 @@
   <a href="#solo-and-co-op-pve">Solo &amp; Co-op PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
   <a href="#-summoners-rift-moba-mode">MOBA Mode</a> &nbsp;•&nbsp;
+  <a href="docs/posters/">Posters</a> &nbsp;•&nbsp;
   <a href="#-architecture">Architecture</a> &nbsp;•&nbsp;
   <a href="#-quick-start-docker--host">Quick Start</a> &nbsp;•&nbsp;
   <a href="#-player-setup-windows--linux">Player Setup</a> &nbsp;•&nbsp;
