@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 14:54 UTC — Arms Race
+<!-- feature -->
+- Choose Arms Race in Create Lobby for a battle with 2–16 players and bots. Fight each other or team up against BARb.
+- Everyone starts with basic forces. Every five minutes, new technology unlocks for all sides. At 25 minutes, the entire arsenal is available.
+- Pick one permanent bonus at each of the five transitions. Click the era clock to check the schedule or come back to a choice later.
+
 ## 2026-12-29 11:41 UTC — A clearer story and a way back from Last Toll
 <!-- fix -->
 - After victory or defeat, choose Return to lobby. The final scene now closes when its timer ends, and each co-op player can leave separately.

@@ -322,6 +322,10 @@ export function isTdRoom(state: RoomState | null | undefined): boolean {
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'td';
 }
 
+export function isArmsRaceRoom(state: Pick<RoomState, 'mode' | 'customLobby'> | null | undefined): boolean {
+  return state?.mode === 'custom' && state.customLobby?.gameMode === 'armsrace';
+}
+
 export function isRtdRoom(state: Pick<RoomState, 'mode' | 'customLobby'> | null | undefined): boolean {
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'rtd';
 }

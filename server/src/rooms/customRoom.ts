@@ -86,7 +86,7 @@ export function createCustomRoom(
       400,
     );
   }
-  const isFfa = gameMode === 'standard' && Boolean(options.isFfa);
+  const isFfa = Boolean(rules.standardLayout && options.isFfa);
   const allyTeams = rules.fixedTeams?.(modOptions) ?? normalizeAllyTeamsInput(options.allyTeams, gameMode);
   const mapOptions = options.mapOptions
     ? validateOptionMap(options.mapOptions, 'mapOptions')
@@ -112,7 +112,7 @@ export function createCustomRoom(
   let startBoxesSetEncoded: string | undefined;
   // Siege sends the selected pair of boxes directly. A catalog's encoded
   // collection can also contain layouts for a different number of teams.
-  if (gameMode === 'standard' && options.startBoxesSetEncoded !== undefined) {
+  if (rules.standardLayout && options.startBoxesSetEncoded !== undefined) {
     if (
       typeof options.startBoxesSetEncoded !== 'string' ||
       TDF_VALUE_FORBIDDEN_RE.test(options.startBoxesSetEncoded)
@@ -196,7 +196,7 @@ export function createCustomRoom(
     allyTeams,
     startBoxPresetIndex: options.startBoxPresetIndex !== undefined
       ? options.startBoxPresetIndex
-      : gameMode === 'standard' || gameMode === 'moba' || gameMode === 'td' ? 0 : null,
+      : rules.standardLayout || gameMode === 'moba' || gameMode === 'td' ? 0 : null,
     ...(startBoxesSetEncoded ? { startBoxesSetEncoded } : {}),
     modOptions,
     mapOptions,

@@ -1,4 +1,4 @@
-import { type BarAiCatalogEntry } from '@within-reason/shared';
+import { ARMS_RACE_MAX_PLAYERS, type BarAiCatalogEntry, type CustomGameMode } from '@within-reason/shared';
 import { MOBA_MAX_PLAYERS_PER_SIDE } from '../../../customLobbyLogic.js';
 import { el } from '../../../dom.js';
 import { type RoomSlot } from '../../../rosterLogic.js';
@@ -107,8 +107,9 @@ export class RosterPopovers {
     targetLabel: string,
     activeMatch: boolean,
     maxRemainingSlots?: number,
-    isMoba = false,
+    mode: CustomGameMode = 'standard',
   ): HTMLElement {
+    const isMoba = mode === 'moba';
     const isFull = maxRemainingSlots !== undefined && maxRemainingSlots <= 0;
     const isDisabled = activeMatch || isFull;
     const isOpen = this.openAddBotKey === key && !isDisabled;
@@ -127,7 +128,9 @@ export class RosterPopovers {
               disabled: '',
               ...(isFull
                 ? {
-                    title: `Maximum ${MOBA_MAX_PLAYERS_PER_SIDE} players/bots per side`,
+                    title: isMoba
+                      ? `Maximum ${MOBA_MAX_PLAYERS_PER_SIDE} players/bots per side`
+                      : `Maximum ${ARMS_RACE_MAX_PLAYERS} players, including bots`,
                   }
                 : {}),
             }
@@ -277,12 +280,10 @@ export class RosterPopovers {
         addSection('MOBA Champion Bot', MOBA_BOT_OPTIONS);
       }
       addSection('BARb AI (Skirmish)', BARB_BOT_OPTIONS);
-      addSection('Co-op / PvE AI', COOP_BOT_OPTIONS);
-      addSection('Simple LuaAIs', SIMPLE_LUA_BOT_OPTIONS);
-
-      const extras = getExtraBotOptions(this.luaAIs, this.skirmishAIs, isMoba);
-      if (extras.length > 0) {
-        addSection('Other Catalog AIs', extras);
+      if (mode !== 'armsrace') {
+        addSection('Co-op / PvE AI', COOP_BOT_OPTIONS);
+        addSection('Simple LuaAIs', SIMPLE_LUA_BOT_OPTIONS);
+        addSection('Other Catalog AIs', getExtraBotOptions(this.luaAIs, this.skirmishAIs, isMoba));
       }
 
       wrap.append(popover);

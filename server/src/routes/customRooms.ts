@@ -10,6 +10,7 @@ import {
   campaignAllows,
   campaignForMode,
   CUSTOM_GAME_MODES,
+  GAME_MODES,
   isCustomGameMode,
 } from '@within-reason/shared';
 import type { CustomGameMode, RoomState } from '@within-reason/shared';
@@ -26,7 +27,7 @@ import {
 import { BrowserSessionStore } from '../security/browserSessionStore.js';
 import { SessionCookieSigner } from '../security/sessionCookie.js';
 
-import { initialRoomMap } from '../rooms/scenarioRules.js';
+import { initialRoomMap, roomRules } from '../rooms/scenarioRules.js';
 
 export function registerCustomRoomRoutes({
   accounts,
@@ -106,13 +107,8 @@ export function registerCustomRoomRoutes({
       throw new RoomError('INVALID_MUTATOR', 'Scavenger Siege is unavailable on this server', 503);
     }
 
-    if (gameMode === 'rtd' || gameMode === 'glasswake' || gameMode === 'lasttoll') {
-      const label =
-        gameMode === 'lasttoll'
-          ? 'Last Toll'
-          : gameMode === 'rtd'
-            ? 'Reverse Tower Defense'
-            : 'Glasswake';
+    if (gameMode === 'rtd' || gameMode === 'glasswake' || gameMode === 'lasttoll' || gameMode === 'armsrace') {
+      const label = GAME_MODES[gameMode].name;
       if (!hasModePack) {
         throw new RoomError('INVALID_MUTATOR', `The ${label} pack is unavailable`, 400);
       }
@@ -152,7 +148,7 @@ export function registerCustomRoomRoutes({
         : undefined;
 
     if (
-      isStandardMode &&
+      roomRules(gameMode).standardLayout &&
       initialAllyTeams === undefined &&
       initialStartBoxesSetEncoded === undefined
     ) {

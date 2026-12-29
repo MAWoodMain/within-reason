@@ -62,6 +62,7 @@ import {
   savePlayerName,
 } from './cookies.js';
 import {
+  isArmsRaceRoom,
   isGlasswakeRoom,
   isLastTollRoom,
   isRtdRoom,
@@ -817,6 +818,11 @@ export class LobbyApp {
     if (isLastTollRoom(state)) {
       this.headerModeEl.textContent = 'LAST TOLL • CAMPAIGN';
       this.headerModeEl.className = 'header-mode-pill mode-lasttoll';
+      return;
+    }
+    if (isArmsRaceRoom(state)) {
+      this.headerModeEl.textContent = 'ARMS RACE';
+      this.headerModeEl.className = 'header-mode-pill mode-armsrace';
       return;
     }
     if (isGlasswakeRoom(state)) {

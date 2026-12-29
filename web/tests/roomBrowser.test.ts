@@ -525,6 +525,7 @@ describe('RoomBrowserView', () => {
     const modeTabs = findNodes(modal, (n) => !!n.attrs['data-host-mode-tab']);
     expect(modeTabs.map(collectAllText)).toEqual([
       'Standard RTS',
+      'Arms Race PvP / Co-op',
       'MOBA (Rift) 5v5',
       'Tower Defense Co-op / VS',
       'Reverse Tower Defense Co-op / VS',
@@ -551,7 +552,7 @@ describe('RoomBrowserView', () => {
     passInput.value = 'friends';
     passInput.dispatch('input');
 
-    for (const mode of ['moba', 'td', 'rtd', 'siege', 'glasswake', 'scav', 'lasttoll', 'resume', 'custom']) {
+    for (const mode of ['armsrace', 'moba', 'td', 'rtd', 'siege', 'glasswake', 'scav', 'lasttoll', 'resume', 'custom']) {
       findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0].click();
       expect(dom.getActiveElement()).toBe(
         findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0],

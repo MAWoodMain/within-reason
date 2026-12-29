@@ -1,5 +1,7 @@
 import './create-room.css';
 import {
+  ARMS_RACE_MAX_PLAYERS,
+  ARMS_RACE_MIN_PLAYERS,
   LAST_TOLL_CAMPAIGN,
   normalizeSiegeOptions,
   GLASSWAKE_DIFFICULTIES,
@@ -83,6 +85,7 @@ type ReplaySourceMode = 'file' | 'url';
 
 const HOST_HEADINGS = {
   custom: `Create ${gameModeNames.standard} Lobby`,
+  armsrace: `Create ${gameModeNames.armsrace} Lobby`,
   moba: `Create ${gameModeNames.moba} Match`,
   td: `Create ${gameModeNames.td} Match`,
   rtd: `Create ${gameModeNames.rtd} Lobby`,
@@ -405,6 +408,7 @@ export class CreateRoomView {
 
       const tabSpecs: Array<{ mode: HostMode; label: string; badge: string }> = [
         { mode: 'custom', label: gameModeNames.standard, badge: 'RTS' },
+        { mode: 'armsrace', label: gameModeNames.armsrace, badge: 'PvP / Co-op' },
         { mode: 'moba', label: `${gameModeNames.moba} (Rift)`, badge: '5v5' },
         { mode: 'td', label: gameModeNames.td, badge: 'Co-op / VS' },
         { mode: 'rtd', label: gameModeNames.rtd, badge: 'Co-op / VS' },
@@ -471,6 +475,7 @@ export class CreateRoomView {
       form.append(this.buildLobbyDetails(), hostModeTabs);
       switch (this.hostMode) {
         case 'custom':
+        case 'armsrace':
         case 'siege':
         case 'rtd':
         case 'lasttoll':
@@ -763,6 +768,7 @@ export class CreateRoomView {
   }
 
   private appendCustomFields(form: HTMLFormElement): void {
+    const armsRace = this.hostMode === 'armsrace';
     const scav = this.hostMode === 'scav';
     const siege = this.hostMode === 'siege';
     const rtd = this.hostMode === 'rtd';
@@ -780,6 +786,15 @@ export class CreateRoomView {
         kicker: 'Real-time strategy',
         title: gameModeNames.standard,
         description: 'Choose a map, set up teams and fill open slots with bots. Build a base and lead your army into battle.',
+      }));
+    }
+
+    if (armsRace) {
+      form.append(lobbyCover({
+        art: 'arms-race',
+        kicker: `PvP or co-op · ${ARMS_RACE_MIN_PLAYERS}–${ARMS_RACE_MAX_PLAYERS} players`,
+        title: gameModeNames.armsrace,
+        description: 'Every five minutes, everyone unlocks new technology and picks a permanent bonus. Take out the enemy commanders before the superweapons arrive, or hold out for an all-out war.',
       }));
     }
 
@@ -849,7 +864,11 @@ export class CreateRoomView {
         const created = await createCustomRoom({
           passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
-          title: this.hostTitle.trim() || (scav ? gameModeNames.scav : glasswake ? gameModeNames.glasswake : lastToll ? 'The Forty-First Answer' : undefined),
+          title: this.hostTitle.trim() || (
+            armsRace ? gameModeNames.armsrace : scav ? gameModeNames.scav :
+            glasswake ? gameModeNames.glasswake : lastToll ? 'The Forty-First Answer' : undefined
+          ),
+          ...(armsRace && { gameMode: 'armsrace' }),
           ...(rtd && { gameMode: 'rtd', modOptions: { ...this.rtd } }),
           ...(siege && { gameMode: 'siege', modOptions: this.siegeOptions }),
           ...(lastToll && { gameMode: LAST_TOLL_CAMPAIGN.mode, modOptions: { [LAST_TOLL_CAMPAIGN.missionOption]: this.mission } }),
