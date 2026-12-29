@@ -66,3 +66,23 @@ Using the second adjustment at seed 83, every side landed a hit in all 124 encou
 | Dreadnought vs battleships | −2.5 | +16.9 | +51.2 | +6.2 | +23.3 |
 
 Across the four naval passes we measured 496 encounters including 16 mirrors. Only the last two passes use the final tuning. The Order's submarines still struggle against amphibious armour, yet its Diver holds a strong lead over Anglers. The Dreadnought's advantage over Legion also persisted. Both seeds use the same open-water lanes, so these results say little about defended beaches, different player tactics or full-game win rates.
+
+### Beach assaults
+
+The [shore test](../scripts/verify-pelagic-coast.lua) runs on both sides of the central isthmus. Repeat each command from the same build used for the fleet trials.
+
+```sh
+node scripts/verify-factions.mjs --pelagic-coast --seed=41
+node scripts/verify-factions.mjs --pelagic-coast --seed=83
+```
+
+Eleven Mudskippers start 480 elmos offshore, drive across the surf and fight inland against a stationary line of tanks. The test follows the shoreline at 64-elmo intervals, using the [ground trial's armour formations](../scripts/verify-votive-matchups.lua). The Assembly spends 2,420 metal against 2,350–2,475. Defenders line up either 144 or 368 elmos inland. Each cell below averages the surviving percentage-point margin over both approaches and both seeds.
+
+| Defender position | Armada | Cortex | Legion | Dust | Order | Mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 144 elmos inland | +2.5 | −4.5 | −23.2 | +12.5 | −12.1 | −5.0 |
+| 368 elmos inland | +10.1 | +10.1 | +9.8 | +18.5 | −0.3 | +9.6 |
+
+Of 440 Mudskippers, 438 reached land in dry configuration. Every group dealt damage after switching to its land weapon. Defenders hit the attackers while afloat in all 20 close deployments and nine of the 20 inland deployments. Legion held the strongest close line. The Assembly did better when defenders gave it room to land.
+
+Both sides still had survivors at 65 seconds in all 40 completed trials. These snapshots measure a forced landing against stationary tanks. They leave out fortifications, pursuit, naval support and whether the attackers could hold the beach. An interrupted attempt at seed 83 was discarded and rerun in full.

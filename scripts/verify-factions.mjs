@@ -4,7 +4,7 @@
 // Two-client deployment: --starts=siege|glasswake|scav|t2|t3|t4|sea.
 // Comparative trials: --matchups, --openings, --pushes, --dogfights, --raids or --broadsides.
 // Air trials: --interceptors or --escort. Full matches: --campaign [--reverse] [--ajax] [--late] or --barb.
-// Pelagic production and abilities: --pelagic. Combat: --pelagic-air or --pelagic-naval [--seed=N].
+// Pelagic production and abilities: --pelagic. Combat: --pelagic-air, --pelagic-naval or --pelagic-coast [--seed=N].
 // Append --pelagic to a deployment, Quick Start, grid or classic check to select The Harbourmaster.
 // All-pairs combat: --normal-arena [--pelagic] [--seed=N].
 // Ground matches: --normal-campaign <dust|order|armada|cortex|pelagic> <armada|cortex|legion|dust|order> [--reverse] [--late] [--flank] [--comet] [--seed=N].
@@ -49,7 +49,7 @@ const arena = args[0] === '--normal-arena';
 const normal = args[0] === '--normal-campaign';
 const pelagic = args.includes('--pelagic');
 const mechanics = pelagic && args.length === 1;
-const naval = args[0] === '--pelagic-naval';
+const naval = ['--pelagic-naval', '--pelagic-coast'].includes(args[0]);
 const airTrial = args[0] === '--pelagic-air';
 const factions = {pelagic: 'The Pelagic Assembly', dust: 'Dust Column', order: 'The Order of the Last Toll', armada: 'Armada', cortex: 'Cortex', legion: 'Legion'};
 const [home, away] = normal ? args.splice(1, 2) : [];
@@ -57,7 +57,7 @@ const seed = normal || arena || naval ? args.find(arg => arg.startsWith('--seed=
 if (normal && (!Object.hasOwn(factions, home) || home === away || !(home === 'pelagic' ? Object.hasOwn(factions, away) : ['armada', 'cortex', 'legion'].includes(away)) ||
     !/^[1-9]\d{0,8}$/.test(seed))) throw new Error('Invalid ground match sides or seed');
 if ((arena || naval) && !/^[1-9]\d{0,8}$/.test(seed)) throw new Error('Invalid arena seed');
-const trial = ['pelagic-naval', 'pelagic-air', 'normal-arena', 'normal-campaign', 'quick-start', 'quick-sea', 'quick-combined', 'quick-preview', 'quick-discount', 'matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));
+const trial = ['pelagic-coast', 'pelagic-naval', 'pelagic-air', 'normal-arena', 'normal-campaign', 'quick-start', 'quick-sea', 'quick-combined', 'quick-preview', 'quick-discount', 'matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));
 const pushes = trial === 'pushes';
 const both = !!deployment || quickStart || process.argv.includes('--both') || trial === 'openings' || pushes;
 const balance = process.argv.includes('--balance');
@@ -66,7 +66,7 @@ const sea = naval || mechanics || deployment === 'sea' || quickSea || trial === 
 const campaign = trial === 'campaign';
 const match = normal || campaign || trial === 'barb';
 const flags = deployment ? ['--starts=' + deployment]
-  : naval ? ['--pelagic-naval', '--seed=' + seed]
+  : naval ? [args[0], '--seed=' + seed]
   : arena ? ['--normal-arena', '--seed=' + seed]
   : normal ? ['--normal-campaign', '--reverse', '--comet', '--late', '--flank', '--seed=' + seed]
   : campaign ? ['--campaign', '--reverse', '--ajax', '--late']
@@ -83,7 +83,7 @@ const classic = scenario === 'classic';
 const graphical = preview || scenario === 'grid' || classic;
 const observer = { focus: 'duels', solar: 'opening', classic: 'grid' }[scenario] ?? scenario;
 const observerFile = mechanics ? 'verify-pelagic.lua'
-  : naval ? 'verify-pelagic-naval.lua'
+  : naval ? `verify-${trial}.lua`
   : airTrial ? 'verify-votive-dogfights.lua'
   : deployment ? 'verify-faction-starts.lua'
   : preview ? 'verify-faction-quick-preview.lua'
