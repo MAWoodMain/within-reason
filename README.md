@@ -45,13 +45,30 @@
 
 | Mode | Highlights |
 | :--- | :--- |
-| **⚔️ Custom Multiplayer Lobbies** | Play as either [custom faction](#custom-factions) alongside stock BAR armies. Browse BAR maps, use official or hand-drawn start zones, tune `ModOptions` and custom units, save presets and add `BARb` bots. Includes lobby chat and live spectator joins. |
-| **🔥 [Hell Raptors](#hell-raptors)** | Fortify the west alone or with friends. Pick a preset, tune queen health and wave size, then call in supplies or repairs as the swarm approaches. |
-| **[Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown before the last commander falls. |
-| **[Scavenger Siege](#scavenger-siege)** | Defend a BAR base alone or together against Scavenger waves and bosses. Customize the invasion, intercept special strikes and vote on team rewards. |
-| **🛡️ [Tower Defense](#-tower-defense)** | Hold the line together across five Co-op layouts, take on the clockwork floats of Skyfair, or outlast your friends in 2–4 player Versus with optional sabotage. |
-| **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
-| **⏪ Time-Travel Replay Resume** | Upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link, scrub to any exact moment `T` with an instant Battle Activity Graph + 2D Tactical Minimap + Chat/Event feed, assign friends or `BARb` AIs to any commander slot, and play out the alternate timeline live. |
+| **[Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column or The Order of the Last Toll. Choose a map, draw start zones and fill open slots with `BARb` bots. |
+| **[Hell Raptors](#hell-raptors)** | Fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
+| **[Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown in the final wave. |
+| **[Scavenger Siege](#scavenger-siege)** | Defend your base against waves and bosses, intercept special strikes and vote on team rewards. |
+| **[Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–4 player Versus. |
+| **[Summoner's Rift MOBA (5v5)](#-summoners-rift-moba-mode)** | Level up your champion, push three lanes and fight for jungle objectives with friends or bots. |
+| **[Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
+
+---
+
+## Custom Factions
+
+Bring **Dust Column** and **The Order of the Last Toll** into the same Standard match alongside Armada, Cortex and optional Legion. Each has its own commander, factories and build tree.
+
+1. Choose **Create lobby → Standard**. As host or editor, open **Game Rules & ModOptions** and turn off **Tier Start**.
+2. Under **Extra factions**, turn on one or both factions. Quick Start works with both, including the first factory discount.
+3. After launch, choose your faction in the pregame picker before pressing **Ready**. Bots and **Random** use only stock factions.
+
+| Commander | Faction | First build order |
+| :---: | :--- | :--- |
+| <img src="mutators/units/zzz_column_marshal/unitpics/zzz_column_marshal.png" width="80" alt="" /><br>Column Marshal | **Dust Column** | Open with a **Motor Pool** for fast raids. Train a Field Worker to build an Arsenal. Its Siege Engineers can build the Foundry that produces Iron Caravan assault crawlers. |
+| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **The Order of the Last Toll** | Build a **Chapel** and pair Hushers with Cantors to stun and destroy raiders. Train a Deacon to build a Forge. Its Prelates can raise a Basilica for Sexton assault walkers. |
+
+To keep Dust Column troops exclusive to their faction, leave the separate **Dust Column** group off under **Custom Units**. Enabling individual units there also lets stock builders produce them.
 
 ---
 
@@ -70,23 +87,6 @@ Pure-TypeScript `.sdfz` analysis powers a live **Battle Activity Chart**, **2D T
 <p align="center">
   <img src="docs/images/webui-replay-resume.png" alt="Within Reason Replay Resume Lobby with activity graph, 2D tactical minimap, and synchronized events" width="100%" />
 </p>
-
----
-
-## Custom Factions
-
-Bring **Dust Column** and **The Order of the Last Toll** into the same Standard match alongside Armada, Cortex and optional Legion. Each has its own commander, factories and build tree.
-
-1. Choose **Create lobby → Standard**. As host or editor, open **Game Rules & ModOptions** and turn off **Tier Start**.
-2. Under **Extra factions**, turn on one or both factions. Quick Start works with both, including the first factory discount.
-3. After launch, choose your faction in the pregame picker before pressing **Ready**. Bots and **Random** use only stock factions.
-
-| Commander | Faction | First build order |
-| :---: | :--- | :--- |
-| <img src="mutators/units/zzz_column_marshal/unitpics/zzz_column_marshal.png" width="80" alt="" /><br>Column Marshal | **Dust Column** | Open with a **Motor Pool** for fast raids. Train a Field Worker to build an Arsenal. Its Siege Engineers can build the Foundry that produces Iron Caravan assault crawlers. |
-| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **The Order of the Last Toll** | Build a **Chapel** and pair Hushers with Cantors to stun and destroy raiders. Train a Deacon to build a Forge. Its Prelates can raise a Basilica for Sexton assault walkers. |
-
-To keep Dust Column troops exclusive to their faction, leave the separate **Dust Column** group off under **Custom Units**. Enabling individual units there also lets stock builders produce them.
 
 ---
 
@@ -144,7 +144,7 @@ For a local mechanics check with BAR and Full Metal Plate 1.7 installed, run `np
 
 ---
 
-## 🛡️ Tower Defense
+## 🛡 Tower Defense
 
 A swarm is rounding the last bend. Your lasers are busy, the next wave is airborne, and you have just enough metal for one more tower. **Do you buy flak now and trust your EMP to stop the swarm?**
 
@@ -251,7 +251,7 @@ A full-featured 5v5 MOBA mutator (`mutators/moba-rift/`) built natively for Beyo
 
 ---
 
-## 🏗️ Architecture
+## 🏗 Architecture
 
 ```mermaid
 flowchart LR
