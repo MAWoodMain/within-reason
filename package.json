@@ -21,6 +21,7 @@
     "verify:siege:balance": "tsc -b shared server && node scripts/verify-siege-balance.mjs",
     "verify:siege:graphics": "tsc -b shared server && node scripts/verify-siege-graphics.mjs",
     "verify:glasswake": "tsc -b shared server && node scripts/verify-glasswake.mjs",
+    "verify:moba": "tsc -b shared server && node scripts/verify-moba.mjs",
     "verify:td": "node scripts/verify-td.mjs",
     "verify:scav": "tsc -b shared server && node scripts/verify-scav.mjs",
     "verify:telemetry": "tsc -b shared server && node scripts/verify-telemetry-e2e.mjs",

@@ -55,7 +55,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 - [x] Phase 2: Pure-TS `.sdfz` Replay Analyzer + Lobby Server + Sharded `spring-headless` AI Pool + Web UI
 - [x] Phase 3: Cross-platform Windows + Linux local launcher (`within-reason://` + CLI fallback + isolated `pr-downloader`)
 - [x] Phase 4: Custom Multiplayer Lobbies (Map Catalog, Startbox Polygons, Dynamic ModOptions, Granular Custom Unit Mutators, Presets, Live Spectators)
-- [x] Phase 5: Summoner's Rift 5v5 MOBA Mode (`mutators/moba-rift/` — Champions, Abilities, Shop, Audio Pack, Jungle/Epics, Role-Aware Bot AI, 5-Round Balance Tuning)
+- [x] Phase 5: Summoner's Rift 5v5 MOBA Mode (`mutators/moba-rift/` — Champions, Abilities, Shop, Audio Pack, Jungle/Epics, Role-Aware Bot AI, [5v5 bot balance runs](docs/MOBA_BALANCE.md))
 - [x] Phase 6: Docker/GHCR CI, Unraid Production Deployment (`play.example.com`), and Polished Visual Documentation (`README.md` + `docs/images/`)
 - [x] Phase 7: Co-op Tower Defense Mode (`mutators/tower-defense/`), Custom TD Pack Contract (`Skyfair`), & Headless Verifier (`npm run verify:td`)
 - [x] Phase 8: 10 GiB Match Archive, Universal In-Game Bug Reporting, Passive Telemetry, Post-Game Interviews, Admin Portal & Machine API (`npm run fetch:matches`, `npm run verify:telemetry`)

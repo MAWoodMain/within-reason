@@ -83,7 +83,7 @@ return {
 				craterboost = 0,
 				cratermult = 0,
 				edgeeffectiveness = 0.2,
-				explosiongenerator = "custom:laserhit-medium-orange",
+				explosiongenerator = "custom:laserhit-medium-red",
 				impulsefactor = 0,
 				name = "Valkyrie Railgun",
 				noselfdamage = true,

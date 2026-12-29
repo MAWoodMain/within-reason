@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """
 Generator & verifier for Within Reason's BAR MOBA Mode class-themed
-Champion Commanders (4 bespoke hero-scale 3D models, 4 articulated LUS scripts,
-4 procedural texture atlases + DDS build icons, and 40 Lv 1-10 UnitDefs).
+Champion Commanders (hero-scale 3D models, articulated LUS scripts,
+procedural texture atlases, DDS build icons and Lv 1-10 UnitDefs).
 
 Builds under `mutators/moba-rift/`:
   1. `zzz_moba_com_marksman`   (+ lvl2..lvl10) - Valkyrie Rail-Sniper (Marksman)
   2. `zzz_moba_com_juggernaut` (+ lvl2..lvl10) - Colossus Siege-Titan (Juggernaut)
   3. `zzz_moba_com_mage`       (+ lvl2..lvl10) - Arcanist Spell-Archon (Battle Mage)
   4. `zzz_moba_com_support`    (+ lvl2..lvl10) - Seraphim Aegis-Warden (Vanguard Support)
+  5. `zzz_moba_com_reaper`     (+ lvl2..lvl10) - Revenant Scytheblade (Reaper)
+  6. `zzz_moba_com_tempest`    (+ lvl2..lvl10) - Voltaic Stormcaller (Tempest)
+  7. `zzz_moba_com_marshal`    (+ lvl2..lvl10) - Suncrest Standard-Bearer (Marshal)
 
 Usage:
   python3 scripts/moba_assets/build_commanders.py
@@ -33,6 +36,9 @@ DEFAULT_PACK_DIR = ROOT_DIR / "mutators" / "moba-rift"
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(ROOT_DIR))
+    from scripts.moba_assets.com_marshal import build_com_marshal
+    from scripts.moba_assets.com_reaper import build_com_reaper
+    from scripts.moba_assets.com_tempest import build_com_tempest
     from scripts.moba_assets.s3o_lib import (  # type: ignore
         UV_GLOW,
         UV_METAL,
@@ -51,6 +57,9 @@ if __package__ in (None, ""):
         write_unit_bundle,
     )
 else:
+    from .com_marshal import build_com_marshal
+    from .com_reaper import build_com_reaper
+    from .com_tempest import build_com_tempest
     from .s3o_lib import (
         UV_GLOW,
         UV_METAL,
@@ -1275,7 +1284,7 @@ COMMANDER_SPECS: List[Dict[str, Any]] = [
             "name": "Valkyrie Railgun",
             "weapontype": "BeamLaser",
             "rgbcolor": "1.0 0.72 0.18",
-            "explosiongenerator": "custom:laserhit-medium-orange",
+            "explosiongenerator": "custom:laserhit-medium-red",
             "reloadtime": 0.75,
             "base_range": 310,
             "beamtime": 0.12,
@@ -1396,6 +1405,117 @@ COMMANDER_SPECS: List[Dict[str, Any]] = [
             "soundstart": "lasrfir1",
         },
         "lus_kind": "support",
+    },
+    {
+        "class_id": "reaper",
+        "base_id": "zzz_moba_com_reaper",
+        "title": "REAPER · Revenant Scytheblade",
+        "display_name": "Revenant Scytheblade (Reaper)",
+        "short_name": "Revenant Scytheblade",
+        "role_label": "Reaper",
+        "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+        "badge": "FIN",
+        "builder": build_com_reaper,
+        "accent": (255, 66, 92),
+        "tex_cfg": {
+            "primary_rgb": (62, 28, 42),
+            "secondary_rgb": (215, 32, 61),
+            "glow_rgb": (255, 35, 68),
+            "metal_rgb": (110, 98, 126),
+            "style": "hextech",
+            "use_teamcolor": True,
+        },
+        "yaw_deg": -19.0,
+        "pitch_deg": 14.0,
+        "weapon": {
+            "key": "crescent_arc",
+            "name": "Crescent Arc",
+            "weapontype": "LaserCannon",
+            "rgbcolor": "1.0 0.12 0.24",
+            "explosiongenerator": "custom:laserhit-medium-red",
+            "reloadtime": 0.60,
+            "base_range": 310,
+            "duration": 0.06,
+            "thickness": 3.8,
+            "corethickness": 0.32,
+            "weaponvelocity": 1050,
+            "soundstart": "lasrfir3",
+        },
+        "lus_kind": "reaper",
+    },
+    {
+        "class_id": "tempest",
+        "base_id": "zzz_moba_com_tempest",
+        "title": "TEMPEST · Voltaic Stormcaller",
+        "display_name": "Voltaic Stormcaller (Tempest)",
+        "short_name": "Voltaic Stormcaller",
+        "role_label": "Tempest",
+        "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+        "badge": "CTL",
+        "builder": build_com_tempest,
+        "accent": (82, 207, 255),
+        "tex_cfg": {
+            "primary_rgb": (207, 232, 246),
+            "secondary_rgb": (84, 141, 214),
+            "glow_rgb": (45, 211, 255),
+            "metal_rgb": (26, 45, 72),
+            "style": "hextech",
+            "use_teamcolor": True,
+        },
+        "yaw_deg": 24.0,
+        "pitch_deg": 16.0,
+        "weapon": {
+            "key": "voltaic_pulse",
+            "name": "Voltaic Pulse",
+            "weapontype": "BeamLaser",
+            "rgbcolor": "0.24 0.84 1.0",
+            "explosiongenerator": "custom:laserhit-medium-blue",
+            "reloadtime": 0.80,
+            "base_range": 310,
+            "beamtime": 0.10,
+            "thickness": 3.2,
+            "corethickness": 0.36,
+            "weaponvelocity": 1500,
+            "soundstart": "lasrfir1",
+        },
+        "lus_kind": "tempest",
+    },
+    {
+        "class_id": "marshal",
+        "base_id": "zzz_moba_com_marshal",
+        "title": "MARSHAL · Suncrest Standard-Bearer",
+        "display_name": "Suncrest Standard-Bearer (Marshal)",
+        "short_name": "Suncrest Standard-Bearer",
+        "role_label": "Marshal",
+        "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+        "badge": "LDR",
+        "builder": build_com_marshal,
+        "accent": (255, 209, 82),
+        "tex_cfg": {
+            "primary_rgb": (230, 164, 52),
+            "secondary_rgb": (232, 202, 148),
+            "glow_rgb": (255, 234, 146),
+            "metal_rgb": (38, 62, 122),
+            "style": "hextech",
+            "use_teamcolor": True,
+        },
+        "yaw_deg": 22.0,
+        "pitch_deg": 16.0,
+        "weapon": {
+            "key": "solar_cannon",
+            "name": "Solar Cannon",
+            "weapontype": "LaserCannon",
+            "rgbcolor": "1.0 0.78 0.21",
+            "explosiongenerator": "custom:laserhit-medium-red",
+            "reloadtime": 0.90,
+            "base_range": 310,
+            "duration": 0.10,
+            "thickness": 4.2,
+            "corethickness": 0.40,
+            "weaponvelocity": 920,
+            "soundstart": "lasrfir3",
+        },
+        "lus_kind": "marshal",
     },
 ]
 
@@ -1610,7 +1730,7 @@ def generate_commander_lus(lus_kind: str) -> str:
     fire1_body = ""
     explode_extra = ""
 
-    if lus_kind == "strider":
+    if lus_kind in ("strider", "reaper", "tempest"):
         extra_pieces = """local wings = piece("wings")
 local legl = piece("legl")
 local legr = piece("legr")
@@ -1654,7 +1774,7 @@ end"""
 \tsafeExplode(legl, SFX.SHATTER + SFX.NO_HEATCLOUD)
 \tsafeExplode(legr, SFX.SHATTER + SFX.NO_HEATCLOUD)"""
 
-    elif lus_kind == "juggernaut":
+    elif lus_kind in ("juggernaut", "marshal"):
         extra_pieces = """local legl = piece("legl")
 local legr = piece("legr")
 """
@@ -1788,6 +1908,29 @@ end"""
     else:
         raise ValueError(f"Unknown commander lus_kind: {lus_kind!r}")
 
+    # Reuse the existing walking rigs but animate each new weapon independently.
+    if lus_kind == "reaper":
+        fire1_body = """\tsafeTurn(armr, x_axis, math.rad(-24), math.rad(380))
+\tsafeTurn(armr, y_axis, math.rad(-28), math.rad(360))
+\tSleep(90)
+\tsafeTurn(armr, x_axis, math.rad(12), math.rad(420))
+\tsafeTurn(armr, y_axis, math.rad(16), math.rad(480))
+\tSleep(100)
+\tsafeTurn(armr, x_axis, 0, math.rad(200))
+\tsafeTurn(armr, y_axis, 0, math.rad(200))"""
+    elif lus_kind == "tempest":
+        fire1_body = """\tsafeMove(wings, y_axis, 1.8, 24)
+\tsafeMove(armr, z_axis, 2.2, 32)
+\tSleep(120)
+\tsafeMove(wings, y_axis, 0, 12)
+\tsafeMove(armr, z_axis, 0, 16)"""
+    elif lus_kind == "marshal":
+        fire1_body = """\tsafeMove(armr, z_axis, -3.6, 45)
+\tsafeTurn(armr, x_axis, math.rad(-12), math.rad(240))
+\tSleep(130)
+\tsafeMove(armr, z_axis, 0, 16)
+\tsafeTurn(armr, x_axis, 0, math.rad(160))"""
+
     return f"""local base = piece("base")
 local torso = piece("torso")
 local head = piece("head")
@@ -1802,9 +1945,11 @@ local SIG_AIM = 2
 local SIG_RESTORE = 4
 local SIG_FIRE = 8
 local SIG_BUILD = 16
+local SIG_DGUN = 32
 
 local isAiming = false
 local isBuilding = false
+local dgunAimUntil = 0
 
 local function safeTurn(p, axis, target, speed)
 \tif p then Turn(p, axis, target, speed) end
@@ -1845,8 +1990,8 @@ local function PrimaryRecoil()
 end
 
 local function DGunRecoil()
-\tSignal(SIG_FIRE)
-\tSetSignalMask(SIG_FIRE)
+\tSignal(SIG_DGUN)
+\tSetSignalMask(SIG_DGUN)
 \tsafeTurn(arml, x_axis, math.rad(-26), math.rad(420))
 \tsafeMove(arml, z_axis, -2.8, 42)
 \tSleep(140)
@@ -1903,7 +2048,17 @@ function script.QueryWeapon(num)
 end
 
 function script.AimWeapon(num, heading, pitch)
+\t-- Both weapons turn the torso. Manual fire must be able to finish a
+\t-- half-turn without the next automatic shot cancelling its aim thread.
+\t-- Release on firing, or after a half-turn plus two frames if cancelled.
+\tlocal frame = Spring.GetGameFrame()
+\tif num == 2 then
+\t\tdgunAimUntil = frame + math.ceil(Game.gameSpeed / 2) + 2
+\telseif frame < dgunAimUntil then
+\t\treturn false
+\tend
 \tSignal(SIG_AIM)
+\tSignal(SIG_RESTORE)
 \tSetSignalMask(SIG_AIM)
 \tisAiming = true
 \tsafeTurn(torso, y_axis, heading or 0, math.rad(360))
@@ -1919,6 +2074,7 @@ end
 
 function script.FireWeapon(num)
 \tif num == 2 then
+\t\tdgunAimUntil = 0
 \t\tStartThread(DGunRecoil)
 \telse
 \t\tStartThread(PrimaryRecoil)
@@ -2036,8 +2192,8 @@ def _check_balanced_lua(text: str, label: str) -> None:
 
 def build_all(pack_dir: Path, preview_out: Optional[Path] = None) -> List[Dict[str, Any]]:
     """
-    Build all 4 class-themed Champion Commander models/textures/DDS/LUS scripts
-    plus all 40 Lv 1-10 UnitDefs under `pack_dir`, and optionally render a 2x2
+    Build all class-themed Champion Commander models/textures/DDS/LUS scripts
+    plus Lv 1-10 UnitDefs under `pack_dir`, and optionally render a
     dual-team showcase PNG sheet.
     """
     pack_dir = Path(pack_dir)
@@ -2116,10 +2272,7 @@ def build_all(pack_dir: Path, preview_out: Optional[Path] = None) -> List[Dict[s
 
         if preview_out is not None:
             w = spec["weapon"]
-            sub = (
-                f"{w['name']} ({w['weapontype']})  |  D-Gun  |  Lv 1-10  |  "
-                f"{v['triangles']} tris  |  h={bundle['max_y']:.1f}"
-            )
+            sub = f"{w['name']}    /    {w['weapontype']}    ·    D-Gun ultimate"
             card = render_model_card(
                 root=root,
                 tex1_path=bundle["tex1"],
@@ -2127,7 +2280,7 @@ def build_all(pack_dir: Path, preview_out: Optional[Path] = None) -> List[Dict[s
                 accent_rgb=spec["accent"],
                 title=spec["title"],
                 subtitle=sub,
-                size=(680, 480),
+                size=(560, 406),
                 yaw_deg=spec["yaw_deg"],
                 pitch_deg=spec["pitch_deg"],
                 dual_team=True,
@@ -2138,9 +2291,9 @@ def build_all(pack_dir: Path, preview_out: Optional[Path] = None) -> List[Dict[s
         render_showcase_sheet(
             cards=cards,
             out_path=preview_out,
-            title="BAR MOBA — CLASS CHAMPION COMMANDERS (BLUE | RED)",
-            subtitle="4 Bespoke Hero-Scale 3D Models + Articulated LUS Scripts + 40 Lv 1-10 UnitDefs (2x SSAA Software Render)",
-            cols=2,
+            title="WITHIN REASON   /   MOBA CHAMPIONS",
+            subtitle=f"{len(cards)} classes   ·   Blue and red team colors   ·   Levels 1–10",
+            cols=4,
         )
 
     return results
@@ -2160,7 +2313,7 @@ def main() -> None:
         "--preview",
         type=Path,
         default=None,
-        help="Optional path to render the 2x2 studio showcase PNG sheet",
+        help="Optional path to render the studio showcase PNG sheet",
     )
     args = parser.parse_args()
 

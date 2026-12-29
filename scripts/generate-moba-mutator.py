@@ -8,7 +8,7 @@ Generates/assembles:
   - All 5 lane minions & Herald Siege Ram
   - All 10 neutral Gaia jungle camp monsters
   - All 5 river & epic boss units (Scuttle, Vision Shrine, Drake, Herald, Baron)
-  - All 4 class-themed Champion Commanders (4 models/LUS/atlases + 40 Lv 1-10 UnitDefs)
+  - Class-themed Champion Commanders (models/LUS/atlases and Lv 1-10 UnitDefs)
   - `language/en/zzz_moba.json` (unit display names & tooltips)
   - `pack.json` (kind: "mode" manifest consumed by MutatorService)
 
@@ -69,6 +69,7 @@ REQUIRED_LUA_FILES = [
     "luaui/widgets/gfx_moba_fountain.lua",
     "luaui/widgets/gui_moba_actionbar.lua",
     "luaui/widgets/gui_moba_shop.lua",
+    "luaui/include/moba_item_icon.lua",
     "luaui/widgets/snd_moba_audio.lua",
     "luaui/widgets/gui_chat.lua",
     "luaui/widgets/gui_advplayerslist.lua",
@@ -85,7 +86,7 @@ UNIT_DISPLAY_METADATA: Dict[str, Tuple[str, str, str, str]] = {
     "zzz_moba_turret_t2": ("Inner Turret", "building", "defense", "Tier 2 Inner Lane Turret — invulnerable while Outer Turret stands."),
     "zzz_moba_turret_t3": ("Inhibitor Turret", "building", "defense", "Tier 3 Inhibitor Turret guarding the base entrance."),
     "zzz_moba_turret_nexus": ("Nexus Turret", "building", "defense", "Twin Guardian Turret protecting the Nexus."),
-    "zzz_moba_ward": ("Stealth Ward", "building", "utility", "Perimeter camera ward — grants 720 sight & 780 radar over walls for 2:30 (max 3 active)."),
+    "zzz_moba_ward": ("Stealth Ward", "building", "utility", "Cloaked ward with 720 sight and 780 radar for 150s. Limit 3, or 4 for Vanguard Support."),
     # Lane Minions & Siege Ram
     "zzz_moba_minion_melee": ("Melee Minion", "unit", "ground", "Frontline armored lane brawler (3 per wave)."),
     "zzz_moba_minion_caster": ("Caster Minion", "unit", "ground", "Ranged arcane backline lane minion (3 per wave)."),
@@ -111,7 +112,7 @@ UNIT_DISPLAY_METADATA: Dict[str, Tuple[str, str, str, str]] = {
     "zzz_moba_baron": ("Baron Nashor", "unit", "experimental", "Colossal Void raid boss — grants Hand of Baron and empowers allied lane minions."),
 }
 
-# Register all 40 Lv 1-10 Class Champion Commander UnitDefs deterministically
+# Register all Lv 1-10 Class Champion Commander UnitDefs deterministically
 for _spec in build_commanders.COMMANDER_SPECS:
     _base_id = _spec["base_id"]
     UNIT_DISPLAY_METADATA[_base_id] = (
@@ -194,6 +195,14 @@ def assemble_pack(pack_dir: Path = PACK_DIR, preview_dir: Path | None = None) ->
     lang_path = pack_dir / "language" / "en" / "zzz_moba.json"
     lang_path.parent.mkdir(parents=True, exist_ok=True)
     lang_payload = {
+        "commands": {
+            "moba_cmd_34501": "Champion Ability Q",
+            "moba_cmd_34501_tooltip": "Cast your Champion's primary Q ability.",
+            "moba_cmd_34502": "Champion Ability W",
+            "moba_cmd_34502_tooltip": "Cast your Champion's secondary W ability.",
+            "moba_cmd_34503": "Recall (B)",
+            "moba_cmd_34503_tooltip": "Channel 6.0s to teleport back to your Fountain.",
+        },
         "units": {
             "names": {u["id"]: u["name"] for u in units},
             "descriptions": {u["id"]: u["description"] for u in units},
@@ -211,8 +220,8 @@ def assemble_pack(pack_dir: Path = PACK_DIR, preview_dir: Path | None = None) ->
         "mutator": "WithinReasonMobaRift",
         "description": (
             "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: "
-            "32 custom 3D structures, lane minions, neutral jungle camps, epic bosses, "
-            "and 4 class-themed Champion Commanders (Lv 1-10), "
+            "custom 3D structures, lane minions, neutral jungle camps, epic bosses, "
+            f"and {len(build_commanders.COMMANDER_SPECS)} class-themed Champion Commanders (Lv 1-10), "
             "plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets."
         ),
         "units": units,
@@ -222,7 +231,7 @@ def assemble_pack(pack_dir: Path = PACK_DIR, preview_dir: Path | None = None) ->
 
     # Verify all assets & Lua files exist and every .s3o validates cleanly
     missing: List[str] = []
-    for rel in REQUIRED_LUA_FILES:
+    for rel in [*REQUIRED_LUA_FILES, "luaui/images/moba/items.png"]:
         if not (pack_dir / rel).is_file():
             missing.append(rel)
     for u in units:
@@ -249,7 +258,7 @@ def main() -> None:
         "--previews",
         type=Path,
         default=None,
-        help="Optional output directory to also re-render all 4 showcase PNG sheets",
+        help="Optional output directory to also re-render all showcase PNG sheets",
     )
     args = parser.parse_args()
     assemble_pack(PACK_DIR, args.previews)

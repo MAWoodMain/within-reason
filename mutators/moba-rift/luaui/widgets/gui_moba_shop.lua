@@ -1,832 +1,571 @@
 function widget:GetInfo()
 	return {
 		name = "MOBA Fountain Item Shop",
-		desc = "Hextech 3x3 Fountain Item Shop modal (press P or click SHOP) with live Gold, Fountain-access status, buy validation, and 6-slot inventory sell strip.",
+		desc = "Browse champion builds, compare equipment and trade at the fountain.",
 		author = "Within Reason",
 		date = "2026",
 		license = "GNU GPL, v2 or later",
-		layer = -20,
+		-- A modal must draw above the chat and minimap on narrow screens.
+		layer = -96000,
 		enabled = true,
 	}
 end
 
---------------------------------------------------------------------------------
--- Localized Spring & OpenGL APIs
---------------------------------------------------------------------------------
-local spGetGameFrame = Spring.GetGameFrame
-local spGetTeamRulesParam = Spring.GetTeamRulesParam
-local spGetMyTeamID = Spring.GetMyTeamID or Spring.GetLocalTeamID
-local spGetSpectatingState = Spring.GetSpectatingState
-local spGetTeamResources = Spring.GetTeamResources
-local spGetModOptions = Spring.GetModOptions
-local spGetViewGeometry = Spring.GetViewGeometry
-local spGetTimer = Spring.GetTimer
-local spDiffTimers = Spring.DiffTimers
-local spGetMouseState = Spring.GetMouseState
-local spSendLuaRulesMsg = Spring.SendLuaRulesMsg
-local spIsGUIHidden = Spring.IsGUIHidden
-
-local glColor = gl.Color
-local glRect = gl.Rect
-local glText = gl.Text
-local glBeginEnd = gl.BeginEnd
-local glVertex = gl.Vertex
-local glLineWidth = gl.LineWidth
-
-local GL_QUADS = GL.QUADS
-local GL_POLYGON = GL.POLYGON
-local GL_LINE_LOOP = GL.LINE_LOOP
-
-local mathMax = math.max
-local mathMin = math.min
-local mathFloor = math.floor
-local mathSin = math.sin
-local stringFormat = string.format
-local stringUpper = string.upper
-local stringSub = string.sub
-local stringGmatch = string.gmatch
-
---------------------------------------------------------------------------------
--- Palette & Constants (Matches gui_moba_hud.lua & gui_moba_actionbar.lua)
---------------------------------------------------------------------------------
-local SIM_FPS = 30
+local cfg, drawItemIcon
+local getTeam = Spring.GetMyTeamID or Spring.GetLocalTeamID
+local floor, min, max = math.floor, math.min, math.max
+local format = string.format
 
 local C = {
-	backdrop = { 0.012, 0.020, 0.038, 0.48 },
-	bg = { 0.043, 0.075, 0.125, 0.96 },        -- #0B1320
-	bgDark = { 0.020, 0.032, 0.060, 0.97 },
-	bgCard = { 0.052, 0.088, 0.148, 0.95 },
-	bgCardHover = { 0.080, 0.130, 0.212, 0.98 },
-	bgSlot = { 0.028, 0.048, 0.086, 0.94 },
-	goldBorder = { 0.784, 0.608, 0.235, 0.92 }, -- #C89B3C
-	goldBorderDim = { 0.784, 0.608, 0.235, 0.36 },
-	gold = { 0.961, 0.620, 0.043, 1.0 },
-	goldBright = { 0.984, 0.749, 0.141, 1.0 },
-	goldBtn = { 0.280, 0.192, 0.038, 0.96 },
-	goldBtnHover = { 0.400, 0.275, 0.055, 0.99 },
-	slateBorder = { 0.255, 0.340, 0.455, 0.68 },
-	slateDim = { 0.165, 0.220, 0.305, 0.70 },
-	emerald = { 0.063, 0.725, 0.506, 1.0 },
-	emeraldBg = { 0.030, 0.165, 0.115, 0.92 },
-	amber = { 0.961, 0.620, 0.043, 1.0 },
-	amberBg = { 0.190, 0.118, 0.028, 0.92 },
-	cyan = { 0.220, 0.741, 0.973, 1.0 },
-	teal = { 0.078, 0.860, 0.780, 1.0 },
-	red = { 0.937, 0.267, 0.267, 1.0 },
-	redBg = { 0.240, 0.055, 0.065, 0.92 },
-	text = { 0.973, 0.980, 0.988, 1.0 },
-	muted = { 0.600, 0.665, 0.750, 1.0 },
+	ink = { 0.021, 0.032, 0.058 },
+	bg = { 0.034, 0.061, 0.104 },
+	card = { 0.053, 0.089, 0.145 },
+	hover = { 0.092, 0.151, 0.223 },
+	rule = { 0.141, 0.203, 0.277 },
+	bronze = { 0.63, 0.49, 0.25 },
+	gold = { 1.00, 0.79, 0.34 },
+	text = { 0.953, 0.974, 1.00 },
+	muted = { 0.635, 0.706, 0.811 },
+	dim = { 0.425, 0.506, 0.612 },
+	mint = { 0.247, 0.915, 0.737 },
+	coral = { 1.00, 0.502, 0.447 },
 }
 
-local ITEM_MONOGRAMS = {
-	boots_swift = "SB",
-	infinity_core = "IC",
-	rapid_coil = "RC",
-	titan_plate = "TP",
-	mana_reactor = "AR",
-	siege_optics = "SO",
-	vampiric_siphon = "NS",
-	aegis_cloak = "PC",
-	oracle_sweeper = "OS",
+local filters = {
+	{ name = "All", width = 49 },
+	{ name = "Recommended", width = 132 },
+	{ name = "Offense", width = 86 },
+	{ name = "Defense", width = 86 },
+	{ name = "Mobility", width = 86 },
+	{ name = "Utility", width = 79 },
 }
 
---------------------------------------------------------------------------------
--- Shared Config Loader with Safe Inline Fallback
---------------------------------------------------------------------------------
-local FALLBACK_CFG = {
-	shopMaxSlots = 6,
-	shopSellRefundRatio = 0.70,
-	itemOrder = {
-		"boots_swift", "infinity_core", "rapid_coil",
-		"titan_plate", "mana_reactor", "siege_optics",
-		"vampiric_siphon", "aegis_cloak", "oracle_sweeper",
-	},
-	items = {
-		boots_swift     = { id = "boots_swift",     name = "Strider Boots",   cost = 350,  unique = true,  consumable = false, category = "mobility", color = { 0.32, 0.78, 0.96 }, summary = "+22% Move Speed, +25% Turn Rate" },
-		infinity_core   = { id = "infinity_core",   name = "Infinity Core",   cost = 1050, unique = false, consumable = false, category = "offense",  color = { 0.96, 0.36, 0.24 }, summary = "+28% Weapon Damage" },
-		rapid_coil      = { id = "rapid_coil",      name = "Rapid-Fire Coil", cost = 950,  unique = false, consumable = false, category = "offense",  color = { 0.98, 0.76, 0.20 }, summary = "-20% Weapon Reload Time" },
-		titan_plate     = { id = "titan_plate",     name = "Titan Plating",   cost = 950,  unique = false, consumable = false, category = "defense",  color = { 0.34, 0.82, 0.44 }, summary = "+35% Max HP, +18 HP/s Regen" },
-		mana_reactor    = { id = "mana_reactor",    name = "Arcane Reactor",  cost = 800,  unique = false, consumable = false, category = "utility",  color = { 0.38, 0.56, 0.98 }, summary = "+600 Max Mana, +25 Mana/s, -18% Q/W/R CD" },
-		siege_optics    = { id = "siege_optics",    name = "Sniper Optics",   cost = 1100, unique = true,  consumable = false, category = "offense",  color = { 0.94, 0.52, 0.82 }, summary = "+20% Weapon Range, +150 Sight Radius" },
-		vampiric_siphon = { id = "vampiric_siphon", name = "Nano-Siphon",     cost = 1000, unique = true,  consumable = false, category = "offense",  color = { 0.86, 0.18, 0.38 }, summary = "+12% Weapon Damage, 15% Lifesteal" },
-		aegis_cloak     = { id = "aegis_cloak",     name = "Phantom Cloak",   cost = 850,  unique = true,  consumable = false, category = "defense",  color = { 0.62, 0.44, 0.94 }, summary = "+15% Speed, Unlocks Tactical Cloak (20 MP/s)" },
-		oracle_sweeper  = { id = "oracle_sweeper",  name = "Oracle Sweeper",  cost = 100,  unique = false, consumable = true,  category = "utility",  color = { 0.96, 0.86, 0.34 }, summary = "10s Pulse: Reveals & Destroys Enemy Wards (+30g)" },
-	},
-}
+-- Coordinates below are measured from the top left of the modal. The same
+-- transform drives the GL geometry and the mouse hitboxes.
+local width, height = 870, 484
+local sx, sy, scale, vsx, vsy
+local mouseX, mouseY
+local open = false
+local filter, preview, pinned = "All", nil, nil
+local team, spectator, inFountain, gold, champion, respawnSeconds
+local slots, counts, recommended
+local cards, tabs, inventory, tradeButton, closeButton, clearPin
+local feedback, feedbackColor, feedbackUntil
+local lastFeedbackFrame, pendingSale, selectedSlot
+local startTimer
 
-local CFG = FALLBACK_CFG
+local function resize()
+	vsx, vsy = Spring.GetViewGeometry()
+	if vsx <= 0 or vsy <= 0 then return end
+	-- Reserve room for the action bar and scoreboard, including active buffs.
+	scale = min(2.5, vsx / (width + 28), vsy / 724)
+	sx = floor((vsx - width * scale) * 0.5)
+	sy = floor((vsy + (height - 16) * scale) * 0.5)
+	cards = nil
+end
 
-local function loadSharedConfig()
-	local loaded
-	if VFS and VFS.Include then
-		local ok, res = pcall(VFS.Include, "luarules/configs/moba_champions_and_items.lua")
-		if ok and type(res) == "table" then
-			loaded = res
-		end
+local function color(c, alpha)
+	gl.Color(c[1], c[2], c[3], alpha or 1)
+end
+
+local function rect(x, y, w, h, c, alpha)
+	color(c, alpha)
+	gl.Rect(sx + x * scale, sy - (y + h) * scale, sx + (x + w) * scale, sy - y * scale)
+end
+
+local function vertex(x, y)
+	gl.Vertex(sx + x * scale, sy - y * scale)
+end
+
+local function corners(x, y, w, h, cut)
+	vertex(x + cut, y)
+	vertex(x, y + cut)
+	vertex(x, y + h - cut)
+	vertex(x + cut, y + h)
+	vertex(x + w - cut, y + h)
+	vertex(x + w, y + h - cut)
+	vertex(x + w, y + cut)
+	vertex(x + w - cut, y)
+end
+
+local function panel(x, y, w, h, fill, border, cut)
+	color(fill)
+	gl.BeginEnd(GL.POLYGON, corners, x, y, w, h, cut or 4)
+	if border then
+		color(border)
+		gl.BeginEnd(GL.LINE_LOOP, corners, x, y, w, h, cut or 4)
 	end
-	if not loaded then
-		CFG = FALLBACK_CFG
-		return
-	end
+end
 
-	local merged = {
-		shopMaxSlots = tonumber(loaded.shopMaxSlots) or FALLBACK_CFG.shopMaxSlots,
-		shopSellRefundRatio = tonumber(loaded.shopSellRefundRatio) or FALLBACK_CFG.shopSellRefundRatio,
-		itemOrder = (type(loaded.itemOrder) == "table" and #loaded.itemOrder > 0) and loaded.itemOrder or FALLBACK_CFG.itemOrder,
-		items = {},
-	}
+local function diamond(x, y, r, c)
+	color(c)
+	gl.BeginEnd(GL.QUADS, function()
+		vertex(x, y - r)
+		vertex(x - r, y)
+		vertex(x, y + r)
+		vertex(x + r, y)
+	end)
+end
 
-	for id, fb in pairs(FALLBACK_CFG.items) do
-		local src = loaded.items and loaded.items[id]
-		if type(src) == "table" then
-			merged.items[id] = {
-				id = id,
-				name = src.name or fb.name,
-				monogram = ITEM_MONOGRAMS[id] or src.shortName or stringUpper(stringSub(id, 1, 2)),
-				cost = tonumber(src.cost) or fb.cost,
-				unique = src.unique == true,
-				consumable = src.consumable == true,
-				category = src.category or fb.category,
-				color = src.color or fb.color,
-				summary = src.summary or fb.summary,
-			}
+local function icon(item, x, y, size)
+	drawItemIcon(item, sx + x * scale, sy - (y + size) * scale, sx + (x + size) * scale, sy - y * scale)
+end
+
+local function measure(str)
+	return (gl.GetTextWidth and gl.GetTextWidth(str)) or #str * 0.58
+end
+
+local function text(str, x, y, size, c, align, maxWidth)
+	if maxWidth then size = min(size, maxWidth / max(1, measure(str))) end
+	color(c)
+	gl.Text(str, sx + x * scale, sy - y * scale, size * scale, (align or "") .. "v")
+end
+
+local function paragraph(str, x, y, w, size, c)
+	local line = ""
+	for word in string.gmatch(str or "", "%S+") do
+		local nextLine = line == "" and word or (line .. " " .. word)
+		if line ~= "" and measure(nextLine) * size > w then
+			text(line, x, y, size, c)
+			y = y + size * 1.35
+			line = word
 		else
-			merged.items[id] = {
-				id = id,
-				name = fb.name,
-				monogram = ITEM_MONOGRAMS[id] or stringUpper(stringSub(id, 1, 2)),
-				cost = fb.cost,
-				unique = fb.unique,
-				consumable = fb.consumable,
-				category = fb.category,
-				color = fb.color,
-				summary = fb.summary,
-			}
+			line = nextLine
 		end
 	end
-	if type(loaded.items) == "table" then
-		for id, src in pairs(loaded.items) do
-			if not merged.items[id] and type(src) == "table" then
-				merged.items[id] = {
-					id = id,
-					name = src.name or id,
-					monogram = ITEM_MONOGRAMS[id] or src.shortName or stringUpper(stringSub(id, 1, 2)),
-					cost = tonumber(src.cost) or 0,
-					unique = src.unique == true,
-					consumable = src.consumable == true,
-					category = src.category or "utility",
-					color = src.color or { 0.55, 0.72, 0.90 },
-					summary = src.summary or "",
-				}
-			end
-		end
-	end
-	CFG = merged
+	if line ~= "" then text(line, x, y, size, c) end
 end
 
---------------------------------------------------------------------------------
--- State
---------------------------------------------------------------------------------
-local S = {
-	vsx = 0,
-	vsy = 0,
-	s = 1.0,
-	mobaEnabled = false,
-	isOpen = false,
-	startTimer = nil,
-	feedbackText = nil,
-	feedbackCol = nil,
-	feedbackUntil = 0,
-	-- Hitbox layout cache
-	modal = { 0, 0, 0, 0 },
-	closeBtn = nil,
-	cards = {},
-	invSlots = {},
-	-- Live cached team state
-	isSpec = false,
-	myTeamID = -1,
-	inFountain = false,
-	gold = 0,
-	ownedList = {},
-	ownedSet = {},
-}
-
---------------------------------------------------------------------------------
--- Helpers
---------------------------------------------------------------------------------
-local function isMobaMode()
-	local opts = spGetModOptions and spGetModOptions() or {}
-	return tostring(opts.moba_mode or "") == "1"
+local function hitbox(x, y, w, h)
+	return { sx + x * scale, sy - (y + h) * scale, sx + (x + w) * scale, sy - y * scale }
 end
 
-local function getNowSec()
-	if S.startTimer then
-		return spDiffTimers(spGetTimer(), S.startTimer)
-	end
-	return (spGetGameFrame() or 0) / SIM_FPS
+local function inside(box, x, y)
+	x, y = x or mouseX, y or mouseY
+	return box and x >= box[1] and y >= box[2] and x <= box[3] and y <= box[4]
 end
 
-local function teamNumParam(teamID, key, defaultVal)
-	if not teamID or teamID < 0 then
-		return defaultVal or 0
-	end
-	local v = spGetTeamRulesParam(teamID, key)
-	if v == nil then
-		return defaultVal or 0
-	end
-	return tonumber(v) or (defaultVal or 0)
+local function visible()
+	return open and not (Spring.IsGUIHidden and Spring.IsGUIHidden())
 end
 
-local function teamStrParam(teamID, key)
-	if not teamID or teamID < 0 then
-		return ""
-	end
-	local v = spGetTeamRulesParam(teamID, key)
-	if type(v) == "string" then
-		return v
-	end
-	return ""
-end
-
-local function parseItemsList(raw)
-	local out = {}
-	local set = {}
-	if type(raw) ~= "string" or raw == "" then
-		return out, set
-	end
-	for token in stringGmatch(raw, "([^,]+)") do
-		local trimmed = token:match("^%s*(.-)%s*$")
-		if trimmed and trimmed ~= "" then
-			out[#out + 1] = trimmed
-			set[trimmed] = (set[trimmed] or 0) + 1
-		end
-	end
-	return out, set
-end
-
-local function pointInRect(mx, my, r)
-	return r and mx >= r[1] and mx <= r[3] and my >= r[2] and my <= r[4]
-end
-
-local function formatGold(val)
-	if val >= 10000 then
-		return stringFormat("%.1fk", val / 1000) .. "g"
-	end
-	return tostring(val) .. "g"
-end
-
-local function wrapText(str, maxChars)
-	local out = {}
-	if not str or str == "" then
-		return out
-	end
-	local cur = ""
-	for word in stringGmatch(str, "%S+") do
-		if cur == "" then
-			cur = word
-		elseif #cur + 1 + #word <= maxChars then
-			cur = cur .. " " .. word
-		else
-			out[#out + 1] = cur
-			cur = word
-		end
-	end
-	if cur ~= "" then
-		out[#out + 1] = cur
-	end
-	return out
-end
-
-local function setFeedback(msg, col)
-	S.feedbackText = msg
-	S.feedbackCol = col or C.goldBright
-	S.feedbackUntil = getNowSec() + 2.2
-end
-
---------------------------------------------------------------------------------
--- OpenGL Helpers
---------------------------------------------------------------------------------
-local function setCol(c, alphaOverride)
-	glColor(c[1], c[2], c[3], alphaOverride or c[4] or 1.0)
-end
-
-local function chamferVerts(x1, y1, x2, y2, cutBL, cutBR, cutTL, cutTR)
-	glVertex(x1 + cutBL, y1)
-	glVertex(x2 - cutBR, y1)
-	if cutBR > 0 then glVertex(x2, y1 + cutBR) end
-	glVertex(x2, y2 - cutTR)
-	if cutTR > 0 then glVertex(x2 - cutTR, y2) end
-	glVertex(x1 + cutTL, y2)
-	if cutTL > 0 then glVertex(x1, y2 - cutTL) end
-	if cutBL > 0 then glVertex(x1, y1 + cutBL) end
-end
-
-local function drawChamferBox(x1, y1, x2, y2, cutBL, cutBR, cutTL, cutTR, fillCol, borderCol, lineW)
-	cutBL = cutBL or 0
-	cutBR = cutBR or 0
-	cutTL = cutTL or 0
-	cutTR = cutTR or 0
-	if fillCol then
-		setCol(fillCol)
-		glBeginEnd(GL_POLYGON, chamferVerts, x1, y1, x2, y2, cutBL, cutBR, cutTL, cutTR)
-	end
-	if borderCol then
-		setCol(borderCol)
-		glLineWidth(lineW or 1)
-		glBeginEnd(GL_LINE_LOOP, chamferVerts, x1, y1, x2, y2, cutBL, cutBR, cutTL, cutTR)
-		glLineWidth(1)
-	end
-end
-
-local function drawDiamond(cx, cy, r, fillCol, borderCol, lineW)
-	if fillCol then
-		setCol(fillCol)
-		glBeginEnd(GL_QUADS, function()
-			glVertex(cx, cy + r)
-			glVertex(cx + r, cy)
-			glVertex(cx, cy - r)
-			glVertex(cx - r, cy)
-		end)
-	end
-	if borderCol then
-		setCol(borderCol)
-		glLineWidth(lineW or 1)
-		glBeginEnd(GL_LINE_LOOP, function()
-			glVertex(cx, cy + r)
-			glVertex(cx + r, cy)
-			glVertex(cx, cy - r)
-			glVertex(cx - r, cy)
-		end)
-		glLineWidth(1)
-	end
-end
-
---------------------------------------------------------------------------------
--- Geometry & Lifecycle
---------------------------------------------------------------------------------
-local function updateGeometry()
-	S.vsx, S.vsy = spGetViewGeometry()
-	if not S.vsx or not S.vsy or S.vsx <= 0 or S.vsy <= 0 then
-		S.s = 1.0
-		return
-	end
-	S.s = mathMax(0.75, mathMin(1.45, S.vsy / 720))
+local function setOpen(value)
+	open = value
+	cards, preview, pinned, feedback = nil, nil, nil, nil
+	filter, selectedSlot = "All", nil
 end
 
 function widget:Initialize()
-	if not isMobaMode() then
+	if tostring((Spring.GetModOptions() or {}).moba_mode) ~= "1" then
 		widgetHandler:RemoveWidget(self)
 		return
 	end
-	S.mobaEnabled = true
-	S.isOpen = false
-	S.startTimer = spGetTimer()
-	loadSharedConfig()
-	updateGeometry()
-
+	cfg = VFS.Include("luarules/configs/moba_champions_and_items.lua")
+	drawItemIcon = VFS.Include("luaui/include/moba_item_icon.lua")
+	startTimer = Spring.GetTimer()
+	resize()
 	WG.MobaShop = {
-		toggle = function()
-			S.isOpen = not S.isOpen
-		end,
-		open = function()
-			S.isOpen = true
-		end,
-		close = function()
-			S.isOpen = false
-		end,
-		isOpen = function()
-			return S.isOpen == true
-		end,
+		toggle = function() setOpen(not open) end,
+		open = function() setOpen(true) end,
+		close = function() setOpen(false) end,
+		isOpen = function() return open end,
 	}
 end
 
 function widget:Shutdown()
-	if WG and WG.MobaShop then
-		WG.MobaShop = nil
-	end
+	WG.MobaShop = nil
 end
 
 function widget:ViewResize()
-	updateGeometry()
+	resize()
 end
 
---------------------------------------------------------------------------------
--- Purchase State Evaluator
---------------------------------------------------------------------------------
-local function evaluateItemState(item)
-	local maxSlots = CFG.shopMaxSlots or 6
-	local alreadyOwnedUnique = item.unique and ((S.ownedSet[item.id] or 0) > 0)
-	local slotsFull = (not item.consumable) and (#S.ownedList >= maxSlots)
-	local cost = item.cost or 0
-	local hasGold = S.gold >= cost
-
-	if S.isSpec then
-		return false, "SPEC", "Spectator view"
-	elseif alreadyOwnedUnique then
-		return false, "OWNED", "Unique item already owned"
-	elseif slotsFull then
-		return false, "FULL", "Inventory full (6/6) — sell an item below"
-	elseif not S.inFountain then
-		return false, "IN LANE", "Return to Fountain (press B) to buy"
-	elseif not hasGold then
-		return false, "NEED " .. tostring(cost - S.gold) .. "g", "Insufficient Gold"
-	end
-	return true, "BUY", nil
+local function now()
+	return Spring.DiffTimers(Spring.GetTimer(), startTimer)
 end
 
---------------------------------------------------------------------------------
--- DrawScreen: Hextech 3x3 Fountain Item Shop Modal
---------------------------------------------------------------------------------
-function widget:DrawScreen()
-	if not S.mobaEnabled or not S.isOpen then
-		return
+local function notice(message, c)
+	feedback, feedbackColor, feedbackUntil = message, c, now() + 2.8
+end
+
+local function param(key)
+	if team and team >= 0 then return Spring.GetTeamRulesParam(team, key) end
+end
+
+local function refreshState()
+	if team ~= getTeam() then
+		team, feedback, lastFeedbackFrame, preview, pinned = getTeam(), nil, nil, nil, nil
+		filter, selectedSlot, pendingSale = "All", nil, nil
 	end
-	if not S.vsx or S.vsx <= 0 or S.vsy <= 0 then
-		return
+	spectator = Spring.GetSpectatingState() or not team or team < 0
+	-- The shop accepts trades throughout respawn, even before the next fountain tick.
+	respawnSeconds = math.ceil(((param("moba_respawn_frame") or 0) - Spring.GetGameFrame()) / 30)
+	inFountain = param("moba_in_fountain") == 1 or respawnSeconds > 0
+	gold = spectator and 0 or floor(Spring.GetTeamResources(team, "metal") or 0)
+	slots, counts = {}, {}
+	for id in string.gmatch(param("moba_items") or "", "[^,]+") do
+		slots[#slots + 1] = id
+		counts[id] = (counts[id] or 0) + 1
 	end
-	if spIsGUIHidden and spIsGUIHidden() then
-		return
-	end
-
-	local s = S.s
-	local nowSec = getNowSec()
-	local pulse = 0.5 + 0.5 * mathSin(nowSec * 3.8)
-	local mx, my = spGetMouseState()
-
-	local isSpec = select(1, spGetSpectatingState()) == true
-	local myTeamID = spGetMyTeamID and spGetMyTeamID() or -1
-	local inFountain = teamNumParam(myTeamID, "moba_in_fountain", 0) == 1
-	local ownedList, ownedSet = parseItemsList(teamStrParam(myTeamID, "moba_items"))
-
-	local gold = 0
-	if spGetTeamResources and myTeamID >= 0 then
-		local m = spGetTeamResources(myTeamID, "metal")
-		gold = mathMax(0, mathFloor((tonumber(m) or 0) + 0.5))
+	champion = cfg.classes[param("moba_class")]
+	recommended = {}
+	if champion then
+		for _, id in ipairs(cfg.botBuildPaths[champion.id] or {}) do
+			recommended[id] = (recommended[id] or 0) + 1
+		end
+	elseif filter == "Recommended" then
+		filter = "All"
 	end
 
-	S.isSpec = isSpec
-	S.myTeamID = myTeamID
-	S.inFountain = inFountain
-	S.gold = gold
-	S.ownedList = ownedList
-	S.ownedSet = ownedSet
-
-	-- Subtle full-screen dim backdrop
-	setCol(C.backdrop)
-	glRect(0, 0, S.vsx, S.vsy)
-
-	-- Centered Modal Positioned Cleanly Above Bottom Action Bar & Below Top HUD
-	local modalW = 744 * s
-	local modalH = 472 * s
-	local dockTop = 108 * s
-	if WG and WG.MobaActionBar and WG.MobaActionBar.GetPosition then
-		local ok, pos = pcall(WG.MobaActionBar.GetPosition)
-		if ok and type(pos) == "table" and type(pos[4]) == "number" and pos[4] > 0 then
-			dockTop = pos[4] + 10 * s
+	-- Display confirmations only after synced gameplay has processed the order.
+	local frame = param("moba_shop_feedback_frame")
+	if pendingSale and (frame ~= lastFeedbackFrame or pendingSale.id ~= slots[pendingSale.index]
+		or Spring.GetGameFrame() >= pendingSale.deadline) then
+		pendingSale = nil
+	end
+	if selectedSlot and slots[selectedSlot.index] ~= selectedSlot.id then selectedSlot = nil end
+	if frame and frame ~= lastFeedbackFrame then
+		lastFeedbackFrame = frame
+		local message = param("moba_shop_feedback")
+		if message and message ~= "" and Spring.GetGameFrame() - frame <= 75 then
+			notice(message, param("moba_shop_success") == 1 and C.mint or C.coral)
 		end
 	end
-	local x1 = mathFloor(S.vsx * 0.5 - modalW * 0.5)
-	local y1 = mathFloor(mathMax(dockTop, (S.vsy - modalH) * 0.5 + 8 * s))
-	if y1 + modalH > S.vsy - 72 * s then
-		y1 = mathFloor(mathMax(18 * s, S.vsy - 72 * s - modalH))
+end
+
+local function refund(item)
+	return floor(item.cost * cfg.shopSellRefundRatio + 0.5)
+end
+
+local function blocked(item)
+	if spectator then return "SPECTATOR", "Spectators can browse only" end
+	if not inFountain then return "IN LANE", "Press B to recall before trading" end
+	if item.id == "oracle_sweeper" then
+		local remaining = (param("moba_sweeper_end_frame") or 0) - Spring.GetGameFrame()
+		if remaining > 0 then return "ACTIVE", "Sweeping for " .. math.ceil(remaining / 30) .. "s" end
+	elseif not item.consumable then
+		if item.unique and counts[item.id] then return "OWNED", "You can only equip one of these" end
+		if #slots >= cfg.shopMaxSlots then return "FULL", "Sell an item to free a slot" end
 	end
-	local x2 = x1 + modalW
-	local y2 = y1 + modalH
-	S.modal = { x1, y1, x2, y2 }
+	if gold < item.cost then return "NEED " .. (item.cost - gold) .. "g", "Not enough gold" end
+end
 
-	-- Outer Hextech Frame + Double Brushed-Gold Border
-	drawChamferBox(x1, y1, x2, y2, 10 * s, 10 * s, 12 * s, 12 * s, C.bg, C.goldBorder, 1.8)
-	drawChamferBox(x1 + 3.5 * s, y1 + 3.5 * s, x2 - 3.5 * s, y2 - 3.5 * s, 8 * s, 8 * s, 10 * s, 10 * s, nil, C.goldBorderDim, 1.0)
-	setCol(C.goldBright, 0.78)
-	glRect(x1 + 16 * s, y2 - 2.2 * s, x2 - 16 * s, y2)
-
-	----------------------------------------------------------------------------
-	-- HEADER BAR
-	----------------------------------------------------------------------------
-	local hdrY1 = y2 - 44 * s
-	setCol(C.bgDark, 0.85)
-	glRect(x1 + 4 * s, hdrY1, x2 - 4 * s, y2 - 4 * s)
-	setCol(C.goldBorder, 0.42)
-	glRect(x1 + 10 * s, hdrY1, x2 - 10 * s, hdrY1 + 1.2 * s)
-
-	drawDiamond(x1 + 24 * s, (hdrY1 + y2) * 0.5, 5.5 * s, C.goldBright, nil)
-	setCol(C.goldBright)
-	glText("FOUNTAIN ITEM SHOP", x1 + 38 * s, (hdrY1 + y2) * 0.5, 13.5 * s, "vo")
-	setCol(C.muted)
-	glText("Metal = Gold  |  6 Slots Max  |  Press [P] or [Esc] to close", x1 + 218 * s, (hdrY1 + y2) * 0.5, 8.2 * s, "vo")
-
-	-- Close [X] Button
-	local closeX2 = x2 - 12 * s
-	local closeX1 = closeX2 - 26 * s
-	local closeY1 = hdrY1 + 9 * s
-	local closeY2 = y2 - 9 * s
-	S.closeBtn = { closeX1, closeY1, closeX2, closeY2 }
-	local closeHov = pointInRect(mx, my, S.closeBtn)
-	drawChamferBox(closeX1, closeY1, closeX2, closeY2, 3 * s, 3 * s, 3 * s, 3 * s, closeHov and C.redBg or C.bgSlot, closeHov and C.red or C.slateBorder, 1.2)
-	setCol(closeHov and C.text or C.muted)
-	glText("X", (closeX1 + closeX2) * 0.5, (closeY1 + closeY2) * 0.5, 11.0 * s, "cvo")
-
-	-- Live Gold Pill in Header
-	local goldPillX2 = closeX1 - 12 * s
-	local goldPillX1 = goldPillX2 - 104 * s
-	drawChamferBox(goldPillX1, closeY1, goldPillX2, closeY2, 4 * s, 4 * s, 4 * s, 4 * s, C.bgDark, C.goldBorder, 1.2)
-	drawDiamond(goldPillX1 + 14 * s, (closeY1 + closeY2) * 0.5, 4.2 * s, C.goldBright, nil)
-	setCol(C.goldBright)
-	glText(formatGold(gold), goldPillX2 - 10 * s, (closeY1 + closeY2) * 0.5, 11.8 * s, "rvo")
-
-	----------------------------------------------------------------------------
-	-- FOUNTAIN STATUS BANNER
-	----------------------------------------------------------------------------
-	local banY2 = hdrY1 - 8 * s
-	local banY1 = banY2 - 26 * s
-	local banX1 = x1 + 16 * s
-	local banX2 = x2 - 16 * s
-	local banBg = inFountain and C.emeraldBg or C.amberBg
-	local banBd = inFountain and C.emerald or C.amber
-	local banMsg = inFountain
-		and "IN FOUNTAIN  —  READY TO BUY & SELL (70% REFUND)"
-		or "IN LANE  —  PRESS [B] TO RECALL TO FOUNTAIN TO PURCHASE"
-	if isSpec then
-		banBg = C.bgDark
-		banBd = C.slateBorder
-		banMsg = "SPECTATOR MODE  —  BROWSING ITEM CATALOG (READ-ONLY)"
+local function header()
+	diamond(26, 24, 9, C.bronze)
+	diamond(26, 24, 5, C.gold)
+	text("FOUNTAIN SHOP", 45, 24, 16.5, C.text)
+	local status = spectator and "Spectator" or (inFountain and "At fountain" or "In lane   /   B to recall")
+	if not spectator and respawnSeconds > 0 then
+		status = "Respawning in " .. respawnSeconds .. "s"
 	end
-	drawChamferBox(banX1, banY1, banX2, banY2, 4 * s, 4 * s, 4 * s, 4 * s, banBg, banBd, 1.2)
-	drawDiamond(banX1 + 14 * s, (banY1 + banY2) * 0.5, 3.8 * s, banBd, nil)
-	setCol(inFountain and C.text or C.goldBright)
-	glText(banMsg, banX1 + 26 * s, (banY1 + banY2) * 0.5, 9.0 * s, "vo")
-
-	-- Temporary feedback message on right side of status banner
-	if S.feedbackText and nowSec < S.feedbackUntil then
-		setCol(S.feedbackCol or C.goldBright)
-		glText(S.feedbackText, banX2 - 10 * s, (banY1 + banY2) * 0.5, 8.6 * s, "rvo")
+	local statusColor = spectator and C.muted or (inFountain and C.mint or C.gold)
+	text(status, 223, 24, 11.5, statusColor)
+	if not spectator then
+		diamond(638, 24, 5, C.gold)
+		text(gold .. "g", 653, 24, 14, C.gold, nil, 76)
 	end
+	text("P   /   Esc", 810, 24, 10.5, C.muted, "r")
+	closeButton = hitbox(820, 9, 34, 30)
+	panel(820, 9, 34, 30, C.card, inside(closeButton) and C.gold or C.rule)
+	text("X", 837, 24, 12, C.text, "c")
+	rect(16, 46, 838, 1, C.rule)
+end
 
-	----------------------------------------------------------------------------
-	-- 3x3 ITEM CATALOG GRID (ALL 9 ITEMS)
-	----------------------------------------------------------------------------
-	local cols, rows = 3, 3
-	local gridGapX = 12 * s
-	local gridGapY = 10 * s
-	local cardW = (modalW - 32 * s - (cols - 1) * gridGapX) / cols
-	local cardH = 96 * s
-	local gridTopY = banY1 - 10 * s
+local function categoryTabs()
+	tabs = {}
+	local x = 16
+	for i, tab in ipairs(filters) do
+		local w = tab.width
+		local active = filter == tab.name
+		local available = tab.name ~= "Recommended" or champion
+		local box = hitbox(x, 50, w, 29)
+		tabs[i] = { box = box, name = tab.name }
+		if active then
+			rect(x, 77, w, 2, C.gold)
+		elseif inside(box) and available then
+			rect(x, 51, w, 27, C.card)
+		end
+		if tab.name == "Recommended" then
+			diamond(x + 12, 64, 3.5, available and C.gold or C.dim)
+		end
+		text(tab.name, x + w * 0.5, 64, 11, active and C.gold or (available and C.text or C.dim), "c")
+		x = x + w
+	end
+end
 
-	S.cards = {}
-	for idx = 1, mathMin(9, #CFG.itemOrder) do
-		local itemId = CFG.itemOrder[idx]
-		local item = CFG.items[itemId]
-		if item then
-			local cIdx = (idx - 1) % cols
-			local rIdx = mathFloor((idx - 1) / cols)
-			local cx1 = x1 + 16 * s + cIdx * (cardW + gridGapX)
-			local cy2 = gridTopY - rIdx * (cardH + gridGapY)
-			local cx2 = cx1 + cardW
-			local cy1 = cy2 - cardH
-			local cardRect = { cx1, cy1, cx2, cy2 }
-
-			local canBuy, btnLabel, blockReason = evaluateItemState(item)
-			local isOwnedUnique = (btnLabel == "OWNED")
-			local cardHov = pointInRect(mx, my, cardRect)
-			local ic = item.color or C.gold
-
-			local cardBg = (cardHov and canBuy) and C.bgCardHover or C.bgCard
-			local cardBd = (cardHov and canBuy) and C.goldBright
-				or (isOwnedUnique and { C.emerald[1], C.emerald[2], C.emerald[3], 0.72 })
-				or (cardHov and C.goldBorder)
-				or C.slateBorder
-			drawChamferBox(cx1, cy1, cx2, cy2, 5 * s, 5 * s, 5 * s, 5 * s, cardBg, cardBd, (cardHov and canBuy) and 1.6 or 1.1)
-
-			-- Left Color Accent Rail
-			setCol(ic, 0.85)
-			glRect(cx1 + 1, cy1 + 6 * s, cx1 + 4 * s, cy2 - 6 * s)
-
-			-- Emblem Square
-			local embSize = 36 * s
-			local ex1 = cx1 + 11 * s
-			local ey2 = cy2 - 10 * s
-			local ex2 = ex1 + embSize
-			local ey1 = ey2 - embSize
-			drawChamferBox(ex1, ey1, ex2, ey2, 3 * s, 3 * s, 3 * s, 3 * s, { ic[1] * 0.28, ic[2] * 0.28, ic[3] * 0.28, 0.96 }, ic, 1.3)
-			setCol(ic, 0.42)
-			glRect(ex1 + 2 * s, ey2 - 3.5 * s, ex2 - 2 * s, ey2 - 1.5 * s)
-			setCol(C.text)
-			glText(item.monogram or "IT", (ex1 + ex2) * 0.5, (ey1 + ey2) * 0.5, 11.5 * s, "cvo")
-
-			-- Item Name + Tag + Cost
-			local tx = ex2 + 8 * s
-			setCol(C.text)
-			glText(item.name, tx, cy2 - 17 * s, 9.8 * s, "vo")
-
-			local tagStr = item.consumable and "CONSUMABLE" or (item.unique and "UNIQUE" or "STACKABLE")
-			local tagCol = item.consumable and C.teal or (item.unique and C.cyan or C.muted)
-			setCol(tagCol)
-			glText(tagStr, tx, cy2 - 30 * s, 7.2 * s, "vo")
-
-			-- Cost top-right
-			local affordable = gold >= (item.cost or 0)
-			setCol(affordable and C.goldBright or C.red)
-			glText(formatGold(item.cost or 0), cx2 - 9 * s, cy2 - 17 * s, 10.2 * s, "rvo")
-
-			-- Stat Summary Lines (2 lines cleanly positioned below emblem/header)
-			local sumLines = wrapText(item.summary or "", 30)
-			setCol(C.muted)
-			for li = 1, mathMin(2, #sumLines) do
-				glText(sumLines[li], cx1 + 11 * s, cy1 + 36 * s - (li - 1) * 11.5 * s, 7.8 * s, "vo")
-			end
-
-			-- Bottom-right BUY / Status Button
-			local btnW = 74 * s
-			local btnH = 21 * s
-			local bx2 = cx2 - 8 * s
-			local bx1 = bx2 - btnW
-			local by1 = cy1 + 7 * s
-			local by2 = by1 + btnH
-			local btnRect = { bx1, by1, bx2, by2 }
-			local btnHov = pointInRect(mx, my, btnRect)
-
-			local btnBg, btnBd, btnTxtCol
-			if canBuy then
-				btnBg = (btnHov or cardHov) and C.goldBtnHover or C.goldBtn
-				btnBd = (btnHov or cardHov) and C.goldBright or { C.goldBorder[1], C.goldBorder[2], C.goldBorder[3], 0.85 + 0.15 * pulse }
-				btnTxtCol = C.goldBright
-			elseif isOwnedUnique then
-				btnBg = C.emeraldBg
-				btnBd = C.emerald
-				btnTxtCol = C.emerald
-			else
-				btnBg = C.bgDark
-				btnBd = C.slateDim
-				btnTxtCol = C.muted
-			end
-			drawChamferBox(bx1, by1, bx2, by2, 3 * s, 3 * s, 3 * s, 3 * s, btnBg, btnBd, canBuy and 1.3 or 1.0)
-			setCol(btnTxtCol)
-			glText(btnLabel, (bx1 + bx2) * 0.5, (by1 + by2) * 0.5, 8.0 * s, "cvo")
-
-			S.cards[#S.cards + 1] = {
-				item = item,
-				rect = cardRect,
-				btnRect = btnRect,
-				canBuy = canBuy,
-				blockReason = blockReason,
-			}
+local function catalog()
+	local list = {}
+	local seen = {}
+	local order = filter == "Recommended" and cfg.botBuildPaths[champion.id] or cfg.itemOrder
+	for _, id in ipairs(order) do
+		local item = cfg.items[id]
+		if not seen[id] and (filter == "All" or filter == "Recommended" or item.category == string.lower(filter)) then
+			list[#list + 1] = item
+			seen[id] = true
 		end
 	end
-
-	----------------------------------------------------------------------------
-	-- BOTTOM INVENTORY STRIP (6 SLOTS — CLICK TO SELL AT 70% IN FOUNTAIN)
-	----------------------------------------------------------------------------
-	local invY1 = y1 + 12 * s
-	local invY2 = invY1 + 58 * s
-	local invX1 = x1 + 16 * s
-	local invX2 = x2 - 16 * s
-	drawChamferBox(invX1, invY1, invX2, invY2, 5 * s, 5 * s, 5 * s, 5 * s, C.bgDark, C.goldBorderDim, 1.1)
-
-	local maxSlots = CFG.shopMaxSlots or 6
-	local sellPct = mathFloor((CFG.shopSellRefundRatio or 0.70) * 100 + 0.5)
-	setCol(C.goldBright)
-	glText(stringFormat("INVENTORY (%d/%d)", #ownedList, maxSlots), invX1 + 12 * s, invY2 - 18 * s, 9.2 * s, "vo")
-	setCol(inFountain and C.emerald or C.muted)
-	glText(inFountain and ("Click slot to sell (" .. tostring(sellPct) .. "%)") or "Sell available in Fountain", invX1 + 12 * s, invY1 + 16 * s, 7.6 * s, "vo")
-
-	local slotsLeft = invX1 + 154 * s
-	local slotGap = 8 * s
-	local slotW = ((invX2 - 10 * s) - slotsLeft - (maxSlots - 1) * slotGap) / maxSlots
-	local slotH = 42 * s
-	local slotY1 = invY1 + 8 * s
-	local slotY2 = slotY1 + slotH
-
-	S.invSlots = {}
-	for i = 1, maxSlots do
-		local sx1 = slotsLeft + (i - 1) * (slotW + slotGap)
-		local sx2 = sx1 + slotW
-		local sRect = { sx1, slotY1, sx2, slotY2 }
-		local itemId = ownedList[i]
-		local item = itemId and CFG.items[itemId]
-		S.invSlots[i] = { slotIndex = i, item = item, rect = sRect }
-
-		local hov = pointInRect(mx, my, sRect)
-		if item then
-			local ic = item.color or C.gold
-			local sellVal = mathFloor((item.cost or 0) * (CFG.shopSellRefundRatio or 0.70) + 0.5)
-			local canSell = inFountain and not isSpec
-			local bgCol = (hov and canSell) and C.redBg or { ic[1] * 0.24, ic[2] * 0.24, ic[3] * 0.24, 0.95 }
-			local bdCol = (hov and canSell) and C.red or ic
-			drawChamferBox(sx1, slotY1, sx2, slotY2, 3 * s, 3 * s, 3 * s, 3 * s, bgCol, bdCol, hov and 1.5 or 1.1)
-			setCol(C.text)
-			glText(item.monogram or "IT", (sx1 + sx2) * 0.5, slotY2 - 14 * s, 10.5 * s, "cvo")
-			if hov and canSell then
-				setCol(C.goldBright)
-				glText("SELL +" .. tostring(sellVal) .. "g", (sx1 + sx2) * 0.5, slotY1 + 11 * s, 7.4 * s, "cvo")
-			else
-				setCol(C.muted)
-				local shortTitle = item.name or ""
-				if #shortTitle > 11 then
-					shortTitle = stringSub(shortTitle, 1, 10) .. "."
+	if not preview or not seen[preview.id] then
+		preview = list[1]
+		if champion then
+			local copies = {}
+			for _, id in ipairs(cfg.botBuildPaths[champion.id] or {}) do
+				copies[id] = (copies[id] or 0) + 1
+				if seen[id] and (counts[id] or 0) < copies[id] then
+					preview = cfg.items[id]
+					break
 				end
-				glText(shortTitle, (sx1 + sx2) * 0.5, slotY1 + 11 * s, 7.0 * s, "cvo")
 			end
+		end
+	end
+	return list
+end
+
+local function drawCards()
+	local list = catalog()
+	-- Filtered categories use wider cards with inline stats.
+	local wide = #list <= 8
+	local cols = #list <= 2 and 1 or (wide and 2 or 4)
+	local cardW = (518 + 6) / cols - 6
+	local cardH = 324 / max(2, math.ceil(#list / cols)) - 6
+	cards = {}
+	for i, item in ipairs(list) do
+		local x = 16 + ((i - 1) % cols) * (cardW + 6)
+		local y = 86 + floor((i - 1) / cols) * (cardH + 6)
+		local box = hitbox(x, y, cardW, cardH)
+		cards[i] = { box = box, item = item, x = x, y = y }
+		if inside(box) then preview, selectedSlot = item, nil end
+	end
+	for _, card in ipairs(cards) do
+		local x, y, item = card.x, card.y, card.item
+		local active = preview == item and not selectedSlot
+		panel(x, y, cardW, cardH, active and C.hover or C.card, active and C.gold or (item == pinned and C.mint or C.rule))
+		local priceColor = (spectator or item.cost <= gold) and C.gold or C.muted
+		if wide then
+			local tall = cardH >= 150
+			local size = min(65, cardH - 29)
+			icon(item, x + 13, y + (tall and 15 or (cardH - size) * 0.5), size)
+			local tx = x + size + 23
+			local w = cardW - size - 35
+			local line = min(19, cardH / 5)
+			text(item.name, tx, y + line, 12.2, C.text, nil, w - 43)
+			text(item.cost .. "g", x + cardW - 12, y + line, 11, priceColor, "r")
+			local tag = item.consumable and "Consumable" or (item.unique and "Unique" or "Stackable")
+			if filter == "Recommended" and recommended[item.id] > 1 then
+				tag = tag .. "   /   Build x" .. recommended[item.id]
+			end
+			text(tag, tx, y + 2 * line, 9.8, item.color)
+			paragraph(item.summary, tx, y + 3 * line, w, 10.2, C.text)
+			if tall then paragraph(item.description, x + 13, y + 101, cardW - 26, 10.1, C.muted) end
 		else
-			drawChamferBox(sx1, slotY1, sx2, slotY2, 3 * s, 3 * s, 3 * s, 3 * s, C.bgSlot, C.slateDim, 1.0)
-			setCol(C.muted, 0.35)
-			glText("SLOT " .. tostring(i), (sx1 + sx2) * 0.5, (slotY1 + slotY2) * 0.5, 7.6 * s, "cvo")
+			icon(item, x + (cardW - 43) * 0.5, y + 3, 43)
+			text(item.name, x + cardW * 0.5, y + 54, 10.7, C.text, "c", cardW - 8)
+			text(item.cost .. "g", x + cardW * 0.5, y + 67, 10.2, priceColor, "c")
+		end
+		if recommended[item.id] then diamond(x + 9, y + 10, 3.4, C.gold) end
+		if counts[item.id] then
+			local owned = "x" .. counts[item.id]
+			if wide then
+				text(owned, x + cardW - 12, y + 2 * min(19, cardH / 5), 9.6, C.mint, "r")
+			else
+				text(owned, x + cardW - 8, y + 10, 9.6, C.mint, "r")
+			end
 		end
 	end
 end
 
---------------------------------------------------------------------------------
--- Input Handling (Consumes Clicks Inside Modal & Closes on Backdrop/Esc/P)
---------------------------------------------------------------------------------
-function widget:IsAbove(mx, my)
-	if not S.mobaEnabled or not S.isOpen then
-		return false
-	end
-	return true
-end
-
-function widget:GetTooltip(mx, my)
-	if S.mobaEnabled and S.isOpen then
-		return ""
-	end
-	return nil
-end
-
-function widget:MousePress(mx, my, button)
-	if not S.mobaEnabled or not S.isOpen then
-		return false
-	end
-
-	-- Clicking outside modal closes the shop cleanly without issuing terrain orders
-	if not pointInRect(mx, my, S.modal) then
-		S.isOpen = false
-		return true
-	end
-
-	-- Close [X] button
-	if S.closeBtn and pointInRect(mx, my, S.closeBtn) then
-		if button == 1 then
-			S.isOpen = false
+local function comparison(item)
+	if pinned then
+		panel(562, 267, 276, 64, C.bg, C.rule)
+		text("PINNED", 573, 279, 9, C.mint)
+		text(string.upper(pinned.name) .. "  ·  " .. pinned.cost .. "g", 622, 279, 10, C.text, nil, 190)
+		clearPin = hitbox(813, 267, 25, 25)
+		text("x", 825, 279, 12, inside(clearPin) and C.gold or C.muted, "c")
+		paragraph(pinned.summary, 573, 298, 254, 10.1, C.muted)
+	else
+		clearPin = nil
+		rect(562, 271, 276, 1, C.rule)
+		if champion and recommended[item.id] then
+			diamond(567, 289, 4, C.gold)
+			text("Recommended for " .. champion.name, 578, 289, 10.6, C.gold)
+		elseif not champion then
+			text("Choose a class for item recommendations", 562, 289, 10.6, C.muted)
+		else
+			text("Equipped   " .. (counts[item.id] or 0), 562, 289, 10.6, C.muted)
 		end
+		local resale = item.consumable and "Used immediately   /   No slot required" or ("Sell value   +" .. refund(item) .. "g")
+		text(resale, 562, 311, 10.6, C.muted)
+	end
+end
+
+local function details(item, slot)
+	tradeButton = nil
+	panel(546, 55, 308, 349, C.ink, C.rule, 7)
+	if not item then return end
+	icon(item, 562, 70, 72)
+	local kind = item.consumable and "CONSUMABLE" or (item.unique and "UNIQUE" or "STACKABLE")
+	text(string.upper(item.category) .. "   /   " .. kind, 648, 81, 9.4, C.muted)
+	text(string.upper(item.name), 648, 106, 14, C.text, nil, 190)
+	text(item.cost .. "g", 648, 131, 13.3, C.gold)
+	paragraph(item.summary, 562, 163, 276, 11.4, item.color or C.mint)
+	paragraph(item.description, 562, 204, 276, 10.6, C.text)
+	comparison(item)
+
+	local label, hint, canTrade
+	if slot then
+		if spectator then
+			label, hint = "SPECTATOR", "Spectators can browse only"
+		elseif not inFountain then
+			label, hint = "IN LANE", "Press B to recall before trading"
+		elseif pendingSale then
+			label, hint = "SELLING...", "Waiting for confirmation"
+		else
+			canTrade = true
+			label, hint = "SELL   +" .. refund(item) .. "g", "Equipped in slot " .. slot
+		end
+	else
+		label, hint = blocked(item)
+		if not label then
+			canTrade = true
+			label, hint = "BUY   " .. item.cost .. "g", "After purchase   " .. (gold - item.cost) .. "g"
+		end
+	end
+	tradeButton = { box = hitbox(562, 352, 276, 37), item = item, index = slot }
+	text(hint, 700, 340, 10.3, C.muted, "c")
+	local fill = canTrade and (slot and C.mint or C.gold) or C.card
+	if canTrade and inside(tradeButton.box) then fill = C.text end
+	panel(562, 352, 276, 37, fill, C.rule)
+	text(label, 700, 370, 13, canTrade and C.ink or C.muted, "c")
+end
+
+local function drawInventory()
+	rect(16, 414, 838, 1, C.rule)
+	text(format("Inventory   %d / %d", #slots, cfg.shopMaxSlots), 16, 439, 12, C.text)
+	text(format("Sell for %d%%", floor(cfg.shopSellRefundRatio * 100 + 0.5)), 16, 460, 10.2, C.muted)
+	inventory = {}
+	for i = 1, cfg.shopMaxSlots do
+		local item = cfg.items[slots[i]]
+		local x = 153 + (i - 1) * 61
+		local box = hitbox(x, 424, 52, 50)
+		inventory[i] = { box = box, item = item }
+		if item and inside(box) then selectedSlot = { index = i, id = item.id } end
+		local selected = selectedSlot and selectedSlot.index == i
+		panel(x, 424, 52, 50, C.ink, selected and C.mint or C.rule)
+		if item then
+			icon(item, x + 4, 427, 44)
+		else
+			text(tostring(i), x + 26, 449, 12.2, C.dim, "c")
+		end
+	end
+	if feedback and now() < feedbackUntil then
+		paragraph(feedback, 558, 438, 291, 10.5, feedbackColor)
+	else
+		text("Click an item to buy or an equipped item to sell", 558, 439, 10.3, C.text, nil, 293)
+		text("Right-click a shop item to pin it for comparison", 558, 460, 10.3, C.muted, nil, 293)
+	end
+end
+
+function widget:DrawScreen()
+	if not visible() or vsx <= 0 or vsy <= 0 then return end
+	refreshState()
+	mouseX, mouseY = Spring.GetMouseState()
+	color(C.ink, 0.55)
+	gl.Rect(0, 0, vsx, vsy)
+	panel(0, 0, width, height, C.bg, C.bronze, 10)
+	rect(16, 0, width - 32, 2, C.bronze)
+	header()
+	categoryTabs()
+	drawCards()
+	drawInventory()
+	details(selectedSlot and cfg.items[selectedSlot.id] or preview, selectedSlot and selectedSlot.index)
+	gl.Color(1, 1, 1, 1)
+end
+
+function widget:IsAbove()
+	return visible()
+end
+
+function widget:GetTooltip()
+	if visible() then return "" end
+end
+
+local function trade(item, index)
+	if index then
+		if spectator or not inFountain then
+			notice(spectator and "Spectators can browse only" or "Return to the fountain to sell", C.coral)
+		elseif not pendingSale and slots[index] == item.id then
+			-- The next copy of a stacked item moves into this slot on sale.
+			pendingSale = { index = index, id = item.id, deadline = Spring.GetGameFrame() + 90 }
+			Spring.SendLuaRulesMsg("moba_shop_sell:" .. index .. ":" .. item.id)
+			notice("Selling " .. item.name .. "...", C.gold)
+		end
+		return
+	end
+	local reason, hint = blocked(item)
+	if reason then
+		notice(hint, C.coral)
+	else
+		Spring.SendLuaRulesMsg("moba_shop_buy:" .. item.id)
+		notice("Buying " .. item.name .. "...", C.gold)
+	end
+end
+
+function widget:MousePress(x, y, button)
+	if not visible() then return false end
+	if not cards then return true end
+	if not inside(hitbox(0, 0, width, height), x, y) or (button == 1 and inside(closeButton, x, y)) then
+		setOpen(false)
 		return true
 	end
-
-	-- 3x3 Item Cards (Left click buys)
+	if button ~= 1 and button ~= 3 then return true end
 	if button == 1 then
-		for i = 1, #S.cards do
-			local c = S.cards[i]
-			if pointInRect(mx, my, c.rect) then
-				if c.canBuy then
-					spSendLuaRulesMsg("moba_shop_buy:" .. c.item.id)
-					setFeedback("Purchased " .. c.item.name .. "!", C.emerald)
-				elseif c.blockReason then
-					setFeedback(c.blockReason, C.amber)
-				end
-				return true
-			end
-		end
-
-		-- Bottom Inventory Strip (Left or Right click sells when in Fountain)
-		for i = 1, #S.invSlots do
-			local sl = S.invSlots[i]
-			if sl.item and pointInRect(mx, my, sl.rect) then
-				if S.inFountain and not S.isSpec then
-					local refund = mathFloor((sl.item.cost or 0) * (CFG.shopSellRefundRatio or 0.70) + 0.5)
-					spSendLuaRulesMsg("moba_shop_sell:" .. tostring(sl.slotIndex))
-					setFeedback("Sold " .. sl.item.name .. " (+" .. tostring(refund) .. "g)", C.goldBright)
+		for _, tab in ipairs(tabs) do
+			if inside(tab.box, x, y) then
+				if tab.name == "Recommended" and not champion then
+					notice("Choose a champion class to see recommendations", C.gold)
 				else
-					setFeedback("Return to Fountain to sell items", C.amber)
+					filter, preview, selectedSlot, cards = tab.name, nil, nil, nil
 				end
 				return true
 			end
 		end
-	elseif button == 3 then
-		-- Also allow right-click on inventory slot to sell in Fountain
-		for i = 1, #S.invSlots do
-			local sl = S.invSlots[i]
-			if sl.item and pointInRect(mx, my, sl.rect) then
-				if S.inFountain and not S.isSpec then
-					local refund = mathFloor((sl.item.cost or 0) * (CFG.shopSellRefundRatio or 0.70) + 0.5)
-					spSendLuaRulesMsg("moba_shop_sell:" .. tostring(sl.slotIndex))
-					setFeedback("Sold " .. sl.item.name .. " (+" .. tostring(refund) .. "g)", C.goldBright)
-				end
-				return true
-			end
+		if inside(clearPin, x, y) then
+			pinned = nil
+			return true
 		end
 	end
 
-	-- Consume all clicks inside modal
+	-- Check current ownership and funds again before using cached hitboxes.
+	if team ~= getTeam() then return true end
+	refreshState()
+	if button == 1 and tradeButton and inside(tradeButton.box, x, y) then
+		trade(tradeButton.item, tradeButton.index)
+		return true
+	end
+	for _, card in ipairs(cards) do
+		if inside(card.box, x, y) then
+			if button == 3 then
+				if pinned == card.item then pinned = nil else pinned = card.item end
+			else
+				trade(card.item)
+			end
+			return true
+		end
+	end
+	for index, slot in ipairs(inventory) do
+		if slot.item and inside(slot.box, x, y) then
+			trade(slot.item, index)
+			return true
+		end
+	end
 	return true
 end
 
 function widget:KeyPress(key, mods, isRepeat)
-	if not S.mobaEnabled or not S.isOpen or isRepeat then
-		return false
-	end
-	if mods and (mods.ctrl or mods.alt or mods.meta) then
-		return false
-	end
-	if key == 27 or key == 112 then -- Esc or P closes Shop
-		S.isOpen = false
+	if not visible() or isRepeat or (Spring.IsUserWriting and Spring.IsUserWriting()) then return false end
+	if WG.chat and WG.chat.isInputActive and WG.chat.isInputActive() then return false end
+	if mods and (mods.ctrl or mods.alt or mods.meta) then return false end
+	if key == 27 or key == 112 or key == 80 then
+		setOpen(false)
 		return true
 	end
 	return false

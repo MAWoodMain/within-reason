@@ -29,7 +29,12 @@ afterEach(async () => {
   }
 });
 
+const EXPECTED_CHAMPIONS = [
+  'marksman', 'juggernaut', 'mage', 'support', 'reaper', 'tempest', 'marshal',
+].map((id) => 'zzz_moba_com_' + id);
+
 const EXPECTED_MOBA_UNITS = [
+  ...EXPECTED_CHAMPIONS,
   'zzz_moba_baron',
   'zzz_moba_blue_buff',
   'zzz_moba_drake',
@@ -77,6 +82,7 @@ const EXPECTED_MOBA_LUA_FILES = [
   'luaui/widgets/gfx_moba_fountain.lua',
   'luaui/widgets/gui_moba_actionbar.lua',
   'luaui/widgets/gui_moba_shop.lua',
+  'luaui/include/moba_item_icon.lua',
   'luaui/widgets/snd_moba_audio.lua',
   'luaui/widgets/gui_chat.lua',
   'luaui/widgets/gui_advplayerslist.lua',
@@ -153,7 +159,14 @@ function collectMobaErrorLines(text: string): string[] {
     // Asset warnings are single-line messages. A subsequent MOBA checkpoint
     // or kill banner is unrelated to the sound loader.
     if (errorTokenRe.test(line) && !line.includes('[LoadSoundFile]')) {
-      const lookahead = lines.slice(i + 1, i + 4).join(' ');
+      // The next widget or gadget load starts a separate log event. In
+      // headless matches a stock shader failure can precede the shop load.
+      const context = [];
+      for (const next of lines.slice(i + 1, i + 4)) {
+        if (/Loading (?:widget|gadget) from /i.test(next)) break;
+        context.push(next);
+      }
+      const lookahead = context.join(' ');
       if (mobaTargetRe.test(lookahead)) {
         matches.push(`${line} || ${lookahead.trim()}`);
       }
@@ -163,6 +176,17 @@ function collectMobaErrorLines(text: string): string[] {
 }
 
 describe('MOBA Rift mutator archive and live headless E2E', () => {
+  it('separates stock widget errors from shop loads but catches shop tracebacks', () => {
+    const stock = [
+      'Error in Initialize(): [string "luaui/Widgets/gui_pip/gui_pip.lua"]:10020: attempt to call field CreateShader',
+      'Removed widget: Picture-in-Picture Minimap',
+      'Loading widget from mod: MOBA Fountain Item Shop <gui_moba_shop.lua>',
+    ].join('\n');
+    expect(collectMobaErrorLines(stock)).toEqual([]);
+    const trace = 'Error in DrawScreen()\nstack traceback:\n  luaui/widgets/gui_moba_shop.lua:82';
+    expect(collectMobaErrorLines(trace)).toContainEqual(expect.stringContaining('gui_moba_shop.lua:82'));
+  });
+
   it('discovers real moba-rift mode pack and builds valid standalone & composed .sdz archives', () => {
     const repoRoot = findRepoRoot();
     const tmpCache = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-moba-mutator-'));
@@ -187,6 +211,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     const modeEntries = listZipEntries(modeArchive.archivePath);
     expect(modeEntries.has('modinfo.lua')).toBe(true);
     expect(modeEntries.has('language/en/zzz_moba.json')).toBe(true);
+    expect(modeEntries.has('luaui/images/moba/items.png')).toBe(true);
     const mobaOggEntries = [...modeEntries].filter(
       (e) => e.startsWith('sounds/moba/') && e.endsWith('.ogg'),
     );
@@ -233,6 +258,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     const composedEntries = listZipEntries(composedArchive.archivePath);
     expect(composedEntries.has('modinfo.lua')).toBe(true);
     expect(composedEntries.has('language/en/zzz_moba.json')).toBe(true);
+    expect(composedEntries.has('luaui/images/moba/items.png')).toBe(true);
     expect(
       composedEntries.has('language/en/zzz_within_reason_custom_units.json'),
     ).toBe(true);
@@ -257,8 +283,13 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     const commanderUnitFiles = fs
       .readdirSync(unitsDir)
       .filter((f) => /^zzz_moba_com_.*\.lua$/.test(f));
-    expect(commanderUnitFiles.length).toBeGreaterThanOrEqual(40);
+    const expectedFiles = EXPECTED_CHAMPIONS.flatMap((id) =>
+      Array.from({ length: 10 }, (_, i) => id + (i ? 'lvl' + (i + 1) : '') + '.lua'),
+    );
+    expect(commanderUnitFiles.sort()).toEqual(expectedFiles.sort());
     for (const file of commanderUnitFiles) {
+      expect(modeEntries.has('units/' + file), file).toBe(true);
+      expect(composedEntries.has('units/' + file), file).toBe(true);
       const content = fs.readFileSync(path.join(unitsDir, file), 'utf8');
       expect(content, `${file} should disable explodeas`).toContain(
         'explodeas = ""',
@@ -347,7 +378,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       return;
     }
 
-    const sandbox = path.join(repoRoot, '.test-sandbox');
+    const sandbox = path.join(repoRoot, '.test-sandbox', 'moba');
     fs.mkdirSync(sandbox, { recursive: true });
     const tmpBase = fs.mkdtempSync(path.join(sandbox, 'bar-moba-live-e2e-'));
     cleanups.push(() => {
@@ -577,18 +608,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         '    "luarules/configs/moba_rift_layout.lua",',
         '    "luarules/configs/moba_champions_and_items.lua",',
         '  }',
-        '  local allUnits = {',
-        '    "zzz_moba_baron", "zzz_moba_blue_buff", "zzz_moba_drake",',
-        '    "zzz_moba_fountain", "zzz_moba_gromp", "zzz_moba_herald",',
-        '    "zzz_moba_herald_ram", "zzz_moba_inhibitor", "zzz_moba_krug_big",',
-        '    "zzz_moba_krug_med", "zzz_moba_krug_small", "zzz_moba_minion_cannon",',
-        '    "zzz_moba_minion_caster", "zzz_moba_minion_melee", "zzz_moba_minion_super",',
-        '    "zzz_moba_nexus", "zzz_moba_raptor_big", "zzz_moba_raptor_small",',
-        '    "zzz_moba_red_buff", "zzz_moba_scuttle", "zzz_moba_scuttle_shrine",',
-        '    "zzz_moba_turret_nexus", "zzz_moba_turret_t1", "zzz_moba_turret_t2",',
-        '    "zzz_moba_turret_t3", "zzz_moba_ward", "zzz_moba_wolf_big", "zzz_moba_wolf_small",',
-        '    "zzz_moba_com_marksman", "zzz_moba_com_juggernaut", "zzz_moba_com_mage", "zzz_moba_com_support",',
-        '  }',
+        `  local allUnits = { ${EXPECTED_MOBA_UNITS.map((id) => JSON.stringify(id)).join(', ')} }`,
         '  for _, u in ipairs(allUnits) do',
         '    local ud = UnitDefNames and UnitDefNames[u]',
         '    if not ud then',
@@ -745,7 +765,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     const humanLogs: string[] = [];
     const humanProc: ChildProcess = spawn(
       headlessBin,
-      ['--isolation-dir', humanDir, '--nocolor', humanScript],
+      ['--isolation-dir', humanDir, '--write-dir', humanDir, '--nocolor', humanScript],
       { cwd: humanDir, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     const collectHumanLog = (chunk: Buffer) => {
@@ -962,10 +982,10 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       'Expected lane minion wave to have spawned by frame 150',
     ).toBe(true);
     expect(
-      /\[MOBA_E2E_PROBE\] vfs_checks_ok=46\/46 unitdefs=32 com_build_dist=380 dgun_rebalanced=1 audio_ok=5\/5\b/.test(
+      /\[MOBA_E2E_PROBE\] vfs_checks_ok=49\/49 unitdefs=35 com_build_dist=380 dgun_rebalanced=1 audio_ok=5\/5\b/.test(
         `${allHumanLogs}\n${humanInfolog}`,
       ),
-      'Expected all 32 base UnitDefs/S3O/LUS scripts (incl. 4 class Champions) + layout/champions/shop/bot_ai/audio/clean_mode/widgets + armcom buildDistance>=380 + rebalanced D-Gun + audio files to validate cleanly from VFS',
+      'Expected all 35 base UnitDefs/S3O/LUS scripts (incl. 7 class Champions) + layout/champions/shop/bot_ai/audio/clean_mode/widgets + armcom buildDistance>=380 + rebalanced D-Gun + audio files to validate cleanly from VFS',
     ).toBe(true);
     const sandboxMatch = `${allHumanLogs}\n${humanInfolog}`.match(
       /\[MOBA_E2E_PROBE\] sandbox rogue_active=(\d+) noisy_stock=(\d+) vol_music=(\d+) vol_reply=(\d+) vol_battle=(\d+) vol_ui=(\d+)/,

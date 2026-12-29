@@ -5,7 +5,7 @@ function gadget:GetInfo()
 		author = "Within Reason",
 		date = "2026",
 		license = "GNU GPL, v2 or later",
-		layer = 25,
+		layer = -1, -- add Ember Lance to the hit before champion barriers (layer 0)
 		enabled = true,
 	}
 end
@@ -52,15 +52,13 @@ local spEcho = Spring.Echo
 local mathMin = math.min
 local mathMax = math.max
 local mathFloor = math.floor
-local mathAbs = math.abs
 local tableConcat = table.concat
 local tableRemove = table.remove
 local tableSort = table.sort
 local stringSub = string.sub
-local stringGsub = string.gsub
 
 --------------------------------------------------------------------------------
--- Constants & Fallback Configuration
+-- Constants & shared catalog
 --------------------------------------------------------------------------------
 local CONST = {
 	SIM_FPS = 30,
@@ -70,7 +68,6 @@ local CONST = {
 	TICK_INTERVAL = 15, -- 0.5s regen, sweeper, fountain & cloak tick
 	AI_BUY_INTERVAL = 90, -- 3s @ 30fps (early-exits immediately if not in Fountain or < 350g)
 	AI_MIN_GOLD = 350,
-	SWEEPER_MIN_DURATION_SEC = 45,
 	SWEEPER_PING_INTERVAL = 45, -- 1.5s pulse CEG
 	CLOAK_DECLOAK_DIST = 120,
 	CLOAK_COMBAT_DELAY_FRAMES = 90, -- 3.0s out-of-combat before re-cloaking
@@ -83,134 +80,7 @@ local CONST = {
 	CMD_CLOAK = CMD and CMD.CLOAK or 37382,
 }
 
-local DEFAULT_CFG = {
-	shopMaxSlots = 6,
-	shopSellRefundRatio = 0.70,
-	shopFountainBonusRadius = 80,
-	caps = {
-		maxSpeedMult = 1.85,
-		minReloadMult = 0.48,
-		maxDamageMult = 2.40,
-		maxRangeMult = 1.45,
-		maxHealthMult = 2.60,
-		minCdrMult = 0.55,
-	},
-	classes = {
-		marksman = { stats = { manaStorageFlat = 0 } },
-		juggernaut = { stats = { manaStorageFlat = 0 } },
-		mage = { stats = { manaStorageFlat = 450 } },
-		support = { stats = { manaStorageFlat = 0 } },
-	},
-	items = {
-		boots_swift = {
-			id = "boots_swift",
-			name = "Strider Boots",
-			cost = 350,
-			unique = true,
-			consumable = false,
-			stats = {
-				speedBonus = 0.22,
-				turnRateBonus = 0.25,
-			},
-		},
-		infinity_core = {
-			id = "infinity_core",
-			name = "Infinity Core",
-			cost = 1050,
-			unique = false,
-			consumable = false,
-			stats = {
-				damageBonus = 0.28,
-			},
-		},
-		rapid_coil = {
-			id = "rapid_coil",
-			name = "Rapid-Fire Coil",
-			cost = 950,
-			unique = false,
-			consumable = false,
-			stats = {
-				reloadMult = 0.80,
-			},
-		},
-		titan_plate = {
-			id = "titan_plate",
-			name = "Titan Plating",
-			cost = 950,
-			unique = false,
-			consumable = false,
-			stats = {
-				healthBonus = 0.35,
-				hpRegenFlat = 18,
-			},
-		},
-		mana_reactor = {
-			id = "mana_reactor",
-			name = "Arcane Reactor",
-			cost = 800,
-			unique = false,
-			consumable = false,
-			stats = {
-				manaStorageFlat = 600,
-				manaRegenFlat = 25,
-				cdrMult = 0.82,
-			},
-		},
-		siege_optics = {
-			id = "siege_optics",
-			name = "Sniper Optics",
-			cost = 1100,
-			unique = true,
-			consumable = false,
-			stats = {
-				rangeBonus = 0.20,
-				sightBonus = 150,
-			},
-		},
-		vampiric_siphon = {
-			id = "vampiric_siphon",
-			name = "Nano-Siphon",
-			cost = 1000,
-			unique = true,
-			consumable = false,
-			stats = {
-				damageBonus = 0.12,
-				lifestealPct = 0.15,
-			},
-		},
-		aegis_cloak = {
-			id = "aegis_cloak",
-			name = "Phantom Cloak",
-			cost = 850,
-			unique = true,
-			consumable = false,
-			stats = {
-				speedBonus = 0.15,
-				enableCloak = true,
-				cloakCost = 20,
-			},
-		},
-		oracle_sweeper = {
-			id = "oracle_sweeper",
-			name = "Oracle Sweeper",
-			cost = 100,
-			unique = false,
-			consumable = true,
-			stats = {
-				sweeperDuration = 45.0,
-				sweeperRadius = 600,
-				wardKillBounty = 30,
-			},
-		},
-	},
-	botBuildPaths = {
-		marksman = { "boots_swift", "infinity_core", "rapid_coil", "siege_optics", "vampiric_siphon", "infinity_core" },
-		juggernaut = { "boots_swift", "titan_plate", "vampiric_siphon", "titan_plate", "aegis_cloak", "infinity_core" },
-		mage = { "boots_swift", "mana_reactor", "infinity_core", "rapid_coil", "mana_reactor", "aegis_cloak" },
-		support = { "boots_swift", "mana_reactor", "titan_plate", "aegis_cloak", "siege_optics", "titan_plate" },
-		default = { "boots_swift", "titan_plate", "infinity_core", "rapid_coil", "vampiric_siphon", "siege_optics" },
-	},
-}
+local cfg = VFS.Include("luarules/configs/moba_champions_and_items.lua")
 
 --------------------------------------------------------------------------------
 -- Runtime State (kept in a single table to stay well under Lua 5.1 local cap)
@@ -221,164 +91,18 @@ local state = {
 	gaiaTeamID = -1,
 	moba = nil,
 	hookedMoba = nil,
-	cfg = DEFAULT_CFG,
-	itemsById = {},
-	caps = {},
-	botBuildPaths = {},
-	classManaStorage = {},
+	emberReadyFrame = {}, -- cooldown survives respawn, evolution and repurchase
 	teamItems = {}, -- [teamID] = { "boots_swift", ... }
 	teamAggCache = {}, -- [teamID] = aggregated stats table
 	inFountainCache = {}, -- [teamID] = 0 | 1
 	sweeperEndFrame = {}, -- [teamID] = frame
 	appliedManaBonus = {}, -- [teamID] = number
-	pendingPreApplyStorage = {}, -- [teamID] = number (temporary during buy/sell)
 	cloakAppliedUnits = {}, -- [unitID] = true
 	teamCloakDisabled = {}, -- [teamID] = boolean
-	lastCombatFrame = {}, -- [unitID] = frame
+	lastCombatFrame = {}, -- [teamID] = frame. The next level spawns before the old unit dies.
 	aiPendingRespawnBuy = {}, -- [teamID] = true
 	applyInvocationCount = 0,
 }
-
---------------------------------------------------------------------------------
--- Config Normalization
---------------------------------------------------------------------------------
-local function sortedKeys(tbl)
-	local keys = {}
-	if type(tbl) ~= "table" then
-		return keys
-	end
-	for k in pairs(tbl) do
-		keys[#keys + 1] = k
-	end
-	tableSort(keys)
-	return keys
-end
-
-local function copyTableShallow(src)
-	local out = {}
-	if type(src) == "table" then
-		for k, v in pairs(src) do
-			out[k] = v
-		end
-	end
-	return out
-end
-
-local function normalizeItemDef(fallbackDef, loadedDef)
-	local base = fallbackDef or {}
-	local src = (type(loadedDef) == "table") and loadedDef or {}
-	local baseStats = (type(base.stats) == "table") and base.stats or {}
-	local srcStats = (type(src.stats) == "table") and src.stats
-		or (type(src.modifiers) == "table" and src.modifiers)
-		or {}
-
-	local mergedStats = copyTableShallow(baseStats)
-	for k, v in pairs(srcStats) do
-		mergedStats[k] = v
-	end
-
-	-- Support sweeper duration floor (45s so a Commander buying in Fountain can reach river/jungle)
-	if (src.id or base.id) == "oracle_sweeper" then
-		local dur = tonumber(mergedStats.sweeperDuration) or CONST.SWEEPER_MIN_DURATION_SEC
-		mergedStats.sweeperDuration = mathMax(CONST.SWEEPER_MIN_DURATION_SEC, dur)
-		mergedStats.sweeperRadius = tonumber(mergedStats.sweeperRadius) or 600
-		mergedStats.wardKillBounty = tonumber(mergedStats.wardKillBounty) or 30
-	end
-
-	local isUnique = (base.unique == true)
-	if src.unique ~= nil then
-		isUnique = (src.unique == true)
-	end
-	local isConsumable = (base.consumable == true)
-	if src.consumable ~= nil then
-		isConsumable = (src.consumable == true)
-	end
-
-	return {
-		id = tostring(src.id or base.id or ""),
-		name = tostring(src.name or base.name or src.id or base.id or "Item"),
-		cost = mathMax(0, mathFloor((tonumber(src.cost) or tonumber(base.cost) or 0) + 0.5)),
-		unique = isUnique,
-		consumable = isConsumable,
-		stats = mergedStats,
-	}
-end
-
-local function loadShopConfig()
-	local loaded = nil
-	if VFS and VFS.Include then
-		local ok, res = pcall(VFS.Include, "luarules/configs/moba_champions_and_items.lua")
-		if ok and type(res) == "table" then
-			loaded = res
-		elseif not ok then
-			spEcho("[MOBA Shop] Config fallback active (moba_champions_and_items.lua unavailable): " .. tostring(res))
-		end
-	end
-
-	local mergedCfg = {
-		shopMaxSlots = (loaded and tonumber(loaded.shopMaxSlots)) or DEFAULT_CFG.shopMaxSlots,
-		shopSellRefundRatio = (loaded and tonumber(loaded.shopSellRefundRatio)) or DEFAULT_CFG.shopSellRefundRatio,
-		shopFountainBonusRadius = (loaded and tonumber(loaded.shopFountainBonusRadius)) or DEFAULT_CFG.shopFountainBonusRadius,
-	}
-
-	local caps = copyTableShallow(DEFAULT_CFG.caps)
-	if loaded and type(loaded.caps) == "table" then
-		for k, v in pairs(loaded.caps) do
-			if tonumber(v) then
-				caps[k] = tonumber(v)
-			end
-		end
-	end
-
-	local itemsById = {}
-	for itemId, def in pairs(DEFAULT_CFG.items) do
-		local loadedDef = loaded and type(loaded.items) == "table" and loaded.items[itemId] or nil
-		itemsById[itemId] = normalizeItemDef(def, loadedDef)
-	end
-	if loaded and type(loaded.items) == "table" then
-		local itemKeys = sortedKeys(loaded.items)
-		for i = 1, #itemKeys do
-			local key = itemKeys[i]
-			local loadedDef = loaded.items[key]
-			if type(loadedDef) == "table" then
-				local itemId = tostring(loadedDef.id or key)
-				if itemId ~= "" and not itemsById[itemId] then
-					itemsById[itemId] = normalizeItemDef(nil, loadedDef)
-				end
-			end
-		end
-	end
-
-	local botBuildPaths = {}
-	for cls, path in pairs(DEFAULT_CFG.botBuildPaths) do
-		botBuildPaths[cls] = copyTableShallow(path)
-	end
-	if loaded and type(loaded.botBuildPaths) == "table" then
-		for cls, path in pairs(loaded.botBuildPaths) do
-			if type(path) == "table" and #path > 0 then
-				botBuildPaths[cls] = copyTableShallow(path)
-			end
-		end
-	end
-
-	local classManaStorage = {}
-	for cls, def in pairs(DEFAULT_CFG.classes) do
-		classManaStorage[cls] = (def.stats and tonumber(def.stats.manaStorageFlat)) or 0
-	end
-	if loaded and type(loaded.classes) == "table" then
-		for cls, def in pairs(loaded.classes) do
-			if type(def) == "table" and type(def.stats) == "table" then
-				classManaStorage[cls] = tonumber(def.stats.manaStorageFlat) or classManaStorage[cls] or 0
-			end
-		end
-	end
-
-	state.cfg = mergedCfg
-	state.caps = caps
-	state.itemsById = itemsById
-	state.botBuildPaths = botBuildPaths
-	state.classManaStorage = classManaStorage
-end
 
 --------------------------------------------------------------------------------
 -- Helpers
@@ -557,7 +281,7 @@ local function inFountainOrDead(teamID)
 		return false
 	end
 	local baseRadius = (m.layout and tonumber(m.layout.fountainRadius)) or 460
-	local shopRadius = baseRadius + (state.cfg.shopFountainBonusRadius or 80)
+	local shopRadius = baseRadius + (cfg.shopFountainBonusRadius or 80)
 	local dx = ux - fx
 	local dz = uz - fz
 	return (dx * dx + dz * dz) <= (shopRadius * shopRadius)
@@ -615,7 +339,7 @@ local function computeTeamAgg(teamID)
 	end
 
 	local inv = state.teamItems[teamID] or {}
-	local caps = state.caps
+	local caps = cfg.caps
 
 	local speedBonus = 0
 	local turnRateBonus = 0
@@ -629,11 +353,13 @@ local function computeTeamAgg(teamID)
 	local manaRegen = 0
 	local cdrMult = 1.0
 	local lifesteal = 0
+	local spellPowerBonus = 0
+	local burst, shield
 	local hasCloak = false
 	local cloakCost = nil
 
 	for i = 1, #inv do
-		local item = state.itemsById[inv[i]]
+		local item = cfg.items[inv[i]]
 		local st = item and item.stats
 		if st then
 			speedBonus = speedBonus + (tonumber(st.speedBonus) or 0)
@@ -646,6 +372,9 @@ local function computeTeamAgg(teamID)
 			manaStorage = manaStorage + (tonumber(st.manaStorageFlat) or 0)
 			manaRegen = manaRegen + (tonumber(st.manaRegenFlat) or 0)
 			lifesteal = lifesteal + (tonumber(st.lifestealPct) or 0)
+			spellPowerBonus = spellPowerBonus + (st.spellPowerBonus or 0)
+			if st.burstDamage then burst = st end
+			if st.damageReduction then shield = st end
 
 			local rm = tonumber(st.reloadMult)
 			if rm and rm > 0 and rm ~= 1.0 then
@@ -678,6 +407,9 @@ local function computeTeamAgg(teamID)
 		manaRegen = manaRegen,
 		cdrMult = mathMax(caps.minCdrMult or 0.55, cdrMult),
 		lifesteal = mathMin(CONST.MAX_LIFESTEAL_PCT, lifesteal),
+		spellPowerMult = 1 + spellPowerBonus,
+		burst = burst,
+		shield = shield,
 		hasCloak = hasCloak,
 		cloakCost = cloakCost or 20,
 	}
@@ -698,9 +430,9 @@ local function setUnitAttr(unitID, attr, mult)
 	return false
 end
 
-local function setWeaponAttr(unitID, attr, mult)
+local function setWeaponAttr(unitID, attr, mult, slot)
 	if GG and GG.UnitAttributes and GG.UnitAttributes.SetUnitWeaponModifier and GG.UnitAttributes.WEAPON_ALL ~= nil then
-		pcall(GG.UnitAttributes.SetUnitWeaponModifier, unitID, GG.UnitAttributes.WEAPON_ALL, attr, mult, CONST.SRC_ITEMS)
+		pcall(GG.UnitAttributes.SetUnitWeaponModifier, unitID, slot or GG.UnitAttributes.WEAPON_ALL, attr, mult, CONST.SRC_ITEMS)
 		return true
 	end
 	return false
@@ -720,6 +452,10 @@ local function getTeamAbilityHasteMult(teamID)
 	end
 	local agg = computeTeamAgg(teamID)
 	return agg.cdrMult or 1.0
+end
+
+local function getTeamSpellPowerMult(teamID)
+	return isVisibleTeam(teamID) and computeTeamAgg(teamID).spellPowerMult or 1
 end
 
 local function getTeamItems(teamID)
@@ -744,7 +480,6 @@ local function syncTeamManaStorage(teamID, unitID)
 	local m = state.moba
 	if m and type(m.ApplyChampionAndItemsToUnit) == "function" then
 		state.appliedManaBonus[teamID] = newBonus
-		state.pendingPreApplyStorage[teamID] = nil
 		return
 	end
 
@@ -752,7 +487,6 @@ local function syncTeamManaStorage(teamID, unitID)
 	local delta = newBonus - prevBonus
 	local _, curStorage = spGetTeamResources(teamID, "energy")
 	curStorage = tonumber(curStorage) or CONST.BASE_MANA_STORAGE_FALLBACK
-	state.pendingPreApplyStorage[teamID] = nil
 
 	-- Compute safety floor: Commander base storage + class bonus + shop bonus
 	local baseComStorage = CONST.BASE_MANA_STORAGE_FALLBACK
@@ -764,7 +498,7 @@ local function syncTeamManaStorage(teamID, unitID)
 		end
 	end
 	local cls = spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_class") or nil
-	local classBonus = (type(cls) == "string" and state.classManaStorage[cls]) or 0
+	local classBonus = cfg.classes[cls] and cfg.classes[cls].stats.manaStorageFlat or 0
 	local floorStorage = baseComStorage + classBonus + newBonus
 
 	if delta ~= 0 then
@@ -792,7 +526,7 @@ local function applyCloakStateToUnit(unitID, teamID, agg, curFrame)
 		if spSetUnitStealth then
 			pcall(spSetUnitStealth, unitID, true)
 		end
-		local lastHit = state.lastCombatFrame[unitID] or -9999
+		local lastHit = state.lastCombatFrame[teamID] or -9999
 		local outOfCombat = (curFrame - lastHit) >= CONST.CLOAK_COMBAT_DELAY_FRAMES
 		local disabled = state.teamCloakDisabled[teamID] == true
 		local inFountain = inFountainOrDead(teamID)
@@ -854,6 +588,17 @@ local function applyShopItemsToUnit(unitID, teamID)
 	setWeaponAttr(unitID, "reloadTime", (agg.reloadMult ~= 1.0) and agg.reloadMult or nil)
 	setWeaponAttr(unitID, "maxWeaponRange", (agg.rangeMult ~= 1.0) and agg.rangeMult or nil)
 
+	-- Q/W use the ability timer. R uses a real engine weapon and needs
+	-- its own modifier alongside any reload bonuses shared by all weapons.
+	local defID = spGetUnitDefID and spGetUnitDefID(unitID)
+	local def = defID and UnitDefs and UnitDefs[defID]
+	for slot, weapon in ipairs(def and def.weapons or {}) do
+		local wd = WeaponDefs and WeaponDefs[weapon.weaponDef]
+		if wd and (wd.type == "DGun" or wd.manualFire) then
+			setWeaponAttr(unitID, "reloadTime", (agg.cdrMult ~= 1.0) and agg.cdrMult or nil, slot)
+		end
+	end
+
 	-- Update Phantom Cloak stealth/cloak & Arcane Reactor energy storage
 	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
 	applyCloakStateToUnit(unitID, teamID, agg, curFrame)
@@ -865,11 +610,6 @@ local function refreshTeamStatsAfterShopChange(teamID)
 	if not isVisibleTeam(teamID) then
 		return
 	end
-	if spGetTeamResources then
-		local _, preStorage = spGetTeamResources(teamID, "energy")
-		state.pendingPreApplyStorage[teamID] = tonumber(preStorage) or CONST.BASE_MANA_STORAGE_FALLBACK
-	end
-
 	local comID = findLivingCommander(teamID)
 	if comID then
 		local m = state.moba
@@ -907,7 +647,7 @@ local function runSweeperPulseForTeam(teamID, comID, curFrame, spawnPingCeg)
 		pcall(spSpawnCEG, "commander-levelup", cx, (cy or 0) + 12, cz)
 	end
 
-	local sweeperDef = state.itemsById.oracle_sweeper
+	local sweeperDef = cfg.items.oracle_sweeper
 	local st = sweeperDef and sweeperDef.stats or {}
 	local radius = tonumber(st.sweeperRadius) or 600
 	local bounty = tonumber(st.wardKillBounty) or 30
@@ -970,7 +710,7 @@ end
 
 local function activateOracleSweeper(teamID, item, curFrame)
 	local st = item and item.stats or {}
-	local durationSec = mathMax(CONST.SWEEPER_MIN_DURATION_SEC, tonumber(st.sweeperDuration) or CONST.SWEEPER_MIN_DURATION_SEC)
+	local durationSec = st.sweeperDuration
 	local endFrame = curFrame + mathFloor(durationSec * CONST.SIM_FPS + 0.5)
 	state.sweeperEndFrame[teamID] = endFrame
 	if spSetTeamRulesParam then
@@ -981,206 +721,126 @@ local function activateOracleSweeper(teamID, item, curFrame)
 	if comID then
 		runSweeperPulseForTeam(teamID, comID, curFrame, true)
 	end
-
-	sendTeamNotice(
-		teamID,
-		"Oracle Sweeper active for "
-			.. tostring(mathFloor(durationSec))
-			.. "s! Enemy wards within "
-			.. tostring(tonumber(st.sweeperRadius) or 600)
-			.. " elmos will be revealed & destroyed (+"
-			.. tostring(tonumber(st.wardKillBounty) or 30)
-			.. "g)."
-	)
 end
 
 --------------------------------------------------------------------------------
 -- Buy / Sell Execution (Shared by Player LuaMsg & AI Auto-Buy)
 --------------------------------------------------------------------------------
-local function purchaseItemForTeam(teamID, itemId, silent)
-	if not isVisibleTeam(teamID) then
-		return false
-	end
-	local item = state.itemsById[itemId]
+local function purchaseItemForTeam(teamID, itemId)
+	local item = cfg.items[itemId]
 	if not item then
-		if not silent then
-			sendTeamNotice(teamID, "Unknown shop item: " .. tostring(itemId))
-		end
-		return false
+		return false, "Unknown shop item."
 	end
-
 	if not inFountainOrDead(teamID) then
-		if not silent then
-			sendTeamNotice(teamID, "Return to Fountain (B — Recall) to shop!")
-		end
-		return false
+		return false, "Return to the fountain to buy items."
 	end
 
 	local inv = ensureTeamInventory(teamID)
-	local maxSlots = state.cfg.shopMaxSlots or 6
-	if not item.consumable then
-		if #inv >= maxSlots then
-			if not silent then
-				sendTeamNotice(teamID, "Inventory full (" .. tostring(maxSlots) .. "/" .. tostring(maxSlots) .. " slots). Sell an item first.")
-			end
-			return false
-		end
-		if item.unique and teamHasItem(teamID, item.id) then
-			if not silent then
-				sendTeamNotice(teamID, item.name .. " is Unique (already owned).")
-			end
-			return false
-		end
-	end
-
-	local curGold = (spGetTeamResources and spGetTeamResources(teamID, "metal")) or 0
-	if curGold < item.cost then
-		if not silent then
-			sendTeamNotice(teamID, "Not enough Gold for " .. item.name .. " (" .. tostring(mathFloor(curGold)) .. "g / " .. tostring(item.cost) .. "g).")
-		end
-		return false
-	end
-
-	if item.cost > 0 then
-		if not spUseTeamResource then
-			return false
-		end
-		local okSpend = spUseTeamResource(teamID, "metal", item.cost)
-		if okSpend == false then
-			return false
-		end
-		if state.moba and type(state.moba.AdjustPendingRespawnGold) == "function" then
-			state.moba.AdjustPendingRespawnGold(teamID, -item.cost)
-		end
-	end
-
 	local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
 	if item.consumable then
-		if item.id == "oracle_sweeper" then
-			activateOracleSweeper(teamID, item, curFrame)
+		if (state.sweeperEndFrame[teamID] or 0) > curFrame then
+			return false, "Oracle Sweeper is already active."
 		end
-		return true
+	elseif #inv >= cfg.shopMaxSlots then
+		return false, "Inventory full. Sell an item first."
+	elseif item.unique and teamHasItem(teamID, item.id) then
+		return false, "You already own " .. item.name .. "."
 	end
 
-	inv[#inv + 1] = item.id
-	invalidateTeamAgg(teamID)
-	publishTeamItems(teamID)
-	refreshTeamStatsAfterShopChange(teamID)
-
-	if not silent then
-		sendTeamNotice(teamID, "Purchased " .. item.name .. " (-" .. tostring(item.cost) .. "g).")
+	local curGold = spGetTeamResources(teamID, "metal") or 0
+	if curGold < item.cost or not spUseTeamResource(teamID, "metal", item.cost) then
+		return false, "Not enough gold for " .. item.name .. "."
 	end
-	return true
+	if state.moba.AdjustPendingRespawnGold then
+		state.moba.AdjustPendingRespawnGold(teamID, -item.cost)
+	end
+
+	if item.consumable then
+		activateOracleSweeper(teamID, item, curFrame)
+	else
+		inv[#inv + 1] = item.id
+		invalidateTeamAgg(teamID)
+		publishTeamItems(teamID)
+		refreshTeamStatsAfterShopChange(teamID)
+	end
+	return true, "Purchased " .. item.name .. " (-" .. item.cost .. "g)."
 end
 
-local function sellItemForTeam(teamID, slotIndex)
-	if not isVisibleTeam(teamID) then
-		return false
-	end
+local function sellItemForTeam(teamID, slotIndex, expectedId)
 	if not inFountainOrDead(teamID) then
-		sendTeamNotice(teamID, "Return to Fountain (B — Recall) to shop!")
-		return false
+		return false, "Return to the fountain to sell items."
 	end
 
+	-- The inventory compacts after a sale. A repeated click must not sell
+	-- the next item that moved into this slot during the round trip.
 	local inv = ensureTeamInventory(teamID)
 	local idx = tonumber(slotIndex)
-	if not idx or idx ~= mathFloor(idx) or idx < 1 or idx > #inv then
-		sendTeamNotice(teamID, "Invalid item slot.")
-		return false
+	if not idx or not expectedId or inv[idx] ~= expectedId then
+		return false, "Inventory changed. Select the item again."
 	end
 
-	local removedId = tableRemove(inv, idx)
-	local item = state.itemsById[removedId]
-	local refundRatio = state.cfg.shopSellRefundRatio or 0.70
-	local refund = mathFloor(((item and item.cost) or 0) * refundRatio)
-
-	if refund > 0 and spAddTeamResource then
-		spAddTeamResource(teamID, "metal", refund)
-		if state.moba and type(state.moba.AdjustPendingRespawnGold) == "function" then
-			state.moba.AdjustPendingRespawnGold(teamID, refund)
-		end
+	local item = cfg.items[tableRemove(inv, idx)]
+	local refund = mathFloor(item.cost * cfg.shopSellRefundRatio + 0.5)
+	spAddTeamResource(teamID, "metal", refund)
+	if state.moba.AdjustPendingRespawnGold then
+		state.moba.AdjustPendingRespawnGold(teamID, refund)
+	end
+	if item.stats.enableCloak then
+		state.teamCloakDisabled[teamID] = nil
 	end
 
 	invalidateTeamAgg(teamID)
 	publishTeamItems(teamID)
 	refreshTeamStatsAfterShopChange(teamID)
-
-	sendTeamNotice(teamID, "Sold " .. tostring((item and item.name) or removedId) .. " (+" .. tostring(refund) .. "g).")
-	return true
+	return true, "Sold " .. item.name .. " (+" .. refund .. "g)."
 end
 
 --------------------------------------------------------------------------------
 -- AI Bot Auto-Buying
 --------------------------------------------------------------------------------
-local function tryAiAutoBuy(teamID)
-	if not isAiTeam(teamID) then
-		return false
-	end
-	if not inFountainOrDead(teamID) then
-		return false
-	end
+-- The bot uses the same check before recalling and at the fountain. A fixed
+-- gold threshold can otherwise strand it in a recall loop late in its build.
+local function getAffordableBotItem(teamID, gold)
 	local inv = ensureTeamInventory(teamID)
-	local maxSlots = state.cfg.shopMaxSlots or 6
-	if #inv >= maxSlots then
-		return false
+	if gold < CONST.AI_MIN_GOLD or #inv >= cfg.shopMaxSlots then
+		return nil
 	end
-
-	local curGold = (spGetTeamResources and spGetTeamResources(teamID, "metal")) or 0
-	if curGold < CONST.AI_MIN_GOLD then
-		return false
+	local cls = spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_class")
+	local path = cfg.botBuildPaths[cls] or cfg.botBuildPaths.marksman
+	local owned = {}
+	for i = 1, #inv do
+		local id = inv[i]
+		owned[id] = (owned[id] or 0) + 1
 	end
-
-	local cls = spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_class") or nil
-	local buildPath = (type(cls) == "string" and state.botBuildPaths[cls]) or state.botBuildPaths.default or DEFAULT_CFG.botBuildPaths.default
-	if type(buildPath) ~= "table" or #buildPath == 0 then
-		return false
-	end
-
-	local boughtAny = false
-	for _ = 1, maxSlots do
-		if #inv >= maxSlots then
-			break
-		end
-		curGold = (spGetTeamResources and spGetTeamResources(teamID, "metal")) or 0
-		if curGold < CONST.AI_MIN_GOLD then
-			break
-		end
-
-		-- Count owned copies so duplicate stackable items in buildPath are bought in order
-		local ownedCounts = {}
-		for i = 1, #inv do
-			local id = inv[i]
-			ownedCounts[id] = (ownedCounts[id] or 0) + 1
-		end
-
-		local pathSeen = {}
-		local chosenId = nil
-		for i = 1, #buildPath do
-			local candidateId = buildPath[i]
-			local item = state.itemsById[candidateId]
-			if item and not item.consumable then
-				pathSeen[candidateId] = (pathSeen[candidateId] or 0) + 1
-				local owned = ownedCounts[candidateId] or 0
-				if pathSeen[candidateId] > owned then
-					local uniqueBlocked = item.unique and (owned > 0)
-					if (not uniqueBlocked) and curGold >= item.cost then
-						chosenId = candidateId
-						break
-					end
+	for i = 1, #path do
+		local id = path[i]
+		local item = cfg.items[id]
+		if item and not item.consumable then
+			-- Consume one planned copy per stackable item already owned.
+			if (owned[id] or 0) > 0 then
+				if not item.unique then
+					owned[id] = owned[id] - 1
 				end
+			elseif gold >= item.cost then
+				return id
 			end
 		end
-
-		if not chosenId then
-			break
-		end
-		if purchaseItemForTeam(teamID, chosenId, true) then
-			boughtAny = true
-		else
-			break
-		end
 	end
+end
 
+local function tryAiAutoBuy(teamID)
+	if not isAiTeam(teamID) or not inFountainOrDead(teamID) then
+		return false
+	end
+	local boughtAny = false
+	for _ = 1, cfg.shopMaxSlots do
+		local gold = (spGetTeamResources and spGetTeamResources(teamID, "metal")) or 0
+		local id = getAffordableBotItem(teamID, gold)
+		if not id or not purchaseItemForTeam(teamID, id) then
+			break
+		end
+		boughtAny = true
+	end
 	return boughtAny
 end
 
@@ -1195,6 +855,8 @@ local function refreshMobaRefs()
 			state.hookedMoba = m
 			m.ApplyShopItemsToUnit = applyShopItemsToUnit
 			m.GetTeamItems = getTeamItems
+			m.GetTeamSpellPowerMult = getTeamSpellPowerMult
+			m.GetAffordableBotItem = getAffordableBotItem
 			m.GetTeamAbilityHasteMult = getTeamAbilityHasteMult
 			m.GetTeamShopBonusManaStorage = getTeamShopBonusManaStorage
 		end
@@ -1233,7 +895,6 @@ function gadget:Initialize()
 	end
 
 	state.gaiaTeamID = (spGetGaiaTeamID and spGetGaiaTeamID()) or -1
-	loadShopConfig()
 	if gadgetHandler and gadgetHandler.RegisterAllowCommand and CONST.CMD_CLOAK ~= nil then
 		gadgetHandler:RegisterAllowCommand(CONST.CMD_CLOAK)
 	end
@@ -1243,7 +904,7 @@ function gadget:Initialize()
 		initVisibleTeamParams()
 	end
 
-	spEcho("[MOBA Shop] Initialized (9 items, 6 slots, 70% sell refund, 45s Oracle Sweeper, AI auto-buy enabled)")
+	spEcho("[MOBA Shop] Initialized " .. #cfg.itemOrder .. " items, " .. cfg.shopMaxSlots .. " slots, AI auto-buy enabled")
 end
 
 function gadget:GameStart()
@@ -1278,13 +939,18 @@ function gadget:RecvLuaMsg(msg, playerID)
 		return
 	end
 
+	local success, message
 	if isBuy then
-		local itemId = stringGsub(stringSub(msg, 15), "^%s*(.-)%s*$", "%1")
-		purchaseItemForTeam(teamID, itemId, false)
+		success, message = purchaseItemForTeam(teamID, stringSub(msg, 15))
 	else
-		local slotStr = stringGsub(stringSub(msg, 16), "^%s*(.-)%s*$", "%1")
-		sellItemForTeam(teamID, slotStr)
+		local slot, id = msg:match("^moba_shop_sell:(%d+):([a-z_]+)$")
+		success, message = sellItemForTeam(teamID, slot, id)
 	end
+	local visibility = { allied = true }
+	spSetTeamRulesParam(teamID, "moba_shop_feedback", message, visibility)
+	spSetTeamRulesParam(teamID, "moba_shop_success", success and 1 or 0, visibility)
+	spSetTeamRulesParam(teamID, "moba_shop_feedback_frame", spGetGameFrame(), visibility)
+	sendTeamNotice(teamID, message)
 end
 
 function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdOptions)
@@ -1300,8 +966,13 @@ function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams, cmdO
 		state.teamCloakDisabled[unitTeam] = not wantEnable
 		local curFrame = (spGetGameFrame and spGetGameFrame()) or 0
 		applyCloakStateToUnit(unitID, unitTeam, agg, curFrame)
+		return false
 	end
-	return true
+	-- Keep BAR cloak controls for stock commanders in standard mode. The
+	-- free engine toggle on a champion must never bypass the item or its cost.
+	local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
+	local opts = spGetModOptions() or {}
+	return opts.moba_commander_mode == "standard" and not (ud and ud.customParams and ud.customParams.moba_class_commander)
 end
 
 function gadget:UnitCreated(unitID, unitDefID, unitTeam)
@@ -1335,6 +1006,41 @@ function gadget:UnitCreated(unitID, unitDefID, unitTeam)
 	end
 end
 
+-- Modify the original hit once. A separate damage event would trigger
+-- lifesteal, recall interrupts and other hit effects a second time.
+function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, projectileID, attackerID, attackerDefID, attackerTeam)
+	local m = state.moba
+	if not state.active or not m or m.gameOver or paralyzer or not damage or damage <= 0
+		or not isVisibleTeam(unitTeam) or not isCommanderUnit(unitID) then
+		return damage
+	end
+
+	if attackerID and weaponDefID and attackerTeam ~= unitTeam and isVisibleTeam(attackerTeam) then
+		local burst = computeTeamAgg(attackerTeam).burst
+		local def = burst and attackerDefID and UnitDefs[attackerDefID]
+		local primary = def and def.weapons and def.weapons[1]
+		if primary and primary.weaponDef == weaponDefID and isCommanderUnit(attackerID)
+			and not (spAreTeamsAllied and spAreTeamsAllied(attackerTeam, unitTeam))
+			and not (m.GetSideForTeam and m.GetSideForTeam(attackerTeam) == m.GetSideForTeam(unitTeam)) then
+			local frame = spGetGameFrame()
+			if frame >= (state.emberReadyFrame[attackerTeam] or 0) then
+				damage = damage + burst.burstDamage
+				local ready = frame + burst.burstCooldown * CONST.SIM_FPS
+				state.emberReadyFrame[attackerTeam] = ready
+				spSetTeamRulesParam(attackerTeam, "moba_ember_ready_frame", ready, CONST.PUBLIC_PARAM)
+			end
+		end
+	end
+
+	local shield = computeTeamAgg(unitTeam).shield
+	if shield then
+		local hp, maxHp = spGetUnitHealth(unitID)
+		local low = hp and maxHp and hp < maxHp * shield.lowHpThreshold
+		damage = damage * (1 - (low and shield.lowHpReduction or shield.damageReduction))
+	end
+	return damage
+end
+
 function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, projectileID, attackerID, attackerDefID, attackerTeam)
 	if not state.active or damage == nil or damage <= 0 then
 		return
@@ -1348,19 +1054,19 @@ function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weap
 
 	-- Combat breaks Phantom Cloak stealth for both victim and attacker Commanders
 	if isVisibleTeam(unitTeam) and state.cloakAppliedUnits[unitID] then
-		state.lastCombatFrame[unitID] = curFrame
+		state.lastCombatFrame[unitTeam] = curFrame
 		if spSetUnitCloak then
 			pcall(spSetUnitCloak, unitID, 0)
 		end
 	end
 	if attackerID and isVisibleTeam(attackerTeam) and state.cloakAppliedUnits[attackerID] then
-		state.lastCombatFrame[attackerID] = curFrame
+		state.lastCombatFrame[attackerTeam] = curFrame
 		if spSetUnitCloak then
 			pcall(spSetUnitCloak, attackerID, 0)
 		end
 	end
 
-	-- Nano-Siphon (vampiric_siphon) 15% Lifesteal on non-paralyzer enemy/neutral hits
+	-- Nano-Siphon lifesteal on non-paralyzer enemy/neutral hits
 	if paralyzer or not attackerID or attackerID == unitID then
 		return
 	end
@@ -1392,7 +1098,9 @@ function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weap
 		local hp, maxHp = spGetUnitHealth(attackerID)
 		if hp and maxHp and maxHp > 0 and hp < maxHp then
 			local perHitCap = mathMax(CONST.LIFESTEAL_MIN_CAP, maxHp * CONST.LIFESTEAL_MAX_FRAC_PER_HIT)
-			local heal = mathMin(damage * agg.lifesteal, perHitCap)
+			local target = UnitDefs[unitDefID]
+			local laneMinion = target and target.customParams and target.customParams.moba_minion_type
+			local heal = mathMin(damage * agg.lifesteal * (laneMinion and 0.5 or 1), perHitCap)
 			if heal > 0.1 then
 				pcall(spSetUnitHealth, attackerID, mathMin(maxHp, hp + heal))
 			end
@@ -1404,15 +1112,17 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	if not state.active then
 		return
 	end
-	state.lastCombatFrame[unitID] = nil
 	state.cloakAppliedUnits[unitID] = nil
 
 	if not isVisibleTeam(unitTeam) or isEvolvingUnit(unitID) then
 		return
 	end
 	local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
-	if isCommanderUnitDef(ud) and isAiTeam(unitTeam) then
-		state.aiPendingRespawnBuy[unitTeam] = true
+	if isCommanderUnitDef(ud) then
+		state.lastCombatFrame[unitTeam] = nil
+		if isAiTeam(unitTeam) then
+			state.aiPendingRespawnBuy[unitTeam] = true
+		end
 	end
 end
 
@@ -1444,7 +1154,7 @@ function gadget:GameFrame(frame)
 			local comID = findLivingCommander(tid)
 
 			if comID then
-				-- Titan Plating passive HP regeneration (+18 HP/s = +9 HP per 0.5s)
+				-- Passive regeneration from Titan Plating and Field Kit
 				if agg.hpRegen > 0 and spGetUnitHealth and spSetUnitHealth then
 					local hp, maxHp = spGetUnitHealth(comID)
 					if hp and maxHp and maxHp > 0 and hp < maxHp then
@@ -1457,7 +1167,7 @@ function gadget:GameFrame(frame)
 					spAddTeamResource(tid, "energy", agg.manaRegen * dt)
 				end
 
-				-- Phantom Cloak tactical stealth & 20 Mana/s upkeep while cloaked
+				-- Phantom Cloak tactical stealth & 15 Mana/s upkeep while cloaked
 				if agg.hasCloak then
 					local tickCost = (agg.cloakCost or 20) * dt
 					local isCloaked = spGetUnitIsCloaked and spGetUnitIsCloaked(comID)
@@ -1490,7 +1200,7 @@ function gadget:GameFrame(frame)
 		end
 	end
 
-	-- AI bot auto-buying every 45 seconds (1350 frames)
+	-- AI bot auto-buying at the fountain or while waiting to respawn
 	if frame > 0 and (frame % CONST.AI_BUY_INTERVAL == 0) then
 		local teams = getAllVisibleTeams()
 		for i = 1, #teams do
@@ -1504,6 +1214,12 @@ function gadget:Shutdown()
 	if hm and GG and GG.Moba == hm then
 		if hm.ApplyShopItemsToUnit == applyShopItemsToUnit then
 			hm.ApplyShopItemsToUnit = nil
+		end
+		if hm.GetAffordableBotItem == getAffordableBotItem then
+			hm.GetAffordableBotItem = nil
+		end
+		if hm.GetTeamSpellPowerMult == getTeamSpellPowerMult then
+			hm.GetTeamSpellPowerMult = nil
 		end
 		if hm.GetTeamItems == getTeamItems then
 			hm.GetTeamItems = nil

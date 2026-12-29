@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import struct
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -1216,7 +1217,8 @@ def generate_moba_textures(
     alpha=0 with `secondary_rgb` so neutral Gaia jungle monsters retain vivid fantasy hues.
     """
     pack_dir = Path(pack_dir)
-    rng = np.random.default_rng(abs(hash(f"{unit_id}:{style}")) % (2**31))
+    # Keep procedural artwork stable across Python processes and hash seeds.
+    rng = np.random.default_rng(zlib.crc32(f"{unit_id}:{style}".encode("utf-8")))
 
     tex1 = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     tex2 = Image.new("RGBA", (512, 512), (0, 120, 0, 255))
@@ -1773,7 +1775,9 @@ def render_showcase_sheet(
 
     for idx, card in enumerate(cards):
         r, c = divmod(idx, cols)
-        x = pad + c * (cell_w + gap) + (cell_w - card.width) // 2
+        row_cols = min(cols, len(cards) - r * cols)
+        center_offset = (cols - row_cols) * (cell_w + gap) // 2
+        x = pad + center_offset + c * (cell_w + gap) + (cell_w - card.width) // 2
         y = header_h + pad + r * (cell_h + gap) + (cell_h - card.height) // 2
         d.rectangle([x - 2, y - 2, x + card.width + 1, y + card.height + 1], outline=(42, 54, 74), width=1)
         sheet.paste(card.convert("RGB"), (x, y))

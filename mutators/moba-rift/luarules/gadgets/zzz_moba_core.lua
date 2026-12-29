@@ -1367,9 +1367,14 @@ if gadgetHandler:IsSyncedCode() then
 					commanderDefNameByTeam[unitTeam] = ud.name
 				end
 				moba.ApplyCommanderBaseline(unitID)
-			elseif isWardUnitDef(ud) then
-				registerWard(unitID, unitTeam)
 			end
+		end
+	end
+
+	-- Starting or cancelling construction must not evict a working ward.
+	function gadget:UnitFinished(unitID, unitDefID, unitTeam)
+		if active and moba and isWardUnitDef(UnitDefs[unitDefID]) then
+			registerWard(unitID, unitTeam)
 		end
 	end
 
@@ -1497,6 +1502,12 @@ if gadgetHandler:IsSyncedCode() then
 
 		mobaUnits[unitID] = nil
 		pendingHiddenCleanup[unitID] = nil
+		local target = moba.GetEvolutionTarget and moba.GetEvolutionTarget(unitID)
+		if target then
+			for _, turret in pairs(moba.turretMeta) do
+				if turret.heatTargetID == unitID then turret.heatTargetID = target end
+			end
+		end
 		if unitTeam ~= nil and teamWards[unitTeam] then
 			removeWard(unitID, unitTeam)
 		end
