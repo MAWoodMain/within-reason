@@ -22,7 +22,9 @@ python3 maps/last-toll/verify.py
 ```
 
 Running `python3 maps/last-toll/build.py` regenerates all nine map archives,
-the previews and [catalog](catalog.json) in place. The optional
+the previews and [catalog](catalog.json) in place. Run
+`python3 scripts/last-toll/catalog.py` afterward to regenerate the shared
+map descriptors, spawn positions and mission layouts. The optional
 `--jobs 2` runs two builds at a time. Test local changes in isolation.
 For a published map use a new version, update the launcher and server
 catalogs together, and retain the previous archive for old matches. Keep

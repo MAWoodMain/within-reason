@@ -1847,7 +1847,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
 
     if (gameMode === 'rtd' || gameMode === 'glasswake' || gameMode === 'lasttoll') {
-      const label = gameMode === 'lasttoll' ? 'The Forty-First Answer'
+      const label = gameMode === 'lasttoll' ? 'Last Toll'
         : gameMode === 'rtd' ? 'Reverse Tower Defense' : 'Glasswake';
       if (!hasModePack) {
         throw new RoomError('INVALID_MUTATOR', `The ${label} pack is unavailable`, 400);

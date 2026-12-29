@@ -6,6 +6,8 @@ it('plays nine films, restores cameras and keeps local replays separate from ski
     widget, WG, Game, GL = {}, {}, { gameSpeed=30 }, { TRIANGLE_FAN=1, QUADS=2 }
     local rules={lt_voters=2, lt_votes=0}
     local frame, spectator, replay, muted=1,false,false,true
+    local models=0
+    UnitDefNames=setmetatable({}, {__index=function(_,key) return {id=key} end})
     local labels, heard, messages, moves, previous={},{},{},{},{name="ta"}
     local function noop() end
     VFS = {Include=function(file) return dofile("mutators/last-toll/"..file) end}
@@ -20,6 +22,7 @@ it('plays nine films, restores cameras and keeps local replays separate from ski
       IsReplay=function() return replay end,
       GetMouseState=function() return 1,1 end,
       GetGroundHeight=function() return 10 end,
+      GetTeamList=function(ally) return {ally} end,
       GetCameraState=function() return previous end,
       SetCameraState=function(c) moves[#moves+1]=c end,
       PlaySoundFile=function(file) heard[#heard+1]=file end,
@@ -29,10 +32,16 @@ it('plays nine films, restores cameras and keeps local replays separate from ski
       Color=noop, Rect=noop, BeginEnd=function(_,fn) fn() end, Vertex=noop,
       GetTextWidth=function(s) return #s * 0.6 end,
       Text=function(s,x,y) labels[s]={x,y} end,
+      DepthTest=noop, DepthMask=noop, PushMatrix=noop, Translate=noop, Rotate=noop, PopMatrix=noop,
+      UnitShape=function(_,side)
+        assert(rules.lt_phase==1 and (side==0 or side==1))
+        models=models+1
+      end,
     }
     local function draw(n)
       labels,frame={},n
       widget:Update()
+      widget:DrawWorld()
       widget:DrawScreen()
     end
     local function click(label)
@@ -45,6 +54,7 @@ it('plays nine films, restores cameras and keeps local replays separate from ski
     widget:Initialize()
     for m,seconds in ipairs({35,30,38,32,28,36,37,33,39}) do
       local s=story[m]
+      models=0
       rules.lt_phase,rules.lt_since,rules.lt_mission,rules.lt_mid,rules.lt_line=1,1,m,0,0
       for i=0,seconds*2-1 do
         draw(1+i*15)
@@ -52,6 +62,7 @@ it('plays nine films, restores cameras and keeps local replays separate from ski
         assert(c.name=="spring" and c.px>=0 and c.px<=maps[m].w and c.pz>=0 and c.pz<=maps[m].h)
         assert(labels["Skip film   0/2"])
       end
+      assert(models==seconds*2*#s.actors and models>0)
       spectator=true
       draw(frame)
       assert(not labels["Skip film   0/2"])
@@ -97,6 +108,26 @@ it('plays nine films, restores cameras and keeps local replays separate from ski
       if m==9 then assert(labels["Eight hours later, Senn comes back."]) end
       assert(#heard==0)
     end
+    -- Rejoining after a scene recovers its transcript without taking the camera.
+    rules.lt_phase,rules.lt_since=2,frame-4800
+    rules.lt_mid,rules.lt_lineframe=frame-1800,frame-1200
+    draw(frame)
+    assert(not labels.X)
+    WG.ltCinema.toggleLog()
+    draw(frame+1)
+    assert(labels["Replay scene"] and labels["Senn signs for the morning."])
+    click("Close")
+    -- A warning gets priority. Both voice and inset are delivered once safe.
+    rules.lt_phase=4
+    draw(frame+1)
+    rules.lt_phase,rules.lt_mission,rules.lt_line=2,6,1
+    rules.lt_mid,rules.lt_lineframe,rules.lt_raid1=frame+1,frame+1,frame+150
+    draw(frame+1)
+    assert(not labels.X)
+    draw(frame+151)
+    assert(labels.KITE)
+    draw(frame+241)
+    assert(labels.CHILD)
     widget:Shutdown()
     assert(not WG.ltCinema)
   `);

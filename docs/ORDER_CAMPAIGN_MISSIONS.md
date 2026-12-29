@@ -2,7 +2,9 @@
 
 [Campaign story and cast](ORDER_CAMPAIGN.md) · [Map atlas and asset briefs](ORDER_CAMPAIGN_PRODUCTION.md)
 
-**Proposed playable sequence.** Every opening has three shots, timed in seconds. End on the first objective marker, with orders enabled for everyone together. All other lines play over action unless marked as a close. Each numbered step gives the player’s order in bold, followed by the event it triggers. Completing the last step wins while at least one allied High Cantor lives. All counts are shared.
+**Shooting script and objective design.** This document records the intended performances and pacing. The playable version uses [timed captions and cinematic panels](../mutators/last-toll/luarules/configs/zzz_lt_story.lua). See the live rules for [Act I](../mutators/last-toll/luarules/configs/zzz_lt_act1.lua), [Act II](../mutators/last-toll/luarules/configs/zzz_lt_act2.lua) and [Act III](../mutators/last-toll/luarules/configs/zzz_lt_act3.lua) for precise triggers.
+
+Every opening has three shots, timed in seconds. End on the first objective marker, with orders enabled for everyone together. All other lines play over action unless marked as a close. Each numbered step gives the player’s order in bold, followed by the event it triggers. Completing the last step wins while at least one allied High Cantor lives. All counts are shared.
 
 A **secure** marker needs an allied mobile ground unit and no hostile ground units inside the painted area for ten accumulated seconds. A contested marker pauses. Completed steps stay complete. Anything destroyed early counts when its step opens. Special actions at marked sites use a shared button visible to both players. The [recovery rules](ORDER_CAMPAIGN_PRODUCTION.md#keeping-a-mission-playable) apply even if the only person who knew the plan disconnects.
 
@@ -20,7 +22,7 @@ A **secure** marker needs an allied mobile ground unit and no hostile ground uni
 
 1. **Finish a Tithe, Solar Shrine and Chapel, then repair Forty-One to 50%.** Check off each as it finishes. Train a Deacon or use a commander to repair **Forty-One** to half health. The suit draws a line in the dust toward the north lift.
 2. **Light both yards, 0/2.** Complete a Solar Shrine on each marked pad. The first light reveals a raiding party with a 30-second approach arrow. The second lights the freight platform. A destroyed lamp can be rebuilt. Lit yards retain credit.
-3. **Secure the Freight Lift and hold it for 60 seconds.** The suit rides up as the doors open. Contest pauses the timer. Clear the last seconds even if raiders remain elsewhere.
+3. **Hold the Freight Lift for 60 seconds.** The suit rides up as the doors open. Contest pauses the timer. Clear the last seconds even if raiders remain elsewhere.
 
 > **First light · Nel** It’s walking the old tram route.<br>
 > **Lift opens · Mara** That line serves Mercy. We closed it yesterday.<br>

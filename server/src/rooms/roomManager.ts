@@ -4767,9 +4767,12 @@ export class RoomManager {
     }
     if (tdVersus) validateTdVersusSeats(room.slots, true);
     if (
-      (tdVersus || custom.gameMode === 'siege') &&
+      (tdVersus || custom.gameMode === 'siege' || custom.gameMode === 'lasttoll') &&
       nonSpecHumanSlots.some((slot) => !room.members.get(slot.claimedByMemberId ?? '')?.connected)
     ) {
+      if (custom.gameMode === 'lasttoll') {
+        throw new RoomError('LASTTOLL_DISCONNECTED', 'All Last Toll players must be connected to start', 400);
+      }
       if (custom.gameMode === 'siege') {
         throw new RoomError('SIEGE_DISCONNECTED', 'All Hell Raptors defenders must be connected to start', 400);
       }

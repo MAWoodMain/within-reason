@@ -1,8 +1,8 @@
 # The Forty-First Answer
 
-**A proposed story campaign for [The Order of the Last Toll](ORDER_OF_THE_LAST_TOLL.md)** · 1–2 players · 9 missions in 3 acts · roughly 4 hours on a first successful run
+**A story campaign for [The Order of the Last Toll](ORDER_OF_THE_LAST_TOLL.md)** · 1–2 players · 9 missions in 3 acts · 4 hours of target playtime across all missions
 
-Design draft with full spoilers. The campaign, its characters beyond the faction guide, and its nine battlefields are proposed additions. No campaign mode ships with this document.
+**Story spoilers throughout.** For a first playthrough, see [how to start and play the campaign](ORDER_OF_THE_LAST_TOLL.md#the-forty-first-answer). The mission times below are design targets.
 
 [Story](#the-story) · [Cast](#the-people-on-the-line) · [Nine missions](#nine-missions) · [Scenario scripts](ORDER_CAMPAIGN_MISSIONS.md) · [Custom maps, units and buildings](ORDER_CAMPAIGN_PRODUCTION.md)
 
@@ -83,7 +83,7 @@ Players command one or two High Cantors on the ground. Mara runs the work detail
 
 Every mission starts with a fresh battlefield. Build from a bare deployment yard or expand a working base to meet a specific need. Both players can build, fight and complete any order. A solo commander gets the same tools and more time between attacks. The [mission scripts](ORDER_CAMPAIGN_MISSIONS.md) include opening films, playable stages, mid-battle cutscenes and radio lines. The [objective panel](ORDER_CAMPAIGN_PRODUCTION.md#guiding-the-player) points to the next target on the ground and minimap.
 
-The Assessor commands a [custom Cortex AI](ORDER_CAMPAIGN_PRODUCTION.md#the-assessors-forces). Its scouts find targets, raiders cut supply routes and escorts screen vulnerable ships. Destroying the eyes and supply chains changes what the enemy can do.
+The Assessor commands a [custom Cortex AI](ORDER_CAMPAIGN_PRODUCTION.md#the-assessors-forces). Its scouts find targets, raiders cut supply routes and escorts screen vulnerable ships. Losing sight of your column forces the enemy to search the last reported position.
 
 ## Nine missions
 
@@ -103,4 +103,4 @@ The Assessor commands a [custom Cortex AI](ORDER_CAMPAIGN_PRODUCTION.md#the-asse
 
 This draft takes place after the [91st Convocation](ORDER_OF_THE_LAST_TOLL.md). It borrows the self-moving armor, inherited forks and the secret of the intact bell from the faction guide. The supervisor’s title and the repairs logged against empty suits come from the [Field Guide stories](../web/src/atlas/lore.ts). Mercy Basin, the carbon copy, Mara’s family and the Assessor are new. Cortex’s operation here says nothing about who besieged Saint Vesper six centuries earlier.
 
-The proposed change to the setting is substantial. The Order now knows what the message says. The original terminal remains locked, the Second Bell has yet to sound, and nobody can say what listened with Nel. One crew has proved that a shift can end. Whether the other foundries follow is a question for the next story.
+By the end of the campaign, the Order knows what the message says. The original terminal remains locked, the Second Bell has yet to sound, and nobody can say what listened with Nel. One crew has proved that a shift can end. Whether the other foundries follow is a question for the next story.

@@ -1,7 +1,7 @@
 function widget:GetInfo()
     return {
         name = "The Forty-First Answer", desc = "Field films, radio captions and the duty log",
-        author = "Within Reason", license = "GNU GPL, v2 or later", layer = -15, enabled = true,
+        author = "Within Reason", license = "GNU GPL, v2 or later", layer = -98000, enabled = true,
     }
 end
 
@@ -11,10 +11,10 @@ local plate = VFS.Include("luarules/configs/zzz_lt_plates.lua")
 local lengths = {35, 30, 38, 32, 28, 36, 37, 33, 39}
 local fps = Game.gameSpeed
 local min, max, floor = math.min, math.max, math.floor
-local ink, brass = {0.032,0.054,0.067,0.98}, {1,0.82,0.46,1}
+local ink, brass = {0.032,0.054,0.067,1}, {1,0.82,0.46,1}
 local pale, mint = {0.98,0.96,0.9,1}, {0.52,0.9,0.82,1}
 local slate, hover = {0.1,0.16,0.18,1}, {0.16,0.28,0.29,1}
-local black = {0,0,0,0.4}
+local black = {0.012,0.023,0.03,1}
 
 local function rule(key)
     return Spring.GetGameRulesParam("lt_" .. key) or 0
@@ -60,9 +60,10 @@ local function fly(m, seconds)
     t = t*t*(3-2*t)
     local x,z = lerp(a[1],b[1],t), lerp(a[2],b[2],t)
     if not saved then saved = Spring.GetCameraState() end
+    local distance=lerp(shot[4],shot[5],t)
     Spring.SetCameraState({
-        name="spring", mode=2, px=x, py=max(0, Spring.GetGroundHeight(x,z)), pz=z,
-        dist=lerp(shot[4],shot[5],t), rx=2.51+0.23*t, ry=0.22-0.43*t, rz=0, fov=45,
+        name="spring", mode=2, px=x+distance*0.068, py=max(0, Spring.GetGroundHeight(x,z))+10, pz=z,
+        dist=distance, rx=2.14+0.16*t, ry=0.45-0.66*t, rz=0, fov=41,
     },0)
 end
 
@@ -88,7 +89,7 @@ function widget:DrawWorld()
             gl.PushMatrix()
             gl.Translate(x,max(0,Spring.GetGroundHeight(x,z))+altitude,z)
             gl.Rotate(actor[3],0,1,0)
-            gl.UnitShape(def.id,actor[6] and enemy or ally,false,true,false)
+            gl.UnitShape(def.id,actor[6] and enemy or ally,false,true,true)
             gl.PopMatrix()
         end
     end
@@ -121,6 +122,8 @@ local function hit(x,y)
     for _,b in ipairs(buttons) do
         if x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+b.h then return b.key end
     end
+    -- Never dispatch a click through a matte to a hidden build-menu slot.
+    if phase==1 or phase==3 then return "film" end
 end
 
 function widget:IsAbove(x,y)
@@ -134,6 +137,7 @@ end
 
 function widget:MousePress(x,y,button)
     local key = hit(x,y)
+    if key=="film" then return true end
     if button~=1 or not key then return false end
     if key=="skip" and mayVote() and not voted then
         Spring.SendLuaRulesMsg("lt:skip")
@@ -192,10 +196,14 @@ local function field(story,frame,elapsed)
     end
     local group = rule("line")
     if group>lineSeen then
-        lineSeen=group
+        -- The two winches can fall on the same frame. Queue both exchanges
+        -- even when the client only observes the second counter value.
         if frame-rule("lineframe")<=fps then
-            for _,line in ipairs(story.radio[group] or {}) do voice(line[1],line[2]) end
+            for i=lineSeen+1,min(group,#story.radio) do
+                for _,line in ipairs(story.radio[i]) do voice(line[1],line[2]) end
+            end
         end
+        lineSeen=group
     end
     if playing and elapsed-playing.start>=playing.duration then playing=nil end
     if open then return end
@@ -276,12 +284,22 @@ local function film(m,story,t)
     local w = 1010*s
     local left = (width-w)/2
     local title = string.format("%02d   /   %s",m,story.title)
-    local h = 96*s
+    local h = 115*s
+    -- Mask stock side panels only while the film is on screen. Never mutate
+    -- the player's minimap preferences, selection, bindings or control groups.
+    local edge=width*0.21
+    rect(0,0,edge,height,black)
+    rect(width-edge,0,edge,height,black)
+    for i=1,3 do
+        local lit = t >= story.shots[i][1]
+        rect(edge-28*s,height/2+(2-i)*32*s,9*s,22*s,lit and brass or slate)
+        rect(width-edge+19*s,height/2+(2-i)*32*s,9*s,22*s,lit and brass or slate)
+    end
     rect(0,height-h,width,h,ink)
-    label(title,left,height-61*s,31*s,pale,"",550*s)
-    label(string.upper(maps[m].name),left,height-27*s,15*s,brass)
-    label(intro and "THE FORTY-FIRST ANSWER" or "SHIFT COMPLETE",
-        left+w,height-49*s,19*s,brass,"r")
+    label(title,left,height-88*s,31*s,pale,"",550*s)
+    label(string.upper(maps[m].name),left,height-49*s,15*s,brass)
+    label(intro and "THE FORTY-FIRST ANSWER" or m==9 and "END OF WATCH" or "MISSION COMPLETE",
+        left+w,height-76*s,19*s,brass,"r")
     local seq = intro and story.intro or story.close
     local y = 26*s
     local pw = 300*s

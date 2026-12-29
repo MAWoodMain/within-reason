@@ -89,6 +89,10 @@ it('uses shared objective state for map symbols, raid deadlines, rotations and l
     draw()
     assert(rings[2600] and not rings[3010])
     assert(rings[950][1]==4050 and labels["SW raid in 17s"])
+    rules.lt_kind2, frame = "done", 331
+    draw()
+    click("Locate")
+    assert(cameras[4][1]==2600, "Locate stayed on a completed site")
     frame=840
     draw()
     assert(not rings[950] and not labels["SW raid in 0s"])
@@ -148,7 +152,11 @@ it('keeps live orders and raid warnings collapsed, with extra help after a stall
     frame = frame + 45*Game.gameSpeed
     rules.lt_raid2=frame+30
     draw()
-    assert(labels["A Deacon builds the Vault. Bring"] or labels["A Deacon builds the Vault. Bring the"])
+    local hint = false
+    for label in pairs(labels) do
+      if label:find("A Deacon builds the Vault", 1, true) then hint = true end
+    end
+    assert(hint, "missing additional help")
     click("-")
     draw()
     assert(labels.Connect and labels["Cables 1/2"] and labels["NE raid in 1s"])
@@ -171,5 +179,32 @@ it('keeps live orders and raid warnings collapsed, with extra help after a stall
     hidden=true
     draw()
     assert(not next(labels) and not next(rings))
+  `);
+});
+
+it('keeps the selected ring caption and raid callout clear of the panel and minimap', () => {
+  runLuaFixture(fixture + `
+    Spring.GetMiniMapGeometry=function() return 0,h-250,250,250,false,false end
+    local record, terrain = gl.Text, {}
+    gl.Text = function(label, x, y, size, align)
+      if not terrain[label] then terrain[label] = {x,y} end
+      record(label,x,y,size,align)
+    end
+    Spring.WorldToScreenCoords=function(x)
+      if x == 4090 then return w-100,h-260,0.6 end
+      if x == 4810 then return 120,h-15,0.8 end
+      return w/2,h/2,0.5
+    end
+    draw()
+    terrain = {}
+    draw()
+    local east = assert(terrain.East)
+    assert(east[2]>0 and not widget:IsAbove(east[1],east[2]), "East hidden behind orders")
+    assert(terrain["NE raid in 18s"][2] < h-250, "raid caption under the map")
+    Spring.WorldToScreenCoords=function() return -500,h/2,0.7 end
+    terrain = {}
+    draw()
+    local pointer = assert(terrain.East)
+    assert(pointer[1] > 0 and pointer[1] < w/5, "missing off-screen pointer")
   `);
 });

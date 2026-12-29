@@ -8,14 +8,14 @@ return {
     [1] = {
         actors = {
             {"zzz_lt_suit","d",36,0,0,false,{21,25,36,42}},
-            {"zzz_votive_deacon","d",-77,-71,45},
-            {"zzz_votive_husher","d",105,86,-22},
+            {"zzz_votive_deacon","d",-77,-39,18},
+            {"zzz_votive_husher","d",105,46,-22},
             {"zzz_lt_lift","c",0},
         },
         title = "Present",
         shots = {
-            {0, "start1", "start2", 900, 1450},
-            {10, "d", "d", 585, 208},
+            {0, "c", "c", 740, 340},
+            {10, "d", "d", 390, 165},
             {24, "d", "start1", 311, 1450},
         },
         radio = {

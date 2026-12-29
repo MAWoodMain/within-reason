@@ -12,7 +12,7 @@ Six hundred years ago, only the first bell rang.
 
 **The Order of the Last Toll** is a playable faction in [Within Reason](../README.md#custom-factions). Take command of the descendants of a foundry crew who survived a siege and are still waiting for permission to clock out. Their 92 units and buildings include armored furnace workers, a choir that can call down lightning and a battleship with a cathedral on its back.
 
-[Origins](#the-first-bell) · [The Psionic Choir](#the-children-of-the-bell) · [The Sacred Armor](#the-sacred-armor) · [Your first match](#your-first-match) · [Recruitment poster](posters/order-of-the-last-toll-poster.png)
+[Origins](#the-first-bell) · [The Psionic Choir](#the-children-of-the-bell) · [The Sacred Armor](#the-sacred-armor) · [🔔 Play the campaign](#the-forty-first-answer) · [Your first match](#your-first-match) · [Recruitment poster](posters/order-of-the-last-toll-poster.png)
 
 <p align="center">
   <a href="posters/order-of-the-last-toll-poster.png"><img src="posters/order-of-the-last-toll-poster.png" width="440" alt="The High Cantor marches beneath the command bell with an Augur and the workers of Saint Vesper. We serve until the last bell calls."></a>
@@ -174,7 +174,29 @@ The notification has never been opened. To do so requires the password of Forema
 
 ---
 
-[Read the proposed story campaign, The Forty-First Answer](ORDER_CAMPAIGN.md) · Design draft with spoilers for nine missions.
+## The Forty-First Answer
+
+When Deacon Mara Venn takes roll call at Muster Yard, forty workers answer. Then a spare suit picks up a wrench and walks out of the bay.
+
+Follow the suit across Mercy Basin in **nine missions for one or two players**. Each mission has its own map, a unit and a building unique to that chapter. You’ll have to get a locomotive across a gorge, bring a harbor online under fire and fly a rescue plane into a school cut off by enemy guns.
+
+### Start the campaign
+
+Each player needs [launcher 0.5.0 or later](../README.md#join-a-match). Choose **Create lobby → Last Toll** and pick **01 · Present** under **Mission**. Start alone or invite a friend. If you’re watching from the lobby, choose **Join the Order** to take an open seat.
+
+The mission sets the map, starting positions and enemies. Both players start as the Order, each with a High Cantor and a separate base. Either player can complete the shared orders. Keep at least one High Cantor alive. Between matches, the host or an editor can pick any mission to continue or retry.
+
+[Preview the mission selector](images/last-toll/mission-selector.png) · [See the maps](../maps/last-toll/README.md) · [Meet the campaign units](images/last-toll/campaign-cast.jpg)
+
+### Getting through Muster Yard
+
+1. **Get the suit moving.** Build a Tithe on a metal spot, a Solar Shrine and a Chapel. Use your High Cantor or train a Deacon to repair Forty-One.
+2. **Light both yards.** Follow the numbered diamonds on the battlefield and minimap. Select a site in the orders panel and use **Locate** to center the camera. **Ping** highlights it for your partner. Build a Solar Shrine inside each marked ring.
+3. **Hold the Freight Lift.** Send ground troops to the platform and clear the enemy out of the ring. If the count stops, check for raiders. In co-op, one player can guard the lift while the other intercepts the next wave.
+
+Drag the orders panel by its heading to move it. When a raid warning appears, select it to see the approach. If you missed a line during combat, open the dialogue log.
+
+[Full story and cast](ORDER_CAMPAIGN.md) · [Mission scripts](ORDER_CAMPAIGN_MISSIONS.md) · [Battlefields and special units](ORDER_CAMPAIGN_PRODUCTION.md) · **All three contain spoilers.**
 
 ## Your first match
 

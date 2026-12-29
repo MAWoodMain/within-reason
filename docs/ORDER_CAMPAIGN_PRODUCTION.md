@@ -1,16 +1,18 @@
 # The Forty-First Answer · Battlefields and systems
 
-[Plot and cast](ORDER_CAMPAIGN.md) · [Scenario scripts](ORDER_CAMPAIGN_MISSIONS.md) · [Objective display](#guiding-the-player) · [Enemy AI](#the-assessors-forces) · [First playable mission](#first-playable-mission)
+[Plot and cast](ORDER_CAMPAIGN.md) · [Scenario scripts](ORDER_CAMPAIGN_MISSIONS.md) · [Objective display](#guiding-the-player) · [Enemy AI](#the-assessors-forces)
 
-This is a production proposal. The artwork below is for review. No maps, unit definitions or gameplay scripts have been installed.
+[Play the campaign](ORDER_OF_THE_LAST_TOLL.md#the-forty-first-answer) · [Map gallery](../maps/last-toll/README.md) · [Models and Blender workflow](../scripts/last-toll/assets/README.md) · [Verification](#verification)
+
+The campaign runs in a dedicated [mode pack](../mutators/last-toll/pack.json) alongside the complete Order faction. This production notebook includes the early terrain, model and HUD studies for comparison. The [director](../mutators/last-toll/luarules/gadgets/zzz_lt_director.lua) controls the live objectives. A shared action belongs to the first player whose valid order arrives for the current revision.
 
 ## Nine new maps
 
 ![Nine proposed battlefields, showing starts, routes, objectives and attack directions](images/last-toll/mercy-atlas.svg)
 
-Build nine separate maps on the same industrial world. The first act follows the tramway downhill. The second circles the basin’s seaward rim. The third follows the archive railway back to the mill and the streets beneath it. Use the red draught mark, bronze inspection plates and the school clock to connect places across cuts. The waterline changes between scenarios. During a battle, show rising water on gauges, spill channels and windows so the player can rely on the terrain.
+All nine maps share an industrial world. The first act follows the tramway downhill. The second circles the basin’s seaward rim. The third follows the archive railway back to the mill and the streets beneath it. Use the red draught mark, bronze inspection plates and the school clock to connect places across cuts. The waterline changes between scenarios. During a battle, show rising water on gauges, spill channels and windows so the player can rely on the terrain.
 
-| Map | Proposed size in elmos | Terrain and construction test |
+| Map | Size in elmos | Terrain and construction test |
 | --- | --- | --- |
 | Muster Yard | 4,096 × 4,096 | Two lamp pads around hot and cold vats. Keep both side roads passable after building on every marked plot. |
 | The Switchback | 6,144 × 4,096 | A steep river gorge with two flat bridge decks. Give the slow train a clear turning area and keep a path around the repair station. |
@@ -30,6 +32,8 @@ The study reserves two adjacent 664 × 684 elmo aprons with three deposits apiec
 
 ## One-off units and buildings
 
+![Two angles of all 18 playable mission models](images/last-toll/campaign-cast.jpg)
+
 Each row introduces one bespoke mobile unit and one building design exclusive to that scenario. The active unit appears once at a time. The Heart Pump has three instances. Other maps may show an earlier prop in a cutscene. Keep all 18 designs out of ordinary matches and retain the Order’s existing [92-unit build tree](../mutators/units/zzz_votive_commander/gamedata/zzz_votive_plans.lua).
 
 | # | Mobile unit | Building | Interaction and recovery |
@@ -48,7 +52,7 @@ Each row introduces one bespoke mobile unit and one building design exclusive to
 
 ![Blender study of a black steel loading platform with brass command bell, red enamel columns, winches and lamps](images/last-toll/freight-lift-concept.jpg)
 
-The Blender study establishes materials, scale cues and the silhouette. In the game version, separate the deck, drums, gate, lamps and clapper for animation. Illuminate one column per powered yard. The two cable drums turn together as the deck rises. Check visibility at tactical zoom, then export an optimized model with collision and yard maps. The deck animation plays after the secure condition so a moving platform never needs to carry live pathfinding units.
+The Blender study established materials, scale cues and the silhouette. The [in-game animation script](../mutators/last-toll/scripts/zzz_lt_assets.lua) runs the lift and the rest of the campaign cast. The lift is a secure zone. No moving platform has to carry live pathfinding units.
 
 ## Building the base
 
@@ -80,6 +84,8 @@ blender --background --factory-startup --python-exit-code 1 --python docs/images
 
 ## Guiding the player
 
+[Mission selector](images/last-toll/mission-selector.png) · [Objective widget](../mutators/last-toll/luaui/widgets/gui_lt_objectives.lua) · [Cinematics and log](../mutators/last-toll/luaui/widgets/gui_lt_cinema.lua)
+
 ![Proposed objective panel, synchronized world and minimap symbols, cable progress, bonus loss warning and dialogue caption](images/last-toll/mercy-hud.svg)
 
 - **Pin the next action.** Keep the mission title, stage, imperative order, current count, timer and one practical hint visible. Expand to see completed steps and the dialogue log. Collapsing retains the action, progress and imminent danger. Avoid the stock command UI, player list and F9 report button.
@@ -105,14 +111,26 @@ Give each squad a rally point, preferred and alternate paths, pursuit limit and 
 
 ## Keeping a mission playable
 
-- One independent match per chapter. Allow chapter select and replay with a short recap. Restart only the current mission after defeat. Mid-mission saves and persistent choices are outside this first proposal.
-- One High Cantor and economy per player, both on the same side. Use the listed solo start where specified, otherwise give solo both starting detachments. Keep the special vehicle accessible to either player through shared mission commands. Show who requested the active action. Resolve conflicting requests once in simulation order.
+- One independent match per chapter. Allow chapter select and replay with a short recap. Restart only the current mission after defeat. There are no campaign save files or unlock requirements.
+- One High Cantor and economy per player, both on the same side. Use the listed solo start where specified, otherwise give solo both starting detachments. Keep the special vehicle accessible to either player through shared mission commands. Resolve conflicting requests once in simulation order.
 - Disable capture, reclaim and irreversible destruction for critical friendly story pieces. Damaged vehicles stop safely for repairs. Offer a recall to the last secure point if a path remains blocked. Maintain at least one rebuild path for lost constructors. Do not require synchronized clicks or two surviving commanders.
-- Losing the last allied High Cantor or all players resigning ends the mission. Resolve total commander loss before victory on the same frame. A disconnect alone does not end the mission. Support rejoining, reconstruct the panel from current state and stagger upcoming assaults while one player is connected. Supply a replacement builder at the remaining player’s yard if needed. On victory stop attacks, protect the epilogue and end the match once.
+- Losing the last allied High Cantor or all players resigning ends the mission. Resolve total commander loss before victory on the same frame. A disconnect alone does not end the mission. Support rejoining, reconstruct the panel from current state and stagger upcoming assaults while one player is connected. A surviving High Cantor can rebuild a Chapel and train new builders. On victory stop attacks, protect the epilogue and end the match once.
 
-## First playable mission
+## Verification
 
-1. **Prove map delivery.** Build a plain Muster Yard first, using [Whaletail Pier’s standalone map pipeline](../maps/whaletail-pier/README.md) with real metal deposits and positive extraction. Share coordinates across terrain, cameras, markers and AI routes. Generalize the current Whaletail-only [launcher validation](../launcher/internal/launch/maps.go), server, packaging and Desktop path to an allowlist of versioned maps with exact sizes and digests. Distribute only the selected chapter’s immutable map archive. Test missing, stale and corrupt caches.
-2. **Prove the match.** Use [Glasswake](../mutators/glasswake/luarules/gadgets/zzz_gw_director.lua) as the co-op precedent. Add a campaign entry in the [mode registry](../server/src/mutators/modePacks.ts), authorize the [Order pack](../mutators/units/zzz_votive_commander/unit.json) and lock the start to one Order commander per human. Put the special assets in a dedicated campaign mode pack under proposed `mutators/last-toll/` with `zzz_lt_` identifiers. Select mission and map as a validated pair. Check pack isolation in both fresh and cached matches.
-3. **Prove the experience.** Run the [Muster Yard script](ORDER_CAMPAIGN_MISSIONS.md#1-present) end to end. Publish stage, counters, marker IDs and deadlines from synced Lua. Draw the panel and films locally, using the [Glasswake HUD](../mutators/glasswake/luaui/widgets/gui_glasswake.lua) as a reference. Verify solo, two clients, muted audio, independent inset dismissal, disconnect, defeat, simultaneous lamp completion, and intro skip. Use isolated profiles under `.test-sandbox/` for all engine tests.
-4. **Review before multiplying the work.** Share a terrain flyover, multi-angle Blender renders for Forty-One and the lift, a tactical zoom screenshot and a recording of both routes. Check that a new player can find the next order without voice chat. Follow with the riskiest routes on Needle Strait and the dredger turns on The Long Pour. Require the same map, asset and solo/co-op reviews for every chapter.
+Use Node 22, the workspace dependencies and a local BAR installation for the engine commands. The [verifier](../scripts/verify-last-toll.mjs) creates isolated profiles under `.test-sandbox/`. Its observer runs in a separate archive. It supplies resources and escorts, accelerates construction and damages hostiles to test story progression. These checks do not measure normal completion times or player difficulty.
+
+```sh
+npm run build
+npm run typecheck
+npm test
+python3 maps/last-toll/verify.py
+npm run verify:last-toll
+npm run verify:last-toll -- --coop
+npm run verify:last-toll -- 1 --coop --defeat
+npm run verify:last-toll -- --graphics
+```
+
+The default pass covers all nine solo chapters and a two-client victory and defeat in Muster Yard. Supply a number from 1 through 9 to isolate a mission. The full co-op pass starts two clients per mission. The graphical check needs a display and exercises the opening, mission markers, interrupted play, dialogue log and ending on the first map. Run these suites sequentially.
+
+After editing [map geometry](../maps/last-toll/layouts.json), rebuild the maps and run `python3 scripts/last-toll/catalog.py` to synchronize the shared descriptors, starts and Lua landmarks. The dedicated host, web client and launcher must agree on the exact map version. Each player downloads only the selected archive.

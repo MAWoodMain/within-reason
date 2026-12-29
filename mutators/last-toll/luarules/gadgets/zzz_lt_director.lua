@@ -69,9 +69,9 @@ function m.advance()
     m.stage = m.stage + 1
     m.action = nil
     buttons("", "")
-    publish("stage", m.stage)
 end
 function m.show(order, hint, progress, first, second)
+    publish("stage", m.stage)
     publish("order", order)
     publish("hint", hint or "")
     publish("progress", progress or "")
@@ -105,7 +105,12 @@ function m.hp(id)
     return hp and hp / maximum or 0
 end
 function m.guard(id, value)
-    if id then guarded[id] = value or nil end
+    if not id then return end
+    guarded[id] = value or nil
+    -- An invulnerable story object must not absorb every automatic shot.
+    if Spring.GetUnitAllyTeam(id) == 0 then
+        Spring.SetUnitNeutral(id, value == true)
+    end
 end
 function m.spawn(name, p, team, fraction)
     local x, z = p[1], p[2]
@@ -197,6 +202,7 @@ function gadget:Initialize()
         return
     end
     gadgetHandler:RegisterAllowCommand(CMD.ANY)
+    Spring.SetGameRulesParam("ainame_" .. enemy, "The Assessor", visibility)
     publish("mission", mission)
     publish("stage", 1)
     publish("phase", phase)
@@ -214,16 +220,16 @@ function gadget:AllowUnitTransfer(id, def, from, to)
 end
 function gadget:AllowCommand(id, def, team, cmd, params, opts, tag, synced)
     if phase ~= PLAY and not synced then return false end
+    if guarded[id] and cmd == CMD.SELFD then return false end
     if scripted[id] then
-        if cmd == CMD.SELFD then return false end
         if not synced and scripted[id] ~= "jack" and scripted[id] ~= "sister" then return false end
     end
     if (cmd == CMD.RECLAIM or cmd == CMD.CAPTURE or cmd == CMD.LOAD_UNITS)
-        and scripted[params[1]] then return false end
+        and #params == 1 and guarded[params[1]] then return false end
     return true
 end
 function gadget:AllowUnitBuildStep(builder, team, id, def, part)
-    return part >= 0 or not scripted[id]
+    return part >= 0 or not guarded[id]
 end
 function gadget:UnitFinished(id, def, team)
     if UnitDefs[def].customParams.iscommander and Spring.GetUnitAllyTeam(id) == 0 then
@@ -321,6 +327,10 @@ function gadget:GameFrame(now)
     if elapsed % 15 ~= 0 then return end
     m.time, markerCount = elapsed / 30, 0
     update()
-    m.action = nil
+    if m.action then
+        -- A double-click must never dispatch a second order from an outdated panel.
+        buttons("", "")
+        m.action = nil
+    end
     publish("count",markerCount)
 end

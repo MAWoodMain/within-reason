@@ -69,6 +69,7 @@ chapters[2] = function(m)
     m.spawn("corak",m.offset(p.b,170,-120),m.enemy)
     m.spawn("corthud",m.offset(p.c,-140,130),m.enemy)
     local route, segment, chosen, spotted = nil, 1
+    local displayed = {}
     local roads = {
         {{660,1970},{1720,1060},p.a,{3990,1060},p.c},
         {{2120,3110},p.b,{4510,3110},{5330,2270},p.c}
@@ -100,7 +101,8 @@ chapters[2] = function(m)
                 m.mark(point,i == 1 and "North" or "South",400,ready and "done" or "target")
                 if ready then available[#available+1] = i end
             end
-            chosen = available[m.action]
+            chosen = displayed[m.action]
+            displayed = available
             local names = {"Send north","Send south"}
             m.show("Secure a bridge and build a Scribe","Hold either ring for 10s with ground units. A Tinker builds the Scribe inside it.",
                 "Routes ready " .. #available .. "/2",names[available[1]],names[available[2]])
@@ -142,6 +144,7 @@ chapters[3] = function(m)
     end
     local pads, joined, powered = {p.a,p.b}, {}, {}
     local jack, driving, reversing, stalled
+    local displayed = {}
     local count, cables, elapsed = 0, 0, 0
     return function()
         if m.time % 1 == 0 then
@@ -176,14 +179,16 @@ chapters[3] = function(m)
             end
             m.mark(m.pos(jack),"Copper Jack",110,"vehicle")
             local lane = lanes[m.action]
-            if lane and m.near(jack,pads[lane],400) then
+            if lane and displayed[m.action] == actions[m.action] and m.near(jack,pads[lane],400) then
                 joined[lane], cables, driving = true, cables + 1, nil
                 if cables == 1 then m.line(1) end
             elseif lane then
                 driving = lane
             end
             if driving and m.travel(jack,pads[driving],310) then driving = nil end
-            m.show("Lay the two feeder cables","Drive Copper Jack into a ring and confirm. Each cable costs 40 E/s of mill bonus.",
+            displayed = actions
+            m.show("Lay the two feeder cables",
+                "Drive Copper Jack into a ring and confirm. Mill bonus after connection +" .. math.max(0,1-cables)*40 .. " E/s.",
                 "Cables " .. cables .. "/2",actions[1],actions[2])
             if cables == 2 then m.advance() end
         else

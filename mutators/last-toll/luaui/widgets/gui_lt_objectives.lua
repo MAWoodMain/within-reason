@@ -207,8 +207,19 @@ local function state()
             }
         end
     end
+    -- A construction site can disappear, or a lane can finish, without an
+    -- action changing. Don't leave Locate pointing at the old array index.
+    local function changed(id)
+        if not id then return false end
+        local old, new = snapshot.markers[id], model.markers[id]
+        return not old or not new or old.kind ~= new.kind
+            or (old.kind == "target" and (old.x ~= new.x or old.z ~= new.z))
+    end
     if not snapshot or stage ~= snapshot.stage or frame < snapshot.frame or revision ~= snapshot.revision then
         selection, located, ping = nil, nil, nil
+    else
+        if changed(selection) then selection, located = nil, nil end
+        if ping and changed(ping.id) then ping = nil end
     end
     if not snapshot or stage ~= snapshot.stage or frame < snapshot.frame
         or model.progress ~= snapshot.progress or model.order ~= snapshot.order then
@@ -289,7 +300,7 @@ function widget:MousePress(x, y, button)
             Spring.SendLuaRulesMsg(string.format("lt:act:%d:%d", drawn.revision, b.id))
         elseif b.key == "site" then
             selection, located = b.id, nil
-        elseif b.key == "locate" then
+        elseif b.key == "locate" and drawn.markers[selection] then
             if located == selection then
                 for i, m in ipairs(drawn.choices) do
                     if m.id == selection then selection = drawn.choices[i % #drawn.choices + 1].id break end
@@ -297,7 +308,7 @@ function widget:MousePress(x, y, button)
             end
             located = selection
             focus(drawn.markers[selection])
-        elseif b.key == "ping" and commander() and drawn.frame - sentPing >= Game.gameSpeed then
+        elseif b.key == "ping" and drawn.markers[selection] and commander() and drawn.frame - sentPing >= Game.gameSpeed then
             sentPing = drawn.frame
             Spring.SendLuaUIMsg(string.format("lt:ping:%d:%d", drawn.revision, selection), "allies")
         elseif b.key == "raid" then
@@ -440,42 +451,64 @@ end
 
 local function terrainLabels(model)
     local occupied = {}
+    local mapX, mapY, mapW, mapH, minimized, maximized
+    if Spring.GetMiniMapGeometry then
+        mapX, mapY, mapW, mapH, minimized, maximized = Spring.GetMiniMapGeometry()
+    end
+    if maximized then return end
     eachMarker(model, function(m)
         local x, y, depth = Spring.WorldToScreenCoords(m.x, ground(m)+30, m.z)
         if not x then return end
-        local danger, selected = m.kind == "danger", m.id == selection
+        local danger, selected = m.kind == "danger", m.id and m.id == selection
         local marked = pinged(m, model.frame)
         local color = danger and coral or m.kind == "vehicle" and mint or brass
         local r = (selected and 19 or 15) * scale
+        local label = (marked and "PING  " or "") .. m.label
+        local size = math.min(16, 172 / math.max(1, gl.GetTextWidth(label))) * scale
+        local half = gl.GetTextWidth(label)*size/2 + 7*scale
         local dx, dy = x - vsx/2, y - vsy/2
         local behind = depth and depth > 1
-        if behind or x < r or x > vsx-r or y < r or y > vsy-r then
+        local offscreen = behind or x < r or x > vsx-r or y < r or y > vsy-r
+        if offscreen then
             if not (selected or marked or danger) then return end
             if behind then dx, dy = -dx, -dy end
             local ratio = math.max(math.abs(dx)/(0.46*vsx), math.abs(dy)/(0.34*vsy), 0.001)
             x, y = vsx/2 + dx/ratio, vsy/2 + dy/ratio
-            if x >= left-20 and y >= top-height*scale-10 and y <= top+10 then x = left-35 end
+        end
+        -- Reserve space for both icon and caption. Flip the whole marker
+        -- below the site if the top bar, map or orders would cover it.
+        local function overlaps(bx, by, w, h)
+            return x+half >= bx and x-half <= bx+w and y+80*scale >= by and y-r <= by+h
+        end
+        local ceiling = vsy - 45*scale
+        if overlaps(left, top-height*scale, width*scale, height*scale) then
+            ceiling = math.min(ceiling, top-height*scale-6*scale)
+        end
+        if mapX and not minimized and overlaps(mapX, mapY, mapW, mapH) then
+            ceiling = math.min(ceiling, mapY-6*scale)
+        end
+        local below = y+80*scale > ceiling
+        local side = below and -1 or 1
+        if offscreen then
+            y = math.max(r, math.min(ceiling-r, y))
             arrow(x, y, dx, dy, r, color)
-            y = y - r - 12*scale
         else
-            y = y + 26*scale
+            y = math.max(r, math.min(ceiling-r, y+side*32*scale))
             if danger then
                 arrow(x, y, vsx/2-x, vsy/2-y, r, coral)
             else
                 symbol(m.kind, x, y, r, model.stage)
             end
-            y = y + r + 13*scale
         end
         if m.kind == "done" then return end
-        local label = (marked and "PING  " or "") .. m.label
-        local size = math.min(16, 172 / math.max(1, gl.GetTextWidth(label))) * scale
-        local half = gl.GetTextWidth(label)*size/2 + 7*scale
+        y = y + side * (r + 13*scale)
         x = math.max(half, math.min(vsx-half, x))
         for _, area in ipairs(occupied) do
             if math.abs(x-area.x) < half+area.half and math.abs(y-area.y) < 24*scale then
-                y = area.y + 25*scale
+                y = area.y + side*25*scale
             end
         end
+        y = math.max(12*scale, math.min(vsy-12*scale, y))
         occupied[#occupied+1] = {x=x, y=y, half=half}
         gl.Color(ink)
         gl.Rect(x-half, y-11*scale, x+half, y+12*scale)

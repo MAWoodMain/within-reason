@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 10:21 UTC — Play The Forty-First Answer
+<!-- feature -->
+- Choose Last Toll when creating a lobby to lead the Order alone or with a friend. Start with Present or pick any of the nine story missions to replay.
+- Follow the numbered markers to repair an empty suit, escort a locomotive and rescue two classrooms under fire. Either player can complete the shared objectives.
+- Each mission has its own map. Both players need launcher 0.5.0 or later.
+
 ## 2026-12-29 03:27 UTC — Take the Pelagic Assembly ashore
 <!-- feature -->
 - Enable The Pelagic Assembly under Extra factions and choose The Harbourmaster. Build on the seabed, send Mudskippers across the beach and walk a battleship into an enemy base.

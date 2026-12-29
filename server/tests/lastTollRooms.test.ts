@@ -29,7 +29,8 @@ describe('The Forty-First Answer campaign rooms', () => {
   });
 
   it('defaults to Muster Yard with one High Cantor, a hostile NullAI and fixed positions', () => {
-    const { roomId, state } = rooms.createCustomRoom(config);
+    const { roomId, memberId, state } = rooms.createCustomRoom(config);
+    rooms.setMemberConnected(roomId, memberId, true);
     expect(rooms.listRooms()[0]).toMatchObject({ gameMode: 'lasttoll', title: 'The Forty-First Answer' });
     expect(state.customLobby).toMatchObject({
       mapFileName: 'lt_01_1.0.sd7',
@@ -54,15 +55,32 @@ describe('The Forty-First Answer campaign rooms', () => {
     expect(script).not.toContain('zzz_wr_draft_players');
   });
 
+  it('requires each seated commander to be connected and allows a reconnected crew to start', () => {
+    const { roomId, memberId } = rooms.createCustomRoom(config);
+    const launch = () => rooms.buildCustomLaunchPlan(roomId);
+    expect(launch).toThrow(/All Last Toll players must be connected/);
+    rooms.setMemberConnected(roomId, memberId, true);
+    const guest = rooms.joinRoom(roomId, '', 'Pip');
+    rooms.setMemberConnected(roomId, guest.memberId, true);
+    rooms.setReady(roomId, guest.memberId, true);
+    rooms.setMemberConnected(roomId, guest.memberId, false);
+    expect(launch).toThrow(/All Last Toll players must be connected/);
+    rooms.setMemberConnected(roomId, guest.memberId, true);
+    expect(launch().customScriptInput.players).toHaveLength(2);
+  });
+
   it('keeps a maximum of two separate allied teams when a spectator swaps in', () => {
     const { roomId, memberId } = rooms.createCustomRoom(config);
-    expect(rooms.joinRoom(roomId, '', 'Mara').joinedAsSpectator).toBe(false);
+    const guest = rooms.joinRoom(roomId, '', 'Mara');
+    expect(guest.joinedAsSpectator).toBe(false);
+    rooms.setMemberConnected(roomId, guest.memberId, true);
     const observer = rooms.joinRoom(roomId, '', 'Nel');
     expect(observer.joinedAsSpectator).toBe(true);
     expect(() => rooms.moveToTeam(roomId, observer.memberId, 0)).toThrow(RoomError);
     expect(() => rooms.moveToTeam(roomId, memberId, 0, 2)).toThrow(RoomError);
     rooms.claimSpectator(roomId, memberId);
     rooms.moveToTeam(roomId, observer.memberId, 0);
+    rooms.setMemberConnected(roomId, observer.memberId, true);
     const input = rooms.buildCustomLaunchPlan(roomId).customScriptInput;
     expect(input.players).toMatchObject([
       { playerNum: 0, spectator: true },
@@ -110,6 +128,8 @@ describe('The Forty-First Answer campaign rooms', () => {
   it('binds all nine mission selections to the right launch map and deployment', () => {
     const { roomId, memberId } = rooms.createCustomRoom(config);
     const guest = rooms.joinRoom(roomId, '', 'Pip');
+    rooms.setMemberConnected(roomId, memberId, true);
+    rooms.setMemberConnected(roomId, guest.memberId, true);
     expect(() => rooms.setModOptions(roomId, guest.memberId, { lt_mission: '3' })).toThrow(RoomError);
     expect(LAST_TOLL_MISSIONS).toHaveLength(9);
     LAST_TOLL_MISSIONS.forEach((mission, index) => {
