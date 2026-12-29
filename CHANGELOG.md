@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 01:08 UTC — The story of the Dust Column
+<!-- improvement -->
+- Follow the first convoy across Kharif and plan your first raid in the new illustrated Dust Column guide. Find it under Custom Factions in the project README.
+
 ## 2026-12-29 00:46 UTC — New looks for evolved towers
 <!-- improvement -->
 - All 21 Classic and Skyfair towers now change appearance when you evolve them. Look for Shrapnel Storm’s four flak barrels, Starbreaker’s armored laser and Festival Lights’ spinning lanterns.
