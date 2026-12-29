@@ -33,13 +33,41 @@ test('deep links require the selected origin and exact room and token fields', (
   }
 });
 
-test('isolated online preload forwards only trusted, uncancelled lobby launch clicks', () => {
-  let listener;
+function onlinePreload() {
+  const listeners = {};
   const sent = [];
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../lib/online.cjs'), 'utf8'), {
     require: () => ({ ipcRenderer: { send: (...args) => sent.push(args) } }),
-    window: { addEventListener: (_, fn) => { listener = fn; } },
+    location: { origin: server },
+    window: { addEventListener: (type, fn, capture) => {
+      if (type === 'click') listeners[capture ? 'capture' : 'bubble'] = fn;
+    } },
   });
+  return { ...listeners, sent };
+}
+
+test('the guide intercepts only trusted local links before the panel opens', () => {
+  const { capture, sent } = onlinePreload();
+  const event = {
+    target: { closest: () => ({ href: server + '/#guide' }) },
+    isTrusted: true,
+    preventDefault() { this.defaultPrevented = true; },
+    stopImmediatePropagation() { this.stopped = true; },
+  };
+  capture({ ...event, defaultPrevented: true });
+  capture({ ...event, isTrusted: false });
+  for (const href of [uri, server + '/#history', server + '.example/#guide', server + '/room/abc#guide']) {
+    capture({ ...event, target: { closest: () => ({ href }) } });
+  }
+  assert.deepEqual(sent, []);
+  capture(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(event.stopped, true);
+  assert.deepEqual(sent, [['desktop:guide']]);
+});
+
+test('isolated online preload forwards only trusted, uncancelled lobby launch clicks', () => {
+  const { bubble: listener, sent } = onlinePreload();
   const event = {
     target: { closest: () => ({ protocol: 'within-reason:', href: uri }) },
     isTrusted: true,

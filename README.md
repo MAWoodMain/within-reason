@@ -87,7 +87,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 Bring **Dust Column** and **The Order of the Last Toll** into the same match alongside Armada and Cortex. In Standard, you can also enable Legion. Each has its own commander, factories and build tree.
 
-Open the [Field guide](docs/FIELD_GUIDE.md) beside your name after signing in or beside **Copy Link** in a room to explore both armies and follow their factory build menus.
+Open the [Field guide](docs/FIELD_GUIDE.md) beside your name after signing in or beside **Copy Link** in a room to explore both armies and follow their factory build menus. In Desktop, drag the guide window to a second monitor to keep it visible during a match.
 
 ### Illustrated faction guides
 

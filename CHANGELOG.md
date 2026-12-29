@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 02:00 UTC — Keep the Field guide on a second screen
+<!-- improvement -->
+- Open the Field guide from the lobby or your room in the updated Desktop app. Drag its window to another monitor and it stays open when your match starts.
+
 ## 2026-12-29 01:47 UTC — Bring custom factions to co-op battles
 <!-- feature -->
 - Enable Dust Column and The Order of the Last Toll in Hell Raptors, Glasswake and Scavenger Siege. Pick your faction in game before pressing Ready.
