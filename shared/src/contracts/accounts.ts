@@ -83,6 +83,7 @@ export interface HistoryPlayer {
 }
 
 export interface MatchSummary extends HistoryMatch {
+  armsRaceEra?: number;
   glasswake?: GlasswakeSummary;
   players: HistoryPlayer[];
   waves: { wave: number; lives: number | null; enemies: number | null }[];
