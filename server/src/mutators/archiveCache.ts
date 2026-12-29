@@ -61,6 +61,7 @@ export class ArchiveCache {
   private totalBytes = 0;
   private inventoried = false;
   private batches = 0;
+  private pruneWarning = false;
 
   constructor(
     cacheDir: string,
@@ -120,12 +121,24 @@ export class ArchiveCache {
     for (const archives of this.pinned.values()) {
       for (const build of archives.values()) protectedPaths.add(build.archivePath);
     }
+    let pruneFailed = false;
     for (const file of this.files.keys()) {
       if (this.files.size <= this.maxEntries && this.totalBytes <= this.maxBytes) break;
       if (file === current || protectedPaths.has(file)) continue;
-      fs.rmSync(file, { force: true });
-      this.forget(file);
+      try {
+        fs.rmSync(file, { force: true });
+        this.forget(file);
+      } catch {
+        // An open download can temporarily prevent deletion on Windows.
+        // Keep counting the file and retry on the next trim. A failed
+        // eviction must never abort a launch or interrupt room cleanup.
+        pruneFailed = true;
+      }
     }
+    if (pruneFailed && !this.pruneWarning) {
+      console.warn('[MutatorService] Could not evict a cached archive. Will retry on the next cleanup.');
+    }
+    this.pruneWarning = pruneFailed;
   }
 
   private lookup(roomId: string, matches: (build: CachedBuild) => boolean): BuiltMutatorArchive | null {

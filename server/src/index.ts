@@ -117,6 +117,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const wss = new WebSocketServer({ noServer: true });
   const maybeMulter = createReplayUpload(maxUploadBytes);
   const close = startServerLifecycle({
+    mutatorService,
     now,
     sweepArchive,
     accounts,

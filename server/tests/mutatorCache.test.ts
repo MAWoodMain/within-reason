@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CUSTOM_GAME_MODES, GAME_MODES } from '@within-reason/shared';
 import { MutatorService, type MutatorServiceOptions } from '../src/mutators/index.js';
 
@@ -65,6 +65,30 @@ describe('disk-backed mutator cache', () => {
     expect(fs.existsSync(next.archivePath)).toBe(true);
     svc.pinRoomArchives('b', []);
     expect(fs.existsSync(next.archivePath)).toBe(false);
+  });
+
+  it('retries a busy cache file without failing a launch or releasing its replacement', () => {
+    const svc = service({ maxArchiveEntries: 1 });
+    const build = (id: string) => svc.buildComposedUnitsForGameType([id], 'BAR', 'room');
+    const old = build('zzz_test_arc_spire');
+    const remove = fs.rmSync;
+    const busy = vi.spyOn(fs, 'rmSync').mockImplementation((file, options) => {
+      if (file === old.archivePath) throw new Error('busy');
+      remove(file, options);
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const [replacement] = svc.buildAndPinRoomArchives('room', () => [build('zzz_test_prism_tank')]);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(fs.existsSync(old.archivePath)).toBe(true);
+      busy.mockRestore();
+      svc.pinRoomArchives('room', [replacement]);
+      expect(fs.existsSync(old.archivePath)).toBe(false);
+      expect(svc.getPinnedArchive('room', replacement.spec.id)?.archivePath).toBe(replacement.archivePath);
+    } finally {
+      busy.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   it('budgets builds across restarts and ignores unrelated files', () => {

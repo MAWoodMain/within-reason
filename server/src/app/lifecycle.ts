@@ -1,4 +1,5 @@
 import type { UserMetricsService } from '../metrics/userMetricsService.js';
+import type { MutatorService } from '../mutators/index.js';
 import type { Accounts } from '../security/accounts.js';
 import type { ConnectedClient } from '../websocket/send.js';
 import type { MatchController, ServerApp } from './contracts.js';
@@ -11,6 +12,7 @@ interface LifecycleOptions extends Pick<
   accounts?: Accounts;
   metrics?: UserMetricsService;
   matchController: MatchController;
+  mutatorService: MutatorService;
   clients: Set<ConnectedClient>;
   closeInvalidSessions: () => void;
 }
@@ -24,6 +26,7 @@ export function startServerLifecycle({
   roomManager,
   serverPool,
   matchController,
+  mutatorService,
   clients,
   closeInvalidSessions,
   wss,
@@ -60,6 +63,7 @@ export function startServerLifecycle({
     for (const res of serverPool.listReservations()) {
       serverPool.release(res.attemptId);
       roomManager.clearMatchAttempt(res.roomId, res.attemptId);
+      mutatorService.pinRoomArchives(res.roomId, []);
     }
     clearInterval(expiryTimer);
     await expiry;
