@@ -129,14 +129,16 @@ Names ending in `-previous` are reserved for rollback and excluded from scans.
    Older servers ignore the extra request field and retain the quiet period.
 3. The worker saves the running configuration in memory, stops the old
    container and renames it to `<name>-previous`. It uses the Docker Engine
-   socket to create the replacement with the original settings. The saved
-   Unraid XML template is unchanged. Overrides equal to an old image default
-   cannot be distinguished from inherited defaults.
+   socket to create the replacement with the original settings. Docker has
+   up to two minutes to create the container. The saved Unraid XML template
+   is unchanged. Overrides equal to an old image default cannot be
+   distinguished from inherited defaults.
 4. The worker verifies the network name, static IP, MAC and extra hosts
-   before release. It checks the expected image, Docker health and server API for up
-   to two minutes, then repeats verification after five seconds. A protocol 1
-   replacement starts in maintenance mode with a bounded expiry. On success
-   the worker reopens the server and removes the stopped backup container.
+   before release. After startup, it allows another two minutes to check
+   the expected image, Docker health and server API. It repeats verification
+   after five seconds. A protocol 1 replacement starts in maintenance mode
+   with a bounded expiry. On success the worker reopens the server and
+   removes the stopped backup container.
 
 ### Recovery
 
