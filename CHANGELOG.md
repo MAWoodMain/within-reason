@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 00:15 UTC — Clearer lobby badges
+<!-- improvement -->
+- Every option in Create lobby now has a matching badge. Hell Raptors, Glasswake and Scavenger Siege all show PvE, and badges sit below game names on smaller screens.
+
 ## 2026-12-29 00:09 UTC — Quick Start for extra factions
 <!-- improvement -->
 - Hosts can see which extra factions are on and get immediate feedback when switching them. Players choose a faction in the game before the match starts.

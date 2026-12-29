@@ -1,6 +1,5 @@
 .header-mode-pill.mode-glasswake,
 .room-mode-badge.mode-glasswake,
-.host-tab-glasswake .host-tab-badge,
 .host-mode-tabs .host-tab-glasswake[aria-selected='true'] {
   border-color: #509aab;
   color: #abf3ff;
