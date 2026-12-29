@@ -113,17 +113,7 @@ local C = {
 	lockOverlay = { 0.020, 0.028, 0.045, 0.78 },
 }
 
-local ITEM_MONOGRAMS = {
-	boots_swift = "SB",
-	infinity_core = "IC",
-	rapid_coil = "RC",
-	titan_plate = "TP",
-	mana_reactor = "AR",
-	siege_optics = "SO",
-	vampiric_siphon = "NS",
-	aegis_cloak = "PC",
-	oracle_sweeper = "OS",
-}
+local drawItemIcon = VFS.Include("luaui/include/moba_item_icon.lua")
 
 local SHORT_ABILITY_LABELS = {
 	tactical_dash = "Dash",
@@ -172,6 +162,7 @@ local S = {
 	localToastUntil = 0,
 	localToastCol = nil,
 	lastSyncedFeedbackFrame = -1,
+	lastShopFeedbackFrame = -1,
 	syncedToastText = "",
 	syncedToastUntil = 0,
 	-- Hitbox layout cache (rebuilt each frame in DrawScreen)
@@ -1488,10 +1479,21 @@ function UI.drawItemsAndShopSection(ctx)
 			local bgFill = { ic[1] * 0.28, ic[2] * 0.28, ic[3] * 0.28, 0.96 }
 			local bdCol = isHover and C.goldBright or { ic[1], ic[2], ic[3], 0.88 }
 			UI.chamferBox(sx1, sy1, sx2, sy2, 3 * s, 3 * s, 3 * s, 3 * s, bgFill, bdCol, isHover and 1.6 or 1.2)
-			UI.setCol({ ic[1], ic[2], ic[3], 0.45 })
-			glRect(sx1 + 2 * s, sy2 - 3.5 * s, sx2 - 2 * s, sy2 - 1.5 * s)
-			UI.setCol(C.text)
-			glText(ITEM_MONOGRAMS[itemId] or item.shortName or "IT", (sx1 + sx2) * 0.5, (sy1 + sy2) * 0.5, 10.2 * s, "cvo")
+			drawItemIcon(item, sx1 + 2 * s, sy1 + 2 * s, sx2 - 2 * s, sy2 - 2 * s)
+
+			-- Show passive state on the equipped item without opening the shop.
+			if itemId == "ember_lance" then
+				local left = teamNumParam(S.myTeamID, "moba_ember_ready_frame", 0) - ctx.curFrame
+				if left > 0 then
+					UI.setCol(C.cdOverlay, 0.66)
+					glRect(sx1 + s, sy1 + s, sx2 - s, sy2 - s)
+					UI.setCol(C.text)
+					glText(mathCeil(left / SIM_FPS) .. "s", (sx1 + sx2) / 2, (sy1 + sy2) / 2, 11 * s, "cvo")
+				end
+			elseif itemId == "aegis_shield" and ctx.isAlive and ctx.hp < ctx.maxHp * item.stats.lowHpThreshold then
+				UI.setCol(C.wardCyan)
+				glRect(sx1 + 2 * s, sy1 + s, sx2 - 2 * s, sy1 + 4 * s)
+			end
 
 			if isHover then
 				local sellRefund = mathFloor((item.cost or 0) * (CFG.shopSellRefundRatio or 0.70) + 0.5)
@@ -1502,7 +1504,7 @@ function UI.drawItemsAndShopSection(ctx)
 					badge = tag,
 					costStr = formatGold(item.cost or 0),
 					costCol = C.goldBright,
-					lines = wrapText(item.summary, 266 * s, 8.6 * s),
+					lines = wrapText(item.summary .. "  " .. (item.description or ""), 266 * s, 8.6 * s),
 					footer = ctx.inFountain and ("Right-click to sell for +" .. tostring(sellRefund) .. "g (70%)") or ("Return to Fountain to sell (+" .. tostring(sellRefund) .. "g)"),
 					footerCol = ctx.inFountain and C.emerald or C.muted,
 				}
@@ -1909,7 +1911,7 @@ function widget:DrawScreen()
 	local gold, mana, manaMax = 0, 0, 1000
 	if spGetTeamResources and myTeamID >= 0 then
 		local m = spGetTeamResources(myTeamID, "metal")
-		gold = mathMax(0, mathFloor((tonumber(m) or 0) + 0.5))
+		gold = mathMax(0, mathFloor(tonumber(m) or 0))
 		local e, eMax = spGetTeamResources(myTeamID, "energy")
 		mana = mathMax(0, mathFloor((tonumber(e) or 0) + 0.5))
 		manaMax = mathMax(1, mathFloor((tonumber(eMax) or 1000) + 0.5))
@@ -1929,6 +1931,17 @@ function widget:DrawScreen()
 		if (curFrame - fbFrame) <= mathFloor(2.5 * SIM_FPS) then
 			S.syncedToastText = fbText
 			S.syncedToastUntil = nowSec + 2.2
+		end
+	end
+
+	-- Quick sales from the dock get the same synced response as the shop.
+	local shopFrame = teamNumParam(myTeamID, "moba_shop_feedback_frame", 0)
+	if shopFrame > S.lastShopFeedbackFrame then
+		S.lastShopFeedbackFrame = shopFrame
+		S.salePendingUntil = nil
+		if shopFrame > 0 and curFrame - shopFrame < 2 * SIM_FPS and not shopIsOpen() then
+			local success = teamNumParam(myTeamID, "moba_shop_success", 0) == 1
+			showLocalToast(teamStrParam(myTeamID, "moba_shop_feedback"), 2.2, success and C.emerald or C.red)
 		end
 	end
 
@@ -2120,7 +2133,11 @@ function widget:MousePress(mx, my, button)
 		for i = 1, #S.itemSlots do
 			local sl = S.itemSlots[i]
 			if sl.itemId and pointInRect(mx, my, sl.rect) then
-				spSendLuaRulesMsg("moba_shop_sell:" .. tostring(sl.slotIndex))
+				-- Identical equipment can slide into this slot before a second click arrives.
+				local frame = spGetGameFrame() or 0
+				if S.salePendingUntil and frame < S.salePendingUntil then return true end
+				S.salePendingUntil = frame + 3 * SIM_FPS
+				spSendLuaRulesMsg("moba_shop_sell:" .. tostring(sl.slotIndex) .. ":" .. sl.itemId)
 				return true
 			end
 		end

@@ -82,6 +82,7 @@ const EXPECTED_MOBA_LUA_FILES = [
   'luaui/widgets/gfx_moba_fountain.lua',
   'luaui/widgets/gui_moba_actionbar.lua',
   'luaui/widgets/gui_moba_shop.lua',
+  'luaui/include/moba_item_icon.lua',
   'luaui/widgets/snd_moba_audio.lua',
   'luaui/widgets/gui_chat.lua',
   'luaui/widgets/gui_advplayerslist.lua',
@@ -158,7 +159,14 @@ function collectMobaErrorLines(text: string): string[] {
     // Asset warnings are single-line messages. A subsequent MOBA checkpoint
     // or kill banner is unrelated to the sound loader.
     if (errorTokenRe.test(line) && !line.includes('[LoadSoundFile]')) {
-      const lookahead = lines.slice(i + 1, i + 4).join(' ');
+      // The next widget or gadget load starts a separate log event. In
+      // headless matches a stock shader failure can precede the shop load.
+      const context = [];
+      for (const next of lines.slice(i + 1, i + 4)) {
+        if (/Loading (?:widget|gadget) from /i.test(next)) break;
+        context.push(next);
+      }
+      const lookahead = context.join(' ');
       if (mobaTargetRe.test(lookahead)) {
         matches.push(`${line} || ${lookahead.trim()}`);
       }
@@ -168,6 +176,17 @@ function collectMobaErrorLines(text: string): string[] {
 }
 
 describe('MOBA Rift mutator archive and live headless E2E', () => {
+  it('separates stock widget errors from shop loads but catches shop tracebacks', () => {
+    const stock = [
+      'Error in Initialize(): [string "luaui/Widgets/gui_pip/gui_pip.lua"]:10020: attempt to call field CreateShader',
+      'Removed widget: Picture-in-Picture Minimap',
+      'Loading widget from mod: MOBA Fountain Item Shop <gui_moba_shop.lua>',
+    ].join('\n');
+    expect(collectMobaErrorLines(stock)).toEqual([]);
+    const trace = 'Error in DrawScreen()\nstack traceback:\n  luaui/widgets/gui_moba_shop.lua:82';
+    expect(collectMobaErrorLines(trace)).toContainEqual(expect.stringContaining('gui_moba_shop.lua:82'));
+  });
+
   it('discovers real moba-rift mode pack and builds valid standalone & composed .sdz archives', () => {
     const repoRoot = findRepoRoot();
     const tmpCache = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-moba-mutator-'));
@@ -192,6 +211,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     const modeEntries = listZipEntries(modeArchive.archivePath);
     expect(modeEntries.has('modinfo.lua')).toBe(true);
     expect(modeEntries.has('language/en/zzz_moba.json')).toBe(true);
+    expect(modeEntries.has('luaui/images/moba/items.png')).toBe(true);
     const mobaOggEntries = [...modeEntries].filter(
       (e) => e.startsWith('sounds/moba/') && e.endsWith('.ogg'),
     );
@@ -238,6 +258,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
     const composedEntries = listZipEntries(composedArchive.archivePath);
     expect(composedEntries.has('modinfo.lua')).toBe(true);
     expect(composedEntries.has('language/en/zzz_moba.json')).toBe(true);
+    expect(composedEntries.has('luaui/images/moba/items.png')).toBe(true);
     expect(
       composedEntries.has('language/en/zzz_within_reason_custom_units.json'),
     ).toBe(true);

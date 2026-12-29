@@ -357,7 +357,7 @@ return {
 		},
 	},
 
-	-- Ordered Fountain Shop Item IDs (3x3 grid)
+	-- Ordered Fountain Shop Item IDs
 	itemOrder = {
 		"boots_swift",
 		"infinity_core",
@@ -368,6 +368,13 @@ return {
 		"vampiric_siphon",
 		"aegis_cloak",
 		"oracle_sweeper",
+		"ember_lance",
+		"aegis_shield",
+		"vector_jets",
+		"field_kit",
+		"signal_array",
+		"storm_prism",
+		"chrono_drive",
 	},
 
 	-- Fountain Shop Item catalog
@@ -382,6 +389,7 @@ return {
 			category = "mobility",
 			color = { 0.32, 0.78, 0.96 },
 			summary = "+22% Move Speed, +25% Turn Rate",
+			description = "Move between lanes faster and turn to line up forward abilities. The movement bonus stacks with Vector Jets.",
 			stats = {
 				speedBonus = 0.22,
 				turnRateBonus = 0.25,
@@ -398,6 +406,7 @@ return {
 			category = "offense",
 			color = { 0.96, 0.36, 0.24 },
 			summary = "+25% Weapon Damage",
+			description = "Each core adds another 25% of base weapon damage. Does not increase damage from Q or W.",
 			stats = {
 				damageBonus = 0.25,
 			},
@@ -413,6 +422,7 @@ return {
 			category = "offense",
 			color = { 0.98, 0.76, 0.20 },
 			summary = "-18% Weapon Reload Time",
+			description = "Fire more often. Each coil multiplies your current weapon reload time by 0.82, down to 48% of base from items.",
 			stats = {
 				reloadMult = 0.82,
 			},
@@ -428,6 +438,7 @@ return {
 			category = "defense",
 			color = { 0.34, 0.82, 0.44 },
 			summary = "+20% Max HP, +16 HP/s Regen",
+			description = "Grow your health pool and repair constantly. Each plate adds 20% of base health, up to a 75% bonus from items.",
 			stats = {
 				healthBonus = 0.20,
 				hpRegenFlat = 16,
@@ -444,6 +455,7 @@ return {
 			category = "utility",
 			color = { 0.38, 0.56, 0.98 },
 			summary = "+600 Max Mana, +25 Mana/s, -18% Q/W/R CD",
+			description = "Store more mana and recover it faster. Reduces Q, W and R cooldowns, up to 45% total cooldown reduction from items.",
 			stats = {
 				manaStorageFlat = 600,
 				manaRegenFlat = 25,
@@ -461,6 +473,7 @@ return {
 			category = "offense",
 			color = { 0.94, 0.52, 0.82 },
 			summary = "+18% Weapon Range, +150 Sight Radius",
+			description = "Spot targets sooner and fire from farther away. Ability ranges stay the same.",
 			stats = {
 				rangeBonus = 0.18,
 				sightBonus = 150,
@@ -477,6 +490,7 @@ return {
 			category = "offense",
 			color = { 0.86, 0.18, 0.38 },
 			summary = "+14% Weapon Damage, 14% Lifesteal",
+			description = "Heal for 14% of damage dealt to enemies and jungle monsters. Healing from a single hit is capped at 15% of max HP.",
 			stats = {
 				damageBonus = 0.14,
 				lifestealPct = 0.14,
@@ -492,7 +506,8 @@ return {
 			consumable = false,
 			category = "defense",
 			color = { 0.62, 0.44, 0.94 },
-			summary = "+15% Speed, Unlocks Tactical Cloak (15 Mana/s)",
+			summary = "+15% speed, tactical cloak",
+			description = "Cloak outside your fountain after 3s without combat. Dealing or taking damage breaks cloak. Upkeep costs 15 mana per second.",
 			stats = {
 				speedBonus = 0.15,
 				enableCloak = true,
@@ -509,72 +524,143 @@ return {
 			consumable = true,
 			category = "utility",
 			color = { 0.96, 0.86, 0.34 },
-			summary = "45s pulse destroys enemy wards in 600 range (+30g)",
+			summary = "45s ward sweep, +30g per ward",
+			description = "Starts immediately. For 45s, destroy enemy wards within 600 and collect 30 gold each. Uses no inventory slot.",
 			stats = {
 				sweeperDuration = 45.0,
 				sweeperRadius = 600,
 				wardKillBounty = 30,
 			},
 		},
+
+		ember_lance = {
+			id = "ember_lance",
+			name = "Ember Lance",
+			shortName = "LNC",
+			cost = 1700,
+			unique = true,
+			consumable = false,
+			category = "offense",
+			color = { 1.0, 0.43, 0.14 },
+			summary = "+8% weapon damage, 120 burst",
+			description = "Every 6s, your next primary weapon hit against an enemy Commander deals 120 extra damage. Other targets preserve the charge.",
+			stats = {
+				damageBonus = 0.08,
+				burstDamage = 120,
+				burstCooldown = 6,
+			},
+		},
+
+		aegis_shield = {
+			id = "aegis_shield",
+			name = "Aegis Shield",
+			shortName = "SHD",
+			cost = 1600,
+			unique = true,
+			consumable = false,
+			category = "defense",
+			color = { 0.22, 0.68, 1.0 },
+			summary = "12% to 24% damage reduction",
+			description = "Take 12% less damage. Below 35% HP, reduce incoming damage by 24% instead. Stacks multiplicatively with barriers.",
+			stats = {
+				damageReduction = 0.12,
+				lowHpThreshold = 0.35,
+				lowHpReduction = 0.24,
+			},
+		},
+
+		vector_jets = {
+			id = "vector_jets",
+			name = "Vector Jets",
+			shortName = "JET",
+			cost = 900,
+			unique = true,
+			consumable = false,
+			category = "mobility",
+			color = { 0.36, 0.98, 0.45 },
+			summary = "+14% speed, +45% turn rate",
+			description = "Turn quickly to face a pursuer or line up a blink. Combines with Strider Boots for +36% speed and +70% turn rate.",
+			stats = {
+				speedBonus = 0.14,
+				turnRateBonus = 0.45,
+			},
+		},
+
+		field_kit = {
+			id = "field_kit",
+			name = "Field Kit",
+			shortName = "KIT",
+			cost = 750,
+			unique = false,
+			consumable = false,
+			category = "defense",
+			color = { 0.28, 0.88, 0.65 },
+			summary = "+18 HP/s regeneration",
+			description = "Repair 9 HP every half second, including during combat. Extra kits add the same regeneration.",
+			stats = {
+				hpRegenFlat = 18,
+			},
+		},
+
+		signal_array = {
+			id = "signal_array",
+			name = "Signal Array",
+			shortName = "SIG",
+			cost = 1000,
+			unique = true,
+			consumable = false,
+			category = "utility",
+			color = { 0.28, 0.91, 0.98 },
+			summary = "+175 sight, +12 mana/s",
+			description = "See farther and recover mana between casts. Does not reveal cloaked enemies or extend weapon range.",
+			stats = {
+				sightBonus = 175,
+				manaRegenFlat = 12,
+			},
+		},
+
+		storm_prism = {
+			id = "storm_prism",
+			name = "Storm Prism",
+			shortName = "PRM",
+			cost = 1650,
+			unique = true,
+			consumable = false,
+			category = "offense",
+			color = { 0.75, 0.45, 0.98 },
+			summary = "+22% Q and W damage",
+			description = "Increases direct ability damage for Juggernaut, Battle Mage, Reaper, Tempest and Marshal. Does not boost healing or D-Gun.",
+			stats = {
+				spellPowerBonus = 0.22,
+			},
+		},
+
+		chrono_drive = {
+			id = "chrono_drive",
+			name = "Chrono Drive",
+			shortName = "CHR",
+			cost = 1450,
+			unique = true,
+			consumable = false,
+			category = "offense",
+			color = { 0.98, 0.72, 0.24 },
+			summary = "-10% reload, -10% Q/W/R CD",
+			description = "Shorten weapon reloads and ability cooldowns together. Stacks multiplicatively with Rapid-Fire Coil and Arcane Reactor.",
+			stats = {
+				reloadMult = 0.90,
+				cdrMult = 0.90,
+			},
+		},
 	},
 
-	-- Deterministic 6-slot AI bot build paths per Champion Class
+	-- Ordered recommendations for players and AI. Bots buy the first affordable unowned copy.
 	botBuildPaths = {
-		marksman = {
-			"boots_swift",
-			"infinity_core",
-			"rapid_coil",
-			"siege_optics",
-			"vampiric_siphon",
-			"infinity_core",
-		},
-		juggernaut = {
-			"boots_swift",
-			"titan_plate",
-			"vampiric_siphon",
-			"titan_plate",
-			"aegis_cloak",
-			"infinity_core",
-		},
-		mage = {
-			"boots_swift",
-			"mana_reactor",
-			"infinity_core",
-			"rapid_coil",
-			"mana_reactor",
-			"aegis_cloak",
-		},
-		support = {
-			"boots_swift",
-			"mana_reactor",
-			"titan_plate",
-			"aegis_cloak",
-			"siege_optics",
-			"titan_plate",
-		},
-		reaper = {
-			"boots_swift",
-			"vampiric_siphon",
-			"titan_plate",
-			"rapid_coil",
-			"infinity_core",
-			"aegis_cloak",
-		},
-		tempest = {
-			"boots_swift",
-			"mana_reactor",
-			"titan_plate",
-			"mana_reactor",
-			"siege_optics",
-			"infinity_core",
-		},
-		marshal = {
-			"boots_swift",
-			"titan_plate",
-			"mana_reactor",
-			"titan_plate",
-			"vampiric_siphon",
-			"infinity_core",
-		},
+		marksman = { "boots_swift", "ember_lance", "rapid_coil", "siege_optics", "vampiric_siphon", "infinity_core" },
+		juggernaut = { "boots_swift", "field_kit", "titan_plate", "aegis_shield", "vampiric_siphon", "titan_plate" },
+		mage = { "boots_swift", "mana_reactor", "storm_prism", "chrono_drive", "titan_plate", "aegis_cloak" },
+		support = { "boots_swift", "signal_array", "mana_reactor", "titan_plate", "aegis_shield", "chrono_drive" },
+		reaper = { "boots_swift", "vector_jets", "ember_lance", "vampiric_siphon", "aegis_cloak", "infinity_core" },
+		tempest = { "boots_swift", "vector_jets", "mana_reactor", "storm_prism", "mana_reactor", "aegis_shield" },
+		marshal = { "boots_swift", "titan_plate", "mana_reactor", "chrono_drive", "aegis_shield", "storm_prism" },
 	},
 }

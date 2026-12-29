@@ -38,6 +38,7 @@ const hud = `
   }
   GL = {}
   local minimapX, minimapSize, checkChat
+  local icons, texture = {}, nil
   local function inside(x, y)
     if checkChat then assert(x > w * 0.255, "scoreboard overlaps MOBA chat") end
     if minimapX and y < minimapSize then
@@ -47,8 +48,17 @@ const hud = `
       ("offscreen at %.1f %.1f in %dx%d"):format(x, y, w, h))
   end
   gl = {
-    Color = noop, LineWidth = noop, Texture = function() return true end,
-    TexRect = function(a,b,c,d) inside(a,b) inside(c,d) end,
+    Color = noop, LineWidth = noop, Texture = function(name) texture = name return true end,
+    TexRect = function(x1, y1, x2, y2, u1, v1, u2, v2)
+      inside(x1, y1)
+      inside(x2, y2)
+      if texture == "luaui/images/moba/items.png" then
+        assert(0 <= u1 and u1 < u2 and u2 <= 1 and 0 <= v2 and v2 < v1 and v1 <= 1)
+        -- Map the sample center into the atlas's 4x4 grid.
+        local column, row = math.floor(2 * (u1 + u2)), math.floor(2 * (v1 + v2))
+        icons[#icons + 1] = { x = (x1 + x2) / 2, y = (y1 + y2) / 2, cell = 1 + row * 4 + column }
+      end
+    end,
     BeginEnd = function(_, fn, ...) fn(...) end,
     Vertex = inside, Rect = function(a,b,c,d) inside(a,b) inside(c,d) end,
     GetTextWidth = function(s) return #s * 0.55 end,
@@ -64,8 +74,8 @@ const hud = `
     widget:Initialize()
   end
   local function draw()
-    labels = {}
-    widget:Update(0.1)
+    labels, icons = {}, {}
+    if widget.Update then widget:Update(0.1) end
     widget:DrawScreen()
   end
   local function hover(label)
@@ -74,8 +84,15 @@ const hud = `
     assert(widget:IsAbove(mx, my), label .. " outside HUD hitbox")
     draw()
   end
-  local function click()
-    assert(widget:MousePress(mx, my, 1))
+  local function click(button)
+    assert(widget:MousePress(mx, my, button or 1))
+  end
+  local function openShop()
+    local bar = widget
+    widget = {}
+    dofile(root .. "luaui/widgets/gui_moba_shop.lua")
+    widget:Initialize()
+    assert(bar:KeyPress(string.byte("p"), {}, false) and WG.MobaShop.isOpen())
   end
 `;
 
@@ -219,14 +236,10 @@ it('gives the open shop exclusive mouse input and requires the full item price',
     local bar, boots = widget, cfg.items.boots_swift
     local gold = boots.cost - 0.25
     Spring.GetTeamResources = function() return gold, 1200 end
-    widget = {}
-    dofile(root .. "luaui/widgets/gui_moba_shop.lua")
-    widget:Initialize()
-    assert(bar:KeyPress(string.byte("p"), {}, false) and WG.MobaShop.isOpen())
+    openShop()
     assert(not bar:IsAbove(mx, my) and not bar:MousePress(mx, my, 1), "stale picker hitbox")
-    widget:DrawScreen()
-    local point = assert(labels[boots.name])
-    mx, my = point[1], point[2]
+    draw()
+    hover(boots.name)
     click()
     assert(#messages == 0 and labels["NEED 1g"], "rounded up fractional gold")
     gold = boots.cost
@@ -237,5 +250,164 @@ it('gives the open shop exclusive mouse input and requires the full item price',
     click()
     assert(#messages == 1 and messages[1] == "moba_shop_buy:boots_swift")
     assert(widget:KeyPress(27, {}, false) and not WG.MobaShop.isOpen())
+  `);
+});
+
+it('draws a distinct shop icon and routes every visible purchase at each viewport size', () => {
+  runLuaFixture(hud + `
+    assert(#cfg.itemOrder == 16)
+    Spring.GetTeamResources = function() return 10000, 1200 end
+    init()
+    frame, rules.moba_in_fountain, rules.moba_class = 120, 1, "marshal"
+    local bar = widget
+    openShop()
+    for _, size in ipairs({{800,600}, {1024,768}, {1280,720}, {1920,1080}, {2560,1080}}) do
+      w, h = size[1], size[2]
+      bar:ViewResize()
+      bar:DrawScreen()
+      widget:ViewResize()
+      draw()
+      local tiles = {}
+      for _, icon in ipairs(icons) do tiles[icon.cell] = true end
+      for i = 1, 16 do assert(tiles[i], "missing atlas tile " .. i) end
+      for _, id in ipairs(cfg.itemOrder) do
+        local item = cfg.items[id]
+        hover(item.name)
+        messages = {}
+        click()
+        assert(#messages == 1 and messages[1] == "moba_shop_buy:" .. id, "misdirected purchase " .. id)
+      end
+    end
+  `);
+});
+
+it('filters shop cards, pins an item for comparison, and sells only from the fountain', () => {
+  runLuaFixture(hud + `
+    init()
+    frame, rules.moba_in_fountain = 120, 0
+    openShop()
+    draw()
+    hover("Defense")
+    click()
+    draw()
+    for _, id in ipairs(cfg.itemOrder) do
+      local item = cfg.items[id]
+      assert((labels[item.name] ~= nil) == (item.category == "defense"), "incorrect category " .. id)
+    end
+    local plate = cfg.items.titan_plate
+    hover(plate.name)
+    click(3)
+    hover("All")
+    click()
+    draw()
+    hover(cfg.items.boots_swift.name)
+    local pinned = false
+    for text in pairs(labels) do
+      if text:find(plate.name:upper(), 1, true) then pinned = true end
+    end
+    assert(pinned, "pinned item lost after filtering")
+    click()
+    assert(#messages == 0, "purchased outside fountain")
+    rules.moba_items = "boots_swift"
+    draw()
+    local slot
+    for _, icon in ipairs(icons) do
+      if not slot or icon.y < slot.y then slot = icon end
+    end
+    mx, my = slot.x, slot.y
+    click(3)
+    assert(#messages == 0, "sold outside fountain")
+    rules.moba_in_fountain = 1
+    draw()
+    rules.moba_items = "titan_plate"
+    click()
+    assert(#messages == 0, "sold from a stale inventory hitbox")
+    rules.moba_items = "boots_swift"
+    draw()
+    click()
+    click(3)
+    assert(#messages == 1 and messages[1] == "moba_shop_sell:1:boots_swift", "repeated a pending sale")
+    frame = frame + 1
+    rules.moba_shop_feedback_frame, rules.moba_shop_feedback = frame, "Sale declined"
+    rules.moba_shop_success = 0
+    draw()
+    assert(labels["Sale declined"])
+    click(3)
+    assert(#messages == 2 and messages[2] == messages[1])
+  `);
+});
+
+it('matches every equipment icon to its HUD tooltip and identifies the displayed slot on sale', () => {
+  runLuaFixture(hud + `
+    init()
+    frame, rules.moba_class, rules.moba_in_fountain = 120, "tempest", 1
+    for index, id in ipairs(cfg.itemOrder) do
+      local item = cfg.items[id]
+      if not item.consumable then
+        rules.moba_items = "field_kit," .. id
+        draw()
+        local slot = assert(icons[2], "missing actionbar icon for " .. id)
+        assert(slot.cell == index, "incorrect icon " .. id)
+        mx, my = slot.x, slot.y
+        draw()
+        assert(labels[item.name], "incorrect inventory tooltip " .. id)
+        messages = {}
+        click(3)
+        click(3)
+        assert(#messages == 1 and messages[1] == "moba_shop_sell:2:" .. id, "duplicate or incorrect sale " .. id)
+        frame = frame + 1
+        rules.moba_items = "field_kit"
+        rules.moba_shop_feedback_frame, rules.moba_shop_success = frame, 1
+        rules.moba_shop_feedback = "Sold " .. item.name
+        draw()
+        assert(labels[rules.moba_shop_feedback], "missing sale feedback for " .. id)
+      end
+    end
+  `);
+});
+
+it('offers class-specific recommendations for all seven champions', () => {
+  runLuaFixture(hud + `
+    init()
+    frame = 120
+    openShop()
+    for _, id in ipairs(cfg.classOrder) do
+      rules.moba_class = id
+      draw()
+      hover("Recommended")
+      click()
+      draw()
+      local expected = {}
+      for _, item in ipairs(cfg.botBuildPaths[id]) do expected[item] = true end
+      for _, item in ipairs(cfg.itemOrder) do
+        assert((labels[cfg.items[item].name] ~= nil) == (expected[item] == true), id .. ": " .. item)
+      end
+    end
+  `);
+});
+
+it('keeps Sweeper available with full slots and blocks repeat purchases while active', () => {
+  runLuaFixture(hud + `
+    init()
+    frame, rules.moba_in_fountain = 120, 1
+    rules.moba_items = "boots_swift,infinity_core,rapid_coil,titan_plate,field_kit,vector_jets"
+    openShop()
+    draw()
+    hover(cfg.items.boots_swift.name)
+    click()
+    assert(#messages == 0 and labels.OWNED)
+    hover(cfg.items.field_kit.name)
+    click()
+    assert(#messages == 0 and labels.FULL)
+    hover(cfg.items.oracle_sweeper.name)
+    click()
+    rules.moba_sweeper_end_frame = frame + 45 * 30
+    draw()
+    click()
+    assert(#messages == 1 and messages[1] == "moba_shop_buy:oracle_sweeper")
+    frame = rules.moba_sweeper_end_frame
+    draw()
+    click()
+    assert(#messages == 2 and messages[2] == messages[1])
   `);
 });

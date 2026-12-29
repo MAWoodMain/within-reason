@@ -50,7 +50,7 @@ if gadgetHandler:IsSyncedCode() then
 		activeRecalls = {},
 		pendingXpReset = {},
 		tempAttrBuffs = {}, -- [unitID] = { [source] = { expireFrame, unitAttrs, weaponAttrs } }
-		storms = {}, -- [teamID] = { frame, unitID, x, y, z, ability, level }
+		storms = {}, -- [teamID] = { frame, unitID, x, y, z, ability, damage }
 		lastNotifyFrame = {}, -- [teamID .. ":" .. key] = frame
 		teamBaseEnergyStorage = {},
 		lastAppliedManaBonus = {},
@@ -806,10 +806,14 @@ if gadgetHandler:IsSyncedCode() then
 		end
 	end
 
-	local function applyAreaDamage(teamID, comID, ab, level, x, y, z)
+	local function spellDamage(teamID, ab)
+		local power = S.moba.GetTeamSpellPowerMult and S.moba.GetTeamSpellPowerMult(teamID) or 1
+		return ab.damage * (1 + (getTeamLevel(teamID) - 1) * ab.levelScale) * power
+	end
+
+	local function applyAreaDamage(teamID, comID, ab, base, x, y, z)
 		local nearby = Spring.GetUnitsInCylinder(x, z, ab.radius) or {}
 		table.sort(nearby)
-		local base = ab.damage * (1 + (level - 1) * ab.levelScale)
 		local hits = 0
 		for i = 1, #nearby do
 			local uid = nearby[i]
@@ -862,7 +866,7 @@ if gadgetHandler:IsSyncedCode() then
 			if storm and frame >= storm.frame then
 				S.storms[teamID] = nil
 				if isUnitAlive(storm.unitID) then
-					applyAreaDamage(teamID, storm.unitID, storm.ability, storm.level, storm.x, storm.y, storm.z)
+					applyAreaDamage(teamID, storm.unitID, storm.ability, storm.damage, storm.x, storm.y, storm.z)
 				end
 			end
 		end
@@ -930,15 +934,15 @@ if gadgetHandler:IsSyncedCode() then
 			SendToUnsynced("moba_cast_ring", teamID, classId, slot, x, z)
 		end
 		if ab.delay then
-			-- Snapshot the aim and level. Targets can move in or out until impact.
+			-- Snapshot aim, level and spell power. Targets can move in or out until impact.
 			S.storms[teamID] = {
 				frame = Spring.GetGameFrame() + math.floor(ab.delay * SIM_FPS + 0.5),
-				unitID = comID, level = getTeamLevel(teamID), ability = ab,
+				unitID = comID, damage = spellDamage(teamID, ab), ability = ab,
 				x = x, y = y, z = z,
 			}
 			spawnFx("energyshards1", x, y + 14, z)
 		elseif ab.damage then
-			applyAreaDamage(teamID, comID, ab, getTeamLevel(teamID), x, y, z)
+			applyAreaDamage(teamID, comID, ab, spellDamage(teamID, ab), x, y, z)
 		elseif ab.kind == "ally_heal" then
 			for _, uid in ipairs(getAlliedCommandersInRadius(teamID, comID, x, z, ab.radius)) do
 				healCommander(uid, ab.healMaxHpPct)

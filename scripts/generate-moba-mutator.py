@@ -69,6 +69,7 @@ REQUIRED_LUA_FILES = [
     "luaui/widgets/gfx_moba_fountain.lua",
     "luaui/widgets/gui_moba_actionbar.lua",
     "luaui/widgets/gui_moba_shop.lua",
+    "luaui/include/moba_item_icon.lua",
     "luaui/widgets/snd_moba_audio.lua",
     "luaui/widgets/gui_chat.lua",
     "luaui/widgets/gui_advplayerslist.lua",
@@ -230,7 +231,7 @@ def assemble_pack(pack_dir: Path = PACK_DIR, preview_dir: Path | None = None) ->
 
     # Verify all assets & Lua files exist and every .s3o validates cleanly
     missing: List[str] = []
-    for rel in REQUIRED_LUA_FILES:
+    for rel in [*REQUIRED_LUA_FILES, "luaui/images/moba/items.png"]:
         if not (pack_dir / rel).is_file():
             missing.append(rel)
     for u in units:

@@ -299,6 +299,34 @@ describe('MOBA champion abilities', () => {
     `);
   });
 
+  it('snapshots Storm Prism for Icefall without boosting slow, normal attacks or D-Gun', () => {
+    runLuaFixture(match + `
+      pick("tempest")
+      rules[1].moba_com_level = 4
+      GG.Moba.GetTeamSpellPowerMult = function(team) return team == 1 and 1.22 or 1 end
+      cast("q")
+      near(incoming(41,1),100)
+      near(incoming(41,2),142)
+      GG.Moba.GetTeamSpellPowerMult = function() return 1 end -- sold during wind-up
+      advance(24)
+      near(units[42].hp,2000-320*1.36*1.22)
+      near(modifier(42,"speed"),0.65)
+      cast("w")
+      near(units[42].hp,2000-320*1.36*1.22-160*1.36)
+    `);
+  });
+
+  it('applies spell power once per Reprisal target while leaving healing unchanged', () => {
+    runLuaFixture(match + `
+      pick("marshal")
+      GG.Moba.GetTeamSpellPowerMult = function(team) return team == 1 and 1.22 or 1 end
+      cast("w")
+      near(units[41].hp,1000-255*1.24*1.22)
+      near(units[42].hp,2000-255*1.24*1.22)
+      near(units[11].hp,1160)
+    `);
+  });
+
   it('hits enemies at Frost Step arrival but not at departure', () => {
     runLuaFixture(match + `
       pick("tempest")

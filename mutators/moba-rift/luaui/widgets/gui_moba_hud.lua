@@ -764,7 +764,7 @@ function widget:DrawScreen()
 		local manaMax = 0
 		if spGetTeamResources then
 			local m = spGetTeamResources(myTeamID, "metal")
-			gold = mathMax(0, mathFloor((tonumber(m) or 0) + 0.5))
+			gold = mathMax(0, mathFloor(tonumber(m) or 0))
 			local e, eMax = spGetTeamResources(myTeamID, "energy")
 			mana = mathMax(0, mathFloor((tonumber(e) or 0) + 0.5))
 			manaMax = mathMax(0, mathFloor((tonumber(eMax) or 0) + 0.5))

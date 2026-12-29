@@ -2,6 +2,13 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 00:31 UTC — A new Fountain Shop for MOBA
+<!-- feature -->
+- Press P to browse 16 illustrated items. Filter by category, see your champion's recommended gear or right-click an item to pin it for comparison.
+- Ember Lance adds burst damage against commanders, Aegis Shield protects you at low health and Storm Prism boosts damaging Q and W spells.
+- Vector Jets improve movement and turning, Field Kit repairs you in combat, Signal Array boosts vision and mana recovery, and Chrono Drive speeds up attacks and abilities.
+- See what you own, how much gold you need and what each item sells for. The shop and action bar now confirm sales and guard against accidental double-clicks.
+
 ## 2026-12-29 00:17 UTC — Three new MOBA champions
 <!-- feature -->
 - Finish wounded enemies with Reaper, blink into battle with Tempest or rally your team with Marshal. All three can level up to 10 and play alongside bots.

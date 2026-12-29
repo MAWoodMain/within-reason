@@ -96,21 +96,52 @@ it('shops through all seven builds and avoids recalling for unaffordable items',
     for i in ipairs(cfg.classOrder) do teams[i], gold[i] = i, 650 end
     loadGadget("shop")
     gadget:GameFrame(90)
-    for i in ipairs(teams) do
+    for i, classId in ipairs(cfg.classOrder) do
       assert(inventory[i] == "boots_swift" and gold[i] == 0)
-      assert(not m.GetAffordableBotItem(i, 1499))
+      -- A cheaper option later in the path can be ready before the next
+      -- planned purchase. Check both sides of every such price boundary.
+      local path = cfg.botBuildPaths[classId]
+      local threshold = math.huge
+      for slot=2,#path do
+        local item = cfg.items[path[slot]]
+        assert(item and not item.consumable, classId)
+        if item.cost < threshold then
+          assert(m.GetAffordableBotItem(i,item.cost) == item.id, classId)
+          assert(m.GetAffordableBotItem(i,item.cost-1) ~= item.id, classId)
+          threshold = item.cost
+        end
+      end
+      assert(not m.GetAffordableBotItem(i,threshold-1), classId)
       gold[i] = 15000
     end
-    assert(not m.GetAffordableBotItem(1, 1650)) -- cheapest remaining marksman item costs 1700
     gadget:GameFrame(180)
     for i, id in ipairs(cfg.classOrder) do
       local path = assert(cfg.botBuildPaths[id], id)
       assert(#path == cfg.shopMaxSlots and inventory[i] == table.concat(path, ","), id)
+      local spent = 0
+      for slot=2,#path do spent = spent+cfg.items[path[slot]].cost end
+      assert(gold[i] == 15000-spent, id)
       assert(not m.GetAffordableBotItem(i, gold[i]))
       assert(m.ApplyShopItemsToUnit(i, i))
       assert((haste[i] or 1) == m.GetTeamAbilityHasteMult(i), "D-Gun missing ability haste for " .. id)
       if id == "tempest" then assert(haste[i] == 0.82 * 0.82) end
     end
+  `);
+});
+
+it('buys a cheaper recommended item early and skips that copy when finishing the build', () => {
+  runLuaFixture(match + `
+    Spring.GetTeamRulesParam = function() return "juggernaut" end
+    Spring.GetTeamUnits = function() return {} end
+    gold[1] = 650+750+1600
+    loadGadget("shop")
+    gadget:GameFrame(90)
+    assert(inventory[1] == "boots_swift,field_kit,aegis_shield" and gold[1] == 0)
+    assert(not m.GetAffordableBotItem(1,1749))
+    gold[1] = 1750*2+1800
+    gadget:GameFrame(180)
+    assert(inventory[1] == "boots_swift,field_kit,aegis_shield,titan_plate,vampiric_siphon,titan_plate")
+    assert(gold[1] == 0)
   `);
 });
 

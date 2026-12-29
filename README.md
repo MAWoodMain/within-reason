@@ -215,7 +215,10 @@ With BAR and Rifted_V2 installed, run `npm run verify:moba` to exercise every cl
 ### Key Gameplay Systems
 - **Seven champions** evolve from level 1 to 10. Each has its own model, passive stats, and two active abilities. All champions can place stealth wards with `E`, recall to the fountain with `B`, and fire the D-Gun with `R` from level 4.
 - **Clean MOBA Combat:** Commander death explosions and craters are disabled (`explodeas = ""`) and corpse reclaim gold is stripped so teamfights play cleanly without accidental map-wiping blasts.
-- **Gold = Metal, Mana = Energy:** Last-hit bounties, turret plating, shutdown streaks, and a 6-slot **Fountain Item Shop** (`[P]` in Fountain) with Boots, Infinity Core, Rapid-Fire Coil, Titan Plating, Arcane Reactor, Sniper Optics, Nano-Siphon, Phantom Cloak, and Oracle Sweeper.
+- **Gold and mana** use metal and energy. Earn gold from last hits, turret plating and shutdowns.
+- Press **P** anywhere to browse the **Fountain Shop**. Filter the 16 illustrated items by category or choose Recommended for your champion's build. Right-click a shop item to pin it, then hover another to compare.
+- At the fountain, click an item to buy it. Click one of your six equipped items in the shop or right-click its action bar icon to sell for 70% of its price. Oracle Sweeper activates immediately and takes no slot.
+- Try **Ember Lance** for a charged hit against enemy commanders, **Storm Prism** for direct Q and W damage, or **Aegis Shield** for extra protection when low on health. Vector Jets, Field Kit, Signal Array and Chrono Drive add movement, recovery, vision and cooldown options.
 - **Full Objective & Jungle Loop:** 3 lanes with Melee/Caster/Cannon/Super minion waves, Early Fortification on Outer Turrets, Respawning Inhibitors, 12 mirrored Jungle Camps (Blue/Red Buffs, Gromp, Wolves, Raptors, Krugs), Scuttle Crab Vision Shrines, Rift Herald, Elemental Drakes, and Baron Nashor.
 - **Role-Aware Bot AI:** Bots autonomously pick classes, clear Top/Jungle/Mid/Bot/Support roles, buy items in Fountain, dodge turret aggro, contest Drake & Baron, and push lanes — supporting 1v1, 3v3, 5v5, or mixed human + bot games.
 

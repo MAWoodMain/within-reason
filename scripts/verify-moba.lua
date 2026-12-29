@@ -4,6 +4,7 @@ function gadget:GetInfo()
 end
 
 local class = Spring.GetModOptions().wr_champion
+local loadout = { "field_kit", "vector_jets", "signal_array", "chrono_drive", "aegis_shield", "ember_lance" }
 if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(frame)
         if frame == 1 then Spring.SendCommands("setmaxspeed 15", "setminspeed 15") end
@@ -11,8 +12,14 @@ if not gadgetHandler:IsSyncedCode() then
         if frame == 50 then Spring.SendLuaRulesMsg("moba_cast_q") end
         if frame == 110 then Spring.SendLuaRulesMsg("moba_cast_w") end
         if frame == 735 then Spring.SendLuaRulesMsg("moba_shop_buy:mana_reactor") end
-        if frame == 780 then Spring.SendLuaRulesMsg("moba_shop_sell:1") end
-        if frame == 840 then Spring.SendCommands("quitforce") end
+        if frame == 780 then Spring.SendLuaRulesMsg("moba_shop_sell:1:mana_reactor") end
+        for i, item in ipairs(loadout) do
+            if frame == 820 + i * 10 then Spring.SendLuaRulesMsg("moba_shop_buy:" .. item) end
+        end
+        -- A double-click on the sold kit must leave the newly shifted jets alone.
+        if frame == 920 or frame == 930 then Spring.SendLuaRulesMsg("moba_shop_sell:1:field_kit") end
+        if frame == 940 then Spring.SendLuaRulesMsg("moba_shop_buy:storm_prism") end
+        if frame == 1070 then Spring.SendCommands("quitforce") end
     end
     return
 end
@@ -55,7 +62,8 @@ function gadget:UnitPreDamaged(unit, _, team, damage)
     return damage, 1
 end
 
-local stats = VFS.Include("luarules/configs/moba_champions_and_items.lua").classes[class].stats
+local hero = VFS.Include("luarules/configs/moba_champions_and_items.lua").classes[class]
+local stats = hero.stats
 local function checkStats(unit)
     local def = UnitDefs[Spring.GetUnitDefID(unit)]
     local weapon = WeaponDefs[def.weapons[1].weaponDef]
@@ -78,6 +86,57 @@ local limit = class == "support" and 4 or 3
 local function spawnWard(i, unfinished)
     local wx = x - 500 - 80 * i
     return assert(Spring.CreateUnit("zzz_moba_ward", wx, Spring.GetGroundHeight(wx, z), z, 0, 0, unfinished))
+end
+
+local sight, primaryReload, spellTarget, spellDamage, baseHealing
+
+local function hit(target, attacker, weapon)
+    local hp = Spring.GetUnitHealth(target)
+    Spring.AddUnitDamage(target, 100, 0, attacker, weapon)
+    return hp - Spring.GetUnitHealth(target)
+end
+
+local function checkCombatItems(unit)
+    local enemy
+    for _, id in ipairs(Spring.GetTeamUnits(1)) do
+        if GG.Moba.IsCommander(id) then enemy = id; break end
+    end
+    assert(enemy, "missing opposing commander")
+    local _, max = Spring.GetUnitHealth(unit)
+    Spring.SetUnitHealth(unit, max)
+    assert(math.abs(hit(unit, enemy) - 88) < 1, "Aegis Shield failed")
+    Spring.SetUnitHealth(unit, max * 0.25)
+    assert(math.abs(hit(unit, enemy) - 76) < 1, "Aegis Shield low health bonus failed")
+    Spring.SetUnitHealth(unit, max)
+
+    local weapon = UnitDefs[Spring.GetUnitDefID(unit)].weapons[1].weaponDef
+    local burst = hit(enemy, unit, weapon)
+    local normal = hit(enemy, unit, weapon)
+    assert(rule("ember_ready_frame") == Spring.GetGameFrame() + 180, "Ember Lance cooldown missing")
+    assert(math.abs(burst - normal - 120) < 1, "Ember Lance hits: " .. burst .. ", " .. normal)
+end
+
+local function checkPrism(unit)
+    local slot = class == "marshal" and "w" or "q"
+    local ability = hero.abilities[slot]
+    if not ability.damage then return end
+    Spring.GiveOrderToUnit(unit, CMD.FIRE_STATE, {0}, 0)
+    Spring.SetUnitPosition(unit, x, z)
+    Spring.SetUnitDirection(unit, 1, 0, 0)
+    local tx = x + (ability.distance or 150)
+    spellTarget = assert(Spring.CreateUnit("armbull", tx, Spring.GetGroundHeight(tx, z), z, 0, 1))
+    Spring.GiveOrderToUnit(spellTarget, CMD.FIRE_STATE, {0}, 0)
+    Spring.AddTeamResource(0, "energy", 1000)
+    spellDamage = ability.damage * (1 + 9 * ability.levelScale) * 1.22
+    assert(GG.Moba.BotCastAbility(0, slot), "Storm Prism test cast failed")
+end
+
+function gadget:UnitDamaged(unit, _, _, damage, _, _, _, _, _, attackerTeam)
+    if unit == spellTarget and attackerTeam == 0 then
+        -- The engine reports slightly different final damage. Check within 1%.
+        assert(math.abs(damage / spellDamage - 1) < 0.01, "Storm Prism damage: " .. damage .. " expected " .. spellDamage)
+        spellTarget = nil
+    end
 end
 
 function gadget:GameFrame(frame)
@@ -173,10 +232,36 @@ function gadget:GameFrame(frame)
         assert(rule("items") == "mana_reactor", "reactor purchase failed")
         local reduced = Spring.GetUnitWeaponState(unit, 2, "reloadTime")
         assert(math.abs(reduced - reload * 0.82) < 0.04, "R did not receive ability haste")
+    elseif frame == 809 or frame == 899 then
+        -- Compare matching fountain ticks with and without Field Kit.
+        Spring.SetUnitHealth(commander(10), 1000)
+    elseif frame == 810 then
+        baseHealing = Spring.GetUnitHealth(commander(10))
     elseif frame == 820 then
         local unit = commander(10)
         assert(rule("items") == "", "reactor sale failed")
         assert(Spring.GetUnitWeaponState(unit, 2, "reloadTime") == reload, "R haste persisted after sale")
+        Spring.AddTeamResource(0, "metal", 12000)
+        speed, primaryReload = speedOf(unit), reloadOf(unit)
+        sight = Spring.GetUnitSensorRadius(unit, "los")
+    elseif frame == 900 then
+        local extra = Spring.GetUnitHealth(commander(10)) - baseHealing
+        assert(math.abs(extra - 9) < 1, "Field Kit healing per tick: " .. extra)
+    elseif frame == 915 then
+        local unit = commander(10)
+        assert(rule("items") == table.concat(loadout, ","), "shop inventory " .. rule("items"))
+        assert(math.abs(speedOf(unit) / speed - 1.14) < 0.01, "Vector Jets speed failed")
+        assert(math.abs(reloadOf(unit) - primaryReload * 0.90) < 0.04, "Chrono Drive reload failed")
+        local los = Spring.GetUnitSensorRadius(unit, "los")
+        assert(math.abs(los - sight - 175) < 16, "Signal Array sight: " .. sight .. " to " .. los)
+    elseif frame == 980 then
+        local expected = table.concat(loadout, ",", 2) .. ",storm_prism"
+        assert(rule("items") == expected, "compacted inventory " .. rule("items"))
+        checkCombatItems(commander(10))
+    elseif frame == 1000 then
+        checkPrism(commander(10))
+    elseif frame == 1050 then
+        assert(not spellTarget, "Storm Prism spell did not hit")
         Spring.Echo("MOBA_CHECK PASS " .. class .. " levels=1-10 Q W E R respawn shop")
     end
 end
