@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { campaignPairs } from './simulation/matchups.mjs';
 
 const { values: { home, away, seed, comet, flank, late } } = parseArgs({
   options: {
@@ -14,15 +15,7 @@ const { values: { home, away, seed, comet, flank, late } } = parseArgs({
     late: { type: 'boolean', default: false },
   },
 });
-const stock = ['armada', 'cortex', 'legion'];
-// Keep the original stock controls and five-opponent sweeps reproducible.
-// Explicit --away also allows the two additions to face each other.
-const original = ['dust', 'order', ...stock];
-const additions = ['union', 'pelagic'];
-const matrix = additions.includes(home)
-  ? [...original, ...additions.filter(side => side !== home && side === away)].map(right => [home, right])
-  : original.flatMap(left => stock.slice(stock.indexOf(left) + 1).map(right => [left, right]));
-const pairs = matrix.filter(([left, right]) => (!home || home === left) && (!away || away === right));
+const pairs = campaignPairs(home, away);
 if (!pairs.length || !/^[1-9]\d{0,8}$/.test(seed)) {
   throw new Error('Choose union or pelagic against another faction, or dust, order, armada or cortex against a later stock faction. Use a positive seed of up to nine digits.');
 }

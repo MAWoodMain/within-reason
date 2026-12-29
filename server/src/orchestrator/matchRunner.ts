@@ -666,6 +666,8 @@ export class MatchRunner extends EventEmitter {
       [
         '--isolation-dir',
         dedicatedDir,
+        '--write-dir',
+        dedicatedDir,
         '--nocolor',
         '--resume-demo',
         demoPath,
@@ -873,7 +875,7 @@ export class MatchRunner extends EventEmitter {
 
     await this.spawnDedicatedAndWaitReady(
       dedicatedBin,
-      ['--isolation-dir', dedicatedDir, '--nocolor', scriptPath],
+      ['--isolation-dir', dedicatedDir, '--write-dir', dedicatedDir, '--nocolor', scriptPath],
       dedicatedDir,
       startupTimeoutMs,
       (line) => this.handleCustomDedicatedLine(line),
@@ -1022,7 +1024,7 @@ export class MatchRunner extends EventEmitter {
         role: 'worker',
         label: `AI worker ${pw.workerIndex}`,
         binary: headlessBin,
-        args: ['--isolation-dir', pw.writeDir, '--nocolor', pw.scriptPath],
+        args: ['--isolation-dir', pw.writeDir, '--write-dir', pw.writeDir, '--nocolor', pw.scriptPath],
         cwd: pw.writeDir,
         onLine: (line) => {
           workerLogs.push(line);

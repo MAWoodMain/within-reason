@@ -21,10 +21,11 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveAssetCacheDir, detectNullAiVersion, linkReadOnlyTree, linkReadOnlyDataDir } from './verify/assets.mjs';
+import { parseScenarios } from './verify/td/scenarios.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -57,14 +58,6 @@ const { buildTdTweakDefs } = await import(
 const { PIER_MAP, SKYFAIR_OPTIONS, SKYFAIR_UNITS, SKYFAIR_TOWERS, TD_MAP_NAME, TD_MAP_FILE_NAME, TD_MODE_PACK_ID, TD_BUILTIN_TOWERS, TD_BUILTIN_CREEPS, TD_VERSUS_MAX_PLAYERS, TD_VERSUS_MAX_UNITS } =
   await import(pathToFileURL(sharedDistTd).href);
 
-function resolveAssetCacheDir() {
-  return (
-    process.env.WITHIN_REASON_CACHE_DIR?.trim() ||
-    process.env.BAR_RESUME_CACHE_DIR?.trim() ||
-    path.join(os.homedir(), '.within-reason', 'data')
-  );
-}
-
 function findMapInstalled(barDataDir, assetCacheDir) {
   const dirs = [path.join(barDataDir, 'maps'), path.join(assetCacheDir, 'maps')].filter((d) =>
     fs.existsSync(d),
@@ -81,68 +74,6 @@ function findMapInstalled(barDataDir, assetCacheDir) {
     }
   }
   return null;
-}
-
-/**
- * Recursively mirror a directory tree using real directories and file-only symlinks.
- * Guarantees Recoil/AI writes stay strictly inside `.test-sandbox/`.
- */
-function linkReadOnlyTree(srcDir, dstDir) {
-  fs.mkdirSync(dstDir, { recursive: true });
-  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-    const srcPath = path.join(srcDir, entry.name);
-    const dstPath = path.join(dstDir, entry.name);
-    if (entry.isDirectory()) {
-      linkReadOnlyTree(srcPath, dstPath);
-    } else if (!fs.existsSync(dstPath)) {
-      fs.symlinkSync(srcPath, dstPath, 'file');
-    }
-  }
-}
-
-function linkReadOnlyDataDir(barDataDir, assetCacheDir, runDir, dirName) {
-  const src = path.join(barDataDir, dirName);
-  const cacheSrc = path.join(assetCacheDir, dirName);
-  const dst = path.join(runDir, dirName);
-
-  const hasSrc = fs.existsSync(src);
-  const hasDistinctCache =
-    path.resolve(cacheSrc) !== path.resolve(src) && fs.existsSync(cacheSrc);
-
-  if (!hasSrc && !hasDistinctCache) {
-    return;
-  }
-
-  if (hasSrc && !hasDistinctCache) {
-    fs.symlinkSync(src, dst, 'dir');
-    return;
-  }
-
-  fs.mkdirSync(dst, { recursive: true });
-  if (hasSrc) {
-    for (const entry of fs.readdirSync(src)) {
-      fs.symlinkSync(path.join(src, entry), path.join(dst, entry));
-    }
-  }
-  if (hasDistinctCache) {
-    for (const entry of fs.readdirSync(cacheSrc)) {
-      const target = path.join(dst, entry);
-      if (!fs.existsSync(target)) {
-        fs.symlinkSync(path.join(cacheSrc, entry), target);
-      }
-    }
-  }
-}
-
-function detectNullAiVersion(engineDir) {
-  const dir = path.join(engineDir, 'AI', 'Skirmish', 'NullAI');
-  if (!fs.existsSync(dir)) return '0.1';
-  const versions = fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => d.name)
-    .sort();
-  return versions[0] ?? '0.1';
 }
 
 function parseKeyValueLine(line, prefix) {
@@ -3365,159 +3296,9 @@ async function runStrategy(env, opts) {
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
-  let keepSandbox = false;
-  let requireEngine = false;
-  let listScenarios = false;
-  let maxWaves = 50;
-  let maxFrames = 95_000;
-  const trial = { strategy: 'mixed', variant: 'base', limit: 45, policy: 'none', preset: 'endless', difficulty: 'normal' };
-  const rawFilters = [];
-
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === '--help' || arg === '-h') {
-      console.log(
-        [
-          'Usage: npm run verify:td -- [scenario ...] [options]',
-          '',
-          'Scenarios:',
-          '  td-strategy        Opt-in controlled trial (see docs/TD_BALANCE_PLAN.md)',
-          '  td-versus-load     Stress one late Endless wave at full Versus capacity',
-          '  td-versus          Two to sixteen isolated lanes, elimination and sabotage [alias: versus]',
-          '  td-evolutions      Evolve, fire and sell all 21 tower models [alias: evolutions]',
-          '  td-mechanics        Core TD mechanics in real spring-headless [alias: mechanics]',
-          '  td-balance-endless  Smart bot endless survival balance playtest [alias: balance, endless]',
-          '  td-skyfair         Whaletail Pier and both Skyfair openings [alias: skyfair]',
-          '  td-ui-audit         Exhaustive real BYAR .sdp widget & audio audit [alias: ui, audit]',
-          '',
-          'Options:',
-          '  --strategy <name>   entrance, late, central, spread, heavy, mixed, sale or sky',
-          '  --variant <name>    Isolated strategy experiment (default: base)',
-          '  --preset <name>     endless (default) or standard_30 for td-strategy',
-          '  --difficulty <name> normal (default), hard or insane for td-strategy',
-          '  --all-packs         Include Classic creeps in a Skyfair strategy trial',
-          '  --policy <name>     Ability policy for Classic trials (none, fixed, ready)',
-          '  --replay <path>     Approximate TD orders from a local Recoil v5 demo',
-          '  --max-waves <N>     Safety wave cap for endless balance run (default: 50)',
-          '  --max-frames <N>    Safety frame cap for endless balance run (default: 60000)',
-          '  --keep-sandbox      Keep .test-sandbox/td-verify/<run> dirs after run',
-          '  --require-engine    Exit 1 instead of 0 when local BAR is not installed',
-        ].join('\n'),
-      );
-      process.exit(0);
-    }
-    if (arg === '--keep-sandbox') {
-      keepSandbox = true;
-      continue;
-    }
-    if (arg === '--require-engine') {
-      requireEngine = true;
-      continue;
-    }
-    if (arg === '--list-scenarios') {
-      listScenarios = true;
-      continue;
-    }
-    if (arg === '--all-packs') {
-      trial.allPacks = true;
-      continue;
-    }
-    if (['--strategy', '--variant', '--replay', '--policy', '--preset', '--difficulty'].includes(arg)) {
-      if (!argv[i+1] || argv[i+1].startsWith('-')) throw Error('Missing value for ' + arg);
-      trial[arg.slice(2)] = argv[++i];
-      continue;
-    }
-    if (arg === '--max-waves') {
-      trial.limit = Number(argv[i + 1]);
-      const n = Number(argv[++i]);
-      if (Number.isFinite(n) && n >= 10) maxWaves = Math.floor(n);
-      continue;
-    }
-    if (arg === '--max-frames') {
-      const n = Number(argv[++i]);
-      if (Number.isFinite(n) && n >= 3000) maxFrames = Math.floor(n);
-      continue;
-    }
-    if (arg && !arg.startsWith('-')) {
-      rawFilters.push(arg.trim().toLowerCase());
-    }
-  }
-
-  const aliasMap = {
-    skyfair: 'td-skyfair',
-    'skyfair-mortar': 'td-skyfair-mortar',
-    'skyfair-press': 'td-skyfair-press',
-    'skyfair-splits': 'td-skyfair-splits',
-    'skyfair-no-aa': 'td-skyfair-no-aa',
-    'skyfair-30': 'td-skyfair-standard30',
-    'skyfair-standard30': 'td-skyfair-standard30',
-    'skyfair-endless': 'td-skyfair-endless',
-    'skyfair-all': 'td-skyfair-all',
-    versus: 'td-versus',
-    mechanics: 'td-mechanics',
-    evolutions: 'td-evolutions',
-    balance: 'td-balance-endless',
-    endless: 'td-balance-endless',
-    ui: 'td-ui-audit',
-    audit: 'td-ui-audit',
-  };
-
-  const skyfairCoreIds = [
-    'td-skyfair-mortar',
-    'td-skyfair-press',
-    'td-skyfair-splits',
-    'td-skyfair-no-aa',
-  ];
-  const versusIds = Array.from({ length: TD_VERSUS_MAX_PLAYERS - 1 }, (_, i) => `td-versus-${i + 2}`);
-  const groupExpansions = {
-    'td-versus': versusIds,
-    'td-skyfair': skyfairCoreIds,
-    'td-skyfair-all': [
-      ...skyfairCoreIds,
-      'td-skyfair-standard30',
-      'td-skyfair-endless',
-    ],
-  };
-  const individualIds = new Set([
-    'td-strategy',
-    'td-evolutions',
-    'td-versus-load',
-    ...versusIds,
-    'td-mechanics',
-    'td-balance-endless',
-    'td-ui-audit',
-    ...skyfairCoreIds,
-    'td-skyfair-standard30',
-    'td-skyfair-endless',
-  ]);
-  const defaultIds = ['td-mechanics', 'td-balance-endless', 'td-ui-audit', ...skyfairCoreIds, ...versusIds];
-
-  let selected = defaultIds;
-  if (rawFilters.length > 0) {
-    const expanded = [];
-    for (const raw of rawFilters) {
-      const mapped = aliasMap[raw] ?? raw;
-      if (groupExpansions[mapped]) {
-        expanded.push(...groupExpansions[mapped]);
-      } else if (individualIds.has(mapped)) {
-        expanded.push(mapped);
-      }
-    }
-    selected = [...new Set(expanded)];
-    if (selected.length === 0) {
-      console.error(`No matching scenarios for: ${rawFilters.join(', ')}`);
-      process.exit(1);
-    }
-  }
-
-  if (trial.allPacks && !trial.strategy.startsWith('sky')) throw Error('--all-packs requires a Skyfair strategy');
-  if (listScenarios) {
-    for (const id of selected) {
-      console.log(id);
-    }
-    process.exit(0);
-  }
+  const options = parseScenarios(process.argv.slice(2), TD_VERSUS_MAX_PLAYERS);
+  if (!options) return;
+  const { selected, versusIds, keepSandbox, requireEngine, maxWaves, maxFrames, trial } = options;
 
   const barDataDir = resolveDefaultBarDataDir();
   const assetCacheDir = resolveAssetCacheDir();

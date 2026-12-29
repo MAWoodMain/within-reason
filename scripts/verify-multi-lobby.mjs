@@ -26,11 +26,11 @@ import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import dgram from 'node:dgram';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
+import { resolveAssetCacheDir, detectNullAiVersion } from './verify/assets.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -66,14 +66,6 @@ function assert(cond, msg) {
   if (!cond) {
     throw new Error(msg);
   }
-}
-
-function resolveAmbientAssetCacheDir() {
-  return (
-    process.env.WITHIN_REASON_CACHE_DIR?.trim() ||
-    process.env.BAR_RESUME_CACHE_DIR?.trim() ||
-    path.join(os.homedir(), '.within-reason', 'data')
-  );
 }
 
 function resolveGitCommonRepoRoot() {
@@ -115,8 +107,11 @@ function resolveDedicatedBinary(engineDir) {
 }
 
 function supportsResumeDemoFlag(dedicatedBin) {
+  const dir = path.join(repoRoot, '.test-sandbox', 'multi-lobby-verify', 'help');
+  fs.mkdirSync(dir, { recursive: true });
   try {
-    const out = execFileSync(dedicatedBin, ['--help'], {
+    const out = execFileSync(dedicatedBin, ['--isolation-dir', dir, '--write-dir', dir, '--help'], {
+      cwd: dir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 5_000,
@@ -126,17 +121,6 @@ function supportsResumeDemoFlag(dedicatedBin) {
     const combined = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`;
     return /-resume-demo\b/.test(combined);
   }
-}
-
-function detectNullAiVersion(engineDir) {
-  const dir = path.join(engineDir, 'AI', 'Skirmish', 'NullAI');
-  if (!fs.existsSync(dir)) return '0.1';
-  const versions = fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => d.name)
-    .sort();
-  return versions[0] ?? '0.1';
 }
 
 function listInstalledMapFiles(barDataDir, ambientCacheDir) {
@@ -779,7 +763,7 @@ async function main() {
   }
 
   const barDataDir = resolveDefaultBarDataDir();
-  const ambientCacheDir = resolveAmbientAssetCacheDir();
+  const ambientCacheDir = resolveAssetCacheDir();
   const modCatalog = new ModOptionsCatalogService({
     barDataDir,
     assetCacheDir: ambientCacheDir,

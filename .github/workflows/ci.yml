@@ -26,6 +26,12 @@ jobs:
       - name: Build shared, server, and web
         run: npm run build
 
+      - name: Check web application and test types
+        run: npm --workspace=web run typecheck
+
+      - name: Run simulation and verifier tests
+        run: npm run test:scripts
+
       - name: Validate all custom units & buildings
         run: npm run validate:units
 

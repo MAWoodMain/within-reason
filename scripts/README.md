@@ -1,0 +1,18 @@
+# Development scripts
+
+Use the root npm commands from [package.json](../package.json). The verification commands and `npm test` compile shared and server code incrementally because some tests launch the built Node CLIs. Direct callers of `scripts/verify-*.mjs` should run `npm run build:server` first.
+
+| Location | What belongs here |
+| --- | --- |
+| `scripts/verify-*.mjs` | Existing command entry points, including mode-specific observers and assertions |
+| [verify/assets.mjs](verify/assets.mjs) | Asset cache lookup, engine AI discovery and helpers for sharing immutable assets with isolated runs |
+| [verify/td/scenarios.mjs](verify/td/scenarios.mjs) | Tower Defense CLI arguments, aliases, defaults and group expansion |
+| [verify/harness.test.mjs](verify/harness.test.mjs) | Engine-free tests of shared helpers and TD scenario selection |
+| [simulation/matchups.mjs](simulation/matchups.mjs) | Factions shared by arena validation and the [campaign driver](normal-campaign.mjs), including campaign filters |
+| [simulation/arena.mjs](simulation/arena.mjs) | Arena measurement validation, mirrored matchups and formation groups |
+| [simulation/ground-pushes.mjs](simulation/ground-pushes.mjs) | Seeded model behind the [ground push simulator](simulate-normal.mjs) |
+| [simulate-normal.test.mjs](simulate-normal.test.mjs) | Faction simulation and input checks using generated measurements |
+
+Add shared verification code under `verify/` and mode-specific helpers under `verify/<mode>/`. Keep the existing command entry points stable for guides and external scripts. Keep engine output in the worktree's `.test-sandbox/` and pass both `--isolation-dir` and `--write-dir` for each engine run. Only link assets the engine will read. Use real directories for logs and generated files.
+
+Run `npm run test:scripts` for the Node tests above and `npm run verify:td -- --list-scenarios` to check scenario selection without starting Recoil. For a focused Vitest run, pass a filename prefix such as `npm test -- server/tests/customRoomApi`, `npm test -- server/tests/mutatorService` or `npm test -- web/tests/customLobby` to include the related suites. Shared setup for those suites lives in [server/tests/fixtures](../server/tests/fixtures). Browser and admin tests use [web/tests/fixtures](../web/tests/fixtures).
