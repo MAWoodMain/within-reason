@@ -12,6 +12,8 @@
     "pretest": "npm run build:server",
     "test": "vitest run",
     "test:scripts": "node --test scripts/simulate-normal.test.mjs scripts/verify/harness.test.mjs",
+    "install:campaign-review": "python3 -I scripts/campaign-review/install.py",
+    "test:campaign-review": "node --test scripts/campaign-review/read.test.mjs && python3 -B scripts/campaign-review/test_review.py",
     "build:server": "tsc -b shared server",
     "build": "tsc -b && npm --workspace=web run build",
     "typecheck": "tsc -b && npm --workspace=web run typecheck",
