@@ -196,6 +196,13 @@ it('leaves room for MOBA chat and a corner minimap in 4:3 layouts', () => {
         init()
         draw()
         hover("Marshal")
+        frame, rules.moba_class = 1800, "marshal"
+        rules.moba_items = "boots_swift,infinity_core,rapid_coil,titan_plate,field_kit,vector_jets"
+        draw()
+        for i = 1, 6 do
+          mx, my = icons[i].x, icons[i].y
+          draw()
+        end
         widget:Shutdown()
       end
       checkChat, widget = true, {}
@@ -205,6 +212,77 @@ it('leaves room for MOBA chat and a corner minimap in 4:3 layouts', () => {
       assert(next(labels))
       checkChat = false
     end
+  `);
+});
+
+it('shows the last second of active buffs and objective timers, and floors spendable mana', () => {
+  runLuaFixture(hud + `
+    local cost = cfg.classes.marshal.abilities.q.manaCost
+    Spring.GetTeamResources = function() return cost - 0.25, 1200 end
+    init()
+    frame, rules.moba_class = 42000, "marshal"
+    draw()
+    hover("Q")
+    assert(labels["Insufficient Mana"])
+    local game = {
+      moba_blue_kills = 42, moba_red_kills = 56, moba_wave_number = 47,
+      moba_next_drake_frame = frame + 1, moba_next_baron_frame = frame + 1,
+      moba_blue_baron_until = frame + 1, moba_next_drake_element = "ocean",
+    }
+    Spring.GetGameRulesParam = function(k) return game[k] end
+    rules.moba_buff_red_until, rules.moba_buff_blue_until, rules.moba_buff_baron_until = frame + 31, frame + 1, frame + 1
+    rules.moba_com_level, rules.moba_kills, rules.moba_deaths, rules.moba_assists, rules.moba_cs = 10, 15, 14, 23, 187
+    widget = {}
+    dofile(root .. "luaui/widgets/gui_moba_hud.lua")
+    widget:Initialize()
+    draw()
+    assert(labels["15 / 14 / 23"] and labels["187 CS"] and labels["LV 10 MAX"])
+    assert(labels[(cost - 1) .. " / 1200"])
+    assert(labels["23:20"] and labels["OCN  0:01"] and labels["BRN  0:01"])
+    assert(labels["RED 0:02"] and labels["BLU 0:01"] and labels["BRN 0:01"] and labels["BARON 0:01"])
+    frame = frame + 1
+    draw()
+    assert(labels["RED 0:01"] and not labels["BLU 0:01"] and not labels["BRN 0:01"])
+  `);
+});
+
+it('allows trading during respawn without advertising available casts or mistaking a reused unit ID for the champion', () => {
+  runLuaFixture(hud + `
+    local def = 1
+    Spring.GetUnitDefID = function() return def end
+    init()
+    frame, rules.moba_class = 2400, "reaper"
+    draw()
+    def, rules.moba_respawn_frame, rules.moba_in_fountain = 2, frame + 301, 1
+    hover("Q")
+    assert(labels["RESPAWN IN 11s"] and labels["Respawning in 11s"] and not labels.FOUNTAIN)
+    click()
+    assert(widget:KeyPress(string.byte("b"), {}, false) and #messages == 0)
+    openShop()
+    rules.moba_in_fountain = 0
+    draw()
+    assert(labels["Respawning in 11s"] and not labels["At fountain"])
+    hover(cfg.items.boots_swift.name)
+    click()
+    assert(messages[1] == "moba_shop_buy:boots_swift")
+    frame, rules.moba_in_fountain = rules.moba_respawn_frame, 1
+    draw()
+    assert(labels["At fountain"])
+  `);
+});
+
+it('lets spectators browse with the shop hotkey but keeps combat and purchases disabled', () => {
+  runLuaFixture(hud + `
+    init()
+    spectator, frame, rules.moba_class, rules.moba_in_fountain = true, 900, "marshal", 1
+    draw()
+    hover("W")
+    assert(labels.Spectating and not widget:KeyPress(string.byte("w"), {}, false))
+    openShop()
+    draw()
+    hover(cfg.items.boots_swift.name)
+    click()
+    assert(#messages == 0 and labels.SPECTATOR)
   `);
 });
 

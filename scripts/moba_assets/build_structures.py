@@ -1564,6 +1564,8 @@ def _make_structure_unitdef(
         extra_lines += f'\t\tlevelground = {"true" if levelground else "false"},\n'
     if radardistance is not None:
         extra_lines += f"\t\tradardistance = {radardistance},\n"
+    if customparams.get("moba_role") == "turret":
+        extra_lines += "\t\tidleautoheal = 0,\n"
     if customparams.get("moba_role") == "ward":
         extra_lines += "\t\tcancloak = true,\n\t\tinitcloaked = true,\n\t\tstealth = true,\n"
         extra_lines += "\t\tmincloakdistance = 0,\n\t\tcloakcost = 0,\n"

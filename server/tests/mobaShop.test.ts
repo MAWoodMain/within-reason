@@ -19,6 +19,7 @@ const match = `
   local rules, attrs, weapons = {}, {}, {[-1]={}, {}, {}}
   local hp, x, team = {1000,1000,1000}, {1000,1200,1100}, {1,2,3,2,3}
   local pending, cloak, refused = 0, 0, false
+  local playerTeam, commander = 1, {1,2,3}
   local function side(t) return t == 2 and 1 or 0 end
   local m = {
     active=true, GetSideForTeam=side,
@@ -38,10 +39,10 @@ const match = `
     Echo=function() end,
     GetModOptions=function() return {moba_mode=1} end,
     GetGameFrame=function() return frame end,
-    GetPlayerInfo=function(id) return "player",true,id == 0,1 end,
+    GetPlayerInfo=function(id) return "player",true,id == 0,playerTeam end,
     GetTeamInfo=function(t) return t,t,false,false end,
     GetTeamList=function() return {1} end,
-    GetTeamUnits=function(t) return x[t] and {t} or {} end,
+    GetTeamUnits=function(t) return x[commander[t]] and {commander[t]} or {} end,
     GetTeamResources=function(t,kind)
       if kind == "metal" then return gold,20000 end
       return mana,capacity
@@ -103,6 +104,15 @@ const match = `
     gadget:GameStart()
     gadget:RecvLuaMsg("moba_pick_class:"..class,1)
     assert(rules.moba_class == class)
+  end
+  local function incoming()
+    local ordered = {gadget,shop}
+    table.sort(ordered,function(a,b) return a:GetInfo().layer < b:GetInfo().layer end)
+    local damage = 100
+    for _, g in ipairs(ordered) do
+      damage = g:UnitPreDamaged(1,1,1,damage,false,1,nil,2,1,2)
+    end
+    return damage
   end
 `;
 
@@ -203,7 +213,7 @@ it('combines HP and mana regeneration with sight and weapon range', () => {
     near(attrs.losRadius,1.65)
     near(weapons[-1].maxWeaponRange,1.18)
     tick(30)
-    near(hp[1],1052)
+    near(hp[1],1044)
     near(mana,262)
     sell(4,"signal_array")
     near(attrs.losRadius,1.30)
@@ -247,6 +257,9 @@ it('heals Siphon users only on non-paralyzing enemy hits and caps large hits', (
     near(hp[1],1014)
     shop:UnitDamaged(2,1,2,10000,false,1,nil,1,1,1)
     near(hp[1],1314)
+    UnitDefs[3] = {customParams={moba_minion_type="caster"}}
+    shop:UnitDamaged(4,3,2,100,false,1,nil,1,1,1)
+    near(hp[1],1321)
   `);
 });
 
@@ -269,6 +282,27 @@ it('gates tactical cloak, charges upkeep, breaks on combat and clears on sale', 
     x[1] = 1000
     sell(1,"aegis_cloak")
     assert(cloak == 0 and not attrs.speed)
+  `);
+});
+
+it('preserves Phantom Cloak combat delay when leveling replaces the commander', () => {
+  runLuaFixture(match + `
+    buy("aegis_cloak")
+    x[1] = 2000
+    tick(14)
+    assert(cloak == 2)
+    shop:UnitDamaged(2,1,2,100,false,1,nil,1,1,1)
+    assert(cloak == 0)
+    -- A kill evolves the attacker. Its replacement is created before the old unit is destroyed.
+    m.IsEvolvingUnit = function(id) return id == 1 end
+    team[3], x[3], commander[1] = 1, x[1], 3
+    shop:UnitCreated(3,1,1)
+    assert(cloak == 0, "evolution bypassed the combat delay")
+    shop:UnitDestroyed(1,1,1)
+    tick(89)
+    assert(cloak == 0)
+    tick(1)
+    assert(cloak == 2)
   `);
 });
 
@@ -295,10 +329,6 @@ it('raises Aegis Shield mitigation below 35% HP and multiplies it with Iron Bast
   runLuaFixture(match + `
     pick("juggernaut")
     buy("aegis_shield")
-    local function incoming()
-      local damage = gadget:UnitPreDamaged(1,1,1,100,false,1,nil,2,1,2)
-      return shop:UnitPreDamaged(1,1,1,damage,false,1,nil,2,1,2)
-    end
     hp[1] = 700
     near(incoming(),88)
     hp[1] = 699
@@ -307,6 +337,20 @@ it('raises Aegis Shield mitigation below 35% HP and multiplies it with Iron Bast
     near(incoming(),76*0.55)
     sell(1,"aegis_shield")
     near(incoming(),55)
+  `);
+});
+
+it('mitigates the whole Ember Lance hit when the target has a barrier and shield', () => {
+  runLuaFixture(match + `
+    pick("juggernaut")
+    buy("aegis_shield")
+    m.layout.sides[1] = m.layout.sides[0]
+    playerTeam = 2
+    buy("ember_lance")
+    playerTeam = 1
+    gadget:RecvLuaMsg("moba_cast_w",1)
+    near(incoming(),220 * 0.55 * 0.88)
+    near(incoming(),100 * 0.55 * 0.88)
   `);
 });
 

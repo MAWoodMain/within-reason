@@ -37,7 +37,6 @@ local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitDirection = Spring.GetUnitDirection
 local spGetUnitHeading = Spring.GetUnitHeading
 local spGetUnitHealth = Spring.GetUnitHealth
-local spGetUnitIsCloaked = Spring.GetUnitIsCloaked
 local spGetUnitLosState = Spring.GetUnitLosState
 local spGetUnitsInCylinder = Spring.GetUnitsInCylinder
 local spGetGroundHeight = Spring.GetGroundHeight
@@ -87,6 +86,7 @@ local CONST = {
 	TURRET_DANGER_RADIUS = 700,
 	TURRET_TANK_RADIUS = 520,
 	TURRET_MIN_TANK_MINIONS = 3,
+	TURRET_MIN_TANK_HP = 1100, -- Two healthy melee minions, one cannon or a super.
 	TURRET_STANDOFF_DIST = 770,
 	TURRET_FIGHT_SUPPRESS_RADIUS = 1050,
 	TURRET_TARGET_EXCLUDE_RADIUS = 640,
@@ -811,12 +811,12 @@ local function findLaneWaypointsProgress(side, laneKey, cx, cz)
 	return wps[nextIdx], prevWp, closestIdx
 end
 
-local function countAlliedMinionsNearPoint(m, side, tx, tz, radius)
+local function hasTurretCover(m, side, tx, tz)
 	if not spGetUnitsInCylinder then
-		return 0
+		return false
 	end
-	local nearby = spGetUnitsInCylinder(tx, tz, radius) or {}
-	local count = 0
+	local nearby = spGetUnitsInCylinder(tx, tz, CONST.TURRET_TANK_RADIUS) or {}
+	local count, health = 0, 0
 	for i = 1, #nearby do
 		local nid = nearby[i]
 		if isUnitAlive(nid) then
@@ -824,11 +824,15 @@ local function countAlliedMinionsNearPoint(m, side, tx, tz, radius)
 			if nTeam ~= nil and nTeam ~= S.gaiaTeamID and m.GetSideForTeam and m.GetSideForTeam(nTeam) == side then
 				if isLaneMinion(m, nid) then
 					count = count + 1
+					health = health + (spGetUnitHealth(nid) or 0)
+					if count >= CONST.TURRET_MIN_TANK_MINIONS or health >= CONST.TURRET_MIN_TANK_HP then
+						return true
+					end
 				end
 			end
 		end
 	end
-	return count
+	return false
 end
 
 local function scanNearbyEnemyTurrets(m, side, cx, cz, teamID, curFrame)
@@ -855,8 +859,8 @@ local function scanNearbyEnemyTurrets(m, side, cx, cz, teamID, curFrame)
 			if tx and tz then
 				local d = dist2D(cx, cz, tx, tz)
 				if d <= CONST.TURRET_FIGHT_SUPPRESS_RADIUS then
-					local minionsTanking = countAlliedMinionsNearPoint(m, side, tx, tz, CONST.TURRET_TANK_RADIUS)
-					local isTanked = (minionsTanking >= CONST.TURRET_MIN_TANK_MINIONS) and not (aggroActive and (aggroTurretID == turretID or d <= CONST.TURRET_DANGER_RADIUS))
+					local takingFire = aggroActive and (aggroTurretID == turretID or d <= CONST.TURRET_DANGER_RADIUS)
+					local isTanked = not takingFire and hasTurretCover(m, side, tx, tz)
 					tankedMap[turretID] = isTanked
 					if not isTanked then
 						hasAnyUntankedWithinSuppress = true
@@ -867,7 +871,6 @@ local function scanNearbyEnemyTurrets(m, side, cx, cz, teamID, curFrame)
 							x = tx,
 							z = tz,
 							dist = d,
-							minions = minionsTanking,
 							tanked = isTanked,
 						}
 						nearbyTurrets[#nearbyTurrets + 1] = info
@@ -1116,10 +1119,8 @@ end
 -- Combat Scan & Ability Execution
 --------------------------------------------------------------------------------
 local function isTargetVisibleToTeam(uid, allyTeamID)
-	if not spGetUnitIsCloaked or not spGetUnitIsCloaked(uid) then
-		return true
-	end
-	-- A ward can remain cloaked even at point-blank range.
+	-- Synced queries see across the entire map. Only current allied vision
+	-- reveals an enemy's exact position and HP, even for uncloaked targets.
 	local los = spGetUnitLosState and allyTeamID ~= nil and spGetUnitLosState(uid, allyTeamID)
 	return type(los) == "table" and los.los == true
 end
@@ -1160,13 +1161,16 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 		if uid ~= comID and isUnitAlive(uid) then
 			local uTeam = spGetUnitTeam and spGetUnitTeam(uid)
 			if uTeam ~= nil and uTeam ~= S.gaiaTeamID then
-				local ux, uy, uz = spGetUnitPosition(uid)
+				local uSide = m.GetSideForTeam and m.GetSideForTeam(uTeam)
+				local isAllied = (uTeam == teamID)
+					or (uSide ~= nil and uSide == side)
+					or (spAreTeamsAllied and spAreTeamsAllied(teamID, uTeam))
+				local ux, uy, uz
+				if isAllied or isTargetVisibleToTeam(uid, allyTeamID) then
+					ux, uy, uz = spGetUnitPosition(uid)
+				end
 				if ux and uz then
 					local d = dist2D(cx, cz, ux, uz)
-					local uSide = m.GetSideForTeam and m.GetSideForTeam(uTeam)
-					local isAllied = (uTeam == teamID)
-						or (uSide ~= nil and uSide == side)
-						or (spAreTeamsAllied and spAreTeamsAllied(teamID, uTeam))
 
 					if isAllied then
 						if isCommanderUnit(uid) and not isEvolvingUnit(uid) then
@@ -1183,7 +1187,7 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 						end
 					elseif uSide ~= nil and uSide ~= side then
 						-- Hostile enemy-side unit
-						if not isStructureInvulnerable(m, uid) and isTargetVisibleToTeam(uid, allyTeamID) then
+						if not isStructureInvulnerable(m, uid) then
 							if d < info.closestEnemyDist then
 								info.closestEnemyDist = d
 							end
@@ -1256,7 +1260,7 @@ local function scanCombatArea(m, teamID, allyTeamID, side, comID, cx, cz, nearby
 							if isTurret then
 								local tanked = tankedMap[uid]
 								if tanked == nil then
-									tanked = countAlliedMinionsNearPoint(m, side, ux, uz, CONST.TURRET_TANK_RADIUS) >= CONST.TURRET_MIN_TANK_MINIONS
+									tanked = hasTurretCover(m, side, ux, uz)
 								end
 								if not tanked then
 									allowed = false
@@ -1507,7 +1511,7 @@ local function resetNavTracking(teamID, clearBlacklist)
 	end
 end
 
-local function findClosestLivingNeutral(cx, cz, radius)
+local function findClosestLivingNeutral(allyTeamID, cx, cz, radius)
 	if not spGetUnitsInCylinder then
 		return nil, math.huge, nil
 	end
@@ -1520,7 +1524,7 @@ local function findClosestLivingNeutral(cx, cz, radius)
 		local uid = nearby[i]
 		if isUnitAlive(uid) then
 			local uTeam = spGetUnitTeam and spGetUnitTeam(uid)
-			if uTeam == S.gaiaTeamID then
+			if uTeam == S.gaiaTeamID and isTargetVisibleToTeam(uid, allyTeamID) then
 				local udid = spGetUnitDefID and spGetUnitDefID(uid)
 				if udid ~= S.shrineDefID then
 					local ux, _, uz = spGetUnitPosition(uid)
@@ -1584,7 +1588,7 @@ local function pickOpenLaneEscapePoint(side, cx, cz, ownNexus, nearbyTurrets, av
 	return clampToMap(cx, cz)
 end
 
-local function updateStuckAndUnstick(teamID, side, comID, cx, cz, distToFountain, curFrame, combat, ownNexus, nearbyTurrets)
+local function updateStuckAndUnstick(teamID, allyTeamID, side, comID, cx, cz, distToFountain, curFrame, combat, ownNexus, nearbyTurrets)
 	local nav = getNavState(teamID)
 
 	if distToFountain <= CONST.STUCK_MIN_FOUNTAIN_DIST then
@@ -1605,7 +1609,7 @@ local function updateStuckAndUnstick(teamID, side, comID, cx, cz, distToFountain
 	end
 
 	-- Check if actively engaged in melee/damaging a neutral camp monster (NOT blocked behind a cliff)
-	local nearMobId, nearMobDist, nearMobHp = findClosestLivingNeutral(cx, cz, 320)
+	local nearMobId, nearMobDist, nearMobHp = findClosestLivingNeutral(allyTeamID, cx, cz, 320)
 	local activelyKillingMob = false
 	if nearMobId ~= nil then
 		if nearMobDist < CONST.JUNGLE_REACHED_MOB_RADIUS then
@@ -1766,7 +1770,7 @@ local function findNextJungleCamp(side, teamID, nav, cx, cz, curFrame)
 	return bestCamp
 end
 
-local function findCampNeutralTarget(campX, campZ, cx, cz, scanRadius)
+local function findCampNeutralTarget(allyTeamID, campX, campZ, cx, cz, scanRadius)
 	if not spGetUnitsInCylinder then
 		return nil, 0, math.huge, nil, nil, nil
 	end
@@ -1782,7 +1786,7 @@ local function findCampNeutralTarget(campX, campZ, cx, cz, scanRadius)
 		local uid = nearby[i]
 		if isUnitAlive(uid) then
 			local uTeam = spGetUnitTeam and spGetUnitTeam(uid)
-			if uTeam == S.gaiaTeamID then
+			if uTeam == S.gaiaTeamID and isTargetVisibleToTeam(uid, allyTeamID) then
 				local udid = spGetUnitDefID and spGetUnitDefID(uid)
 				if udid ~= S.shrineDefID then
 					local ux, _, uz = spGetUnitPosition(uid)
@@ -1934,13 +1938,12 @@ local function engageJungleTarget(m, teamID, allyTeamID, side, comID, nav, targe
 	local scanRadius = isEpic and CONST.DRAKE_SCAN_RADIUS or CONST.JUNGLE_CAMP_SCAN_RADIUS
 
 	if dTarget <= CONST.JUNGLE_APPROACH_WATCH_RADIUS then
-		local mobID, mobCount, closestMobDist, mobX, mobZ, mobHp = findCampNeutralTarget(target.x, target.z, cx, cz, scanRadius)
+		local mobID, mobCount, closestMobDist, mobX, mobZ, mobHp = findCampNeutralTarget(allyTeamID, target.x, target.z, cx, cz, scanRadius)
 		local mobTakingDmg = mobID ~= nil
 			and nav.campMobId == mobID
 			and nav.campMobHp ~= nil
 			and mobHp ~= nil
 			and mobHp < (nav.campMobHp - 1)
-		local mobVisible = mobID ~= nil and isTargetVisibleToTeam(mobID, allyTeamID)
 		nav.campMobId = mobID
 		nav.campMobHp = mobHp
 
@@ -1973,7 +1976,7 @@ local function engageJungleTarget(m, teamID, allyTeamID, side, comID, nav, targe
 		if mobID then
 			-- Only issue CMD.ATTACK once the neutral monster is actually visible and within engagement range;
 			-- Spring silently drops CMD.ATTACK on fogged Gaia units, which otherwise stalls approach!
-			if mobVisible and closestMobDist <= CONST.JUNGLE_ATTACK_MAX_DIST then
+			if closestMobDist <= CONST.JUNGLE_ATTACK_MAX_DIST then
 				tryCastJungleAbilities(m, teamID, comID, classId, hpFrac, manaFrac, curFrame, combat, mobCount, closestMobDist, isEpic, cx, cz, mobX, mobZ)
 				-- Squishy ranged junglers step back if melee monsters close in while below 72% HP
 				if isSquishyClass(classId) and hpFrac < 0.72 and closestMobDist < CONST.JUNGLE_KITE_TRIGGER_DIST and mobX and mobZ then
@@ -2022,7 +2025,7 @@ local function engageJungleTarget(m, teamID, allyTeamID, side, comID, nav, targe
 	return "acted"
 end
 
-local function findRoamGankTarget(m, side, cx, cz)
+local function findRoamGankTarget(m, side, allyTeamID, cx, cz)
 	if not spGetTeamList then
 		return nil
 	end
@@ -2034,7 +2037,7 @@ local function findRoamGankTarget(m, side, cx, cz)
 		local tid = allTeams[i]
 		if isVisibleTeam(tid) and m.GetSideForTeam and m.GetSideForTeam(tid) ~= side then
 			local eCom = findLivingCommander(tid)
-			if eCom then
+			if eCom and isTargetVisibleToTeam(eCom, allyTeamID) then
 				local ex, _, ez = spGetUnitPosition(eCom)
 				if ex and ez then
 					local d = dist2D(cx, cz, ex, ez)
@@ -2184,6 +2187,8 @@ local function tickBotTeam(m, teamID, curFrame)
 	end
 
 	if hasUntankedClose and closestUntanked then
+		nav.lastCheckFrame = nil
+		nav.unstickUntilFrame = 0
 		local fallbackAnchor = (role == "jungle") and ownNexus or retreatAnchor
 		local sx, sz = computeTurretStandoffPoint(closestUntanked.x, closestUntanked.z, fallbackAnchor, ownNexus, cx, cz)
 		issueMoveTo(comID, sx, sz, false)
@@ -2194,7 +2199,7 @@ local function tickBotTeam(m, teamID, curFrame)
 	if S.retreating[teamID] and distToFountain > CONST.FOUNTAIN_HEAL_RADIUS then
 		local enemyWithinSafe = combat.closestEnemyDist <= CONST.RECALL_SAFE_ENEMY_RADIUS
 		local nearTurret = isPointNearAnyEnemyTurret(m, side, cx, cz, CONST.TURRET_DANGER_RADIUS)
-		local nearNeutralId = findClosestLivingNeutral(cx, cz, CONST.RECALL_SAFE_NEUTRAL_RADIUS)
+		local nearNeutralId = findClosestLivingNeutral(allyTeamID, cx, cz, CONST.RECALL_SAFE_NEUTRAL_RADIUS)
 		if (not enemyWithinSafe) and (not nearTurret) and (nearNeutralId == nil) and distToFountain > CONST.RECALL_MIN_FOUNTAIN_DIST then
 			if tryCastRecall(m, teamID, comID, curFrame) then
 				nav.lastCheckFrame = nil
@@ -2239,7 +2244,7 @@ local function tickBotTeam(m, teamID, curFrame)
 	then
 		local distToEnemyNexus = enemyNexus and dist2D(cx, cz, enemyNexus.x, enemyNexus.z) or 99999
 		if distToEnemyNexus > CONST.SHOP_RECALL_MIN_ENEMY_NEXUS_DIST
-			and not findClosestLivingNeutral(cx, cz, CONST.SHOP_RECALL_SAFE_NEUTRAL_DIST)
+			and not findClosestLivingNeutral(allyTeamID, cx, cz, CONST.SHOP_RECALL_SAFE_NEUTRAL_DIST)
 			and tryCastRecall(m, teamID, comID, curFrame) then
 			nav.lastCheckFrame = nil
 			nav.unstickUntilFrame = 0
@@ -2248,7 +2253,7 @@ local function tickBotTeam(m, teamID, curFrame)
 	end
 
 	-- 4c. Bulletproof Stuck Detection & Unstick Recovery (all bots — laners and junglers)
-	if updateStuckAndUnstick(teamID, side, comID, cx, cz, distToFountain, curFrame, combat, ownNexus, nearbyTurrets) then
+	if updateStuckAndUnstick(teamID, allyTeamID, side, comID, cx, cz, distToFountain, curFrame, combat, ownNexus, nearbyTurrets) then
 		return
 	end
 
@@ -2335,7 +2340,7 @@ local function tickBotTeam(m, teamID, curFrame)
 
 		-- Don't start a fresh jungle camp while below safe clear HP; recall to Fountain cleanly instead
 		if hpFrac < jungleMinStartHp then
-			local nearNeutralId = findClosestLivingNeutral(cx, cz, CONST.RECALL_SAFE_NEUTRAL_RADIUS)
+			local nearNeutralId = findClosestLivingNeutral(allyTeamID, cx, cz, CONST.RECALL_SAFE_NEUTRAL_RADIUS)
 			if nearNeutralId == nil then
 				if combat.closestEnemyDist > CONST.RECALL_SAFE_ENEMY_RADIUS and distToFountain > CONST.RECALL_MIN_FOUNTAIN_DIST then
 					if tryCastRecall(m, teamID, comID, curFrame) then
@@ -2368,7 +2373,7 @@ local function tickBotTeam(m, teamID, curFrame)
 		end
 
 		-- All reachable camps are dead/blacklisted: look for a nearby gank before falling through to lane push
-		local gankPos = findRoamGankTarget(m, side, cx, cz)
+		local gankPos = findRoamGankTarget(m, side, allyTeamID, cx, cz)
 		if gankPos then
 			tryPlaceForwardWard(m, teamID, curFrame, cx, cz, gankPos, distToFountain, curMetal)
 			issueMoveTo(comID, gankPos.x, gankPos.z, false)
@@ -2416,12 +2421,21 @@ local function tickBotTeam(m, teamID, curFrame)
 		return
 	end
 
-	if closestUntanked and not closestUntanked.tanked then
-		local wpDistToTurret = dist2D(marchTarget.x, marchTarget.z, closestUntanked.x, closestUntanked.z)
-		if wpDistToTurret <= CONST.TURRET_STANDOFF_DIST or closestUntanked.dist <= CONST.TURRET_SCAN_RADIUS then
-			local sx, sz = computeTurretStandoffPoint(closestUntanked.x, closestUntanked.z, retreatAnchor, ownNexus, cx, cz)
+	-- A turret in scan range may guard another lane. Hold only if the
+	-- segment to our next waypoint would enter the turret's danger zone.
+	local dx, dz = marchTarget.x - cx, marchTarget.z - cz
+	local lengthSq = mathMax(1, dx * dx + dz * dz)
+	for i = 1, #nearbyTurrets do
+		local t = nearbyTurrets[i]
+		local progress = mathMax(0, mathMin(1, ((t.x - cx) * dx + (t.z - cz) * dz) / lengthSq))
+		if not t.tanked and dist2D(cx + dx * progress, cz + dz * progress, t.x, t.z) <= CONST.TURRET_DANGER_RADIUS then
+			local sx, sz = computeTurretStandoffPoint(t.x, t.z, retreatAnchor, ownNexus, cx, cz)
 			if dist2D(cx, cz, sx, sz) > 65 then
 				issueMoveTo(comID, sx, sz, false)
+			else
+				-- Waiting for the wave is deliberate. Don't send the bot to
+				-- a different lane after four seconds without movement.
+				nav.lastCheckFrame = nil
 			end
 			return
 		end

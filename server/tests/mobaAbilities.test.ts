@@ -384,7 +384,8 @@ describe('MOBA champion abilities', () => {
       pick("marshal")
       -- Recoil recomputes HP on every XP gain. The attributes gadget can
       -- restore class HP at layer 1 only if a grade boundary was crossed.
-      local xp, maxHp, dirty = 0, 2508, false
+      local expected = 2200 * config.classes.marshal.stats.healthMult
+      local xp, maxHp, dirty = 0, expected, false
       local function setXp(id, nextXp)
         assert(id == 11)
         if math.floor(nextXp / xpGrade) ~= math.floor(xp / xpGrade) then
@@ -395,11 +396,11 @@ describe('MOBA champion abilities', () => {
       end
       Spring.SetUnitExperience = setXp
       setXp(11, 0.00161215) -- measured Reprisal hit
-      assert(xp > 0 and maxHp < 2508)
+      assert(xp > 0 and maxHp < expected)
       gadget:UnitExperience(22,2,2,1,0) -- minion XP is untouched
       advance(1)
       assert(gadget:GetInfo().layer < 1 and xp == 0 and dirty)
-      near(2200 * modifier(11, "maxHealth"), 2508)
+      near(2200 * modifier(11, "maxHealth"), expected)
     `);
   });
 

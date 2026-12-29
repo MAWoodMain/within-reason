@@ -292,7 +292,8 @@ local function findLivingCommander(teamID)
 		return nil
 	end
 	local cid = S.cachedComID
-	if cid and S.cachedComTeam == teamID and spValidUnitID(cid) and not spGetUnitIsDead(cid) and spGetUnitTeam(cid) == teamID then
+	if cid and S.cachedComTeam == teamID and spValidUnitID(cid) and not spGetUnitIsDead(cid)
+		and spGetUnitTeam(cid) == teamID and isCommanderDef(spGetUnitDefID(cid)) then
 		return cid
 	end
 	S.cachedComID = nil
@@ -473,6 +474,9 @@ local function triggerAbility(slotKey)
 		return false
 	end
 
+	if teamNumParam(S.myTeamID, "moba_respawn_frame", 0) > (spGetGameFrame() or 0) then
+		return true
+	end
 	flashTile(slotKey)
 
 	if slotKey == "Q" or slotKey == "W" then
@@ -903,7 +907,8 @@ local function drawTooltipCard(anchorX, anchorY, title, badge, costStr, costCol,
 	local lineH = 13.5 * s
 	local hasFooter = footer and footer ~= ""
 	local tipH = (38 + #lines * 13.5 + (hasFooter and 18 or 6)) * s
-	local x1 = mathMax(12 * s, mathMin(S.vsx - tipW - 12 * s, anchorX - tipW * 0.5))
+	-- The dock has already been positioned clear of corner minimaps.
+	local x1 = mathMax(S.dock[1], mathMin(S.dock[3] - tipW, anchorX - tipW * 0.5))
 	local y1 = anchorY
 	local x2 = x1 + tipW
 	local y2 = y1 + tipH
@@ -981,8 +986,8 @@ local MOBA_KEYBIND_SPECS = {
 	{ key = "p", sc = "sc_p", action = "moba_shop_toggle", slot = "P" },
 }
 
-local function canFireMobaAction()
-	if not S.mobaEnabled or S.isSpec then
+local function canFireMobaAction(slot)
+	if not S.mobaEnabled or (S.isSpec and slot ~= "P") then
 		return false
 	end
 	if spIsGUIHidden and spIsGUIHidden() then
@@ -1005,7 +1010,7 @@ local function registerMobaActions(selfWidget)
 	for i = 1, #MOBA_KEYBIND_SPECS do
 		local spec = MOBA_KEYBIND_SPECS[i]
 		local handler = function()
-			if not canFireMobaAction() then
+			if not canFireMobaAction(spec.slot) then
 				return false
 			end
 			if spec.slot == "P" then
@@ -1187,8 +1192,9 @@ function UI.drawVitalsSection(ctx)
 
 	local classLabel = cls and stringUpper(cls.name) or (ctx.isSpec and "SPECTATING" or "PICK CLASS")
 	UI.setCol(cls and classCol or C.goldBright, cls and 0.96 or (0.72 + 0.28 * ctx.pulse))
-	fittedText(classLabel, bx1, dockY2 - 14 * s, 8.8 * s, bw - (ctx.inFountain and 44 * s or 0), "vo")
-	if ctx.inFountain then
+	local atFountain = ctx.inFountain and ctx.isAlive
+	fittedText(classLabel, bx1, dockY2 - 14 * s, 8.8 * s, bw - (atFountain and 44 * s or 0), "vo")
+	if atFountain then
 		UI.setCol(C.emerald)
 		glText("FOUNTAIN", bx2, dockY2 - 14 * s, 7.2 * s, "rvo")
 	end
@@ -1209,6 +1215,7 @@ function UI.drawVitalsSection(ctx)
 	end
 	UI.setCol(C.text)
 	local hpText = ctx.isAlive and (tostring(ctx.hp) .. " / " .. tostring(ctx.maxHp))
+		or (ctx.respawnSeconds > 0 and ("RESPAWN IN " .. ctx.respawnSeconds .. "s"))
 		or (ctx.curFrame <= 0 and "PREPARING" or "RESPAWNING")
 	glText(hpText, (bx1 + bx2) * 0.5, (hpY1 + hpY2) * 0.5, 8.4 * s, "cvo")
 
@@ -1356,7 +1363,7 @@ function UI.drawAbilitiesSection(ctx)
 		elseif isHover then
 			borderCol = C.goldBright
 			borderW = 1.6
-		elseif not ab.locked and ab.cdRem <= 0.05 and not oom then
+		elseif ctx.isAlive and not ab.locked and ab.cdRem <= 0.05 and not oom then
 			borderCol = { ab.accent[1], ab.accent[2], ab.accent[3], 0.72 }
 		end
 
@@ -1384,7 +1391,7 @@ function UI.drawAbilitiesSection(ctx)
 			glRect(tx1 + 1, sweepY2 - 1.2 * s, tx2 - 1, sweepY2)
 			UI.setCol(C.text)
 			glText(ab.cdRem < 5.0 and stringFormat("%.1f", ab.cdRem) or (tostring(mathCeil(ab.cdRem)) .. "s"), (tx1 + tx2) * 0.5, (tileY1 + tileY2) * 0.5, 13.5 * s, "cvo")
-		elseif oom then
+		elseif oom or ctx.respawnSeconds > 0 then
 			UI.chamferBox(tx1 + 1, tileY1 + 1, tx2 - 1, tileY2 - 1, 3 * s, 3 * s, 3 * s, 3 * s, C.oomOverlay, nil)
 		end
 
@@ -1430,7 +1437,11 @@ function UI.drawAbilitiesSection(ctx)
 				costHdr, costColHdr = "Free  |  " .. stringFormat("%.0fs Channel", CFG.recallChannelSeconds or 6.0), C.emerald
 			end
 			local footer, footerCol
-			if ab.locked then
+			if ctx.isSpec then
+				footer, footerCol = "Spectating", C.muted
+			elseif ctx.respawnSeconds > 0 then
+				footer, footerCol = "Respawning in " .. ctx.respawnSeconds .. "s", C.muted
+			elseif ab.locked then
 				footer = (ab.key == "R") and ("Locked — Unlocks at Commander Level " .. tostring(unlockLvl)) or "Select a Champion Class above to unlock"
 				footerCol = C.red
 			elseif ab.cdRem > 0.05 then
@@ -1890,7 +1901,8 @@ function widget:DrawScreen()
 	local cls = CFG.classes[classId]
 	local classCol = (cls and cls.color) or C.slateBorder
 	local level = mathMax(1, mathMin(10, mathFloor(teamNumParam(myTeamID, "moba_com_level", 1) + 0.5)))
-	local inFountain = teamNumParam(myTeamID, "moba_in_fountain", 0) == 1
+	local respawnSeconds = mathCeil((teamNumParam(myTeamID, "moba_respawn_frame", 0) - curFrame) / SIM_FPS)
+	local inFountain = teamNumParam(myTeamID, "moba_in_fountain", 0) == 1 or respawnSeconds > 0
 	local ownedItems = parseItemsList(teamStrParam(myTeamID, "moba_items"))
 	S.level = level
 	S.inFountain = inFountain
@@ -1913,7 +1925,7 @@ function widget:DrawScreen()
 		local m = spGetTeamResources(myTeamID, "metal")
 		gold = mathMax(0, mathFloor(tonumber(m) or 0))
 		local e, eMax = spGetTeamResources(myTeamID, "energy")
-		mana = mathMax(0, mathFloor((tonumber(e) or 0) + 0.5))
+		mana = mathMax(0, mathFloor(tonumber(e) or 0))
 		manaMax = mathMax(1, mathFloor((tonumber(eMax) or 1000) + 0.5))
 	end
 	S.mana = mana
@@ -1991,6 +2003,7 @@ function widget:DrawScreen()
 		xp = mathMax(0, teamNumParam(myTeamID, "moba_com_xp", 0)),
 		xpNext = mathMax(0, teamNumParam(myTeamID, "moba_com_xp_next", 0)),
 		inFountain = inFountain,
+		respawnSeconds = respawnSeconds,
 		cdQFrame = teamNumParam(myTeamID, "moba_cd_q_frame", 0),
 		cdWFrame = teamNumParam(myTeamID, "moba_cd_w_frame", 0),
 		cdRFrame = teamNumParam(myTeamID, "moba_cd_r_frame", 0),
@@ -2148,7 +2161,7 @@ function widget:MousePress(mx, my, button)
 end
 
 function widget:KeyPress(key, mods, isRepeat)
-	if not S.mobaEnabled or S.isSpec or isRepeat then
+	if not S.mobaEnabled or isRepeat then
 		return false
 	end
 	if spIsGUIHidden and spIsGUIHidden() then
@@ -2178,6 +2191,8 @@ function widget:KeyPress(key, mods, isRepeat)
 			WG.MobaShop.toggle()
 			return true
 		end
+		return false
+	elseif S.isSpec then
 		return false
 	elseif key == 113 or key == 81 then -- Q/q
 		return triggerAbility("Q")

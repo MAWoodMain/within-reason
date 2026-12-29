@@ -70,7 +70,7 @@ local SUPER_AURA_RADIUS = 380
 local BARON_MINION_RADIUS = 650
 
 local WAVE_SCALE_INTERVAL_FRAMES = 180 * SIM_FPS -- every 3 minutes
-local WAVE_SCALE_MAX_TIERS = 10
+local WAVE_SCALE_MAX_TIERS = 20
 local WAVE_SCALE_HP_PER_TIER = 0.11
 local WAVE_SCALE_DMG_PER_TIER = 0.09
 
@@ -509,8 +509,11 @@ local function scheduleWave(curFrame)
 	if tier > WAVE_SCALE_MAX_TIERS then
 		tier = WAVE_SCALE_MAX_TIERS
 	end
-	local hpMult = 1.0 + tier * WAVE_SCALE_HP_PER_TIER
-	local dmgMult = 1.0 + tier * WAVE_SCALE_DMG_PER_TIER
+	-- After champions reach full builds, keep late pushes competitive.
+	-- Starting after 30 minutes each new tier counts twice, capped at 60 minutes.
+	local strength = tier + mathMax(0, tier - 10)
+	local hpMult = 1.0 + strength * WAVE_SCALE_HP_PER_TIER
+	local dmgMult = 1.0 + strength * WAVE_SCALE_DMG_PER_TIER
 	local cannonWave = shouldSpawnCannon(curFrame, waveNumber)
 
 	for side = 0, 1 do
@@ -781,17 +784,19 @@ local function updateTurretLocks(curFrame)
 	for i = 1, #lockedTurrets do
 		local turretID = lockedTurrets[i]
 		local targetID = turretLock[turretID]
-		local expired = (curFrame >= (turretLockUntil[turretID] or 0))
-		if expired or not isUnitAlive(turretID) or not isUnitAlive(targetID) then
-			turretLock[turretID] = nil
-			turretLockUntil[turretID] = nil
-		else
+		local alive = isUnitAlive(turretID)
+		local expired = not alive or not isUnitAlive(targetID) or curFrame >= (turretLockUntil[turretID] or 0)
+		if not expired then
 			local tx, _, tz = spGetUnitPosition(turretID)
 			local ax, _, az = spGetUnitPosition(targetID)
-			if not tx or not ax or distSq2D(tx, tz, ax, az) > maxSq then
-				turretLock[turretID] = nil
-				turretLockUntil[turretID] = nil
-			end
+			expired = not tx or not ax or distSq2D(tx, tz, ax, az) > maxSq
+		end
+		if expired then
+			-- SetUnitTarget(..., false, true) overrides automatic weapon targeting
+			-- until explicitly cleared, even when the Lua priority lock is gone.
+			if alive then spSetUnitTarget(turretID, nil) end
+			turretLock[turretID] = nil
+			turretLockUntil[turretID] = nil
 		end
 	end
 end

@@ -101,11 +101,10 @@ return {
 			role = "Frontline Bruiser",
 			color = { 0.86, 0.66, 0.24 },
 			description = "Heavily armored brawler with massive durability, passive HP regen, and close-quarters control.",
-			statSummary = "+22% Max HP, +25 HP/s, +5% Damage, -5% Range",
+			statSummary = "+18% Max HP, +16 HP/s, -5% Range",
 			stats = {
-				healthMult = 1.22,
-				hpRegenFlat = 25,
-				damageMult = 1.05,
+				healthMult = 1.18,
+				hpRegenFlat = 16,
 				rangeMult = 0.95,
 				speedMult = 1.00,
 			},
@@ -230,12 +229,11 @@ return {
 			role = "Duelist",
 			color = { 1.0, 0.26, 0.36 },
 			description = "Chase wounded targets and finish them with a close-range strike.",
-			statSummary = "+15% Speed, +10% Damage, -30% Range, -6% Max HP",
+			statSummary = "+15% Speed, +10% Damage, -25% Range",
 			stats = {
 				speedMult = 1.15,
 				damageMult = 1.10,
-				rangeMult = 0.70,
-				healthMult = 0.94,
+				rangeMult = 0.75,
 			},
 			abilities = {
 				q = {
@@ -247,9 +245,9 @@ return {
 					kind = "aoe_damage",
 					damage = 280,
 					levelScale = 0.12,
-					radius = 225,
+					radius = 260,
 					missingHpBonus = 1.0,
-					description = "Deal 280 (+12%/lvl) damage within 225, plus 1% for each 1% HP the target is missing.",
+					description = "Deal 280 (+12%/lvl) damage within 260, plus 1% for each 1% HP the target is missing.",
 				},
 				w = {
 					id = "blood_rush",
@@ -320,11 +318,11 @@ return {
 			role = "Field Leader",
 			color = { 1.0, 0.82, 0.32 },
 			description = "Lead a coordinated attack and recover health by fighting in the crowd.",
-			statSummary = "+14% Max HP, +12 HP/s, -20% Range",
+			statSummary = "+16% Max HP, +12 HP/s, -16% Range",
 			stats = {
-				healthMult = 1.14,
+				healthMult = 1.16,
 				hpRegenFlat = 12,
-				rangeMult = 0.80,
+				rangeMult = 0.84,
 			},
 			abilities = {
 				q = {
@@ -490,7 +488,7 @@ return {
 			category = "offense",
 			color = { 0.86, 0.18, 0.38 },
 			summary = "+14% Weapon Damage, 14% Lifesteal",
-			description = "Heal for 14% of damage dealt to enemies and jungle monsters. Healing from a single hit is capped at 15% of max HP.",
+			description = "Heal for 14% of damage dealt, or 7% against lane minions. Healing per hit is capped at 15% of max HP.",
 			stats = {
 				damageBonus = 0.14,
 				lifestealPct = 0.14,
@@ -595,10 +593,10 @@ return {
 			consumable = false,
 			category = "defense",
 			color = { 0.28, 0.88, 0.65 },
-			summary = "+18 HP/s regeneration",
-			description = "Repair 9 HP every half second, including during combat. Extra kits add the same regeneration.",
+			summary = "+14 HP/s regeneration",
+			description = "Repair 7 HP every half second, including during combat. Extra kits add the same regeneration.",
 			stats = {
-				hpRegenFlat = 18,
+				hpRegenFlat = 14,
 			},
 		},
 

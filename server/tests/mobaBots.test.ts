@@ -12,6 +12,7 @@ const match = `
   local function noop() end
   local m = {
     active = true,
+    allyTeamBySide = {[0]=0, [1]=1},
     layout = { sides = {
       [0] = { fountain = {x = 0.1, z = 0.1} },
       [1] = { fountain = {x = 0.9, z = 0.9} },
@@ -39,6 +40,7 @@ const match = `
     end,
     GetTeamUnits = function(t) return {t} end,
     GetUnitTeam = function(id) return id end,
+    GetUnitLosState = function() return {los=true} end,
     GetUnitPosition = function(id) return 3000 + (id - 1) * distance, 0, 3000 end,
     GetUnitHealth = function(id) return id == 1 and 1000 or 200, 1000 end,
     GetUnitDirection = function() return facing, 0, 0 end,
@@ -64,8 +66,8 @@ it('casts by class even in a support lane and checks forward impact and blink di
       gadget:GameFrame(frame)
       return casts
     end
-    assert(tick("reaper", 225) == "qw")
-    assert(tick("reaper", 226) == "w")
+    assert(tick("reaper", 260) == "qw")
+    assert(tick("reaper", 261) == "w")
     assert(tick("marshal", 260) == "wq")
     assert(tick("marshal", 261) == "q")
     assert(tick("tempest", 340, -1) == "")
@@ -151,7 +153,6 @@ it('ignores an undetected ward even within the usual commander decloak distance'
     distance = 50
     CMD.ATTACK = 20
     UnitDefNames = {zzz_moba_ward = {id=2}}
-    m.allyTeamBySide = {[0]=0}
     m.IsCommander = function(id) return id == 1 end
     Spring.GetUnitDefID = function(id) return id end
     Spring.GetUnitIsCloaked = function(id) return id == 2 end
@@ -162,5 +163,132 @@ it('ignores an undetected ward even within the usual commander decloak distance'
     revealed = true
     gadget:GameFrame(31)
     assert(lastOrder == CMD.ATTACK and casts == "")
+  `);
+});
+
+it('requires current team sight to aim spells or attack a non-cloaked champion', () => {
+  runLuaFixture(match + `
+    level = cfg.dgunUnlockLevel
+    local spotted = false
+    m.allyTeamBySide[0] = 7
+    Spring.GetUnitLosState = function(id, ally)
+      assert(id == 2 and ally == 7)
+      return {radar=true, typed=true, los=spotted}
+    end
+    local position = Spring.GetUnitPosition
+    Spring.GetUnitPosition = function(id)
+      assert(id ~= 2 or spotted, "enemy coordinates leaked through fog")
+      return position(id)
+    end
+    loadGadget("bot_ai")
+    gadget:GameFrame(16)
+    assert(lastOrder == nil and casts == "")
+    spotted = true
+    gadget:GameFrame(31)
+    assert(lastOrder == CMD.MANUALFIRE)
+    spotted, lastOrder = false, nil
+    gadget:GameFrame(46)
+    assert(lastOrder == nil and casts == "")
+  `);
+});
+
+it('only roams toward a jungler gank target while an ally can see it', () => {
+  runLuaFixture(match + `
+    m.layout.firstJungleSeconds = 0
+    local spotted = false
+    distance = 1300
+    CMD.MOVE = 10
+    Spring.GetTeamList = function() return {1,2} end
+    Spring.GetModOptions = function() return {moba_mode=1, moba_team_lanes="1:jungle"} end
+    Spring.GetUnitsInCylinder = function() return {1} end
+    Spring.GetUnitIsCloaked = function(id) return id == 2 end
+    Spring.GetUnitLosState = function() return {los=spotted} end
+    Spring.GiveOrderToUnit = function(_, cmd, params)
+      if cmd == CMD.MOVE then lastOrder = params[1] end
+    end
+    loadGadget("bot_ai")
+    gadget:GameFrame(16)
+    assert(lastOrder == nil)
+    spotted = true
+    gadget:GameFrame(31)
+    assert(lastOrder == 4300)
+  `);
+});
+
+it('walks to a known camp instead of tracking or attacking a fogged monster', () => {
+  runLuaFixture(match + `
+    m.layout.firstJungleSeconds = 0
+    m.layout.jungleCamps = {{id="blue_blue", side=0, x=3400/8192, z=3000/8192}}
+    local spotted = false
+    CMD.MOVE, CMD.ATTACK = 10, 20
+    Spring.GetGaiaTeamID = function() return 2 end
+    Spring.GetUnitDefID = function(id) return id end
+    Spring.GetModOptions = function() return {moba_mode=1, moba_team_lanes="1:jungle"} end
+    Spring.GetUnitLosState = function() return {los=spotted} end
+    Spring.GiveOrderToUnit = function(_, cmd, params) lastOrder = {cmd, params[1]} end
+    loadGadget("bot_ai")
+    gadget:GameFrame(16)
+    assert(lastOrder[1] == CMD.MOVE and lastOrder[2] == 3400 and casts == "")
+    spotted = true
+    gadget:GameFrame(31)
+    assert(lastOrder[1] == CMD.ATTACK and lastOrder[2] == 2)
+  `);
+});
+
+const siege = match + `
+  CMD.MOVE, CMD.ATTACK = 10, 20
+  m.turretMeta = {[2]={side=1}}
+  m.IsCommander = function(id) return id == 1 end
+  m.IsLaneMinion = function(id) return id >= 3 end
+  m.layout.sides[1].nexus = {x=5000/8192, z=3000/8192}
+  local wave, towerX, towerZ, destination = {}, 3600, 3000, nil
+  m.layout.sides[0].nexus = {x=800/8192, z=3000/8192}
+  Spring.GetGameFrame = function() return frame end
+  Spring.GetUnitTeam = function(id) return id == 2 and 2 or 1 end
+  Spring.GetUnitPosition = function(id)
+    if id == 2 then return towerX, 0, towerZ end
+    return 3000, 0, 3000
+  end
+  Spring.GetUnitHealth = function(id) return wave[id-2] or 1200, 1200 end
+  Spring.GetUnitsInCylinder = function(x,z,r)
+    if x == towerX and z == towerZ then
+      local ids = {}
+      for i=1,#wave do ids[i] = 2+i end
+      return ids
+    end
+    if (towerX-3000)^2 + (towerZ-3000)^2 <= r*r then return {1,2} end
+    return {1}
+  end
+  Spring.GiveOrderToUnit = function(_,cmd,params) lastOrder, destination = cmd, params end
+  loadGadget("bot_ai")
+  local function tick(...)
+    wave, lastOrder, destination = {...}, nil, nil
+    frame = frame + 15
+    gadget:GameFrame(frame)
+    return lastOrder
+  end
+`;
+
+it('pushes with durable minions, disengages on low cover and backs off under turret fire', () => {
+  runLuaFixture(siege + `
+    assert(tick(340,340,340) == CMD.ATTACK)
+    assert(tick(560,560) == CMD.ATTACK)
+    assert(tick(1200) == CMD.ATTACK)
+    assert(tick(550) == CMD.MOVE)
+    assert(tick(3200) == CMD.ATTACK)
+    gadget:UnitDamaged(1,1,1,300,false,1,1,2,2,2)
+    assert(tick(3200) == CMD.MOVE)
+    frame = frame + 105
+    assert(tick(3200) == CMD.ATTACK)
+  `);
+});
+
+it('ignores off-path turrets and waits for a wave at a blocking turret', () => {
+  runLuaFixture(siege + `
+    towerX, towerZ = 3000, 3820
+    assert(tick() == CMD.MOVE and destination[1] == 5000)
+    towerX, towerZ = 3770, 3000
+    for i=1,12 do assert(tick() == nil) end
+    assert(tick(1200) == CMD.ATTACK)
   `);
 });

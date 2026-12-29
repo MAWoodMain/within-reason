@@ -2,6 +2,13 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 00:42 UTC — MOBA team fights and tower pushes
+<!-- balance -->
+- Juggernaut gives up some health, regeneration and attack power. Reaper and Marshal gain health and reach, and Cull hits a wider area.
+- Field Kit restores 14 HP per second. Nano-Siphon heals half as much against lane minions. Barriers now reduce Ember Lance damage, and leveling up no longer resets the wait to cloak.
+- Bots respect fog of war and push alongside healthy siege minions. Turrets stop healing between attacks and release targets when their attention expires. Waves keep gaining strength past 30 minutes.
+- Check your respawn timer while shopping. The HUD shows spendable mana and more accurate objective timers, skips duplicate tower alerts and shows victory right away. Spectators can browse the shop with P.
+
 ## 2026-12-29 00:31 UTC — A new Fountain Shop for MOBA
 <!-- feature -->
 - Press P to browse 16 illustrated items. Filter by category, see your champion's recommended gear or right-click an item to pin it for comparison.

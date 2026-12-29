@@ -5,6 +5,7 @@ return {
 		buildtime = 1000,
 		canrepeat = false,
 		capturable = false,
+		idleautoheal = 0,
 		collisionvolumeoffsets = "0 92 0",
 		collisionvolumescales = "112 185 112",
 		collisionvolumetype = "CylY",

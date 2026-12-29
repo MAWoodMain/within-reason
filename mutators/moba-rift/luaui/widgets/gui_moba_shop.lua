@@ -47,7 +47,7 @@ local sx, sy, scale, vsx, vsy
 local mouseX, mouseY
 local open = false
 local filter, preview, pinned = "All", nil, nil
-local team, spectator, inFountain, gold, champion
+local team, spectator, inFountain, gold, champion, respawnSeconds
 local slots, counts, recommended
 local cards, tabs, inventory, tradeButton, closeButton, clearPin
 local feedback, feedbackColor, feedbackUntil
@@ -198,7 +198,9 @@ local function refreshState()
 		filter, selectedSlot, pendingSale = "All", nil, nil
 	end
 	spectator = Spring.GetSpectatingState() or not team or team < 0
-	inFountain = param("moba_in_fountain") == 1
+	-- The shop accepts trades throughout respawn, even before the next fountain tick.
+	respawnSeconds = math.ceil(((param("moba_respawn_frame") or 0) - Spring.GetGameFrame()) / 30)
+	inFountain = param("moba_in_fountain") == 1 or respawnSeconds > 0
 	gold = spectator and 0 or floor(Spring.GetTeamResources(team, "metal") or 0)
 	slots, counts = {}, {}
 	for id in string.gmatch(param("moba_items") or "", "[^,]+") do
@@ -253,6 +255,9 @@ local function header()
 	diamond(26, 24, 5, C.gold)
 	text("FOUNTAIN SHOP", 45, 24, 16.5, C.text)
 	local status = spectator and "Spectator" or (inFountain and "At fountain" or "In lane   /   B to recall")
+	if not spectator and respawnSeconds > 0 then
+		status = "Respawning in " .. respawnSeconds .. "s"
+	end
 	local statusColor = spectator and C.muted or (inFountain and C.mint or C.gold)
 	text(status, 223, 24, 11.5, statusColor)
 	if not spectator then

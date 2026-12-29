@@ -246,7 +246,7 @@ function gadget:GameFrame(frame)
         sight = Spring.GetUnitSensorRadius(unit, "los")
     elseif frame == 900 then
         local extra = Spring.GetUnitHealth(commander(10)) - baseHealing
-        assert(math.abs(extra - 9) < 1, "Field Kit healing per tick: " .. extra)
+        assert(math.abs(extra - 7) < 1, "Field Kit healing per tick: " .. extra)
     elseif frame == 915 then
         local unit = commander(10)
         assert(rule("items") == table.concat(loadout, ","), "shop inventory " .. rule("items"))

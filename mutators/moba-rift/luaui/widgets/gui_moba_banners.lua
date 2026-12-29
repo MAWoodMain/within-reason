@@ -91,6 +91,7 @@ local startTimer
 local bannerQueue = {}
 local activeBanner = nil
 local lastBannerKeyTime = {}
+local matchEnded = false
 
 local pollAccum = 0
 local prevState = {
@@ -146,6 +147,12 @@ local function accentForBanner(kind, side)
 end
 
 local function queueBanner(kind, title, subtitle, side, dedupKey)
+	if matchEnded then return end
+	if kind == "victory" then
+		-- Never delay the result behind the last team fight or a tower fall.
+		matchEnded = true
+		activeBanner, bannerQueue = nil, {}
+	end
 	local now = getNow()
 	kind = tostring(kind or "info")
 	title = stringUpper(tostring(title or ""))
@@ -186,7 +193,11 @@ local function OnMobaBanner(kind, title, subtitle, side)
 	elseif kind == "baron" then
 		dedupKey = "baron:" .. tostring(side or -1)
 	elseif kind == "turret" then
-		dedupKey = "turret:" .. tostring(side or -1) .. ":" .. stringUpper(tostring(title or ""))
+		-- Suppress the generic polling fallback for this side while preserving
+		-- separate detailed banners if two different towers fall together.
+		local fallbackKey = "turret:" .. tostring(side or -1)
+		lastBannerKeyTime[fallbackKey] = getNow()
+		dedupKey = fallbackKey .. ":" .. stringUpper(tostring(title or ""))
 	elseif kind == "herald" then
 		dedupKey = "herald"
 	elseif kind == "levelup" then
@@ -216,7 +227,7 @@ local function pollGameRulesParams(curFrame)
 	local isSpec = Spring.GetSpectatingState and select(1, Spring.GetSpectatingState()) == true
 	local myTeamID = (not isSpec) and (Spring.GetMyTeamID and Spring.GetMyTeamID() or (Spring.GetLocalTeamID and Spring.GetLocalTeamID())) or nil
 	local myLevel = (myTeamID and myTeamID >= 0 and Spring.GetTeamRulesParam)
-		and (tonumber(Spring.GetTeamRulesParam(myTeamID, "moba_com_level")) or 1)
+		and (tonumber(Spring.GetTeamRulesParam(myTeamID, "moba_com_level") or 1) or 1)
 		or 1
 
 	if not prevState.initialized then
@@ -264,10 +275,11 @@ local function pollGameRulesParams(curFrame)
 		if old == 0 and val > curFrame then
 			local title = SIDE_NAMES[info.side] .. " " .. LANE_NAMES[info.lane] .. " INHIBITOR DESTROYED"
 			local attackerSide = (info.side == 0) and 1 or 0
+			local remaining = mathCeil((val - curFrame) / SIM_FPS)
 			queueBanner(
 				"inhibitor",
 				title,
-				"Super Minions Deploying · Respawns in 5:00",
+				stringFormat("Super Minions Deploying · Respawns in %d:%02d", math.floor(remaining / 60), remaining % 60),
 				attackerSide,
 				"inhibitor:" .. title
 			)
@@ -615,7 +627,7 @@ function widget:Update(dt)
 end
 
 function widget:DrawScreen()
-	if not vsx or not vsy or vsx <= 0 or vsy <= 0 then
+	if not vsx or not vsy or vsx <= 0 or vsy <= 0 or (Spring.IsGUIHidden and Spring.IsGUIHidden()) then
 		return
 	end
 
@@ -628,7 +640,7 @@ function widget:DrawScreen()
 	end
 
 	local isSpec = select(1, spGetSpectatingState())
-	if not isSpec then
+	if not isSpec and not matchEnded then
 		local myTeamID = spGetLocalTeamID()
 		if myTeamID and myTeamID >= 0 then
 			local respawnFrame = tonumber(spGetTeamRulesParam(myTeamID, "moba_respawn_frame") or 0) or 0

@@ -127,10 +127,8 @@ local function teamNumParam(teamID, key, defaultVal)
 end
 
 local function formatClock(seconds)
-	if seconds < 0 then
-		seconds = 0
-	end
-	local total = mathFloor(seconds + 0.0001)
+	-- A live buff or an upcoming spawn always has at least one frame left.
+	local total = mathCeil(mathMax(0, seconds))
 	local mins = mathFloor(total / 60)
 	local secs = total % 60
 	return stringFormat("%d:%02d", mins, secs)
@@ -766,7 +764,7 @@ function widget:DrawScreen()
 			local m = spGetTeamResources(myTeamID, "metal")
 			gold = mathMax(0, mathFloor(tonumber(m) or 0))
 			local e, eMax = spGetTeamResources(myTeamID, "energy")
-			mana = mathMax(0, mathFloor((tonumber(e) or 0) + 0.5))
+			mana = mathMax(0, mathFloor(tonumber(e) or 0))
 			manaMax = mathMax(0, mathFloor((tonumber(eMax) or 0) + 0.5))
 		end
 

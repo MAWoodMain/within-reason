@@ -5,7 +5,7 @@ function gadget:GetInfo()
 		author = "Within Reason",
 		date = "2026",
 		license = "GNU GPL, v2 or later",
-		layer = 25,
+		layer = -1, -- add Ember Lance to the hit before champion barriers (layer 0)
 		enabled = true,
 	}
 end
@@ -99,7 +99,7 @@ local state = {
 	appliedManaBonus = {}, -- [teamID] = number
 	cloakAppliedUnits = {}, -- [unitID] = true
 	teamCloakDisabled = {}, -- [teamID] = boolean
-	lastCombatFrame = {}, -- [unitID] = frame
+	lastCombatFrame = {}, -- [teamID] = frame. The next level spawns before the old unit dies.
 	aiPendingRespawnBuy = {}, -- [teamID] = true
 	applyInvocationCount = 0,
 }
@@ -526,7 +526,7 @@ local function applyCloakStateToUnit(unitID, teamID, agg, curFrame)
 		if spSetUnitStealth then
 			pcall(spSetUnitStealth, unitID, true)
 		end
-		local lastHit = state.lastCombatFrame[unitID] or -9999
+		local lastHit = state.lastCombatFrame[teamID] or -9999
 		local outOfCombat = (curFrame - lastHit) >= CONST.CLOAK_COMBAT_DELAY_FRAMES
 		local disabled = state.teamCloakDisabled[teamID] == true
 		local inFountain = inFountainOrDead(teamID)
@@ -1054,19 +1054,19 @@ function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weap
 
 	-- Combat breaks Phantom Cloak stealth for both victim and attacker Commanders
 	if isVisibleTeam(unitTeam) and state.cloakAppliedUnits[unitID] then
-		state.lastCombatFrame[unitID] = curFrame
+		state.lastCombatFrame[unitTeam] = curFrame
 		if spSetUnitCloak then
 			pcall(spSetUnitCloak, unitID, 0)
 		end
 	end
 	if attackerID and isVisibleTeam(attackerTeam) and state.cloakAppliedUnits[attackerID] then
-		state.lastCombatFrame[attackerID] = curFrame
+		state.lastCombatFrame[attackerTeam] = curFrame
 		if spSetUnitCloak then
 			pcall(spSetUnitCloak, attackerID, 0)
 		end
 	end
 
-	-- Nano-Siphon (vampiric_siphon) 15% Lifesteal on non-paralyzer enemy/neutral hits
+	-- Nano-Siphon lifesteal on non-paralyzer enemy/neutral hits
 	if paralyzer or not attackerID or attackerID == unitID then
 		return
 	end
@@ -1098,7 +1098,9 @@ function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weap
 		local hp, maxHp = spGetUnitHealth(attackerID)
 		if hp and maxHp and maxHp > 0 and hp < maxHp then
 			local perHitCap = mathMax(CONST.LIFESTEAL_MIN_CAP, maxHp * CONST.LIFESTEAL_MAX_FRAC_PER_HIT)
-			local heal = mathMin(damage * agg.lifesteal, perHitCap)
+			local target = UnitDefs[unitDefID]
+			local laneMinion = target and target.customParams and target.customParams.moba_minion_type
+			local heal = mathMin(damage * agg.lifesteal * (laneMinion and 0.5 or 1), perHitCap)
 			if heal > 0.1 then
 				pcall(spSetUnitHealth, attackerID, mathMin(maxHp, hp + heal))
 			end
@@ -1110,15 +1112,17 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerD
 	if not state.active then
 		return
 	end
-	state.lastCombatFrame[unitID] = nil
 	state.cloakAppliedUnits[unitID] = nil
 
 	if not isVisibleTeam(unitTeam) or isEvolvingUnit(unitID) then
 		return
 	end
 	local ud = unitDefID and UnitDefs and UnitDefs[unitDefID]
-	if isCommanderUnitDef(ud) and isAiTeam(unitTeam) then
-		state.aiPendingRespawnBuy[unitTeam] = true
+	if isCommanderUnitDef(ud) then
+		state.lastCombatFrame[unitTeam] = nil
+		if isAiTeam(unitTeam) then
+			state.aiPendingRespawnBuy[unitTeam] = true
+		end
 	end
 end
 
@@ -1150,7 +1154,7 @@ function gadget:GameFrame(frame)
 			local comID = findLivingCommander(tid)
 
 			if comID then
-				-- Titan Plating passive HP regeneration (+18 HP/s = +9 HP per 0.5s)
+				-- Passive regeneration from Titan Plating and Field Kit
 				if agg.hpRegen > 0 and spGetUnitHealth and spSetUnitHealth then
 					local hp, maxHp = spGetUnitHealth(comID)
 					if hp and maxHp and maxHp > 0 and hp < maxHp then
