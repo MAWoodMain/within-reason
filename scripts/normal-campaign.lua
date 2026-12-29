@@ -19,6 +19,7 @@ end
 
 local config = VFS.Include("luarules/configs/zzz_normal_campaign.lua")
 local roster = {
+    pelagic = {"zzz_pelagic_commander", "zzz_pelagic_mex", "zzz_pelagic_solar", "zzz_pelagic_yard", "zzz_pelagic_sandcrab", "zzz_pelagic_mudskipper"},
     dust = {"zzz_column_marshal", "zzz_column_base_mex", "zzz_column_base_solar", "zzz_column_motor_pool", "zzz_dust_technical", "zzz_dust_scorpion"},
     order = {"zzz_votive_commander", "zzz_votive_mex", "zzz_votive_solar", "zzz_votive_arsenal", "zzz_votive_courier", "zzz_votive_pilgrim"},
     armada = {"armcom", "armmex", "armsolar", "armvp", "armfav", "armstump"},
@@ -27,6 +28,15 @@ local roster = {
 }
 local sides, contact, done = {}
 local order = Spring.GiveOrderToUnit
+
+function gadget:Initialize()
+    -- The lobby faction gadget only registers extra commanders for humans.
+    -- The campaign's second seat is NullAI. Set its test choice before the
+    -- normal BAR spawn, then check the actual single commander in start().
+    if config.away == "dust" or config.away == "order" then
+        Spring.SetTeamRulesParam(1, "startUnit", UnitDefNames[roster[config.away][1]].id)
+    end
+end
 
 local function log(fmt, ...)
     Spring.Echo("WR_FACTIONS ground " .. string.format(fmt, ...))
@@ -107,6 +117,7 @@ function gadget:UnitFinished(id, defID, team)
     if def.name == s.plant then
         s.factory, s.start = id, Spring.GetGameFrame()/fps
     elseif def.name == s.scout or def.name == s.tank then
+        if def.name == s.tank and not s.firstTank then s.firstTank = Spring.GetGameFrame()/fps end
         s.count = s.count+1
         s.metal = s.metal + def.metalCost
         s.army[id] = {lane=(s.count-1)%7-3}
@@ -139,6 +150,10 @@ local function advance(s, enemy, time)
         if not config.flank then order(s.factory, -scout, {}, {}) end
         -- Shift adds five at a time. Queue more than the commander can assist.
         for i=1,50 do order(s.factory, -tank, {}, {"shift"}) end
+        -- Map restrictions can silently reject orders even with a visible button.
+        local queue = Spring.GetFactoryCommands(s.factory, 2)
+        local nextTank = queue[config.flank and 1 or 2]
+        assert(nextTank and nextTank.id == -tank, "factory rejected " .. s.tank)
         order(s.com, CMD.GUARD, {s.factory}, {"shift"})
     end
 
@@ -182,8 +197,9 @@ local function finish(result)
     done = true
     for team=0,1 do
         local s = sides[team]
-        assert(s and s.start and s.count >= 2, "incomplete production team " .. team)
-        log("team=%d side=%s x=%d factory=%.1f built=%d metal=%d losses=%d",team,s.name,s.x,s.start,s.count,s.metal,s.losses)
+        assert(s and s.start and s.firstTank and s.count >= 2, "incomplete production team " .. team)
+        log("team=%d side=%s x=%d factory=%.1f built=%d metal=%d losses=%d firstTank=%.1f",
+            team,s.name,s.x,s.start,s.count,s.metal,s.losses,s.firstTank)
     end
     assert(contact, "no enemy damage")
     log("t=%.1f contact=%.1f result=%s",Spring.GetGameFrame()/fps,contact,result)

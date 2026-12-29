@@ -4,8 +4,10 @@
 // Two-client deployment: --starts=siege|glasswake|scav|t2|t3|t4|sea.
 // Comparative trials: --matchups, --openings, --pushes, --dogfights, --raids or --broadsides.
 // Air trials: --interceptors or --escort. Full matches: --campaign [--reverse] [--ajax] [--late] or --barb.
-// All-pairs combat: --normal-arena [--seed=N].
-// Ground matches: --normal-campaign <dust|order|armada|cortex> <armada|cortex|legion> [--reverse] [--late] [--flank] [--comet] [--seed=N].
+// Pelagic production and abilities: --pelagic. Combat: --pelagic-air or --pelagic-naval [--seed=N].
+// Append --pelagic to a deployment, Quick Start, grid or classic check to select The Harbourmaster.
+// All-pairs combat: --normal-arena [--pelagic] [--seed=N].
+// Ground matches: --normal-campaign <dust|order|armada|cortex|pelagic> <armada|cortex|legion|dust|order> [--reverse] [--late] [--flank] [--comet] [--seed=N].
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,26 +47,32 @@ const scenario = [...columnOnly, 'roster', 'sea', 'air', 'combat', 'strategy', '
 const args = process.argv.slice(2);
 const arena = args[0] === '--normal-arena';
 const normal = args[0] === '--normal-campaign';
-const factions = {dust: 'Dust Column', order: 'The Order of the Last Toll', armada: 'Armada', cortex: 'Cortex', legion: 'Legion'};
+const pelagic = args.includes('--pelagic');
+const mechanics = pelagic && args.length === 1;
+const naval = args[0] === '--pelagic-naval';
+const airTrial = args[0] === '--pelagic-air';
+const factions = {pelagic: 'The Pelagic Assembly', dust: 'Dust Column', order: 'The Order of the Last Toll', armada: 'Armada', cortex: 'Cortex', legion: 'Legion'};
 const [home, away] = normal ? args.splice(1, 2) : [];
-const seed = normal || arena ? args.find(arg => arg.startsWith('--seed='))?.slice(7) ?? '1' : undefined;
-if (normal && (!Object.hasOwn(factions, home) || home === away || !['armada', 'cortex', 'legion'].includes(away) ||
+const seed = normal || arena || naval ? args.find(arg => arg.startsWith('--seed='))?.slice(7) ?? '1' : undefined;
+if (normal && (!Object.hasOwn(factions, home) || home === away || !(home === 'pelagic' ? Object.hasOwn(factions, away) : ['armada', 'cortex', 'legion'].includes(away)) ||
     !/^[1-9]\d{0,8}$/.test(seed))) throw new Error('Invalid ground match sides or seed');
-if (arena && !/^[1-9]\d{0,8}$/.test(seed)) throw new Error('Invalid arena seed');
-const trial = ['normal-arena', 'normal-campaign', 'quick-start', 'quick-sea', 'quick-combined', 'quick-preview', 'quick-discount', 'matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));
+if ((arena || naval) && !/^[1-9]\d{0,8}$/.test(seed)) throw new Error('Invalid arena seed');
+const trial = ['pelagic-naval', 'pelagic-air', 'normal-arena', 'normal-campaign', 'quick-start', 'quick-sea', 'quick-combined', 'quick-preview', 'quick-discount', 'matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));
 const pushes = trial === 'pushes';
 const both = !!deployment || quickStart || process.argv.includes('--both') || trial === 'openings' || pushes;
 const balance = process.argv.includes('--balance');
 const votive = !!trial || both || balance || process.argv.includes('--votive');
-const sea = deployment === 'sea' || quickSea || trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
+const sea = naval || mechanics || deployment === 'sea' || quickSea || trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
 const campaign = trial === 'campaign';
 const match = normal || campaign || trial === 'barb';
 const flags = deployment ? ['--starts=' + deployment]
+  : naval ? ['--pelagic-naval', '--seed=' + seed]
   : arena ? ['--normal-arena', '--seed=' + seed]
   : normal ? ['--normal-campaign', '--reverse', '--comet', '--late', '--flank', '--seed=' + seed]
   : campaign ? ['--campaign', '--reverse', '--ajax', '--late']
   : trial ? ['--' + trial]
   : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
+if (mechanics || arena || deployment || quickStart || preview || ['grid', 'classic'].includes(scenario)) flags.push('--pelagic');
 if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length ||
     (votive && columnOnly.includes(scenario)) || (multiple && args.length !== 1) || ((both || balance) && args.includes('--votive')) ||
     (scenario && (both || balance)) || (balance && (both || picker)) || (!votive && ['fleet', 'psions'].includes(scenario)) ||
@@ -74,7 +82,10 @@ if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length
 const classic = scenario === 'classic';
 const graphical = preview || scenario === 'grid' || classic;
 const observer = { focus: 'duels', solar: 'opening', classic: 'grid' }[scenario] ?? scenario;
-const observerFile = deployment ? 'verify-faction-starts.lua'
+const observerFile = mechanics ? 'verify-pelagic.lua'
+  : naval ? 'verify-pelagic-naval.lua'
+  : airTrial ? 'verify-votive-dogfights.lua'
+  : deployment ? 'verify-faction-starts.lua'
   : preview ? 'verify-faction-quick-preview.lua'
   : quickStart ? 'verify-faction-quick-start.lua'
   : arena ? 'verify-votive-matchups.lua'
@@ -103,8 +114,15 @@ for (const name of ['AI', 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpa
 }
 
 const mutatorsDirs = [path.join(root, 'mutators')];
-const unitIds = classic || quickStart ? CUSTOM_FACTIONS.map(f => f.commander) : votive ? ['zzz_votive_commander'] : [];
-if (!classic && !quickStart && (!votive || both || normal || (trial && !match))) unitIds.push('zzz_column_marshal');
+const allPacks = classic || quickStart || preview || naval || airTrial || home === 'pelagic' || (pelagic && !mechanics);
+const unitIds = allPacks ? CUSTOM_FACTIONS.map(f => f.commander) : [];
+if (!allPacks) {
+  if (mechanics) unitIds.push('zzz_pelagic_commander');
+  else {
+    if (votive) unitIds.push('zzz_votive_commander');
+    if (!votive || both || normal || (trial && !match)) unitIds.push('zzz_column_marshal');
+  }
+}
 if (multiple) {
   // Exercise two registrations in this process only. The fixture never enters the real catalog.
   const commander = 'zzz_fixture_commander';
@@ -173,15 +191,16 @@ end`),
   {
     path: graphical ? 'luaui/widgets/zzz_verify_grid.lua' : 'luarules/gadgets/zzz_verify_factions.lua',
     data: Buffer.from(`local scenario = "${deployment ?? scenario ?? trial ?? 'start'}"\n` +
+      `local pelagic = ${pelagic}\n` +
       (trial === 'matchups' || arena ? `local arenaSeed = ${arena ? seed : 'nil'}\n` : '') +
       fs.readFileSync(new URL(observerFile, import.meta.url), 'utf8')),
   },
 ]);
 fs.writeFileSync(path.join(games, 'test.sdz'), testArchive);
 
-const bot = (scenario || votive) && trial !== 'barb' ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
-const first = quickStart || preview ? 'Armada' : picker || multiple ? 'Cortex' : votive ? 'The Order of the Last Toll' : 'Dust Column';
-const sides = normal ? [factions[home], factions[away]] : scenario || balance || (trial && !both) ? [first, match ? 'Legion' : 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
+const bot = (mechanics || scenario || votive) && trial !== 'barb' ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
+const first = mechanics || (pelagic && graphical && !preview) ? factions.pelagic : quickStart || preview ? 'Armada' : picker || multiple ? 'Cortex' : votive ? 'The Order of the Last Toll' : 'Dust Column';
+const sides = normal ? [factions[home], factions[away]] : mechanics || scenario || balance || (trial && !both) ? [first, match ? 'Legion' : 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
 if (both) sides.push(quickStart ? 'Armada' : 'Dust Column');
 const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
 if (multiple) sides.push('Fixture');
@@ -240,7 +259,7 @@ const script = deployment ? deploymentScript() : `[GAME]{
   GameType=WR Factions Test 1;
   MapName=${comet ? 'Comet Catcher Remake 1.8' : sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=${preview ? 2 : 3};
-  ${normal || arena ? 'FixedRNGSeed=' + seed + ';' : quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
+  ${normal || arena || naval ? 'FixedRNGSeed=' + seed + ';' : airTrial || quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=${port};
@@ -267,11 +286,11 @@ async function run(profile, game) {
   ].join('\n'));
   const child = spawn(path.join(engine, graphical ? 'spring' : 'spring-headless'), [
     '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
-  ], { cwd: profile, stdio: 'ignore', timeout: arena ? 900000 : match ? 360000 : graphical || trial || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
+  ], { cwd: profile, stdio: 'ignore', timeout: arena ? 900000 : naval ? 600000 : match ? 360000 : graphical || trial || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');
-  const errors = /(?:\bError\b.*(?:zzz_(?:wr_faction|wr_buildmenu|column|verify_grid|verify_factions|dust_|votive)|gui_factionpicker|gui_quick_start|game_quick_start)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for|(?:missing|failed to load|could not load|not found).*zzz_votive_|zzz_votive_.*(?:missing|not found))/i;
+  const errors = /(?:\bError\b.*(?:zzz_(?:wr_faction|wr_buildmenu|column|verify_grid|verify_factions|dust_|votive|pelagic)|gui_factionpicker|gui_quick_start|game_quick_start)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for|(?:missing|failed to load|could not load|not found).*zzz_(?:votive|pelagic)_|zzz_(?:votive|pelagic)_.*(?:missing|not found))/i;
   for (const line of output.split('\n')) {
     if (line.includes('WR_FACTIONS ') || (deployment && line.includes('[zzz_tier_start]')) || errors.test(line)) console.log(line);
   }
@@ -280,10 +299,10 @@ async function run(profile, game) {
     const files = fs.existsSync(shots) ? fs.readdirSync(shots).filter(file =>
       /\.png$/i.test(file) && fs.statSync(path.join(shots, file)).size > 0) : [];
     console.log('Screenshots', files.map(file => path.join(shots, file)));
-    if (files.length < 4) throw new Error('Missing grid screenshots. See ' + log);
+    if (files.length < (preview ? 5 : 4)) throw new Error('Missing grid screenshots. See ' + log);
   }
   const click = multiple ? (profile === dir ? 'Dust Column' : 'Fixture')
-    : both && picker ? (profile === dir ? 'The Order of the Last Toll' : 'Dust Column') : null;
+    : both && picker ? (profile === dir ? (pelagic ? factions.pelagic : factions.order) : factions.dust) : null;
   if (balance && (output.match(/WR_FACTIONS .*dps\/100m=/g) ?? []).length !== 7) {
     throw new Error(`Missing combat results. See ${log}`);
   }

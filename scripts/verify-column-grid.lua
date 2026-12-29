@@ -3,6 +3,25 @@ function widget:GetInfo()
     return {name = "WR grid verifier", layer = 100, enabled = true}
 end
 
+-- Both amphibious yards and airfields use the same Tender. Exercise that
+-- builder via the yard, including its advanced production menu.
+local plan = pelagic and {
+    commander = "zzz_pelagic_commander",
+    opening = {"zzz_pelagic_yard", "zzz_pelagic_air", "zzz_pelagic_mex", "zzz_pelagic_solar"},
+    units = {"zzz_pelagic_tender", "zzz_pelagic_sandcrab", "zzz_pelagic_mudskipper"},
+    production = {"zzz_pelagic_air", "zzz_pelagic_yard", "zzz_pelagic_advanced", "zzz_pelagic_air2"},
+    economy = {"zzz_pelagic_mex", "zzz_pelagic_converter", "zzz_pelagic_storage", "zzz_pelagic_wind", "zzz_pelagic_solar"},
+} or {
+    commander = "zzz_column_marshal",
+    opening = {"zzz_column_barracks", "zzz_column_motor_pool", "zzz_column_airstrip",
+               "zzz_column_base_mex", "zzz_column_base_solar"},
+    units = {"zzz_column_worker", "zzz_dust_rebel", "zzz_dust_rpg_trooper"},
+    production = {"zzz_column_motor_pool", "zzz_column_barracks", "zzz_column_airstrip",
+                  "zzz_column_arsenal", "zzz_column_aerodrome"},
+    economy = {"zzz_column_base_mex", "zzz_column_strat_still", "zzz_column_base_depot",
+               "zzz_column_base_wind", "zzz_column_base_solar"},
+}
+
 local stage, ready, ticks, done = 1, 0, 0, false
 local team, selected, placed
 local function step(nextStage, delay)
@@ -42,9 +61,8 @@ local function checkClassic(expected)
     Spring.Echo("WR_FACTIONS classic " .. stage .. " " .. table.concat(visible, " "))
     for _, name in ipairs(expected) do assert(found[name], "missing command " .. name) end
     if stage == 2 or stage == 6 then
-        local first = {"base_mex", "strat_still", "base_depot", "base_wind", "base_solar"}
-        for i, name in ipairs(first) do
-            assert(visible[i] == "zzz_column_" .. name, "wrong economy slot " .. i)
+        for i, name in ipairs(plan.economy) do
+            assert(visible[i] == name, "wrong economy slot " .. i)
         end
     end
     if stage == 2 then
@@ -117,8 +135,6 @@ local function checkGrid(expected)
     return found[expected[1]]
 end
 
-local opening = {"zzz_column_barracks", "zzz_column_motor_pool", "zzz_column_airstrip",
-                 "zzz_column_base_mex", "zzz_column_base_solar"}
 local function update()
     local frame = Spring.GetGameFrame()
     if frame > 2400 then error("timed out") end
@@ -126,43 +142,42 @@ local function update()
     if frame < math.max(ready, 60) or ticks < 4 then return end
     if stage == 1 then
         team = Spring.GetMyTeamID()
-        selectComplete("zzz_column_marshal")
+        selectComplete(plan.commander)
     elseif stage == 2 then
-        local def = checkGrid(opening)
+        local def = checkGrid(plan.opening)
         Spring.SendCommands("screenshot png")
         local x, _, z = Spring.GetUnitPosition(selected)
         local pos = {x + 128, Spring.GetGroundHeight(x + 128, z), z, 0}
-        assert(Spring.TestBuildOrder(def, unpack(pos)) > 0, "barracks placement blocked")
+        assert(Spring.TestBuildOrder(def, unpack(pos)) > 0, "first factory placement blocked")
         Spring.GiveOrder(-def, pos, {})
         step(3, 15)
     elseif stage == 3 then
-        selectComplete("zzz_column_barracks")
+        selectComplete(plan.opening[1])
     elseif stage == 4 then
         Spring.SendCommands("screenshot png")
-        local def = checkGrid({"zzz_column_worker", "zzz_dust_rebel", "zzz_dust_rpg_trooper"})
+        local def = checkGrid(plan.units)
         Spring.GiveOrder(-def, {}, {})
         step(5, 15)
     elseif stage == 5 then
-        selectComplete("zzz_column_worker")
+        selectComplete(plan.units[1])
     elseif stage == 6 then
-        checkGrid(opening)
+        checkGrid(plan.opening)
         Spring.SendCommands("screenshot png")
         step(7, 30)
     elseif stage == 7 then
         if scenario == "classic" then
-            selectComplete("zzz_column_marshal")
+            selectComplete(plan.commander)
             step(11, 30)
             return
         end
         WG.gridmenu.setCurrentCategory(BAR.I18N("ui.buildMenu.category_production"))
         step(8, 30)
     elseif stage == 11 then
-        checkGrid(opening)
-        selectComplete("zzz_column_worker")
+        checkGrid(plan.opening)
+        selectComplete(plan.units[1])
         step(8, 30)
     elseif stage == 8 then
-        placed = checkGrid({"zzz_column_motor_pool", "zzz_column_barracks", "zzz_column_airstrip",
-                            "zzz_column_arsenal", "zzz_column_aerodrome"})
+        placed = checkGrid(plan.production)
         Spring.SendCommands("screenshot png")
         step(9, 30)
     elseif stage == 9 then
@@ -175,14 +190,14 @@ local function update()
                 return
             end
         end
-        error("motor pool placement blocked")
+        error("second factory placement blocked")
     elseif stage == 10 then
         for _, id in ipairs(Spring.GetTeamUnitsByDefs(team, placed)) do
             if (select(5, Spring.GetUnitHealth(id)) or 0) > 0 then
                 local reports = assert(WG.WR_BugReport, "missing F9 reporter").getRecentErrors()
                 for _, msg in ipairs(reports) do
-                    assert(not msg:find("zzz_dust_", 1, true) and not msg:find("zzz_column_", 1, true),
-                        "Dust Column reported an error: " .. msg)
+                    assert(not msg:find("zzz_dust_", 1, true) and not msg:find("zzz_column_", 1, true)
+                        and not msg:find("zzz_pelagic_", 1, true), "Faction reported an error " .. msg)
                 end
                 Spring.Echo("WR_FACTIONS F9 notifications " .. #reports)
                 Spring.Echo("WR_FACTIONS PASS")

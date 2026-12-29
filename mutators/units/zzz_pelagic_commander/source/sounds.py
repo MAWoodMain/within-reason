@@ -179,7 +179,8 @@ def weapons():
     for _ in range(24):
         delay = cue.random.uniform(.04, .58)
         cue.jet(delay, 340, 5170, .017, .09 * (1-delay))
-    cue.save(weapon=True, echo=.112)
+    # Recoil resolves impact sounds directly under sounds/ in headless mode.
+    cue.save(echo=.112)
 
 
 if __name__ == '__main__':

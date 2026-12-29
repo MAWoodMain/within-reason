@@ -116,7 +116,7 @@ mount(scout, "lamp", "SURFACE", {
     beamtime = 0.12, thickness = 1.15, rgbcolor = "0.2 0.9 1", weaponvelocity = 960,
     areaofeffect = 8, impactonly = true, tolerance = 10000,
     explosiongenerator = "custom:laserhit-small-blue", soundstart = "zzz_pelagic_beam",
-    damage = { default = 29, vtol = 0, subs = 0 },
+    damage = { default = 33, vtol = 0, subs = 0 },
 })
 torpedo(scout, 230, 1.8, 53)
 
@@ -149,7 +149,7 @@ salvo.hightrajectory, salvo.accuracy, salvo.burst, salvo.burstrate = 1, 115, 2, 
 torpedo(siege, 685, 6.5, 491)
 
 local heavy = crawler("hammerhead", 2, "weapon", "HABOT5", "48 46 48", 1050, 14700, 19400, 6880, 46, 475, 485)
-gun(heavy, "Compression ram", 450, 2.4, 650, 79, 565)
+gun(heavy, "Compression ram", 450, 2.0, 650, 79, 725)
 torpedo(heavy, 505, 2.8, 510)
 
 local dread = crawler("dreadnought", 3, "weapon", "HOVER7", "74 60 100", 4900, 94500, 127000, 19300, 31, 245, 565)

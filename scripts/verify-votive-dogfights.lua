@@ -1,10 +1,10 @@
--- npm run verify:factions -- --dogfights (or --interceptors)
+-- npm run verify:factions -- --dogfights (or --interceptors or --pelagic-air)
 -- Full Metal Plate, Order vs Cortex NullAI, both commander packs enabled.
 -- Two mirrored pairs per opponent, with tight then wide lines. In the
 -- interceptor trial, repeat both Legion T2 matchups at three more distances.
 -- All sorties are independent and use natural acquisition and weapon tracking.
 function gadget:GetInfo()
-    return {name = "Last Toll fighter trials", layer = 500, enabled = true}
+    return {name = "Faction fighter trials", layer = 500, enabled = true}
 end
 
 local fps = Game.gameSpeed
@@ -24,17 +24,27 @@ local function opponents(order, names, distances)
         end
     end
 end
-if not focused then
-    opponents("zzz_votive_swift", {"zzz_column_air_thorn", "armfig", "corveng", "legfig"}, {1760})
+if scenario == "pelagic-air" then
+    opponents("zzz_pelagic_ray", {"zzz_column_air_thorn", "zzz_votive_swift", "armfig", "corveng", "legfig"},
+        {1240, 2320})
+    opponents("zzz_pelagic_osprey", {"zzz_column_air_needle", "zzz_votive_seraph", "armhawk", "corvamp",
+        "legafigdef", "legvenator"}, {1240, 2320})
+else
+    if not focused then
+        opponents("zzz_votive_swift", {"zzz_column_air_thorn", "armfig", "corveng", "legfig"}, {1760})
+    end
+    opponents("zzz_votive_seraph", {"zzz_column_air_needle", "armhawk", "corvamp"}, {1760})
+    opponents("zzz_votive_seraph", {"legafigdef", "legvenator"}, focused and {1760, 1240, 2320, 2800} or {1760})
 end
-opponents("zzz_votive_seraph", {"zzz_column_air_needle", "armhawk", "corvamp"}, {1760})
-opponents("zzz_votive_seraph", {"legafigdef", "legvenator"}, focused and {1760, 1240, 2320, 2800} or {1760})
 
 local duration, pause = 16 * fps, 3 * fps
 local deadline = 11 * fps + #sorties * (duration + pause)
 if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(frame)
-        if frame == 1 then Spring.SendCommands("setminspeed 20", "setmaxspeed 20") end
+        if frame == 1 then
+            local speed = scenario == "pelagic-air" and 80 or 20
+            Spring.SendCommands("setmaxspeed "..speed, "setminspeed "..speed)
+        end
         if frame >= deadline or Spring.GetGameRulesParam("wr_dogfights_done") then
             Spring.SendCommands("quitforce")
         end
@@ -150,7 +160,7 @@ local function score()
     log("dogfight %02d %dx%s(%dm) vs %dx%s(%dm) firstHit=%.2f/%.2fs alive=%d/%d retained=%.1f%%/%.1f%% delta=%+.1fpp%s",
         trial, #order.ids, match[1], order.metal, #rival.ids, match[2], rival.metal,
         order.first or -1, rival.first or -1, left, right, a * 100, b * 100, delta,
-        focused and string.format(" distance=%d spacing=%d dir=%d", sortie.distance, sortie.spacing, sortie.direction) or "")
+        string.format(" distance=%d spacing=%d dir=%d", sortie.distance, sortie.spacing, sortie.direction))
     assert(order.first or rival.first, "no fighter contact in trial " .. trial)
     match.score = match.score + delta
     if delta > 0 then match.wins = match.wins + 1 end

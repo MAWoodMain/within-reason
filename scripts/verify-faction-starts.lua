@@ -1,4 +1,7 @@
 -- Two human defenders choose different sides before BAR spawns the commanders.
+local firstCommander = pelagic and "zzz_pelagic_commander" or "zzz_votive_commander"
+local firstSide = pelagic and "The Pelagic Assembly" or "The Order of the Last Toll"
+
 function gadget:GetInfo()
     return { name = "Verify faction deployment", layer = 19, enabled = true }
 end
@@ -9,7 +12,7 @@ if not gadgetHandler:IsSyncedCode() then
         if sent or Spring.GetGameFrame() > 0 then return end
         sent = true
         local click = VFS.Include("luarules/configs/zzz_verify_picker.lua")
-        local ok, err = pcall(click, "The Order of the Last Toll", "Dust Column", UnitDefNames.zzz_votive_commander)
+        local ok, err = pcall(click, firstSide, "Dust Column", UnitDefNames[firstCommander])
         if not ok then Spring.Echo("WR_FACTIONS FAIL picker", err) end
     end
     function gadget:GameFrame(frame)
@@ -55,7 +58,15 @@ local function check(team, prefix, commander, gantry, units)
     assert(count == 1, "expected one commander")
     requireUnit(team, prefix .. commander)
     if not units then return end
-    for _, suffix in ipairs(units) do requireUnit(team, prefix .. suffix) end
+    for _, suffix in ipairs(units) do
+        local id = requireUnit(team, prefix .. suffix)
+        -- The Assembly shares its factories and economy between land and
+        -- sea. Names alone would also pass after a landlocked fallback.
+        if prefix == "zzz_pelagic_" then
+            local x, _, z = Spring.GetUnitPosition(id)
+            assert((Spring.GetGroundHeight(x, z) < 0) == (scenario == "sea"), "wrong terrain for " .. suffix)
+        end
+    end
     if scenario == "t4" then
         requireUnit(team, "zzz_eco_t4_singularity_reactor")
         local apex = requireUnit(team, "zzz_eco_t3_constructor")
@@ -89,13 +100,25 @@ local function verify()
         order = {"arsenal", "forge", "prelate", "basilica"}
         dust = {"barracks", "arsenal", "engineer", "foundry"}
     end
-    check(0, "zzz_votive_", "commander", "basilica", order)
+    if pelagic then
+        local assembly
+        if scenario == "t2" or scenario == "sea" then
+            assembly = {"yard", "advanced", "architect", "fusion", "refinery", "storage", "nano"}
+        elseif scenario == "t3" then
+            assembly = {"air", "air2", "gantry", "architect", "fusion", "refinery"}
+        elseif scenario == "scav" or scenario == "t4" then
+            assembly = {"yard", "advanced", "gantry", "architect"}
+        end
+        check(0, "zzz_pelagic_", "commander", "gantry", assembly)
+    else
+        check(0, "zzz_votive_", "commander", "basilica", order)
+    end
     check(1, "zzz_column_", "marshal", "foundry", dust)
 end
 
 function gadget:GameFrame(frame)
     if frame == 1 and scenario == "sea" then
-        offshore(requireUnit(0, "zzz_votive_commander"))
+        offshore(requireUnit(0, firstCommander))
         offshore(requireUnit(1, "zzz_column_marshal"))
     elseif frame == 100 then
         local ok, err = pcall(verify)
