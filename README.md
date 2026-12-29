@@ -21,7 +21,8 @@
 </p>
 
 <p>
-  <a href="#-seven-ways-to-play">Features</a> &nbsp;•&nbsp;
+  <a href="#-seven-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
+  <a href="#special-features">Special Features</a> &nbsp;•&nbsp;
   <a href="#custom-factions">Custom Factions</a> &nbsp;•&nbsp;
   <a href="#solo-and-co-op-pve">Solo &amp; Co-op PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
@@ -55,6 +56,29 @@
 
 ---
 
+## Special Features
+
+These features work with stock BAR clients. Select a feature to see how to use it.
+
+| Feature | What Within Reason adds |
+| :--- | :--- |
+| **⚔️ [Custom factions](#custom-factions)** | Field Dust Column and The Order of the Last Toll alongside stock armies, each with its own commander and build tree. |
+| **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
+| **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
+| **✏️ [Start zone editor](#start-zone-editor)** | Draw a deployment area around a ridge or coastline with a freehand lasso. |
+| **🌋 [Water and lava planner](#water-and-lava-planner)** | Preview floods, tides and unit routes before committing to a map setup. |
+| **💾 [Server presets](#server-presets)** | Save the map, start zones, bots, game rules and custom units together for the next lobby. |
+| **⏪ [Replay resume](#time-travel-replay-resume)** | Take control of a recorded game at a chosen moment, with friends or bots filling the commander slots. |
+| **🆘 [PvE support](#solo-and-co-op-pve)** | Spend personal support charges in [Hell Raptors](#hell-raptors), vote between waves in [Glasswake](#glasswake) or earn shared salvage in [Scavenger Siege](#scavenger-siege). |
+| **💥 [Tower Defense sabotage](#tower-defense-versus)** | Spend metal between waves to send extra enemies down a rival’s lane. |
+| **📊 [Match history](#match-history)** | Browse games you played or watched on this server and inspect scoreboards and charts by mode. |
+| **💬 [In-game reports](#in-game-reports)** | Send feedback from the battlefield with match context attached. |
+| **🏠 [Self-hosted lobbies](#custom-multiplayer-lobby)** | Let several groups prepare games at once and run matches in parallel when server slots are available. |
+| **🚀 [Browser launch](#join-a-match)** | Launch or rejoin from a web lobby. The launcher fetches missing maps and custom match content in an isolated cache. |
+| **🖥️ [Desktop profiles](#desktop-beta)** | Keep separate game settings for modes such as Tower Defense and MOBA. |
+
+---
+
 ## Custom Factions
 
 Bring **Dust Column** and **The Order of the Last Toll** into the same Standard match alongside Armada, Cortex and optional Legion. Each has its own commander, factories and build tree.
@@ -75,14 +99,38 @@ To keep Dust Column troops exclusive to their faction, leave the separate **Dust
 ## 🖥️ Web Lobby Showcase
 
 ### Custom Multiplayer Lobby
-Create a lobby in one click (starts on a default map — browse and switch maps inside the lobby), paint custom or official polygon startboxes, tune `ModOptions` and per-unit mutators, and balance teams with humans, spectators, or `BARb` bots.
+
+Use **Create lobby → Standard** to open a room on your [own server](#-quick-start-docker--host). Several groups can set up rooms at once. Check the lobby browser for available game servers before starting a match.
+
+Choose a map, draw start zones, tune the rules and add `BARb` bots to fill open slots. Give a friend editor permissions to share setup duties. Spectators can join while the match is running.
 
 <p align="center">
   <img src="docs/images/webui-custom-lobby.png" alt="Within Reason Standard Lobby with Supreme Isthmus startbox editor and 4v4 roster" width="100%" />
 </p>
 
+### Custom units and buildings
+
+In a Standard lobby, open **Game Rules & ModOptions → Manage Custom Units**. Enable a group or search for a single unit. For example, enable **Prism Vanguard** and open **Options** to change its cost, choose T1 or T2 factories, or let commanders build it directly.
+
+### Tier Start
+
+In **Game Rules & ModOptions → Tier Start**, choose **T2**, **T3** or **T4** and set **Economy Scale** from 0.5× to 3×. Selecting T4 enables its required economy buildings. Choose **Bots**, **Vehicles** or **Air** on your player slot, or leave it on **Auto**. **Sea** is available at T2 only. Turn Tier Start off to use [custom factions](#custom-factions).
+
+### Start zone editor
+
+Select a team in the Standard lobby’s map panel. Drag on the map to draw a rectangle, or hold **Shift** and drag to trace a custom boundary. Repeat for the other teams. Where available, **Official Map Layouts** gives you a starting point.
+
+### Water and lava planner
+
+Open **Water / Lava** beside the Standard lobby map. Scrub through the tide to see which starts flood, then check whether your units can still cross. Anyone can preview changes privately. Only the host or an editor can select **Apply to Lobby**.
+
+### Server presets
+
+Under **Game Rules & ModOptions → Server Presets**, choose **Save Preset**, name the setup and click **Save Current Setup**. In a later lobby, select the saved name and click **Apply Preset**. Use **Import Chobby JSON** to bring in existing BAR lobby presets.
+
 ### Time-Travel Replay Resume
-Pure-TypeScript `.sdfz` analysis powers a live **Battle Activity Chart**, **2D Tactical Minimap** with build/combat/ping trails, and **Synchronized Chat & Event Feed** with one-click `Jump -15s` buttons so your group can pick the exact turning point of any match.
+
+Choose **Create lobby → Resume Replay** and upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link. Find a battle on the activity chart, check the tactical minimap and use **Jump -15s** in the event feed to rewind before the action. Assign the commander slots to friends or `BARb` bots and play from that point.
 
 <p align="center">
   <img src="docs/images/webui-replay-resume.png" alt="Within Reason Replay Resume Lobby with activity graph, 2D tactical minimap, and synchronized events" width="100%" />
@@ -437,6 +485,16 @@ Claim a player slot and click **Mark Ready**, or join as a spectator. When the h
 
 ---
 
+## Match history
+
+Sign in and open **Match history** in the lobby browser. Filter by mode and select a game you played or watched. Available details depend on the match. For example, a Standard scoreboard can show how many units each team finished, lost and destroyed.
+
+## In-game reports
+
+Press **F9** during a custom match to report a bug, balance issue, interface problem or lag. Describe what happened while the game is still running. For feedback on the whole match, use the optional survey in the lobby after the game.
+
+---
+
 ## 🧪 Automated Tests
 
 ```bash
@@ -474,6 +532,8 @@ npm run verify:telemetry
 | **[HANDOFF.md](HANDOFF.md)** | Current project status and contributor/agent operating conventions |
 
 ## Desktop beta
+
+Open **Settings → Game settings** to use one profile for every match or separate profiles for different modes. For example, change your Tower Defense settings without affecting Standard games. You can also copy your existing BAR settings into a profile.
 
 We recommend a separate Within Reason engine for advanced features. Desktop can install it directly, detect your existing BAR engines or use a folder you choose. The lightweight browser launcher remains supported.
 
