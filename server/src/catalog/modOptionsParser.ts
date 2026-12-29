@@ -1015,6 +1015,14 @@ export function parseLuaModOptions(luaSource: string): {
   return { sections: sortModOptionSections(sections), options };
 }
 
+/** Read static unit definitions for the atlas generator without executing any game code. */
+export function parseUnitTable(luaSource: string): Record<string, unknown> | null {
+  const parser = new LuaTokenParser(tokenizeLua(luaSource));
+  if (!parser.matchIdent('return') || parser.peek()?.value !== '{') return null;
+  const table = parser.parseTable();
+  return Array.isArray(table) ? null : table;
+}
+
 export function parseLuaAiList(luaSource: string): BarAiCatalogEntry[] {
   const tokens = tokenizeLua(luaSource);
   let rawList: unknown = null;
@@ -1073,7 +1081,7 @@ function isValidMd5Hex(md5: string): boolean {
   return /^[a-f0-9]{32}$/i.test(md5);
 }
 
-function parseSdpEntries(rootDir: string, md5: string): SdpFileEntry[] | null {
+export function parseSdpEntries(rootDir: string, md5: string): SdpFileEntry[] | null {
   if (!isValidMd5Hex(md5)) {
     return null;
   }
@@ -1278,13 +1286,17 @@ export function readFileFromSdp(
   return readPoolFile(rootDir, match);
 }
 
-function readPoolFile(rootDir: string, match: SdpFileEntry): string | null {
-  const poolPath = path.join(
+export function poolFilePath(rootDir: string, match: SdpFileEntry): string {
+  return path.join(
     rootDir,
     'pool',
     match.md5Hex.slice(0, 2),
     `${match.md5Hex.slice(2)}.gz`,
   );
+}
+
+function readPoolFile(rootDir: string, match: SdpFileEntry): string | null {
+  const poolPath = poolFilePath(rootDir, match);
   if (!fs.existsSync(poolPath)) {
     return null;
   }
@@ -1907,9 +1919,13 @@ export class ModOptionsCatalogService {
     return dirs;
   }
 
+  resolveDefaultRapidPackage() {
+    return resolveLatestBarRapidVersion(this.getSearchDirs());
+  }
+
   resolveDefaultGameAndEngine(): { engineVersion: string; gameType: string } {
     const engineVersion = detectInstalledEngineVersion(this.barDataDir, this.engineDir);
-    const rapid = resolveLatestBarRapidVersion(this.getSearchDirs());
+    const rapid = this.resolveDefaultRapidPackage();
     return {
       engineVersion,
       gameType: rapid?.gameType ?? DEFAULT_GAME_TYPE,

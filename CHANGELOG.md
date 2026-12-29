@@ -2,6 +2,15 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 01:46 UTC — Browse the Field guide without leaving your room
+<!-- improvement -->
+- Select Field guide beside Copy Link to open a separate window. On Desktop or with pop-ups blocked, minimize the guide and reopen it to pick up where you left off.
+
+## 2026-12-29 01:37 UTC — Explore the armies in the Field guide
+<!-- feature -->
+- Open the Field guide beside your name to turn models in 3D, play their sounds and read stories from each faction.
+- Search units and buildings, follow factory build menus and compare costs and stats for up to four designs side by side.
+
 ## 2026-12-29 01:08 UTC — The story of the Dust Column
 <!-- improvement -->
 - Follow the first convoy across Kharif and plan your first raid in the new illustrated Dust Column guide. Find it under Custom Factions in the project README.
