@@ -29,11 +29,11 @@ plugin preserves the existing policy for the original server.
 
 1. In the Unraid web interface, go to **Plugins → Install Plugin**.
 2. Paste the URL below and click **Install**. This is a commit-pinned build.
-   Unraid runs plugins as root, so [review the installer](https://github.com/MAWoodMain/within-reason/blob/714a9d0dbf19c29e4b7d831925eab7c2c1eebc9c/unraid/within-reason-updater.plg)
+   Unraid runs plugins as root, so [review the installer](https://github.com/MAWoodMain/within-reason/blob/7b6c0a02cb13570eb601f7e001c41e342aedbe0e/unraid/within-reason-updater.plg)
    before installing it.
 
    ```text
-   https://raw.githubusercontent.com/MAWoodMain/within-reason/714a9d0dbf19c29e4b7d831925eab7c2c1eebc9c/unraid/within-reason-updater.plg
+   https://raw.githubusercontent.com/MAWoodMain/within-reason/7b6c0a02cb13570eb601f7e001c41e342aedbe0e/unraid/within-reason-updater.plg
    ```
 
 3. Open **Settings → User Utilities → Within Reason Updater**. Allow up to a
