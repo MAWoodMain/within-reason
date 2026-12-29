@@ -1,3 +1,7 @@
+import {
+  ArchiveIndex, assertPathInside, compareTimestampAsc, sanitizeMatchId, statFileOrNull, writeFileAtomic,
+} from './archiveIndex.js';
+export { sanitizeMatchId } from './archiveIndex.js';
 import { maskArchive } from './maskArchive.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -37,7 +41,6 @@ const TRUNCATION_NOTICE = Buffer.from(
   'utf8',
 );
 
-const MATCH_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$/;
 const SCRIPT_SECRET_LINE_RE =
   /([{\s;]|^)(Password|HostPassword|MyPasswd|Passwd|SpectatorPassword|Secret)(\s*=\s*)([^;\r\n}]*)/gi;
 
@@ -89,6 +92,8 @@ export interface StartMatchSessionInput {
 }
 
 export interface FinalizeMatchInput {
+  /** The early game-over summary can arrive before the replay is closed. */
+  keepRecording?: boolean;
   endedAt?: string;
   durationSec?: number;
   outcome: MatchArchiveOutcome;
@@ -98,11 +103,6 @@ export interface FinalizeMatchInput {
 }
 
 export type MatchArchiveFileKind = 'replay' | 'log' | 'script';
-
-interface MatchArchiveIndexFile {
-  version: 1;
-  matches: Record<string, MatchArchiveMeta>;
-}
 
 function parsePositiveNumber(raw: string | undefined): number | null {
   if (!raw || !raw.trim()) {
@@ -150,24 +150,6 @@ export function resolveArchiveConfig(
   }
 
   return { archiveDir: path.resolve(archiveDir), maxBytes };
-}
-
-export function sanitizeMatchId(matchId: string): string | null {
-  if (typeof matchId !== 'string') {
-    return null;
-  }
-  if (
-    matchId.includes('\0') ||
-    matchId.includes('/') ||
-    matchId.includes('\\') ||
-    matchId.includes('..')
-  ) {
-    return null;
-  }
-  if (!MATCH_ID_RE.test(matchId)) {
-    return null;
-  }
-  return matchId;
 }
 
 export function sanitizeScriptText(rawScript: string): string {
@@ -260,34 +242,6 @@ export async function readTailCapped(
   }
 }
 
-function assertPathInside(parentDir: string, targetPath: string): string {
-  const resolvedParent = path.resolve(parentDir);
-  const resolvedTarget = path.resolve(targetPath);
-  if (!resolvedTarget.startsWith(resolvedParent + path.sep)) {
-    throw new Error(`Path escapes archive directory: ${resolvedTarget}`);
-  }
-  return resolvedTarget;
-}
-
-async function writeFileAtomic(
-  filePath: string,
-  content: string | Buffer,
-): Promise<void> {
-  const dir = path.dirname(filePath);
-  await fs.promises.mkdir(dir, { recursive: true });
-  const tmpPath = path.join(
-    dir,
-    `.${path.basename(filePath)}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`,
-  );
-  try {
-    await fs.promises.writeFile(tmpPath, content, { mode: 0o600, flag: 'wx' });
-    await fs.promises.rename(tmpPath, filePath);
-  } catch (err) {
-    await fs.promises.rm(tmpPath, { force: true }).catch(() => undefined);
-    throw err;
-  }
-}
-
 async function copyFileAtomic(srcPath: string, destPath: string): Promise<void> {
   const dir = path.dirname(destPath);
   await fs.promises.mkdir(dir, { recursive: true });
@@ -303,35 +257,6 @@ async function copyFileAtomic(srcPath: string, destPath: string): Promise<void> 
     await fs.promises.rm(tmpPath, { force: true }).catch(() => undefined);
     throw err;
   }
-}
-
-async function statFileOrNull(filePath: string): Promise<fs.Stats | null> {
-  try {
-    const stat = await fs.promises.stat(filePath);
-    return stat.isFile() ? stat : null;
-  } catch {
-    return null;
-  }
-}
-
-async function computeDirBytes(dirPath: string): Promise<number> {
-  let entries: fs.Dirent[];
-  try {
-    entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  let total = 0;
-  for (const entry of entries) {
-    if (!entry.isFile() || entry.name.includes('.tmp.')) {
-      continue;
-    }
-    const st = await statFileOrNull(path.join(dirPath, entry.name));
-    if (st) {
-      total += st.size;
-    }
-  }
-  return total;
 }
 
 async function appendJsonlLine(
@@ -363,19 +288,6 @@ async function appendJsonlLine(
     prefix + JSON.stringify(record) + '\n',
     'utf8',
   );
-}
-
-function createNullMatchMap(): Record<string, MatchArchiveMeta> {
-  return Object.create(null) as Record<string, MatchArchiveMeta>;
-}
-
-function getMatchEntry(
-  matches: Record<string, MatchArchiveMeta>,
-  matchId: string,
-): MatchArchiveMeta | undefined {
-  return Object.prototype.hasOwnProperty.call(matches, matchId)
-    ? matches[matchId]
-    : undefined;
 }
 
 async function readJsonl<T>(filePath: string): Promise<T[]> {
@@ -488,36 +400,11 @@ function sanitizeTags(rawTags: string[]): string[] {
   return result;
 }
 
-function compareTimestampAsc(aIso: string, bIso: string): number {
-  const aMs = Date.parse(aIso);
-  const bMs = Date.parse(bIso);
-  if (Number.isFinite(aMs) && Number.isFinite(bMs) && aMs !== bMs) {
-    return aMs - bMs;
-  }
-  return aIso < bIso ? -1 : aIso > bIso ? 1 : 0;
-}
-
-function isValidMetaShape(obj: unknown, expectedMatchId: string): obj is MatchArchiveMeta {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-    return false;
-  }
-  const m = obj as Record<string, unknown>;
-  return (
-    m.matchId === expectedMatchId &&
-    typeof m.roomId === 'string' &&
-    typeof m.startedAt === 'string' &&
-    typeof m.gameMode === 'string' &&
-    typeof m.mapName === 'string' &&
-    typeof m.pinned === 'boolean' &&
-    typeof m.outcome === 'object' &&
-    m.outcome !== null
-  );
-}
-
 export class MatchArchiveService {
   readonly archiveDir: string;
   readonly maxBytes: number;
-  private index: MatchArchiveIndexFile | null = null;
+  private index: ArchiveIndex | null = null;
+  private readonly recording = new Set<string>();
   private readonly pendingMasks = new Set<string>();
   private readonly failedMasks = new Set<string>();
   private writeQueue: Promise<void> = Promise.resolve();
@@ -550,119 +437,11 @@ export class MatchArchiveService {
     return { safeId, dir };
   }
 
-  private getIndexPath(): string {
-    return path.join(this.archiveDir, 'index.json');
+  private async ensureLoadedInternal(): Promise<ArchiveIndex> {
+    return this.index ??= await ArchiveIndex.load(this.archiveDir);
   }
 
-  private async persistIndexInternal(index: MatchArchiveIndexFile): Promise<void> {
-    await writeFileAtomic(this.getIndexPath(), JSON.stringify(index, null, 2));
-  }
-
-  private async rebuildIndexInternal(): Promise<MatchArchiveIndexFile> {
-    await fs.promises.mkdir(this.archiveDir, { recursive: true });
-    const entries = await fs.promises.readdir(this.archiveDir, {
-      withFileTypes: true,
-    });
-
-    const matches = createNullMatchMap();
-    for (const entry of entries) {
-      if (!entry.isDirectory()) {
-        continue;
-      }
-      const safeId = sanitizeMatchId(entry.name);
-      if (!safeId) {
-        continue;
-      }
-      const matchDir = assertPathInside(
-        this.archiveDir,
-        path.join(this.archiveDir, safeId),
-      );
-      const metaPath = path.join(matchDir, 'meta.json');
-      try {
-        const raw = await fs.promises.readFile(metaPath, 'utf8');
-        const parsed: unknown = JSON.parse(raw);
-        if (!isValidMetaShape(parsed, safeId)) {
-          continue;
-        }
-        parsed.totalBytes = await computeDirBytes(matchDir);
-        matches[safeId] = parsed;
-      } catch {
-        // Ignore directories with missing or corrupt meta.json
-      }
-    }
-
-    const rebuilt: MatchArchiveIndexFile = { version: 1, matches };
-    await this.persistIndexInternal(rebuilt);
-    this.index = rebuilt;
-    return rebuilt;
-  }
-
-  private async ensureLoadedInternal(): Promise<MatchArchiveIndexFile> {
-    if (this.index) {
-      return this.index;
-    }
-    await fs.promises.mkdir(this.archiveDir, { recursive: true });
-    try {
-      const raw = await fs.promises.readFile(this.getIndexPath(), 'utf8');
-      const parsed: unknown = JSON.parse(raw);
-      if (
-        parsed &&
-        typeof parsed === 'object' &&
-        !Array.isArray(parsed) &&
-        (parsed as Record<string, unknown>).version === 1 &&
-        typeof (parsed as Record<string, unknown>).matches === 'object' &&
-        (parsed as Record<string, unknown>).matches !== null &&
-        !Array.isArray((parsed as Record<string, unknown>).matches)
-      ) {
-        const rawMatches = (parsed as MatchArchiveIndexFile).matches;
-        const validated = createNullMatchMap();
-        let allValid = true;
-        for (const key of Object.keys(rawMatches)) {
-          const val = getMatchEntry(rawMatches, key);
-          const safeId = sanitizeMatchId(key);
-          if (!safeId || !isValidMetaShape(val, safeId)) {
-            allValid = false;
-            break;
-          }
-          validated[safeId] = val;
-        }
-        if (allValid) {
-          this.index = { version: 1, matches: validated };
-          return this.index;
-        }
-      }
-    } catch {
-      // Missing or corrupt index.json -> rebuild below
-    }
-    return this.rebuildIndexInternal();
-  }
-
-  private async writeMetaAndUpdateIndexInternal(
-    matchDir: string,
-    meta: MatchArchiveMeta,
-    index: MatchArchiveIndexFile,
-    persistIndex = true,
-  ): Promise<MatchArchiveMeta> {
-    const metaPath = path.join(matchDir, 'meta.json');
-    await writeFileAtomic(metaPath, JSON.stringify(meta, null, 2));
-    const exactBytes = await computeDirBytes(matchDir);
-    if (exactBytes !== meta.totalBytes) {
-      meta.totalBytes = exactBytes;
-      await writeFileAtomic(metaPath, JSON.stringify(meta, null, 2));
-      const finalBytes = await computeDirBytes(matchDir);
-      if (finalBytes !== meta.totalBytes) {
-        meta.totalBytes = finalBytes;
-        await writeFileAtomic(metaPath, JSON.stringify(meta, null, 2));
-      }
-    }
-    index.matches[meta.matchId] = meta;
-    if (persistIndex) await this.persistIndexInternal(index);
-    return structuredClone(meta);
-  }
-
-  private async enforceRetentionBudgetInternal(
-    index: MatchArchiveIndexFile,
-  ): Promise<void> {
+  private async enforceRetentionBudgetInternal(index: ArchiveIndex): Promise<void> {
     let usedBytes = 0;
     for (const meta of Object.values(index.matches)) {
       usedBytes += meta.totalBytes;
@@ -672,21 +451,8 @@ export class MatchArchiveService {
     }
 
     const targetBytes = Math.floor(this.maxBytes * RETENTION_HYSTERESIS_RATIO);
-    const candidates = Object.values(index.matches)
-      .filter((m) => m.pinned === false && !this.pendingMasks.has(m.matchId))
-      .sort((a, b) => {
-        const aInProgress = a.outcome.status === 'in_progress' ? 1 : 0;
-        const bInProgress = b.outcome.status === 'in_progress' ? 1 : 0;
-        if (aInProgress !== bInProgress) {
-          return aInProgress - bInProgress;
-        }
-        const cmp = compareTimestampAsc(a.startedAt, b.startedAt);
-        if (cmp !== 0) return cmp;
-        return a.matchId < b.matchId ? -1 : a.matchId > b.matchId ? 1 : 0;
-      });
-
     let changed = false;
-    for (const candidate of candidates) {
+    for (const candidate of index.evictionCandidates(this.recording, this.pendingMasks)) {
       if (usedBytes <= targetBytes) {
         break;
       }
@@ -701,8 +467,9 @@ export class MatchArchiveService {
       changed = true;
     }
 
-    if (changed) {
-      await this.persistIndexInternal(index);
+    if (changed) await index.checkpoint();
+    if (usedBytes > this.maxBytes) {
+      console.warn('[Archive] Over budget. Remaining matches are pinned, recording or awaiting review.');
     }
   }
 
@@ -764,7 +531,7 @@ export class MatchArchiveService {
           };
           delete updated.serverDesync;
           delete updated.outcome.detail;
-          await this.writeMetaAndUpdateIndexInternal(dir, updated, index, false);
+          await index.saveMeta(dir, updated, false);
           changed = true;
         } catch {
           failures++;
@@ -772,9 +539,9 @@ export class MatchArchiveService {
       }
       if (changed) {
         try {
-          await this.persistIndexInternal(index);
+          await index.checkpoint();
         } catch (error) {
-          this.index = null; // Reload stale metadata and retry persistence next sweep.
+          this.index = null; // Rebuild the snapshot on the next read.
           throw error;
         }
       }
@@ -790,7 +557,7 @@ export class MatchArchiveService {
 
   async rebuildIndex(): Promise<void> {
     await this.runSerialized(async () => {
-      await this.rebuildIndexInternal();
+      this.index = await ArchiveIndex.load(this.archiveDir);
     });
   }
 
@@ -810,7 +577,7 @@ export class MatchArchiveService {
           : this.generateMatchId(input.gameMode, startedAtDate);
       const { safeId, dir: matchDir } = this.getMatchDir(rawId);
 
-      if (getMatchEntry(index.matches, safeId)) {
+      if (index.matches[safeId]) {
         throw new Error(`Match archive already exists: ${safeId}`);
       }
 
@@ -855,7 +622,9 @@ export class MatchArchiveService {
         hasTelemetry: false,
       };
 
-      return this.writeMetaAndUpdateIndexInternal(matchDir, meta, index);
+      const saved = await index.saveMeta(matchDir, meta);
+      this.recording.add(safeId);
+      return saved;
     });
   }
 
@@ -866,7 +635,7 @@ export class MatchArchiveService {
     return this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
-      const existing = getMatchEntry(index.matches, safeId);
+      const existing = index.matches[safeId];
       if (!existing || existing.identitiesMasked || this.failedMasks.has(safeId)) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
@@ -884,7 +653,7 @@ export class MatchArchiveService {
         clientErrorCount: existing.clientErrorCount + errorLineCount,
       };
 
-      await this.writeMetaAndUpdateIndexInternal(matchDir, updated, index);
+      await index.saveMeta(matchDir, updated);
       return structuredClone(report);
     });
   }
@@ -896,7 +665,7 @@ export class MatchArchiveService {
     await this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
-      const existing = getMatchEntry(index.matches, safeId);
+      const existing = index.matches[safeId];
       if (!existing || existing.identitiesMasked || this.failedMasks.has(safeId)) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
@@ -926,7 +695,7 @@ export class MatchArchiveService {
         outcome: nextOutcome,
       };
 
-      await this.writeMetaAndUpdateIndexInternal(matchDir, updated, index);
+      await index.saveMeta(matchDir, updated, false);
     });
   }
 
@@ -940,7 +709,7 @@ export class MatchArchiveService {
     return this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
-      const existingMeta = getMatchEntry(index.matches, safeId);
+      const existingMeta = index.matches[safeId];
       if (!existingMeta || existingMeta.identitiesMasked || this.failedMasks.has(safeId)) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
@@ -1028,7 +797,7 @@ export class MatchArchiveService {
         avgFunRating,
       };
 
-      await this.writeMetaAndUpdateIndexInternal(matchDir, updatedMeta, index);
+      await index.saveMeta(matchDir, updatedMeta);
 
       const finalSubmission =
         collapsed.find((r) => r.playerName.trim().toLowerCase() === playerKey) ??
@@ -1055,7 +824,7 @@ export class MatchArchiveService {
         return null;
       }
       const index = await this.ensureLoadedInternal();
-      if (!getMatchEntry(index.matches, safeId)) {
+      if (!index.matches[safeId]) {
         return null;
       }
       const { dir: matchDir } = this.getMatchDir(safeId);
@@ -1077,11 +846,14 @@ export class MatchArchiveService {
     return this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
       const { safeId, dir: matchDir } = this.getMatchDir(matchId);
-      const existing = getMatchEntry(index.matches, safeId);
+      const existing = index.matches[safeId];
       if (!existing || existing.identitiesMasked || this.failedMasks.has(safeId)) {
         throw new Error(`Match archive not found: ${safeId}`);
       }
 
+      // Serialisation protects the copy below. Release the session on teardown
+      // even if an I/O error interrupts the final write.
+      if (!input.keepRecording) this.recording.delete(safeId);
       let hasReplay = existing.hasReplay;
       if (input.demoPath) {
         const st = await statFileOrNull(input.demoPath);
@@ -1159,11 +931,7 @@ export class MatchArchiveService {
         serverDesync,
       };
 
-      const saved = await this.writeMetaAndUpdateIndexInternal(
-        matchDir,
-        updated,
-        index,
-      );
+      const saved = await index.saveMeta(matchDir, updated);
       if (this.pendingMasks.has(safeId)) await this.applyMask(safeId);
       await this.enforceRetentionBudgetInternal(index);
       return saved;
@@ -1282,7 +1050,7 @@ export class MatchArchiveService {
         return null;
       }
       const index = await this.ensureLoadedInternal();
-      const meta = getMatchEntry(index.matches, safeId);
+      const meta = index.matches[safeId];
       if (!meta) {
         return null;
       }
@@ -1373,7 +1141,7 @@ export class MatchArchiveService {
 
     const matchDir = await this.runSerialized(async () => {
       const index = await this.ensureLoadedInternal();
-      if (!getMatchEntry(index.matches, safeId)) {
+      if (!index.matches[safeId]) {
         return null;
       }
       return this.getMatchDir(safeId).dir;
@@ -1421,7 +1189,7 @@ export class MatchArchiveService {
         return null;
       }
       const index = await this.ensureLoadedInternal();
-      const existing = getMatchEntry(index.matches, safeId);
+      const existing = index.matches[safeId];
       if (!existing) {
         return null;
       }
@@ -1444,11 +1212,7 @@ export class MatchArchiveService {
         updated.tags = sanitizeTags(patch.tags);
       }
 
-      const saved = await this.writeMetaAndUpdateIndexInternal(
-        matchDir,
-        updated,
-        index,
-      );
+      const saved = await index.saveMeta(matchDir, updated);
       if (wasPinned && !updated.pinned) {
         await this.enforceRetentionBudgetInternal(index);
       }
@@ -1464,7 +1228,7 @@ export class MatchArchiveService {
       }
       const index = await this.ensureLoadedInternal();
       const { dir: matchDir } = this.getMatchDir(safeId);
-      const existsInIndex = Boolean(getMatchEntry(index.matches, safeId));
+      const existsInIndex = Boolean(index.matches[safeId]);
       let existsOnDisk = false;
       try {
         await fs.promises.stat(matchDir);
@@ -1480,9 +1244,10 @@ export class MatchArchiveService {
       if (existsOnDisk) {
         await fs.promises.rm(matchDir, { recursive: true, force: true });
       }
+      this.recording.delete(safeId);
       if (existsInIndex) {
         delete index.matches[safeId];
-        await this.persistIndexInternal(index);
+        await index.checkpoint();
       }
       return true;
     });
@@ -1528,7 +1293,7 @@ export class MatchArchiveService {
       const { dir } = this.getMatchDir(id);
       const marker = path.join(this.archiveDir, '.mask-pending-' + id);
       await writeFileAtomic(marker, '');
-      const meta = getMatchEntry(index.matches, id);
+      const meta = index.matches[id];
       if (!meta) {
         // Already evicted archives need no rewriting. An unindexed directory
         // can still contain private files and must be reviewed instead.
@@ -1538,9 +1303,9 @@ export class MatchArchiveService {
         });
         if (stat) throw new Error('Archive missing from index');
       } else {
-        if (meta.outcome.status === 'in_progress') return;
+        if (this.recording.has(id) || meta.outcome.status === 'in_progress') return;
         const masked = await maskArchive(dir, meta, writeFileAtomic);
-        await this.writeMetaAndUpdateIndexInternal(dir, masked, index);
+        await index.saveMeta(dir, masked);
       }
       await fs.promises.rm(marker, { force: true });
       this.pendingMasks.delete(id);

@@ -1474,6 +1474,7 @@ export class MatchReportingSession {
 
     try {
       await this.archiveService.finalizeMatch(startId, {
+        keepRecording: true,
         serverDesync: this.serverDesync,
         endedAt,
         durationSec,

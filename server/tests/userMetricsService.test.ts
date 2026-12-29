@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { UserMetricsService } from '../src/metrics/userMetricsService.js';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -81,6 +81,53 @@ it('keeps first joins, no-shows, live spectators and early results through teard
   ).toMatchObject({ display_name: 'Cool Player', last_match_at: at });
   s.close();
 });
+it('repairs a rolled-back finish once without replacing joins, links or excluded matches', () => {
+  const dir = mkdtempSync('.metrics-');
+  const db = join(dir, 'metrics.sqlite');
+  let service = new UserMetricsService(db, dir);
+  try {
+    const terminal = { status: 'completed', result: 'victory' } as const;
+    for (const matchId of ['game', 'pending', 'masked', 'mismatch', 'live', 'invalid']) {
+      const metadata = { ...match(), matchId };
+      service.start(metadata);
+      service.join(matchId, 0, 'Cool_Player', at);
+      mkdirSync(join(dir, matchId));
+      writeFileSync(join(dir, matchId, 'meta.json'), JSON.stringify({
+        ...metadata, endedAt: at, durationSec: 80,
+        identitiesMasked: matchId === 'masked',
+        roomId: matchId === 'mismatch' ? 'other' : metadata.roomId,
+        outcome: matchId === 'live' ? { status: 'in_progress' } :
+          matchId === 'invalid' ? { status: 'invalid' } : terminal,
+      }));
+    }
+    service.db.exec(`INSERT INTO history_links SELECT id, 'owner' FROM match_participants
+      WHERE match_id='game' AND actually_joined=1;
+      CREATE TEMP TRIGGER rollback_finish BEFORE UPDATE OF outcome_status ON matches
+      BEGIN SELECT RAISE(ABORT,'test'); END;`);
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      service.finish('game', at, 80, terminal);
+      expect(warning).toHaveBeenCalled();
+    } finally {
+      warning.mockRestore();
+    }
+    expect(service.db.prepare('SELECT * FROM counted_matches').all()).toHaveLength(0);
+    service.close();
+    service = new UserMetricsService(db, dir);
+    service.backfillFromArchive(new Set(['pending']));
+    service.backfillFromArchive(new Set(['pending']));
+    expect(service.db.prepare('SELECT match_id,backfilled,human_player_count FROM counted_matches').all())
+      .toEqual([{ match_id: 'game', backfilled: 0, human_player_count: 1 }]);
+    expect(service.db.prepare(`SELECT joined_at,result,owner FROM match_participants
+      LEFT JOIN history_links ON participant=id WHERE match_id='game' ORDER BY slot_index`).all())
+      .toEqual([{ joined_at: at, result: 'win', owner: 'owner' },
+        { joined_at: null, result: 'no_show', owner: null }]);
+  } finally {
+    service.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it('imports once, skips damaged metadata and persists independently of archives', () => {
   const dir = mkdtempSync('.metrics-');
   try {
