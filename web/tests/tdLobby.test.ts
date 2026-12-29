@@ -355,6 +355,7 @@ describe('Tower Defense Web Lobby UI', () => {
       sabotage.checked = true;
       sabotage.dispatch('change');
     }
+    expect(collectAllText(root)).toContain('2–16 players');
     expect(collectAllText(root)).toContain('last player standing');
     expect(findNodes(root, (node) => node.attrs.name === 'tdLayout')).toHaveLength(0);
     findNodes(root, (node) => node.tagName === 'FORM')[0].dispatch('submit');

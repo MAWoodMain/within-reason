@@ -53,7 +53,7 @@
 | **🔥 [Hell Raptors](#hell-raptors)** | Choose a [faction](#custom-factions), fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
 | **🌊 [Glasswake PvE](#glasswake)** | Build a base with your [faction](#custom-factions) and up to seven friends, vote on relief and destroy the Crown in the final wave. |
 | **🤖 [Scavenger Siege](#scavenger-siege)** | Choose a [faction](#custom-factions) and [starting tier](#tier-start), intercept strikes and defeat bosses. |
-| **🛡️ [Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–4 player Versus. |
+| **🛡️ [Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–16 player Versus. |
 | **🚁 [Reverse Tower Defense](#reverse-tower-defense)** | Plan timed assaults alone or with friends, or take turns defending the core in Versus. |
 | **🏆 [Summoner's Rift MOBA (5v5)](#-summoners-rift-moba-mode)** | Choose from seven champions, build a loadout from 16 items and fight for lanes and jungle objectives with friends or bots. |
 | **⏪ [Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
@@ -216,7 +216,7 @@ A swarm is rounding the last bend. Your lasers are busy, the next wave is airbor
 Choose **Tower Defense** when creating a lobby. Start with **Co-op** to share metal and lives, or switch to **Versus** to see who can hold a lane the longest.
 
 <p align="center">
-  <img src="docs/images/td-routes.svg" alt="Five Co-op routes, including Dual Merge with two entrances and a shared exit, alongside the four identical switchbacks in Versus" width="100%" />
+  <img src="docs/images/td-routes.svg" alt="Five Co-op routes, including Dual Merge with two entrances and a shared exit, alongside a four-player Versus example" width="100%" />
 </p>
 
 **Building in any TD mode.** Select a tower and click to place one, or drag horizontally or vertically to preview a row. Green spaces are ready to build. Red spaces are blocked or over budget. Check the cost above the tower bar, then release to build from the starting end. Hold **Shift** to keep the tower selected or press **Esc** to cancel.
@@ -234,7 +234,9 @@ For a first run, try **Serpentine → Quick 15 → Normal**. You start with **60
 
 ### Tower Defense Versus
 
-**2–4 players. Identical waves. Last defender standing wins.** Everyone gets a separate lane on Full Metal Plate 1.7, with their own lives, metal, towers and ability cooldowns. Clear your lane early and you can spend your wave bonus while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Build along the two inner strips or cover the first and last straights from the outer terraces. Each lane has 40 buildable tiles at every player count. Versus uses the built-in towers and creeps.
+**2–16 players. Identical waves. Last defender standing wins.** At launch, Full Metal Plate 1.7 gets one lane per defender. Spectators take no space. Shorter rows sit in the center, and a full lobby fills a 4×4 grid. Lanes stay in place after eliminations.
+
+Each defender has their own lives, metal, towers and ability cooldowns. Clear your lane early and you can spend your wave bonus while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Build along the two inner strips or cover the first and last straights from the outer terraces. Each lane has 40 buildable tiles at every player count. Versus uses the built-in towers and creeps.
 
 <p align="center">
   <img src="docs/images/td-versus-settings.png" alt="Versus lobby settings with the optional Allow sabotage checkbox enabled by the host" width="100%" />
