@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -1020,6 +1021,41 @@ describe('RoomBrowserView', () => {
     expect(dom.rootNode.querySelector('#room-browser-create-lobby-btn')).toBeNull();
 
     view.destroy();
+  });
+
+  it('shows a distinct local cover on every Create Lobby tab and Tower Defense variant', () => {
+    const { root, rootNode } = createFakeDom();
+    globalThis.fetch = vi.fn(async () => Response.json({ maps: [] }));
+    new CreateRoomView(root, {
+      initialInviteRoomId: null, initialHostAuthenticated: true, playerName: 'Alice',
+      onEnterRoom: vi.fn(),
+    });
+
+    const seen = new Set<string>();
+    function checkCover(mode: string) {
+      const art = rootNode.querySelectorAll('.lobby-cover-art');
+      expect(art, mode).toHaveLength(1);
+      const { src, alt } = art[0].attrs;
+      expect(alt).toBe('');
+      expect(src).toMatch(/^\/[a-z0-9-]+\.webp$/);
+      expect(seen.has(src), mode).toBe(false);
+      seen.add(src);
+      const file = readFileSync(new URL(`../public${src}`, import.meta.url));
+      expect(file.toString('ascii', 8, 12), src).toBe('WEBP');
+    }
+
+    const tabs = findNodes(rootNode, n => !!n.attrs['data-host-mode-tab']);
+    for (const tab of tabs) {
+      const mode = tab.attrs['data-host-mode-tab'];
+      rootNode.querySelector(`[data-host-mode-tab="${mode}"]`)!.click();
+      checkCover(mode);
+      if (mode === 'td') {
+        findNodes(rootNode, n => n.tagName === 'BUTTON' && collectAllText(n).includes('Play Skyfair'))[0].click();
+        checkCover('skyfair');
+        rootNode.querySelector('[data-td-variant="versus"]')!.click();
+        checkCover('versus');
+      }
+    }
   });
 
   it('preserves Hell Raptors settings across tabs and submits only the chosen rules', async () => {

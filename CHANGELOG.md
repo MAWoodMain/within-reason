@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 10:21 UTC — Cover art for every lobby mode
+<!-- improvement -->
+- Each tab in Create Lobby now shows a wide illustration and a short guide to the match. Switch between Classic, Skyfair and Versus in Tower Defense to see each battlefield.
+
 ## 2026-12-29 03:27 UTC — Take the Pelagic Assembly ashore
 <!-- feature -->
 - Enable The Pelagic Assembly under Extra factions and choose The Harbourmaster. Build on the seabed, send Mudskippers across the beach and walk a battleship into an enemy base.

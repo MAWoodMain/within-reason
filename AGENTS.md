@@ -95,6 +95,14 @@ Contributing a new custom unit or building is designed to be **zero-conflict**:
 
 ---
 
+## Create Lobby cover art
+
+Every new game mode needs its own cover in **Create Lobby**. Include it in the same change as the host tab.
+
+1. Save a compressed, text-free WebP in [web/public/](web/public/) with a lowercase, hyphenated name. Aim for a 3:1 panorama with the main action on the right and the left half dark enough for text. Keep documentation posters in [docs/posters/](docs/posters/).
+2. Use [lobbyCover](web/src/components/LobbyCover.ts) in [CreateRoom.ts](web/src/components/CreateRoom.ts). Pass the filename without its extension as `art`, a short label as `kicker`, a title and a one- or two-sentence objective. Keep all copy in HTML. Use [lobby-cover.css](web/src/lobby-cover.css) for responsive layout and accent colors.
+3. Give visually distinct variants such as Skyfair their own artwork and extend the variant checks in [roomBrowser.test.ts](web/tests/roomBrowser.test.ts). Run `npm test -- web/tests/roomBrowser.test.ts` and inspect the selected tab on desktop and phone widths. Check the subject stays visible and the text remains readable when it moves below the image.
+
 ## Documentation checklist
 
 - [ ] **For every addition or change**, review the [README](README.md) navigation, [game modes](README.md#-eight-ways-to-play) and [special features](README.md#special-features) tables, linked player instructions, relevant guides under `docs/` and [handoff notes](HANDOFF.md). Update affected entries before handoff. Give each new mode or feature an emoji, a linked name and a short description of what players can do. Keep the mode count and heading links in sync, check that links and images resolve, and prepend the [player changelog](CHANGELOG.md) entry for player-visible changes.
