@@ -22,6 +22,6 @@ Select a poster to open the full-size PNG.
 
 ## Factions
 
-| Dust Column | The Order of the Last Toll |
-| :---: | :---: |
-| [![Dust Column convoy crossing Kharif](dust-column-poster.png)](dust-column-poster.png) | [![The High Cantor beneath the command bell](order-of-the-last-toll-poster.png)](order-of-the-last-toll-poster.png) |
+| Dust Column | The Order of the Last Toll | The Pelagic Assembly |
+| :---: | :---: | :---: |
+| [![Dust Column convoy crossing Kharif](dust-column-poster.png)](dust-column-poster.png) | [![The High Cantor beneath the command bell](order-of-the-last-toll-poster.png)](order-of-the-last-toll-poster.png) | [![The Harbourmaster leading a patrol beneath the city](pelagic-assembly-poster.png)](pelagic-assembly-poster.png) |
