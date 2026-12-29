@@ -12,7 +12,9 @@ export const TD_MAP_NAME = 'Full Metal Plate 1.7';
 export const TD_MAP_FILE_NAME = 'full_metal_plate_1.7.sd7';
 export const TD_MODE_PACK_ID = 'tower-defense';
 export const TD_VERSUS_MIN_PLAYERS = 2;
-export const TD_VERSUS_MAX_PLAYERS = 4;
+export const TD_VERSUS_MAX_PLAYERS = 16;
+// The one hostile team serves all lanes. A late wave can schedule over 200 enemies per lane.
+export const TD_VERSUS_MAX_UNITS = '5000';
 
 export const PIER_MAP = {
   name: 'Whaletail Pier 1.0',
@@ -74,7 +76,7 @@ export const TD_LAYOUTS: readonly TdLayoutInfo[] = [
 export const TD_VERSUS_LAYOUT: TdLayoutInfo = {
   id: 'versus',
   name: 'Versus Lanes',
-  description: 'Each player defends a separate lane against identical endless waves. The last player standing wins.',
+  description: 'The arena creates one lane per defender at launch. Everyone faces identical endless waves. The last player standing wins.',
 };
 
 export interface TdDomainInfo {

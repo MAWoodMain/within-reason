@@ -12,9 +12,10 @@ import {
   TD_LAYOUTS,
   TD_MODE_PACK_ID,
   TD_WAVE_PRESETS,
+  TD_VERSUS_MAX_PLAYERS,
 } from '@within-reason/shared';
 
-import { runLuaScript } from './luaFixture.js';
+import { runLuaFixture, runLuaScript } from './luaFixture.js';
 import { MutatorService } from '../src/mutators/index.js';
 import { buildTdTweakDefs } from '../src/rooms/tdTweakDefs.js';
 
@@ -425,6 +426,53 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     }
   });
 
+  it('packs centered, identical Versus lanes without building spare tracks', () => {
+    runLuaFixture(`
+      local layouts = dofile("mutators/tower-defense/luarules/configs/zzz_td_layouts.lua")
+      assert(layouts.VERSUS_MAX_PLAYERS == ${TD_VERSUS_MAX_PLAYERS})
+      local template = layouts.versusPreset(2).gridRows
+      for n = 2, layouts.VERSUS_MAX_PLAYERS do
+        local preset = layouts.versusPreset(n)
+        local grid = layouts.buildLayoutInstance(preset, 0, 0)
+        assert(#grid.lanes == n)
+        local width, height = #preset.gridRows[1], #preset.gridRows
+        assert(math.max(width, height)*layouts.TILE_SIZE + 64 <= 12288)
+        for i, row in ipairs(preset.gridRows) do
+          local a, body, b = row:match("^(%.*)([PWSTE]+)(%.*)$")
+          assert(a == b and #row == width)
+          assert(body == template[(i-1)%10+1]:sub(1,14):rep(#body/14))
+        end
+        local _, cells = grid.gridString:gsub("[PWSTE]", "")
+        assert(cells == 140*n)
+        for id, lane in ipairs(grid.lanes) do
+          assert(lane.ownerTeamId == id-1 and #lane.waypoints == 6)
+          local b = lane.bounds
+          assert(grid.codes[b.top+2][b.left+2] == "S" and grid.codes[b.top+9][b.left+13] == "E")
+        end
+      end
+    `);
+  });
+
+  it('routes sabotage messages to double-digit lanes', () => {
+    runLuaFixture(`
+      local sent = {}
+      gadget, gadgetHandler = {}, { IsSyncedCode = function() return true end }
+      Spring = {
+        GetModOptions = function() return {td_mode="1", td_variant="versus"} end,
+        GetGameFrame = function() return 10 end,
+      }
+      GG = {TD = {
+        versus = true, catalog = { enabledDomains={}, creepList={} }, lanes = {},
+        PlayerLane = function(id) assert(id == 2) return 3 end,
+        SendSabotage = function(sender, target, group) sent = {sender, target, group} end,
+      }}
+      dofile("mutators/tower-defense/luarules/gadgets/zzz_td_waves.lua")
+      gadget:Initialize()
+      gadget:RecvLuaMsg("td_sabotage:16:raid", 2)
+      assert(sent[1] == 3 and sent[2] == 16 and sent[3] == "raid")
+    `);
+  });
+
   it('validates all 4 TD layout grids and lane waypoint geometry invariants', () => {
     const layoutsLua = fs.readFileSync(
       path.join(TD_PACK_DIR, 'luarules/configs/zzz_td_layouts.lua'),
@@ -779,6 +827,21 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       labels, rules.td_state, rules.td_lane_2_incoming = {}, "PREP", 2
       drawVersusStandings(0,0,S.scale)
       assert(labels.Prep and labels["+2 incoming"] and not labels.Clear and R.sabotageBtn)
+      rules.td_lane_count = 16
+      for id = 4, 16 do rules["td_lane_" .. id .. "_lives"] = 15 end
+      for _, size in ipairs({{800,600}, {1280,720}, {1920,1080}}) do
+        widget:ViewResize(size[1], size[2])
+        rules.td_state, R.gameOverModal, focused = "PREP", nil, nil
+        drawVersusStandings(0,0,S.scale)
+        assert(R.standings[2] > 180*S.scale and #R.laneBtns == 16)
+        local last = R.laneBtns[16]
+        assert(last[2] > R.sabotageBtn[4])
+        widget:MousePress((last[1]+last[3])/2, (last[2]+last[4])/2, 1)
+        assert(focused == 16)
+        rules.td_state, rules.td_winner_lane = "VICTORY", 16
+        drawVersusGameOverModal(0,0,S.scale)
+        assert(R.gameOverModal[2] > 0 and R.gameOverModal[4] < size[2])
+      end
     `;
     const hud = fs.readFileSync(path.join(TD_PACK_DIR, 'luaui/widgets/gui_td_hud.lua'), 'utf8');
     execFileSync('python3', ['-c', [
@@ -1050,9 +1113,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       'td-skyfair-press',
       'td-skyfair-splits',
       'td-skyfair-no-aa',
-      'td-versus-2',
-      'td-versus-3',
-      'td-versus-4',
+      ...Array.from({ length: 15 }, (_, i) => `td-versus-${i + 2}`),
     ]);
   });
 

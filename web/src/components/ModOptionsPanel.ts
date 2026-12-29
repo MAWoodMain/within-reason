@@ -14,6 +14,8 @@ import {
   TD_PREP_MODES,
   TD_TOWER_CATEGORIES,
   TD_VERSUS_LOCKED_OPTIONS,
+  TD_VERSUS_MIN_PLAYERS,
+  TD_VERSUS_MAX_PLAYERS,
   TD_WAVE_PRESETS,
   TIER_START_ECO_SCALE_DEFAULT,
   TIER_START_ECO_SCALE_MAX,
@@ -803,7 +805,7 @@ export class ModOptionsPanel {
       'td_variant',
       'Variant',
       versus
-        ? '2–4 players defend separate lanes with their own metal and lives. The last player standing wins.'
+        ? `${TD_VERSUS_MIN_PLAYERS}–${TD_VERSUS_MAX_PLAYERS} players defend separate lanes with their own metal and lives. The last player standing wins.`
         : 'Defend together with shared lives and metal.',
       versus ? 'versus' : 'coop',
       'coop',

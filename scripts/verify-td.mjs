@@ -54,7 +54,7 @@ const { resolveDefaultBarDataDir, resolveEngineDir } = await import(
 const { buildTdTweakDefs } = await import(
   pathToFileURL(path.join(serverDistRoot, 'rooms', 'tdTweakDefs.js')).href
 );
-const { PIER_MAP, SKYFAIR_OPTIONS, SKYFAIR_UNITS, SKYFAIR_TOWERS, TD_MAP_NAME, TD_MAP_FILE_NAME, TD_MODE_PACK_ID, TD_BUILTIN_TOWERS, TD_BUILTIN_CREEPS } =
+const { PIER_MAP, SKYFAIR_OPTIONS, SKYFAIR_UNITS, SKYFAIR_TOWERS, TD_MAP_NAME, TD_MAP_FILE_NAME, TD_MODE_PACK_ID, TD_BUILTIN_TOWERS, TD_BUILTIN_CREEPS, TD_VERSUS_MAX_PLAYERS, TD_VERSUS_MAX_UNITS } =
   await import(pathToFileURL(sharedDistTd).href);
 
 function resolveAssetCacheDir() {
@@ -3284,9 +3284,9 @@ async function runEvolutionScenario(env) {
   return { id, ok, elapsedSec: result.elapsedSec };
 }
 
-async function runVersusScenario(env, count) {
-  const id = `td-versus-${count}`;
-  // Only substitute player identity lookups in the test overlay. The verifier
+async function runVersusScenario(env, count, loadTest = false) {
+  const id = loadTest ? 'td-versus-load' : `td-versus-${count}`;
+  // Substitute player identity lookups only in the test overlay. The verifier
   // remains a real spectator and never gets a production command bypass.
   const config = 'luarules/configs/zzz_td_versus.lua';
   const identities = `local Spring = setmetatable({
@@ -3297,12 +3297,19 @@ async function runVersusScenario(env, count) {
     end,
   }, {__index=Spring})
 `;
+  // Skip straight to a dense Endless wave in the observer archive only.
+  const waves = 'luarules/gadgets/zzz_td_waves.lua';
+  const overrides = loadTest ? [{
+    path: waves,
+    data: Buffer.from(fs.readFileSync(path.join(repoRoot, 'mutators/tower-defense', waves), 'utf8')
+      .replace('local nextNum = currentWave + 1', 'local nextNum = 46')),
+  }] : [];
   const result = await runHeadlessTdMatch({
     scenarioId: id,
-    label: `${count} independent defenders, ${count === 2 ? 'default settings' : 'sabotage enabled'}`,
+    label: loadTest ? `Wave 46 with ${count} defenders` : `${count} independent defenders, ${count === 2 ? 'default settings' : 'sabotage enabled'}`,
     observerFileName: 'zzz_verify_td_versus.lua',
     observerLua: fs.readFileSync(path.join(__dirname, 'verify-td-versus.lua'), 'utf8'),
-    extraZipEntries: [{
+    extraZipEntries: [...overrides, {
       path: 'luarules/configs/verify-td-builder.lua',
       data: fs.readFileSync(path.join(__dirname, 'verify-td-builder.lua')),
     }, {
@@ -3313,11 +3320,13 @@ async function runVersusScenario(env, count) {
       td_layout: 'versus', td_variant: 'versus', td_wave_preset: 'endless',
       td_prep_mode: 'timed', td_lives: '4', td_start_metal: '2000',
       td_creep_team: String(count),
+      maxunits: TD_VERSUS_MAX_UNITS,
+      ...(loadTest ? { td_lives: '10000', td_verify_load: '1' } : {}),
       ...(count === 3 ? { td_tower_evolutions: '0' } : {}),
       td_team_lanes: Array.from({ length: count }, (_, i) => `${i}:${i + 1}`).join(','),
       ...(count === 2 ? {} : { td_sabotage: '1' }),
     },
-    timeoutMs: 60000,
+    timeoutMs: loadTest ? 600000 : 60000,
     env,
   });
   const errors = scanInfologErrors(result.infolog);
@@ -3374,7 +3383,8 @@ async function main() {
           '',
           'Scenarios:',
           '  td-strategy        Opt-in controlled trial (see docs/TD_BALANCE_PLAN.md)',
-          '  td-versus          Two to four isolated lanes, elimination and sabotage [alias: versus]',
+          '  td-versus-load     Stress one late Endless wave at full Versus capacity',
+          '  td-versus          Two to sixteen isolated lanes, elimination and sabotage [alias: versus]',
           '  td-evolutions      Evolve, fire and sell all 21 tower models [alias: evolutions]',
           '  td-mechanics        Core TD mechanics in real spring-headless [alias: mechanics]',
           '  td-balance-endless  Smart bot endless survival balance playtest [alias: balance, endless]',
@@ -3459,7 +3469,7 @@ async function main() {
     'td-skyfair-splits',
     'td-skyfair-no-aa',
   ];
-  const versusIds = ['td-versus-2', 'td-versus-3', 'td-versus-4'];
+  const versusIds = Array.from({ length: TD_VERSUS_MAX_PLAYERS - 1 }, (_, i) => `td-versus-${i + 2}`);
   const groupExpansions = {
     'td-versus': versusIds,
     'td-skyfair': skyfairCoreIds,
@@ -3472,6 +3482,7 @@ async function main() {
   const individualIds = new Set([
     'td-strategy',
     'td-evolutions',
+    'td-versus-load',
     ...versusIds,
     'td-mechanics',
     'td-balance-endless',
@@ -3564,8 +3575,10 @@ async function main() {
   for (const id of selected) {
     if (id === 'td-strategy') {
       results.push(await runStrategy(env, trial));
+    } else if (id === 'td-versus-load') {
+      results.push(await runVersusScenario(env, TD_VERSUS_MAX_PLAYERS, true));
     } else if (versusIds.includes(id)) {
-      results.push(await runVersusScenario(env, Number(id.at(-1))));
+      results.push(await runVersusScenario(env, Number(id.split('-').at(-1))));
     } else if (id === 'td-evolutions') {
       results.push(await runEvolutionScenario(env));
     } else if (id === 'td-mechanics') {

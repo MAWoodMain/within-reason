@@ -1162,8 +1162,11 @@ local function drawVersusStandings(mx, my, s)
 	local sabotage = numParam("td_sabotage", 0) == 1
 	local x1, x2 = 14 * s, 318 * s
 	local top = S.vsy - (S.vsx < 1230 * s and 74 or 12) * s
-	local rowH, headerH = 34 * s, 34 * s
+	local headerH = 34 * s
 	local footerH = (sabotage and canControl()) and 60 * s or 26 * s
+	-- Keep the final lane and sabotage control clear of the build dock and placement hint.
+	local reserved = (canControl() and 190 or 12) * s
+	local rowH = mathMin(34 * s, (top - reserved - headerH - footerH) / count)
 	local bottom = top - headerH - count * rowH - footerH
 	R.standings = { x1, bottom, x2, top }
 	R.panels[#R.panels + 1] = R.standings
@@ -2037,6 +2040,7 @@ local function drawVersusGameOverModal(mx, my, s)
 	local accent = winner == 0 and C.cyan or (winner == own and C.gold or C.text)
 	setCol(C.scrim)
 	glRect(0, 0, S.vsx, S.vsy)
+	s = mathMin(s, (S.vsy - 24) / (150 + 38 * count))
 	local w, h = 510 * s, (150 + 38 * count) * s
 	local x1, x2 = (S.vsx - w) * 0.5, (S.vsx + w) * 0.5
 	local y1, y2 = (S.vsy - h) * 0.5, (S.vsy + h) * 0.5
