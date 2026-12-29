@@ -1,7 +1,6 @@
 import '../roster.css';
 
 import {
-  enabledFactions,
   GLASSWAKE_MAX_PLAYERS,
   TD_VERSUS_MAX_PLAYERS,
   type AiKind,
@@ -714,15 +713,8 @@ export class RosterBoard {
     const isScav = isScavRoom(state);
     const isSiege = isSiegeRoom(state);
     const defendersOnly = isTd || isScav || isGlasswake || isSiege;
-    const extras = isSiege ? [] : enabledFactions(custom);
-    const factions: FactionChoice[] = [];
-    if (isGlasswake) {
-      factions.push('Armada', 'Cortex', 'Random');
-    } else if (extras.length) {
-      factions.push('Armada', 'Cortex');
-      if (['1', 'true'].includes(custom.modOptions.experimentallegionfaction)) factions.push('Legion');
-      factions.push(...extras.map(f => f.name), 'Random');
-    }
+    // Standard matches use the in-game faction picker during deployment.
+    const factions: FactionChoice[] = isGlasswake ? ['Armada', 'Cortex', 'Random'] : [];
     const isTdVersus = isTd && custom.modOptions.td_variant === 'versus';
     const isFfa = !isMoba && !defendersOnly && custom.isFfa === true;
     const tierStartTier: TierStartTier | null =

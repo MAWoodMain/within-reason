@@ -219,6 +219,9 @@ export class ModOptionsPanel {
   private customUnitsCategoryFilter: 'all' | 'enabled' | CustomUnitCategory = 'all';
   private customUnitsGroupFilter: string | null = null;
 
+  // The server echoes full unit lists in socket order after composing the archive.
+  private pendingUnits: Set<string>[] = [];
+  private pendingUnitsTimer?: number;
   private latestState: RoomState | null = null;
   private latestCanEdit = false;
   private latestIsHost = false;
@@ -281,6 +284,7 @@ export class ModOptionsPanel {
   }
 
   destroy(): void {
+    this.resetPendingUnits();
     for (const timer of this.debounceTimers.values()) {
       window.clearTimeout(timer);
     }
@@ -316,6 +320,7 @@ export class ModOptionsPanel {
   }
 
   render(state: RoomState, canEdit: boolean, isHost = this.latestIsHost): void {
+    this.reconcilePendingUnits(state, canEdit);
     this.latestState = state;
     this.latestCanEdit = canEdit;
     this.latestIsHost = isHost;
@@ -377,6 +382,7 @@ export class ModOptionsPanel {
 
     const options = this.catalog?.options ?? [];
     const modifiedCount = countModifiedModOptions(options, custom.modOptions);
+    const focusedId = document.activeElement?.id;
     const prevScrollTop =
       typeof this.root.querySelector === 'function'
         ? (this.root.querySelector<HTMLElement>('.modopt-scroll-viewport')
@@ -428,33 +434,59 @@ export class ModOptionsPanel {
     const allCustomUnits = this.getAllCustomUnits();
     const factions = CUSTOM_FACTIONS.filter(f => allCustomUnits.some(u => u.id === f.commander));
     if (factions.length) {
-      const active = this.getEnabledCustomUnitSet(custom);
-      const choices = el('div', { className: 'cu-bar-groups' });
+      const confirmed = this.getEnabledCustomUnitSet(custom);
+      const active = this.desiredUnits(custom);
+      const choices = el('div', {
+        className: 'cu-bar-groups extra-factions-choices',
+        attrs: {
+          role: 'group',
+          'aria-labelledby': 'extra-factions-heading',
+          ...(custom.tierStart ? { 'aria-describedby': 'extra-factions-hint' } : {}),
+        },
+      });
+      const saving = this.pendingUnits.some(ids =>
+        factions.some(f => ids.has(f.commander) !== confirmed.has(f.commander)),
+      );
+      const status = el('span', {
+        className: 'field-hint',
+        attrs: { role: 'status' },
+        text: saving ? 'Saving…' : '',
+      });
       for (const faction of factions) {
         const selected = active.has(faction.commander);
+        const disabled = locked || !this.props.onUpdateCustomConfig || (custom.tierStart && !selected);
         const button = el('button', {
-          className: 'cu-bar-group-btn',
+          className: 'cu-bar-group-btn extra-faction-btn',
           text: faction.name,
           attrs: {
             type: 'button',
+            id: `extra-faction-${faction.commander}`,
+            'aria-label': faction.name,
             'aria-pressed': String(selected),
-            ...(locked || (custom.tierStart && !selected) ? { disabled: '' } : {}),
+            'data-state': selected ? 'On' : 'Off',
+            ...(disabled ? { disabled: '' } : {}),
           },
         });
         button.addEventListener('click', () => {
-          this.props.onUpdateCustomConfig?.({
-            enabledCustomUnits: toggleCustomUnitGroup(active, [faction.commander]),
-          });
+          if (disabled) return;
+          const next = toggleCustomUnitGroup(this.desiredUnits(custom), [faction.commander]);
+          const enabled = next.includes(faction.commander);
+          button.setAttribute('aria-pressed', String(enabled));
+          button.setAttribute('data-state', enabled ? 'On' : 'Off');
+          status.textContent = 'Saving…';
+          this.updateConfig({ enabledCustomUnits: next });
         });
         choices.append(button);
       }
       body.append(el('div', { className: 'custom-units-bar' },
         el('div', { className: 'cu-bar-left' },
-          el('span', { className: 'cu-bar-title', text: 'Extra factions' }),
+          el('span', { className: 'cu-bar-title', text: 'Extra factions', attrs: { id: 'extra-factions-heading' } }),
           choices,
-          el('span', { className: 'field-hint', text: custom.tierStart
-            ? 'Turn off Tier Start to play extra factions.'
-            : 'Choose a faction on your player slot. Extra factions turn off Quick Start. Only separately enabled units are shared.' }),
+          status,
+          ...(custom.tierStart ? [el('span', {
+            className: 'field-hint extra-factions-hint', attrs: { id: 'extra-factions-hint' },
+            text: 'Turn off Tier Start to play extra factions.',
+          })] : []),
         ),
       ));
     }
@@ -501,6 +533,9 @@ export class ModOptionsPanel {
     details.append(summary, body);
     panel.append(details);
     this.root.append(panel);
+    if (focusedId?.startsWith('extra-faction-')) {
+      document.getElementById(focusedId)?.focus({ preventScroll: true });
+    }
 
     if (prevScrollTop > 0 && typeof this.root.querySelector === 'function') {
       const viewport = this.root.querySelector<HTMLElement>(
@@ -1640,7 +1675,7 @@ export class ModOptionsPanel {
           filteredPresetUnits !== undefined ||
           selectedPreset.tierStart !== undefined
         ) {
-          this.props.onUpdateCustomConfig?.({
+          this.updateConfig({
             ...(selectedPreset.mapName
               ? { mapName: selectedPreset.mapName }
               : {}),
@@ -1845,7 +1880,7 @@ export class ModOptionsPanel {
             modOptions: custom.modOptions,
             startBoxes: custom.allyTeams.map((t) => t.startBox),
             bots: bots.length > 0 ? bots : undefined,
-            enabledCustomUnits: custom.enabledCustomUnits ?? [],
+            enabledCustomUnits: [...this.desiredUnits(custom)],
             tierStart: custom.tierStart ?? null,
           });
           const next = [...this.presets.filter((p) => p.id !== saved.id), saved];
@@ -1885,6 +1920,64 @@ export class ModOptionsPanel {
     }
 
     return wrap;
+  }
+
+  private reconcilePendingUnits(state: RoomState, canEdit: boolean): void {
+    if (!this.pendingUnits.length) return;
+    const previous = this.latestState;
+    const custom = state.customLobby;
+    if (
+      previous?.roomId !== state.roomId || !previous.customLobby ||
+      !custom || state.mode !== 'custom' || (custom.gameMode ?? 'standard') !== 'standard' ||
+      !canEdit || isMatchStatusActive(state.matchStatus) || custom.tierStart
+    ) {
+      this.resetPendingUnits();
+      return;
+    }
+
+    const current = this.getEnabledCustomUnitSet(custom);
+    const matches = (ids: Set<string>) =>
+      ids.size === current.size && [...ids].every(id => current.has(id));
+    // Catalog refreshes and unrelated room broadcasts can repeat the last
+    // confirmed list, including during a rapid on/off round trip.
+    if (matches(this.getEnabledCustomUnitSet(previous.customLobby))) return;
+    const confirmed = this.pendingUnits.findIndex(matches);
+    if (confirmed < 0 || confirmed === this.pendingUnits.length - 1) {
+      // Accept another editor's changes as well as the final confirmation.
+      this.resetPendingUnits();
+    } else {
+      this.pendingUnits.splice(0, confirmed + 1);
+    }
+  }
+
+  private resetPendingUnits(): void {
+    this.pendingUnits = [];
+    if (this.pendingUnitsTimer !== undefined) {
+      window.clearTimeout(this.pendingUnitsTimer);
+      this.pendingUnitsTimer = undefined;
+    }
+  }
+
+  rollbackPendingUnits(): void {
+    if (!this.pendingUnits.length || !this.latestState) return;
+    this.resetPendingUnits();
+    this.render(this.latestState, this.latestCanEdit);
+  }
+
+  private updateConfig(patch: ModOptionsConfigUpdatePayload): void {
+    if (!this.props.onUpdateCustomConfig) return;
+    const custom = this.latestState?.customLobby;
+    if (patch.enabledCustomUnits && custom && (custom.gameMode ?? 'standard') === 'standard') {
+      this.pendingUnits.push(new Set(patch.enabledCustomUnits));
+      window.clearTimeout(this.pendingUnitsTimer);
+      this.pendingUnitsTimer = window.setTimeout(() => this.rollbackPendingUnits(), 15000);
+    }
+    this.props.onUpdateCustomConfig(patch);
+  }
+
+  private desiredUnits(custom: CustomLobbyConfig): Set<string> {
+    const pending = this.pendingUnits.at(-1);
+    return pending ? new Set(pending) : this.getEnabledCustomUnitSet(custom);
   }
 
   private getEnabledCustomUnitSet(custom: CustomLobbyConfig): Set<string> {
@@ -2154,11 +2247,10 @@ export class ModOptionsPanel {
       }
     }
     // Bulk actions in Manage Custom Units must leave the faction toggles alone.
-    const commanders = this.latestState?.customLobby?.enabledCustomUnits?.filter(
-      id => factionCommanders.has(id),
-    ) ?? [];
-    this.props.onUpdateCustomConfig?.({
-      enabledCustomUnits: [...commanders, ...nextIds],
+    const custom = this.latestState?.customLobby;
+    const commanders = custom ? [...this.desiredUnits(custom)].filter(id => factionCommanders.has(id)) : [];
+    this.updateConfig({
+      enabledCustomUnits: [...commanders, ...nextIds.filter(id => !factionCommanders.has(id))],
     });
   }
 
@@ -2170,7 +2262,7 @@ export class ModOptionsPanel {
     isMoba = false,
     titleOverride?: string,
   ): HTMLElement {
-    const enabledSet = this.getEnabledCustomUnitSet(custom);
+    const enabledSet = this.desiredUnits(custom);
     for (const commander of factionCommanders) enabledSet.delete(commander);
     const byId = new Map(allUnits.map((u) => [u.id, u]));
     const enabledUnits: BarMutatorUnitSummary[] = [];
@@ -2252,7 +2344,7 @@ export class ModOptionsPanel {
         );
         pill.addEventListener('click', () => {
           if (locked) return;
-          const nextIds = toggleCustomUnitGroup(enabledSet, group.unitIds);
+          const nextIds = toggleCustomUnitGroup(this.desiredUnits(custom), group.unitIds);
           this.emitCustomUnitsUpdate(nextIds);
         });
         quickGroups.append(pill);
@@ -2393,19 +2485,19 @@ export class ModOptionsPanel {
         if (locked) return;
         if (choice.key === null) {
           if (activeTier !== null) {
-            this.props.onUpdateCustomConfig?.({ tierStart: null });
+            this.updateConfig({ tierStart: null });
           }
           return;
         }
         if (choice.key === 't4' && !readiness.hasAllT4Required) {
-          this.props.onUpdateCustomConfig?.({
-            enabledCustomUnits: mergeUnitsForTierEnable(enabledUnits, 't4'),
+          this.updateConfig({
+            enabledCustomUnits: mergeUnitsForTierEnable([...this.desiredUnits(custom)], 't4'),
             tierStart: { tier: 't4', ecoScale: currentScale },
           });
           return;
         }
         if (activeTier === choice.key) return;
-        this.props.onUpdateCustomConfig?.({
+        this.updateConfig({
           tierStart: { tier: choice.key, ecoScale: currentScale },
         });
       });
@@ -2435,8 +2527,8 @@ export class ModOptionsPanel {
       });
       enableT4Btn.addEventListener('click', () => {
         if (locked) return;
-        this.props.onUpdateCustomConfig?.({
-          enabledCustomUnits: mergeUnitsForTierEnable(enabledUnits, 't4'),
+        this.updateConfig({
+          enabledCustomUnits: mergeUnitsForTierEnable([...this.desiredUnits(custom)], 't4'),
           tierStart: { tier: 't4', ecoScale: currentScale },
         });
       });
@@ -2512,7 +2604,7 @@ export class ModOptionsPanel {
           TIER_START_ECO_SCALE_MIN,
           Math.min(TIER_START_ECO_SCALE_MAX, val),
         );
-        this.props.onUpdateCustomConfig?.({
+        this.updateConfig({
           tierStart: { tier: activeTierStart.tier, ecoScale: clamped },
         });
       });
@@ -2550,8 +2642,8 @@ export class ModOptionsPanel {
           });
           enableT3Btn.addEventListener('click', () => {
             if (locked) return;
-            this.props.onUpdateCustomConfig?.({
-              enabledCustomUnits: mergeUnitsForTierEnable(enabledUnits, 't3'),
+            this.updateConfig({
+              enabledCustomUnits: mergeUnitsForTierEnable([...this.desiredUnits(custom)], 't3'),
             });
           });
           t3HintRow.append(enableT3Btn);
@@ -2622,7 +2714,7 @@ export class ModOptionsPanel {
     const canEdit = this.latestCanEdit;
     const locked = !canEdit || isMatchStatusActive(this.latestState.matchStatus);
     const allUnits = this.getAllCustomUnits().filter(u => !factionCommanders.has(u.id));
-    const enabledSet = this.getEnabledCustomUnitSet(custom);
+    const enabledSet = this.desiredUnits(custom);
     for (const commander of factionCommanders) enabledSet.delete(commander);
 
     const prevBody = overlay.querySelector?.<HTMLElement>(
@@ -2801,7 +2893,7 @@ export class ModOptionsPanel {
     if (groups.length > 0) {
       groupsStrip = this.renderModalGroupsStrip(
         groups,
-        enabledSet,
+        custom,
         locked,
         lockTitle,
       );
@@ -2859,7 +2951,7 @@ export class ModOptionsPanel {
 
   private renderModalGroupsStrip(
     groups: readonly CustomUnitGroupSummary[],
-    enabledSet: Set<string>,
+    custom: CustomLobbyConfig,
     locked: boolean,
     lockTitle: string,
   ): HTMLElement {
@@ -2916,7 +3008,7 @@ export class ModOptionsPanel {
       );
       toggleBtn.addEventListener('click', () => {
         if (locked) return;
-        const nextIds = toggleCustomUnitGroup(enabledSet, group.unitIds);
+        const nextIds = toggleCustomUnitGroup(this.desiredUnits(custom), group.unitIds);
         this.emitCustomUnitsUpdate(nextIds);
       });
 
@@ -3087,7 +3179,7 @@ export class ModOptionsPanel {
     checkbox.checked = isUnitEnabled;
     checkbox.addEventListener('change', () => {
       if (locked) return;
-      const nextSet = new Set(enabledSet);
+      const nextSet = this.desiredUnits(custom);
       if (checkbox.checked) {
         nextSet.add(unit.id);
       } else {
