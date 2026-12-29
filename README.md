@@ -74,6 +74,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | :--- | :--- |
 | **📖 [Field guide](docs/FIELD_GUIDE.md)** | Inspect models in 3D, play sounds, read faction stories and compare up to four units or buildings from the lobby browser. |
 | **🧭 [Campaign objectives](docs/ORDER_OF_THE_LAST_TOLL.md#the-forty-first-answer)** | Follow the numbered markers, share targets with your partner and check the next order as the battle changes. |
+| **🔓 [Campaign progress](docs/ORDER_OF_THE_LAST_TOLL.md#unlocking-missions)** | Win Last Toll missions to unlock the next chapter on your server account. Replay earlier missions to help a friend catch up. |
 | **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md), [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md), [The Pelagic Assembly](docs/PELAGIC_ASSEMBLY.md) and [The Union of Independent Appliances](docs/UNION_OF_INDEPENDENT_APPLIANCES.md) alongside stock armies in Standard, Hell Raptors, Glasswake and Scavenger Siege. |
 | **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
 | **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
@@ -173,7 +174,9 @@ Forty workers report for duty. The bell sounds and a forty-first suit steps off 
 1. Update to [launcher](#join-a-match) **0.5.0 or later** on each player’s computer. Desktop needs a release that bundles this launcher. Until that release is available, use the updated standalone launcher.
 2. Choose **Create lobby → Last Toll**. Under **Mission**, start with **01 · Present**. The briefing shows the opening order, terrain and map download size. Each mission fixes the map, starting positions, faction and enemies.
 3. Launch solo or invite one friend. Each player commands a High Cantor and builds a separate base. Either player can advance the shared objectives. Keep at least one High Cantor alive.
-4. Each mission is a separate match. Back in the lobby, the host or an editor can select the next **Mission** or replay any chapter.
+4. Each mission is a separate match. On servers with accounts, victory unlocks the next mission for each commander connected at victory. Back in the lobby, choose a **Mission** the host and all commanders have unlocked. Spectators can watch any chapter without earning progress.
+
+[Progress](docs/ORDER_OF_THE_LAST_TOLL.md#unlocking-missions) stays with your account on that server. Wins from before progress tracking began don’t count. Servers without accounts keep all nine missions open.
 
 [First mission tips and controls](docs/ORDER_OF_THE_LAST_TOLL.md#the-forty-first-answer) · [Full story and cast, with spoilers](docs/ORDER_CAMPAIGN.md)
 

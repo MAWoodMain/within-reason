@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 10:48 UTC — Save your Last Toll campaign progress
+<!-- feature -->
+- Start with Present and win each mission to unlock the next on your account. Replay earlier chapters to help a friend catch up without losing your place.
+- The host and both commanders need to have the mission unlocked for co-op. Spectators can watch any chapter without earning progress.
+- Wins from before this update don’t unlock missions. Servers without accounts still offer all nine chapters from the start.
+
 ## 2026-12-29 10:36 UTC — Play The Forty-First Answer
 <!-- feature -->
 - Choose Last Toll when creating a lobby to lead the Order alone or with a friend. Start with Present or pick any of the nine story missions to replay.

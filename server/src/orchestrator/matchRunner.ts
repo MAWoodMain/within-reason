@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 
 import {
   PIER_MAP,
+  campaignForMode,
   type CustomGameMode,
   type LastCompletedMatchSummary,
   type MatchArchivePlayer,
@@ -147,6 +148,7 @@ export interface MatchStartOptions {
   matchArchiveService?: MatchArchiveService;
   archiveMetadata?: MatchArchiveStartMetadata;
   onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
+  onCampaignVictory?: (playerNums: number[]) => void;
 }
 
 export interface CustomMatchControllerContextExtension {
@@ -163,6 +165,7 @@ export interface CustomMatchControllerContextExtension {
   deferCustomWorkersUntilHumanJoins?: boolean;
   archiveMetadata?: MatchArchiveStartMetadata;
   onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
+  onCampaignVictory?: MatchStartOptions['onCampaignVictory'];
   onCleanupComplete?: (attemptId?: string) => void;
 }
 
@@ -1016,6 +1019,7 @@ export class MatchRunner extends EventEmitter {
   private enginePlayerNumToSlotNum = new Map<number, number>();
   private dedicatedDir: string | null = null;
   private reportingSession: MatchReportingSession | null = null;
+  private creditCampaignVictory: (() => void) | null = null;
   private onMatchArchived: ((summary: LastCompletedMatchSummary) => void) | null =
     null;
 
@@ -1392,6 +1396,22 @@ export class MatchRunner extends EventEmitter {
     const map = managedMapForMatch(gameMode, mapName, options?.lt_mission);
     if (gameMode === 'lasttoll' && (!map || options.lt_enabled !== '1' || scriptInput.mapName !== map.name)) {
       throw new Error('Last Toll requires the selected mission’s map.');
+    }
+    const notifyVictory = config.onCampaignVictory;
+    if (notifyVictory && campaignForMode(gameMode)) {
+      // The lobby's human list also includes spectators. Only the initial
+      // script identifies defenders, and player numbers can differ from teams.
+      const defenders = scriptInput.players
+        .filter(p => !p.spectator && scriptInput.teams.some(
+          t => t.teamId === p.teamId && t.allyTeamId === 0,
+        ))
+        .map(p => p.playerNum);
+      this.creditCampaignVictory = () => {
+        const present = defenders.filter(num =>
+          this.customJoinedPlayerNums.has(num) && !this.enginePlayerNumToSlotNum.has(num),
+        );
+        if (present.length) notifyVictory(present);
+      };
     }
 
     this.customHeadlessBin = headlessBin;
@@ -2666,6 +2686,7 @@ export class MatchRunner extends EventEmitter {
       this.customQuitFallbackTimer = null;
     }
     this.customGameOver = false;
+    this.creditCampaignVictory = null;
     this.customServerQuit = false;
     this.customWaitingEmitted = false;
     this.customWorkersSpawned = false;
@@ -2880,6 +2901,7 @@ export class MatchRunner extends EventEmitter {
           );
           this.emitTelemetry();
         } else if (ev.state === 3) {
+          if (this.creditCampaignVictory) this.customJoinedPlayerNums.delete(ev.playerNum);
           this.pushTelemetryLog(
             `[Autohost] Player #${trackedPlayerNum} failed to load`,
           );
@@ -2945,8 +2967,19 @@ export class MatchRunner extends EventEmitter {
       }
 
       case 'SERVER_GAMEOVER': {
+        const firstResult = !this.customGameOver;
         this.customGameOver = true;
         this.reportingSession?.recordGameOver(ev.winningAllyTeams);
+        // Record progress before any room refresh. A late archive update or
+        // client telemetry packet must never decide who completed a mission.
+        if (firstResult && this.status === 'LIVE' && ev.winningAllyTeams.length === 1 &&
+            ev.winningAllyTeams[0] === 0 && this.creditCampaignVictory) {
+          try {
+            this.creditCampaignVictory();
+          } catch (err) {
+            console.warn('[Campaign] Failed to record victory', err);
+          }
+        }
         this.pushTelemetryLog('[Match] Game Over');
         this.emitTelemetry();
         this.publishEarlyGameOverSummary();
@@ -3449,6 +3482,9 @@ export function createMatchRunnerController(
             matchArchiveService: runnerOptions?.matchArchiveService,
             archiveMetadata: ctx.archiveMetadata,
             onMatchArchived: guardedOnMatchArchived,
+            onCampaignVictory: ctx.onCampaignVictory && (playerNums => {
+              if (isCurrentAttempt()) ctx.onCampaignVictory?.(playerNums);
+            }),
           });
         } else {
           if (!ctx.roomState.replay) {

@@ -2,6 +2,8 @@
 
 On deletion the account database records match IDs associated with verified browser sessions and manually reviewed player slots. The archive processes these reviews on startup and immediately after account deletion. It never selects records by display name. Older recordings without a trustworthy account link require manual identification.
 
+Deleting an account also clears its [Last Toll campaign progress](ORDER_OF_THE_LAST_TOLL.md#unlocking-missions) on this server. Linking an old match to a new account does not restore mission unlocks.
+
 ## Review older games before linking
 
 In Admin → Accounts, verify the target account by email or player ID. Open Review match history and search for the historical name. Confirm the date, map and player slot against independent evidence of participation. Names can repeat and imported rosters may include players who never joined. Leave uncertain slots unchecked.

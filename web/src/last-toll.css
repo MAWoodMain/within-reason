@@ -115,3 +115,28 @@
   margin-top: 0.75rem;
   color: #acbacb;
 }
+
+.lt-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.85rem;
+  padding: 0.65rem 0.85rem;
+  border-left: 2px solid #63bbab;
+  background: #132427;
+  color: #d0d9e7;
+  font-size: 0.87rem;
+  line-height: 1.4;
+}
+
+.lt-progress strong {
+  color: #9cddd0;
+}
+
+.campaign-lock-note {
+  display: block;
+  color: #ffcd87;
+  font-size: 0.83rem;
+  line-height: 1.4;
+  white-space: normal;
+}

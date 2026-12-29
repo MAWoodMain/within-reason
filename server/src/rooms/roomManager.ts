@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 
 import {
+  campaignAllows,
+  campaignForMode,
+  campaignUnlocked,
+  type CampaignDefinition,
   CUSTOM_GAME_MODES,
   enabledFactions,
   isFactionCommander,
@@ -1338,6 +1342,8 @@ export function isMatchStatusActive(status: MatchStatus): boolean {
 
 export interface RoomManagerOptions {
   canHost?: (roomId: string, memberId: string) => boolean;
+  /** Omit for account-free rooms. Return -1 for an unbound or deleted account. */
+  campaignCompleted?: (roomId: string, memberId: string, campaign: CampaignDefinition) => number;
   now?: () => number;
   hostDisconnectGraceMs?: number;
   lobbyIdleTimeoutMs?: number;
@@ -1419,6 +1425,8 @@ export interface CustomLaunchPlan {
   >;
   customWorkers: CustomMatchWorkerSpec[];
   customHumanPlayerNums: number[];
+  /** Launch-time engine player numbers and room member IDs, excluding spectators. */
+  campaignCommanders?: Map<number, string>;
 }
 
 export interface AIWorkerTeamAssignment {
@@ -1528,9 +1536,11 @@ export class RoomManager {
   private readonly onRoomExpired?: (roomId: string, reason: string) => void;
 
   private readonly canHost: RoomManagerOptions['canHost'];
+  private readonly campaignCompleted: RoomManagerOptions['campaignCompleted'];
 
   constructor(options: RoomManagerOptions = {}) {
     this.canHost = options.canHost;
+    this.campaignCompleted = options.campaignCompleted;
     this.now = options.now ?? (() => Date.now());
     this.hostDisconnectGraceMs =
       options.hostDisconnectGraceMs ?? DEFAULT_HOST_DISCONNECT_GRACE_MS;
@@ -1562,12 +1572,16 @@ export class RoomManager {
   listRooms(): PublicRoomSummary[] {
     const summaries: PublicRoomSummary[] = [];
     for (const room of this.rooms.values()) {
+      const campaign = campaignForMode(room.customLobby?.gameMode);
       summaries.push({
         roomId: room.roomId,
         title: this.resolveRoomTitle(room),
         mode: room.mode,
         gameMode: this.resolveGameMode(room),
         ...(room.customLobby && isTdVersus(room.customLobby) ? { tdVariant: 'versus' as const } : {}),
+        ...(campaign && room.customLobby
+          ? { campaignMission: campaign.missions.indexOf(room.customLobby.modOptions[campaign.missionOption]) + 1 }
+          : {}),
         mapName: this.resolveMapName(room),
         hostName: this.resolveHostName(room),
         humanPlayerCount: this.countHumanPlayers(room),
@@ -2498,7 +2512,11 @@ export class RoomManager {
     roomId: string,
     passcode: unknown,
     displayName: unknown,
-    options?: { asSpectator?: boolean },
+    options?: {
+      asSpectator?: boolean;
+      /** Trusted account progress, before this new member is bound to the account. */
+      campaignCompleted?: number;
+    },
   ): {
     memberId: string;
     joinToken: string;
@@ -2563,10 +2581,13 @@ export class RoomManager {
       const allVersusLanesFull = isTdVersus(custom) && bestCount >= TD_VERSUS_MAX_PLAYERS;
       const allGlasswakeSeatsFull = custom.gameMode === 'glasswake' && bestCount >= GLASSWAKE_MAX_PLAYERS;
       const allCampaignSeatsFull = custom.gameMode === 'lasttoll' && bestCount >= LAST_TOLL_MAX_PLAYERS;
+      const campaign = campaignForMode(custom.gameMode);
+      const chapterLocked = campaign && this.campaignCompleted &&
+        !campaignAllows(campaign, options?.campaignCompleted ?? -1, custom.modOptions[campaign.missionOption]);
       const allRtdSeatsFull = custom.gameMode === 'rtd' && bestCount >= RTD_MAX_PLAYERS;
       const seatAsSpectator =
         requestedSpectator || matchActive || allMobaTeamsFull || allVersusLanesFull ||
-        allGlasswakeSeatsFull || allRtdSeatsFull || allCampaignSeatsFull;
+        allGlasswakeSeatsFull || allRtdSeatsFull || allCampaignSeatsFull || chapterLocked;
 
       if (seatAsSpectator) {
         const nextPlayerNum = matchActive
@@ -3881,6 +3902,7 @@ export class RoomManager {
       );
     }
 
+    this.requireCampaignMission(room, next, memberId);
     if (custom.gameMode === 'lasttoll') {
       const map = lastTollMap(next.lt_mission);
       if (custom.mapName !== map.name) {
@@ -4315,6 +4337,7 @@ export class RoomManager {
 
       if (!targetSlot) {
         requireScenarioSeat(custom, room.slots);
+        this.requireCampaignMission(room, custom.modOptions, memberId);
         if (isTdVersus(custom) && countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
           throw new RoomError('TEAM_FULL', `All ${TD_VERSUS_MAX_PLAYERS} Versus lanes are occupied`, 400);
         }
@@ -4359,6 +4382,7 @@ export class RoomManager {
     }
 
     requireEditableSlot(custom, targetSlot);
+    this.requireCampaignMission(room, custom.modOptions, targetSlot.claimedByMemberId ?? '');
     if (
       custom.gameMode === 'moba' &&
       countNonSpectatorSlotsOnTeam(room.slots, allyTeamId, targetSlot) >=
@@ -4744,6 +4768,7 @@ export class RoomManager {
     )) {
       throw new RoomError('LASTTOLL_LOCKED', 'Campaign missions require one or two allied commanders');
     }
+    this.requireCampaignMission(room, custom.modOptions);
     if (custom.gameMode === 'rtd') {
       const minimum = rtdVersus ? 2 : 1;
       if (nonSpecHumanSlots.length < minimum || nonSpecHumanSlots.length > RTD_MAX_PLAYERS || aiSlots.length) {
@@ -4795,6 +4820,7 @@ export class RoomManager {
     const players: CustomScriptPlayerSpec[] = [];
     const teams: CustomScriptTeamSpec[] = [];
     const customHumanPlayerNums: number[] = [];
+    const campaignCommanders = campaignForMode(custom.gameMode) ? new Map<number, string>() : undefined;
     const mobaTeamLanes: Array<{ teamId: number; lane: MobaLaneRole }> = [];
     const standardTeamBranches: Array<{
       teamId: number;
@@ -4845,6 +4871,9 @@ export class RoomManager {
       const rawName = slot.claimedByName ?? slot.originalName;
       const name = sanitizeScriptPlayerName(rawName);
       customHumanPlayerNums.push(playerNum);
+      if (slot.mode === 'human' && slot.claimedByMemberId) {
+        campaignCommanders?.set(playerNum, slot.claimedByMemberId);
+      }
 
       if (slot.mode === 'spectator') {
         players.push({
@@ -5331,6 +5360,7 @@ export class RoomManager {
       customScriptInput,
       customWorkers,
       customHumanPlayerNums,
+      ...(campaignCommanders ? { campaignCommanders } : {}),
     };
   }
 
@@ -6132,6 +6162,38 @@ export class RoomManager {
     }
   }
 
+  /** Report only the party limit. Recheck current accounts on every privileged operation. */
+  private campaignPartyLimit(room: InternalRoom, campaign: CampaignDefinition, extraMemberId?: string): number {
+    let limit = campaign.missions.length;
+    if (!this.campaignCompleted) return limit;
+    const required = new Set<string>();
+    for (const member of room.members.values()) {
+      if (member.isHost) required.add(member.memberId);
+    }
+    for (const slot of room.slots) {
+      if (slot.mode === 'human') required.add(slot.claimedByMemberId ?? '');
+    }
+    if (extraMemberId !== undefined) required.add(extraMemberId);
+    for (const id of required) {
+      if (!id) return 0;
+      limit = Math.min(limit, campaignUnlocked(campaign, this.campaignCompleted(room.roomId, id, campaign)));
+    }
+    return limit;
+  }
+
+  private requireCampaignMission(room: InternalRoom, options: Record<string, string>, extraMemberId?: string): void {
+    const campaign = campaignForMode(room.customLobby?.gameMode);
+    if (!campaign || !this.campaignCompleted) return;
+    const index = campaign.missions.indexOf(options[campaign.missionOption]);
+    if (index < 0 || index >= this.campaignPartyLimit(room, campaign, extraMemberId)) {
+      throw new RoomError(
+        'CAMPAIGN_MISSION_LOCKED',
+        'Everyone playing, hosting or selecting this mission must have unlocked it.',
+        403,
+      );
+    }
+  }
+
   private toRoomState(room: InternalRoom): RoomState {
     const members: RoomMember[] = [...room.members.values()].map((m) => ({
       memberId: m.memberId,
@@ -6145,6 +6207,11 @@ export class RoomManager {
 
     const title = this.resolveRoomTitle(room);
     const hasPasscode = room.passcode.length > 0;
+    const customLobby = room.customLobby && cloneCustomLobby(room.customLobby);
+    const campaign = campaignForMode(customLobby?.gameMode);
+    if (campaign && customLobby && this.campaignCompleted) {
+      customLobby.campaignUnlocked = this.campaignPartyLimit(room, campaign);
+    }
 
     return {
       roomId: room.roomId,
@@ -6154,9 +6221,7 @@ export class RoomManager {
       hasPasscode,
       activeHostPort: room.activeHostPort,
       replay: room.parsedReplay ? room.parsedReplay.summary : null,
-      ...(room.customLobby
-        ? { customLobby: cloneCustomLobby(room.customLobby) }
-        : {}),
+      ...(customLobby ? { customLobby } : {}),
       targetFrame: room.targetFrame,
       maxAIsPerWorker: room.maxAIsPerWorker,
       slots: room.slots.map((s) => ({

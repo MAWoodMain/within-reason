@@ -326,6 +326,7 @@ function createFakeDom(options?: { pathname?: string; hash?: string }) {
   const localStorageMock = createMockStorage();
   const sessionStorageMock = createMockStorage();
   const locationState = {
+    reload: vi.fn(),
     protocol: 'http:',
     host: 'localhost:3000',
     origin: 'http://localhost:3000',
@@ -508,6 +509,60 @@ afterEach(() => {
 });
 
 describe('RoomBrowserView', () => {
+  it.each([false, true])('offers only spectating for locked missions and refreshes account progress (invite %s)', async invite => {
+    const dom = createFakeDom();
+    const account = { id: 'p1', can_host: true, admin: false, name: 'Ash', email: 'ash@example.com',
+      campaignProgress: { lasttoll: 8 } };
+    const join = vi.fn();
+    let completed = 0;
+    globalThis.fetch = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input) === '/api/rooms/room-1/join') {
+        join(JSON.parse(String(init?.body)));
+        return Response.json({ roomId: 'room-1', memberId: 'mem-1', joinToken: 'tok', state: makeRoomState() });
+      }
+      return Response.json({
+        capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+        rooms: [makeRoomSummary({ gameMode: 'lasttoll', campaignMission: 3 })],
+        memberships: {},
+        access: { id: 'p1', can_host: true, admin: false, campaignProgress: { lasttoll: completed } },
+      } satisfies PublicRoomsListResponse);
+    });
+    const view = new RoomBrowserView(dom.root, {
+      account, initialHostAuthenticated: true, initialDeepLinkRoomId: invite ? 'room-1' : null, onEnterRoom: vi.fn(),
+    });
+    await flushMicrotasks();
+    expect(collectAllText(dom.rootNode)).toContain('Mission 3 locked. Win mission 2 to play.');
+    const action = () => findNodes(dom.rootNode, n => n.attrs['data-room-action-for'] === 'room-1')[0];
+    expect(action().attrs['data-room-action']).toBe('spectate');
+    if (!invite) action().click();
+    await flushMicrotasks();
+    expect(join).toHaveBeenCalledWith(expect.objectContaining({ asSpectator: true }));
+    dom.rootNode.querySelector('#room-browser-create-lobby-btn')!.click();
+    findNodes(dom.body, n => n.attrs['data-host-mode-tab'] === 'lasttoll')[0].click();
+    expect(dom.body.querySelector('#lt_mission')?.value).toBe('1');
+    completed = 2;
+    await view.refresh();
+    expect(action().attrs['data-room-action']).toBe('join');
+    expect(dom.body.querySelector('#lt_mission')?.value).toBe('3');
+    view.destroy();
+  });
+
+  it('reloads on account changes before applying the next player’s campaign progress', async () => {
+    const dom = createFakeDom();
+    const account = { id: 'p1', can_host: true, admin: false, name: 'Ash', email: 'ash@example.com',
+      campaignProgress: { lasttoll: 0 } };
+    globalThis.fetch = vi.fn<typeof fetch>(async () => Response.json({
+      capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+      rooms: [], memberships: {},
+      access: { id: 'p2', can_host: true, admin: false, campaignProgress: { lasttoll: 8 } },
+    } satisfies PublicRoomsListResponse));
+    const view = new RoomBrowserView(dom.root, { account, initialHostAuthenticated: true, onEnterRoom: vi.fn() });
+    await flushMicrotasks();
+    expect(dom.location.reload).toHaveBeenCalledOnce();
+    expect(account.campaignProgress.lasttoll).toBe(0);
+    view.destroy();
+  });
+
   it('blocks first-visit users with a required player name modal until a valid name is saved', async () => {
     const dom = createFakeDom();
     const listResponse: PublicRoomsListResponse = {

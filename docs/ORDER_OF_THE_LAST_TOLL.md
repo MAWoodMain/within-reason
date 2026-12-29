@@ -182,11 +182,21 @@ Follow the suit across Mercy Basin in **nine missions for one or two players**. 
 
 ### Start the campaign
 
-Each player needs [launcher 0.5.0 or later](../README.md#join-a-match). Choose **Create lobby → Last Toll** and pick **01 · Present** under **Mission**. Start alone or invite a friend. If you’re watching from the lobby, choose **Join the Order** to take an open seat.
+Each player needs [launcher 0.5.0 or later](../README.md#join-a-match). Choose **Create lobby → Last Toll** and pick **01 · Present** under **Mission**. Start alone or invite a friend. If you’re watching from the lobby and have the mission unlocked, choose **Join the Order** to take an open seat.
 
-The mission sets the map, starting positions and enemies. Both players start as the Order, each with a High Cantor and a separate base. Either player can complete the shared orders. Keep at least one High Cantor alive. Between matches, the host or an editor can pick any mission to continue or retry.
+The mission sets the map, starting positions and enemies. Both players start as the Order, each with a High Cantor and a separate base. Either player can complete the shared orders. Keep at least one High Cantor alive.
 
 [Preview the mission selector](images/last-toll/mission-selector.png) · [See the opening scene](images/last-toll/muster-yard-opening.webp) · [See the maps](../maps/last-toll/README.md) · [Meet the campaign units](images/last-toll/campaign-cast.jpg)
+
+### Unlocking missions
+
+On servers with accounts, everyone starts with **01 · Present**. Win it to unlock **02 · Return fares**. Every victory on a new chapter unlocks the next one for each commander still connected to the game at victory. If you disconnect, rejoin before the match ends. You can retry a defeat or replay an earlier mission without losing progress.
+
+Check **Your progress** for your completion count. The **Mission** list marks completed chapters with a check and tells you which victory opens each locked chapter. Between matches, the host or an editor can use **Next mission →** when available or select an earlier chapter. Changing missions resets **Ready** for the group.
+
+The host and every commander must have the selected mission unlocked. If you’ve reached mission five and your friend has reached mission three, play mission three together. A win opens mission four for your friend and leaves mission five open for you. Spectators can watch locked missions but earn no credit for watching.
+
+Sign in to the same account on the same server to continue. Earlier wins from before the server started tracking progress don’t unlock missions. Servers without accounts keep all nine missions available from the start.
 
 ### Getting through Muster Yard
 

@@ -1,6 +1,8 @@
 import '../roster.css';
+import { missionLock } from '../campaign.js';
 
 import {
+  campaignForMode,
   GLASSWAKE_MAX_PLAYERS,
   LAST_TOLL_MAX_PLAYERS,
   RTD_MAX_PLAYERS,
@@ -718,6 +720,8 @@ export class RosterBoard {
     const isSiege = isSiegeRoom(state);
     const isRtd = isRtdRoom(state);
     const isLastToll = isLastTollRoom(state);
+    const campaign = campaignForMode(custom.gameMode);
+    const lock = campaign && missionLock(campaign, custom.modOptions[campaign.missionOption], state.campaignCompleted);
     const singleRoster = isLastToll || isTd || isScav || isGlasswake || isSiege || isRtd;
     // Standard matches use the in-game faction picker during deployment.
     const factions: FactionChoice[] = isGlasswake ? ['Armada', 'Cortex', 'Random'] : [];
@@ -972,6 +976,9 @@ export class RosterBoard {
       toolbar,
     );
     section.append(header);
+    if (lock) section.append(el('p', {
+      className: 'campaign-lock-note', text: lock + ' Spectating does not advance your campaign.',
+    }));
 
     if (isFfa) {
       const combatSlots = state.slots
@@ -1198,10 +1205,10 @@ export class RosterBoard {
         if (currentMemberId !== null && !isMyTeam) {
           const joinTeamBtn = el('button', {
             className: 'btn btn-primary btn-xs',
-            text: isSideFull ? 'Full' : isLastToll ? 'Join the Order' : isRtd ? 'Join Assault' : isTdVersus ? 'Join a Lane' : singleRoster ? 'Join Defenders' : 'Join Team',
+            text: lock ? 'Mission locked' : isSideFull ? 'Full' : isLastToll ? 'Join the Order' : isRtd ? 'Join Assault' : isTdVersus ? 'Join a Lane' : singleRoster ? 'Join Defenders' : 'Join Team',
             attrs: {
               type: 'button',
-              ...(activeMatch || isSideFull
+              ...(activeMatch || isSideFull || lock
                 ? {
                     disabled: '',
                     ...(isSideFull
@@ -1214,7 +1221,7 @@ export class RosterBoard {
             },
           });
           joinTeamBtn.addEventListener('click', () => {
-            if (!isSideFull) {
+            if (!activeMatch && !isSideFull && !lock) {
               this.props.onMoveToTeam?.(allyId);
             }
           });

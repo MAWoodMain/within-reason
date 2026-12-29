@@ -1,5 +1,7 @@
 import { desktopDownloadPanel } from '../desktop.js';
 import { accountControls } from './Accounts.js';
+import { campaignForMode } from '@within-reason/shared';
+import { completedMissions, missionLock } from '../campaign.js';
 import type {
   BrowserRoomMembershipSummary,
   PublicRoomStatus,
@@ -106,6 +108,8 @@ export class RoomBrowserView {
   private capacityRegionEl!: HTMLElement;
   private listRegionEl!: HTMLElement;
 
+  private campaignProgress?: Record<string, number>;
+  private activeCreate?: CreateRoomView;
   private activeModalOverlay: HTMLElement | null = null;
   private activeModalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private activeModalReturnFocus: HTMLElement | null = null;
@@ -120,6 +124,7 @@ export class RoomBrowserView {
   constructor(root: HTMLElement, props: RoomBrowserProps) {
     this.root = root;
     this.props = props;
+    this.campaignProgress = props.account?.campaignProgress;
     clearLegacyPasscodeCookie();
     this.playerName = props.account?.name ?? getSavedPlayerName();
     this.hostAuthenticated = Boolean(props.initialHostAuthenticated);
@@ -167,6 +172,10 @@ export class RoomBrowserView {
       if (user && (data.access?.id !== user.id || data.access.can_host !== user.can_host || data.access.admin !== user.admin)) {
         window.location.reload();
         return;
+      }
+      if (user && data.access?.campaignProgress) {
+        this.campaignProgress = data.access.campaignProgress;
+        this.activeCreate?.updateCampaignProgress(this.campaignProgress);
       }
       this.capacity = data.capacity;
       this.rooms = Array.isArray(data.rooms) ? data.rooms : [];
@@ -541,7 +550,15 @@ export class RoomBrowserView {
     );
   }
 
+  private campaignLock(room: PublicRoomSummary): string {
+    const campaign = campaignForMode(room.gameMode);
+    if (!campaign || room.campaignMission === undefined) return '';
+    const id = campaign.missions[room.campaignMission - 1];
+    return missionLock(campaign, id, completedMissions(campaign, this.campaignProgress));
+  }
+
   private buildRoomRow(room: PublicRoomSummary): HTMLTableRowElement {
+    const lock = this.campaignLock(room);
     const membership = this.memberships[room.roomId];
     const modeLabel = formatPublicGameMode(room);
     const statusLabel = formatPublicRoomStatus(room.status);
@@ -572,6 +589,8 @@ export class RoomBrowserView {
         }),
       ),
     );
+
+    if (lock) lobbyCell.append(el('small', { className: 'campaign-lock-note', text: lock }));
 
     const mode = room.mode === 'resume' ? 'resume' : room.gameMode ?? 'standard';
 
@@ -635,8 +654,8 @@ export class RoomBrowserView {
         void this.handleRejoin(room);
       });
       actionCell.append(rejoinBtn);
-    } else if (room.status === 'in_game' || room.status === 'starting') {
-      if (room.canSpectate) {
+    } else if (lock || room.status === 'in_game' || room.status === 'starting') {
+      if (room.status === 'waiting' || room.canSpectate) {
         const specBtn = el('button', {
           className: 'btn btn-secondary btn-xs',
           text: isJoiningThis ? 'Joining…' : 'Spectate',
@@ -722,9 +741,8 @@ export class RoomBrowserView {
       return;
     }
 
-    const asSpectator =
-      (target.status === 'in_game' || target.status === 'starting') &&
-      target.canSpectate;
+    const asSpectator = !!this.campaignLock(target) ||
+      ((target.status === 'in_game' || target.status === 'starting') && target.canSpectate);
 
     if (
       (target.status === 'in_game' || target.status === 'starting') &&
@@ -923,6 +941,7 @@ export class RoomBrowserView {
   }
 
   private closeActiveModal(restoreFocus: boolean): void {
+    this.activeCreate = undefined;
     if (this.activeModalKeyHandler) {
       document.removeEventListener('keydown', this.activeModalKeyHandler);
       this.activeModalKeyHandler = null;
@@ -1387,7 +1406,8 @@ export class RoomBrowserView {
     const titleId = 'create-lobby-modal-title';
     const hostEl = el('div', { className: 'create-lobby-modal-host' });
 
-    new CreateRoomView(hostEl, {
+    const view = new CreateRoomView(hostEl, {
+      campaignProgress: this.campaignProgress,
       showLightweightLauncher: this.props.showLightweightLauncher,
       modalMode: true,
       initialInviteRoomId: null,
@@ -1417,6 +1437,7 @@ export class RoomBrowserView {
       triggerEl,
       content: hostEl,
     });
+    this.activeCreate = view;
 
     const initialFocus =
       dialog.querySelector<HTMLElement>('#host-room-title') ??

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { LAST_TOLL_MAPS, LAST_TOLL_MISSIONS, LAST_TOLL_STARTS, type RoomState } from '@within-reason/shared';
+import { LAST_TOLL_CAMPAIGN, LAST_TOLL_MAPS, LAST_TOLL_MISSIONS, LAST_TOLL_STARTS, type RoomState } from '@within-reason/shared';
 import { createServerApp } from '../src/index.js';
 import { generateCustomStartScript } from '../src/orchestrator/scriptGenerator.js';
 import { RoomError, RoomManager } from '../src/rooms/roomManager.js';
@@ -40,6 +40,7 @@ describe('The Forty-First Answer campaign rooms', () => {
       modOptions: { ...locked, lt_mission: '1' },
     });
     expect(state.slots[0].faction).toBe(order);
+    expect(state.customLobby).not.toHaveProperty('campaignUnlocked');
     const { hostPort, customWorkers, customScriptInput: input } = rooms.buildCustomLaunchPlan(roomId);
     expect(customWorkers).toHaveLength(0);
     expect(input.teams).toMatchObject([
@@ -81,7 +82,8 @@ describe('The Forty-First Answer campaign rooms', () => {
     rooms.claimSpectator(roomId, memberId);
     rooms.moveToTeam(roomId, observer.memberId, 0);
     rooms.setMemberConnected(roomId, observer.memberId, true);
-    const input = rooms.buildCustomLaunchPlan(roomId).customScriptInput;
+    const { customScriptInput: input, campaignCommanders } = rooms.buildCustomLaunchPlan(roomId);
+    expect(campaignCommanders).toEqual(new Map([[1, guest.memberId], [2, observer.memberId]]));
     expect(input.players).toMatchObject([
       { playerNum: 0, spectator: true },
       { playerNum: 1, teamId: 0, spectator: false },
@@ -162,8 +164,112 @@ describe('The Forty-First Answer campaign rooms', () => {
     const standard = rooms.createCustomRoom({
       ...config, gameMode: 'standard', modOptions: { lt_enabled: '1', LT_enemy_team: '3' },
     });
-    const options = rooms.buildCustomLaunchPlan(standard.roomId).customScriptInput.modOptions;
+    const plan = rooms.buildCustomLaunchPlan(standard.roomId);
+    expect(plan).not.toHaveProperty('campaignCommanders');
+    const options = plan.customScriptInput.modOptions;
     expect(Object.keys(options).some(key => /^lt_/i.test(key))).toBe(false);
+  });
+});
+
+describe('Last Toll account progression', () => {
+  let rooms: RoomManager;
+  let roomId: string;
+  let host: string;
+  const completed = new Map<string, number>();
+  const choose = (mission: string, actor = host) => rooms.setModOptions(roomId, actor, { lt_mission: mission });
+  const limit = () => rooms.getRoomState(roomId).customLobby?.campaignUnlocked;
+  const lockedChapter = expect.objectContaining({ code: 'CAMPAIGN_MISSION_LOCKED', statusCode: 403 });
+
+  beforeEach(() => {
+    completed.clear();
+    rooms = new RoomManager({
+      campaignCompleted: (id, memberId, campaign) =>
+        id === roomId && campaign.id === LAST_TOLL_CAMPAIGN.id ? completed.get(memberId) ?? -1 : -1,
+    });
+    ({ roomId, memberId: host } = rooms.createCustomRoom(config));
+    completed.set(host, 9);
+    rooms.setMemberConnected(roomId, host, true);
+    return () => rooms.dispose();
+  });
+
+  it('auto-spectates locked accounts and blocks self-promotion and host promotion until unlocked', () => {
+    choose('3');
+    const guest = rooms.joinRoom(roomId, '', 'Nel', { campaignCompleted: 1 });
+    completed.set(guest.memberId, 1);
+    expect(guest.joinedAsSpectator).toBe(true);
+    expect(limit()).toBe(9);
+    expect(rooms.listRooms()[0]).toMatchObject({ campaignMission: 3 });
+    expect(rooms.listRooms()[0]).not.toHaveProperty('campaignUnlocked');
+    const before = rooms.getRoomState(roomId);
+    expect(() => rooms.moveToTeam(roomId, guest.memberId, 0)).toThrow(lockedChapter);
+    expect(() => rooms.moveToTeam(roomId, host, 0, 1)).toThrow(lockedChapter);
+    expect(rooms.getRoomState(roomId)).toEqual(before);
+    completed.set(guest.memberId, 2);
+    rooms.moveToTeam(roomId, host, 0, 1);
+    expect(limit()).toBe(3);
+    rooms.claimSpectator(roomId, guest.memberId);
+    expect(limit()).toBe(9);
+  });
+
+  it('enforces the party minimum, including a spectating host and any editor making a change', () => {
+    const guest = rooms.joinRoom(roomId, '', 'Nel', { campaignCompleted: 2 });
+    completed.set(guest.memberId, 2);
+    expect(guest.joinedAsSpectator).toBe(false);
+    expect(limit()).toBe(3);
+    const editor = rooms.joinRoom(roomId, '', 'Pip', { campaignCompleted: 0 });
+    completed.set(editor.memberId, 0);
+    rooms.grantEditAccess(roomId, host, editor.memberId);
+    rooms.setMemberConnected(roomId, guest.memberId, true);
+    rooms.setReady(roomId, guest.memberId, true);
+    const before = rooms.getRoomState(roomId);
+    expect(() => choose('4')).toThrow(lockedChapter);
+    expect(() => choose('2', editor.memberId)).toThrow(lockedChapter);
+    expect(rooms.getRoomState(roomId)).toEqual(before);
+    expect(JSON.stringify(before)).not.toContain('campaignCompleted');
+    choose('3');
+    rooms.claimSpectator(roomId, host);
+    const launch = () => rooms.buildCustomLaunchPlan(roomId);
+    expect(launch().campaignCommanders).toEqual(new Map([[1, guest.memberId]]));
+    completed.set(host, 0);
+    expect(limit()).toBe(1);
+    expect(() => choose('2')).toThrow(lockedChapter);
+    expect(launch).toThrow(lockedChapter);
+    completed.set(host, 9);
+    completed.delete(guest.memberId);
+    expect(limit()).toBe(0);
+    expect(launch).toThrow(lockedChapter);
+    completed.set(guest.memberId, 3);
+    expect(limit()).toBe(4);
+    expect(choose('4').customLobby?.modOptions.lt_mission).toBe('4');
+  });
+
+  it('fails closed on missing progress and leaves other game modes unaffected', () => {
+    const guest = rooms.joinRoom(roomId, '', 'Nel');
+    expect(guest.joinedAsSpectator).toBe(true);
+    expect(() => rooms.moveToTeam(roomId, guest.memberId, 0)).toThrow(lockedChapter);
+    completed.delete(host);
+    expect(() => rooms.buildCustomLaunchPlan(roomId)).toThrow(lockedChapter);
+    const standard = rooms.createCustomRoom({ ...config, gameMode: 'standard' });
+    expect(standard.state.customLobby).not.toHaveProperty('campaignUnlocked');
+    expect(rooms.joinRoom(standard.roomId, '', 'Nel').joinedAsSpectator).toBe(false);
+    expect(rooms.listRooms()[1]).not.toHaveProperty('campaignMission');
+  });
+
+  it('rechecks the party after a locked spectator inherits a more advanced lobby', () => {
+    choose('2');
+    const guest = rooms.joinRoom(roomId, '', 'Nel', { campaignCompleted: 2 });
+    completed.set(guest.memberId, 2);
+    rooms.setMemberConnected(roomId, guest.memberId, true);
+    const editor = rooms.joinRoom(roomId, '', 'Pip', { campaignCompleted: 0 });
+    completed.set(editor.memberId, 0);
+    rooms.grantEditAccess(roomId, host, editor.memberId);
+    rooms.setMemberConnected(roomId, editor.memberId, true);
+    const { newHostMemberId, state } = rooms.leaveRoom(roomId, host);
+    expect(newHostMemberId).toBe(editor.memberId);
+    expect(state.customLobby?.campaignUnlocked).toBe(1);
+    expect(() => rooms.buildCustomLaunchPlan(roomId)).toThrow(lockedChapter);
+    choose('1', editor.memberId);
+    expect(rooms.buildCustomLaunchPlan(roomId).campaignCommanders).toEqual(new Map([[0, guest.memberId]]));
   });
 });
 

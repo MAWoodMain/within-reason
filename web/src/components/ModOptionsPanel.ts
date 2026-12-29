@@ -386,6 +386,8 @@ export class ModOptionsPanel {
         locked,
         id => this.scheduleOptionUpdate('lt_mission', id, 0),
         state.lastCompletedMatch?.mapName,
+        state.campaignCompleted,
+        state.customLobby.campaignUnlocked,
       ));
       if (focusedId === 'lt_mission') document.getElementById(focusedId)?.focus({ preventScroll: true });
       return;

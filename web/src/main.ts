@@ -6,6 +6,7 @@ import './accounts.css';
 import { renderSignIn, accountControls } from './components/Accounts.js';
 import './admin-interview.css';
 
+import { campaignForMode } from '@within-reason/shared';
 import type {
   BarMapCatalogEntry,
   BarModOptionsCatalog,
@@ -1363,6 +1364,12 @@ export class LobbyApp {
     }
 
     if (this.roomState.mode === 'custom') {
+      // Keep the next create dialog current even before the browser's first /rooms poll.
+      const campaign = campaignForMode(this.roomState.customLobby?.gameMode);
+      const completed = this.roomState.campaignCompleted;
+      if (campaign && this.account && completed !== undefined && completed >= 0) {
+        this.account.campaignProgress = { ...this.account.campaignProgress, [campaign.id]: completed };
+      }
       this.mapAndBoxesPanel?.render(this.roomState, token, canEdit);
       this.rosterBoard?.render(this.roomState, memberId, isHost, isEditor);
       this.modOptionsPanel?.render(this.roomState, canEdit, isHost);

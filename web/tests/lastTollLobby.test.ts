@@ -80,6 +80,40 @@ describe('Last Toll campaign', () => {
     });
   });
 
+  it('starts at the latest unlocked chapter and guards replay choices across progress updates', () => {
+    const { root } = createFakeDom();
+    const view = new CreateRoomView(root, {
+      initialInviteRoomId: null, initialHostAuthenticated: true, playerName: 'Cantor0',
+      campaignProgress: { other: 9 }, onEnterRoom: vi.fn(),
+    });
+    findNodes(root, n => n.attrs['data-host-mode-tab'] === 'lasttoll')[0].click();
+    const select = () => findNodes(root, n => n.attrs.id === 'lt_mission')[0];
+    const available = () => findNodes(root, n => n.tagName === 'OPTION' && n.attrs.disabled === undefined);
+    expect(select().value).toBe('1');
+    expect(available()).toHaveLength(1);
+    expect(collectAllText(root)).toContain('Win mission 1 to unlock mission 2');
+    view.updateCampaignProgress({ lasttoll: 3 });
+    expect(select().value).toBe('4');
+    expect(available()).toHaveLength(4);
+    expect(collectAllText(root)).toContain('3 of 9 complete');
+    expect(collectAllText(root)).toContain('Needle Strait');
+    select().value = '2';
+    select().dispatch('change');
+    select().value = '9';
+    select().dispatch('change');
+    expect(select().value).toBe('2');
+    view.updateCampaignProgress({ lasttoll: 9 });
+    expect(select().value).toBe('2');
+    expect(available()).toHaveLength(9);
+    expect(collectAllText(root)).toContain('Campaign complete');
+    view.updateCampaignProgress({ lasttoll: 0 });
+    expect(select().value).toBe('1');
+    expect(available()).toHaveLength(1);
+    view.updateCampaignProgress({ lasttoll: -1 });
+    expect(available()).toHaveLength(0);
+    expect(collectAllText(root)).toContain('progress unavailable');
+  });
+
   it('pairs every chapter with its own map and gives no standard map controls', () => {
     const { root } = createFakeDom();
     const panel = new MapAndBoxesPanel(root, { onUpdateCustomConfig: vi.fn() });
@@ -128,6 +162,42 @@ describe('Last Toll campaign', () => {
     panel.destroy();
   });
 
+  it('checks both the editor and party progress before advancing after a match', () => {
+    const { root } = createFakeDom();
+    const update = vi.fn();
+    const panel = new ModOptionsPanel(root, { onSetModOptions: update, onUpdateCustomConfig: vi.fn() });
+    const state = campaign(2);
+    state.lastCompletedMatch = {
+      gameMode: 'lasttoll', roomId: state.roomId, matchId: 'first', durationSec: 60, reports: [],
+      mapName: LAST_TOLL_MAPS[0].name, endedAt: state.createdAt, interviewExpiresAt: state.createdAt,
+      outcomeSummary: 'Defeat',
+    };
+    const next = () => findNodes(root, n => n.textContent === 'Next mission →')[0];
+    const render = (personal: number, party: number) => {
+      state.campaignCompleted = personal;
+      state.customLobby!.campaignUnlocked = party;
+      panel.render(state, true);
+      return findNodes(root, n => n.attrs.id === 'lt_mission')[0];
+    };
+    render(0, 1);
+    expect(next()).toBeUndefined();
+    state.lastCompletedMatch.outcomeSummary = 'Victory';
+    const select = render(3, 1);
+    expect(collectAllText(root)).toContain('This group can play through mission 1');
+    expect(next()).toBeUndefined();
+    select.value = '2';
+    select.dispatch('change');
+    expect(update).not.toHaveBeenCalled();
+    render(0, 2);
+    expect(next()).toBeUndefined();
+    render(1, 2);
+    next().click();
+    expect(update).toHaveBeenCalledWith({ updates: { lt_mission: '2' } });
+    state.customLobby!.modOptions.lt_mission = '3';
+    expect(getMatchStartReadiness(state, 'Cantor0', true).canStart).toBe(false);
+    panel.destroy();
+  });
+
   it('requires one or two ready players and keeps the spectator seat separate', () => {
     const { root } = createFakeDom();
     const move = vi.fn();
@@ -147,6 +217,15 @@ describe('Last Toll campaign', () => {
     board.render(campaign(), 'Watcher', false);
     findNodes(root, n => n.textContent === 'Join the Order')[0].click();
     expect(move).toHaveBeenCalledWith(0);
+    const locked = campaign();
+    locked.campaignCompleted = 0;
+    locked.customLobby!.modOptions.lt_mission = '2';
+    board.render(locked, 'Watcher', false);
+    expect(collectAllText(root)).toContain('Spectating does not advance your campaign');
+    const button = findNodes(root, n => n.textContent === 'Mission locked')[0];
+    expect(button.attrs.disabled).toBeDefined();
+    button.click();
+    expect(move).toHaveBeenCalledTimes(1);
     board.render(campaign(2), 'Watcher', false);
     expect(findNodes(root, n => n.textContent === 'Full')[0].attrs.disabled).toBeDefined();
   });

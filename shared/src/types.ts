@@ -265,6 +265,8 @@ export interface MutatorCatalogResponse {
 }
 
 export interface CustomLobbyConfig {
+  /** Party limit, expressed as the number of playable missions. */
+  campaignUnlocked?: number;
   title: string;
   engineVersion: string;
   gameType: string;
@@ -685,6 +687,8 @@ export interface MatchTelemetry {
 }
 
 export interface RoomState {
+  /** Private to the receiving member. Never persist in the shared lobby. */
+  campaignCompleted?: number;
   roomId: string;
   title: string;
   mode: RoomMode;
@@ -723,6 +727,8 @@ export type PublicRoomStatus =
   | 'error';
 
 export interface PublicRoomSummary {
+  /** One-based mission position in the campaign. */
+  campaignMission?: number;
   roomId: string;
   title: string;
   mode: RoomMode;
@@ -748,7 +754,7 @@ export interface BrowserRoomMembershipSummary {
 }
 
 export interface PublicRoomsListResponse {
-  access?: Pick<PlayerAccount, 'id' | 'can_host' | 'admin'> | null;
+  access?: Pick<PlayerAccount, 'id' | 'can_host' | 'admin' | 'campaignProgress'> | null;
   capacity: ServerCapacityInfo;
   rooms: PublicRoomSummary[];
   memberships: Record<string, BrowserRoomMembershipSummary>;
@@ -1296,6 +1302,8 @@ export type ServerWsMessage =
 
 /** Private account data. Never include in room state, player stats or launch scripts. */
 export interface PlayerAccount {
+  /** Number of completed missions from the start of each story, keyed by campaign ID. */
+  campaignProgress?: Record<string, number>;
   id: string;
   email: string;
   name: string;

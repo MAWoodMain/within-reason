@@ -111,7 +111,7 @@ Give each squad a rally point, preferred and alternate paths, pursuit limit and 
 
 ## Keeping a mission playable
 
-- One independent match per chapter. Allow chapter select and replay with a short recap. Restart only the current mission after defeat. There are no campaign save files or unlock requirements.
+- Each chapter is a separate match. After defeat, retry from the beginning of that chapter. [Campaign progress](ORDER_OF_THE_LAST_TOLL.md#unlocking-missions) records completed missions on the server account. There are no mid-mission saves. The host and all commanders must have the selected chapter unlocked. Servers without accounts allow unrestricted chapter selection.
 - One High Cantor and economy per player, both on the same side. Use the listed solo start where specified, otherwise give solo both starting detachments. Keep the special vehicle accessible to either player through shared mission commands. Resolve conflicting requests once in simulation order.
 - Disable capture, reclaim and irreversible destruction for critical friendly story pieces. Damaged vehicles stop safely for repairs. Offer a recall to the last secure point if a path remains blocked. Maintain at least one rebuild path for lost constructors. Do not require synchronized clicks or two surviving commanders.
 - Losing the last allied High Cantor or all players resigning ends the mission. Resolve total commander loss before victory on the same frame. A disconnect alone does not end the mission. Support rejoining, reconstruct the panel from current state and stagger upcoming assaults while one player is connected. A surviving High Cantor can rebuild a Chapel and train new builders. On victory stop attacks, protect the epilogue and end the match once.
