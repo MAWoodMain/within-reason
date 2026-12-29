@@ -8,7 +8,7 @@ Older Desktop builds and browsers that block pop-ups open a floating panel. Choo
 
 ## Find a design
 
-- Select **Last Toll**, **Dust Column**, **Pelagic**, **Armada**, **Cortex** or **Legion** to start with that faction’s commander. **Independent** collects standalone designs. **Skyfair** covers the Tower Defense pack.
+- Select **Last Toll**, **Dust Column**, **Pelagic**, **Union**, **Armada**, **Cortex** or **Legion** to start with that faction’s commander. **Independent** collects standalone designs. **Skyfair** covers the Tower Defense pack.
 - Choose **Units** or **Buildings** and a tier to narrow the roster. Typing in search looks across all factions. Try `Armada anti-air` or `Dust Column worker`. On a small screen, swipe the faction and portrait rows sideways.
 - Follow **Builds** from a commander to a factory, or **Built by** from a unit back to its producers. These links follow fixed build menus. Lobby overrides and menus that change with your team can differ.
 - In a browser window, copy the address to share an entry with another signed-in player. For example, `/#guide/zzz_votive_commander` opens the High Cantor.
@@ -17,7 +17,7 @@ Older Desktop builds and browsers that block pop-ups open a floating panel. Choo
 
 Drag the model to turn it. Scroll or pinch to zoom. The three controls start or stop rotation, reset the camera and enlarge the viewer. With the model focused, use the arrow keys, plus or minus, and Home. Press Escape to close an expanded view.
 
-Choose a clip beside **Play sound** to hear a selection response, weapon or other effect. Some buildings have only a warning or destruction sound. The field notes are original Within Reason stories. Related stock designs can share a story. For the longer faction histories and opening strategies, see [Dust Column](DUST_COLUMN.md), [The Order of the Last Toll](ORDER_OF_THE_LAST_TOLL.md) and [The Pelagic Assembly](PELAGIC_ASSEMBLY.md).
+Choose a clip beside **Play sound** to hear a selection response, weapon or other effect. Some buildings have only a warning or destruction sound. The field notes are original Within Reason stories. Related stock designs can share a story. For the longer faction histories and opening strategies, see [Dust Column](DUST_COLUMN.md), [The Order of the Last Toll](ORDER_OF_THE_LAST_TOLL.md), [The Pelagic Assembly](PELAGIC_ASSEMBLY.md) and [The Union of Independent Appliances](UNION_OF_INDEPENDENT_APPLIANCES.md).
 
 **Compare** starts with the current entry. Pick a suggestion or search any faction to add up to three more. Each bar shows a value relative to the largest in its row. Lower costs can be an advantage. Select a portrait to inspect that design or use the × to remove it. Your comparison stays available as you browse within the guide.
 

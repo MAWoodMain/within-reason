@@ -13,7 +13,13 @@ function widget:ViewResize()
     local w, h = Spring.GetViewGeometry()
     local scale = math.max(0.6, math.min(h / 1080 * Spring.GetConfigFloat("ui_scale", 1), w / 960, h / 740))
     row = math.floor(40 * scale)
-    width = math.floor(235 * scale)
+    -- Fit long faction names at the normal row font size. Measure every page
+    -- so switching pages never moves the arrows out from under the pointer.
+    local labelWidth = 0
+    for _, choice in ipairs(choices) do
+        labelWidth = math.max(labelWidth, gl.GetTextWidth(choice.label) * row * 0.4)
+    end
+    width = math.ceil(math.min(w * 0.8, 400 * scale, math.max(235 * scale, row + 18 + labelWidth)))
     height = row * (math.min(#choices, perPage) + 1)
     left = math.floor(w * 0.5 - width * 0.5)
     bottom = math.floor(h * 0.025)

@@ -3,11 +3,11 @@ function widget:GetInfo()
     return { name = "WR Quick Start preview verifier", layer = 100, enabled = true }
 end
 
-local choices = {"armcom", "zzz_column_marshal", "zzz_votive_commander", "zzz_pelagic_commander", "corcom"}
-local factories = {"armlab", "zzz_column_barracks", "zzz_votive_chapel", "zzz_pelagic_yard", "corlab"}
+local choices = {"armcom", "zzz_column_marshal", "zzz_votive_commander", "zzz_pelagic_commander", "zzz_union_foreman", "corcom"}
+local factories = {"armlab", "zzz_column_barracks", "zzz_votive_chapel", "zzz_pelagic_yard", "zzz_union_lab", "corlab"}
 local team, stage, time, nextCheck, readyFrames = nil, 1, 0, 0, 0
 local function update()
-    if time > 75 then error("timed out waiting for pregame UI") end
+    if time > 15 * #choices then error("timed out waiting for pregame UI") end
     if time < nextCheck then return end
     if not team then
         team = Spring.GetMyTeamID()

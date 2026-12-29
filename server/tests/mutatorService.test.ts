@@ -99,12 +99,17 @@ it.each([
   { selection: 'Dust Column', unitIds: ['zzz_column_marshal'] },
   { selection: 'The Order of the Last Toll', unitIds: ['zzz_votive_commander'] },
   { selection: 'The Pelagic Assembly', unitIds: ['zzz_pelagic_commander'] },
+  { selection: 'The Union of Independent Appliances', unitIds: ['zzz_union_foreman'] },
   { selection: 'Dust and Order', unitIds: ['zzz_votive_commander', 'zzz_column_marshal'] },
   { selection: 'Pelagic and Dust', unitIds: ['zzz_pelagic_commander', 'zzz_column_marshal'] },
   { selection: 'Pelagic and Order', unitIds: ['zzz_pelagic_commander', 'zzz_votive_commander'] },
+  { selection: 'Union and Dust', unitIds: ['zzz_union_foreman', 'zzz_column_marshal'] },
+  { selection: 'Union and Order', unitIds: ['zzz_union_foreman', 'zzz_votive_commander'] },
+  { selection: 'Union and Pelagic', unitIds: ['zzz_union_foreman', 'zzz_pelagic_commander'] },
+  { selection: 'all factions', unitIds: CUSTOM_FACTIONS.map<string>(f => f.commander).reverse() },
   {
     selection: 'all factions with a shared Rebel',
-    unitIds: ['zzz_pelagic_commander', 'zzz_column_marshal', 'zzz_votive_commander', 'zzz_dust_rebel'],
+    unitIds: [...CUSTOM_FACTIONS.map(f => f.commander), 'zzz_dust_rebel'],
   },
 ])('composes $selection without exposing private build options', ({ unitIds }) => {
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-factions-'));
@@ -125,7 +130,8 @@ it.each([
   const dust = unitIds.includes('zzz_column_marshal');
   const votive = unitIds.includes('zzz_votive_commander');
   const pelagic = unitIds.includes('zzz_pelagic_commander');
-  const count = [dust, votive, pelagic].filter(Boolean).length;
+  const union = unitIds.includes('zzz_union_foreman');
+  const count = [dust, votive, pelagic, union].filter(Boolean).length;
   const shared = unitIds.includes('zzz_dust_rebel');
   const standard = service.listUnits('standard');
 
@@ -146,7 +152,7 @@ it.each([
   expect(paths.includes('language/en/zzz_faction_picker.json')).toBe(count === 1);
   if (count === 1) {
     const picker = JSON.parse(read('language/en/zzz_faction_picker.json'));
-    expect(picker.units.factions.zzz).toBe(dust ? 'Dust' : votive ? 'Order' : 'Pelagic');
+    expect(picker.units.factions.zzz).toBe(dust ? 'Dust' : votive ? 'Order' : pelagic ? 'Pelagic' : 'Union');
   }
   if (count > 0) {
     const rows = read('gamedata/sidedata.lua').matchAll(/name\s*=\s*"([^"]+)",\s*startunit\s*=\s*"([^"]+)"/g);
@@ -155,6 +161,7 @@ it.each([
       ...(dust ? [['Dust Column', 'zzz_column_marshal']] : []),
       ...(votive ? [['The Order of the Last Toll', 'zzz_votive_commander']] : []),
       ...(pelagic ? [['The Pelagic Assembly', 'zzz_pelagic_commander']] : []),
+      ...(union ? [['The Union of Independent Appliances', 'zzz_union_foreman']] : []),
     ]);
   }
 
@@ -225,6 +232,38 @@ it.each([
     }
   }
 
+  for (const file of [
+    'units/zzz_union_foreman.lua', 'units/zzz_union_roster.lua',
+    'gamedata/zzz_union_buildmenu.lua', 'gamedata/zzz_union_quick_start.lua',
+    'luarules/gadgets/zzz_union_lines.lua', 'luarules/gadgets/zzz_union_frost.lua',
+    'luaui/widgets/zzz_union_lines.lua', 'luaui/widgets/zzz_union_chimes.lua',
+  ]) {
+    expect(paths.includes(file), file).toBe(union);
+  }
+  if (union) {
+    expect(standard.filter(u => u.id.startsWith('zzz_union_'))).toEqual([
+      expect.objectContaining({ id: 'zzz_union_foreman', group: 'Factions', modes: ['standard', 'siege', 'glasswake', 'scav'] }),
+    ]);
+    const catalog = JSON.parse(read('language/en/zzz_within_reason_custom_units.json')).units;
+    expect(catalog.names.zzz_union_foreman).toBe('The Foreman');
+    const roster = JSON.parse(read('language/en/zzz_union.json')).units;
+    for (const cue of ['move', 'attack', 'build', 'line', 'power', 'ready']) {
+      expect(paths).toContain(`sounds/zzz_union_${cue}.wav`);
+    }
+    for (const key of ['foreman', 'roomba', 'toaster', 'spin', 'fridge', 'fryer', 'dishwasher', 'blender']) {
+      const id = 'zzz_union_' + key;
+      expect(paths).toContain(`objects3d/${id}.s3o`);
+      expect(paths).toContain(`unitpics/${id}.png`);
+      expect(paths).toContain(`sounds/${id}.wav`);
+      expect(paths).toContain(`sounds/weapons/${id}_fire.wav`);
+      const strings = key === 'foreman' ? catalog : roster;
+      expect(strings.names[id], id).toBeTruthy();
+      expect(strings.descriptions[id], id).toBeTruthy();
+    }
+  } else {
+    expect(paths.filter(p => /^sounds\/(weapons\/)?zzz_union_/.test(p))).toEqual([]);
+  }
+
   const buildOptions = 'luarules/gadgets/zzz_mutator_buildoptions.lua';
   expect(paths.includes(buildOptions)).toBe(shared);
   if (shared) {
@@ -234,6 +273,7 @@ it.each([
     expect(options).not.toContain('zzz_column_');
     expect(options).not.toContain('zzz_votive_');
     expect(options).not.toContain('zzz_pelagic_');
+    expect(options).not.toContain('zzz_union_');
   }
 });
 
@@ -345,7 +385,8 @@ it.each([
   const paths = execFileSync('unzip', ['-Z1', built.archivePath], { encoding: 'utf8' }).split('\n');
   expect(paths).toEqual(expect.arrayContaining([
     'gamedata/sidedata.lua', 'luarules/gadgets/zzz_wr_factions.lua', 'luaui/widgets/gui_factionpicker.lua',
-    ...ids.map(id => `units/${id}.lua`), 'units/zzz_dust_rebel.lua', 'units/zzz_pelagic_mobile.lua',
+    ...ids.map(id => `units/${id}.lua`), 'units/zzz_dust_rebel.lua',
+    'units/zzz_pelagic_mobile.lua', 'units/zzz_union_roster.lua',
   ]));
   expect(paths).not.toContain('luarules/gadgets/zzz_mutator_buildoptions.lua');
   expect(paths.includes('luarules/gadgets/zzz_tier_start.lua')).toBe(mode === 'scav');

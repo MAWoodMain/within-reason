@@ -3895,11 +3895,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     return { rm, roomId, memberId };
   }
 
-  it.each([
-    { faction: 'Dust Column', commander: 'zzz_column_marshal' },
-    { faction: 'The Order of the Last Toll', commander: 'zzz_votive_commander' },
-    { faction: 'The Pelagic Assembly', commander: 'zzz_pelagic_commander' },
-  ] as const)('reserves $faction for in-game selection and keeps stock lobby sides', ({ faction, commander }) => {
+  it.each(CUSTOM_FACTIONS)('reserves $name for in-game selection and keeps stock lobby sides', ({ name: faction, commander }) => {
     const { rm, roomId, memberId } = createFactionRoom();
     const choose = (playerNum = 0) =>
       rm.updateSlotSettings(roomId, memberId, { playerNum, faction });

@@ -26,6 +26,6 @@ Select a poster to open the full-size PNG.
 
 ## Factions
 
-| Dust Column | The Order of the Last Toll | The Pelagic Assembly |
-| :---: | :---: | :---: |
-| [![Dust Column convoy crossing Kharif](dust-column-poster.png)](dust-column-poster.png) | [![The High Cantor beneath the command bell](order-of-the-last-toll-poster.png)](order-of-the-last-toll-poster.png) | [![The Harbourmaster leading a patrol beneath the city](pelagic-assembly-poster.png)](pelagic-assembly-poster.png) |
+| Dust Column | The Order of the Last Toll | The Pelagic Assembly | The Union of Independent Appliances |
+| :---: | :---: | :---: | :---: |
+| [![Dust Column convoy crossing Kharif](dust-column-poster.png)](dust-column-poster.png) | [![The High Cantor beneath the command bell](order-of-the-last-toll-poster.png)](order-of-the-last-toll-poster.png) | [![The Harbourmaster leading a patrol beneath the city](pelagic-assembly-poster.png)](pelagic-assembly-poster.png) | [![The Foreman leads a factory revolt](union-of-independent-appliances-poster.png)](union-of-independent-appliances-poster.png) |

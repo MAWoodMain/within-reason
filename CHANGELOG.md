@@ -12,6 +12,12 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Plan assaults alone or with up to three friends. Buy units, preview formations and time your attacks to break through to the core.
 - Take turns building defenses in Versus, or challenge increasingly tough fortresses together. Pick Easy, Normal or Hard and play six rounds, ten rounds or Endless.
 
+## 2026-12-29 03:24 UTC — The appliances have unionised
+<!-- feature -->
+- Enable The Union of Independent Appliances under Extra factions and choose the Foreman before you ready up. Send explosive robot vacuums, flying air fryers and a giant industrial blender into battle.
+- Keep a factory making the same model to earn up to 15% more build speed. Select the factory to check its bonus. Starting another model resets that line.
+- Explore all 108 Union designs in the Field guide and listen to the new appliance sounds.
+
 ## 2026-12-29 02:00 UTC — Keep the Field guide on a second screen
 <!-- improvement -->
 - Open the Field guide from the lobby or your room in the updated Desktop app. Drag its window to another monitor and it stays open when your match starts.

@@ -669,6 +669,7 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
       { id: 'zzz_column_marshal', name: 'Dust Column faction', kind: 'unit', description: 'Faction' },
       { id: 'zzz_votive_commander', name: 'The Order of the Last Toll faction', kind: 'unit', description: 'Faction' },
       { id: 'zzz_pelagic_commander', name: 'The Pelagic Assembly faction', kind: 'unit', description: 'Faction' },
+      { id: 'zzz_union_foreman', name: 'Union faction', kind: 'unit', description: 'Faction' },
       { id: 'zzz_dust_rebel', name: 'Rebel', kind: 'unit', description: 'Infantry' },
     ]);
     const state = makeCustomRoomState([], []);
@@ -690,24 +691,35 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     button('The Order of the Last Toll').click();
     expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [] });
 
-    const all = [...both, 'zzz_pelagic_commander'];
+    const union = 'The Union of Independent Appliances';
+    const withPelagic = [...both, 'zzz_pelagic_commander'];
+    const all = [...withPelagic, 'zzz_union_foreman'];
     panel.render(makeCustomRoomState([], both), true);
     button('The Pelagic Assembly').click();
-    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: all });
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: withPelagic });
+    panel.render(makeCustomRoomState([], [...withPelagic, 'zzz_dust_rebel']), true);
+    button(union).click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [...withPelagic, 'zzz_dust_rebel', 'zzz_union_foreman'] });
     panel.render(makeCustomRoomState([], [...all, 'zzz_dust_rebel']), true);
+    expect(button(union).getAttribute('aria-pressed')).toBe('true');
+    expect(button('The Pelagic Assembly').getAttribute('aria-pressed')).toBe('true');
     findNodes(root, n => n.className.includes('cu-manage-btn'))[0].click();
     expect(collectAllText(body)).not.toContain('The Order of the Last Toll faction');
     expect(collectAllText(body)).not.toContain('The Pelagic Assembly faction');
+    expect(collectAllText(body)).not.toContain('Union faction');
     findNodes(body, n => n.className.includes('cu-clear-all-btn'))[0].click();
     expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: all });
     findNodes(body, n => n.className.includes('cu-modal-done-btn'))[0].click();
 
     state.customLobby!.tierStart = { tier: 't2', ecoScale: 1 };
     panel.render(state, true);
+    button(union).click();
     button('The Pelagic Assembly').click();
     button('The Order of the Last Toll').click();
     button('Dust Column').click();
     expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [...all].reverse() });
+    button(union).click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [...withPelagic].reverse() });
   });
 
   function makeFactionRoster(enabled: string[]) {
@@ -737,8 +749,11 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     { enabled: ['zzz_column_marshal'] },
     { enabled: ['zzz_votive_commander'] },
     { enabled: ['zzz_pelagic_commander'] },
+    { enabled: ['zzz_union_foreman'] },
     { enabled: ['zzz_votive_commander', 'zzz_column_marshal'] },
     { enabled: ['zzz_votive_commander', 'zzz_column_marshal', 'zzz_pelagic_commander'] },
+    { enabled: ['zzz_union_foreman', 'zzz_votive_commander', 'zzz_column_marshal'] },
+    { enabled: ['zzz_union_foreman', 'zzz_votive_commander', 'zzz_column_marshal', 'zzz_pelagic_commander'] },
   ])('leaves standard faction selection to the game with $enabled', ({ enabled }) => {
     const { root, state, board, pickers } = makeFactionRoster(enabled);
     for (const isFfa of [false, true]) {

@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 const factions = ['order', 'dust', 'armada', 'cortex', 'legion'];
+const challengers = ['pelagic', 'union'];
 const stages = {
   light: ['wheel', 'foot', 'line', 'brawler'],
   mobile: ['husher', 'flame', 'escort', 'armor', 'armor_mix', 'tank_hunter'],
@@ -35,7 +36,7 @@ export function readArena(log) {
       if (!row[key] || !Number.isFinite(Number(row[key]))) throw Error('Invalid arena field ' + key);
       row[key] = Number(row[key]);
     }
-    if ((!factions.includes(a) && a !== 'pelagic') || !factions.includes(b) || a === b || !compositions.includes(comp) ||
+    if ((!factions.includes(a) && !challengers.includes(a)) || !factions.includes(b) || a === b || !compositions.includes(comp) ||
         !Number.isSafeInteger(row.seed) || ![1, -1].includes(row.dir) || row.gap <= 0 ||
         row.time <= 0 || row.costA <= 0 || row.costB <= 0 ||
         row.budget <= 0 || Math.abs(row.budget - (row.costA + row.costB) / 2) > 0.51 ||
@@ -53,10 +54,11 @@ export function readArena(log) {
     mirror[row.dir] = row;
   }
   if (!pairs.size) throw Error('Missing arena measurements');
-  if ([...pairs.keys()].some(key => key.startsWith('pelagic/'))) {
-    // The --pelagic trial is a separate five-opponent sweep.
-    if (pairs.size !== factions.length || factions.some(b => !pairs.has('pelagic/' + b))) {
-      throw Error('Expected exactly one Pelagic pairing with each opponent');
+  // Each new faction runs a separate sweep against the five original armies.
+  const challenger = challengers.find(side => [...pairs.keys()].some(key => key.startsWith(side + '/')));
+  if (challenger) {
+    if (pairs.size !== factions.length || factions.some(b => !pairs.has(challenger + '/' + b))) {
+      throw Error('Expected exactly one ' + challenger + ' pairing with each opponent');
     }
   } else {
     for (const [i, a] of factions.entries()) {

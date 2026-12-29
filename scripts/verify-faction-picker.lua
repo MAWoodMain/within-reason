@@ -17,7 +17,7 @@ return function(first, second, paged)
         gl = {
             Color = noop, Rect = noop, Texture = noop, TexRect = noop,
             GetTextWidth = function(text) return #text / 2 end,
-            Text = function(text, x, y) labels[text] = {x, y} end,
+            Text = function(text, x, y, size) labels[text] = {x, y, size} end,
         },
         math = math, tonumber = tonumber, ipairs = ipairs,
     }
@@ -43,7 +43,8 @@ return function(first, second, paged)
         drawPage()
     end
     assert(labels[name], "missing picker label " .. name)
-    local x, y = unpack(labels[name])
+    local x, y, size = unpack(labels[name])
+    assert(size >= 14, "undersized picker label " .. name)
     assert(menu:MousePress(x, y, 1), "missed " .. name)
     Spring.Echo("WR_FACTIONS clicked " .. name)
 

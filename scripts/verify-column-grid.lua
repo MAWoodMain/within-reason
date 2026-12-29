@@ -11,6 +11,12 @@ local plan = pelagic and {
     units = {"zzz_pelagic_tender", "zzz_pelagic_sandcrab", "zzz_pelagic_mudskipper"},
     production = {"zzz_pelagic_air", "zzz_pelagic_yard", "zzz_pelagic_advanced", "zzz_pelagic_air2"},
     economy = {"zzz_pelagic_mex", "zzz_pelagic_converter", "zzz_pelagic_storage", "zzz_pelagic_wind", "zzz_pelagic_solar"},
+} or union and {
+    commander = "zzz_union_foreman",
+    opening = {"zzz_union_vp", "zzz_union_lab", "zzz_union_ap", "zzz_union_mex", "zzz_union_solar"},
+    units = {"zzz_union_cv", "zzz_union_toaster", "zzz_union_spin"},
+    production = {"zzz_union_lab", "zzz_union_vp", "zzz_union_ap", "zzz_union_avp"},
+    economy = {"zzz_union_mex", "zzz_union_makr", "zzz_union_mstor", "zzz_union_win", "zzz_union_solar"},
 } or {
     commander = "zzz_column_marshal",
     opening = {"zzz_column_barracks", "zzz_column_motor_pool", "zzz_column_airstrip",
@@ -138,12 +144,13 @@ end
 local function update()
     local frame = Spring.GetGameFrame()
     -- Slipway + Tender need over 80 seconds of commander-only energy.
-    if frame > (pelagic and 4200 or 2400) then error("timed out") end
+    if frame > (pelagic and 4200 or union and 4500 or 2400) then error("timed out") end
     ticks = ticks + 1
     if frame < math.max(ready, 60) or ticks < 4 then return end
     if stage == 1 then
         team = Spring.GetMyTeamID()
         if pelagic then Spring.SendCommands("setminspeed 4", "setmaxspeed 4") end
+        if union then Spring.SendCommands("setmaxspeed 5", "setminspeed 5") end
         selectComplete(plan.commander)
     elseif stage == 2 then
         local def = checkGrid(plan.opening)
@@ -199,7 +206,7 @@ local function update()
                 local reports = assert(WG.WR_BugReport, "missing F9 reporter").getRecentErrors()
                 for _, msg in ipairs(reports) do
                     assert(not msg:find("zzz_dust_", 1, true) and not msg:find("zzz_column_", 1, true)
-                        and not msg:find("zzz_pelagic_", 1, true), "Faction reported an error " .. msg)
+                        and not msg:find("zzz_pelagic_", 1, true) and not msg:find("zzz_union_", 1, true), "Faction reported an error " .. msg)
                 end
                 Spring.Echo("WR_FACTIONS F9 notifications " .. #reports)
                 Spring.Echo("WR_FACTIONS PASS")

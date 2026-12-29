@@ -828,6 +828,19 @@ registerFaction("pelagic", "zzz_pelagic_commander", {
 	sea = { "zzz_pelagic_yard", "zzz_pelagic_advanced", builder = "zzz_pelagic_architect" },
 }, pelagicEconomy, pelagicEconomy)
 
+registerFaction("union", "zzz_union_foreman", {
+	bots = { "zzz_union_lab", "zzz_union_alab", "zzz_union_shltx", builder = "zzz_union_ack" },
+	vehicles = { "zzz_union_vp", "zzz_union_avp", "zzz_union_shltx", builder = "zzz_union_acv" },
+	air = { "zzz_union_ap", "zzz_union_aap", "zzz_union_shltx", builder = "zzz_union_aca" },
+	sea = { "zzz_union_sy", "zzz_union_asy", builder = "zzz_union_acsub" },
+}, {
+	mex = "zzz_union_moho", power = "zzz_union_fus", energyMake = 750,
+	converter = "zzz_union_mmkr", nano = "zzz_union_nanotc", storage = "zzz_union_mstor", metalStorage = 3000,
+}, {
+	mex = "zzz_union_uwmme", power = "zzz_union_uwfus", energyMake = 1200,
+	converter = "zzz_union_uwmmm", converters = 1, nano = "zzz_union_nanotcplat", storage = "zzz_union_uwms", metalStorage = 3000,
+})
+
 local function extractDefID(ud)
 	if type(ud) == "table" then
 		return ud.id

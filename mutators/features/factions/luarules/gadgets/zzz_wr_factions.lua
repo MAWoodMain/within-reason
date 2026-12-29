@@ -15,18 +15,29 @@ end
 
 function gadget:Initialize()
     if Spring.GetGameFrame() > 0 then return end
-    local added = {}
+    local added, shortened = {}, {}
     for _, side in ipairs(Spring.GetSideData()) do
         local def = UnitDefNames[side.startUnit]
         if def and def.customParams.wr_faction then
             choices[def.id] = true
             added[#added + 1] = def.id
+            -- Recoil truncates the team's side in GetTeamInfo to 31 bytes.
+            -- Use a prefix only if unambiguous and no exact side exists.
+            local name = def.customParams.wr_faction:lower()
+            if #name > 31 then
+                local prefix = name:sub(1, 31)
+                if shortened[prefix] == nil then
+                    shortened[prefix] = def
+                else
+                    shortened[prefix] = false
+                end
+            end
         end
     end
     for _, team in ipairs(Spring.GetTeamList()) do
         local _, _, _, ai, side = Spring.GetTeamInfo(team, false)
         if not ai and team ~= Spring.GetGaiaTeamID() then
-            local def = UnitDefNames[Spring.GetSideData(side)]
+            local def = UnitDefNames[Spring.GetSideData(side)] or shortened[side:lower()]
             -- BAR replaces unrecognized commanders with a random stock one
             -- during Initialize. Restore the lobby choice before GameStart.
             if def and choices[def.id] then selectCommander(team, def.id) end

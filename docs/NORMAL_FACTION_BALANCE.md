@@ -4,6 +4,8 @@ For the five matchups added by The Pelagic Assembly, see the [Pelagic ground tri
 
 Dust Column and The Order of the Last Toll should have viable openings and counters against Armada, Cortex and Legion without erasing their different strengths. Keep stock definitions untouched. Use the two private packs, Tier Start off, no shared unlocks, no commander modifiers and normal resources for match tests. Use local isolated Recoil profiles only. No deployment or player data is required.
 
+The Union of Independent Appliances has a separate [arena and simulation report](UNION_ARENA.md), [air, land and sea tests](UNION_SPECIAL.md) and [commander games](UNION_CAMPAIGN.md) against all six opponents. The [Union and Pelagic comparison](UNION_ARENA.md#pelagic-assembly) uses both factions together.
+
 ## Outcome
 
 The opening revision helps Dust Column contest the first few minutes and reduces the Order's advantage with massed Cantors. The final revision also gives Iron Caravans a smaller boost than the first heavy test. Stock armies, income and costs are unchanged. Scorpions and Angry Mobs use the same definitions when shared as standalone Standard units.

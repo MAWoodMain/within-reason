@@ -180,7 +180,7 @@ The notification has never been opened. To do so requires the password of Forema
 
 1. Create a **Standard**, **Hell Raptors**, **Glasswake** or **Scavenger Siege** lobby. As host or editor, switch on **The Order of the Last Toll** under **Extra factions**. In Standard, Quick Start can discount your first factory. Standard and Scavenger Siege also offer [Tier Start](../README.md#tier-start) for an advanced base.
 2. For compatibility, leave **Commander Drones** and **Evolving Commanders** off.
-3. Launch the game. Choose **Order** in the pregame picker before pressing **Ready**. If Dust Column is also enabled, look for **The Order of the Last Toll**. Bots and **Random** draw from the stock factions.
+3. Launch the game. Choose **Order** in the pregame picker before pressing **Ready**. If another extra faction is also enabled, look for **The Order of the Last Toll**. Bots and **Random** draw from the stock factions.
 
 ### Your first shift
 

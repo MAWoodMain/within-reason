@@ -1,9 +1,9 @@
 -- Two humans launching as Armada and three stock NullAIs. BAR generates the
 -- opening buildings and reconciles unused budget without any extra income.
 local offshore = scenario == "quick-sea"
-local first = pelagic
-    and {side = "The Pelagic Assembly", commander = "zzz_pelagic_commander", prefix = "zzz_pelagic_", factory = "zzz_pelagic_yard"}
-    or {side = "The Order of the Last Toll", commander = "zzz_votive_commander", prefix = "zzz_votive_", factory = "zzz_votive_chapel"}
+local first = pelagic and {commander = "zzz_pelagic_commander", prefix = "zzz_pelagic_", factory = "zzz_pelagic_yard"}
+    or union and {commander = "zzz_union_foreman", prefix = "zzz_union_", factory = "zzz_union_lab"}
+    or {commander = "zzz_votive_commander", prefix = "zzz_votive_", factory = "zzz_votive_chapel"}
 
 function gadget:GetInfo()
     return { name = "Faction Quick Start verifier", layer = 500, enabled = true }
@@ -18,7 +18,8 @@ if not gadgetHandler:IsSyncedCode() then
         if sent or Spring.GetGameFrame() > 0 then return end
         sent = true
         local click = VFS.Include("luarules/configs/zzz_verify_picker.lua")
-        local ok, err = pcall(click, first.side, "Dust Column", UnitDefNames[first.commander])
+        local commander = UnitDefNames[first.commander]
+        local ok, err = pcall(click, commander.customParams.wr_faction, "Dust Column", commander)
         if not ok then Spring.Echo("WR_FACTIONS FAIL picker", err) end
     end
     function gadget:GameFrame(frame)

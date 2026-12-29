@@ -24,6 +24,7 @@ const availability: Record<string, string> = {
   'The Order of the Last Toll': extraFactionHelp,
   'Dust Column': extraFactionHelp,
   'The Pelagic Assembly': extraFactionHelp,
+  'The Union of Independent Appliances': extraFactionHelp,
   Legion: 'Enable Legion in the lobby before choosing your side.',
   Independent: 'Look for these optional designs under Custom Units in the lobby.',
   Skyfair: 'Choose Play Skyfair in Co-op Tower Defense.',

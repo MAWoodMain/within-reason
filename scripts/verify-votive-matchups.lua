@@ -1,4 +1,5 @@
--- npm run verify:factions -- --matchups or --normal-arena [--pelagic] --seed=N
+-- npm run verify:factions -- --matchups or --normal-arena [--pelagic] [--union] --seed=N
+-- Pass both flags for the 64 Union vs Pelagic engagements only.
 -- Order, Dust, Armada, Cortex, Legion. Numbers are whole units. Recheck
 -- budgets against the engine's live definitions before scoring each fight.
 function gadget:GetInfo()
@@ -52,17 +53,18 @@ local groups = {
 
 -- Keep the original Order-only benchmark and add the other six pairings in
 -- batches of three. Roster indices follow the rows above, starting with Order.
-local names = {"order", "dust", "armada", "cortex", "legion"}
+local names = {"order", "dust", "armada", "cortex", "legion", "pelagic", "union"}
+local prefixes = { [1] = "zzz_votive_", [6] = "zzz_pelagic_", [7] = "zzz_union_" }
 local batches = {{{1,2},{1,3},{1,4},{1,5}}}
+local headToHead = union and pelagic
 if arenaSeed then
-    batches[2] = {{2,3},{2,4},{2,5}}
-    batches[3] = {{3,4},{3,5},{4,5}}
-    if pelagic then
-        -- Keep the original control matrix available separately. A Pelagic
-        -- pass pairs each of the same 16 rosters with the new faction.
-        names[6] = "pelagic"
-        batches = {{{6,1},{6,2},{6,3},{6,4},{6,5}}}
-        local army = {
+    if pelagic or union then
+        if union then assert(UnitDefNames.zzz_union_foreman, "missing Union commander") end
+        if pelagic then assert(UnitDefNames.zzz_pelagic_commander, "missing Pelagic commander") end
+        -- Both sweeps reuse the five original opposing rosters and metal budgets.
+        local side = pelagic and 6 or 7
+        batches = headToHead and {{{7,6}}} or {{{side,1},{side,2},{side,3},{side,4},{side,5}}}
+        local assembly = {
             wheel = {"sandcrab", 8},
             foot = {"sandcrab", 4},
             line = {"mudskipper", 2},
@@ -80,11 +82,25 @@ if arenaSeed then
             tank_hunter = {"mudskipper", 2, "cuttlefish", 4},
             heavy_mix = {"hammerhead", 6, "dreadnought", 5, "kraken", 4},
         }
+        local appliances = {
+            wheel = {"fav", 11}, foot = {"roomba", 3},
+            line = {"pw", 8}, brawler = {"toaster", 12},
+            husher = {"spin", 2, "roomba", 4}, flame = {"toaster", 6},
+            escort = {"spin", 3, "toaster", 2}, armor = {"spin", 11},
+            armor_mix = {"spin", 6, "janus", 2}, shock = {"fridge", 4, "zeus", 2},
+            augur = {"fridge", 2}, platoon = {"fridge", 2, "fido", 3},
+            assault = {"blender", 10}, lance = {"blender", 5, "vang", 5},
+            tank_hunter = {"spin", 5}, heavy_mix = {"blender", 4, "vang", 6},
+        }
         for _,group in ipairs(groups) do
             for _,list in ipairs(group) do
-                list[7] = assert(army[list[1]], list[1])
+                list[7] = assert(assembly[list[1]], list[1])
+                list[8] = assert(appliances[list[1]], list[1])
             end
         end
+    else
+        batches[2] = {{2,3},{2,4},{2,5}}
+        batches[3] = {{3,4},{3,5},{4,5}}
     end
     -- A stray long-range shot can cross the entire map into another
     -- formation along the firing axis. Give the last two groups the
@@ -112,9 +128,9 @@ local function deploy(lane, team, faction, list, direction, gap, spacing)
     local side = {lane=lane, cost=0, units={}}
     local rank = 0
     for i=1,#list,2 do
-        local name = (faction == 1 and "zzz_votive_" or faction == 6 and "zzz_pelagic_" or "") .. list[i]
+        local name = (prefixes[faction] or "") .. list[i]
         local def = assert(UnitDefNames[name], name)
-        if faction == 6 then deckHits[def.id] = deckHits[def.id] or 0 end
+        if pelagic and faction == 6 then deckHits[def.id] = deckHits[def.id] or 0 end
         local left = list[i+1]
         while left > 0 do
             local count = math.min(left, 7)
@@ -184,7 +200,7 @@ local function setup(frame)
             local ratio = lane.a.cost / lane.b.cost
             -- Each original cost is within 6.5% of Order. Comparing two
             -- rounded armies directly may compound those differences.
-            assert(math.abs(ratio - 1) <= (arenaSeed and 0.14 or 0.065),
+            assert(math.abs(ratio - 1) <= (union and 0.09 or arenaSeed and 0.14 or 0.065),
                 lane.label.." budget "..lane.a.cost.."/"..lane.b.cost)
             lanes[#lanes+1] = lane
         end
@@ -259,7 +275,8 @@ local function run(frame)
         if done then
             if wave == #waves then
                 if arenaSeed then
-                    assert(scored == (pelagic and 320 or 640), "missing arena trials")
+                    local expected = headToHead and 64 or (pelagic or union) and 320 or 640
+                    assert(scored == expected, "missing arena trials")
                     -- A mixed army can still make contact while one of its
                     -- types never fires. Exclude death explosions and torpedoes.
                     for def, hits in pairs(deckHits) do
