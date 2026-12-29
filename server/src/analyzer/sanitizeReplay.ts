@@ -73,6 +73,7 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
       if (key === 'gametype') check(
         /^Hell Raptors siege-v\d+$/.test(value) ||
         /^Glasswake glasswake-v\d+$/.test(value) ||
+        /^The Forty-First Answer lasttoll-v\d+$/.test(value) ||
         /^Reverse Tower Defense rtd-v\d+$/.test(value) ||
         /^Scavenger Siege(?: \+ Custom \([a-f0-9]{12}\))? scav-v\d+$/.test(value) ||
         /^(?:Beyond All Reason test-\d{1,8}-[a-f0-9]{7,40}|Within Reason (?:Standard|Custom Units) \([a-f0-9]+\) custom-v\d+|(?:Tower Defense|Summoners Rift MOBA)(?: \+ Custom \([a-f0-9]+\))? (?:td|moba)-v\d+|Within Reason TD Verify [\w-]+ verify-v\d+)$/.test(value),
@@ -94,6 +95,11 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
       if (/password|accountid|token|hostip|countrycode|playername|server_match_id/i.test(key)) continue;
     } else if (parent === 'modoptions') {
       // No arbitrary metadata, embedded scripts or free-text options.
+      if ((key === 'lt_enabled' && value === '1') || (key === 'lt_mission' && /^[1-9]$/.test(value)) ||
+          (key === 'lt_enemy_team' && /^[12]$/.test(value))) {
+        out.push(key + '=' + value + ';');
+        continue;
+      }
       if (!/^(draft_mode|deathmode|teamcolors_anonymous_mode|quick_start|comrespawn|nowasting|transportenemy|allowpausegameplay|coop|evocom|startmetal|startenergy)$/.test(key)) continue;
       if (!/^(?:[0-9]{1,6}|enabled|disabled|com|default|normal|notcoms|own_com|random|fair|factory_discount|scav_only)$/.test(value)) continue;
     } else continue;

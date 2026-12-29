@@ -304,6 +304,61 @@ describe('matchReportingSession parsers & rate limiter', () => {
 
 describe('MatchReportingSession integration with MatchArchiveService', () => {
   it.each([
+    { humans: 1, teams: [0], label: 'Victory', result: 'win' },
+    { humans: 2, teams: [1], label: 'Defeat', result: 'loss' },
+    { humans: 2, teams: [], label: 'Draw', result: 'draw' },
+  ])('uses engine results for a $humans-player Last Toll $label', async ({ humans, teams, label, result }) => {
+    const archiveDir = makeTempDir('wr-archive-campaign-');
+    const archiveService = new MatchArchiveService({ archiveDir });
+    const metrics = new UserMetricsService(':memory:', archiveDir);
+    const players = [
+      ...['Alice', 'Bob'].slice(0, humans).map((name, teamId) => ({ name, teamId, allyTeamId: 0, isSpectator: false })),
+      { name: 'The Assessor', teamId: humans, allyTeamId: 1, isAi: true, isSpectator: false },
+    ];
+    try {
+      const session = new MatchReportingSession({
+        archiveService, metrics,
+        metadata: {
+          roomId: 'lasttoll', roomMode: 'custom', gameMode: 'lasttoll',
+          mapName: 'Mercy Basin 1.0', engineVersion: 'test', gameType: 'The Forty-First Answer lasttoll-v1',
+          modOptions: { lt_enabled: '1', lt_mission: '9' }, players,
+          settings: { players: players.map(p => ({ ...p, browserSessionHash: p.name })) },
+        },
+      });
+      const id = await session.start();
+      for (let i = 0; i < humans; i++) session.joined(i, players[i].name);
+      session.markLive();
+      const units = players.map(({ teamId: team }) => ({ team, finished: 4, kills: 2, lost: 1 }));
+      const wire = (gameMode: string, rows = units) => 'WR_TELEMETRY:' + JSON.stringify({
+        gameMode, winner: 1, outcome: 'victory', gameFrame: 3300, waveReached: 20, extra: { units: rows },
+      });
+      expect(session.handleLuaMsg(0, wire('standard')).accepted).toBe(false);
+      expect(session.handleLuaMsg(0, wire('lasttoll', [units[0], units[0]])).accepted).toBe(false);
+      expect(session.handleLuaMsg(0, wire('lasttoll'))).toEqual({ kind: 'telemetry', accepted: true });
+      expect(await session.publishGameOverSummary()).toBeNull();
+      session.recordGameOver(teams);
+      const summary = await session.finalize({ finalStatus: 'STOPPED' });
+      expect(summary?.outcomeSummary).toContain('Mission 9 · Someone to take nights · ' + label);
+      const detail = await archiveService.getMatchDetail(id!);
+      expect(detail?.meta.outcome.result).toBe(label.toLowerCase());
+      expect(detail?.meta.outcome.winner).toBe(teams[0]);
+      expect(detail?.telemetry).toMatchObject({ gameMode: 'lasttoll', extra: { units } });
+      expect(detail?.telemetry?.waveReached).toBeUndefined();
+      for (const { name } of players.slice(0, humans)) {
+        expect(historyPage(metrics, [name], 'lasttoll', 0)).toMatchObject({
+          played: 1, matches: [{ mode: 'lasttoll', game: 'lasttoll', result, humans, bots: 1 }],
+        });
+        expect(historyPage(metrics, [name], 'standard', 0).total).toBe(0);
+      }
+      expect(new MetricsQueries(metrics).detail({ mode: 'lasttoll' }, 'Alice')?.matches).toMatchObject([
+        { settings: 'Mission 9', modePackVersion: 'lasttoll-v1', result },
+      ]);
+    } finally {
+      metrics.close();
+    }
+  });
+
+  it.each([
     [0, 'Victory', 'win'],
     [1, 'Defeat', 'loss'],
   ] as const)('records Scavenger Siege alliance %i wins from the defenders’ perspective', async (winner, label, result) => {

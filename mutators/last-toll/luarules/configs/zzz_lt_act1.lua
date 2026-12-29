@@ -1,0 +1,213 @@
+-- The names on the night sheet
+local chapters = {}
+
+chapters[1] = function(m)
+    local p = m.layout
+    local suit = m.story("suit", p.d, 0.18)
+    m.story("lift", p.c)
+    m.spawn("zzz_votive_runner",m.offset(p.start1,110,-90))
+    if m.teams[2] then
+        m.spawn("zzz_votive_cantor",m.offset(p.start2,-110,-90),m.teams[2])
+        m.spawn("zzz_votive_cantor",m.offset(p.start2,110,-90),m.teams[2])
+    end
+    local lit, count, route = {}, 0, {}
+    return function()
+        if m.stage == 1 then
+            local need, hint
+            if not m.built("mex") then
+                need, hint = "Build a Tithe", "Select the High Cantor and build a Tithe on a metal deposit by the rail yard."
+                m.mark(m.offset(p.start1,-272,222),"Metal deposit",110)
+            elseif not m.built("solar") then
+                need, hint = "Build a Solar Shrine", "Put a Solar Shrine on the deployment apron to power the Chapel."
+            elseif not m.built("chapel") then
+                need, hint = "Build a Chapel", "Leave room for troops at the front. Train a Deacon and Cantors."
+            end
+            if need then
+                if need ~= "Build a Tithe" then m.mark(p.start1,"Deployment",430) end
+                m.show(need,hint,"Muster Yard")
+            else
+                m.mark(m.pos(suit),"Forty-One",100,"vehicle")
+                m.show("Repair Forty-One to 50%", "Right-click the damaged suit with a Deacon or your High Cantor.",
+                    math.floor(m.hp(suit)*100) .. "% repaired")
+                if m.hp(suit) >= 0.5 then m.mid() m.advance() end
+            end
+        elseif m.stage == 2 then
+            for i, point in ipairs({p.a,p.b}) do
+                if not lit[i] and m.built("solar",point,350) then
+                    lit[i], count = true, count + 1
+                    if count == 1 then
+                        m.line(1)
+                        route = {{point[1],p.d[2]},point,{point[1],p.e[2]},p.e}
+                    end
+                    m.raid(i,30,"probe")
+                end
+                m.mark(point,i == 1 and "West lamp" or "East lamp",350,lit[i] and "done" or "target")
+            end
+            m.show("Light both yards","Build a Solar Shrine inside each ring. Send guards ahead of your builders.",
+                "Lamps " .. count .. "/2")
+            if count == 2 then m.advance() end
+        else
+            local done, elapsed = m.secure("lift",p.c,420,60)
+            m.mark(p.c,"Freight Lift",420)
+            m.show("Hold the Freight Lift", "Keep ground troops inside the ring. Drive raiders away to resume the lift.",
+                "Lift " .. math.floor(elapsed) .. "/60 s")
+            if done then m.win() end
+        end
+        if route[1] and m.travel(suit,route[1],210) then table.remove(route,1) end
+    end
+end
+
+chapters[2] = function(m)
+    local p = m.layout
+    local train = m.story("train",p.d,0.27)
+    m.story("fare",p.c)
+    m.spawn("zzz_votive_tinker",m.offset(p.start1,120,0))
+    for i = 1, 3 do
+        m.spawn("zzz_votive_pilgrim",m.offset(p.start2,100*i,-160),m.teams[2])
+    end
+    m.spawn("corllt",m.offset(p.a,310,-130),m.enemy)
+    m.spawn("corak",m.offset(p.b,170,-120),m.enemy)
+    m.spawn("corthud",m.offset(p.c,-140,130),m.enemy)
+    local route, segment, chosen, spotted = nil, 1
+    local roads = {
+        {{660,1970},{1720,1060},p.a,{3990,1060},p.c},
+        {{2120,3110},p.b,{4510,3110},{5330,2270},p.c}
+    }
+    return function()
+        if m.stage == 1 then
+            for _, point in ipairs({p.a,p.b}) do
+                for _, id in ipairs(Spring.GetUnitsInCylinder(point[1],point[2],560)) do
+                    if Spring.GetUnitAllyTeam(id) == 0 then spotted = true end
+                end
+            end
+            local arsenal = m.built("arsenal")
+            local repaired = m.hp(train) >= 0.75
+            if not arsenal then m.mark(p.start1,"Railhead",430) end
+            if not repaired then m.mark(p.d,"Turnspit",120,"vehicle") end
+            if not spotted then
+                m.mark(p.a,"North bridge",560)
+                m.mark(p.b,"South bridge",560)
+            end
+            m.show(not arsenal and "Build an Arsenal" or not repaired and "Repair Turnspit to 75%" or "Scout either crossing",
+                "Send a scout to one bridge. North has guns. South risks air patrols.",math.floor(100*m.hp(train)) .. "% repaired")
+            if arsenal and spotted and repaired then m.advance() end
+        elseif m.stage == 2 then
+            local available = {}
+            for i, point in ipairs({p.a,p.b}) do
+                local safe = m.secure("bridge"..i,point,400,10)
+                local ready = safe and m.built("scribe",point,400)
+                if safe then m.line(1) end
+                m.mark(point,i == 1 and "North" or "South",400,ready and "done" or "target")
+                if ready then available[#available+1] = i end
+            end
+            chosen = available[m.action]
+            local names = {"Send north","Send south"}
+            m.show("Secure a bridge and build a Scribe","Hold either ring for 10s with ground units. A Tinker builds the Scribe inside it.",
+                "Routes ready " .. #available .. "/2",names[available[1]],names[available[2]])
+            if chosen then
+                route = roads[chosen]
+                m.raid(chosen,22,chosen == 1 and "column" or "air")
+                m.advance()
+            end
+        else
+            local goal = route[segment]
+            local clear = m.clear(goal,340)
+            local atDepot = segment == #route
+            m.mark(m.pos(train),"Turnspit",90,"vehicle")
+            m.mark(goal,atDepot and "Fare House" or "Signal "..segment,340,clear and "target" or "danger")
+            m.show(clear and "Escort Turnspit to the Fare House" or "Clear the track ahead",
+                "The driver stops before occupied track. Escort the train through each signal.",
+                "Signal " .. segment .. "/" .. #route)
+            if not clear then
+                Spring.GiveOrderToUnit(train,CMD.STOP,{},0)
+            elseif m.travel(train,goal,170) then
+                if goal == p.a or goal == p.b then m.mid() end
+                if atDepot then m.win() else segment = segment + 1 end
+            end
+        end
+    end
+end
+
+chapters[3] = function(m)
+    local p = m.layout
+    local switch = m.story("switch",p.d)
+    local starter = m.spawn("zzz_votive_solar",p.c)
+    m.guard(starter,0.1)
+    Spring.SetUnitAlwaysVisible(starter,true)
+    for i, team in ipairs(m.teams) do
+        local start = p["start"..i]
+        m.spawn("zzz_votive_chapel",m.offset(start,0,-230),team)
+        m.spawn("zzz_votive_deacon",m.offset(start,138,0),team)
+        m.spawn("zzz_votive_cantor",m.offset(start,-138,0),team)
+    end
+    local pads, joined, powered = {p.a,p.b}, {}, {}
+    local jack, driving, reversing, stalled
+    local count, cables, elapsed = 0, 0, 0
+    return function()
+        if m.time % 1 == 0 then
+            for _, team in ipairs(m.teams) do Spring.AddTeamResource(team,"energy",(2-cables)*40) end
+        end
+        if m.stage == 1 then
+            for i, point in ipairs(pads) do
+                if not powered[i] and m.secure("pad"..i,point,400,10) and m.built("solar",point,400) then
+                    powered[i],count = true, count + 1
+                    m.raid(i,25,"flank")
+                end
+                m.mark(point,i == 1 and "West" or "East",400,powered[i] and "done" or "target")
+            end
+            m.show("Restore both transformer pads","Build a Solar Shrine inside each ring. Secure each with ground troops for 10s.",
+                "Transformers " .. count .. "/2")
+            if count == 2 then m.advance() end
+        elseif m.stage == 2 then
+            if not jack then
+                m.mark(p.d,"Weigh Switch",500)
+                m.show("Build a Vault by the Weigh Switch","The Vault supplies a free cable layer. Build it with your High Cantor.","Mill bonus +80 E/s")
+                if m.built("vault",p.d,500) then jack = m.story("jack",m.offset(p.d,-130,0)) end
+                return
+            end
+            local lanes, actions = {}, {}
+            for i, point in ipairs(pads) do
+                local side = i == 1 and "west" or "east"
+                m.mark(point,side .. " transformer",400,joined[i] and "done" or "target")
+                if not joined[i] then
+                    lanes[#lanes+1] = i
+                    actions[#actions+1] = (m.near(jack,point,400) and "Connect " or "Drive ") .. side
+                end
+            end
+            m.mark(m.pos(jack),"Copper Jack",110,"vehicle")
+            local lane = lanes[m.action]
+            if lane and m.near(jack,pads[lane],400) then
+                joined[lane], cables, driving = true, cables + 1, nil
+                if cables == 1 then m.line(1) end
+            elseif lane then
+                driving = lane
+            end
+            if driving and m.travel(jack,pads[driving],310) then driving = nil end
+            m.show("Lay the two feeder cables","Drive Copper Jack into a ring and confirm. Each cable costs 40 E/s of mill bonus.",
+                "Cables " .. cables .. "/2",actions[1],actions[2])
+            if cables == 2 then m.advance() end
+        else
+            m.mark(p.c,"Pump starter",400)
+            if not reversing then
+                m.mark(m.pos(switch),"Reverse feed",120)
+                m.show("Send power north","Prepare a defense at the starter, then reverse the feed.", "Waves 0/2", "Reverse feed")
+                if m.action == 1 then
+                    reversing = true
+                    m.raid(1,18,"column")
+                    m.raid(2,54,"tank")
+                end
+                return
+            end
+            if m.hp(starter) < 0.25 then stalled = true end
+            if stalled and m.hp(starter) >= 0.5 then stalled = false end
+            if not stalled and m.clear(p.c,400) then elapsed = elapsed + 0.5 end
+            if elapsed == 30 then m.mid() end
+            m.show(stalled and "Repair the starter to 50%" or "Protect the pump starter",
+                "Keep the north ring clear. Repair the starter if its motor stalls.",
+                math.floor(elapsed) .. "/90 s  •  " .. math.floor(m.hp(starter)*100) .. "% HP")
+            if elapsed >= 90 then m.win() end
+        end
+    end
+end
+
+return chapters

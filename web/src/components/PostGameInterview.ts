@@ -84,6 +84,14 @@ export function getModeFeedbackChips(
     };
   }
 
+  if (mode === 'lasttoll') {
+    return {
+      weakStrongChoices: [],
+      weakStrongFromBuilt: false,
+      tags: ['Mission objectives', 'Story and dialogue', 'Cutscenes', 'Enemy tactics', 'Co-op balance'],
+    };
+  }
+
   if (mode === 'glasswake') {
     return {
       weakStrongChoices: [],

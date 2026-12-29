@@ -176,6 +176,8 @@ export class MetricsQueries {
         `SELECT ${fields},mode,result,backfilled,
  trim(concat_ws(' · ',preset_name,tier_start_tier,td_layout,td_difficulty,td_wave_preset,td_creep_pack,moba_commander_mode,
  CASE WHEN game_mode='glasswake' THEN json_extract(mod_options_json,'$.gw_difficulty') END,
+ CASE WHEN game_mode='lasttoll' AND json_extract(mod_options_json,'$.lt_mission') GLOB '[1-9]'
+   THEN 'Mission ' || json_extract(mod_options_json,'$.lt_mission') END,
  CASE WHEN game_mode='scav' THEN json_extract(mod_options_json,'$.scav_difficulty') END,
  CASE WHEN game_mode='rtd' THEN concat_ws(' · ',json_extract(mod_options_json,'$.rtd_style'),
    json_extract(mod_options_json,'$.rtd_difficulty'),json_extract(mod_options_json,'$.rtd_length')) END,

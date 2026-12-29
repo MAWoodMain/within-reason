@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 
 import {
   PIER_MAP,
+  type CustomGameMode,
   type LastCompletedMatchSummary,
   type MatchArchivePlayer,
   type MatchStatus,
@@ -25,6 +26,7 @@ import type { MatchController, MatchControllerContext } from '../index.js';
 import {
   type AIWorkerTeamAssignment,
   DEFAULT_HOST_PORT,
+  lastTollMap,
 } from '../rooms/roomManager.js';
 import { type AutohostEvent, AutohostUdpServer } from './autohostUdp.js';
 import {
@@ -120,6 +122,7 @@ export interface CustomMutatorMountSpec {
 export interface MatchStartOptions {
   roomId?: string;
   mode?: RoomMode;
+  gameMode?: CustomGameMode;
   engineVersion: string;
   mapName?: string;
   gameType?: string;
@@ -795,22 +798,39 @@ function linkIsolationAssets(
   }
 }
 
-export function readPierMap(): Buffer {
-  const data = fs.readFileSync(path.join(findRepoRoot(), 'maps', 'whaletail-pier', PIER_MAP.fileName));
-  if (data.length !== PIER_MAP.sizeBytes || createHash('sha256').update(data).digest('hex') !== PIER_MAP.sha256) {
-    throw new Error('Whaletail Pier archive is corrupt. Restore the packaged map before starting.');
+type ManagedMap = typeof PIER_MAP | ReturnType<typeof lastTollMap>;
+
+// Client downloads and the dedicated process must select the same immutable
+// archive. Never accept an archive name or filesystem path from room settings.
+export function managedMapForMatch(
+  mode: CustomGameMode | undefined,
+  mapName: string,
+  mission?: string,
+): ManagedMap | undefined {
+  if (mode === 'td' && mapName === PIER_MAP.name) return PIER_MAP;
+  if (mode === 'lasttoll' && mission) {
+    const selected = lastTollMap(mission);
+    if (selected.name === mapName) return selected;
+  }
+}
+
+export function readManagedMap(map: ManagedMap): Buffer {
+  const directory = map.fileName === PIER_MAP.fileName ? 'whaletail-pier' : 'last-toll';
+  const data = fs.readFileSync(path.join(findRepoRoot(), 'maps', directory, map.fileName));
+  if (data.length !== map.sizeBytes || createHash('sha256').update(data).digest('hex') !== map.sha256) {
+    throw new Error(`${map.name} archive is corrupt. Restore the packaged map before starting.`);
   }
   return data;
 }
 
 // Only ever replace a link in the per-process isolation directory, never its target.
-export function mountPierMap(writeDir: string): void {
+export function mountManagedMap(writeDir: string, map: ManagedMap): void {
   const maps = path.join(writeDir, 'maps');
   fs.mkdirSync(maps, { recursive: true });
   if (fs.lstatSync(maps).isSymbolicLink()) throw new Error('Expected isolated maps directory');
-  const target = path.join(maps, PIER_MAP.fileName);
+  const target = path.join(maps, map.fileName);
   if (pathExistsNoFollow(target)) fs.unlinkSync(target);
-  fs.writeFileSync(target, readPierMap(), { flag: 'wx' });
+  fs.writeFileSync(target, readManagedMap(map), { flag: 'wx' });
 }
 
 export function mountCustomMutators(
@@ -1366,7 +1386,13 @@ export class MatchRunner extends EventEmitter {
     this.currentHostPort = hostPort;
     const mapName = config.mapName ?? scriptInput.mapName;
     const gameType = config.gameType ?? scriptInput.gameType;
-    const usePier = mapName === PIER_MAP.name && scriptInput.modOptions?.td_mode === '1';
+    const options = scriptInput.modOptions;
+    const gameMode = config.gameMode ??
+      (options?.lt_enabled === '1' ? 'lasttoll' : options?.td_mode === '1' ? 'td' : undefined);
+    const map = managedMapForMatch(gameMode, mapName, options?.lt_mission);
+    if (gameMode === 'lasttoll' && (!map || options.lt_enabled !== '1' || scriptInput.mapName !== map.name)) {
+      throw new Error('Last Toll requires the selected mission’s map.');
+    }
 
     this.customHeadlessBin = headlessBin;
     this.customExpectedClients = scriptInput.players.length;
@@ -1396,7 +1422,7 @@ export class MatchRunner extends EventEmitter {
     if (mapName || gameType) {
       await this.ensureAssets(barDataDir, assetCacheDir, engineDir, {
         ...config,
-        mapName: usePier ? undefined : mapName,
+        mapName: map ? undefined : mapName,
         gameType,
       });
       if (this.stopping) {
@@ -1426,7 +1452,7 @@ export class MatchRunner extends EventEmitter {
     this.dedicatedDir = dedicatedDir;
     linkIsolationAssets(dedicatedDir, barDataDir, engineDir, assetCacheDir);
     this.seedArchiveCacheIntoDir(dedicatedDir, barDataDir, assetCacheDir);
-    if (usePier) mountPierMap(dedicatedDir);
+    if (map) mountManagedMap(dedicatedDir, map);
     const customMutators = config.customMutatorArchives ?? [];
     if (customMutators.length > 0) {
       mountCustomMutators(
@@ -1499,7 +1525,7 @@ export class MatchRunner extends EventEmitter {
       const metadata: MatchArchiveStartMetadata = config.archiveMetadata ?? {
         roomId: config.roomId ?? 'unknown',
         roomMode: 'custom',
-        gameMode: 'standard',
+        gameMode: gameMode ?? 'standard',
         mapName: mapName ?? '',
         engineVersion: config.engineVersion,
         gameType: scriptGameType,
@@ -1525,7 +1551,7 @@ export class MatchRunner extends EventEmitter {
       hostPort,
       customWorkers,
       customMutators,
-      usePier,
+      map,
     );
 
     const startupTimeoutMs =
@@ -2170,7 +2196,7 @@ export class MatchRunner extends EventEmitter {
     hostPort: number,
     workers: CustomMatchWorkerSpec[],
     customMutators: CustomMutatorMountSpec[] = [],
-    usePier = false,
+    map?: ManagedMap,
   ): Array<{ workerIndex: number; writeDir: string; scriptPath: string }> {
     if (workers.length === 0) {
       return [];
@@ -2194,7 +2220,7 @@ export class MatchRunner extends EventEmitter {
         engineDir,
         seedCtx,
       );
-      if (usePier) mountPierMap(writeDir);
+      if (map) mountManagedMap(writeDir, map);
       if (customMutators.length > 0) {
         mountCustomMutators(writeDir, barDataDir, assetCacheDir, customMutators);
       }
@@ -3409,6 +3435,7 @@ export function createMatchRunnerController(
           await runner.start({
             roomId: ctx.roomId,
             mode: 'custom',
+            gameMode: customLobby?.gameMode ?? 'standard',
             engineVersion,
             mapName,
             gameType,

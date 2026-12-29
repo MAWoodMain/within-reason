@@ -1,0 +1,44 @@
+{
+  "units": {
+    "names": {
+      "zzz_lt_suit": "Forty-One",
+      "zzz_lt_lift": "Freight Lift",
+      "zzz_lt_train": "Turnspit",
+      "zzz_lt_fare": "Fare House",
+      "zzz_lt_jack": "Copper Jack",
+      "zzz_lt_switch": "Weigh Switch",
+      "zzz_lt_plumb": "Plumb",
+      "zzz_lt_eye": "Needle Eye",
+      "zzz_lt_sister": "Still Sister",
+      "zzz_lt_well": "Listening Well",
+      "zzz_lt_kite": "Kite",
+      "zzz_lt_school": "Windlass School",
+      "zzz_lt_clerk": "The Clerk",
+      "zzz_lt_vault": "Carbon Vault",
+      "zzz_lt_assessor": "The Assessor",
+      "zzz_lt_hall": "Casting Hall",
+      "zzz_lt_car": "Night Car",
+      "zzz_lt_pump": "Heart Pump"
+    },
+    "descriptions": {
+      "zzz_lt_suit": "Repair the empty training suit to reveal the tram route.",
+      "zzz_lt_lift": "Light the two yards and secure the loading deck.",
+      "zzz_lt_train": "Rack locomotive. Open a route across the gorge.",
+      "zzz_lt_fare": "Tram depot. Bring Turnspit to the ticket counter.",
+      "zzz_lt_jack": "Feed cable to both transformer pads.",
+      "zzz_lt_switch": "Divert mill power to the pump starter.",
+      "zzz_lt_plumb": "Survey submarine. Follow the island cable.",
+      "zzz_lt_eye": "Hostile rangefinder. Sever its cable or destroy the tower.",
+      "zzz_lt_sister": "Park the listening rig by the well.",
+      "zzz_lt_well": "Silence the hammers to hear the taps.",
+      "zzz_lt_kite": "Twin-boom rescue plane. Keep the corridor clear.",
+      "zzz_lt_school": "Cliffside classrooms with a folding rescue dock.",
+      "zzz_lt_clerk": "Carry the archive copy to the rail exit.",
+      "zzz_lt_vault": "Personnel archive. Repair the shutters to recover the carbon.",
+      "zzz_lt_assessor": "Cortex bucket dredger. Trap its tracks in molten iron.",
+      "zzz_lt_hall": "Turn the ladle to pour across a spill channel.",
+      "zzz_lt_car": "Deliver the new watch and bring the old crew home.",
+      "zzz_lt_pump": "Refit the service yard and relieve the watch."
+    }
+  }
+}

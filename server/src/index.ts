@@ -17,7 +17,6 @@ import WebSocket, { WebSocketServer } from 'ws';
 import {
   CUSTOM_GAME_MODES,
   isCustomGameMode,
-  PIER_MAP,
   RTD_MAP_NAME,
   SKYFAIR_CREEPS,
   SKYFAIR_TOWERS,
@@ -79,7 +78,8 @@ import {
   type CustomMatchWorkerSpec,
   type CustomMutatorMountSpec,
   findRepoRoot,
-  readPierMap,
+  managedMapForMatch,
+  readManagedMap,
   MatchCancelledError,
   type MatchRunnerOptions,
   type MatchRuntimeInfo,
@@ -96,6 +96,7 @@ import {
   DEFAULT_MAX_AIS_PER_WORKER,
   isMatchStatusActive,
   GLASSWAKE_MAP_NAME,
+  lastTollMap,
   TIER_START_LOCKED_MODES,
   MOBA_MAP_NAME,
   resolveNextTierStartConfig,
@@ -1468,27 +1469,22 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     },
   );
 
-  function managedMap(roomId: string) {
-    return {
-      ...PIER_MAP,
-      downloadUrl: `/api/rooms/${encodeURIComponent(roomId)}/maps/${PIER_MAP.fileName}`,
-    };
-  }
-
   app.get('/api/rooms/:id/maps/:file', (req, res) => {
     const { id, file } = req.params;
     if (!resolveRoomMemberAuth(req, id)) {
       sendUnauthorized(res, 'Valid room token required to download map');
       return;
     }
-    const room = roomManager.getRoomState(id);
-    if (file !== PIER_MAP.fileName || room.customLobby?.gameMode !== 'td' ||
-        room.customLobby.mapName !== PIER_MAP.name) {
+    const lobby = roomManager.getRoomState(id).customLobby;
+    const map = lobby && managedMapForMatch(
+      lobby.gameMode, lobby.mapName, lobby.modOptions.lt_mission,
+    );
+    if (!map || file !== map.fileName) {
       res.status(404).json({ error: 'MAP_NOT_FOUND', message: 'Map is not active in this room' });
       return;
     }
     res.set('Cache-Control', 'private, no-store');
-    res.type('application/octet-stream').send(readPierMap());
+    res.type('application/octet-stream').send(readManagedMap(map));
   });
 
   app.get(
@@ -1850,8 +1846,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       );
     }
 
-    if (gameMode === 'rtd' || gameMode === 'glasswake') {
-      const label = gameMode === 'rtd' ? 'Reverse Tower Defense' : 'Glasswake';
+    if (gameMode === 'rtd' || gameMode === 'glasswake' || gameMode === 'lasttoll') {
+      const label = gameMode === 'lasttoll' ? 'The Forty-First Answer'
+        : gameMode === 'rtd' ? 'Reverse Tower Defense' : 'Glasswake';
       if (!hasModePack) {
         throw new RoomError('INVALID_MUTATOR', `The ${label} pack is unavailable`, 400);
       }
@@ -1880,6 +1877,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           : typeof req.body?.mapName === 'string' && req.body.mapName.trim()
             ? req.body.mapName.trim()
             : gameMode === 'rtd' ? RTD_MAP_NAME
+            : gameMode === 'lasttoll' ? lastTollMap(req.body?.modOptions?.lt_mission).name
             : gameMode === 'siege' ? 'Full Metal Plate 1.7'
             : gameMode === 'glasswake' ? GLASSWAKE_MAP_NAME : 'Supreme Isthmus v2.1';
 
@@ -2645,8 +2643,20 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           );
           payload = { ...payload, mutators: [built.spec] };
         }
-        const needsPier = launchGameMode === 'td' && payload.mapName === PIER_MAP.name;
-        if (needsPier) payload = { ...payload, managedMap: managedMap(roomId) };
+        const map = managedMapForMatch(
+          launchGameMode,
+          payload.mapName,
+          roomStateForLaunch.customLobby?.modOptions.lt_mission,
+        );
+        if (map) {
+          payload = {
+            ...payload,
+            managedMap: {
+              ...map,
+              downloadUrl: `/api/rooms/${encodeURIComponent(roomId)}/maps/${map.fileName}`,
+            },
+          };
+        }
         const auth = memberAuth;
         const clientHint =
           (
@@ -2677,7 +2687,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
               );
             const launcherVersion =
               rawVer.length > 0 ? rawVer : uaMatch ? uaMatch[1] : null;
-            const minimum = needsPier ? '0.4.0' : MIN_RECOMMENDED_LAUNCHER_VERSION;
+            const minimum = map
+              ? launchGameMode === 'lasttoll' ? '0.5.0' : '0.4.0'
+              : MIN_RECOMMENDED_LAUNCHER_VERSION;
             const outdated =
               isLegacyClient ||
               isLauncherVersionOutdated(
@@ -2695,12 +2707,12 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                 sendWs(c.ws, handshakeMsg);
               }
             }
-            if (needsPier && outdated) {
+            if (map && outdated) {
               res.status(426).json({
                 error: 'LAUNCHER_UPDATE_REQUIRED',
                 message: showLightweightLauncher
-                  ? 'Install Within Reason launcher 0.4.0 or newer for Whaletail Pier.'
-                  : 'Update Within Reason Desktop to play Whaletail Pier.',
+                  ? `Install Within Reason launcher ${minimum} or newer for ${map.name}.`
+                  : `Update Within Reason Desktop to play ${map.name}.`,
               });
               return;
             }

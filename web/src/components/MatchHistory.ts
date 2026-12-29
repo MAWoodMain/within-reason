@@ -1,4 +1,4 @@
-import { SIEGE_PRESETS, type HistoryMatch, type MatchHistory, type MatchSummary } from '@within-reason/shared';
+import { LAST_TOLL_MAPS, SIEGE_PRESETS, type HistoryMatch, type MatchHistory, type MatchSummary } from '@within-reason/shared';
 import { el } from '../dom.js';
 import { gameModeNames } from '../gameModes.js';
 import { formatDurationShort as clock } from './PostGameInterview.js';
@@ -15,6 +15,10 @@ const value = (n: number | null) => n == null ? '—' : n.toLocaleString();
 const result = (m: HistoryMatch) => outcomes[m.result] ??
   (m.status === 'stopped' ? 'Stopped' : m.status === 'error' ? 'Interrupted' : 'Finished');
 function modeName(m: HistoryMatch) {
+  if (m.game === 'lasttoll') {
+    const index = LAST_TOLL_MAPS.findIndex(map => map.name === m.map);
+    return index < 0 ? modes[m.mode] : modes[m.mode] + ' · Mission ' + (index + 1);
+  }
   const difficulty = m.game === 'siege'
     ? SIEGE_PRESETS.find(preset => preset.id === m.difficulty)?.name ?? m.difficulty
     : m.difficulty;
@@ -22,7 +26,7 @@ function modeName(m: HistoryMatch) {
 }
 const count = (m: HistoryMatch) => [
   m.humans + (m.humans === 1 ? ' player' : ' players'),
-  m.game === 'glasswake' || m.game === 'rtd' ? null : m.bots && m.bots + ' AI',
+  m.game === 'glasswake' || m.game === 'rtd' || m.game === 'lasttoll' ? null : m.bots && m.bots + ' AI',
 ].filter(Boolean).join(' + ');
 
 function stats(rows: [string, string | number][]) {
@@ -175,7 +179,9 @@ function summary(m: MatchSummary) {
   return el('div', {}, label(modeName(m) + '  /  ' + date(m)), el('h1', { text: m.map }), stats(facts), visuals,
     table('Scoreboard', ['Player', 'Alliance', 'Result', 'Faction', ...(moba ? ['Champion','Lane','Level','Kills','Deaths','Assists','Gold'] : [{ title: 'Defeated', format: clock }, { title: 'Left', format: clock }])],
       active.map(p => [p.name + (p.mine ? ' (you)' : p.ai ? ' (AI)' : ''), p.side == null ? null : p.side + 1,
-        outcomes[p.result] ?? null, m.game === 'glasswake' && p.ai ? 'Swarm' : p.faction, ...(moba ? [p.champion, p.lane, p.level,
+        outcomes[p.result] ?? null,
+        m.game === 'lasttoll' ? (p.ai ? 'Cortex' : 'The Order of the Last Toll')
+          : m.game === 'glasswake' && p.ai ? 'Swarm' : p.faction, ...(moba ? [p.champion, p.lane, p.level,
           p.kills, p.deaths, p.assists, p.gold] :
           [p.defeated ? elapsed(p.defeated) : null, p.left ? elapsed(p.left) : null])])),
     watched.length > 0 && el('p', { text: 'Spectators · ' + watched.map(p => p.name + (p.mine ? ' (you)' : '')).join(', ') }),

@@ -275,7 +275,7 @@ COMMANDS:
   --help, -h                  Show this help message
 
 OPTIONS:
-  --mode <mode>               Filter by mode ('td', 'rtd', 'moba', 'standard', 'scav', 'glasswake', 'siege')
+  --mode <mode>               Filter by mode ('td', 'rtd', 'moba', 'standard', 'scav', 'glasswake', 'siege', 'lasttoll')
   --has-reports               Filter matches with submitted player reports
   --has-errors                Filter matches with client errors or server desyncs
   --pinned                    Filter pinned matches

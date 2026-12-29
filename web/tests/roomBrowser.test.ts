@@ -966,6 +966,7 @@ describe('RoomBrowserView', () => {
       'Hell Raptors PvE',
       'Glasswake PvE',
       'Scavenger Siege PvE',
+      'Last Toll Campaign',
       'Resume Replay .sdfz',
     ]);
     for (const tab of modeTabs) {
@@ -985,7 +986,7 @@ describe('RoomBrowserView', () => {
     passInput.value = 'friends';
     passInput.dispatch('input');
 
-    for (const mode of ['moba', 'td', 'rtd', 'siege', 'glasswake', 'scav', 'resume', 'custom']) {
+    for (const mode of ['moba', 'td', 'rtd', 'siege', 'glasswake', 'scav', 'lasttoll', 'resume', 'custom']) {
       findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0].click();
       const controls = findNodes(modal, (n) =>
         n.attrs.id === 'host-room-title' || n.attrs.id === 'host-passcode-input' ||

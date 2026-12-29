@@ -43,6 +43,7 @@ import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 import { renderSiegeOptions } from './SiegeOptions.js';
 import { rtdBriefing, rtdDefaults, rtdObjective, rtdSettings } from './ReverseTdPanel.js';
 import '../glasswake-create.css';
+import { lastTollSetup } from './LastTollPanel.js';
 import { renderScavPresets } from './ScavConfigurator.js';
 import '../scav-creation.css';
 
@@ -80,6 +81,7 @@ const HOST_HEADINGS = {
   siege: `Create ${gameModeNames.siege} Lobby`,
   glasswake: `Create ${gameModeNames.glasswake} Lobby`,
   scav: `Create ${gameModeNames.scav} Lobby`,
+  lasttoll: `Create ${gameModeNames.lasttoll} Lobby`,
   resume: 'Create Resume Room',
 };
 
@@ -154,6 +156,7 @@ export class CreateRoomView {
   private siegeOptions = normalizeSiegeOptions({ siege_preset: 'easy' });
   private readonly rtd = { ...rtdDefaults };
   private readonly glasswake = { gw_difficulty: 'surge', gw_waves: '10' };
+  private mission = '1';
   private scavOptions = { ...SCAV_DEFAULT_MOD_OPTIONS };
   private scavMaps?: Promise<BarMapCatalogEntry[]>;
   private scavMap?: BarMapCatalogEntry;
@@ -368,6 +371,7 @@ export class CreateRoomView {
         { mode: 'siege', label: gameModeNames.siege, badge: 'PvE' },
         { mode: 'glasswake', label: gameModeNames.glasswake, badge: 'PvE' },
         { mode: 'scav', label: gameModeNames.scav, badge: 'PvE' },
+        { mode: 'lasttoll', label: gameModeNames.lasttoll, badge: 'Campaign' },
         { mode: 'resume', label: 'Resume Replay', badge: '.sdfz' },
       ];
 
@@ -430,6 +434,7 @@ export class CreateRoomView {
         case 'custom':
         case 'siege':
         case 'rtd':
+        case 'lasttoll':
         case 'glasswake':
         case 'scav': this.appendCustomFields(form); break;
         case 'moba': this.appendMobaFields(form); break;
@@ -726,6 +731,7 @@ export class CreateRoomView {
     const scav = this.hostMode === 'scav';
     const siege = this.hostMode === 'siege';
     const rtd = this.hostMode === 'rtd';
+    const lastToll = this.hostMode === 'lasttoll';
     const glasswake = this.hostMode === 'glasswake';
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
@@ -756,6 +762,7 @@ export class CreateRoomView {
     }
     if (scav) this.appendScavFields(form, submitBtn);
     if (glasswake) this.appendGlasswakeFields(form);
+    if (lastToll) form.append(lastTollSetup(this.mission, id => { this.mission = id; }));
     form.append(submitBtn);
 
     form.addEventListener('submit', async (e) => {
@@ -774,9 +781,10 @@ export class CreateRoomView {
         const created = await createCustomRoom({
           passcode: this.hostPasscode,
           hostName: this.hostName || undefined,
-          title: this.hostTitle.trim() || (scav ? gameModeNames.scav : glasswake ? gameModeNames.glasswake : undefined),
+          title: this.hostTitle.trim() || (scav ? gameModeNames.scav : glasswake ? gameModeNames.glasswake : lastToll ? 'The Forty-First Answer' : undefined),
           ...(rtd && { gameMode: 'rtd', modOptions: { ...this.rtd } }),
           ...(siege && { gameMode: 'siege', modOptions: this.siegeOptions }),
+          ...(lastToll && { gameMode: 'lasttoll', modOptions: { lt_mission: this.mission } }),
           ...(glasswake && { gameMode: 'glasswake', modOptions: { ...this.glasswake } }),
           ...(map && layout && {
             gameMode: 'scav',

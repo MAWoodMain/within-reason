@@ -320,7 +320,7 @@ export class UserMetricsService {
     const humans = players.filter((p) => !p.isAi);
     const units = s.enabledCustomUnits ?? [];
     const td = m.gameMode === 'td';
-    const packVersion = m.gameType?.match(/\b((td|rtd|moba|scav|glasswake|siege)-v[\w.-]+)$/);
+    const packVersion = m.gameType?.match(/\b((td|rtd|moba|scav|glasswake|siege|lasttoll)-v[\w.-]+)$/);
     const defaults = { ...TD_DEFAULT_MOD_OPTIONS, ...opts };
     const modifiers = td
       ? evaluateTdStandardRules(
@@ -524,7 +524,7 @@ export class UserMetricsService {
                 : 'unknown';
       } else if (teams.length && p.ally_team_id != null)
         outcome = teams.includes(Number(p.ally_team_id)) ? 'win' : 'loss';
-      else if (match.game_mode === 'scav' && p.ally_team_id === 0)
+      else if ((match.game_mode === 'scav' || match.game_mode === 'lasttoll') && p.ally_team_id === 0)
         outcome = result === 'victory' ? 'win' : result === 'defeat' ? 'loss' : 'unknown';
       this.db
         .prepare(

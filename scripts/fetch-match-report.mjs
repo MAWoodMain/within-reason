@@ -2,7 +2,7 @@
 // Diagnostics-only client. Do not load admin secrets or follow redirects.
 import { pathToFileURL } from 'node:url';
 
-const modes = ['td', 'rtd', 'moba', 'standard', 'scav', 'glasswake', 'siege'];
+const modes = ['td', 'rtd', 'moba', 'standard', 'scav', 'glasswake', 'siege', 'lasttoll'];
 const usage = `Use --summary --mode td, --list --mode moba, --tactics <diagnostic reference>, or --inspect <diagnostic reference>. Modes: ${modes.join(', ')}.`;
 export async function fetchDiagnostics(args, env = process.env, request = fetch) {
   const [action, key, mode] = args;

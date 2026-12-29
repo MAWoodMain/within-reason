@@ -8,6 +8,8 @@ import {
   CUSTOM_FACTIONS,
   GLASSWAKE_MODE_PACK_ID,
   isUnitEnabledForMode,
+  LAST_TOLL_COMMANDER_ID,
+  LAST_TOLL_MODE_PACK_ID,
   RTD_MODE_PACK_ID,
   SCAV_MODE_PACK_ID,
   SIEGE_MODE_PACK_ID,
@@ -144,6 +146,13 @@ function resolvePackMode(gameMode?: CustomGameMode, modePackId?: string): Custom
     return 'glasswake';
   }
   if (gameMode === 'glasswake') throw new Error('Glasswake requires the Glasswake mode pack');
+  if (modePackId === LAST_TOLL_MODE_PACK_ID) {
+    if (gameMode !== undefined && gameMode !== 'lasttoll') {
+      throw new Error('The Last Toll pack requires Last Toll campaign mode');
+    }
+    return 'lasttoll';
+  }
+  if (gameMode === 'lasttoll') throw new Error('Last Toll requires the Last Toll mode pack');
   if (modePackId === SIEGE_MODE_PACK_ID) {
     if (gameMode !== undefined && gameMode !== 'siege') {
       throw new Error('The Hell Raptors pack requires Hell Raptors mode');
@@ -2636,16 +2645,20 @@ return config
 
     gameMode = resolvePackMode(gameMode, modePackId);
 
-    const sortedExtraUnitIds =
-      extraCustomUnitIds !== undefined &&
-      (!Array.isArray(extraCustomUnitIds) || extraCustomUnitIds.length > 0)
-        ? this.validateUnitIds(extraCustomUnitIds, gameMode)
-        : [];
+    // A campaign archive always includes the Order, including when rebuilt
+    // by pack ID alone for a download. All missions use the same archive.
+    if (extraCustomUnitIds !== undefined && !Array.isArray(extraCustomUnitIds)) {
+      throw new Error('unitIds must be an array');
+    }
+    const requested = extraCustomUnitIds ?? [];
+    const units = gameMode === 'lasttoll' ? [LAST_TOLL_COMMANDER_ID, ...requested] : requested;
+    const sortedExtraUnitIds = units.length ? this.validateUnitIds(units, gameMode) : [];
 
     let archiveId: string;
     let archiveName: string;
     let cacheKey: string;
-    if (sortedExtraUnitIds.length > 0) {
+    const customized = sortedExtraUnitIds.length > 0 && gameMode !== 'lasttoll';
+    if (customized) {
       const unitSetHash = crypto
         .createHash('sha256')
         .update(sortedExtraUnitIds.join('\n'), 'utf8')
@@ -2714,10 +2727,9 @@ return config
         shortName: modePack.shortName,
         version: modePack.version,
         mutator: modePack.mutator,
-        description:
-          sortedExtraUnitIds.length > 0
-            ? `${modePack.description} + custom units (${sortedExtraUnitIds.length})`
-            : modePack.description,
+        description: customized
+          ? `${modePack.description} + custom units (${sortedExtraUnitIds.length})`
+          : modePack.description,
         filePrefix: archiveId,
       },
       baseGameType,

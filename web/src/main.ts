@@ -76,6 +76,7 @@ import {
   clampStartBoxRect,
   filterUnitMutatorPacks,
   isGlasswakeRoom,
+  isLastTollRoom,
   isRtdRoom,
   isMobaRoom,
   isSiegeRoom,
@@ -915,6 +916,11 @@ export class LobbyApp {
       this.headerModeEl.className = 'header-mode-pill mode-rtd';
       return;
     }
+    if (isLastTollRoom(state)) {
+      this.headerModeEl.textContent = 'LAST TOLL • CAMPAIGN';
+      this.headerModeEl.className = 'header-mode-pill mode-lasttoll';
+      return;
+    }
     if (isGlasswakeRoom(state)) {
       this.headerModeEl.textContent = 'GLASSWAKE • CO-OP';
       this.headerModeEl.className = 'header-mode-pill mode-glasswake';
@@ -946,7 +952,7 @@ export class LobbyApp {
   }
 
   private async ensureCustomCatalogsLoaded(gameType?: string): Promise<void> {
-    if (isRtdRoom(this.roomState)) return;
+    if (isRtdRoom(this.roomState) || isLastTollRoom(this.roomState)) return;
 
     // 1. Maps
     if (this.mapCatalogCache) {
@@ -1071,7 +1077,11 @@ export class LobbyApp {
     if (mode === 'custom') {
       const mapSlot = el('div', { className: 'slot-region' });
       const modOptSlot = el('div', { className: 'slot-region' });
-      leftCol.append(interviewSlot, mapSlot, rosterSlot, modOptSlot);
+      if (isLastTollRoom(this.roomState)) {
+        leftCol.append(interviewSlot, mapSlot, modOptSlot, rosterSlot);
+      } else {
+        leftCol.append(interviewSlot, mapSlot, rosterSlot, modOptSlot);
+      }
 
       this.mapAndBoxesPanel = new MapAndBoxesPanel(mapSlot, {
         onUpdateCustomConfig: (patch) => {

@@ -28,7 +28,7 @@ import (
 
 const (
 	// LauncherVersion is the semantic version reported by --version and HTTP request headers.
-	LauncherVersion        = "0.4.0"
+	LauncherVersion        = "0.5.0"
 	maxLaunchPayloadBytes  = 64 * 1024
 	maxErrorBodyBytes      = 4 * 1024
 	defaultHTTPTimeout     = 15 * time.Second

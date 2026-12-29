@@ -327,6 +327,10 @@ export function isRtdRoom(state: Pick<RoomState, 'mode' | 'customLobby'> | null 
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'rtd';
 }
 
+export function isLastTollRoom(state: Pick<RoomState, 'mode' | 'customLobby'> | null | undefined): boolean {
+  return state?.mode === 'custom' && state.customLobby?.gameMode === 'lasttoll';
+}
+
 export function isGlasswakeRoom(state: Pick<RoomState, 'mode' | 'customLobby'> | null | undefined): boolean {
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'glasswake';
 }
