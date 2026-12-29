@@ -14,6 +14,7 @@ local centerX, centerZ = Game.mapSizeX / 2, Game.mapSizeZ / 2
 local scale, ground = 2, Spring.GetGroundHeight(centerX, centerZ) + 4
 local camera, effects, labels = nil, {}, {}
 local tick, tickFrame, previous, current = -1, 0, {}, {}
+local nextSound = {}
 
 local function color(rgb, alpha)
     gl.Color(rgb[1], rgb[2], rgb[3], alpha or 1)
@@ -24,6 +25,25 @@ end
 local function screen(x, y, elevation)
     return Spring.WorldToScreenCoords(centerX + (x - 500) * scale,
         ground + elevation * scale, centerZ + (y - 250) * scale)
+end
+
+-- Use BAR's existing battle sounds. A whole volley only needs one cue.
+local function playEvent(e)
+    local cue
+    if e.kind == "kill" then
+        cue = e.defense and "xplolrg1" or "xplomed2"
+    elseif e.kind == "emp" then
+        cue = "mismed1emp"
+    elseif e.defense then
+        cue = e.unit == 2 and "flakfire" or "lasrfir3"
+    else
+        cue = e.unit == 4 and "cannhvy5" or "cannon1"
+    end
+    if tickFrame >= (nextSound[cue] or 0) then
+        Spring.PlaySoundFile("sounds/weapons/" .. cue .. ".wav", 0.32,
+            centerX + (e.x - 500) * scale, ground, centerZ + (e.y - 250) * scale, "battle")
+        nextSound[cue] = tickFrame + 9
+    end
 end
 
 function widget:Update()
@@ -50,6 +70,7 @@ function widget:Update()
         if tick == 0 then previous, effects = {}, {} end
         for _, e in ipairs(b.events) do
             effects[#effects + 1] = {event = e, start = tickFrame}
+            playEvent(e)
         end
     end
 end
@@ -77,8 +98,6 @@ local function arena(lane)
         color(cyan, lane == i and 0.85 or 0.35)
         quad(-10, y - 70, -6, y + 70)
         for x = 10, 610, 30 do quad(x, y - 1, x + 12, y + 1) end
-        color(red, 0.6)
-        quad(1006, y - 70, 1010, y + 70)
         for x = 270, 600, 150 do
             for side = -1, 1, 2 do
                 gl.Vertex(x, 0, y - 11 * side)
@@ -87,15 +106,22 @@ local function arena(lane)
                 gl.Vertex(x + 10, 0, y)
             end
         end
+        color(red, 0.6)
+        quad(1006, y - 70, 1010, y + 70)
     end
+end
+
+local ring = {}
+for i = 0, 40 do
+    local a = pi * i / 20
+    ring[i] = {math.cos(a), math.sin(a)}
 end
 
 local function circle(x, y, r, filled)
     gl.BeginEnd(filled and GL.TRIANGLE_FAN or GL.LINE_LOOP, function()
         if filled then gl.Vertex(x, 0, y) end
         for i = 0, 40 do
-            local a = pi * i / 20
-            gl.Vertex(x + math.cos(a) * r, 0, y + math.sin(a) * r)
+            gl.Vertex(x + ring[i][1] * r, 0, y + ring[i][2] * r)
         end
     end)
 end
@@ -138,16 +164,19 @@ end
 
 local function fort(s, selected)
     local team = s.architect >= 0 and s.architect or #s.players
+    local mx, my = Spring.GetMouseState()
     for slot, t in ipairs(s.battle.towers) do
         local core = slot == #s.battle.towers
         local spec, r = C.towers[t.kind], core and 47 or 28
+        local sx, sy = screen(t.x, t.y, 0)
+        local hovered = s.phase == "plan" and (sx - mx)^2 + (sy - my)^2 <= r^2
         local stunned = t.stun > 0
-        local rgb = stunned and emp or (selected == slot and gold or red)
+        local rgb = stunned and emp or ((selected == slot or hovered) and gold or red)
         if t.hp <= 0 then
             color(red, 0.25)
             circle(t.x, t.y, r, false)
         else
-            if selected == slot then
+            if selected == slot or hovered then
                 color(gold, 0.08)
                 circle(t.x, t.y, spec.range, true)
                 color(gold, 0.7)
@@ -155,6 +184,9 @@ local function fort(s, selected)
             end
             model(spec, team, t.x, t.y, r, -90, 0, rgb)
             bar(t.x, t.y + r + 4, r, t, rgb)
+            if hovered then
+                label(t.x, t.y + r + 25, 0, floor(t.hp) .. " HP  /  " .. spec.description, gold)
+            end
             if core or s.phase == "plan" or stunned then
                 local title = core and "CORE" or (slot .. "   " .. spec.name)
                 label(t.x, t.y - r - 18, 0, stunned and "EMP" or title, rgb)

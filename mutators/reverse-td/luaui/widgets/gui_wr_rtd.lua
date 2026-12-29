@@ -24,6 +24,8 @@ local left, top, scale, width, height
 local mx, my, hint, targets
 local group, slot = 1, 1
 local drawnRound, drawnRole, drawnTeam, drawnPhase
+local clean, bars, indicators
+local overlaysHidden
 
 -- The planning panel takes over the right edge. Keep chat, settings, the
 -- quit menu and F9, and remove overlapping RTS panels only for this match.
@@ -37,9 +39,15 @@ local stockPanels = {
     ["gui_teamstats.lua"] = true, ["gui_awards.lua"] = true,
     ["gui_tooltip.lua"] = true, ["gui_info.lua"] = true,
     ["gui_converter_usage.lua"] = true, ["gui_ecostats.lua"] = true,
+    ["gui_minimap.lua"] = true, ["gui_pip_minimap.lua"] = true,
+    ["gui_unitgroups.lua"] = true, ["gui_unit_group_number.lua"] = true,
+    ["snd_notifications.lua"] = true, ["snd_unit_finished.lua"] = true,
+    ["snd_notifications_addon_playerstatus.lua"] = true,
+    ["snd_notifications_addon_ally_alerts.lua"] = true,
 }
 
 local function trimHUD()
+    clean = true
     local remove = {}
     for _, w in ipairs(widgetHandler.widgets) do
         local info = w.whInfo or {}
@@ -48,6 +56,28 @@ local function trimHUD()
         if stockPanels[file] then remove[#remove + 1] = w end
     end
     for _, w in ipairs(remove) do widgetHandler:RemoveWidget(w) end
+    local bar = WG.topbar
+    if bar and bar.setResourceBarsVisible and bar.getResourceBarsVisible then
+        bars = bar.getResourceBarsVisible()
+        bar.setResourceBarsVisible(false)
+    end
+    if bar and bar.setIndicatorsVisible and bar.getIndicatorsVisible then
+        indicators = bar.getIndicatorsVisible()
+        bar.setIndicatorsVisible(false)
+    end
+end
+
+-- Widget removal is deferred. Info and Minimap restore native engine
+-- overlays in Shutdown, so suppress them only after that queue drains.
+function widget:Update()
+    if not clean then
+        trimHUD()
+    elseif not overlaysHidden and Spring.GetGameFrame() >= 2 then
+        gl.SlaveMiniMap(true)
+        Spring.SetDrawSelectionInfo(false)
+        Spring.SendCommands("tooltip 0")
+        overlaysHidden = true
+    end
 end
 
 local function visible()
@@ -80,13 +110,17 @@ function widget:Initialize()
     WG.RTDSelection = function() return group, slot end
 end
 
-function widget:GameStart()
-    trimHUD()
-end
-
 function widget:Shutdown()
     WG.RTDPlannerWidth = nil
     WG.RTDSelection = nil
+    if clean then
+        gl.SlaveMiniMap(false)
+        Spring.SetDrawSelectionInfo(true)
+        Spring.SendCommands("tooltip 1")
+        local bar = WG.topbar
+        if bars and bar and bar.setResourceBarsVisible then bar.setResourceBarsVisible(true) end
+        if indicators and bar and bar.setIndicatorsVisible then bar.setIndicatorsVisible(true) end
+    end
 end
 
 -- Virtual coordinates run down from the panel's top left.
@@ -146,12 +180,14 @@ local function header(s, role)
     box(0, 0, width, 60, panel)
     box(0, 0, width, 3, accent)
     for i = 0, 2 do
-        box(15 + i * 7, 15 + i * 4, 5, 25 - i * 8, mint)
+        box(15 + i * 7, 12 + i * 3, 5, 19 - i * 6, mint)
     end
     text(role, 45, 27, 19, paper)
     local endLabel = s.limit > 0 and " / " .. s.limit or "  +  ENDLESS"
     local label = s.style == "versus" and "CYCLE " or "ROUND "
-    text(label .. s.round .. endLabel .. "    " .. s.difficulty:upper(), 15, 50, 14, muted, "", width - 116)
+    local subtitle = label .. s.round .. endLabel .. "    " .. s.difficulty:upper()
+    if s.phase == "plan" and s.style == "coop" then subtitle = subtitle .. "    LIVES " .. s.lives end
+    text(subtitle, 15, 50, 14, muted, "", width - 116)
     if s.phase ~= "over" then
         local seconds = math.max(0, s.seconds)
         text(string.format("%d:%02d", math.floor(seconds / 60), seconds % 60), width - 13, 42, 30, accent, "r")
@@ -220,7 +256,28 @@ local function upgrades(p, editable)
     end
 end
 
+-- The architect sees the fort, while attackers can coordinate their timing
+-- without opening chat or leaving the purchase panel.
+local function alliedPlans(s, p)
+    local x, y = 12 - left / scale, top / scale - 12
+    for i = #s.players, 1, -1 do
+        local ally = s.players[i]
+        if ally.team ~= p.team and ally.team ~= s.architect then
+            y = y - 32
+            box(x, y, 650, 30, night)
+            text(ally.name, x + 10, y + 20, 16, paper, "", 125)
+            text(ally.ready and "Ready" or "Editing", x + 145, y + 20, 15, ally.ready and mint or muted)
+            for j, g in ipairs(ally.groups) do
+                local count = groupSize(g)
+                local label = count == 0 and "—" or (count .. " " .. lanes[g.lane] .. "  +" .. g.delay .. "s")
+                text(label, x + 220 + (j-1)*144, y + 20, 15, muted, "", 132)
+            end
+        end
+    end
+end
+
 local function planner(s, p)
+    alliedPlans(s, p)
     header(s, "PLAN ASSAULT")
     local editable = not p.ready
     text("Destroy the core", 14, 89, 18, paper)
@@ -238,7 +295,7 @@ local function planner(s, p)
     unitShop(s, p, p.groups[group], editable)
     upgrades(p, editable)
     button(12, 700, 106, 46, "Clear " .. group, editable and "clear:" .. group, "Refund this group's units")
-    button(123, 700, 114, 46, "Auto-fill", editable and "auto", "Spend remaining credits on a suggested assault")
+    button(123, 700, 114, 46, "Auto-fill", editable and "auto", "Spend remaining credits on ground units for group 1")
 end
 
 local function architect(s, p)
@@ -246,16 +303,21 @@ local function architect(s, p)
     text("Keep your core standing", 14, 92, 20, paper)
     text("1   Choose a numbered slot", 14, 130, 16, mint)
     local towers = s.battle.towers
+    for lane, name in ipairs(lanes) do
+        local y = 144 + (lane - 1) * 65
+        text(name, 14, y + 36, 14, muted)
+        for x = 92, 403, 21 do box(x, y + 30, 12, 2, tile) end
+    end
     for i = 1, #towers - 1 do
         local t = towers[i]
-        local x = 12 + 105 * (3 - math.floor((i - 1) / 3))
+        local x = 80 + 88 * (3 - math.floor((i - 1) / 3))
         local y = 144 + 65 * math.floor((t.y - 100) / 150 + 0.5)
         local def = C.towers[t.kind]
-        local hover = area(x, y, 101, 61, i, "Inspect slot " .. i .. " and change its turret")
-        box(x, y, 101, 61, (hover or i == slot) and focus or tile)
-        text("#" .. i, x + 50, y + 23, 17, i == slot and mint or paper, "c")
-        text(def.name, x + 50, y + 45, 16, muted, "c")
-        if i == slot then box(x, y + 58, 101, 3, mint) end
+        local hover = area(x, y, 84, 61, i, "Inspect slot " .. i .. " and change its turret")
+        box(x, y, 84, 61, (hover or i == slot) and focus or tile)
+        text("#" .. i, x + 42, y + 23, 17, i == slot and mint or paper, "c")
+        text(def.name, x + 42, y + 45, 16, muted, "c")
+        if i == slot then box(x, y + 58, 84, 3, mint) end
     end
     text("2   Set turret for slot #" .. slot, 14, 378, 16, mint)
     for i = 1, #C.towers - 1 do
@@ -272,7 +334,7 @@ local function architect(s, p)
     end
     text("Attackers approach from the left.", 14, 658, 16, paper)
     text("Stop them to earn a point. Roles rotate after each raid.", 14, 681, 15, muted, "", 412)
-    text("Architect", 14, 730, 18, muted)
+    text(p.points > 0 and ("Upgrades saved  x" .. p.points) or "Architect", 14, 730, 18, muted)
 end
 
 local function footer(s, p)
@@ -285,9 +347,20 @@ local function footer(s, p)
     button(242, 700, 186, 46, label, "ready",
         p.ready and "Unlock your plan to make changes" or "Lock plan and start when everyone is ready",
         false, not p.ready)
-    local tip = s.architect == p.team and "Use flak against air and mortars against groups."
-        or "Buy units with + or use Auto-fill to get started."
-    if p.ready then tip = "Plan locked. Waiting for the other players." end
+    local tip
+    if p.ready then
+        tip = "Plan locked. Waiting for the other players."
+    elseif s.architect == p.team then
+        tip = "Use flak against air and mortars against groups."
+    elseif p.points > 0 then
+        tip = "Choose a free upgrade or save it for a later round."
+    elseif p.budget == p.initial then
+        tip = "Buy units with + or use Auto-fill to get started."
+    elseif s.style == "versus" then
+        tip = "Tower rewards are shared at the end of each cycle."
+    else
+        tip = "Earn " .. C.bounty .. " extra credits per tower for the next wave."
+    end
     box(0, 756, width, 34, panel)
     text(hint or tip, 14, 779, 15, muted, "", width - 28)
 end
@@ -298,12 +371,16 @@ local function overview(s, p)
     local role = ({plan="PLANNING", fight="ASSAULT", result="REPORT", over="FINAL REPORT"})[s.phase]
     header(s, role)
     local status = s.style == "coop" and ("Lives left   " .. s.lives) or "Versus"
+    if s.style == "versus" and s.limit == 0 then status = "Cycles held   " .. s.holds .. "/3" end
     text(status, 14, 88, 16, paper)
     text("Core   " .. math.ceil(100 * core.hp / core.maxHp) .. "%", width - 14, 88, 18, paper, "r")
     box(14, 100, width - 28, 7, tile)
     box(14, 100, (width - 28) * core.hp / core.maxHp, 7, coral)
     text("Towers down   " .. fort.kills .. "/" .. (#fort.towers - 1), 14, 136, 15, muted)
-    text("+" .. fort.kills * C.bounty .. " bounty", width - 14, 136, 15, amber, "r")
+    local bounty = fort.kills * C.bounty
+    local reward = s.style == "versus" and (bounty .. " pool")
+        or (math.min(bounty, math.floor(C.budget(s.round) / 5)) .. " bounty")
+    text("+" .. reward, width - 14, 136, 15, amber, "r")
     if s.phase == "result" or s.phase == "over" then
         text(s.message, width / 2, 174, 19, mint, "c", width - 26)
     elseif s.phase == "plan" then

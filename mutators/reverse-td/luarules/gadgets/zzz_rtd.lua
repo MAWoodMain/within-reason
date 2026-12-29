@@ -32,8 +32,14 @@ end
 function gadget:GameStart()
     local opts, names = Spring.GetModOptions(), {}
     for team = 0, tonumber(opts.rtd_enemy_team)-1 do
-        local id = Spring.GetPlayerList(team)[1]
-        names[team+1] = id and Spring.GetPlayerInfo(id, false) or ("Player " .. (team+1))
+        names[team+1] = "Player " .. (team+1)
+        for _, id in ipairs(Spring.GetPlayerList(team)) do
+            local name, _, spectator, seat = Spring.GetPlayerInfo(id, false)
+            if not spectator and seat == team then
+                names[team+1] = name
+                break
+            end
+        end
     end
     state = loop.new(opts, names)
     GG.RTD = {state=state, action=action}
