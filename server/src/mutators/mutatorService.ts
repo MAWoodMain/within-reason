@@ -126,23 +126,24 @@ const TD_BUILTIN_CREEP_IDS = new Set<string>(
 );
 const MAX_TD_SPLIT_DEPTH = 8;
 
-// Glasswake has a fixed roster. Validate before cache lookups, including
-// callers rebuilding a pack by ID without an explicit game mode.
-function checkGlasswakeSelection(
-  gameMode?: CustomGameMode,
-  modePackId?: string,
-  extraCustomUnitIds?: string[],
-): void {
+// Validate before cache lookups, including callers rebuilding a mode pack
+// by ID without an explicit game mode. Never load a faction without its PvE rules.
+function resolvePveMode(gameMode?: CustomGameMode, modePackId?: string): CustomGameMode | undefined {
   if (modePackId === GLASSWAKE_MODE_PACK_ID) {
     if (gameMode !== undefined && gameMode !== 'glasswake') {
       throw new Error('The Glasswake pack requires Glasswake game mode');
     }
-    if (extraCustomUnitIds?.length) {
-      throw new Error('Glasswake does not support extra custom units');
-    }
-  } else if (gameMode === 'glasswake') {
-    throw new Error('Glasswake requires the Glasswake mode pack');
+    return 'glasswake';
   }
+  if (gameMode === 'glasswake') throw new Error('Glasswake requires the Glasswake mode pack');
+  if (modePackId === SIEGE_MODE_PACK_ID) {
+    if (gameMode !== undefined && gameMode !== 'siege') {
+      throw new Error('The Hell Raptors pack requires Hell Raptors mode');
+    }
+    return 'siege';
+  }
+  if (gameMode === 'siege') throw new Error('Hell Raptors requires the Hell Raptors mode pack');
+  return gameMode;
 }
 
 interface TdSplitValidationIssue {
@@ -1832,7 +1833,6 @@ export class MutatorService {
   }
 
   listUnits(gameMode?: CustomGameMode): BarMutatorUnitSummary[] {
-    if (gameMode === 'siege') return [];
     const unitIndex = this.buildUnitIndex(this.discoverPacks());
     const out: BarMutatorUnitSummary[] = [];
     for (const entry of unitIndex.values()) {
@@ -2259,9 +2259,6 @@ export class MutatorService {
     if (!Array.isArray(unitIds)) {
       throw new Error('unitIds must be an array');
     }
-    if (gameMode === 'siege' && unitIds.length > 0) {
-      throw new Error('Hell Raptors does not support custom units');
-    }
     const seen = new Set<string>();
     for (const rawId of unitIds) {
       if (typeof rawId !== 'string' || !UNIT_ID_RE.test(rawId)) {
@@ -2629,15 +2626,7 @@ return config
     }
     if (isScav) gameMode = 'scav';
 
-    checkGlasswakeSelection(gameMode, modePackId, extraCustomUnitIds);
-
-    // The siege gadgets require a RaptorsAI opponent and a stock unit roster.
-    if (modePackId === SIEGE_MODE_PACK_ID) {
-      if (gameMode !== undefined && gameMode !== 'siege') {
-        throw new Error('The Hell Raptors pack requires Hell Raptors mode');
-      }
-      gameMode = 'siege';
-    }
+    gameMode = resolvePveMode(gameMode, modePackId);
 
     const sortedExtraUnitIds =
       extraCustomUnitIds !== undefined &&
@@ -2736,7 +2725,7 @@ return config
     roomId: string,
     gameMode?: CustomGameMode,
   ): BuiltMutatorArchive {
-    checkGlasswakeSelection(gameMode);
+    resolvePveMode(gameMode);
     if (!baseGameType.trim() || CONTROL_CHAR_RE.test(baseGameType)) {
       throw new Error(
         `Invalid baseGameType for mutator pack: ${JSON.stringify(baseGameType)}`,
@@ -2792,7 +2781,7 @@ return config
     gameMode?: CustomGameMode;
   }): BuiltMutatorArchive {
     const { baseGameType, roomId, gameMode } = options;
-    checkGlasswakeSelection(gameMode);
+    resolvePveMode(gameMode);
     if (!baseGameType.trim() || CONTROL_CHAR_RE.test(baseGameType)) {
       throw new Error(
         `Invalid baseGameType for mutator pack: ${JSON.stringify(baseGameType)}`,
@@ -2969,7 +2958,7 @@ return config
       );
     }
 
-    checkGlasswakeSelection(gameMode);
+    resolvePveMode(gameMode);
 
     if (gameMode !== undefined) {
       for (const unit of pack.units) {

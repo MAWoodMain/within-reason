@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { runLuaFixture } from './luaFixture.js';
 import { PresetStore } from '../src/catalog/presetStore.js';
 import {
   buildDeterministicZip,
@@ -23,9 +24,12 @@ import {
   MatchRunner,
 } from '../src/orchestrator/matchRunner.js';
 import {
+  CUSTOM_FACTIONS,
   detectTdDomainCoverageWarnings,
   parseTdCsvList,
   SCAV_MODE_PACK_ID,
+  GLASSWAKE_MODE_PACK_ID,
+  SIEGE_MODE_PACK_ID,
   TD_BUILTIN_CREEPS,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
@@ -159,7 +163,7 @@ it.each([
   if (!votive) expect(sounds).toEqual([]);
   if (votive) {
     expect(standard.filter(u => u.id.startsWith('zzz_votive_'))).toEqual([
-      expect.objectContaining({ id: 'zzz_votive_commander', group: 'Factions', modes: ['standard'] }),
+      expect.objectContaining({ id: 'zzz_votive_commander', group: 'Factions', modes: ['standard', 'siege', 'glasswake', 'scav'] }),
     ]);
     const catalog = JSON.parse(read('language/en/zzz_within_reason_custom_units.json')).units;
     expect(catalog.names.zzz_votive_commander).toBe('High Cantor');
@@ -193,6 +197,70 @@ it.each([
     expect(options).not.toContain('zzz_dust_scorpion');
     expect(options).not.toContain('zzz_column_');
     expect(options).not.toContain('zzz_votive_');
+  }
+});
+
+it('registers every playable commander for PvE and each Tier Start branch', () => {
+  const service = new MutatorService({ mutatorsDirs: [path.join(findRepoRoot(), 'mutators')] });
+  const ids = CUSTOM_FACTIONS.map(f => f.commander).sort();
+  for (const mode of ['standard', 'siege', 'glasswake', 'scav'] as const) {
+    expect(service.validateUnitIds(ids, mode)).toEqual(ids);
+  }
+  for (const mode of ['td', 'moba'] as const) {
+    for (const id of ids) expect(() => service.validateUnitIds([id], mode)).toThrow(/not enabled/);
+  }
+  runLuaFixture(`
+    local config = dofile("mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua")
+    local seen = {}
+    for _, id in ipairs({${ids.map(id => JSON.stringify(id)).join(',')}}) do
+      local key = assert(config.CUSTOM_COMMANDERS[id], "No Tier Start registration for " .. id)
+      assert(config.detectFaction(id) == key and not seen[key], id)
+      seen[key] = true
+      for _, branch in ipairs({"bots", "vehicles", "air", "sea"}) do
+        local factories = config.FACTORIES[key][branch]
+        for _, tier in ipairs(config.getFactoryTierLadder(branch == "sea" and "t2" or "t3")) do
+          assert(factories[tier][1], id .. " lacks a " .. branch .. " " .. tier .. " factory")
+        end
+        assert(config.CONSTRUCTORS[key][branch].t2[1], id .. " lacks a " .. branch .. " builder")
+      end
+      for name, blueprint in pairs(config.ECONOMY) do
+        for _, role in ipairs({"mex", "power", "converter", "nano", "storage"}) do
+          local found
+          for _, entry in ipairs(blueprint[role]) do
+            local choices = entry.units[1]
+            if type(choices) == "table" and choices[key] then found = true end
+          end
+          assert(found, id .. " lacks " .. name .. " " .. role)
+        end
+      end
+    end
+  `);
+});
+
+it.each([
+  ['siege', SIEGE_MODE_PACK_ID],
+  ['glasswake', GLASSWAKE_MODE_PACK_ID],
+  ['scav', SCAV_MODE_PACK_ID],
+] as const)('keeps both factions private alongside the %s mode pack', (mode, pack) => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-factions-'));
+  cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+  const service = new MutatorService({ cacheDir });
+  const ids = ['zzz_column_marshal', 'zzz_votive_commander'];
+  const build = (units: string[]) => service.buildModeArchiveForGameType(pack, 'BAR test', 'room', units, mode);
+  const built = build(ids);
+  expect(build([...ids].reverse()).spec.sha256).toBe(built.spec.sha256);
+  expect(build([]).spec.sha256).not.toBe(built.spec.sha256);
+  const paths = execFileSync('unzip', ['-Z1', built.archivePath], { encoding: 'utf8' }).split('\n');
+  expect(paths).toEqual(expect.arrayContaining([
+    'gamedata/sidedata.lua', 'luarules/gadgets/zzz_wr_factions.lua', 'luaui/widgets/gui_factionpicker.lua',
+    'units/zzz_column_marshal.lua', 'units/zzz_votive_commander.lua', 'units/zzz_dust_rebel.lua',
+  ]));
+  expect(paths).not.toContain('luarules/gadgets/zzz_mutator_buildoptions.lua');
+  expect(paths.includes('luarules/gadgets/zzz_tier_start.lua')).toBe(mode === 'scav');
+  if (mode !== 'scav') {
+    expect(() => build([...ids, 'zzz_dust_rebel'])).toThrow(/not enabled/);
+    expect(() => service.buildModeArchiveForGameType(pack, 'BAR test', 'room', ['zzz_dust_rebel']))
+      .toThrow(/not enabled/);
   }
 });
 

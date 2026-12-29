@@ -63,7 +63,7 @@ export interface TdCreepManifestConfig {
 
 export type TdUnitManifestConfig = TdTowerManifestConfig | TdCreepManifestConfig;
 export type MutatorPackKind = 'units' | 'mode';
-// A commander doubles as an opt-in for the standard mutator composer.
+// A commander doubles as an opt-in for the mutator composer.
 // Set group to null for self-contained factions. Otherwise the named group
 // stays private unless those units are explicitly enabled for stock builders.
 export const CUSTOM_FACTIONS = [
@@ -74,8 +74,16 @@ export const CUSTOM_FACTIONS = [
 export type FactionChoice = 'Armada' | 'Cortex' | 'Legion' | 'Random'
   | (typeof CUSTOM_FACTIONS)[number]['name'];
 
+export function isFactionCommander(id: string): boolean {
+  return CUSTOM_FACTIONS.some(f => f.commander === id);
+}
+
+export function supportsExtraFactions(mode: CustomGameMode = 'standard'): boolean {
+  return mode === 'standard' || mode === 'scav' || mode === 'siege' || mode === 'glasswake';
+}
+
 export function enabledFactions(lobby: CustomLobbyConfig) {
-  return (lobby.gameMode ?? 'standard') === 'standard' && !lobby.tierStart
+  return supportsExtraFactions(lobby.gameMode)
     ? CUSTOM_FACTIONS.filter(f => lobby.enabledCustomUnits?.includes(f.commander))
     : [];
 }

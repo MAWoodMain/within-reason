@@ -24,7 +24,7 @@ describe('Glasswake mode archive', () => {
     const pack = service.listCatalog().find(p => p.id === packId);
     expect(pack?.kind).toBe('mode');
     expect(pack?.units.map(u => u.id).sort()).toEqual(creatures);
-    expect(service.listUnits('glasswake')).toEqual([]);
+    expect(service.listUnits('glasswake').map(u => u.id)).toEqual(['zzz_column_marshal', 'zzz_votive_commander']);
     expect(service.listUnits().filter(u => creatures.includes(u.id))).toEqual([]);
     expect(() => service.resolveUnitIdsForPacks([packId])).toThrow(/glasswake/i);
     expect(() => service.validateUnitIds(['zzz_gw_crown'], 'standard')).toThrow(/unknown custom unit/i);

@@ -19,10 +19,10 @@ import type { AtlasUnit } from './types.js';
 import { mountViewer } from './viewer.js';
 import './guide.css';
 
+const extraFactionHelp = 'Enable under Extra factions in Standard, Hell Raptors, Glasswake or Scavenger Siege. Standard and Scavenger Siege also support Tier Start.';
 const availability: Record<string, string> = {
-  'The Order of the Last Toll':
-    'Enable the Order in Extra factions in a Standard lobby with Tier Start off.',
-  'Dust Column': 'Enable Dust Column in Extra factions in a Standard lobby with Tier Start off.',
+  'The Order of the Last Toll': extraFactionHelp,
+  'Dust Column': extraFactionHelp,
   Legion: 'Enable Legion in the lobby before choosing your side.',
   Independent: 'Look for these optional designs under Custom Units in the lobby.',
   Skyfair: 'Choose Play Skyfair in Co-op Tower Defense.',

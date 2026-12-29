@@ -698,8 +698,9 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
 
     state.customLobby!.tierStart = { tier: 't2', ecoScale: 1 };
     panel.render(state, true);
-    expect(button('The Order of the Last Toll').getAttribute('disabled')).toBe('');
-    expect(button('Dust Column').getAttribute('disabled')).toBe('');
+    button('The Order of the Last Toll').click();
+    button('Dust Column').click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [...both].reverse() });
   });
 
   function makeFactionRoster(enabled: string[]) {

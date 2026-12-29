@@ -38,6 +38,8 @@ end
 local T3_CON_NAME = "zzz_eco_t3_constructor"
 local STATIC_SEED_UNIT = "armfus"
 local DEFAULT_FACTION = "arm"
+local tierConfigPath = "luarules/configs/zzz_tier_start_config.lua"
+local tierConfig = VFS.FileExists(tierConfigPath) and VFS.Include(tierConfigPath)
 
 local t3ConDefID = nil
 local seedDefID = nil
@@ -122,7 +124,11 @@ local function detectUnitDefFaction(unitDefID)
 		return nil, 0
 	end
 	local lower = string.lower(ud.name)
-	-- Never infer faction from custom zzz_* units or placeholder dummycom
+	-- A pregame faction switch can supersede the stock side in the script.
+	if tierConfig and tierConfig.CUSTOM_COMMANDERS[lower] then
+		return tierConfig.CUSTOM_COMMANDERS[lower], 3
+	end
+	-- Ignore unrelated custom units or placeholder dummycom.
 	if string.sub(lower, 1, 4) == "zzz_" or lower == "dummycom" then
 		return nil, 0
 	end
@@ -217,7 +223,9 @@ local function getFactionBuildOptions(faction)
 		return cached
 	end
 
-	local sourceDef = UnitDefNames and UnitDefNames[faction .. "ack"]
+	local constructors = tierConfig and tierConfig.CONSTRUCTORS[faction]
+	local sourceName = constructors and constructors.bots.t2[1] or faction .. "ack"
+	local sourceDef = UnitDefNames and UnitDefNames[sourceName]
 	if not sourceDef and faction ~= DEFAULT_FACTION then
 		sourceDef = UnitDefNames and UnitDefNames[DEFAULT_FACTION .. "ack"]
 	end

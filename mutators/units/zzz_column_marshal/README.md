@@ -4,7 +4,7 @@
 
 ## Take command
 
-In a **Standard** lobby, turn **Tier Start** off and enable **Dust Column** under **Extra factions**. Choose **Dust** in the pregame picker, or **Dust Column** if both extra factions are enabled. Quick Start is supported. Bots and **Random** use stock factions.
+In Standard, Hell Raptors, Glasswake or Scavenger Siege, enable **Dust Column** under **Extra factions**. Choose **Dust** in the pregame picker, or **Dust Column** if both extra factions are enabled. Standard supports Quick Start. Standard and Scavenger Siege support [Tier Start](../../../README.md#tier-start). Bots and **Random** use stock factions.
 
 Enable Legion in the game options to play alongside Armada, Cortex and Legion. Leave the separate **Dust Column** group under **Custom Units** off to keep its production exclusive.
 

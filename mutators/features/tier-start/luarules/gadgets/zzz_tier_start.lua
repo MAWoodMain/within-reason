@@ -1475,7 +1475,8 @@ local function spawnBaseForTeam(team, placedRects, useMetalMapPlacement)
 	local powerSpawned = 0
 	local totalEnergyMake = 0
 	if powerEntry and powerDefID then
-		local powerCount = scaleCount(powerEntry.baseCount, ecoScale, powerEntry.minCount or 1)
+		local powerBase = powerEntry.counts and powerEntry.counts[team.faction] or powerEntry.baseCount
+		local powerCount = scaleCount(powerBase, ecoScale, powerEntry.minCount or 1)
 		powerSpawned = spawnRearStructureBatch(
 			placedRects,
 			powerDefID,
@@ -1503,7 +1504,8 @@ local function spawnBaseForTeam(team, placedRects, useMetalMapPlacement)
 	local convertersSpawned = 0
 	local totalConvDraw = 0
 	if convEntry and convDefID then
-		local desiredConv = scaleCount(convEntry.baseCount, ecoScale, convEntry.minCount or 0)
+		local convBase = convEntry.counts and convEntry.counts[team.faction] or convEntry.baseCount
+		local desiredConv = scaleCount(convBase, ecoScale, convEntry.minCount or 0)
 		local convDraw = getUnitEnergyConvDraw(convDefID, convEntry)
 		local maxBudget = totalEnergyMake * P.ENERGY_STALL_MAX_CONVERTER_RATIO
 		local safeMaxConv = desiredConv

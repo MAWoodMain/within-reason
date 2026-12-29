@@ -45,7 +45,7 @@ describe('Hell Raptors mode pack', () => {
     const service = new MutatorService({ cacheDir });
     expect(() => service.buildModeArchiveForGameType(
       SIEGE_MODE_PACK_ID, gameType, 'room', ['zzz_skyfair_clamp'],
-    )).toThrow(/custom units/);
+    )).toThrow(/not enabled/);
     expect(() => service.buildPackForGameType(
       SIEGE_MODE_PACK_ID, gameType, 'room', 'standard',
     )).toThrow(/requires Hell Raptors/);
@@ -65,7 +65,8 @@ describe('Hell Raptors mode pack', () => {
       const base = `http://127.0.0.1:${port}`;
       const headers = { 'content-type': 'application/json', 'x-host-secret': hostSecret };
       const catalog = await fetch(`${base}/api/catalog/custom-units?mode=siege`, { headers });
-      expect(await catalog.json()).toEqual({ units: [] });
+      const { units } = await catalog.json() as { units: { id: string }[] };
+      expect(units.map(u => u.id)).toEqual(['zzz_column_marshal', 'zzz_votive_commander']);
       const create = (enabledCustomUnits?: string[]) => fetch(`${base}/api/rooms/custom`, {
         method: 'POST', headers,
         body: JSON.stringify({
@@ -74,14 +75,15 @@ describe('Hell Raptors mode pack', () => {
         }),
       });
       expect((await create(['zzz_skyfair_clamp'])).status).toBe(400);
-      const response = await create();
+      const response = await create(['zzz_column_marshal']);
       expect(response.status).toBe(201);
       const { roomId, hostToken, state } = await response.json() as {
         roomId: string; hostToken: string; state: RoomState;
       };
       expect(state.customLobby).toMatchObject({
         gameMode: 'siege', mapName: 'Test Valley', modOptions: { siege_queens: '8' },
-        mutators: [{ id: SIEGE_MODE_PACK_ID }],
+        enabledCustomUnits: ['zzz_column_marshal'],
+        mutators: [{ id: expect.stringMatching('^' + SIEGE_MODE_PACK_ID + '-plus-') }],
       });
       app.roomManager.beginMatchAttempt(roomId, 8452, 'test-siege');
       app.roomManager.updateMatchStatus(roomId, 'WAITING_FOR_CLIENTS');

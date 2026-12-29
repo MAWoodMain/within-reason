@@ -6,6 +6,8 @@ This guide explains how **Tier Start** (T2 / T3 / T4 skip-start bases) is wired 
 
 ## 1. End-to-End Architecture & File Map
 
+Standard and Scavenger Siege support Tier Start. Scavenger Siege bundles the feature with its mode pack and activates it only when the host chooses a tier. Hell Raptors and Glasswake keep their own openings.
+
 Tier Start is implemented as a **feature pack** under [`mutators/features/tier-start/`](../mutators/features/tier-start/)—completely separate from selectable custom units under [`mutators/units/`](../mutators/units/)—and composed dynamically into the lobby's `custom-std-<hash>.sdz` archive whenever `customLobby.tierStart` is active.
 
 ```text
@@ -63,7 +65,7 @@ Every unit ID, economy ratio, and placement parameter used by `zzz_tier_start.lu
 - **`Config.TIER_ORDER = { "t2", "t3", "t4" }`** & **`Config.TIER_INDEX = { t2 = 1, t3 = 2, t4 = 3 }`** — Ordered selectable Tier Start levels and their 1-based ordinal indices.
 - **`Config.FACTORY_TIER_ORDER = { "t1", "t2", "t3", "t4" }`** — Cumulative factory ladder order (includes `t1`).
 - **`Config.WATER_ALLOWED_TIERS = { t2 = true }`** — Tiers where Sea / pure-water starts are permitted (`t3` and `t4` are land-only in v1).
-- **`Config.FACTION_PREFIXES = { arm = "arm", cor = "cor", leg = "leg" }`** & **`Config.DEFAULT_FACTION = "arm"`** — Prefix map used by `Config.detectFaction(commanderName)`.
+- **`Config.FACTION_PREFIXES = { arm = "arm", cor = "cor", leg = "leg" }`** & **`Config.DEFAULT_FACTION = "arm"`** — Stock prefix map. `Config.detectFaction(commanderName)` checks exact `Config.CUSTOM_COMMANDERS` entries first.
 - **`Config.VALID_BRANCHES`** — `{ auto = true, bots = true, vehicles = true, air = true, sea = true }`.
 - **`Config.AUTO_LAND_TEAM_ROTATION`** — `{ "bots", "vehicles", "bots", "air", "vehicles" }`. Used in team games (`allyTeamSize >= 2`) when a slot chooses `auto`; 1v1 / solo (`allyTeamSize <= 1`) alternates `bots` and `vehicles` (`(teamID % 2) == 0`).
 - **`Config.PLACEMENT`** — Global placement & safety constants:
@@ -275,7 +277,11 @@ In v1, T3 and T4 are **land-only** because nearly all `zzz_eco_t3_*` and `zzz_ec
 
 ### Recipe 5: Adding a New Faction or Branch
 
-#### Adding a New Faction (e.g., `scav` or `emp`)
+#### Adding a custom faction
+
+Follow [PvE and Tier Start](CUSTOM_FACTION_AGENT_GUIDE.md#pve-and-tier-start). Use `registerFaction` in the config to register an exact commander, branch ladders, builders and economy. The optional Apex constructor reads the same config. Keep the lobby side picker restricted to stock factions.
+
+#### Adding a stock game faction
 1. [`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua):
    - Add the commander name prefix to `Config.FACTION_PREFIXES` (note: `Config.detectFaction` iterates `pairs(Config.FACTION_PREFIXES)`—ensure prefixes do not ambiguously shadow each other).
    - Add `Config.FACTORIES.<faction>` and `Config.CONSTRUCTORS.<faction>` covering all branches (`bots`, `vehicles`, `air`, `sea`).

@@ -15,7 +15,7 @@ afterEach(() => {
   globalThis.document = originalDocument;
 });
 
-function setup() {
+function setup(gameMode: 'standard' | 'siege' | 'glasswake' | 'scav' = 'standard', tier = false) {
   vi.useFakeTimers();
   const { root, body } = createFakeDom();
   const update = vi.fn();
@@ -23,7 +23,7 @@ function setup() {
     onSetModOptions: () => {}, onUpdateCustomConfig: update,
   });
   panel.setCustomUnitsCatalog([dust, order, shared].map(id => ({
-    id, name: id, kind: 'unit', description: id,
+    id, name: id, kind: 'unit', description: id, modes: ['standard', 'siege', 'glasswake', 'scav'],
   })));
   function render(enabledCustomUnits: string[], canEdit = true, roomId = 'room') {
     const state: RoomState = {
@@ -32,7 +32,8 @@ function setup() {
       customLobby: {
         title: 'Test', engineVersion: '2026', gameType: 'BAR', mapName: 'Test',
         startPosType: 2, allyTeams: [], startBoxPresetIndex: null, modOptions: {},
-        mapOptions: {}, enabledCustomUnits,
+        mapOptions: {}, enabledCustomUnits, gameMode,
+        ...(tier ? { tierStart: { tier: 't2', ecoScale: 1 } as const } : {}),
       },
     };
     panel.render(state, canEdit);
@@ -43,6 +44,23 @@ function setup() {
 }
 
 describe('Extra faction switches', () => {
+  it.each(['standard', 'scav', 'siege', 'glasswake'] as const)('supports edits and delayed confirmations in %s', mode => {
+    const withTier = mode === 'standard' || mode === 'scav';
+    const { root, render, button, update, panel } = setup(mode, withTier);
+    render([]);
+    button(dust).click();
+    button(order).click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [dust, order] });
+    render([dust]);
+    expect(button(order).getAttribute('aria-pressed')).toBe('true');
+    panel.rollbackPendingUnits();
+    expect(button(order).getAttribute('aria-pressed')).toBe('false');
+    expect(button(dust).getAttribute('aria-pressed')).toBe('true');
+    if (!withTier) expect(findNodes(root, n => n.className.includes('cu-manage-btn'))).toHaveLength(0);
+    render([dust], false);
+    expect(button(dust).getAttribute('disabled')).toBe('');
+  });
+
   it('shows each change immediately and preserves the latest choice through intermediate echoes', () => {
     const { root, render, button, update } = setup();
     render([shared]);

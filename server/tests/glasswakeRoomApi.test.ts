@@ -170,13 +170,14 @@ it('serves the same Glasswake archive advertised at creation and launch to room 
     expect((await create({ enabledCustomUnits: ['zzz_test_prism_tank'] })).status).toBe(400);
     expect((await create({ mutators: [{ id: 'other' }] })).status).toBe(400);
     expect((await create({ gameMode: 'standard', mutatorIds: ['glasswake'] })).status).toBe(400);
-    const res = await create({});
+    const res = await create({ enabledCustomUnits: ['zzz_votive_commander'] });
     expect(res.status).toBe(201);
     const { roomId, hostToken, state } = await res.json() as {
       roomId: string; hostToken: string; state: RoomState;
     };
     expect(state.customLobby).toMatchObject({
-      gameMode: 'glasswake', mapName: config.mapName, mutators: [{ id: 'glasswake' }],
+      gameMode: 'glasswake', mapName: config.mapName, enabledCustomUnits: ['zzz_votive_commander'],
+      mutators: [{ id: expect.stringMatching(/^glasswake-plus-/) }],
     });
     app.roomManager.beginMatchAttempt(roomId, 8452, 'test-glasswake');
     app.roomManager.updateMatchStatus(roomId, 'WAITING_FOR_CLIENTS');

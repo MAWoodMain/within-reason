@@ -2184,10 +2184,11 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
       mapName,
       mapFileName: 'all_that_glitters_v2.2.sd7',
       tierStart: { tier: 't2', ecoScale: 1 },
-      enabledCustomUnits: [unit],
+      enabledCustomUnits: [unit, 'zzz_column_marshal'],
     }));
     const update = await updated;
     if (update.type !== 'room_state') throw new Error(JSON.stringify(update));
+    expect(update.state.customLobby?.enabledCustomUnits).toEqual(['zzz_column_marshal', unit]);
     const spec = update.state.customLobby!.mutators![0];
     expect(spec.id.startsWith(`${SCAV_MODE_PACK_ID}-plus-`)).toBe(true);
     const archive = await fetch(`${baseUrl}${spec.downloadUrl}?token=${token}`);

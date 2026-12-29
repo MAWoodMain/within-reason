@@ -6,6 +6,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 ## Current State
 
+- [Extra factions](docs/CUSTOM_FACTION_AGENT_GUIDE.md#pve-and-tier-start) work in Standard and all three base-building PvE modes. Standard and Scavenger Siege support faction-specific Tier Start. Hell Raptors and Glasswake accept registered commanders and keep their normal opening rules. Use the two-client deployment checks in the guide when adding a faction or changing a roster.
 - The [Field guide](docs/FIELD_GUIDE.md) opens at `/#guide` from the lobby browser and room header. A separate window or minimizable Desktop panel preserves the room connection. The web build bundles catalog data and referenced custom media. The authenticated server supplies stock media from Rapid. Follow the [refresh instructions](docs/FIELD_GUIDE.md#refresh-the-catalog) when updating rosters or stats.
 - Keep game mode and faction posters in [docs/posters/](docs/posters/). Name each file `<name>-poster.png` in lowercase with hyphens, add it to the gallery there and link to that copy from guides.
 - The illustrated guides for [Dust Column](docs/DUST_COLUMN.md) and [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) include faction histories and first-match instructions. The Order’s [art and audio guide](mutators/units/zzz_votive_commander/README.md#artwork) covers the 92 models, the Blender scene builder and the 30 sound effects. Regenerate the game assets from the faction’s Python sources. The studio scenes and contact sheets stay outside match downloads.

@@ -7,7 +7,7 @@ Choose **Create lobby → Hell Raptors**. Play solo or invite friends to defend 
 ## First match
 
 1. The lobby creator starts on **Easy**. Try it first, including in co-op. Keep Full Metal Plate or choose another map in the lobby. Pick one with space to build in the west and land for hives in the east.
-2. Mark ready, start the match and choose a position in the western zone. Each defender starts with 10,000 metal and 10,000 energy. Build your economy and a defensive line before the grace timer expires. Leave room for anti-air.
+2. Optionally enable [custom factions](../README.md#custom-factions) under **Extra factions**. Launch the match, pick a faction and choose a position in the western zone before pressing **Ready**. Each defender starts with 10,000 metal and 10,000 energy. Build your economy and a defensive line before the grace timer expires. Leave room for anti-air.
 3. Watch queen anger and the next bonus wave on the Hell Raptors panel. Drag its title to move it, collapse it with the minus button, or hover for the rules. Destroying hives can bring the queens out early.
 4. Kill every queen to win. Protect your commanders. Losing the last allied commander ends the defense.
 
@@ -33,7 +33,7 @@ Hosts and editors can tune the settings before launch. Switching presets replace
 - **Bonus waves** rotate among the enabled attacks. Swarm unlocks at 0% anger, Air Raid at 15%, Assault at 30%, Artillery at 45%, Matriarch at 60% and Bombers at 75%. The first attack is due 45 seconds after grace ends or the first selected wave unlocks, whichever comes later. Subsequent attacks are 90 seconds apart when hives have room to spawn them. Switch all six off to keep only BAR's regular waves.
 - **Support** charges separately for each defender over 100 seconds. Repair restores up to 25% of maximum health to each of your completed units and buildings. Supply grants up to 500 metal and 5,000 energy, limited by storage. An action that cannot help spends no charge.
 
-The [NuttyB CE configurator](https://nuttyb-community.github.io/nuttyb/configurator) inspired the setup. Hell Raptors uses BAR's native Raptors and an original set of bonus attacks and support powers. Custom code, extra factions, Tier Start and additional bots are unavailable in this mode.
+The [NuttyB CE configurator](https://nuttyb-community.github.io/nuttyb/configurator) inspired the setup. Hell Raptors uses BAR's native Raptors and an original set of bonus attacks and support powers. Custom code, individual custom units, Tier Start and additional bots are unavailable in this mode.
 
 ## Verification
 

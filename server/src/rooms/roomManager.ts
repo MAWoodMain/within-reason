@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import {
   CUSTOM_GAME_MODES,
   enabledFactions,
+  isFactionCommander,
   GLASSWAKE_DIFFICULTIES,
   GLASSWAKE_MAX_PLAYERS,
   GLASSWAKE_WAVES,
@@ -131,8 +132,8 @@ function validateSiegeSetup(config: {
   ) {
     throw new RoomError('SIEGE_LOCKED', 'All Hell Raptors players start together in the west', 400);
   }
-  if (config.tierStart != null || config.enabledCustomUnits?.length) {
-    throw new RoomError('SIEGE_LOCKED', 'Disable Tier Start and custom units to play Hell Raptors', 400);
+  if (config.tierStart != null || config.enabledCustomUnits?.some(id => !isFactionCommander(id))) {
+    throw new RoomError('SIEGE_LOCKED', 'Hell Raptors allows extra factions only, without Tier Start or separate custom units', 400);
   }
 }
 
@@ -212,8 +213,8 @@ function validateGlasswakeConfig(config: {
   startBoxesSetEncoded?: string | null;
   startBoxPresetIndex?: number | null;
 }): void {
-  if (config.tierStart != null || config.enabledCustomUnits?.length) {
-    throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support Tier Start or extra units');
+  if (config.tierStart != null || config.enabledCustomUnits?.some(id => !isFactionCommander(id))) {
+    throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake allows extra factions only, without Tier Start or separate custom units');
   }
   if (
     config.isFfa ||

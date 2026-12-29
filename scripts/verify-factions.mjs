@@ -1,6 +1,7 @@
 // npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy|--duels|--focus|--opening|--solar|--grid|--classic|--ballistics|--mixed|--coast]
 // The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster|--psions,
 // --both [--picker], --quick-start, --quick-sea, --quick-combined, --quick-preview, --quick-discount or --balance.
+// Two-client deployment: --starts=siege|glasswake|scav|t2|t3|t4|sea.
 // Comparative trials: --matchups, --openings, --pushes, --dogfights, --raids or --broadsides.
 // Air trials: --interceptors or --escort. Full matches: --campaign [--reverse] [--ajax] [--late] or --barb.
 // All-pairs combat: --normal-arena [--seed=N].
@@ -13,7 +14,10 @@ import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
-import { CUSTOM_FACTIONS } from '@within-reason/shared';
+import {
+  CUSTOM_FACTIONS, GLASSWAKE_MODE_PACK_ID, SCAV_MODE_PACK_ID, SIEGE_MODE_PACK_ID,
+  SCAV_DEFAULT_MOD_OPTIONS, siegeModOptions, TIER_START_RECOMMENDED_T4_UNITS,
+} from '@within-reason/shared';
 import { MutatorService } from '../server/dist/src/mutators/mutatorService.js';
 import { buildDeterministicZip } from '../server/dist/src/mutators/zipBuilder.js';
 import { ModOptionsCatalogService } from '../server/dist/src/catalog/modOptionsParser.js';
@@ -26,13 +30,16 @@ const dir = fs.mkdtempSync(path.join(sandbox, 'factions-'));
 const barDataDir = resolveDefaultBarDataDir();
 const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir }).resolveDefaultGameAndEngine();
 const engine = resolveEngineDir(barDataDir, engineVersion);
+const deployment = process.argv[2]?.match(/^--starts=(siege|glasswake|scav|t2|t3|t4|sea)$/)?.[1];
+const modePack = { siege: SIEGE_MODE_PACK_ID, glasswake: GLASSWAKE_MODE_PACK_ID, scav: SCAV_MODE_PACK_ID }[deployment];
+const tier = { t2: 't2', sea: 't2', t3: 't3', t4: 't4', scav: 't3' }[deployment];
 const multiple = process.argv.includes('--multiple');
 const preview = process.argv.includes('--quick-preview');
 const discount = process.argv.includes('--quick-discount');
 const combined = process.argv.includes('--quick-combined');
 const quickSea = process.argv.includes('--quick-sea');
 const quickStart = quickSea || combined || discount || process.argv.includes('--quick-start');
-const picker = quickStart || process.argv.includes('--picker');
+const picker = !!deployment || quickStart || process.argv.includes('--picker');
 const columnOnly = ['duels', 'focus', 'opening', 'solar', 'grid', 'classic', 'ballistics', 'mixed', 'coast'];
 const scenario = [...columnOnly, 'roster', 'sea', 'air', 'combat', 'strategy', 'fleet', 'psions'].find(name => process.argv.includes('--' + name));
 const args = process.argv.slice(2);
@@ -46,13 +53,14 @@ if (normal && (!Object.hasOwn(factions, home) || home === away || !['armada', 'c
 if (arena && !/^[1-9]\d{0,8}$/.test(seed)) throw new Error('Invalid arena seed');
 const trial = ['normal-arena', 'normal-campaign', 'quick-start', 'quick-sea', 'quick-combined', 'quick-preview', 'quick-discount', 'matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));
 const pushes = trial === 'pushes';
-const both = quickStart || process.argv.includes('--both') || trial === 'openings' || pushes;
+const both = !!deployment || quickStart || process.argv.includes('--both') || trial === 'openings' || pushes;
 const balance = process.argv.includes('--balance');
 const votive = !!trial || both || balance || process.argv.includes('--votive');
-const sea = quickSea || trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
+const sea = deployment === 'sea' || quickSea || trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
 const campaign = trial === 'campaign';
 const match = normal || campaign || trial === 'barb';
-const flags = arena ? ['--normal-arena', '--seed=' + seed]
+const flags = deployment ? ['--starts=' + deployment]
+  : arena ? ['--normal-arena', '--seed=' + seed]
   : normal ? ['--normal-campaign', '--reverse', '--comet', '--late', '--flank', '--seed=' + seed]
   : campaign ? ['--campaign', '--reverse', '--ajax', '--late']
   : trial ? ['--' + trial]
@@ -66,7 +74,8 @@ if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length
 const classic = scenario === 'classic';
 const graphical = preview || scenario === 'grid' || classic;
 const observer = { focus: 'duels', solar: 'opening', classic: 'grid' }[scenario] ?? scenario;
-const observerFile = preview ? 'verify-faction-quick-preview.lua'
+const observerFile = deployment ? 'verify-faction-starts.lua'
+  : preview ? 'verify-faction-quick-preview.lua'
   : quickStart ? 'verify-faction-quick-start.lua'
   : arena ? 'verify-votive-matchups.lua'
   : normal ? 'normal-campaign.lua'
@@ -115,9 +124,12 @@ return { zzz_fixture_commander = unit }
   mutatorsDirs.push(fixture);
 }
 const service = new MutatorService({ cacheDir: dir, mutatorsDirs });
-const built = service.buildStandardMutatorForGameType({
-  unitIds, baseGameType: gameType, roomId: 'factions', gameMode: 'standard',
-});
+if (tier === 't4') unitIds.push(...TIER_START_RECOMMENDED_T4_UNITS);
+const built = modePack ? service.buildModeArchiveForGameType(modePack, gameType, 'factions', unitIds, deployment)
+  : service.buildStandardMutatorForGameType({
+    featureIds: tier ? ['tier-start'] : [],
+    unitIds, baseGameType: gameType, roomId: 'factions', gameMode: 'standard',
+  });
 if (normal) console.log('Campaign pack', built.spec.fileName);
 if (arena) console.log('Arena pack', built.spec.fileName);
 const games = path.join(dir, 'games');
@@ -160,7 +172,7 @@ end`),
   },
   {
     path: graphical ? 'luaui/widgets/zzz_verify_grid.lua' : 'luarules/gadgets/zzz_verify_factions.lua',
-    data: Buffer.from(`local scenario = "${scenario ?? trial ?? 'start'}"\n` +
+    data: Buffer.from(`local scenario = "${deployment ?? scenario ?? trial ?? 'start'}"\n` +
       (trial === 'matchups' || arena ? `local arenaSeed = ${arena ? seed : 'nil'}\n` : '') +
       fs.readFileSync(new URL(observerFile, import.meta.url), 'utf8')),
   },
@@ -195,7 +207,36 @@ if (twoPlayers) {
 }
 const quickMode = discount ? 'factory_discount_only' : combined ? 'factory_discount'
   : quickStart || preview ? 'enabled' : null;
-const script = `[GAME]{
+// Same team and AI layout as the cooperative lobbies, with fixed starts to avoid mouse input.
+function deploymentScript() {
+  const options = deployment === 'siege' ? siegeModOptions({})
+    : deployment === 'glasswake' ? { gw_enabled: 1, gw_enemy_team: 2, gw_difficulty: 'surge', gw_waves: 6,
+      deathmode: 'neverend', draft_mode: 'disabled', quick_start: 'disabled' }
+    : deployment === 'scav' ? { ...SCAV_DEFAULT_MOD_OPTIONS } : {};
+  if (tier) {
+    const branches = { t2: '0:bots,1:vehicles', t3: '0:air,1:air', sea: '0:sea,1:sea',
+      scav: '0:vehicles,1:bots', t4: '0:vehicles,1:bots' };
+    Object.assign(options, { quick_start: 'disabled', zzz_tier_start_tier: tier,
+      zzz_tier_start_eco_scale: 1, zzz_tier_start_team_branches: branches[deployment] });
+  }
+  const ai = { siege: 'RaptorsAI', scav: 'ScavengersAI' }[deployment] ?? 'NullAI';
+  const x = deployment === 'glasswake' ? 6144 : 1536;
+  return `[GAME]{
+    GameType=WR Factions Test 1;
+    MapName=${sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
+    StartPosType=3; FixedRNGSeed=1; IsHost=1; HostIP=127.0.0.1; HostPort=${port}; MyPlayerName=Player;
+    [PLAYER0]{Name=Player; Team=0; Spectator=0;}
+    [PLAYER1]{Name=Second; Team=1; Spectator=0;}
+    [TEAM0]{TeamLeader=0; AllyTeam=0; Side=Armada; StartPosX=${x}; StartPosZ=4096;}
+    [TEAM1]{TeamLeader=1; AllyTeam=0; Side=Cortex; StartPosX=${x}; StartPosZ=8192;}
+    [TEAM2]{TeamLeader=0; AllyTeam=1; Side=Cortex; StartPosX=10752; StartPosZ=6144;}
+    [AI0]{Name=Enemy; ShortName=${ai}; Team=2; Host=0;}
+    [ALLYTEAM0]{NumAllies=0; StartRectLeft=0; StartRectTop=0; StartRectRight=0.3; StartRectBottom=1;}
+    [ALLYTEAM1]{NumAllies=0; StartRectLeft=0.7; StartRectTop=0; StartRectRight=1; StartRectBottom=1;}
+    [MODOPTIONS]{${Object.entries(options).map(([k,v]) => k + '=' + v + ';').join('\n')}}
+  }`;
+}
+const script = deployment ? deploymentScript() : `[GAME]{
   GameType=WR Factions Test 1;
   MapName=${comet ? 'Comet Catcher Remake 1.8' : sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=${preview ? 2 : 3};
@@ -232,7 +273,7 @@ async function run(profile, game) {
   const output = fs.readFileSync(log, 'utf8');
   const errors = /(?:\bError\b.*(?:zzz_(?:wr_faction|wr_buildmenu|column|verify_grid|verify_factions|dust_|votive)|gui_factionpicker|gui_quick_start|game_quick_start)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for|(?:missing|failed to load|could not load|not found).*zzz_votive_|zzz_votive_.*(?:missing|not found))/i;
   for (const line of output.split('\n')) {
-    if (line.includes('WR_FACTIONS ') || errors.test(line)) console.log(line);
+    if (line.includes('WR_FACTIONS ') || (deployment && line.includes('[zzz_tier_start]')) || errors.test(line)) console.log(line);
   }
   if (graphical) {
     const shots = path.join(profile, 'screenshots');
