@@ -1,5 +1,6 @@
 # Adding a playable faction
 
+For repeated Standard matchup tests, see the [faction balance plan and results](NORMAL_FACTION_BALANCE.md).
 Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUIDE.md) first. Use a separate worktree for each faction. Start from the latest origin/master and keep each faction on its own branch. Never work directly on another faction's branch.
 
 ## First playable milestone

@@ -538,6 +538,7 @@ npm run verify:telemetry
 | Guide | Description |
 | :--- | :--- |
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
+| **[Testing faction balance](docs/NORMAL_FACTION_BALANCE.md)** | Compare custom and stock armies in mirrored Standard openings, combat trials and scripted matches. |
 | **[Adding a playable faction](docs/CUSTOM_FACTION_AGENT_GUIDE.md)** | Register a commander, build a private roster and test multiple factions together. |
 | **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |
 | **[Match diagnostics](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md)** | Restricted reports, archive retention and player metrics |

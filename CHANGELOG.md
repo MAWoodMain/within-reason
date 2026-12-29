@@ -14,6 +14,13 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Bots respect fog of war and push alongside healthy siege minions. Turrets stop healing between attacks and release targets when their attention expires. Waves keep gaining strength past 30 minutes.
 - Check your respawn timer while shopping. The HUD shows spendable mana and more accurate objective timers, skips duplicate tower alerts and shows victory right away. Spectators can browse the shop with P.
 
+## 2026-12-29 00:40 UTC — Dust Column and Order ground battles
+<!-- balance -->
+- Dust Column Scorpions have more health and hit harder. Angry Mobs have more health and can open fire from farther away.
+- The Iron Caravan has more health, stronger cannons and a longer-reaching autocannon. Its main guns still deal the same damage to commanders.
+- The Order’s Cantors deal slightly less damage per shot, giving opponents more time to close the gap against large groups.
+- The Scorpion and Angry Mob changes also apply when hosts share those units with other armies.
+
 ## 2026-12-29 00:31 UTC — A new Fountain Shop for MOBA
 <!-- feature -->
 - Press P to browse 16 illustrated items. Filter by category, see your champion's recommended gear or right-click an item to pin it for comparison.

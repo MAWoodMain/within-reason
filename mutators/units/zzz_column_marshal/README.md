@@ -65,6 +65,8 @@ Measured on Full Metal Plate 1.7 with Recoil 2026.09.03 and BAR test-32317-cc6cd
 
 The extra panels delay the Arsenal but get the Marauder out 23 seconds sooner. Energy pressure samples low reserves and unsatisfied demand every five frames. Production orders are mostly serial, with no injected income or instant construction. Metal spot yields will differ on other maps.
 
+See the [Standard faction trials](../../../docs/NORMAL_FACTION_BALANCE.md) for the latest ground changes. The following combat and opening measurements predate the Scorpion and Angry Mob adjustments.
+
 ### Collision and combat
 
 The original pack added half a unit's height to an already elevated S3O midpoint. This left the bottoms of the Scorpion and Marauder collision boxes 16 units above ground. The ballistics test runs 48 shooting lanes and checks the bottom of all 16 legacy models plus the Worker and Engineer. At 310 range, corraid scored 58/58 full hits on a stationary Scorpion. At 365 range, correap scored 87/87 on a stationary Marauder. The raised controls scored zero full hits at these distances, dealing only 37% and 32% of nominal damage. The correction changes collision offsets only.

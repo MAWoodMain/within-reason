@@ -12,6 +12,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 - Players can use the lightweight launcher or [Desktop](docs/DESKTOP.md) on Windows and Linux. Desktop also supports offline skirmishes, Tower Defense, LAN duels and local replay playback. Website releases support [signed updates](docs/DESKTOP_UPDATES.md).
 - The archive defaults to a 10 GiB rolling budget. Logs, scripts and feedback expire after 90 days even on pinned matches. [Account deletion](docs/REPLAY_ACCOUNT_DELETION.md) can mask or quarantine linked recordings. SQLite gameplay metrics survive ordinary archive eviction.
 - Use the [restricted diagnostic summary](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) for machine analysis. Keep raw archives, player logs and admin credentials in the human operator environment.
+- The [Standard faction balance plan](docs/NORMAL_FACTION_BALANCE.md) covers paired Recoil campaigns, combat measurements and the separate resampling model.
 - See [AGENTS.md](AGENTS.md) for shared checkout rules, isolated worktrees, verification and cleanup. Dated plans and the milestone checklist below record earlier work.
 
 ---
