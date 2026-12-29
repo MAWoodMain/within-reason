@@ -4,7 +4,7 @@
 
 # WITHIN REASON
 
-**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Custom Factions, Hell Raptors, Glasswake PvE, Scavenger Siege, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
+**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Custom Factions, Hell Raptors, Glasswake PvE, Scavenger Siege, Co-op & Versus Tower Defense, Reverse Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
   <a href="#license">Code license · GPL-2.0-or-later</a> · <a href="#code-signing-policy">Code signing policy</a>
@@ -21,12 +21,13 @@
 </p>
 
 <p>
-  <a href="#-seven-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
+  <a href="#-eight-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
   <a href="#special-features">Special Features</a> &nbsp;•&nbsp;
   <a href="docs/FIELD_GUIDE.md">Field Guide</a> &nbsp;•&nbsp;
   <a href="#custom-factions">Custom Factions</a> &nbsp;•&nbsp;
   <a href="#solo-and-co-op-pve">Solo &amp; Co-op PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
+  <a href="#reverse-tower-defense">Reverse TD</a> &nbsp;•&nbsp;
   <a href="#-summoners-rift-moba-mode">MOBA Mode</a> &nbsp;•&nbsp;
   <a href="docs/posters/">Posters</a> &nbsp;•&nbsp;
   <a href="#-architecture">Architecture</a> &nbsp;•&nbsp;
@@ -44,7 +45,7 @@
 
 ---
 
-## 🎮 Seven Ways to Play
+## 🎮 Eight Ways to Play
 
 | Mode | Highlights |
 | :--- | :--- |
@@ -53,6 +54,7 @@
 | **🌊 [Glasswake PvE](#glasswake)** | Build a base with your [faction](#custom-factions) and up to seven friends, vote on relief and destroy the Crown in the final wave. |
 | **🤖 [Scavenger Siege](#scavenger-siege)** | Choose a [faction](#custom-factions) and [starting tier](#tier-start), intercept strikes and defeat bosses. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–4 player Versus. |
+| **🚁 [Reverse Tower Defense](#reverse-tower-defense)** | Plan timed assaults alone or with friends, or take turns defending the core in Versus. |
 | **🏆 [Summoner's Rift MOBA (5v5)](#-summoners-rift-moba-mode)** | Choose from seven champions, build a loadout from 16 items and fight for lanes and jungle objectives with friends or bots. |
 | **⏪ [Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
 
@@ -75,6 +77,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🆘 [PvE support](#solo-and-co-op-pve)** | Spend personal support charges in [Hell Raptors](#hell-raptors), vote between waves in [Glasswake](#glasswake) or earn shared salvage in [Scavenger Siege](#scavenger-siege). |
 | **🌟 [Tower evolutions](docs/TD_EVOLUTIONS.md)** | Preview a tower’s special upgrade in the build menu, then unlock a new ability and a unique model at rank 10. |
 | **💥 [Tower Defense sabotage](#tower-defense-versus)** | Spend metal between waves to send extra enemies down a rival’s lane. |
+| **⏱️ [Wave planner](#plan-your-assault)** | Preview formations, stagger launches and spend tower bounties on the next attack. |
 | **📊 [Match history](#match-history)** | Browse games you played or watched on this server and inspect scoreboards and charts by mode. |
 | **💬 [In-game reports](#in-game-reports)** | Send feedback from the battlefield with match context attached. |
 | **🏠 [Self-hosted lobbies](#custom-multiplayer-lobby)** | Let several groups prepare games at once and run matches in parallel when server slots are available. |
@@ -261,6 +264,29 @@ Put a **Confetti Mortar** near the first hook so the smaller floats have a long 
 </p>
 
 </details>
+
+---
+
+## Reverse Tower Defense
+
+<a href="docs/posters/reverse-td-poster.png"><img align="right" width="200" src="docs/posters/reverse-td-poster.png" alt="Shielded tanks and aircraft charging the fortress" /></a>
+
+**This time, you’re the wave.** Create a **Reverse Tower Defense** lobby on Full Metal Plate 1.7. Choose Easy, Normal or Hard, then 6, 10 or Endless.
+
+- **Co-op · 1–4 players.** Destroy the core to advance. Each failed assault costs one of three shared lives. Retry the same fortress with a new plan. Endless continues until you run out of lives.
+- **Versus · 2–4 players.** Each cycle gives everyone one turn as architect against the rest. Pick numbered slots and fit guns, flak or mortars while rivals plan their attacks. A hold earns the architect one point. A breach earns each attacker one point. Highest score wins, with a draw if the leaders tie. Endless ends when every fortress holds for three cycles in a row.
+
+### Plan your assault
+
+1. Spend your credits across three groups. Pick a lane, line, wedge or column formation and a launch delay of up to 12 seconds for each. Watch the preview as you edit. **−** refunds a unit, **Clear** refunds the selected group and **Auto-fill** spends spare credits on group 1.
+2. Press **Ready** to lock your plan. You can edit again until everyone is ready or the 60-second clock runs out. Empty armies get an automatic wave. The assault runs for up to 55 seconds.
+3. Destroy turrets for three credits apiece toward the next budget, capped at 20% extra. In Versus the bonus is averaged over the whole cycle and shared equally. From round or cycle two, spend a free upgrade point on armor, guns or speed. Each can reach level five.
+
+Try a tank screen with artillery behind it. Shields unlock at level two and protect nearby ground units. Once EMP bombers and transports unlock at levels three and four, launch drones to draw flak, stun the batteries with bombers, then drop reinforcements behind the line.
+
+<br clear="right" />
+
+See the [balance tests and strategies](docs/RTD_BALANCE.md) for campaign results.
 
 ---
 

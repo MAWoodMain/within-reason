@@ -323,6 +323,10 @@ export function isTdRoom(state: RoomState | null | undefined): boolean {
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'td';
 }
 
+export function isRtdRoom(state: Pick<RoomState, 'mode' | 'customLobby'> | null | undefined): boolean {
+  return state?.mode === 'custom' && state.customLobby?.gameMode === 'rtd';
+}
+
 export function isGlasswakeRoom(state: Pick<RoomState, 'mode' | 'customLobby'> | null | undefined): boolean {
   return state?.mode === 'custom' && state.customLobby?.gameMode === 'glasswake';
 }

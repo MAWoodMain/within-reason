@@ -69,6 +69,7 @@ import {
   getTweakSlots,
   isCustomUnitModOptionKey,
   isGlasswakeRoom,
+  isRtdRoom,
   isModOptionBoolTrue,
   isModOptionModified,
   isMobaRoom,
@@ -84,6 +85,7 @@ import {
 import { clearChildren, el } from '../dom.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
 import { renderSiegeOptions } from './SiegeOptions.js';
+import { rtdSettings } from './ReverseTdPanel.js';
 import { glasswakeSettings } from './GlasswakePanel.js';
 import { ScavConfigurator } from './ScavConfigurator.js';
 
@@ -353,6 +355,23 @@ export class ModOptionsPanel {
 
     if (isTdRoom(state)) {
       this.renderTdPanel(state, canEdit);
+      return;
+    }
+
+    if (isRtdRoom(state)) {
+      this.closeCustomUnitsModal();
+      const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+      this.root.replaceChildren(el('section', {
+        className: 'panel modoptions-panel rtd-lobby',
+        attrs: { 'aria-labelledby': 'modoptions-heading' },
+      },
+        el('h2', { className: 'panel-title', text: 'Assault settings', attrs: { id: 'modoptions-heading' } }),
+        rtdSettings(state.customLobby.modOptions, locked,
+          (key, value) => this.scheduleOptionUpdate(key, value, 0)),
+      ));
+      if (focusedId?.startsWith('rtd_')) {
+        document.getElementById(focusedId)?.focus({ preventScroll: true });
+      }
       return;
     }
 

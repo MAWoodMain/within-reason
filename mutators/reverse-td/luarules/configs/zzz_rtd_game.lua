@@ -30,7 +30,7 @@ function GameLoop.new(options, names)
         style=versus and "versus" or "coop", architect=versus and 0 or -1,
         difficulty=options.rtd_difficulty or "normal", round=1, lives=3,
         limit=options.rtd_length == "endless" and 0 or tonumber(options.rtd_length) or 6,
-        players={}, message="", breaches=0,
+        players={}, message="", breaches=0, cycleKills=0, holds=0,
     }
     for i, name in ipairs(names) do
         s.players[i] = {team=i-1, name=name, score=0, bonus=0, upgrades={0,0,0}}
@@ -95,10 +95,8 @@ local function finish(s)
     local win = s.battle.won
     s.phase, s.remaining = "result", 80
     s.message = win and "Core destroyed" or "Fortress held"
-    for _, p in ipairs(s.players) do
-        if p.team ~= s.architect then p.bonus = C.bounty * s.battle.kills end
-    end
     if s.style == "coop" then
+        for _, p in ipairs(s.players) do p.bonus = C.bounty * s.battle.kills end
         if not win then
             s.lives = s.lives - 1
             s.message = "Breach failed · Retry"
@@ -120,8 +118,14 @@ local function finish(s)
             leader = nil
         end
     end
-    -- In endless play the first full rotation with no breach ends the siege.
-    if s.architect == #s.players-1 and (s.round == s.limit or (s.limit == 0 and s.breaches == 0)) then
+    -- Settle bounties once per cycle so seat order never affects buying power.
+    s.cycleKills = s.cycleKills + s.battle.kills
+    if s.architect ~= #s.players-1 then return end
+    local bonus = math.floor(C.bounty * s.cycleKills / #s.players)
+    for _, p in ipairs(s.players) do p.bonus = bonus end
+    s.cycleKills = 0
+    s.holds = s.breaches == 0 and s.holds + 1 or 0
+    if s.round == s.limit or (s.limit == 0 and s.holds == 3) then
         s.phase, s.winners = "over", leader and {leader.team} or {}
         s.message = leader and (leader.name .. " wins!") or "Draw"
     end

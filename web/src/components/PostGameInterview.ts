@@ -76,6 +76,14 @@ export function getModeFeedbackChips(
     };
   }
 
+  if (mode === 'rtd') {
+    return {
+      weakStrongChoices: [],
+      weakStrongFromBuilt: false,
+      tags: ['Wave planning', 'Fort difficulty', 'Unit balance', 'Upgrades', 'Versus scoring'],
+    };
+  }
+
   if (mode === 'glasswake') {
     return {
       weakStrongChoices: [],

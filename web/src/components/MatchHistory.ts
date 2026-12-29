@@ -22,7 +22,7 @@ function modeName(m: HistoryMatch) {
 }
 const count = (m: HistoryMatch) => [
   m.humans + (m.humans === 1 ? ' player' : ' players'),
-  m.game === 'glasswake' ? null : m.bots && m.bots + ' AI',
+  m.game === 'glasswake' || m.game === 'rtd' ? null : m.bots && m.bots + ' AI',
 ].filter(Boolean).join(' + ');
 
 function stats(rows: [string, string | number][]) {

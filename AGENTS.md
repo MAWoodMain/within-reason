@@ -97,7 +97,7 @@ Contributing a new custom unit or building is designed to be **zero-conflict**:
 
 ## Documentation checklist
 
-- [ ] **For every addition or change**, review the [README](README.md) navigation, [game modes](README.md#-seven-ways-to-play) and [special features](README.md#special-features) tables, linked player instructions, relevant guides under `docs/` and [handoff notes](HANDOFF.md). Update affected entries before handoff. Give each new mode or feature an emoji, a linked name and a short description of what players can do. Keep the mode count and heading links in sync, check that links and images resolve, and prepend the [player changelog](CHANGELOG.md) entry for player-visible changes.
+- [ ] **For every addition or change**, review the [README](README.md) navigation, [game modes](README.md#-eight-ways-to-play) and [special features](README.md#special-features) tables, linked player instructions, relevant guides under `docs/` and [handoff notes](HANDOFF.md). Update affected entries before handoff. Give each new mode or feature an emoji, a linked name and a short description of what players can do. Keep the mode count and heading links in sync, check that links and images resolve, and prepend the [player changelog](CHANGELOG.md) entry for player-visible changes.
 
 ## Updating the Player Changelog (`CHANGELOG.md`)
 

@@ -11,7 +11,12 @@ import { buildDeterministicZip } from '../server/dist/src/mutators/zipBuilder.js
 import { resolveDefaultBarDataDir, resolveEngineDir } from '../server/dist/src/orchestrator/matchRunner.js';
 import { encodeStartboxOverride } from '../server/dist/src/orchestrator/scriptGenerator.js';
 
-export function siegeSandbox({ label = 'siege', graphics = false, observer, files = [] }) {
+export function siegeSandbox(options) {
+  return modeSandbox({ mode: 'siege', pack: SIEGE_MODE_PACK_ID, testGame: 'WR Siege Test', ...options });
+}
+
+// Both siege and reverse TD use Full Metal Plate and a disposable observer.
+export function modeSandbox({ mode, pack, testGame, label = mode, graphics = false, ai = graphics, observer, files = [] }) {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const barDataDir = resolveDefaultBarDataDir();
   const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir }).resolveDefaultGameAndEngine();
@@ -27,13 +32,13 @@ export function siegeSandbox({ label = 'siege', graphics = false, observer, file
   for (const name of ['packages', 'pool']) {
     fs.symlinkSync(path.join(barDataDir, name), path.join(dir, name), 'dir');
   }
-  for (const name of [...(graphics ? ['AI'] : []), 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpanel.txt']) {
+  for (const name of [...(ai ? ['AI'] : []), 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpanel.txt']) {
     const src = path.join(engine, name);
     if (fs.existsSync(src)) fs.cpSync(src, path.join(dir, name), { recursive: true, dereference: true });
   }
 
   const service = new MutatorService({ cacheDir: dir, mutatorsDirs: [path.join(root, 'mutators')] });
-  const built = service.buildModeArchiveForGameType(SIEGE_MODE_PACK_ID, gameType, 'verify-siege', [], 'siege');
+  const built = service.buildModeArchiveForGameType(pack, gameType, 'verify-' + mode, [], mode);
   const games = path.join(dir, 'games');
   fs.mkdirSync(games);
   fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);
@@ -42,11 +47,11 @@ export function siegeSandbox({ label = 'siege', graphics = false, observer, file
     {
       path: 'modinfo.lua',
       data: Buffer.from(`return {
-        name="WR Siege Test", version="1", shortName="BYAR", game="Beyond All Reason",
+        name="${testGame}", version="1", shortName="BYAR", game="Beyond All Reason",
         shortGame="BYAR", modtype=1, depend={"${built.spec.gameType}"}
       }`),
     },
-    { path: 'luarules/gadgets/zzz_verify_siege.lua', data: Buffer.from(observer) },
+    { path: `luarules/gadgets/zzz_verify_${mode}.lua`, data: Buffer.from(observer) },
     ...files,
   ]));
 
