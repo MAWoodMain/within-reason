@@ -8,7 +8,7 @@ Generates/assembles:
   - All 5 lane minions & Herald Siege Ram
   - All 10 neutral Gaia jungle camp monsters
   - All 5 river & epic boss units (Scuttle, Vision Shrine, Drake, Herald, Baron)
-  - All 4 class-themed Champion Commanders (4 models/LUS/atlases + 40 Lv 1-10 UnitDefs)
+  - Class-themed Champion Commanders (models/LUS/atlases and Lv 1-10 UnitDefs)
   - `language/en/zzz_moba.json` (unit display names & tooltips)
   - `pack.json` (kind: "mode" manifest consumed by MutatorService)
 
@@ -111,7 +111,7 @@ UNIT_DISPLAY_METADATA: Dict[str, Tuple[str, str, str, str]] = {
     "zzz_moba_baron": ("Baron Nashor", "unit", "experimental", "Colossal Void raid boss — grants Hand of Baron and empowers allied lane minions."),
 }
 
-# Register all 40 Lv 1-10 Class Champion Commander UnitDefs deterministically
+# Register all Lv 1-10 Class Champion Commander UnitDefs deterministically
 for _spec in build_commanders.COMMANDER_SPECS:
     _base_id = _spec["base_id"]
     UNIT_DISPLAY_METADATA[_base_id] = (
@@ -194,6 +194,14 @@ def assemble_pack(pack_dir: Path = PACK_DIR, preview_dir: Path | None = None) ->
     lang_path = pack_dir / "language" / "en" / "zzz_moba.json"
     lang_path.parent.mkdir(parents=True, exist_ok=True)
     lang_payload = {
+        "commands": {
+            "moba_cmd_34501": "Champion Ability Q",
+            "moba_cmd_34501_tooltip": "Cast your Champion's primary Q ability.",
+            "moba_cmd_34502": "Champion Ability W",
+            "moba_cmd_34502_tooltip": "Cast your Champion's secondary W ability.",
+            "moba_cmd_34503": "Recall (B)",
+            "moba_cmd_34503_tooltip": "Channel 6.0s to teleport back to your Fountain.",
+        },
         "units": {
             "names": {u["id"]: u["name"] for u in units},
             "descriptions": {u["id"]: u["description"] for u in units},
@@ -211,8 +219,8 @@ def assemble_pack(pack_dir: Path = PACK_DIR, preview_dir: Path | None = None) ->
         "mutator": "WithinReasonMobaRift",
         "description": (
             "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: "
-            "32 custom 3D structures, lane minions, neutral jungle camps, epic bosses, "
-            "and 4 class-themed Champion Commanders (Lv 1-10), "
+            "custom 3D structures, lane minions, neutral jungle camps, epic bosses, "
+            f"and {len(build_commanders.COMMANDER_SPECS)} class-themed Champion Commanders (Lv 1-10), "
             "plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets."
         ),
         "units": units,
@@ -249,7 +257,7 @@ def main() -> None:
         "--previews",
         type=Path,
         default=None,
-        help="Optional output directory to also re-render all 4 showcase PNG sheets",
+        help="Optional output directory to also re-render all showcase PNG sheets",
     )
     args = parser.parse_args()
     assemble_pack(PACK_DIR, args.previews)

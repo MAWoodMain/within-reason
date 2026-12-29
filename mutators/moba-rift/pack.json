@@ -5,7 +5,7 @@
   "shortName": "MOBA",
   "version": "moba-v1",
   "mutator": "WithinReasonMobaRift",
-  "description": "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: 32 custom 3D structures, lane minions, neutral jungle camps, epic bosses, and 4 class-themed Champion Commanders (Lv 1-10), plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets.",
+  "description": "Full Summoners Rift MOBA mode for Beyond All Reason on Rifted_V2: custom 3D structures, lane minions, neutral jungle camps, epic bosses, and 7 class-themed Champion Commanders (Lv 1-10), plus synced wave/tower/jungle/respawn gadgets and Hextech MOBA HUD widgets.",
   "units": [
     {
       "id": "zzz_moba_baron",
@@ -353,6 +353,216 @@
       ]
     },
     {
+      "id": "zzz_moba_com_marshal",
+      "name": "Suncrest Standard-Bearer (Marshal)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+      "files": [
+        "units/zzz_moba_com_marshal.lua",
+        "objects3d/zzz_moba_com_marshal.s3o",
+        "unittextures/zzz_moba_com_marshal_1.png",
+        "unittextures/zzz_moba_com_marshal_2.png",
+        "unitpics/zzz_moba_com_marshal.dds",
+        "scripts/zzz_moba_com_marshal.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marshallvl10",
+      "name": "Suncrest Standard-Bearer Lv.10 (Marshal)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+      "files": [
+        "units/zzz_moba_com_marshallvl10.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marshallvl2",
+      "name": "Suncrest Standard-Bearer Lv.2 (Marshal)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+      "files": [
+        "units/zzz_moba_com_marshallvl2.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marshallvl3",
+      "name": "Suncrest Standard-Bearer Lv.3 (Marshal)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+      "files": [
+        "units/zzz_moba_com_marshallvl3.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marshallvl4",
+      "name": "Suncrest Standard-Bearer Lv.4 (Marshal)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+      "files": [
+        "units/zzz_moba_com_marshallvl4.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marshallvl5",
+      "name": "Suncrest Standard-Bearer Lv.5 (Marshal)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+      "files": [
+        "units/zzz_moba_com_marshallvl5.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marshallvl6",
+      "name": "Suncrest Standard-Bearer Lv.6 (Marshal)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+      "files": [
+        "units/zzz_moba_com_marshallvl6.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marshallvl7",
+      "name": "Suncrest Standard-Bearer Lv.7 (Marshal)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+      "files": [
+        "units/zzz_moba_com_marshallvl7.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marshallvl8",
+      "name": "Suncrest Standard-Bearer Lv.8 (Marshal)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+      "files": [
+        "units/zzz_moba_com_marshallvl8.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_marshallvl9",
+      "name": "Suncrest Standard-Bearer Lv.9 (Marshal)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Golden Marshal Commander carrying twin battle standards, a solar cannon and a shield to lead the charge.",
+      "files": [
+        "units/zzz_moba_com_marshallvl9.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_reaper",
+      "name": "Revenant Scytheblade (Reaper)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+      "files": [
+        "units/zzz_moba_com_reaper.lua",
+        "objects3d/zzz_moba_com_reaper.s3o",
+        "unittextures/zzz_moba_com_reaper_1.png",
+        "unittextures/zzz_moba_com_reaper_2.png",
+        "unitpics/zzz_moba_com_reaper.dds",
+        "scripts/zzz_moba_com_reaper.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_reaperlvl10",
+      "name": "Revenant Scytheblade Lv.10 (Reaper)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+      "files": [
+        "units/zzz_moba_com_reaperlvl10.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_reaperlvl2",
+      "name": "Revenant Scytheblade Lv.2 (Reaper)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+      "files": [
+        "units/zzz_moba_com_reaperlvl2.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_reaperlvl3",
+      "name": "Revenant Scytheblade Lv.3 (Reaper)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+      "files": [
+        "units/zzz_moba_com_reaperlvl3.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_reaperlvl4",
+      "name": "Revenant Scytheblade Lv.4 (Reaper)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+      "files": [
+        "units/zzz_moba_com_reaperlvl4.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_reaperlvl5",
+      "name": "Revenant Scytheblade Lv.5 (Reaper)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+      "files": [
+        "units/zzz_moba_com_reaperlvl5.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_reaperlvl6",
+      "name": "Revenant Scytheblade Lv.6 (Reaper)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+      "files": [
+        "units/zzz_moba_com_reaperlvl6.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_reaperlvl7",
+      "name": "Revenant Scytheblade Lv.7 (Reaper)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+      "files": [
+        "units/zzz_moba_com_reaperlvl7.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_reaperlvl8",
+      "name": "Revenant Scytheblade Lv.8 (Reaper)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+      "files": [
+        "units/zzz_moba_com_reaperlvl8.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_reaperlvl9",
+      "name": "Revenant Scytheblade Lv.9 (Reaper)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Agile Reaper Commander with a crimson energy scythe for finishing wounded enemies.",
+      "files": [
+        "units/zzz_moba_com_reaperlvl9.lua"
+      ]
+    },
+    {
       "id": "zzz_moba_com_support",
       "name": "Seraphim Aegis-Warden (Support)",
       "kind": "unit",
@@ -455,6 +665,111 @@
       "description": "Winged paladin Vanguard Support Commander bearing an Aegis Nano-Beacon Staff and glowing-rimmed Aegis Buckler Shield.",
       "files": [
         "units/zzz_moba_com_supportlvl9.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_tempest",
+      "name": "Voltaic Stormcaller (Tempest)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+      "files": [
+        "units/zzz_moba_com_tempest.lua",
+        "objects3d/zzz_moba_com_tempest.s3o",
+        "unittextures/zzz_moba_com_tempest_1.png",
+        "unittextures/zzz_moba_com_tempest_2.png",
+        "unitpics/zzz_moba_com_tempest.dds",
+        "scripts/zzz_moba_com_tempest.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_tempestlvl10",
+      "name": "Voltaic Stormcaller Lv.10 (Tempest)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+      "files": [
+        "units/zzz_moba_com_tempestlvl10.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_tempestlvl2",
+      "name": "Voltaic Stormcaller Lv.2 (Tempest)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+      "files": [
+        "units/zzz_moba_com_tempestlvl2.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_tempestlvl3",
+      "name": "Voltaic Stormcaller Lv.3 (Tempest)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+      "files": [
+        "units/zzz_moba_com_tempestlvl3.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_tempestlvl4",
+      "name": "Voltaic Stormcaller Lv.4 (Tempest)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+      "files": [
+        "units/zzz_moba_com_tempestlvl4.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_tempestlvl5",
+      "name": "Voltaic Stormcaller Lv.5 (Tempest)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+      "files": [
+        "units/zzz_moba_com_tempestlvl5.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_tempestlvl6",
+      "name": "Voltaic Stormcaller Lv.6 (Tempest)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+      "files": [
+        "units/zzz_moba_com_tempestlvl6.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_tempestlvl7",
+      "name": "Voltaic Stormcaller Lv.7 (Tempest)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+      "files": [
+        "units/zzz_moba_com_tempestlvl7.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_tempestlvl8",
+      "name": "Voltaic Stormcaller Lv.8 (Tempest)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+      "files": [
+        "units/zzz_moba_com_tempestlvl8.lua"
+      ]
+    },
+    {
+      "id": "zzz_moba_com_tempestlvl9",
+      "name": "Voltaic Stormcaller Lv.9 (Tempest)",
+      "kind": "unit",
+      "category": "ground",
+      "description": "Tempest Commander with twin Tesla coils and pulse gauntlets for controlling enemy advances.",
+      "files": [
+        "units/zzz_moba_com_tempestlvl9.lua"
       ]
     },
     {

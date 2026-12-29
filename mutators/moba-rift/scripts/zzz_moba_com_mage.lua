@@ -14,6 +14,7 @@ local SIG_AIM = 2
 local SIG_RESTORE = 4
 local SIG_FIRE = 8
 local SIG_BUILD = 16
+local SIG_DGUN = 32
 
 local isAiming = false
 local isBuilding = false
@@ -78,8 +79,8 @@ local function PrimaryRecoil()
 end
 
 local function DGunRecoil()
-	Signal(SIG_FIRE)
-	SetSignalMask(SIG_FIRE)
+	Signal(SIG_DGUN)
+	SetSignalMask(SIG_DGUN)
 	safeTurn(arml, x_axis, math.rad(-26), math.rad(420))
 	safeMove(arml, z_axis, -2.8, 42)
 	Sleep(140)
