@@ -11,7 +11,7 @@ import './accounts.css';
 import { renderSignIn, accountControls } from './components/Accounts.js';
 import './admin-interview.css';
 
-import { campaignForMode, type RoomMode, type RoomState } from '@within-reason/shared';
+import { campaignForMode, missingLauncherFeatures, type RoomMode, type RoomState } from '@within-reason/shared';
 import {
   ApiError,
   type AuthStatusResponse,
@@ -255,8 +255,9 @@ export class LobbyApp {
 
     const authStatus = await fetchAuthStatus().catch(() => null);
     if (this.isStaleLobbyRoute(seq)) return;
-    this.compatibility.update(authStatus?.missingDesktopFeatures);
+    if (isDesktopClient()) this.compatibility.update(authStatus?.missingDesktopFeatures);
     this.showLightweightLauncher = shouldShowLightweightLauncher(authStatus?.showLightweightLauncher);
+    this.updateHeaderLauncherButton();
     this.headerLauncherGroup.hidden = !this.showLightweightLauncher;
     this.account = authStatus?.account;
     if (!authStatus || (authStatus.accountsEnabled && !this.account)) {
@@ -1163,12 +1164,19 @@ export class LobbyApp {
     }
   }
 
+  private launcherNeedsUpdate(): boolean {
+    const { status, outdated, version } = this.launcherState;
+    return !!outdated || (status === 'verified' && missingLauncherFeatures(version).length > 0);
+  }
+
   private updateHeaderLauncherButton(): void {
+    const verified = this.launcherState.status === 'verified';
+    this.compatibility.updateBrowser(verified ? this.launcherState.version : null, this.showLightweightLauncher);
     if (!this.headerLauncherDlBtn) return;
     const btn = this.headerLauncherDlBtn;
     btn.classList.remove('is-first-visit', 'is-outdated', 'is-verified');
 
-    if (this.launcherState.outdated === true) {
+    if (this.launcherNeedsUpdate()) {
       const tip = 'Launcher update available — download latest build';
       btn.textContent = '⬇ Update Launcher';
       btn.classList.add('is-outdated');
@@ -1251,18 +1259,18 @@ export class LobbyApp {
     }
     if (!this.downloadsUnlocked || (hasDesktopDownloads() && this.launcherState.status === 'unknown')) {
       this.openLauncherHelpModal(
-        this.launcherState.outdated
+        this.launcherNeedsUpdate()
           ? {
               notice: {
                 tone: 'warning',
-                text: 'A newer launcher build is available — download it below for full custom-unit support.',
+                text: 'Download the updated launcher below to use all supported maps and custom units.',
               },
             }
           : undefined,
       );
       return;
     }
-    if (this.launcherState.status === 'unknown' || this.launcherState.outdated) {
+    if (this.launcherState.status === 'unknown' || this.launcherNeedsUpdate()) {
       this.launcherState = { status: 'downloaded', outdated: false };
       saveLauncherState(this.launcherState);
       this.updateHeaderLauncherButton();
@@ -1285,11 +1293,11 @@ export class LobbyApp {
       await this.refreshEntryDownloadStatus();
     }
     this.openLauncherHelpModal(
-      this.launcherState.outdated
+      this.launcherNeedsUpdate()
         ? {
             notice: {
               tone: 'warning',
-              text: 'A newer launcher build is available — download it below for full custom-unit support.',
+              text: 'Download the updated launcher below to use all supported maps and custom units.',
             },
           }
         : undefined,

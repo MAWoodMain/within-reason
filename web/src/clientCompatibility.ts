@@ -1,4 +1,4 @@
-import { launcherFeature } from '@within-reason/shared';
+import { launcherFeature, missingLauncherFeatures } from '@within-reason/shared';
 import { fetchAuthStatus } from './api.js';
 import { isDesktopClient } from './desktop.js';
 import { el } from './dom.js';
@@ -33,7 +33,21 @@ export class ClientCompatibility {
     if (status && revision === this.revision) this.update(status.missingDesktopFeatures);
   }
 
+  updateBrowser(version: unknown, showLauncher: boolean): void {
+    if (isDesktopClient()) return;
+    const missing = missingLauncherFeatures(version);
+    const guidance = showLauncher
+      ? 'Select Update Launcher in the top bar. If you use Desktop, check Settings → Desktop → Updates.'
+      : 'Check Settings → Desktop → Updates in the app. If you already updated, launch again to recheck.';
+    this.render(missing, 'The last launcher used in this browser lacks support for these features', guidance);
+  }
+
   update(missing?: string[]): void {
+    this.render(missing, 'Some features need a Desktop update',
+      'Open Settings → Desktop → Updates. If no update is available yet, you can keep playing other modes.');
+  }
+
+  private render(missing: string[] | undefined, title: string, guidance: string): void {
     this.revision++;
     const messages = Array.isArray(missing)
       ? missing.filter(message => typeof message === 'string' && message.trim())
@@ -47,7 +61,7 @@ export class ClientCompatibility {
     }
     const dismiss = el('button', {
       className: 'btn btn-secondary btn-sm',
-      attrs: { type: 'button', 'aria-label': 'Dismiss Desktop update notice' },
+      attrs: { type: 'button', 'aria-label': 'Dismiss update notice' },
       text: 'Dismiss',
     });
     dismiss.addEventListener('click', () => {
@@ -56,9 +70,9 @@ export class ClientCompatibility {
     });
     this.element.replaceChildren(
       el('div', {},
-        el('strong', { text: 'Some features need a Desktop update' }),
-        el('p', { text: messages.join(' ') }),
-        el('p', { text: 'Open Settings → Desktop → Updates. If no update is available yet, you can keep playing other modes.' }),
+        el('strong', { text: title }),
+        el('p', { text: messages.join(isDesktopClient() ? ' ' : ', ') }),
+        el('p', { text: guidance }),
       ),
       dismiss,
     );

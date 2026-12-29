@@ -94,3 +94,35 @@ it('names the affected launcher features and suggests the available update path'
   expect(launcherUpdateMessage(false, '0.5.0')).toContain('Desktop for The Forty-First Answer mission maps');
   expect(launcherUpdateMessage(true, '0.6.0')).toContain('launcher 0.6.0 or newer');
 });
+
+it('warns returning browser players before launching and clears the warning on a newer handshake', async () => {
+  const dom = createFakeDom({ pathname: '/' });
+  vi.stubGlobal('navigator', { userAgent: 'Chrome/122' });
+  dom.localStorage.setItem('within_reason_launcher_state', JSON.stringify({
+    status: 'verified', version: '0.4.0', outdated: false,
+  }));
+  vi.stubGlobal('fetch', async (url: string) => Response.json(url === '/api/auth/status'
+    ? { authenticated: true, showLightweightLauncher: true }
+    : { rooms: [] }));
+  const app = new LobbyApp(dom.root);
+  try {
+    await app.init();
+    const banner = dom.rootNode.querySelector('.client-compatibility')!;
+    expect(banner.hidden).toBe(false);
+    expect(collectAllText(banner)).toContain('last launcher used in this browser');
+    expect(collectAllText(banner)).toContain('The Forty-First Answer');
+    expect(collectAllText(banner)).not.toContain('Whaletail Pier');
+    expect(collectAllText(banner)).toContain('Update Launcher');
+  } finally {
+    app.destroy();
+  }
+  const compatibility = new ClientCompatibility();
+  compatibility.updateBrowser('0.4.0', true);
+  expect(compatibility.element.hidden).toBe(false);
+  compatibility.updateBrowser('0.5.0', true);
+  expect(compatibility.element.hidden).toBe(true);
+  for (const version of [undefined, null, {}, '']) {
+    compatibility.updateBrowser(version, false);
+    expect(compatibility.element.hidden).toBe(true);
+  }
+});

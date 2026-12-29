@@ -1,34 +1,6 @@
-import { isDesktopClient, launcherRequirement, MANAGED_MAP_CAPABILITIES } from '@within-reason/shared';
+import { isDesktopClient, isLauncherVersionOutdated, MANAGED_MAP_CAPABILITIES } from '@within-reason/shared';
 
-export const MIN_RECOMMENDED_LAUNCHER_VERSION = launcherRequirement().minimum;
-
-function parseSemverTriplet(version: string | null): [number, number, number] | null {
-  if (!version) {
-    return null;
-  }
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
-  if (!match) {
-    return null;
-  }
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
-}
-
-export function isLauncherVersionOutdated(
-  version: string | null,
-  minVersion = MIN_RECOMMENDED_LAUNCHER_VERSION,
-): boolean {
-  const parsed = parseSemverTriplet(version);
-  const minParsed = parseSemverTriplet(minVersion);
-  if (!parsed || !minParsed) {
-    return true;
-  }
-  for (let i = 0; i < 3; i += 1) {
-    if (parsed[i] !== minParsed[i]) {
-      return parsed[i] < minParsed[i];
-    }
-  }
-  return false;
-}
+export { MIN_RECOMMENDED_LAUNCHER_VERSION, isLauncherVersionOutdated } from '@within-reason/shared';
 
 // A server advertises only the capabilities it uses. Earlier Desktop releases
 // shipped Whaletail Pier support but reported no helper details. The advisory

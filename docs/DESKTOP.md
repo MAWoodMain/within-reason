@@ -62,7 +62,7 @@ Open **Settings → Game settings** or press Ctrl+, to use a global profile, sav
 
 The [profile list](../launcher/internal/launch/settings-profiles.json) includes Regular, Tower Defense, Reverse Tower Defense, MOBA, Hell Raptors, Glasswake, Scavenger Siege and The Forty-First Answer (Last Toll). With separate profiles enabled, Scavenger Siege and Last Toll each start with your Regular settings unless you imported settings for that mode. After a clean exit each saves separately.
 
-When Desktop connects or reconnects, the lobby lists features missing from its bundled launcher. Older builds use Regular settings for Scavenger Siege and Last Toll. Whaletail Pier requires launcher 0.4.0 or later and Last Toll maps require 0.5.0 or later. Dismiss the notice to continue using supported modes. The standalone launcher checks compatibility at launch.
+When Desktop connects or reconnects, the lobby lists features missing from its bundled launcher. Older builds use Regular settings for Scavenger Siege and Last Toll. Whaletail Pier requires launcher 0.4.0 or later and Last Toll maps require 0.5.0 or later. Dismiss the notice to continue using supported modes. Browsers use the last verified launcher version for an early warning and recheck when the launcher connects. A new browser cannot identify its registered launcher until the first launch.
 
 If a map requires a newer helper, Match Control names the map and shows how to update. Older Desktop builds may also show a generic error. Return to the lobby for the specific requirement. After installing the update, reopen Desktop and rejoin the room.
 

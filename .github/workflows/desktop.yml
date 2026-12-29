@@ -17,6 +17,9 @@ on:
       - 'mutators/tower-defense/**'
       - 'server/src/rooms/tdTweakDefs.ts'
       - 'shared/src/tdCatalog.ts'
+      - 'shared/src/clientCompatibility.ts'
+      - 'shared/src/lastTollMaps.ts'
+      - 'scripts/generate-map-capabilities.mjs'
       - 'web/public/icon-512.png'
       - '.github/workflows/desktop.yml'
   push:
@@ -27,6 +30,9 @@ on:
       - 'mutators/tower-defense/**'
       - 'server/src/rooms/tdTweakDefs.ts'
       - 'shared/src/tdCatalog.ts'
+      - 'shared/src/clientCompatibility.ts'
+      - 'shared/src/lastTollMaps.ts'
+      - 'scripts/generate-map-capabilities.mjs'
       - 'web/public/icon-512.png'
       - '.github/workflows/desktop.yml'
 
@@ -61,6 +67,12 @@ jobs:
         with:
           go-version: stable
           cache: false
+      - name: Verify native map requirements before packaging
+        working-directory: .
+        run: |
+          npm ci --ignore-scripts
+          npm run build --workspace=shared
+          node scripts/generate-map-capabilities.mjs --check
       - name: Test native launcher
         working-directory: launcher
         run: go test ./... -count=1
