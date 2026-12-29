@@ -96,7 +96,8 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
       if (/password|accountid|token|hostip|countrycode|playername|server_match_id/i.test(key)) continue;
     } else if (parent === 'modoptions') {
       // No arbitrary metadata, embedded scripts or free-text options.
-      if (((key === 'lt_enabled' || key === 'wr_armsrace') && value === '1') || (key === 'lt_mission' && /^[1-9]$/.test(value)) ||
+      if ((['lt_enabled', 'wr_armsrace', 'experimentallegionfaction'].includes(key) && value === '1') ||
+          (key === 'lt_mission' && /^[1-9]$/.test(value)) ||
           (key === 'lt_enemy_team' && /^[12]$/.test(value))) {
         out.push(key + '=' + value + ';');
         continue;
