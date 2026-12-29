@@ -6,8 +6,8 @@
 
 [Story](#the-story) · [Cast](#the-people-on-the-line) · [Nine missions](#nine-missions) · [Mission guide](ORDER_CAMPAIGN_MISSIONS.md) · [Custom maps, units and buildings](ORDER_CAMPAIGN_PRODUCTION.md)
 
-> **Mara** Roll call complete. All forty workers are here.<br>
-> **Sister Nel** Then why do I count forty-one suits?<br>
+> **Mara** Forty workers present. Ring the bell.<br>
+> **Sister Nel** Wait. Forty-one suits answered.<br>
 > **Mara** Who’s in the spare?<br>
 > **Nel** Nobody. It just picked up a wrench. It’s walking to the freight lift!
 

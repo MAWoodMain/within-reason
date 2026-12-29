@@ -31,8 +31,8 @@ return {
             {4, "seat", "Deacon Mara Venn", "I promised, didn't I? Save me a seat."},
             {7, "seat", "Pip", "Second row. Our secret knock.", "taps"},
             {10, "roll", "High Cantor Malachor", "Mara, our ships need armor. Take your crew down and restart the mill."},
-            {15, "roll", "Mara", "Roll call complete. All forty workers are here."},
-            {19, "extra", "Sister Nel", "Then why do I count forty-one suits?", "choir"},
+            {15, "roll", "Mara", "Forty workers present. Ring the bell."},
+            {19, "extra", "Sister Nel", "Wait. Forty-one suits answered.", "choir"},
             {22, "extra", "Mara", "Who's in the spare?"},
             {24, "tool", "Nel", "Nobody. It just picked up a wrench. It's walking to the freight lift!"},
             {29, "stairs", "Mara", "Cortex hit the yard! Forty-One's down. Get a repair crew to that suit.", "armor"},
@@ -61,7 +61,7 @@ return {
         },
         radio = {
             {
-                {"The Assessor  /  Cortex salvage", "Cortex claims these rails for scrap. You may keep the sleepers."},
+                {"The Assessor  /  Cortex salvage", "Cortex has claimed this bridge for scrap. Leave your train on it."},
             },
         },
         insetSeconds = 8,
@@ -234,7 +234,7 @@ return {
             {0, "roster", "Mara  /  Crew channel", "We need forty fitters to take the children's shift. Who'll sign?"},
             {5, "blank", "Nel", "Thirty-nine names, Mara. Just yours missing."},
             {9, "seat", "Pip  /  Recording", "Mum, you promised you'd come to my concert. Second row, remember?"},
-            {14, "blank", "Mara", "No end time? Nel, find the original shift orders."},
+            {14, "blank", "Mara", "No end time? I won't sign them up for life."},
         },
     },
     [7] = {
@@ -258,8 +258,8 @@ return {
         recap = "Thirty-nine fitters have volunteered for the pumps. Mara needs the original shift orders to make sure they can leave after eight hours.",
         intro = {
             {0, "hours", "Mara", "Eight hours beside each name. That's all they've agreed to."},
-            {5, "hours", "Malachor", "Our shift began six centuries ago. Who can end it?"},
-            {10, "hours", "Mara", "Let's find out. Nel, where did Payroll file the original orders?"},
+            {5, "hours", "Malachor", "Six centuries on duty. No one ever rang the bell to send us home."},
+            {10, "hours", "Mara", "Then let's see who can ring it. Nel, where are the original orders?"},
             {16, "route", "Sister Nel", "The Carbon Vault. There's a copy of every order they ever sent."},
             {24, "vault", "Mara", "Two Cortex guns on the terraces. Take them out. Mind the vault."},
             {31, "rollpaper", "Mara", "Clerk, find our shift orders. First day of the siege.", "tool"},
@@ -335,7 +335,7 @@ return {
                 {"Mara", "I'll take the last place. Let me call Pip first."},
             },
             {
-                {"Malachor", "Give me the pen, Mara. I'm a qualified furnace supervisor. I'll take eight hours."},
+                {"Malachor", "Give me the pen, Mara. I trained on these pumps too. I'll take eight hours."},
                 {"Senn", "All right, Malachor. That's forty. Now keep your thumb clear."},
             },
             {

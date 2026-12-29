@@ -14,7 +14,7 @@ To **secure** a ring, keep a mobile ground unit inside and clear out enemy groun
 
 *Muster Yard · 15 minutes · 35-second opening*
 
-Pip is saving a seat in the second row for her mother, Deacon Mara Venn. Mara has promised to make it to tonight’s concert. First, High Cantor Malachor needs her crew to restart the armor mill. Forty fitters report for duty. Sister Nel counts forty-one suits. The empty one picks up a wrench and walks into Cortex fire.
+Pip is saving a seat in the second row for her mother, Deacon Mara Venn. Mara has promised to make it to tonight’s concert. First, High Cantor Malachor needs her crew to restart the armor mill. Forty fitters report for duty. Sister Nel hears forty-one suits answer the bell. The empty one picks up a wrench and walks into Cortex fire.
 
 1. **Get Forty-One moving.** Build a Tithe on a metal deposit, a Solar Shrine and a Chapel. Repair the suit to 50% with your High Cantor or a Deacon.
 2. **Light both yards.** Finish a Solar Shrine inside each lamp ring. Each light calls in a raid. Send the Runner ahead and put Cantors between the raiders and your builders.
@@ -90,7 +90,7 @@ Thirty-nine fitters volunteer for the pumps. Mara’s line is blank. Pip sends a
 
 *The Carbon Vault · 30 minutes · 37-second opening*
 
-Mara writes eight hours beside every name. Malachor asks who gave her the authority to end a shift. She sends Nel looking for the original orders from the first day of the siege. Payroll kept a copy in the Carbon Vault, now under two Cortex batteries.
+Mara writes eight hours beside every name. Malachor reminds her that the bell to end the Order’s shift has been silent for six centuries. She sends Nel looking for the original orders from the first day of the siege. Payroll kept a copy in the Carbon Vault, now under two Cortex batteries.
 
 1. **Power the siege.** Use a Prelate to build a Deep Tithe on the outer seam and a Votive Reactor. Repairing the damaged Basilica lets you bring up a Carillon.
 2. **Open the Carbon Vault.** Destroy both terrace guns. Check the archive shutters and repair them to at least 50%. Secure the vault for 10 seconds. Leave a unit slot free for the Clerk, the records trolley.
