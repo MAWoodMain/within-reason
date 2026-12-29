@@ -4,7 +4,7 @@
 
 # WITHIN REASON
 
-**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Hell Raptors, Glasswake PvE, Scavenger Siege, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
+**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Custom Factions, Hell Raptors, Glasswake PvE, Scavenger Siege, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
   <a href="#license">Code license · GPL-2.0-or-later</a> · <a href="#code-signing-policy">Code signing policy</a>
@@ -22,9 +22,8 @@
 
 <p>
   <a href="#-seven-ways-to-play">Features</a> &nbsp;•&nbsp;
-  <a href="docs/HELL_RAPTORS.md">Hell Raptors</a> &nbsp;•&nbsp;
-  <a href="#scavenger-siege">Scavenger Siege</a> &nbsp;•&nbsp;
-  <a href="#glasswake">Glasswake PvE</a> &nbsp;•&nbsp;
+  <a href="#custom-factions">Custom Factions</a> &nbsp;•&nbsp;
+  <a href="#solo-and-co-op-pve">Solo &amp; Co-op PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
   <a href="#-summoners-rift-moba-mode">MOBA Mode</a> &nbsp;•&nbsp;
   <a href="#-architecture">Architecture</a> &nbsp;•&nbsp;
@@ -46,11 +45,11 @@
 
 | Mode | Highlights |
 | :--- | :--- |
-| **[Scavenger Siege](#scavenger-siege)** | Defend a BAR base alone or together against Scavenger waves and bosses. Customize the invasion, intercept special strikes and vote on team rewards. |
-| **⚔️ Custom Multiplayer Lobbies** | Full BAR map catalog browser with official & free-draw startbox polygons, dynamic `ModOptions`, granular custom unit/building mutators, reusable presets, live spectator joins, lobby chat, and sharded `BARb` Skirmish AIs. |
+| **⚔️ Custom Multiplayer Lobbies** | Play as either [custom faction](#custom-factions) alongside stock BAR armies. Browse BAR maps, use official or hand-drawn start zones, tune `ModOptions` and custom units, save presets and add `BARb` bots. Includes lobby chat and live spectator joins. |
+| **🔥 [Hell Raptors](#hell-raptors)** | Fortify the west alone or with friends. Pick a preset, tune queen health and wave size, then call in supplies or repairs as the swarm approaches. |
 | **[Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown before the last commander falls. |
+| **[Scavenger Siege](#scavenger-siege)** | Defend a BAR base alone or together against Scavenger waves and bosses. Customize the invasion, intercept special strikes and vote on team rewards. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Hold the line together across five Co-op layouts, take on the clockwork floats of Skyfair, or outlast your friends in 2–4 player Versus with optional sabotage. |
-| **🔥 [Hell Raptors](docs/HELL_RAPTORS.md)** | Fortify the west alone or with friends. Pick a preset, tune queen health and wave size, then call in supplies or repairs as the swarm approaches. |
 | **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
 | **⏪ Time-Travel Replay Resume** | Upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link, scrub to any exact moment `T` with an instant Battle Activity Graph + 2D Tactical Minimap + Chat/Event feed, assign friends or `BARb` AIs to any commander slot, and play out the alternate timeline live. |
 
@@ -74,11 +73,44 @@ Pure-TypeScript `.sdfz` analysis powers a live **Battle Activity Chart**, **2D T
 
 ---
 
-## Glasswake
+## Custom Factions
+
+Bring **Dust Column** and **The Order of the Last Toll** into the same Standard match alongside Armada, Cortex and optional Legion. Each has its own commander, factories and build tree.
+
+1. Choose **Create lobby → Standard**. As host or editor, open **Game Rules & ModOptions** and turn off **Tier Start**.
+2. Under **Extra factions**, enable one or both factions. Quick Start pauses until you disable all extra factions.
+3. Pick your faction on your player slot or change it in the pregame picker before spawning. Bots and **Random** use only stock factions.
+
+| Commander | Faction | First build order |
+| :---: | :--- | :--- |
+| <img src="mutators/units/zzz_column_marshal/unitpics/zzz_column_marshal.png" width="80" alt="" /><br>Column Marshal | **Dust Column** | Open with a **Motor Pool** for fast raids. Train a Field Worker to build an Arsenal. Its Siege Engineers can build the Foundry that produces Iron Caravan assault crawlers. |
+| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **The Order of the Last Toll** | Build a **Chapel** and pair Hushers with Cantors to stun and destroy raiders. Train a Deacon to build a Forge. Its Prelates can raise a Basilica for Sexton assault walkers. |
+
+To keep Dust Column troops exclusive to their faction, leave the separate **Dust Column** group off under **Custom Units**. Enabling individual units there also lets stock builders produce them.
+
+---
+
+## Solo and Co-op PvE
+
+Choose **Create lobby** and select a mode. You can start alone or invite friends to defend together. The server sets up the enemy and sends everyone the rules and in-game panels automatically.
+
+### Hell Raptors
+
+![A Raptor queen and her swarm charge a line of automated guns](web/public/hell-raptors.webp)
+
+Defend the west and **kill every queen** before your last allied commander falls. Start with **Easy** on Full Metal Plate for three queens, 50% extra income and 50% faster construction.
+
+- **Fortify the west.** Use the grace period to build your economy and cover the approaches with overlapping defenses. Leave room for flak to stop gunships and bombers.
+- **Watch queen anger.** The Hell Raptors panel shows the next bonus wave. Destroying hives can bring the queens out early, so coordinate raids with your allies.
+- **Spend your own support charge.** Each defender can choose **Repair** for damaged units and buildings or **Supply** for up to 500 metal and 5,000 energy. A full charge takes 100 seconds.
+
+The [Hell Raptors guide](docs/HELL_RAPTORS.md) covers all five presets, six bonus waves and how to save a custom setup.
+
+### Glasswake
 
 ![The living reef approaches](web/public/glasswake.webp)
 
-Choose **Glasswake** when creating a lobby. Play solo or with up to seven allies. Each player starts with their own commander and economy. Pick an open land map such as the default, Comet Catcher Remake 1.8. Deploy together in the central zone and spend the first three minutes building a base.
+Defend the center with up to seven allies and **destroy the Crown** in the final wave. Choose **Calm**, **Surge** or **Tempest** and a match length of **6, 10 or 14 waves**. Each player starts with their own commander and economy. Pick an open land map such as the default, Comet Catcher Remake 1.8. Deploy together in the central zone and spend the first three minutes building a base.
 
 - **Read the forecast.** Click the incoming wave to see where it will appear. Waves arrive every 90 seconds, even if enemies remain. Use splash damage against Skips, concentrate fire on shielded Bulwarks, flank long-range Bells and build anti-air against Kites.
 - **Vote for support.** In the 30 seconds before each wave after the first, choose supplies or repairs. Supplies give each living team 300 metal and 3,000 energy up to storage limits. Repairs restore up to 35% of maximum health to finished units and buildings. Ties grant supplies.
@@ -86,13 +118,11 @@ Choose **Glasswake** when creating a lobby. Play solo or with up to seven allies
 
 The server packages [the mode](mutators/glasswake/) automatically. The optional `npm run verify:glasswake` harness needs a local BAR installation with Comet Catcher Remake 1.8 and runs headless scenarios in `.test-sandbox/`. To regenerate the five models and their portraits, run `python3 scripts/glasswake/build.py` with NumPy and Pillow installed.
 
----
-
-## Scavenger Siege
+### Scavenger Siege
 
 ![Scavenger Siege banner showing a purple siege walker and its escort](web/public/scavenger-siege.webp)
 
-Choose **Create Lobby → Scavenger Siege**, pick a map with room for two start zones, then select a preset. The server gives everyone a spot on the defending side and sets up the Scavengers. You can ready up and start alone. In co-op, plan your defenses together before launching.
+Hold back the Scavengers and **destroy all bosses** to win, or choose **Endless** to face a harder invasion after each victory. Pick a map with room for two start zones and select a preset. Everyone joins the defending side.
 
 | Preset | What to expect |
 | --- | --- |
@@ -429,6 +459,7 @@ npm run verify:telemetry
 | Guide | Description |
 | :--- | :--- |
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
+| **[Adding a playable faction](docs/CUSTOM_FACTION_AGENT_GUIDE.md)** | Register a commander, build a private roster and test multiple factions together. |
 | **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |
 | **[Match diagnostics](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md)** | Restricted reports, archive retention and player metrics |
 | **[Replay masking](docs/REPLAY_ACCOUNT_DELETION.md)** | Account deletion and operator review |
