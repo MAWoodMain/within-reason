@@ -4,7 +4,7 @@
 // Comparative trials: --matchups, --openings, --pushes, --dogfights, --raids or --broadsides.
 // Air trials: --interceptors or --escort. Full matches: --campaign [--reverse] [--ajax] [--late] or --barb.
 // All-pairs combat: --normal-arena [--seed=N].
-// Ground matches: --normal-campaign <dust|order|armada|cortex> <armada|cortex|legion> [--reverse] [--late] [--flank] [--seed=N].
+// Ground matches: --normal-campaign <dust|order|armada|cortex> <armada|cortex|legion> [--reverse] [--late] [--flank] [--comet] [--seed=N].
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,7 +53,7 @@ const sea = quickSea || trial === 'broadsides' || scenario === 'sea' || scenario
 const campaign = trial === 'campaign';
 const match = normal || campaign || trial === 'barb';
 const flags = arena ? ['--normal-arena', '--seed=' + seed]
-  : normal ? ['--normal-campaign', '--reverse', '--late', '--flank', '--seed=' + seed]
+  : normal ? ['--normal-campaign', '--reverse', '--comet', '--late', '--flank', '--seed=' + seed]
   : campaign ? ['--campaign', '--reverse', '--ajax', '--late']
   : trial ? ['--' + trial]
   : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
@@ -80,7 +80,8 @@ const observerFile = preview ? 'verify-faction-quick-preview.lua'
   : 'verify-factions.lua';
 console.log(engineVersion, gameType, dir, observerFile, process.argv.slice(2).join(' '));
 
-const archive = sea ? 'supreme_isthmus_v2.1.sd7' : 'full_metal_plate_1.7.sd7';
+const comet = normal && args.includes('--comet');
+const archive = comet ? 'comet_catcher_remake_1.8.sd7' : sea ? 'supreme_isthmus_v2.1.sd7' : 'full_metal_plate_1.7.sd7';
 fs.mkdirSync(path.join(dir, 'maps'));
 fs.copyFileSync(path.join(barDataDir, 'maps', archive), path.join(dir, 'maps', archive));
 for (const name of ['packages', 'pool']) {
@@ -140,7 +141,7 @@ end`),
   }] : []),
   ...(normal ? [{
     path: 'luarules/configs/zzz_normal_campaign.lua',
-    data: Buffer.from(`return {home="${home}",away="${away}",flank=${args.includes('--flank')},late=${args.includes('--late')}}`),
+    data: Buffer.from(`return {comet=${comet},home="${home}",away="${away}",flank=${args.includes('--flank')},late=${args.includes('--late')}}`),
   }] : []),
   ...(campaign ? [{
     path: 'luarules/configs/zzz_verify_campaign.lua', data: Buffer.from(`return {ajax=${args.includes('--ajax')},late=${args.includes('--late')}}`),
@@ -172,7 +173,7 @@ if (both) sides.push(quickStart ? 'Armada' : 'Dust Column');
 const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
 if (multiple) sides.push('Fixture');
 const twoPlayers = multiple || both;
-const matchStarts = normal && !args.includes('--late') ? [[4096, 6144], [8192, 6144]] : [[2048, 6144], [10240, 6144]];
+const matchStarts = comet ? [[1040,2608], [7152,3536]] : normal && !args.includes('--late') ? [[4096, 6144], [8192, 6144]] : [[2048, 6144], [10240, 6144]];
 if (args.includes('--reverse')) matchStarts.reverse();
 const teams = sides.map((side, i) => {
   const [x, z] = match ? matchStarts[i] : starts[sides.length === 2 && i ? 2 : i];
@@ -195,7 +196,7 @@ const quickMode = discount ? 'factory_discount_only' : combined ? 'factory_disco
   : quickStart || preview ? 'enabled' : null;
 const script = `[GAME]{
   GameType=WR Factions Test 1;
-  MapName=${sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
+  MapName=${comet ? 'Comet Catcher Remake 1.8' : sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=${preview ? 2 : 3};
   ${normal || arena ? 'FixedRNGSeed=' + seed + ';' : quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;

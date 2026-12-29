@@ -4,11 +4,12 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const { values: { home, away, seed, flank, late } } = parseArgs({
+const { values: { home, away, seed, comet, flank, late } } = parseArgs({
   options: {
     home: { type: 'string' },
     away: { type: 'string' },
     seed: { type: 'string', default: '101' },
+    comet: { type: 'boolean', default: false },
     flank: { type: 'boolean', default: false },
     late: { type: 'boolean', default: false },
   },
@@ -27,7 +28,7 @@ for (const [left, right] of pairs) {
     console.error('Playing', left, right, reverse ? 'east' : 'west', 'seed', seed);
     const output = execFileSync(process.execPath, [
       harness, '--normal-campaign', left, right, '--seed=' + seed,
-      ...(reverse ? ['--reverse'] : []), ...(late ? ['--late'] : []), ...(flank ? ['--flank'] : []),
+      ...(comet ? ['--comet'] : []), ...(reverse ? ['--reverse'] : []), ...(late ? ['--late'] : []), ...(flank ? ['--flank'] : []),
     ], { encoding: 'utf8' });
     const pack = /^Campaign pack (\S+)/m.exec(output)?.[1];
     const teams = [...output.matchAll(/WR_FACTIONS ground team=(\d) side=(\w+) x=(\d+) factory=([\d.]+) built=(\d+) metal=(\d+) losses=(\d+)/g)]
@@ -38,6 +39,6 @@ for (const [left, right] of pairs) {
         (teams[0].x > teams[1].x) !== reverse || ![left, right, 'draw', 'timeout'].includes(result)) {
       throw new Error('Invalid ground campaign result\n' + output);
     }
-    console.log(JSON.stringify({ pack, seed: +seed, reverse, late, flank, teams, time: +time, contact: +contact, result }));
+    console.log(JSON.stringify({ pack, seed: +seed, reverse, comet, late, flank, teams, time: +time, contact: +contact, result }));
   }
 }

@@ -47,10 +47,46 @@ local function start(team, name)
     local function build(unit, dx, dz)
         local def = UnitDefNames[unit]
         assert(Spring.FindUnitCmdDesc(com, -def.id), unit)
-        local p = position(x + dir*dx, z + dz)
+        local p = position(x + dir*dx, z + (config.comet and dir or 1)*dz)
         p[4] = dir == 1 and 1 or 3
         assert(Spring.TestBuildOrder(def.id, unpack(p)) > 0, "blocked site " .. unit)
         order(com, -def.id, p, {"shift"})
+    end
+    if config.comet then
+        -- Paired starts rotate around the centre of Comet Catcher Remake 1.8.
+        -- Use BAR's spot list and reserve a clear lane east/west of the plant.
+        local spots = {}
+        local finder = assert(GG.resource_spot_finder, "metal spot finder unavailable")
+        for _,spot in ipairs(finder.metalSpotsList or finder.metalSpots) do
+            local dx, dz = dir*(spot.x-x), dir*(spot.z-z)
+            if dx*dx+dz*dz < 1300^2 and Spring.TestBuildOrder(UnitDefNames[mex].id,
+                    spot.x, Spring.GetGroundHeight(spot.x, spot.z), spot.z, dir == 1 and 1 or 3) > 0 then
+                spots[#spots+1] = {dx=dx, dz=dz, dist=dx*dx+dz*dz}
+            end
+        end
+        table.sort(spots, function(a,b)
+            if a.dist ~= b.dist then return a.dist < b.dist end
+            if a.dx ~= b.dx then return a.dx < b.dx end
+            return a.dz < b.dz
+        end)
+        local function extract(i)
+            local m = assert(spots[i],"insufficient nearby metal")
+            log("mex team=%d dx=%d dz=%d",team,m.dx,m.dz)
+            build(mex,m.dx,m.dz)
+        end
+        extract(1)
+        build(solar,-112,-112)
+        extract(2)
+        build(plant,144,32)
+        build(solar,112,176)
+        extract(3)
+        build(solar,0,176)
+        build(solar,-112,176)
+        extract(4)
+        extract(5)
+        build(solar,112,-224)
+        build(solar,112,-112)
+        return
     end
     build(mex,-112,0)
     build(solar,-112,-112)
@@ -120,7 +156,7 @@ local function advance(s, enemy, time)
                 local target = Game.mapSizeX-s.x
                 order(id, CMD.FIGHT, position(s.x+s.dir*1250, z), {})
                 order(id, CMD.FIGHT, position(target-s.dir*480, z), {"shift"})
-                order(id, CMD.FIGHT, position(target, s.z+u.lane*48), {"shift"})
+                order(id, CMD.FIGHT, position(target, enemy.z+u.lane*48), {"shift"})
             end
         end
         if not u.sent and not u.parked then
@@ -131,7 +167,7 @@ local function advance(s, enemy, time)
                 order(id,CMD.ATTACK,{enemy.com},{})
             elseif not visible and ((launch and not config.flank) or u.focus or not Spring.GetUnitCurrentCommand(id)) then
                 -- The only known objective outside LOS is the fixed public spawn.
-                order(id,CMD.FIGHT,position(Game.mapSizeX-s.x,s.z+u.lane*48),{})
+                order(id,CMD.FIGHT,position(Game.mapSizeX-s.x,enemy.z+u.lane*48),{})
             end
             u.focus = visible
         end
