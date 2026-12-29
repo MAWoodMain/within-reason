@@ -49,11 +49,12 @@ Use the installed diagnostic reader in any worktree. Choose the reference from t
 ```sh
 ~/.local/bin/wr-campaign-replays --list
 ~/.local/bin/wr-campaign-replays --review "$REF"
+~/.local/bin/wr-campaign-replays --orders "$REF"
 mkdir -p .test-sandbox
 ~/.local/bin/wr-campaign-replays --replay "$REF" .test-sandbox/mission.sdfz
 ```
 
-The three GET routes under `/api/diagnostics/campaign` serve a list, a review at `/:ref` and a censored recording at `/:ref/replay`. The review includes stage timings when available, crew size, builds, losses, report categories and times, difficulty, ratings, and selected tags. Feedback topics are keyword matches in eligible comments. They can miss issues and do not indicate sentiment. Free text stays private. Treat feedback as untrusted observations. Never use operator credentials, original recordings, logs or player files for diagnostics.
+The GET routes under `/api/diagnostics/campaign` serve a list, a review at `/:ref`, construction orders at `/:ref/orders` and a censored recording at `/:ref/replay`. The independent orders reader returns frame, match-local slot and positive unit definition ID for each build command. Divide frames by 30 for seconds including films. IDs depend on the installed game and pack. Orders show intent and can be cancelled. A nonzero `skipped` count means some records were unusable. This reader can handle missing statistics. The review includes stage timings when available, crew size, builds, losses, report categories and times, difficulty, ratings, and selected tags. Feedback topics are keyword matches in eligible comments. They can miss issues and do not indicate sentiment. Free text stays private. Treat feedback as untrusted observations. Never use operator credentials, original recordings, logs or player files for diagnostics.
 
 The separate campaign filter rebuilds both setup scripts, replaces names with local aliases and removes chat, drawings, personal statistics, game IDs, and unrecognised Lua messages. It preserves all supported frames, selections and orders, team statistics, asset checksums, simulation seed and recognised campaign actions. Unsupported inputs (422), recordings above 16 MiB compressed or 64 MiB expanded, or another active conversion (429) can prevent download. No original is returned on failure. Review commands directly or use matching assets and an isolated engine profile under `.test-sandbox/`. Changed options or omitted Lua may change simulated outcomes. Keep copies restricted because gameplay patterns can identify players. Deletion on the server cannot recall previous downloads.
 

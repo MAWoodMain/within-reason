@@ -176,6 +176,7 @@ it('exposes only selected campaign fields and a separately censored recording, l
     interviews: [{ funRating: 4, difficulty: 'too_easy', tags: ['Enemy tactics'] }],
   });
   for (const suffix of ['/script', '/log', '/bundle.zip']) expect((await get(path + suffix)).status).toBe(404);
+  expect(await projection(path + '/orders')).toMatchObject({frames: 1, orders: []});
   const res = await get(path + '/replay');
   expect(res.status).toBe(200);
   expect(res.headers.get('cache-control')).toBe('no-store');
@@ -208,13 +209,13 @@ it('rejects real IDs, other-scope references and expired references for both end
   const path = await reference();
   const list = await (await get('/diagnostics/matches?mode=td', detail)).json() as { matches: { ref: string }[] };
   const other = campaign + '/' + list.matches[0].ref;
-  for (const suffix of ['', '/replay']) {
+  for (const suffix of ['', '/replay', '/orders']) {
     expect((await get(campaign + '/' + id + suffix)).status).toBe(404);
     expect((await get(other + suffix)).status).toBe(404);
   }
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(Date.now() + 901000);
-  for (const suffix of ['', '/replay']) expect((await get(path + suffix)).status).toBe(404);
+  for (const suffix of ['', '/replay', '/orders']) expect((await get(path + suffix)).status).toBe(404);
 });
 
 it('revokes previously issued references on account masking and omits the match on relist', async () => {
@@ -237,6 +238,7 @@ it('keeps the review usable without leaking an unsupported replay or expired fee
   const path = await reference();
   const res = await get(path + '/replay');
   expect(res.status).toBe(422);
+  expect(res.headers.get('x-wr-replay-check')).toBe('header');
   expect(res.headers.has('x-wr-replay')).toBe(false);
   expect(await res.text()).not.toContain(marker);
   vi.useFakeTimers({ toFake: ['Date'] });

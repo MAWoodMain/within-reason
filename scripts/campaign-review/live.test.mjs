@@ -55,8 +55,9 @@ test('CLI uses only the authenticated campaign endpoints and saves a private rep
   const path = destination(t);
   assert.deepEqual(await cli('--list'), { matches: [{ ref }] });
   assert.deepEqual(await cli('--review', ref), { mission: 2 });
+  assert.deepEqual(await cli('--orders', ref), { mission: 2 });
   assert.deepEqual(await cli('--replay', ref, path), { bytes: data.length });
-  assert.deepEqual(paths, [base, base + '/' + ref, base + '/' + ref + '/replay']);
+  assert.deepEqual(paths, [base, base + '/' + ref, base + '/' + ref + '/orders', base + '/' + ref + '/replay']);
   if (process.platform !== 'win32') assert.equal(statSync(path).mode & 0o777, 0o600);
   assert.deepEqual(readFileSync(path), data);
   await assert.rejects(cli('--replay', ref, path), error =>

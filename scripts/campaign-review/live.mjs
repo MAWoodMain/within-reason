@@ -5,7 +5,7 @@ import { open } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
-const usage = 'Use --list, --review REF or --replay REF DEST.sdfz.';
+const usage = 'Use --list, --review REF, --orders REF or --replay REF DEST.sdfz.';
 const unavailable = 'Campaign diagnostics unavailable. Check access and reference expiry.';
 const limit = 16 * 1024 * 1024;
 
@@ -15,6 +15,7 @@ function endpoint(args) {
   if (action === '--list' && args.length === 1) return base;
   if (/^[a-f0-9]{32}$/.test(ref)) {
     if (action === '--review' && args.length === 2) return base + '/' + ref;
+    if (action === '--orders' && args.length === 2) return base + '/' + ref + '/orders';
     if (action === '--replay' && args.length === 3 && dest.endsWith('.sdfz')) return base + '/' + ref + '/replay';
   }
   throw Error(usage);
@@ -56,11 +57,20 @@ export async function fetchCampaignReview(args, env = process.env, request = fet
     throw Error('Use an HTTPS origin or local loopback server.');
   }
   let data;
+  let reason = unavailable;
   try {
     const response = await request(new URL(path, origin), {
       method: 'GET', redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(30000),
       headers: { Authorization: 'Bearer ' + token, 'Accept-Encoding': 'identity' },
     });
+    if (response.status === 422) {
+      const phase = response.headers.get('x-wr-replay-check');
+      const check = /^(?:header|script|statistics|stream|privacy|size|packet-\d{1,3})$/.test(phase) ? ' (' + phase + ')' : '';
+      reason = 'Campaign diagnostics unavailable. Unsupported recording' + check + '.';
+    }
+    if (response.status === 413) reason = 'Campaign diagnostics unavailable. Recording exceeds size limit.';
+    if (response.status === 429) reason = 'Campaign diagnostics unavailable. Retry after the active conversion.';
+    if (response.status === 200) reason = 'Campaign diagnostics unavailable. Response validation failed.';
     data = await readBounded(response, replay);
     if (data.includes(token)) throw Error();
     if (!replay) {
@@ -75,7 +85,7 @@ export async function fetchCampaignReview(args, env = process.env, request = fet
         header.readInt32LE(16) !== 5 || header.readInt32LE(20) !== 352 || header.includes(token)) throw Error();
   } catch {
     // Network, parser and server errors may include private response text.
-    throw Error(unavailable);
+    throw Error(reason);
   }
   try {
     const file = await open(args[2], 'wx', 0o600);

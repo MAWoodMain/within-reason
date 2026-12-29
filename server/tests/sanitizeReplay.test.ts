@@ -95,6 +95,55 @@ it('censors both campaign scripts, metadata, late joins, chat and all but exact 
   for (const field of ['secret','Zephyr','Breeze','WR_','date_year','startmetal','tweakdefs']) expect(raw.includes(field)).toBe(false);
 });
 
+it('drops dedicated stats traffic, connection and debugging packets while preserving supported campaign orders', async () => {
+  const privatePackets = [31,41,42,43,44,45,46,60,65,66,72].map(op =>
+    Buffer.concat([Buffer.from([op]), Buffer.from('private-payload')]));
+  const aiShare = Buffer.from([16,17,0,0,0,0,1,0,0,128,63,0,0,128,63,5,0]);
+  const tracked = Buffer.alloc(29);
+  tracked.set([76,29,0,0,0,0,1,0,40]);
+  tracked.writeUInt32LE(1,17);
+  tracked.writeUInt32LE(123,21);
+  tracked.writeFloatLE(20,25);
+  const orders = [Buffer.from([22,0]), Buffer.from([23,0,1,0,0,0,0]), Buffer.from([53,0,1,0]), aiShare, tracked];
+  const raw = gunzipSync(await censorCampaignReplay(recording(campaign, [...orders,...privatePackets]), 2));
+  expect(raw.includes('private-payload')).toBe(false);
+  let pos = 352 + raw.readUInt32LE(304);
+  const end = pos + raw.readUInt32LE(308);
+  const packets = [];
+  while (pos < end) {
+    const size = raw.readUInt32LE(pos+4);
+    packets.push(raw.subarray(pos+8,pos+8+size));
+    pos += size + 8;
+  }
+  expect(packets.slice(4,-1)).toEqual(orders);
+  for (const packet of orders) {
+    await expect(censorCampaignReplay(recording(campaign, [packet.subarray(0,-1)]), 2)).rejects.toThrow();
+    await expect(sanitizeReplay(recording(campaign, [packet]))).rejects.toThrow();
+    await expect(maskReplayForLocalPlayback(recording(campaign, [packet]))).rejects.toThrow();
+  }
+  tracked.writeUInt32LE(4,17);
+  await expect(censorCampaignReplay(recording(campaign, [tracked]), 2)).rejects.toThrow();
+});
+
+it('accepts a dedicated solo defeat with a single team statistics entry', async () => {
+  const raw = gunzipSync(recording(campaign, []));
+  for (const winner of [1, 2]) {
+    raw[raw.length - 6] = winner; // last GAMEOVER byte
+    raw[raw.length - 5] = winner; // first trailer byte
+    const result = censorCampaignReplay(gzipSync(raw), 2);
+    if (winner === 1) await expect(result).resolves.toBeDefined();
+    else await expect(result).rejects.toMatchObject({phase:'statistics'});
+  }
+});
+
+it('accepts reordered fields but rejects changes to the approved setup', async () => {
+  const swapped = campaign.toString().replace(/(gametype=.*;)\n(mapname=.*;)/, '$2\n$1');
+  expect(swapped).not.toEqual(campaign.toString());
+  await expect(censorCampaignReplay(recording(campaign, [], Buffer.from(swapped)), 2)).resolves.toBeDefined();
+  const changed = Buffer.from(swapped.replace('startposx=680;', 'startposx=700;'));
+  await expect(censorCampaignReplay(recording(campaign, [], changed), 2)).rejects.toMatchObject({phase:'packet-52'});
+});
+
 it('requires matching shipped campaign metadata and supported AI in both scripts', async () => {
   for (const [from, to] of [
     ['The Switchback 1.0','Muster Yard 1.0'], ['The Forty-First Answer lasttoll-v2','Hell Raptors siege-v1'],

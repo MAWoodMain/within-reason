@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 15:13 UTC — Campaign replay compatibility
+<!-- fix -->
+- Reviewers can inspect factory orders separately and open more dedicated server recordings, including solo defeats.
+
 ## 2026-12-29 15:01 UTC — Full Last Toll replay reviews
 <!-- feature -->
 - Server operators can let a trusted reviewer see every recorded order in a finished mission alongside objective timings, ratings and feedback topics.

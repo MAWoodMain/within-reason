@@ -64,12 +64,12 @@ function campaignField(parent: string, key: string, value: string, mission: numb
   return value;
 }
 
-function redactScript(input: Buffer, secrets: Set<string>, local: boolean, mission?: number) {
+function redactScript(input: Buffer, secrets: Set<string>, local: boolean, mission?: number,
+  fields = new Map<string, string>()) {
   const lines = new TextDecoder('utf-8', { fatal: true }).decode(input).split(/\r?\n/);
   const path: string[] = [];
   const out: string[] = [];
   const sections = new Set<string>();
-  const fields = new Map<string, string>();
   let pending = '';
   for (const raw of lines) {
     const line = raw.trim();
@@ -206,8 +206,37 @@ export async function maskReplayForLocalPlayback(input: Buffer): Promise<Buffer>
 export async function censorCampaignReplay(input: Buffer, mission: number): Promise<Buffer> {
   check(Number.isInteger(mission) && mission >= 1 && mission <= LAST_TOLL_MAPS.length);
   check(Buffer.isBuffer(input) && input.length <= CAMPAIGN_LIMIT);
-  return rewrite(input, false, mission);
+  const state: ReplayCheck = { phase: 'header' };
+  try {
+    return await rewrite(input, false, mission, state);
+  } catch {
+    throw new CampaignReplayError(state.phase);
+  }
 }
+
+type ReplayCheck = { phase: 'header' | 'script' | 'statistics' | 'stream' | 'privacy' | 'size' | `packet-${number}` };
+export class CampaignReplayError extends Error {
+  constructor(readonly phase: ReplayCheck['phase']) {
+    super('Unsupported replay or unsafe recording');
+  }
+}
+
+// See tests/phase1/inspect_fixture.py and the Recoil resume packet filter.
+// A dedicated server can request team statistics at game over. Neither the
+// request nor the individual responses are needed for playback. Retain the
+// validated final team graphs from the demo trailer instead.
+const discardCampaignPackets = new Set([
+  21, 29, 33, 38, 78, // CPU, player stats, sync response, latency and ping
+  31,                 // legacy map drawings and labels
+  41, 42, 43, 44, 45, 46, // sync debugger and game state dump
+  60, 72,             // TEAMSTAT and REQUEST_TEAMSTAT
+  65, 66,             // connection handshake and rejection text
+]);
+const campaignFixedPackets = new Map([
+  [22, 2], // DIRECT_CONTROL: player
+  [23, 7], // DC_UPDATE: player, status, heading, pitch
+  [53, 4], // ALLIANCE: player, ally-team, state
+]);
 
 // Recoil 2026.09.03. Reject extensions and extra bytes on variable-sized
 // order packets. AICOMMANDS can encode a common ID, options or param count
@@ -218,9 +247,15 @@ function checkOrder(p: Buffer) {
     check((len - 4) % 2 === 0);
     return;
   }
+  if (p[0] === 16) {
+    // AI share: player, AI, source and target teams, metal, energy, unit IDs.
+    check(len >= 15 && (len - 15) % 2 === 0 && Number.isFinite(p.readFloatLE(7)) && Number.isFinite(p.readFloatLE(11)));
+    return;
+  }
   if (p[0] !== 15) {
-    const start = p[0] === 11 ? 17 : 21;
-    check(len >= start && start + 4 * p.readUInt32LE(start - 4) === len);
+    // Tracked AI orders additionally carry a 32-bit AI command identifier.
+    const start = p[0] === 11 ? 17 : p[0] === 76 ? 25 : 21;
+    check(len >= start && start + 4 * p.readUInt32LE(p[0] === 11 ? 13 : 17) === len);
     return;
   }
   check(len >= 17 && p[5] <= 1);
@@ -243,7 +278,7 @@ function checkOrder(p: Buffer) {
   check(cursor === len);
 }
 
-async function rewrite(input: Buffer, local: boolean, mission?: number): Promise<Buffer> {
+async function rewrite(input: Buffer, local: boolean, mission?: number, state?: ReplayCheck): Promise<Buffer> {
   const maxOutputLength = mission ? 4 * CAMPAIGN_LIMIT : LIMIT;
   const raw = await decompress(input, { maxOutputLength });
   check(raw.length >= 352 && raw.subarray(0,16).equals(Buffer.from('spring demofile\0')) &&
@@ -255,8 +290,10 @@ async function rewrite(input: Buffer, local: boolean, mission?: number): Promise
   const end = pos + raw.readUInt32LE(308);
   check(pos > 352 && end > pos && end <= raw.length);
   const names = new Set<string>();
+  if (state) state.phase = 'script';
   if (mission) check(pos - 352 <= CAMPAIGN_SCRIPT_LIMIT);
-  const script = redactScript(raw.subarray(352,pos), names, local, mission);
+  const setupFields = new Map<string, string>();
+  const script = redactScript(raw.subarray(352,pos), names, local, mission, setupFields);
   // Gather future joins before processing messages that may name those slots.
   if (local) {
     for (let cursor = pos; cursor < end;) {
@@ -274,13 +311,17 @@ async function rewrite(input: Buffer, local: boolean, mission?: number): Promise
     check(names.size <= 255);
   }
   const patterns = [...names].map(name => Buffer.from(name));
+  if (state) state.phase = 'statistics';
   const tail = raw.subarray(end);
   check(tail.length === header.readUInt32LE(324) + header.readUInt32LE(336) + header.readUInt32LE(348));
   const players = header.readUInt32LE(320), teams = header.readUInt32LE(332), winners = header.readUInt32LE(348);
-  check(players <= 255 && teams > 0 && teams <= 255 && winners <= teams);
+  // A dedicated demo can have only one team in its statistics table in
+  // solo play. GAMEOVER refers to the two campaign alliances, not that table.
+  const alliances = mission ? 2 : teams;
+  check(players <= 255 && teams > 0 && teams <= 255 && winners <= alliances);
   check(header.readUInt32LE(328) === 20 && header.readUInt32LE(340) === 80 && header.readUInt32LE(324) === players * 20);
   const teamStart = winners + players * 20;
-  check(teamStart + teams * 4 <= tail.length && tail.subarray(0,winners).every(id => id < teams));
+  check(teamStart + teams * 4 <= tail.length && tail.subarray(0,winners).every(id => id < alliances));
   if (mission) tail.fill(0, winners, teamStart); // Per-player mouse/key statistics
   let records = 0;
   for (let i = 0; i < teams; i++) records += tail.readUInt32LE(teamStart + i * 4);
@@ -290,6 +331,7 @@ async function rewrite(input: Buffer, local: boolean, mission?: number): Promise
   let chunkCount = 0;
   let hasFrame = false;
   while (pos < end) {
+    if (state) state.phase = 'stream';
     if (++chunkCount % 8192 === 0) await new Promise<void>(resolve => setImmediate(resolve));
     check(pos + 8 < end);
     const l = raw.readUInt32LE(pos + 4);
@@ -298,12 +340,12 @@ async function rewrite(input: Buffer, local: boolean, mission?: number): Promise
     const start = pos;
     pos += 8 + l;
     const op = p[0];
+    if (state) state.phase = `packet-${op}`;
     check((start === 352 + raw.readUInt32LE(304)) === (op === 52));
     if (mission) {
       check(Number.isFinite(raw.readFloatLE(start)));
       if (op === 1 || op === 2) hasFrame = true;
-      // No CPU, latency, player statistics, sync response or ping packets.
-      if (op === 21 || op === 29 || op === 33 || op === 38 || op === 78) continue;
+      if (discardCampaignPackets.has(op)) continue;
     }
     switch (op) {
       case 3: case 7: case 32: case 35: case 38: case 49: case 54: case 61:
@@ -326,7 +368,10 @@ async function rewrite(input: Buffer, local: boolean, mission?: number): Promise
         check(n === 0 && l >= 137 && p.readUInt16LE(1) === l && p.readUInt16LE(3) === l - 137);
         if (mission) {
           const setup = inflateSync(p.subarray(5, -132), { maxOutputLength: CAMPAIGN_SCRIPT_LIMIT });
-          check(redactScript(setup, new Set(), false, mission).equals(script));
+          const embedded = new Map<string, string>();
+          redactScript(setup, names, false, mission, embedded);
+          check(embedded.size === setupFields.size);
+          for (const [key, value] of embedded) check(setupFields.get(key) === value);
         }
         const data = deflateSync(script);
         check(data.length + 137 <= 65535);
@@ -357,24 +402,27 @@ async function rewrite(input: Buffer, local: boolean, mission?: number): Promise
       }
       case 30:
         // GAMEOVER: byte count, source slot, then one byte per winning ally-team.
-        check(l >= 3 && p[1] === l && l <= teams + 3 && p.subarray(3).every(id => id < teams));
+        check(l >= 3 && p[1] === l && l <= alliances + 3 && p.subarray(3).every(id => id < alliances));
         break;
-      case 11: case 12: case 14: case 15:
-        check(l >= 4 && p.readUInt16LE(1) === l);
+      case 11: case 12: case 14: case 15: case 16: case 76:
+        check((mission || op < 16) && l >= 4 && p.readUInt16LE(1) === l);
         if (mission) checkOrder(p);
         break;
-      default: check(lengths.get(op) === l);
+      default: check(lengths.get(op) === l || (mission && campaignFixedPackets.get(op) === l));
     }
     check(n + p.length + 8 <= stream.length);
     raw.copy(stream,n,start,start+4);
     stream.writeUInt32LE(p.length,n+4);
     n += 8 + p.copy(stream,n+8);
   }
+  if (state) state.phase = 'stream';
   header.writeUInt32LE(script.length,304);
   header.writeUInt32LE(n,308);
   if (mission) check(hasFrame && header.length + script.length + n + tail.length <= maxOutputLength);
   const result = Buffer.concat([header,script,stream.subarray(0,n),tail]);
+  if (state) state.phase = 'privacy';
   for (const name of names) if (name.length >= 4) check(!result.includes(name));
+  if (state) state.phase = 'size';
   const compressed = await compress(result);
   if (mission) check(compressed.length <= CAMPAIGN_LIMIT);
   return compressed;

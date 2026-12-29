@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import express from 'express';
-import { censorCampaignReplay } from '../analyzer/sanitizeReplay.js';
+import { campaignOrders } from './campaignOrders.js';
+import { CampaignReplayError, censorCampaignReplay } from '../analyzer/sanitizeReplay.js';
 import { campaignReview, finishedMission, liveCampaignReview } from './campaignReview.js';
 import type { MatchArchiveService } from './matchArchiveService.js';
 
@@ -50,7 +51,10 @@ export function campaignDiagnostics(archive: MatchArchiveService) {
     res.json(liveCampaignReview(detail));
   });
 
-  router.get('/:ref/replay', async (req, res) => {
+  router.get('/:ref/:format', async (req, res) => {
+    const format = req.params.format.toLowerCase();
+    if (format !== 'orders' && format !== 'replay') return res.sendStatus(404);
+    const ordersOnly = format === 'orders';
     const entry = lookup(req.params.ref);
     if (!entry) return res.sendStatus(404);
     if (reading) return res.sendStatus(429);
@@ -66,7 +70,9 @@ export function campaignDiagnostics(archive: MatchArchiveService) {
       try {
         const stat = await file.stat();
         if (!stat.isFile() || stat.size > maxBytes) return res.sendStatus(413);
-        censored = await censorCampaignReplay(await file.readFile(), entry.mission);
+        const data = await file.readFile();
+        censored = ordersOnly ? await campaignOrders(data, entry.mission) :
+          await censorCampaignReplay(data, entry.mission);
       } finally {
         await file.close();
       }
@@ -74,10 +80,12 @@ export function campaignDiagnostics(archive: MatchArchiveService) {
       const current = await archive.getMatchDetail(entry.id);
       if (!current || current.meta.identitiesMasked || finishedMission(current.meta) !== entry.mission ||
           !lookup(req.params.ref)) return res.sendStatus(404);
+      if (ordersOnly) return res.json(censored);
       res.set('X-WR-Replay', 'censored-campaign-v1');
       res.set('X-Content-Type-Options', 'nosniff');
       res.type('application/octet-stream').send(censored);
-    } catch {
+    } catch (err) {
+      if (err instanceof CampaignReplayError) res.set('X-WR-Replay-Check', err.phase);
       res.status(422).json({error: 'Censored replay unavailable'});
     } finally {
       reading = false;
