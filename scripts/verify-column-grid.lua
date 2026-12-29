@@ -137,11 +137,13 @@ end
 
 local function update()
     local frame = Spring.GetGameFrame()
-    if frame > 2400 then error("timed out") end
+    -- Slipway + Tender need over 80 seconds of commander-only energy.
+    if frame > (pelagic and 4200 or 2400) then error("timed out") end
     ticks = ticks + 1
     if frame < math.max(ready, 60) or ticks < 4 then return end
     if stage == 1 then
         team = Spring.GetMyTeamID()
+        if pelagic then Spring.SendCommands("setminspeed 4", "setmaxspeed 4") end
         selectComplete(plan.commander)
     elseif stage == 2 then
         local def = checkGrid(plan.opening)
