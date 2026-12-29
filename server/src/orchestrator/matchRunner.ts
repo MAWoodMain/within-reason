@@ -661,12 +661,11 @@ export class MatchRunner extends EventEmitter {
     const startupTimeoutMs =
       this.options.startupTimeoutMs ?? resolveDefaultStartupTimeoutMs();
 
+    // Dedicated writes to its isolation directory and rejects headless's --write-dir.
     await this.spawnDedicatedAndWaitReady(
       dedicatedBin,
       [
         '--isolation-dir',
-        dedicatedDir,
-        '--write-dir',
         dedicatedDir,
         '--nocolor',
         '--resume-demo',
@@ -875,7 +874,7 @@ export class MatchRunner extends EventEmitter {
 
     await this.spawnDedicatedAndWaitReady(
       dedicatedBin,
-      ['--isolation-dir', dedicatedDir, '--write-dir', dedicatedDir, '--nocolor', scriptPath],
+      ['--isolation-dir', dedicatedDir, '--nocolor', scriptPath],
       dedicatedDir,
       startupTimeoutMs,
       (line) => this.handleCustomDedicatedLine(line),

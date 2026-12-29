@@ -110,7 +110,7 @@ function supportsResumeDemoFlag(dedicatedBin) {
   const dir = path.join(repoRoot, '.test-sandbox', 'multi-lobby-verify', 'help');
   fs.mkdirSync(dir, { recursive: true });
   try {
-    const out = execFileSync(dedicatedBin, ['--isolation-dir', dir, '--write-dir', dir, '--help'], {
+    const out = execFileSync(dedicatedBin, ['--isolation-dir', dir, '--help'], {
       cwd: dir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
