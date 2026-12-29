@@ -45,13 +45,13 @@
 
 | Mode | Highlights |
 | :--- | :--- |
-| **[Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column or The Order of the Last Toll. Choose a map, draw start zones and fill open slots with `BARb` bots. |
-| **[Hell Raptors](#hell-raptors)** | Fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
-| **[Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown in the final wave. |
-| **[Scavenger Siege](#scavenger-siege)** | Defend your base against waves and bosses, intercept special strikes and vote on team rewards. |
-| **[Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–4 player Versus. |
-| **[Summoner's Rift MOBA (5v5)](#-summoners-rift-moba-mode)** | Level up your champion, push three lanes and fight for jungle objectives with friends or bots. |
-| **[Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
+| **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column or The Order of the Last Toll. Choose a map, draw start zones and fill open slots with `BARb` bots. |
+| **🔥 [Hell Raptors](#hell-raptors)** | Fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
+| **🌊 [Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown in the final wave. |
+| **🤖 [Scavenger Siege](#scavenger-siege)** | Defend your base against waves and bosses, intercept special strikes and vote on team rewards. |
+| **🛡️ [Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–4 player Versus. |
+| **🏆 [Summoner's Rift MOBA (5v5)](#-summoners-rift-moba-mode)** | Level up your champion, push three lanes and fight for jungle objectives with friends or bots. |
+| **⏪ [Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
 
 ---
 
