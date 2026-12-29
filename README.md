@@ -4,7 +4,7 @@
 
 # WITHIN REASON
 
-**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Custom Factions, Last Toll Campaign, Hell Raptors, Glasswake PvE, Scavenger Siege, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
+**Self-hosted Beyond All Reason multiplayer hub — Custom Lobbies, Custom Factions, Arms Race, Last Toll Campaign, Hell Raptors, Glasswake PvE, Scavenger Siege, Co-op & Versus Tower Defense, 5v5 Summoner's Rift MOBA Mode, and Time-Travel `.sdfz` Replay Resume — using 100% stock BAR clients.**
 
 <p>
   <a href="#license">Code license · GPL-2.0-or-later</a> · <a href="#code-signing-policy">Code signing policy</a>
@@ -21,10 +21,11 @@
 </p>
 
 <p>
-  <a href="#-eight-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
+  <a href="#-nine-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
   <a href="#special-features">Special Features</a> &nbsp;•&nbsp;
   <a href="docs/FIELD_GUIDE.md">Field Guide</a> &nbsp;•&nbsp;
   <a href="#custom-factions">Custom Factions</a> &nbsp;•&nbsp;
+  <a href="#arms-race">Arms Race</a> &nbsp;•&nbsp;
   <a href="#the-forty-first-answer">Last Toll Campaign</a> &nbsp;•&nbsp;
   <a href="#solo-and-co-op-pve">Solo &amp; Co-op PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
@@ -45,15 +46,16 @@
 
 ---
 
-<a id="-nine-ways-to-play"></a>
+<a id="-eight-ways-to-play"></a>
 
-## 🎮 Eight Ways to Play
+## 🎮 Nine Ways to Play
 
 Open **Create Lobby** and select a tab to see its cover art and match objective. In Tower Defense, the preview changes when you choose Classic, Skyfair or Versus.
 
 | Mode | Highlights |
 | :--- | :--- |
 | **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column, The Order of the Last Toll, The Pelagic Assembly or The Union of Independent Appliances. Choose a map, draw start zones and fill open slots with `BARb` bots. |
+| **🚀 [Arms Race](#arms-race)** | Fight other players or team up against bots. Every five minutes, all sides unlock new technology and each commander chooses a permanent bonus. |
 | **🔔 [The Forty-First Answer](#the-forty-first-answer)** | Lead the Order of the Last Toll alone or with a friend. Escort a train, cross a strait and save Mercy Basin in nine voiced story missions. |
 | **🔥 [Hell Raptors](#hell-raptors)** | Choose a [faction](#custom-factions), build up to T4 economy and defeat every queen before your last commander falls. |
 | **🌊 [Glasswake PvE](#glasswake)** | Build a base with your [faction](#custom-factions) and up to seven friends, vote on relief and destroy the Crown in the final wave. |
@@ -78,6 +80,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md), [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md), [The Pelagic Assembly](docs/PELAGIC_ASSEMBLY.md) and [The Union of Independent Appliances](docs/UNION_OF_INDEPENDENT_APPLIANCES.md) alongside stock armies in Standard, Hell Raptors, Glasswake and Scavenger Siege. |
 | **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
 | **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
+| **⏳ [Era bonuses](#era-bonuses)** | Choose one of three upgrades at each Arms Race transition. Keep all five picks through the final battle. |
 | **✏️ [Start zone editor](#start-zone-editor)** | Draw a deployment area around a ridge or coastline with a freehand lasso. |
 | **🌋 [Water and lava planner](#water-and-lava-planner)** | Preview floods, tides and unit routes before committing to a map setup. |
 | **💾 [Server presets](#server-presets)** | Save the map, start zones, bots, game rules and custom units together for the next lobby. |
@@ -91,7 +94,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🏠 [Self-hosted lobbies](#custom-multiplayer-lobby)** | Let several groups prepare games at once and run matches in parallel when server slots are available. |
 | **🚀 [Browser launch](#join-a-match)** | Launch or rejoin from a web lobby. The launcher fetches missing maps and custom match content in an isolated cache. |
 | **🔔 [Desktop compatibility](docs/DESKTOP.md#game-settings-and-compatibility)** | See which features need an update when you connect to the lobby. |
-| **🖥️ [Desktop profiles](#desktop-beta)** | Save settings separately for each mode, including Scavenger Siege and The Forty-First Answer, in an updated Desktop build. |
+| **🖥️ [Desktop profiles](#desktop-beta)** | Save separate settings for supported modes, including Scavenger Siege and The Forty-First Answer. |
 
 ---
 
@@ -161,6 +164,33 @@ Choose **Create lobby → Resume Replay** and upload a compatible `.sdfz` file o
 <p align="center">
   <img src="docs/images/webui-replay-resume.png" alt="Within Reason Replay Resume Lobby with activity graph, 2D tactical minimap, and synchronized events" width="100%" />
 </p>
+
+---
+
+## Arms Race
+
+![Scouts and tanks advance ahead of a giant artillery walker](web/public/arms-race.webp)
+
+Choose **Create lobby → Arms Race** and pick a map. Fill **2–16 slots** across at least two opposing sides. Bots count toward the limit. For PvP, put friends on opposite sides. For co-op, join the same side and add `BARb` bots to the other.
+
+**Destroy all enemy commanders to win.** Choose Armada, Cortex or Legion. Everyone opens at T1 with stock BAR units. [Tier Start](#tier-start) and custom units are off. The game clock unlocks technology for everyone at once. You still need the right builders, factories and resources.
+
+| Game time | New technology | Choose one bonus |
+| --- | --- | --- |
+| 0:00 | Infantry, scouts, basic vehicles and ships | First choice at 5:00 |
+| 5:00 | Heavy armour and aircraft | Metal income, mobile unit health or sight range |
+| 10:00 | Advanced constructors, shields and anti-nuclear defenses | Build power, energy income or building health |
+| 15:00 | Experimental units and naval flagships | Cheaper experimentals, faster shield recharge or longer weapon range |
+| 20:00 | Nuclear weapons and strategic artillery | Building weapon damage, metal income or faster mobile unit reloads |
+| 25:00 onward | Everything, including the largest long-range cannons | Weapon damage, health or build power |
+
+### Era bonuses
+
+At each transition, the **Arms Race** panel opens in the upper right. Select a bonus and confirm to keep it for the rest of the match. Allies choose independently and bots pick automatically.
+
+Click the panel header to collapse it during a fight, or drag the header to move it. Pending choices never expire. Reopen the panel to make them in order, then review the full schedule and your upgrades.
+
+At **15:00**, for example, an ally holding the defensive line can pick **Shield Capacitors** to recharge active shields faster. You can take **Mass Production** to spend 15% less metal and energy on experimental reinforcements.
 
 ---
 
@@ -398,7 +428,7 @@ flowchart LR
 | [`engine-patch/`](engine-patch/) | Minimal C++ patch to `spring-dedicated` (`recoil_2026.09.03`) for frame-exact `.sdfz` packet-cache seeding, `SyncBarrier` handoff, dynamic player/spectator names, and mid-game reconnects. |
 | [`desktop/`](desktop/) | Electron app with the Go launcher, engine installation, local games, LAN duels and replay playback. |
 | [`launcher/`](launcher/) | Zero-dependency Go binary (`windows/amd64` + `linux/amd64`) implementing `within-reason://` URI registration, read-only BAR detection, isolated `pr-downloader` caching, and `.sdz` syncing. |
-| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus the [Last Toll campaign](mutators/last-toll/), Glasswake, Tower Defense, MOBA, Tier Start and telemetry. |
+| [`mutators/`](mutators/) | Drop-in custom units & buildings under [`mutators/units/`](mutators/units/) (see [Agent & Contributor Guide](docs/CUSTOM_UNIT_AGENT_GUIDE.md)) plus [Arms Race](mutators/arms-race/), the [Last Toll campaign](mutators/last-toll/), Glasswake, Tower Defense, MOBA, Tier Start and telemetry. |
 | [`ai-worker/`](ai-worker/) | Headless LuaUI worker widget for sharded `BARb` AI takeover and mid-match coordination. |
 
 ---
@@ -559,7 +589,7 @@ Claim a player slot and click **Mark Ready**, or join as a spectator. When the h
 
 ## Match history
 
-Sign in and open **Match history** in the lobby browser. Filter by mode and select a game you played or watched. Available details depend on the match. For example, a Standard scoreboard can show how many units each team finished, lost and destroyed.
+Sign in and open **Match history** in the lobby browser. Filter by mode and select a game you played or watched. Available details depend on the match. Standard and [Arms Race](#arms-race) scoreboards can show how many units each team finished, lost and destroyed. In Arms Race, check **Final era** to see how far the match progressed.
 
 ## In-game reports
 
@@ -610,7 +640,7 @@ npm run verify:telemetry
 
 ## Desktop beta
 
-Open **Settings → Game settings** to share one profile across matches or save settings separately by mode. You can also copy existing BAR settings into a profile. In [updated builds](docs/DESKTOP.md#game-settings-and-compatibility), Scavenger Siege and The Forty-First Answer start from your Regular settings and save changes separately.
+Open **Settings → Game settings** to share one profile across matches or save settings separately by mode. [Arms Race](#arms-race) shares the Regular profile. You can also copy existing BAR settings into a profile. In [updated builds](docs/DESKTOP.md#game-settings-and-compatibility), Scavenger Siege and The Forty-First Answer start from your Regular settings and save changes separately.
 
 We recommend a separate Within Reason engine for advanced features. Desktop can install it directly, detect your existing BAR engines or use a folder you choose. The lightweight browser launcher remains supported.
 

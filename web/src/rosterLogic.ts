@@ -1,4 +1,5 @@
 import {
+  armsRaceRoster,
   campaignForMode,
   GAME_MODES,
   isMatchStatusActive,
@@ -8,7 +9,7 @@ import {
   TD_VERSUS_MIN_PLAYERS,
   TD_VERSUS_MAX_PLAYERS,
 } from '@within-reason/shared';
-import { isGlasswakeRoom, isLastTollRoom, isRtdRoom } from './customLobbyLogic.js';
+import { isArmsRaceRoom, isGlasswakeRoom, isLastTollRoom, isRtdRoom } from './customLobbyLogic.js';
 
 import type {
   MatchStatus,
@@ -608,6 +609,7 @@ export function getMatchStartReadiness(
   const scav = state.mode === 'custom' && state.customLobby?.gameMode === 'scav';
   const versus = state.mode === 'custom' && state.customLobby?.gameMode === 'td' &&
     state.customLobby.modOptions.td_variant === 'versus';
+  const armsRace = isArmsRaceRoom(state) ? armsRaceRoster(state.slots) : null;
   const glasswake = isGlasswakeRoom(state);
   const lastToll = isLastTollRoom(state);
   const rtd = isRtdRoom(state);
@@ -618,7 +620,9 @@ export function getMatchStartReadiness(
   // Automatic opponents never count towards human seating limits.
   const players = seatedPlayerMembers.length;
   let hasParticipants: boolean;
-  if (rtd) {
+  if (armsRace) {
+    hasParticipants = !armsRace.issue;
+  } else if (rtd) {
     hasParticipants = !aiSlotCount && players >= rtdMin && players <= RTD_MAX_PLAYERS;
   } else if (lastToll) {
     hasParticipants = players > 0 && players <= LAST_TOLL_MAX_PLAYERS;
@@ -659,7 +663,8 @@ export function getMatchStartReadiness(
     if (partyLocked) {
       startDisabledReason = 'Choose a mission unlocked by the host and every commander';
     } else if (!hasParticipants) {
-      if (rtd) startDisabledReason = `Reverse Tower Defense requires ${rtdMin}–${RTD_MAX_PLAYERS} players`;
+      if (armsRace?.issue) startDisabledReason = armsRace.issue.message;
+      else if (rtd) startDisabledReason = `Reverse Tower Defense requires ${rtdMin}–${RTD_MAX_PLAYERS} players`;
       else if (lastToll) startDisabledReason = `Last Toll requires 1–${LAST_TOLL_MAX_PLAYERS} players`;
       else if (glasswake) startDisabledReason = `Glasswake requires 1–${GLASSWAKE_MAX_PLAYERS} defenders`;
       else if (scav) startDisabledReason = 'Scavenger Siege needs at least one defender';

@@ -48,8 +48,9 @@ function damageRate(damage: number, exposure?: number) {
 }
 
 // Telemetry originates on clients. Project individual gameplay fields only.
-export function charts(t: MatchTelemetrySnapshot | null): Pick<MatchSummary,'waves'|'towers'|'lanes'|'units'|'customUnits'|'glasswake'> {
+export function charts(t: MatchTelemetrySnapshot | null): Pick<MatchSummary,'waves'|'towers'|'lanes'|'units'|'customUnits'|'glasswake'|'armsRaceEra'> {
   const units = t?.extra?.units;
+  const era = t?.gameMode === 'armsrace' ? t.armsRaceEra : undefined;
   const g = t?.gameMode === 'glasswake' ? t.glasswake : undefined;
   const glasswake = g && [g.commanders, g.swarmKills, g.supplies, g.repairs]
     .every(n => Number.isSafeInteger(n) && n >= 0)
@@ -61,6 +62,7 @@ export function charts(t: MatchTelemetrySnapshot | null): Pick<MatchSummary,'wav
     : undefined;
   return {
     glasswake,
+    armsRaceEra: era != null && Number.isInteger(era) && era >= 1 && era <= 6 ? era : undefined,
     customUnits: number(t?.customUnitsBuiltCount),
     units: Array.isArray(units) ? units.flatMap(row =>
       [row?.team, row?.finished, row?.lost, row?.kills].every(Number.isSafeInteger)

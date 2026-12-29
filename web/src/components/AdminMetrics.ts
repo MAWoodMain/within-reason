@@ -419,7 +419,7 @@ export class AdminMetrics {
                 summary(d.champions) +
                 ' · ' +
                 summary(d.lanes)
-              : m.mode === 'standard'
+              : m.mode === 'standard' || m.mode === 'armsrace'
                 ? m.pvp + ' PvP · ' + m.vsAi + ' vs AI'
                 : m.mode === 'scav' ? m.vsAi + ' vs AI' : '—',
         ]),

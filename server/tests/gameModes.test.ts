@@ -37,7 +37,7 @@ describe('shared game mode definitions', () => {
   });
 
   it('keeps lobby permissions independent of unit manifests', () => {
-    expect(CUSTOM_GAME_MODES.filter(mode => GAME_MODES[mode].allowsAi)).toEqual(['standard', 'moba']);
+    expect(CUSTOM_GAME_MODES.filter(mode => GAME_MODES[mode].allowsAi)).toEqual(['standard', 'moba', 'armsrace']);
     expect(CUSTOM_GAME_MODES.filter(mode => !TIER_START_LOCKED_MODES[mode])).toEqual(['standard', 'scav']);
     expect(CUSTOM_GAME_MODES.filter(supportsExtraFactions)).toEqual([
       'standard', 'scav', 'glasswake', 'siege', 'lasttoll',
@@ -49,7 +49,7 @@ describe('shared game mode definitions', () => {
     const eligible = (id: string) => CUSTOM_GAME_MODES.filter(mode => isUnitEnabledForMode({ id, modes }, mode));
     expect(eligible('zzz_example')).toEqual(['standard', 'moba', 'td', 'scav']);
     expect(eligible('zzz_column_marshal')).toEqual(['standard', 'moba', 'td', 'scav', 'glasswake', 'siege']);
-    expect(eligible(LAST_TOLL_COMMANDER_ID)).toEqual(CUSTOM_GAME_MODES.filter(mode => mode !== 'rtd'));
+    expect(eligible(LAST_TOLL_COMMANDER_ID)).toEqual(CUSTOM_GAME_MODES.filter(mode => mode !== 'rtd' && mode !== 'armsrace'));
     expect(CUSTOM_GAME_MODES.filter(mode => isUnitEnabledForMode({}, mode))).toEqual(['standard', 'scav']);
     expect(CUSTOM_GAME_MODES.filter(mode =>
       isUnitEnabledForMode({ id: LAST_TOLL_COMMANDER_ID, modes: ['internal'] }, mode),

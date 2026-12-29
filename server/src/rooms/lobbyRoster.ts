@@ -22,7 +22,8 @@ import {
 } from './roomModel.js';
 import { SIEGE_BOT_ERROR } from './siegeRules.js';
 import { SCAV_AI_NAME, requireEditableSlot } from './scavRules.js';
-import { countNonSpectatorSlotsOnTeam } from './scenarioRules.js';
+import { validateArmsRaceBot } from './armsRaceRules.js';
+import { countNonSpectatorSlotsOnTeam, requireScenarioSeat } from './scenarioRules.js';
 import { isTdVersus } from './tdRules.js';
 import {
   VALID_FACTIONS,
@@ -195,6 +196,7 @@ function appendBot(room: CustomRoom, spec: InitialCustomBotSpec, scenarioOpponen
     throw new RoomError(`${mode.toUpperCase()}_LOCKED`, message);
   }
 
+  requireScenarioSeat(custom, room.slots);
   if (custom.gameMode === 'moba') {
     if (spec.allyTeamId !== 0 && spec.allyTeamId !== 1) {
       throw new RoomError(
@@ -318,6 +320,7 @@ function appendBot(room: CustomRoom, spec: InitialCustomBotSpec, scenarioOpponen
     ...(startBranch !== undefined ? { startBranch } : {}),
   };
 
+  if (mode === 'armsrace') validateArmsRaceBot(aiSlot);
   room.slots.push(aiSlot);
 }
 
@@ -492,6 +495,7 @@ export function updateSlotSettings(room: CustomRoom, member: InternalMember, pat
         delete slot.aiOptions;
       }
     }
+    if (custom.gameMode === 'armsrace') validateArmsRaceBot(slot);
   }
 
 }

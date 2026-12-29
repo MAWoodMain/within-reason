@@ -1,4 +1,5 @@
 import {
+  ARMS_RACE_MAX_PLAYERS,
   GAME_MODES,
   GLASSWAKE_MAX_PLAYERS,
   LAST_TOLL_MAX_PLAYERS,
@@ -20,6 +21,7 @@ import {
   type StartPosType,
 } from '@within-reason/shared';
 import { RoomError, type CustomConfigPatch } from './roomModel.js';
+import { applyArmsRaceRules, validateArmsRaceConfig } from './armsRaceRules.js';
 import { GLASSWAKE_MAP_NAME, applyGlasswakeRules, validateGlasswakeConfig } from './glasswakeRules.js';
 import { ORDER_SIDE, LAST_TOLL_TITLE, applyLastTollRules, lastTollMap, validateLastTollConfig } from './lastTollRules.js';
 import { cloneMobaLockedAllyTeams, validateMobaPatch } from './mobaRules.js';
@@ -44,6 +46,7 @@ interface RoomRules {
   fixedMap?: (options: Options) => { name: string; fileName: string };
   startPosType?: StartPosType;
   teamCountLock?: string;
+  standardLayout?: boolean;
   seats?: { limit: number; full: string };
 }
 
@@ -52,7 +55,13 @@ function centralTeam(name: string): CustomAllyTeamConfig[] {
 }
 
 const rules: Record<CustomGameMode, RoomRules> = {
-  standard: {},
+  standard: { standardLayout: true },
+  armsrace: {
+    standardLayout: true,
+    normalize: applyArmsRaceRules,
+    validate: validateArmsRaceConfig,
+    seats: { limit: ARMS_RACE_MAX_PLAYERS, full: 'All Arms Race player slots are occupied' },
+  },
   moba: {
     title: () => "Summoner's Rift MOBA",
     defaults: MOBA_DEFAULT_MOD_OPTIONS,
@@ -154,11 +163,17 @@ export function preservesPlayerNumbers(lobby: CustomLobbyConfig): boolean {
   return isTdVersus(lobby) || lobby.gameMode === 'rtd' || lobby.gameMode === 'lasttoll';
 }
 
-export function requireScenarioSeat(custom: CustomLobbyConfig, slots: SlotAssignment[]): void {
+// Scenario caps apply to the whole roster, across all alliances and including bots.
+export function scenarioSeatLimitMessage(custom: CustomLobbyConfig, slots: SlotAssignment[]): string | undefined {
   const seats = roomRules(custom.gameMode).seats;
-  if (seats && countNonSpectatorSlotsOnTeam(slots, 0) >= seats.limit) {
-    throw new RoomError('TEAM_FULL', seats.full);
+  if (seats && slots.filter(slot => slot.mode !== 'spectator').length >= seats.limit) {
+    return seats.full;
   }
+}
+
+export function requireScenarioSeat(custom: CustomLobbyConfig, slots: SlotAssignment[]): void {
+  const full = scenarioSeatLimitMessage(custom, slots);
+  if (full) throw new RoomError('TEAM_FULL', full);
 }
 
 export function countNonSpectatorSlotsOnTeam(

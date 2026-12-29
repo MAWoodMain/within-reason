@@ -16,6 +16,9 @@ describe('room mode rules across creation, edits and launch', () => {
       // Passing existing values through the edit path must preserve mode defaults.
       const updated = rooms.setModOptions(roomId, memberId, lobby.modOptions, true);
       expect(updated.customLobby).toEqual(lobby);
+      if (gameMode === 'armsrace') {
+        rooms.addAiSlot(roomId, memberId, { allyTeamId: 1, aiShortName: 'BARb' });
+      }
       const plan = rooms.buildCustomLaunchPlan(roomId);
       expect(plan.customScriptInput.mapName).toBe(lobby.mapName);
       expect(rooms.getRoomState(roomId).customLobby).toEqual(lobby);
@@ -28,7 +31,7 @@ describe('room mode rules across creation, edits and launch', () => {
       }
 
       const resize = () => rooms.setAllyTeamCount(roomId, memberId, 3);
-      if (gameMode === 'standard') expect(resize().customLobby?.allyTeams).toHaveLength(3);
+      if (gameMode === 'standard' || gameMode === 'armsrace') expect(resize().customLobby?.allyTeams).toHaveLength(3);
       else expect(resize).toThrow(expect.objectContaining({ code: gameMode.toUpperCase() + '_LOCKED' }));
     } finally {
       rooms.dispose();

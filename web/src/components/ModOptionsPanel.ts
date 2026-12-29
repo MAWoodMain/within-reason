@@ -26,6 +26,7 @@ import {
   getTierStartReadiness,
   getTweakSlots,
   isCustomUnitModOptionKey,
+  isArmsRaceRoom,
   isGlasswakeRoom,
   isRtdRoom,
   isModOptionBoolTrue,
@@ -42,6 +43,7 @@ import { isMatchStatusActive } from '../rosterLogic.js';
 import { renderSiegeOptions } from './SiegeOptions.js';
 import { rtdSettings } from './ReverseTdPanel.js';
 import { lastTollSettings } from './LastTollPanel.js';
+import { armsRaceBriefing } from './ArmsRacePanel.js';
 import { glasswakeSettings } from './GlasswakePanel.js';
 import { ScavConfigurator } from './ScavConfigurator.js';
 import './mod-options.css';
@@ -256,6 +258,12 @@ export class ModOptionsPanel {
         state.customLobby.campaignUnlocked,
       ));
       if (focusedId === 'lt_mission') document.getElementById(focusedId)?.focus({ preventScroll: true });
+      return;
+    }
+
+    if (isArmsRaceRoom(state)) {
+      this.units.closeCustomUnitsModal();
+      this.root.replaceChildren(armsRaceBriefing());
       return;
     }
 

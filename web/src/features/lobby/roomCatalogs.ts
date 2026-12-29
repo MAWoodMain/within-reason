@@ -4,7 +4,7 @@ import type { MapAndBoxesPanel } from '../../components/MapAndBoxesPanel.js';
 import type { ModOptionsPanel } from '../../components/ModOptionsPanel.js';
 import type { RosterBoard } from '../../components/RosterBoard.js';
 import {
-  filterUnitMutatorPacks, isGlasswakeRoom, isLastTollRoom, isRtdRoom, isSiegeRoom,
+  filterUnitMutatorPacks, isArmsRaceRoom, isGlasswakeRoom, isLastTollRoom, isRtdRoom, isSiegeRoom,
 } from '../../customLobbyLogic.js';
 
 /** A workspace owns its catalogs. Requests from an old room cannot target new panels. */
@@ -23,11 +23,12 @@ export class RoomCatalogs {
 
   update(state: RoomState): void {
     if (this.disposed || !state.customLobby || isRtdRoom(state) || isLastTollRoom(state)) return;
-    const builtIn = isSiegeRoom(state) || isGlasswakeRoom(state);
+    const armsRace = isArmsRaceRoom(state);
+    const builtIn = armsRace || isSiegeRoom(state) || isGlasswakeRoom(state);
     if (!this.started) {
       this.started = true;
       this.loadMaps();
-      this.loadUnits();
+      if (!armsRace) this.loadUnits();
       if (!builtIn) {
         fetchPresets().then(
           presets => { if (!this.disposed) this.settings.setPresets(presets); },

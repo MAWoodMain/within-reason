@@ -20,6 +20,7 @@ import {
   clampStartBoxRect,
   findBestStartboxSetIndex,
   formatRelativePlayedTime,
+  isArmsRaceRoom,
   isGlasswakeRoom,
   isLastTollRoom,
   isRtdRoom,
@@ -463,6 +464,7 @@ export class MapAndBoxesPanel {
     const catalogEntry = this.picker.findCatalogEntry(custom.mapName);
     const isScav = isScavRoom(state);
     const fixedStartMode = isScav || glasswake || isSiege;
+    const showPlanner = !fixedStartMode && !isArmsRaceRoom(state);
     const playedCount = catalogEntry?.playCount ?? 0;
     const playedRel = formatRelativePlayedTime(catalogEntry?.lastPlayedAt);
     const playedLabel =
@@ -477,7 +479,7 @@ export class MapAndBoxesPanel {
     }
 
     this.ensureMinimapImage(custom.mapName, catalogEntry, token);
-    if (fixedStartMode) {
+    if (!showPlanner) {
       this.planner.close();
       this.resetTerrain();
     } else {
@@ -665,7 +667,7 @@ export class MapAndBoxesPanel {
               el('span', { className: 'field-label-inline', text: 'Start Pos' }),
               startPosSelect,
             ),
-        !fixedStartMode && this.plannerButton,
+        showPlanner && this.plannerButton,
         canEdit ? browseBtn : null,
       ),
     );
@@ -708,7 +710,7 @@ export class MapAndBoxesPanel {
     }
     canvasWrap.append(canvas);
     canvasCol.append(canvasWrap);
-    if (!fixedStartMode && this.overlayBar) canvasCol.append(this.overlayBar);
+    if (showPlanner && this.overlayBar) canvasCol.append(this.overlayBar);
     if (!locked) {
       canvasCol.append(
         el(

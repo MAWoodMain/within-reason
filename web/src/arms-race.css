@@ -1,0 +1,39 @@
+.header-mode-pill.mode-armsrace,
+.room-mode-badge.mode-armsrace,
+.host-mode-tabs .host-tab-armsrace[aria-selected='true'] {
+  border-color: #ad7b3a;
+  color: #ffcf83;
+  background: #332616;
+}
+
+.host-mode-tabs .host-tab-armsrace[aria-selected='true']::after {
+  border-block-end-color: #ffbe61;
+}
+
+.arms-race-briefing p {
+  margin: 0.55rem 0 0;
+  color: #c6d4e4;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.arms-race-briefing ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.7rem 1rem;
+  list-style: none;
+  margin: 0.95rem 0;
+  padding: 0;
+}
+
+.arms-race-briefing li {
+  display: flex;
+  gap: 0.65rem;
+  align-items: baseline;
+  font-size: 0.88rem;
+}
+
+.arms-race-briefing strong {
+  font: 700 0.85rem var(--font-mono);
+  color: #ffcf83;
+}

@@ -587,6 +587,12 @@ local function captureModeState()
 			td_prep_mode = strGameParam("td_prep_mode", "timed"),
 			metal = metal,
 		}
+	elseif tostring(modOpts.wr_armsrace or "") == "1" then
+		local state = { metal = metal, energy = energy, era = numGameParam("wr_ar_era", 1) }
+		for era = 2, 6 do
+			state["pick_" .. era] = numTeamParam(tid, "wr_ar_pick_" .. era)
+		end
+		return state
 	elseif tostring(modOpts.gw_enabled or "") == "1" then
 		return {
 			gw_state = numGameParam("gw_state", 0),

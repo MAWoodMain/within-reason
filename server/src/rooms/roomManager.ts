@@ -51,7 +51,7 @@ import {
   defaultRoomTitle,
   preservesPlayerNumbers,
   requireScenarioSeat,
-  roomRules,
+  scenarioSeatLimitMessage,
   countNonSpectatorSlotsOnTeam,
 } from './scenarioRules.js';
 import { requireEditableSlot } from './scavRules.js';
@@ -806,8 +806,7 @@ export class RoomManager {
       const allMobaTeamsFull =
         custom.gameMode === 'moba' && bestCount >= MOBA_MAX_PLAYERS_PER_SIDE;
       const allVersusLanesFull = isTdVersus(custom) && bestCount >= TD_VERSUS_MAX_PLAYERS;
-      const seats = roomRules(custom.gameMode).seats;
-      const allScenarioSeatsFull = seats && bestCount >= seats.limit;
+      const allScenarioSeatsFull = !!scenarioSeatLimitMessage(custom, room.slots);
       const campaign = campaignForMode(custom.gameMode);
       const chapterLocked = campaign && this.campaignCompleted &&
         !campaignAllows(campaign, options?.campaignCompleted ?? -1, custom.modOptions[campaign.missionOption]);

@@ -76,6 +76,14 @@ export function getModeFeedbackChips(
     };
   }
 
+  if (mode === 'armsrace') {
+    return {
+      weakStrongChoices: [],
+      weakStrongFromBuilt: false,
+      tags: ['Era pacing', 'Technology unlocks', 'Permanent bonuses', 'Bot AI', 'Performance'],
+    };
+  }
+
   if (mode === 'rtd') {
     return {
       weakStrongChoices: [],

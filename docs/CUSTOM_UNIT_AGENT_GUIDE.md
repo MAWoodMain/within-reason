@@ -176,7 +176,7 @@ Use `modes` to control which lobbies offer your unit or building. The table comp
 
 - Scavenger Siege (`scav`) accepts Standard units and units explicitly marked `scav`.
 - Hell Raptors (`siege`) and Glasswake (`glasswake`) accept only [registered faction commanders](CUSTOM_FACTION_AGENT_GUIDE.md#pve-and-tier-start) with the corresponding mode. Hell Raptors also bundles the T3 and T4 economy sets automatically.
-- The Forty-First Answer (`lasttoll`) accepts only its designated campaign commander. Reverse Tower Defense (`rtd`) has no selectable custom units.
+- The Forty-First Answer (`lasttoll`) accepts only its designated campaign commander. Reverse Tower Defense (`rtd`) and [Arms Race](../README.md#arms-race) (`armsrace`) have no selectable custom units.
 
 | `modes` value | Standard RTS Lobby | MOBA Lobby (`Extra Custom Units`) | When to use |
 | :--- | :---: | :---: | :--- |

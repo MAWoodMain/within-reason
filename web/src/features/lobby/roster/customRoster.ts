@@ -1,4 +1,5 @@
 import {
+  armsRaceRoster,
   GLASSWAKE_MAX_PLAYERS,
   LAST_TOLL_MAX_PLAYERS,
   RTD_MAX_PLAYERS,
@@ -17,6 +18,8 @@ export function renderCustomLobby(view: CustomRosterView): HTMLElement {
     isLastToll, isRtd, lock, singleRoster, isTdVersus, isFfa, activeMatch,
     canEdit, mySlot, grouped, popovers, drag, allowsAi,
   } = view;
+  const remaining = custom.gameMode === 'armsrace' ? armsRaceRoster(state.slots).remaining : undefined;
+  const cannotJoin = remaining === 0 && mySlot?.mode !== 'human';
   popovers.reconcile(view);
   const section = el('section', {
     className: 'panel roster-panel custom-roster-panel',
@@ -47,14 +50,14 @@ export function renderCustomLobby(view: CustomRosterView): HTMLElement {
     if (currentMemberId !== null && !isCombatant) {
       const joinFfaBtn = el('button', {
         className: 'btn btn-primary btn-xs',
-        text: 'Join FFA',
+        text: cannotJoin ? 'Full' : 'Join FFA',
         attrs: {
           type: 'button',
-          ...(activeMatch ? { disabled: '' } : {}),
+          ...(activeMatch || cannotJoin ? { disabled: '' } : {}),
         },
       });
       joinFfaBtn.addEventListener('click', () => {
-        props.onMoveToTeam?.(0);
+        if (!activeMatch && !cannotJoin) props.onMoveToTeam?.(0);
       });
       ffaActions.append(joinFfaBtn);
     }
@@ -62,7 +65,7 @@ export function renderCustomLobby(view: CustomRosterView): HTMLElement {
     if (canEdit && allowsAi) {
       const targetAllyId = custom.allyTeams[0]?.allyTeamId ?? 0;
       ffaActions.append(
-        popovers.renderAddBotControl('ffa', targetAllyId, 'FFA', activeMatch),
+        popovers.renderAddBotControl('ffa', targetAllyId, 'FFA', activeMatch, remaining, custom.gameMode),
       );
     }
 
@@ -148,7 +151,7 @@ export function renderCustomLobby(view: CustomRosterView): HTMLElement {
       const isSideFull = capacity !== undefined && slots.length >= capacity;
       const remainingSlots = isMoba
         ? Math.max(0, MOBA_MAX_PLAYERS_PER_SIDE - slots.length)
-        : undefined;
+        : remaining;
       const teamColor = isTd
         ? '#10b981'
         : isMoba
@@ -233,10 +236,10 @@ export function renderCustomLobby(view: CustomRosterView): HTMLElement {
       if (currentMemberId !== null && !isMyTeam) {
         const joinTeamBtn = el('button', {
           className: 'btn btn-primary btn-xs',
-          text: lock ? 'Mission locked' : isSideFull ? 'Full' : isLastToll ? 'Join the Order' : isRtd ? 'Join Assault' : isTdVersus ? 'Join a Lane' : singleRoster ? 'Join Defenders' : 'Join Team',
+          text: lock ? 'Mission locked' : isSideFull || cannotJoin ? 'Full' : isLastToll ? 'Join the Order' : isRtd ? 'Join Assault' : isTdVersus ? 'Join a Lane' : singleRoster ? 'Join Defenders' : 'Join Team',
           attrs: {
             type: 'button',
-            ...(activeMatch || isSideFull || lock
+            ...(activeMatch || isSideFull || cannotJoin || lock
               ? {
                   disabled: '',
                   ...(isSideFull
@@ -249,7 +252,7 @@ export function renderCustomLobby(view: CustomRosterView): HTMLElement {
           },
         });
         joinTeamBtn.addEventListener('click', () => {
-          if (!activeMatch && !isSideFull && !lock) {
+          if (!activeMatch && !isSideFull && !cannotJoin && !lock) {
             props.onMoveToTeam?.(allyId);
           }
         });
@@ -264,7 +267,7 @@ export function renderCustomLobby(view: CustomRosterView): HTMLElement {
             teamLabel,
             activeMatch,
             remainingSlots,
-            isMoba,
+            custom.gameMode,
           ),
         );
       }

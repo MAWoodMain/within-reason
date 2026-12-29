@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  GLASSWAKE_WAVES, TD_VERSUS_MAX_PLAYERS, isCustomGameMode, campaignForMode, type CampaignDefinition,
+  ARMS_RACE_MAX_PLAYERS, GLASSWAKE_WAVES, TD_VERSUS_MAX_PLAYERS,
+  isCustomGameMode, campaignForMode, type CampaignDefinition,
 } from '@within-reason/shared';
 
 import type {
@@ -531,18 +532,18 @@ function parseGlasswakeReport(
   };
 }
 
-// The campaign shares the unit counters with Standard. Discard any claimed
-// result, even the winner from the final snapshot. Only GAME_OVER ends a mission.
-function parseCampaignReport(
-  definition: CampaignDefinition, data: Record<string, unknown>, updatedAt: string,
+// Campaigns and Arms Race report unit counters but only GAME_OVER decides the winner.
+function parseUnitReport(
+  definition: CampaignDefinition | 'armsrace', data: Record<string, unknown>, updatedAt: string,
 ): MatchTelemetrySnapshot | null {
   const counter = (value: unknown): value is number =>
     typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0x7fffffff;
+  const maxTeams = definition === 'armsrace' ? ARMS_RACE_MAX_PLAYERS : definition.maxTeams;
   const { gameFrame, customUnitsBuiltCount } = data;
   if (!isPlainObject(data.extra)) return null;
   const rows = data.extra.units;
   if (!counter(gameFrame) || !Array.isArray(rows) ||
-      rows.length < 2 || rows.length > definition.maxTeams) return null;
+      rows.length < 2 || rows.length > maxTeams) return null;
   const units: { team: number; finished: number; lost: number; kills: number }[] = [];
   for (const row of rows) {
     if (!isPlainObject(row)) return null;
@@ -551,12 +552,20 @@ function parseCampaignReport(
         !counter(finished) || !counter(lost) || !counter(kills)) return null;
     units.push({ team, finished, lost, kills });
   }
-  const campaign = parseCampaignProgress(data.extra.campaign, gameFrame, definition.stagesPerMission);
-  return {
-    gameMode: definition.mode, updatedAt, gameFrame, durationSec: Math.floor(gameFrame / 30),
-    teamCount: units.length, extra: { units, ...(campaign ? { campaign } : {}) },
-    ...(counter(customUnitsBuiltCount) ? { customUnitsBuiltCount } : {}),
+  const snapshot: MatchTelemetrySnapshot = {
+    gameMode: definition === 'armsrace' ? definition : definition.mode,
+    updatedAt, gameFrame, durationSec: Math.floor(gameFrame / 30),
+    teamCount: units.length, extra: { units },
   };
+  if (definition === 'armsrace') {
+    const era = data.armsRaceEra;
+    if (counter(era) && era >= 1 && era <= 6) snapshot.armsRaceEra = era;
+  } else {
+    const campaign = parseCampaignProgress(data.extra.campaign, gameFrame, definition.stagesPerMission);
+    if (campaign) snapshot.extra = { units, campaign };
+    if (counter(customUnitsBuiltCount)) snapshot.customUnitsBuiltCount = customUnitsBuiltCount;
+  }
+  return snapshot;
 }
 
 export function parseLuaTelemetryMessage(
@@ -592,9 +601,9 @@ export function parseLuaTelemetryMessage(
   // Reverse TD has no client snapshot. Only the engine decides the winner.
   if (gameMode === 'rtd' || defaultGameMode === 'rtd') return null;
   const campaign = campaignForMode(defaultGameMode);
-  if (campaign || campaignForMode(gameMode)) {
-    return campaign && rawGameMode === campaign.mode
-      ? parseCampaignReport(campaign, parsed, nowIso ?? new Date().toISOString())
+  if (campaign || campaignForMode(gameMode) || defaultGameMode === 'armsrace' || gameMode === 'armsrace') {
+    return rawGameMode === defaultGameMode
+      ? parseUnitReport(campaign ?? 'armsrace', parsed, nowIso ?? new Date().toISOString())
       : null;
   }
   if (gameMode === 'glasswake' || defaultGameMode === 'glasswake') {
@@ -1259,6 +1268,7 @@ export class MatchReportingSession {
 
     // Keep the archived winner and metrics consistent with the engine result.
     const winner = (this.metadata.gameMode === 'siege' || this.metadata.gameMode === 'rtd' ||
+        this.metadata.gameMode === 'armsrace' ||
         campaignForMode(this.metadata.gameMode)) &&
         effectiveWinningAllyTeams.length === 1
       ? effectiveWinningAllyTeams[0]
@@ -1303,6 +1313,13 @@ export class MatchReportingSession {
         ? versus && typeof outcome.winner === 'number' ? `Team ${outcome.winner + 1} wins` : 'Victory'
         : outcome.result === 'defeat' ? 'Defeat' : outcome.result === 'draw' ? 'Draw' : 'Ended';
       return `Reverse TD ${versus ? 'Versus' : 'Co-op'} · ${label} · ${formatMatchClock(durationSec)}`;
+    }
+    if (this.metadata.gameMode === 'armsrace') {
+      const era = this.latestTelemetry?.armsRaceEra;
+      const winners = outcome.winningAllyTeams;
+      const result = winners?.length ? `Team ${winners.map(t => t + 1).join(', ')} wins`
+        : outcome.result === 'draw' ? 'Draw' : 'Ended';
+      return ['Arms Race', result, era && `Era ${era}`, formatMatchClock(durationSec)].filter(Boolean).join(' · ');
     }
     if (this.metadata.gameMode === 'glasswake') {
       const label = outcome.result === 'victory' ? 'Victory' :

@@ -1,0 +1,10 @@
+{
+  "id": "armsrace",
+  "kind": "mode",
+  "name": "Arms Race",
+  "shortName": "BYAR",
+  "version": "armsrace-v1",
+  "mutator": "WithinReasonArmsRace",
+  "description": "Battle across six eras in PvP or co-op. Every five minutes, new technology unlocks for everyone and each commander chooses a permanent bonus.",
+  "units": []
+}

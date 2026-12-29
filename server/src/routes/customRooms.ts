@@ -27,7 +27,7 @@ import {
 import { BrowserSessionStore } from '../security/browserSessionStore.js';
 import { SessionCookieSigner } from '../security/sessionCookie.js';
 
-import { initialRoomMap } from '../rooms/scenarioRules.js';
+import { initialRoomMap, roomRules } from '../rooms/scenarioRules.js';
 
 export function registerCustomRoomRoutes({
   accounts,
@@ -111,7 +111,7 @@ export function registerCustomRoomRoutes({
       throw new RoomError('INVALID_MUTATOR', 'Scavenger Siege is unavailable on this server', 503);
     }
 
-    if (['rtd', 'glasswake', 'lasttoll'].includes(gameMode)) {
+    if (['armsrace', 'glasswake', 'lasttoll'].includes(gameMode)) {
       const label = GAME_MODES[gameMode].name;
       if (!hasModePack) {
         throw new RoomError('INVALID_MUTATOR', `The ${label} pack is unavailable`, 400);
@@ -152,7 +152,7 @@ export function registerCustomRoomRoutes({
         : undefined;
 
     if (
-      isStandardMode &&
+      roomRules(gameMode).standardLayout &&
       initialAllyTeams === undefined &&
       initialStartBoxesSetEncoded === undefined
     ) {

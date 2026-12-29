@@ -15,6 +15,12 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Server operators can let a trusted reviewer see every recorded order in a finished mission alongside objective timings, ratings and feedback topics.
 - Review copies remove player names, chat and private comments. Only supported recordings can be shared.
 
+## 2026-12-29 14:54 UTC — Arms Race
+<!-- feature -->
+- Choose Arms Race in Create Lobby for a battle with 2–16 players and bots. Fight each other or team up against BARb.
+- Everyone starts with basic forces. Every five minutes, new technology unlocks for all sides. At 25 minutes, the entire arsenal is available.
+- Pick one permanent bonus at each of the five transitions. Click the era clock to check the schedule or come back to a choice later.
+
 ## 2026-12-29 14:51 UTC — Review one Last Toll mission at a time
 <!-- feature -->
 - Server operators on Linux can now review an individual mission’s orders, stage times and feedback in a local app. They can approve a balance report for 24 hours and revoke access early.

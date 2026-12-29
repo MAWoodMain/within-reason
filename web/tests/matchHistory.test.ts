@@ -25,6 +25,21 @@ it('filters match history by Hell Raptors and keeps the mode in match links', as
   expect(collectAllText(row)).toContain('Hell Raptors · Evolving');
 });
 
+it('shows the last Arms Race era and keeps AI opponents in the roster', async () => {
+  const dom = createFakeDom();
+  document.createDocumentFragment = () => document.createElement('div') as unknown as DocumentFragment;
+  const { renderHistory } = await import('../src/components/MatchHistory.js');
+  globalThis.fetch = vi.fn<typeof fetch>(async () => Response.json({
+    map: 'Field', mode: 'armsrace', game: 'armsrace', started: '2026-12-01T00:00:00Z',
+    players: [], lanes: [], units: [], waves: [], towers: [], humans: 2, bots: 3, armsRaceEra: 5,
+  }));
+  await renderHistory(dom.root, '#history/game?mode=armsrace');
+  const text = collectAllText(dom.root);
+  expect(text).toContain('Arms Race');
+  expect(text).toContain('2 players + 3 AI');
+  expect(text).toMatch(/Final era\s*5/);
+});
+
 it('sorts the tower breakdown by raw efficiency in both directions with missing data last', async () => {
   const dom = createFakeDom();
   document.createDocumentFragment = () => document.createElement('div') as unknown as DocumentFragment;

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
 import {
+  armsRaceRoster,
   campaignForMode,
   LAST_TOLL_MAX_PLAYERS,
   LAST_TOLL_STARTS,
@@ -56,6 +57,10 @@ export function buildCustomLaunchPlan(room: InternalRoom, custom: CustomLobbyCon
   const nonSpecHumanSlots = humanAndSpecSlots.filter(
     (s) => s.mode === 'human',
   );
+  if (custom.gameMode === 'armsrace') {
+    const { issue } = armsRaceRoster(room.slots);
+    if (issue) throw new RoomError(issue.code, issue.message);
+  }
   const tdVersus = isTdVersus(custom);
   const rtdVersus = custom.gameMode === 'rtd' && custom.modOptions.rtd_style === 'versus';
   if (custom.gameMode === 'lasttoll' && (
@@ -341,6 +346,7 @@ export function buildCustomLaunchPlan(room: InternalRoom, custom: CustomLobbyCon
     custom.gameMode, { ...custom.modOptions }, custom.modOptions, 'launch',
   );
   for (const key of Object.keys(modOptions)) {
+    if (custom.gameMode !== 'armsrace' && /^wr_armsrace$/i.test(key)) delete modOptions[key];
     if (custom.gameMode !== 'glasswake' && /^gw_/i.test(key)) delete modOptions[key];
     if (custom.gameMode !== 'lasttoll' && /^lt_/i.test(key)) delete modOptions[key];
     if (custom.gameMode !== 'rtd' && /^rtd_/i.test(key)) delete modOptions[key];

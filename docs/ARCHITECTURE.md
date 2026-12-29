@@ -16,6 +16,7 @@ For a regression, pair a browser test with the relevant `server/tests/customRoom
 | Change | Source and checks |
 | --- | --- |
 | A unit or faction | Follow the [unit](CUSTOM_UNIT_AGENT_GUIDE.md) or [faction](CUSTOM_FACTION_AGENT_GUIDE.md) guide. Refresh the [Field guide](FIELD_GUIDE.md#refresh-the-catalog) when designs, media or stats change. |
+| Arms Race | Keep the [era schedule](../README.md#arms-race) in sync with the [unit rules and bonus choices](../mutators/arms-race/luarules/configs/). Run `npm run verify:arms-race` to check transitions in Recoil. |
 | Built-in Tower Defense catalog | Edit [tdCatalog.ts](../shared/src/tdCatalog.ts). Run `npx tsc -b shared && node scripts/generate-td-catalog.mjs` and include the [generated Lua table](../mutators/tower-defense/luarules/configs/zzz_td_builtin.lua). |
 | MOBA widgets | Use the [override guide](../scripts/moba_assets/widgets/README.md) to verify the upstream base and rebuild patches. [Shared widget rules](../mutators/moba-rift/luaui/include/moba_widget_rules.lua) control chat and team visibility. |
 | Last Toll scenes | Use the [campaign registry](../shared/src/campaigns.ts) for story order, unlocks and statistics. Edit [mission timings](../mutators/last-toll/luarules/configs/zzz_lt_timing.lua) to keep the mission director and camera in sync. See [campaign production](ORDER_CAMPAIGN_PRODUCTION.md). |

@@ -128,6 +128,7 @@ export interface MatchTelemetrySnapshot {
   durationSec?: number;
   winner?: string | number | null;
   outcome?: string;
+  armsRaceEra?: number;
   glasswake?: GlasswakeSummary;
   // TD fields
   variant?: TdVariant;
