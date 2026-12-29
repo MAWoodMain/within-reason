@@ -8,7 +8,7 @@ The Dust Column began as an evacuation convoy on a world where every safe destin
 
 In [Within Reason](../README.md#custom-factions), you command the Column from the cab of an eight-wheeled recovery rig. Send raiders ahead, bring your workshops up behind them and turn the wreckage of the last fight into the force that wins the next one.
 
-[Origins](#the-first-convoy) · [The Column Marshals](#the-column-marshals) · [Beyond Kharif](#beyond-kharif) · [Your first match](#your-first-match) · [Recruitment poster](images/dust-column-poster.png)
+[Origins](#the-first-convoy) · [The Column Marshals](#the-column-marshals) · [Beyond Kharif](#beyond-kharif) · [Your first match](#your-first-match) · [Recruitment poster](posters/dust-column-poster.png)
 
 ## The first convoy
 
@@ -85,7 +85,7 @@ At the first ocean crossing, a Marshal sent the route planners a chart of the se
 The sky came more easily. The **Moth** still carries a survey camera between its wire braces. The **Lifter** uses the same tandem rotors that once hauled machinery up the cliffs of northern Kharif. On some worlds, the first sign of the Column is a little aircraft tracing the course of an old road through the weeds.
 
 <p align="center">
-  <a href="images/dust-column-poster.png"><img src="images/dust-column-poster.png" width="440" alt="Dust Column recruitment poster bearing the motto You can have the cities. We have the roads." /></a>
+  <a href="posters/dust-column-poster.png"><img src="posters/dust-column-poster.png" width="440" alt="Dust Column recruitment poster bearing the motto You can have the cities. We have the roads." /></a>
 </p>
 
 Armada charts the spread of the Column by the depots that go quiet. Cortex still sends itemised demands for the return of its property.
