@@ -33,8 +33,11 @@ if not gadgetHandler:IsSyncedCode() then
             Spring.SendLuaRulesMsg(string.format("lt:act:%d:1", rule("revision")))
         end
     end
-    function gadget:GameOver()
-        Spring.SendCommands("quitforce")
+    -- In graphics mode only the production return button may end a successful run.
+    if not graphics then
+        function gadget:GameOver()
+            Spring.SendCommands("quitforce")
+        end
     end
     return
 end

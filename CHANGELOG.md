@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 11:41 UTC — A clearer story and a way back from Last Toll
+<!-- fix -->
+- After victory or defeat, choose Return to lobby. The final scene now closes when its timer ends, and each co-op player can leave separately.
+- All nine missions have clearer briefings and dialogue. Follow the empty suit from roll call, find out why Mercy Basin is in danger and see how each order helps its people.
+
 ## 2026-12-29 11:17 UTC — Clearer update notices and safer lobby changes
 <!-- fix -->
 - When Desktop connects, the lobby explains which features need an update. Browsers remember the last launcher version and check again when you start a game.

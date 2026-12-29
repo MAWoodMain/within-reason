@@ -37,9 +37,43 @@ local function shot(label)
     Spring.SendCommands("screenshot png")
 end
 
+-- Recoil stops advancing the game clock at GameOver. Let LuaUI draw the
+-- results, capture the button, then use its actual hit test and click handler.
+local gameOver, capturedAt, clickedAt
+function widget:GameOver()
+    gameOver = Spring.GetTimer()
+end
+
+local function checkReturn()
+    local now = Spring.GetTimer()
+    if clickedAt then
+        assert(Spring.DiffTimers(now, clickedAt) < 5, "Return button did not close Recoil")
+        return
+    end
+    local elapsed = Spring.DiffTimers(now, gameOver)
+    assert(elapsed < 10, "No usable return button after GameOver")
+    if elapsed < 0.5 then return end
+    local cinema = assert(widgetHandler:FindWidget("The Forty-First Answer"), "Missing campaign results")
+    local x, y, w, h = WG.ltCinema.returnBounds()
+    if not x then return end
+    x, y = x + w/2, y + h/2
+    if not cinema:IsAbove(x, y) then return end
+    if not capturedAt then
+        assert(captured.ending, "Game ended before the closing film")
+        shot("return")
+        capturedAt = now
+    elseif Spring.DiffTimers(now, capturedAt) >= 0.5 then
+        assert(cinema:MousePress(x, y, 1), "Return button rejected the click")
+        clickedAt = now
+        Spring.Echo("LT_CHECK return clicked")
+        Spring.Echo("LT_CHECK HUD PASS")
+    end
+end
+
 local function check(frame)
     -- Hide console paths before any screenshot is requested.
     if WG.chat then WG.chat.setHide(true) end
+    if gameOver then return checkReturn() end
     local hud = assert(widgetHandler:FindWidget("Last Toll objectives"), "Missing objectives")
     assert(widgetHandler:FindWidget("The Forty-First Answer") and WG.ltCinema, "Missing cinematics")
     Spring.SelectUnitArray({})
@@ -85,7 +119,6 @@ local function check(frame)
         for _, name in ipairs({"opening", "muster", "answer", "spare", "orders", "inset", "log", "warning", "lift"}) do
             assert(captured[name], "Missed " .. name)
         end
-        Spring.Echo("LT_CHECK HUD PASS")
     end
 end
 

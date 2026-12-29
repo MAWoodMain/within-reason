@@ -128,7 +128,11 @@ async function run(dir, expected) {
   const child = spawn(path.join(engine, graphics ? 'spring' : 'spring-headless'), [
     ...(graphics ? ['--window'] : []),
     '--isolation-dir', dir, '--write-dir', dir, '--config', path.join(dir, 'springsettings.cfg'), path.join(dir, 'script.txt'),
-  ], { cwd: dir, stdio: 'ignore', timeout: 150000, killSignal: 'SIGKILL' });
+  ], {
+    cwd: dir, stdio: 'ignore', killSignal: 'SIGKILL',
+    // An unfocused graphics client can throttle to real time, even at 4x.
+    timeout: graphics ? 300000 : 150000,
+  });
   const [status] = await once(child, 'close');
   const log = path.join(dir, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');
@@ -143,6 +147,11 @@ async function run(dir, expected) {
     const folder = path.join(dir, 'screenshots');
     const files = fs.readdirSync(folder).filter(name => name.endsWith('.png')).sort();
     const shots = Array.from(output.matchAll(/LT_CHECK shot (\w+)/g), match => match[1]);
+    const returnShot = output.indexOf('LT_CHECK shot return');
+    const returnClick = output.indexOf('LT_CHECK return clicked');
+    if (returnShot < output.indexOf('LT_CHECK PASS ' + expected) || returnClick < returnShot) {
+      throw new Error(`Recoil exited without exercising the post-game return button. See ${log}`);
+    }
     if (files.length !== shots.length || !output.includes('LT_CHECK HUD PASS') || /LuaUI.*Error in|stack traceback/i.test(output)) {
       throw new Error(`Missing captures or failed UI checks. See ${log}`);
     }

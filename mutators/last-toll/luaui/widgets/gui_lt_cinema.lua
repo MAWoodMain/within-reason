@@ -117,13 +117,35 @@ end
 local width,height,scale
 local buttons, page, open = {},1,false
 local phase, pending, playing, lineSeen, midSeen, voted = 0,{},nil,0,false,false
+-- The director starts the victory film before it ends the match. Only the
+-- engine can confirm the result. The simulation clock then stops advancing.
+local finished, leaving, dismissed = false, false, false
+function widget:GameOver()
+    finished = true
+end
+
+local function gameOver()
+    return finished or (Spring.IsGameOver and Spring.IsGameOver())
+end
+
+local function victoryFilm(m)
+    return phase==3 and not gameOver()
+        and Spring.GetGameFrame()-rule("since") < timing[m].victory*fps
+end
+
+local function returnBounds()
+    for _,b in ipairs(buttons) do
+        if b.key=="leave" then return b.x,b.y,b.w,b.h end
+    end
+end
+
 local function hit(x,y)
     if not showing() or rule("phase")~=phase then return end
     for _,b in ipairs(buttons) do
         if x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+b.h then return b.key end
     end
     -- Never dispatch a click through a matte to a hidden build-menu slot.
-    if phase==1 or phase==3 then return "film" end
+    if phase==1 or victoryFilm(rule("mission")) then return "film" end
 end
 
 function widget:IsAbove(x,y)
@@ -139,7 +161,17 @@ function widget:MousePress(x,y,button)
     local key = hit(x,y)
     if key=="film" then return true end
     if button~=1 or not key then return false end
-    if key=="skip" and mayVote() and not voted then
+    if key=="leave" and gameOver() and not Spring.IsReplay() and not leaving then
+        leaving=true
+        local menu=Spring.GetMenuName and Spring.GetMenuName() or ""
+        if menu:lower():find("chobby",1,true) then
+            Spring.Reload("")
+        else
+            Spring.SendCommands("quitforce")
+        end
+    elseif key=="hideResult" then
+        dismissed=true
+    elseif key=="skip" and mayVote() and not voted then
         Spring.SendLuaRulesMsg("lt:skip")
         voted=true
     elseif key=="dismiss" then
@@ -181,7 +213,7 @@ end
 
 function widget:Initialize()
     self:ViewResize()
-    WG.ltCinema={toggleLog=toggle, logOpen=function() return open end, bounds=bounds}
+    WG.ltCinema={toggleLog=toggle, logOpen=function() return open end, bounds=bounds, returnBounds=returnBounds}
 end
 
 function widget:Shutdown()
@@ -389,13 +421,30 @@ local function log(story)
     if page>1 then button("newer","Newer >",x+w-113*s,y+13*s,99*s) end
 end
 
+-- Leave the battlefield, awards and native quit menu usable behind this strip.
+local function result(m)
+    if dismissed or leaving or Spring.IsReplay() then return end
+    local s=scale
+    local w,h=552*s,64*s
+    local x,y=(width-w)/2,height-119*s
+    rect(x,y,w,h,ink)
+    rect(x,y,3*s,h,brass)
+    label(phase==4 and "MISSION FAILED" or m==#stories and "CAMPAIGN COMPLETE" or "MISSION COMPLETE",
+        x+18*s,y+38*s,16*s,brass)
+    label(string.format("%02d   /   %s",m,stories[m].title),x+18*s,y+13*s,18*s,pale,"",285*s)
+    button("leave","Return to lobby",x+320*s,y+16*s,170*s)
+    button("hideResult","X",x+502*s,y+16*s,31*s)
+end
+
 function widget:DrawScreen()
     buttons={}
     local m=rule("mission")
     if not stories[m] or not showing() or phase~=rule("phase") then return end
     local elapsed=max(0,(Spring.GetGameFrame()-rule("since"))/fps)
-    if phase==1 or phase==3 then
+    if phase==1 or victoryFilm(m) then
         film(m,stories[m],elapsed)
+    elseif (phase==3 or phase==4) and gameOver() then
+        result(m)
     elseif phase==2 then
         if open then log(stories[m]) elseif playing then fieldCard(playing,elapsed) end
     end
