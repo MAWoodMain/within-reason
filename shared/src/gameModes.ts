@@ -11,6 +11,13 @@ export function isCustomGameMode(value: unknown): value is CustomGameMode {
   return CUSTOM_GAME_MODES.some(mode => mode === value);
 }
 
+// Keep retired modes in the registry for history, diagnostics and development tools.
+export const HOSTABLE_GAME_MODES = CUSTOM_GAME_MODES.filter(mode => mode !== 'rtd');
+
+export function isHostableGameMode(value: unknown): value is (typeof HOSTABLE_GAME_MODES)[number] {
+  return HOSTABLE_GAME_MODES.some(mode => mode === value);
+}
+
 export const ARMS_RACE_MODE_PACK_ID = 'armsrace';
 export const ARMS_RACE_MIN_PLAYERS = 2;
 export const ARMS_RACE_MAX_PLAYERS = 16;

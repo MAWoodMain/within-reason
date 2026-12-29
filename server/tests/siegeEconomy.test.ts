@@ -29,7 +29,14 @@ function runEconomy(options: Record<string, string>, test: string) {
       def({ extractsMetal = 1 }), def({ customParams = { energyconv_capacity = "600" } }),
       def({ windGenerator = 1 }), def({ energyUpkeep = -20 }),
       def({ name = "raptor_queen_epic" }), def({ name = "raptor_swarmer" }),
+      def({ name = "zzz_eco_t3_metal_extractor", extractsMetal = 0.008 }),
+      def({ name = "zzz_pelagic_moho", extractsMetal = 0.004 }),
     }
+    local removed = {}
+    GG.DynamicBuildOptions = { Remove = function(id, builder)
+      assert(builder == nil)
+      removed[id] = true
+    end }
     -- Production and use are distinct. A converter spends energy to make metal.
     local production = { [20] = { 10, 0, 0, 0 }, [21] = { 10, 0, 0, 600 },
                          [24] = { 0, 0, 40, 0 }, [30] = { 0, 0, 20, 0 } }
@@ -78,6 +85,49 @@ function runEconomy(options: Record<string, string>, test: string) {
     ${test}
   `);
 }
+
+it('removes all extractor commands in conversion-only games and preserves Evolving converter income', () => {
+  runEconomy({}, 'assert(next(removed) == nil)');
+  runEconomy({ siege_conversion_only: '1', siege_preset: 'evolving' }, `
+    assert(removed[1] and removed[7] and removed[8])
+    for id in pairs(removed) do assert(UnitDefs[id].extractsMetal > 0) end
+    byDef[0][1] = nil
+    advance(60)
+    assert(bonus == 5 and stock[0].metal == 0.5 and stock[0].energy == 2)
+  `);
+});
+
+it('keeps restricted extractors off the Apex build menu when a commander changes faction', () => {
+  runLuaFixture(`
+    gadget, gadgetHandler = {}, { IsSyncedCode = function() return true end }
+    VFS = { FileExists = function() return false end }
+    Spring = { GetTeamList = function() return { 0 } end }
+    UnitDefNames = {
+      zzz_eco_t3_constructor = { id = 10 },
+      armack = { buildOptions = { 1 } },
+      corack = { buildOptions = { 2, 3 } },
+    }
+    UnitDefs = {
+      { name = "armmakr", customParams = {} },
+      { name = "cormoho", customParams = { modoption_blocked = "1" } },
+      { name = "cormmkr", customParams = {} },
+      { name = "corcom" },
+    }
+    local menu = {}
+    GG = { DynamicBuildOptions = {
+      Add = function(id, builder, _, team)
+        assert(builder == 10 and team == 0)
+        menu[id] = true
+      end,
+      Remove = function(id) menu[id] = nil end,
+    } }
+    dofile("mutators/units/zzz_eco_t3_constructor/luarules/gadgets/zzz_eco_t3_constructor_buildopts.lua")
+    gadget:Initialize()
+    assert(menu[1])
+    gadget:UnitCreated(20, 4, 0)
+    assert(not menu[1] and not menu[2] and menu[3])
+  `);
+});
 
 it('shares one support charge per team and only heals its completed, living units', () => {
   runEconomy({}, `

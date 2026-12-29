@@ -13,6 +13,7 @@ local opts = Spring.GetModOptions()
 if not opts.siege_preset then return false end
 local support = tonumber(opts.siege_support) ~= 0
 local evolving = opts.siege_economy == "evolving"
+local conversionOnly = tonumber(opts.siege_conversion_only) == 1
 local preset = "Preset: " .. opts.siege_preset:gsub("^%l", string.upper)
 local difficulty = opts.raptor_difficulty == "normal" and "Normal" or "Epic"
 local names = {
@@ -29,6 +30,8 @@ local overview = table.concat({
 	"Raptor HP x" .. opts.siege_hp .. "    Queen HP x" .. opts.siege_queen_hp,
 	"Spawn x" .. opts.siege_spawn .. "    Grace " .. opts.siege_grace .. " min",
 	"Income x" .. opts.siege_income .. "    Build x" .. opts.siege_build .. "    Range x" .. opts.siege_range,
+	"Advanced constructors unlock T3 and T4 economy buildings.",
+	conversionOnly and "Conversion only. Turn surplus energy into metal. No extractors." or "Metal extractors and energy converters enabled.",
 	"Nukes " .. (tonumber(opts.siege_nukes) == 1 and "on" or "off") .. "    Support " .. (support and "recharges in 100 seconds" or "off"),
 	"Extra waves: " .. (#waves > 0 and table.concat(waves, ", ") or "off"),
 	"Drag the title to move this panel.",
@@ -142,7 +145,7 @@ function widget:DrawScreen()
 	rect(0, 0, width, titleHeight, header)
 	rect(0, 0, 3, titleHeight, ember)
 	label("HELL RAPTORS", 11, 15, ember, nil, 14)
-	label(preset, 228, 15, dim, "r", 12)
+	label(conversionOnly and "No extractors" or preset, 228, 15, dim, "r", 12)
 	rect(234, 0, width, titleHeight, target == "toggle" and track or header)
 	label(collapsed and "+" or "-", 249, 15, white, "c", 20)
 	if collapsed then

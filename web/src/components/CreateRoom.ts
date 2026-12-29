@@ -2,6 +2,7 @@ import './create-room.css';
 import {
   ARMS_RACE_MAX_PLAYERS,
   ARMS_RACE_MIN_PLAYERS,
+  isHostableGameMode,
   LAST_TOLL_CAMPAIGN,
   normalizeSiegeOptions,
   GLASSWAKE_DIFFICULTIES,
@@ -164,7 +165,7 @@ export class CreateRoomView {
   private tdTowerEvolutions = TD_DEFAULT_MOD_OPTIONS.td_tower_evolutions === '1';
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
-  private siegeOptions = normalizeSiegeOptions({ siege_preset: 'easy' });
+  private siegeOptions = normalizeSiegeOptions({});
   private readonly rtd = { ...rtdDefaults };
   private readonly glasswake = { gw_difficulty: 'surge', gw_waves: '10' };
   private mission: string;
@@ -406,7 +407,7 @@ export class CreateRoomView {
         attrs: { role: 'tablist', 'aria-label': 'Host game type' },
       });
 
-      const tabSpecs: Array<{ mode: HostMode; label: string; badge: string }> = [
+      const allTabs: Array<{ mode: HostMode; label: string; badge: string }> = [
         { mode: 'custom', label: gameModeNames.standard, badge: 'RTS' },
         { mode: 'armsrace', label: gameModeNames.armsrace, badge: 'PvP / Co-op' },
         { mode: 'moba', label: `${gameModeNames.moba} (Rift)`, badge: '5v5' },
@@ -418,6 +419,10 @@ export class CreateRoomView {
         { mode: 'lasttoll', label: gameModeNames.lasttoll, badge: 'Campaign' },
         { mode: 'resume', label: 'Resume Replay', badge: '.sdfz' },
       ];
+
+      const tabSpecs = allTabs.filter(({ mode }) =>
+        mode === 'resume' || isHostableGameMode(mode === 'custom' ? 'standard' : mode),
+      );
 
       const activateHostMode = (mode: HostMode) => {
         if (this.busy) return;

@@ -235,7 +235,10 @@ local function getFactionBuildOptions(faction)
 	if sourceDef and type(sourceDef.buildOptions) == "table" then
 		for i = 1, #sourceDef.buildOptions do
 			local optDefID = sourceDef.buildOptions[i]
-			if type(optDefID) == "number" and UnitDefs[optDefID] and not set[optDefID] then
+			local option = type(optDefID) == "number" and UnitDefs[optDefID]
+			-- The static list still contains restricted units, including extractors
+			-- after a pregame faction switch in conversion-only Hell Raptors.
+			if option and not option.customParams.modoption_blocked and not set[optDefID] then
 				set[optDefID] = true
 				list[#list + 1] = optDefID
 			end

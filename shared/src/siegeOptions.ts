@@ -28,33 +28,35 @@ function preset(id: string, name: string, description: string, overrides: Option
     siege_queens: '12',
     siege_queen_hp: '1.3',
     siege_hp: '1.3',
-    siege_grace: '12',
+    siege_grace: '8',
     siege_income: '1',
     siege_build: '1',
     siege_range: '1.5',
     siege_economy: 'classic',
+    siege_conversion_only: '0',
     siege_waves: SIEGE_WAVES.map(wave => wave.id).join(','),
     siege_support: '1',
-    siege_spawn: '1',
+    siege_spawn: '3',
     siege_nukes: '0',
     ...overrides,
   };
   return { id, name, description, options };
 }
 
-const normal = preset('normal', 'Normal', 'Face 12 Epic queens and Raptors with 30% more health.');
+const normal = preset('normal', 'Normal', 'Face triple waves and 12 Epic queens. All Raptors have 30% more health.');
 export const SIEGE_PRESETS = [
-  preset('easy', 'Easy', 'Face 3 queens on Normal difficulty with 50% more income and build power.', {
-    siege_queens: '3', siege_queen_hp: '1', siege_hp: '1', siege_income: '1.5', siege_build: '1.5',
+  preset('easy', 'Easy', 'Face 8 queens on Normal difficulty with 50% more income and build power.', {
+    siege_queens: '8', siege_queen_hp: '1', siege_hp: '1', siege_grace: '10', siege_spawn: '1',
+    siege_income: '1.5', siege_build: '1.5',
   }),
   normal,
-  preset('hard', 'Hard', 'Hold off larger waves and 20 Epic queens.', {
-    siege_queens: '20', siege_spawn: '2',
+  preset('hard', 'Hard', 'Hold off 4× waves and 20 Epic queens. All Raptors have double health.', {
+    siege_queens: '20', siege_spawn: '4', siege_grace: '6', siege_queen_hp: '2', siege_hp: '2',
   }),
-  preset('insane', 'Insane', 'Survive triple spawns and defeat 100 Epic queens.', {
-    siege_queens: '100', siege_spawn: '3',
+  preset('insane', 'Insane', 'Survive 5× waves and defeat 100 Epic queens. All Raptors have double health.', {
+    siege_queens: '100', siege_spawn: '5', siege_grace: '4', siege_queen_hp: '2', siege_hp: '2',
   }),
-  preset('evolving', 'Evolving', 'Earn 5% more income each minute, up to double, against 12 Epic queens.', {
+  preset('evolving', 'Evolving', 'Face triple waves and 12 Epic queens. Income rises 5% each minute until it doubles.', {
     siege_economy: 'evolving',
   }),
 ];
@@ -71,7 +73,7 @@ export function normalizeSiegeOptions(input: Options): Options {
     const scale = 1 / step;
     options[key] = String(Math.round(Math.max(min, Math.min(number, max)) * scale) / scale);
   }
-  for (const key of ['siege_support', 'siege_nukes']) {
+  for (const key of ['siege_support', 'siege_nukes', 'siege_conversion_only']) {
     if (input[key] === '0' || input[key] === '1') options[key] = input[key];
   }
   if (input.siege_economy === 'classic' || input.siege_economy === 'evolving') {
@@ -113,6 +115,7 @@ export function siegeModOptions(input: Options): Options {
     multiplier_resourceincome: options.siege_income,
     multiplier_buildpower: options.siege_build,
     multiplier_builddistance: options.siege_range,
+    unit_restrictions_noextractors: options.siege_conversion_only,
     unit_restrictions_nonukes: options.siege_nukes === '1' ? '0' : '1',
   };
 }

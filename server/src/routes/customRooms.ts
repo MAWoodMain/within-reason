@@ -9,9 +9,9 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import {
   campaignAllows,
   campaignForMode,
-  CUSTOM_GAME_MODES,
   GAME_MODES,
-  isCustomGameMode,
+  HOSTABLE_GAME_MODES,
+  isHostableGameMode,
 } from '@within-reason/shared';
 import type { CustomGameMode, RoomState } from '@within-reason/shared';
 
@@ -19,7 +19,7 @@ import { UserMetricsService } from '../metrics/userMetricsService.js';
 import { Accounts, AccountError } from '../security/accounts.js';
 import { MapCatalogService, ModOptionsCatalogService } from '../catalog/index.js';
 import { MutatorService } from '../mutators/index.js';
-import { MODE_PACK_IDS } from '../mutators/modePacks.js';
+import { MODE_PACK_IDS, isPackAvailableForHosting } from '../mutators/modePacks.js';
 import {
   RoomError,
   RoomManager,
@@ -75,14 +75,18 @@ export function registerCustomRoomRoutes({
 
     let gameMode: CustomGameMode = 'standard';
     if (req.body?.gameMode !== undefined) {
-      if (!isCustomGameMode(req.body.gameMode)) {
+      if (!isHostableGameMode(req.body.gameMode)) {
         throw new RoomError(
           'INVALID_CUSTOM_CONFIG',
-          `gameMode must be one of ${CUSTOM_GAME_MODES.join(', ')}`,
+          `gameMode must be one of ${HOSTABLE_GAME_MODES.join(', ')}`,
           400,
         );
       }
       gameMode = req.body.gameMode;
+    }
+    if (Array.isArray(req.body?.mutators) &&
+        req.body.mutators.some((pack: { id?: string }) => !isPackAvailableForHosting(pack?.id))) {
+      throw new RoomError('INVALID_MUTATOR', 'This mode pack is no longer available.');
     }
     const campaign = campaignForMode(gameMode);
     if (accounts && campaign) {
@@ -107,7 +111,7 @@ export function registerCustomRoomRoutes({
       throw new RoomError('INVALID_MUTATOR', 'Scavenger Siege is unavailable on this server', 503);
     }
 
-    if (gameMode === 'rtd' || gameMode === 'glasswake' || gameMode === 'lasttoll' || gameMode === 'armsrace') {
+    if (['armsrace', 'glasswake', 'lasttoll'].includes(gameMode)) {
       const label = GAME_MODES[gameMode].name;
       if (!hasModePack) {
         throw new RoomError('INVALID_MUTATOR', `The ${label} pack is unavailable`, 400);

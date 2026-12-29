@@ -29,6 +29,13 @@ end
 
 function gadget:Initialize()
 	raptors = BAR.Utilities.GetRaptorTeamID()
+	-- BAR's no-extractors restriction rejects orders. Also remove the build
+	-- commands after the layer 1 gadget has registered the T3 extractor.
+	if tonumber(options.siege_conversion_only) == 1 and GG.DynamicBuildOptions and GG.DynamicBuildOptions.Remove then
+		for id, def in pairs(UnitDefs) do
+			if def.extractsMetal > 0 then GG.DynamicBuildOptions.Remove(id) end
+		end
+	end
 	local gaia = Spring.GetGaiaTeamID()
 	for _, team in ipairs(Spring.GetTeamList()) do
 		local _, _, dead, ai = Spring.GetTeamInfo(team, false)

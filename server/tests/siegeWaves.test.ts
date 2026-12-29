@@ -101,7 +101,7 @@ it.each(SIEGE_WAVES.filter(w => w.anger > 0))('unlocks $id at the lobby anger th
 });
 
 it('rotates unlocked waves and hives, with one matriarch leading the escort', () => {
-  runWaves(4, { siege_waves: 'swarm,matriarch,bombers' }, `
+  runWaves(4, { siege_waves: 'swarm,matriarch,bombers', siege_spawn: '1' }, `
     rules.raptorQueenAnger = 60
     tick(105)
     scheduled("matriarch", 195)

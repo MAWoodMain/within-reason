@@ -528,7 +528,6 @@ describe('RoomBrowserView', () => {
       'Arms Race PvP / Co-op',
       'MOBA (Rift) 5v5',
       'Tower Defense Co-op / VS',
-      'Reverse Tower Defense Co-op / VS',
       'Hell Raptors PvE',
       'Glasswake PvE',
       'Scavenger Siege PvE',
@@ -552,7 +551,7 @@ describe('RoomBrowserView', () => {
     passInput.value = 'friends';
     passInput.dispatch('input');
 
-    for (const mode of ['armsrace', 'moba', 'td', 'rtd', 'siege', 'glasswake', 'scav', 'lasttoll', 'resume', 'custom']) {
+    for (const mode of ['armsrace', 'moba', 'td', 'siege', 'glasswake', 'scav', 'lasttoll', 'resume', 'custom']) {
       findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0].click();
       expect(dom.getActiveElement()).toBe(
         findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0],
@@ -648,8 +647,9 @@ describe('RoomBrowserView', () => {
     const siegeTab = () => rootNode.querySelector('[data-host-mode-tab="siege"]')!;
     siegeTab().click();
     expect(siegeTab().attrs['aria-selected']).toBe('true');
-    expect(rootNode.querySelector('[data-siege-preset="easy"]')!.attrs['aria-pressed']).toBe('true');
-    expect(rootNode.querySelector('[data-siege-option="siege_queens"]')!.value).toBe('3');
+    expect(rootNode.querySelector('[data-siege-preset="normal"]')!.attrs['aria-pressed']).toBe('true');
+    expect(rootNode.querySelector('[data-siege-option="siege_queens"]')!.value).toBe('12');
+    expect(rootNode.querySelector('[data-siege-option="siege_grace"]')!.value).toBe('8');
     rootNode.querySelector('[data-siege-preset="hard"]')!.click();
     const queens = rootNode.querySelector('[data-siege-option="siege_queens"]')!;
     queens.value = '17';

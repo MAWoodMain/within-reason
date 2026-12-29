@@ -84,13 +84,23 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* Five choices above four keep the desktop menu at two rows. */
+@media (min-width: 760px) {
+  .segmented-tabs.host-mode-tabs {
+    grid-template-columns: repeat(20, minmax(0, 1fr));
+  }
+  .host-mode-tabs [role='tab'] {
+    grid-column: span 4;
+  }
+  .host-mode-tabs [role='tab']:nth-child(n + 6) {
+    grid-column: span 5;
+  }
+}
+
 @media (max-width: 550px) {
   .segmented-tabs.host-mode-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-@media (min-width: 551px) {
   .host-mode-tabs .host-tab-resume {
     grid-column: 1 / -1;
   }

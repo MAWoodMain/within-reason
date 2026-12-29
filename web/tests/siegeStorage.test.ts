@@ -26,7 +26,9 @@ describe('Local Hell Raptors setups', () => {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, value),
     } });
-    const options = { siege_preset: 'hard', siege_queens: '6', siege_waves: 'air', tweakdefs: 'ignored' };
+    const options = {
+      siege_preset: 'hard', siege_queens: '6', siege_waves: 'air', siege_conversion_only: '1', tweakdefs: 'ignored',
+    };
     const first = editor(options);
     expect(first.load.attrs.disabled).toBeDefined();
     first.save.click();
@@ -43,6 +45,7 @@ describe('Local Hell Raptors setups', () => {
     second.slot.dispatch('change');
     second.load.click();
     expect(second.change).toHaveBeenLastCalledWith(normalizeSiegeOptions(options));
+    expect(findNodes(second.panel, n => n.attrs['data-siege-option'] === 'siege_conversion_only')[0].checked).toBe(true);
     storage.set(key, JSON.stringify({ ...options, siege_queens: '500' }));
     second.load.click();
     expect(second.change).toHaveBeenLastCalledWith(normalizeSiegeOptions({ ...options, siege_queens: '100' }));

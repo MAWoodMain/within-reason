@@ -1,10 +1,6 @@
-import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { RTD_MAP_NAME, type LaunchPayload, type RoomState } from '@within-reason/shared';
-import { createServerApp } from '../src/index.js';
+import { RTD_MAP_NAME, TD_MODE_PACK_ID } from '@within-reason/shared';
+import { cleanups, connectWs, HOST_SECRET, startCustomTestApp } from './fixtures/customRoom.js';
 import { generateCustomStartScript } from '../src/orchestrator/scriptGenerator.js';
 import { RoomError, RoomManager } from '../src/rooms/roomManager.js';
 
@@ -143,50 +139,52 @@ describe('Reverse Tower Defense rooms', () => {
   });
 });
 
-it('serves the same Reverse Tower Defense pack advertised at creation and launch', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'rtd-room-'));
-  const hostSecret = 'rtd-test-host';
-  const app = createServerApp({
-    hostSecret, barDataDir: dir, assetCacheDir: dir,
-    matchController: { async startMatch() {}, async stopMatch() {} },
+it('rejects both Reverse TD styles on both room creation routes and blocks pack selection', async () => {
+  const { baseUrl, roomManager } = await startCustomTestApp();
+  const create = (path: string, options: object) => fetch(baseUrl + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-host-secret': HOST_SECRET },
+    body: JSON.stringify({ mode: 'custom', ...config, ...options }),
   });
-  try {
-    await new Promise<void>((resolve, reject) => {
-      app.server.once('error', reject);
-      app.server.listen(0, '127.0.0.1', resolve);
-    });
-    const { port } = app.server.address() as { port: number };
-    const base = `http://127.0.0.1:${port}`;
-    const create = (options: object) => fetch(`${base}/api/rooms`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-host-secret': hostSecret },
-      body: JSON.stringify({ mode: 'custom', gameMode: 'rtd', ...options }),
-    });
-    expect((await create({ enabledCustomUnits: ['zzz_test_prism_tank'] })).status).toBe(400);
-    expect((await create({ mutators: [{ id: 'other' }] })).status).toBe(400);
-    expect((await create({ gameMode: 'standard', mutatorIds: ['reverse-td'] })).status).toBe(400);
-    const res = await create({});
-    expect(res.status).toBe(201);
-    const { roomId, hostToken, state } = await res.json() as {
-      roomId: string; hostToken: string; state: RoomState;
-    };
-    expect(state.customLobby).toMatchObject({
-      gameMode: 'rtd', mapName: RTD_MAP_NAME, mutators: [{ id: 'reverse-td' }],
-    });
-    app.roomManager.beginMatchAttempt(roomId, 8452, 'test-rtd');
-    app.roomManager.updateMatchStatus(roomId, 'WAITING_FOR_CLIENTS');
-    const headers = { authorization: `Bearer ${hostToken}` };
-    const launch = await fetch(`${base}/api/rooms/${roomId}/launch`, { headers });
-    expect(launch.status).toBe(200);
-    const payload = await launch.json() as LaunchPayload;
-    expect(payload.mutators).toEqual(state.customLobby!.mutators);
-    const [pack] = payload.mutators!;
-    const download = await fetch(base + pack.downloadUrl, { headers });
-    expect(download.status).toBe(200);
-    expect(createHash('sha256').update(Buffer.from(await download.arrayBuffer())).digest('hex'))
-      .toBe(pack.sha256);
-  } finally {
-    await app.close();
-    rmSync(dir, { recursive: true, force: true });
+  for (const path of ['/api/rooms', '/api/rooms/custom']) {
+    for (const modOptions of [{}, { rtd_style: 'coop' }, { rtd_style: 'versus' }]) {
+      const res = await create(path, { modOptions });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'INVALID_CUSTOM_CONFIG' });
+    }
   }
-}, 15_000);
+  for (const selection of [{ mutatorIds: ['reverse-td'] }, { mutators: [{ id: 'reverse-td' }] }]) {
+    const pack = await create('/api/rooms', { gameMode: 'standard', ...selection });
+    expect(pack.status).toBe(400);
+    expect(await pack.json()).toMatchObject({ error: 'INVALID_MUTATOR' });
+  }
+  expect(roomManager.listRooms()).toEqual([]);
+});
+
+it('omits Reverse TD from lobby catalogs while keeping Tower Defense', async () => {
+  const { baseUrl } = await startCustomTestApp();
+  const headers = { 'x-host-secret': HOST_SECRET };
+  const response = await fetch(baseUrl + '/api/catalog/mutators', { headers });
+  expect(response.status).toBe(200);
+  const { mutators } = await response.json() as { mutators: { id: string }[] };
+  const ids = mutators.map(pack => pack.id);
+  expect(ids).toContain(TD_MODE_PACK_ID);
+  expect(ids).not.toContain('reverse-td');
+  for (const catalog of ['mutators', 'custom-units']) {
+    const res = await fetch(baseUrl + '/api/catalog/' + catalog + '?mode=rtd', { headers });
+    expect(res.status).toBe(400);
+    expect((await res.json() as { message: string }).message).not.toContain('rtd');
+  }
+});
+
+it('refuses to start an existing Reverse TD room', async () => {
+  const { roomManager, wsBaseUrl } = await startCustomTestApp();
+  const { roomId, hostToken } = roomManager.createCustomRoom(config);
+  const host = await connectWs(wsBaseUrl + '/ws?room=' + roomId + '&token=' + encodeURIComponent(hostToken));
+  cleanups.push(() => host.ws.close());
+  await host.waitForMessage(m => m.type === 'room_state');
+  host.ws.send(JSON.stringify({ type: 'start_match' }));
+  const error = await host.waitForMessage(m => m.type === 'error');
+  expect(error).toMatchObject({ code: 'INVALID_CUSTOM_CONFIG', message: 'This game mode is no longer available.' });
+  expect(roomManager.getRoomState(roomId).matchStatus).toBe('IDLE');
+});
