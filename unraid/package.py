@@ -4,7 +4,7 @@ from xml.etree import ElementTree
 
 root = Path(__file__).resolve().parent
 name = "within-reason-updater"
-version = "2026.12.29.2"
+version = "2026.12.29.3"
 url = f"https://raw.githubusercontent.com/MAWoodMain/within-reason/master/unraid/{name}.plg"
 ui_files = ["WithinReasonUpdater.page", "trigger.php"]
 install = f"""#!/bin/bash
