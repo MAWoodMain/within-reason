@@ -62,7 +62,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 | Feature | What Within Reason adds |
 | :--- | :--- |
-| **⚔️ [Custom factions](#custom-factions)** | Field Dust Column and The Order of the Last Toll alongside stock armies, each with its own commander and build tree. |
+| **⚔️ [Custom factions](#custom-factions)** | Field Dust Column and [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) alongside stock armies, each with its own commander and build tree. |
 | **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
 | **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
 | **✏️ [Start zone editor](#start-zone-editor)** | Draw a deployment area around a ridge or coastline with a freehand lasso. |
@@ -91,7 +91,9 @@ Bring **Dust Column** and **The Order of the Last Toll** into the same Standard 
 | Commander | Faction | First build order |
 | :---: | :--- | :--- |
 | <img src="mutators/units/zzz_column_marshal/unitpics/zzz_column_marshal.png" width="80" alt="" /><br>Column Marshal | **Dust Column** | Open with a **Motor Pool** for fast raids. Train a Field Worker to build an Arsenal. Its Siege Engineers can build the Foundry that produces Iron Caravan assault crawlers. |
-| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **[The Order of the Last Toll](mutators/units/zzz_votive_commander/README.md)** | Listen for the shift bell when a factory finishes. Build a **Chapel** and pair Hushers with Cantors to stun and destroy raiders. Train a Deacon to build a Forge. Its Prelates can raise a Basilica for Sexton assault walkers. |
+| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **[The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md)** | Build a **Chapel** and pair Hushers with Cantors to stun and destroy raiders. Train a Deacon to build a Forge. Its Prelates can raise a Basilica for Sexton assault walkers. [Compare all four openings](mutators/units/zzz_votive_commander/README.md#choose-a-production-route). |
+
+🔔 **[The Shift Eternal — illustrated faction history](docs/ORDER_OF_THE_LAST_TOLL.md)** · Meet the workers of Saint Vesper, hear the command bell and find out why a shift that began six centuries ago still hasn't ended.
 
 To keep Dust Column troops exclusive to their faction, leave the separate **Dust Column** group off under **Custom Units**. Enabling individual units there also lets stock builders produce them.
 

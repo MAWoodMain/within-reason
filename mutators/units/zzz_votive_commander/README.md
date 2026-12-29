@@ -2,7 +2,9 @@
 
 ## The Shift Eternal
 
-At 06:00 the first bronze bell summoned the workers of Saint Vesper to their stations. Seventeen minutes later, the siege began. Nobody survived who could authorize the second bell. Foreman Enoch Varr ordered the furnaces relit. Six centuries later, the shift continues.
+At 06:00 the first bronze bell summoned the workers of Saint Vesper to their stations. Seventeen minutes later, the siege began. The Keeper of the Second Bell died in the attack. Foreman Enoch Varr ordered the furnaces relit. Six centuries later, the shift continues.
+
+[Read the illustrated history of Saint Vesper](../../../docs/ORDER_OF_THE_LAST_TOLL.md) to meet the first High Cantor and the apprentice who heard the bell in the vacuum of space.
 
 The Order still wears the foundry’s pressure suits under layers of battleship plate. Look for the golden bell on each breastplate and the words of the Creed around the shoulders. Every suit carries a tuning fork forged from the hull of Saint Vesper. When the High Cantor strikes the command bell, each fork must answer in tune. Those who fail inspection lead the assault.
 
