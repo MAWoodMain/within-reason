@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 01:05 UTC — Saint Vesper rings the shift bell
+<!-- improvement -->
+- All 92 Order of the Last Toll units and buildings have new models and build icons. Look for the gold bells on armored suits, the Choir’s glowing tuning forks and the vaulted halls of the Basilica.
+- Hear the High Cantor’s command bell, the answering ring of powered armor and distinct weapon sounds from the Husher to the Carillon.
+
 ## 2026-12-29 00:42 UTC — MOBA team fights and tower pushes
 <!-- balance -->
 - Juggernaut has less reach, damage and regeneration. Reaper and Marshal gain health and reach. Cull and Icefall cover more ground.

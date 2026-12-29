@@ -90,7 +90,7 @@ Bring **Dust Column** and **The Order of the Last Toll** into the same Standard 
 | Commander | Faction | First build order |
 | :---: | :--- | :--- |
 | <img src="mutators/units/zzz_column_marshal/unitpics/zzz_column_marshal.png" width="80" alt="" /><br>Column Marshal | **Dust Column** | Open with a **Motor Pool** for fast raids. Train a Field Worker to build an Arsenal. Its Siege Engineers can build the Foundry that produces Iron Caravan assault crawlers. |
-| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **The Order of the Last Toll** | Build a **Chapel** and pair Hushers with Cantors to stun and destroy raiders. Train a Deacon to build a Forge. Its Prelates can raise a Basilica for Sexton assault walkers. |
+| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **[The Order of the Last Toll](mutators/units/zzz_votive_commander/README.md)** | Listen for the shift bell when a factory finishes. Build a **Chapel** and pair Hushers with Cantors to stun and destroy raiders. Train a Deacon to build a Forge. Its Prelates can raise a Basilica for Sexton assault walkers. |
 
 To keep Dust Column troops exclusive to their faction, leave the separate **Dust Column** group off under **Custom Units**. Enabling individual units there also lets stock builders produce them.
 

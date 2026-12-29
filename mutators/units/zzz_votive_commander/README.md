@@ -1,8 +1,12 @@
 # The Order of the Last Toll
 
-The first shift bell rang aboard an orbital foundry six centuries ago. The second bell was supposed to send everyone home. While the priesthood investigates the delay, the Order continues to report for duty.
+## The Shift Eternal
 
-Each suit of powered armor carries a tuning fork cut from the hull of that first foundry. Before a drop, the High Cantor strikes the bell and listens for a perfect chord. Anyone out of tune goes down first.
+At 06:00 the first bronze bell summoned the workers of Saint Vesper to their stations. Seventeen minutes later, the siege began. Nobody survived who could authorize the second bell. Foreman Enoch Varr ordered the furnaces relit. Six centuries later, the shift continues.
+
+The Order still wears the foundry’s pressure suits under layers of battleship plate. Look for the golden bell on each breastplate and the words of the Creed around the shoulders. Every suit carries a tuning fork forged from the hull of Saint Vesper. When the High Cantor strikes the command bell, each fork must answer in tune. Those who fail inspection lead the assault.
+
+The [command bell](sounds/zzz_votive_bell.wav) marks the High Cantor’s arrival. A [shorter toll](sounds/zzz_votive_hall.wav) announces a finished factory. Select a [suit](sounds/zzz_votive_suit.wav), a [Choir member](sounds/zzz_votive_choir.wav) or a [ship](sounds/zzz_votive_ship.wav) to hear its reply. Only your own units answer. Rapid orders share a short pause between replies.
 
 ## Take command
 
@@ -60,7 +64,30 @@ The [build plans](gamedata/zzz_votive_plans.lua) list each constructor and facto
 | Production | [Factories](source/factories.jpg) · [Additional halls](source/halls.jpg) · [Infrastructure](source/base.jpg) · [Industry](source/industry.jpg) |
 | Defenses | [Fortifications](source/defenses.jpg) · [Coastal structures](source/coast.jpg) · [Strategic weapons and defenses](source/strategy.jpg) |
 
-Each contact sheet has a matching Python generator in `source/`. Run it with NumPy and Pillow installed. The shared `votive.py` module sets the color palette, writes the texture atlas and renders the icons and contact sheets. Run it directly to refresh an existing atlas after a palette change.
+The red enamel in previews shows team color. Each sheet has a matching Python generator in [source](source/). The shared [castings](source/regalia.py) define the hollow bell, fork, breastplate seal and arch. [Vestments](source/vestments.py) supplies pressure suit parts. [Votive](source/votive.py) builds the texture atlas, icons and contact sheets. Install NumPy and Pillow and run from this faction folder. The generators use Noto Sans Bold when available.
+
+```sh
+python3 source/votive.py
+for sheet in source/*.jpg
+do
+  python3 "${sheet%.jpg}.py" || exit 1
+done
+python3 source/sounds.py
+```
+
+The [sound generator](source/sounds.py) creates 16 local cues and 14 spatial weapon effects. The [widget](luaui/widgets/zzz_votive_bell.lua) handles local feedback and respects the unit sound setting. Weapon definitions use BAR’s sound names from the weapons directory. The disintegrator and nuclear warnings keep their familiar sounds.
+
+#### Blender studio
+
+[Studio](source/studio.py) reads the shipped S3O meshes and packs both texture maps. From the repository root with Blender 5.3, run the following command. For Flatpak, replace `blender` with `flatpak run org.blender.Blender` and use an output directory that the app can access.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 \
+  --python mutators/units/zzz_votive_commander/source/studio.py -- \
+  --out "$PWD/.test-sandbox/vesper" --save --render commander augur basilica
+```
+
+Open `Saint Vesper.blend` and use Blender’s scene selector to switch units. Each model has an individual portrait camera and shares the same studio lights. The camera framing and scale are for inspection. The original piece names are stored in each object’s `piece` property. To change the game models, edit the Python builders and regenerate. Saving a Blender scene does not write back to the game.
 
 ### Isolated matches
 

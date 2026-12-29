@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw
 SOURCE = Path(__file__).resolve().parent
 ROOT = SOURCE.parent
 sys.path.insert(0, str(ROOT.parent / 'zzz_dust_worker/source'))
-import build  # Set up the shared S3O toolkit before importing models.
+sys.path.insert(0, str(ROOT.parents[2] / "scripts/moba_assets"))
 from models import *
 
 
@@ -53,11 +53,11 @@ _maps = ('zzz_votive_1.png', 'zzz_votive_2.png')
 
 def render(b, yaw, w, h):
     # Vermilion is the preview player color. The actual player mask stays in Tex1.
-    fg = lib._render_mesh_view(b, tex, spec, (205, 40, 49), (102, 228, 255),
-                               w, h, yaw, 19, .89, .5, 2)[0]
+    fg, _, baseline = lib._render_mesh_view(b, tex, spec, (205, 40, 49), (102, 228, 255),
+                               w, h, yaw, 19, .89, .5, 2)
     y, x = np.indices((h, w))
     glow = np.clip(1 - ((x/w - .5)**2 + (y/h - .45)**2)*2.6, 0, 1)
-    shadow = np.exp(-((x/w - .5)**2 * 22 + (y/h - .9)**2 * 380))
+    shadow = np.exp(-((x/w - .5)**2 * 22 + (y/h - baseline + .025)**2 * 380))
     bg = np.array([17, 20, 33]) + (glow*60 - shadow*44)[:, :, None]
     image = Image.fromarray(np.clip(bg, 0, 255).astype("uint8"))
     image.paste(fg, mask=fg.getchannel("A"))

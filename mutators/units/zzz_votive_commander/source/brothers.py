@@ -2,10 +2,13 @@
 
 from votive import *
 from infantry import legs, cuirass, shoulder
+from regalia import bell, fork
+from vestments import fist
 
 
 def thurifer(body, gun):
     # Twin orange fuel cells and a bell-mouthed disperser.
+    fork(body, 0, 5.82, -6.67, 7.82, rust)
     for s in sides:
         x = 2.44 * s
         rod(body, rust, (x, 1, -4.61), (x, 10, -4.61), 2.1)
@@ -36,6 +39,7 @@ def lancet(body, gun):
         rod(body, rust, (x, 9.62, -4.24), (x, 11.54, -4.24), 1.19, 0.15)
     for y in (0.84, 5.96):
         box(body, tan, 0, y, -4.25, 7.27, 0.61, 3.61)
+    fork(body, 0, 4.85, -5.96, 8.8)
     rod(gun, olive, (0, 0, -7.2), (0, 0, 8.3), 2.32)
     rod(gun, brass, (0, 0, -6), (0, 0, -9.08), 2.32, 1.24)
     rod(gun, black, (0, 0, -9.08), (0, 0, -9.19), 2.26)
@@ -63,8 +67,6 @@ def penitent(body, gun):
     shell(body, sand, [(11.16, 3.72, -3.16, 4.03), (12.91, 2.01, -2.42, 2.11)])
     for s in sides:
         rod(body, tan, (s * 3.27, 11.21, 3.31), (s * 2.64, 7.41, 3.03), 0.24)
-        box(body, olive, s * 4.71, 7.6, -0.41, 4.74, 3.5, 6.74, 0.73)
-        box(body, team, s * 4.81, 9.41, -0.59, 3.14, 0.35, 4.18)
         # A lined, pleated mantle flares clear of the heel on the upswing.
         for j in range(4):
             a, b = j * 1.19, (j + 1) * 1.19
@@ -115,11 +117,10 @@ def works(body, hand, advanced):
             rod(body, cream, (x, 11.61, -4.14), (x * 1.86, 8.18, -0.97), 0.66)
         box(body, olive, 0, 12.82, -5, 8.34, 1.59, 1.87)
         rod(body, iron, (0, 12.81, -5), (0, 11.38, -8), 0.42)
-        rod(body, brass, (0, 11.38, -8), (0, 9.22, -8), 0.71, 1.81)
-        rod(body, tan, (0, 9.22, -8), (0, 8.61, -8), 1.61)
-        rod(body, lamp, (0, 8.61, -8), (0, 8.16, -8), 0.72)
+        bell(body, 0, 7.57, -8, 2.43)
     else:
         # Curate's blue welding canisters.
+        fork(body, 0, 7.53, -4.21, 6.42)
         for s in sides:
             x = s * 4.3
             rod(body, glass, (x, 1, -4.32), (x, 9, -4.32), 1.36)
@@ -135,17 +136,15 @@ def works(body, hand, advanced):
 
 
 def gauntlet(hand, builder):
-    box(hand, sand, 0, -0.41, 0.51, 3.21, 3.81, 4.31, 0.93)
-    box(hand, tan, 0, -0.41, 2.47, 3.56, 3.81, 0.72)
+    rod(hand, sand, (0,-.42,-1.61), (0,-.61,2.49), 1.93, .97)
     if builder:
+        box(hand, tan, 0, -0.41, 2.47, 3.56, 3.81, 0.72)
         box(hand, iron, 0, -2.2, 2.83, 1.04, 4.4, 0.97)
         box(hand, cream, 0, -4.18, 2.83, 4.21, 3.41, 6.62, 0.85)
         box(hand, rust, 0, -4.18, 3.14, 4.28, 3.51, 1.17)
         child(hand, "flare", 0, 0, 3)
     else:
-        box(hand, iron, 0, -0.62, 3.61, 2.83, 2.58, 1.84)
-        for x in (-1, 0, 1):
-            box(hand, cream, x, -0.61, 4.47, 0.78, 1.82, 0.61)
+        fist(hand, -.61, 4.22)
         child(hand, "nano", 0, 0, 4.86)
 
 
@@ -155,17 +154,16 @@ def suit(role, scale):
     builder = role in ("prelate", "curate")
     legs(base, light)
     body = child(base, "torso", 0, 11.5, 0)
-    cuirass(body, "runner" if role == "thurifer" else role)
+    cuirass(body, role)
     box(body, iron, 0, 4.31, -2.64, 6.67, 6.59, 2.41)
-    chassis = "chime" if builder else "runner" if light else "cantor"
-    hand = child(body, "tool", shoulder(body, -1, chassis), 1.31, 0)
+    hand = child(body, "tool", shoulder(body, -1, role), 1.31, 0)
     if role == "lancet":
         rod(body, steel, (3.73, 7.21, 0), (7.18, 7.21, 0), 1.41)
         box(body, sand, 6.72, 3.93, 0, 3.86, 5.05, 3.87)
         box(body, cream, 6.72, 0, 0.81, 3.59, 3.72, 5.01, 0.81)
         gun = child(body, "gun", 7.14, 7.33, 0)
     else:
-        gun = child(body, "gun", shoulder(body, 1, chassis), 1.31, 0)
+        gun = child(body, "gun", shoulder(body, 1, role), 1.31, 0)
     if builder:
         gauntlet(gun, True)
         works(body, hand, role == "prelate")
