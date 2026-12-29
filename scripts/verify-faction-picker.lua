@@ -23,25 +23,31 @@ return function(first, second, paged)
     }
     VFS.Include("luaui/widgets/gui_factionpicker.lua", env)
     menu:Initialize()
-    menu:DrawScreen()
-    for _, name in ipairs({first, second}) do
-        assert(labels[name], "missing picker label " .. name)
-    end
-    local team = Spring.GetLocalTeamID()
-    local name = team == 0 and first or second
-    local x, y = unpack(labels[name])
-    assert(menu:MousePress(x, y, 1), "missed " .. name)
-    Spring.Echo("WR_FACTIONS clicked " .. name)
-
-    -- Exercise paging with seven entries without registering a third faction.
     local function drawPage()
         labels = {}
         env.widget:DrawScreen()
         for caption, pos in pairs(labels) do
-            if caption:find("Factions", 1, true) then return pos[1], pos[2] end
+            local pages = caption:match("Factions%s+%d+/(%d+)")
+            if pages then return pos[1], pos[2], tonumber(pages) end
         end
-        error("missing page control")
+        return nil, nil, 1
     end
+
+    -- A lobby with Legion and all extra factions may span multiple pages.
+    -- Start on the current page, then use the widget's own forward control.
+    local name = Spring.GetLocalTeamID() == 0 and first or second
+    local hx, hy, pages = drawPage()
+    for page = 2, pages do
+        if labels[name] then break end
+        assert(menu:MousePress(hx + 16, hy, 1), "missed page control")
+        drawPage()
+    end
+    assert(labels[name], "missing picker label " .. name)
+    local x, y = unpack(labels[name])
+    assert(menu:MousePress(x, y, 1), "missed " .. name)
+    Spring.Echo("WR_FACTIONS clicked " .. name)
+
+    -- Exercise both paging directions even when all real entries fit.
     api.GetTeamRulesParam = function(_, key)
         if key == "startUnit" then return UnitDefNames.armcom.id end
         if key == "validStartUnits" then
@@ -52,7 +58,8 @@ return function(first, second, paged)
     env.widget = {}
     VFS.Include("luaui/widgets/gui_factionpicker.lua", env)
     env.widget:Initialize()
-    local hx, hy = drawPage()
+    hx, hy = drawPage()
+    assert(hx, "missing page control")
     assert(not labels[paged.customParams.wr_faction], "last entry on first page")
     env.widget:MousePress(hx + 16, hy, 1)
     drawPage()
