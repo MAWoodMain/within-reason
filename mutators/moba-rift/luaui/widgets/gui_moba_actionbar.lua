@@ -1381,7 +1381,8 @@ function UI.drawAbilitiesSection(ctx)
 			UI.setCol(C.goldBright, 0.92)
 			glText(ab.lockText or "LOCKED", (tx1 + tx2) * 0.5, tileY1 + 12 * s, 7.6 * s, "cvo")
 		elseif ab.cdRem > 0.05 then
-			local duration = (ab.key == "Q" and ctx.cdQDuration) or (ab.key == "W" and ctx.cdWDuration) or 0
+			local duration = (ab.key == "Q" and ctx.cdQDuration) or (ab.key == "W" and ctx.cdWDuration)
+				or (ab.key == "R" and ctx.cdRDuration) or 0
 			local frac = mathMax(0.06, mathMin(1.0, ab.cdRem / (duration > 0 and duration / SIM_FPS or ab.cdTotal)))
 			local sweepY2 = tileY1 + 1 + (tileSize - 2) * frac
 			UI.setCol(C.cdOverlay, 0.50)
@@ -1982,6 +1983,7 @@ function widget:DrawScreen()
 		cdRFrame = teamNumParam(myTeamID, "moba_cd_r_frame", 0),
 		cdQDuration = teamNumParam(myTeamID, "moba_cd_q_duration", 0),
 		cdWDuration = teamNumParam(myTeamID, "moba_cd_w_duration", 0),
+		cdRDuration = teamNumParam(myTeamID, "moba_cd_r_duration", 0),
 		recallEndFrame = recallEndFrame,
 		sweeperEndFrame = teamNumParam(myTeamID, "moba_sweeper_end_frame", 0),
 		recalling = recallEndFrame > curFrame,

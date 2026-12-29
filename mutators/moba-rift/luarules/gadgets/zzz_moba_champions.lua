@@ -1285,6 +1285,10 @@ if gadgetHandler:IsSyncedCode() then
 					local okRf, rf = pcall(Spring.GetUnitWeaponState, comID, dgunSlot, "reloadFrame")
 					if okRf and type(rf) == "number" and rf > frame then
 						rEnd = math.floor(rf)
+						local reload = Spring.GetUnitWeaponState(comID, dgunSlot, "reloadTime")
+						if reload then
+							Spring.SetTeamRulesParam(tid, "moba_cd_r_duration", math.floor(reload * SIM_FPS + 0.5), PUBLIC_PARAM)
+						end
 					end
 				end
 			end

@@ -91,6 +91,9 @@ const match = `
       return ids
     end,
   }
+  local xpGrade, registered = 0.01, {}
+  Spring.SetExperienceGrade = function(step) xpGrade = step end
+  function gadgetHandler:RegisterAllowCommand(cmd) registered[cmd] = true end
   VFS.Include("luarules/gadgets/zzz_moba_champions.lua")
   gadget:Initialize()
   gadget:GameStart()
@@ -348,9 +351,34 @@ describe('MOBA champion abilities', () => {
     `);
   });
 
+  it('resets even small combat XP gains before BAR reapplies Marshal’s max HP', () => {
+    runLuaFixture(match + `
+      pick("marshal")
+      -- Recoil recomputes HP on every XP gain. The attributes gadget can
+      -- restore class HP at layer 1 only if a grade boundary was crossed.
+      local xp, maxHp, dirty = 0, 2508, false
+      local function setXp(id, nextXp)
+        assert(id == 11)
+        if math.floor(nextXp / xpGrade) ~= math.floor(xp / xpGrade) then
+          dirty = true
+          gadget:UnitExperience(id,1,1,nextXp,xp)
+        end
+        xp, maxHp = nextXp, 2200 * (1 + 2.5 * nextXp / (1 + nextXp))
+      end
+      Spring.SetUnitExperience = setXp
+      setXp(11, 0.00161215) -- measured Reprisal hit
+      assert(xp > 0 and maxHp < 2508)
+      gadget:UnitExperience(22,2,2,1,0) -- minion XP is untouched
+      advance(1)
+      assert(gadget:GetInfo().layer < 1 and xp == 0 and dirty)
+      near(2200 * modifier(11, "maxHealth"), 2508)
+    `);
+  });
+
   it('gates D-Gun, reports its reload and scales damage by level and target type', () => {
     runLuaFixture(match + `
       pick("reaper")
+      assert(registered[CMD.MANUALFIRE] and registered[CMD.MOVE])
       assert(not gadget:AllowCommand(11,1,1,CMD.MANUALFIRE))
       rules[1].moba_com_level = 4
       assert(gadget:AllowCommand(11,1,1,CMD.MANUALFIRE))
@@ -359,10 +387,10 @@ describe('MOBA champion abilities', () => {
       near(incoming(43,2),142*0.15)
       near(incoming(44,2),142*0.40)
       Spring.GetUnitWeaponState = function(id,slot,key)
-        if id == 11 and slot == 2 and key == "reloadFrame" then return 40 end
+        if id == 11 and slot == 2 then return key == "reloadFrame" and 40 or 18.03 end
       end
       advance(10)
-      assert(rules[1].moba_cd_r_frame == 40)
+      assert(rules[1].moba_cd_r_frame == 40 and rules[1].moba_cd_r_duration == 541)
       advance(30)
       assert(rules[1].moba_cd_r_frame == 0)
     `);

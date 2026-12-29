@@ -180,6 +180,8 @@ A full-featured 5v5 MOBA mutator (`mutators/moba-rift/`) built natively for Beyo
   <img src="docs/images/webui-moba-lobby.png" alt="Within Reason 5v5 Summoner's Rift MOBA Lobby with Blue and Red lane assignments" width="100%" />
 </p>
 
+With BAR and Rifted_V2 installed, run `npm run verify:moba` to exercise every class in isolated headless matches. To test specific champions, pass their IDs as in `npm run verify:moba -- reaper tempest marshal`. The verifier checks ability effects, progression, respawns, wards, and shop transactions in `.test-sandbox/moba/`.
+
 ### Key Gameplay Systems
 - **Seven champions** evolve from level 1 to 10. Each has its own model, passive stats, and two active abilities. All champions can place stealth wards with `E`, recall to the fountain with `B`, and fire the D-Gun with `R` from level 4.
 - **Clean MOBA Combat:** Commander death explosions and craters are disabled (`explodeas = ""`) and corpse reclaim gold is stripped so teamfights play cleanly without accidental map-wiping blasts.
