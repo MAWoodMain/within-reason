@@ -56,7 +56,7 @@ describe('Hell Raptors rooms', () => {
     const incompatible: Partial<CreateCustomRoomOptions>[] = [
       { isFfa: true },
       { tierStart: { tier: 't2', ecoScale: 1 } },
-      { enabledCustomUnits: ['zzz_column_marshal'] },
+      { enabledCustomUnits: ['zzz_column_marshal', 'zzz_dust_rebel'] },
       { startPosType: 0 },
       { allyTeams: [{ allyTeamId: 0, name: 'Other', startBox: east }] },
       { startBoxPresetIndex: 0 },

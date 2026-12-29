@@ -1,5 +1,6 @@
 import {
   CUSTOM_FACTIONS,
+  supportsExtraFactions,
   detectTdDomainCoverageWarnings,
   normalizeSiegeOptions,
   SKYFAIR_OPTIONS,
@@ -326,8 +327,15 @@ export class ModOptionsPanel {
     this.latestCanEdit = canEdit;
     this.latestIsHost = isHost;
 
+    const focusedId = document.activeElement?.id;
+    const restoreFactionFocus = () => {
+      if (focusedId?.startsWith('extra-faction-')) {
+        document.getElementById(focusedId)?.focus({ preventScroll: true });
+      }
+    };
     if (isSiegeRoom(state)) {
       this.renderSiegePanel(state, canEdit);
+      restoreFactionFocus();
       return;
     }
     this.siegePanelKey = '';
@@ -350,27 +358,33 @@ export class ModOptionsPanel {
 
     if (isGlasswakeRoom(state)) {
       this.closeCustomUnitsModal();
-      this.root.replaceChildren(glasswakeSettings(
+      const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+      const panel = glasswakeSettings(
         state.customLobby.modOptions,
-        !canEdit || isMatchStatusActive(state.matchStatus),
+        locked,
         (key, value) => this.scheduleOptionUpdate(key, value, 0),
-      ));
+      );
+      this.appendExtraFactions(panel, state.customLobby, locked);
+      this.root.replaceChildren(panel);
+      restoreFactionFocus();
       return;
     }
 
     const custom = state.customLobby;
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     if (custom.gameMode === 'scav') {
-      const focusedId = document.activeElement?.id;
       const panel = this.scavConfigurator.render(custom.modOptions, locked, (updates) => {
         this.props.onSetModOptions({ updates, presetName: null });
       });
-      const units = this.getAllCustomUnits().filter(u => !factionCommanders.has(u.id));
+      const available = this.getAllCustomUnits();
+      this.appendExtraFactions(panel, custom, locked, available);
+      const units = available.filter(u => !factionCommanders.has(u.id));
       if (units.length || custom.enabledCustomUnits?.length) {
         panel.append(this.renderCustomUnitsBar(custom, units, canEdit, locked));
       }
       panel.append(this.renderTierStartBar(custom, locked, canEdit));
       this.root.replaceChildren(panel);
+      restoreFactionFocus();
       // The server echoes settings after each change, including keyboard slider steps.
       if (focusedId?.startsWith('scav-')) {
         document.getElementById(focusedId)?.focus({ preventScroll: true });
@@ -383,7 +397,6 @@ export class ModOptionsPanel {
 
     const options = this.catalog?.options ?? [];
     const modifiedCount = countModifiedModOptions(options, custom.modOptions);
-    const focusedId = document.activeElement?.id;
     const prevScrollTop =
       typeof this.root.querySelector === 'function'
         ? (this.root.querySelector<HTMLElement>('.modopt-scroll-viewport')
@@ -433,64 +446,7 @@ export class ModOptionsPanel {
 
     // 0. Custom Units Bar
     const allCustomUnits = this.getAllCustomUnits();
-    const factions = CUSTOM_FACTIONS.filter(f => allCustomUnits.some(u => u.id === f.commander));
-    if (factions.length) {
-      const confirmed = this.getEnabledCustomUnitSet(custom);
-      const active = this.desiredUnits(custom);
-      const choices = el('div', {
-        className: 'cu-bar-groups extra-factions-choices',
-        attrs: {
-          role: 'group',
-          'aria-labelledby': 'extra-factions-heading',
-          ...(custom.tierStart ? { 'aria-describedby': 'extra-factions-hint' } : {}),
-        },
-      });
-      const saving = this.pendingUnits.some(ids =>
-        factions.some(f => ids.has(f.commander) !== confirmed.has(f.commander)),
-      );
-      const status = el('span', {
-        className: 'field-hint',
-        attrs: { role: 'status' },
-        text: saving ? 'Saving…' : '',
-      });
-      for (const faction of factions) {
-        const selected = active.has(faction.commander);
-        const disabled = locked || !this.props.onUpdateCustomConfig || (custom.tierStart && !selected);
-        const button = el('button', {
-          className: 'cu-bar-group-btn extra-faction-btn',
-          text: faction.name,
-          attrs: {
-            type: 'button',
-            id: `extra-faction-${faction.commander}`,
-            'aria-label': faction.name,
-            'aria-pressed': String(selected),
-            'data-state': selected ? 'On' : 'Off',
-            ...(disabled ? { disabled: '' } : {}),
-          },
-        });
-        button.addEventListener('click', () => {
-          if (disabled) return;
-          const next = toggleCustomUnitGroup(this.desiredUnits(custom), [faction.commander]);
-          const enabled = next.includes(faction.commander);
-          button.setAttribute('aria-pressed', String(enabled));
-          button.setAttribute('data-state', enabled ? 'On' : 'Off');
-          status.textContent = 'Saving…';
-          this.updateConfig({ enabledCustomUnits: next });
-        });
-        choices.append(button);
-      }
-      body.append(el('div', { className: 'custom-units-bar' },
-        el('div', { className: 'cu-bar-left' },
-          el('span', { className: 'cu-bar-title', text: 'Extra factions', attrs: { id: 'extra-factions-heading' } }),
-          choices,
-          status,
-          ...(custom.tierStart ? [el('span', {
-            className: 'field-hint extra-factions-hint', attrs: { id: 'extra-factions-hint' },
-            text: 'Turn off Tier Start to play extra factions.',
-          })] : []),
-        ),
-      ));
-    }
+    this.appendExtraFactions(body, custom, locked, allCustomUnits);
     if (
       allCustomUnits.length > 0 ||
       (custom.enabledCustomUnits?.length ?? 0) > 0 ||
@@ -534,9 +490,7 @@ export class ModOptionsPanel {
     details.append(summary, body);
     panel.append(details);
     this.root.append(panel);
-    if (focusedId?.startsWith('extra-faction-')) {
-      document.getElementById(focusedId)?.focus({ preventScroll: true });
-    }
+    restoreFactionFocus();
 
     if (prevScrollTop > 0 && typeof this.root.querySelector === 'function') {
       const viewport = this.root.querySelector<HTMLElement>(
@@ -647,18 +601,84 @@ export class ModOptionsPanel {
     }
   }
 
+  private appendExtraFactions(
+    body: HTMLElement, custom: CustomLobbyConfig, locked: boolean,
+    allCustomUnits = this.getAllCustomUnits(),
+  ): void {
+    const factions = CUSTOM_FACTIONS.filter(f => allCustomUnits.some(u => u.id === f.commander));
+    if (factions.length) {
+      const confirmed = this.getEnabledCustomUnitSet(custom);
+      const active = this.desiredUnits(custom);
+      const choices = el('div', {
+        className: 'cu-bar-groups extra-factions-choices',
+        attrs: {
+          role: 'group',
+          'aria-labelledby': 'extra-factions-heading',
+        },
+      });
+      const saving = this.pendingUnits.some(ids =>
+        factions.some(f => ids.has(f.commander) !== confirmed.has(f.commander)),
+      );
+      const status = el('span', {
+        className: 'field-hint',
+        attrs: { role: 'status' },
+        text: saving ? 'Saving…' : '',
+      });
+      for (const faction of factions) {
+        const selected = active.has(faction.commander);
+        const disabled = locked || !this.props.onUpdateCustomConfig;
+        const button = el('button', {
+          className: 'cu-bar-group-btn extra-faction-btn',
+          text: faction.name,
+          attrs: {
+            type: 'button',
+            id: `extra-faction-${faction.commander}`,
+            'aria-label': faction.name,
+            'aria-pressed': String(selected),
+            'data-state': selected ? 'On' : 'Off',
+            ...(disabled ? { disabled: '' } : {}),
+          },
+        });
+        button.addEventListener('click', () => {
+          if (disabled) return;
+          const next = toggleCustomUnitGroup(this.desiredUnits(custom), [faction.commander]);
+          const enabled = next.includes(faction.commander);
+          button.setAttribute('aria-pressed', String(enabled));
+          button.setAttribute('data-state', enabled ? 'On' : 'Off');
+          status.textContent = 'Saving…';
+          this.updateConfig({ enabledCustomUnits: next });
+        });
+        choices.append(button);
+      }
+      body.append(el('div', { className: 'custom-units-bar' },
+        el('div', { className: 'cu-bar-left' },
+          el('span', { className: 'cu-bar-title', text: 'Extra factions', attrs: { id: 'extra-factions-heading' } }),
+          choices,
+          status,
+          el('span', { className: 'field-hint', text: 'Choose your faction in game before pressing Ready.' }),
+        ),
+      ));
+    }
+  }
+
   private renderSiegePanel(state: RoomState, canEdit: boolean): void {
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     const options = normalizeSiegeOptions(state.customLobby!.modOptions);
     // Preserve focus and expanded sections across room updates and local edits.
-    const key = JSON.stringify([locked, options]);
+    const custom = state.customLobby!;
+    const available = this.getAllCustomUnits();
+    const keyFor = (values: typeof options) => JSON.stringify([
+      locked, values, available.map(u => u.id), custom.enabledCustomUnits, [...this.desiredUnits(custom)],
+      this.pendingUnits.length,
+    ]);
+    const key = keyFor(options);
     if (this.siegePanelKey === key) return;
     this.siegePanelKey = key;
     this.closeCustomUnitsModal();
 
     let previous = options;
     const controls = renderSiegeOptions(options, locked ? null : (values) => {
-      this.siegePanelKey = JSON.stringify([locked, values]);
+      this.siegePanelKey = keyFor(values);
       // Avoid overwriting concurrent edits to unrelated fields. A new preset replaces all rules.
       const updates = values.siege_preset === previous.siege_preset
         ? Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== previous[key]))
@@ -666,7 +686,7 @@ export class ModOptionsPanel {
       previous = values;
       if (Object.keys(updates).length) this.props.onSetModOptions({ updates });
     });
-    this.root.replaceChildren(el('section', {
+    const panel = el('section', {
       className: 'panel modoptions-panel siege-settings-panel',
       attrs: { 'aria-labelledby': 'modoptions-heading' },
     },
@@ -676,7 +696,9 @@ export class ModOptionsPanel {
         attrs: { id: 'modoptions-heading' },
       }),
       controls,
-    ));
+    );
+    this.appendExtraFactions(panel, custom, locked, available);
+    this.root.replaceChildren(panel);
   }
 
   private renderTdPanel(state: RoomState, canEdit: boolean): void {
@@ -1942,8 +1964,8 @@ export class ModOptionsPanel {
     const custom = state.customLobby;
     if (
       previous?.roomId !== state.roomId || !previous.customLobby ||
-      !custom || state.mode !== 'custom' || (custom.gameMode ?? 'standard') !== 'standard' ||
-      !canEdit || isMatchStatusActive(state.matchStatus) || custom.tierStart
+      !custom || state.mode !== 'custom' || !supportsExtraFactions(custom.gameMode) ||
+      !canEdit || isMatchStatusActive(state.matchStatus)
     ) {
       this.resetPendingUnits();
       return;
@@ -1981,7 +2003,7 @@ export class ModOptionsPanel {
   private updateConfig(patch: ModOptionsConfigUpdatePayload): void {
     if (!this.props.onUpdateCustomConfig) return;
     const custom = this.latestState?.customLobby;
-    if (patch.enabledCustomUnits && custom && (custom.gameMode ?? 'standard') === 'standard') {
+    if (patch.enabledCustomUnits && custom && supportsExtraFactions(custom.gameMode)) {
       this.pendingUnits.push(new Set(patch.enabledCustomUnits));
       window.clearTimeout(this.pendingUnitsTimer);
       this.pendingUnitsTimer = window.setTimeout(() => this.rollbackPendingUnits(), 15000);
@@ -2426,7 +2448,7 @@ export class ModOptionsPanel {
     const activeTier = activeTierStart?.tier ?? null;
     const currentScale =
       activeTierStart?.ecoScale ?? TIER_START_ECO_SCALE_DEFAULT;
-    const enabledUnits = Array.from(this.getEnabledCustomUnitSet(custom));
+    const enabledUnits = Array.from(this.desiredUnits(custom));
     const readiness = getTierStartReadiness(enabledUnits);
 
     const bar = el('div', {
@@ -2634,6 +2656,12 @@ export class ModOptionsPanel {
       );
 
       bar.append(scaleRow, previewEl);
+      if (enabledUnits.some(id => factionCommanders.has(id))) {
+        bar.append(el('p', {
+          className: 'field-hint',
+          text: 'The preview shows stock factions. Extra factions start with their own factories and builders. Reactor and storage counts vary by faction.',
+        }));
+      }
 
       if (activeTierStart.tier === 't3' && !readiness.hasAllCustomT3) {
         const t3HintRow = el('div', { className: 'tier-start-t3-hint-row' });
@@ -2641,8 +2669,8 @@ export class ModOptionsPanel {
           el('span', {
             className: 'tier-start-t3-hint',
             text: readiness.hasAnyCustomT3
-              ? 'Some custom T3 eco structures are disabled — missing roles fall back to stock BAR units.'
-              : 'Using stock BAR T3 eco (AFUS + Moho). Enable Custom T3 Eco for T3 Mex, Fusion & Nano Spire.',
+              ? 'Each faction supplies its own economy buildings for any missing T3 roles.'
+              : 'Using each faction’s economy buildings. Enable Custom T3 Eco for T3 Mex, Fusion & Nano Spire.',
           }),
         );
         if (canEdit) {

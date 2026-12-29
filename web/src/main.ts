@@ -934,10 +934,36 @@ export class LobbyApp {
         });
     }
 
-    // Both modes use the map catalog and built-in settings.
+    // 2. The unit catalog also supplies the faction switches in PvE.
+    if (this.mutatorCatalogLoaded) {
+      this.modOptionsPanel?.setMutatorCatalog(
+        filterUnitMutatorPacks(this.mutatorCatalog),
+      );
+      this.modOptionsPanel?.setCustomUnitsCatalog(this.customUnitsCatalog);
+    } else if (!this.mutatorCatalogLoading) {
+      this.mutatorCatalogLoading = true;
+      fetchMutatorCatalog()
+        .then((res) => {
+          this.mutatorCatalogLoading = false;
+          this.mutatorCatalogLoaded = true;
+          this.mutatorCatalog = Array.isArray(res.mutators) ? res.mutators : [];
+          const unitPacks = filterUnitMutatorPacks(this.mutatorCatalog);
+          this.customUnitsCatalog =
+            Array.isArray(res.units) && res.units.length > 0
+              ? res.units
+              : unitPacks.flatMap((pack) => pack.units ?? []);
+          this.modOptionsPanel?.setMutatorCatalog(unitPacks);
+          this.modOptionsPanel?.setCustomUnitsCatalog(this.customUnitsCatalog);
+        })
+        .catch(() => {
+          this.mutatorCatalogLoading = false;
+        });
+    }
+
+    // Both modes use built-in settings.
     if (isSiegeRoom(this.roomState) || isGlasswakeRoom(this.roomState)) return;
 
-    // 2. ModOptions
+    // 3. ModOptions
     const gt = gameType ?? '';
     if (this.modOptionsCache && this.modOptionsGameType === gt) {
       this.modOptionsPanel?.setCatalog(this.modOptionsCache);
@@ -966,7 +992,7 @@ export class LobbyApp {
         });
     }
 
-    // 3. Presets
+    // 4. Presets
     if (this.presetsCache) {
       this.modOptionsPanel?.setPresets(this.presetsCache);
     } else if (!this.presetsLoading) {
@@ -980,32 +1006,6 @@ export class LobbyApp {
         .catch(() => {
           this.presetsLoading = false;
           this.modOptionsPanel?.setPresets([]);
-        });
-    }
-
-    // 4. Custom Units & Mutators
-    if (this.mutatorCatalogLoaded) {
-      this.modOptionsPanel?.setMutatorCatalog(
-        filterUnitMutatorPacks(this.mutatorCatalog),
-      );
-      this.modOptionsPanel?.setCustomUnitsCatalog(this.customUnitsCatalog);
-    } else if (!this.mutatorCatalogLoading) {
-      this.mutatorCatalogLoading = true;
-      fetchMutatorCatalog()
-        .then((res) => {
-          this.mutatorCatalogLoading = false;
-          this.mutatorCatalogLoaded = true;
-          this.mutatorCatalog = Array.isArray(res.mutators) ? res.mutators : [];
-          const unitPacks = filterUnitMutatorPacks(this.mutatorCatalog);
-          this.customUnitsCatalog =
-            Array.isArray(res.units) && res.units.length > 0
-              ? res.units
-              : unitPacks.flatMap((pack) => pack.units ?? []);
-          this.modOptionsPanel?.setMutatorCatalog(unitPacks);
-          this.modOptionsPanel?.setCustomUnitsCatalog(this.customUnitsCatalog);
-        })
-        .catch(() => {
-          this.mutatorCatalogLoading = false;
         });
     }
   }

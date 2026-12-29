@@ -26,6 +26,8 @@ import {
   detectTdDomainCoverageWarnings,
   parseTdCsvList,
   SCAV_MODE_PACK_ID,
+  GLASSWAKE_MODE_PACK_ID,
+  SIEGE_MODE_PACK_ID,
   TD_BUILTIN_CREEPS,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
@@ -159,7 +161,7 @@ it.each([
   if (!votive) expect(sounds).toEqual([]);
   if (votive) {
     expect(standard.filter(u => u.id.startsWith('zzz_votive_'))).toEqual([
-      expect.objectContaining({ id: 'zzz_votive_commander', group: 'Factions', modes: ['standard'] }),
+      expect.objectContaining({ id: 'zzz_votive_commander', group: 'Factions', modes: ['standard', 'siege', 'glasswake', 'scav'] }),
     ]);
     const catalog = JSON.parse(read('language/en/zzz_within_reason_custom_units.json')).units;
     expect(catalog.names.zzz_votive_commander).toBe('High Cantor');
@@ -193,6 +195,33 @@ it.each([
     expect(options).not.toContain('zzz_dust_scorpion');
     expect(options).not.toContain('zzz_column_');
     expect(options).not.toContain('zzz_votive_');
+  }
+});
+
+it.each([
+  ['siege', SIEGE_MODE_PACK_ID],
+  ['glasswake', GLASSWAKE_MODE_PACK_ID],
+  ['scav', SCAV_MODE_PACK_ID],
+] as const)('keeps both factions private alongside the %s mode pack', (mode, pack) => {
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-factions-'));
+  cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+  const service = new MutatorService({ cacheDir });
+  const ids = ['zzz_column_marshal', 'zzz_votive_commander'];
+  const build = (units: string[]) => service.buildModeArchiveForGameType(pack, 'BAR test', 'room', units, mode);
+  const built = build(ids);
+  expect(build([...ids].reverse()).spec.sha256).toBe(built.spec.sha256);
+  expect(build([]).spec.sha256).not.toBe(built.spec.sha256);
+  const paths = execFileSync('unzip', ['-Z1', built.archivePath], { encoding: 'utf8' }).split('\n');
+  expect(paths).toEqual(expect.arrayContaining([
+    'gamedata/sidedata.lua', 'luarules/gadgets/zzz_wr_factions.lua', 'luaui/widgets/gui_factionpicker.lua',
+    'units/zzz_column_marshal.lua', 'units/zzz_votive_commander.lua', 'units/zzz_dust_rebel.lua',
+  ]));
+  expect(paths).not.toContain('luarules/gadgets/zzz_mutator_buildoptions.lua');
+  expect(paths.includes('luarules/gadgets/zzz_tier_start.lua')).toBe(mode === 'scav');
+  if (mode !== 'scav') {
+    expect(() => build([...ids, 'zzz_dust_rebel'])).toThrow(/not enabled/);
+    expect(() => service.buildModeArchiveForGameType(pack, 'BAR test', 'room', ['zzz_dust_rebel']))
+      .toThrow(/not enabled/);
   }
 });
 

@@ -1,12 +1,17 @@
+import { isFactionCommander } from './types.js';
 import type { BarMutatorUnitSummary, CustomGameMode, ModOptionSchema, ModOptionSection } from './types.js';
 
 export const SCAV_MODE_PACK_ID = 'scavenger-siege';
 
 export function isUnitEnabledForMode(
-  unit: Pick<BarMutatorUnitSummary, 'modes'>,
+  unit: Pick<BarMutatorUnitSummary, 'modes'> & { id?: string },
   gameMode: CustomGameMode,
 ): boolean {
   const modes = unit.modes ?? ['standard'];
+  // These modes allow complete factions only, never standalone unit additions.
+  if (gameMode === 'siege' || gameMode === 'glasswake') {
+    return !!unit.id && isFactionCommander(unit.id) && modes.includes(gameMode);
+  }
   return modes.includes(gameMode) || (gameMode === 'scav' && modes.includes('standard'));
 }
 

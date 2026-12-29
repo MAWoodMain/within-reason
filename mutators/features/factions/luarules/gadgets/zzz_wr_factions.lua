@@ -14,7 +14,7 @@ local function selectCommander(team, id)
 end
 
 function gadget:Initialize()
-    if Spring.GetGameFrame() > 0 or Spring.GetModOptions().zzz_tier_start_tier then return end
+    if Spring.GetGameFrame() > 0 then return end
     local added = {}
     for _, side in ipairs(Spring.GetSideData()) do
         local def = UnitDefNames[side.startUnit]

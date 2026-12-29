@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 01:47 UTC — Bring custom factions to co-op battles
+<!-- feature -->
+- Enable Dust Column and The Order of the Last Toll in Hell Raptors, Glasswake and Scavenger Siege. Pick your faction in game before pressing Ready.
+- In Standard and Scavenger Siege, both factions can start at T2, T3 or T4 with their own factories and builders. Sea starts are available at T2.
+
 ## 2026-12-29 01:08 UTC — The story of the Dust Column
 <!-- improvement -->
 - Follow the first convoy across Kharif and plan your first raid in the new illustrated Dust Column guide. Find it under Custom Factions in the project README.

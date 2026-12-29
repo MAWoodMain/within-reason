@@ -4,8 +4,8 @@
   "kind": "unit",
   "category": "experimental",
   "group": "Factions",
-  "description": "Choose the High Cantor in a Standard lobby with Tier Start off. Lead 92 units and buildings, including armored infantry, the Psionic Choir, cathedral ships and the giant walkers of the Basilica.",
+  "description": "Choose the High Cantor in the pregame faction picker. Lead 92 units and buildings, including armored infantry, the Psionic Choir, cathedral ships and the giant walkers of the Basilica.",
   "author": "Within Reason",
-  "modes": ["standard"],
+  "modes": ["standard", "siege", "glasswake", "scav"],
   "tags": ["faction", "commander", "votive"]
 }

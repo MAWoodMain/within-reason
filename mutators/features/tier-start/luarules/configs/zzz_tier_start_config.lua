@@ -735,6 +735,84 @@ Config.ECONOMY = {
 -- RUNTIME RESOLUTION HELPERS
 -- =============================================================================
 
+-- Custom factions use the live commander, since the lobby side can still be
+-- Armada after a pregame switch. Share the stock scale, placement and optional
+-- high-tier economy. Replace only the per-faction parts of each blueprint.
+Config.CUSTOM_COMMANDERS = {}
+
+local function registerFaction(key, commander, branches, land, water)
+	Config.CUSTOM_COMMANDERS[commander] = key
+	Config.FACTORIES[key] = {}
+	Config.CONSTRUCTORS[key] = {}
+	for branch, units in pairs(branches) do
+		Config.FACTORIES[key][branch] = {
+			t1 = { units[1] }, t2 = { units[2] }, t3 = { units[3] }, t4 = {},
+		}
+		Config.CONSTRUCTORS[key][branch] = {
+			t2 = { units.builder },
+			t3 = branch == "sea" and {} or { "zzz_eco_t3_constructor" },
+		}
+	end
+
+	for name, blueprint in pairs(Config.ECONOMY) do
+		local sea = name == "t2_water"
+		local eco = sea and water or land
+		for _, role in ipairs({ "mex", "power", "converter", "nano" }) do
+			for _, entry in ipairs(blueprint[role]) do
+				local choices = entry.units[1]
+				if type(choices) == "table" and choices.arm then
+					choices[key] = eco[role]
+					-- Match the output of the stock power tier with smaller
+					-- reactors. Underwater converters use the basic model.
+					local count
+					if role == "power" then
+						count = math.floor(entry.baseCount * entry.energyMake / eco.energyMake + 0.5)
+					elseif role == "converter" and sea then
+						count = eco.converters
+					end
+					if count then
+						entry.counts = entry.counts or {}
+						entry.counts[key] = count
+					end
+				end
+			end
+		end
+		-- Combined faction depots follow optional shared vaults and precede
+		-- separate stock metal and energy stores.
+		table.insert(blueprint.storage, {
+			units = { { [key] = eco.storage } }, role = "storage", water = sea,
+			baseCount = blueprint.metalStorage[1].baseCount, minCount = 1,
+		})
+	end
+end
+
+registerFaction("column", "zzz_column_marshal", {
+	bots = { "zzz_column_barracks", "zzz_column_arsenal", "zzz_column_foundry", builder = "zzz_column_engineer" },
+	vehicles = { "zzz_column_motor_pool", "zzz_column_arsenal", "zzz_column_foundry", builder = "zzz_column_engineer" },
+	air = { "zzz_column_airstrip", "zzz_column_aerodrome", "zzz_column_foundry", builder = "zzz_column_air_forge" },
+	sea = { "zzz_column_wharf", "zzz_column_drydock", builder = "zzz_column_sea_salvager" },
+}, {
+	mex = "zzz_column_base_moho", power = "zzz_column_base_reactor", energyMake = 750,
+	converter = "zzz_column_strat_bazaar", nano = "zzz_column_base_nano", storage = "zzz_column_base_depot",
+}, {
+	mex = "zzz_column_base_moho", power = "zzz_column_base_turbine", energyMake = 1000,
+	converter = "zzz_column_strat_still", converters = 8, storage = "zzz_column_base_depot",
+	nano = "armnanotcplat", -- The Column has no floating construction turret.
+})
+
+registerFaction("votive", "zzz_votive_commander", {
+	bots = { "zzz_votive_chapel", "zzz_votive_forge", "zzz_votive_basilica", builder = "zzz_votive_prelate" },
+	vehicles = { "zzz_votive_arsenal", "zzz_votive_forge", "zzz_votive_basilica", builder = "zzz_votive_prelate" },
+	air = { "zzz_votive_spire", "zzz_votive_aerie", "zzz_votive_basilica", builder = "zzz_votive_archon" },
+	sea = { "zzz_votive_dock", "zzz_votive_harbor", builder = "zzz_votive_bishop" },
+}, {
+	mex = "zzz_votive_moho", power = "zzz_votive_reactor", energyMake = 600,
+	converter = "zzz_votive_mint", nano = "zzz_votive_scribe", storage = "zzz_votive_vault",
+}, {
+	mex = "zzz_votive_moho", power = "zzz_votive_current", energyMake = 700,
+	converter = "zzz_votive_mill", converters = 8, nano = "zzz_votive_anchor", storage = "zzz_votive_font",
+})
+
 local function extractDefID(ud)
 	if type(ud) == "table" then
 		return ud.id
@@ -853,10 +931,11 @@ function Config.resolveEconomyEntry(entries, unitDefNames, faction, matchPowerId
 	return nil, nil, nil
 end
 
--- Detect faction ('arm' | 'cor' | 'leg') from a live commander's unitDef.name.
+-- Detect faction from a live commander's unitDef.name.
 function Config.detectFaction(commanderName)
 	if type(commanderName) == "string" then
 		local lower = string.lower(commanderName)
+		if Config.CUSTOM_COMMANDERS[lower] then return Config.CUSTOM_COMMANDERS[lower] end
 		for faction, prefix in pairs(Config.FACTION_PREFIXES) do
 			if string.sub(lower, 1, #prefix) == prefix then
 				return faction

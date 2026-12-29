@@ -4,8 +4,8 @@
   "kind": "unit",
   "category": "experimental",
   "group": "Factions",
-  "description": "Adds Dust Column to human faction choices in Standard games. Build a raiding force, improvised air wing, salvage fleet and heavy siege column. Leave the separate Dust Column unit group off for exclusive production.",
+  "description": "Choose the Dust Column Marshal in the pregame faction picker. Build a raiding force, improvised air wing, salvage fleet and heavy siege column. Leave the separate Dust Column unit group off for exclusive production.",
   "author": "Within Reason",
-  "modes": ["standard"],
+  "modes": ["standard", "siege", "glasswake", "scav"],
   "tags": ["faction", "commander", "dust"]
 }
