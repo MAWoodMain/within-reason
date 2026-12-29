@@ -33,11 +33,27 @@ local function setup(td)
 	assert(td.arena.width <= Game.mapSizeX and td.arena.height <= Game.mapSizeZ, "map size")
 	assert(not td.PlayerLane(0), "spectator authorization")
 	assert(not td.SendWaveNow() and not td.SetPrepMode("manual"), "manual prep")
+	local arena = td.arena
+	assert(rules("td_arena_grid") == arena.gridString, "truncated grid")
+	assert(rules("td_arena_lanes_json"):sub(-2) == "}}", "truncated routes")
+	local occupied = 0
+	for row = 1, arena.rows do
+		for col = 1, arena.cols do
+			local lane = td.LaneAt(td.GridToWorld(col-0.5, row-0.5))
+			if lane then occupied = occupied + 1 end
+			assert((lane ~= nil) == (arena.codes[row][col] ~= "."), "unowned tile")
+		end
+	end
+	assert(occupied == count * 140, "unexpected arena area")
 	for i, lane in ipairs(td.lanes) do
 		spawns[i] = {}
 		assert(td.PlayerLane(10 + i) == i and lane.metal == 2000, "lane ownership")
 		local path = td.arena.lanes[i]
-		local left, top = (i - 1) % 2 * 14, math.floor((i - 1) / 2) * 10
+		local prefix = "td_lane_" .. i .. "_"
+		local left = (rules(prefix .. "min_x") - arena.originX) / arena.tileSize
+		local top = (rules(prefix .. "min_z") - arena.originZ) / arena.tileSize
+		local x2, z2 = td.GridToWorld(left + 14, top + 10)
+		assert(rules(prefix .. "max_x") == x2 and rules(prefix .. "max_z") == z2, "lane bounds")
 		local pads = 0
 		for row = 1, 10 do
 			for col = 1, 14 do
@@ -101,11 +117,11 @@ local function setup(td)
 		td.SetLives(td.lanes[3], 0)
 	else
 		local before = td.lanes[1].metal
-		assert(not td.SendSabotage(1, 1, "raid") and not td.SendSabotage(1, 4, "unknown"), "invalid order")
-		assert(td.SendSabotage(1, 4, "raid") and not td.SendSabotage(1, 3, "raid"), "sender cap")
-		assert(td.SendSabotage(2, 4, "raid") and not td.SendSabotage(3, 4, "raid"), "receiver cap")
+		assert(not td.SendSabotage(1, 1, "raid") and not td.SendSabotage(1, count, "unknown"), "invalid order")
+		assert(td.SendSabotage(1, count, "raid") and not td.SendSabotage(1, 3, "raid"), "sender cap")
+		assert(td.SendSabotage(2, count, "raid") and not td.SendSabotage(3, count, "raid"), "receiver cap")
 		assert(td.lanes[1].metal == before - 60 and td.lanes[2].metal == 1940 and
-			td.lanes[3].metal == 2000 and td.lanes[4].metal == 2000, "sabotage spending")
+			td.lanes[3].metal == 2000 and td.lanes[count].metal == 2000, "sabotage spending")
 		for col = 5, 10 do
 			local bx, bz = td.GridToWorld(col + 0.5, 3.5)
 			assert(td.BuildTower(tower, bx, bz, 0, 1), "defender setup")
@@ -146,8 +162,8 @@ local function check(frame)
 		assert(td.lanes[2].metal == 2000 and not td.PlayerLane(13), "refund or elimination")
 		assert(not td.SendSabotage(2, 3, "raid"), "eliminated target")
 	end
-	if rules("td_state") == "WAVE_ACTIVE" and rules("td_wave") == 1 and #spawns[1] == 0 and count == 4 then
-		assert(rules("td_lane_4_enemies") == rules("td_lane_1_enemies") + 6, "queued raid count")
+	if rules("td_state") == "WAVE_ACTIVE" and rules("td_wave") == 1 and #spawns[1] == 0 and count >= 4 then
+		assert(rules("td_lane_" .. count .. "_enemies") == rules("td_lane_1_enemies") + 6, "queued raid count")
 	end
 	if count == 3 and rules("td_wave") == 1 then
 		local first, second = td.lanes[1], td.lanes[2]
@@ -207,7 +223,7 @@ local function check(frame)
 			local id = meta.laneId
 			local sender = Spring.GetUnitRulesParam(uid, "td_sabotage_sender") or 0
 			if sender > 0 then
-				assert(id == 4 and meta.bounty == 0, "raid lane or bounty")
+				assert(id == count and meta.bounty == 0, "raid lane or bounty")
 				raids = raids + 1
 			else
 				local _, maxHp = Spring.GetUnitHealth(uid)
@@ -237,8 +253,8 @@ local function check(frame)
 			assert(gap <= 30 and (count == 2 or gap == 30), "unexpected finish gap " .. gap)
 		else
 			assert(rules("td_state") == "VICTORY" and rules("td_winner_lane") == 1, "winner")
-			if count == 4 then
-				assert(raids == 6 and td.lanes[4].sabotageLeaks > 0, "raid leaks")
+			if count >= 4 then
+				assert(raids == 6 and td.lanes[count].sabotageLeaks > 0, "raid leaks")
 				assert(td.lanes[1].kills > 0 and td.lanes[2].kills == 0, "kill credit")
 			end
 		end

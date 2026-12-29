@@ -361,7 +361,7 @@ function requireTdVersusBuiltInUnits(unitIds: readonly string[] | undefined): vo
 function validateTdVersusSeats(slots: readonly SlotAssignment[], launching = false): void {
   const humans = slots.filter((slot) => slot.mode === 'human' && slot.claimedByMemberId !== null);
   if (humans.length > TD_VERSUS_MAX_PLAYERS || (launching && humans.length < TD_VERSUS_MIN_PLAYERS)) {
-    throw new RoomError('TD_VERSUS_PLAYER_COUNT', 'Tower Defense Versus requires 2–4 active players', 400);
+    throw new RoomError('TD_VERSUS_PLAYER_COUNT', `Tower Defense Versus requires ${TD_VERSUS_MIN_PLAYERS}–${TD_VERSUS_MAX_PLAYERS} active players`, 400);
   }
   if (slots.some((slot) => slot.mode === 'ai' || (slot.mode === 'human' && (slot.handicap ?? 0) !== 0))) {
     throw new RoomError('TD_LOCKED', 'Tower Defense Versus requires human defenders with zero resource bonus', 400);
@@ -4223,7 +4223,7 @@ export class RoomManager {
       if (!targetSlot) {
         requireScenarioSeat(custom, room.slots);
         if (isTdVersus(custom) && countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
-          throw new RoomError('TEAM_FULL', 'All four Versus lanes are occupied', 400);
+          throw new RoomError('TEAM_FULL', `All ${TD_VERSUS_MAX_PLAYERS} Versus lanes are occupied`, 400);
         }
         if (
           custom.gameMode === 'moba' &&
@@ -4282,7 +4282,7 @@ export class RoomManager {
       requireScenarioSeat(custom, room.slots);
       if (isTdVersus(custom)) {
         if (countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
-          throw new RoomError('TEAM_FULL', 'All four Versus lanes are occupied', 400);
+          throw new RoomError('TEAM_FULL', `All ${TD_VERSUS_MAX_PLAYERS} Versus lanes are occupied`, 400);
         }
         if ((targetSlot.handicap ?? 0) !== 0) {
           throw new RoomError('TD_LOCKED', 'Set resource bonus to zero before joining a Versus lane', 400);

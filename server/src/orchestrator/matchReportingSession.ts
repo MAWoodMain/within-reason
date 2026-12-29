@@ -2,7 +2,7 @@ import type { Settings, UserMetricsService } from '../metrics/userMetricsService
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GLASSWAKE_WAVES, isCustomGameMode } from '@within-reason/shared';
+import { GLASSWAKE_WAVES, TD_VERSUS_MAX_PLAYERS, isCustomGameMode } from '@within-reason/shared';
 
 import type {
   CustomGameMode,
@@ -597,14 +597,14 @@ export function parseLuaTelemetryMessage(
     snapshot.variant = 'versus';
     snapshot.sabotage = parsed.sabotage === true;
     const winnerLane = asNonNegInt(parsed.winnerLane);
-    if (winnerLane !== undefined && winnerLane <= 4) snapshot.winnerLane = winnerLane;
+    if (winnerLane !== undefined && winnerLane <= TD_VERSUS_MAX_PLAYERS) snapshot.winnerLane = winnerLane;
     if (Array.isArray(parsed.laneResults)) {
       snapshot.laneResults = [];
-      for (const row of parsed.laneResults.slice(0, 4)) {
+      for (const row of parsed.laneResults.slice(0, TD_VERSUS_MAX_PLAYERS)) {
         if (!isPlainObject(row)) continue;
         const lane = asNonNegInt(row.lane);
         const team = asNonNegInt(row.team);
-        if (!lane || lane > 4 || team === undefined ||
+        if (!lane || lane > TD_VERSUS_MAX_PLAYERS || team === undefined ||
             snapshot.laneResults.some((result) => result.lane === lane)) continue;
         snapshot.laneResults.push({
           lane,

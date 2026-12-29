@@ -1050,9 +1050,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       'td-skyfair-press',
       'td-skyfair-splits',
       'td-skyfair-no-aa',
-      'td-versus-2',
-      'td-versus-3',
-      'td-versus-4',
+      ...Array.from({ length: 15 }, (_, i) => `td-versus-${i + 2}`),
     ]);
   });
 

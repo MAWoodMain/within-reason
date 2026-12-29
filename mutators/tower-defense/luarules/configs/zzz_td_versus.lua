@@ -19,12 +19,13 @@ local function setLives(lane, value)
 end
 
 local function participants(td, opts)
+	local layouts = td.layouts or VFS.Include("luarules/configs/zzz_td_layouts.lua")
 	local lanes, byTeam = {}, {}
 	local mapping = tostring(opts.td_team_lanes or "")
 	for pair in (mapping .. ","):gmatch("([^,]*),") do
-		local team, id = pair:match("^(%d):(%d)$")
+		local team, id = pair:match("^(%d+):(%d+)$")
 		team, id = tonumber(team), tonumber(id)
-		if not team or team ~= #lanes or id ~= team + 1 or id > 4 then
+		if not team or team ~= #lanes or id ~= team + 1 or id > layouts.VERSUS_MAX_PLAYERS then
 			return nil, "Invalid team-to-lane mapping"
 		end
 		local _, _, _, _, _, ally = Spring.GetTeamInfo(team, false)
@@ -45,7 +46,7 @@ local function participants(td, opts)
 		lanes[id], byTeam[team] = lane, lane
 	end
 	if #lanes < 2 or td.creepTeam ~= #lanes or td.creepAllyTeam == td.playerAllyTeam then
-		return nil, "Expected two to four defenders and a separate creep team"
+		return nil, "Expected two to sixteen defenders and a separate creep team"
 	end
 	return lanes, byTeam
 end

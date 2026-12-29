@@ -54,7 +54,7 @@ const { resolveDefaultBarDataDir, resolveEngineDir } = await import(
 const { buildTdTweakDefs } = await import(
   pathToFileURL(path.join(serverDistRoot, 'rooms', 'tdTweakDefs.js')).href
 );
-const { PIER_MAP, SKYFAIR_OPTIONS, SKYFAIR_UNITS, SKYFAIR_TOWERS, TD_MAP_NAME, TD_MAP_FILE_NAME, TD_MODE_PACK_ID, TD_BUILTIN_TOWERS, TD_BUILTIN_CREEPS } =
+const { PIER_MAP, SKYFAIR_OPTIONS, SKYFAIR_UNITS, SKYFAIR_TOWERS, TD_MAP_NAME, TD_MAP_FILE_NAME, TD_MODE_PACK_ID, TD_BUILTIN_TOWERS, TD_BUILTIN_CREEPS, TD_VERSUS_MAX_PLAYERS } =
   await import(pathToFileURL(sharedDistTd).href);
 
 function resolveAssetCacheDir() {
@@ -3374,7 +3374,7 @@ async function main() {
           '',
           'Scenarios:',
           '  td-strategy        Opt-in controlled trial (see docs/TD_BALANCE_PLAN.md)',
-          '  td-versus          Two to four isolated lanes, elimination and sabotage [alias: versus]',
+          '  td-versus          Two to sixteen isolated lanes, elimination and sabotage [alias: versus]',
           '  td-evolutions      Evolve, fire and sell all 21 tower models [alias: evolutions]',
           '  td-mechanics        Core TD mechanics in real spring-headless [alias: mechanics]',
           '  td-balance-endless  Smart bot endless survival balance playtest [alias: balance, endless]',
@@ -3459,7 +3459,7 @@ async function main() {
     'td-skyfair-splits',
     'td-skyfair-no-aa',
   ];
-  const versusIds = ['td-versus-2', 'td-versus-3', 'td-versus-4'];
+  const versusIds = Array.from({ length: TD_VERSUS_MAX_PLAYERS - 1 }, (_, i) => `td-versus-${i + 2}`);
   const groupExpansions = {
     'td-versus': versusIds,
     'td-skyfair': skyfairCoreIds,
@@ -3565,7 +3565,7 @@ async function main() {
     if (id === 'td-strategy') {
       results.push(await runStrategy(env, trial));
     } else if (versusIds.includes(id)) {
-      results.push(await runVersusScenario(env, Number(id.at(-1))));
+      results.push(await runVersusScenario(env, Number(id.split('-').at(-1))));
     } else if (id === 'td-evolutions') {
       results.push(await runEvolutionScenario(env));
     } else if (id === 'td-mechanics') {

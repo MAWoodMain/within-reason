@@ -763,7 +763,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     expect(starts[0].customMutatorArchives).toHaveLength(1);
   });
 
-  it.each([2, 3, 4])('launches %i Versus defenders in stable seat order with an interleaved spectator', (count) => {
+  it.each(Array.from({ length: 15 }, (_, i) => i + 2))('launches %i Versus defenders in stable seat order with an interleaved spectator', (count) => {
     const rm = new RoomManager();
     cleanups.push(() => rm.dispose());
     const { roomId, state } = createVersusLobby(rm, { td_team_lanes: '1:4' });
@@ -804,7 +804,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     const rm = new RoomManager();
     cleanups.push(() => rm.dispose());
     const { roomId, memberId } = createVersusLobby(rm);
-    expect(() => rm.buildCustomLaunchPlan(roomId)).toThrow('requires 2–4 active players');
+    expect(() => rm.buildCustomLaunchPlan(roomId)).toThrow('requires 2–16 active players');
     expect(() => rm.setModOptions(roomId, memberId, { td_prep_mode: 'manual' })).toThrow(RoomError);
     expect(() => rm.setModOptions(roomId, memberId, { td_tower_evolutions: '2' })).toThrow('Tower evolutions');
     expect(() => rm.setModOptions(roomId, memberId, { td_wave_preset: 'quick_15' })).toThrow(RoomError);
@@ -826,30 +826,34 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     rm.setMemberConnected(roomId, third.memberId, false);
     expect(() => rm.buildCustomLaunchPlan(roomId)).toThrow('must be connected');
     rm.setMemberConnected(roomId, third.memberId, true);
-    const fifth = rm.joinRoom(roomId, '', 'Fifth');
-    expect(fifth.joinedAsSpectator).toBe(true);
-    expect(() => rm.moveToTeam(roomId, fifth.memberId, 0)).toThrow('All four Versus lanes are occupied');
+    for (let i = 5; i <= 16; i++) {
+      const defender = rm.joinRoom(roomId, '', `Defender ${i}`);
+      rm.setMemberConnected(roomId, defender.memberId, true);
+    }
+    const overflow = rm.joinRoom(roomId, '', 'Overflow');
+    expect(overflow.joinedAsSpectator).toBe(true);
+    expect(() => rm.moveToTeam(roomId, overflow.memberId, 0)).toThrow('All 16 Versus lanes are occupied');
     expect(rm.buildCustomLaunchPlan(roomId).customScriptInput.modOptions).toMatchObject({
-      td_team_lanes: '0:1,1:2,2:3,3:4', td_sabotage: '1',
+      td_team_lanes: Array.from({ length: 16 }, (_, i) => `${i}:${i + 1}`).join(','), td_sabotage: '1',
     });
     rm.updateMatchStatus(roomId, 'WAITING_FOR_CLIENTS');
     expect(() => rm.setModOptions(roomId, memberId, { td_sabotage: '0' })).toThrow(RoomError);
-    expect(() => rm.moveToTeam(roomId, fifth.memberId, 0)).toThrow(RoomError);
-    rm.leaveRoom(roomId, fifth.memberId);
+    expect(() => rm.moveToTeam(roomId, overflow.memberId, 0)).toThrow(RoomError);
+    rm.leaveRoom(roomId, overflow.memberId);
     rm.kickMember(roomId, memberId, editor.memberId);
     const late = rm.joinRoom(roomId, '', 'Late viewer');
     expect(late.joinedAsSpectator).toBe(true);
-    expect(late.liveSpectatorAuth?.playerNum).toBe(5);
+    expect(late.liveSpectatorAuth?.playerNum).toBe(17);
     expect(late.state.members.find((member) => member.memberId === fourth.memberId)?.claimedPlayerNum).toBe(3);
   });
 
-  it('leaves a five-player Co-op lobby intact when a Versus switch is rejected', () => {
+  it('leaves a 17-player Co-op lobby intact when a Versus switch is rejected', () => {
     const rm = new RoomManager();
     cleanups.push(() => rm.dispose());
     const { roomId, memberId } = createVersusLobby(rm, { td_variant: 'coop', td_sabotage: '1' });
-    for (let i = 1; i < 5; i += 1) rm.joinRoom(roomId, '', `Defender ${i}`);
+    for (let i = 1; i < 17; i += 1) rm.joinRoom(roomId, '', `Defender ${i}`);
     const before = rm.getRoomState(roomId);
-    expect(() => rm.setModOptions(roomId, memberId, { td_variant: 'versus' })).toThrow('requires 2–4 active players');
+    expect(() => rm.setModOptions(roomId, memberId, { td_variant: 'versus' })).toThrow('requires 2–16 active players');
     expect(rm.getRoomState(roomId)).toEqual(before);
     const launch = rm.buildCustomLaunchPlan(roomId).customScriptInput;
     expect(launch.modOptions.td_sabotage).toBe('0');
