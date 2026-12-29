@@ -249,6 +249,9 @@ function applyTdRules(
     throw new RoomError('TD_LOCKED', 'Tower Defense variant must be Co-op or Versus', 400);
   }
   options.td_variant ??= 'coop';
+  if (options.td_tower_evolutions !== undefined && !['0', '1'].includes(options.td_tower_evolutions)) {
+    throw new RoomError('INVALID_MOD_OPTION', 'Tower evolutions must be on (1) or off (0)', 400);
+  }
   options.td_sabotage = options.td_variant === 'versus' && options.td_sabotage === '1' ? '1' : '0';
   options.deathmode = 'neverend';
   options.td_mode = '1';

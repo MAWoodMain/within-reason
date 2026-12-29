@@ -7,6 +7,11 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - All 92 Order of the Last Toll units and buildings have new models and build icons. Look for the gold bells on armored suits, the Choir’s glowing tuning forks and the vaulted halls of the Basilica.
 - Hear the High Cantor’s command bell, the answering ring of powered armor and distinct weapon sounds from the Husher to the Carillon.
 
+## 2026-12-29 00:46 UTC — New looks for evolved towers
+<!-- improvement -->
+- All 21 Classic and Skyfair towers now change appearance when you evolve them. Look for Shrapnel Storm’s four flak barrels, Starbreaker’s armored laser and Festival Lights’ spinning lanterns.
+- Evolved towers get their own portraits. Your tower stays selected as it changes form.
+
 ## 2026-12-29 00:42 UTC — MOBA team fights and tower pushes
 <!-- balance -->
 - Juggernaut has less reach, damage and regeneration. Reaper and Marshal gain health and reach. Cull and Icefall cover more ground.
@@ -14,12 +19,25 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Bots respect fog of war and push alongside healthy siege minions. Turrets stop healing between attacks and release targets when their attention expires. Waves keep gaining strength past 30 minutes.
 - Check your respawn timer while shopping. The HUD shows spendable mana and more accurate objective timers, skips duplicate tower alerts and shows victory right away. Spectators can browse the shop with P.
 
+## 2026-12-29 00:40 UTC — Dust Column and Order ground battles
+<!-- balance -->
+- Dust Column Scorpions have more health and hit harder. Angry Mobs have more health and can open fire from farther away.
+- The Iron Caravan has more health, stronger cannons and a longer-reaching autocannon. Its main guns still deal the same damage to commanders.
+- The Order’s Cantors deal slightly less damage per shot, giving opponents more time to close the gap against large groups.
+- The Scorpion and Angry Mob changes also apply when hosts share those units with other armies.
+
 ## 2026-12-29 00:31 UTC — A new Fountain Shop for MOBA
 <!-- feature -->
 - Press P to browse 16 illustrated items. Filter by category, see your champion's recommended gear or right-click an item to pin it for comparison.
 - Ember Lance adds burst damage against commanders, Aegis Shield protects you at low health and Storm Prism boosts damaging Q and W spells.
 - Vector Jets improve movement and turning, Field Kit repairs you in combat, Signal Array boosts vision and mana recovery, and Chrono Drive speeds up attacks and abilities.
 - See what you own, how much gold you need and what each item sells for. The shop and action bar now confirm sales and guard against accidental double-clicks.
+
+## 2026-12-29 00:28 UTC — Evolve your Tower Defense towers
+<!-- feature -->
+- Higher ranks now give bigger upgrades. At rank 10, weapons deal four times their starting damage, and Sensor Beacon and Lantern House reveal stealth across a wider area.
+- Each of the 21 Classic and Skyfair towers has a special evolution. Hover over a tower in the build menu or select one to see its effect and price. At rank 10, click Evolve or press E to buy it for twice the original build cost.
+- Evolutions are on by default in Co-op and Versus. You can turn them off in the lobby and keep the stronger ranks.
 
 ## 2026-12-29 00:17 UTC — Three new MOBA champions
 <!-- feature -->

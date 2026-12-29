@@ -34,7 +34,7 @@ arm(cantor, {
     weaponvelocity = 620, sprayangle = 460, burst = 3, burstrate = 0.1, gravityaffected = true,
     areaofeffect = 18, edgeeffectiveness = 0.2, impulsefactor = 0.1,
     explosiongenerator = "custom:plasmahit-small", soundstart = "zzz_votive_pulse",
-    damage = { default = 48, vtol = 0, subs = 0 },
+    damage = { default = 45, vtol = 0, subs = 0 },
 }, "SURFACE")
 
 local chime = infantry("chime", 1, "aa", {

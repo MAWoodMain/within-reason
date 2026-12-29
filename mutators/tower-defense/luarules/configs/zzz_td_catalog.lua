@@ -254,7 +254,7 @@ local BUILTIN_TOWERS = {
 		sellRefundRatio = DEFAULT_SELL_REFUND_RATIO,
 		isSensor = true,
 		detectorRadius = 650,
-		description = "True-sight detector tower revealing cloaked Stealth creeps within 650 elmos.",
+		description = "Reveals cloaked creeps within 650 elmos. Ranks extend range.",
 	},
 }
 

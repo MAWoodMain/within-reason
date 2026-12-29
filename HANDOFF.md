@@ -8,10 +8,12 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 - The [Order of the Last Toll art and audio guide](mutators/units/zzz_votive_commander/README.md#artwork) covers the 92 models, the Blender scene builder and the 30 sound effects. Regenerate the game assets from the faction’s Python sources. The studio scenes and contact sheets stay outside match downloads.
 - The [web lobby](README.md#-seven-ways-to-play) supports Standard, Hell Raptors, Glasswake, Scavenger Siege, Co-op and Versus Tower Defense, MOBA and replay resume. The [special features table](README.md#special-features) links to player instructions for custom factions, Tier Start, map planning and other tools. Preparing rooms share a configurable pool of dedicated servers. Occupied lobbies warn after 25 idle minutes and close after 30 outside gameplay.
+- Tower Defense has [stronger ranks and 21 tower evolutions](docs/TD_EVOLUTIONS.md). The lobby enables evolutions by default. Turning them off leaves the rank bonuses in place. Each built-in evolution swaps to an articulated model. See the [Blender workflow](scripts/td_evolutions/README.md) for the assets and portraits.
 - Online players sign in by email. **Can host** and **Admin** are independent grants. See [account setup](docs/UNRAID_DEPLOY.md#player-accounts-and-email-sign-in) and [privacy notices](docs/PRIVACY_NOTICES.md).
 - Players can use the lightweight launcher or [Desktop](docs/DESKTOP.md) on Windows and Linux. Desktop also supports offline skirmishes, Tower Defense, LAN duels and local replay playback. Website releases support [signed updates](docs/DESKTOP_UPDATES.md).
 - The archive defaults to a 10 GiB rolling budget. Logs, scripts and feedback expire after 90 days even on pinned matches. [Account deletion](docs/REPLAY_ACCOUNT_DELETION.md) can mask or quarantine linked recordings. SQLite gameplay metrics survive ordinary archive eviction.
 - Use the [restricted diagnostic summary](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) for machine analysis. Keep raw archives, player logs and admin credentials in the human operator environment.
+- The [Standard faction balance plan](docs/NORMAL_FACTION_BALANCE.md) covers paired Recoil campaigns, combat measurements and the separate resampling model.
 - See [AGENTS.md](AGENTS.md) for shared checkout rules, isolated worktrees, verification and cleanup. Dated plans and the milestone checklist below record earlier work.
 
 ---

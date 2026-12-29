@@ -141,6 +141,8 @@ Both modes use Full Metal Plate 1.7, normal starting resources and commander dea
 - `--barb` puts the Order's scripted ground opening up against the installed stable Legion BARb. The opponent must produce a factory and armed mobile units.
 - `--campaign` runs two scripted commanders. Each builds an air plant, construction aircraft, advanced air plant, fighters and bombers. They attack at 9:30 and every 150 seconds thereafter, adding ground forces from 11:30. Each side must complete fighters and bombers. The log gives production and loss counts in fighter, bomber, tank order. Use `--ajax` to replace Venators with Ajax fighters and `--reverse` to swap starting positions. Add `--late` to hold the first attack until 11:00, allowing more aircraft to finish.
 
+See the [Standard faction trials](../../../docs/NORMAL_FACTION_BALANCE.md) for the latest ground changes. The observations below predate the reduction from 48 to 45 damage per Cantor shot.
+
 ### Balance observations
 
 Recoil 2026.09.03 with BAR test-32317-cc6cdd6, December 2026. Each comparison uses the same scenario before and after tuning. Target selection and missile hits can vary between runs.

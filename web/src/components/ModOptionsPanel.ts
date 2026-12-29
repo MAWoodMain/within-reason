@@ -3,6 +3,7 @@ import {
   detectTdDomainCoverageWarnings,
   normalizeSiegeOptions,
   SKYFAIR_OPTIONS,
+  SKYFAIR_TOWERS,
   SKYFAIR_UNITS,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
@@ -701,7 +702,7 @@ export class ModOptionsPanel {
       const play = el('button', {
         className: 'btn btn-primary btn-xs',
         text: 'Play Skyfair',
-        attrs: { type: 'button', title: 'Six defenses, twelve floats and Quick 15 on Whaletail Pier' },
+        attrs: { type: 'button', title: `${SKYFAIR_TOWERS.length} defenses, twelve floats and Quick 15 on Whaletail Pier` },
       });
       play.addEventListener('click', () => {
         this.props.onSetModOptions({ updates: { ...SKYFAIR_OPTIONS } });
@@ -727,6 +728,7 @@ export class ModOptionsPanel {
             td_creep_pack: TD_DEFAULT_MOD_OPTIONS.td_creep_pack,
             td_domains: TD_DEFAULT_MOD_OPTIONS.td_domains,
             td_enabled_towers: TD_DEFAULT_MOD_OPTIONS.td_enabled_towers,
+            td_tower_evolutions: TD_DEFAULT_MOD_OPTIONS.td_tower_evolutions,
             ...(versus ? TD_VERSUS_LOCKED_OPTIONS : {}),
             ...(versus && this.latestIsHost ? { td_sabotage: '0' } : {}),
           },
@@ -829,6 +831,17 @@ export class ModOptionsPanel {
         },
       ),
     );
+
+    settingsGrid.append(this.buildTdSelectCard(
+      'td_tower_evolutions',
+      'Tower Evolutions',
+      'Spend metal at max rank to unlock a special upgrade for each tower.',
+      modOptions.td_tower_evolutions ?? TD_DEFAULT_MOD_OPTIONS.td_tower_evolutions,
+      TD_DEFAULT_MOD_OPTIONS.td_tower_evolutions,
+      [{ key: '1', label: 'On' }, { key: '0', label: 'Off' }],
+      locked,
+      (value) => this.scheduleOptionUpdate('td_tower_evolutions', value, 0),
+    ));
 
     const startMetalVal =
       modOptions.td_start_metal ?? TD_DEFAULT_MOD_OPTIONS.td_start_metal;
@@ -1095,6 +1108,7 @@ export class ModOptionsPanel {
         ),
         selectAllBtn,
       ),
+      el('p', { className: 'field-hint', text: 'Higher ranks boost damage up to 4× or extend detection range, even with evolutions off.' }),
     );
 
     const categoriesWrap = el('div', { className: 'td-tower-categories' });

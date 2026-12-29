@@ -338,6 +338,7 @@ export const TD_BUILTIN_TOWER_IDS: readonly string[] = TD_BUILTIN_TOWERS.map(
 export const TD_PANEL_SETTING_KEYS: readonly string[] = [
   'td_variant',
   'td_sabotage',
+  'td_tower_evolutions',
   'td_layout',
   'td_wave_preset',
   'td_difficulty',

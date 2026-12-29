@@ -6,10 +6,13 @@ function gadget:GetInfo()
 end
 
 local fps = Game.gameSpeed
-local deadline = 1850 * fps
+local deadline = (arenaSeed and 8000 or 1850) * fps
 if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(frame)
-        if frame == 1 then Spring.SendCommands("setminspeed 20", "setmaxspeed 20") end
+        if frame == 1 then
+            local speed = arenaSeed and 80 or 20
+            Spring.SendCommands("setminspeed "..speed, "setmaxspeed "..speed)
+        end
         if frame >= deadline or Spring.GetGameRulesParam("wr_matchups_done") then
             Spring.SendCommands("quitforce")
         end
@@ -47,11 +50,27 @@ local groups = {
     },
 }
 
+-- Keep the original Order-only benchmark and add the other six pairings in
+-- batches of three. Roster indices follow the rows above, starting with Order.
+local names = {"order", "dust", "armada", "cortex", "legion"}
+local batches = {{{1,2},{1,3},{1,4},{1,5}}}
+if arenaSeed then
+    batches[2] = {{2,3},{2,4},{2,5}}
+    batches[3] = {{3,4},{3,5},{4,5}}
+    -- A stray long-range shot can cross the entire map into another
+    -- formation along the firing axis. Give the last two groups the
+    -- full map width. Still reject any damage between adjacent lanes.
+    for i = #groups, 4, -1 do
+        table.insert(groups, i+1, {table.remove(groups[i])})
+    end
+end
 local waves = {}
 for _, group in ipairs(groups) do
     for _, long in ipairs({false, true}) do
         for _, sign in ipairs({1, -1}) do
-            waves[#waves+1] = {group=group, long=long, sign=sign}
+            for _,batch in ipairs(batches) do
+                waves[#waves+1] = {group=group, long=long, sign=sign, batch=batch}
+            end
         end
     end
 end
@@ -59,11 +78,11 @@ end
 local members, lanes, terrain = {}, {}, {}
 local margins = {}
 local wave, scored, nextWave, begin, crossHit = 0, 0, 5 * fps
-local function deploy(lane, team, list, direction, gap, spacing)
+local function deploy(lane, team, faction, list, direction, gap, spacing)
     local side = {lane=lane, cost=0, units={}}
     local rank = 0
     for i=1,#list,2 do
-        local name = (team == 0 and "zzz_votive_" or "") .. list[i]
+        local name = (faction == 1 and "zzz_votive_" or "") .. list[i]
         local def = assert(UnitDefNames[name], name)
         local left = list[i+1]
         while left > 0 do
@@ -117,13 +136,22 @@ local function setup(frame)
     for row, list in ipairs(w.group) do
         local heavy = tonumber(UnitDefNames["zzz_votive_" .. list[2][1]].customParams.techlevel) == 3
         local gap = heavy and (w.long and 1450 or 450) or (w.long and 850 or 230)
-        for i, opponent in ipairs(opponents) do
-            local lane = {gap=gap, heavy=heavy, formation=list[1], opponent=i, label=list[1].." "..opponent,
-                x=Game.mapSizeX * (row-0.5) / #w.group, z=Game.mapSizeZ * (i-0.5) / 4}
-            local step = heavy and 116 or 64
-            lane.a = deploy(lane, 0, list[2], w.sign, gap, step)
-            lane.b = deploy(lane, 1, list[2+i], -w.sign, gap, step)
-            assert(math.abs(lane.a.cost / lane.b.cost - 1) <= 0.065, lane.label.." budget "..lane.a.cost.."/"..lane.b.cost)
+        local step = heavy and 116 or 64
+        if arenaSeed then
+            gap = gap + (arenaSeed % 9 - 4) * 16
+            step = step + (arenaSeed % 5) * 6
+        end
+        for i, pair in ipairs(w.batch) do
+            local a,b = unpack(pair)
+            local lane = {gap=gap, heavy=heavy, formation=list[1], opponent=i, label=list[1].." "..opponents[b-1],
+                x=Game.mapSizeX * (row-0.5) / #w.group, z=Game.mapSizeZ * (i-0.5) / #w.batch}
+            lane.a = deploy(lane, 0, a, list[1+a], w.sign, gap, step)
+            lane.b = deploy(lane, 1, b, list[1+b], -w.sign, gap, step)
+            local ratio = lane.a.cost / lane.b.cost
+            -- Each original cost is within 6.5% of Order. Comparing two
+            -- rounded armies directly may compound those differences.
+            assert(math.abs(ratio - 1) <= (arenaSeed and 0.14 or 0.065),
+                lane.label.." budget "..lane.a.cost.."/"..lane.b.cost)
             lanes[#lanes+1] = lane
         end
     end
@@ -154,11 +182,18 @@ local function record(lane, frame)
     end
     if not lane.stop or frame < lane.stop + 3*fps then return end
     assert(a.first or b.first, "no hits "..lane.label)
-    Spring.Echo(string.format("WR_FACTIONS ground %s gap=%d dir=%d metal=%d/%d left=%.1f/%.1f margin=%+.1f time=%.1f beamTicks=%d",
-        lane.label,lane.gap,w.sign,a.cost,b.cost,va,vb,va-vb,(lane.stop-begin)/fps,a.beamHits or 0))
-    local row = margins[lane.formation] or {}
-    row[lane.opponent] = (row[lane.opponent] or 0) + (va - vb) / 4
-    margins[lane.formation] = row
+    if arenaSeed then
+        local pair = w.batch[lane.opponent]
+        Spring.Echo(string.format("WR_FACTIONS arena a=%s b=%s comp=%s budget=%d gap=%d dir=%d costA=%d costB=%d leftA=%.5f leftB=%.5f seed=%d time=%.2f",
+            names[pair[1]], names[pair[2]], lane.formation, math.floor((a.cost+b.cost)/2+0.5), lane.gap,
+            w.sign,a.cost,b.cost,va/100,vb/100,arenaSeed,(lane.stop-begin)/fps))
+    else
+        Spring.Echo(string.format("WR_FACTIONS ground %s gap=%d dir=%d metal=%d/%d left=%.1f/%.1f margin=%+.1f time=%.1f beamTicks=%d",
+            lane.label,lane.gap,w.sign,a.cost,b.cost,va,vb,va-vb,(lane.stop-begin)/fps,a.beamHits or 0))
+        local row = margins[lane.formation] or {}
+        row[lane.opponent] = (row[lane.opponent] or 0) + (va - vb) / 4
+        margins[lane.formation] = row
+    end
     lane.done, scored = true, scored+1
     for _,side in ipairs({a,b}) do
         for _,u in ipairs(side.units) do
@@ -189,6 +224,10 @@ local function run(frame)
         end
         if done then
             if wave == #waves then
+                if arenaSeed then
+                    assert(scored == 640, "missing arena trials")
+                    return true
+                end
                 assert(scored == 256, "missing trials")
                 for _,group in ipairs(groups) do
                     for _,list in ipairs(group) do

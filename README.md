@@ -70,6 +70,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **💾 [Server presets](#server-presets)** | Save the map, start zones, bots, game rules and custom units together for the next lobby. |
 | **⏪ [Replay resume](#time-travel-replay-resume)** | Take control of a recorded game at a chosen moment, with friends or bots filling the commander slots. |
 | **🆘 [PvE support](#solo-and-co-op-pve)** | Spend personal support charges in [Hell Raptors](#hell-raptors), vote between waves in [Glasswake](#glasswake) or earn shared salvage in [Scavenger Siege](#scavenger-siege). |
+| **🌟 [Tower evolutions](docs/TD_EVOLUTIONS.md)** | Preview a tower’s special upgrade in the build menu, then unlock a new ability and a unique model at rank 10. |
 | **💥 [Tower Defense sabotage](#tower-defense-versus)** | Spend metal between waves to send extra enemies down a rival’s lane. |
 | **📊 [Match history](#match-history)** | Browse games you played or watched on this server and inspect scoreboards and charts by mode. |
 | **💬 [In-game reports](#in-game-reports)** | Send feedback from the battlefield with match context attached. |
@@ -203,6 +204,8 @@ Choose **Tower Defense** when creating a lobby. Start with **Co-op** to share me
 </p>
 
 **Building in any TD mode.** Select a tower and click to place one, or drag horizontally or vertically to preview a row. Green spaces are ready to build. Red spaces are blocked or over budget. Check the cost above the tower bar, then release to build from the starting end. Hold **Shift** to keep the tower selected or press **Esc** to cancel.
+
+**Evolving a tower.** At rank 10, combat towers deal four times their starting damage and detectors cover a wider area. Select a max-rank tower and choose **Evolve** to unlock its special upgrade for twice its original build cost. [Compare all 21 evolutions](docs/TD_EVOLUTIONS.md). Evolutions are on by default in Co-op and Versus.
 
 ### Co-op · Make every shot count
 
@@ -535,6 +538,7 @@ npm run verify:telemetry
 | Guide | Description |
 | :--- | :--- |
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
+| **[Testing faction balance](docs/NORMAL_FACTION_BALANCE.md)** | Compare custom and stock armies in mirrored Standard openings, combat trials and scripted matches. |
 | **[Adding a playable faction](docs/CUSTOM_FACTION_AGENT_GUIDE.md)** | Register a commander, build a private roster and test multiple factions together. |
 | **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |
 | **[Match diagnostics](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md)** | Restricted reports, archive retention and player metrics |

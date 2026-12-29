@@ -366,8 +366,36 @@ describe('Tower Defense Web Lobby UI', () => {
         ...TD_VERSUS_LOCKED_OPTIONS,
         td_variant: 'versus',
         td_sabotage: allowSabotage ? '1' : '0',
+        td_tower_evolutions: '1',
       },
     });
+  });
+
+  it('defaults tower evolutions on and lets lobby editors disable and reset them before play', () => {
+    const { root } = createFakeDom();
+    const changes: Array<Record<string, string | null>> = [];
+    const panel = new ModOptionsPanel(root, {
+      onSetModOptions: ({ updates }) => changes.push(updates),
+      onUpdateCustomConfig: () => {},
+    });
+    const control = () => findNodes(root, (node) => node.attrs.id === 'td-opt-td_tower_evolutions')[0];
+    const state = makeTdState();
+    delete state.customLobby!.modOptions.td_tower_evolutions;
+    panel.render(state, true, false);
+    expect(control().value).toBe('1');
+    control().value = '0';
+    control().dispatch('change');
+    expect(changes).toEqual([{ td_tower_evolutions: '0' }]);
+
+    const off = { td_tower_evolutions: '0' };
+    panel.render(makeTdState({}, off), true, false);
+    expect(control().value).toBe('0');
+    expect(collectAllText(root)).toContain('1 Modified');
+    findNodes(root, (node) => node.classList.contains('td-reset-defaults-btn'))[0].click();
+    expect(changes.at(-1)?.td_tower_evolutions).toBe('1');
+    panel.render(makeTdState({ matchStatus: 'LIVE' }, off), true, true);
+    expect(control().attrs.disabled).toBe('');
+    panel.destroy();
   });
 
   it('displays Versus rules and locks sabotage for editors and in-game hosts', () => {
@@ -433,7 +461,7 @@ describe('Tower Defense Web Lobby UI', () => {
     const [, init] = fetchSpy.mock.calls[0];
     expect(JSON.parse(String(init?.body))).toMatchObject({
       mapName: tdMapForLayout('whaletail_pier').name,
-      modOptions: { td_layout: 'whaletail_pier', td_creep_pack: 'skyfair' },
+      modOptions: { td_layout: 'whaletail_pier', td_creep_pack: 'skyfair', td_tower_evolutions: '1' },
     });
   });
 
@@ -493,6 +521,10 @@ describe('Tower Defense Web Lobby UI', () => {
     expect(quickRadio).toBeTruthy();
     quickRadio.checked = true;
     quickRadio.dispatch('change');
+    const evolutions = findNodes(root, (n) => n.attrs.name === 'tdTowerEvolutions')[0];
+    expect(evolutions.checked).toBe(true);
+    evolutions.checked = false;
+    evolutions.dispatch('change');
 
     const titleInput = findNodes(
       root,
@@ -533,6 +565,7 @@ describe('Tower Defense Web Lobby UI', () => {
         td_wave_preset: 'quick_15',
         td_start_metal: '525',
         td_lives: '15',
+        td_tower_evolutions: '0',
       },
     });
     expect(entered).toEqual([{ roomId: 'td-123', gameMode: 'td' }]);

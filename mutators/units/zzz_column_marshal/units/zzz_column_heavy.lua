@@ -30,7 +30,7 @@ local function chainGun(range, damage)
     }
 end
 
-local convoy = rig("convoy", 5, 6550, 132000, 210000, 33100, 42, 205, 570, "62 34 78", "0 -6 3")
+local convoy = rig("convoy", 5, 6550, 132000, 210000, 35500, 42, 205, 570, "62 34 78", "0 -6 3")
 convoy.weapondefs = {
     broadside = {
         name = "Twin salvage cannons", weapontype = "Cannon", turret = true,
@@ -38,9 +38,9 @@ convoy.weapondefs = {
         areaofeffect = 96, edgeeffectiveness = 0.32, noselfdamage = true,
         gravityaffected = true, cratermult = 0, impulsefactor = 0.3,
         soundstart = "cannhvy1", explosiongenerator = "custom:genericshellexplosion-large",
-        damage = { default = 985, commanders = 655, subs = 0, vtol = 0 },
+        damage = { default = 1050, commanders = 655, subs = 0, vtol = 0 },
     },
-    chaingun = chainGun(385, 74),
+    chaingun = chainGun(405, 80),
 }
 convoy.weapons = {
     { def = "BROADSIDE", onlytargetcategory = "SURFACE" },
