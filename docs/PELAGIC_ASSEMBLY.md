@@ -28,7 +28,7 @@ A dredger clearing an old cable trench restored power to the harbour office. Its
 
 The Harbourmaster took the brass key off its hook. By sunrise the first battleship had put a foot on the quay.
 
-**[Read The Thirteenth Lamp](../web/src/atlas/pelagic.md)** to find out what became of the engineers, who had kept their berth clear all those years and why the Assembly still owes a man on Gannet a pear orchard.
+**[Read The Thirteenth Lamp](../web/src/atlas/pelagic.md)** to find out what became of the engineers, who kept their berth clear all those years and why the Assembly still owes a man on Gannet a pear orchard. You can also open the story below the field notes on any Pelagic entry in the [Field guide](FIELD_GUIDE.md).
 
 ## Life in Low Water
 

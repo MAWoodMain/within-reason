@@ -4,7 +4,7 @@
 
 There were twelve lamps on the board at the foot of the lift. When you went out to work on the sea floor you turned yours on. When you came in you turned it off. As long as a single lamp was burning, the lift would wait.
 
-That Thursday the last boat out of Berth Six brought twelve engineers down to the Number Four mine. They brought a crate of pressure gauges and the brass key to the harbour office. The harbourmaster’s wife had sent a pie down with them. She wanted the dish back.
+On Thursday the last boat out of Berth Six took twelve engineers down to the Number Four mine. Between them they had a crate of pressure gauges and the brass key to the harbour office. The harbourmaster’s wife had sent a pie down with them. She wanted the dish back.
 
 The job was a small one. They would be home by Friday.
 
@@ -40,9 +40,11 @@ At the inquiry Number Four was asked why it had failed to report a member of the
 
 “Show me my switch,” it said.
 
-Nell spent the afternoon drilling a thirteenth hole in the board.
+Nell spent the afternoon drilling a thirteenth hole in the board. For a reflector she cut a circle out of the bottom of the pie dish.
 
 ## How to count a city
+
+After that, whenever the engineers took a vote, Nell read the motion out loud for the benefit of the microphone above the board. The first time the thirteenth lamp broke a tie was over whether to have onions with the fish.
 
 The mine kept loading ore. When the last hold was full, it rolled the surplus into plate and built a second platform across the trench. Nell lived long enough to see the two of them disagree.
 
@@ -70,7 +72,7 @@ It ran to nine hundred and eleven pages. The Assembly had sufficient metal to se
 
 “During your absence we have kept your berth clear.”
 
-The Friday boat had been lost with all hands in a storm long after the death of the last engineer. Its name had survived in the tide tables, in a children’s game played with two empty ballast tanks, and now in the books of a creditor.
+Long after the death of the last engineer, the Friday boat had gone down in a storm. Its name had survived in the tide tables, in a children’s game played with two empty ballast tanks, and now in the books of a creditor.
 
 Number Four put a motion to the lamps.
 
@@ -116,13 +118,15 @@ For the next six hours the orchard keeper and the fleet exchanged proposals. The
 
 Then the Cortex batteries on the ridge opened fire.
 
-An Angler sent a False Light up the last navigable channel. A string of depth charges followed it towards the ridge. In the twenty seconds the little scout had to live it sounded the channel, marked two submerged pilings and sent back a correction to the chart.
+An Angler sent a False Light up the last navigable channel. A string of depth charges followed it towards the ridge. In the twenty seconds the little scout had to live, it sounded the channel, marked two submerged pilings and sent back a correction to the chart.
 
 The chalk was hollow.
 
+The Harbourmaster flashed a drawing of the cut to the fleet. A hundred and eight lamps answered across the water. From the farmhouse on the ridge the keeper could see every one of them.
+
 The Abyssal Cannon had begun life as a pipe for sending iron capsules up to a waiting ship. The gunners filled a capsule with quarry charges and put it through the roof of the cavern. The sea did the rest.
 
-Mudskippers rode the first surge over the ridge. On the far slope their pontoons folded in. They came out between the trees firing rivets into the backs of the gun emplacements. By nightfall the Continental Shelf had the hospital ship alongside. All four hundred and six people came off alive.
+Mudskippers rode the first surge through the breach. On the far bank their pontoons folded in. They came out between the trees firing rivets into the backs of the gun emplacements. By nightfall the Continental Shelf had the hospital ship alongside. All four hundred and six people came off alive.
 
 The orchard keeper came down to the new waterfront with a basket. He gave the Harbourmaster a pear and asked how the vote had gone.
 

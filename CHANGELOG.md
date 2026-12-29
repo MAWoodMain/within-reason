@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 10:18 UTC — The Thirteenth Lamp
+<!-- improvement -->
+- Open any Pelagic unit or building in the Field guide to read how twelve engineers taught a mine to vote.
+- Follow the Harbourmaster to Gannet in seven chapters and look for traces of the landing in the fleet’s field notes.
+
 ## 2026-12-29 03:27 UTC — Take the Pelagic Assembly ashore
 <!-- feature -->
 - Enable The Pelagic Assembly under Extra factions and choose The Harbourmaster. Build on the seabed, send Mudskippers across the beach and walk a battleship into an enemy base.

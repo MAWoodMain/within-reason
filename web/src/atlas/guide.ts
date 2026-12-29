@@ -12,7 +12,7 @@ import {
 } from './catalog.js';
 import { comparison } from './compare.js';
 import { box, button, icon, tag } from './controls.js';
-import { factionLore, unitLore } from './lore.js';
+import { factionLore, unitLore, type FactionLore } from './lore.js';
 import { picture } from './pictures.js';
 import { soundPlayer } from './sounds.js';
 import type { AtlasUnit } from './types.js';
@@ -29,6 +29,27 @@ const availability: Record<string, string> = {
   Independent: 'Look for these optional designs under Custom Units in the lobby.',
   Skyfair: 'Choose Play Skyfair in Co-op Tower Defense.',
 };
+
+function factionHistory(history: NonNullable<FactionLore['history']>) {
+  const summary = el('summary', { text: 'Read ' + history.title });
+  const reader = el('details', { className: 'fg-history' }, summary);
+  reader.addEventListener('toggle', () => {
+    const article = el('article', { attrs: { 'aria-label': history.title } });
+    history.chapters.forEach(({ heading, paragraphs }, i) => {
+      article.append(
+        tag('Chapter ' + (i + 1)),
+        el('h3', { text: heading }),
+        ...paragraphs.map((text) => el('p', { text })),
+      );
+    });
+    article.append(button('Close story', () => {
+      reader.open = false;
+      summary.focus();
+    }));
+    reader.append(article);
+  }, { once: true });
+  return reader;
+}
 
 function modelStage(unit: AtlasUnit) {
   const canvas = box('fg-canvas');
@@ -309,6 +330,7 @@ export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): v
         availability[unit.faction] &&
           el('p', { className: 'fg-availability', text: availability[unit.faction] }),
       ),
+      lore.history && factionHistory(lore.history),
     );
     const { builds, builders } = related(unit);
     const links = box('fg-links');
