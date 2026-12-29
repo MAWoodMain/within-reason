@@ -56,4 +56,8 @@ A faster line still consumes the same total metal and energy per unit. Watch inc
 
 The [Field guide](FIELD_GUIDE.md) shows all 108 designs, their builders and costs. These eight machines have original [Blender models](../mutators/units/zzz_union_foreman/source/README.md). The other 100 use Armada equipment with Union names and private build menus.
 
+## Playtest notes
+
+Spin Cycles were a reliable starting point in [commander matches](UNION_CAMPAIGN.md). The Union won four of ten games. The other six reached the time limit. Each side used one scripted opening on a flat map. The [ground trials](UNION_ARENA.md) found that advanced Union formations struggled against Cortex, while large groups of Blenders could overwhelm enemies who let them close. In the [air and sea tests](UNION_SPECIAL.md), one flak tower usually stopped an Air Fryer attack.
+
 [Poster gallery](posters/README.md) · [All factions](../README.md#custom-factions)
