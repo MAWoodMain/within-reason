@@ -278,7 +278,7 @@ Put a **Confetti Mortar** near the first hook so the smaller floats have a long 
 
 ### Plan your assault
 
-1. Spend your credits across three groups. Pick a lane, line, wedge or column formation and a launch delay of up to 12 seconds for each. Watch the preview as you edit. In a team assault, check your allies’ lanes and launch times at the bottom left. **−** refunds a unit, **Clear** refunds the selected group and **Auto-fill** spends spare credits on group 1.
+1. Spend your credits across three groups. Give each group a lane and a launch delay of up to 12 seconds. Choose Line, Wedge or Column to set its formation. Watch the preview as you edit. In a team assault, check your allies’ lanes and launch times at the bottom left. **−** refunds a unit, **Clear** refunds the selected group and **Auto-fill** spends spare credits on group 1.
 2. Press **Ready** to lock your plan. You can edit again until everyone is ready or the 60-second clock runs out. Empty armies get an automatic wave. The assault runs for up to 55 seconds.
 3. Destroy turrets for three credits apiece toward the next budget, capped at 20% extra. In Versus the bonus is averaged over the whole cycle and shared equally. From round or cycle two, spend a free upgrade point on armor, guns or speed. Each can reach level five.
 
@@ -286,7 +286,9 @@ Try a tank screen with artillery behind it. Shields unlock at level two and prot
 
 <br clear="right" />
 
-See the [balance tests and strategies](docs/RTD_BALANCE.md) for campaign results.
+![Reverse Tower Defense planner showing a wedge of tanks and artillery facing a mortar](docs/images/reverse-td-planner.png)
+
+Hover over a turret to inspect its range, health and targets. See the [balance tests and strategies](docs/RTD_BALANCE.md) for campaign results.
 
 ---
 
