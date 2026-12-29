@@ -192,6 +192,10 @@ For restricted reporting, use a separate environment containing only the service
 
 ## 6. Updating the Container & Verifying Admin Telemetry
 
+If you use the [Within Reason Updater](../unraid/README.md#everyday-use), select **Check & update now** to check the registry and switch when idle. Follow the live status until the replacement passes verification. Avoid using the Docker update action while the plugin is working.
+
+For containers managed manually, follow these steps.
+
 1. After merging changes to `master`, wait for the **Build and push Docker image** step in [the Docker workflow](../.github/workflows/docker.yml) to publish `ghcr.io/mawoodmain/within-reason:latest` for the newest commit. If several pushes arrive together, queued jobs for older commits finish successfully with a skip notice in the run summary.
 2. In Unraid WebGUI → **Docker**:
    - Click **Check for Updates**.

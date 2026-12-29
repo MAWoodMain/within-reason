@@ -14,6 +14,16 @@ while IFS=$'\t' read -r name source status why; do
   key=$(printf '%s\n%s' "$name" "$source" | sha256sum | cut -d' ' -f1)
   printf '%s\t%s\t%s\t%s\t%s\n' "$key" "$name" "$source" "$status" "$why"
 done < "$root/candidates" > "$root/inventory.new"
+# Keep progress visible between renaming the old container and creating its
+# replacement. Temporary rows can never start another update.
+if [[ -f $root/inventory ]]; then
+  while IFS=$'\t' read -r key name source status why; do
+    [[ $key =~ ^[a-f0-9]{64}$ && -f $root/$key/lock ]] || continue
+    if ! grep -q "^$key" "$root/inventory.new" && ! flock -n "$root/$key/lock" true; then
+      printf '%s\t%s\t%s\tupdating\t%s\n' "$key" "$name" "$source" "$why" >> "$root/inventory.new"
+    fi
+  done < "$root/inventory"
+fi
 mv "$root/inventory.new" "$root/inventory"
 # Independent locks let a long download in one instance overlap another check.
 jobs_to_wait=()

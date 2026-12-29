@@ -25,6 +25,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 - **Quickstart ("How to Run With Friends"):** `README.md`
 - **Match Telemetry, Error Review & Debugging Guide (For Agents):** `docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`
+- 🔄 [Within Reason Updater](unraid/README.md) shows deployment progress and supports a per-server manual check. Regenerate the offline installer and run the plugin tests after changes.
 - **Unraid Deployment & Container Update Guide:** `docs/UNRAID_DEPLOY.md`
 - **Approved Design Spec:** `docs/superpowers/specs/2026-12-17-bar-resume-design.md`
 - **Upstream Sources & Protocol Reference:** `docs/SOURCES.md`

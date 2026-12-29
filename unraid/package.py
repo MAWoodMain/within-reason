@@ -4,9 +4,9 @@ from xml.etree import ElementTree
 
 root = Path(__file__).resolve().parent
 name = "within-reason-updater"
-version = "2026.12.29.1"
+version = "2026.12.29.3"
 url = f"https://raw.githubusercontent.com/MAWoodMain/within-reason/master/unraid/{name}.plg"
-page = "WithinReasonUpdater.page"
+ui_files = ["WithinReasonUpdater.page", "trigger.php"]
 install = f"""#!/bin/bash
 set -eu
 base=/usr/local/lib/{name}
@@ -14,8 +14,8 @@ ui=/usr/local/emhttp/plugins/{name}
 flash=/boot/config/plugins/{name}
 mkdir -p "$base" "$ui" "$flash"
 """
-for file in ["worker", "instance", "discover.jq", "probe.js", "create.jq", page]:
-    directory = "ui" if file == page else "base"
+for file in ["worker", "instance", "discover.jq", "probe.js", "create.jq", "preflight.sh", *ui_files]:
+    directory = "ui" if file in ui_files else "base"
     install += f'cat > "${directory}/{file}" <<\'END_WR_FILE\'\n'
     install += (root / file).read_text() + "END_WR_FILE\n"
 install += f"""if [ ! -f "$flash/{name}.cfg" ]; then
@@ -36,6 +36,11 @@ xml = f"""<?xml version="1.0" standalone="yes"?>
 <CHANGES>
 ## Within Reason Updater
 ### {version}
+- Test the official image with temporary data before stopping the live server.
+- Allow three minutes to validate a replacement on busy storage.
+- See live progress, time limits and the next step for each server.
+- Start a check immediately while keeping player and game safety checks in place.
+### 2026.12.29.1
 - Allow two minutes for Docker to create the replacement on busy storage before validation.
 ### 2026.12.28.1
 - Preserve and verify static Docker network assignments. Request immediate maintenance only on empty servers.
@@ -45,8 +50,8 @@ xml = f"""<?xml version="1.0" standalone="yes"?>
 <FILE Run="/bin/bash" Method="remove"><INLINE><![CDATA[
 rm -f /boot/config/plugins/{name}/{name}.cron
 update_cron
-rm -f /usr/local/lib/{name}/{{worker,instance,discover.jq,probe.js,create.jq}}
-rm -f /usr/local/emhttp/plugins/{name}/{page}
+rm -f /usr/local/lib/{name}/{{worker,instance,discover.jq,probe.js,create.jq,preflight.sh}}
+rm -f /usr/local/emhttp/plugins/{name}/{{{','.join(ui_files)}}}
 rmdir /usr/local/lib/{name} /usr/local/emhttp/plugins/{name} || true
 ]]></INLINE></FILE>
 </PLUGIN>
