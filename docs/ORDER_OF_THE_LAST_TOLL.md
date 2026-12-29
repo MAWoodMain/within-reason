@@ -12,7 +12,7 @@ Six hundred years ago, only the first bell rang.
 
 **The Order of the Last Toll** is a playable faction in [Within Reason](../README.md#custom-factions). Take command of the descendants of a foundry crew who survived a siege and are still waiting for permission to clock out. Their 92 units and buildings include armored furnace workers, a choir that can call down lightning and a battleship with a cathedral on its back.
 
-[Read the history](#the-first-bell) · [Meet the Choir](#the-children-of-the-bell) · [Take command](#your-first-shift) · [Get the recruitment poster](images/last-toll/recruitment.png)
+[Origins](#the-first-bell) · [The Psionic Choir](#the-children-of-the-bell) · [The Sacred Armor](#the-sacred-armor) · [Your first match](#your-first-match) · [Recruitment poster](images/last-toll/recruitment.png)
 
 <p align="center">
   <a href="images/last-toll/recruitment.png"><img src="images/last-toll/recruitment.png" width="440" alt="The High Cantor marches beneath the command bell with an Augur and the workers of Saint Vesper. We serve until the last bell calls."></a>
@@ -174,11 +174,15 @@ The notification has never been opened. To do so requires the password of Forema
 
 ---
 
-## Your first shift
+## Your first match
 
-As host or editor of a **Standard** lobby, open **Game Rules & ModOptions**. Turn **Tier Start** off and enable **The Order of the Last Toll** under **Extra factions**. For compatibility, leave **Commander Drones** and **Evolving Commanders** off. Quick Start works with the Order.
+### Take command
 
-After launch, choose **Order** in the pregame picker before planning your opening or pressing **Ready**. If Dust Column is also enabled, look for the full faction name. **Random** only picks stock armies.
+1. Create a **Standard** lobby. As host or editor, open **Game Rules & ModOptions**, set **Tier Start** to **Off** and switch on **The Order of the Last Toll** under **Extra factions**. You can leave **Quick Start** on for the first factory discount.
+2. For compatibility, leave **Commander Drones** and **Evolving Commanders** off.
+3. Launch the game. Choose **Order** in the pregame picker before pressing **Ready**. If Dust Column is also enabled, look for **The Order of the Last Toll**. Bots and **Random** draw from the stock factions.
+
+### Your first shift
 
 For your first ground battle, try a Chapel opening.
 
@@ -189,4 +193,4 @@ For your first ground battle, try a Chapel opening.
 
 Prefer tanks, aircraft or ships? Start with an **Arsenal**, **Spire** or **Dock** instead. Each trains a constructor who can take your base in a different direction.
 
-[Compare the four openings](../mutators/units/zzz_votive_commander/README.md#choose-a-production-route) · [Browse the full model gallery](../mutators/units/zzz_votive_commander/README.md#artwork) · [Return to Custom Factions](../README.md#custom-factions)
+[Compare openings](../mutators/units/zzz_votive_commander/README.md#choose-a-production-route) · [Model gallery](../mutators/units/zzz_votive_commander/README.md#artwork) · [Dust Column](DUST_COLUMN.md) · [Back to Custom Factions](../README.md#custom-factions)

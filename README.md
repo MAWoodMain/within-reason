@@ -84,18 +84,18 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 Bring **Dust Column** and **The Order of the Last Toll** into the same Standard match alongside Armada, Cortex and optional Legion. Each has its own commander, factories and build tree.
 
-**[The Dust Column · Illustrated faction guide](docs/DUST_COLUMN.md)** — Follow the first convoy across Kharif, meet the Column Marshals and [plan your first raid](docs/DUST_COLUMN.md#your-first-match).
+### Illustrated faction guides
 
-🔔 **[The Shift Eternal — illustrated faction history](docs/ORDER_OF_THE_LAST_TOLL.md)** · Meet the workers of Saint Vesper, hear the command bell and find out why a shift that began six centuries ago still hasn't ended.
+| Commander | Faction and story | First build order |
+| :---: | :--- | :--- |
+| <img src="mutators/units/zzz_column_marshal/unitpics/zzz_column_marshal.png" width="80" alt="" /><br>Column Marshal | **[Dust Column](docs/DUST_COLUMN.md)**<br>Follow the first convoy across Kharif and meet the recovery crews who kept it moving for 43 years. | Open with a **Motor Pool** for fast raids. Train a Field Worker to build an Arsenal, then a Siege Engineer to raise a Foundry.<br>[Your first match](docs/DUST_COLUMN.md#your-first-match) · [Compare openings](mutators/units/zzz_column_marshal/README.md#opening-routes) |
+| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **[The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md)**<br>Hear the bells of Saint Vesper and discover why its workers are still on duty after six centuries. | Open with a **Chapel** and pair Hushers with Cantors to stop raiders. Train a Deacon to build a Forge, then a Prelate to raise a Basilica.<br>[Your first match](docs/ORDER_OF_THE_LAST_TOLL.md#your-first-match) · [Compare openings](mutators/units/zzz_votive_commander/README.md#choose-a-production-route) |
+
+### Enable custom factions
 
 1. Choose **Create lobby → Standard**. As host or editor, open **Game Rules & ModOptions** and turn off **Tier Start**.
 2. Under **Extra factions**, turn on one or both factions. Quick Start works with both, including the first factory discount.
-3. After launch, choose your faction in the pregame picker before pressing **Ready**. Bots and **Random** use only stock factions.
-
-| Commander | Faction | First build order |
-| :---: | :--- | :--- |
-| <img src="mutators/units/zzz_column_marshal/unitpics/zzz_column_marshal.png" width="80" alt="" /><br>Column Marshal | **Dust Column** | Open with a **Motor Pool** for fast raids. Train a Field Worker to build an Arsenal. Its Siege Engineers can build the Foundry that produces Iron Caravan assault crawlers. |
-| <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **[The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md)** | Build a **Chapel** and pair Hushers with Cantors to stun and destroy raiders. Train a Deacon to build a Forge. Its Prelates can raise a Basilica for Sexton assault walkers. [Compare all four openings](mutators/units/zzz_votive_commander/README.md#choose-a-production-route). |
+3. After launch, choose your faction in the pregame picker before pressing **Ready**. A single extra faction appears as **Dust** or **Order**. With both enabled, the picker shows their full names. Bots and **Random** use only stock factions.
 
 To keep Dust Column troops exclusive to their faction, leave the separate **Dust Column** group off under **Custom Units**. Enabling individual units there also lets stock builders produce them.
 

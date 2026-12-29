@@ -1,10 +1,10 @@
 # The Order of the Last Toll
 
+[Illustrated faction guide](../../../docs/ORDER_OF_THE_LAST_TOLL.md) · [Your first match](../../../docs/ORDER_OF_THE_LAST_TOLL.md#your-first-match) · [Compare openings](#choose-a-production-route) · [Model gallery](#artwork) · [Back to Custom Factions](../../../README.md#custom-factions)
+
 ## The Shift Eternal
 
 At 06:00 the first bronze bell summoned the workers of Saint Vesper to their stations. Seventeen minutes later, the siege began. The Keeper of the Second Bell died in the attack. Foreman Enoch Varr ordered the furnaces relit. Six centuries later, the shift continues.
-
-[Read the illustrated history of Saint Vesper](../../../docs/ORDER_OF_THE_LAST_TOLL.md) to meet the first High Cantor and the apprentice who heard the bell in the vacuum of space.
 
 The Order still wears the foundry’s pressure suits under layers of battleship plate. Look for the golden bell on each breastplate and the words of the Creed around the shoulders. Every suit carries a tuning fork forged from the hull of Saint Vesper. When the High Cantor strikes the command bell, each fork must answer in tune. Those who fail inspection lead the assault.
 
@@ -12,7 +12,9 @@ The [command bell](sounds/zzz_votive_bell.wav) marks the High Cantor’s arrival
 
 ## Take command
 
-In a Standard lobby, turn Tier Start, Commander Drones and Evolving Commanders off, enable **The Order of the Last Toll** under **Extra factions** and choose it in the pregame picker. Quick Start is supported. The Order has its own production tree. Bots and Random still use the stock factions.
+In a **Standard** lobby, turn **Tier Start** off and enable **The Order of the Last Toll** under **Extra factions**. Choose **Order** in the pregame picker, or **The Order of the Last Toll** if both extra factions are enabled. Quick Start is supported. Bots and **Random** use stock factions.
+
+For compatibility, leave **Commander Drones** and **Evolving Commanders** off.
 
 1. Send the **High Cantor** to build a **Tithe** on a metal spot and a **Solar Shrine** for power. Add more as you expand.
 2. Build a **Chapel** with room in front for troops to march out. Train a **Deacon** to build advanced facilities, then send a **Runner** to find the enemy.
