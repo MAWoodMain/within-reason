@@ -34,9 +34,48 @@ function resolveGitSha(): string {
   }
 }
 
+// Publish only media referenced by the field guide. Keep source art, Lua,
+// manifests and other pack contents out of the public web tree.
+function guideMedia(): import('vite').Plugin {
+  const media = new Map<string, string>();
+  const catalog = fs.readFileSync(path.join(webDir, 'src/atlas/custom.json'), 'utf8');
+  JSON.parse(catalog, (_, value) => {
+    if (typeof value === 'string' && value.startsWith('/atlas-media/')) {
+      const name = value.slice('/atlas-media/'.length);
+      if (!/^(zzz_\w+|tower-defense)\/(objects3d|unitpics|unittextures|sounds)\/[\w/-]+\.(s3o|png|jpg|ogg|wav|dds)$/i.test(name)) {
+        throw new Error('Unexpected guide asset ' + name);
+      }
+      const source = name.startsWith('tower-defense/') ? name : 'units/' + name;
+      media.set(value, path.join(webDir, '../mutators', source));
+    }
+    return value;
+  });
+  return {
+    name: 'field-guide-media',
+    writeBundle() {
+      for (const [url, source] of media) {
+        const target = path.join(webDir, 'dist', url);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.copyFileSync(source, target);
+      }
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const source = media.get(req.url ?? '');
+        if (!source) return next();
+        const mime: Record<string, string> = {
+          '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.png': 'image/png', '.jpg': 'image/jpeg',
+        };
+        res.setHeader('Content-Type', mime[path.extname(source)] ?? 'application/octet-stream');
+        fs.createReadStream(source).on('error', next).pipe(res);
+      });
+    },
+  };
+}
+
 export default defineConfig({
   root: webDir,
-  plugins: [{
+  plugins: [guideMedia(), {
     name: 'within-reason-desktop',
     writeBundle() {
       for (const {name, source, staged} of installers) {
