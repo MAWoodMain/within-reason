@@ -14,6 +14,7 @@ local count = tonumber(Spring.GetModOptions().td_creep_team)
 local rules = Spring.GetGameRulesParam
 local seen, spawns, raids = {}, {}, 0
 local done = false
+local loadTest = Spring.GetModOptions().td_verify_load == "1"
 local function finish(msg)
 	done = true
 	Spring.Echo("TDV_VERSUS " .. msg)
@@ -149,6 +150,43 @@ local function checkWalk(uid, frame)
 	end
 end
 
+-- Keep everyone alive and count the entire wave, even when the shared creep
+-- team is under pressure. Missing spawns would make later lanes easier.
+local peak, scheduled = 0, nil
+local function checkLoad(frame)
+	local td = GG.TD
+	if frame == 10 then
+		assert(#td.lanes == count)
+		for id, path in ipairs(td.arena.lanes) do
+			for col = 1, 10 do
+				local x, z = td.GridToWorld(path.bounds.left + col + 0.5, path.bounds.top + 3.5)
+				assert(td.BuildTower("zzz_td_twr_llt", x, z, 0, id), "load tower")
+			end
+		end
+	end
+	if frame % 300 == 0 then
+		Spring.Echo("TDV_LOAD frame=" .. frame .. " peak=" .. peak .. " cap=" .. Spring.GetTeamMaxUnits(td.creepTeam))
+	end
+	if td.GetState() == "WAVE_ACTIVE" then
+		assert(rules("td_wave") == 46, "expected wave 46")
+		scheduled = scheduled or rules("td_lane_1_enemies")
+		peak = math.max(peak, Spring.GetTeamUnitCount(td.creepTeam))
+		for _, lane in ipairs(td.lanes) do
+			assert(lane.remaining + lane.leaks + lane.kills >= scheduled,
+				"missing spawn at frame " .. frame .. " in lane " .. lane.id .. ", peak=" .. peak)
+		end
+	elseif scheduled and td.GetState() == "PREP" then
+		assert(scheduled > 100 and peak > 0, "expected dense wave")
+		for _, lane in ipairs(td.lanes) do
+			assert(lane.wavesSurvived == 46 and lane.leaks + lane.kills >= scheduled,
+				"lane " .. lane.id .. " resolved " .. (lane.leaks + lane.kills) .. "/" .. scheduled)
+		end
+		finish("PASS players=" .. count .. " wave=46 scheduled=" .. scheduled * count .. " peak=" .. peak .. " frame=" .. frame)
+	elseif frame > 6000 then
+		error("late wave stalled")
+	end
+end
+
 local paidMetal, prepFrame, expectedMetal
 local pushed, startZ, pushFrame
 local function check(frame)
@@ -253,10 +291,8 @@ local function check(frame)
 			assert(gap <= 30 and (count == 2 or gap == 30), "unexpected finish gap " .. gap)
 		else
 			assert(rules("td_state") == "VICTORY" and rules("td_winner_lane") == 1, "winner")
-			if count >= 4 then
-				assert(raids == 6 and td.lanes[count].sabotageLeaks > 0, "raid leaks")
-				assert(td.lanes[1].kills > 0 and td.lanes[2].kills == 0, "kill credit")
-			end
+			assert(raids == 6 and td.lanes[count].sabotageLeaks > 0, "raid leaks")
+			assert(td.lanes[1].kills > 0 and td.lanes[2].kills == 0, "kill credit")
 		end
 		finish("PASS players=" .. count .. " spawns=" .. #spawns[1] .. " raids=" .. raids .. " frame=" .. frame)
 	elseif frame > 6000 then
@@ -266,6 +302,6 @@ end
 
 function gadget:GameFrame(frame)
 	if done then return end
-	local ok, err = pcall(check, frame)
+	local ok, err = pcall(loadTest and checkLoad or check, frame)
 	if not ok then finish("FAIL " .. tostring(err)) end
 end

@@ -425,6 +425,9 @@ local function rebuildOverlayGeometry()
 	local rows = arena.rows
 	local baseH = arena.baseH
 	local padH = arena.padH
+	-- Every Versus track is sculpted to the same height. Cached ground samples
+	-- during terrain updates would put adjacent border segments on different planes.
+	local flatTrack = isVersus() and baseH
 
 	for row = 1, rows do
 		for col = 1, cols do
@@ -435,7 +438,7 @@ local function rebuildOverlayGeometry()
 			local z2 = z1 + ts
 
 			if isTrackCode(ch) then
-				local y = getGroundY((x1 + x2) * 0.5, (z1 + z2) * 0.5, baseH) + 2.2
+				local y = (flatTrack or getGroundY((x1 + x2) * 0.5, (z1 + z2) * 0.5, baseH)) + 2.2
 				S.trackTiles[#S.trackTiles + 1] = { x1 = x1, z1 = z1, x2 = x2, z2 = z2, y = y, ch = ch }
 
 				-- Luminous lane edge borders where track meets build pad or wall
@@ -524,7 +527,7 @@ local function rebuildOverlayGeometry()
 									S.laneChevrons[#S.laneChevrons + 1] = {
 										x = px,
 										z = pz,
-										y = getGroundY(px, pz, baseH) + 3.6,
+										y = (flatTrack or getGroundY(px, pz, baseH)) + 3.6,
 										dx = ux,
 										dz = uz,
 										phase = (accumDist + d) * 0.008 + laneIndex * 0.7,

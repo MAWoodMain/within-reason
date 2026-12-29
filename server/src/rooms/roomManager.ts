@@ -54,6 +54,7 @@ import {
   TD_MODE_PACK_ID,
   TD_VERSUS_LOCKED_OPTIONS,
   TD_VERSUS_MAX_PLAYERS,
+  TD_VERSUS_MAX_UNITS,
   TD_VERSUS_MIN_PLAYERS,
   type TierStartBranch,
   type TierStartConfig,
@@ -5071,6 +5072,7 @@ export class RoomManager {
     } else if (custom.gameMode === 'td') {
       applyTdRules(modOptions, custom.modOptions);
       if (tdVersus) {
+        modOptions.maxunits = TD_VERSUS_MAX_UNITS;
         modOptions.td_team_lanes = teams.map(({ teamId }) => `${teamId}:${teamId + 1}`).join(',');
       }
       if (!modOptions.tweakdefs9) {

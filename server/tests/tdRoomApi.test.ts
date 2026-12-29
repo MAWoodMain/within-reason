@@ -790,6 +790,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
       td_wave_preset: 'endless',
       td_prep_mode: 'timed',
       td_creep_team: String(count),
+      maxunits: '5000',
       td_sabotage: '0',
       td_tower_evolutions: '1',
       td_team_lanes: Array.from({ length: count }, (_, i) => `${i}:${i + 1}`).join(','),
