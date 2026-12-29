@@ -1,8 +1,12 @@
+import { once } from 'node:events';
 import fs from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createServerApp } from '../src/index.js';
+import { parseUnitTable } from '../src/catalog/modOptionsParser.js';
 
 import {
   DEFAULT_LOBBY_MAPS_URL,
@@ -19,6 +23,15 @@ import {
   readFileFromSdp,
   resolveLatestBarRapidVersion,
 } from '../src/catalog/index.js';
+
+it('extracts static atlas stats and sparse build menus without evaluating Lua calls', () => {
+  expect(parseUnitTable(`
+    -- The engine skips the unavailable second build option.
+    return { factory = { energycost = 0, metalcost = 2 * 30,
+      buildoptions = { [1] = 'scout', [3] = 'tank' }, extra = VFS.Include('file.lua') } }
+  `)).toEqual({ factory: { energycost: 0, metalcost: 60, buildoptions: { 1: 'scout', 3: 'tank' } } });
+  expect(parseUnitTable('return VFS.Include("dynamic.lua")')).toBeNull();
+});
 
 const REAL_BAR_DATA_DIR = path.join(os.homedir(), '.var/app/info.beyondallreason.bar/data');
 const HAS_REAL_BAR_DATA = fs.existsSync(
@@ -97,6 +110,56 @@ function buildSyntheticSdpEnv(options: {
 
   return root;
 }
+
+it('serves indexed atlas media to signed-in players, with gzip, audio ranges and private caching', async () => {
+  const root = buildSyntheticSdpEnv({
+    gameType: 'Beyond All Reason test-12345',
+    md5: 'a'.repeat(32),
+    files: {
+      'objects3d/units/Box.s3o': 'model',
+      'unittextures/arm_color.dds': 'texture',
+      'unitpics/box.dds': 'thumbnail',
+      'sounds/replies/box.wav': 'unit sound',
+      'sounds/music/box.wav': 'unrelated',
+      'unitpics/box.lua': 'code',
+      'objects3d/../box.s3o': 'malformed',
+      'private/box.dds': 'private',
+    },
+  });
+  const app = createServerApp({
+    hostSecret: 'test', barDataDir: root, assetCacheDir: root,
+    archiveDir: path.join(root, 'archive'), metricsDbPath: ':memory:',
+  });
+  try {
+    app.server.listen(0, '127.0.0.1');
+    await once(app.server, 'listening');
+    const base = 'http://127.0.0.1:' + (app.server.address() as AddressInfo).port + '/api/atlas/';
+    const get = (asset: string, headers: Record<string, string> = {}) =>
+      fetch(base + asset, { headers: { 'x-host-secret': 'test', ...headers } });
+
+    expect((await fetch(base + 'objects3d/units/box.s3o')).status).toBe(401);
+    expect(await (await get('objects3d/units/box.s3o')).text()).toBe('model');
+    const texture = await get('unittextures/arm_color.dds');
+    expect(texture.headers.get('cache-control')).toBe('private, max-age=86400');
+    expect(texture.headers.get('content-encoding')).toBe('gzip');
+    expect(await texture.text()).toBe('texture');
+    const picture = await get('unitpics/box.dds', { 'accept-encoding': 'identity' });
+    expect(picture.headers.get('content-encoding')).toBeNull();
+    expect(await picture.text()).toBe('thumbnail');
+    const clip = await get('sounds/replies/box.wav', { range: 'bytes=1-3' });
+    expect(clip.status).toBe(206);
+    expect(clip.headers.get('content-type')).toBe('audio/wav');
+    expect(clip.headers.get('content-range')).toBe('bytes 1-3/10');
+    expect(await clip.text()).toBe('nit');
+    expect((await get('sounds/replies/box.wav', { range: 'bytes=11-' })).status).toBe(416);
+    for (const name of ['objects3d/units/missing.s3o', 'sounds/music/box.wav', 'unitpics/box.lua',
+      'objects3d/..%2Fbox.s3o', 'private/box.dds']) {
+      expect((await get(name)).status).toBe(404);
+    }
+  } finally {
+    await app.close();
+  }
+});
 
 describe('ModOptions Lua Parser & SDP Catalog', () => {
   it('parses synthetic ModOptions.lua with comments, escapes, multiline strings, concatenation, lock/unlock, and 1..29 loop', () => {
