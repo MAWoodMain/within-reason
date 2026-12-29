@@ -1365,19 +1365,19 @@ local function tryCastCombatAbilities(m, teamID, side, comID, classId, hpFrac, c
 			end
 		end
 	elseif classId == "juggernaut" then
-		-- Q: Seismic Slam (r=240 AoE + slow — only when a real living non-structure enemy is <= 235 elmos)
+		-- Q: Save Seismic Slam for a champion or nearby wave.
 		if (hasEnemyCom and enemyComDist <= CONST.JUGG_Q_RANGE)
 			or combat.enemyMinionsIn235 >= 2
 			or (combat.enemyNonStructIn235 >= 1 and combat.bestTargetDist <= CONST.JUGG_Q_RANGE)
 		then
 			tryCastAbility(m, teamID, comID, "q", curFrame)
 		end
-		-- W: Iron Bastion (45% DR + 20% speed)
+		-- W: Iron Bastion protects against champions or concentrated minion fire.
 		if (hasEnemyCom and enemyComDist <= 460) or (combat.enemyMinionsIn520 >= CONST.AOE_MINION_THRESHOLD and hpFrac < 0.80) then
 			tryCastAbility(m, teamID, comID, "w", curFrame)
 		end
 	elseif classId == "mage" then
-		-- Q: Arcane Nova (r=290 AoE — only when a real living non-structure enemy is <= 285 elmos)
+		-- Q: Only use Arcane Nova within the effective radius.
 		if (hasEnemyCom and enemyComDist <= CONST.MAGE_Q_RANGE)
 			or combat.enemyMinionsIn285 >= 2
 			or (combat.enemyNonStructIn285 >= 1 and combat.bestTargetDist <= CONST.MAGE_Q_RANGE)

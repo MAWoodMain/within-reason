@@ -124,6 +124,9 @@ npm run build && npm run typecheck && npm run validate:units && npm test
 # MOBA 5v5, two headless clients through frame 18000. Set BAR_DEDICATED_BIN
 # if the dedicated server is outside engine-patch/build.
 WR_MOBA_SYNC_TEST=1 npm test -- server/tests/mobaE2e.test.ts
+# Full local 5v5 on Rifted_V2. The next index swaps sides.
+npm run verify:moba -- --match 0
+npm run verify:moba -- --match 1
 npm run verify:td           # TD mechanics, clean-mode 330-widget audit, endless balance, bug widget & telemetry
 npm run verify:telemetry    # Live spring-dedicated + spring-headless E2E: !bug + WR_REPORT + WR_TELEMETRY -> bundle.zip
 npm run verify:tier-start   # Tier Start + BARb verification

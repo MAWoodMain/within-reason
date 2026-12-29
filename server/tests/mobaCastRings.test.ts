@@ -45,9 +45,9 @@ it('shows Icefall timing inside the hit radius and hides enemy effects in fog', 
     callback(nil, 2, "tempest", "q", 100, 300)
     assert(draw(60) == 0)
     vision = true
-    assert(draw(72) == 2 and circles[1] == 210 and circles[2] == 105)
+    assert(draw(72) == 2 and circles[1] == 235 and circles[2] == 117.5)
     assert(draw(84) == 2 and circles[2] <= 1)
-    assert(draw(90) == 2 and circles[2] == 105)
+    assert(draw(90) == 2 and circles[2] == 117.5)
     assert(draw(96) == 0)
     vision, hidden = false, true
     callback(nil, 1, "marshal", "q", 100, 300)

@@ -4,8 +4,8 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 
 ## 2026-12-29 00:42 UTC — MOBA team fights and tower pushes
 <!-- balance -->
-- Juggernaut gives up some health, regeneration and attack power. Reaper and Marshal gain health and reach, and Cull hits a wider area.
-- Field Kit restores 14 HP per second. Nano-Siphon heals half as much against lane minions. Barriers now reduce Ember Lance damage, and leveling up no longer resets the wait to cloak.
+- Juggernaut has less reach, damage and regeneration. Reaper and Marshal gain health and reach. Cull and Icefall cover more ground.
+- Storm Prism now costs 1,400 gold and appears earlier in Tempest’s build. Field Kit restores 14 HP per second. Nano-Siphon heals half as much against lane minions. Barriers now reduce Ember Lance damage, and leveling up no longer resets the wait to cloak.
 - Bots respect fog of war and push alongside healthy siege minions. Turrets stop healing between attacks and release targets when their attention expires. Waves keep gaining strength past 30 minutes.
 - Check your respawn timer while shopping. The HUD shows spendable mana and more accurate objective timers, skips duplicate tower alerts and shows victory right away. Spectators can browse the shop with P.
 

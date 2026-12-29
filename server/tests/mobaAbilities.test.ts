@@ -182,8 +182,8 @@ describe('MOBA champion abilities', () => {
     runLuaFixture(match + `
       pick("juggernaut")
       cast("q")
-      near(units[41].hp, 1000-380*1.24)
-      near(units[42].hp, 2000-380*1.24)
+      near(units[41].hp, 1000-310*1.24)
+      near(units[42].hp, 2000-310*1.24)
       for _,id in ipairs({11,21,22,43,44}) do assert(not units[id].attacker) end
       near(modifier(41,"speed"), 0.60)
       advance(75)

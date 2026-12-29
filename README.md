@@ -258,15 +258,16 @@ A full-featured 5v5 MOBA mutator (`mutators/moba-rift/`) built natively for Beyo
   <img src="docs/images/webui-moba-lobby.png" alt="Within Reason 5v5 Summoner's Rift MOBA Lobby with Blue and Red lane assignments" width="100%" />
 </p>
 
-With BAR and Rifted_V2 installed, run `npm run verify:moba` to exercise every class in isolated headless matches. To test specific champions, pass their IDs as in `npm run verify:moba -- reaper tempest marshal`. The verifier checks ability effects, progression, respawns, wards, and shop transactions in `.test-sandbox/moba/`.
+With BAR and Rifted_V2 installed, run `npm run verify:moba` to exercise every class in isolated headless matches. To test specific champions, pass their IDs as in `npm run verify:moba -- reaper tempest marshal`. The verifier checks ability effects, progression, respawns, wards, and shop transactions in `.test-sandbox/moba/`. Use `npm run verify:moba -- --match 0` for a [full 5v5 bot match](docs/MOBA_BALANCE.md) and `--match 1` to swap sides.
 
 ### Key Gameplay Systems
 - **Seven champions** evolve from level 1 to 10. Each has its own model, passive stats, and two active abilities. All champions can place stealth wards with `E`, recall to the fountain with `B`, and fire the D-Gun with `R` from level 4.
 - **Clean MOBA Combat:** Commander death explosions and craters are disabled (`explodeas = ""`) and corpse reclaim gold is stripped so teamfights play cleanly without accidental map-wiping blasts.
 - **Gold and mana** use metal and energy. Earn gold from last hits, turret plating and shutdowns.
 - Press **P** anywhere to browse the **Fountain Shop**. Filter the 16 illustrated items by category or choose Recommended for your champion's build. Right-click a shop item to pin it, then hover another to compare.
-- At the fountain, click an item to buy it. Click one of your six equipped items in the shop or right-click its action bar icon to sell for 70% of its price. Oracle Sweeper activates immediately and takes no slot.
+- At the fountain or while waiting to respawn, click an item to buy it. Click one of your six equipped items in the shop or right-click its action bar icon to sell for 70% of its price. Oracle Sweeper activates immediately and takes no slot.
 - Try **Ember Lance** for a charged hit against enemy commanders, **Storm Prism** for direct Q and W damage, or **Aegis Shield** for extra protection when low on health. Vector Jets, Field Kit, Signal Array and Chrono Drive add movement, recovery, vision and cooldown options.
+- Turrets keep damage between pushes. Late waves gain extra health and damage every three minutes after the 30-minute mark, up to 60 minutes.
 - **Full Objective & Jungle Loop:** 3 lanes with Melee/Caster/Cannon/Super minion waves, Early Fortification on Outer Turrets, Respawning Inhibitors, 12 mirrored Jungle Camps (Blue/Red Buffs, Gromp, Wolves, Raptors, Krugs), Scuttle Crab Vision Shrines, Rift Herald, Elemental Drakes, and Baron Nashor.
 - **Role-Aware Bot AI:** Bots autonomously pick classes, clear Top/Jungle/Mid/Bot/Support roles, buy items in Fountain, dodge turret aggro, contest Drake & Baron, and push lanes — supporting 1v1, 3v3, 5v5, or mixed human + bot games.
 

@@ -7,7 +7,10 @@ local class = Spring.GetModOptions().wr_champion
 local loadout = { "field_kit", "vector_jets", "signal_array", "chrono_drive", "aegis_shield", "ember_lance" }
 if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(frame)
-        if frame == 1 then Spring.SendCommands("setmaxspeed 15", "setminspeed 15") end
+        -- Input travels through the unsynced queue. Allow time for class lock
+        -- and both casts, including Icefall's 24-frame delay, on busy hosts.
+        if frame == 1 then Spring.SendCommands("setmaxspeed 4", "setminspeed 4") end
+        if frame == 150 then Spring.SendCommands("setmaxspeed 15", "setminspeed 15") end
         if frame == 10 then Spring.SendLuaRulesMsg("moba_pick_class:" .. class) end
         if frame == 50 then Spring.SendLuaRulesMsg("moba_cast_q") end
         if frame == 110 then Spring.SendLuaRulesMsg("moba_cast_w") end
@@ -165,7 +168,8 @@ function gadget:GameFrame(frame)
         elseif class == "support" then
             assert(Spring.GetUnitHealth(unit) > hp + 300, "Q did not heal")
         else
-            assert(beforeW < beforeQ - 200, "Q did not damage target")
+            assert(beforeW < beforeQ - 200, "Q did not damage target, cast frame " ..
+                (rule("cd_q_frame") - rule("cd_q_duration")) .. ", damage " .. (beforeQ - beforeW))
         end
         hp = Spring.GetUnitHealth(unit)
     elseif frame == 145 then
