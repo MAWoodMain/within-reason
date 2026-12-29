@@ -11,13 +11,21 @@ it('keeps Reverse TD orders tied to the visible role, group, slot and round', ()
     end
     widget, WG, UnitDefNames = {}, {}, {}
     local removed, minimapHidden, command = {}
+    local replacement = {whInfo={name="Replacement"}}
     widgetHandler = {
       widgets = {
         {whInfo={name="Minimap",filename="LuaUI/Widgets/gui_minimap.lua"}},
         {whInfo={name="Reporter",filename="LuaUI/Widgets/gui_wr_bug_report.lua"}},
       },
       knownWidgets = {},
-      RemoveWidget = function(_, w) removed[w.whInfo.name]=true end,
+      FindWidget = function(_, name)
+        if name=="Minimap" then return replacement end
+        if name=="Notifications" then return {whInfo={name=name}} end
+      end,
+      RemoveWidget = function(_, w)
+        removed[w.whInfo.name]=true
+        if w==replacement then replacement=nil end
+      end,
     }
     Spring = {
       GetGameFrame = function() return 0 end, SetDrawSelectionInfo = noop,
@@ -45,9 +53,13 @@ it('keeps Reverse TD orders tied to the visible role, group, slot and round', ()
     WG.WR_RTD = s
     VFS.Include("luaui/widgets/gui_wr_rtd.lua")
     widget:Initialize()
+    widget:GamePreload()
+    assert(removed.Notifications)
     widget:Update()
     assert(not minimapHidden and not command)
     Spring.GetGameFrame = function() return 2 end
+    widget:Update()
+    assert(removed.Replacement and not minimapHidden)
     widget:Update()
     assert(removed.Minimap and not removed.Reporter and minimapHidden and command=="tooltip 0")
     local function draw()

@@ -28,16 +28,22 @@ local function click(x)
     assert(hud:MousePress(w - (452 - x) * scale, top - 723 * scale, 1))
 end
 
--- Recoil captures the last presented frame. Wait for a complete render of
--- the new phase, even when accelerated simulation skips many game frames.
-local stage, after, rendered = 1, 60, false
-local function capture()
-    if not rendered then
-        rendered = true
-        return false
+-- Recoil captures a previously presented frame. Wait for three full draws
+-- of each phase, including with accelerated simulation and double buffering.
+local stage, after, rendered = 1, 245, 0
+function widget:DrawScreen()
+    local s = WG.WR_RTD
+    if not s then return end
+    if (stage == 2 and s.players[1].budget < s.players[1].initial)
+        or (stage == 4 and s.phase == "fight" and s.battle.tick >= 116)
+        or (stage == 5 and s.phase == "result") then
+        rendered = rendered + 1
     end
+end
+local function capture()
+    if rendered < 3 then return false end
     Spring.SendCommands("screenshot png")
-    rendered = false
+    rendered = 0
     return true
 end
 function widget:Update()

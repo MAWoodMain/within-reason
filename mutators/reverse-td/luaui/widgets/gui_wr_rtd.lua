@@ -39,7 +39,7 @@ local stockPanels = {
     ["gui_teamstats.lua"] = true, ["gui_awards.lua"] = true,
     ["gui_tooltip.lua"] = true, ["gui_info.lua"] = true,
     ["gui_converter_usage.lua"] = true, ["gui_ecostats.lua"] = true,
-    ["gui_minimap.lua"] = true, ["gui_pip_minimap.lua"] = true,
+    ["gui_minimap.lua"] = true, ["gui_pip_minimap.lua"] = true, ["gui_pip.lua"] = true,
     ["gui_unitgroups.lua"] = true, ["gui_unit_group_number.lua"] = true,
     ["snd_notifications.lua"] = true, ["snd_unit_finished.lua"] = true,
     ["snd_notifications_addon_playerstatus.lua"] = true,
@@ -67,12 +67,25 @@ local function trimHUD()
     end
 end
 
+function widget:GamePreload()
+    -- Notifications can queue the commander tutorial on the first Update.
+    local voice = widgetHandler:FindWidget("Notifications")
+    if voice then widgetHandler:RemoveWidget(voice) end
+end
+
 -- Widget removal is deferred. Info and Minimap restore native engine
 -- overlays in Shutdown, so suppress them only after that queue drains.
 function widget:Update()
     if not clean then
         trimHUD()
     elseif not overlaysHidden and Spring.GetGameFrame() >= 2 then
+        -- Closing Picture-in-Picture registers a fresh stock Minimap in
+        -- its Shutdown callback. Remove that instance before slaving GL.
+        local replacement = widgetHandler:FindWidget("Minimap")
+        if replacement then
+            widgetHandler:RemoveWidget(replacement)
+            return
+        end
         gl.SlaveMiniMap(true)
         Spring.SetDrawSelectionInfo(false)
         Spring.SendCommands("tooltip 0")
@@ -113,10 +126,12 @@ end
 function widget:Shutdown()
     WG.RTDPlannerWidth = nil
     WG.RTDSelection = nil
-    if clean then
+    if overlaysHidden then
         gl.SlaveMiniMap(false)
         Spring.SetDrawSelectionInfo(true)
         Spring.SendCommands("tooltip 1")
+    end
+    if clean then
         local bar = WG.topbar
         if bars and bar and bar.setResourceBarsVisible then bar.setResourceBarsVisible(true) end
         if indicators and bar and bar.setIndicatorsVisible then bar.setIndicatorsVisible(true) end
