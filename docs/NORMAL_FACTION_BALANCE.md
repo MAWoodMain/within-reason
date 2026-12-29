@@ -1,5 +1,7 @@
 # Standard faction balance plan
 
+For the five matchups added by The Pelagic Assembly, see the [Pelagic ground trials](PELAGIC_BALANCE.md).
+
 Dust Column and The Order of the Last Toll should have viable openings and counters against Armada, Cortex and Legion without erasing their different strengths. Keep stock definitions untouched. Use the two private packs, Tier Start off, no shared unlocks, no commander modifiers and normal resources for match tests. Use local isolated Recoil profiles only. No deployment or player data is required.
 
 ## Outcome
@@ -38,7 +40,7 @@ node scripts/normal-campaign.mjs --seed=101 > "$out/standard.jsonl"
 node scripts/normal-campaign.mjs --home=dust --away=cortex --flank > "$out/flank.jsonl"
 ```
 
-The campaign driver plays each selected pair twice. Filter with `--home` or `--away` using the lowercase names dust, order, armada, cortex and legion. The away team is always a stock army. For a single launch use `node scripts/verify-factions.mjs --normal-campaign dust cortex --reverse --seed=101`. The regular plan queues a scout then tanks, starting 4,096 elmos apart and sending waves from 150 seconds at 90-second intervals. With `--late` the separation doubles, the opening economy expands and the first wave leaves at 300 seconds. With `--flank` both sides skip the scout and approach by opposing routes. Both focus the commander when visible. NullAI leaves control to the test script. Recoil determines the winner under commander death rules. A game still live after 900 seconds is a timeout. End-of-game destruction can inflate the defeated side's unit losses.
+The campaign driver plays each selected pair twice. Filter with `--home` or `--away` using the lowercase names dust, order, armada, cortex and legion. These comparisons use a stock away team. For [The Pelagic Assembly’s campaign](PELAGIC_CAMPAIGN.md), use `--home=pelagic` to face all five opponents, or add `--away=dust` or another name to test one opponent. For a single launch use `node scripts/verify-factions.mjs --normal-campaign dust cortex --reverse --seed=101`. The regular plan queues a scout then tanks, starting 4,096 elmos apart and sending waves from 150 seconds at 90-second intervals. With `--late` the separation doubles, the opening economy expands and the first wave leaves at 300 seconds. With `--flank` both sides skip the scout and approach by opposing routes. Both focus the commander when visible. NullAI leaves control to the test script. Recoil determines the winner under commander death rules. A game still live after 900 seconds is a timeout. End-of-game destruction can inflate the defeated side's unit losses.
 
 Use `--comet` for Comet Catcher Remake 1.8. Both commanders use the five nearest legal metal spots and six solar generators from rotational starts, 6,112 elmos apart on the x-axis. On this map `--late` changes the first attack time only.
 

@@ -100,7 +100,7 @@ local function factory(key, tier, size, height, metal, energy, time, hp, rate)
     unit.sounds.build = prefix .. "build"
 end
 
-factory("yard", 1, 8, 55, 700, 1800, 6900, 3700, 165)
+factory("yard", 1, 8, 55, 700, 1550, 6200, 3700, 175)
 factory("air", 1, 8, 45, 690, 1550, 6150, 2700, 150)
 factory("advanced", 2, 10, 70, 2700, 15500, 28000, 5800, 600)
 factory("air2", 2, 10, 55, 2850, 18000, 31000, 4550, 600)

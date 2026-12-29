@@ -121,7 +121,7 @@ mount(scout, "lamp", "SURFACE", {
 torpedo(scout, 230, 1.8, 53)
 
 -- Surface skimmers cross the shoreline without a ship-only pathing restriction.
-local tank = crawler("mudskipper", 1, "weapon", "HOVER3", "30 22 34", 220, 2360, 3780, 1630, 59, 545, 425)
+local tank = crawler("mudskipper", 1, "weapon", "HOVER3", "30 22 34", 220, 2120, 3780, 1630, 59, 545, 425)
 local rivets = gun(tank, "Rivet thrower", 345, 1.63, 605, 40, 125)
 rivets.damage.lboats, rivets.damage.hvyboats = 82, 43
 local lightTube = torpedo(tank, 410, 2.5, 120, 36)
