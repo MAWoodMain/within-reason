@@ -192,7 +192,7 @@ For restricted reporting, use a separate environment containing only the service
 
 ## 6. Updating the Container & Verifying Admin Telemetry
 
-1. After merging changes to `master`, wait for the GitHub Actions workflow **`Build and Push Docker Image to GHCR`** to finish pushing `ghcr.io/mawoodmain/within-reason:latest`.
+1. After merging changes to `master`, wait for the **Build and push Docker image** step in [the Docker workflow](../.github/workflows/docker.yml) to publish `ghcr.io/mawoodmain/within-reason:latest` for the newest commit. If several pushes arrive together, queued jobs for older commits finish successfully with a skip notice in the run summary.
 2. In Unraid WebGUI → **Docker**:
    - Click **Check for Updates**.
    - On the `within-reason` row, click **apply update** and wait for `"The command finished successfully!"`.
