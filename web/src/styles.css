@@ -4655,3 +4655,39 @@ body {
 .afk-warning h2 { margin: 0; font-family: var(--font-display); }
 .afk-warning p { line-height: 1.5; color: var(--text-muted); }
 .afk-warning strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+
+.room-browser-host-controls {
+  flex-wrap: wrap;
+}
+
+.guide-link {
+  display: flex;
+  gap: .75rem;
+  align-items: center;
+  padding: .55rem 1rem;
+  background: linear-gradient(110deg, #3b2c16, #211d18);
+  text-decoration: none;
+  color: var(--accent-hover);
+  border: 1px solid #87652a;
+  border-radius: var(--radius);
+}
+.guide-link:hover,
+.guide-link:focus-visible {
+  background: #433115;
+  border-color: var(--accent);
+}
+.guide-link strong {
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  font: 700 1.05rem var(--font-display);
+}
+.guide-link span {
+  font-size: .8rem;
+  color: #f3debb;
+}
+.guide-link::after {
+  content: '→';
+}
+@media (max-width: 700px) {
+  .guide-link { width: 100%; justify-content: space-between; flex-wrap: wrap; }
+}

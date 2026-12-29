@@ -23,6 +23,7 @@
 <p>
   <a href="#-seven-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
   <a href="#special-features">Special Features</a> &nbsp;•&nbsp;
+  <a href="docs/FIELD_GUIDE.md">Field Guide</a> &nbsp;•&nbsp;
   <a href="#custom-factions">Custom Factions</a> &nbsp;•&nbsp;
   <a href="#solo-and-co-op-pve">Solo &amp; Co-op PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
@@ -62,6 +63,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 | Feature | What Within Reason adds |
 | :--- | :--- |
+| **📖 [Field guide](docs/FIELD_GUIDE.md)** | Inspect models in 3D, play sounds, read faction stories and compare up to four units or buildings from the lobby browser. |
 | **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md) and [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) alongside stock armies, each with its own commander and build tree. |
 | **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
 | **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
@@ -83,6 +85,8 @@ These features work with stock BAR clients. Select a feature to see how to use i
 ## Custom Factions
 
 Bring **Dust Column** and **The Order of the Last Toll** into the same Standard match alongside Armada, Cortex and optional Legion. Each has its own commander, factories and build tree.
+
+Open the [Field guide](docs/FIELD_GUIDE.md) beside your name after signing in to explore both armies and follow their factory build menus.
 
 ### Illustrated faction guides
 

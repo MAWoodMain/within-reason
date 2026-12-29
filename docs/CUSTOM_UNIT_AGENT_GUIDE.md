@@ -1,5 +1,7 @@
 # Contributor & Agent Guide: Adding Custom Units & Buildings
 
+When designs, costs or media change, [refresh the Field guide](FIELD_GUIDE.md#refresh-the-catalog) and check the affected entries in the lobby browser.
+
 This guide explains how to author, test, and submit a **custom unit or building** for **Within Reason** so it appears automatically in the **Custom Units Manager**, composes cleanly into deterministic `.sdz` mutator archives, and works reliably in Beyond All Reason (BAR).
 
 It is written for both **human contributors** and **AI coding agents** preparing merge requests (MRs).

@@ -2052,6 +2052,7 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     try {
       await flushRealTimers();
 
+      expect(dom.rootNode.querySelector('.guide-link')?.getAttribute('href')).toBe('/#guide');
       const grid = dom.rootNode.querySelector('.room-browser-main-grid');
       expect(grid).not.toBeNull();
 

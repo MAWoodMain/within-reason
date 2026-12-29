@@ -246,6 +246,7 @@ export class LobbyApp {
   private alertContainer!: HTMLElement;
   private liveAnnouncer!: HTMLElement;
 
+  private closeGuide?: () => void;
   private roomBrowser: RoomBrowserView | null = null;
   private timelinePicker: TimelinePicker | null = null;
   private replayPreview: ReplayPreview | null = null;
@@ -388,7 +389,19 @@ export class LobbyApp {
 
     // Returning visit to / ALWAYS lands in RoomBrowserView (never auto-redirects to a prior room)
     if (!inviteRoomId) {
-      if (this.account && /^#history(?:[/?]|$)/.test(window.location.hash)) {
+      if (/^#guide(?:\/|$)/.test(window.location.hash)) {
+        this.prepareBrowser(null);
+        this.headerRoomEl.textContent = 'Field guide';
+        const host = el('section', { className: 'atlas', text: 'Loading field guide…' });
+        this.mainEl.append(host);
+        try {
+          const { openGuide } = await import('./atlas/guide.js');
+          if (this.isStaleLobbyRoute(seq)) return;
+          this.closeGuide = openGuide(host, window.location.hash.slice('#guide/'.length));
+        } catch {
+          host.replaceChildren('Field guide unavailable. ', el('a', { text: 'Back to lobbies', attrs: { href: '/' } }));
+        }
+      } else if (this.account && /^#history(?:[/?]|$)/.test(window.location.hash)) {
         this.prepareBrowser(null);
         this.headerRoomEl.textContent = 'Match history';
         const host = el('section', { className: 'history' });
@@ -618,6 +631,8 @@ export class LobbyApp {
   }
 
   private teardownPanels(): void {
+    this.closeGuide?.();
+    this.closeGuide = undefined;
     this.clearLaunchWatchdog();
     this.clearCloseLobbyConfirm();
     this.roomBrowser?.destroy();

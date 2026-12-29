@@ -193,6 +193,12 @@ def catalog(stock):
             "tier": td.get("tier", params.get("techlevel", 1)),
             "health": td.get("hp", unit["health"]), "speed": td.get("speed", unit.get("speed")),
             "sight": unit.get("sightdistance"), "buildPower": unit.get("workertime"),
+            "radar": unit.get("radardistance") or None,
+            "sonar": unit.get("sonardistance") or None,
+            "energyStorage": unit.get("energystorage") or None,
+            "metalStorage": unit.get("metalstorage") or None,
+            # Negative upkeep is generation. Exclude variable wind and tidal output.
+            "energyProduction": unit.get("energymake", 0) - min(0, unit.get("energyupkeep", 0)) or None,
             "range": max((w.get("range", 0) for w in unit.get("weapondefs", {}).values()
                           if w.get("weapontype") != "Shield"), default=0) or None,
             # The T3 constructor replaces its static seed with a team-specific menu.

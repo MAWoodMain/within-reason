@@ -96,6 +96,11 @@ function describe(id) {
     health: unit.health, speed: unit.speed,
     range: Math.max(0, ...weapons.map(w => w.range ?? 0)) || undefined,
     sight: unit.sightdistance, buildPower: unit.workertime,
+    // Switchable solar collectors express generation as negative upkeep.
+    // Wind and tide yield depends on the map and is excluded from base output.
+    energyProduction: (unit.energymake ?? 0) - Math.min(unit.energyupkeep ?? 0, 0) || undefined,
+    energyStorage: unit.energystorage || undefined, metalStorage: unit.metalstorage || undefined,
+    radar: unit.radardistance || undefined, sonar: unit.sonardistance || undefined,
     builds: unit.buildoptions && builds(unit),
     image: url('unitpics/' + unit.buildpic.toLowerCase()), model: model(unit),
     sounds: sounds(id, unit, weapons),

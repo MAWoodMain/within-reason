@@ -264,6 +264,10 @@ export class RoomBrowserView {
       'div',
       { className: 'room-browser-topbar' },
       identityGroup,
+      el('a', {
+        className: 'guide-link',
+        attrs: { href: '/#guide' },
+      }, el('strong', { text: 'Field guide' }), el('span', { text: 'Factions, units & buildings' })),
       el('div', { className: 'room-browser-host-controls' },
         this.props.account && el('a', { className: 'btn btn-secondary btn-xs', text: 'Match history', attrs: { href: '/#history' } }),
         this.props.account?.admin && el('a', { className: 'btn btn-secondary btn-xs', text: 'Admin portal', attrs: { href: '/#admin' } }),

@@ -1,0 +1,37 @@
+# Field guide
+
+After signing in, select **Field guide** beside your player name. It works in the web lobby and the online view of the desktop app. You can explore before joining a room.
+
+## Find a design
+
+- Select **Last Toll**, **Dust Column**, **Armada**, **Cortex** or **Legion** to start with that faction’s commander. **Independent** collects standalone designs. **Skyfair** covers the Tower Defense pack.
+- Choose **Units** or **Buildings** and a tier to narrow the roster. Typing in search looks across all factions. Try `Armada anti-air` or `Dust Column worker`. On a small screen, swipe the faction and portrait rows sideways.
+- Follow **Builds** from a commander to a factory, or **Built by** from a unit back to its producers. These links follow fixed build menus. Lobby overrides and menus that change with your team can differ.
+- Copy the address to share an entry with another signed-in player. For example, `/#guide/zzz_votive_commander` opens the High Cantor.
+
+## Inspect and compare
+
+Drag the model to turn it. Scroll or pinch to zoom. The three controls start or stop rotation, reset the camera and enlarge the viewer. With the model focused, use the arrow keys, plus or minus, and Home. Press Escape to close an expanded view.
+
+Choose a clip beside **Play sound** to hear a selection response, weapon or other effect. Some buildings have only a warning or destruction sound. The field notes are original Within Reason stories. Related stock designs can share a story. For the longer faction histories and opening strategies, see [Dust Column](DUST_COLUMN.md) and [The Order of the Last Toll](ORDER_OF_THE_LAST_TOLL.md).
+
+**Compare** starts with the current entry. Pick a suggestion or search any faction to add up to three more. Each bar shows a value relative to the largest in its row. Lower costs can be an advantage. Select a portrait to inspect that design or use the × to remove it. Your comparison stays available as you browse within the guide.
+
+Values come from base definitions. Divide build time by the builder’s build power for an estimate in seconds at full resources. Energy production shows fixed output. Wind and tide depend on the map. Skyfair entries show gold costs or bounties and lives lost. Match settings, scripts and upgrades can change these values.
+
+## Refresh the catalog
+
+The checked-in snapshots use BAR test-32317-cc6cdd6. Normal web builds need no BAR installation. The server reads stock models, pictures, skins and some sounds from its installed BAR Rapid package on demand. A missing package or a version mismatch can leave individual previews unavailable. WebGL 2 is required for 3D. Without it the viewer falls back to the portrait. Models use the file’s initial pose without executing game scripts.
+
+To refresh the snapshots after a balance or asset change, install workspace dependencies and set `BAR_DATA` to a local BAR data directory and `BAR_SDP` to the corresponding game package file under its `packages` directory. Use a trusted BAR installation. The custom exporter needs Python 3.10 or newer and a system Lua 5.3 or 5.4 library.
+
+```sh
+npx tsc -b shared server
+node scripts/atlas-stock.mjs "$BAR_DATA"
+python3 scripts/atlas-custom.py "$BAR_SDP"
+npm run typecheck
+npm run build
+npm test
+```
+
+The [stock exporter](../scripts/atlas-stock.mjs) walks the three commander build trees. The [custom exporter](../scripts/atlas-custom.py) resolves the local packs and their inherited definitions with a [Lua helper](../scripts/atlas-custom.lua). Check the JSON diffs under [web/src/atlas](../web/src/atlas) and update [field notes](../web/src/atlas/lore.ts) for new designs. A new collection also needs a name, lead design, crest and color in [catalog.ts](../web/src/atlas/catalog.ts). Vite publishes the referenced local media. Restart the development server after changing those paths.

@@ -106,6 +106,8 @@ export default defineConfig({
     },
   },
   build: {
+    // The app's font-src policy permits same-origin files, not data URLs.
+    assetsInlineLimit: file => /\.woff2?$/.test(file) ? false : undefined,
     rollupOptions: {
       input: {
         app: path.resolve(webDir, 'index.html'),
