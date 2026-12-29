@@ -14,6 +14,20 @@ const unpacked = path.resolve(__dirname, '../dist', windows ? 'win-unpacked' : '
 const executablePath = path.join(unpacked, windows ? 'Within Reason Desktop.exe' : 'within-reason-desktop');
 const launcher = path.join(unpacked, 'resources/launcher', 'within-reason-launcher' + (windows ? '.exe' : ''));
 
+// The online lobby is a WebContentsView. Send genuine input to its renderer.
+async function clickGuide(app, lobbyID, selector) {
+  await app.evaluate(async ({ webContents }, { lobbyID, selector }) => {
+    const lobby = webContents.fromId(lobbyID);
+    lobby.focus();
+    const { x, y } = await lobby.executeJavaScript(
+      `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`
+    );
+    for (const type of ['mouseDown', 'mouseUp']) {
+      lobby.sendInputEvent({ type, x: Math.round(x) + 4, y: Math.round(y) + 4, button: 'left', clickCount: 1 });
+    }
+  }, { lobbyID, selector });
+}
+
 async function smoke() {
   assert.match(execFileSync(launcher, ['version'], {encoding:'utf8'}), /within-reason-launcher/);
   fs.mkdirSync(folder, {recursive:true});
@@ -21,8 +35,13 @@ async function smoke() {
   fs.writeFileSync(path.join(profile, 'auto-update'),'disabled');
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
+    if (req.url === '/?popout=guide') {
+      return res.end(req.headers.cookie?.includes('fixture=active') ? '<b>Signed-in guide</b>' : 'No session');
+    }
     res.setHeader('Set-Cookie', 'fixture=active; Max-Age=300; HttpOnly');
-    res.end('<title>Lobby</title><b>Sign in</b>');
+    res.end(`<title>Lobby</title><b>Sign in</b>
+      <a class="guide-link" href="/#guide" target="_blank"><strong>Field guide</strong></a>
+      <a class="room-guide-link" href="/#guide" target="_blank">Field guide ↗</a>`);
   }).listen(0, '127.0.0.1');
   let app;
   try {
@@ -68,7 +87,31 @@ async function smoke() {
     await settings.close();
     assert.equal(await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].contentView.children[0].webContents.id), lobbyID);
+    const guideOpened = app.waitForEvent('window', {timeout:8000});
+    await clickGuide(app, lobbyID, '.guide-link strong');
+    const guide = await guideOpened;
+    await guide.waitForURL(origin + '/?popout=guide#guide', {timeout:8000});
+    assert.equal(await guide.innerText('body'), 'Signed-in guide');
+    assert.deepEqual(await guide.evaluate(() => [typeof window.desktop, typeof window.require]), ['undefined', 'undefined']);
+    const nativeGuide = await app.browserWindow(guide);
+    assert.equal(await nativeGuide.evaluate(win => win.getParentWindow() === null && win.isResizable()), true);
+
+    // Starting a match minimizes only the main window. Reopening from the room
+    // should bring the existing guide back with its current selection intact.
+    const main = await app.browserWindow(page);
+    await main.evaluate(win => win.minimize());
+    assert.equal(await nativeGuide.evaluate(win => win.isVisible() && !win.isMinimized()), true);
+    await guide.evaluate(() => history.replaceState(null, '', '#guide/armadvsol'));
+    await main.evaluate(win => win.restore());
+    await nativeGuide.evaluate(win => win.hide());
+    await clickGuide(app, lobbyID, '.room-guide-link');
+    await guide.waitForFunction(() => !document.hidden, null, {timeout:8000, polling:50});
+    assert.equal(await nativeGuide.evaluate(win => win.isVisible()), true);
+    assert.equal(guide.url(), origin + '/?popout=guide#guide/armadvsol');
+    assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2);
+    const closed = guide.waitForEvent('close', {timeout:8000});
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items[0].click());
+    await closed;
     await page.waitForFunction(value => document.querySelector('#serverHost').textContent === value, new URL(origin).host);
     assert.equal(await page.innerText('#selectedServer'), 'Connect to selected server');
     assert.equal(await page.isVisible('#origin'), false);
@@ -97,7 +140,7 @@ async function smoke() {
     assert.equal(await offline.innerText('#serverHost'), new URL(origin).host);
     assert.equal(await offline.isVisible('#origin'), false);
     assert.match(await offline.innerText('#notice'), /play offline/);
-    console.log('Packaged launcher, local controls, isolated lobby and offline recovery passed.');
+    console.log('Packaged launcher, local controls, isolated lobby, Field guide and offline recovery passed.');
   } finally {
     server.close();
     if (app) await app.close();

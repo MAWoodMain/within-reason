@@ -14,7 +14,7 @@ const { createUpdater } = require('./lib/update.cjs');
 
 const home = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const settingsURL = pathToFileURL(path.join(__dirname, 'settings.html')).href;
-let settingsWindow;
+let settingsWindow, guideWindow;
 const binary = binaryPath(app.isPackaged, process.resourcesPath, process.platform);
 const bundled = require('./server.json');
 const defaultOrigin = bundled.origin ? originOf(bundled.origin) : '';
@@ -74,6 +74,10 @@ function secure(contents, server) {
     sender === contents && contents.isFocused() && isTrustedPage(contents.getURL(), server);
   ses.setPermissionRequestHandler((sender, permission, callback) => callback(mayWrite(sender, permission)));
   ses.setPermissionCheckHandler(mayWrite);
+  restrictNavigation(contents, server);
+}
+
+function restrictNavigation(contents, server) {
   contents.setWindowOpenHandler(({ url }) => {
     // The archive opens diagnostic text files in a separate tab in a browser.
     if (server && isTrustedPage(url, server) &&
@@ -90,7 +94,39 @@ function secure(contents, server) {
   }
 }
 
+function openGuide() {
+  if (guideWindow) {
+    if (guideWindow.isMinimized()) guideWindow.restore();
+    guideWindow.show();
+    guideWindow.focus();
+    return;
+  }
+
+  // No parent: minimizing Desktop for a match must leave the guide visible.
+  // Share the server session without installing a preload or replacing the
+  // lobby's permission handlers. Only the main process can load a new page.
+  const lobby = online.webContents;
+  const child = new BrowserWindow({
+    width: 1320, height: 900, minWidth: 480, minHeight: 420,
+    title: 'Field guide — Within Reason', backgroundColor: '#101721',
+    icon: path.join(__dirname, 'icon.png'),
+    webPreferences: { ...prefs, session: lobby.session },
+  });
+  guideWindow = child;
+  child.removeMenu();
+  child.on('page-title-updated', event => event.preventDefault());
+  child.once('closed', () => { guideWindow = undefined; });
+  child.webContents.setUserAgent(lobby.getUserAgent());
+  restrictNavigation(child.webContents);
+  child.loadURL(origin + '/?popout=guide#guide').catch(() => {
+    if (child.isDestroyed()) return;
+    child.destroy();
+    dialog.showErrorBox('Field guide', 'Could not open the Field guide. Check your connection and try again.');
+  });
+}
+
 function closeLobby() {
+  guideWindow?.destroy();
   if (online) {
     const previous = online;
     online = null;
@@ -130,6 +166,10 @@ async function connect(input) {
   const failure = () => {
     if (online === view) showHome('Could not reach the lobby. Check your server address or play offline.');
   };
+  // Sign-out replaces the lobby document. In-page room changes keep the guide.
+  contents.on('did-navigate', () => {
+    if (online === view) guideWindow?.destroy();
+  });
   contents.on('render-process-gone', failure);
   contents.on('did-fail-load', (_event, code, _description, _url, main) => {
     if (main && code !== -3) failure();
@@ -303,9 +343,14 @@ function bind() {
     notify();
     return true;
   });
+  const fromLobby = event => online && win.contentView.children.includes(online) &&
+    event.sender === online.webContents && event.senderFrame === event.sender.mainFrame &&
+    isTrustedPage(event.senderFrame.url, origin);
+  ipcMain.on('desktop:guide', event => {
+    if (fromLobby(event)) openGuide();
+  });
   ipcMain.on('desktop:join', (event, uri) => {
-    if (online && win.contentView.children.includes(online) && event.sender === online.webContents && event.senderFrame === event.sender.mainFrame &&
-        isTrustedPage(event.senderFrame.url, origin)) void join(uri);
+    if (fromLobby(event)) void join(uri);
   });
 }
 

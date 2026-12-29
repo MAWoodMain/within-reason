@@ -31,8 +31,8 @@ export class GuideWindow {
       }
     }
 
-    // Desktop denies new windows. Browsers can also block them. Keep the
-    // same guide instance when minimized so comparisons survive the switch.
+    // Recent Desktop builds intercept the link before this handler. Keep the
+    // panel for older builds and browsers that block pop-ups.
     const panel = el('dialog', { className: 'guide-panel', attrs: { 'aria-label': 'Field guide' } });
     this.panel = panel;
     const host = el('section', { className: 'atlas', text: 'Loading field guide…' });

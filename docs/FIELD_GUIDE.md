@@ -2,7 +2,9 @@
 
 Select **Field guide** beside your player name after signing in, or **Field guide ↗** beside **Copy Link** inside a room. The guide opens in a separate browser window or tab. Your room stays connected. Select the link again to bring the guide back.
 
-Within Reason Desktop and browsers that block pop-ups open a floating panel instead. Choose **Minimize** to get back to your room and reopen the guide with your selection and comparison intact. The × closes the panel and clears your selection.
+In **Within Reason Desktop**, drag the guide window to another monitor and resize it to fit. When a match starts, the lobby minimizes and the guide stays open. Select either Field guide link again to restore the same window with your selection and comparison intact. Returning to Desktop Home closes the guide.
+
+Older Desktop builds and browsers that block pop-ups open a floating panel. Choose **Minimize** to get back to your room and reopen the guide with your selection and comparison intact. The × closes the panel and clears your selection.
 
 ## Find a design
 
