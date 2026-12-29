@@ -1,6 +1,3 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
@@ -13,25 +10,10 @@ import {
 } from '../src/analyzer/sdfzParser.js';
 import { analyzeAtFrame } from '../src/analyzer/timeline.js';
 
-const SOURCE_FIXTURE =
-  path.join(os.homedir(), '.var/app/info.beyondallreason.bar/data/demos/2026-12-17_21-32-57-555_Kings Assault v1.3_2026.09.03.sdfz');
-const SANDBOX_FIXTURE = path.resolve(
-  import.meta.dirname,
-  '../../.test-sandbox/fixtures/kings_assault_2026.09.03.sdfz',
-);
-const HAS_REAL_SDFZ_FIXTURE =
-  fs.existsSync(SANDBOX_FIXTURE) || fs.existsSync(SOURCE_FIXTURE);
+import { hasReplayFixture, loadSandboxFixture } from './fixtures/replay.js';
 
 const HEADER_SIZE = 352;
 const DEMO_MAGIC = 'spring demofile\0';
-
-function ensureSandboxFixture(): Buffer {
-  if (!fs.existsSync(SANDBOX_FIXTURE)) {
-    fs.mkdirSync(path.dirname(SANDBOX_FIXTURE), { recursive: true });
-    fs.copyFileSync(SOURCE_FIXTURE, SANDBOX_FIXTURE);
-  }
-  return fs.readFileSync(SANDBOX_FIXTURE);
-}
 
 interface SyntheticPacket {
   modGameTime: number;
@@ -217,10 +199,10 @@ function makeChat(fromPlayer: number, dest: number, text: string): Buffer {
 }
 
 describe('sdfzParser & timeline analyzer', () => {
-  it.skipIf(!HAS_REAL_SDFZ_FIXTURE)(
+  it.skipIf(!hasReplayFixture)(
     'parses the real 2026.09.03 .sdfz fixture in < 250ms and analyzes frames in < 20ms',
     async () => {
-    const gzBuffer = ensureSandboxFixture();
+    const gzBuffer = loadSandboxFixture();
 
     const t0 = performance.now();
     const replay = await parseSdfzBuffer(gzBuffer);
@@ -417,10 +399,10 @@ describe('sdfzParser & timeline analyzer', () => {
     );
   });
 
-  it.skipIf(!HAS_REAL_SDFZ_FIXTURE)(
+  it.skipIf(!hasReplayFixture)(
     'extractPreviewData on the real Kings Assault v1.3 fixture extracts startPositions, activityBuckets, commandSamples, and events fast (< 250ms)',
     async () => {
-    const gzBuffer = ensureSandboxFixture();
+    const gzBuffer = loadSandboxFixture();
 
     const t0 = performance.now();
     const replay = await parseSdfzBuffer(gzBuffer);
