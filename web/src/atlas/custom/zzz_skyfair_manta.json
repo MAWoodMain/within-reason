@@ -1,0 +1,3 @@
+[
+  {"id": "zzz_skyfair_manta", "name": "Manta", "description": "A broad double-wing kite. Target it with a Kite Reel.", "faction": "Skyfair", "kind": "unit", "tier": 3, "health": 820, "speed": 78, "sight": 160, "image": "/atlas-media/zzz_skyfair_manta/unitpics/zzz_skyfair_manta.png", "model": {"url": "/atlas-media/zzz_skyfair_manta/objects3d/zzz_skyfair_manta.s3o", "texture": "/atlas-media/zzz_skyfair_manta/unittextures/zzz_skyfair_manta_1.png", "secondary": "/atlas-media/zzz_skyfair_manta/unittextures/zzz_skyfair_manta_2.png"}, "sounds": [{"name": "Burst", "url": "/atlas-media/tower-defense/sounds/skyfair/armor_2.wav"}], "bounty": 42, "livesCost": 2}
+]

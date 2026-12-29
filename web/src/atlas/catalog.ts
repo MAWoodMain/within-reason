@@ -1,6 +1,10 @@
 import type { AtlasUnit } from './types.js';
-import custom from './custom.json';
 import stock from './stock.json';
+
+// Keep the same global ID order as the exporter, even when private units
+// sort before or after the commander that owns their pack.
+const packs = import.meta.glob<AtlasUnit[]>('./custom/zzz_*.json', { eager: true, import: 'default' });
+export const custom = Object.values(packs).flat().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 export const factions = [
   {

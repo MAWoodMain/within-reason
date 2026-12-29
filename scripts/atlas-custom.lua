@@ -28,6 +28,8 @@ for name in pairs(sources) do
             assert(not units[id], "Duplicate unit " .. id)
             local death = explosions[(unit.explodeas or ""):lower()]
             unit.deathSound = death and death.soundhit
+            -- Private designs can reuse assets from another pack. Track the defining file.
+            unit.atlasSource = name
             units[id] = unit
         end
     end

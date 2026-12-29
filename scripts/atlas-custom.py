@@ -55,7 +55,10 @@ def definitions(stock):
         sources["weapons/unit_explosions.lua"] = f.read()
     for pattern in ("*/units/*.lua", "*/gamedata/*.lua"):
         for path in sorted(UNITS.glob(pattern)):
-            sources[path.relative_to(path.parents[1]).as_posix()] = path.read_text()
+            name = path.relative_to(path.parents[1]).as_posix()
+            if name in sources:
+                raise ValueError(f"Duplicate Lua source: {name}")
+            sources[name] = path.read_text()
     # Keep source text quoted. Include evaluates it with a data-only environment.
     prelude = "local sources = {}\n" + "".join(
         f"sources[{json.dumps(k)}] = {json.dumps(v, ensure_ascii=False)}\n"
@@ -243,13 +246,34 @@ def catalog(stock):
             entry.update(tdCost=td.get("cost"), bounty=td.get("bounty"), livesCost=td.get("livesCost"))
         else:
             entry.update(metal=unit["metalcost"], energy=unit["energycost"], buildTime=unit["buildtime"])
-        yield {k: v for k, v in entry.items() if v is not None}
+        pack = assets[unit["atlasSource"].lower()].parents[1].name
+        yield pack, {k: v for k, v in entry.items() if v is not None}
+
+
+def write_snapshots(entries, output):
+    packs = {p.parent.name: [] for p in UNITS.glob("*/unit.json")}
+    for pack, row in entries:
+        packs[pack].append(row)
+    for pack, rows in packs.items():
+        if not any(row["id"] == pack for row in rows):
+            raise ValueError(f"Missing primary unit for {pack}")
+
+    output.mkdir(parents=True, exist_ok=True)
+    for pack, rows in sorted(packs.items()):
+        path = output / f"{pack}.json"
+        rows.sort(key=lambda row: row["id"])
+        data = "[\n" + ",\n".join("  " + json.dumps(row, ensure_ascii=False) for row in rows) + "\n]\n"
+        if not path.exists() or path.read_text(encoding="utf-8") != data:
+            path.write_text(data, encoding="utf-8")
+    for path in output.glob("zzz_*.json"):
+        if path.stem not in packs:
+            path.unlink()
+    return len(packs)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
-    data = list(catalog(dict(rapid_files(parser.parse_args().package))))
-    output = ROOT / "web/src/atlas/custom.json"
-    output.write_text("[\n" + ",\n".join("  " + json.dumps(row, ensure_ascii=False) for row in data) + "\n]\n")
-    print(f"Wrote {len(data)} entries to {output.name}")
+    stock = dict(rapid_files(parser.parse_args().package))
+    count = write_snapshots(catalog(stock), ROOT / "web/src/atlas/custom")
+    print(f"Exported {count} custom packs")

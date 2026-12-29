@@ -3,27 +3,38 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CUSTOM_FACTIONS } from '@within-reason/shared';
 import { describe, expect, it } from 'vitest';
-import custom from '../src/atlas/custom.json';
 import stock from '../src/atlas/stock.json';
-import { byId } from '../src/atlas/catalog.js';
+import { byId, custom } from '../src/atlas/catalog.js';
+import type { AtlasUnit } from '../src/atlas/types.js';
 
 const mutators = new URL('../../mutators/', import.meta.url);
 
 describe('Custom field guide snapshot', () => {
-  it('exports portrait-only entries for non-S3O models and checks S3O headers', () => {
+  it('exports designs by defining pack, supports portraits and checks S3O headers', () => {
     execFileSync('python3', [fileURLToPath(new URL('./atlas-custom-fixtures.py', import.meta.url))], {
       stdio: 'pipe',
     });
   });
 
-  it('covers standalone packs and private faction rosters with working build links', () => {
+  it('loads one snapshot per manifest in global unit ID order', () => {
+    const snapshots = new URL('../src/atlas/custom/', import.meta.url);
+    const units = new URL('units/', mutators);
+    const packs = readdirSync(units).filter(pack => existsSync(new URL(pack + '/unit.json', units)));
+    expect(readdirSync(snapshots).filter(file => file.endsWith('.json')).sort())
+      .toEqual(packs.map(pack => pack + '.json').sort());
+    const ids = packs.flatMap(pack => {
+      const rows: AtlasUnit[] = JSON.parse(readFileSync(new URL(pack + '.json', snapshots), 'utf8'));
+      const keys = rows.map(row => row.id);
+      expect(keys, pack).toContain(pack);
+      expect(keys, pack).toEqual([...keys].sort());
+      return keys;
+    });
+    expect(custom.map(row => row.id)).toEqual(ids.sort());
+  });
+
+  it('covers private faction rosters with working build links', () => {
     const ids = new Set(custom.map(u => u.id));
     expect(ids.size).toBe(custom.length);
-    const units = new URL('units/', mutators);
-    for (const pack of readdirSync(units)) {
-      if (!existsSync(new URL(pack + '/unit.json', units))) continue;
-      expect(ids.has(pack), pack).toBe(true);
-    }
     const translations = new URL('features/factions/language/en/', mutators);
     for (const file of readdirSync(translations).filter(name => name.endsWith('.json'))) {
       const { units } = JSON.parse(readFileSync(new URL(file, translations), 'utf8'));
@@ -50,7 +61,7 @@ describe('Custom field guide snapshot', () => {
       } else if (model) {
         expect(model.url).toMatch(/^\/atlas-media\/.+\.s3o$/i);
       }
-      expect(unit.image, unit.id).toBeTruthy();
+      if (!unit.image || !unit.sounds) throw new Error('Missing guide media fields for ' + unit.id);
       for (const clip of unit.sounds) expect(clip.url, unit.id).toMatch(/\.(wav|ogg)$/i);
       for (const url of [unit.image, ...Object.values(model ?? {}), ...unit.sounds.map(s => s.url)]) {
         if (inherited.has(url)) continue;

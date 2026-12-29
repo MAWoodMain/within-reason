@@ -29,7 +29,7 @@ Values come from base definitions. Divide build time by the builder’s build po
 
 ## Refresh the catalog
 
-The checked-in snapshots use BAR test-32317-cc6cdd6. Normal web builds need no BAR installation. The server reads stock models, pictures, skins and some sounds from its installed BAR Rapid package on demand. A missing package or a version mismatch can leave individual previews unavailable. WebGL 2 is required for 3D. Without it the viewer falls back to the portrait. Models use the file’s initial pose without executing game scripts.
+The checked-in snapshots use BAR test-32317-cc6cdd6. Normal web builds need no BAR installation. The server reads stock models, pictures, skins and some sounds from its installed BAR Rapid package on demand. A missing package or a version mismatch can leave individual previews unavailable. WebGL 2 is required for 3D. The guide shows the portrait when WebGL 2 is unavailable or the custom design uses a model format other than S3O. Some designs have no recorded sounds. Models use the file’s initial pose without executing game scripts.
 
 To refresh the snapshots after a balance or asset change, install workspace dependencies and set `BAR_DATA` to a local BAR data directory and `BAR_SDP` to the corresponding game package file under its `packages` directory. Use a trusted BAR installation. The custom exporter needs Python 3.10 or newer and a system Lua 5.3 or 5.4 library.
 
@@ -42,4 +42,8 @@ npm run build
 npm test
 ```
 
-The [stock exporter](../scripts/atlas-stock.mjs) walks the three commander build trees. The [custom exporter](../scripts/atlas-custom.py) resolves the local packs and their inherited definitions with a [Lua helper](../scripts/atlas-custom.lua). Check the JSON diffs under [web/src/atlas](../web/src/atlas) and update [field notes](../web/src/atlas/lore.ts) for new designs. A new collection also needs a name, lead design, crest and color in [catalog.ts](../web/src/atlas/catalog.ts). Vite publishes the referenced local media. Restart the development server after changing those paths.
+For a custom-only change with an up-to-date stock snapshot, run just the Python exporter and check the result with `npm test -- web/tests/atlas-custom.test.ts web/tests/fieldGuide.test.ts`. Commit the affected pack snapshots and add field notes for new designs. A local S3O v0 file must have a valid header and reference available textures. Other custom model formats use the portrait.
+
+The [stock exporter](../scripts/atlas-stock.mjs) walks the three commander build trees. The [custom exporter](../scripts/atlas-custom.py) resolves the local packs and their inherited definitions with a [Lua helper](../scripts/atlas-custom.lua). Each pack has one generated file in [web/src/atlas/custom/](../web/src/atlas/custom/) named after its manifest ID. Private designs stay with the pack that defines them, even if they reuse another pack’s portrait. The exporter skips unchanged snapshots and removes generated files for retired packs. The guide loads all pack snapshots and sorts designs by unit ID. Review changes to other packs before committing.
+
+Update [field notes](../web/src/atlas/lore.ts) for new designs. A new collection also needs a name, lead design, crest and color in [catalog.ts](../web/src/atlas/catalog.ts). Vite publishes the referenced local media. Restart the development server after changing those paths.

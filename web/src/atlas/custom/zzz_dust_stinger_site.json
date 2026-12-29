@@ -1,0 +1,3 @@
+[
+  {"id": "zzz_dust_stinger_site", "name": "Stinger Site", "description": "Three missile crews defend against aircraft and ground units.", "faction": "Dust Column", "kind": "building", "tier": 1, "health": 2000, "sight": 730, "range": 650, "image": "/atlas-media/zzz_dust_stinger_site/unitpics/zzz_dust_stinger_site.png", "model": {"url": "/atlas-media/zzz_dust_stinger_site/objects3d/zzz_dust_stinger_site.s3o", "texture": "/atlas-media/zzz_dust_stinger_site/unittextures/zzz_dust_stinger_site_1.png", "secondary": "/atlas-media/zzz_dust_stinger_site/unittextures/zzz_dust_stinger_site_2.png"}, "sounds": [{"name": "Fire", "url": "/api/atlas/sounds/weapons/rocklit1.wav"}], "metal": 390, "energy": 5460, "buildTime": 7800}
+]

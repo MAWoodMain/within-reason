@@ -1,0 +1,3 @@
+[
+  {"id": "zzz_test_rail_bastion", "name": "Railgun Bastion", "description": "Custom Twin-Rail Heavy Defense Turret", "faction": "Independent", "kind": "building", "tier": 1, "health": 2800, "sight": 680, "range": 640, "image": "/atlas-media/zzz_test_rail_bastion/unitpics/zzz_test_rail_bastion.dds", "model": {"url": "/atlas-media/zzz_test_rail_bastion/objects3d/zzz_test_rail_bastion.s3o", "texture": "/atlas-media/zzz_test_rail_bastion/unittextures/zzz_test_rail_bastion_1.png", "secondary": "/atlas-media/zzz_test_rail_bastion/unittextures/zzz_test_rail_bastion_2.png"}, "sounds": [{"name": "Select", "url": "/api/atlas/sounds/replies/servmed2.wav"}, {"name": "Fire", "url": "/api/atlas/sounds/weapons/lasrhvy2.wav"}], "metal": 420, "energy": 4200, "buildTime": 6000}
+]

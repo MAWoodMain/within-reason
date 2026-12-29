@@ -1,0 +1,3 @@
+[
+  {"id": "zzz_skyfair_skylance", "name": "Sky Lance", "description": "Slow, long-range harpoons hit a single heavy air target.", "faction": "Skyfair", "kind": "building", "tier": 1, "health": 1500, "sight": 1240, "range": 1240, "image": "/atlas-media/zzz_skyfair_skylance/unitpics/zzz_skyfair_skylance.png", "model": {"url": "/atlas-media/zzz_skyfair_skylance/objects3d/zzz_skyfair_skylance.s3o", "texture": "/atlas-media/zzz_skyfair_skylance/unittextures/zzz_skyfair_skylance_1.png", "secondary": "/atlas-media/zzz_skyfair_skylance/unittextures/zzz_skyfair_skylance_2.png"}, "sounds": [{"name": "Construction", "url": "/atlas-media/tower-defense/sounds/skyfair/build.wav"}], "tdCost": 780}
+]

@@ -1,0 +1,3 @@
+[
+  {"id": "zzz_skyfair_clamp", "name": "Clamp", "description": "Riveted crab shell that releases two Pips.", "faction": "Skyfair", "kind": "unit", "tier": 3, "health": 2150, "speed": 40, "sight": 160, "image": "/atlas-media/zzz_skyfair_clamp/unitpics/zzz_skyfair_clamp.png", "model": {"url": "/atlas-media/zzz_skyfair_clamp/objects3d/zzz_skyfair_clamp.s3o", "texture": "/atlas-media/zzz_skyfair_clamp/unittextures/zzz_skyfair_clamp_1.png", "secondary": "/atlas-media/zzz_skyfair_clamp/unittextures/zzz_skyfair_clamp_2.png"}, "sounds": [{"name": "Burst", "url": "/atlas-media/tower-defense/sounds/skyfair/armor_1.wav"}], "bounty": 53, "livesCost": 2}
+]
