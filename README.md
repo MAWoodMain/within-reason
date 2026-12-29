@@ -62,7 +62,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 | Feature | What Within Reason adds |
 | :--- | :--- |
-| **⚔️ [Custom factions](#custom-factions)** | Field Dust Column and The Order of the Last Toll alongside stock armies, each with its own commander and build tree. |
+| **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md) and The Order of the Last Toll alongside stock armies, each with its own commander and build tree. |
 | **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
 | **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
 | **✏️ [Start zone editor](#start-zone-editor)** | Draw a deployment area around a ridge or coastline with a freehand lasso. |
@@ -83,6 +83,8 @@ These features work with stock BAR clients. Select a feature to see how to use i
 ## Custom Factions
 
 Bring **Dust Column** and **The Order of the Last Toll** into the same Standard match alongside Armada, Cortex and optional Legion. Each has its own commander, factories and build tree.
+
+**[The Dust Column · Illustrated faction guide](docs/DUST_COLUMN.md)** — Follow the first convoy across Kharif, meet the Column Marshals and [plan your first raid](docs/DUST_COLUMN.md#your-first-match).
 
 1. Choose **Create lobby → Standard**. As host or editor, open **Game Rules & ModOptions** and turn off **Tier Start**.
 2. Under **Extra factions**, turn on one or both factions. Quick Start works with both, including the first factory discount.
