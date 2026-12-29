@@ -148,6 +148,7 @@ describe('Glasswake room rules', () => {
   });
 });
 
+// Packaging and downloading the full Order roster can exceed 5s on CI.
 it('serves the same Glasswake archive advertised at creation and launch to room members', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'glasswake-room-'));
   const hostSecret = 'glasswake-test-host';
@@ -197,4 +198,4 @@ it('serves the same Glasswake archive advertised at creation and launch to room 
     await app.close();
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 15_000);
