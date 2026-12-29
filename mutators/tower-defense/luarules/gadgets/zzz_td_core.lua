@@ -84,6 +84,7 @@ local CREEP_TIER_XP = {
 local BOSS_XP_MULT = 1.6
 local KILL_XP_BONUS_RATIO = 0.20
 
+local progression, evolutionsEnabled
 local active = false
 local gameStarted = false
 local playerTeam = 0
@@ -95,6 +96,7 @@ local startMetal = 600
 local projectileOwners = {} -- tower identity at launch, independent of unit ID reuse
 local towers = {}       -- [unitID] = towerMeta
 local sensorTowers = {} -- [unitID] = towerMeta (subset with stealth detection)
+local evolvedSensors = {} -- only these provide a damage aura
 local stealthCreeps = {} -- [unitID] = true
 local junoRevealUntil = {} -- [unitID] = frame
 local slowedCreeps = {} -- [unitID] = { untilFrame, baseSpeed, isAir }
@@ -247,6 +249,10 @@ local function computeTowerRange(tower)
 	return 450
 end
 
+local function evolutionCost(tower)
+	return evolutionsEnabled and mathMax(1, 2 * mathFloor(tower.cost)) or 0
+end
+
 local function encodeCatalogJson(catalog)
 	local list = (catalog and catalog.towerList) or {}
 	local items = {}
@@ -256,8 +262,12 @@ local function encodeCatalogJson(catalog)
 		local unitDefID = (ud and ud.id) or 0
 		local fp = t.footprint or { 2, 2 }
 		local range = computeTowerRange(t)
+		local form = evolutionsEnabled and progression.evolutionFor(t)
 		local entry = table.concat({
 			"{",
+			form and ('"evolutionName":' .. jsonEscape(form.name)
+				.. ',"evolutionDescription":' .. jsonEscape(form.description)
+				.. ',"evolveCost":' .. jsonNumber(evolutionCost(t)) .. ',') or "",
 			'"id":', jsonEscape(t.id), ",",
 			'"name":', jsonEscape(t.name or t.id), ",",
 			'"category":', jsonEscape(t.category or "basic"), ",",
@@ -551,9 +561,19 @@ local function syncTowerUnitParams(unitID, meta)
 	end
 	local catalog = getCatalog()
 	local rank = mathMax(0, mathMin(catalog.maxRank or 10, meta.rank or 0))
-	local dmgMult = 1.0 + 0.10 * rank
+	local nextRank = mathMin(rank + 1, catalog.maxRank)
+	local evolution = meta.evolution
+	local dmgMult = progression.damageByRank[rank] * (evolution and evolution.damage or 1)
+	if meta.isSensor then
+		meta.detectorRadius = progression.radius(meta.baseRadius, rank, evolution)
+		spSetUnitRulesParam(unitID, "td_detector_radius", meta.detectorRadius, PUBLIC_PARAM)
+		spSetUnitRulesParam(unitID, "td_next_detector_radius", progression.radius(meta.baseRadius, nextRank, evolution), PUBLIC_PARAM)
+	end
+	spSetUnitRulesParam(unitID, "td_next_dmg_mult", progression.damageByRank[nextRank], PUBLIC_PARAM)
+	spSetUnitRulesParam(unitID, "td_evolved", evolution and 1 or 0, PUBLIC_PARAM)
+	spSetUnitRulesParam(unitID, "td_evolve_cost", evolution and 0 or meta.evolveCost, PUBLIC_PARAM)
 	local exp = meta.exp or 0
-	local levelCost = meta.defName == "zzz_skyfair_lanternhouse" and 0 or catalog.getLevelUpCost(meta.defName, rank, exp)
+	local levelCost = catalog.getLevelUpCost(meta.defName, rank, exp)
 	local sellRefund = catalog.getSellRefund(meta.defName, meta.investedMetal)
 	local dmgRounded = mathFloor((meta.damageDealt or 0) + 0.5)
 
@@ -575,7 +595,7 @@ local function checkTowerOrganicXp(unitID, meta, catalog)
 	local engineExp = (spGetUnitExperience and spGetUnitExperience(unitID)) or 0
 	local exp = mathMax(engineExp, meta.exp or 0)
 	local pending = meta.pendingXp or 0
-	if pending > 0 and meta.defName ~= "zzz_skyfair_lanternhouse" and not meta.isSensor then
+	if pending > 0 and not meta.isSensor then
 		exp = exp + pending
 		meta.pendingXp = 0
 		if spSetUnitExperience then
@@ -696,7 +716,9 @@ local function buildTower(defName, wx, wz, facing, laneId)
 		damageDealt = 0,
 		lastReportedDmg = 0,
 		isSensor = isSensor,
+		baseRadius = detectorRadius,
 		detectorRadius = detectorRadius,
+		evolveCost = evolutionCost(tower),
 		sellRefundRatio = tower.sellRefundRatio or 0.75,
 		x = snapX,
 		z = snapZ,
@@ -731,7 +753,9 @@ local function buildTower(defName, wx, wz, facing, laneId)
 	return unitID, "ok"
 end
 
-local function levelUpTower(unitID, laneId)
+-- Level and evolution orders are separate so queued rank purchases can never
+-- spend the evolution price. Both use the same ownership and accounting path.
+local function upgradeTower(unitID, laneId, evolve)
 	local td = getTD()
 	local lane = td.lanes and td.lanes[laneId]
 	if td.versus and (not lane or lane.lives <= 0) then return false, "invalid_lane" end
@@ -745,7 +769,8 @@ local function levelUpTower(unitID, laneId)
 	end
 
 	local catalog = getCatalog()
-	if meta.defName == "zzz_skyfair_lanternhouse" then return false, "no_weapon" end
+	if evolve and not evolutionsEnabled then return false, "disabled" end
+	if evolve and meta.evolution then return false, "already_evolved" end
 	checkTowerOrganicXp(uid, meta, catalog)
 	local maxRank = catalog.maxRank or 10
 	local exp = mathMax((spGetUnitExperience and spGetUnitExperience(uid)) or 0, meta.exp or 0)
@@ -753,16 +778,17 @@ local function levelUpTower(unitID, laneId)
 	meta.rank = rank
 	meta.exp = exp
 
-	if rank >= maxRank then
+	if evolve and rank < maxRank then return false, "max_rank_required" end
+	if not evolve and rank >= maxRank then
 		syncTowerUnitParams(uid, meta)
 		emitEvent("warn", meta.name .. " is already at max Rank " .. tostring(maxRank), laneId)
 		return false, "max_rank"
 	end
 
-	local cost = catalog.getLevelUpCost(meta.defName, rank, exp)
+	local cost = evolve and meta.evolveCost or catalog.getLevelUpCost(meta.defName, rank, exp)
 	local curMetal = lane and lane.metal or (spGetTeamResources and spGetTeamResources(playerTeam, "metal")) or 0
 	if curMetal < cost then
-		emitEvent("warn", "Need " .. tostring(cost) .. " M to level up " .. meta.name, laneId)
+		emitEvent("warn", "Need " .. tostring(cost) .. (evolve and " M to evolve " or " M to level up ") .. meta.name, laneId)
 		return false, "insufficient_metal"
 	end
 
@@ -773,30 +799,42 @@ local function levelUpTower(unitID, laneId)
 		end
 	end
 
-	local targetRank = rank + 1
-	local thresholds = catalog.rankThresholds or {}
-	local targetExp = (thresholds[targetRank] or (exp + 0.5)) + EXP_FLOAT_EPSILON
-	if spSetUnitExperience then
-		spSetUnitExperience(uid, targetExp)
-	end
-
 	if lane then td.ChangeMetal(lane, -cost) end
-	meta.rank = targetRank
-	meta.exp = targetExp
-	meta.pendingXp = 0
+	if evolve then
+		meta.evolution = progression.evolutionFor(catalog.towersByDef[meta.defName])
+		if meta.isSensor then evolvedSensors[uid] = meta end
+	else
+		local targetRank = rank + 1
+		local targetExp = catalog.rankThresholds[targetRank] + EXP_FLOAT_EPSILON
+		if spSetUnitExperience then spSetUnitExperience(uid, targetExp) end
+		meta.rank = targetRank
+		meta.exp = targetExp
+		meta.pendingXp = 0
+	end
 	accrueTowerFrames(meta, spGetGameFrame())
 	meta.investedMetal = (meta.investedMetal or meta.cost or 0) + cost
 	local tEntry = ensureTowerTelemetry(meta.defName)
 	tEntry.totalMetalInvested = tEntry.totalMetalInvested + cost
-	if targetRank > tEntry.maxRank then
-		tEntry.maxRank = targetRank
+	if meta.rank > tEntry.maxRank then
+		tEntry.maxRank = meta.rank
 	end
 	syncTowerUnitParams(uid, meta)
 
 	local wy = (spGetGroundHeight and spGetGroundHeight(meta.x, meta.z)) or 0
 	spawnSafeCeg("commander-levelup", meta.x, wy + 18, meta.z)
-	emitEvent("levelup", meta.name .. " upgraded to Rank " .. tostring(targetRank) .. " (-" .. tostring(cost) .. " M)", laneId)
-	return true, targetRank, cost
+	if meta.isSensor then updateStealthCreeps(spGetGameFrame()) end
+	local result = evolve and meta.evolution.name or meta.rank
+	local action = evolve and " evolved into " or " upgraded to Rank "
+	emitEvent("levelup", meta.name .. action .. result .. " (-" .. cost .. " M)", laneId)
+	return true, result, cost
+end
+
+local function levelUpTower(unitID, laneId)
+	return upgradeTower(unitID, laneId, false)
+end
+
+local function evolveTower(unitID, laneId)
+	return upgradeTower(unitID, laneId, true)
 end
 
 local function sellTower(unitID, laneId, quiet)
@@ -827,6 +865,7 @@ local function sellTower(unitID, laneId, quiet)
 	tEntry.sold = tEntry.sold + 1
 	towers[uid] = nil
 	sensorTowers[uid] = nil
+	evolvedSensors[uid] = nil
 	if spDestroyUnit then
 		spDestroyUnit(uid, false, true)
 	end
@@ -877,7 +916,7 @@ local function recordCreepKill(attackerID, creepMeta)
 	meta.kills = (meta.kills or 0) + 1
 	local tEntry = ensureTowerTelemetry(meta.defName)
 	tEntry.totalKills = tEntry.totalKills + 1
-	if meta.defName ~= "zzz_skyfair_lanternhouse" and not meta.isSensor then
+	if not meta.isSensor then
 		local xpWeight = computeCreepXpWeight(creepMeta, nil)
 		meta.pendingXp = (meta.pendingXp or 0) + xpWeight * KILL_XP_BONUS_RATIO
 	end
@@ -966,6 +1005,7 @@ updateStealthCreeps = function(curFrame)
 					for sUid, sMeta in pairs(sensorTowers) do
 						if not isUnitAlive(sUid) then
 							sensorTowers[sUid] = nil
+							evolvedSensors[sUid] = nil
 						elseif not sMeta.laneId or (creep and sMeta.laneId == creep.laneId) then
 							local r = sMeta.detectorRadius or DEFAULT_DETECTOR_RADIUS
 							local dx = cx - sMeta.x
@@ -997,6 +1037,8 @@ function gadget:Initialize()
 	gameStarted = ((spGetGameFrame and spGetGameFrame()) or 0) > 0
 	local modOpts = (spGetModOptions and spGetModOptions()) or {}
 	resolveTeams(modOpts)
+	progression = VFS.Include("luarules/configs/zzz_td_progression.lua")
+	evolutionsEnabled = tostring(modOpts.td_tower_evolutions) ~= "0"
 
 	local catalog = getCatalog()
 	startMetal = tonumber(modOpts.td_start_metal) or (catalog.difficulty and catalog.difficulty.startMetal) or 600
@@ -1019,6 +1061,7 @@ function gadget:Initialize()
 
 	td.BuildTower = buildTower
 	td.LevelUpTower = levelUpTower
+	td.EvolveTower = evolveTower
 	td.SellTower = sellTower
 	td.EmitEvent = emitEvent
 	td.IsAuthorizedPlayer = isAuthorizedPlayer
@@ -1154,6 +1197,7 @@ function gadget:GameFrame(frame)
 				accrueTowerFrames(meta, frame)
 				towers[uid] = nil
 				sensorTowers[uid] = nil
+				evolvedSensors[uid] = nil
 			else
 				checkTowerOrganicXp(uid, meta, catalog)
 			end
@@ -1201,6 +1245,7 @@ function gadget:UnitDestroyed(unitID)
 	end
 	towers[unitID] = nil
 	sensorTowers[unitID] = nil
+	evolvedSensors[unitID] = nil
 	stealthCreeps[unitID] = nil
 	junoRevealUntil[unitID] = nil
 	slowedCreeps[unitID] = nil
@@ -1283,6 +1328,25 @@ function gadget:AllowCommand(unitID, unitDefID, unitTeam, cmdID)
 	return true
 end
 
+-- Evaluate coverage at impact. Overlapping detectors use the strongest
+-- applicable aura, independent of table iteration order or tower count.
+local function sensorDamageBonus(unitID, creep)
+	if not next(evolvedSensors) or not creep then return 1 end
+	local x, _, z = spGetUnitPosition(unitID)
+	if not x then return 1 end
+	local best = 1
+	for _, sensor in pairs(evolvedSensors) do
+		if not sensor.laneId or sensor.laneId == creep.laneId then
+			local dx, dz = x - sensor.x, z - sensor.z
+			if dx * dx + dz * dz <= sensor.detectorRadius * sensor.detectorRadius then
+				local form = sensor.evolution
+				best = mathMax(best, creep.isStealth and form.stealthAura or form.aura)
+			end
+		end
+	end
+	return best
+end
+
 function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, projectileID, attackerID, attackerDefID, attackerTeam)
 	if not active then
 		return damage, 1.0
@@ -1310,19 +1374,24 @@ function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, w
 	if attackerID and (td.versus or attackerTeam == playerTeam) and unitTeam == creepTeam then
 		local meta = towers[attackerID]
 		if meta then
-			local mult = 1.0 + 0.10 * (meta.rank or 0)
+			local mult = progression.damageByRank[meta.rank]
+			local curHp, maxHp = spGetUnitHealth(unitID)
+			local creepMeta = td.creeps[unitID]
+			if not paralyzer and damage and damage > 0 then
+				local hpFraction = curHp and maxHp and maxHp > 0 and mathMin(1, mathMax(0, curHp / maxHp)) or 1
+				mult = mult * progression.hitMultiplier(meta.evolution, creepMeta, hpFraction, spGetGameFrame())
+					* sensorDamageBonus(unitID, creepMeta)
+			end
 			local scaled = (damage or 0) * mult
 			if not paralyzer and scaled > 0 then
 				creepLastAttacker[unitID] = td.versus and meta or attackerID
-				local curHp, maxHp = spGetUnitHealth(unitID)
 				local effDmg = mathMin(scaled, mathMax(0, curHp or 0))
 				meta.damageDealt = (meta.damageDealt or 0) + effDmg
 				local tEntry = ensureTowerTelemetry(meta.defName)
 				tEntry.totalDamage = tEntry.totalDamage + effDmg
-				if meta.defName ~= "zzz_skyfair_lanternhouse" and not meta.isSensor then
+				if not meta.isSensor then
 					if maxHp and maxHp > 0 and curHp and curHp > 0 then
 						local dmgFrac = mathMin(1.0, effDmg / maxHp)
-						local creepMeta = td.creeps and td.creeps[unitID]
 						local xpWeight = computeCreepXpWeight(creepMeta, unitDefID)
 						local balance = td.catalog.classicBalance
 						local damageXp = dmgFrac * xpWeight
@@ -1377,6 +1446,12 @@ function gadget:RecvLuaMsg(msg, playerID)
 	local lvlUnitStr = stringMatch(msg, "^td_levelup:(%d+)$")
 	if lvlUnitStr then
 		levelUpTower(tonumber(lvlUnitStr), laneId)
+		return
+	end
+
+	local evolveUnitStr = stringMatch(msg, "^td_evolve:(%d+)$")
+	if evolveUnitStr then
+		evolveTower(tonumber(evolveUnitStr), laneId)
 		return
 	end
 

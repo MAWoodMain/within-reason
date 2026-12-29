@@ -373,6 +373,7 @@ local R = {
 	junoBtn = nil,
 	inspector = nil,
 	levelUpBtn = nil,
+	evolveBtn = nil,
 	sellBtn = nil,
 	gameOverModal = nil,
 	dismissBtn = nil,
@@ -1409,6 +1410,12 @@ local function drawNextWaveCard(s)
 	local rowsH = mathMax(1, #entries) * rowH
 	local hintH = #warnings > 0 and (8 + 15*#warnings) * s or 0
 	local h = headerH + pillsH + rowsH + hintH + 12 * s
+	-- On short displays a full split-wave forecast can run into the inspector.
+	local available = R.inspector and (y2 - R.inspector[4] - 8*s)
+	if available and available < h then
+		local scale = mathMax(0.6, available / h)
+		s, rowH, h = s * scale, rowH * scale, h * scale
+	end
 	local y1 = y2 - h
 
 	R.nextWave = { x1, y1, x2, y2 }
@@ -1503,20 +1510,49 @@ local function drawNextWaveCard(s)
 	end
 end
 
+-- Keep the expensive final purchase separate from repeated Level Up clicks.
+local function drawEvolutionCard(tower, x1, x2, y, s, uid, rank, evolved, metal, mx, my)
+	local cost = uid and spGetUnitRulesParam(uid, "td_evolve_cost") or tower.evolveCost
+	local ready = uid and rank >= MAX_RANK and not evolved and cost > 0
+	local affordable = ready and metal >= cost
+	local rect = { x1, y, x2, y + 60*s, uid }
+	if affordable then R.evolveBtn = rect end
+	local fill = affordable and (inRect(mx, my, rect) and C.emeraldHov or C.emeraldBg)
+		or (evolved and C.goldBg or C.bgDark)
+	local border = affordable and C.emerald or (evolved and C.gold or C.goldDim)
+	drawPanel(x1, y, x2, rect[4], 5*s, fill, border, 1.3)
+
+	local label = evolved and "EVOLVED" or ((ready and "EVOLVE [E]" or "Evolve at " .. MAX_RANK) .. "   " .. cost .. " M")
+	local labelWidth = (gl.GetTextWidth and gl.GetTextWidth(label) or #label * 0.6) * 10.8*s
+	setCol(C.gold)
+	glText(fitLabel(tower.evolutionName, x2-x1-24*s-labelWidth, 12*s), x1+8*s, y+47*s, 12*s, "ovB")
+	setCol(ready and not affordable and C.red or (evolved and C.gold or C.text))
+	glText(label, x2-8*s, y+47*s, 10.8*s, "orvB")
+	local line1, line2 = wrapTextTwoLines(tower.evolutionDescription, 40)
+	setCol(C.text)
+	glText(line1, x1+8*s, y+(line2 and 28 or 21)*s, 10.8*s, "ov")
+	if line2 then glText(line2, x1+8*s, y+13*s, 10.8*s, "ov") end
+end
+
 local function drawTowerTooltip(tower, anchorX, anchorY, s)
-	local w = 264 * s
+	local w = tower.evolutionName and 304*s or 264*s
 	local counters = (type(tower.counters) == "table") and tower.counters or {}
 	local line1, line2 = wrapTextTwoLines(tower.description or "", 38)
 	local h = 92 * s + (line2 and (15 * s) or 0) + (#counters > 0 and (26 * s) or 0)
 
+	if tower.evolutionName then h = h + 68*s end
 	local x1 = mathFloor(anchorX - w * 0.5)
 	if x1 < 14 * s then x1 = 14 * s end
-	if x1 + w > S.vsx - 14 * s then x1 = S.vsx - 14 * s - w end
+	x1 = mathMax(14*s, mathMin(x1, S.vsx - 324*s - w))
 	local x2 = x1 + w
 	local y1 = anchorY + 10 * s
 	local y2 = y1 + h
 
 	drawPanel(x1, y1, x2, y2, 6 * s, C.bgDark, C.cyan, 1.4)
+
+	if tower.evolutionName then
+		drawEvolutionCard(tower, x1+12*s, x2-12*s, y1+10*s, s)
+	end
 
 	local curY = y2 - 16 * s
 	setCol(C.text)
@@ -1783,6 +1819,7 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	R.inspector = nil
 	R.targetBtn = nil
 	R.levelUpBtn = nil
+	R.evolveBtn = nil
 	R.sellBtn = nil
 
 	local ids, refund = selectedTowers()
@@ -1799,8 +1836,9 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	local category = (catEntry and catEntry.category) or "basic"
 
 	local rank = mathFloor(tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_rank")) or 0)
-	local dmgMult = tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_dmg_mult")) or (1.0 + 0.10 * rank)
-	local dmgPct = mathFloor((dmgMult - 1.0) * 100 + 0.5)
+	local evolved = spGetUnitRulesParam(uid, "td_evolved") == 1
+	local evolution = catEntry and catEntry.evolutionName
+	local sensor = catEntry and catEntry.isSensor
 	local levelCost = mathFloor(tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_levelup_cost")) or 0)
 	local sellRefund = mathFloor(tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_sell_refund")) or 0)
 	local kills = mathFloor(tonumber(spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_kills")) or 0)
@@ -1817,7 +1855,7 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 		end
 	end
 	local targetHeight = mode and #ids <= 512 and 34*s or 0
-	local ih = (#ids > 1 and 112 or 206) * s + targetHeight
+	local ih = (#ids > 1 and 112 or (evolution and 274 or 206)) * s + targetHeight
 	local iy1 = y2 + 8 * s
 	local iy2 = iy1 + ih
 
@@ -1860,19 +1898,25 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	local picY2 = iy2 - 10 * s
 	local picY1 = picY2 - picS
 	drawUnitPic(udID, picX1, picY1, picX1 + picS, picY2, 1.0)
-	drawPanel(picX1, picY1, picX1 + picS, picY2, 0, nil, C.borderSoft, 1.0)
+	drawPanel(picX1, picY1, picX1 + picS, picY2, 0, nil, evolved and C.gold or C.borderSoft, 1.0)
 
 	setCol(C.text)
-	glText(towerName, picX1 + picS + 10 * s, picY2 - 12 * s, 14.0 * s, "ovB")
+	glText(fitLabel(towerName, w - 74*s, 14*s), picX1 + picS + 10 * s, picY2 - 12 * s, 14.0 * s, "ovB")
 	setCol(C.muted)
 	glText(formatCategoryLabel(category) .. " Tower", picX1 + picS + 10 * s, picY2 - 30 * s, 10.8 * s, "ov")
 
-	-- Rank & Damage Bonus badges
+	-- Show both current and next-rank bonuses directly from the synced rules.
 	local ry = picY1 - 18 * s
 	setCol(C.gold)
 	glText("RANK " .. tostring(rank) .. " / " .. tostring(MAX_RANK), x1 + 12 * s, ry, 12.2 * s, "ovB")
 	setCol(C.emerald)
-	glText("+" .. tostring(dmgPct) .. "% DMG", x2 - 12 * s, ry, 12.2 * s, "orvB")
+	local stat = sensor and "detector_radius" or "dmg_mult"
+	local current = spGetUnitRulesParam(uid, "td_" .. stat) or (sensor and catEntry.detectorRadius or 1)
+	local upcoming = spGetUnitRulesParam(uid, "td_next_" .. stat)
+	local fmt = sensor and "%.0f" or "%.2fx"
+	local bonus = (sensor and "Sight  " or "DMG  ") .. stringFormat(fmt, current)
+	if rank < MAX_RANK and upcoming then bonus = bonus .. "   Next " .. stringFormat(fmt, upcoming) end
+	glText(bonus, x2 - 12 * s, ry, 12.2 * s, "orvB")
 
 	-- XP Progress Bar
 	local xpY2 = ry - 11 * s
@@ -1883,7 +1927,9 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 
 	local xpFrac = 1.0
 	local xpLabel = "MAX RANK"
-	if rank < MAX_RANK then
+	if sensor and rank < MAX_RANK then
+		xpFrac, xpLabel = rank / MAX_RANK, "UPGRADE WITH METAL"
+	elseif rank < MAX_RANK then
 		local curFloor = RANK_THRESHOLDS[rank] or 0
 		local nextTarget = RANK_THRESHOLDS[rank + 1] or (curFloor + 0.5)
 		local span = mathMax(0.01, nextTarget - curFloor)
@@ -1898,24 +1944,32 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	setCol(C.text)
 	glText(xpLabel, (xpX1 + xpX2) * 0.5, (xpY1 + xpY2) * 0.5, 9.8 * s, "ocvB")
 
-	-- Combat Stats Row (Kills + Damage Dealt)
+	-- Support towers reveal stealth instead of dealing damage.
 	local statY = xpY1 - 18 * s
-	setCol(C.muted)
-	glText("Kills: ", x1 + 12 * s, statY, 11.2 * s, "ov")
-	setCol(C.text)
-	glText(tostring(kills), x1 + 48 * s, statY, 11.8 * s, "ovB")
-
-	setCol(C.muted)
-	glText("Damage: ", x1 + 132 * s, statY, 11.2 * s, "ov")
-	setCol(C.text)
-	glText(formatCompactNum(dmgDealt), x2 - 12 * s, statY, 11.8 * s, "orvB")
+	if sensor then
+		setCol(C.cyan)
+		glText("True-sight reveals stealth inside the ring", x1+12*s, statY, 11.2*s, "ov")
+	else
+		setCol(C.muted)
+		glText("Kills: ", x1 + 12 * s, statY, 11.2 * s, "ov")
+		setCol(C.text)
+		glText(tostring(kills), x1 + 48 * s, statY, 11.8 * s, "ovB")
+		setCol(C.muted)
+		glText("Damage: ", x1 + 132 * s, statY, 11.2 * s, "ov")
+		setCol(C.text)
+		glText(formatCompactNum(dmgDealt), x2 - 12 * s, statY, 11.8 * s, "orvB")
+		local baseline = spGetUnitRulesParam(uid, "td_wave_start_damage") or 0
+		setCol(C.muted)
+		glText("W" .. numParam("td_wave", 0) .. " damage  " .. formatCompactNum(mathMax(0, dmgDealt - baseline)),
+			x2-12*s, statY-19*s, 10.8*s, "orv")
+	end
 
 	local invested = spGetUnitRulesParam(uid, "td_invested_metal") or 0
 	setCol(C.muted)
 	glText("Invested  " .. invested .. " M", x1+12*s, statY-19*s, 10.8*s, "ov")
-	local baseline = spGetUnitRulesParam(uid, "td_wave_start_damage") or 0
-	glText("W" .. numParam("td_wave", 0) .. " damage  " .. formatCompactNum(mathMax(0, dmgDealt - baseline)),
-		x2-12*s, statY-19*s, 10.8*s, "orv")
+	if evolution then
+		drawEvolutionCard(catEntry, x1+12*s, x2-12*s, iy1+56*s, s, uid, rank, evolved, metal, mx, my)
+	end
 
 	-- Action Buttons: Force Level Up [U] and Sell [X]
 	local actY1 = iy1 + 10 * s
@@ -1931,10 +1985,7 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	local lvlFill = canLvl and (lvlHover and C.emeraldHov or C.emeraldBg) or C.bgCardDim
 	local lvlBorder = (rank >= MAX_RANK) and C.goldDim or (canLvl and C.emerald or C.borderSoft)
 	drawPanel(lx1, actY1, lx2, actY2, 5 * s, lvlFill, lvlBorder, canLvl and 1.4 or 1.0)
-	if towerId == "zzz_skyfair_lanternhouse" then
-		setCol(C.muted)
-		glText("DETECTOR", (lx1 + lx2) * 0.5, (actY1 + actY2) * 0.5, 11.5 * s, "ocvB")
-	elseif rank >= MAX_RANK then
+	if rank >= MAX_RANK then
 		setCol(C.gold)
 		glText("MAX RANK", (lx1 + lx2) * 0.5, (actY1 + actY2) * 0.5, 11.5 * s, "ocvB")
 	else
@@ -2365,6 +2416,16 @@ local function triggerLevelUpSelected()
 	return true
 end
 
+local function triggerEvolveSelected(displayed)
+	local ids = selectedTowers()
+	local uid = #ids == 1 and ids[1]
+	if not uid or not spSendLuaRulesMsg or (displayed and displayed ~= uid) then return false end
+	local cost = spGetUnitRulesParam(uid, "td_evolve_cost") or 0
+	if cost <= 0 or spGetUnitRulesParam(uid, "td_rank") ~= MAX_RANK or getCurrentMetal() < cost then return false end
+	spSendLuaRulesMsg("td_evolve:" .. tostring(uid))
+	return true
+end
+
 local function triggerSellSelected(displayed)
 	local ids, refund = selectedTowers()
 	local key = saleKey(ids, refund)
@@ -2464,15 +2525,15 @@ function widget:DrawScreen()
 	drawTopBar(mx, my, s, metal)
 	drawVersusStandings(mx, my, s)
 	drawToastBanner(s)
-	drawNextWaveCard(s)
 	if canControl() then
 		drawBuildDock(mx, my, s, metal, builderState)
 		drawTacticalAndInspector(mx, my, s, metal, builderState)
 	else
 		R.buildDock, R.tactical, R.inspector, R.targetBtn = nil, nil, nil, nil
 		R.tabBtns, R.towerBtns = {}, {}
-		R.empBtn, R.junoBtn, R.levelUpBtn, R.sellBtn = nil, nil, nil, nil
+		R.empBtn, R.junoBtn, R.levelUpBtn, R.evolveBtn, R.sellBtn = nil, nil, nil, nil, nil
 	end
+	drawNextWaveCard(s)
 	drawGameOverModal(mx, my, s)
 	drawSabotageModal(mx, my, s)
 	drawResignModal(mx, my, s)
@@ -2660,6 +2721,10 @@ function widget:MousePress(mx, my, button)
 			end
 			return true
 		end
+		if R.evolveBtn and inRect(mx, my, R.evolveBtn) then
+			triggerEvolveSelected(R.evolveBtn[5])
+			return true
+		end
 		if R.levelUpBtn and inRect(mx, my, R.levelUpBtn) then
 			if canControl() and R.levelUpBtn[6] and spSendLuaRulesMsg then
 				spSendLuaRulesMsg("td_levelup:" .. tostring(R.levelUpBtn[5]))
@@ -2755,6 +2820,8 @@ function widget:KeyPress(key, mods, isRepeat)
 		if triggerLevelUpSelected() then
 			return true
 		end
+	elseif key == 101 then -- E: Evolve a max-rank tower
+		return triggerEvolveSelected()
 	elseif key == 120 then -- X: Sell selected tower
 		if triggerSellSelected() then
 			return true

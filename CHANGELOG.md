@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 00:28 UTC — Evolve your Tower Defense towers
+<!-- feature -->
+- Higher ranks now give bigger upgrades. At rank 10, weapons deal four times their starting damage, and Sensor Beacon and Lantern House reveal stealth across a wider area.
+- Each of the 21 Classic and Skyfair towers has a special evolution. Hover over a tower in the build menu or select one to see its effect and price. At rank 10, click Evolve or press E to buy it for twice the original build cost.
+- Evolutions are on by default in Co-op and Versus. You can turn them off in the lobby and keep the stronger ranks.
+
 ## 2026-12-29 00:15 UTC — Clearer lobby badges
 <!-- improvement -->
 - Every option in Create lobby now has a matching badge. Hell Raptors, Glasswake and Scavenger Siege all show PvE, and badges sit below game names on smaller screens.

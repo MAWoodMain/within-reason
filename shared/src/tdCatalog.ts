@@ -425,7 +425,7 @@ export const TD_BUILTIN_TOWERS: readonly TdBuiltinTowerDef[] = [
     footprint: [2, 2],
     counters: ['stealth'],
     levelCostMult: 0.5,
-    description: 'Reveals cloaked creeps within 650 elmos at first. Each rank increases detection range.',
+    description: 'Reveals cloaked creeps within 650 elmos. Ranks extend range.',
   },
 ];
 

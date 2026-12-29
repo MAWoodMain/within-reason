@@ -156,6 +156,8 @@ Choose **Tower Defense** when creating a lobby. Start with **Co-op** to share me
 
 **Building in any TD mode.** Select a tower and click to place one, or drag horizontally or vertically to preview a row. Green spaces are ready to build. Red spaces are blocked or over budget. Check the cost above the tower bar, then release to build from the starting end. Hold **Shift** to keep the tower selected or press **Esc** to cancel.
 
+**Evolving a tower.** At rank 10, combat towers deal four times their starting damage and detectors cover a wider area. Select a max-rank tower and choose **Evolve** to unlock its special upgrade for twice its original build cost. [Compare all 21 evolutions](docs/TD_EVOLUTIONS.md). Evolutions are on by default in Co-op and Versus.
+
 ### Co-op · Make every shot count
 
 For a first run, try **Serpentine → Quick 15 → Normal**. You start with **600 metal and 20 shared lives**. Put a Light Laser between two stretches of track so it can fire on the same enemies twice. Towers earn XP by dealing damage, and you can spend metal to rank them up sooner.

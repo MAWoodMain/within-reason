@@ -4,7 +4,7 @@
   "kind": "building",
   "category": "utility",
   "group": "Skyfair",
-  "description": "Reveals Mistbells within 650 elmos.",
+  "description": "Reveals Mistbells within 650 elmos. Ranks extend range.",
   "author": "Within Reason",
   "modes": [
     "td"
