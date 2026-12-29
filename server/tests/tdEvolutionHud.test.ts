@@ -9,16 +9,23 @@ it('previews rank benefits and keeps evolution separate from ordinary upgrades',
       td_dmg_mult = 3.35, td_next_dmg_mult = 4,
       td_evolve_cost = 170,
     }
-    local selection, metal, labels, sent = {7}, 170, {}, {}
+    local selection, metal, labels, sent, textures = {7}, 170, {}, {}, {}
     local mouseX, mouseY, enabled = 0, 0, true
+    local swapped = false
     Spring = {
-      GetUnitRulesParam = function(_, name) return params[name] end,
+      GetUnitRulesParam = function(uid, name)
+        if uid == 7 and name == "td_evolved_into" then return 8 end
+        if uid == 8 and name == "td_evolved_from" then return 7 end
+        return params[name]
+      end,
       GetMouseState = function() return mouseX, mouseY end,
       GetSelectedUnits = function() return selection end,
+      SelectUnitArray = function(ids) selection = ids end,
+      GetUnitDefID = function(uid) return uid == 8 and 42 or 41 end,
       GetTeamResources = function() return metal end,
       GetUnitTeam = function() return 0 end,
       ValidUnitID = function() return true end,
-      GetUnitIsDead = function() return false end,
+      GetUnitIsDead = function(uid) return swapped and uid == 7 end,
       GetModOptions = function() return {td_mode="1"} end,
       GetGameRulesParam = function(name)
         if name == "td_catalog_json" then
@@ -32,13 +39,14 @@ it('previews rank benefits and keeps evolution separate from ordinary upgrades',
     }
     gl = setmetatable({
       GetTextWidth = function(txt) return #txt * 0.6 end,
+      Texture = function(tex) textures[tex] = true end,
       Text = function(txt, x, y) labels[txt] = { x, y } end,
       BeginEnd = function(_, fn, ...) fn(...) end,
     }, { __index = function() return function() end end })
     dofile("mutators/tower-defense/luaui/widgets/gui_td_hud.lua")
     widget:Initialize()
     local function draw()
-      labels = {}
+      labels, textures = {}, {}
       widget:DrawScreen()
     end
     local function click(label)
@@ -74,15 +82,31 @@ it('previews rank benefits and keeps evolution separate from ordinary upgrades',
     assert(widget:KeyPress(101, {}, false) and table.remove(sent) == "td_evolve:7")
     selection = {9}
     click("EVOLVE [E]   170 M")
+    widget:UnitDestroyed(7, 41, 0)
+    assert(selection[1] == 9)
     selection = {7,9}
     draw()
     assert(not labels.Flashpoint and not widget:KeyPress(101, {}, false) and #sent == 0)
 
     selection = {7}
+    widget:UnitDestroyed(7, 41, 0)
+    assert(selection[1] == 7) -- no local request
+    assert(widget:KeyPress(101, {}, false) and table.remove(sent) == "td_evolve:7")
+    swapped, selection = true, {}
+    widget:SelectionChanged(selection)
+    widget:UnitDestroyed(7, 41, 0)
+    assert(#selection == 1 and selection[1] == 8)
     params.td_evolve_cost, params.td_evolved, params.td_dmg_mult = 0, 1, 5.2
     draw()
     assert(labels.Flashpoint and labels.EVOLVED and labels["DMG  5.20x"] and labels["creeps."])
+    assert(textures["#42"] and labels.Flashpoint[2] > labels.EVOLVED[2])
+    click("Target: Auto")
+    assert(table.remove(sent) == "td_target:health:8")
     assert(not widget:KeyPress(101, {}, false))
+    selection, params.td_sell_refund = {9,8}, 130
+    assert(widget:KeyPress(120, {}, false) and #sent == 0)
+    assert(widget:KeyPress(120, {}, false) and table.remove(sent) == "td_sell_many:260:8,9")
+    selection = {8}
     params.td_evolved, enabled = 0, false
     widget:Update(1)
     draw()
@@ -92,7 +116,8 @@ it('previews rank benefits and keeps evolution separate from ordinary upgrades',
     params.td_detector_radius, params.td_next_detector_radius = 666, 686
     draw()
     assert(labels["Sight  666   Next 686"] and not labels["Kills: "])
-    assert(widget:KeyPress(117, {}, false) and table.remove(sent) == "td_levelup:7")
+    assert(not labels["Target: Auto"])
+    assert(widget:KeyPress(117, {}, false) and table.remove(sent) == "td_levelup:8")
   `);
 });
 
@@ -119,7 +144,7 @@ it('marks evolved footprints and draws the selected detector at its current radi
         if key == "td_detector_radius" then return 1365 end
       end,
     }
-    UnitDefs = {{name="zzz_td_twr_sensor"}}
+    UnitDefs = {{name="zzz_td_evo_sensor"}}
     gl = setmetatable({
       BeginEnd = function(kind, fn) primitive = kind fn() end,
       Vertex = function(x, y, z)

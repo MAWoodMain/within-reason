@@ -74,7 +74,11 @@ local function setup(td)
 		for rank = 1, 10 do assert(td.LevelUpTower(uid, 1), "owner rank") end
 		local balance = td.lanes[1].metal
 		assert(not td.EvolveTower(uid, 2), "foreign evolution")
-		assert(td.EvolveTower(uid, 1), "owner evolution")
+		local ok, _, _, evolved = td.EvolveTower(uid, 1)
+		assert(ok and evolved and td.lanes[1].units[evolved] and not td.lanes[1].units[uid], "owner evolution")
+		assert(Spring.GetUnitRulesParam(evolved, "td_lane") == 1 and Spring.GetUnitTeam(evolved) == 0, "lane transfer")
+		assert(not td.SellTower(evolved, 2), "foreign evolved sale")
+		uid = evolved
 		assert(td.lanes[1].metal == balance - 170 and td.lanes[2].metal == 2000, "evolution debit")
 		-- Exercise vehicle poses alongside the opening bots in both lanes.
 		local schedule = td.ScheduleOrders

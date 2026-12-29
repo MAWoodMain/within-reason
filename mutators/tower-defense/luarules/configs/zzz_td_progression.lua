@@ -97,6 +97,7 @@ local function hitMultiplier(evolution, creep, healthFraction, frame)
 end
 
 return {
+	evolutions = evolutions,
 	damageByRank = damageByRank,
 	radius = radius,
 	evolutionFor = evolutionFor,

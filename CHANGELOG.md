@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 00:46 UTC — New looks for evolved towers
+<!-- improvement -->
+- All 21 Classic and Skyfair towers now change appearance when you evolve them. Look for Shrapnel Storm’s four flak barrels, Starbreaker’s armored laser and Festival Lights’ spinning lanterns.
+- Evolved towers get their own portraits. Your tower stays selected as it changes form.
+
 ## 2026-12-29 00:28 UTC — Evolve your Tower Defense towers
 <!-- feature -->
 - Higher ranks now give bigger upgrades. At rank 10, weapons deal four times their starting damage, and Sensor Beacon and Lantern House reveal stealth across a wider area.

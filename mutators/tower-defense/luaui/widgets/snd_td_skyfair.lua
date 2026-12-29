@@ -272,7 +272,8 @@ function widget:Initialize()
 		return
 	end
 	for id, ud in pairs(UnitDefs or {}) do
-		local name = string.match(ud.name or "", "^zzz_skyfair_([a-z0-9]+)$")
+		local base = ud.customParams and ud.customParams.td_base_tower
+		local name = string.match(base or ud.name or "", "^zzz_skyfair_([a-z0-9]+)$")
 		if name and (TOWERS[name] or CREEPS[name]) then
 			defs[id] = { name = name, tower = TOWERS[name] }
 		end

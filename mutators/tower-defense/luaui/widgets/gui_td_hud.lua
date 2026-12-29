@@ -586,8 +586,28 @@ local function armed(key)
 	return key == S.saleKey and S.elapsed < S.saleUntil
 end
 
-function widget:SelectionChanged()
+function widget:SelectionChanged(selection)
 	S.saleKey = nil
+	-- Recoil can drop the old ID before UnitDestroyed. Only cancel the
+	-- pending handoff when the player moved on while the tower was alive.
+	local uid = S.evolving
+	if uid and selection and spValidUnitID(uid) and not spGetUnitIsDead(uid)
+		and (#selection ~= 1 or selection[1] ~= uid) then
+		S.evolving = nil
+	end
+end
+
+function widget:UnitDestroyed(uid, _, team)
+	if S.evolving ~= uid then return end
+	S.evolving = nil
+	if not canControl() or team ~= getPlayerTeamID() or not Spring.SelectUnitArray then return end
+	local selection = spGetSelectedUnits() or {}
+	if #selection > 1 or (#selection == 1 and selection[1] ~= uid) then return end
+	local replacement = spGetUnitRulesParam(uid, "td_evolved_into")
+	if replacement and spValidUnitID(replacement) and not spGetUnitIsDead(replacement)
+		and spGetUnitTeam(replacement) == team and spGetUnitRulesParam(replacement, "td_evolved_from") == uid then
+		Spring.SelectUnitArray({ replacement })
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -1525,7 +1545,8 @@ local function drawEvolutionCard(tower, x1, x2, y, s, uid, rank, evolved, metal,
 	local label = evolved and "EVOLVED" or ((ready and "EVOLVE [E]" or "Evolve at " .. MAX_RANK) .. "   " .. cost .. " M")
 	local labelWidth = (gl.GetTextWidth and gl.GetTextWidth(label) or #label * 0.6) * 10.8*s
 	setCol(C.gold)
-	glText(fitLabel(tower.evolutionName, x2-x1-24*s-labelWidth, 12*s), x1+8*s, y+47*s, 12*s, "ovB")
+	local title = evolved and tower.name or tower.evolutionName
+	glText(fitLabel(title, x2-x1-24*s-labelWidth, 12*s), x1+8*s, y+47*s, 12*s, "ovB")
 	setCol(ready and not affordable and C.red or (evolved and C.gold or C.text))
 	glText(label, x2-8*s, y+47*s, 10.8*s, "orvB")
 	local line1, line2 = wrapTextTwoLines(tower.evolutionDescription, 40)
@@ -1901,7 +1922,7 @@ local function drawTacticalAndInspector(mx, my, s, metal, builderState)
 	drawPanel(picX1, picY1, picX1 + picS, picY2, 0, nil, evolved and C.gold or C.borderSoft, 1.0)
 
 	setCol(C.text)
-	glText(fitLabel(towerName, w - 74*s, 14*s), picX1 + picS + 10 * s, picY2 - 12 * s, 14.0 * s, "ovB")
+	glText(fitLabel(evolved and evolution or towerName, w - 74*s, 14*s), picX1 + picS + 10 * s, picY2 - 12 * s, 14.0 * s, "ovB")
 	setCol(C.muted)
 	glText(formatCategoryLabel(category) .. " Tower", picX1 + picS + 10 * s, picY2 - 30 * s, 10.8 * s, "ov")
 
@@ -2422,6 +2443,7 @@ local function triggerEvolveSelected(displayed)
 	if not uid or not spSendLuaRulesMsg or (displayed and displayed ~= uid) then return false end
 	local cost = spGetUnitRulesParam(uid, "td_evolve_cost") or 0
 	if cost <= 0 or spGetUnitRulesParam(uid, "td_rank") ~= MAX_RANK or getCurrentMetal() < cost then return false end
+	S.evolving = uid
 	spSendLuaRulesMsg("td_evolve:" .. tostring(uid))
 	return true
 end

@@ -100,7 +100,7 @@ local evolvedSensors = {} -- only these provide a damage aura
 local stealthCreeps = {} -- [unitID] = true
 local junoRevealUntil = {} -- [unitID] = frame
 local slowedCreeps = {} -- [unitID] = { untilFrame, baseSpeed, isAir }
-local creepLastAttacker = {} -- [creepUnitID] = towerUnitID (for air crash kill attribution)
+local creepLastAttacker = {} -- [creepUnitID] = tower metadata (survives evolution before an air crash)
 local pendingDestroy = {} -- deferred non-TD startup unit cleanup
 local updateStealthCreeps -- forward declaration for immediate sensor reveal on build
 
@@ -722,6 +722,7 @@ local function buildTower(defName, wx, wz, facing, laneId)
 		sellRefundRatio = tower.sellRefundRatio or 0.75,
 		x = snapX,
 		z = snapZ,
+		facing = f,
 	}
 
 	towers[unitID] = meta
@@ -751,6 +752,50 @@ local function buildTower(defName, wx, wz, facing, laneId)
 	spawnSafeCeg("commander-spawn", snapX, wy + 12, snapZ)
 	emitEvent("build", "Built " .. meta.name .. " (-" .. tostring(cost) .. " M)", laneId)
 	return unitID, "ok"
+end
+
+local function evolvedDefName(def)
+	return def and def.customParams and def.customParams.td_evolved_def
+end
+
+-- Custom towers without an alternate model keep their original unit. Otherwise
+-- create first, so a failed spawn leaves the old tower intact and refundable.
+local function replaceTower(td, uid, meta, lane)
+	local name = evolvedDefName(UnitDefNames[meta.defName])
+	if not name then return uid end
+	local def = UnitDefNames[name]
+	if not def or not def.id then return nil end
+	local wy = (spGetGroundHeight and spGetGroundHeight(meta.x, meta.z)) or 0
+	td.spawningTdUnit = true
+	local ok, newID = pcall(spCreateUnit, def.id, meta.x, wy, meta.z, meta.facing, lane and lane.team or playerTeam, false)
+	td.spawningTdUnit = false
+	if not ok or not newID then return nil end
+
+	spSetUnitExperience(newID, meta.exp)
+	if spSetUnitHealth then
+		local hp, _, paralyze, capture = spGetUnitHealth(uid)
+		spSetUnitHealth(newID, { health = hp, paralyze = paralyze, capture = capture, build = 1.0 })
+	end
+	if spSetUnitBlocking then spSetUnitBlocking(newID, true, true, true) end
+	for slot in ipairs(def.weapons or {}) do
+		local frame = Spring.GetUnitWeaponState(uid, slot, "reloadFrame")
+		if frame and frame > spGetGameFrame() then
+			Spring.SetUnitWeaponState(newID, slot, "reloadFrame", frame)
+		end
+	end
+
+	-- Keep the same metadata and catalog key for telemetry, XP and kill credit.
+	meta.unitID, meta.defID = newID, def.id
+	towers[uid], towers[newID] = nil, meta
+	if meta.isSensor then sensorTowers[uid], sensorTowers[newID] = nil, meta end
+	if lane then
+		lane.units[uid], lane.units[newID] = nil, true
+		spSetUnitRulesParam(newID, "td_lane", lane.id, PUBLIC_PARAM)
+	end
+	if meta.targetMode then spSetUnitRulesParam(newID, "td_target_mode", meta.targetMode, PUBLIC_PARAM) end
+	local baseline = Spring.GetUnitRulesParam(uid, "td_wave_start_damage")
+	if baseline then spSetUnitRulesParam(newID, "td_wave_start_damage", baseline, PUBLIC_PARAM) end
+	return newID
 end
 
 -- Level and evolution orders are separate so queued rank purchases can never
@@ -799,8 +844,14 @@ local function upgradeTower(unitID, laneId, evolve)
 		end
 	end
 
-	if lane then td.ChangeMetal(lane, -cost) end
+	local original = uid
 	if evolve then
+		uid = replaceTower(td, uid, meta, lane)
+		if not uid then
+			if not lane and cost > 0 and spAddTeamResource then spAddTeamResource(playerTeam, "metal", cost) end
+			emitEvent("warn", "Failed to evolve " .. meta.name, laneId)
+			return false, "create_failed"
+		end
 		meta.evolution = progression.evolutionFor(catalog.towersByDef[meta.defName])
 		if meta.isSensor then evolvedSensors[uid] = meta end
 	else
@@ -811,6 +862,7 @@ local function upgradeTower(unitID, laneId, evolve)
 		meta.exp = targetExp
 		meta.pendingXp = 0
 	end
+	if lane then td.ChangeMetal(lane, -cost) end
 	accrueTowerFrames(meta, spGetGameFrame())
 	meta.investedMetal = (meta.investedMetal or meta.cost or 0) + cost
 	local tEntry = ensureTowerTelemetry(meta.defName)
@@ -819,6 +871,11 @@ local function upgradeTower(unitID, laneId, evolve)
 		tEntry.maxRank = meta.rank
 	end
 	syncTowerUnitParams(uid, meta)
+	if uid ~= original then
+		spSetUnitRulesParam(original, "td_evolved_into", uid, PUBLIC_PARAM)
+		spSetUnitRulesParam(uid, "td_evolved_from", original, PUBLIC_PARAM)
+		spDestroyUnit(original, false, true)
+	end
 
 	local wy = (spGetGroundHeight and spGetGroundHeight(meta.x, meta.z)) or 0
 	spawnSafeCeg("commander-levelup", meta.x, wy + 18, meta.z)
@@ -826,7 +883,7 @@ local function upgradeTower(unitID, laneId, evolve)
 	local result = evolve and meta.evolution.name or meta.rank
 	local action = evolve and " evolved into " or " upgraded to Rank "
 	emitEvent("levelup", meta.name .. action .. result .. " (-" .. cost .. " M)", laneId)
-	return true, result, cost
+	return true, result, cost, uid
 end
 
 local function levelUpTower(unitID, laneId)
@@ -931,11 +988,7 @@ local function consumeCreepLastAttacker(creepUnitID)
 	end
 	local attacker = creepLastAttacker[creepUnitID]
 	creepLastAttacker[creepUnitID] = nil
-	if type(attacker) == "table" then
-		if towers[attacker.unitID] == attacker then return attacker.unitID end
-		return nil
-	end
-	return attacker
+	if attacker and towers[attacker.unitID] == attacker then return attacker.unitID end
 end
 
 --------------------------------------------------------------------------------
@@ -1092,8 +1145,8 @@ function gadget:Initialize()
 	end
 	do
 		local watched = {}
-		for _, tower in ipairs(catalog.towerList) do
-			local def = UnitDefNames[tower.id]
+		local function watchWeapons(def)
+			local trackShots = td.versus or (evolutionsEnabled and evolvedDefName(def))
 			for _, weapon in ipairs(def and def.weapons or {}) do
 				local id = weapon.weaponDef
 				if id and not watched[id] then
@@ -1103,13 +1156,19 @@ function gadget:Initialize()
 					else
 						Script.SetWatchAllowTarget(id, true)
 					end
-					if td.versus and gadgetHandler.RegisterProjectile then
+					if trackShots and gadgetHandler.RegisterProjectile then
 						gadgetHandler:RegisterProjectile(id)
-					elseif td.versus then
+					elseif trackShots then
 						Script.SetWatchProjectile(id, true)
 					end
 				end
 			end
+		end
+		for _, tower in ipairs(catalog.towerList) do
+			local def = UnitDefNames[tower.id]
+			watchWeapons(def)
+			local evolved = evolvedDefName(def)
+			if evolutionsEnabled and evolved then watchWeapons(UnitDefNames[evolved]) end
 		end
 	end
 	if spSetGameRulesParam then
@@ -1267,7 +1326,7 @@ function gadget:AllowResourceTransfer()
 end
 
 function gadget:ProjectileCreated(projectileID, ownerID)
-	if active and getTD().versus then projectileOwners[projectileID] = towers[ownerID] end
+	if active then projectileOwners[projectileID] = towers[ownerID] end
 end
 
 function gadget:ProjectileDestroyed(projectileID)
@@ -1358,10 +1417,16 @@ function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, w
 		return 0, 0
 	end
 
+	-- A projectile can outlive the original unit. Only follow a replacement
+	-- while the exact tower that fired the shot is still on the board.
+	local owner = projectileOwners[projectileID]
+	if owner and owner.evolution and not towers[attackerID] and towers[owner.unitID] == owner then
+		attackerID = owner.unitID
+		attackerTeam = td.versus and td.lanes[owner.laneId].team or playerTeam
+	end
 	if td.versus then
 		-- Bare explosions and orphaned shots must never bypass lane isolation.
 		local tower = towers[attackerID]
-		local owner = projectileOwners[projectileID]
 		local creep = td.creeps[unitID]
 		if td.gameOver or not creep or not tower or (owner and owner ~= tower)
 			or tower.laneId ~= creep.laneId or td.lanes[creep.laneId].lives <= 0
@@ -1384,7 +1449,7 @@ function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, w
 			end
 			local scaled = (damage or 0) * mult
 			if not paralyzer and scaled > 0 then
-				creepLastAttacker[unitID] = td.versus and meta or attackerID
+				creepLastAttacker[unitID] = meta
 				local effDmg = mathMin(scaled, mathMax(0, curHp or 0))
 				meta.damageDealt = (meta.damageDealt or 0) + effDmg
 				local tEntry = ensureTowerTelemetry(meta.defName)

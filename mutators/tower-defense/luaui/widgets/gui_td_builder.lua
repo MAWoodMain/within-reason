@@ -1202,21 +1202,20 @@ function widget:DrawWorld()
 
 	local drawSelectedSensor = false
 	local selectedSensors = {}
-	if spGetSelectedUnits and spGetUnitDefID and spGetUnitPosition then
+	if spGetSelectedUnits and spGetUnitPosition then
 		local sel = spGetSelectedUnits()
 		if sel then
 			for i = 1, #sel do
 				local uid = sel[i]
 				if spValidUnitID and spValidUnitID(uid) and not (spGetUnitIsDead and spGetUnitIsDead(uid)) then
-					local udID = spGetUnitDefID(uid)
-					local ud = udID and UnitDefs and UnitDefs[udID]
-					local catEntry = ud and S.catalogById and S.catalogById[ud.name]
-					local isSensorTower = ud and (ud.name == "zzz_td_twr_sensor" or (catEntry and catEntry.isSensor))
-					if isSensorTower then
+					-- Evolved detectors have their own UnitDef but keep their catalog ID.
+					local towerId = spGetUnitRulesParam(uid, "td_tower_id")
+					local catEntry = S.catalogById[towerId]
+					if catEntry and catEntry.isSensor then
 						local ux, _, uz = spGetUnitPosition(uid)
 						if ux and uz then
-							local detR = (spGetUnitRulesParam and spGetUnitRulesParam(uid, "td_detector_radius"))
-								or (catEntry and catEntry.detectorRadius) or DEFAULT_SENSOR_RADIUS
+							local detR = spGetUnitRulesParam(uid, "td_detector_radius")
+								or catEntry.detectorRadius or DEFAULT_SENSOR_RADIUS
 							selectedSensors[#selectedSensors + 1] = { x = ux, z = uz, radius = detR }
 							drawSelectedSensor = true
 						end

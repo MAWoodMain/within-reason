@@ -2,7 +2,7 @@
 
 Hover over a tower in the build menu to preview its evolution and price. Select a placed tower to see its next rank bonus too. Combat towers earn XP by damaging and killing enemies. Press **U** to buy the next rank. XP already earned toward that rank lowers its price. Sensor Beacon and Lantern House rely on paid ranks to extend their true sight.
 
-At **rank 10**, click **Evolve** or press **E** to spend twice the original build cost. The tower evolves once, keeps its rank and stays in place. Gold corners mark your evolved towers on the map. Selling refunds 75% of the metal spent on the tower, including paid ranks and evolution.
+At **rank 10**, click **Evolve** or press **E** to spend twice the original build cost. The tower evolves once, keeps its rank and stays in place. Each Classic and Skyfair tower gets a new model and portrait. Gold corners mark your evolved towers on the map. Selling refunds 75% of the metal spent on the tower, including paid ranks and evolution.
 
 Evolutions are on by default in Co-op and Versus. Clear **Allow tower evolutions** when creating a room or turn off **Tower Evolutions** in the lobby to keep only the rank upgrades.
 
@@ -17,6 +17,10 @@ Evolutions are on by default in Co-op and Versus. Clear **Allow tower evolutions
 - **Detectors** reach 1,138 range at rank 10 and 1,365 after evolution, up from 650. Only the strongest detector bonus applies to each enemy. It combines with a mark. In Versus, effects stay in your lane.
 
 ## Classic
+
+![Classic evolutions from Flashpoint through Rail Driver](images/td-evolutions-1.jpg)
+
+![Classic evolutions from Deathstinger through Watchtower](images/td-evolutions-2.jpg)
 
 | Tower | Evolution | Metal | Effect |
 | --- | --- | ---: | --- |
@@ -36,6 +40,8 @@ Evolutions are on by default in Co-op and Versus. Clear **Allow tower evolutions
 | Sensor Beacon | Watchtower | 300 | Enemies in detection range take 20% more damage |
 
 ## Skyfair
+
+![Skyfair evolutions from Silver Stitch through Festival Lights](images/td-evolutions-3.jpg)
 
 | Tower | Evolution | Metal | Effect |
 | --- | --- | ---: | --- |
