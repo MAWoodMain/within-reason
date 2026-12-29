@@ -272,6 +272,25 @@ it('reaches the Pelagic roster and every Quick Start role through private menus'
   `);
 });
 
+it('keeps convertible Pelagic hulls buildable when BAR hides ships on dry maps', () => {
+  runLuaFixture(`
+    local root = "mutators/units/zzz_pelagic_commander/"
+    VFS = { Include = function(file) return dofile(root .. file) end }
+    local units = VFS.Include("units/zzz_pelagic_mobile.lua")
+    for _, name in ipairs({"mudskipper", "skiff", "dreadnought"}) do
+      local hull = units["zzz_pelagic_" .. name]
+      -- BAR marks these as ships for torpedoes but also blocks production
+      -- of ships on dry terrain unless the unit explicitly opts out.
+      assert(hull.maxwaterdepth > 0 and hull.movementclass:match("^HOVER"), name)
+      assert(hull.customparams.restrictions_exclusion:find("_nosea_", 1, true), name)
+    end
+    for _, name in ipairs({"angler", "shelf"}) do
+      local ship = units["zzz_pelagic_" .. name]
+      assert(ship.minwaterdepth > 0 and not ship.customparams.restrictions_exclusion, name)
+    end
+  `);
+});
+
 it('registers every playable commander for PvE and each Tier Start branch', () => {
   const service = new MutatorService({ mutatorsDirs: [path.join(findRepoRoot(), 'mutators')] });
   const ids = CUSTOM_FACTIONS.map(f => f.commander).sort();

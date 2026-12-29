@@ -33,6 +33,11 @@ local function crawler(name, tier, group, class, dimensions, metal, energy, time
     -- BAR treats HOVER3 with positive maxwaterdepth as a convertible ship.
     -- Keep it targetable by torpedoes even when running at the surface.
     unit.movementclass, unit.maxwaterdepth, unit.maxslope = class, 5000, 22
+    -- BAR classifies convertible hulls as ships for torpedo targeting.
+    -- Keep the land configuration buildable on maps without open water.
+    if class == "HOVER3" or class == "HOVER7" then
+        unit.customparams.restrictions_exclusion = "_nosea_"
+    end
     unit.turnrate, unit.turninplace, unit.turninplaceanglelimit = turn, true, 90
     unit.maxacc, unit.maxdec = speed / 800, speed / 325
     unit.sonardistance = sight
