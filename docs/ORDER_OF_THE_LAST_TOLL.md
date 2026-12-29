@@ -174,6 +174,8 @@ The notification has never been opened. To do so requires the password of Forema
 
 ---
 
+[Read the proposed story campaign, The Forty-First Answer](ORDER_CAMPAIGN.md) · Design draft with spoilers for nine missions.
+
 ## Your first match
 
 ### Take command
