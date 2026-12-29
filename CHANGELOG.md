@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 03:27 UTC — Take the Pelagic Assembly ashore
+<!-- feature -->
+- Enable The Pelagic Assembly under Extra factions and choose The Harbourmaster. Build on the seabed, send Mudskippers across the beach and walk a battleship into an enemy base.
+- Deploy scout decoys from an Angler, launch a mobile carrier or fire the Abyssal Cannon from underwater. Explore the new models and sounds in the Field guide.
+
 ## 2026-12-29 02:00 UTC — Keep the Field guide on a second screen
 <!-- improvement -->
 - Open the Field guide from the lobby or your room in the updated Desktop app. Drag its window to another monitor and it stays open when your match starts.

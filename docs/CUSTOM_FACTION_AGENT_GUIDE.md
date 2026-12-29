@@ -156,3 +156,19 @@ The last three are Dust Column regressions on Full Metal Plate 1.7 with local BA
 For your new side, extend [the harness](../scripts/verify-factions.mjs) and its observer with the new commander ID, side, commands and expected spawns. Keep existing scenarios passing. For two custom humans, use distinct player/team records and confirm each team receives its own commander. Use actual production orders and check a builder can leave the factory. Verify menu reachability, income, weapon hits, naval placement and at least one advanced production route. Inspect infolog.txt for missing assets and Lua errors.
 
 Extend server/tests/mutatorService.test.ts for private versus shared content, server/tests/customRoomApi.test.ts for Quick Start settings and launch, and web/tests/customLobby.test.ts and web/tests/extraFactions.test.ts for independent toggles, delayed updates and in-game selection. Test no extras, each alone and both together. Check stock build menus stay clean. Add a player-facing CHANGELOG.md entry and share early multi-angle previews for feedback. Keep balance claims separate from smoke tests with boosted resources.
+
+## Pelagic Assembly checks
+
+Use the [model and sound sources](../mutators/units/zzz_pelagic_commander/README.md) to rebuild media. The single-pack test uses Supreme Isthmus v2.1 and verifies the private menu, both shoreline crossings, attacks, special abilities and production with a resource boost. Use the separate [ground](PELAGIC_BALANCE.md), [naval and air](PELAGIC_NAVAL.md) and [normal opening](PELAGIC_CAMPAIGN.md) reports to judge balance.
+
+```sh
+npm run verify:factions -- --pelagic
+for scenario in t2 t3 t4 sea siege glasswake scav; do
+  npm run verify:factions -- --starts="$scenario" --pelagic || exit 1
+done
+for scenario in quick-start quick-combined quick-discount quick-sea; do
+  npm run verify:factions -- --"$scenario" --pelagic || exit 1
+done
+```
+
+The two-client runs select the Assembly and Dust Column with all three custom factions available. For a graphical session, run the Quick Start preview above and append `--pelagic` to the grid and classic checks. The preview visits all three custom commanders between Armada and Cortex.

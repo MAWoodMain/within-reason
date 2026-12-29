@@ -120,6 +120,15 @@ def sounds_for(key, unit, audio, banks):
             add("Build", "zzz_votive_build")
         if unit.get("weapons"):
             add("Attack", "zzz_votive_attack")
+    if key.startswith("zzz_pelagic_"):
+        name = key.removeprefix("zzz_pelagic_")
+        if name in {"commander", "tender", "architect", "sandcrab", "mudskipper", "barnacle",
+                    "skiff", "cuttlefish", "lobster", "hammerhead", "kraken", "dreadnought"}:
+            add("Waterline", "zzz_pelagic_dive")
+        if name == "barnacle":
+            add("Anchor", "zzz_pelagic_deploy")
+        if name == "angler":
+            add("Decoy", "zzz_pelagic_sonar")
     if key.startswith("zzz_skyfair_"):
         _, _, creeps, bosses = banks
         name = key.removeprefix("zzz_skyfair_")
@@ -185,6 +194,7 @@ def catalog(stock):
         td = manifest.get("td", {})
         faction = ("Dust Column" if key.startswith(("zzz_column_", "zzz_dust_"))
                    else "The Order of the Last Toll" if key.startswith("zzz_votive_")
+                   else "The Pelagic Assembly" if key.startswith("zzz_pelagic_")
                    else "Skyfair" if key.startswith("zzz_skyfair_") else "Independent")
         entry = {
             "id": key, "name": names.get(key) or manifest["name"],

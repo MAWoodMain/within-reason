@@ -1,4 +1,4 @@
--- npm run verify:factions -- --matchups
+-- npm run verify:factions -- --matchups or --normal-arena [--pelagic] --seed=N
 -- Order, Dust, Armada, Cortex, Legion. Numbers are whole units. Recheck
 -- budgets against the engine's live definitions before scoring each fight.
 function gadget:GetInfo()
@@ -57,6 +57,35 @@ local batches = {{{1,2},{1,3},{1,4},{1,5}}}
 if arenaSeed then
     batches[2] = {{2,3},{2,4},{2,5}}
     batches[3] = {{3,4},{3,5},{4,5}}
+    if pelagic then
+        -- Keep the original control matrix available separately. A Pelagic
+        -- pass pairs each of the same 16 rosters with the new faction.
+        names[6] = "pelagic"
+        batches = {{{6,1},{6,2},{6,3},{6,4},{6,5}}}
+        local army = {
+            wheel = {"sandcrab", 8},
+            foot = {"sandcrab", 4},
+            line = {"mudskipper", 2},
+            brawler = {"mudskipper", 6},
+            husher = {"mudskipper", 3, "sandcrab", 1},
+            flame = {"mudskipper", 1, "sandcrab", 10},
+            escort = {"sandcrab", 5, "mudskipper", 3},
+            armor = {"mudskipper", 11},
+            armor_mix = {"mudskipper", 6, "cuttlefish", 3},
+            shock = {"hammerhead", 4, "lobster", 1},
+            augur = {"hammerhead", 1, "lobster", 1, "kraken", 1},
+            platoon = {"hammerhead", 1, "lobster", 2, "kraken", 2},
+            assault = {"dreadnought", 6, "hammerhead", 1},
+            lance = {"dreadnought", 6, "kraken", 4},
+            tank_hunter = {"mudskipper", 2, "cuttlefish", 4},
+            heavy_mix = {"hammerhead", 6, "dreadnought", 5, "kraken", 4},
+        }
+        for _,group in ipairs(groups) do
+            for _,list in ipairs(group) do
+                list[7] = assert(army[list[1]], list[1])
+            end
+        end
+    end
     -- A stray long-range shot can cross the entire map into another
     -- formation along the firing axis. Give the last two groups the
     -- full map width. Still reject any damage between adjacent lanes.
@@ -76,14 +105,16 @@ for _, group in ipairs(groups) do
 end
 
 local members, lanes, terrain = {}, {}, {}
+local deckHits = {}
 local margins = {}
 local wave, scored, nextWave, begin, crossHit = 0, 0, 5 * fps
 local function deploy(lane, team, faction, list, direction, gap, spacing)
     local side = {lane=lane, cost=0, units={}}
     local rank = 0
     for i=1,#list,2 do
-        local name = (faction == 1 and "zzz_votive_" or "") .. list[i]
+        local name = (faction == 1 and "zzz_votive_" or faction == 6 and "zzz_pelagic_" or "") .. list[i]
         local def = assert(UnitDefNames[name], name)
+        if faction == 6 then deckHits[def.id] = deckHits[def.id] or 0 end
         local left = list[i+1]
         while left > 0 do
             local count = math.min(left, 7)
@@ -110,6 +141,9 @@ function gadget:UnitDamaged(id, _, _, damage, emp, weapon, _, attacker)
         if not emp then
             a.first = a.first or Spring.GetGameFrame()
             local source = Spring.GetUnitDefID(attacker)
+            if deckHits[source] and weapon == UnitDefs[source].weapons[1].weaponDef then
+                deckHits[source] = deckHits[source] + 1
+            end
             if source == UnitDefNames.zzz_votive_lancer.id or source == UnitDefNames.zzz_votive_requiem.id then
                 a.beamHits = (a.beamHits or 0) + 1
             end
@@ -143,7 +177,7 @@ local function setup(frame)
         end
         for i, pair in ipairs(w.batch) do
             local a,b = unpack(pair)
-            local lane = {gap=gap, heavy=heavy, formation=list[1], opponent=i, label=list[1].." "..opponents[b-1],
+            local lane = {gap=gap, heavy=heavy, formation=list[1], opponent=i, label=list[1].." "..(arenaSeed and names[b] or opponents[b-1]),
                 x=Game.mapSizeX * (row-0.5) / #w.group, z=Game.mapSizeZ * (i-0.5) / #w.batch}
             lane.a = deploy(lane, 0, a, list[1+a], w.sign, gap, step)
             lane.b = deploy(lane, 1, b, list[1+b], -w.sign, gap, step)
@@ -225,7 +259,12 @@ local function run(frame)
         if done then
             if wave == #waves then
                 if arenaSeed then
-                    assert(scored == 640, "missing arena trials")
+                    assert(scored == (pelagic and 320 or 640), "missing arena trials")
+                    -- A mixed army can still make contact while one of its
+                    -- types never fires. Exclude death explosions and torpedoes.
+                    for def, hits in pairs(deckHits) do
+                        assert(hits > 0, "no deck weapon hits for " .. UnitDefs[def].name)
+                    end
                     return true
                 end
                 assert(scored == 256, "missing trials")

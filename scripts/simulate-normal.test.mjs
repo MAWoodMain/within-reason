@@ -5,10 +5,10 @@ import { readArena, simulate } from './simulate-normal.mjs';
 
 const names = ['order', 'dust', 'armada', 'cortex', 'legion'];
 const formations = 'wheel foot line brawler husher flame escort armor armor_mix shock augur platoon assault lance tank_hunter heavy_mix';
-function fixture(leftA, leftB) {
+function fixture(leftA, leftB, pelagic = false) {
   const lines = [];
-  for (const [i, a] of names.entries()) {
-    for (const b of names.slice(i + 1)) {
+  for (const [i, a] of (pelagic ? ['pelagic'] : names).entries()) {
+    for (const b of pelagic ? names : names.slice(i + 1)) {
       for (const comp of formations.split(' ')) {
         for (const dir of [1, -1]) {
           lines.push('[time] WR_FACTIONS arena ' +
@@ -20,6 +20,19 @@ function fixture(leftA, leftB) {
   }
   return [...lines, ...lines.map(line => line.replace('gap=230', 'gap=850'))];
 }
+
+test('Pelagic sweeps require all five opponents and reject mixed matrices', () => {
+  const lines = fixture(0.5, 0.5, true);
+  const result = simulate(readArena(lines.join('\n')), 5000, 123);
+  assert.equal(result.engineLanes, 320);
+  for (const opponent of names) {
+    const pair = result.pairs['pelagic/' + opponent];
+    assert.equal(pair.games, 1000);
+    assert.equal(pair.scorePctA, 50);
+    assert.throws(() => readArena(lines.filter(line => !line.includes('b=' + opponent)).join('\n')), /pairing/);
+  }
+  assert.throws(() => readArena([...lines, ...fixture(0, 0)].join('\n')), /pairing/);
+});
 
 test('incomplete, duplicate and malformed measurements abort instead of skewing the sample', () => {
   const lines = fixture(0, 0);

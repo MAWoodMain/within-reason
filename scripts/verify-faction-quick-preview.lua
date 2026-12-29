@@ -3,11 +3,11 @@ function widget:GetInfo()
     return { name = "WR Quick Start preview verifier", layer = 100, enabled = true }
 end
 
-local choices = {"armcom", "zzz_column_marshal", "zzz_votive_commander", "corcom"}
-local factories = {"armlab", "zzz_column_barracks", "zzz_votive_chapel", "corlab"}
-local team, stage, time, nextCheck = nil, 1, 0, 0
+local choices = {"armcom", "zzz_column_marshal", "zzz_votive_commander", "zzz_pelagic_commander", "corcom"}
+local factories = {"armlab", "zzz_column_barracks", "zzz_votive_chapel", "zzz_pelagic_yard", "corlab"}
+local team, stage, time, nextCheck, readyFrames = nil, 1, 0, 0, 0
 local function update()
-    if time > 30 then error("timed out waiting for pregame UI") end
+    if time > 75 then error("timed out waiting for pregame UI") end
     if time < nextCheck then return end
     if not team then
         team = Spring.GetMyTeamID()
@@ -27,10 +27,27 @@ local function update()
     end
     local commander = UnitDefNames[choices[stage]]
     if Spring.GetTeamRulesParam(team, "startUnit") ~= commander.id then return end
+    -- Background windows may only draw once per second. Let the portrait,
+    -- grid and world preview repaint before capturing each commander.
+    readyFrames = readyFrames + 1
+    if readyFrames < 9 then return end
     assert(WG.quickStart, "Quick Start widget missing")
     local queue = assert(WG["pregame-build"]).getBuildQueue()
     local available, ids, manual = {}, {}, false
     for _, id in ipairs(commander.buildOptions) do available[id] = true end
+    local grid = assert(WG.gridmenu, "missing pregame grid")
+    assert(grid.getActiveBuilder() == commander.id, "stale pregame builder for " .. choices[stage])
+    local factoryVisible = false
+    for row = 1, 3 do
+        for col = 1, 4 do
+            local id = grid.getUnitDefIDByRowCol(row, col)
+            if id then
+                assert(available[id], "stale pregame button " .. UnitDefs[id].name)
+                if UnitDefs[id].name == factories[stage] then factoryVisible = true end
+            end
+        end
+    end
+    assert(factoryVisible, "missing pregame button " .. factories[stage])
     for _, order in ipairs(queue) do
         ids[#ids+1] = UnitDefs[order[1]].name
         if not order.quickStartGenerated then
@@ -50,6 +67,7 @@ local function update()
     Spring.Echo("WR_FACTIONS preview " .. choices[stage] .. " " .. table.concat(ids, " "))
     Spring.SendCommands("screenshot png")
     stage = stage + 1
+    readyFrames = 0
     nextCheck = time + 1.5
     if choices[stage] then
         Spring.SendLuaRulesMsg("changeStartUnit" .. UnitDefNames[choices[stage]].id)
@@ -57,7 +75,8 @@ local function update()
 end
 
 function widget:Update(dt)
-    time = time + dt
+    -- The first delta may include the entire map load on a cold profile.
+    if team then time = time + dt end
     local ok, err = pcall(update)
     if not ok then
         Spring.Echo("WR_FACTIONS FAIL preview " .. stage .. " " .. tostring(err))

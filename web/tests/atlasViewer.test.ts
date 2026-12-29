@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import { CUSTOM_FACTIONS } from '@within-reason/shared'
 import { readS3O } from '../src/atlas/viewerS3O.js'
 
 // A translated root with one child mesh, four corners and one quad.
@@ -32,7 +33,7 @@ function model() {
 }
 
 it('renders the actual custom commander meshes as indexed geometry with finite bounds', () => {
-  for (const id of ['zzz_column_marshal', 'zzz_votive_commander']) {
+  for (const { commander: id } of CUSTOM_FACTIONS) {
     const path = new URL(`../../mutators/units/${id}/objects3d/${id}.s3o`, import.meta.url)
     const mesh = readS3O(new Uint8Array(readFileSync(path)).buffer)
     mesh.computeBoundingSphere()

@@ -98,10 +98,13 @@ it.each([
   { selection: 'a standalone Rebel', unitIds: ['zzz_dust_rebel'] },
   { selection: 'Dust Column', unitIds: ['zzz_column_marshal'] },
   { selection: 'The Order of the Last Toll', unitIds: ['zzz_votive_commander'] },
-  { selection: 'both factions', unitIds: ['zzz_votive_commander', 'zzz_column_marshal'] },
+  { selection: 'The Pelagic Assembly', unitIds: ['zzz_pelagic_commander'] },
+  { selection: 'Dust and Order', unitIds: ['zzz_votive_commander', 'zzz_column_marshal'] },
+  { selection: 'Pelagic and Dust', unitIds: ['zzz_pelagic_commander', 'zzz_column_marshal'] },
+  { selection: 'Pelagic and Order', unitIds: ['zzz_pelagic_commander', 'zzz_votive_commander'] },
   {
-    selection: 'both factions with a shared Rebel',
-    unitIds: ['zzz_column_marshal', 'zzz_votive_commander', 'zzz_dust_rebel'],
+    selection: 'all factions with a shared Rebel',
+    unitIds: ['zzz_pelagic_commander', 'zzz_column_marshal', 'zzz_votive_commander', 'zzz_dust_rebel'],
   },
 ])('composes $selection without exposing private build options', ({ unitIds }) => {
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-factions-'));
@@ -121,34 +124,37 @@ it.each([
   const read = (file: string) => execFileSync('unzip', ['-p', archivePath, file], { encoding: 'utf8' });
   const dust = unitIds.includes('zzz_column_marshal');
   const votive = unitIds.includes('zzz_votive_commander');
+  const pelagic = unitIds.includes('zzz_pelagic_commander');
+  const count = [dust, votive, pelagic].filter(Boolean).length;
   const shared = unitIds.includes('zzz_dust_rebel');
   const standard = service.listUnits('standard');
 
-  expect(paths.includes('luarules/gadgets/zzz_wr_factions.lua')).toBe(dust || votive);
-  expect(paths.includes('gamedata/sidedata.lua')).toBe(dust || votive);
-  expect(paths.includes('luaui/widgets/gui_factionpicker.lua')).toBe(dust && votive);
-  expect(paths.includes('luaui/widgets/zzz_wr_buildmenu.lua')).toBe(dust || votive);
+  expect(paths.includes('luarules/gadgets/zzz_wr_factions.lua')).toBe(count > 0);
+  expect(paths.includes('gamedata/sidedata.lua')).toBe(count > 0);
+  expect(paths.includes('luaui/widgets/gui_factionpicker.lua')).toBe(count > 1);
+  expect(paths.includes('luaui/widgets/zzz_wr_buildmenu.lua')).toBe(count > 0);
   const quickStart = 'luarules/configs/quick_start_build_defs.lua';
-  expect(paths.includes(quickStart)).toBe(dust || votive);
+  expect(paths.includes(quickStart)).toBe(count > 0);
   expect(paths.includes('gamedata/zzz_column_quick_start.lua')).toBe(dust);
   expect(paths.includes('gamedata/zzz_votive_quick_start.lua')).toBe(votive);
-  if (dust || votive) {
+  if (count > 0) {
     expect(read(quickStart)).toContain('stockBudget = 1234');
     expect(read(quickStart)).toContain('zzz_*_quick_start.lua');
   }
   expect(paths.includes('gamedata/zzz_column_buildmenu.lua')).toBe(dust);
   expect(paths.includes('gamedata/zzz_votive_buildmenu.lua')).toBe(votive);
-  expect(paths.includes('language/en/zzz_faction_picker.json')).toBe(dust !== votive);
-  if (dust !== votive) {
+  expect(paths.includes('language/en/zzz_faction_picker.json')).toBe(count === 1);
+  if (count === 1) {
     const picker = JSON.parse(read('language/en/zzz_faction_picker.json'));
-    expect(picker.units.factions.zzz).toBe(dust ? 'Dust' : 'Order');
+    expect(picker.units.factions.zzz).toBe(dust ? 'Dust' : votive ? 'Order' : 'Pelagic');
   }
-  if (dust || votive) {
+  if (count > 0) {
     const rows = read('gamedata/sidedata.lua').matchAll(/name\s*=\s*"([^"]+)",\s*startunit\s*=\s*"([^"]+)"/g);
     expect(Array.from(rows, ([, name, start]) => [name, start])).toEqual([
       ['Armada', 'armcom'], ['Cortex', 'corcom'], ['Random', 'dummycom'], ['Legion', 'legcom'],
       ...(dust ? [['Dust Column', 'zzz_column_marshal']] : []),
       ...(votive ? [['The Order of the Last Toll', 'zzz_votive_commander']] : []),
+      ...(pelagic ? [['The Pelagic Assembly', 'zzz_pelagic_commander']] : []),
     ]);
   }
 
@@ -189,6 +195,36 @@ it.each([
     }
   }
 
+  for (const file of [
+    'units/zzz_pelagic_commander.lua', 'units/zzz_pelagic_mobile.lua',
+    'units/zzz_pelagic_buildings.lua', 'gamedata/zzz_pelagic_plans.lua',
+    'gamedata/zzz_pelagic_buildmenu.lua', 'gamedata/zzz_pelagic_quick_start.lua',
+    'luarules/gadgets/zzz_pelagic_fleet.lua', 'luarules/gadgets/zzz_pelagic_pressure.lua',
+    'scripts/zzz_pelagic.lua', 'scripts/zzz_pelagic_converter.cob',
+    'sounds/zzz_pelagic_select.wav', 'sounds/zzz_pelagic_dive.wav',
+    'sounds/weapons/zzz_pelagic_torpedo.wav', 'sounds/weapons/zzz_pelagic_heavy.wav',
+    'sounds/weapons/zzz_pelagic_abyssal.wav',
+  ]) {
+    expect(paths.includes(file), file).toBe(pelagic);
+  }
+  if (pelagic) {
+    expect(standard.filter(u => u.id.startsWith('zzz_pelagic_'))).toEqual([
+      expect.objectContaining({ id: 'zzz_pelagic_commander', group: 'Factions', modes: ['standard', 'siege', 'glasswake', 'scav'] }),
+    ]);
+    const catalog = JSON.parse(read('language/en/zzz_within_reason_custom_units.json')).units;
+    expect(catalog.names.zzz_pelagic_commander).toBe('The Harbourmaster');
+    const roster = JSON.parse(read('language/en/zzz_pelagic.json')).units;
+    const names = Object.keys(roster.names).sort();
+    expect(Object.keys(roster.descriptions).sort()).toEqual(names);
+    expect(names).toEqual(expect.arrayContaining([
+      'sandcrab', 'mudskipper', 'barnacle', 'angler', 'hammerhead', 'dreadnought', 'shelf', 'abyssal',
+    ].map(key => 'zzz_pelagic_' + key)));
+    for (const id of ['zzz_pelagic_commander', ...names]) {
+      expect(paths).toContain(`objects3d/${id}.s3o`);
+      expect(paths).toContain(`unitpics/${id}.png`);
+    }
+  }
+
   const buildOptions = 'luarules/gadgets/zzz_mutator_buildoptions.lua';
   expect(paths.includes(buildOptions)).toBe(shared);
   if (shared) {
@@ -197,7 +233,63 @@ it.each([
     expect(options).not.toContain('zzz_dust_scorpion');
     expect(options).not.toContain('zzz_column_');
     expect(options).not.toContain('zzz_votive_');
+    expect(options).not.toContain('zzz_pelagic_');
   }
+});
+
+it('reaches the Pelagic roster and every Quick Start role through private menus', () => {
+  const translations = path.join(findRepoRoot(), 'mutators/features/factions/language/en/zzz_pelagic.json');
+  const names = Object.keys(JSON.parse(fs.readFileSync(translations, 'utf8')).units.names);
+  runLuaFixture(`
+    local root = "mutators/units/zzz_pelagic_commander/gamedata/zzz_pelagic_"
+    local plans = dofile(root .. "plans.lua")
+    local menu = dofile(root .. "buildmenu.lua")
+    local quick = dofile(root .. "quick_start.lua").zzz_pelagic_commander
+    local opening, reached, roster = {}, {}, { zzz_pelagic_commander = true }
+    for _, id in ipairs({${names.map(id => JSON.stringify(id)).join(',')}}) do roster[id] = true end
+    for _, id in ipairs(plans.commander) do opening[id] = true end
+    for _, role in ipairs({"mex", "windmill", "solar", "tidal", "converter", "floatingConverter",
+                            "landEnergyStorage", "waterEnergyStorage"}) do
+      assert(opening[quick[role]], "Missing opening structure for " .. role)
+    end
+    local function visit(id)
+      if reached[id] then return end
+      assert(roster[id], "Unknown build option " .. id)
+      reached[id] = true
+      local key = assert(id:match("^zzz_pelagic_(.+)$"), id)
+      for _, child in ipairs(plans[key] or {}) do
+        if key == "commander" or key == "tender" or key == "architect" then
+          assert(menu[child] and menu[child]:match("^arm"), "Missing classic menu entry for " .. child)
+        end
+        visit(child)
+      end
+    end
+    visit("zzz_pelagic_commander")
+    -- Only the Angler and Continental Shelf may spawn these support units.
+    assert(not reached.zzz_pelagic_decoy and not reached.zzz_pelagic_shrimp)
+    for id in pairs(roster) do
+      assert(reached[id] or id == "zzz_pelagic_decoy" or id == "zzz_pelagic_shrimp", id)
+    end
+  `);
+});
+
+it('keeps convertible Pelagic hulls buildable when BAR hides ships on dry maps', () => {
+  runLuaFixture(`
+    local root = "mutators/units/zzz_pelagic_commander/"
+    VFS = { Include = function(file) return dofile(root .. file) end }
+    local units = VFS.Include("units/zzz_pelagic_mobile.lua")
+    for _, name in ipairs({"mudskipper", "skiff", "dreadnought"}) do
+      local hull = units["zzz_pelagic_" .. name]
+      -- BAR marks these as ships for torpedoes but also blocks production
+      -- of ships on dry terrain unless the unit explicitly opts out.
+      assert(hull.maxwaterdepth > 0 and hull.movementclass:match("^HOVER"), name)
+      assert(hull.customparams.restrictions_exclusion:find("_nosea_", 1, true), name)
+    end
+    for _, name in ipairs({"angler", "shelf"}) do
+      local ship = units["zzz_pelagic_" .. name]
+      assert(ship.minwaterdepth > 0 and not ship.customparams.restrictions_exclusion, name)
+    end
+  `);
 });
 
 it('registers every playable commander for PvE and each Tier Start branch', () => {
@@ -241,11 +333,11 @@ it.each([
   ['siege', SIEGE_MODE_PACK_ID],
   ['glasswake', GLASSWAKE_MODE_PACK_ID],
   ['scav', SCAV_MODE_PACK_ID],
-] as const)('keeps both factions private alongside the %s mode pack', (mode, pack) => {
+] as const)('keeps all extra factions private alongside the %s mode pack', (mode, pack) => {
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-factions-'));
   cleanups.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
   const service = new MutatorService({ cacheDir });
-  const ids = ['zzz_column_marshal', 'zzz_votive_commander'];
+  const ids = CUSTOM_FACTIONS.map(f => f.commander);
   const build = (units: string[]) => service.buildModeArchiveForGameType(pack, 'BAR test', 'room', units, mode);
   const built = build(ids);
   expect(build([...ids].reverse()).spec.sha256).toBe(built.spec.sha256);
@@ -253,7 +345,7 @@ it.each([
   const paths = execFileSync('unzip', ['-Z1', built.archivePath], { encoding: 'utf8' }).split('\n');
   expect(paths).toEqual(expect.arrayContaining([
     'gamedata/sidedata.lua', 'luarules/gadgets/zzz_wr_factions.lua', 'luaui/widgets/gui_factionpicker.lua',
-    'units/zzz_column_marshal.lua', 'units/zzz_votive_commander.lua', 'units/zzz_dust_rebel.lua',
+    ...ids.map(id => `units/${id}.lua`), 'units/zzz_dust_rebel.lua', 'units/zzz_pelagic_mobile.lua',
   ]));
   expect(paths).not.toContain('luarules/gadgets/zzz_mutator_buildoptions.lua');
   expect(paths.includes('luarules/gadgets/zzz_tier_start.lua')).toBe(mode === 'scav');

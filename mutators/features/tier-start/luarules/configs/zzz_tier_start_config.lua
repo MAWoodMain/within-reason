@@ -815,6 +815,19 @@ registerFaction("votive", "zzz_votive_commander", {
 	converter = "zzz_votive_mill", converters = 8, nano = "zzz_votive_anchor", storage = "zzz_votive_font", metalStorage = 1500,
 })
 
+-- A single pressure-rated yard serves walkers, vehicles and submarines.
+local pelagicEconomy = {
+	mex = "zzz_pelagic_moho", power = "zzz_pelagic_fusion", energyMake = 1000,
+	converter = "zzz_pelagic_refinery", converters = 1, nano = "zzz_pelagic_nano",
+	storage = "zzz_pelagic_storage", metalStorage = 3000,
+}
+registerFaction("pelagic", "zzz_pelagic_commander", {
+	bots = { "zzz_pelagic_yard", "zzz_pelagic_advanced", "zzz_pelagic_gantry", builder = "zzz_pelagic_architect" },
+	vehicles = { "zzz_pelagic_yard", "zzz_pelagic_advanced", "zzz_pelagic_gantry", builder = "zzz_pelagic_architect" },
+	air = { "zzz_pelagic_air", "zzz_pelagic_air2", "zzz_pelagic_gantry", builder = "zzz_pelagic_architect" },
+	sea = { "zzz_pelagic_yard", "zzz_pelagic_advanced", builder = "zzz_pelagic_architect" },
+}, pelagicEconomy, pelagicEconomy)
+
 local function extractDefID(ud)
 	if type(ud) == "table" then
 		return ud.id
