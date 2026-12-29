@@ -10,7 +10,7 @@ local function flight(name, role, vtol, size, hitbox, cost, energy, time, hp, sp
         collisionvolumetype = "Box", collisionvolumescales = hitbox, collisionvolumeoffsets = "0 0 0",
         explodeas = "smallExplosionGenericAir", selfdestructas = "mediumExplosionGenericSelfd",
         customparams = {techlevel = 1, armordef = "vtol", unitgroup = role, model_author = "The Order of the Last Toll"},
-        sounds = {ok = {"vtolarmv"}, select = {"vtolarac"}, underattack = "warning1"},
+        sounds = {underattack = "warning1"},
         metalcost = cost, energycost = energy, buildtime = time, health = hp,
         speed = speed, cruisealtitude = altitude, sightdistance = sight,
     }
@@ -48,7 +48,7 @@ incense.weapondefs = {
     censer = {
         name = "Censer demolition charge", weapontype = "AircraftBomb", gravityaffected = true,
         range = 1280, reloadtime = 6.6, burst = 4, burstrate = 0.23, areaofeffect = 135,
-        edgeeffectiveness = 0.53, model = "airbomb.s3o", soundhit = "bombssml1", soundstart = "bombrel",
+        edgeeffectiveness = 0.53, model = "airbomb.s3o", soundhit = "bombssml1", soundstart = "zzz_votive_release",
         explosiongenerator = "custom:genericshellexplosion-medium-bomb",
         noselfdamage = true, avoidfeature = false, collidefriendly = false, cratermult = 0, craterboost = 0,
         damage = {default = 128, subs = 18},
@@ -65,7 +65,7 @@ petrel.weapondefs = {
         range = 430, reloadtime = 6.5, areaofeffect = 26, mygravity = 0.1,
         startvelocity = 38, turnrate = 20500, weaponacceleration = 42, weaponvelocity = 209,
         flighttime = 4, weapontimer = 6, tolerance = 2100,
-        model = "cortorpedo.s3o", cegtag = "torpedotrail-small", soundstart = "bombrel",
+        model = "cortorpedo.s3o", cegtag = "torpedotrail-small", soundstart = "zzz_votive_release",
         explosiongenerator = "custom:genericshellexplosion-large-uw",
         noselfdamage = true, avoidfeature = false, collidefriendly = false, cratermult = 0, craterboost = 0,
         customparams = {speceffect = "torpwaterpen", land_damage_mult = 0.15, tracking_turn_radius = 500},

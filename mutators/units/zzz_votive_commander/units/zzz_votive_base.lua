@@ -70,7 +70,7 @@ tower.weapondefs = {
         areaofeffect = 12, cratermult = 0, noselfdamage = true, impulsefactor = 0.12,
         thickness = 2.1, duration = 0.035, rgbcolor = "0.16 0.9 1",
         explosiongenerator = "custom:laserhit-medium-blue",
-        soundstart = "lasrhvy2", soundhitwet = "sizzle",
+        soundstart = "zzz_votive_carbine", soundhitwet = "sizzle",
         damage = { default = 48, vtol = 0, subs = 0 },
     },
 }

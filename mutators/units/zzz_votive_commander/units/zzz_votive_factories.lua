@@ -31,7 +31,7 @@ local function factory(name, tier, domain, size, height, health, metal, energy, 
             unitgroup = tier == 1 and "builder" or ("buildert" .. tier),
             quickstart_discountable = tier == 1 and true or nil,
         },
-        sounds = { select = {"labsel1"}, underattack = "warning1" },
+        sounds = { underattack = "warning1" },
     }
 end
 

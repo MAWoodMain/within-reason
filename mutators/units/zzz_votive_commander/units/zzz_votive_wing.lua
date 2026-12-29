@@ -14,7 +14,7 @@ local function airframe(name, role, hover, hitbox, metal, energy, time, hp, spee
         speed = speed, cruisealtitude = altitude, sightdistance = sight,
         explodeas = "mediumExplosionGeneric", selfdestructas = "mediumExplosionGenericSelfd",
         customparams = {techlevel = 2, armordef = "vtol", unitgroup = role, model_author = "The Order of the Last Toll"},
-        sounds = {ok = {"vtolarmv"}, select = {"vtolarac"}, underattack = "warning1"},
+        sounds = {underattack = "warning1"},
     }
     if hover then
         unit.hoverattack, unit.turninplaceanglelimit, unit.turnrate = true, 360, 680
@@ -53,7 +53,7 @@ seraph.customparams.fighter, seraph.customparams.attacksafetydistance = 1, 310
 weapon(seraph, "VTOL", {
     name = "Catena intercept missiles", weapontype = "MissileLauncher", canattackground = false,
     range = 780, reloadtime = 1.15, edgeeffectiveness = 0.56, avoidfriendly = false, areaofeffect = 110,
-    model = "cormissilefighter.s3o", cegtag = "missiletrailfighter", soundstart = "Rocklit3",
+    model = "cormissilefighter.s3o", cegtag = "missiletrailfighter", soundstart = "zzz_votive_missile",
     explosiongenerator = "custom:genericshellexplosion-tiny-air",
     tracks = true, turnrate = 35000, startvelocity = 585, flighttime = 1.5,
     burnblow = true, tolerance = 12000, weaponacceleration = 450, weaponvelocity = 1100,
@@ -65,7 +65,7 @@ eclipse.stealth = true
 weapon(eclipse, "SURFACE", {
     name = "Burial charges", weapontype = "AircraftBomb", gravityaffected = true,
     range = 1280, reloadtime = 8, burst = 3, burstrate = 0.18, areaofeffect = 175,
-    edgeeffectiveness = 0.67, model = "airbombt2.s3o", soundhit = "bombsmed2", soundstart = "bombrel",
+    edgeeffectiveness = 0.67, model = "airbombt2.s3o", soundhit = "bombsmed2", soundstart = "zzz_votive_release",
     explosiongenerator = "custom:genericshellexplosion-large-bomb",
     damage = {default = 410, subs = 60},
 })
@@ -75,7 +75,7 @@ weapon(judgement, "SURFACE", {
     name = "Edict beam array", weapontype = "BeamLaser", turret = true,
     range = 450, reloadtime = 0.65, beamtime = 0.18, areaofeffect = 16,
     weaponvelocity = 1050, tolerance = 7000, thickness = 2.5, rgbcolor = "0.2 0.9 1",
-    explosiongenerator = "custom:laserhit-medium-blue", soundstart = "lasrhvy2",
+    explosiongenerator = "custom:laserhit-medium-blue", soundstart = "zzz_votive_lance",
     damage = {default = 96, subs = 0},
 })
 
@@ -83,7 +83,7 @@ local herald = airframe("herald", "weapon", false, "36 13 42", 350, 12000, 21300
 weapon(herald, "SURFACE", {
     name = "Dispatch strike missiles", weapontype = "MissileLauncher",
     range = 595, reloadtime = 5.4, burst = 4, burstrate = 0.12, areaofeffect = 68,
-    model = "cormissilefighter.s3o", cegtag = "missiletrailfighter", soundstart = "Rocklit3",
+    model = "cormissilefighter.s3o", cegtag = "missiletrailfighter", soundstart = "zzz_votive_missile",
     explosiongenerator = "custom:genericshellexplosion-medium",
     startvelocity = 270, weaponacceleration = 280, weaponvelocity = 610, flighttime = 2.2,
     tolerance = 11000, tracks = true, turnrate = 9300,

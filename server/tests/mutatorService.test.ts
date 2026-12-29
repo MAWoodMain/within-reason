@@ -154,6 +154,9 @@ it.each([
   }
   expect(paths.includes('units/zzz_votive_commander.lua')).toBe(votive);
   expect(paths.includes('gamedata/zzz_votive_plans.lua')).toBe(votive);
+  expect(paths.includes('luaui/widgets/zzz_votive_bell.lua')).toBe(votive);
+  const sounds = paths.filter(p => /^sounds\/(weapons\/)?zzz_votive_.*\.wav$/.test(p));
+  if (!votive) expect(sounds).toEqual([]);
   if (votive) {
     expect(standard.filter(u => u.id.startsWith('zzz_votive_'))).toEqual([
       expect.objectContaining({ id: 'zzz_votive_commander', group: 'Factions', modes: ['standard'] }),
@@ -162,8 +165,13 @@ it.each([
     expect(catalog.names.zzz_votive_commander).toBe('High Cantor');
     const roster = JSON.parse(read('language/en/zzz_votive.json')).units;
     expect(roster.names.zzz_votive_deacon).toBe('Deacon');
-    expect(paths).toContain('sounds/zzz_votive_bell.wav');
-    expect(paths).toContain('luaui/widgets/zzz_votive_bell.lua');
+    const cues = ['bell', 'hall', 'cantor', 'suit', 'armor', 'engine', 'wing', 'ship', 'choir',
+      'tool', 'watch', 'shrine', 'forge', 'build', 'attack', 'move'];
+    expect(sounds).toEqual(expect.arrayContaining(cues.map(cue => `sounds/zzz_votive_${cue}.wav`)));
+    const weapons = new Set(Array.from(read('units/zzz_votive_*.lua')
+      .matchAll(/soundstart\s*=\s*"(zzz_votive_\w+)"/g), ([, sound]) => `sounds/weapons/${sound}.wav`));
+    expect(weapons.size).toBeGreaterThan(0);
+    expect(sounds.filter(p => p.startsWith('sounds/weapons/')).sort()).toEqual([...weapons].sort());
     const names = Object.keys(roster.names).sort();
     expect(names).toHaveLength(91);
     expect(Object.keys(roster.descriptions).sort()).toEqual(names);

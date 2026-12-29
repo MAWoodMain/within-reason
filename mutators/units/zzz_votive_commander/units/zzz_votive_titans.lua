@@ -46,7 +46,7 @@ battery("carillon", {
     name = "Fourfold peal", weapontype = "Cannon", range = 1460, reloadtime = 10.8,
     burst = 4, burstrate = 0.5, weaponvelocity = 515, hightrajectory = 1,
     areaofeffect = 162, edgeeffectiveness = 0.25, gravityaffected = true, impulsefactor = 0.45,
-    accuracy = 125, sprayangle = 335, predictboost = 0.3, soundstart = "cannhvy5",
+    accuracy = 125, sprayangle = 335, predictboost = 0.3, soundstart = "zzz_votive_peal",
     explosiongenerator = "custom:genericshellexplosion-huge", cegtag = "arty-huge",
     damage = { default = 940, commanders = 595, vtol = 0, subs = 140 },
 }, 4, 1.15, 6)
@@ -59,7 +59,7 @@ battery("sexton", {
     name = "Procession cannons", weapontype = "Cannon", range = 460, reloadtime = 2.4,
     burst = 6, burstrate = 0.22, weaponvelocity = 910, gravityaffected = true,
     areaofeffect = 72, edgeeffectiveness = 0.33, impulsefactor = 0.26,
-    explosiongenerator = "custom:genericshellexplosion-large", soundstart = "cannhvy1",
+    explosiongenerator = "custom:genericshellexplosion-large", soundstart = "zzz_votive_broadside",
     damage = { default = 460, commanders = 340, vtol = 0, subs = 0 },
 }, 2, 2.8, 4)
 
@@ -74,7 +74,7 @@ battery("requiem", {
     -- between collision pieces on multipart vehicles like Daedalus.
     minintensity = 0.85, accuracy = 160, weaponvelocity = 1200, beamtime = 0.3, thickness = 5, corethickness = 0.44,
     areaofeffect = 16, impactonly = true, tolerance = 5000, energypershot = 475,
-    rgbcolor = "0.1 0.87 1", explosiongenerator = "custom:laserhit-medium-blue", soundstart = "lasrfir1",
+    rgbcolor = "0.1 0.87 1", explosiongenerator = "custom:laserhit-medium-blue", soundstart = "zzz_votive_lance",
     damage = { default = 1670, commanders = 1070, vtol = 0, subs = 0 },
 }, 1, 1.75, 0)
 
@@ -87,7 +87,7 @@ battery("exarch", {
     burst = 2, burstrate = 0.14, weaponvelocity = 1650, gravityaffected = true, mygravity = 0.01,
     canattackground = false, burnblow = true, cylindertargeting = 1,
     areaofeffect = 126, edgeeffectiveness = 0.84, avoidfriendly = false, collidefriendly = false,
-    explosiongenerator = "custom:flak", soundstart = "flakfire", soundhit = "flakhit2",
+    explosiongenerator = "custom:flak", soundstart = "zzz_votive_flak", soundhit = "flakhit2",
     damage = { default = 1, vtol = 155 },
 }, 2, 5.8, 1.8)
 
@@ -101,7 +101,7 @@ battery("martyr", {
     tracks = true, turnrate = 2900, trajectoryheight = 0.35, tolerance = 11000, flighttime = 5,
     startvelocity = 215, weaponvelocity = 560, weaponacceleration = 160, sprayangle = 950,
     model = "cormissile.s3o", smoketrail = true, smoketime = 12, smokesize = 4,
-    explosiongenerator = "custom:genericshellexplosion-medium", soundstart = "rocklit1",
+    explosiongenerator = "custom:genericshellexplosion-medium", soundstart = "zzz_votive_missile",
     damage = { default = 185, vtol = 0, subs = 0 },
 }, 6, 2.4, 0)
 return defs

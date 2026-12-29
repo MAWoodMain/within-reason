@@ -1,7 +1,8 @@
 """Vehicle assembly, titan gantry, flight deck and deep-water fabrication."""
 
-from factories import banner, belfry, buttress, emitter, floor
+from factories import banner, belfry, buttress, emitter, floor, lancet, pinnacle
 from votive import *
+from regalia import arch, bell, fork, seal
 
 
 def platter(base, radius, count):
@@ -51,6 +52,10 @@ def arsenal():
             box(b, cream, x + s * 8, 7, z, 5, 13, 6, 0.7)
         for z in (-15, 26):
             rod(b, cream, (x, 22, z), (32 * s, 44, z), 4.7, 0.82, 6)
+            rod(b, tan, (s * 51, 13, z), (s * 34, 44, z), 1.9, n=4)
+            rod(b, sand, (s * 49, 9, z + 9), (s * 37, 35, z), 3.2, n=4)
+            box(b, team, s * 32, 45, z, 9, 6, 9, 0.74)
+            rod(b, tan, (s * 32, 48, z), (s * 32, 54, z), 4, 0.12, 4)
             rod(b, brass, (x, 15, z - 8), (32 * s, 44, z), 1.7)
             rod(b, iron, (32 * s, 44, z), (22 * s, 41, z), 3.7)
             box(b, rust, 22 * s, 40, z, 8, 7, 8, 0.8)
@@ -60,10 +65,16 @@ def arsenal():
             if abs(z) >= 24:
                 box(b, black, 17 * s, 1.9, z, 10, 0.6, 4)
         banner(b, 23 * s, 24, -29)
+        arch(b, 23 * s, 5, -30, 17, 24)
+        # Tuning anvils at the hoist pivots rise above the lift cylinders.
+        fork(b, s * 44, 25, 0, 29)
+        for z in range(-18, 44, 12):
+            lancet(b, s * 54, 1.5, z, 7, 11, (s, 0), rust)
         for i in range(3):
             x = s * (10 + i * 12)
             box(b, cream, x, 13, -53, 4, 21, 5, 0.9)
             box(b, team, x - s * 6, 12, -53, 7, 16, 3)
+            lancet(b, x - s * 6, 4, -54.5, 6, 17, (0, -1))
     return b
 
 
@@ -73,13 +84,24 @@ def spire_cap(base, x, y, z):
         (glass, 4, 13, 12, 12),
         (tan, 13, 15, 14, 14),
         (sand, 15, 20, 14, 12),
-        (cream, 20, 28, 12, 4),
-        (tan, 28, 42, 4, 0.35),
+        (team, 20, 35, 12, 4),
+        (tan, 35, 37, 5, 4),
+        (cream, 37, 44, 4, 1.5),
+        (tan, 44, 50, 2, 0.3),
     ]:
         rod(base, c, (x, y + dy, z), (x, y + dy2, z), r, r2 / r, 10)
     for a in range(8):
         dx, dz = 12 * cos(a * pi / 4), 12 * sin(a * pi / 4)
         rod(base, lamp, (x + dx, y + 4, z + dz), (x + dx, y + 13, z + dz), 1.35, n=4)
+        if a % 2 == 0:
+            rod(
+                base,
+                brass,
+                (x + dx, y + 20, z + dz),
+                (x + dx / 3, y + 35, z + dz / 3),
+                1.15,
+                n=4,
+            )
 
 
 def basilica():
@@ -97,6 +119,20 @@ def basilica():
             buttress(b, x, z, 29 if z < 0 else 23, h)
             if z < 0:
                 spire_cap(b, x, h + 2, z)
+            else:
+                pinnacle(b, x, h + 2.6, z, 24, 29)
+        # Flying buttresses on either side of the nave, beyond the build lane.
+        for z, h, length, drop in (
+            (-71, 97, 53, 27),
+            (-18, 68, 54, 30),
+            (36, 38, 36, 17),
+        ):
+            for side in sides:
+                edge = x + side * 10
+                rod(b, cream, (edge, h, z), (edge, h - drop, z + length), 3.5, n=4)
+                rod(
+                    b, tan, (edge, h + 3, z), (edge, h - drop + 3, z + length), 1.6, n=4
+                )
         for z in (-44, 9):
             box(b, cream, x, 29, z, 28, 25, 17, 0.7)
             box(b, team, x, 43, z, 20, 4, 14)
@@ -106,14 +142,20 @@ def basilica():
         rod(b, brass, (x, 65, -57), (s * 30, 100, -57), 3)
         rod(b, tan, (x, 99, -57), (s * 31, 102, -57), 4)
         for i in range(4):
-            col = s * (10 + i * 17)
+            col = s * (16 + i * 15)
             box(b, cream, col, 23, -92, 6, 45, 7, 0.85)
             box(b, tan, col, 10, -92, 8, 4, 8)
-            box(b, glass, col - s * 8, 26, -93, 8, 32, 3)
-            box(b, lamp, col - s * 8, 26, -95, 3, 28, 1)
-            box(b, team, col - s * 8, 28, -61, 9, 30, 3)
+            lancet(b, col - s * 8, 8, -93, 10, 38, (0, -1))
+            lancet(b, col - s * 8, 8, -61, 10, 38)
+            box(b, tan, col, 23, -61, 3.5, 46, 4, 0.8)
         for z in (1, 33, 65):
             box(b, tan, x + s * 16, 12, z, 4, 21, 12, 0.75)
+        # The rear gallery carries the two fixed casting bells.
+        arch(b, s * 30, 61, -77, 49, 47)
+        rod(b, brass, (s * 12, 94, -77), (s * 49, 94, -77), 2)
+        bell(b, s * 30, 73, -77, 13.45)
+        fork(b, s * 47, 110, -57, 31)
+        rod(b, team, (s * 46, 110, -57), (s * 46, 115, -57), 9, 0.73, 8)
     box(b, sand, 0, 103, -57, 133, 11, 24, 0.93)
     box(b, tan, 0, 109, -57, 131, 3, 25)
     for x in (-44, -30, 30, 44):
@@ -148,7 +190,7 @@ def aerie():
             box(b, team, s * 23, 2, z, 4, 0.6, 8)
         for z in (-27, 27):
             box(b, tan, s * 13, 2, z, 16, 0.7, 3)
-    box(b, sand, 0, 19, -63, 99, 37, 25, 0.95)
+    box(b, sand, 0, 19, -63, 99, 37, 25)
     box(b, tan, 0, 38, -63, 102, 3, 26)
     box(b, cream, 0, 42, -63, 89, 6, 24, 0.8)
     belfry(b, 0, 45, -63, 1.5)
@@ -157,9 +199,15 @@ def aerie():
         x = s * 61
         buttress(b, x, -54, 27, 64)
         banner(b, x, 53, -35)
-        for y in (8, 16, 24, 32):
-            box(b, glass, s * 22, y, -75, 41, 6, 3)
-            box(b, lamp, s * 22, y, -77, 37, 1.4, 1)
+        arch(b, x, 32, -36, 18, 29)
+        # Glazed launch-control chapels either side of the nano aperture.
+        for dx in (14, 28, 41):
+            lancet(b, dx * s, 5, -50.5, 11, 31)
+            box(b, tan, (dx - 6) * s, 19, -50.5, 2, 35, 3, 0.8)
+        for dx in (6, 18, 30, 42):
+            lancet(b, dx * s, 4, -75.5, 11, 32, (0, -1))
+            if dx != 6 or s > 0:
+                box(b, cream, (dx - 6) * s, 19, -75.5, 2, 36, 3, 0.7)
         # Vertical launch nozzles on outriggers.
         for z in (-15, 24, 57):
             h = 27 - z * 0.2
@@ -172,15 +220,16 @@ def aerie():
                     b,
                     cream,
                     (x + sign * 13, 2, z),
-                    (x + sign * 16, h + 7, z - 9),
+                    (x + sign * 13, h + 7, z - 9),
                     3.5,
                     0.6,
                     4,
                 )
+            # The outer row of vanes forms a descending set of listening forks.
+            box(b, tan, x + s * 12, h + 7, z - 9, 6, 2, 6)
+            fork(b, x + s * 12, h + 8, z - 9, h * 0.82)
     scanner(b, -61, 66, -54)
-    for dx in (-5, 5):
-        rod(b, tan, (61 + dx, 65, -54), (61 + dx, 86, -54), 1.6)
-        rod(b, lamp, (61 + dx, 86, -54), (61 + dx, 92, -54), 1.6, 0.25)
+    pinnacle(b, 61, 66.6, -54, 25, 23)
     return b
 
 
@@ -203,19 +252,35 @@ def harbor():
         box(b, sand, x, 17, 0, 30, 8, 175, 0.95)
         buttress(b, x, -63, 26, 66)
         banner(b, x, 49, -44)
+        if s < 0:
+            fork(b, x, 68, -63, 27)
+        # Overhead ribs leave the hull channel clear below the crane.
+        for z in (-72, -51):
+            rod(b, tan, (x, 54, z), (s * 29, 61, z), 3, n=4)
+            rod(b, cream, (x, 38, z), (s * 57, 53, z), 4, n=4)
+        box(b, tan, s * 46, 60, -61, 33, 3, 16)
+        arch(b, s * 44, 61.5, -61, 29, 30)
+        rod(b, tan, (s * 32, 77, -61), (s * 56, 77, -61), 1.2)
+        bell(b, s * 44, 66, -61, 7.2)
         for z in range(-69, 89, 22):
             box(b, tan, x + s * 14, 8, z, 5, 15, 10, 0.9)
             box(b, team, x, 21, z, 21, 3, 16)
             box(b, lamp, x - s * 14, 14, z, 4, 4, 13)
         # Paired cantilevered fitting stations above the outer pontoons.
         for z in (-22, 35):
-            box(b, olive, x, 28, z, 23, 14, 25, 0.8)
+            box(b, olive, x, 28, z, 23, 14, 25)
             rod(b, cream, (x, 32, z), (58 * s, 68, z - 19), 6, 0.75, 6)
             rod(b, steel, (x, 19, z - 18), (58 * s, 68, z - 19), 3)
             rod(b, tan, (58 * s, 68, z - 19), (41 * s, 68, z - 19), 4)
             box(b, team, s * 41, 68, z - 19, 10, 10, 12, 0.75)
             rod(b, iron, (s * 41, 68, z - 19), (s * 41, 39, z - 19), 1)
             box(b, rust, s * 41, 41, z - 19, 7, 7, 7)
+            box(b, olive, s * 41, 68, z - 13.6, 8, 8, 2)
+            seal(b, s * 41, 68, z - 12.6, 7)
+            box(b, tan, s * 58, 69, z - 19, 14, 4, 14)
+            pinnacle(b, s * 58, 71, z - 19, 13, 17)
+            for i in range(3):
+                lancet(b, s * 90.5, 22, z + 8 * i - 8, 7, 12, (s, 0))
         for c, lower, upper, r in [
             (olive, 20, 31, 10),
             (tan, 31, 34, 11),

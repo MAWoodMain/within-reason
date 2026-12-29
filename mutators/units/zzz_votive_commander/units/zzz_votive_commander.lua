@@ -16,6 +16,12 @@ local defs = {
 for key, value in pairs(defs.zzz_votive_commander) do
     commander[key] = value
 end
+-- Keep the unmistakable disintegrator warning and underwater fire cue.
+for _, weapon in pairs(commander.weapondefs) do
+    if weapon.weapontype == "BeamLaser" and not weapon.waterweapon then
+        weapon.soundstart = "zzz_votive_carbine"
+    end
+end
 local cp = commander.customparams
 cp.wr_faction = "The Order of the Last Toll"
 cp.model_author = "The Order of the Last Toll"

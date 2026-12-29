@@ -6,6 +6,11 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 <!-- improvement -->
 - Follow the first convoy across Kharif and plan your first raid in the new illustrated Dust Column guide. Find it under Custom Factions in the project README.
 
+## 2026-12-29 01:05 UTC — Saint Vesper rings the shift bell
+<!-- improvement -->
+- All 92 Order of the Last Toll units and buildings have new models and build icons. Look for the gold bells on armored suits, the Choir’s glowing tuning forks and the vaulted halls of the Basilica.
+- Hear the High Cantor’s command bell, the answering ring of powered armor and distinct weapon sounds from the Husher to the Carillon.
+
 ## 2026-12-29 00:46 UTC — New looks for evolved towers
 <!-- improvement -->
 - All 21 Classic and Skyfair towers now change appearance when you evolve them. Look for Shrapnel Storm’s four flak barrels, Starbreaker’s armored laser and Festival Lights’ spinning lanterns.
