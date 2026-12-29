@@ -7,6 +7,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 ## Current State
 
 - The [web lobby](README.md#-seven-ways-to-play) supports Standard, Hell Raptors, Glasswake, Scavenger Siege, Co-op and Versus Tower Defense, MOBA and replay resume. The [special features table](README.md#special-features) links to player instructions for custom factions, Tier Start, map planning and other tools. Preparing rooms share a configurable pool of dedicated servers. Occupied lobbies warn after 25 idle minutes and close after 30 outside gameplay.
+- Tower Defense has [stronger ranks and 21 tower evolutions](docs/TD_EVOLUTIONS.md). The lobby enables evolutions by default. Turning them off leaves the rank bonuses in place.
 - Online players sign in by email. **Can host** and **Admin** are independent grants. See [account setup](docs/UNRAID_DEPLOY.md#player-accounts-and-email-sign-in) and [privacy notices](docs/PRIVACY_NOTICES.md).
 - Players can use the lightweight launcher or [Desktop](docs/DESKTOP.md) on Windows and Linux. Desktop also supports offline skirmishes, Tower Defense, LAN duels and local replay playback. Website releases support [signed updates](docs/DESKTOP_UPDATES.md).
 - The archive defaults to a 10 GiB rolling budget. Logs, scripts and feedback expire after 90 days even on pinned matches. [Account deletion](docs/REPLAY_ACCOUNT_DELETION.md) can mask or quarantine linked recordings. SQLite gameplay metrics survive ordinary archive eviction.
