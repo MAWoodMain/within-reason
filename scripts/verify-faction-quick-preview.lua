@@ -57,7 +57,9 @@ local function update()
 end
 
 function widget:Update(dt)
-    time = time + dt
+    -- The first update includes loading the map and compiling shaders.
+    -- Start the preview timeout after LuaUI can actually receive input.
+    if team then time = time + dt end
     local ok, err = pcall(update)
     if not ok then
         Spring.Echo("WR_FACTIONS FAIL preview " .. stage .. " " .. tostring(err))

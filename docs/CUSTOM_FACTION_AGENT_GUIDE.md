@@ -7,7 +7,7 @@ Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUI
 
 ## First playable milestone
 
-1. Pick a stable, unique English side name and a short namespace. Use letters and spaces for the name. Use the prefix zzz_ followed by your namespace for every new unit ID, script, gadget, texture, model, build picture and configuration file. Unit names and VFS paths are global across the whole match. Give the commander a distinctive build picture.
+1. Pick a stable, unique English side name and a short namespace. Use letters and spaces for the name. The script side read by Recoil can stop at 31 bytes. Keep that prefix unique. The shared faction gadget can recover an unambiguous long name. Use the prefix zzz_ followed by your namespace for every new unit ID, script, gadget, texture, model, build picture and configuration file. Unit names and VFS paths are global across the whole match. Give the commander a distinctive build picture.
 2. Create a commander pack under `mutators/units/zzz_<slug>_commander/`. Follow [Dust Column's manifest](../mutators/units/zzz_column_marshal/unit.json). The manifest ID and primary UnitDef key must match the folder. Keep the manifest group as `Factions` and omit stock builders. Add a commander translation in language/en. Never include modinfo.lua, sidedata.lua or a copy of the faction gadget.
 3. Append one record to CUSTOM_FACTIONS in [shared/src/types.ts](../shared/src/types.ts). For a new, self-contained faction the registration looks like this.
 
@@ -43,7 +43,7 @@ Use the lobby’s Extra factions switches to enable a pack, then choose the comm
 
 ### Register a Tier Start base
 
-Add one `registerFaction` call in [zzz_tier_start_config.lua](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua). Copy the Column or Order example. Update the registration whenever a builder, factory or economy building changes.
+Add one `registerFaction` call in [zzz_tier_start_config.lua](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua). The Union uses separate advanced bot and vehicle factories, while the Column and Order share one advanced factory across both branches. Update the registration whenever a builder, factory or economy building changes.
 
 1. Supply a unique key and the exact lower-case commander ID. The key indexes the factory and constructor tables. Missing registrations otherwise fall through to Armada. Never use a common `zzz_` prefix to identify a faction.
 2. For each of `bots`, `vehicles` and `air`, list T1, T2 and T3 factories in order and set `builder` to the advanced constructor. Shared T2 ground factories are fine. The T3 factory also starts at T4. For `sea`, list the T1 and T2 shipyards and an underwater or naval builder. Test actual production and exit lanes. Auto and landlocked Sea fallback use these same branches.
@@ -57,12 +57,13 @@ After building, run the stock verifier and the two-client checks with a local BA
 
 ```sh
 npm run verify:tier-start -- --require-engine
-for scenario in siege glasswake scav t2 t3 t4 sea; do
+for scenario in siege glasswake scav t2 t3 t4 sea coast; do
   npm run verify:factions -- --starts="$scenario" || exit 1
+  npm run verify:factions -- --starts="$scenario" --union || exit 1
 done
 ```
 
-The two clients start on stock sides and select the Order and Dust Column using the packaged picker. The Scavenger Siege check includes T3. Standard covers T2 ground, T3 air, T4 ground with Apex and T2 sea. Extend [the harness](../scripts/verify-factions.mjs) and [deployment observer](../scripts/verify-faction-starts.lua) with a pairing that selects your new commander and checks the actual starting units. Run the new faction alone as well, since a single extra uses BAR’s native picker. Test enabling both factions rapidly, changing tier, disabling a faction and clearing shared units. Verify the mode archive still contains the mode gadgets and only the requested commanders. Recheck balance separately from these short deployment tests.
+The two clients start on stock sides and select the Order and Dust Column using the packaged picker. With `--union` the host selects the Foreman in place of the Order. The Scavenger Siege check includes T3. Standard covers T2 ground, T3 air, T4 ground with Apex and both submerged and shore-based T2 shipyards. Extend [the harness](../scripts/verify-factions.mjs) and [deployment observer](../scripts/verify-faction-starts.lua) with a pairing that selects your new commander and checks the actual starting units. Run the new faction alone as well, since a single extra uses BAR’s native picker. Test enabling both factions rapidly, changing tier, disabling a faction and clearing shared units. Verify the mode archive still contains the mode gadgets and only the requested commanders. Recheck balance separately from these short deployment tests.
 
 ## Quick Start and switching factions
 
@@ -93,14 +94,14 @@ return {
 Run these checks after building. The preview opens a rendered window. Leave it in control until it exits.
 
 ```sh
-npm run verify:factions -- --quick-start
-npm run verify:factions -- --quick-combined
-npm run verify:factions -- --quick-discount
-npm run verify:factions -- --quick-sea
+for scenario in start combined discount sea; do
+  npm run verify:factions -- --quick-"$scenario" || exit 1
+  npm run verify:factions -- --quick-"$scenario" --union || exit 1
+done
 npm run verify:factions -- --quick-preview
 ```
 
-The first check verifies role coverage for all registered custom commanders. The headless runs start two human clients as Armada and select Dust Column and the Order through the picker. Compare economy, costs and refunds with three stock teams in normal and combined modes. The discount-only run orders two factories per custom commander. The sea run moves both human commanders to deep water on Supreme Isthmus before the opening budget is spent. The preview switches sides at one start point and checks both generated buildings and a manually placed factory. Extend the [observer](../scripts/verify-faction-quick-start.lua) and [preview](../scripts/verify-faction-quick-preview.lua) to exercise your faction's own spawn and switches as well.
+The first check verifies role coverage for all registered custom commanders. The headless runs start two human clients as Armada and select Dust Column and either the Order or the Union through the picker. Compare economy, costs and refunds with three stock teams in normal and combined modes. The discount-only run orders two factories per custom commander. The sea run moves both human commanders to deep water on Supreme Isthmus before the opening budget is spent. The preview switches from Armada through Dust Column, the Order and the Union to Cortex at one start point. It checks both generated buildings and a manually placed factory. Extend the [observer](../scripts/verify-faction-quick-start.lua) and [preview](../scripts/verify-faction-quick-preview.lua) to exercise your faction's own spawn and switches as well.
 
 ## Keep basic buildings easy to find in both menus
 
@@ -129,9 +130,11 @@ After building, run both rendered checks in a graphical session.
 ```sh
 npm run verify:factions -- --classic
 npm run verify:factions -- --grid
+npm run verify:factions -- --classic --union
+npm run verify:factions -- --grid --union
 ```
 
-The classic run loads all registered factions, checks their mappings against BAR and walks each commander's build tree for missing buildings. Both runs select the Dust Column Marshal and Worker, train a unit and start a Motor Pool. Inspect the screenshots under the printed isolated profile. Also select your own commander and land, air and naval constructors. Check their first page against the vanilla equivalent, switch builders and place a factory. Verify that stock menus have no extra buttons.
+The classic run loads all registered factions, checks their mappings against BAR and walks each commander's build tree for missing buildings. Both runs select the Dust Column Marshal and Worker, train a unit and start a Motor Pool. With `--union`, they give the team 6,000 starting energy for the menu check. The Foreman builds White Goods and trains a Tow Truck, which starts Small Appliances. The separate commander matches use normal starting resources. Inspect the screenshots under the printed isolated profile. Also select your own commander and land, air and naval constructors. Check their first page against the vanilla equivalent, switch builders and place a factory. Verify that stock menus have no extra buttons.
 
 ## Check hitboxes before tuning damage
 
@@ -149,10 +152,14 @@ npm test
 npm run verify:factions
 npm run verify:factions -- --picker
 npm run verify:factions -- --multiple
+npm run verify:factions -- --union
+npm run verify:factions -- --union --picker
 ```
 
-The last three are Dust Column regressions on Full Metal Plate 1.7 with local BAR, Recoil and stable BARb. The picker test sends the selection message. The multiple test launches two isolated clients over loopback, adds a temporary self-contained commander to the process registry and runs a five-side game with three stock opponents. It checks both labels and sends picker clicks through the real widget using simulated drawing calls. Inspect the rendered client separately for spacing. The temporary faction never enters player matches.
+The first three faction checks exercise Dust Column on Full Metal Plate 1.7 with local BAR, Recoil and stable BARb. The picker test sends the selection message. The multiple test launches two isolated clients over loopback, adds a temporary self-contained commander to the process registry and runs a five-side game with three stock opponents. It checks both labels and sends picker clicks through the real widget using simulated drawing calls. Inspect the rendered client separately for spacing. The temporary faction never enters player matches.
 
 For your new side, extend [the harness](../scripts/verify-factions.mjs) and its observer with the new commander ID, side, commands and expected spawns. Keep existing scenarios passing. For two custom humans, use distinct player/team records and confirm each team receives its own commander. Use actual production orders and check a builder can leave the factory. Verify menu reachability, income, weapon hits, naval placement and at least one advanced production route. Inspect infolog.txt for missing assets and Lua errors.
 
 Extend server/tests/mutatorService.test.ts for private versus shared content, server/tests/customRoomApi.test.ts for Quick Start settings and launch, and web/tests/customLobby.test.ts and web/tests/extraFactions.test.ts for independent toggles, delayed updates and in-game selection. Test no extras, each alone and both together. Check stock build menus stay clean. Add a player-facing CHANGELOG.md entry and share early multi-angle previews for feedback. Keep balance claims separate from smoke tests with boosted resources.
+
+The Union checks start in isolation, once from the full script side and once by switching from Cortex. They time a six-unit run, switch products, train a Tow Truck and build Cold Reception at the advanced factory. For longer trials, see [commander matches](UNION_CAMPAIGN.md), [arena results](UNION_ARENA.md) and [specialist matchups](UNION_SPECIAL.md).

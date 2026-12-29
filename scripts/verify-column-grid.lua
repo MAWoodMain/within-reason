@@ -125,7 +125,7 @@ local opening = union and {"zzz_union_vp", "zzz_union_lab", "zzz_union_ap", "zzz
                  "zzz_column_base_mex", "zzz_column_base_solar"}
 local function update()
     local frame = Spring.GetGameFrame()
-    if frame > 2400 then error("timed out") end
+    if frame > (union and 4500 or 2400) then error("timed out") end
     ticks = ticks + 1
     if frame < math.max(ready, 60) or ticks < 4 then return end
     if stage == 1 then

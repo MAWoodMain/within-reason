@@ -253,6 +253,9 @@ function deploymentScript() {
     [MODOPTIONS]{${Object.entries(options).map(([k,v]) => k + '=' + v + ';').join('\n')}}
   }`;
 }
+// The rendered menu check goes straight from White Goods to a Tow Truck.
+// Supply the energy up front so the test can inspect the constructor menu.
+const menuResources = menus && union ? 'startenergy=6000;startenergystorage=6000;' : '';
 const script = deployment ? deploymentScript() : `[GAME]{
   GameType=WR Factions Test 1;
   MapName=${comet ? 'Comet Catcher Remake 1.8' : sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
@@ -264,7 +267,7 @@ const script = deployment ? deploymentScript() : `[GAME]{
   MyPlayerName=Player;
   [PLAYER0]{Name=Player; Team=0; Spectator=0;}
   ${twoPlayers ? '[PLAYER1]{Name=Second; Team=4; Spectator=0;}' : ''}
-  [MODOPTIONS]{experimentallegionfaction=1;${quickMode ? 'quick_start=' + quickMode + ';quick_start_amount=normal;' : ''}${match ? 'deathmode=com;fixedallies=1;' : ''}${both ? 'wr_verify_both=1;' : ''}}
+  [MODOPTIONS]{experimentallegionfaction=1;${menuResources}${quickMode ? 'quick_start=' + quickMode + ';quick_start_amount=normal;' : ''}${match ? 'deathmode=com;fixedallies=1;' : ''}${both ? 'wr_verify_both=1;' : ''}}
   ${teams.join('\n')}
 }`;
 async function run(profile, game) {
