@@ -11,6 +11,16 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Stealth Wards hide from enemy sight and radar. Cancelling a new ward no longer removes your oldest one.
 - Fixed clicks on hidden controls, shop feedback and bots getting stuck recalling for items they could not afford.
 
+## 2026-12-29 00:15 UTC — Clearer lobby badges
+<!-- improvement -->
+- Every option in Create lobby now has a matching badge. Hell Raptors, Glasswake and Scavenger Siege all show PvE, and badges sit below game names on smaller screens.
+
+## 2026-12-29 00:09 UTC — Quick Start for extra factions
+<!-- improvement -->
+- Hosts can see which extra factions are on and get immediate feedback when switching them. Players choose a faction in the game before the match starts.
+- Quick Start now builds the right economy for Dust Column and the Order. Both factions support the first factory discount and can build their basic energy converters underwater.
+- The High Cantor can now build the Order’s basic converter and land and water storage.
+
 ## 2026-12-28 23:49 UTC — Familiar building order for extra factions
 <!-- fix -->
 - The classic build menu now puts Dust Column and Order buildings in the same relative order as their vanilla equivalents. The categorized grid keeps its existing layout.

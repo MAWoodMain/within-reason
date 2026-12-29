@@ -917,13 +917,14 @@ function validateStartPosType(raw: unknown): StartPosType {
 }
 
 function humanFactions(custom: CustomLobbyConfig): ReadonlySet<FactionChoice> {
-  const extras = enabledFactions(custom);
-  if (!extras.length) return VALID_FACTIONS;
-  const choices = new Set(VALID_FACTIONS);
-  if (!['1', 'true'].includes(custom.modOptions.experimentallegionfaction)) {
-    choices.delete('Legion');
+  // Extra factions are selected in-game. The lobby still accepts stock sides
+  // and keeps Legion in sync with the expanded in-game picker.
+  if (!enabledFactions(custom).length ||
+      ['1', 'true'].includes(custom.modOptions.experimentallegionfaction)) {
+    return VALID_FACTIONS;
   }
-  for (const faction of extras) choices.add(faction.name);
+  const choices = new Set(VALID_FACTIONS);
+  choices.delete('Legion');
   return choices;
 }
 
@@ -4526,6 +4527,7 @@ export class RoomManager {
     const custom = this.requireCustomRoom(room);
 
     this.compactCustomSlots(room);
+    reconcileHumanFactions(custom, room.slots);
 
     const humanAndSpecSlots = room.slots.filter(
       (s) => s.mode === 'human' || s.mode === 'spectator',
@@ -5025,10 +5027,6 @@ export class RoomManager {
           .map((entry) => `${entry.teamId}:${entry.branch}`)
           .join(','),
       );
-      modOptions.quick_start = 'disabled';
-    } else if (enabledFactions(custom).length) {
-      // BAR deducts the pregame budget from everyone, but only has blueprints
-      // for stock commanders. Leave the host's stored preference untouched.
       modOptions.quick_start = 'disabled';
     }
 

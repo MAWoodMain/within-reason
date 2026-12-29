@@ -835,6 +835,9 @@ export class LobbyApp {
         }
       },
       onError: (code, message) => {
+        if (['INVALID_MUTATOR', 'MATCH_ACTIVE', 'FORBIDDEN', 'WS_DISCONNECTED', 'RATE_LIMITED'].includes(code)) {
+          this.modOptionsPanel?.rollbackPendingUnits();
+        }
         if (code === 'SESSION_EXPIRED') {
           if (this.session) removeSavedRoomToken(this.session.roomId);
           window.location.reload();
@@ -862,6 +865,7 @@ export class LobbyApp {
         this.showToastError(message);
       },
       onConnectionChange: (connState) => {
+        if (connState !== 'connected') this.modOptionsPanel?.rollbackPendingUnits();
         this.updateWsPill(connState);
       },
     });

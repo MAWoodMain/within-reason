@@ -316,6 +316,13 @@ local function trimString(str)
 end
 
 local function isBenignConsoleLine(low)
+	-- BAR cannot infer extra sides by prefix. The faction queue widget
+	-- handles the conversion, including rebuilding Quick Start suggestions.
+	if stringFind(low, "[pregame queue] warning: could not determine sides for conversion:", 1, true)
+		and stringFind(low, "name: zzz_", 1, true)
+		and stringFind(low, "non-critical load error.", 1, true) then
+		return true
+	end
 	if stringFind(low, "[wr bug]", 1, true) then
 		return true
 	end

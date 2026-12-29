@@ -3892,56 +3892,68 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
   it.each([
     { faction: 'Dust Column', commander: 'zzz_column_marshal' },
     { faction: 'The Order of the Last Toll', commander: 'zzz_votive_commander' },
-  ] as const)('launches $faction with three stock opponents and clears unavailable choices', ({ faction, commander }) => {
+  ] as const)('reserves $faction for in-game selection and keeps stock lobby sides', ({ faction, commander }) => {
     const { rm, roomId, memberId } = createFactionRoom();
     const choose = (playerNum = 0) =>
       rm.updateSlotSettings(roomId, memberId, { playerNum, faction });
     expect(() => choose()).toThrow(RoomError);
+    rm.updateSlotSettings(roomId, memberId, { faction: 'Cortex' });
     rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: [commander] });
+    expect(() => choose()).toThrow(RoomError);
     expect(() => choose(1)).toThrow(RoomError);
-    choose();
+
     const plan = rm.buildCustomLaunchPlan(roomId);
-    expect(plan.customScriptInput.modOptions.quick_start).toBe('disabled');
-    expect(rm.getRoomState(roomId).customLobby?.modOptions.quick_start).toBe('enabled');
+    expect(plan.customScriptInput.modOptions.quick_start).toBe('enabled');
+    expect(plan.customScriptInput.teams.map(team => team.side)).toEqual([
+      'Cortex', 'Armada', 'Cortex', 'Legion',
+    ]);
     const script = generateCustomStartScript({ ...plan.customScriptInput, hostPort: plan.hostPort });
-    for (const side of [faction, 'Armada', 'Cortex', 'Legion']) {
-      expect(script).toContain(`Side=${side};`);
-    }
+    expect(script).not.toContain(`Side=${faction};`);
     const off = rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: [] });
-    expect(off.slots[0].faction).toBe('Armada');
-    expect(rm.buildCustomLaunchPlan(roomId).customScriptInput.modOptions.quick_start).toBe('enabled');
+    expect(off.slots[0].faction).toBe('Cortex');
     expect(off.slots[3].faction).toBe('Legion');
     rm.updateCustomConfig(roomId, memberId, {
       enabledCustomUnits: [commander], tierStart: { tier: 't2', ecoScale: 1 },
     });
     expect(() => choose()).toThrow(RoomError);
+    expect(rm.buildCustomLaunchPlan(roomId).customScriptInput.modOptions.quick_start).toBe('disabled');
+    expect(rm.getRoomState(roomId).customLobby?.modOptions.quick_start).toBe('enabled');
   });
 
-  it('launches The Order of the Last Toll and Dust Column on separate human teams and only resets the disabled side', () => {
+  it.each([
+    { quick_start: 'enabled', quick_start_amount: 'small' },
+    { quick_start: 'enabled', quick_start_amount: 'normal' },
+    { quick_start: 'factory_discount', quick_start_amount: 'large' },
+    { quick_start: 'factory_discount_only', quick_start_amount: 'default' },
+    { quick_start: 'default', quick_start_amount: 'default' },
+    { quick_start: 'disabled', quick_start_amount: 'default' },
+  ])('preserves Quick Start $quick_start and budget $quick_start_amount with both extra factions', options => {
+    const { rm, roomId, memberId } = createFactionRoom();
+    rm.updateCustomConfig(roomId, memberId, {
+      enabledCustomUnits: ['zzz_votive_commander', 'zzz_column_marshal'],
+    });
+    rm.setModOptions(roomId, memberId, options);
+    const plan = rm.buildCustomLaunchPlan(roomId);
+    expect(plan.customScriptInput.modOptions).toMatchObject(options);
+    const script = generateCustomStartScript({ ...plan.customScriptInput, hostPort: plan.hostPort });
+    expect(script).toContain(`quick_start=${options.quick_start};`);
+    expect(script).toContain(`quick_start_amount=${options.quick_start_amount};`);
+  });
+
+  it('clears legacy extra faction selections before launching and leaves stock sides intact', () => {
     const { rm, roomId, memberId } = createFactionRoom();
     const guest = rm.joinRoom(roomId, 'factions', 'Guest');
     rm.updateCustomConfig(roomId, memberId, {
       enabledCustomUnits: ['zzz_votive_commander', 'zzz_column_marshal'],
     });
-    rm.updateSlotSettings(roomId, memberId, { faction: 'Dust Column' });
-    const chooseVotive = () => rm.updateSlotSettings(roomId, guest.memberId, { faction: 'The Order of the Last Toll' });
-    chooseVotive();
-
+    rm.updateSlotSettings(roomId, guest.memberId, { faction: 'Random' });
+    // Simulate a slot saved by the former lobby picker, now rejected by updateSlotSettings.
+    rm['requireRoom'](roomId).slots[0].faction = 'Dust Column';
     const plan = rm.buildCustomLaunchPlan(roomId);
-    expect(plan.customScriptInput.teams.slice(0, 2)).toMatchObject([
-      { teamId: 0, teamLeader: 0, side: 'Dust Column' },
-      { teamId: 1, teamLeader: 1, side: 'The Order of the Last Toll' },
+    expect(plan.customScriptInput.teams.map(team => team.side)).toEqual([
+      'Armada', 'Random', 'Armada', 'Cortex', 'Legion',
     ]);
-    const script = generateCustomStartScript({ ...plan.customScriptInput, hostPort: plan.hostPort });
-    for (const side of ['Dust Column', 'The Order of the Last Toll', 'Armada', 'Cortex', 'Legion']) {
-      expect(script).toContain(`Side=${side};`);
-    }
-
-    rm.updateCustomConfig(roomId, memberId, { enabledCustomUnits: ['zzz_column_marshal'] });
-    expect(() => chooseVotive()).toThrow(RoomError);
-    expect(rm.buildCustomLaunchPlan(roomId).customScriptInput.teams.map(t => t.side)).toEqual([
-      'Dust Column', 'Armada', 'Armada', 'Cortex', 'Legion',
-    ]);
+    expect(rm.getRoomState(roomId).slots[0].faction).toBe('Armada');
   });
 
   it('serializes Tier Start modOptions, disables quick_start non-destructively, and rejects Tier Start in MOBA mode', async () => {

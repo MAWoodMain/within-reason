@@ -21,7 +21,7 @@ local offshore = {"breakwater", "halo", "font", "anchor", "harbor"}
 local deep = {"current", "moho"}
 
 return {
-    commander = menu(opening, shore),
+    commander = menu(opening, {"mill", "vault"}, shore, {"font"}),
     deacon = menu(opening, industry, shore, offshore),
     tinker = menu(opening, industry, shore),
     acolyte = menu(opening, industry, shore, offshore),

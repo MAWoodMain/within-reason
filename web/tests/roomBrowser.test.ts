@@ -957,14 +957,20 @@ describe('RoomBrowserView', () => {
     const modal = findNodes(dom.body, (n) => n.attrs.role === 'dialog')[0];
     expect(modal).toBeTruthy();
 
+    const modeTabs = findNodes(modal, (n) => !!n.attrs['data-host-mode-tab']);
+    expect(modeTabs.map(collectAllText)).toEqual([
+      'Standard RTS',
+      'MOBA (Rift) 5v5',
+      'Tower Defense Co-op / VS',
+      'Hell Raptors PvE',
+      'Glasswake PvE',
+      'Scavenger Siege PvE',
+      'Resume Replay .sdfz',
+    ]);
+    for (const tab of modeTabs) {
+      expect(tab.querySelectorAll('.host-tab-badge')).toHaveLength(1);
+    }
     const modalText = collectAllText(modal);
-    expect(modalText).toContain('Standard');
-    expect(modalText).toContain('MOBA (Rift)');
-    expect(modalText).toContain('Tower Defense');
-    expect(modalText).toContain('Hell Raptors');
-    expect(modalText).toContain('Glasswake');
-    expect(modalText).toContain('Scavenger Siege');
-    expect(modalText).toContain('Resume Replay');
     expect(modalText).not.toContain('New Custom Game');
     expect(modalText).not.toContain('Create Custom Lobby');
 

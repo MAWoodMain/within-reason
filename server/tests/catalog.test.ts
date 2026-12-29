@@ -284,6 +284,7 @@ Line 2 with \\"quotes\\"]],
           { key = "options_main", name = "Main", desc = "", type = "section" },
           { key = "startmetal", name = "Starting Metal", desc = "Metal", section = "options_main", type = "number", def = 1000, min = 0, max = 10000, step = 100 },
         } return options`,
+        'LuaRules/Configs/quick_start_build_defs.lua': 'return { commanderNonLabOptions = {} }',
         'LuaAI.lua': `return { { name = "RaptorsAI", desc = "Raptors" } }`,
         'luarules/configs/barb/stable/config/easy/behaviour.json': '{}',
         'luarules/configs/barb/stable/config/medium/behaviour.json': '{}',
@@ -315,6 +316,9 @@ Line 2 with \\"quotes\\"]],
       barDataDir: rootDir,
       assetCacheDir: makeTempDir('empty-cache-'),
     });
+    expect(svc.readQuickStartConfig('Beyond All Reason test-99999-abc1234'))
+      .toBe('return { commanderNonLabOptions = {} }');
+    expect(svc.readQuickStartConfig('Beyond All Reason test-99998-missing')).toBeNull();
     const catalog = svc.getCatalog();
     expect(catalog.source).toBe('sdp');
     expect(catalog.engineVersion).toBe('2026.09.03');

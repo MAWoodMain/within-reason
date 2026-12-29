@@ -566,6 +566,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const mutatorService =
     options.mutatorService ??
     new MutatorService({
+      catalog: modOptionsCatalogService,
       cacheDir:
         options.assetCacheDir ?? options.matchRunnerOptions?.assetCacheDir,
     });
@@ -4101,6 +4102,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
                         custom.tierStart,
                       );
                       if (built) {
+                        const opts = plan.customScriptInput.modOptions;
+                        const quickStart = opts.quick_start ?? 'default';
+                        if (built.missingQuickStartConfig && (quickStart === 'enabled' ||
+                            quickStart === 'factory_discount' ||
+                            (quickStart === 'default' && opts.deathmode === 'dominion'))) {
+                          throw new RoomError('INVALID_MUTATOR',
+                            'The selected BAR version is missing its Quick Start configuration. Install that game version or disable Quick Start for this match.', 400);
+                        }
                         mutatorArchiveId = built.spec.id;
                         mutatorSha256 = built.spec.sha256;
                         customMutatorArchives = [

@@ -1916,6 +1916,13 @@ export class ModOptionsCatalogService {
     };
   }
 
+  // The base game in the start script must match both LuaUI and LuaRules.
+  // Never substitute a different Rapid version for a missing dependency.
+  readQuickStartConfig(gameType: string): string | null {
+    const rapid = resolveRapidByGameType(this.getSearchDirs(), gameType);
+    return rapid && readFileFromSdp(rapid.rootDir, rapid.md5, 'luarules/configs/quick_start_build_defs.lua');
+  }
+
   // Index once per installed package, never cache arbitrary names from HTTP requests.
   private lavaPackage = '';
   private lavaMaps = new Map<string, MapDefaultLavaConfig>();

@@ -354,32 +354,14 @@ export class CreateRoomView {
         attrs: { role: 'tablist', 'aria-label': 'Host game type' },
       });
 
-      const tabSpecs: Array<{
-        mode: HostMode;
-        label: string;
-        extraClass?: string;
-        badge?: string;
-      }> = [
-        { mode: 'custom', label: gameModeNames.standard },
-        {
-          mode: 'moba',
-          label: `${gameModeNames.moba} (Rift)`,
-          extraClass: 'host-tab-moba',
-          badge: '5v5',
-        },
-        {
-          mode: 'td',
-          label: gameModeNames.td,
-          extraClass: 'host-tab-td',
-        },
-        { mode: 'siege', label: gameModeNames.siege, extraClass: 'host-tab-siege' },
-        { mode: 'glasswake', label: gameModeNames.glasswake, extraClass: 'host-tab-glasswake', badge: 'PvE' },
-        {
-          mode: 'scav',
-          label: gameModeNames.scav,
-          extraClass: 'host-tab-scav',
-        },
-        { mode: 'resume', label: 'Resume Replay' },
+      const tabSpecs: Array<{ mode: HostMode; label: string; badge: string }> = [
+        { mode: 'custom', label: gameModeNames.standard, badge: 'RTS' },
+        { mode: 'moba', label: `${gameModeNames.moba} (Rift)`, badge: '5v5' },
+        { mode: 'td', label: gameModeNames.td, badge: 'Co-op / VS' },
+        { mode: 'siege', label: gameModeNames.siege, badge: 'PvE' },
+        { mode: 'glasswake', label: gameModeNames.glasswake, badge: 'PvE' },
+        { mode: 'scav', label: gameModeNames.scav, badge: 'PvE' },
+        { mode: 'resume', label: 'Resume Replay', badge: '.sdfz' },
       ];
 
       const activateHostMode = (mode: HostMode, focusTab = false) => {
@@ -402,7 +384,7 @@ export class CreateRoomView {
         const btn = el(
           'button',
           {
-            className: `segmented-tab ${spec.extraClass ?? ''} ${isSelected ? 'is-active' : ''}`.trim(),
+            className: `segmented-tab host-tab-${spec.mode} ${isSelected ? 'is-active' : ''}`.trim(),
             attrs: {
               type: 'button',
               role: 'tab',
@@ -412,9 +394,7 @@ export class CreateRoomView {
             },
           },
           el('span', { className: 'host-tab-label', text: spec.label }),
-          spec.badge
-            ? el('span', { className: 'host-tab-badge', text: spec.badge })
-            : null,
+          el('span', { className: 'host-tab-badge', text: spec.badge }),
         );
         btn.addEventListener('click', () => {
           activateHostMode(spec.mode, false);
