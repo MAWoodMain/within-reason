@@ -175,15 +175,14 @@ local function observe(frame)
             end
         end
     end
-    if era >= 2 and elapsed == 900 then
+    if coop and frame == target + 750 then
+        -- Measure a fresh shield away from the fighting. A shield defending
+        -- the base may be damaged or on cooldown when we sample the tick.
+        spawn("armfus", 0, 576, 400)
+        shield = spawn("armgate", 0, 400, 400)
+    elseif era >= 2 and elapsed == 900 then
         checkPicks(era)
-        if coop then
-            if era == 3 then
-                spawn("armfus", 0, 464, 2112)
-                shield = spawn("armgate", 0, 832, 2048)
-            end
-            return
-        end
+        if coop then return end
         checkBonuses(era)
         if era == 4 then
             experimental = spawn("armbanth", 0, 1776, 2560)
@@ -196,7 +195,8 @@ local function observe(frame)
     elseif coop and frame == target + 930 then
         local state, power = Spring.GetUnitShieldState(shield)
         local capacity = WeaponDefs[UnitDefNames.armgate.weapons[1].weaponDef].shieldPower
-        assert(state == 1 and power >= 1000 + 0.03 * capacity and power < 1000 + 0.04 * capacity, "shield bonus")
+        assert(state == 1 and power >= 1000 + 0.03 * capacity and power < 1000 + 0.04 * capacity,
+            "shield bonus: state " .. tostring(state) .. ", charge " .. tostring(power))
         assert(created > 0 and bots > 0, "BARb did not produce mobile units")
         log("PASS coop BARb builds=%d mobile units=%d shield=%.1f", created, bots, power)
         Spring.SetGameRulesParam("wr_verify_done", 1)

@@ -74,7 +74,7 @@ function hostScript(scenario, port) {
     [ALLYTEAM1]{NumAllies=0; StartRectLeft=0.75; StartRectRight=1; StartRectTop=0; StartRectBottom=1;}
     [MODOPTIONS]{
       deathmode=${coop ? 'neverend' : 'com'}; draft_mode=disabled; quick_start=disabled;
-      wr_armsrace=1; wr_verify=${scenario};
+      wr_armsrace=1; experimentallegionfaction=1; wr_verify=${scenario};
     }
   }`;
 }

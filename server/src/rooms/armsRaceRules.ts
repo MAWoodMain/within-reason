@@ -3,6 +3,7 @@ import { type CustomConfigPatch, RoomError } from './roomModel.js';
 
 const LOCKED_OPTIONS = {
   wr_armsrace: '1',
+  experimentallegionfaction: '1',
   deathmode: 'com',
   draft_mode: 'disabled',
   quick_start: 'disabled',

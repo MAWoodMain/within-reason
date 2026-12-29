@@ -172,7 +172,7 @@ Choose **Create lobby → Resume Replay** and upload a compatible `.sdfz` file o
 
 Choose **Create lobby → Arms Race** and pick a map. Fill **2–16 slots** across at least two opposing sides. Bots count toward the limit. For PvP, put friends on opposite sides. For co-op, join the same side and add `BARb` bots to the other.
 
-**Destroy all enemy commanders to win.** Everyone opens at T1 with stock BAR units. [Tier Start](#tier-start) and custom units are off. The game clock unlocks technology for everyone at once. You still need the right builders, factories and resources.
+**Destroy all enemy commanders to win.** Choose Armada, Cortex or Legion. Everyone opens at T1 with stock BAR units. [Tier Start](#tier-start) and custom units are off. The game clock unlocks technology for everyone at once. You still need the right builders, factories and resources.
 
 | Game time | New technology | Choose one bonus |
 | --- | --- | --- |

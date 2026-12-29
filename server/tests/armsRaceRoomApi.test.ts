@@ -70,7 +70,7 @@ describe('Arms Race roster and launch', () => {
     rooms.setModOptions(roomId, memberId, { wr_armsrace: '0', quick_start: 'enabled' }, true);
     const input = rooms.buildCustomLaunchPlan(roomId).customScriptInput;
     expect(input.teams.map(team => team.allyTeamId)).toEqual([0, 1, 2]);
-    expect(input.modOptions).toMatchObject({ wr_armsrace: '1', quick_start: 'disabled', deathmode: 'com' });
+    expect(input.modOptions).toMatchObject({ wr_armsrace: '1', experimentallegionfaction: '1', quick_start: 'disabled', deathmode: 'com' });
   });
 
   it('keeps Arms Race telemetry out of standard matches', () => {
