@@ -1032,6 +1032,8 @@ describe('RoomManager & HTTP/WS API', () => {
       { type: 'set_slot_mode', playerNum: 0, mode: 'ai', aiVersion: ['v1'] },
       { type: 'set_slot_mode', playerNum: 0, mode: 'ai', aiOptions: 'not-obj' },
       { type: 'set_slot_mode', playerNum: 0, mode: 'ai', aiOptions: ['bad'] },
+      // Replay AI takeover uses the worker's default settings.
+      { type: 'set_slot_mode', playerNum: 0, mode: 'ai', aiOptions: { profile: 'hard' } },
       {
         type: 'set_slot_mode',
         playerNum: 0,
