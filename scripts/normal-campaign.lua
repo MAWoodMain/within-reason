@@ -1,0 +1,187 @@
+-- Recoil Standard, one real commander per side. No spawning, economy overrides,
+-- direct damage or scoring wins from material. Both sides run the same orders.
+function gadget:GetInfo()
+    return {name = "Standard ground campaign", layer = 500, enabled = true}
+end
+
+local fps = Game.gameSpeed
+local deadline = 900 * fps
+if not gadgetHandler:IsSyncedCode() then
+    function gadget:GameFrame(f)
+        if f == 1 then Spring.SendCommands("setmaxspeed 80", "setminspeed 80") end
+        if f > deadline + fps or Spring.GetGameRulesParam("wr_ground_done") then
+            Spring.SendCommands("quitforce")
+        end
+    end
+    function gadget:GameOver() Spring.SendCommands("quitforce") end
+    return
+end
+
+local config = VFS.Include("luarules/configs/zzz_normal_campaign.lua")
+local roster = {
+    dust = {"zzz_column_marshal", "zzz_column_base_mex", "zzz_column_base_solar", "zzz_column_motor_pool", "zzz_dust_technical", "zzz_dust_scorpion"},
+    order = {"zzz_votive_commander", "zzz_votive_mex", "zzz_votive_solar", "zzz_votive_arsenal", "zzz_votive_courier", "zzz_votive_pilgrim"},
+    armada = {"armcom", "armmex", "armsolar", "armvp", "armfav", "armstump"},
+    cortex = {"corcom", "cormex", "corsolar", "corvp", "corfav", "corraid"},
+    legion = {"legcom", "legmex", "legsolar", "legvp", "legscout", "leggat"},
+}
+local sides, contact, done = {}
+local order = Spring.GiveOrderToUnit
+
+local function log(fmt, ...)
+    Spring.Echo("WR_FACTIONS ground " .. string.format(fmt, ...))
+end
+local function position(x,z)
+    return {x, Spring.GetGroundHeight(x,z), z}
+end
+
+local function start(team, name)
+    local commander, mex, solar, plant, scout, tank = unpack(roster[name])
+    local com = assert(Spring.GetTeamUnitsByDefs(team, UnitDefNames[commander].id)[1], commander)
+    assert(#Spring.GetTeamUnits(team) == 1, "unexpected starting units")
+    local x, _, z = Spring.GetUnitPosition(com)
+    local dir = x < Game.mapSizeX / 2 and 1 or -1
+    local s = {name=name, team=team, com=com, x=x, z=z, dir=dir, army={}, count=0, losses=0,
+        plant=plant, scout=scout, tank=tank, metal=0}
+    sides[team] = s
+    local function build(unit, dx, dz)
+        local def = UnitDefNames[unit]
+        assert(Spring.FindUnitCmdDesc(com, -def.id), unit)
+        local p = position(x + dir*dx, z + dz)
+        p[4] = dir == 1 and 1 or 3
+        assert(Spring.TestBuildOrder(def.id, unpack(p)) > 0, "blocked site " .. unit)
+        order(com, -def.id, p, {"shift"})
+    end
+    build(mex,-112,0)
+    build(solar,-112,-112)
+    build(mex,0,-112)
+    build(mex,112,-112)
+    build(plant,144,32)
+    for i=1,config.late and 6 or 4 do
+        build(solar,-112,i*112)
+        build(mex,0,i*112)
+        if i>1 then build(solar,112,i*112) end
+    end
+end
+
+function gadget:UnitFinished(id, defID, team)
+    local s = sides[team]
+    if not s then return end
+    local def = UnitDefs[defID]
+    if def.name == s.plant then
+        s.factory, s.start = id, Spring.GetGameFrame()/fps
+    elseif def.name == s.scout or def.name == s.tank then
+        s.count = s.count+1
+        s.metal = s.metal + def.metalCost
+        s.army[id] = {lane=(s.count-1)%7-3}
+    end
+end
+
+function gadget:UnitDestroyed(id, defID, team)
+    local s = sides[team]
+    if not s then return end
+    if id == s.com then s.dead = true end
+    if id == s.factory then s.factory = nil end
+    if s.army[id] then
+        s.losses = s.losses+1
+        s.army[id] = nil
+    end
+end
+
+function gadget:UnitDamaged(id, defID, team, amount, emp, weapon, projectile, attacker, source, enemy)
+    if sides[team] and sides[enemy] and team ~= enemy and amount > 0 and not emp then
+        contact = contact or Spring.GetGameFrame()/fps
+    end
+end
+
+local function advance(s, enemy, time)
+    if s.factory and not s.queued then
+        s.queued = true
+        local scout = UnitDefNames[s.scout].id
+        local tank = UnitDefNames[s.tank].id
+        assert(Spring.FindUnitCmdDesc(s.factory,-scout) and Spring.FindUnitCmdDesc(s.factory,-tank), s.plant)
+        if not config.flank then order(s.factory, -scout, {}, {}) end
+        -- Shift adds five at a time. Queue more than the commander can assist.
+        for i=1,50 do order(s.factory, -tank, {}, {"shift"}) end
+        order(s.com, CMD.GUARD, {s.factory}, {"shift"})
+    end
+
+    local wave = config.late and 300 or 150
+    local launch = time >= wave and (time-wave)%90 == 0
+    local state = Spring.GetUnitLosState(enemy.com, s.team, false)
+    local visible = state and state.los
+    for id,u in pairs(s.army) do
+        if launch and not u.sent then
+            u.sent = true
+            if config.flank then
+                -- Rotate the route with the spawn. Each wave skirts the
+                -- center, then turns in toward the public enemy start.
+                local z = s.z + s.dir*1050 + u.lane*48
+                local target = Game.mapSizeX-s.x
+                order(id, CMD.FIGHT, position(s.x+s.dir*1250, z), {})
+                order(id, CMD.FIGHT, position(target-s.dir*480, z), {"shift"})
+                order(id, CMD.FIGHT, position(target, s.z+u.lane*48), {"shift"})
+            end
+        end
+        if not u.sent and not u.parked then
+            order(id, CMD.MOVE, position(s.x+s.dir*750, s.z+u.lane*85), {})
+            u.parked = true
+        elseif u.sent then
+            if visible and not u.focus then
+                order(id,CMD.ATTACK,{enemy.com},{})
+            elseif not visible and ((launch and not config.flank) or u.focus or not Spring.GetUnitCurrentCommand(id)) then
+                -- The only known objective outside LOS is the fixed public spawn.
+                order(id,CMD.FIGHT,position(Game.mapSizeX-s.x,s.z+u.lane*48),{})
+            end
+            u.focus = visible
+        end
+    end
+    if launch then
+        local _,_,_,income = Spring.GetTeamResources(s.team,"metal")
+        log("t=%d side=%s built=%d metal=%d losses=%d income=%.1f",time,s.name,s.count,s.metal,s.losses,income)
+    end
+end
+
+local function finish(result)
+    done = true
+    for team=0,1 do
+        local s = sides[team]
+        assert(s and s.start and s.count >= 2, "incomplete production team " .. team)
+        log("team=%d side=%s x=%d factory=%.1f built=%d metal=%d losses=%d",team,s.name,s.x,s.start,s.count,s.metal,s.losses)
+    end
+    assert(contact, "no enemy damage")
+    log("t=%.1f contact=%.1f result=%s",Spring.GetGameFrame()/fps,contact,result)
+    Spring.Echo("WR_FACTIONS PASS ground")
+    Spring.SetGameRulesParam("wr_ground_done",1)
+end
+
+local function tick(frame)
+    if frame == 5*fps then
+        start(0, config.home)
+        start(1, config.away)
+    end
+    if frame >= deadline then return finish("timeout") end
+    if sides[0].dead or sides[1].dead then return end
+    for i=0,1 do advance(sides[i], sides[1-i], frame/fps) end
+end
+
+function gadget:GameFrame(frame)
+    if done or frame < 5*fps or frame%fps ~= 0 then return end
+    local ok, err = pcall(tick, frame)
+    if not ok then
+        done = true
+        Spring.Echo("WR_FACTIONS FAIL " .. tostring(err))
+        Spring.SetGameRulesParam("wr_ground_done",1)
+    end
+end
+function gadget:GameOver(winners)
+    if done then return end
+    local win = winners and winners[1]
+    if win == 0 or win == 1 then
+        assert(sides[1-win].dead, "victory before commander death")
+        finish(sides[win].name)
+    else
+        assert(sides[0].dead and sides[1].dead, "unexpected game end")
+        finish("draw")
+    end
+end

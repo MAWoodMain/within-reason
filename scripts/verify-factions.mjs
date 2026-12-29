@@ -3,6 +3,8 @@
 // --both [--picker], --quick-start, --quick-sea, --quick-combined, --quick-preview, --quick-discount or --balance.
 // Comparative trials: --matchups, --openings, --pushes, --dogfights, --raids or --broadsides.
 // Air trials: --interceptors or --escort. Full matches: --campaign [--reverse] [--ajax] [--late] or --barb.
+// All-pairs combat: --normal-arena [--seed=N].
+// Ground matches: --normal-campaign <dust|order|armada|cortex> <armada|cortex|legion> [--reverse] [--late] [--flank] [--seed=N].
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,15 +36,25 @@ const picker = quickStart || process.argv.includes('--picker');
 const columnOnly = ['duels', 'focus', 'opening', 'solar', 'grid', 'classic', 'ballistics', 'mixed', 'coast'];
 const scenario = [...columnOnly, 'roster', 'sea', 'air', 'combat', 'strategy', 'fleet', 'psions'].find(name => process.argv.includes('--' + name));
 const args = process.argv.slice(2);
-const trial = ['quick-start', 'quick-sea', 'quick-combined', 'quick-preview', 'quick-discount', 'matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));
+const arena = args[0] === '--normal-arena';
+const normal = args[0] === '--normal-campaign';
+const factions = {dust: 'Dust Column', order: 'The Order of the Last Toll', armada: 'Armada', cortex: 'Cortex', legion: 'Legion'};
+const [home, away] = normal ? args.splice(1, 2) : [];
+const seed = normal || arena ? args.find(arg => arg.startsWith('--seed='))?.slice(7) ?? '1' : undefined;
+if (normal && (!Object.hasOwn(factions, home) || home === away || !['armada', 'cortex', 'legion'].includes(away) ||
+    !/^[1-9]\d{0,8}$/.test(seed))) throw new Error('Invalid ground match sides or seed');
+if (arena && !/^[1-9]\d{0,8}$/.test(seed)) throw new Error('Invalid arena seed');
+const trial = ['normal-arena', 'normal-campaign', 'quick-start', 'quick-sea', 'quick-combined', 'quick-preview', 'quick-discount', 'matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));
 const pushes = trial === 'pushes';
 const both = quickStart || process.argv.includes('--both') || trial === 'openings' || pushes;
 const balance = process.argv.includes('--balance');
 const votive = !!trial || both || balance || process.argv.includes('--votive');
 const sea = quickSea || trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
 const campaign = trial === 'campaign';
-const match = campaign || trial === 'barb';
-const flags = campaign ? ['--campaign', '--reverse', '--ajax', '--late']
+const match = normal || campaign || trial === 'barb';
+const flags = arena ? ['--normal-arena', '--seed=' + seed]
+  : normal ? ['--normal-campaign', '--reverse', '--late', '--flank', '--seed=' + seed]
+  : campaign ? ['--campaign', '--reverse', '--ajax', '--late']
   : trial ? ['--' + trial]
   : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
 if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length ||
@@ -56,6 +68,8 @@ const graphical = preview || scenario === 'grid' || classic;
 const observer = { focus: 'duels', solar: 'opening', classic: 'grid' }[scenario] ?? scenario;
 const observerFile = preview ? 'verify-faction-quick-preview.lua'
   : quickStart ? 'verify-faction-quick-start.lua'
+  : arena ? 'verify-votive-matchups.lua'
+  : normal ? 'normal-campaign.lua'
   : pushes ? 'verify-votive-openings.lua'
   : trial === 'interceptors' ? 'verify-votive-dogfights.lua'
   : trial ? `verify-votive-${trial}.lua`
@@ -80,7 +94,7 @@ for (const name of ['AI', 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpa
 
 const mutatorsDirs = [path.join(root, 'mutators')];
 const unitIds = classic || quickStart ? CUSTOM_FACTIONS.map(f => f.commander) : votive ? ['zzz_votive_commander'] : [];
-if (!classic && !quickStart && (!votive || both || (trial && !match))) unitIds.push('zzz_column_marshal');
+if (!classic && !quickStart && (!votive || both || normal || (trial && !match))) unitIds.push('zzz_column_marshal');
 if (multiple) {
   // Exercise two registrations in this process only. The fixture never enters the real catalog.
   const commander = 'zzz_fixture_commander';
@@ -103,6 +117,7 @@ const service = new MutatorService({ cacheDir: dir, mutatorsDirs });
 const built = service.buildStandardMutatorForGameType({
   unitIds, baseGameType: gameType, roomId: 'factions', gameMode: 'standard',
 });
+if (normal) console.log('Campaign pack', built.spec.fileName);
 const games = path.join(dir, 'games');
 fs.mkdirSync(games);
 fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);
@@ -123,6 +138,10 @@ end`),
   ...(trial === 'interceptors' ? [{
     path: 'luarules/configs/zzz_verify_interceptors.lua', data: Buffer.from('return true'),
   }] : []),
+  ...(normal ? [{
+    path: 'luarules/configs/zzz_normal_campaign.lua',
+    data: Buffer.from(`return {home="${home}",away="${away}",flank=${args.includes('--flank')},late=${args.includes('--late')}}`),
+  }] : []),
   ...(campaign ? [{
     path: 'luarules/configs/zzz_verify_campaign.lua', data: Buffer.from(`return {ajax=${args.includes('--ajax')},late=${args.includes('--late')}}`),
   }] : []),
@@ -139,7 +158,8 @@ end`),
   },
   {
     path: graphical ? 'luaui/widgets/zzz_verify_grid.lua' : 'luarules/gadgets/zzz_verify_factions.lua',
-    data: Buffer.from(`local scenario = "${scenario ?? trial ?? 'start'}"\n` +
+    data: Buffer.from(`local scenario = "${scenario ?? trial ?? 'start'}"
+local arenaSeed = ${arena ? seed : 'nil'}\n` +
       fs.readFileSync(new URL(observerFile, import.meta.url), 'utf8')),
   },
 ]);
@@ -147,12 +167,12 @@ fs.writeFileSync(path.join(games, 'test.sdz'), testArchive);
 
 const bot = (scenario || votive) && trial !== 'barb' ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
 const first = quickStart || preview ? 'Armada' : picker || multiple ? 'Cortex' : votive ? 'The Order of the Last Toll' : 'Dust Column';
-const sides = scenario || balance || (trial && !both) ? [first, match ? 'Legion' : 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
+const sides = normal ? [factions[home], factions[away]] : scenario || balance || (trial && !both) ? [first, match ? 'Legion' : 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
 if (both) sides.push(quickStart ? 'Armada' : 'Dust Column');
 const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
 if (multiple) sides.push('Fixture');
 const twoPlayers = multiple || both;
-const matchStarts = [[2048, 6144], [10240, 6144]];
+const matchStarts = normal && !args.includes('--late') ? [[4096, 6144], [8192, 6144]] : [[2048, 6144], [10240, 6144]];
 if (args.includes('--reverse')) matchStarts.reverse();
 const teams = sides.map((side, i) => {
   const [x, z] = match ? matchStarts[i] : starts[sides.length === 2 && i ? 2 : i];
@@ -177,7 +197,7 @@ const script = `[GAME]{
   GameType=WR Factions Test 1;
   MapName=${sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=${preview ? 2 : 3};
-  ${quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
+  ${normal || arena ? 'FixedRNGSeed=' + seed + ';' : quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=${port};
@@ -204,7 +224,7 @@ async function run(profile, game) {
   ].join('\n'));
   const child = spawn(path.join(engine, graphical ? 'spring' : 'spring-headless'), [
     '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
-  ], { cwd: profile, stdio: 'ignore', timeout: match ? 360000 : graphical || trial || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
+  ], { cwd: profile, stdio: 'ignore', timeout: arena ? 600000 : match ? 360000 : graphical || trial || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');

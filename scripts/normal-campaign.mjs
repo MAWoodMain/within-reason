@@ -1,0 +1,43 @@
+// Sequential Standard matches. Keep stdout JSONL so each finished game can
+// be saved and inspected even when a later launch fails.
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const { values: { home, away, seed, flank, late } } = parseArgs({
+  options: {
+    home: { type: 'string' },
+    away: { type: 'string' },
+    seed: { type: 'string', default: '101' },
+    flank: { type: 'boolean', default: false },
+    late: { type: 'boolean', default: false },
+  },
+});
+const stock = ['armada', 'cortex', 'legion'];
+const pairs = ['dust', 'order', ...stock].flatMap(left => stock
+  .filter((right, index) => index > stock.indexOf(left) && (!home || home === left) && (!away || away === right))
+  .map(right => [left, right]));
+if (!pairs.length || !/^[1-9]\d{0,8}$/.test(seed)) {
+  throw new Error('Select an ordered pair from dust, order, armada, cortex, legion against a later stock faction and a positive seed of up to nine digits.');
+}
+
+const harness = fileURLToPath(new URL('verify-factions.mjs', import.meta.url));
+for (const [left, right] of pairs) {
+  for (const reverse of [false, true]) {
+    console.error('Playing', left, right, reverse ? 'east' : 'west', 'seed', seed);
+    const output = execFileSync(process.execPath, [
+      harness, '--normal-campaign', left, right, '--seed=' + seed,
+      ...(reverse ? ['--reverse'] : []), ...(late ? ['--late'] : []), ...(flank ? ['--flank'] : []),
+    ], { encoding: 'utf8' });
+    const pack = /^Campaign pack (\S+)/m.exec(output)?.[1];
+    const teams = [...output.matchAll(/WR_FACTIONS ground team=(\d) side=(\w+) x=(\d+) factory=([\d.]+) built=(\d+) metal=(\d+) losses=(\d+)/g)]
+      .map(([, team, side, x, factory, built, metal, losses]) =>
+        ({ team: +team, side, x: +x, factory: +factory, built: +built, metal: +metal, losses: +losses }));
+    const [, time, contact, result] = /WR_FACTIONS ground t=([\d.]+) contact=([\d.]+) result=(\w+)/.exec(output) ?? [];
+    if (!pack || teams.length !== 2 || teams[0].side !== left || teams[1].side !== right ||
+        (teams[0].x > teams[1].x) !== reverse || ![left, right, 'draw', 'timeout'].includes(result)) {
+      throw new Error('Invalid ground campaign result\n' + output);
+    }
+    console.log(JSON.stringify({ pack, seed: +seed, reverse, late, flank, teams, time: +time, contact: +contact, result }));
+  }
+}

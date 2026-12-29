@@ -1,0 +1,78 @@
+// node --test scripts/simulate-normal.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readArena, simulate } from './simulate-normal.mjs';
+
+const names = ['order', 'dust', 'armada', 'cortex', 'legion'];
+const formations = 'wheel foot line brawler husher flame escort armor armor_mix shock augur platoon assault lance tank_hunter heavy_mix';
+function fixture(leftA, leftB) {
+  const lines = [];
+  for (const [i, a] of names.entries()) {
+    for (const b of names.slice(i + 1)) {
+      for (const comp of formations.split(' ')) {
+        for (const dir of [1, -1]) {
+          lines.push('[time] WR_FACTIONS arena ' +
+            `a=${a} b=${b} comp=${comp} budget=200 gap=230 dir=${dir} costA=200 costB=200 ` +
+            `leftA=${leftA} leftB=${leftB} seed=1 time=10`);
+        }
+      }
+    }
+  }
+  return [...lines, ...lines.map(line => line.replace('gap=230', 'gap=850'))];
+}
+
+test('incomplete, duplicate and malformed measurements abort instead of skewing the sample', () => {
+  const lines = fixture(0, 0);
+  assert.throws(() => readArena(lines.slice(1).join('\n')), /mirror/);
+  assert.throws(() => readArena(lines.slice(2).join('\n')), /composition/);
+  assert.throws(() => readArena(lines.filter(line => !line.includes('a=order b=dust')).join('\n')), /pair/);
+  assert.throws(() => readArena(lines.join('\n').replaceAll('gap=850', 'gap=235')), /range/);
+  assert.throws(() => readArena(lines.join('\n').replace('costA=200 costB=200', 'costA=199 costB=201')), /costs/);
+  assert.throws(() => readArena([...lines, lines[0]].join('\n')), /Duplicate/);
+  assert.throws(() => readArena(lines.join('\n').replace('leftB=0', 'leftB=15')), /Invalid/);
+  assert.throws(() => readArena(lines.join('\n').replace('costA=200', 'costA=NaN')), /Invalid/);
+});
+
+test('symmetric measurements yield exactly symmetric outcomes with matched random shocks', () => {
+  const input = fixture(0.5, 0.5);
+  const arena = readArena(input.join('\n'));
+  const report = simulate(arena, 10000, 123);
+  assert.equal(report.engineLanes, 640);
+  assert.equal(Object.keys(report.pairs).length, 10);
+  for (const pair of Object.values(report.pairs)) {
+    assert.equal(pair.games, 1000);
+    assert.equal(pair.winsA + pair.winsB + pair.timeouts, pair.games);
+    assert.equal(pair.scorePctA, 50);
+    assert.equal(pair.raw.line.marginPct, 0);
+    assert.equal(pair.splits.rush.games, 250);
+    for (const cell of Object.values(pair.splits)) assert.equal(cell.winsA, cell.winsB);
+  }
+  assert.deepEqual(report, simulate(readArena(input.reverse().join('\n')), 10000, 123));
+  assert.throws(() => simulate(arena, 101, 123), /divisible/);
+});
+
+test('a measured combat advantage follows the faction when the sides swap', () => {
+  const run = (a, b) => simulate(readArena(fixture(a, b).join('\n')), 2000, 123).pairs['order/dust'];
+  const strongA = run(0.8, 0);
+  const strongB = run(0, 0.8);
+  assert.equal(strongA.raw.line.marginPct, 80);
+  assert.ok(strongA.winsA > strongA.winsB);
+  assert.equal(strongA.winsA, strongB.winsB);
+  assert.equal(strongA.winsB, strongB.winsA);
+  assert.equal(strongA.timeouts, strongB.timeouts);
+});
+
+test('a positional advantage cancels out, and unfinished pushes never claim victory', () => {
+  const lines = fixture(1, 0).map(line => line.includes('dir=-1')
+    ? line.replace('leftA=1 leftB=0', 'leftA=0 leftB=1')
+    : line);
+  const run = log => simulate(readArena(log), 2000, 8).pairs['order/legion'];
+  const result = run(lines.join('\n'));
+  assert.equal(result.raw.armor.westPct, 100);
+  assert.equal(result.raw.armor.eastPct, -100);
+  assert.equal(result.scorePctA, 50);
+  const timeout = run(lines.join('\n').replaceAll('time=10', 'time=1200'));
+  assert.equal(timeout.timeouts, timeout.games);
+  assert.equal(timeout.meanWaves, 0);
+  assert.equal(timeout.scorePctA, 50);
+});
