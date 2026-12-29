@@ -1,3 +1,4 @@
+import { campaignDiagnostics } from './campaignDiagnostics.js';
 import { historyReview } from '../metrics/historyReview.js';
 import { diagnosticsRouter } from './diagnostics.js';
 import { createVersionCheck } from './deploymentVersion.js';
@@ -78,6 +79,7 @@ export interface AdminRoutesDeps {
   adminToken: string;
   diagnosticsToken?: string;
   diagnosticsDetailToken?: string;
+  campaignReviewKeySha256?: string;
   accounts?: Accounts;
   closeInvalidSessions?: () => void;
   matchArchiveService: MatchArchiveService;
@@ -708,21 +710,31 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   // No cookie/admin fallback. A valid diagnostics request must never reset
   // failed admin login attempts, so keep its limiter separate.
   const limiter = new AuthRateLimiter();
-  app.use('/api/diagnostics', async (req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const expected = req.path === '/summary' ? deps.diagnosticsToken : deps.diagnosticsDetailToken;
-    if (!expected) return res.sendStatus(503);
-    const ip = getClientIp(req);
-    const check = limiter.check(ip);
-    if (!check.allowed) return sendRateLimited(res, check.retryAfterSeconds);
-    if (!timingSafeEqualToken(expected, extractBearerHeader(req).token)) {
-      limiter.recordFailure(ip);
-      await limiter.delayFailure();
-      return res.sendStatus(401);
-    }
-    if (req.method !== 'GET') return res.sendStatus(405);
-    next();
-  }, diagnosticsRouter(matchArchiveService, !!deps.diagnosticsDetailToken));
+  function authorizeDiagnostics(campaign: boolean): express.RequestHandler {
+    return async (req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const expected = campaign ? deps.campaignReviewKeySha256 :
+        /^\/summary\/?$/i.test(req.path) ? deps.diagnosticsToken : deps.diagnosticsDetailToken;
+      if (!expected) return res.sendStatus(503);
+      const ip = getClientIp(req);
+      const check = limiter.check(ip);
+      if (!check.allowed) return sendRateLimited(res, check.retryAfterSeconds);
+      const token = extractBearerHeader(req).token;
+      const candidate = campaign && /^[a-f0-9]{64}$/.test(token)
+        ? crypto.createHash('sha256').update(token).digest('hex') : campaign ? '' : token;
+      if (!timingSafeEqualToken(expected, candidate)) {
+        limiter.recordFailure(ip);
+        await limiter.delayFailure();
+        return res.sendStatus(401);
+      }
+      if (req.method !== 'GET') return res.sendStatus(405);
+      next();
+    };
+  }
+  // Separate mount with a terminal 404. Never fall through into detail routes.
+  app.use('/api/diagnostics/campaign', authorizeDiagnostics(true), campaignDiagnostics(matchArchiveService));
+  app.use('/api/diagnostics', authorizeDiagnostics(false),
+    diagnosticsRouter(matchArchiveService, !!deps.diagnosticsDetailToken));
 
   const adminRouter = express.Router();
   const adminCookieSigner = adminToken

@@ -1,6 +1,6 @@
 import { deflateSync, gzipSync, gunzipSync, inflateSync } from 'node:zlib';
 import { expect, it } from 'vitest';
-import { sanitizeReplay, maskReplayForLocalPlayback } from '../src/analyzer/sanitizeReplay.js';
+import { censorCampaignReplay, sanitizeReplay, maskReplayForLocalPlayback } from '../src/analyzer/sanitizeReplay.js';
 
 function fixture(extra: Buffer[] = [], gameType = 'Hell Raptors siege-v1', options: string[] = []) {
   const script = Buffer.from([
@@ -9,7 +9,11 @@ function fixture(extra: Buffer[] = [], gameType = 'Hell Raptors siege-v1', optio
     'countrycode=private-region;', 'team=0;', '}', '[modoptions]', '{', ...options,
     'tweakdefs=secret;', 'date_year=2026;', 'draft_mode=secret;', 'secret=1;', '}', '}',
   ].join('\n'));
-  const compressed = deflateSync(script);
+  return recording(script, extra);
+}
+
+function recording(script: Buffer, extra: Buffer[], embedded = script) {
+  const compressed = deflateSync(embedded);
   const setup = Buffer.concat([Buffer.from([52,0,0,0,0]),compressed,Buffer.alloc(132)]);
   setup.writeUInt16LE(setup.length,1);
   setup.writeUInt16LE(compressed.length,3);
@@ -32,6 +36,87 @@ function fixture(extra: Buffer[] = [], gameType = 'Hell Raptors siege-v1', optio
     [328,20],[332,1],[336,4],[340,80],[348,1]]) header.writeUInt32LE(value,offset);
   return gzipSync(Buffer.concat([header,script,stream,Buffer.alloc(5)]));
 }
+
+const campaign = Buffer.from([
+  '[game]', '{', 'gametype=The Forty-First Answer lasttoll-v2;', 'mapname=The Switchback 1.0;',
+  'autohostip=secret;', 'startpostype=3;', 'fixedrngseed=617;',
+  '[player0]', '{', 'name=Zephyr;', 'accountid=secret;', 'team=0;', 'spectator=0;', '}',
+  '[team0]', '{', 'side=The Order of the Last Toll;', 'startposx=680;', 'startposz=3400;', '}',
+  '[ai0]', '{', 'shortname=NullAI;', 'version=0.1;', 'team=1;', 'name=secret;', 'host=0;',
+  '[options]', '{', 'private=secret;', '}', '}',
+  '[modoptions]', '{', 'lt_enabled=1;', 'lt_mission=2;', 'lt_enemy_team=1;', 'deathmode=neverend;',
+  'ranked_game=0;', 'tweakdefs=secret;', 'date_year=2026;', 'startmetal=123;', '}', '}',
+].join('\n'));
+
+function lua(text: string, target = 100, mode = 0) {
+  const p = Buffer.concat([Buffer.from([50,0,0,0,target,0,mode]), Buffer.from(text, 'latin1')]);
+  p.writeUInt16LE(p.length, 1);
+  return p;
+}
+
+it('censors both campaign scripts, metadata, late joins, chat and all but exact gameplay LuaRules', async () => {
+  const order = Buffer.alloc(29);
+  order.set([11, 29, 0, 0, 10]);
+  order.writeUInt32LE(3, 13);
+  order.writeFloatLE(680, 17);
+  order.writeFloatLE(3400, 25);
+  const ai = Buffer.from('0e190000ffff280e0b870000ffffff7f000100000000000000', 'hex');
+  const batch = Buffer.from('0f2f0000ff000000000028ffff0100280e0200280000000100005caf460a00000003000000484400fd934200805445', 'hex');
+  const gameplay = [lua('lt:skip'), Buffer.from([1,0,0,0,0]), Buffer.from([12,6,0,0,1,0]),
+    order, Buffer.from([2]), ai, batch, lua('lt:act:15:2')];
+  const original = gunzipSync(recording(campaign, [
+    Buffer.concat([Buffer.from([9]), Buffer.alloc(16, 99)]),
+    Buffer.from([70,12,0,0,1,...Buffer.from('secret\0')]),
+    lua('WR_REPORT:feedback'), lua('WR_TELEMETRY:detail'), lua('lt:ping:3:2'),
+    lua('lt:skip\0'), lua('lt:skip\n'), lua('ìt:skip'), lua('lt:skip', 99), lua('lt:skip', 100, 1),
+    lua('lt:act:1:3'), lua('lt:act:0:1'), lua('lt:act:1:1secret'), ...gameplay,
+    ...[21,29,33,38,78].map(op => Buffer.from([op,...Buffer.from('secret')])),
+  ]));
+  original.writeUInt32LE(1, 320);
+  original.writeUInt32LE(20, 324);
+  const source = gzipSync(Buffer.concat([original.subarray(0,-4), Buffer.alloc(20,100), original.subarray(-4)]));
+  const raw = gunzipSync(await censorCampaignReplay(source, 2));
+  const start = 352 + raw.readUInt32LE(304);
+  const script = raw.subarray(352, start);
+  const packets: Buffer[] = [];
+  for (let i = start; i < start + raw.readUInt32LE(308);) {
+    const size = raw.readUInt32LE(i + 4);
+    packets.push(raw.subarray(i + 8, i + 8 + size));
+    i += size + 8;
+  }
+  expect(inflateSync(packets[0].subarray(5,-132))).toEqual(script);
+  expect(raw.subarray(35,304)).toEqual(Buffer.alloc(269));
+  expect(raw.subarray(-24,-4)).toEqual(Buffer.alloc(20));
+  expect(packets[4]).toEqual(Buffer.from([9,...Buffer.alloc(16)]));
+  expect(packets[5].subarray(5).toString()).toBe('AI_0\0');
+  expect(packets.slice(6,-1)).toEqual(gameplay);
+  for (const field of ['Pilot_0','Pilot_1','name=AI_0;', 'lt_mission=2;', 'deathmode=neverend;',
+    'startposx=680;', 'fixedrngseed=617;', 'shortname=NullAI;']) expect(raw.includes(field)).toBe(true);
+  for (const field of ['secret','Zephyr','Breeze','WR_','date_year','startmetal','tweakdefs']) expect(raw.includes(field)).toBe(false);
+});
+
+it('requires matching shipped campaign metadata and supported AI in both scripts', async () => {
+  for (const [from, to] of [
+    ['The Switchback 1.0','Muster Yard 1.0'], ['The Forty-First Answer lasttoll-v2','Hell Raptors siege-v1'],
+    ['lt_mission=2;', ''], ['lt_enabled=1;', 'lt_enabled=0;'], ['lt_enemy_team=1;', 'lt_enemy_team=2;'],
+    ['lt_mission=2;', 'lt_mission=2;\nLT_MISSION=3;'], ['NullAI', 'secret'], ['version=0.1;', 'version=secret;'],
+  ]) {
+    const invalid = Buffer.from(campaign.toString().replace(from, to));
+    await expect(censorCampaignReplay(recording(invalid, []), 2)).rejects.toThrow();
+    await expect(censorCampaignReplay(recording(campaign, [], invalid), 2)).rejects.toThrow();
+  }
+  for (const mission of [0, 1, 2.5, 10, NaN]) {
+    await expect(censorCampaignReplay(recording(campaign, []), mission)).rejects.toThrow();
+  }
+  await expect(censorCampaignReplay(recording(Buffer.from(campaign.toString().replace('lasttoll-v2', 'lasttoll-v1')), []), 2)).resolves.toBeDefined();
+});
+
+it('fails closed on oversized, unsupported and malformed campaign recordings', async () => {
+  await expect(censorCampaignReplay(Buffer.alloc(16 * 1024 * 1024 + 1), 2)).rejects.toThrow(/unsafe/);
+  for (const bytes of [[245], [50,4,0,0], [11,4,0,0], [12,5,0,0,1], [14,4,0,0], [15,4,0,0]]) {
+    await expect(censorCampaignReplay(recording(campaign, [Buffer.from(bytes)]), 2)).rejects.toThrow();
+  }
+});
 
 it('rewrites both scripts, aliases late joins, removes opaque messages and preserves frames', async () => {
   const raw = gunzipSync(await sanitizeReplay(fixture()));

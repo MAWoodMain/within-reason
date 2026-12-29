@@ -51,6 +51,9 @@ exec /usr/bin/env -i HOME={shlex.quote(str(home))} /usr/bin/node {shlex.quote(st
 """
     write(commands / "wr-prepare-review", launcher.encode(), 0o700)
     write(commands / "wr-match-review", reader.encode(), 0o700)
+    write(app / "live.mjs", (SRC / "live.mjs").read_bytes(), 0o600)
+    live = (SRC / "launcher.py").read_text() + f"\nlaunch(Path({str(home)!r}))\n"
+    write(commands / "wr-campaign-replays", live.encode(), 0o700)
     entry = f"""[Desktop Entry]
 Type=Application
 Name=Within Reason Campaign Review
@@ -67,4 +70,4 @@ if __name__ == "__main__":
     if not sys.platform.startswith("linux") or not shutil.which("/usr/bin/node"):
         sys.exit("Requires Linux with /usr/bin/node (22 or later).")
     install(Path.home())
-    print("Installed Within Reason Campaign Review and wr-match-review for this user.")
+    print("Installed Within Reason Campaign Review, wr-match-review and wr-campaign-replays for this user.")

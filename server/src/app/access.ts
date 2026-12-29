@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type http from 'node:http';
 import type { NextFunction, Request, Response } from 'express';
 import { isMatchStatusActive, type BrowserRoomMembershipSummary } from '@within-reason/shared';
@@ -61,7 +62,15 @@ export function resolveAdminCredentials(options: ServerAppOptions) {
     }
     reserved.add(key);
   }
-  return { adminToken, diagnosticsToken, diagnosticsDetailToken };
+  const campaignReviewKeySha256 = (
+    options.campaignReviewKeySha256 ?? process.env.WITHIN_REASON_CAMPAIGN_REVIEW_KEY_SHA256 ?? ''
+  ).trim();
+  if (campaignReviewKeySha256 && (!/^[a-f0-9]{64}$/.test(campaignReviewKeySha256) ||
+      [...reserved].some(key => key === campaignReviewKeySha256 ||
+        createHash('sha256').update(key).digest('hex') === campaignReviewKeySha256))) {
+    throw new Error('Use the SHA-256 digest of a separate random campaign review key');
+  }
+  return { adminToken, diagnosticsToken, diagnosticsDetailToken, campaignReviewKeySha256 };
 }
 
 interface AccessOptions {

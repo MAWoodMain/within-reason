@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from install import install
+from pair import pair
 
 
 def recording():
@@ -54,6 +55,17 @@ class CampaignReview(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             install(home)
+            cli = home / ".local/bin/wr-campaign-replays"
+            self.assertIn(b"--replay", subprocess.check_output([cli, "--help"], env={}, cwd=home))
+            verifier = pair(home, "https://play.example.com")
+            self.assertEqual(verifier, pair(home))
+            self.assertRegex(verifier, r"^[0-9a-f]{64}$")
+            key = home / ".config/within-reason/diagnostics/campaign.token"
+            self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+            key.chmod(0o644)
+            with self.assertRaises(ValueError):
+                pair(home)
+            self.assertNotEqual(subprocess.run([cli, "--list"], env={}, cwd=home, capture_output=True).returncode, 0)
             sys.path.insert(0, str(home / ".local/lib/within-reason/campaign-review"))
             import review_store as store
             store.STORE = home / ".local/state/within-reason/campaign-reviews"

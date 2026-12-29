@@ -40,7 +40,7 @@ export type {
 export { MIN_RECOMMENDED_LAUNCHER_VERSION, isLauncherVersionOutdated } from './routes/launch.js';
 
 export function createServerApp(options: ServerAppOptions): ServerApp {
-  const { adminToken, diagnosticsToken, diagnosticsDetailToken } = resolveAdminCredentials(options);
+  const { adminToken, diagnosticsToken, diagnosticsDetailToken, campaignReviewKeySha256 } = resolveAdminCredentials(options);
   const showLightweightLauncher = process.env.WITHIN_REASON_SHOW_LIGHTWEIGHT_LAUNCHER === 'true';
   const maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_REPLAY_BYTES;
   const maxDecompressedBytes = options.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES;
@@ -264,6 +264,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     adminToken,
     diagnosticsToken,
     diagnosticsDetailToken,
+    campaignReviewKeySha256,
     accounts,
     closeInvalidSessions,
     matchArchiveService,

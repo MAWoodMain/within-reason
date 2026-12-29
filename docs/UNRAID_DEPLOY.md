@@ -188,6 +188,8 @@ DESKTOP_DEFAULT_ORIGIN=https://play.example.com npm run package
 
 Existing profiles keep their last successful selection. A build without a default address offers **Advanced · Choose a server**. Changing the lobby does not change the update feed. The official client can still contact its update service unless players disable automatic checks under **Settings → Desktop preferences**. Independent builds need their own [signed update channel](DESKTOP_UPDATES.md).
 
+For [censored Last Toll downloads](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#full-censored-campaign-replays), add the workstation’s separate `WITHIN_REASON_CAMPAIGN_REVIEW_KEY_SHA256` verifier to the container when idle. Remove it to disable the feature.
+
 For restricted reporting, use a separate environment containing only the service URL and the diagnostics summary credential. Check with `npm run fetch:matches -- --summary --mode td`. A suppressed result means there are too few matches to report. Check any export for identifiability before sharing it. Granting access to the operator token, archives or raw logs defeats this separation.
 
 ## 6. Updating the Container & Verifying Admin Telemetry

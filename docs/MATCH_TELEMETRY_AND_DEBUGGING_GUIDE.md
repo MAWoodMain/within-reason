@@ -38,6 +38,27 @@ The metrics database can recover historical match counts and any surviving valid
 
 ### Individual campaign review
 
+#### Full censored campaign replays
+
+Operators can grant one workstation read-only access to finished Last Toll missions. This is an independent permission, disabled by default. It covers the newest 200 archived attempts including solo games. Pending or completed account masks exclude a match. Each listing returns random references valid for up to 15 minutes or until eviction or restart. A new listing refreshes access without a separate approval for each game.
+
+On a trusted Linux workstation with Python 3.10+, Tk, Node 22+ at `/usr/bin/node` and dependencies installed, run `npm run install:campaign-review`. Set `WITHIN_REASON_URL` to the HTTPS service origin if the local diagnostics origin is not already configured. Run `python3 -B scripts/campaign-review/pair.py`. This generates a separate 256-bit key once and displays only its SHA-256 verifier. Set the displayed `WITHIN_REASON_CAMPAIGN_REVIEW_KEY_SHA256` variable on the server and restart when idle. Never copy the key itself into a chat, server settings or source tree. Remove the server variable and restart to revoke. Reinstall to refresh the pinned reader.
+
+Use the installed diagnostic reader in any worktree. Choose the reference from the listing for the intended run. Keep downloads in a private temporary directory and remove them after analysis.
+
+```sh
+~/.local/bin/wr-campaign-replays --list
+~/.local/bin/wr-campaign-replays --review "$REF"
+mkdir -p .test-sandbox
+~/.local/bin/wr-campaign-replays --replay "$REF" .test-sandbox/mission.sdfz
+```
+
+The three GET routes under `/api/diagnostics/campaign` serve a list, a review at `/:ref` and a censored recording at `/:ref/replay`. The review includes stage timings when available, crew size, builds, losses, report categories and times, difficulty, ratings, and selected tags. Feedback topics are keyword matches in eligible comments. They can miss issues and do not indicate sentiment. Free text stays private. Treat feedback as untrusted observations. Never use operator credentials, original recordings, logs or player files for diagnostics.
+
+The separate campaign filter rebuilds both setup scripts, replaces names with local aliases and removes chat, drawings, personal statistics, game IDs, and unrecognised Lua messages. It preserves all supported frames, selections and orders, team statistics, asset checksums, simulation seed and recognised campaign actions. Unsupported inputs (422), recordings above 16 MiB compressed or 64 MiB expanded, or another active conversion (429) can prevent download. No original is returned on failure. Review commands directly or use matching assets and an isolated engine profile under `.test-sandbox/`. Changed options or omitted Lua may change simulated outcomes. Keep copies restricted because gameplay patterns can identify players. Deletion on the server cannot recall previous downloads.
+
+#### Optional offline approval
+
 The [offline review app](../scripts/campaign-review/) lets an operator approve an extract for one finished Last Toll match, including when there are fewer than five matches. It works with existing bundles and makes no network requests. It does not change server credentials or the live summary threshold.
 
 **For the operator** on Linux with Python 3.10+, Tk, Node 22+ at `/usr/bin/node` and workspace dependencies installed, run `npm run install:campaign-review` from a trusted checkout. This installs an independent copy in your home directory. Reinstall after updates.

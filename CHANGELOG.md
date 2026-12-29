@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 15:01 UTC — Full Last Toll replay reviews
+<!-- feature -->
+- Server operators can let a trusted reviewer see every recorded order in a finished mission alongside objective timings, ratings and feedback topics.
+- Review copies remove player names, chat and private comments. Only supported recordings can be shared.
+
 ## 2026-12-29 14:51 UTC — Review one Last Toll mission at a time
 <!-- feature -->
 - Server operators on Linux can now review an individual mission’s orders, stage times and feedback in a local app. They can approve a balance report for 24 hours and revoke access early.

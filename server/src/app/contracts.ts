@@ -86,6 +86,7 @@ export interface ServerAppOptions {
   adminToken?: string;
   diagnosticsToken?: string;
   diagnosticsDetailToken?: string;
+  campaignReviewKeySha256?: string;
   accounts?: AccountOptions;
   hostPort?: number;
   maxGameServers?: number;

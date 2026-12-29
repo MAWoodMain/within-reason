@@ -1,10 +1,12 @@
-import { CUSTOM_FACTIONS } from '@within-reason/shared';
-import { gzip, gunzip, deflateSync } from 'node:zlib';
+import { CUSTOM_FACTIONS, LAST_TOLL_MAPS } from '@within-reason/shared';
+import { gzip, gunzip, deflateSync, inflateSync } from 'node:zlib';
 import { promisify } from 'node:util';
 
 const decompress = promisify(gunzip);
 const compress = promisify(gzip);
 const LIMIT = 256 * 1024 * 1024;
+const CAMPAIGN_LIMIT = 16 * 1024 * 1024;
+const CAMPAIGN_SCRIPT_LIMIT = 256 * 1024;
 function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('Unsupported replay or unsafe recording');
 }
@@ -13,11 +15,61 @@ function alias(id: number) {
   return 'Pilot_' + id;
 }
 
-function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
+// A closed subset of customLaunch and lastTollRules. Never copy arbitrary
+// options, encoded tweakdefs, engine metadata, or extension/plugin names.
+function campaignField(parent: string, key: string, value: string, mission: number): string | undefined {
+  const slot = /^(0|[1-9]\d{0,2})$/;
+  const unit = /^(?:0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/;
+  if (parent === 'game') {
+    if (key === 'gametype') check(/^The Forty-First Answer lasttoll-v[12]$/.test(value));
+    else if (key === 'mapname') check(value === LAST_TOLL_MAPS[mission - 1].name);
+    else if (key === 'startpostype') check(value === '3');
+    else if (key === 'fixedrngseed') check(/^\d{1,10}$/.test(value) && +value <= 0xffffffff);
+    else if (/^(numplayers|numteams|numallyteams|numrestrictions)$/.test(key)) check(slot.test(value) && +value <= 255);
+    else return;
+  } else if (parent === 'modoptions') {
+    if (key === 'lt_mission') check(value === String(mission));
+    else if (key === 'lt_enabled') check(value === '1');
+    else if (key === 'lt_enemy_team') check(/^[12]$/.test(value));
+    else if (key === 'deathmode') check(value === 'neverend');
+    else if (key === 'quick_start' || key === 'draft_mode') check(value === 'disabled');
+    else if (key !== 'ranked_game' || value !== '0') return;
+  } else if (parent.startsWith('player')) {
+    if (key === 'name') return alias(+parent.slice(6));
+    if (key === 'team') check(/^[012]$/.test(value));
+    else if (key === 'spectator') check(/^[01]$/.test(value));
+    else return;
+  } else if (parent === 'ai0') {
+    if (key === 'name') return 'AI_0';
+    if (key === 'shortname') check(value === 'NullAI');
+    else if (key === 'version') check(value === '0.1');
+    else if (key === 'team') check(/^[12]$/.test(value));
+    else if (key === 'host') check(slot.test(value) && +value < 255);
+    else return;
+  } else if (parent.startsWith('team')) {
+    if (key === 'side') check(value === 'The Order of the Last Toll' || value === 'Cortex');
+    else if (key === 'teamleader') check(slot.test(value) && +value < 255);
+    else if (key === 'allyteam') check(/^[01]$/.test(value));
+    else if (key === 'handicap') check(slot.test(value) && +value <= 100);
+    else if (key === 'startposx' || key === 'startposz') check(/^\d{1,5}$/.test(value) && +value <= 8192);
+    else if (key === 'rgbcolor') {
+      const colors = value.split(' ');
+      check(colors.length === 3 && colors.every(c => unit.test(c)));
+    } else return;
+  } else if (parent.startsWith('allyteam')) {
+    if (key === 'numallies') check(value === '0');
+    else if (/^startrect(top|bottom|left|right)$/.test(key)) check(unit.test(value));
+    else return;
+  } else return;
+  return value;
+}
+
+function redactScript(input: Buffer, secrets: Set<string>, local: boolean, mission?: number) {
   const lines = new TextDecoder('utf-8', { fatal: true }).decode(input).split(/\r?\n/);
   const path: string[] = [];
   const out: string[] = [];
   const sections = new Set<string>();
+  const fields = new Map<string, string>();
   let pending = '';
   for (const raw of lines) {
     const line = raw.trim();
@@ -45,11 +97,24 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
         /^(?:(?:ai|player|team|allyteam)\d+|modoptions|mapoptions|restrict|hostoptions)$/.test(pending));
       const slot = /^player(\d+)$/.exec(pending);
       if (slot) alias(Number(slot[1]));
+      if (mission && /\d$/.test(pending)) {
+        check(/^(?:player(?:0|[1-9]\d{0,2})|ai0|team[012]|allyteam[01])$/.test(pending));
+      }
       continue;
     }
     const field = /^(\w+)\s*=\s*([^;\x00-\x1f]*);$/.exec(line);
     check(field && path.length);
     const key = field[1].toLowerCase(), value = field[2].trim(), parent = path[path.length - 1];
+    if (mission) {
+      const safe = campaignField(parent, key, value, mission);
+      if (safe === undefined) continue;
+      const id = parent + '/' + key;
+      check(!fields.has(id));
+      fields.set(id, safe);
+      if (key === 'name' && parent.startsWith('player') && value) secrets.add(value);
+      out.push(key + '=' + safe + ';');
+      continue;
+    }
     const slot = /^player(\d+)$/.exec(parent);
     if (slot) {
       if (key === 'name') {
@@ -106,6 +171,13 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
     out.push(key + '=' + value + ';');
   }
   check(!pending && !path.length && sections.has('game') && secrets.size);
+  if (mission) {
+    check(fields.has('game/gametype') && fields.has('game/mapname') &&
+      fields.has('modoptions/lt_mission') && fields.has('modoptions/lt_enabled') && fields.has('modoptions/lt_enemy_team'));
+    if (sections.has('game/ai0')) {
+      check(fields.has('ai0/shortname') && fields.get('ai0/team') === fields.get('modoptions/lt_enemy_team'));
+    }
+  }
   return Buffer.from(out.join('\n') + '\n');
 }
 
@@ -126,8 +198,54 @@ export async function maskReplayForLocalPlayback(input: Buffer): Promise<Buffer>
   return rewrite(input, true);
 }
 
-async function rewrite(input: Buffer, local: boolean): Promise<Buffer> {
-  const raw = await decompress(input, { maxOutputLength: LIMIT });
+/**
+ * Censored Last Toll replay for balance review. Retains exact gameplay,
+ * which can itself be identifying. Not a guarantee of anonymity or sync.
+ * Fail closed instead of falling back to either less restrictive mode.
+ */
+export async function censorCampaignReplay(input: Buffer, mission: number): Promise<Buffer> {
+  check(Number.isInteger(mission) && mission >= 1 && mission <= LAST_TOLL_MAPS.length);
+  check(Buffer.isBuffer(input) && input.length <= CAMPAIGN_LIMIT);
+  return rewrite(input, false, mission);
+}
+
+// Recoil 2026.09.03. Reject extensions and extra bytes on variable-sized
+// order packets. AICOMMANDS can encode a common ID, options or param count
+// once for the whole batch, with sentinels for fields repeated per order.
+function checkOrder(p: Buffer) {
+  const len = p.length;
+  if (p[0] === 12) {
+    check((len - 4) % 2 === 0);
+    return;
+  }
+  if (p[0] !== 15) {
+    const start = p[0] === 11 ? 17 : 21;
+    check(len >= start && start + 4 * p.readUInt32LE(start - 4) === len);
+    return;
+  }
+  check(len >= 17 && p[5] <= 1);
+  const perId = p.readInt32LE(6) === 0;
+  const perOptions = p[10] === 0xff;
+  const params = p.readUInt16LE(11);
+  let cursor = 15 + 2 * p.readUInt16LE(13);
+  check(cursor + 2 <= len);
+  const count = p.readUInt16LE(cursor);
+  cursor += 2;
+  const fixed = (perId ? 4 : 0) + (perOptions ? 1 : 0);
+  if (params !== 0xffff) cursor += count * (fixed + 4 * params);
+  else {
+    for (let i = 0; i < count; i++) {
+      cursor += fixed;
+      check(cursor + 2 <= len);
+      cursor += 2 + 4 * p.readUInt16LE(cursor);
+    }
+  }
+  check(cursor === len);
+}
+
+async function rewrite(input: Buffer, local: boolean, mission?: number): Promise<Buffer> {
+  const maxOutputLength = mission ? 4 * CAMPAIGN_LIMIT : LIMIT;
+  const raw = await decompress(input, { maxOutputLength });
   check(raw.length >= 352 && raw.subarray(0,16).equals(Buffer.from('spring demofile\0')) &&
     raw.readUInt32LE(16) === 5 && raw.readUInt32LE(20) === 352);
   const header = Buffer.from(raw.subarray(0,352));
@@ -137,7 +255,8 @@ async function rewrite(input: Buffer, local: boolean): Promise<Buffer> {
   const end = pos + raw.readUInt32LE(308);
   check(pos > 352 && end > pos && end <= raw.length);
   const names = new Set<string>();
-  const script = redactScript(raw.subarray(352,pos), names, local);
+  if (mission) check(pos - 352 <= CAMPAIGN_SCRIPT_LIMIT);
+  const script = redactScript(raw.subarray(352,pos), names, local, mission);
   // Gather future joins before processing messages that may name those slots.
   if (local) {
     for (let cursor = pos; cursor < end;) {
@@ -162,12 +281,14 @@ async function rewrite(input: Buffer, local: boolean): Promise<Buffer> {
   check(header.readUInt32LE(328) === 20 && header.readUInt32LE(340) === 80 && header.readUInt32LE(324) === players * 20);
   const teamStart = winners + players * 20;
   check(teamStart + teams * 4 <= tail.length && tail.subarray(0,winners).every(id => id < teams));
+  if (mission) tail.fill(0, winners, teamStart); // Per-player mouse/key statistics
   let records = 0;
   for (let i = 0; i < teams; i++) records += tail.readUInt32LE(teamStart + i * 4);
   check(teamStart + teams * 4 + records * 80 === tail.length);
   const stream = Buffer.allocUnsafe(raw.length + 64 * 1024);
   let n = 0;
   let chunkCount = 0;
+  let hasFrame = false;
   while (pos < end) {
     if (++chunkCount % 8192 === 0) await new Promise<void>(resolve => setImmediate(resolve));
     check(pos + 8 < end);
@@ -178,10 +299,24 @@ async function rewrite(input: Buffer, local: boolean): Promise<Buffer> {
     pos += 8 + l;
     const op = p[0];
     check((start === 352 + raw.readUInt32LE(304)) === (op === 52));
+    if (mission) {
+      check(Number.isFinite(raw.readFloatLE(start)));
+      if (op === 1 || op === 2) hasFrame = true;
+      // No CPU, latency, player statistics, sync response or ping packets.
+      if (op === 21 || op === 29 || op === 33 || op === 38 || op === 78) continue;
+    }
     switch (op) {
       case 3: case 7: case 32: case 35: case 38: case 49: case 54: case 61:
         continue;
       case 50:
+        if (mission) {
+          // Exact LuaRules actions only. Decode as Latin-1 so bytes with
+          // their high bit set cannot be mistaken for ASCII characters.
+          check(l >= 7 && p.readUInt16LE(1) === l);
+          if (p.readUInt16LE(4) !== 100 || p[6] !== 0 || l > 24 ||
+              !/^lt:(?:skip|act:[1-9]\d{0,5}:[12])$/.test(p.toString('latin1', 7))) continue;
+          break;
+        }
         if (!local) continue;
         check(l >= 7 && p.readUInt16LE(1) === l);
         if (p.includes('WR_REPORT') || p.includes('WR_TELEMETRY') ||
@@ -189,6 +324,10 @@ async function rewrite(input: Buffer, local: boolean): Promise<Buffer> {
         break;
       case 52: {
         check(n === 0 && l >= 137 && p.readUInt16LE(1) === l && p.readUInt16LE(3) === l - 137);
+        if (mission) {
+          const setup = inflateSync(p.subarray(5, -132), { maxOutputLength: CAMPAIGN_SCRIPT_LIMIT });
+          check(redactScript(setup, new Set(), false, mission).equals(script));
+        }
         const data = deflateSync(script);
         check(data.length + 137 <= 65535);
         p = Buffer.concat([p.subarray(0,5), data, p.subarray(-132)]);
@@ -200,11 +339,17 @@ async function rewrite(input: Buffer, local: boolean): Promise<Buffer> {
         check(l === 17);
         p = Buffer.alloc(17); p[0] = 9;
         break;
+      case 70: // AI_CREATED, includes the AI display name
+        check(mission && l >= 6 && p[1] === l && p[3] === 0 && (p[4] === 1 || p[4] === 2) && p[l - 1] === 0);
+        p = Buffer.concat([p.subarray(0, 5), Buffer.from('AI_0\0')]);
+        p[1] = p.length;
+        break;
       case 6: case 75: {
         const prefix = op === 6 ? 3 : 6;
         check(l > prefix && (op === 6 ? p[1] : p.readUInt16LE(1)) === l && p[l - 1] === 0);
         const old = p.subarray(prefix,l - 1).toString('utf8');
         if (old) names.add(old);
+        if (mission) check(names.size <= 255 && (op !== 75 || p[4] <= 1));
         p = Buffer.concat([p.subarray(0,prefix), Buffer.from(alias(p[op === 6 ? 2 : 3]) + '\0')]);
         if (op === 6) p[1] = p.length;
         else p.writeUInt16LE(p.length,1);
@@ -216,6 +361,7 @@ async function rewrite(input: Buffer, local: boolean): Promise<Buffer> {
         break;
       case 11: case 12: case 14: case 15:
         check(l >= 4 && p.readUInt16LE(1) === l);
+        if (mission) checkOrder(p);
         break;
       default: check(lengths.get(op) === l);
     }
@@ -226,7 +372,10 @@ async function rewrite(input: Buffer, local: boolean): Promise<Buffer> {
   }
   header.writeUInt32LE(script.length,304);
   header.writeUInt32LE(n,308);
+  if (mission) check(hasFrame && header.length + script.length + n + tail.length <= maxOutputLength);
   const result = Buffer.concat([header,script,stream.subarray(0,n),tail]);
   for (const name of names) if (name.length >= 4) check(!result.includes(name));
-  return compress(result);
+  const compressed = await compress(result);
+  if (mission) check(compressed.length <= CAMPAIGN_LIMIT);
+  return compressed;
 }
