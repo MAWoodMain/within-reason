@@ -30,6 +30,7 @@ export function evaluateTdStandardRules(
     'td_enabled_towers',
     'td_variant',
     'td_sabotage',
+    'td_tower_evolutions',
   ]) {
     const expected =
       sky && key === 'td_enabled_towers'
