@@ -80,10 +80,12 @@ if [[ $protocol != 1 ]] && (( rooms || now-since < idle )); then
   finish 'Waiting for consecutive empty lobby checks'
 fi
 
+# Allow slow Docker storage without consuming the replacement's startup lock.
+create_timeout=120
 # Stream the configuration to Docker over stdin. It contains secrets.
 create_body() {
   { docker container inspect "$id" && docker image inspect "$old" && docker image inspect "$target"; } |
-    jq -sce --arg image "$image" --arg until "$(( ($(date +%s)+240)*1000 ))" -f create.jq
+    jq -sce --arg image "$image" --arg until "$(( ($(date +%s)+create_timeout+240)*1000 ))" -f create.jq
 }
 body=$(create_body) || finish 'Unsupported container configuration or protocol downgrade'
 # Compare the live endpoint after Docker has allocated it. Do not keep the
@@ -154,7 +156,7 @@ trap rollback EXIT
 trap 'exit 1' TERM INT
 docker stop -t 30 "$id" >/dev/null
 docker rename "$id" "$name-previous"
-candidate=$(printf '%s' "$body" | curl --max-time 20 -fsS --unix-socket /var/run/docker.sock \
+candidate=$(printf '%s' "$body" | curl --max-time "$create_timeout" -fsS --unix-socket /var/run/docker.sock \
   -H 'Content-Type: application/json' --data-binary @- "http://localhost/containers/create?name=$name" |
   jq -er '.Id | select(test("^[a-f0-9]{64}$"))')
 unset body

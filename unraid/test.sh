@@ -48,6 +48,8 @@ esac
 MOCK
 cat > curl <<'MOCK'
 #!/bin/bash
+# A busy Docker host can take 30 seconds just to create the container.
+[[ " $* " == *" --max-time 120 "* ]] || exit 28
 cat > payload
 echo "{\"Id\":\"$digest\"}"
 MOCK
@@ -81,7 +83,12 @@ echo 'MODE="monitor"' > "$cfg"
 bash worker
 if grep -q '^stop' actions; then exit 1; fi
 echo 'MODE="auto"' > "$cfg"
+before=$(date +%s)
 bash worker
+# Even after a full create timeout, preserve the startup maintenance window.
+jq -e --argjson before "$before" '
+  .Env | any(startswith("WR_UPDATE_UNTIL=") and
+    ((split("=")[1] | tonumber) >= ($before + 120 + 240) * 1000))' payload
 jq -e '.NetworkingConfig.EndpointsConfig.br0.IPAMConfig.IPv4Address=="192.168.50.30" and .HostConfig.Binds==["/mnt/storage:/data"] and .Env[0]=="EXTRA=abc" and (.Env|length)==2' payload
 grep '^rm original' actions
 echo "original $(($(date +%s)-360)) $(date +%s)" > "within-reason-updater/$key/empty"
