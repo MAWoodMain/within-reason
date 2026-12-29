@@ -1,7 +1,7 @@
 return {
   zzz_dust_scorpion = {
     objectname="zzz_dust_scorpion.s3o", script="zzz_dust_scorpion.lua", buildpic="zzz_dust_scorpion.png",
-    metalcost=185, energycost=1665, buildtime=2960, health=1210,
+    metalcost=185, energycost=1665, buildtime=2960, health=1400,
     canmove=true, canpatrol=true, speed=85, turnrate=495,
     footprintx=3, footprintz=3, movementclass="TANK3",
     maxacc=0.095, maxdec=0.22, maxslope=14, maxwaterdepth=10,
@@ -21,7 +21,7 @@ return {
         weaponvelocity=880,
         soundstart="cannhvy1",
         gravityaffected=true,
-        damage={default=102, vtol=102, subs=0},
+        damage={default=120, vtol=120, subs=0},
       },
     },
     weapons={{def="MAIN", onlytargetcategory="SURFACE"}},

@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 00:40 UTC — Dust Column and Order ground battles
+<!-- balance -->
+- Dust Column Scorpions have more health and hit harder. Angry Mobs have more health and can open fire from farther away.
+- The Order’s Cantors deal slightly less damage per shot, giving opponents more time to close the gap against large groups.
+- The Dust Column changes also apply when hosts share those units with other armies.
+
 ## 2026-12-29 00:15 UTC — Clearer lobby badges
 <!-- improvement -->
 - Every option in Create lobby now has a matching badge. Hell Raptors, Glasswake and Scavenger Siege all show PvE, and badges sit below game names on smaller screens.

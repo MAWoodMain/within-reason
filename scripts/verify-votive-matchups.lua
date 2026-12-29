@@ -9,7 +9,10 @@ local fps = Game.gameSpeed
 local deadline = (arenaSeed and 5550 or 1850) * fps
 if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(frame)
-        if frame == 1 then Spring.SendCommands("setminspeed 20", "setmaxspeed 20") end
+        if frame == 1 then
+            local speed = arenaSeed and 80 or 20
+            Spring.SendCommands("setminspeed "..speed, "setmaxspeed "..speed)
+        end
         if frame >= deadline or Spring.GetGameRulesParam("wr_matchups_done") then
             Spring.SendCommands("quitforce")
         end
