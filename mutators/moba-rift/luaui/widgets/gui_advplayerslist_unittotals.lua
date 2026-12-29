@@ -28,11 +28,7 @@ local glCreateList = gl.CreateList
 local glDeleteList = gl.DeleteList
 
 local spGetTeamUnitCount = Spring.GetTeamUnitCount
-local spGetTeamRulesParam = Spring.GetTeamRulesParam
-
-local function isHiddenTeam(teamID)
-	return spGetTeamRulesParam and spGetTeamRulesParam(teamID, "moba_hidden_team") == 1
-end
+local isHiddenTeam = VFS.Include("luaui/include/moba_widget_rules.lua").isHiddenTeam
 
 local RectRound, UiElement, elementCorner
 local font

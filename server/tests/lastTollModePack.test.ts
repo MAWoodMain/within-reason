@@ -27,6 +27,7 @@ describe('Last Toll campaign archive', () => {
     expect(rebuilt?.spec.downloadUrl).toBe('/api/rooms/beta/mutators/lasttoll.sdz');
     const paths = files(first.archivePath);
     expect(paths).toEqual(expect.arrayContaining([
+      'luarules/configs/zzz_lt_timing.lua',
       'units/zzz_votive_commander.lua', 'gamedata/zzz_votive_plans.lua', 'units/zzz_lt_assets.lua',
       'luarules/gadgets/zzz_wr_factions.lua', 'luarules/gadgets/zzz_lt_faction.lua',
       'luaui/widgets/gui_factionpicker.lua', 'luarules/gadgets/zzz_wr_telemetry.lua',

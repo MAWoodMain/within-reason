@@ -298,34 +298,9 @@ local myAllyTeamID = Spring.GetLocalAllyTeamID()
 local myTeamID = Spring.GetLocalTeamID()
 local myTeamPlayerID = select(2, Spring.GetTeamInfo(myTeamID))
 local mySpecStatus, fullView, _ = spGetSpectatingState()
-local gaiaTeamID = Spring.GetGaiaTeamID()
-
-local function isHiddenTeam(teamID)
-	if teamID == nil or teamID == gaiaTeamID then
-		return true
-	end
-	return sp.GetTeamRulesParam and sp.GetTeamRulesParam(teamID, "moba_hidden_team") == 1
-end
-
-local function getVisibleTeamList(allyTeamID)
-	local raw
-	if allyTeamID ~= nil then
-		raw = sp.GetTeamList(allyTeamID)
-	else
-		raw = sp.GetTeamList()
-	end
-	if not raw then
-		return {}
-	end
-	local out = {}
-	for i = 1, #raw do
-		local tID = raw[i]
-		if not isHiddenTeam(tID) then
-			out[#out + 1] = tID
-		end
-	end
-	return out
-end
+local mobaRules = VFS.Include("luaui/include/moba_widget_rules.lua")
+local isHiddenTeam = mobaRules.isHiddenTeam
+local getVisibleTeamList = mobaRules.visibleTeams
 
 --General players/spectator count and tables
 local player = {}

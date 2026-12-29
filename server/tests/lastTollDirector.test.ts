@@ -3,7 +3,7 @@ import { runLuaFixture } from './luaFixture.js';
 
 // Exercise the shipped director with a short two-stage scenario. Both stages
 // use the same caption so an obsolete button is distinguishable only by revision.
-function runDirector(checks: string): void {
+function runDirector(checks: string, mission = 1): void {
   runLuaFixture(`
     local rules, orders, results = {}, {}, {}
     local stopped, ticks = 0, 0
@@ -18,9 +18,11 @@ function runDirector(checks: string): void {
         m.show("Send the next crew", nil, nil, "Dispatch", m.stage == 1 and "Divert" or nil)
       end
     end
+    local mission = ${mission}
     VFS = {Include = function(path)
-      if path == "luarules/configs/zzz_lt_layouts.lua" then return {{}} end
-      if path == "luarules/configs/zzz_lt_act1.lua" then return {scenario} end
+      if path == "luarules/configs/zzz_lt_layouts.lua" then return {[mission]={}} end
+      if path == "luarules/configs/zzz_lt_timing.lua" then return dofile("mutators/last-toll/"..path) end
+      if path == "luarules/configs/zzz_lt_act"..math.ceil(mission/3)..".lua" then return {[mission]=scenario} end
       assert(path == "luarules/configs/zzz_lt_enemy.lua", path)
       return {new = function()
         return {
@@ -34,7 +36,7 @@ function runDirector(checks: string): void {
     gadget = {}
     gadgetHandler = {IsSyncedCode = function() return true end, RegisterAllowCommand = noop}
     Spring = {
-      GetModOptions = function() return {lt_enabled="1", lt_mission="1", lt_enemy_team="2"} end,
+      GetModOptions = function() return {lt_enabled="1", lt_mission=tostring(mission), lt_enemy_team="2"} end,
       GetTeamList = function(ally) return ally == 0 and {0,1} or {2} end,
       GetTeamInfo = function(team) return team, 0, false, team == 2 end,
       GetGaiaTeamID = function() return 3 end,
@@ -120,4 +122,27 @@ it('keeps playing after one commander dies and prioritizes last commander loss o
     gadget:GameFrame(32 + 6 * 30)
     assert(#results == 1 and results[1] == 1 and stopped == 1)
   `);
+});
+
+it('releases all nine films and ends the match on the exact final frame', () => {
+  for (let mission = 1; mission <= 9; mission++) {
+    runDirector(`
+      local timing = dofile("mutators/last-toll/luarules/configs/zzz_lt_timing.lua")[mission]
+      local release = 1 + timing.intro * 30
+      gadget:GameFrame(1)
+      gadget:GameFrame(release - 1)
+      assert(rules.lt_phase == 1 and ticks == 0)
+      gadget:GameFrame(release)
+      assert(rules.lt_phase == 2 and rules.lt_since == release)
+      assert(act(0, rules.lt_revision, 1))
+      gadget:GameFrame(release + 15)
+      assert(act(1, rules.lt_revision, 1))
+      gadget:GameFrame(release + 30)
+      local last = release + 30 + timing.victory * 30
+      gadget:GameFrame(last - 1)
+      assert(rules.lt_phase == 3 and #results == 0)
+      gadget:GameFrame(last)
+      assert(#results == 1 and results[1] == 0)
+    `, mission);
+  }
 });

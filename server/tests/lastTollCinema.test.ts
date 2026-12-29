@@ -54,13 +54,15 @@ it('plays nine films, restores cameras and keeps local replays separate from ski
     widget:Initialize()
     for m,seconds in ipairs({35,30,38,32,28,36,37,33,39}) do
       local s=story[m]
+      local timing=VFS.Include("luarules/configs/zzz_lt_timing.lua")[m]
+      assert(timing.intro==seconds and timing.victory==(m==7 and 32 or m==9 and 45 or 18))
       models=0
       rules.lt_phase,rules.lt_since,rules.lt_mission,rules.lt_mid,rules.lt_line=1,1,m,0,0
       for i=0,seconds*2-1 do
         draw(1+i*15)
         local c=moves[#moves]
         assert(c.name=="spring" and c.px>=0 and c.px<=maps[m].w and c.pz>=0 and c.pz<=maps[m].h)
-        assert(labels["Skip film   0/2"])
+        assert(labels["Skip film   0/2"] and labels[math.ceil(seconds-i/2).."s"])
       end
       assert(models==seconds*2*#s.actors and models>0)
       spectator=true
@@ -104,7 +106,10 @@ it('plays nine films, restores cameras and keeps local replays separate from ski
       end
       assert(before==#moves and #messages==m)
       rules.lt_phase,rules.lt_since=3,frame+1
-      for i=0,(m==7 and 32 or m==9 and 45 or 18)*2-1 do draw(rules.lt_since+15*i) end
+      for i=0,timing.victory*2-1 do
+        draw(rules.lt_since+15*i)
+        assert(labels[math.ceil(timing.victory-i/2).."s"])
+      end
       if m==9 then assert(labels["Eight hours later, Senn comes back."]) end
       assert(#heard==0)
     end

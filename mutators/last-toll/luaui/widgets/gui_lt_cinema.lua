@@ -8,7 +8,7 @@ end
 local stories = VFS.Include("luarules/configs/zzz_lt_story.lua")
 local maps = VFS.Include("luarules/configs/zzz_lt_layouts.lua")
 local plate = VFS.Include("luarules/configs/zzz_lt_plates.lua")
-local lengths = {35, 30, 38, 32, 28, 36, 37, 33, 39}
+local timing = VFS.Include("luarules/configs/zzz_lt_timing.lua")
 local fps = Game.gameSpeed
 local min, max, floor = math.min, math.max, math.floor
 local ink, brass = {0.032,0.054,0.067,1}, {1,0.82,0.46,1}
@@ -55,7 +55,7 @@ local function restore()
 end
 
 local function fly(m, seconds)
-    local shot, t = at(stories[m].shots,seconds,lengths[m])
+    local shot, t = at(stories[m].shots,seconds,timing[m].intro)
     local a,b = maps[m][shot[2]],maps[m][shot[3]]
     t = t*t*(3-2*t)
     local x,z = lerp(a[1],b[1],t), lerp(a[2],b[2],t)
@@ -293,7 +293,7 @@ end
 
 local function film(m,story,t)
     local intro = phase==1
-    local length = intro and lengths[m] or (m==9 and 45 or m==7 and 32 or 18)
+    local length = intro and timing[m].intro or timing[m].victory
     local s = scale
     local w = 1010*s
     local left = (width-w)/2

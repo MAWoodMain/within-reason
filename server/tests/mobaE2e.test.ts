@@ -76,6 +76,8 @@ const EXPECTED_MOBA_LUA_FILES = [
   'luarules/gadgets/zzz_moba_champions.lua',
   'luarules/gadgets/zzz_moba_shop.lua',
   'luarules/gadgets/zzz_moba_bot_ai.lua',
+  'luarules/gadgets/zzz_moba_silence_bar_audio.lua',
+  'luaui/widgets/gui_moba_clean_mode.lua',
   'luaui/widgets/gui_moba_hud.lua',
   'luaui/widgets/gui_moba_banners.lua',
   'luaui/widgets/gui_moba_minimap.lua',
@@ -83,6 +85,7 @@ const EXPECTED_MOBA_LUA_FILES = [
   'luaui/widgets/gui_moba_actionbar.lua',
   'luaui/widgets/gui_moba_shop.lua',
   'luaui/include/moba_item_icon.lua',
+  'luaui/include/moba_widget_rules.lua',
   'luaui/widgets/snd_moba_audio.lua',
   'luaui/widgets/gui_chat.lua',
   'luaui/widgets/gui_advplayerslist.lua',
@@ -592,22 +595,7 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
         'end',
         'local reportedFrames = {}',
         'function widget:Initialize()',
-        '  local checkLua = {',
-        '    "luaui/widgets/gui_advplayerslist_unittotals.lua",',
-        '    "luaui/widgets/gfx_moba_fountain.lua",',
-        '    "luaui/widgets/gui_moba_clean_mode.lua",',
-        '    "luaui/widgets/gui_moba_actionbar.lua",',
-        '    "luaui/widgets/gui_moba_shop.lua",',
-        '    "luaui/widgets/snd_moba_audio.lua",',
-        '    "luaui/widgets/gui_chat.lua",',
-        '    "luarules/gadgets/zzz_moba_leveling.lua",',
-        '    "luarules/gadgets/zzz_moba_champions.lua",',
-        '    "luarules/gadgets/zzz_moba_shop.lua",',
-        '    "luarules/gadgets/zzz_moba_bot_ai.lua",',
-        '    "luarules/gadgets/zzz_moba_silence_bar_audio.lua",',
-        '    "luarules/configs/moba_rift_layout.lua",',
-        '    "luarules/configs/moba_champions_and_items.lua",',
-        '  }',
+        `  local checkLua = { ${EXPECTED_MOBA_LUA_FILES.map((file) => JSON.stringify(file)).join(', ')} }`,
         `  local allUnits = { ${EXPECTED_MOBA_UNITS.map((id) => JSON.stringify(id)).join(', ')} }`,
         '  for _, u in ipairs(allUnits) do',
         '    local ud = UnitDefNames and UnitDefNames[u]',
@@ -981,12 +969,10 @@ describe('MOBA Rift mutator archive and live headless E2E', () => {
       ),
       'Expected lane minion wave to have spawned by frame 150',
     ).toBe(true);
-    expect(
-      /\[MOBA_E2E_PROBE\] vfs_checks_ok=49\/49 unitdefs=35 com_build_dist=380 dgun_rebalanced=1 audio_ok=5\/5\b/.test(
-        `${allHumanLogs}\n${humanInfolog}`,
-      ),
-      'Expected all 35 base UnitDefs/S3O/LUS scripts (incl. 7 class Champions) + layout/champions/shop/bot_ai/audio/clean_mode/widgets + armcom buildDistance>=380 + rebalanced D-Gun + audio files to validate cleanly from VFS',
-    ).toBe(true);
+    const expectedVfsCount = EXPECTED_MOBA_LUA_FILES.length + EXPECTED_MOBA_UNITS.length;
+    expect(`${allHumanLogs}\n${humanInfolog}`).toContain(
+      `[MOBA_E2E_PROBE] vfs_checks_ok=${expectedVfsCount}/${expectedVfsCount} unitdefs=${EXPECTED_MOBA_UNITS.length} com_build_dist=380 dgun_rebalanced=1 audio_ok=5/5`,
+    );
     const sandboxMatch = `${allHumanLogs}\n${humanInfolog}`.match(
       /\[MOBA_E2E_PROBE\] sandbox rogue_active=(\d+) noisy_stock=(\d+) vol_music=(\d+) vol_reply=(\d+) vol_battle=(\d+) vol_ui=(\d+)/,
     );

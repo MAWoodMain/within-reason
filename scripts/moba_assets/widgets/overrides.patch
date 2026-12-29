@@ -1,0 +1,275 @@
+--- a/gui_advplayerslist.lua
++++ b/gui_advplayerslist.lua
+@@ -298,7 +298,9 @@
+ local myTeamID = Spring.GetLocalTeamID()
+ local myTeamPlayerID = select(2, Spring.GetTeamInfo(myTeamID))
+ local mySpecStatus, fullView, _ = spGetSpectatingState()
+-local gaiaTeamID = Spring.GetGaiaTeamID()
++local mobaRules = VFS.Include("luaui/include/moba_widget_rules.lua")
++local isHiddenTeam = mobaRules.isHiddenTeam
++local getVisibleTeamList = mobaRules.visibleTeams
+ 
+ --General players/spectator count and tables
+ local player = {}
+@@ -330,7 +332,7 @@
+ 
+ local isSingle = false
+ if not mySpecStatus then
+-	local teamList = Spring.GetTeamList(myAllyTeamID) or {}
++	local teamList = getVisibleTeamList(myAllyTeamID)
+ 	isSingle = #teamList == 1
+ end
+ --------------------------------------------------------------------------------
+@@ -629,7 +631,7 @@
+ local enemyLabelOffset = 0
+ 
+ local hideShareIcons = false
+-local numTeamsInAllyTeam = #Spring.GetTeamList(myAllyTeamID)
++local numTeamsInAllyTeam = #getVisibleTeamList(myAllyTeamID)
+ 
+ if mySpecStatus or numTeamsInAllyTeam <= 1 then
+ 	hideShareIcons = true
+@@ -715,10 +717,10 @@
+ 		end
+ 	end
+ 
+-	local teamList = sp.GetTeamList()
++	local teamList = getVisibleTeamList()
+ 	for i = 1, #teamList do
+ 		local teamID = teamList[i]
+-		if teamID ~= gaiaTeamID then
++		if not isHiddenTeam(teamID) then
+ 			local _, _, _, isAiTeam = sp.GetTeamInfo(teamID, false)
+ 			if isAiTeam then
+ 				local name = GetAIName(teamID)
+@@ -883,6 +885,9 @@
+ end
+ 
+ function widget:TeamDied(teamID)
++	if isHiddenTeam(teamID) then
++		return
++	end
+ 	-- Capture name before doPlayerUpdate rebuilds the player table
+ 	if not lastKnownTeamNames[teamID] then
+ 		for pID = 0, specOffset - 1 do
+@@ -916,10 +921,10 @@
+ 	local rankingChanged = false
+ 	local scores = {}
+ 	for _, allyTeamID in ipairs(sp.GetAllyTeamList()) do
+-		local teams = sp.GetTeamList(allyTeamID)
++		local teams = getVisibleTeamList(allyTeamID)
+ 		if #teams > 1 then
+ 			for _, teamID in ipairs(teams) do
+-				if teamID ~= gaiaTeamID then
++				if not isHiddenTeam(teamID) then
+ 					if not scores[allyTeamID] then
+ 						scores[allyTeamID] = {}
+ 					end
+@@ -1171,7 +1176,7 @@
+ 	end
+ 
+ 	--set factions, from TeamRulesParam when possible and from initial info if not
+-	local teamList = sp.GetTeamList()
++	local teamList = getVisibleTeamList()
+ 	for _, team in ipairs(teamList) do
+ 		local teamSide
+ 		if sp.GetTeamRulesParam(team, "startUnit") then
+@@ -1201,6 +1206,7 @@
+ 	local allteams = sp.GetTeamList()
+ 	teamN = table.maxn(allteams) - 1 --remove gaia
+ 	for i = 0, teamN - 1 do
++		if not isHiddenTeam(i) then
+ 		local teamPlayers = sp.GetPlayerList(i, true)
+ 		-- If team is empty, try to find who was on it before rebuilding the ghost
+ 		if #teamPlayers == 0 and not lastKnownTeamNames[i] then
+@@ -1245,6 +1251,7 @@
+ 		for _, playerID in ipairs(teamPlayers) do
+ 			player[playerID] = CreatePlayer(playerID)
+ 		end
++		end
+ 	end
+ 	local specPlayers = sp.GetPlayerList(-1, false) or {}
+ 	for _, playerID in ipairs(specPlayers) do
+@@ -1274,6 +1281,7 @@
+ 	teamN = table.maxn(allteams) - 1 --remove gaia
+ 	local gf = spGetGameFrame()
+ 	for i = 0, teamN - 1 do
++		if not isHiddenTeam(i) then
+ 		local _, _, isDead, isAI, _, allyTeam = sp.GetTeamInfo(i, false)
+ 		if not isDead or gf == 0 then
+ 			aliveAllyTeams[allyTeam] = true
+@@ -1289,6 +1297,7 @@
+ 					end
+ 				end
+ 			end
++		end
+ 		end
+ 	end
+ end
+@@ -1586,9 +1595,9 @@
+ 	-- checks if a team has died
+ 	local teamList
+ 	if enemyListShow then
+-		teamList = sp.GetTeamList()
++		teamList = getVisibleTeamList()
+ 	else
+-		teamList = sp.GetTeamList(myAllyTeamID)
++		teamList = getVisibleTeamList(myAllyTeamID)
+ 	end
+ 	if mySpecStatus ~= myOldSpecStatus then
+ 		if mySpecStatus then
+@@ -1725,7 +1734,7 @@
+ function SortTeams(allyTeamID, vOffset)
+ 	-- Adds teams to the draw list (own team first)
+ 	-- (teams are not visible as such unless they are empty or AI)
+-	local teamsList = sp.GetTeamList(allyTeamID)
++	local teamsList = getVisibleTeamList(allyTeamID)
+ 	if teamRanking[allyTeamID] then
+ 		teamsList = teamRanking[allyTeamID]
+ 	end
+@@ -2391,10 +2400,10 @@
+ 		end
+ 	end
+ 	local playerID, isAiTeam, allyTeamID
+-	local teamList = sp.GetTeamList()
++	local teamList = getVisibleTeamList()
+ 	for i = 1, #teamList do
+ 		local teamID = teamList[i]
+-		if teamID ~= gaiaTeamID then
++		if not isHiddenTeam(teamID) then
+ 			_, playerID, _, isAiTeam, _, allyTeamID = sp.GetTeamInfo(teamID, false)
+ 			if aliveAllyTeams[allyTeamID] then
+ 				_, active = sp.GetPlayerInfo(playerID, false)
+@@ -4762,7 +4771,7 @@
+ 	-- AI teams become takeable when their host leaves
+ 	if curGameFrame > 0 then
+ 		for teamID = 0, teamN - 1 do
+-			local p = player[teamID + specOffset]
++			local p = not isHiddenTeam(teamID) and player[teamID + specOffset]
+ 			if p and p.ai and p.allyteam == myAllyTeamID then
+ 				local totake = IsTakeable(teamID) == true
+ 				if totake ~= p.totake then
+@@ -4795,7 +4804,7 @@
+ 
+ function updateTake(allyTeamID)
+ 	for i = 0, teamN - 1 do
+-		if player[i + specOffset].allyTeam == allyTeamID then
++		if not isHiddenTeam(i) and player[i + specOffset] and player[i + specOffset].allyTeam == allyTeamID then
+ 			player[i + specOffset] = CreatePlayerFromTeam(i)
+ 		end
+ 	end
+@@ -4813,6 +4822,9 @@
+ ---------------------------------------------------------------------------------------------------
+ 
+ function IsTakeable(teamID)
++	if isHiddenTeam(teamID) then
++		return false
++	end
+ 	if sp.GetTeamRulesParam(teamID, "numActivePlayers") == 0 then
+ 		local units = sp.GetTeamUnitCount(teamID)
+ 		local energy = sp.GetTeamResources(teamID, "energy")
+--- a/gui_advplayerslist_unittotals.lua
++++ b/gui_advplayerslist_unittotals.lua
+@@ -28,6 +28,7 @@
+ local glDeleteList = gl.DeleteList
+ 
+ local spGetTeamUnitCount = Spring.GetTeamUnitCount
++local isHiddenTeam = VFS.Include("luaui/include/moba_widget_rules.lua").isHiddenTeam
+ 
+ local RectRound, UiElement, elementCorner
+ local font
+@@ -195,7 +196,10 @@
+ 	if passedTime > 1 and Spring.GetGameFrame() > 0 then
+ 		local count = 0
+ 		for i = 1, allTeamCount do
+-			count = count + spGetTeamUnitCount(allTeamIDs[i])
++			local teamID = allTeamIDs[i]
++			if not isHiddenTeam(teamID) then
++				count = count + spGetTeamUnitCount(teamID)
++			end
+ 		end
+ 		totalUnits = count
+ 		updateDrawing = true
+--- a/gui_chat.lua
++++ b/gui_chat.lua
+@@ -46,13 +46,14 @@
+ 
+ -- Configuration consolidated into table to reduce local variable count
+ local vsx, vsy = gl.GetViewSizes()
++local mobaChat = VFS.Include("luaui/include/moba_widget_rules.lua").chat
+ local config = {
+ 	showHistoryWhenChatInput = true,
+ 	showHistoryWhenCtrlShift = true,
+ 	enableShortcutClick = true,
+ 	posY = 0.81,
+-	posX = 0.3,
+-	posX2 = 0.74,
++	posX = mobaChat and mobaChat.left or 0.3,
++	posX2 = mobaChat and mobaChat.right or 0.74,
+ 	charSize = 21 - (3.5 * ((vsx / vsy) - 1.78)),
+ 	consoleFontSizeMult = 0.85,
+ 	maxLines = 5,
+@@ -2179,10 +2180,12 @@
+ 
+ 		-- the top bar can change its bottom after the chat placed itself under it (a top bar laid
+ 		-- out later, or one taking over from another): follow it
+-		local area = WG.topbar and WG.topbar.GetPosition and WG.topbar.GetPosition()
+-		local moved = area and (not topbarArea or area[1] ~= topbarArea[1] or area[2] ~= topbarArea[2])
+-		if moved and widget.ViewResize then
+-			widget:ViewResize(vsx, vsy)
++		if not mobaChat then
++			local area = WG.topbar and WG.topbar.GetPosition and WG.topbar.GetPosition()
++			local moved = area and (not topbarArea or area[1] ~= topbarArea[1] or area[2] ~= topbarArea[2])
++			if moved and widget.ViewResize then
++				widget:ViewResize(vsx, vsy)
++			end
+ 		end
+ 
+ 		-- restore pregame reconnection messages
+@@ -3042,7 +3045,8 @@
+ 	for _ = 1, 2 do
+ 		-- reach past the panel only for text that does (a long word, a name longer than any at load), and back once it is gone
+ 		left = math.max(0, mathMin(activationArea[1] - 2, floor(state.uiTextLeft - outlineMargin)))
+-		right = math.max(activationArea[3] + 2, mathMin(vsx, math.ceil(state.uiTextRight + outlineMargin)))
++		right = mobaChat and (activationArea[3] + 2)
++			or math.max(activationArea[3] + 2, mathMin(vsx, math.ceil(state.uiTextRight + outlineMargin)))
+ 		local area = state.uiArea
+ 		if not area or area[1] ~= left or area[2] ~= bottom or area[3] ~= right or area[4] ~= top then
+ 			if state.uiTex then
+@@ -3063,7 +3067,7 @@
+ 		end, true)
+ 		if
+ 			(left <= 0 or state.uiTextLeft - outlineMargin >= left)
+-			and (right >= vsx or state.uiTextRight + outlineMargin <= right)
++			and (right >= vsx or mobaChat or state.uiTextRight + outlineMargin <= right)
+ 		then
+ 			break
+ 		end
+@@ -4540,7 +4544,15 @@
+ 	backgroundPadding = elementPadding + floor(lineHeight * 0.5)
+ 
+ 	local posY2 = 0.94
+-	if WG.topbar ~= nil then
++	if mobaChat then
++		posX = mobaChat.left
++		posX2 = mobaChat.right
++		posY2 = mobaChat.top
++		topbarArea = nil
++		scrollingPosY = floor(
++			(vsy * posY2) - elementMargin - backgroundPadding - backgroundPadding - (lineHeight * maxLinesScroll)
++		) / vsy
++	elseif WG.topbar ~= nil then
+ 		topbarArea = WG.topbar.GetPosition()
+ 		posY2 = floor(topbarArea[2] - elementMargin) / vsy
+ 		posX = topbarArea[1] / vsx
+@@ -4568,8 +4580,8 @@
+ 	local chatTextStartOffset = maxTimeWidth + maxPlayernameWidth + lineSpaceWidth
+ 	local chatTextEndMargin = floor(48 * widgetScale) -- clear of the history view's scrollbar
+ 	lineMaxWidth =
+-		floor(math.max(120, chatPanelWidth - chatTextStartOffset - chatTextEndMargin - (backgroundPadding * 2)))
+-	consoleLineMaxWidth = floor((activationArea[3] - activationArea[1]) * 0.88)
++		floor(math.max(mobaChat and mobaChat.minLineWidth or 120, chatPanelWidth - chatTextStartOffset - chatTextEndMargin - (backgroundPadding * 2)))
++	consoleLineMaxWidth = floor((activationArea[3] - activationArea[1]) * (mobaChat and mobaChat.consoleWidthRatio or 0.88))
+ 
+ 	state.uiTextLeft, state.uiTextRight = math.huge, 0
+ 	state.uiDirty = true
