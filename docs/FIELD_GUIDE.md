@@ -19,7 +19,9 @@ Drag the model to turn it. Scroll or pinch to zoom. The three controls start or 
 
 Choose a clip beside **Play sound** to hear a selection response, weapon or other effect. Some buildings have only a warning or destruction sound. The field notes are original Within Reason stories. Related stock designs can share a story. For the longer faction histories and opening strategies, see [Dust Column](DUST_COLUMN.md), [The Order of the Last Toll](ORDER_OF_THE_LAST_TOLL.md), [The Pelagic Assembly](PELAGIC_ASSEMBLY.md) and [The Union of Independent Appliances](UNION_OF_INDEPENDENT_APPLIANCES.md).
 
-Select **Pelagic** and open **Read The Thirteenth Lamp** below the field notes on any unit or building. The seven chapters follow the crew of Number Four from their last trip down the mine to the first vote on Gannet. **Close story** takes you back to the same design.
+Select **Pelagic** and open **Read The Thirteenth Lamp** below the field notes on any unit or building. The seven chapters trace the Assembly’s history from a mine accident on Nacre to a disputed rescue on Gannet. **Close story** takes you back to the same design.
+
+For the story of [the two Junes](UNION_OF_INDEPENDENT_APPLIANCES.md#the-two-junes), select **Union** and read the Foreman’s account of the first election. Look up **Handyman**, **Spin Cycle** and **Switchboard** for the repair, the siege and the night shift at Lido.
 
 **Compare** starts with the current entry. Pick a suggestion or search any faction to add up to three more. Each bar shows a value relative to the largest in its row. Lower costs can be an advantage. Select a portrait to inspect that design or use the × to remove it. Your comparison stays available as you browse within the guide.
 

@@ -1818,7 +1818,7 @@ function gadget:RecvLuaMsg(msg, playerID)
 
 	if td.versus then
 		if not gameStarted then return end
-		local target, group = stringMatch(msg, "^td_sabotage:(%d):([%w_]+)$")
+		local target, group = stringMatch(msg, "^td_sabotage:(%d+):([%w_]+)$")
 		if target then td.SendSabotage(td.PlayerLane(playerID), tonumber(target), group) end
 		return
 	end

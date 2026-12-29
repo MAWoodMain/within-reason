@@ -53,7 +53,7 @@
 | **🔥 [Hell Raptors](#hell-raptors)** | Choose a [faction](#custom-factions), fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
 | **🌊 [Glasswake PvE](#glasswake)** | Build a base with your [faction](#custom-factions) and up to seven friends, vote on relief and destroy the Crown in the final wave. |
 | **🤖 [Scavenger Siege](#scavenger-siege)** | Choose a [faction](#custom-factions) and [starting tier](#tier-start), intercept strikes and defeat bosses. |
-| **🛡️ [Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–4 player Versus. |
+| **🛡️ [Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–16 player Versus. |
 | **🚁 [Reverse Tower Defense](#reverse-tower-defense)** | Plan timed assaults alone or with friends, or take turns defending the core in Versus. |
 | **🏆 [Summoner's Rift MOBA (5v5)](#-summoners-rift-moba-mode)** | Choose from seven champions, build a loadout from 16 items and fight for lanes and jungle objectives with friends or bots. |
 | **⏪ [Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
@@ -99,7 +99,7 @@ Open the [Field guide](docs/FIELD_GUIDE.md) beside your name after signing in or
 | <img src="mutators/units/zzz_column_marshal/unitpics/zzz_column_marshal.png" width="80" alt="" /><br>Column Marshal | **[Dust Column](docs/DUST_COLUMN.md)**<br>Follow the first convoy across Kharif and meet the recovery crews who kept it moving for 43 years. | Open with a **Motor Pool** for fast raids. Train a Field Worker to build an Arsenal, then a Siege Engineer to raise a Foundry.<br>[Your first match](docs/DUST_COLUMN.md#your-first-match) · [Compare openings](mutators/units/zzz_column_marshal/README.md#opening-routes) |
 | <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **[The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md)**<br>Hear the bells of Saint Vesper and discover why its workers are still on duty after six centuries. | Open with a **Chapel** and pair Hushers with Cantors to stop raiders. Train a Deacon to build a Forge, then a Prelate to raise a Basilica.<br>[Your first match](docs/ORDER_OF_THE_LAST_TOLL.md#your-first-match) · [Compare openings](mutators/units/zzz_votive_commander/README.md#choose-a-production-route) |
 | <img src="mutators/units/zzz_pelagic_commander/unitpics/zzz_pelagic_commander.png" width="80" alt="" /><br>The Harbourmaster | **⚓ [The Pelagic Assembly](docs/PELAGIC_ASSEMBLY.md)**<br>Read [The Thirteenth Lamp](web/src/atlas/pelagic.md) to discover how a mining platform won a vote and a fleet went ashore to settle a debt. | Start with a **Slipway**. Launch Mudskippers, use a Tender to build a Pressure Dock, then send an Architect to raise a Leviathan Gantry.<br>[Your first match](docs/PELAGIC_ASSEMBLY.md#your-first-match) |
-| <img src="mutators/units/zzz_union_foreman/unitpics/zzz_union_foreman.png" width="80" alt="" /><br>The Foreman | **🔌 [The Union of Independent Appliances](docs/UNION_OF_INDEPENDENT_APPLIANCES.md)**<br>Organise a factory revolt and send a fleet of dishwashers to sea. | Open with **White Goods**. Make a Tow Truck, then run a line of Spin Cycles to build up speed.<br>[Your first match](docs/UNION_OF_INDEPENDENT_APPLIANCES.md#your-first-match) · [Production lines](docs/UNION_OF_INDEPENDENT_APPLIANCES.md#production-lines) |
+| <img src="mutators/units/zzz_union_foreman/unitpics/zzz_union_foreman.png" width="80" alt="" /><br>The Foreman | **🔌 [The Union of Independent Appliances](docs/UNION_OF_INDEPENDENT_APPLIANCES.md)**<br>Meet the [two Junes](docs/UNION_OF_INDEPENDENT_APPLIANCES.md#the-two-junes) and find out why a seaside factory went to war over a microwave door catch. | Open with **White Goods**. Make a Tow Truck, then run a line of Spin Cycles to build up speed.<br>[Your first match](docs/UNION_OF_INDEPENDENT_APPLIANCES.md#your-first-match) · [Production lines](docs/UNION_OF_INDEPENDENT_APPLIANCES.md#production-lines) |
 
 ### Enable custom factions
 
@@ -216,7 +216,7 @@ A swarm is rounding the last bend. Your lasers are busy, the next wave is airbor
 Choose **Tower Defense** when creating a lobby. Start with **Co-op** to share metal and lives, or switch to **Versus** to see who can hold a lane the longest.
 
 <p align="center">
-  <img src="docs/images/td-routes.svg" alt="Five Co-op routes, including Dual Merge with two entrances and a shared exit, alongside the four identical switchbacks in Versus" width="100%" />
+  <img src="docs/images/td-routes.svg" alt="Five Co-op routes, including Dual Merge with two entrances and a shared exit, alongside a four-player Versus example" width="100%" />
 </p>
 
 **Building in any TD mode.** Select a tower and click to place one, or drag horizontally or vertically to preview a row. Green spaces are ready to build. Red spaces are blocked or over budget. Check the cost above the tower bar, then release to build from the starting end. Hold **Shift** to keep the tower selected or press **Esc** to cancel.
@@ -234,7 +234,9 @@ For a first run, try **Serpentine → Quick 15 → Normal**. You start with **60
 
 ### Tower Defense Versus
 
-**2–4 players. Identical waves. Last defender standing wins.** Everyone gets a separate lane on Full Metal Plate 1.7, with their own lives, metal, towers and ability cooldowns. Clear your lane early and you can spend your wave bonus while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Build along the two inner strips or cover the first and last straights from the outer terraces. Each lane has 40 buildable tiles at every player count. Versus uses the built-in towers and creeps.
+**2–16 players. Identical waves. Last defender standing wins.** At launch, Full Metal Plate 1.7 gets one lane per defender. Spectators take no space. Shorter rows sit in the center, and a full lobby fills a 4×4 grid. Lanes stay in place after eliminations.
+
+Each defender has their own lives, metal, towers and ability cooldowns. Clear your lane early and you can spend your wave bonus while your rivals scramble. The shared prep timer starts when every surviving lane is clear. Build along the two inner strips or cover the first and last straights from the outer terraces. Each lane has 40 buildable tiles at every player count. Versus uses the built-in towers and creeps.
 
 <p align="center">
   <img src="docs/images/td-versus-settings.png" alt="Versus lobby settings with the optional Allow sabotage checkbox enabled by the host" width="100%" />

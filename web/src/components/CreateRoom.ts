@@ -11,6 +11,8 @@ import {
   SKYFAIR_UNITS,
   TD_BUILTIN_TOWERS,
   TD_VERSUS_LOCKED_OPTIONS,
+  TD_VERSUS_MIN_PLAYERS,
+  TD_VERSUS_MAX_PLAYERS,
   tdMapForLayout,
   TD_WAVE_PRESETS,
   type BarMapCatalogEntry,
@@ -1048,7 +1050,7 @@ export class CreateRoomView {
       el('p', {
         className: 'td-hero-desc',
         text: versus
-          ? '2–4 players defend their own lanes with separate metal and lives. Survive endless waves to be the last player standing.'
+          ? `${TD_VERSUS_MIN_PLAYERS}–${TD_VERSUS_MAX_PLAYERS} players defend their own lanes with separate metal and lives. Survive endless waves to be the last player standing.`
           : 'Build defenses together. You can change the map in the lobby.',
       }),
       el(

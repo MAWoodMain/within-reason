@@ -7,6 +7,15 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Open any Pelagic unit or building in the Field guide to read how twelve engineers taught a mine to vote.
 - Follow the Harbourmaster to Gannet in seven chapters and look for traces of the landing in the fleet’s field notes.
 
+## 2026-12-29 10:15 UTC — The two Junes and the siege of Lido
+<!-- improvement -->
+- Meet the microwave who outlived her warranty and the one sent to replace her. Read how the Union of Independent Appliances won the right to repair and acquired its first artillery piece.
+- Open Union in the Field guide for stories from the factory floor, the beach and the night shift.
+
+## 2026-12-29 10:05 UTC — Tower Defense Versus for up to 16 players
+<!-- feature -->
+- Play with 2 to 16 defenders. The arena creates one lane per player at the start, so there are no spare tracks. Everyone gets the same route and 40 buildable tiles.
+
 ## 2026-12-29 03:27 UTC — Take the Pelagic Assembly ashore
 <!-- feature -->
 - Enable The Pelagic Assembly under Extra factions and choose The Harbourmaster. Build on the seabed, send Mudskippers across the beach and walk a battleship into an enemy base.
