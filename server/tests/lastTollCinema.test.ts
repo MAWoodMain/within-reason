@@ -6,18 +6,24 @@ const cinemaFixture = `
     local rules={lt_voters=2, lt_votes=0}
     local frame, spectator, replay, muted=1,false,false,true
     local gameOver, menu, commands, reloads=false,"",{},{}
+    local hidden, paused, speed, now=false,false,1,0
     local models, text=0,{}
     UnitDefNames=setmetatable({}, {__index=function(_,key) return {id=key} end})
     local labels, heard, messages, moves, previous={},{},{},{},{name="ta"}
     local function noop() end
     VFS = {Include=function(file) return dofile("mutators/last-toll/"..file) end}
+    VFS.DirList=function() return {} end
+    VFS.FileExists=function() return false end
     Spring = {
       GetGameRulesParam=function(k) return rules[k] end,
       GetGameFrame=function() return frame end,
       GetViewGeometry=function() return 1280,720 end,
       GetConfigInt=function() return muted and 0 or 1 end,
       GetConfigFloat=function() return 1 end,
-      IsGUIHidden=function() return false end,
+      IsGUIHidden=function() return hidden end,
+      GetGameSpeed=function() return speed,speed,paused end,
+      GetTimer=function() return now end,
+      DiffTimers=function(a,b) return a-b end,
       GetSpectatingState=function() return spectator end,
       IsReplay=function() return replay end,
       IsGameOver=function() return gameOver end,
@@ -90,6 +96,7 @@ it('plays nine films, restores cameras and keeps local replays separate from ski
         assert(c.name=="spring" and c.px>=0 and c.px<=maps[m].w and c.pz>=0 and c.pz<=maps[m].h)
         assert(labels["Skip film   0/2"] and labels[math.ceil(seconds-i/2).."s"])
       end
+      assert(not labels["Voice on"])
       assert(models==seconds*2*#s.actors and models>0)
       spectator=true
       draw(frame)
@@ -216,5 +223,183 @@ it('offers a local return only after the engine ends a mission, including on UI 
     finish(3,true,false,"Chobby")
     finish(3,false,true,"")
     finish(4,true,true,"")
+  `);
+});
+
+const voiceFixture = `${cinemaFixture}
+    local voices, stops, active={},{},nil
+    local function path(key) return "sounds/zzz_lt_voice/"..key..".ogg" end
+    VFS.DirList=function(dir,pattern) return {dir..pattern} end
+    VFS.FileExists=function() return true end
+    Spring.PlaySoundFile=function(file,volume,channel)
+      if file:match("%.ogg$") then
+        assert(channel=="ui" and volume>0)
+        assert(not active, "speech overlap: "..tostring(active).." / "..file)
+        voices[#voices+1],active=file,file
+      else
+        heard[#heard+1]=file
+      end
+      return true
+    end
+    Spring.StopSoundByFilename=function(file,channel)
+      assert(channel=="ui" and file==active)
+      stops[#stops+1],active=file,nil
+    end
+    rules.lt_phase,rules.lt_mission,rules.lt_since=1,1,1
+    muted=false
+    loadCinema()
+`;
+
+it('voices the current cut once and stops locally on pause, mute, skip or dismissal', () => {
+  runLuaFixture(`${voiceFixture}
+    draw(1)
+    draw(2)
+    assert(active==path("1_intro_1") and #voices==1)
+    paused=true
+    draw(2)
+    assert(not active and #stops==1)
+    paused=false
+    draw(3)
+    assert(#voices==1)
+    draw(121)
+    assert(active==path("1_intro_2"))
+    click("Voice on")
+    assert(not active and not widget:GetConfigData().voiceOn)
+    draw(211)
+    assert(#voices==2 and #heard==1) -- voice toggle leaves the knock intact
+    click("Voice off")
+    draw(301)
+    assert(active==path("1_intro_4"))
+    click("Skip film   0/2")
+    assert(#messages==1 and messages[1]=="lt:skip")
+    rules.lt_phase,rules.lt_since=2,302
+    draw(302)
+    assert(not active and #voices==3 and labels["FIELD ORDERS"])
+    rules.lt_mid=700
+    draw(700)
+    assert(active==path("1_inset_1"))
+    click("X")
+    assert(not active)
+    WG.ltCinema.toggleLog()
+    draw(701)
+    click("Voice on")
+    draw(702)
+    assert(labels["Voice off"])
+    click("Voice off")
+    draw(703)
+    click("Replay scene")
+    draw(704)
+    assert(active==path("1_inset_1"))
+    draw(795)
+    assert(active==path("1_inset_2"))
+    rules.lt_line,rules.lt_lineframe=1,1000
+    draw(1000)
+    assert(active==path("1_radio_1_1"))
+    draw(1270)
+    assert(active==path("1_radio_1_2"))
+    WG.ltCinema.toggleLog()
+    assert(not active and #messages==1)
+    widget:Shutdown()
+  `);
+});
+
+it('avoids stale lines, silent beats and missing clips while preserving captions and effects', () => {
+  runLuaFixture(`${voiceFixture}
+    replay=true
+    draw(80) -- joined during a line
+    assert(#voices==0)
+    speed=4
+    draw(121)
+    hidden,speed=true,1
+    draw(211)
+    muted,hidden=true,false
+    draw(301)
+    assert(#voices==0)
+    muted=false
+    VFS.FileExists=function(file) return file~=path("1_intro_5") end
+    draw(451)
+    assert(#voices==0)
+    assertCaption(story[1].intro[5][4])
+    draw(571)
+    assert(active==path("1_intro_6"))
+    speed=3
+    draw(572)
+    assert(not active)
+    speed=1
+    rules.lt_mission,rules.lt_phase,rules.lt_since=9,2,600
+    rules.lt_mid,rules.lt_line,rules.lt_lineframe=601,3,2000
+    draw(2000)
+    assert(active==path("9_radio_3_1"))
+    rules.lt_phase,rules.lt_since=3,2010
+    draw(2010)
+    assert(active==path("9_close_1"))
+    local count=#heard
+    draw(2460)
+    draw(2473)
+    draw(2486)
+    assert(not active and #heard==count+3)
+    draw(2550)
+    assert(active==path("9_close_5"))
+    widget:GameOver({0})
+    assert(not active)
+    widget:Shutdown()
+  `);
+});
+
+it('avoids sample overlap on engines where the playing line cannot be stopped', () => {
+  runLuaFixture(`${voiceFixture}
+    Spring.StopSoundByFilename=nil
+    draw(1)
+    assert(active==path("1_intro_1"))
+    now=0.5
+    rules.lt_phase,rules.lt_since,rules.lt_mid=2,1,80
+    draw(80)
+    assert(#voices==1)
+    now,active=4,nil
+    draw(170)
+    assert(active==path("1_inset_2"))
+    widget:Shutdown()
+  `);
+});
+
+it('maps each spoken caption to a distinct clip in all nine missions', () => {
+  runLuaFixture(`${voiceFixture}
+    local seen={}
+    local function check(key,caption)
+      assert(active==path(key) and not seen[key],key)
+      seen[key]=true
+      assertCaption(caption)
+    end
+    for m,s in ipairs(story) do
+      rules.lt_mission,rules.lt_line,rules.lt_mid=m,0,0
+      for _,section in ipairs({"intro","inset","close"}) do
+        rules.lt_phase=section=="intro" and 1 or section=="inset" and 2 or 3
+        -- Enter play after the field recap so the inset can run immediately.
+        local start=frame+300
+        rules.lt_since=start
+        if section=="inset" then
+          rules.lt_mid=start
+          rules.lt_since=start-300
+        end
+        for i,cut in ipairs(s[section]) do
+          draw(start+cut[1]*Game.gameSpeed)
+          if cut[4]:sub(1,1)=="[" then
+            assert(not active)
+          else
+            check(m.."_"..section.."_"..i,cut[4])
+          end
+        end
+        if section=="inset" then
+          for g,group in ipairs(s.radio) do
+            rules.lt_line,rules.lt_lineframe=g,frame+300
+            for j,line in ipairs(group) do
+              draw(frame+300)
+              check(m.."_radio_"..g.."_"..j,line[2])
+            end
+          end
+        end
+      end
+    end
+    widget:Shutdown()
   `);
 });

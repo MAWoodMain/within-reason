@@ -95,6 +95,14 @@ blender --background --factory-startup --python-exit-code 1 --python docs/images
 - **Show consequences before committing.** In the mockup the first cable is already down. The east ring, Jack and raid countdown compete for attention, so dim the west tick. Entering the ring enables *Connect*. Show the remaining energy bonus before the click. Once connected, replace the cable instruction with *Reverse feed at the switch* and move the marker there.
 - **Keep both players in control.** The intro runs during a protected opening with orders locked. All active players can vote to skip, or the film ends on its fixed frame. Restore the local camera and give the same recap either way. [Mid-battle insets](ORDER_CAMPAIGN_MISSIONS.md#mid-mission-cutscenes) are individually dismissible, never pause play, and leave input untouched. Use captioned storyboard panels for shots that need faces or interiors. Do not depend on a second live camera or recorded voices. Respect unit sound settings and avoid doubling the [existing bell cues](../mutators/units/zzz_votive_commander/luaui/widgets/zzz_votive_bell.lua).
 
+### Dialogue and voice cues
+
+The [dialogue script](../mutators/last-toll/luarules/configs/zzz_lt_story.lua) supplies both the captions and the duty log. A mission with packaged voice clips shows **Voice on** or **Voice off** during the opening and in the log. This preference is local. Players still get captions when a clip is absent, when unit sounds are off or when playing at accelerated speed. On engines without sample stopping, a line already playing can finish after a skip or mute.
+
+Put individual Ogg Vorbis clips under `mutators/last-toll/sounds/zzz_lt_voice/`. Number each mission, cut and radio group from one. For example, Pip’s opening line is `1_intro_1.ogg`, the first inset is `1_inset_1.ogg`, and the second line in the first radio exchange is `1_radio_1_2.ogg`. Closing clips use `1_close_1.ogg` and so on. The three taps in the finale are a sound cue with no speech. Field orders are text recaps.
+
+Keep each recording at least 0.15 seconds shorter than its caption. Each film cut lasts until the next timestamp or the sequence end in [timing](../mutators/last-toll/luarules/configs/zzz_lt_timing.lua). Insets end at `insetSeconds`. Radio lines last two seconds plus one second per 15 bytes, capped at nine seconds. Recheck recordings whenever captions change.
+
 ## The Assessor’s forces
 
 Use **custom campaign AI** for Cortex. A synced Lua mission director selects when a group arrives, its budget and its orders. A separate squad controller runs tactics on the server-created hostile NullAI team. Use ordinary Cortex combat units wherever practical. The [MOBA bots](../mutators/moba-rift/luarules/gadgets/zzz_moba_bot_ai.lua) and [matchup driver](../scripts/normal-campaign.lua) offer examples of unit orders and sight checks.

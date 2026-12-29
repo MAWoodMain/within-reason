@@ -40,10 +40,10 @@ local function at(seq, seconds, length)
         local start = seq[i][1]
         if start<=seconds then
             local finish = seq[i+1] and seq[i+1][1] or length
-            return seq[i], min(1,(seconds-start)/(finish-start))
+            return seq[i], min(1,(seconds-start)/(finish-start)), i, finish-start
         end
     end
-    return seq[1],0
+    return seq[1],0,1,length
 end
 
 local saved
@@ -114,6 +114,26 @@ local function audio(cut, age)
     end
 end
 
+-- Use samples, never BAR's shared music stream. Recoil versions without
+-- StopSoundByFilename have to let a sample finish even after a skip or mute.
+local voiceOn, lastLine, sample = true, nil, nil
+local voiceMissions = {}
+local sampleStart, sampleLength
+local function stopVoice()
+    if sample and Spring.StopSoundByFilename then
+        Spring.StopSoundByFilename(sample,"ui")
+        sample=nil
+    end
+end
+
+function widget:GetConfigData()
+    return {voiceOn=voiceOn}
+end
+
+function widget:SetConfigData(data)
+    voiceOn=data.voiceOn~=false
+end
+
 local width,height,scale
 local buttons, page, open = {},1,false
 local phase, pending, playing, lineSeen, midSeen, voted = 0,{},nil,0,false,false
@@ -122,6 +142,7 @@ local phase, pending, playing, lineSeen, midSeen, voted = 0,{},nil,0,false,false
 local finished, leaving, dismissed = false, false, false
 function widget:GameOver()
     finished = true
+    stopVoice()
 end
 
 local function gameOver()
@@ -154,6 +175,7 @@ end
 
 local function toggle()
     open = not open
+    if open then stopVoice() end
     page, buttons = 1,{}
 end
 
@@ -174,7 +196,11 @@ function widget:MousePress(x,y,button)
     elseif key=="skip" and mayVote() and not voted then
         Spring.SendLuaRulesMsg("lt:skip")
         voted=true
+    elseif key=="voice" then
+        voiceOn=not voiceOn
+        if not voiceOn then stopVoice() end
     elseif key=="dismiss" then
+        stopVoice()
         playing=nil
     elseif key=="close" then
         toggle()
@@ -186,7 +212,7 @@ function widget:MousePress(x,y,button)
         toggle()
         local story=stories[rule("mission")]
         table.insert(pending,1,{sequence=story.inset, duration=story.insetSeconds, manual=true})
-        playing,lastCue=nil,nil
+        playing,lastCue,lastLine=nil,nil,nil
     end
     buttons={}
     return true
@@ -217,12 +243,13 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+    stopVoice()
     restore()
     WG.ltCinema=nil
 end
 
-local function voice(speaker,line)
-    pending[#pending+1]={speaker=speaker,line=line,duration=min(9,2+#line/15)}
+local function queueLine(speaker,line,clip)
+    pending[#pending+1]={speaker=speaker,line=line,duration=min(9,2+#line/15),clip=clip}
 end
 
 local function danger(frame)
@@ -246,7 +273,9 @@ local function field(story,frame,elapsed)
         -- even when the client only observes the second counter value.
         if frame-rule("lineframe")<=fps then
             for i=lineSeen+1,min(group,#story.radio) do
-                for _,line in ipairs(story.radio[i]) do voice(line[1],line[2]) end
+                for j,line in ipairs(story.radio[i]) do
+                    queueLine(line[1],line[2],"radio_"..i.."_"..j)
+                end
             end
         end
         lineSeen=group
@@ -267,19 +296,83 @@ local function field(story,frame,elapsed)
     end
 end
 
+-- Pick only the current subtitle. A seek, a late join or a muted line
+-- must never build up a second queue of speech behind the picture.
+local function dialogue(m,story,t)
+    local seq,kind,length
+    if phase==1 then
+        seq,kind,length=story.intro,"intro",timing[m].intro
+    elseif phase==3 then
+        seq,kind,length=story.close,"close",timing[m].victory
+    elseif phase==2 and playing and not open then
+        t=t-playing.start
+        if playing.clip then return playing,t,playing.duration,playing.clip end
+        seq,kind,length=playing.sequence,"inset",playing.duration
+    end
+    if not seq or t>=length then return end
+    local cut,_,index,duration=at(seq,t,length)
+    if m==9 and kind=="close" and cut[5]=="taps" then return end
+    return cut,t-cut[1],duration,kind.."_"..index
+end
+
+local function updateVoice(m,story,t)
+    if not voiceMissions[m] then stopVoice() return end
+    if open then return end
+    local line,age,duration,clip=dialogue(m,story,t)
+    if line~=lastLine then
+        stopVoice()
+        lastLine=nil
+    end
+    if not line then return end
+    local wanted,speed,paused=Spring.GetGameSpeed()
+    if not voiceOn or paused or wanted>1.05 or speed>1.05 or gameOver()
+        or not showing() or Spring.GetConfigInt("snd_unitsound",1)==0 then
+        stopVoice()
+        return
+    end
+    if lastLine or age>0.45 then return end
+    -- Older engines have no sample stop API. Clips are trimmed to the
+    -- subtitle slot with a short tail, allowing for render frame jitter.
+    if sample and Spring.DiffTimers(Spring.GetTimer(),sampleStart)<sampleLength then return end
+    lastLine=line
+    local path="sounds/zzz_lt_voice/"..m.."_"..clip..".ogg"
+    if VFS.FileExists(path) and Spring.PlaySoundFile(path,1,"ui") then
+        sample=path
+        sampleStart,sampleLength=Spring.GetTimer(),duration-0.08
+    end
+end
+
+local previousFrame
 function widget:Update()
     local m,frame = rule("mission"),Spring.GetGameFrame()
     local story=stories[m]
-    if frame<=0 or not story then restore() return end
+    if previousFrame and frame<previousFrame then
+        -- Replay seeks can rewind a camera move or a queued radio exchange.
+        stopVoice()
+        phase, lastLine, finished=0,nil,false
+    end
+    previousFrame=frame
+    if frame<=0 or not story then stopVoice() restore() return end
+    if voiceMissions[m]==nil then
+        voiceMissions[m]=#VFS.DirList("sounds/zzz_lt_voice/",m.."_*.ogg")>0
+    end
     local elapsed = max(0,(frame-rule("since"))/fps)
     if phase~=rule("phase") then
         phase=rule("phase")
         open, playing, pending, buttons, lastCue = false,nil,{},{},nil
         lineSeen, midSeen, voted = 0,false,false
-        if phase==2 and elapsed<1 then voice("Field orders",story.recap) end
+        if phase==2 then
+            if elapsed<1 then
+                queueLine("Field orders",story.recap)
+            else
+                -- A fresh widget can join exactly as a new exchange begins.
+                lineSeen=max(0,rule("line")-1)
+            end
+        end
     end
     if phase==1 and showing() then fly(m,elapsed) else restore() end
     if phase==2 then field(story,frame,elapsed) end
+    updateVoice(m,story,elapsed)
 end
 
 local function rect(x,y,w,h,color)
@@ -364,6 +457,9 @@ local function film(m,story,t)
     label(string.upper(speaker),tx,155*s,18*s,brass,"",tw)
     caption(line,tx,111*s,26*s,tw,3)
     local status = math.ceil(max(0,length-t)).."s"
+    if intro and voiceMissions[m] then
+        button("voice",voiceOn and "Voice on" or "Voice off",left+w-300*s,12*s,113*s)
+    end
     if intro and mayVote() then
         local text = (voted and "Voted" or "Skip film").."   "..rule("votes").."/"..rule("voters")
         button("skip",text,left+w-173*s,12*s,173*s)
@@ -407,6 +503,9 @@ local function log(story)
     local pages=math.ceil(#rows/5)
     page=min(page,pages)
     label("DUTY LOG    /    "..page.." OF "..pages,x+15*s,y+h-36*s,17*s,brass)
+    if voiceMissions[rule("mission")] then
+        button("voice",voiceOn and "Voice on" or "Voice off",x+w-210*s,y+h-46*s,113*s)
+    end
     button("close","Close",x+w-85*s,y+h-46*s,71*s)
     local last=#rows-5*(page-1)
     local first=max(1,last-4)
