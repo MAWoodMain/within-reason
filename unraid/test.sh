@@ -6,7 +6,7 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export root
 export PATH="$root:$PATH"
-cp probe.js create.jq discover.jq "$root"
+cp probe.js preflight.sh create.jq discover.jq "$root"
 for file in worker instance; do
 sed -e 's|/var/run/|./|g;s|/boot/config/plugins/|./|g;s|/var/local/emhttp/var.ini|./array|g;s|/usr/local/emhttp/webGui/scripts/notify|echo|g' "$file" > "$root/$file"
 done
@@ -21,6 +21,10 @@ cat > docker <<'MOCK'
 #!/bin/bash
 echo "$*" >> actions
 case "$*" in
+  'run '*)
+    [[ "$*" == *"--network none --read-only"* && "$*" == *"--tmpfs /data:size=64m"* && "$*" == *"sha256:$digest 480 /bin/sh -s" ]] || exit 1
+    cmp - preflight.sh || exit 1
+    exit "${trialFail-0}";;
   'pull '*)
     echo 'abcdef123456: Pulling fs layer'
     echo 'sentinel: private registry output'
@@ -49,6 +53,7 @@ case "$*" in
   'inspect -f {{.Name}}'*) echo /within-reason-previous;;
   'inspect -f {{.Image}}'*) echo "sha256:$digest";;
   'exec -i '*status*) echo "${info-0 0 0 0}";;
+  'exec -i '*verify*) if [[ -n ${capture-} ]]; then cp "$capture/status" verify-status; fi;;
   'exec -i '*lock*) exit "${refuse-0}";;
   'rename original within-reason') exit "${renameFail-0}";;
   'start original') exit 0;;
@@ -113,7 +118,12 @@ pullFail=1 "${manual[@]}"
 [[ $(sed -n '4p' "$state/status") == error ]]
 if grep -q sentinel "$state/status"; then exit 1; fi
 protocol=0 bash worker
-refuse=2 bash worker
+if grep -q '^run ' actions; then exit 1; fi
+trialFail=1 "${manual[@]}"
+grep -q 'Startup test failed' "$state/status"
+bash worker
+[[ $(grep -c '^run ' actions) == 1 ]]
+refuse=2 "${manual[@]}"
 grep -q 'Server deferred maintenance' "$state/status"
 refuse=124 bash worker
 grep -q 'Maintenance check timed out' "$state/status"
@@ -128,13 +138,15 @@ grep -q 'Monitoring only' "$state/status"
 if grep -q '^stop' actions; then exit 1; fi
 echo 'MODE="auto"' > "$cfg"
 before=$(date +%s)
-"${manual[@]}"
+capture=$state "${manual[@]}"
+[[ $(sed -n '4p' verify-status) == verify && $(sed -n '6p' verify-status) == 180 ]]
 # Even after a full create timeout, preserve the startup maintenance window.
 jq -e --argjson before "$before" '
   .Env | any(startswith("WR_UPDATE_UNTIL=") and
-    ((split("=")[1] | tonumber) >= ($before + 120 + 240) * 1000))' payload
+    ((split("=")[1] | tonumber) >= ($before + 120 + 180 + 240) * 1000))' payload
 jq -e '.NetworkingConfig.EndpointsConfig.br0.IPAMConfig.IPv4Address=="192.168.50.30" and .HostConfig.Binds==["/mnt/storage:/data"] and .Env[0]=="EXTRA=abc" and (.Env|length)==2' payload
 grep '^rm original' actions
+[[ $(grep -c '^run ' actions) == 2 ]]
 [[ $(sed -n '4p' "$state/status") == success ]]
 echo "original $(($(date +%s)-360)) $(date +%s)" > "within-reason-updater/$key/empty"
 protocol=0 next=0 bash worker

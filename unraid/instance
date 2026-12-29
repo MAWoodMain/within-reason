@@ -121,21 +121,50 @@ if [[ $protocol != 1 ]] && (( rooms || now-since < idle )); then
   finish wait 'Waiting for consecutive empty lobby checks' 'Legacy servers need an empty lobby for the full quiet period.'
 fi
 
+nextProtocol=$(docker image inspect -f '{{index .Config.Labels "me.mawood.within-reason.maintenance"}}' "$target")
+# Start the official image once with temporary storage before taking the
+# live server offline. Cold reads can take minutes on busy Unraid arrays.
+# Keep this separate from the live container configuration and lock window.
+if [[ -z $suffix && $nextProtocol == 1 ]]; then
+  read -r trial_image trial_time trial_state 2>/dev/null < "$state/trial" || trial_time=0
+  trial_now=$(date +%s)
+  if [[ ${trial_image:-} != "$target" ]] || (( trial_time > trial_now || trial_now-trial_time >= 600 )) ||
+      [[ ${trial_state:-} != ready && ${4:-} == check-now ]]; then
+    status trial 'Testing the new image' 'The live server stays online. Start a separate copy with temporary data, then recheck the lobby before switching.' 600
+    if ! timeout 600 docker run --rm --pull never --network none --read-only \
+          --cap-drop ALL --security-opt no-new-privileges --no-healthcheck \
+          --tmpfs /data:size=64m --tmpfs /tmp:size=32m --pids-limit 128 \
+          --name "wr-trial-${key:0:12}-previous" --entrypoint /usr/bin/timeout -i \
+          "$target" 480 /bin/sh -s < preflight.sh >/dev/null 2>&1; then
+      echo "$target $(date +%s) failed" > "$state/trial"
+      finish error 'Startup test failed' 'The running server is unchanged. Check Docker storage and the image. Retry manually or wait ten minutes.'
+    fi
+    echo "$target $(date +%s) ready" > "$state/trial"
+  elif [[ ${trial_state:-} != ready ]]; then
+    finish error 'Startup test failed' 'The server stays online. Retry manually or wait ten minutes from the failed test.'
+  fi
+fi
+
 # Allow slow Docker storage without consuming the replacement's startup lock.
 create_timeout=120
+# Allow for stopping and starting on busy storage. The server independently
+# caps the initial admission lock to 240 seconds from application startup.
+startup_allowance=180
+verify_timeout=180
 # Stream the configuration to Docker over stdin. It contains secrets.
 create_body() {
   { docker container inspect "$id" && docker image inspect "$old" && docker image inspect "$target"; } |
-    jq -sce --arg image "$image" --arg until "$(( ($(date +%s)+create_timeout+240)*1000 ))" -f create.jq
+    jq -sce --arg image "$image" --arg until "$(( ($(date +%s)+create_timeout+startup_allowance+240)*1000 ))" -f create.jq
 }
+deploy_begin=$SECONDS
 body=$(create_body) || finish error 'Unsupported container configuration or protocol downgrade' 'Check the container settings and image compatibility.'
 # Compare the live endpoint after Docker has allocated it. Do not keep the
 # full create request (including secrets) around for the health check.
 network=$(printf '%s' "$body" | jq -c '{net:.HostConfig.NetworkMode, hosts:.HostConfig.ExtraHosts,
   ep:.NetworkingConfig.EndpointsConfig[.HostConfig.NetworkMode]}')
-nextProtocol=$(docker image inspect -f '{{index .Config.Labels "me.mawood.within-reason.maintenance"}}' "$target")
 verify() {
   healthy "$candidate" || return 1
+  status verify 'Checking network and lobby readiness' 'Docker is healthy. Confirm network settings, the server API and maintenance status.' "$verify_timeout" "$verify_start"
   docker container inspect "$candidate" | jq -e --argjson expected "$network" '
     .[0] as $c | $c.NetworkSettings.Networks[$expected.net] as $ep |
     $c.HostConfig.NetworkMode == $expected.net and
@@ -167,6 +196,7 @@ else
 fi
 
 candidate=''
+safe_until=0
 rollback() {
   trap - EXIT
   set +e
@@ -174,11 +204,13 @@ rollback() {
   status rollback "Restoring the previous server after a failure at $failed_phase" 'Check the original container name and server health before reporting recovery.'
   echo "$target" > "$flash/$quarantine"
   if [[ $candidate =~ ^[a-f0-9]{64}$ ]]; then
-    # A pre-protocol build can accept players as soon as it starts. Never
+    # A legacy build or an expired startup lock can admit players. Never
     # force-remove it if there is a lobby or we cannot establish inactivity.
-    if [[ $nextProtocol != 1 && $(docker inspect -f '{{.State.Running}}' "$candidate") != false ]] &&
-       ! probe "$candidate" bootstrap; then
-      status error 'Unconfirmed legacy replacement' 'Inspect both containers. Do not start a second copy.'
+    local guard=bootstrap
+    if [[ $nextProtocol == 1 ]]; then guard=lock; fi
+    if [[ ( $nextProtocol != 1 || $SECONDS -ge $safe_until ) && $(docker inspect -f '{{.State.Running}}' "$candidate") != false ]] &&
+       ! probe "$candidate" "$guard"; then
+      status error 'Unconfirmed replacement' 'Inspect both containers. Do not start a second copy.'
       notify alert 'Within Reason needs review. Cannot prove replacement idle.'
       exit 1
     fi
@@ -223,11 +255,18 @@ candidate=$(printf '%s' "$body" | curl --max-time "$create_timeout" -fsS --unix-
 unset body
 [[ $(docker inspect -f '{{.Image}}' "$candidate") == "$target" ]]
 status start 'Starting the replacement' 'Check network settings, Docker health and lobby readiness.'
+# Leave a margin before automatic admission can reopen. If Docker stalls
+# beyond it, require a fresh lock for protocol-aware rollback.
+if (( SECONDS - deploy_begin < startup_allowance + create_timeout )); then
+  safe_until=$((SECONDS + 220))
+fi
 docker start "$candidate" >/dev/null
-status verify 'Validating replacement' 'Confirm health twice before reopening the lobby. Failed validation triggers rollback.' 120
-deadline=$((SECONDS + 120))
+verify_start=$(date +%s)
+deadline=$((SECONDS + verify_timeout))
+status verify 'Waiting for Docker health' 'The lobby stays closed during startup. Failed checks trigger rollback.' "$verify_timeout" "$verify_start"
 while (( SECONDS < deadline )); do
   if verify; then
+    status verify 'First health check passed' 'Repeat the checks after five seconds before reopening the lobby.' "$verify_timeout" "$verify_start"
     sleep 5
     verify || exit 1
     trap - EXIT TERM INT

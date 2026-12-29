@@ -12,8 +12,8 @@ $wrEscape = static fn($value) => htmlspecialchars($value, ENT_QUOTES | ENT_SUBST
 $wrCsrf = $var['csrf_token'] ?? (@parse_ini_file('/var/local/emhttp/var.ini', false, INI_SCANNER_RAW)['csrf_token'] ?? '');
 $wrNow = time();
 $wrScan = @filemtime("$wrRoot/inventory");
-$wrSteps = ['Registry', 'Activity check', 'Replace', 'Verify', 'Ready'];
-$wrStages = ['scan'=>0, 'pull'=>0, 'wait'=>1, 'lock'=>1, 'stop'=>2, 'create'=>2, 'start'=>2, 'verify'=>3, 'success'=>4];
+$wrSteps = ['Registry', 'Safety checks', 'Replace', 'Verify', 'Ready'];
+$wrStages = ['scan'=>0, 'pull'=>0, 'trial'=>1, 'wait'=>1, 'lock'=>1, 'stop'=>2, 'create'=>2, 'start'=>2, 'verify'=>3, 'success'=>4];
 ?>
 <style>
 #wr-updater {max-width:74em}
@@ -45,7 +45,7 @@ $wrStages = ['scan'=>0, 'pull'=>0, 'wait'=>1, 'lock'=>1, 'stop'=>2, 'create'=>2,
 <button type="button" id="wr-refresh">Refresh status</button>
 </div>
 <p id="wr-changed" hidden>Containers or settings changed. Save any edits and reload to see the new configuration.</p>
-<p>Docker scans run every minute. Registry checks run every five minutes. An empty server can switch immediately. Idle rooms and older servers must wait for the quiet period.</p>
+<p>Docker scans run every minute. Registry checks run every five minutes. The official image starts a test copy before switching an empty server. Idle rooms and older servers must wait for the quiet period.</p>
 <form method="POST" action="/update.php" target="progressFrame">
 <input type="hidden" name="#file" value="within-reason-updater/within-reason-updater.cfg">
 <?php foreach ($wrRows as $wrRow):
@@ -68,7 +68,7 @@ $wrStages = ['scan'=>0, 'pull'=>0, 'wait'=>1, 'lock'=>1, 'stop'=>2, 'create'=>2,
   $wrChecked = (int)@file_get_contents("$wrState/checked");
   $wrTitle = $wrStatus[1] ?? 'Waiting for the first check';
   $wrAlert = in_array($wrPhase, ['error','rollback'], true) || preg_match('/failed|interrupted|quarantined|rollback/i', $wrTitle);
-  $wrActive = in_array($wrPhase, ['pull','lock','stop','create','start','verify','rollback'], true);
+  $wrActive = in_array($wrPhase, ['pull','trial','lock','stop','create','start','verify','rollback'], true);
   $wrStopped = $wrRun === 'stopped' && !$wrBusy && !($wrPhase === 'success' && $wrStart >= $wrScan);
   $wrEnabled = in_array($wrMode, ['auto','monitor'], true);
   $wrTriggerable = $wrEnabled && !$wrBusy && $wrRun === 'running';
