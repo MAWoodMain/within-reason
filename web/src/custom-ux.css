@@ -889,6 +889,7 @@
 
 /* Host modes, with a non-color underline on aria-selected. */
 .segmented-tabs.host-mode-tabs {
+  container-type: inline-size;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
@@ -1009,9 +1010,16 @@
   white-space: normal;
 }
 
+@container (max-width: 40rem) {
+  .host-mode-tabs [role='tab']:not([data-host-mode-tab='resume']) {
+    flex-direction: column;
+    gap: 0.2rem;
+    padding-block: 0.5rem;
+  }
+}
+
 @media (max-width: 395px) {
   .host-mode-tabs [role='tab'] {
-    flex-wrap: wrap;
     padding-inline: 0.15rem;
     font-size: 0.81rem;
     letter-spacing: 0.04em;
@@ -1026,9 +1034,10 @@
   flex: none;
   padding: 0.08rem 0.34rem;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(43, 134, 255, 0.45);
-  background: rgba(43, 134, 255, 0.16);
-  color: #bfdbfe;
+  border: 1px solid var(--border-control);
+  background: var(--muted-bg);
+  color: #c9d9f2;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 0.64rem;
   font-weight: 700;
@@ -1809,12 +1818,6 @@
 
 .host-mode-tabs .host-tab-td[aria-selected='true']::after {
   border-block-end-color: var(--td-teal);
-}
-
-.host-tab-td .host-tab-badge {
-  border-color: var(--td-teal-border);
-  background: var(--td-teal-tint);
-  color: #99f6e4;
 }
 
 /* TD Host Form */

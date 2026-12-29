@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 00:15 UTC — Clearer lobby badges
+<!-- improvement -->
+- Every option in Create lobby now has a matching badge. Hell Raptors, Glasswake and Scavenger Siege all show PvE, and badges sit below game names on smaller screens.
+
 ## 2026-12-28 23:49 UTC — Familiar building order for extra factions
 <!-- fix -->
 - The classic build menu now puts Dust Column and Order buildings in the same relative order as their vanilla equivalents. The categorized grid keeps its existing layout.
