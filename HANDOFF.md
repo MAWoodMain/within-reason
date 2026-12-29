@@ -6,7 +6,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 ## Current State
 
-- The [web lobby](README.md) supports Standard, Co-op and Versus Tower Defense, MOBA and replay resume. Preparing rooms share a configurable pool of dedicated servers. Occupied lobbies warn after 25 idle minutes and close after 30 outside gameplay.
+- The [web lobby](README.md#-seven-ways-to-play) supports Standard, Hell Raptors, Glasswake, Scavenger Siege, Co-op and Versus Tower Defense, MOBA and replay resume. The [special features table](README.md#special-features) links to player instructions for custom factions, Tier Start, map planning and other tools. Preparing rooms share a configurable pool of dedicated servers. Occupied lobbies warn after 25 idle minutes and close after 30 outside gameplay.
 - Online players sign in by email. **Can host** and **Admin** are independent grants. See [account setup](docs/UNRAID_DEPLOY.md#player-accounts-and-email-sign-in) and [privacy notices](docs/PRIVACY_NOTICES.md).
 - Players can use the lightweight launcher or [Desktop](docs/DESKTOP.md) on Windows and Linux. Desktop also supports offline skirmishes, Tower Defense, LAN duels and local replay playback. Website releases support [signed updates](docs/DESKTOP_UPDATES.md).
 - The archive defaults to a 10 GiB rolling budget. Logs, scripts and feedback expire after 90 days even on pinned matches. [Account deletion](docs/REPLAY_ACCOUNT_DELETION.md) can mask or quarantine linked recordings. SQLite gameplay metrics survive ordinary archive eviction.
@@ -41,6 +41,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
    - **Lighter subagents (`flash` / `flash_lite`):** Bounded codebase/log reading, `.sdfz` fixture inspection, unit/integration test runs, UI/boilerplate implementation once interfaces are specified.
 3. **Clean Checkpoints:**
    - Commit at the end of every completed task (small, passing commits).
+   - [ ] Follow the [documentation checklist](AGENTS.md#documentation-checklist) for every addition or change. Update both README tables and their linked sections wherever affected.
    - Prepend a plain-English, minute-timestamped UTC entry (`## YYYY-MM-DD HH:MM UTC — <Title>`) to `CHANGELOG.md` for every player-visible change (verified by `npm test`).
    - Append a brief, high-level timestamped entry (`YYYY-MM-DD HH:MM UTC`) to `docs/DEV_NOTEBOOK.md` at the end of every milestone (or whenever a significant technical problem is solved).
    - Update `Current State` in this `HANDOFF.md` before finishing a session or milestone.
