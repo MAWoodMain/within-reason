@@ -3,7 +3,7 @@
   "kind": "mode",
   "name": "Hell Raptors",
   "shortName": "BYAR",
-  "version": "siege-v1",
+  "version": "siege-v2",
   "mutator": "WithinReasonHellRaptors",
   "description": "Defend the western front solo or with allies. Survive the Raptor waves, call in support and defeat every queen.",
   "units": []

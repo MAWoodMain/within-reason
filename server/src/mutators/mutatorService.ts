@@ -6,6 +6,8 @@ import {
   GAME_MODES,
   isUnitEnabledForMode,
   LAST_TOLL_COMMANDER_ID,
+  TIER_START_CUSTOM_T3_UNITS,
+  TIER_START_REQUIRED_T4_UNITS,
   type BarMutatorCatalogEntry,
   type BarMutatorUnitSummary,
   type CustomGameMode,
@@ -284,7 +286,10 @@ return config
     }
     const requested = extraCustomUnitIds ?? [];
     const units = gameMode === 'lasttoll' ? [LAST_TOLL_COMMANDER_ID, ...requested] : requested;
-    const unitIndex = units.length ? this.units.buildUnitIndex(packs) : undefined;
+    // Siege economy is part of the base pack. Keep host selections limited to
+    // faction commanders and keep the base archive addressable by pack ID.
+    const economy = gameMode === 'siege' ? [...TIER_START_CUSTOM_T3_UNITS, ...TIER_START_REQUIRED_T4_UNITS] : [];
+    const unitIndex = units.length || economy.length ? this.units.buildUnitIndex(packs) : undefined;
     const sortedExtraUnitIds = unitIndex ? validateIndexedUnits(units, gameMode, unitIndex) : [];
 
     let archiveId: string;
@@ -315,7 +320,8 @@ return config
     }
 
     if (unitIndex) {
-      const resolvedExtraUnits = sortedExtraUnitIds.map(
+      const builtInIds = validateIndexedUnits(economy, 'standard', unitIndex);
+      const resolvedExtraUnits = [...builtInIds, ...sortedExtraUnitIds].map(
         (id) => unitIndex.get(id)!,
       );
       appendResolvedUnitEntries(
@@ -340,6 +346,15 @@ return config
     }
 
     const context = `mode pack "${modePack.id}"`;
+    if (gameMode === 'siege' && customized) {
+      // Reuse the faction builder registry for Apex and advanced economy.
+      // Don't ship the gadget that places a starting base.
+      const dir = this.units.resolveFeatureDir(TIER_START_FEATURE_ID);
+      const registry = dir && collectSafeFeatureFiles(dir, TIER_START_FEATURE_ID)
+        .find(file => file.path === 'luarules/configs/zzz_tier_start_config.lua');
+      if (!registry) throw new Error('Missing faction builder registry for Hell Raptors');
+      this.appendFeatures(entriesMap, [{ id: TIER_START_FEATURE_ID, files: [registry] }], context);
+    }
     if (gameMode === 'scav') {
       // The gadget only activates when the launch plan sets zzz_tier_start_tier.
       this.appendFeatureIfAvailable(entriesMap, TIER_START_FEATURE_ID, context);

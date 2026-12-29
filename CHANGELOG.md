@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 14:47 UTC — A tougher Hell Raptors defense
+<!-- balance -->
+- New lobbies start on Normal with eight minutes to prepare for triple-size waves and 12 Epic queens. Easy now has eight queens. Hard and Insane bring larger waves and double Raptor health.
+- Every faction can build T3 and T4 economy buildings with advanced constructors. The Apex Construction Mech is available from experimental factories.
+- Turn on Conversion only in Match settings to disable metal extractors. Build power and converters early to keep the metal flowing.
+
 ## 2026-12-29 11:41 UTC — A clearer story and a way back from Last Toll
 <!-- fix -->
 - After victory or defeat, choose Return to lobby. The final scene now closes when its timer ends, and each co-op player can leave separately.

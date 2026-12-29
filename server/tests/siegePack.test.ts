@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CUSTOM_FACTIONS, SIEGE_MODE_PACK_ID, type LaunchPayload, type RoomState } from '@within-reason/shared';
+import {
+  CUSTOM_FACTIONS, SIEGE_MODE_PACK_ID, TIER_START_CUSTOM_T3_UNITS, TIER_START_REQUIRED_T4_UNITS,
+  type LaunchPayload, type RoomState,
+} from '@within-reason/shared';
 
 import { createServerApp } from '../src/index.js';
 import { MutatorService } from '../src/mutators/index.js';
@@ -20,7 +23,7 @@ describe('Hell Raptors mode pack', () => {
     fs.rmSync(cacheDir, { recursive: true, force: true });
   });
 
-  it('builds identical archives across rooms with the stock roster, HUD and telemetry', () => {
+  it('builds identical archives across rooms with T3 and T4 economy, HUD and telemetry', () => {
     const build = (room: string) => new MutatorService({ cacheDir: path.join(cacheDir, room) })
       .buildModeArchiveForGameType(SIEGE_MODE_PACK_ID, gameType, room, [], 'siege');
     const first = build('a');
@@ -35,7 +38,15 @@ describe('Hell Raptors mode pack', () => {
       'luarules/gadgets/zzz_wr_telemetry.lua',
       'luaui/widgets/gui_wr_bug_report.lua',
     ]));
-    expect(files.some(file => file.startsWith('units/') || file === 'pack.json')).toBe(false);
+    expect(files.filter(file => file.startsWith('units/')).sort()).toEqual(
+      [...TIER_START_CUSTOM_T3_UNITS, ...TIER_START_REQUIRED_T4_UNITS].map(id => `units/${id}.lua`).sort(),
+    );
+    expect(files).toContain('luarules/gadgets/zzz_mutator_buildoptions.lua');
+    expect(files).not.toContain('pack.json');
+    expect(files).not.toContain('luarules/gadgets/zzz_tier_start.lua');
+    const rebuilt = new MutatorService({ cacheDir }).buildPackForGameType(SIEGE_MODE_PACK_ID, gameType, 'c');
+    expect(rebuilt.spec.id).toBe(SIEGE_MODE_PACK_ID);
+    expect(rebuilt.spec.sha256).toBe(first.spec.sha256);
     const info = execFileSync('unzip', ['-p', first.archivePath, 'modinfo.lua'], { encoding: 'utf8' });
     expect(info).toContain(gameType);
     expect(info).toContain('shortName = "BYAR"');

@@ -647,8 +647,9 @@ describe('RoomBrowserView', () => {
     const siegeTab = () => rootNode.querySelector('[data-host-mode-tab="siege"]')!;
     siegeTab().click();
     expect(siegeTab().attrs['aria-selected']).toBe('true');
-    expect(rootNode.querySelector('[data-siege-preset="easy"]')!.attrs['aria-pressed']).toBe('true');
-    expect(rootNode.querySelector('[data-siege-option="siege_queens"]')!.value).toBe('3');
+    expect(rootNode.querySelector('[data-siege-preset="normal"]')!.attrs['aria-pressed']).toBe('true');
+    expect(rootNode.querySelector('[data-siege-option="siege_queens"]')!.value).toBe('12');
+    expect(rootNode.querySelector('[data-siege-option="siege_grace"]')!.value).toBe('8');
     rootNode.querySelector('[data-siege-preset="hard"]')!.click();
     const queens = rootNode.querySelector('[data-siege-option="siege_queens"]')!;
     queens.value = '17';
