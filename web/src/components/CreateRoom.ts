@@ -12,6 +12,8 @@ import {
   SKYFAIR_UNITS,
   TD_BUILTIN_TOWERS,
   TD_VERSUS_LOCKED_OPTIONS,
+  TD_VERSUS_MIN_PLAYERS,
+  TD_VERSUS_MAX_PLAYERS,
   tdMapForLayout,
   TD_WAVE_PRESETS,
   type BarMapCatalogEntry,
@@ -1025,7 +1027,7 @@ export class CreateRoomView {
       kicker: `${tdMapForLayout(layoutId).name}  /  ${modeName}`,
       title: skyfair ? 'Skyfair' : gameModeNames.td,
       description: versus
-        ? '2–4 players defend their own lanes with separate metal and lives. Survive endless waves to be the last player standing.'
+        ? `${TD_VERSUS_MIN_PLAYERS}–${TD_VERSUS_MAX_PLAYERS} players defend their own lanes with separate metal and lives. Survive endless waves to be the last player standing.`
         : skyfair
           ? 'Stop the clockwork parade. Watch for smaller floats when the Grand Whale bursts.'
           : 'Share metal and lives to build defenses together. You can change the map in the lobby.',

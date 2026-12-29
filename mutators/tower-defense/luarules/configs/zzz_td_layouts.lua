@@ -1,4 +1,4 @@
--- Pure, dependency-free Lua 5.1 TD arena layouts (28x20 grid, 160 elmo tiles = 4480x3200 elmos).
+-- Pure, dependency-free Lua 5.1 TD arena layouts (Co-op: 28x20 grid, 160 elmo tiles = 4480x3200 elmos).
 -- Cell codes:
 --   'T' = TRACK     (sunken creep corridor, 2 tiles = 320 elmos wide)
 --   'P' = BUILD_PAD (elevated +24 elmo buildable terrace, >= 2x2 tiles everywhere)
@@ -15,11 +15,10 @@
 --   A 2-tile horizontal corridor at rows r..r+1 has exact centerline gz = r.
 --   A 2-tile vertical corridor at cols c..c+1 has exact centerline gx = c.
 
-local COLS = 28
-local ROWS = 20
 local TILE_SIZE = 160
 
 local CELL_TYPES = {
+	["."] = "OUTSIDE", -- margins of shorter Versus rows
 	T = "TRACK",
 	P = "BUILD_PAD",
 	W = "WALL",
@@ -271,12 +270,16 @@ local presets = {
 	},
 }
 
--- Translate the same switchback into each quadrant. Keeping the orientation
--- identical also preserves the build grid, firing angles and turning radii.
-local function versusPreset()
+-- Pack whole switchbacks in centered rows. No changes to turns, firing
+-- angles, build grid alignment or travel distance as the roster grows.
+local VERSUS_MAX_PLAYERS = 16
+local function versusPreset(count)
+	-- The creep team follows the consecutively numbered defender teams.
+	-- Bound allocation even for bad scripts. The core rejects invalid rosters.
+	count = math.max(2, math.min(VERSUS_MAX_PLAYERS, math.floor(tonumber(count) or 0)))
 	-- Keep the turns clear and give both long straights perimeter terraces.
 	local rim = "WWPPPPPPPPPPWW"
-	local quadrant = {
+	local strip = {
 		rim,
 		"WSTTTTTTTTTTTW",
 		"WSTTTTTTTTTTTW",
@@ -288,37 +291,46 @@ local function versusPreset()
 		"WTTTTTTTTTTTEW",
 		rim,
 	}
+	local width, height = #strip[1], #strip
+	local bands = count == 2 and 1 or math.ceil(math.sqrt(count))
+	local across = math.ceil(count / bands)
 	local rows, lanes = {}, {}
-	for row = 1, ROWS do
-		local strip = quadrant[(row - 1) % #quadrant + 1]
-		rows[row] = strip .. strip
-	end
-	for id = 1, 4 do
-		local x = ((id - 1) % 2) * COLS / 2
-		local z = math.floor((id - 1) / 2) * ROWS / 2
-		local function point(dx, dz)
-			return { gx = x + dx, gz = z + dz }
+	for band = 1, bands do
+		local size = math.floor(count / bands) + (band <= count % bands and 1 or 0)
+		local margin = (across - size) * width / 2
+		local blank = string.rep(".", margin)
+		local z = #rows
+		for _, line in ipairs(strip) do
+			rows[#rows + 1] = blank .. string.rep(line, size) .. blank
 		end
-		local path = {
-			point(1.5, 2), point(12, 2), point(12, 5),
-			point(2, 5), point(2, 8), point(12.5, 8),
-		}
-		lanes[id] = { id = id, ownerTeamId = id - 1, spawn = path[1], exit = path[#path], waypoints = path }
+		for slot = 1, size do
+			local id = #lanes + 1
+			local x = margin + (slot - 1) * width
+			local function point(dx, dz)
+				return { gx = x + dx, gz = z + dz }
+			end
+			local path = {
+				point(1.5, 2), point(12, 2), point(12, 5),
+				point(2, 5), point(2, 8), point(12.5, 8),
+			}
+			lanes[id] = {
+				id = id, ownerTeamId = id - 1, spawn = path[1], exit = path[#path], waypoints = path,
+				bounds = { left = x, top = z, right = x + width, bottom = z + height },
+			}
+		end
 	end
 	return { id = "versus", name = "Versus", gridRows = rows, lanes = lanes }
 end
-
-presets.versus = versusPreset()
 
 local function parseCells(gridRows)
 	local cells = {}
 	local codes = {}
 	local flatChars = {}
-	for r = 1, ROWS do
+	for r = 1, #gridRows do
 		local rowStr = gridRows[r] or ""
 		cells[r] = {}
 		codes[r] = {}
-		for c = 1, COLS do
+		for c = 1, #gridRows[1] do
 			local ch = string.sub(rowStr, c, c)
 			if not CELL_TYPES[ch] then
 				ch = "W"
@@ -331,8 +343,7 @@ local function parseCells(gridRows)
 	return cells, codes, table.concat(flatChars)
 end
 
-local function buildLayoutInstance(layoutId, originX, originZ)
-	local preset = presets[layoutId] or presets.serpentine
+local function buildLayoutInstance(preset, originX, originZ)
 	local cells, codes, gridString = parseCells(preset.gridRows)
 	local lanes = {}
 
@@ -349,6 +360,7 @@ local function buildLayoutInstance(layoutId, originX, originZ)
 		end
 		lanes[laneId] = {
 			id = laneDef.id or laneId,
+			bounds = laneDef.bounds,
 			ownerTeamId = laneDef.ownerTeamId or 0,
 			spawn = {
 				gx = laneDef.spawn.gx,
@@ -377,8 +389,8 @@ local function buildLayoutInstance(layoutId, originX, originZ)
 end
 
 return {
-	COLS = COLS,
-	ROWS = ROWS,
+	VERSUS_MAX_PLAYERS = VERSUS_MAX_PLAYERS,
+	versusPreset = versusPreset,
 	TILE_SIZE = TILE_SIZE,
 	CELL_TYPES = CELL_TYPES,
 	presets = presets,

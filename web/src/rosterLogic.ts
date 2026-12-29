@@ -656,7 +656,7 @@ export function getMatchStartReadiness(
       else if (glasswake) startDisabledReason = `Glasswake requires 1–${GLASSWAKE_MAX_PLAYERS} defenders`;
       else if (scav) startDisabledReason = 'Scavenger Siege needs at least one defender';
       else if (siege) startDisabledReason = 'Hell Raptors requires at least one defender';
-      else if (versus) startDisabledReason = 'Tower Defense Versus requires 2–4 active players';
+      else if (versus) startDisabledReason = `Tower Defense Versus requires ${TD_VERSUS_MIN_PLAYERS}–${TD_VERSUS_MAX_PLAYERS} active players`;
       else startDisabledReason = 'Claim a slot or assign AI first';
     } else if (disconnectedPlayer) {
       startDisabledReason = rtd ? 'All Reverse Tower Defense players must be connected to start'
