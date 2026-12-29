@@ -47,6 +47,8 @@
 
 ## 🎮 Eight Ways to Play
 
+Open **Create Lobby** and select a tab to see its cover art and match objective. In Tower Defense, the preview changes when you choose Classic, Skyfair or Versus.
+
 | Mode | Highlights |
 | :--- | :--- |
 | **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column, The Order of the Last Toll, The Pelagic Assembly or The Union of Independent Appliances. Choose a map, draw start zones and fill open slots with `BARb` bots. |

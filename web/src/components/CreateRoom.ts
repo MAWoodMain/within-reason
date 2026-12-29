@@ -3,6 +3,7 @@ import {
   GLASSWAKE_DIFFICULTIES,
   GLASSWAKE_MAX_PLAYERS,
   GLASSWAKE_WAVES,
+  RTD_MAP_NAME,
   SCAV_DEFAULT_MOD_OPTIONS,
   TD_DIFFICULTIES,
   TD_DEFAULT_MOD_OPTIONS,
@@ -42,8 +43,9 @@ import { clearChildren, el } from '../dom.js';
 import { gameModeNames } from '../gameModes.js';
 import { SIMULATION_FPS } from '../rosterLogic.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
+import { lobbyCover } from './LobbyCover.js';
 import { renderSiegeOptions } from './SiegeOptions.js';
-import { rtdBriefing, rtdDefaults, rtdObjective, rtdSettings } from './ReverseTdPanel.js';
+import { rtdDefaults, rtdObjective, rtdSettings } from './ReverseTdPanel.js';
 import '../glasswake-create.css';
 import { renderScavPresets } from './ScavConfigurator.js';
 import '../scav-creation.css';
@@ -597,17 +599,12 @@ export class CreateRoomView {
 
   private appendGlasswakeFields(form: HTMLFormElement): void {
     form.append(
-      el('article', { className: 'gw-briefing' },
-        el('div', { className: 'gw-briefing-copy' },
-          el('span', {
-            text: `Co-op survival  /  1–${GLASSWAKE_MAX_PLAYERS} players`,
-          }),
-          el('h3', { text: 'Glasswake' }),
-          el('p', {
-            text: 'Keep at least one commander alive and kill the Crown in the final wave.',
-          }),
-        ),
-      ),
+      lobbyCover({
+        art: 'glasswake',
+        kicker: `Co-op survival  /  1–${GLASSWAKE_MAX_PLAYERS} players`,
+        title: gameModeNames.glasswake,
+        description: 'Keep at least one commander alive and kill the Crown in the final wave.',
+      }),
       el('p', {
         className: 'gw-setup-hint',
         text: 'Build together on open land before the swarm arrives in three minutes. Vote for supplies or repairs between waves.',
@@ -641,11 +638,12 @@ export class CreateRoomView {
   }
 
   private appendScavFields(form: HTMLFormElement, submit: HTMLButtonElement): void {
-    const banner = el('div', { className: 'scav-banner' },
-      el('span', { className: 'scav-banner-kicker', text: 'Survival  /  Solo or co-op' }),
-      el('h3', { text: 'Scavenger Siege' }),
-      el('p', { text: 'Hold off waves of Scavengers and destroy their bosses. Start alone or invite friends to defend together.' }),
-    );
+    const banner = lobbyCover({
+      art: 'scavenger-siege',
+      kicker: 'Survival  /  Solo or co-op',
+      title: gameModeNames.scav,
+      description: 'Hold off waves of Scavengers and destroy their bosses. Start alone or invite friends to defend together.',
+    });
     const mapSelect = el('select', {
       className: 'input',
       attrs: { id: 'scav-map', name: 'mapName', 'aria-describedby': 'scav-map-hint' },
@@ -735,14 +733,23 @@ export class CreateRoomView {
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
+    if (this.hostMode === 'custom') {
+      form.append(lobbyCover({
+        art: 'standard',
+        kicker: 'Real-time strategy',
+        title: gameModeNames.standard,
+        description: 'Choose a map, set up teams and fill open slots with bots. Build a base and lead your army into battle.',
+      }));
+    }
+
     if (siege) {
       form.append(
-        el('article', { className: 'siege-hero-card' },
-          el('h3', { text: 'Solo or co-op' }),
-          el('p', {
-            text: 'Fortify the west with 10,000 metal and 10,000 energy. Defeat every queen before the last commander falls. Change maps in the lobby.',
-          }),
-        ),
+        lobbyCover({
+          art: 'hell-raptors',
+          kicker: 'Survival  /  Solo or co-op',
+          title: gameModeNames.siege,
+          description: 'Fortify the west with 10,000 metal and 10,000 energy. Defeat every queen before the last commander falls. Change maps in the lobby.',
+        }),
         renderSiegeOptions(this.siegeOptions, (options) => {
           this.siegeOptions = options;
         }),
@@ -750,11 +757,24 @@ export class CreateRoomView {
     }
 
     if (rtd) {
-      const briefing = rtdBriefing(this.rtd);
-      form.append(briefing, rtdSettings(this.rtd, false, (key, value) => {
-        this.rtd[key] = value;
-        briefing.querySelector('.rtd-objective')!.textContent = rtdObjective(this.rtd);
-      }));
+      const objective = el('p', {
+        className: 'field-hint',
+        attrs: { 'aria-live': 'polite' },
+        text: rtdObjective(this.rtd),
+      });
+      form.append(
+        lobbyCover({
+          art: 'reverse-td-assault',
+          kicker: RTD_MAP_NAME,
+          title: 'You’re the wave',
+          description: 'Buy attackers, pick formations and time your strikes. Destroy towers for credits and upgrade your army between rounds.',
+        }),
+        objective,
+        rtdSettings(this.rtd, false, (key, value) => {
+          this.rtd[key] = value;
+          objective.textContent = rtdObjective(this.rtd);
+        }),
+      );
     }
     if (scav) this.appendScavFields(form, submitBtn);
     if (glasswake) this.appendGlasswakeFields(form);
@@ -817,38 +837,13 @@ export class CreateRoomView {
   }
 
   private appendMobaFields(form: HTMLFormElement): void {
-    const heroCard = el(
-      'article',
-      { className: 'moba-hero-card' },
-      el(
-        'header',
-        { className: 'moba-hero-header' },
-        el(
-          'div',
-          { className: 'moba-hero-title-wrap' },
-          el('h3', {
-            className: 'moba-hero-title',
-            text: "Summoner's Rift MOBA Mode",
-          }),
-          el('span', {
-            className: 'moba-hero-badge',
-            text: `${MOBA_MAP_NAME} • Up to 5v5`,
-          }),
-        ),
-      ),
-      el('p', {
-        className: 'moba-hero-desc',
-        text: '3 Lanes • 22 Turrets • 6 Inhibitors • Neutral Jungle • Dragon & Baron • Fountain Respawn',
-      }),
-      el(
-        'div',
-        { className: 'moba-spec-strip', attrs: { 'aria-label': 'Match highlights' } },
-        el('span', { className: 'moba-spec-chip is-blue', text: 'Blue Side (SW)' }),
-        el('span', { className: 'moba-spec-chip is-red', text: 'Red Side (NE)' }),
-        el('span', { className: 'moba-spec-chip', text: 'Hidden Minion Factions' }),
-        el('span', { className: 'moba-spec-chip', text: 'Destroy Enemy Nexus' }),
-      ),
-    );
+    const heroCard = lobbyCover({
+      art: 'moba',
+      kicker: `${MOBA_MAP_NAME}  /  Up to 5v5`,
+      title: 'Summoner’s Rift',
+      description: 'Fight across three lanes, hunt Dragon and Baron in the jungle and destroy the enemy Nexus.',
+      highlights: ['Blue (SW) vs Red (NE)', '22 turrets', '6 inhibitors', 'Hidden minion factions', 'Fountain respawn'],
+    });
 
     // Quick Match Setup choice cards
     const setupFieldset = el(
@@ -1027,43 +1022,22 @@ export class CreateRoomView {
       });
       variantGroup.append(button);
     }
-    const mapBadge = el('span', {
-      className: 'td-hero-badge',
-      text: `${tdMapForLayout(layoutId).name} • ${modeName}`,
+    const heroCard = lobbyCover({
+      art: versus ? 'tower-defense-versus' : skyfair ? 'skyfair' : 'tower-defense',
+      kicker: `${tdMapForLayout(layoutId).name}  /  ${modeName}`,
+      title: skyfair ? 'Skyfair' : gameModeNames.td,
+      description: versus
+        ? `${TD_VERSUS_MIN_PLAYERS}–${TD_VERSUS_MAX_PLAYERS} players defend their own lanes with separate metal and lives. Survive endless waves to be the last player standing.`
+        : skyfair
+          ? 'Stop the clockwork parade. Watch for smaller floats when the Grand Whale bursts.'
+          : 'Share metal and lives to build defenses together. You can change the map in the lobby.',
+      highlights: [
+        versus ? 'Endless • Timed Prep' : 'Shared Co-op Metal',
+        skyfair ? `${SKYFAIR_TOWERS.length} Skyfair Towers` : `${TD_BUILTIN_TOWERS.length} Built-in Towers`,
+        'EMP & Juno Pulse',
+        ...(versus ? [] : ['Custom TD Packs']),
+      ],
     });
-    const heroCard = el(
-      'article',
-      { className: 'td-hero-card' },
-      el(
-        'header',
-        { className: 'td-hero-header' },
-        el(
-          'div',
-          { className: 'td-hero-title-wrap' },
-          el('h3', {
-            className: 'td-hero-title',
-            text: `${modeName} Tower Defense`,
-          }),
-          mapBadge,
-        ),
-      ),
-      el('p', {
-        className: 'td-hero-desc',
-        text: versus
-          ? `${TD_VERSUS_MIN_PLAYERS}–${TD_VERSUS_MAX_PLAYERS} players defend their own lanes with separate metal and lives. Survive endless waves to be the last player standing.`
-          : 'Build defenses together. You can change the map in the lobby.',
-      }),
-      el(
-        'div',
-        { className: 'td-spec-strip', attrs: { 'aria-label': 'Match highlights' } },
-        el('span', { className: 'td-spec-chip is-accent', text: versus ? 'Endless • Timed Prep' : 'Shared Co-op Metal' }),
-        el('span', { className: 'td-spec-chip', text: skyfair
-          ? `${SKYFAIR_TOWERS.length} Skyfair Towers`
-          : `${TD_BUILTIN_TOWERS.length} Built-in Towers` }),
-        el('span', { className: 'td-spec-chip', text: 'EMP & Juno Pulse' }),
-        versus ? null : el('span', { className: 'td-spec-chip', text: 'Custom TD Packs' }),
-      ),
-    );
 
     // Wave Preset selector
     const waveFieldset = el(
@@ -1428,7 +1402,15 @@ export class CreateRoomView {
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(sourceFieldset, startTimeGroup, submitBtn);
+    form.append(
+      lobbyCover({
+        art: 'resume-replay',
+        kicker: 'Replay file or BAR link',
+        title: 'Resume Replay',
+        description: 'Pick a moment in a recorded battle. Give friends or bots command of the armies and play out a different ending.',
+      }),
+      sourceFieldset, startTimeGroup, submitBtn,
+    );
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();

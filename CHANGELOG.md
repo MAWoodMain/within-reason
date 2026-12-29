@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 10:21 UTC — Cover art for every lobby mode
+<!-- improvement -->
+- Each tab in Create Lobby now shows a wide illustration and a short guide to the match. Switch between Classic, Skyfair and Versus in Tower Defense to see each battlefield.
+
 ## 2026-12-29 10:18 UTC — The Thirteenth Lamp
 <!-- improvement -->
 - Open any Pelagic unit or building in the Field guide to read how twelve engineers taught a mine to vote.

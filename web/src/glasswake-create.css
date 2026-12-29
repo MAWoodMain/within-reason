@@ -10,47 +10,11 @@
   border-block-end-color: #88dce9;
 }
 
-.gw-briefing {
-  display: flex;
-  align-items: center;
-  min-height: 13rem;
-  padding: 1.25rem;
-  border: 1px solid #456573;
-  border-radius: var(--radius);
-  background:
-    linear-gradient(90deg, #041019 0%, #041019ed 30%, #04101999 50%, transparent 70%),
-    #041019 url('/glasswake.webp') center 40% / cover no-repeat;
-}
-
-.gw-briefing-copy {
-  max-width: 51%;
-  text-shadow: 0 1px 4px #02090e;
-}
-
-.gw-briefing span {
-  font: 600 0.75rem var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #a9f4fe;
-}
-
-.gw-briefing h3 {
-  margin: 0.35rem 0;
-  font: 700 clamp(2rem, 6vw, 3.1rem) / 1 var(--font-display);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #ffcd79;
-}
-
-.gw-briefing p,
 .gw-setup-hint {
   margin: 0;
   font-size: 0.9rem;
   line-height: 1.5;
   text-wrap: balance;
-}
-
-.gw-setup-hint {
   color: #c6d4e4;
 }
 
@@ -109,25 +73,9 @@
   .gw-setup-options {
     grid-template-columns: 1fr;
   }
-
-  .gw-briefing {
-    padding: clamp(6rem, 30vw, 10rem) 1rem 1rem;
-    background:
-      linear-gradient(0deg, #041019 40%, transparent 80%),
-      #041019 url('/glasswake.webp') right top / 100% auto no-repeat;
-  }
-
-  .gw-briefing-copy {
-    max-width: none;
-  }
 }
 
 @media (max-width: 395px) {
-  .gw-briefing span {
-    font-size: 0.68rem;
-    letter-spacing: 0.01em;
-  }
-
   .gw-choices label {
     gap: 0.2rem;
     font-size: 0.8rem;
