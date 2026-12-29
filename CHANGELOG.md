@@ -5,8 +5,9 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 ## 2026-12-29 00:40 UTC — Dust Column and Order ground battles
 <!-- balance -->
 - Dust Column Scorpions have more health and hit harder. Angry Mobs have more health and can open fire from farther away.
+- The Iron Caravan has more health, stronger cannons and a longer-reaching autocannon. Its main guns still deal the same damage to commanders.
 - The Order’s Cantors deal slightly less damage per shot, giving opponents more time to close the gap against large groups.
-- The Dust Column changes also apply when hosts share those units with other armies.
+- The Scorpion and Angry Mob changes also apply when hosts share those units with other armies.
 
 ## 2026-12-29 00:15 UTC — Clearer lobby badges
 <!-- improvement -->
