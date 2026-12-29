@@ -4,13 +4,15 @@
 
 Lead a civilisation of autonomous mining platforms in [Within Reason](../README.md#custom-factions). Move the same army along the seabed, across the surf and up the beach. A submerged shipyard can supply a land war.
 
-[Your first match](#your-first-match) · [Recruitment poster](posters/pelagic-assembly-poster.png)
+[The Thirteenth Lamp](../web/src/atlas/pelagic.md) · [Life in Low Water](#life-in-low-water) · [Foreign ports](#foreign-ports) · [Your first match](#your-first-match) · [Recruitment poster](posters/pelagic-assembly-poster.png)
 
 <p align="center">
   <a href="posters/pelagic-assembly-poster.png"><img src="posters/pelagic-assembly-poster.png" width="440" alt="The Harbourmaster leads a column of Sandcrabs beneath a submerged industrial city."></a>
 </p>
 
 ## The last invoice
+
+*The story as the shipyards tell it on launch days*
 
 The last ship to leave Berth Six carried twelve engineers, a crate of pressure gauges and the brass key to the harbour office. When it reached the mine, the engineers hung the key on a hook inside the airlock. They expected to be back by Friday.
 
@@ -25,6 +27,67 @@ The quickest vote on record concerned a bill.
 A dredger clearing an old cable trench restored power to the harbour office. Its accounts department promptly issued an invoice for several thousand years of unpaid berth fees. Every light in the Assembly came on.
 
 The Harbourmaster took the brass key off its hook. By sunrise the first battleship had put a foot on the quay.
+
+**[Read The Thirteenth Lamp](../web/src/atlas/pelagic.md)** to find out what became of the engineers, who kept their berth clear all those years and why the Assembly still owes a man on Gannet a pear orchard. You can also open the story below the field notes on any Pelagic entry in the [Field guide](FIELD_GUIDE.md).
+
+## Life in Low Water
+
+On the ocean world of **Nacre**, the first miners called the floating works above the Number Four mine “the surface”. They meant a raft with a crane, a canteen and six chemical toilets. The contractor had promised to remove it as soon as the last shaft was sunk.
+
+A fragment of the planning application survives on the wall of the harbour office.
+
+> The surface was always intended to be temporary.
+
+The Assembly has quoted this passage in every dispute over land use since.
+
+**Low Water**, the oldest city in the Assembly, occupies a seam of iron ore that ran out two thousand years ago. The lift shafts serve as avenues. Warm water from the refineries rises through the market district in silver columns, carrying shoals of fish and the occasional dropped spanner. The flats with the best views are let to machines with excellent low-light vision and very poor turning circles.
+
+### The hush
+
+At the turn of the tide the current slackens enough for the Tide Mills to fall quiet together. For a few minutes you can hear the reef feeding on the foundations.
+
+This is when a new machine gets its name. A Tender takes it out beyond the last row of houses and taps twice on its hull. The machine answers with whatever it has to hand. Its neighbours learn the sound. If it ever gets buried in a slide or goes down in deep water, they will know which of the hundreds of small noises in a wreck to listen for.
+
+One of the most respected Architects in Low Water answers to the sound of a loose spoon in a pump.
+
+### The right to a light
+
+A vote begins when a neighbour puts a question to the work lamps. A steady light means assent. Two short flashes mean no. A slow blink means the voter has an amendment. Fast blinking means the amendment is already under construction.
+
+Every machine fixed to the ground within the affected district gets a light. Ships vote in their home port. A travelling machine can claim local residence by putting down an anchor, a provision that predates the invention of the **Barnacle**.
+
+The tiny colony of **Thimble** spent nine years cut off by a landslide. The first cable the repair crew pushed through the rock carried enough power for a single lamp. It blinked slowly for eleven days. When the full line opened, Thimble delivered its amendments to every motion it had missed, beginning with the vote to declare the colony lost.
+
+Thimble now keeps two sets of Ballast Tanks. One holds enough energy to survive another nine years. The other holds enough to run the printing presses.
+
+## The office travels
+
+![The Harbourmaster’s articulated arms, pressure hull and floodlights](../mutators/units/zzz_pelagic_commander/source/command.jpg)
+
+The original **Harbourmaster** still carries the brass key. When the Assembly opened a second port, the shipyards made a second Harbourmaster. The locksmiths cut a new key and sent the matching lock ahead. Even a port with a single Slipway and a population of three will have a front door somewhere. It may be standing on its own in the surf.
+
+Every Harbourmaster can commit its whole harbour to a rescue. A vote on the expense follows once the last survivor is ashore. The office is personally liable for damage to neighbouring property, which explains the amount of time the most heavily armed construction machines in the Assembly spend repairing garden walls.
+
+### The cost of dry ground
+
+At home a yard can float a pressure hull into place with a few bags of gas. On land it needs cranes, a road capable of carrying the cranes and a second road to get the first one out of the way. The assembly drawings for a **Dreadnought** give the weight of the vessel in water on the front page. Its weight in air is in an appendix headed *Exceptional circumstances*.
+
+The **Continental Shelf** grew out of a proposal to carry the whole waterfront to the customer. Aboard it, the workshops keep the gauge of every rail on Nacre. Four small aircraft patrol the perimeter. The deck lamps spell out the ship’s name for them in the dark.
+
+## Foreign ports
+
+*Extracts from the instructions issued to visiting Harbourmasters*
+
+| Visitor | Standing advice |
+| --- | --- |
+| Armada | Their pilots mark emergency landing strips on every chart. Check the date. A line of white lights across a calm bay may be a runway they remember. |
+| Cortex | A survey stake driven into the seabed is a claim to the ore beneath it. Remove the stake before it grows a factory. |
+| Legion | Ask for the stamp on a spent casing. The foundry will give you the address of the battery, the date of firing and a price for the brass. |
+| [Dust Column](DUST_COLUMN.md) | The Marshals accept a ferry as a moving section of road. Let them paint the centre line. It saves hours. |
+| [The Order of the Last Toll](ORDER_OF_THE_LAST_TOLL.md) | When a Cathedral enters port, keep the channel clear until the bell stops sounding. The older mine gates will open of their own accord. |
+| [The Union of Independent Appliances](UNION_OF_INDEPENDENT_APPLIANCES.md) | A kettle attached to the galley by a short electric lead has successfully claimed the rights of an anchored vessel. Consult the harbour roll before unplugging anything. |
+
+---
 
 ## Your first match
 
