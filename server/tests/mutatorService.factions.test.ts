@@ -324,14 +324,24 @@ it.each([
   const build = (units: string[]) => service.buildModeArchiveForGameType(pack, 'BAR test', 'room', units, mode);
   const built = build(ids);
   expect(build([...ids].reverse()).spec.sha256).toBe(built.spec.sha256);
-  expect(build([]).spec.sha256).not.toBe(built.spec.sha256);
+  const base = build([]);
+  expect(base.spec.sha256).not.toBe(built.spec.sha256);
   const paths = execFileSync('unzip', ['-Z1', built.archivePath], { encoding: 'utf8' }).split('\n');
   expect(paths).toEqual(expect.arrayContaining([
     'gamedata/sidedata.lua', 'luarules/gadgets/zzz_wr_factions.lua', 'luaui/widgets/gui_factionpicker.lua',
     ...ids.map(id => `units/${id}.lua`), 'units/zzz_dust_rebel.lua',
     'units/zzz_pelagic_mobile.lua', 'units/zzz_union_roster.lua',
   ]));
-  expect(paths).not.toContain('luarules/gadgets/zzz_mutator_buildoptions.lua');
+  const menu = 'luarules/gadgets/zzz_mutator_buildoptions.lua';
+  if (mode === 'siege') {
+    expect(paths).toContain('luarules/configs/zzz_tier_start_config.lua');
+    expect(paths).toContain('luarules/gadgets/zzz_siege_faction_builders.lua');
+    // Adding factions must leave the stock builders' shared economy menu unchanged.
+    expect(execFileSync('unzip', ['-p', built.archivePath, menu]))
+      .toEqual(execFileSync('unzip', ['-p', base.archivePath, menu]));
+  } else {
+    expect(paths).not.toContain(menu);
+  }
   expect(paths.includes('luarules/gadgets/zzz_tier_start.lua')).toBe(mode === 'scav');
   if (mode !== 'scav') {
     expect(() => build([...ids, 'zzz_dust_rebel'])).toThrow(/not enabled/);
