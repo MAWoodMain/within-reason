@@ -558,6 +558,8 @@ export function parseLuaTelemetryMessage(
       ? parsed.gameMode.trim().toLowerCase()
       : undefined;
   const gameMode = isCustomGameMode(rawGameMode) ? rawGameMode : defaultGameMode;
+  // Reverse TD has no client snapshot. Only the engine decides the winner.
+  if (gameMode === 'rtd' || defaultGameMode === 'rtd') return null;
   if (gameMode === 'glasswake' || defaultGameMode === 'glasswake') {
     return gameMode === defaultGameMode
       ? parseGlasswakeReport(parsed, nowIso ?? new Date().toISOString())
@@ -1171,7 +1173,11 @@ export class MatchReportingSession {
 
     let result: MatchArchiveOutcome['result'];
     const rawTelemetryOutcome = this.latestTelemetry?.outcome?.toLowerCase();
-    if (
+    if (this.metadata.gameMode === 'rtd' && this.gameOver) {
+      const versus = this.metadata.modOptions?.rtd_style === 'versus';
+      result = !effectiveWinningAllyTeams.length ? 'draw'
+        : versus || effectiveWinningAllyTeams.includes(0) ? 'victory' : 'defeat';
+    } else if (
       (this.metadata.gameMode === 'siege' || this.metadata.gameMode === 'scav' ||
         this.metadata.gameMode === 'glasswake') &&
       this.gameOver && effectiveWinningAllyTeams.length
@@ -1205,8 +1211,9 @@ export class MatchReportingSession {
       }
     }
 
-    // Keep the archived winner and metrics consistent with the engine's siege result.
-    const winner = this.metadata.gameMode === 'siege' && effectiveWinningAllyTeams.length === 1
+    // Keep the archived winner and metrics consistent with the engine result.
+    const winner = (this.metadata.gameMode === 'siege' || this.metadata.gameMode === 'rtd') &&
+        effectiveWinningAllyTeams.length === 1
       ? effectiveWinningAllyTeams[0]
       : telemetryWinner;
     return {
@@ -1234,6 +1241,13 @@ export class MatchReportingSession {
     outcome: MatchArchiveOutcome,
     durationSec: number,
   ): string {
+    if (this.metadata.gameMode === 'rtd') {
+      const versus = this.metadata.modOptions?.rtd_style === 'versus';
+      const label = outcome.result === 'victory'
+        ? versus && typeof outcome.winner === 'number' ? `Team ${outcome.winner + 1} wins` : 'Victory'
+        : outcome.result === 'defeat' ? 'Defeat' : outcome.result === 'draw' ? 'Draw' : 'Ended';
+      return `Reverse TD ${versus ? 'Versus' : 'Co-op'} · ${label} · ${formatMatchClock(durationSec)}`;
+    }
     if (this.metadata.gameMode === 'glasswake') {
       const label = outcome.result === 'victory' ? 'Victory' :
         outcome.result === 'defeat' ? 'Defeat' : outcome.result === 'draw' ? 'Draw' : 'Ended';

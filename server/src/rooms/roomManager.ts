@@ -7,6 +7,11 @@ import {
   GLASSWAKE_DIFFICULTIES,
   GLASSWAKE_MAX_PLAYERS,
   GLASSWAKE_WAVES,
+  RTD_DIFFICULTIES,
+  RTD_LENGTHS,
+  RTD_MAP_NAME,
+  RTD_MAX_PLAYERS,
+  RTD_STYLES,
   isCustomGameMode,
   type AiKind,
   type CustomAllyTeamConfig,
@@ -76,6 +81,13 @@ const AFK_WARNING_MS = 5 * 60_000;
 export const DEFAULT_LOBBY_IDLE_TIMEOUT_MS = 15 * 60_000;
 export const DEFAULT_ROOM_ACCESS_MAX_AGE_MS = 24 * 60 * 60_000;
 export const GLASSWAKE_MAP_NAME = 'Comet Catcher Remake 1.8';
+export const TIER_START_LOCKED_MODES: Partial<Record<CustomGameMode, string>> = {
+  moba: 'MOBA',
+  td: 'Tower Defense',
+  rtd: 'Reverse Tower Defense',
+  glasswake: 'Glasswake',
+  siege: 'Hell Raptors',
+};
 export const MOBA_MAP_NAME = 'Rifted_V2';
 export const MOBA_MAP_FILE_NAME = 'rifted_v2.sd7';
 export const MOBA_MODE_PACK_ID = 'moba-rift';
@@ -180,6 +192,60 @@ const TD_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
   },
 ];
 
+const RTD_LOCKED_OPTIONS = {
+  rtd_mode: '1',
+  deathmode: 'neverend',
+  globallos: '1',
+  draft_mode: 'disabled',
+  quick_start: 'disabled',
+};
+
+function applyRtdRules(options: Record<string, string>): void {
+  const choices: Record<string, readonly string[]> = {
+    rtd_style: RTD_STYLES,
+    rtd_difficulty: RTD_DIFFICULTIES,
+    rtd_length: RTD_LENGTHS,
+  };
+  options.rtd_style ??= 'coop';
+  options.rtd_difficulty ??= 'normal';
+  options.rtd_length ??= '6';
+  for (const [key, value] of Object.entries(options)) {
+    if (Object.hasOwn(RTD_LOCKED_OPTIONS, key)) continue;
+    if (!Object.hasOwn(choices, key) || !choices[key].includes(value)) {
+      throw new RoomError('RTD_LOCKED', `Invalid Reverse Tower Defense setting: ${key}`);
+    }
+  }
+  Object.assign(options, RTD_LOCKED_OPTIONS);
+}
+
+function validateRtdConfig(config: {
+  isFfa?: boolean;
+  tierStart?: TierStartConfig | null;
+  enabledCustomUnits?: string[] | null;
+  mapName?: string;
+  mapFileName?: string;
+  mapOptions?: Record<string, string>;
+  allyTeams?: CustomAllyTeamConfig[];
+  startPosType?: StartPosType;
+  startBoxesSetEncoded?: string | null;
+  startBoxPresetIndex?: number | null;
+}): void {
+  if (
+    config.isFfa || config.tierStart != null || config.enabledCustomUnits?.length ||
+    config.allyTeams !== undefined || config.startBoxesSetEncoded || config.startBoxPresetIndex != null ||
+    (config.startPosType !== undefined && config.startPosType !== 0) ||
+    (config.mapName !== undefined && config.mapName !== RTD_MAP_NAME) ||
+    (config.mapFileName !== undefined && config.mapFileName !== TD_MAP_FILE_NAME) ||
+    (config.mapOptions && Object.keys(config.mapOptions).length)
+  ) {
+    throw new RoomError('RTD_LOCKED', `Reverse Tower Defense uses a fixed roster and arena on ${RTD_MAP_NAME}`);
+  }
+}
+
+function rtdTitle(options: Record<string, string>): string {
+  return `Reverse Tower Defense (${options.rtd_style === 'versus' ? 'Versus' : 'Co-op'})`;
+}
+
 const GLASSWAKE_LOCKED_OPTIONS = {
   gw_enabled: '1',
   deathmode: 'neverend', // Only the synced director decides victory or defeat.
@@ -227,7 +293,10 @@ function validateGlasswakeConfig(config: {
   }
 }
 
-function requireGlasswakeSeat(custom: CustomLobbyConfig, slots: SlotAssignment[]): void {
+function requireScenarioSeat(custom: CustomLobbyConfig, slots: SlotAssignment[]): void {
+  if (custom.gameMode === 'rtd' && countNonSpectatorSlotsOnTeam(slots, 0) >= RTD_MAX_PLAYERS) {
+    throw new RoomError('TEAM_FULL', 'All Reverse Tower Defense slots are occupied');
+  }
   if (custom.gameMode === 'glasswake' && countNonSpectatorSlotsOnTeam(slots, 0) >= GLASSWAKE_MAX_PLAYERS) {
     throw new RoomError('TEAM_FULL', 'All Glasswake defender slots are occupied');
   }
@@ -235,6 +304,10 @@ function requireGlasswakeSeat(custom: CustomLobbyConfig, slots: SlotAssignment[]
 
 function isTdVersus(lobby: CustomLobbyConfig): boolean {
   return lobby.gameMode === 'td' && lobby.modOptions.td_variant === 'versus';
+}
+
+function preservesPlayerNumbers(lobby: CustomLobbyConfig): boolean {
+  return isTdVersus(lobby) || lobby.gameMode === 'rtd';
 }
 
 function applyTdRules(
@@ -1318,7 +1391,7 @@ interface InternalRoom {
   hostPort: number;
   activeHostPort: number | null;
   activeMatchAttemptId: string | null;
-  nextTdVersusSpectatorNum?: number;
+  nextLiveSpectatorNum?: number;
   maxAIsPerWorker: number;
   slots: SlotAssignment[];
   members: Map<string, InternalMember>;
@@ -1794,6 +1867,7 @@ export class RoomManager {
         : 'standard';
     const isMoba = gameMode === 'moba';
     const isTd = gameMode === 'td';
+    const isRtd = gameMode === 'rtd';
     const isSiege = gameMode === 'siege';
     const isGlasswake = gameMode === 'glasswake';
     const isScav = gameMode === 'scav';
@@ -1823,7 +1897,10 @@ export class RoomManager {
           : isSiege
             ? normalizeSiegeOptions(rawModOptions)
             : rawModOptions;
-    if (isGlasswake) {
+    if (isRtd) {
+      validateRtdConfig(options);
+      applyRtdRules(modOptions);
+    } else if (isGlasswake) {
       validateGlasswakeConfig(options);
       applyGlasswakeRules(modOptions);
     } else if (isTd) {
@@ -1861,7 +1938,7 @@ export class RoomManager {
     }
 
     const startPosType: StartPosType =
-      isMoba || isTd
+      isMoba || isTd || isRtd
         ? 0
         : options.startPosType !== undefined
           ? validateStartPosType(options.startPosType)
@@ -1880,8 +1957,8 @@ export class RoomManager {
       ? cloneMobaLockedAllyTeams()
       : isTd
         ? cloneTdLockedAllyTeams(modOptions.td_variant === 'versus')
-        : isGlasswake
-          ? [{ allyTeamId: 0, name: 'Defenders', startBox: { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 } }]
+        : isGlasswake || isRtd
+          ? [{ allyTeamId: 0, name: isRtd ? 'Attackers' : 'Defenders', startBox: { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 } }]
           : isSiege
             ? [{ allyTeamId: 0, name: 'Defenders', startBox: generateDefaultStartBox(0, 2) }]
             : this.normalizeAllyTeamsInput(options.allyTeams, gameMode);
@@ -1934,6 +2011,9 @@ export class RoomManager {
           'bots must be an array of bot slot specs',
           400,
         );
+      }
+      if (isRtd && options.initialBots.length > 0) {
+        throw new RoomError('RTD_LOCKED', 'Reverse Tower Defense does not support player-side AI bots');
       }
       if (isGlasswake && options.initialBots.length > 0) {
         throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support player-side AI bots');
@@ -2121,6 +2201,7 @@ export class RoomManager {
               ? 'Scavenger Siege'
               : isSiege
                 ? 'Hell Raptors'
+                : isRtd ? rtdTitle(modOptions)
                 : isGlasswake ? 'Glasswake (Co-op)' : `${hostDisplayName}'s Custom Lobby`;
 
     const roomId = crypto.randomBytes(6).toString('hex');
@@ -2166,6 +2247,7 @@ export class RoomManager {
 
     const mapFileName = isMoba
       ? MOBA_MAP_FILE_NAME
+      : isRtd ? TD_MAP_FILE_NAME
       : isTd
         ? tdMap.fileName
         : typeof options.mapFileName === 'string' && options.mapFileName.trim()
@@ -2184,7 +2266,7 @@ export class RoomManager {
       allyTeams,
       startBoxPresetIndex: options.startBoxPresetIndex !== undefined
         ? options.startBoxPresetIndex
-        : isGlasswake || isScav || isSiege ? null : 0,
+        : isGlasswake || isScav || isSiege || isRtd ? null : 0,
       ...(startBoxesSetEncoded ? { startBoxesSetEncoded } : {}),
       modOptions,
       mapOptions,
@@ -2405,12 +2487,13 @@ export class RoomManager {
         custom.gameMode === 'moba' && bestCount >= MOBA_MAX_PLAYERS_PER_SIDE;
       const allVersusLanesFull = isTdVersus(custom) && bestCount >= TD_VERSUS_MAX_PLAYERS;
       const allGlasswakeSeatsFull = custom.gameMode === 'glasswake' && bestCount >= GLASSWAKE_MAX_PLAYERS;
+      const allRtdSeatsFull = custom.gameMode === 'rtd' && bestCount >= RTD_MAX_PLAYERS;
       const seatAsSpectator =
-        requestedSpectator || matchActive || allMobaTeamsFull || allVersusLanesFull || allGlasswakeSeatsFull;
+        requestedSpectator || matchActive || allMobaTeamsFull || allVersusLanesFull || allGlasswakeSeatsFull || allRtdSeatsFull;
 
       if (seatAsSpectator) {
         const nextPlayerNum = matchActive
-          ? Math.max((room.nextTdVersusSpectatorNum ?? 0) - 1, ...room.slots.map((s) => s.playerNum)) + 1
+          ? Math.max((room.nextLiveSpectatorNum ?? 0) - 1, ...room.slots.map((s) => s.playerNum)) + 1
           : room.slots.length;
         if (nextPlayerNum > MAX_VALID_PLAYER_NUM) {
           throw new RoomError(
@@ -2449,7 +2532,7 @@ export class RoomManager {
         });
         room.tokenToMemberId.set(joinToken, memberId);
 
-        if (matchActive && isTdVersus(custom)) room.nextTdVersusSpectatorNum = nextPlayerNum + 1;
+        if (matchActive && preservesPlayerNumbers(custom)) room.nextLiveSpectatorNum = nextPlayerNum + 1;
 
         if (!matchActive) {
           this.compactCustomSlots(room);
@@ -3266,6 +3349,7 @@ export class RoomManager {
     this.requireMutableLobby(room);
 
     if (custom.gameMode === 'siege') validateSiegeSetup(patch);
+    if (custom.gameMode === 'rtd') validateRtdConfig(patch);
     if (custom.gameMode === 'glasswake') {
       validateGlasswakeConfig(patch);
     }
@@ -3392,7 +3476,7 @@ export class RoomManager {
     if (isTdVersus(custom)) requireTdVersusBuiltInUnits(nextEnabledUnits);
 
     const nextTierStart =
-      custom.gameMode === 'moba' || custom.gameMode === 'td' || custom.gameMode === 'glasswake' || custom.gameMode === 'siege'
+      TIER_START_LOCKED_MODES[custom.gameMode ?? 'standard']
         ? undefined
         : resolveNextTierStartConfig(
             custom.tierStart,
@@ -3679,7 +3763,10 @@ export class RoomManager {
       }
     }
 
-    if (custom.gameMode === 'glasswake') {
+    if (custom.gameMode === 'rtd') {
+      applyRtdRules(next);
+      if (!room.hasCustomTitle) custom.title = rtdTitle(next);
+    } else if (custom.gameMode === 'glasswake') {
       applyGlasswakeRules(next);
     } else if (custom.gameMode === 'moba') {
       next.deathmode = 'neverend';
@@ -3755,6 +3842,9 @@ export class RoomManager {
 
     if (custom.gameMode === 'siege') {
       throw new RoomError('SIEGE_LOCKED', 'Hell Raptors uses one allied team for defenders', 400);
+    }
+    if (custom.gameMode === 'rtd') {
+      throw new RoomError('RTD_LOCKED', 'Reverse Tower Defense assigns teams automatically');
     }
     if (custom.gameMode === 'glasswake') {
       throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake uses one ally team for defenders');
@@ -3882,6 +3972,9 @@ export class RoomManager {
 
     if (custom.gameMode === 'siege') {
       throw new RoomError('SIEGE_LOCKED', SIEGE_BOT_ERROR, 400);
+    }
+    if (custom.gameMode === 'rtd') {
+      throw new RoomError('RTD_LOCKED', 'Reverse Tower Defense does not support player-side AI bots');
     }
     if (custom.gameMode === 'glasswake') {
       throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake does not support player-side AI bots');
@@ -4128,7 +4221,7 @@ export class RoomManager {
           : room.slots.find((s) => s.claimedByMemberId === memberId);
 
       if (!targetSlot) {
-        requireGlasswakeSeat(custom, room.slots);
+        requireScenarioSeat(custom, room.slots);
         if (isTdVersus(custom) && countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
           throw new RoomError('TEAM_FULL', 'All four Versus lanes are occupied', 400);
         }
@@ -4186,7 +4279,7 @@ export class RoomManager {
     }
 
     if (targetSlot.mode === 'spectator') {
-      requireGlasswakeSeat(custom, room.slots);
+      requireScenarioSeat(custom, room.slots);
       if (isTdVersus(custom)) {
         if (countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
           throw new RoomError('TEAM_FULL', 'All four Versus lanes are occupied', 400);
@@ -4262,6 +4355,10 @@ export class RoomManager {
       this.requireHostOrEditor(member);
     }
     requireEditableSlot(custom, slot);
+
+    if (custom.gameMode === 'rtd') {
+      throw new RoomError('RTD_LOCKED', 'Reverse Tower Defense assigns player settings automatically');
+    }
 
     const hasHostOnlyFields =
       patch.handicap !== undefined ||
@@ -4501,7 +4598,7 @@ export class RoomManager {
           room.slots.splice(i, 1);
         }
       }
-      if (!room.customLobby || !isTdVersus(room.customLobby) || !isMatchStatusActive(room.matchStatus)) {
+      if (!room.customLobby || !preservesPlayerNumbers(room.customLobby) || !isMatchStatusActive(room.matchStatus)) {
         this.compactCustomSlots(room);
         if (room.customLobby?.isFfa) this.syncFfaAllyTeams(room);
       }
@@ -4542,6 +4639,17 @@ export class RoomManager {
       (s) => s.mode === 'human',
     );
     const tdVersus = isTdVersus(custom);
+    const rtdVersus = custom.gameMode === 'rtd' && custom.modOptions.rtd_style === 'versus';
+    if (custom.gameMode === 'rtd') {
+      const minimum = rtdVersus ? 2 : 1;
+      if (nonSpecHumanSlots.length < minimum || nonSpecHumanSlots.length > RTD_MAX_PLAYERS || aiSlots.length) {
+        throw new RoomError('RTD_LOCKED', `Reverse Tower Defense needs ${minimum}–${RTD_MAX_PLAYERS} players`);
+      }
+      if (nonSpecHumanSlots.length > 1 &&
+          nonSpecHumanSlots.some(slot => !room.members.get(slot.claimedByMemberId ?? '')?.connected)) {
+        throw new RoomError('RTD_DISCONNECTED', 'All Reverse Tower Defense players must be connected to start');
+      }
+    }
     if (custom.gameMode === 'scav') {
       if (nonSpecHumanSlots.length === 0) {
         throw new RoomError('NO_PARTICIPANTS', 'Scavenger Siege needs at least one defender');
@@ -4672,7 +4780,7 @@ export class RoomManager {
         });
         teams.push({
           teamId,
-          allyTeamId: slot.allyTeamId ?? 0,
+          allyTeamId: rtdVersus ? teamId : slot.allyTeamId ?? 0,
           teamLeader: playerNum,
           rgbColor: slot.rgbColor
             ? ([...slot.rgbColor] as [number, number, number])
@@ -4836,7 +4944,7 @@ export class RoomManager {
       const teamId = nextTeamId++;
       teams.push({
         teamId,
-        allyTeamId: 1,
+        allyTeamId: rtdVersus ? teamId : 1,
         teamLeader: hostPlayerNum,
         rgbColor: [0.95, 0.22, 0.24],
         side: 'Cortex',
@@ -4857,13 +4965,15 @@ export class RoomManager {
       : custom.gameMode === 'siege'
         ? siegeModOptions(custom.modOptions)
         : { ...custom.modOptions };
-    if (custom.gameMode !== 'glasswake') {
-      for (const key of Object.keys(modOptions)) {
-        if (/^gw_/i.test(key)) delete modOptions[key];
-      }
+    for (const key of Object.keys(modOptions)) {
+      if (custom.gameMode !== 'glasswake' && /^gw_/i.test(key)) delete modOptions[key];
+      if (custom.gameMode !== 'rtd' && /^rtd_/i.test(key)) delete modOptions[key];
     }
 
-    if (custom.gameMode === 'glasswake') {
+    if (custom.gameMode === 'rtd') {
+      applyRtdRules(modOptions);
+      modOptions.rtd_enemy_team = String(addWaveTeam('Fortress', teams[0].teamLeader));
+    } else if (custom.gameMode === 'glasswake') {
       applyGlasswakeRules(modOptions);
       modOptions.gw_enemy_team = String(addWaveTeam('Glasswake', teams[0].teamLeader));
     } else if (custom.gameMode === 'moba') {
@@ -5019,7 +5129,6 @@ export class RoomManager {
 
       modOptions.td_player_team = '0';
       modOptions.td_creep_team = String(addWaveTeam('TD_Creeps', tdHostPlayerNum));
-      if (tdVersus) room.nextTdVersusSpectatorNum = nextPlayerNum;
     } else if (custom.gameMode === 'siege') {
       addWaveTeam('Hell Raptors', teams[0].teamLeader, 'RaptorsAI');
     } else if (custom.tierStart) {
@@ -5033,6 +5142,8 @@ export class RoomManager {
       );
       modOptions.quick_start = 'disabled';
     }
+
+    if (preservesPlayerNumbers(custom)) room.nextLiveSpectatorNum = nextPlayerNum;
 
     // BAR normally starts each alliance's draft independently. Send the full
     // playing roster, including players who have not connected to Recoil yet.
@@ -5081,6 +5192,15 @@ export class RoomManager {
         ? { startBoxesSetEncoded: custom.startBoxesSetEncoded }
         : {}),
     };
+    if (custom.gameMode === 'rtd') {
+      // The lobby has one roster. In Versus each attacker needs a distinct
+      // alliance so the director can report the winner to the engine.
+      const count = rtdVersus ? teams.length : 2;
+      customScriptInput.allyTeams = Array.from({ length: count }, (_, allyTeamId) => ({
+        allyTeamId,
+        startBox: generateDefaultStartBox(allyTeamId, count),
+      }));
+    }
     if (custom.gameMode === 'siege') {
       customScriptInput.allyTeams.push({ allyTeamId: 1, startBox: generateDefaultStartBox(1, 2) });
     }
@@ -5286,8 +5406,8 @@ export class RoomManager {
     const wasActive = isMatchStatusActive(room.matchStatus);
     room.matchStatus = status;
     if (!isMatchStatusActive(status)) {
-      delete room.nextTdVersusSpectatorNum;
-      if (wasActive && room.customLobby && isTdVersus(room.customLobby)) this.compactCustomSlots(room);
+      delete room.nextLiveSpectatorNum;
+      if (wasActive && room.customLobby && preservesPlayerNumbers(room.customLobby)) this.compactCustomSlots(room);
     }
     room.matchStatusDetail = detail;
     if (replayProgressFrame !== undefined) {
@@ -5492,6 +5612,7 @@ export class RoomManager {
         return `Tower Defense (${isTdVersus(room.customLobby) ? 'Versus' : 'Co-op'})`;
       }
       if (room.customLobby.gameMode === 'siege') return 'Hell Raptors';
+      if (room.customLobby.gameMode === 'rtd') return rtdTitle(room.customLobby.modOptions);
       if (room.customLobby.gameMode === 'glasswake') {
         return 'Glasswake (Co-op)';
       }

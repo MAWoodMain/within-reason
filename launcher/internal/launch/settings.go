@@ -80,6 +80,8 @@ func (p LaunchPayload) settingsMode() string {
 	for _, m := range p.Mutators {
 		id, _, _ := strings.Cut(m.ID, "-plus-")
 		switch id {
+		case "reverse-td":
+			return "rtd"
 		case "tower-defense":
 			return "td"
 		case "raptor-siege":
@@ -127,7 +129,7 @@ func (files gameSettings) save(profile string) error {
 
 func ImportSettings(dir, profile string) error {
 	switch profile {
-	case "global", "standard", "td", "moba", "siege", "glasswake":
+	case "global", "standard", "td", "rtd", "moba", "siege", "glasswake":
 	default:
 		return errors.New("invalid destination profile")
 	}
@@ -235,7 +237,7 @@ func prepareSettings(install detect.BarInstall, dir, mode string, offline bool) 
 	profile := scope
 	if scope == "mode" {
 		profile = "standard"
-		if mode == "td" || mode == "moba" || mode == "siege" || mode == "glasswake" {
+		if mode == "td" || mode == "rtd" || mode == "moba" || mode == "siege" || mode == "glasswake" {
 			profile = mode
 		}
 	}

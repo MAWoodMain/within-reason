@@ -1,0 +1,10 @@
+{
+  "id": "reverse-td",
+  "kind": "mode",
+  "name": "Reverse Tower Defense",
+  "shortName": "BYAR",
+  "version": "rtd-v1",
+  "mutator": "WithinReasonReverseTD",
+  "description": "Plan timed waves and breach the fortress together, or take turns designing its defenses. For 1–4 players on Full Metal Plate 1.7.",
+  "units": []
+}

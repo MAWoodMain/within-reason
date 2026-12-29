@@ -310,12 +310,17 @@ export class UserMetricsService {
   }
   private addMatch(m: Start, legacy: boolean) {
     const s: Settings = m.settings ?? m;
-    const players = s.players.filter((p) => !p.isSpectator);
+    const opts = clean(m.modOptions);
+    // In competitive Reverse TD a human controls the fortress each turn.
+    // The engine's placeholder AI must not turn these matches into PvE.
+    const roster = m.gameMode === 'rtd' && opts.rtd_style === 'versus'
+      ? s.players.filter(p => !p.isAi || p.aiShortName !== 'NullAI')
+      : s.players;
+    const players = roster.filter((p) => !p.isSpectator);
     const humans = players.filter((p) => !p.isAi);
     const units = s.enabledCustomUnits ?? [];
-    const opts = clean(m.modOptions);
     const td = m.gameMode === 'td';
-    const packVersion = m.gameType?.match(/\b((td|moba|scav|glasswake|siege)-v[\w.-]+)$/);
+    const packVersion = m.gameType?.match(/\b((td|rtd|moba|scav|glasswake|siege)-v[\w.-]+)$/);
     const defaults = { ...TD_DEFAULT_MOD_OPTIONS, ...opts };
     const modifiers = td
       ? evaluateTdStandardRules(
@@ -354,7 +359,7 @@ export class UserMetricsService {
       human_player_count: humans.length,
       rostered_human_count: humans.length,
       ai_player_count: players.length - humans.length,
-      spectator_count: s.players.length - players.length,
+      spectator_count: roster.length - players.length,
       ally_team_count: new Set(
         players.map((p) => p.allyTeamId).filter((v) => v != null),
       ).size,
@@ -375,7 +380,7 @@ export class UserMetricsService {
       );
     const lanes = teamOptions(opts.moba_team_lanes ?? opts.td_team_lanes);
     const branches = teamOptions(opts.zzz_tier_start_team_branches);
-    s.players.forEach((p, i) =>
+    roster.forEach((p, i) =>
       this.slot(
         m.matchId,
         {

@@ -8,6 +8,7 @@ import {
   CUSTOM_FACTIONS,
   GLASSWAKE_MODE_PACK_ID,
   isUnitEnabledForMode,
+  RTD_MODE_PACK_ID,
   SCAV_MODE_PACK_ID,
   SIEGE_MODE_PACK_ID,
   TD_BUILTIN_CREEPS,
@@ -127,8 +128,15 @@ const TD_BUILTIN_CREEP_IDS = new Set<string>(
 const MAX_TD_SPLIT_DEPTH = 8;
 
 // Validate before cache lookups, including callers rebuilding a mode pack
-// by ID without an explicit game mode. Never load a faction without its PvE rules.
-function resolvePveMode(gameMode?: CustomGameMode, modePackId?: string): CustomGameMode | undefined {
+// by ID without an explicit game mode. Keep each pack tied to its own rules.
+function resolvePackMode(gameMode?: CustomGameMode, modePackId?: string): CustomGameMode | undefined {
+  if (modePackId === RTD_MODE_PACK_ID) {
+    if (gameMode !== undefined && gameMode !== 'rtd') {
+      throw new Error('The Reverse Tower Defense pack requires Reverse Tower Defense mode');
+    }
+    return 'rtd';
+  }
+  if (gameMode === 'rtd') throw new Error('Reverse Tower Defense requires the Reverse Tower Defense mode pack');
   if (modePackId === GLASSWAKE_MODE_PACK_ID) {
     if (gameMode !== undefined && gameMode !== 'glasswake') {
       throw new Error('The Glasswake pack requires Glasswake game mode');
@@ -2626,7 +2634,7 @@ return config
     }
     if (isScav) gameMode = 'scav';
 
-    gameMode = resolvePveMode(gameMode, modePackId);
+    gameMode = resolvePackMode(gameMode, modePackId);
 
     const sortedExtraUnitIds =
       extraCustomUnitIds !== undefined &&
@@ -2725,7 +2733,7 @@ return config
     roomId: string,
     gameMode?: CustomGameMode,
   ): BuiltMutatorArchive {
-    resolvePveMode(gameMode);
+    resolvePackMode(gameMode);
     if (!baseGameType.trim() || CONTROL_CHAR_RE.test(baseGameType)) {
       throw new Error(
         `Invalid baseGameType for mutator pack: ${JSON.stringify(baseGameType)}`,
@@ -2781,7 +2789,7 @@ return config
     gameMode?: CustomGameMode;
   }): BuiltMutatorArchive {
     const { baseGameType, roomId, gameMode } = options;
-    resolvePveMode(gameMode);
+    resolvePackMode(gameMode);
     if (!baseGameType.trim() || CONTROL_CHAR_RE.test(baseGameType)) {
       throw new Error(
         `Invalid baseGameType for mutator pack: ${JSON.stringify(baseGameType)}`,
@@ -2958,7 +2966,7 @@ return config
       );
     }
 
-    resolvePveMode(gameMode);
+    resolvePackMode(gameMode);
 
     if (gameMode !== undefined) {
       for (const unit of pack.units) {

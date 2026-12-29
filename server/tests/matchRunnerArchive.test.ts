@@ -682,6 +682,35 @@ describe('MatchReportingSession integration with MatchArchiveService', () => {
     await session.finalize({ finalStatus: 'STOPPED' });
   });
 
+  it.each([
+    { style: 'coop', teams: [0], result: 'victory', label: 'Co-op · Victory' },
+    { style: 'coop', teams: [1], result: 'defeat', label: 'Co-op · Defeat' },
+    { style: 'versus', teams: [1], result: 'victory', label: 'Versus · Team 2 wins' },
+    { style: 'versus', teams: [], result: 'draw', label: 'Versus · Draw' },
+  ])('uses engine winners for Reverse TD $style $result', async ({ style, teams, result, label }) => {
+    const archiveService = new MatchArchiveService({ archiveDir: makeTempDir('wr-rtd-') });
+    const session = new MatchReportingSession({
+      archiveService,
+      metadata: {
+        roomId: 'rtd', roomMode: 'custom', gameMode: 'rtd', modOptions: { rtd_style: style },
+        mapName: 'Full Metal Plate 1.7', engineVersion: 'test', gameType: 'Reverse Tower Defense rtd-v1',
+        players: [],
+      },
+    });
+    const id = await session.start();
+    session.markLive();
+    for (const gameMode of ['rtd', 'standard']) {
+      const wire = 'WR_TELEMETRY:' + JSON.stringify({ gameMode, winner: 0, outcome: 'victory' });
+      expect(session.handleLuaMsg(0, wire)).toEqual({ kind: 'telemetry', accepted: false });
+    }
+    session.recordGameOver(teams);
+    const summary = await session.finalize({ finalStatus: 'STOPPED' });
+    const detail = await archiveService.getMatchDetail(id!);
+    expect(detail?.meta.outcome.result).toBe(result);
+    expect(detail?.meta.outcome.winner).toBe(teams[0]);
+    expect(summary?.outcomeSummary).toContain(`Reverse TD ${label}`);
+  });
+
   it.each(['victory', 'draw'])('archives individual TD Versus results on %s', async (outcome) => {
     const archiveService = new MatchArchiveService({ archiveDir: makeTempDir('wr-versus-') });
     const session = new MatchReportingSession({

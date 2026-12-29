@@ -744,3 +744,10 @@ export function detectTdDomainCoverageWarnings(
 
   return warnings;
 }
+
+export const RTD_MODE_PACK_ID = 'reverse-td';
+export const RTD_MAP_NAME = TD_MAP_NAME;
+export const RTD_MAX_PLAYERS = 4;
+export const RTD_STYLES = ['coop', 'versus'] as const;
+export const RTD_DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
+export const RTD_LENGTHS = ['6', '10', 'endless'] as const;

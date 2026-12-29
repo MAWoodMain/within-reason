@@ -7,6 +7,7 @@ export function isUnitEnabledForMode(
   unit: Pick<BarMutatorUnitSummary, 'modes'> & { id?: string },
   gameMode: CustomGameMode,
 ): boolean {
+  if (gameMode === 'rtd') return false;
   const modes = unit.modes ?? ['standard'];
   // These modes allow complete factions only, never standalone unit additions.
   if (gameMode === 'siege' || gameMode === 'glasswake') {
