@@ -21,7 +21,8 @@
 </p>
 
 <p>
-  <a href="#-seven-ways-to-play">Features</a> &nbsp;•&nbsp;
+  <a href="#-seven-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
+  <a href="#special-features">Special Features</a> &nbsp;•&nbsp;
   <a href="#custom-factions">Custom Factions</a> &nbsp;•&nbsp;
   <a href="#solo-and-co-op-pve">Solo &amp; Co-op PvE</a> &nbsp;•&nbsp;
   <a href="#-tower-defense">Tower Defense</a> &nbsp;•&nbsp;
@@ -45,31 +46,36 @@
 
 | Mode | Highlights |
 | :--- | :--- |
-| **⚔️ Custom Multiplayer Lobbies** | Play as either [custom faction](#custom-factions) alongside stock BAR armies. Browse BAR maps, use official or hand-drawn start zones, tune `ModOptions` and custom units, save presets and add `BARb` bots. Includes lobby chat and live spectator joins. |
-| **🔥 [Hell Raptors](#hell-raptors)** | Fortify the west alone or with friends. Pick a preset, tune queen health and wave size, then call in supplies or repairs as the swarm approaches. |
-| **[Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown before the last commander falls. |
-| **[Scavenger Siege](#scavenger-siege)** | Defend a BAR base alone or together against Scavenger waves and bosses. Customize the invasion, intercept special strikes and vote on team rewards. |
-| **🛡️ [Tower Defense](#-tower-defense)** | Hold the line together across five Co-op layouts, take on the clockwork floats of Skyfair, or outlast your friends in 2–4 player Versus with optional sabotage. |
-| **🏆 Summoner's Rift MOBA (5v5)** | Complete 3-lane MOBA conversion on `Rifted_V2` with 4 bespoke evolving Champion classes (Lv 1–10), Q/W/E/R/B action bar, Fountain Item Shop, 22 turrets, 6 inhibitors, 12 neutral jungle camps, Rift Herald, Elemental Drakes, Baron Nashor, custom audio pack, and full 5v5 role-aware MOBA bot AI. |
-| **⏪ Time-Travel Replay Resume** | Upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link, scrub to any exact moment `T` with an instant Battle Activity Graph + 2D Tactical Minimap + Chat/Event feed, assign friends or `BARb` AIs to any commander slot, and play out the alternate timeline live. |
+| **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column or The Order of the Last Toll. Choose a map, draw start zones and fill open slots with `BARb` bots. |
+| **🔥 [Hell Raptors](#hell-raptors)** | Fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
+| **🌊 [Glasswake PvE](#glasswake)** | Build a base with up to seven friends, vote on relief and destroy the Crown in the final wave. |
+| **🤖 [Scavenger Siege](#scavenger-siege)** | Defend your base against waves and bosses, intercept special strikes and vote on team rewards. |
+| **🛡️ [Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–4 player Versus. |
+| **🏆 [Summoner's Rift MOBA (5v5)](#-summoners-rift-moba-mode)** | Level up your champion, push three lanes and fight for jungle objectives with friends or bots. |
+| **⏪ [Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
 
 ---
 
-## 🖥️ Web Lobby Showcase
+## Special Features
 
-### Custom Multiplayer Lobby
-Create a lobby in one click (starts on a default map — browse and switch maps inside the lobby), paint custom or official polygon startboxes, tune `ModOptions` and per-unit mutators, and balance teams with humans, spectators, or `BARb` bots.
+These features work with stock BAR clients. Select a feature to see how to use it.
 
-<p align="center">
-  <img src="docs/images/webui-custom-lobby.png" alt="Within Reason Standard Lobby with Supreme Isthmus startbox editor and 4v4 roster" width="100%" />
-</p>
-
-### Time-Travel Replay Resume
-Pure-TypeScript `.sdfz` analysis powers a live **Battle Activity Chart**, **2D Tactical Minimap** with build/combat/ping trails, and **Synchronized Chat & Event Feed** with one-click `Jump -15s` buttons so your group can pick the exact turning point of any match.
-
-<p align="center">
-  <img src="docs/images/webui-replay-resume.png" alt="Within Reason Replay Resume Lobby with activity graph, 2D tactical minimap, and synchronized events" width="100%" />
-</p>
+| Feature | What Within Reason adds |
+| :--- | :--- |
+| **⚔️ [Custom factions](#custom-factions)** | Field Dust Column and The Order of the Last Toll alongside stock armies, each with its own commander and build tree. |
+| **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |
+| **⏩ [Tier Start](#tier-start)** | Jump straight into T2, T3 or T4 with factories, constructors and a working economy. |
+| **✏️ [Start zone editor](#start-zone-editor)** | Draw a deployment area around a ridge or coastline with a freehand lasso. |
+| **🌋 [Water and lava planner](#water-and-lava-planner)** | Preview floods, tides and unit routes before committing to a map setup. |
+| **💾 [Server presets](#server-presets)** | Save the map, start zones, bots, game rules and custom units together for the next lobby. |
+| **⏪ [Replay resume](#time-travel-replay-resume)** | Take control of a recorded game at a chosen moment, with friends or bots filling the commander slots. |
+| **🆘 [PvE support](#solo-and-co-op-pve)** | Spend personal support charges in [Hell Raptors](#hell-raptors), vote between waves in [Glasswake](#glasswake) or earn shared salvage in [Scavenger Siege](#scavenger-siege). |
+| **💥 [Tower Defense sabotage](#tower-defense-versus)** | Spend metal between waves to send extra enemies down a rival’s lane. |
+| **📊 [Match history](#match-history)** | Browse games you played or watched on this server and inspect scoreboards and charts by mode. |
+| **💬 [In-game reports](#in-game-reports)** | Send feedback from the battlefield with match context attached. |
+| **🏠 [Self-hosted lobbies](#custom-multiplayer-lobby)** | Let several groups prepare games at once and run matches in parallel when server slots are available. |
+| **🚀 [Browser launch](#join-a-match)** | Launch or rejoin from a web lobby. The launcher fetches missing maps and custom match content in an isolated cache. |
+| **🖥️ [Desktop profiles](#desktop-beta)** | Keep separate game settings for modes such as Tower Defense and MOBA. |
 
 ---
 
@@ -87,6 +93,48 @@ Bring **Dust Column** and **The Order of the Last Toll** into the same Standard 
 | <img src="mutators/units/zzz_votive_commander/unitpics/zzz_votive_commander.png" width="80" alt="" /><br>High Cantor | **The Order of the Last Toll** | Build a **Chapel** and pair Hushers with Cantors to stun and destroy raiders. Train a Deacon to build a Forge. Its Prelates can raise a Basilica for Sexton assault walkers. |
 
 To keep Dust Column troops exclusive to their faction, leave the separate **Dust Column** group off under **Custom Units**. Enabling individual units there also lets stock builders produce them.
+
+---
+
+## 🖥️ Web Lobby Showcase
+
+### Custom Multiplayer Lobby
+
+Use **Create lobby → Standard** to open a room on your [own server](#-quick-start-docker--host). Several groups can set up rooms at once. Check the lobby browser for available game servers before starting a match.
+
+Choose a map, draw start zones, tune the rules and add `BARb` bots to fill open slots. Give a friend editor permissions to share setup duties. Spectators can join while the match is running.
+
+<p align="center">
+  <img src="docs/images/webui-custom-lobby.png" alt="Within Reason Standard Lobby with Supreme Isthmus startbox editor and 4v4 roster" width="100%" />
+</p>
+
+### Custom units and buildings
+
+In a Standard lobby, open **Game Rules & ModOptions → Manage Custom Units**. Enable a group or search for a single unit. For example, enable **Prism Vanguard** and open **Options** to change its cost, choose T1 or T2 factories, or let commanders build it directly.
+
+### Tier Start
+
+In **Game Rules & ModOptions → Tier Start**, choose **T2**, **T3** or **T4** and set **Economy Scale** from 0.5× to 3×. Selecting T4 enables its required economy buildings. Choose **Bots**, **Vehicles** or **Air** on your player slot, or leave it on **Auto**. **Sea** is available at T2 only. Turn Tier Start off to use [custom factions](#custom-factions).
+
+### Start zone editor
+
+Select a team in the Standard lobby’s map panel. Drag on the map to draw a rectangle, or hold **Shift** and drag to trace a custom boundary. Repeat for the other teams. Where available, **Official Map Layouts** gives you a starting point.
+
+### Water and lava planner
+
+Open **Water / Lava** beside the Standard lobby map. Scrub through the tide to see which starts flood, then check whether your units can still cross. Anyone can preview changes privately. Only the host or an editor can select **Apply to Lobby**.
+
+### Server presets
+
+Under **Game Rules & ModOptions → Server Presets**, choose **Save Preset**, name the setup and click **Save Current Setup**. In a later lobby, select the saved name and click **Apply Preset**. Use **Import Chobby JSON** to bring in existing BAR lobby presets.
+
+### Time-Travel Replay Resume
+
+Choose **Create lobby → Resume Replay** and upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link. Find a battle on the activity chart, check the tactical minimap and use **Jump -15s** in the event feed to rewind before the action. Assign the commander slots to friends or `BARb` bots and play from that point.
+
+<p align="center">
+  <img src="docs/images/webui-replay-resume.png" alt="Within Reason Replay Resume Lobby with activity graph, 2D tactical minimap, and synchronized events" width="100%" />
+</p>
 
 ---
 
@@ -144,7 +192,7 @@ For a local mechanics check with BAR and Full Metal Plate 1.7 installed, run `np
 
 ---
 
-## 🛡️ Tower Defense
+## 🛡 Tower Defense
 
 A swarm is rounding the last bend. Your lasers are busy, the next wave is airborne, and you have just enough metal for one more tower. **Do you buy flak now and trust your EMP to stop the swarm?**
 
@@ -253,7 +301,7 @@ A full-featured 5v5 MOBA mutator (`mutators/moba-rift/`) built natively for Beyo
 
 ---
 
-## 🏗️ Architecture
+## 🏗 Architecture
 
 ```mermaid
 flowchart LR
@@ -439,6 +487,16 @@ Claim a player slot and click **Mark Ready**, or join as a spectator. When the h
 
 ---
 
+## Match history
+
+Sign in and open **Match history** in the lobby browser. Filter by mode and select a game you played or watched. Available details depend on the match. For example, a Standard scoreboard can show how many units each team finished, lost and destroyed.
+
+## In-game reports
+
+Press **F9** during a custom match to report a bug, balance issue, interface problem or lag. Describe what happened while the game is still running. For feedback on the whole match, use the optional survey in the lobby after the game.
+
+---
+
 ## 🧪 Automated Tests
 
 ```bash
@@ -476,6 +534,8 @@ npm run verify:telemetry
 | **[HANDOFF.md](HANDOFF.md)** | Current project status and contributor/agent operating conventions |
 
 ## Desktop beta
+
+Open **Settings → Game settings** to use one profile for every match or separate profiles for different modes. For example, change your Tower Defense settings without affecting Standard games. You can also copy your existing BAR settings into a profile.
 
 We recommend a separate Within Reason engine for advanced features. Desktop can install it directly, detect your existing BAR engines or use a folder you choose. The lightweight browser launcher remains supported.
 
