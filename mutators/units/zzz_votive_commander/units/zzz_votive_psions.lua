@@ -12,7 +12,7 @@ suits.arm(husher, {
     paralyzer = true, paralyzetime = 2, beamtime = 0.1, weaponvelocity = 800,
     thickness = 1.8, corethickness = 0.25, rgbcolor = "0.74 0.32 1",
     areaofeffect = 8, impactonly = true, impulsefactor = 0, tolerance = 6000,
-    soundstart = "hackshot", soundtrigger = true, explosiongenerator = "custom:laserhit-emp",
+    soundstart = "zzz_votive_stillness", soundtrigger = true, explosiongenerator = "custom:laserhit-emp",
     damage = { default = 950, vtol = 0, subs = 0 },
 }, "EMPABLE")
 
@@ -25,7 +25,7 @@ suits.arm(augur, {
     name = "Foretelling", weapontype = "LightningCannon", range = 580, reloadtime = 2.6,
     areaofeffect = 8, impactonly = true, impulsefactor = 0, energypershot = 75,
     intensity = 24, thickness = 2.2, duration = 5, rgbcolor = "1 0.12 0.87",
-    weaponvelocity = 900, soundstart = "lghthvy1", soundhit = "xplomed3",
+    weaponvelocity = 900, soundstart = "zzz_votive_arc", soundhit = "xplomed3",
     explosiongenerator = "custom:genericshellexplosion-medium-lightning2",
     damage = { default = 310, vtol = 0, subs = 0 },
 }, "SURFACE")

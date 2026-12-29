@@ -67,7 +67,7 @@ vehicle("crusader", "weapon", true, {
             range = 345, reloadtime = 1.8, burst = 2, burstrate = 0.2,
             weaponvelocity = 515, gravityaffected = true, areaofeffect = 32,
             cratermult = 0, noselfdamage = true, impulsefactor = 0.2,
-            soundstart = "cannon1", explosiongenerator = "custom:genericshellexplosion-small",
+            soundstart = "zzz_votive_cannon", explosiongenerator = "custom:genericshellexplosion-small",
             damage = { default = 98, subs = 0, vtol = 0 },
         },
     },

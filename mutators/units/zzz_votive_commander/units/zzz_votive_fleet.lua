@@ -65,7 +65,7 @@ arm(cathedral, {
     name = "Processional battery", weapontype = "Cannon", range = 1000,
     burst = 3, burstrate = 0.16, reloadtime = 3.8, weaponvelocity = 510,
     areaofeffect = 110, accuracy = 250, avoidfeature = false,
-    soundstart = "cannhvy1", damage = { default = 345, vtol = 5, subs = 0 },
+    soundstart = "zzz_votive_broadside", damage = { default = 345, vtol = 5, subs = 0 },
 }, "SURFACE", "VTOL", true)
 
 local dirge = vessel("dirge", "weapon", 5, {
@@ -80,7 +80,7 @@ arm(dirge, {
     smoketime = 12, smokesize = 4, trajectoryheight = 0.53, tolerance = 11000,
     flighttime = 7, startvelocity = 230, weaponvelocity = 460, weaponacceleration = 120,
     burst = 6, burstrate = 0.23, reloadtime = 8.2, areaofeffect = 84,
-    soundstart = "rocklit1", sprayangle = 820, damage = { default = 185, subs = 0 },
+    soundstart = "zzz_votive_missile", sprayangle = 820, damage = { default = 185, subs = 0 },
 }, "SURFACE", "VTOL")
 
 local knell = vessel("knell", "sub", 4, {
@@ -95,7 +95,7 @@ arm(knell, {
     flighttime = 5, weapontimer = 5, turnrate = 24000, tolerance = 12000,
     tracks = true, waterweapon = true, burnblow = true, avoidfriendly = false,
     collidefriendly = false, areaofeffect = 40, reloadtime = 3, burst = 2, burstrate = 0.3,
-    soundstart = "torpedo1", cegtag = "torpedotrail-small",
+    soundstart = "zzz_votive_torpedo", cegtag = "torpedotrail-small",
     explosiongenerator = "custom:genericshellexplosion-small-uw",
     damage = { default = 270, subs = 400 },
 }, "NOTHOVER", "NOTSUB")
@@ -109,7 +109,7 @@ local sanctum = vessel("sanctum", "aa", 4, {
 arm(sanctum, {
     name = "Vigil flak", weapontype = "Cannon", range = 810, weaponvelocity = 1580,
     canattackground = false, burnblow = true, areaofeffect = 146, reloadtime = 0.86,
-    soundstart = "cannon1", explosiongenerator = "custom:genericshellexplosion-small-air",
+    soundstart = "zzz_votive_flak", explosiongenerator = "custom:genericshellexplosion-small-air",
     damage = { default = 1, vtol = 188 },
 }, "VTOL", "LIGHTAIRSCOUT", true)
 

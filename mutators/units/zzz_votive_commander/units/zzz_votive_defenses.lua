@@ -54,7 +54,7 @@ arm(belfry, 5.8, 0.65, {
     range = 790, reloadtime = 1.9, burst = 2, burstrate = 0.18, areaofeffect = 30,
     tracks = true, turnrate = 50000, flighttime = 2, tolerance = 9000,
     weaponvelocity = 920, startvelocity = 510, weaponacceleration = 300,
-    model = "cormissile.s3o", cegtag = "missiletrailaa", soundstart = "rocklit1",
+    model = "cormissile.s3o", cegtag = "missiletrailaa", soundstart = "zzz_votive_missile",
     explosiongenerator = "custom:genericshellexplosion-tiny-aa", soundhit = "xplosml2",
     damage = { default = 0, vtol = 135 },
 })
@@ -66,7 +66,7 @@ arm(rampart, 1.55, 4.2, {
     range = 940, reloadtime = 3.1, burst = 2, burstrate = 0.35, areaofeffect = 98,
     gravityaffected = true, weaponvelocity = 1000, energypershot = 170, edgeeffectiveness = 0.32,
     explosiongenerator = "custom:genericshellexplosion-medium",
-    soundstart = "cannhvy5", soundhit = "xplomed2",
+    soundstart = "zzz_votive_mortar", soundhit = "xplomed2",
     damage = { default = 880, vtol = 0, subs = 0 },
 })
 
@@ -76,7 +76,7 @@ arm(choir, 5.6, 2.1, {
     name = "Four part airburst", weapontype = "Cannon",
     range = 890, reloadtime = 1.25, burst = 4, burstrate = 0.12, areaofeffect = 145,
     gravityaffected = true, mygravity = 0.01, weaponvelocity = 1650, edgeeffectiveness = 0.82,
-    explosiongenerator = "custom:flak", soundstart = "flakfire", soundhit = "flakhit2",
+    explosiongenerator = "custom:flak", soundstart = "zzz_votive_flak", soundhit = "flakhit2",
     damage = { default = 1, vtol = 160 },
 })
 

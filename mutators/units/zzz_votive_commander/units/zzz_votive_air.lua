@@ -6,7 +6,7 @@ local function airframe(id, size, hitbox, role)
         collisionvolumetype = "Box", collisionvolumescales = hitbox, collisionvolumeoffsets = "0 0 0",
         explodeas = "smallExplosionGenericAir", selfdestructas = "mediumExplosionGenericSelfd",
         customparams = {techlevel = 1, armordef = "vtol", unitgroup = role, model_author = "The Order of the Last Toll"},
-        sounds = {ok = {"vtolarmv"}, select = {"vtolarac"}, underattack = "warning1"},
+        sounds = {underattack = "warning1"},
     }
 end
 
@@ -25,7 +25,7 @@ swift.weapondefs = {
     antiphon = {
         name = "Antiphon pursuit missile", weapontype = "MissileLauncher", canattackground = false,
         range = 670, reloadtime = 1.8, burst = 2, burstrate = 0.08, areaofeffect = 12,
-        model = "cormissilefighter.s3o", cegtag = "missiletrailfighter", soundstart = "Rocklit3",
+        model = "cormissilefighter.s3o", cegtag = "missiletrailfighter", soundstart = "zzz_votive_missile",
         explosiongenerator = "custom:genericshellexplosion-tiny-air",
         tracks = true, turnrate = 22000, startvelocity = 455, flighttime = 1.35,
         burnblow = true, tolerance = 12000, weaponacceleration = 440, weaponvelocity = 910,
@@ -47,7 +47,7 @@ vesper.weapondefs = {
         name = "Knell twin autocannon", weapontype = "Cannon", turret = true, gravityaffected = true,
         range = 330, reloadtime = 1.8, burst = 8, burstrate = 0.1, areaofeffect = 22,
         accuracy = 36, sprayangle = 550, tolerance = 4500, weaponvelocity = 1120,
-        size = 1.6, rgbcolor = "0.45 0.94 1", soundstart = "flashemg",
+        size = 1.6, rgbcolor = "0.45 0.94 1", soundstart = "zzz_votive_pulse",
         explosiongenerator = "custom:plasmahit-small", damage = {default = 14, subs = 0},
         noselfdamage = true, avoidfeature = false, collidefriendly = false, cratermult = 0, craterboost = 0,
     },

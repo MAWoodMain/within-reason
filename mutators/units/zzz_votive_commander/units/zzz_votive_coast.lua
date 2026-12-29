@@ -27,7 +27,6 @@ buoy.customparams.rotorrate = 1.7
 local current = station("current", "energy", 2, 5, 24, "73 58 73", 3500, 21400, 53000, 3800)
 current.energymake, current.tidalgenerator, current.energystorage = 700, 1, 2700
 current.customparams.rotorrate = 2.7
-current.sounds.select = { "tidegen1" }
 
 local font = station("font", "metal", 1, 4, 35, "55 32 55", 290, 2230, 4400, 2300)
 font.category, font.floater, font.waterline = "CANBEUW", false, nil
@@ -60,7 +59,7 @@ arm(reef, "NOTHOVER", {
     startvelocity = 175, weaponvelocity = 295, weaponacceleration = 48,
     flighttime = 4, weapontimer = 4, turnrate = 9000, tolerance = 12000,
     tracks = true, waterweapon = true, burnblow = true, noselfdamage = true, cratermult = 0,
-    soundstart = "torpedo1", cegtag = "torpedotrail-small",
+    soundstart = "zzz_votive_torpedo", cegtag = "torpedotrail-small",
     explosiongenerator = "custom:genericshellexplosion-small-uw",
     damage = { default = 255, subs = 315 },
 })
@@ -73,7 +72,7 @@ arm(breakwater, "SURFACE", {
     range = 650, weaponvelocity = 790, gravityaffected = true, areaofeffect = 54,
     burst = 2, burstrate = 0.24, reloadtime = 2.1, noselfdamage = true, cratermult = 0,
     explosiongenerator = "custom:genericshellexplosion-medium",
-    soundstart = "cannhvy1", soundhit = "xplomed2",
+    soundstart = "zzz_votive_cannon", soundhit = "xplomed2",
     damage = { default = 266, subs = 0, vtol = 0 },
 })
 
@@ -85,7 +84,7 @@ arm(halo, "VTOL", {
     burst = 2, burstrate = 0.1, reloadtime = 0.9, noselfdamage = true, cratermult = 0,
     edgeeffectiveness = 0.8, canattackground = false, burnblow = true, cylindertargeting = 1,
     avoidfriendly = false, collidefriendly = false,
-    explosiongenerator = "custom:flak", soundstart = "flakfire", soundhit = "flakhit2",
+    explosiongenerator = "custom:flak", soundstart = "zzz_votive_flak", soundhit = "flakhit2",
     damage = { default = 1, vtol = 85 },
 })
 

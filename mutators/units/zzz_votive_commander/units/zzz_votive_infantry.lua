@@ -20,7 +20,7 @@ arm(runner, {
     name = "Signal carbine", weapontype = "BeamLaser", range = 180, reloadtime = 0.6,
     weaponvelocity = 900, beamtime = 0.1, thickness = 1, rgbcolor = "0.2 0.9 1",
     areaofeffect = 8, impactonly = true, tolerance = 10000,
-    explosiongenerator = "custom:laserhit-small-blue", soundstart = "lasrfir1",
+    explosiongenerator = "custom:laserhit-small-blue", soundstart = "zzz_votive_carbine",
     damage = { default = 22, vtol = 0, subs = 0 },
 }, "SURFACE")
 
@@ -33,7 +33,7 @@ arm(cantor, {
     name = "Triplet plasma rifle", weapontype = "Cannon", range = 300, reloadtime = 1.6,
     weaponvelocity = 620, sprayangle = 460, burst = 3, burstrate = 0.1, gravityaffected = true,
     areaofeffect = 18, edgeeffectiveness = 0.2, impulsefactor = 0.1,
-    explosiongenerator = "custom:plasmahit-small", soundstart = "flashemg",
+    explosiongenerator = "custom:plasmahit-small", soundstart = "zzz_votive_pulse",
     damage = { default = 48, vtol = 0, subs = 0 },
 }, "SURFACE")
 
@@ -47,7 +47,7 @@ arm(chime, {
     burst = 4, burstrate = 0.2, areaofeffect = 36, canattackground = false,
     tracks = true, turnrate = 59000, flighttime = 2, tolerance = 9000, burnblow = true,
     weaponvelocity = 920, startvelocity = 550, weaponacceleration = 290,
-    model = "cormissile.s3o", cegtag = "missiletrailaa", soundstart = "rocklit1",
+    model = "cormissile.s3o", cegtag = "missiletrailaa", soundstart = "zzz_votive_missile",
     explosiongenerator = "custom:genericshellexplosion-tiny-aa", soundhit = "xplosml2",
     damage = { default = 0, vtol = 60 },
 }, "VTOL")
@@ -61,7 +61,7 @@ arm(toller, {
     name = "Double toll cannon", weapontype = "Cannon", range = 335, reloadtime = 2.1,
     weaponvelocity = 800, burst = 2, burstrate = 0.3, gravityaffected = true,
     areaofeffect = 48, edgeeffectiveness = 0.25, impulsefactor = 0.25,
-    explosiongenerator = "custom:genericshellexplosion-medium", soundstart = "cannhvy1",
+    explosiongenerator = "custom:genericshellexplosion-medium", soundstart = "zzz_votive_broadside",
     damage = { default = 270, vtol = 0, subs = 0 },
 }, "SURFACE")
 
@@ -75,7 +75,7 @@ arm(organ, {
     weaponvelocity = 420, burst = 5, burstrate = 0.2, gravityaffected = true,
     hightrajectory = 1, accuracy = 110, sprayangle = 520,
     areaofeffect = 96, edgeeffectiveness = 0.3, impulsefactor = 0.2,
-    explosiongenerator = "custom:genericshellexplosion-medium", soundstart = "cannhvy5",
+    explosiongenerator = "custom:genericshellexplosion-medium", soundstart = "zzz_votive_mortar",
     damage = { default = 108, vtol = 0, subs = 0 },
 }, "SURFACE")
 
