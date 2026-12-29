@@ -83,7 +83,8 @@ function m.advance()
     m.action = nil
     buttons("", "")
 end
-function m.show(order, hint, progress, first, second)
+function m.show(order, hint, progress, first, second, requiredUnit)
+    publish("requiredUnit", requiredUnit or "")
     publish("stage", m.stage)
     publish("order", order)
     publish("hint", hint or "")
@@ -194,7 +195,8 @@ function m.travel(id, p, radius)
     return false
 end
 
-local function presence(p, radius)
+-- A clear ring and a live ground escort are separate conditions.
+function m.clear(p, radius)
     local friendly = false
     for _, id in ipairs(Spring.GetUnitsInCylinder(p[1],p[2],radius)) do
         local def = UnitDefs[Spring.GetUnitDefID(id)]
@@ -206,15 +208,11 @@ local function presence(p, radius)
     end
     return true, friendly
 end
-function m.clear(p, radius)
-    local clear = presence(p, radius)
-    return clear
-end
 local holds = {}
 function m.secure(key, p, radius, seconds)
     local elapsed = holds[key] or 0
     if elapsed < seconds then
-        local clear, friendly = presence(p,radius)
+        local clear, friendly = m.clear(p,radius)
         if friendly and clear then elapsed = elapsed + 0.5 end
         holds[key] = elapsed
     end

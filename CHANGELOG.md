@@ -2,6 +2,12 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 13:56 UTC — Voices across Last Toll and a tougher train escort
+<!-- improvement -->
+- Hear the crew speak in all nine missions. Toggle voices in the opening or dialogue log. Campaign audio uses the game’s master and interface volume.
+- Mission 2 shows the Arsenal’s build icon and explains which factory you need. Your High Cantor or Tinker can place it.
+- Expect patrols while you prepare, stronger bridge guards and a counterattack at the Fare House. Get ground troops to the depot to meet Turnspit.
+
 ## 2026-12-29 13:35 UTC — Clearer Arsenal orders in Return fares
 <!-- fix -->
 - In Last Toll mission 2, the railhead is a suggested site. Build your Arsenal on any flat, dry ground. Locate now points to construction as it progresses.

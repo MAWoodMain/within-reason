@@ -186,6 +186,8 @@ Each player needs [launcher 0.5.0 or later](../README.md#join-a-match). Choose *
 
 The mission sets the map, starting positions and enemies. Both players start as the Order, each with a High Cantor and a separate base. Either player can complete the shared orders. Keep at least one High Cantor alive.
 
+At normal speed, you can hear the crew in the openings, mid-mission scenes, radio calls and endings. Use **Voice** during the opening or in **Log** to mute dialogue for yourself. If the crew is silent, check the master and interface volume in game settings.
+
 [Preview the mission selector](images/last-toll/mission-selector.png) · [See the opening scene](images/last-toll/muster-yard-opening.webp) · [See the maps](../maps/last-toll/README.md) · [Meet the campaign units](images/last-toll/campaign-cast.jpg)
 
 ### Unlocking missions

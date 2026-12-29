@@ -1,5 +1,6 @@
 // npm run verify:last-toll [-- [1..9] [--coop] [--defeat]]
-// npm run verify:last-toll -- --graphics    # Solo Muster Yard, 1600x900 display
+// npm run verify:last-toll -- 2 --delay-arsenal    # Observe solo patrols for 210s
+// npm run verify:last-toll -- --graphics [--audio] # Solo Muster Yard, 1600x900 display
 // Run the packaged missions with an external observer. Co-op uses two real
 // Recoil clients. Keep matches sequential and each player's writes isolated.
 import { spawn } from 'node:child_process';
@@ -19,10 +20,13 @@ import { buildDeterministicZip } from '../server/dist/src/mutators/zipBuilder.js
 import { resolveDefaultBarDataDir, resolveEngineDir } from '../server/dist/src/orchestrator/matchRunner.js';
 
 const args = process.argv.slice(2);
-const graphics = args.length === 1 && args[0] === '--graphics';
+const graphics = args.includes('--graphics');
+const audio = args.includes('--audio');
+const delayed = args.includes('--delay-arsenal');
 const selection = graphics ? '1' : args.find(arg => /^[1-9]$/.test(arg));
-if (!graphics && (new Set(args).size !== args.length || args.some(arg => ![selection, '--coop', '--defeat'].includes(arg)))) {
-  throw new Error('Usage: node scripts/verify-last-toll.mjs [1..9] [--coop] [--defeat] | --graphics');
+const allowed = graphics ? ['--graphics', '--audio'] : delayed ? ['2', '--delay-arsenal'] : [selection, '--coop', '--defeat'];
+if (new Set(args).size !== args.length || args.some(arg => !allowed.includes(arg)) || (delayed && selection !== '2')) {
+  throw new Error('Usage: node scripts/verify-last-toll.mjs [1..9] [--coop] [--defeat] | 2 --delay-arsenal | --graphics [--audio]');
 }
 const missions = selection ? [Number(selection)] : LAST_TOLL_MAPS.map((_, i) => i + 1);
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -88,6 +92,8 @@ function hostScript(mission, players, defeat, port) {
       lt_enabled=1; lt_mission=${mission}; lt_enemy_team=${players};
       wr_verify=${defeat ? 'defeat' : 'victory'};
       ${graphics ? 'wr_lt_graphics=1;' : ''}
+      ${audio ? 'wr_lt_audio=1;' : ''}
+      ${delayed ? 'wr_lt_delay_arsenal=1;' : ''}
     }
   }`;
 }
@@ -121,7 +127,8 @@ YResolutionWindowed = 900
 CamMode = 1
 VSyncGame = 0
 ` : '';
-  fs.writeFileSync(path.join(dir, 'springsettings.cfg'), 'LogFlush = 1\nSound = 0\n' + video);
+  const sound = audio ? 'Sound = 1\nsnd_unitsound = 1\n' : 'Sound = 0\n';
+  fs.writeFileSync(path.join(dir, 'springsettings.cfg'), 'LogFlush = 1\n' + sound + video);
 }
 
 async function run(dir, expected) {
@@ -130,6 +137,7 @@ async function run(dir, expected) {
     '--isolation-dir', dir, '--write-dir', dir, '--config', path.join(dir, 'springsettings.cfg'), path.join(dir, 'script.txt'),
   ], {
     cwd: dir, stdio: 'ignore', killSignal: 'SIGKILL',
+    env: audio ? { ...process.env, SDL_AUDIODRIVER: 'dummy', ALSOFT_DRIVERS: 'null' } : process.env,
     // An unfocused graphics client can throttle to real time, even at 4x.
     timeout: graphics ? 300000 : 150000,
   });
@@ -143,7 +151,13 @@ async function run(dir, expected) {
   if (status !== 0 || errors.test(output) || !output.includes('LT_CHECK PASS ' + expected)) {
     throw new Error(`Last Toll ${expected} verification failed. See ${log}`);
   }
+  if (delayed && !output.includes('LT_CHECK patrol check PASS')) {
+    throw new Error(`Missing delayed Arsenal patrol check. See ${log}`);
+  }
   if (graphics) {
+    if (audio && !output.includes('LT_CHECK AUDIO PASS')) {
+      throw new Error(`Missing successful campaign voice or effects playback. See ${log}`);
+    }
     const folder = path.join(dir, 'screenshots');
     const files = fs.readdirSync(folder).filter(name => name.endsWith('.png')).sort();
     const shots = Array.from(output.matchAll(/LT_CHECK shot (\w+)/g), match => match[1]);

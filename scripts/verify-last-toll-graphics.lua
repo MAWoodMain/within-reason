@@ -8,6 +8,40 @@ local function rule(key)
     return Spring.GetGameRulesParam("lt_" .. key) or 0
 end
 
+-- Observe only the cinema's calls, forwarding them to Recoil's real sound
+-- engine. A missing clip, a disabled channel or a rejected call cannot pass.
+local audio = tostring(Spring.GetModOptions().wr_lt_audio) == "1"
+local cinema, original, voices, effects = nil, nil, 0, 0
+local function monitorAudio()
+    if not cinema then
+        cinema = assert(widgetHandler:FindWidget("The Forty-First Answer"), "Missing cinema audio")
+        original = cinema.Spring
+        local function play(path, ...)
+            local accepted = original.PlaySoundFile(path, ...)
+            if rule("phase") == 1 and accepted then
+                if path:match("^sounds/zzz_lt_voice/1_intro_%d+%.ogg$") then
+                    voices = voices + 1
+                elseif path:match("^sounds/zzz_votive_%w+%.wav$") then
+                    effects = effects + 1
+                else
+                    return accepted
+                end
+                Spring.Echo("LT_CHECK audio accepted " .. path, Spring.GetGameFrame())
+            end
+            return accepted
+        end
+        cinema.Spring = setmetatable({PlaySoundFile=play}, {__index=original})
+    end
+    if rule("phase") == 2 then
+        cinema.Spring = original
+        assert(voices > 0, "No accepted intro voice clips")
+        assert(effects > 0, "No accepted intro sound effects")
+        Spring.Echo("LT_CHECK AUDIO PASS", voices, effects)
+        audio = false
+        Spring.SendCommands("setmaxspeed 4", "setminspeed 4")
+    end
+end
+
 local function click(hud, tooltip)
     local width, height = Spring.GetViewGeometry()
     for x = width-12, math.floor(width*0.7), -10 do
@@ -124,8 +158,9 @@ end
 
 function widget:Update()
     local frame = Spring.GetGameFrame()
-    if frame < 60 then return end
-    local ok, err = pcall(check, frame)
+    local ok, err = true
+    if audio then ok, err = pcall(monitorAudio) end
+    if ok and frame >= 60 then ok, err = pcall(check, frame) end
     if not ok then
         Spring.Echo("LT_CHECK FAIL " .. tostring(err))
         Spring.SendCommands("quitforce")

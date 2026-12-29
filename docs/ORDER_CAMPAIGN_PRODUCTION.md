@@ -93,11 +93,19 @@ blender --background --factory-startup --python-exit-code 1 --python docs/images
 - **Locate without issuing orders.** Select a row to highlight its target. *Locate* centers the local camera and cycles remaining sites. A separate ping shares the location. Partners can follow different objectives. Rotating the minimap must rotate every marker. Target a moving vehicle by identity and a construction area by its true footprint.
 - **Explain a stall.** After 45 seconds without progress, show the missing action, such as “Train a Deacon at the Chapel to build a Scribe.” A contested hold names the blocking lane. A stranded builder gets a replacement route. Escalate the hint once and keep it available.
 - **Show consequences before committing.** In the mockup the first cable is already down. The east ring, Jack and raid countdown compete for attention, so dim the west tick. Entering the ring enables *Connect*. Show the remaining energy bonus before the click. Once connected, replace the cable instruction with *Reverse feed at the switch* and move the marker there.
-- **Keep both players in control.** The intro runs during a protected opening with orders locked. All active players can vote to skip, or the film ends on its fixed frame. Restore the local camera and give the same recap either way. [Mid-battle insets](ORDER_CAMPAIGN_MISSIONS.md#mid-mission-cutscenes) are individually dismissible, never pause play, and leave input untouched. Use captioned storyboard panels for shots that need faces or interiors. Do not depend on a second live camera or recorded voices. Respect unit sound settings and avoid doubling the [existing bell cues](../mutators/units/zzz_votive_commander/luaui/widgets/zzz_votive_bell.lua).
+- **Keep both players in control.** The intro runs during a protected opening with orders locked. All active players can vote to skip, or the film ends on its fixed frame. Restore the local camera and give the same recap either way. [Mid-battle insets](ORDER_CAMPAIGN_MISSIONS.md#mid-mission-cutscenes) are individually dismissible, never pause play, and leave input untouched. Use captioned storyboard panels for shots that need faces or interiors. Do not depend on a second live camera or recorded voices. Respect master and interface volume and avoid doubling the [existing bell cues](../mutators/units/zzz_votive_commander/luaui/widgets/zzz_votive_bell.lua).
 
 ### Dialogue and voice cues
 
-The [dialogue script](../mutators/last-toll/luarules/configs/zzz_lt_story.lua) supplies both the captions and the duty log. A mission with packaged voice clips shows **Voice on** or **Voice off** during the opening and in the log. This preference is local. Players still get captions when a clip is absent, when unit sounds are off or when playing at accelerated speed. On engines without sample stopping, a line already playing can finish after a skip or mute.
+The [dialogue script](../mutators/last-toll/luarules/configs/zzz_lt_story.lua) supplies both the captions and the duty log. Each of the nine missions shows **Voice on** or **Voice off** during the opening and in the log. This preference is local. Players still get captions when a clip is absent, when the interface is muted or when playing at accelerated speed. On engines without sample stopping, a line already playing can finish after a skip or mute.
+
+The 141 spoken lines are synthetic performances generated locally with Piper 1.9.3 and the [VCTK medium English model](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/vctk/medium). The [renderer](../scripts/last-toll/voices.py) assigns 13 speakers, adjusts pitch and pace, filters noise and normalizes volume. Credit for the [VCTK corpus](https://doi.org/10.7488/ds/2645) goes to Yamagishi, Veaux and MacDonald at the University of Edinburgh. The base model used Cori Samuel’s recordings in [Hi-Fi TTS](https://www.openslr.org/109/) by Bakhturina and colleagues. Both corpora use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+To replace a line, install Piper and NumPy in a separate Python environment and keep the model and matching JSON together outside the pack. From the repository root, pipe the [cue list](../scripts/last-toll/voice-cues.lua) to the renderer with the model path, FFmpeg executable and the changed cue IDs. Omitting the IDs regenerates the entire cast. Review the results by ear before committing.
+
+```sh
+lua scripts/last-toll/voice-cues.lua | python scripts/last-toll/voices.py /path/to/en_GB-vctk-medium.onnx ffmpeg 2_intro_6
+```
 
 Put individual Ogg Vorbis clips under `mutators/last-toll/sounds/zzz_lt_voice/`. Number each mission, cut and radio group from one. For example, Pip’s opening line is `1_intro_1.ogg`, the first inset is `1_inset_1.ogg`, and the second line in the first radio exchange is `1_radio_1_2.ogg`. Closing clips use `1_close_1.ogg` and so on. The three taps in the finale are a sound cue with no speech. Field orders are text recaps.
 
@@ -110,6 +118,7 @@ Use **custom campaign AI** for Cortex. A synced Lua mission director selects whe
 | Squad | Decision | Player counter |
 | --- | --- | --- |
 | Scouts and gunners | Spot the convoy, call fire, pull back when screened. | Kill the observer. Artillery loses the moving target. |
+| Switchback patrols | Warn both players before attacking. Repeat until dispatch, then send a ground force to the Fare House. | Guard the base while building and send tanks ahead of Turnspit. |
 | Cable raiders | Patrol public feeder lanes. When a scout sees the Jack laying cable, peel off to intercept it. | Escort the drum or draw the patrol toward defenses. |
 | Naval screen | Guard the island, then cover the eastern gun still standing. | Approach on the seabed or threaten both shores. |
 | Fighters | Check the active air corridor after Kite’s first publicly announced departure. | Switch sides or fight over the school Belfry. |
@@ -144,9 +153,10 @@ python3 maps/last-toll/verify.py
 npm run verify:last-toll
 npm run verify:last-toll -- --coop
 npm run verify:last-toll -- 1 --coop --defeat
-npm run verify:last-toll -- --graphics
+npm run verify:last-toll -- 2 --delay-arsenal
+npm run verify:last-toll -- --graphics --audio
 ```
 
-The default pass covers all nine solo chapters and a two-client victory and defeat in Muster Yard. Supply a number from 1 through 9 to isolate a mission. The full co-op pass starts two clients per mission. The graphical check needs a display and exercises the opening, mission markers, interrupted play, dialogue log and ending on the first map. It waits for the engine to end the match, captures the result and clicks **Return to lobby** without depending on the simulation clock. Run these suites sequentially.
+The default pass covers all nine solo chapters and a two-client victory and defeat in Muster Yard. Supply a number from 1 through 9 to isolate a mission. The full co-op pass starts two clients per mission. The graphical check needs a display and exercises the opening, mission markers, interrupted play, dialogue log and ending on the first map. It waits for the engine to end the match, captures the result and clicks **Return to lobby** without depending on the simulation clock. With `--audio`, the opening runs at normal speed and checks Recoil’s acceptance of both voice and effect samples through a silent OpenAL device. The delayed Arsenal test leaves the first 210 seconds of play unassisted, checking for a patrol near the train and follow-up reinforcements. The solo fixture uses the north crossing and co-op uses the south. Run these suites sequentially.
 
 After editing [map geometry](../maps/last-toll/layouts.json), rebuild the maps and run `python3 scripts/last-toll/catalog.py` to synchronize the shared descriptors, starts and Lua landmarks. Run `npm run build --workspace=shared && node scripts/generate-map-capabilities.mjs` to refresh the [native map allowlist](../launcher/internal/launch/map-capabilities.json). If older clients cannot use the new maps, update the [launcher minimum and capability](../shared/src/clientCompatibility.ts), test the new launcher and arrange a [Desktop release](DESKTOP_UPDATES.md#approve-a-new-desktop). The dedicated host, web client and launcher must agree on the exact map version. Each player downloads only the selected archive.

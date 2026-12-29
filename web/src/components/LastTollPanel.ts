@@ -25,7 +25,7 @@ const orders = [
   },
   {
     story: 'A freshly punched ticket turns up on the closed tram line to Mercy Basin. The town was supposed to be empty. Check the passenger records at the Fare House.',
-    order: 'Build an Arsenal and repair the locomotive Turnspit. Secure either bridge, build a Scribe there and escort Turnspit across.',
+    order: 'Build the Arsenal vehicle factory with your High Cantor or Tinker. Repair Turnspit, build a Scribe at either bridge and escort the train to the Fare House.',
   },
   {
     story: 'The Fare House recorded 8,000 tickets this morning. If anyone is still in Mercy Basin, they need the power Mara diverted from the pumps to the mill.',

@@ -5,11 +5,11 @@ Enemy.__index = Enemy
 local fps = Game.gameSpeed
 local public = { public = true }
 
--- Finite expeditionary reserves. Story-triggered responses use a separate
--- budget so waiting out a patrol never skips a chapter's scripted encounter.
+-- Only the Switchback keeps sending patrols until dispatch. Story-triggered
+-- responses use a separate budget even when both crossings are under attack.
 local patrols = {
     {"probe", "probe", "probe"},
-    {"column", "air", "column", "probe"},
+    {"column", "air", "column", "flank"},
     {"flank", "flank", "column", "flank", "column"},
     {"sea", "air", "sea", "sea", "air"},
     {"column", "flank", "tank", "column", "flank"},
@@ -22,6 +22,7 @@ local formations = {
     probe = {"corak", "corak"},
     column = {"corak", "corthud", "corak", "corstorm"},
     flank = {"corfav", "corgator", "corgator"},
+    intercept = {"corgator", "corthud", "corstorm", "corak"},
     tank = {"corraid", "corraid", "corlevlr", "corgator"},
     siege = {"corfav", "corraid", "corwolv", "corraid", "corwolv"},
     air = {"corape"},
@@ -49,7 +50,10 @@ local function route(self, lane, role)
     local l, m, stage = self.layout, self.mission, self.stage
     local flank = lane == 1 and l.a or l.b
     if m == 1 then return stage == 3 and {l.c} or {flank, l.c} end
-    if m == 2 then return {flank, stage == 3 and l.c or l.d} end
+    if m == 2 then
+        if role == "intercept" then return {l.c} end
+        return {flank, stage == 3 and l.c or l.d}
+    end
     if m == 3 then return stage == 3 and {l.c} or {flank, l.d} end
     if m == 4 then
         if role == "air" then return {l.a, l.b} end
@@ -68,6 +72,11 @@ local function route(self, lane, role)
 end
 
 local function origin(self, lane, role)
+    if role == "intercept" then
+        -- Clear ground northeast of the Fare House, outside the arrival ring.
+        local depot = self.layout.c
+        return {depot[1] + 400, depot[2] - 400}
+    end
     if role == "sea" or role == "torpedo" then
         local bay = self.layout.b
         return {bay[1] + 400, bay[2] + (lane == 1 and -850 or 850)}
@@ -88,7 +97,7 @@ function Enemy.new(mission, layout, enemyTeam, humansCount)
         mission = mission, layout = layout, team = enemyTeam, ally = ally,
         coop = humansCount == 2, duo = humansCount == 2, stage = 1, scheduled = 0, serial = 0,
         pending = {{}, {}}, squads = {}, members = {}, count = 0,
-        nextPatrol = (mission == 1 and 210 or 120) * fps,
+        nextPatrol = (mission == 1 and 210 or mission == 2 and 60 or 120) * fps,
         earliest = 0,
     }, Enemy)
     publish(self, 1)
@@ -154,7 +163,10 @@ end
 local function muster(self, plan, lane, frame)
     -- Keep a second column in reserve for stage transitions. Retiring
     -- squads still count towards the limit until destroyed.
-    local cap = plan.patrol and patrolCap(self) or (self.duo and 24 or 16)
+    -- A Switchback disconnect can leave fourteen patrol units on the map.
+    -- Size the new squads for solo, but keep both dispatch slots available.
+    local reserve = (self.duo or self.mission == 2 and self.coop) and 24 or 16
+    local cap = plan.patrol and patrolCap(self) or reserve
     local available = math.min(cap - self.count,
         Spring.GetTeamMaxUnits(self.team) - Spring.GetTeamUnitCount(self.team) - 12)
     if available <= 0 then return end
@@ -164,10 +176,10 @@ local function muster(self, plan, lane, frame)
     self.serial = self.serial + 1
     local squad = {
         units = {}, home = plan.origin, waypoints = route(self, lane, plan.role),
-        step = 1, role = plan.role, born = frame,
+        step = 1, role = plan.role, born = frame, patrol = plan.patrol,
         check = frame + 1 + self.serial % fps, sample = frame + 5 * fps,
     }
-    local extra = self.duo and plan.role ~= "air" and 1 or 0
+    local extra = self.duo and (plan.role ~= "air" or self.mission == 2) and 1 or 0
     for i = 1, math.min(available, #roster + extra) do
         recruit(self, squad, roster[(i - 1) % #roster + 1], i)
     end
@@ -194,7 +206,8 @@ local function sight(self, squad, p)
         if los and los.los and Spring.GetUnitAllyTeam(id) == 0 then
             local def = UnitDefs[Spring.GetUnitDefID(id)]
             local story = def.name:match("^zzz_lt_")
-            local at = position(id)
+            -- Turnspit runs under protection. Its escorts are fair targets.
+            local at = def.name ~= "zzz_lt_train" and position(id)
             if at and (not story or not def.isBuilding) and (squad.role == "patrol") == (def.canFly == true) then
                 local score = distance(p, at) - (story and 680^2 or 0)
                 if not best or score < best then target, last, best = id, at, score end
@@ -220,7 +233,19 @@ local function advance(self, squad, frame)
         end
     end
     if #squad.units == 0 then return false end
-    if squad.retired then return true end
+    if squad.retired then
+        -- Repeating patrols leave the map only after reaching their gate.
+        -- A straggler still in the field counts against the live unit cap.
+        if self.mission == 2 and squad.patrol then
+            for _, member in ipairs(squad.units) do
+                local p = position(member.id)
+                if p and distance(p, squad.home) < 240^2 then
+                    Spring.DestroyUnit(member.id, false, true)
+                end
+            end
+        end
+        return true
+    end
     if #squad.units * 3 <= squad.strength or frame >= squad.born + 150 * fps then
         withdraw(squad)
         return true
@@ -233,7 +258,8 @@ local function advance(self, squad, frame)
             squad.step = squad.step + 1
             waypoint = squad.waypoints[squad.step]
         elseif not squad.hold then
-            squad.hold = frame + 35 * fps
+            -- Give the locomotive time to make the long climb from either bridge.
+            squad.hold = frame + (squad.role == "intercept" and 70 or 35) * fps
         end
     end
     if squad.hold and frame >= squad.hold then
@@ -312,14 +338,22 @@ function Enemy:tick(elapsed, stage)
         end
         self.duo = active >= 2
     end
-    local role = patrols[self.mission][self.scheduled + 1]
+    local cycle = patrols[self.mission]
+    local role = cycle[self.scheduled + 1]
+    if self.mission == 2 then
+        -- Stop scheduling new patrols once the engine rolls. Keep any
+        -- already announced wave and both dispatch attacks on the clock.
+        role = stage < 3 and cycle[self.scheduled % #cycle + 1] or nil
+    end
     if role and elapsed >= self.nextPatrol and self.count < patrolCap(self)
             and not (self.mission == 1 and stage == 1)
             and not self.pending[1][1] and not self.pending[2][1] and frame >= self.earliest then
         local plan = self:raid(1 + self.scheduled % 2, 25, role)
         plan.patrol = true
         self.scheduled = self.scheduled + 1
-        self.nextPatrol = elapsed + (self.duo and 95 or 130) * fps
+        local interval = self.duo and 95 or 130
+        if self.mission == 2 then interval = self.duo and 80 or 105 end
+        self.nextPatrol = elapsed + interval * fps
     end
     for lane = 1, 2 do
         local queue = self.pending[lane]

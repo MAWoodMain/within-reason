@@ -149,23 +149,76 @@ it('binds campaign actions to visible revisions and only accepts current allied 
 it('keeps Mission 2 help focused on the remaining work and relocates to construction', () => {
   runLuaFixture(fixture + `
     rules.lt_mission, rules.lt_stage, rules.lt_count=2,1,1
+    rules.lt_requiredUnit="zzz_votive_arsenal"
     rules.lt_order, rules.lt_hint, rules.lt_progress="Build an Arsenal","Turnspit ready. Bridge scouted.","Arsenal 0%"
     rules.lt_action, rules.lt_raid2="",0
     rules.lt_kind1, rules.lt_label1, rules.lt_x1, rules.lt_z1="target","Suggested site",680,3400
     draw()
     frame=frame+45*Game.gameSpeed
     draw()
-    assert(labels["Arsenal 0%"] and labels["Suggested site"])
+    assert(labels["Arsenal 0%"] and labels["Suggested site"] and labels["Required vehicle factory"])
     for label in pairs(labels) do
       assert(not label:find("repair") and not label:find("Send a scout"),label)
     end
     click("Locate")
+    UnitDefNames = {zzz_votive_arsenal={id=35}}
+    gl.Texture = function() return false end
+    gl.TexRect = function() error("attempted to draw a missing texture") end
     rules.lt_order, rules.lt_progress="Finish the Arsenal","Arsenal 64%"
     rules.lt_label1, rules.lt_x1, frame="Arsenal",1400,frame+15
     draw()
     click("Locate")
-    assert(labels["Arsenal 64%"] and not labels["Suggested site"])
+    assert(labels["Arsenal 64%"] and labels["Required vehicle factory"] and not labels["Suggested site"])
     assert(cameras[1][1]==680 and cameras[2][1]==1400)
+  `);
+});
+
+it('matches the Arsenal build picture without issuing orders or disrupting Locate', () => {
+  runLuaFixture(fixture + `
+    rules.lt_mission, rules.lt_stage, rules.lt_requiredUnit=2,1,"zzz_votive_arsenal"
+    rules.lt_order, rules.lt_hint, rules.lt_progress="Build an Arsenal","Select a Tinker.","Arsenal 0%"
+    rules.lt_action, rules.lt_raid2="",0
+    rules.lt_kind1, rules.lt_label1, rules.lt_x1, rules.lt_z1="target","Suggested site",680,3400
+    rules.lt_kind2, rules.lt_label2, rules.lt_x2, rules.lt_z2="vehicle","Turnspit",1184,2704
+    rules.lt_kind3, rules.lt_label3, rules.lt_x3, rules.lt_z3="target","North bridge",2650,1060
+    UnitDefNames = {zzz_votive_arsenal={id=35},zzz_votive_chapel={id=36}}
+    local texture, picture
+    gl.Texture = function(name) texture=name return true end
+    gl.TexRect = function(x1,y1,x2,y2)
+      assert(texture=="#35" and x1>0 and y1>0 and x2<=w and y2<=h)
+      assert(x2>x1 and math.abs((x2-x1)-(y2-y1))<0.01)
+      picture={(x1+x2)/2,(y1+y2)/2,x2-x1}
+    end
+    w,h=1024,600
+    widget:ViewResize()
+    draw()
+    assert(picture and texture==false and labels["Required vehicle factory"])
+    local x,y,size=table.unpack(picture)
+    assert(widget:IsAbove(x,y))
+    local tip=widget:GetTooltip(x,y)
+    assert(tip:find("Arsenal") and tip:find("Chapel"))
+    assert(widget:MousePress(x,y,1) and widget:MousePress(x,y,3))
+    assert(#messages==0 and #pings==0 and #cameras==0)
+    click("Locate")
+    click("-")
+    picture=nil
+    draw()
+    assert(picture and picture[3]<size and labels["Arsenal 0%"] and not labels["Required vehicle factory"])
+    click("Locate")
+    click("+")
+    rules.lt_progress, frame="Arsenal 64%",frame+15
+    picture=nil
+    draw()
+    assert(picture and labels["Arsenal 64%"])
+    click("Locate")
+    assert(cameras[1][1]==680 and cameras[2][1]==1184 and cameras[3][1]==2650)
+    rules.lt_requiredUnit, frame="",frame+15
+    picture=nil
+    draw()
+    assert(not picture and not labels["Required vehicle factory"])
+    rules.lt_requiredUnit, rules.lt_stage, frame="zzz_votive_arsenal",2,frame+15
+    draw()
+    assert(not picture and not labels["Required vehicle factory"])
   `);
 });
 

@@ -66,7 +66,14 @@ chapters[2] = function(m)
         m.spawn("zzz_votive_pilgrim",m.offset(p.start2,100*i,-160),m.teams[2])
     end
     m.spawn("corllt",m.offset(p.a,310,-130),m.enemy)
+    m.spawn("corthud",m.offset(p.a,185,60),m.enemy)
     m.spawn("corak",m.offset(p.b,170,-120),m.enemy)
+    m.spawn("corgator",m.offset(p.b,260,75),m.enemy)
+    m.spawn("corstorm",m.offset(p.b,330,-40),m.enemy)
+    if m.teams[2] then
+        m.spawn("corstorm",m.offset(p.a,330,40),m.enemy)
+        m.spawn("corgator",m.offset(p.b,120,65),m.enemy)
+    end
     m.spawn("corthud",m.offset(p.c,-140,130),m.enemy)
     local route, segment, chosen, spotted = nil, 1
     local displayed = {}
@@ -97,11 +104,11 @@ chapters[2] = function(m)
             end
             if fraction < 1 then
                 local hint = site and "Right-click the Arsenal with a builder to finish it. If metal runs out, pause other builds."
-                    or "Use a High Cantor or Tinker to place the vehicle factory on any flat, dry ground. Scribes can only assist."
+                    or "Only the Arsenal counts. Select your High Cantor or Tinker and place it on flat, dry ground. Scribes can only assist."
                 if repaired then hint = hint .. " Turnspit ready." end
                 if spotted then hint = hint .. " Bridge scouted." end
                 m.show(site and "Finish the Arsenal" or "Build an Arsenal",hint,
-                    "Arsenal " .. math.floor(100*fraction) .. "%")
+                    "Arsenal " .. math.floor(100*fraction) .. "%",nil,nil,"zzz_votive_arsenal")
             elseif not repaired then
                 m.show("Repair Turnspit to 75%", "Select a Tinker or High Cantor and right-click Turnspit.",
                     "Turnspit " .. math.floor(100*health) .. "% HP")
@@ -115,12 +122,14 @@ chapters[2] = function(m)
             local available = {}
             for i, point in ipairs({p.a,p.b}) do
                 local safe = m.secure("bridge"..i,point,400,10)
-                local ready = safe and m.built("scribe",point,400)
+                local ready = safe and m.clear(point,400) and m.built("scribe",point,400)
                 if safe then m.line(1) end
                 m.mark(point,i == 1 and "North" or "South",400,ready and "done" or "target")
                 if ready then available[#available+1] = i end
             end
-            chosen = displayed[m.action]
+            -- A raid can close a route between the click and this tick.
+            local requested = displayed[m.action]
+            chosen = requested and (requested == available[1] or requested == available[2]) and requested
             displayed = available
             local names = {"Send north","Send south"}
             m.show(#available > 0 and "Dispatch Turnspit" or "Secure a bridge and build a Scribe",
@@ -130,22 +139,26 @@ chapters[2] = function(m)
             if chosen then
                 route = roads[chosen]
                 m.raid(chosen,22,chosen == 1 and "column" or "air")
+                m.raid(3-chosen,46,"intercept")
                 m.advance()
             end
         else
             local goal = route[segment]
-            local clear = m.clear(goal,340)
+            local clear, escort = m.clear(goal,340)
             local atDepot = segment == #route
             m.mark(m.pos(train),"Turnspit",90,"vehicle")
             m.mark(goal,atDepot and "Fare House" or "Signal "..segment,340,clear and "target" or "danger")
-            m.show(clear and "Escort Turnspit to the Fare House" or "Clear the track ahead",
-                "Clear enemy ground units from the next ring. Turnspit moves on automatically.",
+            local order = clear and "Escort Turnspit to the Fare House" or "Clear the track ahead"
+            if clear and atDepot and not escort then order = "Send troops to the Fare House" end
+            m.show(order, atDepot and "Clear the depot and keep a mobile ground unit inside the ring until Turnspit arrives."
+                or "Clear the next ring. Send ground troops ahead to defend the Fare House.",
                 "Signal " .. segment .. "/" .. #route)
             if not clear then
                 Spring.GiveOrderToUnit(train,CMD.STOP,{},0)
             elseif m.travel(train,goal,170) then
                 if goal == p.a or goal == p.b then m.mid() end
-                if atDepot then m.win() else segment = segment + 1 end
+                if not atDepot then segment = segment + 1
+                elseif escort then m.win() end
             end
         end
     end

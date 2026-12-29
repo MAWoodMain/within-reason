@@ -65,14 +65,14 @@ return {
             },
         },
         insetSeconds = 8,
-        recap = "Someone used the closed Mercy tram line this morning. Take Turnspit across the gorge to check the passenger records.",
+        recap = "To reach the passenger records, build the Arsenal vehicle factory and repair Turnspit. Escort her across either bridge.",
         intro = {
             {0, "ticket", "Sister Nel", "Where do we find the passenger list?", "tool"},
             {4, "rollpaper", "Mara", "The Fare House keeps a copy of every ticket. It's across the gorge."},
             {9, "rack", "Nel", "Can that old engine still climb the far side?"},
             {14, "rack", "Mara", "Turnspit? She used to haul our whole crew up that hill.", "engine"},
             {20, "route", "Nel", "Cortex has guns on the north bridge. Their planes patrol the south."},
-            {26, "route", "Mara", "Fix her up. We only need one bridge."},
+            {26, "route", "Mara", "Build an Arsenal. We'll need tanks to escort her."},
         },
         inset = {
             {0, "rollpaper", "Mara", "Look at the patch on this ticket roll.", "tool"},

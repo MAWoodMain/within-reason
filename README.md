@@ -55,7 +55,7 @@ Open **Create Lobby** and select a tab to see its cover art and match objective.
 | Mode | Highlights |
 | :--- | :--- |
 | **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column, The Order of the Last Toll, The Pelagic Assembly or The Union of Independent Appliances. Choose a map, draw start zones and fill open slots with `BARb` bots. |
-| **🔔 [The Forty-First Answer](#the-forty-first-answer)** | Lead the Order of the Last Toll alone or with a friend. Escort a train, cross a strait and save Mercy Basin in nine story missions. |
+| **🔔 [The Forty-First Answer](#the-forty-first-answer)** | Lead the Order alone or with a friend. Escort a train, cross a strait and save Mercy Basin in nine voiced story missions. |
 | **🔥 [Hell Raptors](#hell-raptors)** | Choose a [faction](#custom-factions), fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
 | **🌊 [Glasswake PvE](#glasswake)** | Build a base with your [faction](#custom-factions) and up to seven friends, vote on relief and destroy the Crown in the final wave. |
 | **🤖 [Scavenger Siege](#scavenger-siege)** | Choose a [faction](#custom-factions) and [starting tier](#tier-start), intercept strikes and defeat bosses. |
@@ -177,6 +177,8 @@ Forty workers report for duty. The bell sounds and a forty-first suit steps off 
 2. Choose **Create lobby → Last Toll**. Under **Mission**, start with **01 · Present**. The briefing shows the opening order, terrain and map download size. Each mission fixes the map, starting positions, faction and enemies.
 3. Launch solo or invite one friend. Each player commands a High Cantor and builds a separate base. Either player can advance the shared objectives. Keep at least one High Cantor alive.
 4. Each mission is a separate match. On servers with accounts, victory unlocks the next mission for each commander connected at victory. After the closing scene, select **Return to lobby**. Choose a **Mission** the host and all commanders have unlocked. Spectators can watch any chapter without earning progress.
+
+Use **Voice** during the opening or in **Log** to switch spoken dialogue on or off. Captions stay visible. [Campaign audio](docs/ORDER_CAMPAIGN_PRODUCTION.md#dialogue-and-voice-cues) uses the master and interface volume controls.
 
 [Progress](docs/ORDER_OF_THE_LAST_TOLL.md#unlocking-missions) stays with your account on that server. Wins from before progress tracking began don’t count. Servers without accounts keep all nine missions open.
 

@@ -182,6 +182,7 @@ local function state()
     local model = {
         frame = frame, revision = revision, stage = stage, mission = mission,
         order = rule("order") or "", hint = rule("hint") or "", progress = rule("progress") or "",
+        requiredUnit = rule("requiredUnit"),
         markers = {}, choices = {}, raids = {}, actions = {rule("action") or "", rule("action2") or ""},
     }
     for i = 1, rule("count") or 0 do
@@ -335,9 +336,26 @@ local function button(key, id, x, y, w, h, label, tip, color, active)
     if label then text(label, x+w/2, y+h/2+5, 15, color, w-10, "c") end
 end
 
+-- Match the builder's menu. This is a reference image, never a build command.
+local function arsenalPreview(unit, y, size)
+    local def = UnitDefNames and UnitDefNames[unit]
+    if not (def and def.id and gl.Texture and gl.TexRect) then return end
+    local x = width - 14 - size
+    gl.Color(1, 1, 1, 1)
+    if gl.Texture("#" .. def.id) then
+        gl.TexRect(left+x*scale, top-(y+size)*scale, left+(x+size)*scale, top-y*scale)
+        gl.Texture(false)
+    end
+end
+
 local function panel(model)
     local mission, stage = model.mission, model.stage
-    local order = lines(model.order, 19, width-64)
+    local arsenal = mission == 2 and stage == 1 and model.requiredUnit == "zzz_votive_arsenal"
+    local iconSize = compact and 23 or 48
+    local orderWidth = width-64 - (arsenal and (iconSize+8) or 0)
+    local order = lines(model.order, 19, orderWidth)
+    local subtitleHeight = arsenal and not compact and 30 or 0
+    local orderHeight = #order*23 + subtitleHeight
     local canAct = commander()
     local action = canAct and model.actions[1] ~= ""
     -- Never hide a consequence behind a collapsed panel with a live button.
@@ -346,7 +364,7 @@ local function panel(model)
     local extra = not compact and stuck and lines(help[mission][stage], 15, width-30) or {}
     local completedRows = compact and 0 or stage-1
     local siteRows = compact and 0 or math.ceil(#model.choices / 2)
-    height = 43 + completedRows*22 + #order*23 + #hint*20 + #extra*19 + 44 +
+    height = 43 + completedRows*22 + orderHeight + #hint*20 + #extra*19 + 44 +
         siteRows*31 + (action and 38 or 0) + #model.raids*32
     position(left, top)
     buttons, drawn = {}, model
@@ -367,9 +385,20 @@ local function panel(model)
         y = y+22
     end
     symbol("target", left+29*scale, top-(y+13)*scale, 15*scale, stage)
+    if arsenal then
+        arsenalPreview(model.requiredUnit, y, iconSize)
+        buttons[#buttons+1] = {
+            key = "panel", x = 0, y = y, w = width, h = orderHeight,
+            tip = "Required vehicle factory. Choose the Arsenal to produce Tinkers and Pilgrim tanks. The Chapel trains infantry.",
+        }
+    end
     for _, line in ipairs(order) do
-        text(line, 50, y+18, 19, brass, width-64)
+        text(line, 50, y+18, 19, brass, orderWidth)
         y = y+23
+    end
+    if subtitleHeight > 0 then
+        text("Required vehicle factory", 50, y+17, 16, paper, orderWidth)
+        y = y+subtitleHeight
     end
     for _, line in ipairs(hint) do
         text(line, 15, y+16, 16, muted, width-30)

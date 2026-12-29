@@ -26,7 +26,8 @@ const setup = String.raw`
   function m.hp(unit) return unit.hp end
   function m.near(unit,p) return unit.point==p end
   function m.travel(unit,p) unit.point=p return true end
-  function m.clear() return not blocked end
+  local escort=true
+  function m.clear() return not blocked,escort end
   function m.secure() return not blocked,blocked and 0 or 60 end
   function m.built(name,p) return ready[name] or ready[p] end
   function m.construction(key)
@@ -38,7 +39,8 @@ const setup = String.raw`
   function m.advance() m.stage=m.stage+1 end
   function m.mid() assert(not inset) inset=true end
   function m.win() assert(inset and m.stage==3) won=true end
-  function m.show(order, hint, progress, first, second)
+  function m.show(order, hint, progress, first, second, requiredUnit)
+    m.requiredUnit=requiredUnit
     m.order,m.hint,m.progress,m.buttons=order,hint,progress,{first,second}
   end
   m.line,m.guard,m.mark=noop,noop,noop
@@ -88,6 +90,7 @@ it('guides a player who repaired Turnspit and scouted before starting the Arsena
     actors.train.hp=1
     tick()
     assert(m.stage==1 and m.order=="Build an Arsenal" and m.progress=="Arsenal 0%")
+    assert(m.requiredUnit=="zzz_votive_arsenal" and m.hint:find("Only the Arsenal counts"))
     assert(m.hint:find("Scribes can only assist") and m.hint:find("Bridge scouted"))
     assert(marker[2]=="Suggested site")
     Spring.GetUnitsInCylinder=function() return {} end
@@ -109,6 +112,7 @@ it('switches to repairs and scouting when the Arsenal is finished first', () => 
     Spring.GetUnitsInCylinder=function() return {} end
     ready.arsenal={fraction=1}
     tick()
+    assert(not m.requiredUnit)
     assert(m.order=="Repair Turnspit to 75%" and m.progress=="Turnspit 27% HP")
     actors.train.hp=0.75
     tick()
@@ -116,6 +120,21 @@ it('switches to repairs and scouting when the Arsenal is finished first', () => 
     Spring.GetUnitsInCylinder=scout
     tick()
     assert(m.stage==2)
+  `);
+});
+
+it('cancels a stale dispatch if the chosen bridge comes under attack', () => {
+  runLuaFixture(setup + `
+    local p,tick=chapter(2)
+    ready.arsenal,actors.train.hp={fraction=1},0.75
+    tick()
+    ready[p.a],ready[p.b]=true,true
+    tick()
+    function m.clear(point) return point~=p.a end
+    tick(1)
+    assert(m.stage==2 and #raids==0 and m.buttons[1]=="Send south")
+    tick(1)
+    assert(m.stage==3 and raids[1][1]==2)
   `);
 });
 
@@ -130,6 +149,7 @@ it('keeps a southern dispatch on its original route when the north signal opens 
     ready[p.a]=true
     tick(1)
     assert(m.stage==3 and raids[1][2]=="air")
+    assert(raids[2][2]=="intercept" and raids[2][1]==1)
     blocked=true
     tick()
     assert(stops==1 and actors.train.point==p.d)
@@ -137,7 +157,11 @@ it('keeps a southern dispatch on its original route when the north signal opens 
     tick()
     tick()
     assert(actors.train.point==p.b and inset)
+    escort=false
     for _=1,3 do tick() end
+    assert(not won and actors.train.point==p.c and m.order=="Send troops to the Fare House")
+    escort=true
+    tick()
     assert(won)
   `);
 });

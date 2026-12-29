@@ -10,7 +10,9 @@ local mission = tonumber(options.lt_mission)
 local players = tonumber(options.lt_enemy_team)
 local defeat = options.wr_verify == "defeat"
 local graphics = tostring(options.wr_lt_graphics) == "1"
+local audio = tostring(options.wr_lt_audio) == "1"
 local fps = Game.gameSpeed
+local arsenalDelay = tostring(options.wr_lt_delay_arsenal) == "1" and 210 * fps or 0
 local deadline = 720 * fps
 local function rule(key)
     return Spring.GetGameRulesParam("lt_" .. key)
@@ -18,7 +20,8 @@ end
 
 if not gadgetHandler:IsSyncedCode() then
     function gadget:GameFrame(frame)
-        if frame == 1 and Spring.GetMyPlayerID() == 0 then
+        -- The graphics widget accelerates audio runs after checking the intro at 1x.
+        if frame == 1 and not audio and Spring.GetMyPlayerID() == 0 then
             local speed = graphics and "4" or "30"
             Spring.SendCommands("setmaxspeed " .. speed, "setminspeed " .. speed)
         end
@@ -51,15 +54,36 @@ local storyAssets = {
 }
 local commanders, seen = {}, {}
 local intro, started, stage, failed, income, inbound, lastLoss, prepareAt
+local crossing = players == 2 and "b" or "a"
+local patrol, closest, checkedBridge = {}, math.huge
 local function log(fmt, ...)
     Spring.Echo("LT_CHECK " .. string.format(fmt, ...))
 end
 
-function gadget:UnitCreated(id, def)
+function gadget:UnitCreated(id, def, team)
+    -- Initial defenders exist before checkStart. Count only later reinforcements.
+    if team == players and started and Spring.GetGameFrame() - started < arsenalDelay then
+        patrol[#patrol + 1] = id
+        log("patrol %s deployed at +%.1fs", UnitDefs[def].name, (Spring.GetGameFrame() - started) / fps)
+    end
     local name = UnitDefs[def].name:match("^zzz_lt_(.+)")
     if name then
         assert(next(Spring.GetUnitPieceMap(id)), "empty model for " .. name)
         seen[name] = id
+    end
+end
+
+local function watchPatrol(elapsed)
+    if elapsed % fps ~= 0 then return end
+    local x, z = unpack(layout.d) -- Turnspit at the player's rail yard
+    for _, id in ipairs(patrol) do
+        local px, _, pz = Spring.GetUnitPosition(id)
+        if px then closest = math.min(closest, math.sqrt((px - x)^2 + (pz - z)^2)) end
+    end
+    if elapsed == arsenalDelay then
+        assert(#patrol >= 5 and closest < 550, "patrol failed to reach the train or missed its follow-up")
+        log("patrol check PASS at +%ds: %d arrivals, nearest to Turnspit %.0f elmos",
+            elapsed / fps, #patrol, closest)
     end
 end
 
@@ -102,7 +126,7 @@ local function checkStart()
             assert(Spring.FindUnitCmdDesc(builder, -order("arsenal").id), "Arsenal not available")
         end
     end
-    log("%s, %d High Cantor(s) at %ds", layout.name, players, Spring.GetGameFrame() / fps)
+    log("%s, %d High Cantor(s) at %.1fs", layout.name, players, Spring.GetGameFrame() / fps)
 end
 
 local function spawn(key, x, z, team)
@@ -170,9 +194,9 @@ local function setup(step)
             -- Build outside the suggested site, with the partner's team in co-op.
             build("arsenal", "start2", -180, 0, players - 1)
             repair("train")
-            secure("a")
+            secure(crossing)
         elseif step == 2 then
-            build("scribe", "a")
+            build("scribe", crossing)
         else
             secure("c")
         end
@@ -267,6 +291,20 @@ local function verify(frame)
             local extractor = Spring.GetTeamUnitsByDefs(0, order("mex").id)[1]
             if extractor and (Spring.GetUnitResources(extractor) or 0) > 0 then income = true end
             if (rule("raid1") or 0) > frame or (rule("raid2") or 0) > frame then inbound = true end
+        elseif mission == 2 then
+            if arsenalDelay > 0 and elapsed <= arsenalDelay then
+                assert(rule("stage") == 1, "advanced before building the Arsenal")
+                watchPatrol(elapsed)
+                -- Leave both sides alone until the patrol has had time to move.
+                if elapsed < arsenalDelay then return end
+            end
+            if not checkedBridge and (rule("mid") or 0) > started then
+                local x, _, z = Spring.GetUnitPosition(seen.train)
+                local bridge = layout[crossing]
+                assert((x - bridge[1])^2 + (z - bridge[2])^2 <= 400^2, "Turnspit took the wrong bridge")
+                checkedBridge = true
+                log("Turnspit crossed the %s bridge", players == 2 and "south" or "north")
+            end
         end
         if not graphics then
             for team = 0, players - 1 do
@@ -291,7 +329,7 @@ local function verify(frame)
                 assert(x >= 0 and z >= 0 and x <= layout.w and z <= layout.h, "off-map marker")
                 assert((rule("label" .. i) or "") ~= "", "unlabelled marker")
             end
-            log("stage %d at %ds: %s", stage, frame / fps, rule("order"))
+            log("stage %d at %.1fs: %s", stage, frame / fps, rule("order"))
             setup(stage)
         end
         if frame % fps == 0 then engage() end
@@ -322,8 +360,10 @@ function gadget:GameOver(winners)
         if mission == 1 then
             assert(income, "Tithe had no metal income")
             assert(inbound, "no incoming raid warning")
+        elseif mission == 2 then
+            assert(checkedBridge, "did not observe Turnspit at the bridge")
         end
         for _, name in ipairs(storyAssets[mission]) do assert(seen[name], "missing story asset " .. name) end
     end
-    log("PASS %d-%d-%s at %ds", mission, players, options.wr_verify, Spring.GetGameFrame() / fps)
+    log("PASS %d-%d-%s at %.1fs", mission, players, options.wr_verify, Spring.GetGameFrame() / fps)
 end

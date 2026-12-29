@@ -10,7 +10,7 @@ local maps = VFS.Include("luarules/configs/zzz_lt_layouts.lua")
 local plate = VFS.Include("luarules/configs/zzz_lt_plates.lua")
 local timing = VFS.Include("luarules/configs/zzz_lt_timing.lua")
 local fps = Game.gameSpeed
-local min, max, floor = math.min, math.max, math.floor
+local min, max = math.min, math.max
 local ink, brass = {0.032,0.054,0.067,1}, {1,0.82,0.46,1}
 local pale, mint = {0.98,0.96,0.9,1}, {0.52,0.9,0.82,1}
 local slate, hover = {0.1,0.16,0.18,1}, {0.16,0.28,0.29,1}
@@ -97,28 +97,12 @@ function widget:DrawWorld()
     gl.DepthTest(false)
 end
 
-local lastCue, taps
-local function audio(cut, age)
-    local sound = cut[5]
-    local audible = Spring.GetConfigInt("snd_unitsound",1)~=0
-    if cut~=lastCue then
-        taps, lastCue = 0,cut
-        if audible and sound and sound~="taps" and age<0.5 then
-            Spring.PlaySoundFile("sounds/zzz_votive_"..sound..".wav",0.33,"ui")
-        end
-    end
-    if sound=="taps" and age<1.25 then
-        local beat = min(3,1+floor(age/0.42))
-        if beat>taps and audible then Spring.PlaySoundFile("sounds/zzz_votive_tool.wav",0.26,"ui") end
-        taps = beat
-    end
-end
-
 -- Use samples, never BAR's shared music stream. Recoil versions without
 -- StopSoundByFilename have to let a sample finish even after a skip or mute.
-local voiceOn, lastLine, sample = true, nil, nil
+local voiceOn, sample = true, nil
 local voiceMissions = {}
 local sampleStart, sampleLength
+local lastCue, spoken, beats, nextBeat
 local function stopVoice()
     if sample and Spring.StopSoundByFilename then
         Spring.StopSoundByFilename(sample,"ui")
@@ -212,7 +196,7 @@ function widget:MousePress(x,y,button)
         toggle()
         local story=stories[rule("mission")]
         table.insert(pending,1,{sequence=story.inset, duration=story.insetSeconds, manual=true})
-        playing,lastCue,lastLine=nil,nil,nil
+        playing,lastCue=nil,nil
     end
     buttons={}
     return true
@@ -311,34 +295,52 @@ local function dialogue(m,story,t)
     end
     if not seq or t>=length then return end
     local cut,_,index,duration=at(seq,t,length)
-    if m==9 and kind=="close" and cut[5]=="taps" then return end
-    return cut,t-cut[1],duration,kind.."_"..index
+    local clip = cut[4]:sub(1,1)~="[" and kind.."_"..index
+    return cut,t-cut[1],duration,clip
 end
 
-local function updateVoice(m,story,t)
-    if not voiceMissions[m] then stopVoice() return end
+-- Run both tracks from Update. The UI sound channel still works when the
+-- HUD is hidden or unit acknowledgements are disabled. Drawing the same
+-- caption again must never replay a line or a knock.
+local function updateAudio(m,story,t)
     if open then return end
     local line,age,duration,clip=dialogue(m,story,t)
-    if line~=lastLine then
+    if line~=lastCue then
         stopVoice()
-        lastLine=nil
+        lastCue,spoken,beats,nextBeat=line,false,0,0
     end
     if not line then return end
     local wanted,speed,paused=Spring.GetGameSpeed()
-    if not voiceOn or paused or wanted>1.05 or speed>1.05 or gameOver()
-        or not showing() or Spring.GetConfigInt("snd_unitsound",1)==0 then
+    if paused or wanted>1.05 or speed>1.15 or gameOver()
+        or Spring.GetConfigInt("snd_volmaster",100)<=0 or Spring.GetConfigInt("snd_volui",100)<=0 then
         stopVoice()
         return
     end
-    if lastLine or age>0.45 then return end
-    -- Older engines have no sample stop API. Clips are trimmed to the
-    -- subtitle slot with a short tail, allowing for render frame jitter.
-    if sample and Spring.DiffTimers(Spring.GetTimer(),sampleStart)<sampleLength then return end
-    lastLine=line
-    local path="sounds/zzz_lt_voice/"..m.."_"..clip..".ogg"
-    if VFS.FileExists(path) and Spring.PlaySoundFile(path,1,"ui") then
-        sample=path
-        sampleStart,sampleLength=Spring.GetTimer(),duration-0.08
+    -- Allow a few missed updates at a cut, without replaying stale audio
+    -- after a seek. Wait for older engines' samples in real time, since
+    -- the simulation may advance faster or slower than the sound card.
+    local grace = 0.7
+    if not voiceOn then
+        stopVoice()
+    elseif age<=grace and not spoken and clip and voiceMissions[m]
+        and (not sample or Spring.DiffTimers(Spring.GetTimer(),sampleStart)>=sampleLength) then
+        local path="sounds/zzz_lt_voice/"..m.."_"..clip..".ogg"
+        if not VFS.FileExists(path) then
+            spoken=true
+        elseif Spring.PlaySoundFile(path,1,"ui")~=false then
+            spoken=true
+            sample=path
+            sampleStart,sampleLength=Spring.GetTimer(),duration-0.08
+        end
+    end
+    local sound=line[5]
+    if not sound or age<nextBeat or age>nextBeat+grace then return end
+    local taps=sound=="taps"
+    if beats<(taps and 3 or 1) then
+        local path="sounds/zzz_votive_"..(taps and "tool" or sound)..".wav"
+        if Spring.PlaySoundFile(path,taps and 0.26 or 0.33,"ui")~=false then
+            beats,nextBeat=beats+1,age+0.42
+        end
     end
 end
 
@@ -349,15 +351,17 @@ function widget:Update()
     if previousFrame and frame<previousFrame then
         -- Replay seeks can rewind a camera move or a queued radio exchange.
         stopVoice()
-        phase, lastLine, finished=0,nil,false
+        phase, finished=0,false
     end
     previousFrame=frame
     if frame<=0 or not story then stopVoice() restore() return end
     if voiceMissions[m]==nil then
-        voiceMissions[m]=#VFS.DirList("sounds/zzz_lt_voice/",m.."_*.ogg")>0
+        voiceMissions[m]=VFS.FileExists("sounds/zzz_lt_voice/"..m.."_intro_1.ogg")
+            or #VFS.DirList("sounds/zzz_lt_voice/",m.."_*.ogg")>0
     end
     local elapsed = max(0,(frame-rule("since"))/fps)
     if phase~=rule("phase") then
+        stopVoice()
         phase=rule("phase")
         open, playing, pending, buttons, lastCue = false,nil,{},{},nil
         lineSeen, midSeen, voted = 0,false,false
@@ -372,7 +376,7 @@ function widget:Update()
     end
     if phase==1 and showing() then fly(m,elapsed) else restore() end
     if phase==2 then field(story,frame,elapsed) end
-    updateVoice(m,story,elapsed)
+    updateAudio(m,story,elapsed)
 end
 
 local function rect(x,y,w,h,color)
@@ -412,7 +416,6 @@ end
 local function illustrate(seq,t,length,x,y,w)
     local cut, progress = at(seq,t,length)
     plate(cut[2],x,y,w,progress)
-    audio(cut,t-cut[1])
     return cut[3],cut[4]
 end
 

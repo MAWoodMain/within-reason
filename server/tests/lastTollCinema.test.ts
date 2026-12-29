@@ -312,13 +312,14 @@ it('avoids stale lines, silent beats and missing clips while preserving captions
     draw(121)
     hidden,speed=true,1
     draw(211)
+    assert(active==path("1_intro_3") and #heard==1)
     muted,hidden=true,false
     draw(301)
-    assert(#voices==0)
+    assert(not active and #voices==1)
     muted=false
     VFS.FileExists=function(file) return file~=path("1_intro_5") end
     draw(451)
-    assert(#voices==0)
+    assert(#voices==1)
     assertCaption(story[1].intro[5][4])
     draw(571)
     assert(active==path("1_intro_6"))
@@ -362,6 +363,74 @@ it('avoids sample overlap on engines where the playing line cannot be stopped', 
   `);
 });
 
+it('starts UI audio without DrawScreen or unit acknowledgements and respects master and UI mute', () => {
+  runLuaFixture(`${voiceFixture}
+    local settings={snd_unitsound=0, snd_volui=60, snd_volmaster=85}
+    Spring.GetConfigInt=function(key) return assert(settings[key],key) end
+    VFS.DirList=function() return {} end
+    rules.lt_mission,hidden,frame=2,true,19
+    widget:Update() -- First update 600 ms into the film, no draw pass.
+    assert(active==path("2_intro_1") and heard[1]=="sounds/zzz_votive_tool.wav")
+    assert(#moves==0)
+    hidden=false
+    draw(20)
+    widget:DrawScreen()
+    assert(#voices==1 and #heard==1)
+    settings.snd_volui=0
+    draw(21)
+    assert(not active)
+    draw(121)
+    assert(#voices==1)
+    settings.snd_volui,settings.snd_volmaster=60,0
+    draw(421)
+    assert(#voices==1 and #heard==1)
+    settings.snd_volmaster=85
+    draw(451) -- A late unmute must not queue old effects.
+    assert(#voices==1 and #heard==1)
+    replay=true
+    draw(1)
+    assert(#voices==2 and #heard==2 and #messages==0)
+    widget:Shutdown()
+  `);
+});
+
+it('retries rejected samples briefly, schedules three distinct knocks and never duplicates a successful cue', () => {
+  runLuaFixture(`${voiceFixture}
+    local play, rejected=Spring.PlaySoundFile,{}
+    Spring.PlaySoundFile=function(file,volume,channel)
+      if not rejected[file] then rejected[file]=true return false end
+      play(file,volume,channel) -- some backends return nil on success
+    end
+    draw(224)
+    assert(#heard==0 and #voices==0)
+    draw(225)
+    assert(active==path("1_intro_3") and #heard==1)
+    draw(226)
+    draw(238)
+    draw(239)
+    draw(251)
+    draw(252)
+    assert(#voices==1 and #heard==3)
+    widget:Shutdown()
+  `);
+});
+
+it('waits out a late first speech sample without missing the next cut on engines without sample stopping', () => {
+  runLuaFixture(`${voiceFixture}
+    Spring.StopSoundByFilename=nil
+    now=0.6
+    draw(19)
+    assert(active==path("1_intro_1"))
+    now=4
+    draw(121)
+    assert(#voices==1)
+    now,active=4.56,nil
+    draw(138)
+    assert(active==path("1_intro_2"))
+    widget:Shutdown()
+  `);
+});
+
 it('maps each spoken caption to a distinct clip in all nine missions', () => {
   runLuaFixture(`${voiceFixture}
     local seen={}
@@ -400,6 +469,7 @@ it('maps each spoken caption to a distinct clip in all nine missions', () => {
         end
       end
     end
+    assert(#voices==141)
     widget:Shutdown()
   `);
 });

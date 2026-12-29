@@ -28,9 +28,9 @@ Forty-One scratches a route in the dust, then follows the tracks to the Mercy Ba
 
 The Fare House keeps a copy of every ticket. It’s across the gorge, and Cortex has both bridges covered. Mara knows an old rack engine that can still make the climb.
 
-1. **Prepare Turnspit.** Use your High Cantor or Tinker to place an Arsenal on any flat, dry land. The railhead is only a suggestion. Scribes can help finish the factory. **Locate** points to the most advanced Arsenal under construction on either team. Repair the locomotive to 75% and scout either bridge. You can do these tasks in any order. North has guns. On the south route, expect aircraft.
-2. **Open a crossing.** Secure one bridge for 10 seconds and have your Tinker build a Scribe inside its ring. Choose **Send north** or **Send south**. In co-op, one player can screen the bridge while the other clears the far bank.
-3. **Escort the train to the Fare House.** Follow the signals to the depot. If Turnspit stops, clear the marked stretch ahead. The driver resumes once it’s safe.
+1. **Prepare Turnspit.** You need the **Arsenal** vehicle factory. Match the picture in the objective panel to the build menu of your High Cantor or Tinker. Place it on any flat, dry land. A Chapel won’t count. The railhead is only a suggestion. Scribes can help finish the factory. **Locate** points to the most advanced Arsenal under construction on either team. Repair the locomotive to 75% and scout either bridge. You can do these tasks in any order. Guard your base while you build. Cortex sends regular patrols until dispatch. Both bridges have ground troops. Expect a gun tower to the north and aircraft to the south.
+2. **Open a crossing.** Secure one bridge for 10 seconds and have your Tinker build a Scribe inside its ring. Keep the crossing clear until you choose **Send north** or **Send south**. In co-op, one player can screen the bridge while the other clears the far bank.
+3. **Escort the train to the Fare House.** Follow the signals to the depot. If Turnspit stops, clear the marked stretch ahead. The driver resumes once it’s safe. Cortex sends reinforcements to the Fare House. Clear the depot and keep at least one mobile ground unit inside its ring when the train arrives.
 
 Someone has patched the ticket roll with a page of arithmetic homework. At the depot, Nel finds eight thousand return fares stamped this morning. An automatic printer might explain the number. It wouldn’t know who needed a child’s ticket.
 
