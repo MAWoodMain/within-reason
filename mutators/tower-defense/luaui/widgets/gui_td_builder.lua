@@ -1083,7 +1083,9 @@ function widget:DrawWorldPreUnit()
 	end
 
 	glPushAttrib(GL_ALL_ATTRIB_BITS)
-	glDepthTest(true)
+	-- Zoomed-out terrain meshes can cover parts of the Versus tracks and portals.
+	-- Draw over the ground here, before units, without writing to the depth buffer.
+	glDepthTest(not isVersus())
 	glDepthMask(false)
 	glBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 

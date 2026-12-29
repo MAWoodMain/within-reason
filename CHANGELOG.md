@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 10:05 UTC — Tower Defense Versus for up to 16 players
+<!-- feature -->
+- Play with 2 to 16 defenders. The arena creates one lane per player at the start, so there are no spare tracks. Everyone gets the same route and 40 buildable tiles.
+
 ## 2026-12-29 03:27 UTC — Take the Pelagic Assembly ashore
 <!-- feature -->
 - Enable The Pelagic Assembly under Extra factions and choose The Harbourmaster. Build on the seabed, send Mudskippers across the beach and walk a battleship into an enemy base.

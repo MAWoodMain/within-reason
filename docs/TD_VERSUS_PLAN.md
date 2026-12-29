@@ -1,6 +1,6 @@
 # Tower Defense Versus implementation plan
 
-**Historical plan.** Versus has shipped. See [current rules and sabotage](../README.md#tower-defense-versus) and the [TD catalog](../shared/src/tdCatalog.ts) for live settings.
+**Historical plan.** Versus has shipped. The four-lane proposal below was superseded by one lane per defender for 2–16 players. See [current rules and sabotage](../README.md#tower-defense-versus) and the [TD catalog](../shared/src/tdCatalog.ts) for live settings.
 
 **Goal** — Two to four players each defend their own lane against identical base waves. Each player has their own lives and metal. At zero lives they are eliminated and can watch the rest of the match. The last player standing wins.
 

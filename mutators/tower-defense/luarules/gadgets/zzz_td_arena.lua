@@ -336,7 +336,10 @@ if gadgetHandler:IsSyncedCode() then
 						local dx = math.max(ox - x, x - oxMax, 0)
 						local dz = math.max(oz - z, z - ozMax, 0)
 						local dist = math.sqrt(dx * dx + dz * dz)
-						if dist > 0 and dist < OUTER_APRON_WIDTH then
+						-- End the apron at the occupied edge of a short Versus row.
+						local edgeCol = math.min(cols, math.max(1, math.floor((x - ox) / ts) + 1))
+						local edgeRow = math.min(rows, math.max(1, math.floor((z - oz) / ts) + 1))
+						if dist > 0 and dist < OUTER_APRON_WIDTH and getTileCode(edgeCol, edgeRow) ~= "." then
 							local t = dist / OUTER_APRON_WIDTH
 							local s = 0.5 * (1.0 + math.cos(math.pi * t))
 							local curH = Spring.GetGroundHeight(x, z) or baseH
