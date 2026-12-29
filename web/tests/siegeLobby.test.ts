@@ -121,6 +121,31 @@ describe('Hell Raptors settings', () => {
     }));
   });
 
+  it('offers conversion only with either income setting and shows the restriction in the summary', () => {
+    createFakeDom();
+    const onChange = vi.fn();
+    const form = renderSiegeOptions({}, onChange);
+    expect(collectAllText(form)).toContain('T3 and T4 economy buildings');
+    const conversion = control(form, 'siege_conversion_only');
+    expect(conversion.checked).toBe(false);
+    conversion.checked = true;
+    conversion.dispatch('change');
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      siege_economy: 'classic', siege_conversion_only: '1',
+    }));
+    const economy = control(form, 'siege_economy');
+    economy.value = 'evolving';
+    economy.dispatch('change');
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      siege_economy: 'evolving', siege_conversion_only: '1',
+    }));
+    const summary = findNodes(form, (n) => n.tagName === 'SUMMARY')[0];
+    expect(collectAllText(summary)).toContain('No extractors');
+    findNodes(form, (n) => n.classList.contains('siege-reset'))[0].click();
+    expect(conversion.checked).toBe(false);
+    expect(collectAllText(summary)).not.toContain('No extractors');
+  });
+
   it('allows disabling the last bonus wave and enabling a different one', () => {
     createFakeDom();
     const onChange = vi.fn();

@@ -16,7 +16,7 @@ export function siegeSandbox(options) {
 }
 
 // Both siege and reverse TD use Full Metal Plate and a disposable observer.
-export function modeSandbox({ mode, pack, testGame, label = mode, graphics = false, ai = graphics, observer, files = [] }) {
+export function modeSandbox({ mode, pack, testGame, label = mode, graphics = false, ai = graphics, observer, files = [], units = [] }) {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const barDataDir = resolveDefaultBarDataDir();
   const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir }).resolveDefaultGameAndEngine();
@@ -38,7 +38,7 @@ export function modeSandbox({ mode, pack, testGame, label = mode, graphics = fal
   }
 
   const service = new MutatorService({ cacheDir: dir, mutatorsDirs: [path.join(root, 'mutators')] });
-  const built = service.buildModeArchiveForGameType(pack, gameType, 'verify-' + mode, [], mode);
+  const built = service.buildModeArchiveForGameType(pack, gameType, 'verify-' + mode, units, mode);
   const games = path.join(dir, 'games');
   fs.mkdirSync(games);
   fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);

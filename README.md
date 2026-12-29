@@ -55,8 +55,8 @@ Open **Create Lobby** and select a tab to see its cover art and match objective.
 | Mode | Highlights |
 | :--- | :--- |
 | **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column, The Order of the Last Toll, The Pelagic Assembly or The Union of Independent Appliances. Choose a map, draw start zones and fill open slots with `BARb` bots. |
-| **🔔 [The Forty-First Answer](#the-forty-first-answer)** | Lead the Order alone or with a friend. Escort a train, cross a strait and save Mercy Basin in nine voiced story missions. |
-| **🔥 [Hell Raptors](#hell-raptors)** | Choose a [faction](#custom-factions), fortify the west, call in supplies or repairs and defeat every Raptor queen before your last commander falls. |
+| **🔔 [The Forty-First Answer](#the-forty-first-answer)** | Lead the Order of the Last Toll alone or with a friend. Escort a train, cross a strait and save Mercy Basin in nine voiced story missions. |
+| **🔥 [Hell Raptors](#hell-raptors)** | Choose a [faction](#custom-factions), build up to T4 economy and defeat every queen before your last commander falls. |
 | **🌊 [Glasswake PvE](#glasswake)** | Build a base with your [faction](#custom-factions) and up to seven friends, vote on relief and destroy the Crown in the final wave. |
 | **🤖 [Scavenger Siege](#scavenger-siege)** | Choose a [faction](#custom-factions) and [starting tier](#tier-start), intercept strikes and defeat bosses. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–16 player Versus. |
@@ -84,6 +84,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🌋 [Water and lava planner](#water-and-lava-planner)** | Preview floods, tides and unit routes before committing to a map setup. |
 | **💾 [Server presets](#server-presets)** | Save the map, start zones, bots, game rules and custom units together for the next lobby. |
 | **⏪ [Replay resume](#time-travel-replay-resume)** | Take control of a recorded game at a chosen moment, with friends or bots filling the commander slots. |
+| **⚡ [Conversion only](docs/HELL_RAPTORS.md#economy)** | In Hell Raptors, disable metal extractors and fuel your defense with surplus energy. |
 | **🆘 [PvE support](#solo-and-co-op-pve)** | Spend personal support charges in [Hell Raptors](#hell-raptors), vote between waves in [Glasswake](#glasswake) or earn shared salvage in [Scavenger Siege](#scavenger-siege). |
 | **🌟 [Tower evolutions](docs/TD_EVOLUTIONS.md)** | Preview a tower’s special upgrade in the build menu, then unlock a new ability and a unique model at rank 10. |
 | **💥 [Tower Defense sabotage](#tower-defense-versus)** | Spend metal between waves to send extra enemies down a rival’s lane. |
@@ -189,8 +190,9 @@ Use **Voice** during the opening or in **Log** to switch spoken dialogue on or o
 
 ![A Raptor queen and her swarm charge a line of automated guns](web/public/hell-raptors.webp)
 
-Defend the west and **kill every queen** before your last allied commander falls. Start with **Easy** on Full Metal Plate for three queens, 50% extra income and 50% faster construction.
+Defend the west and **kill every queen** before your last allied commander falls. New lobbies start on **Normal** with eight minutes of grace, 3× waves and 12 Epic queens. Choose **Easy** for eight queens, 50% extra income and 50% faster construction.
 
+- **Build your economy.** Advanced constructors can build T3 and T4 economy buildings on every preset. For a game without metal extractors, enable [Conversion only](docs/HELL_RAPTORS.md#economy) in Match settings.
 - **Fortify the west.** Use the grace period to build your economy and cover the approaches with overlapping defenses. Leave room for flak to stop gunships and bombers.
 - **Watch queen anger.** The Hell Raptors panel shows the next bonus wave. Destroying hives can bring the queens out early, so coordinate raids with your allies.
 - **Spend your own support charge.** Each defender can choose **Repair** for damaged units and buildings or **Supply** for up to 500 metal and 5,000 energy. A full charge takes 100 seconds.

@@ -4,10 +4,11 @@ import dgram from 'node:dgram';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { siegeModOptions } from '@within-reason/shared';
+import { CUSTOM_FACTIONS, siegeModOptions } from '@within-reason/shared';
 import { siegeSandbox, startBoxes } from './siege-sandbox.mjs';
 
 const coop = process.argv.includes('--multiplayer');
+const conversionOnly = process.argv.includes('--conversion-only');
 // The observer lives in its own disposable archive above the actual mode pack.
 const observer = coop ? fs.readFileSync(new URL('verify-siege-coop.lua', import.meta.url), 'utf8') : `
 function gadget:GetInfo()
@@ -33,6 +34,34 @@ local function check(ok, message)
     Spring.Echo("WR_SIEGE ok " .. message)
 end
 
+local function checkEconomy()
+    local conversion = Spring.GetModOptions().siege_conversion_only == "1"
+    local function menu(builder, unit, expected)
+        local target = UnitDefNames[unit]
+        local offered = GG.DynamicBuildOptions.HasBuildOption(target.id, UnitDefNames[builder].id, 0)
+        check((not not offered) == expected, builder .. " offers " .. unit .. " = " .. tostring(expected))
+        if not expected then check(target.customParams.modoption_blocked, "BAR blocks " .. unit) end
+    end
+    menu("armcom", "armmex", not conversion)
+    menu("armack", "armmoho", not conversion)
+    menu("armck", "armmakr", true)
+    menu("armshltx", "zzz_eco_t3_constructor", true)
+    for _, builder in ipairs({ "armack", "corack", "zzz_eco_t3_constructor" }) do
+        menu(builder, "zzz_eco_t3_metal_extractor", not conversion)
+        menu(builder, "zzz_eco_t3_energy_converter", true)
+        menu(builder, "zzz_eco_t4_matter_synthesizer", true)
+    end
+    if conversion then
+        menu("zzz_column_engineer", "zzz_column_base_moho", false)
+        menu("zzz_column_engineer", "zzz_eco_t3_metal_extractor", false)
+        menu("zzz_column_foundry", "zzz_eco_t3_constructor", true)
+        for _, builder in ipairs({ "zzz_column_engineer", "zzz_union_ack", "zzz_pelagic_architect", "zzz_votive_prelate" }) do
+            menu(builder, "zzz_eco_t3_fusion_reactor", true)
+            menu(builder, "zzz_eco_t4_matter_synthesizer", true)
+        end
+    end
+end
+
 local commander, damaged
 function gadget:GameFrame(frame)
     -- Keep the undefended commander alive after the repair test.
@@ -41,6 +70,7 @@ function gadget:GameFrame(frame)
         Spring.SetUnitHealth(commander, maxHP)
     end
     if frame == 30 then
+        checkEconomy()
         commander = Spring.GetTeamUnitsByDefs(0, UnitDefNames.armcom.id)[1]
         check(commander and Spring.GetTeamLuaAI(1) == "RaptorsAI", "Armada vs RaptorsAI")
         check(Spring.GetTeamResources(0, "metal") >= 10000
@@ -101,11 +131,17 @@ function gadget:GameFrame(frame)
     end
 end
 `;
-const { dir, engine } = siegeSandbox({ observer });
+const { dir, engine } = siegeSandbox({
+  observer,
+  units: conversionOnly ? CUSTOM_FACTIONS.map(faction => faction.commander) : [],
+});
 
+// Keep this mechanics test at single spawns so the undefended commander
+// survives the supply check. The balance verifier uses the actual presets.
 const options = siegeModOptions({
+  siege_spawn: '1',
   siege_grace: '1', siege_hp: '2', siege_economy: 'evolving', siege_waves: 'swarm', siege_support: '1',
-  siege_queens: '2', siege_queen_hp: '1.5',
+  siege_queens: '2', siege_queen_hp: '1.5', siege_conversion_only: conversionOnly ? '1' : '0',
 });
 // BAR ignores the script rectangles when starting at fixed positions. Match the lobby's override.
 options.mapmetadata_startbox_override = startBoxes;

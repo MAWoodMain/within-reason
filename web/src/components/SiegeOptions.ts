@@ -15,7 +15,8 @@ function presetFor(options: Options) {
 
 function summary(options: Options): string {
   const queens = options.siege_queens;
-  return `${queens} ${queens === '1' ? 'queen' : 'queens'} · ${options.siege_grace} min grace`;
+  const restriction = options.siege_conversion_only === '1' ? ' · No extractors' : '';
+  return `${queens} ${queens === '1' ? 'queen' : 'queens'} · ${options.siege_grace} min grace${restriction}`;
 }
 
 function action(className: string, text: string, run: () => void) {
@@ -127,7 +128,10 @@ export function renderSiegeOptions(
     }
     panel.append(choices);
   }
-  panel.append(description);
+  panel.append(description, el('div', {
+    className: 'siege-note',
+    text: 'Advanced constructors unlock T3 and T4 economy buildings on every preset.',
+  }));
 
   function bind(input: HTMLInputElement | HTMLSelectElement, update: () => void, sync: () => void) {
     if (onChange) input.addEventListener('change', update);
@@ -175,6 +179,7 @@ export function renderSiegeOptions(
     ),
     el('label', { className: 'siege-economy' }, 'Economy', economy,
       el('small', { text: 'Evolving adds 5% income per minute, up to +100%.' })),
+    toggle('siege_conversion_only', 'Conversion only', 'Disable all metal extractors. Build energy converters to turn surplus power into metal.'),
     el('div', { className: 'siege-grid' },
       toggle('siege_support', 'Support powers', 'Every 100 seconds, repair your forces or request supplies.'),
       toggle('siege_nukes', 'Nuclear weapons', 'Allow nukes, anti-nukes and Raptor meteor turrets.'),

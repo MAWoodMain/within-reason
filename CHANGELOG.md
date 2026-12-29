@@ -7,6 +7,12 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Server operators on Linux can now review an individual mission’s orders, stage times and feedback in a local app. They can approve a balance report for 24 hours and revoke access early.
 - The report leaves out player names, chat, logs and original recordings. Operators can add a feedback summary after checking it for personal details.
 
+## 2026-12-29 14:47 UTC — A tougher Hell Raptors defense
+<!-- balance -->
+- New lobbies start on Normal with eight minutes to prepare for triple-size waves and 12 Epic queens. Easy now has eight queens. Hard and Insane bring larger waves and double Raptor health.
+- Every faction can build T3 and T4 economy buildings with advanced constructors. The Apex Construction Mech is available from experimental factories.
+- Turn on Conversion only in Match settings to disable metal extractors. Build power and converters early to keep the metal flowing.
+
 ## 2026-12-29 13:56 UTC — Voices across Last Toll and a tougher train escort
 <!-- improvement -->
 - Hear the crew speak in all nine missions. Toggle voices in the opening or dialogue log. Campaign audio uses the game’s master and interface volume.

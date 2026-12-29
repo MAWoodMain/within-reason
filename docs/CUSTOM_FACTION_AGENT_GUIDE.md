@@ -33,7 +33,7 @@ Read [AGENTS.md](../AGENTS.md) and [the custom unit guide](CUSTOM_UNIT_AGENT_GUI
 | Lobby | Commander manifest mode | Other unit packs | Starting base |
 | --- | --- | --- | --- |
 | Standard | `standard` | Host can share individual units | Normal, Quick Start or Tier Start |
-| Hell Raptors | `siege` | Only registered factions | Western defense with the mode’s starting resources |
+| Hell Raptors | `siege` | Registered factions plus built-in T3 and T4 economy | Western defense with the mode’s starting resources |
 | Glasswake | `glasswake` | Only registered factions | Central defender zone |
 | Scavenger Siege | `scav` | Also accepts Standard units | Normal or Tier Start |
 
@@ -43,7 +43,7 @@ Use the lobby’s Extra factions switches to enable a pack, then choose the comm
 
 ### Register a Tier Start base
 
-Add one `registerFaction` call in [zzz_tier_start_config.lua](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua). The Union uses separate advanced bot and vehicle factories, while the Column and Order share one advanced factory across both branches. Update the registration whenever a builder, factory or economy building changes.
+Add one `registerFaction` call in [zzz_tier_start_config.lua](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua). The Union uses separate advanced bot and vehicle factories, while the Column and Order share one advanced factory across both branches. Update the registration whenever a builder, factory or economy building changes. Hell Raptors also uses this registry to give advanced constructors shared economy buildings and T3 factories the Apex constructor. Its opening stays unchanged.
 
 1. Supply a unique key and the exact lower-case commander ID. The key indexes the factory and constructor tables. Missing registrations otherwise fall through to Armada. Never use a common `zzz_` prefix to identify a faction.
 2. For each of `bots`, `vehicles` and `air`, list T1, T2 and T3 factories in order and set `builder` to the advanced constructor. Shared T2 ground factories are fine. The T3 factory also starts at T4. For `sea`, list the T1 and T2 shipyards and an underwater or naval builder. Test actual production and exit lanes. Auto and landlocked Sea fallback use these same branches.

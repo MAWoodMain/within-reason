@@ -80,6 +80,17 @@ it('reports siege progress and only sends support requests for a charged player'
   `);
 });
 
+it('shows conversion only alongside the evolving income bonus', () => {
+  runHud({ siege_preset: 'evolving', siege_conversion_only: '1' }, `
+    draw()
+    assert(labels["No extractors"] and labels["Income +5%"])
+    local overview = widget:GetTooltip(table.unpack(labels["HELL RAPTORS"]))
+    assert(overview:find("Preset: Evolving", 1, true))
+    assert(overview:find("Conversion only", 1, true))
+    assert(overview:find("T3 and T4 economy buildings", 1, true))
+  `);
+});
+
 it('keeps controls clear of BAR’s player list, stacked game info and spectator strip', () => {
   runHud({}, `
     width, height = 1280, 720

@@ -117,12 +117,12 @@ describe('Hell Raptors and Scavenger Siege lobbies', () => {
     const changed = clients.map(client => client.waitNextMessage(m =>
       m.type === 'room_state' && m.state.customLobby?.modOptions.siege_preset === 'hard'));
     host.ws.send(JSON.stringify({
-      type: 'set_mod_options', updates: { siege_preset: 'hard', siege_waves: 'air,swarm' },
+      type: 'set_mod_options', updates: { siege_preset: 'hard', siege_waves: 'air,swarm', siege_conversion_only: '1' },
     }));
     for (const message of await Promise.all(changed)) {
       if (message.type !== 'room_state') throw new Error('expected room_state');
       expect(message.state.customLobby?.modOptions).toMatchObject({
-        siege_queens: '20', siege_spawn: '2', siege_waves: 'swarm,air',
+        siege_queens: '20', siege_spawn: '4', siege_waves: 'swarm,air', siege_conversion_only: '1',
       });
     }
 
@@ -146,7 +146,8 @@ describe('Hell Raptors and Scavenger Siege lobbies', () => {
     ]);
     expect(input.ais).toMatchObject([{ shortName: 'RaptorsAI', hostPlayerNum: 0, teamId: 2 }]);
     expect(input.modOptions).toMatchObject({
-      raptor_queen_count: '20', raptor_spawncountmult: '2', siege_waves: 'swarm,air',
+      raptor_queen_count: '20', raptor_spawncountmult: '4', siege_waves: 'swarm,air',
+      siege_conversion_only: '1', unit_restrictions_noextractors: '1',
     });
     for (const { joinToken, displayName } of [watcher, beta]) {
       const response = await fetch(`${roomUrl}/launch?token=${encodeURIComponent(joinToken)}`);

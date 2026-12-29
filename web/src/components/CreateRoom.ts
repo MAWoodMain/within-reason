@@ -161,7 +161,7 @@ export class CreateRoomView {
   private tdTowerEvolutions = TD_DEFAULT_MOD_OPTIONS.td_tower_evolutions === '1';
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
-  private siegeOptions = normalizeSiegeOptions({ siege_preset: 'easy' });
+  private siegeOptions = normalizeSiegeOptions({});
   private readonly rtd = { ...rtdDefaults };
   private readonly glasswake = { gw_difficulty: 'surge', gw_waves: '10' };
   private mission: string;
