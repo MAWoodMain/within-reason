@@ -45,6 +45,8 @@ it('normalizes script identities and compares TD sets independently of order', (
   expect(
     evaluateTdStandardRules({ td_lives: '99' }, ['custom'], true),
   ).toHaveLength(3);
+  expect(evaluateTdStandardRules({ td_tower_evolutions: '0' }, [], false))
+    .toEqual(['td_tower_evolutions=0']);
 });
 it('keeps first joins, no-shows, live spectators and early results through teardown', () => {
   const s = new UserMetricsService(':memory:', '');

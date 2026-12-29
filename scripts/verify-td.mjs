@@ -4,7 +4,7 @@
  *
  * Runs real `spring-headless` matches strictly inside `.test-sandbox/td-verify/`
  * (leaving local BAR data directories 100% read-only) covering:
- *   1. `td-mechanics`: Frame-1 terrain sculpting, walls, build validation, combat/XP/force-level/sell,
+ *   1. `td-mechanics`: Frame-1 terrain sculpting, walls, build validation, combat/XP/force-level/evolve/sell,
  *      strict true-sight stealth isolation (LLT vs Juno/Sensor), EMP Strike, prep-mode toggle,
  *      leak & defeat transition, and zero Lua/engine errors in `infolog.txt`.
  *   2. `td-balance-endless`: Automated smart TD defense bot playing `endless` (`normal`, `auto` prep)
@@ -54,7 +54,7 @@ const { resolveDefaultBarDataDir, resolveEngineDir } = await import(
 const { buildTdTweakDefs } = await import(
   pathToFileURL(path.join(serverDistRoot, 'rooms', 'tdTweakDefs.js')).href
 );
-const { PIER_MAP, SKYFAIR_OPTIONS, SKYFAIR_UNITS, TD_MAP_NAME, TD_MAP_FILE_NAME, TD_MODE_PACK_ID, TD_BUILTIN_TOWERS, TD_BUILTIN_CREEPS } =
+const { PIER_MAP, SKYFAIR_OPTIONS, SKYFAIR_UNITS, SKYFAIR_TOWERS, TD_MAP_NAME, TD_MAP_FILE_NAME, TD_MODE_PACK_ID, TD_BUILTIN_TOWERS, TD_BUILTIN_CREEPS } =
   await import(pathToFileURL(sharedDistTd).href);
 
 function resolveAssetCacheDir() {
@@ -511,6 +511,60 @@ async function runHeadlessTdMatch({
 // Scenario 1: td-mechanics (Observer Lua + Assertions)
 // ---------------------------------------------------------------------------
 
+// Run the same purchase and refund checks for Classic combat, Classic support
+// and Skyfair support. A real hit tests the synced damage path independently
+// of the multiplier the HUD receives.
+const evolutionObserverLua = `
+local function checkEvolution(uid, target)
+    local td = GG.TD
+    local function param(key) return Spring.GetUnitRulesParam(uid, key) end
+    local function metal() return Spring.GetTeamResources(td.playerTeam, "metal") end
+    local function effect()
+        if not target then return param("td_detector_radius") end
+        local hp = Spring.GetUnitHealth(target)
+        Spring.AddUnitDamage(target, 10, 0, uid)
+        return hp - Spring.GetUnitHealth(target)
+    end
+
+    local id = param("td_tower_id")
+    local before = metal()
+    local cost = param("td_evolve_cost")
+    local gated = not td.EvolveTower(uid) and metal() == before
+    local initial = effect()
+    for rank = param("td_rank") + 1, 10 do
+        if not td.LevelUpTower(uid) then break end
+    end
+    local maxed = effect()
+    local atMax = param("td_rank") == 10 and param("td_levelup_cost") == 0
+    local spent = param("td_invested_metal")
+    local balance = metal()
+    local ok, name, paid, evolvedUid = td.EvolveTower(uid)
+    uid = evolvedUid or uid
+    local evolved = effect()
+    local once = not td.EvolveTower(uid) and param("td_evolved") == 1 and param("td_evolve_cost") == 0
+    local charged = paid == cost and cost > 0 and math.abs(balance - metal() - cost) < 0.1
+        and param("td_invested_metal") == spent + cost
+        and param("td_sell_refund") == math.floor((spent + cost) * 0.75 + 0.5)
+    Spring.Echo(string.format(
+        "TDV_EVOLUTION tower=%s gated=%s atMax=%s ok=%s once=%s charged=%s initial=%.2f maxed=%.2f evolved=%.2f",
+        id, tostring(gated), tostring(atMax), tostring(ok), tostring(once), tostring(charged), initial, maxed, evolved
+    ))
+    return uid
+end
+`;
+
+function verifyEvolution(lines, tower, failures) {
+  const line = lines.find(raw => raw.includes(`TDV_EVOLUTION tower=${tower} `));
+  const result = line && parseKeyValueLine(line, 'TDV_EVOLUTION ');
+  if (!result || ['gated', 'atMax', 'ok', 'once', 'charged'].some(key => result[key] !== 'true') ||
+      !(Number(result.evolved) > Number(result.maxed) && Number(result.maxed) > Number(result.initial)) ||
+      (tower === 'zzz_td_twr_llt' && Number(result.maxed) <= 20)) {
+    failures.push(`Evolution check failed for ${tower}: ${line ?? 'missing'}`);
+  } else {
+    console.log(`  Evolve:  ${tower} ${result.initial} -> ${result.maxed} -> ${result.evolved}`);
+  }
+}
+
 function renderMechanicsObserverLua() {
   const allExpectedIds = [
     ...TD_BUILTIN_TOWERS.map((t) => t.id),
@@ -547,6 +601,8 @@ if not gadgetHandler:IsSyncedCode() then
 end
 
 local EXPECTED_DEFS = { ${expectedLuaList} }
+
+${evolutionObserverLua}
 
 local stage = "INIT"
 local stageStartFrame = 0
@@ -775,6 +831,7 @@ local function runBuildCheck()
 
     -- Remove sensor right away so Stage 4 stealth test starts with zero sensors
     if sensorBuildUid and Spring.ValidUnitID(sensorBuildUid) then
+        sensorBuildUid = checkEvolution(sensorBuildUid)
         td.SellTower(sensorBuildUid)
         sensorBuildUid = nil
     end
@@ -836,13 +893,23 @@ function gadget:GameFrame(frame)
             local pTeam = td.playerTeam or 0
             local rankBefore = tonumber(Spring.GetUnitRulesParam(lltUid, "td_rank") or 0)
             local dmgMultBefore = tonumber(Spring.GetUnitRulesParam(lltUid, "td_dmg_mult") or 1.0)
-            local investedBefore = tonumber(Spring.GetUnitRulesParam(lltUid, "td_invested_metal") or 0)
             local metalBeforeLvl = Spring.GetTeamResources(pTeam, "metal") or 0
 
             local lvlOk, newRank, lvlCost = td.LevelUpTower(lltUid)
             local metalAfterLvl = Spring.GetTeamResources(pTeam, "metal") or 0
             local rankAfter = tonumber(Spring.GetUnitRulesParam(lltUid, "td_rank") or 0)
             local dmgMultAfter = tonumber(Spring.GetUnitRulesParam(lltUid, "td_dmg_mult") or 1.0)
+
+            local x, z = td.GridToWorld(5.5, 4.0)
+            td.spawningTdUnit = true
+            local target = Spring.CreateUnit(UnitDefNames.zzz_td_crp_pawn.id, x, Spring.GetGroundHeight(x, z), z, 1, td.creepTeam, false)
+            td.spawningTdUnit = false
+            if target then
+                Spring.SetUnitMaxHealth(target, 5000)
+                Spring.SetUnitHealth(target, 5000)
+                lltUid = checkEvolution(lltUid, target)
+                Spring.DestroyUnit(target, false, true)
+            end
             local investedAfter = tonumber(Spring.GetUnitRulesParam(lltUid, "td_invested_metal") or 0)
 
             local metalBeforeSell = Spring.GetTeamResources(pTeam, "metal") or 0
@@ -1431,7 +1498,9 @@ async function runMechanicsScenario(env) {
     if (b.wallRejected !== 'true') failures.push(`Expected WALL placement to be rejected, got reason=${b.wallReason}`);
   }
 
-  // 3. Combat, zero corpses, XP/force-level, sell refund
+  // 3. Combat, zero corpses, XP/force-level, evolution, sell refund
+  verifyEvolution(lines, 'zzz_td_twr_llt', failures);
+  verifyEvolution(lines, 'zzz_td_twr_sensor', failures);
   if (!parsed.combat) {
     failures.push('TDV_COMBAT_XP missing');
   } else {
@@ -2225,7 +2294,7 @@ function renderSkyfairSplitsObserverLua() {
   return `function gadget:GetInfo()
     return {
         name = "TD Verify Skyfair Splits Observer",
-        desc = "Verifies Lantern rank lock, splitting leak zero-bounty/zero-children, Grand Whale 2 Clamps + 4 Pips, and final child delaying victory.",
+        desc = "Verifies Lantern evolution, splitting leak zero-bounty/zero-children, Grand Whale 2 Clamps + 4 Pips, and final child delaying victory.",
         author = "Within Reason",
         date = "2026",
         license = "GNU GPL, v2 or later",
@@ -2250,6 +2319,7 @@ end
 local stage = "INIT"
 local done = false
 local stageFrame = 0
+${evolutionObserverLua}
 local leakTargetUid = nil
 local leakHoldUid = nil
 local leakMetalBefore = 0
@@ -2330,22 +2400,17 @@ function gadget:GameFrame(frame)
     local pTeam = td.playerTeam or 0
 
     if stage == "INIT" then
-        -- 1. Lantern House paid-rank disabled & 75% sell refund
+        -- 1. Lantern House can rank up, evolve and recover 75% of its total investment.
         local lx, lz = td.GridToWorld(14, 13)
         local lanternUid = td.BuildTower("zzz_skyfair_lanternhouse", lx, lz, 0)
-        local rankOk, rankReason = false, "no_unit"
-        local refundDelta = 0
         if lanternUid then
-            rankOk, rankReason = td.LevelUpTower(lanternUid)
+            lanternUid = checkEvolution(lanternUid)
+            local expected = Spring.GetUnitRulesParam(lanternUid, "td_sell_refund")
             local mBefore = Spring.GetTeamResources(pTeam, "metal") or 0
             td.SellTower(lanternUid)
             local mAfter = Spring.GetTeamResources(pTeam, "metal") or 0
-            refundDelta = math.floor((mAfter - mBefore) + 0.5)
+            Spring.Echo(string.format("TDV_SKYFAIR_LANTERN expected=%d refund=%d", expected, math.floor(mAfter - mBefore + 0.5)))
         end
-        Spring.Echo(string.format(
-            "TDV_SKYFAIR_LANTERN built=%s rankOk=%s rankReason=%s refund=%d",
-            tostring(lanternUid ~= nil), tostring(rankOk), tostring(rankReason), refundDelta
-        ))
         stage = "FAST_TO_W5"
         stageFrame = frame
         return
@@ -2583,7 +2648,7 @@ async function runSkyfairSplitsScenario(env) {
   const id = 'td-skyfair-splits';
   const res = await runHeadlessTdMatch({
     scenarioId: id,
-    label: 'Skyfair Lantern Lock, Splitting Leaks & Grand Whale Final-Child Verification',
+    label: 'Skyfair Lantern Evolution, Splitting Leaks & Grand Whale Final-Child Verification',
     observerFileName: 'zzz_verify_td_skyfair_splits.lua',
     observerLua: renderSkyfairSplitsObserverLua(),
     modOptions: {
@@ -2610,7 +2675,8 @@ async function runSkyfairSplitsScenario(env) {
   const failures = [];
   if (res.timedOut) failures.push('Timed out');
   if (errors.length > 0) failures.push(`${errors.length} infolog error(s)`);
-  if (!lantern || lantern.built !== 'true' || lantern.rankOk !== 'false' || Number(lantern.refund) !== 90) {
+  verifyEvolution(lines, 'zzz_skyfair_lanternhouse', failures);
+  if (!lantern || !(Number(lantern.refund) > 90) || lantern.refund !== lantern.expected) {
     failures.push(`Lantern check failed: ${JSON.stringify(lantern)}`);
   }
   if (
@@ -3192,6 +3258,32 @@ function runUiAuditScenario(env) {
 // Main CLI Entrypoint
 // ---------------------------------------------------------------------------
 
+async function runEvolutionScenario(env) {
+  const id = 'td-evolutions';
+  const towers = [...TD_BUILTIN_TOWERS.map(t => t.id), ...SKYFAIR_TOWERS];
+  const result = await runHeadlessTdMatch({
+    scenarioId: id,
+    label: 'Classic and Skyfair evolution rigs, targeting and sales',
+    observerFileName: 'zzz_verify_td_evolutions.lua',
+    observerLua: fs.readFileSync(path.join(__dirname, 'verify-td-evolutions.lua'), 'utf8'),
+    modOptions: {
+      ...SKYFAIR_OPTIONS, td_enabled_towers: towers.join(','),
+      td_start_metal: '500000', td_prep_mode: 'manual',
+    },
+    timeoutMs: 120000,
+    env: { ...env, mapName: PIER_MAP.name },
+  });
+  const errors = scanInfologErrors(result.infolog);
+  const checks = result.infolog.match(/TDV_MODEL .*/g) ?? [];
+  const status = result.infolog.match(/TDV_EVOLUTIONS .*/)?.[0];
+  for (const check of checks) console.log('  ' + check);
+  console.log('  ' + (status ?? result.spawnError ?? 'Observer did not finish'));
+  if (errors.length) console.error(errors.slice(0, 5));
+  const ok = !result.timedOut && !errors.length && status === 'TDV_EVOLUTIONS PASS'
+    && towers.every(id => checks.some(line => line.startsWith('TDV_MODEL ' + id + ' ')));
+  return { id, ok, elapsedSec: result.elapsedSec };
+}
+
 async function runVersusScenario(env, count) {
   const id = `td-versus-${count}`;
   // Only substitute player identity lookups in the test overlay. The verifier
@@ -3221,6 +3313,7 @@ async function runVersusScenario(env, count) {
       td_layout: 'versus', td_variant: 'versus', td_wave_preset: 'endless',
       td_prep_mode: 'timed', td_lives: '4', td_start_metal: '2000',
       td_creep_team: String(count),
+      ...(count === 3 ? { td_tower_evolutions: '0' } : {}),
       td_team_lanes: Array.from({ length: count }, (_, i) => `${i}:${i + 1}`).join(','),
       ...(count === 2 ? {} : { td_sabotage: '1' }),
     },
@@ -3282,6 +3375,7 @@ async function main() {
           'Scenarios:',
           '  td-strategy        Opt-in controlled trial (see docs/TD_BALANCE_PLAN.md)',
           '  td-versus          Two to four isolated lanes, elimination and sabotage [alias: versus]',
+          '  td-evolutions      Evolve, fire and sell all 21 tower models [alias: evolutions]',
           '  td-mechanics        Core TD mechanics in real spring-headless [alias: mechanics]',
           '  td-balance-endless  Smart bot endless survival balance playtest [alias: balance, endless]',
           '  td-skyfair         Whaletail Pier and both Skyfair openings [alias: skyfair]',
@@ -3352,6 +3446,7 @@ async function main() {
     'skyfair-all': 'td-skyfair-all',
     versus: 'td-versus',
     mechanics: 'td-mechanics',
+    evolutions: 'td-evolutions',
     balance: 'td-balance-endless',
     endless: 'td-balance-endless',
     ui: 'td-ui-audit',
@@ -3376,6 +3471,7 @@ async function main() {
   };
   const individualIds = new Set([
     'td-strategy',
+    'td-evolutions',
     ...versusIds,
     'td-mechanics',
     'td-balance-endless',
@@ -3431,7 +3527,7 @@ async function main() {
     process.exit(0);
   }
 
-  const skyfairOnly = selected.every((id) => id.startsWith('td-skyfair') ||
+  const skyfairOnly = selected.every((id) => id === 'td-evolutions' || id.startsWith('td-skyfair') ||
     (id === 'td-strategy' && trial.strategy.startsWith('sky')));
   const mapName = skyfairOnly
     ? PIER_MAP.name
@@ -3470,6 +3566,8 @@ async function main() {
       results.push(await runStrategy(env, trial));
     } else if (versusIds.includes(id)) {
       results.push(await runVersusScenario(env, Number(id.at(-1))));
+    } else if (id === 'td-evolutions') {
+      results.push(await runEvolutionScenario(env));
     } else if (id === 'td-mechanics') {
       results.push(await runMechanicsScenario(env));
     } else if (id === 'td-balance-endless') {

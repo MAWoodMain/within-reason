@@ -210,6 +210,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(entries['units/zzz_td_wall.lua']).toBeDefined();
     expect(entries['luarules/configs/zzz_td_layouts.lua']).toBeDefined();
     expect(entries['luarules/configs/zzz_td_catalog.lua']).toBeDefined();
+    expect(entries['luarules/configs/zzz_td_progression.lua']).toBeDefined();
     expect(entries['luarules/gadgets/zzz_td_arena.lua']).toBeDefined();
     expect(entries['luarules/gadgets/zzz_td_core.lua']).toBeDefined();
     expect(entries['luarules/gadgets/zzz_td_waves.lua']).toBeDefined();

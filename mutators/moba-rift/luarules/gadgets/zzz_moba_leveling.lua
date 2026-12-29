@@ -53,7 +53,8 @@ if gadgetHandler:IsSyncedCode() then
 	}
 
 	local teamProg = {} -- [teamID] = { basePrefix, level, xp, commanderUnitID, evolving }
-	local evolvingUnits = {} -- [oldUnitID] = true
+	local evolvingUnits = {} -- [oldUnitID] = true while creating, then replacement ID during destruction
+	local pendingReloads = {}
 
 	local function isUnitAlive(unitID)
 		if unitID == nil then
@@ -231,7 +232,28 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	local function isEvolvingUnit(unitID)
-		return evolvingUnits[unitID] == true
+		return evolvingUnits[unitID] ~= nil
+	end
+
+	local function getEvolutionTarget(unitID)
+		local target = evolvingUnits[unitID]
+		if type(target) == "number" then
+			return target
+		end
+	end
+
+	-- Block firing immediately, then restore the deadline once more after
+	-- BAR's layer 1 attribute pass. That pass scales reloads still in
+	-- progress, but these deadlines already include the previous unit's haste.
+	local function restoreCommanderReload(unitID, slot, ready)
+		local frame = Spring.GetGameFrame()
+		if not ready or ready <= frame or not Spring.SetUnitWeaponState then
+			return
+		end
+		Spring.SetUnitWeaponState(unitID, slot, "reloadFrame", ready)
+		local entry = pendingReloads[unitID] or { frame = frame + 1, slots = {} }
+		entry.slots[slot] = ready
+		pendingReloads[unitID] = entry
 	end
 
 	local function getCommanderDefForTeam(teamID)
@@ -361,6 +383,7 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		local newDefID = Spring.GetUnitDefID and Spring.GetUnitDefID(newID)
+		evolvingUnits[oldUnitID] = newID
 		if Spring.SetUnitPosition then
 			pcall(Spring.SetUnitPosition, newID, x, y, z)
 		end
@@ -418,6 +441,15 @@ if gadgetHandler:IsSyncedCode() then
 		end
 
 		state.commanderUnitID = newID
+		-- Each class keeps its weapon slots across all ten levels. A kill
+		-- that triggers an evolution must not give a second instant D-Gun.
+		if not isClassMorph and oldDef and oldDef.customParams.moba_class_commander
+			and Spring.GetUnitWeaponState and Spring.SetUnitWeaponState then
+			for slot = 1, #oldDef.weapons do
+				local ready = Spring.GetUnitWeaponState(oldUnitID, slot, "reloadFrame")
+				restoreCommanderReload(newID, slot, ready)
+			end
+		end
 		if Spring.DestroyUnit then
 			pcall(Spring.DestroyUnit, oldUnitID, false, true)
 		end
@@ -568,6 +600,8 @@ if gadgetHandler:IsSyncedCode() then
 			if hookedMoba ~= moba then
 				hookedMoba = moba
 				moba.IsEvolvingUnit = isEvolvingUnit
+				moba.GetEvolutionTarget = getEvolutionTarget
+				moba.RestoreCommanderReload = restoreCommanderReload
 				moba.GetCommanderDefForTeam = getCommanderDefForTeam
 				moba.SetTeamCommanderBasePrefix = setTeamCommanderBasePrefix
 				moba.GrantTeamXP = grantTeamXP
@@ -650,6 +684,7 @@ if gadgetHandler:IsSyncedCode() then
 	end
 
 	function gadget:UnitDestroyed(unitID, unitDefID, unitTeam)
+		pendingReloads[unitID] = nil
 		if not active or evolvingUnits[unitID] then
 			return
 		end
@@ -673,6 +708,18 @@ if gadgetHandler:IsSyncedCode() then
 		if m.gameOver then
 			return
 		end
+		for unitID, entry in pairs(pendingReloads) do
+			if frame >= entry.frame then
+				pendingReloads[unitID] = nil
+				if isUnitAlive(unitID) then
+					for slot, ready in pairs(entry.slots) do
+						if ready > frame then
+							Spring.SetUnitWeaponState(unitID, slot, "reloadFrame", ready)
+						end
+					end
+				end
+			end
+		end
 		if frame > 0 and (frame % PASSIVE_TICK_FRAMES == 0) then
 			local teams = getAllVisibleTeams()
 			for i = 1, #teams do
@@ -685,6 +732,12 @@ if gadgetHandler:IsSyncedCode() then
 		if hookedMoba and GG and GG.Moba == hookedMoba then
 			if hookedMoba.IsEvolvingUnit == isEvolvingUnit then
 				hookedMoba.IsEvolvingUnit = nil
+			end
+			if hookedMoba.GetEvolutionTarget == getEvolutionTarget then
+				hookedMoba.GetEvolutionTarget = nil
+			end
+			if hookedMoba.RestoreCommanderReload == restoreCommanderReload then
+				hookedMoba.RestoreCommanderReload = nil
 			end
 			if hookedMoba.GetCommanderDefForTeam == getCommanderDefForTeam then
 				hookedMoba.GetCommanderDefForTeam = nil

@@ -44,7 +44,7 @@ TOWERS = (
           "heavy", 420, 3, 820, 880, 1.9, 12, 1800),
     Tower("Kite Reel", "Tracking cable hooks target airborne kites.",
           "anti_air", 260, 2, 820, 264, 0.48, 68, 840),
-    Tower("Lantern House", "Reveals Mistbells within 650 elmos.",
+    Tower("Lantern House", "Reveals Mistbells within 650 elmos. Ranks extend range.",
           "support", 120, 2, 650),
 )
 

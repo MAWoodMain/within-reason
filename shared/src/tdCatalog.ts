@@ -109,7 +109,7 @@ export const TD_DOMAINS: readonly TdDomainInfo[] = [
   {
     id: 'stealth',
     name: 'Stealth',
-    description: 'Cloaked infiltrators revealed only by Sensor Beacons or Juno Pulse.',
+    description: 'Cloaked infiltrators revealed by detectors or Juno Pulse.',
   },
   {
     id: 'air',
@@ -153,7 +153,7 @@ export const TD_TOWER_CATEGORIES: readonly TdTowerCategoryInfo[] = [
   {
     id: 'support',
     name: 'Support',
-    description: 'True-sight sensor beacons revealing stealth infiltrators.',
+    description: 'Detectors reveal stealth infiltrators over a wider area as they rank up.',
   },
 ];
 
@@ -425,7 +425,7 @@ export const TD_BUILTIN_TOWERS: readonly TdBuiltinTowerDef[] = [
     footprint: [2, 2],
     counters: ['stealth'],
     levelCostMult: 0.5,
-    description: 'True-sight detector tower revealing cloaked Stealth creeps within 650 elmos.',
+    description: 'Reveals cloaked creeps within 650 elmos. Ranks extend range.',
   },
 ];
 
@@ -624,6 +624,7 @@ export const TD_DEFAULT_MOD_OPTIONS: Readonly<Record<string, string>> = {
   td_mode: '1',
   td_variant: 'coop',
   td_sabotage: '0',
+  td_tower_evolutions: '1',
   td_layout: 'serpentine',
   td_difficulty: 'normal',
   td_wave_preset: 'standard_30',

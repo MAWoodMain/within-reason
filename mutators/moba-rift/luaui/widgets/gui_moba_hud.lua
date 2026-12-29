@@ -16,7 +16,7 @@ end
 local spGetGameFrame = Spring.GetGameFrame
 local spGetGameRulesParam = Spring.GetGameRulesParam
 local spGetTeamRulesParam = Spring.GetTeamRulesParam
-local spGetLocalTeamID = Spring.GetLocalTeamID
+local spGetLocalTeamID = Spring.GetLocalTeamID or Spring.GetMyTeamID
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetTeamResources = Spring.GetTeamResources
 local spGetModOptions = Spring.GetModOptions
@@ -127,10 +127,8 @@ local function teamNumParam(teamID, key, defaultVal)
 end
 
 local function formatClock(seconds)
-	if seconds < 0 then
-		seconds = 0
-	end
-	local total = mathFloor(seconds + 0.0001)
+	-- A live buff or an upcoming spawn always has at least one frame left.
+	local total = mathCeil(mathMax(0, seconds))
 	local mins = mathFloor(total / 60)
 	local secs = total % 60
 	return stringFormat("%d:%02d", mins, secs)
@@ -460,7 +458,8 @@ local function updateGeometry()
 		uiScale = 1
 		return
 	end
-	uiScale = mathMax(0.75, mathMin(1.45, vsy / 720))
+	-- MOBA chat occupies the left 25.5% of the top edge.
+	uiScale = mathMin(1.8, vsy / 720, vsx * 0.48 / 604)
 end
 
 function widget:Initialize()
@@ -507,7 +506,7 @@ function widget:ViewResize()
 end
 
 function widget:DrawScreen()
-	if not vsx or not vsy or vsx <= 0 or vsy <= 0 then
+	if not vsx or not vsy or vsx <= 0 or vsy <= 0 or (Spring.IsGUIHidden and Spring.IsGUIHidden()) then
 		return
 	end
 
@@ -763,9 +762,9 @@ function widget:DrawScreen()
 		local manaMax = 0
 		if spGetTeamResources then
 			local m = spGetTeamResources(myTeamID, "metal")
-			gold = mathMax(0, mathFloor((tonumber(m) or 0) + 0.5))
+			gold = mathMax(0, mathFloor(tonumber(m) or 0))
 			local e, eMax = spGetTeamResources(myTeamID, "energy")
-			mana = mathMax(0, mathFloor((tonumber(e) or 0) + 0.5))
+			mana = mathMax(0, mathFloor(tonumber(e) or 0))
 			manaMax = mathMax(0, mathFloor((tonumber(eMax) or 0) + 0.5))
 		end
 

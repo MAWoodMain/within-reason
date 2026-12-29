@@ -167,10 +167,11 @@ end
 
 local function nearLantern(x, z)
 	if not x or not z then return false end
-	for _, u in pairs(units) do
+	for unitID, u in pairs(units) do
 		if u.def.name == "lanternhouse" and u.x and u.z then
 			local dx, dz = x-u.x, z-u.z
-			if dx*dx + dz*dz <= 650*650 then return true end
+			local radius = Spring.GetUnitRulesParam(unitID, "td_detector_radius") or 650
+			if dx*dx + dz*dz <= radius*radius then return true end
 		end
 	end
 	return false
@@ -271,7 +272,8 @@ function widget:Initialize()
 		return
 	end
 	for id, ud in pairs(UnitDefs or {}) do
-		local name = string.match(ud.name or "", "^zzz_skyfair_([a-z0-9]+)$")
+		local base = ud.customParams and ud.customParams.td_base_tower
+		local name = string.match(base or ud.name or "", "^zzz_skyfair_([a-z0-9]+)$")
 		if name and (TOWERS[name] or CREEPS[name]) then
 			defs[id] = { name = name, tower = TOWERS[name] }
 		end

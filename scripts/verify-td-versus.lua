@@ -71,6 +71,15 @@ local function setup(td)
 	assert(not td.SellTower(uid, 2) and not td.LevelUpTower(uid, 2), "foreign tower")
 	assert(td.lanes[2].metal == 2000, "foreign debit")
 	if count == 2 then
+		for rank = 1, 10 do assert(td.LevelUpTower(uid, 1), "owner rank") end
+		local balance = td.lanes[1].metal
+		assert(not td.EvolveTower(uid, 2), "foreign evolution")
+		local ok, _, _, evolved = td.EvolveTower(uid, 1)
+		assert(ok and evolved and td.lanes[1].units[evolved] and not td.lanes[1].units[uid], "owner evolution")
+		assert(Spring.GetUnitRulesParam(evolved, "td_lane") == 1 and Spring.GetUnitTeam(evolved) == 0, "lane transfer")
+		assert(not td.SellTower(evolved, 2), "foreign evolved sale")
+		uid = evolved
+		assert(td.lanes[1].metal == balance - 170 and td.lanes[2].metal == 2000, "evolution debit")
 		-- Exercise vehicle poses alongside the opening bots in both lanes.
 		local schedule = td.ScheduleOrders
 		td.ScheduleOrders = function(state, queue, plan, frame)
@@ -86,6 +95,8 @@ local function setup(td)
 		assert(td.SellTower(uid, 1), "owner sell")
 		assert(not td.SendSabotage(1, 2, "raid"), "default-off sabotage")
 	elseif count == 3 then
+		assert(Spring.GetUnitRulesParam(uid, "td_evolve_cost") == 0, "disabled evolution price")
+		assert(not Spring.GetGameRulesParam("td_catalog_json"):find("evolutionName"), "disabled evolution preview")
 		assert(td.SendSabotage(2, 3, "raid"), "refund setup")
 		td.SetLives(td.lanes[3], 0)
 	else

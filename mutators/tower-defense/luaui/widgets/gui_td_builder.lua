@@ -26,6 +26,7 @@ local spGetMyTeamID = Spring.GetMyTeamID or Spring.GetLocalTeamID
 local spGetSpectatingState = Spring.GetSpectatingState
 local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitRulesParam = Spring.GetUnitRulesParam
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitIsDead = Spring.GetUnitIsDead
 local spValidUnitID = Spring.ValidUnitID
@@ -277,6 +278,7 @@ local S = {
 	boundsGeometry = nil,
 
 	-- Precomputed world overlay caches
+	evolvedTowers = {},
 	trackTiles = {},
 	padTiles = {},
 	laneBorders = {},
@@ -1026,6 +1028,24 @@ function widget:GameStart()
 	centerCameraOnArena()
 end
 
+-- Towers are stationary. Cache footprints here so the world overlay can
+-- distinguish evolved towers without searching the team on every draw.
+local function refreshEvolvedTowers()
+	if not Spring.GetTeamUnits or not spGetUnitRulesParam then return end
+	local markers = {}
+	for _, uid in ipairs(Spring.GetTeamUnits(getPlayerTeamID()) or {}) do
+		if spGetUnitRulesParam(uid, "td_evolved") == 1 then
+			local tower = S.catalogById[spGetUnitRulesParam(uid, "td_tower_id")]
+			local x, y, z = spGetUnitPosition(uid)
+			if tower and x then
+				local fp = tower.footprint
+				markers[#markers + 1] = { x = x, y = y + 4, z = z, size = mathMax(fp[1], fp[2]) * 8 + 2 }
+			end
+		end
+	end
+	S.evolvedTowers = markers
+end
+
 function widget:Update(dt)
 	if not S.tdActive then
 		return
@@ -1042,6 +1062,7 @@ function widget:Update(dt)
 		S.refreshAccum = 0
 		refreshCatalogCache()
 		refreshArenaCache(false)
+		refreshEvolvedTowers()
 		local frame = (spGetGameFrame and spGetGameFrame()) or 0
 		if not S.heightsSculpted and frame >= 2 and S.arena then
 			S.heightsSculpted = true
@@ -1148,6 +1169,23 @@ function widget:DrawWorldPreUnit()
 		end)
 		glLineWidth(1.0)
 	end
+	-- Gold corner brackets leave the footprint and selection ring readable.
+	if #S.evolvedTowers > 0 then
+		glLineWidth(2.5)
+		glColor(1, 0.78, 0.22, 0.95)
+		glBeginEnd(GL_LINES, function()
+			for _, t in ipairs(S.evolvedTowers) do
+				for dx = -1, 1, 2 do
+					for dz = -1, 1, 2 do
+						local x, z = t.x + dx * t.size, t.z + dz * t.size
+						glVertex(x, t.y, z) glVertex(x - dx * t.size * 0.6, t.y, z)
+						glVertex(x, t.y, z) glVertex(x, t.y, z - dz * t.size * 0.6)
+					end
+				end
+			end
+		end)
+		glLineWidth(1.0)
+	end
 	drawLocalLaneBounds()
 
 	glColor(1, 1, 1, 1)
@@ -1164,20 +1202,20 @@ function widget:DrawWorld()
 
 	local drawSelectedSensor = false
 	local selectedSensors = {}
-	if spGetSelectedUnits and spGetUnitDefID and spGetUnitPosition then
+	if spGetSelectedUnits and spGetUnitPosition then
 		local sel = spGetSelectedUnits()
 		if sel then
 			for i = 1, #sel do
 				local uid = sel[i]
 				if spValidUnitID and spValidUnitID(uid) and not (spGetUnitIsDead and spGetUnitIsDead(uid)) then
-					local udID = spGetUnitDefID(uid)
-					local ud = udID and UnitDefs and UnitDefs[udID]
-					local catEntry = ud and S.catalogById and S.catalogById[ud.name]
-					local isSensorTower = ud and (ud.name == "zzz_td_twr_sensor" or (catEntry and catEntry.isSensor))
-					if isSensorTower then
+					-- Evolved detectors have their own UnitDef but keep their catalog ID.
+					local towerId = spGetUnitRulesParam(uid, "td_tower_id")
+					local catEntry = S.catalogById[towerId]
+					if catEntry and catEntry.isSensor then
 						local ux, _, uz = spGetUnitPosition(uid)
 						if ux and uz then
-							local detR = (catEntry and catEntry.detectorRadius) or 650
+							local detR = spGetUnitRulesParam(uid, "td_detector_radius")
+								or catEntry.detectorRadius or DEFAULT_SENSOR_RADIUS
 							selectedSensors[#selectedSensors + 1] = { x = ux, z = uz, radius = detR }
 							drawSelectedSensor = true
 						end

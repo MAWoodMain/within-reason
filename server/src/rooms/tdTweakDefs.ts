@@ -50,9 +50,8 @@ const TOWER_WEAPON_TUNING: Readonly<
 };
 
 /**
- * Generates self-contained Lua for `modOptions.tweakdefs9` that clones stock BAR
- * UnitDefs into isolated `zzz_td_twr_*` towers and `zzz_td_crp_*` creeps without
- * mutating stock BAR UnitDefs.
+ * Clone stock BAR UnitDefs into TD towers and creeps via `modOptions.tweakdefs9`.
+ * The mode's progression catalog also drives the internal evolved UnitDefs.
  */
 export function buildTdTweakDefs(): string {
   const lines: string[] = [
@@ -253,6 +252,36 @@ export function buildTdTweakDefs(): string {
       `applyTdTower(${luaQuote(tower.sourceUnitDef)}, ${luaQuote(tower.id)}, { ${fields.join(', ')} })`,
     );
   }
+
+  // Clone the tuned weapons and footprint, but never add the evolved variant to
+  // build options. Skyfair towers are optional and keep their original Lua rigs.
+  lines.push(
+    '',
+    'local progression = VFS.Include("luarules/configs/zzz_td_progression.lua")',
+    'for id, form in pairs(progression.evolutions) do',
+    '  local src = UnitDefs[id]',
+    '  if src then',
+    '    local classic = id:match("^zzz_td_twr_(.+)$")',
+    '    local evolved = "zzz_td_evo_" .. (classic or id:match("^zzz_skyfair_(.+)$"))',
+    '    local ud = copyTable(src)',
+    '    local cp = ud.customparams',
+    '    src.customparams.td_evolved_def = evolved',
+    '    cp.td_base_tower = id',
+    '    ud.name, cp.i18n_en_humanname = form.name, form.name',
+    '    ud.description, cp.i18n_en_tooltip = form.description, form.description',
+    '    ud.objectname = evolved .. ".s3o"',
+    '    ud.buildpic = evolved .. ".png"',
+    '    cp.model_author = "Within Reason"',
+    '    if classic then',
+    '      ud.script = "zzz_td_evolved.lua"',
+    '      ud.usepiececollisionvolumes = false',
+    '      ud.decoyfor, cp.decoyfor, cp.neutral_when_closed = nil, nil, nil',
+    '      cp.normaltex, cp.usebuildinggrounddecal, cp.buildinggrounddecaltype = nil, nil, nil',
+    '    end',
+    '    UnitDefs[evolved] = ud',
+    '  end',
+    'end',
+  );
 
   lines.push('');
 
