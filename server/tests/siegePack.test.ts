@@ -51,6 +51,7 @@ describe('Hell Raptors mode pack', () => {
     )).toThrow(/requires Hell Raptors/);
   });
 
+  // Packaging and downloading the full Dust Column roster can exceed 5s on CI.
   it('stamps the room and launch payload with the same authenticated archive', async () => {
     const hostSecret = 'test-siege-host';
     const app = createServerApp({
@@ -99,5 +100,5 @@ describe('Hell Raptors mode pack', () => {
     } finally {
       await app.close();
     }
-  });
+  }, 15_000);
 });

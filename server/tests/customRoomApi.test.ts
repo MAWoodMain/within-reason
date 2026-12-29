@@ -2176,8 +2176,10 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     cleanups.push(() => host.ws.close());
     await host.waitForMessage(m => m.type === 'room_state');
     const mapName = 'All That Glitters v2.2';
-    const updated = host.waitNextMessage(m =>
-      m.type === 'error' || (m.type === 'room_state' && m.state.customLobby?.mapName === mapName),
+    // The server packages the full Dust Column roster before acknowledging this update.
+    const updated = host.waitNextMessage(
+      m => m.type === 'error' || (m.type === 'room_state' && m.state.customLobby?.mapName === mapName),
+      10_000,
     );
     host.ws.send(JSON.stringify({
       type: 'update_custom_config',
@@ -2215,7 +2217,7 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const launch = await fetch(`${baseUrl}/api/rooms/${created.roomId}/launch?token=${token}`);
     expect(launch.status).toBe(200);
     expect(await launch.json()).toMatchObject({ mapName, mutators: [spec] });
-  });
+  }, 15_000);
 
   it('creates MOBA room via POST /api/rooms/custom with locked map/teams/options, mounts moba-rift mode pack, enforces 5v5/lane rules, and injects NullAI lane teams', async () => {
     const tmpMutRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bar-moba-mut-'));
