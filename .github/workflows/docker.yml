@@ -118,7 +118,8 @@ jobs:
     # A Desktop job waiting for human approval must not block server pushes.
     concurrency:
       group: publish-within-reason-${{ github.ref }}
-      cancel-in-progress: false
+      # Keep pending pushes queued so each can check master when it gets a turn.
+      queue: max
     needs: publish
     if: >-
       always() && !cancelled() &&
@@ -128,15 +129,27 @@ jobs:
       packages: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Reject a stale master build before replacing the live image
-        if: github.ref == 'refs/heads/master'
+      - name: Check whether this revision still needs an image
+        id: revision
         env:
           GH_TOKEN: ${{ github.token }}
-        run: test "$(gh api repos/{owner}/{repo}/commits/master --jq .sha)" = "$GITHUB_SHA"
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/heads/master ]]; then
+            head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
+            [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Invalid master SHA"; exit 1; }
+            if [[ "$head" != "$GITHUB_SHA" ]]; then
+              echo "Skipped Docker publication. Master advanced to $head while this job was waiting." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.revision.outputs.build == 'true'
+        with:
+          persist-credentials: false
       - name: Restore and verify the last approved Desktop without using the signing key
+        if: steps.revision.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PIN: ${{ vars.DESKTOP_UPDATE_KEY }}
@@ -144,9 +157,11 @@ jobs:
         run: node desktop/scripts/stage-approved.cjs
 
       - name: Set up Docker Buildx
+        if: steps.revision.outputs.build == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry
+        if: steps.revision.outputs.build == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -154,6 +169,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract Docker metadata
+        if: steps.revision.outputs.build == 'true'
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -164,6 +180,7 @@ jobs:
             type=semver,pattern={{version}}
 
       - name: Build and push Docker image
+        if: steps.revision.outputs.build == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .

@@ -1,14 +1,16 @@
 """Tier one powered suits, with local hip, knee, ankle and weapon pivots."""
 
 from votive import *
+from regalia import bell, fork
+from vestments import chest, fist, helm, pauldron, tabard
 
 
-def legs(base, light):
+def legs(base, light, choir=False):
     shell(base, iron, [(9.1, 3, -1.8, 1.6), (11.7, 3.6, -2, 2)])
     box(base, brass, 0, 11.25, 0, 7.4, 0.8, 4.4)
     box(base, tan, 0, 11.2, 2.4, 2, 1, 0.6)
-    box(base, rust, 0, 8.7, 2.6, 1.5, 4.1, 0.32, 1.24)
-    box(base, tan, 0, 7.1, 2.6, 1.6, 0.35, 0.4)
+    if not choir:
+        tabard(base, 11, 2.71, 4.62 if light else 6.64, 2.48)
     for s, side in zip(sides, ("l", "r")):
         thigh = child(base, side + "thigh", s * 2.15, 10.5, 0)
         shin = child(thigh, side + "shin", s * 0.44, -4.6, 0.52)
@@ -21,7 +23,8 @@ def legs(base, light):
         rod(shin, black, (0, 0, 0), (0, -4.5, -0.7), 1.24)
         if light:
             rod(shin, steel, (s, 0.1, 0), (s, -4.5, -0.7), 0.41)
-            box(shin, sand, 0, -2, 0.45, 2.3, 4, 1.3)
+            shell(shin, sand, [(-4.18, 1.6, -1.84, 1.1), (-1.32, 1.28, -.91, 1.5)])
+            rod(shin, brass, (s*1.27, -.67, .14), (s*1.43, -3.48, -.48), .35, .82, 5)
         else:
             shell(
                 shin,
@@ -29,7 +32,10 @@ def legs(base, light):
                 [(-4, 1.83, -2.54, 1), (-1, 2, -2, 1.68), (0.12, 1.78, -1, 1.58)],
             )
             box(shin, brass, 0, -3.66, -0.76, 3.98, 0.49, 3.85)
-            box(shin, team, 1.95 * s, -1.5, -0.23, 0.25, 1.74, 1.26)
+            rod(shin, brass, (1.62*s,-.69,-.21), (2.22*s,-.69,-.21), 1.23, .94)
+            rod(shin, team, (2.22*s,-.69,-.21), (2.44*s,-.69,-.21), .84)
+            rod(shin, steel, (0,-.61,-1.42), (0,-3.96,-2.29), .68, 1.13)
+            rod(shin, brass, (0,-2.22,-1.96), (0,-2.76,-2.11), .92, n=6)
         shell(
             shin,
             cream,
@@ -58,50 +64,20 @@ def cuirass(body, role):
     shell(
         body, olive, [(0, 2.95, -1.8, 1.7), (5, 4.5, -2.44, 2.49), (7.2, 3.84, -2, 1.8)]
     )
-    # Fluted breastplate and the two-prong insignia.
+    # Bell badge held between fluted breastplates.
     shell(
         body,
         sand,
         [(2.29, 2.38, 0.8, 2.57), (5.46, 4.63, 0.6, 3.65), (6.8, 3.5, 0.58, 2.7)],
     )
     for s in sides:
-        rod(body, tan, (s * 0.29, 2.23, 2.65), (s * 0.29, 3.46, 3.1), 0.23, 1, 5)
-        rod(body, tan, (s * 0.29, 3.43, 3.1), (s * 0.93, 3.95, 3.30), 0.23, 1, 5)
-        rod(body, tan, (s * 0.93, 3.89, 3.3), (s * 0.93, 5.58, 3.76), 0.25, 1, 5)
         rod(body, cream, (s * 1.31, 3.07, 2.62), (s * 3.42, 5.69, 3.35), 0.32, 1.89, 5)
         box(body, brass, s * 2.6, 1, 2, 0.99, 1.6, 0.89)
         box(body, lamp, s * 2.6, 1.21, 2.48, 0.67, 0.23, 0.14)
-    # Bell lip, faceplate, continuous luminous eye and brow.
-    rod(
-        body,
-        rust if role == "runner" else brass,
-        (0, 6.43, 0.63),
-        (0, 7.31, 0.63),
-        3.07,
-        0.94,
-        10,
-    )
-    shell(
-        body,
-        cream,
-        [
-            (7.16, 2.77, -1.45, 3.99),
-            (7.55, 2.39, -1.13, 3.59),
-            (8.88, 2.05, -1.17, 3.33),
-        ],
-    )
-    shell(body, black, [(8.85, 2.12, -1.15, 3.49), (9.91, 2.11, -1.15, 3.49)])
-    box(body, lamp, 0, 9.33, 3.52, 3.98, 0.64, 0.33)
-    shell(body, tan, [(9.83, 2.25, -1.32, 3.76), (10.19, 2.21, -1.33, 3.71)])
-    shell(
-        body,
-        rust if role == "runner" else cream,
-        [(10.16, 2.2, -1.3, 3.69), (11.51, 1.56, -0.91, 2.93)],
-    )
-    for s in sides:
-        box(body, olive, s * 2.26, 8.98, 0.53, 0.74, 2.75, 2.4, 0.86)
-        box(body, tan, s * 2.63, 8.85, 0.65, 0.2, 1.4, 0.71)
-        box(body, brass, s * 0.51, 8.11, 3.47, 0.26, 0.84, 0.29)
+    chest(body, 4.49, 3.68, 3.34)
+    rod(body, brass, (0, 6.43, .63), (0, 7.31, .63), 3.07, .94, 10)
+    enamel = rust if role in ('runner', 'thurifer') else cream
+    helm(body, 7.16, 1.27, 1, enamel)
 
 
 def backpack(body, role):
@@ -112,6 +88,17 @@ def backpack(body, role):
         box(body, cream, s * 1.65, 3.96, -4.35, 0.46, 3, 0.49)
     for j in range(3):
         box(body, lamp if j == 2 else steel, 0, 2.77 + j * 0.81, -4.33, 3, 0.34, 0.37)
+    if role == "cantor":
+        # Infantry carry a small copy of the command bell in a tuning fork.
+        fork(body, 0, 6.61, -3.92, 8.63)
+        rod(body, steel, (-1.7, 13.62, -3.92), (1.7, 13.62, -3.92), .22, n=5)
+        bell(body, 0, 11.88, -3.92, 1.19)
+        rod(body, tan, (0,13.62,-4.34), (0,13.62,-3.5), .17, n=5)
+    elif role == "runner":
+        # Recess the receiver into the pack so the scout keeps its low profile.
+        fork(body, 0, 4.59, -5.09, 6.13)
+    elif role == "chime":
+        fork(body, 0, 7.56, -3.78, 8.9)
     for s in sides:
         x = 3.08 * s
         if role == "runner":
@@ -123,8 +110,6 @@ def backpack(body, role):
             # Folded missiles and tall twin receiver masts.
             rod(body, cream, (x, 1, -4), (x, 8, -4), 1.11)
             rod(body, rust, (x, 8, -4), (x, 10, -4), 1.11, 0.22)
-            box(body, tan, s * 1.52, 10.87, -3.78, 0.7, 6.6, 1.1)
-            box(body, lamp, s * 1.52, 13.42, -3.78, 0.83, 0.57, 1.21)
         else:
             box(body, sand, x, 5, -3.58, 2.53, 7.04, 2.82, 0.83)
             for j in range(3):
@@ -134,43 +119,16 @@ def backpack(body, role):
 
 
 def shoulder(body, s, role):
-    light = role == "runner"
+    light = role in ("runner", "penitent")
     x = s * (5.55 if light else 6.71)
-    w = 3.6 if light else 5.72
-    box(body, olive, x, 5.29, 0, w, 4, 5.7, 0.83)
-    box(body, tan, x, 4.21, 0, w + 0.21, 0.49, 5.89)
-    box(body, cream if role == "chime" else sand, x, 6.48, 0, w, 2.91, 6.41, 0.86)
-    box(body, team, x, 8.04, 0, w * 0.78, 0.68, 5.36, 0.88)
-    for step in range(2):
-        box(
-            body,
-            tan,
-            x + s * (w * 0.33 - step * 0.15),
-            7.6 + step * 0.86,
-            0,
-            0.51,
-            0.88,
-            6.13 - step,
-            0.9,
-        )
-    # Outer buttress and an open arch over the team plate.
-    for j in sides:
-        a = x + j * w * 0.31
-        box(body, cream, a, 6.11, 3.09, 0.54, 2.91, 0.81, 0.86)
-        rod(body, cream, (a, 7.4, 3.11), (x, 8.52, 2.65), 0.39, 1, 5)
-    box(body, tan, x, 5.02, 3.36, w * 0.84, 0.44, 0.61)
-    box(body, team, x, 6.42, 3.06, w * 0.47, 1.83, 0.48)
-    for i in sides:
-        rod(
-            body,
-            cream,
-            (x + s * w * 0.48, 5.16, i * 1.36),
-            (x + s * w * 0.32, 8.1, i * 1.36),
-            0.43,
-            0.83,
-            5,
-        )
-    rod(body, black, (x, 4, 0), (x, 1.77, 0), 1.32)
+    enamel = {
+        "chime": cream, "prelate": cream, "curate": cream, "thurifer": rust,
+        "penitent": olive, "lancet": red,
+    }.get(role, sand)
+    w, h = (4.84, 4.76) if light else (6.92, 6.42)
+    pauldron(body, x, 3.68, w, 6.18 if light else 7.48, h, enamel)
+    rod(body, black, (x, 4, 0), (x, 1.77, 0), 1.61)
+    rod(body, brass, (x, 2.73, 0), (x, 3.52, 0), 1.97, 1.19)
     return x
 
 
@@ -227,11 +185,9 @@ def suit(role):
     cuirass(body, role)
     backpack(body, role)
     hand = child(body, "tool", shoulder(body, -1, role), 2, 0)
-    box(hand, sand, 0, -0.68, 1, 3.56, 3.61, 4.96, 0.86)
-    box(hand, tan, 0, -0.68, 3.41, 3.44, 3.44, 0.68)
-    box(hand, iron, 0, -0.91, 4.58, 3, 2.85, 1.82)
-    for x in (-1, 0, 1):
-        box(hand, cream, x, -0.91, 5.32, 0.77, 1.8, 0.7)
+    rod(hand, sand, (0,-.67,-1.45), (0,-.91,3.15), 2.1, .92)
+    box(hand, cream, 0, .81, 1.18, 3.23, 1.18, 3.52, .87)
+    fist(hand, -.91, 5.03)
     child(hand, "nano", 0, -0.91, 5.61)
     if role == "chime":
         # Clear the overhead firing arc by mounting the pod on the shoulder.

@@ -6,9 +6,9 @@
 
 The Dust Column began as an evacuation convoy on a world where every safe destination had been destroyed. Forty-three years on the road taught its machines how to keep each other running. Then the owners came back.
 
-In **Within Reason**, you command the Column from the cab of an eight-wheeled recovery rig. Send raiders ahead, bring your workshops up behind them and turn the wreckage of the last fight into the force that wins the next one.
+In [Within Reason](../README.md#custom-factions), you command the Column from the cab of an eight-wheeled recovery rig. Send raiders ahead, bring your workshops up behind them and turn the wreckage of the last fight into the force that wins the next one.
 
-[The first convoy](#the-first-convoy) · [The Column Marshals](#the-column-marshals) · [Beyond Kharif](#beyond-kharif) · [Your first match](#your-first-match)
+[Origins](#the-first-convoy) · [The Column Marshals](#the-column-marshals) · [Beyond Kharif](#beyond-kharif) · [Your first match](#your-first-match) · [Recruitment poster](images/dust-column-poster.png)
 
 ## The first convoy
 
@@ -85,7 +85,7 @@ At the first ocean crossing, a Marshal sent the route planners a chart of the se
 The sky came more easily. The **Moth** still carries a survey camera between its wire braces. The **Lifter** uses the same tandem rotors that once hauled machinery up the cliffs of northern Kharif. On some worlds, the first sign of the Column is a little aircraft tracing the course of an old road through the weeds.
 
 <p align="center">
-  <a href="images/dust-column-poster.png"><img src="images/dust-column-poster.png" width="380" alt="Dust Column recruitment poster bearing the motto You can have the cities. We have the roads." /></a>
+  <a href="images/dust-column-poster.png"><img src="images/dust-column-poster.png" width="440" alt="Dust Column recruitment poster bearing the motto You can have the cities. We have the roads." /></a>
 </p>
 
 Armada charts the spread of the Column by the depots that go quiet. Cortex still sends itemised demands for the return of its property.
@@ -108,7 +108,7 @@ On Kharif, the southern highway is open again. Every eight seconds, a little tra
 
 1. Create a **Standard** lobby. As host or editor, open **Game Rules & ModOptions**, set **Tier Start** to **Off** and switch on **Dust Column** under **Extra factions**. You can leave **Quick Start** on for the first factory discount.
 2. Leave the separate **Dust Column** group under **Custom Units** off if you want the Column to keep its troops exclusive. Enabling individual units there lets stock armies build them too.
-3. Launch the game. Choose **Dust Column** in the pregame faction picker before pressing **Ready**. Bots and **Random** draw from the stock factions.
+3. Launch the game. Choose **Dust** in the pregame picker before pressing **Ready**. If the Order is also enabled, look for **Dust Column**. Bots and **Random** draw from the stock factions.
 
 ### Run your first convoy
 
@@ -131,4 +131,4 @@ Start on a land map with room to drive around the enemy. Your first objective is
 
 **Browse the models** · [Ground vehicles and infantry](../mutators/units/zzz_dust_worker/source/roster.jpg) · [Support crews](../mutators/units/zzz_column_marshal/source/support.jpg) · [Heavy armour](../mutators/units/zzz_column_marshal/source/heavy.jpg) · [Aircraft](../mutators/units/zzz_column_marshal/source/air.jpg) · [Fleet](../mutators/units/zzz_column_marshal/source/navy.jpg)
 
-[Back to Custom Factions](../README.md#custom-factions)
+[Compare openings](../mutators/units/zzz_column_marshal/README.md#opening-routes) · [Model gallery](../mutators/units/zzz_column_marshal/README.md#art-and-verification) · [The Order of the Last Toll](ORDER_OF_THE_LAST_TOLL.md) · [Back to Custom Factions](../README.md#custom-factions)

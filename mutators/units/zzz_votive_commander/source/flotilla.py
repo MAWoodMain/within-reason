@@ -1,12 +1,13 @@
 """The Order's support and escort fleet. Run python3 -B source/flotilla.py."""
 from votive import (
     black, box, brass, child, cream, export, iron, lamp, lib, olive,
-    oval, panel, rod, rust, sand, sheet, shell, sides, steel, tan, team,
+    panel, rod, rust, sand, sheet, shell, sides, steel, tan, team,
 )
-from navy import vent
+from navy import lancet, vent
+from regalia import arch, bell, fork, seal
 
 
-def ship(width, length, deck, bow, nose):
+def ship(width, length, deck, bow, nose, windows=True):
     """Sweep a flared gold-straked hull through the stern, beam and prow."""
     b = lib.PieceMesh("base")
     def station(z, w, rise):
@@ -29,13 +30,24 @@ def ship(width, length, deck, bow, nose):
         for z in (-.55, bow-.1):
             box(b, tan, x, deck+.8, z*length, width*.31, .5, 1.2)
         vent(b, width*.34*s, 1, -length, width*.27)
-    # The fork on the prow is visible from surface level. Aft gratings read from above.
-    box(b, tan, 0, deck-1, length, min(6, width*nose*1.8), 1, .9)
-    box(b, tan, 0, deck-2.5, length, 1.2, 3, .9)
-    for s in sides:
-        box(b, tan, min(2.5, width*nose*.7)*s, deck, length, 1, 3, 1)
-        for z in (-.4, -.2, 0):
-            box(b, lamp, width*s, deck-3, length*z, .4, .8, 2.5)
+    # Reinforce the bow. Narrow scout craft carry a single edged cutwater.
+    if nose >= .3:
+        box(b, brass, 0, deck*.55, length, 7.5, deck+2, 2, 1.15)
+        box(b, olive, 0, deck*.55, length+.9, 6.7, deck+1, .9)
+        seal(b, 0, deck*.55, length+1.35, min(deck, 6.4))
+    else:
+        box(b, tan, 0, deck*.55, length, 1.7, deck+2.5, 1.6)
+    if windows:
+        # Small lancets along the hull are backed by a raised steel strake.
+        panel_end = length*(bow-.05)
+        panel_start = -.61*length
+        bay = (panel_end-panel_start)/5
+        for s in sides:
+            box(b, olive, width*s, deck/2, (panel_start+panel_end)/2, .55, deck-2, bay*5)
+            for i in range(5):
+                lancet(b, (width+.275)*s, 1.15, panel_start+bay*(i+.5), min(3.3, bay*.78), deck-2.3)
+            for i in (0, 2, 5):
+                box(b, brass, width*s, deck/2, panel_start+bay*i, 1.65, deck+1, .88, .88)
     for z in (1.6, 3.1, 4.6):
         box(b, brass, 0, deck, z-length, width*.88, .8, .7)
     child(b, "wake", 0, 0, -length)
@@ -49,7 +61,19 @@ def bridge(b, y, z, w, h):
     shell(b, cream, [(y+h+3, w*.94, z-w-1, z+w*.76), (y+h+5, w*.76, z-w+.5, z+w*.57)])
     for s in sides:
         box(b, lamp, w*.82*s, y+h+1.5, z-1, .5, 1.3, w)
-        box(b, brass, w*.8*s, y+h*.5, z-w*.55, 2, h, 3)
+        # Mullions divide the armored visor. A pair of fly braces supports the roof.
+        for k in (-.29, .29):
+            box(b, brass, w*.82*s, y+h+1.5, z-1+k*w, .72, 3, .6)
+        box(b, tan, w*.27*s, y+h+1.5, z+w*.7, .62, 3, .7)
+        rod(b, brass, (w*1.15*s, y, z-w*.55), (w*.77*s, y+h+3, z-w*.55), 1.3, .63, 5)
+        if h >= 5:
+            box(b, olive, s*w*.86, y+h*.49, z, .36*w, h, .68*w)
+            lancet(b, s*w*1.04, y+.3, z, .53*w, h-.6)
+        box(b, lamp, s*w*.27, y+h+1.5, z-w, w*.43, 1.2, .5)
+        if h >= 5:
+            for i in range(2):
+                rise = h*(.58+i*.26)
+                box(b, brass, s*w*(.16+i*.27), y+.5*rise, z-w, w*.17, rise, 1.8)
     box(b, team, 0, y+h+5, z-1, w, .6, w)
 
 
@@ -66,9 +90,16 @@ def crane(b, y, z, salvage=False):
         rod(arm, iron, (x, -4, 1), (x, rise-1, tip*.85), 1)
         rod(arm, tan, (x, 0, 0), (x*2, 0, 0), 3)
         rod(arm, lamp, (x*2, 0, 0), (x*2.1, 0, 0), 1.5)
-    box(arm, cream, 0, rise, tip, 10, 4, 5, .86)
-    rod(arm, brass, (0, rise, tip), (0, rise-4, tip), 2.5, 1.38)
-    rod(arm, lamp, (0, rise-4, tip), (0, rise-5, tip), 2.7)
+    box(arm, cream, 0, rise, tip, 10, 4, 5)
+    # The acoustic bell at the end of the boom doubles as a casting head.
+    bell(arm, 0, rise-4, tip, 3.4)
+    rod(arm, lamp, (0, rise-4, tip), (0, rise-5, tip), 2.4)
+    for s in sides:
+        rod(arm, tan, (3*s, 0, 0), (3*s, rise+3, tip*.4), .63, 1, 5)
+        rod(arm, tan, (3*s, rise+3, tip*.4), (3*s, rise+1, tip), .63, 1, 5)
+    seal(arm, 0, rise, tip+2.5, 3.8)
+    # Keep the fork on the moving jib so the rotating head clears it.
+    fork(arm, 0, rise+1.8, tip, 6 if salvage else 8, rust if salvage else lamp)
     child(arm, "nano", 0, rise-5, tip)
     if salvage:
         for s in sides:
@@ -86,12 +117,15 @@ def warden():
             box(b, cream, 10*s, 9, z, 6, 4, 6, .85)
             box(b, rust, 10*s, 9, z, 6.2, 4.4, 1.6, .85)
         rod(b, brass, (10*s, 7, -13), (10*s, 17, -13), 1.7)
-        rod(b, black, (10*s, 17, -13), (10*s, 18, -13), 1.3)
+        rod(b, tan, (10*s, 15, -13), (10*s, 17, -13), 2.1)
+        rod(b, black, (10*s, 17, -13), (10*s, 18, -13), 1.6)
+        rod(b, rust, (10*s, 18, -13), (10*s, 18.2, -13), 1)
+        rod(b, iron, (11*s, 9, -13), (11*s, 9, -4), 1.25)
     return b
 
 
 def almoner():
-    b = ship(14, 19, 6, .5, .8)
+    b = ship(14, 19, 6, .5, .8, windows=False)
     bridge(b, 6, -10, 6, 8)
     crane(b, 6, 3, True)
     for s in sides:
@@ -113,6 +147,8 @@ def gun(b, y, z, r):
     box(turret, team, 0, r*.65, -1, r*1.2, .6, r*.8)
     for s in sides:
         box(turret, cream, s*r*.86, r*.25, 0, r*.4, r, r*1.3, .75)
+        rod(turret, brass, (s*r, 0, 0), (s*r*1.17, 0, 0), r*.28)
+        rod(turret, lamp, (s*r*1.17, 0, 0), (s*r*1.21, 0, 0), r*.15)
     tube = child(turret, "barrel1", 0, 0, r*.4)
     rod(tube, steel, (0, 0, 0), (0, 0, r*2), r*.38, .5)
     rod(tube, tan, (0, 0, r*1.75), (0, 0, r*2.25), r*.28)
@@ -121,14 +157,21 @@ def gun(b, y, z, r):
 
 
 def skiff():
-    b = ship(8, 21, 5, .12, .12)
+    b = ship(8, 21, 5, .12, .12, windows=False)
     bridge(b, 5, -5, 5, 2)
     gun(b, 5, 7, 3.7)
     for s in sides:
         rod(b, sand, (10*s, 3, -18), (7*s, 4, 7), 3.5, .32)
         vent(b, 10*s, 3, -18, 3.5)
         rod(b, team, (10*s, 6, -17), (8*s, 6, -5), 1.8, .66)
-        rod(b, tan, (10*s, 6, -14), (11*s, 13, -18), 1.2, .45)
+        # Matching raked stabilizers form a stern fork in silhouette.
+        rod(b, olive, (10*s, 6, -12), (11*s, 13, -18), 2, .57, 5)
+        rod(b, tan, (10*s, 6, -10), (11*s, 13, -17), .85, .65, 5)
+        rod(b, lamp, (11*s, 13, -18), (11*s, 14, -18), .85)
+        rod(b, brass, (10*s, 4, -5), (4*s, 5, 14), 1.3, .38, 5)
+    box(b, olive, 0, 12.4, -7, 5, 1, 4)
+    bell(b, 0, 13, -7, 2)
+    arch(b, 0, 12, -7, 6, 5)
     return b
 
 
@@ -137,11 +180,12 @@ def psalm():
     bridge(b, 7, -11, 7, 5)
     # Spinning open fork array above the bridge.
     dish = child(b, "dish", 0, 17, -12)
-    rod(dish, brass, (0, 0, 0), (0, 5, 0), 1.8)
-    box(dish, tan, 0, 5, 0, 14, 2, 2)
+    fork(dish, 0, 0, 0, 14)
     for s in sides:
-        box(dish, tan, 6*s, 8, 0, 2, 7, 2)
-        box(dish, lamp, 6*s, 11, 0, 2.3, 2, 2.3)
+        rod(dish, brass, (0, 3.5, 0), (s*8, 6, 0), .9, .77, 5)
+        fork(dish, s*8, 5, 0, 6.5)
+        for z in (-14, -7, 0, 7):
+            box(b, cream, s*11, 8, z, 3, 2, 3, .6)
     t = child(b, "turret1", 0, 14, 8)
     rod(t, brass, (0, -7, 0), (0, -5, 0), 6)
     box(t, olive, 0, -2, 0, 8, 8, 9, .84)
@@ -151,6 +195,8 @@ def psalm():
         x = 6*s
         box(rack, cream, x, 0, 0, 6, 7, 13)
         box(rack, team, x, 0, -2, 6.4, 7.4, 6)
+        box(rack, brass, x, 0, 2, 6.75, 7.7, 1.5)
+        arch(rack, x, -3.5, 6.5, 6, 9)
         for y in (-1.7, 1.7):
             rod(rack, black, (x, y, 6), (x, y, 7), 1.6)
             rod(rack, rust, (x, y, 7), (x, y, 10), 1.28, .18)
@@ -173,9 +219,15 @@ def abbot():
         for z in (-12, -3, 6, 15):
             box(b, cream, 14*s, 9, z, 5, 3, 7, .78)
             box(b, sand, 14*s, 10.5, z, 3, .6, 5)
-    box(b, brass, 0, 27, -22, 18, 2, 3)
-    rod(b, tan, (0, 16, -22), (0, 26, -22), 5.5, .43)
-    oval(b, brass, 0, 15, -22, 2, 2, 2)
+        rod(b, olive, (x, 32, -22), (x, 36, -22), 2.5, .24, 6)
+        box(b, olive, x+s*3.5, 15, -22, 1.5, 11, 6)
+        lancet(b, x+s*4.25, 10, -22, 5, 10)
+        rod(b, cream, (x, 28, -22), (s*14, 8, -12), 1.2, 1.6, 5)
+    arch(b, 0, 17, -22, 19, 18)
+    box(b, brass, 0, 29, -22, 16, 1.6, 2)
+    bell(b, 0, 19, -22, 6.1)
+    box(b, olive, 0, 13, 1, 10, 10, 3)
+    seal(b, 0, 13, 2.5, 8)
     # Independent underwater launcher, clear of the keel in all directions.
     t = child(b, "turret2", 0, -7, 0)
     rod(t, iron, (0, 0, 0), (0, 3, 0), 4)

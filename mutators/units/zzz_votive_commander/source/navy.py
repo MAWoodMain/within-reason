@@ -1,8 +1,23 @@
 """Run python3 -B source/navy.py to export both Dock hulls and their build pictures."""
 from votive import (
-    black, box, brass, child, cream, export, iron, lamp, lib, olive, oval,
+    black, box, brass, child, cream, export, iron, lamp, lib, olive, oval, panel,
     rod, rust, sand, sheet, shell, sides, steel, tan, team,
 )
+
+from regalia import arch, bell, seal
+
+
+def lancet(p, x, y, z, w, h, glass=lamp):
+    """Inlaid pointed windows on a flat port or starboard armor plate."""
+    side = 1 if x > 0 else -1
+    for depth, scale, color in ((.02, 1, brass), (.04, .74, black), (.06, .45, glass)):
+        a = w * scale / 2
+        bottom = y + (1-scale)*h*.35
+        tip = y + h - (1-scale)*h*.35
+        top = tip - .25*h*scale
+        for outline in (((-a, bottom), (a, bottom), (a, top), (-a, top)),
+                        ((-a, top), (a, top), (0, tip), (0, tip))):
+            panel(p, color, [(x + side*depth*w, level, z+t) for t, level in outline], (side, 0, 0))
 
 
 def vent(p, x, y, z, radius):
@@ -21,9 +36,14 @@ def cutter():
         shell(p, tan, [(4, 5.2, -27, 32), (5.2, 5.2, -27, 32)])
         shell(p, cream, [(6, 4.6, 11, 31), (9, 3.7, 14, 27), (10, 3, 15, 26)])
         shell(p, team, [(6, 4.9, -24, 10), (8, 3.7, -25, 9)])
+        # Plated ram with two exposed induction shoes on each pontoon.
         for i in range(3):
             box(p, rust, 0, 8.2, i * 2 - 20, 7.5, .7, 1)
-            box(p, olive, 0, 10, i * 2 + 17, 6.3, .5, 1)
+            lancet(p, 5*s, .5, i*6-3, 4, 3.5)
+        for x in sides:
+            box(p, brass, x * 2.5, 10, 21, 1.7, 2, 13, .68)
+            box(p, lamp, x * 2.5, 11, 21, .66, .2, 10)
+        box(p, tan, 0, 9.9, 15, 6, 1.3, 1.2)
         # Brass ribs and side running lights divide the long team panels.
         for z in (-10, 6):
             box(p, tan, 0, 8, z, 8.5, 1, 1)
@@ -38,15 +58,20 @@ def cutter():
     shell(hull, black, [(14, 6, -21, -10), (17, 6, -21, -10)])
     box(hull, lamp, 0, 15.5, -10, 9, 1.3, .5)
     shell(hull, cream, [(17, 7, -22, -9), (19, 6, -21, -11)])
+    arch(hull, 0, 18, -17, 12, 14)
+    bell(hull, 0, 22, -17, 4)
+    rod(hull, brass, (0, 26, -17), (0, 30, -17), .45)
     for s in sides:
-        x = 5 * s
-        box(hull, brass, x, 21, -18, 2.5, 10, 3)
-        box(hull, tan, x, 27, -18, 3, 4, 3.5)
-        box(hull, rust, x, 22, -20, 2.5, 9, .6)
-        box(hull, lamp, s * 6, 15.5, -15, .5, 1.3, 6)
-    box(hull, tan, 0, 26, -18, 10, 1.4, 2)
-    rod(hull, tan, (0, 21, -18), (0, 26, -18), 3.1, .48)
-    oval(hull, brass, 0, 20.6, -18, 1, 1, 1)
+        x = 6 * s
+        box(hull, olive, x, 22, -17, 2.1, 12, 4, .7)
+        box(hull, tan, x, 28, -17, 2.4, 2, 4)
+        box(hull, lamp, x, 23, -15.1, .75, 7, .44)
+        box(hull, lamp, x, 15.5, -15, .5, 1.3, 6)
+        for z in (-19, -15, -11):
+            box(hull, brass, s * 6, 15.5, z, .8, 3, .65)
+        rod(hull, cream, (x, 23, -17), (s*10, 8, -11), .9, 1.7, 5)
+    box(hull, olive, 0, 10.9, -8.65, 7.5, 6, 3.3)
+    seal(hull, 0, 10.9, -7, 6)
     # Two independent recoil slides on the same elevating trunnion.
     rod(hull, brass, (0, 8, 10), (0, 10, 10), 7)
     turret = child(hull, "turret", 0, 13, 10)
@@ -74,8 +99,11 @@ def diver():
     rod(hull, sand, (0, 0, -8), (0, 0, 15), 9, .91, 12)
     rod(hull, tan, (0, 0, 14), (0, 0, 16), 8.6, .94, 12)
     oval(hull, cream, 0, 0, 15, 8, 8, 12, 12)
-    box(hull, black, 0, 0, 26, 8, 3.5, 1.5)
-    box(hull, lamp, 0, 0, 26.8, 6, 1, .3)
+    # Ballast hood and the keel listening port below the foundry seal.
+    box(hull, olive, 0, .8, 25.8, 9, 9, 2.4, .73)
+    seal(hull, 0, 1.9, 27, 6)
+    box(hull, black, 0, -2.5, 26.2, 8, 3.5, 2)
+    box(hull, lamp, 0, -2.5, 27.2, 6, 1, .3)
     for s in sides:
         x = 13 * s
         rod(hull, sand, (s * 5, 0, 5), (x, 0, -8), 7, .7)
@@ -84,8 +112,14 @@ def diver():
         rod(hull, team, (x, 0, -13), (x, 0, -2), 4.4)
         oval(hull, cream, x, 0, 4, 3.7, 3.7, 6)
         vent(hull, x, 0, -20, 4.2)
-        box(hull, rust, x, 5, -17, 2.4, 9, 6, .48)
-        box(hull, tan, x, 9, -17, 1.7, 1.5, 4)
+        # Swept dorsal fins have a bronze leading edge and fluted root.
+        rod(hull, olive, (x, 2, -13), (x, 10, -20), 3.4, .38, 5)
+        rod(hull, tan, (x, 3, -10), (x, 10, -19), 1.2, .68, 5)
+        for z in (-12, -3):
+            rod(hull, brass, (x, 0, z), (x, 0, z+1), 4.62)
+        # The sonar head is a horizontal fork straddling the pressure hull.
+        rod(hull, tan, (x, 0, 6), (s*10, 0, 17), 2.1, .6)
+        rod(hull, lamp, (s*10, 0, 17), (s*10, 0, 19), 1.3, .6)
     shell(hull, sand, [(6, 5, -10, 9), (11, 4, -7, 5)])
     shell(hull, team, [(11, 4, -7, 5), (13, 3, -6, 4)])
     box(hull, black, 0, 10, 6.5, 6.5, 2, 2)
@@ -93,7 +127,11 @@ def diver():
     for s in sides:
         for z in (-6, -3, 0):
             rod(hull, brass, (s*5, 7, z), (s*8.8, 2.5, z), .55)
-        rod(hull, tan, (s*1.5, 12.8, -4), (s*1.5, 13.3, 3), .55)
+        box(hull, olive, s*4.7, 9, -1, 1.1, 5, 9)
+        for z in (-3, 0, 2):
+            lancet(hull, s*5.25, 7.4, z, 1.6, 3.7)
+        box(hull, tan, s*1.95, 13, -1, .86, 1.3, 7)
+    box(hull, tan, 0, 13, -4.5, 4.4, 1.3, .86)
     for i in range(3):
         box(hull, brass, 0, 8.9, 9 + i * 2, 6, .9, 1)
     screw = child(hull, "screw", 0, 0, -25)

@@ -1,6 +1,12 @@
 # Dust Column
 
-In a Standard lobby with Tier Start off, enable Dust Column under Extra factions and select it in the pregame picker. Quick Start is supported. Enable Legion in the game options for four sides in one match. Leave the standalone Dust Column unit group off to keep its production exclusive. Random and bots use stock factions.
+[Illustrated faction guide](../../../docs/DUST_COLUMN.md) · [Your first match](../../../docs/DUST_COLUMN.md#your-first-match) · [Compare openings](#opening-routes) · [Model gallery](#art-and-verification) · [Back to Custom Factions](../../../README.md#custom-factions)
+
+## Take command
+
+In a **Standard** lobby, turn **Tier Start** off and enable **Dust Column** under **Extra factions**. Choose **Dust** in the pregame picker, or **Dust Column** if both extra factions are enabled. Quick Start is supported. Bots and **Random** use stock factions.
+
+Enable Legion in the game options to play alongside Armada, Cortex and Legion. Leave the separate **Dust Column** group under **Custom Units** off to keep its production exclusive.
 
 ## Opening routes
 

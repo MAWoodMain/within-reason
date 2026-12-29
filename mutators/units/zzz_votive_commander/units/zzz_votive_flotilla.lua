@@ -53,7 +53,7 @@ local function gun(ship, range, velocity, damage, count, reload, splash)
             name = "Deck cannon", weapontype = "Cannon", turret = true,
             range = range, weaponvelocity = velocity, areaofeffect = splash,
             reloadtime = reload, burst = count, burstrate = 0.14,
-            noselfdamage = true, cratermult = 0, avoidfeature = false, soundstart = "cannon1",
+            noselfdamage = true, cratermult = 0, avoidfeature = false, soundstart = "zzz_votive_cannon",
             damage = { default = damage, subs = 0, vtol = 5 },
         },
     }
@@ -73,7 +73,7 @@ psalm.weapondefs = {
         startvelocity = 590, weaponvelocity = 965, weaponacceleration = 155,
         burst = 2, burstrate = 0.2, reloadtime = 2.25, areaofeffect = 48,
         model = "cormissile.s3o", smoketrail = true, smoketime = 12, smokesize = 4,
-        soundstart = "rocklit1", damage = { default = 1, vtol = 102 },
+        soundstart = "zzz_votive_missile", damage = { default = 1, vtol = 102 },
     },
 }
 psalm.weapons = { { def = "REFRAIN", onlytargetcategory = "VTOL", badtargetcategory = "LIGHTAIRSCOUT" } }
@@ -86,7 +86,7 @@ abbot.weapondefs.depth = {
     avoidfriendly = false, collidefriendly = false, cratermult = 0,
     range = 475, reloadtime = 2.2, areaofeffect = 40, turnrate = 23500, tolerance = 12000,
     startvelocity = 145, weaponvelocity = 240, weaponacceleration = 35, flighttime = 5, weapontimer = 5,
-    soundstart = "torpedo1", cegtag = "torpedotrail-small",
+    soundstart = "zzz_votive_torpedo", cegtag = "torpedotrail-small",
     explosiongenerator = "custom:genericshellexplosion-small-uw",
     damage = { default = 240, subs = 335 },
 }

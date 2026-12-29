@@ -2,6 +2,8 @@
 
 from votive import *
 from infantry import legs
+from regalia import bell, fork
+from vestments import chest, helm, pauldron
 
 pulse = hair
 
@@ -12,17 +14,8 @@ def crystal(piece, x, y, z, r):
 
 
 def ring(piece, color, r, z, t, n=16):
-    for j in range(n):
-        a, b = 2 * pi * j / n, 2 * pi * (j + 1) / n
-        rod(
-            piece,
-            color,
-            (r * cos(a), r * sin(a), z),
-            (r * cos(b), r * sin(b), z),
-            t,
-            1,
-            6,
-        )
+    piece.add_ring(n, r, 2*t, 1.45*t, uv_outer=uv(color), uv_inner=uv(color),
+                   transform=lambda p: (p[0], p[2], z+p[1]))
 
 
 def tabard(base, role):
@@ -34,7 +27,7 @@ def tabard(base, role):
     )
     shell(
         base,
-        rust,
+        red,
         [(3.16, 0.11, 3.59, 3.77), (4.61, 1.47, 3.41, 3.77), (11.14, 1.21, 2.37, 3)],
     )
     for s in sides:
@@ -43,10 +36,7 @@ def tabard(base, role):
         x = s * 3.52
         if s == 1 or role != "husher":
             rod(base, brass, (x, 11.32, 2.04), (x, 10.21, 3.49), 0.26)
-            rod(base, tan, (x, 8.56, 3.49), (x, 9.17, 3.49), 1.07, 0.65)
-            rod(base, brass, (x, 9.17, 3.49), (x, 10.29, 3.49), 0.7, 0.58)
-            rod(base, tan, (x, 8.45, 3.49), (x, 8.74, 3.49), 1.12)
-            rod(base, tan, (x, 7.92, 3.49), (x, 8.51, 3.49), 0.37)
+            bell(base, x, 8.47, 3.49, 1.09)
     box(base, tan, 0, 5.31, 3.81, 0.32, 0.86, 0.18)
 
 
@@ -99,15 +89,7 @@ def cassock(base, body, role):
                 5,
             )
         box(body, brass, s * 2.61, 3.9, -2.39, 2.23, 6.86, 1.9, 0.81)
-    shell(
-        body,
-        cream,
-        [(2.01, 1.51, 1.96, 3.01), (5.77, 2.71, 2.11, 4.24), (6.61, 2.25, 1.45, 3.34)],
-    )
-    for s in sides:
-        rod(body, brass, (s * 0.91, 5.86, 4.26), (s * 0.91, 4.37, 3.84), 0.28)
-        rod(body, brass, (s * 0.91, 4.37, 3.84), (0, 3.91, 3.69), 0.28)
-    rod(body, brass, (0, 3.91, 3.69), (0, 2.81, 3.32), 0.28)
+    chest(body, 4.58, 3.86, 3.48)
     box(body, iron, 0, 4.32, -3.16, 5.37, 7.61, 3.51, 0.81)
     box(body, team, 0, 4.28, -4.88, 3.83, 5.26, 0.53, 0.91)
     for s in sides:
@@ -115,59 +97,14 @@ def cassock(base, body, role):
         rod(body, tan, (s * 0.93, 3.93, -5.21), (0, 3.47, -5.21), 0.23)
     box(body, tan, 0, 2.99, -5.21, 0.53, 1.16, 0.42)
     rod(body, tan, (0, 6.61, 0.93), (0, 7.32, 0.93), 3.32, 0.94, 10)
-    # Shallow cast bell with a single psionic visor.
-    rod(body, black, (0, 7.01, 1.18), (0, 8.12, 1.18), 2.19)
-    rod(body, cream, (0, 8.05, 1.18), (0, 8.76, 1.18), 3.09, 0.81, 12)
-    rod(body, black, (0, 8.72, 1.18), (0, 9.72, 1.18), 2.52, 0.97, 12)
-    box(body, pulse, 0, 9.23, 3.61, 3.88, 0.71, 0.42)
-    rod(body, cream, (0, 9.67, 1.18), (0, 11.19, 1.18), 2.53, 0.78, 12)
-    rod(body, cream, (0, 11.18, 1.18), (0, 11.99, 1.18), 1.98, 0.43, 12)
-    rod(body, tan, (0, 11.92, 1.18), (0, 12.38, 1.18), 0.69, 0.84)
+    helm(body, 7.16, 1.27, 1, cream, eye=pulse)
     for s in sides:
         x = s * (7.48 if large else 5.78)
-        w = 6.81 if large else 4.41
-        if role == "husher" and s == -1:
-            rod(body, black, (x, 1.67, 0), (x, 6.41, 0), 1.48)
-            box(body, cream, x, 5.61, 0, 3.91, 2.84, 4.16, 0.75)
-            box(body, team, x, 7.06, 0, 2.86, 0.47, 3.21)
-            continue
-        box(body, black, x, 5.83, 0, w, 4.61, 6.33, 0.74)
-        box(body, tan, x, 4.21, 0, w + 0.13, 0.55, 6.45)
-        box(body, sand, x, 6.61, 0, w, 4.21, 6.78, 0.73)
-        rod(
-            body,
-            cream,
-            (x + s * 0.4 * w, 4.32, 2.93),
-            (x + s * 0.29 * w, 9.69, 2.17),
-            0.72,
-            0.79,
-            5,
-        )
-        box(body, cream, x + s * 0.3 * w, 9.51, 0, 0.97, 0.71, 5.53)
-        rod(
-            body,
-            cream,
-            (x + s * w * 0.46, 4.22, -2.91),
-            (x + s * w * 0.3, 9.51, -2.31),
-            0.61,
-            0.78,
-            5,
-        )
-        if large:
-            box(body, sand, x + s * 3.25, 5.43, 0, 3.32, 4.41, 5.41, 0.81)
-            box(body, tan, x + s * 3.25, 3.38, 0, 3.62, 0.52, 5.71)
-        box(body, team, x, 8.87, 0, w * 0.67, 0.67, 4.93)
-        for j in sides:
-            rod(
-                body,
-                tan,
-                (x + j * w * 0.37, 5.29, 3.26),
-                (x + j * w * 0.25, 8.74, 2.71),
-                0.34,
-            )
-        box(body, black, x, 6.33, 3.17, w * 0.53, 1.86, 0.57)
-        box(body, pulse, x, 6.39, 3.51, w * 0.44, 0.54, 0.28)
-        rod(body, iron, (x, 4.33, 0), (x, 1.53, 0), 1.51)
+        # The augur's free hand projects bells above the smaller left shoulder.
+        width = 8.6 if large else 5.5
+        pauldron(body, x, 3.61, width, 7.34 if large else 6.28,
+                 6.74 if large else 5.53, cream if role == "husher" else sand, pulse)
+        rod(body, iron, (x, 4.33, 0), (x, 1.53, 0), 1.58)
 
 
 def glove(hand):
@@ -179,44 +116,12 @@ def glove(hand):
         box(hand, tan, x, 0.28, 5.67, 0.79, 1.66, 0.97)
 
 
-def fork(piece, x, y, z, scale):
-    for s in sides:
-        a = x + s * 2.33 * scale
-        rod(
-            piece,
-            tan,
-            (x + s * 0.41 * scale, y, z),
-            (a, y + 1.93 * scale, z),
-            0.69 * scale,
-            1,
-            5,
-        )
-        box(
-            piece,
-            tan,
-            a,
-            y + 4.13 * scale,
-            z,
-            1.38 * scale,
-            5.21 * scale,
-            1.41 * scale,
-            0.86,
-        )
-        box(
-            piece,
-            pulse,
-            a,
-            y + 5.91 * scale,
-            z,
-            1.36 * scale,
-            0.57 * scale,
-            1.54 * scale,
-        )
-    crystal(piece, x, y + 3.81 * scale, z, 1.27 * scale)
-
-
 def husher(body, gun):
-    # Hand-held, forward-facing tuning fork.
+    # A fork grows from the silent receiver. Nested wavefronts align with its lance.
+    fork(body, 0, 6.6, -4.17, 10.11, pulse)
+    crystal(body, 0, 13.14, -4.17, 1.26)
+    for z, r in ((10.8, 2.1), (13.55, 1.22)):
+        ring(gun, pulse, r, z, .18, 10)
     rod(gun, brass, (0, 0, 5.16), (0, 0, 7.98), 0.77)
     for s in sides:
         rod(gun, tan, (0, 0, 7.78), (0, s * 1.91, 9.46), 0.76, 1, 6)
@@ -247,12 +152,16 @@ def open_palm(piece, s):
     rod(piece, pulse, (0, 0.61, 7.01), (0, 0.61, 7.33), 0.94, 0.83)
 
 
-def mantle(body, gun):
+def mantle(body, gun, hand):
     halo = child(body, "halo", 0, 10.79, -6.25)
-    ring(halo, tan, 7.33, 0, 1.31, 20)
+    ring(halo, brass, 7.47, 0, 1.13, 24)
+    ring(halo, tan, 8.57, 0, .28, 24)
     ring(halo, pulse, 6.11, 0.11, 0.32, 20)
+    # The halo rotates as one unit. Eight vanes sweep the edge of the shield.
     for j in range(8):
         a = j * pi / 4
+        rod(halo, tan, (8.33*cos(a),8.33*sin(a),0),
+            (10.46*cos(a),10.46*sin(a),0), .87, .32, 5)
         rod(
             halo,
             cream,
@@ -269,6 +178,9 @@ def mantle(body, gun):
             (7.44 * cos(a), 7.44 * sin(a), 1.55),
             0.59,
         )
+    fork(body, 0, 7.75, -4.33, 8.7, pulse)
+    for piece in (gun, hand):
+        ring(piece, pulse, 2.61, 7.58, .22, 12)
     child(gun, "flare", 0, 0.61, 7.46)
 
 
@@ -277,23 +189,28 @@ def augur(body, gun):
     rod(gun, brass, (0, -10.43, 5.21), (0, 10.51, 5.21), 0.56)
     for y in (-9.58, -3.73, 2.41, 7.41):
         rod(gun, tan, (0, y, 5.21), (0, y + 0.84, 5.21), 0.91)
-    fork(gun, 0, 9.95, 5.21, 1.17)
+    # A captured arc jumps between the contacts via the stone.
+    fork(gun, 0, 9.56, 5.21, 10.56, pulse)
+    crystal(gun, 0, 15.73, 5.21, 1.19)
+    for side in sides:
+        points = [(2.1*side,18.59,5.21), (.66*side,17.54,5.37),
+                  (1.21*side,17.19,5.41), (0,15.81,5.24)]
+        for start, end in zip(points, points[1:]):
+            rod(gun, pulse, start, end, .21, .81, 4)
     child(gun, "flare", 0, 14.41, 6.84)
     bells = child(body, "bells", -6.21, 11.84, 7.74)
     for j in range(3):
         a = 2 * pi * j / 3 - 0.13
         x, z = 3.49 * cos(a), 3.49 * sin(a)
-        rod(bells, tan, (x, -1.63, z), (x, -0.76, z), 2.01, 0.65, 10)
-        rod(bells, brass, (x, -0.76, z), (x, 1.13, z), 1.32, 0.77, 10)
-        rod(bells, tan, (x, 1.13, z), (x, 1.69, z), 1.02, 0.39, 10)
-        rod(bells, pulse, (x, -0.71, z), (x, -0.28, z), 1.39, 0.96, 10)
-        crystal(bells, x, -1.99, z, 0.57)
+        bell(bells, x, -1.64, z, 2.03)
+        rod(bells, pulse, (x, -.72, z), (x, -.35, z), 1.38, .95, 10)
+        crystal(bells, x, -2.41, z, .67)
 
 
 def psion(role, scale):
     large = role == "mantle"
     base = lib.PieceMesh("base")
-    legs(base, not large)
+    legs(base, not large, choir=True)
     body = child(base, "torso", 0, 11.5, 0)
     cassock(base, body, role)
     x = 7.48 if large else 5.78
@@ -310,7 +227,7 @@ def psion(role, scale):
             glove(hand)
     child(hand, "nano", 0, 0, 6.51)
     if large:
-        mantle(body, gun)
+        mantle(body, gun, hand)
     elif role == "augur":
         augur(body, gun)
     else:

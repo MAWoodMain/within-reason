@@ -57,7 +57,7 @@ arm(courier, {
     name = "Dispatch laser", weapontype = "BeamLaser", range = 205, reloadtime = 0.9,
     beamtime = 0.1, thickness = 1, rgbcolor = "0.2 0.9 1", weaponvelocity = 960,
     areaofeffect = 8, impactonly = true, tolerance = 10000,
-    explosiongenerator = "custom:laserhit-small-blue", soundstart = "lasrfir1",
+    explosiongenerator = "custom:laserhit-small-blue", soundstart = "zzz_votive_carbine",
     damage = { default = 31, vtol = 0, subs = 0 },
 }, "SURFACE")
 
@@ -69,7 +69,7 @@ arm(pilgrim, {
     name = "Paired march guns", weapontype = "Cannon", range = 350, reloadtime = 1.8,
     weaponvelocity = 710, burst = 2, burstrate = 0.3, gravityaffected = true,
     areaofeffect = 44, edgeeffectiveness = 0.2, impulsefactor = 0.25,
-    explosiongenerator = "custom:genericshellexplosion-small", soundstart = "cannhvy1",
+    explosiongenerator = "custom:genericshellexplosion-small", soundstart = "zzz_votive_cannon",
     damage = { default = 80, vtol = 0, subs = 0 },
 }, "SURFACE")
 
@@ -81,7 +81,7 @@ arm(censer, {
     name = "Bell mortar", weapontype = "Cannon", range = 710, reloadtime = 5.5,
     weaponvelocity = 370, gravityaffected = true, hightrajectory = 1, accuracy = 95,
     areaofeffect = 100, edgeeffectiveness = 0.25, impulsefactor = 0.3,
-    explosiongenerator = "custom:genericshellexplosion-medium", soundstart = "cannhvy5",
+    explosiongenerator = "custom:genericshellexplosion-medium", soundstart = "zzz_votive_mortar",
     damage = { default = 235, vtol = 0, subs = 0 },
 }, "SURFACE")
 
@@ -95,7 +95,7 @@ arm(reliquary, {
     burst = 2, burstrate = 0.2, areaofeffect = 44, canattackground = false,
     tracks = true, turnrate = 59000, flighttime = 2, tolerance = 9000, burnblow = true,
     weaponvelocity = 935, startvelocity = 560, weaponacceleration = 300,
-    model = "cormissile.s3o", cegtag = "missiletrailaa", soundstart = "rocklit1",
+    model = "cormissile.s3o", cegtag = "missiletrailaa", soundstart = "zzz_votive_missile",
     explosiongenerator = "custom:genericshellexplosion-tiny-aa", soundhit = "xplosml2",
     damage = { default = 0, vtol = 112 },
 }, "VTOL")
@@ -108,7 +108,7 @@ arm(lancer, {
     name = "Fork lance", weapontype = "BeamLaser", range = 480, reloadtime = 4.3,
     minintensity = 1, beamtime = 0.23, thickness = 3.4, rgbcolor = "0.15 0.85 1", weaponvelocity = 1200,
     areaofeffect = 10, impactonly = true, tolerance = 4200,
-    explosiongenerator = "custom:laserhit-medium-blue", soundstart = "lasrfir1",
+    explosiongenerator = "custom:laserhit-medium-blue", soundstart = "zzz_votive_lance",
     damage = { default = 510, vtol = 0, subs = 0 },
 }, "SURFACE")
 
