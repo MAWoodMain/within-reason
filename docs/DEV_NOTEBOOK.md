@@ -395,3 +395,7 @@ Added SQLite match records, event capture and startup archive import.
 The admin portal and reporting CLI provide player history and versioned TD
 rankings. Docker and CI now use Node 26. The telemetry guide covers storage,
 identity limitations, authentication and filters.
+
+## 2026-12-29 11:14 UTC — Lobby, launch and content organization
+
+The [architecture guide](ARCHITECTURE.md) traces a change from the shared mode registry to the lobby, launch plan and engine. Server routes, room validation, process management and archive indexing now have separate modules. The launcher and Desktop share a profile list. The Field guide exporter uses portraits for custom models the viewer cannot read. [Focused checks](../scripts/README.md) cover the smaller suites.
