@@ -4,11 +4,15 @@ For implementation steps see the [contributor guide](CUSTOM_UNIT_AGENT_GUIDE.md)
 
 ## 1. How a room gets its mutator
 
-Recoil mounts an `.sdz` ZIP archive over the base game in its virtual file system. [MutatorService](../server/src/mutators/mutatorService.ts) discovers standalone units under `mutators/units/<id>/unit.json`. Whole game modes such as [Tower Defense](../mutators/tower-defense/pack.json) have their own `pack.json`.
+Recoil mounts an `.sdz` ZIP archive over the base game in its virtual file system. [MutatorCatalog](../server/src/mutators/mutatorCatalog.ts) discovers standalone units under `mutators/units/<id>/unit.json`. Whole game modes such as [Tower Defense](../mutators/tower-defense/pack.json) have their own `pack.json`.
+
+[MutatorService](../server/src/mutators/mutatorService.ts) builds the archive for the room. The [shared mode registry](../shared/src/gameModes.ts) defines which packs and unit choices apply.
 
 - Standard matches use `buildStandardMutatorForGameType` to combine enabled units and features such as [Tier Start](TIER_START_GUIDE.md).
-- MOBA and Tower Defense use `buildModeArchiveForGameType` to combine mode files and allowed extra units. Custom matches also include the telemetry feature.
+- Mode packs such as MOBA and Tower Defense use `buildModeArchiveForGameType` to combine mode files and allowed extra units. Custom matches also include the telemetry feature.
 - The server generates `modinfo.lua` with the exact base game in its `depend` list. Leave this file out of individual unit folders. The server computes SHA-256 over the completed archive. Its download ID and its content digest serve different purposes.
+
+The [composer](../server/src/mutators/unitComposition.ts) resolves private rosters and uses [Lua generation](../server/src/mutators/luaGeneration.ts) for build options and unit settings. The [archive cache](../server/src/mutators/archiveCache.ts) tracks generated files on disk. A running room can pin its version while clients download it. The server evicts older unpinned files first. The separate [match archive](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) stores recordings and match records.
 
 ```mermaid
 flowchart LR
@@ -21,7 +25,7 @@ flowchart LR
     Dedicated <--> Workers
 ```
 
-The [room API](../server/src/index.ts) serves active archives through `GET /api/rooms/:id/mutators/:mutatorId.sdz` with room membership authentication. The [launcher](../launcher/internal/launch/launch.go) uses the download URL and digest supplied in the launch payload. Keep the join URI private.
+The [room API](../server/src/routes/catalog.ts) serves active archives through `GET /api/rooms/:id/mutators/:mutatorId.sdz` with room membership authentication. The [launcher](../launcher/internal/launch/launch.go) uses the download URL and digest supplied in the launch payload. Keep the join URI private.
 
 ## 2. Anatomy of a BAR Mutator Archive (`.sdz`)
 

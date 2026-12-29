@@ -1,0 +1,92 @@
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/600.css';
+@import '@fontsource/rajdhani/600.css';
+@import '@fontsource/rajdhani/700.css';
+
+:root {
+  color-scheme: dark;
+  --font-display:
+    'Rajdhani', 'Chakra Petch', 'Bahnschrift', 'Segoe UI', system-ui,
+    sans-serif;
+  --font-sans:
+    'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    'Segoe UI', Roboto, sans-serif;
+  --font-mono:
+    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    monospace;
+
+  --bg: #070a0f;
+  --bg-panel: #0e131b;
+  --bg-card: #131924;
+  --bg-input: #090d14;
+  --border: #243044;
+  --border-control: #52688a;
+  --border-strong: #61799e;
+  --text: #eef2f9;
+  --text-muted: #9fb0cc;
+
+  /* BAR Primary Amber/Gold */
+  --accent: #f2a900;
+  --accent-hover: #ffb81c;
+  --accent-active: #d99200;
+  --accent-contrast: #090c11;
+
+  /* Faction Accents: Armada Steel-Blue vs Cortex Crimson */
+  --armada: #38bdf8;
+  --armada-tint: rgba(37, 99, 235, 0.14);
+  --armada-border: rgba(56, 189, 248, 0.45);
+  --cortex: #f43f5e;
+  --cortex-tint: rgba(190, 18, 60, 0.14);
+  --cortex-border: rgba(244, 63, 94, 0.45);
+
+  --green: #22c55e;
+  --green-bg: rgba(34, 197, 94, 0.14);
+  --red: #f43f5e;
+  --red-bg: rgba(244, 63, 94, 0.16);
+  --warn-bg: rgba(242, 169, 0, 0.16);
+  --muted-bg: rgba(148, 175, 214, 0.14);
+  --focus-ring: #ffb81c;
+
+  --radius: 2px;
+  --radius-sm: 2px;
+  --chamfer: polygon(
+    0 0,
+    calc(100% - 8px) 0,
+    100% 8px,
+    100% 100%,
+    8px 100%,
+    0 calc(100% - 8px)
+  );
+
+  --scrollbar-thumb: #3a4a63;
+  --scrollbar-track: #0b0f16;
+
+  accent-color: var(--accent);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: auto;
+
+  --moba-blue: #2b86ff;
+  --moba-blue-tint: rgba(43, 134, 255, 0.14);
+  --moba-blue-border: rgba(43, 134, 255, 0.52);
+  --moba-red: #ef4444;
+  --moba-red-tint: rgba(239, 68, 68, 0.14);
+  --moba-red-border: rgba(239, 68, 68, 0.52);
+  --moba-emerald: #10b981;
+  --moba-baron: #c084fc;
+  --td-teal: #14b8a6;
+  --td-teal-tint: rgba(20, 184, 166, 0.14);
+  --td-teal-border: rgba(20, 184, 166, 0.52);
+  --td-emerald: #10b981;
+  --td-amber: #f59e0b;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: #4b5f7f;
+    --border-control: #6c84ab;
+    --scrollbar-thumb: #5c7294;
+  }
+}

@@ -15,9 +15,9 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveAssetCacheDir, linkReadOnlyTree, linkReadOnlyDataDir } from './verify/assets.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -51,14 +51,6 @@ const {
   TIER_START_CUSTOM_T3_UNITS,
   TIER_START_RECOMMENDED_T4_UNITS,
 } = await import(pathToFileURL(sharedDistTypes).href);
-
-function resolveAssetCacheDir() {
-  return (
-    process.env.WITHIN_REASON_CACHE_DIR?.trim() ||
-    process.env.BAR_RESUME_CACHE_DIR?.trim() ||
-    path.join(os.homedir(), '.within-reason', 'data')
-  );
-}
 
 function listCachedMapFiles(barDataDir, assetCacheDir) {
   const mapDirs = [
@@ -116,58 +108,6 @@ function findInstalledCoastalMap(barDataDir, assetCacheDir) {
     { fileHint: /^supreme_crossing_2\.2\.1\.sd[7z]$/i, springName: 'Supreme Crossing 2.2.1' },
     { fileHint: /^shore_to_shore_v3\.sd[7z]$/i, springName: 'Shore to Shore v3' },
   ]);
-}
-
-/**
- * Recursively mirror a directory tree using real directories and file-only symlinks.
- * This guarantees BARb (or Spring) creating log/ or cache/ subdirectories inside
- * `<runDir>/AI/Skirmish/BARb/stable/` NEVER follows a symlink into the local BAR install.
- */
-function linkReadOnlyTree(srcDir, dstDir) {
-  fs.mkdirSync(dstDir, { recursive: true });
-  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-    const srcPath = path.join(srcDir, entry.name);
-    const dstPath = path.join(dstDir, entry.name);
-    if (entry.isDirectory()) {
-      linkReadOnlyTree(srcPath, dstPath);
-    } else if (!fs.existsSync(dstPath)) {
-      fs.symlinkSync(srcPath, dstPath, 'file');
-    }
-  }
-}
-
-function linkReadOnlyDataDir(barDataDir, assetCacheDir, runDir, dirName) {
-  const src = path.join(barDataDir, dirName);
-  const cacheSrc = path.join(assetCacheDir, dirName);
-  const dst = path.join(runDir, dirName);
-
-  const hasSrc = fs.existsSync(src);
-  const hasDistinctCache =
-    path.resolve(cacheSrc) !== path.resolve(src) && fs.existsSync(cacheSrc);
-
-  if (!hasSrc && !hasDistinctCache) {
-    return;
-  }
-
-  if (hasSrc && !hasDistinctCache) {
-    fs.symlinkSync(src, dst, 'dir');
-    return;
-  }
-
-  fs.mkdirSync(dst, { recursive: true });
-  if (hasSrc) {
-    for (const entry of fs.readdirSync(src)) {
-      fs.symlinkSync(path.join(src, entry), path.join(dst, entry));
-    }
-  }
-  if (hasDistinctCache) {
-    for (const entry of fs.readdirSync(cacheSrc)) {
-      const target = path.join(dst, entry);
-      if (!fs.existsSync(target)) {
-        fs.symlinkSync(path.join(cacheSrc, entry), target);
-      }
-    }
-  }
 }
 
 function renderObserverGadgetLua(targetFrame, { auditConfigUnitDefs = false } = {}) {

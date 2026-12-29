@@ -1,13 +1,13 @@
 # Within Reason — Agentic Development Handoff
 
-Read this file first when starting or resuming any session on `~/code/within-reason`.
+Start with the [repository workflow](AGENTS.md#working-across-multiple-chats) and the [architecture guide](docs/ARCHITECTURE.md). This handoff covers current behavior. The original plans and milestones below are historical.
 
 ---
 
 ## Current State
 
 - [Extra factions](docs/CUSTOM_FACTION_AGENT_GUIDE.md#pve-and-tier-start) work in Standard, Hell Raptors, Glasswake and Scavenger Siege. Standard and Scavenger Siege support faction-specific Tier Start. Hell Raptors and Glasswake accept registered commanders and keep their normal opening rules. Use the two-client deployment checks in the guide when adding a faction or changing a roster.
-- The [Field guide](docs/FIELD_GUIDE.md) opens at `/#guide` from the lobby browser and room header. Desktop opens the guide in an independent window that shares the lobby session and stays visible during matches. Older clients and browsers blocking pop-ups use a minimizable panel. The web build bundles catalog data and referenced custom media. The authenticated server supplies stock media from Rapid. Follow the [refresh instructions](docs/FIELD_GUIDE.md#refresh-the-catalog) when updating rosters or stats.
+- The [Field guide](docs/FIELD_GUIDE.md) opens at `/#guide` from the lobby browser and room header. Desktop opens the guide in an independent window that shares the lobby session and stays visible during matches. Older clients and browsers blocking pop-ups use a minimizable panel. The web build discovers one [snapshot per pack](web/src/atlas/custom/) and bundles its referenced custom media. The guide shows a portrait for custom models in formats other than S3O. New designs also need field notes. The authenticated server supplies stock media from Rapid. Follow the [refresh instructions](docs/FIELD_GUIDE.md#refresh-the-catalog) when updating rosters or stats.
 - Every Create Lobby tab uses a [responsive cover](web/src/components/LobbyCover.ts). Follow the [cover art checklist](AGENTS.md#create-lobby-cover-art) when adding a new mode or a visually distinct variant. The [lobby test](web/tests/roomBrowser.test.ts) checks the artwork for every tab plus Skyfair and Versus.
 - Keep game mode and faction posters in [docs/posters/](docs/posters/). Name each file `<name>-poster.png` in lowercase with hyphens, add it to the gallery there and link to that copy from guides.
 - The illustrated guides for [Dust Column](docs/DUST_COLUMN.md), [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md), [The Pelagic Assembly](docs/PELAGIC_ASSEMBLY.md) and [The Union of Independent Appliances](docs/UNION_OF_INDEPENDENT_APPLIANCES.md) include faction histories and first-match instructions. The Order’s [art and audio guide](mutators/units/zzz_votive_commander/README.md#artwork) covers the 92 models, the Blender scene builder and the 30 sound effects. Regenerate the game assets from the faction’s Python sources. The studio scenes and contact sheets stay outside match downloads.
@@ -20,8 +20,8 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 - Tower Defense has [stronger ranks and 21 tower evolutions](docs/TD_EVOLUTIONS.md). The lobby enables evolutions by default. Turning them off leaves the rank bonuses in place. Each built-in evolution swaps to an articulated model. See the [Blender workflow](scripts/td_evolutions/README.md) for the assets and portraits.
 - [Tower Defense Versus](README.md#tower-defense-versus) generates a centered arena for 2–16 defenders at launch. Run `npm run verify:td -- td-versus` for every roster size and `npm run verify:td -- td-versus-load` for a full-capacity wave 46 stress test. Both use simulated player identities in isolated Recoil matches.
 - Online players sign in by email. **Can host** and **Admin** are independent grants. See [account setup](docs/UNRAID_DEPLOY.md#player-accounts-and-email-sign-in) and [privacy notices](docs/PRIVACY_NOTICES.md).
-- Players can use the lightweight launcher or [Desktop](docs/DESKTOP.md) on Windows and Linux. Desktop also supports offline skirmishes, Tower Defense, LAN duels and local replay playback. Website releases support [signed updates](docs/DESKTOP_UPDATES.md).
-- The archive defaults to a 10 GiB rolling budget. Logs, scripts and feedback expire after 90 days even on pinned matches. [Account deletion](docs/REPLAY_ACCOUNT_DELETION.md) can mask or quarantine linked recordings. SQLite gameplay metrics survive ordinary archive eviction.
+- Players can use the lightweight launcher or [Desktop](docs/DESKTOP.md) on Windows and Linux. Desktop also supports offline skirmishes, Tower Defense, LAN duels and local replay playback. The [profile catalog](launcher/internal/launch/settings-profiles.json) feeds both the launcher and Desktop. Scavenger Siege and Last Toll inherit Regular settings on first use with separate profiles. The [Desktop notice](docs/DESKTOP.md#game-settings-and-compatibility) warns about missing capabilities at connection time. Website downloads require [Desktop release approval](docs/DESKTOP_UPDATES.md) before a new bundled launcher reaches players.
+- The [archive index](server/src/archive/archiveIndex.ts) rebuilds from per-match metadata. The default 10 GiB rolling budget protects pinned and active recordings from eviction. Logs, scripts and feedback expire after 90 days even on pinned matches. [Account deletion](docs/REPLAY_ACCOUNT_DELETION.md) can mask or quarantine linked recordings. SQLite gameplay metrics survive ordinary archive eviction.
 - Use the [restricted diagnostic summary](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) for machine analysis. Keep raw archives, player logs and admin credentials in the human operator environment.
 - The [Standard faction balance plan](docs/NORMAL_FACTION_BALANCE.md) covers paired Recoil campaigns, combat measurements and the separate resampling model.
 - See [AGENTS.md](AGENTS.md) for shared checkout rules, isolated worktrees, verification and cleanup. Dated plans and the milestone checklist below record earlier work.
@@ -30,6 +30,7 @@ Read this file first when starting or resuming any session on `~/code/within-rea
 
 ## Key Documents
 
+- [Architecture and local checks](docs/ARCHITECTURE.md) covers the shared mode registry, room changes, match launch and generated game content.
 - **Quickstart ("How to Run With Friends"):** `README.md`
 - **Match Telemetry, Error Review & Debugging Guide (For Agents):** `docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`
 - 🔄 [Within Reason Updater](unraid/README.md) shows deployment progress and supports a per-server manual check. Regenerate the offline installer and run the plugin tests after changes.

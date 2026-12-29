@@ -2,7 +2,7 @@ import type {
   CustomAllyTeamConfig, LavaTideKeyframe, LavaTideStage, LavaTideTimeline, MapTerrainMetadata,
   StartBoxPoint, StartboxFloodSummary, WaterDepthBandId, WaterLavaAreaStats, WaterLavaDraftState,
   WaterLavaWarning, WaterUnitFilterId,
-} from './types.js';
+} from './contracts/maps.js';
 
 type Terrain = MapTerrainMetadata | null;
 type ModOptions = Record<string, string>;

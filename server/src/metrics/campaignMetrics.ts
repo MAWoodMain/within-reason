@@ -80,6 +80,7 @@ export function campaignMetrics(db: DatabaseSync, since: string, q: Query): Camp
 
     // Stream runs in crew/mission groups. Retain only the current group's
     // numbers for exact medians, never participants, match IDs or raw options.
+    const groups: CampaignMetrics[] = [];
     let group: CampaignMetrics | undefined;
     let durations: number[] = [], timings: number[][] = [];
     function finish() {
@@ -88,7 +89,7 @@ export function campaignMetrics(db: DatabaseSync, since: string, q: Query): Camp
       group.winRate = decided ? group.victories / decided : null;
       group.medianDurationSec = median(durations);
       group.stages.forEach((stage, i) => { stage.medianSeconds = median(timings[i]); });
-      results.push(group);
+      groups.push(group);
     }
     for (const record of rows) {
       const row = record as unknown as CampaignRun;
@@ -135,6 +136,9 @@ export function campaignMetrics(db: DatabaseSync, since: string, q: Query): Camp
       }
     }
     finish();
+    // Mission ids are stable identifiers. The campaign defines story order.
+    groups.sort((a, b) => campaign.missions.indexOf(a.mission) - campaign.missions.indexOf(b.mission));
+    results.push(...groups);
   }
   return results;
 }

@@ -16,7 +16,7 @@ local path = "luarules/configs/zzz_lt_"
 local Enemy = VFS.Include(path .. "enemy.lua")
 local layout = VFS.Include(path .. "layouts.lua")[mission]
 local scenario = VFS.Include(path .. "act" .. math.ceil(mission / 3) .. ".lua")[mission]
-local opening = ({35, 30, 38, 32, 28, 36, 37, 33, 39})[mission]
+local timing = VFS.Include(path .. "timing.lua")[mission]
 local INTRO, PLAY, WON, LOST = 1, 2, 3, 4
 local phase, since, frame = INTRO, 1, 0
 local ai, update, resigned, endFrame
@@ -50,7 +50,7 @@ local function finish(result)
     if endFrame then return end
     transition(result)
     if ai then ai:stop() end
-    local duration = result == LOST and 6 or (mission == 9 and 45 or mission == 7 and 32 or 18)
+    local duration = result == LOST and 6 or timing.victory
     endFrame = frame + duration * 30
     reportProgress()
 end
@@ -326,7 +326,7 @@ function gadget:GameFrame(now)
     end
     if resigned or (frame > 1 and not next(commanders)) then finish(LOST) return end
     if phase == INTRO then
-        if not ready() and frame - since < opening * 30 then return end
+        if not ready() and frame - since < timing.intro * 30 then return end
         start()
     end
     local elapsed = frame - since

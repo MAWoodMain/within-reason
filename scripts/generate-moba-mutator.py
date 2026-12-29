@@ -70,6 +70,7 @@ REQUIRED_LUA_FILES = [
     "luaui/widgets/gui_moba_actionbar.lua",
     "luaui/widgets/gui_moba_shop.lua",
     "luaui/include/moba_item_icon.lua",
+    "luaui/include/moba_widget_rules.lua",
     "luaui/widgets/snd_moba_audio.lua",
     "luaui/widgets/gui_chat.lua",
     "luaui/widgets/gui_advplayerslist.lua",

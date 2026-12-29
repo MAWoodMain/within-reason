@@ -272,3 +272,18 @@
     margin: 0 0.3rem;
   }
 }
+
+.siege-settings-panel .panel-title {
+  border: 1px solid #ff986559;
+  border-radius: var(--radius-sm);
+  display: flex;
+  justify-content: center;
+  flex-direction: column;
+  padding: 1rem;
+  text-shadow: 0 1px 4px #070a0f;
+  min-height: 6rem;
+  margin-bottom: 0.7rem;
+  background:
+    linear-gradient(to left, transparent min(33%, 12rem), #0b111a min(90%, 30rem)),
+    url('/hell-raptors.webp') right 32% / min(100%, 30rem) auto no-repeat #0b111a;
+}

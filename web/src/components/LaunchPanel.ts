@@ -132,6 +132,7 @@ export class LaunchPanel {
   private readonly props: LaunchPanelProps;
   private launchPreview: LaunchPayload | null = null;
   private launchPreviewError = '';
+  private blockedLaunch = '';
   private inspectingLaunch = false;
   private lastClaimedPlayerNum: number | null | undefined = undefined;
   private lastReplayKey: string | null = null;
@@ -284,6 +285,16 @@ export class LaunchPanel {
     } catch {
       // Ignore broadcast errors
     }
+  }
+
+  // The native helper was refused before BAR started. Keep the explanation
+  // by the launch control and let the next click retry without a conflict.
+  showBlockedLaunch(message: string): void {
+    if (!this.latestRenderArgs || this.destroyed) return;
+    if (message) this.clearActiveLaunch(this.latestRenderArgs.state.roomId);
+    if (this.blockedLaunch === message) return;
+    this.blockedLaunch = message;
+    this.rerenderLatest();
   }
 
   private startCapacityPolling(): void {
@@ -528,6 +539,7 @@ export class LaunchPanel {
     const activeMatch = isMatchStatusActive(state.matchStatus);
     if (this.prevMatchActive === true && !activeMatch) {
       this.clearActiveLaunch(state.roomId);
+      this.blockedLaunch = '';
       this.pendingSecondLaunch = null;
     }
     this.prevMatchActive = activeMatch;
@@ -659,6 +671,14 @@ export class LaunchPanel {
               })
             : null,
         );
+
+    if (this.blockedLaunch) {
+      statusBox.append(el('p', {
+        className: 'status-error launch-version-error',
+        text: this.blockedLaunch,
+        attrs: { role: 'alert' },
+      }));
+    }
 
     if (
       state.mode !== 'custom' &&

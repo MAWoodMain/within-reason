@@ -38,8 +38,8 @@ function resolveGitSha(): string {
 // manifests and other pack contents out of the public web tree.
 function guideMedia(): import('vite').Plugin {
   const media = new Map<string, string>();
-  const catalog = fs.readFileSync(path.join(webDir, 'src/atlas/custom.json'), 'utf8');
-  JSON.parse(catalog, (_, value) => {
+  const dir = path.join(webDir, 'src/atlas/custom');
+  const collect = (_key: string, value: unknown) => {
     if (typeof value === 'string' && value.startsWith('/atlas-media/')) {
       const name = value.slice('/atlas-media/'.length);
       if (!/^(zzz_\w+|tower-defense)\/(objects3d|unitpics|unittextures|sounds)\/[\w/-]+\.(s3o|png|jpg|ogg|wav|dds)$/i.test(name)) {
@@ -49,12 +49,17 @@ function guideMedia(): import('vite').Plugin {
       media.set(value, path.join(webDir, '../mutators', source));
     }
     return value;
-  });
+  };
+  for (const file of fs.readdirSync(dir).sort()) {
+    if (file.startsWith('zzz_') && file.endsWith('.json')) {
+      JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'), collect);
+    }
+  }
   return {
     name: 'field-guide-media',
-    writeBundle() {
+    writeBundle({ dir = path.join(webDir, 'dist') }) {
       for (const [url, source] of media) {
-        const target = path.join(webDir, 'dist', url);
+        const target = path.join(dir, url);
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.copyFileSync(source, target);
       }

@@ -8,11 +8,11 @@ It is written for both **human contributors** and **AI coding agents** preparing
 
 ---
 
-## 1. The Zero-Conflict MR Contract
+## 1. What to include in a merge request
 
 Every custom unit or building is a **single self-contained folder** under `mutators/units/<unit_id>/`:
 
-- Keep the standalone unit implementation under `mutators/units/<unit_id>/`.
+- Keep game assets and scripts under `mutators/units/<unit_id>/`. The lobby discovers the manifest automatically. The Field guide uses a [checked-in snapshot and field notes](FIELD_GUIDE.md#refresh-the-catalog). Include both for new designs.
 - Prepend a player-facing entry to [CHANGELOG.md](../CHANGELOG.md) as described in [AGENTS.md](../AGENTS.md). Standalone units need no central registration.
 - Within Reason automatically discovers every `mutators/units/*/unit.json`, collects its BAR VFS assets, wires `GG.DynamicBuildOptions`, wraps `units/<id>.lua` with `Spring.GetModOptions()` balance hooks, merges English translations, exposes the unit in the Custom Units Manager UI, and tests it in Vitest + PR CI.
 
@@ -165,14 +165,18 @@ Use the existing units and buildings under `mutators/units/` as live templates:
 | `group` | Optional | `string` | Optional collection/pack label (max 64 chars, no control chars), e.g. `"T3 Eco"`, `"T4 Eco"`, or `"Dust Column"`. When 2+ units share a `group` in the active mode, Within Reason automatically renders quick toggle & filter pills in the lobby bar and Custom Units Manager so hosts can toggle the whole group and still tweak individual units. |
 | `description` | Yes | `string` | Short summary shown on the unit card and used as fallback in-game tooltip description. |
 | `author` | Optional | `string` | Contributor credit (max 64 chars, no control chars). Displayed as `· by <author>` on the card and searchable in the modal. |
-| `modes` | Optional | `CustomUnitMode[]` | Game modes where this unit is offered and accepted: `"standard"`, `"moba"`, `"td"`, `"internal"`. **Defaults to `["standard"]`**. |
+| `modes` | Optional | `CustomUnitMode[]` | Use [custom mode IDs](../shared/src/gameModes.ts) or `"internal"`. Defaults to `["standard"]`. The mode rules below determine which units players can select. |
 | `tags` | Optional | `string[]` | Extra searchable keywords (max 32 chars each), e.g. `["laser", "anti-air", "t2"]`. |
 | `builders` | Optional | `Record<string, string[]>` | Named groups of BAR builder UnitDef IDs that receive this unit via `GG.DynamicBuildOptions.Add`. |
 | `options` | Optional | `BarMutatorUnitOption[]` | Per-unit controls rendered in the Custom Units Manager `Options ▾` drawer and passed via `ModOptions` key `barcu_<unitId>_<optKey>`. |
 
 ### Mode & Purpose Scoping (`modes`)
 
-Use `modes` to control which lobbies offer your unit or building:
+Use `modes` to control which lobbies offer your unit or building. The table compares Standard and MOBA. [Shared eligibility rules](../shared/src/gameModes.ts) also cover the following cases.
+
+- Scavenger Siege (`scav`) accepts Standard units and units explicitly marked `scav`.
+- Hell Raptors (`siege`) and Glasswake (`glasswake`) accept only [registered faction commanders](CUSTOM_FACTION_AGENT_GUIDE.md#pve-and-tier-start) with the corresponding mode.
+- The Forty-First Answer (`lasttoll`) accepts only its designated campaign commander. Reverse Tower Defense (`rtd`) has no selectable custom units.
 
 | `modes` value | Standard RTS Lobby | MOBA Lobby (`Extra Custom Units`) | When to use |
 | :--- | :---: | :---: | :--- |
@@ -187,7 +191,7 @@ Use `modes` to control which lobbies offer your unit or building:
 
 ### Tower Defense units
 
-Set `"modes": ["td"]` and add a top-level `td` object matching [TdUnitManifestConfig](../shared/src/types.ts). Versus uses the built-in roster.
+Set `"modes": ["td"]` and add a top-level `td` object matching [TdUnitManifestConfig](../shared/src/contracts/units.ts). Versus uses the built-in roster.
 
 - A [tower](../mutators/units/zzz_skyfair_skylance/unit.json) sets `role` to `tower` and specifies a TD category and cost. The TD category describes the tower’s combat role and is separate from the manifest’s top-level catalog category.
 - A [creep](../mutators/units/zzz_skyfair_grandwhale/unit.json) sets `role` to `creep` and supplies `domains`, `tier`, `hp`, `speed` and `bounty`. Optional `splitInto` names a TD creep by `unitId` and specifies a `count`. The server includes descendants and rejects missing targets, non-creeps and cycles.
@@ -346,7 +350,7 @@ If your building is a **custom factory**, also include:
 
 ## 8. 3D Models, Textures & Build Icons
 
-Recoil supports two authoring workflows—choose whichever fits your tools best:
+Recoil supports both workflows below. For a 3D preview in the Field guide, use an S3O v0 model. The guide shows the build picture for other model formats. Supply a portrait for either workflow. The guide supports WAV and Ogg clips and can display designs without audio.
 
 ### Path A: Blender / Assimp (`.dae`, `.gltf`, `.glb`, `.obj`) — Recommended for Hand-Modeled Assets
 1. Export your hierarchical mesh from Blender as **COLLADA (`.dae`)** or **glTF (`.gltf`/`.glb`)** into `objects3d/zzz_your_unit_id.dae` (use lowercase piece/object names matching `scripts/zzz_your_unit_id.lua`, +Z forward, +Y up, scale roughly 1 Blender meter = 10–15 elmos; a T1 tank is ~36×22×42 elmos).
@@ -390,10 +394,10 @@ When designing new custom models—especially multi-unit sets or new building ti
 ## 9. How the Custom Units Manager Works
 
 When the Within Reason server starts (or handles catalog requests):
-1. `MutatorService` scans `mutators/units/*/unit.json` (plus any custom directory in `BAR_MUTATORS_DIR`).
-2. Authenticated requests to `GET /api/catalog/mutators` return `{ units, mutators }`. Use `GET /api/catalog/custom-units?mode=td` for just `{ units }`. Both endpoints accept `standard`, `moba` or `td` as the optional mode filter for units.
-3. In the Web Lobby (`ModOptionsPanel.ts`), clicking **Manage Custom Units** opens the Custom Units Manager modal:
-   - Filters automatically by the room's active `gameMode` (`standard`, `moba` or `td`).
+1. [MutatorCatalog](../server/src/mutators/mutatorCatalog.ts) scans `mutators/units/*/unit.json` (plus any custom directory in `BAR_MUTATORS_DIR`).
+2. Authenticated requests to `GET /api/catalog/mutators` return `{ units, mutators }`. Use `GET /api/catalog/custom-units?mode=td` for just `{ units }`. Both endpoints accept any ID in [CUSTOM_GAME_MODES](../shared/src/gameModes.ts) as the optional mode filter. The result can be empty.
+3. In the web lobby ([CustomUnitsPanel.ts](../web/src/features/lobby/settings/CustomUnitsPanel.ts)), clicking **Manage Custom Units** opens the Custom Units Manager modal:
+   - Filters automatically by the room's active `gameMode`.
    - Organizes units into functional category tabs (`Economy & Energy`, `Defense & Fortifications`, `Ground Combat`, `Air & Gunships`, `Naval & Amphibious`, `Experimentals & Superweapons`, `Support & Utility`).
    - Displays `Unit` / `Building` badges, descriptions, and `by <author>` attribution.
    - Searches across `name`, `description`, `kind`, `category`, `author`, and `tags`.
@@ -422,11 +426,13 @@ Also validate across ALL units together to verify zero cross-unit collisions:
 npm run validate:units
 ```
 
-### Step 2 — Build & Full Automated Test Suite
+### Step 2 — Refresh the Field guide, build and run tests
+
+[Regenerate the catalog](FIELD_GUIDE.md#refresh-the-catalog) and check the new entry and field notes. Regeneration needs a matching local BAR package. The tests use the checked-in snapshot.
 ```bash
 npm run build && npm test
 ```
-All Vitest tests (`shared`, `server`, `web`) must pass. (`server/tests/mutatorService.test.ts` automatically validates and zips every unit under `mutators/units/`.)
+The [composition tests](../server/tests/mutatorService.test.ts) validate all discovered units and build sample archives. For focused checks use `npm test -- server/tests/mutatorService` to include the unit, faction, feature and mode suites.
 
 ### Step 3 — Live Isolated Headless Recoil Engine Smoke Test (Recommended When BAR Is Installed Locally)
 ```bash
@@ -461,4 +467,4 @@ Follow the [Linux host setup](../README.md#option-b--run-directly-on-a-linux-hos
 ```bash
 git status
 ```
-For a standalone unit, expect its folder and the player changelog. Exclude sandbox artifacts and unrelated changes.
+For a new standalone unit, expect its folder, its [pack snapshot](../web/src/atlas/custom/) named `<unit_id>.json`, [lore.ts](../web/src/atlas/lore.ts) and the player changelog. Check the snapshot diff for changes to other packs. Exclude sandbox artifacts and unrelated changes.

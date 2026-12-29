@@ -578,11 +578,13 @@ export class UserMetricsService {
   }
   backfillFromArchive(skip = new Set<string>()) {
     if (!existsSync(this.archiveDir)) return;
+    const lookup = this.db.prepare(`SELECT mode,game_mode,room_mode,room_id,started_at,outcome_status,needs_snapshot
+      FROM matches LEFT JOIN campaign_runs USING(match_id) WHERE match_id=?`);
     for (const entry of readdirSync(this.archiveDir, { withFileTypes: true })) {
       if (!entry.isDirectory() || skip.has(entry.name)) continue;
-      const existing = this.db.prepare(`SELECT mode,needs_snapshot FROM matches
-        LEFT JOIN campaign_runs USING(match_id) WHERE match_id=?`).get(entry.name);
-      if (existing && !existing.needs_snapshot) continue;
+      const existing = lookup.get(entry.name);
+      const unfinished = existing?.outcome_status === 'in_progress';
+      if (existing && !unfinished && !existing.needs_snapshot) continue;
       const dir = join(this.archiveDir, entry.name);
       this.write('import archive', () => {
         const m: MatchArchiveMeta = JSON.parse(
@@ -590,11 +592,13 @@ export class UserMetricsService {
         );
         if (
           m.identitiesMasked || m.matchId !== entry.name ||
-          !m.outcome ||
-          m.outcome.status === 'in_progress' ||
+          !['completed', 'stopped', 'error'].includes(m.outcome?.status) ||
+          !Number.isFinite(m.durationSec) || m.durationSec < 0 ||
           !Array.isArray(m.players)
         )
           return;
+        if (existing && (existing.game_mode !== m.gameMode || existing.room_mode !== m.roomMode ||
+          existing.room_id !== m.roomId || existing.started_at !== m.startedAt)) return;
         let t: MatchTelemetrySnapshot | undefined;
         try {
           t = JSON.parse(readFileSync(join(dir, 'telemetry.json'), 'utf8'));
@@ -603,11 +607,13 @@ export class UserMetricsService {
         }
         // On migration, recover only aggregate counters for the old row.
         // Do not change its original joins, identities, events or outcome.
-        if (existing) {
+        if (existing && !unfinished) {
           saveCampaignSnapshot(this.db, m.matchId, String(existing.mode), t);
           return;
         }
-        this.addMatch(m, true);
+        // A failed metrics finish can leave a valid roster with no result.
+        // Complete it in place, retaining its joins, history links and events.
+        if (!existing) this.addMatch(m, true);
         this.complete(
           m.matchId,
           m.endedAt ?? m.startedAt,
@@ -615,6 +621,7 @@ export class UserMetricsService {
           m.outcome,
           t,
         );
+        if (existing) return;
         for (const r of lines<MatchBugReport>(join(dir, 'reports.jsonl')))
           this.addReport(m.matchId, r);
         for (const r of lines<MatchInterviewSubmission>(

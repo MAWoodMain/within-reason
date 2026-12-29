@@ -46,13 +46,14 @@ local isDevSingle = (BAR.Utilities.IsDevMode() and BAR.Utilities.Gametype.IsSing
 
 -- Configuration consolidated into table to reduce local variable count
 local vsx, vsy = gl.GetViewSizes()
+local mobaChat = VFS.Include("luaui/include/moba_widget_rules.lua").chat
 local config = {
 	showHistoryWhenChatInput = true,
 	showHistoryWhenCtrlShift = true,
 	enableShortcutClick = true,
 	posY = 0.81,
-	posX = (tostring((Spring.GetModOptions and Spring.GetModOptions().moba_mode) or "") == "1") and 0.008 or 0.3,
-	posX2 = (tostring((Spring.GetModOptions and Spring.GetModOptions().moba_mode) or "") == "1") and 0.255 or 0.74,
+	posX = mobaChat and mobaChat.left or 0.3,
+	posX2 = mobaChat and mobaChat.right or 0.74,
 	charSize = 21 - (3.5 * ((vsx / vsy) - 1.78)),
 	consoleFontSizeMult = 0.85,
 	maxLines = 5,
@@ -132,7 +133,6 @@ local channelTagSize = 0.72
 
 -- State tables to reduce local variable count
 local state = {
-	isMobaMode = tostring((Spring.GetModOptions and Spring.GetModOptions().moba_mode) or "") == "1",
 	i18nStrings = {},
 	orgLines = {},
 	chatLines = {},
@@ -2180,7 +2180,7 @@ function widget:Update(dt)
 
 		-- the top bar can change its bottom after the chat placed itself under it (a top bar laid
 		-- out later, or one taking over from another): follow it
-		if not state.isMobaMode then
+		if not mobaChat then
 			local area = WG.topbar and WG.topbar.GetPosition and WG.topbar.GetPosition()
 			local moved = area and (not topbarArea or area[1] ~= topbarArea[1] or area[2] ~= topbarArea[2])
 			if moved and widget.ViewResize then
@@ -3045,7 +3045,7 @@ function state.updateUiCache(now, chatlogHeightDiff)
 	for _ = 1, 2 do
 		-- reach past the panel only for text that does (a long word, a name longer than any at load), and back once it is gone
 		left = math.max(0, mathMin(activationArea[1] - 2, floor(state.uiTextLeft - outlineMargin)))
-		right = state.isMobaMode and (activationArea[3] + 2)
+		right = mobaChat and (activationArea[3] + 2)
 			or math.max(activationArea[3] + 2, mathMin(vsx, math.ceil(state.uiTextRight + outlineMargin)))
 		local area = state.uiArea
 		if not area or area[1] ~= left or area[2] ~= bottom or area[3] ~= right or area[4] ~= top then
@@ -3067,7 +3067,7 @@ function state.updateUiCache(now, chatlogHeightDiff)
 		end, true)
 		if
 			(left <= 0 or state.uiTextLeft - outlineMargin >= left)
-			and (right >= vsx or state.isMobaMode or state.uiTextRight + outlineMargin <= right)
+			and (right >= vsx or mobaChat or state.uiTextRight + outlineMargin <= right)
 		then
 			break
 		end
@@ -4544,10 +4544,10 @@ function widget:ViewResize()
 	backgroundPadding = elementPadding + floor(lineHeight * 0.5)
 
 	local posY2 = 0.94
-	if state.isMobaMode then
-		posX = 0.008
-		posX2 = 0.255
-		posY2 = 0.985
+	if mobaChat then
+		posX = mobaChat.left
+		posX2 = mobaChat.right
+		posY2 = mobaChat.top
 		topbarArea = nil
 		scrollingPosY = floor(
 			(vsy * posY2) - elementMargin - backgroundPadding - backgroundPadding - (lineHeight * maxLinesScroll)
@@ -4579,15 +4579,9 @@ function widget:ViewResize()
 	local chatPanelWidth = activationArea[3] - activationArea[1]
 	local chatTextStartOffset = maxTimeWidth + maxPlayernameWidth + lineSpaceWidth
 	local chatTextEndMargin = floor(48 * widgetScale) -- clear of the history view's scrollbar
-	if state.isMobaMode then
-		lineMaxWidth =
-			floor(math.max(96, chatPanelWidth - chatTextStartOffset - chatTextEndMargin - (backgroundPadding * 2)))
-		consoleLineMaxWidth = floor((activationArea[3] - activationArea[1]) * 0.86)
-	else
-		lineMaxWidth =
-			floor(math.max(120, chatPanelWidth - chatTextStartOffset - chatTextEndMargin - (backgroundPadding * 2)))
-		consoleLineMaxWidth = floor((activationArea[3] - activationArea[1]) * 0.88)
-	end
+	lineMaxWidth =
+		floor(math.max(mobaChat and mobaChat.minLineWidth or 120, chatPanelWidth - chatTextStartOffset - chatTextEndMargin - (backgroundPadding * 2)))
+	consoleLineMaxWidth = floor((activationArea[3] - activationArea[1]) * (mobaChat and mobaChat.consoleWidthRatio or 0.88))
 
 	state.uiTextLeft, state.uiTextRight = math.huge, 0
 	state.uiDirty = true

@@ -1,15 +1,8 @@
-import { isCustomGameMode, type CustomGameMode } from '@within-reason/shared';
+import { GAME_MODES, isCustomGameMode, type CustomGameMode } from '@within-reason/shared';
 
-export const gameModeNames: Record<CustomGameMode, string> = {
-  standard: 'Standard',
-  td: 'Tower Defense',
-  rtd: 'Reverse Tower Defense',
-  moba: 'MOBA',
-  siege: 'Hell Raptors',
-  scav: 'Scavenger Siege',
-  glasswake: 'Glasswake',
-  lasttoll: 'Last Toll',
-};
+export const gameModeNames = Object.fromEntries(
+  Object.entries(GAME_MODES).map(([mode, definition]) => [mode, definition.name]),
+) as Record<CustomGameMode, string>;
 
 // Metrics can also contain replay and historical mode IDs.
 export function shortModeName(mode: string): string {

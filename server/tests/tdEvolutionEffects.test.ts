@@ -1,8 +1,9 @@
+import { tdVfs } from './tdFixture.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { it } from 'vitest';
 import { runLuaFixture } from './luaFixture.js';
 
-const config = `
+const config = tdVfs + `
   Game = { gameSpeed = 30 }
   local p = dofile("mutators/tower-defense/luarules/configs/zzz_td_progression.lua")
   local catalog = dofile("mutators/tower-defense/luarules/configs/zzz_td_catalog.lua")

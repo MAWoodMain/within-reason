@@ -7,6 +7,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { once } = require('node:events');
 const { execFileSync } = require('node:child_process');
+const { desktopProducts } = require('../lib/client-compatibility.cjs');
 
 const windows = process.platform === 'win32';
 const folder = path.resolve(__dirname, '../../.test-sandbox');
@@ -30,10 +31,18 @@ async function clickGuide(app, lobbyID, selector) {
 
 async function smoke() {
   assert.match(execFileSync(launcher, ['version'], {encoding:'utf8'}), /within-reason-launcher/);
+  const info = JSON.parse(execFileSync(launcher, ['client-info'], {encoding:'utf8'}));
+  const products = desktopProducts(info, require('../../launcher/internal/launch/settings-profiles.json'));
+  assert.ok(products.includes('WithinReasonFeatures/mode-profiles-v2'));
+  for (const {desktopCapability} of require('../../launcher/internal/launch/map-capabilities.json')) {
+    assert.ok(products.includes('WithinReasonFeatures/' + desktopCapability));
+  }
   fs.mkdirSync(folder, {recursive:true});
   const profile = fs.mkdtempSync(path.join(folder, 'desktop-'));
   fs.writeFileSync(path.join(profile, 'auto-update'),'disabled');
+  let lobbyUA;
   const server = http.createServer((req, res) => {
+    if (req.url === '/') lobbyUA = req.headers['user-agent'];
     res.setHeader('Content-Type', 'text/html');
     if (req.url === '/?popout=guide') {
       return res.end(req.headers.cookie?.includes('fixture=active') ? '<b>Signed-in guide</b>' : 'No session');
@@ -72,10 +81,11 @@ async function smoke() {
     const state = await app.evaluate(async ({ BrowserWindow }) => {
       const view = BrowserWindow.getAllWindows()[0].contentView.children[0];
       return view.webContents.executeJavaScript(
-        '[document.title, typeof window.desktop, typeof window.require, navigator.userAgent.includes("WithinReasonDesktop/1"), document.cookie]'
+        '[document.title, typeof window.desktop, typeof window.require, navigator.userAgent, document.cookie]'
       );
     });
-    assert.deepEqual(state, ['Lobby', 'undefined', 'undefined', true, '']);
+    assert.ok(lobbyUA.endsWith(' ' + products));
+    assert.deepEqual(state, ['Lobby', 'undefined', 'undefined', lobbyUA, '']);
     const opened = app.waitForEvent('window', {timeout:8000});
     const lobbyID = await app.evaluate(({ BrowserWindow, Menu }) => {
       const id = BrowserWindow.getAllWindows()[0].contentView.children[0].webContents.id;

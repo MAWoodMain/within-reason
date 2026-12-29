@@ -61,6 +61,8 @@ async function check() {
     await child.click('[data-page=game]');
     await child.selectOption('#scope','mode');
     await child.waitForSelector('#target:visible');
+    assert.deepEqual(await child.locator('#target option').allTextContents(),
+      require('../../launcher/internal/launch/settings-profiles.json').map(profile => profile.label));
     await child.selectOption('#target','td');
     child.once('dialog', dialog => dialog.accept());
     await child.click('#import');

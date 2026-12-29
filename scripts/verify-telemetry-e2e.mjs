@@ -23,10 +23,10 @@
 import crypto from 'node:crypto';
 import dgram from 'node:dgram';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveAssetCacheDir, detectNullAiVersion } from './verify/assets.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -59,14 +59,6 @@ const {
   pathToFileURL(path.join(serverDistRoot, 'orchestrator', 'matchRunner.js')).href
 );
 
-function resolveAssetCacheDir() {
-  return (
-    process.env.WITHIN_REASON_CACHE_DIR?.trim() ||
-    process.env.BAR_RESUME_CACHE_DIR?.trim() ||
-    path.join(os.homedir(), '.within-reason', 'data')
-  );
-}
-
 function resolveDedicatedBinary(engineDir) {
   const candidates = [
     process.env.BAR_DEDICATED_BIN?.trim(),
@@ -80,17 +72,6 @@ function resolveDedicatedBinary(engineDir) {
     }
   }
   return candidates[0] ? path.resolve(candidates[0]) : '';
-}
-
-function detectNullAiVersion(engineDir) {
-  const dir = path.join(engineDir, 'AI', 'Skirmish', 'NullAI');
-  if (!fs.existsSync(dir)) return '0.1';
-  const versions = fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => d.name)
-    .sort();
-  return versions[0] ?? '0.1';
 }
 
 function findInstalledMap(barDataDir, assetCacheDir) {

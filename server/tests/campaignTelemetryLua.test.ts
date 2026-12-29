@@ -36,6 +36,7 @@ const fixture = String.raw`
       if path:match("enemy.lua$") then
         return {new=function() return {tick=noop, stop=noop, lost=noop} end}
       end
+      if path:match("timing.lua$") then return dofile("mutators/last-toll/" .. path) end
       if path:match("layouts.lua$") then return {{}} end
       return {function(m)
         return function()

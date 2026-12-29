@@ -1,8 +1,9 @@
+import { tdVfs } from './tdFixture.js';
 import { it } from 'vitest';
 import { runLuaFixture } from './luaFixture.js';
 
 it('previews rank benefits and keeps evolution separate from ordinary upgrades', () => {
-  runLuaFixture(`
+  runLuaFixture(tdVfs + `
     widget, GL = {}, {}
     local params = {
       td_tower_id = "zzz_td_twr_llt", td_rank = 9, td_levelup_cost = 80,
@@ -122,7 +123,7 @@ it('previews rank benefits and keeps evolution separate from ordinary upgrades',
 });
 
 it('marks evolved footprints and draws the selected detector at its current radius', () => {
-  runLuaFixture(`
+  runLuaFixture(tdVfs + `
     widget, WG, GL = {}, {}, { LINES = 1, LINE_LOOP = 2 }
     local evolved, marker, radius, primitive = 1
     Spring = {

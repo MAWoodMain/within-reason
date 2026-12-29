@@ -320,12 +320,16 @@ function widget:Initialize()
     for i = 1, #cfg.assignments do
         local a = cfg.assignments[i]
         if type(a) == "table" and type(a.teamId) == "number" and type(a.aiShortName) == "string" and #a.aiShortName > 0 then
+            -- Older servers may send options. Recoil's /aicontrol only takes
+            -- a team, AI, version and name. Avoid logging player-supplied values.
+            if type(a.options) == "table" and next(a.options) then
+                Spring.Echo("[WithinReasonAIWorker] replay takeover uses default AI options")
+            end
             assignments[#assignments + 1] = {
                 teamId      = math.floor(a.teamId),
                 aiShortName = a.aiShortName,
                 aiVersion   = (type(a.aiVersion) == "string") and a.aiVersion or "",
                 name        = (type(a.name) == "string") and a.name or "",
-                options     = (type(a.options) == "table") and a.options or {},
                 status      = "pending",
             }
         end

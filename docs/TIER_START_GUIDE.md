@@ -15,10 +15,10 @@ Web Lobby UI (ModOptionsPanel + RosterBoard + customLobbyLogic)
   │  tierStart: { tier: 't2' | 't3' | 't4', ecoScale: 0.5..3.0 }
   │  slot.startBranch: 'auto' | 'bots' | 'vehicles' | 'air' | 'sea'
   ▼
-Shared Contracts (shared/src/types.ts)
+Shared Contracts (shared/src/contracts/lobby.ts + catalog.ts)
   │  TIER_START_* constants, CustomLobbyConfig.tierStart, LobbyPreset.tierStart
   ▼
-Server Validation & Launch Plan (server/src/rooms/roomManager.ts)
+Server Validation & Launch Plan (server/src/rooms/lobbyValidation.ts + customLaunch.ts)
   │  validateTierStartConfig, assertT4UnitsEnabled, assertStartBranchAllowedForTier
   │  buildCustomLaunchPlan() emits ModOptions:
   │    - zzz_tier_start_tier          = "t2" | "t3" | "t4"
@@ -26,7 +26,7 @@ Server Validation & Launch Plan (server/src/rooms/roomManager.ts)
   │    - zzz_tier_start_team_branches = "0:bots,1:vehicles,..."
   │    - quick_start                  = "disabled" (ephemeral in launch plan only)
   ▼
-Mutator Composition (server/src/index.ts -> server/src/mutators/mutatorService.ts)
+Mutator Composition (server/src/mutators/roomArchives.ts -> server/src/mutators/mutatorService.ts)
   │  resolveStandardCustomMutators() passes featureIds: [TIER_START_FEATURE_ID]
   │  buildStandardMutatorForGameType() zips enabled units + mutators/features/tier-start/
   ▼
@@ -44,14 +44,16 @@ Isolated Headless Verifier (scripts/verify-tier-start.mjs)
 | :--- | :--- |
 | [`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua) | Single source of truth for `TIER_ORDER`, `WATER_ALLOWED_TIERS`, `PLACEMENT`, `FACTORIES`, `CONSTRUCTORS`, `ECONOMY`, and runtime `UnitDefNames` helpers. |
 | [`mutators/features/tier-start/luarules/gadgets/zzz_tier_start.lua`](../mutators/features/tier-start/luarules/gadgets/zzz_tier_start.lua) | Synced gadget (`layer = 20`) running on `GameFrame(1)` (with optional `GameFrame(2)` stockpile top-up via `applyPendingStockpileTopUps`). |
-| [`shared/src/types.ts`](../shared/src/types.ts) | `TierStartTier`, `TierStartBranch`, `TierStartConfig`, `TIER_START_ECO_SCALE_*`, `TIER_START_REQUIRED_T4_UNITS`, `TIER_START_RECOMMENDED_T4_UNITS`, `TIER_START_CUSTOM_T3_UNITS`. |
-| [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts) | Room/preset/WS validation (`validateTierStartConfig`, `validateStartBranch`, `assertT4UnitsEnabled`, `assertStartBranchAllowedForTier`, `resolveNextTierStartConfig`) and `buildCustomLaunchPlan()` `modOptions` emission. |
+| [`shared/src/contracts/lobby.ts`](../shared/src/contracts/lobby.ts) | `TierStartTier`, `TierStartBranch`, `TierStartConfig`, `TIER_START_ECO_SCALE_*`, `TIER_START_REQUIRED_T4_UNITS`, `TIER_START_RECOMMENDED_T4_UNITS`, `TIER_START_CUSTOM_T3_UNITS`. |
+| [lobbyValidation.ts](../server/src/rooms/lobbyValidation.ts) | Validates the tier, starting branch, required T4 units and edits. |
+| [customRoom.ts](../server/src/rooms/customRoom.ts) and [lobbyEdits.ts](../server/src/rooms/lobbyEdits.ts) | Apply the initial configuration, edits and presets. |
+| [customLaunch.ts](../server/src/rooms/customLaunch.ts) | `buildCustomLaunchPlan()` writes the selected tier, economy scale and branch choices to ModOptions. |
 | [`server/src/catalog/presetStore.ts`](../server/src/catalog/presetStore.ts) | Server preset persistence & sanitization (`VALID_TIER_START_TIERS`, `VALID_TIER_START_BRANCHES`, `sanitizeTierStart`, `sanitizeStartBranch`, `sanitizeFaction`) for `tierStart` and `bots[].startBranch`. |
-| [`server/src/mutators/mutatorService.ts`](../server/src/mutators/mutatorService.ts) | `TIER_START_FEATURE_ID = 'tier-start'`, `resolveFeatureDir`, `collectSafeFeatureFiles`, and `buildStandardMutatorForGameType` feature + unit `.sdz` composition. |
-| [`server/src/index.ts`](../server/src/index.ts) | `resolveStandardCustomMutators()` wiring `featureIds = tierStart ? [TIER_START_FEATURE_ID] : []`. |
+| [`server/src/mutators/mutatorService.ts`](../server/src/mutators/mutatorService.ts) | `buildStandardMutatorForGameType` combines units and the Tier Start feature. The [catalog](../server/src/mutators/mutatorCatalog.ts) resolves the feature directory and [packFiles.ts](../server/src/mutators/packFiles.ts) collects the files. |
+| [`server/src/mutators/roomArchives.ts`](../server/src/mutators/roomArchives.ts) | `resolveStandardCustomMutators()` wiring `featureIds = tierStart ? [TIER_START_FEATURE_ID] : []`. |
 | [`web/src/customLobbyLogic.ts`](../web/src/customLobbyLogic.ts) | `TIER_START_BRANCHES`, `isSeaBranchAllowed`, `getTierStartReadiness`, `mergeUnitsForTierEnable`, `formatTierStartEcoScaleLabel`, `formatTierStartPreview`. |
 | [`web/src/components/ModOptionsPanel.ts`](../web/src/components/ModOptionsPanel.ts) | `renderTierStartBar()` segmented `Off / T2 / T3 / T4` bar, `Enable T4 Eco` / `Enable Custom T3 Eco` one-click helpers, `Eco Scale` slider, and live preview text. |
-| [`web/src/components/RosterBoard.ts`](../web/src/components/RosterBoard.ts) | Per-slot `Starting Type` selector (`.tier-start-branch-select` / `.tier-start-branch-badge`) visible for human and bot slots in non-MOBA rooms when Tier Start is active. |
+| [`web/src/features/lobby/roster/customSlot.ts`](../web/src/features/lobby/roster/customSlot.ts) | Per-slot `Starting Type` selector (`.tier-start-branch-select` / `.tier-start-branch-badge`) visible for human and bot slots in non-MOBA rooms when Tier Start is active. |
 | [`scripts/verify-tier-start.mjs`](../scripts/verify-tier-start.mjs) | Isolated headless `spring-headless` + `BARb` verification suite (`npm run verify:tier-start`). |
 
 ---
@@ -247,8 +249,8 @@ converter = {
 > `safeMaxConv = mathFloor((totalEnergyMake * 0.80) / convDraw)`.
 
 #### Adding a New Tier (e.g., `t5`)
-1. [`shared/src/types.ts`](../shared/src/types.ts): Add `'t5'` to `TierStartTier` and define any required unit constants (`TIER_START_REQUIRED_T5_UNITS` if gated).
-2. [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts): Add `'t5'` to `VALID_TIER_START_TIERS`, update error messages in `validateTierStartConfig`, and add any custom-unit gating in `createCustomRoom()`, `resolveNextTierStartConfig()`, and `assertStartBranchAllowedForTier()`.
+1. [`shared/src/contracts/lobby.ts`](../shared/src/contracts/lobby.ts): Add `'t5'` to `TierStartTier` and define any required unit constants (`TIER_START_REQUIRED_T5_UNITS` if gated).
+2. [`server/src/rooms/lobbyValidation.ts`](../server/src/rooms/lobbyValidation.ts): Add `'t5'` to `VALID_TIER_START_TIERS`, update error messages in `validateTierStartConfig`, and check required units in [room creation](../server/src/rooms/customRoom.ts), `resolveNextTierStartConfig()` and `assertStartBranchAllowedForTier()`.
 3. [`server/src/catalog/presetStore.ts`](../server/src/catalog/presetStore.ts): Add `'t5'` to `VALID_TIER_START_TIERS` so saved/loaded server presets preserve the new tier instead of dropping `tierStart`.
 4. [`web/src/customLobbyLogic.ts`](../web/src/customLobbyLogic.ts) & [`web/src/components/ModOptionsPanel.ts`](../web/src/components/ModOptionsPanel.ts): Add `'t5'` to `formatTierStartPreview`, readiness helpers (`getTierStartReadiness`, `mergeUnitsForTierEnable`), and `tierChoices` inside `renderTierStartBar()`.
 5. [`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua): Add `"t5"` to `TIER_ORDER`, `TIER_INDEX`, `FACTORY_TIER_ORDER`, `FACTORIES`, `CONSTRUCTORS`, and `Config.ECONOMY.t5_land`.
@@ -266,12 +268,12 @@ In v1, T3 and T4 are **land-only** because nearly all `zzz_eco_t3_*` and `zzz_ec
    - Update `coastal_sea` floating nano resolution in `zzz_tier_start.lua` (`if team.baseMode == "coastal_sea" and Config.ECONOMY.t2_water then nanoEntries = Config.ECONOMY.t2_water.nano ...`), which currently hardcodes `t2_water.nano` instead of resolving `Config.ECONOMY[targetTier .. "_water"]` first (matching `spawnDiscreteMexes`).
 2. **Web UI Helper ([`web/src/customLobbyLogic.ts`](../web/src/customLobbyLogic.ts)):**
    - Update `isSeaBranchAllowed(tier)` (currently `return tier === 't2';`) to allow `'t3'` / `'t4'`.
-3. **Server Guards ([`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts)):**
+3. **Server Guards ([`server/src/rooms/lobbyValidation.ts`](../server/src/rooms/lobbyValidation.ts)):**
    - Update `assertStartBranchAllowedForTier(branch, tierStart)` (currently rejects `branch === 'sea'` for `t3`/`t4`).
-   - Update `updateCustomConfig()` auto-coercion (around `custom.tierStart.tier === 't3' || custom.tierStart.tier === 't4'` resetting `slot.startBranch = 'auto'`).
-   - Update `recordStandardTeamBranch()` inside `buildCustomLaunchPlan()` (`if (branch === 'sea' && custom.tierStart.tier !== 't2')`).
+   - Update [lobby edits](../server/src/rooms/lobbyEdits.ts) in `updateCustomConfig()` (around `custom.tierStart.tier === 't3' || custom.tierStart.tier === 't4'` resetting `slot.startBranch = 'auto'`).
+   - Update `recordStandardTeamBranch()` inside [buildCustomLaunchPlan](../server/src/rooms/customLaunch.ts) (`if (branch === 'sea' && custom.tierStart.tier !== 't2')`).
 4. **Tests & Headless Verifier:**
-   - Update `server/tests/customRoomApi.test.ts` and `web/tests/customLobby.test.ts` Sea-guard assertions, and add T3/T4 coastal scenarios to `scripts/verify-tier-start.mjs`.
+   - Update `server/tests/customRoomApi.tierStart.test.ts` and `web/tests/customLobby.tierStart.test.ts` Sea-guard assertions, and add T3/T4 coastal scenarios to `scripts/verify-tier-start.mjs`.
 
 ---
 
@@ -288,14 +290,14 @@ Follow [PvE and Tier Start](CUSTOM_FACTION_AGENT_GUIDE.md#pve-and-tier-start). U
    - Add `<faction> = "..."` keys to every faction-keyed `{ arm = "...", cor = "...", leg = "..." }` table in `Config.ECONOMY`.
 2. [`mutators/features/tier-start/luarules/gadgets/zzz_tier_start.lua`](../mutators/features/tier-start/luarules/gadgets/zzz_tier_start.lua):
    - Check `isCommanderUnitDef(ud)`: it inspects `ud.customParams.iscommander` first, then falls back to `^armcom` / `^corcom` / `^legcom`. Ensure your new faction's commander sets `customparams = { iscommander = true }` (or add its name pattern to `isCommanderUnitDef`).
-3. [`shared/src/types.ts`](../shared/src/types.ts), [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts) & [`server/src/catalog/presetStore.ts`](../server/src/catalog/presetStore.ts):
+3. [`shared/src/gameModes.ts`](../shared/src/gameModes.ts), [`server/src/rooms/lobbyValidation.ts`](../server/src/rooms/lobbyValidation.ts) & [`server/src/catalog/presetStore.ts`](../server/src/catalog/presetStore.ts):
    - If the new faction is selectable in the lobby UI, also add it to `FactionChoice`, `validateFaction()`, and `sanitizeFaction()` in `presetStore.ts` (otherwise saved/loaded presets will drop the new faction).
 4. [`scripts/verify-tier-start.mjs`](../scripts/verify-tier-start.mjs):
    - Update the faction key check (`k == "arm" or k == "cor" or k == "leg"`) inside `auditTierStartConfigUnitDefs()` so `TSV_CONFIG_AUDIT` includes the new faction's stock `UnitDefNames`.
 
 #### Adding a New Branch (e.g., `hover`)
-1. [`shared/src/types.ts`](../shared/src/types.ts): Add `'hover'` to `TierStartBranch`.
-2. [`server/src/rooms/roomManager.ts`](../server/src/rooms/roomManager.ts): Add `'hover'` to `VALID_TIER_START_BRANCHES` and `validateStartBranch` error message.
+1. [`shared/src/contracts/lobby.ts`](../shared/src/contracts/lobby.ts): Add `'hover'` to `TierStartBranch`.
+2. [`server/src/rooms/lobbyValidation.ts`](../server/src/rooms/lobbyValidation.ts): Add `'hover'` to `VALID_TIER_START_BRANCHES` and `validateStartBranch` error message.
 3. [`server/src/catalog/presetStore.ts`](../server/src/catalog/presetStore.ts): Add `'hover'` to `VALID_TIER_START_BRANCHES` so `bots[].startBranch` survives preset save/load.
 4. [`web/src/customLobbyLogic.ts`](../web/src/customLobbyLogic.ts): Add `{ key: 'hover', label: 'Hover', short: 'Hov' }` to `TIER_START_BRANCHES`.
 5. [`mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua`](../mutators/features/tier-start/luarules/configs/zzz_tier_start_config.lua): Add `hover = true` to `Config.VALID_BRANCHES` and populate `FACTORIES[faction].hover` and `CONSTRUCTORS[faction].hover` for every faction.

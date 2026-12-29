@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -23,10 +24,18 @@ import (
 
 const version = launch.LauncherVersion
 
+// Only returned when fetching the launch descriptor requires a client update.
+// Desktop translates this exit code into its own settings instructions.
+const exitUpdateRequired = 42
+const standaloneUpdateMessage = "This room needs a newer Within Reason client. Install the latest Within Reason Desktop or download the updated lightweight launcher if your lobby offers it. Then join the room again."
+
 func main() {
 	interactive := len(os.Args) <= 1 && isInteractiveTerminal(os.Stdin)
 	reader := bufio.NewReader(os.Stdin)
 	code := runWithIO(os.Args[1:], reader, os.Stdout, os.Stderr, interactive, picker.SelectFolder)
+	if code == exitUpdateRequired && slices.ContainsFunc(os.Args[1:], hasWithinReasonScheme) {
+		picker.ShowWarning(standaloneUpdateMessage)
+	}
 	if interactive {
 		fmt.Fprint(os.Stdout, "\nPress Enter to close...")
 		_, _ = reader.ReadString('\n')
@@ -98,6 +107,9 @@ func runWithIO(
 		return runSetBarDir(rest, stdout, stderr)
 	case "check":
 		return runCheck(rest, stdout, stderr)
+	case "client-info":
+		fmt.Fprintln(stdout, launch.ClientInfoJSON())
+		return 0
 	case "version", "--version", "-v":
 		fmt.Fprintf(stdout, "within-reason-launcher %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 		return 0
@@ -228,6 +240,12 @@ func runJoin(args []string, stdin *bufio.Reader, stdout, stderr io.Writer) int {
 		opts.OnStarted = func() { fmt.Fprintln(stdout, "WR_STARTED") }
 	}
 	if err := launch.RunJoin(ctx, opts); err != nil {
+		if errors.Is(err, launch.ErrUpdateRequired) {
+			if !*fromStdin {
+				fmt.Fprintln(stderr, standaloneUpdateMessage)
+			}
+			return exitUpdateRequired
+		}
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		if resolvedLogFile != "" {
 			if _, statErr := os.Stat(resolvedLogFile); statErr == nil {
@@ -699,10 +717,10 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  within-reason-launcher install-uri [--exe <path>]")
 	fmt.Fprintln(w, "  within-reason-launcher set-bar-dir <path>")
 	fmt.Fprintln(w, "  within-reason-launcher settings [global|mode|off]")
-	fmt.Fprintln(w, "  within-reason-launcher settings global|standard|td|rtd|moba|siege|glasswake <BAR data folder>")
+	fmt.Fprintln(w, "  within-reason-launcher settings global|<mode> <BAR data folder>")
 	fmt.Fprintln(w, "  within-reason-launcher local-list | local-play --map <name> --side Armada|Cortex [--mode standard|td] [--allies N --enemies N] | local-replay --id <id>")
 	fmt.Fprintln(w, "  within-reason-launcher check <engineVersion> [--bar-dir <path>]")
-	fmt.Fprintln(w, "  within-reason-launcher version")
+	fmt.Fprintln(w, "  within-reason-launcher version | client-info")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Join flags:")
 	fmt.Fprintln(w, "  --bar-dir <path>       Override read-only Beyond All Reason data directory")

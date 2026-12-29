@@ -1,0 +1,3 @@
+[
+  {"id": "zzz_skyfair_kitereel", "name": "Kite Reel", "description": "Tracking cable hooks target airborne kites.", "faction": "Skyfair", "kind": "building", "tier": 1, "health": 1500, "sight": 820, "range": 820, "image": "/atlas-media/zzz_skyfair_kitereel/unitpics/zzz_skyfair_kitereel.png", "model": {"url": "/atlas-media/zzz_skyfair_kitereel/objects3d/zzz_skyfair_kitereel.s3o", "texture": "/atlas-media/zzz_skyfair_kitereel/unittextures/zzz_skyfair_kitereel_1.png", "secondary": "/atlas-media/zzz_skyfair_kitereel/unittextures/zzz_skyfair_kitereel_2.png"}, "sounds": [{"name": "Fire", "url": "/atlas-media/zzz_skyfair_kitereel/sounds/skyfair/kitereel.wav"}, {"name": "Construction", "url": "/atlas-media/tower-defense/sounds/skyfair/build.wav"}], "tdCost": 260}
+]

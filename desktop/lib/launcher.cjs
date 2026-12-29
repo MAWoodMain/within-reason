@@ -1,5 +1,5 @@
 'use strict';
-const { spawn } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const path = require('node:path');
 
 function binaryPath(packaged, resources, platform) {
@@ -9,9 +9,32 @@ function binaryPath(packaged, resources, platform) {
     : path.join(__dirname, '../native', platform, 'within-reason-launcher' + ext);
 }
 
-// Ignore engine output, including URLs and credentials. Only settings and library discovery
-// returns data. Do not put the room token in the child process command line.
+// Query the bundled helper itself, which can differ from the shell version.
+// Bound discovery so older helpers cannot stall a server connection.
+function clientInfo(binary) {
+  return new Promise((resolve, reject) => {
+    execFile(binary, ['client-info'], {
+      cwd: path.dirname(binary), windowsHide: true, timeout: 5000,
+      killSignal: 'SIGKILL', maxBuffer: 4096, encoding: 'utf8',
+    }, (error, stdout) => {
+      try {
+        if (error) throw error;
+        const { version, capabilities } = JSON.parse(stdout);
+        if (typeof version !== 'string' || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(version) ||
+            !Array.isArray(capabilities) || capabilities.length > 64 ||
+            !capabilities.every(id => typeof id === 'string' && /^[a-z0-9-]{1,64}$/.test(id))) throw Error();
+        resolve({ version, capabilities });
+      } catch {
+        reject(Error('Cannot read the bundled launcher version.'));
+      }
+    });
+  });
+}
+
+// Ignore engine output, including URLs and credentials. Do not put the
+// room token in the child process command line.
 function run(binary, args, input = '', started = () => {}, engine) {
+  if (args[0] === 'client-info') return clientInfo(binary);
   return new Promise((resolve, reject) => {
     const settings = args[0] === 'settings';
     const library = args[0] === 'local-list';
@@ -52,6 +75,11 @@ function run(binary, args, input = '', started = () => {}, engine) {
         return ['global','mode','off'].includes(scope) ? resolve(scope) : reject(Error('Invalid settings preference.'));
       }
       if (code !== 0) {
+        // The launch descriptor returned HTTP 426. Never display server text or
+        // interpret a running engine's process exit status as a client update.
+        if (args[0] === 'join' && !ready && code === 42) {
+          return reject(Error('This room needs a newer Within Reason Desktop. Open Settings → Desktop → Check now, install the update, then rejoin. If updates are unavailable, install the latest Desktop from the lobby.'));
+        }
         if (args[0] === 'desktop-cleanup') return reject(new Error('Desktop could not remove the lightweight launcher. Close it and restart Desktop.'));
         if (args[0].startsWith('lan-')) return reject(new Error('LAN connection failed. Check the local subnet, game content and UDP port 28452.'));
         if (args[0] === 'local-replay') return reject(new Error('Playback failed. Check the replay and its required engine, game and map.'));

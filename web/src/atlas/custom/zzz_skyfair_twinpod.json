@@ -1,0 +1,3 @@
+[
+  {"id": "zzz_skyfair_twinpod", "name": "Twinpod", "description": "Teal twin-lobed shell that releases two Pips.", "faction": "Skyfair", "kind": "unit", "tier": 2, "health": 120, "speed": 62, "sight": 160, "image": "/atlas-media/zzz_skyfair_twinpod/unitpics/zzz_skyfair_twinpod.png", "model": {"url": "/atlas-media/zzz_skyfair_twinpod/objects3d/zzz_skyfair_twinpod.s3o", "texture": "/atlas-media/zzz_skyfair_twinpod/unittextures/zzz_skyfair_twinpod_1.png", "secondary": "/atlas-media/zzz_skyfair_twinpod/unittextures/zzz_skyfair_twinpod_2.png"}, "sounds": [{"name": "Burst", "url": "/atlas-media/tower-defense/sounds/skyfair/seam_1.wav"}], "bounty": 4, "livesCost": 2}
+]

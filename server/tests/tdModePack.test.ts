@@ -9,13 +9,15 @@ import {
   TD_BUILTIN_CREEPS,
   TD_BUILTIN_TOWERS,
   TD_DIFFICULTIES,
+  TD_DOMAINS,
   TD_LAYOUTS,
   TD_MODE_PACK_ID,
   TD_WAVE_PRESETS,
   TD_VERSUS_MAX_PLAYERS,
 } from '@within-reason/shared';
 
-import { runLuaFixture, runLuaScript } from './luaFixture.js';
+import { readTdTable, tdVfs, tdWaves } from './tdFixture.js';
+import { runLuaFixture } from './luaFixture.js';
 import { MutatorService } from '../src/mutators/index.js';
 import { buildTdTweakDefs } from '../src/rooms/tdTweakDefs.js';
 
@@ -24,15 +26,6 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const MUTATORS_DIR = path.join(REPO_ROOT, 'mutators');
 const TD_PACK_DIR = path.join(MUTATORS_DIR, TD_MODE_PACK_ID);
-
-function isLuacInstalled(): boolean {
-  try {
-    execFileSync('luac', ['-v'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function collectLuaFiles(dir: string): string[] {
   const out: string[] = [];
@@ -66,84 +59,6 @@ interface ParsedLayout {
   id: string;
   gridRows: string[];
   lanes: Record<string, ParsedLane>;
-}
-
-function parseLayoutsFromLua(luaSource: string): Record<string, ParsedLayout> {
-  const result: Record<string, ParsedLayout> = {};
-  const layoutIds = TD_LAYOUTS.map((l) => l.id);
-
-  for (let idx = 0; idx < layoutIds.length; idx += 1) {
-    const id = layoutIds[idx];
-    const startMarker = `\t${id} = {`;
-    const startIdx = luaSource.indexOf(startMarker);
-    expect(startIdx, `Layout "${id}" block missing`).toBeGreaterThanOrEqual(0);
-
-    let endIdx = luaSource.length;
-    for (let next = idx + 1; next < layoutIds.length; next += 1) {
-      const nextIdx = luaSource.indexOf(`\t${layoutIds[next]} = {`, startIdx + 1);
-      if (nextIdx !== -1) {
-        endIdx = Math.min(endIdx, nextIdx);
-      }
-    }
-    const block = luaSource.slice(startIdx, endIdx);
-
-    const gridMatch = block.match(/gridRows\s*=\s*\{([\s\S]*?)\},/);
-    expect(gridMatch, `gridRows missing for layout "${id}"`).not.toBeNull();
-    const gridRows = [...gridMatch![1].matchAll(/"([TPWSE]+)"/g)].map(
-      (m) => m[1],
-    );
-
-    const lanesMatch = block.match(/lanes\s*=\s*\{([\s\S]*?)\n\t\t\},/);
-    expect(lanesMatch, `lanes missing for layout "${id}"`).not.toBeNull();
-    const lanesBody = lanesMatch![1];
-
-    const lanes: Record<string, ParsedLane> = {};
-    const laneHeaderRe = /(\w+)\s*=\s*\{\s*\n\s*id\s*=\s*"([^"]+)"/g;
-    const laneMatches = [...lanesBody.matchAll(laneHeaderRe)];
-    expect(laneMatches.length, `No lanes parsed for "${id}"`).toBeGreaterThan(0);
-
-    for (let li = 0; li < laneMatches.length; li += 1) {
-      const m = laneMatches[li];
-      const laneKey = m[1];
-      const laneId = m[2];
-      const lStart = m.index!;
-      const lEnd =
-        li + 1 < laneMatches.length
-          ? laneMatches[li + 1].index!
-          : lanesBody.length;
-      const lBlock = lanesBody.slice(lStart, lEnd);
-
-      const parsePoint = (text: string): ParsedWaypoint => {
-        const pm = text.match(
-          /gx\s*=\s*([0-9.]+)\s*,\s*gz\s*=\s*([0-9.]+)/,
-        );
-        expect(pm, `Invalid point in ${id}.${laneId}`).not.toBeNull();
-        return { gx: Number(pm![1]), gz: Number(pm![2]) };
-      };
-
-      const spawnMatch = lBlock.match(/spawn\s*=\s*\{([^}]+)\}/);
-      const exitMatch = lBlock.match(/exit\s*=\s*\{([^}]+)\}/);
-      const wpsMatch = lBlock.match(/waypoints\s*=\s*\{([\s\S]*?)\n\t+\},/);
-      expect(spawnMatch).not.toBeNull();
-      expect(exitMatch).not.toBeNull();
-      expect(wpsMatch).not.toBeNull();
-
-      const waypoints = [...wpsMatch![1].matchAll(/\{([^}]+)\}/g)].map((wm) =>
-        parsePoint(wm[1]),
-      );
-
-      lanes[laneKey] = {
-        id: laneId,
-        spawn: parsePoint(spawnMatch![1]),
-        exit: parsePoint(exitMatch![1]),
-        waypoints,
-      };
-    }
-
-    result[id] = { id, gridRows, lanes };
-  }
-
-  return result;
 }
 
 describe('Tower Defense (TD) Mode Pack Foundation', () => {
@@ -211,6 +126,12 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(entries['units/zzz_td_wall.lua']).toBeDefined();
     expect(entries['luarules/configs/zzz_td_layouts.lua']).toBeDefined();
     expect(entries['luarules/configs/zzz_td_catalog.lua']).toBeDefined();
+    expect(entries['luarules/configs/zzz_td_builtin.lua']).toBeDefined();
+    expect(entries['luarules/configs/zzz_td_ranks.lua']).toBeDefined();
+    expect(entries['luaui/include/td_json.lua']).toBeDefined();
+    for (const panel of ['paint', 'results', 'status', 'towers', 'waves']) {
+      expect(entries['luaui/include/td_hud/' + panel + '.lua']).toBeDefined();
+    }
     expect(entries['luarules/configs/zzz_td_progression.lua']).toBeDefined();
     expect(entries['luarules/gadgets/zzz_td_arena.lua']).toBeDefined();
     expect(entries['luarules/gadgets/zzz_td_core.lua']).toBeDefined();
@@ -321,109 +242,71 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(hudLua).toContain('td_levelup:');
     expect(hudLua).toContain('td_sell:');
     expect(hudLua).toContain('td_last_event');
-    expect(hudLua).toContain('"VICTORY"');
-    expect(hudLua).toContain('"DEFEAT"');
+    expect(entries['luaui/include/td_hud/results.lua']).toContain('"VICTORY"');
+    expect(entries['luaui/include/td_hud/results.lua']).toContain('"DEFEAT"');
     expect(hudLua).toContain('setspeed ');
     expect(hudLua).toContain('QuitForce');
-    expect(hudLua).toContain('MATCH MENU');
-    expect(hudLua).toContain('Quit Match');
+    expect(entries['luaui/include/td_hud/results.lua']).toContain('MATCH MENU');
+    expect(entries['luaui/include/td_hud/results.lua']).toContain('Quit Match');
     expect(hudLua).toContain('WG.TDHud');
 
-    // Enforce gadget layer initialization order: arena < core < waves & abilities
-    const readLayer = (src: string): number => {
-      const m = src.match(/layer\s*=\s*(-?\d+)/);
-      expect(m).not.toBeNull();
-      return Number(m![1]);
-    };
-    const arenaLayer = readLayer(arenaLua);
-    const coreLayer = readLayer(coreLua);
-    const wavesLayer = readLayer(wavesLua);
-    const abilitiesLayer = readLayer(abilitiesLua);
-    expect(arenaLayer).toBeLessThan(coreLayer);
-    expect(coreLayer).toBeLessThan(wavesLayer);
-    expect(coreLayer).toBeLessThan(abilitiesLayer);
-
-    // Enforce LuaUI layer order: HUD intercepts clicks before Builder; Clean Mode runs last
-    const hudLayer = readLayer(hudLua);
-    const builderLayer = readLayer(builderLua);
-    const cleanLayer = readLayer(cleanLua);
-    expect(hudLayer).toBeLessThan(builderLayer);
-    expect(builderLayer).toBeLessThan(cleanLayer);
+    runLuaFixture(tdVfs + `
+      Spring, gl, GL = {}, {}, {}
+      gadgetHandler = { IsSyncedCode = function() return true end }
+      local function gadgetLayer(name)
+        gadget = {}
+        VFS.Include("luarules/gadgets/zzz_td_" .. name .. ".lua")
+        return gadget:GetInfo().layer
+      end
+      local function widgetLayer(name)
+        widget = {}
+        VFS.Include("luaui/widgets/gui_td_" .. name .. ".lua")
+        return widget:GetInfo().layer
+      end
+      local core = gadgetLayer("core")
+      assert(gadgetLayer("arena") < core)
+      assert(core < gadgetLayer("waves") and core < gadgetLayer("abilities"))
+      local builder = widgetLayer("builder")
+      assert(widgetLayer("hud") < builder and builder < widgetLayer("clean_mode"))
+    `);
   });
 
   it('passes Lua syntax validation on all files in mutators/tower-defense/', () => {
     const luaFiles = collectLuaFiles(TD_PACK_DIR);
     expect(luaFiles.some(file => file.endsWith('snd_td_skyfair.lua'))).toBe(true);
 
-    if (isLuacInstalled()) {
-      for (const filePath of luaFiles) {
-        expect(() =>
-          execFileSync('luac', ['-p', filePath], {
-            stdio: ['ignore', 'ignore', 'pipe'],
-            encoding: 'utf8',
-          }),
-        ).not.toThrow();
-      }
-    } else {
-      // Fallback delimiter balance check when luac is unavailable in test container
-      for (const filePath of luaFiles) {
-        const src = fs.readFileSync(filePath, 'utf8');
-        expect(src.length).toBeGreaterThan(100);
-        let parens = 0;
-        let braces = 0;
-        for (const ch of src) {
-          if (ch === '(') parens += 1;
-          else if (ch === ')') parens -= 1;
-          else if (ch === '{') braces += 1;
-          else if (ch === '}') braces -= 1;
-          expect(parens).toBeGreaterThanOrEqual(0);
-          expect(braces).toBeGreaterThanOrEqual(0);
-        }
-        expect(parens).toBe(0);
-        expect(braces).toBe(0);
-      }
-    }
+    // Compile without running initialization logic or depending on a separate luac binary.
+    runLuaFixture(luaFiles.map(file => 'assert(loadfile(' + JSON.stringify(file) + '))').join('\n'));
   });
 
-  it('keeps zzz_td_catalog.lua consistent with shared/src/tdCatalog.ts and supports custom packs', () => {
-    const catalogLua = fs.readFileSync(
-      path.join(TD_PACK_DIR, 'luarules/configs/zzz_td_catalog.lua'),
-      'utf8',
-    );
-
-    expect(catalogLua).toContain('luarules/configs/zzz_td_custom_packs.lua');
-    expect(catalogLua).toContain('VFS.FileExists');
-    expect(catalogLua).toContain('VFS.Include');
-    expect(catalogLua).toContain('getLevelUpCost');
-    expect(catalogLua).toContain('rankThresholds');
-
-    for (const tower of TD_BUILTIN_TOWERS) {
-      expect(catalogLua).toContain(`id = "${tower.id}"`);
-      expect(catalogLua).toContain(`sourceUnitDef = "${tower.sourceUnitDef}"`);
-      expect(catalogLua).toContain(`cost = ${tower.cost}`);
-      expect(catalogLua).toContain(`category = "${tower.category}"`);
+  it('matches every built-in Lua record to the shared catalog by ID', () => {
+    const actual = readTdTable<{
+      towers: typeof TD_BUILTIN_TOWERS;
+      creeps: typeof TD_BUILTIN_CREEPS;
+      difficulties: Record<string, unknown>;
+      presets: Record<string, unknown>;
+      domains: string[];
+    }>(`
+      local cat = VFS.Include("luarules/configs/zzz_td_catalog.lua")
+      return {
+        towers = cat.BUILTIN_TOWERS, creeps = cat.BUILTIN_CREEPS,
+        difficulties = cat.DIFFICULTIES, presets = cat.WAVE_PRESETS,
+        domains = cat.ALL_DOMAINS,
+      }
+    `);
+    function byId(rows: readonly { id: string }[]) {
+      const result = Object.fromEntries(rows.map(row => [row.id, row]));
+      expect(Object.keys(result)).toHaveLength(rows.length);
+      return result;
     }
-
-    for (const creep of TD_BUILTIN_CREEPS) {
-      expect(catalogLua).toContain(`id = "${creep.id}"`);
-      expect(catalogLua).toContain(`sourceUnitDef = "${creep.sourceUnitDef}"`);
-      expect(catalogLua).toContain(`baseHp = ${creep.baseHp}`);
-      expect(catalogLua).toContain(`baseSpeed = ${creep.baseSpeed}`);
-      expect(catalogLua).toContain(`baseBounty = ${creep.baseBounty}`);
-      expect(catalogLua).toContain(`livesCost = ${creep.livesCost}`);
-    }
-
-    for (const diff of TD_DIFFICULTIES) {
-      expect(catalogLua).toContain(`${diff.id} = {`);
-      expect(catalogLua).toContain(`hpMult = ${diff.hpMult}`);
-      expect(catalogLua).toContain(`startMetal = ${diff.startMetal}`);
-      expect(catalogLua).toContain(`lives = ${diff.lives}`);
-    }
-
-    for (const preset of TD_WAVE_PRESETS) {
-      expect(catalogLua).toContain(`${preset.id} = {`);
-      expect(catalogLua).toContain(`waves = ${preset.waves}`);
-    }
+    expect(byId(actual.towers)).toEqual(byId(TD_BUILTIN_TOWERS));
+    expect(byId(actual.creeps)).toEqual(byId(TD_BUILTIN_CREEPS));
+    expect(actual.difficulties).toEqual(byId(TD_DIFFICULTIES));
+    expect(actual.presets).toEqual(byId(TD_WAVE_PRESETS));
+    expect(actual.domains).toEqual(TD_DOMAINS.map(d => d.id));
+    // Order also controls the build dock and deterministic pools.
+    expect(actual.towers.map(t => t.id)).toEqual(TD_BUILTIN_TOWERS.map(t => t.id));
+    expect(actual.creeps.map(c => c.id)).toEqual(TD_BUILTIN_CREEPS.map(c => c.id));
   });
 
   it('packs centered, identical Versus lanes without building spare tracks', () => {
@@ -473,12 +356,18 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     `);
   });
 
-  it('validates all 4 TD layout grids and lane waypoint geometry invariants', () => {
-    const layoutsLua = fs.readFileSync(
-      path.join(TD_PACK_DIR, 'luarules/configs/zzz_td_layouts.lua'),
-      'utf8',
-    );
-    const layouts = parseLayoutsFromLua(layoutsLua);
+  it('validates production co-op layouts and lane waypoint geometry', () => {
+    const layouts = readTdTable<Record<string, ParsedLayout>>(`
+      local config = VFS.Include("luarules/configs/zzz_td_layouts.lua")
+      local result = {}
+      for id, preset in pairs(config.presets) do
+        local layout = config.buildLayoutInstance(preset, 0, 0)
+        assert(layout.gridString == table.concat(preset.gridRows))
+        result[id] = { id = layout.id, gridRows = preset.gridRows, lanes = layout.lanes }
+      end
+      return result
+    `);
+    expect(Object.keys(layouts).sort()).toEqual(TD_LAYOUTS.map(l => l.id).sort());
 
     const isTrack = (ch: string) => ch === 'T' || ch === 'S' || ch === 'E';
 
@@ -487,7 +376,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       expect(layout).toBeDefined();
       expect(layout.gridRows).toHaveLength(20);
       for (const row of layout.gridRows) {
-        expect(row).toHaveLength(28);
+        expect(row).toMatch(/^[TPWSE]{28}$/);
       }
 
       const grid = layout.gridRows.map((r) => r.split(''));
@@ -648,19 +537,13 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       'utf8',
     );
 
-    const parseLuaSet = (tableName: string): Set<string> => {
-      const re = new RegExp(`local\\s+${tableName}\\s*=\\s*\\{([\\s\\S]*?)\\n\\}`);
-      const m = cleanLua.match(re);
-      expect(m, `Table ${tableName} missing from gui_td_clean_mode.lua`).not.toBeNull();
-      const set = new Set<string>();
-      for (const entry of m![1].matchAll(/\["([^"]+)"\]\s*=\s*true/g)) {
-        set.add(entry[1]);
-      }
-      return set;
-    };
-
-    const blocked = parseLuaSet('EXPLICITLY_BLOCKED_FILES');
-    const allowed = parseLuaSet('ALLOWED_STOCK_FILES');
+    const policy = readTdTable<{ blocked: Record<string, boolean>; allowed: Record<string, boolean> }>(`
+      widget, Spring = {}, {}
+      ${cleanLua}
+      return { blocked = EXPLICITLY_BLOCKED_FILES, allowed = ALLOWED_STOCK_FILES }
+    `);
+    const blocked = new Set(Object.keys(policy.blocked).filter(key => policy.blocked[key]));
+    const allowed = new Set(Object.keys(policy.allowed).filter(key => policy.allowed[key]));
 
     // Every high-risk stray BAR HUD/economy/build/spectator widget must be explicitly blocked & never allowed
     const highRiskStrayWidgets = [
@@ -723,31 +606,28 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(cleanLua).toContain('within reason bug reporter');
   });
 
-  it('caps familyPreview and UnitDestroyed split depth at MAX_SPLIT_DEPTH = 8 consistently', () => {
-    const wavesLua = fs.readFileSync(
-      path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
-      'utf8',
-    );
-    expect(wavesLua).toContain('local MAX_SPLIT_DEPTH = 8');
-
-    const pyCheck = execFileSync(
-      'python3',
-      [
-        '-c',
-        [
-          'import ctypes as C, ctypes.util, re, sys',
-          'src = open(sys.argv[1], "r", encoding="utf-8").read()',
-          'm_const = re.search(r"local\\s+MAX_SPLIT_DEPTH\\s*=\\s*\\d+", src)',
-          'm_fn = re.search(r"local function familyPreview\\([\\s\\S]*?\\nend", src)',
-          'assert m_const and m_fn, "Missing MAX_SPLIT_DEPTH or familyPreview"',
-          'script = f"""local mathMax, mathFloor = math.max, math.floor\\n{m_const.group(0)}\\n{m_fn.group(0)}\\nlocal byDef = {{}}\\nfor i = 0, 9 do\\n  byDef["c" .. i] = {{ id = "c" .. i, name = "C" .. i, baseHp = 100, baseBounty = 5, splitInto = i < 9 and {{ unitId = "c" .. (i + 1), count = 1 }} or nil }}\\nend\\nlocal cat = {{ creepsByDef = byDef }}\\nlocal hp8, b8 = familyPreview(cat, byDef.c1, 1.0, 1.0)\\nlocal hp9, b9 = familyPreview(cat, byDef.c0, 1.0, 1.0)\\nassert(hp8 == 900 and b8 == 45, "8-edge mismatch: " .. hp8 .. "/" .. b8)\\nassert(hp9 == 900 and b9 == 45, "9-edge cap mismatch: " .. hp9 .. "/" .. b9)\\n"""',
-          ...runLuaScript,
-        ].join('\n'),
-        path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
-      ],
-      { encoding: 'utf8' },
-    );
-    expect(pyCheck).toBe('');
+  it('caps both preview and spawned split families at eight generations', () => {
+    runLuaFixture(tdWaves + `
+      for _, depth in ipairs({8, 9}) do
+        local catalog = catMod.build({})
+        local defs = catalog.creepsByDef
+        for i = 0, depth do
+          defs["c"..i] = {
+            id = "c"..i, name = "C"..i, baseHp = 100, baseBounty = 5, tier = 1,
+            splitInto = i < depth and { unitId = "c"..(i+1), count = 1 } or nil,
+          }
+        end
+        catalog.creepsByDomain.standard = {defs.c0}
+        start(catalog)
+        local plan = td.GetWavePlan(1)
+        local count = plan.entries[1].count
+        assert(plan.totalHp == 900 * count and plan.bountyTotal == 45 * count)
+        local before = created
+        clear(1)
+        assert(created - before == 9 * count)
+        assert(metal - catalog.difficulty.startMetal == 45 * count + 68)
+      end
+    `);
   });
 
   it('cycles through 10x and resets directly from the co-op HUD without exposing speed in Versus', () => {
@@ -768,7 +648,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       end
       for _,width in ipairs({1024, 1280, 1920}) do
         S.vsx = width
-        drawTopBar(0,0,1,600)
+        status.drawTopBar(0,0,1,600)
         assert(R.sendBtn[1] < R.sendBtn[3] and R.prepBtn[3] < R.resetSpeedBtn[1])
         assert(R.resetSpeedBtn[3] < R.speedBtn[1] and R.speedBtn[3] < R.quitBtn[1])
         for _,target in ipairs({2,3,5,10,1}) do click(R.speedBtn) assert(speed == target) end
@@ -779,15 +659,11 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
         for _,n in ipairs({2,3,5,10}) do speed = n click(R.resetSpeedBtn) assert(speed == 1) end
       end
       S.versus = true
-      drawTopBar(0,0,1,600)
+      status.drawTopBar(0,0,1,600)
       assert(not R.speedBtn and not R.resetSpeedBtn)
     `;
     const hud = fs.readFileSync(path.join(TD_PACK_DIR, 'luaui/widgets/gui_td_hud.lua'), 'utf8');
-    execFileSync('python3', ['-c', [
-      'import ctypes as C, ctypes.util, sys',
-      'script = sys.stdin.read()',
-      ...runLuaScript,
-    ].join('\n')], { input: [before, hud, after].join('\n') });
+    runLuaFixture([tdVfs, before, hud, after].join('\n'));
   });
 
   it('shows Versus lane progress and focuses only surviving players', () => {
@@ -813,42 +689,38 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       for _, size in ipairs({{800,600}, {1920,1080}, {2560,1440}}) do
         widget:ViewResize(size[1], size[2])
         R.panels, labels, focused = {}, {}, nil
-        drawVersusTopBar(0,0,S.scale,600)
-        drawVersusStandings(0,0,S.scale)
+        status.drawTopBar(0,0,S.scale,600)
+        status.drawVersusStandings(0,0,S.scale)
         assert(R.standings[3] < R.topBar[1] or R.standings[4] < R.topBar[2])
         assert(labels["PLAYER LANES"] and labels["3 remaining"] and labels["Matt (You)"])
         assert(labels.Clear and labels["1 enemy"] and labels["12 enemies"] and labels["Out · #4"])
-        assert(lifeColor(1) == C.red and lifeColor(6) == C.amber and lifeColor(15) == C.emerald)
+        assert(status.lifeColor(1) == paint.C.red and status.lifeColor(6) == paint.C.amber and status.lifeColor(15) == paint.C.emerald)
         assert(#R.laneBtns == 3 and R.laneBtns[3][5] == 3)
         local row = R.laneBtns[2]
         widget:MousePress((row[1]+row[3])/2, (row[2]+row[4])/2, 1)
         assert(focused == 2)
       end
       labels, rules.td_state, rules.td_lane_2_incoming = {}, "PREP", 2
-      drawVersusStandings(0,0,S.scale)
+      status.drawVersusStandings(0,0,S.scale)
       assert(labels.Prep and labels["+2 incoming"] and not labels.Clear and R.sabotageBtn)
       rules.td_lane_count = 16
       for id = 4, 16 do rules["td_lane_" .. id .. "_lives"] = 15 end
       for _, size in ipairs({{800,600}, {1280,720}, {1920,1080}}) do
         widget:ViewResize(size[1], size[2])
         rules.td_state, R.gameOverModal, focused = "PREP", nil, nil
-        drawVersusStandings(0,0,S.scale)
+        status.drawVersusStandings(0,0,S.scale)
         assert(R.standings[2] > 180*S.scale and #R.laneBtns == 16)
         local last = R.laneBtns[16]
         assert(last[2] > R.sabotageBtn[4])
         widget:MousePress((last[1]+last[3])/2, (last[2]+last[4])/2, 1)
         assert(focused == 16)
         rules.td_state, rules.td_winner_lane = "VICTORY", 16
-        drawVersusGameOverModal(0,0,S.scale)
+        results.drawGameOverModal(0,0,S.scale)
         assert(R.gameOverModal[2] > 0 and R.gameOverModal[4] < size[2])
       end
     `;
     const hud = fs.readFileSync(path.join(TD_PACK_DIR, 'luaui/widgets/gui_td_hud.lua'), 'utf8');
-    execFileSync('python3', ['-c', [
-      'import ctypes as C, ctypes.util, sys',
-      'script = sys.stdin.read()',
-      ...runLuaScript,
-    ].join('\n')], { input: [before, hud, after].join('\n') });
+    runLuaFixture([tdVfs, before, hud, after].join('\n'));
   });
 
   it('prioritizes eligible creeps by HP, route progress or tower distance and protects versus lanes', () => {
@@ -886,11 +758,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       assert(not gadget:AllowWeaponTarget(3,1))
     `;
     const core = fs.readFileSync(path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_core.lua'), 'utf8');
-    execFileSync('python3', ['-c', [
-      'import ctypes as C, ctypes.util, sys',
-      'script = sys.stdin.read()',
-      ...runLuaScript,
-    ].join('\n')], { input: [before, core, after].join('\n') });
+    runLuaFixture([tdVfs, before, core, after].join('\n'));
   });
 
   it('weights tower time and upgrade costs by the active fraction of each wave', () => {
@@ -915,11 +783,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       stats = getTowerTelemetrySummary().a
       assert(stats.towerWaves == 2.5 and stats.metalWaves == 400)
     `;
-    execFileSync('python3', ['-c', [
-      'import ctypes as C, ctypes.util, sys',
-      'script = sys.stdin.read()',
-      ...runLuaScript,
-    ].join('\n')], { input: [before, core, after].join('\n') });
+    runLuaFixture([tdVfs, before, core, after].join('\n'));
   });
 
   it('checks sale confirmations, mixed threats and the reopenable wave recap', () => {
@@ -953,37 +817,33 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       widget:SelectionChanged()
       assert(triggerSellSelected() and #commands == 0)
       assert(triggerSellSelected() and commands[1] == "td_sell_many:300:2,8")
-      drawTacticalAndInspector(0,0,S.scale,0,{})
+      towers.drawTacticalAndInspector(0,0,S.scale,0,{})
       assert(labels["Target: Auto"])
       assert(widget:MousePress(R.targetBtn[3]-1,R.targetBtn[2]+1,1))
       assert(commands[2] == "td_target:health:2,8")
       rules.td_target_mode = "health"
-      drawTacticalAndInspector(0,0,S.scale,0,{})
+      towers.drawTacticalAndInspector(0,0,S.scale,0,{})
       assert(widget:MousePress(R.targetBtn[3]-1,R.targetBtn[2]+1,1))
       assert(commands[3] == "td_target:mosthealth:2,8")
       rules.td_target_mode = "mosthealth"
-      drawTacticalAndInspector(0,0,S.scale,0,{})
+      towers.drawTacticalAndInspector(0,0,S.scale,0,{})
       assert(labels["Target: Most health"])
       selected = {2}
       assert(triggerSellSelected() and commands[4] == "td_sell:2")
-      assert(#waveWarnings({"air","stealth","boss"}) == 3)
+      assert(#waves.waveWarnings({"air","stealth","boss"}) == 3)
       rules.td_state = "DEFEAT"
-      drawGameOverModal(0,0,1)
+      results.drawGameOverModal(0,0,1)
       assert(labels["SHARE"] and labels["40.0%"] and labels["800"] and labels["2.00"])
       assert(labels["Test tower"] and labels["5:05"] and labels["Wave 32 leaks    Manta x2"])
       assert(widget:MousePress(R.dismissBtn[1]+1,R.dismissBtn[2]+1,1))
-      drawGameOverModal(0,0,1)
-      drawTopBar(0,0,1,0)
+      results.drawGameOverModal(0,0,1)
+      status.drawTopBar(0,0,1,0)
       assert(S.modalDismissed and labels["VIEW RESULTS"])
       assert(widget:MousePress(R.sendBtn[1]+1,R.sendBtn[2]+1,1))
       assert(not S.modalDismissed)
     `;
     const hud = fs.readFileSync(path.join(TD_PACK_DIR, 'luaui/widgets/gui_td_hud.lua'), 'utf8');
-    execFileSync('python3', ['-c', [
-      'import ctypes as C, ctypes.util, sys',
-      'script = sys.stdin.read()',
-      ...runLuaScript,
-    ].join('\n')], { input: [before, hud, after].join('\n') });
+    runLuaFixture([tdVfs, before, hud, after].join('\n'));
   });
 
   it('keeps the Skyfair mortar on a short arc with unchanged ground splash and no air damage', () => {
@@ -1118,98 +978,62 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
   });
 
   it('keeps late-wave horde counts while bounding W15-W30 cumulative metal, HP curve, and Endless W42 air', () => {
-    const wavesLua = fs.readFileSync(
-      path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
-      'utf8',
-    );
-    expect(wavesLua).toContain('computeWaveCountMult');
-    expect(wavesLua).toContain('ConsumeCreepLastAttacker');
-
-    const pyCheck = execFileSync(
-      'python3',
-      [
-        '-c',
-        [
-          'import ctypes as C, ctypes.util, re, sys',
-          'waves_src = open(sys.argv[1]).read()',
-          'cat_src = open(sys.argv[2]).read()',
-          'def ext(name):',
-          '  m = re.search(rf"local function {name}\\b.*?\\nend", waves_src, re.S)',
-          '  assert m, f"Missing {name}"',
-          '  return m.group(0)',
-          'm_clr = re.search(r"local baseClear\\n.*?local clearBonus = mathFloor\\(baseClear \\* diffBounty \\+ 0\\.5\\)", waves_src, re.S)',
-          'assert m_clr, "Missing clearBonus calculation in enterPrepAfterWave"',
-          'fns = "\\n\\n".join(ext(n) for n in ["hasDomain","computeWaveHpMult","computeWaveCountMult","computeWaveBountyMult","computeWaveSpeedMult","getSortedDomainPool","pickCreep","isDomainEnabled","getWaveBlueprint","familyPreview","buildWavePlan"])',
-          'script = f"""local mathMax, mathMin, mathFloor, mathAbs = math.max, math.min, math.floor, math.abs',
-          'local MAX_SPLIT_DEPTH = 8',
-          'local catMod = (function()',
-          '{cat_src}',
-          'end)()',
-          'local catalog = catMod.build({{ td_difficulty = "normal" }})',
-          'local function getTD() return {{ catalog = catalog }} end',
-          '{fns}',
-          'assert(computeWaveCountMult(1) == 1.0, "W1 countMult")',
-          'assert(computeWaveCountMult(9) == 1.0, "W9 countMult")',
-          'assert(computeWaveCountMult(20) >= 1.8, "W20 countMult should be >= 1.8")',
-          'assert(computeWaveCountMult(25) >= 2.3, "W25 countMult should be >= 2.3")',
-          'assert(computeWaveCountMult(30) >= 2.9, "W30 countMult should be >= 2.9")',
-          'assert(computeWaveBountyMult(1, 1.0) == 1.0, "W1 bountyMult")',
-          'assert(computeWaveBountyMult(10, 1.0) >= 1.40 and computeWaveBountyMult(10, 1.0) <= 1.50, "W10 bountyMult")',
-          'assert(computeWaveBountyMult(20, 1.0) >= 1.70 and computeWaveBountyMult(20, 1.0) <= 1.90, "W20 bountyMult")',
-          'assert(computeWaveBountyMult(30, 1.0) >= 1.95 and computeWaveBountyMult(30, 1.0) <= 2.25, "W30 bountyMult")',
-          // Standalone Lua uses doubles. Recoil uses single precision, checked by the strategy observer.
-          'local function checkWave(w, bodies, hp)',
-          '  local p, n = buildWavePlan(w), 0',
-          '  for _, entry in ipairs(p.entries) do n = n + entry.count end',
-          '  assert(n == bodies and p.totalHp == hp, "W" .. w .. " baseline changed " .. n .. "/" .. p.totalHp)',
-          'end',
-          'checkWave(30, 48, 16687110)',
-          'checkWave(38, 71, 66017483)',
-          'checkWave(40, 75, 131237062)',
-          'local standard = catalog',
-          'assert(not standard.classicBalance)',
-          'local old40 = buildWavePlan(40)',
-          'local old19, old20, old30 = buildWavePlan(19), buildWavePlan(20), buildWavePlan(30)',
-          'for _, opts in ipairs({{{{td_variant="versus"}}, {{td_difficulty="hard"}}, {{td_difficulty="insane"}}, {{td_creep_pack="all"}}, {{td_domains="standard"}}, {{td_enabled_towers="zzz_td_twr_llt"}}}}) do',
-          '  opts.td_wave_preset = "endless"',
-          '  assert(not catMod.build(opts).classicBalance)',
-          'end',
-          'catalog = catMod.build({{td_wave_preset="endless"}})',
-          'assert(catalog.classicBalance.earlyXp == 1.25)',
-          'assert(buildWavePlan(19).bountyTotal == old19.bountyTotal)',
-          'assert(buildWavePlan(20).bountyTotal < old20.bountyTotal and buildWavePlan(30).bountyTotal < old30.bountyTotal)',
-          'checkWave(30, 48, 16687110)',
-          'local new40 = buildWavePlan(40)',
-          'assert(new40.totalHp < old40.totalHp and math.abs(new40.bountyTotal / old40.bountyTotal - 1) < 0.01)',
-          'assert(new40.entries[1].count == 14 and new40.entries[2].count == 8 and new40.entries[3].count == 58)',
-          'catalog = standard',
-          'local diffBounty = catalog.difficulty.bountyMult',
-          'local cumMetal = catalog.difficulty.startMetal',
-          'local hpByWave, metalByWave = {{}}, {{}}',
-          'for currentWave = 1, 42 do',
-          '  local p = buildWavePlan(currentWave)',
-          '  {m_clr.group(0)}',
-          '  cumMetal = cumMetal + p.bountyTotal + clearBonus',
-          '  hpByWave[currentWave] = p.totalHp',
-          '  metalByWave[currentWave] = cumMetal',
-          'end',
-          'assert(metalByWave[15] >= 11500 and metalByWave[15] <= 15500, "W15 cumMetal out of range: " .. metalByWave[15])',
-          'assert(metalByWave[20] >= 23000 and metalByWave[20] <= 31000, "W20 cumMetal out of range: " .. metalByWave[20])',
-          'assert(metalByWave[25] >= 41000 and metalByWave[25] <= 53000, "W25 cumMetal out of range: " .. metalByWave[25])',
-          'assert(metalByWave[30] >= 68000 and metalByWave[30] <= 86000, "W30 cumMetal out of range: " .. metalByWave[30])',
-          'assert(hpByWave[20] >= 950000 and hpByWave[20] <= 1300000, "W20 HP out of range: " .. hpByWave[20])',
-          'assert(hpByWave[25] >= 2700000 and hpByWave[25] <= 3800000, "W25 HP out of range: " .. hpByWave[25])',
-          'assert(hpByWave[30] >= 13500000 and hpByWave[30] <= 19000000, "W30 HP out of range: " .. hpByWave[30])',
-          'assert(hpByWave[42] < hpByWave[41] * 2.0, "W42 air cliff too steep vs W41: " .. hpByWave[42] .. " vs " .. hpByWave[41])',
-          '"""',
-          ...runLuaScript,
-        ].join('\n'),
-        path.join(TD_PACK_DIR, 'luarules/gadgets/zzz_td_waves.lua'),
-        path.join(TD_PACK_DIR, 'luarules/configs/zzz_td_catalog.lua'),
-      ],
-      { encoding: 'utf8' },
-    );
-    expect(pyCheck).toBe('');
+    runLuaFixture(tdWaves + `
+      local normal = catMod.build({td_difficulty="normal"})
+      normal.wavePreset = {waves=0}
+      start(normal)
+      local buildWavePlan = td.GetWavePlan
+      -- Standalone Lua uses doubles. The strategy observer checks Recoil single precision.
+      assert(buildWavePlan(1).countMult == 1.0, "W1 countMult")
+      assert(buildWavePlan(9).countMult == 1.0, "W9 countMult")
+      assert(buildWavePlan(20).countMult >= 1.8, "W20 countMult should be >= 1.8")
+      assert(buildWavePlan(25).countMult >= 2.3, "W25 countMult should be >= 2.3")
+      assert(buildWavePlan(30).countMult >= 2.9, "W30 countMult should be >= 2.9")
+      assert(buildWavePlan(1).bountyMult == 1.0, "W1 bountyMult")
+      assert(buildWavePlan(10).bountyMult >= 1.40 and buildWavePlan(10).bountyMult <= 1.50, "W10 bountyMult")
+      assert(buildWavePlan(20).bountyMult >= 1.70 and buildWavePlan(20).bountyMult <= 1.90, "W20 bountyMult")
+      assert(buildWavePlan(30).bountyMult >= 1.95 and buildWavePlan(30).bountyMult <= 2.25, "W30 bountyMult")
+      local function checkWave(w, bodies, hp)
+        local p, n = buildWavePlan(w), 0
+        for _, entry in ipairs(p.entries) do n = n + entry.count end
+        assert(n == bodies and p.totalHp == hp, "W" .. w .. " baseline changed " .. n .. "/" .. p.totalHp)
+      end
+      checkWave(30, 48, 16687110)
+      checkWave(38, 71, 66017483)
+      checkWave(40, 75, 131237062)
+      local standard = td.catalog
+      assert(not standard.classicBalance)
+      local old40 = buildWavePlan(40)
+      local old19, old20, old30 = buildWavePlan(19), buildWavePlan(20), buildWavePlan(30)
+      for _, opts in ipairs({{td_variant="versus"}, {td_difficulty="hard"}, {td_difficulty="insane"}, {td_creep_pack="all"}, {td_domains="standard"}, {td_enabled_towers="zzz_td_twr_llt"}}) do
+        opts.td_wave_preset = "endless"
+        assert(not catMod.build(opts).classicBalance)
+      end
+      td.catalog = catMod.build({td_wave_preset="endless"})
+      assert(td.catalog.classicBalance.earlyXp == 1.25)
+      assert(buildWavePlan(19).bountyTotal == old19.bountyTotal)
+      assert(buildWavePlan(20).bountyTotal < old20.bountyTotal and buildWavePlan(30).bountyTotal < old30.bountyTotal)
+      checkWave(30, 48, 16687110)
+      local new40 = buildWavePlan(40)
+      assert(new40.totalHp < old40.totalHp and math.abs(new40.bountyTotal / old40.bountyTotal - 1) < 0.01)
+      assert(new40.entries[1].count == 14 and new40.entries[2].count == 8 and new40.entries[3].count == 58)
+      td.catalog = standard
+      -- Simulate 42 waves of the standard curve without ending at wave 30.
+      local hpByWave, metalByWave = {}, {}
+      for currentWave = 1, 42 do
+        clear(currentWave)
+        hpByWave[currentWave] = hp
+        metalByWave[currentWave] = metal
+      end
+      assert(metalByWave[15] >= 11500 and metalByWave[15] <= 15500, "W15 cumMetal out of range: " .. metalByWave[15])
+      assert(metalByWave[20] >= 23000 and metalByWave[20] <= 31000, "W20 cumMetal out of range: " .. metalByWave[20])
+      assert(metalByWave[25] >= 41000 and metalByWave[25] <= 53000, "W25 cumMetal out of range: " .. metalByWave[25])
+      assert(metalByWave[30] >= 68000 and metalByWave[30] <= 86000, "W30 cumMetal out of range: " .. metalByWave[30])
+      assert(hpByWave[20] >= 950000 and hpByWave[20] <= 1300000, "W20 HP out of range: " .. hpByWave[20])
+      assert(hpByWave[25] >= 2700000 and hpByWave[25] <= 3800000, "W25 HP out of range: " .. hpByWave[25])
+      assert(hpByWave[30] >= 13500000 and hpByWave[30] <= 19000000, "W30 HP out of range: " .. hpByWave[30])
+      assert(hpByWave[42] < hpByWave[41] * 2.0, "W42 air cliff too steep vs W41: " .. hpByWave[42] .. " vs " .. hpByWave[41])
+    `);
   });
 
   it('omits invalid wd.energycost in buildTdTweakDefs and applies rebalanced tower tuning & categories', () => {

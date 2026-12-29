@@ -14,7 +14,9 @@ async function testUpgrade() {
   assert.equal(process.platform, 'linux');
   const sandbox = path.resolve(__dirname, '../../.test-sandbox');
   fs.mkdirSync(sandbox, { recursive: true });
-  const root = fs.mkdtempSync(path.join(sandbox, 'upgrade-'));
+  // Chromium appends a scoped directory and SingletonSocket to TMPDIR. Leave
+  // room for both under Linux's 108-byte socket path limit in nested worktrees.
+  const root = fs.mkdtempSync(path.join(sandbox, 'up-'));
   const cert = path.join(root, 'cert.pem');
   const tlsKey = path.join(root, 'key.pem');
   const profile = path.join(root, 'profile');

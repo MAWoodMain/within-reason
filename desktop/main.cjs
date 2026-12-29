@@ -6,6 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { createHash } = require('node:crypto');
 const { originOf, isTrustedPage, joinUri, localArgs, replayArgs } = require('./lib/policy.cjs');
 const { binaryPath, run } = require('./lib/launcher.cjs');
+const { desktopProducts } = require('./lib/client-compatibility.cjs');
 const { enableBrowserLinks, registered } = require('./lib/protocol.cjs');
 
 const lan = require('./lib/lan.cjs');
@@ -162,7 +163,6 @@ async function connect(input) {
   online = view;
   const contents = view.webContents;
   secure(contents, server);
-  contents.setUserAgent(contents.getUserAgent() + ' WithinReasonDesktop/1');
   const failure = () => {
     if (online === view) showHome('Could not reach the lobby. Check your server address or play offline.');
   };
@@ -176,6 +176,9 @@ async function connect(input) {
   });
   const timeout = setTimeout(failure, 20000);
   try {
+    const info = await run(binary, ['client-info']).catch(() => null);
+    if (online !== view) return;
+    contents.setUserAgent(contents.getUserAgent() + ' ' + desktopProducts(info, bundled.profiles));
     let response = 0;
     contents.once('did-navigate', (_event, _url, code) => { response = code; });
     await contents.loadURL(server);
@@ -248,7 +251,7 @@ async function openSettings(page = 'game') {
 
 async function importSettings(source, target) {
   available();
-  if (!['global','standard','td','rtd','moba','siege','glasswake'].includes(target)) throw Error('Invalid profile.');
+  if (target !== 'global' && !bundled.profiles.some(profile => profile.id === target)) throw Error('Invalid profile.');
   let dir;
   if (source === null) {
     const { canceled, filePaths } = await dialog.showOpenDialog(settingsWindow, {
@@ -276,7 +279,7 @@ function local(channel, handler) {
 
 function bind() {
   local('status', () => ({ origin, defaultOrigin, official: bundled.official, error, registered: registered(app), addresses: lan.addresses(),
-    version: app.getVersion(), ...details() }));
+    version: app.getVersion(), profiles: bundled.profiles, ...details() }));
   local('settings', openSettings);
   local('scope', value => {
     if (value === undefined) return run(binary, ['settings']);

@@ -6,6 +6,12 @@ Website releases check for updates and download them automatically. By default t
 
 Normal pushes build the server with the last approved Desktop. They do not request signing. Before the first archived release, the workflow accepts only the existing beta.96 feed with its pinned digest. Later builds use the highest numbered published desktop-0.2.0-beta.N GitHub prerelease and verify the signature, version, channel URLs, sizes and SHA-256 digests. A failed check stops image publication. No private release key is available to the server job.
 
+### Check the launcher inside Desktop
+
+After packaging on each native runner, run `node desktop/scripts/check-helper.cjs --native` from the repository root with 7-Zip (`7z`) on PATH. The check reads the launcher inside the Linux AppImage or the Windows NSIS installer's nested app-64.7z. Its bytes must match the unpacked helper tested by the runner. The embedded metadata must match the helper's `client-info` output, meet every [managed map minimum](../launcher/internal/launch/map-capabilities.json) and include independent settings profiles. A failure stops the new build before signing. Desktop's release number and the standalone launcher in the server image cannot establish which features the bundled helper supports.
+
+After verifying the signed downloads, the Docker job inspects both helpers without executing them. A newly approved release must pass the same minimums. On ordinary server pushes, a feature gap raises a workflow warning and the verified feed stays available for existing clients. Older helpers may only have a launcher version in their User-Agent string. The warning treats all features without metadata as unconfirmed. Review the missing capabilities and approve a new Desktop when needed. Invalid signatures, digest mismatches or unreadable installer archives still stop publication.
+
 ### Approve a new Desktop
 
 1. Review the intended master commit, including installer contents, workflow edits and [component provenance](DESKTOP_COMPONENTS.md). Check native build tests. Use MFA for GitHub and any signing provider.

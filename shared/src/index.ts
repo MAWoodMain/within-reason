@@ -6,3 +6,4 @@ export * from './waterLavaLogic.js';
 export * from './metrics.js';
 export * from './lastTollMaps.js';
 export * from './campaigns.js';
+export * from './clientCompatibility.js';

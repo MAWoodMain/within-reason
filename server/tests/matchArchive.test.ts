@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   MatchBugReport,
@@ -490,6 +490,138 @@ describe('MatchArchiveService lifecycle & files', () => {
     expect(await service.patchMatch('constructor', { pinned: true })).toBeNull();
     expect(await service.buildMatchBundleZip('hasOwnProperty')).toBeNull();
   });
+});
+
+const archiveSession = {
+  roomId: 'room', roomMode: 'custom', gameMode: 'td',
+  mapName: 'Arena', engineVersion: 'test', gameType: 'TD',
+} as const;
+
+it('recovers pins, missed additions and deletions from match folders with a valid stale index', async () => {
+  const archiveDir = await makeTempDir();
+  const service = new MatchArchiveService({ archiveDir });
+  const indexFile = path.join(archiveDir, 'index.json');
+  const start = (matchId: string) => service.startMatchSession({ ...archiveSession, players: [], matchId });
+  await start('pinned');
+  await start('deleted');
+  const stale = await fs.promises.readFile(indexFile);
+  await service.patchMatch('pinned', { pinned: true });
+  await service.deleteMatch('deleted');
+  await start('added');
+  await fs.promises.writeFile(indexFile, stale);
+  const reopened = new MatchArchiveService({ archiveDir });
+  const { matches } = await reopened.listMatches();
+  expect(matches.map(m => m.matchId).sort()).toEqual(['added', 'pinned']);
+  expect(matches.find(m => m.matchId === 'pinned')?.pinned).toBe(true);
+});
+
+it('persists telemetry per match without rewriting the entire archive index', async () => {
+  const archiveDir = await makeTempDir();
+  const service = new MatchArchiveService({ archiveDir });
+  await service.startMatchSession({ ...archiveSession, players: [], matchId: 'waves' });
+  const indexFile = path.join(archiveDir, 'index.json');
+  const before = await fs.promises.readFile(indexFile);
+  for (const waveReached of [2, 3]) {
+    await service.saveTelemetry('waves', { gameMode: 'td', updatedAt: new Date().toISOString(), waveReached });
+  }
+  expect(await fs.promises.readFile(indexFile)).toEqual(before);
+  const reopened = new MatchArchiveService({ archiveDir });
+  const detail = await reopened.getMatchDetail('waves');
+  expect(detail?.meta.outcome.waveReached).toBe(3);
+  expect(detail?.meta.totalBytes).toEqual((await service.getStorageStats()).usedBytes);
+});
+
+it('keeps concurrent sessions and their telemetry through queued rebuilds and restart', async () => {
+  const archiveDir = await makeTempDir();
+  const service = new MatchArchiveService({ archiveDir, maxBytes: 1 });
+  const start = (matchId: string) => service.startMatchSession({ ...archiveSession, matchId, players: [] });
+  const save = (matchId: string, waveReached: number) => service.saveTelemetry(matchId, {
+    gameMode: 'td', updatedAt: new Date().toISOString(), waveReached,
+  });
+  await Promise.all([start('first'), start('second'), start('finished')]);
+  await Promise.all([
+    save('first', 1), service.rebuildIndex(), save('second', 4),
+    save('first', 3), service.rebuildIndex(),
+    service.finalizeMatch('finished', { outcome: { status: 'completed' } }),
+  ]);
+  expect((await service.listMatches()).matches.map(m => m.matchId).sort()).toEqual(['first', 'second']);
+  const reopened = new MatchArchiveService({ archiveDir });
+  expect((await reopened.historyTelemetry('first'))?.waveReached).toBe(3);
+  expect((await reopened.getMatchDetail('second'))?.telemetry?.waveReached).toBe(4);
+  expect((await reopened.listMatches()).matches.map(m => m.outcome.waveReached).sort()).toEqual([3, 4]);
+});
+
+it('resumes interrupted masks after restart and keeps partial replay copies blocked', async () => {
+  const archiveDir = await makeTempDir();
+  const service = new MatchArchiveService({ archiveDir });
+  for (const matchId of ['interrupted', 'partial']) {
+    await service.startMatchSession({ ...archiveSession, matchId,
+      players: [{ name: 'Example', isSpectator: false }], rawScript: 'Example' });
+    await service.saveTelemetry(matchId, {
+      gameMode: 'td', updatedAt: new Date().toISOString(), waveReached: 4, extra: { user: 'Example' },
+    });
+  }
+  const copy = path.join(archiveDir, 'partial', '.match.sdfz.tmp.123.abcdef123456');
+  await fs.promises.writeFile(copy, 'unfinished');
+  await service.queueAccountMasks(['interrupted', 'partial']);
+  expect(service.maskStatus('interrupted')).toBe('pending');
+  expect(await service.historyTelemetry('interrupted')).toBeNull();
+  const reopened = new MatchArchiveService({ archiveDir });
+  expect(reopened.recoverAccountMasks([])).toEqual(new Set(['partial', 'interrupted']));
+  await reopened.waitForArchiveWrites();
+  await reopened.rebuildIndex();
+  expect(reopened.maskStatus('interrupted')).toBeUndefined();
+  const detail = await reopened.getMatchDetail('interrupted');
+  expect(detail?.meta.identitiesMasked).toBe(true);
+  expect(detail?.telemetry?.waveReached).toBe(4);
+  expect(JSON.stringify(detail)).not.toContain('Example');
+  expect(reopened.maskStatus('partial')).toBe('blocked');
+  expect(await reopened.historyTelemetry('partial')).toBeNull();
+  expect(await reopened.getMatchDetail('partial')).toBeNull();
+  expect(await fs.promises.readFile(copy, 'utf8')).toBe('unfinished');
+});
+
+it('leaves incomplete archive directories untouched when a new session reuses the ID', async () => {
+  const archiveDir = await makeTempDir();
+  const dir = path.join(archiveDir, 'unfinished');
+  await fs.promises.mkdir(dir);
+  await fs.promises.writeFile(path.join(dir, 'meta.json'), '{');
+  const service = new MatchArchiveService({ archiveDir });
+  await expect(service.startMatchSession({ ...archiveSession, matchId: 'unfinished', players: [] }))
+    .rejects.toMatchObject({ code: 'EEXIST' });
+  expect(await fs.promises.readFile(path.join(dir, 'meta.json'), 'utf8')).toBe('{');
+});
+
+it('protects live sessions including the early game-over interval, then evicts after teardown', async () => {
+  const archiveDir = await makeTempDir();
+  const service = new MatchArchiveService({ archiveDir, maxBytes: 1 });
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const outcome = { status: 'completed' } as const;
+  try {
+    for (const matchId of ['pinned', 'active']) {
+      await service.startMatchSession({ ...archiveSession, players: [], matchId });
+    }
+    await service.patchMatch('pinned', { pinned: true });
+    await service.finalizeMatch('pinned', { outcome });
+    expect((await service.listMatches()).total).toBe(2);
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('Over budget'));
+    await service.finalizeMatch('active', { outcome, keepRecording: true });
+    expect((await service.listMatches()).total).toBe(2);
+    await service.finalizeMatch('active', { outcome });
+    expect((await service.listMatches()).matches.map(m => m.matchId)).toEqual(['pinned']);
+  } finally {
+    warning.mockRestore();
+  }
+});
+
+it('allows eviction of interrupted sessions after restart', async () => {
+  const archiveDir = await makeTempDir();
+  const service = new MatchArchiveService({ archiveDir });
+  await service.startMatchSession({ ...archiveSession, players: [], matchId: 'interrupted' });
+  await service.patchMatch('interrupted', { pinned: true });
+  const reopened = new MatchArchiveService({ archiveDir, maxBytes: 1 });
+  await reopened.patchMatch('interrupted', { pinned: false });
+  expect((await reopened.listMatches()).total).toBe(0);
 });
 
 describe('10 GiB FIFO retention eviction & pin protection', () => {

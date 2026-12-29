@@ -1,3 +1,4 @@
+import './create-room.css';
 import {
   LAST_TOLL_CAMPAIGN,
   normalizeSiegeOptions,
@@ -414,7 +415,7 @@ export class CreateRoomView {
         { mode: 'resume', label: 'Resume Replay', badge: '.sdfz' },
       ];
 
-      const activateHostMode = (mode: HostMode, focusTab = false) => {
+      const activateHostMode = (mode: HostMode) => {
         if (this.busy) return;
         const changed = this.hostMode !== mode;
         this.hostMode = mode;
@@ -422,11 +423,10 @@ export class CreateRoomView {
           this.errorMessage = '';
           this.render();
         }
-        if (focusTab) {
-          this.root
-            .querySelector<HTMLButtonElement>(`[data-host-mode-tab="${mode}"]`)
-            ?.focus();
-        }
+        // Rendering replaces the tab that received the click or keystroke.
+        this.root
+          .querySelector<HTMLButtonElement>(`[data-host-mode-tab="${mode}"]`)
+          ?.focus();
       };
 
       tabSpecs.forEach((spec, idx) => {
@@ -447,7 +447,7 @@ export class CreateRoomView {
           el('span', { className: 'host-tab-badge', text: spec.badge }),
         );
         btn.addEventListener('click', () => {
-          activateHostMode(spec.mode, false);
+          activateHostMode(spec.mode);
         });
         btn.addEventListener('keydown', (e) => {
           let nextIdx: number | null = null;
@@ -458,7 +458,7 @@ export class CreateRoomView {
           else if (e.key === 'End') nextIdx = tabSpecs.length - 1;
           if (nextIdx !== null) {
             e.preventDefault();
-            activateHostMode(tabSpecs[nextIdx].mode, true);
+            activateHostMode(tabSpecs[nextIdx].mode);
           }
         });
         hostModeTabs.append(btn);
@@ -1199,6 +1199,7 @@ export class CreateRoomView {
         this.tdWavePreset = skyfair ? 'quick_15' : 'standard_30';
         this.tdDifficulty = 'normal';
         this.render();
+        this.root.querySelector<HTMLButtonElement>('.td-pack-choice.is-active')?.focus();
       });
       packs.append(button);
     }

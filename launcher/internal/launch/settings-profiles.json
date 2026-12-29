@@ -1,0 +1,10 @@
+[
+  { "id": "standard", "label": "Regular" },
+  { "id": "td", "label": "Tower Defense", "pack": "tower-defense" },
+  { "id": "rtd", "label": "Reverse Tower Defense", "pack": "reverse-td" },
+  { "id": "moba", "label": "MOBA", "pack": "moba-rift" },
+  { "id": "siege", "label": "Hell Raptors", "pack": "raptor-siege" },
+  { "id": "glasswake", "label": "Glasswake", "pack": "glasswake" },
+  { "id": "scav", "label": "Scavenger Siege", "pack": "scavenger-siege", "inheritRegular": true },
+  { "id": "lasttoll", "label": "The Forty-First Answer", "pack": "lasttoll", "inheritRegular": true }
+]

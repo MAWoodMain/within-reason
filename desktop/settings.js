@@ -151,6 +151,7 @@ action('import', () => copySettings($('bar').value));
 action('browse', () => copySettings(null));
 api.onChange(update);
 api.status().then(initial => {
+  $('target').replaceChildren(...initial.profiles.map(({id, label}) => new Option(label, id)));
   $('installed').textContent = 'Installed version · ' + initial.version;
   registration(initial.registered);
   update(initial);

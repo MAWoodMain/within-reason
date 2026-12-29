@@ -59,6 +59,9 @@ it('counts each crew once, includes live stops and separates crew sizes without 
   start('next', 2, '2');
   service.finish('next', now, 100, defeat, snapshot({ stageSeconds: [], completedStages: 0, failure: 'resigned' }));
 
+  const matches = q.detail({}, 'Private player')?.matches;
+  expect(matches?.find(row => row.matchId === 'next')?.settings).toContain('Mission 2');
+  expect(matches?.find(row => row.matchId === 'private-match')?.settings).toContain('Mission 1');
   const stats = q.overview({}).campaigns;
   expect(stats).toHaveLength(3);
   expect(stats[0]).toEqual({

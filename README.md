@@ -42,7 +42,7 @@
 ---
 
 > [!IMPORTANT]
-> **Zero client tampering:** Friends never install custom BAR builds or modify their game directory. The lightweight `within-reason` launcher downloads missing maps and server-composed `.sdz` mutators into an isolated cache and launches their **100% stock Beyond All Reason** binary straight into the match.
+> **Zero client tampering:** Friends never install custom BAR builds or modify their game directory. Desktop and the optional lightweight launcher download missing maps and match content into an isolated cache and launch **stock Beyond All Reason**.
 
 ---
 
@@ -91,7 +91,8 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **💬 [In-game reports](#in-game-reports)** | Send feedback from the battlefield with match context attached. |
 | **🏠 [Self-hosted lobbies](#custom-multiplayer-lobby)** | Let several groups prepare games at once and run matches in parallel when server slots are available. |
 | **🚀 [Browser launch](#join-a-match)** | Launch or rejoin from a web lobby. The launcher fetches missing maps and custom match content in an isolated cache. |
-| **🖥️ [Desktop profiles](#desktop-beta)** | Keep separate game settings for modes such as Tower Defense and MOBA. |
+| **🔔 [Desktop compatibility](docs/DESKTOP.md#game-settings-and-compatibility)** | See which features need an update when you connect to the lobby. |
+| **🖥️ [Desktop profiles](#desktop-beta)** | Save settings separately for each mode, including Scavenger Siege and The Forty-First Answer, in an updated Desktop build. |
 
 ---
 
@@ -172,7 +173,7 @@ Choose **Create lobby** and select a mode. You can start alone or invite friends
 
 Forty workers report for duty. The bell sounds and a forty-first suit steps off the rack. Nobody is inside. Follow Deacon Mara Venn and the [Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md) through nine missions to find out where it’s going.
 
-1. Update to [launcher](#join-a-match) **0.5.0 or later** on each player’s computer. Desktop needs a release that bundles this launcher. Until that release is available, use the updated standalone launcher.
+1. Update to [launcher](#join-a-match) **0.5.0 or later** on each player’s computer. Desktop needs a release that bundles this launcher. Until that release is available, use the [updated lightweight launcher](#optional-lightweight-launcher) if your server offers it.
 2. Choose **Create lobby → Last Toll**. Under **Mission**, start with **01 · Present**. The briefing shows the opening order, terrain and map download size. Each mission fixes the map, starting positions, faction and enemies.
 3. Launch solo or invite one friend. Each player commands a High Cantor and builds a separate base. Either player can advance the shared objectives. Keep at least one High Cantor alive.
 4. Each mission is a separate match. On servers with accounts, victory unlocks the next mission for each commander connected at victory. Back in the lobby, choose a **Mission** the host and all commanders have unlocked. Spectators can watch any chapter without earning progress.
@@ -387,11 +388,13 @@ With BAR and Rifted_V2 installed, run `npm run verify:moba` to exercise every cl
 
 ## 🏗 Architecture
 
+See the [contributor guide to the codebase](docs/ARCHITECTURE.md) to follow a lobby change through the server, game engine and clients.
+
 ```mermaid
 flowchart LR
     subgraph Clients["Players (Windows & Linux)"]
         Browser["Web Browser\nLobby UI + Live WS"]
-        Launcher["within-reason Launcher (Go)\nwithin-reason:// URI Handler\nIsolated Map & .sdz Cache"]
+        Launcher["Desktop or lightweight launcher (Go helper)\nwithin-reason:// URI Handler\nIsolated Map & .sdz Cache"]
         StockBAR["100% Stock BAR Client\n(Original install read-only)"]
     end
 
@@ -542,9 +545,13 @@ SMTP sends a dummy code to the specified inbox. Resend always uses its simulator
 
 ## 💻 Player Setup (Windows & Linux)
 
-Open the room invite, sign in by email and enter the room passcode if prompted. Choose [Desktop](docs/DESKTOP.md) or use the lightweight launcher with an existing BAR installation. Start Desktop once to enable browser launches automatically and remove the standard lightweight launcher. For browser play without Desktop, open **Launcher** in the lobby and follow the steps for your platform once.
+Open your room invite, sign in by email and enter the room passcode if prompted. Install [Within Reason Desktop](docs/DESKTOP.md) and start it once. Choose an [engine](docs/DESKTOP.md#choose-an-engine) and use the same server as the invite. Desktop handles browser launches and removes the standard lightweight launcher after registering successfully. If the lobby reports a missing Desktop feature, check [Settings → Desktop → Updates](docs/DESKTOP.md#game-settings-and-compatibility). You can still [join matches](#join-a-match) in supported modes while you wait for an update.
 
-### Windows
+### Optional lightweight launcher
+
+If you already have BAR and want to play from a browser without Desktop, look for **Launcher** in the lobby. This option is [hidden by default](docs/DESKTOP.md#website-downloads). If your server offers it, follow the Windows or Linux steps below.
+
+#### Windows
 
 Download `within-reason-launcher-windows-amd64.exe` and double-click it to install and register the link handler for your account. To check a custom BAR path from the download folder, use PowerShell.
 
@@ -553,7 +560,7 @@ Download `within-reason-launcher-windows-amd64.exe` and double-click it to insta
 .\within-reason-launcher-windows-amd64.exe check 2026.09.03
 ```
 
-### Linux
+#### Linux
 
 Download `within-reason-launcher-linux-amd64`. In the download directory, run the installer and optionally check engine detection.
 
@@ -584,6 +591,8 @@ Press **F9** during a custom match to report a bug, balance issue, interface pro
 
 ## 🧪 Automated Tests
 
+Start with `npm ci` at the repository root. See [local checks](docs/ARCHITECTURE.md#local-checks) for prerequisites and focused suites. Desktop has its [own dependencies and tests](docs/DESKTOP.md#build-and-run-the-beta).
+
 ```bash
 # TypeScript build + Vitest suite (live engine checks depend on local prerequisites)
 npm run build && npm test
@@ -603,6 +612,7 @@ npm run verify:telemetry
 
 | Guide | Description |
 | :--- | :--- |
+| **[Architecture and local checks](docs/ARCHITECTURE.md)** | Find where a lobby action is handled and which tests cover it. |
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
 | **[The Forty-First Answer](docs/ORDER_CAMPAIGN.md)** | Read the full plot, [mission scripts](docs/ORDER_CAMPAIGN_MISSIONS.md) and [battlefield designs](docs/ORDER_CAMPAIGN_PRODUCTION.md). Contains spoilers. |
 | **[Testing faction balance](docs/NORMAL_FACTION_BALANCE.md)** | Compare custom and stock armies in mirrored Standard openings, combat trials and scripted matches. |
@@ -622,7 +632,7 @@ npm run verify:telemetry
 
 ## Desktop beta
 
-Open **Settings → Game settings** to use one profile for every match or separate profiles for different modes. For example, change your Tower Defense settings without affecting Standard games. You can also copy your existing BAR settings into a profile.
+Open **Settings → Game settings** to share one profile across matches or save settings separately by mode. You can also copy existing BAR settings into a profile. In [updated builds](docs/DESKTOP.md#game-settings-and-compatibility), Scavenger Siege and The Forty-First Answer start from your Regular settings and save changes separately.
 
 We recommend a separate Within Reason engine for advanced features. Desktop can install it directly, detect your existing BAR engines or use a folder you choose. The lightweight browser launcher remains supported.
 

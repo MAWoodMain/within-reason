@@ -2,6 +2,7 @@ package launch
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"os"
@@ -76,20 +77,41 @@ func saveSettingsFile(name string, data []byte) error {
 	return os.Rename(f.Name(), filepath.Join(root, name))
 }
 
+// Desktop packages this same catalog for its settings import menu.
+//
+//go:embed settings-profiles.json
+var profileCatalog []byte
+
+type modeProfile struct {
+	ID             string
+	Pack           string
+	InheritRegular bool
+}
+
+var modeProfiles []modeProfile
+
+func init() {
+	if err := json.Unmarshal(profileCatalog, &modeProfiles); err != nil {
+		panic(err)
+	}
+}
+
+func findProfile(id string) (modeProfile, bool) {
+	for _, profile := range modeProfiles {
+		if profile.ID == id {
+			return profile, true
+		}
+	}
+	return modeProfile{}, false
+}
+
 func (p LaunchPayload) settingsMode() string {
 	for _, m := range p.Mutators {
 		id, _, _ := strings.Cut(m.ID, "-plus-")
-		switch id {
-		case "reverse-td":
-			return "rtd"
-		case "tower-defense":
-			return "td"
-		case "raptor-siege":
-			return "siege"
-		case "glasswake":
-			return "glasswake"
-		case "moba-rift":
-			return "moba"
+		for _, profile := range modeProfiles {
+			if id != "" && profile.Pack == id {
+				return profile.ID
+			}
 		}
 	}
 	return "standard"
@@ -128,9 +150,7 @@ func (files gameSettings) save(profile string) error {
 }
 
 func ImportSettings(dir, profile string) error {
-	switch profile {
-	case "global", "standard", "td", "rtd", "moba", "siege", "glasswake":
-	default:
+	if _, ok := findProfile(profile); profile != "global" && !ok {
 		return errors.New("invalid destination profile")
 	}
 	files, err := readGameSettings(dir, gameFiles...)
@@ -235,13 +255,20 @@ func prepareSettings(install detect.BarInstall, dir, mode string, offline bool) 
 		return nil, err
 	}
 	profile := scope
+	inheritRegular := false
 	if scope == "mode" {
 		profile = "standard"
-		if mode == "td" || mode == "rtd" || mode == "moba" || mode == "siege" || mode == "glasswake" {
-			profile = mode
+		if selected, ok := findProfile(mode); ok {
+			profile = selected.ID
+			inheritRegular = selected.InheritRegular
 		}
 	}
 	files, err := loadProfile(profile)
+	// Modes that previously shared Regular start with the player's existing
+	// preferences, then save independently after their first clean exit.
+	if err == nil && files == nil && inheritRegular {
+		files, err = loadProfile("standard")
+	}
 	if err != nil {
 		return nil, err
 	}

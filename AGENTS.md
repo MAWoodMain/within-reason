@@ -60,9 +60,9 @@ Read [the faction integration guide](docs/CUSTOM_FACTION_AGENT_GUIDE.md) before 
 
 > **Read [`docs/CUSTOM_UNIT_AGENT_GUIDE.md`](docs/CUSTOM_UNIT_AGENT_GUIDE.md) first.**
 
-Contributing a new custom unit or building is designed to be **zero-conflict**:
+Use the following workflow for standalone units and buildings.
 - Add **one self-contained folder** under `mutators/units/<unit_id>/` (with `unit.json` and standard BAR VFS subfolders).
-- **Prepend the required player changelog entry.** Standalone units need no manual registration. `MutatorService`, the Custom Units Manager UI, tests, Docker builds, and CI auto-discover everything under `mutators/units/`.
+- The server discovers standalone units automatically. [Refresh the Field guide snapshot](docs/FIELD_GUIDE.md#refresh-the-catalog), add field notes and prepend the player changelog entry.
 - Validate before opening a merge request:
   ```bash
   npm run validate:units -- <unit_id>
@@ -105,7 +105,7 @@ Every new game mode needs its own cover in **Create Lobby**. Include it in the s
 
 ## Documentation checklist
 
-- [ ] **For every addition or change**, review the [README](README.md) navigation, [game modes](README.md#-eight-ways-to-play) and [special features](README.md#special-features) tables, linked player instructions, relevant guides under `docs/` and [handoff notes](HANDOFF.md). Update affected entries before handoff. Give each new mode or feature an emoji, a linked name and a short description of what players can do. Keep the mode count and heading links in sync, check that links and images resolve, and prepend the [player changelog](CHANGELOG.md) entry for player-visible changes.
+- [ ] **For every addition or change**, review the [README](README.md) navigation, [game modes](README.md#-nine-ways-to-play) and [special features](README.md#special-features) tables, linked player instructions, relevant guides under `docs/` and [handoff notes](HANDOFF.md). Update affected entries before handoff. Give each new mode or feature an emoji, a linked name and a short description of what players can do. Keep the mode count and heading links in sync, check that links and images resolve, and prepend the [player changelog](CHANGELOG.md) entry for player-visible changes.
 
 ## Updating the Player Changelog (`CHANGELOG.md`)
 
@@ -134,14 +134,17 @@ The home page **What's New** panel renders directly from repo-root [`CHANGELOG.m
 | `mutators/features/telemetry/` | Universal in-game bug reporter widget (`gui_wr_bug_report.lua`) & passive telemetry gadget (`zzz_wr_telemetry.lua`), auto-injected into all custom matches |
 | `mutators/tower-defense/` | Co-op and Versus Tower Defense game mode (`pack.json`, sculpted arena, wave/tower/ability gadgets, clean-mode HUD) |
 | `mutators/moba-rift/` | Full 5v5 MOBA game mode (`pack.json` with `kind: "mode"`) |
-| `shared/src/types.ts` | Shared REST, WebSocket, room state, Tier Start, custom unit, archive, telemetry, and Admin API contracts |
+| [Architecture guide](docs/ARCHITECTURE.md) | Where to change lobby behavior, match startup, game content and client settings |
+| `shared/src/gameModes.ts` | Mode IDs, faction registry, lobby capabilities and custom unit eligibility |
+| `shared/src/contracts/` | REST, WebSocket, lobby, launch and archive contracts re-exported by `shared/src/types.ts` |
 | `server/src/archive/` | `MatchArchiveService` (10 GiB rolling archive, redaction, `.zip` bundles, analytics) & `/api/admin/*` + interview routes (`adminRoutes.ts`) |
 | `server/src/orchestrator/` | `MatchRunner`, `AutohostUdpServer` (`GAME_LUAMSG`), `MatchReportingSession`, and `scriptGenerator.ts` |
 | `server/src/mutators/` | `MutatorService`, unit validator (`unitValidator.ts`), CLI validators, deterministic `.sdz` builder |
 | `CHANGELOG.md` | Player-facing home page changelog (`## YYYY-MM-DD HH:MM UTC — Title`), bundled into web UI and format-tested by Vitest |
 | `web/src/changelog.ts` | Pure Markdown changelog parser, validator, bundled loader, and local minute-precision timestamp formatter |
 | `web/src/components/ChangelogPanel.ts` | Home page **What's New** `<aside>` panel rendered beside Active Lobbies in `RoomBrowserView` |
-| `web/src/components/ModOptionsPanel.ts` | Custom Units Manager modal, Tier Start controls, mode filtering, per-unit options drawer |
+| `web/src/components/ModOptionsPanel.ts` | Lobby settings and Tier Start controls |
+| `web/src/features/lobby/settings/CustomUnitsPanel.ts` | Custom Units Manager, faction toggles and per-unit options |
 | `web/src/components/AdminPortal.ts` | `/admin` (`#admin`) Match Archive & Telemetry Portal UI |
 | `web/src/components/PostGameInterview.ts` | Optional, dismissible post-game lobby feedback card |
 | `scripts/fetch-match-report.mjs` | Zero-popup Bearer-token CLI for restricted diagnostics (`npm run fetch:matches`) |
@@ -158,7 +161,7 @@ The home page **What's New** panel renders directly from repo-root [`CHANGELOG.m
 ### Common Commands
 
 ```bash
-npm install                              # Install workspace dependencies
+npm ci                                   # Install locked workspace dependencies
 npm run build                            # Build shared, server, and web UI
 npm run typecheck                        # Full TypeScript typecheck
 npm run validate:units                   # Validate all custom units & buildings
@@ -168,5 +171,6 @@ npm run verify:unit -- <unit_id>         # Optional local headless Recoil engine
 npm run verify:tier-start                # Optional local headless Recoil + BARb Tier Start verifier
 npm run verify:td                        # Optional local headless Recoil TD mechanics/UI/balance/telemetry verifier
 npm run verify:telemetry                 # Optional local live Recoil E2E telemetry & bundle.zip verifier
-npm test                                 # Run full Vitest suite (shared, server, web)
+npm run test:scripts                     # Test simulation and verifier helpers
+npm test                                 # Build shared/server and run Vitest
 ```

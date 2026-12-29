@@ -1,0 +1,239 @@
+/* Collapsible Launcher Download Box */
+.launcher-download-box {
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+
+.launcher-download-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.launcher-download-summary::before {
+  content: '▸';
+  display: inline-block;
+  font-size: 0.9em;
+  color: var(--accent);
+  transition: transform 0.15s ease;
+}
+
+.launcher-download-box[open] > .launcher-download-summary::before {
+  transform: rotate(90deg);
+}
+
+.launcher-download-summary:hover {
+  color: var(--accent);
+}
+
+.launcher-download-body {
+  padding: 0.65rem 0.8rem 0.8rem;
+  border-block-start: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.launcher-download-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.launcher-cmd-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* Embedded Host Console Launcher Panel */
+.launcher-download-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  border-block-start: 2px solid var(--accent);
+}
+
+.launcher-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.launcher-panel-badge {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  padding: 0.18rem 0.55rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  color: var(--text-muted);
+}
+
+.launcher-download-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.launcher-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent);
+  background: rgba(7, 10, 15, 0.72);
+}
+
+.launcher-guide-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.launcher-guide-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.launcher-guide-text {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: #dbe6f5;
+}
+
+.launcher-guide-steps {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: #dbe6f5;
+}
+
+.launcher-guide-steps li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.launcher-source-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding-block-start: 0.35rem;
+  border-block-start: 1px solid rgba(36, 48, 68, 0.7);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.launcher-source-label {
+  font-family: var(--font-display);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.launcher-source-link {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: #7dd3fc;
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.launcher-source-link:hover,
+.launcher-source-link:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.launcher-help-modal {
+  width: min(640px, 100%);
+  max-height: min(88vh, 760px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  border-block-start: 2px solid var(--accent);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.launcher-help-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.launcher-help-modal-close {
+  min-inline-size: 30px;
+  min-block-size: 30px;
+  padding: 0.1rem 0.45rem;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.launcher-help-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.launcher-unlock-notice {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(242, 169, 0, 0.45);
+  background: var(--warn-bg);
+  color: #fde68a;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.launcher-help-notice {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.launcher-help-notice.tone-warning {
+  border: 1px solid rgba(242, 169, 0, 0.6);
+  background: var(--warn-bg);
+  color: #fde68a;
+}
+
+.launcher-help-notice.tone-info {
+  border: 1px solid var(--armada-border);
+  background: var(--armada-tint);
+  color: #bae6fd;
+}

@@ -1,4 +1,4 @@
-import { LAST_TOLL_MAX_PLAYERS, LAST_TOLL_MISSIONS, LAST_TOLL_TITLES, type CustomGameMode } from './types.js';
+import { LAST_TOLL_MAX_PLAYERS, LAST_TOLL_MISSIONS, LAST_TOLL_TITLES, type CustomGameMode } from './gameModes.js';
 
 /** Keep published mission IDs in order. A new story or a reordered arc needs a new id. */
 export interface CampaignDefinition {

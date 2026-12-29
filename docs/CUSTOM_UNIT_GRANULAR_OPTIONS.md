@@ -4,7 +4,7 @@ Use the [contributor guide](CUSTOM_UNIT_AGENT_GUIDE.md) for the manifest schema 
 
 ## From the lobby to the engine
 
-1. [ModOptionsPanel](../web/src/components/ModOptionsPanel.ts) displays the mode’s selectable units. The lobby stores selected IDs in `enabledCustomUnits` and option values in `modOptions`. Both fields are part of the [preset and lobby contracts](../shared/src/types.ts).
+1. [CustomUnitsPanel](../web/src/features/lobby/settings/CustomUnitsPanel.ts) displays the mode’s selectable units. The lobby stores selected IDs in `enabledCustomUnits` and option values in `modOptions`. Both fields are part of the [preset](../shared/src/contracts/catalog.ts) and [lobby](../shared/src/contracts/lobby.ts) contracts.
 2. [MutatorService](../server/src/mutators/mutatorService.ts) validates the selection and composes the [match archive](CUSTOM_UNITS_NOTES.md). Changing the selected units can change the archive. Adjusting only an option value leaves its bytes and SHA-256 unchanged.
 3. The match script carries each setting under `barcu_<unitId>_<key>`. Lua reads it through `Spring.GetModOptions()`. A cached archive can therefore serve matches with different balance settings.
 
@@ -20,4 +20,4 @@ The generated `zzz_mutator_buildoptions.lua` gadget registers enabled groups thr
 
 ## Verification
 
-Run `npm run validate:units -- zzz_test_prism_tank` and `npm test -- server/tests/mutatorService.test.ts` from the repository root. With local BAR content installed, use `npm run verify:unit -- zzz_test_prism_tank --require-engine` to check spawning, health scaling and build options in Recoil.
+Run `npm run validate:units -- zzz_test_prism_tank` and `npm test -- server/tests/mutatorService.units.test.ts` from the repository root. With local BAR content installed, use `npm run verify:unit -- zzz_test_prism_tank --require-engine` to check spawning, health scaling and build options in Recoil.

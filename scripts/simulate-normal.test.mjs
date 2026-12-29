@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readArena, simulate } from './simulate-normal.mjs';
+import { campaignPairs } from './simulation/matchups.mjs';
 
 const names = ['order', 'dust', 'armada', 'cortex', 'legion'];
 const formations = 'wheel foot line brawler husher flame escort armor armor_mix shock augur platoon assault lance tank_hunter heavy_mix';
@@ -101,4 +102,20 @@ test('Union-only runs require both directions of every matchup and exclude stock
   assert.throws(() => readArena([...lines, ...fixture(0, 0)].join('\n')), /pairing/);
   assert.throws(() => readArena(lines.filter(line => !line.includes('b=order')).join('\n')), /pairing/);
   assert.throws(() => readArena(lines.slice(1).join('\n')), /mirror/);
+});
+
+test('campaign filters preserve stock controls and require explicit challenger pairings', () => {
+  assert.deepEqual(campaignPairs(), [
+    ['dust', 'armada'], ['dust', 'cortex'], ['dust', 'legion'],
+    ['order', 'armada'], ['order', 'cortex'], ['order', 'legion'],
+    ['armada', 'cortex'], ['armada', 'legion'], ['cortex', 'legion'],
+  ]);
+  assert.deepEqual(campaignPairs('cortex'), [['cortex', 'legion']]);
+  assert.deepEqual(campaignPairs('dust', 'cortex'), [['dust', 'cortex']]);
+  for (const challenger of ['union', 'pelagic']) {
+    assert.deepEqual(campaignPairs(challenger).map(([, away]) => away),
+      ['dust', 'order', 'armada', 'cortex', 'legion']);
+    assert.deepEqual(campaignPairs(challenger, challenger), []);
+  }
+  assert.deepEqual(campaignPairs('union', 'pelagic'), [['union', 'pelagic']]);
 });

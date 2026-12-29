@@ -14,19 +14,11 @@ import re
 import struct
 from pathlib import Path
 
+from rapid_package import rapid_files
+
 ROOT = Path(__file__).resolve().parents[1]
 UNITS = ROOT / "mutators/units"
 TD = ROOT / "mutators/tower-defense"
-
-
-def rapid_files(package):
-    pool = package.parent.parent / "pool"
-    with gzip.open(package) as f:
-        while size := f.read(1):
-            path = f.read(size[0]).decode()
-            digest = f.read(16).hex()
-            f.read(8)  # CRC and uncompressed size
-            yield path, pool / digest[:2] / (digest[2:] + ".gz")
 
 
 def run_lua(program):
@@ -63,7 +55,10 @@ def definitions(stock):
         sources["weapons/unit_explosions.lua"] = f.read()
     for pattern in ("*/units/*.lua", "*/gamedata/*.lua"):
         for path in sorted(UNITS.glob(pattern)):
-            sources[path.relative_to(path.parents[1]).as_posix()] = path.read_text()
+            name = path.relative_to(path.parents[1]).as_posix()
+            if name in sources:
+                raise ValueError(f"Duplicate Lua source: {name}")
+            sources[name] = path.read_text()
     # Keep source text quoted. Include evaluates it with a data-only environment.
     prelude = "local sources = {}\n" + "".join(
         f"sources[{json.dumps(k)}] = {json.dumps(v, ensure_ascii=False)}\n"
@@ -174,11 +169,19 @@ def sounds_for(key, unit, audio, banks):
 
 
 def model_for(path, assets):
+    # The web viewer only decodes S3O. Other Recoil models use their build picture.
+    if path.suffix.lower() != ".s3o":
+        return None
     data = path.read_bytes()
+    if len(data) < 52 or data[:12] != b"Spring unit\0" or struct.unpack_from("<I", data, 12)[0] != 0:
+        raise ValueError(f"Expected an S3O v0 model: {path}")
     model = {"url": local_url(path)}
     for field, offset in zip(("texture", "secondary"), struct.unpack_from("<II", data, 44)):
         if offset:
-            texture = data[offset:data.index(0, offset)].decode().lower()
+            end = data.find(0, offset)
+            if offset < 52 or end <= offset:
+                raise ValueError(f"Invalid S3O {field} offset in {path}")
+            texture = data[offset:end].decode().lower()
             model[field] = local_url(assets["unittextures/" + texture])
     return model
 
@@ -243,13 +246,34 @@ def catalog(stock):
             entry.update(tdCost=td.get("cost"), bounty=td.get("bounty"), livesCost=td.get("livesCost"))
         else:
             entry.update(metal=unit["metalcost"], energy=unit["energycost"], buildTime=unit["buildtime"])
-        yield {k: v for k, v in entry.items() if v is not None}
+        pack = assets[unit["atlasSource"].lower()].parents[1].name
+        yield pack, {k: v for k, v in entry.items() if v is not None}
+
+
+def write_snapshots(entries, output):
+    packs = {p.parent.name: [] for p in UNITS.glob("*/unit.json")}
+    for pack, row in entries:
+        packs[pack].append(row)
+    for pack, rows in packs.items():
+        if not any(row["id"] == pack for row in rows):
+            raise ValueError(f"Missing primary unit for {pack}")
+
+    output.mkdir(parents=True, exist_ok=True)
+    for pack, rows in sorted(packs.items()):
+        path = output / f"{pack}.json"
+        rows.sort(key=lambda row: row["id"])
+        data = "[\n" + ",\n".join("  " + json.dumps(row, ensure_ascii=False) for row in rows) + "\n]\n"
+        if not path.exists() or path.read_text(encoding="utf-8") != data:
+            path.write_text(data, encoding="utf-8")
+    for path in output.glob("zzz_*.json"):
+        if path.stem not in packs:
+            path.unlink()
+    return len(packs)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
-    data = list(catalog(dict(rapid_files(parser.parse_args().package))))
-    output = ROOT / "web/src/atlas/custom.json"
-    output.write_text("[\n" + ",\n".join("  " + json.dumps(row, ensure_ascii=False) for row in data) + "\n]\n")
-    print(f"Wrote {len(data)} entries to {output.name}")
+    stock = dict(rapid_files(parser.parse_args().package))
+    count = write_snapshots(catalog(stock), ROOT / "web/src/atlas/custom")
+    print(f"Exported {count} custom packs")

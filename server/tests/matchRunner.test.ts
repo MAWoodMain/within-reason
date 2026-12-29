@@ -24,27 +24,18 @@ import {
 } from '../src/orchestrator/matchRunner.js';
 import { RoomManager } from '../src/rooms/roomManager.js';
 
+import { hasReplayFixture, loadSandboxFixture, testSandbox } from './fixtures/replay.js';
+
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 const BAR_DATA_DIR = path.join(os.homedir(), '.var/app/info.beyondallreason.bar/data');
-const SOURCE_FIXTURE = path.join(
-  BAR_DATA_DIR,
-  'demos',
-  '2026-12-17_21-32-57-555_Kings Assault v1.3_2026.09.03.sdfz',
-);
-const SANDBOX_FIXTURE = path.join(
-  REPO_ROOT,
-  '.test-sandbox',
-  'fixtures',
-  'kings_assault_2026.09.03.sdfz',
-);
-const PATCHED_DEDICATED = path.join(
+const PATCHED_DEDICATED = process.env.BAR_DEDICATED_BIN || path.join(
   REPO_ROOT,
   'engine-patch',
   'build',
   'spring-dedicated',
 );
 const HAS_LOCAL_RESUME_ENV =
-  (fs.existsSync(SANDBOX_FIXTURE) || fs.existsSync(SOURCE_FIXTURE)) &&
+  hasReplayFixture &&
   fs.existsSync(BAR_DATA_DIR) &&
   fs.existsSync(PATCHED_DEDICATED);
 
@@ -108,14 +99,6 @@ function buildSyntheticResumeSdfz(totalFrames = 2400): Buffer {
   return zlib.gzipSync(Buffer.concat([header, scriptBuf, streamBuf]));
 }
 
-function loadSandboxFixture(): Buffer {
-  if (!fs.existsSync(SANDBOX_FIXTURE)) {
-    fs.mkdirSync(path.dirname(SANDBOX_FIXTURE), { recursive: true });
-    fs.copyFileSync(SOURCE_FIXTURE, SANDBOX_FIXTURE);
-  }
-  return fs.readFileSync(SANDBOX_FIXTURE);
-}
-
 async function pickFreeUdpPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const sock = dgram.createSocket('udp4');
@@ -139,7 +122,6 @@ function snapshotBarMtimes(): Record<string, number> {
     path.join(BAR_DATA_DIR, 'engine', 'recoil_2026.09.03'),
     path.join(BAR_DATA_DIR, 'springsettings.cfg'),
     path.join(BAR_DATA_DIR, 'infolog.txt'),
-    SOURCE_FIXTURE,
   ];
   const snap: Record<string, number> = {};
   for (const p of targets) {
@@ -327,7 +309,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
       expect(humanSlot.password).toBeTruthy();
 
       const tempBaseDir = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'within-reason-match-test-'),
+        path.join(testSandbox, 'within-reason-match-test-'),
       );
       cleanups.push(async () => {
         fs.rmSync(tempBaseDir, { recursive: true, force: true });
@@ -335,6 +317,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
 
       const runner = new MatchRunner({
         barDataDir: BAR_DATA_DIR,
+        dedicatedBin: PATCHED_DEDICATED,
         tempBaseDir,
         startupTimeoutMs: 25_000,
       });
@@ -403,7 +386,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
       );
       humanProc = spawn(
         headlessBin,
-        ['--isolation-dir', humanDir, '--nocolor', scriptPath],
+        ['--isolation-dir', humanDir, '--write-dir', humanDir, '--nocolor', scriptPath],
         { cwd: humanDir, stdio: ['ignore', 'ignore', 'ignore'] },
       );
 
@@ -480,7 +463,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
       const demoBuffer = loadSandboxFixture();
       const hostPort = await pickFreeUdpPort();
       const tempBaseDir = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'within-reason-server-runner-'),
+        path.join(testSandbox, 'within-reason-server-runner-'),
       );
       cleanups.push(async () => {
         fs.rmSync(tempBaseDir, { recursive: true, force: true });
@@ -491,6 +474,7 @@ describe('MatchRunner & server orchestrator wiring', () => {
         hostPort,
         matchRunnerOptions: {
           barDataDir: BAR_DATA_DIR,
+          dedicatedBin: PATCHED_DEDICATED,
           tempBaseDir,
           startupTimeoutMs: 20_000,
         },
