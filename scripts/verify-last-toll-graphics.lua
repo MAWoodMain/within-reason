@@ -37,7 +37,7 @@ local function shot(label)
     Spring.SendCommands("screenshot png")
 end
 
--- Recoil stops advancing the game clock at GameOver. Let LuaUI draw the
+-- The game clock can stop after GameOver. Let LuaUI draw the
 -- results, capture the button, then use its actual hit test and click handler.
 local gameOver, capturedAt, clickedAt
 function widget:GameOver()

@@ -176,7 +176,7 @@ Forty workers report for duty. The bell sounds and a forty-first suit steps off 
 1. Update to [launcher](#join-a-match) **0.5.0 or later** on each player’s computer. Desktop needs a release that bundles this launcher. Until that release is available, use the [updated lightweight launcher](#optional-lightweight-launcher) if your server offers it.
 2. Choose **Create lobby → Last Toll**. Under **Mission**, start with **01 · Present**. The briefing shows the opening order, terrain and map download size. Each mission fixes the map, starting positions, faction and enemies.
 3. Launch solo or invite one friend. Each player commands a High Cantor and builds a separate base. Either player can advance the shared objectives. Keep at least one High Cantor alive.
-4. Each mission is a separate match. On servers with accounts, victory unlocks the next mission for each commander connected at victory. Back in the lobby, choose a **Mission** the host and all commanders have unlocked. Spectators can watch any chapter without earning progress.
+4. Each mission is a separate match. On servers with accounts, victory unlocks the next mission for each commander connected at victory. After the closing scene, select **Return to lobby**. Choose a **Mission** the host and all commanders have unlocked. Spectators can watch any chapter without earning progress.
 
 [Progress](docs/ORDER_OF_THE_LAST_TOLL.md#unlocking-missions) stays with your account on that server. Wins from before progress tracking began don’t count. Servers without accounts keep all nine missions open.
 
@@ -614,7 +614,7 @@ npm run verify:telemetry
 | :--- | :--- |
 | **[Architecture and local checks](docs/ARCHITECTURE.md)** | Find where a lobby action is handled and which tests cover it. |
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
-| **[The Forty-First Answer](docs/ORDER_CAMPAIGN.md)** | Read the full plot, [mission scripts](docs/ORDER_CAMPAIGN_MISSIONS.md) and [battlefield designs](docs/ORDER_CAMPAIGN_PRODUCTION.md). Contains spoilers. |
+| **[The Forty-First Answer](docs/ORDER_CAMPAIGN.md)** | Read the full plot, [mission guide](docs/ORDER_CAMPAIGN_MISSIONS.md) and [battlefield designs](docs/ORDER_CAMPAIGN_PRODUCTION.md). Contains spoilers. |
 | **[Testing faction balance](docs/NORMAL_FACTION_BALANCE.md)** | Compare custom and stock armies in mirrored Standard openings, combat trials and scripted matches. |
 | **[Adding a playable faction](docs/CUSTOM_FACTION_AGENT_GUIDE.md)** | Register a commander, build a private roster and test multiple factions together. |
 | **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |

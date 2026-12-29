@@ -18,16 +18,16 @@ chapters[1] = function(m)
                 need, hint = "Build a Tithe", "Select the High Cantor and build a Tithe on a metal deposit by the rail yard."
                 m.mark(m.offset(p.start1,-272,222),"Metal deposit",110)
             elseif not m.built("solar") then
-                need, hint = "Build a Solar Shrine", "Put a Solar Shrine on the deployment apron to power the Chapel."
+                need, hint = "Build a Solar Shrine", "Build a Solar Shrine in your base. It supplies energy for your Chapel."
             elseif not m.built("chapel") then
-                need, hint = "Build a Chapel", "Leave room for troops at the front. Train a Deacon and Cantors."
+                need, hint = "Build a Chapel", "The Chapel trains Deacons for repairs and Cantors to guard the lift. Leave the entrance clear."
             end
             if need then
                 if need ~= "Build a Tithe" then m.mark(p.start1,"Deployment",430) end
                 m.show(need,hint,"Muster Yard")
             else
                 m.mark(m.pos(suit),"Forty-One",100,"vehicle")
-                m.show("Repair Forty-One to 50%", "Right-click the damaged suit with a Deacon or your High Cantor.",
+                m.show("Repair Forty-One to 50%", "Select a Deacon or High Cantor and right-click the damaged suit.",
                     math.floor(m.hp(suit)*100) .. "% repaired")
                 if m.hp(suit) >= 0.5 then m.mid() m.advance() end
             end
@@ -43,13 +43,13 @@ chapters[1] = function(m)
                 end
                 m.mark(point,i == 1 and "West lamp" or "East lamp",350,lit[i] and "done" or "target")
             end
-            m.show("Light both yards","Build a Solar Shrine inside each ring. Send guards ahead of your builders.",
+            m.show("Power the freight lift","Build a Solar Shrine in each marked yard. Send guards ahead of your builders.",
                 "Lamps " .. count .. "/2")
             if count == 2 then m.advance() end
         else
             local done, elapsed = m.secure("lift",p.c,420,60)
             m.mark(p.c,"Freight Lift",420)
-            m.show("Hold the Freight Lift", "Keep ground troops inside the ring. Drive raiders away to resume the lift.",
+            m.show("Hold the Freight Lift", "Keep ground troops inside the ring for 60 seconds. Clear out raiders so the lift can move.",
                 "Lift " .. math.floor(elapsed) .. "/60 s")
             if done then m.win() end
         end
@@ -90,7 +90,10 @@ chapters[2] = function(m)
                 m.mark(p.b,"South bridge",560)
             end
             m.show(not arsenal and "Build an Arsenal" or not repaired and "Repair Turnspit to 75%" or "Scout either crossing",
-                "Send a scout to one bridge. North has guns. South risks air patrols.",math.floor(100*m.hp(train)) .. "% repaired")
+                not arsenal and "Use your High Cantor or Tinker to build an Arsenal at the railhead."
+                or not repaired and "Select your Tinker or High Cantor and right-click the damaged engine."
+                or "Send one unit to either bridge. Expect guns to the north or aircraft to the south.",
+                "Turnspit " .. math.floor(100*m.hp(train)) .. "% HP")
             if arsenal and spotted and repaired then m.advance() end
         elseif m.stage == 2 then
             local available = {}
@@ -104,7 +107,9 @@ chapters[2] = function(m)
             chosen = displayed[m.action]
             displayed = available
             local names = {"Send north","Send south"}
-            m.show("Secure a bridge and build a Scribe","Hold either ring for 10s with ground units. A Tinker builds the Scribe inside it.",
+            m.show(#available > 0 and "Dispatch Turnspit" or "Secure a bridge and build a Scribe",
+                #available > 0 and "Choose an open route below. Send guards ahead of the train."
+                or "Hold one ring with ground troops for 10s. Have a Tinker build a Scribe inside it.",
                 "Routes ready " .. #available .. "/2",names[available[1]],names[available[2]])
             if chosen then
                 route = roads[chosen]
@@ -118,7 +123,7 @@ chapters[2] = function(m)
             m.mark(m.pos(train),"Turnspit",90,"vehicle")
             m.mark(goal,atDepot and "Fare House" or "Signal "..segment,340,clear and "target" or "danger")
             m.show(clear and "Escort Turnspit to the Fare House" or "Clear the track ahead",
-                "The driver stops before occupied track. Escort the train through each signal.",
+                "Clear enemy ground units from the next ring. Turnspit moves on automatically.",
                 "Signal " .. segment .. "/" .. #route)
             if not clear then
                 Spring.GiveOrderToUnit(train,CMD.STOP,{},0)
@@ -164,7 +169,7 @@ chapters[3] = function(m)
         elseif m.stage == 2 then
             if not jack then
                 m.mark(p.d,"Weigh Switch",500)
-                m.show("Build a Vault by the Weigh Switch","The Vault supplies a free cable layer. Build it with your High Cantor.","Mill bonus +80 E/s")
+                m.show("Build a Vault by the Weigh Switch","Have a Deacon or High Cantor build the Vault inside the ring to get Copper Jack.","Mill bonus +80 E/s")
                 if m.built("vault",p.d,500) then jack = m.story("jack",m.offset(p.d,-130,0)) end
                 return
             end
@@ -188,14 +193,14 @@ chapters[3] = function(m)
             if driving and m.travel(jack,pads[driving],310) then driving = nil end
             displayed = actions
             m.show("Lay the two feeder cables",
-                "Drive Copper Jack into a ring and confirm. Mill bonus after connection +" .. math.max(0,1-cables)*40 .. " E/s.",
+                "Drive Copper Jack to a pad, then press Connect. New mill bonus +" .. math.max(0,1-cables)*40 .. " E/s.",
                 "Cables " .. cables .. "/2",actions[1],actions[2])
             if cables == 2 then m.advance() end
         else
             m.mark(p.c,"Pump starter",400)
             if not reversing then
                 m.mark(m.pos(switch),"Reverse feed",120)
-                m.show("Send power north","Prepare a defense at the starter, then reverse the feed.", "Waves 0/2", "Reverse feed")
+                m.show("Send power north","Post guards at the pump starter, then press Reverse feed to restore power.", "Waves 0/2", "Reverse feed")
                 if m.action == 1 then
                     reversing = true
                     m.raid(1,18,"column")
@@ -208,7 +213,7 @@ chapters[3] = function(m)
             if not stalled and m.clear(p.c,400) then elapsed = elapsed + 0.5 end
             if elapsed == 30 then m.mid() end
             m.show(stalled and "Repair the starter to 50%" or "Protect the pump starter",
-                "Keep the north ring clear. Repair the starter if its motor stalls.",
+                "Clear enemy ground units from the north ring. Repair the starter if it stalls.",
                 math.floor(elapsed) .. "/90 s  •  " .. math.floor(m.hp(starter)*100) .. "% HP")
             if elapsed >= 90 then m.win() end
         end

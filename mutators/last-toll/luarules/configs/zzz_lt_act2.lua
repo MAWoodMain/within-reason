@@ -87,17 +87,17 @@ local function strait(m)
         if m.stage == 1 then
             m.mark(l.e, "Western Dock", 650, status(dock))
             m.mark(l.a, "Needle Eye", 120, status(blind))
-            local hint = "The Ferryman can build a Dock. Destroy the Eye or park Plumb over the cable."
+            local hint = "Build a Dock with a Ferryman. Destroy the tower or hold Plumb over its cable for 15s."
             if not blind then
                 m.mark(cable, "Survey cable", 240)
                 if replacement then
-                    hint = "Keep a Dock in the western bay to replace Plumb in "
+                    hint = "A working Dock can replace Plumb in "
                         .. math.max(0, math.ceil(replacement - m.time)) .. "s."
                 else
                     m.mark(m.pos(sub), "Plumb", 55, "vehicle")
                 end
             else
-                hint = "The rangefinder is blind. Build a Dock in the western bay."
+                hint = "The tower is down. Have a Ferryman build a Dock in the western bay."
             end
             m.show("Build a Dock and blind the Needle Eye", hint,
                 blind and "Eye offline" or ("Cable " .. math.floor(sampling) .. "/15s"),
@@ -110,7 +110,7 @@ local function strait(m)
             m.mark(l.b, "Eastern Harbor", 650)
             m.mark({3900, 4880}, "Seabed crossing", 220, "vehicle")
             m.show("Build a Harbor in the eastern bay",
-                "Send a Warden by sea or a Ferryman across the seabed. Abbots can hunt submarines.",
+                "Build with a Warden from the Dock or a Ferryman from the Arsenal. Abbots hunt subs.",
                 "Harbor 0/1")
             if harbor then
                 m.spawn("zzz_votive_cathedral", m.offset(l.b, -900, 0))
@@ -164,7 +164,7 @@ local function hush(m)
             m.mark(l.a, "North jammer", 125, status(n))
             m.mark(l.b, "South jammer", 125, status(s))
             m.show("Build a Forge and destroy both jammers",
-                "Use a Deacon at the pit approach. Send the heavy suits up each ridge.",
+                "Send a Deacon to build the Forge. Send Tollers up both ridges to silence the jammers.",
                 "Jammers " .. count(n, s) .. "/2")
             if forge and n and s then m.advance() end
             return
@@ -191,10 +191,10 @@ local function hush(m)
                 m.mark(l.a, "North Vigil site", 500)
                 m.mark(l.b, "South Vigil site", 500)
             end
-            local hint = not vigil and "Build a Vigil on either ridge. Each cutoff withdraws one supporting Organ."
-                or not parked and "Park the Still Sister in the well ring."
-                or "Silence both hammer lines. Each cutoff withdraws one supporting Organ."
-            m.show("Raise a Vigil and silence the hammers", hint,
+            local hint = not vigil and "Build a Vigil on either ridge. Each hammer you stop costs you one Organ."
+                or not parked and "Move the Still Sister into the ring around the well."
+                or "Stop both hammer lines to hear Senn. Each one you stop costs you one Organ."
+            m.show("Build a Vigil and stop both hammers", hint,
                 "Lines quiet " .. count(silence[1], silence[2]) .. "/2",
                 not silence[1] and "Stop north" or not silence[2] and "Stop south"
                     or not parked and "Send rig" or nil,
@@ -216,10 +216,10 @@ local function hush(m)
             end
             if not clear then m.mark(l.c, "Interference", 430, "danger") end
             if not parked and m.action == 1 then m.move(rig, m.offset(l.c, -160, 0)) end
-            m.show("Record the startup count",
+            m.show("Record 20 seconds of clear signal",
                 not parked and "Move the Still Sister back to the Listening Well."
                 or not clear and "Clear the pit to resume recording."
-                or "Hold the well. Watch the eastern entrance.",
+                or "Keep the rig inside the ring. Watch the eastern entrance.",
                 "Signal " .. math.floor(sample) .. "/20s", not parked and "Send rig" or nil)
             if sample >= 20 then m.win() end
         end
@@ -254,7 +254,7 @@ local function schoolRun(m)
             m.mark(l.a, "West flak", 150, status(w))
             m.mark(l.b, "East flak", 150, status(e))
             m.show("Build a Spire and open one flight path",
-                "Ground troops can climb either shoulder. Destroy its flak platform.",
+                "Send troops up either ridge to destroy the flak gun. Kite only needs one clear route.",
                 "Routes open " .. count(w, e) .. "/2")
             if spire and (w or e) then
                 m.raid(w and 1 or 2, 26, "air")
@@ -263,8 +263,8 @@ local function schoolRun(m)
         elseif m.stage == 2 then
             local repaired = m.hp(school) >= 0.6
             m.mark(l.c, "Windlass School", 560, status(repaired and belfry))
-            m.show("Repair the school and build a Belfry",
-                "Fly an Acolyte from the Spire to repair the school and defend its landing pad.",
+            m.show("Repair the school to 60% and build a Belfry",
+                "Train an Acolyte at the Spire. Fly it to the roof to repair the school and build a Belfry.",
                 "School " .. math.floor(m.hp(school) * 100) .. "% / 60%")
             if repaired and belfry then m.advance() end
         else
@@ -294,7 +294,7 @@ local function schoolRun(m)
             local label = leg == 4 and "Home pad" or leg == 2 and "School roof" or "Air corridor"
             m.mark(target, label, 230)
             m.show(abort and "Kite is returning for repairs" or "Cover the school flight",
-                abort and "The crew will refit Kite at home. Escort the next attempt."
+                abort and "Kite took too much damage. The crew will repair it at home. Send Swifts next time."
                 or leg <= 2 and "Keep the route to the school roof clear."
                 or "A class is aboard. Intercept fighters on the way home.", progress)
             if not m.travel(kite, target, 230) then return end

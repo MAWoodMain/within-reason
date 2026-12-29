@@ -1,6 +1,6 @@
 # The Forty-First Answer · Battlefields and systems
 
-[Plot and cast](ORDER_CAMPAIGN.md) · [Scenario scripts](ORDER_CAMPAIGN_MISSIONS.md) · [Objective display](#guiding-the-player) · [Enemy AI](#the-assessors-forces)
+[Plot and cast](ORDER_CAMPAIGN.md) · [Mission guide](ORDER_CAMPAIGN_MISSIONS.md) · [Objective display](#guiding-the-player) · [Enemy AI](#the-assessors-forces)
 
 [Play the campaign](ORDER_OF_THE_LAST_TOLL.md#the-forty-first-answer) · [Map gallery](../maps/last-toll/README.md) · [Models and Blender workflow](../scripts/last-toll/assets/README.md) · [Verification](#verification)
 
@@ -139,6 +139,6 @@ npm run verify:last-toll -- 1 --coop --defeat
 npm run verify:last-toll -- --graphics
 ```
 
-The default pass covers all nine solo chapters and a two-client victory and defeat in Muster Yard. Supply a number from 1 through 9 to isolate a mission. The full co-op pass starts two clients per mission. The graphical check needs a display and exercises the opening, mission markers, interrupted play, dialogue log and ending on the first map. Run these suites sequentially.
+The default pass covers all nine solo chapters and a two-client victory and defeat in Muster Yard. Supply a number from 1 through 9 to isolate a mission. The full co-op pass starts two clients per mission. The graphical check needs a display and exercises the opening, mission markers, interrupted play, dialogue log and ending on the first map. It waits for the engine to end the match, captures the result and clicks **Return to lobby** without depending on the simulation clock. Run these suites sequentially.
 
 After editing [map geometry](../maps/last-toll/layouts.json), rebuild the maps and run `python3 scripts/last-toll/catalog.py` to synchronize the shared descriptors, starts and Lua landmarks. Run `npm run build --workspace=shared && node scripts/generate-map-capabilities.mjs` to refresh the [native map allowlist](../launcher/internal/launch/map-capabilities.json). If older clients cannot use the new maps, update the [launcher minimum and capability](../shared/src/clientCompatibility.ts), test the new launcher and arrange a [Desktop release](DESKTOP_UPDATES.md#approve-a-new-desktop). The dedicated host, web client and launcher must agree on the exact map version. Each player downloads only the selected archive.

@@ -192,6 +192,8 @@ The mission sets the map, starting positions and enemies. Both players start as 
 
 On servers with accounts, everyone starts with **01 · Present**. Win it to unlock **02 · Return fares**. Every victory on a new chapter unlocks the next one for each commander still connected to the game at victory. If you disconnect, rejoin before the match ends. You can retry a defeat or replay an earlier mission without losing progress.
 
+When the match ends, choose **[Return to lobby](images/last-toll/muster-yard-return.webp)**. Each player can leave independently. Select **X** to dismiss the result and stay on the battlefield. You can then leave through the game menu.
+
 Check **Your progress** for your completion count. The **Mission** list marks completed chapters with a check and tells you which victory opens each locked chapter. Between matches, the host or an editor can use **Next mission →** when available or select an earlier chapter. Changing missions resets **Ready** for the group.
 
 The host and every commander must have the selected mission unlocked. If you’ve reached mission five and your friend has reached mission three, play mission three together. A win opens mission four for your friend and leaves mission five open for you. Spectators can watch locked missions but earn no credit for watching.
@@ -202,13 +204,13 @@ Sign in to the same account on the same server to continue. Earlier wins from be
 
 ![The west yard is lit. The gold diamond marks where to build next, and the orange warning shows a raid approaching from the northwest.](images/last-toll/muster-yard-gameplay.webp)
 
-1. **Get the suit moving.** Build a Tithe on a metal spot, a Solar Shrine and a Chapel. Use your High Cantor or train a Deacon to repair Forty-One.
-2. **Light both yards.** Follow the numbered diamonds on the battlefield and minimap. Select a site in the orders panel and use **Locate** to center the camera. **Ping** highlights it for your partner. Build a Solar Shrine inside each marked ring.
-3. **Hold the Freight Lift.** Send ground troops to the platform and clear the enemy out of the ring. If the count stops, check for raiders. In co-op, one player can guard the lift while the other intercepts the next wave.
+1. **Get the suit moving.** Build a Tithe on a metal spot, a Solar Shrine and a Chapel. Use your High Cantor or train a Deacon to repair Forty-One to 50% health.
+2. **Power the freight lift.** Follow the numbered diamonds on the battlefield and minimap. Select a site in the orders panel and use **Locate** to center the camera. **Ping** highlights it for your partner. Build a Solar Shrine inside each marked ring.
+3. **Hold the Freight Lift.** Keep ground troops on the platform for 60 seconds and clear the enemy out of the ring. If the count stops, check for raiders. In co-op, one player can guard the lift while the other intercepts the next wave.
 
 Drag the orders panel by its heading to move it. When a raid warning appears, select it to see the approach. If you missed a line during combat, open the dialogue log.
 
-[Full story and cast](ORDER_CAMPAIGN.md) · [Mission scripts](ORDER_CAMPAIGN_MISSIONS.md) · [Battlefields and special units](ORDER_CAMPAIGN_PRODUCTION.md) · **All three contain spoilers.**
+[Full story and cast](ORDER_CAMPAIGN.md) · [Mission guide](ORDER_CAMPAIGN_MISSIONS.md) · [Battlefields and special units](ORDER_CAMPAIGN_PRODUCTION.md) · **All three contain spoilers.**
 
 ## Your first match
 

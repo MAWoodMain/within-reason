@@ -168,7 +168,7 @@ local function fare(k, t)
     circle(211, y+32, 8, ink)
     label("MERCY BASIN", 97, y+39, 15, ink)
     label(k == "half" and "HALF FARE" or "RETURN", 97, y+13, 12, violet)
-    label("17", 184, y+25, 15, violet)
+    label("TODAY", 187, y+27, 8, violet)
     if k == "patch" then
         rect(77, y-9, 98, 82, {0.79,0.83,0.75,1})
         for i=1,5 do rect(77, y-8+13*i, 98, 1, steel) end

@@ -76,7 +76,7 @@ act[7] = function(m)
             end
             m.mark(l.c, "Carbon Vault", 350)
             if taken < 2 then
-                m.show("Break the terrace batteries", "Scout ahead of your artillery. Avoid hitting the archive.",
+                m.show("Destroy both terrace guns", "Scout ahead of your artillery. Avoid hitting the archive.",
                     "Guns down " .. taken .. "/2")
             elseif m.hp(vault) < 0.5 then
                 m.show("Repair the archive shutters to 50%", "Send a builder or a High Cantor to repair the Carbon Vault.",
@@ -112,8 +112,8 @@ act[7] = function(m)
             else
                 local clear = m.clear(l.d, 350)
                 if clear then uploaded = uploaded + 0.5 end
-                m.show("Transmit the release order",
-                    clear and "Defend the Clerk until the transfer finishes." or "Clear the rail exit to resume transmission.",
+                m.show("Broadcast the archived order",
+                    clear and "Keep the exit clear while the Clerk transmits to Saint Vesper." or "Clear the rail exit to resume transmission.",
                     "Sent " .. math.floor(uploaded) .. "/30s")
                 if uploaded >= 30 then m.win() end
             end
@@ -201,7 +201,7 @@ act[8] = function(m)
         if remaining <= 8 then
             m.mark(danger, "Cutter " .. seconds(remaining), 330, "danger")
         end
-        m.show("Destroy both winches", remaining > 8 and "Each winch powers a cutter. Stay outside the marked sweep."
+        m.show("Destroy both winches", remaining > 8 and "The winches power the hull shield and cutters. Stay clear of the marked sweep."
             or (sweep.side == 1 and "West cutter sweeping! Move east." or "East cutter sweeping! Move west."),
             "Winches down " .. broken .. "/2")
         if remaining <= 0 then
@@ -236,7 +236,7 @@ act[8] = function(m)
                 m.show("Build a Basilica and Scribe", "Use the Prelate at the levee. The Forge trains more Prelates.",
                     "Industry " .. count(basilica, scribe) .. "/2")
             else
-                m.show("Secure either spillway", "Destroy the tugs, then hold a spillway with ground units for ten seconds.",
+                m.show("Secure either spillway", "Clear one ring and keep ground troops inside for 10s. Either spillway will do.",
                     "Open " .. count(secured[1], secured[2]) .. "/2")
                 if secured[1] or secured[2] then m.advance() end
             end
@@ -249,7 +249,7 @@ act[8] = function(m)
             firstChoice = firstChoice or (secured[1] and 1 or 2)
             local other = 3 - firstChoice
             m.mark(l.c, "Casting Hall", 128)
-            m.show("Arm a spillway", "Pick a secured channel. Destroy its marked tug to lure the dredger.",
+            m.show("Arm a spillway", "Choose a secured channel. Then destroy the marked tug to lure the Assessor.",
                 "Ladle ready", "Arm " .. names[firstChoice], secured[other] and "Arm " .. names[other] or nil)
             if m.action then
                 lane = m.action == 1 and firstChoice or other
@@ -295,7 +295,7 @@ act[9] = function(m)
         defenses[i] = defenses[i] or m.built("tower", p, 430) or m.built("belfry", p, 430)
         local built = scribes[i] and defenses[i]
         if built and not ready[i] then ready[i] = m.secure("yard" .. i, p, 430, 10) end
-        local need = not scribes[i] and "Scribe" or not defenses[i] and "Tower or Belfry" or "Secure"
+        local need = not scribes[i] and "Scribe" or not defenses[i] and "Watchtower or Belfry" or "Secure"
         m.mark(p, names[i] .. " / " .. (relieved[i] and "Home" or ready[i] and "Ready" or need),
             430, relieved[i] and "done" or "target")
     end
@@ -312,7 +312,7 @@ act[9] = function(m)
         if not active then
             first = first or ready[1] and not relieved[1] and 1 or ready[2] and not relieved[2] and 2
             if not first then
-                m.show("Refit both pump courts", "Build a Scribe and Watchtower or Belfry at each. Hold each ring for 10s.", progress)
+                m.show("Refit both pump courts", "Have Deacons build a Scribe plus a Watchtower or Belfry at each. Hold each ring for 10s.", progress)
             else
                 local other = 3 - first
                 m.show("Send the Night Car", "Exchange twelve volunteers for twelve workers on each trip.",
@@ -354,9 +354,9 @@ act[9] = function(m)
     local function northWatch()
         prep(3)
         if not ready[3] then
-            m.show("Prepare the north pump", "Build the same repair and defense pair. Hold the ring for ten seconds.", "On duty 24/40")
+            m.show("Prepare the north pump", "Build a Scribe plus a Watchtower or Belfry. Hold the ring with ground troops for 10s.", "On duty 24/40")
         elseif not active then
-            m.show("Dispatch the last fifteen", "Send the Night Car north and defend the loading ring.", "On duty 24/40", "Send North")
+            m.show("Send the last fifteen volunteers", "Send the Night Car north and defend the loading ring.", "On duty 24/40", "Send North")
             if m.action == 1 then dispatch(3) end
         elseif not m.travel(car, l.c, 220) then
             m.show("Escort the Night Car north", "Assemble your guard inside the north ring.", "On duty 24/40")
@@ -370,7 +370,7 @@ act[9] = function(m)
                 m.line(2)
                 m.raid(2, 12, "tank")
             end
-            m.show("Hold the north pump", "Keep salvage crews out of the boarding ring. Contested time pauses.",
+            m.show("Hold the north pump", "Keep the ring clear for 90s. The timer pauses while enemies are inside.",
                 (landing and "40/40" or "39/40") .. "  Hold " .. math.floor(hold) .. "/90s")
             if hold >= 90 then
                 m.line(3)
@@ -401,7 +401,7 @@ act[9] = function(m)
             if not m.travel(car, l.d, 220) or not m.clear(l.d, 320) then
                 m.show("Escort the last car home", "Clear the ring at the school gate.", "Returning")
             else
-                m.show("Send the watch home", "The last orbital shuttle is waiting.", "All 40 home", "Open school gate")
+                m.show("Send the watch home", "Open the gate to put Senn and her crew on the last shuttle to Saint Vesper.", "All 40 relieved", "Open school gate")
                 if m.action == 1 then m.win() end
             end
         end

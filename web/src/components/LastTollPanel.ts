@@ -20,40 +20,40 @@ const acts = [
 
 const orders = [
   {
-    story: 'Forty workers report for duty. A forty-first suit answers the bell and walks out of the bay.',
-    order: 'Build a Chapel, repair the empty suit and light a path to the freight lift.',
+    story: 'Mara Venn’s forty workers came to restart the armor mill. An empty suit walks toward the freight lift on its own. Cortex shells the yard and brings it down.',
+    order: 'Build a Tithe, a Solar Shrine and a Chapel. Repair the suit, power both yards and hold the lift to find out where it’s going.',
   },
   {
-    story: 'An old tram ticket points the crew toward a closed depot across the gorge.',
-    order: 'Raise an Arsenal and choose a bridge. Escort Turnspit past the Cortex guns.',
+    story: 'A freshly punched ticket turns up on the closed tram line to Mercy Basin. The town was supposed to be empty. Check the passenger records at the Fare House.',
+    order: 'Build an Arsenal and repair the locomotive Turnspit. Secure either bridge, build a Scribe there and escort Turnspit across.',
   },
   {
-    story: 'The mill is drawing power that used to keep a town dry. Mara wants the current back.',
-    order: 'Replace the lost power with Solar Shrines and bring both transformers online.',
+    story: 'The Fare House recorded 8,000 tickets this morning. If anyone is still in Mercy Basin, they need the power Mara diverted from the pumps to the mill.',
+    order: 'Build a Solar Shrine at each transformer and a Vault by the switch. Connect both cables, reverse the feed and defend the pump starter.',
   },
   {
-    story: 'A rangefinder on the island guides every shell that falls on the beach.',
-    order: 'Build a Dock, cross the strait and establish a Harbor behind the coastal batteries.',
+    story: 'Coastal guns block the route to Mercy. An island tower called the Needle Eye tells the gunners where to aim.',
+    order: 'Build a Dock in the west and disable the Needle Eye. Cross the strait, build a Harbor in the eastern bay and destroy both guns.',
   },
   {
-    story: 'Sister Nel can hear someone tapping on a pipe between hammer strokes.',
-    order: 'Break the ridge jammers and guard the Listening Well through twenty seconds of silence.',
+    story: 'Senn needs a crew to take over the pumps. The radio cuts out, but Sister Nel can hear voices through the pipes between hammer blows.',
+    order: 'Build a Forge and destroy both jammers. Build a Vigil on either ridge, stop both hammer lines and guard the recording rig at the Listening Well.',
   },
   {
-    story: 'Two classrooms are stranded on a cliff. The pilot can only bring back one at a time.',
-    order: 'Build a Spire and clear a flight path. Keep the school landing pad safe for Kite.',
+    story: 'Two classes at Windlass School face a night shift on the pumps. Mara wants the children out. Kite can fly one class to safety at a time.',
+    order: 'Build a Spire and destroy either flak platform. Repair the school, build a Belfry there and escort Kite on both trips.',
   },
   {
-    story: 'Mara needs an old handover form. The payroll archive lies beyond two gun terraces.',
-    order: 'Expand the eastern works, breach the vault and get the Clerk to the rail exit.',
+    story: 'Thirty-nine workers have signed up to take the night shift. The form has no clock-off time. Mara needs the original orders from the Carbon Vault.',
+    order: 'Build a Deep Tithe and a Votive Reactor. Destroy both guns, repair and secure the vault, then escort the Clerk north to transmit the orders.',
   },
   {
-    story: 'The Assessor has reached the levee. The mill still has one ladle of molten iron.',
-    order: 'Build a Basilica and draw the dredger into a spill channel before the last pour.',
+    story: 'The Assessor’s dredger is cutting through the levee that protects Mercy. You can trap its tracks in molten iron.',
+    order: 'Build a Basilica and a Scribe. Secure a spillway, lure the dredger in and pour. Destroy both winches, then fire on the hull.',
   },
   {
-    story: 'Three pump houses are waiting for relief. The last tram connects to the orbital shuttle.',
-    order: 'Repair and defend each yard. Bring the outgoing watch home on the Night Car.',
+    story: 'Water is pouring through the levee. Take over the pumps so Senn’s crew can catch the last shuttle at the school gate.',
+    order: 'Build a Scribe and a Watchtower or Belfry at each pump. Escort the Night Car west and east, hold the north pump and bring the last crew home.',
   },
 ];
 

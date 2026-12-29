@@ -1,229 +1,141 @@
-# The Forty-First Answer · Scenario scripts
+# The Forty-First Answer · Mission guide
 
-[Campaign story and cast](ORDER_CAMPAIGN.md) · [Map atlas and asset briefs](ORDER_CAMPAIGN_PRODUCTION.md)
+[Story and cast](ORDER_CAMPAIGN.md) · [Maps and special units](ORDER_CAMPAIGN_PRODUCTION.md) · [Starting and unlocking missions](ORDER_OF_THE_LAST_TOLL.md#start-the-campaign)
 
-**Shooting script and objective design.** This document records the intended performances and pacing. The playable version uses [timed captions and cinematic panels](../mutators/last-toll/luarules/configs/zzz_lt_story.lua). See the live rules for [Act I](../mutators/last-toll/luarules/configs/zzz_lt_act1.lua), [Act II](../mutators/last-toll/luarules/configs/zzz_lt_act2.lua) and [Act III](../mutators/last-toll/luarules/configs/zzz_lt_act3.lua) for precise triggers.
+**Spoilers through the ending.** Each chapter follows the opening scene, three shared objectives and the discovery that sends the crew onward. Mission lengths are estimates. Opening times are in simulation seconds. All active players can vote to skip the opening together.
 
-Every opening has three shots, timed in seconds. End on the first objective marker, with orders enabled for everyone together. All other lines play over action unless marked as a close. Each numbered step gives the player’s order in bold, followed by the event it triggers. Completing the last step wins while at least one allied High Cantor lives. All counts are shared.
+Keep at least one High Cantor alive. Either commander can build for an objective or use a button in the orders panel. Agree on a route before dispatching a vehicle. The first order sends it for both players.
 
-A **secure** marker needs an allied mobile ground unit and no hostile ground units inside the painted area for ten accumulated seconds. A contested marker pauses. Completed steps stay complete. Anything destroyed early counts when its step opens. Special actions at marked sites use a shared button visible to both players. The [recovery rules](ORDER_CAMPAIGN_PRODUCTION.md#keeping-a-mission-playable) apply even if the only person who knew the plan disconnects.
+To **secure** a ring, keep a mobile ground unit inside and clear out enemy ground forces and buildings. Your commander counts. A story vehicle on its own doesn’t. The timer pauses when you leave or the enemy contests the ring. To **clear** a ring, you only need to remove the opposition. See the [recovery rules](ORDER_CAMPAIGN_PRODUCTION.md#keeping-a-mission-playable) for stalled vehicles and interrupted objectives.
 
 ## Act I · The names on the night sheet
 
 ### 1. Present
 
-*Muster Yard · 15 minutes · Chapel opening · learn to build while defending.*
+*Muster Yard · 15 minutes · 35-second opening*
 
-**Opening film · 35 seconds**
+Pip is saving a seat in the second row for her mother, Deacon Mara Venn. Mara has promised to make it to tonight’s concert. First, High Cantor Malachor needs her crew to restart the armor mill. Forty fitters report for duty. Sister Nel counts forty-one suits. The empty one picks up a wrench and walks into Cortex fire.
 
-- **0–10** A gloved hand tapes a child’s drawing of a concert hall inside a visor. Pip’s recorded voice counts seats. “Second row. I’ve put your coat on it.” Mara taps her hammer three times on the visor rim.
-- **10–24** Malachor’s command bell. Forty marks light on the muster board. “The hull shops are down to their last plate. Get the mill turning.” Play the [extra reply](ORDER_CAMPAIGN.md#the-forty-first-answer). An empty suit steps off the rack.
-- **24–35** Follow its dragging left hand through a door. Cortex fire drops a gantry across the tracks. The suit crawls free, one knee sparking. Pan to the bare metal spot at the south gate.
+1. **Get Forty-One moving.** Build a Tithe on a metal deposit, a Solar Shrine and a Chapel. Repair the suit to 50% with your High Cantor or a Deacon.
+2. **Light both yards.** Finish a Solar Shrine inside each lamp ring. Each light calls in a raid. Send the Runner ahead and put Cantors between the raiders and your builders.
+3. **Hold the Freight Lift for 60 seconds.** Keep troops on the platform while you intercept the next wave. In co-op, one commander can stay inside the ring while the other meets the attack.
 
-1. **Finish a Tithe, Solar Shrine and Chapel, then repair Forty-One to 50%.** Check off each as it finishes. Train a Deacon or use a commander to repair **Forty-One** to half health. The suit draws a line in the dust toward the north lift.
-2. **Light both yards, 0/2.** Complete a Solar Shrine on each marked pad. The first light reveals a raiding party with a 30-second approach arrow. The second lights the freight platform. A destroyed lamp can be rebuilt. Lit yards retain credit.
-3. **Hold the Freight Lift for 60 seconds.** The suit rides up as the doors open. Contest pauses the timer. Clear the last seconds even if raiders remain elsewhere.
-
-> **First light · Nel** It’s walking the old tram route.<br>
-> **Lift opens · Mara** That line serves Mercy. We closed it yesterday.<br>
-> **Ticket machine** Welcome back. Same again?
-
-**Solo** gets a Runner and faces one approach at a time. **Duo** starts with a Runner west and Cantors east. Lighting one yard shows the other player where to intercept. If the second lamp goes up early, delay the second raid until the first warning expires.
+Forty-One scratches a route in the dust, then follows the tracks to the Mercy Basin tram station. Mara signed off on the town’s evacuation yesterday. At the window, Nel finds a ticket punched this morning.
 
 ### 2. Return fares
 
-*The Switchback · 20 minutes · Arsenal opening · choose a route.*
+*The Switchback · 20 minutes · 30-second opening*
 
-**Opening film · 30 seconds**
+The Fare House keeps a copy of every ticket. It’s across the gorge, and Cortex has both bridges covered. Mara knows an old rack engine that can still make the climb.
 
-- **0–9** A tram ticket curls out under the suit’s glove. Another follows. Then a whole roll.
-- **9–20** Tilt down the switchbacks. A brass rack locomotive hangs above the gorge by its teeth. **Mara** “Turnspit. She’ll pull a full shift uphill in the rain.”
-- **20–30** Shells walk their way down the north track. The south bridge flashes with aircraft lights. **Nel** “Which end do we push?” **Mara** “Get the brake off first.”
+1. **Prepare Turnspit.** Build an Arsenal, repair the locomotive to 75% and scout either bridge. North has guns. On the south route, expect aircraft.
+2. **Open a crossing.** Secure one bridge for 10 seconds and have your Tinker build a Scribe inside its ring. Choose **Send north** or **Send south**. In co-op, one player can screen the bridge while the other clears the far bank.
+3. **Escort the train to the Fare House.** Follow the signals to the depot. If Turnspit stops, clear the marked stretch ahead. The driver resumes once it’s safe.
 
-1. **Build an Arsenal at the railhead, repair Turnspit to 75% and scout either bridge.** Start with a Tinker and Pilgrims. Any allied unit entering a bridge’s viewing circle reveals the defenders and gives a route preview.
-2. **Secure one crossing, build a Scribe by its signal and send Turnspit over it.** North has emplaced guns with a flank path. South has air patrols vulnerable to Reliquaries. Choose at dispatch. Taking the other bridge before departure gives a second route if the train stalls.
-3. **Clear the northeast depot and dock the engine at the Fare House.** Boarding lights advance as the engine crosses three track sections. Enemies in the next section stop the train. A stalled engine resumes at the last signal after repairs.
-
-> **Bridge taken · Assessor** I have priced the rails separately. You may keep the sleepers.<br>
-> **Docked · Nel** Eight thousand returns. All stamped this morning.<br>
-> **Mara** That machine runs on a timer.<br>
-> **Nel** Who asked it for half fare?
-
-**Solo** can clear all three sections before dispatch. **Duo** can send one armored force to open the north road while the other escorts the train under the southern flight path. The unused bridge offers a flank on the depot.
+Someone has patched the ticket roll with a page of arithmetic homework. At the depot, Nel finds eight thousand return fares stamped this morning. An automatic printer might explain the number. It wouldn’t know who needed a child’s ticket.
 
 ### 3. Below the line
 
-*Copper Weir · 25 minutes · dual power grid · turn your own advantage off.*
+*Copper Weir · 25 minutes · 38-second opening*
 
-**Opening film · 38 seconds**
+The Assessor, a Cortex salvage machine, offers Mara a shipment of armor plate in exchange for Mercy’s pumps. She checks the evacuation certificate she signed before sending the pumps’ power to the mill. It records how many seats were sent. The boarding column is blank. The town’s backup power runs out tonight. Cortex has painted a red line across the dam and the school clock.
 
-- **0–12** A red survey stripe runs along the dam, across the upstairs windows of a terrace and over the school clock. **Assessor** “Deliver the pumps intact and we will reserve the first shipment of plate for you.”
-- **12–26** The bid unfolds over Mara’s evacuation certificate. Forty columns of seats, each stamped DISPATCHED. The box marked BOARDED is empty. **Mara** “That’s my hand at the bottom.”
-- **26–38** Cut to a mill with two hammers turning and the final line stalled. The pump wheel is dark. **Malachor** “Where did you put the power?” **Mara** “To the mill. You wanted plate.”
+1. **Restore both transformers.** Build a Solar Shrine on each pad and secure each ring for 10 seconds. Expect a raid on each flank as it comes online.
+2. **Connect the cables.** Build a Vault by the Weigh Switch to get Copper Jack. Use **Drive** and then **Connect** for each side. The mill’s bonus drops from 80 energy per second to 40 after the first cable and disappears after the second. Expand your own power supply before the second connection.
+3. **Protect the pump starter for 90 seconds.** Position a builder and guards in the north before choosing **Reverse feed**. Keep the ring clear through two waves. Below 25% health the starter stalls. Repair it to 50% to resume.
 
-1. **Secure both transformer pads and build a Solar Shrine at each.** Each lights a feeder on the **Weigh Switch**. A completed pad starts a 25-second warning on its flank. The enemy wants the switch.
-2. **Build a Vault beside the switch, commission one Copper Jack there and connect both pads.** Drive the mobile cable drum to each in either order and confirm *Connect* inside the ring. Its first cable takes half the mill’s bonus energy income. The second takes the rest. Show the exact loss before connection. The Shrines keep the mill’s two working hammers on auxiliary power. Normal base income remains available.
-3. **Send power north and protect the starter for 90 seconds.** Press *Reverse feed* when ready. Defend the northern starter against two waves. If it stalls below 25% health, repair it to half to resume. Each 30 seconds another terrace lights up.
-
-> **First cable · Malachor** Your certificate says every seat was sent.<br>
-> **Mara** I never asked for the stubs.<br>
-> **Nel** Look at the return address. Cortex has been answering for the town.<br>
-> **Last terrace · Senn, broken signal** Venn? You left my good wrench on the roof.<br>
-> **Mara** It’s still there.
-
-**Solo** receives advance warning between waves and a Deacon at the pump. **Duo** can fortify the north while the other player lays cable. A second raiding column follows the cable route back to the switch. Repairs there restore service without repeating the circuit.
+Nel traces the evacuation confirmation to Cortex. The salvage crews have been answering for Mercy. When the lights come on, Mara’s old teacher, Forewoman Senn, finally gets through. Eight thousand people are still trapped in town.
 
 ## Act II · Who takes nights?
 
 ### 4. Draught marks
 
-*Needle Strait · 30 minutes · navy and seabed assault · establish a firing position.*
+*Needle Strait · 30 minutes · 32-second opening*
 
-**Opening film · 32 seconds**
+The survey boat Plumb finds the Assessor’s barges sitting on the bottom. The red stripe on their hulls marks the depth they need to float. Nel saw that same stripe on the school clock.
 
-- **0–10** A brass sounding weight splashes past the camera. A small submersible slips under the keel of a stranded salvage barge.
-- **10–22** The hull carries the same red stripe as the school clock. Overlay a section through the basin and raise a pencil line until the barge floats. **Nel** “That’s how deep it wants the school.”
-- **22–32** A shell lands beside the western Dock. The island tower swivels. **Mara** “Take the eye out. Then we can cross.”
+1. **Build a western Dock and blind the Needle Eye.** Destroy the island rangefinder or send Plumb to survey the cable for 15 seconds. Avoid the marked berth when a salvo is due. If you lose Plumb, keep a Dock in the western bay for a replacement after 30 seconds.
+2. **Build a Harbor in the eastern bay.** Cross by sea with a Warden or take a Ferryman along the seabed. In co-op, one commander can escort the builders while the other hunts submarines with Abbots.
+3. **Destroy both coast guns.** Completing the Harbor brings in a Cathedral. Spot targets for its guns or land Crusaders behind the batteries. Expect a torpedo attack after the first gun falls.
 
-1. **Build a western Dock and blind the Needle Eye.** Send the survey sub **Plumb** over the island cable for 15 seconds or destroy the tower directly. Its loss permanently ends the scripted long-range targeting of the western beach.
-2. **Build a Harbor in the marked eastern bay.** Start the mission with an Arsenal, Ferryman, escorts and a Harbor construction allowance. Train a Warden at the Dock. Plumb’s sounding trail marks a submerged southern crossing. Crusaders can emerge behind the south battery. Bring Abbots for enemy subs.
-3. **Destroy both coast guns.** The first confirmed Harbor releases a requisitioned Cathedral in clear water. Spot for it with Plumb surfaced or with aircraft. Any attack can finish the guns. The first gun lost calls in a torpedo group from the east.
-
-> **Harbor ready · Dockmaster** Your orbital approach charts, Captain.<br>
-> **Cathedral** Thank you. We’ll let you know if we achieve orbit.<br>
-> **Guns down · Senn** You’ve got the channel. I’ve got eight thousand beds below the waterline. Who’s taking nights?
-
-**Solo** can sever the cable before committing a fleet. **Duo** gets one naval group and one seabed group. A second patrol threatens the survey ship while the beach party is ashore. The Harbor and both crossing methods remain available to either player.
+Mara can finally send a boat for Senn. But the lower streets would flood before the pump crew could board. Someone has to take their places.
 
 ### 5. Twenty seconds of quiet
 
-*The Hush · 20 minutes · limited opening force · listen under fire.*
+*The Hush · 20 minutes · 28-second opening*
 
-**Opening film · 28 seconds**
+Cortex cuts the radio link. Through the pipes, Nel can hear someone counting to seven. Every time, the mill hammers drown out what comes next.
 
-- **0–8** Each stroke of a rolling hammer sends dust down an old listening horn. The receiver’s needle jumps against its stop.
-- **8–19** Nel lays her fork on the pipe. A faint series of taps appears between the blows. **Nel** “Somebody’s counting. They keep getting to seven.”
-- **19–28** Pull up from the pit to two ridges. **Malachor** “How much production will this cost?” **Nel** “Twenty seconds. If they get to eight.”
+1. **Build a Forge and destroy both jammers.** Send a Deacon to the pit approach. Take the ridges in turn or split your heavy suits between them.
+2. **Set up the Listening Well.** Build a Vigil on either ridge. Stop both hammer lines and send the Still Sister into the well ring. Each shutdown withdraws a supporting Organ and draws a flank attack. Move your guards into place first.
+3. **Record 20 seconds of the count.** Keep the rig in position and the pit clear. At 10 seconds, scouts rush the eastern entrance. Clear them to continue recording.
 
-1. **Build a Forge on the pit approach and break both ridge jammers.** A Deacon and a mining camp support a detachment that includes a Mantle, Tollers and an Augur. Use the plasma screen against the batteries. Each jammer lost unlocks one local hammer cutoff.
-2. **Build a Vigil on one cleared ridge. Park the Still Sister at the Listening Well and silence both hammer lines.** Each cutoff stays down once switched. Only the mission’s industrial hammers stop. Each silent line removes one allied covering barrage and reveals the corresponding enemy approach.
-3. **Collect 20 seconds of clear signal.** While the rig is in position and the pit is uncontested, underline each tap in the transcript. At ten seconds, warn of a rush from the east. Interference pauses the count. At twenty the wave withdraws and the recording plays.
-
-> **Senn, through the pipe** Seven. Keep your thumb clear. Now eight.<br>
-> **Child** Do we get the night rate?<br>
-> **Senn** You get your sums back on Monday. Again from one.<br>
-> **Nel** They’re learning the startup count.<br>
-> **Mara** How many of your class are left, Senn?<br>
-> **Senn** Forty. You’ve got them.
-
-**Solo** can clear the ridges in sequence and prepare the pit before the second cutoff. **Duo** can take both ridges together, then defend the exposed approaches from opposite sides. Even with sound muted, the tapped count, words and interruptions are visible.
+When Senn reaches eight, a child answers. She is teaching her pupils how to start the pumps in case the night watch needs replacing. The forty fitters she trained for that job are all in Mara’s crew.
 
 ### 6. The school run
 
-*Kite Steps · 25 minutes · air corridor · two extractions.*
+*Kite Steps · 25 minutes · 36-second opening*
 
-**Opening film · 36 seconds**
+At Windlass School, a pupil asks about the dents in Forty-One’s thumb. Mara made the first one when Senn taught her class to work the valves. All forty fitters learned in that suit. Now the rescue plane Kite has room for just one class per trip.
 
-- **0–12** An empty suit stands in the school doorway. A child lays a paper tracing over the dents in its glove. The brass label beneath the cuff reads INSTRUCTION ONLY.
-- **12–23** A classroom photograph shows Senn beside the suit and forty apprentices. **Mara** “She used to make us practice in that. You couldn’t cheat. It weighed twice what we did.”
-- **23–36** A school platform rises out of the canyon fog. Flak bursts around a yellow rescue aircraft. **Pilot** “I can fit one room at a time. Pick me a side.”
+1. **Open a flight path.** Build a Spire in the southern ring. Send ground troops up either shoulder to destroy its flak platform. Keep your Swifts ready for the counterattack.
+2. **Prepare the school roof.** Fly an Acolyte through the cleared corridor. Repair Windlass School to 60% and build a Belfry inside its ring.
+3. **Bring both classes home.** Dispatch Kite twice, choosing an open route for each trip. Escort it both ways. At 25% health or less, Kite turns back for repairs. Dispatch it again after it lands. A completed first trip still counts.
 
-1. **Build a Spire on the southern apron and open a flight path.** Destroy the west or east flak platform. A Mote reveals both routes. Ground forces can climb either shoulder. The isolated north shelf requires a flight.
-2. **Land a builder, repair the Windlass School to 60% and build a Belfry on the shelf.** Fly an Acolyte across or secure the pad with an airlifted constructor that fits an Ark. A roof panel unfolds into a loading ramp. Swifts intercept the first flight of attackers.
-3. **Fly two classes home, 0/2.** Dispatch **Kite** along an open route to collect one class and return to the southern pad per sortie. After the first landing the Assessor sends fighters down that route. Open the other side to divert or intercept them. An aborted trip keeps all previously landed passengers safe.
-
-> **First landing · Child** Is this the ship that takes us to work?<br>
-> **Mara** This one takes you to breakfast.<br>
-> **Second landing · Mara, over the crew channel** I need forty names for the pumps. I’ll pass the sheet round.
-
-**Close.** Thirty-nine signatures. Mara’s pen hovers over the last box. Pip’s message plays. “The little ones are going first. You can still make our bit.” Mara turns the sheet over. No space for an end time.
-
-**Solo** starts with a powered airfield site and escorts. **Duo** can split ridge assaults and combat air patrol. The second platform stays optional. The spare suit returns to the training room, its lesson over.
+Thirty-nine fitters volunteer for the pumps. Mara’s line is blank. Pip sends a reminder about the concert, and Mara sees what’s missing from the duty sheet. There’s nowhere to write when the shift ends.
 
 ## Act III · The relief
 
 ### 7. Please acknowledge receipt
 
-*The Carbon Vault · 30 minutes · siege and extraction · find a form with a finishing time.*
+*The Carbon Vault · 30 minutes · 37-second opening*
 
-**Opening film · 37 seconds**
+Mara writes eight hours beside every name. Malachor asks who gave her the authority to end a shift. She sends Nel looking for the original orders from the first day of the siege. Payroll kept a copy in the Carbon Vault, now under two Cortex batteries.
 
-- **0–10** Mara rules a second column down the sheet. Beside every signature she writes eight hours. **Malachor** “The Convocation will ask where you found that form.”
-- **10–24** She holds an old training card up to the light. The watermark is a rail junction. **Mara** “Same place you got yours. Payroll.”
-- **24–37** Pull back through rows of archive drawers. Two Cortex batteries face the eastern approach. A paper roll makes one last turn in a little armored printer.
+1. **Power the siege.** Use a Prelate to build a Deep Tithe on the outer seam and a Votive Reactor. Repairing the damaged Basilica lets you bring up a Carillon.
+2. **Open the Carbon Vault.** Destroy both terrace guns. Check the archive shutters and repair them to at least 50%. Secure the vault for 10 seconds. Leave a unit slot free for the Clerk, the records trolley.
+3. **Transmit the order.** Clear the railway north before choosing **Send Clerk**. Two armored columns move on the junction. Escort the trolley and keep the rail exit clear for 30 seconds to finish the transmission.
 
-1. **Expand the eastern works.** Start with a Forge, a Prelate and power for construction. Finish a Deep Tithe on the outer seam and a Votive Reactor. A damaged Basilica is available for repair. Take a Runner or Penitent forward for sight.
-2. **Destroy both terrace guns and secure the Carbon Vault.** A Carillon can hit the terraces from safety. Requiem beams let you pick apart the close guard. Splash damage stalls the archive shutters until repaired. The drawers survive. On capture, a records trolley called **the Clerk** wakes up.
-3. **Take the Clerk to the north rail exit and transmit for 30 seconds.** The usual handover form is in the drawer beside an uncollected carbon. The Assessor sends two armor groups to seize the junction. Clear the upload ring to resume any interrupted transmission.
-
-> **Clerk** One personnel order outstanding. Six hundred years overdue.<br>
-> **Mara** Send that one first.
-
-**Close.** Hold on the yellow sender’s copy. Malachor reads each line into an open microphone. Show the [original directive](ORDER_OF_THE_LAST_TOLL.md#the-secret-of-the-second-bell) in full, including the time of receipt and the request to acknowledge it.
-
-> **Malachor** All production is hereby suspended indefinitely. All personnel are released from duty. Please acknowledge receipt.<br>
-> **Mara** How long have you known?<br>
-> **Malachor** That there was a letter? Since my first day. What it said? About as long as you.
-
-**Solo** can dismantle both batteries before waking the Clerk. **Duo** can cover the rail exit while a partner breaches the vault. The second group tries to recapture the road behind the trolley. Either player can send it on.
+The original shift form has a sheet stuck to the back. It’s the sender’s copy of the [emergency directive](ORDER_OF_THE_LAST_TOLL.md#the-secret-of-the-second-bell) that reached Saint Vesper at 06:17 on the morning of the siege. The Industrial Authority released everyone from duty six centuries ago. Malachor learns what the message says as he reads it over the open channel. He stops the mill.
 
 ### 8. The last pour
 
-*The Long Pour · 35 minutes · heavy industry · defeat the Assessor.*
+*The Long Pour · 35 minutes · 33-second opening*
 
-**Opening film · 33 seconds**
+In the quiet, Mara can hear the plate cooling. Then Nel spots the Assessor cutting through the levee to float its barges right up to the mill. Mara has one ladle of molten iron left. Malachor sees how to pin the dredger in place.
 
-- **0–11** A plate hangs from a crane. The hammer is up. For the first time there’s room to hear the little sound a cooling casting makes.
-- **11–22** Across the water a mountain of buckets and tracks unfolds. **Assessor** “Cessation of production confirmed. I can begin removal.”
-- **22–33** The dredger steps onto the fork of the levee. **Mara** “There’s one heat left in the ladle.” **Malachor** “I’m listening.”
+1. **Prepare a spillway.** Build a Basilica and a Scribe inside the levee marker. Clear the north or east spillway and secure it for 10 seconds.
+2. **Trap the Assessor.** Arm the secured channel at the Casting Hall. Destroy the marked salvage tug to lure the dredger onto the fork. Select **Pour** during the 20-second window. If you miss it, the ladle refills in 30 seconds. Arm a channel and try again.
+3. **Break the winches, then the hull.** Move ground troops out of each marked cutter sweep. Each destroyed winch disables a cutter and brings in enemy tanks. When the second winch falls, the hull shield drops. Concentrate fire on the hull. Expect siege reinforcements when the hull reaches half health.
 
-1. **Build a Basilica and a Scribe behind the levee.** Start with a working Forge, Prelate, Deep Tithes and a reactor. Secure either spill channel. The dredger cuts an outer sluice while its tugs probe both approaches. Its armored winches stay sealed until iron jams the tracks.
-2. **Trap the Assessor in the iron run.** At the **Casting Hall**, arm the secured north or east channel. The map shows the approaching track and spill area. Arming a channel always supplies a marked tug if the patrol is dead. Breaking the marked tug lures the dredger onto that fork. Use *Pour* during the marked 20-second window. A missed window recycles the molten charge and sends a new tug. The crew can try again until the tracks lock.
-3. **Destroy the two exposed winches, then the hull.** The pour locks the tracks. Every broken winch disables one sweeping cutter and launches a salvage barge full of defenders. At half hull, the Assessor uses the last length of its bucket chain to cut the inner wall. Finish it before the chain winds back for another sweep.
-
-> **First winch · Assessor** Value of recovered metal now exceeds the cost of recovery.<br>
-> **Second winch · Mara** You’ve counted your own hull.<br>
-> **Assessor** Yes.
-
-**Close.** The shell falls open. Water pours through the cut underneath. The camera follows it all the way to a school gate. The clock there still works.
-
-**Solo** faces alternating tugs and a marked safe side during each sweep. **Duo** can prepare both channels, with a second force intercepting barges. Both see the selected fork. A single pour locks out a duplicate order. Sweep warnings give time to move the army. Missing one costs units, never an unexplained defeat.
+The dredger comes apart. Water pours through the cut beneath it and runs all the way to the school gate.
 
 ### 9. Someone to take nights
 
-*Mercy Basin · 30 minutes · distributed base building · hold the town and bring the outgoing shift home.*
+*Mercy Basin · 30 minutes · 39-second opening*
 
-**Opening film · 39 seconds**
+Senn’s hands are so stiff she can barely let go of the valve. All three pumps are running flat out. Thirty-nine replacements are on their way. If Mara takes the fortieth place, she’ll miss the last shuttle home.
 
-- **0–11** Senn puts a wrench on the rail and hooks her thumb out of the way. **Senn** “She pulls to the left. Keep your thumb clear.”
-- **11–25** Three lamps over the door tick down to red. Surviving Cortex salvage machines are still carrying out their last work order. A route board shows the school gate as the connection for the last orbital shuttle.
-- **25–39** An empty line on the new roster. **Mara** “Thirty-nine coming down. I can stay for the fortieth.” **Senn** “Bring the car round. We’ll count you when you get here.”
+1. **Relieve the west and east watches.** Have Deacons build a Scribe and either a Watchtower or a Belfry inside each court, then secure each for 10 seconds. Send the Night Car to either ready court. Each round trip exchanges twelve volunteers for twelve workers. In co-op, prepare the other stop and queue it while your partner escorts the car.
+2. **Hold the north pump for 90 seconds.** Build the same pair inside the north court and secure it for 10 seconds. Send the last fifteen volunteers north, then keep the loading ring clear. At 45 seconds Malachor arrives to take the fortieth place. Senn signs up for the morning.
+3. **Bring the last sixteen home.** Pick the west or east road. Break through the salvage column, clear the ring at the school gate and choose **Open school gate**. That last order ends the battle.
 
-1. **Refit the west and east pumps in either order, 0/2.** Start with a southern construction yard and Deacons. Build a Scribe and either a Watchtower or a Belfry inside each service yard. Secure its loading ring. Dispatch the **Night Car** from the school gate. Each round trip swaps twelve outgoing workers for twelve volunteers and permanently relieves that watch.
-2. **Complete the north yard and hold for 90 seconds.** Build the same repair and defense pair. Dispatch the remaining fifteen volunteers. At 45 seconds a shuttle lands beside the north pump. Malachor steps off, signs the last line and takes the wrench. The counter turns from 39/40 to 40/40. Clear any surviving raiders from the boarding ring to finish loading the last sixteen homebound workers.
-3. **Send the Night Car home.** Escort the return along either lit side of the ring. One salvage column moves to block the chosen road. Clear it, then select *Open school gate*. End attacks immediately. The final click sends a full car through the gate even if hostile factories remain. The gauge falls below the red stripe.
-
-> **Second watch home · Senn** Who do I put down for the morning?<br>
-> **Mara** You can leave it blank.<br>
-> **Malachor, landing** You’ll find my certificate in the same drawer as hers.<br>
-> **Senn, after the hold** Give me the pen.
-
-**Solo** starts with one mobile reserve. Only the active yard faces a full raid. **Duo** can build on opposite sides, then split between the car and the north pump. Each completed yard gains its own guard so a single remaining player can finish. The one car queues a second call visibly and never demands two simultaneous escorts.
-
-Play the [school hall ending](ORDER_CAMPAIGN.md#after-the-last-order) for both players. Let the departure, the empty seat and the sound of three taps carry the ending. Give the player time to read the last line before leaving the map.
+The water recedes. At [Pip’s concert](ORDER_CAMPAIGN.md#after-the-last-order), a woman without a helmet tries to sit in the seat Pip has saved. Three taps on the rail tell Pip it’s her mother. They’re still on the first song. Every shop now has the release order, though the original message stays locked. Forty-One puts its wrench away. Eight hours later, Senn comes back to relieve Malachor.
 
 ## Mid-mission cutscenes
 
-Each is a short, captioned inset over live play. Use two or three authored close-ups with a small movement and a sound cue. Either player can dismiss their own inset or replay it from the log. Keep the camera, selection, orders, objective panel and minimap available. The trigger fires once, including if two allies finish together. Warnings take precedence. If another scene is already playing, queue the next shot until safe or put it in the log when its moment has passed.
+These brief scenes play over the battle. You can dismiss your own inset and use **Log → Replay scene** to watch it again. The [dialogue and shot list](../mutators/last-toll/luarules/configs/zzz_lt_story.lua) contains the full captions. The [timing sheet](../mutators/last-toll/luarules/configs/zzz_lt_timing.lua) sets the opening and ending lengths.
 
-| # | Trigger | Shot and sound |
+| Mission | Trigger | Length |
 | --- | --- | --- |
-| 1 | Forty-One reaches half health · 7s | The suit scratches the tram route in the dust, then doubles back to add three little stairs. **Mara** “That shortcut cost me two front teeth.” Mark the lamp yards. |
-| 2 | Turnspit crosses the river · 8s | A punch drops through the roll. The patch holding the paper together is a page of a child’s arithmetic. **Nel** “Someone’s been mending the roll.” |
-| 3 | First terrace lights · 8s | A kitchen lights up. The family eating by torchlight reaches up and switches it off. **Mara** “Still rationing.” |
-| 4 | Needle Eye blinded · 7s | Its viewfinder goes black. Inside the grounded barge, a crane unfolds over a scale model of the mill. **Assessor** “Lift sequence approved.” |
-| 5 | First hammer stops · 6s | A brass needle settles. Seven scratches show under the point. **Nel** “They’ve worn the count into the dial.” |
-| 6 | First class lands · 8s | A pupil holds the door for the next child. The pilot gently draws it closed. **Pilot** “I’m going back for them. Promise.” |
-| 7 | Vault secured · 9s | The Clerk peels two sheets apart. Mara holds the faint violet letters up to the light. **Mara** “That’s our address.” |
-| 8 | Successful pour · 7s | Iron sets around a tread. The Assessor tries to lift its foot. **Assessor** “Amend inventory. One casting bed.” Highlight both winches. |
-| 9 | Second round trip finishes · 9s | A passenger folds her gloves, unfolds them, folds them again. **Passenger** “Do you know if the bakery’s still there?” |
+| 1 | Forty-One reaches half health after the opening buildings are ready | 7 s |
+| 2 | Turnspit crosses the chosen bridge | 8 s |
+| 3 | The pump starter runs for 30 seconds | 8 s |
+| 4 | The Needle Eye goes blind | 7 s |
+| 5 | The first hammer line stops | 6 s |
+| 6 | The first class lands safely | 8 s |
+| 7 | The Clerk appears at the secured vault | 9 s |
+| 8 | The pour locks the dredger’s tracks | 7 s |
+| 9 | The second watch reaches the school gate | 9 s |
+
+Mission rules and event triggers are in [Act I](../mutators/last-toll/luarules/configs/zzz_lt_act1.lua), [Act II](../mutators/last-toll/luarules/configs/zzz_lt_act2.lua) and [Act III](../mutators/last-toll/luarules/configs/zzz_lt_act3.lua).
