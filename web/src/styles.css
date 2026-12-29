@@ -4691,3 +4691,43 @@ body {
 @media (max-width: 700px) {
   .guide-link { width: 100%; justify-content: space-between; flex-wrap: wrap; }
 }
+
+.room-guide-link {
+  color: var(--accent-hover);
+  text-decoration: none;
+}
+.room-guide-link[hidden],
+.guide-panel:not([open]) {
+  display: none;
+}
+.guide-panel {
+  position: fixed;
+  inset: auto 1vw 1vh auto;
+  margin: 0;
+  padding: 1rem;
+  width: min(1320px, 98vw);
+  height: min(880px, 90dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  z-index: 1050;
+  border: 1px solid var(--border-strong);
+  border-top: 2px solid var(--accent);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 18px 70px #000c;
+}
+.guide-panel .fg-heading {
+  position: sticky;
+  top: -1rem;
+  padding-block: .75rem;
+  margin-top: -1rem;
+  background: var(--bg);
+  z-index: 2;
+}
+.guide-panel .fg-roster {
+  top: 4rem;
+  max-height: calc(min(880px, 90dvh) - 6rem);
+}
+@media (max-width: 540px) {
+  .guide-panel .fg-heading h1 { display: none; }
+}

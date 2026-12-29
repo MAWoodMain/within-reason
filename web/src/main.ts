@@ -1,3 +1,4 @@
+import { GuideWindow } from './guideWindow.js';
 import { renderHistory } from './components/MatchHistory.js';
 import { publicPrivacy, watchPrivacy } from './components/Privacy.js';
 import { hasDesktopDownloads, isDesktopClient, shouldShowLightweightLauncher } from './desktop.js';
@@ -246,6 +247,8 @@ export class LobbyApp {
   private alertContainer!: HTMLElement;
   private liveAnnouncer!: HTMLElement;
 
+  private readonly guideWindow = new GuideWindow();
+  private roomGuideLink!: HTMLAnchorElement;
   private closeGuide?: () => void;
   private roomBrowser: RoomBrowserView | null = null;
   private timelinePicker: TimelinePicker | null = null;
@@ -477,6 +480,13 @@ export class LobbyApp {
       className: 'header-room-pill',
       text: 'No active room',
     });
+    this.roomGuideLink = el('a', {
+      className: 'btn btn-secondary btn-xs room-guide-link',
+      text: 'Field guide ↗',
+      attrs: { href: '/#guide', target: '_blank', rel: 'noopener', title: 'Open the Field guide without leaving this room' },
+    });
+    this.roomGuideLink.hidden = true;
+    this.roomGuideLink.addEventListener('click', this.guideWindow.open);
     this.headerCopyLinkBtn = el('button', {
       className: 'btn btn-secondary btn-xs header-copy-link-btn',
       text: 'Copy Link',
@@ -591,6 +601,7 @@ export class LobbyApp {
       el('div', { className: 'header-pills' },
         this.headerModeEl,
         headerRoomGroup,
+        this.roomGuideLink,
         this.headerStatusEl,
         this.privacyHeader,
         this.headerLauncherGroup,
@@ -631,6 +642,8 @@ export class LobbyApp {
   }
 
   private teardownPanels(): void {
+    this.roomGuideLink.hidden = true;
+    this.guideWindow.destroyPanel();
     this.closeGuide?.();
     this.closeGuide = undefined;
     this.clearLaunchWatchdog();
@@ -727,6 +740,7 @@ export class LobbyApp {
     this.mainEl.append(browserHost);
 
     this.roomBrowser = new RoomBrowserView(browserHost, {
+      onOpenGuide: this.guideWindow.open,
       showLightweightLauncher: this.showLightweightLauncher,
       account: this.account,
       initialHostAuthenticated: this.hostAuthenticated,
@@ -1027,6 +1041,7 @@ export class LobbyApp {
 
   private buildLobbyWorkspace(mode: RoomMode): void {
     this.teardownPanels();
+    this.roomGuideLink.hidden = false;
     this.workspaceMode = mode;
     clearChildren(this.mainEl);
 

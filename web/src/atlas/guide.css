@@ -71,14 +71,14 @@
 .fg-heading a {
   color: var(--dim);
 }
-.atlas .fg-heading > button {
+.atlas .fg-heading > button[aria-label="Compare"] {
   margin-left: auto;
   color: #151104;
   background: #ffba36;
   border-color: #ffba36;
   padding-inline: 1.25rem;
 }
-.atlas .fg-heading > button:hover {
+.atlas .fg-heading > button[aria-label="Compare"]:hover {
   background: #ffd170;
 }
 .fg-factions {
@@ -709,7 +709,7 @@
   .fg-heading a svg {
     display: none;
   }
-  .fg-heading button svg {
+  .fg-heading button[aria-label="Compare"] svg {
     display: none;
   }
 }

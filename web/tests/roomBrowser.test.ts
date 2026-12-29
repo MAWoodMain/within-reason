@@ -1578,11 +1578,18 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     }
     expect(closeBtn.hidden).toBe(false);
 
+    const guide = dom.rootNode.querySelector('.room-guide-link')!;
+    expect(guide.hidden).toBe(false);
+    expect(guide.getAttribute('href')).toBe('/#guide');
+    expect(guide.getAttribute('target')).toBe('_blank');
+
     // Click Leave -> calls POST /api/rooms/room-cookie/leave and returns to /
     const leaveBtn = dom.rootNode.querySelector('.header-leave-btn')!;
     leaveBtn.click();
     await flushMicrotasks();
 
+    await vi.waitFor(() => expect(dom.rootNode.querySelector('.room-browser-main-grid')).not.toBeNull());
+    expect(guide.hidden).toBe(true);
     expect(apiLog).toContain('POST /api/rooms/room-cookie/leave');
     expect(dom.location.pathname).toBe('/');
     app.destroy();

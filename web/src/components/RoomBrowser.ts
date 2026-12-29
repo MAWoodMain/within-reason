@@ -31,6 +31,7 @@ import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 export const ROOM_BROWSER_POLL_INTERVAL_MS = 10_000;
 
 export interface RoomBrowserProps {
+  onOpenGuide?: (event: MouseEvent) => void;
   showLightweightLauncher?: boolean;
   account?: import('@within-reason/shared').PlayerAccount | null;
   initialHostAuthenticated?: boolean;
@@ -260,14 +261,16 @@ export class RoomBrowserView {
       }
     });
 
+    const guideLink = el('a', {
+      className: 'guide-link',
+      attrs: { href: '/#guide', target: '_blank', rel: 'noopener', title: 'Open Field guide in a separate window' },
+    }, el('strong', { text: 'Field guide' }), el('span', { text: 'Factions, units & buildings' }));
+    if (this.props.onOpenGuide) guideLink.addEventListener('click', this.props.onOpenGuide);
     const topControls = el(
       'div',
       { className: 'room-browser-topbar' },
       identityGroup,
-      el('a', {
-        className: 'guide-link',
-        attrs: { href: '/#guide' },
-      }, el('strong', { text: 'Field guide' }), el('span', { text: 'Factions, units & buildings' })),
+      guideLink,
       el('div', { className: 'room-browser-host-controls' },
         this.props.account && el('a', { className: 'btn btn-secondary btn-xs', text: 'Match history', attrs: { href: '/#history' } }),
         this.props.account?.admin && el('a', { className: 'btn btn-secondary btn-xs', text: 'Admin portal', attrs: { href: '/#admin' } }),

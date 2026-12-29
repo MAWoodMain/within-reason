@@ -1,13 +1,15 @@
 # Field guide
 
-After signing in, select **Field guide** beside your player name. It works in the web lobby and the online view of the desktop app. You can explore before joining a room.
+Select **Field guide** beside your player name after signing in, or **Field guide ↗** beside **Copy Link** inside a room. The guide opens in a separate browser window or tab. Your room stays connected. Select the link again to bring the guide back.
+
+Within Reason Desktop and browsers that block pop-ups open a floating panel instead. Choose **Minimize** to get back to your room and reopen the guide with your selection and comparison intact. The × closes the panel and clears your selection.
 
 ## Find a design
 
 - Select **Last Toll**, **Dust Column**, **Armada**, **Cortex** or **Legion** to start with that faction’s commander. **Independent** collects standalone designs. **Skyfair** covers the Tower Defense pack.
 - Choose **Units** or **Buildings** and a tier to narrow the roster. Typing in search looks across all factions. Try `Armada anti-air` or `Dust Column worker`. On a small screen, swipe the faction and portrait rows sideways.
 - Follow **Builds** from a commander to a factory, or **Built by** from a unit back to its producers. These links follow fixed build menus. Lobby overrides and menus that change with your team can differ.
-- Copy the address to share an entry with another signed-in player. For example, `/#guide/zzz_votive_commander` opens the High Cantor.
+- In a browser window, copy the address to share an entry with another signed-in player. For example, `/#guide/zzz_votive_commander` opens the High Cantor.
 
 ## Inspect and compare
 

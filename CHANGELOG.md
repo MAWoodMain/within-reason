@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 01:46 UTC — Browse the Field guide without leaving your room
+<!-- improvement -->
+- Select Field guide beside Copy Link to open a separate window. On Desktop or with pop-ups blocked, minimize the guide and reopen it to pick up where you left off.
+
 ## 2026-12-29 01:37 UTC — Explore the armies in the Field guide
 <!-- feature -->
 - Open the Field guide beside your name to turn models in 3D, play their sounds and read stories from each faction.

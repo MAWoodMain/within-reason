@@ -86,6 +86,11 @@ function modelStage(unit: AtlasUnit) {
   if (!viewer) fallback();
   return {
     element,
+    pause() {
+      rotating = false;
+      viewer?.rotate(false);
+      spin.setAttribute('aria-pressed', 'false');
+    },
     dispose() {
       viewer?.dispose();
       expanded.close();
@@ -115,18 +120,32 @@ function unitType(unit: AtlasUnit) {
   return [unit.tier && 'T' + unit.tier, unit.kind].filter(Boolean).join(' · ');
 }
 
-export function openGuide(host: HTMLElement, id: string) {
+export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): void; close(): void }) {
   let selected = byId.get(id) ?? byId.get(factions[0].lead)!;
   let kind = 'all';
   let disposeUnit = () => {};
+  let pauseUnit = () => {};
   const detail = box('fg-detail');
   const compare = comparison(visit);
+  const popout = new URLSearchParams(window.location.search).get('popout') === 'guide';
   const heading = box(
     'fg-heading',
-    el('a', { attrs: { href: '/' } }, icon('back'), 'Lobbies'),
+    panel
+      ? button(
+          'Minimize field guide',
+          () => {
+            pauseUnit();
+            panel.minimize();
+          },
+          el('span', { text: 'Minimize' }),
+        )
+      : popout
+        ? button('Close field guide', () => window.close(), icon('close'))
+        : el('a', { attrs: { href: '/' } }, icon('back'), 'Lobbies'),
     el('h1', { text: 'Field guide' }),
     button('Compare', () => compare.open(selected), icon('compare'), el('span', { text: 'Compare' })),
   );
+  if (panel) heading.append(button('Close field guide', panel.close, icon('close')));
   const nav = el('nav', {
     className: 'fg-factions',
     attrs: { 'aria-label': 'Factions and collections' },
@@ -245,7 +264,7 @@ export function openGuide(host: HTMLElement, id: string) {
   function select(unit: AtlasUnit) {
     disposeUnit();
     selected = unit;
-    history.replaceState(history.state, '', '#guide/' + unit.id);
+    if (!panel) history.replaceState(history.state, '', '#guide/' + unit.id);
     const faction = factionOf(unit);
     host.style.setProperty('--faction', faction.color);
     factions.forEach((f, i) => nav.children[i].setAttribute('aria-pressed', String(f === faction)));
@@ -256,6 +275,10 @@ export function openGuide(host: HTMLElement, id: string) {
       nav.scrollLeft = tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2;
     const model = modelStage(unit);
     const audio = soundPlayer(unit);
+    pauseUnit = () => {
+      model.pause();
+      audio.dispose();
+    };
     disposeUnit = () => {
       model.dispose();
       audio.dispose();
