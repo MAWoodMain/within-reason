@@ -5,11 +5,12 @@ import { el } from './dom.js';
 import './client-compatibility.css';
 
 // A browser can only identify its registered helper when the user launches.
-export function launcherUpdateMessage(showLauncher: boolean, minimum: string): string {
+export function launcherUpdateMessage(showLauncher: boolean, minimum: string, blockedMap?: string): string {
   const feature = launcherFeature(minimum);
-  return showLauncher
-    ? `Select Update Launcher in the top bar for ${feature} (launcher ${minimum} or newer).`
-    : `Update Within Reason Desktop for ${feature} (bundled launcher ${minimum} or newer).`;
+  const reason = blockedMap ? `${blockedMap} could not launch. ` : '';
+  return reason + (showLauncher
+    ? `Select Update Launcher in the top bar for ${feature} (launcher ${minimum} or newer). If you use Desktop, check Settings → Desktop → Updates.`
+    : `Update Within Reason Desktop for ${feature} (bundled launcher ${minimum} or newer). Check Settings → Desktop → Updates. Restart Desktop after updating, then rejoin.`);
 }
 
 /** A dismissible message outside the toast area, so connection errors stay visible. */

@@ -42,7 +42,7 @@ func TestLastTollMapAllowlist(t *testing.T) {
 func TestManagedMapCacheAndIntegrity(t *testing.T) {
 	for _, name := range []string{"Whaletail Pier 1.0", "Muster Yard 1.0"} {
 		t.Run(name, func(t *testing.T) {
-			testManagedMapCache(t, name, managedMapFiles[name])
+			testManagedMapCache(t, name, managedMaps[name].FileName)
 		})
 	}
 }

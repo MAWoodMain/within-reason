@@ -750,8 +750,15 @@ export class LobbyApp {
         };
         saveLauncherState(this.launcherState);
         this.updateHeaderLauncherButton();
-        if (msg.outdated) {
-          this.showToastWarning(launcherUpdateMessage(this.showLightweightLauncher, msg.minRecommendedVersion));
+        const warning = msg.outdated
+          ? launcherUpdateMessage(this.showLightweightLauncher, msg.minRecommendedVersion, msg.blockedMap)
+          : '';
+        if (msg.blockedMap) {
+          this.launchPanel?.showBlockedLaunch(warning);
+        } else if (warning) {
+          this.showToastWarning(warning);
+        } else {
+          this.launchPanel?.showBlockedLaunch('');
         }
       },
       onError: (code, message) => {

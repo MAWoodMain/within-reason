@@ -54,7 +54,23 @@ Start the packaged app once and use the same server in Desktop and your browser.
 
 - **Separate installation.** In Installation & settings select Install separate engine. Allow at least 4 GiB of free space and internet access. Desktop downloads Recoil, BAR, Supreme Isthmus and Full Metal Plate directly from upstream. It checks the pinned engine archive before extraction, checks both maps and the game package, and runs the game's content validator. A repair uses a second slot under Desktop's user data directory. Cancellation leaves the active slot unchanged. Retry starts a new transfer. Subsequent repairs replace the inactive slot.
 - **Existing BAR.** Desktop checks the launcher preference and the standard Windows, Linux native and Flatpak data locations. Use Rescan after installing an engine. Choose an entry in Existing BAR engines or browse to a BAR root, data folder, engine folder or individual recoil_VERSION directory. Existing installations require indexed content for offline play. Open BAR once with a map and stable BARb installed if the library is empty. Changing the Desktop selection leaves the lightweight launcher's configuration alone.
-- **Version selection.** Offline games use the chosen engine. Online games need the exact version requested by the server in the selected installation. Choosing a folder never overrides the multiplayer version requirement. Desktop keeps offline demos per engine version. Open Settings → Game settings or press Ctrl+, to use a global profile, separate Regular, Tower Defense, Reverse Tower Defense, MOBA, Glasswake and Hell Raptors profiles, or disable saving. Online and offline matches share the chosen profiles. Copy settings from BAR imports a snapshot into one profile and leaves the source unchanged.
+- **Version selection.** Offline games use the chosen engine. Online games need the exact version requested by the server in the selected installation. Choosing a folder never overrides the multiplayer version requirement. Desktop keeps offline demos per engine version.
+
+## Game settings and compatibility
+
+Open **Settings → Game settings** or press Ctrl+, to use a global profile, save separately by mode or disable saving. Online and offline matches share the chosen profiles. **Copy settings from BAR** imports a snapshot into the selected profile and leaves the source unchanged.
+
+The [profile list](../launcher/internal/launch/settings-profiles.json) includes Regular, Tower Defense, Reverse Tower Defense, MOBA, Hell Raptors, Glasswake, Scavenger Siege and The Forty-First Answer (Last Toll). With separate profiles enabled, Scavenger Siege and Last Toll each start with your Regular settings unless you imported settings for that mode. After a clean exit each saves separately.
+
+When Desktop connects or reconnects, the lobby lists features missing from its bundled launcher. Older builds use Regular settings for Scavenger Siege and Last Toll. Whaletail Pier requires launcher 0.4.0 or later and Last Toll maps require 0.5.0 or later. Dismiss the notice to continue using supported modes. The standalone launcher checks compatibility at launch.
+
+If a map requires a newer helper, Match Control names the map and shows how to update. Older Desktop builds may also show a generic error. Return to the lobby for the specific requirement. After installing the update, reopen Desktop and rejoin the room.
+
+Open **Settings → Desktop → Updates** to check for an update. Only published, signed website builds receive automatic updates. A server update alone does not change the bundled launcher. Website downloads follow the [Desktop release approval process](DESKTOP_UPDATES.md).
+
+When adding a native capability, update the helper’s [client-info record](../launcher/internal/launch/client_info.go) and the [server guidance](../server/src/clientCompatibility.ts). Desktop queries the bundled executable and advertises each supported `WithinReasonFeatures/<id>` token. These hints never grant access. Room membership, campaign progress, required launcher versions and map downloads are still verified independently.
+
+For a new hosted map, update the [shared requirements](../shared/src/clientCompatibility.ts) and map catalog. Run `npx tsc -b shared && node scripts/generate-map-capabilities.mjs` and commit the [generated allowlist](../launcher/internal/launch/map-capabilities.json). The server test compares every map descriptor and requirement with this snapshot. Run `go test ./...` from `launcher/` to verify that the helper reports the required capabilities.
 
 ## Local games and recordings
 

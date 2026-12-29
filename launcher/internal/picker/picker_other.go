@@ -42,3 +42,21 @@ func runDialog(bin string, args ...string) (string, error) {
 	}
 	return selected, nil
 }
+
+// ShowWarning complements stderr when a browser launched the standalone helper.
+func ShowWarning(message string) {
+	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		return
+	}
+	const title = "Within Reason"
+	for _, args := range [][]string{
+		{"zenity", "--warning", "--title", title, "--text", message},
+		{"kdialog", "--title", title, "--sorry", message},
+		{"notify-send", title, message},
+	} {
+		if bin, err := exec.LookPath(args[0]); err == nil {
+			_ = exec.Command(bin, args[1:]...).Run()
+			return
+		}
+	}
+}

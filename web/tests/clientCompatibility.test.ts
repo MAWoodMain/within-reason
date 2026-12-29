@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { ClientCompatibility, launcherUpdateMessage } from '../src/clientCompatibility.js';
 import { LobbyApp } from '../src/main.js';
+import { ACTIVE_LAUNCH_STORAGE_KEY } from '../src/components/LaunchPanel.js';
 import { collectAllText, createFakeDom, flushMicrotasks, makeRoomState } from './fixtures/roomBrowser.js';
 
 it('shows a dismissible feature notice and checks again when the lobby reconnects', async () => {
@@ -22,7 +23,7 @@ it('shows a dismissible feature notice and checks again when the lobby reconnect
       authenticated: true, role: 'none',
       roomMemberships: { 'room-1': { memberId: 'mem-1' } },
     });
-    if (input === '/api/rooms/room-1') return Response.json({ state: makeRoomState() });
+    if (input === '/api/rooms/room-1') return Response.json({ state: makeRoomState({matchStatus: 'WAITING_FOR_CLIENTS'}) });
     return Response.json({ maps: [], options: [], sections: [], luaAIs: [], skirmishAIs: [], presets: [], mutators: [], units: [] });
   });
   const app = new LobbyApp(dom.root);
@@ -36,6 +37,21 @@ it('shows a dismissible feature notice and checks again when the lobby reconnect
     expect(collectAllText(banner)).toContain('If no update is available yet');
     banner.querySelector('.btn')!.click();
     expect(banner.hidden).toBe(true);
+
+    // An older Desktop only displays a generic launcher error. The lobby must
+    // identify the map and remedy even if the original warning was dismissed.
+    dom.localStorage.setItem(ACTIVE_LAUNCH_STORAGE_KEY, JSON.stringify({roomId: 'room-1', launchedAt: Date.now()}));
+    const handshake = (outdated: boolean) => events.message({data: JSON.stringify({
+      type: 'launcher_handshake', launcherVersion: outdated ? '0.4.0' : '0.5.0',
+      minRecommendedVersion: '0.5.0', outdated, blockedMap: outdated ? 'Muster Yard 1.0' : undefined,
+    })});
+    handshake(true);
+    const warning = dom.rootNode.querySelector('.launch-version-error')!;
+    expect(collectAllText(warning)).toContain('Muster Yard 1.0 could not launch');
+    expect(collectAllText(warning)).toContain('Settings → Desktop → Updates');
+    expect(dom.localStorage.getItem(ACTIVE_LAUNCH_STORAGE_KEY)).toBeNull();
+    handshake(false);
+    expect(dom.rootNode.querySelector('.launch-version-error')).toBeNull();
 
     const reconnect = async () => {
       events.close({ code: 1006 });

@@ -471,3 +471,38 @@ func TestConfigureBarInstallOnSetup_InteractivePickerAndRetry(t *testing.T) {
 		t.Errorf("expected warning + set-bar-dir hint, got:\n%s", stdout.String())
 	}
 }
+
+func TestClientInfoCommand(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"client-info"}, &stdout, &stderr)
+	if code != 0 || strings.TrimSpace(stdout.String()) != launch.ClientInfoJSON() || stderr.Len() != 0 {
+		t.Fatalf("invalid client-info response %d %q %q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestUpdateRequiredSignal(t *testing.T) {
+	const private = "untrusted-server-text"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUpgradeRequired)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "LAUNCHER_UPDATE_REQUIRED", "message": private})
+	}))
+	defer srv.Close()
+	uri, err := launch.BuildJoinURI(srv.URL, "room42", "tok99")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logFile := filepath.Join(t.TempDir(), "launcher.log")
+	var stdout, stderr bytes.Buffer
+	code := runWithIO([]string{"join", "--stdin", "--wait", "--log-file", logFile}, bufio.NewReader(strings.NewReader(uri)), &stdout, &stderr, false, nil)
+	if code != 42 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("unexpected desktop signal %d %q %q", code, stdout.String(), stderr.String())
+	}
+	code = run([]string{uri, "--log-file", logFile}, &stdout, &stderr)
+	if code != exitUpdateRequired || stdout.Len() != 0 || strings.TrimSpace(stderr.String()) != standaloneUpdateMessage {
+		t.Fatalf("unexpected standalone response %d %q %q", code, stdout.String(), stderr.String())
+	}
+	data, err := os.ReadFile(logFile)
+	if err != nil || !strings.Contains(string(data), "HTTP 426") || strings.Contains(string(data), private) || strings.Contains(string(data), "tok99") {
+		t.Fatal("unexpected launch error log or leaked sensitive text")
+	}
+}

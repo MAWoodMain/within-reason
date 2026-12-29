@@ -124,6 +124,8 @@ export type ServerWsMessage =
       launcherVersion: string | null;
       minRecommendedVersion: string;
       outdated: boolean;
+      /** The native launch was rejected with HTTP 426. Other warnings are advisory. */
+      blockedMap?: string;
     }
   | { type: 'preset_applied'; requestId: string }
   | { type: 'error'; code: string; message: string; requestId?: string };

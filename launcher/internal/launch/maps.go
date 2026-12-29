@@ -21,25 +21,10 @@ type ManagedMapSpec struct {
 	DownloadURL string `json:"downloadUrl"`
 }
 
-// Keep the name and destination paired. The room supplies the expected
-// byte count and digest, but cannot choose where the archive is mounted.
-var managedMapFiles = map[string]string{
-	"Whaletail Pier 1.0":   "whaletail_pier_1.0.sd7",
-	"Muster Yard 1.0":      "lt_01_1.0.sd7",
-	"The Switchback 1.0":   "lt_02_1.0.sd7",
-	"Copper Weir 1.0":      "lt_03_1.0.sd7",
-	"Needle Strait 1.0":    "lt_04_1.0.sd7",
-	"The Hush 1.0":         "lt_05_1.0.sd7",
-	"Kite Steps 1.0":       "lt_06_1.0.sd7",
-	"The Carbon Vault 1.0": "lt_07_1.0.sd7",
-	"The Long Pour 1.0":    "lt_08_1.0.sd7",
-	"Mercy Basin 1.0":      "lt_09_1.0.sd7",
-}
-
 func (m ManagedMapSpec) validate(name string) error {
-	fileName, allowed := managedMapFiles[name]
-	if !allowed || m.Name != name || m.Version != "1.0" ||
-		m.FileName != fileName || !sha256HexRe.MatchString(m.SHA256) ||
+	file, allowed := managedMaps[name]
+	if !allowed || m.Name != name || m.Version != file.Version ||
+		m.FileName != file.FileName || !sha256HexRe.MatchString(m.SHA256) ||
 		m.SizeBytes <= 0 || m.SizeBytes > maxMutatorArchiveBytes {
 		return errors.New("invalid managed map descriptor")
 	}

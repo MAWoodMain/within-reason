@@ -6,6 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { createHash } = require('node:crypto');
 const { originOf, isTrustedPage, joinUri, localArgs, replayArgs } = require('./lib/policy.cjs');
 const { binaryPath, run } = require('./lib/launcher.cjs');
+const { desktopProducts } = require('./lib/client-compatibility.cjs');
 const { enableBrowserLinks, registered } = require('./lib/protocol.cjs');
 
 const lan = require('./lib/lan.cjs');
@@ -162,7 +163,6 @@ async function connect(input) {
   online = view;
   const contents = view.webContents;
   secure(contents, server);
-  contents.setUserAgent(contents.getUserAgent() + ' WithinReasonDesktop/1 WithinReasonFeatures/mode-profiles-v2 WithinReasonFeatures/lasttoll-maps');
   const failure = () => {
     if (online === view) showHome('Could not reach the lobby. Check your server address or play offline.');
   };
@@ -176,6 +176,9 @@ async function connect(input) {
   });
   const timeout = setTimeout(failure, 20000);
   try {
+    const info = await run(binary, ['client-info']).catch(() => null);
+    if (online !== view) return;
+    contents.setUserAgent(contents.getUserAgent() + ' ' + desktopProducts(info, bundled.profiles));
     let response = 0;
     contents.once('did-navigate', (_event, _url, code) => { response = code; });
     await contents.loadURL(server);

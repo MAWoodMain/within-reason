@@ -666,11 +666,7 @@ export interface RoomSocketHandlers {
     targetFrame?: number;
     telemetry?: MatchTelemetry;
   }) => void;
-  onLauncherHandshake?: (msg: {
-    launcherVersion: string | null;
-    minRecommendedVersion: string;
-    outdated: boolean;
-  }) => void;
+  onLauncherHandshake?: (msg: Omit<Extract<ServerWsMessage, { type: 'launcher_handshake' }>, 'type'>) => void;
   onError: (code: string, message: string) => void;
   onConnectionChange: (state: WsConnectionState) => void;
 }
@@ -817,6 +813,7 @@ export class RoomSocketClient {
           launcherVersion: msg.launcherVersion,
           minRecommendedVersion: msg.minRecommendedVersion,
           outdated: msg.outdated,
+          ...(msg.blockedMap ? { blockedMap: msg.blockedMap } : {}),
         });
       } else if (msg.type === 'preset_applied') {
         if (this.pendingPreset && this.pendingPreset.requestId === msg.requestId) this.pendingPreset.finish();

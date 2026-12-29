@@ -402,6 +402,9 @@ func FetchLaunchPayload(ctx context.Context, client *http.Client, serverBase, ro
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusUpgradeRequired {
+		return LaunchPayload{}, ErrUpdateRequired
+	}
 	if resp.StatusCode != http.StatusOK {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 		detail := extractServerErrorDetail(errBody)

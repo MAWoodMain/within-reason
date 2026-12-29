@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { LAST_TOLL_MAPS, PIER_MAP, type LaunchPayload } from '@within-reason/shared';
 import { createServerApp } from '../src/index.js';
 import { managedMapForMatch, mountManagedMap } from '../src/orchestrator/matchRunner.js';
+import { connectWs } from './fixtures/customRoom.js';
 
 it('mounts only the pinned archive for each campaign mission in its isolation directory', () => {
   const dir = mkdtempSync(join(tmpdir(), 'last-toll-mount-'));
@@ -52,9 +53,24 @@ it('gates launch by client version and restricts downloads to the active map and
     const launch = (version: string) => fetch(`${base}/api/rooms/${roomId}/launch`, {
       headers: { ...headers, 'x-within-reason-launcher-version': version },
     });
-    expect((await launch('0.4.0')).status).toBe(426);
+    const lobby = await connectWs(`ws://127.0.0.1:${port}/ws?room=${roomId}&token=${hostToken}`);
+    const rejected = await launch('0.4.0');
+    expect(rejected.status).toBe(426);
+    expect(await rejected.json()).toMatchObject({
+      error: 'LAUNCHER_UPDATE_REQUIRED',
+      minRecommendedVersion: '0.5.0',
+      feature: 'The Forty-First Answer mission maps',
+      mapName: selected.name,
+      message: expect.stringContaining('Settings → Desktop → Updates'),
+    });
+    expect(await lobby.waitForMessage(msg => msg.type === 'launcher_handshake')).toMatchObject({
+      blockedMap: selected.name, outdated: true, launcherVersion: '0.4.0', minRecommendedVersion: '0.5.0',
+    });
     const response = await launch('0.5.0');
     expect(response.status).toBe(200);
+    expect(await lobby.waitForMessage(msg => msg.type === 'launcher_handshake' && !msg.outdated))
+      .not.toHaveProperty('blockedMap');
+    lobby.ws.close();
     const payload = await response.json() as LaunchPayload;
     expect(payload.managedMap).toMatchObject(selected);
     const url = base + payload.managedMap!.downloadUrl;

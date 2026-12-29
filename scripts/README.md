@@ -12,6 +12,7 @@ Use the root npm commands from [package.json](../package.json). The verification
 | [simulation/arena.mjs](simulation/arena.mjs) | Arena measurement validation, mirrored matchups and formation groups |
 | [simulation/ground-pushes.mjs](simulation/ground-pushes.mjs) | Seeded model behind the [ground push simulator](simulate-normal.mjs) |
 | [simulate-normal.test.mjs](simulate-normal.test.mjs) | Faction simulation and input checks using generated measurements |
+| [generate-map-capabilities.mjs](generate-map-capabilities.mjs) | Rebuild the launcher's embedded map allowlist from [shared map requirements](../shared/src/clientCompatibility.ts) after compiling `shared` |
 
 Add shared verification code under `verify/` and mode-specific helpers under `verify/<mode>/`. Keep the existing command entry points stable for guides and external scripts. Keep engine output in the worktree's `.test-sandbox/` and pass both `--isolation-dir` and `--write-dir` to headless clients. The patched dedicated server uses `--isolation-dir` as its write directory and rejects `--write-dir`. Run it from that isolated directory. Only link assets the engine will read. Use real directories for logs and generated files.
 
