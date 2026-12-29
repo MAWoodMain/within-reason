@@ -1,5 +1,6 @@
 import {
   type AiKind,
+  type UpdateCustomConfig,
   type CustomAllyTeamConfig,
   type CustomGameMode,
   type CustomLobbyConfig,
@@ -160,4 +161,10 @@ export function createEmptyTelemetry(): MatchTelemetry {
     syncProgress: null,
     recentLogs: [],
   };
+}
+
+/** Only server-resolved archives can be attached to a room. */
+export interface CustomConfigPatch extends Omit<UpdateCustomConfig, 'mutatorIds' | 'enabledCustomUnits'> {
+  mutators?: MutatorArchiveSpec[] | null;
+  enabledCustomUnits?: string[] | null;
 }

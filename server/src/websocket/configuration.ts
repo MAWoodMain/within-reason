@@ -1,6 +1,11 @@
-import type { CustomGameMode, MutatorArchiveSpec, TierStartConfig } from '@within-reason/shared';
+import {
+  resolveStandardCustomMutators,
+  resolveUnitSelection,
+  buildForRoom,
+} from '../mutators/roomArchives.js';
+import type { CustomGameMode, MutatorArchiveSpec } from '@within-reason/shared';
 
-import { type BuiltMutatorArchive, MutatorService } from '../mutators/index.js';
+import { MutatorService } from '../mutators/index.js';
 import { MODE_PACK_IDS } from '../mutators/modePacks.js';
 import {
   TIER_START_LOCKED_MODES,
@@ -16,16 +21,9 @@ export function prepareConfig(
   {
     roomManager,
     mutatorService,
-    resolveStandardCustomMutators,
   }: {
     roomManager: RoomManager;
     mutatorService: MutatorService;
-    resolveStandardCustomMutators: (
-      roomId: string,
-      baseGameType: string,
-      enabledUnits: readonly string[] | undefined,
-      tierStart: TierStartConfig | undefined,
-    ) => BuiltMutatorArchive | null;
   },
   roomId: string,
   msg: UpdateCustomConfig,
@@ -59,53 +57,16 @@ export function prepareConfig(
     );
   }
 
+  const selection = resolveUnitSelection(
+    mutatorService,
+    roomMode,
+    hasModePack ? modePackId : null,
+    msg,
+    'INVALID_MESSAGE',
+  );
+  resolvedEnabledUnits = selection.units;
+  let nextEnabledUnits = selection.units ?? prevState.customLobby.enabledCustomUnits ?? [];
   if (hasModePack && modePackId) {
-    let nextEnabledUnits: string[];
-    if (msg.enabledCustomUnits !== undefined) {
-      if (!Array.isArray(msg.enabledCustomUnits)) {
-        throw new RoomError(
-          'INVALID_MESSAGE',
-          'enabledCustomUnits must be an array of unit IDs',
-          400,
-        );
-      }
-      nextEnabledUnits = Array.from(
-        new Set(
-          msg.enabledCustomUnits
-            .filter((id): id is string => typeof id === 'string')
-            .map((id) => id.trim())
-            .filter((id) => id.length > 0),
-        ),
-      );
-      resolvedEnabledUnits = nextEnabledUnits;
-    } else if (msg.mutatorIds !== undefined) {
-      if (!Array.isArray(msg.mutatorIds)) {
-        throw new RoomError('INVALID_MESSAGE', 'mutatorIds must be an array of pack IDs', 400);
-      }
-      const uniqueIds = Array.from(
-        new Set(
-          msg.mutatorIds
-            .filter((id): id is string => typeof id === 'string')
-            .map((id) => id.trim())
-            .filter((id) => id.length > 0),
-        ),
-      );
-      const unitPackIds = uniqueIds.filter((id) => id !== modePackId);
-      try {
-        nextEnabledUnits =
-          unitPackIds.length > 0 ? mutatorService.resolveUnitIdsForPacks(unitPackIds) : [];
-      } catch (err) {
-        throw new RoomError(
-          'INVALID_MUTATOR',
-          err instanceof Error ? err.message : String(err),
-          400,
-        );
-      }
-      resolvedEnabledUnits = nextEnabledUnits;
-    } else {
-      nextEnabledUnits = prevState.customLobby?.enabledCustomUnits ?? [];
-    }
-
     if (roomMode === 'td' && presetOptions) {
       const ids = withSkyfairUnits(nextEnabledUnits, presetOptions);
       if (ids.length > nextEnabledUnits.length) resolvedEnabledUnits = nextEnabledUnits = ids;
@@ -120,92 +81,21 @@ export function prepareConfig(
         );
       }
     }
-    try {
-      if (nextEnabledUnits.length > 0) {
-        nextEnabledUnits = mutatorService.validateUnitIds(nextEnabledUnits, roomMode);
-        if (resolvedEnabledUnits !== undefined) {
-          resolvedEnabledUnits = nextEnabledUnits;
-        }
-      }
-      const built = mutatorService.buildModeArchiveForGameType(
-        modePackId,
-        effectiveGameType,
-        roomId,
-        nextEnabledUnits,
-        roomMode,
-      );
-      resolvedMutators = [built.spec];
-    } catch (err) {
-      throw new RoomError('INVALID_MUTATOR', err instanceof Error ? err.message : String(err), 400);
-    }
+
+    resolvedMutators = [
+      buildForRoom(() =>
+        mutatorService.buildModeArchiveForGameType(
+          modePackId,
+          effectiveGameType,
+          roomId,
+          nextEnabledUnits,
+          roomMode,
+        ),
+      ).spec,
+    ];
   } else {
-    let nextEnabledUnits: string[];
-    let enabledUnitsChanged = false;
-    let legacyPackIds: string[] | undefined;
-
-    if (msg.enabledCustomUnits !== undefined) {
-      if (!Array.isArray(msg.enabledCustomUnits)) {
-        throw new RoomError(
-          'INVALID_MESSAGE',
-          'enabledCustomUnits must be an array of unit IDs',
-          400,
-        );
-      }
-      const uniqueUnits = Array.from(
-        new Set(
-          msg.enabledCustomUnits
-            .filter((id): id is string => typeof id === 'string')
-            .map((id) => id.trim())
-            .filter((id) => id.length > 0),
-        ),
-      );
-      if (uniqueUnits.length > 0) {
-        try {
-          mutatorService.validateUnitIds(uniqueUnits, roomMode);
-        } catch (err) {
-          throw new RoomError(
-            'INVALID_MUTATOR',
-            err instanceof Error ? err.message : String(err),
-            400,
-          );
-        }
-      }
-      nextEnabledUnits = uniqueUnits;
-      resolvedEnabledUnits = uniqueUnits;
-      enabledUnitsChanged = true;
-    } else if (msg.mutatorIds !== undefined) {
-      if (!Array.isArray(msg.mutatorIds)) {
-        throw new RoomError('INVALID_MESSAGE', 'mutatorIds must be an array of pack IDs', 400);
-      }
-      const uniqueIds = Array.from(
-        new Set(
-          msg.mutatorIds
-            .filter((id): id is string => typeof id === 'string')
-            .map((id) => id.trim())
-            .filter((id) => id.length > 0),
-        ),
-      );
-      legacyPackIds = uniqueIds;
-      if (uniqueIds.length === 0) {
-        nextEnabledUnits = [];
-        resolvedEnabledUnits = [];
-      } else {
-        try {
-          nextEnabledUnits = mutatorService.resolveUnitIdsForPacks(uniqueIds);
-        } catch (err) {
-          throw new RoomError(
-            'INVALID_MUTATOR',
-            err instanceof Error ? err.message : String(err),
-            400,
-          );
-        }
-        resolvedEnabledUnits = nextEnabledUnits;
-      }
-      enabledUnitsChanged = true;
-    } else {
-      nextEnabledUnits = prevState.customLobby?.enabledCustomUnits ?? [];
-    }
-
+    const enabledUnitsChanged = selection.units !== undefined;
+    const legacyPackIds = selection.packs;
     const effectiveTierStart = isLockedMode
       ? undefined
       : resolveNextTierStartConfig(
@@ -224,6 +114,7 @@ export function prepareConfig(
       if (legacyPackIds.length === 0) {
         const built = !isLockedMode
           ? resolveStandardCustomMutators(
+              mutatorService,
               roomId,
               effectiveGameType,
               nextEnabledUnits,
@@ -256,6 +147,7 @@ export function prepareConfig(
             (prevMutators.length === 0 && nextEnabledUnits.length > 0))))
     ) {
       const built = resolveStandardCustomMutators(
+        mutatorService,
         roomId,
         effectiveGameType,
         nextEnabledUnits,

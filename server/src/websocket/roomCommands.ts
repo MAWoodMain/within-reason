@@ -1,14 +1,9 @@
 import WebSocket from 'ws';
 
-import type {
-  ClientWsMessage,
-  MutatorArchiveSpec,
-  ServerWsMessage,
-  TierStartConfig,
-} from '@within-reason/shared';
+import type { ClientWsMessage, MutatorArchiveSpec, ServerWsMessage } from '@within-reason/shared';
 
 import { Accounts } from '../security/accounts.js';
-import { type BuiltMutatorArchive, MutatorService } from '../mutators/index.js';
+import { MutatorService } from '../mutators/index.js';
 import {
   RoomError,
   RoomManager,
@@ -26,7 +21,6 @@ export async function handleRoomCommand(
     roomManager,
     broadcastToRoom,
     mutatorService,
-    resolveStandardCustomMutators,
     accounts,
     browserSessionStore,
     clients,
@@ -38,12 +32,6 @@ export async function handleRoomCommand(
     roomManager: RoomManager;
     broadcastToRoom: (roomId: string, msg: ServerWsMessage, excludeWs?: WebSocket) => void;
     mutatorService: MutatorService;
-    resolveStandardCustomMutators: (
-      roomId: string,
-      baseGameType: string,
-      enabledUnits: readonly string[] | undefined,
-      tierStart: TierStartConfig | undefined,
-    ) => BuiltMutatorArchive | null;
     accounts: Accounts | undefined;
     browserSessionStore: BrowserSessionStore;
     clients: Set<ConnectedClient>;
@@ -184,7 +172,7 @@ export async function handleRoomCommand(
       )
         throw new RoomError('INVALID_MESSAGE', 'Expected preset configuration');
       const config = prepareConfig(
-        { roomManager, mutatorService, resolveStandardCustomMutators },
+        { roomManager, mutatorService },
         roomId,
         msg.type === 'apply_preset' ? (msg.config ?? {}) : msg,
         preset?.updates,

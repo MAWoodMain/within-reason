@@ -20,12 +20,9 @@ import {
   type CustomRoom,
   requireHostOrEditor,
 } from './roomModel.js';
-import {
-  SIEGE_BOT_ERROR,
-  SCAV_AI_NAME,
-  requireEditableSlot,
-  countNonSpectatorSlotsOnTeam,
-} from './scenarioRules.js';
+import { SIEGE_BOT_ERROR } from './siegeRules.js';
+import { SCAV_AI_NAME, requireEditableSlot } from './scavRules.js';
+import { countNonSpectatorSlotsOnTeam } from './scenarioRules.js';
 import { isTdVersus } from './tdRules.js';
 import {
   VALID_FACTIONS,

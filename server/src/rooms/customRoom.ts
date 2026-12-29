@@ -6,15 +6,8 @@ import {
   type CustomLobbyConfig,
   type SlotAssignment,
   type StartPosType,
-  normalizeSiegeOptions,
-  tdMapForLayout,
-  TD_DEFAULT_MOD_OPTIONS,
-  tdPrepSecondsDefault,
-  TD_MAP_FILE_NAME,
   type TierStartConfig,
-  MOBA_MAP_NAME,
-  MOBA_MAP_FILE_NAME,
-  MOBA_DEFAULT_MOD_OPTIONS,
+  TIER_START_LOCKED_MODES,
 } from '@within-reason/shared';
 import {
   createEmptyTelemetry,
@@ -25,23 +18,10 @@ import {
   type InternalMember,
   type CustomRoom,
 } from './roomModel.js';
-import {
-  validateSiegeSetup,
-  validateScavOptions,
-  validateScavLayout,
-  applyRtdRules,
-  validateRtdConfig,
-  rtdTitle,
-  applyGlasswakeRules,
-  validateGlasswakeConfig,
-  ORDER_SIDE,
-  LAST_TOLL_TITLE,
-  lastTollMap,
-  applyLastTollRules,
-  validateLastTollConfig,
-} from './scenarioRules.js';
-import { MOBA_BLUE_HOST_COLOR, cloneMobaLockedAllyTeams } from './mobaRules.js';
-import { applyTdRules, requireTdVersusBuiltInUnits, cloneTdLockedAllyTeams } from './tdRules.js';
+import { defaultRoomTitle, normalizeModeOptions, roomRules } from './scenarioRules.js';
+import { ORDER_SIDE } from './lastTollRules.js';
+import { MOBA_BLUE_HOST_COLOR } from './mobaRules.js';
+import { requireTdVersusBuiltInUnits } from './tdRules.js';
 import {
   TDF_VALUE_FORBIDDEN_RE,
   validateGameMode,
@@ -53,7 +33,7 @@ import {
   sanitizeDisplayName,
   normalizeRoomPasscode,
 } from './lobbyValidation.js';
-import { generateDefaultStartBox, normalizeAllyTeamsInput, syncFfaAllyTeams } from './startBoxes.js';
+import { normalizeAllyTeamsInput, syncFfaAllyTeams } from './startBoxes.js';
 import { BAR_COLOR_PALETTE, addCustomBots, addScavengerOpponent } from './lobbyRoster.js';
 
 export function createCustomRoom(
@@ -67,16 +47,7 @@ export function createCustomRoom(
     options.gameMode !== undefined
       ? validateGameMode(options.gameMode)
       : 'standard';
-  const isMoba = gameMode === 'moba';
-  const isTd = gameMode === 'td';
-  const isRtd = gameMode === 'rtd';
-  const isSiege = gameMode === 'siege';
-  const isGlasswake = gameMode === 'glasswake';
-  const isLastToll = gameMode === 'lasttoll';
-  const isScav = gameMode === 'scav';
-  if (isScav) validateScavLayout(options);
-  if (isSiege) validateSiegeSetup(options);
-
+  const rules = roomRules(gameMode);
   const engineVersion =
     typeof options.engineVersion === 'string'
       ? options.engineVersion.trim()
@@ -86,48 +57,10 @@ export function createCustomRoom(
   const rawModOptions = options.modOptions
     ? validateOptionMap(options.modOptions, 'modOptions')
     : {};
-  const modOptions = isMoba
-    ? {
-        ...MOBA_DEFAULT_MOD_OPTIONS,
-        ...rawModOptions,
-        deathmode: 'neverend',
-        moba_mode: '1',
-      }
-    : isTd
-      ? { ...TD_DEFAULT_MOD_OPTIONS, ...rawModOptions }
-      : isScav
-        ? validateScavOptions(rawModOptions)
-        : isSiege
-          ? normalizeSiegeOptions(rawModOptions)
-          : rawModOptions;
-  if (isRtd) {
-    validateRtdConfig(options);
-    applyRtdRules(modOptions);
-  } else if (isLastToll) {
-    applyLastTollRules(modOptions);
-    validateLastTollConfig(options, modOptions.lt_mission);
-  } else if (isGlasswake) {
-    validateGlasswakeConfig(options);
-    applyGlasswakeRules(modOptions);
-  } else if (isTd) {
-    modOptions.td_prep_seconds = rawModOptions.td_prep_seconds ?? tdPrepSecondsDefault(modOptions.td_variant);
-    applyTdRules(modOptions, rawModOptions);
-  }
-  const tdMap = tdMapForLayout(modOptions.td_layout);
-  if (isTd && modOptions.td_variant === 'versus' && (
-    options.mapName !== tdMap.name ||
-    (options.mapFileName !== undefined && options.mapFileName !== tdMap.fileName) ||
-    options.isFfa === true
-  )) {
-    throw new RoomError('TD_LOCKED', `Tower Defense Versus requires ${tdMap.name} with allied defenders`, 400);
-  }
-  const mapName = isMoba
-    ? MOBA_MAP_NAME
-    : isTd
-      ? tdMap.name
-      : typeof options.mapName === 'string'
-        ? options.mapName.trim()
-        : '';
+  const modOptions = normalizeModeOptions(gameMode, rawModOptions, rawModOptions, 'create');
+  rules.validate?.(options, modOptions, 'create');
+  const fixedMap = rules.fixedMap?.(modOptions);
+  const mapName = fixedMap?.name ?? (typeof options.mapName === 'string' ? options.mapName.trim() : '');
   if (
     !engineVersion ||
     TDF_VALUE_FORBIDDEN_RE.test(engineVersion) ||
@@ -143,12 +76,8 @@ export function createCustomRoom(
     );
   }
 
-  const startPosType: StartPosType =
-    isLastToll ? 3 : isMoba || isTd || isRtd
-      ? 0
-      : options.startPosType !== undefined
-        ? validateStartPosType(options.startPosType)
-        : 2;
+  const startPosType: StartPosType = rules.startPosType ??
+    (options.startPosType !== undefined ? validateStartPosType(options.startPosType) : 2);
 
   if (options.isFfa !== undefined && typeof options.isFfa !== 'boolean') {
     throw new RoomError(
@@ -157,43 +86,22 @@ export function createCustomRoom(
       400,
     );
   }
-  const isFfa = isMoba || isTd ? false : Boolean(options.isFfa);
-
-  const allyTeams = isMoba
-    ? cloneMobaLockedAllyTeams()
-    : isTd
-      ? cloneTdLockedAllyTeams(modOptions.td_variant === 'versus')
-      : isLastToll
-        ? [{ allyTeamId: 0, name: ORDER_SIDE, startBox: { left: 0, top: 0, right: 1, bottom: 1 } }]
-      : isGlasswake || isRtd
-        ? [{ allyTeamId: 0, name: isRtd ? 'Attackers' : 'Defenders', startBox: { left: 0.2, top: 0.2, right: 0.8, bottom: 0.8 } }]
-        : isSiege
-          ? [{ allyTeamId: 0, name: 'Defenders', startBox: generateDefaultStartBox(0, 2) }]
-          : normalizeAllyTeamsInput(options.allyTeams, gameMode);
+  const isFfa = gameMode === 'standard' && Boolean(options.isFfa);
+  const allyTeams = rules.fixedTeams?.(modOptions) ?? normalizeAllyTeamsInput(options.allyTeams, gameMode);
   const mapOptions = options.mapOptions
     ? validateOptionMap(options.mapOptions, 'mapOptions')
     : {};
-  const enabledCustomUnits = isLastToll ? [LAST_TOLL_COMMANDER_ID]
+  const enabledCustomUnits = gameMode === 'lasttoll' ? [LAST_TOLL_COMMANDER_ID]
     : options.enabledCustomUnits !== undefined
       ? sanitizeEnabledCustomUnits(options.enabledCustomUnits)
       : undefined;
-  if (isTd && modOptions.td_variant === 'versus') requireTdVersusBuiltInUnits(enabledCustomUnits);
+  if (gameMode === 'td' && modOptions.td_variant === 'versus') requireTdVersusBuiltInUnits(enabledCustomUnits);
 
   let tierStart: TierStartConfig | undefined;
   if (options.tierStart !== undefined && options.tierStart !== null) {
-    if (isMoba) {
-      throw new RoomError(
-        'MOBA_LOCKED',
-        'Tier Start is not supported in MOBA mode',
-        400,
-      );
-    }
-    if (isTd) {
-      throw new RoomError(
-        'TD_LOCKED',
-        'Tier Start is not supported in Tower Defense mode',
-        400,
-      );
+    const locked = TIER_START_LOCKED_MODES[gameMode];
+    if (locked) {
+      throw new RoomError(`${gameMode.toUpperCase()}_LOCKED`, `Tier Start is not supported in ${locked} mode`);
     }
     tierStart = validateTierStartConfig(options.tierStart);
     if (tierStart.tier === 't4') {
@@ -231,17 +139,7 @@ export function createCustomRoom(
   const title =
     typeof options.title === 'string' && options.title.trim().length > 0
       ? options.title.trim().slice(0, 100)
-      : isMoba
-        ? "Summoner's Rift MOBA"
-        : isTd
-          ? `Tower Defense (${modOptions.td_variant === 'versus' ? 'Versus' : 'Co-op'})`
-          : isScav
-            ? 'Scavenger Siege'
-            : isSiege
-              ? 'Hell Raptors'
-              : isLastToll ? LAST_TOLL_TITLE
-              : isRtd ? rtdTitle(modOptions)
-              : isGlasswake ? 'Glasswake (Co-op)' : `${hostDisplayName}'s Custom Lobby`;
+      : defaultRoomTitle(gameMode, modOptions, `${hostDisplayName}'s Custom Lobby`);
 
   const roomId = crypto.randomBytes(6).toString('hex');
   const hostMemberId = crypto.randomBytes(8).toString('hex');
@@ -276,22 +174,15 @@ export function createCustomRoom(
     mode: 'human',
     claimedByMemberId: hostMemberId,
     claimedByName: hostDisplayName,
-    faction: isLastToll ? ORDER_SIDE : 'Armada',
-    rgbColor: isMoba
+    faction: gameMode === 'lasttoll' ? ORDER_SIDE : 'Armada',
+    rgbColor: gameMode === 'moba'
       ? [...MOBA_BLUE_HOST_COLOR]
       : [...BAR_COLOR_PALETTE[0]],
     handicap: 0,
   };
 
-  const mapFileName = isMoba
-    ? MOBA_MAP_FILE_NAME
-    : isRtd ? TD_MAP_FILE_NAME
-    : isLastToll ? lastTollMap(modOptions.lt_mission).fileName
-    : isTd
-      ? tdMap.fileName
-      : typeof options.mapFileName === 'string' && options.mapFileName.trim()
-        ? options.mapFileName.trim()
-        : undefined;
+  const mapFileName = fixedMap?.fileName ??
+    (typeof options.mapFileName === 'string' ? options.mapFileName.trim() : undefined);
 
   const customLobby: CustomLobbyConfig = {
     title,
@@ -305,7 +196,7 @@ export function createCustomRoom(
     allyTeams,
     startBoxPresetIndex: options.startBoxPresetIndex !== undefined
       ? options.startBoxPresetIndex
-      : isGlasswake || isScav || isSiege || isRtd || isLastToll ? null : 0,
+      : gameMode === 'standard' || gameMode === 'moba' || gameMode === 'td' ? 0 : null,
     ...(startBoxesSetEncoded ? { startBoxesSetEncoded } : {}),
     modOptions,
     mapOptions,
@@ -353,7 +244,7 @@ export function createCustomRoom(
   if (options.initialBots !== undefined) {
     addCustomBots(room, options.initialBots);
   }
-  if (isScav) addScavengerOpponent(room);
+  if (gameMode === 'scav') addScavengerOpponent(room);
   if (customLobby.isFfa) syncFfaAllyTeams(room);
   return { room, hostMemberId, hostToken };
 }

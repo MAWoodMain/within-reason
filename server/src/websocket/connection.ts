@@ -2,13 +2,13 @@ import { maintenanceGate } from '../maintenance.js';
 import http from 'node:http';
 import WebSocket, { WebSocketServer } from 'ws';
 
-import type { ClientWsMessage, ServerWsMessage, TierStartConfig } from '@within-reason/shared';
+import type { ClientWsMessage, ServerWsMessage } from '@within-reason/shared';
 
 import { InvalidReplayError } from '../analyzer/sdfzParser.js';
 import { UserMetricsService } from '../metrics/userMetricsService.js';
 import { Accounts } from '../security/accounts.js';
 import { MapStatsStore } from '../catalog/index.js';
-import { type BuiltMutatorArchive, MutatorService } from '../mutators/index.js';
+import { MutatorService } from '../mutators/index.js';
 import { ServerPool } from '../orchestrator/serverPool.js';
 import { isMatchStatusActive, RoomError, RoomManager } from '../rooms/roomManager.js';
 import { AuthRateLimiter } from '../security/authRateLimiter.js';
@@ -32,7 +32,6 @@ export function connectWebSockets({
   clients,
   broadcastToRoom,
   mutatorService,
-  resolveStandardCustomMutators,
   closeRoomAndCleanup,
   matchController,
   stopRoomMatchSafely,
@@ -54,12 +53,6 @@ export function connectWebSockets({
   clients: Set<ConnectedClient>;
   broadcastToRoom: (roomId: string, msg: ServerWsMessage, excludeWs?: WebSocket) => void;
   mutatorService: MutatorService;
-  resolveStandardCustomMutators: (
-    roomId: string,
-    baseGameType: string,
-    enabledUnits: readonly string[] | undefined,
-    tierStart: TierStartConfig | undefined,
-  ) => BuiltMutatorArchive | null;
   closeRoomAndCleanup: (roomId: string, reason: string) => Promise<boolean>;
   matchController: MatchController;
   stopRoomMatchSafely: (roomId: string, detail: string) => Promise<void>;
@@ -80,7 +73,6 @@ export function connectWebSockets({
         browserSessionStore,
         accounts,
         mutatorService,
-        resolveStandardCustomMutators,
         matchController,
         mapStatsStore,
       },
@@ -245,7 +237,6 @@ export function connectWebSockets({
               roomManager,
               broadcastToRoom,
               mutatorService,
-              resolveStandardCustomMutators,
               accounts,
               browserSessionStore,
               clients,

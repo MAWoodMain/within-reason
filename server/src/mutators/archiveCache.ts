@@ -148,8 +148,16 @@ export class ArchiveCache {
     return this.lookup(roomId, b => b.cacheKey === cacheKey && !b.missingQuickStartConfig);
   }
 
-  getById(id: string, roomId: string, baseGameType?: string): BuiltMutatorArchive | null {
-    return this.lookup(roomId, b => b.id === id && (!baseGameType || b.baseGameType === baseGameType));
+  getById(
+    id: string,
+    roomId: string,
+    match: { baseGameType?: string; sha256?: string } = {},
+  ): BuiltMutatorArchive | null {
+    return this.lookup(roomId, b =>
+      b.id === id &&
+      (match.baseGameType === undefined || b.baseGameType === match.baseGameType) &&
+      (match.sha256 === undefined || b.sha256 === match.sha256),
+    );
   }
 
   /** Composition is synchronous. Keep all candidates until the complete
@@ -187,6 +195,6 @@ export class ArchiveCache {
 
   getPinnedArchive(roomId: string, id: string): BuiltMutatorArchive | undefined {
     const build = this.pinned.get(roomId)?.get(id);
-    return build && archiveForRoom(build, roomId);
+    return build && fs.existsSync(build.archivePath) ? archiveForRoom(build, roomId) : undefined;
   }
 }

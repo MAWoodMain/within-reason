@@ -5,9 +5,6 @@ import {
   campaignForMode,
   campaignUnlocked,
   type CampaignDefinition,
-  GLASSWAKE_MAX_PLAYERS,
-  LAST_TOLL_MAX_PLAYERS,
-  RTD_MAX_PLAYERS,
   type CustomGameMode,
   type CustomLobbyConfig,
   type LastCompletedMatchSummary,
@@ -47,16 +44,19 @@ import {
   type InternalMember,
   type InternalRoom,
   type CustomRoom,
+  type CustomConfigPatch,
   requireHostOrEditor,
 } from './roomModel.js';
 import {
-  requireEditableSlot,
-  rtdTitle,
-  ORDER_SIDE,
+  defaultRoomTitle,
+  preservesPlayerNumbers,
   requireScenarioSeat,
+  roomRules,
   countNonSpectatorSlotsOnTeam,
 } from './scenarioRules.js';
-import { isTdVersus, preservesPlayerNumbers } from './tdRules.js';
+import { requireEditableSlot } from './scavRules.js';
+import { ORDER_SIDE } from './lastTollRules.js';
+import { isTdVersus } from './tdRules.js';
 import {
   reconcileHumanFactions,
   validateAiSlotInputs,
@@ -76,7 +76,6 @@ import {
   updateSlotSettings,
 } from './lobbyRoster.js';
 import {
-  type CustomConfigPatch,
   type PresetEdit,
   updateCustomConfig,
   setModOptions,
@@ -113,7 +112,8 @@ export {
   type CustomLaunchPlan,
   type AIWorkerTeamAssignment,
 } from './roomModel.js';
-export { GLASSWAKE_MAP_NAME, lastTollMap } from './scenarioRules.js';
+export { GLASSWAKE_MAP_NAME } from './glasswakeRules.js';
+export { lastTollMap } from './lastTollRules.js';
 export {
   validateLane,
   validateStartBranch,
@@ -806,15 +806,13 @@ export class RoomManager {
       const allMobaTeamsFull =
         custom.gameMode === 'moba' && bestCount >= MOBA_MAX_PLAYERS_PER_SIDE;
       const allVersusLanesFull = isTdVersus(custom) && bestCount >= TD_VERSUS_MAX_PLAYERS;
-      const allGlasswakeSeatsFull = custom.gameMode === 'glasswake' && bestCount >= GLASSWAKE_MAX_PLAYERS;
-      const allCampaignSeatsFull = custom.gameMode === 'lasttoll' && bestCount >= LAST_TOLL_MAX_PLAYERS;
+      const seats = roomRules(custom.gameMode).seats;
+      const allScenarioSeatsFull = seats && bestCount >= seats.limit;
       const campaign = campaignForMode(custom.gameMode);
       const chapterLocked = campaign && this.campaignCompleted &&
         !campaignAllows(campaign, options?.campaignCompleted ?? -1, custom.modOptions[campaign.missionOption]);
-      const allRtdSeatsFull = custom.gameMode === 'rtd' && bestCount >= RTD_MAX_PLAYERS;
-      const seatAsSpectator =
-        requestedSpectator || matchActive || allMobaTeamsFull || allVersusLanesFull ||
-        allGlasswakeSeatsFull || allRtdSeatsFull || allCampaignSeatsFull || chapterLocked;
+      const seatAsSpectator = requestedSpectator || matchActive || allMobaTeamsFull ||
+        allVersusLanesFull || allScenarioSeatsFull || chapterLocked;
 
       if (seatAsSpectator) {
         const nextPlayerNum = matchActive
@@ -2294,22 +2292,8 @@ export class RoomManager {
       return trimmed;
     }
     if (room.mode === 'custom' && room.customLobby) {
-      if (room.customLobby.gameMode === 'moba') {
-        return "Summoner's Rift MOBA";
-      }
-      if (room.customLobby.gameMode === 'td') {
-        return `Tower Defense (${isTdVersus(room.customLobby) ? 'Versus' : 'Co-op'})`;
-      }
-      if (room.customLobby.gameMode === 'siege') return 'Hell Raptors';
-      if (room.customLobby.gameMode === 'rtd') return rtdTitle(room.customLobby.modOptions);
-      if (room.customLobby.gameMode === 'glasswake') {
-        return 'Glasswake (Co-op)';
-      }
-      if (room.customLobby.gameMode === 'scav') return 'Scavenger Siege';
-      if (room.customLobby.mapName.trim().length > 0) {
-        return room.customLobby.mapName.trim();
-      }
-      return 'Custom Lobby';
+      const { gameMode, mapName, modOptions } = room.customLobby;
+      return defaultRoomTitle(gameMode ?? 'standard', modOptions, mapName.trim() || 'Custom Lobby');
     }
     if (room.parsedReplay?.summary.mapName?.trim()) {
       return `Replay: ${room.parsedReplay.summary.mapName.trim()}`;

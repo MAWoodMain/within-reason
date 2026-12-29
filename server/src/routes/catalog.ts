@@ -1,13 +1,14 @@
+import { resolveStandardCustomMutators } from '../mutators/roomArchives.js';
 import { atlasMedia } from '../catalog/atlasMedia.js';
 import fs from 'node:fs';
 import express, { type NextFunction, type Request, type Response } from 'express';
 
 import { CUSTOM_GAME_MODES, isCustomGameMode } from '@within-reason/shared';
-import type { CustomGameMode, TierStartConfig } from '@within-reason/shared';
+import type { CustomGameMode } from '@within-reason/shared';
 
 import { MapMetadataResolver } from '../analyzer/mapMetadata.js';
 import { MapCatalogService, MapStatsStore, ModOptionsCatalogService } from '../catalog/index.js';
-import { type BuiltMutatorArchive, MutatorService } from '../mutators/index.js';
+import { MutatorService } from '../mutators/index.js';
 import { MODE_PACK_IDS } from '../mutators/modePacks.js';
 import { managedMapForMatch, readManagedMap } from '../orchestrator/matchRunner.js';
 import { RoomManager } from '../rooms/roomManager.js';
@@ -22,7 +23,6 @@ export function registerCatalogRoutes({
   resolveRoomMemberAuth,
   sendUnauthorized,
   roomManager,
-  resolveStandardCustomMutators,
   mapMetadata,
 }: {
   modOptionsCatalogService: ModOptionsCatalogService;
@@ -50,12 +50,6 @@ export function registerCatalogRoutes({
     errorCode?: string,
   ) => void;
   roomManager: RoomManager;
-  resolveStandardCustomMutators: (
-    roomId: string,
-    baseGameType: string,
-    enabledUnits: readonly string[] | undefined,
-    tierStart: TierStartConfig | undefined,
-  ) => BuiltMutatorArchive | null;
   mapMetadata: MapMetadataResolver;
 }) {
   const serveAtlasMedia = atlasMedia(modOptionsCatalogService);
@@ -206,7 +200,8 @@ export function registerCatalogRoutes({
 
         // Active games always serve the exact artifact mounted by the dedicated server.
         const pinned = mutatorService.getPinnedArchive(roomId, active.id);
-        const cached = pinned ?? mutatorService.getCachedArchiveById(active.id, roomId);
+        const cached =
+          pinned ?? mutatorService.getCachedArchiveById(active.id, roomId, active.sha256);
         const built =
           cached?.spec.sha256 === active.sha256
             ? cached
@@ -223,6 +218,7 @@ export function registerCatalogRoutes({
               : roomGameMode === 'standard' &&
                   (active.id.startsWith('custom-std-') || active.id.startsWith('custom-units-'))
                 ? resolveStandardCustomMutators(
+                    mutatorService,
                     roomId,
                     custom.gameType,
                     custom.enabledCustomUnits,

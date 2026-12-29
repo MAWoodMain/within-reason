@@ -4,6 +4,7 @@ import {
   type SlotAssignment,
   parseTdCsvList,
   tdMapForLayout,
+  tdPrepSecondsDefault,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
   TD_VERSUS_LOCKED_OPTIONS,
@@ -12,8 +13,8 @@ import {
   TD_DIFFICULTIES,
   TD_WAVE_PRESETS,
 } from '@within-reason/shared';
-import { RoomError } from './roomModel.js';
-import { type CustomConfigPatch } from './lobbyEdits.js';
+import { RoomError, type CustomConfigPatch } from './roomModel.js';
+import type { ModePhase } from './scenarioRules.js';
 
 const TD_LOCKED_ALLY_TEAMS: readonly CustomAllyTeamConfig[] = [
   {
@@ -27,14 +28,14 @@ export function isTdVersus(lobby: CustomLobbyConfig): boolean {
   return lobby.gameMode === 'td' && lobby.modOptions.td_variant === 'versus';
 }
 
-export function preservesPlayerNumbers(lobby: CustomLobbyConfig): boolean {
-  return isTdVersus(lobby) || lobby.gameMode === 'rtd' || lobby.gameMode === 'lasttoll';
-}
-
 export function applyTdRules(
   options: Record<string, string>,
   explicit: Readonly<Record<string, string | null>>,
-): void {
+  phase: ModePhase,
+): Record<string, string> {
+  if (phase === 'create') {
+    options.td_prep_seconds = explicit.td_prep_seconds ?? tdPrepSecondsDefault(options.td_variant);
+  }
   for (const key of Object.keys(options)) {
     if (key !== key.toLowerCase() && /^(td_|deathmode$|globallos$)/i.test(key)) {
       throw new RoomError('TD_LOCKED', `Use lowercase for ${key}`, 400);
@@ -78,6 +79,7 @@ export function applyTdRules(
     }
     options.td_layout = TD_DEFAULT_MOD_OPTIONS.td_layout;
   }
+  return options;
 }
 
 export function requireTdVersusBuiltInUnits(unitIds: readonly string[] | undefined): void {
@@ -104,8 +106,19 @@ export function cloneTdLockedAllyTeams(versus = false): CustomAllyTeamConfig[] {
   }));
 }
 
-export function validateTdPatch(custom: CustomLobbyConfig, patch: CustomConfigPatch): void {
-  const tdMap = tdMapForLayout(custom.modOptions.td_layout);
+export function validateTdConfig(patch: CustomConfigPatch, options: Record<string, string>, phase: ModePhase): void {
+  const tdMap = tdMapForLayout(options.td_layout);
+  if (phase === 'create') {
+    // Co-op accepts a generic create request and selects its own map.
+    if (options.td_variant === 'versus' && (
+      patch.mapName !== tdMap.name ||
+      (patch.mapFileName !== undefined && patch.mapFileName !== tdMap.fileName) ||
+      patch.isFfa === true
+    )) {
+      throw new RoomError('TD_LOCKED', `Tower Defense Versus requires ${tdMap.name} with allied defenders`);
+    }
+    return;
+  }
   if (patch.tierStart !== undefined && patch.tierStart !== null) {
     throw new RoomError(
       'TD_LOCKED',
@@ -150,5 +163,18 @@ export function validateTdPatch(custom: CustomLobbyConfig, patch: CustomConfigPa
       'Tower Defense mode uses one ally team for defenders',
       400,
     );
+  }
+}
+
+export function prepareTdUpdates(
+  next: Record<string, string>,
+  updates: Record<string, string | null>,
+  previous: Record<string, string>,
+  replaceAll = false,
+): void {
+  if (replaceAll && !Object.hasOwn(updates, 'td_variant')) next.td_variant = previous.td_variant ?? 'coop';
+  if (!Object.hasOwn(updates, 'td_sabotage')) next.td_sabotage = previous.td_sabotage ?? '0';
+  if (updates.td_prep_seconds == null && next.td_variant !== previous.td_variant) {
+    next.td_prep_seconds = tdPrepSecondsDefault(next.td_variant);
   }
 }

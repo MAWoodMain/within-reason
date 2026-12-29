@@ -9,14 +9,13 @@ import type {
   ResumeConfigJson,
   RoomState,
   ServerWsMessage,
-  TierStartConfig,
 } from '@within-reason/shared';
 
 import { UserMetricsService } from '../metrics/userMetricsService.js';
 import { normalizePlayerKey } from '@within-reason/shared';
 import { Accounts } from '../security/accounts.js';
 import { MapStatsStore } from '../catalog/index.js';
-import { type BuiltMutatorArchive, MutatorService } from '../mutators/index.js';
+import { MutatorService } from '../mutators/index.js';
 import { MODE_PACK_IDS } from '../mutators/modePacks.js';
 import { MatchCancelledError } from '../orchestrator/matchRunner.js';
 import type { MatchArchiveStartMetadata } from '../orchestrator/matchReportingSession.js';
@@ -42,7 +41,6 @@ export async function startRoomMatch(
     browserSessionStore,
     accounts,
     mutatorService,
-    resolveStandardCustomMutators,
     matchController,
     mapStatsStore,
   }: {
@@ -55,12 +53,6 @@ export async function startRoomMatch(
     browserSessionStore: BrowserSessionStore;
     accounts: Accounts | undefined;
     mutatorService: MutatorService;
-    resolveStandardCustomMutators: (
-      roomId: string,
-      baseGameType: string,
-      enabledUnits: readonly string[] | undefined,
-      tierStart: TierStartConfig | undefined,
-    ) => BuiltMutatorArchive | null;
     matchController: MatchController;
     mapStatsStore: MapStatsStore;
   },
@@ -233,13 +225,7 @@ export async function startRoomMatch(
       const custom = currentState.customLobby;
       if (!custom) throw new RoomError('NOT_CUSTOM_ROOM', 'Missing lobby configuration');
       const built = mutatorService.buildAndPinRoomArchives(roomId, () =>
-        resolveMatchArchives(
-          mutatorService,
-          roomId,
-          custom,
-          plan.customScriptInput.modOptions,
-          resolveStandardCustomMutators,
-        ),
+        resolveMatchArchives(mutatorService, roomId, custom, plan.customScriptInput.modOptions),
       );
       roomManager.setAttemptMutators(
         roomId,

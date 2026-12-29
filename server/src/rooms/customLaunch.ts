@@ -8,7 +8,6 @@ import {
   type CustomLobbyConfig,
   type MobaLaneRole,
   type SlotAssignment,
-  siegeModOptions,
   TD_VERSUS_MAX_UNITS,
   type TierStartBranch,
 } from '@within-reason/shared';
@@ -27,18 +26,11 @@ import {
   type CustomLaunchPlan,
   type InternalRoom,
 } from './roomModel.js';
-import {
-  SCAV_AI_NAME,
-  validateScavOptions,
-  applyRtdRules,
-  applyGlasswakeRules,
-  applyLastTollRules,
-} from './scenarioRules.js';
+import { SCAV_AI_NAME } from './scavRules.js';
+import { normalizeModeOptions, preservesPlayerNumbers } from './scenarioRules.js';
 import { buildMobaCommanderTweakDefs } from './mobaTweakDefs.js';
 import {
   isTdVersus,
-  preservesPlayerNumbers,
-  applyTdRules,
   requireTdVersusBuiltInUnits,
   validateTdVersusSeats,
 } from './tdRules.js';
@@ -344,11 +336,9 @@ export function buildCustomLaunchPlan(room: InternalRoom, custom: CustomLobbyCon
     return teamId;
   };
 
-  const modOptions: Record<string, string> = custom.gameMode === 'scav'
-    ? validateScavOptions(custom.modOptions)
-    : custom.gameMode === 'siege'
-      ? siegeModOptions(custom.modOptions)
-      : { ...custom.modOptions };
+  const modOptions = normalizeModeOptions(
+    custom.gameMode, { ...custom.modOptions }, custom.modOptions, 'launch',
+  );
   for (const key of Object.keys(modOptions)) {
     if (custom.gameMode !== 'glasswake' && /^gw_/i.test(key)) delete modOptions[key];
     if (custom.gameMode !== 'lasttoll' && /^lt_/i.test(key)) delete modOptions[key];
@@ -356,13 +346,10 @@ export function buildCustomLaunchPlan(room: InternalRoom, custom: CustomLobbyCon
   }
 
   if (custom.gameMode === 'rtd') {
-    applyRtdRules(modOptions);
     modOptions.rtd_enemy_team = String(addWaveTeam('Fortress', teams[0].teamLeader));
   } else if (custom.gameMode === 'glasswake') {
-    applyGlasswakeRules(modOptions);
     modOptions.gw_enemy_team = String(addWaveTeam('Glasswake', teams[0].teamLeader));
   } else if (custom.gameMode === 'lasttoll') {
-    applyLastTollRules(modOptions);
     modOptions.lt_enemy_team = String(addWaveTeam('The Assessor', teams[0].teamLeader));
     // Fixed chapter positions are indexed by human team, not player number.
     // The last coordinate is always Cortex, including in a solo game.
@@ -371,8 +358,6 @@ export function buildCustomLaunchPlan(room: InternalRoom, custom: CustomLobbyCon
       team.startPos = { ...starts[team.allyTeamId === 1 ? LAST_TOLL_MAX_PLAYERS : team.teamId] };
     }
   } else if (custom.gameMode === 'moba') {
-    modOptions.deathmode = 'neverend';
-    modOptions.moba_mode = '1';
     if (!modOptions.tweakdefs9) {
       const isHeroOnly = modOptions.moba_commander_mode === 'hero_only';
       modOptions.tweakdefs9 = Buffer.from(
@@ -439,7 +424,6 @@ export function buildCustomLaunchPlan(room: InternalRoom, custom: CustomLobbyCon
       );
     }
   } else if (custom.gameMode === 'td') {
-    applyTdRules(modOptions, custom.modOptions);
     if (tdVersus) {
       modOptions.maxunits = TD_VERSUS_MAX_UNITS;
       modOptions.td_team_lanes = teams.map(({ teamId }) => `${teamId}:${teamId + 1}`).join(',');

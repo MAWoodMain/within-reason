@@ -625,11 +625,12 @@ return config
   getCachedArchiveById(
     archiveId: string,
     roomId: string,
+    sha256?: string,
   ): BuiltMutatorArchive | null {
     if (!PACK_ID_RE.test(archiveId) || !roomId.trim()) {
       return null;
     }
-    return this.archives.getById(archiveId, roomId);
+    return this.archives.getById(archiveId, roomId, { sha256 });
   }
 
   getBuiltArchive(
@@ -646,7 +647,7 @@ return config
       return null;
     }
 
-    const cached = this.archives.getById(packId, roomId, baseGameType);
+    const cached = this.archives.getById(packId, roomId, { baseGameType });
     if (cached) return cached;
 
     if (!this.hasPack(packId)) {

@@ -17,7 +17,7 @@ import {
   type TierStartTier,
 } from '@within-reason/shared';
 import { RoomError } from './roomModel.js';
-import { ORDER_SIDE } from './scenarioRules.js';
+import { ORDER_SIDE } from './lastTollRules.js';
 import { clampUnit } from './startBoxes.js';
 
 const TDF_CONTROL_CHARS_RE = /[\r\n\0{};=[\]]/;

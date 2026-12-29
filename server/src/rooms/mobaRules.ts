@@ -1,6 +1,5 @@
 import { type CustomAllyTeamConfig, MOBA_MAP_NAME, MOBA_MAP_FILE_NAME } from '@within-reason/shared';
-import { RoomError } from './roomModel.js';
-import { type CustomConfigPatch } from './lobbyEdits.js';
+import { RoomError, type CustomConfigPatch } from './roomModel.js';
 
 export const MOBA_BLUE_HOST_COLOR: readonly [number, number, number] = [
   0.18, 0.56, 0.98,

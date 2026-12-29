@@ -2,38 +2,13 @@ import {
   LAST_TOLL_COMMANDER_ID,
   type CustomAllyTeamConfig,
   type CustomLobbyConfig,
-  type MutatorArchiveSpec,
   type StartBoxRect,
-  type UpdateCustomConfig,
   type ApplyPresetMessage,
-  normalizeSiegeOptions,
-  tdMapForLayout,
-  tdPrepSecondsDefault,
   TIER_START_LOCKED_MODES,
 } from '@within-reason/shared';
-import { RoomError, type InternalMember, type CustomRoom } from './roomModel.js';
-import {
-  validateSiegeSetup,
-  validateScavOptions,
-  validateScavLayout,
-  applyRtdRules,
-  validateRtdConfig,
-  rtdTitle,
-  applyGlasswakeRules,
-  validateGlasswakeConfig,
-  lastTollMap,
-  applyLastTollRules,
-  validateLastTollConfig,
-} from './scenarioRules.js';
-import { cloneMobaLockedAllyTeams, validateMobaPatch } from './mobaRules.js';
-import {
-  isTdVersus,
-  applyTdRules,
-  requireTdVersusBuiltInUnits,
-  validateTdVersusSeats,
-  cloneTdLockedAllyTeams,
-  validateTdPatch,
-} from './tdRules.js';
+import { RoomError, type InternalMember, type CustomRoom, type CustomConfigPatch } from './roomModel.js';
+import { normalizeModeOptions, roomRules } from './scenarioRules.js';
+import { isTdVersus, prepareTdUpdates, requireTdVersusBuiltInUnits, validateTdVersusSeats } from './tdRules.js';
 import {
   TDF_VALUE_FORBIDDEN_RE,
   applyOptionUpdates,
@@ -54,12 +29,6 @@ import {
 } from './startBoxes.js';
 import { replaceCustomBots } from './lobbyRoster.js';
 
-/** Only server-resolved archives can be attached to a room. */
-export interface CustomConfigPatch extends Omit<UpdateCustomConfig, 'mutatorIds' | 'enabledCustomUnits'> {
-  mutators?: MutatorArchiveSpec[] | null;
-  enabledCustomUnits?: string[] | null;
-}
-
 export interface PresetEdit extends Pick<ApplyPresetMessage, 'updates' | 'presetName' | 'bots'> {
   config?: CustomConfigPatch;
 }
@@ -75,24 +44,10 @@ function setPresetName(custom: CustomLobbyConfig, name?: string | null): void {
 
 export function updateCustomConfig(room: CustomRoom, patch: CustomConfigPatch): void {
   const custom = room.customLobby;
-  if (custom.gameMode === 'siege') validateSiegeSetup(patch);
-  if (custom.gameMode === 'rtd') validateRtdConfig(patch);
-  if (custom.gameMode === 'lasttoll') validateLastTollConfig(patch, custom.modOptions.lt_mission);
-  if (custom.gameMode === 'glasswake') {
-    validateGlasswakeConfig(patch);
-  }
-  if (custom.gameMode === 'scav') validateScavLayout(patch);
-
-  if (custom.gameMode === 'moba') validateMobaPatch(patch);
-  if (custom.gameMode === 'td') validateTdPatch(custom, patch);
-
-  const nextAllyTeams = patch.allyTeams === undefined
-    ? undefined
-    : custom.gameMode === 'moba'
-      ? cloneMobaLockedAllyTeams()
-      : custom.gameMode === 'td'
-        ? cloneTdLockedAllyTeams(isTdVersus(custom))
-        : normalizeAllyTeamsInput(patch.allyTeams, custom.gameMode);
+  const rules = roomRules(custom.gameMode);
+  rules.validate?.(patch, custom.modOptions, 'edit');
+  const nextAllyTeams = patch.allyTeams === undefined ? undefined
+    : rules.fixedTeams?.(custom.modOptions) ?? normalizeAllyTeamsInput(patch.allyTeams, custom.gameMode);
 
   let nextEnabledUnits = custom.enabledCustomUnits;
   if (custom.gameMode === 'lasttoll') {
@@ -181,10 +136,7 @@ export function updateCustomConfig(room: CustomRoom, patch: CustomConfigPatch): 
   }
 
   if (patch.startPosType !== undefined) {
-    custom.startPosType =
-      custom.gameMode === 'moba' || custom.gameMode === 'td'
-        ? 0
-        : validateStartPosType(patch.startPosType);
+    custom.startPosType = rules.startPosType ?? validateStartPosType(patch.startPosType);
   }
 
   updateStartBoxSelection(custom, patch);
@@ -303,27 +255,15 @@ export function setModOptions(
 
   applyOptionUpdates(next, updates);
 
-  if (custom.gameMode === 'rtd') {
-    applyRtdRules(next);
-    if (!room.hasCustomTitle) custom.title = rtdTitle(next);
-  } else if (custom.gameMode === 'glasswake') {
-    applyGlasswakeRules(next);
-  } else if (custom.gameMode === 'lasttoll') {
-    applyLastTollRules(next);
-  } else if (custom.gameMode === 'moba') {
-    next.deathmode = 'neverend';
-    next.moba_mode = '1';
-  } else if (custom.gameMode === 'td') {
-    if (replaceAll && !Object.hasOwn(updates, 'td_variant')) {
-      next.td_variant = custom.modOptions.td_variant ?? 'coop';
-    }
-    if (!Object.hasOwn(updates, 'td_sabotage')) {
-      next.td_sabotage = custom.modOptions.td_sabotage ?? '0';
-    }
-    if (updates.td_prep_seconds == null && next.td_variant !== custom.modOptions.td_variant) {
-      next.td_prep_seconds = tdPrepSecondsDefault(next.td_variant);
-    }
-    applyTdRules(next, updates);
+  const rules = roomRules(custom.gameMode);
+  if (custom.gameMode === 'td') prepareTdUpdates(next, updates, custom.modOptions, replaceAll);
+  // Siege normalization discards unsupported options. Enforce the submitted
+  // size limit before that step, just as for an unfiltered configuration.
+  if (custom.gameMode === 'siege' && Object.keys(next).length > MAX_MOD_OPTIONS_COUNT) {
+    throw new RoomError('TOO_MANY_MOD_OPTIONS', `Total modOptions exceed maximum of ${MAX_MOD_OPTIONS_COUNT}`);
+  }
+  next = normalizeModeOptions(custom.gameMode, next, updates, 'edit');
+  if (custom.gameMode === 'td') {
     if (!member.isHost && next.td_sabotage !== (custom.modOptions.td_sabotage ?? '0')) {
       throw new RoomError('FORBIDDEN', 'Only the host can change sabotage', 403);
     }
@@ -332,8 +272,6 @@ export function setModOptions(
         ? custom.enabledCustomUnits : config.enabledCustomUnits ?? undefined);
       validateTdVersusSeats(room.slots);
     }
-  } else if (custom.gameMode === 'scav') {
-    next = validateScavOptions(next);
   }
 
   if (Object.keys(next).length > MAX_MOD_OPTIONS_COUNT) {
@@ -344,25 +282,19 @@ export function setModOptions(
     );
   }
 
-  if (custom.gameMode === 'lasttoll') {
-    const map = lastTollMap(next.lt_mission);
-    if (custom.mapName !== map.name) {
+  const map = rules.fixedMap?.(next);
+  if (map) {
+    if (custom.gameMode === 'lasttoll' && custom.mapName !== map.name) {
       for (const player of room.members.values()) player.ready = false;
-      custom.mapName = map.name;
-      custom.mapFileName = map.fileName;
     }
-  } else if (custom.gameMode === 'td') {
-    const map = tdMapForLayout(next.td_layout);
     custom.mapName = map.name;
     custom.mapFileName = map.fileName;
-    if (next.td_variant !== (custom.modOptions.td_variant ?? 'coop')) {
-      custom.allyTeams = cloneTdLockedAllyTeams(next.td_variant === 'versus');
-      if (!room.hasCustomTitle) {
-        custom.title = next.td_variant === 'versus' ? 'Tower Defense (Versus)' : 'Tower Defense (Co-op)';
-      }
-    }
   }
-  custom.modOptions = custom.gameMode === 'siege' ? normalizeSiegeOptions(next) : next;
+  if (rules.fixedTeams && custom.gameMode === 'td' && next.td_variant !== (custom.modOptions.td_variant ?? 'coop')) {
+    custom.allyTeams = rules.fixedTeams(next);
+  }
+  if (!room.hasCustomTitle && rules.title) custom.title = rules.title(next);
+  custom.modOptions = next;
   if (config) updateCustomConfig(room, config);
   else reconcileHumanFactions(custom, room.slots);
   setPresetName(custom, presetName);
@@ -397,36 +329,9 @@ export function setAllyTeamCount(
   startBoxesSetEncoded?: string | null,
 ): void {
   const custom = room.customLobby;
-  if (custom.gameMode === 'siege') {
-    throw new RoomError('SIEGE_LOCKED', 'Hell Raptors uses one allied team for defenders', 400);
-  }
-  if (custom.gameMode === 'rtd') {
-    throw new RoomError('RTD_LOCKED', 'Reverse Tower Defense assigns teams automatically');
-  }
-  if (custom.gameMode === 'glasswake') {
-    throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake uses one ally team for defenders');
-  }
-  if (custom.gameMode === 'lasttoll') {
-    throw new RoomError('LASTTOLL_LOCKED', 'Campaign commanders fight on the same side');
-  }
-  if (custom.gameMode === 'moba') {
-    throw new RoomError(
-      'MOBA_LOCKED',
-      'MOBA mode is locked to 2 teams (Blue vs Red)',
-      400,
-    );
-  }
-  if (custom.gameMode === 'td') {
-    throw new RoomError(
-      'TD_LOCKED',
-      'Tower Defense mode uses one ally team for defenders',
-      400,
-    );
-  }
-
-  if (custom.gameMode === 'scav') {
-    throw new RoomError('SCAV_LOCKED', 'Scavenger Siege requires Defenders and Scavengers');
-  }
+  const mode = custom.gameMode ?? 'standard';
+  const lock = roomRules(mode).teamCountLock;
+  if (lock) throw new RoomError(`${mode.toUpperCase()}_LOCKED`, lock);
 
   if (!Number.isInteger(count) || count < 2 || count > 16) {
     throw new RoomError(

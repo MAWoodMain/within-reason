@@ -50,6 +50,9 @@ describe('disk-backed mutator cache', () => {
     svc.pinRoomArchives('b', [next]);
     expect(next.spec.id).toBe(first.spec.id);
     expect(next.spec.sha256).not.toBe(first.spec.sha256);
+    expect(svc.getCachedArchiveById(first.spec.id, 'other', first.spec.sha256)?.archivePath)
+      .toBe(first.archivePath);
+    expect(svc.getCachedArchiveById(first.spec.id, 'other', 'unknown')).toBeNull();
     expect(() => svc.pinRoomArchives('a', [{ ...next, spec: first.spec }])).toThrow(/unavailable/);
     for (const [room, archive] of [['a', first], ['b', next]] as const) {
       const pinned = svc.getPinnedArchive(room, archive.spec.id)!;
@@ -88,7 +91,7 @@ describe('disk-backed mutator cache', () => {
     expect(fs.readdirSync(path.dirname(built[0].archivePath))).toHaveLength(2);
     for (const archive of built) {
       const pinned = svc.getPinnedArchive('a', archive.spec.id);
-      expect(pinned?.buffer).toEqual(archive.buffer);
+      expect(pinned?.buffer.equals(archive.buffer)).toBe(true);
     }
     svc.pinRoomArchives('a', []);
     expect(fs.readdirSync(path.dirname(built[0].archivePath))).toHaveLength(1);
