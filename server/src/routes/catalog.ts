@@ -3,13 +3,13 @@ import { atlasMedia } from '../catalog/atlasMedia.js';
 import fs from 'node:fs';
 import express, { type NextFunction, type Request, type Response } from 'express';
 
-import { CUSTOM_GAME_MODES, isCustomGameMode } from '@within-reason/shared';
+import { HOSTABLE_GAME_MODES, isHostableGameMode } from '@within-reason/shared';
 import type { CustomGameMode } from '@within-reason/shared';
 
 import { MapMetadataResolver } from '../analyzer/mapMetadata.js';
 import { MapCatalogService, MapStatsStore, ModOptionsCatalogService } from '../catalog/index.js';
 import { MutatorService } from '../mutators/index.js';
-import { MODE_PACK_IDS } from '../mutators/modePacks.js';
+import { MODE_PACK_IDS, isPackAvailableForHosting } from '../mutators/modePacks.js';
 import { managedMapForMatch, readManagedMap } from '../orchestrator/matchRunner.js';
 import { RoomManager } from '../rooms/roomManager.js';
 
@@ -92,7 +92,7 @@ export function registerCatalogRoutes({
     if (!normalized) {
       return undefined;
     }
-    if (isCustomGameMode(normalized)) {
+    if (isHostableGameMode(normalized)) {
       return normalized;
     }
     return 'invalid';
@@ -107,13 +107,13 @@ export function registerCatalogRoutes({
       if (mode === 'invalid') {
         res.status(400).json({
           error: 'INVALID_GAME_MODE',
-          message: `mode query parameter must be one of ${CUSTOM_GAME_MODES.join(', ')}`,
+          message: `mode query parameter must be one of ${HOSTABLE_GAME_MODES.join(', ')}`,
         });
         return;
       }
       res.json({
         units: mutatorService.listUnits(mode),
-        mutators: mutatorService.listCatalog(),
+        mutators: mutatorService.listCatalog().filter(pack => isPackAvailableForHosting(pack.id)),
       });
     } catch (err) {
       next(err);
@@ -129,7 +129,7 @@ export function registerCatalogRoutes({
       if (mode === 'invalid') {
         res.status(400).json({
           error: 'INVALID_GAME_MODE',
-          message: `mode query parameter must be one of ${CUSTOM_GAME_MODES.join(', ')}`,
+          message: `mode query parameter must be one of ${HOSTABLE_GAME_MODES.join(', ')}`,
         });
         return;
       }

@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
 
-import { campaignForMode } from '@within-reason/shared';
+import { campaignForMode, isHostableGameMode } from '@within-reason/shared';
 import type {
   CustomGameMode,
   LastCompletedMatchSummary,
@@ -68,6 +68,10 @@ export async function startRoomMatch(
   const currentState = roomManager.getRoomState(roomId);
   if (isMatchStatusActive(currentState.matchStatus) || serverPool.getReservation(roomId) !== null) {
     throw new RoomError('MATCH_ACTIVE', 'Match is already running', 409);
+  }
+
+  if (currentState.mode === 'custom' && !isHostableGameMode(currentState.customLobby?.gameMode ?? 'standard')) {
+    throw new RoomError('INVALID_CUSTOM_CONFIG', 'This game mode is no longer available.');
   }
 
   // Synchronously reserve a server port before any async work.

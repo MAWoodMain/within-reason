@@ -49,36 +49,18 @@ function lobby(players = 1, style = 'coop'): RoomState {
 const radios = (root: HTMLElement) => findNodes(root, n => n.attrs.type === 'radio');
 
 describe('Reverse Tower Defense', () => {
-  it('creates the selected assault and previews the rules', async () => {
+  it('skips the disabled mode in Create Lobby and its keyboard navigation', () => {
     const { root } = createFakeDom();
-    const state = lobby(1, 'versus');
-    const request = vi.fn<typeof fetch>(async () =>
-      Response.json({ roomId: state.roomId, hostToken: 'tok', memberId: 'Player0', state }),
-    );
-    vi.stubGlobal('fetch', request);
-    const enter = vi.fn();
     new CreateRoomView(root, {
       initialInviteRoomId: null, initialHostAuthenticated: true, playerName: 'Player0',
-      onEnterRoom: enter,
+      onEnterRoom: vi.fn(),
     });
-    findNodes(root, n => n.attrs['data-host-mode-tab'] === 'rtd')[0].click();
-    expect(collectAllText(root)).toContain('three lives');
-    expect(radios(root).map(n => n.value)).toEqual(['coop', 'versus', 'easy', 'normal', 'hard', '6', '10', 'endless']);
-    expect(radios(root).filter(n => n.checked).map(n => n.value)).toEqual(['coop', 'normal', '6']);
-    for (const value of ['versus', 'hard', 'endless']) {
-      const selected = radios(root).find(n => n.value === value)!;
-      selected.checked = true;
-      selected.dispatch('change');
-    }
-    expect(collectAllText(root)).toContain('Defend once per cycle');
-    expect(collectAllText(root)).toContain('10 cycles');
-    expect(collectAllText(root)).toContain('every fort holds for three straight cycles');
-    findNodes(root, n => n.tagName === 'FORM')[0].dispatch('submit');
-    await vi.waitFor(() => expect(enter).toHaveBeenCalledOnce());
-    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
-      mode: 'custom', gameMode: 'rtd', hostName: 'Player0',
-      passcode: '', modOptions: state.customLobby!.modOptions,
-    });
+    const tabs = (mode: string) => findNodes(root, n => n.attrs['data-host-mode-tab'] === mode);
+    expect(tabs('rtd')).toHaveLength(0);
+    expect(collectAllText(root)).not.toContain('Reverse Tower Defense');
+    tabs('td')[0].click();
+    tabs('td')[0].dispatch('keydown', { key: 'ArrowRight', preventDefault: vi.fn() });
+    expect(tabs('siege')[0].attrs['aria-selected']).toBe('true');
   });
 
   it('locks the map and reserves settings changes for lobby editors between games', () => {
