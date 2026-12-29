@@ -106,9 +106,6 @@ export function lastTollBriefing(id: string): HTMLElement {
 export function lastTollSetup(id: string, onSelect: (id: string) => void): HTMLElement {
   const preview = el('div', { attrs: { 'aria-live': 'polite' } }, lastTollBriefing(id));
   return el('section', { className: 'lt-setup' },
-    el('header', {},
-      el('span', { className: 'lt-kicker', text: 'The Order of the Last Toll · 1–2 players' }),
-      el('h3', { text: 'The Forty-First Answer' })),
     selector(id, false, selected => {
       preview.replaceChildren(lastTollBriefing(selected));
       onSelect(selected);

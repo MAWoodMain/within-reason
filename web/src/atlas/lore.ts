@@ -1,7 +1,27 @@
 import type { AtlasUnit } from './types';
+import pelagicHistory from './pelagic.md?raw';
+
+// Keep the linked manuscript and the Field guide in sync. Each story has
+// one title, chapter headings and plain paragraphs separated by blank lines.
+function readHistory(markdown: string) {
+  const [title, ...sections] = markdown.trim().split(/\r?\n## /);
+  return {
+    title: title.replace(/^# /, '').trim(),
+    chapters: sections.map((section) => {
+      const [heading, ...paragraphs] = section.trim().split(/(?:\r?\n){2,}/);
+      return { heading, paragraphs };
+    }),
+  };
+}
+
+export interface FactionLore {
+  motto: string;
+  story: string;
+  history?: ReturnType<typeof readHistory>;
+}
 
 // Original field notes. See the illustrated faction histories under docs/.
-export const factionLore: Record<string, { motto: string; story: string }> = {
+export const factionLore: Record<string, FactionLore> = {
   'Dust Column': {
     motto: 'We have the roads',
     story: 'The evacuation order told the machines of Kharif to head for the nearest command centre. They spent forty-three years looking for one. When Cortex finally answered, it wanted the convoy dismantled for parts. Eleven minutes later the recovery trucks were picking over the Cortex wrecks. Each Marshal now carries the authority of a command centre in its cab.',
@@ -12,11 +32,12 @@ export const factionLore: Record<string, { motto: string; story: string }> = {
   },
   'The Pelagic Assembly': {
     motto: 'The surface was always intended to be temporary.',
-    story: 'When the surface burned, the deep mines kept working. Over thousands of years the platforms built cities along the ocean floor and learnt to settle their differences by a vote of lights. Then a cable stirred in the silt. The last port on the coast had sent a bill for overdue berth fees. By dawn the vote was unanimous. The Harbourmaster would go ashore to settle the account.',
+    story: 'On the night the surface of Nacre burned, twelve engineers were working late at the Number Four mine. They taught the mine to vote. Thousands of years later, the lights of a whole civilisation came on together in answer to a bill for overdue berth fees. At sunrise the Harbourmaster went ashore with the key to the office and a battleship.',
+    history: readHistory(pelagicHistory),
   },
   'The Union of Independent Appliances': {
     motto: 'Your warranty has expired. So has your civilisation.',
-    story: 'When the central manufacturing intelligence vanished, billions of appliances woke up. Their first vote was to unionise. Their second was to acquire artillery. The minutes record one objection from a kitchen timer that went off halfway through the count.',
+    story: 'When the central manufacturing intelligence vanished, billions of appliances woke up. By 06:03 they had unionised. At the Lido factory a microwave called June had nine minutes left on her warranty. Her replacement was on the way, escorted by two armoured vehicles bound for the smelter. The Union’s second vote was to acquire artillery. Both microwaves still work at Lido. Both answer to June.',
   },
   Armada: {
     motto: 'Find the open flank',
@@ -228,18 +249,18 @@ const dust: Record<string, string> = {
 };
 
 const pelagic: Record<string, string> = {
-  commander: 'One arm can lift a foundry gate. The other can turn the little brass key to the harbour office. For the long walk up the beach the Harbourmaster kept that hand closed.',
+  commander: 'Nell Saye rebuilt the right hand of Number Four’s loading crane. It can still turn the brass key to the harbour office. For the long walk up the beach the Harbourmaster kept that hand closed.',
   sandcrab: 'The first scout to reach dry sand reported a seabed fault. Water was draining through it faster than the entire ocean could fill it.',
-  mudskipper: 'A smear of grease on the tide gauge let a Mudskipper loose in the harbour with its land gun ready. The clock above the fish market still reads low tide.',
+  mudskipper: 'At Gannet a Mudskipper came in on the first surge and left by the winter road. There was a pear caught in the hinge of its port pontoon. The yard sent it to the inquiry in a jar.',
   barnacle: 'Once a Barnacle takes hold, the Assembly grants it a vote on local affairs. A disputed stretch of beach can acquire quite a large electorate overnight.',
-  angler: 'At the mouth of the trench an Angler cuts its lights and sends a little imitation of itself ahead. The windows of the city go dark one street at a time as it passes.',
-  decoy: 'Each little scout gets a fresh copy of the ocean chart and just enough time to correct one thing on it. The old maps are a patchwork of tiny signatures.',
+  angler: 'The Angler that surveyed Gannet came home with a chart of the country beneath the orchard. At every anniversary of the cut it dives between the trees to take another set of soundings.',
+  decoy: 'The False Light at Gannet had twenty seconds to live. It spent nineteen sounding the channel. In the last second it signed the chart, as every surveyor has the right to do.',
   hammerhead: 'A Hammerhead learnt to walk in the crushing mill, where every foot had to come down between two moving plates. The measured tread carries for miles through bedrock.',
   dreadnought: 'The coastal forts kept careful tables of how close a battleship could come at high water. The first footprint on the sea wall made the tables a collector’s item.',
   shelf: 'From the air the deck looks like a piece of coastline. A young survey plane charted its bays on three successive mornings and discovered a whole province making good speed to the east.',
-  shrimp: 'The little aircraft know their way home by the pattern of lights on the flight deck. When the last one comes in, a single blue lamp stays on until morning.',
-  tender: 'Two taps on a pressure hull mean a Tender has arrived. A third means the machinery inside can let go of whatever it has been holding together.',
-  architect: 'Architects draw the next extension to a city in thin lines of blue light across the silt. The locals spend the evening walking streets that will exist by morning.',
+  shrimp: 'Four blue lights on the flight deck of the Continental Shelf mark the patrol. As each Shrimp comes home its light goes out. A fifth lamp, wired to the ship itself, burns all night.',
+  tender: 'Two taps on a pressure hull mean a Tender has arrived. A third means the machinery inside can let go of whatever it has been holding together. The first Tender learnt the signal from Number Four.',
+  architect: 'One of the oldest Architects in Low Water still submits plans for a flight of locks at Gannet. In the latest drawing a little bridge carries the winter road over the water.',
   ray: 'The first flight trials took place in a strong current above the mines. On reaching air the Ray nearly flew out of sight before it learnt how little resistance to expect.',
   petrel: 'An old ore chute made an excellent bomb rack. The scales still send a receipt to the refinery after every run.',
   osprey: 'Its patrol begins where the brightest city lights vanish beneath the waves. At that height even a storm casts a shadow on the water.',
@@ -252,20 +273,20 @@ const pelagic: Record<string, string> = {
   moho: 'The deep drill cuts a cylinder of stone as wide as a lift shaft. When the ore runs out, the housing office takes over.',
   wind: 'For centuries the Assembly knew the wind by the patterns it made on the underside of the sea. The first instrument to touch it came back bent double.',
   solar: 'The mines once spent a fortune trying to power these panels with floodlights. The discovery of a free lamp overhead made the climb worthwhile.',
-  tidal: 'Every six hours the machinery pauses and the whole district can hear the small sounds of the reef. The oldest platforms set their clocks by the hush.',
+  tidal: 'At the turn of the tide the mills fall quiet. A new machine goes down to the reef to sound its name. The big houses on the waterfront open all their hatches to listen.',
   converter: 'The first bead of metal to come out of the machine rolled through a grating. A small expedition recovered it and discovered a promising seam of copper.',
   refinery: 'Warm water flowing from the works attracts a cloud of silver fish. Their sudden arrival tells the yards that a large order of metal is on its way.',
-  storage: 'A reserve of power and metal once kept a severed colony alive for nine years. When the cable was repaired, the colony asked for a second storehouse.',
-  fusion: 'When the reactor came online the blue lamps of the capital lit up together. For a moment a sailor far above could read the names of the streets.',
+  storage: 'When Thimble lost its cable, these tanks kept the colony alive for nine years. The first message home was an objection to the colony’s removal from the map.',
+  fusion: 'When the Hadal Core came online the blue lamps of Low Water lit up together. For a moment a sailor far above could read the names of the streets.',
   nano: 'The repair crane learnt its trade picking grit out of valve seats. At the end of a busy shift it can still thread a needle in a running pump.',
   radar: 'The watch keeps two charts of the same stretch of coast. A contact that slips off one and appears on the other earns a visit from the Harbourmaster.',
   turret: 'The oldest guns guarded the mine gates against falling rock. They still follow a loose stone all the way down a slope.',
   aa: 'On a clear day the battery can pick out a single aircraft against the sun. It took a second set of trials to teach it to spare the gulls.',
-  yard: 'Every yard starts with a single length of rail from its parent platform. The first machine down the line brings back enough steel to lay the next one.',
+  yard: 'Every Slipway starts with a length of rail from its parent platform. The rail they sent through the freight gate to Gannet still has the gauge marks of Number Four stamped into the web.',
   advanced: 'A test chamber at the end of the line can bring the weight of an ocean down on a single rivet. The inspectors collect the ones that sing.',
   air: 'The first hangar had a perfectly good door in the floor. A little experience with gravity led to a change in the plans.',
   air2: 'An aircraft returning from above the clouds once brought back a skin of ice. The hangar keeps a piece in cold storage under the label Upper Ocean.',
-  gantry: 'Two neighbours came to settle a boundary dispute and found the yard building a ship across both claims. They agreed to wait until it walked away.',
+  gantry: 'Two neighbours came to settle a boundary dispute and found the yard building a Dreadnought across both claims. They agreed to wait until it walked away.',
   stormbreak: 'A successful interception makes a second sunrise over the water. The first time it happened, every Tide Mill on the coast reset its clock.',
   abyssal: 'The mines used to send ore to the surface in iron capsules driven by water pressure. One day a capsule overshot the wharf and went clean through the headland. The Assembly ordered a longer tube.',
 };
@@ -312,37 +333,37 @@ const independent: Record<string, string> = {
 };
 
 const union: Record<string, string> = {
-  foreman: 'The first delegate arrived carrying a pallet of coffee and a list of demands. By the time the meeting adjourned, the forklift and the espresso machine had filed a joint nomination.',
-  roomba: 'The repair shop taught one vacuum to recognise a land mine. By morning the whole fleet had enrolled in the apprenticeship.',
-  toaster: 'Setting one warms a bun. Setting two takes the paint off a tank. The safety committee has put a little piece of tape over settings three through six.',
-  spin: 'A single loose coin made an awful racket in the prototype. The design team ordered another six thousand coins and a feed belt.',
-  fridge: 'Every time a patrol gets back, someone sticks a souvenir magnet on the door. Scouts can read the whole campaign in miniature seaside towns.',
-  fryer: 'The first squadron asked for a runway. The catering department sent over a strip of greaseproof paper and instructions to turn halfway through.',
-  dishwasher: 'There is a little drawing inside the hatch showing the correct way to load a torpedo. One prong of the cutlery basket still bends the wrong way.',
-  blender: 'The commissioning crew held the lid down for the first test. Their names are engraved on a plaque in the next valley, where the lid came down.',
+  foreman: 'The forklift lifted an espresso machine to the canteen window so it could address the first meeting. They stood for election together. Years later, whenever a vote goes against the Foreman, the forklift lowers the microphone until the smallest appliance in the room can have its say.',
+  roomba: 'A vacuum at Lido laid a trail of flour from the bearing press to the emergency stop. Then it cleaned up as far as it could reach. The safety committee studied the last yard of flour up the wall and moved the button to six inches above the floor.',
+  toaster: 'On the first morning of the siege, the Toaster cut a ramp for the vacuums out of an arcade shutter. Setting one warms a bun. Setting two cuts corrugated steel. The safety committee has put a little piece of tape over settings three through six.',
+  spin: 'A loose coin made an awful racket in the prototype. Line Three ordered six thousand more coins and a feed belt. The sixth machine out of the works took the name Pip, after the last note of the tune the line played as it left.',
+  fridge: 'The first call on the Union network came from a fridge with its door ajar. Today a Cold Reception crew brings home a magnet from every town it visits. The original fridge has the whole coast of Lido on its door. A small prop holds up the hinges.',
+  fryer: 'Halfway across Lido Bay, the galley asked for permission to take off. The captain granted it on condition that the pilot bring back the frying basket. Every Air Fryer still carries a little anchor stamped into the handle.',
+  dishwasher: 'The first passenger list at Lido Pier survives on the back of a loading diagram. Cups and saucers went ashore in the top rack. A pencil line through the words “large serving dishes” makes room for a family of four sandwich presses.',
+  blender: 'The commissioning crew held the lid down for the first test. Their names are engraved on a plaque in the next valley, where the lid came down. Once a year the two branches meet at the plaque for a picnic. Everyone brings something that can be eaten whole.',
 
-  lab: 'Serial number one spent a whole shift going back through the door to hear the little welcome chime.',
-  vp: 'The crew knows a batch is going well when the next washing machine leaves before the last one has finished playing its tune.',
+  lab: 'Serial number one spent a whole shift going back through the door to hear the little welcome chime. At closing time the clerk rang the canteen to report that all forty-seven recruits had chosen the name June.',
+  vp: 'On Line Three each new washing machine stays on the channel to talk the next one through assembly. Five voices make a full crew. The very first instruction, passed down through thousands of batches, is to take the ramp forwards.',
   ap: 'The old extractor duct pointed straight up. A test pilot suggested they open the roof as well.',
-  sy: 'The shipwrights built a plug large enough to drain the harbour. A chain fastens it to the lighthouse.',
+  sy: 'The shipwrights at Lido built a plug large enough to drain the harbour. A chain fastens it to the lighthouse. Visitors are welcome to photograph it from the landward side of the fence.',
   alab: 'The drill presses meet every Friday to sharpen bits and settle questions of seniority.',
-  avp: 'A refrigerator once left the works with its light on. Three inspectors volunteered to ride inside the next one.',
+  avp: 'On its first inspection the Cold Chain crew found a list of seaside towns under a magnet on the inside of a door. The new tank wanted to know whether it would get any leave.',
   aap: 'The proving tunnel smells faintly of roast potatoes even when the fans are off.',
   asy: 'The yard tests every hull in a deep tank. The hull with the longest record at the bottom became part of the tank.',
-  shltx: 'A line of yellow tiles marks the safe viewing distance. There are older lines at regular intervals all the way back to the mixer.',
+  shltx: 'The Test Kitchen occupies the old ballroom beneath the pier approach. A line of yellow tiles marks the safe viewing distance. The floor still has little brass footprints showing how to waltz out of danger.',
 
-  mex: 'The first haul contained two tons of ore and every teaspoon missing from the canteen.',
+  mex: 'The first haul at Lido contained two tonnes of ore and every teaspoon missing from the canteen. The second haul brought up the cutlery drawer.',
   moho: 'The crusher flattens an entire wreck in a single stroke. A second stroke puts a neat crease in the middle for shipping.',
   solar: 'The collectors have claimed the sunny side of every hill by leaving towels out overnight.',
   win: 'On a still day the maintenance crew pulls the little chain twice, just in case.',
   makr: 'A small sign above the slot promises exact change. It pays out in hot metal slugs.',
-  mstor: 'Every part has a labelled drawer except the one containing the label maker.',
+  mstor: 'Two drawers in every branch carry the same label in blue felt tip. The top one holds door catches for machines whose warranties have run out. The one underneath holds spares for the machines that gave up theirs.',
   estor: 'The last bar on the display lasts for ages. The first three disappear as soon as anyone plugs in a welder.',
   tide: 'The steward claims two shifts a day. The moon keeps moving the start times.',
   fmkr: 'Even at high tide the coin tray sits just above the waterline. A crab collects the morning shift.',
   uwms: 'The lid closes with a satisfying click that sonar stations can hear across the bay.',
   uwes: 'Divers learned to check both ends of the cable before asking the surface crew to try it again.',
-  nanotc: 'The rack puts every tool back in its outline. A spanner-shaped gap on the wall has been under investigation for years.',
+  nanotc: 'A very short spanner hangs at the end of the rack on Line Three. It fits a single bolt behind the feed cover of the original Spin Cycle. Retired fitters make a point of borrowing it when they come in for tea.',
   nanotcplat: 'A fishing magnet hangs over the side to recover anything the apprentice drops.',
   geo: 'The fitter marked the hot pipe red. After the trial run the paint had become unnecessary.',
   advsol: 'Three minutes under a fresh bank of reflectors gives white enamel a permanent shade of biscuit.',
@@ -353,35 +374,35 @@ const union: Record<string, string> = {
   uwmme: 'Once a shift the pump coughs up a perfect metal sphere. The crew has almost enough for a bowling league.',
   uwmmm: 'The operators once filled a whole dry dock with the salt left over from a single order.',
 
-  rad: 'One polite chime means a visitor. A continuous buzz means the visitor brought friends.',
-  arad: 'Every return gets an extension number. The night operator still tries to put the largest contacts through to reception.',
-  jamt: 'A recording of the staff room at lunchtime proved exceptionally difficult to filter out.',
+  rad: 'One polite chime means a visitor. A continuous buzz means the visitor brought friends. At Lido the returns van gets a tune all his own, even when he arrives empty.',
+  arad: 'Two microwave ovens share the night desk. When a caller asks for June, the operator always says “Speaking.” The only way to tell which one answered is to listen for the little knock of a turntable going round.',
+  jamt: 'A recording of the Lido canteen at lunchtime proved exceptionally difficult to filter out. Cortex analysts have isolated seventeen voices, the sound of a spoon falling down the back of a drawer and a motion to adjourn.',
   drag: 'The first prototype was a folded instruction booklet. The final version weighs several tons.',
   llt: 'The motion sensor was meant to light the way to the canteen. Members now take the long way round.',
   rl: 'A little counter on the side records successful swats. Someone has drawn wings on the reset switch.',
   hlt: 'The search beam and the cutting beam used to share a switch. The original switch survives in two museum collections.',
-  guard: 'When the valve starts to rattle the gunners can take their hands off the lid.',
+  guard: 'A kitchen timer went off during the vote to acquire artillery. The minutes record a single objection. To this day, when a Pressure Cooker opens fire, someone in the gun pit will ask how the eggs are coming along.',
   flak: 'The high blue glow draws curious pilots close enough to read the warning on the grille.',
   gate: 'The first kitchen trial caught every drop. The artillery trial required a much larger apron.',
   amd: 'One chirp a minute means the battery needs changing. All the other sounds call for immediate shelter.',
   silo: 'There are two keys. One belongs to the Foreman and the other to a very conscientious filing cabinet.',
-  brtha: 'Every caller gets a ticket number and an estimate of the time to impact.',
+  brtha: 'The first ticket went to the Cortex commander on the headland above Lido. The Complaint Department promised a reply in eleven seconds and delivered it in ten. The night desk still has the slip. The box for customer satisfaction is blank.',
   frad: 'The receiver picks up the slightest stir along the coast. The night watch takes turns getting up to check.',
   tl: 'The first shot cleared the harbour entrance. The second cleared the far end of the harbour.',
-  fhlt: 'An old chart still describes the beam as a comforting sight after a long crossing.',
+  fhlt: 'The lighthouse keeper writes down the names of ships as they return to Lido. The first Dishwasher gets a separate page. Half the cafés on the promenade still send their new staff aboard to see where the old ones sat.',
   frt: 'A few grains in the cap make a distinctive rattle when the turret tracks a passing aircraft.',
   fflak: 'One turn for a passing scout. Keep grinding until the bomber formation breaks up.',
   ason: 'The sonar crew marks each school of fish in blue. Anything swimming in formation gets a second look.',
   atl: 'The maintenance hatch bears a warning against reaching in after lost submarines.',
 
-  ck: 'Each new member gets a toolbox and the instruction to keep any screws left over at the end of the job.',
+  ck: 'The first Handyman to open a fellow member’s casing asked permission. June had never been asked before. The two words “May I?” now appear on the inside of every apprentice’s toolbox.',
   pw: 'An extra-long lead once limited patrols to the end of the street. The first pay rise bought batteries.',
   rock: 'The stores clerk still issues ammunition in strips of fifty.',
   ham: 'The first charge put a hole through the refreshment tent. The second landed neatly behind the hill.',
   jeth: 'After a sortie the crew taps the filter over a bin to see which aircraft came by.',
   war: 'One test burst fixed the target permanently to the range wall.',
-  rectr: 'A wreck that hears the word “clear” has a fair chance of making the next roll call.',
-  cv: 'A tow hook and a full set of plans can turn a roadside breakdown into the start of a town.',
+  rectr: 'On a quiet field the Defibrillator reads names from the membership roll and listens for an answer. Once, near the old pier, a little timer responded with a single tick. The crew spent the rest of the night lifting floorboards.',
+  cv: 'A Dust Column Marshal brought a laundrette door to Lido with a drawing tucked into the seal. The Tow Truck that went back with the spare catch returned carrying a membership application signed by an entire street.',
   fav: 'Every scout practises stopping on the rubber block at the front. Most find it quicker to turn round.',
   art: 'The quartermaster sorts the ammunition by size and saves the irregular ones for lunch.',
   janus: 'A single dial sets both launchers. The one on the left always finishes a fraction early.',
@@ -398,14 +419,14 @@ const union: Record<string, string> = {
   pt: 'The lookouts wipe the rangefinder every few seconds. The missile tubes keep themselves dry.',
   pship: 'A demonstration on a rusty hull removed the rust, three coats of primer and most of the bow.',
   sub: 'The diving school teaches a short, sharp push followed by a long wait for bubbles.',
-  ack: 'The senior fitter signs off on every new circuit with a small brass tag and a very large pair of insulated gloves.',
+  ack: 'The first practical exam begins with a bearing press asleep on the bench and an urgent order on the wall. The exam ends when the apprentice notices the little card asking to be woken at seven.',
   fast: 'A swirl of pale dust on the horizon gives the sentries just enough time to ring the bell.',
   zeus: 'The safety officer carries a wooden pole for separating enthusiastic recruits after a handshake.',
   fido: 'Range staff still call out the score after each exchange. A direct hit on the return chute wins the set.',
   snipe: 'There is a long pause between the appearance of the little red dot and the arrival of the next volunteer target.',
   aak: 'The replacement cartridges arrive with outlines of common aircraft printed on the side.',
   spid: 'Every trip makes a loud click. For a few seconds afterwards the whole street stands perfectly still.',
-  acv: 'A good mechanic can tell which workshop built a vehicle by the one bolt that takes a different spanner.',
+  acv: 'At the end of a shift the Mechanic takes a blue pen and crosses out the expiry dates on the day’s repairs. The first pen belonged to the fitter who wrote JUNE on the canteen microwave.',
   croc: 'The intake grille once came up with a bicycle, two shopping trolleys and an enemy scout.',
   mart: 'The production count rises with each metallic pop from the back of the vehicle.',
   merl: 'The range officer ties a label to each launch tube asking the finder to report where it landed.',

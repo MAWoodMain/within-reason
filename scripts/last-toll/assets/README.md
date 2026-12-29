@@ -18,3 +18,9 @@ In a fresh background process with Blender 5.3, import the actual campaign meshe
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python scripts/last-toll/assets/review.py -- suit lift assessor car
 ```
+
+To render [Forty-One’s lobby cover](../../../web/public/last-toll.webp), use the command below. Blender writes `cover.webp` to `.test-sandbox/last-toll-assets/`. Append `-- draft` for a half-size lighting preview.
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python scripts/last-toll/assets/cover.py
+```

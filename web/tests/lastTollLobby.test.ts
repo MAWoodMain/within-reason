@@ -59,6 +59,8 @@ describe('Last Toll campaign', () => {
     const tab = (id: string) => findNodes(root, n => n.attrs['data-host-mode-tab'] === id)[0].click();
     const select = () => findNodes(root, n => n.attrs.id === 'lt_mission')[0];
     tab('lasttoll');
+    expect(root.querySelector('.lobby-cover-art')?.getAttribute('src')).toBe('/last-toll.webp');
+    expect(findNodes(root, n => n.textContent === 'The Forty-First Answer')).toHaveLength(1);
     expect(select().value).toBe('1');
     expect(findNodes(root, n => n.tagName === 'OPTGROUP')).toHaveLength(3);
     expect(findNodes(root, n => n.tagName === 'OPTION').map(n => n.value)).toEqual(LAST_TOLL_MISSIONS);

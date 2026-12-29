@@ -16,6 +16,21 @@ it('makes every design reachable and gives each collection a lead and a story', 
   }
 });
 
+it('pairs the complete Pelagic history with distinct field notes for the fleet', () => {
+  const faction = 'The Pelagic Assembly';
+  const history = factionLore[faction].history!;
+  expect(history.title).toBe('The Thirteenth Lamp');
+  expect(history.chapters).toHaveLength(7);
+  for (const { heading, paragraphs } of history.chapters) {
+    expect(heading).toMatch(/^[^#\r\n]+$/);
+    expect(paragraphs.length).toBeGreaterThan(0);
+    for (const paragraph of paragraphs) expect(paragraph).not.toMatch(/^#|^>|^!\[/m);
+  }
+  const fleet = roster.filter((u) => u.faction === faction);
+  expect(fleet).toHaveLength(40);
+  expect(new Set(fleet.map(unitLore)).size).toBe(fleet.length);
+});
+
 it('searches across roles, tiers, names and factions, ignoring case and spacing', () => {
   const marshal = byId.get('zzz_column_marshal')!;
   expect(matches(marshal, ' T1    MARSHAL commander  dust ')).toBe(true);

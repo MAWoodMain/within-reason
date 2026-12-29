@@ -45,9 +45,8 @@
   letter-spacing: 0.05em;
 }
 
-.lt-setup header h3,
 .lt-orders h3 {
-  font: 700 2rem/1 var(--font-display);
+  font: 700 clamp(1.5rem, 5cqi, 2rem)/1 var(--font-display);
   text-transform: uppercase;
   letter-spacing: 0.02em;
   color: #ffce84;
@@ -91,10 +90,6 @@
 .lt-orders {
   flex: 2 1 19rem;
   padding: 1rem;
-}
-
-.lt-orders h3 {
-  font-size: clamp(1.5rem, 5cqi, 2rem);
 }
 
 .lt-orders p,

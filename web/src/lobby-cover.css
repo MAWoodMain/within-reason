@@ -1,0 +1,106 @@
+.lobby-cover {
+  --cover-accent: #ffcd79;
+  container-type: inline-size;
+  overflow: hidden;
+  background: #080f19;
+  border: 1px solid color-mix(in srgb, var(--cover-accent) 40%, #080f19);
+  border-radius: var(--radius);
+}
+
+.cover-moba { --cover-accent: #a3ceff; }
+.cover-tower-defense,
+.cover-tower-defense-versus { --cover-accent: #99f6e4; }
+.cover-reverse-td-assault,
+.cover-hell-raptors { --cover-accent: #ffb18b; }
+.cover-scavenger-siege { --cover-accent: #d3baff; }
+.cover-resume-replay { --cover-accent: #abf3ff; }
+
+.lobby-cover-scene {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: clamp(11rem, 31cqi, 14rem);
+}
+
+.lobby-cover-scene img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 80% 35%;
+  mask-image: linear-gradient(90deg, #0002, #0004 46%, #000 65%);
+}
+
+.lobby-cover-copy {
+  position: relative;
+  width: 52%;
+  padding: 1.15rem;
+  text-shadow: 0 1px 4px #02090e;
+}
+
+.lobby-cover-copy span {
+  font: 600 0.75rem var(--font-mono);
+  color: var(--cover-accent);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.lobby-cover-copy h3 {
+  margin: 0.35rem 0;
+  font: 700 clamp(1.7rem, 4.7cqi, 2.5rem)/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+  text-wrap: balance;
+}
+
+.cover-last-toll h3 {
+  text-wrap: wrap;
+}
+
+.cover-glasswake h3 {
+  color: var(--cover-accent);
+  font-size: clamp(2rem, 7cqi, 3.1rem);
+}
+
+.cover-glasswake span {
+  color: #a9f4fe;
+}
+
+.lobby-cover-copy p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.lobby-cover-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  padding: 0.5rem 1rem;
+  background: var(--bg-card);
+  color: #c6d4e4;
+  font: 600 0.8rem var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+@container (max-width: 34rem) {
+  .lobby-cover-scene {
+    display: block;
+  }
+
+  .lobby-cover-scene img {
+    position: static;
+    display: block;
+    height: clamp(7.5rem, 38cqi, 12rem);
+    mask-image: linear-gradient(#000 67%, transparent);
+  }
+
+  .lobby-cover-copy {
+    width: 100%;
+    padding: 0 1rem 1rem;
+    margin-top: -0.85rem;
+  }
+}

@@ -2,11 +2,29 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
-## 2026-12-29 10:21 UTC — Play The Forty-First Answer
+## 2026-12-29 10:36 UTC — Play The Forty-First Answer
 <!-- feature -->
 - Choose Last Toll when creating a lobby to lead the Order alone or with a friend. Start with Present or pick any of the nine story missions to replay.
 - Follow the numbered markers to repair an empty suit, escort a locomotive and rescue two classrooms under fire. Either player can complete the shared objectives.
 - Each mission has its own map. Both players need launcher 0.5.0 or later.
+
+## 2026-12-29 10:21 UTC — Cover art for every lobby mode
+<!-- improvement -->
+- Each tab in Create Lobby now shows a wide illustration and a short guide to the match. Switch between Classic, Skyfair and Versus in Tower Defense to see each battlefield.
+
+## 2026-12-29 10:18 UTC — The Thirteenth Lamp
+<!-- improvement -->
+- Open any Pelagic unit or building in the Field guide to read how twelve engineers taught a mine to vote.
+- Follow the Harbourmaster to Gannet in seven chapters and look for traces of the landing in the fleet’s field notes.
+
+## 2026-12-29 10:15 UTC — The two Junes and the siege of Lido
+<!-- improvement -->
+- Meet the microwave who outlived her warranty and the one sent to replace her. Read how the Union of Independent Appliances won the right to repair and acquired its first artillery piece.
+- Open Union in the Field guide for stories from the factory floor, the beach and the night shift.
+
+## 2026-12-29 10:05 UTC — Tower Defense Versus for up to 16 players
+<!-- feature -->
+- Play with 2 to 16 defenders. The arena creates one lane per player at the start, so there are no spare tracks. Everyone gets the same route and 40 buildable tiles.
 
 ## 2026-12-29 03:27 UTC — Take the Pelagic Assembly ashore
 <!-- feature -->

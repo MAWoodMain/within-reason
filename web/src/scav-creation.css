@@ -9,41 +9,6 @@
   border-block-end-color: #c4a3ff;
 }
 
-.scav-banner {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: .35rem;
-  min-height: 10rem;
-  padding: 1rem 47% 1rem 1.1rem;
-  border: 1px solid #8b6cafaa;
-  border-radius: var(--radius-sm);
-  background:
-    linear-gradient(90deg, #090a14f5, #101321ce 40%, transparent 68%),
-    #111421 url('/scavenger-siege.webp') 72% 40% / cover;
-}
-
-.scav-banner-kicker {
-  font: 600 .75rem var(--font-mono);
-  color: #d3baff;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-}
-
-.scav-banner h3 {
-  margin: 0;
-  font: 700 2rem/1 var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: .035em;
-}
-
-.scav-banner p {
-  margin: 0;
-  font-size: .86rem;
-  line-height: 1.48;
-  text-shadow: 0 1px 3px #000;
-}
-
 .scav-map-field {
   display: flex;
   align-items: center;
@@ -66,13 +31,4 @@
 
 .scav-map-field img {
   object-fit: contain;
-}
-
-@media (max-width: 640px) {
-  .scav-banner {
-    padding: 6rem 1rem .9rem;
-    background:
-      linear-gradient(0deg, #090a14 0%, #101321ef calc(100% - 7rem), transparent calc(100% - 3rem)),
-      #111421 url('/scavenger-siege.webp') right top / max(100%, 30rem) auto no-repeat;
-  }
 }

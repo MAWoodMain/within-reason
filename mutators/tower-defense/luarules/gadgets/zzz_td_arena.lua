@@ -119,8 +119,7 @@ if gadgetHandler:IsSyncedCode() then
 	local function laneAt(wx, wz)
 		local col, row = worldToTile(wx, wz)
 		if not col or arena.layoutId ~= "versus" then return nil end
-		local id = 1 + (col > arena.cols / 2 and 1 or 0) + (row > arena.rows / 2 and 2 or 0)
-		return arena.lanes[id] and id or nil
+		return arena.laneByTile[row][col]
 	end
 
 	local function validateBuildPos(defName, wx, wz, facing, laneId)
@@ -337,7 +336,10 @@ if gadgetHandler:IsSyncedCode() then
 						local dx = math.max(ox - x, x - oxMax, 0)
 						local dz = math.max(oz - z, z - ozMax, 0)
 						local dist = math.sqrt(dx * dx + dz * dz)
-						if dist > 0 and dist < OUTER_APRON_WIDTH then
+						-- End the apron at the occupied edge of a short Versus row.
+						local edgeCol = math.min(cols, math.max(1, math.floor((x - ox) / ts) + 1))
+						local edgeRow = math.min(rows, math.max(1, math.floor((z - oz) / ts) + 1))
+						if dist > 0 and dist < OUTER_APRON_WIDTH and getTileCode(edgeCol, edgeRow) ~= "." then
 							local t = dist / OUTER_APRON_WIDTH
 							local s = 0.5 * (1.0 + math.cos(math.pi * t))
 							local curH = Spring.GetGroundHeight(x, z) or baseH
@@ -419,8 +421,10 @@ if gadgetHandler:IsSyncedCode() then
 
 		local mapSizeX = (Game and Game.mapSizeX) or 6144
 		local mapSizeZ = (Game and Game.mapSizeZ) or 6144
-		local cols = layoutsMod.COLS
-		local rows = layoutsMod.ROWS
+		local versus = modOpts.td_variant == "versus"
+		local preset = versus and layoutsMod.versusPreset(modOpts.td_creep_team)
+			or layoutsMod.presets[modOpts.td_layout] or layoutsMod.serpentine
+		local cols, rows = #preset.gridRows[1], #preset.gridRows
 		local tileSize = layoutsMod.TILE_SIZE
 		local arenaW = cols * tileSize
 		local arenaH = rows * tileSize
@@ -433,32 +437,22 @@ if gadgetHandler:IsSyncedCode() then
 		local baseH = math.floor(rawGroundH + 0.5)
 		local padH = baseH + PAD_HEIGHT_OFFSET
 
-		local requestedLayout = tostring(modOpts.td_layout or "serpentine")
-		local versus = modOpts.td_variant == "versus"
+		local layoutInst = layoutsMod.buildLayoutInstance(preset, originX, originZ)
+		local laneByTile = {}
 		if versus then
-			requestedLayout = "versus"
-		elseif requestedLayout == "versus" then
-			requestedLayout = "serpentine"
-		end
-		local layoutInst = layoutsMod.buildLayoutInstance(requestedLayout, originX, originZ)
-		if versus then
-			local owners = {}
-			for team, id in tostring(modOpts.td_team_lanes or ""):gmatch("(%d+):(%d+)") do
-				owners[tonumber(id)] = tonumber(team)
-			end
-			for id = 1, 4 do
-				if owners[id] then
-					layoutInst.lanes[id].ownerTeamId = owners[id]
-					local x = originX + ((id - 1) % 2) * arenaW / 2
-					local z = originZ + math.floor((id - 1) / 2) * arenaH / 2
-					local prefix = "td_lane_" .. id .. "_"
-					Spring.SetGameRulesParam(prefix .. "min_x", x, PUBLIC_PARAM)
-					Spring.SetGameRulesParam(prefix .. "min_z", z, PUBLIC_PARAM)
-					Spring.SetGameRulesParam(prefix .. "max_x", x + arenaW / 2, PUBLIC_PARAM)
-					Spring.SetGameRulesParam(prefix .. "max_z", z + arenaH / 2, PUBLIC_PARAM)
-				else
-					layoutInst.lanes[id] = nil
+			for row = 1, rows do laneByTile[row] = {} end
+			for id, lane in ipairs(layoutInst.lanes) do
+				local bounds = lane.bounds
+				for row = bounds.top + 1, bounds.bottom do
+					for col = bounds.left + 1, bounds.right do
+						laneByTile[row][col] = id
+					end
 				end
+				local prefix = "td_lane_" .. id .. "_"
+				Spring.SetGameRulesParam(prefix .. "min_x", originX + bounds.left * tileSize, PUBLIC_PARAM)
+				Spring.SetGameRulesParam(prefix .. "min_z", originZ + bounds.top * tileSize, PUBLIC_PARAM)
+				Spring.SetGameRulesParam(prefix .. "max_x", originX + bounds.right * tileSize, PUBLIC_PARAM)
+				Spring.SetGameRulesParam(prefix .. "max_z", originZ + bounds.bottom * tileSize, PUBLIC_PARAM)
 			end
 		end
 
@@ -477,6 +471,7 @@ if gadgetHandler:IsSyncedCode() then
 			codes = layoutInst.codes,
 			gridString = layoutInst.gridString,
 			lanes = layoutInst.lanes,
+			laneByTile = laneByTile,
 			wallUnitIDs = {},
 			sculpted = false,
 			wallsSpawned = false,
