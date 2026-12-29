@@ -1,7 +1,7 @@
 return {
   zzz_skyfair_lanternhouse = {
     name = "Lantern House",
-    description = "Reveals Mistbells within 650 elmos.",
+    description = "Reveals Mistbells within 650 elmos. Ranks extend range.",
     objectname = "zzz_skyfair_lanternhouse.s3o",
     script = "zzz_skyfair_lanternhouse.lua",
     buildpic = "zzz_skyfair_lanternhouse.png",
@@ -33,7 +33,7 @@ return {
       unitgroup = "util",
       td_role = "tower",
       i18n_en_humanname = "Lantern House",
-      i18n_en_tooltip = "Reveals Mistbells within 650 elmos.",
+      i18n_en_tooltip = "Reveals Mistbells within 650 elmos. Ranks extend range.",
       td_category = "support",
       td_base_cost = 120,
       td_detector_radius = 650,

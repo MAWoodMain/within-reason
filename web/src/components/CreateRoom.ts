@@ -7,7 +7,9 @@ import {
   TD_DIFFICULTIES,
   TD_DEFAULT_MOD_OPTIONS,
   SKYFAIR_OPTIONS,
+  SKYFAIR_TOWERS,
   SKYFAIR_UNITS,
+  TD_BUILTIN_TOWERS,
   TD_VERSUS_LOCKED_OPTIONS,
   tdMapForLayout,
   TD_WAVE_PRESETS,
@@ -144,6 +146,7 @@ export class CreateRoomView {
   private tdSkyfair = false;
   private tdVariant: TdVariant = 'coop';
   private tdSabotage = false;
+  private tdTowerEvolutions = TD_DEFAULT_MOD_OPTIONS.td_tower_evolutions === '1';
   private tdDifficulty: TdDifficultyId = 'normal';
   private tdWavePreset: TdWavePresetId = 'standard_30';
   private siegeOptions = normalizeSiegeOptions({ siege_preset: 'easy' });
@@ -1038,7 +1041,9 @@ export class CreateRoomView {
         'div',
         { className: 'td-spec-strip', attrs: { 'aria-label': 'Match highlights' } },
         el('span', { className: 'td-spec-chip is-accent', text: versus ? 'Endless • Timed Prep' : 'Shared Co-op Metal' }),
-        el('span', { className: 'td-spec-chip', text: '14 Built-in Towers' }),
+        el('span', { className: 'td-spec-chip', text: skyfair
+          ? `${SKYFAIR_TOWERS.length} Skyfair Towers`
+          : `${TD_BUILTIN_TOWERS.length} Built-in Towers` }),
         el('span', { className: 'td-spec-chip', text: 'EMP & Juno Pulse' }),
         versus ? null : el('span', { className: 'td-spec-chip', text: 'Custom TD Packs' }),
       ),
@@ -1141,8 +1146,8 @@ export class CreateRoomView {
         el('span', { className: 'td-choice-content' },
           el('strong', { className: 'td-choice-title', text: skyfair ? 'Play Skyfair' : 'Classic BAR' }),
           el('span', { className: 'td-choice-desc', text: skyfair
-            ? 'Pop splitting parade floats with six fairground defenses. Quick 15 on Whaletail Pier.'
-            : 'Defend Serpentine with 14 BAR towers across 30 waves.' }),
+            ? `Pop splitting parade floats with ${SKYFAIR_TOWERS.length} fairground defenses. Quick 15 on Whaletail Pier.`
+            : `Defend Serpentine with ${TD_BUILTIN_TOWERS.length} BAR towers across 30 waves.` }),
         ),
       );
       button.addEventListener('click', () => {
@@ -1166,7 +1171,13 @@ export class CreateRoomView {
       form.append(packs);
     }
     if (!versus) form.append(waveFieldset);
-    form.append(diffFieldset, submitBtn);
+    const evolutions = el('input', { attrs: { type: 'checkbox', name: 'tdTowerEvolutions' } });
+    evolutions.checked = this.tdTowerEvolutions;
+    evolutions.addEventListener('change', () => { this.tdTowerEvolutions = evolutions.checked; });
+    form.append(diffFieldset, el('div', { className: 'field' },
+      el('label', {}, evolutions, ' Allow tower evolutions'),
+      el('p', { className: 'field-hint', text: 'Spend metal at max rank to unlock a special upgrade for each tower.' }),
+    ), submitBtn);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1194,6 +1205,7 @@ export class CreateRoomView {
             td_wave_preset: this.tdWavePreset,
             td_start_metal: String(diffInfo.startMetal),
             td_lives: String(diffInfo.lives),
+            td_tower_evolutions: this.tdTowerEvolutions ? '1' : '0',
             ...(versus ? {
               ...TD_VERSUS_LOCKED_OPTIONS,
               td_variant: 'versus',

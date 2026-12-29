@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 00:46 UTC — New looks for evolved towers
+<!-- improvement -->
+- All 21 Classic and Skyfair towers now change appearance when you evolve them. Look for Shrapnel Storm’s four flak barrels, Starbreaker’s armored laser and Festival Lights’ spinning lanterns.
+- Evolved towers get their own portraits. Your tower stays selected as it changes form.
+
 ## 2026-12-29 00:42 UTC — MOBA team fights and tower pushes
 <!-- balance -->
 - Juggernaut has less reach, damage and regeneration. Reaper and Marshal gain health and reach. Cull and Icefall cover more ground.
@@ -15,6 +20,12 @@ Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — T
 - Ember Lance adds burst damage against commanders, Aegis Shield protects you at low health and Storm Prism boosts damaging Q and W spells.
 - Vector Jets improve movement and turning, Field Kit repairs you in combat, Signal Array boosts vision and mana recovery, and Chrono Drive speeds up attacks and abilities.
 - See what you own, how much gold you need and what each item sells for. The shop and action bar now confirm sales and guard against accidental double-clicks.
+
+## 2026-12-29 00:28 UTC — Evolve your Tower Defense towers
+<!-- feature -->
+- Higher ranks now give bigger upgrades. At rank 10, weapons deal four times their starting damage, and Sensor Beacon and Lantern House reveal stealth across a wider area.
+- Each of the 21 Classic and Skyfair towers has a special evolution. Hover over a tower in the build menu or select one to see its effect and price. At rank 10, click Evolve or press E to buy it for twice the original build cost.
+- Evolutions are on by default in Co-op and Versus. You can turn them off in the lobby and keep the stronger ranks.
 
 ## 2026-12-29 00:17 UTC — Three new MOBA champions
 <!-- feature -->

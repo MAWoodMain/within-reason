@@ -737,7 +737,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
       headers: { 'content-type': 'application/json', 'x-host-secret': HOST_SECRET },
       body: JSON.stringify({
         mode: 'custom', gameMode: 'td', passcode: '',
-        modOptions: { td_variant: 'versus', td_sabotage: '1' },
+        modOptions: { td_variant: 'versus', td_sabotage: '1', td_tower_evolutions: '0' },
       }),
     });
     expect(response.status).toBe(201);
@@ -758,6 +758,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     expect(starts).toHaveLength(1);
     expect(starts[0].customScriptInput?.modOptions).toMatchObject({
       td_variant: 'versus', td_sabotage: '1', td_prep_seconds: '8', td_team_lanes: '0:1,1:2',
+      td_tower_evolutions: '0',
     });
     expect(starts[0].customMutatorArchives).toHaveLength(1);
   });
@@ -790,6 +791,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
       td_prep_mode: 'timed',
       td_creep_team: String(count),
       td_sabotage: '0',
+      td_tower_evolutions: '1',
       td_team_lanes: Array.from({ length: count }, (_, i) => `${i}:${i + 1}`).join(','),
     });
     expect(generateCustomStartScript({ hostPort: plan.hostPort, ...input })).toContain(
@@ -804,6 +806,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     const { roomId, memberId } = createVersusLobby(rm);
     expect(() => rm.buildCustomLaunchPlan(roomId)).toThrow('requires 2–4 active players');
     expect(() => rm.setModOptions(roomId, memberId, { td_prep_mode: 'manual' })).toThrow(RoomError);
+    expect(() => rm.setModOptions(roomId, memberId, { td_tower_evolutions: '2' })).toThrow('Tower evolutions');
     expect(() => rm.setModOptions(roomId, memberId, { td_wave_preset: 'quick_15' })).toThrow(RoomError);
     expect(() => rm.setModOptions(roomId, memberId, { td_layout: 'whaletail_pier' })).toThrow(RoomError);
     expect(() => rm.updateCustomConfig(roomId, memberId, { mapName: PIER_MAP.name })).toThrow(RoomError);
