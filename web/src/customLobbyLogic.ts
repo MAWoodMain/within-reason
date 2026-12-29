@@ -35,8 +35,7 @@ import {
   type TierStartTier,
 } from '@within-reason/shared';
 
-export const MOBA_MAP_NAME = 'Rifted_V2';
-export const MOBA_MAX_PLAYERS_PER_SIDE = 5;
+export { MOBA_MAP_NAME, MOBA_MAX_PLAYERS_PER_SIDE } from '@within-reason/shared';
 
 export const MOBA_LANES: readonly {
   key: MobaLaneRole;

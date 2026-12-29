@@ -6,6 +6,7 @@ import type {
   AdminMatchesListResponse,
   AdminMatchesQuery,
   AiKind,
+  ApplyPresetMessage,
   BarMapCatalogEntry,
   MapTerrainMetadata,
   BarModOptionsCatalog,
@@ -49,6 +50,7 @@ export interface AuthRoomSession {
 }
 
 export interface AuthStatusResponse {
+  missingDesktopFeatures?: string[];
   privacy?: import('@within-reason/shared').PrivacyStatus;
   accountsEnabled?: boolean;
   account?: import('@within-reason/shared').PlayerAccount | null;
@@ -681,6 +683,8 @@ export class RoomSocketClient {
   private closedByUser = false;
   private reconnectAttempt = 0;
   private reconnectTimer: number | null = null;
+  private presetSequence = 0;
+  private pendingPreset?: { requestId: string; finish: (error?: string) => void };
 
   constructor(
     roomId: string,
@@ -693,6 +697,7 @@ export class RoomSocketClient {
   }
 
   connect(): void {
+    if (this.ws || this.reconnectTimer !== null) return;
     this.closedByUser = false;
     this.openSocket();
   }
@@ -707,6 +712,29 @@ export class RoomSocketClient {
     }
     this.ws.send(JSON.stringify(msg));
     return true;
+  }
+
+  applyPreset(request: Omit<ApplyPresetMessage, 'type' | 'requestId'>): Promise<void> {
+    if (this.pendingPreset) return Promise.reject(new Error('A preset is already being applied.'));
+    const requestId = `preset-${++this.presetSequence}`;
+    return new Promise((resolve, reject) => {
+      const finish = (error?: string) => {
+        window.clearTimeout(timer);
+        this.pendingPreset = undefined;
+        if (error !== undefined) reject(new Error(error));
+        else resolve();
+      };
+      const timer = window.setTimeout(() =>
+        finish('The server did not confirm the preset. Check the lobby settings before retrying.'), 30000);
+      this.pendingPreset = { requestId, finish };
+      try {
+        if (!this.send({ ...request, type: 'apply_preset', requestId })) {
+          finish('Reconnect to the lobby before applying a preset.');
+        }
+      } catch (error) {
+        finish(error instanceof Error ? error.message : 'Could not send the preset.');
+      }
+    });
   }
 
   grantEditAccess(targetMemberId: string): boolean {
@@ -727,6 +755,7 @@ export class RoomSocketClient {
 
   close(): void {
     this.closedByUser = true;
+    this.pendingPreset?.finish('Lobby closed before confirming the preset.');
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -755,11 +784,13 @@ export class RoomSocketClient {
     this.ws = ws;
 
     ws.addEventListener('open', () => {
+      if (this.ws !== ws) return;
       this.reconnectAttempt = 0;
       this.handlers.onConnectionChange('connected');
     });
 
     ws.addEventListener('message', (event) => {
+      if (this.ws !== ws) return;
       let msg: ServerWsMessage;
       try {
         msg = JSON.parse(String(event.data)) as ServerWsMessage;
@@ -787,15 +818,22 @@ export class RoomSocketClient {
           minRecommendedVersion: msg.minRecommendedVersion,
           outdated: msg.outdated,
         });
+      } else if (msg.type === 'preset_applied') {
+        if (this.pendingPreset && this.pendingPreset.requestId === msg.requestId) this.pendingPreset.finish();
       } else if (msg.type === 'error') {
+        if (msg.requestId) {
+          // A timed-out request can finish while a different edit is pending.
+          if (this.pendingPreset?.requestId === msg.requestId) this.pendingPreset.finish(msg.message);
+          return;
+        }
         this.handlers.onError(msg.code, msg.message);
       }
     });
 
     ws.addEventListener('close', (event) => {
-      if (this.ws === ws) {
-        this.ws = null;
-      }
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.pendingPreset?.finish('Connection lost before confirming the preset. Check the lobby settings after reconnecting.');
       if (this.closedByUser) {
         this.handlers.onConnectionChange('closed');
         return;

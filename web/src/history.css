@@ -67,7 +67,6 @@
 .history th, .history td { padding: .65rem .7rem; white-space: nowrap; border-top: 1px solid var(--border); }
 .history th { font-size: .78rem; color: var(--text-muted); }
 .history summary { color: var(--accent); cursor: pointer; margin: 1rem 0; }
-.room-browser-host-controls { flex-wrap: wrap; }
 @media (max-width: 760px) {
   .history .history-row { grid-template-columns: 1fr 2fr auto; gap: .55rem; padding: .75rem; font-size: .8rem; }
   .history-row > b { display: none; }

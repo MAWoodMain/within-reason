@@ -1,3 +1,8 @@
+import { openModal } from './modal.js';
+import { ClientCompatibility, launcherUpdateMessage } from './clientCompatibility.js';
+import { RoomCatalogs } from './features/lobby/roomCatalogs.js';
+import { rosterActions } from './features/lobby/roster/rosterActions.js';
+import { clearLegacyAuthoritySession, loadSavedRoomToken, removeSavedRoomToken, saveRoomToken } from './features/lobby/roomTokens.js';
 import { GuideWindow } from './guideWindow.js';
 import { renderHistory } from './components/MatchHistory.js';
 import { publicPrivacy, watchPrivacy } from './components/Privacy.js';
@@ -6,30 +11,13 @@ import './accounts.css';
 import { renderSignIn, accountControls } from './components/Accounts.js';
 import './admin-interview.css';
 
-import { campaignForMode } from '@within-reason/shared';
-import type {
-  BarMapCatalogEntry,
-  BarModOptionsCatalog,
-  BarMutatorCatalogEntry,
-  BarMutatorUnitSummary,
-  LobbyPreset,
-  RoomMode,
-  RoomState,
-  StartBoxRect,
-  StartPosType,
-  TierStartConfig,
-} from '@within-reason/shared';
-
+import { campaignForMode, type RoomMode, type RoomState } from '@within-reason/shared';
 import {
   ApiError,
   type AuthStatusResponse,
   closeRoom,
   fetchAuthStatus,
   fetchCapacity,
-  fetchMapCatalog,
-  fetchModOptionsCatalog,
-  fetchMutatorCatalog,
-  fetchPresets,
   fetchRoomState,
   leaveRoom,
   RoomSocketClient,
@@ -74,8 +62,6 @@ import {
   savePlayerName,
 } from './cookies.js';
 import {
-  clampStartBoxRect,
-  filterUnitMutatorPacks,
   isGlasswakeRoom,
   isLastTollRoom,
   isRtdRoom,
@@ -90,95 +76,6 @@ import {
   extractInviteRoomId,
   isMatchStatusActive,
 } from './rosterLogic.js';
-
-const LEGACY_SESSION_STORAGE_KEY = 'within-reason:active-session';
-const ROOM_TOKENS_STORAGE_KEY = 'within-reason:room-tokens';
-
-interface StoredRoomToken {
-  roomId: string;
-  memberId: string;
-  token: string;
-  displayName: string;
-}
-
-function clearLegacyAuthoritySession(): void {
-  try {
-    window.sessionStorage.removeItem(LEGACY_SESSION_STORAGE_KEY);
-  } catch {
-    // Ignore storage failures
-  }
-}
-
-function readStoredRoomTokens(): Record<string, StoredRoomToken> {
-  try {
-    const raw = window.sessionStorage.getItem(ROOM_TOKENS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') return {};
-    const out: Record<string, StoredRoomToken> = {};
-    for (const [roomId, val] of Object.entries(parsed)) {
-      if (!val || typeof val !== 'object') continue;
-      const entry = val as Partial<StoredRoomToken>;
-      if (
-        typeof entry.memberId === 'string' &&
-        typeof entry.token === 'string'
-      ) {
-        out[roomId] = {
-          roomId,
-          memberId: entry.memberId,
-          token: entry.token,
-          displayName:
-            typeof entry.displayName === 'string'
-              ? entry.displayName
-              : 'Player',
-        };
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function loadSavedRoomToken(roomId: string): StoredRoomToken | null {
-  const all = readStoredRoomTokens();
-  return all[roomId] ?? null;
-}
-
-function saveRoomToken(session: AuthSession): void {
-  if (!session.token) return;
-  try {
-    const all = readStoredRoomTokens();
-    all[session.roomId] = {
-      roomId: session.roomId,
-      memberId: session.memberId,
-      token: session.token,
-      displayName: session.displayName,
-    };
-    window.sessionStorage.setItem(ROOM_TOKENS_STORAGE_KEY, JSON.stringify(all));
-  } catch {
-    // Ignore storage quota / private-browsing failures
-  }
-}
-
-function removeSavedRoomToken(roomId: string): void {
-  try {
-    const all = readStoredRoomTokens();
-    if (roomId in all) {
-      delete all[roomId];
-      if (Object.keys(all).length === 0) {
-        window.sessionStorage.removeItem(ROOM_TOKENS_STORAGE_KEY);
-      } else {
-        window.sessionStorage.setItem(
-          ROOM_TOKENS_STORAGE_KEY,
-          JSON.stringify(all),
-        );
-      }
-    }
-  } catch {
-    // Ignore storage failures
-  }
-}
 
 function buildBarInsignia(): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
@@ -276,21 +173,9 @@ export class LobbyApp {
   private launcherState: LauncherInstallState = loadLauncherState();
   private launchWatchdogTimer: number | null = null;
   private launchWatchdogCleanup: (() => void) | null = null;
-  private launcherModalEl: HTMLElement | null = null;
-  private launcherModalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
-  private launcherModalReturnFocus: HTMLElement | null = null;
-
-  private mapCatalogCache: BarMapCatalogEntry[] | null = null;
-  private mapCatalogLoading = false;
-  private modOptionsCache: BarModOptionsCatalog | null = null;
-  private modOptionsGameType = '';
-  private modOptionsLoading = false;
-  private presetsCache: LobbyPreset[] | null = null;
-  private presetsLoading = false;
-  private mutatorCatalog: BarMutatorCatalogEntry[] = [];
-  private customUnitsCatalog: BarMutatorUnitSummary[] = [];
-  private mutatorCatalogLoaded = false;
-  private mutatorCatalogLoading = false;
+  private disposeLauncherModal?: () => void;
+  private catalogs?: RoomCatalogs;
+  private readonly compatibility = new ClientCompatibility();
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -334,7 +219,10 @@ export class LobbyApp {
     if (isAdminRoute(window.location.pathname, window.location.hash)) {
       this.renderAdminView();
       const status = await fetchAuthStatus().catch(() => null);
-      if (!this.destroyed && seq === this.routeSeq && status) this.startPrivacy(status);
+      if (!this.destroyed && seq === this.routeSeq && status) {
+        this.compatibility.update(status.missingDesktopFeatures);
+        this.startPrivacy(status);
+      }
       return;
     }
 
@@ -367,6 +255,7 @@ export class LobbyApp {
 
     const authStatus = await fetchAuthStatus().catch(() => null);
     if (this.isStaleLobbyRoute(seq)) return;
+    this.compatibility.update(authStatus?.missingDesktopFeatures);
     this.showLightweightLauncher = shouldShowLightweightLauncher(authStatus?.showLightweightLauncher);
     this.headerLauncherGroup.hidden = !this.showLightweightLauncher;
     this.account = authStatus?.account;
@@ -626,6 +515,7 @@ export class LobbyApp {
 
     this.root.append(
       header,
+      this.compatibility.element,
       this.alertContainer,
       this.liveAnnouncer,
       this.mainEl,
@@ -645,6 +535,14 @@ export class LobbyApp {
   }
 
   private teardownPanels(): void {
+    this.catalogs?.destroy();
+    this.catalogs = undefined;
+    this.closingRoomId = null;
+    this.leavingRoom = false;
+    this.headerCloseLobbyBtn.disabled = false;
+    this.headerLeaveBtn.disabled = false;
+    this.toastMessage = '';
+    this.renderToast();
     this.roomGuideLink.hidden = true;
     this.guideWindow.destroyPanel();
     this.closeGuide?.();
@@ -664,6 +562,7 @@ export class LobbyApp {
     this.mapAndBoxesPanel = null;
     this.modOptionsPanel?.destroy();
     this.modOptionsPanel = null;
+    this.rosterBoard?.destroy();
     this.rosterBoard = null;
     this.launchPanel?.destroy();
     this.launchPanel = null;
@@ -742,7 +641,8 @@ export class LobbyApp {
     const browserHost = el('div', { className: 'room-browser-container' });
     this.mainEl.append(browserHost);
 
-    this.roomBrowser = new RoomBrowserView(browserHost, {
+    const route = this.routeSeq;
+    const browser = new RoomBrowserView(browserHost, {
       onOpenGuide: this.guideWindow.open,
       showLightweightLauncher: this.showLightweightLauncher,
       account: this.account,
@@ -762,9 +662,11 @@ export class LobbyApp {
         this.headerRoomEl.textContent = 'Lobby Browser';
       },
       onEnterRoom: (session, initialState) => {
+        if (this.roomBrowser !== browser || this.isStaleLobbyRoute(route)) return;
         this.enterRoom(session, initialState);
       },
     });
+    this.roomBrowser = browser;
   }
 
   private enterRoom(session: AuthSession, initialState: RoomState): void {
@@ -781,7 +683,6 @@ export class LobbyApp {
     this.session = hydratedSession;
     this.roomState = initialState;
     this.downloadsUnlocked = true;
-    this.toastMessage = '';
     saveRoomToken(hydratedSession);
 
     const targetPath = `/room/${encodeURIComponent(hydratedSession.roomId)}`;
@@ -799,26 +700,17 @@ export class LobbyApp {
     this.buildLobbyWorkspace(initialState.mode);
     this.renderLobbyState();
 
-    if (initialState.mode === 'custom') {
-      void this.ensureCustomCatalogsLoaded(initialState.customLobby?.gameType);
-    }
-
-    this.socket = new RoomSocketClient(
-      hydratedSession.roomId,
-      hydratedSession.token,
-      {
+    this.socket = new RoomSocketClient(hydratedSession.roomId, hydratedSession.token, {
       onAfkWarning: (remainingMs) => this.showAfkWarning(remainingMs),
       onState: (nextState) => {
-        const modeChanged = this.workspaceMode !== nextState.mode;
+        const modeChanged = this.workspaceMode !== nextState.mode ||
+          this.roomState?.customLobby?.gameMode !== nextState.customLobby?.gameMode;
         this.roomState = nextState;
         this.headerRoomEl.textContent =
           nextState.title || `ROOM ${hydratedSession.roomId}`;
         this.updateModeBranding(nextState.mode, nextState);
         if (modeChanged) {
           this.buildLobbyWorkspace(nextState.mode);
-          if (nextState.mode === 'custom') {
-            void this.ensureCustomCatalogsLoaded(nextState.customLobby?.gameType);
-          }
         }
         this.renderLobbyState();
       },
@@ -859,11 +751,7 @@ export class LobbyApp {
         saveLauncherState(this.launcherState);
         this.updateHeaderLauncherButton();
         if (msg.outdated) {
-          this.showToastWarning(
-            !this.showLightweightLauncher
-              ? 'Update Within Reason Desktop for full custom unit support.'
-              : 'Your Within Reason Launcher is outdated — click Update Launcher in the top bar for full custom-unit support.',
-          );
+          this.showToastWarning(launcherUpdateMessage(this.showLightweightLauncher, msg.minRecommendedVersion));
         }
       },
       onError: (code, message) => {
@@ -897,7 +785,8 @@ export class LobbyApp {
         this.showToastError(message);
       },
       onConnectionChange: (connState) => {
-        if (connState !== 'connected') this.modOptionsPanel?.rollbackPendingUnits();
+        if (connState !== 'connected') this.modOptionsPanel?.cancelPendingEdits();
+        if (connState === 'connected' && this.wsState === 'reconnecting') void this.compatibility.refresh();
         this.updateWsPill(connState);
       },
     });
@@ -952,109 +841,6 @@ export class LobbyApp {
     this.headerModeEl.className = `header-mode-pill mode-${mode}`;
   }
 
-  private async ensureCustomCatalogsLoaded(gameType?: string): Promise<void> {
-    if (isRtdRoom(this.roomState) || isLastTollRoom(this.roomState)) return;
-
-    // 1. Maps
-    if (this.mapCatalogCache) {
-      this.mapAndBoxesPanel?.setMapCatalog(this.mapCatalogCache);
-      this.rosterBoard?.setMapCatalog(this.mapCatalogCache);
-    } else if (!this.mapCatalogLoading) {
-      this.mapCatalogLoading = true;
-      this.mapAndBoxesPanel?.setMapCatalog([], { loading: true });
-      fetchMapCatalog()
-        .then((res) => {
-          this.mapCatalogLoading = false;
-          this.mapCatalogCache = Array.isArray(res.maps) ? res.maps : [];
-          this.mapAndBoxesPanel?.setMapCatalog(this.mapCatalogCache);
-          this.rosterBoard?.setMapCatalog(this.mapCatalogCache);
-        })
-        .catch((err) => {
-          this.mapCatalogLoading = false;
-          const msg =
-            err instanceof ApiError || err instanceof Error
-              ? err.message
-              : 'Failed to load maps';
-          this.mapAndBoxesPanel?.setMapCatalog([], { error: msg });
-        });
-    }
-
-    // 2. The unit catalog also supplies the faction switches in PvE.
-    if (this.mutatorCatalogLoaded) {
-      this.modOptionsPanel?.setMutatorCatalog(
-        filterUnitMutatorPacks(this.mutatorCatalog),
-      );
-      this.modOptionsPanel?.setCustomUnitsCatalog(this.customUnitsCatalog);
-    } else if (!this.mutatorCatalogLoading) {
-      this.mutatorCatalogLoading = true;
-      fetchMutatorCatalog()
-        .then((res) => {
-          this.mutatorCatalogLoading = false;
-          this.mutatorCatalogLoaded = true;
-          this.mutatorCatalog = Array.isArray(res.mutators) ? res.mutators : [];
-          const unitPacks = filterUnitMutatorPacks(this.mutatorCatalog);
-          this.customUnitsCatalog =
-            Array.isArray(res.units) && res.units.length > 0
-              ? res.units
-              : unitPacks.flatMap((pack) => pack.units ?? []);
-          this.modOptionsPanel?.setMutatorCatalog(unitPacks);
-          this.modOptionsPanel?.setCustomUnitsCatalog(this.customUnitsCatalog);
-        })
-        .catch(() => {
-          this.mutatorCatalogLoading = false;
-        });
-    }
-
-    // Both modes use built-in settings.
-    if (isSiegeRoom(this.roomState) || isGlasswakeRoom(this.roomState)) return;
-
-    // 3. ModOptions
-    const gt = gameType ?? '';
-    if (this.modOptionsCache && this.modOptionsGameType === gt) {
-      this.modOptionsPanel?.setCatalog(this.modOptionsCache);
-      this.rosterBoard?.setAiCatalog(
-        this.modOptionsCache.luaAIs,
-        this.modOptionsCache.skirmishAIs,
-      );
-    } else if (!this.modOptionsLoading) {
-      this.modOptionsLoading = true;
-      this.modOptionsGameType = gt;
-      this.modOptionsPanel?.setCatalog(null, { loading: true });
-      fetchModOptionsCatalog(gt || undefined)
-        .then((catalog) => {
-          this.modOptionsLoading = false;
-          this.modOptionsCache = catalog;
-          this.modOptionsPanel?.setCatalog(catalog);
-          this.rosterBoard?.setAiCatalog(catalog.luaAIs, catalog.skirmishAIs);
-        })
-        .catch((err) => {
-          this.modOptionsLoading = false;
-          const msg =
-            err instanceof ApiError || err instanceof Error
-              ? err.message
-              : 'Failed to load ModOptions';
-          this.modOptionsPanel?.setCatalog(null, { error: msg });
-        });
-    }
-
-    // 4. Presets
-    if (this.presetsCache) {
-      this.modOptionsPanel?.setPresets(this.presetsCache);
-    } else if (!this.presetsLoading) {
-      this.presetsLoading = true;
-      fetchPresets()
-        .then((presets) => {
-          this.presetsLoading = false;
-          this.presetsCache = presets;
-          this.modOptionsPanel?.setPresets(presets);
-        })
-        .catch(() => {
-          this.presetsLoading = false;
-          this.modOptionsPanel?.setPresets([]);
-        });
-    }
-  }
-
   private buildLobbyWorkspace(mode: RoomMode): void {
     this.teardownPanels();
     this.roomGuideLink.hidden = false;
@@ -1106,82 +892,12 @@ export class LobbyApp {
             ...params,
           });
         },
-        onUpdateCustomConfig: (patch: {
-          mapName?: string;
-          startPosType?: StartPosType;
-          startBoxes?: StartBoxRect[];
-          mutatorIds?: string[];
-          enabledCustomUnits?: string[];
-          tierStart?: TierStartConfig | null;
-        }) => {
-          const custom = this.roomState?.customLobby;
-          let allyTeams = custom?.allyTeams;
-          if (patch.startBoxes && custom) {
-            allyTeams = custom.allyTeams.map((team, idx) => {
-              const { startPoly: _drop, ...rest } = team;
-              return {
-                ...rest,
-                startBox: patch.startBoxes![idx]
-                  ? clampStartBoxRect(patch.startBoxes![idx])
-                  : team.startBox,
-              };
-            });
-          }
-          this.socket?.send({
-            type: 'update_custom_config',
-            ...(patch.mapName ? { mapName: patch.mapName } : {}),
-            ...(patch.startPosType !== undefined
-              ? { startPosType: patch.startPosType }
-              : {}),
-            ...(patch.mutatorIds !== undefined
-              ? { mutatorIds: patch.mutatorIds }
-              : {}),
-            ...(patch.enabledCustomUnits !== undefined
-              ? { enabledCustomUnits: patch.enabledCustomUnits }
-              : {}),
-            ...(patch.tierStart !== undefined
-              ? { tierStart: patch.tierStart }
-              : {}),
-            ...(patch.startBoxes && allyTeams
-              ? {
-                  allyTeams,
-                  startBoxPresetIndex: null,
-                  startBoxesSetEncoded: null,
-                }
-              : patch.mapName
-                ? {
-                    startBoxPresetIndex: null,
-                    startBoxesSetEncoded: null,
-                  }
-                : {}),
-          });
+        onUpdateCustomConfig: patch => {
+          this.socket?.send({ type: 'update_custom_config', ...patch });
         },
-        onApplyPresetBots: (bots) => {
-          if (!this.roomState) return;
-          // Remove existing AI slots in descending playerNum order so server-side compaction
-          // never shifts lower playerNums before subsequent remove_slot messages are processed.
-          const aiSlotsDescending = this.roomState.slots
-            .filter((slot) => slot.mode === 'ai')
-            .sort((a, b) => b.playerNum - a.playerNum);
-          for (const slot of aiSlotsDescending) {
-            this.socket?.send({ type: 'remove_slot', playerNum: slot.playerNum });
-          }
-          for (const bot of bots) {
-            this.socket?.send({
-              type: 'add_ai_slot',
-              allyTeamId: bot.allyTeamId,
-              aiShortName: bot.aiShortName,
-              ...(bot.aiVersion ? { aiVersion: bot.aiVersion } : {}),
-              aiKind: bot.aiKind,
-              ...(bot.aiOptions ? { aiOptions: bot.aiOptions } : {}),
-              ...(bot.faction ? { faction: bot.faction } : {}),
-              ...(bot.handicap !== undefined ? { handicap: bot.handicap } : {}),
-              ...(bot.startBranch ? { startBranch: bot.startBranch } : {}),
-            });
-          }
-        },
-        onPresetsChanged: (presets) => {
-          this.presetsCache = presets;
+        onApplyPreset: async request => {
+          if (!this.socket) throw new Error('Please reconnect to the lobby before applying a preset.');
+          await this.socket.applyPreset(request);
         },
       });
     } else {
@@ -1189,7 +905,7 @@ export class LobbyApp {
       const previewSlot = el('div', { className: 'slot-region' });
       leftCol.append(interviewSlot, timelineSlot, previewSlot, rosterSlot);
 
-      this.timelinePicker = new TimelinePicker(timelineSlot, {
+      const timeline = new TimelinePicker(timelineSlot, {
         onPreviewFrame: (frame) => {
           this.replayPreview?.setPreviewFrame(frame);
         },
@@ -1197,10 +913,12 @@ export class LobbyApp {
           this.socket?.send({ type: 'set_timestamp', targetFrame });
         },
         onReplayChanged: (nextState) => {
+          if (this.timelinePicker !== timeline) return;
           this.roomState = nextState;
           this.renderLobbyState();
         },
       });
+      this.timelinePicker = timeline;
 
       this.replayPreview = new ReplayPreview(previewSlot, {
         onScrubPreview: (frame) => {
@@ -1212,82 +930,10 @@ export class LobbyApp {
       });
     }
 
-    this.rosterBoard = new RosterBoard(rosterSlot, {
-      onClaimSlot: (playerNum) => {
-        this.socket?.send({ type: 'claim_slot', playerNum });
-      },
-      onJoinSpectator: () => {
-        this.socket?.send({ type: 'claim_spectator' });
-      },
-      onUnclaimSlot: (playerNum) => {
-        this.socket?.send({ type: 'unclaim_slot', playerNum });
-      },
-      onSetSlotMode: (playerNum, slotMode) => {
-        this.socket?.send({
-          type: 'set_slot_mode',
-          playerNum,
-          mode: slotMode,
-          ...(slotMode === 'ai' ? { aiShortName: 'BARb' } : {}),
-        });
-      },
-      onSetAllUnclaimedMode: (slotMode) => {
-        this.socket?.send({
-          type: 'set_all_unclaimed_mode',
-          mode: slotMode,
-          ...(slotMode === 'ai' ? { aiShortName: 'BARb' } : {}),
-        });
-      },
-      onSetAllyTeamCount: (count, options) => {
-        this.socket?.send({
-          type: 'set_ally_team_count',
-          count,
-          ...(options?.startBoxes ? { startBoxes: options.startBoxes } : {}),
-          ...(options?.startBoxPresetIndex !== undefined
-            ? { startBoxPresetIndex: options.startBoxPresetIndex }
-            : {}),
-          ...(options?.startBoxesSetEncoded !== undefined
-            ? { startBoxesSetEncoded: options.startBoxesSetEncoded }
-            : {}),
-        });
-      },
-      onBalanceTeams: () => {
-        this.socket?.send({ type: 'balance_teams' });
-      },
-      onMoveToTeam: (allyTeamId, playerNum) => {
-        this.socket?.send({
-          type: 'move_to_team',
-          allyTeamId,
-          ...(playerNum !== undefined ? { playerNum } : {}),
-        });
-      },
-      onAddAiSlot: (params) => {
-        this.socket?.send({
-          type: 'add_ai_slot',
-          ...params,
-        });
-      },
-      onRemoveSlot: (playerNum) => {
-        this.socket?.send({ type: 'remove_slot', playerNum });
-      },
-      onUpdateSlotSettings: (params) => {
-        this.socket?.send({
-          type: 'update_slot_settings',
-          ...params,
-        });
-      },
-      onKickMember: (memberId) => {
-        this.socket?.send({ type: 'kick_member', memberId });
-      },
-      onGrantEditAccess: (targetMemberId) => {
-        this.socket?.grantEditAccess(targetMemberId);
-      },
-      onRevokeEditAccess: (targetMemberId) => {
-        this.socket?.revokeEditAccess(targetMemberId);
-      },
-      onSetFfa: (isFfa: boolean) => {
-        this.socket?.send({ type: 'update_custom_config', isFfa });
-      },
-    });
+    this.rosterBoard = new RosterBoard(rosterSlot, rosterActions(message => this.socket?.send(message)));
+    if (this.mapAndBoxesPanel && this.modOptionsPanel) {
+      this.catalogs = new RoomCatalogs(this.mapAndBoxesPanel, this.modOptionsPanel, this.rosterBoard);
+    }
 
     this.launchPanel = new LaunchPanel(launchSlot, {
       showLightweightLauncher: this.showLightweightLauncher,
@@ -1373,6 +1019,7 @@ export class LobbyApp {
       this.mapAndBoxesPanel?.render(this.roomState, token, canEdit);
       this.rosterBoard?.render(this.roomState, memberId, isHost, isEditor);
       this.modOptionsPanel?.render(this.roomState, canEdit, isHost);
+      this.catalogs?.update(this.roomState);
     } else {
       this.timelinePicker?.render(this.roomState, canEdit, token);
       this.replayPreview?.render(this.roomState, token, canEdit);
@@ -1407,15 +1054,18 @@ export class LobbyApp {
       return;
     }
 
-    const { roomId, token } = this.session;
+    const session = this.session;
+    const { roomId, token } = session;
+    const route = this.routeSeq;
     this.clearCloseLobbyConfirm();
     this.closingRoomId = roomId;
     this.headerCloseLobbyBtn.disabled = true;
     try {
       await closeRoom(roomId, token);
-      this.teardownSocket();
       removeSavedRoomToken(roomId);
       clearStoredActiveLaunch(roomId);
+      if (this.session !== session || this.isStaleLobbyRoute(route)) return;
+      this.teardownSocket();
       this.launchPanel?.resetPreview();
       if (window.location.pathname !== '/') {
         window.history.replaceState(null, '', '/');
@@ -1431,27 +1081,29 @@ export class LobbyApp {
         role: 'none' as const,
         downloadsUnlocked: false,
       }));
-      if (this.destroyed) return;
+      if (this.session !== session || this.isStaleLobbyRoute(route)) return;
       this.hostAuthenticated = authStatus.role === 'host';
       this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
       this.renderRoomBrowserView(null);
     } catch (err) {
-      if (this.destroyed) return;
+      if (this.session !== session || this.isStaleLobbyRoute(route)) return;
       this.showToastError(
         err instanceof ApiError || err instanceof Error
           ? err.message
           : 'Failed to close lobby',
       );
     } finally {
-      if (this.closingRoomId === roomId) {
+      if (this.session === session && this.closingRoomId === roomId) {
         this.closingRoomId = null;
+        this.headerCloseLobbyBtn.disabled = false;
       }
-      this.headerCloseLobbyBtn.disabled = false;
     }
   }
 
   private async handleLeaveRoom(): Promise<void> {
     if (this.leavingRoom) return;
+    const session = this.session;
+    const route = this.routeSeq;
     this.leavingRoom = true;
     this.headerLeaveBtn.disabled = true;
     try {
@@ -1471,7 +1123,7 @@ export class LobbyApp {
       if (leavingRoomId) {
         await leaveRoom(leavingRoomId, leavingToken).catch(() => {});
       }
-      if (this.destroyed) return;
+      if (this.session !== session || this.isStaleLobbyRoute(route)) return;
       if (this.account) {
         await this.handleRouteChange();
         return;
@@ -1481,13 +1133,15 @@ export class LobbyApp {
         role: 'none' as const,
         downloadsUnlocked: false,
       }));
-      if (this.destroyed) return;
+      if (this.session !== session || this.isStaleLobbyRoute(route)) return;
       this.hostAuthenticated = authStatus.role === 'host';
       this.downloadsUnlocked = Boolean(authStatus.downloadsUnlocked);
       this.renderRoomBrowserView(null);
     } finally {
-      this.leavingRoom = false;
-      this.headerLeaveBtn.disabled = false;
+      if (this.session === session) {
+        this.leavingRoom = false;
+        this.headerLeaveBtn.disabled = false;
+      }
     }
   }
 
@@ -1639,11 +1293,9 @@ export class LobbyApp {
     notice?: LauncherHelpNotice;
   }): void {
     this.closeLauncherHelpModal();
-    this.launcherModalReturnFocus =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-    const overlay = el('div', {
+    const overlay = el('dialog', {
       className: 'launcher-help-modal-overlay',
+      attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'launcher-help-modal-title' },
     });
 
     const closeBtn = el('button', {
@@ -1663,11 +1315,6 @@ export class LobbyApp {
       'div',
       {
         className: 'panel launcher-help-modal',
-        attrs: {
-          role: 'dialog',
-          'aria-modal': 'true',
-          'aria-labelledby': 'launcher-help-modal-title',
-        },
       },
       el(
         'div',
@@ -1687,40 +1334,14 @@ export class LobbyApp {
       }),
     );
 
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) {
-        this.closeLauncherHelpModal();
-      }
-    });
-
-    this.launcherModalKeyHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        this.closeLauncherHelpModal();
-      }
-    };
-    document.addEventListener('keydown', this.launcherModalKeyHandler);
-
     overlay.append(dialog);
-    document.body.append(overlay);
-    this.launcherModalEl = overlay;
+    this.disposeLauncherModal = openModal(overlay, { onCancel: () => this.closeLauncherHelpModal() });
     closeBtn.focus();
   }
 
   private closeLauncherHelpModal(): void {
-    if (this.launcherModalKeyHandler) {
-      document.removeEventListener('keydown', this.launcherModalKeyHandler);
-      this.launcherModalKeyHandler = null;
-    }
-    if (this.launcherModalEl) {
-      this.launcherModalEl.remove();
-      this.launcherModalEl = null;
-    }
-    const returnFocus = this.launcherModalReturnFocus;
-    this.launcherModalReturnFocus = null;
-    if (returnFocus && returnFocus.isConnected) {
-      returnFocus.focus({ preventScroll: true });
-    }
+    this.disposeLauncherModal?.();
+    this.disposeLauncherModal = undefined;
   }
 
   private dismissAfkWarning?: () => void;

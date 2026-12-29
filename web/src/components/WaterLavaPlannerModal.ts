@@ -1,3 +1,5 @@
+import { openModal } from '../modal.js';
+import './water-lava-planner.css';
 import {
   buildWaterLavaModOptionUpdates, computeAreaStatsFromHistogram, prepareStartboxFloodSummaries,
   computeWaterLevelForFloodFraction, detectWaterLavaWarnings, evaluateLavaLevelAtTime,
@@ -41,6 +43,7 @@ type NumericKey = 'waterLevel' | 'lowLevel' | 'highLevel' | 'lowDwell' | 'highDw
 export class WaterLavaPlannerModal {
   private props!: WaterLavaPlannerModalProps;
   private dialog?: HTMLDialogElement;
+  private disposeModal?: ReturnType<typeof openModal>;
   private draft!: WaterLavaDraftState;
   private renderer?: WaterLavaCanvasRenderer;
   private chart?: LavaTideChart;
@@ -70,33 +73,19 @@ export class WaterLavaPlannerModal {
     this.reset(props.modOptions);
     const dialog = this.dialog = el('dialog', { className: 'wl-modal',
       attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Water / Lava Planner' } });
-    dialog.addEventListener('cancel', event => { event.preventDefault(); this.close(); });
-    dialog.addEventListener('click', event => {
-      if (event.target !== dialog) return;
-      const r = dialog.getBoundingClientRect();
-      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom)
-        this.close();
-    });
-    document.addEventListener('keydown', this.escape);
-    document.body.append(dialog);
     this.layout();
-    dialog.showModal?.();
+    this.disposeModal = openModal(dialog, { panelOnly: true, onCancel: () => this.close() });
     this.paint();
   }
 
-  private escape = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') { event.preventDefault(); this.close(); }
-  };
-
   close() {
     if (!this.dialog) return;
-    document.removeEventListener('keydown', this.escape);
     this.chart?.pause();
     this.observer?.disconnect();
     this.renderer?.destroy();
     this.renderer = undefined;
-    this.dialog.close?.();
-    this.dialog.remove();
+    this.disposeModal?.();
+    this.disposeModal = undefined;
     this.dialog = undefined;
     this.props.onClose();
   }

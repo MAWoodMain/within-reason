@@ -1,3 +1,394 @@
+/* Roster Board */
+.roster-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.roster-bulk-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ally-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+  gap: 0.9rem;
+  margin-block-start: 0.95rem;
+}
+
+.ally-column {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.8rem;
+}
+
+.ally-column.faction-armada {
+  border-color: var(--armada-border);
+  background: linear-gradient(
+    180deg,
+    var(--armada-tint) 0%,
+    var(--bg-input) 72px
+  );
+}
+
+.ally-column.faction-cortex {
+  border-color: var(--cortex-border);
+  background: linear-gradient(
+    180deg,
+    var(--cortex-tint) 0%,
+    var(--bg-input) 72px
+  );
+}
+
+.ally-column-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-end: 0.7rem;
+  padding-block-end: 0.45rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.ally-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.05rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text);
+}
+
+.faction-armada .ally-title {
+  color: var(--armada);
+}
+
+.faction-cortex .ally-title {
+  color: #fda4af;
+}
+
+.ally-summary {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.slot-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.slot-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.slot-card.is-mine {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.slot-card.is-ai {
+  border-color: rgba(242, 169, 0, 0.45);
+}
+
+.slot-card.is-resigned {
+  opacity: 0.72;
+}
+
+.slot-name-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.team-swatch {
+  width: 13px;
+  height: 13px;
+  border-radius: 1px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  flex: none;
+}
+
+.slot-original-name {
+  font-weight: 600;
+  font-size: 0.94rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slot-ids {
+  margin-inline-start: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.slot-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-start: 0.3rem;
+}
+
+.activity-badge {
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--radius-sm);
+}
+
+.activity-badge.tone-active {
+  background: var(--green-bg);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+}
+
+.activity-badge.tone-warn {
+  background: var(--warn-bg);
+  color: #fde68a;
+  border: 1px solid rgba(242, 169, 0, 0.55);
+}
+
+.activity-badge.tone-muted {
+  background: var(--muted-bg);
+  color: #cbd5e1;
+  border: 1px solid var(--border-control);
+}
+
+.activity-detail {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.slot-assignment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.assignment-pill {
+  display: inline-block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ingame-badge {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.ingame-badge.tone-ingame {
+  background: var(--green-bg);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+}
+
+.ingame-badge.tone-loaded {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.5);
+}
+
+.ingame-badge.tone-loading {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+}
+
+.ingame-badge.tone-waiting {
+  background: var(--warn-bg);
+  color: #fde68a;
+  border: 1px solid rgba(242, 169, 0, 0.55);
+}
+
+.ingame-badge.tone-disconnected {
+  background: rgba(255, 79, 88, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(255, 79, 88, 0.5);
+}
+
+.assignment-pill.mode-ai {
+  color: #fde68a;
+}
+
+.assignment-pill.mode-human {
+  color: var(--armada);
+}
+
+.slot-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mode-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.mode-btn {
+  min-block-size: 32px;
+  padding: 0.2rem 0.6rem;
+  border: 0;
+  background: var(--bg-input);
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.mode-btn + .mode-btn {
+  border-inline-start: 1px solid var(--border-control);
+}
+
+.mode-btn.is-selected {
+  background: rgba(242, 169, 0, 0.22);
+  color: #fde68a;
+}
+
+.spectators-block {
+  margin-block-start: 1rem;
+  padding-block-start: 0.85rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.spectators-title {
+  margin: 0 0 0.6rem;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+
+.slot-list-spectators {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+}
+
+.spectators-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-end: 0.5rem;
+}
+
+.spectators-header .spectators-title {
+  margin: 0;
+}
+
+.spectators-empty {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.custom-ally-header {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.ally-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.ally-col-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.add-bot-select {
+  max-width: 145px;
+}
+
+.team-swatch-btn {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  flex: none;
+  cursor: pointer;
+}
+
+.team-swatch-btn:disabled {
+  cursor: default;
+}
+
+.role-tag-bot {
+  background: rgba(242, 169, 0, 0.18);
+  color: #fde68a;
+}
+
+.custom-slot-settings,
+.custom-slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.custom-slot-settings .input,
+.custom-slot-actions .input {
+  flex: 1 1 92px;
+  min-width: 0;
+}
+
+.slot-remove-btn {
+  margin-inline-start: auto;
+  color: #fda4af;
+}
+
 /* Custom Lobby RosterBoard UX Styles (BAR Tactical Theme) */
 
 .custom-roster-toolbar {
@@ -148,7 +539,7 @@
 
 .ffa-slot-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 0.6rem;
 }
 
@@ -701,4 +1092,154 @@ button.bonus-pill:hover {
 .tier-start-branch-badge[data-branch='sea'] {
   border-color: rgba(20, 184, 166, 0.55);
   color: #99f6e4;
+}
+
+/* RosterBoard MOBA 2-Side Layout & Lane Roles */
+.format-badge.is-moba {
+  border-color: var(--moba-blue-border);
+  background: var(--moba-blue-tint);
+  color: #bfdbfe;
+}
+
+.ally-grid.is-moba-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+@media (max-width: 780px) {
+  .ally-grid.is-moba-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ally-column.moba-side-blue {
+  background: linear-gradient(
+    180deg,
+    rgba(43, 134, 255, 0.1) 0%,
+    rgba(9, 13, 20, 0.94) 110px
+  );
+  border-color: rgba(43, 134, 255, 0.34);
+}
+
+.ally-column.moba-side-blue .ally-title {
+  color: #93c5fd;
+}
+
+.ally-column.moba-side-red {
+  background: linear-gradient(
+    180deg,
+    rgba(239, 68, 68, 0.1) 0%,
+    rgba(9, 13, 20, 0.94) 110px
+  );
+  border-color: rgba(239, 68, 68, 0.34);
+}
+
+.ally-column.moba-side-red .ally-title {
+  color: #fca5a5;
+}
+
+.moba-capacity-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.44rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(19, 25, 36, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.moba-capacity-badge.is-full {
+  border-color: rgba(242, 169, 0, 0.55);
+  background: rgba(242, 169, 0, 0.16);
+  color: #fde68a;
+}
+
+.moba-lane-select,
+.moba-lane-badge {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-radius: var(--radius-sm);
+}
+
+.moba-lane-select {
+  min-block-size: 24px;
+  padding: 0.08rem 0.42rem;
+  width: auto;
+  min-width: 64px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.moba-lane-badge {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 22px;
+  padding: 0.08rem 0.45rem;
+  border: 1px solid var(--border);
+  background: rgba(19, 25, 36, 0.9);
+  color: var(--text-muted);
+}
+
+.moba-lane-select[data-lane='top'],
+.moba-lane-badge[data-lane='top'] {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.moba-lane-select[data-lane='jungle'],
+.moba-lane-badge[data-lane='jungle'] {
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #a7f3d0;
+}
+
+.moba-lane-select[data-lane='mid'],
+.moba-lane-badge[data-lane='mid'] {
+  border-color: rgba(242, 169, 0, 0.6);
+  color: #fde68a;
+}
+
+.moba-lane-select[data-lane='bot'],
+.moba-lane-badge[data-lane='bot'] {
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #fecdd3;
+}
+
+.moba-lane-select[data-lane='support'],
+.moba-lane-badge[data-lane='support'] {
+  border-color: rgba(192, 132, 252, 0.55);
+  color: #e9d5ff;
+}
+
+/* RosterBoard TD Co-op Defenders View */
+.format-badge.is-td {
+  border-color: var(--td-teal-border);
+  background: var(--td-teal-tint);
+  color: #99f6e4;
+}
+
+.ally-grid.is-defenders-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+.ally-column.td-defenders-col {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 185, 129, 0.1) 0%,
+    rgba(9, 13, 20, 0.94) 110px
+  );
+  border-color: rgba(16, 185, 129, 0.34);
+}
+
+.ally-column.td-defenders-col .ally-title {
+  color: #6ee7b7;
 }

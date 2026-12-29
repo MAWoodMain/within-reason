@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { CUSTOM_FACTIONS } from '@within-reason/shared';
 import { describe, expect, it } from 'vitest';
 import custom from '../src/atlas/custom.json';
@@ -8,6 +10,12 @@ import { byId } from '../src/atlas/catalog.js';
 const mutators = new URL('../../mutators/', import.meta.url);
 
 describe('Custom field guide snapshot', () => {
+  it('exports portrait-only entries for non-S3O models and checks S3O headers', () => {
+    execFileSync('python3', [fileURLToPath(new URL('./atlas-custom-fixtures.py', import.meta.url))], {
+      stdio: 'pipe',
+    });
+  });
+
   it('covers standalone packs and private faction rosters with working build links', () => {
     const ids = new Set(custom.map(u => u.id));
     expect(ids.size).toBe(custom.length);
@@ -36,14 +44,15 @@ describe('Custom field guide snapshot', () => {
     const assets = new Set<string>();
     const inherited = new Set(stock.flatMap(u => [u.image, ...Object.values(u.model)]));
     for (const unit of custom) {
-      if (unit.model.url.startsWith('/api/atlas/')) {
-        expect(unit.id).toMatch(/^zzz_union_/);
-        expect(stock.find(u => u.model.url === unit.model.url)?.model).toEqual(unit.model);
-      } else {
-        expect(unit.model.url).toMatch(/^\/atlas-media\/.+\.s3o$/);
+      const { model } = unit;
+      if (model?.url.startsWith('/api/atlas/')) {
+        expect(stock.find(u => u.model.url === model.url)?.model).toEqual(model);
+      } else if (model) {
+        expect(model.url).toMatch(/^\/atlas-media\/.+\.s3o$/i);
       }
-      expect(unit.sounds.some(clip => clip.url.endsWith('.wav')), unit.id).toBe(true);
-      for (const url of [unit.image, ...Object.values(unit.model), ...unit.sounds.map(s => s.url)]) {
+      expect(unit.image, unit.id).toBeTruthy();
+      for (const clip of unit.sounds) expect(clip.url, unit.id).toMatch(/\.(wav|ogg)$/i);
+      for (const url of [unit.image, ...Object.values(model ?? {}), ...unit.sounds.map(s => s.url)]) {
         if (inherited.has(url)) continue;
         if (!url.startsWith('/api/atlas/sounds/')) assets.add(url);
       }

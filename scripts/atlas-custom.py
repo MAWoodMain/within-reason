@@ -14,19 +14,11 @@ import re
 import struct
 from pathlib import Path
 
+from rapid_package import rapid_files
+
 ROOT = Path(__file__).resolve().parents[1]
 UNITS = ROOT / "mutators/units"
 TD = ROOT / "mutators/tower-defense"
-
-
-def rapid_files(package):
-    pool = package.parent.parent / "pool"
-    with gzip.open(package) as f:
-        while size := f.read(1):
-            path = f.read(size[0]).decode()
-            digest = f.read(16).hex()
-            f.read(8)  # CRC and uncompressed size
-            yield path, pool / digest[:2] / (digest[2:] + ".gz")
 
 
 def run_lua(program):
@@ -174,11 +166,19 @@ def sounds_for(key, unit, audio, banks):
 
 
 def model_for(path, assets):
+    # The web viewer only decodes S3O. Other Recoil models use their build picture.
+    if path.suffix.lower() != ".s3o":
+        return None
     data = path.read_bytes()
+    if len(data) < 52 or data[:12] != b"Spring unit\0" or struct.unpack_from("<I", data, 12)[0] != 0:
+        raise ValueError(f"Expected an S3O v0 model: {path}")
     model = {"url": local_url(path)}
     for field, offset in zip(("texture", "secondary"), struct.unpack_from("<II", data, 44)):
         if offset:
-            texture = data[offset:data.index(0, offset)].decode().lower()
+            end = data.find(0, offset)
+            if offset < 52 or end <= offset:
+                raise ValueError(f"Invalid S3O {field} offset in {path}")
+            texture = data[offset:end].decode().lower()
             model[field] = local_url(assets["unittextures/" + texture])
     return model
 

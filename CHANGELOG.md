@@ -1,6 +1,16 @@
 # Within Reason — Player Changelog
 
-Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
+Every entry uses UTC date and time to the minute (`## 2026-12-29 11:17 UTC — Clearer update notices and safer lobby changes
+<!-- fix -->
+- When Desktop connects, the lobby explains which features need an update. Browser players get specific advice when the launcher connects.
+- Updated Desktop clients can save separate settings for Scavenger Siege and The Forty-First Answer. Both start with your Regular preferences.
+- Lobby changes and presets apply together. A rejected change keeps your previous settings, teams and bots.
+- Players joining a match now get the same game files as the host. A failed game or bot launch no longer interrupts other rooms.
+- Ongoing recordings are protected during storage cleanup. Match history can recover missing results after a restart.
+- Map search keeps your place while maps load. Lobby controls fit smaller screens and keyboard focus returns when you close a dialog.
+- Tower Defense records the difficulty and wave settings actually used. MOBA unit totals exclude hidden teams and replay takeover explains when custom bot options are unavailable.
+
+## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
 ## 2026-12-29 10:56 UTC — Compare campaign difficulty
 <!-- improvement -->

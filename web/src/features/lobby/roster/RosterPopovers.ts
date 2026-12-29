@@ -1,0 +1,483 @@
+import { type BarAiCatalogEntry } from '@within-reason/shared';
+import { MOBA_MAX_PLAYERS_PER_SIDE } from '../../../customLobbyLogic.js';
+import { el } from '../../../dom.js';
+import { type RoomSlot } from '../../../rosterLogic.js';
+import { type RosterBoardProps, type RosterView } from './rosterView.js';
+import {
+  BARB_BOT_OPTIONS,
+  COOP_BOT_OPTIONS,
+  SIMPLE_LUA_BOT_OPTIONS,
+  MOBA_BOT_OPTIONS,
+  type BotOptionSpec,
+  getExtraBotOptions,
+} from './botOptions.js';
+
+const BONUS_PRESETS: ReadonlyArray<number> = [0, 10, 25, 50, 75, 100];
+const ADD_BOT_QUANTITIES: ReadonlyArray<1 | 2 | 4> = [1, 2, 4];
+
+export class RosterPopovers {
+  constructor(
+    private readonly props: RosterBoardProps,
+    private readonly reRender: () => void,
+  ) {}
+
+  private luaAIs: BarAiCatalogEntry[] = [];
+  private skirmishAIs: BarAiCatalogEntry[] = [];
+  private openAddBotKey: string | null = null;
+  private addBotQty: 1 | 2 | 4 = 1;
+  private addBotFeedback: { key: string; text: string } | null = null;
+  private openBonusSlot: number | null = null;
+
+  private docListenersAttached = false;
+
+  private readonly onDocClick = (e: MouseEvent): void => {
+    const target = e.target as Element | null;
+    if (
+      target &&
+      (target.closest('.add-bot-popover-wrap') ||
+        target.closest('.bonus-popover-wrap'))
+    ) {
+      return;
+    }
+    this.closeAllPopovers();
+  };
+
+  private readonly onDocKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape') {
+      this.closeAllPopovers();
+    }
+  };
+
+  setAiCatalog(
+    luaAIs: BarAiCatalogEntry[],
+    skirmishAIs: BarAiCatalogEntry[],
+  ): void {
+    this.luaAIs = luaAIs;
+    this.skirmishAIs = skirmishAIs;
+    this.reRender();
+  }
+
+  reset(): void {
+    this.openAddBotKey = null;
+    this.addBotFeedback = null;
+    this.openBonusSlot = null;
+    this.syncDocListeners();
+  }
+
+  reconcile(view: RosterView): void {
+    if (view.locked) {
+      this.reset();
+    } else if (
+      this.openBonusSlot !== null &&
+      !view.state.slots.some((slot) => slot.playerNum === this.openBonusSlot)
+    ) {
+      this.openBonusSlot = null;
+      this.syncDocListeners();
+    }
+  }
+
+  isBonusOpen(playerNum: number): boolean {
+    return this.openBonusSlot === playerNum;
+  }
+
+  private syncDocListeners(): void {
+    const needs = this.openAddBotKey !== null || this.openBonusSlot !== null;
+    if (needs && !this.docListenersAttached) {
+      document.addEventListener('click', this.onDocClick);
+      document.addEventListener('keydown', this.onDocKeyDown);
+      this.docListenersAttached = true;
+    } else if (!needs && this.docListenersAttached) {
+      document.removeEventListener('click', this.onDocClick);
+      document.removeEventListener('keydown', this.onDocKeyDown);
+      this.docListenersAttached = false;
+    }
+  }
+
+  private closeAllPopovers(): void {
+    if (this.openAddBotKey === null && this.openBonusSlot === null) {
+      return;
+    }
+    this.reset();
+    this.reRender();
+  }
+
+  renderAddBotControl(
+    key: string,
+    allyTeamId: number,
+    targetLabel: string,
+    activeMatch: boolean,
+    maxRemainingSlots?: number,
+    isMoba = false,
+  ): HTMLElement {
+    const isFull = maxRemainingSlots !== undefined && maxRemainingSlots <= 0;
+    const isDisabled = activeMatch || isFull;
+    const isOpen = this.openAddBotKey === key && !isDisabled;
+    const wrap = el('div', { className: 'add-bot-popover-wrap' });
+
+    const triggerBtn = el('button', {
+      className: 'btn btn-secondary btn-xs add-bot-trigger',
+      text: '+ Add Bot',
+      attrs: {
+        type: 'button',
+        'aria-expanded': String(isOpen),
+        'aria-haspopup': 'dialog',
+        'aria-label': `Add bot to ${targetLabel}`,
+        ...(isDisabled
+          ? {
+              disabled: '',
+              ...(isFull
+                ? {
+                    title: `Maximum ${MOBA_MAX_PLAYERS_PER_SIDE} players/bots per side`,
+                  }
+                : {}),
+            }
+          : {}),
+      },
+    });
+    triggerBtn.addEventListener('click', () => {
+      if (isDisabled) return;
+      this.openBonusSlot = null;
+      if (this.openAddBotKey === key) {
+        this.openAddBotKey = null;
+        this.addBotFeedback = null;
+      } else {
+        this.openAddBotKey = key;
+        this.addBotFeedback = null;
+      }
+      this.syncDocListeners();
+      this.reRender();
+    });
+
+    wrap.append(triggerBtn);
+
+    if (isOpen) {
+      const popover = el('div', {
+        className: 'add-bot-popover',
+        attrs: {
+          role: 'dialog',
+          'aria-label': `Add Bot to ${targetLabel}`,
+        },
+      });
+
+      // Top bar: Qty toggle + Done button
+      const qtyToggle = el('div', {
+        className: 'add-bot-qty-toggle',
+        attrs: { role: 'group', 'aria-label': 'Bot quantity' },
+      });
+      const qtyButtons: HTMLButtonElement[] = [];
+
+      for (const q of ADD_BOT_QUANTITIES) {
+        const qBtn = el('button', {
+          className: `add-bot-qty-btn ${this.addBotQty === q ? 'is-selected' : ''}`,
+          text: `×${q}`,
+          attrs: {
+            type: 'button',
+            'aria-pressed': String(this.addBotQty === q),
+          },
+        });
+        qBtn.addEventListener('click', () => {
+          this.addBotQty = q;
+          for (const b of qtyButtons) {
+            const selected = b === qBtn;
+            b.classList.toggle('is-selected', selected);
+            b.setAttribute('aria-pressed', String(selected));
+          }
+        });
+        qtyButtons.push(qBtn);
+        qtyToggle.append(qBtn);
+      }
+
+      const doneBtn = el('button', {
+        className: 'btn btn-ghost btn-xs add-bot-done-btn',
+        text: 'Done',
+        attrs: { type: 'button' },
+      });
+      doneBtn.addEventListener('click', () => {
+        this.openAddBotKey = null;
+        this.addBotFeedback = null;
+        this.syncDocListeners();
+        this.reRender();
+      });
+
+      popover.append(
+        el(
+          'div',
+          { className: 'add-bot-popover-top' },
+          el(
+            'div',
+            { className: 'add-bot-qty-wrap' },
+            el('span', { className: 'add-bot-qty-label', text: 'Qty' }),
+            qtyToggle,
+          ),
+          doneBtn,
+        ),
+      );
+
+      const feedbackEl = el('div', {
+        className: 'add-bot-feedback',
+        text:
+          this.addBotFeedback && this.addBotFeedback.key === key
+            ? this.addBotFeedback.text
+            : '',
+        attrs: { 'aria-live': 'polite' },
+      });
+      popover.append(feedbackEl);
+
+      const addSection = (
+        title: string,
+        options: ReadonlyArray<BotOptionSpec>,
+      ): void => {
+        if (options.length === 0) return;
+        const grid = el('div', { className: 'add-bot-grid' });
+        for (const opt of options) {
+          const btn = el('button', {
+            className: 'add-bot-option-btn',
+            text: opt.label,
+            attrs: {
+              type: 'button',
+              title:
+                opt.aiShortName === 'BARb'
+                  ? `Add BARb (${opt.label})`
+                  : `Add ${opt.label}`,
+            },
+          });
+          btn.addEventListener('click', () => {
+            const count =
+              maxRemainingSlots !== undefined
+                ? Math.min(this.addBotQty, maxRemainingSlots)
+                : this.addBotQty;
+            if (count <= 0) return;
+            const summaryLabel =
+              opt.aiShortName === 'BARb' ? `BARb (${opt.label})` : opt.label;
+            const feedbackText = `Added ${count}× ${summaryLabel}`;
+            this.addBotFeedback = { key, text: feedbackText };
+            feedbackEl.textContent = feedbackText;
+            for (let i = 0; i < count; i += 1) {
+              this.props.onAddAiSlot?.({
+                allyTeamId,
+                aiShortName: opt.aiShortName,
+                aiKind: opt.aiKind,
+                ...(opt.aiOptions ? { aiOptions: opt.aiOptions } : {}),
+              });
+            }
+          });
+          grid.append(btn);
+        }
+        popover.append(
+          el(
+            'div',
+            { className: 'add-bot-section' },
+            el('div', { className: 'add-bot-section-title', text: title }),
+            grid,
+          ),
+        );
+      };
+
+      if (isMoba) {
+        addSection('MOBA Champion Bot', MOBA_BOT_OPTIONS);
+      }
+      addSection('BARb AI (Skirmish)', BARB_BOT_OPTIONS);
+      addSection('Co-op / PvE AI', COOP_BOT_OPTIONS);
+      addSection('Simple LuaAIs', SIMPLE_LUA_BOT_OPTIONS);
+
+      const extras = getExtraBotOptions(this.luaAIs, this.skirmishAIs, isMoba);
+      if (extras.length > 0) {
+        addSection('Other Catalog AIs', extras);
+      }
+
+      wrap.append(popover);
+    }
+
+    return wrap;
+  }
+
+  renderBonusControl(
+    slot: RoomSlot,
+    displayName: string,
+    canEditRole: boolean,
+    editLocked: boolean,
+  ): HTMLElement | null {
+    const handicap = Math.max(0, Math.min(100, slot.handicap ?? 0));
+    const canEdit = canEditRole && !editLocked;
+
+    if (handicap === 0 && !canEdit) {
+      return null;
+    }
+
+    const wrap = el('div', { className: 'bonus-popover-wrap' });
+    const isOpen = canEdit && this.openBonusSlot === slot.playerNum;
+
+    if (!canEdit) {
+      wrap.append(
+        el('span', {
+          className: 'bonus-pill',
+          text: `+${handicap}%`,
+          attrs: { title: `Resource Bonus: +${handicap}%` },
+        }),
+      );
+      return wrap;
+    }
+
+    const triggerBtn =
+      handicap > 0
+        ? el('button', {
+            className: 'bonus-pill',
+            text: `+${handicap}%`,
+            attrs: {
+              type: 'button',
+              'aria-expanded': String(isOpen),
+              'aria-haspopup': 'dialog',
+              'aria-label': `Adjust resource bonus for ${displayName} (currently +${handicap}%)`,
+              title: 'Adjust Resource Bonus %',
+            },
+          })
+        : el('button', {
+            className: 'bonus-add-btn',
+            text: '+ Bonus',
+            attrs: {
+              type: 'button',
+              'aria-expanded': String(isOpen),
+              'aria-haspopup': 'dialog',
+              'aria-label': `Add resource bonus for ${displayName}`,
+              title: 'Set Resource Bonus %',
+            },
+          });
+
+    triggerBtn.addEventListener('click', () => {
+      this.openAddBotKey = null;
+      this.addBotFeedback = null;
+      this.openBonusSlot = isOpen ? null : slot.playerNum;
+      this.syncDocListeners();
+      this.reRender();
+    });
+
+    wrap.append(triggerBtn);
+
+    if (isOpen) {
+      const popover = el('div', {
+        className: 'bonus-popover',
+        attrs: {
+          role: 'dialog',
+          'aria-label': `Resource Bonus for ${displayName}`,
+        },
+      });
+
+      const readout = el('span', {
+        className: 'bonus-readout',
+        text: handicap > 0 ? `+${handicap}%` : '0%',
+      });
+
+      popover.append(
+        el(
+          'div',
+          { className: 'bonus-popover-header' },
+          el('span', {
+            className: 'bonus-popover-title',
+            text: 'Resource Bonus',
+          }),
+          readout,
+        ),
+      );
+
+      const presetsRow = el('div', { className: 'bonus-presets' });
+      const chipButtons: Array<{ val: number; btn: HTMLButtonElement }> = [];
+
+      for (const preset of BONUS_PRESETS) {
+        const chip = el('button', {
+          className: `bonus-preset-chip ${handicap === preset ? 'is-active' : ''}`,
+          text: preset === 0 ? '0%' : `+${preset}%`,
+          attrs: {
+            type: 'button',
+            'aria-pressed': String(handicap === preset),
+          },
+        });
+        chip.addEventListener('click', () => {
+          this.props.onUpdateSlotSettings?.({
+            playerNum: slot.playerNum,
+            handicap: preset,
+          });
+        });
+        chipButtons.push({ val: preset, btn: chip });
+        presetsRow.append(chip);
+      }
+
+      popover.append(presetsRow);
+
+      const minusBtn = el('button', {
+        className: 'bonus-step-btn',
+        text: '-5',
+        attrs: {
+          type: 'button',
+          'aria-label': `Decrease bonus by 5% for ${displayName}`,
+          ...(handicap <= 0 ? { disabled: '' } : {}),
+        },
+      });
+      minusBtn.addEventListener('click', () => {
+        const nextVal = Math.max(0, handicap - 5);
+        this.props.onUpdateSlotSettings?.({
+          playerNum: slot.playerNum,
+          handicap: nextVal,
+        });
+      });
+
+      const slider = el('input', {
+        className: 'bonus-slider',
+        attrs: {
+          type: 'range',
+          min: '0',
+          max: '100',
+          step: '5',
+          value: String(handicap),
+          'aria-label': `Resource bonus slider for ${displayName}`,
+        },
+      }) as HTMLInputElement;
+      slider.value = String(handicap);
+
+      slider.addEventListener('input', () => {
+        const val = Number(slider.value);
+        readout.textContent = val > 0 ? `+${val}%` : '0%';
+        for (const item of chipButtons) {
+          const active = item.val === val;
+          item.btn.classList.toggle('is-active', active);
+          item.btn.setAttribute('aria-pressed', String(active));
+        }
+      });
+
+      slider.addEventListener('change', () => {
+        const val = Number(slider.value);
+        if (Number.isFinite(val)) {
+          this.props.onUpdateSlotSettings?.({
+            playerNum: slot.playerNum,
+            handicap: Math.max(0, Math.min(100, val)),
+          });
+        }
+      });
+
+      const plusBtn = el('button', {
+        className: 'bonus-step-btn',
+        text: '+5',
+        attrs: {
+          type: 'button',
+          'aria-label': `Increase bonus by 5% for ${displayName}`,
+          ...(handicap >= 100 ? { disabled: '' } : {}),
+        },
+      });
+      plusBtn.addEventListener('click', () => {
+        const nextVal = Math.min(100, handicap + 5);
+        this.props.onUpdateSlotSettings?.({
+          playerNum: slot.playerNum,
+          handicap: nextVal,
+        });
+      });
+
+      popover.append(
+        el('div', { className: 'bonus-slider-row' }, minusBtn, slider, plusBtn),
+      );
+
+      wrap.append(popover);
+    }
+
+    return wrap;
+  }
+
+}

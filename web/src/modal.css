@@ -1,0 +1,25 @@
+/* Full-viewport dialog shells. The child panel supplies sizing and scrolling. */
+dialog.modal-shell {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 1rem;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  align-items: center;
+  justify-content: center;
+}
+
+dialog.modal-shell[open] {
+  display: flex;
+}
+
+dialog.modal-shell::backdrop {
+  background: rgba(5, 8, 13, 0.82);
+  backdrop-filter: blur(4px);
+}

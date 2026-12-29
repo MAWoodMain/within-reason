@@ -1,9 +1,10 @@
 import { el } from './dom.js';
+import { isDesktopClient as matchesDesktop } from '@within-reason/shared';
 
 // A presentation hint only. Authentication, permissions and launch tokens still
 // come from the same server routes as any other browser.
 export function isDesktopClient(userAgent = globalThis.navigator?.userAgent ?? ''): boolean {
-  return /(?:^|\s)WithinReasonDesktop\/\d+(?:\.\d+)*(?:\s|$)/.test(userAgent);
+  return matchesDesktop(userAgent);
 }
 
 export function shouldShowLightweightLauncher(enabled?: boolean): boolean {

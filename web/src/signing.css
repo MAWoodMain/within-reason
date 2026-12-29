@@ -1,3 +1,4 @@
-/* Keep the standalone page independent so Vite preserves the lobby CSS order. */
-@import './styles.css';
+/* Keep this standalone page independent of the lobby components. */
+@import './tokens.css';
+@import './base.css';
 @import './policy.css';

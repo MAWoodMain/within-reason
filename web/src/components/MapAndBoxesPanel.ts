@@ -11,7 +11,8 @@ import {
   type TdLayoutId,
 } from '@within-reason/shared';
 
-import '../custom-ux.css';
+import './map-and-boxes.css';
+import { MapPicker } from './MapPicker.js';
 import { fetchMapTerrain, getCatalogHeightmapUrl, getCatalogMinimapUrl } from '../api.js';
 import { WaterLavaPlannerModal, type WaterLavaPlannerModalProps } from './WaterLavaPlannerModal.js';
 import { scavBriefing } from './ScavBriefing.js';
@@ -21,7 +22,6 @@ import {
   buildSyntheticStartBoxes,
   clampPointToMap,
   clampStartBoxRect,
-  filterMapCatalog,
   findBestStartboxSetIndex,
   formatRelativePlayedTime,
   getTdLayoutInfo,
@@ -32,8 +32,6 @@ import {
   isSiegeRoom,
   isScavRoom,
   isTdRoom,
-  type MapFilterCategory,
-  type MapSortMode,
   MOBA_MAP_NAME,
   normalizePolyPoints,
   normalizeStartBoxFromDrag,
@@ -41,7 +39,6 @@ import {
   polygonCentroid,
   scavStartLayout,
   simplifyStartPolygon,
-  sortMapCatalog,
   startboxesSetToAllyTeams,
   type SyntheticBoxPreset,
 } from '../customLobbyLogic.js';
@@ -84,21 +81,14 @@ export class MapAndBoxesPanel {
   private readonly root: HTMLElement;
   private readonly props: MapAndBoxesPanelProps;
 
-  private mapCatalog: BarMapCatalogEntry[] = [];
-  private mapCatalogLoading = false;
-  private mapCatalogError = '';
+  private readonly picker = new MapPicker();
+  private browseButton: HTMLButtonElement | null = null;
 
   private latestState: RoomState | null = null;
   private latestToken = '';
   private latestCanEdit = false;
 
   private selectedEditTeamIdx = 0;
-  private modalOpen = false;
-  private modalSearch = '';
-  private modalCategory: MapFilterCategory = 'all';
-  private modalSort: MapSortMode = 'popular';
-  private modalVisibleLimit = 48;
-  private customMapInput = '';
 
   private minimapCanvas: HTMLCanvasElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -129,8 +119,6 @@ export class MapAndBoxesPanel {
   private shiftKeyDownHandler: ((e: KeyboardEvent) => void) | null = null;
   private shiftKeyUpHandler: ((e: KeyboardEvent) => void) | null = null;
   private shiftBlurHandler: (() => void) | null = null;
-  private modalOverlayEl: HTMLElement | null = null;
-  private modalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
 
   private infoOpen = false;
   private infoWrapEl: HTMLElement | null = null;
@@ -183,14 +171,9 @@ export class MapAndBoxesPanel {
     maps: BarMapCatalogEntry[],
     options?: { loading?: boolean; error?: string },
   ): void {
-    this.mapCatalog = maps;
-    this.mapCatalogLoading = Boolean(options?.loading);
-    this.mapCatalogError = options?.error ?? '';
+    this.picker.setCatalog(maps, options);
     if (this.latestState) {
       this.render(this.latestState, this.latestToken, this.latestCanEdit);
-    }
-    if (this.modalOpen && this.modalOverlayEl) {
-      this.renderModalBody();
     }
   }
 
@@ -215,7 +198,7 @@ export class MapAndBoxesPanel {
         this.shiftBlurHandler = null;
       }
     }
-    this.closeModal();
+    this.picker.close();
     this.detachInfoListeners();
   }
 
@@ -255,7 +238,7 @@ export class MapAndBoxesPanel {
     }
     if (!this.infoKeyHandler) {
       this.infoKeyHandler = (e: KeyboardEvent) => {
-        if (e.key === 'Escape' && this.infoOpen && !this.modalOpen) {
+        if (e.key === 'Escape' && this.infoOpen && !this.picker.isOpen) {
           this.setInfoOpen(false);
         }
       };
@@ -275,15 +258,6 @@ export class MapAndBoxesPanel {
       document.removeEventListener('keydown', this.infoKeyHandler);
       this.infoKeyHandler = null;
     }
-  }
-
-  private findCatalogEntry(mapName: string): BarMapCatalogEntry | undefined {
-    const low = mapName.trim().toLowerCase();
-    return this.mapCatalog.find(
-      (m) =>
-        m.springName.toLowerCase() === low ||
-        m.displayName.toLowerCase() === low,
-    );
   }
 
   private resetTerrain() {
@@ -338,7 +312,7 @@ export class MapAndBoxesPanel {
   private plannerContext(): WaterLavaPlannerModalProps {
     const custom = this.latestState!.customLobby!;
     const dims = this.getMapDims();
-    const entry = this.findCatalogEntry(custom.mapName);
+    const entry = this.picker.findCatalogEntry(custom.mapName);
     const preset = custom.startBoxPresetIndex === null ? null : entry?.startboxesSets[custom.startBoxPresetIndex];
     const allyTeams = custom.allyTeams.map((team, i) => {
       const poly = team.startPoly && team.startPoly.length >= 3 ? team.startPoly : preset?.startboxes[i]?.poly;
@@ -461,7 +435,7 @@ export class MapAndBoxesPanel {
 
     if (state.mode !== 'custom' || !state.customLobby) {
       clearChildren(this.root);
-      this.closeModal();
+      this.picker.close();
       this.setInfoOpen(false);
       this.infoWrapEl = null;
       this.infoBtnEl = null;
@@ -470,7 +444,7 @@ export class MapAndBoxesPanel {
     }
 
     if (isMobaRoom(state)) {
-      this.closeModal();
+      this.picker.close();
       this.setInfoOpen(false);
       this.resizeObserver?.disconnect();
       this.minimapCanvas = null;
@@ -479,7 +453,7 @@ export class MapAndBoxesPanel {
     }
 
     if (isTdRoom(state) || isRtdRoom(state) || isLastTollRoom(state)) {
-      this.closeModal();
+      this.picker.close();
       this.setInfoOpen(false);
       this.resizeObserver?.disconnect();
       this.minimapCanvas = null;
@@ -500,8 +474,8 @@ export class MapAndBoxesPanel {
     // Glasswake and Hell Raptors hosts can pick a map but can't move the start boxes.
     const locked = mapLocked || glasswake || isSiege;
     this.latestLocked = locked;
-    if (mapLocked && this.modalOpen) this.closeModal();
-    const catalogEntry = this.findCatalogEntry(custom.mapName);
+    if (mapLocked && this.picker.isOpen) this.picker.close();
+    const catalogEntry = this.picker.findCatalogEntry(custom.mapName);
     const isScav = isScavRoom(state);
     const fixedStartMode = isScav || glasswake || isSiege;
     const playedCount = catalogEntry?.playCount ?? 0;
@@ -557,9 +531,17 @@ export class MapAndBoxesPanel {
           : {}),
       },
     });
+    this.browseButton = browseBtn;
     browseBtn.addEventListener('click', () => {
       if (!mapLocked) {
-        this.openModal();
+        this.picker.open({
+          currentMap: custom.mapName,
+          title: glasswake ? 'Choose a land map with an open center' : 'Select Map',
+          token,
+          trigger: browseBtn,
+          fallbackFocus: () => this.browseButton,
+          onChoose: entry => this.selectMapEntry(entry),
+        });
       }
     });
 
@@ -1708,7 +1690,7 @@ export class MapAndBoxesPanel {
   private getMapDims(): { w: number; h: number } {
     const custom = this.latestState?.customLobby;
     if (custom) {
-      const entry = this.findCatalogEntry(custom.mapName);
+      const entry = this.picker.findCatalogEntry(custom.mapName);
       if (entry && entry.width > 0 && entry.height > 0) {
         return { w: entry.width, h: entry.height };
       }
@@ -1815,7 +1797,7 @@ export class MapAndBoxesPanel {
           if (maxX - minX >= 0.03 && maxY - minY >= 0.03) {
             const custom = this.latestState.customLobby;
             const bbox = polygonBoundingRect(simplified, 0.05);
-            const catalogEntry = this.findCatalogEntry(custom.mapName);
+            const catalogEntry = this.picker.findCatalogEntry(custom.mapName);
             const officialSet =
               custom.startBoxPresetIndex !== null &&
               catalogEntry?.startboxesSets[custom.startBoxPresetIndex]
@@ -1880,7 +1862,7 @@ export class MapAndBoxesPanel {
         end.y,
         0.05,
       );
-      const catalogEntry = this.findCatalogEntry(custom.mapName);
+      const catalogEntry = this.picker.findCatalogEntry(custom.mapName);
       const officialSet =
         custom.startBoxPresetIndex !== null &&
         catalogEntry?.startboxesSets[custom.startBoxPresetIndex]
@@ -1997,7 +1979,7 @@ export class MapAndBoxesPanel {
     ctx.lineWidth = 1.5;
     ctx.strokeRect(vp.offsetX, vp.offsetY, vp.drawW, vp.drawH);
 
-    const catalogEntry = this.findCatalogEntry(custom.mapName);
+    const catalogEntry = this.picker.findCatalogEntry(custom.mapName);
     const officialSet =
       custom.startBoxPresetIndex !== null &&
       catalogEntry?.startboxesSets[custom.startBoxPresetIndex]
@@ -2238,53 +2220,19 @@ export class MapAndBoxesPanel {
     }
   }
 
-  private openModal(): void {
-    if (this.modalOpen) return;
-    this.modalOpen = true;
-    this.modalVisibleLimit = 48;
-    this.customMapInput = this.latestState?.customLobby?.mapName ?? '';
-
-    const overlay = el('div', {
-      className: 'map-picker-backdrop',
-      attrs: {
-        role: 'dialog',
-        'aria-modal': 'true',
-        'aria-labelledby': 'map-picker-modal-title',
-      },
-    });
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) {
-        this.closeModal();
-      }
-    });
-
-    this.modalKeyHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        this.closeModal();
-      }
-    };
-    document.addEventListener('keydown', this.modalKeyHandler);
-
-    this.modalOverlayEl = overlay;
-    document.body.append(overlay);
-    this.renderModalBody();
-    document.getElementById('map-picker-search')?.focus();
-  }
-
-  private closeModal(): void {
-    this.modalOpen = false;
-    if (this.modalKeyHandler) {
-      document.removeEventListener('keydown', this.modalKeyHandler);
-      this.modalKeyHandler = null;
+  private selectMapEntry(entry: BarMapCatalogEntry | string): void {
+    if (typeof entry === 'string') {
+      this.props.onUpdateCustomConfig({
+        mapName: entry,
+        mapFileName: undefined,
+        ...(isScavRoom(this.latestState)
+          ? scavStartLayout()
+          : isGlasswakeRoom(this.latestState) || isSiegeRoom(this.latestState)
+            ? {}
+            : { startBoxPresetIndex: null, startBoxesSetEncoded: null }),
+      });
+      return;
     }
-    if (this.modalOverlayEl) {
-      this.modalOverlayEl.remove();
-      this.modalOverlayEl = null;
-    }
-  }
-
-  private selectMapEntry(entry: BarMapCatalogEntry): void {
     const scav = isScavRoom(this.latestState);
     if (scav || isGlasswakeRoom(this.latestState) || isSiegeRoom(this.latestState)) {
       this.props.onUpdateCustomConfig({
@@ -2292,7 +2240,6 @@ export class MapAndBoxesPanel {
         mapFileName: entry.fileName || undefined,
         ...(scav ? scavStartLayout(entry) : {}),
       });
-      this.closeModal();
       return;
     }
     const count = this.latestState?.customLobby?.allyTeams.length ?? 2;
@@ -2309,285 +2256,5 @@ export class MapAndBoxesPanel {
       startBoxesSetEncoded: entry.teiserverStartboxesEncoded ?? null,
       ...(allyTeams ? { allyTeams } : {}),
     });
-    this.closeModal();
-  }
-
-  private renderModalBody(): void {
-    const overlay = this.modalOverlayEl;
-    if (!overlay) return;
-    clearChildren(overlay);
-
-    const closeBtn = el('button', {
-      className: 'btn btn-ghost btn-sm',
-      text: 'Close',
-      attrs: { type: 'button' },
-    });
-    closeBtn.addEventListener('click', () => this.closeModal());
-
-    const searchInput = el('input', {
-      className: 'input',
-      attrs: {
-        id: 'map-picker-search',
-        type: 'search',
-        placeholder: 'Search map name, author, or tag (e.g. isthmus, 1v1, metal)…',
-      },
-    });
-    searchInput.value = this.modalSearch;
-
-    const gridContainer = el('div', { className: 'map-picker-grid' });
-    const countLabel = el('span', { className: 'field-hint' });
-
-    const renderGrid = () => {
-      clearChildren(gridContainer);
-      if (this.mapCatalogLoading && this.mapCatalog.length === 0) {
-        countLabel.textContent = 'Loading catalog…';
-        gridContainer.append(
-          el('p', {
-            className: 'empty-note',
-            text: 'Loading BAR map catalog…',
-          }),
-        );
-        return;
-      }
-
-      if (this.mapCatalogError && this.mapCatalog.length === 0) {
-        countLabel.textContent = 'Catalog unavailable';
-        gridContainer.append(
-          el('p', {
-            className: 'field-error',
-            text: `Failed to load map catalog: ${this.mapCatalogError}`,
-          }),
-        );
-        return;
-      }
-
-      const filtered = sortMapCatalog(
-        filterMapCatalog(
-          this.mapCatalog,
-          this.modalSearch,
-          this.modalCategory,
-        ),
-        this.modalSort,
-      );
-      countLabel.textContent = `${filtered.length} map${filtered.length === 1 ? '' : 's'}`;
-
-      if (filtered.length === 0) {
-        gridContainer.append(
-          el('p', {
-            className: 'empty-note',
-            text: 'No maps matched your search. You can still enter any custom map name above.',
-          }),
-        );
-        return;
-      }
-
-      const currentMapLow =
-        this.latestState?.customLobby?.mapName.toLowerCase() ?? '';
-      const visibleEntries = filtered.slice(0, this.modalVisibleLimit);
-
-      for (const entry of visibleEntries) {
-        const isCurrent = entry.springName.toLowerCase() === currentMapLow;
-        const fallbackThumbSrc = getCatalogMinimapUrl(
-          entry.springName,
-          this.latestToken,
-        );
-        const thumbSrc = entry.previewUrl || fallbackThumbSrc;
-
-        const img = el('img', {
-          className: 'map-card-thumb',
-          attrs: {
-            src: thumbSrc,
-            alt: entry.displayName,
-            loading: 'lazy',
-          },
-        });
-        let triedFallback = thumbSrc === fallbackThumbSrc;
-        img.addEventListener('error', () => {
-          if (!triedFallback) {
-            triedFallback = true;
-            img.src = fallbackThumbSrc;
-            return;
-          }
-          img.style.visibility = 'hidden';
-        });
-
-        const plays = entry.playCount ?? 0;
-        const relPlayed = formatRelativePlayedTime(entry.lastPlayedAt);
-        const playedStripText =
-          plays > 0
-            ? relPlayed
-              ? `Played ${plays}× · ${relPlayed}`
-              : `Played ${plays}×`
-            : '';
-
-        const card = el(
-          'button',
-          {
-            className: `map-card ${isCurrent ? 'is-selected' : ''}`,
-            attrs: { type: 'button' },
-          },
-          el('div', { className: 'map-card-thumb-wrap' },
-            img,
-            entry.certified
-              ? el('span', { className: 'map-card-badge', text: 'Certified' })
-              : null,
-          ),
-          el('div', { className: 'map-card-body' },
-            el('strong', { className: 'map-card-title', text: entry.displayName }),
-            el('span', {
-              className: 'map-card-meta',
-              text: `${entry.width}×${entry.height} · ${entry.playerCountMin}–${entry.playerCountMax}p`,
-            }),
-            entry.author
-              ? el('span', { className: 'map-card-author', text: entry.author })
-              : null,
-            playedStripText
-              ? el('span', { className: 'map-card-stats', text: playedStripText })
-              : null,
-          ),
-        );
-        card.addEventListener('click', () => {
-          this.selectMapEntry(entry);
-        });
-        gridContainer.append(card);
-      }
-
-      if (filtered.length > this.modalVisibleLimit) {
-        const remaining = filtered.length - this.modalVisibleLimit;
-        const loadMoreBtn = el('button', {
-          className: 'btn btn-secondary btn-sm map-picker-load-more',
-          text: `Show More (${remaining} remaining)`,
-          attrs: { type: 'button' },
-        });
-        loadMoreBtn.addEventListener('click', () => {
-          this.modalVisibleLimit += 48;
-          renderGrid();
-        });
-        gridContainer.append(
-          el('div', { className: 'map-picker-load-more-wrap' }, loadMoreBtn),
-        );
-      }
-    };
-
-    searchInput.addEventListener('input', () => {
-      this.modalSearch = searchInput.value;
-      this.modalVisibleLimit = 48;
-      renderGrid();
-    });
-
-    const filterRow = el('div', { className: 'map-picker-filters' });
-    const categories: Array<{ id: MapFilterCategory; label: string }> = [
-      { id: 'all', label: 'All' },
-      { id: 'certified', label: 'Certified' },
-      { id: '1v1', label: '1v1' },
-      { id: 'team', label: 'Team / 8v8' },
-      { id: 'ffa', label: 'FFA' },
-    ];
-    for (const cat of categories) {
-      const pill = el('button', {
-        className: `preview-filter-chip ${this.modalCategory === cat.id ? 'is-active' : ''}`,
-        text: cat.label,
-        attrs: { type: 'button' },
-      });
-      pill.addEventListener('click', () => {
-        this.modalCategory = cat.id;
-        this.modalVisibleLimit = 48;
-        for (const child of filterRow.querySelectorAll('button')) {
-          child.classList.remove('is-active');
-        }
-        pill.classList.add('is-active');
-        renderGrid();
-      });
-      filterRow.append(pill);
-    }
-
-    const sortSelect = el('select', {
-      className: 'input input-sm map-picker-sort',
-      attrs: { 'aria-label': 'Sort maps' },
-    });
-    const sortOptions: Array<{ id: MapSortMode; label: string }> = [
-      { id: 'popular', label: 'Sort: Popular' },
-      { id: 'recent', label: 'Sort: Recently Played' },
-      { id: 'name', label: 'Sort: A–Z' },
-      { id: 'size', label: 'Sort: Size' },
-    ];
-    for (const s of sortOptions) {
-      const opt = el('option', {
-        text: s.label,
-        attrs: { value: s.id },
-      });
-      if (this.modalSort === s.id) {
-        opt.selected = true;
-      }
-      sortSelect.append(opt);
-    }
-    sortSelect.addEventListener('change', () => {
-      this.modalSort = sortSelect.value as MapSortMode;
-      this.modalVisibleLimit = 48;
-      renderGrid();
-    });
-
-    // Custom / arbitrary map name entry
-    const customForm = el('form', { className: 'map-picker-custom-form' });
-    const customInput = el('input', {
-      className: 'input input-sm',
-      attrs: {
-        type: 'text',
-        placeholder: 'Or type exact Spring map name…',
-        'aria-label': 'Custom map name',
-      },
-    });
-    customInput.value = this.customMapInput;
-    customInput.addEventListener('input', () => {
-      this.customMapInput = customInput.value;
-    });
-    const customApplyBtn = el('button', {
-      className: 'btn btn-secondary btn-sm',
-      text: 'Use Map Name',
-      attrs: { type: 'submit' },
-    });
-    customForm.append(customInput, customApplyBtn);
-    customForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const val = customInput.value.trim();
-      if (!val) return;
-      const catalogMatch = this.findCatalogEntry(val);
-      if (catalogMatch) {
-        this.selectMapEntry(catalogMatch);
-        return;
-      }
-      this.props.onUpdateCustomConfig({
-        mapName: val,
-        mapFileName: undefined,
-        ...(isScavRoom(this.latestState)
-          ? scavStartLayout()
-          : isGlasswakeRoom(this.latestState) || isSiegeRoom(this.latestState)
-            ? {}
-            : { startBoxPresetIndex: null, startBoxesSetEncoded: null }),
-      });
-      this.closeModal();
-    });
-
-    const modal = el('div', { className: 'panel map-picker-modal' },
-      el('div', { className: 'map-picker-header' },
-        el('h2', {
-          className: 'panel-title',
-          text: isGlasswakeRoom(this.latestState) ? 'Choose a land map with an open center' : 'Select Map',
-          attrs: { id: 'map-picker-modal-title' },
-        }),
-        countLabel,
-        closeBtn,
-      ),
-      el('div', { className: 'map-picker-toolbar' },
-        searchInput,
-        filterRow,
-        sortSelect,
-      ),
-      customForm,
-      gridContainer,
-    );
-
-    renderGrid();
-    overlay.append(modal);
   }
 }

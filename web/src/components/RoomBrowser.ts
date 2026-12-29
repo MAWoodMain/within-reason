@@ -1,3 +1,5 @@
+import './room-browser.css';
+import { openModal } from '../modal.js';
 import { desktopDownloadPanel } from '../desktop.js';
 import { accountControls } from './Accounts.js';
 import { campaignForMode } from '@within-reason/shared';
@@ -110,13 +112,7 @@ export class RoomBrowserView {
 
   private campaignProgress?: Record<string, number>;
   private activeCreate?: CreateRoomView;
-  private activeModalOverlay: HTMLElement | null = null;
-  private activeModalKeyHandler: ((e: KeyboardEvent) => void) | null = null;
-  private activeModalReturnFocus: HTMLElement | null = null;
-  private activeModalFallbackReturnFocus: (() => HTMLElement | null) | null =
-    null;
-  private activeModalBlocking = false;
-  private activeModalOnCancel: (() => void) | null = null;
+  private disposeModal?: ReturnType<typeof openModal>;
 
   private pollTimer: number | null = null;
   private visibilityHandler: (() => void) | null = null;
@@ -890,84 +886,34 @@ export class RoomBrowserView {
   }): HTMLElement {
     this.closeActiveModal(false);
 
-    this.activeModalBlocking = Boolean(options.blocking);
-    this.activeModalOnCancel = options.onCancel ?? null;
-    this.activeModalReturnFocus =
-      options.triggerEl ??
-      (document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null);
-    this.activeModalFallbackReturnFocus = options.fallbackReturnFocus ?? null;
-
-    const overlay = el('div', {
+    const overlay = el('dialog', {
       className: 'modal-overlay room-browser-modal-overlay',
-    });
-
-    const dialog = el(
-      'div',
-      {
-        className: `panel modal-dialog ${options.dialogClassName ?? ''}`.trim(),
-        attrs: {
-          role: 'dialog',
-          'aria-modal': 'true',
-          'aria-labelledby': options.titleId,
-        },
+      attrs: {
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': options.titleId,
       },
-      options.content,
-    );
-
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay && !this.activeModalBlocking) {
-        const cancelCb = this.activeModalOnCancel;
-        this.closeActiveModal(true);
-        cancelCb?.();
-      }
     });
-
-    this.activeModalKeyHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !this.activeModalBlocking) {
-        e.preventDefault();
-        const cancelCb = this.activeModalOnCancel;
+    const panel = el('div', {
+      className: `panel modal-dialog ${options.dialogClassName ?? ''}`.trim(),
+    }, options.content);
+    overlay.append(panel);
+    this.disposeModal = openModal(overlay, {
+      trigger: options.triggerEl,
+      fallbackFocus: options.fallbackReturnFocus,
+      blocking: () => Boolean(options.blocking),
+      onCancel: () => {
         this.closeActiveModal(true);
-        cancelCb?.();
-      }
-    };
-    document.addEventListener('keydown', this.activeModalKeyHandler);
-
-    overlay.append(dialog);
-    document.body.append(overlay);
-    this.activeModalOverlay = overlay;
-    return dialog;
+        options.onCancel?.();
+      },
+    });
+    return panel;
   }
 
   private closeActiveModal(restoreFocus: boolean): void {
     this.activeCreate = undefined;
-    if (this.activeModalKeyHandler) {
-      document.removeEventListener('keydown', this.activeModalKeyHandler);
-      this.activeModalKeyHandler = null;
-    }
-    if (this.activeModalOverlay) {
-      this.activeModalOverlay.remove();
-      this.activeModalOverlay = null;
-    }
-    const returnFocus = this.activeModalReturnFocus;
-    const fallbackFocusFn = this.activeModalFallbackReturnFocus;
-    this.activeModalReturnFocus = null;
-    this.activeModalFallbackReturnFocus = null;
-    this.activeModalBlocking = false;
-    this.activeModalOnCancel = null;
-
-    if (restoreFocus) {
-      let target: HTMLElement | null =
-        returnFocus && returnFocus.isConnected !== false ? returnFocus : null;
-      if (!target && fallbackFocusFn) {
-        const candidate = fallbackFocusFn();
-        if (candidate && candidate.isConnected !== false) {
-          target = candidate;
-        }
-      }
-      target?.focus({ preventScroll: true });
-    }
+    this.disposeModal?.(restoreFocus);
+    this.disposeModal = undefined;
   }
 
   private openNameModal(options: {
