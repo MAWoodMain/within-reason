@@ -74,6 +74,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | :--- | :--- |
 | **📖 [Field guide](docs/FIELD_GUIDE.md)** | Inspect models in 3D, play sounds, read faction stories and compare up to four units or buildings from the lobby browser. |
 | **🧭 [Campaign objectives](docs/ORDER_OF_THE_LAST_TOLL.md#the-forty-first-answer)** | Follow the numbered markers, share targets with your partner and check the next order as the battle changes. |
+| **📊 [Campaign balance](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#campaign-balance)** | Admins can compare solo and co-op win rates, objective times and losses by mission and pack version. |
 | **🔓 [Campaign progress](docs/ORDER_OF_THE_LAST_TOLL.md#unlocking-missions)** | Win Last Toll missions to unlock the next chapter on your server account. Replay earlier missions to help a friend catch up. |
 | **⚔️ [Custom factions](#custom-factions)** | Field [Dust Column](docs/DUST_COLUMN.md), [The Order of the Last Toll](docs/ORDER_OF_THE_LAST_TOLL.md), [The Pelagic Assembly](docs/PELAGIC_ASSEMBLY.md) and [The Union of Independent Appliances](docs/UNION_OF_INDEPENDENT_APPLIANCES.md) alongside stock armies in Standard, Hell Raptors, Glasswake and Scavenger Siege. |
 | **🔧 [Custom units and buildings](#custom-units-and-buildings)** | Pick individual additions for a match and tune settings such as cost and which factories can build them. |

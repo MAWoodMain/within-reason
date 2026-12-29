@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 10:56 UTC — Compare campaign difficulty
+<!-- improvement -->
+- Admins can compare solo and co-op results across campaign versions, see where crews get stuck and check how long each objective takes.
+- Mission timers exclude opening and closing films. Unfinished games are listed separately from defeats.
+
 ## 2026-12-29 10:48 UTC — Save your Last Toll campaign progress
 <!-- feature -->
 - Start with Present and win each mission to unlock the next on your account. Replay earlier chapters to help a friend catch up without losing your place.

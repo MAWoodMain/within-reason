@@ -10,6 +10,7 @@ import {
   type MetricCount,
 } from '@within-reason/shared';
 import type { UserMetricsService } from './userMetricsService.js';
+import { campaignMetrics } from './campaignMetrics.js';
 
 export type Query = Record<string, string | undefined>;
 const daysAgo = (n: number) =>
@@ -77,6 +78,7 @@ export class MetricsQueries {
     );
     return {
       ...counts,
+      campaigns: campaignMetrics(this.service.db, since, q),
       modes: this.rows(
         'SELECT mode,count(*) matches FROM counted_matches WHERE started_at>=? GROUP BY mode',
         since,

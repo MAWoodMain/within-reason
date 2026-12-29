@@ -9,10 +9,10 @@ it('resolves each story and ordered mission ID without ambiguity', () => {
     expect(campaign.missions.length).toBeGreaterThan(0);
     expect(new Set(campaign.missions).size).toBe(campaign.missions.length);
     expect(campaign.missions.every(id => id.trim() !== '')).toBe(true);
-    if (campaign.stagesPerMission !== undefined) {
-      expect(Number.isSafeInteger(campaign.stagesPerMission)).toBe(true);
-      expect(campaign.stagesPerMission).toBeGreaterThan(0);
-    }
+    expect(campaign.missionTitles).toHaveLength(campaign.missions.length);
+    expect(Number.isSafeInteger(campaign.stagesPerMission)).toBe(true);
+    expect(campaign.stagesPerMission).toBeGreaterThan(0);
+    expect(campaign.maxTeams).toBeGreaterThanOrEqual(2);
   }
   expect(campaignForMode('resume')).toBeUndefined();
 });

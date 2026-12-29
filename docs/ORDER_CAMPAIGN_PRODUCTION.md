@@ -109,6 +109,14 @@ Use **custom campaign AI** for Cortex. A synced Lua mission director selects whe
 
 Give each squad a rally point, preferred and alternate paths, pursuit limit and withdrawal threshold. Check line of sight before examining an enemy unit. Lose sight, search the last known position briefly and resume patrol. Never track hidden commanders. Use simulation frames and stable ID ordering. Stagger scans, cap reinforcements, reserve space for scripted vehicles and reroute stalled squads. In co-op add flanking opportunities and a second pressure lane, keeping the same unit stats. Solo gets staggered assaults. Every major attack has a visible warning and a preparation window.
 
+## Adding another story
+
+Register the new mode in the [shared campaign catalog](../shared/src/campaigns.ts). A story has a stable campaign ID, game mode, display title, ordered mission IDs and titles, mission option key, maximum team count and number of timed stages per mission. Use one story per mode. A mission ID can be a word. Order in the catalog determines access. Keep published missions in the same order and append new chapters. A reordered story needs a new campaign ID because the account stores a completed count.
+
+Use the shared access helpers in the story selector. The server checks the host, the member selecting a mission and the seated commanders. During launch it captures account ownership by engine player number. The first live victory for alliance zero awards credit to connected defenders. Results, client reports, archive imports and account history links cannot advance a second chapter from the same win. Servers without accounts omit progression limits.
+
+Provide the story’s maps, mission rules, art and lobby controls in its mode pack and web view. For [balance reporting](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#campaign-balance), connect the new mode to the unit telemetry gadget and call `GG.WR_EmitCampaign(stageSeconds, completedStages, failure)` from its synced director if available. Include a whole-second duration for each reached objective, including the current one. A successful final snapshot has one duration per completed objective. The optional defeat reason is `commanders` or `resigned`. Test a victory, a defeat, interrupted play, spectator access and replaying an earlier chapter before publishing.
+
 ## Keeping a mission playable
 
 - Each chapter is a separate match. After defeat, retry from the beginning of that chapter. [Campaign progress](ORDER_OF_THE_LAST_TOLL.md#unlocking-missions) records completed missions on the server account. There are no mid-mission saves. The host and all commanders must have the selected chapter unlocked. Servers without accounts allow unrestricted chapter selection.

@@ -36,12 +36,23 @@ local function transition(nextPhase)
     publish("since", since)
 end
 
+-- The objective clock runs only during play, including a contested hold.
+-- Measure from the actual transition, even before the next HUD refresh.
+local stageSeconds, stageSince = {}, nil
+local function reportProgress()
+    if not (GG and GG.WR_EmitCampaign) then return end
+    if stageSince then stageSeconds[m.stage] = math.floor((frame - stageSince) / 30) end
+    local failure = phase == LOST and (resigned and "resigned" or "commanders") or nil
+    GG.WR_EmitCampaign(stageSeconds, phase == WON and m.stage or m.stage - 1, failure)
+end
+
 local function finish(result)
     if endFrame then return end
     transition(result)
     if ai then ai:stop() end
     local duration = result == LOST and 6 or (mission == 9 and 45 or mission == 7 and 32 or 18)
     endFrame = frame + duration * 30
+    reportProgress()
 end
 
 function m.win() finish(WON) end
@@ -66,6 +77,8 @@ local function buttons(first, second)
     publish("action2", second)
 end
 function m.advance()
+    stageSeconds[m.stage] = math.floor((frame - stageSince) / 30)
+    stageSince = frame
     m.stage = m.stage + 1
     m.action = nil
     buttons("", "")
@@ -290,6 +303,7 @@ end
 
 local function start()
     transition(PLAY)
+    stageSince = frame
     ai = Enemy.new(mission, layout, enemy, #defenders)
     for _, team in ipairs(defenders) do
         Spring.SetTeamResource(team,"ms", 4000)
@@ -326,7 +340,11 @@ function gadget:GameFrame(now)
     end
     if elapsed % 15 ~= 0 then return end
     m.time, markerCount = elapsed / 30, 0
+    local previousStage = m.stage
     update()
+    -- Keep useful progress for interrupted games and emit a complete
+    -- snapshot on every milestone even if a prior message was missed.
+    if not endFrame and (elapsed % 900 == 0 or m.stage ~= previousStage) then reportProgress() end
     if m.action then
         -- A double-click must never dispatch a second order from an outdated panel.
         buttons("", "")

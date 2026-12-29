@@ -1,18 +1,25 @@
-import { LAST_TOLL_MISSIONS, type CustomGameMode } from './types.js';
+import { LAST_TOLL_MAX_PLAYERS, LAST_TOLL_MISSIONS, LAST_TOLL_TITLES, type CustomGameMode } from './types.js';
 
 /** Keep published mission IDs in order. A new story or a reordered arc needs a new id. */
 export interface CampaignDefinition {
   readonly id: string;
   readonly mode: CustomGameMode;
+  readonly title: string;
+  readonly missionTitles: readonly string[];
+  /** Bound the team counters accepted from gameplay reports. */
+  readonly maxTeams: number;
   readonly missionOption: string;
   readonly missions: readonly string[];
   /** Number of timed objectives within each mission, when reported. */
-  readonly stagesPerMission?: number;
+  readonly stagesPerMission: number;
 }
 
 export const LAST_TOLL_CAMPAIGN = {
   id: 'lasttoll',
   mode: 'lasttoll',
+  title: 'The Forty-First Answer',
+  missionTitles: LAST_TOLL_TITLES,
+  maxTeams: LAST_TOLL_MAX_PLAYERS + 1,
   missionOption: 'lt_mission',
   missions: LAST_TOLL_MISSIONS,
   stagesPerMission: 3,

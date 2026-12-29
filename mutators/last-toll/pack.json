@@ -3,7 +3,7 @@
   "kind": "mode",
   "name": "The Forty-First Answer",
   "shortName": "BYAR",
-  "version": "lasttoll-v1",
+  "version": "lasttoll-v2",
   "mutator": "WithinReasonLastToll",
   "description": "Lead the Order of the Last Toll through nine solo or co-op missions in Mercy Basin.",
   "units": [

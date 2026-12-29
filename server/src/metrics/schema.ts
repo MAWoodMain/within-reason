@@ -2,6 +2,7 @@
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { CAMPAIGNS } from '@within-reason/shared';
 
 const migration = `
 CREATE TABLE db_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -67,6 +68,23 @@ export function openDatabase(file: string) {
  BEGIN IMMEDIATE;`);
     if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=1').get())
       db.exec(migration);
+    if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=2').get()) {
+      db.exec(`CREATE TABLE campaign_runs(
+        match_id TEXT PRIMARY KEY REFERENCES matches(match_id) ON DELETE CASCADE,
+        campaign_id TEXT NOT NULL, mission TEXT NOT NULL, needs_snapshot INTEGER NOT NULL DEFAULT 0,
+        stage_seconds TEXT, completed_stages INTEGER, failure TEXT, builds INTEGER, losses INTEGER
+      );
+      INSERT INTO schema_migrations VALUES(2,'campaign metrics',strftime('%Y-%m-%dT%H:%M:%fZ','now'));`);
+      // Older results still count even if the replay and telemetry were evicted.
+      const importRuns = db.prepare(`INSERT INTO campaign_runs(match_id,campaign_id,mission,needs_snapshot)
+        SELECT match_id,?,json_extract(mod_options_json,?),1 FROM matches
+        WHERE mode=? AND json_valid(mod_options_json)
+          AND json_extract(mod_options_json,?) IN (SELECT value FROM json_each(?))`);
+      for (const campaign of CAMPAIGNS) {
+        const key = '$.' + campaign.missionOption;
+        importRuns.run(campaign.id, key, campaign.mode, key, JSON.stringify(campaign.missions));
+      }
+    }
     db.exec(`CREATE TABLE IF NOT EXISTS history_links (
       participant INTEGER PRIMARY KEY REFERENCES match_participants(id) ON DELETE CASCADE,
       owner TEXT NOT NULL

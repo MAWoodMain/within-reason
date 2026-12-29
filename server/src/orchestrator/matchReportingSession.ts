@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  GLASSWAKE_WAVES, TD_VERSUS_MAX_PLAYERS, isCustomGameMode, LAST_TOLL_MAX_PLAYERS, LAST_TOLL_MISSIONS, LAST_TOLL_TITLES,
+  GLASSWAKE_WAVES, TD_VERSUS_MAX_PLAYERS, isCustomGameMode, campaignForMode, type CampaignDefinition,
 } from '@within-reason/shared';
 
 import type {
@@ -26,6 +26,7 @@ import type {
   RoomMode,
 } from '@within-reason/shared';
 import type { MatchArchiveService } from '../archive/matchArchiveService.js';
+import { parseCampaignProgress } from './campaignProgress.js';
 
 export const MAX_REPORT_PAYLOAD_BYTES = 4096;
 export const MAX_TELEMETRY_PAYLOAD_BYTES = 64 * 1024;
@@ -532,13 +533,16 @@ function parseGlasswakeReport(
 
 // The campaign shares the unit counters with Standard. Discard any claimed
 // result, even the winner from the final snapshot. Only GAME_OVER ends a mission.
-function parseLastTollReport(data: Record<string, unknown>, updatedAt: string): MatchTelemetrySnapshot | null {
+function parseCampaignReport(
+  definition: CampaignDefinition, data: Record<string, unknown>, updatedAt: string,
+): MatchTelemetrySnapshot | null {
   const counter = (value: unknown): value is number =>
     typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0x7fffffff;
   const { gameFrame, customUnitsBuiltCount } = data;
-  const rows = isPlainObject(data.extra) ? data.extra.units : undefined;
+  if (!isPlainObject(data.extra)) return null;
+  const rows = data.extra.units;
   if (!counter(gameFrame) || !Array.isArray(rows) ||
-      rows.length < 2 || rows.length > LAST_TOLL_MAX_PLAYERS + 1) return null;
+      rows.length < 2 || rows.length > definition.maxTeams) return null;
   const units: { team: number; finished: number; lost: number; kills: number }[] = [];
   for (const row of rows) {
     if (!isPlainObject(row)) return null;
@@ -547,9 +551,10 @@ function parseLastTollReport(data: Record<string, unknown>, updatedAt: string): 
         !counter(finished) || !counter(lost) || !counter(kills)) return null;
     units.push({ team, finished, lost, kills });
   }
+  const campaign = parseCampaignProgress(data.extra.campaign, gameFrame, definition.stagesPerMission);
   return {
-    gameMode: 'lasttoll', updatedAt, gameFrame, durationSec: Math.floor(gameFrame / 30),
-    teamCount: units.length, extra: { units },
+    gameMode: definition.mode, updatedAt, gameFrame, durationSec: Math.floor(gameFrame / 30),
+    teamCount: units.length, extra: { units, ...(campaign ? { campaign } : {}) },
     ...(counter(customUnitsBuiltCount) ? { customUnitsBuiltCount } : {}),
   };
 }
@@ -586,9 +591,10 @@ export function parseLuaTelemetryMessage(
   const gameMode = isCustomGameMode(rawGameMode) ? rawGameMode : defaultGameMode;
   // Reverse TD has no client snapshot. Only the engine decides the winner.
   if (gameMode === 'rtd' || defaultGameMode === 'rtd') return null;
-  if (gameMode === 'lasttoll' || defaultGameMode === 'lasttoll') {
-    return rawGameMode === 'lasttoll' && defaultGameMode === 'lasttoll'
-      ? parseLastTollReport(parsed, nowIso ?? new Date().toISOString())
+  const campaign = campaignForMode(defaultGameMode);
+  if (campaign || campaignForMode(gameMode)) {
+    return campaign && rawGameMode === campaign.mode
+      ? parseCampaignReport(campaign, parsed, nowIso ?? new Date().toISOString())
       : null;
   }
   if (gameMode === 'glasswake' || defaultGameMode === 'glasswake') {
@@ -1128,6 +1134,12 @@ export class MatchReportingSession {
         return { kind: 'telemetry', accepted: false };
       }
 
+      // A late unit-only GameOver packet must not erase stage timing data.
+      // Merge before deduplication so an equivalent retransmit is ignored.
+      if (campaignForMode(snapshot.gameMode) && snapshot.extra && !snapshot.extra.campaign &&
+          this.latestTelemetry?.extra?.campaign) {
+        snapshot.extra.campaign = this.latestTelemetry.extra.campaign;
+      }
       const { updatedAt: _omitUpdatedAt, ...dedupBody } = snapshot;
       const payloadHash = crypto
         .createHash('sha256')
@@ -1208,9 +1220,12 @@ export class MatchReportingSession {
       const versus = this.metadata.modOptions?.rtd_style === 'versus';
       result = !effectiveWinningAllyTeams.length ? 'draw'
         : versus || effectiveWinningAllyTeams.includes(0) ? 'victory' : 'defeat';
+    } else if (campaignForMode(this.metadata.gameMode) && this.gameOver) {
+      result = effectiveWinningAllyTeams.length !== 1 ? 'draw'
+        : effectiveWinningAllyTeams[0] === 0 ? 'victory' : 'defeat';
     } else if (
       (this.metadata.gameMode === 'siege' || this.metadata.gameMode === 'scav' ||
-        this.metadata.gameMode === 'glasswake' || this.metadata.gameMode === 'lasttoll') &&
+        this.metadata.gameMode === 'glasswake') &&
       this.gameOver && effectiveWinningAllyTeams.length
     ) {
       // Co-op players are always on alliance zero.
@@ -1244,7 +1259,7 @@ export class MatchReportingSession {
 
     // Keep the archived winner and metrics consistent with the engine result.
     const winner = (this.metadata.gameMode === 'siege' || this.metadata.gameMode === 'rtd' ||
-        this.metadata.gameMode === 'lasttoll') &&
+        campaignForMode(this.metadata.gameMode)) &&
         effectiveWinningAllyTeams.length === 1
       ? effectiveWinningAllyTeams[0]
       : telemetryWinner;
@@ -1273,10 +1288,11 @@ export class MatchReportingSession {
     outcome: MatchArchiveOutcome,
     durationSec: number,
   ): string {
-    if (this.metadata.gameMode === 'lasttoll') {
-      const index = LAST_TOLL_MISSIONS.findIndex(id => id === this.metadata.modOptions?.lt_mission);
-      const mission = index < 0 ? 'The Forty-First Answer'
-        : `Mission ${LAST_TOLL_MISSIONS[index]} · ${LAST_TOLL_TITLES[index]}`;
+    const campaign = campaignForMode(this.metadata.gameMode);
+    if (campaign) {
+      const index = campaign.missions.findIndex(id => id === this.metadata.modOptions?.[campaign.missionOption]);
+      const mission = index < 0 ? campaign.title
+        : `Mission ${index + 1} · ${campaign.missionTitles[index]}`;
       const label = outcome.result === 'victory' ? 'Victory'
         : outcome.result === 'defeat' ? 'Defeat' : outcome.result === 'draw' ? 'Draw' : 'Ended';
       return `${mission} · ${label} · ${formatMatchClock(durationSec)}`;
