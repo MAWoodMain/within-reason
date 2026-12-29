@@ -186,9 +186,11 @@ Each player needs [launcher 0.5.0 or later](../README.md#join-a-match). Choose *
 
 The mission sets the map, starting positions and enemies. Both players start as the Order, each with a High Cantor and a separate base. Either player can complete the shared orders. Keep at least one High Cantor alive. Between matches, the host or an editor can pick any mission to continue or retry.
 
-[Preview the mission selector](images/last-toll/mission-selector.png) · [See the maps](../maps/last-toll/README.md) · [Meet the campaign units](images/last-toll/campaign-cast.jpg)
+[Preview the mission selector](images/last-toll/mission-selector.png) · [See the opening scene](images/last-toll/muster-yard-opening.webp) · [See the maps](../maps/last-toll/README.md) · [Meet the campaign units](images/last-toll/campaign-cast.jpg)
 
 ### Getting through Muster Yard
+
+![The west yard is lit. The gold diamond marks where to build next, and the orange warning shows a raid approaching from the northwest.](images/last-toll/muster-yard-gameplay.webp)
 
 1. **Get the suit moving.** Build a Tithe on a metal spot, a Solar Shrine and a Chapel. Use your High Cantor or train a Deacon to repair Forty-One.
 2. **Light both yards.** Follow the numbered diamonds on the battlefield and minimap. Select a site in the orders panel and use **Locate** to center the camera. **Ping** highlights it for your partner. Build a Solar Shrine inside each marked ring.

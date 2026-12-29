@@ -456,6 +456,10 @@ local function terrainLabels(model)
         mapX, mapY, mapW, mapH, minimized, maximized = Spring.GetMiniMapGeometry()
     end
     if maximized then return end
+    -- BAR can minimize the engine map and paint its own upper-left square.
+    local mapCorner = math.min(vsy*0.33, vsx*0.23)
+    local cx, cy, cw, ch
+    if WG.ltCinema and WG.ltCinema.bounds then cx, cy, cw, ch = WG.ltCinema.bounds() end
     eachMarker(model, function(m)
         local x, y, depth = Spring.WorldToScreenCoords(m.x, ground(m)+30, m.z)
         if not x then return end
@@ -478,14 +482,28 @@ local function terrainLabels(model)
         -- Reserve space for both icon and caption. Flip the whole marker
         -- below the site if the top bar, map or orders would cover it.
         local function overlaps(bx, by, w, h)
-            return x+half >= bx and x-half <= bx+w and y+80*scale >= by and y-r <= by+h
+            return x+half >= bx and x-half <= bx+w and y+80*scale >= by and y-80*scale <= by+h
         end
         local ceiling = vsy - 45*scale
+        if overlaps(0, vsy-mapCorner, mapCorner, mapCorner) then
+            ceiling = math.min(ceiling, vsy-mapCorner-6*scale)
+        end
         if overlaps(left, top-height*scale, width*scale, height*scale) then
             ceiling = math.min(ceiling, top-height*scale-6*scale)
         end
-        if mapX and not minimized and overlaps(mapX, mapY, mapW, mapH) then
-            ceiling = math.min(ceiling, mapY-6*scale)
+        if mapX and not minimized then
+            -- BAR docks its minimap against the upper edge. Its geometry
+            -- can be relative to the opposite corner from DrawScreen.
+            local edge = math.max(mapY, vsy-mapY-mapH)
+            if overlaps(mapX, edge, mapW, mapH) then ceiling = math.min(ceiling, edge-6*scale) end
+        end
+        if cx and overlaps(cx, cy, cw, ch) then
+            -- Keep the pointer over the site when there is room above
+            -- the card. Otherwise put the caption alongside the inset.
+            local gap = 7*scale
+            if x-half < cx then x = cx-half-gap
+            elseif x+half > cx+cw then x = cx+cw+half+gap
+            else ceiling = math.min(ceiling, cy-gap) end
         end
         local below = y+80*scale > ceiling
         local side = below and -1 or 1

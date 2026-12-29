@@ -165,9 +165,23 @@ function widget:ViewResize()
     scale=min(width/1230,height/700,height/910*Spring.GetConfigFloat("ui_scale",1))
 end
 
+-- Also used by the world-marker overlay to keep imminent warnings legible.
+local function bounds()
+    if phase~=2 or not showing() then return end
+    local w=504*scale
+    if open then
+        local h=522*scale
+        return (width-w)/2,(height-h)/2,w,h
+    end
+    if playing then
+        local h=(playing.sequence and 160 or 128)*scale
+        return (width-w)/2,height*0.86-h,w,h
+    end
+end
+
 function widget:Initialize()
     self:ViewResize()
-    WG.ltCinema={toggleLog=toggle, logOpen=function() return open end}
+    WG.ltCinema={toggleLog=toggle, logOpen=function() return open end, bounds=bounds}
 end
 
 function widget:Shutdown()
@@ -327,8 +341,7 @@ end
 
 local function fieldCard(item, elapsed)
     local s=scale
-    local w,h=504*s,(item.sequence and 160 or 128)*s
-    local x,y=(width-w)/2,height*0.86-h
+    local x,y,w,h=bounds()
     rect(x,y,w,h,ink)
     rect(x,y,3*s,h,brass)
     local speaker,line = item.speaker,item.line
@@ -356,8 +369,7 @@ local function log(story)
         for _,line in ipairs(story.radio[i]) do add(line[1],line[2]) end
     end
     local s=scale
-    local w,h=504*s,522*s
-    local x,y=(width-w)/2,(height-h)/2
+    local x,y,w,h=bounds()
     rect(x,y,w,h,ink)
     rect(x,y+h-3*s,w,3*s,brass)
     local pages=math.ceil(#rows/5)

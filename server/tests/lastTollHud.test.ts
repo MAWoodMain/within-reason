@@ -201,6 +201,16 @@ it('keeps the selected ring caption and raid callout clear of the panel and mini
     local east = assert(terrain.East)
     assert(east[2]>0 and not widget:IsAbove(east[1],east[2]), "East hidden behind orders")
     assert(terrain["NE raid in 18s"][2] < h-250, "raid caption under the map")
+    Spring.GetMiniMapGeometry=function() return 0,0,0,0,true,false end
+    terrain = {}
+    draw()
+    assert(terrain["NE raid in 18s"][2] < h*0.67, "raid caption under BAR's custom map")
+    WG.ltCinema.bounds = function() return 390,455,500,150 end
+    terrain = {}
+    Spring.WorldToScreenCoords=function() return 400,535,0.5 end
+    draw()
+    local raid = terrain["NE raid in 18s"]
+    assert(raid[1] < 390 or raid[2] < 455, "raid caption clipped by the inset")
     Spring.WorldToScreenCoords=function() return -500,h/2,0.7 end
     terrain = {}
     draw()
