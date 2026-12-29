@@ -151,6 +151,7 @@ it('isolates diagnostics from admin credentials, writes, filters and raw files',
 });
 
 it.each([
+  { mode: 'armsrace', gameType: 'Arms Race armsrace-v1' },
   { mode: 'siege', gameType: 'Hell Raptors siege-v1' },
   { mode: 'rtd', gameType: 'Reverse Tower Defense rtd-v1' },
   { mode: 'lasttoll', gameType: 'The Forty-First Answer lasttoll-v1' },

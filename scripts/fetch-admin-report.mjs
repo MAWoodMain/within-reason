@@ -275,7 +275,7 @@ COMMANDS:
   --help, -h                  Show this help message
 
 OPTIONS:
-  --mode <mode>               Filter by mode ('td', 'rtd', 'moba', 'standard', 'scav', 'glasswake', 'siege', 'lasttoll')
+  --mode <mode>               Filter by mode ('td', 'rtd', 'moba', 'standard', 'armsrace', 'scav', 'glasswake', 'siege', 'lasttoll')
   --has-reports               Filter matches with submitted player reports
   --has-errors                Filter matches with client errors or server desyncs
   --pinned                    Filter pinned matches
@@ -462,6 +462,8 @@ function printMatchInspection(data) {
       console.log(
         `  Wave Reached: ${tel.waveReached ?? 'N/A'} | Lives Remaining: ${tel.livesRemaining ?? 'N/A'} | Waves Recorded: ${waveCount} | Tower Types: ${towerTypes}`,
       );
+    } else if (tel.gameMode === 'armsrace') {
+      console.log(`  Final era ${tel.armsRaceEra ?? '—'} | Teams ${tel.teamCount ?? '—'}`);
     } else if (tel.gameMode === 'glasswake') {
       console.log(
         `  Wave ${tel.waveReached ?? '—'} | Swarm kills ${tel.glasswake?.swarmKills ?? '—'} | Commanders left ${tel.glasswake?.commanders ?? '—'}`,

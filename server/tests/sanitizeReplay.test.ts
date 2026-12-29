@@ -71,6 +71,17 @@ it('accepts only versioned Reverse Tower Defense pack labels when masking replay
   }
 });
 
+it('masks versioned Arms Race replays and preserves only the enabled rules flag', async () => {
+  const game = 'Arms Race armsrace-v1';
+  for (const mask of [sanitizeReplay, maskReplayForLocalPlayback]) {
+    const masked = gunzipSync(await mask(fixture([], game, ['wr_armsrace=1;'])));
+    expect(masked.includes('wr_armsrace=1;')).toBe(true);
+    expect(masked.includes('Zephyr')).toBe(false);
+    await expect(mask(fixture([], game + ' Zephyr'))).rejects.toThrow();
+  }
+  expect(gunzipSync(await sanitizeReplay(fixture([], game, ['wr_armsrace=secret;']))).includes('wr_armsrace=')).toBe(false);
+});
+
 it('keeps the fixed campaign label and only supported mission settings in redacted recordings', async () => {
   const game = 'The Forty-First Answer lasttoll-v1';
   const options = ['lt_enabled=1;', 'lt_mission=7;', 'lt_enemy_team=2;'];

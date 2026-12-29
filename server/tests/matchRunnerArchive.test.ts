@@ -1,5 +1,5 @@
 import { UserMetricsService } from '../src/metrics/userMetricsService.js';
-import { historyPage } from '../src/metrics/history.js';
+import { charts, historyPage } from '../src/metrics/history.js';
 import { MetricsQueries } from '../src/metrics/queries.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -303,6 +303,49 @@ describe('matchReportingSession parsers & rate limiter', () => {
 });
 
 describe('MatchReportingSession integration with MatchArchiveService', () => {
+  it('records Arms Race eras and unit totals while letting the engine decide PvP results', async () => {
+    const archiveDir = makeTempDir('wr-archive-arms-race-');
+    const archiveService = new MatchArchiveService({ archiveDir });
+    const metrics = new UserMetricsService(':memory:', archiveDir);
+    const players = ['Alice', 'Bob'].map((name, teamId) => ({
+      name, teamId, allyTeamId: teamId, isSpectator: false,
+    }));
+    try {
+      const session = new MatchReportingSession({
+        archiveService, metrics,
+        metadata: {
+          roomId: 'race', roomMode: 'custom', gameMode: 'armsrace',
+          mapName: 'Field', engineVersion: 'test', gameType: 'Arms Race armsrace-v1', players,
+          settings: { players: players.map(p => ({ ...p, browserSessionHash: p.name })) },
+        },
+      });
+      const id = await session.start();
+      players.forEach((p, i) => session.joined(i, p.name));
+      session.markLive();
+      const units = players.map(({ teamId: team }) => ({ team, finished: 4, kills: 2, lost: 1 }));
+      const wire = (gameMode: string, rows = units) => 'WR_TELEMETRY:' + JSON.stringify({
+        gameMode, winner: 0, outcome: 'draw', gameFrame: 45000, armsRaceEra: 6, extra: { units: rows },
+      });
+      expect(session.handleLuaMsg(0, wire('standard')).accepted).toBe(false);
+      expect(session.handleLuaMsg(0, wire('armsrace', [units[0], units[0]])).accepted).toBe(false);
+      expect(session.handleLuaMsg(0, wire('armsrace')).accepted).toBe(true);
+      expect(await session.publishGameOverSummary()).toBeNull();
+      session.recordGameOver([1]);
+      const summary = await session.finalize({ finalStatus: 'STOPPED' });
+      expect(summary?.outcomeSummary).toContain('Arms Race · Team 2 wins · Era 6');
+      const detail = await archiveService.getMatchDetail(id!);
+      expect(detail?.meta.outcome.winner).toBe(1);
+      expect(charts(detail!.telemetry)).toMatchObject({ armsRaceEra: 6, units });
+      expect(historyPage(metrics, ['Alice'], 'armsrace', 0)).toMatchObject({ losses: 1 });
+      expect(historyPage(metrics, ['Bob'], 'armsrace', 0)).toMatchObject({ wins: 1 });
+      expect(historyPage(metrics, ['Alice'], 'standard', 0).total).toBe(0);
+      expect(new MetricsQueries(metrics).detail({ mode: 'armsrace' }, 'Alice')?.matches)
+        .toMatchObject([{ modePackVersion: 'armsrace-v1', result: 'loss' }]);
+    } finally {
+      metrics.close();
+    }
+  });
+
   it.each([
     { humans: 1, teams: [0], label: 'Victory', result: 'win' },
     { humans: 2, teams: [1], label: 'Defeat', result: 'loss' },

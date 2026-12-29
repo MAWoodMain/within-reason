@@ -293,6 +293,11 @@ export function buildTelemetrySection(
     return wrap;
   }
 
+  if (telemetry.gameMode === 'armsrace') {
+    wrap.append(el('p', { text: `Final era ${telemetry.armsRaceEra ?? '—'} · Teams ${telemetry.teamCount ?? '—'}` }));
+    return wrap;
+  }
+
   // Standard and Scavenger Siege share unit telemetry.
   const enabledList = (telemetry.customUnitsEnabled ?? []).join(', ') || 'None';
   wrap.append(

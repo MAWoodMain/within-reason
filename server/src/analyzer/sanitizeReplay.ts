@@ -71,6 +71,7 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
       else continue;
     } else if (parent === 'game') {
       if (key === 'gametype') check(
+        /^Arms Race armsrace-v\d+$/.test(value) ||
         /^Hell Raptors siege-v\d+$/.test(value) ||
         /^Glasswake glasswake-v\d+$/.test(value) ||
         /^The Forty-First Answer lasttoll-v\d+$/.test(value) ||
@@ -95,7 +96,7 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean) {
       if (/password|accountid|token|hostip|countrycode|playername|server_match_id/i.test(key)) continue;
     } else if (parent === 'modoptions') {
       // No arbitrary metadata, embedded scripts or free-text options.
-      if ((key === 'lt_enabled' && value === '1') || (key === 'lt_mission' && /^[1-9]$/.test(value)) ||
+      if (((key === 'lt_enabled' || key === 'wr_armsrace') && value === '1') || (key === 'lt_mission' && /^[1-9]$/.test(value)) ||
           (key === 'lt_enemy_team' && /^[12]$/.test(value))) {
         out.push(key + '=' + value + ';');
         continue;

@@ -79,6 +79,10 @@ describe('PostGameInterview helpers and component', () => {
     const siege = getModeFeedbackChips({ gameMode: 'siege' });
     expect(siege.tags).toEqual(['Raptor waves', 'Queen difficulty', 'Economy', 'Team support']);
 
+    const armsRace = getModeFeedbackChips({ gameMode: 'armsrace' });
+    expect(armsRace.tags).toContain('Permanent bonuses');
+    expect(armsRace.tags).toContain('Era pacing');
+
     const scav = getModeFeedbackChips({ gameMode: 'scav' });
     expect(scav.tags).toContain('Boss difficulty');
     expect(scav.weakStrongChoices).toEqual([]);

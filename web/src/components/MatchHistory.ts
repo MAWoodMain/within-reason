@@ -124,6 +124,7 @@ function summary(m: MatchSummary) {
   const active = m.players.filter(p => !p.spectator);
   const watched = m.players.filter(p => p.spectator);
   const facts: [string,string | number][] = [['Result', result(m)], ['Duration', clock(m.seconds)], ['Roster', count(m)]];
+  if (m.armsRaceEra != null) facts.push(['Final era', m.armsRaceEra]);
   if (m.wave != null) facts.push(['Wave', m.wave]);
   if (m.glasswake) {
     const { swarmKills, commanders, crownHealthPercent } = m.glasswake;
@@ -152,7 +153,7 @@ function summary(m: MatchSummary) {
     bars('Champion kills', active.map(p => [p.name, p.kills])),
     bars('Champion gold', active.map(p => [p.name, p.gold])),
   ];
-  if ((m.game === 'standard' || m.game === 'siege' || m.game === 'scav') && !m.units.length) {
+  if ((m.game === 'standard' || m.game === 'armsrace' || m.game === 'siege' || m.game === 'scav') && !m.units.length) {
     const sides = [...new Set(active.map(p => p.side).filter(id => id != null))];
     plots.push(bars('Players and AI by alliance', sides.map(id => ['Alliance ' + (id + 1), active.filter(p => p.side === id).length])),
       bars('Time to defeat', active.map(p => [p.name, p.defeated ? elapsed(p.defeated) : null]), clock));

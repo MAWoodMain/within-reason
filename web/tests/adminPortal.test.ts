@@ -42,6 +42,7 @@ describe('AdminPortal helpers and component', () => {
         outcome: { status: 'completed', waveReached: 19, result: 'defeat' },
       }),
     ).toBe('Wave 19 DEFEAT');
+    expect(formatLiveRoomMode({ mode: 'custom', gameMode: 'armsrace' })).toBe('Arms Race');
     expect(formatLiveRoomMode({ mode: 'custom', gameMode: 'glasswake' })).toBe('Glasswake');
     expect(formatMatchOutcome({
       gameMode: 'glasswake',
