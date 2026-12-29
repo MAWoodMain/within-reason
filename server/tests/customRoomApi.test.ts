@@ -2176,10 +2176,11 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     cleanups.push(() => host.ws.close());
     await host.waitForMessage(m => m.type === 'room_state');
     const mapName = 'All That Glitters v2.2';
-    // The server packages the full Dust Column roster before acknowledging this update.
+    // Both the update and launch resolve the full Dust Column archive before replying.
+    const archiveReplyTimeoutMs = 10_000;
     const updated = host.waitNextMessage(
       m => m.type === 'error' || (m.type === 'room_state' && m.state.customLobby?.mapName === mapName),
-      10_000,
+      archiveReplyTimeoutMs,
     );
     host.ws.send(JSON.stringify({
       type: 'update_custom_config',
@@ -2198,8 +2199,9 @@ describe('Custom Lobby RoomManager, REST & WS API', () => {
     const { createHash } = await import('node:crypto');
     expect(createHash('sha256').update(new Uint8Array(await archive.arrayBuffer())).digest('hex')).toBe(spec.sha256);
 
-    const waiting = host.waitNextMessage(m =>
-      m.type === 'error' || (m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS'),
+    const waiting = host.waitNextMessage(
+      m => m.type === 'error' || (m.type === 'match_status' && m.status === 'WAITING_FOR_CLIENTS'),
+      archiveReplyTimeoutMs,
     );
     host.ws.send(JSON.stringify({ type: 'start_match' }));
     expect(await waiting).toMatchObject({ type: 'match_status', status: 'WAITING_FOR_CLIENTS' });
