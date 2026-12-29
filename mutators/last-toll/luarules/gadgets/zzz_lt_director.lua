@@ -143,13 +143,28 @@ function m.story(key, p, fraction)
     end
     return id
 end
-function m.built(key, p, radius)
+-- The most advanced site is the useful one to locate in co-op. A finished
+-- building on any allied team always takes precedence over a blueprint.
+function m.construction(key, p, radius)
+    local site, progress = nil, 0
     local def = UnitDefNames["zzz_votive_" .. key]
     for _, team in ipairs(defenders) do
         for _, id in ipairs(Spring.GetTeamUnitsByDefs(team, def.id)) do
-            if (not p or m.near(id,p,radius)) and select(5,Spring.GetUnitHealth(id)) == 1 then return id end
+            if not p or m.near(id,p,radius) then
+                local fraction = select(5,Spring.GetUnitHealth(id))
+                if fraction == 1 then return id, 1 end
+                if fraction and (not site or fraction > progress) then
+                    site, progress = id, fraction
+                end
+            end
         end
     end
+    return site, progress
+end
+
+function m.built(key, p, radius)
+    local id, progress = m.construction(key, p, radius)
+    if progress == 1 then return id end
 end
 
 function m.move(id, p)

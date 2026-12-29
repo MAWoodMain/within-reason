@@ -8,7 +8,9 @@ function runDirector(checks: string, mission = 1): void {
     local rules, orders, results = {}, {}, {}
     local stopped, ticks = 0, 0
     local function noop() end
+    local missionApi
     local function scenario(m)
+      missionApi=m
       return function()
         if m.action then
           orders[#orders + 1] = m.action
@@ -145,4 +147,25 @@ it('releases all nine films and ends the match on the exact final frame', () => 
       assert(#results == 1 and results[1] == 0)
     `, mission);
   }
+});
+
+it('locates the furthest allied construction without counting an unfinished or out-of-ring factory', () => {
+  runDirector(`
+    begin()
+    UnitDefNames={zzz_votive_arsenal={id=8}}
+    local progress={[21]=0.33,[22]=0.77}
+    Spring.GetTeamUnitsByDefs=function(team,def)
+      assert(def==8 and team<2)
+      return {21+team}
+    end
+    Spring.GetUnitHealth=function(id) return 100,100,0,0,progress[id] end
+    Spring.GetUnitPosition=function(id) return (id-21)*800,0,80 end
+    local site,fraction=missionApi.construction("arsenal")
+    assert(site==22 and fraction==0.77 and not missionApi.built("arsenal"))
+    progress[22]=1
+    assert(missionApi.built("arsenal")==22)
+    assert(not missionApi.built("arsenal",{0,80},400))
+    progress[21]=1
+    assert(missionApi.built("arsenal",{0,80},400)==21)
+  `,2);
 });

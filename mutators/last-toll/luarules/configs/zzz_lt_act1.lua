@@ -81,20 +81,36 @@ chapters[2] = function(m)
                     if Spring.GetUnitAllyTeam(id) == 0 then spotted = true end
                 end
             end
-            local arsenal = m.built("arsenal")
-            local repaired = m.hp(train) >= 0.75
-            if not arsenal then m.mark(p.start1,"Railhead",430) end
-            if not repaired then m.mark(p.d,"Turnspit",120,"vehicle") end
+            local site, fraction = m.construction("arsenal")
+            local health = m.hp(train)
+            local repaired = health >= 0.75
+            if fraction < 1 then
+                if site then m.mark(m.pos(site),"Arsenal",100)
+                else m.mark(p.start1,"Suggested site",430) end
+            end
+            -- When repairs are the active order, Locate should prefer the
+            -- engine to the bridge markers, even if no scouting has happened.
+            if not repaired then m.mark(p.d,"Turnspit",120,fraction == 1 and "target" or "vehicle") end
             if not spotted then
                 m.mark(p.a,"North bridge",560)
                 m.mark(p.b,"South bridge",560)
             end
-            m.show(not arsenal and "Build an Arsenal" or not repaired and "Repair Turnspit to 75%" or "Scout either crossing",
-                not arsenal and "Use your High Cantor or Tinker to build an Arsenal at the railhead."
-                or not repaired and "Select your Tinker or High Cantor and right-click the damaged engine."
-                or "Send one unit to either bridge. Expect guns to the north or aircraft to the south.",
-                "Turnspit " .. math.floor(100*m.hp(train)) .. "% HP")
-            if arsenal and spotted and repaired then m.advance() end
+            if fraction < 1 then
+                local hint = site and "Right-click the Arsenal with a builder to finish it. If metal runs out, pause other builds."
+                    or "Use a High Cantor or Tinker to place the vehicle factory on any flat, dry ground. Scribes can only assist."
+                if repaired then hint = hint .. " Turnspit ready." end
+                if spotted then hint = hint .. " Bridge scouted." end
+                m.show(site and "Finish the Arsenal" or "Build an Arsenal",hint,
+                    "Arsenal " .. math.floor(100*fraction) .. "%")
+            elseif not repaired then
+                m.show("Repair Turnspit to 75%", "Select a Tinker or High Cantor and right-click Turnspit.",
+                    "Turnspit " .. math.floor(100*health) .. "% HP")
+            elseif not spotted then
+                m.show("Scout either crossing", "Send one unit to either bridge. Expect guns to the north or aircraft to the south.",
+                    "Engine ready")
+            else
+                m.advance()
+            end
         elseif m.stage == 2 then
             local available = {}
             for i, point in ipairs({p.a,p.b}) do

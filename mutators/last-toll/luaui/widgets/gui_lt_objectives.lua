@@ -114,7 +114,7 @@ local story = VFS.Include("luarules/configs/zzz_lt_story.lua")
 -- must never reset the other player's hint or steal their selected site.
 local completed = {
     {"Repair Forty-One", "Light both yards"},
-    {"Scout the crossings", "Dispatch Turnspit"},
+    {"Prepare the train and scout a bridge", "Dispatch Turnspit"},
     {"Secure both pads", "Connect both cables"},
     {"Blind the Needle Eye", "Build the Harbor"},
     {"Break both jammers", "Silence the hammers"},
@@ -127,9 +127,9 @@ local help = {
     {"Build on a metal spot. A High Cantor or a Deacon can repair the suit.",
      "Place each Solar Shrine inside its ring. Train a Deacon at the Chapel for the far yard.",
      "Leave troops by the lift. Clear hostile ground units to resume the hold."},
-    {"Send a scout to either bridge. Use a Tinker or your commander to repair the engine.",
+    {"Use Locate to cycle through unfinished tasks. Either commander can help.",
      "Build a Scribe with a Tinker and remove enemy troops from your chosen crossing.",
-     "Check the next signal for hostiles. Repair Turnspit before it moves on."},
+     "Clear enemy ground units and buildings from the marked signal to get the train moving."},
     {"Keep ground troops by a pad and finish a Solar Shrine inside the ring.",
      "A Deacon builds the Vault. Bring the cable drum into the remaining ring.",
      "Repair the starter to half health and clear the northern approach."},

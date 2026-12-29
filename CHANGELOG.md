@@ -2,6 +2,11 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-29 13:35 UTC — Clearer Arsenal orders in Return fares
+<!-- fix -->
+- In Last Toll mission 2, the railhead is a suggested site. Build your Arsenal on any flat, dry ground. Locate now points to construction as it progresses.
+- The panel shows when Turnspit is ready and a bridge has been scouted. It stops asking you to repeat finished work.
+
 ## 2026-12-29 11:41 UTC — A clearer story and a way back from Last Toll
 <!-- fix -->
 - After victory or defeat, choose Return to lobby. The final scene now closes when its timer ends, and each co-op player can leave separately.

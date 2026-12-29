@@ -28,7 +28,7 @@ Forty-One scratches a route in the dust, then follows the tracks to the Mercy Ba
 
 The Fare House keeps a copy of every ticket. It’s across the gorge, and Cortex has both bridges covered. Mara knows an old rack engine that can still make the climb.
 
-1. **Prepare Turnspit.** Build an Arsenal, repair the locomotive to 75% and scout either bridge. North has guns. On the south route, expect aircraft.
+1. **Prepare Turnspit.** Use your High Cantor or Tinker to place an Arsenal on any flat, dry land. The railhead is only a suggestion. Scribes can help finish the factory. **Locate** points to the most advanced Arsenal under construction on either team. Repair the locomotive to 75% and scout either bridge. You can do these tasks in any order. North has guns. On the south route, expect aircraft.
 2. **Open a crossing.** Secure one bridge for 10 seconds and have your Tinker build a Scribe inside its ring. Choose **Send north** or **Send south**. In co-op, one player can screen the bridge while the other clears the far bank.
 3. **Escort the train to the Fare House.** Follow the signals to the depot. If Turnspit stops, clear the marked stretch ahead. The driver resumes once it’s safe.
 

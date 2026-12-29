@@ -29,12 +29,17 @@ const setup = String.raw`
   function m.clear() return not blocked end
   function m.secure() return not blocked,blocked and 0 or 60 end
   function m.built(name,p) return ready[name] or ready[p] end
+  function m.construction(key)
+    local site = ready[key]
+    if site then return site, site.fraction end
+    return nil,0
+  end
   function m.raid(lane,_,role) raids[#raids+1]={lane,role} end
   function m.advance() m.stage=m.stage+1 end
   function m.mid() assert(not inset) inset=true end
   function m.win() assert(inset and m.stage==3) won=true end
   function m.show(order, hint, progress, first, second)
-    m.order,m.progress,m.buttons=order,progress,{first,second}
+    m.order,m.hint,m.progress,m.buttons=order,hint,progress,{first,second}
   end
   m.line,m.guard,m.mark=noop,noop,noop
   local function chapter(index)
@@ -72,10 +77,52 @@ it('shares lamp credit and holds the lift until the zone clears', () => {
   `);
 });
 
+it('guides a player who repaired Turnspit and scouted before starting the Arsenal', () => {
+  runLuaFixture(setup + `
+    local p,tick=chapter(2)
+    local marker
+    function m.mark(point,label)
+      assert(not marker, "completed work still marked")
+      marker={point,label}
+    end
+    actors.train.hp=1
+    tick()
+    assert(m.stage==1 and m.order=="Build an Arsenal" and m.progress=="Arsenal 0%")
+    assert(m.hint:find("Scribes can only assist") and m.hint:find("Bridge scouted"))
+    assert(marker[2]=="Suggested site")
+    Spring.GetUnitsInCylinder=function() return {} end
+    marker=nil
+    ready.arsenal={point=p.start2,fraction=0.64}
+    tick()
+    assert(m.order=="Finish the Arsenal" and m.progress=="Arsenal 64%")
+    assert(marker[1]==p.start2 and marker[2]=="Arsenal")
+    ready.arsenal.fraction=1
+    tick()
+    assert(m.stage==2)
+  `);
+});
+
+it('switches to repairs and scouting when the Arsenal is finished first', () => {
+  runLuaFixture(setup + `
+    local p,tick=chapter(2)
+    local scout=Spring.GetUnitsInCylinder
+    Spring.GetUnitsInCylinder=function() return {} end
+    ready.arsenal={fraction=1}
+    tick()
+    assert(m.order=="Repair Turnspit to 75%" and m.progress=="Turnspit 27% HP")
+    actors.train.hp=0.75
+    tick()
+    assert(m.stage==1 and m.order=="Scout either crossing")
+    Spring.GetUnitsInCylinder=scout
+    tick()
+    assert(m.stage==2)
+  `);
+});
+
 it('keeps a southern dispatch on its original route when the north signal opens concurrently', () => {
   runLuaFixture(setup + `
     local p,tick=chapter(2)
-    ready.arsenal,actors.train.hp=true,0.75
+    ready.arsenal,actors.train.hp={fraction=1},0.75
     tick()
     ready[p.b]=true
     tick()

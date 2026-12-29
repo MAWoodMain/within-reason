@@ -146,6 +146,29 @@ it('binds campaign actions to visible revisions and only accepts current allied 
   `);
 });
 
+it('keeps Mission 2 help focused on the remaining work and relocates to construction', () => {
+  runLuaFixture(fixture + `
+    rules.lt_mission, rules.lt_stage, rules.lt_count=2,1,1
+    rules.lt_order, rules.lt_hint, rules.lt_progress="Build an Arsenal","Turnspit ready. Bridge scouted.","Arsenal 0%"
+    rules.lt_action, rules.lt_raid2="",0
+    rules.lt_kind1, rules.lt_label1, rules.lt_x1, rules.lt_z1="target","Suggested site",680,3400
+    draw()
+    frame=frame+45*Game.gameSpeed
+    draw()
+    assert(labels["Arsenal 0%"] and labels["Suggested site"])
+    for label in pairs(labels) do
+      assert(not label:find("repair") and not label:find("Send a scout"),label)
+    end
+    click("Locate")
+    rules.lt_order, rules.lt_progress="Finish the Arsenal","Arsenal 64%"
+    rules.lt_label1, rules.lt_x1, frame="Arsenal",1400,frame+15
+    draw()
+    click("Locate")
+    assert(labels["Arsenal 64%"] and not labels["Suggested site"])
+    assert(cameras[1][1]==680 and cameras[2][1]==1400)
+  `);
+});
+
 it('keeps live orders and raid warnings collapsed, with extra help after a stall', () => {
   runLuaFixture(fixture + `
     draw()

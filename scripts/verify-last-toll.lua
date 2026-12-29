@@ -96,6 +96,12 @@ local function checkStart()
             assert(Spring.FindUnitCmdDesc(commanders[team], -order("chapel").id), "Chapel not available")
         end
     end
+    if mission == 2 then
+        local tinker = assert(Spring.GetTeamUnitsByDefs(0, order("tinker").id)[1], "missing starting Tinker")
+        for _, builder in ipairs({commanders[0], tinker}) do
+            assert(Spring.FindUnitCmdDesc(builder, -order("arsenal").id), "Arsenal not available")
+        end
+    end
     log("%s, %d High Cantor(s) at %ds", layout.name, players, Spring.GetGameFrame() / fps)
 end
 
@@ -161,7 +167,8 @@ local function setup(step)
         end
     elseif mission == 2 then
         if step == 1 then
-            build("arsenal", "start1", -180)
+            -- Build outside the suggested site, with the partner's team in co-op.
+            build("arsenal", "start2", -180, 0, players - 1)
             repair("train")
             secure("a")
         elseif step == 2 then
