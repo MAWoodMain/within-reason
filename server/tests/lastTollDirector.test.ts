@@ -169,3 +169,26 @@ it('locates the furthest allied construction without counting an unfinished or o
     assert(missionApi.built("arsenal",{0,80},400)==21)
   `,2);
 });
+
+it('requires a completed ground escort and an uncontested arrival ring', () => {
+  runDirector(`
+    begin()
+    UnitDefs[2]={speed=70}
+    UnitDefs[3]={speed=120,canFly=true}
+    UnitDefs[4]={speed=0,isBuilding=true}
+    local progress, enemy = 0.98, false
+    Spring.GetUnitsInCylinder=function() return enemy and {2,3,4,5} or {2,3,4} end
+    Spring.GetUnitTeam=function(id) return id==5 and 2 or 1 end
+    Spring.GetUnitDefID=function(id) return id==5 and 2 or id end
+    Spring.GetUnitHealth=function(id) return 10,10,0,0,id==2 and progress or 1 end
+    local function check(clear, escort)
+      local free, friendly=missionApi.clear({100,150},340)
+      assert(free==clear and friendly==escort)
+    end
+    check(true,false)
+    progress=1
+    check(true,true)
+    enemy=true
+    check(false,false)
+  `, 2);
+});

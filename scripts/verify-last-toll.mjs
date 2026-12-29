@@ -1,6 +1,6 @@
 // npm run verify:last-toll [-- [1..9] [--coop] [--defeat]]
 // npm run verify:last-toll -- 2 --delay-arsenal    # Observe solo patrols for 210s
-// npm run verify:last-toll -- --graphics [--audio] # Solo Muster Yard, 1600x900 display
+// npm run verify:last-toll -- [1|2] --graphics [--audio] # 1600x900 window
 // Run the packaged missions with an external observer. Co-op uses two real
 // Recoil clients. Keep matches sequential and each player's writes isolated.
 import { spawn } from 'node:child_process';
@@ -23,10 +23,10 @@ const args = process.argv.slice(2);
 const graphics = args.includes('--graphics');
 const audio = args.includes('--audio');
 const delayed = args.includes('--delay-arsenal');
-const selection = graphics ? '1' : args.find(arg => /^[1-9]$/.test(arg));
-const allowed = graphics ? ['--graphics', '--audio'] : delayed ? ['2', '--delay-arsenal'] : [selection, '--coop', '--defeat'];
-if (new Set(args).size !== args.length || args.some(arg => !allowed.includes(arg)) || (delayed && selection !== '2')) {
-  throw new Error('Usage: node scripts/verify-last-toll.mjs [1..9] [--coop] [--defeat] | 2 --delay-arsenal | --graphics [--audio]');
+const selection = args.find(arg => /^[1-9]$/.test(arg)) ?? (graphics ? '1' : undefined);
+const allowed = graphics ? [selection, '--graphics', '--audio'] : delayed ? ['2', '--delay-arsenal'] : [selection, '--coop', '--defeat'];
+if (new Set(args).size !== args.length || args.some(arg => !allowed.includes(arg)) || (delayed && selection !== '2') || (graphics && !['1', '2'].includes(selection))) {
+  throw new Error('Usage: node scripts/verify-last-toll.mjs [1..9] [--coop] [--defeat] | 2 --delay-arsenal | [1|2] --graphics [--audio]');
 }
 const missions = selection ? [Number(selection)] : LAST_TOLL_MAPS.map((_, i) => i + 1);
 const root = fileURLToPath(new URL('../', import.meta.url));

@@ -81,6 +81,18 @@ const cinemaFixture = `
     end
 `;
 
+it('keeps the map name and title clear of the Switchback minimap', () => {
+  runLuaFixture(`${cinemaFixture}
+    loadCinema()
+    rules.lt_phase,rules.lt_since,rules.lt_mission=1,1,2
+    draw(1)
+    assert(labels["THE SWITCHBACK"][1]>320 and labels["02   /   Return fares"][1]>320)
+    Spring.GetMiniMapGeometry=function() return 4,440,400,280,false,false end
+    draw(2)
+    assert(labels["THE SWITCHBACK"][1]>404 and labels["02   /   Return fares"][1]>404)
+  `);
+});
+
 it('plays nine films, restores cameras and keeps local replays separate from skip voting', () => {
   runLuaFixture(`${cinemaFixture}
     loadCinema()

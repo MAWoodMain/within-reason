@@ -203,7 +203,7 @@ function m.clear(p, radius)
         if def and not def.canFly then
             if Spring.GetUnitTeam(id) == enemy then return false,false end
             if Spring.GetUnitAllyTeam(id) == 0 and not def.isBuilding and not scripted[id]
-                and def.speed > 0 then friendly = true end
+                and def.speed > 0 and select(5,Spring.GetUnitHealth(id)) == 1 then friendly = true end
         end
     end
     return true, friendly

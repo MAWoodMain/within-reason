@@ -438,8 +438,19 @@ local function film(m,story,t)
         rect(width-edge+19*s,height/2+(2-i)*32*s,9*s,22*s,lit and brass or slate)
     end
     rect(0,height-h,width,h,ink)
-    label(title,left,height-88*s,31*s,pale,"",550*s)
-    label(string.upper(maps[m].name),left,height-49*s,15*s,brass)
+    -- The stock minimap can be drawn above this matte. Reserve BAR's
+    -- upper-left quarter even when its widget hides the engine minimap.
+    local corner = width*0.25
+    if Spring.GetMiniMapGeometry then
+        local x,y,mw,mh,minimized,maximized = Spring.GetMiniMapGeometry()
+        if x and not minimized and not maximized and x<corner and y+mh>height-h then
+            corner = max(corner,x+mw)
+        end
+    end
+    local titleX = min(max(left,corner+16*s),left+w*0.45)
+    local room = min(550*s,left+w-titleX-320*s)
+    label(title,titleX,height-88*s,31*s,pale,"",room)
+    label(string.upper(maps[m].name),titleX,height-49*s,15*s,brass,"",room)
     label(intro and "THE FORTY-FIRST ANSWER" or m==9 and "END OF WATCH" or "MISSION COMPLETE",
         left+w,height-76*s,19*s,brass,"r")
     local seq = intro and story.intro or story.close

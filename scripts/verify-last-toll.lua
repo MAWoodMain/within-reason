@@ -56,6 +56,7 @@ local commanders, seen = {}, {}
 local intro, started, stage, failed, income, inbound, lastLoss, prepareAt
 local crossing = players == 2 and "b" or "a"
 local patrol, closest, checkedBridge = {}, math.huge
+local interceptors, waitingSince, metTrain = 0
 local function log(fmt, ...)
     Spring.Echo("LT_CHECK " .. string.format(fmt, ...))
 end
@@ -65,6 +66,12 @@ function gadget:UnitCreated(id, def, team)
     if team == players and started and Spring.GetGameFrame() - started < arsenalDelay then
         patrol[#patrol + 1] = id
         log("patrol %s deployed at +%.1fs", UnitDefs[def].name, (Spring.GetGameFrame() - started) / fps)
+    end
+    if arsenalDelay > 0 and team == players and stage == 3 and not UnitDefs[def].canFly then
+        local x, _, z = Spring.GetUnitPosition(id)
+        if (x-layout.c[1])^2 + (z-layout.c[2])^2 < 750^2 then
+            interceptors = interceptors + 1
+        end
     end
     local name = UnitDefs[def].name:match("^zzz_lt_(.+)")
     if name then
@@ -197,7 +204,7 @@ local function setup(step)
             secure(crossing)
         elseif step == 2 then
             build("scribe", crossing)
-        else
+        elseif arsenalDelay == 0 then
             secure("c")
         end
     elseif mission == 3 then
@@ -298,6 +305,20 @@ local function verify(frame)
                 -- Leave both sides alone until the patrol has had time to move.
                 if elapsed < arsenalDelay then return end
             end
+            -- Leave the station empty for several director ticks. Even with
+            -- all opposition cleared, the train alone cannot claim victory.
+            if arsenalDelay > 0 and stage == 3 and not metTrain then
+                local x, _, z = Spring.GetUnitPosition(seen.train)
+                if (x-layout.c[1])^2 + (z-layout.c[2])^2 <= 170^2 then
+                    waitingSince = waitingSince or frame
+                    if frame - waitingSince >= 3 * fps then
+                        assert(interceptors > 0, "no ground intercept at the Fare House")
+                        log("depot check PASS: %d interceptors, train waited for escort", interceptors)
+                        secure("c")
+                        metTrain = true
+                    end
+                end
+            end
             if not checkedBridge and (rule("mid") or 0) > started then
                 local x, _, z = Spring.GetUnitPosition(seen.train)
                 local bridge = layout[crossing]
@@ -306,7 +327,7 @@ local function verify(frame)
                 log("Turnspit crossed the %s bridge", players == 2 and "south" or "north")
             end
         end
-        if not graphics then
+        if not graphics or mission == 2 then
             for team = 0, players - 1 do
                 Spring.AddTeamResource(team, "m", 1000)
                 Spring.AddTeamResource(team, "e", 5000)
@@ -320,9 +341,13 @@ local function verify(frame)
             prepareAt = frame + fps / 2
             if graphics and stage == 1 then prepareAt = frame + 11 * fps end
         end
-        if graphics and stage == 2 and frame == prepareAt + 15 * fps then build("solar", "b") end
+        if graphics and mission == 1 and stage == 2 and frame == prepareAt + 15 * fps then build("solar", "b") end
         if frame == prepareAt then
             assert((rule("order") or "") ~= "", "missing objective")
+            if mission == 2 then
+                local expected = stage == 1 and "zzz_votive_arsenal" or ""
+                assert(rule("requiredUnit") == expected, "wrong required factory")
+            end
             assert((rule("count") or 0) >= 1, "no markers")
             for i = 1, rule("count") do
                 local x, z = rule("x" .. i), rule("z" .. i)
@@ -362,6 +387,7 @@ function gadget:GameOver(winners)
             assert(inbound, "no incoming raid warning")
         elseif mission == 2 then
             assert(checkedBridge, "did not observe Turnspit at the bridge")
+            assert(arsenalDelay == 0 or metTrain, "train won without an escort")
         end
         for _, name in ipairs(storyAssets[mission]) do assert(seen[name], "missing story asset " .. name) end
     end

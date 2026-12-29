@@ -10,6 +10,7 @@ end
 
 -- Observe only the cinema's calls, forwarding them to Recoil's real sound
 -- engine. A missing clip, a disabled channel or a rejected call cannot pass.
+local mission = tonumber(Spring.GetModOptions().lt_mission)
 local audio = tostring(Spring.GetModOptions().wr_lt_audio) == "1"
 local cinema, original, voices, effects = nil, nil, 0, 0
 local function monitorAudio()
@@ -19,7 +20,7 @@ local function monitorAudio()
         local function play(path, ...)
             local accepted = original.PlaySoundFile(path, ...)
             if rule("phase") == 1 and accepted then
-                if path:match("^sounds/zzz_lt_voice/1_intro_%d+%.ogg$") then
+                if path:match("^sounds/zzz_lt_voice/"..mission.."_intro_%d+%.ogg$") then
                     voices = voices + 1
                 elseif path:match("^sounds/zzz_votive_%w+%.wav$") then
                     effects = effects + 1
@@ -34,7 +35,8 @@ local function monitorAudio()
     end
     if rule("phase") == 2 then
         cinema.Spring = original
-        assert(voices > 0, "No accepted intro voice clips")
+        local story = VFS.Include("luarules/configs/zzz_lt_story.lua")[mission]
+        assert(voices == #story.intro, "Expected one accepted voice per line, got " .. voices)
         assert(effects > 0, "No accepted intro sound effects")
         Spring.Echo("LT_CHECK AUDIO PASS", voices, effects)
         audio = false
@@ -113,6 +115,23 @@ local function check(frame)
     Spring.SelectUnitArray({})
     local phase, stage = rule("phase"), rule("stage")
     local elapsed = (frame - rule("since")) / Game.gameSpeed
+    if mission == 2 then
+        if phase == 1 and elapsed >= 27 then
+            shot("briefing")
+        elseif phase == 2 and stage == 1 then
+            look(950, 3080, 1590)
+            if elapsed >= 6 then
+                assert(rule("requiredUnit") == "zzz_votive_arsenal", "Missing Arsenal icon")
+                shot("arsenal")
+            end
+        elseif phase == 2 and stage == 3 and rule("mid") > 0 then
+            shot("crossing")
+        elseif phase == 3 and elapsed >= 13 then
+            assert(captured.briefing and captured.arsenal and captured.crossing, "Missed a Switchback shot")
+            shot("ending")
+        end
+        return
+    end
     if phase == 1 then
         if elapsed >= 5 then shot("opening") end
         if elapsed >= 16 then shot("muster") end
