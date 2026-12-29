@@ -1,0 +1,123 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RoomState } from '@within-reason/shared';
+import { ModOptionsPanel } from '../src/components/ModOptionsPanel.js';
+import { collectAllText, createFakeDom, findNodes } from './fakeDom.js';
+
+const dust = 'zzz_column_marshal';
+const order = 'zzz_votive_commander';
+const shared = 'zzz_dust_rebel';
+const originalWindow = globalThis.window;
+const originalDocument = globalThis.document;
+
+afterEach(() => {
+  vi.useRealTimers();
+  globalThis.window = originalWindow;
+  globalThis.document = originalDocument;
+});
+
+function setup() {
+  vi.useFakeTimers();
+  const { root, body } = createFakeDom();
+  const update = vi.fn();
+  const panel = new ModOptionsPanel(root, {
+    onSetModOptions: () => {}, onUpdateCustomConfig: update,
+  });
+  panel.setCustomUnitsCatalog([dust, order, shared].map(id => ({
+    id, name: id, kind: 'unit', description: id,
+  })));
+  function render(enabledCustomUnits: string[], canEdit = true, roomId = 'room') {
+    const state: RoomState = {
+      mode: 'custom', roomId, title: 'Test', createdAt: '', hasPasscode: false,
+      replay: null, targetFrame: 0, maxAIsPerWorker: 24, slots: [], members: [], matchStatus: 'IDLE',
+      customLobby: {
+        title: 'Test', engineVersion: '2026', gameType: 'BAR', mapName: 'Test',
+        startPosType: 2, allyTeams: [], startBoxPresetIndex: null, modOptions: {},
+        mapOptions: {}, enabledCustomUnits,
+      },
+    };
+    panel.render(state, canEdit);
+  }
+  const button = (id: string) =>
+    findNodes(root, n => n.getAttribute('id') === 'extra-faction-' + id)[0];
+  return { panel, root, body, render, button, update };
+}
+
+describe('Extra faction switches', () => {
+  it('shows each change immediately and preserves the latest choice through intermediate echoes', () => {
+    const { root, render, button, update } = setup();
+    render([shared]);
+    expect(findNodes(root, n => n.className.includes('extra-factions-hint'))).toHaveLength(0);
+    expect(button(dust).getAttribute('data-state')).toBe('Off');
+    button(dust).click();
+    expect(button(dust).getAttribute('aria-pressed')).toBe('true');
+    expect(button(dust).getAttribute('data-state')).toBe('On');
+    expect(collectAllText(root)).toContain('Saving…');
+    button(order).click();
+    button(dust).click();
+    expect(update.mock.calls.map(([patch]) => patch.enabledCustomUnits)).toEqual([
+      [shared, dust], [shared, dust, order], [shared, order],
+    ]);
+    for (const ids of [[shared], [dust, shared], [order, shared, dust]]) {
+      render(ids);
+      expect(button(dust).getAttribute('aria-pressed')).toBe('false');
+      expect(button(order).getAttribute('aria-pressed')).toBe('true');
+      expect(collectAllText(root)).toContain('Saving…');
+    }
+    render([shared, order]);
+    expect(collectAllText(root)).not.toContain('Saving…');
+    expect(vi.getTimerCount()).toBe(0);
+    render([]);
+    expect(button(order).getAttribute('data-state')).toBe('Off');
+  });
+
+  it('keeps a rapid reversal across a catalog refresh and both room echoes', () => {
+    const { panel, root, render, button } = setup();
+    render([]);
+    button(order).click();
+    button(order).click();
+    panel.setPresets([]);
+    render([order]);
+    expect(button(order).getAttribute('data-state')).toBe('Off');
+    expect(collectAllText(root)).toContain('Saving…');
+    render([]);
+    expect(collectAllText(root)).not.toContain('Saving…');
+  });
+
+  it('retains pending factions and shared-unit edits when switching between the two controls', () => {
+    const { root, body, render, button, update } = setup();
+    render([shared]);
+    button(dust).click();
+    findNodes(root, n => n.className.includes('cu-manage-btn'))[0].click();
+    findNodes(body, n => n.className.includes('cu-clear-all-btn'))[0].click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [dust] });
+    findNodes(body, n => n.className.includes('cu-modal-done-btn'))[0].click();
+    button(order).click();
+    expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [dust, order] });
+  });
+
+  it('rolls back on rejection, timeout, loss of edit access or leaving the room', () => {
+    const { panel, root, render, button, update } = setup();
+    render([order]);
+    button(dust).click();
+    panel.rollbackPendingUnits();
+    expect(button(dust).getAttribute('data-state')).toBe('Off');
+    expect(button(order).getAttribute('data-state')).toBe('On');
+    button(order).click();
+    vi.runAllTimers();
+    expect(button(order).getAttribute('data-state')).toBe('On');
+    button(dust).click();
+    render([order], false);
+    expect(button(dust).getAttribute('disabled')).toBe('');
+    expect(button(dust).getAttribute('data-state')).toBe('Off');
+    button(dust).click();
+    expect(update).toHaveBeenCalledTimes(3);
+    render([order]);
+    button(dust).click();
+    render([order], true, 'different-room');
+    expect(button(dust).getAttribute('data-state')).toBe('Off');
+    expect(collectAllText(root)).not.toContain('Saving…');
+    button(dust).click();
+    panel.destroy();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

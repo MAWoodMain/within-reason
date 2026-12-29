@@ -702,12 +702,7 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     expect(button('Dust Column').getAttribute('disabled')).toBe('');
   });
 
-  it.each([
-    { enabled: [], extras: [] },
-    { enabled: ['zzz_column_marshal'], extras: ['Dust Column'] },
-    { enabled: ['zzz_votive_commander'], extras: ['The Order of the Last Toll'] },
-    { enabled: ['zzz_votive_commander', 'zzz_column_marshal'], extras: ['Dust Column', 'The Order of the Last Toll'] },
-  ])('offers only enabled factions to the seated player with $enabled', ({ enabled, extras }) => {
+  function makeFactionRoster(enabled: string[]) {
     const { root } = createFakeDom();
     const state = makeCustomRoomState([], enabled, { experimentallegionfaction: '1' });
     const choose = vi.fn();
@@ -719,30 +714,50 @@ describe('ModOptionsPanel Custom Units Bar & Functional Modal', () => {
     state.slots = [{
       playerNum: 0, originalName: 'Guest', teamId: 0, allyTeamId: 0, originalStatus: 'active',
       lastCommandFrame: null, mode: 'human', claimedByMemberId: 'guest', claimedByName: 'Guest',
+      faction: 'Cortex',
+    }, {
+      playerNum: 1, originalName: 'Bot', teamId: 1, allyTeamId: 0, originalStatus: 'active',
+      lastCommandFrame: null, mode: 'ai', claimedByMemberId: null, claimedByName: null,
+      aiShortName: 'BARb', faction: 'Armada',
     }];
-    if (extras.length === 2) {
-      state.slots[0].faction = 'The Order of the Last Toll';
-      state.slots.push({
-        playerNum: 1, originalName: 'Ally', teamId: 1, allyTeamId: 0, originalStatus: 'active',
-        lastCommandFrame: null, mode: 'human', claimedByMemberId: 'ally', claimedByName: 'Ally',
-        faction: 'Dust Column',
-      });
-    }
-    board.render(state, 'guest', false);
     const pickers = () => findNodes(root, n => n.className.includes('faction-select'));
-    expect(pickers()).toHaveLength(extras.length ? 1 : 0);
-    if (!extras.length) return;
-    const picker = pickers()[0];
-    expect(picker.children.map(n => n.attrs.value)).toEqual(['Armada', 'Cortex', 'Legion', ...extras, 'Random']);
-    expect(picker.children.find(n => n.selected)?.value).toBe(state.slots[0].faction ?? 'Armada');
-    for (const faction of extras) {
-      picker.value = faction;
-      picker.dispatch('change');
-      expect(choose).toHaveBeenLastCalledWith({ playerNum: 0, faction });
+    return { root, state, board, pickers, choose };
+  }
+
+  it.each([
+    { enabled: [] },
+    { enabled: ['zzz_column_marshal'] },
+    { enabled: ['zzz_votive_commander'] },
+    { enabled: ['zzz_votive_commander', 'zzz_column_marshal'] },
+  ])('leaves standard faction selection to the game with $enabled', ({ enabled }) => {
+    const { root, state, board, pickers } = makeFactionRoster(enabled);
+    for (const isFfa of [false, true]) {
+      state.customLobby!.isFfa = isFfa;
+      board.render(state, 'guest', false);
+      expect(collectAllText(root)).toContain('Guest');
+      expect(pickers()).toHaveLength(0);
+      board.render(state, 'host', true);
+      expect(pickers()).toHaveLength(0);
+      board.render(state, 'visitor', false);
+      expect(collectAllText(root)).not.toContain('Cortex');
     }
+  });
+
+  it('keeps the Glasswake faction picker for human players only', () => {
+    const { root, state, board, pickers, choose } = makeFactionRoster([]);
+    state.customLobby!.gameMode = 'glasswake';
+    board.render(state, 'host', true);
+    expect(pickers()).toHaveLength(1);
+    board.render(state, 'guest', false);
+    const picker = pickers()[0];
+    expect(picker.children.map(n => n.attrs.value)).toEqual(['Armada', 'Cortex', 'Random']);
+    expect(picker.children.find(n => n.selected)?.value).toBe('Cortex');
+    picker.value = 'Random';
+    picker.dispatch('change');
+    expect(choose).toHaveBeenLastCalledWith({ playerNum: 0, faction: 'Random' });
     board.render(state, 'visitor', false);
     expect(pickers()).toHaveLength(0);
-    for (const slot of state.slots) expect(collectAllText(root)).toContain(slot.faction ?? 'Armada');
+    expect(collectAllText(root)).toContain('Cortex');
     board.render({ ...state, matchStatus: 'LIVE' }, 'guest', true);
     expect(pickers()).toHaveLength(0);
   });

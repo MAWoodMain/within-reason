@@ -53,6 +53,9 @@ local function press(name, stock, tier, volume)
 end
 
 press("mill", "armmakr", 1, "39 34 39")
+-- The Alms Mill also serves as the starting converter on the seabed.
+local mill = industry.zzz_votive_mill
+mill.category, mill.maxwaterdepth = "CANBEUW", 10000
 press("mint", "armmmkr", 2, "53 52 53")
 
 return industry

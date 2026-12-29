@@ -1,6 +1,6 @@
 // npm run verify:factions [-- --picker|--multiple|--roster|--sea|--air|--combat|--strategy|--duels|--focus|--opening|--solar|--grid|--classic|--ballistics|--mixed|--coast]
 // The Order of the Last Toll: --votive [--picker] [--sea], --votive --fleet|--air|--strategy|--combat|--roster|--psions,
-// --both [--picker], or --balance.
+// --both [--picker], --quick-start, --quick-sea, --quick-combined, --quick-preview, --quick-discount or --balance.
 // Comparative trials: --matchups, --openings, --pushes, --dogfights, --raids or --broadsides.
 // Air trials: --interceptors or --escort. Full matches: --campaign [--reverse] [--ajax] [--late] or --barb.
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
@@ -25,16 +25,21 @@ const barDataDir = resolveDefaultBarDataDir();
 const { engineVersion, gameType } = new ModOptionsCatalogService({ barDataDir }).resolveDefaultGameAndEngine();
 const engine = resolveEngineDir(barDataDir, engineVersion);
 const multiple = process.argv.includes('--multiple');
-const picker = process.argv.includes('--picker');
+const preview = process.argv.includes('--quick-preview');
+const discount = process.argv.includes('--quick-discount');
+const combined = process.argv.includes('--quick-combined');
+const quickSea = process.argv.includes('--quick-sea');
+const quickStart = quickSea || combined || discount || process.argv.includes('--quick-start');
+const picker = quickStart || process.argv.includes('--picker');
 const columnOnly = ['duels', 'focus', 'opening', 'solar', 'grid', 'classic', 'ballistics', 'mixed', 'coast'];
 const scenario = [...columnOnly, 'roster', 'sea', 'air', 'combat', 'strategy', 'fleet', 'psions'].find(name => process.argv.includes('--' + name));
 const args = process.argv.slice(2);
-const trial = ['matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));
+const trial = ['quick-start', 'quick-sea', 'quick-combined', 'quick-preview', 'quick-discount', 'matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));
 const pushes = trial === 'pushes';
-const both = process.argv.includes('--both') || trial === 'openings' || pushes;
+const both = quickStart || process.argv.includes('--both') || trial === 'openings' || pushes;
 const balance = process.argv.includes('--balance');
 const votive = !!trial || both || balance || process.argv.includes('--votive');
-const sea = trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
+const sea = quickSea || trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
 const campaign = trial === 'campaign';
 const match = campaign || trial === 'barb';
 const flags = campaign ? ['--campaign', '--reverse', '--ajax', '--late']
@@ -47,9 +52,11 @@ if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length
   throw new Error('Select one faction test scenario. See usage in scripts/verify-factions.mjs');
 }
 const classic = scenario === 'classic';
-const graphical = scenario === 'grid' || classic;
+const graphical = preview || scenario === 'grid' || classic;
 const observer = { focus: 'duels', solar: 'opening', classic: 'grid' }[scenario] ?? scenario;
-const observerFile = pushes ? 'verify-votive-openings.lua'
+const observerFile = preview ? 'verify-faction-quick-preview.lua'
+  : quickStart ? 'verify-faction-quick-start.lua'
+  : pushes ? 'verify-votive-openings.lua'
   : trial === 'interceptors' ? 'verify-votive-dogfights.lua'
   : trial ? `verify-votive-${trial}.lua`
   : balance ? 'verify-votive-balance.lua'
@@ -72,8 +79,8 @@ for (const name of ['AI', 'base', 'fonts', 'luaui.lua', 'cmdcolors.txt', 'ctrlpa
 }
 
 const mutatorsDirs = [path.join(root, 'mutators')];
-const unitIds = classic ? CUSTOM_FACTIONS.map(f => f.commander) : votive ? ['zzz_votive_commander'] : [];
-if (!classic && (!votive || both || (trial && !match))) unitIds.push('zzz_column_marshal');
+const unitIds = classic || quickStart ? CUSTOM_FACTIONS.map(f => f.commander) : votive ? ['zzz_votive_commander'] : [];
+if (!classic && !quickStart && (!votive || both || (trial && !match))) unitIds.push('zzz_column_marshal');
 if (multiple) {
   // Exercise two registrations in this process only. The fixture never enters the real catalog.
   const commander = 'zzz_fixture_commander';
@@ -100,6 +107,15 @@ const games = path.join(dir, 'games');
 fs.mkdirSync(games);
 fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);
 const testArchive = buildDeterministicZip([
+  ...(preview ? [{
+    path: 'luarules/gadgets/zzz_verify_position.lua',
+    data: Buffer.from(`function gadget:GetInfo() return {name="Test start position", layer=500, enabled=true} end
+if gadgetHandler:IsSyncedCode() then
+    function gadget:Initialize()
+        Spring.SetTeamStartPosition(0, 1400, Spring.GetGroundHeight(1400, 1400), 1400)
+    end
+end`),
+  }] : []),
   ...(pushes ? [{
     path: 'luarules/configs/zzz_verify_pushes.lua',
     data: fs.readFileSync(new URL('verify-column-pushes.lua', import.meta.url)),
@@ -130,9 +146,9 @@ const testArchive = buildDeterministicZip([
 fs.writeFileSync(path.join(games, 'test.sdz'), testArchive);
 
 const bot = (scenario || votive) && trial !== 'barb' ? 'ShortName=NullAI; Version=0.1;' : 'ShortName=BARb; Version=stable;';
-const first = picker || multiple ? 'Cortex' : votive ? 'The Order of the Last Toll' : 'Dust Column';
+const first = quickStart || preview ? 'Armada' : picker || multiple ? 'Cortex' : votive ? 'The Order of the Last Toll' : 'Dust Column';
 const sides = scenario || balance || (trial && !both) ? [first, match ? 'Legion' : 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
-if (both) sides.push('Dust Column');
+if (both) sides.push(quickStart ? 'Armada' : 'Dust Column');
 const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
 if (multiple) sides.push('Fixture');
 const twoPlayers = multiple || both;
@@ -155,18 +171,20 @@ if (twoPlayers) {
   socket.close();
   await once(socket, 'close');
 }
+const quickMode = discount ? 'factory_discount_only' : combined ? 'factory_discount'
+  : quickStart || preview ? 'enabled' : null;
 const script = `[GAME]{
   GameType=WR Factions Test 1;
   MapName=${sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
-  StartPosType=3;
-  ${pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
+  StartPosType=${preview ? 2 : 3};
+  ${quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=${port};
   MyPlayerName=Player;
   [PLAYER0]{Name=Player; Team=0; Spectator=0;}
   ${twoPlayers ? '[PLAYER1]{Name=Second; Team=4; Spectator=0;}' : ''}
-  [MODOPTIONS]{experimentallegionfaction=1;${match ? 'deathmode=com;fixedallies=1;' : ''}${both ? 'wr_verify_both=1;' : ''}}
+  [MODOPTIONS]{experimentallegionfaction=1;${quickMode ? 'quick_start=' + quickMode + ';quick_start_amount=normal;' : ''}${match ? 'deathmode=com;fixedallies=1;' : ''}${both ? 'wr_verify_both=1;' : ''}}
   ${teams.join('\n')}
 }`;
 async function run(profile, game) {
@@ -190,7 +208,7 @@ async function run(profile, game) {
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   const output = fs.readFileSync(log, 'utf8');
-  const errors = /(?:\bError\b.*(?:zzz_(?:wr_factions|wr_buildmenu|column|verify_grid|verify_factions|dust_|votive)|gui_factionpicker)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for|(?:missing|failed to load|could not load|not found).*zzz_votive_|zzz_votive_.*(?:missing|not found))/i;
+  const errors = /(?:\bError\b.*(?:zzz_(?:wr_faction|wr_buildmenu|column|verify_grid|verify_factions|dust_|votive)|gui_factionpicker|gui_quick_start|game_quick_start)|LuaRules.*Error in|WR_FACTIONS FAIL|Sync error for|(?:missing|failed to load|could not load|not found).*zzz_votive_|zzz_votive_.*(?:missing|not found))/i;
   for (const line of output.split('\n')) {
     if (line.includes('WR_FACTIONS ') || errors.test(line)) console.log(line);
   }

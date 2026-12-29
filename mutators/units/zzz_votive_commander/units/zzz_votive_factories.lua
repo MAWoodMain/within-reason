@@ -29,6 +29,7 @@ local function factory(name, tier, domain, size, height, health, metal, energy, 
         customparams = {
             model_author = "The Order of the Last Toll", techlevel = tier,
             unitgroup = tier == 1 and "builder" or ("buildert" .. tier),
+            quickstart_discountable = tier == 1 and true or nil,
         },
         sounds = { select = {"labsel1"}, underattack = "warning1" },
     }

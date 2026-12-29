@@ -13,6 +13,7 @@ local function factory(name, tier, domain, size, height, health, metal, energy, 
     local cp = {
         model_author = "Dust Column", techlevel = tier,
         unitgroup = tier == 1 and "builder" or ("buildert" .. tier),
+        quickstart_discountable = tier == 1 and true or nil,
     }
     local span = size * 16 - 6
     defs[id] = {

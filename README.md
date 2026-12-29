@@ -78,8 +78,8 @@ Pure-TypeScript `.sdfz` analysis powers a live **Battle Activity Chart**, **2D T
 Bring **Dust Column** and **The Order of the Last Toll** into the same Standard match alongside Armada, Cortex and optional Legion. Each has its own commander, factories and build tree.
 
 1. Choose **Create lobby → Standard**. As host or editor, open **Game Rules & ModOptions** and turn off **Tier Start**.
-2. Under **Extra factions**, enable one or both factions. Quick Start pauses until you disable all extra factions.
-3. Pick your faction on your player slot or change it in the pregame picker before spawning. Bots and **Random** use only stock factions.
+2. Under **Extra factions**, turn on one or both factions. Quick Start works with both, including the first factory discount.
+3. After launch, choose your faction in the pregame picker before pressing **Ready**. Bots and **Random** use only stock factions.
 
 | Commander | Faction | First build order |
 | :---: | :--- | :--- |
