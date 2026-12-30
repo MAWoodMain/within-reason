@@ -2,6 +2,10 @@
 
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
+## 2026-12-30 16:05 UTC — Standard leads the lobby picker
+<!-- improvement -->
+- Standard now has its own row at the top of Create Lobby. The other modes are marked experimental, and Resume Replay has its own section under Continue a game.
+
 ## 2026-12-29 15:22 UTC — Review hosted Last Toll games
 <!-- fix -->
 - Campaign reviews now recognise the replay format written by the patched game server and remove its build label from review copies.

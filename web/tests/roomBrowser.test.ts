@@ -534,6 +534,12 @@ describe('RoomBrowserView', () => {
       'Last Toll Campaign',
       'Resume Replay .sdfz',
     ]);
+    const experimental = modal.querySelectorAll('.host-experimental')[0];
+    expect(collectAllText(experimental)).toContain('Experimental modes');
+    expect(findNodes(experimental, n => n.attrs.role === 'tab')).toEqual(modeTabs.slice(1, -1));
+    expect(modeTabs[0].attrs['aria-selected']).toBe('true');
+    expect(modeTabs.at(-1)?.attrs.role).toBeUndefined();
+    expect(collectAllText(modal.querySelectorAll('.host-replay')[0])).toContain('Resume Replay');
     for (const tab of modeTabs) {
       expect(tab.querySelectorAll('.host-tab-badge')).toHaveLength(1);
     }
@@ -556,6 +562,10 @@ describe('RoomBrowserView', () => {
       expect(dom.getActiveElement()).toBe(
         findNodes(modal, (n) => n.attrs['data-host-mode-tab'] === mode)[0],
       );
+      if (mode === 'resume') {
+        expect(dom.getActiveElement()?.attrs['aria-pressed']).toBe('true');
+        expect(findNodes(modal, n => n.attrs['data-host-mode-tab'] === 'custom')[0].attrs.tabindex).toBe('0');
+      }
       const controls = findNodes(modal, (n) =>
         n.attrs.id === 'host-room-title' || n.attrs.id === 'host-passcode-input' ||
         n.attrs['aria-label'] === 'Host game type',

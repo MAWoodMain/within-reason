@@ -403,11 +403,11 @@ export class CreateRoomView {
       }
 
       const hostModeTabs = el('div', {
-        className: 'segmented-tabs host-mode-tabs',
+        className: 'host-mode-tabs',
         attrs: { role: 'tablist', 'aria-label': 'Host game type' },
       });
 
-      const allTabs: Array<{ mode: HostMode; label: string; badge: string }> = [
+      const allTabs: Array<{ mode: Exclude<HostMode, 'resume'>; label: string; badge: string }> = [
         { mode: 'custom', label: gameModeNames.standard, badge: 'RTS' },
         { mode: 'armsrace', label: gameModeNames.armsrace, badge: 'PvP / Co-op' },
         { mode: 'moba', label: `${gameModeNames.moba} (Rift)`, badge: '5v5' },
@@ -417,11 +417,10 @@ export class CreateRoomView {
         { mode: 'glasswake', label: gameModeNames.glasswake, badge: 'PvE' },
         { mode: 'scav', label: gameModeNames.scav, badge: 'PvE' },
         { mode: 'lasttoll', label: gameModeNames.lasttoll, badge: 'Campaign' },
-        { mode: 'resume', label: 'Resume Replay', badge: '.sdfz' },
       ];
 
       const tabSpecs = allTabs.filter(({ mode }) =>
-        mode === 'resume' || isHostableGameMode(mode === 'custom' ? 'standard' : mode),
+        isHostableGameMode(mode === 'custom' ? 'standard' : mode),
       );
 
       const activateHostMode = (mode: HostMode) => {
@@ -438,7 +437,13 @@ export class CreateRoomView {
           ?.focus();
       };
 
+      const experimental = el('div', {
+        className: 'segmented-tabs host-experimental',
+        attrs: { role: 'presentation' },
+      }, el('span', { className: 'host-section-label', text: 'Experimental modes' }));
+
       tabSpecs.forEach((spec, idx) => {
+        const standard = spec.mode === 'custom';
         const isSelected = this.hostMode === spec.mode;
         const btn = el(
           'button',
@@ -448,7 +453,8 @@ export class CreateRoomView {
               type: 'button',
               role: 'tab',
               'aria-selected': String(isSelected),
-              tabindex: isSelected ? '0' : '-1',
+              tabindex: isSelected || (standard && this.hostMode === 'resume') ? '0' : '-1',
+              ...(standard ? {} : { 'aria-label': `${spec.label} ${spec.badge}, experimental` }),
               'data-host-mode-tab': spec.mode,
             },
           },
@@ -470,14 +476,31 @@ export class CreateRoomView {
             activateHostMode(tabSpecs[nextIdx].mode);
           }
         });
-        hostModeTabs.append(btn);
+        (standard ? hostModeTabs : experimental).append(btn);
       });
+      hostModeTabs.append(experimental);
+
+      const resuming = this.hostMode === 'resume';
+      const resume = el(
+        'button',
+        {
+          className: `segmented-tab host-tab-resume${resuming ? ' is-active' : ''}`,
+          attrs: { type: 'button', 'data-host-mode-tab': 'resume', 'aria-pressed': String(resuming) },
+        },
+        el('span', { className: 'host-tab-label', text: 'Resume Replay' }),
+        el('span', { className: 'host-tab-badge', text: '.sdfz' }),
+      );
+      resume.addEventListener('click', () => activateHostMode('resume'));
+      const replaySection = el('section', {
+        className: 'host-replay',
+        attrs: { 'aria-label': 'Continue a game' },
+      }, el('span', { className: 'host-section-label', text: 'Continue a game' }), resume);
 
       const form = el('form', {
         className: 'stack-form',
         attrs: { 'aria-labelledby': this.headingId, novalidate: '' },
       });
-      form.append(this.buildLobbyDetails(), hostModeTabs);
+      form.append(this.buildLobbyDetails(), hostModeTabs, replaySection);
       switch (this.hostMode) {
         case 'custom':
         case 'armsrace':

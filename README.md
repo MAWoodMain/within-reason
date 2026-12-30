@@ -21,7 +21,7 @@
 </p>
 
 <p>
-  <a href="#-nine-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
+  <a href="#-eight-ways-to-play">Game Modes</a> &nbsp;•&nbsp;
   <a href="#special-features">Special Features</a> &nbsp;•&nbsp;
   <a href="docs/FIELD_GUIDE.md">Field Guide</a> &nbsp;•&nbsp;
   <a href="#custom-factions">Custom Factions</a> &nbsp;•&nbsp;
@@ -46,15 +46,15 @@
 
 ---
 
-<a id="-eight-ways-to-play"></a>
+<a id="-nine-ways-to-play"></a>
 
-## 🎮 Nine Ways to Play
+## 🎮 Eight Ways to Play
 
-Open **Create Lobby** and select a tab to see its cover art and match objective. In Tower Defense, the preview changes when you choose Classic, Skyfair or Versus.
+Open **Create Lobby** to start a **Standard** match or choose one of the **Experimental modes**. To continue a recorded match, choose **Resume Replay** under **Continue a game**. In Tower Defense, the preview changes when you choose Classic, Skyfair or Versus.
 
 | Mode | Highlights |
 | :--- | :--- |
-| **⚔️ [Custom Multiplayer Lobbies](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column, The Order of the Last Toll, The Pelagic Assembly or The Union of Independent Appliances. Choose a map, draw start zones and fill open slots with `BARb` bots. |
+| **⚔️ [Standard](#custom-multiplayer-lobby)** | Enable **[Custom Factions](#custom-factions)** to play as Dust Column, The Order of the Last Toll, The Pelagic Assembly or The Union of Independent Appliances. Choose a map, draw start zones and fill open slots with `BARb` bots. |
 | **🚀 [Arms Race](#arms-race)** | Fight other players or team up against bots. Every five minutes, all sides unlock new technology and each commander chooses a permanent bonus. |
 | **🔔 [The Forty-First Answer](#the-forty-first-answer)** | Lead the Order of the Last Toll alone or with a friend. Escort a train, cross a strait and save Mercy Basin in nine voiced story missions. |
 | **🔥 [Hell Raptors](#hell-raptors)** | Choose a [faction](#custom-factions), build up to T4 economy and defeat every queen before your last commander falls. |
@@ -62,7 +62,6 @@ Open **Create Lobby** and select a tab to see its cover art and match objective.
 | **🤖 [Scavenger Siege](#scavenger-siege)** | Choose a [faction](#custom-factions) and [starting tier](#tier-start), intercept strikes and defeat bosses. |
 | **🛡️ [Tower Defense](#-tower-defense)** | Defend five Co-op layouts, take on the clockwork floats of Skyfair or outlast your friends in 2–16 player Versus. |
 | **🏆 [Summoner's Rift MOBA (5v5)](#-summoners-rift-moba-mode)** | Choose from seven champions, build a loadout from 16 items and fight for lanes and jungle objectives with friends or bots. |
-| **⏪ [Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
 
 ---
 
@@ -72,6 +71,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 | Feature | What Within Reason adds |
 | :--- | :--- |
+| **⏪ [Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
 | **📖 [Field guide](docs/FIELD_GUIDE.md)** | Inspect models in 3D, play sounds, read faction stories and compare up to four units or buildings from the lobby browser. |
 | **🧭 [Campaign objectives](docs/ORDER_OF_THE_LAST_TOLL.md#the-forty-first-answer)** | Follow the numbered markers, share targets with your partner and check the next order as the battle changes. |
 | **🔎 [Campaign review](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#individual-campaign-review)** | Review a full censored Last Toll replay alongside stage times and player ratings, or approve an offline report for one run. |
@@ -159,7 +159,7 @@ Under **Game Rules & ModOptions → Server Presets**, choose **Save Preset**, na
 
 ### Time-Travel Replay Resume
 
-Choose **Create lobby → Resume Replay** and upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link. Find a battle on the activity chart, check the tactical minimap and use **Jump -15s** in the event feed to rewind before the action. Assign the commander slots to friends or `BARb` bots and play from that point.
+Choose **Create Lobby → Continue a game → Resume Replay** and upload a compatible `.sdfz` file or paste a `bar-rts.com/replays/<id>` link. Find a battle on the activity chart, check the tactical minimap and use **Jump -15s** in the event feed to rewind before the action. Assign the commander slots to friends or `BARb` bots and play from that point.
 
 <p align="center">
   <img src="docs/images/webui-replay-resume.png" alt="Within Reason Replay Resume Lobby with activity graph, 2D tactical minimap, and synchronized events" width="100%" />
