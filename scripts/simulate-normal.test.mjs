@@ -1,8 +1,9 @@
 // node --test scripts/simulate-normal.test.mjs
+import { counterDatabase } from './simulation/counter-db.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readArena, simulate } from './simulate-normal.mjs';
-import { campaignPairs } from './simulation/matchups.mjs';
+import { campaignPairs, validateOpening } from './simulation/matchups.mjs';
 
 const names = ['order', 'dust', 'armada', 'cortex', 'legion'];
 const formations = 'wheel foot line brawler husher flame escort armor armor_mix shock augur platoon assault lance tank_hunter heavy_mix';
@@ -118,4 +119,36 @@ test('campaign filters preserve stock controls and require explicit challenger p
     assert.deepEqual(campaignPairs(challenger, challenger), []);
   }
   assert.deepEqual(campaignPairs('union', 'pelagic'), [['union', 'pelagic']]);
+});
+
+test('replay openings only run with the observed faction, map and attack settings', () => {
+  const options = { away: 'cortex', comet: true };
+  for (const name of ['scouts', 'raiders']) {
+    validateOpening(name, options);
+    for (const change of [{ away: 'armada' }, { comet: false }, { late: true }, { flank: true }]) {
+      assert.throws(() => validateOpening(name, { ...options, ...change }), /Cortex/);
+    }
+  }
+  validateOpening(undefined, {});
+  for (const invalid of ['', 'rush', 'false']) assert.throws(() => validateOpening(invalid, options), /Cortex/);
+});
+
+test('counter database preserves zero losses and rejects stale or duplicate evidence', () => {
+  const lines = [
+    '2026.09.03 Beyond All Reason test-1234-abcdef fixture',
+    'Arena pack test.sdz',
+    ...Array.from({ length: 8 }, (_, i) => 'WR_FACTIONS counter def id=u' + i + ' metal=50 work=100'),
+    ...Array.from({ length: 144 }, (_, i) =>
+      'WR_FACTIONS counter trial seed=1 basis=metalCost gap=' + (300 + i) +
+      ' dir=1 flank=0 left=u0 right=u1 metalA=50 metalB=50 workA=100 workB=100 aliveA=1 aliveB=0 lostA=0 lostB=50 frames=30'),
+    'WR_FACTIONS PASS counters',
+  ];
+  const log = lines.join('\n');
+  const result = counterDatabase([log]);
+  assert.equal(result.trials[0].lostA, 0);
+  assert.equal(result.trials[0].result, 'left');
+  assert.throws(() => counterDatabase([log, log]), /Duplicate/);
+  assert.throws(() => counterDatabase([log, log.replace('test.sdz', 'changed.sdz')]), /Incompatible/);
+  assert.throws(() => counterDatabase([log.replace('metalA=50', 'metalA=100')]), /budget/);
+  assert.throws(() => counterDatabase([lines.slice(0, -1).join('\n')]), /Incomplete/);
 });

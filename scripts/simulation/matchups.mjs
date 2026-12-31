@@ -10,3 +10,11 @@ export function campaignPairs(home, away) {
     : factions.flatMap(left => stock.slice(stock.indexOf(left) + 1).map(right => [left, right]));
   return matrix.filter(([left, right]) => (!home || home === left) && (!away || away === right));
 }
+
+// Both recorded sequences start from the Cortex vehicle plant on Comet.
+export function validateOpening(opening, { away, comet, late, flank }) {
+  if (opening === undefined) return;
+  if (!['scouts', 'raiders'].includes(opening) || away !== 'cortex' || !comet || late || flank) {
+    throw new Error('Use --opening=scouts or --opening=raiders with Comet and Cortex away, without late or flank.');
+  }
+}

@@ -3,18 +3,20 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { campaignPairs } from './simulation/matchups.mjs';
+import { campaignPairs, validateOpening } from './simulation/matchups.mjs';
 
-const { values: { home, away, seed, comet, flank, late } } = parseArgs({
+const { values: { home, away, seed, comet, flank, late, opening } } = parseArgs({
   options: {
     home: { type: 'string' },
     away: { type: 'string' },
     seed: { type: 'string', default: '101' },
+    opening: { type: 'string' },
     comet: { type: 'boolean', default: false },
     flank: { type: 'boolean', default: false },
     late: { type: 'boolean', default: false },
   },
 });
+validateOpening(opening, { away, comet, late, flank });
 const pairs = campaignPairs(home, away);
 if (!pairs.length || !/^[1-9]\d{0,8}$/.test(seed)) {
   throw new Error('Choose union or pelagic against another faction, or dust, order, armada or cortex against a later stock faction. Use a positive seed of up to nine digits.');
@@ -26,6 +28,7 @@ for (const [left, right] of pairs) {
     console.error('Playing', left, right, reverse ? 'east' : 'west', 'seed', seed);
     const output = execFileSync(process.execPath, [
       harness, '--normal-campaign', left, right, '--seed=' + seed,
+      ...(opening ? ['--opening=' + opening] : []),
       ...(comet ? ['--comet'] : []), ...(reverse ? ['--reverse'] : []), ...(late ? ['--late'] : []), ...(flank ? ['--flank'] : []),
     ], { encoding: 'utf8' });
     const pack = /^Campaign pack (\S+)/m.exec(output)?.[1];
@@ -39,6 +42,6 @@ for (const [left, right] of pairs) {
         (teams[0].x > teams[1].x) !== reverse || ![left, right, 'draw', 'timeout'].includes(result)) {
       throw new Error('Invalid ground campaign result\n' + output);
     }
-    console.log(JSON.stringify({ pack, seed: +seed, reverse, comet, late, flank, teams, time: +time, contact: +contact, result }));
+    console.log(JSON.stringify({ pack, seed: +seed, reverse, comet, late, flank, opening, teams, time: +time, contact: +contact, result }));
   }
 }

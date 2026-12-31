@@ -1,5 +1,5 @@
 -- Recoil Standard, one real commander per side. No spawning, economy overrides,
--- direct damage or scoring wins from material. Both sides run the same orders.
+-- direct damage or scoring wins from material. Optional Cortex openings use replay-derived production orders.
 function gadget:GetInfo()
     return {name = "Standard ground campaign", layer = 500, enabled = true}
 end
@@ -26,6 +26,12 @@ local roster = {
     armada = {"armcom", "armmex", "armsolar", "armvp", "armfav", "armstump"},
     cortex = {"corcom", "cormex", "corsolar", "corvp", "corfav", "corraid"},
     legion = {"legcom", "legmex", "legsolar", "legvp", "legscout", "leggat"},
+}
+-- First vehicles from two Comet games. After this prefix the plant
+-- continues producing Incisors. Constructors expand or assist production.
+local openings = {
+    scouts = {"corfav","corfav","corcv","corfav","corfav","corcv","corfav","corfav","corfav","corfav"},
+    raiders = {"corgator","corcv","corgator","corgator","corgator","corcv","corgator","corgator"},
 }
 local sides, contact, done = {}
 local order = Spring.GiveOrderToUnit
@@ -61,6 +67,11 @@ local function start(team, name)
     local dir = x < Game.mapSizeX / 2 and 1 or -1
     local s = {name=name, team=team, com=com, x=x, z=z, dir=dir, army={}, count=0, losses=0,
         plant=plant, scout=scout, tank=tank, metal=0}
+    if team == 1 and config.opening then
+        s.opening = openings[config.opening]
+        s.tank = "corgator"
+        s.expansion = {}
+    end
     sides[team] = s
     local function build(unit, dx, dz)
         local def = UnitDefNames[unit]
@@ -92,6 +103,27 @@ local function start(team, name)
             log("mex team=%d dx=%d dz=%d",team,m.dx,m.dz)
             build(mex,m.dx,m.dz)
         end
+        if s.opening then
+            extract(1)
+            extract(2)
+            build(solar,-208,-272)
+            build("corllt",-208,-176)
+            extract(3)
+            build(solar,288,256)
+            build(plant,272,96)
+            build(solar,192,256)
+            build("corrad",224,-16)
+            build(solar,96,256)
+            build(solar,96,160)
+            build(solar,96,64)
+            for i=4,5 do
+                local m = assert(spots[i], "missing expansion spot")
+                local p = position(x + dir*m.dx, z + dir*m.dz)
+                p[4] = dir == 1 and 1 or 3
+                s.expansion[#s.expansion+1] = p
+            end
+            return
+        end
         extract(1)
         build(solar,-112,-112)
         extract(2)
@@ -122,7 +154,22 @@ function gadget:UnitFinished(id, defID, team)
     local s = sides[team]
     if not s then return end
     local def = UnitDefs[defID]
-    if def.name == s.plant then
+    if config.opening and def.name == roster[s.name][2] then
+        s.extractors = (s.extractors or 0) + 1
+    end
+    if s.opening and (def.name == "cormex" or def.name == "corcv" or def.name == s.scout or def.name == s.tank) then
+        log("opening unit=%s t=%.1f", def.name, Spring.GetGameFrame()/fps)
+    end
+    if s.opening and def.name == "corcv" then
+        local mex = UnitDefNames.cormex.id
+        for _,p in ipairs(s.expansion) do
+            if Spring.TestBuildOrder(mex, unpack(p)) > 0 then
+                order(id, -mex, p, {"shift"})
+            end
+        end
+        s.expansion = {}
+        if s.factory then order(id, CMD.GUARD, {s.factory}, {"shift"}) end
+    elseif def.name == s.plant then
         s.factory, s.start = id, Spring.GetGameFrame()/fps
     elseif def.name == s.scout or def.name == s.tank then
         s.count = s.count+1
@@ -161,12 +208,20 @@ local function advance(s, enemy, time)
         local scout = UnitDefNames[s.scout].id
         local tank = UnitDefNames[s.tank].id
         assert(Spring.FindUnitCmdDesc(s.factory,-scout) and Spring.FindUnitCmdDesc(s.factory,-tank), s.plant)
-        if not config.flank then order(s.factory, -scout, {}, {}) end
+        local prefix = s.opening or (config.flank and {} or {s.scout})
+        for _,name in ipairs(prefix) do
+            local cmd = -UnitDefNames[name].id
+            assert(Spring.FindUnitCmdDesc(s.factory,cmd), name)
+            order(s.factory, cmd, {}, {})
+        end
         -- Shift adds five at a time. Queue more than the commander can assist.
         for i=1,50 do order(s.factory, -tank, {}, {"shift"}) end
         -- Map restrictions can silently reject orders even with a visible button.
-        local queue = Spring.GetFactoryCommands(s.factory, 2)
-        local nextTank = queue[config.flank and 1 or 2]
+        local queue = Spring.GetFactoryCommands(s.factory, #prefix+1)
+        for i,name in ipairs(prefix) do
+            assert(queue[i] and queue[i].id == -UnitDefNames[name].id, "factory rejected " .. name)
+        end
+        local nextTank = queue[#prefix+1]
         assert(nextTank and nextTank.id == -tank, "factory rejected " .. s.tank)
         order(s.com, CMD.GUARD, {s.factory}, {"shift"})
     end
@@ -176,7 +231,10 @@ local function advance(s, enemy, time)
     local state = Spring.GetUnitLosState(enemy.com, s.team, false)
     local visible = state and state.los
     for id,u in pairs(s.army) do
-        if launch and not u.sent then
+        -- Send scouts as soon as they roll out. Raiders assemble in pairs.
+        local dispatch = launch or (s.opening and (config.opening == "scouts" or s.count % 2 == 0))
+        if config.peace and time < 360 then dispatch = false end
+        if dispatch and not u.sent then
             u.sent = true
             if config.flank then
                 -- Rotate the route with the spawn. Each wave skirts the
@@ -194,12 +252,17 @@ local function advance(s, enemy, time)
         elseif u.sent then
             if visible and not u.focus then
                 order(id,CMD.ATTACK,{enemy.com},{})
-            elseif not visible and ((launch and not config.flank) or u.focus or not Spring.GetUnitCurrentCommand(id)) then
+            elseif not visible and ((dispatch and not config.flank and (not s.opening or not u.ordered)) or u.focus or not Spring.GetUnitCurrentCommand(id)) then
                 -- The only known objective outside LOS is the fixed public spawn.
                 order(id,CMD.FIGHT,position(Game.mapSizeX-s.x,enemy.z+u.lane*48),{})
+                u.ordered = true
             end
             u.focus = visible
         end
+    end
+    if config.opening and (time == 180 or time == 360) then
+        local _,_,_,income = Spring.GetTeamResources(s.team,"metal")
+        log("checkpoint t=%d team=%d mex=%d built=%d losses=%d income=%.1f",time,s.team,s.extractors or 0,s.count,s.losses,income)
     end
     if launch then
         local _,_,_,income = Spring.GetTeamResources(s.team,"metal")

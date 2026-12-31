@@ -8,14 +8,16 @@
 // Append --pelagic to a deployment, Quick Start, grid or classic check to select The Harbourmaster.
 // Union production: --union [--picker|--classic|--grid]. Combat: --union --special [--sea].
 // Append --union to --starts or --quick-* for a Union / Dust pairing.
-// All-pairs combat: --normal-arena [--union] [--pelagic] [--seed=N].
-// Ground matches: --normal-campaign <home> <away> (dust, order, union, pelagic, armada, cortex, legion) [--reverse] [--late] [--flank] [--comet] [--seed=N].
+// All-pairs combat: --normal-arena [--counters] [--union] [--pelagic] [--seed=N].
+// Ground matches: --normal-campaign <home> <away> (dust, order, union, pelagic, armada, cortex, legion) [--reverse] [--late] [--flank] [--comet] [--opening=scouts|raiders [--peace]] [--seed=N].
+// Ravaged Remake: --normal-campaign <defender> <attacker> --flea [--reverse] [--peace] [--adaptive] [--no-tower] [--knowledge=unfamiliar|informed|experienced] [--seed=N].
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
+import { validateOpening } from './simulation/matchups.mjs';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -49,6 +51,7 @@ const scenario = [...columnOnly, 'roster', 'sea', 'air', 'combat', 'strategy', '
 const args = process.argv.slice(2);
 const arena = args[0] === '--normal-arena';
 const normal = args[0] === '--normal-campaign';
+const opening = args.find(arg => arg.startsWith('--opening='))?.slice('--opening='.length);
 const pelagic = args.includes('--pelagic');
 const mechanics = pelagic && args.length === 1;
 const naval = ['--pelagic-naval', '--pelagic-coast'].includes(args[0]);
@@ -59,6 +62,17 @@ const menus = scenario === 'grid' || scenario === 'classic';
 const production = union && !special && !deployment && !quickStart && !preview && !normal && !arena && !menus;
 const factions = {union: 'The Union of Independent Appliances', pelagic: 'The Pelagic Assembly', dust: 'Dust Column', order: 'The Order of the Last Toll', armada: 'Armada', cortex: 'Cortex', legion: 'Legion'};
 const [home, away] = normal ? args.splice(1, 2) : [];
+validateOpening(opening, { away, comet: args.includes('--comet'), late: args.includes('--late'), flank: args.includes('--flank') });
+const flea = normal && args.includes('--flea');
+const knowledge = args.find(arg => arg.startsWith('--knowledge='))?.slice('--knowledge='.length);
+if (knowledge !== undefined && (!flea || home !== 'armada' || away !== 'dust' ||
+    !['unfamiliar', 'informed', 'experienced'].includes(knowledge))) {
+  throw new Error('Knowledge trials use --normal-campaign armada dust --flea with a supported familiarity level.');
+}
+if (flea && (!['armada', 'dust'].includes(away) || (!knowledge && !['dust', 'cortex'].includes(home)) ||
+    opening || ['--comet', '--late', '--flank'].some(arg => args.includes(arg)))) {
+  throw new Error('Flea trials require Cortex or Dust defending against Armada or Dust on Ravaged Remake.');
+}
 const seed = normal || arena || naval ? args.find(arg => arg.startsWith('--seed='))?.slice(7) ?? '1' : undefined;
 if (normal && (!Object.hasOwn(factions, home) || home === away || !Object.hasOwn(factions, away) ||
     !/^[1-9]\d{0,8}$/.test(seed))) throw new Error('Invalid ground match sides or seed');
@@ -80,6 +94,10 @@ const flags = special && union ? ['--union', '--special', '--sea']
   : campaign ? ['--campaign', '--reverse', '--ajax', '--late']
   : trial ? ['--' + trial]
   : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
+if (arena && !union && !pelagic) flags.push('--counters');
+if (knowledge) flags.push('--knowledge=' + knowledge);
+if (flea) flags.push('--flea', '--peace', '--adaptive', '--no-tower');
+if (normal && opening) flags.push('--opening=' + opening, '--peace');
 if (mechanics) flags.push('--pelagic');
 if (deployment || quickStart || preview || arena || menus) flags.push('--pelagic', '--union');
 if (union && pelagic && !arena) throw new Error('Select one starting faction');
@@ -100,7 +118,9 @@ const observerFile = mechanics ? 'verify-pelagic.lua'
   : deployment ? 'verify-faction-starts.lua'
   : preview ? 'verify-faction-quick-preview.lua'
   : quickStart ? 'verify-faction-quick-start.lua'
+  : arena && args.includes('--counters') ? 'verify-counters.lua'
   : arena ? 'verify-votive-matchups.lua'
+  : flea ? 'verify-flea.lua'
   : normal ? 'normal-campaign.lua'
   : pushes ? 'verify-votive-openings.lua'
   : trial === 'interceptors' ? 'verify-votive-dogfights.lua'
@@ -113,7 +133,7 @@ const observerFile = mechanics ? 'verify-pelagic.lua'
 console.log(engineVersion, gameType, dir, observerFile, process.argv.slice(2).join(' '));
 
 const comet = normal && args.includes('--comet');
-const archive = comet ? 'comet_catcher_remake_1.8.sd7' : sea ? 'supreme_isthmus_v2.1.sd7' : 'full_metal_plate_1.7.sd7';
+const archive = flea ? 'ravaged_remake_v1.2.sd7' : comet ? 'comet_catcher_remake_1.8.sd7' : sea ? 'supreme_isthmus_v2.1.sd7' : 'full_metal_plate_1.7.sd7';
 fs.mkdirSync(path.join(dir, 'maps'));
 fs.copyFileSync(path.join(barDataDir, 'maps', archive), path.join(dir, 'maps', archive));
 for (const name of ['packages', 'pool']) {
@@ -166,6 +186,18 @@ if (arena) console.log('Arena pack', built.spec.fileName);
 const games = path.join(dir, 'games');
 fs.mkdirSync(games);
 fs.writeFileSync(path.join(games, built.spec.fileName), built.buffer);
+function campaignConfig() {
+  // Both optional strings have been checked against a fixed vocabulary.
+  const fields = [
+    `home="${home}"`, `away="${away}"`, `comet=${comet}`,
+    ...['flank', 'late', 'peace', 'adaptive'].map(key => `${key}=${args.includes('--' + key)}`),
+    `noTower=${args.includes('--no-tower')}`,
+  ];
+  if (opening) fields.push(`opening="${opening}"`);
+  if (knowledge) fields.push(`knowledge="${knowledge}"`);
+  return Buffer.from(`return {${fields.join(',')}}`);
+}
+
 const testArchive = buildDeterministicZip([
   ...(preview ? [{
     path: 'luarules/gadgets/zzz_verify_position.lua',
@@ -185,7 +217,7 @@ end`),
   }] : []),
   ...(normal ? [{
     path: 'luarules/configs/zzz_normal_campaign.lua',
-    data: Buffer.from(`return {comet=${comet},home="${home}",away="${away}",flank=${args.includes('--flank')},late=${args.includes('--late')}}`),
+    data: campaignConfig(),
   }] : []),
   ...(campaign ? [{
     path: 'luarules/configs/zzz_verify_campaign.lua', data: Buffer.from(`return {ajax=${args.includes('--ajax')},late=${args.includes('--late')}}`),
@@ -223,7 +255,7 @@ if (both) sides.push(quickStart ? 'Armada' : 'Dust Column');
 const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
 if (multiple) sides.push('Fixture');
 const twoPlayers = multiple || both;
-const matchStarts = comet ? [[1040,2608], [7152,3536]] : normal && !args.includes('--late') ? [[4096, 6144], [8192, 6144]] : [[2048, 6144], [10240, 6144]];
+const matchStarts = flea ? [[816,4416], [4304,704]] : comet ? [[1040,2608], [7152,3536]] : normal && !args.includes('--late') ? [[4096, 6144], [8192, 6144]] : [[2048, 6144], [10240, 6144]];
 if (args.includes('--reverse')) matchStarts.reverse();
 const teams = sides.map((side, i) => {
   const [x, z] = match ? matchStarts[i] : starts[sides.length === 2 && i ? 2 : i];
@@ -278,7 +310,7 @@ function deploymentScript() {
 const menuResources = menus && union ? 'startenergy=6000;startenergystorage=6000;' : '';
 const script = deployment ? deploymentScript() : `[GAME]{
   GameType=WR Factions Test 1;
-  MapName=${comet ? 'Comet Catcher Remake 1.8' : sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
+  MapName=${flea ? 'Ravaged Remake v1.2' : comet ? 'Comet Catcher Remake 1.8' : sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=${preview ? 2 : 3};
   ${normal || arena || naval ? 'FixedRNGSeed=' + seed + ';' : mechanics || airTrial || quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;
