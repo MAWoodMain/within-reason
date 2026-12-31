@@ -16,7 +16,7 @@ export async function resolveGrant(req: Request) {
     { cookie:'within_reason_account='+encodeURIComponent(parseCookies(req.headers.cookie).get('within_reason_account') ?? '') };
   let result;
   try {
-    result = await fetch('http://127.0.0.1:18453/api/monitor-access',{headers,redirect:'error',signal:AbortSignal.timeout(1800)});
+    result = await fetch('http://127.0.0.1:18453/api/monitor-access',{headers,redirect:'manual',signal:AbortSignal.timeout(1800)});
   } catch {
     // Never serve a cached grant following an explicit authentication rejection.
     if (req.method !== 'GET') return;
@@ -45,7 +45,7 @@ export function monitorApp(store: MonitorStore, auth = resolveGrant) {
     const grant = await auth(req);
     if (!grant || grant.expires <= Date.now()) return res.sendStatus(401);
     const writable = !grant.offline && grant.scopes.includes('monitor.manage');
-    const required = req.path === '/status' ? ['health.read','history.read'] : ['events.read'];
+    const required = /^\/status\/?$/i.test(req.path) ? ['health.read','history.read'] : ['events.read'];
     if (write ? !writable : !required.every(scope => grant.scopes.includes(scope))) return res.sendStatus(403);
     res.locals.actor = grant.actor;
     res.locals.writable = writable;

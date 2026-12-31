@@ -63,3 +63,7 @@ npm test
 The root test command builds shared and server code before Vitest runs. [Desktop](DESKTOP.md#build-and-run-the-beta) has a separate lockfile. Run Go tests from [launcher](../launcher/) with `go test ./...`. [Engine checks](../scripts/README.md) use local BAR content read-only and isolated worktree directories under `.test-sandbox/`. See [repository safety rules](../AGENTS.md#standing-safety-rules) and the relevant mode guide.
 
 The historical analyzer and resume benchmarks are optional. They only run with the matching, approved test fixture at `.test-sandbox/fixtures/kings_assault_2026.09.03.sdfz`. Keep personal recordings outside this directory. Multi-lobby verification also discovers replay fixtures here.
+
+## Independent service health
+
+See [diagnostics](MONITOR.md) for outage access, service history, incident timelines and controller installation.

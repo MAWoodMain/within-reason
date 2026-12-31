@@ -19,3 +19,7 @@ Rebuild the pinned controller from deploy/releases when upgrading this capabilit
 With prewarming enabled, a standby-capable image loads the server modules and validates launch configuration in an isolated Compose run container. Only after readiness and the old lobby's admission lock does the controller stop the old process and promote the standby under the stable lobby name. Database opening, session recovery and port binding happen during promotion. Expect a short WebSocket reconnect. The gateway and game workers stay up. Older images use the regular fenced replacement. Use the controller for updates. Running Compose up on the entire project can conflict with the promoted one-off container.
 
 When automatic recovery is enabled the controller restarts persistently unhealthy gateway, frontend, replay or lobby services outside deployments after a minute. Lobby recovery requires waiting room persistence. Game workers remain under the separate lease-aware scaler. Inspect repeated failures and disable recovery before host maintenance.
+
+## Independent service health
+
+See [diagnostics](MONITOR.md) for outage access, service history, incident timelines and controller installation.

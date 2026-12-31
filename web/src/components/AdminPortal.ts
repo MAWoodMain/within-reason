@@ -1,3 +1,4 @@
+import { Diagnostics } from '../features/admin/Diagnostics.js';
 import { Agents } from '../features/admin/Agents.js';
 import { ResiliencePanel } from '../features/admin/ResiliencePanel.js';
 import { pages, adminLocation, adminPath } from '../features/admin/navigation.js';
@@ -78,11 +79,11 @@ export class AdminPortal {
 
   private versionPanel?: HTMLElement;
   private accountsEnabled = false;
-  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | InfrastructurePanel | ResiliencePanel | Agents;
+  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | InfrastructurePanel | ResiliencePanel | Agents | Diagnostics;
   private tab = 'matches';
 
   private record(tab: string, item = '', replace = false) {
-    const url = adminPath(tab, item, tab === 'matches' ? this.archive.search() : '');
+    const url = adminPath(tab, item, tab === 'matches' ? this.archive.search() : replace && ['logs','incidents'].includes(tab) ? (window.location.search?.slice(1) ?? '') : '');
     const loc = window.location;
     if (!loc || loc.pathname + loc.search + loc.hash === url) return;
     if (replace) window.history.replaceState(null, '', url);
@@ -113,11 +114,14 @@ export class AdminPortal {
     this.detail.reset();
     this.archive.pendingDeleteMatchId = null;
     this.tab = tab;
-    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel) this.metricsView.destroy();
+    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics) this.metricsView.destroy();
     this.metricsView = undefined;
     if (tab === 'infrastructure' || tab === 'releases') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new InfrastructurePanel(() => this.expireSession(), tab);
+    } else if (['diagnostics','logs','incidents'].includes(tab)) {
+      this.live.clearLiveRoomsTimer();
+      this.metricsView = new Diagnostics(tab, player);
     } else if (tab === 'monitoring' || tab === 'backups') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new ResiliencePanel(() => this.expireSession(), tab);
@@ -165,7 +169,10 @@ export class AdminPortal {
     this.render();
 
     try {
-      const status = await fetchAdminAuthStatus();
+      const independent = ['diagnostics','logs','incidents'].includes(adminLocation(window.location).tab);
+      const status = independent && await fetch('/api/v1/monitor/session', { cache:'no-store' })
+        .then(async res => res.ok && (await res.json()).authenticated === true).catch(() => false)
+        ? { configured:true, authenticated:true, accountsEnabled:true } : await fetchAdminAuthStatus();
       if (this.destroyed) return;
       this.accountsEnabled = !!status.accountsEnabled;
       this.configured = status.configured;
@@ -258,7 +265,7 @@ export class AdminPortal {
     this.live.reset();
     this.detail.reset();
     this.archive.reset();
-    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel) this.metricsView.destroy();
+    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics) this.metricsView.destroy();
     this.metricsView = undefined;
     this.tab = 'matches';
     this.storageStats = null;

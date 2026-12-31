@@ -11,6 +11,9 @@ const help = `Within Reason CLI · v1
   wr auth status | wr auth logout
   wr rooms | presets | presets create FILE.json
   wr status | workers | history | releases | matches MODE
+  wr monitor | monitor set --revision N [--cpu N] [--memory N] [--disk N] [--days N] [--delay SECONDS]
+  wr logs [--service ROLE] [--level LEVEL] [--search TEXT] [--before ID]
+  wr incidents | incidents ID [--before EVENT] | incidents ack ID
   wr scale SPARE --revision N
   wr deploy SHA --revision N | rollback SHA --revision N
 Use --json for machine output. Login instructions go to stderr.
@@ -38,8 +41,8 @@ function origin(input) {
   }
   return u.origin;
 }
-async function request(site, path, body, token) {
-  const response = await fetch(site + '/api/v1/agents/' + path, {
+async function request(site, path, body, token, namespace = 'agents') {
+  const response = await fetch(site + '/api/v1/' + namespace + '/' + path, {
     method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(15000),
     headers: { ...(token && {Authorization: 'Bearer ' + token}), 'Content-Type':'application/json' },
     body: body && JSON.stringify(body),
@@ -105,6 +108,34 @@ async function main() {
   try { config = JSON.parse(read(file)); } catch { throw Error('Invalid session file.'); }
   const site = origin(config.site);
   const send = (path,body)=>request(site,path,body,config.token);
+  const monitor = (path, body) => request(site,path,body,config.token,'monitor');
+  if (cmd === 'monitor') {
+    if (!args.length) return monitor('status');
+    if (args.shift() !== 'set') throw Error(help);
+    const revision = flag('--revision', true);
+    const changes = {};
+    for (const key of ['cpu','disk','memory','days','delay']) {
+      const value = flag('--'+key,true);
+      if (value === undefined) continue;
+      if (!/^\d+$/.test(value)) throw Error(help);
+      changes[key] = Number(value);
+    }
+    if (args.length || !/^\d+$/.test(revision) || !Object.keys(changes).length) throw Error(help);
+    const {policy} = await monitor('status');
+    return monitor('settings',{revision:Number(revision),policy:{...policy,...changes}});
+  }
+  if (cmd === 'logs' || cmd === 'incidents') {
+    const query = new URLSearchParams();
+    for (const key of cmd === 'logs' ? ['service','level','search','before'] : ['before']) {
+      const value = flag('--'+key,true);
+      if (value !== undefined) query.set(key==='search'?'q':key,value);
+    }
+    if (cmd === 'incidents' && args.length===2 && args[0]==='ack' && /^\d+$/.test(args[1]) && !query.size)
+      return monitor('incidents/'+args[1]+'/ack',{});
+    if (cmd === 'incidents' && args.length===1 && /^\d+$/.test(args[0])) return monitor('incidents/'+args[0]+'?'+query);
+    if (args.length || (cmd === 'incidents' && query.size)) throw Error(help);
+    return monitor(cmd+'?'+query);
+  }
   if (cmd === 'logout' && !args.length) {
     try { await send('logout',{}); } catch (e) { if (!e.message.startsWith('Session expired')) throw e; }
     unlinkSync(file);

@@ -92,7 +92,10 @@ export class MonitorStore {
       }
       // Losing the collector must not mark existing service failures recovered.
       const observable = (service: string, reason: string) => {
-        if (reason === 'Service unavailable' || reason === 'Release failed') return s.collector;
+        if (reason === 'Service unavailable') return s.collector && s.rows.some(row => row.role === service);
+        if (reason === 'Release failed') return s.collector;
+        if (reason === 'Operations sample stale') return !!app;
+        if (service === 'host') return s[reason.split(' ')[0] as 'cpu'|'memory'|'disk'] != null;
         if (['Occupied worker offline','Heartbeat overdue','Backup overdue or invalid'].includes(reason)) return !!app;
         return true;
       };
@@ -119,9 +122,11 @@ export class MonitorStore {
     this.last = s;
   }
   status() {
+    const first = Number(this.db.prepare('SELECT min(at) AS first FROM samples').get()?.first);
+    const span = (this.last?.at ?? first) - first;
     const samples = this.db.prepare(`SELECT max(at) at, max(data->>'cpu') cpu, max(data->>'memory') memory,
       max(data->>'disk') disk, max(data->>'rx') rx, max(data->>'tx') tx FROM samples GROUP BY samples.at / ? ORDER BY at`)
-      .all(this.policy.days * 600000);
+      .all(Math.max(1, Math.ceil(span / 1440000)) * 10000);
     return { latest: this.last ?? null, samples, revision: this.revision, policy: this.policy,
       open: this.db.prepare('SELECT count(*) n FROM incidents WHERE closed IS NULL').get()?.n };
   }

@@ -12,6 +12,8 @@ Run `wr auth login` on a configured machine. For a new installation use Node.js 
 
 ### Commands
 
+Use [independent diagnostics](MONITOR.md) with `wr monitor`, `wr logs` and `wr incidents`. Administrators must explicitly approve `monitor.manage` at pairing to change thresholds or acknowledge incidents. Existing grants remain unchanged.
+
 - `wr rooms`, `wr presets` and, with explicit host approval, `wr presets create FILE.json`.
 - `wr status`, `wr workers`, `wr history`, `wr releases` and `wr matches td` for authorised operational and aggregate data.
 - `wr scale 1 --revision N` uses the revision returned by status. For optional release actions use `wr deploy SHA --revision N` or `wr rollback SHA --revision N` with the release revision.

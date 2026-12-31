@@ -46,6 +46,8 @@ it('does not treat loss of telemetry as recovery and rejects stale policy writes
     store.record(s);
     store.record({...s,at:s.at+1000,collector:false,rows:[]});
     expect(store.status().open).toBe(2);
+    store.record({...s,at:s.at+1500,rows:[]});
+    expect(store.status().open).toBe(1);
     store.record(sample(s.at+2000));
     expect(store.status().open).toBe(0);
   } finally { store.close(); }
@@ -80,6 +82,7 @@ it('serves independent timelines and denies writes with cached or read-only acce
       body:JSON.stringify({revision:0,policy:store.status().policy})});
     expect((await fetch(url+'incidents')).status).toBe(200);
     expect((await fetch(url+'status')).status).toBe(403);
+    expect((await fetch(url+'STATUS/')).status).toBe(403);
     expect((await write()).status).toBe(403);
     grant.scopes.push('monitor.manage');
     grant.offline=true;

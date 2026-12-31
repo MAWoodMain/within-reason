@@ -41,3 +41,5 @@ snapshots. Use the Cortex mirror to check stock timings before comparing Dust qu
 attacks. [route-pairs.mjs](simulation/route-pairs.mjs) checks and compares complete
 mirrored Dust matrices. [ravaged-routes.mjs](simulation/ravaged-routes.mjs) summarizes
 observed midline crossings in the private replay evidence.
+
+See [diagnostics](../docs/MONITOR.md) for wr monitor, logs and incidents.

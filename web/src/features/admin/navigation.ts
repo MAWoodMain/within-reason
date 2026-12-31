@@ -7,6 +7,9 @@ export const pages = [
   ['infrastructure', 'Game servers', 'Operations', 'Capacity, worker scaling and lobby timers'],
   ['releases', 'Deployments', 'Operations', 'Service health, releases and rollback'],
   ['monitoring', 'Monitoring', 'Operations', 'Resource history, alerts and thresholds'],
+  ['diagnostics', 'Service health', 'Operations', 'Independent probes, container health and thresholds'],
+  ['logs', 'Service logs', 'Operations', 'Search sanitised service events'],
+  ['incidents', 'Incidents', 'Operations', 'Investigate failures and recovery timelines'],
   ['backups', 'Backups & recovery', 'Operations', 'Restore settings and manage service recovery'],
   ['agents', 'Agents', 'Access', 'Browser approvals and linked installations'],
   ['permissions', 'Agent permissions', 'Access', 'Restrict what each installation can do'],
@@ -24,7 +27,7 @@ export function adminLocation(location?: Pick<Location, 'pathname' | 'hash' | 's
   const [, slug, value] = (path ?? '').replace(/^\//, '').split('/');
   const tab = slug === 'agents' && value === 'permissions' ? 'permissions' : pages.find(([id]) => id === slug)?.[0] ?? 'matches';
   let item = '';
-  if (value && (slug === 'matches' || slug === 'players')) {
+  if (value && (slug === 'matches' || slug === 'players' || (slug === 'incidents' && /^\d+$/.test(value)))) {
     try { item = decodeURIComponent(value); } catch { /* Invalid path. Use the list. */ }
   }
   return { tab, item, query: new URLSearchParams(location?.search) };
