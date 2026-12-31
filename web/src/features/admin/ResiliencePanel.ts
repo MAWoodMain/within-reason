@@ -110,7 +110,7 @@ export class ResiliencePanel {
     } else {
       field('hours','Backup interval (hours, 0 to pause)',0,168); field('keep','Backups to keep',1,30);
       field('persistRooms','Recover waiting rooms'); field('blueGreen','Prewarm lobby before updates');
-      field('autoRecover','Restart unhealthy services');
+      field('autoRecover','Restart unhealthy gateway, frontend and replay services');
     }
     form.append(inputs,el('div',{},el('button',{className:'btn btn-primary btn-sm',text:'Save settings',attrs:{type:'submit'}})));
     form.onsubmit = e=>{

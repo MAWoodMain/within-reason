@@ -44,7 +44,9 @@ export class Automation {
   }
   view() {
     this.reconcile();
-    return {...this.state,history:[...this.state.history,...this.outcomes()].sort((a,b)=>b.at-a.at)};
+    const local=this.state.history.map(e=>({...e,source:'monitor'}));
+    const remote=this.outcomes().map(e=>({...e,source:'controller'}));
+    return {...this.state,history:[...local,...remote].sort((a,b)=>b.at-a.at)};
   }
   change(body:Record<string,any>,grant:Identity) {
     this.reconcile();
@@ -107,6 +109,7 @@ export function diagnose(store:MonitorStore,id?:number) {
   if (!v?.collector) findings.push('Controller feed missing. Check collector health.');
   if (v?.failed) findings.push('Release failed. Inspect rollout history before rollback.');
   if (v?.app?.waiting) findings.push('Games waiting. Review pool capacity and worker availability.');
+  if (v?.app && v.app.slots.every(slot=>slot.busy)) findings.push('All slots are reserved. Wait for a game to finish before maintenance.');
   if (v?.app?.hours && !v.app.verified) findings.push('Settings backup verification failed.');
   for (const row of v?.rows ?? []) {
     if (row.restarts) findings.push(row.role+' has restarted '+row.restarts+' times. Review recent errors.');
@@ -118,6 +121,12 @@ export function diagnose(store:MonitorStore,id?:number) {
   if (comparison.growth>=10) findings.push('Memory rose by at least ten percentage points in the last hour.');
   if (comparison.releases.length===2 && comparison.releases[0].cpu-comparison.releases[1].cpu>=15)
     findings.push('Average CPU increased after deployment. Compare game load before attributing the change.');
+  if (incident) {
+    const timeline=store.detail(incident.id,Number.MAX_SAFE_INTEGER)?.events ?? [];
+    const related=timeline.filter(e=>Number(e.at)<=incident.opened &&
+      /^(Rolling out|Active release|Settings revision|Container restarted)/.test(String(e.message)));
+    for (const e of related.slice(0,4)) findings.push('Before onset · '+e.service+' · '+e.message);
+  }
   const plan=incident && !incident.closed && v && Date.now()-v.at<60000 ?
     incident.service==='backup'?'backup':incident.service==='lobby'?'lobby':null : null;
   return {at:v?.at,open,incident,findings,comparison,plan,

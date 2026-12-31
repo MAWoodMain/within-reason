@@ -197,12 +197,16 @@ export function host() {
       if (!split || !policy?.autoRecover) { failures.clear(); return; }
       for (const {role,state} of serviceStatus()) {
         if (role==='lobby') continue;
-        if (state!=='unhealthy') { failures.delete(role); continue; }
+        if (state!=='unhealthy') {
+          if (state==='healthy' && failures.get(role)>Date.now()) guard?.log('Restart '+role,'healthy');
+          failures.delete(role);
+          continue;
+        }
         const now = Date.now();
         if (!failures.has(role)) failures.set(role,now);
         if (now-failures.get(role)<60000) continue;
-        failures.set(role,now+540000);
         if (inspect(role).state!=='unhealthy' || (guard && (!guard.allowed('services') || !guard.due(role,600000)))) continue;
+        failures.set(role,now+540000);
         guard?.start(role,'Restart '+role);
         try {
           docker(['restart','-t','30',stack.services[role].container_name],undefined,45000);

@@ -11,6 +11,11 @@ export const pages = [
   ['logs', 'Service logs', 'Operations', 'Search sanitised service events'],
   ['incidents', 'Incidents', 'Operations', 'Investigate failures and recovery timelines'],
   ['backups', 'Backups & recovery', 'Operations', 'Restore settings and manage service recovery'],
+  ['automation','Automation','Automation','Controller status, emergency stop and diagnostics'],
+  ['rules','Recovery rules','Automation','Automatic repairs and safety limits'],
+  ['history','Action history','Automation','Recovery attempts, approvals and outcomes'],
+  ['approvals','Approvals','Automation','Review time-limited maintenance requests'],
+  ['integrations','Integrations','Automation','MCP adapter and linked account permissions'],
   ['agents', 'Agents', 'Access', 'Browser approvals and linked installations'],
   ['permissions', 'Agent permissions', 'Access', 'Restrict what each installation can do'],
   ['audit', 'Audit history', 'Access', 'Agent commands, access changes and results'],
@@ -19,13 +24,13 @@ export const pages = [
 ] as const;
 
 export function adminPath(tab: string, item = '', query = '') {
-  return '/admin/' + (tab === 'permissions' ? 'agents/permissions' : tab) + (item ? '/' + encodeURIComponent(item) : '') + (query ? '?' + query : '');
+  return '/admin/' + (['rules','history'].includes(tab) ? 'automation/'+tab : tab === 'permissions' ? 'agents/permissions' : tab) + (item ? '/' + encodeURIComponent(item) : '') + (query ? '?' + query : '');
 }
 
 export function adminLocation(location?: Pick<Location, 'pathname' | 'hash' | 'search'>) {
   const path = location?.hash?.startsWith('#admin') ? location.hash.slice(1) : location?.pathname;
   const [, slug, value] = (path ?? '').replace(/^\//, '').split('/');
-  const tab = slug === 'agents' && value === 'permissions' ? 'permissions' : pages.find(([id]) => id === slug)?.[0] ?? 'matches';
+  const tab = slug==='automation' && (value==='rules'||value==='history') ? value : slug === 'agents' && value === 'permissions' ? 'permissions' : pages.find(([id]) => id === slug)?.[0] ?? 'matches';
   let item = '';
   if (value && (slug === 'matches' || slug === 'players' || (slug === 'incidents' && /^\d+$/.test(value)))) {
     try { item = decodeURIComponent(value); } catch { /* Invalid path. Use the list. */ }

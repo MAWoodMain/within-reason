@@ -32,3 +32,5 @@ If rollback itself fails, stop the controller, check the actual container images
 Release actions use the revision shown when the panel loaded. A stale panel, an offline controller or an outstanding action prevents another request. Refresh before retrying. Automated checks can take longer than one panel refresh while Docker downloads a new image.
 
 Run the state machine tests with `node tests/releases.test.mjs`. Rehearse a live client reconnect on staging as described in the independent worker guide before changing the protocol.
+
+[Automation](AUTOMATION.md) starts with deployment approval required. Agent requests need a separate reviewer.

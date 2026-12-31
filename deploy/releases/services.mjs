@@ -11,6 +11,7 @@ export async function deployServices(job, host, commit) {
   host.ensure(job.to);
   host.ensure(job.from);
   while (job.services.length) {
+    if (host.guard?.policy().stopped && !job.restore) return;
     const service = job.services[0];
     job.changing = service;
     commit('Updating ' + service + ' · ' + job.to.sha.slice(0, 10));

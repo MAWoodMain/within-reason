@@ -12,7 +12,7 @@ An incident opens after 60 seconds by default. Acknowledgement records a human o
 
 ## Access
 
-The gateway forwards /api/v1/monitor/ to the isolated monitor. It verifies administrator accounts and approved CLI grants through the lobby. If the lobby cannot be reached, a read-only projection of hashed, unexpired admin credentials supports existing logins for up to 30 minutes after publication. A rejected credential never falls back. During an outage revocations can lag until the projection expires. New sign-ins and changes require the lobby. The monitor has no Docker socket, raw log mount, account database or admin token.
+The gateway forwards /api/v1/monitor/ to the isolated monitor. It verifies administrator accounts and approved CLI grants through the lobby. If the lobby cannot be reached, a read-only projection of hashed, unexpired admin credentials supports existing logins for up to 30 minutes after publication. A rejected credential never falls back. During an outage revocations can lag until the projection expires. New sign-ins and changes require the lobby except for the emergency stop. The monitor has no Docker socket, raw log mount, account database or admin token.
 
 ## Installation
 
@@ -40,6 +40,6 @@ wr monitor set --revision 0 --days 7 --cpu 90 --memory 90 --disk 90 --delay 60
 
 Use the last event ID as the exclusive cursor for the next 100 events. Thresholds are percentages from 1 to 100. The delay is 0–300 seconds. Reducing retention deletes older history on the next sample.
 
-## Phase 7C integration
+## [Phase 7C integration](AUTOMATION.md)
 
 Use the same account credentials and versioned JSON routes under `/api/v1/monitor/`. GET status requires health.read and history.read. GET logs, incidents and incidents/ID require events.read. POST settings takes a revision and the complete policy. POST incidents/ID/ack takes an empty JSON object. Both writes require monitor.manage and live authorisation. Treat HTTP 409 as a reason to re-read state and review the decision. Each successful write records an audit event. Future agent tools should present the observed state before proposing changes and keep diagnostics separate from release and rollback approvals.

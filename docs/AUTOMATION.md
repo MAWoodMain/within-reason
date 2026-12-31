@@ -13,3 +13,43 @@ The independent monitor owns rules, the stop switch and approval queue. Only the
 ## Emergency stop
 
 Stop prevents new controller actions, cancels queued proposals and pauses rollouts at safe boundaries. An operation already running, a critical switch or a safety restore can finish. Games, scheduled snapshots, monitoring and Docker restart policies continue. During a lobby outage, an unexpired cached administrator grant can only read or stop. Resuming needs live authorisation. Missing control state blocks controller automation. Inspect current release state and the action journal before resuming.
+
+## Operator workflow
+
+Use /admin/automation for diagnostics and emergency stop, /admin/automation/rules for switches, /admin/automation/history for results, /admin/approvals to request or review work and /admin/integrations for MCP. Each page supports browser history. Use the revision from the latest automation status for rule changes, resume and approval. Use the release revision for a deploy or rollback request.
+
+```sh
+wr diagnose --json
+wr diagnose incident 27
+wr automation status
+wr automation rules
+wr automation history --json
+wr automation rule backup off --revision 6
+wr automation stop
+wr automation resume --revision 8
+wr remediation plan 27
+wr remediation execute 27
+wr remediation request lobby
+wr approvals
+wr approvals approve 10 --revision 10
+wr approvals deny 11 --revision 11
+wr integrations
+```
+
+Execution submits an eligible backup or lobby proposal. A separate account approves it within 15 minutes. The controller has up to one minute to claim it. Approvals require automation.approve plus the operation grant on the reviewer. Both accounts must retain their grant through execution. Use automation.request for maintenance, releases.deploy or releases.rollback for exact builds and automation.manage for rule changes, stop and resume. Existing installations need fresh pairing for additional grants. A conflict requires a fresh review. Check history for verified completion.
+
+## MCP
+
+Configure a local client with the installed executable after running wr auth login. Use an absolute executable path if your client lacks the shell PATH. No public port or additional secret is required.
+
+```json
+{"mcpServers":{"within-reason":{"command":"wr","args":["mcp"]}}}
+```
+
+The [stdio adapter](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) exposes fixed tools for service health, diagnostics, incidents, logs, releases, planning, requests, spare capacity, acknowledgement and stop. It needs events.read, history.read and health.read. It checks the installation and adapter switch on each call. It cannot approve requests or resume automation. The switch does not revoke an installation or disable ordinary CLI use. Restrict or revoke linked devices separately.
+
+## Installation and Phase 7D
+
+Deploy the application first and wait for an idle release journal. Pause automatic deployment. Refresh the pinned monitor with the new digest using the [monitor procedure](MONITOR.md). Wait for monitor/control/state.json under application data. Replace the controller with the matching build, adding only the monitor/control directory as a read-only mount at /control. Keep its telemetry directory writable. Protect the previous project, journal and images. Verify both health and CLI access. To revert, stop the controller while idle, restore previous service pins and mount configuration, and retain the latest live journal.
+
+GET /api/v1/monitor/diagnose accepts an optional incident id. GET /api/v1/monitor/automation returns policy, proposals and bounded history. For future delivery use the source and monotonically increasing id pair as an event key. Save a separate cursor per source and detect gaps after 500 records per source. Incident IDs and timestamps identify onset, acknowledgement and recovery. No external notifications are sent in this phase.

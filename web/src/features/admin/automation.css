@@ -1,0 +1,7 @@
+.auto-panel { width:100%; max-width:1120px; margin:0 auto; min-width:0 }
+.auto-panel .auto-stop { background:#9f263c; color:white; border:1px solid #ed7480 }
+.auto-panel .ops-row { flex-wrap:wrap; gap:.85rem }
+.auto-panel .ops-row > span:first-child { flex:1 1 260px }
+.auto-panel code { color:var(--accent); white-space:normal; overflow-wrap:anywhere }
+.auto-panel .diag-event { grid-template-columns:1.1fr 1fr 1.2fr 1.5fr }
+@media(max-width:780px) { .auto-panel .diag-event { grid-template-columns:1fr } }

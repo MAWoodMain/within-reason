@@ -43,3 +43,5 @@ mirrored Dust matrices. [ravaged-routes.mjs](simulation/ravaged-routes.mjs) summ
 observed midline crossings in the private replay evidence.
 
 See [diagnostics](../docs/MONITOR.md) for wr monitor, logs and incidents.
+
+Use [automation](../docs/AUTOMATION.md) for wr mcp, diagnose, approvals and recovery controls.

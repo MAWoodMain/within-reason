@@ -128,6 +128,7 @@ export function controller(s, host, save) {
     if (slot < 1 || slot > host.count || !Number.isInteger(slot) || h.build !== job.to.sha ||
         !consistent(h) || (w && w.phase !== 'idle') || w?.build === h.build ||
         (!repair && !w?.online)) throw Error('Unsafe slot');
+    if (guard?.policy().stopped && !job.swapping && !job.restore) return;
     job.replacing = port;
     commit('Replacing idle slot ' + slot);
     host.replace('slot' + slot, job.to);
@@ -139,6 +140,7 @@ export function controller(s, host, save) {
   async function step(job) {
     if (job.halted) return;
     await deployServices(job, host, commit);
+    if (job.services?.length) return;
     if (job.full === false) {
       if (!job.restore) s.previous = job.from;
       s.deployedAt=job.rollback?0:Date.now();
@@ -167,6 +169,7 @@ export function controller(s, host, save) {
         }
         commit('Standby ready');
       }
+      if (guard?.policy().stopped && !job.restore) return;
       if (!host.call('lock').locked) return commit('Waiting for lobby activity to finish', false);
       job.swapping = true;
       commit('Switching lobby to ' + job.to.sha.slice(0, 10));
@@ -204,7 +207,7 @@ export function controller(s, host, save) {
       return commit('Waiting for remaining games or worker heartbeats', false);
     }
     if (!job.restore) s.previous = job.from;
-      s.deployedAt=job.rollback?0:Date.now();
+    s.deployedAt=job.rollback?0:Date.now();
     delete s.job;
     commit((job.rollback ? 'Rolled back to ' : 'Deployed ') + h.build.slice(0, 10));
   }

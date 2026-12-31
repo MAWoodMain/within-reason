@@ -67,3 +67,5 @@ The historical analyzer and resume benchmarks are optional. They only run with t
 ## Independent service health
 
 See [diagnostics](MONITOR.md) for outage access, service history, incident timelines and controller installation.
+
+See [automation](AUTOMATION.md) for the independent stop switch, controller policy and approval queue.

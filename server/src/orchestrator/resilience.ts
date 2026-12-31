@@ -69,6 +69,7 @@ export class Resilience {
     const memory = Math.round(100*(1-freemem()/totalmem()));
     const load = Math.round(100*loadavg()[0]/availableParallelism());
     try {
+      if (this.dir && p.hours && this.files()[0]) this.read(this.files()[0]);
       if (this.dir && p.hours && (!this.failed || process.env.WR_GATEWAY!=='1') &&
           now-parseInt(this.files()[0] ?? '0') >= p.hours*3600000) this.backup();
     } catch { this.failed = true; }

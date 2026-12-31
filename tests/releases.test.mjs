@@ -252,3 +252,61 @@ test('Docker log classification discards arbitrary content and unknown lines',as
   assert.equal(classify('login code for someone'),undefined);
   assert.equal(classify('Worker progress write deferred'),'worker control delayed');
 });
+
+import { governor } from '../deploy/releases/automation.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+function guardFixture(t) {
+  const dir=mkdtempSync(tmpdir()+'/guard-');
+  t.after(()=>rmSync(dir,{recursive:true}));
+  const init=()=>governor(dir,dir+'/journal');
+  const policy=(proposals=[],stopped=false)=>writeFileSync(dir+'/state.json',JSON.stringify({stopped,
+    rules:{scale:true,restart:true,replace:true,backup:true},proposals}));
+  return {init,policy};
+}
+test('stop and missing rules block changes, claims and cooldowns survive restart',async t=>{
+  const {init,policy}=guardFixture(t);
+  const {host,tick,changes}=fixture();
+  host.guard=init();
+  await tick();
+  assert.equal(host.guard.policy().stopped,true);
+  const p={id:12,state:'approved',action:'backup',expires:Date.now()+30000};
+  policy([p]);
+  assert.ok(host.guard.claim(p));
+  host.guard.start('backup','Retry');
+  assert.equal(init().due('backup'),false);
+  assert.equal(init().proposal(),undefined);
+  policy([],true);
+  await tick();
+  assert.deepEqual(changes,[]);
+});
+test('crash replacement must fence an idle slot and cannot affect occupied games',t=>{
+  const {init,policy}=guardFixture(t);
+  const {host,slots,changes,tick}=scalingFixture();
+  policy();
+  host.guard=init();
+  host.inventory=()=>slots.map((s,i)=>({state:i?'running':'restarting',restarts:i?0:5}));
+  slots[0].busy=true;
+  tick();
+  assert.deepEqual(changes,[]);
+  slots[0].busy=false;
+  host.race=true;
+  assert.throws(()=>tick(),/Lease changed/);
+  assert.deepEqual(changes,[]);
+  host.race=false;
+  tick();
+  assert.deepEqual(changes,[[1,'Replace']]);
+});
+test('stale release requests cannot start a deployment',async t=>{
+  const {init,policy}=guardFixture(t);
+  const {host,state,tick,changes}=fixture();
+  host.action=undefined;
+  host.guard=init();
+  const call=host.call.bind(host);
+  host.call=(op,arg)=>op==='authorize'?{ok:true}:call(op,arg);
+  state.candidate={sha:'new'};
+  policy([{id:1,action:'deploy',sha:'other',revision:1,state:'approved',expires:Date.now()+30000}]);
+  await tick();
+  assert.equal(state.job,undefined);
+  assert.deepEqual(changes,[]);
+});

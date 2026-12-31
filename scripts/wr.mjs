@@ -14,6 +14,11 @@ const help = `Within Reason CLI · v1
   wr monitor | monitor set --revision N [--cpu N] [--memory N] [--disk N] [--days N] [--delay SECONDS]
   wr logs [--service ROLE] [--level LEVEL] [--search TEXT] [--before ID]
   wr incidents | incidents ID [--before EVENT] | incidents ack ID
+  wr mcp | integrations | diagnose [incident ID]
+  wr automation status | automation rules | automation history | automation stop
+  wr automation resume --revision N | automation rule KEY on|off --revision N
+  wr approvals | approvals approve|deny ID --revision N
+  wr remediation plan|execute ID | remediation request backup|lobby
   wr scale SPARE --revision N
   wr deploy SHA --revision N | rollback SHA --revision N
 Use --json for machine output. Login instructions go to stderr.
@@ -109,6 +114,52 @@ async function main() {
   const site = origin(config.site);
   const send = (path,body)=>request(site,path,body,config.token);
   const monitor = (path, body) => request(site,path,body,config.token,'monitor');
+  const control = body=>monitor('automation',body);
+  const propose = (operation,fields={})=>control({action:'request',operation,...fields});
+  const integer = value=>/^\d+$/.test(value) && Number.isSafeInteger(Number(value));
+  if (cmd==='mcp' && !args.length) return serveMcp(send,monitor,control,propose);
+  if (cmd==='diagnose') {
+    if (!args.length) return monitor('diagnose');
+    if (args.length===2 && args[0]==='incident' && integer(args[1])) return monitor('diagnose?id='+args[1]);
+    throw Error(help);
+  }
+  if (cmd==='remediation' && args.length===2) {
+    const [action,id]=args;
+    if (action==='request' && ['backup','lobby'].includes(id)) return propose(id);
+    if (!integer(id) || !['plan','execute'].includes(action)) throw Error(help);
+    const report=await monitor('diagnose?id='+id);
+    if (action==='plan') return report;
+    if (!report.plan) throw Error('No eligible action for this incident.');
+    return propose(report.plan);
+  }
+  if (cmd==='automation' || cmd==='integrations' || cmd==='approvals') {
+    const revision=flag('--revision',true);
+    const [action,key,value]=args;
+    if (cmd==='integrations' && !args.length) {
+      const {rules,scopes,revision}=await control();
+      return {mcp:rules.mcp,command:'wr mcp',transport:'stdio',revision,scopes};
+    }
+    if (cmd==='approvals') {
+      if (!args.length) {
+        const {revision,proposals}=await control();
+        return {revision,proposals};
+      }
+      if (args.length===2 && ['approve','deny'].includes(action) && integer(key) && integer(revision))
+        return control({action,id:Number(key),revision:Number(revision)});
+    }
+    if (cmd==='automation') {
+      if (action==='stop' && args.length===1) return control({action});
+      if (action==='resume' && args.length===1 && integer(revision)) return control({action,revision:Number(revision)});
+      if (action==='rule' && args.length===3 && ['on','off'].includes(value) && integer(revision))
+        return control({action,revision:Number(revision),rule:key,enabled:value==='on'});
+      if (args.length<=1 && ['status','rules','history'].includes(action??'status')) {
+        const {revision,stopped,rules,history,proposals,offline}=await control();
+        if (action==='history') return {history};
+        return {revision,stopped,rules,offline,pending:proposals.filter(p=>p.state==='pending').length};
+      }
+    }
+    throw Error(help);
+  }
   if (cmd === 'monitor') {
     if (!args.length) return monitor('status');
     if (args.shift() !== 'set') throw Error(help);
@@ -151,7 +202,8 @@ async function main() {
   if (['scale','deploy','rollback'].includes(cmd)) {
     const rev = flag('--revision',true);
     if (!/^\d+$/.test(rev) || args.length !== 1 || (cmd === 'scale' && !/^\d+$/.test(args[0]))) throw Error(help);
-    return send(cmd,{ revision:Number(rev), ...(cmd==='scale'?{spare:Number(args[0])}:{sha:args[0]}) });
+    return cmd==='scale' ? send(cmd,{revision:Number(rev),spare:Number(args[0])})
+      : propose(cmd,{revision:Number(rev),sha:args[0]});
   }
   if (args.length) throw Error(help);
   if (cmd === 'workers') return (await send('status')).workers ?? [];
@@ -160,8 +212,74 @@ async function main() {
 }
 try {
   const value = await main();
-  console.log(!json && typeof value === 'string' ? value : JSON.stringify(value,null,json?0:2));
+  if (value!==undefined) console.log(!json && typeof value === 'string' ? value : JSON.stringify(value,null,json?0:2));
 } catch (err) {
   console.error(json ? JSON.stringify({error:err.message}) : err.message);
   process.exitCode = 1;
+}
+// Local stdio transport. No shell dispatch, client-selected URLs or arbitrary HTTP paths.
+async function serveMcp(send,monitor,control,propose) {
+  const {createInterface}=await import('node:readline');
+  const number={type:'integer',minimum:0};
+  const sha={type:'string',pattern:'^[0-9a-f]{40}$'};
+  const registry=new Map();
+  function tool(name,description,properties,run,scope,write=false) {
+    registry.set(name,{definition:{name,description,inputSchema:{type:'object',properties,
+      required:Object.keys(properties),additionalProperties:false},annotations:{readOnlyHint:!write}},run,scope});
+  }
+  tool('health','Read service health, worker capacity and reservations',{},()=>send('status'));
+  tool('monitor','Read independent resource trends and service health',{},()=>monitor('status'));
+  tool('diagnose','Check capacity, recent incidents and release regressions',{},()=>monitor('diagnose'));
+  tool('incidents','List recent incidents',{},()=>monitor('incidents'));
+  tool('timeline','Read incident timeline',{id:number},a=>monitor('incidents/'+a.id));
+  tool('logs','Read sanitised service events',{},()=>monitor('logs'));
+  tool('releases','Inspect candidates, current release and rollback target',{},()=>send('releases'));
+  tool('automation','Read recovery rules, requests and recent history',{},async()=>{
+    const {revision,stopped,rules,proposals,history}=await control();
+    return {revision,stopped,rules,proposals,history:history.slice(0,50)};
+  });
+  tool('plan','Diagnose an incident and preview a possible action',{id:number},a=>monitor('diagnose?id='+a.id));
+  tool('request_maintenance','Request a backup or lobby restart for independent approval',
+    {action:{type:'string',enum:['backup','lobby']}},a=>propose(a.action),'automation.request',true);
+  for (const action of ['deploy','rollback']) tool('request_'+action,'Request '+action+' for independent approval',
+    {sha,revision:number},a=>propose(action,a),'releases.'+action,true);
+  tool('acknowledge','Acknowledge an open incident',{id:number},a=>monitor('incidents/'+a.id+'/ack',{}),'monitor.manage',true);
+  tool('scale','Adjust spare capacity within the existing pool limits',{revision:number,spare:number},a=>send('scale',a),'workers.scale',true);
+  tool('stop_automation','Emergency stop. Pending requests will be cancelled.',{},()=>control({action:'stop'}),'automation.manage',true);
+  const write=value=>process.stdout.write(JSON.stringify(value)+'\n');
+  let ready=false;
+  for await (const line of createInterface({input:process.stdin,crlfDelay:Infinity})) {
+    let message;
+    try { message=JSON.parse(line); } catch { write({jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}}); continue; }
+    const {id,method,params}=message??{};
+    if (id===undefined) continue;
+    const reply=result=>write({jsonrpc:'2.0',id,result});
+    const fail=(code,message)=>write({jsonrpc:'2.0',id,error:{code,message}});
+    if (message.jsonrpc!=='2.0') { fail(-32600,'Invalid request'); continue; }
+    if (method==='initialize') {
+      ready=true;
+      reply({protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'within-reason',version:'1.0.0'}});
+      continue;
+    }
+    if (method==='ping') { reply({}); continue; }
+    if (!ready || !['tools/list','tools/call'].includes(method)) { fail(-32601,'Method unavailable'); continue; }
+    try {
+      const {rules,scopes,offline}=await control();
+      if (!rules.mcp) throw Error('MCP disabled by administrator.');
+      const visible=t=>!t.scope || (scopes.includes(t.scope) && (!offline || t.definition.name==='stop_automation'));
+      if (method==='tools/list') { reply({tools:[...registry.values()].filter(visible).map(t=>t.definition)}); continue; }
+      const t=registry.get(params?.name);
+      if (!t || !visible(t)) { fail(-32602,'Tool unavailable'); continue; }
+      const a=params.arguments??{}, fields=t.definition.inputSchema.properties;
+      if (typeof a!=='object'||Array.isArray(a)||Object.keys(a).length!==Object.keys(fields).length ||
+          Object.entries(fields).some(([key,f])=>f.type==='integer'?!Number.isSafeInteger(a[key])||a[key]<0:
+            typeof a[key]!=='string'||(f.enum?!f.enum.includes(a[key]):!new RegExp(f.pattern).test(a[key])))) {
+        fail(-32602,'Invalid arguments'); continue;
+      }
+      reply({content:[{type:'text',text:JSON.stringify(await t.run(a))}]});
+    } catch (e) {
+      if (method==='tools/list') fail(-32000,'Check CLI permissions and MCP settings.');
+      else reply({isError:true,content:[{type:'text',text:e.message}]});
+    }
+  }
 }
