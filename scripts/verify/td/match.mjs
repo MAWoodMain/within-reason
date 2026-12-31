@@ -276,9 +276,11 @@ export async function runHeadlessTdMatch({
 
     const scriptPath = path.join(runDir, 'verify_script.txt');
     fs.writeFileSync(scriptPath, scriptTxt, 'utf8');
+    // The observer can go quiet after TDV_ALL_DONE. Flush info-level messages
+    // immediately so the poller sees completion even without another log write.
     fs.writeFileSync(
       path.join(runDir, 'springsettings.cfg'),
-      'LogFlush = 1\nSound = 0\n',
+      'LogFlushLevel = 0\nSound = 0\n',
       'utf8',
     );
 
