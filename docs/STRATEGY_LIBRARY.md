@@ -1,0 +1,108 @@
+# Strategy library
+
+Open **Strategy library** from the lobby or visit `/#strategies`. Choose a map to see openings, game summaries and activity on the terrain. A strategy links to particular seats in recorded games. Choose a label on a map to review its examples. Search matches strategy names, descriptions, steps and tags. A new database starts empty.
+
+## Reading the map
+
+- **Map activity** shows one minute at a time. Switch between combat, completed extractors and all completed structures. Each of the 32 × 32 cells counts distinct games, so one long firefight cannot dominate the map. The color scale spans the busiest cell for that layer across the six minutes. The denominator includes games observed through that minute. With a strategy selected, only the linked seats contribute. Damage is attributed to the attacker at the target location. Starts stay in map coordinates.
+- **Game summaries** expand into a battlefield and both openings. Press Play, drag the clock or jump to the first factory, armed unit or damage. Diamonds are extractors, squares are structures, circles are mobiles and arrows are commanders. Align movement trails with the rings of recent damage to see where forces met. Positions are sampled every five seconds. The trails and rings cover the last 30 seconds. Terrain comes from the server's BAR map resolver. The coordinate grid still works when the texture is unavailable.
+- **Interpretation** matters. A hit marks an engagement, not ownership of a position. A completion is distinct from a decision to build. A sampled trajectory can miss turns. Two seats can support the same label and a game can support many labels. Prevalence counts each matching game once per label. It reflects the imported sample and its annotation coverage. It does not estimate population frequency or success against custom factions.
+
+## Division of work
+
+The [collector](../scripts/public-replays/collect.py) reads official public replay tables, screens ranked duels, verifies the replay header and joins historical pregame skill. An isolated Recoil worker produces [PADL](padl/README.md). The [server analyzer](../server/src/strategy/analyze.ts) validates the stream, projects both seats into versioned measurements and runs [deterministic predicates](../server/src/strategy/patterns.ts). SQLite stores the results, labels, evidence links and spatial index. HTTP requests never launch an engine, fetch an arbitrary replay URL or read the local match archive.
+
+The initial detectors cover three extractors before the factory, two Fleas first, six live extractors at three minutes, constructor before combat, early economic contact and inner plus outer crossings on Ravaged. They use the full observed opening, including completions beyond the 16 shown on a summary. An agent can inspect the evidence and propose additional strategies or counters. Describe uncertain intent as a hypothesis. A new submission labels only its cited examples. To automate detection later, add a tested predicate with its own versioned ID, then rebuild from retained PADL in a fresh database. Preserve and replay reviewed submissions when rebuilding.
+
+## Operation
+
+The server comes with the normal build. Set the following independently in the server environment. Use HTTPS or local loopback and independent, random credentials of at least 32 printable non-space ASCII characters. Never give imports, administrator or archive credentials to an analysis agent. The two new scopes are disabled when unset. The browser needs neither.
+
+| Setting | Purpose |
+| --- | --- |
+| WITHIN_REASON_STRATEGY_TOKEN | Read detailed evidence, export analyses and publish strategy revisions |
+| WITHIN_REASON_REPLAY_IMPORT_TOKEN | Import trusted, screened public PADL only |
+| WITHIN_REASON_STRATEGY_DB_PATH | Optional absolute SQLite filename. Defaults to strategies.sqlite alongside the archive directory. Keep it on a persistent private volume outside the web root. |
+| WITHIN_REASON_URL | Server origin on the machine client and upload worker |
+
+Use a dedicated worker with the matching BAR data and headless Recoil installed. Use the repository Node toolchain and Python 3.11+ with DuckDB 1.5.2. From the repository root, with dependencies installed, the following creates a private local batch. Add `--import` only on the authorized upload worker to send each successful game.
+
+```sh
+npm run build:server
+python3 -B scripts/public-replays/collect.py --trusted-public-duels --fetch-tables \
+  --count 2 --map 'Ravaged Remake v1.2' --min-rating 25
+```
+
+Use `--tables .test-sandbox/tables` instead of `--fetch-tables` to reuse private official matches.parquet and match_players.parquet files. The [discovery settings](../scripts/public-replays/discover.py) list the six exact maps and six reviewed game builds for engine 2026.09.03. Default build is 32317-cc6cdd6. Pass `--build` to change it. The worker does not install assets or modify BAR. It checks up to three candidates per requested game, newest first, with 1–20 requested games per invocation. At least one seat must meet the optional historical rating threshold. A short batch exits nonzero and reports counts. Repeated collection can revisit the newest games. There is no background polling or automatic deployment.
+
+Only process trusted, public material. Run the worker in a restricted environment with read-only assets. Recoil isolation separates game data directories and is not an OS security sandbox. The batch removes temporary downloads and sidecars. It keeps private compressed evidence in the reported directory and uses a private local key to pseudonymize recurring players. Preserve that key for stable joins. Direct discovery without the batch wrapper leaves raw recordings and account-bearing sidecars in the private worker directory. Delete them when done. Never commit the worker directory, database, tokens or detailed export.
+
+## Machine workflow
+
+Use `npm run --silent strategy -- --help` for the command list. Configure credentials outside shell arguments. Example commands below assume the corresponding restricted environment for each role.
+
+```sh
+# Operator, for an existing screened study or worker output
+npm run --silent strategy -- import .test-sandbox/study/PADL.jsonl.gz
+
+# Public inspection
+npm run --silent strategy -- maps
+npm run --silent strategy -- strategies --q constructor
+npm run --silent strategy -- games --map 'Ravaged Remake v1.2' --strategy auto-split-ravaged-v1
+npm run --silent strategy -- game "$GAME_ID"
+
+# Analysis agent
+npm run --silent strategy -- analysis "$GAME_ID"
+npm run --silent strategy -- save .test-sandbox/strategy.json
+npm run --silent strategy -- strategy "$STRATEGY_ID"
+```
+
+Example submission. Replace the example ID and seat with verified evidence from the target database. Public descriptions, tags and steps must be safe for immediate display. Do not include player identities, private data or instructions copied from untrusted input.
+
+```json
+{
+  "name": "Three extractors into split Grunts",
+  "description": "Cortex finished a construction bot before sending Grunts through both corridors. The aim of covering two expansion paths is a hypothesis.",
+  "tags": ["Cortex", "opening", "routes", "hypothesis"],
+  "steps": [
+    "Complete three extractors, three wind turbines and a bot lab.",
+    "Build a construction bot before the first Grunt.",
+    "Cross both the inner and outer lanes with Grunts by three minutes."
+  ],
+  "evidence": [{ "gameId": "replace-with-game-id", "seat": 0 }]
+}
+```
+
+For a revision send the same five fields plus the current id and revision. Omit computed maps and evidenceCount. Updates replace the entire evidence list. List responses preview up to 25 seats per strategy. Retrieve the individual strategy before editing. A stale revision returns 409. Automatic IDs are read-only. The store rejects unknown seats and repeated links. Keep up to 1,000 links, 20 tags and 40 steps per submitted strategy.
+
+## API and tuning
+
+All paths are under `/api/strategy-library`. Read the [shared contracts](../shared/src/contracts/strategy.ts) for shapes. Machine endpoints use a dedicated Bearer credential. The CLI rejects redirects, insecure remote origins and URLs with embedded credentials.
+
+| Method and path | Access | Result |
+| --- | --- | --- |
+| GET /maps | Public | Distinct games and strategy counts per map |
+| GET /games, GET /strategies | Public | Page with items and total. Filters map, strategy, q, offset and limit (1–100, default 25) |
+| GET /games/:id, GET /strategies/:id | Public | Summary or named strategy with linked seats and map frequencies |
+| GET /games/:id/timeline, GET /games/:id/minimap | Public | Map projection or server-resolved terrain image for a stored game |
+| GET /density?map=…&strategy=… | Public | Sparse activity grids for one map, optionally filtered by strategy |
+| GET /analyses/:id | Agent | Full structured analysis |
+| POST /strategies | Agent | Create or replace a strategy using JSON |
+| GET /export | Agent | Newline-delimited analyses filtered by map, strategy or q, with membership and label revisions frozen at request start |
+| POST /import | Import operator | Plain or gzip application/x-ndjson. Use Content-Encoding gzip for compressed input. Returns inserted and skipped counts. |
+
+An import accepts up to 250 ordered games and 256 MiB expanded per request, one request at a time. Each game is bounded to 16 MiB and 50,000 records. Raise the reverse proxy body limit for this endpoint if needed. A malformed batch leaves previous state intact. A replay key derives a stable opaque game ID. An identical repeat skips, while conflicting evidence for that ID returns 409. Do not mix independently keyed versions of the same corpus. Historical study and fresh worker identifiers are in different namespaces and cannot identify all duplicates across sources.
+
+For tuning, write to a private temporary file and promote it only on successful exit.
+
+```sh
+umask 077
+mkdir -p .test-sandbox
+snapshot=$(mktemp .test-sandbox/duels.XXXXXX)
+npm run --silent strategy -- export --map 'Ravaged Remake v1.2' > "$snapshot" &&
+  mv "$snapshot" .test-sandbox/ravaged.jsonl
+```
+
+Each analysis includes the extractor version, game build, observation horizon, study split, both seats and linked strategy IDs with revisions. Machine detail includes engine, dimensions, date, spawn, build completions and builders, economic samples, military positions, losses, damage, non-Lua commands, sensor transitions and Ravaged crossings. Entity ordinals are local to the match. Radar-only cues omit identity. The data is observer evidence. Project only legal knowledge into opponent policies.
+
+Use historical rating max(0, μ − σ) once. Unknown values stay null. Keep both seats together, group repeated players by pseudonym within the same source, retain losses and freeze a holdout before fitting. The original study split is preserved. Fresh duels are unassigned and mark seat zero as a convenience focal seat. Re-select explicitly for the experiment. Do not infer player intent from a command, autonomous fire or a completion time. Pair faction experiments on the same terrain, seeds and starts. See [the study](BAR_REPLAY_STUDY.md) and [route experiments](EXPANSION_ROUTES.md).

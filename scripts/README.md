@@ -20,6 +20,10 @@ Add shared verification code under `verify/` and mode-specific helpers under `ve
 
 Run `npm run test:scripts` for the Node tests above and `npm run verify:td -- --list-scenarios` to check scenario selection without starting Recoil. For a focused Vitest run, pass a filename prefix such as `npm test -- server/tests/customRoomApi`, `npm test -- server/tests/mutatorService` or `npm test -- web/tests/customLobby` to include the related suites. Shared setup for those suites lives in [server/tests/fixtures](../server/tests/fixtures). Browser and admin tests use [web/tests/fixtures](../web/tests/fixtures).
 
+## Public replay collection and analysis
+
+The [strategy library guide](../docs/STRATEGY_LIBRARY.md) covers the [isolated worker](public-replays/collect.py) and [machine interface](strategy-library.mjs). Run `npm run test:scripts` and `python3 -B scripts/public-replays/discover.test.py` for offline checks.
+
 ## Replay-derived Standard trials
 
 [Study and commands](../docs/BAR_REPLAY_STUDY.md) cover the optional Cortex profiles in

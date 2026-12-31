@@ -2,6 +2,10 @@
 
 For a system diagram, see [Architecture](../README.md#-architecture). Start with the workflow below that matches the behavior you want to change.
 
+## Public replay analysis
+
+The [strategy library](STRATEGY_LIBRARY.md) separates the [operator worker](../scripts/public-replays/collect.py), [server analysis and storage](../server/src/strategy/), [machine client](../scripts/strategy-library.mjs) and [browser](../web/src/components/StrategyLibrary.ts). It uses its own credential scopes and database, independent of hosted matches.
+
 ## Mode ownership
 
 Follow [adding a mode](GAME_MODE_AGENT_GUIDE.md) for the complete checklist. [Shared mode data](../shared/src/modes/) supplies defaults and choices. [Hosting forms](../web/src/features/modes/hostForms.ts) keep selections per dialog. [Server descriptors](../server/src/rooms/modes/) define the rules for creation, edits and launch. Keep engine-only changes on the script draft.

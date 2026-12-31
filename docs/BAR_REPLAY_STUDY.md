@@ -4,6 +4,8 @@
 
 This is a 31 December 2026 study of public stock play followed by separate scripted experiments. It does not estimate ladder win rates for custom factions. No faction stats changed.
 
+See the [strategy library](STRATEGY_LIBRARY.md) for importing these observations and exploring buildouts, combat locations and strategy evidence on the map.
+
 ## Sample and settings
 
 We used [BAR's public match tables](https://github.com/beyond-all-reason/data-processing) and [public recordings](https://www.beyondallreason.info/replays). From public ranked duels on locally available maps and matching builds, choose one focal seat per match before playback, with no repeated focal player. Prefer closer opponents and underrepresented maps within each quota. Keep both wins and losses. Require at least 365 seconds for six full minutes of observation. This excludes very early defeats. No pilot games were reused.

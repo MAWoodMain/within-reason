@@ -89,6 +89,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🆘 [PvE support](#solo-and-co-op-pve)** | Spend personal support charges in [Hell Raptors](#hell-raptors), vote between waves in [Glasswake](#glasswake) or earn shared salvage in [Scavenger Siege](#scavenger-siege). |
 | **🌟 [Tower evolutions](docs/TD_EVOLUTIONS.md)** | Preview a tower’s special upgrade in the build menu, then unlock a new ability and a unique model at rank 10. |
 | **💥 [Tower Defense sabotage](#tower-defense-versus)** | Spend metal between waves to send extra enemies down a rival’s lane. |
+| **🗺️ [Strategy library](docs/STRATEGY_LIBRARY.md)** | Compare public duel openings by map, follow expansion and combat over time, and explore common strategies. |
 | **📊 [Match history](#match-history)** | Browse games you played or watched on this server and inspect scoreboards and charts by mode. |
 | **💬 [In-game reports](#in-game-reports)** | Send feedback from the battlefield with match context attached. |
 | **🏠 [Self-hosted lobbies](#custom-multiplayer-lobby)** | Let several groups prepare games at once and run matches in parallel when server slots are available. |
@@ -623,6 +624,7 @@ npm run verify:telemetry
 | **[Architecture and local checks](docs/ARCHITECTURE.md)** | Find where a lobby action is handled and which tests cover it. |
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
 | **[The Forty-First Answer](docs/ORDER_CAMPAIGN.md)** | Read the full plot, [mission guide](docs/ORDER_CAMPAIGN_MISSIONS.md) and [battlefield designs](docs/ORDER_CAMPAIGN_PRODUCTION.md). Contains spoilers. |
+| **[Public replay analysis](docs/STRATEGY_LIBRARY.md#machine-workflow)** | Import screened public duels, publish strategies with evidence and export observations for tuning. |
 | **[Testing faction balance](docs/NORMAL_FACTION_BALANCE.md)** | Compare custom and stock armies in mirrored Standard openings, combat trials and [replay-derived scenarios](docs/BAR_REPLAY_STUDY.md), including [expansion and attack routes](docs/EXPANSION_ROUTES.md). |
 | **[Adding a playable faction](docs/CUSTOM_FACTION_AGENT_GUIDE.md)** | Register a commander, build a private roster and test multiple factions together. |
 | **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |
