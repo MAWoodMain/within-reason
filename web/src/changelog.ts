@@ -1,5 +1,10 @@
 import bundledChangelogMarkdown from '../../CHANGELOG.md?raw';
 
+// Vite includes these files in both local and Docker builds.
+const fragments = import.meta.glob<string>('./changelog/*.md', {
+  query: '?raw', import: 'default', eager: true,
+});
+
 export type ChangelogCategory = 'feature' | 'improvement' | 'balance' | 'fix';
 
 export interface ChangelogEntry {
@@ -22,6 +27,7 @@ export interface ChangelogValidationResult {
   errors: string[];
 }
 
+const CATEGORY_RE = /^<!--\s*(feature|improvement|balance|fix)\s*-->$/;
 const ENTRY_HEADING_RE =
   /^##\s+(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})\s+UTC\s+—\s+(.+)$/;
 
@@ -149,7 +155,7 @@ export function validateChangelogMarkdown(
       continue;
     }
 
-    const category = /^<!--\s*(feature|improvement|balance|fix)\s*-->$/.exec(trimmed);
+    const category = CATEGORY_RE.exec(trimmed);
     if (category && current && !current.category && current.changes.length === 0) {
       current.category = category[1] as ChangelogCategory;
       continue;
@@ -229,11 +235,43 @@ export function formatChangelogTimestamp(
   }
 }
 
+/** Keep historical ordering for ties, then use fragment filenames for reproducible builds. */
+export function validateChangelogSources(
+  history: string,
+  sources: Record<string, string>,
+): ChangelogValidationResult {
+  const { entries, errors } = validateChangelogMarkdown(history);
+  const seen = new Set(entries.map(entry => entry.isoTimestamp + ' ' + entry.title));
+  for (const name of Object.keys(sources).sort()) {
+    const raw = sources[name];
+    const result = validateChangelogMarkdown(raw);
+    errors.push(...result.errors.map(error => name + ': ' + error));
+    if (result.entries.length !== 1 || !raw.trimStart().startsWith('## ')) {
+      errors.push(name + ': expected exactly one entry starting with a dated heading.');
+      continue;
+    }
+    if (!raw.split(/\r?\n/).some(line => CATEGORY_RE.test(line.trim()))) {
+      errors.push(name + ': include a category before the bullets.');
+    }
+    const [entry] = result.entries;
+    const key = entry.isoTimestamp + ' ' + entry.title;
+    if (seen.has(key)) {
+      errors.push(name + ': duplicate entry ' + key);
+      continue;
+    }
+    seen.add(key);
+    entries.push(entry);
+  }
+  entries.sort((a, b) => b.epochMs - a.epochMs);
+  return { valid: !errors.length, entries, errors };
+}
+
+export function validateBundledChangelog(): ChangelogValidationResult {
+  return validateChangelogSources(bundledChangelogMarkdown, fragments);
+}
+
 let cachedBundledEntries: readonly ChangelogEntry[] | null = null;
 
 export function getBundledChangelogEntries(): readonly ChangelogEntry[] {
-  if (!cachedBundledEntries) {
-    cachedBundledEntries = parseChangelogMarkdown(bundledChangelogMarkdown);
-  }
-  return cachedBundledEntries;
+  return cachedBundledEntries ??= validateBundledChangelog().entries;
 }

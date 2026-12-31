@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import rawChangelog from '../../CHANGELOG.md?raw';
 
@@ -6,12 +7,14 @@ import {
   getBundledChangelogEntries,
   parseChangelogMarkdown,
   validateChangelogMarkdown,
+  validateChangelogSources,
+  validateBundledChangelog,
 } from '../src/changelog.js';
 
 describe('changelog parser, validator, and formatter', () => {
   it('shows every dated heading in the bundled changelog, including the first', () => {
     const headings = [...rawChangelog.matchAll(/## \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC — (.+)/g)];
-    expect(getBundledChangelogEntries().map(entry => entry.title)).toEqual(
+    expect(parseChangelogMarkdown(rawChangelog).map(entry => entry.title)).toEqual(
       headings.map(match => match[1].trim()),
     );
   });
@@ -158,6 +161,34 @@ describe('changelog parser, validator, and formatter', () => {
     expect(result.errors).toEqual([]);
     expect(result.valid).toBe(true);
     expect(result.entries.length).toBeGreaterThanOrEqual(10);
-    expect(getBundledChangelogEntries()).toEqual(result.entries);
+    const bundled = validateBundledChangelog();
+    expect(bundled.errors).toEqual([]);
+    expect(getBundledChangelogEntries()).toEqual(bundled.entries);
+    const dir = new URL('../src/changelog/', import.meta.url);
+    const notes = readdirSync(dir).filter(file => file.endsWith('.md')).sort()
+      .flatMap(file => parseChangelogMarkdown(readFileSync(new URL(file, dir), 'utf8')));
+    expect(bundled.entries).toEqual([...result.entries, ...notes].sort((a, b) => b.epochMs - a.epochMs));
+  });
+});
+
+describe('independent player notes', () => {
+  const history = '## 2026-12-20 14:20 UTC — Previous\n- First note';
+  const note = '## 2026-12-21 14:20 UTC — Update\n<!-- fix -->\n- Fixed it';
+
+  it('sorts by UTC across branches with deterministic ties and preserves the archive', () => {
+    const result = validateChangelogSources(history, {
+      'z.md': note, 'a.md': note.replace('Update', 'Another'),
+      'older.md': note.replace('12-21', '12-18').replace('Update', 'Older'),
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.entries.map(entry => entry.title)).toEqual(['Another', 'Update', 'Previous', 'Older']);
+    expect(result.entries[0].category).toBe('fix');
+  });
+
+  it.each([note + '\n' + history, '', note.replace('<!-- fix -->', ''), note.replace('12-21', '02-31'),
+    history.replace('- First note', '<!-- feature -->\n- First note')])('identifies a bad or duplicated fragment by path', raw => {
+    const result = validateChangelogSources(history, { 'branch.md': raw });
+    expect(result.valid).toBe(false);
+    expect(result.errors[0]).toContain('branch.md');
   });
 });

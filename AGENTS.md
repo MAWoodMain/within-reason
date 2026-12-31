@@ -62,7 +62,7 @@ Read [the faction integration guide](docs/CUSTOM_FACTION_AGENT_GUIDE.md) before 
 
 Use the following workflow for standalone units and buildings.
 - Add **one self-contained folder** under `mutators/units/<unit_id>/` (with `unit.json` and standard BAR VFS subfolders).
-- The server discovers standalone units automatically. [Refresh the Field guide snapshot](docs/FIELD_GUIDE.md#refresh-the-catalog), add field notes and prepend the player changelog entry.
+- The server discovers standalone units automatically. [Refresh the Field guide snapshot](docs/FIELD_GUIDE.md#refresh-the-catalog), add field notes and add the player changelog entry.
 - Validate before opening a merge request:
   ```bash
   npm run validate:units -- <unit_id>
@@ -91,27 +91,31 @@ Use the following workflow for standalone units and buildings.
 1. **NEVER modify any local BAR installation** (e.g., `~/.var/app/info.beyondallreason.bar/data`, `~/.local/state/Beyond All Reason`, or Windows `Beyond-All-Reason/data`). Always run Recoil/Spring binaries with `--isolation-dir` / `--write-dir` pointing inside `.test-sandbox/`.
 2. **Always prefix custom unit IDs and custom LuaRules gadgets with `zzz_`** (e.g., `zzz_alice_siege_walker`) so stock BAR `UnitDefID`s never shift during `0..T` replay catch-up.
 3. **Never ship `modinfo.lua` inside a unit folder** — `MutatorService` generates `modinfo.lua` and `luarules/gadgets/zzz_mutator_buildoptions.lua` dynamically per match.
-4. **Always add a player-facing changelog entry in [`CHANGELOG.md`](CHANGELOG.md) for any player-visible change** (see below).
+4. **Always add a player-facing changelog entry for any player-visible change** (see below).
 
 ---
+
+## Adding a game mode
+
+Follow the [mode guide](docs/GAME_MODE_AGENT_GUIDE.md) for registry entries, hosting forms, server rules, launch plans and compatibility. Each subsystem has local instructions in its own AGENTS.md.
 
 ## Create Lobby cover art
 
 Every new game mode needs its own cover in **Create Lobby**. Include it in the same change as the host tab.
 
 1. Save a compressed, text-free WebP in [web/public/](web/public/) with a lowercase, hyphenated name. Aim for a 3:1 panorama with the main action on the right and the left half dark enough for text. Keep documentation posters in [docs/posters/](docs/posters/).
-2. Use [lobbyCover](web/src/components/LobbyCover.ts) in [CreateRoom.ts](web/src/components/CreateRoom.ts). Pass the filename without its extension as `art`, a short label as `kicker`, a title and a one- or two-sentence objective. Keep all copy in HTML. Use [lobby-cover.css](web/src/lobby-cover.css) for responsive layout and accent colors.
+2. Use [lobbyCover](web/src/components/LobbyCover.ts) in the [hosting forms](web/src/features/modes/hostForms.ts). Pass the filename without its extension as `art`, a short label as `kicker`, a title and a one- or two-sentence objective. Keep all copy in HTML. Use [lobby-cover.css](web/src/lobby-cover.css) for responsive layout and accent colors.
 3. Give visually distinct variants such as Skyfair their own artwork and extend the variant checks in [roomBrowser.test.ts](web/tests/roomBrowser.test.ts). Run `npm test -- web/tests/roomBrowser.test.ts` and inspect the selected tab on desktop and phone widths. Check the subject stays visible and the text remains readable when it moves below the image.
 
 ## Documentation checklist
 
-- [ ] **For every addition or change**, review the [README](README.md) navigation, [game modes](README.md#-nine-ways-to-play) and [special features](README.md#special-features) tables, linked player instructions, relevant guides under `docs/` and [handoff notes](HANDOFF.md). Update affected entries before handoff. Give each new mode or feature an emoji, a linked name and a short description of what players can do. Keep the mode count and heading links in sync, check that links and images resolve, and prepend the [player changelog](CHANGELOG.md) entry for player-visible changes.
+- [ ] **For every addition or change**, review the [README](README.md) navigation, [game modes](README.md#-eight-ways-to-play) and [special features](README.md#special-features) tables, linked player instructions, relevant guides under `docs/` and [handoff notes](HANDOFF.md). Update affected entries before handoff. Give each new mode or feature an emoji, a linked name and a short description of what players can do. Keep the mode count and heading links in sync, check that links and images resolve, and add a [player changelog](#updating-the-player-changelog-changelogmd) entry for player-visible changes.
 
 ## Updating the Player Changelog (`CHANGELOG.md`)
 
-The home page **What's New** panel renders directly from repo-root [`CHANGELOG.md`](CHANGELOG.md).
+The home page **What's New** panel combines [CHANGELOG.md](CHANGELOG.md) with [individual entries](web/src/changelog/). For parallel work, add one Markdown file per entry in `web/src/changelog/`, for example `20261231-1420-lobby-tabs.md`. Use a unique slug and the format below. You can still prepend an entry to CHANGELOG.md. Use only one location per entry.
 
-- **Required for every player-visible change:** Whenever you add or modify features, game modes, custom units/buildings, balance values, lobby/web UI behavior, launcher behavior, or gameplay bug fixes, **prepend** a new entry at the top of `CHANGELOG.md` before finishing. (Skip only for purely internal docs/test/CI refactors with zero player-visible effect.)
+- **Required for every player-visible change:** Whenever you add or modify features, game modes, custom units/buildings, balance values, lobby/web UI behavior, launcher behavior, or gameplay bug fixes, add a new entry before finishing. (Skip only for purely internal docs/test/CI refactors with zero player-visible effect.)
 - **Write in player-understandable plain text:** Describe what changed for players in plain English without Markdown emphasis/backticks (bullets render directly as plain text). Avoid file paths, commit hashes, function names, or internal implementation jargon.
 - **Required heading format (minute-precision UTC, no seconds):**
   ```markdown
@@ -120,7 +124,7 @@ The home page **What's New** panel renders directly from repo-root [`CHANGELOG.m
   - Plain-English summary of a player-visible change or fix.
   ```
 - Choose one category comment under the heading by primary player impact. Use `<!-- feature -->` for new capabilities, `<!-- improvement -->` for refinements, `<!-- balance -->` for tuning or `<!-- fix -->` for bug fixes. The three newest features lead the panel.
-- **Newest-first & verified by tests:** Always insert new entries at the top (above older entries). `npm test` (`web/tests/changelog.test.ts`) validates the heading format, calendar validity, minute-only precision, non-empty bullets, and newest-first order.
+- **Newest-first & verified by tests:** The panel sorts by UTC minute. Keep the archive newest first. Each separate file needs one dated heading, a category and bullets. `npm test` (`web/tests/changelog.test.ts`) validates the heading format, calendar validity, minute-only precision, non-empty bullets, and newest-first order.
 
 ---
 
@@ -140,7 +144,7 @@ The home page **What's New** panel renders directly from repo-root [`CHANGELOG.m
 | `server/src/archive/` | `MatchArchiveService` (10 GiB rolling archive, redaction, `.zip` bundles, analytics) & `/api/admin/*` + interview routes (`adminRoutes.ts`) |
 | `server/src/orchestrator/` | `MatchRunner`, `AutohostUdpServer` (`GAME_LUAMSG`), `MatchReportingSession`, and `scriptGenerator.ts` |
 | `server/src/mutators/` | `MutatorService`, unit validator (`unitValidator.ts`), CLI validators, deterministic `.sdz` builder |
-| `CHANGELOG.md` | Player-facing home page changelog (`## YYYY-MM-DD HH:MM UTC — Title`), bundled into web UI and format-tested by Vitest |
+| `CHANGELOG.md` and `web/src/changelog/*.md` | Player-facing home page changelog (`## YYYY-MM-DD HH:MM UTC — Title`), bundled into web UI and format-tested by Vitest |
 | `web/src/changelog.ts` | Pure Markdown changelog parser, validator, bundled loader, and local minute-precision timestamp formatter |
 | `web/src/components/ChangelogPanel.ts` | Home page **What's New** `<aside>` panel rendered beside Active Lobbies in `RoomBrowserView` |
 | `web/src/components/ModOptionsPanel.ts` | Lobby settings and Tier Start controls |

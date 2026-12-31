@@ -4,6 +4,10 @@ Start with the [repository workflow](AGENTS.md#working-across-multiple-chats) an
 
 ---
 
+## Where to leave updates
+
+Keep feature details with their implementation guides. Update this index when a workflow, capability or link changes. See [adding modes](docs/GAME_MODE_AGENT_GUIDE.md), [TD experiments](docs/TD_BALANCE_PLAN.md), [Skyfair](docs/SKYFAIR_HANDOFF.md) and [campaign production](docs/ORDER_CAMPAIGN_PRODUCTION.md). Independent [player notes](AGENTS.md#updating-the-player-changelog-changelogmd) can ship alongside a branch without editing a shared heading.
+
 ## Current State
 
 - [Extra factions](docs/CUSTOM_FACTION_AGENT_GUIDE.md#pve-and-tier-start) work in Standard, Hell Raptors, Glasswake and Scavenger Siege. Standard and Scavenger Siege support faction-specific Tier Start. Hell Raptors and Glasswake accept registered commanders. [Hell Raptors](docs/HELL_RAPTORS.md) defaults to Normal and bundles T3 and T4 economy for all factions. Use `npm run verify:siege -- --conversion-only` to check extractor restrictions and faction build menus. Use the two-client deployment checks in the guide when adding a faction or changing a roster.

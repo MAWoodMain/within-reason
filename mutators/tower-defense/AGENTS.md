@@ -1,0 +1,5 @@
+# Tower Defense
+
+- Edit [tdCatalog.ts](../../shared/src/tdCatalog.ts) for built-in roster changes. From the root run `npx tsc -b shared && node scripts/generate-td-catalog.mjs` and include the resulting `zzz_td_builtin.lua`. Keep runtime filtering and pack merging in [zzz_td_catalog.lua](luarules/configs/zzz_td_catalog.lua).
+- Change [blueprints](luarules/configs/zzz_td_wave_blueprints.lua) and [wave calculations](luarules/configs/zzz_td_wave_plan.lua) separately from [preview encoding](luarules/configs/zzz_td_wave_preview.lua). Check wave previews and game rules parameters against [the HUD](luaui/widgets/gui_td_hud.lua). Preserve independent Versus lanes and co-op behavior. Test Lua outputs with [tdFixture.ts](../../server/tests/tdFixture.ts).
+- From the root run `npm test -- server/tests/td server/tests/mutatorService.td web/tests/tdLobby`. Use `npm run verify:td -- --list-scenarios` to select isolated Recoil checks. Use `td-mechanics` for gameplay, `td-versus` for roster sizes and `td-versus-load` for the late-wave stress case.

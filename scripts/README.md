@@ -7,6 +7,7 @@ Use the root npm commands from [package.json](../package.json). The verification
 | `scripts/verify-*.mjs` | Existing command entry points, including mode-specific observers and assertions |
 | [verify-arms-race.mjs](verify-arms-race.mjs) | Run `npm run verify:arms-race` with Comet Catcher Remake 1.8 installed. The [observer](verify-arms-race.lua) checks two synchronized clients through 25 minutes of PvP and 15 minutes against BARb. |
 | [verify/assets.mjs](verify/assets.mjs) | Asset cache lookup, engine AI discovery and helpers for sharing immutable assets with isolated runs |
+| [verify/td/](verify/td/) | [Match isolation](verify/td/match.mjs), [mechanics](verify/td/mechanics.mjs), [balance](verify/td/balance.mjs), [Skyfair](verify/td/skyfair.mjs), [strategy](verify/td/strategy.mjs), [evolutions](verify/td/evolutions.mjs), [UI audit](verify/td/uiAudit.mjs) and [Versus](verify/td/versus.mjs). Only the [load observer](verify/td/versusOverlay.mjs) supplies a wave 46 starting point in its archive. |
 | [verify/td/scenarios.mjs](verify/td/scenarios.mjs) | Tower Defense CLI arguments, aliases, defaults and group expansion |
 | [verify/harness.test.mjs](verify/harness.test.mjs) | Engine-free tests of shared helpers and TD scenario selection |
 | [simulation/matchups.mjs](simulation/matchups.mjs) | Factions shared by arena validation and the [campaign driver](normal-campaign.mjs), including campaign filters |

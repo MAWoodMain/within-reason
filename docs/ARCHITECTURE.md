@@ -2,6 +2,12 @@
 
 For a system diagram, see [Architecture](../README.md#-architecture). Start with the workflow below that matches the behavior you want to change.
 
+## Mode ownership
+
+Follow [adding a mode](GAME_MODE_AGENT_GUIDE.md) for the complete checklist. [Shared mode data](../shared/src/modes/) supplies defaults and choices. [Hosting forms](../web/src/features/modes/hostForms.ts) keep selections per dialog. [Server descriptors](../server/src/rooms/modes/) define the rules for creation, edits and launch. Keep engine-only changes on the script draft.
+
+For seats, follow [human joins and moves](../server/src/rooms/customPlayers.ts) and [bots](../server/src/rooms/lobbyRoster.ts) to [capacity checks](../server/src/rooms/rosterSeats.ts). Test both [seat allocation](../server/tests/rosterSeats.test.ts) and [launch isolation](../server/tests/scenarioLaunch.test.ts).
+
 ## Follow a lobby edit
 
 1. **Define the rule.** [gameModes.ts](../shared/src/gameModes.ts) maps each custom mode to a pack, bot permissions, Tier Start rules and unit eligibility. Replay resume has its own room type. Add message fields in [protocol.ts](../shared/src/contracts/protocol.ts), room state in [lobby.ts](../shared/src/contracts/lobby.ts) and saved settings in [catalog.ts](../shared/src/contracts/catalog.ts). Import shared APIs through `@within-reason/shared`.
@@ -17,6 +23,7 @@ For a regression, pair a browser test with the relevant `server/tests/customRoom
 | --- | --- |
 | A unit or faction | Follow the [unit](CUSTOM_UNIT_AGENT_GUIDE.md) or [faction](CUSTOM_FACTION_AGENT_GUIDE.md) guide. Refresh the [Field guide](FIELD_GUIDE.md#refresh-the-catalog) when designs, media or stats change. |
 | Arms Race | Keep the [era schedule](../README.md#arms-race) in sync with the [unit rules and bonus choices](../mutators/arms-race/luarules/configs/). Run `npm run verify:arms-race` to check transitions in Recoil. |
+| Tower Defense waves | [Blueprints](../mutators/tower-defense/luarules/configs/zzz_td_wave_blueprints.lua) feed the [planner](../mutators/tower-defense/luarules/configs/zzz_td_wave_plan.lua). The [preview encoder](../mutators/tower-defense/luarules/configs/zzz_td_wave_preview.lua) and [spawn queue](../mutators/tower-defense/luarules/gadgets/zzz_td_waves.lua) consume the same plan. Check [Lua fixtures](../server/tests/tdModePack.test.ts) and [engine scenarios](../scripts/verify/td/). |
 | Built-in Tower Defense catalog | Edit [tdCatalog.ts](../shared/src/tdCatalog.ts). Run `npx tsc -b shared && node scripts/generate-td-catalog.mjs` and include the [generated Lua table](../mutators/tower-defense/luarules/configs/zzz_td_builtin.lua). |
 | MOBA widgets | Use the [override guide](../scripts/moba_assets/widgets/README.md) to verify the upstream base and rebuild patches. [Shared widget rules](../mutators/moba-rift/luaui/include/moba_widget_rules.lua) control chat and team visibility. |
 | Last Toll scenes | Use the [campaign registry](../shared/src/campaigns.ts) for story order, unlocks and statistics. Edit [mission timings](../mutators/last-toll/luarules/configs/zzz_lt_timing.lua) to keep the mission director and camera in sync. See [campaign production](ORDER_CAMPAIGN_PRODUCTION.md). |

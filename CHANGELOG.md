@@ -1,5 +1,7 @@
 # Within Reason — Player Changelog
 
+The home page also includes [individual updates](web/src/changelog/) from parallel branches. See the [entry format](AGENTS.md#updating-the-player-changelog-changelogmd).
+
 Every entry uses UTC date and time to the minute (`## YYYY-MM-DD HH:MM UTC — Title`) and is shown in your local time on the home page.
 
 ## 2026-12-30 16:05 UTC — Standard leads the lobby picker

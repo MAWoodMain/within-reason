@@ -72,6 +72,6 @@ Extend the shared reporting types, TD telemetry and `server/src/orchestrator/mat
 | Sabotage on | Verify shared spending with tower purchases, simultaneous orders at the target cap, invalid targets, insufficient funds, refunds, no bonus income and identical base schedules. Confirm only the selected lane receives extra units and leak damage. |
 | Endgame tests | Cover mid-wave elimination, queued spawns, simultaneous final leaks, resignation and disconnect. Confirm one result in HUD and archive and no stalled wave. |
 | Four-player playtest | Run a busy late wave with four real clients, check responsiveness and simulation speed, and compare replay results. Verify lane readability, camera controls and elimination flow. |
-| Regression | Run npm run build, npm run typecheck, npm test and the existing npm run verify:td suite. Extend scripts/verify-td.mjs with Versus scenarios. Keep all engine writes inside .test-sandbox/. |
+| Regression | Run npm run build, npm run typecheck, npm test and the existing npm run verify:td suite. Extend [Versus scenarios](../scripts/verify/td/versus.mjs). Keep all engine writes inside .test-sandbox/. |
 
 Ship the lobby selector once the four-player checks pass. Additional layouts, larger matches and alternate victory rules can follow independently.

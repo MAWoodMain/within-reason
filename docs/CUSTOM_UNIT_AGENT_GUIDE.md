@@ -13,7 +13,7 @@ It is written for both **human contributors** and **AI coding agents** preparing
 Every custom unit or building is a **single self-contained folder** under `mutators/units/<unit_id>/`:
 
 - Keep game assets and scripts under `mutators/units/<unit_id>/`. The lobby discovers the manifest automatically. The Field guide uses a [checked-in snapshot and field notes](FIELD_GUIDE.md#refresh-the-catalog). Include both for new designs.
-- Prepend a player-facing entry to [CHANGELOG.md](../CHANGELOG.md) as described in [AGENTS.md](../AGENTS.md). Standalone units need no central registration.
+- Add a [player changelog entry](../AGENTS.md#updating-the-player-changelog-changelogmd). Standalone units need no central registration.
 - Within Reason automatically discovers every `mutators/units/*/unit.json`, collects its BAR VFS assets, wires `GG.DynamicBuildOptions`, wraps `units/<id>.lua` with `Spring.GetModOptions()` balance hooks, merges English translations, exposes the unit in the Custom Units Manager UI, and tests it in Vitest + PR CI.
 
 ### Naming Rules (Mandatory)

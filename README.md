@@ -630,6 +630,7 @@ npm run verify:telemetry
 | **[Replay masking](docs/REPLAY_ACCOUNT_DELETION.md)** | Account deletion and operator review |
 | **[Tier Start](docs/TIER_START_GUIDE.md)** | Starting bases, configuration and verification |
 | **[Desktop updates](docs/DESKTOP_UPDATES.md)** | Release signing and update behavior |
+| **[Adding a game mode](docs/GAME_MODE_AGENT_GUIDE.md)** | Trace a new mode through lobby controls, validation, match launch and verification |
 | **[AGENTS.md](AGENTS.md)** | Quick repo orientation, safety rules, and validation commands for AI coding agents |
 | **[docs/UNRAID_DEPLOY.md](docs/UNRAID_DEPLOY.md)** | Deploying `ghcr.io/mawoodmain/within-reason:latest` on Unraid NAS behind Nginx / Nginx Proxy Manager |
 | **[docs/CUSTOM_UNITS_NOTES.md](docs/CUSTOM_UNITS_NOTES.md)** | Architecture notes for custom `.sdz` unit & mode mutators and replay catch-up compatibility |
