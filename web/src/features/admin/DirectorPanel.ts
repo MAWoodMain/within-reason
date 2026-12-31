@@ -4,6 +4,7 @@ import { buildStatCard } from './summary.js';
 
 const labels: Record<DirectorAction,string> = {
   pause:'Pause tuning', resume:'Resume tuning', manual:'Switch to manual', adaptive:'Switch to adaptive',
+  voteeasy:'Vote too easy', votetough:'Vote too tough',
   easier:'−5%', harder:'+5%', ease10:'−10%', raise10:'+10%',
 };
 const hint=(text:string)=>el('span',{className:'field-hint',text});
@@ -63,6 +64,16 @@ export class DirectorPanel {
       row(buildStatCard(game.state==='PREP'?'Waves cleared':'Wave',String(wave)),
         buildStatCard('Lives',game.lives+' / '+game.maxLives),buildStatCard('Enemies left',String(game.creeps)),
         buildStatCard('HP from wave '+Math.max(1,game.effective),game.percent+'%')));
+    const pressure=game.pressure;
+    if(pressure?.expected){
+      card.append(el('strong',{text:'Wave '+wave+' pressure'}),
+        row(buildStatCard('Time / expected',pressure.seconds+'s / '+pressure.expected+'s'),
+          buildStatCard('Furthest along route',pressure.furthest+'%'),
+          buildStatCard('Peak DPS / needed',pressure.peakDps+' / '+pressure.requiredDps),
+          buildStatCard('Opening metal',String(pressure.startingMetal))),
+        hint('Votes · '+pressure.easy+' too easy · '+pressure.tough+' too tough'+
+          (pressure.operatorVoted?' · Operator vote recorded':' · Admins and agents share one vote per wave')));
+    }
     if(game.available.length){
       card.append(hint('Target HP stays between 70% and 130%. Wait two waves or 120 game seconds between adjustments.'),
         row(...game.available.map(action=>{
@@ -74,7 +85,7 @@ export class DirectorPanel {
     const recent=game.history.filter((s,i,a)=>i===0 || s.revision!==a[i-1].revision || s.wave!==a[i-1].wave);
     card.append(el('strong',{text:'Recent reports'}),...recent.slice(-5).reverse().map(s=>
       row(hint(new Date(s.at).toLocaleTimeString()),el('span',{text:'Wave '+s.wave+' · '+s.lives+' lives'}),
-        hint('Target '+s.percent+'% · '+s.reason))));
+        hint('Target '+s.percent+'% · '+s.reason+(s.pressure?.expected?' · '+s.pressure.seconds+'s · '+s.pressure.furthest+'% along route':'')))));
     return card;
   }
 }

@@ -20,7 +20,7 @@ const help = `Within Reason CLI · v1
     [--incidents on|off] [--recovery on|off] [--failures on|off] [--approvals on|off] [--releases on|off]
   wr reports [daily|weekly]
   wr director list | watch | ACTION ATTEMPT --wave N --revision N
-    ACTION: pause, resume, manual, adaptive, easier, harder, ease10, raise10
+    ACTION: pause, resume, manual, adaptive, easier, harder, ease10, raise10, voteeasy, votetough
   wr feedback status | feedback list [--before ID] | feedback show ID
   wr feedback set --revision N [--enabled on|off] [--cpu N] [--memory N] [--failures N] [--repeat N]
   wr feedback open|tracking|resolved|dismissed ID --revision N
@@ -110,7 +110,7 @@ async function login() {
   }
   throw Error('Code expired. Run wr auth login again.');
 }
-const directorActions=['pause','resume','manual','adaptive','easier','harder','ease10','raise10'];
+const directorActions=['pause','resume','manual','adaptive','easier','harder','ease10','raise10','voteeasy','votetough'];
 async function main() {
   if (!args.length || args.includes('--help')) return help;
   let cmd = args.shift();

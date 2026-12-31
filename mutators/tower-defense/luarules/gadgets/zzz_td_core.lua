@@ -1451,6 +1451,7 @@ function gadget:UnitPreDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, w
 			if not paralyzer and scaled > 0 then
 				creepLastAttacker[unitID] = meta
 				local effDmg = mathMin(scaled, mathMax(0, curHp or 0))
+				if td.DirectorDamage then td.DirectorDamage(effDmg, spGetGameFrame()) end
 				meta.damageDealt = (meta.damageDealt or 0) + effDmg
 				local tEntry = ensureTowerTelemetry(meta.defName)
 				tEntry.totalDamage = tEntry.totalDamage + effDmg

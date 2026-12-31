@@ -6,7 +6,9 @@ import { runLuaFixture } from './luaFixture.js';
 
 describe('co-op director', () => {
   it('runs the same adaptive game twice without external input or changing the announced wave', () => {
-    const run = tdWaves.replace('td_mode="1"', 'td_mode="1",td_director="adaptive"') + `
+    // Keep fixture combat short enough for the fast-clear rule.
+    const run = tdWaves.replace('frame + 10000','frame + 30').replace('1, 12 do','1, 60 do')
+      .replace('td_mode="1"', 'td_mode="1",td_director="adaptive"') + `
       start(catMod.build({}))
       local before3, before4 = td.GetWavePlan(3).totalHp, td.GetWavePlan(4).totalHp
       clear(1)
@@ -60,9 +62,59 @@ describe('co-op director', () => {
     `);
     expect(evaluateTdStandardRules({td_director:'manual'},[],false)).toContain('td_director=manual');
   });
+  it('uses elapsed time, lane distance, damage capacity, cash and limited votes', () => {
+    runLuaFixture(tdVfs + `
+      local params={}
+      Spring={SetGameRulesParam=function(k,v) params[k]=v end}
+      local new=VFS.Include("luarules/configs/zzz_td_director.lua")
+      local function start(metal)
+        local d=new("adaptive",30,30)
+        d.pressure.begin({wave=2,totalHp=2000}, {}, 0, metal)
+        return d
+      end
+      local function finish(d,sec,reason)
+        d.clear(2,sec*30,0,20,20)
+        assert(params.td_director_status:find(":"..reason..":"),params.td_director_status)
+      end
+      finish(start(300),240,"duration")
+      local d=start(300)
+      d.pressure.progress({{x=0,z=0},{x=10,z=0},{x=10,z=90}},3,10,80)
+      assert(d.feedback(1,"easy",10))
+      assert(not d.feedback(1,"tough",11))
+      finish(d,10,"distance")
+      assert(params.td_pressure=="10:20:90:0:100:300:1:0:0")
+      finish(start(50),25,"capacity")
+      finish(start(300),25,"start")
+      d=start(50)
+      d.pressure.damage(700,50)
+      finish(d,25,"start")
+      d=start(300)
+      d.command("wrd 0 2 30 votetough",2,30)
+      d.command("wrd 1 2 30 voteeasy",2,30)
+      finish(d,10,"feedback")
+      assert(d.percent(4)==95)
+      d.pressure.begin({wave=3,totalHp=100}, {}, 400, 300)
+      assert(params.td_pressure:find(":0:0:0$"))
+      d=start(300)
+      assert(d.feedback(0,"easy",1))
+      finish(d,10,"feedback")
+      assert(d.percent(4)==105)
+      d=start(300)
+      d.command("wrd 0 2 0 pause",2,1)
+      assert(not d.feedback(0,"tough",2))
+      finish(d,240,"pause")
+    `);
+  });
+
   it('accepts only bounded, fresh and revision-matched commands', () => {
     const wire='wrd1:300:3:15:20:12:PREP:105:3:1:0:0:1:clean:1:120:30';
     const sample=parseDirector(wire,'adaptive',0)!;
+    const during=wire.replace('PREP','WAVE_ACTIVE')+':14:28:32:520:300:150:0:1:0';
+    const live=parseDirector(during,'adaptive',0)!;
+    expect(live.pressure?.peakDps).toBe(520);
+    expect(availableActions(live,1)).toContain('voteeasy');
+    expect(parseDirector(during.replace(':32:',':101:'),'adaptive')).toBeUndefined();
+    expect(availableActions(parseDirector(during.slice(0,-1)+'1','adaptive',0)!,1)).not.toContain('voteeasy');
     expect(parseDirector(wire,'off')).toBeUndefined();
     expect(parseDirector(wire+':extra','manual')).toBeUndefined();
     expect(parseDirector(wire.replace('105','150'),'adaptive')).toBeUndefined();

@@ -618,6 +618,7 @@ local function updateCreepNavigation(unitID, meta, curFrame)
 		end
 	end
 	meta.wpIndex = wpIndex
+	if director then director.pressure.progress(wps,wpIndex,x,z) end
 
 	-- Anti-stall check (ignore while paralyzed by EMP)
 	local movedSq = distSq2D(x, z, meta.lastX or x, meta.lastZ or z)
@@ -786,6 +787,9 @@ local function startNextWave(curFrame)
 			end
 		end
 	end
+	if director then
+		director.pressure.begin(plan,spawnQueue,curFrame,Spring.GetTeamResources(td.playerTeam or 0,"metal") or 0)
+	end
 	if td.versus then td.ScheduleOrders(td, raidQueue, plan, curFrame) end
 
 	if spSetGameRulesParam then
@@ -842,13 +846,13 @@ local function enterPrepAfterWave(curFrame)
 	end
 
 	finalizeActiveWaveTelemetry(curFrame)
+	if director then director.clear(currentWave, curFrame, activeWaveTelemetry.livesBefore - lives, lives, maxLives) end
 
 	if totalWaves > 0 and currentWave >= totalWaves then
 		triggerVictory(curFrame)
 		return
 	end
 
-	if director then director.clear(currentWave, curFrame, activeWaveTelemetry.livesBefore - lives, lives, maxLives) end
 	emitTdTelemetry(curFrame, nil)
 
 	state = "PREP"
@@ -994,6 +998,7 @@ function gadget:Initialize()
 	end
 	if not td.versus and (modOpts.td_director == "observe" or modOpts.td_director == "manual" or modOpts.td_director == "adaptive") then
 		director = VFS.Include("luarules/configs/zzz_td_director.lua")(modOpts.td_director, totalWaves, SIM_FPS)
+		td.DirectorDamage = director.pressure.damage
 	end
 	td.GetWavePlan = buildWavePlan
 
@@ -1140,6 +1145,7 @@ function gadget:GameFrame(frame)
 	dispatch(spawnQueue, frame)
 	dispatch(raidQueue, frame)
 	if state == "WAVE_ACTIVE" then
+		if director and frame % SIM_FPS == 0 then director.pressure.report(frame) end
 		waveAllDispatched = #spawnQueue == 0 and #raidQueue == 0
 	end
 
@@ -1304,6 +1310,10 @@ function gadget:RecvLuaMsg(msg, playerID)
 		if not gameStarted then return end
 		local target, group = stringMatch(msg, "^td_sabotage:(%d+):([%w_]+)$")
 		if target then td.SendSabotage(td.PlayerLane(playerID), tonumber(target), group) end
+		return
+	end
+	if director and state == "WAVE_ACTIVE" and (msg == "td_vote_easy" or msg == "td_vote_tough") then
+		director.feedback(playerID,msg:sub(9),spGetGameFrame())
 		return
 	end
 	if director and msg == "td_director_stop" then

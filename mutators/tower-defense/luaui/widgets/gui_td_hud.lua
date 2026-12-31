@@ -1117,6 +1117,17 @@ end
 do
 	local last
 	function widget:TextCommand(cmd)
+		if (cmd == "directoreasy" or cmd == "directortough") and Spring.GetGameRulesParam("td_director_status") then
+			local status = Spring.GetGameRulesParam("td_director_status")
+			if not Spring.GetSpectatingState() and not Spring.IsReplay() and Spring.GetGameRulesParam("td_state") == "WAVE_ACTIVE"
+				and status:match("^%d+:%d+:%d+:0:0:1:") then
+				spSendLuaRulesMsg("td_vote_" .. cmd:sub(9))
+				Spring.Echo("Feedback sent. Only your first vote counts this wave.")
+			else
+				Spring.Echo("Defenders can vote during an active adaptive wave.")
+			end
+			return true
+		end
 		if cmd == "directorstop" and Spring.GetGameRulesParam("td_director_status") then
 			spSendLuaRulesMsg("td_director_stop")
 			return true
@@ -1131,10 +1142,12 @@ do
 			local hp, wave, _, paused, stopped, auto, why = status:match("^(%d+):(%d+):(%d+):(%d):(%d):(%d):(%w+)")
 			local mode = stopped == "1" and "stopped" or paused == "1" and "paused" or auto == "1" and "adaptive" or spGetModOptions().td_director == "observe" and "observe only" or "manual"
 			Spring.Echo("Live director (" .. mode .. ") " .. hp .. "% HP from wave " .. math.max(1, tonumber(wave)) .. " [" .. why .. "]. /directorstop freezes tuning.")
+			if mode == "adaptive" and not last then Spring.Echo("During a wave, vote /directoreasy or /directortough.") end
 			last = status
 		end
 		if Spring.IsReplay() or Spring.GetSpectatingState() then return end
 		spSendLuaRulesMsg(table.concat({"wrd1",frame,read("td_wave") or 0,read("td_lives") or 0,
-			read("td_max_lives") or 0,read("td_creeps_alive") or 0,read("td_state") or "PREP",status,read("td_total_waves") or 0},":"))
+			read("td_max_lives") or 0,read("td_creeps_alive") or 0,read("td_state") or "PREP",status,read("td_total_waves") or 0,
+			read("td_pressure") or "0:0:0:0:0:0:0:0:0"},":"))
 	end
 end
