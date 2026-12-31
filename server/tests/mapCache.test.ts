@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { prepareDedicatedDirectory, prepareCustomWorkerDirectories } from '../src/orchestrator/matchIsolation.js';
 import { MapCache, parseCatalogue } from '../src/strategy/mapCache.js';
 
 const entry = {fileName:'test_v1.sd7',springName:'Test V1',md5:createHash('md5').update('archive').digest('hex')};
@@ -65,4 +66,24 @@ it('waits behind a live game and cancels without starting a download',()=>{
   expect(cache.status.phase).toBe('waiting for idle');
   cache.configure(false);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('mounts only the selected cached archive for dedicated and headless processes',()=>{
+  const isolation = {workDir:join(root,'work'),barDataDir:join(root,'bar'),assetCacheDir:root,
+    engineDir:join(root,'engine'),mapName:"Devil's Postpiles 1.1.1"};
+  mkdirSync(join(root,'maps'));
+  const name = 'devil_s_postpiles_1.1.1.sd7';
+  writeFileSync(join(root,'maps',name),'selected');
+  writeFileSync(join(root,'maps','other.sd7'),'other');
+  writeFileSync(join(root,'.preload-live-maps'),'enabled');
+  const dedicated = prepareDedicatedDirectory(isolation);
+  const [worker] = prepareCustomWorkerDirectories(isolation,8452,[{
+    workerIndex:0,playerNum:0,name:'Worker',password:'test',
+  }]);
+  for (const dir of [dedicated,worker.writeDir]) {
+    expect(readdirSync(join(dir,'maps'))).toEqual([name]);
+    expect(realpathSync(join(dir,'maps',name))).toBe(join(root,'maps',name));
+  }
+  const fallback = prepareDedicatedDirectory({...isolation,workDir:join(root,'other'),mapName:'Unknown'});
+  expect(readdirSync(join(fallback,'maps'))).toHaveLength(2);
 });

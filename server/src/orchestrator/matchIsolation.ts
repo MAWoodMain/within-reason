@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PIER_MAP, type CustomGameMode, type ResumeConfigJson } from '@within-reason/shared';
 import { type AIWorkerTeamAssignment, lastTollMap } from '../rooms/roomManager.js';
-import { findRepoRoot } from './matchAssets.js';
+import { findRepoRoot, matchingMapArchive } from './matchAssets.js';
 import { sanitizeScriptPlayerName } from './scriptGenerator.js';
 
 export interface CustomMatchWorkerSpec {
@@ -136,6 +136,7 @@ function linkIsolationAssets(
   barDataDir: string,
   engineDir: string,
   assetCacheDir?: string,
+  mapName?: string,
 ): void {
   fs.mkdirSync(writeDir, { recursive: true });
   const hasDistinctCache =
@@ -147,6 +148,16 @@ function linkIsolationAssets(
     const dstSub = path.join(writeDir, subdir);
 
     if (subdir === 'maps') {
+      // Keep large preloaded catalogues out of per-game Recoil scans. Use
+      // actual directory entries only, never join a user-supplied path.
+      if (assetCacheDir && mapName && fs.existsSync(path.join(assetCacheDir, '.preload-live-maps'))) {
+        const archive = matchingMapArchive(assetCacheDir, mapName);
+        if (archive) {
+          fs.mkdirSync(dstSub, { recursive: true });
+          symlinkIfExists(path.join(assetCacheDir, 'maps', archive), path.join(dstSub, archive));
+          continue;
+        }
+      }
       const sources = cacheSub ? [barSub, cacheSub] : [barSub];
       mergeFlatAssetDir(dstSub, sources);
     } else if (subdir === 'packages') {
@@ -326,6 +337,7 @@ interface MatchIsolation {
   assetCacheDir: string;
   engineDir: string;
   map?: ManagedMap;
+  mapName?: string;
   mutators?: CustomMutatorMountSpec[];
 }
 
@@ -350,7 +362,7 @@ function prepareDirectory(
 ): string {
   const { workDir, barDataDir, engineDir, assetCacheDir, map, mutators } = isolation;
   const writeDir = path.join(workDir, subdir);
-  linkIsolationAssets(writeDir, barDataDir, engineDir, assetCacheDir);
+  linkIsolationAssets(writeDir, barDataDir, engineDir, assetCacheDir, isolation.mapName);
   seedArchiveCacheIntoDir(writeDir, seeds);
   if (map) mountManagedMap(writeDir, map);
   if (mutators?.length) mountCustomMutators(writeDir, barDataDir, assetCacheDir, mutators);

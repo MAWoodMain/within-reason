@@ -33,7 +33,7 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 
 ### Optional shared map cache
 
-Enable **Admin → Replay analysis → Preload all maps** to fetch the current official BAR live catalogue into the lobby’s existing asset cache. Leave it off for on-demand downloads. Independent game slots must mount the same cache at `/data/cache`. Each slot uses links into `maps/`. Packaged scenario maps keep their existing version checks. Players still need their own copies.
+Enable **Admin → Replay analysis → Preload all maps** to fetch the current official BAR live catalogue into the lobby’s existing asset cache. Leave it off for on-demand downloads. Independent game slots must mount the same cache at `/data/cache`. Each dedicated and headless process links the selected archive from `maps/` when preloading is enabled and the name matches. Unknown names retain the normal asset lookup. Packaged scenario maps keep their existing version checks. Players still need their own copies.
 
 On 31 December 2026 the 229 live archives totalled 21.43 GB (19.96 GiB). Allow at least 26 GiB free for a fresh install, plus space for retained versions, game packages, logs and replays. The loader reserves 5 GiB and allows up to 512 MiB for a single download. The catalogue can grow. Stopping preloading keeps downloaded files. Existing files with mismatched digests are reported as failures and left untouched.
 

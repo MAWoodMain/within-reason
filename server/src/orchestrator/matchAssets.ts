@@ -187,9 +187,9 @@ function archiveCacheHasAsset(
   return false;
 }
 
-function hasMapAsset(dir: string, mapName: string): boolean {
+export function matchingMapArchive(dir: string, mapName: string): string | undefined {
   if (!dir.trim() || !mapName.trim()) {
-    return false;
+    return undefined;
   }
   const wantNorm = normalizeAssetName(mapName);
   const catalogueStem = wantNorm.replaceAll("'", '_');
@@ -206,13 +206,19 @@ function hasMapAsset(dir: string, mapName: string): boolean {
         }
         const stem = entry.name.slice(0, entry.name.length - ext.length);
         if (stem === mapName || normalizeAssetName(stem) === wantNorm || stem.toLowerCase() === catalogueStem) {
-          return true;
+          return entry.name;
         }
       }
     } catch {
       // Ignore unreadable maps dir
     }
   }
+  return undefined;
+}
+
+function hasMapAsset(dir: string, mapName: string): boolean {
+  if (!dir.trim() || !mapName.trim()) return false;
+  if (matchingMapArchive(dir, mapName)) return true;
   return archiveCacheHasAsset(dir, mapName, 'maps');
 }
 

@@ -608,7 +608,7 @@ export class MatchRunner extends EventEmitter {
       }
     }
 
-    const isolation = { workDir: this.workDir!, barDataDir, engineDir, assetCacheDir };
+    const isolation = { workDir: this.workDir!, barDataDir, engineDir, assetCacheDir, mapName: config.mapName };
     const dedicatedDir = prepareDedicatedDirectory(isolation);
     this.dedicatedDir = dedicatedDir;
 
@@ -795,7 +795,7 @@ export class MatchRunner extends EventEmitter {
 
     const customMutators = config.customMutatorArchives ?? [];
     const isolation = {
-      workDir: this.workDir!, barDataDir, engineDir, assetCacheDir, map, mutators: customMutators,
+      workDir: this.workDir!, barDataDir, engineDir, assetCacheDir, map, mapName, mutators: customMutators,
     };
     const dedicatedDir = prepareDedicatedDirectory(isolation, autohostPort);
     this.dedicatedDir = dedicatedDir;

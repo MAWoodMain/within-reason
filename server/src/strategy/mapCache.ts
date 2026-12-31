@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { link, lstat, rm, statfs } from 'node:fs/promises';
+import { link, lstat, readdir, rm, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
@@ -34,7 +34,7 @@ async function response(url:string, limit:number, signal:AbortSignal) {
 }
 
 // Match the official BAR content address. Playback separately checks the reviewed SHA-256.
-export async function cacheArchive(root:string, entry:Entry, signal:AbortSignal) {
+async function cacheArchive(root:string, entry:Entry, signal:AbortSignal) {
   const {fileName, md5} = entry;
   const dest = path.join(root,'maps',fileName);
   const existing = await lstat(dest).catch(error => {
@@ -139,6 +139,15 @@ export class MapCache {
     const entries = parseCatalogue(JSON.parse(Buffer.concat(chunks).toString()));
     signal.throwIfAborted();
     mkdirSync(path.join(this.root,'maps'),{recursive:true});
+    // A hard stop can leave an unpublished transfer outside maps/. Only
+    // reclaim our own UUID files older than the five minute transfer limit.
+    for (const name of await readdir(this.root)) {
+      if (!/^\.preload-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(name)) continue;
+      const temp = path.join(this.root,name);
+      const stat = await lstat(temp).catch(()=>undefined);
+      if (stat?.isFile() && Date.now()-stat.mtimeMs > 3600000) await rm(temp,{force:true});
+    }
+    signal.throwIfAborted();
     const current = new Set(entries.map(entry=>entry.springName));
     for (const map of this.files.keys()) if (!current.has(map)) this.files.delete(map);
     Object.assign(this.status,{total:entries.length,ready:0,failed:0,bytes:0});
