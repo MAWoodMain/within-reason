@@ -94,3 +94,9 @@
 .history th button span::after { content: '↕'; margin-left: .4rem; }
 .history th[aria-sort="ascending"] span::after { content: '↑'; }
 .history th[aria-sort="descending"] span::after { content: '↓'; }
+
+.history-bar { margin-bottom: 1.25rem; }
+.history-bar h2 { margin-bottom: .35rem; }
+.history-bar .history-stats { margin: .75rem 0; }
+.history-bar small, .history-trend { color: var(--text-muted); }
+.history-trend { line-height: 1.7; margin-bottom: 1.5rem; }

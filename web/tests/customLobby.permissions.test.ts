@@ -16,6 +16,7 @@ import {
 describe('Host, editor and player permissions', () => {
   it('allows Editor to manage roster/bots/teams/bonuses while forbidding Kick and Grant/Revoke edit access, and shows EDITOR badges + host Grant/Revoke across seated, spectator, and unseated members', () => {
     const { root } = createFakeDom();
+    const balance = vi.fn();
     const granted: string[] = [];
     const revoked: string[] = [];
     const kicked: string[] = [];
@@ -30,7 +31,7 @@ describe('Host, editor and player permissions', () => {
       onSetAllUnclaimedMode: () => {},
       onSetFfa: () => {},
       onSetAllyTeamCount: () => {},
-      onBalanceTeams: () => {},
+      onBalanceTeams: balance,
       onMoveToTeam: (allyTeamId, playerNum) => {
         moved.push({ allyTeamId, playerNum });
       },
@@ -54,6 +55,8 @@ describe('Host, editor and player permissions', () => {
 
     // 1. Render as Host: sees EDITOR badges and Grant/Revoke buttons on seated, spectator, AND unseated members
     board.render(state, 'm-host', true, false);
+    findNodes(root, n => n.textContent === 'Balance by skill')[0].click();
+    expect(balance).toHaveBeenCalledWith(true);
     const editorTags = findNodes(
       root,
       (n) => n.className.includes('role-tag') && n.textContent === 'EDITOR',

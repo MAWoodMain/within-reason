@@ -37,6 +37,8 @@ export interface PrivacyStatus {
 }
 
 export interface HistoryMatch {
+  source?: "bar" | "wr";
+  pool?: BarPool | null;
   id: string;
   started: string;
   seconds: number;
@@ -55,6 +57,9 @@ export interface HistoryMatch {
 }
 
 export interface MatchHistory {
+  bar?: BarProfile;
+  favourite?: string;
+  trend?: { wins: number; games: number }[];
   total: number;
   played: number;
   wins: number;
@@ -113,4 +118,19 @@ export interface HistoryReviewRow {
   seconds: number;
   spectator: number;
   imported: number;
+}
+
+export type BarPool = 'Duel' | 'Small Team' | 'Large Team' | 'FFA';
+export interface BarRating {
+  value: number;
+  origin: 'leaderboard' | 'replay';
+  date: string;
+}
+export interface BarProfile {
+  name: string;
+  playerId?: number;
+  ratings: Partial<Record<BarPool, BarRating>>;
+  synced?: number;
+  issue?: 'missing' | 'offline' | 'partial';
+  truncated?: boolean;
 }

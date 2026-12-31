@@ -37,7 +37,7 @@ export interface RosterBoardProps {
     },
   ) => void;
   onSetFfa?: (isFfa: boolean) => void;
-  onBalanceTeams?: () => void;
+  onBalanceTeams?: (skill?: boolean) => void;
   onMoveToTeam?: (allyTeamId: number, playerNum?: number) => void;
   onAddAiSlot?: (params: {
     allyTeamId: number;

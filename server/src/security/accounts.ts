@@ -1,3 +1,4 @@
+import { Careers } from '../bar/careers.js';
 import { AgentAccess } from './agents.js';
 import { PrivacyNotices } from './privacy.js';
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -38,6 +39,7 @@ function account(row: Record<string, unknown>): PlayerAccount {
 
 export class Accounts {
   private readonly db;
+  readonly careers: Careers;
   readonly agents: AgentAccess;
   readonly privacy: PrivacyNotices;
   // Challenges disappear on restart. The rolling mail budget survives it.
@@ -79,6 +81,7 @@ export class Accounts {
     if (!this.db.prepare("SELECT 1 FROM pragma_table_info('accounts') WHERE name='bar_username'").get()) {
       this.db.exec('ALTER TABLE accounts ADD COLUMN bar_username TEXT');
     }
+    this.careers = new Careers(this.db);
     this.agents = new AgentAccess(this.db, now);
     this.privacy = new PrivacyNotices(this.db, now);
   }

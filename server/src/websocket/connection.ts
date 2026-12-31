@@ -239,6 +239,7 @@ export function connectWebSockets({
               broadcastToRoom,
               mutatorService,
               accounts,
+              metrics,
               browserSessionStore,
               clients,
               closeRoomAndCleanup,

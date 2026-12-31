@@ -34,28 +34,73 @@ function stats(rows: [string, string | number][]) {
     el('div', {}, label(name), el('strong', { text: n.toLocaleString() }))));
 }
 
+function profile(bar: NonNullable<MatchHistory['bar']>) {
+  const title = bar.playerId ? bar.name + ' · BAR #' + bar.playerId : bar.name;
+  const message = bar.issue === 'missing' ? 'No unique public BAR account found. Check the username in Account.'
+    : bar.issue === 'offline' ? 'BAR is unavailable. Showing any cached matches.'
+    : bar.issue === 'partial' ? 'Some matches or ratings were unavailable.' : '';
+  const pools = ['Duel', 'Small Team', 'Large Team', 'FFA'] as const;
+  return el('section', { className: 'history-bar' },
+    el('h2', { text: title }),
+    el('small', { text: ['Unverified BAR account', bar.synced && 'Synced ' + new Date(bar.synced).toLocaleString(),
+      bar.truncated && 'Latest 1,000 public matches'].filter(Boolean).join(' · ') }),
+    message && el('p', { text: message }),
+    !!bar.playerId && el('div', { className: 'history-stats' }, ...pools.map(pool => {
+      const rating = bar.ratings[pool];
+      return el('div', {}, label(pool === 'Duel' ? 'Duel · 1v1' : pool),
+        el('strong', { text: rating ? rating.value.toFixed(2) : '—' }),
+        el('small', { text: rating ? (rating.origin === 'replay' ? 'Replay' : 'Leaderboard') +
+          ' · ' + new Date(rating.date).toLocaleDateString() : 'No public rating' }));
+    })),
+    !!bar.playerId && el('small', { text: 'Replay values show skill before that match. They may differ from current ratings.' }));
+}
+
+function rate(wins: number, games: number) {
+  return games ? Math.round(100 * wins / games) + '%' : '—';
+}
+
 function list(data: MatchHistory, mode: string, page: number, query: string) {
-  const url = (p: number) => `#history?mode=${mode}&page=${p}`;
+  const source = new URLSearchParams(query).get('source') ?? 'all';
+  const url = (p: number, filter = mode, origin = source) =>
+    '#history?' + new URLSearchParams({ mode: filter, ...(origin !== 'all' && { source: origin }), ...(p && {page: String(p)}) });
+  const sources = el('nav', { className: 'history-tabs', attrs: { 'aria-label': 'Match source' } });
+  for (const [key,title] of Object.entries({ all: 'Combined', wr: 'Within Reason', bar: 'Beyond All Reason' })) {
+    const tab = link(title, url(0, '', key));
+    if (source === key) tab.setAttribute('aria-current', 'page');
+    sources.append(tab);
+  }
   const tabs = el('nav', { className: 'history-tabs', attrs: { 'aria-label': 'Filter by game mode' } });
   for (const [key,title] of Object.entries(modes)) {
-    const tab = link(title, '#history?mode=' + key);
+    const tab = link(title, url(0,key));
     if (key === mode) tab.setAttribute('aria-current', 'page');
     tabs.append(tab);
   }
   const rows = data.matches.map(m => {
-    const row = link('', '#history/' + encodeURIComponent(m.id) + query, 'history-row ' + m.result);
-    row.append(el('strong', { text: result(m) }),
+    const bar = m.source === 'bar';
+    const row = link('', bar ? 'https://bar-rts.com/replays/' + encodeURIComponent(m.id) : '#history/' + encodeURIComponent(m.id) + query, 'history-row ' + m.result);
+    if (bar) {
+      row.setAttribute('target', '_blank');
+      row.setAttribute('rel', 'noopener noreferrer');
+    }
+    row.append(el('strong', { text: bar && m.result === 'unknown' ? 'Undecided' : result(m) }),
       el('div', {}, el('b', { text: m.map }), el('small', { text: date(m) })),
-      el('div', {}, modeName(m), el('small', { text: count(m) })),
+      el('div', {}, bar ? 'BAR · ' + (m.pool ?? (m.bots ? 'With bots' : 'Teams')) : modeName(m),
+        el('small', { text: (bar ? '' : 'Within Reason · ') + count(m) })),
       el('span', { text: m.wave != null ? 'Wave ' + m.wave : m.blue != null && m.red != null ? m.blue + ' – ' + m.red : '' }),
       el('time', { text: clock(m.seconds) }), el('b', { text: '›' }));
     return row;
   });
-  return el('div', {}, el('h1', { text: 'Match history' }), tabs,
+  return el('div', {}, el('h1', { text: 'Match history' }),
+    data.bar && profile(data.bar), (data.bar || source !== 'all') && sources, source !== 'bar' && tabs,
     stats([['Played', data.played], ['Victories', data.wins], ['Defeats', data.losses],
-      ['Watched', data.total - data.played], ['Time played', clock(data.seconds)]]),
+      ['Watched', data.total - data.played], ['Time played', clock(data.seconds)], ['Win rate', rate(data.wins, data.wins + data.losses)]]),
+    data.played > 0 && el('p', { className: 'history-trend', text: [
+      data.favourite && 'Most played · ' + data.favourite,
+      ...((data.trend ?? []).filter(t => t.games).map((t,i) =>
+        (i ? 'Previous ' : 'Last ') + t.games + ' decided · ' + rate(t.wins, t.games))),
+    ].filter(Boolean).join('   |   ') }),
     el('h2', { text: data.total === 1 ? '1 match' : data.total.toLocaleString() + ' matches' }),
-    ...rows, !rows.length && el('p', { text: 'No matches here yet. Games you join while signed in appear after they end. An admin can help verify and link older games.' }),
+    ...rows, !rows.length && el('p', { text: source === 'bar' ? 'No public BAR matches to show.' : 'No matches here yet. Games you join while signed in appear after they end. An admin can help verify and link older games.' }),
     el('nav', { className: 'history-pages' }, page > 0 && link('← Newer', url(page - 1)),
       data.total > data.pageSize && 'Page ' + (page + 1) + ' of ' + Math.ceil(data.total / data.pageSize),
       (page + 1) * data.pageSize < data.total && link('Older →', url(page + 1))));
@@ -203,7 +248,8 @@ export async function renderHistory(host: HTMLElement, hash: string) {
   const params = new URLSearchParams(raw);
   const mode = params.get('mode') ?? '';
   const page = Number(params.get('page') ?? 0);
-  const query = '?' + new URLSearchParams({ mode, page: String(page) });
+  const source = params.get('source');
+  const query = '?' + new URLSearchParams({ mode, page: String(page), ...(source && {source}) });
   const body = el('div', { text: 'Loading match history…', attrs: { 'aria-live': 'polite' } });
   host.replaceChildren(id ? link('← Match history', '#history' + query) : link('← Lobby browser', '/'), body);
   window.scrollTo(0, 0);

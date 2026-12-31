@@ -76,7 +76,8 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🧭 [Administration](docs/ADMIN.md)** | Navigate between bookmarked matches, player histories, server settings and deployment health. |
 | **📈 [Automatic worker scaling](docs/WORKER_SCALING.md)** | Keep spare game servers ready, retire idle workers and monitor resource use in Infrastructure. |
 | **💾 [Waiting room recovery](docs/INDEPENDENT_GAMES.md)** | Rejoin the same room after a lobby update. |
-| **🏷️ [BAR username](#bar-username)** | Save your Beyond All Reason name in your account without signing in to BAR. |
+| **⚖️ [Skill balancing](#skill-balancing)** | Split two Standard teams using local results and a limited initial BAR estimate. |
+| **🏷️ [BAR username](#bar-username)** | Find your BAR player ID and see public skill ratings and replay snapshots without a BAR login. |
 | **🔑 [Account-linked agents](docs/AGENT_ACCESS.md)** | Connect a CLI with browser approval and limit each installation to selected account permissions. |
 | **🩺 [Independent diagnostics](docs/MONITOR.md)** | Trace service incidents and review sanitised logs during lobby outages. |
 | **🛠️ [Agent operations](docs/AUTOMATION.md)** | Diagnose incidents, manage recovery rules and approve maintenance requests. |
@@ -103,7 +104,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **💥 [Tower Defense sabotage](#tower-defense-versus)** | Spend metal between waves to send extra enemies down a rival’s lane. |
 | **🗺️ [Strategy library](docs/STRATEGY_LIBRARY.md)** | Compare public duel openings by map, follow expansion and combat over time, and explore common strategies. |
 | **📊 [Replay analysis](docs/STRATEGY_LIBRARY.md#autonomous-collection)** | Administrators can schedule public duel analysis, monitor map coverage and prioritise highly rated players during idle periods. |
-| **📊 [Match history](#match-history)** | Browse games you played or watched on this server and inspect scoreboards and charts by mode. |
+| **📊 [Match history](#match-history)** | Filter combined results, compare recent win rates and open local scoreboards or public BAR replays. |
 | **💬 [In-game reports](#in-game-reports)** | Send feedback from the battlefield with match context attached. |
 | **🏠 [Self-hosted lobbies](#custom-multiplayer-lobby)** | Let several groups prepare games at once and run matches in parallel when server slots are available. |
 | **🚀 [Browser launch](#join-a-match)** | Launch or rejoin from a web lobby. The launcher fetches missing maps and custom match content in an isolated cache. |
@@ -502,7 +503,13 @@ Account-enabled servers can publish their own versioned policy at `/privacy` thr
 
 ### BAR username
 
-Open **Account** in the room browser, enter your **BAR username** and select **Save**. Clear the field and save again to remove it. This optional name is unverified. It does not change your display name, import matches or affect skill ratings.
+Open **Account** in the room browser, enter your **BAR username** and select **Save**. Clear the field and save again to remove it. Select **View career** to see your public BAR player ID, ratings and [match history](#match-history). Names are unverified and can repeat. The server finds a unique case-insensitive match and remembers the numeric ID across BAR renames. Changing or removing the name clears its cached profile.
+
+When you visit the lobby browser or combined history, the server checks for fresh public data if the cache is over an hour old. It sends the canonical BAR name to BAR’s replay service. It stores up to 1,000 recent public matches per linked account. The four rating cards use public seasonal leaderboard entries when available, then dated pre-match skill from the latest eligible public replay. A dash means no rating was found. No results are sent back to BAR.
+
+### Skill balancing
+
+In two-team Standard rooms, hosts and editors can choose **Balance by skill**. The server pairs similarly rated players and distributes each pair across teams. Recent decided Standard games against humans count toward the estimate. For the first ten results, a BAR rating from the last 90 days can contribute up to two results’ worth of initial influence. Unknown players start neutral. **Balance Teams** still distributes seats by count.
 
 ### Account email delivery
 
@@ -606,7 +613,9 @@ Claim a player slot and click **Mark Ready**, or join as a spectator. When the h
 
 ## Match history
 
-Sign in and open **Match history** in the lobby browser. Filter by mode and select a game you played or watched. Available details depend on the match. Standard and [Arms Race](#arms-race) scoreboards can show how many units each team finished, lost and destroyed. In Arms Race, check **Final era** to see how far the match progressed.
+Sign in and open **Match history** in the lobby browser. With a [BAR username](#bar-username), choose **Combined**, **Within Reason** or **Beyond All Reason**. Public BAR games appear under Standard and open on BAR’s replay site. Time played excludes spectators. Win rates use only victories and defeats. Compare the latest ten decided games with the previous ten and see your most played map.
+
+Filter by mode and select a game you played or watched. Available details depend on the match. Standard and [Arms Race](#arms-race) scoreboards can show how many units each team finished, lost and destroyed. In Arms Race, check **Final era** to see how far the match progressed.
 
 ## In-game reports
 

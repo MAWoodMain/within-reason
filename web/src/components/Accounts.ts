@@ -2,7 +2,7 @@ import { historyReview } from './HistoryReview.js';
 import { privacyLink } from './Privacy.js';
 import { PLAYER_NAME_STORAGE_KEY, savePlayerName } from '../cookies.js';
 import { desktopDownloadPanel } from '../desktop.js';
-import type { PlayerAccount, PrivacyStatus } from '@within-reason/shared';
+import type { BarProfile, PlayerAccount, PrivacyStatus } from '@within-reason/shared';
 import { accountRequest, ApiError } from '../api.js';
 import { el } from '../dom.js';
 
@@ -204,17 +204,33 @@ function confirmDeletion(user: PlayerAccount) {
   dialog.showModal();
 }
 
-function barUsernameForm(user: PlayerAccount) {
+function barUsernameForm(user: PlayerAccount, discoverOnLoad: boolean) {
   const input = el('input', { className: 'input', attrs: {
     type: 'text', maxlength: '32', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false',
   } });
   input.value = user.barUsername ?? '';
   const save = el('button', { className: 'btn btn-secondary btn-sm', text: 'Save', attrs: { type: 'submit' } });
   const status = el('span', { className: 'field-hint', attrs: { role: 'status' } });
+  const info = el('span', { className: 'field-hint' });
+  async function discover() {
+    const name = user.barUsername;
+    info.textContent = name ? 'Looking up BAR profile…' : '';
+    if (!name) return;
+    try {
+      const profile = await accountRequest<BarProfile | null>('account/bar-profile', { accountId: user.id });
+      if (user.barUsername !== name) return;
+      info.textContent = profile?.playerId ? profile.name + ' · BAR #' + profile.playerId + ' · '
+        : profile?.issue === 'missing' ? 'No unique BAR account found.' : 'BAR lookup unavailable.';
+      if (profile?.playerId) info.append(el('a', { text: 'View career', attrs: { href: '/#history' } }));
+    } catch {
+      if (user.barUsername === name) info.textContent = 'BAR lookup unavailable.';
+    }
+  }
+  if (discoverOnLoad) void discover();
   const form = el('form', { className: 'bar-username' },
     el('label', { text: 'BAR username (optional)' }, input), save,
-    el('span', { className: 'field-hint', text: 'Unverified. Leave blank and save to remove.' }),
-    status,
+    el('span', { className: 'field-hint', text: 'Unverified. Syncs public matches and skill for balancing. Clear and save to remove.' }),
+    status, info,
   );
   input.oninput = () => { status.textContent = ''; };
   form.onsubmit = async event => {
@@ -230,6 +246,7 @@ function barUsernameForm(user: PlayerAccount) {
       if (barUsername) user.barUsername = barUsername;
       else delete user.barUsername;
       status.textContent = barUsername ? 'BAR username saved.' : 'BAR username removed.';
+      void discover();
     } catch (err) {
       status.textContent = message(err);
     } finally {
@@ -244,7 +261,7 @@ export function accountControls(user: PlayerAccount, manage = false) {
   const error = el('span', { className: 'account-error', attrs: { role: 'alert' } });
   const body = el('div', { className: 'account-options' },
     el('strong', { text: user.email }),
-    barUsernameForm(user),
+    barUsernameForm(user, !manage),
     el('a', { text: 'Manage CLI access', attrs: { href: '/cli' } }),
     el('span', { className: 'field-hint', text: 'Player ID ' + user.id }),
     el('span', { className: 'field-hint', text: 'You stay signed in for 30 days after login.' }),

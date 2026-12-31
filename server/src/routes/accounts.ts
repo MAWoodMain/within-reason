@@ -129,6 +129,16 @@ export function registerAccountRoutes({
     app.get('/api/privacy/:version', (req, res) => {
       res.json(accounts.privacy.document(Number(req.params.version)));
     });
+    app.post('/api/account/bar-profile', async (req, res) => {
+      const user = accounts.current(req);
+      if (!user) return res.sendStatus(401);
+      if (req.body?.accountId !== user.id) return res.sendStatus(409);
+      if (!user.barUsername) return res.json(null);
+      const { matches, ...profile } = await accounts.careers.load(user.id, user.barUsername);
+      const current = accounts.current(req);
+      if (current?.id !== user.id || current.barUsername !== user.barUsername) return res.sendStatus(409);
+      return res.json({ ...profile, count: matches.length });
+    });
     app.post('/api/account/bar-username', (req, res) => {
       res.json(accounts.setBarUsername(req));
     });

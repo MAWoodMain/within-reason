@@ -1,3 +1,4 @@
+import { balanceBySkill } from './skillBalance.js';
 import crypto from 'node:crypto';
 
 import {
@@ -1654,7 +1655,8 @@ export class RoomManager {
     }, false);
   }
 
-  balanceTeams(roomId: string, memberId: string): RoomState {
+  balanceTeams(roomId: string, memberId: string,
+    skill?: (id: string, pool: 'Duel' | 'Small Team' | 'Large Team') => number): RoomState {
     const room = this.requireRoom(roomId);
     const custom = this.requireCustomRoom(room);
     const member = this.requireMember(room, memberId);
@@ -1673,7 +1675,11 @@ export class RoomManager {
     const humanSlots = room.slots.filter((s) => s.mode === 'human');
     const aiSlots = room.slots.filter((s) => s.mode === 'ai');
 
-    humanSlots.forEach((slot, idx) => {
+    if (skill && numTeams === 2 && (custom.gameMode ?? 'standard') === 'standard') {
+      const count = humanSlots.length + aiSlots.length;
+      const pool = count <= 2 ? 'Duel' : count <= 10 ? 'Small Team' : 'Large Team';
+      balanceBySkill(humanSlots, id => skill(id, pool));
+    } else humanSlots.forEach((slot, idx) => {
       slot.allyTeamId = idx % numTeams;
     });
     const offset = humanSlots.length;
