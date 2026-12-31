@@ -76,6 +76,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🧭 [Administration](docs/ADMIN.md)** | Navigate between bookmarked matches, player histories, server settings and deployment health. |
 | **📈 [Automatic worker scaling](docs/WORKER_SCALING.md)** | Keep spare game servers ready, retire idle workers and monitor resource use in Infrastructure. |
 | **💾 [Waiting room recovery](docs/INDEPENDENT_GAMES.md)** | Rejoin the same room after a lobby update. |
+| **🔑 [Account-linked agents](docs/AGENT_ACCESS.md)** | Connect a CLI with browser approval and limit each installation to selected account permissions. |
 | **🛟 [Monitoring and recovery](docs/RESILIENCE.md)** | Track live readings and trends, review alerts, prewarm lobby updates and restore server settings. |
 | **🧩 [Independent services](docs/SERVICE_DEPLOYMENT.md)** | Keep the website available during lobby restarts and process recordings separately from gameplay. |
 | **🎛️ [Live server settings](docs/UNRAID_DEPLOY.md#live-server-settings)** | Admins can change concurrent game limits and lobby timeouts without interrupting current games. |

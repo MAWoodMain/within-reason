@@ -1,3 +1,4 @@
+import { registerAgentRoutes } from '../routes/agents.js';
 import { campaignDiagnostics } from './campaignDiagnostics.js';
 import { historyReview } from '../metrics/historyReview.js';
 import { diagnosticsRouter } from './diagnostics.js';
@@ -74,6 +75,7 @@ const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
 ]);
 
 export interface AdminRoutesDeps {
+  presetStore?: import('../catalog/index.js').PresetStore;
   replayAnalysis?: express.Router;
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
   workerPool?: Pick<import('../games/controller.js').GameController, 'poolSnapshot' | 'fence'>;
@@ -936,6 +938,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   };
 
   adminRouter.use(requireAdminAuth);
+  registerAgentRoutes(app, adminRouter, deps);
   const systemStats = () => ({
     cpuCount: os.cpus().length,
     loadAvg1m: os.loadavg()[0] ?? 0,

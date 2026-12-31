@@ -485,3 +485,77 @@ it('reviews legacy slots independently for multiple players, including undo and 
     db.close();
   }
 });
+
+const agents = 'v1/agents/';
+async function device() {
+  const r = await api(agents + 'device', { name: 'Test agent' });
+  expect(r.status).toBe(200);
+  return await r.json() as { code: string; device: string };
+}
+async function grant(user: { id: string; cookie: string }, scopes: string[]) {
+  const { code, device: key } = await device();
+  const review = { action: 'approve', code, owner: user.id, scopes, days: 7 };
+  expect((await api('cli', review, user.cookie)).status).toBe(200);
+  expect((await api('cli', review, user.cookie)).status).toBe(404);
+  const claim = await api(agents + 'token', { device: key });
+  const { token, id } = await claim.json() as { token: string; id: string };
+  expect((await api(agents + 'token', { device: key })).status).toBe(410);
+  return { id, auth: { authorization: 'Bearer ' + token } };
+}
+
+it('binds CLI approval to the current account, with separate hosting and admin ceilings', async () => {
+  const a = await signup('cli@example.org');
+  const b = await signup('other@example.org');
+  const { code, device: key } = await device();
+  const body = { code, action: 'approve', owner: a.id, days: 7, scopes: ['health.read'] };
+  expect((await api('cli', body, '', bootstrap)).status).toBe(401);
+  expect((await api('cli', body, b.cookie)).status).toBe(409);
+  expect((await api('cli', body, a.cookie)).status).toBe(400);
+  expect((await api(agents + 'token', { device: key })).status).toBe(202);
+  expect((await api('cli', { ...body, action: 'deny' }, a.cookie)).status).toBe(200);
+  expect((await api(agents + 'token', { device: key })).status).toBe(403);
+  const change = (admin: boolean, can_host: boolean) =>
+    api('admin/accounts/' + a.id, { admin, can_host }, '', bootstrap, 'PATCH');
+  await change(true, false);
+  const { id, auth } = await grant(a, ['rooms.read', 'health.read', 'matches.summary']);
+  const read = (path: string) => api(agents + path, undefined, '', auth);
+  expect((await read('status')).status).toBe(200);
+  expect((await api(agents + 'presets', {}, '', auth)).status).toBe(403);
+  expect((await read('matches/summary?mode=td')).status).toBe(200);
+  expect((await read('matches/matches?mode=td')).status).toBe(404);
+  expect((await api(agents + 'status', undefined, a.cookie)).status).toBe(401);
+  expect((await api('admin/accounts', undefined, '', auth)).status).toBe(401);
+  expect((await api('admin/agents', { id, revision: 1, action: 'permissions', scopes: ['releases.deploy'] }, '', bootstrap)).status).toBe(400);
+  expect((await api('cli', { id, revision: 1, action: 'revoke' }, b.cookie)).status).toBe(404);
+  await change(false, true);
+  expect((await read('status')).status).toBe(403);
+  await change(true, true);
+  expect((await read('status')).status).toBe(403);
+  expect((await read('rooms')).status).toBe(200);
+  const audit = await (await api('admin/audit', undefined, '', bootstrap)).text();
+  expect(audit).toContain(id);
+  expect(audit).not.toMatch(/wr1_|@example|digest/);
+  await api('account/logout', { everywhere: true }, a.cookie);
+  expect((await read('me')).status).toBe(401);
+});
+
+it('expires outstanding codes, persists approved devices and enforces revocation and expiry', async () => {
+  const a = await signup('devices@example.org');
+  const pending = await device();
+  clock += 600001;
+  expect((await api(agents + 'token', { device: pending.device })).status).toBe(410);
+  const first = await grant(a, ['rooms.read']);
+  const second = await grant(a, ['rooms.read']);
+  await app.close();
+  await start();
+  const me = (headers: object) => api(agents + 'me', undefined, '', headers);
+  expect((await me(first.auth)).status).toBe(200);
+  const edit = { id: first.id, revision: 1, action: 'permissions', scopes: [] };
+  expect((await api('admin/agents', edit, '', bootstrap)).status).toBe(200);
+  expect((await api('admin/agents', edit, '', bootstrap)).status).toBe(409);
+  expect((await api(agents + 'rooms', undefined, '', first.auth)).status).toBe(403);
+  expect((await api('cli', { id: first.id, revision: 2, action: 'revoke' }, a.cookie)).status).toBe(200);
+  expect((await me(first.auth)).status).toBe(401);
+  clock += 7 * 86400000;
+  expect((await me(second.auth)).status).toBe(401);
+});

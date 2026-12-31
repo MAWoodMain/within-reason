@@ -1,3 +1,4 @@
+import { AgentAccess } from './agents.js';
 import { PrivacyNotices } from './privacy.js';
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
@@ -36,6 +37,7 @@ function account(row: Record<string, unknown>): PlayerAccount {
 
 export class Accounts {
   private readonly db;
+  readonly agents: AgentAccess;
   readonly privacy: PrivacyNotices;
   // Challenges disappear on restart. The rolling mail budget survives it.
   private readonly challenges = new Map<string, {
@@ -73,6 +75,7 @@ export class Accounts {
       );
       CREATE TABLE IF NOT EXISTS sends (recipient TEXT, network TEXT, sent INTEGER);
     `);
+    this.agents = new AgentAccess(this.db, now);
     this.privacy = new PrivacyNotices(this.db, now);
   }
 
@@ -224,6 +227,7 @@ export class Accounts {
 
   logout(req: Request, res: Response, everywhere = false) {
     const user = everywhere && this.current(req);
+    if (user) this.agents.revokeAll(user.id);
     if (user) this.db.prepare('DELETE FROM sessions WHERE account_id = ?').run(user.id);
     else this.db.prepare('DELETE FROM sessions WHERE digest = ?').run(this.sessionHash(req) ?? '');
     res.clearCookie(COOKIE, { httpOnly: true, sameSite: 'lax', secure: isRequestSecure(req) });
@@ -351,6 +355,7 @@ export class Accounts {
     const row = this.db.prepare('UPDATE accounts SET can_host = ?, admin = ? WHERE id = ? RETURNING *')
       .get(Number(body.can_host), Number(body.admin), id);
     if (!row) throw new AccountError(404, 'Account not found.');
+    this.agents.reconcile(account(row));
     return account(row);
   }
 }

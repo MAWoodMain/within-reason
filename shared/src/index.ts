@@ -7,3 +7,4 @@ export * from './metrics.js';
 export * from './lastTollMaps.js';
 export * from './campaigns.js';
 export * from './clientCompatibility.js';
+export * from './agents.js';

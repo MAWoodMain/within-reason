@@ -311,6 +311,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   });
   resilience?.sample();
   registerAdminRoutes(app, {
+    presetStore,
     resilience,
     workerPool: matchController instanceof GameController ? matchController : undefined,
     workers: matchController instanceof GameController ? () => matchController.workers() : undefined,
