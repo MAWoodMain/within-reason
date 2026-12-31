@@ -19,3 +19,10 @@ Use the root npm commands from [package.json](../package.json). The verification
 Add shared verification code under `verify/` and mode-specific helpers under `verify/<mode>/`. Keep the existing command entry points stable for guides and external scripts. Keep engine output in the worktree's `.test-sandbox/` and pass both `--isolation-dir` and `--write-dir` to headless clients. The patched dedicated server uses `--isolation-dir` as its write directory and rejects `--write-dir`. Run it from that isolated directory. Only link assets the engine will read. Use real directories for logs and generated files.
 
 Run `npm run test:scripts` for the Node tests above and `npm run verify:td -- --list-scenarios` to check scenario selection without starting Recoil. For a focused Vitest run, pass a filename prefix such as `npm test -- server/tests/customRoomApi`, `npm test -- server/tests/mutatorService` or `npm test -- web/tests/customLobby` to include the related suites. Shared setup for those suites lives in [server/tests/fixtures](../server/tests/fixtures). Browser and admin tests use [web/tests/fixtures](../web/tests/fixtures).
+
+## Replay-derived Standard trials
+
+[Study and commands](../docs/BAR_REPLAY_STUDY.md) cover the optional Cortex profiles in
+[normal campaigns](normal-campaign.lua), the [Flea opening](verify-flea.lua) and the
+[scout counter arena](verify-counters.lua). Use [counter-db.mjs](simulation/counter-db.mjs)
+to validate the arena logs and reject repeated trials or mixed revisions.

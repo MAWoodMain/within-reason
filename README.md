@@ -623,7 +623,7 @@ npm run verify:telemetry
 | **[Architecture and local checks](docs/ARCHITECTURE.md)** | Find where a lobby action is handled and which tests cover it. |
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
 | **[The Forty-First Answer](docs/ORDER_CAMPAIGN.md)** | Read the full plot, [mission guide](docs/ORDER_CAMPAIGN_MISSIONS.md) and [battlefield designs](docs/ORDER_CAMPAIGN_PRODUCTION.md). Contains spoilers. |
-| **[Testing faction balance](docs/NORMAL_FACTION_BALANCE.md)** | Compare custom and stock armies in mirrored Standard openings, combat trials and scripted matches. |
+| **[Testing faction balance](docs/NORMAL_FACTION_BALANCE.md)** | Compare custom and stock armies in mirrored Standard openings, combat trials and [replay-derived scenarios](docs/BAR_REPLAY_STUDY.md). |
 | **[Adding a playable faction](docs/CUSTOM_FACTION_AGENT_GUIDE.md)** | Register a commander, build a private roster and test multiple factions together. |
 | **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |
 | **[Match diagnostics](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md)** | Restricted reports, archive retention and player metrics |

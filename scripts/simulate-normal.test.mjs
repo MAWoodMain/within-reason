@@ -1,3 +1,4 @@
+import { readPadl } from './simulation/read-padl.mjs';
 // node --test scripts/simulate-normal.test.mjs
 import { counterDatabase } from './simulation/counter-db.mjs';
 import { test } from 'node:test';
@@ -151,4 +152,18 @@ test('counter database preserves zero losses and rejects stale or duplicate evid
   assert.throws(() => counterDatabase([log, log.replace('test.sdz', 'changed.sdz')]), /Incompatible/);
   assert.throws(() => counterDatabase([log.replace('metalA=50', 'metalA=100')]), /budget/);
   assert.throws(() => counterDatabase([lines.slice(0, -1).join('\n')]), /Incomplete/);
+});
+
+test('PADL ignores exact repeats and rejects conflicting or unordered evidence', async () => {
+  const header = { schema_version: '0.1', kind: 'MATCH', match_key: 'a', frame: 0, seq: 0, seat: null, fps: 30 };
+  const event = { ...header, kind: 'EVENT', frame: 10, seq: 1, seat: 0 };
+  const collect = async records => {
+    const result = [];
+    for await (const r of readPadl(records.map(x => JSON.stringify(x)))) result.push(r);
+    return result;
+  };
+  assert.deepEqual(await collect([header, event, event]), [header, event]);
+  await assert.rejects(collect([header, event, { ...event, seat: 1 }]), /Conflicting/);
+  await assert.rejects(collect([header, event, { ...event, frame: 5, seq: 2 }]), /Unsorted/);
+  await assert.rejects(collect([event]), /header/);
 });

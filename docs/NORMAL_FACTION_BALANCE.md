@@ -1,6 +1,6 @@
 # Standard faction balance plan
 
-See the proposed [public BAR replay pilot](BAR_REPLAY_PLAN.md) for calibrating openings against real players by OpenSkill band.
+See the [120-duel study](BAR_REPLAY_STUDY.md) for replay-derived opponent profiles and the [initial plan](BAR_REPLAY_PLAN.md) for sampling goals.
 
 For the five matchups added by The Pelagic Assembly, see the [Pelagic ground trials](PELAGIC_BALANCE.md).
 
