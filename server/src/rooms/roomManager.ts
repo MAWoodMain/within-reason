@@ -21,8 +21,6 @@ import {
   type RoomState,
   type SlotAssignment,
   type StartBoxRect,
-  TD_VERSUS_MAX_PLAYERS,
-  MOBA_MAX_PLAYERS_PER_SIDE,
   isMatchStatusActive,
 } from '@within-reason/shared';
 import { InvalidReplayError, type ParsedReplay } from '../analyzer/sdfzParser.js';
@@ -50,15 +48,11 @@ import {
 import {
   defaultRoomTitle,
   preservesPlayerNumbers,
-  requireScenarioSeat,
-  scenarioSeatLimitMessage,
-  countNonSpectatorSlotsOnTeam,
 } from './scenarioRules.js';
 import { requireEditableSlot } from './scavRules.js';
-import { ORDER_SIDE } from './lastTollRules.js';
+import { joinCustomPlayer, moveCustomPlayer } from './customPlayers.js';
 import { isTdVersus } from './tdRules.js';
 import {
-  reconcileHumanFactions,
   validateAiSlotInputs,
   sanitizeDisplayName,
   normalizeRoomPasscode,
@@ -68,7 +62,6 @@ import { buildCustomLaunchPlan } from './customLaunch.js';
 import { buildResumeConfig, getAIWorkerAssignments } from './resumeLaunch.js';
 import { createCustomRoom } from './customRoom.js';
 import {
-  pickUnusedPaletteColor,
   ensureUniqueSanitizedName,
   compactCustomSlots,
   addCustomBots,
@@ -780,150 +773,21 @@ export class RoomManager {
 
     if (room.mode === 'custom') {
       const custom = this.requireCustomRoom(room);
-      const uniqueName = ensureUniqueSanitizedName(room, cleanName);
-      const matchActive = isMatchStatusActive(room.matchStatus);
-
-      // Find AllyTeam with the fewest non-spectator slots
-      const counts = new Map<number, number>();
-      for (const at of custom.allyTeams) {
-        counts.set(at.allyTeamId, 0);
-      }
-      for (const slot of room.slots) {
-        if (slot.mode !== 'spectator' && slot.allyTeamId !== null) {
-          counts.set(slot.allyTeamId, (counts.get(slot.allyTeamId) ?? 0) + 1);
-        }
-      }
-      let bestAllyTeamId = custom.allyTeams[0].allyTeamId;
-      let bestCount = counts.get(bestAllyTeamId) ?? 0;
-      for (const at of custom.allyTeams) {
-        const c = counts.get(at.allyTeamId) ?? 0;
-        if (c < bestCount) {
-          bestCount = c;
-          bestAllyTeamId = at.allyTeamId;
-        }
-      }
-
-      const allMobaTeamsFull =
-        custom.gameMode === 'moba' && bestCount >= MOBA_MAX_PLAYERS_PER_SIDE;
-      const allVersusLanesFull = isTdVersus(custom) && bestCount >= TD_VERSUS_MAX_PLAYERS;
-      const allScenarioSeatsFull = !!scenarioSeatLimitMessage(custom, room.slots);
       const campaign = campaignForMode(custom.gameMode);
       const chapterLocked = campaign && this.campaignCompleted &&
         !campaignAllows(campaign, options?.campaignCompleted ?? -1, custom.modOptions[campaign.missionOption]);
-      const seatAsSpectator = requestedSpectator || matchActive || allMobaTeamsFull ||
-        allVersusLanesFull || allScenarioSeatsFull || chapterLocked;
-
-      if (seatAsSpectator) {
-        const nextPlayerNum = matchActive
-          ? Math.max((room.nextLiveSpectatorNum ?? 0) - 1, ...room.slots.map((s) => s.playerNum)) + 1
-          : room.slots.length;
-        if (nextPlayerNum > MAX_VALID_PLAYER_NUM) {
-          throw new RoomError(
-            'TOO_MANY_SPECTATORS',
-            `Allocated spectator playerNum ${nextPlayerNum} exceeds engine max ${MAX_VALID_PLAYER_NUM}`,
-            400,
-          );
-        }
-
-        const specPassword = crypto.randomBytes(16).toString('hex');
-        const specSlot: SlotAssignment = {
-          playerNum: nextPlayerNum,
-          originalName: uniqueName,
-          teamId: 0,
-          allyTeamId: null,
-          originalStatus: 'spectator',
-          lastCommandFrame: null,
-          mode: 'spectator',
-          claimedByMemberId: memberId,
-          claimedByName: uniqueName,
-          ...(matchActive ? { isDynamicSpectator: true } : {}),
-        };
-
-        room.slots.push(specSlot);
-        room.slotPasswords.set(nextPlayerNum, specPassword);
-        room.members.set(memberId, {
-          memberId,
-          displayName: uniqueName,
-          isHost: false,
-          isEditor: false,
-          ready: false,
-          connected: false,
-          connectedSince: null,
-          expiresAt,
-          claimedPlayerNum: nextPlayerNum,
-        });
-        room.tokenToMemberId.set(joinToken, memberId);
-
-        if (matchActive && preservesPlayerNumbers(custom)) room.nextLiveSpectatorNum = nextPlayerNum + 1;
-
-        if (!matchActive) {
-          compactCustomSlots(room);
-          if (custom.isFfa) {
-            syncFfaAllyTeams(room);
-          }
-        }
-
-        return {
-          memberId,
-          joinToken,
-          state: this.toRoomState(room),
-          joinedAsSpectator: true,
-          ...(matchActive
-            ? {
-                liveSpectatorAuth: {
-                  playerNum: nextPlayerNum,
-                  name: sanitizeScriptPlayerName(uniqueName),
-                  password: specPassword,
-                },
-              }
-            : {}),
-        };
-      }
-
-      const tempPlayerNum = room.slots.length;
-      const newSlot: SlotAssignment = {
-        playerNum: tempPlayerNum,
-        originalName: uniqueName,
-        teamId: tempPlayerNum,
-        allyTeamId: custom.gameMode === 'scav' ? 0 : bestAllyTeamId,
-        originalStatus: 'active',
-        lastCommandFrame: null,
-        mode: 'human',
-        claimedByMemberId: memberId,
-        claimedByName: uniqueName,
-        faction: custom.gameMode === 'lasttoll' ? ORDER_SIDE : 'Armada',
-        rgbColor: pickUnusedPaletteColor(room.slots),
-        handicap: 0,
-      };
-
-      room.slots.push(newSlot);
-      room.slotPasswords.set(
-        tempPlayerNum,
-        crypto.randomBytes(16).toString('hex'),
-      );
-      room.members.set(memberId, {
+      const joined = joinCustomPlayer(room, custom, {
         memberId,
-        displayName: uniqueName,
+        displayName: ensureUniqueSanitizedName(room, cleanName),
         isHost: false,
         isEditor: false,
         ready: false,
         connected: false,
         connectedSince: null,
         expiresAt,
-        claimedPlayerNum: tempPlayerNum,
-      });
-      room.tokenToMemberId.set(joinToken, memberId);
-      compactCustomSlots(room);
-      if (custom.isFfa) {
-        syncFfaAllyTeams(room);
-      }
-
-      return {
-        memberId,
-        joinToken,
-        state: this.toRoomState(room),
-        joinedAsSpectator: false,
-      };
+        claimedPlayerNum: null,
+      }, joinToken, requestedSpectator || !!chapterLocked);
+      return { memberId, joinToken, state: this.toRoomState(room), ...joined };
     }
 
     room.members.set(memberId, {
@@ -1755,155 +1619,11 @@ export class RoomManager {
     allyTeamId: number,
     targetPlayerNum?: number,
   ): RoomState {
-    const room = this.requireRoom(roomId);
-    const custom = this.requireCustomRoom(room);
-    const member = this.requireMember(room, memberId);
-    this.requireMutableLobby(room);
-
-    if (custom.gameMode === 'moba') {
-      if (allyTeamId !== 0 && allyTeamId !== 1) {
-        throw new RoomError(
-          'INVALID_ALLY_TEAM',
-          'MOBA mode only allows Blue Side (0) and Red Side (1)',
-          400,
-        );
-      }
-    } else if (custom.gameMode === 'siege' && allyTeamId !== 0) {
-      throw new RoomError('SIEGE_LOCKED', 'Hell Raptors only allows players on the defender team', 400);
-    } else if (custom.gameMode === 'td') {
-      if (allyTeamId !== 0) {
-        throw new RoomError(
-          'TD_LOCKED',
-          'Tower Defense only allows Defenders (allyTeamId 0)',
-          400,
-        );
-      }
-    } else if (custom.gameMode === 'scav') {
-      if (allyTeamId !== 0) {
-        throw new RoomError('SCAV_LOCKED', 'Players can only join the Defenders in Scavenger Siege');
-      }
-    } else if (
-      !Number.isInteger(allyTeamId) ||
-      allyTeamId < 0 ||
-      (!custom.isFfa && allyTeamId >= custom.allyTeams.length)
-    ) {
-      throw new RoomError(
-        'INVALID_ALLY_TEAM',
-        `allyTeamId must be between 0 and ${custom.allyTeams.length - 1}`,
-        400,
-      );
-    }
-
-    let targetSlot: SlotAssignment | undefined;
-    if (targetPlayerNum !== undefined) {
-      targetSlot = room.slots.find((s) => s.playerNum === targetPlayerNum);
-      if (!targetSlot) {
-        throw new RoomError(
-          'SLOT_NOT_FOUND',
-          `Slot ${targetPlayerNum} does not exist`,
-          404,
-        );
-      }
-      if (targetSlot.claimedByMemberId !== memberId) {
-        requireHostOrEditor(member);
-      }
-    } else {
-      targetSlot =
-        member.claimedPlayerNum !== null
-          ? room.slots.find((s) => s.playerNum === member.claimedPlayerNum)
-          : room.slots.find((s) => s.claimedByMemberId === memberId);
-
-      if (!targetSlot) {
-        requireScenarioSeat(custom, room.slots);
-        this.requireCampaignMission(room, custom.modOptions, memberId);
-        if (isTdVersus(custom) && countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
-          throw new RoomError('TEAM_FULL', `All ${TD_VERSUS_MAX_PLAYERS} Versus lanes are occupied`, 400);
-        }
-        if (
-          custom.gameMode === 'moba' &&
-          countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >=
-            MOBA_MAX_PLAYERS_PER_SIDE
-        ) {
-          throw new RoomError(
-            'TEAM_FULL',
-            'MOBA teams are limited to 5 players per side',
-            400,
-          );
-        }
-        const tempPlayerNum = room.slots.length;
-        targetSlot = {
-          playerNum: tempPlayerNum,
-          originalName: member.displayName,
-          teamId: tempPlayerNum,
-          allyTeamId,
-          originalStatus: 'active',
-          lastCommandFrame: null,
-          mode: 'human',
-          claimedByMemberId: member.memberId,
-          claimedByName: member.displayName,
-          faction: custom.gameMode === 'lasttoll' ? ORDER_SIDE : 'Armada',
-          rgbColor: pickUnusedPaletteColor(room.slots),
-          handicap: 0,
-        };
-        room.slots.push(targetSlot);
-        member.claimedPlayerNum = tempPlayerNum;
-        room.slotPasswords.set(
-          tempPlayerNum,
-          crypto.randomBytes(16).toString('hex'),
-        );
-        compactCustomSlots(room);
-        if (custom.isFfa) {
-          syncFfaAllyTeams(room);
-        }
-        return this.toRoomState(room);
-      }
-    }
-
-    requireEditableSlot(custom, targetSlot);
-    this.requireCampaignMission(room, custom.modOptions, targetSlot.claimedByMemberId ?? '');
-    if (
-      custom.gameMode === 'moba' &&
-      countNonSpectatorSlotsOnTeam(room.slots, allyTeamId, targetSlot) >=
-        MOBA_MAX_PLAYERS_PER_SIDE
-    ) {
-      throw new RoomError(
-        'TEAM_FULL',
-        'MOBA teams are limited to 5 players per side',
-        400,
-      );
-    }
-
-    if (targetSlot.mode === 'spectator') {
-      requireScenarioSeat(custom, room.slots);
-      if (isTdVersus(custom)) {
-        if (countNonSpectatorSlotsOnTeam(room.slots, allyTeamId) >= TD_VERSUS_MAX_PLAYERS) {
-          throw new RoomError('TEAM_FULL', `All ${TD_VERSUS_MAX_PLAYERS} Versus lanes are occupied`, 400);
-        }
-        if ((targetSlot.handicap ?? 0) !== 0) {
-          throw new RoomError('TD_LOCKED', 'Set resource bonus to zero before joining a Versus lane', 400);
-        }
-      }
-      targetSlot.mode = 'human';
-      targetSlot.originalStatus = 'active';
-      targetSlot.faction = targetSlot.faction ?? 'Armada';
-      reconcileHumanFactions(custom, [targetSlot]);
-      targetSlot.rgbColor =
-        targetSlot.rgbColor ?? pickUnusedPaletteColor(room.slots);
-      targetSlot.handicap = targetSlot.handicap ?? 0;
-      if (!room.slotPasswords.has(targetSlot.playerNum)) {
-        room.slotPasswords.set(
-          targetSlot.playerNum,
-          crypto.randomBytes(16).toString('hex'),
-        );
-      }
-    }
-
-    targetSlot.allyTeamId = allyTeamId;
-    compactCustomSlots(room);
-    if (custom.isFfa) {
-      syncFfaAllyTeams(room);
-    }
-    return this.toRoomState(room);
+    return this.editLobby(roomId, memberId, (draft, member) => {
+      moveCustomPlayer(draft, member, allyTeamId, targetPlayerNum, id => {
+        this.requireCampaignMission(draft, draft.customLobby.modOptions, id);
+      });
+    }, false);
   }
 
   updateSlotSettings(roomId: string, memberId: string, patch: SlotSettingsPatch): RoomState {

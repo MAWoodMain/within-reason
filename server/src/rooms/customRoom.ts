@@ -19,8 +19,6 @@ import {
   type CustomRoom,
 } from './roomModel.js';
 import { defaultRoomTitle, normalizeModeOptions, roomRules } from './scenarioRules.js';
-import { ORDER_SIDE } from './lastTollRules.js';
-import { MOBA_BLUE_HOST_COLOR } from './mobaRules.js';
 import { requireTdVersusBuiltInUnits } from './tdRules.js';
 import {
   TDF_VALUE_FORBIDDEN_RE,
@@ -174,10 +172,8 @@ export function createCustomRoom(
     mode: 'human',
     claimedByMemberId: hostMemberId,
     claimedByName: hostDisplayName,
-    faction: gameMode === 'lasttoll' ? ORDER_SIDE : 'Armada',
-    rgbColor: gameMode === 'moba'
-      ? [...MOBA_BLUE_HOST_COLOR]
-      : [...BAR_COLOR_PALETTE[0]],
+    faction: rules.hostFaction ?? 'Armada',
+    rgbColor: [...(rules.hostColor ?? BAR_COLOR_PALETTE[0])],
     handicap: 0,
   };
 
@@ -196,7 +192,7 @@ export function createCustomRoom(
     allyTeams,
     startBoxPresetIndex: options.startBoxPresetIndex !== undefined
       ? options.startBoxPresetIndex
-      : rules.standardLayout || gameMode === 'moba' || gameMode === 'td' ? 0 : null,
+      : rules.standardLayout ? 0 : rules.startBoxPresetIndex ?? null,
     ...(startBoxesSetEncoded ? { startBoxesSetEncoded } : {}),
     modOptions,
     mapOptions,

@@ -8,7 +8,6 @@ import {
   type SlotAssignment,
   type TierStartBranch,
   type LobbyPresetBot,
-  MOBA_MAX_PLAYERS_PER_SIDE,
 } from '@within-reason/shared';
 import { sanitizeScriptPlayerName } from '../orchestrator/scriptGenerator.js';
 import {
@@ -23,7 +22,7 @@ import {
 import { SIEGE_BOT_ERROR } from './siegeRules.js';
 import { SCAV_AI_NAME, requireEditableSlot } from './scavRules.js';
 import { validateArmsRaceBot } from './armsRaceRules.js';
-import { countNonSpectatorSlotsOnTeam, requireScenarioSeat } from './scenarioRules.js';
+import { requireTeamSeat } from './rosterSeats.js';
 import { isTdVersus } from './tdRules.js';
 import {
   VALID_FACTIONS,
@@ -196,22 +195,12 @@ function appendBot(room: CustomRoom, spec: InitialCustomBotSpec, scenarioOpponen
     throw new RoomError(`${mode.toUpperCase()}_LOCKED`, message);
   }
 
-  requireScenarioSeat(custom, room.slots);
+  requireTeamSeat(custom, room.slots, spec.allyTeamId);
   if (custom.gameMode === 'moba') {
     if (spec.allyTeamId !== 0 && spec.allyTeamId !== 1) {
       throw new RoomError(
         'INVALID_ALLY_TEAM',
         'MOBA mode only allows Blue Side (0) and Red Side (1)',
-        400,
-      );
-    }
-    if (
-      countNonSpectatorSlotsOnTeam(room.slots, spec.allyTeamId) >=
-      MOBA_MAX_PLAYERS_PER_SIDE
-    ) {
-      throw new RoomError(
-        'TEAM_FULL',
-        'MOBA teams are limited to 5 players per side',
         400,
       );
     }
