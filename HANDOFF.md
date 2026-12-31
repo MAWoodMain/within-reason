@@ -11,6 +11,7 @@ Keep feature details with their implementation guides. Update this index when a 
 ## Current State
 - [Independent diagnostics](docs/MONITOR.md) uses a pinned monitor and a fixed-service collector in the release controller.
 - [Agent operations](docs/AUTOMATION.md) adds independent emergency stop, bounded recovery and account-separated approvals.
+- [BAR usernames](README.md#bar-username) are optional, self-reported account settings. They are non-unique and confer no permissions or match ownership.
 - [Account-linked agents](docs/AGENT_ACCESS.md) use scoped credentials checked against current account permissions.
 - [Monitoring and recovery](docs/RESILIENCE.md) adds admin policies, configuration snapshots and a prewarmed lobby handoff. Upgrade the separate release controller too.
 - [Waiting room recovery](docs/INDEPENDENT_GAMES.md) checkpoints sessions and room state alongside independent games.

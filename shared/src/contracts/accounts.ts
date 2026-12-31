@@ -6,6 +6,8 @@ export interface PlayerAccount {
   /** Number of completed missions from the start of each story, keyed by campaign ID. */
   campaignProgress?: Record<string, number>;
   id: string;
+  /** Self-reported only. Never use as proof of BAR identity. */
+  barUsername?: string;
   email: string;
   name: string;
   can_host: boolean;

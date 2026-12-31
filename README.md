@@ -76,6 +76,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🧭 [Administration](docs/ADMIN.md)** | Navigate between bookmarked matches, player histories, server settings and deployment health. |
 | **📈 [Automatic worker scaling](docs/WORKER_SCALING.md)** | Keep spare game servers ready, retire idle workers and monitor resource use in Infrastructure. |
 | **💾 [Waiting room recovery](docs/INDEPENDENT_GAMES.md)** | Rejoin the same room after a lobby update. |
+| **🏷️ [BAR username](#bar-username)** | Save your Beyond All Reason name in your account without signing in to BAR. |
 | **🔑 [Account-linked agents](docs/AGENT_ACCESS.md)** | Connect a CLI with browser approval and limit each installation to selected account permissions. |
 | **🩺 [Independent diagnostics](docs/MONITOR.md)** | Trace service incidents and review sanitised logs during lobby outages. |
 | **🛠️ [Agent operations](docs/AUTOMATION.md)** | Diagnose incidents, manage recovery rules and approve maintenance requests. |
@@ -498,6 +499,10 @@ Unless you supply a host secret, `start-host.sh` generates one and reuses it fro
 ### Optional privacy notices
 
 Account-enabled servers can publish their own versioned policy at `/privacy` through the admin portal or API. Players are prompted only after publication takes effect. See [privacy notices and optional adult declarations](docs/PRIVACY_NOTICES.md).
+
+### BAR username
+
+Open **Account** in the room browser, enter your **BAR username** and select **Save**. Clear the field and save again to remove it. This optional name is unverified. It does not change your display name, import matches or affect skill ratings.
 
 ### Account email delivery
 
