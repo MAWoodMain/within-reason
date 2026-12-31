@@ -9,12 +9,13 @@ import {once} from 'node:events';
 test('CLI deploy queues a proposal and MCP checks grants on each tool request',async t=>{
   const dir=mkdtempSync(tmpdir()+'/wr-mcp-');
   const requests=[];
-  let enabled=true;
+  let enabled=true,scale=false;
   const server=createServer(async(req,res)=>{
     let body='';
     for await (const chunk of req) body+=chunk;
     requests.push([req.url,body?JSON.parse(body):null]);
     res.setHeader('Content-Type','application/json');
+    if (req.url==='/api/v1/agents/me') return res.end(JSON.stringify({agent:{scopes:scale?['workers.scale']:[]}}));
     res.end(JSON.stringify(body?{queued:true}:{rules:{mcp:enabled},scopes:['automation.request']}));
   }).listen(0,'127.0.0.1');
   t.after(()=>{server.close();rmSync(dir,{recursive:true});});
@@ -41,6 +42,9 @@ test('CLI deploy queues a proposal and MCP checks grants on each tool request',a
   assert.equal(result[2].error.code,-32602);
   assert.ok(result[3].result.content);
   assert.equal(requests.filter(([,body])=>body).length,1);
+  scale=true;
+  const granted=await run(['mcp'],input.split('\n').slice(0,2).join('\n'));
+  assert.ok(granted[1].result.tools.some(t=>t.name==='scale'));
   enabled=false;
   assert.equal((await run(['mcp'],input))[1].error.code,-32000);
   assert.equal(requests.filter(([,body])=>body).length,1);

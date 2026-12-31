@@ -55,3 +55,5 @@ Deploy the application first and wait for an idle release journal. Pause automat
 GET /api/v1/monitor/diagnose accepts an optional incident id. GET /api/v1/monitor/automation returns policy, proposals and bounded history. For future delivery use the source and monotonically increasing id pair as an event key. Save a separate cursor per source and detect gaps after 500 records per source. Incident IDs and timestamps identify onset, acknowledgement and recovery. No external notifications are sent in this phase.
 
 The lobby filters both browser and agent grants through the same monitor permission list. Verify rule access from an approved installation after upgrading the lobby.
+
+The local adapter checks workers.scale against the live lobby identity before advertising or invoking spare capacity controls. It omits scaling during offline monitor access.

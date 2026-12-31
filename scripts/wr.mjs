@@ -136,7 +136,8 @@ async function main() {
     const revision=flag('--revision',true);
     const [action,key,value]=args;
     if (cmd==='integrations' && !args.length) {
-      const {rules,scopes,revision}=await control();
+      const {rules,scopes:projected,revision,offline}=await control();
+      const scopes=offline?projected:(await send('me')).agent.scopes;
       return {mcp:rules.mcp,command:'wr mcp',transport:'stdio',revision,scopes};
     }
     if (cmd==='approvals') {
@@ -266,6 +267,11 @@ async function serveMcp(send,monitor,control,propose) {
     try {
       const {rules,scopes,offline}=await control();
       if (!rules.mcp) throw Error('MCP disabled by administrator.');
+      // Scaling belongs to the lobby, outside the independent monitor projection.
+      if (!offline && (method==='tools/list' || params?.name==='scale')) {
+        const {agent}=await send('me');
+        if (agent.scopes.includes('workers.scale')) scopes.push('workers.scale');
+      }
       const visible=t=>!t.scope || (scopes.includes(t.scope) && (!offline || t.definition.name==='stop_automation'));
       if (method==='tools/list') { reply({tools:[...registry.values()].filter(visible).map(t=>t.definition)}); continue; }
       const t=registry.get(params?.name);
