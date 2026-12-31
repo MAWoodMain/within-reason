@@ -23,4 +23,6 @@ docker run -d --name wr-release-controller --restart unless-stopped \
 
 If rollback itself fails, stop the controller, check the actual container images and compare reservations with worker heartbeats. Recover the lobby first with its known good digest using Compose up with --no-deps and the lobby service only. Let incompatible busy workers finish. Repair only verified idle slots. Reconcile the private configuration and journal before restarting the controller. Never restore an old database over active leases.
 
+Release actions use the revision shown when the panel loaded. A stale panel, an offline controller or an outstanding action prevents another request. Refresh before retrying. Automated checks can take longer than one panel refresh while Docker downloads a new image.
+
 Run the state machine tests with `node tests/releases.test.mjs`. Rehearse a live client reconnect on staging as described in the independent worker guide before changing the protocol.

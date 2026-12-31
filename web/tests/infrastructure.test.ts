@@ -45,3 +45,34 @@ it('shows draining capacity and saves changes and resets with the displayed revi
     panel.destroy();
   }
 });
+
+it('confirms rollback and submits only the displayed revision and action', async () => {
+  createFakeDom();
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal('window', { confirm });
+  const writes: unknown[] = [];
+  const defaults = { maxGameServers: 2, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60 };
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
+    if (url === '/api/admin/releases') {
+      writes.push(JSON.parse(String(init?.body)));
+      return new Response('Accepted', { status: 202 });
+    }
+    return Response.json({
+      defaults, settings: defaults, overrides: {}, revision: 1, history: [],
+      capacity: { inUse: 0, available: 2, basePort: 8452, maxPort: 8453 },
+      system: { loadAvg1m: 1, cpuCount: 4, totalMemBytes: 100, freeMemBytes: 20, processRssBytes: 40 },
+      releases: { revision: 17, current: '1234', previous: 'abcd', heartbeat: Date.now(),
+        automatic: true, history: [], message: 'Ready' },
+    });
+  }));
+  const panel = new InfrastructurePanel(vi.fn());
+  try {
+    await flushMicrotasks();
+    const rollback = findNodes(panel.root, node => node.textContent === 'Roll back to abcd')[0]!;
+    rollback.click();
+    expect(writes).toEqual([]);
+    rollback.click();
+    await flushMicrotasks();
+    expect(writes).toEqual([{ action: 'rollback', revision: 17 }]);
+  } finally { panel.destroy(); }
+});

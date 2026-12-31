@@ -96,7 +96,7 @@ export class InfrastructurePanel {
     const control = (name: string, action: ReleaseAction, disabled = false) => {
       const item = button(name);
       item.disabled = disabled || offline || !!r.pending;
-      item.onclick = async () => {
+      item.addEventListener('click', async () => {
         if (['rollback', 'deploy', 'enable'].includes(action) &&
             !window.confirm(name + '? The lobby will reconnect during updates. Running games keep their workers.')) return;
         item.disabled = true;
@@ -107,7 +107,7 @@ export class InfrastructurePanel {
         } catch {
           this.feedback.textContent = 'Request failed. Reload and check the release status.';
         }
-      };
+      });
       return item;
     };
     const short = (sha?: string) => sha?.slice(0, 10) || '—';

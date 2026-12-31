@@ -31,3 +31,25 @@ it('replays overrides at startup, respects a smaller host and durably resets def
     rmSync(dir, { recursive: true });
   }
 });
+
+it('only accepts one fixed release action against a fresh controller revision', () => {
+  let now = Date.now();
+  const policy = new Infrastructure(':memory:', {
+    maxGameServers: 2, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60,
+  }, vi.fn(), () => now);
+  try {
+    const report = { revision: 7, current: 'abc', history: [], message: 'Ready', heartbeat: 0, automatic: false };
+    const request = { revision: 7, action: 'enable' } as const;
+    expect(policy.requestRelease(request)).toBe(409);
+    expect(policy.reportRelease(report)).toEqual({});
+    expect(policy.requestRelease({ ...request, ...{ image: 'other' } })).toBe(400);
+    expect(policy.requestRelease({ ...request, revision: 6 })).toBe(409);
+    expect(policy.requestRelease(request)).toBe(202);
+    expect(policy.requestRelease({ ...request, action: 'pause' })).toBe(409);
+    expect(policy.reportRelease(report)).toEqual(request);
+    expect(policy.reportRelease({ ...report, revision: 8, automatic: true })).toEqual({});
+    expect(policy.releaseStatus()?.pending).toBeUndefined();
+    now += 121000;
+    expect(policy.requestRelease({ revision: 8, action: 'rollback' })).toBe(409);
+  } finally { policy.close(); }
+});
