@@ -80,6 +80,8 @@ export class Notifications {
       } else if(p.incidents && !i.acknowledged) {
         this.add(key+'opened','opened','Incident #'+i.id+' · '+i.service,detail,i.id);
         if(this.at-i.opened>=p.escalateMinutes*60000) {
+          this.db.prepare(`UPDATE deliveries SET status='cancelled' WHERE status='queued'
+            AND notice IN (SELECT id FROM notices WHERE incident=? AND kind='opened')`).run(i.id);
           this.add(key+'escalated','escalated','Unacknowledged #'+i.id+' · '+i.service,detail+'\nReview and acknowledge this incident.',i.id);
         }
       }
@@ -158,7 +160,15 @@ export class Notifications {
       if(revision!==this.revision)return 409;
       if(action==='policy') {
         if(!valid(policy as NoticePolicy))return 400;
-        this.set('policy',JSON.stringify(policy));
+        const next=policy as NoticePolicy;
+        const categories={incidents:['opened','escalated'],recovery:['recovered'],failures:['failure'],
+          approvals:['approval'],releases:['release'],schedule:['report']} as const;
+        for(const [key,kinds] of Object.entries(categories)) {
+          const enabled=next[key as keyof NoticePolicy];
+          if(enabled===false || enabled==='off') this.db.prepare(`UPDATE deliveries SET status='cancelled' WHERE status='queued'
+            AND notice IN (SELECT id FROM notices WHERE kind IN (SELECT value FROM json_each(?)))`).run(JSON.stringify(kinds));
+        }
+        this.set('policy',JSON.stringify(next));
       } else if(action==='subscribe') {
         if(!['off','all','alerts','reports'].includes(String(mode))||typeof mode!=='string')return 400;
         this.db.prepare("UPDATE deliveries SET status='cancelled' WHERE principal=? AND status='queued'").run(principal);

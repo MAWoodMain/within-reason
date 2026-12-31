@@ -31,6 +31,12 @@ test('CLI deploy queues a proposal and MCP checks grants on each tool request',a
     child.stdin.end(input);
     return p;
   };
+  await run(['notifications','subscribe','alerts','--revision','3','--json']);
+  assert.deepEqual(requests.pop(),['/api/v1/monitor/notifications',{action:'subscribe',mode:'alerts',revision:3}]);
+  await run(['notifications','list','--after','27','--json']);
+  assert.deepEqual(requests.pop(),['/api/v1/monitor/notifications?after=27',null]);
+  await run(['reports','weekly','--json']);
+  assert.deepEqual(requests.pop(),['/api/v1/monitor/reports?period=weekly',null]);
   const sha='a'.repeat(40);
   await run(['deploy',sha,'--revision','7','--json']);
   assert.deepEqual(requests.pop(),['/api/v1/monitor/automation',{action:'request',operation:'deploy',revision:7,sha}]);

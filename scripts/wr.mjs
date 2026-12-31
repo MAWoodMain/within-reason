@@ -14,6 +14,11 @@ const help = `Within Reason CLI · v1
   wr monitor | monitor set --revision N [--cpu N] [--memory N] [--disk N] [--days N] [--delay SECONDS]
   wr logs [--service ROLE] [--level LEVEL] [--search TEXT] [--before ID]
   wr incidents | incidents ID [--before EVENT] | incidents ack ID
+  wr notifications status | notifications list [--after ID]
+  wr notifications subscribe alerts|reports|all|off --revision N | notifications test --revision N
+  wr notifications set --revision N [--schedule daily|weekly|off] [--hour UK_HOUR] [--escalate MINUTES]
+    [--incidents on|off] [--recovery on|off] [--failures on|off] [--approvals on|off] [--releases on|off]
+  wr reports [daily|weekly]
   wr mcp | integrations | diagnose [incident ID]
   wr automation status | automation rules | automation history | automation stop
   wr automation resume --revision N | automation rule KEY on|off --revision N
@@ -118,6 +123,42 @@ async function main() {
   const propose = (operation,fields={})=>control({action:'request',operation,...fields});
   const integer = value=>/^\d+$/.test(value) && Number.isSafeInteger(Number(value));
   if (cmd==='mcp' && !args.length) return serveMcp(send,monitor,control,propose);
+  if (cmd==='notifications') {
+    const revision=flag('--revision',true);
+    const after=flag('--after',true);
+    const action=args.shift()??'status';
+    const read=()=>monitor('notifications');
+    if(action==='list' && !args.length && (after===undefined||integer(after)))
+      return monitor('notifications'+(after===undefined?'':'?after='+after));
+    if(after!==undefined) throw Error(help);
+    if(action==='status' && !args.length) {
+      const {items,...status}=await read();
+      return status;
+    }
+    if(!integer(revision))throw Error('Read wr notifications status and supply --revision N.');
+    const save=body=>monitor('notifications',{revision:Number(revision),...body});
+    if(action==='test' && !args.length)return save({action});
+    if(action==='subscribe' && args.length===1 && ['alerts','reports','all','off'].includes(args[0]))
+      return save({action,mode:args[0]});
+    if(action==='set') {
+      const update={};
+      for(const key of ['incidents','recovery','failures','approvals','releases']) {
+        const v=flag('--'+key,true);
+        if(v===undefined)continue;
+        if(!['on','off'].includes(v)) throw Error(help);
+        update[key]=v==='on';
+      }
+      const schedule=flag('--schedule',true), hour=flag('--hour',true), threshold=flag('--escalate',true);
+      if(schedule!==undefined)update.schedule=schedule;
+      if(hour!==undefined)update.hour=Number(hour);
+      if(threshold!==undefined)update.escalateMinutes=Number(threshold);
+      if(args.length||!Object.keys(update).length)throw Error(help);
+      return save({action:'policy',policy:{...(await read()).policy,...update}});
+    }
+    throw Error(help);
+  }
+  if(cmd==='reports' && args.length<=1 && ['daily','weekly'].includes(args[0]??'daily'))
+    return monitor('reports?period='+(args[0]??'daily'));
   if (cmd==='diagnose') {
     if (!args.length) return monitor('diagnose');
     if (args.length===2 && args[0]==='incident' && integer(args[1])) return monitor('diagnose?id='+args[1]);
@@ -230,6 +271,8 @@ async function serveMcp(send,monitor,control,propose) {
   }
   tool('health','Read service health, worker capacity and reservations',{},()=>send('status'));
   tool('monitor','Read independent resource trends and service health',{},()=>monitor('status'));
+  tool('notifications','Read operations events after a saved cursor',{after:number},a=>monitor('notifications?after='+a.after));
+  tool('health_report','Preview the last 24 hours of service health',{},()=>monitor('reports?period=daily'));
   tool('diagnose','Check capacity, recent incidents and release regressions',{},()=>monitor('diagnose'));
   tool('incidents','List recent incidents',{},()=>monitor('incidents'));
   tool('timeline','Read incident timeline',{id:number},a=>monitor('incidents/'+a.id));

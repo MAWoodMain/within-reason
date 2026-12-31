@@ -45,3 +45,5 @@ observed midline crossings in the private replay evidence.
 See [diagnostics](../docs/MONITOR.md) for wr monitor, logs and incidents.
 
 Use [automation](../docs/AUTOMATION.md) for wr mcp, diagnose, approvals and recovery controls.
+
+See [operations notifications](../docs/NOTIFICATIONS.md) for wr notifications and wr reports.

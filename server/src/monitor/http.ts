@@ -110,6 +110,7 @@ export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?
   api.post('/incidents/:id/ack',(req,res) => {
     if (!Number.isSafeInteger(Number(req.params.id))) return res.sendStatus(400);
     const code = store.acknowledge(Number(req.params.id),res.locals.actor);
+    if(code===200)notifications?.tick();
     res.status(code).json({ok:code===200});
   });
   app.use('/api/v1/monitor',api);

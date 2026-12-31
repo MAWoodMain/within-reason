@@ -43,3 +43,5 @@ Use the last event ID as the exclusive cursor for the next 100 events. Threshold
 ## [Phase 7C integration](AUTOMATION.md)
 
 Use the same account credentials and versioned JSON routes under `/api/v1/monitor/`. GET status requires health.read and history.read. GET logs, incidents and incidents/ID require events.read. POST settings takes a revision and the complete policy. POST incidents/ID/ack takes an empty JSON object. Both writes require monitor.manage and live authorisation. Treat HTTP 409 as a reason to re-read state and review the decision. Each successful write records an audit event. Future agent tools should present the observed state before proposing changes and keep diagnostics separate from release and rollback approvals.
+
+See [operations notifications](NOTIFICATIONS.md) for account subscriptions, escalation and scheduled reports.
