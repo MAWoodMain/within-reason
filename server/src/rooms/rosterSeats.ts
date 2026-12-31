@@ -1,12 +1,6 @@
-import {
-  MOBA_MAX_PLAYERS_PER_SIDE,
-  TD_VERSUS_MAX_PLAYERS,
-  type CustomLobbyConfig,
-  type SlotAssignment,
-} from '@within-reason/shared';
+import type { CustomLobbyConfig, SlotAssignment } from '@within-reason/shared';
 import { RoomError } from './roomModel.js';
-import { countNonSpectatorSlotsOnTeam, scenarioSeatLimitMessage } from './scenarioRules.js';
-import { isTdVersus } from './tdRules.js';
+import { roomRules } from './scenarioRules.js';
 
 // Transfers reuse a roster seat. Promotions and bots consume a new one.
 function seatLimitMessage(
@@ -15,16 +9,17 @@ function seatLimitMessage(
   allyTeamId: number,
   moving?: SlotAssignment,
 ): string | undefined {
-  if (!moving || moving.mode === 'spectator') {
-    const full = scenarioSeatLimitMessage(custom, slots);
-    if (full) return full;
+  const rules = roomRules(custom.gameMode);
+  if (rules.seats && (!moving || moving.mode === 'spectator')) {
+    const occupied = slots.filter(slot => slot.mode !== 'spectator').length;
+    if (occupied >= rules.seats.limit) return rules.seats.full;
   }
-  const occupied = countNonSpectatorSlotsOnTeam(slots, allyTeamId, moving);
-  if (custom.gameMode === 'moba' && occupied >= MOBA_MAX_PLAYERS_PER_SIDE) {
-    return `MOBA teams are limited to ${MOBA_MAX_PLAYERS_PER_SIDE} players per side`;
-  }
-  if (isTdVersus(custom) && occupied >= TD_VERSUS_MAX_PLAYERS) {
-    return `All ${TD_VERSUS_MAX_PLAYERS} Versus lanes are occupied`;
+  const team = rules.teamSeats?.(custom);
+  if (team) {
+    const occupied = slots.filter(slot =>
+      slot !== moving && slot.mode !== 'spectator' && slot.allyTeamId === allyTeamId,
+    ).length;
+    if (occupied >= team.limit) return team.full;
   }
 }
 

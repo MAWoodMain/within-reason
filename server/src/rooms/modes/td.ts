@@ -1,4 +1,4 @@
-import { TD_DEFAULT_MOD_OPTIONS, TD_VERSUS_MAX_UNITS, tdMapForLayout } from '@within-reason/shared';
+import { TD_DEFAULT_MOD_OPTIONS, TD_VERSUS_MAX_PLAYERS, TD_VERSUS_MAX_UNITS, tdMapForLayout } from '@within-reason/shared';
 import { RoomError } from '../roomModel.js';
 import {
   applyTdRules, cloneTdLockedAllyTeams, isTdVersus, requireTdVersusBuiltInUnits, validateTdConfig, validateTdVersusSeats,
@@ -17,6 +17,10 @@ export const tdRules: RoomRules = {
   startPosType: 0,
   teamCountLock: 'Tower Defense mode uses one ally team for defenders',
   startBoxPresetIndex: 0,
+  teamSeats: lobby => isTdVersus(lobby) ? {
+    limit: TD_VERSUS_MAX_PLAYERS,
+    full: `All ${TD_VERSUS_MAX_PLAYERS} Versus lanes are occupied`,
+  } : undefined,
   preservePlayerNumbers: isTdVersus,
   initialMap(requested, options) {
     if (options.td_variant !== 'versus') return tdMapForLayout(options.td_layout).name;

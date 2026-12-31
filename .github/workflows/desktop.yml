@@ -14,6 +14,7 @@ on:
     paths:
       - 'desktop/**'
       - 'launcher/**'
+      - 'mutators/*/pack.json'
       - 'mutators/tower-defense/**'
       - 'server/src/rooms/tdTweakDefs.ts'
       - 'shared/src/tdCatalog.ts'
@@ -27,6 +28,7 @@ on:
     paths:
       - 'desktop/**'
       - 'launcher/**'
+      - 'mutators/*/pack.json'
       - 'mutators/tower-defense/**'
       - 'server/src/rooms/tdTweakDefs.ts'
       - 'shared/src/tdCatalog.ts'

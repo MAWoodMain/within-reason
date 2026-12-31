@@ -11,13 +11,17 @@ const { binaryPath, run } = require('../lib/launcher.cjs');
 const server = 'https://example.org';
 const uri = 'within-reason://join?server=https%3A%2F%2Fexample.org&room=1234abcd5678&token=' + 'a'.repeat(48);
 
-test('Desktop settings cover every shipped mode pack and keep distinct profile files', () => {
+test('Every mode has a dedicated settings profile or explicitly shares Regular', () => {
   const profiles = require('../../launcher/internal/launch/settings-profiles.json');
   const root = path.resolve(__dirname, '../../mutators');
   const modes = fs.readdirSync(root)
     .map(dir => path.join(root, dir, 'pack.json')).filter(file => fs.existsSync(file))
     .map(file => JSON.parse(fs.readFileSync(file, 'utf8'))).filter(pack => pack.kind === 'mode');
-  assert.deepEqual(profiles.map(profile => profile.pack || '').sort(), ['', ...modes.map(pack => pack.id)].sort());
+  // Keep shared profiles in sync with TestSettingsModes and the Desktop guide.
+  const regular = profiles.filter(profile => !profile.pack);
+  assert.deepEqual(regular.map(profile => profile.id), ['standard']);
+  const dedicated = profiles.filter(profile => profile.pack).map(profile => profile.pack);
+  assert.deepEqual([...dedicated, 'armsrace'].sort(), modes.map(pack => pack.id).sort());
   assert.equal(new Set(profiles.map(profile => profile.id)).size, profiles.length);
   for (const {id, label} of profiles) {
     assert.match(id, /^[a-z0-9]+$/);

@@ -12,6 +12,7 @@ import (
 func TestSettingsModes(t *testing.T) {
 	for id, want := range map[string]string{
 		"raptor-siege": "siege", "raptor-siege-plus-123": "siege",
+		"armsrace": "standard", "armsrace-plus-abc": "standard",
 		"reverse-td": "rtd", "reverse-td-invalid": "standard",
 		"glasswake": "glasswake", "glasswake-invalid": "standard",
 		"scavenger-siege": "scav", "scavenger-siege-plus-abc": "scav", "lasttoll": "lasttoll",

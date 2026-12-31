@@ -1,4 +1,4 @@
-import { MOBA_DEFAULT_MOD_OPTIONS, MOBA_MAP_FILE_NAME, MOBA_MAP_NAME } from '@within-reason/shared';
+import { MOBA_DEFAULT_MOD_OPTIONS, MOBA_MAX_PLAYERS_PER_SIDE, MOBA_MAP_FILE_NAME, MOBA_MAP_NAME } from '@within-reason/shared';
 import { sanitizeTdfValue } from '../../orchestrator/scriptGenerator.js';
 import { MOBA_BLUE_HOST_COLOR, cloneMobaLockedAllyTeams, validateMobaPatch } from '../mobaRules.js';
 import { buildMobaCommanderTweakDefs } from '../mobaTweakDefs.js';
@@ -13,6 +13,10 @@ export const mobaRules: RoomRules = {
   fixedMap: () => ({ name: MOBA_MAP_NAME, fileName: MOBA_MAP_FILE_NAME }),
   startPosType: 0,
   teamCountLock: 'MOBA mode is locked to 2 teams (Blue vs Red)',
+  teamSeats: () => ({
+    limit: MOBA_MAX_PLAYERS_PER_SIDE,
+    full: `MOBA teams are limited to ${MOBA_MAX_PLAYERS_PER_SIDE} players per side`,
+  }),
   hostColor: MOBA_BLUE_HOST_COLOR,
   initialMap: () => MOBA_MAP_NAME,
   startBoxPresetIndex: 0,

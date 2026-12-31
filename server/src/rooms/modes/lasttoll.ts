@@ -15,7 +15,7 @@ export const lasttollRules: RoomRules = {
   startPosType: 3,
   teamCountLock: 'Campaign commanders fight on the same side',
   seats: { limit: LAST_TOLL_MAX_PLAYERS, full: 'Both campaign commander slots are occupied' },
-  hostFaction: ORDER_SIDE,
+  defaultFaction: ORDER_SIDE,
   preservePlayerNumbers: () => true,
   reservedOptions: /^lt_/i,
   validateRoster({ humans, bots, disconnected }) {

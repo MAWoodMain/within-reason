@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { isMatchStatusActive, type CustomLobbyConfig, type SlotAssignment } from '@within-reason/shared';
 import { sanitizeScriptPlayerName } from '../orchestrator/scriptGenerator.js';
-import { ORDER_SIDE } from './lastTollRules.js';
 import { compactCustomSlots, pickUnusedPaletteColor } from './lobbyRoster.js';
 import { reconcileHumanFactions } from './lobbyValidation.js';
 import {
@@ -10,7 +9,7 @@ import {
 } from './roomModel.js';
 import { requireTeamSeat, teamForJoin } from './rosterSeats.js';
 import { requireEditableSlot } from './scavRules.js';
-import { preservesPlayerNumbers } from './scenarioRules.js';
+import { preservesPlayerNumbers, roomRules } from './scenarioRules.js';
 import { syncFfaAllyTeams } from './startBoxes.js';
 import { isTdVersus } from './tdRules.js';
 
@@ -29,7 +28,7 @@ function humanSlot(
     mode: 'human',
     claimedByMemberId: member.memberId,
     claimedByName: member.displayName,
-    faction: room.customLobby?.gameMode === 'lasttoll' ? ORDER_SIDE : 'Armada',
+    faction: roomRules(room.customLobby?.gameMode).defaultFaction ?? 'Armada',
     rgbColor: pickUnusedPaletteColor(room.slots),
     handicap: 0,
   };

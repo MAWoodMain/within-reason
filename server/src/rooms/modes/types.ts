@@ -23,6 +23,11 @@ interface LaunchContext {
   lanes: Array<{ teamId: number; lane: MobaLaneRole }>;
 }
 
+interface SeatLimit {
+  limit: number;
+  full: string;
+}
+
 export interface RoomRules {
   title?: (options: Options) => string;
   defaults?: Readonly<Options>;
@@ -35,8 +40,9 @@ export interface RoomRules {
   startPosType?: StartPosType;
   teamCountLock?: string;
   standardLayout?: boolean;
-  seats?: { limit: number; full: string };
-  hostFaction?: SlotAssignment['faction'];
+  seats?: SeatLimit;
+  teamSeats?: (lobby: CustomLobbyConfig) => SeatLimit | undefined;
+  defaultFaction?: SlotAssignment['faction'];
   hostColor?: readonly [number, number, number];
   startBoxPresetIndex?: number;
   preservePlayerNumbers?: (lobby: CustomLobbyConfig) => boolean;

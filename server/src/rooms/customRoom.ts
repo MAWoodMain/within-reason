@@ -172,7 +172,7 @@ export function createCustomRoom(
     mode: 'human',
     claimedByMemberId: hostMemberId,
     claimedByName: hostDisplayName,
-    faction: rules.hostFaction ?? 'Armada',
+    faction: rules.defaultFaction ?? 'Armada',
     rgbColor: [...(rules.hostColor ?? BAR_COLOR_PALETTE[0])],
     handicap: 0,
   };
