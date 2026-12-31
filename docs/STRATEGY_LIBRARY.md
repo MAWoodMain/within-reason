@@ -18,6 +18,14 @@ The initial detectors cover three extractors before the factory, two Fleas first
 
 The optional [shared map cache](UNRAID_DEPLOY.md#optional-shared-map-cache) operates independently of collection. The worker uses its local verified copy first. On a miss it can request the current observation’s archive from the lobby with its existing import credential and lease. The parent checks the reviewed SHA-256 before saving it. The observer still verifies the map and can fall back to the official CDN. Only maps needed for analysis are copied to a separate worker. Update `scripts/public-replays/service.py` on that machine when enabling this feature.
 
+### Rolling out the shared cache and replay fixes
+
+1. Deploy the lobby and game servers. In **Admin → Replay analysis**, enable **Preload all maps** and check the verified count, size and failures after the scan. An existing opt-in marker starts a scan automatically. Turning collection off leaves map preloading independent.
+2. Update the dedicated worker from the same revision, including the complete `scripts/public-replays/` directory and `server/src/strategy/duelMaps.json`. Preserve the candidate index, verified maps and pseudonym key. Restart the worker between leases. No new permission is required.
+3. Check the worker heartbeat and recent results. A cached map is offered only for its assigned observation. The worker can use a local copy or the official CDN during a lobby rollback. Previous failures remain in the rolling totals even after a successful retry.
+
+### Scheduling
+
 Scheduling starts disabled. Configure the import credential and persistent strategy database described below. Follow the [dedicated Linux worker guide](../deploy/replay-worker/README.md) on a separate host. Preserve the study pseudonym key to recognise returning players. Check **Admin → Replay analysis** for the worker check-in before enabling collection. Use the dashboard to pause, request the next scan, review failures and inspect map and rating coverage. A scan request still respects game activity and daily limits.
 
 - Defaults are one scan every six hours, 12 successful scheduled imports per UTC day and a minimum historical match rating of 31.8 for the stronger player. Operators can set 30–10,080 minutes, 1–100 imports and a threshold from 0 to 100. Rating is max(0, μ − σ). Both seats are analysed, regardless of winner. The dashboard groups games by the higher rating.
