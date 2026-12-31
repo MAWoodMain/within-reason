@@ -1,5 +1,7 @@
 # Testing Standard factions with public BAR openings
 
+See the [ten-game pilot results](BAR_REPLAY_PILOT.md) for rating discrepancies, modifier checks and observed openings.
+
 **Proposed pilot.** Can Dust Column survive the first raid and keep expanding against a Cortex opening that experienced players actually use? Compare with Armada defending against the same pressure. Start with ordinary 1v1 land games. Keep the existing [Standard balance tests](NORMAL_FACTION_BALANCE.md) as repeatable controls.
 
 BAR matches can tell us what opponents do, when an attack is affordable and what it costs to defend. Only new games with our content can show how a custom faction responds.
