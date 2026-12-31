@@ -29,5 +29,9 @@ export function validateCalibration({ home, away, flea, args }) {
   if (oneTechnical && (!calibrated || away !== 'dust')) {
     throw new Error('Use --one-technical with --flea --calibrated and Dust attacking.');
   }
+  if (args.includes('--routes') && !calibrated) throw new Error('Expansion routes require --calibrated.');
+  if (args.includes('--outer') && (!args.includes('--routes') || away !== 'dust' || args.includes('--peace'))) {
+    throw new Error('Outer attack requires --routes with Dust attacking and combat enabled.');
+  }
   return { calibrated, oneTechnical };
 }

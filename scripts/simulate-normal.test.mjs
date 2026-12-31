@@ -4,6 +4,7 @@ import { counterDatabase } from './simulation/counter-db.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readArena, simulate } from './simulate-normal.mjs';
+import { crossing, routeEvidence } from './simulation/ravaged-routes.mjs';
 import { calibrationRows } from './simulation/calibration.mjs';
 import { campaignPairs, validateCalibration, validateOpening } from './simulation/matchups.mjs';
 
@@ -202,6 +203,19 @@ test('calibration keeps missing hits distinct from zero and checks both sides th
   assert.equal(away.hit, 110);
   assert.equal(away.worker, 80.5);
   assert.equal(away.live300, 3);
+  const routed = log.replace('--calibrated', '--calibrated --routes --outer')
+    .replace('WR_FACTIONS PASS flea', [
+      'WR_FACTIONS flea attack-route team=1 unit=5 t=72 x=1120 z=1200',
+      'WR_FACTIONS flea gate team=1 unit=5 t=90',
+      'WR_FACTIONS flea retry team=1 reason=stalled t=120',
+      'WR_FACTIONS PASS flea',
+    ].join('\n'));
+  const dust = calibrationRows([routed])[1];
+  assert.equal(dust.stalled300, 1);
+  assert.equal(dust.firstGate, 90);
+  assert.equal(dust.approach, 'outer');
+  assert.throws(() => calibrationRows([routed.replace('gate team=1 unit=5', 'gate team=1 unit=7')]), /route telemetry/);
+  assert.throws(() => calibrationRows([routed, log]), /Mixed/);
   const short = lines.filter(l => !/ t=3(05|[1-6]\d) /.test(l)).join('\n')
     .replace('WR_FACTIONS PASS flea', '[f=6002] Error: Lua callin=GameOver "zzz_verify_factions.lua"]:309: early termination');
   assert.throws(() => calibrationRows([short]), /Incomplete/);
@@ -209,8 +223,43 @@ test('calibration keeps missing hits distinct from zero and checks both sides th
   assert.equal(early.live300, 3);
   assert.equal(early.live360, null);
   assert.equal(early.recovered, 1);
+  const boundary = short.replace(/\[f=6002\].*/, 'WR_FACTIONS flea end frame=6100\nWR_FACTIONS PASS flea');
+  assert.equal(calibrationRows([boundary])[0].live300, 3);
+  assert.throws(() => calibrationRows([boundary.replace('6100', '6101')]), /snapshots/);
   assert.throws(() => calibrationRows([log, log]), /Duplicate/);
   assert.throws(() => calibrationRows([log.replace('live=3', 'live=4')]), /snapshots/);
   assert.throws(() => calibrationRows([log.replace('PASS', 'FAIL')]), /Incomplete/);
   assert.throws(() => calibrationRows([log, log.replace('test-123', 'test-456')]), /Mixed/);
+});
+
+test('outer approaches require a calibrated Dust attack with persistent routes', () => {
+  const options = { home: 'cortex', away: 'dust', flea: true };
+  const args = ['--calibrated', '--routes', '--outer'];
+  validateCalibration({ ...options, args });
+  for (const invalid of [['--routes'], ['--calibrated', '--outer'], [...args, '--peace']]) {
+    assert.throws(() => validateCalibration({ ...options, args: invalid }));
+  }
+  assert.throws(() => validateCalibration({ ...options, away: 'armada', args }));
+});
+
+test('Ravaged midline uses spawn orientation and consecutive samples, once per mobile', async () => {
+  const a = { x: 2900, z: 2100 };
+  const b = { x: 2200, z: 3000 };
+  assert.equal(crossing(a, b, a).lane, 'inner');
+  assert.equal(crossing(b, a, b).lane, 'inner');
+  assert.equal(crossing(b, a, a), null);
+  assert.equal(crossing({ x: 1200, z: 1000 }, { x: 1000, z: 1200 }, a).lane, 'outer');
+  const rows = [
+    { kind: 'MATCH', seat: null, fps: 30, map: 'Ravaged Remake v1.2', dimensions: [5120, 5120] },
+    { kind: 'PLAYER', focal: true, rating: 40, spawn: a },
+    { kind: 'EVENT', event_type: 'FINISH_BUILD', frame: 30, mobile_armed: true, subject_id: '1.1' },
+    ...[a, b, a, b].map((p, i) => ({ kind: 'STATE', frame: 150 * (i + 1), positions: [['1.1', p, true]] })),
+  ].map((r, seq) => JSON.stringify({ schema_version: '0.1', match_key: 'm', frame: 0, seat: 0, seq, ...r }));
+  const results = [];
+  for await (const r of routeEvidence(rows)) results.push(r);
+  assert.equal(results.length, 2);
+  assert.equal(results[1].frame, 225);
+  assert.deepEqual(results[1].evidence, [2, 3, 4]);
+  rows.splice(4, 2);
+  for await (const r of routeEvidence(rows)) assert.equal(r.kind, 'seat');
 });

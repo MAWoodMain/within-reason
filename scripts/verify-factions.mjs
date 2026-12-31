@@ -10,7 +10,7 @@
 // Append --union to --starts or --quick-* for a Union / Dust pairing.
 // All-pairs combat: --normal-arena [--counters] [--union] [--pelagic] [--seed=N].
 // Ground matches: --normal-campaign <home> <away> (dust, order, union, pelagic, armada, cortex, legion) [--reverse] [--late] [--flank] [--comet] [--opening=scouts|raiders [--peace]] [--seed=N].
-// Ravaged Remake: --normal-campaign <defender> <attacker> --flea [--calibrated [--one-technical]] [--reverse] [--peace] [--adaptive] [--no-tower] [--knowledge=unfamiliar|informed|experienced] [--seed=N].
+// Ravaged Remake: --normal-campaign <defender> <attacker> --flea [--calibrated [--one-technical] [--routes [--outer]]] [--reverse] [--peace] [--adaptive] [--no-tower] [--knowledge=unfamiliar|informed|experienced] [--seed=N].
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -98,7 +98,7 @@ const flags = special && union ? ['--union', '--special', '--sea']
   : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
 if (arena && !union && !pelagic) flags.push('--counters');
 if (knowledge) flags.push('--knowledge=' + knowledge);
-if (flea) flags.push('--flea', '--calibrated', '--one-technical', '--peace', '--adaptive', '--no-tower');
+if (flea) flags.push('--flea', '--calibrated', '--one-technical', '--routes', '--outer', '--peace', '--adaptive', '--no-tower');
 if (normal && opening) flags.push('--opening=' + opening, '--peace');
 if (mechanics) flags.push('--pelagic');
 if (deployment || quickStart || preview || arena || menus) flags.push('--pelagic', '--union');
@@ -192,7 +192,7 @@ function campaignConfig() {
   // Both optional strings have been checked against a fixed vocabulary.
   const fields = [
     `home="${home}"`, `away="${away}"`, `comet=${comet}`,
-    ...['flank', 'late', 'peace', 'adaptive'].map(key => `${key}=${args.includes('--' + key)}`),
+    ...['flank', 'late', 'peace', 'adaptive', 'routes', 'outer'].map(key => `${key}=${args.includes('--' + key)}`),
     `calibrated=${calibrated}`, `oneTechnical=${oneTechnical}`,
     `noTower=${args.includes('--no-tower')}`,
   ];

@@ -76,6 +76,8 @@ local function start(t,name)
     if config.calibrated then
         s.sites=spots
         for _,m in ipairs(spots) do
+            -- Spawn-relative Ravaged corridors. Home deposits are shared.
+            m.lane=m.d<850^2 and "home" or m.dz>-600 and "across" or m.dx>500 and "middle" or "edge"
             m.p=point(x+dir*m.dx,z+dir*m.dz)
             m.p[4]=dir==1 and 2 or 0
         end
@@ -135,7 +137,7 @@ local function queue(s,u)
     local cmds=Spring.GetFactoryCommands(u,#prefix)
     for i,role in ipairs(prefix) do assert(cmds[i] and cmds[i].id==-UnitDefNames[s.r[role]].id,role) end
     if config.calibrated then
-        s.builders[s.com]={ready=Spring.GetGameFrame(),opening=true}
+        s.builders[s.com]={lane="across",ready=Spring.GetGameFrame(),opening=true}
     else
         command(s.com,CMD.GUARD,{u},{"shift"})
     end
@@ -162,7 +164,7 @@ local function finished(u,d,t)
         if s.followup then s.resumeBy=Spring.GetGameFrame()+25*fps end
         if c.worker<=2 then
             -- Let the constructor clear the factory before routing it.
-            s.builders[u]={ready=Spring.GetGameFrame()+3*fps,spot=s.spots and s.spots[c.worker]}
+            s.builders[u]={lane=c.worker==1 and "edge" or "middle",ready=Spring.GetGameFrame()+3*fps,spot=s.spots and s.spots[c.worker]}
         else
             if c.worker==3 then
                 local offset=config.calibrated and 352 or 288
@@ -180,7 +182,7 @@ local function finished(u,d,t)
             end
         end
     elseif role=="scout" or role=="raider" then
-        s.army[u]={lane=c[role]%2==0 and -1 or 1}
+        s.army[u]={scout=role=="scout",lane=c[role]%2==0 and -1 or 1}
     end
 end
 local function fail(err)
@@ -224,6 +226,23 @@ function gadget:UnitDamaged(u,d,t,amount,emp,w,p,a,ad,at)
         log("hit team=%d f=%d target=%s",at,s.hit,UnitDefs[d].name)
     end
 end
+-- Pick a staging point within the nominated corridor using only terrain.
+-- Local height variation is a roughness proxy. Recoil still chooses the path.
+local function gate(x,z)
+    local best,score
+    for dx=-128,128,64 do
+        for dz=-128,128,64 do
+            local p=point(x+dx,z+dz)
+            local rough=0
+            for _,v in ipairs({{64,0},{-64,0},{0,64},{0,-64}}) do
+                rough=math.max(rough,math.abs(Spring.GetGroundHeight(p[1]+v[1],p[3]+v[2])-p[2]))
+            end
+            local cost=rough+math.sqrt(dx*dx+dz*dz)/32
+            if not score or cost<score then best,score=p,cost end
+        end
+    end
+    return best
+end
 local function move(s,u,a,time)
     if config.calibrated and s.r==roles.cortex and not config.peace then
         -- Screen the expansions, sending the lead bot up the central lane.
@@ -255,6 +274,10 @@ local function move(s,u,a,time)
         return
     end
     local x,_,z=Spring.GetUnitPosition(u)
+    if a.via and (x-a.via[1])^2+(z-a.via[3])^2<300^2 then
+        log("gate team=%d t=%d unit=%d",s.team,time,u)
+        a.via=nil
+    end
     local enemy=teams[0].r
     local target,threat
     for _,id in ipairs(Spring.GetUnitsInCylinder(x,z,580)) do
@@ -293,7 +316,16 @@ local function move(s,u,a,time)
         a.target=target
     elseif not a.sent or a.target or not Spring.GetUnitCurrentCommand(u) then
         if not a.sent then
-            command(u,CMD.FIGHT,point(2560+a.lane*400,2560+a.lane*400))
+            local via=point(2560+a.lane*400,2560+a.lane*400)
+            if config.outer and a.scout then
+                local offset=a.lane*1360
+                via=gate(2560+offset,2560+offset)
+            end
+            if config.routes and a.scout then
+                log("attack-route team=%d t=%d unit=%d x=%d z=%d",s.team,time,u,via[1],via[3])
+                a.via=via
+            end
+            command(u,CMD.FIGHT,via)
         end
         -- Fixed public starts. Check expansion sites without querying hidden units.
         command(u,CMD.FIGHT,point(5120-s.x+s.dir*a.lane*160,5120-s.z+s.dir*416),a.sent and {} or {"shift"})
@@ -322,6 +354,37 @@ local function finish()
     Spring.Echo("WR_FACTIONS PASS flea")
     Spring.SetGameRulesParam("wr_flea_done",1)
 end
+local function distance(x,z,m)
+    return math.sqrt((m.p[1]-x)^2+(m.p[3]-z)^2)
+end
+
+-- Keep a moving builder or a progressing nanoframe on its assignment.
+local function stalled(s,u,b,id,cmd,f)
+    local m=b.site
+    local x,_,z=Spring.GetUnitPosition(u)
+    local d=distance(x,z,m)
+    local progress=id and select(5,Spring.GetUnitHealth(id)) or 0
+    if d<b.nearest-24 or progress>b.progress then
+        b.last=f
+        b.nearest=math.min(d,b.nearest)
+        b.progress=progress
+    end
+    if cmd and f-b.last<22*fps then return false end
+    m.failures=(m.failures or 0)+1
+    m.retry=f+math.min(60,6*2^math.min(4,m.failures-1))*fps
+    if cmd then command(u,CMD.STOP,{}) end
+    log("retry team=%d t=%d unit=%d reason=%s lane=%s progress=%.3f dx=%d dz=%d",
+        s.team,f/fps,u,cmd and "stalled" or "empty",m.lane,progress,m.dx,m.dz)
+    return true
+end
+
+local function routeScore(b,m,d,occupied)
+    -- Keep each builder on its corridor until exhausted, then take overflow.
+    if m.lane=="home" then return d end
+    local priority=not b.lane or b.lane==m.lane
+    return (priority and 10000 or 20000)+d+(occupied and -500 or 0)
+end
+
 local function expand(s,f)
     local mex=UnitDefNames[s.r.mex].id
     local occupied={}
@@ -341,10 +404,19 @@ local function expand(s,f)
     for u,b in pairs(s.builders) do
         if f>=b.ready then
             local cmd=Spring.GetUnitCurrentCommand(u)
-            if b.site and (s.live[occupied[b.site]] or not cmd or f-b.start>55*fps) then
+            if b.site then
                 local m=b.site
-                if not s.live[occupied[m]] then m.retry=f+15*fps end
-                m.owner,b.site=nil,nil
+                local complete=s.live[occupied[m]]
+                local release=complete
+                if complete then
+                    m.failures,m.retry=nil,nil
+                elseif config.routes then
+                    release=stalled(s,u,b,occupied[m],cmd,f)
+                elseif not cmd or f-b.start>55*fps then
+                    m.retry=f+15*fps
+                    release=true
+                end
+                if release then m.owner,b.site=nil,nil end
             end
             if not b.site and (not b.opening or not cmd) then
                 b.opening=false
@@ -352,16 +424,22 @@ local function expand(s,f)
                 local best,score
                 for _,m in ipairs(s.sites) do
                     local dist=(m.p[1]-x)^2+(m.p[3]-z)^2+0.3*m.d
+                    if config.routes then dist=routeScore(b,m,distance(x,z,m),occupied[m]) end
                     if not m.owner and not s.live[occupied[m]] and f>=(m.retry or 0) and (not score or dist<score) then
                         best,score=m,dist
                     end
                 end
                 if best then
                     best.owner,b.site,b.start=u,best,f
+                    if config.routes then
+                        b.last,b.nearest,b.progress=f,distance(x,z,best),0
+                        if best.lane~="home" then b.lane=best.lane end
+                        if occupied[best] then log("resume-build team=%d t=%d unit=%d",s.team,f/fps,u) end
+                    end
                     -- Resume a stranded extractor if its builder was lost.
                     if occupied[best] then command(u,CMD.REPAIR,{occupied[best]})
                     else command(u,-mex,best.p) end
-                    log("claim team=%d t=%d unit=%d dx=%d dz=%d",s.team,f/fps,u,best.dx,best.dz)
+                    log("claim team=%d t=%d unit=%d dx=%d dz=%d lane=%s",s.team,f/fps,u,best.dx,best.dz,best.lane)
                 end
             end
         end
@@ -403,4 +481,9 @@ function gadget:GameFrame(f)
     local ok,err=pcall(tick,f)
     if not ok then fail(err) end
 end
-function gadget:GameOver() finish() end
+function gadget:GameOver(winners)
+    if config.routes and not done and winners and #winners==1 then
+        log("winner ally=%d",winners[1])
+    end
+    finish()
+end

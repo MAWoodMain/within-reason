@@ -19,7 +19,7 @@ export function calibrationRows(logs, { recoverGameOver = false } = {}) {
         (!legacyEnd && !log.includes('WR_FACTIONS PASS flea')) || /WR_FACTIONS FAIL|Sync error for/i.test(log)) {
       throw new Error('Incomplete calibration log');
     }
-    const build = header[1] + ' ' + pack;
+    const build = [header[1], pack, args.includes('--routes')].join(' ');
     revision ??= build;
     if (revision !== build) throw new Error('Mixed builds');
     const reverse = Number(args.includes('--reverse'));
@@ -27,7 +27,9 @@ export function calibrationRows(logs, { recoverGameOver = false } = {}) {
     const away = args[args.indexOf('--normal-campaign') + 2];
     const opening = away === 'cortex' ? 'mirror' : away === 'armada' ? 'flea' :
       args.includes('--one-technical') ? 'one' : 'two';
-    const key = [seed, reverse, peace, opening].join(',');
+    const routes = args.includes('--routes');
+    const approach = peace ? 'hold' : args.includes('--outer') ? 'outer' : 'standard';
+    const key = [seed, reverse, peace, opening, routes, approach].join(',');
     if (keys.has(key)) throw new Error('Duplicate trial ' + key);
     keys.add(key);
     const events = Array.from(log.matchAll(/WR_FACTIONS flea ([\w-]+) ([^\r\n]+)/g), ([, kind, line]) =>
@@ -40,7 +42,12 @@ export function calibrationRows(logs, { recoverGameOver = false } = {}) {
       const economy = own.filter(e => e.kind === 'economy');
       const state = own.filter(e => e.kind === 'state');
       const frames = end ? +end[1] : fps * 360;
-      const samples = Math.floor(frames / (5 * fps));
+      // GameOver can precede GameFrame on the exact snapshot boundary.
+      // Keep that sample censored only for a logged natural early ending.
+      const expectedSamples = Math.floor(frames / (5 * fps));
+      const beforeTick = end && frames < fps * 360 && frames % (5 * fps) === 0 &&
+        economy.length === expectedSamples - 1;
+      const samples = beforeTick ? expectedSamples - 1 : expectedSamples;
       if (!(fps > 0) || samples < 1 || samples > 72 || (peace && samples < 72) ||
           economy.length !== samples || state.length !== samples || economy.some((e, i) =>
         +e.t !== 5 * (i + 1) || e.t !== state[i].t || +e.live !== state[i].mex - state[i].lost ||
@@ -73,6 +80,25 @@ export function calibrationRows(logs, { recoverGameOver = false } = {}) {
       const claims = own.filter(e => e.kind === 'claim' && +e.t <= 300);
       const sites = new Set(claims.map(e => e.dx + ',' + e.dz));
       row.repeatClaims300 = samples < 60 ? null : claims.length - sites.size;
+      if (routes) {
+        const issued = own.filter(e => e.kind === 'attack-route');
+        const reached = own.filter(e => e.kind === 'gate');
+        const expected = team && away === 'dust' && !peace ? (opening === 'one' ? 1 : 2) : null;
+        if ((expected && issued.length !== expected) || reached.length > issued.length ||
+            reached.some(e => !issued.some(a => a.unit === e.unit && +a.t <= +e.t))) {
+          throw new Error('Invalid attack route telemetry ' + key);
+        }
+        row.approach = approach;
+        row.lastSample = samples * 5;
+        row.winnerAlly = events.find(e => e.kind === 'winner')?.ally ?? null;
+        row.ordered = issued.length;
+        row.reached = reached.length;
+        row.firstGate = reached.length ? +reached[0].t : null;
+        for (const kind of ['stalled', 'empty', 'resume-build']) {
+          const count = own.filter(e => +e.t <= 300 && (e.kind === 'retry' ? e.reason === kind : e.kind === kind)).length;
+          row[kind + '300'] = samples < 60 ? null : count;
+        }
+      }
       rows.push(row);
     }
   }
