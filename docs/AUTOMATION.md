@@ -56,4 +56,6 @@ GET /api/v1/monitor/diagnose accepts an optional incident id. GET /api/v1/monito
 
 The lobby filters both browser and agent grants through the same monitor permission list. Verify rule access from an approved installation after upgrading the lobby.
 
+[Live director](LIVE_DIRECTOR.md) tools also require online lobby checks. The host chooses whether a match can be observed or tuned. The MCP switch controls adapter availability. The per-game adaptive rule operates in the simulation independently of infrastructure automation.
+
 The local adapter checks workers.scale against the live lobby identity before advertising or invoking spare capacity controls. It omits scaling during offline monitor access.

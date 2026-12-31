@@ -1135,6 +1135,6 @@ do
 		end
 		if Spring.IsReplay() or Spring.GetSpectatingState() then return end
 		spSendLuaRulesMsg(table.concat({"wrd1",frame,read("td_wave") or 0,read("td_lives") or 0,
-			read("td_max_lives") or 0,read("td_creeps_alive") or 0,read("td_state") or "PREP",status},":"))
+			read("td_max_lives") or 0,read("td_creeps_alive") or 0,read("td_state") or "PREP",status,read("td_total_waves") or 0},":"))
 	end
 end

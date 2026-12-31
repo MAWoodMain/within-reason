@@ -849,6 +849,19 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
     expect(late.state.members.find((member) => member.memberId === fourth.memberId)?.claimedPlayerNum).toBe(3);
   });
 
+  it('limits director opt-in to the host and removes it on Versus launch', () => {
+    const rm = new RoomManager();
+    cleanups.push(() => rm.dispose());
+    const {roomId,memberId} = createVersusLobby(rm, {td_variant:'coop'});
+    const editor = rm.joinRoom(roomId, '', 'Editor');
+    rm.grantEditAccess(roomId,memberId,editor.memberId);
+    expect(() => rm.setModOptions(roomId,editor.memberId,{td_director:'adaptive'})).toThrow('Only the host');
+    rm.setModOptions(roomId,memberId,{td_director:'adaptive'});
+    expect(rm.buildCustomLaunchPlan(roomId).customScriptInput.modOptions.td_director).toBe('adaptive');
+    rm.setModOptions(roomId,memberId,{td_variant:'versus'});
+    expect(rm.getRoomState(roomId).customLobby?.modOptions.td_director).toBe('off');
+  });
+
   it('leaves a 17-player Co-op lobby intact when a Versus switch is rejected', () => {
     const rm = new RoomManager();
     cleanups.push(() => rm.dispose());

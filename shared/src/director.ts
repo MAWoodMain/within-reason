@@ -13,6 +13,7 @@ export interface DirectorSample {
   wave: number;
   lives: number;
   maxLives: number;
+  totalWaves: number;
   creeps: number;
   state: string;
   percent: number;
@@ -36,7 +37,7 @@ export function availableActions(s: DirectorSample, now: number): DirectorAction
   if (s.paused) return ['resume'];
   const actions: DirectorAction[] = ['pause'];
   if (s.mode === 'adaptive') actions.push(s.automatic ? 'manual' : 'adaptive');
-  if (!s.wave || (s.lastWave && (s.wave <= s.lastWave ||
+  if (!s.wave || (s.totalWaves && s.wave+2>s.totalWaves) || (s.lastWave && (s.wave <= s.lastWave ||
     (s.wave < s.lastWave + 2 && s.frame < s.lastFrame + 3600)))) return actions;
   if (s.percent > 70) actions.push('easier','ease10');
   if (s.percent < 130) actions.push('harder','raise10');

@@ -61,7 +61,7 @@ describe('co-op director', () => {
     expect(evaluateTdStandardRules({td_director:'manual'},[],false)).toContain('td_director=manual');
   });
   it('accepts only bounded, fresh and revision-matched commands', () => {
-    const wire='wrd1:300:3:15:20:12:PREP:105:3:1:0:0:1:clean:1:120';
+    const wire='wrd1:300:3:15:20:12:PREP:105:3:1:0:0:1:clean:1:120:30';
     const sample=parseDirector(wire,'adaptive',0)!;
     expect(parseDirector(wire,'off')).toBeUndefined();
     expect(parseDirector(wire+':extra','manual')).toBeUndefined();
@@ -69,6 +69,7 @@ describe('co-op director', () => {
     const change={attempt:'synthetic',action:'easier' as const,wave:3,revision:1};
     expect(directorCommand(sample,change,10)).toBe('/luarules wrd 1 3 300 easier');
     expect(directorCommand(sample,{...change,revision:0},10)).toBeUndefined();
+    expect(availableActions({...sample,totalWaves:4},1)).not.toContain('harder');
     expect(availableActions(sample,16000)).toEqual(['pause']);
     expect(availableActions({...sample,mode:'observe'},1)).toEqual([]);
   });
