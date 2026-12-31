@@ -117,7 +117,7 @@ export async function runHeadlessTdMatch({
   } = env;
 
   const host = verifyDirector ? dgram.createSocket('udp4') : null;
-  let sendPause, directorSeen = false;
+  let sendPause, directorSeen = false, voteSeen = false;
   const runDir = path.join(sandboxBaseDir, `${scenarioId}-${Date.now()}`);
   fs.mkdirSync(path.join(runDir, 'games'), { recursive: true });
 
@@ -287,13 +287,18 @@ export async function runHeadlessTdMatch({
       });
       host.on('message', (packet, peer) => {
         const event = parseAutohostPacket(packet);
-        if (event?.type === 'GAME_LUAMSG' && parseDirector(event.data,'manual')?.paused) {
+        if (event?.type === 'GAME_LUAMSG') {
+          const sample = parseDirector(event.data,'adaptive');
+          if (sample?.pressure?.easy === 1) voteSeen = true;
+          if (voteSeen && sample && !sample.paused) {
+            host.send('/luarules wrd '+sample.revision+' '+sample.wave+' '+sample.frame+' pause', peer.port, '127.0.0.1');
+          }
+          if (!sample?.paused) return;
           directorSeen = true;
           clearInterval(sendPause);
         }
         if (!sendPause) sendPause = setInterval(() => {
           host.send('/forcestart', peer.port, '127.0.0.1');
-          host.send('/luarules wrd 0 0 0 pause', peer.port, '127.0.0.1');
         }, 500);
       });
     }
@@ -386,7 +391,7 @@ export async function runHeadlessTdMatch({
       ? fs.readFileSync(infologPath, 'utf8')
       : combinedStd;
 
-    return { directorSeen, runDir, elapsedSec, timedOut, spawnError, infolog, composedZipPaths };
+    return { directorSeen, voteSeen, runDir, elapsedSec, timedOut, spawnError, infolog, composedZipPaths };
   } finally {
     clearInterval(sendPause);
     host?.close();

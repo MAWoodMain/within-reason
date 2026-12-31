@@ -14,7 +14,7 @@ Run `wr auth login` on a configured machine. For a new installation use Node.js 
 
 Use [independent diagnostics](MONITOR.md) with `wr monitor`, `wr logs` and `wr incidents`. Administrators must explicitly approve `monitor.manage` at pairing to change thresholds or acknowledge incidents. Existing grants remain unchanged.
 
-- [Live director](LIVE_DIRECTOR.md) uses separate admin grants for wave observations and tuning. Pair again to add these permissions to an existing installation.
+- [Live director](LIVE_DIRECTOR.md) uses separate admin grants for wave observations and tuning. Use `wr director list` to inspect wave pressure. With director.manage, `voteeasy` and `votetough` share one operator vote per active adaptive wave. Pair again to add these permissions to an existing installation.
 - `wr rooms`, `wr presets` and, with explicit host approval, `wr presets create FILE.json`.
 - `wr status`, `wr workers`, `wr history`, `wr releases` and `wr matches td` for authorised operational and aggregate data.
 - `wr scale 1 --revision N` uses the revision returned by status. For optional release actions use `wr deploy SHA --revision N` or `wr rollback SHA --revision N` with the release revision.

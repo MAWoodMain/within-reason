@@ -16,7 +16,7 @@ export async function runMechanicsScenario(env) {
     ],
     verifyDirector: true,
     modOptions: {
-      td_director: 'manual',
+      td_director: 'adaptive',
       td_layout: 'serpentine',
       td_difficulty: 'normal',
       td_wave_preset: 'standard_30',
@@ -77,6 +77,7 @@ export async function runMechanicsScenario(env) {
   }
 
   const failures = [];
+  if (!res.voteSeen) failures.push('No player feedback through the HUD');
   if (!res.directorSeen) failures.push('No paused director report from HUD');
   if (!res.infolog.includes('TDV_DIRECTOR_PAUSED')) failures.push('No synced director pause from autohost');
   if (res.spawnError) failures.push(`Failed to spawn spring-headless: ${res.spawnError.message}`);

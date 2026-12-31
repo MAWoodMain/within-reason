@@ -275,7 +275,7 @@ end
 
 local directorVerified = false
 function gadget:GameFrame(frame)
-    if not directorVerified and Spring.GetGameRulesParam("td_director_status") == "100:0:1:1:0:0:pause:0:0" then
+    if not directorVerified and Spring.GetGameRulesParam("td_director_status") and Spring.GetGameRulesParam("td_director_status"):find(":1:0:1:pause:") then
         Spring.Echo("TDV_DIRECTOR_PAUSED")
         directorVerified = true
     end
@@ -758,6 +758,7 @@ function widget:GameFrame(frame)
     end
     ran = true
 
+    widgetHandler:ConfigureLayout("directoreasy")
     local bugWidget = nil
     if widgetHandler and type(widgetHandler.widgets) == "table" then
         for i = 1, #widgetHandler.widgets do

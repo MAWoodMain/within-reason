@@ -305,7 +305,7 @@ For a first run, try **Serpentine → Quick 15 → Normal**. You start with **60
 - **Rescue a bad wave.** EMP Strike stuns a crowd. Juno Pulse reveals cloaked enemies and slows them down. A well-timed cast can save the five lives a single boss would cost you.
 - **Set the pace.** Use Manual prep to plan together, or race the timer for an early-send bonus. Once you’ve beaten Quick 15, try Standard 30 or find out where your build breaks in Endless.
 
-In co-op, the host can choose **Live director** in Tower Defense Settings. It starts off. Observe only shares wave stats. Manual and Adaptive allow changes to enemy health two waves ahead. Any defender can type /directorstop to freeze the current target for the rest of the game. See the [director guide](docs/LIVE_DIRECTOR.md).
+In co-op, the host can choose **Live director** in Tower Defense Settings. It starts off. Observe only shares wave stats. Manual and Adaptive allow changes to enemy health two waves ahead. Adaptive considers wave duration, enemy progress, tower damage and available metal. During a wave, defenders can vote /directoreasy or /directortough. Any defender can type /directorstop to freeze the current target for the rest of the game. See the [director guide](docs/LIVE_DIRECTOR.md).
 
 ### Tower Defense Versus
 

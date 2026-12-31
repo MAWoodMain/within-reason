@@ -9,7 +9,7 @@ Start with the [repository workflow](AGENTS.md#working-across-multiple-chats) an
 Keep feature details with their implementation guides. Update this index when a workflow, capability or link changes. See [adding modes](docs/GAME_MODE_AGENT_GUIDE.md), [TD experiments](docs/TD_BALANCE_PLAN.md), [Skyfair](docs/SKYFAIR_HANDOFF.md) and [campaign production](docs/ORDER_CAMPAIGN_PRODUCTION.md). Independent [player notes](AGENTS.md#updating-the-player-changelog-changelogmd) can ship alongside a branch without editing a shared heading.
 
 ## Current State
-- [Live director](docs/LIVE_DIRECTOR.md) runs inside synced co-op Tower Defense. Test both autohost directions with the isolated td-mechanics scenario.
+- [Live director](docs/LIVE_DIRECTOR.md) runs inside synced co-op Tower Defense. The pressure module measures combat time, route progress, damage, reserves and votes. Test both autohost directions with the isolated td-mechanics scenario.
 - [Development feedback](docs/DEVELOPMENT_FEEDBACK.md) consumes operational notices and compares stable releases in the pinned monitor.
 - [Notifications](docs/NOTIFICATIONS.md) adds account subscriptions, independent delivery and scheduled reports.
 - [Independent diagnostics](docs/MONITOR.md) uses a pinned monitor and a fixed-service collector in the release controller.
