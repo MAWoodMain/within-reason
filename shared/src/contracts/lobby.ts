@@ -279,7 +279,23 @@ export interface InfrastructureChange {
   settings: RuntimeSettings | null;
 }
 
+export type ReleaseAction = 'enable' | 'pause' | 'check' | 'deploy' | 'rollback';
+export interface ReleaseStatus {
+  revision: number;
+  automatic: boolean;
+  current: string;
+  previous?: string;
+  candidate?: string;
+  target?: string;
+  message: string;
+  heartbeat: number;
+  checked?: number;
+  history: string[];
+  pending?: ReleaseAction;
+}
+
 export interface InfrastructureStatus {
+  releases?: ReleaseStatus;
   workers?: { port: number; online: boolean; compatible: boolean; build: string; phase: string }[];
   revision: number;
   defaults: RuntimeSettings;

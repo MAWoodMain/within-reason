@@ -211,6 +211,11 @@ export function createLobby({
             !room.idleSince ||
             !(Date.parse(room.idleSince) <= since),
         ),
+    () => {
+      const rooms = roomManager.getAdminRoomSnapshots();
+      return !matchController.detach || rooms.length !== serverPool.getCapacity().inUse ||
+        rooms.some(room => !isMatchStatusActive(room.matchStatus) || !matchController.getRuntimeInfo?.(room.roomId));
+    },
   );
 
   return {

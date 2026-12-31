@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { InfrastructureStatus, RuntimeSettings } from '@within-reason/shared';
+import type { InfrastructureStatus, RuntimeSettings, ReleaseAction, ReleaseStatus } from '@within-reason/shared';
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
 const keys = ['maxGameServers', 'lobbyIdleTimeoutMinutes', 'hostDisconnectGraceSeconds'] as const;
@@ -27,6 +27,7 @@ export class Infrastructure {
     this.db.exec(`CREATE TABLE IF NOT EXISTS changes (
       revision INTEGER PRIMARY KEY, overrides TEXT NOT NULL, entry TEXT NOT NULL
     )`);
+    this.db.exec('CREATE TABLE IF NOT EXISTS release_request (id INTEGER PRIMARY KEY, revision INTEGER, action TEXT)');
     const last = this.db.prepare('SELECT revision, overrides FROM changes ORDER BY revision DESC LIMIT 1').get();
     if (last) {
       this.revision = Number(last.revision);
@@ -35,6 +36,32 @@ export class Infrastructure {
     this.settings = { ...defaults, ...this.overrides };
     this.settings.maxGameServers = Math.min(defaults.maxGameServers, this.settings.maxGameServers);
     this.apply(this.settings);
+  }
+
+  private report?: ReleaseStatus;
+
+  releaseStatus() {
+    if (!this.report) return;
+    const pending = this.db.prepare('SELECT action FROM release_request').get();
+    return { ...this.report, pending: pending?.action };
+  }
+
+  // The host consumes a single compare-and-swap request. The lobby cannot
+  // supply compose arguments, images or paths, even with a valid admin login.
+  requestRelease(body: { revision?: number; action?: ReleaseAction } | null) {
+    if (!body?.action || !['enable', 'pause', 'check', 'deploy', 'rollback'].includes(body.action) ||
+        Object.keys(body).length !== 2) return 400;
+    if (!this.report || this.report.revision !== body.revision ||
+        this.now() - this.report.heartbeat > 120000) return 409;
+    return this.db.prepare('INSERT OR IGNORE INTO release_request VALUES(1,?,?)')
+      .run(body.revision, body.action).changes ? 202 : 409;
+  }
+
+  reportRelease(report: ReleaseStatus) {
+    if (!Number.isSafeInteger(report?.revision) || !Array.isArray(report.history)) return null;
+    this.report = { ...report, heartbeat: this.now() };
+    this.db.prepare('DELETE FROM release_request WHERE revision <> ?').run(report.revision);
+    return this.db.prepare('SELECT action,revision FROM release_request').get() ?? {};
   }
 
   snapshot() {

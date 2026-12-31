@@ -1210,3 +1210,11 @@ export async function adminInfrastructure(signal: AbortSignal, change?: Infrastr
   });
   return parseJsonResponse<InfrastructureStatus>(response);
 }
+
+export async function requestRelease(signal: AbortSignal, revision: number, action: import('@within-reason/shared').ReleaseAction) {
+  const response = await fetch('/api/admin/releases', {
+    signal, credentials: 'same-origin', method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, action }),
+  });
+  if (!response.ok) throw new Error('Release request rejected. Refresh and try again.');
+}

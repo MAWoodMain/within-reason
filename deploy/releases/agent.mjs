@@ -1,0 +1,13 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { setTimeout as wait } from 'node:timers/promises';
+import { host, persist } from './host.mjs';
+import { controller, initial } from './rollout.mjs';
+
+const adapter = host();
+const file = '/state/release.json';
+const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : initial(adapter.initial());
+const agent = controller(state, adapter, value => persist(file, value));
+for (;;) {
+  try { await agent.tick(); } catch { console.warn('Release controller waiting for host or lobby'); }
+  await wait(5000);
+}

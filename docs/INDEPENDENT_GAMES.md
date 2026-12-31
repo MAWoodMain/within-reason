@@ -37,7 +37,7 @@ docker compose -f docker-compose.yml -f docker-compose.games.yml up -d --no-deps
 
 Verify uninterrupted play, automatic lobby reconnection, the same reserved port and no second launch. Finish the match and check for one archive, correct progress and a free slot. Test another match ending during lobby downtime. Results and campaign credit should appear after recovery. Test a replay resume and a late spectator before production rollout.
 
-Avoid stack-wide restarts, scale-down, worker recreation, changing the port range or switching storage during games. Worker shutdown requests drain, subject to Docker's grace period. A worker or host crash still ends its game. This phase supports lobby replacement with a compatible schema and runtime. It does not automate mixed-version rollouts, rollback or worker upgrades. Change both images together while idle.
+Avoid stack-wide restarts, scale-down, worker recreation, changing the port range or switching storage during games. Worker shutdown requests drain, subject to Docker's grace period. A worker or host crash still ends its game. This phase supports lobby replacement with a compatible schema and runtime. For manual changes update both images while idle. For automated upgrades use [rolling updates](ROLLING_UPDATES.md).
 
 ## Recovery and implementation
 

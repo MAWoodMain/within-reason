@@ -200,6 +200,9 @@ ENV NODE_ENV=production \
 ARG GIT_SHA=master
 ENV GIT_SHA=${GIT_SHA}
 
+LABEL wr.rollout="1"
+COPY deploy/releases /app/deploy/releases
+
 VOLUME ["/data"]
 
 EXPOSE 8453/tcp 8452/udp

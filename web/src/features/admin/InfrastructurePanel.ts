@@ -1,5 +1,5 @@
-import type { InfrastructureChange, InfrastructureStatus, RuntimeSettings } from '@within-reason/shared';
-import { adminInfrastructure, ApiError } from '../../api.js';
+import type { InfrastructureChange, InfrastructureStatus, ReleaseAction, ReleaseStatus, RuntimeSettings } from '@within-reason/shared';
+import { adminInfrastructure, ApiError, requestRelease } from '../../api.js';
 import { el } from '../../dom.js';
 import { formatBytes } from './format.js';
 import { buildStatCard } from './summary.js';
@@ -40,10 +40,13 @@ export class InfrastructurePanel {
     this.host,
     hint('Capacity applies immediately to new starts. Running games keep their ports. Existing countdowns keep their deadlines.'),
     el('div', { className: 'ra-actions' }, this.save, this.reset));
+  private readonly releases = el('section', { className: 'panel ra-stack' });
+  private readonly feedback = el('p', { attrs: { role: 'status' } });
   readonly root = el('div', { className: 'ra-dashboard' },
     el('section', { className: 'panel ra-stack' },
       el('div', { className: 'ra-heading' }, title('Game servers'), this.refresh),
       this.stats, this.state, this.workers, this.form, this.message),
+    this.releases,
     el('section', { className: 'panel ra-stack' }, title('Recent settings changes'), this.history));
 
   private readonly controller = new AbortController();
@@ -54,7 +57,7 @@ export class InfrastructurePanel {
   private sequence = 0;
 
   constructor(private readonly expire: () => void) {
-    this.form.hidden = true;
+    this.releases.hidden = this.form.hidden = true;
     this.save.disabled = true;
     this.refresh.addEventListener('click', () => void this.load(undefined, true));
     this.reset.addEventListener('click', () => {
@@ -85,6 +88,45 @@ export class InfrastructurePanel {
     clearTimeout(this.timer);
   }
 
+  private renderReleases(status?: ReleaseStatus) {
+    this.releases.hidden = !status;
+    if (!status) return;
+    const r = status;
+    const offline = Date.now() - r.heartbeat > 120000;
+    const control = (name: string, action: ReleaseAction, disabled = false) => {
+      const item = button(name);
+      item.disabled = disabled || offline || !!r.pending;
+      item.onclick = async () => {
+        if (['rollback', 'deploy', 'enable'].includes(action) &&
+            !window.confirm(name + '? The lobby will reconnect during updates. Running games keep their workers.')) return;
+        item.disabled = true;
+        try {
+          await requestRelease(this.controller.signal, r.revision, action);
+          this.feedback.textContent = '';
+          await this.load();
+        } catch {
+          this.feedback.textContent = 'Request failed. Reload and check the release status.';
+        }
+      };
+      return item;
+    };
+    const short = (sha?: string) => sha?.slice(0, 10) || '—';
+    this.releases.replaceChildren(title('Rolling updates'),
+      hint('Automatic updates ' + (r.automatic ? 'on' : 'off') + ' · ' +
+        (r.checked ? 'Last check ' + new Date(r.checked).toLocaleString() : 'Awaiting first check')),
+      el('div', { className: 'admin-live-stats-grid' },
+        buildStatCard('Lobby', short(r.current)), buildStatCard('Candidate', short(r.candidate)),
+        buildStatCard('Previous', short(r.previous))),
+      hint(offline ? 'Controller offline' : r.pending ? 'Requested · ' + r.pending : r.message),
+      hint('Checks master every 10 minutes. Pausing prevents future automatic deployments. Rollback also pauses updates.'),
+      el('div', { className: 'ra-actions' },
+        control(r.automatic ? 'Pause automatic updates' : 'Enable automatic updates', r.automatic ? 'pause' : 'enable'),
+        control('Check now', 'check', !!r.target),
+        control('Deploy ' + short(r.candidate), 'deploy', !r.candidate || !!r.target),
+        control('Roll back to ' + short(r.previous), 'rollback', !r.previous || r.target === r.previous)),
+      this.feedback, ...r.history.slice(0, 5).map(hint));
+  }
+
   private fill(settings: RuntimeSettings) {
     fields.forEach(([key], i) => { this.inputs[i]!.value = String(settings[key]); });
   }
@@ -107,6 +149,7 @@ export class InfrastructurePanel {
         buildStatCard('Lobby memory', formatBytes(s.processRssBytes)));
       this.state.textContent = (c.inUse > settings.maxGameServers ? 'Draining · New games wait until usage falls below the limit. ' : '') +
         'UDP ' + c.basePort + '–' + c.maxPort + ' · Host ceiling ' + defaults.maxGameServers + ' · Refreshes every 10 seconds';
+      this.renderReleases(data.releases);
       const workers = data.workers;
       this.workers.replaceChildren(...(workers
         ? workers.map(worker => buildStatCard(

@@ -2,7 +2,8 @@ import type { RequestHandler } from 'express';
 
 // The updater runs inside the existing admin trust boundary. Never persist a lock
 // indefinitely: a failed host or an interrupted rollout must let players back in.
-export function maintenanceGate(now: () => number, busy: (since: number, requireEmpty: boolean) => boolean) {
+export function maintenanceGate(now: () => number, busy: (since: number, requireEmpty: boolean) => boolean,
+  rollingBusy?: () => boolean) {
   let lastActivity = now();
   let writes = 0;
   const startup = Number(process.env.WR_UPDATE_UNTIL);
@@ -49,8 +50,10 @@ export function maintenanceGate(now: () => number, busy: (since: number, require
       // No await between the final check and closing both admission paths.
       // A stale empty probe must never shorten the quiet period for a new room.
       const requireEmpty = req.body?.onlyIfEmpty === true;
-      if (locked() || writes || busy(now() - seconds * 1000, requireEmpty) ||
-          (!requireEmpty && idleSeconds < seconds)) {
+      const blocked = req.body?.rolling === true
+        ? (rollingBusy?.() ?? true)
+        : busy(now() - seconds * 1000, requireEmpty) || (!requireEmpty && idleSeconds < seconds);
+      if (locked() || writes || blocked) {
         res.status(409).json({ idleSeconds });
         return;
       }

@@ -8,6 +8,8 @@ For a system diagram, see [Architecture](../README.md#-architecture). Start with
 
 This is a single-writer design. [Runtime settings](../shared/src/contracts/lobby.ts) describe desired capacity separately from reservations. In [independent mode](INDEPENDENT_GAMES.md) the lobby owns admission, workers own execution, and a private SQLite database records the handoff. [Restart tests](../server/tests/independentGames.test.ts) cover abrupt lobby loss, graceful shutdown, client reconnect, AI lifetime, offline completion and slot reuse. The single-container path retains its original shutdown behavior.
 
+The [release controller](ROLLING_UPDATES.md) owns Docker changes. The [rollout state machine](../deploy/releases/rollout.mjs) consumes revisioned admin requests and checks reservations before replacing an incompatible idle slot. The lobby and workers have no Docker access.
+
 ## Public replay analysis
 
 The [strategy library](STRATEGY_LIBRARY.md) separates the [operator worker](../scripts/public-replays/collect.py), [server analysis and storage](../server/src/strategy/), [machine client](../scripts/strategy-library.mjs) and [browser](../web/src/components/StrategyLibrary.ts). It uses its own credential scopes and database, independent of hosted matches.

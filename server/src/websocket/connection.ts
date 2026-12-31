@@ -171,6 +171,7 @@ export function connectWebSockets({
       }
 
       ws.on('message', async (raw) => {
+        if (maintenance.locked()) return ws.close(1012, 'Server updating');
         let requestId: string | undefined;
         try {
           if (accounts) {

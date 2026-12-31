@@ -144,7 +144,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const archive = resolveArchiveConfig({ dataDir: '/data' }).archiveDir;
   const metrics = new UserMetricsService(process.env.WITHIN_REASON_METRICS_DB_PATH ??
     path.join(path.dirname(archive), 'metrics.sqlite'), archive);
-  const drain = runWorker(directory, basePort, maxGameServers, attempt =>
+  const slot = Number(process.env.WR_GAME_SLOT ?? 0);
+  if (!Number.isInteger(slot) || slot < 0 || slot > maxGameServers) throw new Error('Invalid game slot');
+  const drain = runWorker(directory, slot ? basePort + slot - 1 : basePort, slot ? 1 : maxGameServers, attempt =>
     createMatchRunnerController({ metrics, matchArchiveService: new MatchArchiveService({
       archiveDir: path.join(archive, '.workers', attempt), maxBytes: Number.MAX_SAFE_INTEGER,
     }) }));

@@ -944,7 +944,17 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   });
   const infrastructureStatus = () => ({
     workers: deps.workers?.(),
+    releases: deps.infrastructure.releaseStatus(),
     ...deps.infrastructure.snapshot(), system: systemStats(), capacity: serverPool.getCapacity(),
+  });
+  adminRouter.post('/releases', (req, res) => {
+    if (!req.is('application/json')) return res.sendStatus(415);
+    return res.sendStatus(deps.infrastructure.requestRelease(req.body));
+  });
+  adminRouter.put('/releases/status', (req, res) => {
+    if (!deps.workers || !extractBearerHeader(req).present) return res.sendStatus(403);
+    const request = deps.infrastructure.reportRelease(req.body);
+    return request ? res.json(request) : res.sendStatus(400);
   });
   adminRouter.get('/infrastructure', (_req, res) => {
     res.json(infrastructureStatus());

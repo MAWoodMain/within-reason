@@ -1,0 +1,153 @@
+// Persist intent before touching Docker. Reconcile from observed builds on
+// restart. Never replay a worker replacement from the journal alone.
+export function initial(current) {
+  return { current, automatic: false, revision: 1, history: [], message: 'Ready' };
+}
+
+export function controller(s, host, save) {
+  function commit(message, audit = true) {
+    if (message === s.message && !audit) return;
+    s.message = message;
+    if (audit) s.history = [new Date().toISOString() + ' · ' + message, ...s.history].slice(0, 10);
+    s.revision++;
+    save(s);
+  }
+  function status() {
+    return {
+      revision: s.revision, automatic: s.automatic, current: s.current.sha,
+      candidate: s.candidate?.sha, previous: s.job?.rollback ? undefined :
+        (s.job?.swapped ? s.job.from.sha : s.previous?.sha),
+      target: s.job?.to.sha, history: s.history, message: s.message, checked: s.checked,
+    };
+  }
+  function begin(to, rollback) {
+    s.job = { from: s.current, to, rollback };
+    delete s.candidate;
+    if (rollback) s.automatic = false;
+    commit((rollback ? 'Rollback requested · ' : 'Update requested · ') + to.sha.slice(0, 10));
+  }
+  async function command(action) {
+    if (action === 'enable' || action === 'pause') {
+      s.automatic = action === 'enable';
+      s.next = 0;
+      commit(s.automatic ? 'Automatic updates enabled' : 'Automatic updates paused');
+    } else if (action === 'rollback' && status().previous && (!s.job || s.job.swapped)) {
+      begin(s.job?.from ?? s.previous, true);
+    } else if (action === 'deploy' && s.candidate && !s.job) {
+      begin(s.candidate, false);
+    } else if (!s.job && (action === 'check' || (!action && Date.now() >= (s.next ?? 0)))) {
+      s.next = Date.now() + 600000;
+      delete s.candidate;
+      let release;
+      try { release = await host.discover(); } catch {
+        commit('Master, CI or image unavailable · retry in 10 minutes', !!action);
+        return;
+      }
+      s.checked = Date.now();
+      if (release.sha !== s.current.sha) s.candidate = release;
+      if (s.candidate && s.automatic && release.sha !== s.failed) begin(release, false);
+      else commit(!s.candidate ? 'Up to date' : release.sha === s.failed ?
+        'Failed release held for manual retry' : 'Update available', !!action || !!s.candidate);
+      save(s);
+    } else if (action) commit('Action unavailable');
+  }
+
+  function consistent(h) {
+    return h.capacity.maxPort - h.capacity.basePort + 1 === host.count &&
+      h.workers.filter(w => w.phase !== 'idle').length === h.capacity.inUse;
+  }
+  async function replaceIdle(h, port, job) {
+    // The running lobby only admits its own build. An incompatible idle
+    // worker cannot acquire a new lease between this probe and Compose.
+    const slot = port - h.capacity.basePort + 1;
+    const w = h.workers.find(worker => worker.port === port);
+    const repair = job.repair === port;
+    if (slot < 1 || slot > host.count || !Number.isInteger(slot) || h.build !== job.to.sha ||
+        !consistent(h) || (w && w.phase !== 'idle') || w?.build === h.build ||
+        (!repair && !w?.online)) throw Error('Unsafe slot');
+    job.replacing = port;
+    commit('Replacing idle slot ' + slot);
+    host.replace('slot' + slot, job.to);
+    await host.ready(job.to.sha, port);
+    delete job.replacing;
+    if (repair) delete job.repair;
+    save(s);
+  }
+  async function step(job) {
+    if (job.halted) return;
+    if (!job.swapping && !job.swapped) {
+      const h = host.call('health');
+      if (h.build !== job.from.sha || !consistent(h) ||
+          (!job.repair && (h.workers.length !== host.count || h.workers.some(w => !w.online))) ||
+          (!job.rollback && !h.workers.some(w => w.phase === 'idle'))) {
+        return commit('Waiting for healthy workers and a free slot', false);
+      }
+      host.ensure(job.to);
+      host.ensure(job.from);
+      if (!host.call('lock').locked) return commit('Waiting for lobby activity to finish', false);
+      job.swapping = true;
+      commit('Switching lobby to ' + job.to.sha.slice(0, 10));
+      host.replace('lobby', job.to);
+    }
+    if (job.swapping) {
+      let h;
+      try { h = await host.ready(job.to.sha); } catch (error) {
+        if (!job.restore) throw error;
+        host.replace('lobby', job.to);
+        h = await host.ready(job.to.sha);
+      }
+      if (!consistent(h)) throw Error('Reservation mismatch');
+      s.current = job.to;
+      if (job.repair && !h.workers.some(w => w.port === job.repair && w.build === h.build)) {
+        await replaceIdle(h, job.repair, job);
+      } else if (!h.workers.some(w => w.online && w.build === h.build)) {
+        const idle = h.workers.find(w => w.online && w.phase === 'idle');
+        if (idle) await replaceIdle(h, idle.port, job);
+        else if (!job.rollback) throw Error('No canary');
+      }
+      host.call('unlock');
+      job.swapping = false;
+      job.swapped = true;
+      commit('Lobby ready · draining previous workers');
+      return;
+    }
+    const h = host.call('health');
+    if (h.build !== job.to.sha || !consistent(h)) return commit('Waiting for consistent reservations', false);
+    const idle = h.workers.find(w => w.online && w.build !== h.build && w.phase === 'idle');
+    if (idle) return await replaceIdle(h, idle.port, job);
+    if (h.workers.length !== host.count || h.workers.some(w => !w.online || w.build !== h.build)) {
+      return commit('Waiting for remaining games or worker heartbeats', false);
+    }
+    if (!job.restore) s.previous = job.from;
+    delete s.job;
+    commit((job.rollback ? 'Rolled back to ' : 'Deployed ') + h.build.slice(0, 10));
+  }
+  async function tick() {
+    if (!s.job?.swapping) {
+      const request = host.call('report', status());
+      await command(request.revision === s.revision ? request.action : undefined);
+    }
+    const job = s.job;
+    if (!job) return;
+    try { await step(job); } catch {
+      if (!job.swapping && !job.replacing) {
+        return commit('Waiting for lobby or pinned images', false);
+      }
+      s.automatic = false;
+      if (job.rollback) {
+        job.halted = true;
+        job.swapping = false;
+        commit('Rollback failed · inspect host before retrying');
+        return;
+      }
+      s.failed = job.to.sha;
+      // Before admission opens the original fence protects the restore.
+      // A later slot failure must acquire a fresh fence on the new lobby.
+      s.job = { rollback: true, restore: true, from: job.to, to: job.from,
+        repair: job.replacing, swapping: job.swapping };
+      commit('Health check failed · restoring ' + job.from.sha.slice(0, 10));
+      if (job.swapping) host.replace('lobby', job.from);
+    }
+  }
+  return { tick, status };
+}

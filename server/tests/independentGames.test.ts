@@ -66,7 +66,7 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
     lobby = spawn(process.execPath, ['--input-type=module', '-e', `
       import {createServerApp} from './server/dist/src/index.js';
       import {MutatorService} from './server/dist/src/mutators/index.js';
-      const app = createServerApp({hostSecret:'test', hostPort:Number(process.env.BAR_HOST_PORT),
+      const app = createServerApp({adminToken:'test-only',hostSecret:'test', hostPort:Number(process.env.BAR_HOST_PORT),
         gameDirectory: process.env.WR_GAME_DIRECTORY, assetCacheDir:process.env.WITHIN_REASON_CACHE_DIR,
         mutatorService: new MutatorService({mutatorsDirs:[process.env.WITHIN_REASON_CACHE_DIR+'/empty']})});
       const room = ${create} ? app.roomManager.createCustomRoom({hostName:'Alice',mapName:'Test Map v1',
@@ -88,6 +88,11 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
   try {
     await vi.waitFor(() => expect(db.prepare('SELECT port FROM workers').get()?.port).toBe(port), { timeout: 4000 });
     const first = await launch(true);
+    const guard = () => fetch('http://127.0.0.1:' + first.port + '/api/admin/maintenance', {
+      method: 'POST', headers: { Authorization: 'Bearer test-only', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rolling: true, idleSeconds: 300 }),
+    });
+    expect((await guard()).status).toBe(409);
     const original = await connect(first.port, first.roomId, first.hostToken);
     original.ws.send(JSON.stringify({ type: 'start_match' }));
     await vi.waitFor(() => {
@@ -99,6 +104,7 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
     const pid = await ping();
     await vi.waitFor(() => expect(fs.existsSync(aiPid)).toBe(true));
     const aiProcessId = Number(fs.readFileSync(aiPid, 'utf8'));
+    expect((await guard()).status).toBe(200);
     lobby!.kill('SIGKILL');
     await once(lobby!, 'exit');
     expect(await ping()).toBe(pid);
