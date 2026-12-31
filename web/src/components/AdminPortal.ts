@@ -1,3 +1,5 @@
+import { pages, adminLocation, adminPath } from '../features/admin/navigation.js';
+import '../features/admin/navigation.css';
 import { PrivacyAdmin } from './Privacy.js';
 import { AccountAdmin } from './Accounts.js';
 import { AdminMetrics } from './AdminMetrics.js';
@@ -66,8 +68,8 @@ export class AdminPortal {
     meta => this.archive.updateMeta(meta),
   );
   private readonly archive = new ArchiveList(
-    () => this.refreshDashboard(),
-    id => this.detail.selectMatch(id),
+    () => { this.record('matches', this.detail.matchId ?? ''); return this.refreshDashboard(); },
+    id => this.openMatch(id),
     meta => this.togglePin(meta),
     id => this.handleDeleteMatch(id),
   );
@@ -77,13 +79,43 @@ export class AdminPortal {
   private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | InfrastructurePanel;
   private tab = 'matches';
 
-  private switchTab(tab: string, player?: string): void {
+  private record(tab: string, item = '', replace = false) {
+    const url = adminPath(tab, item, tab === 'matches' ? this.archive.search() : '');
+    const loc = window.location;
+    if (!loc || loc.pathname + loc.search + loc.hash === url) return;
+    if (replace) window.history.replaceState(null, '', url);
+    else window.history.pushState(null, '', url);
+  }
+
+  private async openMatch(id: string) {
+    if (this.tab !== 'matches') this.switchTab('matches', undefined, false);
+    this.record('matches', id);
+    await this.detail.selectMatch(id);
+    this.root.querySelector('.admin-detail-panel')?.scrollIntoView?.({ block: 'start' });
+  }
+
+  async followLocation() {
+    if (this.destroyed || !this.authenticated) return;
+    const { tab, item, query } = adminLocation(window.location);
+    const allowed = this.accountsEnabled || !['accounts', 'privacy'].includes(tab) ? tab : 'matches';
+    if (allowed === 'matches') this.archive.restore(query);
+    this.record(allowed, item, true);
+    this.switchTab(allowed, item, false);
+    if (allowed === 'matches') {
+      await Promise.all([this.refreshDashboard(), item && this.detail.selectMatch(item)]);
+    }
+  }
+
+  private switchTab(tab: string, player?: string, push = true): void {
+    if (push) this.record(tab, player);
+    this.detail.reset();
+    this.archive.pendingDeleteMatchId = null;
     this.tab = tab;
     if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel) this.metricsView.destroy();
     this.metricsView = undefined;
-    if (tab === 'infrastructure') {
+    if (tab === 'infrastructure' || tab === 'releases') {
       this.live.clearLiveRoomsTimer();
-      this.metricsView = new InfrastructurePanel(() => this.expireSession());
+      this.metricsView = new InfrastructurePanel(() => this.expireSession(), tab);
     } else if (tab === 'replays') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new ReplayAnalysis(() => this.expireSession());
@@ -94,16 +126,13 @@ export class AdminPortal {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new AdminMetrics(
         tab === 'td' || tab === 'campaigns' ? tab : 'players',
-        async id => {
-          this.switchTab('matches');
-          await this.detail.selectMatch(id);
-          this.root.querySelector('.admin-detail-panel')?.scrollIntoView?.();
-        },
+        id => void this.openMatch(id),
         name => this.switchTab('players', name),
         player,
       );
     } else {
       this.live.scheduleLiveRoomsRefresh();
+      if (push) void this.refreshDashboard();
     }
     this.render();
   }
@@ -136,7 +165,7 @@ export class AdminPortal {
       this.authLoading = false;
       this.render();
       if (this.configured && this.authenticated) {
-        await this.refreshDashboard();
+        await this.followLocation();
       }
     } catch (err) {
       if (this.destroyed) return;
@@ -202,8 +231,7 @@ export class AdminPortal {
       await adminLogin(trimmed);
       if (this.destroyed) return;
       this.authenticated = true;
-      this.render();
-      await this.refreshDashboard();
+      await this.followLocation();
     } catch (err) {
       if (this.destroyed) return;
       if (err instanceof ApiError && err.status === 429 && err.retryAfterSeconds) {
@@ -279,6 +307,7 @@ export class AdminPortal {
       if (session !== this.session) return;
       if (this.detail.matchId === matchId) {
         this.detail.reset();
+        this.record('matches', '', true);
       }
       await this.refreshDashboard();
     } catch (err) {
@@ -316,19 +345,23 @@ export class AdminPortal {
       headerActions.append(signOutBtn);
     }
 
+    const page = pages.find(([id]) => this.tab === id) ?? pages[0];
+    const heading = this.authenticated ? page[1] : 'Administration';
+    if (window.location) document.title = heading + ' · Within Reason';
     const header = el(
       'div',
       { className: 'panel admin-top-header' },
       el(
         'div',
         { className: 'admin-title-group' },
+        el('span', { className: 'admin-eyebrow', text: 'Administration / ' + page[2] }),
         el('h2', {
           className: 'panel-title',
-          text: 'Admin Portal · Match Archive & Telemetry',
+          text: heading,
         }),
         el('div', {
           className: 'field-hint',
-          text: 'Inspect archived matches, mid-game bug reports, client errors, and player interviews.',
+          text: this.authenticated ? page[3] : 'Within Reason',
         }),
       ),
       headerActions,
@@ -429,47 +462,41 @@ export class AdminPortal {
       return;
     }
 
-    const tabs = el('nav', {
-      className: 'admin-filter-bar',
-      attrs: { 'aria-label': 'Admin views' },
-    });
-    for (const [id, text] of [
-      ['matches', 'Matches & Telemetry'],
-      ['replays', 'Replay analysis'],
-      ['infrastructure', 'Infrastructure'],
-      ['players', 'Players'],
-      ['campaigns', 'Campaign balance'],
-      ['td', 'TD Leaderboard'],
-      ...(this.accountsEnabled ? [['accounts', 'Accounts'], ['privacy', 'Privacy & Data Policy']] : []),
-    ]) {
-      const tab = el('button', {
-        className: `btn btn-sm btn-${this.tab === id ? 'primary' : 'secondary'} admin-tab-${id}`,
-        text,
-        attrs: { type: 'button', 'aria-pressed': String(this.tab === id) },
+    const tabs = el('nav', { className: 'admin-rail', attrs: { 'aria-label': 'Admin views' } });
+    let group = '';
+    for (const [id, label, section] of pages) {
+      if (!this.accountsEnabled && (id === 'accounts' || id === 'privacy')) continue;
+      if (group !== section) tabs.append(el('small', { text: group = section }));
+      const tab = el('a', { className: 'admin-tab-' + id, text: label,
+        attrs: { href: adminPath(id), ...(id === this.tab && { 'aria-current': 'page' }) } });
+      tab.addEventListener('click', event => {
+        if (event?.ctrlKey || event?.metaKey || event?.shiftKey || event?.altKey) return;
+        event?.preventDefault?.();
+        this.switchTab(id);
       });
-      tab.addEventListener('click', () => this.switchTab(id));
       tabs.append(tab);
     }
-    container.append(tabs);
+    const content = el('div', { className: 'admin-page' });
+    container.append(el('div', { className: 'admin-workspace' }, tabs, content));
     if (this.metricsView) {
-      container.append(this.metricsView.root);
+      content.append(this.metricsView.root);
       this.root.append(container);
       return;
     }
 
     // Authenticated dashboard
     if (this.live.hasContent) {
-      container.append(this.live.buildLiveLobbiesSection());
+      content.append(this.live.buildLiveLobbiesSection());
     }
     if (this.storageStats) {
-      container.append(buildStorageBar(this.storageStats));
+      content.append(buildStorageBar(this.storageStats));
     }
     if (this.analytics) {
-      container.append(buildAnalyticsStrip(this.analytics));
+      content.append(buildAnalyticsStrip(this.analytics));
     }
-    container.append(this.archive.buildMatchesSection(this.detail.matchId));
+    content.append(this.archive.buildMatchesSection(this.detail.matchId));
     if (this.detail.matchId) {
-      container.append(this.detail.buildMatchDetailSection());
+      content.append(this.detail.buildMatchDetailSection());
     }
 
     this.root.append(container);

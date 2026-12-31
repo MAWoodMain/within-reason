@@ -1,0 +1,30 @@
+.admin-portal { max-width: 1540px; }
+.admin-workspace { display:grid; grid-template-columns: 212px minmax(0,1fr); gap: 1.4rem; align-items:start }
+.admin-page { display:grid; gap:1rem; min-width:0; grid-template-columns: minmax(0,1fr) }
+.admin-rail { position:sticky; top:1rem; display:grid; gap:.18rem; padding:.8rem; background:var(--bg-panel); border:1px solid var(--border); border-radius:12px; max-height:calc(100dvh - 2rem); overflow:auto }
+.admin-rail small, .admin-eyebrow { font:600 .7rem var(--font-mono); color:var(--text-muted); letter-spacing:.12em; text-transform:uppercase }
+.admin-rail small { padding:1.25rem .68rem .36rem }
+.admin-rail small:first-child { padding-top:.35rem }
+.admin-rail a { color:var(--text); font-size:.86rem; font-weight:500; text-decoration:none; border-radius:6px; padding:.72rem; white-space:nowrap }
+.admin-rail a:hover { background:var(--bg-card) }
+.admin-rail [aria-current=page] { background:#f2a90016; color:var(--accent); box-shadow:inset 3px 0 var(--accent) }
+.admin-rail a:focus-visible { outline:2px solid var(--accent) }
+.admin-portal .admin-top-header { padding:1rem 1.25rem; background:linear-gradient(110deg,#162235,var(--bg-panel)); border-radius:12px }
+.admin-portal .admin-title-group h2 { font-size:1.7rem; margin:0; line-height:1.12; text-transform:none; letter-spacing:0 }
+.admin-eyebrow { color:var(--accent) }
+.admin-page .admin-table-wrap { max-width:100%; overflow:auto }
+.admin-page .admin-matches-table th { background:var(--bg-input); white-space:nowrap }
+.admin-page .admin-matches-table tbody tr:hover { background:#ffffff06 }
+.admin-page .panel { min-width:0 }
+.admin-page .admin-stat-card { border-radius:9px; padding:1rem; background:var(--bg-card) }
+.admin-page .admin-stat-value { font-variant-numeric:tabular-nums }
+.admin-portal .admin-version { flex:0 1 auto }
+.admin-page .ra-stack label { display:grid; gap:.45rem; font-size:.87rem }
+.admin-page .ra-stack label:has(input[type=checkbox]) { display:flex; align-items:center }
+@media(max-width:960px) {
+  .admin-workspace { grid-template-columns:minmax(0,1fr);gap:.75rem }
+  .admin-rail { position:static; display:flex; flex-wrap:wrap; padding:.5rem; max-height:none }
+  .admin-rail small { display:none }
+  .admin-rail a { flex:auto; padding:.6rem; text-align:center; font-size:.8rem }
+  .admin-portal .admin-top-header { padding:.85rem }
+}

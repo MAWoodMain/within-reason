@@ -16,7 +16,7 @@ const status: ReplayServiceStatus = {
 };
 const respond = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
 const button = (root: HTMLElement, label: string) =>
-  findNodes(root, n => n.tagName === 'BUTTON' && n.textContent === label)[0];
+  findNodes(root, n => ['BUTTON', 'A'].includes(n.tagName) && n.textContent === label)[0];
 
 afterEach(() => vi.unstubAllGlobals());
 

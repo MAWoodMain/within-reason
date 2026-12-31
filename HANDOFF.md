@@ -10,6 +10,7 @@ Keep feature details with their implementation guides. Update this index when a 
 
 ## Current State
 
+- [Admin navigation](docs/ADMIN.md) uses browser history and direct links under /admin/.
 - [Live server settings](docs/UNRAID_DEPLOY.md#live-server-settings) control admission and future lobby timers. The default container owns its games. The optional [independent worker deployment](docs/INDEPENDENT_GAMES.md) restores active rooms after a lobby restart. [Rolling updates](docs/ROLLING_UPDATES.md) replace only idle workers. [Worker scaling](docs/WORKER_SCALING.md) shares the release controller and protects reservations during idle shutdown.
 - [Independent services](docs/SERVICE_DEPLOYMENT.md) split ingress, static downloads and replay processing from the lobby. Only one process owns the finished archive.
 

@@ -218,7 +218,8 @@ export class LobbyApp {
     this.stopPrivacy?.();
     this.stopPrivacy = undefined;
     if (isAdminRoute(window.location.pathname, window.location.hash)) {
-      this.renderAdminView();
+      if (this.adminPortal) void this.adminPortal.followLocation();
+      else this.renderAdminView();
       const status = await fetchAuthStatus().catch(() => null);
       if (!this.destroyed && seq === this.routeSeq && status) {
         this.compatibility.update(status.missingDesktopFeatures);

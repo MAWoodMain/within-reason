@@ -73,6 +73,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | :--- | :--- |
 | **🎮 [Independent game workers](docs/INDEPENDENT_GAMES.md)** | Keep playing with your bots through a lobby restart on a worker-enabled server. |
 | **🔄 [Rolling updates](docs/ROLLING_UPDATES.md)** | Manage automatic deployments and rollback from Infrastructure while active games finish on their original workers. |
+| **🧭 [Administration](docs/ADMIN.md)** | Navigate between bookmarked matches, player histories, server settings and deployment health. |
 | **📈 [Automatic worker scaling](docs/WORKER_SCALING.md)** | Keep spare game servers ready, retire idle workers and monitor resource use in Infrastructure. |
 | **🧩 [Independent services](docs/SERVICE_DEPLOYMENT.md)** | Keep the website available during lobby restarts and process recordings separately from gameplay. |
 | **🎛️ [Live server settings](docs/UNRAID_DEPLOY.md#live-server-settings)** | Admins can change concurrent game limits and lobby timeouts without interrupting current games. |

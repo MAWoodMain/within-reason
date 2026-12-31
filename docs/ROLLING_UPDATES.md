@@ -1,6 +1,6 @@
 # 🔄 Rolling updates
 
-Use **Admin → Infrastructure → Rolling updates** on a [worker deployment](INDEPENDENT_GAMES.md) with the release controller installed. Check now looks for the current master build. Deploy applies the displayed candidate. Enable automatic updates to check and apply every ten minutes. Pause stops future automatic deployments. It does not interrupt a swap. The controller requires a successful push CI run, a matching full Git revision in the official registry image and rollout protocol 1. It pins the image digest before deployment.
+Use **Admin → Deployments** on a [worker deployment](INDEPENDENT_GAMES.md) with the release controller installed. Check now looks for the current master build. Deploy applies the displayed candidate. Enable automatic updates to check and apply every ten minutes. Pause stops future automatic deployments. It does not interrupt a swap. The controller requires a successful push CI run, a matching full Git revision in the official registry image and rollout protocol 1. It pins the image digest before deployment.
 
 [Automatic worker scaling](WORKER_SCALING.md) wakes every provisioned slot before release checks that require the full pool. Give each slot an explicit unique container_name.
 

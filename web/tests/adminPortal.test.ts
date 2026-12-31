@@ -669,3 +669,27 @@ it('opens player history from a versioned TD squad and follows the archive link'
     portal.destroy();
   }
 });
+
+it('opens direct admin pages and follows browser history without pushing duplicate entries', async () => {
+  const { root } = createFakeDom();
+  const loc = { pathname: '/admin/releases', hash: '', search: '' };
+  const pushState = vi.fn((_data: unknown, _title: string, path: string) => { loc.pathname = path; });
+  Object.assign(window, { location: loc, history: { pushState, replaceState: vi.fn() } });
+  globalThis.fetch = vi.fn<typeof fetch>(async url => url === '/api/admin/auth/status'
+    ? Response.json({ configured: true, authenticated: true, accountsEnabled: true }) : Response.json({}, { status: 503 }));
+  const portal = new AdminPortal(root);
+  const view = root as unknown as FakeNode;
+  try {
+    await portal.init();
+    expect(view.querySelector('.admin-tab-releases')?.attrs['aria-current']).toBe('page');
+    view.querySelector('.admin-tab-accounts')!.click();
+    expect(loc.pathname).toBe('/admin/accounts');
+    loc.pathname = '/admin/releases';
+    await portal.followLocation();
+    expect(view.querySelector('.admin-tab-releases')?.attrs['aria-current']).toBe('page');
+    loc.pathname = '/admin/accounts';
+    await portal.followLocation();
+    expect(view.querySelector('.admin-tab-accounts')?.attrs['aria-current']).toBe('page');
+    expect(pushState).toHaveBeenCalledTimes(1);
+  } finally { portal.destroy(); }
+});

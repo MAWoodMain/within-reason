@@ -358,9 +358,7 @@ export class AdminMetrics {
           button(
             p.displayName,
             () => {
-              this.player = p.playerKey;
-              this.historyOffset = 0;
-              void this.refresh();
+              this.openPlayer(p.playerKey);
             },
             'btn btn-ghost btn-sm metric-player',
           ),
@@ -390,8 +388,7 @@ export class AdminMetrics {
         'div',
         { className: 'admin-filter-bar' },
         button('← Players', () => {
-          this.player = '';
-          void this.refresh();
+          this.openPlayer('');
         }),
         el('h3', { text: p.displayName }),
       ),

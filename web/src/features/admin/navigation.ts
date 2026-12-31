@@ -1,0 +1,26 @@
+export const pages = [
+  ['matches', 'Matches & telemetry', 'Activity', 'Live rooms, recordings and player feedback'],
+  ['replays', 'Replay analysis', 'Activity', 'Collection schedule, coverage and analysis queue'],
+  ['players', 'Players', 'Insights', 'Participation, playtime and individual histories'],
+  ['campaigns', 'Campaign balance', 'Insights', 'Mission completion and stage difficulty'],
+  ['td', 'TD Leaderboard', 'Insights', 'Compare runs across game settings'],
+  ['infrastructure', 'Game servers', 'Operations', 'Capacity, worker scaling and lobby timers'],
+  ['releases', 'Deployments', 'Operations', 'Service health, releases and rollback'],
+  ['accounts', 'Accounts', 'Access', 'Player access and permissions'],
+  ['privacy', 'Privacy & data', 'Access', 'Policies, consent and deletion requests'],
+] as const;
+
+export function adminPath(tab: string, item = '', query = '') {
+  return '/admin/' + tab + (item ? '/' + encodeURIComponent(item) : '') + (query ? '?' + query : '');
+}
+
+export function adminLocation(location?: Pick<Location, 'pathname' | 'hash' | 'search'>) {
+  const path = location?.hash?.startsWith('#admin') ? location.hash.slice(1) : location?.pathname;
+  const [, slug, value] = (path ?? '').replace(/^\//, '').split('/');
+  const tab = pages.find(([id]) => id === slug)?.[0] ?? 'matches';
+  let item = '';
+  if (value && (slug === 'matches' || slug === 'players')) {
+    try { item = decodeURIComponent(value); } catch { /* Invalid path. Use the list. */ }
+  }
+  return { tab, item, query: new URLSearchParams(location?.search) };
+}

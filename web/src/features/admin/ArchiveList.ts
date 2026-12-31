@@ -75,6 +75,27 @@ export class ArchiveList {
     this.listLoading = false;
   }
 
+  restore(query: URLSearchParams) {
+    const mode = query.get('mode') ?? '';
+    this.filterMode = isCustomGameMode(mode) ? mode : '';
+    this.filterHasReports = query.has('reports');
+    this.filterHasErrors = query.has('errors');
+    this.filterPinned = query.has('pinned');
+    this.filterMap = query.get('map') ?? '';
+    this.offset = Math.max(0, Math.min(1000000, parseInt(query.get('offset') ?? '', 10) || 0));
+  }
+
+  search() {
+    const query = new URLSearchParams();
+    if (this.filterMode) query.set('mode', this.filterMode);
+    if (this.filterHasReports) query.set('reports', '1');
+    if (this.filterHasErrors) query.set('errors', '1');
+    if (this.filterPinned) query.set('pinned', '1');
+    if (this.filterMap) query.set('map', this.filterMap);
+    if (this.offset) query.set('offset', String(this.offset));
+    return query.toString();
+  }
+
   private buildQuery(): AdminMatchesQuery {
     return {
       ...(this.filterMode ? { mode: this.filterMode } : {}),

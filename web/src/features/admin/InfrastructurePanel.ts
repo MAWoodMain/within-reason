@@ -77,7 +77,8 @@ export class InfrastructurePanel {
   private resetting = false;
   private sequence = 0;
 
-  constructor(private readonly expire: () => void) {
+  constructor(private readonly expire: () => void, private readonly page?: 'releases' | 'infrastructure') {
+    if (page === 'releases') this.root.replaceChildren(this.releases, this.message);
     this.releases.hidden = this.form.hidden = true;
     this.save.disabled = true;
     this.refresh.addEventListener('click', () => void this.load(undefined, true));
@@ -120,8 +121,11 @@ export class InfrastructurePanel {
   }
 
   private renderReleases(status?: ReleaseStatus) {
-    this.releases.hidden = !status;
-    if (!status) return;
+    this.releases.hidden = this.page === 'infrastructure' || (!status && this.page !== 'releases');
+    if (!status) {
+      this.releases.replaceChildren(title('Deployments'), hint('Waiting for the release controller to report.'));
+      return;
+    }
     const r = status;
     const offline = Date.now() - r.heartbeat > 120000;
     const control = (name: string, action: ReleaseAction, disabled = false) => {
