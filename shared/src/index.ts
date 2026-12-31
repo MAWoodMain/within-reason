@@ -10,3 +10,4 @@ export * from './clientCompatibility.js';
 export * from './agents.js';
 export * from './monitor.js';
 export * from './automation.js';
+export * from './notifications.js';

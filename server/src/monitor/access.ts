@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { Request } from 'express';
 import { parseCookies } from '../security/sessionCookie.js';
 import type { Accounts } from '../security/accounts.js';
@@ -17,9 +18,10 @@ export function monitorKey(req: Request) {
 export const monitorScopes:string[]=['health.read','history.read','events.read','monitor.manage',
   'automation.request','automation.manage','automation.approve','releases.deploy','releases.rollback'];
 export type Grant = { digest: string; expires: number; actor: string; principal?: string; scopes: string[] };
+export const principalId=(owner:string)=>createHash('sha256').update(owner).digest('hex').slice(0,12);
 export function accessList(accounts: Accounts) {
   return accounts.agents.monitorGrants().filter(row => !accounts.privacy.required(row.owner)).map(row => ({
-    digest: row.digest, expires: row.expires, actor: row.actor, principal:createHash("sha256").update(row.owner).digest("hex").slice(0,12),
+    digest: row.digest, expires: row.expires, actor: row.actor, principal:principalId(row.owner),
     scopes: row.scopes.filter(scope => monitorScopes.includes(scope)),
   }));
 }
@@ -32,7 +34,24 @@ export function publisher(dir: string, accounts: Accounts, infra: Infrastructure
     writeFileSync(dir+'/'+name+'.tmp',JSON.stringify(data),{mode:0o600});
     renameSync(dir+'/'+name+'.tmp',dir+'/'+name);
   }
+  // The mail worker alone receives delivery addresses. The monitor supplies
+  // pseudonymous opt-ins, never an arbitrary destination.
+  function publishTargets() {
+    const mail=dir+'-mail';
+    mkdirSync(mail,{recursive:true,mode:0o700});
+    let selected:string[]=[];
+    try {
+      const list=JSON.parse(readFileSync(join(dir,'../monitor/delivery/selected.json'),'utf8'));
+      if (Array.isArray(list)) selected=list;
+    } catch { /* No subscriptions yet. */ }
+    const targets=selected.length ? Object.fromEntries(accounts.list()
+      .filter(a=>a.admin && selected.includes(principalId(a.id)) && !accounts.privacy.required(a.id))
+      .map(a=>[principalId(a.id),a.email])) : {};
+    writeFileSync(mail+'/targets.tmp',JSON.stringify({at:Date.now(),targets}),{mode:0o600});
+    renameSync(mail+'/targets.tmp',mail+'/targets.json');
+  }
   function access() {
+    try { publishTargets(); } catch { console.warn('[Monitor] Mail target refresh failed'); }
     try { write('access.json',{at:Date.now(), grants:accessList(accounts)}); }
     catch { console.warn('[Monitor] Grant export failed'); }
   }

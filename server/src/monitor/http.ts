@@ -1,3 +1,4 @@
+import type { Notifications } from './notifications.js';
 import { Automation, diagnose } from './automation.js';
 import { readFileSync } from 'node:fs';
 import express, { type Request } from 'express';
@@ -32,7 +33,7 @@ export async function resolveGrant(req: Request) {
   return { ...grant, offline:false };
 }
 
-export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?:Automation) {
+export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?:Automation, notifications?:Notifications) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({limit:'4kb'}));
@@ -50,13 +51,31 @@ export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?
       const code=automation.change(req.body,grant);
       return res.status(code).json({ok:code<300,queued:code===202});
     }
-    const required = /^\/(automation|diagnose)\/?$/i.test(req.path) ? ['events.read','health.read','history.read'] : /^\/status\/?$/i.test(req.path) ? ['health.read','history.read'] : ['events.read'];
+    const required = /^\/(automation|diagnose|notifications|reports)\/?$/i.test(req.path) ? ['events.read','health.read','history.read'] : /^\/status\/?$/i.test(req.path) ? ['health.read','history.read'] : ['events.read'];
     if (write ? !writable : !required.every(scope => grant.scopes.includes(scope))) return res.sendStatus(403);
     res.locals.grant=grant;
     res.locals.actor = grant.actor;
     res.locals.writable = writable;
     res.locals.offline = grant.offline;
     next();
+  });
+  api.get('/notifications', (req,res)=>{
+    if(!notifications || !res.locals.grant.principal) return res.sendStatus(503);
+    const after=req.query.after===undefined?undefined:Number(req.query.after);
+    if(after!==undefined && (!Number.isSafeInteger(after)||after<0))return res.sendStatus(400);
+    return res.json(notifications.view(res.locals.grant.principal,res.locals.writable,after));
+  });
+  api.post('/notifications',(req,res)=>{
+    const {principal,scopes}=res.locals.grant;
+    if(!notifications || !principal)return res.sendStatus(503);
+    if(!['health.read','history.read','events.read'].every(k=>scopes.includes(k)))return res.sendStatus(403);
+    const code=notifications.change(req.body,principal,res.locals.actor);
+    return res.status(code).json({ok:code===200});
+  });
+  api.get('/reports',(req,res)=>{
+    if(!notifications)return res.sendStatus(503);
+    if(req.query.period!==undefined && !['daily','weekly'].includes(String(req.query.period)))return res.sendStatus(400);
+    return res.json({at:Date.now(),summary:notifications.summary(req.query.period==='weekly')});
   });
   api.get('/automation', (_req,res) => {
     if (!automation) return res.sendStatus(503);

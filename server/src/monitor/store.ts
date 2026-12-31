@@ -143,6 +143,20 @@ export class MonitorStore {
       AND (?='' OR level=?) AND instr(lower(message),lower(?))>0 ORDER BY id DESC LIMIT 100`)
       .all(before,start,end,service,service,level,level,search);
   }
+  changedIncidents(since:number) {
+    return this.db.prepare('SELECT * FROM incidents WHERE closed IS NULL OR closed>=? ORDER BY id')
+      .all(since) as unknown as Incident[];
+  }
+  latestSample() { return this.last; }
+  healthSummary(since:number) {
+    const stats=this.db.prepare(`SELECT count(*) samples, min(at) first, max(data->>'cpu') cpu,
+      max(data->>'memory') memory, max(data->>'disk') disk, sum(data->>'lobby'=0) missed
+      FROM samples WHERE at>=?`).get(since)!;
+    const events=this.db.prepare(`SELECT count(*) total, sum(closed IS NULL) active,
+      sum(opened>=?) opened, sum(closed>=?) recovered FROM incidents WHERE closed IS NULL OR closed>=?`)
+      .get(since,since,since)!;
+    return {stats,events};
+  }
   incidents() {
     return this.db.prepare('SELECT * FROM incidents ORDER BY closed IS NULL DESC,id DESC LIMIT 100').all();
   }
