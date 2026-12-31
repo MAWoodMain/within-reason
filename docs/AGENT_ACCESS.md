@@ -41,3 +41,5 @@ Send JSON for writes. Scaling takes revision from /status and spare from zero to
 Accounts hold credential digests, permissions and the latest 10,000 audit events. Protect account database backups. Revocations made after a restored database snapshot can be lost. Invalidate prior grants before reopening an old account database. Events retain time, agent ID, actor, action, outcome and bounded change details, excluding request bodies and credentials. Deleting an account removes its agents and anonymises the actor field. Keep each device private and revoke lost installations promptly.
 
 See [operations notifications](NOTIFICATIONS.md) for account subscriptions, escalation and scheduled reports.
+
+See [development feedback](DEVELOPMENT_FEEDBACK.md) for private issues, matched release comparisons and reviewed publication.

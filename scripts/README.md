@@ -47,3 +47,5 @@ See [diagnostics](../docs/MONITOR.md) for wr monitor, logs and incidents.
 Use [automation](../docs/AUTOMATION.md) for wr mcp, diagnose, approvals and recovery controls.
 
 See [operations notifications](../docs/NOTIFICATIONS.md) for wr notifications and wr reports.
+
+See [development feedback](../docs/DEVELOPMENT_FEEDBACK.md) for wr feedback and the reviewed GitHub workflow.

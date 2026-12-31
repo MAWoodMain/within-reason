@@ -22,7 +22,8 @@ function choice(values:string[],value:string) {
   return select;
 }
 function card(n:Notice) {
-  const path=n.incident?'incidents/'+n.incident:n.kind==='approval'?'approvals':
+  const finding=n.kind==='feedback'?/^feedback\/(\d+)$/.exec(n.sourceKey)?.[1]:undefined;
+  const path=finding?'feedback/'+finding:n.incident?'incidents/'+n.incident:n.kind==='approval'?'approvals':
     n.kind==='release'?'releases':n.kind==='failure'?'automation/history':null;
   return el('article',{className:'notice-entry notice-'+n.kind},
     row(el('strong',{text:n.title}),hint(new Date(n.at).toLocaleString())),

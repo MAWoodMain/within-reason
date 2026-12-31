@@ -14,8 +14,18 @@ const buildId=(value:string|null)=>value&&/^[a-f0-9]{10}$/.test(value)?value:nul
 export function publicDraft(issue:DevelopmentIssue) {
   const title=findingNames[issue.kind];
   const current=buildId(issue.build), previous=buildId(issue.baseline);
+  const check:Record<Finding,string>={
+    cpu:'Measure mean host CPU with the same number of occupied and running workers.',
+    memory:'Measure host memory after warm-up. Compare stable worker counts and check for growth across sessions.',
+    failures:'Count failed frontend and lobby probes separately. Exclude planned maintenance.',
+    escalation:'Check service readiness and the acknowledgement workflow using a simulated outage.',
+    recurrence:'Reproduce the repeated service interruption and verify recovery between occurrences.',
+    repair:'Exercise the recovery path in staging and check that retries and health checks terminate safely.',
+    gap:'Check event retention, cursor persistence and reconciliation across a restart.',
+  };
   return {title,body:[title+'.',current?'Observed on revision '+current+'.':'',
     previous?'Compare with revision '+previous+' under equivalent worker occupancy.':'',
+    check[issue.kind],
     'This is a diagnostic signal. Reproduce under controlled conditions before attributing a cause.',
     'Check the affected path and add a regression test if confirmed.',
     '<!-- within-reason-feedback-'+issue.id+' -->'].filter(Boolean).join('\n\n')};
@@ -82,7 +92,9 @@ export class Feedback {
     const {policy,cursor}=this.options();
     if(!force && now-this.check<60000)return;
     const page=this.notices.view('',false,cursor);
-    const result=policy.enabled?compareReadings(this.store.performance(now),now):{comparison:null,reason:'Detection paused.'};
+    const result=!policy.enabled?{comparison:null,reason:'Detection paused.'}:
+      this.store.latestSample()?.target?{comparison:null,reason:'Waiting for rollout to complete.'}:
+      compareReadings(this.store.performance(now),now);
     this.transaction(()=>{
       if(policy.enabled) {
         if(page.gap) {

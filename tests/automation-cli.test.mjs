@@ -15,6 +15,8 @@ test('CLI deploy queues a proposal and MCP checks grants on each tool request',a
     for await (const chunk of req) body+=chunk;
     requests.push([req.url,body?JSON.parse(body):null]);
     res.setHeader('Content-Type','application/json');
+    if (req.url==='/api/v1/monitor/feedback/7') return res.end(JSON.stringify({writable:true,
+      issue:{id:7,revision:3},draft:{title:'Possible CPU regression',body:'Review\n<!-- within-reason-feedback-7 -->'}}));
     if (req.url==='/api/v1/agents/me') return res.end(JSON.stringify({agent:{scopes:scale?['workers.scale']:[]}}));
     res.end(JSON.stringify(body?{queued:true}:{rules:{mcp:enabled},scopes:['automation.request']}));
   }).listen(0,'127.0.0.1');
@@ -26,7 +28,7 @@ test('CLI deploy queues a proposal and MCP checks grants on each tool request',a
   const run=(args,input='')=>{
     let child;
     const p=new Promise((resolve,reject)=>{
-      child=execFile(process.execPath,['scripts/wr.mjs',...args],{env:{XDG_CONFIG_HOME:dir}},(e,out)=>e?reject(e):resolve(out.trim().split('\n').map(line=>JSON.parse(line))));
+      child=execFile(process.execPath,['scripts/wr.mjs',...args],{env:{XDG_CONFIG_HOME:dir,PATH:dir}},(e,out)=>e?reject(e):resolve(out.trim().split('\n').map(line=>JSON.parse(line))));
     });
     child.stdin.end(input);
     return p;
@@ -37,6 +39,19 @@ test('CLI deploy queues a proposal and MCP checks grants on each tool request',a
   assert.deepEqual(requests.pop(),['/api/v1/monitor/notifications?after=27',null]);
   await run(['reports','weekly','--json']);
   assert.deepEqual(requests.pop(),['/api/v1/monitor/reports?period=weekly',null]);
+  // The only executable on the fixture PATH is this local stand-in.
+  writeFileSync(dir+'/gh',`#!/bin/sh
+[ "$1 $2 $3 $4" = "issue create --repo github.com/MAWoodMain/within-reason" ] || exit 1
+read -r first
+[ "$first" = Review ] || exit 2
+echo https://github.com/MAWoodMain/within-reason/issues/123
+`,{mode:0o700});
+  const publish=['feedback','publish','7','--revision','3','--json'];
+  await assert.rejects(run(publish),/confirm-public/);
+  const [created]=await run([...publish,'--confirm-public']);
+  assert.equal(created.number,123);
+  assert.deepEqual(requests.splice(0).map(([,body])=>body),[null,{id:7,action:'reserve',revision:3},
+    {id:7,action:'link',revision:4,number:123}]);
   const sha='a'.repeat(40);
   await run(['deploy',sha,'--revision','7','--json']);
   assert.deepEqual(requests.pop(),['/api/v1/monitor/automation',{action:'request',operation:'deploy',revision:7,sha}]);

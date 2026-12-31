@@ -42,6 +42,9 @@ it('requires two sustained matched windows and excludes unstable or missing data
   expect(compareReadings(rows.map(r=>r.build==='aaaaaaaaaa'?{...r,busy:0}:r),f.now()).comparison).toBeNull();
   expect(compareReadings(rows,f.now()+90000).comparison).toBeNull();
   f.feedback.tick();
+  expect(f.feedback.view(true).total).toBe(0);
+  f.record({cpu:31,memory:39,release:'bbbbbbbbbb'});
+  f.feedback.tick(true);
   f.restart(); f.feedback.tick();
   expect(f.feedback.view(true).issues).toHaveLength(3);
   expect(f.notices.view('',false).items.filter(n=>n.kind==='feedback')).toHaveLength(3);

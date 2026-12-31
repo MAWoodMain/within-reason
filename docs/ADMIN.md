@@ -13,5 +13,6 @@ Open **Admin portal** from the room browser. Use the navigation rail or the Brow
 | Agents | /admin/agents, /admin/agents/permissions and /admin/audit for [linked installations](AGENT_ACCESS.md) |
 | Automation | [Diagnostics, recovery rules, history, approvals and MCP](AUTOMATION.md) |
 | Notifications | [Inbox, email subscriptions and health reports](NOTIFICATIONS.md) |
+| Development | [Private issues, release comparisons and GitHub review](DEVELOPMENT_FEEDBACK.md) |
 
 Select a match or player to open their own page. Match filters and the page offset travel with the link. Treat links containing player names and internal identifiers as private. Credentials never belong in the URL.

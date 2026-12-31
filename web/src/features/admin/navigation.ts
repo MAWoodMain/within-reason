@@ -11,6 +11,8 @@ export const pages = [
   ['logs', 'Service logs', 'Operations', 'Search sanitised service events'],
   ['incidents', 'Incidents', 'Operations', 'Investigate failures and recovery timelines'],
   ['backups', 'Backups & recovery', 'Operations', 'Restore settings and manage service recovery'],
+  ['feedback','Development issues','Development','Review recurring problems and prepare GitHub issues'],
+  ['regressions','Release comparison','Development','Compare stable windows and adjust detection thresholds'],
   ['notifications','Inbox','Notifications','Incident escalation, recovery and delivery status'],
   ['subscriptions','Alert settings','Notifications','Your email subscription and shared alert rules'],
   ['reports','Health reports','Notifications','Daily and weekly operations summaries'],
@@ -35,7 +37,7 @@ export function adminLocation(location?: Pick<Location, 'pathname' | 'hash' | 's
   const [, slug, value] = (path ?? '').replace(/^\//, '').split('/');
   const tab = slug==='notifications' && value==='settings' ? 'subscriptions' : slug==='automation' && (value==='rules'||value==='history') ? value : slug === 'agents' && value === 'permissions' ? 'permissions' : pages.find(([id]) => id === slug)?.[0] ?? 'matches';
   let item = '';
-  if (value && (slug === 'matches' || slug === 'players' || (slug === 'incidents' && /^\d+$/.test(value)))) {
+  if (value && (slug === 'matches' || slug === 'players' || ((slug === 'incidents' || slug==='feedback') && /^\d+$/.test(value)))) {
     try { item = decodeURIComponent(value); } catch { /* Invalid path. Use the list. */ }
   }
   return { tab, item, query: new URLSearchParams(location?.search) };

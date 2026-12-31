@@ -19,6 +19,11 @@ const help = `Within Reason CLI · v1
   wr notifications set --revision N [--schedule daily|weekly|off] [--hour UK_HOUR] [--escalate MINUTES]
     [--incidents on|off] [--recovery on|off] [--failures on|off] [--approvals on|off] [--releases on|off]
   wr reports [daily|weekly]
+  wr feedback status | feedback list [--before ID] | feedback show ID
+  wr feedback set --revision N [--enabled on|off] [--cpu N] [--memory N] [--failures N] [--repeat N]
+  wr feedback open|tracking|resolved|dismissed ID --revision N
+  wr feedback publish ID --revision N --confirm-public
+  wr feedback link ID NUMBER --revision N | feedback release ID --revision N
   wr mcp | integrations | diagnose [incident ID]
   wr automation status | automation rules | automation history | automation stop
   wr automation resume --revision N | automation rule KEY on|off --revision N
@@ -123,6 +128,55 @@ async function main() {
   const propose = (operation,fields={})=>control({action:'request',operation,...fields});
   const integer = value=>/^\d+$/.test(value) && Number.isSafeInteger(Number(value));
   if (cmd==='mcp' && !args.length) return serveMcp(send,monitor,control,propose);
+  if(cmd==='feedback') {
+    const action=args.shift()??'list';
+    const revision=flag('--revision',true);
+    const publish=flag('--confirm-public');
+    if(publish && action!=='publish')throw Error(help);
+    const sendFeedback=body=>monitor('feedback',{...body,revision:Number(revision)});
+    if(action==='list'){
+      const before=flag('--before',true);
+      if(args.length || (before!==undefined&&!integer(before)))throw Error(help);
+      return monitor('feedback'+(before?'?before='+before:''));
+    }
+    if(action==='status'&&!args.length){
+      const {issues,...status}=await monitor('feedback');
+      return status;
+    }
+    if(action==='set') {
+      const changes={};
+      for(const key of ['cpu','memory','failures','repeat']){
+        const v=flag('--'+key,true);
+        if(v!==undefined){if(!integer(v))throw Error(help);changes[key]=Number(v);}
+      }
+      const enabled=flag('--enabled',true);
+      if(enabled!==undefined) {
+        if(!['on','off'].includes(enabled))throw Error(help);
+        changes.enabled=enabled==='on';
+      }
+      if(!integer(revision)||args.length||!Object.keys(changes).length)throw Error(help);
+      return sendFeedback({action:'policy',policy:{...(await monitor('feedback')).policy,...changes}});
+    }
+    if(!integer(args[0]))throw Error(help);
+    const id=Number(args.shift());
+    if(action==='show'&&!args.length)return monitor('feedback/'+id);
+    if(!integer(revision))throw Error('Read the current revision before making a change.');
+    if(action==='link'&&args.length===1&&integer(args[0]))
+      return sendFeedback({id,action,number:Number(args[0])});
+    if(args.length)throw Error(help);
+    if(['open','tracking','resolved','dismissed','release'].includes(action))return sendFeedback({id,action});
+    if(action!=='publish'||!publish)throw Error('Review wr feedback show ID first. Publishing requires --confirm-public.');
+    const {issue,draft,writable}=await monitor('feedback/'+id);
+    if(!writable||issue.id!==id||issue.revision!==Number(revision)||issue.reserved||issue.github)
+      throw Error('Review the latest issue and check permissions before publishing.');
+    if(!/^[a-zA-Z ]{1,80}$/.test(draft.title)||typeof draft.body!=='string'||draft.body.length>1800||
+      !draft.body.endsWith('<!-- within-reason-feedback-'+id+' -->'))throw Error('Invalid issue draft.');
+    await sendFeedback({action:'reserve',id});
+    const number=await publishIssue(draft);
+    try { await monitor('feedback',{action:'link',id,revision:Number(revision)+1,number}); }
+    catch { throw Error('Created GitHub issue #'+number+'. Link it manually after refreshing. Do not publish again.'); }
+    return {id,number,url:'https://github.com/MAWoodMain/within-reason/issues/'+number};
+  }
   if (cmd==='notifications') {
     const revision=flag('--revision',true);
     const after=flag('--after',true);
@@ -271,6 +325,8 @@ async function serveMcp(send,monitor,control,propose) {
   }
   tool('health','Read service health, worker capacity and reservations',{},()=>send('status'));
   tool('monitor','Read independent resource trends and service health',{},()=>monitor('status'));
+  tool('development_feedback','Read private issues and release comparisons',{},()=>monitor('feedback'));
+  tool('development_issue','Review evidence and the proposed public text',{id:number},a=>monitor('feedback/'+a.id));
   tool('notifications','Read operations events after a saved cursor',{after:number},a=>monitor('notifications?after='+a.after));
   tool('health_report','Preview the last 24 hours of service health',{},()=>monitor('reports?period=daily'));
   tool('diagnose','Check capacity, recent incidents and release regressions',{},()=>monitor('diagnose'));
@@ -331,4 +387,24 @@ async function serveMcp(send,monitor,control,propose) {
       else reply({isError:true,content:[{type:'text',text:e.message}]});
     }
   }
+}
+
+// Keep GitHub credentials on the reviewing workstation. The server cannot
+// choose the repository, command line flags or an executable.
+function publishIssue(draft) {
+  return new Promise((resolve,reject)=>{
+    const failed=()=>reject(Error('Publication uncertain. Check GitHub for the draft marker, then link or release the reservation.'));
+    const child=spawn('gh',['issue','create','--repo','github.com/MAWoodMain/within-reason',
+      '--title',draft.title,'--body-file','-'],{stdio:['pipe','pipe','ignore'],timeout:30000,
+      env:{...process.env,GH_PROMPT_DISABLED:'1'}});
+    let output='';
+    child.stdout.on('data',part=>{output=(output+part).slice(-500);});
+    child.once('error',failed);
+    child.stdin.on('error',failed);
+    child.once('close',code=>{
+      const match=/^https:\/\/github\.com\/MAWoodMain\/within-reason\/issues\/(\d+)$/im.exec(output.trim());
+      if(code===0&&match)resolve(Number(match[1]));else failed();
+    });
+    child.stdin.end(draft.body);
+  });
 }

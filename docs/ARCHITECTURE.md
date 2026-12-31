@@ -71,3 +71,5 @@ See [diagnostics](MONITOR.md) for outage access, service history, incident timel
 See [automation](AUTOMATION.md) for the independent stop switch, controller policy and approval queue.
 
 See [operations notifications](NOTIFICATIONS.md) for account subscriptions, escalation and scheduled reports.
+
+See [development feedback](DEVELOPMENT_FEEDBACK.md) for private issues, matched release comparisons and reviewed publication.

@@ -1,3 +1,4 @@
+import { FeedbackPanel } from '../features/admin/FeedbackPanel.js';
 import { NotificationPanel, notificationPages } from '../features/admin/Notifications.js';
 import { AutomationPanel, automationPages } from '../features/admin/Automation.js';
 import { Diagnostics } from '../features/admin/Diagnostics.js';
@@ -81,11 +82,11 @@ export class AdminPortal {
 
   private versionPanel?: HTMLElement;
   private accountsEnabled = false;
-  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | InfrastructurePanel | ResiliencePanel | Agents | Diagnostics | AutomationPanel | NotificationPanel;
+  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | InfrastructurePanel | ResiliencePanel | Agents | Diagnostics | AutomationPanel | NotificationPanel | FeedbackPanel;
   private tab = 'matches';
 
   private record(tab: string, item = '', replace = false) {
-    const url = adminPath(tab, item, tab === 'matches' ? this.archive.search() : replace && ['logs','incidents'].includes(tab) ? (window.location.search?.slice(1) ?? '') : '');
+    const url = adminPath(tab, item, tab === 'matches' ? this.archive.search() : replace && ['logs','incidents','feedback'].includes(tab) ? (window.location.search?.slice(1) ?? '') : '');
     const loc = window.location;
     if (!loc || loc.pathname + loc.search + loc.hash === url) return;
     if (replace) window.history.replaceState(null, '', url);
@@ -116,11 +117,14 @@ export class AdminPortal {
     this.detail.reset();
     this.archive.pendingDeleteMatchId = null;
     this.tab = tab;
-    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics || this.metricsView instanceof AutomationPanel || this.metricsView instanceof NotificationPanel) this.metricsView.destroy();
+    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics || this.metricsView instanceof AutomationPanel || this.metricsView instanceof NotificationPanel || this.metricsView instanceof FeedbackPanel) this.metricsView.destroy();
     this.metricsView = undefined;
     if (tab === 'infrastructure' || tab === 'releases') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new InfrastructurePanel(() => this.expireSession(), tab);
+    } else if (tab==='feedback'||tab==='regressions') {
+      this.live.clearLiveRoomsTimer();
+      this.metricsView=new FeedbackPanel(tab,player);
     } else if (notificationPages.includes(tab)) {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new NotificationPanel(tab);
@@ -177,7 +181,7 @@ export class AdminPortal {
     this.render();
 
     try {
-      const independent = [...notificationPages,...automationPages,'diagnostics','logs','incidents'].includes(adminLocation(window.location).tab);
+      const independent = ['feedback','regressions',...notificationPages,...automationPages,'diagnostics','logs','incidents'].includes(adminLocation(window.location).tab);
       const status = independent && await fetch('/api/v1/monitor/session', { cache:'no-store' })
         .then(async res => res.ok && (await res.json()).authenticated === true).catch(() => false)
         ? { configured:true, authenticated:true, accountsEnabled:true } : await fetchAdminAuthStatus();
@@ -273,7 +277,7 @@ export class AdminPortal {
     this.live.reset();
     this.detail.reset();
     this.archive.reset();
-    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics || this.metricsView instanceof AutomationPanel || this.metricsView instanceof NotificationPanel) this.metricsView.destroy();
+    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics || this.metricsView instanceof AutomationPanel || this.metricsView instanceof NotificationPanel || this.metricsView instanceof FeedbackPanel) this.metricsView.destroy();
     this.metricsView = undefined;
     this.tab = 'matches';
     this.storageStats = null;
