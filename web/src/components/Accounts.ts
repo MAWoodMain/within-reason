@@ -204,11 +204,47 @@ function confirmDeletion(user: PlayerAccount) {
   dialog.showModal();
 }
 
+function barUsernameForm(user: PlayerAccount) {
+  const input = el('input', { className: 'input', attrs: {
+    type: 'text', maxlength: '32', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false',
+  } });
+  input.value = user.barUsername ?? '';
+  const save = el('button', { className: 'btn btn-secondary btn-sm', text: 'Save', attrs: { type: 'submit' } });
+  const status = el('span', { className: 'field-hint', attrs: { role: 'status' } });
+  const form = el('form', { className: 'bar-username' },
+    el('label', { text: 'BAR username (optional)' }, input), save,
+    el('span', { className: 'field-hint', text: 'Unverified. Leave blank and save to remove.' }),
+    status,
+  );
+  input.oninput = () => { status.textContent = ''; };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    save.disabled = input.disabled = true;
+    status.textContent = 'Saving…';
+    try {
+      const { barUsername } = await accountRequest<{ barUsername: string }>('account/bar-username', {
+        accountId: user.id, barUsername: input.value,
+      });
+      input.value = barUsername;
+      if (barUsername) user.barUsername = barUsername;
+      else delete user.barUsername;
+      status.textContent = barUsername ? 'BAR username saved.' : 'BAR username removed.';
+    } catch (err) {
+      status.textContent = message(err);
+    } finally {
+      save.disabled = input.disabled = false;
+    }
+  };
+  return form;
+}
+
 export function accountControls(user: PlayerAccount, manage = false) {
   const panel = el('details', { className: 'account-details' });
   const error = el('span', { className: 'account-error', attrs: { role: 'alert' } });
   const body = el('div', { className: 'account-options' },
     el('strong', { text: user.email }),
+    barUsernameForm(user),
     el('a', { text: 'Manage CLI access', attrs: { href: '/cli' } }),
     el('span', { className: 'field-hint', text: 'Player ID ' + user.id }),
     el('span', { className: 'field-hint', text: 'You stay signed in for 30 days after login.' }),

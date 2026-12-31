@@ -129,6 +129,9 @@ export function registerAccountRoutes({
     app.get('/api/privacy/:version', (req, res) => {
       res.json(accounts.privacy.document(Number(req.params.version)));
     });
+    app.post('/api/account/bar-username', (req, res) => {
+      res.json(accounts.setBarUsername(req));
+    });
     app.post('/api/account/privacy', (req, res) => {
       const user = accounts.current(req);
       if (!user) throw new AccountError(401, 'Please sign in again.');

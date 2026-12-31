@@ -73,6 +73,27 @@ async function signup(email: string) {
   return { cookie: session(res), id: account.id };
 }
 
+it('saves and clears a self-reported BAR name only for the current account', async () => {
+  const a = await signup('bar@example.org');
+  const b = await signup('other@example.org');
+  const save = (barUsername: unknown, cookie = a.cookie, accountId = a.id) =>
+    api('account/bar-username', { accountId, barUsername }, cookie);
+  const read = async (cookie: string) =>
+    ((await (await api('auth/status', undefined, cookie)).json()) as {account: PlayerAccount}).account;
+  expect((await save('Echo', '')).status).toBe(401);
+  expect((await save('Echo', a.cookie, b.id)).status).toBe(409);
+  expect((await save(' [Clan]Echo ')).ok).toBe(true);
+  for (const invalid of [null, 42, 'two names', 'A'.repeat(33), 'a\u202eb']) {
+    expect((await save(invalid)).status).toBe(400);
+  }
+  expect(await read(a.cookie)).toMatchObject({ barUsername: '[Clan]Echo', name: 'Echo' });
+  expect((await read(b.cookie)).barUsername).toBeUndefined();
+  expect((await save('[Clan]Echo', b.cookie, b.id)).ok).toBe(true);
+  expect((await save('  ')).ok).toBe(true);
+  expect((await read(a.cookie)).barUsername).toBeUndefined();
+  expect((await read(b.cookie)).barUsername).toBe('[Clan]Echo');
+});
+
 it('requires a verified account, enforces independent permissions and demotes a live host', async () => {
   const a = await signup('first@example.org');
   const b = await signup('second@example.org');

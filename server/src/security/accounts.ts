@@ -31,6 +31,7 @@ export class AccountError extends Error {
 function account(row: Record<string, unknown>): PlayerAccount {
   return {
     id: String(row.id), email: String(row.email), name: String(row.name),
+    ...(typeof row.bar_username === 'string' && { barUsername: row.bar_username }),
     can_host: row.can_host === 1, admin: row.admin === 1,
   };
 }
@@ -75,6 +76,9 @@ export class Accounts {
       );
       CREATE TABLE IF NOT EXISTS sends (recipient TEXT, network TEXT, sent INTEGER);
     `);
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('accounts') WHERE name='bar_username'").get()) {
+      this.db.exec('ALTER TABLE accounts ADD COLUMN bar_username TEXT');
+    }
     this.agents = new AgentAccess(this.db, now);
     this.privacy = new PrivacyNotices(this.db, now);
   }
@@ -85,6 +89,19 @@ export class Accounts {
     const user = this.current(req);
     if (!user) throw new AccountError(401, 'Sign in again to delete your account.');
     return user;
+  }
+
+  setBarUsername(req: Request) {
+    const user = this.current(req);
+    if (!user) throw new AccountError(401, 'Please sign in again.');
+    if (req.body?.accountId !== user.id) throw new AccountError(409, 'Account changed. Reload first.');
+    const value = req.body.barUsername;
+    if (typeof value !== 'string' || value.trim().length > 32 || /[\s\p{C}]/u.test(value.trim())) {
+      throw new AccountError(400, 'Use up to 32 characters without spaces, or leave blank to clear.');
+    }
+    const barUsername = value.trim();
+    this.db.prepare('UPDATE accounts SET bar_username=? WHERE id=?').run(barUsername || null, user.id);
+    return { barUsername };
   }
 
   requestDeletion(req: Request, ip: string) {
