@@ -23,8 +23,6 @@ services:
     stop_grace_period: 12h
     deploy:
       replicas: ${WITHIN_REASON_MAX_GAME_SERVERS:-1}
-    labels:
-      me.mawood.within-reason.maintenance: "0"
     # Workers have no HTTP listener. Their heartbeat is checked by the lobby.
     healthcheck:
       disable: true

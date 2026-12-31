@@ -6,7 +6,7 @@ The standard [single-container setup](UNRAID_DEPLOY.md) stays available. Switchi
 
 ## First installation
 
-1. Finish all games. Disable automatic container replacement for this stack, including the Unraid updater. Stop the old lobby, back up its data and retain its image for rollback. Keep the same public gameplay address, host secret and account database.
+1. Finish all games. Remove the retired Within Reason Updater from Unraid and disable other automatic container replacement for this stack. Stop the old lobby, back up its data and retain its image for rollback. Keep the same public gameplay address, host secret and account database.
 2. Use a **single local filesystem** with working SQLite locks and atomic directory renames. Keep all paths on that filesystem. Use a direct local pool path on Unraid, outside mover and network shares. Keep the original data private. Do not mount a Docker socket. The overlay uses host networking, so the host must own the forwarded address. A dedicated br0 address from an old container does not automatically follow it.
 3. Set these Compose variables alongside the existing lobby settings. Choose an image built from this implementation, pinned by digest or commit tag. Both services must start from the same build.
 

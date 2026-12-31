@@ -463,7 +463,6 @@ docker run -d \
 
 - **Ports:** Expose `8453/TCP` behind HTTPS (e.g. Nginx reverse proxy with WebSockets) and port-forward **`8452/UDP`** on your router for single-server BAR gameplay connections (default `WITHIN_REASON_MAX_GAME_SERVERS=1`).
 - **Multi-Lobby Port Range:** Each concurrent game server uses one sequential UDP port starting at `BAR_HOST_PORT` (`8452`). For example, setting `WITHIN_REASON_MAX_GAME_SERVERS=5` uses **UDP `8452–8456`** (`-p 8452-8456:8452-8456/udp` or `network_mode: host`); forwarding **UDP `8452–8460`** on your router leaves headroom to scale up without updating router rules.
-- 🔄 **[Within Reason Updater](unraid/README.md)** lets Unraid operators check for updates, follow deployment progress and switch when players are idle.
 - **Unraid NAS:** See the step-by-step Unraid + Nginx Proxy Manager guide in **[docs/UNRAID_DEPLOY.md](docs/UNRAID_DEPLOY.md)**.
 
 ### Option B — Run Directly on a Linux Host
