@@ -13,7 +13,7 @@ export function rosterActions(send: (message: ClientWsMessage) => void): RosterB
       type: 'set_all_unclaimed_mode', mode, ...(mode === 'ai' ? { aiShortName: 'BARb' } : {}),
     }),
     onSetAllyTeamCount: (count, options) => send({ type: 'set_ally_team_count', count, ...options }),
-    onBalanceTeams: () => send({ type: 'balance_teams' }),
+    onBalanceTeams: skill => send({ type: 'balance_teams', ...(skill && { skill }) }),
     onMoveToTeam: (allyTeamId, playerNum) => send({ type: 'move_to_team', allyTeamId, playerNum }),
     onAddAiSlot: params => send({ type: 'add_ai_slot', ...params }),
     onRemoveSlot: playerNum => send({ type: 'remove_slot', playerNum }),

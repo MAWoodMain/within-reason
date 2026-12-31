@@ -1,3 +1,5 @@
+import { strength } from '../metrics/history.js';
+import type { UserMetricsService } from '../metrics/userMetricsService.js';
 import WebSocket from 'ws';
 
 import type { ClientWsMessage, MutatorArchiveSpec, ServerWsMessage } from '@within-reason/shared';
@@ -22,6 +24,7 @@ export async function handleRoomCommand(
     broadcastToRoom,
     mutatorService,
     accounts,
+    metrics,
     browserSessionStore,
     clients,
     closeRoomAndCleanup,
@@ -32,6 +35,7 @@ export async function handleRoomCommand(
     roomManager: RoomManager;
     broadcastToRoom: (roomId: string, msg: ServerWsMessage, excludeWs?: WebSocket) => void;
     mutatorService: MutatorService;
+    metrics?: UserMetricsService;
     accounts: Accounts | undefined;
     browserSessionStore: BrowserSessionStore;
     clients: Set<ConnectedClient>;
@@ -327,7 +331,9 @@ export async function handleRoomCommand(
     }
 
     case 'balance_teams': {
-      const nextState = roomManager.balanceTeams(roomId, auth.memberId);
+      const nextState = roomManager.balanceTeams(roomId, auth.memberId,
+        msg.skill === true && accounts
+          ? (id, pool) => strength(accounts, metrics, roomId, id, pool) : undefined);
       broadcastToRoom(roomId, {
         type: 'room_state',
         state: nextState,

@@ -76,6 +76,10 @@ async function signup(email: string) {
 it('saves and clears a self-reported BAR name only for the current account', async () => {
   const a = await signup('bar@example.org');
   const b = await signup('other@example.org');
+  expect((await api('account/bar-profile', {accountId: a.id})).status).toBe(401);
+  expect((await api('account/bar-profile', {accountId: b.id}, a.cookie)).status).toBe(409);
+  expect(await (await api('account/bar-profile', {accountId: a.id}, a.cookie)).json()).toBeNull();
+  expect((await api('history?source=invalid', undefined, a.cookie)).status).toBe(400);
   const save = (barUsername: unknown, cookie = a.cookie, accountId = a.id) =>
     api('account/bar-username', { accountId, barUsername }, cookie);
   const read = async (cookie: string) =>

@@ -99,7 +99,7 @@ export type ClientWsMessage =
       lane?: MobaLaneRole | null;
       startBranch?: TierStartBranch | null;
     }
-  | { type: 'balance_teams' }
+  | { type: 'balance_teams'; skill?: boolean }
   | { type: 'send_chat'; text: string }
   | { type: 'kick_member'; memberId: string }
   | { type: 'grant_edit_access'; targetMemberId: string }

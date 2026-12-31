@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { isCustomGameMode } from '@within-reason/shared';
-import type { HistoryMatch, HistoryPlayer, MatchHistory, MatchSummary, MatchTelemetrySnapshot } from '@within-reason/shared';
+import type { Career } from '../bar/public.js';
+import type { BarPool, HistoryMatch, HistoryPlayer, MatchHistory, MatchSummary, MatchTelemetrySnapshot } from '@within-reason/shared';
 import type { Accounts } from '../security/accounts.js';
 import type { MatchArchiveService } from '../archive/matchArchiveService.js';
 import type { UserMetricsService } from './userMetricsService.js';
@@ -25,17 +26,53 @@ const columns = `m.match_id id, started_at started, duration_sec seconds, mode, 
 const from = `FROM mine JOIN matches m USING(match_id) JOIN match_participants p ON p.id=mine.slot
   WHERE ended_at IS NOT NULL AND outcome_status!='in_progress'`;
 
-export function historyPage(metrics: UserMetricsService, hashes: string[], mode: string, page: number, owner: string | null = null): MatchHistory {
+export function historyPage(metrics: UserMetricsService, hashes: string[], mode: string, page: number,
+  owner: string | null = null, source = 'all', career?: Career): MatchHistory {
   const pageSize = 20;
-  const args = [JSON.stringify(hashes), owner, mode, mode];
-  const filter = from + " AND (?='' OR m.mode=?)";
-  const totals = metrics.db.prepare(`${mine} SELECT count(*) total, total(1-is_spectator) played,
-    total(result='win') wins, total(result='loss') losses,
-    total(duration_sec*(1-is_spectator)) seconds ${filter}`).get(...args) as unknown as Omit<MatchHistory,'matches'|'pageSize'>;
-  const matches = metrics.db.prepare(`${mine} SELECT ${columns} ${filter}
-    ORDER BY started_at DESC, m.match_id DESC LIMIT ? OFFSET ?`)
+  const { matches: imported, ...bar } = career ?? { matches: [], name: '', ratings: {} };
+  const args = [JSON.stringify(hashes), owner, source, mode, mode,
+    JSON.stringify(source === 'wr' || (mode && mode !== 'standard') ? [] : imported)];
+  // Project public rows into this query only. They cannot grant access to local
+  // match details, archives, campaign progress or participant ownership.
+  const history = mine + `, combined AS (
+    SELECT ${columns}, 'wr' source, NULL pool, is_spectator watched ${from}
+      AND ?!='bar' AND (?='' OR m.mode=?)
+    UNION ALL
+    SELECT value->>'id', value->>'started', value->>'seconds', 'standard', 'standard',
+      value->>'map', 'finished', value->>'result', value->>'humans', value->>'bots',
+      NULL,NULL,NULL,NULL,NULL,'bar',value->>'pool',0 FROM json_each(?)
+  )`;
+  const totals = metrics.db.prepare(`${history} SELECT count(*) total, total(1-watched) played,
+    total(result='win') wins, total(result='loss') losses, total(seconds*(1-watched)) seconds,
+    (SELECT map FROM combined WHERE watched=0 GROUP BY map ORDER BY count(*) DESC,map LIMIT 1) favourite
+    FROM combined`).get(...args) as unknown as Omit<MatchHistory,'matches'|'pageSize'>;
+  const order = 'ORDER BY started DESC, source, id DESC';
+  const matches = metrics.db.prepare(`${history} SELECT * FROM combined ${order} LIMIT ? OFFSET ?`)
     .all(...args, pageSize, page * pageSize) as unknown as HistoryMatch[];
-  return { ...totals, matches, pageSize };
+  const recent = metrics.db.prepare(`${history} SELECT result FROM combined WHERE watched=0
+    AND result IN ('win','loss') ${order} LIMIT 20`).all(...args);
+  const trend = [recent.slice(0,10), recent.slice(10)].map(batch => ({
+    games: batch.length, wins: batch.filter(m => m.result === 'win').length,
+  }));
+  return { ...totals, matches, pageSize, trend, bar: career ? bar : undefined };
+}
+
+// Limit the influence of unverified BAR data to the equivalent of a few games.
+// Ten decided local games replace the provisional seed completely.
+export function strength(accounts: Accounts, metrics: UserMetricsService | undefined,
+  roomId: string, member: string, pool: BarPool): number {
+  const user = accounts.owner(roomId, member);
+  if (!user) return 0;
+  const results = metrics?.db.prepare(`${mine} SELECT p.result ${from}
+    AND m.mode='standard' AND is_spectator=0 AND ai_player_count=0
+    AND result IN ('win','loss') ORDER BY started_at DESC LIMIT 30`)
+    .all(JSON.stringify(accounts.browserHashes(user.id)), metrics.historyOwner(user.id)) ?? [];
+  const margin = results.reduce((n,r) => n + (r.result === 'win' ? 1 : -1), 0);
+  const rating = user.barUsername && results.length < 10
+    ? accounts.careers.cached(user.id)?.ratings[pool] : undefined;
+  const seed = rating && Date.now() - Date.parse(rating.date) < 90 * 86400_000
+    ? Math.max(-2, Math.min(2, (rating.value - 17) / 5)) : 0;
+  return (margin + seed * Math.max(0, 1 - results.length / 10)) / (results.length + 6);
 }
 
 function number(value: unknown) {
@@ -97,7 +134,14 @@ export function historyHandler(accounts: Accounts, metrics: UserMetricsService |
       const mode = String(req.query.mode ?? '');
       if (!Number.isSafeInteger(page) || page < 0 || page > 1e8 ||
           (mode !== '' && mode !== 'resume' && !isCustomGameMode(mode))) return res.sendStatus(400);
-      return res.json(historyPage(metrics, hashes, mode, page, owner));
+      const source = String(req.query.source ?? 'all');
+      if (!['all', 'bar', 'wr'].includes(source)) return res.sendStatus(400);
+      const career = !user.barUsername ? undefined : source === 'wr'
+        ? accounts.careers.cached(user.id) ?? {name: user.barUsername, ratings: {}, matches: []}
+        : await accounts.careers.load(user.id, user.barUsername);
+      const current = accounts.current(req);
+      if (current?.id !== user.id || current.barUsername !== user.barUsername) return res.sendStatus(401);
+      return res.json(historyPage(metrics, hashes, mode, page, owner, source, career));
     }
     const sessions = JSON.stringify(hashes);
     const match = metrics.db.prepare(`${mine} SELECT ${columns} ${from} AND m.match_id=?`)

@@ -102,3 +102,22 @@ it('requires explicit selection and confirmation before linking a historical pla
   expect(writes).toEqual([[{ participant: 2, match: 'past' }]]);
   expect(collectAllText(panel)).toContain('Linked 1');
 });
+
+it('keeps public replays external, shows dated ratings and retains source on pagination', async () => {
+  const dom = createFakeDom();
+  const { renderHistory } = await import('../src/components/MatchHistory.js');
+  globalThis.fetch = vi.fn<typeof fetch>(async () => Response.json({
+    total: 21, played: 21, wins: 6, losses: 4, seconds: 3000, pageSize: 20,
+    bar: {name:'Ace',playerId:42,ratings:{Duel:{origin:'replay',date:'2026-01-01',value:11}}},
+    matches: [{ source:'bar',id:'abc',map:'Field',mode:'standard',game:'standard',
+      started:'2026-01-01',result:'unknown',seconds:300,humans:2,bots:0 }],
+  }));
+  await renderHistory(dom.root, '#history?source=bar');
+  const text = collectAllText(dom.root);
+  expect(text).toContain('Ace · BAR #42');
+  expect(text).toContain('Replay ·');
+  expect(text).toContain('60%');
+  expect(text).toContain('Undecided');
+  expect(findNodes(dom.root,n=>n.attrs.href==='https://bar-rts.com/replays/abc')[0].attrs.rel).toContain('noreferrer');
+  expect(findNodes(dom.root,n=>n.attrs.href?.includes('source=bar&page=1') === true)).toHaveLength(1);
+});

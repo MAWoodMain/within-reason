@@ -190,6 +190,16 @@ export function rosterHeader(view: CustomRosterView): HTMLElement {
     );
   }
 
+  if (canEdit && !isFfa && (custom.gameMode ?? 'standard') === 'standard' && custom.allyTeams.length === 2) {
+    const button = el('button', {
+      className: 'btn btn-secondary btn-sm', text: 'Balance by skill',
+      attrs: { type: 'button', title: 'Use recent Standard results and provisional BAR ratings. Unknown players start neutral.' },
+    });
+    button.disabled = activeMatch;
+    button.addEventListener('click', () => props.onBalanceTeams?.(true));
+    toolbar.append(button);
+  }
+
   const header = el(
     'div',
     { className: 'roster-header' },
