@@ -1,0 +1,216 @@
+{
+  "Canis River v1.4": {
+    "dimensions": [
+      7168,
+      7168
+    ],
+    "sha256": "e87897b7543d31d2619a2990e41ac5e72e9d4a9a77c166c35b710cd878ac28e1",
+    "options": {
+      "dry": "0"
+    }
+  },
+  "Comet Catcher Remake 1.8": {
+    "dimensions": [
+      8192,
+      6144
+    ],
+    "sha256": "e5c574c268d1e4fbef01c0864b3c4857afd02f534cdb72618042c4cbbf7b37b9",
+    "options": {}
+  },
+  "Onyx Cauldron 2.2.2": {
+    "dimensions": [
+      8192,
+      8192
+    ],
+    "sha256": "7e80034b83317450557f7a26482349f3442f9cf5eda8227fb4d6eb70f7aca2cc",
+    "options": {
+      "dry": "0"
+    }
+  },
+  "Eye Of Horus 1.7.1": {
+    "dimensions": [
+      6144,
+      7168
+    ],
+    "sha256": "8365ae7734ab60c3289c7e2860f24326748f307a014a0c4ba9a8bf77ac00dab1",
+    "options": {}
+  },
+  "Ravaged Remake v1.2": {
+    "dimensions": [
+      5120,
+      5120
+    ],
+    "sha256": "a6192a0a2d3f4e0c68d71ad3dbef55758f29abcf1cfa38841ef9411a7e197c8c",
+    "options": {}
+  },
+  "Avalanche 3.4": {
+    "dimensions": [
+      4096,
+      4096
+    ],
+    "sha256": "3873260c6b5e533490598488eab3ff0b6587c778aee60cbb71186938dfaee426",
+    "options": {}
+  },
+  "Eternal Consequences 1.2": {
+    "dimensions": [
+      8192,
+      8192
+    ],
+    "sha256": "73b3a3e72a2e9ad63d071e1ef4348621de1f55001200e64b3f4aa91e6c509a98",
+    "options": {
+      "dry": "0",
+      "waterdamage": "0"
+    }
+  },
+  "Crystallized Plains 1.1": {
+    "dimensions": [
+      6144,
+      7168
+    ],
+    "sha256": "38a73483d89099a90c9d8bf3f00bae2cf9abccafcfc7d5c2fdf8e435cdce9d3b",
+    "options": {
+      "dry": "0",
+      "waterdamage": "0"
+    }
+  },
+  "Prismatic Anomaly v1.02": {
+    "dimensions": [
+      8192,
+      8192
+    ],
+    "sha256": "1cfac2d3d55dee3a4b890948eac2db9ad8808068ac6bb4f1c5baf24e4f08bab7",
+    "options": {
+      "dry": "0",
+      "waterdamage": "0"
+    }
+  },
+  "Argent Strata 1.1": {
+    "dimensions": [
+      8192,
+      8192
+    ],
+    "sha256": "7453bc71f51f03e0c3633345d7bd06185c12af4a6417fab2123d3b0d81fe1413",
+    "options": {
+      "dry": "0"
+    }
+  },
+  "Death Valley v1.0.1": {
+    "dimensions": [
+      6144,
+      7168
+    ],
+    "sha256": "eee6dbe426d2e29f9b9f9714fa3d8cd1949d51217b04d2cc39dcff0c3a9ff408",
+    "options": {}
+  },
+  "Otago 1.43": {
+    "dimensions": [
+      9216,
+      6144
+    ],
+    "sha256": "bfa7c5df69148624a81d1a92d238ff6ae87bebd83f12c726a4714fe1ab38f871",
+    "options": {
+      "waterlevel": "0",
+      "waterdamage": "0"
+    }
+  },
+  "High Noon Remake 1.0": {
+    "dimensions": [
+      8192,
+      8192
+    ],
+    "sha256": "6aaed43e2b5214d6fc03147693ca5415cddd531a56ab67113248a5b1d7396a52",
+    "options": {}
+  },
+  "Altair_Crossing_V4.1": {
+    "dimensions": [
+      4096,
+      4096
+    ],
+    "sha256": "544140675fec3da82b8e9703f63608f1b8f9cec5b07d6b5449ffa0c15491af5f",
+    "options": {
+      "dry": "0"
+    }
+  },
+  "Feast of Hades 1.0.1": {
+    "dimensions": [
+      8192,
+      8192
+    ],
+    "sha256": "9366361465c911afaffa13aee5f97b3d7a89126244a429e687ff50b8ad07676e",
+    "options": {
+      "dry": "0",
+      "waterdamage": "0"
+    }
+  },
+  "Isidis crack 1.1": {
+    "dimensions": [
+      7168,
+      7168
+    ],
+    "sha256": "4885656fe3cb4abc968836ba0be64d903bb9204d5f8077f0b4d2c7452be1243a",
+    "options": {}
+  },
+  "Hades Ponds 1.1": {
+    "dimensions": [
+      8192,
+      8192
+    ],
+    "sha256": "40934205ad9f74d2c455f4d5f473152f87a1c79b0659768fd309fbf64a354f16",
+    "options": {
+      "dry": "0",
+      "waterdamage": "0"
+    }
+  },
+  "Gasbag Grabens 1.1.1": {
+    "dimensions": [
+      9216,
+      6144
+    ],
+    "sha256": "772cfd906b0d5175d40b1bf2fb36d2282624a7ad38fbb7efaa7c0bc7cdd71048",
+    "options": {
+      "fog": "1",
+      "metal": "normal"
+    }
+  },
+  "Aurelia v4.1": {
+    "dimensions": [
+      7168,
+      7168
+    ],
+    "sha256": "187ddc6c6fab4c6f2e708e93a13c4146c5eb8b96c3d7a4d3744216fa817e48b8",
+    "options": {}
+  },
+  "Pools of Ilys 1.1.2": {
+    "dimensions": [
+      7168,
+      7168
+    ],
+    "sha256": "bf14a2b3c6a46f368672bcc54c82182424594440e50e8ef4a5d0f3112ae10104",
+    "options": {
+      "dry": "0",
+      "waterdamage": "0"
+    }
+  },
+  "Mariposa Island v2.4.1": {
+    "dimensions": [
+      9216,
+      9216
+    ],
+    "sha256": "355dc6f722aa768bf78905b00db05de165f56cdc0f9052329b3a0f55fbafc4fa",
+    "options": {
+      "dry": "0",
+      "waterdamage": "0"
+    }
+  },
+  "Wanderlust 2.1": {
+    "dimensions": [
+      5120,
+      4096
+    ],
+    "sha256": "78de865a6c0760ef4c848830b636905ccccc633a88cec86bede84d728cfae5eb",
+    "options": {
+      "waterlevel": "0",
+      "waterdamage": "0"
+    }
+  }
+}

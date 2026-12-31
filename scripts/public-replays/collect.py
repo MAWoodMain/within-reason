@@ -1,5 +1,6 @@
 """Sequential operator-only public duel batch. Retain PADL locally, upload only with --import."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from discover import arguments, discover, output_directory
+from discover import MAP_SETTINGS, SANDBOX, arguments, discover, download, output_directory, quote
 
 HERE = Path(__file__).resolve().parent
 UPLOAD_ENV = ('WITHIN_REASON_URL', 'WITHIN_REASON_REPLAY_IMPORT_TOKEN')
@@ -31,6 +32,36 @@ def launch(script, args, upload=False, failures=None):
     return code == 0
 
 
+def cache_map(name):
+    # The catalogue supplies a content address, never an arbitrary download URL.
+    expected = MAP_SETTINGS[name]['sha256']
+    folder = SANDBOX / 'public-maps'
+    folder.mkdir(exist_ok=True, mode=0o700)
+    filename = name.lower().replace(' ', '_') + '.sd7'
+    target = folder / filename
+
+    def verified(path):
+        with path.open('rb') as src:
+            return hashlib.file_digest(src, 'sha256').hexdigest() == expected
+
+    if target.exists() and verified(target):
+        return
+    origin = 'https://files-cdn.beyondallreason.dev/'
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        catalog = Path(tmp) / 'catalog.json'
+        download(origin + 'find?category=map&springname=' + quote(name, safe=''), catalog, 1024 ** 2)
+        entry, = [r for r in json.loads(catalog.read_bytes()) if r.get('springname') == name
+                  and r.get('filename') == filename and r.get('category') == 'map']
+        address = entry.get('md5', '')
+        if len(address) != 32 or any(c not in 'abcdef0123456789' for c in address):
+            raise ValueError('Invalid map address')
+        archive = Path(tmp) / 'map.sd7'
+        download(origin + 'file/' + address + '/' + quote(filename, safe=''), archive, 256 * 1024 ** 2)
+        if archive.stat().st_size != entry.get('size') or not verified(archive):
+            raise ValueError('Unreviewed map archive')
+        archive.replace(target)
+
+
 def collect(args, out):
     observed = imported = 0
     failures = {}
@@ -40,6 +71,12 @@ def collect(args, out):
         for number in range(1, counts['accepted'] + 1):
             base = private / f'duel-{number}'
             padl = out / f'duel-{number}.jsonl.gz'
+            if getattr(args, 'fetch_maps', False):
+                try:
+                    cache_map(json.loads(base.with_suffix('.json').read_bytes())['map'])
+                except (ValueError, KeyError, TypeError, OSError):
+                    failures['map'] = failures.get('map', 0) + 1
+                    continue
             if not launch(HERE / 'observe.mjs', ['--trusted-public-duel', base.with_suffix('.sdfz'),
                                                  base.with_suffix('.json'), padl], failures=failures):
                 continue
@@ -53,6 +90,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--trusted-public-duels', action='store_true', required=True,
                         help='Run the trusted operator observer against public replays')
+    parser.add_argument('--fetch-maps', action='store_true',
+                        help='Cache verified BAR maps under .test-sandbox without modifying BAR')
     parser.add_argument('--import', dest='upload', action='store_true',
                         help='Send each successful PADL stream to the configured strategy library')
     args = arguments(parser)

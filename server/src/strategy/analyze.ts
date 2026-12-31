@@ -1,3 +1,4 @@
+import duelMaps from './duelMaps.json' with { type: 'json' };
 // Deterministic projection of the screened PADL v0.1 duel observer stream.
 // No order comments, input labels, player names or source IDs cross this boundary.
 import { createHash } from 'node:crypto';
@@ -52,11 +53,7 @@ function role(value: unknown) {
   return text(value, /^(?:commander|other|unknown|economy\.(?:extractor|generator)|factory\.(?:bot|vehicle|air|naval)|builder\.mobile|support\.reclaim|defence\.static|combat\.(?:scout|raider|assault|skirmisher|artillery|aa))$/);
 }
 
-const maps = new Map([
-  ['Canis River v1.4', [7168, 7168]], ['Comet Catcher Remake 1.8', [8192, 6144]],
-  ['Onyx Cauldron 2.2.2', [8192, 8192]], ['Eye Of Horus 1.7.1', [6144, 7168]],
-  ['Ravaged Remake v1.2', [5120, 5120]], ['Avalanche 3.4', [4096, 4096]],
-]);
+const maps = new Map(Object.entries(duelMaps));
 
 function header(r: Row) {
   check(r.frame === 0 && r.seat === null && r.mode === 'Duel' && r.ranked === true &&
@@ -68,7 +65,7 @@ function header(r: Row) {
       ['allowpausegameplay', 'allowunitcontrolwidgets'].includes(k) && (v === '0' || v === '1')),
     'Unreviewed replay settings.');
   const map = text(r.map, /^.{1,80}$/);
-  const dimensions = maps.get(map);
+  const dimensions = maps.get(map)?.dimensions;
   check(dimensions && Array.isArray(r.dimensions) && r.dimensions[0] === dimensions[0] &&
     r.dimensions[1] === dimensions[1], 'Unsupported map or dimensions.');
   const fps = integer(r.fps, 120);

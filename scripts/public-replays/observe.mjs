@@ -19,8 +19,7 @@ const packages = new Map([
   ['32279-1d0dc3b', '7f73e4132643185b0fc9d98c44b5b45c'],
   ['32317-cc6cdd6', 'b7e5a4c260457fe1eabb4b17b2e67034'],
 ]);
-const maps = ['Canis River v1.4', 'Ravaged Remake v1.2', 'Comet Catcher Remake 1.8',
-  'Onyx Cauldron 2.2.2', 'Eye Of Horus 1.7.1', 'Avalanche 3.4'];
+const maps = JSON.parse(fs.readFileSync(new URL('../../server/src/strategy/duelMaps.json', import.meta.url)));
 
 class Rejected extends Error {}
 function requireThat(ok, message) {
@@ -62,7 +61,7 @@ function parseScript(script) {
 
 export function screen(raw, data, salt) {
   const version = /^Beyond All Reason test-(\d+-[0-9a-f]+)$/.exec(data.game_version)?.[1];
-  requireThat(typeof data.game_version === 'string' && typeof data.date === 'string' && packages.has(version) && maps.includes(data.map) && data.engine === engine, 'Unreviewed game, map or engine revision');
+  requireThat(typeof data.game_version === 'string' && typeof data.date === 'string' && packages.has(version) && Object.hasOwn(maps, data.map) && data.engine === engine, 'Unreviewed game, map or engine revision');
   requireThat(data.is_public === true && data.is_ranked === true && data.has_deleted_player === false &&
     data.game_type === 'Duel' && Number.isFinite(data.game_duration) && data.game_duration >= 365 &&
     /^\d{4}-\d{2}-\d{2}$/.test(data.date) && data.players?.length === 2, 'Expected a public ranked duel with historical data');
@@ -76,7 +75,7 @@ export function screen(raw, data, salt) {
   const game = blocks.get('game');
   requireThat(game.gametype === data.game_version && game.mapname === data.map && game.numteams === '2' &&
     game.numallyteams === '2' && game.numrestrictions === '0' && !Object.keys(blocks.get('restrict') ?? {}).length &&
-    Object.entries(blocks.get('mapoptions') ?? {}).every(([k,v]) => k === 'dry' && v === '0') &&
+    Object.entries(blocks.get('mapoptions') ?? {}).every(([k,v]) => maps[data.map].options[k] === v) &&
     ['team0','team1'].every(k => Number(blocks.get(k)?.handicap) === 0), 'Team, map or gameplay override');
   const options = blocks.get('modoptions') ?? {};
   for (const key of new Set([...Object.keys(defaults), ...Object.keys(options)])) {
@@ -168,7 +167,12 @@ async function launch(run, duel, demo) {
   installObserver(data,run,duel.packageName);
   const archive = duel.match.map.toLowerCase().replaceAll(' ','_')+'.sd7';
   fs.mkdirSync(path.join(run,'maps'));
-  fs.copyFileSync(path.join(data,'maps',archive),path.join(run,'maps',archive));
+  const cached = path.join(sandbox, 'public-maps', archive);
+  const source = fs.existsSync(cached) ? cached : path.join(data, 'maps', archive);
+  const copy = path.join(run, 'maps', archive);
+  fs.copyFileSync(source, copy);
+  const digest = createHash('sha256').update(fs.readFileSync(copy)).digest('hex');
+  requireThat(digest === maps[duel.match.map].sha256, 'Unreviewed map archive');
   for (const name of ['AI','base','fonts','luaui.lua','cmdcolors.txt','ctrlpanel.txt']) {
     fs.cpSync(path.join(binary,name),path.join(run,name),{recursive:true,dereference:true});
   }

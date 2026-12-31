@@ -11,11 +11,11 @@ const metadata = {
   players:[{user_id:991002,old_skill:14,old_uncertainty:8,won:true},{user_id:991001,old_skill:7,old_uncertainty:9,won:false}],
 };
 
-function fixture(changes = {}, version = metadata.game_version) {
+function fixture(changes = {}, version = metadata.game_version, map = metadata.map, mapOptions = {}) {
   const options = { ...JSON.parse(fs.readFileSync(new URL('./standard.json',import.meta.url))), ...changes };
   if (options.ci_test_run === null) delete options.ci_test_run;
   const section = (id,data) => ['['+id+']','{',...Object.entries(data).map(([k,v]) => k+'='+v+';'),'}'].join('\n');
-  const script = Buffer.from(['[game]','{','gametype='+version+';','mapname='+metadata.map+';',
+  const script = Buffer.from(['[game]','{','gametype='+version+';','mapname='+map+';',section('mapoptions',mapOptions),
     'numteams=2;','numallyteams=2;','numrestrictions=0;',section('modoptions',options),
     ...[0,1].flatMap(i => [section('team'+i,{handicap:0}),section('player'+i,{
       name:'private-fixture',team:i,spectator:0,accountid:991001+i,skill:'[19]',skilluncertainty:3,
@@ -87,4 +87,13 @@ test('playback failures expose fixed categories without echoing private text', (
     assert.throws(() => checkPlayback('private-player ' + marker), err =>
       err.exitCode === code && !err.message.includes('private-player'));
   }
+});
+
+test('map overrides must match the exact reviewed map version', () => {
+  const map = 'Gasbag Grabens 1.1.1';
+  const run = options => screen(fixture({}, metadata.game_version, map, options), {...metadata, map}, 'test');
+  run({fog:1,metal:'normal'});
+  assert.throws(() => run({metal:'high'}), /override/);
+  assert.throws(() => run({waterdamage:0}), /override/);
+  assert.throws(() => run({fog:0}), /override/);
 });

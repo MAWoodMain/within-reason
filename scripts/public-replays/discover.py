@@ -19,8 +19,8 @@ from urllib.request import HTTPRedirectHandler, build_opener
 
 TABLES = "https://data-marts.beyondallreason.dev/"
 DEMOS = "https://storage.uk.cloud.ovh.net/v1/AUTH_10286efc0d334efd917d476d7183232e/BAR/demos/"
-MAPS = ("Canis River v1.4", "Ravaged Remake v1.2", "Comet Catcher Remake 1.8",
-        "Onyx Cauldron 2.2.2", "Eye Of Horus 1.7.1", "Avalanche 3.4")
+MAP_SETTINGS = json.loads((Path(__file__).resolve().parents[2] / "server/src/strategy/duelMaps.json").read_text())
+MAPS = tuple(MAP_SETTINGS)
 BUILDS = ("32317-cc6cdd6", "32279-1d0dc3b", "32235-f9206a9", "32159-bd98fc0",
           "32071-e1cbffe", "32018-ad135b9")
 SANDBOX = Path(__file__).resolve().parents[2] / ".test-sandbox"
@@ -122,6 +122,14 @@ def standard(settings, version="Beyond All Reason test-32317-cc6cdd6"):
     return actual == defaults
 
 
+def standard_map(script, name):
+    options = list(blocks(script, 'mapoptions'))
+    if name not in MAP_SETTINGS or len(options) > 1:
+        return False
+    defaults = MAP_SETTINGS[name]['options']
+    return not options or all(defaults.get(k) == v for k, v in options[0].items())
+
+
 def screened(path, metadata):
     with gzip.open(path) as demo:
         header = demo.read(352)
@@ -144,7 +152,7 @@ def screened(path, metadata):
     teams = list(blocks(script, r'team\d+'))
     players = [p for p in blocks(script, r'player\d+') if p.get('spectator') == '0']
     return (len(options) == 1 and standard(options[0], metadata['game_version']) and
-            list(blocks(script, 'mapoptions')) in ([], [{}], [{'dry': '0'}]) and
+            standard_map(script, metadata['map']) and
             len(teams) == 2 and all(float(t.get('handicap', 0)) == 0 for t in teams) and
             len(players) == 2 and {p.get('team') for p in players} == {'0', '1'} and
             {p.get('accountid') for p in players} == {str(p['user_id']) for p in metadata['players']})

@@ -51,6 +51,32 @@ class DiscoveryTests(unittest.TestCase):
                 self.assertEqual(popen.call_args.args[0][1], '--disable')
                 self.assertNotIn('--location', popen.call_args.args[0])
 
+    def test_map_options(self):
+        def valid(m, s):
+            return discover.standard_map('[mapoptions]\n{\n' + s + ';\n}', m)
+        self.assertTrue(valid('Otago 1.43', 'waterlevel=0'))
+        self.assertFalse(valid('Otago 1.43', 'waterlevel=1'))
+        self.assertFalse(valid('Otago 1.43', 'dry=0'))
+        self.assertTrue(valid('Gasbag Grabens 1.1.1', 'metal=normal'))
+        self.assertFalse(valid('Gasbag Grabens 1.1.1', 'metal=high'))
+
+    def test_cache_verifies_content_and_ignores_mirror_urls(self):
+        name = 'Otago 1.43'
+        catalog = dict(springname=name, category='map', filename='otago_1.43.sd7',
+                       size=4, md5='a'*32, mirrors=['https://example.org/other'])
+        def fetch(url, target, limit):
+            self.assertTrue(url.startswith('https://files-cdn.beyondallreason.dev/'))
+            target.write_bytes(json.dumps([catalog]).encode() if 'find?' in url else b'test')
+        with TemporaryDirectory() as tmp, patch.object(collect, 'SANDBOX', Path(tmp)), \
+                patch.object(collect, 'download', side_effect=fetch) as dl:
+            with self.assertRaises(ValueError):
+                collect.cache_map(name)
+            self.assertEqual(list(Path(tmp).rglob('*.sd7')), [])
+            with patch.dict(collect.MAP_SETTINGS[name], sha256=collect.hashlib.sha256(b'test').hexdigest()):
+                collect.cache_map(name)
+                collect.cache_map(name)
+            self.assertEqual(dl.call_count, 4)
+
     def test_download_target(self):
         self.assertEqual(discover.demo_url('a b.sdfz'), discover.DEMOS + 'a%20b.sdfz')
         for name in ('../demo.sdfz', 'https://example.org/demo.sdfz', 'a%2Fb.sdfz', 'a.sdfz?key=a', 'demo.lua'):

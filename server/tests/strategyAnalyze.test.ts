@@ -38,6 +38,15 @@ describe('screened duel analyzer', () => {
     expect(first.id).not.toBe(second.id);
   });
 
+  it('requires exact reviewed dimensions on additional maps and keeps Ravaged routes local', async () => {
+    const rows = fixture();
+    rows[0].map = 'Gasbag Grabens 1.1.1';
+    await expect(read(rows)).rejects.toThrow(AnalysisError);
+    rows[0].dimensions = [9216, 6144];
+    const [game] = await read(rows);
+    expect(game.detail.players).toMatchObject([{ crossings: [] }, { crossings: [] }]);
+  });
+
   it('rejects unreviewed settings, malformed streams and coverage gaps', async () => {
     for (const patch of [{ ranked: false }, { options: { multiplier_income: '2' } },
       { split: 'other' }, { map: 'redact-me' }, { missing_intervals: [[0,1]] }, { repeat_equal: false }]) {
