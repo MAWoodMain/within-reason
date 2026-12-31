@@ -55,7 +55,9 @@ export function startServerLifecycle({
 
   return async (): Promise<void> => {
     const reservationsBeforeClose = serverPool.listReservations();
-    if (matchController.stopAllMatches) {
+    if (matchController.detach) {
+      await matchController.detach();
+    } else if (matchController.stopAllMatches) {
       await matchController.stopAllMatches().catch(() => {});
     } else {
       const roomIds = new Set([
@@ -64,7 +66,7 @@ export function startServerLifecycle({
       ]);
       await Promise.all([...roomIds].map((id) => matchController.stopMatch(id).catch(() => {})));
     }
-    for (const res of serverPool.listReservations()) {
+    if (!matchController.detach) for (const res of serverPool.listReservations()) {
       serverPool.release(res.attemptId);
       roomManager.clearMatchAttempt(res.roomId, res.attemptId);
       mutatorService.pinRoomArchives(res.roomId, []);

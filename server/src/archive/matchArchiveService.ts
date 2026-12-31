@@ -437,6 +437,30 @@ export class MatchArchiveService {
     return { safeId, dir };
   }
 
+  // Workers own private staging directories until the engine and archive writer
+  // have both finished. Only the lobby mutates the public index and runs eviction.
+  publishWorkerArchive(attempt: string) {
+    return this.runSerialized(async () => {
+      if (!sanitizeMatchId(attempt)) throw new Error('Invalid worker attempt');
+      const root = path.join(this.archiveDir, '.workers', attempt);
+      if (!fs.existsSync(root)) return;
+      const index = await this.ensureLoadedInternal();
+      for (const entry of await fs.promises.readdir(root, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !sanitizeMatchId(entry.name)) continue;
+        const id = entry.name;
+        const source = path.join(root, id);
+        const meta: MatchArchiveMeta = JSON.parse(await fs.promises.readFile(path.join(source, 'meta.json'), 'utf8'));
+        if (meta.matchId !== id) throw new Error('Invalid staged recording');
+        await fs.promises.rename(source, this.getMatchDir(id).dir);
+        index.matches[id] = meta;
+        if (this.pendingMasks.has(id)) await this.applyMask(id);
+      }
+      await index.checkpoint();
+      await this.enforceRetentionBudgetInternal(index);
+      await fs.promises.rm(root, { recursive: true, force: true });
+    });
+  }
+
   private async ensureLoadedInternal(): Promise<ArchiveIndex> {
     return this.index ??= await ArchiveIndex.load(this.archiveDir);
   }
@@ -1297,6 +1321,9 @@ export class MatchArchiveService {
       await writeFileAtomic(marker, '');
       const meta = index.matches[id];
       if (!meta) {
+        const workers = path.join(this.archiveDir, '.workers');
+        if (fs.existsSync(workers) && fs.readdirSync(workers).some(attempt =>
+          fs.existsSync(path.join(workers, attempt, id)))) return;
         // Already evicted archives need no rewriting. An unindexed directory
         // can still contain private files and must be reviewed instead.
         const stat = await fs.promises.lstat(dir).catch(error => {

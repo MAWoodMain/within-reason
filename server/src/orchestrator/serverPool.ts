@@ -160,6 +160,18 @@ export class ServerPool {
     this.admissionLimit = limit;
   }
 
+  private online?: () => Set<number>;
+
+  useWorkers(online: () => Set<number>) { this.online = online; }
+
+  restore(roomId: string, port: number, attemptId: string, reservedAt: number) {
+    if (!Number.isInteger(port) || port < this.basePort || port > this.maxPort ||
+        this.byPort.has(port) || this.byRoomId.has(roomId) || this.byAttemptId.has(attemptId)) {
+      throw new Error('Cannot reconcile active match with configured port pool');
+    }
+    return this.claim(roomId, port, attemptId, reservedAt);
+  }
+
   /**
    * Synchronously and atomically reserves the lowest free UDP port in
    * `[basePort .. basePort + maxGameServers - 1]` for `roomId`.
@@ -176,9 +188,10 @@ export class ServerPool {
 
     // Count all outstanding attempts, including leases on higher ports.
     if (this.byPort.size >= this.admissionLimit) return null;
+    const online = this.online?.();
     let chosenPort: number | null = null;
     for (let port = this.basePort; port <= this.maxPort; port += 1) {
-      if (!this.byPort.has(port)) {
+      if ((!online || online.has(port)) && !this.byPort.has(port)) {
         chosenPort = port;
         break;
       }
@@ -187,8 +200,10 @@ export class ServerPool {
       return null;
     }
 
-    const attemptId = crypto.randomUUID();
-    const reservedAt = Date.now();
+    return this.claim(roomId, chosenPort, crypto.randomUUID(), Date.now());
+  }
+
+  private claim(roomId: string, chosenPort: number, attemptId: string, reservedAt: number) {
     const release = (): boolean => this.release(attemptId);
     const record: InternalReservation = {
       roomId,
@@ -248,10 +263,14 @@ export class ServerPool {
 
   getCapacity(): ServerCapacityInfo {
     const inUse = this.byPort.size;
+    const online = this.online?.();
+    const free = online ? [...online].filter(port => port >= this.basePort && port <= this.maxPort && !this.byPort.has(port)).length
+      : this.admissionLimit;
+    const available = Math.max(0, Math.min(free, this.admissionLimit - inUse));
     return {
-      total: Math.max(inUse, this.admissionLimit),
+      total: inUse + available,
       inUse,
-      available: Math.max(0, this.admissionLimit - inUse),
+      available,
       basePort: this.basePort,
       maxPort: this.maxPort,
     };

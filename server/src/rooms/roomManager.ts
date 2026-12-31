@@ -354,6 +354,22 @@ export class RoomManager {
     this.hostDisconnectGraceMs = graceMs;
   }
 
+  checkpoint(roomId: string) {
+    const room = this.requireRoom(roomId);
+    return { ...room, hostGraceTimer: null, idleTimer: null, afkTimer: undefined };
+  }
+
+  restoreActiveRoom(room: InternalRoom) {
+    if (this.rooms.has(room.roomId)) throw new Error('Duplicate active room');
+    this.rooms.set(room.roomId, room);
+    for (const member of room.members.values()) {
+      member.connected = false;
+      member.connectedSince = null;
+      if (member.isHost) this.startHostGraceTimer(room, member.memberId);
+    }
+    this.syncIdleTimer(room);
+  }
+
   dispose(): void {
     for (const room of this.rooms.values()) {
       this.clearHostGraceTimer(room);

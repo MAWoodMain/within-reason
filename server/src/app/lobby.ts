@@ -158,7 +158,9 @@ export function createLobby({
     closingRooms.add(roomId);
     try {
       const reservationBeforeClose = serverPool.getReservation(roomId);
-      await matchController.stopMatch(roomId).catch(() => {});
+      // A lost worker response is not proof that its port is free.
+      if (matchController.detach) await matchController.stopMatch(roomId);
+      else await matchController.stopMatch(roomId).catch(() => {});
       if (reservationBeforeClose) {
         serverPool.release(reservationBeforeClose.attemptId);
         roomManager.clearMatchAttempt(roomId, reservationBeforeClose.attemptId);

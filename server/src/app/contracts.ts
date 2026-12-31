@@ -63,6 +63,7 @@ export interface MatchControllerContext {
   archiveMetadata?: MatchArchiveStartMetadata;
   onMatchArchived?: (summary: LastCompletedMatchSummary) => void;
   /** Connected defending player numbers, reported by the engine at victory. */
+  campaignCredit?: { mission: string; owners: Map<number, string> };
   onCampaignVictory?: (playerNums: number[]) => void;
   onCleanupComplete?: (attemptId?: string) => void;
 }
@@ -76,12 +77,16 @@ export interface MatchController {
     name: string,
     password: string,
     slotPlayerNum?: number,
+    sessionHash?: string,
   ): Promise<void> | void;
   getRuntimeInfo?(roomId: string): MatchRuntimeInfo | null;
+  /** Independent workers retain process ownership when the lobby shuts down. */
+  detach?(): Promise<void>;
   stopAllMatches?(): Promise<void>;
 }
 
 export interface ServerAppOptions {
+  gameDirectory?: string;
   hostSecret: string;
   adminToken?: string;
   diagnosticsToken?: string;

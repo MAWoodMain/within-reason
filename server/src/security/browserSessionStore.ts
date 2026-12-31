@@ -30,6 +30,24 @@ export class BrowserSessionStore {
     this.maxAgeMs = options?.maxAgeMs ?? ROOM_ACCESS_MAX_AGE_MS;
   }
 
+  checkpoint(roomId: string) {
+    const members = new Map<string, StoredRoomMembership>();
+    for (const [id, rooms] of this.sessions) {
+      const member = rooms.get(roomId);
+      if (member && member.expiresAt > this.now()) members.set(id, member);
+    }
+    return members;
+  }
+
+  restore(members: Map<string, StoredRoomMembership>) {
+    for (const [id, member] of members) {
+      if (member.expiresAt <= this.now()) continue;
+      const rooms = this.sessions.get(id) ?? new Map<string, StoredRoomMembership>();
+      rooms.set(member.roomId, member);
+      this.sessions.set(id, rooms);
+    }
+  }
+
   findSession(roomId: string, memberId: string): string | undefined {
     for (const [id, rooms] of this.sessions) {
       const membership = rooms.get(roomId);

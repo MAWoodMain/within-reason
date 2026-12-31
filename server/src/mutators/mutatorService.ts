@@ -133,6 +133,10 @@ export class MutatorService {
     return this.archives.buildAndPinRoomArchives(roomId, build);
   }
 
+  restorePins(roomId: string, specs: readonly import('@within-reason/shared').MutatorArchiveSpec[]) {
+    this.archives.restorePins(roomId, specs);
+  }
+
   getPinnedArchive(roomId: string, id: string): BuiltMutatorArchive | undefined {
     return this.archives.getPinnedArchive(roomId, id);
   }

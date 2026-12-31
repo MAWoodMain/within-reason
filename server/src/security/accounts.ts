@@ -180,6 +180,12 @@ export class Accounts {
   // each membership with the issuing login session until logout or expiry.
   private readonly owners = new Map<string, Map<string, string>>();
 
+  roomOwners(room: string) { return this.owners.get(room); }
+
+  restoreOwners(room: string, owners: Map<string, string>) {
+    this.owners.set(room, owners);
+  }
+
   bind(req: Request, room: string, member: string) {
     const digest = this.sessionHash(req);
     if (!digest) throw new AccountError(401, 'Sign in to play.');

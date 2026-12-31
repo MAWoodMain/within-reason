@@ -1,3 +1,4 @@
+import { GameController } from '../games/controller.js';
 import path from 'node:path';
 import type { RoomState } from '@within-reason/shared';
 
@@ -75,11 +76,11 @@ export function createMatchServices(options: ServerAppOptions, now: () => number
 
   const matchController =
     options.matchController ??
-    createMatchRunnerController({
+    (options.gameDirectory ? new GameController(options.gameDirectory) : createMatchRunnerController({
       ...options.matchRunnerOptions,
       metrics,
       matchArchiveService,
-    });
+    }));
 
   // A test without explicit storage must never sweep the user's default archive.
   const sweepArchive = Boolean(

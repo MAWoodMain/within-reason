@@ -206,6 +206,21 @@ export class ArchiveCache {
     this.trim();
   }
 
+  restorePins(roomId: string, specs: readonly MutatorArchiveSpec[]) {
+    if (!this.inventoried) this.inventory();
+    const pins = new Map<string, CachedBuild>();
+    for (const spec of specs) {
+      const archivePath = path.join(this.directory, spec.id + '-' + spec.sha256 + '.sdz');
+      if (!this.files.has(archivePath) ||
+          createHash('sha256').update(fs.readFileSync(archivePath)).digest('hex') !== spec.sha256) {
+        throw new Error('Pinned game content missing or changed');
+      }
+      pins.set(spec.id, { id: spec.id, name: spec.name, version: spec.gameType.slice(spec.name.length + 1),
+        baseGameType: '', cacheKey: '', missingQuickStartConfig: false, sha256: spec.sha256, archivePath });
+    }
+    this.pinned.set(roomId, pins);
+  }
+
   getPinnedArchive(roomId: string, id: string): BuiltMutatorArchive | undefined {
     const build = this.pinned.get(roomId)?.get(id);
     return build && fs.existsSync(build.archivePath) ? archiveForRoom(build, roomId) : undefined;

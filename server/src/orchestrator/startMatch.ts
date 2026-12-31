@@ -94,60 +94,8 @@ export async function startRoomMatch(
 
   const attemptId = reservation.attemptId;
   const assignedPort = reservation.port;
-  const isCurrentAttempt = (): boolean => latestAttemptByRoom.get(roomId) === attemptId;
-
-  const emitStatus: MatchControllerContext['emitStatus'] = (
-    status,
-    detail,
-    currentFrame,
-    targetFrame,
-    matchError,
-    telemetry,
-  ) => {
-    if (!isCurrentAttempt()) {
-      return;
-    }
-    if (!isMatchStatusActive(status)) {
-      roomManager.clearMatchAttempt(roomId, attemptId);
-    }
-    const updated = roomManager.updateMatchStatus(
-      roomId,
-      status,
-      detail,
-      currentFrame,
-      matchError,
-      telemetry,
-    );
-    if (!updated) {
-      return;
-    }
-    broadcastToRoom(roomId, {
-      type: 'room_state',
-      state: updated,
-    });
-    broadcastToRoom(roomId, {
-      type: 'match_status',
-      status,
-      detail,
-      currentFrame,
-      targetFrame,
-      ...(telemetry ? { telemetry } : {}),
-    });
-  };
-
-  const emitTelemetry: MatchControllerContext['emitTelemetry'] = (telemetry) => {
-    if (!isCurrentAttempt()) {
-      return;
-    }
-    const updated = roomManager.updateMatchTelemetry(roomId, telemetry);
-    if (!updated) {
-      return;
-    }
-    broadcastToRoom(roomId, {
-      type: 'room_state',
-      state: updated,
-    });
-  };
+  const { isCurrentAttempt, emitStatus, emitTelemetry, onMatchArchived, onCleanupComplete } =
+    attemptCallbacks({ serverPool, latestAttemptByRoom, roomManager, broadcastToRoom, mutatorService }, roomId, attemptId);
 
   const emptyTelemetry: MatchTelemetry = {
     connectedPlayerNums: [],
@@ -167,28 +115,6 @@ export async function startRoomMatch(
       return undefined;
     }
   };
-  const onMatchArchived = (summary: LastCompletedMatchSummary) => {
-    if (!isCurrentAttempt()) {
-      return;
-    }
-    const updated = roomManager.setLastCompletedMatch(roomId, summary);
-    if (updated) {
-      broadcastToRoom(roomId, {
-        type: 'room_state',
-        state: updated,
-      });
-    }
-  };
-
-  const onCleanupComplete = (cbAttemptId?: string) => {
-    const targetAttemptId = cbAttemptId ?? attemptId;
-    serverPool.release(targetAttemptId);
-    roomManager.clearMatchAttempt(roomId, targetAttemptId);
-
-    if (latestAttemptByRoom.get(roomId) === targetAttemptId)
-      mutatorService.pinRoomArchives(roomId, []);
-  };
-
   const gitSha =
     process.env.GIT_SHA?.trim() ||
     process.env.WITHIN_REASON_GIT_SHA?.trim() ||
@@ -204,6 +130,7 @@ export async function startRoomMatch(
     latestAttemptByRoom.set(roomId, attemptId);
     if (currentState.mode === 'custom') {
       const plan = roomManager.buildCustomLaunchPlan(roomId);
+      let campaignCredit: MatchControllerContext['campaignCredit'];
       let onCampaignVictory: MatchControllerContext['onCampaignVictory'];
       const startGameMode: CustomGameMode = currentState.customLobby?.gameMode ?? 'standard';
       const campaign = campaignForMode(startGameMode);
@@ -216,6 +143,7 @@ export async function startRoomMatch(
           const owner = accounts.owner(roomId, member);
           if (owner) owners.set(num, owner.id);
         }
+        campaignCredit = { mission, owners };
         onCampaignVictory = (playerNums) => {
           if (!isCurrentAttempt() || serverPool.getReservation(roomId)?.attemptId !== attemptId)
             return;
@@ -336,6 +264,7 @@ export async function startRoomMatch(
         ...(customMutatorArchives ? { customMutatorArchives } : {}),
         deferCustomWorkersUntilHumanJoins: plan.customHumanPlayerNums.length > 0,
         archiveMetadata: customArchiveMetadata,
+        campaignCredit,
         onCampaignVictory,
       };
     } else {
@@ -464,4 +393,89 @@ export async function startRoomMatch(
     if (status !== 'ERROR') emitStatus('ERROR', message, undefined, targetFrame, message);
     broadcastToRoom(roomId, { type: 'error', code: 'MATCH_START_FAILED', message });
   }
+}
+
+export function attemptCallbacks(
+  { serverPool, latestAttemptByRoom, roomManager, broadcastToRoom, mutatorService }:
+    Pick<Parameters<typeof startRoomMatch>[0], 'serverPool' | 'latestAttemptByRoom' | 'roomManager' | 'broadcastToRoom' | 'mutatorService'>,
+  roomId: string, attemptId: string,
+) {
+  const isCurrentAttempt = (): boolean => latestAttemptByRoom.get(roomId) === attemptId;
+
+  const emitStatus: MatchControllerContext['emitStatus'] = (
+    status,
+    detail,
+    currentFrame,
+    targetFrame,
+    matchError,
+    telemetry,
+  ) => {
+    if (!isCurrentAttempt()) {
+      return;
+    }
+    if (!isMatchStatusActive(status)) {
+      roomManager.clearMatchAttempt(roomId, attemptId);
+    }
+    const updated = roomManager.updateMatchStatus(
+      roomId,
+      status,
+      detail,
+      currentFrame,
+      matchError,
+      telemetry,
+    );
+    if (!updated) {
+      return;
+    }
+    broadcastToRoom(roomId, {
+      type: 'room_state',
+      state: updated,
+    });
+    broadcastToRoom(roomId, {
+      type: 'match_status',
+      status,
+      detail,
+      currentFrame,
+      targetFrame,
+      ...(telemetry ? { telemetry } : {}),
+    });
+  };
+
+  const emitTelemetry: MatchControllerContext['emitTelemetry'] = (telemetry) => {
+    if (!isCurrentAttempt()) {
+      return;
+    }
+    const updated = roomManager.updateMatchTelemetry(roomId, telemetry);
+    if (!updated) {
+      return;
+    }
+    broadcastToRoom(roomId, {
+      type: 'room_state',
+      state: updated,
+    });
+  };
+
+  const onMatchArchived = (summary: LastCompletedMatchSummary) => {
+    if (!isCurrentAttempt()) {
+      return;
+    }
+    const updated = roomManager.setLastCompletedMatch(roomId, summary);
+    if (updated) {
+      broadcastToRoom(roomId, {
+        type: 'room_state',
+        state: updated,
+      });
+    }
+  };
+
+  const onCleanupComplete = (cbAttemptId?: string) => {
+    const targetAttemptId = cbAttemptId ?? attemptId;
+    serverPool.release(targetAttemptId);
+    roomManager.clearMatchAttempt(roomId, targetAttemptId);
+
+    if (latestAttemptByRoom.get(roomId) === targetAttemptId)
+      mutatorService.pinRoomArchives(roomId, []);
+  };
+
+  return { isCurrentAttempt, emitStatus, emitTelemetry, onMatchArchived, onCleanupComplete };
 }

@@ -1,3 +1,4 @@
+import { GameController } from './games/controller.js';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
@@ -79,6 +80,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     presetStore,
     mutatorService,
   } = createCatalogServices(options);
+  const lobby = createLobby({ accounts, now, roomAccessMaxAgeMs, poolConfig, matchController, mutatorService });
+  if (matchController instanceof GameController) {
+    matchController.attach({ ...lobby, accounts, mutatorService, matchArchiveService });
+  }
   const {
     roomManager,
     serverPool,
@@ -95,7 +100,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     stopRoomMatchSafely,
     closeRoomAndCleanup,
     closeInvalidSessions,
-  } = createLobby({ accounts, now, roomAccessMaxAgeMs, poolConfig, matchController, mutatorService });
+  } = lobby;
   const {
     authRateLimiter,
     sessionSigner,
@@ -368,7 +373,11 @@ if (isMainEntrypoint()) {
   if (!process.env.WITHIN_REASON_ADMIN_TOKEN?.trim()) {
     throw new Error('Set WITHIN_REASON_ADMIN_TOKEN to bootstrap account permissions');
   }
+  if (process.env.WR_GAME_DIRECTORY && !configuredHostSecret) {
+    throw new Error('Independent games require a persistent host secret');
+  }
   const serverApp = createServerApp({
+    gameDirectory: process.env.WR_GAME_DIRECTORY,
     accounts: {
       file:
         process.env.WITHIN_REASON_ACCOUNTS_DB ||

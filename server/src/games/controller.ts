@@ -1,0 +1,214 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { campaignForMode, isMatchStatusActive } from '@within-reason/shared';
+import type { MatchController, MatchControllerContext, MatchRuntimeInfo } from '../app/contracts.js';
+import type { createLobby } from '../app/lobby.js';
+import type { Accounts } from '../security/accounts.js';
+import type { MatchArchiveService } from '../archive/matchArchiveService.js';
+import type { MutatorService } from '../mutators/index.js';
+import { attemptCallbacks } from '../orchestrator/startMatch.js';
+import { buildId, type Command, type Progress, lockSlot, openGames, serialize, unpack } from './store.js';
+
+type Lobby = ReturnType<typeof createLobby> & {
+  mutatorService: MutatorService;
+  accounts?: Accounts;
+  matchArchiveService: MatchArchiveService;
+};
+type Active = {
+  attempt: string;
+  runtime: MatchRuntimeInfo;
+  revision: number;
+  credit?: MatchControllerContext['campaignCredit'];
+  callbacks: ReturnType<typeof attemptCallbacks>;
+  checkpoint: Buffer;
+};
+
+function checkpoint(lobby: Lobby, id: string) {
+  const room = lobby.roomManager.checkpoint(id);
+  // Keep the large immutable replay in the launch record. A membership update
+  // must not rewrite the entire demo or a constantly changing telemetry buffer.
+  return {
+    room: { ...room, demoBuffer: null, parsedReplay: null,
+      matchTelemetry: { connectedPlayerNums: [], syncProgress: null, recentLogs: [] } },
+    owners: lobby.accounts?.roomOwners(id),
+    sessions: lobby.browserSessionStore.checkpoint(id),
+  };
+}
+
+export class GameController implements MatchController {
+  private readonly db;
+  private readonly lobbyLock;
+  private lobby!: Lobby;
+  private readonly active = new Map<string, Active>();
+  private timer?: NodeJS.Timeout;
+  private pending?: Promise<void>;
+  private closing = false;
+
+  constructor(directory: string) {
+    this.db = openGames(directory);
+    // Zero is outside the valid UDP range. Fence a second lobby before it
+    // could take ownership of the same rooms or consume completion results.
+    this.lobbyLock = lockSlot(directory, 0, 1).lock;
+  }
+
+  attach(lobby: Lobby) {
+    this.lobby = lobby;
+    lobby.serverPool.useWorkers(() => new Set(this.db.prepare(
+      'SELECT port FROM workers WHERE seen>? AND build=?').all(Date.now() - 15000, buildId).map(row => Number(row.port))));
+    // Reconcile before HTTP / WebSocket admission. A lower live limit never
+    // invalidates a port leased by the previous process.
+    for (const row of this.db.prepare('SELECT * FROM games').all()) {
+      const attempt = String(row.attempt);
+      const id = String(row.room);
+      const snapshot = this.db.prepare('SELECT * FROM snapshots WHERE attempt=?').get(attempt)!;
+      const saved = unpack<ReturnType<typeof checkpoint>>(snapshot.checkpoint);
+      const launch = unpack<MatchControllerContext & { parsedReplay: ReturnType<Lobby['roomManager']['getParsedReplay']> | null }>(snapshot.launch);
+      if (saved.room.roomId !== id || launch.attemptId !== attempt || launch.hostPort !== row.port) {
+        throw new Error('Inconsistent game checkpoint');
+      }
+      lobby.serverPool.restore(id, Number(row.port), attempt, Number(row.started));
+      lobby.latestAttemptByRoom.set(id, attempt);
+      if (saved.owners) lobby.accounts?.restoreOwners(id, saved.owners);
+      lobby.browserSessionStore.restore(saved.sessions);
+      lobby.roomManager.restoreActiveRoom({ ...saved.room, demoBuffer: launch.demoBuffer ?? null, parsedReplay: launch.parsedReplay });
+      lobby.mutatorService.restorePins(id, saved.room.customLobby?.mutators ?? []);
+      this.track(launch, Number(row.started), Buffer.from(snapshot.checkpoint as Uint8Array));
+    }
+    this.poll();
+    this.timer = setInterval(() => this.poll(), 300).unref();
+  }
+
+  private track(ctx: MatchControllerContext, startedAt: number, saved: Buffer) {
+    this.active.set(ctx.roomId, {
+      attempt: ctx.attemptId!, revision: -1, credit: ctx.campaignCredit, checkpoint: saved,
+      runtime: { assignedPort: ctx.hostPort!, startedAt, processCount: 0 },
+      callbacks: attemptCallbacks(this.lobby, ctx.roomId, ctx.attemptId!),
+    });
+  }
+
+  async startMatch(ctx: MatchControllerContext) {
+    if (this.closing || !ctx.attemptId || !ctx.hostPort) throw new Error('Game worker unavailable');
+    const { emitStatus, emitTelemetry, onMatchArchived, onCleanupComplete, onCampaignVictory, archiveMetadata, ...data } = ctx;
+    const launch = serialize({
+      ...data, parsedReplay: this.lobby.roomManager.checkpoint(ctx.roomId).parsedReplay,
+      archiveMetadata: archiveMetadata && { ...archiveMetadata, spectatorHash: undefined },
+    });
+    const saved = serialize(checkpoint(this.lobby, ctx.roomId));
+    const started = Date.now();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare(`INSERT INTO games(attempt,room,port,started,phase,progress,build)
+        VALUES(?,?,?,?,'queued',?,?)`).run(ctx.attemptId, ctx.roomId, ctx.hostPort, started, serialize({}), buildId);
+      this.db.prepare('INSERT INTO snapshots VALUES(?,?,?)').run(ctx.attemptId, launch, saved);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+    this.track(ctx, started, saved);
+  }
+
+  private save(id: string, job: Active) {
+    const saved = serialize(checkpoint(this.lobby, id));
+    if (saved.equals(job.checkpoint)) return;
+    this.db.prepare('UPDATE snapshots SET checkpoint=? WHERE attempt=?').run(saved, job.attempt);
+    job.checkpoint = saved;
+  }
+
+  private poll() {
+    if (this.pending || this.closing) return;
+    this.pending = this.reconcile().catch(() => {
+      console.warn('[Games] Reconciliation failed. Retaining reservations for retry.');
+    }).finally(() => { this.pending = undefined; });
+  }
+
+  private async reconcile() {
+    for (const [id, job] of this.active) {
+      try {
+        await this.reconcileJob(id, job);
+      } catch {
+        console.warn('[Games] Retaining an unreconciled reservation for retry.');
+      }
+    }
+  }
+
+  private async reconcileJob(id: string, job: Active) {
+    this.save(id, job);
+    const row = this.db.prepare('SELECT phase,progress,revision FROM games WHERE attempt=?').get(job.attempt)!;
+    if (row.revision === job.revision) return;
+    const progress = unpack<Progress>(row.progress);
+    const { callbacks, credit } = job;
+    job.runtime.processCount = progress.processes ?? 0;
+    if (progress.victory && credit) {
+      const campaign = campaignForMode(this.lobby.roomManager.getRoomState(id).customLobby?.gameMode);
+      if (campaign) this.lobby.accounts?.completeCampaignMission(
+        progress.victory.flatMap(num => credit.owners.get(num) ?? []), campaign, credit.mission);
+      job.credit = undefined;
+    }
+    if (row.phase === 'finished') {
+      await this.lobby.matchArchiveService.publishWorkerArchive(job.attempt);
+      if (progress.summary) callbacks.onMatchArchived(progress.summary);
+      if (!progress.status || isMatchStatusActive(progress.status[0])) progress.status = ['ERROR', 'Game worker stopped'];
+    }
+    if (progress.status) {
+      const args = progress.status;
+      args[5] = progress.telemetry;
+      callbacks.emitStatus(...args);
+    } else if (progress.telemetry) callbacks.emitTelemetry(progress.telemetry);
+    if (row.phase === 'finished') {
+      this.db.prepare('DELETE FROM games WHERE attempt=?').run(job.attempt);
+      this.active.delete(id);
+      callbacks.onCleanupComplete(job.attempt);
+    }
+    job.revision = Number(row.revision);
+  }
+
+  private async command(id: string, request: Command) {
+    const job = this.active.get(id);
+    if (!job) {
+      if (request.op === 'stop') return;
+      throw new Error('No game worker assigned');
+    }
+    if (this.closing) throw new Error('Lobby shutting down');
+    if (request.op === 'stop') {
+      this.db.prepare(`UPDATE games SET phase='finished',revision=revision+1,progress=?
+        WHERE attempt=? AND phase='queued'`).run(serialize({ status: ['STOPPED', 'Start cancelled'] }), job.attempt);
+    }
+    const { lastInsertRowid } = this.db.prepare('INSERT INTO commands(attempt,request) VALUES(?,?)')
+      .run(job.attempt, serialize(request));
+    const deadline = Date.now() + 30000;
+    while (!this.closing && Date.now() < deadline) {
+      await delay(100);
+      if (this.closing) break;
+      if (this.active.get(id) !== job) {
+        if (request.op === 'stop') return;
+        break;
+      }
+      const row = this.db.prepare('SELECT result FROM commands WHERE id=?').get(lastInsertRowid);
+      if (row?.result === 'failed') break;
+      if (row?.result === 'ok' && request.op !== 'stop') {
+        this.db.prepare('DELETE FROM commands WHERE id=?').run(lastInsertRowid);
+        return;
+      }
+    }
+    if (!this.closing) this.db.prepare('DELETE FROM commands WHERE id=?').run(lastInsertRowid);
+    throw new Error('Game worker did not confirm the command');
+  }
+
+  stopMatch(id: string) { return this.command(id, { op: 'stop' }); }
+  forceStartMatch(id: string) { return this.command(id, { op: 'force' }); }
+  addLiveSpectator(id: string, name: string, password: string, slot?: number, hash?: string) {
+    return this.command(id, { op: 'spectator', name, password, slot, hash });
+  }
+  getRuntimeInfo(id: string) { return this.active.get(id)?.runtime ?? null; }
+
+  async detach() {
+    if (this.closing) return;
+    this.closing = true;
+    clearInterval(this.timer);
+    await this.pending;
+    for (const [id, job] of this.active) this.save(id, job);
+    this.lobby.serverPool.useWorkers(() => new Set());
+    this.db.close();
+    this.lobbyLock.close();
+  }
+}

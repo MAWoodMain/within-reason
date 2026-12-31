@@ -216,6 +216,7 @@ export function registerRoomRoutes({
             result.liveSpectatorAuth.name,
             result.liveSpectatorAuth.password,
             result.liveSpectatorAuth.playerNum,
+            metrics?.hash(sessionSigner.getBrowserSessionId(req)),
           );
         }
 

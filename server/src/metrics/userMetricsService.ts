@@ -581,7 +581,7 @@ export class UserMetricsService {
     const lookup = this.db.prepare(`SELECT mode,game_mode,room_mode,room_id,started_at,outcome_status,needs_snapshot
       FROM matches LEFT JOIN campaign_runs USING(match_id) WHERE match_id=?`);
     for (const entry of readdirSync(this.archiveDir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || skip.has(entry.name)) continue;
+      if (!entry.isDirectory() || entry.name.startsWith('.') || skip.has(entry.name)) continue;
       const existing = lookup.get(entry.name);
       const unfinished = existing?.outcome_status === 'in_progress';
       if (existing && !unfinished && !existing.needs_snapshot) continue;
