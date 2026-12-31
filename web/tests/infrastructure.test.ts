@@ -62,12 +62,18 @@ it('confirms rollback and submits only the displayed revision and action', async
       capacity: { inUse: 0, available: 2, basePort: 8452, maxPort: 8453 },
       system: { loadAvg1m: 1, cpuCount: 4, totalMemBytes: 100, freeMemBytes: 20, processRssBytes: 40 },
       releases: { revision: 17, current: '1234', previous: 'abcd', heartbeat: Date.now(),
+        services: [{ role: 'frontend', state: 'healthy', sha: '1234' },
+          { role: 'lobby', state: 'healthy', sha: 'abcd' }, { role: 'replay', state: 'starting' }],
         automatic: true, history: [], message: 'Ready' },
     });
   }));
   const panel = new InfrastructurePanel(vi.fn());
   try {
     await flushMicrotasks();
+    const text = collectText(panel.root as unknown as FakeNode);
+    expect(text).toContain('2 of 3 healthy');
+    expect(text).toContain('Website · 1234');
+    expect(text).toContain('Lobby · abcd');
     const rollback = findNodes(panel.root, node => node.textContent === 'Roll back to abcd')[0]!;
     rollback.click();
     expect(writes).toEqual([]);

@@ -142,15 +142,25 @@ export class InfrastructurePanel {
       return item;
     };
     const short = (sha?: string) => sha?.slice(0, 10) || '—';
+    const health = r.services?.filter(service => service.state === 'healthy').length;
+    const serviceNames: Record<string, string> = {
+      gateway: 'Gateway', frontend: 'Website', replay: 'Replays', lobby: 'Lobby',
+    };
     this.releases.replaceChildren(title('Rolling updates'),
       hint('Automatic updates ' + (r.automatic ? 'on' : 'off') + ' · ' +
         (r.checked ? 'Last check ' + new Date(r.checked).toLocaleString() : 'Awaiting first check')),
       el('div', { className: 'admin-live-stats-grid' },
         buildStatCard(r.services ? 'Release' : 'Lobby', short(r.current)), buildStatCard('Candidate', short(r.candidate)),
         buildStatCard('Previous', short(r.previous))),
-      ...(r.services ? [el('div', { className: 'admin-live-stats-grid' }, ...r.services.map(service =>
-        buildStatCard(service.role + (service.sha ? ' · ' + short(service.sha) : ''),
-          service.state, service.state === 'healthy' ? '' : 'is-danger')))] : []),
+      ...(r.services ? [
+        title('Service health'),
+        hint(offline ? 'Controller offline · Last report ' + new Date(r.heartbeat).toLocaleString() :
+          health + ' of ' + r.services.length + ' healthy · Checked ' + new Date(r.heartbeat).toLocaleTimeString()),
+        el('div', { className: 'admin-live-stats-grid' }, ...r.services.map(service =>
+          buildStatCard((serviceNames[service.role] ?? service.role) + (service.sha ? ' · ' + short(service.sha) : ''),
+            offline ? 'Unknown' : service.state, !offline && service.state === 'healthy' ? '' : 'is-danger'))),
+        hint('Services keep their own builds. A website or replay update can leave the lobby on an earlier revision.'),
+      ] : []),
       hint(offline ? 'Controller offline' : r.pending ? 'Requested · ' + r.pending : r.message),
       hint('Checks master every 10 minutes. Pausing prevents future automatic deployments. Rollback also pauses updates.'),
       el('div', { className: 'ra-actions' },
