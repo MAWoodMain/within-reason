@@ -28,14 +28,22 @@ export function runWorker(directory: string, first: number, count: number,
   const publish = () => {
     if (!current) return;
     const { phase, progress, controller, room, attempt } = current;
-    dirty = false;
     progress.processes = controller.getRuntimeInfo?.(room)?.processCount ?? 0;
-    db.prepare('UPDATE games SET progress=?,phase=?,revision=revision+1 WHERE attempt=?')
-      .run(serialize(progress), phase, attempt);
+    try {
+      db.prepare('UPDATE games SET progress=?,phase=?,revision=revision+1 WHERE attempt=?')
+        .run(serialize(progress), phase, attempt);
+      dirty = false;
+      if (phase === 'finished') current = undefined;
+    } catch {
+      // A delayed control write must not take the engine down. Keep even a
+      // terminal result in memory until its durable update succeeds.
+      dirty = true;
+      console.warn('[Games] Worker progress write deferred');
+    }
   };
 
   function launch(attempt: string, room: string) {
-    const ctx = unpack<MatchControllerContext>(db.prepare('SELECT launch FROM snapshots WHERE attempt=?').get(attempt)?.launch);
+    const ctx = unpack<MatchControllerContext>(db.prepare('SELECT launch FROM launches WHERE attempt=?').get(attempt)?.launch);
     const controller = create(attempt);
     const progress: Progress = {};
     const hashes = new Map<string, string>();
@@ -45,7 +53,6 @@ export function runWorker(directory: string, first: number, count: number,
       if (current !== job) return;
       job.phase = 'finished';
       publish();
-      current = undefined;
     };
     void controller.startMatch({
       ...ctx,
@@ -60,7 +67,7 @@ export function runWorker(directory: string, first: number, count: number,
       onCampaignVictory: players => { if (current === job) { progress.victory = players; publish(); } },
       onCleanupComplete: finish,
     }).then(() => {
-      if (current === job) { job.phase = 'running'; publish(); }
+      if (current === job && job.phase === 'starting') { job.phase = 'running'; publish(); }
     }).catch(() => {
       if (current === job) {
         progress.status = ['ERROR', 'Game worker could not start the match'];
@@ -77,7 +84,7 @@ export function runWorker(directory: string, first: number, count: number,
         publish();
       }
     }
-    if (busy) return;
+    if (busy || current?.phase === 'finished') return;
     if (!current) {
       if (draining) {
         clearInterval(timer);
@@ -94,7 +101,10 @@ export function runWorker(directory: string, first: number, count: number,
       return;
     }
     const { attempt, room, controller, hashes } = current;
-    const command = db.prepare('SELECT id,request FROM commands WHERE attempt=? AND result IS NULL ORDER BY id LIMIT 1').get(attempt);
+    if (!db.prepare('SELECT 1 FROM commands WHERE attempt=? AND result IS NULL').get(attempt)) return;
+    const command = db.prepare(`UPDATE commands SET result='accepted'
+      WHERE id=(SELECT id FROM commands WHERE attempt=? AND result IS NULL ORDER BY id LIMIT 1)
+      RETURNING id,request`).get(attempt);
     if (!command) return;
     const request = unpack<Command>(command.request);
     busy = true;
@@ -112,11 +122,18 @@ export function runWorker(directory: string, first: number, count: number,
       db.prepare('UPDATE commands SET result=? WHERE id=?').run(result, Number(command.id));
     }
   }
-  const timer = setInterval(() => void tick(), 200);
-  void tick();
+  const poll = () => void tick().catch(error => {
+    if (!current && (error as { errcode?: number }).errcode !== 5) {
+      // Let Docker replace an idle worker that cannot initialize its job.
+      throw error;
+    }
+    console.warn('[Games] Worker control temporarily unavailable');
+  });
+  const timer = setInterval(poll, 200);
+  poll();
   return () => {
     draining = true;
-    db.prepare('UPDATE workers SET seen=0 WHERE port=?').run(port);
+    lastSeen = 0;
   };
 }
 

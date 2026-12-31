@@ -82,6 +82,7 @@ export interface MatchController {
   getRuntimeInfo?(roomId: string): MatchRuntimeInfo | null;
   /** Independent workers retain process ownership when the lobby shuts down. */
   detach?(): Promise<void>;
+  checkpointRoom?(roomId: string): void;
   stopAllMatches?(): Promise<void>;
 }
 

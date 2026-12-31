@@ -280,6 +280,7 @@ export interface InfrastructureChange {
 }
 
 export interface InfrastructureStatus {
+  workers?: { port: number; online: boolean; compatible: boolean; build: string; phase: string }[];
   revision: number;
   defaults: RuntimeSettings;
   settings: RuntimeSettings;

@@ -290,6 +290,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     mapMetadata,
   });
   registerAdminRoutes(app, {
+    workers: matchController instanceof GameController ? () => matchController.workers() : undefined,
     infrastructure,
     replayAnalysis,
     metrics,

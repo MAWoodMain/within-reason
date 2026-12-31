@@ -1,0 +1,36 @@
+# Optional overlay for docker-compose.yml. See docs/INDEPENDENT_GAMES.md.
+# Use the same immutable image for both services during initial provisioning.
+x-games-env: &games-env
+  BAR_HOST_PORT: "8452"
+  WITHIN_REASON_MAX_GAME_SERVERS: "${WITHIN_REASON_MAX_GAME_SERVERS:-1}"
+  WR_GAME_DIRECTORY: /data/game-service/control
+  WITHIN_REASON_METRICS_DB_PATH: /data/game-service/metrics.sqlite
+
+services:
+  within-reason:
+    image: "${WR_GAME_IMAGE:?Set WR_GAME_IMAGE to a pinned image}"
+    environment:
+      <<: *games-env
+    volumes:
+      - "${WR_GAME_DATA:?Set WR_GAME_DATA to a local appdata directory}:/data"
+
+  game-worker:
+    image: "${WR_GAME_IMAGE:?Set WR_GAME_IMAGE to a pinned image}"
+    command: ["node", "/app/server/dist/src/games/worker.js"]
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 12h
+    deploy:
+      replicas: ${WITHIN_REASON_MAX_GAME_SERVERS:-1}
+    labels:
+      me.mawood.within-reason.maintenance: "0"
+    # Workers have no HTTP listener. Their heartbeat is checked by the lobby.
+    healthcheck:
+      disable: true
+    environment:
+      <<: *games-env
+    volumes:
+      - "${WR_GAME_DATA:?Set WR_GAME_DATA}/cache:/data/cache"
+      - "${WR_GAME_DATA:?Set WR_GAME_DATA}/game-service:/data/game-service"
+      - "${WR_GAME_DATA:?Set WR_GAME_DATA}/match-archive/.workers:/data/match-archive/.workers"

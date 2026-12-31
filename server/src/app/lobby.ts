@@ -80,6 +80,7 @@ export function createLobby({
   }
 
   const broadcastToRoom = (roomId: string, msg: ServerWsMessage, excludeWs?: WebSocket): void => {
+    if (msg.type === 'room_state') matchController.checkpointRoom?.(roomId);
     for (const client of clients) {
       if (client.roomId === roomId && client.ws !== excludeWs) {
         sendWs(
@@ -167,7 +168,8 @@ export function createLobby({
       }
       const remainingReservation = serverPool.getReservation(roomId);
       if (remainingReservation) {
-        await matchController.stopMatch(roomId).catch(() => {});
+        if (matchController.detach) await matchController.stopMatch(roomId);
+        else await matchController.stopMatch(roomId).catch(() => {});
         serverPool.release(remainingReservation.attemptId);
         roomManager.clearMatchAttempt(roomId, remainingReservation.attemptId);
       }

@@ -59,7 +59,7 @@ export class GameController implements MatchController {
     for (const row of this.db.prepare('SELECT * FROM games').all()) {
       const attempt = String(row.attempt);
       const id = String(row.room);
-      const snapshot = this.db.prepare('SELECT * FROM snapshots WHERE attempt=?').get(attempt)!;
+      const snapshot = this.db.prepare('SELECT checkpoint,launch FROM snapshots JOIN launches USING(attempt) WHERE attempt=?').get(attempt)!;
       const saved = unpack<ReturnType<typeof checkpoint>>(snapshot.checkpoint);
       const launch = unpack<MatchControllerContext & { parsedReplay: ReturnType<Lobby['roomManager']['getParsedReplay']> | null }>(snapshot.launch);
       if (saved.room.roomId !== id || launch.attemptId !== attempt || launch.hostPort !== row.port) {
@@ -98,13 +98,31 @@ export class GameController implements MatchController {
     try {
       this.db.prepare(`INSERT INTO games(attempt,room,port,started,phase,progress,build)
         VALUES(?,?,?,?,'queued',?,?)`).run(ctx.attemptId, ctx.roomId, ctx.hostPort, started, serialize({}), buildId);
-      this.db.prepare('INSERT INTO snapshots VALUES(?,?,?)').run(ctx.attemptId, launch, saved);
+      this.db.prepare('INSERT INTO launches VALUES(?,?)').run(ctx.attemptId, launch);
+      this.db.prepare('INSERT INTO snapshots VALUES(?,?)').run(ctx.attemptId, saved);
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
     this.track(ctx, started, saved);
+  }
+
+  checkpointRoom(id: string) {
+    const job = this.active.get(id);
+    if (!job || this.closing) return;
+    this.save(id, job);
+  }
+
+  workers() {
+    const { basePort, maxPort } = this.lobby.serverPool.getCapacity();
+    return this.db.prepare(`SELECT w.port,w.build,w.seen,g.phase
+      FROM workers w LEFT JOIN games g ON w.port=g.port
+      WHERE w.port BETWEEN ? AND ? ORDER BY w.port`).all(basePort, maxPort).map(row => ({
+        port: Number(row.port), build: String(row.build), compatible: row.build === buildId,
+        online: Number(row.seen) > Date.now() - 15000,
+        phase: row.phase ? String(row.phase) : 'idle',
+      }));
   }
 
   private save(id: string, job: Active) {
@@ -132,7 +150,15 @@ export class GameController implements MatchController {
   }
 
   private async reconcileJob(id: string, job: Active) {
-    this.save(id, job);
+    // A stale heartbeat prevents admission but never releases an active slot.
+    // Only unclaimed starts can expire without a worker confirming cleanup.
+    if (job.runtime.startedAt < Date.now() - 15000) {
+      const queued = this.db.prepare("SELECT 1 FROM games WHERE attempt=? AND phase='queued'").get(job.attempt);
+      if (queued) this.db.prepare(`UPDATE games SET phase='finished',revision=revision+1,progress=?
+        WHERE attempt=? AND phase='queued' AND NOT EXISTS (
+          SELECT 1 FROM workers WHERE workers.port=games.port AND workers.build=games.build AND seen>?
+        )`).run(serialize({ status: ['ERROR', 'Game worker unavailable'] }), job.attempt, Date.now() - 15000);
+    }
     const row = this.db.prepare('SELECT phase,progress,revision FROM games WHERE attempt=?').get(job.attempt)!;
     if (row.revision === job.revision) return;
     const progress = unpack<Progress>(row.progress);

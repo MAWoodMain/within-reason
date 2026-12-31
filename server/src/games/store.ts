@@ -39,7 +39,10 @@ export function openGames(directory: string) {
       progress BLOB NOT NULL, revision INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS snapshots(
       attempt TEXT PRIMARY KEY REFERENCES games ON DELETE CASCADE,
-      launch BLOB NOT NULL, checkpoint BLOB NOT NULL);
+      checkpoint BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS launches(
+      attempt TEXT PRIMARY KEY REFERENCES games ON DELETE CASCADE,
+      launch BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS commands(
       id INTEGER PRIMARY KEY AUTOINCREMENT, attempt TEXT REFERENCES games ON DELETE CASCADE,
       request BLOB NOT NULL, result TEXT);

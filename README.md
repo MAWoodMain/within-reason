@@ -71,6 +71,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 | Feature | What Within Reason adds |
 | :--- | :--- |
+| **🎮 [Independent game workers](docs/INDEPENDENT_GAMES.md)** | Keep playing with your bots through a lobby restart on a worker-enabled server. |
 | **🎛️ [Live server settings](docs/UNRAID_DEPLOY.md#live-server-settings)** | Admins can change concurrent game limits and lobby timeouts without interrupting current games. |
 | **⏪ [Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
 | **📖 [Field guide](docs/FIELD_GUIDE.md)** | Inspect models in 3D, play sounds, read faction stories and compare up to four units or buildings from the lobby browser. |

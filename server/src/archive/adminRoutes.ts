@@ -76,6 +76,7 @@ const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
 export interface AdminRoutesDeps {
   replayAnalysis?: express.Router;
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
+  workers?: () => import('@within-reason/shared').InfrastructureStatus['workers'];
   infrastructure: import('../orchestrator/infrastructure.js').Infrastructure;
   maintenance: import('express').RequestHandler;
   adminToken: string;
@@ -942,6 +943,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     replayBufferBytes: roomManager.getReplayMemoryBytes(),
   });
   const infrastructureStatus = () => ({
+    workers: deps.workers?.(),
     ...deps.infrastructure.snapshot(), system: systemStats(), capacity: serverPool.getCapacity(),
   });
   adminRouter.get('/infrastructure', (_req, res) => {

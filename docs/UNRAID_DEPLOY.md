@@ -203,7 +203,7 @@ Open **Admin → Infrastructure** to see current reservations, available slots, 
 
 The single lobby stores overrides and the audit history in `infrastructure.sqlite` beside the match archive directory. Preserve it in backups. The panel shows the latest 20 changes with an account ID or shared admin access method. A smaller host ceiling caps an existing override until capacity is restored or settings are saved again.
 
-**Container updates still stop matches.** Wait until the server is idle. These controls change admission within the running lobby. They do not move matches between processes.
+**Default container updates still stop matches.** Wait until the server is idle. To separate the lobby and game processes, follow the [independent game worker setup](INDEPENDENT_GAMES.md) instead of the single-container updater below. These controls change admission within the running lobby. They do not move matches between processes.
 
 ## 6. Updating the Container & Verifying Admin Telemetry
 

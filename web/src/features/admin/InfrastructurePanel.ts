@@ -24,6 +24,7 @@ function historyItem(item: InfrastructureStatus['history'][number]) {
 
 export class InfrastructurePanel {
   private readonly stats = el('div', { className: 'admin-live-stats-grid' });
+  private readonly workers = el('div', { className: 'admin-live-stats-grid' });
   private readonly state = hint('Checking capacity…');
   private readonly host = hint('');
   private readonly history = el('div', { className: 'ra-stack' });
@@ -42,7 +43,7 @@ export class InfrastructurePanel {
   readonly root = el('div', { className: 'ra-dashboard' },
     el('section', { className: 'panel ra-stack' },
       el('div', { className: 'ra-heading' }, title('Game servers'), this.refresh),
-      this.stats, this.state, this.form, this.message),
+      this.stats, this.state, this.workers, this.form, this.message),
     el('section', { className: 'panel ra-stack' }, title('Recent settings changes'), this.history));
 
   private readonly controller = new AbortController();
@@ -106,6 +107,17 @@ export class InfrastructurePanel {
         buildStatCard('Lobby memory', formatBytes(s.processRssBytes)));
       this.state.textContent = (c.inUse > settings.maxGameServers ? 'Draining · New games wait until usage falls below the limit. ' : '') +
         'UDP ' + c.basePort + '–' + c.maxPort + ' · Host ceiling ' + defaults.maxGameServers + ' · Refreshes every 10 seconds';
+      const workers = data.workers;
+      this.workers.replaceChildren(...(workers
+        ? workers.map(worker => buildStatCard(
+          'UDP ' + worker.port + ' · ' + worker.build.slice(0, 10),
+          (!worker.online ? 'Offline or draining · ' : !worker.compatible ? 'Different build · ' : '') + worker.phase,
+          worker.online && worker.compatible ? '' : 'is-danger'))
+        : [hint('Local execution · Restarting this lobby stops active games.')]));
+      if (workers) {
+        const ready = workers.filter(worker => worker.online && worker.compatible).length;
+        this.state.textContent += ' · ' + ready + ' compatible workers online';
+      }
       this.history.replaceChildren(...(data.history.length ? data.history.map(historyItem) : [hint('No settings changes yet.')]));
       if (!this.dirty || change || reload) {
         this.current = data;
